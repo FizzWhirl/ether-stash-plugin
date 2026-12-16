@@ -24,7 +24,7 @@ import { sceneDuration } from "../catalogue/item.ts";
 import { sceneFacts } from "../matching/facts.ts";
 import { dateNear, isImageSet, releaseMatchesScene, scenesItNames } from "../matching/rule-f.ts";
 import { isTagWord, leadNames, performersNamed } from "../playback/feed.ts";
-import { squash, studiosNamedBy } from "../matching/studio-word.ts";
+import { squashFolded, studiosNamedBy } from "../matching/studio-word.ts";
 import { SCENES_ON_A_DATE, type StashDB, type StashScene } from "../stashdb/client.ts";
 
 /** How far a Local file's length may be from its Scene's, as a share of the Scene's (decision 11). */
@@ -174,7 +174,7 @@ async function studioScenesNamed(db: StashDB, text: string, date: string, memory
   for (let n = Math.min(STUDIO_WORDS_MAX, words.length); n >= 1; n--) {
     const phrase = words.slice(words.length - n).join(" ");
     // Remembered for the scan beside the Performers (a folder's words repeat for each of its files).
-    const key = `studio:${squash(phrase)}`;
+    const key = `studio:${squashFolded(phrase)}`;
     let ids = memory.get(key);
     if (!ids) {
       ids = studiosNamedBy(await db.studiosByWord(phrase), phrase).slice(0, STUDIOS_NAMED_MAX).map((s) => s.id);

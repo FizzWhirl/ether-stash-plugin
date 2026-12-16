@@ -13,8 +13,13 @@ export interface StudioNames {
   urls?: { url: string }[] | null;
 }
 
-/** Text with its spaces and punctuation taken out, folded: `FTV Girls` and `Ftvgirls` compare. */
-export const squash = (s: string): string => fold(s).replace(/[^\p{L}\p{N}]/gu, "");
+/**
+ * Text folded (`fold`: case, accents and punctuation taken off), then its spaces taken out:
+ * `FTV Girls` and `Ftvgirls` compare, and so do `Café` and `cafe`. Unlike the ASCII squash of
+ * release names (`rule-f.ts`, `in-pack.ts`, `tiebreak.ts`), which drops every other letter, a
+ * letter of any script is kept, accents folded.
+ */
+export const squashFolded = (s: string): string => fold(s).replace(/[^\p{L}\p{N}]/gu, "");
 
 /** Second labels of two-label public suffixes (`example.co.uk`, `example.com.au`). */
 const SUFFIX_SECONDS = new Set(["co", "com", "net", "org", "ac", "gov", "edu"]);
@@ -37,8 +42,8 @@ export function siteName(url: string): string | null {
 
 /** Whether `text` is the Studio's name or an alias, squashed. */
 export function studioNameIs(studio: StudioNames, text: string): boolean {
-  const key = squash(text);
-  return key !== "" && [studio.name, ...(studio.aliases ?? [])].some((n) => squash(n) === key);
+  const key = squashFolded(text);
+  return key !== "" && [studio.name, ...(studio.aliases ?? [])].some((n) => squashFolded(n) === key);
 }
 
 /**
@@ -56,8 +61,7 @@ export function studiosNamedBy<T extends StudioNames & { deleted?: boolean | nul
  * letters, so a short word is never a site) its web address's site name.
  */
 export function studioNamedBy(studio: StudioNames, text: string): boolean {
-  const key = squash(text);
-  if (key === "") return false;
-  if ([studio.name, ...(studio.aliases ?? [])].some((n) => squash(n) === key)) return true;
+  if (studioNameIs(studio, text)) return true;
+  const key = squashFolded(text);
   return key.length >= 5 && (studio.urls ?? []).some((u) => siteName(u.url) === key);
 }

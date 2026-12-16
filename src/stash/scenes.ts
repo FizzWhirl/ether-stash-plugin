@@ -137,25 +137,30 @@ export interface ScenePlan {
   notTitle?: boolean;
 }
 
-/** Personal values of a history record, with Stash's defaults for a Scene never touched. */
-const PERSONAL: Record<string, { label: string; of: (w: Watched | undefined) => number | null }> = {
-  rating100: { label: "your rating", of: (w) => w?.rating ?? null },
-  play_count: { label: "play count", of: (w) => w?.plays ?? 0 },
-  o_counter: { label: "O-count", of: (w) => w?.o ?? 0 },
-  play_duration: { label: "time watched", of: (w) => w?.duration ?? 0 },
-  resume_time: { label: "resume point", of: (w) => w?.resume ?? 0 },
+/**
+ * Stash criteria answered from the Viewer's history: the record's field, with Stash's default for
+ * a Scene never touched (no rating; 0 of the rest).
+ */
+const PERSONAL: Record<string, { label: string; field: keyof Watched }> = {
+  rating100: { label: "your rating", field: "rating" },
+  play_count: { label: "play count", field: "plays" },
+  o_counter: { label: "O-count", field: "o" },
+  play_duration: { label: "time watched", field: "duration" },
+  resume_time: { label: "resume point", field: "resume" },
 };
 
-/** Stash sorts answered from the Viewer's history: only Scenes with that value, best first. */
-const PERSONAL_SORTS: Record<string, (w: Watched) => number> = {
-  last_played_at: (w) => w.playedAt ?? 0,
-  play_count: (w) => w.plays ?? 0,
-  o_counter: (w) => w.o ?? 0,
+const personalValue = (w: Watched | undefined, field: keyof Watched): number | null => w?.[field] ?? (field === "rating" ? null : 0);
+
+/** Stash sorts answered from the Viewer's history, by the record's field: only Scenes with a value, best first. */
+const PERSONAL_SORTS: Record<string, keyof Watched> = {
+  last_played_at: "playedAt",
+  play_count: "plays",
+  o_counter: "o",
   // Recorded from 2026-11-27: O's counted before then have no time.
-  last_o_at: (w) => w.oAt ?? 0,
-  play_duration: (w) => w.duration ?? 0,
-  resume_time: (w) => w.resume ?? 0,
-  rating: (w) => w.rating ?? 0,
+  last_o_at: "oAt",
+  play_duration: "duration",
+  resume_time: "resume",
+  rating: "rating",
 };
 
 /** Scene criteria that mean "none" when true and "all" when false: the add-on has no such Scenes. */
@@ -582,7 +587,7 @@ export async function sceneQuery(filter: FindFilter, sceneFilter: Record<string,
         const p = PERSONAL[key];
         if (p) {
           const ic = c as IntCriterion;
-          personal.push((w) => passes(ic, p.of(w)));
+          personal.push((w) => passes(ic, personalValue(w, p.field)));
           personalLabels.push(p.label);
           break;
         }
@@ -771,7 +776,7 @@ async function finishPlan(
     } else {
       let ids = (named ?? Object.keys(history)).filter((id) => pass(id) && !leftOut.has(id));
       if (personalSort) {
-        const value = (id: string) => (history[id] ? personalSort(history[id]) : 0);
+        const value = (id: string) => history[id]?.[personalSort] ?? 0;
         ids = ids.filter((id) => value(id) > 0);
         const sign = filter.direction === "ASC" ? 1 : -1;
         ids.sort((a, b) => sign * (value(a) - value(b)) || (a < b ? -1 : 1));

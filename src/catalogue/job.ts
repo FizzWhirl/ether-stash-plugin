@@ -420,7 +420,7 @@ export function restartForShape(run: Run): boolean {
  * other write, Viewers' sign-ins included, timed out during the import.
  */
 export function mustPrune(state: CatalogueState, run: Run, filters: CatalogueFilters): boolean {
-  if (run.kind === "sync" && !run.full) return true;
+  if (!isFullRun(run)) return true;
   const catalogueBefore = state.lastFinished != null && !keepsAllOf(filtersOfKey(state.filterKey), filters);
   const thisRun = !keepsAllOf(filtersOfKey(run.writtenWith ?? state.filterKey), filters);
   return catalogueBefore || thisRun;
@@ -434,7 +434,7 @@ export function mustPrune(state: CatalogueState, run: Run, filters: CatalogueFil
  * each Scene (`keepScene`) applies the scope either way.
  */
 function scopeSafe(state: CatalogueState, run: Run, filters: CatalogueFilters): boolean {
-  if (run.kind !== "import" && run.full !== true) return false;
+  if (!isFullRun(run)) return false;
   if (state.lastFinished != null && !scopeKeepsAllOf(filtersOfKey(state.filterKey), filters)) return false;
   return scopeKeepsAllOf(filtersOfKey(run.writtenWith ?? state.filterKey), filters);
 }

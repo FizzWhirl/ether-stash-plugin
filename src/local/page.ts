@@ -32,7 +32,7 @@ import { readFolds } from "./fold.ts";
 export const LOCAL_LIBRARY_PAGE = "/ether/view/local-library";
 
 /** Rows of a table on one page: Ether draws a table's first 100 rows; its `pagination` block pages the rest. */
-export const SCENES_SHOWN = 100;
+export const TABLE_PAGE_ROWS = 100;
 /** The view parameters the two paged tables' Previous and Next set (Ether passes them as the query). */
 export const SCENES_PAGE_PARAM = "scenesPage";
 export const MATCHED_PAGE_PARAM = "matchedPage";
@@ -53,7 +53,7 @@ const pager = (prefix: "scenes" | "matched", param: string) =>
 function pageOf(query: Record<string, string | string[]>, param: string, total: number): number {
   const raw = query[param];
   const asked = Math.trunc(Number(Array.isArray(raw) ? raw[0] : raw));
-  const last = Math.max(1, Math.ceil(total / SCENES_SHOWN));
+  const last = Math.max(1, Math.ceil(total / TABLE_PAGE_ROWS));
   return Number.isFinite(asked) && asked >= 1 ? Math.min(asked, last) : 1;
 }
 
@@ -434,15 +434,15 @@ async function sceneRows(host: Host, query: Record<string, string | string[]>): 
   const rows = [...live].map(([id, d]) => sceneRow(id, d));
   rows.sort((a, b) => Number(b.guessed !== "") - Number(a.guessed !== "") || a.title.localeCompare(b.title) || a.id.localeCompare(b.id));
   const page = pageOf(query, SCENES_PAGE_PARAM, rows.length);
-  return { scenes: rows.slice((page - 1) * SCENES_SHOWN, page * SCENES_SHOWN), total: rows.length, page, live };
+  return { scenes: rows.slice((page - 1) * TABLE_PAGE_ROWS, page * TABLE_PAGE_ROWS), total: rows.length, page, live };
 }
 
-/** The Local files Matched to a StashDB Scene, newest first, one page of `SCENES_SHOWN`. */
+/** The Local files Matched to a StashDB Scene, newest first, one page of `TABLE_PAGE_ROWS`. */
 async function matchedRows(host: Host, several: boolean, query: Record<string, string | string[]>): Promise<{ rows: MatchedRow[]; total: number; page: number }> {
   const files = (await new LocalFileStore(host.kv).all().catch(() => [] as LocalFileRecord[])).filter((r) => r.state === "identified");
   files.sort((a, b) => b.seenAt - a.seenAt || a.path.localeCompare(b.path));
   const page = pageOf(query, MATCHED_PAGE_PARAM, files.length);
-  const rows = files.slice((page - 1) * SCENES_SHOWN, page * SCENES_SHOWN).map((r) => ({
+  const rows = files.slice((page - 1) * TABLE_PAGE_ROWS, page * TABLE_PAGE_ROWS).map((r) => ({
     key: `${r.root}\u0000${r.path}`,
     // A file matched before titles were kept shows its Scene's id until a scan reads the title.
     title: r.matched?.title ?? r.sceneId ?? "",
@@ -520,7 +520,7 @@ export async function localLibraryPage(host: Host, query: Record<string, string 
     if (more > 0) missing.push(row("more", "And more", `${n(more)} more Missing files`, "warning"));
   }
 
-  const data: LocalLibraryPage["data"] = { scan: [], held, missing, unreadable: [], unreadableNote: "", ignored: [], ignoredNote: "", matched: [], matchedNote: "", matchedTotal: 0, matchedPage: 1, matchedPaged: false, folds: [], foldsNote: "", scenes: [], scenesNote: "", scenesTotal: 0, scenesPage: 1, scenesPaged: false, perPage: SCENES_SHOWN, editNote: "", editing: [], fileNote: FILE_NOTE };
+  const data: LocalLibraryPage["data"] = { scan: [], held, missing, unreadable: [], unreadableNote: "", ignored: [], ignoredNote: "", matched: [], matchedNote: "", matchedTotal: 0, matchedPage: 1, matchedPaged: false, folds: [], foldsNote: "", scenes: [], scenesNote: "", scenesTotal: 0, scenesPage: 1, scenesPaged: false, perPage: TABLE_PAGE_ROWS, editNote: "", editing: [], fileNote: FILE_NOTE };
   const shown: Shown = { picked, held: held.length > 0, missing: missing.length > 0, editing: false, matched: false, unreadable: false, ignored: false, folds: false };
   if (!picked) return { spec: specFor(shown), data };
 
@@ -543,7 +543,7 @@ export async function localLibraryPage(host: Host, query: Record<string, string 
   data.matched = matched.rows;
   data.matchedTotal = matched.total;
   data.matchedPage = matched.page;
-  data.matchedPaged = matched.total > SCENES_SHOWN;
+  data.matchedPaged = matched.total > TABLE_PAGE_ROWS;
   shown.matched = matched.total > 0;
   data.matchedNote =
     `${n(matched.total)} ${matched.total === 1 ? "file" : "files"} Matched to StashDB Scenes, newest first. ` +
@@ -562,7 +562,7 @@ export async function localLibraryPage(host: Host, query: Record<string, string 
   data.scenes = scenes;
   data.scenesTotal = total;
   data.scenesPage = page;
-  data.scenesPaged = total > SCENES_SHOWN;
+  data.scenesPaged = total > TABLE_PAGE_ROWS;
   // A Scene picked before it left the library (its files removed, or folded) shows no editor.
   if (chosenId && chosen) {
     const values = editorValues(chosenId, chosen);

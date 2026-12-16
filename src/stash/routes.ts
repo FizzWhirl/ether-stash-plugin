@@ -13,7 +13,7 @@ import { askForReleases, wouldAsk } from "../playback/asked.ts";
 import { queueItemsForPrewarm } from "../playback/prewarm-queue.ts";
 import { chosenVersion, rememberVersion, sourceOfLink } from "./versions.ts";
 import { BROWSE_PROBE_PATH, browseProbe } from "../status/browse-probe.ts";
-import { noteSetup } from "../status/setup.ts";
+import { APP_SERVED, noteSetup } from "../status/setup.ts";
 import { blobRef, cachedImage, IMAGE_TIMEOUT_MS, LIBRARY_KEY, rememberImage, svgLogo } from "./images.ts";
 import { isLocalSceneId, isSceneId, isStashDbId } from "../catalogue/scene-id.ts";
 import { localPicture, localResolution, placeholderPicture } from "../local/pictures.ts";
@@ -149,7 +149,7 @@ export async function stashRoute(host: Host, request: AdapterRequest, options: G
     const reply = await answer(host, parseBody(request.body), { viewer: viewerOf(request.headers), away: isAway(originHeader(request.headers)), ...options });
     // Set-up step 5: an app reached this add-on with a token Ether accepted (`status/setup.ts`).
     // Free once recorded: no stored read or write on the requests that follow.
-    await noteSetup(host, "stashflowServed");
+    await noteSetup(host, APP_SERVED);
     return graphqlReply(reply);
   }
 

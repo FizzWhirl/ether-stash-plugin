@@ -29,7 +29,7 @@ import { n } from "../numbers.ts";
 import { syncNowAction } from "../catalogue/sync-now.ts";
 import { listedIndexers } from "../playback/indexers.ts";
 import { buildingNow } from "./page.ts";
-import { readSetup } from "./setup.ts";
+import { APP_SERVED, readSetup } from "./setup.ts";
 
 export const SETUP_BUILD_ACTION = "setup-build";
 export const SETUP_BUILD_TEST = "/ether/v1/setup/build";
@@ -107,7 +107,7 @@ async function debridOn(host: Host): Promise<boolean> {
  */
 export async function connectedTest(host: Host): Promise<SetupReply> {
   const record = await readSetup(host.kv);
-  return record.stashflowServed !== undefined
+  return record[APP_SERVED] !== undefined
     ? { ok: true, detail: "An app has connected." }
     : { ok: false, detail: "Waiting for an app. This step finishes when StashFlow or Kodi first connects. If the sign-in says app unavailable, Stash is still off in Apps." };
 }
