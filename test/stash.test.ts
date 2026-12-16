@@ -258,6 +258,20 @@ describe("Performers, Studios and Tags", () => {
     assert.equal(height.errors![0]!.message, "This server can't sort Performers by height (StashDB has no such sort).");
   });
 
+  it("refuses Performers by career length, as Stash v0.32.1 does (no such sort), in either direction", async () => {
+    const { host } = hostWithLibrary();
+    const asked: Record<string, unknown>[] = [];
+    const performers = db.performers.bind(db);
+    db.performers = async (input) => (asked.push(input), performers(input));
+    for (const direction of ["ASC", "DESC"]) {
+      const r = await dir(host, "FindPerformers", { filter: { sort: "career_length", direction, per_page: 5 } });
+      assert.equal(r.errors?.[0]?.message, "This server can't sort Performers by career length (StashDB has no such sort).", direction);
+      assert.equal(r.data?.findPerformers ?? null, null);
+    }
+    db.performers = performers;
+    assert.deepEqual(asked, [], "StashDB is not asked");
+  });
+
   it("refuses hair and eye colour on StashDB's Performer list, which ignores them, and names a value StashDB lacks (2026-11-25)", async () => {
     const { host } = hostWithLibrary();
     const hair = await dir(host, "FindPerformers", { filter: { per_page: 5 }, performer_filter: { hair_color: { value: "Black", modifier: "EQUALS" } } });

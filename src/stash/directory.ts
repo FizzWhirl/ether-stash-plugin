@@ -563,14 +563,15 @@ export const MAX_DIRECTORY_PAGE = 200;
  * Without a sort, Performers come most popular first and Studios and Tags by name. A Performer
  * sort StashDB does not have (height, weight, measurements, tag count…) is refused by name rather
  * than answered most popular first, which looked like a sort that did nothing; random, rating and
- * a Studio's or Tag's Scene count are answered before this (`rows`).
+ * a Studio's or Tag's Scene count are answered before this (`rows`). Career length is refused as
+ * Stash refuses it: no sort of Stash's (`performerSortOptions`, pkg/sqlite/performer.go, v0.32.1).
  */
 function sortOf(kind: Kind, filter: FindFilter): { sort: string; direction: "ASC" | "DESC" } {
   const direction = filter.direction === "DESC" ? "DESC" : "ASC";
   const common: Record<string, string> = { name: "NAME", created_at: "CREATED_AT", updated_at: "UPDATED_AT" };
   const performer: Record<string, string> = {
     ...common, birthdate: "BIRTHDATE", death_date: "DEATHDATE", scenes_count: "SCENE_COUNT", career_start: "CAREER_START_YEAR",
-    career_length: "CAREER_START_YEAR", latest_scene: "LAST_SCENE", debut: "DEBUT", popularity: "POPULARITY",
+    latest_scene: "LAST_SCENE", debut: "DEBUT", popularity: "POPULARITY",
     // Your rated Performers come first (`ratedFirst`); the rest, or all with none rated, most popular first.
     rating: "POPULARITY", rating100: "POPULARITY",
   };
@@ -584,7 +585,7 @@ function sortOf(kind: Kind, filter: FindFilter): { sort: string; direction: "ASC
 /** StashFlow's Performer sort keys in its words. */
 const SORT_WORDS: Record<string, string> = {
   height: "height", weight: "weight", measurements: "measurements", penis_length: "penis length", tag_count: "number of tags",
-  career_end: "career end", scenes_duration: "length of their scenes", scenes_size: "size of their scenes", galleries_count: "number of galleries",
+  career_end: "career end", career_length: "career length", scenes_duration: "length of their scenes", scenes_size: "size of their scenes", galleries_count: "number of galleries",
   images_count: "number of images", play_count: "play count", last_played_at: "last played", o_counter: "O-count", last_o_at: "last O",
 };
 
@@ -1001,7 +1002,7 @@ async function rows<T extends SortableRow>(
 }
 
 /** What the add-on can sort rows it holds by (#155): StashFlow's keys. */
-const LOCAL_SORTS = new Set(["name", "created_at", "updated_at", "scenes_count", "rating", "rating100", "birthdate", "death_date", "career_start", "career_length"]);
+const LOCAL_SORTS = new Set(["name", "created_at", "updated_at", "scenes_count", "rating", "rating100", "birthdate", "death_date", "career_start"]);
 
 /** A Performer, Studio or Tag row, with the values `sortRows` reads where it has them. */
 type SortableRow = { id: string; name: string; aliases?: string[]; created?: string; updated?: string; birth_date?: string | null; death_date?: string | null; career_start_year?: number | null };
@@ -1025,7 +1026,8 @@ async function sortRows<T extends SortableRow>(host: Host, kind: Kind, list: T[]
       case "rating100": return mine.ratings?.[r.id] ?? null;
       case "birthdate": return r.birth_date ?? null;
       case "death_date": return r.death_date ?? null;
-      default: return r.career_start_year ?? null;
+      case "career_start": return r.career_start_year ?? null;
+      default: return null;
     }
   };
   const byName = (a: T, b: T) => a.name.localeCompare(b.name, "en", { sensitivity: "base" });

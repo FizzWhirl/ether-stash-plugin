@@ -7,6 +7,9 @@ Ether it needs when that changes.
 
 ## [Unreleased]
 
+- **Performers sorted by career length** are refused with a message, as Stash itself refuses that
+  sort, rather than listed by career start. StashFlow does not offer it.
+
 ## [1.0.0] - 2026-12-16
 
 The first public release. Adult scene apps (Stash) turns Ether into a Stash server: StashFlow and
