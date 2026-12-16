@@ -33,7 +33,6 @@ const SORTS: Record<string, { sort: string; needs?: [string, string] }> = {
   name: { sort: "title" },
   birthdate: { sort: "released", needs: ["birthYear", "1..9999"] },
   career_start: { sort: "year", needs: ["careerStart", "1..9999"] },
-  career_length: { sort: "year", needs: ["careerStart", "1..9999"] },
   height: { sort: "rating", needs: ["heightCm", "1..400"] },
   scenes_count: { sort: "index" },
 };

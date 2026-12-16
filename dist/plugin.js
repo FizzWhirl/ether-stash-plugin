@@ -10426,7 +10426,6 @@ Answer with the JSON object only.` }
         name: { sort: "title" },
         birthdate: { sort: "released", needs: ["birthYear", "1..9999"] },
         career_start: { sort: "year", needs: ["careerStart", "1..9999"] },
-        career_length: { sort: "year", needs: ["careerStart", "1..9999"] },
         height: { sort: "rating", needs: ["heightCm", "1..400"] },
         scenes_count: { sort: "index" }
       };
@@ -12858,7 +12857,6 @@ Answer with the JSON object only.` }
       death_date: "DEATHDATE",
       scenes_count: "SCENE_COUNT",
       career_start: "CAREER_START_YEAR",
-      career_length: "CAREER_START_YEAR",
       latest_scene: "LAST_SCENE",
       debut: "DEBUT",
       popularity: "POPULARITY",
@@ -13126,8 +13124,10 @@ Answer with the JSON object only.` }
           return r.birth_date ?? null;
         case "death_date":
           return r.death_date ?? null;
-        default:
+        case "career_start":
           return r.career_start_year ?? null;
+        default:
+          return null;
       }
     };
     const byName = (a, b) => a.name.localeCompare(b.name, "en", { sensitivity: "base" });
@@ -13413,6 +13413,7 @@ Answer with the JSON object only.` }
         penis_length: "penis length",
         tag_count: "number of tags",
         career_end: "career end",
+        career_length: "career length",
         scenes_duration: "length of their scenes",
         scenes_size: "size of their scenes",
         galleries_count: "number of galleries",
@@ -13477,7 +13478,7 @@ Answer with the JSON object only.` }
         ["tattoos", "tattoos"],
         ["piercings", "piercings"]
       ];
-      LOCAL_SORTS = /* @__PURE__ */ new Set(["name", "created_at", "updated_at", "scenes_count", "rating", "rating100", "birthdate", "death_date", "career_start", "career_length"]);
+      LOCAL_SORTS = /* @__PURE__ */ new Set(["name", "created_at", "updated_at", "scenes_count", "rating", "rating100", "birthdate", "death_date", "career_start"]);
       lower = (v) => typeof v === "string" ? v.toLowerCase() : "";
       modList = (list) => Array.isArray(list) ? list : [];
       UUID_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
