@@ -12,10 +12,10 @@
 // Catalogue ids.
 //
 // **The console editor** works in two steps (ticket 22). Step one (`localEditPickAction`) is a
-// Local Scene's Edit button on the page (#120; a search picker before) and remembers the Scene
-// (`local/editing`) until another is picked or Close (`localEditCloseAction`) is pressed. Step two is that
-// Scene's `ether.settingsForm`, filled with its stored details (`editorValues`, bound from the
-// page's data). Ether 0.3.24's form starts from those values and posts the whole values object, so
+// Local Scene's Edit button on the page (#120), beside the Scene the Owner sees in the list, and
+// remembers the Scene (`local/editing`) until another is picked or Close (`localEditCloseAction`)
+// is pressed. Step two is that Scene's `ether.settingsForm`, filled with its stored details
+// (`editorValues`, bound from the page's data). Ether 0.3.24's form starts from those values and posts the whole values object, so
 // `localEditAction` saves only what differs from the stored details: a field missing, or equal to
 // what is stored, is left alone (and stays Guessed); an emptied one (`""`, `[]`) clears it. Studio,
 // Performers and Tags are search pickers (`pickers.ts`) whose values are JSON `{id, name}`, which

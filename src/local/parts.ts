@@ -1,6 +1,6 @@
 // A Scene's Local files that are numbered parts of it become a Local Scene each (#176). Some
-// Studios' clips come in parts (`Sandy & Yana - Vacation Sex 01w.wmv` … `06w.wmv`), and StashDB
-// holds each part's fingerprint under the whole Scene, so every part is identified as that Scene.
+// Studios release a Scene in Parts (`Sandy & Yana - Vacation Sex 01w.wmv` … `06w.wmv`), and StashDB
+// holds each Part's fingerprint under the whole Scene, so every Part is a Fingerprint match for it.
 // Versions of one Scene stay its versions; parts are split off so each shows and plays on its own:
 //
 // - **A part set** is the Scene's files in one folder, of one type, whose names differ only by a
@@ -105,7 +105,7 @@ export interface SplitContext {
   counts: { splitParts?: number };
 }
 
-/** A Scene's Local file that may be one of its parts: identified by a Fingerprint match. */
+/** A Scene's Local file that may be one of its parts: one a Fingerprint match found. */
 export const splittable = (r: LocalFileRecord): boolean => r.state === "identified" && r.matchedBy === "fingerprint";
 
 /** The StashDB Scene a Local Scene's files were split from as a part, if they were. */
@@ -114,9 +114,10 @@ export async function partOfLocalScene(store: LocalFileStore, localId: string): 
 }
 
 /**
- * Split off `scene`'s part sets: its identified files and the parts already split from it, each
- * part made (or kept) its own Local Scene with its title brought up to date. Answers how many files
- * left the Scene. A file with neither MD5 nor oshash cannot make a Local Scene and stays.
+ * Split off `scene`'s part sets: its Local files a Fingerprint match found and the parts already
+ * split from it, each part made (or kept) its own Local Scene with its title brought up to date.
+ * Answers how many files left the Scene. A file with neither MD5 nor oshash cannot make a Local
+ * Scene and stays.
  */
 export async function splitParts(ctx: SplitContext, scene: StashScene): Promise<number> {
   // A name Match is a whole Scene's length: only a Fingerprint match can be a part of it.

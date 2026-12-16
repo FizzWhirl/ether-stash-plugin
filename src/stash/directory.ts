@@ -793,8 +793,8 @@ const gcd = (a: number, b: number): number => (b === 0 ? a : gcd(b, a % b));
 export const RANDOM_POOL = 5000;
 
 /**
- * A page in random order (2026-11-23). StashDB cannot sort at random, so the usual order answered
- * it: StashFlow's random button (one row, page 1) always opened the most popular Performer. Now a
+ * A page in random order (2026-11-23). StashDB cannot sort at random, and its usual order would
+ * make StashFlow's random button (one row, page 1) open the most popular Performer every time: so a
  * random page of the usual order (Performers: among the `RANDOM_POOL` most popular), shuffled.
  * The same `random_<seed>` gives the same page, so a list's pages stay put while scrolled.
  *
@@ -833,8 +833,8 @@ async function randomPage<T>(
 /**
  * A list sorted by the Viewer's rating (2026-11-23): their rated rows first, best first (worst
  * first when ascending), then everything else in StashDB's usual order (Performers most popular
- * first, Studios by name), as Stash lists unrated rows after rated ones. StashDB cannot sort by a
- * Viewer's rating, so it was answered in its usual order before. Under a criterion or a search,
+ * first, Studios by name), as Stash lists unrated rows after rated ones: StashDB cannot sort by a
+ * Viewer's rating. Under a criterion or a search,
  * the rated rows that match it, then StashDB's usual order for it (#157).
  *
  * The list is the rated rows' places, then StashDB's usual order place for place: each page takes
@@ -885,7 +885,7 @@ async function ratedFirst<T extends { id: string; name: string; aliases?: string
 
 /**
  * A Studio or Tag list by Scene count (2026-11-23). StashDB sorts these only by name or date, so
- * "Scene count" came back by name. The add-on's tally (`counts.ts`) has every name with its
+ * it cannot answer "Scene count" itself. The add-on's tally (`counts.ts`) has every name with its
  * Scenes: the page is cut from it (most first unless asked ascending), then read from StashDB by
  * name in one request. A search narrows by name, not aliases. Null when nothing is counted yet.
  */
@@ -966,7 +966,8 @@ async function rows<T extends SortableRow>(
   if (!own && (filter.sort === "rating" || filter.sort === "rating100") && Object.keys(mine.ratings ?? {}).length > 0) {
     const asked = directoryCriteria(kind, criteria);
     const match = Object.keys(asked).length > 0 ? checkedHere<T>(asked) : undefined;
-    // A criterion only StashDB can check (a Performer's Studio): StashDB's own order, as before #157.
+    // A criterion only StashDB can check (a Performer's Studio): the rated rows cannot be told to
+    // pass it here, so the list keeps StashDB's own order rather than put them first.
     if (match !== null) return ratedFirst(filter, mine.ratings!, read, (input) => page({ ...input, ...asked }), kind, match);
   }
   if (!own && (filter.sort ?? "").startsWith("random")) return randomPage(kind, filter, criteria, page);
@@ -1103,10 +1104,6 @@ function dateTest(c: { value?: unknown; modifier?: string }, actual: string | nu
 
 const modList = (list: unknown): { location: string; description: string | null }[] => (Array.isArray(list) ? list : []);
 
-/**
- * StashDB query input (as `directoryCriteria` builds it) as a test on one StashDB row, for lists
- * StashDB cannot search: the Viewer's favourites and rated rows. Every criterion must pass.
- */
 /** `localMatch`, or null when a criterion can be checked only by StashDB. */
 function checkedHere<T>(asked: Record<string, unknown>): ((row: T) => boolean) | null {
   try {
@@ -1117,6 +1114,10 @@ function checkedHere<T>(asked: Record<string, unknown>): ((row: T) => boolean) |
   }
 }
 
+/**
+ * StashDB query input (as `directoryCriteria` builds it) as a test on one StashDB row, for lists
+ * StashDB cannot search: the Viewer's favourites and rated rows. Every criterion must pass.
+ */
 export function localMatch(input: Record<string, unknown>): (row: StashPerformer | StashStudio | StashTag) => boolean {
   const tests = Object.entries(input).map(([key, c]): ((row: Record<string, any>) => boolean) => {
     const crit = c as { value?: unknown; modifier?: string; location?: string };

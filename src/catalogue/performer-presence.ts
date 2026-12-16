@@ -326,4 +326,3 @@ export async function presenceStep(host: Host, kind: string, state: PresenceStat
   }
 }
 
-/** Forget the parsed sets (tests). */

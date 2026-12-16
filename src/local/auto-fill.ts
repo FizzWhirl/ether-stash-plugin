@@ -106,7 +106,7 @@ function exact(list: NamedCandidate[], text: string, aliases: boolean): Named | 
   return found && live(found) ? { id: found.id, name: found.name } : null;
 }
 
-/** The Studio named by this text: by name, alias or web address (`studioNamedBy`, #180). */
+/** The Studio named by this text: by name, alias or web address (`studiosNamedBy`, #180). */
 function studioNamed(list: NamedCandidate[], text: string): Named | null {
   const found = studiosNamedBy(list.filter(live), text)[0];
   return found ? { id: found.id, name: found.name } : null;
