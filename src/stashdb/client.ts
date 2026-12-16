@@ -709,8 +709,8 @@ export function createStashDB(options: StashDBOptions): StashDB {
       list.forEach((p, i) => {
         const tag = (data[`t${i}`] as Named | null) ?? null;
         const performers = (data[`p${i}`] as { performers?: Named[] } | null)?.performers ?? [];
-        const byUrl = urls[i]!.flatMap((_, k) => (data[`u${i}_${k}`] as { studios?: Named[] } | null)?.studios ?? []);
-        const studios = [...((data[`s${i}`] as { studios?: Named[] } | null)?.studios ?? []), ...byUrl];
+        const studiosByUrl = urls[i]!.flatMap((_, k) => (data[`u${i}_${k}`] as { studios?: Named[] } | null)?.studios ?? []);
+        const studios = [...((data[`s${i}`] as { studios?: Named[] } | null)?.studios ?? []), ...studiosByUrl];
         if (tag || performers.length > 0 || studios.length > 0) out.set(p.key, { tag, performers, studios });
       });
       return out;

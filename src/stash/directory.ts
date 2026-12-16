@@ -757,6 +757,15 @@ const present = <T>(list: (T | null)[]): T[] => list.flatMap((x) => (x === null 
 const MAX_OWN_SEARCH = 500;
 
 /**
+ * Whether a row is in a searched or filtered list: its name or an alias holds the search (`q`,
+ * lowercase), as StashDB's search matches, and it passes `keep`.
+ */
+const searchedAndKept =
+  <T extends { name: string; aliases?: string[] }>(q: string | undefined, keep: ((row: T) => boolean) | undefined) =>
+  (row: T): boolean =>
+    (!q || [row.name, ...(row.aliases ?? [])].some((n) => n.toLowerCase().includes(q))) && (!keep || keep(row));
+
+/**
  * A page of the Viewer's own rows (starred, or rated as asked), each read from StashDB by id: one
  * StashDB request a row (`findPerformer`, `findStudio`, `findTag`), which Ether sends six at a
  * time (`FETCH_PER_ORIGIN`, `http-many.ts`). So a page reads its own rows only, unless the list
@@ -782,7 +791,7 @@ async function ownPage<T extends { id: string; name: string; aliases?: string[] 
     return { count: ids.length, list };
   }
   const all = present(await Promise.all(ids.slice(0, MAX_OWN_SEARCH).map(read)));
-  const found = all.filter((x) => (!q || [x.name, ...(x.aliases ?? [])].some((n) => n.toLowerCase().includes(q))) && (!keep || keep(x)));
+  const found = all.filter(searchedAndKept(q, keep));
   const hits = order ? await order(found) : found;
   return { count: hits.length, list: hits.slice((page - 1) * per_page, page * per_page) };
 }
@@ -862,9 +871,10 @@ async function ratedFirst<T extends { id: string; name: string; aliases?: string
   let rated = all;
   if (q || keep) {
     for (const r of present(await Promise.all(all.slice(0, MAX_OWN_SEARCH).map(read)))) known.set(r.id, r);
+    const wanted = searchedAndKept(q, keep);
     rated = all.filter((id) => {
       const r = known.get(id);
-      return !!r && (!q || [r.name, ...(r.aliases ?? [])].some((x) => x.toLowerCase().includes(q))) && (!keep || keep(r));
+      return !!r && wanted(r);
     });
   }
   const places = rated.slice(start, start + limit);

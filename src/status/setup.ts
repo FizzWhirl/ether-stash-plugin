@@ -35,8 +35,14 @@ import type { Host, KvService } from "../host.ts";
 
 export const SETUP_KEY = "setup/progress";
 
+/**
+ * The event of any app (StashFlow, Kodi or another Stash client) first served. Stored records name
+ * it `stashflowServed`, from when StashFlow was the only app, and keep that name.
+ */
+export const APP_SERVED = "stashflowServed";
+
 /** The events written once, each with when it first happened (ms). */
-export type SetupEvent = "buildStarted" | "buildFinished" | "indexerSearched" | "indexerAnswered" | "stashflowServed" | "scenePlayed";
+export type SetupEvent = "buildStarted" | "buildFinished" | "indexerSearched" | "indexerAnswered" | typeof APP_SERVED | "scenePlayed";
 
 export interface SetupRecord {
   v: 1;
@@ -47,13 +53,14 @@ export interface SetupRecord {
   /** A search ran that no indexer answered: step 4 then says so, where before it is "not checked yet". */
   indexerSearched?: number;
   indexerAnswered?: number;
+  /** `APP_SERVED`: any app, StashFlow or not. */
   stashflowServed?: number;
   scenePlayed?: number;
   /** When all six steps were first done together. */
   finished?: number;
 }
 
-const STEP_EVENTS = ["buildStarted", "buildFinished", "indexerAnswered", "stashflowServed", "scenePlayed"] as const;
+const STEP_EVENTS = ["buildStarted", "buildFinished", "indexerAnswered", APP_SERVED, "scenePlayed"] as const;
 
 /** The record about to be written, with `finished` once it leaves all six steps done. */
 function withFinished(record: SetupRecord, now: number): SetupRecord {
@@ -210,7 +217,7 @@ export function setupProgress(facts: SetupFacts): SetupProgress {
       5,
       "stashflow",
       "Connect an app",
-      record.stashflowServed !== undefined,
+      record[APP_SERVED] !== undefined,
       "In Ether, turn Stash on in Apps, then open Connect apps, choose Stash and create a sign-in. In StashFlow, add a server: the Stash URL is the Server address Ether shows, the authentication method is Bearer Token, and the token is the Access token. For Kodi, the token goes in the server address: see Connecting Kodi in the user guide, github.com/FizzWhirl/ether-stash-plugin/blob/main/docs/user-guide.md#connecting-kodi",
     ),
     step(6, "play", "Play a Scene", record.scenePlayed !== undefined, "Open a Scene in StashFlow and press Play."),

@@ -23,7 +23,7 @@ import type { StashDB } from "../stashdb/client.ts";
 import { fold, type NamedCandidate, type Phrase, type PhraseAnswer } from "../stash/understand.ts";
 import { isTagWord } from "../playback/feed.ts";
 import { dateIn, nameOf } from "./identify.ts";
-import { studiosNamedBy } from "../matching/studio-word.ts";
+import { squashFolded, studiosNamedBy } from "../matching/studio-word.ts";
 
 /** A Catalogue record a detail names: StashDB's id and name. */
 export interface Named {
@@ -46,9 +46,6 @@ const MAX_WORDS = 12;
 const MAX_RUN = 4;
 /** Words that join names and are never one ("Nomi Carter and Kira Noir"). */
 const JOINERS = new Set(["and", "with", "feat", "ft", "featuring", "vs", "x", "the", "a", "an", "of", "in", "on", "by"]);
-
-/** A name with its spaces taken out, so `BrazzersExxtra` and `Brazzers Exxtra` compare. */
-const squash = (s: string) => fold(s).replace(/ /g, "");
 
 /** The words of a name part, up to the tech tail. */
 function wordsOf(text: string): string[] {
@@ -100,9 +97,9 @@ const live = (c: NamedCandidate): c is NamedCandidate & { id: string } => !c.del
 
 /** The candidate named exactly this (by its own name, or by an alias when allowed). */
 function exact(list: NamedCandidate[], text: string, aliases: boolean): Named | null {
-  const key = squash(text);
-  const own = list.find((c) => live(c) && squash(c.name) === key);
-  const found = own ?? (aliases ? list.find((c) => live(c) && (c.aliases ?? []).some((a) => squash(a) === key)) : undefined);
+  const key = squashFolded(text);
+  const own = list.find((c) => live(c) && squashFolded(c.name) === key);
+  const found = own ?? (aliases ? list.find((c) => live(c) && (c.aliases ?? []).some((a) => squashFolded(a) === key)) : undefined);
   return found && live(found) ? { id: found.id, name: found.name } : null;
 }
 

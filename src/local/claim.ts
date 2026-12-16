@@ -65,13 +65,21 @@ export interface ClaimContext {
 
 type Step = (ctx: ClaimContext, file: Queued) => Promise<Claim>;
 
+/**
+ * A Fingerprint match's file at `path` that is a numbered part of `scene`: with another part beside
+ * it, each becomes its own Local Scene (#176, `parts.ts`). A name Match is never a part.
+ */
+async function splitIfPart(ctx: ClaimContext, path: string, scene: StashScene): Promise<void> {
+  if (partNumber(path)) await splitParts({ ...ctx, counts: ctx.run.counts }, scene);
+}
+
 /** 1. A Missing file listed again unchanged: its record and Scene as they were. */
 const returned: Step = async (ctx, file) => {
   if (!file.returned) return null;
   const { run } = ctx;
   // A part of its Scene back beside parts split meanwhile is split too (`parts.ts`).
   const split = async (scene: StashScene, r: LocalFileRecord) => {
-    if (splittable(r) && partNumber(r.path)) await splitParts({ ...ctx, counts: run.counts }, scene);
+    if (splittable(r)) await splitIfPart(ctx, r.path, scene);
   };
   if (await restore(ctx.host, file, ctx.store, ctx.db, ctx.filters, split)) {
     run.counts.returned = (run.counts.returned ?? 0) + 1;
@@ -301,8 +309,7 @@ const identified: Step = async (ctx, file) => {
   if (scene) {
     await writeSceneWithFile(host, scene, ctx.filters);
     run.counts.identified++;
-    // A numbered part of the Scene, with another beside it: each becomes its own Local Scene (#176).
-    if (byFingerprint && partNumber(file.path)) await splitParts({ ...ctx, counts: run.counts }, scene);
+    if (byFingerprint) await splitIfPart(ctx, file.path, scene);
   } else {
     if (fresh) await ctx.detailsStore.put(localId!, details!);
     await writeLocalScene(host, next, { details: details! });

@@ -681,8 +681,8 @@
         list.forEach((p, i) => {
           const tag = data[`t${i}`] ?? null;
           const performers = data[`p${i}`]?.performers ?? [];
-          const byUrl2 = urls[i].flatMap((_, k) => data[`u${i}_${k}`]?.studios ?? []);
-          const studios = [...data[`s${i}`]?.studios ?? [], ...byUrl2];
+          const studiosByUrl = urls[i].flatMap((_, k) => data[`u${i}_${k}`]?.studios ?? []);
+          const studios = [...data[`s${i}`]?.studios ?? [], ...studiosByUrl];
           if (tag || performers.length > 0 || studios.length > 0) out.set(p.key, { tag, performers, studios });
         });
         return out;
@@ -2662,7 +2662,7 @@
         5,
         "stashflow",
         "Connect an app",
-        record.stashflowServed !== void 0,
+        record[APP_SERVED] !== void 0,
         "In Ether, turn Stash on in Apps, then open Connect apps, choose Stash and create a sign-in. In StashFlow, add a server: the Stash URL is the Server address Ether shows, the authentication method is Bearer Token, and the token is the Access token. For Kodi, the token goes in the server address: see Connecting Kodi in the user guide, github.com/FizzWhirl/ether-stash-plugin/blob/main/docs/user-guide.md#connecting-kodi"
       ),
       step(6, "play", "Play a Scene", record.scenePlayed !== void 0, "Open a Scene in StashFlow and press Play.")
@@ -2681,13 +2681,14 @@
     if (next) return `Next is ${next.title}. The Status page says how.`;
     return workingLine(facts.available, facts.synced);
   }
-  var SETUP_KEY, STEP_EVENTS, recorded, keyState, HOURS;
+  var SETUP_KEY, APP_SERVED, STEP_EVENTS, recorded, keyState, HOURS;
   var init_setup = __esm({
     "src/status/setup.ts"() {
       "use strict";
       init_integration();
       SETUP_KEY = "setup/progress";
-      STEP_EVENTS = ["buildStarted", "buildFinished", "indexerAnswered", "stashflowServed", "scenePlayed"];
+      APP_SERVED = "stashflowServed";
+      STEP_EVENTS = ["buildStarted", "buildFinished", "indexerAnswered", APP_SERVED, "scenePlayed"];
       recorded = /* @__PURE__ */ new WeakMap();
       keyState = (keySaved, record) => !keySaved ? "missing" : record.key === "rejected" ? "rejected" : "ok";
       HOURS = "A full build takes hours and carries on while this page is closed.";
@@ -8296,8 +8297,8 @@ Answer with the JSON object only.` }
     return labels.length >= 2 && labels[labels.length - 2] !== "" ? labels[labels.length - 2] : null;
   }
   function studioNameIs(studio, text2) {
-    const key = squash4(text2);
-    return key !== "" && [studio.name, ...studio.aliases ?? []].some((n2) => squash4(n2) === key);
+    const key = squashFolded(text2);
+    return key !== "" && [studio.name, ...studio.aliases ?? []].some((n2) => squashFolded(n2) === key);
   }
   function studiosNamedBy(list, text2) {
     const live3 = list.filter((s) => !s.deleted);
@@ -8305,18 +8306,17 @@ Answer with the JSON object only.` }
     return byName.length > 0 ? byName : live3.filter((s) => studioNamedBy(s, text2));
   }
   function studioNamedBy(studio, text2) {
-    const key = squash4(text2);
-    if (key === "") return false;
-    if ([studio.name, ...studio.aliases ?? []].some((n2) => squash4(n2) === key)) return true;
+    if (studioNameIs(studio, text2)) return true;
+    const key = squashFolded(text2);
     return key.length >= 5 && (studio.urls ?? []).some((u) => siteName(u.url) === key);
   }
-  var squash4, SUFFIX_SECONDS;
+  var squashFolded, SUFFIX_SECONDS;
   var init_studio_word = __esm({
     "src/matching/studio-word.ts"() {
       "use strict";
       init_qs();
       init_understand();
-      squash4 = (s) => fold(s).replace(/[^\p{L}\p{N}]/gu, "");
+      squashFolded = (s) => fold(s).replace(/[^\p{L}\p{N}]/gu, "");
       SUFFIX_SECONDS = /* @__PURE__ */ new Set(["co", "com", "net", "org", "ac", "gov", "edu"]);
     }
   });
@@ -8403,7 +8403,7 @@ Answer with the JSON object only.` }
     const words7 = text2.slice(0, found.start).split(/[\s._\-[\]()]+/).filter((w) => w !== "" && !isTagWord(w));
     for (let n2 = Math.min(STUDIO_WORDS_MAX, words7.length); n2 >= 1; n2--) {
       const phrase = words7.slice(words7.length - n2).join(" ");
-      const key = `studio:${squash4(phrase)}`;
+      const key = `studio:${squashFolded(phrase)}`;
       let ids = memory.get(key);
       if (!ids) {
         ids = studiosNamedBy(await db.studiosByWord(phrase), phrase).slice(0, STUDIOS_NAMED_MAX).map((s) => s.id);
@@ -11804,7 +11804,7 @@ Answer with the JSON object only.` }
           const p = PERSONAL[key];
           if (p) {
             const ic = c;
-            personal.push((w) => passes(ic, p.of(w)));
+            personal.push((w) => passes(ic, personalValue(w, p.field)));
             personalLabels.push(p.label);
             break;
           }
@@ -11923,7 +11923,7 @@ Answer with the JSON object only.` }
       } else {
         let ids = (named3 ?? Object.keys(history)).filter((id) => pass(id) && !leftOut2.has(id));
         if (personalSort) {
-          const value = (id) => history[id] ? personalSort(history[id]) : 0;
+          const value = (id) => history[id]?.[personalSort] ?? 0;
           ids = ids.filter((id) => value(id) > 0);
           const sign = filter.direction === "ASC" ? 1 : -1;
           ids.sort((a, b) => sign * (value(a) - value(b)) || (a < b ? -1 : 1));
@@ -11986,7 +11986,7 @@ Answer with the JSON object only.` }
     const page = await browse.call(host.kinds, KIND, { facets: { stashId: [id] }, limit: 1, total: "none" });
     return page.items.find((i) => i.id === id) ?? null;
   }
-  var featuredGenders, PERSONAL, PERSONAL_SORTS, NEVER_TRUE, LABELS, COUNT_FIELDS, MISSING_BLANK, MISSING_ALWAYS, add, valueCount, acrossCount, isNullCheck, ALL_AGES2, asWord;
+  var featuredGenders, PERSONAL, personalValue, PERSONAL_SORTS, NEVER_TRUE, LABELS, COUNT_FIELDS, MISSING_BLANK, MISSING_ALWAYS, add, valueCount, acrossCount, isNullCheck, ALL_AGES2, asWord;
   var init_scenes2 = __esm({
     "src/stash/scenes.ts"() {
       "use strict";
@@ -12005,21 +12005,22 @@ Answer with the JSON object only.` }
       init_paging();
       featuredGenders = (ctx) => ctx.featured?.length ? ctx.featured : Object.keys(AGE_FIELDS);
       PERSONAL = {
-        rating100: { label: "your rating", of: (w) => w?.rating ?? null },
-        play_count: { label: "play count", of: (w) => w?.plays ?? 0 },
-        o_counter: { label: "O-count", of: (w) => w?.o ?? 0 },
-        play_duration: { label: "time watched", of: (w) => w?.duration ?? 0 },
-        resume_time: { label: "resume point", of: (w) => w?.resume ?? 0 }
+        rating100: { label: "your rating", field: "rating" },
+        play_count: { label: "play count", field: "plays" },
+        o_counter: { label: "O-count", field: "o" },
+        play_duration: { label: "time watched", field: "duration" },
+        resume_time: { label: "resume point", field: "resume" }
       };
+      personalValue = (w, field) => w?.[field] ?? (field === "rating" ? null : 0);
       PERSONAL_SORTS = {
-        last_played_at: (w) => w.playedAt ?? 0,
-        play_count: (w) => w.plays ?? 0,
-        o_counter: (w) => w.o ?? 0,
+        last_played_at: "playedAt",
+        play_count: "plays",
+        o_counter: "o",
         // Recorded from 2026-11-27: O's counted before then have no time.
-        last_o_at: (w) => w.oAt ?? 0,
-        play_duration: (w) => w.duration ?? 0,
-        resume_time: (w) => w.resume ?? 0,
-        rating: (w) => w.rating ?? 0
+        last_o_at: "oAt",
+        play_duration: "duration",
+        resume_time: "resume",
+        rating: "rating"
       };
       NEVER_TRUE = /* @__PURE__ */ new Set(["interactive", "has_markers"]);
       LABELS = {
@@ -12998,7 +12999,7 @@ Answer with the JSON object only.` }
       return { count: ids.length, list };
     }
     const all = present(await Promise.all(ids.slice(0, MAX_OWN_SEARCH).map(read7)));
-    const found = all.filter((x) => (!q || [x.name, ...x.aliases ?? []].some((n2) => n2.toLowerCase().includes(q))) && (!keep4 || keep4(x)));
+    const found = all.filter(searchedAndKept(q, keep4));
     const hits = order2 ? await order2(found) : found;
     return { count: hits.length, list: hits.slice((page - 1) * per_page, page * per_page) };
   }
@@ -13033,9 +13034,10 @@ Answer with the JSON object only.` }
     let rated = all;
     if (q || keep4) {
       for (const r of present(await Promise.all(all.slice(0, MAX_OWN_SEARCH).map(read7)))) known.set(r.id, r);
+      const wanted = searchedAndKept(q, keep4);
       rated = all.filter((id) => {
         const r = known.get(id);
-        return !!r && (!q || [r.name, ...r.aliases ?? []].some((x) => x.toLowerCase().includes(q))) && (!keep4 || keep4(r));
+        return !!r && wanted(r);
       });
     }
     const places = rated.slice(start, start + limit);
@@ -13354,7 +13356,7 @@ Answer with the JSON object only.` }
       total_play_duration: 0
     };
   }
-  var PHRASE_TIMEOUT_MS, READER_STATE_MS, readerHeld, searchMemory, PHRASE_PREFIX, PHRASE_BUCKETS, PHRASES_PER_BUCKET, SHARED_PHRASE_TTL_MS, phrasesId, namesOf2, MAX_NAMES, FACET, EXACT_BUDGET_MS, EXACT_SCENES, EXACT_SCENES_ONE, svgOnly, NEW_LOGOS_PER_ANSWER, withRelatives, words5, BREASTS, mods, sceneLogosOf, SCENE_LOGO_TTL_MS, studioRef, MAX_DIRECTORY_PAGE, SORT_WORDS, NONE, ENUM, SIMPLE, DIRECTORY_LABELS, favouritesOnly, present, MAX_OWN_SEARCH, gcd, RANDOM_POOL, IGNORED_BY_STASHDB, LOCAL_SORTS, lower, modList, UUID_ID;
+  var PHRASE_TIMEOUT_MS, READER_STATE_MS, readerHeld, searchMemory, PHRASE_PREFIX, PHRASE_BUCKETS, PHRASES_PER_BUCKET, SHARED_PHRASE_TTL_MS, phrasesId, namesOf2, MAX_NAMES, FACET, EXACT_BUDGET_MS, EXACT_SCENES, EXACT_SCENES_ONE, svgOnly, NEW_LOGOS_PER_ANSWER, withRelatives, words5, BREASTS, mods, sceneLogosOf, SCENE_LOGO_TTL_MS, studioRef, MAX_DIRECTORY_PAGE, SORT_WORDS, NONE, ENUM, SIMPLE, DIRECTORY_LABELS, favouritesOnly, present, MAX_OWN_SEARCH, searchedAndKept, gcd, RANDOM_POOL, IGNORED_BY_STASHDB, LOCAL_SORTS, lower, modList, UUID_ID;
   var init_directory = __esm({
     "src/stash/directory.ts"() {
       "use strict";
@@ -13458,6 +13460,7 @@ Answer with the JSON object only.` }
       favouritesOnly = (criteria) => criteria?.filter_favorites === true || criteria?.favorite === true;
       present = (list) => list.flatMap((x) => x === null ? [] : [x]);
       MAX_OWN_SEARCH = 500;
+      searchedAndKept = (q, keep4) => (row2) => (!q || [row2.name, ...row2.aliases ?? []].some((n2) => n2.toLowerCase().includes(q))) && (!keep4 || keep4(row2));
       gcd = (a, b) => b === 0 ? a : gcd(b, a % b);
       RANDOM_POOL = 5e3;
       IGNORED_BY_STASHDB = [
@@ -14256,13 +14259,13 @@ Answer with the JSON object only.` }
     return true;
   }
   function mustPrune(state, run, filters) {
-    if (run.kind === "sync" && !run.full) return true;
+    if (!isFullRun(run)) return true;
     const catalogueBefore = state.lastFinished != null && !keepsAllOf(filtersOfKey(state.filterKey), filters);
     const thisRun = !keepsAllOf(filtersOfKey(run.writtenWith ?? state.filterKey), filters);
     return catalogueBefore || thisRun;
   }
   function scopeSafe(state, run, filters) {
-    if (run.kind !== "import" && run.full !== true) return false;
+    if (!isFullRun(run)) return false;
     if (state.lastFinished != null && !scopeKeepsAllOf(filtersOfKey(state.filterKey), filters)) return false;
     return scopeKeepsAllOf(filtersOfKey(run.writtenWith ?? state.filterKey), filters);
   }
@@ -16132,7 +16135,6 @@ Answer with the JSON object only.` }
   var MAX_WORDS2 = 12;
   var MAX_RUN2 = 4;
   var JOINERS = /* @__PURE__ */ new Set(["and", "with", "feat", "ft", "featuring", "vs", "x", "the", "a", "an", "of", "in", "on", "by"]);
-  var squash5 = (s) => fold(s).replace(/ /g, "");
   function wordsOf2(text2) {
     const out = [];
     for (const w of text2.split(/[\s._,&+()[\]-]+/)) {
@@ -16165,9 +16167,9 @@ Answer with the JSON object only.` }
   }
   var live2 = (c) => !c.deleted && typeof c.id === "string";
   function exact2(list, text2, aliases) {
-    const key = squash5(text2);
-    const own = list.find((c) => live2(c) && squash5(c.name) === key);
-    const found = own ?? (aliases ? list.find((c) => live2(c) && (c.aliases ?? []).some((a) => squash5(a) === key)) : void 0);
+    const key = squashFolded(text2);
+    const own = list.find((c) => live2(c) && squashFolded(c.name) === key);
+    const found = own ?? (aliases ? list.find((c) => live2(c) && (c.aliases ?? []).some((a) => squashFolded(a) === key)) : void 0);
     return found && live2(found) ? { id: found.id, name: found.name } : null;
   }
   function studioNamed(list, text2) {
@@ -16247,11 +16249,14 @@ Answer with the JSON object only.` }
   init_roots();
   init_scenes();
   init_store();
+  async function splitIfPart(ctx, path, scene) {
+    if (partNumber(path)) await splitParts({ ...ctx, counts: ctx.run.counts }, scene);
+  }
   var returned = async (ctx, file) => {
     if (!file.returned) return null;
     const { run } = ctx;
     const split = async (scene, r) => {
-      if (splittable(r) && partNumber(r.path)) await splitParts({ ...ctx, counts: run.counts }, scene);
+      if (splittable(r)) await splitIfPart(ctx, r.path, scene);
     };
     if (await restore(ctx.host, file, ctx.store, ctx.db, ctx.filters, split)) {
       run.counts.returned = (run.counts.returned ?? 0) + 1;
@@ -16454,7 +16459,7 @@ Answer with the JSON object only.` }
     if (scene) {
       await writeSceneWithFile(host, scene, ctx.filters);
       run.counts.identified++;
-      if (byFingerprint && partNumber(file.path)) await splitParts({ ...ctx, counts: run.counts }, scene);
+      if (byFingerprint) await splitIfPart(ctx, file.path, scene);
     } else {
       if (fresh3) await ctx.detailsStore.put(localId, details);
       await writeLocalScene(host, next, { details });
@@ -20444,7 +20449,7 @@ ${phrase}`);
     const { method, path } = request;
     if ((path === "/graphql" || path === "/") && method === "POST") {
       const reply = await answer3(host, parseBody(request.body), { viewer: viewerOf(request.headers), away: isAway(originHeader(request.headers)), ...options });
-      await noteSetup(host, "stashflowServed");
+      await noteSetup(host, APP_SERVED);
       return graphqlReply(reply);
     }
     if (path === BROWSE_PROBE_PATH && method === "POST") {
@@ -20673,7 +20678,7 @@ ${phrase}`);
   init_details();
   init_store();
   var LOCAL_LIBRARY_PAGE = "/ether/view/local-library";
-  var SCENES_SHOWN = 100;
+  var TABLE_PAGE_ROWS = 100;
   var SCENES_PAGE_PARAM = "scenesPage";
   var MATCHED_PAGE_PARAM = "matchedPage";
   var pager = (prefix, param) => ({
@@ -20688,7 +20693,7 @@ ${phrase}`);
   function pageOf2(query, param, total) {
     const raw = query[param];
     const asked = Math.trunc(Number(Array.isArray(raw) ? raw[0] : raw));
-    const last = Math.max(1, Math.ceil(total / SCENES_SHOWN));
+    const last = Math.max(1, Math.ceil(total / TABLE_PAGE_ROWS));
     return Number.isFinite(asked) && asked >= 1 ? Math.min(asked, last) : 1;
   }
   var ABOUT = ["$t:localAboutWhat", "$t:localAboutRead", "$t:localAboutPlay", "$t:localAboutWhere"];
@@ -20937,13 +20942,13 @@ ${phrase}`);
     const rows2 = [...live3].map(([id, d]) => sceneRow(id, d));
     rows2.sort((a, b) => Number(b.guessed !== "") - Number(a.guessed !== "") || a.title.localeCompare(b.title) || a.id.localeCompare(b.id));
     const page = pageOf2(query, SCENES_PAGE_PARAM, rows2.length);
-    return { scenes: rows2.slice((page - 1) * SCENES_SHOWN, page * SCENES_SHOWN), total: rows2.length, page, live: live3 };
+    return { scenes: rows2.slice((page - 1) * TABLE_PAGE_ROWS, page * TABLE_PAGE_ROWS), total: rows2.length, page, live: live3 };
   }
   async function matchedRows(host, several, query) {
     const files2 = (await new LocalFileStore(host.kv).all().catch(() => [])).filter((r) => r.state === "identified");
     files2.sort((a, b) => b.seenAt - a.seenAt || a.path.localeCompare(b.path));
     const page = pageOf2(query, MATCHED_PAGE_PARAM, files2.length);
-    const rows2 = files2.slice((page - 1) * SCENES_SHOWN, page * SCENES_SHOWN).map((r) => ({
+    const rows2 = files2.slice((page - 1) * TABLE_PAGE_ROWS, page * TABLE_PAGE_ROWS).map((r) => ({
       key: `${r.root}\0${r.path}`,
       // A file matched before titles were kept shows its Scene's id until a scan reads the title.
       title: r.matched?.title ?? r.sceneId ?? "",
@@ -21001,7 +21006,7 @@ ${phrase}`);
       const more = (s.missing?.count ?? 0) - list.length;
       if (more > 0) missing.push(row("more", "And more", `${n(more)} more Missing files`, "warning"));
     }
-    const data = { scan: [], held: held2, missing, unreadable: [], unreadableNote: "", ignored: [], ignoredNote: "", matched: [], matchedNote: "", matchedTotal: 0, matchedPage: 1, matchedPaged: false, folds: [], foldsNote: "", scenes: [], scenesNote: "", scenesTotal: 0, scenesPage: 1, scenesPaged: false, perPage: SCENES_SHOWN, editNote: "", editing: [], fileNote: FILE_NOTE };
+    const data = { scan: [], held: held2, missing, unreadable: [], unreadableNote: "", ignored: [], ignoredNote: "", matched: [], matchedNote: "", matchedTotal: 0, matchedPage: 1, matchedPaged: false, folds: [], foldsNote: "", scenes: [], scenesNote: "", scenesTotal: 0, scenesPage: 1, scenesPaged: false, perPage: TABLE_PAGE_ROWS, editNote: "", editing: [], fileNote: FILE_NOTE };
     const shown = { picked, held: held2.length > 0, missing: missing.length > 0, editing: false, matched: false, unreadable: false, ignored: false, folds: false };
     if (!picked) return { spec: specFor(shown), data };
     const several = roots.length > 1;
@@ -21017,7 +21022,7 @@ ${phrase}`);
     data.matched = matched.rows;
     data.matchedTotal = matched.total;
     data.matchedPage = matched.page;
-    data.matchedPaged = matched.total > SCENES_SHOWN;
+    data.matchedPaged = matched.total > TABLE_PAGE_ROWS;
     shown.matched = matched.total > 0;
     data.matchedNote = `${n(matched.total)} ${matched.total === 1 ? "file" : "files"} Matched to StashDB Scenes, newest first. A Fingerprint match is StashDB's own record of the file. A name Match is read from the file and folder names: if one is wrong, remove the file below.`;
     const foldList = await readFolds(host.kv);
@@ -21029,7 +21034,7 @@ ${phrase}`);
     data.scenes = scenes;
     data.scenesTotal = total;
     data.scenesPage = page;
-    data.scenesPaged = total > SCENES_SHOWN;
+    data.scenesPaged = total > TABLE_PAGE_ROWS;
     if (chosenId && chosen) {
       const values = editorValues(chosenId, chosen);
       data.editing.push({ key: `${chosenId}:${digest(JSON.stringify(values))}`, scene: chosenId, values });
@@ -21456,7 +21461,7 @@ ${phrase}`);
   }
   async function connectedTest(host) {
     const record = await readSetup(host.kv);
-    return record.stashflowServed !== void 0 ? { ok: true, detail: "An app has connected." } : { ok: false, detail: "Waiting for an app. This step finishes when StashFlow or Kodi first connects. If the sign-in says app unavailable, Stash is still off in Apps." };
+    return record[APP_SERVED] !== void 0 ? { ok: true, detail: "An app has connected." } : { ok: false, detail: "Waiting for an app. This step finishes when StashFlow or Kodi first connects. If the sign-in says app unavailable, Stash is still off in Apps." };
   }
   async function playTest(host) {
     const record = await readSetup(host.kv);
