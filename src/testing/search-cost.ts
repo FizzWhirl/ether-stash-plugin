@@ -114,7 +114,7 @@ export const LEARNED: [string, Meaning][] = [
 export async function costHost(lib = costLibrary()) {
   const base = new MemoryHost();
   await base.kv.put(STATE_KEY, JSON.stringify({ ...emptyState(), itemShape: ITEM_SHAPE, lastFinished: "2026-11-22T00:00:00Z" }));
-  await countLibrary(base.kv, lib.items);
+  await countLibrary(base, lib.items);
   await base.kv.put(LEARNED_KEY, JSON.stringify({ version: LEARN_VERSION, entries: LEARNED.map(([phrase, meaning]) => ({ phrase, meaning, at: Date.now(), from: phrase })) }));
   const eb = etherBrowse(lib.items);
   let calls = empty();

@@ -46,7 +46,8 @@
 // about 0.9 MB in all for 1.1M Scenes (21,000 Studios, 5,700 Tags), and `counts/meta`. Each
 // instance keeps what it read for ten minutes.
 
-import type { KindItemInput, KvService } from "../host.ts";
+import type { Host, KindItemInput, KvService } from "../host.ts";
+import { instanceMemory } from "../instance-memory.ts";
 
 /** The fields counted: every one a Scene filter or a directory list asks for by value. */
 export const COUNTED_FIELDS = ["tags", "studio", "network", "availability", "hair", "eyes", "ethnicity", "country", "breasts", "debuts", "ages", "agespan", "year", "length"] as const;
@@ -197,13 +198,14 @@ async function readField(kv: KvService, gen: Gen, field: string): Promise<Record
  * and promoted when it ends, so a `next` with no run going (the run was removed or replaced) is
  * never finished, and while it stands no recount starts. A recount's own `next` is kept.
  */
-export async function dropOrphanTally(kv: KvService): Promise<boolean> {
+export async function dropOrphanTally(host: Host): Promise<boolean> {
+  const kv = host.kv;
   const meta = await readMeta(kv);
   if (!meta?.next || meta.next.recount) return false;
   for (const field of COUNTED_FIELDS) await kv.delete(fieldKey("next", field));
   delete meta.next;
   await kv.put(META_KEY, JSON.stringify(meta));
-  forgetCounts();
+  forgetCounts(host);
   return true;
 }
 
@@ -219,7 +221,8 @@ export async function startTally(kv: KvService, fromStart: boolean, expected: nu
  * Adds a delta to a stored tally. To `next` only while one is being counted, to `live` only when
  * one exists; otherwise the delta is dropped (the next full walk counts everything).
  */
-export async function flushTally(kv: KvService, gen: Gen, delta: Tally, expected?: number | null, patch?: (target: GenMeta) => void): Promise<boolean> {
+export async function flushTally(host: Host, gen: Gen, delta: Tally, expected?: number | null, patch?: (target: GenMeta) => void): Promise<boolean> {
+  const kv = host.kv;
   if (delta.scenes === 0 && !patch) return true;
   const meta = await readMeta(kv);
   const target = meta?.[gen];
@@ -233,7 +236,7 @@ export async function flushTally(kv: KvService, gen: Gen, delta: Tally, expected
   if (expected !== undefined) target.expected = expected;
   patch?.(target);
   await kv.put(META_KEY, JSON.stringify(meta));
-  forgetCounts();
+  forgetCounts(host);
   return true;
 }
 
@@ -241,7 +244,8 @@ export async function flushTally(kv: KvService, gen: Gen, delta: Tally, expected
  * The walk finished: `next` becomes `live`. A tally begun partway is scaled up to the Scenes the
  * walk wrote (`written`), and its coverage kept, so readers know its counts are estimates.
  */
-export async function promoteTally(kv: KvService, written: number, now: string): Promise<void> {
+export async function promoteTally(host: Host, written: number, now: string): Promise<void> {
+  const kv = host.kv;
   const meta = await readMeta(kv);
   const next = meta?.next;
   if (!meta || !next) return;
@@ -256,7 +260,7 @@ export async function promoteTally(kv: KvService, written: number, now: string):
   meta.live = { scenes: next.scenes, expected: written, fromStart: next.fromStart, at: now, coverage, ...(next.v ? { v: next.v } : {}) };
   delete meta.next;
   await kv.put(META_KEY, JSON.stringify(meta));
-  forgetCounts();
+  forgetCounts(host);
 }
 
 /** The stored records of a whole library counted at once, as a finished walk leaves them. */
@@ -267,9 +271,9 @@ export function countRecords(items: KindItemInput[], now = "2026-11-21T00:00:00Z
 }
 
 /** Counts a whole library at once (tests, benches). */
-export async function countLibrary(kv: KvService, items: KindItemInput[], now?: string): Promise<void> {
-  for (const [key, value] of countRecords(items, now)) await kv.put(key, value);
-  forgetCounts();
+export async function countLibrary(host: Host, items: KindItemInput[], now?: string): Promise<void> {
+  for (const [key, value] of countRecords(items, now)) await host.kv.put(key, value);
+  forgetCounts(host);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -322,11 +326,11 @@ export function recountCursor(meta: CountsMeta | null): string | null {
 }
 
 /** Adds a sync's new Scenes the recount has read past to it (dropped when no recount is under way). */
-export async function flushRecounted(kv: KvService, delta: Tally): Promise<void> {
+export async function flushRecounted(host: Host, delta: Tally): Promise<void> {
   if (delta.scenes === 0) return;
-  const meta = await readMeta(kv);
+  const meta = await readMeta(host.kv);
   if (meta?.next?.recount?.method !== RECOUNT_METHOD) return;
-  await flushTally(kv, "next", delta);
+  await flushTally(host, "next", delta);
 }
 
 /** Items per `kinds.items` page (Ether's most, `MaxBrowseLimit`). */
@@ -354,12 +358,13 @@ export interface RecountResult {
  * A walk that starts meanwhile counts afresh (`startTally`) and the recount is dropped.
  */
 export async function recountStep(
-  kv: KvService,
+  host: Host,
   list: ListItems,
   now: string,
   clock: () => number = Date.now,
   budgetMs = RECOUNT_BUDGET_MS,
 ): Promise<RecountResult | null> {
+  const kv = host.kv;
   let meta = await readMeta(kv);
   if (!meta || !recountDue(meta, Date.parse(now))) return null;
   if (meta.next?.recount?.method !== RECOUNT_METHOD) {
@@ -391,7 +396,7 @@ export async function recountStep(
     done = false;
   }
   let retryInMs: number | null = null;
-  const kept = await flushTally(kv, "next", delta, total, (next) => {
+  const kept = await flushTally(host, "next", delta, total, (next) => {
     const r = next.recount;
     if (!r) return;
     r.cursor = cursor;
@@ -411,7 +416,7 @@ export async function recountStep(
   // A walk began counting afresh meanwhile: its tally wins.
   if (!kept || !after?.next?.recount) return { counted: delta.scenes, total, done: false };
   const counted = after.next.scenes;
-  if (done) await promoteTally(kv, counted, now);
+  if (done) await promoteTally(host, counted, now);
   return { counted, total, done, ...(failure ? { error: failure, retryInMs } : {}) };
 }
 
@@ -439,18 +444,19 @@ export interface SceneCounts {
 }
 
 const TTL_MS = 10 * 60_000;
-let cache: { at: number; meta: string; fields: Map<string, Record<string, number>> } | null = null;
+const cacheOf = instanceMemory(() => ({ held: null as { at: number; meta: string; fields: Map<string, Record<string, number>> } | null }));
 
-/** Forgets what this instance read (after a write here, and in tests). */
-export function forgetCounts() {
-  cache = null;
+/** Forgets what this instance read (after a write here, and in tests that write the counts themselves). */
+export function forgetCounts(host: Host) {
+  cacheOf(host).held = null;
 }
 
 /**
  * The counts for these fields, or null when none have been counted yet. Uses the finished tally;
  * while the first one is still being counted, that one, scaled up to the walk's size.
  */
-export async function readCounts(kv: KvService, fields: readonly string[] = COUNTED_FIELDS, clock: () => number = Date.now): Promise<SceneCounts | null> {
+export async function readCounts(host: Host, fields: readonly string[] = COUNTED_FIELDS, clock: () => number = Date.now): Promise<SceneCounts | null> {
+  const kv = host.kv;
   const raw = await Promise.resolve()
     .then(() => kv.get(META_KEY))
     .catch(() => null);
@@ -466,8 +472,9 @@ export async function readCounts(kv: KvService, fields: readonly string[] = COUN
   // An age range is counted from the Scenes' spans of ages.
   if (fields.includes("ages") && !fields.includes("agespan")) fields = [...fields, "agespan"];
   const now = clock();
-  if (!cache || cache.meta !== raw || now - cache.at > TTL_MS) cache = { at: now, meta: raw, fields: new Map() };
-  const held = cache;
+  const cache = cacheOf(host);
+  if (!cache.held || cache.held.meta !== raw || now - cache.held.at > TTL_MS) cache.held = { at: now, meta: raw, fields: new Map() };
+  const held = cache.held;
   for (const field of fields) {
     if (!held.fields.has(field)) held.fields.set(field, await readField(kv, gen, field));
   }

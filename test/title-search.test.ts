@@ -6,11 +6,11 @@
 // Scene's title lists that Scene first (`title-search.ts`).
 
 import assert from "node:assert/strict";
-import { beforeEach, describe, it } from "node:test";
+import { describe, it } from "node:test";
 
 import { ITEM_SHAPE, sceneToItem } from "../src/catalogue/item.ts";
 import { emptyState, STATE_KEY } from "../src/catalogue/job.ts";
-import { countLibrary, forgetCounts } from "../src/stash/counts.ts";
+import { countLibrary } from "../src/stash/counts.ts";
 import type { KindBrowseQuery, KindItemInput } from "../src/host.ts";
 import { answer } from "../src/stash/graphql.ts";
 import { understand } from "../src/stash/understand.ts";
@@ -69,7 +69,7 @@ async function library() {
   // A model to learn from, so a miss is recorded (`recordMiss`).
   host.ai = new FakeAI();
   await host.kv.put(STATE_KEY, JSON.stringify({ ...emptyState(), itemShape: ITEM_SHAPE }));
-  await countLibrary(host.kv, items);
+  await countLibrary(host, items);
   const browses: KindBrowseQuery[] = [];
   (host as unknown as Record<string, unknown>).kinds = {
     ...host.kinds,
@@ -112,9 +112,6 @@ async function search(q: string, opts: { page?: number; per_page?: number; lib?:
   };
 }
 
-beforeEach(() => {
-  forgetCounts();
-});
 
 describe("a Scene's whole title as the search", () => {
   it("finds Play Nice or Watch Him Fuck Her, though Watching and Vaginal Sex are Tags called watch and fuck", async () => {

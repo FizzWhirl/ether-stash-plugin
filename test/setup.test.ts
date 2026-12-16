@@ -48,7 +48,6 @@ const stashdb = (accepts = true) =>
   );
 
 function fresh(options: ConstructorParameters<typeof MemoryHost>[0] = {}): MemoryHost {
-  forgetCounts();
   return new MemoryHost(options);
 }
 
@@ -316,7 +315,7 @@ describe("the set-up checklist", () => {
     await stashflow(h, "SceneAddPlay", { id: "11111111-1111-4111-8111-111111111111" });
     put(h, "counts/meta", { version: 1, live: { scenes: 12_345, expected: 12_345, fromStart: true, at: new Date(NOW).toISOString(), coverage: 1 } });
     put(h, "counts/live/availability", { yes: 4321, no: 8024 });
-    forgetCounts();
+    forgetCounts(h);
     const state = JSON.parse(h.kv.get("catalogue/state") as string);
     put(h, "catalogue/state", { ...state, lastFinished: new Date(NOW - 12 * MIN).toISOString() });
 

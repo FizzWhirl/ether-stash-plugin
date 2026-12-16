@@ -15,7 +15,7 @@ import { emptyState, STATE_KEY } from "../catalogue/job.ts";
 import { TRENDING_KEY } from "../catalogue/trending.ts";
 import type { EtherBrowseQuery, KindItemInput } from "../host.ts";
 import { localSceneItem, withLocalFile } from "../local/scenes.ts";
-import { countLibrary, forgetCounts } from "../stash/counts.ts";
+import { countLibrary } from "../stash/counts.ts";
 import { answer } from "../stash/graphql.ts";
 import { walkFromForTest } from "../stash/paging.ts";
 import type { StashScene } from "../stashdb/client.ts";
@@ -97,7 +97,7 @@ export async function sceneLibrary(list: string[], scenes: StashScene[], history
   const host = new MemoryHost();
   (host as unknown as { settings: unknown }).settings = { get: () => ({ listGenders: list }) };
   await host.kv.put(STATE_KEY, JSON.stringify({ ...emptyState(), itemShape: ITEM_SHAPE }));
-  await countLibrary(host.kv, items);
+  await countLibrary(host, items);
   if (trending) {
     const ids = trending.map((title) => scenes.find((s) => s.title === title)?.id ?? assert.fail(`no Scene ${title}`));
     await host.kv.put(TRENDING_KEY, JSON.stringify({ at: 1, tried: 1, ids }));
@@ -179,7 +179,6 @@ export async function sameOnEveryRoute({ list, scenes, filter = {}, q, history, 
   for (const walkFrom of [scenes.length * 10, 100]) {
     for (const asked of beside) {
       for (const order of orders) {
-        forgetCounts();
         walkFromForTest(walkFrom);
         const { find } = await sceneLibrary(list, all, history, files, trending);
         const got = await find(asked, { ...order, ...(q === undefined ? {} : { q }) });
@@ -226,7 +225,6 @@ export async function sameOrderWalked({
 }): Promise<string[]> {
   const orders: string[][] = [];
   for (const walkFrom of [scenes.length * 10, 100]) {
-    forgetCounts();
     walkFromForTest(walkFrom);
     const { find, asked } = await sceneLibrary(list, scenes, undefined, local);
     const titles: string[] = [];

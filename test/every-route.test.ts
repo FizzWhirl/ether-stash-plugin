@@ -9,7 +9,6 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import { castScene, sameOnEveryRoute, sameOrderWalked, sceneLibrary, tagged, type LocalFiles } from "../src/testing/every-route.ts";
-import { forgetCounts } from "../src/stash/counts.ts";
 import { restartInstanceForTest } from "../src/instance-memory.ts";
 import { walkFromForTest } from "../src/stash/paging.ts";
 import { STASHDB_URL, type StashScene } from "../src/stashdb/client.ts";
@@ -63,7 +62,6 @@ describe("the age filter's is empty and is set list the same Scenes on every rou
   it("is empty is never counted by Ether (over 30 s on live): the tally counts it", async () => {
     // Every gender listed too: the Scenes of two women then count each woman's age.
     for (const [list, sort] of [[], ["FEMALE"]].flatMap((l) => [{}, { sort: "date", direction: "ASC" }].map((o) => [l, o] as const))) {
-      forgetCounts();
       const { find, asked } = await sceneLibrary(list, unknown);
       const before = asked().length;
       const got = await find(age("IS_NULL", 0), { ...sort, per_page: 50 });
@@ -82,7 +80,6 @@ describe("the age filter's is empty and is set list the same Scenes on every rou
       return castScene(`One ${i}`, ["FEMALE", 44]);
     });
     for (const sort of [{}, { sort: "date", direction: "ASC" }]) {
-      forgetCounts();
       const { find } = await sceneLibrary([], many);
       assert.equal((await find(age("IS_NULL", 0), { ...sort, per_page: 3 })).count, 120, JSON.stringify(sort));
     }
@@ -476,7 +473,6 @@ describe("a StashDB id filter beside a Tag of many Scenes lists the same Scenes 
       [{ stash_id_endpoint: { stash_id: tenthId("Tenth 100"), modifier: "NOT_EQUALS" } }, "Tenth 100"],
     ] as [Record<string, unknown>, string][]) {
       for (const sort of ["random_1", "random_7"]) {
-        forgetCounts();
         walkFromForTest(100);
         const { find, asked } = await sceneLibrary([], tenths, undefined, LOCAL);
         const got = await find({ ...filter, ...tenthTag }, { sort, per_page: 40 });
@@ -519,7 +515,6 @@ describe("a filter of #141 that no Scene can pass lists nothing, in every order"
     ["the number of StashDB ids is empty", { stash_id_count: { value: 0, modifier: "IS_NULL" } }],
   ] as [string, Record<string, unknown>][]) {
     it(name, async () => {
-      forgetCounts();
       const { find } = await sceneLibrary([], tenths, undefined, LOCAL);
       for (const order of [{}, { sort: "date", direction: "ASC" }, { sort: "random_1" }, { sort: "performer_count", direction: "DESC" }]) {
         assert.deepEqual(await find(filter, order), { count: 0, titles: [] }, JSON.stringify(order));

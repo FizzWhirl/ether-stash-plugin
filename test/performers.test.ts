@@ -3,7 +3,7 @@
 // and sort StashDB ignores or lacks (height, measurements, tattoos…).
 
 import assert from "node:assert/strict";
-import { beforeEach, describe, it } from "node:test";
+import { describe, it } from "node:test";
 
 import { API_KEY_SECRET } from "../src/catalogue/job.ts";
 import { PAGE, PERFORMER_KIND, STUCK_TRIES, STUCK_WAIT_MS, WRITE_CHUNK, PERFORMERS_STATE_KEY, performersReady, performersStep, performersWanted, performerToItem, readPerformersState } from "../src/catalogue/performers.ts";
@@ -13,7 +13,6 @@ import { catalogueQuery } from "../src/stash/performer-catalogue.ts";
 import { findPerformers } from "../src/stash/directory.ts";
 import { etherBrowse } from "../src/testing/ether-browse.ts";
 import { MemoryHost } from "../src/testing/memory-host.ts";
-import { forgetCounts } from "../src/stash/counts.ts";
 import { fullCheckDue, noteScenePerformers, readHidden } from "../src/catalogue/performer-presence.ts";
 import { restartInstanceForTest } from "../src/instance-memory.ts";
 
@@ -63,7 +62,6 @@ async function imported(all: StashPerformer[]) {
   return { host, db, step };
 }
 
-beforeEach(() => forgetCounts());
 
 describe("Performers as items", () => {
   it("indexes what StashDB ignores, sorts on the item's columns, and keeps the details in the hints", () => {

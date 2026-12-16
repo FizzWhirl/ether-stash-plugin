@@ -4,7 +4,7 @@
 // does: a total only when it is free or asked `"exact"` (ether#682).
 
 import assert from "node:assert/strict";
-import { before, beforeEach, describe, it } from "node:test";
+import { before, describe, it } from "node:test";
 
 import type { KindBrowseQuery, KindItemInput } from "../src/host.ts";
 import { STATE_KEY } from "../src/catalogue/job.ts";
@@ -47,8 +47,8 @@ async function setup(): Promise<{ host: MemoryHost; eb: EtherBrowse; counts: Sce
   const host = new MemoryHost();
   const eb = etherBrowse(library);
   (host as unknown as Record<string, unknown>).kinds = { ...host.kinds, browse: eb.browse };
-  await countLibrary(host.kv, library);
-  return { host, eb, counts: (await readCounts(host.kv))! };
+  await countLibrary(host, library);
+  return { host, eb, counts: (await readCounts(host))! };
 }
 
 /** The browses that listed Scenes: not the library's total (no facets, one row) asked to count. */
@@ -66,9 +66,6 @@ async function pages(host: MemoryHost, q: KindBrowseQuery, n: number, perPage: n
   return { items: out, count };
 }
 
-beforeEach(() => {
-  forgetCounts();
-});
 
 const largeLists = () =>
   describe("large lists", () => {
@@ -117,8 +114,8 @@ const largeLists = () =>
     const host = new MemoryHost();
     const eb = etherBrowse(timed);
     (host as unknown as Record<string, unknown>).kinds = { ...host.kinds, browse: eb.browse };
-    await countLibrary(host.kv, timed);
-    const counts = (await readCounts(host.kv))!;
+    await countLibrary(host, timed);
+    const counts = (await readCounts(host))!;
     const longer = (i: KindItemInput) => (i.fields!.duration as number) >= 1801;
     const r = await findScenes(host, { sort: "released:desc", facets: { duration: ["1801..1000000000000000"] } }, 2, 40, { counts, walkFrom: 100 });
     assert.deepEqual(ids(r.items), ids(timed.filter(longer).sort(newest).slice(40, 80)));
@@ -246,8 +243,8 @@ const randomOrder = () =>
     const host = new MemoryHost();
     const eb = etherBrowse(skewed);
     (host as unknown as Record<string, unknown>).kinds = { ...host.kinds, browse: eb.browse };
-    await countLibrary(host.kv, skewed);
-    const counts = (await readCounts(host.kv))!;
+    await countLibrary(host, skewed);
+    const counts = (await readCounts(host))!;
     for (let seed = 1; seed <= 25; seed++) {
       const r = await findScenes(host, { sort: "released:desc" }, 1, 40, { counts, seed });
       assert.equal(new Set(ids(r.items)).size, 40, `seed ${seed}: a full page of different Scenes`);
@@ -300,11 +297,11 @@ async function midRewrite(): Promise<{ host: MemoryHost; eb: EtherBrowse; counts
   const eb = etherBrowse(rewriting);
   (host as unknown as Record<string, unknown>).kinds = { ...host.kinds, browse: eb.browse };
   await startTally(host.kv, false, 2600, "2026-11-21T10:57:43Z");
-  await flushTally(host.kv, "next", tallyItems(rewriting.slice(300, 500)), 2600);
+  await flushTally(host, "next", tallyItems(rewriting.slice(300, 500)), 2600);
   const state = { version: 1, scenesSince: null, editsSince: null, lastError: null, lastFinished: null, itemShape: 3, run: { kind: "sync", full: true, shape: 4, counts: { upserted: 500, deleted: 0, performerMoves: 0, refetches: 0 } } };
   await host.kv.put(STATE_KEY, JSON.stringify(state));
-  forgetCounts();
-  return { host, eb, counts: (await readCounts(host.kv))! };
+  forgetCounts(host);
+  return { host, eb, counts: (await readCounts(host))! };
 }
 
 /** Every page of a list until one comes back short; the count each page reported. */
@@ -446,8 +443,8 @@ const ageRanges = () =>
     const host = new MemoryHost();
     const eb = etherBrowse(aged);
     (host as unknown as Record<string, unknown>).kinds = { ...host.kinds, browse: eb.browse };
-    await countLibrary(host.kv, aged);
-    return { host, counts: (await readCounts(host.kv, ["ages"]))! };
+    await countLibrary(host, aged);
+    return { host, counts: (await readCounts(host, ["ages"]))! };
   }
 
   it("counts a Scene with a Performer in the range once, however many are", async () => {
@@ -477,8 +474,8 @@ const ageRanges = () =>
   it("falls back to each age's count for a tally counted before spans of ages", async () => {
     const { host } = await agedHost();
     await host.kv.delete("counts/live/agespan");
-    forgetCounts();
-    const counts = (await readCounts(host.kv, ["ages"]))!;
+    forgetCounts(host);
+    const counts = (await readCounts(host, ["ages"]))!;
     const r = await findScenes(host, { sort: "released:desc", facets: { ages: range(18, 24) } }, 1, 25, { counts, walkFrom: 50 });
     assert.ok(r.count > 0);
   });

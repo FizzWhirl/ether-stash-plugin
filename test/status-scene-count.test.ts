@@ -8,7 +8,6 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import { API_KEY_SECRET, catalogueStep, type JobStep } from "../src/catalogue/job.ts";
-import { forgetCounts } from "../src/stash/counts.ts";
 import { statusPage } from "../src/status/page.ts";
 import type { StashDB } from "../src/stashdb/client.ts";
 import { FakeStashDB, fakeWith, iso, MIN, T0 } from "../src/testing/fake-stashdb.ts";
@@ -16,7 +15,6 @@ import { MemoryHost } from "../src/testing/memory-host.ts";
 import { value } from "./status-helpers.ts";
 
 function hostWith(): MemoryHost {
-  forgetCounts();
   const host = new MemoryHost();
   host.secrets.set(API_KEY_SECRET, "key");
   (host as unknown as { settings: { get(): unknown } }).settings = { get: () => ({}) };

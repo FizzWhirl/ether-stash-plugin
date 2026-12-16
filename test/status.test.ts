@@ -12,7 +12,6 @@ import { handle } from "../src/plugin.ts";
 import { MemoryHost } from "../src/testing/memory-host.ts";
 import { STATUS_PAGE, statusPage, type StatusPage } from "../src/status/page.ts";
 import { localIso, relative } from "../src/status/view.ts";
-import { forgetCounts } from "../src/stash/counts.ts";
 import { ReleaseStore } from "../src/playback/store.ts";
 import { checkSpecStrings, validatePluginSpec } from "./viewspec.ts";
 import { counted, HOUR, MIN, NOW, panelTitles, put, value } from "./status-helpers.ts";
@@ -34,7 +33,6 @@ async function health(h: MemoryHost): Promise<{ status: string; reason: string }
 
 /** An install with a key, set-up finished and nothing wrong. */
 function well(): MemoryHost {
-  forgetCounts();
   const h = new MemoryHost();
   h.secrets.set("stashdbApiKey", "k");
   put(h, "setup/progress", { v: 1, key: "accepted", buildStarted: 1, buildFinished: 2, indexerAnswered: 3, stashflowServed: 4, scenePlayed: 5, finished: 5 });
@@ -118,7 +116,6 @@ describe("the Status page", () => {
 
   it("renders a fresh install without the network, within its read bound, writing nothing", async () => {
     const { h, reads } = counted();
-    forgetCounts();
     const body = await page(h);
     assert.deepEqual(validatePluginSpec(JSON.parse(JSON.stringify(body.spec))), []);
     // The checklist alone: no Catalogue before a build has started (`test/setup.test.ts`).

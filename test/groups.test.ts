@@ -2,14 +2,13 @@
 // FindGroup, and each Group's Scenes through FindScenes' `scene_filter.groups`.
 
 import assert from "node:assert/strict";
-import { beforeEach, describe, it } from "node:test";
+import { describe, it } from "node:test";
 
 import { sceneToItem } from "../src/catalogue/item.ts";
 import { TRENDING_KEY } from "../src/catalogue/trending.ts";
 import type { KindItemInput } from "../src/host.ts";
 import { PREPARED_KEY } from "../src/playback/prepared.ts";
 import { STATE_KEY as PREWARM_STATE_KEY } from "../src/playback/prewarm-queue.ts";
-import { forgetCounts } from "../src/stash/counts.ts";
 import { answer } from "../src/stash/graphql.ts";
 import { COUNT_BUDGET_MS, STATS_KEY } from "../src/stash/groups.ts";
 import { KODI_OPERATIONS } from "../src/stash/kodi.ts";
@@ -87,10 +86,6 @@ async function allPages(host: MemoryHost, id: string, viewer: string | null = nu
 const newestFirst = (a: KindItemInput, b: KindItemInput) => (b.released ?? 0) - (a.released ?? 0) || (a.id < b.id ? -1 : 1);
 
 describe("StashFlow's Groups", () => {
-  beforeEach(() => {
-    forgetCounts();
-  });
-
   it("lists Trending and Newly prepared; Your favourites' newest only to a Viewer with favourites", async () => {
     const { host } = await setUp();
     const none = await ask(host, "FindGroups", { filter: { page: 1, per_page: 25 } });

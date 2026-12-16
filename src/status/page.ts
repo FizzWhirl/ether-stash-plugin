@@ -181,7 +181,7 @@ export async function statusPage(host: Host, now = Date.now()): Promise<StatusPa
     prewarmPerDay(host),
     kvUsage(kv),
     readScanState(host),
-    readCounts(kv, ["availability"]).catch(() => null),
+    readCounts(host, ["availability"]).catch(() => null),
     readSetup(kv),
     readWorkFacts(host),
   ]);

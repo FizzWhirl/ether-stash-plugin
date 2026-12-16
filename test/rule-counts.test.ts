@@ -18,7 +18,6 @@ import assert from "node:assert/strict";
 import { afterEach, beforeEach, describe, it } from "node:test";
 
 import type { Host, KindBrowseQuery } from "../src/host.ts";
-import { forgetCounts } from "../src/stash/counts.ts";
 import { answer } from "../src/stash/graphql.ts";
 import { walkFromForTest } from "../src/stash/paging.ts";
 import { etherBrowse } from "../src/testing/ether-browse.ts";
@@ -34,7 +33,6 @@ describe("Scene counts when a library Rule changes what the Viewer can see", () 
   let later = 0;
 
   beforeEach(() => {
-    forgetCounts();
     // Lists above 2% of the library are walked, as above 20,000 of the live ~990,000.
     walkFromForTest(SIZE * 0.02);
     realNow = Date.now;

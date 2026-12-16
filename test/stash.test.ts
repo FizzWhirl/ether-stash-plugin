@@ -59,7 +59,6 @@ function hostWithLibrary(all: KindItemInput[] = items) {
   const host = new MemoryHost();
   // The catalogue job's Scene counts, as a finished walk leaves them (`counts.ts`).
   for (const [key, value] of countRecords(all)) host.kv.put(key, value);
-  forgetCounts();
   const browses: KindBrowseQuery[] = [];
   const ether = etherBrowse(all);
   const streamed: string[] = [];
@@ -399,7 +398,7 @@ describe("Performers, Studios and Tags", () => {
     const meta = JSON.parse((await host.kv.get("counts/meta"))!);
     meta.live.coverage = 0.5;
     await host.kv.put("counts/meta", JSON.stringify(meta));
-    forgetCounts();
+    forgetCounts(host);
     restartInstanceForTest(host);
     assert.ok(!(await names()).includes(gone), "Ether counted it: none");
     restartInstanceForTest(host);
@@ -422,7 +421,7 @@ describe("Performers, Studios and Tags", () => {
     const meta = JSON.parse((await host.kv.get("counts/meta"))!);
     meta.live.coverage = 0.025;
     await host.kv.put("counts/meta", JSON.stringify(meta));
-    forgetCounts();
+    forgetCounts(host);
     restartInstanceForTest(host);
     const tags = (await dir(host, "FindTags", { filter: { per_page: 50 } })).data!.findTags.tags as { id: string; name: string; scene_count: number }[];
     const studios = (await dir(host, "FindStudios", { filter: { per_page: 50 } })).data!.findStudios.studios as { id: string; name: string; scene_count: number }[];
@@ -443,7 +442,7 @@ describe("Performers, Studios and Tags", () => {
     const meta = JSON.parse((await lib.host.kv.get("counts/meta"))!);
     meta.live.coverage = 0.5;
     await lib.host.kv.put("counts/meta", JSON.stringify(meta));
-    forgetCounts();
+    forgetCounts(lib.host);
     return lib;
   }
   /** Browses that counted one row (a facet, one item asked). */
@@ -1640,7 +1639,7 @@ describe("on Ether v0.3.18, which totals a browse only when it is free or asked 
       const meta = JSON.parse((await host.kv.get("counts/meta"))!);
       meta.live.coverage = coverage;
       await host.kv.put("counts/meta", JSON.stringify(meta));
-      forgetCounts();
+      forgetCounts(host);
       const tags = (await dir(host, "FindTags", { filter: { per_page: 50 } })).data!.findTags.tags as { id: string; name: string; scene_count: number }[];
       const studios = (await dir(host, "FindStudios", { filter: { per_page: 50 } })).data!.findStudios.studios as { id: string; name: string; scene_count: number }[];
       assert.ok(tags.length > 0 && studios.length > 0);
