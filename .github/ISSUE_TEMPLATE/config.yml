@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security vulnerability
+    url: https://github.com/FizzWhirl/ether-stash-plugin/security/advisories/new
+    about: Report it privately, not as an issue.
+  - name: A problem in Ether itself
+    url: https://github.com/braedonsaunders/ether/issues
+    about: Ether's own bugs belong in its repository.

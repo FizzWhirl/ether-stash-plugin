@@ -1,0 +1,201 @@
+name: release
+
+# Pushing the tag `v<manifest version>` publishes that version: scripts/release.sh makes the release
+# commit, lands it, tags main and pushes the tag. The tag must equal manifest.json's version and its
+# commit must be on main, CHANGELOG.md must have a section for the version, and the gate and Ether's
+# conformance kit must pass.
+#
+# Two jobs. `build` runs the dependencies' code, Ether's binary and the tests, with a read-only
+# token and nothing to sign with; it hands the package on as an artifact. `publish` holds the write
+# token and the signing identity, and runs nothing but pinned actions and `gh` on that artifact.
+#
+# By hand (workflow_dispatch) it is a dry run, on the branch it is started from, with no tag:
+# every step runs but Publish (so no release and no tag), and Attest runs only when `attest` is
+# ticked. The package, its sha256 and the release's text are left as the run's artifact
+# `release-package`, to compare with a local `npm run pack`. Run it once on a new repository before
+# the first tag: a tag cannot be moved or pushed again.
+#
+# While the repository is private a tag does not publish from here: Actions minutes are billed, and
+# scripts/release.sh packs and publishes on the Owner's machine instead. The dry run still runs.
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      attest:
+        description: "Also sign the provenance attestation (public repository only). Its entry in the public transparency log cannot be removed."
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: ${{ github.event_name == 'workflow_dispatch' || !github.event.repository.private }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # origin/main: the tag's commit must be on it, and a test reads its manifest
+          persist-credentials: false
+      # No `cache: npm`: jobs that run other projects' text (the adoptions, Claude Code) save the
+      # npm cache on main, and a release is built from the registry, against the lock file.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+
+      - name: The version, and the tag that names it
+        id: version
+        run: |
+          version="$(node -p 'require("./manifest.json").version')"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] || { echo "::error::manifest.json's version '$version' is not a version"; exit 1; }
+          if [ "$GITHUB_EVENT_NAME" = push ]; then
+            if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+              echo "::error::tag $GITHUB_REF_NAME does not match manifest.json version $version"
+              exit 1
+            fi
+          else
+            echo "Dry run of $version from \`$GITHUB_REF_NAME\` at $GITHUB_SHA: nothing is published." >> "$GITHUB_STEP_SUMMARY"
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: The commit is on main
+        run: |
+          if git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then exit 0; fi
+          if [ "$GITHUB_EVENT_NAME" = push ]; then
+            echo "::error::$GITHUB_REF_NAME ($GITHUB_SHA) is not on main: a release is a commit that landed"
+            exit 1
+          fi
+          echo "::warning::$GITHUB_SHA is not on main: a tag here would be refused"
+
+      - name: Release text from CHANGELOG.md
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          mkdir -p dist-release
+          node scripts/release-edit.ts body "$VERSION" > dist-release/release-body.md
+          cat dist-release/release-body.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Pack
+        id: pack
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          pkg="stash-apps-$VERSION.etherpkg"
+          npm ci
+          npm run pack -- "dist-release/$pkg"
+          (cd dist-release && sha256sum "$pkg" > "$pkg.sha256")
+          echo "path=dist-release/$pkg" >> "$GITHUB_OUTPUT"
+          {
+            echo
+            echo '```'
+            cat "dist-release/$pkg.sha256"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Ether's build at .github/ether-release
+        # Downloaded with the token and checked against the sha256 in .github/ether-release.sha256.
+        # Nothing of it runs in this step.
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="$(cat .github/ether-release)"
+          scripts/ether-check.sh --download "$tag"
+          echo "ETHER_BIN=$PWD/.tmp/ether-$tag/ether" >> "$GITHUB_ENV"
+
+      - name: Ether conformance kit
+        env:
+          PKG: ${{ steps.pack.outputs.path }}
+        run: scripts/ether-check.sh "$(cat .github/ether-release)" "$PKG"
+
+      - name: Ether's build at .github/ether-latest, the newest release checked
+        # The oldest supported Ether above, the newest here: the add-on installs on both. Downloaded
+        # with the token and checked against .github/ether-release.sha256; nothing of it runs here.
+        id: latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          latest="$(cat .github/ether-latest)"
+          if [ "$latest" = "$(cat .github/ether-release)" ]; then echo "the oldest supported release: checked above"; exit 0; fi
+          scripts/ether-check.sh --download "$latest"
+          echo "tag=$latest" >> "$GITHUB_OUTPUT"
+      - name: Ether conformance kit on the newest release checked
+        if: steps.latest.outputs.tag != ''
+        env:
+          TAG: ${{ steps.latest.outputs.tag }}
+          PKG: ${{ steps.pack.outputs.path }}
+        run: scripts/ether-check.sh "$TAG" "$PKG"
+
+      - name: Gate
+        run: npm run check
+
+      - name: The package is still the one that was hashed
+        run: cd dist-release && sha256sum -c ./*.sha256
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-package
+          path: dist-release/
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write # create the release
+      id-token: write # sign the provenance attestation
+      attestations: write
+    env:
+      VERSION: ${{ needs.build.outputs.version }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-package
+          path: dist-release
+
+      - name: The package the build job hashed
+        run: cd dist-release && sha256sum -c "stash-apps-$VERSION.etherpkg.sha256"
+
+      - name: Attest build provenance
+        # Attestations need a public repository (or GitHub Enterprise Cloud). In a dry run only
+        # when asked for: the entry in the public transparency log stays.
+        if: ${{ !github.event.repository.private && (github.event_name == 'push' || inputs.attest) }}
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: dist-release/*.etherpkg
+
+      - name: Publish
+        # A draft first, with both files, then published: a run that fails half-way leaves a draft,
+        # which the re-run replaces. A release that is already published is never touched.
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          pkg="dist-release/stash-apps-$VERSION.etherpkg"
+          prerelease=()
+          case "$VERSION" in 0.*|*-*) prerelease=(--prerelease) ;; esac
+          if draft="$(gh release view "$GITHUB_REF_NAME" --json isDraft -q .isDraft 2>/dev/null)"; then
+            if [ "$draft" != true ]; then
+              echo "::error::$GITHUB_REF_NAME is already published"
+              exit 1
+            fi
+            gh release delete "$GITHUB_REF_NAME" --yes
+          fi
+          gh release create "$GITHUB_REF_NAME" --draft --verify-tag "${prerelease[@]}" \
+            --title "Adult scene apps (Stash) $VERSION" \
+            --notes-file dist-release/release-body.md \
+            "$pkg" "$pkg.sha256"
+          gh release edit "$GITHUB_REF_NAME" --draft=false
+          gh release view "$GITHUB_REF_NAME" --json url -q .url >> "$GITHUB_STEP_SUMMARY"

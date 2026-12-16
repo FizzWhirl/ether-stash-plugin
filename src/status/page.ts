@@ -1,0 +1,227 @@
+// The owner's page, "Status" (`/ether/view/status`, `contributes.pages`): what an Owner acts on.
+// Until set-up is finished it leads with the checklist (`setup.ts`): six steps, each done or not,
+// the first one not done saying what to do, with the Build the Catalogue button while there is a
+// build to start; then Needs attention when something else needs them, and Catalogue once a build
+// has started, and Background work once it has run. Once all six are done the checklist is one line for good (`workingLine`; a key
+// later removed or rejected is a reason, not a step again) and the page is Needs attention
+// (only when something needs them; `attention.ts`, the health route's reasons), Catalogue (Scenes
+// in it, the last and next sync, Sync now), Playing (Scenes Available, new Scenes waiting,
+// Prepared ahead today, the daily limit) and Background work (each task's last run and its Run
+// now, `work/status.ts`). Every other number is on the Diagnostics page
+// (`diagnostics.ts`). A ViewSpec document built from what was read (`statusSpec`), so a panel with
+// nothing to say is not drawn: labels are `$t:` keys, everything that changes is data.
+//
+// **Cheap by design.** Ether gives a view 2 s (`DeadlineFor`) and refuses the model on it, and a
+// string crossing the host boundary stays in the instance (#699). So rendering makes no network
+// call and reads only small keys: at most 12 `kv.get`s and no `kv.list` (test/status.test.ts),
+// `kv.usage`, the key's presence and the settings. Scenes Available is the Scene counts' own
+// number (`stash/counts.ts`), the one StashFlow's filters show, never a read of the Release buckets.
+// Scenes in Ether is Ether's count, which each finished sync asks for and keeps in the
+// catalogue's state (`scenesInEther`), so the page asks Ether nothing.
+//
+// **Only what Ether's console does not show.**
+// Left out on purpose: the health word and calls (Ether's header and Activity tab), the stored item
+// count (Settings, runtime limits), whether the StashDB key is saved (the Settings form) and
+// running jobs with their progress (Background jobs; the first build's is on step 3, where a
+// newcomer is looking). Ether shows no schedule times, so those are here. The build and sync
+// buttons ask for the catalogue's build or sync, which Background work runs (`catalogue/sync-now.ts`);
+// Ether's library sync does not.
+
+import type { Host } from "../host.ts";
+import { readApiKey, readState, SYNC_DUE_MS, type CatalogueState } from "../catalogue/job.ts";
+import { n } from "../numbers.ts";
+import { catalogueTask } from "../catalogue/work-task.ts";
+import { KEY_PLACE, stashdbOn } from "../catalogue/integration.ts";
+import { readCounts, type SceneCounts } from "../stash/counts.ts";
+import { prewarmPerDay, readPrewarmState, readQueue, utcDay, waiting } from "../playback/prewarm-queue.ts";
+import { readScanState } from "../local/scan.ts";
+import { kvUsage } from "../storage.ts";
+import { attentionFacts, attentionReasons, besideChecklist } from "./attention.ts";
+import { readSetup, setupProgress, workingLine } from "./setup.ts";
+import { button, relative, row, table, when, whenIso, type Row } from "./view.ts";
+import { readWorkFacts } from "../work/job.ts";
+import { isWanted, RUN_TASK_ACTION, workRows } from "../work/status.ts";
+
+export const STATUS_PAGE = "/ether/view/status";
+/** The catalogue button (`/ether/action/catalogue`, `catalogue/sync-now.ts`): the build, then a sync. */
+export const SYNC_ACTION = "catalogue";
+
+/** A two-column table of the set-up steps, bound to `data.setup`. */
+const steps = () => ({
+  kind: "table",
+  variant: "app",
+  rows: { $: "setup" },
+  rowKey: { $: "key" },
+  columns: [
+    { header: "$t:statusStep", cell: { kind: "text", field: { $: "label" } } },
+    { header: "$t:statusNow", cell: { kind: "text", field: { $: "value" }, tone: { $: "tone" } } },
+  ],
+});
+
+/** Background work's tasks: what, its last run, and its Run now button, bound to `data.work`. */
+const workTable = () => ({
+  kind: "table",
+  variant: "app",
+  rows: { $: "work" },
+  rowKey: { $: "key" },
+  columns: [
+    { header: "$t:statusWhat", cell: { kind: "text", field: { $: "label" } } },
+    { header: "$t:statusNow", cell: { kind: "text", field: { $: "value" }, tone: { $: "tone" } } },
+    { header: "$t:statusRunNowHeader", srOnlyHeader: true, cell: { kind: "widget", widget: "ether.actionButton", props: { label: "$t:statusRunNow", action: RUN_TASK_ACTION, params: { task: { $: "key" } }, variant: "outline" } } },
+  ],
+});
+
+export interface StatusShape {
+  /** Set-up is finished: the checklist is one line, and Playing is drawn. */
+  finished: boolean;
+  /** A reason holds that the checklist does not say itself. */
+  attention: boolean;
+  /** The first build can be started or carried on: the checklist carries its button. */
+  canBuild: boolean;
+  /** A build has started: the Catalogue panel is drawn. */
+  buildStarted: boolean;
+  /** A build has finished: the Catalogue panel carries Sync now. */
+  buildFinished: boolean;
+  /** Background work has run: its panel is drawn before set-up is finished too. */
+  workStarted: boolean;
+}
+
+/**
+ * The page's document for what there is to show. Until set-up is finished: the checklist, Needs
+ * attention when a reason holds, Catalogue once a build has started. After: the one-line summary,
+ * Needs attention when a reason holds, Catalogue, Playing. A block that depends on state is added
+ * here, not hidden by a `when`, so an absent one leaves no trace in what Ether draws.
+ */
+export function statusSpec(show: StatusShape) {
+  const checklist = { kind: "panel", title: "$t:statusSetupPanel", blocks: [steps(), ...(show.canBuild ? [button("$t:statusBuild", SYNC_ACTION)] : [])] };
+  const attention = { kind: "panel", title: "$t:statusAttentionPanel", blocks: [table("attention")] };
+  const catalogue = { kind: "panel", title: "$t:statusCataloguePanel", blocks: [table("catalogue"), ...(show.buildFinished ? [button("$t:statusSyncNow", SYNC_ACTION)] : [])] };
+  const playing = { kind: "panel", title: "$t:statusPlayingPanel", blocks: [table("playing")] };
+  const work = { kind: "panel", title: "$t:statusWorkPanel", blocks: [workTable()] };
+  return {
+    specVersion: 1,
+    layout: "detail",
+    header: [{ kind: "page-header", title: "$t:statusTitle", description: "$t:statusDescription" }],
+    body: [
+      ...(show.finished ? [{ kind: "text", content: { $: "summary" } }] : [checklist]),
+      ...(show.attention ? [attention] : []),
+      ...(show.finished || show.buildStarted ? [catalogue] : []),
+      ...(show.finished ? [playing] : []),
+      ...(show.finished || show.workStarted ? [work] : []),
+    ],
+  };
+}
+
+// ---- Sections -----------------------------------------------------------------------------------
+
+/**
+ * When the last sync finished, and when the next is due: now while Background work has the
+ * catalogue wanted (`work/state`), else `SYNC_DUE_MS` after the last finished.
+ */
+function syncRows(state: CatalogueState, keySaved: boolean, on: boolean, wanted: boolean, now: number): Row[] {
+  const finished = whenIso(state.lastFinished, now);
+  const last = row("last", "Last sync", finished ?? (state.scenesSince ? "Unknown" : "The first build has not finished"), finished ? "default" : "muted");
+  const finishedAt = state.lastFinished ? Date.parse(state.lastFinished) : NaN;
+  let next: string;
+  if (!keySaved) next = "Waits for a StashDB API key";
+  else if (!on) next = `Off: StashDB is turned off on ${KEY_PLACE}`;
+  else if (wanted || (Number.isFinite(finishedAt) && finishedAt + SYNC_DUE_MS <= now)) next = "Due now; it syncs every hour";
+  else if (Number.isFinite(finishedAt)) next = `Due ${when(finishedAt + SYNC_DUE_MS, now)}; it syncs every hour`;
+  else next = "Within the hour; it syncs every hour";
+  if (state.run !== null && keySaved && on) next += ". The run in progress continues first";
+  return [last, row("next", "Next sync", next, keySaved && on ? "default" : "warning")];
+}
+
+// ---- The page -----------------------------------------------------------------------------------
+
+export interface StatusPage {
+  spec: ReturnType<typeof statusSpec>;
+  data: {
+    /** One row per set-up step; drawn until set-up is finished. */
+    setup: Row[];
+    /** The checklist as one line, drawn once set-up is finished. */
+    summary: string;
+    /** One row per reason; empty when nothing needs the Owner, and then the panel is not drawn. */
+    attention: Row[];
+    catalogue: Row[];
+    playing: Row[];
+    /** One row per Background work task, with its Run now button. */
+    work: Row[];
+  };
+}
+
+/** The first build's progress for step 3, as "12,345 of 1,100,000 Scenes"; null when none is running. */
+export function buildingNow(state: CatalogueState): string | null {
+  const run = state.run;
+  if (!run) return null;
+  return `${n(run.counts.upserted)}${run.sceneTotal !== null ? ` of ${n(run.sceneTotal)}` : ""} Scenes`;
+}
+
+/** A count of Scenes; one taken from part of the Catalogue is an estimate (`coverage`, `stash/counts.ts`). */
+const counted = (counts: SceneCounts, value: number) => (counts.coverage < 1 ? `About ${n(value)}` : n(value));
+
+/**
+ * Scenes Available and the last sync as `workingLine` takes them, for the page's summary and
+ * Test's verdict (`test-button.ts`): null while nothing is counted, and while no sync has finished.
+ */
+export function availableAndSynced(state: CatalogueState | null, counts: SceneCounts | null, now: number): { available: string | null; synced: string | null } {
+  const finishedAt = state?.lastFinished ? Date.parse(state.lastFinished) : NaN;
+  return { available: counts ? counted(counts, counts.of("availability", "yes")) : null, synced: Number.isFinite(finishedAt) ? relative(finishedAt, now) : null };
+}
+
+/** The page: under a dozen small reads, no network. */
+export async function statusPage(host: Host, now = Date.now()): Promise<StatusPage> {
+  const kv = host.kv;
+  const [state, keySaved, on, queue, prewarm, perDay, usage, scan, counts, record, work] = await Promise.all([
+    readState(host).catch(() => null),
+    readApiKey(host).then((k) => k !== null),
+    stashdbOn(host),
+    readQueue(kv),
+    readPrewarmState(kv),
+    prewarmPerDay(host),
+    kvUsage(kv),
+    readScanState(host),
+    readCounts(kv, ["availability"]).catch(() => null),
+    readSetup(kv),
+    readWorkFacts(host),
+  ]);
+  const catalogueState = state ?? { version: 1, scenesSince: null, editsSince: null, run: null, lastError: null, lastFinished: null };
+
+  const progress = setupProgress({ keySaved, record, building: buildingNow(catalogueState) });
+  const setup = progress.steps.map((s) =>
+    row(s.key, `${s.number}. ${s.title}`, s.done ? "Done" : s === progress.next ? s.instruction : s.waiting, s.done ? "positive" : s === progress.next ? "default" : "muted"),
+  );
+
+  const attention = besideChecklist(attentionReasons(attentionFacts({ keySaved, record, state: catalogueState, usage, scan, work, now })), progress.finished).map((r) => row(r.key, r.label, r.text, r.tone));
+
+  // Ether's own count as the last finished sync left it (`countInEther`, `catalogue/job.ts`);
+  // during the first build, before any sync has finished, the Scene counts' size.
+  const inEther = catalogueState.scenesInEther;
+  const catalogue = [
+    row("scenes", "Scenes in Ether", inEther !== undefined ? n(inEther) : counts ? counted(counts, counts.scenes) : "None yet", inEther !== undefined || counts ? "default" : "muted"),
+    ...syncRows(catalogueState, keySaved, on, isWanted(work.tasks[catalogueTask.id]), now),
+  ];
+
+  // The Scene being prepared ahead now is on Ether's Background jobs card.
+  const today = prewarm.today?.day === utcDay(now) ? prewarm.today.started : 0;
+  const limit = perDay <= 0 ? "None" : today >= perDay ? `${n(perDay)} a day, reached: more Scenes are prepared ahead tomorrow` : `${n(perDay)} a day`;
+  const { available, synced } = availableAndSynced(catalogueState, counts, now);
+  const playing = [
+    row("available", "Scenes Available", available ?? "None yet", counts ? "default" : "muted"),
+    row("waiting", "New Scenes waiting", n(waiting(queue, prewarm).length)),
+    row("today", "Prepared ahead today", n(today)),
+    // Reaching it is an everyday event, so it is never a warning.
+    row("limit", "Daily limit", limit),
+  ];
+
+  const summary = workingLine(available, synced, attention.length > 0);
+  const spec = statusSpec({
+    finished: progress.finished,
+    attention: attention.length > 0,
+    canBuild: progress.canBuild,
+    buildStarted: record.buildStarted !== undefined,
+    buildFinished: record.buildFinished !== undefined,
+    workStarted: Object.keys(work.tasks).length > 0,
+  });
+  return { spec, data: { setup, summary, attention, catalogue, playing, work: workRows(work, now) } };
+}

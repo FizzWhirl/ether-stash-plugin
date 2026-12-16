@@ -1,0 +1,449 @@
+// Who claims a file the folder scan reads (#165): the order, as code. The scan (`scan.ts`) lists
+// the folders, judges the listings and works the queue; for the file at its head it asks
+// `claimFile`, which runs `CLAIM_ORDER`. The first step that applies takes the file and the rest
+// never see it, so a new rule for files is a step put at its place here, checked against every
+// step above it (ticket 30's first fix sat at the name Match and missed copies, which the copy step
+// takes):
+//
+//   1. returned: a Missing file listed again unchanged is restored;
+//   2. read: probed, its oshash read (or, under 64 KiB, its MD5): a file being written, not a
+//      video, or unreadable stops here;
+//   3. paired: a file paired as moved before the run was judged (`moves.ts`): its contents confirm
+//      the move, or undo it and it goes on;
+//   4. Ignored: its contents are an Ignored file's (ticket 10);
+//   5. without StashDB nothing can be told unmatched: tried again next scan;
+//   6. moved: its contents are a Missing file's;
+//   7. copied: its contents are a present file's; identified as that one was;
+//   8. identified: a Fingerprint match, else a name Match (unless a fingerprint settled it or the
+//      path held a Local Scene's file with the same contents), else a Local Scene.
+//
+// Folds happen at steps 7 and 8 (the path held a Local Scene's file, `localSceneFileAt`).
+//
+// A step answers null (not its file: the next step), "taken" (done with: off the queue), "again"
+// (changed so it is claimed afresh from step 1) or `{ wait }` (an Ether job runs: the call pauses).
+
+import type { CatalogueFilters } from "../catalogue/filters.ts";
+import { isLocalSceneId, localSceneId } from "../catalogue/scene-id.ts";
+import type { FolderHashJob, Host } from "../host.ts";
+import type { StashDB, StashScene } from "../stashdb/client.ts";
+import { faultCode } from "../words/model.ts";
+import { autoFill } from "./auto-fill.ts";
+import type { LocalSceneDetailsStore } from "./details.ts";
+import { fingerprintQuery, lookUpFingerprints, OSHASH_MIN_BYTES, sceneOf, usableHash, type FingerprintVerdict } from "./fingerprint.ts";
+import { identifyByName } from "./identify.ts";
+import { partNumber, partOfLocalScene, splitParts, splittable } from "./parts.ts";
+import { ignoredRecord } from "./ignored.ts";
+import { ByContent, movedRecord, undoPairing } from "./moves.ts";
+import { absolutePath, foldersOf } from "./roots.ts";
+import type { Queued, ScanRun } from "./scan.ts";
+import { guessedDetails, writeLocalScene, writeSceneWithFile } from "./scenes.ts";
+import { contentKey, matchedScene, type LocalFileRecord, type LocalFileStore } from "./store.ts";
+
+/** What a step answers for the file at the head of the queue. */
+export type Claim = null | "taken" | "again" | { wait: number };
+
+/** What the steps work with: the run, the stores, StashDB, and the scan's own writes. */
+export interface ClaimContext {
+  host: Host;
+  run: ScanRun;
+  /** When the run's listings were last healthy (`ScanState.healthyMs`), for undoing a pairing. */
+  healthyMs: number;
+  store: LocalFileStore;
+  db: StashDB | null;
+  filters: CatalogueFilters;
+  /** Performer names by id, read once a call for name Matches. */
+  performers: Map<string, string[]>;
+  detailsStore: LocalSceneDetailsStore;
+  clock: () => number;
+  /** Store a file's record; a Scene it was the Local file of, and no longer is, may leave (ticket 15). */
+  record: (next: LocalFileRecord) => Promise<void>;
+  /** Fold a Local Scene into a StashDB Scene (`fold.ts`); the contents index is read again. */
+  fold: (localId: string, scene: StashScene) => Promise<void>;
+  /** What the recorded files' contents are (`moves.ts`), read again after a fold or an undone pairing. */
+  contents: { current: ByContent };
+}
+
+type Step = (ctx: ClaimContext, file: Queued) => Promise<Claim>;
+
+/** 1. A Missing file listed again unchanged: its record and Scene as they were. */
+const returned: Step = async (ctx, file) => {
+  if (!file.returned) return null;
+  const { run } = ctx;
+  // A part of its Scene back beside parts split meanwhile is split too (`parts.ts`).
+  const split = async (scene: StashScene, r: LocalFileRecord) => {
+    if (splittable(r) && partNumber(r.path)) await splitParts({ ...ctx, counts: run.counts }, scene);
+  };
+  if (await restore(ctx.host, file, ctx.store, ctx.db, ctx.filters, split)) {
+    run.counts.returned = (run.counts.returned ?? 0) + 1;
+    return "taken";
+  }
+  // Its StashDB Scene could not be fetched: without StashDB, tried again next scan; when
+  // StashDB no longer has it, read again as a changed file.
+  if (ctx.db) {
+    delete file.returned;
+    file.counted = true;
+    run.counts.changed++;
+    return "again";
+  }
+  run.counts.retry++;
+  return "taken";
+};
+
+/** 2. Probed, and its contents told apart: its oshash, or under 64 KiB its MD5. */
+const read: Step = async (ctx, file) => {
+  const { host, run } = ctx;
+  if (!file.probe) {
+    // Looked at again just before the probe: a file that grew since the listing is still being written.
+    const now = await Promise.resolve()
+      .then(() => foldersOf(host).stat(file.root, file.path))
+      .catch(() => null);
+    if (now && (now.size !== file.size || (file.mtime !== undefined && now.mtime !== undefined && now.mtime !== file.mtime))) {
+      if (file.counted) run.counts.changed--;
+      run.counts.writing = (run.counts.writing ?? 0) + 1;
+      return "taken";
+    }
+    try {
+      const p = await host.media!.probe({ pattern: "file", path: absolutePath(file.root, file.path) });
+      file.probe = { durationSec: p.durationSec ?? 0, ...("width" in p ? { width: p.width, height: p.height, container: p.container } : {}) };
+    } catch (caught) {
+      if (faultCode(caught) === "host_error") {
+        await ctx.record({ root: file.root, path: file.path, size: file.size, mtime: file.mtime, state: "set-aside", seenAt: ctx.clock() });
+        run.counts.setAside++;
+      } else unread(run, file);
+      return "taken";
+    }
+  }
+  if (file.md5 === undefined && file.fingerprints?.oshash === undefined) {
+    // Its oshash first (#133): Ether reads its first and last 64 KiB, at any size.
+    let oshash: string | null = null;
+    if (file.size >= OSHASH_MIN_BYTES) {
+      try {
+        oshash = usableHash("oshash", (await foldersOf(host).hash(file.root, file.path, { algorithms: ["oshash"] })).oshash);
+      } catch {
+        unread(run, file);
+        return "taken";
+      }
+    }
+    file.fingerprints = { ...file.fingerprints, oshash };
+  }
+  if (contentKey(file) === undefined) {
+    // No oshash (a file under 64 KiB): its MD5 tells its contents apart.
+    const md5 = await md5Of(host, run, file);
+    if (md5 === "wait") return { wait: 2000 };
+    if (!md5) {
+      unread(run, file);
+      return "taken";
+    }
+    file.md5 = md5;
+  }
+  return null;
+};
+
+/** 3. A file paired as moved: its contents confirm the move, or undo it (`moves.ts`). */
+const paired: Step = async (ctx, file) => {
+  if (file.checked) return null;
+  const before = await ctx.store.get(file.root, file.path);
+  if (!before?.pairedWith) return null;
+  if (contentKey(before.pairedWith) === contentKey(file)) {
+    const { pairedWith: _paired, ...confirmed } = before;
+    await ctx.record({ ...confirmed, size: file.size, mtime: file.mtime, probe: file.probe });
+    ctx.run.counts.moved = (ctx.run.counts.moved ?? 0) + 1;
+    return "taken";
+  }
+  await undoPairing(ctx.host, before, ctx.clock(), ctx.healthyMs, ctx.db);
+  ctx.contents.current = new ByContent(ctx.store);
+  ctx.run.counts.split = (ctx.run.counts.split ?? 0) + 1;
+  return null;
+};
+
+/** 4. An Ignored file's contents: the owner removed this file, moved, renamed or copied (ticket 10). */
+const ignored: Step = async (ctx, file) => {
+  if (file.checked) return null;
+  const twin = (await twinsOf(ctx, file)).ignored;
+  if (!twin) return null;
+  const { root, path, size, mtime, probe } = file;
+  const md5 = file.md5 ?? twin.md5;
+  await ctx.record({ ...ignoredRecord(twin, ctx.clock()), root, path, size, mtime, probe, ...(md5 ? { md5 } : {}), seenAt: ctx.clock() });
+  ctx.run.counts.ignored = (ctx.run.counts.ignored ?? 0) + 1;
+  return "taken";
+};
+
+/** 5. Without StashDB nothing can be told unmatched: the file is tried again next scan. */
+const needsStashDB: Step = async (ctx) => {
+  if (ctx.db) return null;
+  ctx.run.counts.retry++;
+  return "taken";
+};
+
+/** 6. A Missing file's contents: that file moved. */
+const moved: Step = async (ctx, file) => {
+  if (file.checked) return null;
+  const twin = (await twinsOf(ctx, file)).moved;
+  if (!twin) return null;
+  const record = await movedRecord(ctx.host, file, twin, ctx.db!, ctx.filters, false);
+  if (!record) return null;
+  await ctx.record({ ...record, ...(file.md5 ? { md5: file.md5 } : {}), seenAt: twin.seenAt });
+  await ctx.store.remove(twin.root, twin.path);
+  ctx.contents.current.note(twin, true);
+  ctx.run.counts.moved = (ctx.run.counts.moved ?? 0) + 1;
+  return "taken";
+};
+
+/** 7. A present file's contents: a second Local file of its Scene, identified the way the original was. */
+const copied: Step = async (ctx, file) => {
+  if (file.checked) return null;
+  const original = (await twinsOf(ctx, file)).copied;
+  // Past the contents checks either way: only its identification is left.
+  file.checked = true;
+  if (!original) return null;
+  const { run } = ctx;
+  // The same contents: the same fingerprints and MD5.
+  const md5 = file.md5 ?? original.md5;
+  const second: LocalFileRecord = {
+    root: file.root, path: file.path, size: file.size, mtime: file.mtime, probe: file.probe, ...(md5 ? { md5 } : {}), state: original.state, sceneId: original.sceneId, ...(original.partOf ? { partOf: original.partOf } : {}), seenAt: ctx.clock(),
+    fingerprints: { ...file.fingerprints, ...original.fingerprints },
+    ...(original.matchedBy ? { matchedBy: original.matchedBy } : {}),
+  };
+  if (isLocalSceneId(original.sceneId!)) {
+    await ctx.record(second);
+    await writeLocalScene(ctx.host, original);
+    run.counts.unmatched++;
+    return "taken";
+  }
+  const known = await ctx.db!.scene(original.sceneId!).catch(() => null);
+  if (!known || known.deleted) return null;
+  second.matched = matchedScene(known);
+  // A Local Scene's file replaced in place by a copy of one a fingerprint identified folds it (decision 25).
+  const held = original.matchedBy === "fingerprint" ? localSceneFileAt(await ctx.store.get(file.root, file.path), contentKey(file)!) : null;
+  if (held && !held.same) await ctx.fold(held.id, known);
+  await ctx.record(second);
+  await writeSceneWithFile(ctx.host, known, ctx.filters);
+  run.counts.identified++;
+  return "taken";
+};
+
+/** 8. A Fingerprint match first (ticket 18), else a name Match, else a Local Scene. */
+const identified: Step = async (ctx, file) => {
+  const { host, run, store, clock } = ctx;
+  const db = ctx.db!;
+  const key = contentKey(file)!;
+  // A Fingerprint match first (ticket 18): it beats any name. A file already found to be no
+  // StashDB Scene waits only for its MD5.
+  const verdict = file.local ? null : await fingerprintStage(host, run, file, db);
+  if (verdict === "wait") return { wait: 2000 };
+  if (verdict === "retry") {
+    run.counts.retry++;
+    return "taken";
+  }
+  const fingerprints = file.fingerprints ?? {};
+  const byFingerprint = sceneOf(verdict);
+  // A Local Scene's own file read again: only a fingerprint takes it from its Local Scene,
+  // folding it; a name Match never does (`localSceneFileAt`).
+  const was = await store.get(file.root, file.path);
+  const held = localSceneFileAt(was, key);
+  const ofLocalScene = held?.same ? held.id : null;
+  const replacedOf = held && !held.same ? held.id : null;
+  // A fingerprint on several Scenes, none clearly closest, leaves the file Unmatched: no name settles it.
+  const found = file.local ? null : byFingerprint ?? (verdict || ofLocalScene ? null : await identifyByName(db, file.path, file.probe!.durationSec, ctx.performers));
+  // A part split from this Scene (`parts.ts`), or a file of its Local Scene, found to be it again
+  // stays that Local Scene's.
+  const partOf = was?.partOf ?? (held ? await partOfLocalScene(store, held.id) : undefined);
+  const scene = found && ofLocalScene && partOf === found.id ? null : found;
+  // The same contents read again keep their MD5; a new Local Scene's id is its file's MD5, read
+  // in full now (#133), and only for it.
+  if (!file.md5 && was?.md5 && contentKey(was) === key) file.md5 = was.md5;
+  if (!scene && !ofLocalScene && !file.md5) {
+    file.local = true;
+    const md5 = await md5Of(host, run, file);
+    if (md5 === "wait") return { wait: 2000 };
+    if (!md5) {
+      unread(run, file);
+      return "taken";
+    }
+    file.md5 = md5;
+  }
+  const md5 = file.md5;
+  if (byFingerprint) run.counts.byFingerprint = (run.counts.byFingerprint ?? 0) + 1;
+  // A Local Scene keeps the details it has (Guessed or confirmed); a new one is filled in
+  // from its path (ticket 06), and tried again next scan when StashDB cannot read its names.
+  const localId = scene ? null : (ofLocalScene ?? localSceneId(md5!));
+  let details = localId ? await ctx.detailsStore.get(localId) : null;
+  let fresh = false;
+  if (!scene && !details) {
+    const filled = await autoFill(db, file.path).catch(() => null);
+    if (!filled) {
+      run.counts.retry++;
+      return "taken";
+    }
+    details = guessedDetails(file.path, filled);
+    fresh = true;
+  }
+  const next: LocalFileRecord = {
+    root: file.root,
+    path: file.path,
+    size: file.size,
+    mtime: file.mtime,
+    probe: file.probe,
+    ...(md5 ? { md5 } : {}),
+    // A video StashDB does not know is the Local file of its own Local Scene (ticket 05).
+    state: scene ? "identified" : "unmatched",
+    sceneId: scene ? scene.id : localId!,
+    // A phash asked for again changes nothing about when the file came.
+    seenAt: file.rephash && was ? was.seenAt : clock(),
+    fingerprints,
+    ...(scene ? { matchedBy: byFingerprint ? ("fingerprint" as const) : ("name" as const), matched: matchedScene(scene) } : {}),
+    ...(!scene && partOf && ofLocalScene ? { partOf } : {}),
+  };
+  // Folded first, so the Local Scene's item is never deleted as its last file leaves (`fold.ts`).
+  if (scene && ofLocalScene) await ctx.fold(ofLocalScene, scene);
+  else if (byFingerprint && replacedOf && partOf !== byFingerprint.id) await ctx.fold(replacedOf, byFingerprint);
+  await ctx.record(next);
+  if (scene) {
+    await writeSceneWithFile(host, scene, ctx.filters);
+    run.counts.identified++;
+    // A numbered part of the Scene, with another beside it: each becomes its own Local Scene (#176).
+    if (byFingerprint && partNumber(file.path)) await splitParts({ ...ctx, counts: run.counts }, scene);
+  } else {
+    if (fresh) await ctx.detailsStore.put(localId!, details!);
+    await writeLocalScene(host, next, { details: details! });
+    if (!file.rephash) run.counts.unmatched++;
+  }
+  return "taken";
+};
+
+/** Who claims a file, in order: the first step that answers takes it. */
+export const CLAIM_ORDER: readonly Step[] = [returned, read, paired, ignored, needsStashDB, moved, copied, identified];
+
+/** The claim on the file at the head of the queue: the first step's answer, or "taken" when none had one. */
+export async function claimFile(ctx: ClaimContext, file: Queued): Promise<Exclude<Claim, null>> {
+  twins.delete(file);
+  for (const step of CLAIM_ORDER) {
+    const claim = await step(ctx, file);
+    if (claim) return claim;
+  }
+  return "taken";
+}
+
+// ---------------------------------------------------------------------------------------------
+// What the steps read
+
+type Twins = Awaited<ReturnType<ByContent["twins"]>>;
+/** A file's twins by contents, read once per claim (after a pairing is undone, the index read again). */
+const twins = new WeakMap<Queued, { of: ByContent; twins: Twins }>();
+
+async function twinsOf(ctx: ClaimContext, file: Queued): Promise<Twins> {
+  const kept = twins.get(file);
+  if (kept && kept.of === ctx.contents.current) return kept.twins;
+  const found = await ctx.contents.current.twins(contentKey(file)!, file.root, file.path);
+  twins.set(file, { of: ctx.contents.current, twins: found });
+  return found;
+}
+
+/**
+ * The Local Scene whose file this path held, as it is now or as it was before it went Missing (not
+ * Ignored), and whether `key` (`contentKey`) is the same contents. Read again unchanged inside, only a fingerprint
+ * takes it from its Local Scene (ticket 16); replaced in place (a better copy downloaded over it),
+ * it is still that Local Scene's file, and a Fingerprint match folds it (decision 25).
+ */
+function localSceneFileAt(was: LocalFileRecord | null | undefined, key: string): { id: string; same: boolean } | null {
+  const unmatched = was?.state === "unmatched" || (was?.state === "missing" && was.was === "unmatched");
+  if (!unmatched || !was.sceneId || !isLocalSceneId(was.sceneId)) return null;
+  return { id: was.sceneId, same: contentKey(was) === key };
+}
+
+/** A new file whose probe or read failed: tried again next scan, its size noted (see `ScanRun.unread`). */
+function unread(run: ScanRun, file: Queued): void {
+  run.counts.retry++;
+  run.unread = [...(run.unread ?? []), file.size];
+}
+
+/**
+ * Start, or poll, the background hash job of the file at the head of the queue (Ether runs one per
+ * plugin). "wait": it still runs, or another job of the plugin does. Null when it failed.
+ */
+async function hashJob(host: Host, run: ScanRun, start: () => Promise<FolderHashJob> | FolderHashJob): Promise<FolderHashJob | "wait" | null> {
+  let job: FolderHashJob;
+  try {
+    job = run.hashing ? await foldersOf(host).hashPoll(run.hashing.id) : await start();
+    if (job.state === "running") {
+      run.hashing = { id: job.id };
+      job = await foldersOf(host).hashPoll(job.id);
+    }
+  } catch (caught) {
+    // Another job of this plugin still runs (Ether allows one): wait for it.
+    if (/already has a running job|global job limit/.test(caught instanceof Error ? caught.message : String(caught))) return "wait";
+    delete run.hashing;
+    return null;
+  }
+  if (job.state === "running") return "wait";
+  delete run.hashing;
+  return job;
+}
+
+/** The file's MD5 from Ether's background job, asked for alone (#133). "wait": it still runs; null when it failed. */
+async function md5Of(host: Host, run: ScanRun, file: Queued): Promise<string | "wait" | null> {
+  const job = await hashJob(host, run, () => foldersOf(host).hashStart(file.root, file.path, { algorithms: ["md5"] }));
+  if (job === "wait") return "wait";
+  return (job?.state === "done" ? job.result?.md5?.toLowerCase() : undefined) ?? null;
+}
+
+/**
+ * The file's Fingerprint match (`fingerprint.ts`): its oshash looked up first (read before the
+ * checks); a match there settles it. Otherwise Ether's phash job, and both looked up together. "wait":
+ * the phash job runs; "retry": StashDB failed, the file is tried again next scan.
+ */
+async function fingerprintStage(host: Host, run: ScanRun, file: Queued, db: StashDB): Promise<FingerprintVerdict | "wait" | "retry"> {
+  const fp = (file.fingerprints ??= {});
+  const durationSec = file.probe?.durationSec ?? 0;
+  if (!file.oshashLookedUp) {
+    if (usableHash("oshash", fp.oshash)) {
+      let verdict;
+      try {
+        [verdict] = await lookUpFingerprints(db, [{ fingerprints: { oshash: fp.oshash }, durationSec }]);
+      } catch {
+        return "retry";
+      }
+      if (sceneOf(verdict)) return verdict!;
+    }
+    file.oshashLookedUp = true;
+  }
+  if (fp.phash === undefined) {
+    if (!(durationSec > 0)) fp.phash = null;
+    else {
+      const job = await hashJob(host, run, () => foldersOf(host).hashStart(file.root, file.path, { algorithms: ["phash"] }));
+      if (job === "wait") return "wait";
+      fp.phash = job?.state === "done" ? usableHash("phash", job.result?.phash) : null;
+    }
+  }
+  if (fingerprintQuery(fp).length === 0) return null;
+  try {
+    return (await lookUpFingerprints(db, [{ fingerprints: fp, durationSec }]))[0] ?? null;
+  } catch {
+    return "retry";
+  }
+}
+
+/** A Missing file found again unchanged: its record and Scene as they were. False when its StashDB Scene cannot be fetched. */
+async function restore(host: Host, file: Queued, store: LocalFileStore, db: StashDB | null, filters: CatalogueFilters, after: (scene: StashScene, r: LocalFileRecord) => Promise<void>): Promise<boolean> {
+  const r = await store.get(file.root, file.path);
+  if (!r || r.state !== "missing" || !r.was || !r.sceneId) return true;
+  const { was, missingSince: _since, missingAt: _at, ...rest } = r;
+  const restored: LocalFileRecord = { ...rest, state: was };
+  if (isLocalSceneId(r.sceneId)) {
+    await store.put(restored);
+    await writeLocalScene(host, restored);
+    return true;
+  }
+  if (!db) return false;
+  let scene;
+  try {
+    scene = await db.scene(r.sceneId);
+  } catch {
+    return false;
+  }
+  if (!scene || scene.deleted) return false;
+  await store.put(restored);
+  await writeSceneWithFile(host, scene, filters);
+  await after(scene, restored);
+  return true;
+}

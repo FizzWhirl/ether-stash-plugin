@@ -1,0 +1,132 @@
+// The Test button in Ether's drawer (`/ether/test`): the set-up checklist's verdict in a sentence
+// or two (`setupVerdict`, `setup.ts`), from the facts the Status page reads, so the two cannot
+// disagree. Either the one problem and its fix, or the next set-up step, or "Working" with the
+// number of Scenes Available and the last sync.
+//
+// Unlike a page, Test has time for the network, so it makes three live checks first:
+//
+// - **The key.** StashDB is asked, and its answer is recorded for step 1 (`noteKeyAnswer`). No
+//   key, a rejected key or no answer is the whole message: nothing else can be checked.
+// - **Left-out Tag and Studio names** StashDB does not know (typed by hand in What to import) are
+//   named and fail Test, since an unknown name leaves nothing out.
+// - **The Hint providers** that are on. One that is down is counted in a few words and does not
+//   fail Test: Play and the jobs carry on without it.
+//
+// Test is not ok when the key does not work, a left-out name is unknown, or the problem is one
+// the Status page shows as an error (the last sync failed). A warning there (storage nearly full,
+// a scan held back) is said and leaves Test ok; storage nearly full is added to any other verdict
+// too. All being well, storage, waiting Scenes, retries and learned words are not mentioned: they
+// are rows on the Status and Diagnostics pages.
+
+import { readApiKey, readState, stashdbFor } from "../catalogue/job.ts";
+import { scopeNamesNote } from "../catalogue/filters.ts";
+import { parseAddonJson, PROVIDERS, providerOn, type HintProvider } from "../hints/providers.ts";
+import { HINT_TIMEOUT_MS } from "../hints/tpb.ts";
+import type { Host } from "../host.ts";
+import { fetchAll } from "../http-many.ts";
+import { readScanState } from "../local/scan.ts";
+import { readCounts } from "../stash/counts.ts";
+import { StashDBError } from "../stashdb/client.ts";
+import { kvUsage } from "../storage.ts";
+import { attentionFacts, attentionReasons, besideChecklist } from "./attention.ts";
+import { readWorkFacts } from "../work/job.ts";
+import { availableAndSynced, buildingNow } from "./page.ts";
+import { noteKeyAnswer, readSetup, setupProgress, setupVerdict } from "./setup.ts";
+
+/**
+ * The Integrations card's Test connection (`TEST_ROUTE`, POSTed with no body): StashDB asked with
+ * the saved key, its answer noted for set-up step 1 as Test notes it. Ether shows only `ok`; the
+ * message is the add-on's own (a provider's could carry credentials, so Ether drops it).
+ */
+export async function integrationTest(host: Host): Promise<TestAnswer> {
+  const key = await readApiKey(host);
+  if (!key) return { ok: false, message: "No StashDB API key is saved." };
+  try {
+    await stashdbFor(host, key).check();
+    await noteKeyAnswer(host, true);
+    return { ok: true, message: "StashDB accepted the key." };
+  } catch (caught) {
+    if (caught instanceof StashDBError && caught.failure === "key_rejected") await noteKeyAnswer(host, false);
+    return { ok: false, message: caught instanceof Error ? caught.message : String(caught) };
+  }
+}
+
+export interface TestAnswer {
+  ok: boolean;
+  message: string;
+}
+
+/**
+ * The key's test, for StashDB's card and the setup wizard's first step alike: the card shows only
+ * `ok` (it drops a provider's words, which may carry credentials); the wizard shows `detail`, after
+ * Ether masks the add-on's known secrets in it (`TestSetupStep`).
+ */
+export async function keyTest(host: Host): Promise<TestAnswer & { detail: string }> {
+  const answer = await integrationTest(host);
+  return { ...answer, detail: answer.ok ? "StashDB accepted the key. Continue to the next step." : answer.message };
+}
+
+/** What Ether shows the Owner who pressed Test (`{ok, message}`, `kit/check.go`). */
+export async function testVerdict(host: Host, now = Date.now()): Promise<TestAnswer> {
+  const key = await readApiKey(host);
+  if (key) {
+    try {
+      await stashdbFor(host, key).check();
+      await noteKeyAnswer(host, true);
+    } catch (caught) {
+      // A StashDB problem is a failed test, never a plugin error (plan §4.1).
+      if (!(caught instanceof StashDBError)) return { ok: false, message: String(caught) };
+      if (caught.failure !== "key_rejected") return { ok: false, message: `${caught.message.replace(/\.+$/, "")}. The key was not checked; press Test again in a few minutes.` };
+      await noteKeyAnswer(host, false);
+    }
+  }
+
+  const [state, record, usage, scan, counts, work] = await Promise.all([
+    key ? readState(host) : null,
+    readSetup(host.kv),
+    kvUsage(host.kv),
+    readScanState(host),
+    readCounts(host.kv, ["availability"]).catch(() => null),
+    readWorkFacts(host),
+  ]);
+  const progress = setupProgress({ keySaved: key !== null, record, building: state ? buildingNow(state) : null });
+  const facts = attentionFacts({ keySaved: key !== null, record, state, usage, scan, work, now });
+  const reasons = besideChecklist(attentionReasons(facts), progress.finished);
+  const problem = reasons[0];
+  // A key missing or rejected is the whole message, since nothing else can be checked: step 1's
+  // instruction while the checklist is drawn, the key's reason once set-up is finished.
+  if (facts.key !== "ok") return { ok: false, message: setupVerdict(progress, { problem: problem?.text, available: null, synced: null }) };
+
+  const parts = [setupVerdict(progress, { problem: problem?.text, ...availableAndSynced(state, counts, now) })];
+  let ok = problem?.tone !== "negative";
+  // Storage nearly full is said whatever else is: it explains Releases going missing.
+  const storage = reasons.find((r) => r.key === "storage-full");
+  if (storage && storage !== problem) parts.push(storage.text);
+  const names = await scopeNamesNote(host).catch(() => null);
+  if (names) {
+    parts.push(names);
+    ok = false;
+  }
+  const hints = await hintProvidersNote(host).catch(() => null);
+  if (hints) parts.push(hints);
+  return { ok, message: parts.join(" ") };
+}
+
+/**
+ * "1 of 3 Hint providers did not answer.", of the providers that are on, each asked for its
+ * manifest in one parallel round. Null when all answered, or none is on.
+ */
+async function hintProvidersNote(host: Host): Promise<string | null> {
+  const on: HintProvider[] = [];
+  for (const p of Object.values(PROVIDERS)) if (await providerOn(host, p.id)) on.push(p);
+  if (on.length === 0) return null;
+  const answers = await fetchAll(host.http, on.map((p) => ({ url: `${p.base}/manifest.json`, timeoutMs: HINT_TIMEOUT_MS * 2 })));
+  const down = answers.filter((a) => {
+    try {
+      return a.response?.status !== 200 || typeof (parseAddonJson(a.response.body) as { id?: unknown }).id !== "string";
+    } catch {
+      return true;
+    }
+  }).length;
+  return down > 0 ? `${down} of ${on.length} Hint ${on.length === 1 ? "provider" : "providers"} did not answer.` : null;
+}

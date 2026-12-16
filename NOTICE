@@ -1,0 +1,9 @@
+Adult scene apps (Stash), an Ether add-on
+
+assets/stash.png and assets/stash.svg are the Stash logo, used only to identify the Stash protocol
+this add-on serves (the Stash adapter on Ether's Apps page, the add-on's icon, and the top of README.md). Both come from
+the Stash project's ui/v2.5/public/stash_icon.svg (https://github.com/stashapp/stash, commit
+46d424fba, 2025-02-24): the PNG is that SVG rendered unchanged at 512 x 512; the SVG is it with
+editor metadata and its drop-shadow filter removed, which Ether cannot rasterize. The Stash project is licensed under the GNU Affero General Public License
+v3.0 (https://github.com/stashapp/stash/blob/develop/LICENSE). This add-on is not affiliated with
+or endorsed by the Stash project.

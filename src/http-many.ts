@@ -1,0 +1,147 @@
+// Several independent HTTP requests in as few host calls as Ether allows.
+//
+// Host calls are synchronous: `Promise.all` over `http.fetch` runs the requests one after another,
+// each its own guest -> host round trip. `http.fetchMany` (Ether v0.3.18, ether#703) runs up to 64
+// requests in parallel inside one call. Each request gets its own answer or its own error, in
+// order, and an error is the one `http.fetch` throws.
+
+import type { HostFetchManyResult, HostFetchRequest, HostFetchResponse, HttpService } from "./host.ts";
+
+/** One request's outcome: the response (any status), or what `http.fetch` threw. */
+export type Fetched = { response: HostFetchResponse; error?: undefined } | { response?: undefined; error: Error };
+
+/** Ether's bounds on `http.fetchMany` (v0.3.18, `internal/plugins/host_fetch_many.go`). */
+export const FETCH_MANY_MAX_REQUESTS = 64;
+export const FETCH_MANY_CONCURRENCY = 8;
+/** Fetches Ether runs at once per origin, across the server (`DefaultMaxFetchPerHost`). */
+export const FETCH_PER_ORIGIN = 6;
+/** `timeoutMs` as Ether clamps it per request: 30 s when unset, 60 s at most. */
+const DEFAULT_TIMEOUT_MS = 30_000;
+const MAX_TIMEOUT_MS = 60_000;
+/**
+ * The longest one `fetchMany` call is planned to take at worst. Ether ends the call after 2
+ * minutes, failing every item, and a host call that times out costs the instance; so a batch is
+ * cut where the slowest case (every request to its timeout, in waves of 6 per origin and 8 in
+ * all) would pass this.
+ */
+const PLANNED_CALL_MS = 100_000;
+
+/** A fault as `http.fetch` throws it: `__ETHER_FAULT__{code, message}`, with `code` on the error. */
+export function faultError(fault: { code: string; message: string }): Error {
+  return Object.assign(new Error(`__ETHER_FAULT__${JSON.stringify({ code: fault.code, message: fault.message })}`), { code: fault.code });
+}
+
+const asError = (caught: unknown): Error => (caught instanceof Error ? caught : new Error(String(caught)));
+
+/** `scheme://host:port`, as Ether keys its per-origin cap; "" when unparseable. */
+export function originOf(url: string): string {
+  const m = /^\s*(https?):\/\/(?:[^@/?#]*@)?(\[[^\]]+\]|[^:/?#]+)(?::(\d+))?/i.exec(url);
+  if (!m) return "";
+  const scheme = m[1]!.toLowerCase();
+  return `${scheme}://${m[2]!.toLowerCase().replace(/\.$/, "")}:${m[3] ?? (scheme === "https" ? "443" : "80")}`;
+}
+
+const timeoutOf = (r: HostFetchRequest) => Math.min(MAX_TIMEOUT_MS, r.timeoutMs && r.timeoutMs > 0 ? r.timeoutMs : DEFAULT_TIMEOUT_MS);
+
+/** The requests split into `fetchMany` calls, in order: each within 64 and the planned worst time. */
+export function batchesOf(requests: HostFetchRequest[]): HostFetchRequest[][] {
+  const batches: HostFetchRequest[][] = [];
+  let batch: HostFetchRequest[] = [];
+  let perOrigin = new Map<string, number>();
+  let busiest = 0;
+  let slowest = 0;
+  for (const request of requests) {
+    const origin = originOf(request.url);
+    const timeout = timeoutOf(request);
+    if (batch.length > 0) {
+      // The worst case with this request added: waves of 8 in all and of 6 per origin.
+      const waves = Math.max(
+        Math.ceil((batch.length + 1) / FETCH_MANY_CONCURRENCY),
+        Math.ceil(Math.max(busiest, (perOrigin.get(origin) ?? 0) + 1) / FETCH_PER_ORIGIN),
+      );
+      if (batch.length >= FETCH_MANY_MAX_REQUESTS || waves * Math.max(slowest, timeout) > PLANNED_CALL_MS) {
+        batches.push(batch);
+        batch = [];
+        perOrigin = new Map();
+        busiest = 0;
+        slowest = 0;
+      }
+    }
+    batch.push(request);
+    const n = (perOrigin.get(origin) ?? 0) + 1;
+    perOrigin.set(origin, n);
+    busiest = Math.max(busiest, n);
+    slowest = Math.max(slowest, timeout);
+  }
+  if (batch.length > 0) batches.push(batch);
+  return batches;
+}
+
+async function one(http: HttpService, request: HostFetchRequest): Promise<Fetched> {
+  try {
+    return { response: await http.fetch(request) };
+  } catch (caught) {
+    return { error: asError(caught) };
+  }
+}
+
+/**
+ * Every request's outcome, in order, never throwing: one `http.fetchMany` call per batch of up to
+ * 64. A single request is a plain `fetch`. Requests pass through as they are (headers, `timeoutMs`, body); Ether
+ * caps each response at 10 MiB either way, and a `fetchMany` call at 10 MiB in all.
+ */
+export async function fetchAll(http: HttpService, requests: HostFetchRequest[]): Promise<Fetched[]> {
+  const many = http.fetchMany;
+  // One at a time when there is no `fetchMany` (a test host) or nothing to batch.
+  if (requests.length < 2 || typeof many !== "function") {
+    const out: Fetched[] = [];
+    for (const request of requests) out.push(await one(http, request));
+    return out;
+  }
+  const out: Fetched[] = [];
+  for (const batch of batchesOf(requests)) {
+    if (batch.length === 1) {
+      out.push(await one(http, batch[0]!));
+      continue;
+    }
+    let answers: HostFetchManyResult[] | null = null;
+    let failed: Error | null = null;
+    try {
+      answers = await many.call(http, batch, { concurrency: FETCH_MANY_CONCURRENCY });
+    } catch (caught) {
+      // The whole call refused or timed out: every request in it failed with that error.
+      failed = asError(caught);
+    }
+    batch.forEach((_, i) => {
+      const answer = answers?.[i];
+      if (failed || !answer) out.push({ error: failed ?? new Error("http.fetchMany gave no answer for this request") });
+      else if (answer.error) out.push({ error: faultError(answer.error) });
+      else out.push({ response: answer as HostFetchResponse });
+    });
+  }
+  return out;
+}
+
+/**
+ * A `fetch` that gathers the requests made together and sends them as one `fetchAll`: those
+ * started before the current job yields (the requests a `Promise.all` starts) go in one
+ * `http.fetchMany` call. Each caller still gets its own response or error, as from `http.fetch`.
+ */
+export function batchingFetch(http: HttpService): (request: HostFetchRequest) => Promise<HostFetchResponse> {
+  let waiting: { request: HostFetchRequest; resolve: (r: HostFetchResponse) => void; reject: (e: Error) => void }[] = [];
+  const flush = async () => {
+    const taken = waiting;
+    waiting = [];
+    const answers = await fetchAll(http, taken.map((w) => w.request)).catch((caught) => taken.map((): Fetched => ({ error: asError(caught) })));
+    taken.forEach((w, i) => {
+      const a = answers[i]!;
+      if (a.error) w.reject(a.error);
+      else w.resolve(a.response);
+    });
+  };
+  return (request) =>
+    new Promise<HostFetchResponse>((resolve, reject) => {
+      if (waiting.length === 0) void Promise.resolve().then(flush);
+      waiting.push({ request, resolve, reject });
+    });
+}

@@ -1,0 +1,124 @@
+{
+  "id": "local.bench.synthetic-items",
+  "name": "Synthetic items",
+  "version": "0.1.0",
+  "description": "Publishes synthetic items to measure Ether at full catalogue size. For a test instance only.",
+  "ether": {
+    "protocol": 1,
+    "kind": "content",
+    "capabilities": [
+      "catalog_provider",
+      "kind_resolver"
+    ],
+    "summary": "Catalogue size benchmark",
+    "license": "MIT",
+    "runtime": {
+      "kind": "hosted",
+      "entry": "plugin.js",
+      "limits": {
+        "memoryBytes": 268435456,
+        "deadline": "12h",
+        "unitBudget": 400000000000
+      }
+    },
+    "permissions": {},
+    "settings": {
+      "$ref": "settings.schema.json"
+    },
+    "contributes": {
+      "mediaKinds": [
+        {
+          "key": "scene",
+          "label": "Scene",
+          "library": {
+            "name": "Synthetic items"
+          },
+          "levels": [
+            {
+              "key": "scene",
+              "label": "Scene",
+              "playable": true
+            }
+          ],
+          "fields": [
+            {
+              "key": "studio",
+              "type": "string",
+              "label": "Studio",
+              "indexed": true
+            },
+            {
+              "key": "performers",
+              "type": "strings",
+              "label": "Performers",
+              "indexed": true
+            },
+            {
+              "key": "tags",
+              "type": "strings",
+              "label": "Tags",
+              "indexed": true
+            },
+            {
+              "key": "available",
+              "type": "string",
+              "label": "Available",
+              "indexed": true
+            },
+            {
+              "key": "hinted",
+              "type": "string",
+              "label": "Hinted",
+              "indexed": true
+            },
+            {
+              "key": "duration",
+              "type": "int",
+              "label": "Duration"
+            }
+          ],
+          "browse": {
+            "sorts": [
+              "title",
+              "index",
+              "year"
+            ],
+            "facets": [
+              "studio",
+              "performers",
+              "tags",
+              "available",
+              "hinted",
+              "year"
+            ],
+            "search": true
+          },
+          "sync": {
+            "mode": "push"
+          },
+          "present": {
+            "silo": {
+              "type": "Movie"
+            }
+          }
+        }
+      ],
+      "pages": [
+        {
+          "key": "bench",
+          "label": "Synthetic items",
+          "route": "/ether/view/bench"
+        }
+      ]
+    },
+    "strings": {
+      "en": {
+        "items": "Items published",
+        "rate": "Publish rate",
+        "run": "Run",
+        "publish": "Publish all items",
+        "clear": "Delete all items"
+      }
+    }
+  }
+}

@@ -1,0 +1,57 @@
+{
+ "data": {
+  "queryEdits": {
+   "count": 5311,
+   "edits": [
+    {
+     "id": "01a17056-5a75-7e0a-adee-94493ac0f0d5",
+     "operation": "MODIFY",
+     "closed": "2026-10-25T10:42:38.750203Z",
+     "target": {
+      "id": "1b077448-78f3-42e1-a7b4-49421e255168"
+     },
+     "merge_sources": [],
+     "details": {
+      "name": "Fantasy Dildo"
+     }
+    },
+    {
+     "id": "01a0c527-1a4c-7e66-8c59-120e71eecb33",
+     "operation": "MODIFY",
+     "closed": "2026-09-21T23:27:07.229918Z",
+     "target": {
+      "id": "f116a68f-88b2-4f46-addd-7d1371dddacb"
+     },
+     "merge_sources": [],
+     "details": {
+      "name": "Fire Play"
+     }
+    },
+    {
+     "id": "01a1e425-96d9-72fb-9611-6a00b5c17ae0",
+     "operation": "MODIFY",
+     "closed": "2026-11-16T11:44:00.36378Z",
+     "target": {
+      "id": "01a0d4ec-c4bc-7c3f-ac91-bd85ca7d4e51"
+     },
+     "merge_sources": [],
+     "details": {
+      "name": null
+     }
+    },
+    {
+     "id": "01a15a22-ffc2-7075-a14f-b8aaa6f4a0c7",
+     "operation": "MODIFY",
+     "closed": "2026-10-21T00:56:20.626011Z",
+     "target": {
+      "id": "72d9ee63-7edd-4957-9f01-0a4e20c7da8b"
+     },
+     "merge_sources": [],
+     "details": {
+      "name": null
+     }
+    }
+   ]
+  }
+ }
+}

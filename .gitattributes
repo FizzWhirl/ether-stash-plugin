@@ -1,0 +1,2 @@
+# Every ticket appends an entry; parallel branches then conflict only on where the entries meet.
+docs/agents/tickets-log.md merge=union

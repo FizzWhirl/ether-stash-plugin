@@ -1,0 +1,8 @@
+name: Feature request
+description: Suggest an improvement.
+labels: [needs-triage]
+body:
+  - type: textarea
+    id: problem
+    attributes: { label: What would you like to do, description: The problem first, then any solution you have in mind. }
+    validations: { required: true }

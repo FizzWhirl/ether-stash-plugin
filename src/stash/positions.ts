@@ -1,0 +1,198 @@
+// Where each page of a Scene list starts, shared by every Ether instance (2026-11-22).
+//
+// **Why.** Ether hands each request the instance idle longest, so a list's page 2 usually lands
+// on another instance than page 1. Positions were kept per instance only: a cold instance asked
+// for page N walked (or cursor-paged through Ether) pages 1…N again, so page N cost N pages of
+// rows. Measured with the test library (`src/testing/search-cost.ts`), "petit brunete outdoors"
+// read 6,161 rows on page 1 and 36,961 on page 6. Now each list's positions live in this
+// instance's memory and in KV, so any instance resumes where the last page ended: a page costs
+// its own rows.
+//
+// **What is kept, per viewer** (Ether applies the viewer's Rules to every browse, so a list's
+// positions are the viewer's) **and per list** (its query and page size): how it is paged (walked,
+// or answered by Ether), the walk's estimated count, where each recent page starts, the count,
+// whether that count is exact (Ether's, or what a walk listed once it reached the end), and the
+// Scene ids of the last few pages, so a page asked again (StashFlow re-asks a list it returns to)
+// is one browse of those ids. A list is held while the library is unchanged (`Library.stamp`:
+// Ether's library size and the catalogue job's last finished run); after that it starts again. A
+// page that shows the library is not the stamp's forgets the list under it (`forget`, `paging.ts`).
+//
+// **Storage.** `BUCKETS` KV keys (`stash/walk/<n>`), a list in the one its key hashes to, at most
+// `PER_BUCKET` lists each (the least recently used goes), `KEEP_PAGES` positions and `KEEP_IDS`
+// pages of ids a list: a few KB a key, read at most once and written at most once a request.
+
+import type { Host } from "../host.ts";
+import { viewerScope } from "./exact.ts";
+import { instanceMemory } from "../instance-memory.ts";
+
+/** Where a page starts: an Ether cursor ("" for the first), and how many matches of that batch came before. */
+export interface Position {
+  cursor: string;
+  skip: number;
+  /** Oldest first: 1 while dated Scenes are listed, 2 for the undated ones after them. */
+  phase: 1 | 2;
+}
+
+/** How a list is paged: walked (filtered here), or answered by Ether (its facets, or a text search). */
+export type Mode = "walk" | "plain" | "undated-last" | "text";
+
+/** One list, as remembered. */
+export interface Remembered {
+  stamp: string;
+  mode?: Mode;
+  /** A walked list's estimated count (`walkCount`), so a later page need not estimate again. */
+  est?: number;
+  /** `known[p - 1]` is where page p starts; null past the end; undefined not known. */
+  known: (Position | null | undefined)[];
+  total: number;
+  /** `total` is exact: Ether's, or what a walk listed once it reached the end. */
+  exact?: boolean;
+  /** Ether gave the list's total (`total` is Ether's count of the query, not a walk's). */
+  ether?: boolean;
+  /** The Scene ids of recent pages, by page. */
+  pages: Map<number, string[]>;
+}
+
+export const BUCKETS = 32;
+const PREFIX = "stash/walk/";
+const PER_BUCKET = 8;
+const KEEP_PAGES = 12;
+const KEEP_IDS = 3;
+/** Lists held in an instance's memory, at most. */
+const MAX_IN_MEMORY = 200;
+
+type Stored = {
+  k: string;
+  st: string;
+  at: number;
+  m?: Mode;
+  e?: number;
+  /** Page → [cursor, skip, phase], or 0 past the end. */
+  p: Record<string, [string, number, 1 | 2] | 0>;
+  t: number;
+  x?: 1;
+  r?: 1;
+  i?: Record<string, string[]>;
+};
+
+/** This instance's lists, by full key (viewer and list). */
+const memoryOf = instanceMemory(() => new Map<string, Remembered>());
+/** Buckets read in this request (the host object is new each request). */
+const read = new WeakMap<object, Map<string, Stored[]>>();
+
+/** FNV-1a: a string's bucket. */
+function bucketOf(key: string): string {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < key.length; i++) {
+    h ^= key.charCodeAt(i);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return PREFIX + (h % BUCKETS);
+}
+
+const fullKey = (host: Host, list: string) => `${viewerScope(host)}|${list}`;
+
+function fromStored(s: Stored): Remembered {
+  const known: (Position | null | undefined)[] = [];
+  for (const [page, v] of Object.entries(s.p ?? {})) known[Number(page) - 1] = v === 0 ? null : { cursor: v[0], skip: v[1], phase: v[2] };
+  const pages = new Map<number, string[]>();
+  for (const [page, ids] of Object.entries(s.i ?? {})) pages.set(Number(page), ids);
+  return { stamp: s.st, ...(s.m ? { mode: s.m } : {}), ...(s.e !== undefined ? { est: s.e } : {}), known, total: s.t, ...(s.x ? { exact: true } : {}), ...(s.r ? { ether: true } : {}), pages };
+}
+
+function toStored(k: string, r: Remembered): Stored {
+  const p: Stored["p"] = {};
+  const at = r.known.flatMap((v, i) => (v === undefined || i === 0 ? [] : [i]));
+  for (const i of at.slice(-KEEP_PAGES)) {
+    const v = r.known[i]!;
+    p[String(i + 1)] = v === null ? 0 : [v.cursor, v.skip, v.phase];
+  }
+  const i: Record<string, string[]> = {};
+  for (const page of [...r.pages.keys()].sort((a, b) => a - b).slice(-KEEP_IDS)) i[String(page)] = r.pages.get(page)!;
+  return { k, st: r.stamp, at: Date.now(), ...(r.mode ? { m: r.mode } : {}), ...(r.est !== undefined ? { e: r.est } : {}), p, t: r.total, ...(r.exact ? { x: 1 as const } : {}), ...(r.ether ? { r: 1 as const } : {}), ...(Object.keys(i).length ? { i } : {}) };
+}
+
+async function readBucket(host: Host, bucket: string): Promise<Stored[]> {
+  let mine = read.get(host);
+  if (!mine) read.set(host, (mine = new Map()));
+  const held = mine.get(bucket);
+  if (held) return held;
+  let list: Stored[] = [];
+  try {
+    const raw = await host.kv.get(bucket);
+    const parsed = raw ? (JSON.parse(raw) as unknown) : [];
+    if (Array.isArray(parsed)) list = parsed as Stored[];
+  } catch {
+    // Unreadable: as if empty.
+  }
+  mine.set(bucket, list);
+  return list;
+}
+
+/**
+ * A list as this instance or another left it, under this library stamp: from memory when it holds
+ * where `page` starts (or that page's ids), else from KV.
+ */
+export async function recall(host: Host, list: string, stamp: string, page: number): Promise<Remembered | undefined> {
+  const key = fullKey(host, list);
+  const mine = memoryOf(host).get(key);
+  const fresh = mine && mine.stamp === stamp ? mine : undefined;
+  if (fresh && (page <= 1 || fresh.known[page - 1] !== undefined || fresh.pages.has(page))) return fresh;
+  const stored = (await readBucket(host, bucketOf(key))).find((s) => s.k === key && s.st === stamp);
+  if (!stored) return fresh;
+  const kept = fromStored(stored);
+  if (!fresh) return kept;
+  // Both: what either knows.
+  kept.known.forEach((v, i) => {
+    if (fresh.known[i] === undefined) fresh.known[i] = v;
+  });
+  for (const [p, ids] of kept.pages) if (!fresh.pages.has(p)) fresh.pages.set(p, ids);
+  if (kept.exact && !fresh.exact) {
+    fresh.total = kept.total;
+    fresh.exact = true;
+  }
+  fresh.ether ||= kept.ether;
+  fresh.mode ??= kept.mode;
+  fresh.est ??= kept.est;
+  return fresh;
+}
+
+/**
+ * Forgets a list: this instance's memory of it (one per list, whatever its stamp) and its KV
+ * record under `stamp`. What it holds was read while the library was not the one the stamp names
+ * (a Rule changed what the Viewer can see, `paging.ts`). Another instance still holding the list
+ * may write it back under that stamp; its own pages check the library before keeping a count.
+ */
+export async function forget(host: Host, list: string, stamp: string): Promise<void> {
+  const key = fullKey(host, list);
+  memoryOf(host).delete(key);
+  const bucket = bucketOf(key);
+  try {
+    const stored = await readBucket(host, bucket);
+    const next = stored.filter((s) => !(s.k === key && s.st === stamp));
+    if (next.length === stored.length) return;
+    read.get(host)!.set(bucket, next);
+    await host.kv.put(bucket, JSON.stringify(next));
+  } catch {
+    // Left in KV: it is read again only under this stamp.
+  }
+}
+
+/** Keeps a list in memory, and in KV when `changed` (one write; a lost one only costs a walk). */
+export async function keep(host: Host, list: string, value: Remembered, changed: boolean): Promise<void> {
+  const key = fullKey(host, list);
+  const memory = memoryOf(host);
+  if (!memory.has(key) && memory.size >= MAX_IN_MEMORY) memory.delete(memory.keys().next().value!);
+  memory.delete(key);
+  memory.set(key, value);
+  if (!changed) return;
+  const bucket = bucketOf(key);
+  try {
+    const others = (await readBucket(host, bucket)).filter((s) => s.k !== key);
+    const next = [...others.sort((a, b) => b.at - a.at).slice(0, PER_BUCKET - 1), toStored(key, value)];
+    read.get(host)!.set(bucket, next);
+    await host.kv.put(bucket, JSON.stringify(next));
+  } catch {
+    // Walked again next time.
+  }
+}

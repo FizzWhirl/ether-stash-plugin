@@ -1,0 +1,153 @@
+<p align="center"><img src="assets/stash.svg" alt="Stash logo" width="96"></p>
+
+# Adult scene apps (Stash) for Ether
+
+[![ci](https://github.com/FizzWhirl/ether-stash-plugin/actions/workflows/ci.yml/badge.svg)](https://github.com/FizzWhirl/ether-stash-plugin/actions/workflows/ci.yml)
+[![release](https://img.shields.io/github/v/release/FizzWhirl/ether-stash-plugin?include_prereleases&sort=semver)](https://github.com/FizzWhirl/ether-stash-plugin/releases)
+[![licence: MIT](https://img.shields.io/badge/licence-MIT-blue.svg)](LICENSE)
+[![Ether](https://img.shields.io/badge/Ether-v0.4.1-6e40c9)](https://github.com/braedonsaunders/ether)
+
+> **Adults only (18+, or the age of majority where you live).** This add-on catalogues adult content.
+
+Browse every Scene on [StashDB](https://stashdb.org) in a Stash app, and play any of them through
+your own [Ether](https://github.com/braedonsaunders/ether) server.
+
+This add-on turns Ether into a [Stash](https://github.com/stashapp/stash) server. Point
+[StashFlow](https://github.com/Alchemist-Aloha/StashFlow) or
+[Kodi's Stash add-on](https://github.com/gitgiggety/plugin.video.stash) at it, and you get the
+whole StashDB Catalogue (Scenes, Performers, Studios, Tags and Groups) to browse, search and filter
+as if it were your own Stash library. Press Play on any Scene and the add-on finds a copy through
+the sources you have set up in Ether, checks it really is that Scene, and Ether plays it.
+
+## How it works
+
+1. **The Catalogue.** The add-on imports StashDB's Scenes into Ether and keeps them up to date every
+   hour. You choose how much: all of it, or narrowed by gender, year, Tag, Studio, length or age.
+2. **The apps.** StashFlow (Android, iOS, desktop) or Kodi signs in to Ether with a token of its
+   own and talks to it as it would to Stash.
+3. **Play.** The add-on searches Ether's indexers for that Scene, keeps only the Releases that
+   Match it, and hands them to Ether best first. If one fails, the next is tried.
+
+It hosts and ships no content: everything plays through the indexers, debrid services and Usenet
+providers you set up in Ether.
+
+## Features
+
+**Browsing**
+- Every StashDB Scene with its Studio, Performers, Tags and Groups, following StashDB's merges,
+  renames and deletions.
+- StashFlow's filters and sorts, and a Scene search that understands Performer and Tag names
+  (and their aliases) and ages.
+- Each Viewer has their own Watch history, ratings, Favourites and saved filters. Ether's library
+  Rules hide Scenes in the apps too.
+
+**Playing**
+- A Release is offered only when its name Matches the Scene, and is left out when its running time
+  shows it is a trailer or another Scene. Releases are ordered by your quality profile in Ether.
+- Finds the Scene's file inside a Pack (a torrent or Usenet post holding many Scenes), including
+  files split in parts and RAR sets.
+- **Prepared ahead:** new Scenes of your Favourite Performers and Studios, and the Scenes your
+  saved filters list, are looked for before anyone presses Play, so they start at once.
+
+**Your own files**
+- Pick folders in Ether and their videos are matched to StashDB Scenes by fingerprint or by name.
+  A matched file plays straight from disk; one with no StashDB Scene becomes a Local Scene of its
+  own.
+
+**Optional extras**
+- **Hint providers:** three third-party Stremio addons that suggest torrents for a Scene, so Play
+  can start without a search. On by default; each can be turned off (see [Privacy](#privacy)).
+- **A language model,** if you have one set up in Ether: it learns misspelt search words and settles
+  unclear files in Packs.
+
+**Looking after itself**
+- A Status page with what to do next, and a Diagnostics page with the numbers to quote in an issue.
+
+## What you need
+
+| | |
+|---|---|
+| Ether | **v0.4.1** or later. |
+| StashDB | A free account and its API key (the READ role is enough). |
+| Database | **PostgreSQL recommended.** The full Catalogue is about a million Scenes (some 40 GB). SQLite works but every write waits its turn, so a sync can hold up the rest of Ether. |
+| Sources in Ether | An indexer covering adult releases, and a debrid service or a Usenet provider. Without them Scenes browse but nothing plays. |
+| An app | [StashFlow](https://github.com/Alchemist-Aloha/StashFlow) (tested with 1.46.0) or [Kodi's Stash add-on](https://github.com/gitgiggety/plugin.video.stash) (tested with 0.0.10 in Kodi 21). |
+
+## Install
+
+1. Download `stash-apps-<version>.etherpkg` from the
+   [latest release](https://github.com/FizzWhirl/ether-stash-plugin/releases/latest).
+2. In Ether, open **Plugins**, install it from the file, and approve the
+   [permissions](#permissions) it asks for.
+3. Press **Run setup** when Ether offers it.
+
+To update, install the newer package over the old one: settings and stored data are kept.
+
+To check a download: `sha256sum -c stash-apps-<version>.etherpkg.sha256`, or
+`gh attestation verify stash-apps-<version>.etherpkg -R FizzWhirl/ether-stash-plugin`.
+
+## Setup
+
+Ether's setup drawer walks you through seven steps and saves each as you go. You can leave and come
+back: open the add-on on Ether's **Plugins** page and press **Open** beside **Continue setup**.
+
+1. **Connect to StashDB:** paste your StashDB API key.
+2. **Choose what to import** (optional): all of StashDB, or a narrower part of it.
+3. **Build the Catalogue:** this runs for several hours in the background.
+4. **Set up sources** in Ether: an indexer, and a debrid service or Usenet provider.
+5. **Add your own files** (optional): pick the folders that hold them.
+6. **Connect an app:** turn **Stash** on in Ether's **Apps**, create a sign-in, and add the server
+   in StashFlow or Kodi.
+7. **Play a Scene.**
+
+The [user guide](docs/user-guide.md) explains each step, every setting, Rules, Kodi, and the Status
+and Diagnostics pages.
+
+## Privacy
+
+The add-on talks to stashdb.org with your API key, and to nothing else unless the Hint providers are
+on. Of the three, only TPB 4K Porn is sent anything about a Scene: its StashDB id, at most once an
+hour, for a Scene that is played or Prepared ahead with nothing ready to play. Porn Tube and the
+Adult Stremio Addon are only asked for their own lists of newest releases. Turn any of them off in
+the add-on's settings.
+
+You are responsible for what you access through your sources, and for the law where you live.
+
+## Permissions
+
+Ether shows these when you install.
+
+| Permission | What for |
+|---|---|
+| Network: `stashdb.org` | The Catalogue, images and lists. |
+| Network: `tpb-adult-addon.click`, `ptube.ers.pw`, `asa.00696900.xyz` | The three Hint providers (see [Privacy](#privacy)). |
+| Secret: `stashdbApiKey` | Your StashDB key, kept by Ether and sent only to stashdb.org. |
+| Sources: search and check | Searching Ether's indexers and checking Usenet and debrid. |
+| Media: probe | Reading a Release's length and resolution, to tell the Scene from a trailer. |
+| Folders: read | Reading the folders you pick for your own files. Nothing is written. |
+| Language model: complete and search | Optional. You can revoke the "while a Viewer searches" part on its own. |
+| Storage: durable | Release lists and Pack file lists kept between restarts. |
+
+## Troubleshooting
+
+- **The app says "app unavailable", or every request answers 404:** Stash is turned off in Ether's
+  **Apps**.
+- **Every request fails, or StashFlow says the reply is invalid:** check that StashFlow's Stash URL
+  is the Server address Ether gave (ending in `/stash`) and that its authentication is
+  **Bearer Token**.
+- **Scenes browse but nothing plays:** Ether needs at least one working indexer and a debrid or
+  Usenet service (setup's **Set up sources** step).
+- **Anything else:** open an [issue](https://github.com/FizzWhirl/ether-stash-plugin/issues) with
+  the numbers from the add-on's **Diagnostics** page.
+
+## Contributing
+
+Bug reports and pull requests are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md). Report security
+problems privately, as [SECURITY.md](SECURITY.md) describes. Changes are listed in
+[CHANGELOG.md](CHANGELOG.md).
+
+## Licence
+
+[MIT](LICENSE). The Stash logo in `assets/` belongs to the Stash project (AGPL-3.0); see
+[NOTICE](NOTICE). This add-on is not affiliated with or endorsed by Stash, StashDB, StashFlow, Kodi
+or Ether.

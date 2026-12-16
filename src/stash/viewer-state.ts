@@ -1,0 +1,292 @@
+// Watch history and Favourites, kept per Ether Viewer (plan §6, ADR-0002).
+//
+// **Who:** Ether's adapter proxy resolves the Viewer from their token and tells the add-on in
+// `X-Ether-Viewer` (a numeric id; `frontendadapter/headers.go`, v0.3.16). A client cannot set
+// that header itself: the proxy only forwards an allowlist of client headers.
+//
+// **Where:** plugin storage, which allows 10,000 keys and 50 MiB for everything the add-on keeps
+// (Releases included). So history is grouped into 16 keys per Viewer by the first hex digit of
+// the Scene id (`watch/<viewer>/a`), about 80 bytes per watched Scene; Favourites and Performer
+// and Studio ratings are one key per Viewer (`favourites/<viewer>`), and saved filters (StashFlow's
+// presets) another (`presets/<viewer>`).
+//
+// Writes read, change and put back a group, so two writes at once from the same Viewer can lose
+// one; a resume point is saved again within seconds while playing, so that is tolerable.
+//
+// **Never dropped to make room.** If storage is full, a write first drops old Release records
+// (`putMakingRoom`); if that is not enough the change fails with a plain `StorageFull` message,
+// which the GraphQL answer passes on. Measured (`scripts/measure-storage.ts`): about 130 bytes
+// per watched Scene, 39 per favourite, 42 per rating, about 420 per preset.
+
+import type { Host, KindItemState, KvService } from "../host.ts";
+import { utf8Length } from "../catalogue/item.ts";
+import { KIND } from "../catalogue/kind.ts";
+import { LOCAL_SCENE_PREFIX } from "../catalogue/scene-id.ts";
+import { putMakingRoom } from "../playback/store.ts";
+import type { SceneState } from "./stash-scene.ts";
+
+/** What one Viewer did with one Scene. Absent fields are Stash's defaults. */
+export interface Watched {
+  /** Seconds into the Scene where playback stopped. */
+  resume?: number;
+  /** Seconds watched, summed. */
+  duration?: number;
+  plays?: number;
+  o?: number;
+  /** 1–100, Stash's `rating100`. */
+  rating?: number;
+  /** When last played, ms. */
+  playedAt?: number;
+  /** When an O was last counted, ms (recorded from 2026-11-27). */
+  oAt?: number;
+}
+
+export type FavouriteKind = "performer" | "studio" | "tag";
+
+export type Favourites = Record<FavouriteKind, string[]>;
+
+/** Ratings (1–100) a Viewer gave Performers and Studios, by StashDB id. */
+export type Ratings = Record<"performer" | "studio", Record<string, number>>;
+
+/** A StashFlow preset, kept as StashFlow sent it: the add-on only stores and returns it. */
+export interface Preset {
+  id: string;
+  mode: string;
+  name: string;
+  find_filter: Record<string, unknown> | null;
+  object_filter: unknown;
+  ui_options: unknown;
+}
+
+/** At most this many presets per Viewer. */
+export const MAX_PRESETS = 200;
+/**
+ * A preset's stored form is at most this long. The add-on's storage is shared by every Viewer and
+ * the Releases (50 MiB), and a full write sheds Release records to make room (`putMakingRoom`),
+ * so what one Viewer can keep is bounded: 200 of these are 1.6 MiB. One with forty Tags, forty
+ * Performers and forty Studios by id is about 5 KB.
+ */
+export const MAX_PRESET_BYTES = 8 * 1024;
+/** A preset's name is at most this many characters. */
+export const MAX_PRESET_NAME = 100;
+
+/** A preset that is not stored, with the reason as the Viewer reads it in the app. */
+export class PresetRefused extends Error {}
+
+const watchKey = (viewer: string, sceneId: string) => {
+  // A Local Scene's by its MD5's first digit: the `c` of `local-` would put every one in one key.
+  const hex = sceneId.toLowerCase().replace(LOCAL_SCENE_PREFIX, "").replace(/[^0-9a-f]/g, "");
+  return `watch/${viewer}/${hex[0] ?? "0"}`;
+};
+const favouritesKey = (viewer: string) => `favourites/${viewer}`;
+const presetsKey = (viewer: string) => `presets/${viewer}`;
+const HEX = "0123456789abcdef";
+
+/** The add-on's record with Ether's: the higher play count, the later play, Ether's rating when none here. */
+export function merged(w: Watched | undefined, e: KindItemState | undefined): SceneState {
+  const own = stateOf(w);
+  if (!e) return own;
+  const ownAt = w?.playedAt ?? 0;
+  const at = Math.max(ownAt, e.lastPlayedAt ?? 0);
+  return {
+    ...own,
+    play_count: Math.max(own.play_count, e.playCount),
+    last_played_at: at > 0 ? new Date(at).toISOString() : null,
+    rating100: own.rating100 ?? (e.rating && e.rating > 0 ? Math.round(e.rating * 10) : null),
+  };
+}
+
+export function stateOf(w: Watched | undefined): SceneState {
+  return {
+    rating100: w?.rating ?? null,
+    o_counter: w?.o ?? 0,
+    play_count: w?.plays ?? 0,
+    play_duration: w?.duration ?? 0,
+    resume_time: w?.resume ?? null,
+    last_played_at: w?.playedAt ? new Date(w.playedAt).toISOString() : null,
+  };
+}
+
+async function readJSON<T>(kv: KvService, key: string, empty: T): Promise<T> {
+  const raw = await kv.get(key);
+  if (!raw) return empty;
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    return parsed && typeof parsed === "object" ? (parsed as T) : empty;
+  } catch {
+    return empty;
+  }
+}
+
+/** One Viewer's history and Favourites. */
+/**
+ * The viewer's plays and ratings in Ether's own stores (`kinds.state`, `played`, `rate`; ether lab
+ * after v0.3.20), shared with every Ether app: a Scene played in Ether's apps counts in StashFlow,
+ * and a play or rating from StashFlow is one in Ether too. Resume points and O-counts stay here.
+ */
+export interface EtherState {
+  state(ids: string[]): Promise<KindItemState[]>;
+  played(id: string): Promise<void>;
+  rate(id: string, rating: number): Promise<void>;
+}
+
+/** Ether's state calls for the adapter's viewer, or undefined when this Ether has none. */
+export function etherStateOf(host: Host): EtherState | undefined {
+  const k = host.kinds;
+  if (!k?.state || !k.played || !k.rate) return undefined;
+  return {
+    state: async (ids) => (await k.state!.call(k, KIND, ids)) ?? [],
+    played: async (id) => void (await k.played!.call(k, KIND, id)),
+    rate: async (id, rating) => void (await k.rate!.call(k, KIND, id, rating)),
+  };
+}
+
+export class ViewerState {
+  readonly kv: KvService;
+  readonly viewer: string;
+  readonly ether: EtherState | undefined;
+  constructor(kv: KvService, viewer: string, ether?: EtherState) {
+    this.kv = kv;
+    this.viewer = viewer;
+    this.ether = ether;
+  }
+
+  /** The state of each of these Scenes, reading each group once, with Ether's plays and ratings. */
+  async scenes(ids: string[]): Promise<Map<string, SceneState>> {
+    const keys = [...new Set(ids.map((id) => watchKey(this.viewer, id)))];
+    const groups = await Promise.all(keys.map((k) => readJSON<Record<string, Watched>>(this.kv, k, {})));
+    const all = Object.assign({}, ...groups) as Record<string, Watched>;
+    const shared = new Map<string, KindItemState>();
+    if (this.ether && ids.length > 0) {
+      for (let i = 0; i < ids.length; i += 500) {
+        // Best-effort: without Ether's answer, the add-on's own record stands.
+        const got = await this.ether.state(ids.slice(i, i + 500)).catch(() => [] as KindItemState[]);
+        for (const st of got) shared.set(st.id, st);
+      }
+    }
+    return new Map(ids.map((id) => [id, merged(all[id], shared.get(id))]));
+  }
+
+  /** Change one Scene's record and save it; returns the new record. A play or rating is Ether's too. */
+  async update(sceneId: string, change: (w: Watched) => Watched): Promise<Watched> {
+    const key = watchKey(this.viewer, sceneId);
+    const group = await readJSON<Record<string, Watched>>(this.kv, key, {});
+    const before = { ...(group[sceneId] ?? {}) };
+    const next = change({ ...(group[sceneId] ?? {}) });
+    // Drop what is back to the default, so an unrated, unplayed Scene takes no room.
+    for (const k of Object.keys(next) as (keyof Watched)[]) if (next[k] === undefined || next[k] === 0) delete next[k];
+    if (Object.keys(next).length === 0) delete group[sceneId];
+    else group[sceneId] = next;
+    if (Object.keys(group).length === 0) await this.kv.delete(key);
+    else await putMakingRoom(this.kv, key, JSON.stringify(group));
+    if (this.ether) {
+      // Best-effort: Ether's stores are a mirror here; a failure leaves the add-on's record as it is.
+      if ((next.plays ?? 0) > (before.plays ?? 0)) await this.ether.played(sceneId).catch(() => undefined);
+      if ((next.rating ?? 0) !== (before.rating ?? 0)) await this.ether.rate(sceneId, (next.rating ?? 0) / 10).catch(() => undefined);
+    }
+    return next;
+  }
+
+  /** Every Scene this Viewer has a record for (all 16 groups). */
+  async all(): Promise<Record<string, Watched>> {
+    const groups = await Promise.all([...HEX].map((h) => readJSON<Record<string, Watched>>(this.kv, `watch/${this.viewer}/${h}`, {})));
+    return Object.assign({}, ...groups) as Record<string, Watched>;
+  }
+
+  private async personal(): Promise<{ favourites: Favourites; ratings: Ratings }> {
+    const f = await readJSON<Partial<Favourites> & { ratings?: Partial<Ratings> }>(this.kv, favouritesKey(this.viewer), {});
+    return {
+      favourites: { performer: f.performer ?? [], studio: f.studio ?? [], tag: f.tag ?? [] },
+      ratings: { performer: f.ratings?.performer ?? {}, studio: f.ratings?.studio ?? {} },
+    };
+  }
+
+  private async savePersonal(p: { favourites: Favourites; ratings: Ratings }): Promise<void> {
+    await putMakingRoom(this.kv, favouritesKey(this.viewer), JSON.stringify({ ...p.favourites, ratings: p.ratings }));
+  }
+
+  async favourites(): Promise<Favourites> {
+    return (await this.personal()).favourites;
+  }
+
+  async ratings(): Promise<Ratings> {
+    return (await this.personal()).ratings;
+  }
+
+  /** Star or unstar one item: a parent Studio alone, never its sub-studios with it (#151). */
+  async setFavourite(kind: FavouriteKind, id: string, on: boolean): Promise<void> {
+    const p = await this.personal();
+    const list = new Set(p.favourites[kind]);
+    if (on) list.add(id);
+    else list.delete(id);
+    p.favourites[kind] = [...list];
+    await this.savePersonal(p);
+  }
+
+  /** Rate a Performer or Studio 1–100; undefined clears it. */
+  async setRating(kind: "performer" | "studio", id: string, rating: number | undefined): Promise<void> {
+    const p = await this.personal();
+    if (rating === undefined) delete p.ratings[kind][id];
+    else p.ratings[kind][id] = rating;
+    await this.savePersonal(p);
+  }
+
+  async presets(): Promise<Preset[]> {
+    const list = await readJSON<Preset[]>(this.kv, presetsKey(this.viewer), []);
+    return Array.isArray(list) ? list : [];
+  }
+
+  /** Save a new preset, or replace the one with the same id; returns what was stored. `PresetRefused` for one too large, or one past the 200th. */
+  async savePreset(input: Omit<Preset, "id"> & { id?: string | null }): Promise<Preset> {
+    const list = await this.presets();
+    const id = input.id && list.some((p) => p.id === input.id)
+      ? input.id
+      : String(list.reduce((max, p) => Math.max(max, Number(p.id) || 0), 0) + 1);
+    const preset: Preset = { id, mode: input.mode, name: input.name, find_filter: input.find_filter ?? null, object_filter: input.object_filter ?? null, ui_options: input.ui_options ?? null };
+    if ([...preset.name].length > MAX_PRESET_NAME) throw new PresetRefused(`A saved filter's name can be at most ${MAX_PRESET_NAME} characters.`);
+    if (utf8Length(JSON.stringify(preset)) > MAX_PRESET_BYTES) {
+      throw new PresetRefused(`This saved filter is too large to keep (over ${MAX_PRESET_BYTES / 1024} KB). Save it with fewer conditions.`);
+    }
+    const rest = list.filter((p) => p.id !== id);
+    if (rest.length >= MAX_PRESETS) throw new PresetRefused(`At most ${MAX_PRESETS} saved filters can be kept. Delete one to save another.`);
+    await putMakingRoom(this.kv, presetsKey(this.viewer), JSON.stringify([...rest, preset]));
+    return preset;
+  }
+
+  async deletePreset(id: string): Promise<boolean> {
+    const list = await this.presets();
+    const rest = list.filter((p) => p.id !== id);
+    if (rest.length === list.length) return false;
+    await putMakingRoom(this.kv, presetsKey(this.viewer), JSON.stringify(rest));
+    return true;
+  }
+}
+
+/**
+ * Every Viewer's favourite Performers and Studios together (their StashDB ids), for work done for
+ * nobody in particular (`playback/prewarm.ts`). Reads one key per Viewer; a key that does not
+ * parse counts as no favourites.
+ */
+export async function allFavourites(kv: KvService): Promise<{ performer: Set<string>; studio: Set<string> }> {
+  const out = { performer: new Set<string>(), studio: new Set<string>() };
+  for (const key of await kv.list("favourites/")) {
+    const f = await readJSON<Partial<Favourites>>(kv, key, {});
+    for (const kind of ["performer", "studio"] as const) {
+      const ids = f[kind];
+      if (Array.isArray(ids)) for (const id of ids) if (typeof id === "string") out[kind].add(id);
+    }
+  }
+  return out;
+}
+
+/** The Viewer Ether named for this request, or null (a direct call, or a test without one). */
+export function viewerOf(headers: Record<string, string | string[]> | undefined): string | null {
+  if (!headers) return null;
+  for (const [k, v] of Object.entries(headers)) {
+    if (k.toLowerCase() !== "x-ether-viewer") continue;
+    const value = (Array.isArray(v) ? v[0] : v)?.trim();
+    // Ether sends a numeric id; anything else would become part of a storage key, so refuse it.
+    return value && /^[0-9]{1,20}$/.test(value) ? value : null;
+  }
+  return null;
+}

@@ -1,0 +1,53 @@
+{
+  "source": "github.com/gitgiggety/plugin.video.stash",
+  "commit": "f2cfe6baf62696a69ef41184bf9d41980f04d73f",
+  "file": "resources/lib/stash_interface.py",
+  "note": "Every GraphQL document the Kodi add-on sends, copied verbatim. It posts {query, variables} with no operationName, authenticates with an ApiKey header, and appends ?apikey= to image URLs when a key is set.",
+  "operations": [
+    {
+      "name": "findScenes",
+      "kind": "query",
+      "query": "query findScenes($scene_filter: SceneFilterType, $filter: FindFilterType!) {\n  findScenes(scene_filter: $scene_filter, filter: $filter) {\n    count\n    scenes {\n      id\n      title\n      details\n      rating100\n      date\n      created_at\n      play_count\n      resume_time\n      last_played_at\n      paths {\n        screenshot\n      }\n      files {\n        duration\n        video_codec\n        audio_codec\n        width\n        height\n      }\n      studio {\n        name\n        image_path\n      }\n      performers {\n        name\n      }\n      tags {\n        name\n      }\n      scene_markers {\n        id\n      }\n    }\n  }\n}"
+    },
+    {
+      "name": "findScene",
+      "kind": "query",
+      "query": "query findScene($id: ID) {\n  findScene(id: $id) {\n    id\n    title\n    details\n    rating100\n    date\n    created_at\n    sceneStreams {\n      url\n      mime_type\n      label\n      __typename\n    }\n    paths {\n      stream\n      screenshot\n    }\n    files {\n      duration\n      video_codec\n      audio_codec\n      width\n      height\n    }\n    studio {\n      name\n    }\n    performers {\n      name\n    }\n    tags {\n      name\n    }\n    scene_markers {\n      id\n      title\n      seconds\n      screenshot\n      scene {\n        id\n        title\n        details\n        rating100\n        date\n        created_at\n        paths {\n          screenshot\n        }\n        files {\n          duration\n          video_codec\n          audio_codec\n          width\n          height\n        }\n        studio {\n          name\n        }\n        performers {\n          name\n        }\n        tags {\n          name\n        }\n      }\n      primary_tag {\n        id\n        name\n      }\n      tags {\n        id\n        name\n      }\n    }\n  }\n}"
+    },
+    {
+      "name": "findPerformers",
+      "kind": "query",
+      "query": "query findPerformers($performer_filter: PerformerFilterType, $filter: FindFilterType!) {\n  findPerformers(performer_filter: $performer_filter, filter: $filter) {\n    count\n    performers {\n      id\n      name\n      details\n      image_path\n    }\n  }\n}"
+    },
+    {
+      "name": "findTags",
+      "kind": "query",
+      "query": "query findTags($tag_filter: TagFilterType, $filter: FindFilterType!) {\n  findTags(tag_filter: $tag_filter, filter: $filter) {\n    count\n    tags {\n      id\n      name\n      image_path\n    }\n  }\n}"
+    },
+    {
+      "name": "findStudios",
+      "kind": "query",
+      "query": "query findStudios($studio_filter: StudioFilterType, $filter: FindFilterType!) {\n  findStudios(studio_filter: $studio_filter, filter: $filter) {\n    count\n    studios {\n      id\n      name\n      image_path\n      details\n    }\n  }\n}"
+    },
+    {
+      "name": "findSceneMarkers",
+      "kind": "query",
+      "query": "query findSceneMarkers($markers_filter: SceneMarkerFilterType, $filter: FindFilterType!) {\n  findSceneMarkers(scene_marker_filter: $markers_filter, filter: $filter) {\n    count\n    scene_markers {\n      id\n      title\n      seconds\n      screenshot\n      scene {\n        id\n        title\n        details\n        rating100\n        date\n        created_at\n        paths {\n          screenshot\n        }\n        files {\n          duration\n          video_codec\n          audio_codec\n          width\n          height\n        }\n        studio {\n          name\n        }\n        performers {\n          name\n        }\n        tags {\n          name\n        }\n      }\n      primary_tag {\n        id\n        name\n      }\n      tags {\n        id\n        name\n      }\n    }\n  }\n}"
+    },
+    {
+      "name": "findSavedFilters",
+      "kind": "query",
+      "query": "query findSavedFilters($mode: FilterMode!) {\n    findSavedFilters(mode: $mode) {\n        name,\n        object_filter,\n        find_filter {\n          q\n          page\n          per_page\n          sort\n          direction\n      }\n    }\n}"
+    },
+    {
+      "name": "findDefaultFilter",
+      "kind": "query",
+      "query": "query findDefaultFilter($mode: FilterMode!) {\n    findDefaultFilter(mode: $mode) {\n        name,\n        object_filter,\n        find_filter {\n          q\n          page\n          per_page\n          sort\n          direction\n      }\n    }\n}"
+    },
+    {
+      "name": "sceneIncrementO",
+      "kind": "mutation",
+      "query": "mutation sceneIncrementO($id: ID!) {\n  sceneIncrementO(id: $id)\n}"
+    }
+  ]
+}

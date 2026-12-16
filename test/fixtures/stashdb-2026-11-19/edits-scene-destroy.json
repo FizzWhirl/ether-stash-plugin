@@ -1,0 +1,51 @@
+{
+ "data": {
+  "queryEdits": {
+   "count": 7666,
+   "edits": [
+    {
+     "id": "01a1e406-21fd-73f4-a53d-c49191bdea54",
+     "operation": "DESTROY",
+     "status": "ACCEPTED",
+     "applied": true,
+     "created": "2026-11-16T11:02:49.59848Z",
+     "closed": "2026-11-19T11:06:51.034659Z",
+     "updated": "2026-11-19T11:06:51.03683Z",
+     "target": {
+      "id": "9c9fcb84-71cc-4cda-a788-4e62e8f6c116",
+      "deleted": true
+     },
+     "merge_sources": []
+    },
+    {
+     "id": "01a1e1ef-9d22-752e-943a-9bf9d9165890",
+     "operation": "DESTROY",
+     "status": "ACCEPTED",
+     "applied": true,
+     "created": "2026-11-16T01:18:59.362655Z",
+     "closed": "2026-11-19T01:21:51.044618Z",
+     "updated": "2026-11-19T01:21:51.044699Z",
+     "target": {
+      "id": "c8c26191-2429-4c96-a3d6-420f45bd5a98",
+      "deleted": true
+     },
+     "merge_sources": []
+    },
+    {
+     "id": "01a1e1f0-1e2c-7759-a0c9-e5aabf232e21",
+     "operation": "DESTROY",
+     "status": "ACCEPTED",
+     "applied": true,
+     "created": "2026-11-16T01:19:32.396263Z",
+     "closed": "2026-11-19T01:21:51.016056Z",
+     "updated": "2026-11-19T01:21:51.016141Z",
+     "target": {
+      "id": "4e2936cf-a9ba-44e1-a612-f355788c6890",
+      "deleted": true
+     },
+     "merge_sources": []
+    }
+   ]
+  }
+ }
+}

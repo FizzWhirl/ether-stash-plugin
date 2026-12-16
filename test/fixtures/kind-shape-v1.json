@@ -1,0 +1,413 @@
+{
+  "scene": {
+    "fields": [
+      {
+        "key": "studio",
+        "type": "string",
+        "label": "Studio",
+        "indexed": true
+      },
+      {
+        "key": "performers",
+        "type": "people",
+        "label": "Performers",
+        "indexed": true
+      },
+      {
+        "key": "featured",
+        "type": "people",
+        "label": "Featured performers"
+      },
+      {
+        "key": "tags",
+        "type": "strings",
+        "label": "Tags",
+        "indexed": true
+      },
+      {
+        "key": "availability",
+        "type": "enum",
+        "label": "Available",
+        "indexed": true,
+        "enum": [
+          "yes",
+          "no"
+        ]
+      },
+      {
+        "key": "localFile",
+        "type": "enum",
+        "label": "Has a Local file",
+        "indexed": true,
+        "enum": [
+          "yes",
+          "no"
+        ]
+      },
+      {
+        "key": "localScene",
+        "type": "enum",
+        "label": "It is a Local Scene",
+        "indexed": true,
+        "enum": [
+          "yes",
+          "no"
+        ]
+      },
+      {
+        "key": "guessed",
+        "type": "strings",
+        "label": "Has Guessed details",
+        "indexed": true
+      },
+      {
+        "key": "duration",
+        "type": "int",
+        "label": "Internal: Length in seconds",
+        "indexed": true
+      },
+      {
+        "key": "genders",
+        "type": "strings",
+        "label": "Performer gender",
+        "indexed": true
+      },
+      {
+        "key": "network",
+        "type": "string",
+        "label": "Network",
+        "indexed": true
+      },
+      {
+        "key": "stashId",
+        "type": "string",
+        "label": "Internal: StashDB id",
+        "indexed": true
+      },
+      {
+        "key": "ages",
+        "type": "strings",
+        "label": "Ages in the Scene",
+        "indexed": true
+      },
+      {
+        "key": "hair",
+        "type": "strings",
+        "label": "Hair colour",
+        "indexed": true
+      },
+      {
+        "key": "eyes",
+        "type": "strings",
+        "label": "Eye colour",
+        "indexed": true
+      },
+      {
+        "key": "ethnicity",
+        "type": "strings",
+        "label": "Ethnicity",
+        "indexed": true
+      },
+      {
+        "key": "country",
+        "type": "strings",
+        "label": "Performer country",
+        "indexed": true
+      },
+      {
+        "key": "breasts",
+        "type": "strings",
+        "label": "Breasts",
+        "indexed": true
+      },
+      {
+        "key": "debuts",
+        "type": "enum",
+        "label": "Debut",
+        "indexed": true,
+        "enum": [
+          "yes",
+          "no"
+        ]
+      },
+      {
+        "key": "production",
+        "type": "date",
+        "label": "Production date",
+        "indexed": true
+      },
+      {
+        "key": "performerIds",
+        "type": "strings",
+        "label": "Internal: Performer ids",
+        "indexed": true
+      },
+      {
+        "key": "performerCount",
+        "type": "int",
+        "label": "Number of performers",
+        "indexed": true
+      },
+      {
+        "key": "tagCount",
+        "type": "int",
+        "label": "Number of tags",
+        "indexed": true
+      },
+      {
+        "key": "youngestFemale",
+        "type": "int",
+        "label": "Youngest woman's age",
+        "indexed": true
+      },
+      {
+        "key": "oldestFemale",
+        "type": "int",
+        "label": "Oldest woman's age",
+        "indexed": true
+      },
+      {
+        "key": "youngestMale",
+        "type": "int",
+        "label": "Youngest man's age",
+        "indexed": true
+      },
+      {
+        "key": "oldestMale",
+        "type": "int",
+        "label": "Oldest man's age",
+        "indexed": true
+      },
+      {
+        "key": "youngestTransFemale",
+        "type": "int",
+        "label": "Youngest trans woman's age",
+        "indexed": true
+      },
+      {
+        "key": "oldestTransFemale",
+        "type": "int",
+        "label": "Oldest trans woman's age",
+        "indexed": true
+      },
+      {
+        "key": "youngestTransMale",
+        "type": "int",
+        "label": "Youngest trans man's age",
+        "indexed": true
+      },
+      {
+        "key": "oldestTransMale",
+        "type": "int",
+        "label": "Oldest trans man's age",
+        "indexed": true
+      },
+      {
+        "key": "youngestIntersex",
+        "type": "int",
+        "label": "Youngest intersex Performer's age",
+        "indexed": true
+      },
+      {
+        "key": "oldestIntersex",
+        "type": "int",
+        "label": "Oldest intersex Performer's age",
+        "indexed": true
+      },
+      {
+        "key": "youngestNonBinary",
+        "type": "int",
+        "label": "Youngest non-binary Performer's age",
+        "indexed": true
+      },
+      {
+        "key": "oldestNonBinary",
+        "type": "int",
+        "label": "Oldest non-binary Performer's age",
+        "indexed": true
+      },
+      {
+        "key": "unknownAgeGenders",
+        "type": "strings",
+        "label": "Genders with an unknown age",
+        "indexed": true
+      },
+      {
+        "key": "lengthMinutes",
+        "type": "int",
+        "label": "Length (minutes)",
+        "indexed": true
+      }
+    ],
+    "searchFields": [
+      "tags"
+    ]
+  },
+  "performer": {
+    "fields": [
+      {
+        "key": "pStashId",
+        "type": "string",
+        "label": "Internal: StashDB id",
+        "indexed": true
+      },
+      {
+        "key": "gender",
+        "type": "string",
+        "label": "Gender",
+        "indexed": true
+      },
+      {
+        "key": "pCountry",
+        "type": "string",
+        "label": "Country",
+        "indexed": true
+      },
+      {
+        "key": "pEthnicity",
+        "type": "string",
+        "label": "Ethnicity",
+        "indexed": true
+      },
+      {
+        "key": "pHair",
+        "type": "string",
+        "label": "Hair colour",
+        "indexed": true
+      },
+      {
+        "key": "pEyes",
+        "type": "string",
+        "label": "Eye colour",
+        "indexed": true
+      },
+      {
+        "key": "heightCm",
+        "type": "int",
+        "label": "Height (cm)",
+        "indexed": true
+      },
+      {
+        "key": "cup",
+        "type": "string",
+        "label": "Cup size",
+        "indexed": true
+      },
+      {
+        "key": "band",
+        "type": "int",
+        "label": "Band size",
+        "indexed": true
+      },
+      {
+        "key": "waist",
+        "type": "int",
+        "label": "Waist",
+        "indexed": true
+      },
+      {
+        "key": "hip",
+        "type": "int",
+        "label": "Hips",
+        "indexed": true
+      },
+      {
+        "key": "pBreasts",
+        "type": "string",
+        "label": "Breasts",
+        "indexed": true
+      },
+      {
+        "key": "careerStart",
+        "type": "int",
+        "label": "Career start",
+        "indexed": true
+      },
+      {
+        "key": "careerEnd",
+        "type": "int",
+        "label": "Career end",
+        "indexed": true
+      },
+      {
+        "key": "birthYear",
+        "type": "int",
+        "label": "Born (year)",
+        "indexed": true
+      },
+      {
+        "key": "birthdate",
+        "type": "date",
+        "label": "Birth date",
+        "indexed": true
+      },
+      {
+        "key": "deathdate",
+        "type": "date",
+        "label": "Death date",
+        "indexed": true
+      },
+      {
+        "key": "tattooed",
+        "type": "enum",
+        "label": "Tattooed",
+        "indexed": true,
+        "enum": [
+          "yes",
+          "no"
+        ]
+      },
+      {
+        "key": "tattoos",
+        "type": "strings",
+        "label": "Tattoos",
+        "indexed": true
+      },
+      {
+        "key": "pierced",
+        "type": "enum",
+        "label": "Pierced",
+        "indexed": true,
+        "enum": [
+          "yes",
+          "no"
+        ]
+      },
+      {
+        "key": "piercings",
+        "type": "strings",
+        "label": "Piercings",
+        "indexed": true
+      },
+      {
+        "key": "aliases",
+        "type": "strings",
+        "label": "Aliases"
+      },
+      {
+        "key": "disambiguation",
+        "type": "string",
+        "label": "Disambiguation"
+      },
+      {
+        "key": "sceneCount",
+        "type": "int",
+        "label": "Scenes on StashDB",
+        "indexed": true
+      },
+      {
+        "key": "inLibrary",
+        "type": "enum",
+        "label": "Internal: In the library",
+        "indexed": true,
+        "enum": [
+          "yes",
+          "no"
+        ]
+      }
+    ],
+    "searchFields": [
+      "aliases"
+    ]
+  }
+}

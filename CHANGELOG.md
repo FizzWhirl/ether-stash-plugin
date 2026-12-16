@@ -1,0 +1,27 @@
+# Changelog
+
+All notable changes to this add-on are listed here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
+[Semantic Versioning](https://semver.org/); a version is `manifest.json`'s. Each version names the
+Ether it needs when that changes.
+
+## [Unreleased]
+
+## [1.0.0] - 2026-12-16
+
+The first public release. Adult scene apps (Stash) turns Ether into a Stash server: StashFlow and
+Kodi's Stash add-on browse, search and play the whole StashDB Catalogue through your own Ether.
+
+- **Catalogue:** every StashDB Scene with its Studio, Performers, Tags and Groups, synced hourly,
+  or a narrower part of it by gender, year, Tag, Studio, length or age.
+- **Play through Ether:** Releases found through your indexers, debrid services and Usenet
+  providers, offered only when they Match the Scene, best first, with fail-over to the next.
+- **Packs:** the Scene's file found inside a torrent or Usenet Pack, including files in parts and
+  RAR sets.
+- **Prepared ahead:** new Scenes of Favourite Performers and Studios, and those your saved filters
+  list, are looked for before anyone presses Play.
+- **Your own files:** folders you pick in Ether are matched to StashDB Scenes and play from disk.
+- **Per Viewer:** Watch history, ratings, Favourites and saved filters, with Ether's Rules applied
+  in the apps.
+- **Optional:** three Hint providers that suggest torrents, and a language model for misspelt
+  searches and unclear Pack files.

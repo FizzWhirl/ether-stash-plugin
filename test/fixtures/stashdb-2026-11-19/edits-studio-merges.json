@@ -1,0 +1,60 @@
+{
+ "data": {
+  "queryEdits": {
+   "count": 6,
+   "edits": [
+    {
+     "id": "b73fcc22-6450-4b8b-a650-2359ed971cc6",
+     "operation": "MERGE",
+     "closed": "2024-12-31T07:51:11.314161Z",
+     "target": {
+      "id": "e91a9fd9-abb6-416d-8987-d656dff8eebb"
+     },
+     "merge_sources": [
+      {
+       "id": "cc5219fc-86b5-4f19-902f-4363ea29a554"
+      }
+     ],
+     "details": {
+      "name": null,
+      "parent": null
+     }
+    },
+    {
+     "id": "34b886fb-7086-4800-84e0-55ccf53007bc",
+     "operation": "MERGE",
+     "closed": "2022-05-12T17:03:14Z",
+     "target": {
+      "id": "e64328f1-3af3-40e8-a4aa-5cfee556811d"
+     },
+     "merge_sources": [
+      {
+       "id": "bde72d36-e9ed-46f0-9489-91fcfa9a9000"
+      }
+     ],
+     "details": {
+      "name": null,
+      "parent": null
+     }
+    },
+    {
+     "id": "3a318bd1-3a1f-4749-ba32-9fe048d5b87b",
+     "operation": "MERGE",
+     "closed": "2022-04-10T16:23:03Z",
+     "target": {
+      "id": "8ac2ab16-e381-476a-95bc-0af807b80a93"
+     },
+     "merge_sources": [
+      {
+       "id": "d91939a2-27aa-48fd-a180-a0d74028ee51"
+      }
+     ],
+     "details": {
+      "name": null,
+      "parent": null
+     }
+    }
+   ]
+  }
+ }
+}

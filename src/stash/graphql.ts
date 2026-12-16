@@ -1,0 +1,559 @@
+// `POST /graphql` for StashFlow, the release `.github/stashflow-release` pins (plan §7).
+//
+// StashFlow sends a fixed set of named operations (`test/fixtures/stashflow-<pin>-contract.json`),
+// so the adapter answers by operation name rather than executing GraphQL. Extra fields are
+// harmless to the client; a missing one is not, even a nullable one: StashFlow's cache takes a
+// selected field absent from `data` as a broken result and asks again forever. So every reply is
+// then filled to its request's selection (`selection.ts`), which keeps a newer client's fields
+// from breaking a screen (live 2026-11-22: a StashFlow newer than v1.42.0 asked a Performer for
+// `career_start`, `custom_fields`, `stash_ids`…).
+//
+// Built so far: the connection test and stats, Scene lists and details, streams, Performers,
+// Studios and Tags (`directory.ts`), and empty answers for what the add-on does not have
+// (galleries, images, markers, jobs), plus each Viewer's watch history and favourites
+// (`viewer-state.ts`), saved filters, and the add-on's own Groups (`groups.ts`).
+
+import { noteSetup } from "../status/setup.ts";
+import { stashImageId } from "../catalogue/item.ts";
+import { PERFORMER_KIND } from "../catalogue/performers.ts";
+import { itemPerformer } from "./performer-catalogue.ts";
+import type { Host } from "../host.ts";
+import { STASHDB_URL, type StashDB } from "../stashdb/client.ts";
+import { isLocalSceneId, isSceneId, isStashDbId } from "../catalogue/scene-id.ts";
+import { editsDetails, localSceneUpdate, mayEditLocalScenes, OWNER_EDITS } from "../local/stashflow-edit.ts";
+import { withArguments } from "./arguments.ts";
+import { findPerformer, findPerformers, findStudio, findStudios, findTag, findTags, nameLookup, searchReader, stashdbOf, stats, studioLogos } from "./directory.ts";
+import { withTagIds } from "./tag-ids.ts";
+import { setExactViewer } from "./exact.ts";
+import { etherStateOf, PresetRefused, ViewerState, type FavouriteKind, type Favourites, type Preset } from "./viewer-state.ts";
+import { MAX_FACET_VALUES } from "./paging.ts";
+import { findScene, sceneQuery, type FindFilter, type NameLookup } from "./scenes.ts";
+import { imageLink, sceneStreams, sharedTicketURL, storedReleases, ticketURL, toStashScene, withLocalFileDetails, withReleaseFile } from "./stash-scene.ts";
+
+import { UnsupportedFilter } from "./criteria.ts";
+import { readFilters } from "../catalogue/filters.ts";
+import { forKodi, KODI_OPERATIONS } from "./kodi.ts";
+import { leftoverWords, type Understood } from "./understand.ts";
+import { recordMiss } from "../words/learned.ts";
+import { isTitleOf, type AnsweredBy, type Item } from "./title-search.ts";
+import { sceneFinder } from "./scene-finder.ts";
+import { learnInline } from "../words/inline.ts";
+import { fillSelection, type Derive } from "./selection.ts";
+import { findGroup, findGroups, listGroups, type GroupContext, type SceneRunner } from "./groups.ts";
+import { askForReleases } from "../playback/asked.ts";
+import { mergeFoldsFor } from "../local/fold.ts";
+import { isLocalSourceId, localFileSources } from "../local/sources.ts";
+import { directVersion } from "./versions.ts";
+import { defaultRelease } from "../playback/resolve.ts";
+import { birthDates } from "./births.ts";
+
+/** The Stash version StashFlow's contract was validated against (Phase 0). */
+export const STASH_VERSION = "v0.32.1";
+
+export interface GraphQLRequest {
+  operationName?: string | null;
+  query?: string;
+  variables?: Record<string, unknown> | null;
+}
+
+export interface GraphQLResult {
+  data?: unknown;
+  errors?: { message: string; extensions?: Record<string, unknown> }[];
+}
+
+/** The operation's name: the request's `operationName`, else the first one in the document. */
+export function operationOf(request: GraphQLRequest): string | null {
+  if (request.operationName) return request.operationName;
+  const m = /\b(?:query|mutation)\s+([A-Za-z_][A-Za-z0-9_]*)/.exec(request.query ?? "");
+  return m ? m[1]! : null;
+}
+
+const error = (message: string, code: string): GraphQLResult => ({ errors: [{ message, extensions: { code } }] });
+
+/** Mutations StashFlow can send that would change the catalogue: the add-on is read-only. */
+const READ_ONLY = new Set([
+  "SceneDestroy", "SceneMerge", "CreatePerformer", "CreateTag", "UpdateGalleryRating", "UpdateImageRating",
+  "CreateSceneMarker", "DeleteSceneMarker", "CreateMarkerPrimaryTag", "MetadataGenerate", "StartLibraryGenerate",
+  "StartLibraryScan", "StopAllLibraryJobs", "StopLibraryJob", "SaveLibraryTaskOptions", "ScrapeSceneURL",
+  "ScrapeSingleScene", "ScrapePerformerURL", "ScrapeSinglePerformer", "ScrapeSingleStudio",
+]);
+
+/** The answers for Galleries and images: there are none. */
+const NO_GALLERIES: Record<string, unknown> = {
+  FindGalleries: { findGalleries: { __typename: "FindGalleriesResultType", count: 0, galleries: [] } },
+  FindGallery: { findGallery: null },
+  FindImages: { findImages: { __typename: "FindImagesResultType", count: 0, images: [] } },
+  FindImage: { findImage: null },
+};
+
+/** Answers for what the add-on does not have: valid, empty pages. */
+const EMPTY: Record<string, unknown> = {
+  FindSceneMarkers: { findSceneMarkers: { __typename: "FindSceneMarkersResultType", count: 0, scene_markers: [] } },
+  FindDuplicateScenes: { findDuplicateScenes: [] },
+  CountScenesMissingPhash: { findScenes: { __typename: "FindScenesResultType", count: 0 } },
+  LibraryTaskJobs: { jobQueue: [] },
+  FindLibraryTaskJob: { findJob: null },
+  ListScrapers: { listScrapers: [] },
+  // Stash keeps default filters in its UI config now; Kodi's add-on still asks, and lists all Scenes on null.
+  FindDefaultFilter: { findDefaultFilter: null },
+  GetStashBoxes: { configuration: { __typename: "ConfigResult", general: { __typename: "ConfigGeneralResult", stashBoxes: [] } } },
+};
+
+/** Direct's link: Kodi's absolute ticket, else the Viewer's shared one (`sharedTicketURL`, #98). */
+const directTicket = (host: Host, id: string, chosen: string | undefined, options: GraphQLOptions) =>
+  options.kodi ? ticketURL(host, id, true, chosen) : sharedTicketURL(host, id, options.viewer, chosen, options.now?.());
+
+export interface GraphQLOptions {
+  /** Names for StashDB ids (tests); otherwise StashDB through Ether. */
+  names?: NameLookup;
+  /** The StashDB to list Performers, Studios and Tags from (tests); otherwise the saved key's. */
+  stashdb?: StashDB;
+  /** The Ether Viewer asking (`X-Ether-Viewer`); null when none, so nothing personal is kept. */
+  viewer?: string | null;
+  /** Set for Kodi's add-on (`kodi.ts`), whose Scenes keep one stream each. */
+  kodi?: boolean;
+  /** The app asked from away from home (`X-Ether-Origin`, `away.ts`): Play puts the owner's cap first. */
+  away?: boolean;
+  /** The time of a play or an O the Viewer reports (tests set it; otherwise the clock). */
+  now?: () => number;
+}
+
+/**
+ * Whether a history mutation says a Scene played: a play counted, or activity saved with some of
+ * the Scene watched. Set-up step 6 is done by the first (`status/setup.ts`).
+ */
+const reportsPlay = (op: string, vars: Record<string, unknown>) =>
+  op === "SceneAddPlay" || op === "SceneIncrementPlayCount" || (op === "SceneSaveActivity" && typeof vars.play_duration === "number" && vars.play_duration > 0);
+
+/** A history or favourite answer, which needs a Viewer and a StashDB id. */
+type Personal = (state: ViewerState, id: string) => Promise<unknown>;
+
+/** History and favourite mutations: each changes only the asking Viewer's own record. */
+const PERSONAL: Record<string, (vars: Record<string, unknown>, now: number) => Personal | string> = {
+  SceneSaveActivity: (v) => async (s, id) => {
+    const resume = typeof v.resume_time === "number" ? v.resume_time : undefined;
+    const watched = typeof v.play_duration === "number" && v.play_duration > 0 ? v.play_duration : 0;
+    await s.update(id, (w) => ({ ...w, ...(resume !== undefined ? { resume } : {}), duration: (w.duration ?? 0) + watched }));
+    return { sceneSaveActivity: true };
+  },
+  SceneAddPlay: (_v, now) => async (s, id) => {
+    const w = await s.update(id, (w) => ({ ...w, plays: (w.plays ?? 0) + 1, playedAt: now }));
+    return { sceneAddPlay: { __typename: "HistoryMutationResult", count: w.plays ?? 0, history: [] } };
+  },
+  SceneIncrementPlayCount: (_v, now) => async (s, id) => {
+    const w = await s.update(id, (w) => ({ ...w, plays: (w.plays ?? 0) + 1, playedAt: now }));
+    return { sceneIncrementPlayCount: w.plays ?? 0 };
+  },
+  // Kodi's add-on counts an O from a Scene's context menu and shows the new count.
+  SceneIncrementO: (_v, now) => async (s, id) => {
+    const w = await s.update(id, (w) => ({ ...w, o: (w.o ?? 0) + 1, oAt: now }));
+    return { sceneIncrementO: w.o ?? 0 };
+  },
+  SceneAddO: (_v, now) => async (s, id) => {
+    const w = await s.update(id, (w) => ({ ...w, o: (w.o ?? 0) + 1, oAt: now }));
+    return { sceneAddO: { __typename: "HistoryMutationResult", count: w.o ?? 0, history: [] } };
+  },
+  UpdateSceneRating: (v) => rate(v.rating),
+  // StashFlow rates a Scene with `SceneUpdate({id, rating100})` (graphql_scene_repository.dart:755).
+  // Anything more would edit the catalogue, which is read-only; only a Local Scene's details can be
+  // edited, and `answerData` hands those to `localSceneUpdate` before this.
+  SceneUpdate: (v) => {
+    const input = (v.input ?? {}) as Record<string, unknown>;
+    const keys = Object.keys(input).filter((k) => k !== "id");
+    if (keys.length !== 1 || keys[0] !== "rating100") return "This server is read-only: only a Scene's rating can be changed.";
+    return rate(input.rating100);
+  },
+  // StashFlow rates a Performer or Studio with `PerformerUpdate({id, rating100})`
+  // (performer_details_page.dart:274); anything more would edit StashDB's data.
+  PerformerUpdate: (v) => rateOnly(v, "performer", "performerUpdate", "Performer"),
+  StudioUpdate: (v) => rateOnly(v, "studio", "studioUpdate", "Studio"),
+  UpdatePerformerFavorite: (v) => star("performer", "performerUpdate", "Performer", v.favorite),
+  UpdateStudioFavorite: (v) => star("studio", "studioUpdate", "Studio", v.favorite),
+  UpdateTagFavorite: (v) => star("tag", "tagUpdate", "Tag", v.favorite),
+};
+
+/** The personal mutations on a Scene, whose id may be a Local Scene's (`scene-id.ts`). */
+const SCENE_PERSONAL = new Set(Object.keys(PERSONAL).filter((op) => op.startsWith("Scene") || op === "UpdateSceneRating"));
+
+function rate(value: unknown): Personal {
+  return async (s, id) => {
+    // Stash takes 1–100; null or 0 clears it.
+    const rating = typeof value === "number" && value > 0 ? Math.min(100, Math.round(value)) : undefined;
+    const w = await s.update(id, (w) => ({ ...w, rating }));
+    return { sceneUpdate: { __typename: "Scene", id, rating100: w.rating ?? null } };
+  };
+}
+
+function rateOnly(v: Record<string, unknown>, kind: "performer" | "studio", root: string, type: string): Personal | string {
+  const input = (v.input ?? {}) as Record<string, unknown>;
+  const keys = Object.keys(input).filter((k) => k !== "id");
+  if (keys.length !== 1 || keys[0] !== "rating100") return `This server is read-only: only a ${type}'s rating can be changed.`;
+  const value = input.rating100;
+  const rating = typeof value === "number" && value > 0 ? Math.min(100, Math.round(value)) : undefined;
+  return async (s, id) => {
+    await s.setRating(kind, id, rating);
+    return { [root]: { __typename: type, id, rating100: rating ?? null } };
+  };
+}
+
+function star(kind: FavouriteKind, root: string, type: string, favorite: unknown): Personal {
+  return async (s, id) => {
+    await s.setFavourite(kind, id, favorite === true);
+    return { [root]: { __typename: type, id, favorite: favorite === true } };
+  };
+}
+
+/** A stored preset in Stash's `SavedFilter` shape. */
+const toSavedFilter = (p: Preset) => ({
+  __typename: "SavedFilter",
+  id: p.id,
+  mode: p.mode,
+  name: p.name,
+  find_filter: p.find_filter ? { __typename: "SavedFindFilterType", q: null, page: null, per_page: null, sort: null, direction: null, ...p.find_filter } : null,
+  object_filter: p.object_filter ?? null,
+  ui_options: p.ui_options ?? null,
+});
+
+/**
+ * Presets every Viewer has, listed before their own and read-only. "Available to play" is
+ * StashFlow's Organized criterion, which the adapter answers as Available (`sceneQuery`), written
+ * as StashFlow saves a boolean (`saved_filter_config.dart`), so loading it sets the Organized
+ * chips. "Everything" clears them. "Trending" searches for the word, which lists StashDB's
+ * trending Scenes in their order (`catalogue/trending.ts`). Ids are words, so they never meet a
+ * Viewer's numbered ones.
+ */
+export const BUILT_IN_PRESETS: readonly Preset[] = [
+  {
+    id: "available",
+    mode: "SCENES",
+    name: "Available to play",
+    find_filter: { sort: "date", direction: "DESC", page: 1 },
+    object_filter: { organized: { value: "true", modifier: "EQUALS" } },
+    ui_options: {},
+  },
+  {
+    id: "everything",
+    mode: "SCENES",
+    name: "Everything",
+    find_filter: { sort: "date", direction: "DESC", page: 1 },
+    object_filter: {},
+    ui_options: {},
+  },
+  {
+    id: "trending",
+    mode: "SCENES",
+    name: "Trending on StashDB",
+    // The word for StashFlow, the sort for Kodi's add-on, which keeps a preset's sort but not its words.
+    find_filter: { q: "trending", sort: "trending", direction: "DESC", page: 1 },
+    object_filter: {},
+    ui_options: {},
+  },
+];
+const isBuiltIn = (id: unknown) => BUILT_IN_PRESETS.some((p) => p.id === String(id ?? ""));
+
+/**
+ * StashFlow's presets (Stash's saved filters), kept per Viewer as sent, after the built-in ones.
+ * Null when `op` is not one. Without a Viewer only the built-ins are listed and saving is refused.
+ */
+async function answerPresets(op: string, vars: Record<string, unknown>, state: ViewerState | null): Promise<GraphQLResult | null> {
+  switch (op) {
+    case "FindSavedFiltersByMode":
+    case "FindSceneSavedFilters": {
+      const mode = op === "FindSceneSavedFilters" ? "SCENES" : typeof vars.mode === "string" ? vars.mode : null;
+      const list = [...BUILT_IN_PRESETS, ...(state ? await state.presets() : [])];
+      return { data: { findSavedFilters: list.filter((p) => !mode || p.mode === mode).map(toSavedFilter) } };
+    }
+    case "SaveSavedFilter":
+    case "SaveSceneSavedFilter": {
+      if (!state) return error("Sign in with an Ether token to save this.", "UNAUTHENTICATED");
+      const input = (vars.input ?? {}) as Partial<Preset>;
+      if (isBuiltIn(input.id)) return error(`"${BUILT_IN_PRESETS.find((p) => p.id === String(input.id))!.name}" is built in and cannot be changed; save it under a new name instead.`, "READ_ONLY");
+      if (typeof input.name !== "string" || !input.name.trim() || typeof input.mode !== "string") return error("A saved filter needs a name and a mode.", "BAD_REQUEST");
+      try {
+        const saved = await state.savePreset({
+          id: input.id == null ? null : String(input.id),
+          mode: input.mode,
+          name: input.name.trim(),
+          find_filter: (input.find_filter ?? null) as Record<string, unknown> | null,
+          object_filter: input.object_filter ?? null,
+          ui_options: input.ui_options ?? null,
+        });
+        return { data: { saveFilter: toSavedFilter(saved) } };
+      } catch (caught) {
+        if (caught instanceof PresetRefused) return error(caught.message, "BAD_REQUEST");
+        throw caught;
+      }
+    }
+    case "DestroySavedFilter": {
+      if (!state) return error("Sign in with an Ether token to delete this.", "UNAUTHENTICATED");
+      const id = String(((vars.input ?? {}) as { id?: unknown }).id ?? "");
+      if (isBuiltIn(id)) return error("Built-in saved filters cannot be deleted.", "READ_ONLY");
+      return { data: { destroySavedFilter: await state.deletePreset(id) } };
+    }
+    default:
+      return null;
+  }
+}
+
+/** Types whose ids are StashDB's own, so their `stash_ids` can be told. */
+const FROM_STASHDB = new Set(["Scene", "Performer", "Studio", "Tag"]);
+
+/**
+ * Real values for fields a reply lacks, where the adapter knows them without asking anything:
+ * a Scene's, Performer's, Studio's or Tag's StashDB id (every id here is one), and an O-count of
+ * 0 where none is kept. Everything else missing gets its type's empty value (`selection.ts`).
+ */
+const derived: Derive = (type, field, object) => {
+  if (field === "stash_ids" && FROM_STASHDB.has(type) && typeof object.id === "string" && isStashDbId(object.id)) {
+    return [{ __typename: "StashID", endpoint: STASHDB_URL, stash_id: object.id }];
+  }
+  if (field === "o_counter") return 0;
+  return undefined;
+};
+
+const NO_FAVOURITES: Favourites = { performer: [], studio: [], tag: [] };
+
+/**
+ * Answer one GraphQL request. Never throws: failures become GraphQL errors.
+ *
+ * StashFlow's client adds `__typename` to every selection, the operation root included
+ * (`query GetVersion { version { version __typename } __typename }`, seen 2026-11-20), and
+ * rejects a reply without it as invalid. So every `data` carries its root type's name.
+ */
+export async function answer(host: Host, request: GraphQLRequest, options: GraphQLOptions = {}): Promise<GraphQLResult> {
+  // Kodi's add-on is known by its camelCase operation names (`kodi.ts`).
+  const name = operationOf(request);
+  const kodi = name ? KODI_OPERATIONS[name] : undefined;
+  const result = await answerData(host, kodi ? { ...request, operationName: kodi } : request, { ...options, kodi: Boolean(kodi) });
+  // Before Kodi's reshaping, so a filled-in null image becomes the empty string Kodi needs.
+  if (result.data) result.data = fillSelection(result.data, request.query, request.operationName, derived);
+  if (kodi && result.data) result.data = forKodi(result.data);
+  if (result.data && typeof result.data === "object") {
+    const root = /^\s*mutation\b/.test(request.query ?? "") ? "Mutation" : "Query";
+    result.data = { __typename: root, ...(result.data as object) };
+  }
+  return result;
+}
+
+async function answerData(host: Host, request: GraphQLRequest, options: GraphQLOptions): Promise<GraphQLResult> {
+  const op = operationOf(request);
+  // Each root argument under its own name, however the client named its variables (`arguments.ts`).
+  const vars = withArguments(request.query, op, request.variables);
+  if (!op) return error("The request names no operation.", "BAD_REQUEST");
+  if (READ_ONLY.has(op)) return error("This server is read-only: it shows the StashDB Catalogue and cannot change it.", "READ_ONLY");
+  if (op in EMPTY) return { data: EMPTY[op] };
+  // Ether counts what this viewer may see: remembered counts are kept per viewer (`exact.ts`).
+  setExactViewer(host, options.viewer);
+  // Folds this Viewer's history has not been merged for yet are merged first (`local/fold.ts`).
+  if (options.viewer) await mergeFoldsFor(host, options.viewer).catch(() => undefined);
+  const state = options.viewer ? new ViewerState(host.kv, options.viewer, etherStateOf(host)) : null;
+  try {
+    // StashFlow's edit screen saves a Scene's details with `SceneUpdate`: a Local Scene takes
+    // them (`stashflow-edit.ts`); a StashDB Scene's goes on to the rating-only answer below.
+    const update = op === "SceneUpdate" ? ((vars.input ?? {}) as Record<string, unknown>) : null;
+    if (update && isLocalSceneId(String(update.id ?? "")) && editsDetails(update)) {
+      const id = String(update.id);
+      // From the Viewer the Owner named only (#208), and only a Scene Ether lists for them: a
+      // Local Scene their Rules hide is not found, as one that does not exist is not.
+      if (!(await mayEditLocalScenes(host, options.viewer))) return error(OWNER_EDITS, "READ_ONLY");
+      if (!(await findScene(host, id))) return error(`Nothing was saved. No Local Scene has the id ${id}.`, "NOT_FOUND");
+      const out = await localSceneUpdate(host, id, update, options.names ?? nameLookup(host, options.stashdb));
+      if (!out.ok) return error(out.reason, out.code);
+      if (update.rating100 !== undefined && state) await rate(update.rating100)(state, id);
+      return { data: { sceneUpdate: { __typename: "Scene", id } } };
+    }
+    const personal = PERSONAL[op];
+    if (personal) {
+      const id = String(vars.id ?? ((vars.input ?? {}) as { id?: unknown }).id ?? "");
+      if (!state) return error("Sign in with an Ether token to save this.", "UNAUTHENTICATED");
+      // A Scene's id may be a Local Scene's; a Performer's, Studio's or Tag's is always StashDB's.
+      if (!(SCENE_PERSONAL.has(op) ? isSceneId(id) : isStashDbId(id))) return error(`No such item: ${id}`, "NOT_FOUND");
+      const run = personal(vars, options.now?.() ?? Date.now());
+      if (typeof run === "string") return error(run, "READ_ONLY");
+      const data = await run(state, id);
+      if (reportsPlay(op, vars)) await noteSetup(host, "scenePlayed");
+      return { data };
+    }
+    const presets = await answerPresets(op, vars, state);
+    if (presets) return presets;
+    const favourites = state ? await state.favourites() : NO_FAVOURITES;
+    const ratings = state && /Performer|Studio/.test(op) ? await state.ratings() : { performer: {}, studio: {} };
+    const mine = {
+      performer: { starred: favourites.performer, ratings: ratings.performer },
+      studio: { starred: favourites.studio, ratings: ratings.studio },
+      tag: { starred: favourites.tag },
+    };
+    const names = options.names ?? nameLookup(host, options.stashdb);
+    const groups: GroupContext = { host, viewer: options.viewer ?? null, favourites, names };
+    // StashFlow's search box is read for names; Kodi's add-on searches as before.
+    const reader = options.kodi ? null : searchReader(host, options.stashdb);
+    const finder = sceneFinder(host, {
+      names,
+      favouritePerformers: favourites.performer,
+      ...(state ? { history: () => state.all() } : {}),
+      ...(reader ? { understand: reader } : {}),
+      groups,
+    });
+    const runScenes = finder.find;
+    const runForGroups: SceneRunner = (filter, sceneFilter, newest) => runScenes(filter, sceneFilter, newest);
+    switch (op) {
+      case "GetVersion":
+        return { data: { version: { __typename: "Version", version: STASH_VERSION, hash: "", build_time: "" } } };
+      case "FindScenes": {
+        const filter = (vars.filter ?? {}) as FindFilter;
+        const page = filter.page ?? 1;
+        // How the search box was read, so a poor search with words no rule understood can be
+        // learned from (`src/words/`): asked about at once on page 1 (`inline.ts`), else later.
+        let heard: { q: string; meant: Understood | null } | null = null;
+        const find = async (): Promise<{ count: number; items: Item[]; answeredBy: AnsweredBy }> => {
+          heard = null;
+          return runScenes(filter, (vars.scene_filter ?? {}) as Record<string, unknown>, false, (q, meant) => {
+            heard = { q, meant };
+          });
+        };
+        // A poor search on page 1: words the rules left, and not answered by the fallback or a
+        // title (`title-search.ts`), nor a Scene's title being the search. `recordMiss` and
+        // `learnInline` then also want fewer than 10 Scenes and a word not yet learned or tried.
+        const poor = (found: { count: number; items: { title: string }[]; answeredBy: AnsweredBy }) => {
+          const h = heard as { q: string; meant: Understood | null } | null;
+          if (!h || page > 1) return null;
+          if (found.count > 0 && (found.answeredBy !== "read" || found.items.some((i) => isTitleOf(h.q, i.title)))) return null;
+          return { q: h.q, left: leftoverWords(h.q, h.meant) };
+        };
+        let found = await find();
+        const first = poor(found);
+        if (first) {
+          // Ask the model about this search's words now (Ether v0.3.18, `complete+search`); when it
+          // learned something in time, read the search again with it.
+          const inline = await learnInline(host, first.q, first.left, found.count, { ...(options.stashdb ? { db: options.stashdb } : {}) });
+          if (inline.learned > 0) found = await find();
+          // What is still poor is recorded for the learning job, as before.
+          const after = inline.learned > 0 ? poor(found) : first;
+          if (after && !inline.nothingToAsk) await recordMiss(host, after.q, after.left, found.count);
+        }
+        const { count, items } = found;
+        const states = state ? await state.scenes(items.map((i) => i.id)) : new Map();
+        const scenes = await filledIn(host, options.stashdb, items.map((i) => toStashScene(i, states.get(i.id))));
+        return { data: { findScenes: { __typename: "FindScenesResultType", count, scenes } } };
+      }
+      case "FindScene": {
+        const item = await findScene(host, String(vars.id ?? ""));
+        if (!item) return { data: { findScene: null } };
+        const states = state ? await state.scenes([item.id]) : new Map();
+        // The Scene's Local files, best first; the Viewer's remembered version plays as Direct
+        // (`versions.ts`). Opening a Scene with a Local file has its Releases searched in the
+        // background (`asked.ts`), so the menu can offer them next time.
+        const local = await localFileSources(host, item.id);
+        if (local.length > 0) await askForReleases(host, item);
+        const chosen = await directVersion(host, item, options);
+        const ticket = await directTicket(host, item.id, chosen, options);
+        // Kodi's add-on selects the streams on the Scene itself; it gets Direct alone, as before
+        // (it plays `paths.stream`, or a stream labelled DASH).
+        const releases = options.kodi ? [] : await storedReleases(host, item.id);
+        // The file details name the Release Direct play tries first (`withReleaseFile`), in Play's own order.
+        // A Local file plays first, unless the Viewer chose a Release: then its probed details show.
+        const localFirst = chosen && !isLocalSourceId(chosen) ? undefined : (local.find((l) => l.id === chosen) ?? local[0]);
+        const first = options.kodi || localFirst ? null : await defaultRelease(host, item.id, options.away === true);
+        const shown = toStashScene(item, states.get(item.id), ticket);
+        const scene = (await filledIn(host, options.stashdb, [localFirst ? withLocalFileDetails(shown, localFirst) : withReleaseFile(shown, first)]))[0]!;
+        // Birth dates, so StashFlow shows each Performer's age on the Scene's date (`births.ts`).
+        const db = await stashdbOf(host, options.stashdb).catch(() => null);
+        const births = db ? await birthDates(host, db, scene.performers.map((p) => p.id)).catch(() => new Map<string, string | null>()) : new Map<string, string | null>();
+        const performers = scene.performers.map((p) => ({ ...p, birthdate: births.get(p.id) ?? null }));
+        return { data: { findScene: { ...scene, performers, sceneStreams: sceneStreams(item.id, ticket, releases, options.kodi ? [] : local) } } };
+      }
+      case "SceneStreams":
+      case "SceneStreamsForPlayer": {
+        const id = String(vars.id ?? "");
+        const item = await findScene(host, id);
+        const chosen = item ? await directVersion(host, item, options) : undefined;
+        const streams = item ? sceneStreams(id, await directTicket(host, id, chosen, options), await storedReleases(host, id), options.kodi ? [] : await localFileSources(host, id)) : [];
+        const findScene_ = item ? { __typename: "Scene", id, sceneStreams: streams } : null;
+        return { data: op === "SceneStreams" ? { findScene: findScene_ } : { findScene: findScene_, sceneStreams: streams } };
+      }
+      case "FindPerformers": {
+        const db = await stashdbOf(host, options.stashdb);
+        return { data: { findPerformers: await findPerformers(host, db, (vars.filter ?? {}) as FindFilter, (vars.performer_filter ?? {}) as Record<string, unknown>, mine.performer, (await readFilters(host)).list) } };
+      }
+      case "FindPerformer":
+        return { data: { findPerformer: await findPerformer(host, await stashdbOf(host, options.stashdb), String(vars.id ?? ""), mine.performer) } };
+      case "FindStudios": {
+        const db = await stashdbOf(host, options.stashdb);
+        return { data: { findStudios: await findStudios(host, db, (vars.filter ?? {}) as FindFilter, (vars.studio_filter ?? {}) as Record<string, unknown>, mine.studio) } };
+      }
+      case "FindStudio":
+        return { data: { findStudio: await findStudio(host, await stashdbOf(host, options.stashdb), String(vars.id ?? ""), mine.studio) } };
+      // The marker editor's Tag picker asks the same question with fewer fields.
+      case "FindTags":
+      case "FindMarkerPrimaryTag":
+        return { data: { findTags: await findTags(host, await stashdbOf(host, options.stashdb), (vars.filter ?? {}) as FindFilter, (vars.tag_filter ?? {}) as Record<string, unknown>, mine.tag) } };
+      case "FindTag":
+        return { data: { findTag: await findTag(host, await stashdbOf(host, options.stashdb), String(vars.id ?? ""), mine.tag) } };
+      case "GetStats":
+        return { data: { stats: { ...(await stats(host, await stashdbOf(host, options.stashdb))), group_count: (await listGroups(groups)).length } } };
+      // The add-on's own Groups (`groups.ts`); Kodi's add-on asks for none.
+      case "FindGroups":
+        return { data: { findGroups: await findGroups(groups, (vars.filter ?? {}) as FindFilter, runForGroups) } };
+      case "FindGroup":
+        return { data: { findGroup: await findGroup(groups, String(vars.id ?? ""), runForGroups) } };
+      // No Galleries or images (removed 2026-11-25: a Scene's StashDB images as one Gallery added
+      // nothing its own page did not show): valid empty answers, so StashFlow shows none.
+      case "FindGalleries":
+      case "FindGallery":
+      case "FindImages":
+      case "FindImage":
+        return { data: NO_GALLERIES[op] };
+      default:
+        return error(`${op} is not answered yet by this server.`, "NOT_IMPLEMENTED");
+    }
+  } catch (caught) {
+    if (caught instanceof UnsupportedFilter) return error(caught.message, caught.code);
+    return error(caught instanceof Error ? caught.message : String(caught), "INTERNAL");
+  }
+}
+
+/** Scenes with their Tags' StashDB ids (`tag-ids.ts`); a Tag's name stands in when StashDB cannot be asked. */
+async function withTags<T extends { tags: { id: string; name: string }[] }>(host: Host, given: StashDB | undefined, scenes: T[]): Promise<T[]> {
+  const db = await stashdbOf(host, given).catch(() => null);
+  return withTagIds(host, db, scenes);
+}
+
+/** Scenes as FindScenes and FindScene answer them: Studio logos, Performer photos, Tag ids. */
+const filledIn = async (host: Host, db: StashDB | undefined, scenes: ReturnType<typeof toStashScene>[]) =>
+  withTags(host, db, await withPerformerImages(host, await withStudioLogos(host, db, scenes)));
+
+/** Scenes with their Studio's logo (`studioLogos`); unchanged when StashDB cannot be asked. */
+async function withStudioLogos<T extends { studio: { id: string; image_path: string | null } | null }>(host: Host, given: StashDB | undefined, scenes: T[]): Promise<T[]> {
+  const ids = scenes.flatMap((s) => (s.studio ? [s.studio.id] : []));
+  if (ids.length === 0) return scenes;
+  const logos = await stashdbOf(host, given)
+    .then((db) => studioLogos(host, db, ids))
+    .catch(() => new Map<string, string | null>());
+  return scenes.map((s) => (s.studio && logos.get(s.studio.id) ? { ...s, studio: { ...s.studio, image_path: logos.get(s.studio.id)! } } : s));
+}
+
+/**
+ * Scenes with a photo for each Performer that has none, from the Catalogue's Performer (the
+ * `performer` kind, by `pStashId`, one browse). A Local Scene's Performers are chosen by id and
+ * name only, so they had none (live trial 2026-11-27); a StashDB Scene's carry theirs, and a page
+ * without Local Scenes asks nothing. Unchanged when the browse fails.
+ */
+async function withPerformerImages<T extends { id: string; performers: { id: string; image_path: string | null }[] }>(host: Host, scenes: T[]): Promise<T[]> {
+  const ids = [...new Set(scenes.filter((s) => isLocalSceneId(s.id)).flatMap((s) => s.performers.filter((p) => !p.image_path).map((p) => p.id)))].slice(0, MAX_FACET_VALUES);
+  if (ids.length === 0 || !host.kinds?.browse) return scenes;
+  const images = new Map<string, string>();
+  try {
+    const page = await host.kinds.browse.call(host.kinds, PERFORMER_KIND, { facets: { pStashId: ids }, limit: ids.length, total: "none" });
+    for (const item of page.items) {
+      const p = itemPerformer(item);
+      const link = p ? imageLink("performer", p.id, stashImageId(p.images?.[0]?.url)) : null;
+      if (p && link) images.set(p.id, link);
+    }
+  } catch {
+    return scenes;
+  }
+  if (images.size === 0) return scenes;
+  return scenes.map((s) => ({ ...s, performers: s.performers.map((p) => (!p.image_path && images.has(p.id) ? { ...p, image_path: images.get(p.id)! } : p)) }));
+}
+
+

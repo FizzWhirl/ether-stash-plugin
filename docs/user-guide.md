@@ -1,0 +1,877 @@
+# User guide
+
+How Adult scene apps (Stash) works and how to set it up. The [README](../README.md) is the short version.
+
+> **Adults only (18+, or the age of majority where you live).** This add-on catalogues adult content.
+
+Two apps are supported: [StashFlow](https://github.com/Alchemist-Aloha/StashFlow) (Android, iOS,
+desktop) and [Kodi's Stash add-on](https://github.com/gitgiggety/plugin.video.stash)
+(plugin.video.stash). StashFlow does the most; Kodi's differences are under
+[Connecting Kodi](#connecting-kodi).
+
+Contents: [What it does](#what-it-does) · [What you need](#what-you-need) · [Setup](#setup) ·
+[Connecting StashFlow](#connecting-stashflow) · [Rules](#rules) · [Connecting Kodi](#connecting-kodi) ·
+[Other Ether apps](#other-ether-apps) ·
+[Known limits](#known-limits) · [Health](#health) · [Storage](#storage)
+
+## What it does
+
+- **Catalogue.** Imports Scenes from StashDB, with their Studios, Performers and Tags, then
+  syncs every hour. It follows StashDB's merges, renames and deletions.
+- **Playback.** On Play, it searches your Ether indexers for the Scene, keeps only Releases whose
+  names match it, and hands them to Ether in order of your quality profile. Ether plays the first
+  one that works. A Scene with a Release that starts at once is **Available**.
+- **Play order.** Once Releases are stored, Play hands Ether every one not left out at once, in
+  three groups, each in your quality order: those that start at once (held by your debrid
+  service, or Usenet Releases found complete or that could not be checked), then Usenet
+  Releases never checked, then torrents no debrid service holds (Ether may download one if you
+  allow it). Play waits only while a Scene with nothing stored is searched, and then only until a
+  search finds something it can hand over (the search goes on for the next Play), or when a Scene
+  has only torrents no debrid service holds and you allow cached torrents only: then it searches
+  again. A Scene left with nothing that starts at once is no longer Available, whatever left it
+  so (a failed Play, a torrent the debrid service dropped, the running-time check).
+- **Usenet checks.** Usenet Releases a Play's search finds are handed over at once and checked
+  with Ether straight after, their articles and their video's running time together. One found
+  complete moves up and makes the Scene Available. One with missing articles, or whose video is
+  far from the Scene's length (a trailer, another Scene), is left out and not offered again. One
+  of the right length keeps what Ether read of it (height, container, size) for the stream menu,
+  and one whose running time Ether could not read stays offered. A Scene's first debrid-cached
+  torrent has its running time read ahead of Play too.
+- **Hint providers.** Three third-party Stremio addons whose torrents carry Release names, all
+  on by default: **TPB 4K Porn** (asked on Play by StashDB id, about 0.1 s, and its list of the
+  StashDB Scenes it holds walked in the background), **Porn Tube** and the **Adult Stremio Addon**
+  (their newest releases read every 30 minutes with the recent-release feed, or after 5 when no
+  indexer could answer the feed). Every hinted torrent must still match the Scene and play through
+  your own debrid account. A provider that fails or times out is skipped for 5 minutes, then 15,
+  then an hour, so nothing waits on one that is down.
+  **What they are sent.** TPB 4K Porn (`tpb-adult-addon.click`) is sent a Scene's StashDB id, in
+  the address of the request, when a Scene with nothing ready to play is played or Prepared ahead
+  (at most once an hour for one Scene); so it can tell which Scenes your Ether looks for. A Pack
+  search also asks it for the file lists of its own Packs named after the Scene's Performers or
+  Studio. Porn Tube (`ptube.ers.pw`) and the Adult Stremio Addon (`asa.00696900.xyz`) are never
+  sent a Scene: they are asked for their lists of newest releases and for the torrents of entries
+  on those lists. None is sent a Viewer, a key or a Scene's name; each sees, as any server does, the
+  internet address your Ether asks from.
+- **Scenes inside Packs.** A Pack is a Release that holds many Scenes in one torrent or Usenet
+  post, such as everything a Studio released. When nothing that starts at once (a cached torrent
+  or a Usenet Release found complete) turns up for the Scene itself, the add-on looks for a Pack
+  holding it: the Hint provider's own Packs, then a search for the Performer's Packs and the
+  Studio's Packs. It lists the files of Packs your debrid service already holds, or of Usenet
+  Packs, finds the Scene's file by its name, and has Ether play only that file. A torrent site
+  that names a Pack without an info hash has its torrent file fetched when the Pack is listed, and
+  the Pack is read only if your debrid service holds it. At most 12 Pack searches and 16 Pack
+  listings are made for one Scene (a Pack listed before costs nothing), and uncached torrent
+  Packs are skipped. The Play's note says how many Packs were found and how many were, or were
+  not, looked into, with the reason (not cached, no link, not listed yet).
+- **What counts as the Scene's file.** A Pack posted as RAR archives is matched by the videos
+  stored inside them; one whose archives are compressed cannot be. A Release named as an image set
+  (`IMAGESET`, the Scene's photos) is never taken for the Scene and never read as a Pack. A Scene
+  StashDB dates by year or month alone (`2000`, `2000-01`) counts any date inside that year or
+  month as near its date, never as its exact day: a Release or a Pack's file of that year under
+  another title is not taken for it. When the file's name is unclear (several files fit, or none
+  quite does) and Ether lends the add-on your language model, the model is asked to pick one; its
+  pick plays only if it passes the same checks as a name match, and the answer is remembered.
+- **Checks inside Packs.** A Pack's file is checked on its own, so another Scene's file of the
+  same Pack is not affected. One inside an archive is checked with its whole archive set, which
+  may hold other Scenes' files, so it is left out for 30 minutes only. When a file of the wrong
+  length is one Scene's file inside a Pack, only that file is left out for that Scene, and the
+  Pack's next file that matches the Scene is checked instead (most often the right one is another
+  Scene of the same day in the same Pack). The Pack is left out only when none of its matching
+  files fits.
+- **Prepared ahead.** New Scenes from anyone's Favourite Performers and Studios, or that anyone's
+  saved filter lists, are prepared ahead after each sync: looked for before anyone plays them, so
+  they play at once (see Settings). So are the day's top 10 trending Scenes on StashDB, and up to
+  10 Scenes of each Group page StashFlow lists.
+- **Favourites' Packs.** Favourite Studios' and Favourite Performers' Packs are found and their
+  file lists read ahead, so a Play picks the right Pack, and the right part of a 50-part Pack, at
+  once (see Settings).
+- **Learning search words.** Searches that found little because of words the add-on did not
+  understand (`stokings`, `redhed`) are worked out by your language model, briefly during the
+  search itself and otherwise later, and remembered, so the next search with those words is
+  understood at once (see the Scene search below).
+- **StashFlow.** Browse, search, filter, play, resume, rate and star, with each person's Watch
+  history, Favourites, ratings and saved filters kept separately.
+
+## What you need
+
+- **Ether v0.4.1 or later** (Ether's Stable channel has it: Maintenance › Updates › Channel). Ether refuses to install the add-on on an older one. Its
+  setup steps need Ether 0.4's Plugin setup.
+- **A StashDB account** and its API key (the free READ role is enough).
+- **Ether on PostgreSQL** (recommended). The Catalogue is about a million Scenes, some 40 GB of
+  Ether's database. SQLite has one writer: a sync's writes hold it for seconds, a re-index for
+  minutes, and Ether's other writes wait or fail meanwhile. On PostgreSQL the same writes ran about
+  three times faster.
+- **Ether sources:** at least one indexer that covers adult releases, and a debrid service or a
+  Usenet provider to play them. Without these, Scenes browse but nothing plays.
+- **Optional: a language model** set up in Ether (Integrations › Language model). It
+  learns search words and settles unclear files inside Packs. Without one, all of these simply stay off. A reasoning model works, but answers take a
+  few seconds. Ether lists the add-on's use of it as two permission lines: **Uses your configured
+  language model** (jobs and your own actions) and **Uses your language model while a viewer
+  searches** (a few seconds inside a poor StashFlow search, below). You can revoke the second
+  alone; searches then leave the words to the background job.
+
+## Setup
+
+Setting up takes about fifteen minutes of your time, then several hours of building that run on their
+own. Ether walks you through it in its **Plugin setup** drawer, one step at a time.
+
+**Before you start**, have to hand:
+
+- a **StashDB account**: sign up free at [stashdb.org](https://stashdb.org);
+- **sources in Ether**, or the details to add them: an indexer that covers adult releases, and a
+  debrid service or a Usenet provider;
+- **StashFlow** installed on the phone, tablet or computer you will watch on, or Kodi with its
+  Stash add-on.
+
+**Opening setup.** When you install the add-on, Ether offers to run its setup: press **Run setup**.
+To come back to it later, open the add-on on Ether's **Plugins** page. Its Overview shows
+**Continue setup** until every step is done or skipped; press **Open** beside it. Each step is
+saved as you go, so you can close the drawer at any point and carry on later where you left off.
+The steps are listed down the side of the drawer, each with a tick once done, and you can open any
+of them in any order.
+
+### 1. Connect to StashDB (required)
+
+StashDB is where the add-on gets its Scenes, Performers and Studios. Open your StashDB account
+page, copy your **API key**, paste it into the step and press **Check the key**. The step saves
+the key, checks it with StashDB and says whether it was accepted.
+
+Until this step is done, Ether keeps the add-on's Scenes hidden. The key is stored as a secret and
+sent only to stashdb.org. It is the same key as on the **StashDB** card on Ether's **Integrations**
+page: change it in either place.
+
+### 2. Choose what to import (optional)
+
+Leave this step as it is to import all of StashDB, about a million Scenes. Or narrow it to what
+you watch: which genders to require or leave out, Scenes from a given year, the shortest length,
+Performers' ages, and Tags and Studios to leave out. Each choice is explained under
+[Settings](#settings). Choose now if you want to narrow it: changing these after the first build
+means checking every Scene again. Press **Save and continue**, or **Skip for now** to keep
+everything.
+
+### 3. Build the Catalogue
+
+Press **Build the Catalogue**. The build starts within a few minutes, and the step finishes once
+it is running, showing how far it has got (for example "Building: 12,345 of 1,100,000 Scenes so
+far"); the Status page follows it from there. The newest Scenes come first,
+so you can browse within the first hour. A full build takes several hours and carries on when you
+close the drawer, so carry on with the next steps while it runs. Until it finishes, the add-on's
+other background work (New releases, the Performers update and the rest) waits. After the first
+build the Catalogue syncs every hour by itself.
+
+### 4. Set up sources
+
+The add-on finds and plays Scenes through Ether's own sources. Press **Open Sources** to go to
+Ether's Sources page and add:
+
+- an **indexer** that covers adult releases, and
+- a **debrid service** or a **Usenet provider**, to fetch what the indexers find.
+
+Then come back to setup. The step checks every few seconds and finishes once Ether lists an
+indexer, naming the ones it found. Without sources you can browse Scenes but not play them.
+
+### 5. Add your own files (optional)
+
+If you already have files of Scenes, pick the folders that hold them, press **Save**, then **Save
+and continue**. The add-on only ever reads them: it
+matches each file to its StashDB Scene and plays your copy before looking anywhere else. Skip
+this step if you have none; you can pick folders at any time in the add-on's settings, under
+**Folders this plugin can read**. More under [Your own files](#your-own-files).
+
+### 6. Connect an app (StashFlow or Kodi)
+
+StashFlow and Kodi reach the add-on through Ether's **Stash** app, which starts turned off. First
+press **Open Apps**, turn **Stash** on (once, for everyone), then come back to setup. Ether does not
+tell the add-on about the switch: if creating the sign-in below says "app unavailable", Stash is
+still off.
+
+Each person who watches is a Viewer in Ether and needs their own sign-in. In the step:
+
+1. Choose the person under **Choose a viewer** and press **Create app sign-in**. The step shows a
+   **Server address** and an **Access token**, each with a copy button. The Server address is
+   the Stash app's published address if you set one (**Apps**, Stash, **Published addresses**),
+   for example a remote address; otherwise it is the address you opened Ether's console from. So
+   open the console from your network address (such as `http://192.168.1.20:32720/ether`), not
+   `localhost`, or StashFlow on a phone cannot reach it. The token works at any of Ether's
+   addresses.
+2. In StashFlow, add a server. Paste the Server address as the **Stash URL**, set the
+   **Authentication Method** to **Bearer Token**, and paste the Access token as the **Token**.
+   Save it.
+
+For Kodi, use the same sign-in, but the token goes in the add-on's server address: see
+[Connecting Kodi](#connecting-kodi).
+
+The step checks every few seconds and finishes when StashFlow or Kodi first connects. The access token is
+shown only once: if you lose it, make another sign-in (Ether's **Connect apps** page lists them
+and can remove one). To connect someone else later, see [Connecting StashFlow](#connecting-stashflow).
+
+### 7. Play a Scene
+
+Open any Scene in StashFlow and press **Play**. A Scene's first play can take a little longer
+while Ether finds a good copy. The step finishes when the play is reported, and setup is complete.
+Kodi does not report plays: if you use only Kodi, skip this step once a Scene plays there.
+
+### After setup
+
+The add-on's **Status** page shows six of these steps as a checklist (all but Add your own files)
+until a Scene has played; there, Build the Catalogue is done when the first build finishes, and Set up
+sources when an indexer has answered a search. Then it shows
+one line such as "Working: 4,321 Scenes Available, synced 12 minutes ago." Setup then stays
+finished: a key you later remove, or one StashDB rejects, shows under **Needs attention** with its
+fix, not as a step again. While Needs attention holds anything, the line leaves out "Working" and
+ends "See Needs attention."
+
+**Test**, in the add-on's settings, gives the same verdict in a sentence or two. It checks the
+StashDB key, the Tags and Studios you left out, and the Hint providers. Then it says the one
+problem and how to fix it; or, when nothing is wrong, the next step; or, when you are set up,
+"Working" with the number of Scenes Available and the last sync. It adds, only when true, how many
+of the Hint providers that are switched on did not answer, storage when it is nearly full, and any
+Tag or Studio you left out that StashDB no longer knows.
+
+### Settings
+
+The settings are two tabs, **What to import** and **Playing Scenes**, in the order you need them, and a folded group, **Fine tuning**, at
+the foot of each tab.
+
+The **StashDB API key** is not among them: it is on the **StashDB** card on Ether's **Settings ›
+Integrations** page. The card also shows how many Scenes the Catalogue holds and when it last
+synced, and has a switch: turned off, the Catalogue stops syncing (the Status page's Next sync says
+so) and keeps what it holds; Play and your own files still look names up on
+StashDB. Turn it on again to sync. Delete on the card removes the key and turns it off.
+
+**What to import.** Leave everything as it is to import all of StashDB. Scenes left out are not
+stored, and those left out by year, Tag or Studio are not even downloaded from StashDB, so the
+build and every later rewrite are shorter.
+
+Changing What to import later rewrites the Catalogue: the next sync checks every Scene, removing
+those now left out and adding those now wanted. A change made while the first build or a sync is
+running takes effect in full at the sync after it. Leaving out more years, Tags or Studios than
+before downloads all of StashDB once for that rewrite, to find the Scenes to remove.
+
+- **Women**, **Men**, **Trans women**, **Trans men**, **Intersex people**, **Non-binary
+  people**: each Required, Allowed or Left out. A Scene needs at least one Performer of a
+  Required gender, and none of a Left out one.
+- **Released from (year)**: only Scenes from that year on (2010 leaves out about 12%).
+- **List Scenes before their release date** (off): StashDB lists a few Scenes ahead of their
+  release, and none can play yet. Off, such a Scene is kept back and appears in the hour after
+  its date comes (UTC); on, it is listed at once. A Scene you have a file of is always listed.
+  Turning it off keeps back Scenes from the next sync on; one already listed stays until StashDB
+  next changes it.
+- **Leave out these Tags** and **Leave out these Studios**: type to search StashDB and pick each
+  as a chip (Virtual Reality is about 4% of Scenes, JAV about 2%). A parent Studio takes its
+  sub-studios with it. **Test** names any StashDB no longer has.
+- **Shortest length (minutes)**: when StashDB knows a Scene's length.
+- **Youngest age** and **Oldest age**: a Scene is left out if a Performer of a Required gender
+  (any Performer, when none is Required) was younger or older on its date; Performers without a
+  birth date on StashDB are not judged.
+
+Blank or 0 means no limit for every number here. Changing these after the first build checks
+every Scene again, adding and removing Scenes to match.
+
+**Playing Scenes** is how Scenes are found and made ready to play. All of it is optional.
+
+- **Ask Hint providers** (on): one switch for the three third-party Stremio addons. They are asked which
+  torrents they have for a Scene, so Play can start without a search. They only suggest: each
+  torrent must still Match the Scene, and plays through your debrid account. Off, none is asked.
+- **Leave out these indexers**: this add-on's searches skip them. Ether's own movie and TV
+  searches still use them.
+- **Away from home, play first** (up to 1080p): outside your home network, Releases up to this
+  resolution are tried first; higher ones still follow if those fail.
+- **New Scenes prepared a day** (default 40; 0 means no limit): see below.
+- **Read Favourites' Packs ahead of Play** (on) and **Usenet Packs read a day** (default 40): see below.
+
+**Fine tuning** holds numbers and switches that are right for most setups as they are.
+
+- **Performers screens list**: who the Performers screens list. Left empty, they list the genders
+  you set to Required, or everyone when none is. Pick genders here to list exactly those instead.
+  Everyone still shows on their own Scenes and in search.
+- **TPB 4K Porn hints**, **Porn Tube hints**, **Adult Stremio addon hints**: a switch for each
+  Hint provider, to stop asking one of them. They count only while **Ask Hint providers** is on.
+- **Packs per Favourite** and **Look again every (days)**: see below.
+- **Scan every (minutes)**, **Largest loss without asking (%)** and **Keep Missing files (days)**:
+  for your own files, below.
+- **Edit a Local Scene in StashFlow** (off) and, under it once on, **Viewer who may edit**: lets
+  one Viewer, usually you, change a Local Scene's details from StashFlow. See the Local library
+  page, under Health.
+
+### Scenes prepared ahead
+
+After each sync, new Scenes (released in the last 90 days) from anyone's Favourite Performers and
+Studios are **prepared ahead**: Background work (see Health) searches your indexers for them, checks
+Usenet and debrid, and stores what it finds, so pressing Play answers at once. It queues at most
+30 new Scenes per sync and prepares them one at a time, waiting while someone's Play is being
+prepared. A Scene with nothing to play yet (Releases often reach indexers days after StashDB adds
+a Scene) is searched again 12 hours, 1 day and 3 days later. A search that no indexer could answer
+(each busy with someone's Play, failing, or paused by Ether after failures) is not "nothing to play":
+pressing Play on that Scene says the indexers could not be searched and searches again two minutes later. Each Scene costs about 6–20 searches
+on your indexers, so **New Scenes prepared a day** caps how many the job starts in a day, retries
+included. Reaching the limit is normal: more Scenes are prepared ahead the next day. A Scene is
+left out only when it already has a Release that starts at once; one holding only Usenet Releases
+never checked, or torrents no debrid service holds, is prepared ahead (and the recent-release feed
+and the Hint providers still bring it new Releases), so it can become Available.
+
+Besides new Scenes, Background work prepares ahead the day's top 10 trending Scenes on StashDB
+(once a day) and, when StashFlow lists a Group page, up to 10 of its Scenes not yet Available.
+
+**Favourites' Packs** are read ahead too. Background work searches for the Packs of
+anyone's Favourite Studios and Performers, a newly starred one first, and reads the file lists of
+those that can play now: debrid-cached torrents, torrents named without an info hash (read if
+your debrid service holds them), and NZBs. Each Pack's file list and the dates its
+files name are kept for good, so a Play matches the Scene's file without reading the Pack again, and
+for a Pack in numbered parts goes straight to the part whose dates hold the Scene. Nothing is
+downloaded.
+
+Each Pack read is then matched against the Favourite's own Scenes (a Studio's with its
+sub-studios': a parent Studio's Pack holds them), file by file, and a Scene whose
+file it holds is **made Available** before anyone presses Play; one already Available gains the
+file as another version. A file two Scenes match equally is left for Play to decide. Each time a
+Favourite is looked at, the Scenes StashDB has added for it since are matched against the Packs
+already kept for it, without reading those Packs again; a torrent Pack is first asked of the debrid
+service again, and one no longer cached gives its file for Play to download, not Available. A file
+in a debrid-cached torrent makes its Scene Available at once. A
+file in an NZB first has its own Usenet check, which reads its running time: only a complete file
+of the Scene's length makes the Scene Available. These checks spend **Ether's daily background
+Usenet checks** (20 a day unless you raise them in Ether: Sources › Indexers › Daily budgets),
+shared with recent Releases, which go first; then Scenes not yet Available, newest first. An
+extra version of a Scene already Available is not checked ahead: Play offers it after the Scene's
+checked versions, and it is checked only if the Scene stops being Available. A file whose check
+cannot be made (its indexer does not answer three times) is offered as it is, and makes its Scene
+Available. Checks left over wait for the next day; the job's last line and Diagnostics say how
+many wait. A Usenet Pack posted as RAR sets is not
+checked ahead: its Scenes are checked when played. Its settings:
+
+- **Read Favourites' Packs ahead of Play** (Playing Scenes; on): off, Packs are only looked into when a
+  Scene is played.
+- **Usenet Packs read a day** (Playing Scenes; default 40): reading a Usenet Pack's file list
+  fetches its NZB from your indexer, which counts it against your daily download limit. 0 reads
+  torrents only: those your debrid service holds, and those a torrent site names without an info
+  hash, whose torrent file is fetched from the site to ask your debrid service about it.
+- **Packs per Favourite** (Fine tuning; default 60): at most this many read for one Favourite
+  each time it is looked at; the rest wait for the next time.
+- **Look again every (days)** (Fine tuning; default 7): how often each Favourite is searched again
+  for new Packs.
+
+### Your own files
+
+Optional: setup's Add your own files step, or any time later. In Ether, pick the folders the add-on may read (below the
+add-on's settings: Folders this plugin can read). There is no folder setting to fill in: the
+add-on scans exactly the folders picked for it, and only ever reads them.
+Picking one makes a scan due at once (it starts within 15 minutes, at once while Background work
+runs); un-picking one is held back on
+the **Local library** page until you confirm its files should go. Fine tuning holds the scan
+interval and the two safety rules.
+A file still being copied in is left alone until the copy ends (it was changed in the last minute,
+or grew while the scan looked at it), and the scan comes back for it a few minutes later rather
+than at the next hourly scan. To leave a folder out, put an empty file named `.ignore` (as
+Jellyfin uses) or `.nomedia` in it: the folder and everything under it are skipped, and any of
+its files already in the library go Missing, as if you had removed them. (`.plexignore` patterns
+are not read.)
+Pick these folders for the add-on only, not also in Ether's own **Local folders** (Ether 0.4):
+there Ether would identify the same videos itself and list them in its own apps, beside the
+add-on's Scenes.
+A Scene StashDB deletes leaves the Catalogue even when you have a file of it: the file becomes a
+Local Scene in **Unmatched**, with the deleted Scene's details filled in as Guessed, and everyone's
+plays and ratings move to it.
+
+A video is matched to its StashDB Scene by its fingerprint first. The scan reads only the first and
+last 64 KiB of a video for it (Stash's oshash), and a few frames when StashDB does not know that;
+only a video it cannot match is read whole, once, to become a Local Scene. Failing that, by its name: a
+dated name (`NorthlightExtra.24.03.15.Ava.Stone.Summer.Trip.mp4`) is looked up by its
+date and Performers, or, when StashDB knows no Performer by those words (Studios that list them by
+first name: `Nlgirls 23 06 03 Lena Brooks Garden Party`), by the Studio the words before the
+date name, written its way, by an alias or by its web address (`Nlgirls` is NL Girls,
+nlgirls.com), among that Studio's Scenes within two days of the date; a name with no date (`Ava Stone - Summer Trip.mp4`), or whose date names no
+Scene, is searched on StashDB by its words, once per file. Either way the name must hold a
+Performer's full name and the title, name exactly one Scene, and the video's length must be within
+about 5% of the Scene's; otherwise the video becomes a Local Scene in Unmatched.
+
+Some Studios' clips come as numbered parts (`Summer Trip 01w.wmv` to `06w.wmv`), each matched to
+the whole Scene by its fingerprint. A Scene's files in one folder, of one type, whose names differ
+only by such a number (at least two) become a Local Scene each, titled by its part
+("Island Days - Summer Trip (Part 2 of 6)") with the Scene's date, Studio, Performers, Tags
+and description, so each part shows and plays on its own. A part found later joins them and the
+others' "of 6" follows, unless you edited that title. The StashDB Scene keeps none of them and stays
+in the Catalogue for its Releases.
+
+Copies of the whole Scene stay its versions. A resolution (`4k`, `8k`) or the day of a date
+(`Title - 2024-05-17`) is no part number. A part word or a letter after the number (`Part 2`, `pt3`,
+`cd1`, `01w`) says parts, whatever the files' lengths. A number alone (`Title-1.mp4` and
+`Title-2.mp4`, as a download made twice is named) says parts only when the lengths agree: a file
+about as long as the Scene, or longer, is a copy of it; files that together run longer than the
+Scene are cuts of it; and where StashDB gives the Scene no length, files numbered plainly stay
+versions.
+
+## Connecting StashFlow
+
+Each Viewer needs their own sign-in; setup's Connect an app step makes the first.
+For anyone else:
+
+1. In Ether, open **Connect apps**, choose **Stash** and create a sign-in for that person (if
+   Stash is not offered, turn it on in Ether's **Apps** page first). Ether
+   shows a **Server address**, such as `http://your-ether:32720/stash`, and an **Access token**.
+2. In StashFlow, add a server. The **Stash URL** is the Server address (an address ending in
+   `/stash/graphql` works too: StashFlow posts to the address exactly as typed, and the add-on
+   answers both).
+3. Set the **Authentication Method** to **Bearer Token** and paste the Access token as the
+   **Token**.
+
+**Behind a reverse proxy** (an HTTPS address of your own): forward `/stash` to Ether unchanged.
+StashFlow's and Kodi's lists, pictures and Play all stay under `/stash` (Play's links are Ether's
+stream tickets, which Ether serves under the add-on's address), so they work even when the proxy
+keeps the rest of Ether (`/ether/`) behind a sign-in, as Ether's hosting guide suggests.
+
+Everything personal (Watch history, resume points, ratings, Favourites, saved filters) belongs to
+the Viewer whose token is used. A Viewer keeps up to 200 saved filters, each at most 8 KB as
+stored (some two hundred picked Performers, Studios or Tags) with a name of at most 100 characters;
+a larger one is refused when saved, with a message saying so. Plays and Scene ratings are also kept in Ether's own watch
+state for that Viewer, so a Scene played or rated in another Ether app shows as played or rated
+in StashFlow, and the other way round; resume points and O-counts stay with the add-on.
+
+**A Favourite Studio is that Studio alone:** starring a parent Studio stars none of its
+sub-studios, and their Scenes are not counted as a Favourite's in Your favourites' newest or when
+Scenes are prepared ahead. Star a sub-studio to have it too. Favourites' Packs are the one
+exception: a parent Studio's Pack holds its sub-studios' Scenes, so a Favourite Studio's Packs are
+matched against its sub-studios' Scenes as well as its own.
+
+### The Performer age filter
+
+StashFlow's **Performer age** filter asks about a Scene's **Featured Performers**: the Performers
+whose gender the Performers screens list (the "Performers screens list" setting, under Fine
+tuning). The age it reads is the **Age in the Scene**: how old a Performer was on the Scene's
+date, worked out from the birth date on StashDB. It is never the Performer's age today.
+
+A Scene passes when every Featured Performer is in the range you set. A Scene with a Featured
+Performer whose age is not known is left out, and so is a Scene with no Featured Performer at all.
+"Is empty" lists the Scenes where no Featured Performer's age is known; "is set" lists the Scenes
+where one is. The filter can name ages from 18 to 120. An age outside that comes from a wrong date
+on StashDB: it is kept as recorded and passes no range.
+
+### Sorting Scenes
+
+- **Performer count** and **Tag count** sort both ways, most first and fewest first, and a page
+  deep in the list comes as quickly as the first. Scenes with the same count keep one order, so
+  no Scene repeats or goes missing from page to page. A Scene with no Tags counts as 0; a Local
+  Scene counts the Performers and Tags you gave it. Every filter you set still applies.
+- **Performer age** sorts by the Featured Performers' Age in the Scene: youngest first by the
+  youngest of them, oldest first by the oldest, Scenes with no known age last, as in Stash. When
+  the Performers screens list one gender it is as quick on every page; with several genders it
+  is read one age at a time, and slows the deeper you page.
+- Beside an age in the search or the Performer age filter, these three sorts list newest first
+  instead: Ether cannot yet answer that combination quickly enough.
+
+### Sorting Performers, Studios and Tags
+
+- A sort holds under a search or a filter. A search of the Performers screen comes in the sort
+  you picked (its first 1,000 matches); with no sort picked, best match first.
+- **Favourites only**, or a filter by your rating, sorts your own Performers, Studios or Tags by
+  name, date added or changed, number of scenes, your rating, and a Performer's birth date, death
+  date or career start; another sort lists them newest star first.
+  With more than 500 of them the sort is not applied, since each would first have to be read
+  from StashDB: all of them are listed, newest star first (best rated first under a filter by
+  your rating alone), with the right count. A search or another filter beside it then reads only
+  the first 500 in that order: it lists and counts what matches among those, and an older star
+  that matches is not shown.
+- **Your rating** lists the Performers, Studios or Tags you rated first, best first (worst first
+  ascending), then the rest in StashDB's usual order (Performers most popular first, Studios and
+  Tags by name). Under a filter or search, only your rated ones it finds come first. With nothing
+  rated it is StashDB's usual order.
+- **Number of scenes** for Studios and Tags under a filter: StashDB has no such sort, so up to
+  500 matches are sorted here. More than 500 is refused with a message saying so; narrow the
+  filter first.
+
+### What the Scene search understands
+
+Type names, not just title words: `Ava Stone lesbian threesome` lists Ava Stone's Scenes tagged
+both Lesbian and Threesome.
+
+- **Performers** by their StashDB name (`Ava Stone`, `Mia Hart`). Several named: Scenes with
+  all of them.
+- **Tags** by name or by any of StashDB's aliases for them: `lesbo`, `3some`, `bj`, `milf`,
+  `4k` and `2160p` (4K Available). Several named: Scenes with all of them. A plural works too
+  (`threesomes`).
+- **Ages:** `under 30`, `over 40`, `younger than 25`, `25 to 30 years old`, `between 20 and 25`,
+  `aged 20 to 25`, `20-25`, `at least 25`, `at most 30`, `25 or older`, `30 or younger`, `25+`,
+  `<30`, `>40`, `<=30`, `>=25`, `22 year old`, `only 18`, `just 19`, `in her 20s`, `teen` (18 and
+  19). An age on its own is read as the Performer age filter reads it (above): every Featured
+  Performer is in range, and none has an unknown age. `all`, `every`, `both` or `each` in front
+  (`all 18 lesbian`, `both under 25`) ask the same thing. A Scene's page in StashFlow shows each
+  Performer's Age in the Scene beside their name. Scenes whose Featured Performers have no birth
+  date on StashDB (about a quarter) are not found by age.
+- **Whose age.** The add-on reads the likely searches. It does not read every way of putting one.
+  These read as you would mean them:
+  - `red heads under 30`, `lesbian under 25`, `blonde over 40`, `milf over 40`, `teen anal`: a look
+    or a Tag with an age. No gender is named, so the age is the Featured Performers'.
+  - `women under 30`, `men over 50`, `women 18 to 25`, `trans women under 30`: the age is that
+    gender's, whatever the Performers screens list. Every Performer of that gender with a known age
+    is in range, and the Scene has one. One of unknown age does not keep the Scene out.
+  - `no men over 50`, `orgy no man over 40`: no man in the Scene is known to be that old. Scenes
+    with no men still list.
+  - `lesbian no men`, `no men or trans men`: with no age beside the gender word, no Scene that
+    credits a man at all, whatever his age.
+  - `women under 30 men over 40`, `threesome women under 30`, `anal women under 30 no men over 50`,
+    `women under 30 2019`, `new women under 30`: several at once. Each part applies.
+
+  A gender word names whose age only when a marked age stands directly beside it: `under 30`,
+  `over 50`, `18 to 25`, `aged 25`. A bare number does not (`girls 18`). `no`, `without` or `not`
+  in front turns it round. When the rest of the search is not plain (a gender word with neither
+  an age beside it nor such a word in front, say, or a word beside the pair that is no Tag, Studio
+  or Performer here), the whole
+  search is read with no gender words at all: every age in it is the Featured Performers'.
+
+  The gender words: `woman`, `women`, `girl`, `girls`, `female`, `females`, `lady`, `ladies`;
+  `man`, `men`, `guy`, `guys`, `male`, `males`; `trans woman`, `trans women`, `trans man`,
+  `trans men` (also as one word, or with a hyphen); `intersex`; `non-binary`, `nonbinary`,
+  `non binary`. The rarer rules, and the wrong readings that are known and left as they are, are
+  in [the ages spec](rules-ages/spec.md) under "Search".
+- **Looks** of the Featured Performers, one word each: hair (`redhead`, `ginger`, `blonde`,
+  `brunette`, `auburn`), ethnicity (`asian`, `ebony`, `latina`, `indian`, `arab`), nationality (`japanese`,
+  `czech`, `russian`, `american`, `british` and about twenty more) and `debut` (Scenes from a
+  Performer's first year). These come from StashDB's Performer pages, which are more complete
+  than its Scene Tags, so `redhead` finds redheads whether or not the Scene is tagged.
+- **Trending:** `trending` lists StashDB's trending Scenes, most trending first (up to about 250
+  of the 500 kept, fetched once a day), with the rest of the search and filters applied
+  (`trending redhead`). The built-in saved filter **Trending on StashDB** does the same.
+- **Studios** by name (`Northlight Extra`, `NL Girls`); a parent Studio such as `Northlight` means
+  its sub-studios' Scenes.
+- **A year** (`2019`): Scenes released that year. `recent`, `new` and `latest` are the normal
+  newest-first order.
+- Words such as `and`, `with`, `featuring`, `scenes`, `porn` and `girls` are ignored once
+  something is recognised.
+  **Anything else stays a text search** of titles and Performer names, alongside the names
+  (`Ava Stone pool party`).
+
+**Full titles** are found as typed: a search that reads like a Scene's title
+(`Be Nice or Watch Him Kiss Her`) lists that Scene first, even when some of its words are also
+Tags. Common words (`or`, `him`, `her`) never become filters on their own.
+
+When several readings are possible, the longest name wins, and a name of several words is read
+as a Performer before a Studio before a Tag (`Cherry Vale` is a Performer, even though `cherry` is
+a Tag). A single word is a Tag first, and is a Performer only by their full StashDB name, never an
+alias. A look word comes before a Tag of the same name. A name or look no Scene in your Catalogue
+has is treated as a plain word. When nothing is recognised, or StashDB cannot be reached, the search works exactly as typed, and a search the
+reading empties is answered as typed too. StashFlow does not show how a search was read. Kodi's
+search is unchanged.
+
+**Learned words.** When a StashFlow search leaves words unread and finds fewer than 10 Scenes
+(first page only), the add-on asks your language model right then what those words most likely
+mean, choosing only from the Tags, looks, Performers and Studios your Catalogue has. It waits at
+most 8 seconds: if the answer comes in time, the meaning is remembered and that same search is
+read again with it, so you see the better list at once. If the model is slower, busy (at most 8
+such questions a minute, apart from the background job's share), refused or unreadable, the
+search is answered as before and its words are left to Background work (see Health), which asks
+the same question with up to 30 seconds to answer. Ether remembers an answer for the same search
+for 10 minutes, and a remembered word is never asked about again. Kodi's search, later pages and
+other screens never ask the model. An
+ordinary word maps to a Tag or a look before a Studio or Performer (`petit` is Petite, not a
+Studio whose name starts with it), and a Studio or Performer is accepted only when the word spells
+its name. Answers are checked against the Catalogue and kept while searches use them: a word no
+search has used for 30 days is forgotten, and its words may be asked about again. The Diagnostics
+page says how many are learned and how many searches wait; its **Clear learned words** button
+forgets them all.
+
+**Saved filters.** Make a filter with StashFlow's own controls (a search, Tags, Performers,
+Studios, sort, Tags left out) and keep it with StashFlow's Save filter; each person's are their
+own. When the hourly sync brings new Scenes released lately that someone's saved filter would
+list, they are prepared ahead of time, as new Scenes from Favourites are. Every Viewer also has
+three built-in saved filters, listed before their own, which can be loaded but not changed or
+deleted: **Available to play** (Scenes with something ready to play), **Everything** (no filter)
+and **Trending on StashDB**. StashFlow's **Organized** filter means Available: on, it lists
+Available Scenes; off, the rest.
+
+**Groups.** StashFlow hides its Groups tab by default: turn it on under Settings › Interface ›
+Customize Tabs. The add-on fills it with lists of its own (StashFlow cannot make or change Groups):
+
+- **Trending on StashDB:** StashDB's trending Scenes, most trending first (refreshed daily).
+- **Newly prepared:** Scenes made ready to play lately, by someone pressing Play or ahead of time,
+  newest first (up to 200, Available ones only).
+- **Your favourites' newest:** the newest 200 Scenes with your Favourite Performers or Studios
+  (each Studio's own Scenes, not a parent Studio's sub-studios'). Shown
+  only once you have a Favourite.
+- **Unmatched:** every Local Scene, a video in your own folder that StashDB does not know, newest
+  first. Shown once a folder is picked for the local library.
+- **Matched files:** every StashDB Scene you have a file of in your own folders, newest first.
+  Shown with Unmatched. Leaving it out of a list ("not in Matched files") is not offered.
+
+StashFlow's other filters narrow any Group. Its sort button (the Group's "View all") sorts
+Unmatched and Matched files as it sorts the Scenes tab; "Scene Number in Group", the order a Group
+opens in, is newest first, and reversed, oldest first. The first three keep their own order whatever
+sort is picked, but for a sort by your history (play count, rating, last played…): the Group's
+Scenes with a value come first, then its others in its own order. Scenes with no release date come last either way.
+Group counts are kept between restarts, so the tab opens at once; they are brought up to date as
+it is viewed.
+
+**Scene lengths.** About a fifth of StashDB's Scenes, mostly from before 2010, have no length of
+their own. The add-on then uses the length of the files people matched to the Scene (the middle
+value, counted by how often each file was submitted), so those Scenes do not show 0:00.
+
+The first time a phrase is searched the add-on asks StashDB once (about half a second to a
+second); the answer is remembered for a day.
+
+## Rules
+
+A Rule is a show or hide condition you set on a library in Ether, for everyone or for one Viewer.
+You write Rules in Ether's Rules editor, on the Scenes library or the Performers library. They
+apply in StashFlow and Kodi too, because their Scene lists come from Ether as each Viewer sees them.
+
+**What a Viewer under Rules still sees.** A Rule on the Scenes library hides Scenes and nothing
+else. That Viewer's Performers, Studios and Tags screens still list every Performer, Studio and
+Tag, with its name, picture and details, also one whose every Scene is hidden from them. The Scene
+count beside a row is counted over the whole library, not over what that Viewer may open: the row's
+own Scene list then holds only the Scenes their Rules leave, perhaps none. A Rule on the Performers
+library narrows the Performers screen where Ether answers it, but not the lists the add-on asks
+StashDB for (the Performers of one Studio or Tag, Favourites, a random order) nor the Performers
+named on a Scene. So a Rule keeps Scenes from a Viewer; it does not keep them from learning that
+a Performer, Studio or Tag is in the library, or how many Scenes it has.
+
+The editor offers Ether's own year, rating and release date, and the conditions below. A number or
+a date can be compared: less than, greater than, between. A list of words is picked as chips: any
+of them, all of them, none of them.
+
+**Useful conditions on Scenes:**
+
+- **Studio**, **Network** (a parent Studio: one Rule covers all its sub-studios), **Performers**,
+  **Featured performers**, **Tags**, **Performer gender**, **Number of performers**, **Number of
+  tags**, **Production date**.
+- **Youngest woman's age** and **Oldest woman's age**, and the same pair for men, trans women,
+  trans men, intersex Performers and non-binary Performers. These are numbers. Each is the Age in
+  the Scene: how old the Performer was on the Scene's date, never their age today. They count
+  every Performer of that gender in the Scene whose age is known, whatever the Performers screens
+  list. A Scene with no such Performer has no value for that gender.
+- **Genders with an unknown age**: each gender that has a Performer in the Scene whose age is not
+  known (no birth date on StashDB, or the Scene has no date). Its values are Female, Male, Trans
+  woman, Trans man, Intersex and Non-binary.
+- **Length (minutes)**: whole minutes, rounded down. A Scene shorter than a minute is 0. A Scene
+  whose length is not known has no value.
+- **Ages in the Scene** (chips, for "any of 19, 20, 21"), **Hair colour**, **Eye colour**,
+  **Ethnicity**, **Performer country**, **Breasts** and **Debut**. These describe the Featured
+  Performers only.
+- **Available**, **Has a Local file**, **It is a Local Scene**, **Has Guessed details**.
+
+**Useful conditions on Performers:** **Gender**, **Country**, **Ethnicity**, **Hair colour**,
+**Eye colour**, **Breasts**, **Height (cm)**, **Cup size**, **Band size**, **Waist**, **Hips**,
+**Career start**, **Career end**, **Born (year)**, **Birth date**, **Death date**, **Tattooed**,
+**Tattoos**, **Pierced**, **Piercings** and **Scenes on StashDB**. A Performer's age today is not
+stored, because it changes every day. Ask for it as the year they were born: "Born (year) is less
+than 1990".
+
+**Conditions the editor leaves out.** The add-on's own workings ("Internal: Length in seconds",
+"Internal: StashDB id", "Internal: Performer ids" on Scenes; "Internal: StashDB id", "Internal: In
+the library" on Performers) are not offered for a new Rule, nor in the library's filter pickers.
+
+### Three Rules, worked
+
+Write a limit as a **hide** Rule.
+
+1. **No man over 50, no woman over 30.** Two Rules:
+   hide when **Oldest man's age** is greater than 50;
+   hide when **Oldest woman's age** is greater than 30.
+   A Scene with no men has no "Oldest man's age", so the first Rule leaves it alone.
+2. **No man of unknown age either.** The first Rule cannot see a man whose age StashDB does not
+   know. To close that gap, add:
+   hide when **Genders with an unknown age** has any of Male.
+3. **Nothing under 5 minutes.**
+   Hide when **Length (minutes)** is less than 5.
+   A Scene of 40 seconds is stored as 0 minutes and is hidden. A Scene whose length is not known
+   is left alone.
+
+**Why hide, and not "show only".** A condition matches only a Scene that has a value for it. "Show
+only when Oldest man's age is less than 51" would therefore hide every Scene without a man, and
+every Scene whose men have no known age. The hide Rule touches only the Scenes that have a man
+over 50.
+
+## Connecting Kodi
+
+[Kodi's Stash add-on](https://github.com/gitgiggety/plugin.video.stash) (plugin.video.stash) is
+supported beside StashFlow. Nothing extra needs turning on: the Stash app in Ether's **Apps**
+(turned on in setup's Connect an app step) serves both. The one difference is where the token goes:
+
+1. Create a sign-in in Ether's **Connect apps** as above, one per Viewer. Note its Access token.
+2. In Kodi's Stash add-on settings, set the **server address with the token in it**:
+   `http://kodi:<token>@your-ether:32720/stash`: the sign-in's Server address with `kodi:<token>@`
+   after `http://`, at an address the Kodi device can reach. Leave its **API key empty**. Kodi's
+   Stash add-on sends its key in a header Ether does not accept, but it turns a password in the address into
+   a login Ether does accept. Kodi's stream links are made absolute with the address Kodi used,
+   which Ether passes on, so nothing else needs setting.
+
+In Kodi, Scenes list (one page of up to 1,000), saved filters show as filters, Performer, Studio and Tag
+screens open their Scenes, Play works, a resume point saved in StashFlow is offered, and the
+O-count is kept. Kodi keeps its own resume points and play counts; it does not send them back.
+Tested in Kodi 21.3 on macOS with Kodi's Stash add-on 0.0.10 (2026-12-09): a list of 1,000
+Scenes opens in about 9 seconds (a large Tag's in up to 18), and Play starts in 6 to 13 seconds,
+seeking included. The resume point and O-count are checked against that add-on's source only.
+Known limits:
+
+- The Performers, Studios and Tags screens show only StashDB's first 200 by name that have Scenes
+  here. Most Performers are easier to reach by a saved filter or in StashFlow.
+- Markers screens are empty, Tags have no images, and Studio logos StashDB has only as SVG are blank
+  (Kodi's artwork loader cannot sign in to fetch the converted ones).
+- Kodi's Stash add-on's lower-resolution playback option does nothing: there is one stream.
+
+## Other Ether apps
+
+StashFlow and Kodi are the supported apps. Ether's other apps (such as Jellyfin, Emby, Plex or
+DLNA) can show the Scenes too, but this is **not tested or supported**, and what works there is
+limited: those apps know nothing of Studios, Performers or Tags as StashFlow shows them, and none of
+StashFlow's search, filters or saved filters.
+
+To try it, open the **Scenes** library's settings in Ether and turn off the setting that keeps it to
+the Stash app, then choose which apps show it. Keep the **Performers** library to the Stash app: it
+holds people, not videos. Check first what each app lets in: an app with no sign-in, such as DLNA,
+shows the Scenes to anyone on your network who can reach it. A Viewer's Rules apply as in any Ether
+app.
+
+Each Scene also carries a second StashDB image as its backdrop (a link, as the poster is), for
+Ether's own apps. Tag aliases are not stored: StashFlow's search reads them from StashDB itself.
+
+## Known limits
+
+In StashFlow, and in Kodi where it offers the same screen:
+
+- **Hiding content:** use Ether's library Rules (see Rules, above). Rules apply in StashFlow too:
+  Scene lists come from Ether as each Viewer sees them. Performer, Studio and Tag rows and their
+  Scene counts are not hidden (Rules, "What a Viewer under Rules still sees").
+- **Filters Ether cannot answer are refused** with an error that names the filter, for example
+  "This server can't filter by resolution." They are never silently ignored. Excluding
+  Performers, Studios or Tags and "all of these Tags" work, as do Kodi's saved filters that
+  exclude them, and so does "has no Tags" (or Performers, or Studio). Number of performers,
+  Number of tags, Missing (date, production date, studio, performers, tags, StashDB id), StashDB
+  ID and StashDB ID count work too; a Local Scene is the one with no StashDB id. Picking a tag under
+  Performer tags is refused: StashDB Performers have no Tags (its "has none" is every Scene). So
+  are Missing cover, details, studio code, director, URL and the file filters (resolution, codecs,
+  path and the like). A list filter left with nothing picked is ignored. "Never played" and similar
+  work while you have played or rated at most about 250 Scenes, and are refused past that.
+- **Performer age and looks on Scenes:** the Performer age filter works (its meaning is under
+  "The Performer age filter", above). A Performer filter on Scenes by age reads the same way,
+  but a Featured Performer of unknown age does not keep the Scene out. A Performer filter on
+  Scenes by hair or eye colour, ethnicity, country or breast type works too; each of those is
+  matched by some Featured Performer on its own, so "blonde, brown eyes" also finds a blonde with
+  blue eyes beside a brunette with brown eyes. Other Performer criteria on Scenes are refused.
+- **Choosing a version (StashFlow 1.43 or later):** once a Scene has been played or prepared,
+  the player's stream menu lists each Release found under MP4, for example
+  "2160p · 4.2 GB · Debrid" (held by your debrid service, named as Ether names it, such as
+  "TorBox"; "Usenet" streams from your Usenet provider; "pack": a file inside a bigger
+  Release; "torrent": one no debrid service holds yet). Every Release found is listed, in the
+  order Play tries them: those that start at once first, then Usenet Releases not checked yet,
+  then torrents to download. A Usenet Release Ether finds broken (articles missing, or it failed
+  to play) is dropped from the menu and from Direct. Direct picks automatically and tries the
+  next Release if one fails (for a VR Scene it names the first one, so a 3D Release still plays); a Release you choose plays alone, and if it fails you are told so. Ether's own apps list the same versions.
+  Kodi still has one stream.
+- **Images load straight from StashDB.** The phone contacts stashdb.org, and images are missing
+  while StashDB cannot be reached from it.
+- **Studio logos that StashDB has only as SVG** are converted to PNG by Ether on first view.
+  Ether converts a few at a time, so on a page with many new ones the rest appear on later views. A logo Ether cannot convert stays blank: about a quarter of
+  them, mostly ones whose drawing is too detailed for Ether's size limits, or that hold a
+  picture or text. Gradients draw; clipping and blur do not.
+- **Performer, Studio and Tag lists** are read live from StashDB, so they need StashDB to be
+  reachable. Scene browsing and playback do not.
+- **Paging:** every page is full until the list ends, and the count is exact for filtered lists
+  Ether answers. Narrow filters made of several parts are filtered by Ether; broad ones are read
+  in date order by the add-on, which is faster for them. A page already seen comes back at once.
+- **Read-only:** the Catalogue cannot be edited from StashFlow. Edits, scans, scrapers, markers,
+  images and galleries answer empty or with a read-only error; Groups are the add-on's own lists
+  (above) and cannot be edited. The one exception is a Local Scene's details, and only for the
+  one Viewer you allow (**Edit a Local Scene in StashFlow**, under the Local library page below):
+  anyone else's Save is refused with a message that says where you edit them. Rating a Scene is
+  not an edit: every Viewer's rating is their own.
+- **When StashDB is down,** browsing and playback carry on. Imports pause and retry. Ether shows
+  the add-on as needing attention until a sync succeeds.
+
+## Health
+
+Ether checks the add-on often. It asks for attention, with a reason, when:
+
+- no StashDB API key is saved;
+- StashDB rejected the key, or the last sync failed;
+- the add-on's storage is 90% full;
+- a scan of your own folders is held back until you confirm it;
+- a kind of background work has waited more than twice its usual wait to run (twice your interval
+  for the Folder scan): "Performers update has waited 2 hours to run".
+
+The add-on has three pages in Ether. They show only what Ether's own pages don't: Ether already
+shows the add-on's health, calls, stored Scene count, running jobs and permissions.
+
+Ether's **Background jobs** names each of the add-on's two jobs. **Background work** runs the
+Catalogue sync, New releases, Recheck, the Performers update, the Folder scan,
+Prepared ahead, Favourites' Packs and Learned words, one step at a time, and its line says which
+it is on and which comes next. A Play's job names its Scene: "Finding Releases: <the Scene's
+title>".
+
+**Status** is what you act on. Until setup is finished it leads with the checklist (see Setup).
+After that it shows:
+
+- **One line** saying it is working, with the Scenes Available and the last sync; with something
+  under Needs attention it gives the two numbers and points there.
+- **Needs attention**, only when something needs you: what is wrong and what to do about it (the
+  reasons above).
+- **Catalogue:** **Scenes in Ether**, when the last sync finished and when the next is
+  due. Scenes in Ether is Ether's own count of the add-on's Scenes, taken each time a sync finishes
+  (your Local Scenes are among them), so it matches the count Ether shows as of the last sync.
+  **Sync now** asks for a sync, which Background work runs next.
+- **Playing:** Scenes Available, new Scenes waiting to be prepared ahead, how many were prepared
+  ahead today, and the daily limit.
+- **Background work:** each kind of background work with its last run ("Last run 10 minutes ago")
+  and, while it waits to run, for how long. Its **Run now** button runs it next, ahead of
+  everything (a long queue, such as a rewrite of the Catalogue, for one slice of about 2 minutes,
+  then in its turn); the toast says it runs next, is already running, or has nothing to do.
+
+**Local library** is for your own files. With no folder picked it is one panel that says what the
+feature does and where to pick folders. With folders it shows the scans (and **Scan now**), your
+Local Scenes and their details, Guessed ones first, each with an **Edit** button that opens its
+editor above the list (**Close** closes it), the files Matched to StashDB Scenes (each Scene's
+title, Studio and date, the file, and whether a Fingerprint match or its name matched it; newest
+first), and one form to remove or restore a file. Both lists show 100 a page, with Previous and
+Next when there are more. Held-back scans and
+Missing files come first when there are any; unreadable videos, Ignored files and folded Local
+Scenes show only when there are any. **Unreadable videos** lists the files with a video's name
+(`.mp4`, `.mkv`, `.avi`, `.wmv`, and kinds that do not play here, `.vob`, `.rmvb`, `.mts` and
+the like) that Ether could not read: damaged, or in a format
+it does not know. Check one in another player, then replace it or convert it to MP4 or MKV; it is
+read again when its file changes. Pictures, subtitles and other files in your folders are passed
+over and listed nowhere. **Folds** lists the Local Scenes StashDB later recognised: when a scan
+finds a Local Scene's file by its fingerprint on StashDB, the Local Scene is folded into that
+StashDB Scene, which takes its files and everyone's Watch history.
+
+**Editing a Local Scene from StashFlow.** As installed, a Local Scene's details are changed on
+this page only, and StashFlow's edit screen is refused for everyone. To use that screen too, open
+the add-on's settings, **Fine tuning**, turn on **Edit a Local Scene in StashFlow** and choose one
+Viewer under **Viewer who may edit**: yourself, as a rule. Ether tells the add-on which Viewer is
+asking but not who the Owner is, so you name the one. That Viewer's Save changes the title, date,
+details, Studio, Performers and Tags (the last three picked from the Catalogue; StashFlow cannot
+empty a title, date, details or Studio), with a title of at most 200 characters and details of at
+most 5,000; a longer one is refused with a message saying so. It works only on a Local Scene that
+Viewer's Rules let them see. Turn the switch off to stop it again: the Viewer chosen is kept for
+next time. Scenes from StashDB cannot be edited by anyone.
+
+**Diagnostics** holds the numbers for tracking down a problem. You never need to open it; it is
+there to read out when you ask for help.
+
+- **Catalogue:** why the last sync failed, how far the Catalogue is synced, whether the Scene
+  counts are current, and where the last full build and the last Performers import spent their
+  time (asking StashDB, making items, Ether's writes, and waiting between calls).
+- **Playback:** Scenes searched for Releases and how many are Available, how full the Release
+  store is (of its 32 MiB, and its fullest key, which drops Scenes used longest ago once full),
+  Packs listed (Usenet and torrent), **Favourites' Packs** (Packs kept and the space they use,
+  Scenes Available from Packs, and Usenet checks waiting, with a pointer to Ether's daily budget
+  when they wait past the day), and the language model's remembered answers inside Packs. Counting reads every
+  stored Release (up to 32 MiB), so it's done only by the **Count Releases now** button here; the
+  page says when it was counted.
+- **Prepared ahead:** retries and when the next is due, totals, and the last read of the
+  indexers' recent Releases.
+- **Language model:** calls in the last minute and who made them, any pause Ether asked for,
+  searches tried lately without an answer, and the words search learned: how many, how many
+  searches wait, the last learning run, and **Clear learned words**.
+- **Scans:** what the last scan of your folders counted (new or changed, waiting to be
+  identified, identified, not matched).
+- **Storage:** bytes and keys used against Ether's 50 MiB and 10,000, and the biggest kinds of
+  stored data.
+
+Times read "12 minutes ago" with the server's clock beside them. The page reads only small
+records and calls no service, so it opens quickly.
+
+## Storage
+
+Ether gives each add-on 50 MiB and 10,000 keys of storage. This add-on keeps found Releases,
+image references, each person's history and Favourites, and the import's progress there. Found
+Releases and image references are capped, and the oldest are dropped first; they are found
+again when needed. Each person's own data is never dropped. In a test with 50,000 Scenes
+searched and 10 people with 2,000 watched Scenes each, the add-on used about 42 MiB.

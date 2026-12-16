@@ -1,0 +1,28 @@
+{
+  "groups": [
+    {
+      "id": "size",
+      "title": "Size",
+      "description": "How many items, and how varied their fields are. Defaults approximate the real catalogue.",
+      "fields": [
+        { "key": "itemCount", "kind": "number", "label": "Items", "default": 1128986 },
+        { "key": "studios", "kind": "number", "label": "Distinct studios", "default": 15000 },
+        { "key": "performers", "kind": "number", "label": "Distinct performers", "default": 120000 },
+        { "key": "tags", "kind": "number", "label": "Distinct tags", "default": 2500 },
+        { "key": "tagsMin", "kind": "number", "label": "Fewest tags per item", "default": 5 },
+        { "key": "tagsMax", "kind": "number", "label": "Most tags per item", "default": 35 },
+        { "key": "performersMax", "kind": "number", "label": "Most performers per item", "default": 4 },
+        { "key": "summaryChars", "kind": "number", "label": "Summary length", "default": 400 }
+      ]
+    },
+    {
+      "id": "run",
+      "title": "Run",
+      "description": "How long one job call works before handing back to Ether.",
+      "fields": [
+        { "key": "callBudgetSeconds", "kind": "number", "label": "Seconds per call", "default": 240 },
+        { "key": "seed", "kind": "number", "label": "Random seed", "default": 20261119 }
+      ]
+    }
+  ]
+}

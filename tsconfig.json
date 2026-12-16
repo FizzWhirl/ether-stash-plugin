@@ -1,0 +1,23 @@
+{
+  "compilerOptions": {
+    // Ether loads the bundle `scripts/build.mjs` writes (`dist/plugin.js`, esbuild target es2022)
+    // into QuickJS-NG and polyfills no runtime APIs. ES2022 here (`Array.prototype.at`,
+    // `Object.hasOwn`) matches the bundle's target, so the compiler rejects built-ins newer than
+    // that at typecheck time rather than at install.
+    // `target` stays ES2020: esbuild reads it, and ES2022 would switch class fields to define
+    // semantics and change the bundle.
+    "target": "ES2020",
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "lib": ["ES2022"],
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "exactOptionalPropertyTypes": false,
+    "noEmit": true,
+    "allowImportingTsExtensions": true,
+    "verbatimModuleSyntax": true,
+    "skipLibCheck": true,
+    "types": ["node"]
+  },
+  "include": ["src/**/*.ts", "test/**/*.ts", "scripts/**/*.ts", "compat/**/*.ts"]
+}

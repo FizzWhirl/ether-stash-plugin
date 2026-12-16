@@ -1,0 +1,83 @@
+{
+  "note": "Documents a StashFlow newer than v1.42.0 sent to the adapter on 2026-11-22 (FindPerformer and FindScene spun: the replies lacked fields these select). Request bodies only: operation, document, variables; no headers.",
+  "operations": {
+    "FindGalleries": {
+      "query": "query FindGalleries($filter: FindFilterType, $gallery_filter: GalleryFilterType) {\n  findGalleries(filter: $filter, gallery_filter: $gallery_filter) {\n    count\n    galleries {\n      ...GalleryListData\n      __typename\n    }\n    __typename\n  }\n  __typename\n}\n\nfragment GalleryListData on Gallery {\n  id\n  title\n  date\n  rating100\n  image_count\n  details\n  studio {\n    id\n    name\n    __typename\n  }\n  performers {\n    id\n    name\n    image_path\n    __typename\n  }\n  files {\n    path\n    __typename\n  }\n  paths {\n    cover\n    __typename\n  }\n  cover {\n    visual_files {\n      ... on ImageFile {\n        width\n        height\n        __typename\n      }\n      ... on VideoFile {\n        width\n        height\n        __typename\n      }\n      __typename\n    }\n    __typename\n  }\n  __typename\n}",
+      "variables": {
+        "filter": {
+          "direction": "ASC",
+          "page": 1,
+          "per_page": 40,
+          "sort": "path"
+        },
+        "gallery_filter": {}
+      }
+    },
+    "FindPerformer": {
+      "query": "query FindPerformer($id: ID!) {\n  findPerformer(id: $id) {\n    ...PerformerDetailData\n    __typename\n  }\n  __typename\n}\n\nfragment PerformerDetailData on Performer {\n  ...PerformerData\n  career_start\n  career_end\n  o_counter\n  custom_fields\n  stash_ids {\n    endpoint\n    stash_id\n    __typename\n  }\n  __typename\n}\n\nfragment PerformerData on Performer {\n  id\n  name\n  disambiguation\n  url\n  urls\n  gender\n  birthdate\n  ethnicity\n  country\n  eye_color\n  height_cm\n  measurements\n  fake_tits\n  penis_length\n  circumcised\n  tattoos\n  piercings\n  alias_list\n  favorite\n  image_path\n  details\n  death_date\n  hair_color\n  weight\n  rating100\n  scene_count\n  image_count\n  gallery_count\n  group_count\n  tags {\n    id\n    name\n    __typename\n  }\n  __typename\n}",
+      "variables": {
+        "id": "67f20d8f-e62c-45be-8462-0ad1f668ae98"
+      }
+    },
+    "FindPerformers": {
+      "query": "query FindPerformers($filter: FindFilterType, $performer_filter: PerformerFilterType) {\n  findPerformers(filter: $filter, performer_filter: $performer_filter) {\n    count\n    performers {\n      ...PerformerData\n      __typename\n    }\n    __typename\n  }\n  __typename\n}\n\nfragment PerformerData on Performer {\n  id\n  name\n  disambiguation\n  url\n  urls\n  gender\n  birthdate\n  ethnicity\n  country\n  eye_color\n  height_cm\n  measurements\n  fake_tits\n  penis_length\n  circumcised\n  tattoos\n  piercings\n  alias_list\n  favorite\n  image_path\n  details\n  death_date\n  hair_color\n  weight\n  rating100\n  scene_count\n  image_count\n  gallery_count\n  group_count\n  tags {\n    id\n    name\n    __typename\n  }\n  __typename\n}",
+      "variables": {
+        "filter": {
+          "direction": "ASC",
+          "page": 2,
+          "per_page": 40,
+          "sort": "name"
+        },
+        "performer_filter": {}
+      }
+    },
+    "FindScene": {
+      "query": "query FindScene($id: ID!) {\n  findScene(id: $id) {\n    ...SceneData\n    __typename\n  }\n  __typename\n}\n\nfragment SceneData on Scene {\n  ...SlimSceneData\n  details\n  urls\n  director\n  code\n  created_at\n  updated_at\n  last_played_at\n  custom_fields\n  stash_ids {\n    endpoint\n    stash_id\n    __typename\n  }\n  groups {\n    group {\n      id\n      name\n      front_image_path\n      __typename\n    }\n    scene_index\n    __typename\n  }\n  files {\n    path\n    basename\n    format\n    width\n    height\n    video_codec\n    audio_codec\n    bit_rate\n    duration\n    frame_rate\n    fingerprints {\n      type\n      value\n      __typename\n    }\n    __typename\n  }\n  tags {\n    id\n    name\n    __typename\n  }\n  __typename\n}\n\nfragment SlimSceneData on Scene {\n  id\n  title\n  date\n  rating100\n  o_counter\n  organized\n  interactive\n  resume_time\n  play_count\n  play_duration\n  files {\n    path\n    size\n    duration\n    width\n    height\n    fingerprints {\n      type\n      value\n      __typename\n    }\n    __typename\n  }\n  paths {\n    screenshot\n    preview\n    stream\n    caption\n    vtt\n    sprite\n    __typename\n  }\n  captions {\n    language_code\n    caption_type\n    __typename\n  }\n  urls\n  studio {\n    id\n    name\n    image_path\n    __typename\n  }\n  performers {\n    id\n    name\n    image_path\n    birthdate\n    __typename\n  }\n  tags {\n    id\n    name\n    __typename\n  }\n  scene_markers {\n    id\n    title\n    seconds\n    end_seconds\n    screenshot\n    preview\n    stream\n    primary_tag {\n      id\n      name\n      __typename\n    }\n    tags {\n      id\n      name\n      __typename\n    }\n    __typename\n  }\n  __typename\n}",
+      "variables": {
+        "id": "01a1f7e2-b71a-7c22-ae87-6671dd4340f7"
+      }
+    },
+    "FindScenes": {
+      "query": "query FindScenes($filter: FindFilterType, $scene_filter: SceneFilterType) {\n  findScenes(filter: $filter, scene_filter: $scene_filter) {\n    count\n    scenes {\n      ...SlimSceneData\n      __typename\n    }\n    __typename\n  }\n  __typename\n}\n\nfragment SlimSceneData on Scene {\n  id\n  title\n  date\n  rating100\n  o_counter\n  organized\n  interactive\n  resume_time\n  play_count\n  play_duration\n  files {\n    path\n    size\n    duration\n    width\n    height\n    fingerprints {\n      type\n      value\n      __typename\n    }\n    __typename\n  }\n  paths {\n    screenshot\n    preview\n    stream\n    caption\n    vtt\n    sprite\n    __typename\n  }\n  captions {\n    language_code\n    caption_type\n    __typename\n  }\n  urls\n  studio {\n    id\n    name\n    image_path\n    __typename\n  }\n  performers {\n    id\n    name\n    image_path\n    birthdate\n    __typename\n  }\n  tags {\n    id\n    name\n    __typename\n  }\n  scene_markers {\n    id\n    title\n    seconds\n    end_seconds\n    screenshot\n    preview\n    stream\n    primary_tag {\n      id\n      name\n      __typename\n    }\n    tags {\n      id\n      name\n      __typename\n    }\n    __typename\n  }\n  __typename\n}",
+      "variables": {
+        "filter": {
+          "direction": "DESC",
+          "page": 2,
+          "per_page": 40,
+          "sort": "date"
+        },
+        "scene_filter": {}
+      }
+    },
+    "FindStudio": {
+      "query": "query FindStudio($id: ID!) {\n  findStudio(id: $id) {\n    ...StudioDetailData\n    __typename\n  }\n  __typename\n}\n\nfragment StudioDetailData on Studio {\n  ...StudioListData\n  aliases\n  urls\n  tags {\n    id\n    name\n    __typename\n  }\n  parent_studio {\n    id\n    name\n    image_path\n    __typename\n  }\n  child_studios {\n    id\n    name\n    image_path\n    __typename\n  }\n  __typename\n}\n\nfragment StudioListData on Studio {\n  id\n  name\n  url\n  image_path\n  details\n  rating100\n  scene_count\n  image_count\n  gallery_count\n  performer_count\n  favorite\n  __typename\n}",
+      "variables": {
+        "id": "2837f6b5-a100-4a80-887e-006ff062b430"
+      }
+    },
+    "FindStudios": {
+      "query": "query FindStudios($filter: FindFilterType, $studio_filter: StudioFilterType) {\n  findStudios(filter: $filter, studio_filter: $studio_filter) {\n    count\n    studios {\n      ...StudioListData\n      __typename\n    }\n    __typename\n  }\n  __typename\n}\n\nfragment StudioListData on Studio {\n  id\n  name\n  url\n  image_path\n  details\n  rating100\n  scene_count\n  image_count\n  gallery_count\n  performer_count\n  favorite\n  __typename\n}",
+      "variables": {
+        "filter": {
+          "direction": "ASC",
+          "page": 3,
+          "per_page": 40,
+          "sort": "name"
+        },
+        "studio_filter": {}
+      }
+    },
+    "FindTags": {
+      "query": "query FindTags($filter: FindFilterType, $tag_filter: TagFilterType) {\n  findTags(filter: $filter, tag_filter: $tag_filter) {\n    count\n    tags {\n      ...TagData\n      __typename\n    }\n    __typename\n  }\n  __typename\n}\n\nfragment TagData on Tag {\n  id\n  name\n  description\n  image_path\n  scene_count\n  image_count\n  gallery_count\n  performer_count\n  favorite\n  __typename\n}",
+      "variables": {
+        "filter": {
+          "direction": "ASC",
+          "page": 1,
+          "per_page": 40,
+          "sort": "name"
+        },
+        "tag_filter": {}
+      }
+    }
+  }
+}

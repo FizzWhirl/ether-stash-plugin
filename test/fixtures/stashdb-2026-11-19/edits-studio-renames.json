@@ -1,0 +1,61 @@
+{
+ "data": {
+  "queryEdits": {
+   "count": 13626,
+   "edits": [
+    {
+     "id": "01a1ed3a-d8c3-7c02-8891-818104d4d7ba",
+     "operation": "MODIFY",
+     "closed": "2026-11-18T12:07:00.954084Z",
+     "target": {
+      "id": "01a1ec9c-3e26-7dae-87dc-26318749db37"
+     },
+     "merge_sources": [],
+     "details": {
+      "name": "Yes Signals",
+      "parent": null
+     }
+    },
+    {
+     "id": "01a1e9a0-0cb0-71b8-aee1-d2999fbbd613",
+     "operation": "MODIFY",
+     "closed": "2026-11-18T06:59:46.870067Z",
+     "target": {
+      "id": "455197eb-7279-4ef8-861a-fc9bd5aa9bfd"
+     },
+     "merge_sources": [],
+     "details": {
+      "name": "Mila Ducor",
+      "parent": null
+     }
+    },
+    {
+     "id": "01a1f0cb-c9be-7ebf-a614-53b9217ef42d",
+     "operation": "MODIFY",
+     "closed": "2026-11-19T02:56:09.331Z",
+     "target": {
+      "id": "fb238ca2-8b3c-4e7a-9c1a-09281061356f"
+     },
+     "merge_sources": [],
+     "details": {
+      "name": null,
+      "parent": null
+     }
+    },
+    {
+     "id": "01a1eedb-ae48-7adf-998a-ef7b43f2c439",
+     "operation": "MODIFY",
+     "closed": "2026-11-18T21:15:04.696258Z",
+     "target": {
+      "id": "b5afe45f-b16b-489f-bdbd-c9449734dbc0"
+     },
+     "merge_sources": [],
+     "details": {
+      "name": null,
+      "parent": null
+     }
+    }
+   ]
+  }
+ }
+}

@@ -1,0 +1,17 @@
+{
+ "streams": [
+  {
+   "name": "\ud83e\uddf2 Torrent",
+   "description": "Kate Kennedy Mega Pack",
+   "infoHash": "89abcdef0123456789abcdef0123456789abcdef",
+   "fileIdx": 0,
+   "sources": [
+    "tracker:udp://tracker.opentrackr.org:1337/announce",
+    "tracker:udp://open.stealth.si:80/announce"
+   ],
+   "behaviorHints": {
+    "bingeGroup": "mp-89abcdef0123456789abcdef0123456789abcdef"
+   }
+  }
+ ]
+}

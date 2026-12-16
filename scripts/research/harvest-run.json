@@ -1,0 +1,6 @@
+{
+  "sample": "coded",
+  "prefix": "coded-torrents",
+  "searches": "code",
+  "skipIndexers": ["NZBGeek"]
+}

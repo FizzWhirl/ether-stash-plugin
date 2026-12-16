@@ -1,0 +1,64 @@
+# Known differences between a real Stash's replies and the adapter's (compat/parity.ts), one per
+# line as it prints them. Each group says why the add-on answers differently.
+#
+# Nothing behind them in this add-on: no galleries, images or markers, no files on disk to
+# fingerprint, no previews, sprites or captions, and no StashDB box to scrape with.
+FindGalleries findGalleries.galleries[]: missing
+FindImages findImages.images[]: missing
+FindSceneMarkers findSceneMarkers.scene_markers[]: missing
+FindScenes findScenes.scenes[].scene_markers[]: missing
+FindScenes findScenes.scenes[].captions[]: missing
+FindScene findScene.files[].fingerprints[]: missing
+FindScenes findScenes.scenes[].files[].fingerprints[]: missing
+FindScene findScene.paths.caption: null
+FindScene findScene.paths.preview: null
+FindScene findScene.paths.sprite: null
+FindScene findScene.paths.vtt: null
+FindScenes findScenes.scenes[].paths.caption: null
+FindScenes findScenes.scenes[].paths.preview: null
+FindScenes findScenes.scenes[].paths.sprite: null
+FindScenes findScenes.scenes[].paths.vtt: null
+GetStashBoxes configuration.general.stashBoxes[]: missing
+#
+# The add-on's Groups are its own lists (Trending and the like), with no Studio, Tags, director
+# or other names; they are not rated.
+FindGroup findGroup.aliases: null
+FindGroup findGroup.director: null
+FindGroup findGroup.studio: null
+FindGroup findGroup.tags[]: missing
+FindGroups findGroups.groups[].director: null
+FindGroups findGroups.groups[].rating100: null
+#
+# StashDB has no such field: no details for a Performer or a Studio, no images for a Tag, no Tags
+# on a Performer, no weight, circumcision or length.
+FindPerformer findPerformer.details: null
+FindPerformer findPerformer.tags[]: missing
+FindPerformers findPerformers.performers[].details: null
+FindPerformers findPerformers.performers[].tags[]: missing
+FindPerformers findPerformers.performers[].weight: null
+FindPerformers findPerformers.performers[].circumcised: null
+FindPerformers findPerformers.performers[].penis_length: null
+FindStudio findStudio.details: null
+FindStudios findStudios.studios[].details: null
+FindTag findTag.image_path: null
+FindTags findTags.tags[].image_path: null
+#
+# A death date StashDB has for few Performers, none of the five served here.
+FindPerformers findPerformers.performers[].death_date: null
+#
+# A list's Performers carry no ages: they are read on a Scene's own page (src/stash/births.ts).
+FindScenes findScenes.scenes[].performers[].birthdate: null
+#
+# The Viewer's own ratings and resume points: this run rates and resumes one Scene only, through
+# FindScene; the seeded Stash has ratings everywhere. The add-on's saved filters leave the page
+# size to the app.
+FindPerformer findPerformer.rating100: null
+FindPerformers findPerformers.performers[].rating100: null
+FindScenes findScenes.scenes[].rating100: null
+FindScenes findScenes.scenes[].resume_time: null
+FindStudio findStudio.rating100: null
+FindStudios findStudios.studios[].rating100: null
+FindSavedFiltersByMode findSavedFilters[].find_filter.per_page: null
+#
+# The fake StashDB (src/testing/fake-stashdb.ts) gives a parent Studio no logo.
+FindStudio findStudio.parent_studio.image_path: null

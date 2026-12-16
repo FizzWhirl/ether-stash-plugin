@@ -1,0 +1,116 @@
+{
+  "Server": {
+    "operations": [
+      "GetVersion",
+      "GetStashBoxes",
+      "ListScrapers",
+      "GetStats"
+    ],
+    "answer": "A current version; no stash-boxes or scrapers; counts from the Catalogue"
+  },
+  "Scenes": {
+    "operations": [
+      "FindScenes",
+      "FindScene",
+      "SceneStreams",
+      "SceneStreamsForPlayer"
+    ],
+    "answer": "Full"
+  },
+  "Duplicates": {
+    "operations": [
+      "FindDuplicateScenes",
+      "CountScenesMissingPhash"
+    ],
+    "answer": "Empty / 0"
+  },
+  "Performers, Studios, Tags": {
+    "operations": [
+      "FindPerformers",
+      "FindPerformer",
+      "FindStudios",
+      "FindStudio",
+      "FindTags",
+      "FindTag",
+      "FindMarkerPrimaryTag"
+    ],
+    "answer": "Full"
+  },
+  "Saved filters": {
+    "operations": [
+      "FindSceneSavedFilters",
+      "FindSavedFiltersByMode"
+    ],
+    "answer": "The add-on's saved filters"
+  },
+  "Markers, images, galleries, groups": {
+    "operations": [
+      "FindSceneMarkers",
+      "FindImages",
+      "FindImage",
+      "FindGalleries",
+      "FindGallery",
+      "FindGroups",
+      "FindGroup"
+    ],
+    "answer": "Empty"
+  },
+  "Library tasks": {
+    "operations": [
+      "LibraryTaskConfiguration",
+      "LibraryTaskDirectory",
+      "LibraryTaskJobs",
+      "FindLibraryTaskJob"
+    ],
+    "answer": "Empty, no jobs"
+  },
+  "Watch state": {
+    "operations": [
+      "SceneSaveActivity",
+      "SceneAddPlay",
+      "SceneIncrementPlayCount",
+      "SceneAddO",
+      "UpdateSceneRating",
+      "SceneUpdate"
+    ],
+    "answer": "Stored per Viewer. SceneUpdate only when its input is exactly {id, rating100}: that is how StashFlow v1.42.0 rates a scene (graphql_scene_repository.dart:755), and any other field is refused as read-only"
+  },
+  "Favourites": {
+    "operations": [
+      "UpdatePerformerFavorite",
+      "UpdateStudioFavorite",
+      "UpdateTagFavorite"
+    ],
+    "answer": "Stored per Viewer"
+  },
+  "Read-only refusals": {
+    "operations": [
+      "SceneDestroy",
+      "SceneMerge",
+      "CreatePerformer",
+      "CreateTag",
+      "PerformerUpdate",
+      "StudioUpdate",
+      "SaveSceneSavedFilter",
+      "SaveSavedFilter",
+      "DestroySavedFilter",
+      "UpdateGalleryRating",
+      "UpdateImageRating",
+      "CreateSceneMarker",
+      "DeleteSceneMarker",
+      "CreateMarkerPrimaryTag",
+      "MetadataGenerate",
+      "StartLibraryGenerate",
+      "StartLibraryScan",
+      "StopAllLibraryJobs",
+      "StopLibraryJob",
+      "SaveLibraryTaskOptions",
+      "ScrapeSceneURL",
+      "ScrapeSingleScene",
+      "ScrapePerformerURL",
+      "ScrapeSinglePerformer",
+      "ScrapeSingleStudio"
+    ],
+    "answer": "GraphQL error: read-only"
+  }
+}

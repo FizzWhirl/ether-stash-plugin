@@ -1,0 +1,61 @@
+{
+ "data": {
+  "queryEdits": {
+   "count": 142240,
+   "edits": [
+    {
+     "id": "01a1f289-7162-7f0e-8b1a-9f08ad72b36c",
+     "operation": "MODIFY",
+     "closed": "2026-11-19T12:53:03.902862Z",
+     "target": {
+      "id": "dce906b7-8eee-4bfa-9e66-4d090fcca227"
+     },
+     "merge_sources": [],
+     "details": {
+      "name": null,
+      "disambiguation": "English Lads"
+     }
+    },
+    {
+     "id": "01a1eeba-9cda-7845-9c47-94a89e5ba60f",
+     "operation": "MODIFY",
+     "closed": "2026-11-19T03:06:55.021923Z",
+     "target": {
+      "id": "8719f7bd-89d7-4bd6-802d-cb3ea2d8329d"
+     },
+     "merge_sources": [],
+     "details": {
+      "name": "Didi Devil",
+      "disambiguation": null
+     }
+    },
+    {
+     "id": "01a1f33c-811a-7a99-aedd-6bb4da63d2f7",
+     "operation": "MODIFY",
+     "closed": "2026-11-19T21:20:56.820644Z",
+     "target": {
+      "id": "fc29cc05-191a-438b-8a2b-2179a0cab21e"
+     },
+     "merge_sources": [],
+     "details": {
+      "name": null,
+      "disambiguation": null
+     }
+    },
+    {
+     "id": "01a1f4c0-c61e-7c60-8545-3818a015899d",
+     "operation": "MODIFY",
+     "closed": "2026-11-19T19:05:19.284773Z",
+     "target": {
+      "id": "337786d0-d1fb-4b97-a73e-4357fe0e736b"
+     },
+     "merge_sources": [],
+     "details": {
+      "name": null,
+      "disambiguation": null
+     }
+    }
+   ]
+  }
+ }
+}

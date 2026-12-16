@@ -1,0 +1,10 @@
+bench/synthetic-items/*.etherpkg
+bench/synthetic-items/results-*.json
+.DS_Store
+bench/stash-capture/captures/
+node_modules/
+# A worktree links the main checkout's node_modules: a link, not a folder.
+node_modules
+etherpkg/
+.scratch/test-failures.log
+.tmp/

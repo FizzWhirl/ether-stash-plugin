@@ -1,0 +1,2340 @@
+# stash-box's GraphQL schema (the server StashDB runs), copied for reference: read it before
+# writing a StashDB query, since a field can exist and be deprecated (`child_studios`, use
+# `sub_studios`). From github.com/stashapp/stash-box at 96fb033bc8cceeaf67f2027bafe9ecfe5c2cab8d
+# (graphql/schema/schema.graphql and graphql/schema/types/*.graphql, 2026-11-29), MIT License,
+# Copyright (c) 2019 stashapp. StashDB may run an older or newer build: a query that fails
+# there is settled by StashDB's answer, not by this file. Nothing reads this file at run time.
+
+
+# ---- schema.graphql ----
+
+"""The query root for this schema"""
+type Query {
+  findImage(id: ID!): Image @hasRole(role: READ)
+
+  #### Performers ####
+
+  # performer names may not be unique
+  """Find a performer by ID"""
+  findPerformer(id: ID!): Performer @hasRole(role: READ)
+  """
+  Find multiple performers by ID.
+  The results are returned in the same order as the provided ids, with null in
+  the place of any id that could not be found.
+  A maximum of 100 ids may be requested at a time.
+  """
+  findPerformers(ids: [ID!]!): [Performer]! @hasRole(role: READ)
+  queryPerformers(input: PerformerQueryInput!): QueryPerformersResultType! @hasRole(role: READ)
+
+  #### Studios ####
+
+  # studio names should be unique
+  """Find a studio by ID or name"""
+  findStudio(id: ID, name: String): Studio @hasRole(role: READ)
+  """
+  Find multiple studios by ID.
+  The results are returned in the same order as the provided ids, with null in
+  the place of any id that could not be found.
+  A maximum of 100 ids may be requested at a time.
+  """
+  findStudios(ids: [ID!]!): [Studio]! @hasRole(role: READ)
+  queryStudios(input: StudioQueryInput!): QueryStudiosResultType! @hasRole(role: READ)
+
+  #### Tags ####
+
+  # tag names will be unique
+  """Find a tag by ID or name"""
+  findTag(id: ID, name: String): Tag @hasRole(role: READ)
+  """
+  Find multiple tags by ID.
+  The results are returned in the same order as the provided ids, with null in
+  the place of any id that could not be found.
+  A maximum of 100 ids may be requested at a time.
+  """
+  findTags(ids: [ID!]!): [Tag]! @hasRole(role: READ)
+  """Find a tag with a matching name or alias"""
+  findTagOrAlias(name: String!): Tag @hasRole(role: READ)
+  queryTags(input: TagQueryInput!): QueryTagsResultType! @hasRole(role: READ)
+
+  """Find a tag category by ID"""
+  findTagCategory(id: ID!): TagCategory @hasRole(role: READ)
+  queryTagCategories: QueryTagCategoriesResultType! @hasRole(role: READ)
+
+  #### Scenes ####
+
+  # ids should be unique
+  """Find a scene by ID"""
+  findScene(id: ID!): Scene @hasRole(role: READ)
+  """
+  Find multiple scenes by ID.
+  The results are returned in the same order as the provided ids, with null in
+  the place of any id that could not be found.
+  A maximum of 100 ids may be requested at a time.
+  """
+  findScenes(ids: [ID!]!): [Scene]! @hasRole(role: READ)
+
+  """Finds scenes that match a list of hashes"""
+  findScenesBySceneFingerprints(fingerprints: [[FingerprintQueryInput!]!]!): [[Scene]!]! @hasRole(role: READ)
+
+  queryScenes(input: SceneQueryInput!): QueryScenesResultType! @hasRole(role: READ)
+
+  """Find an external site by ID"""
+  findSite(id: ID!): Site @hasRole(role: READ)
+  querySites: QuerySitesResultType! @hasRole(role: READ)
+  findSiteCategory(id: Int!): SiteCategory @hasRole(role: READ)
+  querySiteCategories: QuerySiteCategoriesResultType! @hasRole(role: READ)
+  """Discover favicon candidates for a URL, returned as base64 data URLs"""
+  fetchSiteFavicons(url: String!): [SiteFavicon!]! @hasRole(role: ADMIN)
+
+  """
+  The image type vocabulary, groups in priority order with their types nested.
+  """
+  imageTypeGroups(target: ImageTypeScopeEnum, include_disabled: Boolean = false): [ImageTypeGroup!]! @hasRole(role: READ)
+
+  #### Edits ####
+
+  findEdit(id: ID!): Edit @hasRole(role: READ)
+  queryEdits(input: EditQueryInput!): QueryEditsResultType! @hasRole(role: READ)
+
+  #### Users ####
+
+  """Find user by ID or username"""
+  findUser(id: ID, username: String): User @hasRole(role: READ)
+  queryUsers(input: UserQueryInput!): QueryUsersResultType! @hasRole(role: ADMIN)
+
+  """Returns currently authenticated user"""
+  me: User
+
+  ### Full text search ###
+  searchPerformer(term: String!, limit: Int): [Performer!]! @hasRole(role: READ) @deprecated(reason: "Use searchPerformers")
+  searchPerformers(term: String!, limit: Int, page: Int, per_page: Int, filter: PerformerSearchFilter): QueryPerformersResultType! @hasRole(role: READ)
+  searchScene(term: String!, limit: Int): [Scene!]! @hasRole(role: READ) @deprecated(reason: "Use searchScenes")
+  searchScenes(term: String!, limit: Int, page: Int, per_page: Int): QueryScenesResultType! @hasRole(role: READ)
+  searchTag(term: String!, limit: Int): [Tag!]! @hasRole(role: READ)
+  searchStudio(term: String!, limit: Int): [Studio!]! @hasRole(role: READ)
+
+  ### Drafts ###
+  findDraft(id: ID!): Draft @hasRole(role: READ)
+  findDrafts: [Draft!]! @hasRole(role: READ)
+
+  ###Find scenes or pending scenes which match scene input###
+  queryExistingScene(input: QueryExistingSceneInput!): QueryExistingSceneResult! @hasRole(role: READ)
+
+  ###Find performers or pending performers which match performer input###
+  queryExistingPerformer(input: QueryExistingPerformerInput!): QueryExistingPerformerResult! @hasRole(role: READ)
+
+  #### Version ####
+  version: Version! @hasRole(role: READ)
+
+  ### Fingerprint clusters ###
+  """Returns phash clusters for a scene"""
+  fingerprintClusters(input: FingerprintClustersInput!): FingerprintClustersResult! @hasRole(role: EDIT)
+
+  ### Instance Config ###
+  getConfig: StashBoxConfig!
+
+  queryNotifications(input: QueryNotificationsInput!): QueryNotificationsResult! @hasRole(role: READ)
+  getUnreadNotificationCount: UnreadNotificationCount! @hasRole(role: READ)
+
+  ### Moderator Audits ###
+  queryModAudits(input: ModAuditQueryInput!): QueryModAuditsResultType! @hasRole(role: ADMIN)
+
+  """
+  The moderator review feed: categorized performer images no moderator has signed off on yet, newest categorization first.
+  """
+  queryUnorganizedImages(input: UnorganizedImagesQueryInput!): QueryUnorganizedImagesResultType! @hasRole(role: MODERATE)
+}
+
+type Mutation {
+  # Admin-only interface
+  sceneCreate(input: SceneCreateInput!): Scene @hasRole(role: MODIFY)
+  sceneUpdate(input: SceneUpdateInput!): Scene @hasRole(role: MODIFY)
+  sceneDestroy(input: SceneDestroyInput!): Boolean! @hasRole(role: MODIFY)
+
+  performerCreate(input: PerformerCreateInput!): Performer @hasRole(role: MODIFY)
+  performerUpdate(input: PerformerUpdateInput!): Performer @hasRole(role: MODIFY)
+  performerDestroy(input: PerformerDestroyInput!): Boolean! @hasRole(role: MODIFY)
+
+  studioCreate(input: StudioCreateInput!): Studio @hasRole(role: MODIFY)
+  studioUpdate(input: StudioUpdateInput!): Studio @hasRole(role: MODIFY)
+  studioDestroy(input: StudioDestroyInput!): Boolean! @hasRole(role: MODIFY)
+
+  tagCreate(input: TagCreateInput!): Tag @hasRole(role: MODIFY)
+  tagUpdate(input: TagUpdateInput!): Tag @hasRole(role: MODIFY)
+  tagDestroy(input: TagDestroyInput!): Boolean! @hasRole(role: MODIFY)
+
+  userCreate(input: UserCreateInput!): User @hasRole(role: ADMIN)
+  userUpdate(input: UserUpdateInput!): User @hasRole(role: ADMIN)
+  userDestroy(input: UserDestroyInput!): Boolean! @hasRole(role: ADMIN)
+
+  imageCreate(input: ImageCreateInput!): Image @hasRole(role: EDIT)
+  """Sets an image's url, labels and date."""
+  imageUpdate(input: ImageUpdateInput!): Image @hasRole(role: EDIT)
+  imageSetOrganized(input: ImageSetOrganizedInput!): Image @hasRole(role: MODERATE)
+  """
+  Restores an image's labels and date to what they were before the most recent change as recorded in the audit log.
+  """
+  imageRevertCategorization(input: ImageRevertCategorizationInput!): Image @hasRole(role: MODERATE)
+  imageDestroy(input: ImageDestroyInput!): Boolean! @hasRole(role: MODIFY)
+
+  """User interface for registering"""
+  newUser(input: NewUserInput!): ID
+  activateNewUser(input: ActivateNewUserInput!): User
+
+  generateInviteCode: ID @hasRole(role: READ) @deprecated(reason: "Use generateInviteCodes")
+  """Generates an invite code using an invite token"""
+  generateInviteCodes(input: GenerateInviteCodeInput): [ID!]! @hasRole(role: READ)
+  """Removes a pending invite code - refunding the token"""
+  rescindInviteCode(code: ID!): Boolean!
+  """Adds invite tokens for a user"""
+  grantInvite(input: GrantInviteInput!): Int!
+  """Removes invite tokens from a user"""
+  revokeInvite(input: RevokeInviteInput!): Int!
+
+  tagCategoryCreate(input: TagCategoryCreateInput!): TagCategory @hasRole(role: ADMIN)
+  tagCategoryUpdate(input: TagCategoryUpdateInput!): TagCategory @hasRole(role: ADMIN)
+  tagCategoryDestroy(input: TagCategoryDestroyInput!): Boolean! @hasRole(role: ADMIN)
+
+  siteCreate(input: SiteCreateInput!): Site @hasRole(role: ADMIN)
+  siteUpdate(input: SiteUpdateInput!): Site @hasRole(role: ADMIN)
+  siteDestroy(input: SiteDestroyInput!): Boolean! @hasRole(role: ADMIN)
+
+  siteCategoryCreate(input: SiteCategoryCreateInput!): SiteCategory @hasRole(role: ADMIN)
+  siteCategoryUpdate(input: SiteCategoryUpdateInput!): SiteCategory @hasRole(role: ADMIN)
+  siteCategoryDestroy(input: SiteCategoryDestroyInput!): Boolean! @hasRole(role: ADMIN)
+
+  """
+  Reorder the image type vocabulary, deciding which image ranks first instance-wide.
+  """
+  imageTypeOrderUpdate(input: ImageTypeOrderInput!): [ImageTypeGroup!]! @hasRole(role: ADMIN)
+
+  """
+  Choose which of the vocabulary this instance uses.
+  """
+  imageTypeSetEnabled(input: ImageTypeEnabledInput!): [ImageTypeGroup!]! @hasRole(role: ADMIN)
+
+  """Regenerates the api key for the given user, or the current user if id not provided"""
+  regenerateAPIKey(userID: ID): String!
+
+  """Generates an email to reset a user password"""
+  resetPassword(input: ResetPasswordInput!): Boolean!
+
+  """Changes the password for the current user"""
+  changePassword(input: UserChangePasswordInput!): Boolean!
+
+  """Request an email change for the current user"""
+  requestChangeEmail: UserChangeEmailStatus! @hasRole(role: READ)
+  validateChangeEmail(token: ID!, email: String!): UserChangeEmailStatus! @hasRole(role: READ)
+  confirmChangeEmail(token: ID!): UserChangeEmailStatus! @hasRole(role: READ)
+
+  # Edit interfaces
+  """Propose a new scene or modification to a scene"""
+  sceneEdit(input: SceneEditInput!): Edit! @hasRole(role: EDIT)
+  """Propose a new performer or modification to a performer"""
+  performerEdit(input: PerformerEditInput!): Edit! @hasRole(role: EDIT)
+  """Propose a new studio or modification to a studio"""
+  studioEdit(input: StudioEditInput!): Edit! @hasRole(role: EDIT)
+  """Propose a new tag or modification to a tag"""
+  tagEdit(input: TagEditInput!): Edit! @hasRole(role: EDIT)
+
+  """Update a pending scene edit"""
+  sceneEditUpdate(id: ID!, input: SceneEditInput!): Edit! @hasRole(role: EDIT)
+  """Update a pending performer edit"""
+  performerEditUpdate(id: ID!, input: PerformerEditInput!): Edit! @hasRole(role: EDIT)
+  """Update a pending studio edit"""
+  studioEditUpdate(id: ID!, input: StudioEditInput!): Edit! @hasRole(role: EDIT)
+  """Update a pending tag edit"""
+  tagEditUpdate(id: ID!, input: TagEditInput!): Edit! @hasRole(role: EDIT)
+
+  """Vote to accept/reject an edit"""
+  editVote(input: EditVoteInput!): Edit! @hasRole(role: VOTE)
+  """Comment on an edit"""
+  editComment(input: EditCommentInput!): Edit! @hasRole(role: EDIT)
+  """Edit a comment's text - moderator only"""
+  updateEditComment(input: UpdateEditCommentInput!): EditComment! @hasRole(role: MODERATE)
+  """Hide or unhide a comment from public view - moderator only"""
+  hideEditComment(input: HideEditCommentInput!): EditComment! @hasRole(role: MODERATE)
+  """Approve edit without voting"""
+  approveEdit(input: ApproveEditInput!): Edit! @hasRole(role: MODERATE)
+  """Cancel edit without voting"""
+  cancelEdit(input: CancelEditInput!): Edit! @hasRole(role: EDIT)
+  """Delete a closed edit - moderator only"""
+  deleteEdit(input: DeleteEditInput!): Boolean! @hasRole(role: MODERATE)
+  """Amend a closed edit by removing fields - moderator only"""
+  amendEdit(input: AmendEditInput!): Edit! @hasRole(role: MODERATE)
+
+  """Matches/unmatches a scene to fingerprint"""
+  submitFingerprint(input: FingerprintSubmission!): Boolean! @hasRole(role: READ)
+  """Batch submit up to 1000 fingerprint matches"""
+  submitFingerprints(input: [FingerprintBatchSubmission!]!): [FingerprintSubmissionResult!]! @hasRole(role: READ)
+
+  """Move all fingerprint submissions from source scene to target scene"""
+  sceneMoveFingerprintSubmissions(input: MoveFingerprintSubmissionsInput!): Boolean! @hasRole(role: MODERATE)
+  """Delete all fingerprint submissions for a specific fingerprint on a scene"""
+  sceneDeleteFingerprintSubmissions(input: DeleteFingerprintSubmissionsInput!): Boolean! @hasRole(role: MODERATE)
+
+  """Draft submissions"""
+  submitSceneDraft(input: SceneDraftInput!): DraftSubmissionStatus! @hasRole(role: EDIT)
+  submitPerformerDraft(input: PerformerDraftInput!): DraftSubmissionStatus! @hasRole(role: EDIT)
+  destroyDraft(id: ID!): Boolean! @hasRole(role: EDIT)
+
+  """Favorite or unfavorite a performer"""
+  favoritePerformer(id: ID!, favorite: Boolean!): Boolean! @hasRole(role: READ)
+  """Favorite or unfavorite a studio"""
+  favoriteStudio(id: ID!, favorite: Boolean!): Boolean! @hasRole(role: READ)
+
+  """Mark all of the current users notifications as read."""
+  markNotificationsRead(notification: MarkNotificationReadInput): Boolean! @hasRole(role: READ)
+  """Update notification subscriptions for current user."""
+  updateNotificationSubscriptions(subscriptions: [NotificationEnum!]!): Boolean! @hasRole(role: READ)
+
+  """
+  Reorder image types for the current user, and optionally the groups they sit in. 
+  """
+  updateImageTypePreferences(input: ImageTypePreferencesInput!): Boolean! @hasRole(role: READ)
+}
+
+schema {
+  query: Query
+  mutation: Mutation
+}
+
+
+# ---- config.graphql ----
+
+type StashBoxConfig {
+  host_url: String!
+  require_invite: Boolean!
+  require_activation: Boolean!
+  vote_promotion_threshold: Int
+  vote_application_threshold: Int!
+  voting_period: Int!
+  min_destructive_voting_period: Int!
+  vote_cron_interval: String!
+  guidelines_url: String!
+  require_scene_draft: Boolean!
+  edit_update_limit: Int!
+  require_tag_role: Boolean!
+}
+
+
+# ---- draft.graphql ----
+
+type DraftSubmissionStatus {
+  id: ID
+}
+
+type DraftEntity {
+  name: String!
+  id: ID
+}
+
+input DraftEntityInput {
+  name: String!
+  id: ID
+}
+
+type Draft {
+  id: ID!
+  created: Time!
+  expires: Time!
+  data: DraftData!
+}
+
+union DraftData = SceneDraft | PerformerDraft
+
+
+# ---- edit.graphql ----
+
+enum OperationEnum {
+    CREATE
+    MODIFY
+    DESTROY
+    MERGE
+}
+
+enum VoteTypeEnum {
+    ABSTAIN
+    ACCEPT
+    REJECT
+    """Immediately accepts the edit - bypassing the vote"""
+    IMMEDIATE_ACCEPT
+    """Immediately rejects the edit - bypassing the vote"""
+    IMMEDIATE_REJECT
+}
+
+enum VoteStatusEnum {
+    ACCEPTED
+    REJECTED
+    PENDING
+    IMMEDIATE_ACCEPTED
+    IMMEDIATE_REJECTED
+    FAILED
+    CANCELED
+}
+
+type EditVote {
+    user: User
+    date: Time!
+    vote: VoteTypeEnum!
+}
+
+type EditComment {
+    id: ID!
+    user: User
+    date: Time!
+    comment: String!
+    """Set when a moderator has edited the comment text"""
+    updated: Time
+    """Whether the comment is hidden from public view. Hidden comments are only returned to moderators."""
+    hidden: Boolean!
+    edit: Edit!
+}
+
+union EditDetails = PerformerEdit | SceneEdit | StudioEdit | TagEdit
+
+enum TargetTypeEnum {
+    SCENE
+    STUDIO
+    PERFORMER
+    TAG
+}
+
+union EditTarget = Performer | Scene | Studio | Tag
+
+type Edit {
+    id: ID!
+    user: User
+    """Object being edited - null if creating a new object"""
+    target: EditTarget
+    target_type: TargetTypeEnum!
+    """Objects to merge with the target. Only applicable to merges"""
+    merge_sources: [EditTarget!]!
+    operation: OperationEnum!
+    bot: Boolean!
+    details: EditDetails
+    """Previous state of fields being modified - null if operation is create or delete."""
+    old_details: EditDetails
+    """Entity specific options"""
+    options: PerformerEditOptions
+    comments: [EditComment!]!
+    votes: [EditVote!]!
+    """ = Accepted - Rejected"""
+    vote_count: Int!
+    """Is the edit considered destructive."""
+    destructive: Boolean!
+    status: VoteStatusEnum!
+    applied: Boolean!
+    update_count: Int!
+    updatable: Boolean!
+    created: Time!
+    updated: Time
+    closed: Time
+    expires: Time
+    """Whether the current tally passes. Null unless pending."""
+    passing: Boolean
+}
+
+input EditInput {
+  """Not required for create type"""
+  id: ID
+  operation: OperationEnum!
+  """Only required for merge type"""
+  merge_source_ids: [ID!]
+  comment: String
+  """Edit submitted by an automated script. Requires bot permission"""
+  bot: Boolean
+}
+
+input EditVoteInput {
+    id: ID!
+    vote: VoteTypeEnum!
+}
+
+input EditCommentInput {
+    id: ID!
+    comment: String!
+}
+
+input UpdateEditCommentInput {
+    """ID of the comment to edit"""
+    id: ID!
+    comment: String!
+    """Reason for the edit, recorded in the moderation audit log"""
+    reason: String
+}
+
+input HideEditCommentInput {
+    """ID of the comment to hide/unhide"""
+    id: ID!
+    hidden: Boolean!
+    """Reason for the change, recorded in the moderation audit log"""
+    reason: String
+}
+
+type QueryEditsResultType {
+  count: Int!
+  edits: [Edit!]!
+}
+
+enum EditSortEnum {
+  CREATED_AT
+  UPDATED_AT
+  CLOSED_AT
+}
+
+enum UserVotedFilterEnum {
+    ABSTAIN
+    ACCEPT
+    REJECT
+    NOT_VOTED
+}
+
+input EditQueryInput {
+  """Filter by user id"""
+  user_id: ID
+  """Filter by status"""
+  status: VoteStatusEnum
+  """Filter by operation"""
+  operation: OperationEnum
+  """Filter by vote count"""
+  vote_count: IntCriterionInput
+  """Filter by applied status"""
+  applied: Boolean
+  """Filter by target type"""
+  target_type: TargetTypeEnum
+  """Filter by target id"""
+  target_id: ID
+  """Filter by favorite status"""
+  is_favorite: Boolean
+  """Filter by user voted status"""
+  voted: UserVotedFilterEnum
+  """Filter to bot edits only"""
+  is_bot: Boolean
+  """Filter out user's own edits"""
+  include_user_submitted: Boolean
+
+  page: Int! = 1
+  per_page: Int! = 25
+  direction: SortDirectionEnum! = DESC
+  sort: EditSortEnum! = CREATED_AT
+}
+
+input ApproveEditInput {
+    id: ID!
+}
+input CancelEditInput {
+    id: ID!
+}
+input DeleteEditInput {
+    id: ID!
+    reason: String!
+}
+
+input AmendEditInput {
+    id: ID!
+    reason: String!
+    """Fields to remove from the diff (e.g., ["name", "disambiguation"])"""
+    remove_fields: [String!]
+    """Array items to remove from added arrays"""
+    remove_added_items: [AmendItemRemoval!]
+    """Array items to remove from removed arrays"""
+    remove_removed_items: [AmendItemRemoval!]
+}
+
+input AmendItemRemoval {
+    """Field name (e.g., "aliases", "urls", "images")"""
+    field: String!
+    """Indices to remove from the array"""
+    indices: [Int!]!
+}
+
+
+# ---- filter.graphql ----
+
+input MultiIDCriterionInput {
+  value: [ID!]
+  modifier: CriterionModifier!
+}
+
+input IDCriterionInput {
+  value: [ID!]!
+  modifier: CriterionModifier!
+}
+
+input StringCriterionInput {
+  value: String!
+  modifier: CriterionModifier!
+}
+
+input MultiStringCriterionInput {
+  value: [String!]!
+  modifier: CriterionModifier!
+}
+
+input IntCriterionInput {
+  value: Int!
+  modifier: CriterionModifier!
+}
+
+input DateCriterionInput {
+  value: Date!
+  modifier: CriterionModifier!
+}
+
+enum CriterionModifier {
+  """="""
+  EQUALS,
+  """!="""
+  NOT_EQUALS,
+  """>"""
+  GREATER_THAN,
+  """<"""
+  LESS_THAN,
+  """IS NULL"""
+  IS_NULL,
+  """IS NOT NULL"""
+  NOT_NULL,
+  """INCLUDES ALL"""
+  INCLUDES_ALL,
+  INCLUDES,
+  EXCLUDES,
+}
+
+
+# ---- fingerprint_cluster.graphql ----
+
+type FingerprintClustersResult {
+  clusters: [FingerprintCluster!]!
+  """True when BFS expansion was capped by any of its limits (scene count,
+  member count, or iteration count); some related fingerprints may be
+  missing from the response."""
+  truncated: Boolean!
+}
+
+type FingerprintCluster {
+  members: [ClusterMember!]!
+}
+
+type ClusterMember {
+  hash: FingerprintHash!
+  scene_submissions: [ClusterSceneSubmission!]!
+}
+
+type ClusterSceneSubmission {
+  scene: Scene!
+  submissions: Int!
+  reports: Int!
+  durations: [DurationCount!]!
+  linked_fingerprints: [ClusterOshash!]!
+}
+
+type DurationCount {
+  duration: Int!
+  count: Int!
+}
+
+type ClusterOshash {
+  hash: FingerprintHash!
+  submissions: Int!
+  reports: Int!
+}
+
+input FingerprintClustersInput {
+  scene_id: ID!
+  distance: Int!
+}
+
+
+# ---- image.graphql ----
+
+scalar Upload
+
+type Image {
+  id: ID!
+  url: String!
+  width: Int!
+  height: Int!
+  types: [ImageTypeEnum!]!
+  """When the image is from. Partial ISO 8601: 2019, 2019-06, or 2019-06-15."""
+  date: String
+  organized: Boolean!
+  categorized_at: Time
+  categorized_by: User
+  """Edits which added or removed this image, newest first."""
+  edits: [Edit!]
+  performers: [Performer!]!
+  scenes: [Scene!]!
+  studios: [Studio!]!
+}
+
+input ImageCreateInput {
+  url: String
+  file: Upload
+  types: [ImageTypeEnum!]
+  date: String
+}
+
+input ImageUpdateInput {
+  id: ID!
+  url: String
+  """
+  Replaces the image's current labels entirely; send back the current value to
+  leave labels untouched while only changing `date`.
+  """
+  types: [ImageTypeEnum!]
+  date: String
+}
+
+input ImageDestroyInput {
+  id: ID!
+}
+
+input ImageSetOrganizedInput {
+  id: ID!
+  organized: Boolean!
+}
+
+type QueryUnorganizedImagesResultType {
+  count: Int!
+  images: [Image!]!
+}
+
+input UnorganizedImagesQueryInput {
+  page: Int! = 1
+  per_page: Int! = 25
+  performer_id: ID
+  user_id: ID
+}
+
+input ImageRevertCategorizationInput {
+  id: ID!
+}
+
+
+# ---- image_type.graphql ----
+
+"""A dimension of the image type vocabulary. Types within one group are ranked against each other."""
+enum ImageTypeGroupEnum {
+  SHOT
+  CROP
+  VIEW
+  POSTURE
+  DRESS
+}
+
+"""
+A label that may be applied to an image's presence on an entity.
+
+Every key is its group key followed by an underscore, so SHOT_PORTRAIT belongs
+to the SHOT group. The vocabulary is fixed and identical on every instance,
+which is what lets a client code against these values directly.
+"""
+enum ImageTypeEnum {
+  SHOT_PORTRAIT
+  SHOT_CANDID
+  SHOT_DETAIL
+
+  CROP_FACE
+  CROP_HEADSHOT
+  CROP_BUST
+  CROP_THREE_QUARTER
+  CROP_THREE_QUARTER_PLUS
+  CROP_FULL_BODY
+  CROP_TORSO
+  CROP_WIDE
+
+  VIEW_FRONT
+  VIEW_SIDE
+  VIEW_BACK
+
+  POSTURE_STANDING
+  POSTURE_SITTING
+  POSTURE_KNEELING
+  POSTURE_SQUATTING
+  POSTURE_ON_ALL_FOURS
+  POSTURE_LYING
+  POSTURE_SUSPENDED
+
+  DRESS_NON_NUDE
+  DRESS_UNDERWEAR
+  DRESS_TOPLESS
+  DRESS_BOTTOMLESS
+  DRESS_NUDE
+  DRESS_EXPLICIT
+}
+
+"""
+The entity kind an image type applies to. Each type has exactly one entity kind.
+All types seeded today belong to PERFORMER.
+"""
+enum ImageTypeScopeEnum {
+  PERFORMER
+  SCENE
+  STUDIO
+}
+
+type ImageTypeGroup {
+  key: ImageTypeGroupEnum!
+  name: String!
+  description: String
+  """Dimension priority when ranking images; lower wins"""
+  sort_order: Int!
+  """At most one type from this group may be assigned to an image"""
+  exclusive: Boolean!
+  """
+  Whether this instance uses this dimension. A disabled group is not offered
+  when labelling and takes no part in ranking; existing assignments are kept,
+  so re-enabling restores them.
+  """
+  enabled: Boolean!
+  types: [ImageType!]!
+}
+
+"""
+A complete reordering of the vocabulary. Partial lists are rejected rather than merged.
+"""
+input ImageTypeOrderInput {
+  """Groups in priority order. Must list every group exactly once."""
+  groups: [ImageTypeGroupEnum!]!
+  """
+  Types in priority order. Must list every type exactly once. Only position
+  within each group counts, so types of different groups may interleave freely.
+  """
+  types: [ImageTypeEnum!]!
+}
+
+"""
+One user's ranking. Unlike the admin ordering both lists may be partial: a user
+says what they care about and everything else keeps the instance order behind
+it, which is what lets someone express "nudes first" without having to rank every single type
+"""
+input ImageTypePreferencesInput {
+  """Types in preferred order, position within each group being what counts."""
+  types: [ImageTypeEnum!]!
+  """
+  Groups in preferred order, deciding which dimension is compared first.
+
+  Absent leaves the group preference as it is; an empty list clears it. Not
+  defaulted, so a client sending only `types` keeps the group ordering it did
+  not mention.
+  """
+  groups: [ImageTypeGroupEnum!]
+}
+
+type ImageType {
+  key: ImageTypeEnum!
+  name: String!
+  description: String
+  """Value priority within the group; lower wins"""
+  sort_order: Int!
+  entity_type: ImageTypeScopeEnum!
+  """Whether this instance uses this type. Disabled types cannot be assigned."""
+  enabled: Boolean!
+  """
+  Types this one cannot share an image with, across groups: a face crop cannot
+  be topless, because the chest is not in frame. Symmetric: each side
+  of a pair lists the other. Assigning both is rejected; a client should stop
+  offering the second once the first is chosen.
+  """
+  conflicts_with: [ImageTypeEnum!]!
+}
+
+"""
+Which parts of the vocabulary an instance switches off.
+
+Expressed as what is disabled rather than what is enabled, so a type added to
+the taxonomy later arrives switched on.
+"""
+input ImageTypeEnabledInput {
+  """Groups to switch off. A group being off implies its types are too."""
+  disabled_groups: [ImageTypeGroupEnum!]! = []
+  """Types to switch off individually, whatever their group's state."""
+  disabled_types: [ImageTypeEnum!]! = []
+}
+
+
+# ---- misc.graphql ----
+
+scalar Date
+scalar DateTime
+scalar Time
+scalar FingerprintHash
+
+enum DateAccuracyEnum {
+  YEAR
+  MONTH
+  DAY
+}
+
+type FuzzyDate {
+  date: Date!
+  accuracy: DateAccuracyEnum!
+}
+
+enum SortDirectionEnum {
+  ASC
+  DESC
+}
+
+type URL {
+  url: String!
+  type: String! @deprecated(reason: "Use the site field instead")
+  site: Site!
+}
+
+input URLInput {
+  url: String!
+  site_id: ID!
+}
+
+
+# ---- mod_audit.graphql ----
+
+enum ModAuditActionEnum {
+  EDIT_DELETE
+  EDIT_AMENDMENT
+  EDIT_COMMENT_UPDATE
+  EDIT_COMMENT_HIDE
+}
+
+type ModAudit {
+  id: ID!
+  action: ModAuditActionEnum!
+  user: User
+  target_id: ID!
+  target_type: String!
+  data: String!
+  reason: String
+  created_at: Time!
+}
+
+type QueryModAuditsResultType {
+  count: Int!
+  audits: [ModAudit!]!
+}
+
+input ModAuditQueryInput {
+  page: Int! = 1
+  per_page: Int! = 25
+  action: ModAuditActionEnum
+  user_id: ID
+}
+
+
+# ---- notifications.graphql ----
+
+type Notification {
+  created: Time!
+  read: Boolean!
+  level: NotificationLevel!
+  data: NotificationData!
+}
+
+enum NotificationLevel {
+  NORMAL
+  URGENT
+}
+
+type UnreadNotificationCount {
+  total: Int!
+  urgent: Int!
+}
+
+enum NotificationEnum {
+  FAVORITE_PERFORMER_SCENE
+  FAVORITE_PERFORMER_EDIT
+  FAVORITE_STUDIO_SCENE
+  FAVORITE_STUDIO_EDIT
+  COMMENT_OWN_EDIT
+  DOWNVOTE_OWN_EDIT
+  FAILED_OWN_EDIT
+  COMMENT_COMMENTED_EDIT
+  COMMENT_VOTED_EDIT
+  UPDATED_EDIT
+  FINGERPRINTED_SCENE_EDIT
+  FINGERPRINT_MOVED
+}
+
+union NotificationData =
+   | FavoritePerformerScene
+   | FavoritePerformerEdit
+   | FavoriteStudioScene
+   | FavoriteStudioEdit
+   | CommentOwnEdit
+   | CommentCommentedEdit
+   | CommentVotedEdit
+   | DownvoteOwnEdit
+   | FailedOwnEdit
+   | UpdatedEdit
+   | FingerprintedSceneEdit
+   | FingerprintMovedScene
+
+type FavoritePerformerScene {
+  scene: Scene!
+}
+
+type FavoritePerformerEdit {
+  edit: Edit!
+}
+
+type FavoriteStudioScene {
+  scene: Scene!
+}
+
+type FavoriteStudioEdit {
+  edit: Edit!
+}
+
+type CommentOwnEdit {
+  comment: EditComment!
+}
+
+type DownvoteOwnEdit {
+  edit: Edit!
+}
+
+type FailedOwnEdit {
+  edit: Edit!
+}
+
+type CommentCommentedEdit {
+  comment: EditComment!
+}
+
+type CommentVotedEdit {
+  comment: EditComment!
+}
+
+type UpdatedEdit {
+  edit: Edit!
+}
+
+type FingerprintedSceneEdit {
+  edit: Edit!
+}
+
+type FingerprintMovedScene {
+  source_scene: Scene!
+  target_scene: Scene!
+  fingerprint_hash: FingerprintHash!
+}
+
+input QueryNotificationsInput {
+  page: Int! = 1
+  per_page: Int! = 25
+  type: NotificationEnum
+  unread_only: Boolean
+}
+
+type QueryNotificationsResult {
+  count: Int!
+  notifications: [Notification!]!
+}
+
+input MarkNotificationReadInput {
+  type: NotificationEnum!
+  id: ID!
+}
+
+
+# ---- performer.graphql ----
+
+enum GenderEnum {
+  MALE
+  FEMALE
+  TRANSGENDER_MALE
+  TRANSGENDER_FEMALE
+  INTERSEX
+  NON_BINARY
+}
+
+enum GenderFilterEnum {
+  UNKNOWN
+  MALE
+  FEMALE
+  TRANSGENDER_MALE
+  TRANSGENDER_FEMALE
+  INTERSEX
+  NON_BINARY
+}
+
+enum BreastTypeEnum {
+  NATURAL
+  FAKE
+  NA
+}
+
+type Measurements {
+  cup_size: String
+  band_size: Int
+  waist: Int
+  hip: Int
+}
+
+enum EthnicityEnum {
+  CAUCASIAN
+  BLACK
+  ASIAN
+  INDIAN
+  LATIN
+  MIDDLE_EASTERN
+  MIXED
+  OTHER
+}
+enum EthnicityFilterEnum {
+  UNKNOWN
+  CAUCASIAN
+  BLACK
+  ASIAN
+  INDIAN
+  LATIN
+  MIDDLE_EASTERN
+  MIXED
+  OTHER
+}
+
+enum EyeColorEnum {
+  BLUE
+  BROWN
+  GREY
+  GREEN
+  HAZEL
+  RED
+}
+
+enum HairColorEnum {
+  BLONDE
+  BRUNETTE
+  BLACK
+  RED
+  AUBURN
+  GREY
+  BALD
+  VARIOUS
+  WHITE
+  OTHER
+}
+
+type BodyModification {
+  location: String!
+  description: String
+}
+
+input BodyModificationInput {
+  location: String!
+  description: String
+}
+
+type Performer {
+  id: ID!
+  name: String!
+  disambiguation: String
+  aliases: [String!]!
+  gender: GenderEnum
+  urls: [URL!]!
+  birthdate: FuzzyDate @deprecated(reason: "Please use `birth_date`")
+  birth_date: String
+  death_date: String
+  age: Int # resolver
+  ethnicity: EthnicityEnum
+  country: String
+  eye_color: EyeColorEnum
+  hair_color: HairColorEnum
+  """Height in cm"""
+  height: Int
+  measurements: Measurements! @deprecated(reason: "Use individual fields, cup/band/waist/hip_size")
+  cup_size: String
+  band_size: Int
+  waist_size: Int
+  hip_size: Int
+  breast_type: BreastTypeEnum
+  career_start_year: Int
+  career_end_year: Int
+  tattoos: [BodyModification!]
+  piercings: [BodyModification!]
+  images: [Image!]!
+  thumbnail: Image
+  deleted: Boolean!
+  edits: [Edit!]!
+  scene_count: Int!
+  scenes(input: PerformerScenesInput): [Scene!]!
+  """Paginated scenes, filtered on top of the ones this performer appears in"""
+  queryScenes(input: SceneQueryInput!): QueryScenesResultType!
+  """IDs of performers that were merged into this one"""
+  merged_ids: [ID!]!
+  """ID of performer that replaces this one"""
+  merged_into_id: ID
+  studios(studio_id: ID): [PerformerStudio!]!
+  is_favorite: Boolean!
+  created: Time!
+  updated: Time!
+}
+
+input PerformerScenesInput {
+  """Filter by another performer that also performs in the scenes"""
+  performed_with: ID
+
+  """Filter by a studio"""
+  studio_id: ID
+
+  """Filter by tags"""
+  tags: MultiIDCriterionInput
+}
+
+type PerformerStudio {
+  studio: Studio!
+  scene_count: Int!
+}
+
+input PerformerCreateInput {
+  name: String!
+  disambiguation: String
+  aliases: [String!]
+  gender: GenderEnum
+  urls: [URLInput!]
+  birthdate: String
+  deathdate: String
+  ethnicity: EthnicityEnum
+  country: String
+  eye_color: EyeColorEnum
+  hair_color: HairColorEnum
+  height: Int
+  cup_size: String
+  band_size: Int
+  waist_size: Int
+  hip_size: Int
+  breast_type: BreastTypeEnum
+  career_start_year: Int
+  career_end_year: Int
+  tattoos: [BodyModificationInput!]
+  piercings: [BodyModificationInput!]
+  image_ids: [ID!]
+  draft_id: ID
+}
+
+input PerformerUpdateInput {
+  id: ID!
+  name: String
+  disambiguation: String
+  aliases: [String!]
+  gender: GenderEnum
+  urls: [URLInput!]
+  birthdate: String
+  deathdate: String
+  ethnicity: EthnicityEnum
+  country: String
+  eye_color: EyeColorEnum
+  hair_color: HairColorEnum
+  height: Int
+  cup_size: String
+  band_size: Int
+  waist_size: Int
+  hip_size: Int
+  breast_type: BreastTypeEnum
+  career_start_year: Int
+  career_end_year: Int
+  tattoos: [BodyModificationInput!]
+  piercings: [BodyModificationInput!]
+  image_ids: [ID!]
+}
+
+input PerformerDestroyInput {
+  id: ID!
+}
+
+input PerformerEditDetailsInput {
+  name: String
+  disambiguation: String
+  aliases: [String!]
+  gender: GenderEnum
+  urls: [URLInput!]
+  birthdate: String
+  deathdate: String
+  ethnicity: EthnicityEnum
+  country: String
+  eye_color: EyeColorEnum
+  hair_color: HairColorEnum
+  height: Int
+  cup_size: String
+  band_size: Int
+  waist_size: Int
+  hip_size: Int
+  breast_type: BreastTypeEnum
+  career_start_year: Int
+  career_end_year: Int
+  tattoos: [BodyModificationInput!]
+  piercings: [BodyModificationInput!]
+  image_ids: [ID!]
+  draft_id: ID
+}
+
+input PerformerEditOptionsInput {
+  """Set performer alias on scenes without alias to old name if name is changed"""
+  set_modify_aliases: Boolean = false
+  """Set performer alias on scenes attached to merge sources to old name"""
+  set_merge_aliases: Boolean = true
+}
+
+input PerformerEditInput {
+  edit: EditInput!
+  """Not required for destroy type"""
+  details: PerformerEditDetailsInput
+  """Controls aliases modification for merges and name modifications"""
+  options: PerformerEditOptionsInput
+}
+
+type PerformerEdit {
+  name: String
+  disambiguation: String
+  added_aliases: [String!]
+  removed_aliases: [String!]
+  gender: GenderEnum
+  added_urls: [URL!]
+  removed_urls: [URL!]
+  birthdate: String
+  deathdate: String
+  ethnicity: EthnicityEnum
+  country: String
+  eye_color: EyeColorEnum
+  hair_color: HairColorEnum
+  """Height in cm"""
+  height: Int
+  cup_size: String
+  band_size: Int
+  waist_size: Int
+  hip_size: Int
+  breast_type: BreastTypeEnum
+  career_start_year: Int
+  career_end_year: Int
+  added_tattoos: [BodyModification!]
+  removed_tattoos: [BodyModification!]
+  added_piercings: [BodyModification!]
+  removed_piercings: [BodyModification!]
+  added_images: [Image]
+  removed_images: [Image]
+  draft_id: ID
+
+  aliases: [String!]!
+  urls: [URL!]!
+  images: [Image!]!
+  tattoos: [BodyModification!]!
+  piercings: [BodyModification!]!
+}
+
+type PerformerEditOptions {
+  """Set performer alias on scenes without alias to old name if name is changed"""
+  set_modify_aliases: Boolean!
+  """Set performer alias on scenes attached to merge sources to old name"""
+  set_merge_aliases: Boolean!
+}
+
+type GenderFacet {
+  gender: GenderEnum!
+  count: Int!
+}
+
+type PerformerSearchFacets {
+  genders: [GenderFacet!]!
+}
+
+type QueryPerformersResultType {
+  count: Int!
+  performers: [Performer!]!
+  """Search facets, only available for searchPerformer queries"""
+  facets: PerformerSearchFacets
+}
+
+input BreastTypeCriterionInput {
+  value: BreastTypeEnum
+  modifier: CriterionModifier!
+}
+
+input EyeColorCriterionInput {
+  value: EyeColorEnum
+  modifier: CriterionModifier!
+}
+
+input HairColorCriterionInput {
+  value: HairColorEnum
+  modifier: CriterionModifier!
+}
+
+input BodyModificationCriterionInput {
+  location: String
+  description: String
+  modifier: CriterionModifier!
+}
+
+enum PerformerSortEnum {
+  NAME
+  BIRTHDATE
+  DEATHDATE
+  SCENE_COUNT
+  SHARED_SCENE_COUNT
+  CAREER_START_YEAR
+  DEBUT
+  LAST_SCENE
+  POPULARITY
+  CREATED_AT
+  UPDATED_AT
+}
+
+input PerformerSearchFilter {
+  """Filter by gender"""
+  gender: GenderEnum
+}
+
+input PerformerQueryInput {
+  """Searches name and disambiguation - assumes like query unless quoted"""
+  names: String
+
+  """Searches name only - assumes like query unless quoted"""
+  name: String
+
+  """Search aliases only - assumes like query unless quoted"""
+  alias: String
+
+  disambiguation: StringCriterionInput
+
+  gender: GenderFilterEnum
+
+  """Filter to search urls - assumes like query unless quoted"""
+  url: String
+
+  birthdate: DateCriterionInput
+  deathdate: DateCriterionInput
+  birth_year: IntCriterionInput
+  age: IntCriterionInput
+
+  ethnicity: EthnicityFilterEnum
+  country: StringCriterionInput
+  eye_color: EyeColorCriterionInput
+  hair_color: HairColorCriterionInput
+  height: IntCriterionInput
+
+  cup_size: StringCriterionInput
+  band_size: IntCriterionInput
+  waist_size: IntCriterionInput
+  hip_size: IntCriterionInput
+
+  breast_type: BreastTypeCriterionInput
+
+  career_start_year: IntCriterionInput
+  career_end_year: IntCriterionInput
+  tattoos: BodyModificationCriterionInput
+  piercings: BodyModificationCriterionInput
+  """Filter by performerfavorite status for the current user"""
+  is_favorite: Boolean
+
+  """Filter by a performer they have performed in scenes with"""
+  performed_with: ID
+
+  """Filter by a studio"""
+  studio_id: ID
+
+  page: Int! = 1
+  per_page: Int! = 25
+  direction: SortDirectionEnum! = DESC
+  sort: PerformerSortEnum! = CREATED_AT
+}
+
+type PerformerDraft {
+  id: ID
+  name: String!
+  disambiguation: String
+  aliases: String
+  gender: String
+  birthdate: String
+  deathdate: String
+  urls: [String!]
+  ethnicity: String
+  country: String
+  eye_color: String
+  hair_color: String
+  height: String
+  measurements: String
+  breast_type: String
+  tattoos: String
+  piercings: String
+  career_start_year: Int
+  career_end_year: Int
+  image: Image
+}
+
+input PerformerDraftInput {
+  id: ID
+  disambiguation: String
+  name: String!
+  aliases: String
+  gender: String
+  birthdate: String
+  deathdate: String
+  urls: [String!]
+  ethnicity: String
+  country: String
+  eye_color: String
+  hair_color: String
+  height: String
+  measurements: String
+  breast_type: String
+  tattoos: String
+  piercings: String
+  career_start_year: Int
+  career_end_year: Int
+  image: Upload
+}
+
+input QueryExistingPerformerInput {
+  name: String
+  disambiguation: String
+  urls: [String!]!
+}
+
+type QueryExistingPerformerResult {
+  edits: [Edit!]!
+  performers: [Performer!]!
+}
+
+
+# ---- scene.graphql ----
+
+type PerformerAppearance {
+  performer: Performer!
+  """Performing as alias"""
+  as: String
+}
+
+input PerformerAppearanceInput {
+  performer_id: ID!
+  """Performing as alias"""
+  as: String
+}
+
+enum FingerprintAlgorithm {
+  MD5
+  OSHASH
+  PHASH
+}
+
+enum FavoriteFilter {
+  PERFORMER
+  STUDIO
+  ALL
+}
+
+enum FingerprintSubmissionType {
+  "Positive vote"
+  VALID
+  "Report as invalid"
+  INVALID
+  "Remove vote"
+  REMOVE
+}
+
+type Fingerprint {
+  hash: FingerprintHash!
+  algorithm: FingerprintAlgorithm!
+  duration: Int!
+  "number of times this fingerprint has been submitted (excluding reports)"
+  submissions: Int!
+  "number of times this fingerprint has been reported"
+  reports: Int!
+  created: Time!
+  updated: Time!
+  "true if the current user submitted this fingerprint"
+  user_submitted: Boolean!
+  "true if the current user reported this fingerprint"
+  user_reported: Boolean!
+}
+
+type DraftFingerprint {
+  hash: FingerprintHash!
+  algorithm: FingerprintAlgorithm!
+  duration: Int!
+}
+
+input FingerprintInput {
+  """assumes current user if omitted. Ignored for non-modify Users"""
+  user_ids: [ID!]
+  hash: FingerprintHash!
+  algorithm: FingerprintAlgorithm!
+  duration: Int!
+}
+
+input FingerprintEditInput {
+  user_ids: [ID!]
+  hash: FingerprintHash!
+  algorithm: FingerprintAlgorithm!
+  duration: Int!
+  created: Time!
+  submissions: Int @deprecated(reason: "Unused")
+  updated: Time @deprecated(reason: "Unused")
+}
+
+input FingerprintQueryInput {
+  hash: FingerprintHash!
+  algorithm: FingerprintAlgorithm!
+}
+
+input FingerprintSubmission {
+  scene_id: ID!
+  fingerprint: FingerprintInput!
+  unmatch: Boolean @deprecated(reason: "Use `vote` with REMOVE instead")
+  vote: FingerprintSubmissionType = VALID
+}
+
+input FingerprintBatchSubmission {
+  scene_id: ID!
+  hash: FingerprintHash!
+  algorithm: FingerprintAlgorithm!
+  duration: Int!
+}
+
+type FingerprintSubmissionResult {
+  """The fingerprint hash that was submitted"""
+  hash: FingerprintHash!
+  """The scene ID that was submitted to"""
+  scene_id: ID!
+  """Error message if submission failed"""
+  error: String
+}
+
+input MoveFingerprintSubmissionsInput {
+  fingerprints: [FingerprintQueryInput!]!
+  source_scene_id: ID!
+  target_scene_id: ID!
+}
+
+input DeleteFingerprintSubmissionsInput {
+  fingerprints: [FingerprintQueryInput!]!
+  scene_id: ID!
+}
+
+type Scene {
+  id: ID!
+  title: String
+  details: String
+  date: String @deprecated(reason: "Please use `release_date` instead")
+  release_date: String
+  production_date: String
+  urls: [URL!]!
+  studio: Studio
+  tags: [Tag!]!
+  images: [Image!]!
+  performers: [PerformerAppearance!]!
+  fingerprints(is_submitted: Boolean = False): [Fingerprint!]!
+  duration: Int
+  director: String
+  code: String
+  deleted: Boolean!
+  edits: [Edit!]!
+  created: Time!
+  updated: Time!
+}
+
+input SceneCreateInput {
+  title: String
+  details: String
+  urls: [URLInput!]
+  date: String!
+  production_date: String
+  studio_id: ID
+  performers: [PerformerAppearanceInput!]
+  tag_ids: [ID!]
+  image_ids: [ID!]
+  fingerprints: [FingerprintEditInput!]!
+  duration: Int
+  director: String
+  code: String
+}
+
+input SceneUpdateInput {
+  id: ID!
+  title: String
+  details: String
+  urls: [URLInput!]
+  date: String
+  production_date: String
+  studio_id: ID
+  performers: [PerformerAppearanceInput!]
+  tag_ids: [ID!]
+  image_ids: [ID!]
+  fingerprints: [FingerprintEditInput!]
+  duration: Int
+  director: String
+  code: String
+}
+
+input SceneDestroyInput {
+  id: ID!
+}
+
+input SceneEditDetailsInput {
+  title: String
+  details: String
+  urls: [URLInput!]
+  date: String
+  production_date: String
+  studio_id: ID
+  performers: [PerformerAppearanceInput!]
+  tag_ids: [ID!]
+  image_ids: [ID!]
+  duration: Int
+  director: String
+  code: String
+  fingerprints: [FingerprintInput!]
+  draft_id: ID
+}
+
+input SceneEditInput {
+  edit: EditInput!
+  """Not required for destroy type"""
+  details: SceneEditDetailsInput
+}
+
+type SceneEdit {
+  title: String
+  details: String
+  added_urls: [URL!]
+  removed_urls: [URL!]
+  date: String
+  production_date: String
+  studio: Studio
+  """Added or modified performer appearance entries"""
+  added_performers: [PerformerAppearance!]
+  removed_performers: [PerformerAppearance!]
+  added_tags: [Tag!]
+  removed_tags: [Tag!]
+  added_images: [Image]
+  removed_images: [Image]
+  added_fingerprints: [Fingerprint!]
+  removed_fingerprints: [Fingerprint!]
+  duration: Int
+  director: String
+  code: String
+  draft_id: ID
+
+  urls: [URL!]!
+  performers: [PerformerAppearance!]!
+  tags: [Tag!]!
+  images: [Image!]!
+  fingerprints: [Fingerprint!]!
+}
+
+type QueryScenesResultType {
+  count: Int!
+  scenes: [Scene!]!
+}
+
+enum SceneSortEnum {
+  TITLE
+  DATE
+  DURATION
+  TRENDING
+  POPULARITY
+  CREATED_AT
+  UPDATED_AT
+}
+
+input SceneQueryInput {
+  text: String @deprecated(reason: "Use `title` instead.")
+  """Filter to search title - assumes like query unless quoted"""
+  title: String
+  """Filter to search urls - assumes like query unless quoted"""
+  url: String
+  """Filter by scene code"""
+  code: StringCriterionInput
+  """Filter by date"""
+  date: DateCriterionInput
+  """Filter by production date"""
+  production_date: DateCriterionInput
+  """Filter to only include scenes with this studio"""
+  studios: MultiIDCriterionInput
+  """Filter to only include scenes with this studio as primary or parent"""
+  parentStudio: String
+  """Filter to only include scenes with these tags"""
+  tags: MultiIDCriterionInput
+  """Filter to only include scenes with these performers"""
+  performers: MultiIDCriterionInput
+  """Filter to include scenes with performer appearing as alias"""
+  alias: StringCriterionInput
+  """Filter to only include scenes with these fingerprints"""
+  fingerprints: MultiStringCriterionInput
+  """Filter by favorited entity"""
+  favorites: FavoriteFilter
+  """Filter to scenes with fingerprints submitted by the user"""
+  has_fingerprint_submissions: Boolean = False
+
+  page: Int! = 1
+  per_page: Int! = 25
+  direction: SortDirectionEnum! = DESC
+  sort: SceneSortEnum! = DATE
+}
+
+union SceneDraftStudio = Studio | DraftEntity
+union SceneDraftPerformer = Performer | DraftEntity
+union SceneDraftTag = Tag | DraftEntity
+
+type SceneDraft {
+  id: ID
+  title: String
+  code: String
+  details: String
+  director: String
+  urls: [String!]
+  date: String
+  production_date: String
+  studio: SceneDraftStudio
+  performers: [SceneDraftPerformer!]!
+  tags: [SceneDraftTag!]
+  image: Image
+  fingerprints: [DraftFingerprint!]!
+}
+
+input SceneDraftInput {
+  id: ID
+  title: String
+  code: String
+  details: String
+  director: String
+  url: String @deprecated(reason: "Use urls field instead.")
+  urls: [String!]
+  date: String
+  production_date: String
+  studio: DraftEntityInput
+  performers: [DraftEntityInput!]!
+  tags: [DraftEntityInput!]
+  image: Upload
+  fingerprints: [FingerprintInput!]!
+}
+
+input QueryExistingSceneInput {
+  title: String
+  studio_id: ID
+  fingerprints: [FingerprintInput!]!
+}
+
+type QueryExistingSceneResult {
+  edits: [Edit!]!
+  scenes: [Scene!]!
+}
+
+
+# ---- site.graphql ----
+
+type Site {
+  id: ID!
+  name: String!
+  description:  String
+  url:  String
+  regex:  String
+  valid_types: [ValidSiteTypeEnum!]!
+  icon: String!
+  category: SiteCategory
+  """Whether links for this site are highlighted on entity pages, in addition to being listed in the links section"""
+  highlighted: Boolean!
+  created: Time!
+  updated: Time!
+}
+
+input SiteCreateInput {
+  name: String!
+  description: String
+  url: String
+  regex: String
+  valid_types: [ValidSiteTypeEnum!]!
+  category_id: Int
+  highlighted: Boolean!
+  """Base64 data URL of the favicon to store. Empty string clears it, null leaves it unchanged."""
+  favicon: String
+}
+
+input SiteUpdateInput {
+  id: ID!
+  name: String!
+  description: String
+  url: String
+  regex: String
+  valid_types: [ValidSiteTypeEnum!]!
+  category_id: Int
+  highlighted: Boolean!
+  """Base64 data URL of the favicon to store. Empty string clears it, null leaves it unchanged."""
+  favicon: String
+}
+
+"""A favicon candidate discovered for a site URL."""
+type SiteFavicon {
+  """Source URL the icon was found at."""
+  url: String!
+  """Base64 data URL of the downloaded icon."""
+  image: String!
+}
+
+type SiteCategory {
+  id: Int!
+  name: String!
+  description: String
+  sort_order: Int!
+}
+
+input SiteCategoryCreateInput {
+  name: String!
+  description: String
+  sort_order: Int
+}
+
+input SiteCategoryUpdateInput {
+  id: Int!
+  name: String
+  description: String
+  sort_order: Int
+}
+
+input SiteCategoryDestroyInput {
+  id: Int!
+}
+
+type QuerySiteCategoriesResultType {
+  count: Int!
+  site_categories: [SiteCategory!]!
+}
+
+input SiteDestroyInput {
+  id: ID!
+}
+
+type QuerySitesResultType {
+  count: Int!
+  sites: [Site!]!
+}
+
+enum ValidSiteTypeEnum {
+  PERFORMER
+  SCENE
+  STUDIO
+}
+
+
+# ---- studio.graphql ----
+
+type Studio {
+  id: ID!
+  name: String!
+  aliases: [String!]!
+  urls: [URL!]!
+  parent: Studio
+  child_studios: [Studio!]! @deprecated(reason: "Use sub_studios instead")
+  sub_studios(input: StudioQueryInput): QueryStudiosResultType!
+  images: [Image!]!
+  deleted: Boolean!
+  is_favorite: Boolean!
+  created: Time!
+  updated: Time!
+
+  performers(input: PerformerQueryInput!): QueryPerformersResultType!
+}
+
+input StudioCreateInput {
+  name: String!
+  aliases: [String!]
+  urls: [URLInput!]
+  parent_id: ID
+  image_ids: [ID!]
+}
+
+input StudioUpdateInput {
+  id: ID!
+  name: String
+  aliases: [String!]
+  urls: [URLInput!]
+  parent_id: ID
+  image_ids: [ID!]
+}
+
+input StudioDestroyInput {
+  id: ID!
+}
+
+input StudioEditDetailsInput {
+  name: String
+  aliases: [String!]
+  urls: [URLInput!]
+  parent_id: ID
+  image_ids: [ID!]
+}
+
+input StudioEditInput {
+  edit: EditInput!
+  """Not required for destroy type"""
+  details: StudioEditDetailsInput
+}
+
+type StudioEdit {
+  name: String
+  """Added and modified URLs"""
+  added_urls: [URL!]
+  removed_urls: [URL!]
+  parent: Studio
+  added_images: [Image]
+  removed_images: [Image]
+  added_aliases: [String!]
+  removed_aliases: [String!]
+
+  images: [Image!]!
+  urls: [URL!]!
+}
+
+type QueryStudiosResultType {
+  count: Int!
+  studios: [Studio!]!
+}
+
+enum StudioSortEnum {
+  NAME
+  CREATED_AT
+  UPDATED_AT
+}
+
+input StudioQueryInput {
+  """Filter to search name - assumes like query unless quoted"""
+  name: String
+  """Filter to search studio name, aliases and parent studio name - assumes like query unless quoted"""
+  names: String
+  """Filter to search url - assumes like query unless quoted"""
+  url: String
+  parent: IDCriterionInput
+  has_parent: Boolean
+  """Filter by studio favorite status for the current user"""
+  is_favorite: Boolean
+
+  page: Int! = 1
+  per_page: Int! = 25
+  direction: SortDirectionEnum! = ASC
+  sort: StudioSortEnum! = NAME
+}
+
+
+# ---- tag.graphql ----
+
+enum TagGroupEnum {
+  PEOPLE
+  SCENE
+  ACTION
+}
+
+type Tag {
+  id: ID!
+  name: String!
+  description: String
+  aliases: [String!]!
+  deleted: Boolean!
+  edits: [Edit!]!
+  category: TagCategory
+  created: Time!
+  updated: Time!
+}
+
+input TagCreateInput {
+  name: String!
+  description: String
+  aliases: [String!]
+  category_id: ID
+}
+
+input TagUpdateInput {
+  id: ID!
+  name: String
+  description: String
+  aliases: [String!]
+  category_id: ID
+}
+
+input TagDestroyInput {
+  id: ID!
+}
+
+input TagEditDetailsInput {
+  name: String
+  description: String
+  aliases: [String!]
+  category_id: ID
+}
+
+input TagEditInput {
+  edit: EditInput!
+  """Not required for destroy type"""
+  details: TagEditDetailsInput
+}
+
+type TagEdit {
+  name: String
+  description: String
+  added_aliases: [String!]
+  removed_aliases: [String!]
+  category: TagCategory
+
+  aliases: [String!]!
+}
+
+type QueryTagsResultType {
+  count: Int!
+  tags: [Tag!]!
+}
+
+type QueryTagCategoriesResultType {
+  count: Int!
+  tag_categories: [TagCategory!]!
+}
+
+enum TagSortEnum {
+  NAME
+  CREATED_AT
+  UPDATED_AT
+}
+
+input TagQueryInput {
+  """Filter to search name, aliases and description - assumes like query unless quoted"""
+  text: String
+  """Searches name and aliases - assumes like query unless quoted"""
+  names: String
+  """Filter to search name - assumes like query unless quoted"""
+  name: String
+  """Filter to category ID"""
+  category_id: ID
+
+  page: Int! = 1
+  per_page: Int! = 25
+  direction: SortDirectionEnum! = ASC
+  sort: TagSortEnum! = NAME
+}
+
+type TagCategory {
+  id: ID!
+  name: String!
+  group:  TagGroupEnum!
+  description: String
+}
+
+input TagCategoryCreateInput {
+  name: String!
+  group:  TagGroupEnum!
+  description: String
+}
+
+input TagCategoryUpdateInput {
+  id: ID!
+  name: String
+  group:  TagGroupEnum
+  description: String
+}
+
+input TagCategoryDestroyInput {
+  id: ID!
+}
+
+
+# ---- user.graphql ----
+
+directive @isUserOwner on FIELD_DEFINITION
+directive @hasRole(role: RoleEnum!) on FIELD_DEFINITION
+
+enum RoleEnum {
+  READ
+  VOTE
+  EDIT
+  MODIFY
+  MODERATE
+  ADMIN
+  """May generate invites without tokens"""
+  INVITE
+  """May grant and rescind invite tokens and resind invite keys"""
+  MANAGE_INVITES
+  BOT
+  READ_ONLY
+  EDIT_TAGS
+}
+
+type InviteKey {
+  id: ID!
+  uses: Int
+  expires: Time
+}
+
+type User {
+  id: ID!
+  name: String!
+  """Should not be visible to other users"""
+  roles: [RoleEnum!] @isUserOwner
+  """Should not be visible to other users"""
+  email: String @isUserOwner
+  """Should not be visible to other users"""
+  api_key: String @isUserOwner
+  notification_subscriptions: [NotificationEnum!]! @isUserOwner
+  """Preferred order of types within their group, when ranking images. Empty means no preference."""
+  image_type_preferences: [ImageTypeEnum!]! @isUserOwner
+  """Preferred order of the groups themselves, deciding which dimension is compared first. Empty means the instance order."""
+  image_type_group_preferences: [ImageTypeGroupEnum!]! @isUserOwner
+
+  """ Vote counts by type """
+  vote_count: UserVoteCount!
+  """ Edit counts by status """
+  edit_count: UserEditCount!
+
+  """Calls to the API from this user over a configurable time period"""
+  api_calls: Int! @isUserOwner
+  invited_by: User @isUserOwner
+  invite_tokens: Int @isUserOwner
+  active_invite_codes: [String!] @isUserOwner @deprecated(reason: "Use invite_codes instead")
+  invite_codes: [InviteKey!] @isUserOwner
+}
+
+input UserCreateInput {
+  name: String!
+  """Password in plain text"""
+  password: String!
+  roles: [RoleEnum!]!
+  email: String!
+  invited_by_id: ID
+}
+
+input UserUpdateInput {
+  id: ID!
+  name: String
+  """Password in plain text"""
+  password: String
+  roles: [RoleEnum!]
+  email: String
+}
+
+input NewUserInput {
+  email: String!
+  invite_key: ID
+}
+
+input ActivateNewUserInput {
+  name: String!
+  activation_key: ID!
+  password: String!
+}
+
+input ResetPasswordInput {
+  email: String!
+}
+
+input UserChangePasswordInput {
+  """Password in plain text"""
+  existing_password: String
+  new_password: String!
+  reset_key: ID
+}
+
+input UserDestroyInput {
+    id: ID!
+}
+
+input GrantInviteInput {
+  user_id: ID!
+  amount: Int!
+}
+
+input RevokeInviteInput {
+  user_id: ID!
+  amount: Int!
+}
+
+type QueryUsersResultType {
+  count: Int!
+  users: [User!]!
+}
+
+input RoleCriterionInput {
+  value: [RoleEnum!]!
+  modifier: CriterionModifier!
+}
+
+input UserQueryInput {
+  """Filter to search user name - assumes like query unless quoted"""
+  name: String
+  """Filter to search email - assumes like query unless quoted"""
+  email: String
+  """Filter by roles"""
+  roles: RoleCriterionInput
+  """Filter by api key"""
+  apiKey: String
+
+  """Filter by successful edits"""
+  successful_edits: IntCriterionInput
+  """Filter by unsuccessful edits"""
+  unsuccessful_edits: IntCriterionInput
+  """Filter by votes on successful edits"""
+  successful_votes: IntCriterionInput
+  """Filter by votes on unsuccessful edits"""
+  unsuccessful_votes: IntCriterionInput
+  """Filter by number of API calls"""
+  api_calls: IntCriterionInput
+  """Filter by user that invited"""
+  invited_by: ID
+
+  page: Int! = 1
+  per_page: Int! = 25
+}
+
+type UserEditCount {
+  accepted: Int!
+  rejected: Int!
+  pending: Int!
+  immediate_accepted: Int!
+  immediate_rejected: Int!
+  failed: Int!
+  canceled: Int!
+  accepted_bot: Int!
+  rejected_bot: Int!
+  pending_bot: Int!
+  immediate_accepted_bot: Int!
+  immediate_rejected_bot: Int!
+  failed_bot: Int!
+  canceled_bot: Int!
+}
+
+type UserVoteCount {
+  abstain: Int!
+  accept: Int!
+  reject: Int!
+  immediate_accept: Int!
+  immediate_reject: Int!
+}
+
+input GenerateInviteCodeInput {
+  # the number of invite keys to generate. If not set, a single invite key will be generated
+  keys: Int
+  # the number of uses for each invite key. If not set, the invite key will have one use
+  uses: Int
+  # the number of seconds until the invite code expires. If not set, the invite code will never expire
+  ttl: Int
+}
+
+input UserChangeEmailInput {
+  existing_email_token: ID
+  new_email_token: ID
+  new_email: String
+}
+
+enum UserChangeEmailStatus {
+  CONFIRM_OLD
+  CONFIRM_NEW
+  EXPIRED
+  INVALID_TOKEN
+  SUCCESS
+  ERROR
+}
+
+
+# ---- version.graphql ----
+
+type Version {
+  hash: String!
+  build_time: String!
+  build_type: String!
+  version: String!
+}

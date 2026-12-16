@@ -1,0 +1,409 @@
+// Recent releases from the owner's indexers, matched to Scenes without searching (2026-11-23).
+//
+// Ether watches its indexers' newest releases for its own titles (`internal/availability`: one
+// page per indexer every 30 minutes, matched locally). A plugin can read the same pages:
+// `indexer_search` with an empty query and a category answers each indexer's newest releases
+// (#583). So every `FEED_EVERY` the feed (a task of Background work, `work-tasks.ts`):
+//
+// 1. reads that page once, keeping only releases not seen before (`seen`, at most `MAX_SEEN` keys);
+// 2. keeps those named the way scene releases are (`Studio YY MM DD Performer Name Title …`) with a
+//    date in the last `MAX_AGE_DAYS`;
+// 3. finds the Scene on StashDB: the performer the name starts with (two or three words, by name or
+//    alias), then that performer's Scenes on that date, kept when the release Matches by rule (f).
+//    Ether's own library search (`kinds.browse`) is refused in a job ("requires an authenticated
+//    frontend adapter viewer", v0.3.18 candidate, 2026-11-23), so StashDB answers instead;
+// 4. stores the release for that Scene when it has nothing that plays now, so a Play needs no
+//    search. A debrid-cached torrent marks the Scene Available at once (`debrid_check` may run in a
+//    job). An NZB is checked on Usenet at once while the day's background checks last (Ether
+//    v0.3.19, #735), its running time read and held to the Scene's (#926, `checkForScene`): it
+//    marks the Scene Available when complete and the right length, is put aside (`PutAside`) when
+//    incomplete or the wrong length, and waits for Play's check when Ether cannot check now.
+//    A torrent nobody holds is kept for Ether to download when the owner allows (#708).
+//
+// The Hint providers' catalogues are read on the same poll (`hints/catalogues.ts`, 2026-11-24):
+// their release names join the queue (any date: an addon's catalogue is not only this month's), and
+// the StashDB ids TPB holds torrents for are asked about one by one (`stashIds`), as Play does. A
+// provider or indexer that fails costs only its own part of the poll.
+//
+// One page per indexer per run is what Ether's own feed costs. Matching costs two small StashDB
+// calls per release kept in step 2 (a performer's id is remembered for the run).
+
+import { plural } from "../actions.ts";
+import { countsSentence, endJobRun } from "../job-reply.ts";
+import { readFilters, keepScene } from "../catalogue/filters.ts";
+import { sceneToItem } from "../catalogue/item.ts";
+import { readApiKey, stashdbFor } from "../catalogue/job.ts";
+import type { Host, KindItemInput } from "../host.ts";
+import { sceneFacts } from "../matching/facts.ts";
+import { SCENES_ON_A_DATE, type StashDB, type StashScene } from "../stashdb/client.ts";
+import { releaseMatchesScene, scenesItNames } from "../matching/rule-f.ts";
+import { pollHintCatalogues } from "../hints/catalogues.ts";
+import { PROVIDERS } from "../hints/providers.ts";
+import { errorMessage, tpbAddonBase, tpbHints } from "../hints/tpb.ts";
+import { MAX_PACK_FILES_TRIED } from "./verdict.ts";
+import { withSkipped } from "./indexers.ts";
+import { writeReleases } from "./availability.ts";
+import { PutAside } from "./put-aside.ts";
+import { candidatesOf, checkDescriptors, noIndexerAnswered, NO_INDEXER_ANSWERED, debridTorrent, factsFromItem, markCached, MAX_RELEASES, rank, releaseKey, sameFile, sceneSeconds, type Candidate } from "./search.ts";
+import { isUsenet, playsNow, startsAtOnce, waitsForDownload } from "./readiness.ts";
+import { ReleaseStore } from "./store.ts";
+import { checkForScene } from "./usenet.ts";
+import { applyVerdict } from "./verdict.ts";
+import { noteIndexerAnswer } from "../status/setup.ts";
+
+export const FEED_STATE_KEY = "feed/state";
+/** How often the feed is read (the manifest's schedule says the same). */
+export const FEED_EVERY_MS = 30 * 60 * 1000;
+/**
+ * After a poll no indexer answered (#7, `noIndexerAnswered`), the next is due this much later, less
+ * the minute of slack every poll has (`readDueAt`). The Hint providers are read again with it.
+ */
+export const FEED_RETRY_MS = 5 * 60 * 1000;
+export const MAX_SEEN = 3000;
+/** Hint catalogue entries already read (`hints/catalogues.ts`). */
+export const MAX_HINT_SEEN = 6000;
+/** StashDB ids from TPB's catalogue waiting to be asked about. */
+export const MAX_STASH_IDS = 500;
+const HINT_LABELS = new Set(Object.values(PROVIDERS).map((p) => p.label));
+export const MAX_QUEUE = 300;
+export const MAX_AGE_DAYS = 60;
+export const MAX_PER_CALL = 8;
+/** A job call stops starting new lookups after this long. */
+export const CALL_BUDGET_MS = 4000;
+
+export interface FeedState {
+  v: 1;
+  /** Release keys already read, newest last. */
+  seen: string[];
+  /** Releases waiting to be matched. */
+  queue: Candidate[];
+  /** When the feed was last read (ms). */
+  polledAt?: number;
+  /** The current or last run's numbers. */
+  run?: FeedRun;
+  /** Performer names looked up on StashDB this run, to their ids (empty: none found). */
+  performerIds?: Record<string, string[]>;
+  /** Hint catalogue entries already read, newest last. */
+  hintSeen?: string[];
+  /** StashDB ids TPB holds torrents for, waiting to be asked about. */
+  stashIds?: string[];
+  /** The next deeper page of TPB's `stashdb_cat`. */
+  tpbSkip?: number;
+  /** What failed on the last poll (an indexer read, a Hint provider). */
+  errors?: string[];
+  /** The last finished run, for the Diagnostics page. */
+  last?: FeedRun & { at: number };
+}
+
+export interface FeedRun {
+  read: number;
+  fresh: number;
+  named: number;
+  matched: number;
+  stored: number;
+  ready: number;
+  /** Releases and Scene ids read from the Hint providers' catalogues. */
+  hints?: number;
+}
+
+const emptyRun = (): FeedRun => ({ read: 0, fresh: 0, named: 0, matched: 0, stored: 0, ready: 0, hints: 0 });
+
+export async function readFeedState(host: Host): Promise<FeedState> {
+  try {
+    const raw = await host.kv.get(FEED_STATE_KEY);
+    const s = raw ? (JSON.parse(raw) as FeedState) : null;
+    if (s && s.v === 1 && Array.isArray(s.seen) && Array.isArray(s.queue)) return s;
+  } catch {
+    // Unreadable: start again.
+  }
+  return { v: 1, seen: [], queue: [] };
+}
+
+const writeState = (host: Host, s: FeedState) => host.kv.put(FEED_STATE_KEY, JSON.stringify(s));
+
+/** A scene release's name: Studio, date, and the words after it up to the first tag. */
+export interface SceneName {
+  studio: string;
+  /** `YYYY-MM-DD`. */
+  date: string;
+  /** The words after the date, before `XXX`, a resolution or a format. */
+  words: string[];
+}
+
+const TAG = /^(?:xxx|\d{3,4}p|4k|uhd|hd|sd|mp4|mkv|web(?:-?dl|rip)?|hevc|x26[45]|h26[45]|repack|proper|internal|split|scenes?|vr\d*|.*-[a-z0-9]+)$/i;
+
+/** A release-name word that starts the tech tail (`XXX`, `1080p`, `MP4-WRB`): the words before it are the name. */
+export const isTagWord = (word: string) => TAG.test(word);
+
+export function sceneName(title: string, now: number, maxAgeDays = MAX_AGE_DAYS): SceneName | null {
+  const m = /^([A-Za-z][A-Za-z0-9]*)[ ._-]+(\d{2})[ ._-](\d{2})[ ._-](\d{2})[ ._-]+(.+)$/.exec(title.trim());
+  if (!m) return null;
+  const [, studio, yy, mm, dd, rest] = m;
+  const date = `20${yy}-${mm}-${dd}`;
+  const at = Date.parse(`${date}T00:00:00Z`);
+  if (!Number.isFinite(at) || at > now + 2 * 86_400_000 || now - at > maxAgeDays * 86_400_000) return null;
+  const words: string[] = [];
+  for (const w of rest!.split(/[ ._]+/)) {
+    if (!w || TAG.test(w)) break;
+    words.push(w);
+  }
+  return words.length >= 2 ? { studio: studio!, date, words } : null;
+}
+
+/** The performer the words start with: two or three words, as a `performers` facet takes names. */
+export const leadNames = (words: string[]) => [words.slice(0, 2).join(" "), ...(words.length >= 3 ? [words.slice(0, 3).join(" ")] : [])];
+
+/** Whether the feed can be read here: Ether's indexers, the kinds and the StashDB key. */
+const feedReadable = async (host: Host) => !!host.sources && !!host.kinds && (await readApiKey(host)) !== null;
+
+/** Wanted when the feed is due or releases wait to be matched. */
+export async function feedWanted(host: Host, now = Date.now()): Promise<boolean> {
+  if (!(await feedReadable(host))) return false;
+  const s = await readFeedState(host);
+  const due = readDueAt(s);
+  return due === null || now >= due || s.queue.length > 0 || (s.stashIds?.length ?? 0) > 0;
+}
+
+/** Due a minute short of `FEED_EVERY_MS` after the last read, so a want read just early still reads it; null: never read, due now. */
+const readDueAt = (s: FeedState): number | null => (s.polledAt === undefined ? null : s.polledAt + FEED_EVERY_MS - 60_000);
+
+/** When the feed next falls due; null when it cannot be read here or has never been read (due now). */
+export async function feedDueAt(host: Host): Promise<number | null> {
+  if (!(await feedReadable(host))) return null;
+  return readDueAt(await readFeedState(host));
+}
+
+/** Run now: the feed due at once (its last read forgotten); false when it cannot be read here. */
+export async function runFeedNow(host: Host): Promise<boolean> {
+  if (!(await feedReadable(host))) return false;
+  const s = await readFeedState(host);
+  if (s.polledAt !== undefined) {
+    delete s.polledAt;
+    await writeState(host, s);
+  }
+  return true;
+}
+
+export interface FeedStep {
+  done: boolean;
+  progress: string;
+  continueInMs?: number;
+}
+
+/** One step of New releases. */
+export async function feedStep(host: Host, now = Date.now(), clock: () => number = Date.now, stashdb?: StashDB): Promise<FeedStep> {
+  const started = clock();
+  const s = await readFeedState(host);
+  const run = (s.run ??= emptyRun());
+  if (s.queue.length === 0 && (s.stashIds?.length ?? 0) === 0 && (s.polledAt === undefined || now - s.polledAt >= FEED_EVERY_MS - 60_000)) {
+    s.polledAt = now;
+    s.errors = [];
+    let answer: unknown = null;
+    try {
+      answer = await host.sources!.resolve(await withSkipped(host, { kind: "indexer_search", query: "", category: "adult" }));
+      await noteIndexerAnswer(host, answer);
+      if (noIndexerAnswered(answer)) {
+        s.errors.push(`Indexers: ${NO_INDEXER_ANSWERED}`);
+        s.polledAt = now - FEED_EVERY_MS + FEED_RETRY_MS;
+      }
+    } catch (caught) {
+      s.errors.push(`Indexers: ${errorMessage(caught)}`);
+    }
+    const seen = new Set(s.seen);
+    for (const c of answer ? candidatesOf(answer) : []) {
+      run.read++;
+      const key = releaseKey(c);
+      if (!key || !c.title || seen.has(key)) continue;
+      seen.add(key);
+      s.seen.push(key);
+      run.fresh++;
+      if (!sceneName(c.title, now)) continue;
+      run.named++;
+      if (s.queue.length < MAX_QUEUE) s.queue.push(c);
+    }
+    if (s.seen.length > MAX_SEEN) s.seen = s.seen.slice(-MAX_SEEN);
+    const hints = await pollHintCatalogues(host, now, new Set(s.hintSeen ?? []), s.tpbSkip ?? 0);
+    s.hintSeen = [...(s.hintSeen ?? []), ...hints.seen].slice(-MAX_HINT_SEEN);
+    s.tpbSkip = hints.tpbSkip;
+    s.errors.push(...hints.errors);
+    run.hints = (run.hints ?? 0) + hints.candidates.length + hints.stashIds.length;
+    for (const c of hints.candidates) {
+      if (!sceneName(c.title ?? "", now, Infinity)) continue;
+      run.named++;
+      if (s.queue.length < MAX_QUEUE) s.queue.push(c);
+    }
+    s.stashIds = [...(s.stashIds ?? []), ...hints.stashIds].slice(0, MAX_STASH_IDS);
+  }
+  const store = new ReleaseStore(host);
+  const apiKey = stashdb ? null : await readApiKey(host);
+  const db = stashdb ?? (apiKey ? stashdbFor(host, apiKey) : null);
+  const ids = new Map(Object.entries(s.performerIds ?? {}));
+  let looked = 0;
+  // Once Ether says the day's background checks are spent (or it cannot check), none is asked this call.
+  const checks = { spent: false };
+  while (db?.scenesOn && s.queue.length > 0 && looked < MAX_PER_CALL && clock() - started < CALL_BUDGET_MS) {
+    const c = s.queue.shift()!;
+    looked++;
+    const scene = await sceneOfRelease(db, c.title ?? "", now, HINT_LABELS.has(c.indexer ?? "") ? Infinity : MAX_AGE_DAYS, ids);
+    if (!scene) continue;
+    run.matched++;
+    const stored = await keep(host, store, scene, c, now, checks);
+    if (stored) run.stored++;
+    if (stored === "ready") run.ready++;
+  }
+  // StashDB ids TPB holds torrents for: ask it about each, as Play does, and keep what Matches.
+  const tpbBase = (s.stashIds?.length ?? 0) > 0 ? await tpbAddonBase(host, now) : null;
+  if ((s.stashIds?.length ?? 0) > 0 && !tpbBase) s.stashIds = [];
+  let filters: Awaited<ReturnType<typeof readFilters>> | undefined;
+  while (db && tpbBase && (s.stashIds?.length ?? 0) > 0 && looked < MAX_PER_CALL && clock() - started < CALL_BUDGET_MS) {
+    const id = s.stashIds!.shift()!;
+    looked++;
+    // Only a Scene with a tier-1 Release is skipped (play-tiers decision 16): one holding only
+    // never-checked NZBs or torrents nobody holds may gain one that starts at once.
+    if ((await store.get(id))?.releases.some(startsAtOnce)) continue;
+    const scene = await db.scene(id).catch(() => null);
+    // Only a Scene the library holds, before asking TPB about it.
+    if (!scene || scene.deleted || !keepScene(scene, (filters ??= await readFilters(host)))) continue;
+    const hint = await tpbHints(host, tpbBase, id, sceneFacts(scene));
+    if (hint.releases.length > 0) run.matched++;
+    for (const c of hint.releases) {
+      const stored = await keep(host, store, scene, c, now, checks);
+      if (stored) run.stored++;
+      if (stored === "ready") {
+        run.ready++;
+        break;
+      }
+    }
+  }
+  // Performer ids for the run (bounded): a name read twice costs one lookup.
+  s.performerIds = Object.fromEntries([...ids].slice(-500));
+  if (s.queue.length > 0 || (s.stashIds?.length ?? 0) > 0) {
+    await writeState(host, s);
+    return { done: false, progress: progressOf(run, s.queue.length + (s.stashIds?.length ?? 0)), continueInMs: 1000 };
+  }
+  s.last = { ...run, at: now };
+  delete s.run;
+  delete s.performerIds;
+  await writeState(host, s);
+  return endJobRun(host, "Recent releases", sentenceOf(run), progressOf(run, 0));
+}
+
+/**
+ * The Scene a release name Matches, found on StashDB without a search (steps 2 and 3 above): the
+ * Scenes of the name's date with the performer it starts with, kept when the name Matches by rule
+ * (f), the first it is not another Scene's of (`scenesItNames`). Null when the name is not a scene
+ * release's (`sceneName`, within `maxAgeDays`) or Matches none.
+ */
+export async function sceneOfRelease(db: Pick<StashDB, "performers" | "scenesOn">, title: string, now: number, maxAgeDays: number, ids: Map<string, string[]>): Promise<StashScene | null> {
+  const name = sceneName(title, now, maxAgeDays);
+  if (!name || !db.scenesOn) return null;
+  const performerIds = await performersNamed(db, leadNames(name.words), ids);
+  if (performerIds.length === 0) return null;
+  const scenes = await db.scenesOn(name.date, performerIds, SCENES_ON_A_DATE);
+  return scenesItNames(scenes.filter((sc) => !sc.deleted && releaseMatchesScene(sceneFacts(sc), title)), sceneFacts, title)[0] ?? null;
+}
+
+/** The ids of StashDB Performers named exactly so (name or alias, any case), remembered in `cache`. */
+export async function performersNamed(db: Pick<StashDB, "performers">, names: string[], cache: Map<string, string[]>): Promise<string[]> {
+  const out: string[] = [];
+  for (const name of names) {
+    const key = name.toLowerCase();
+    let found = cache.get(key);
+    if (!found) {
+      const { performers } = await db.performers({ name, page: 1, per_page: 10, sort: "NAME", direction: "ASC" });
+      found = performers.filter((p) => [p.name, ...(p.aliases ?? [])].some((n) => n.toLowerCase() === key)).map((p) => p.id);
+      cache.set(key, found);
+    }
+    out.push(...found);
+  }
+  return [...new Set(out)];
+}
+
+/**
+ * Store `c` for the Scene unless it already has something that plays now. Answers `"ready"` when
+ * it can start now (and the Scene is marked Available), `"kept"` when stored to be checked or
+ * downloaded at Play, or `null` when nothing was written.
+ */
+async function keep(host: Host, store: ReleaseStore, stashScene: StashScene, c: Candidate, now: number, checks: { spent: boolean }): Promise<"ready" | "kept" | null> {
+  // Only a Scene the library holds: the owner's filters (Performers' genders) decide, as at import.
+  const filters = await readFilters(host);
+  if (!keepScene(stashScene, filters)) return null;
+  const scene: KindItemInput = sceneToItem(stashScene, false, filters);
+  const before = await store.get(scene.id);
+  // A Scene with a tier-1 Release is left as it is (play-tiers decision 16).
+  if (before?.releases.some(startsAtOnce)) return null;
+  let putAside = before?.putAside ?? PutAside.none;
+  if (putAside.has(c, now)) return null;
+  let candidate: Candidate = { ...c };
+  if (candidate.infoHash) await markCached(host, [candidate]);
+  await checkDescriptors(host, [candidate], 1);
+  // A torrent nobody holds is kept for Ether to download, one known only by its descriptor too
+  // (play-tiers decision 26).
+  if (!playsNow(candidate) && !waitsForDownload(candidate)) return null;
+  // An NZB is checked now while the day's background checks last (Ether v0.3.19, #735), its running
+  // time read and held to the Scene's (#926) as the prepare job does; a bad one is put aside, and
+  // one Ether cannot check now waits for Play's check as before.
+  let nzbGood = false;
+  // One check, and one more per next file of a Pack (`applyVerdict`), `MAX_PACK_FILES_TRIED` in
+  // all: they come from the day's background allowance. A next file left unchecked waits for Play's.
+  for (let tried = 0; isUsenet(candidate) && !checks.spent && tried < MAX_PACK_FILES_TRIED; tried++) {
+    const result = await checkForScene(host, candidate, sceneSeconds(scene));
+    // The verdict on what the Scene would keep: the candidate beside its stored Releases.
+    const kept = { releases: [candidate, ...(before?.releases ?? []).filter((r) => !sameFile(r, candidate))], putAside };
+    const out = await applyVerdict(host, kept, candidate, result, { facts: factsFromItem(scene), sceneId: scene.id, now });
+    putAside = out.record.putAside;
+    if (result.outcome === "bad") {
+      // Incomplete: put aside, as every other check does (play-tiers decision 18), so no later
+      // search keeps it (`PutAside`'s table).
+      await store.update(scene.id, (latest) => ({ ...latest, putAside }));
+      return null;
+    }
+    if (result.outcome === "good" && result.wrongLength) {
+      // A trailer or another Scene: put aside, so no later read or search offers it. A Pack's file
+      // gives way to the Pack's next Matching file, checked in turn.
+      if (out.next) {
+        candidate = out.next;
+        continue;
+      }
+      await store.update(scene.id, (latest) => ({ ...latest, putAside }));
+      return null;
+    }
+    if (result.outcome === "good") {
+      candidate = out.record.releases[0]!;
+      nzbGood = true;
+    } else if (result.outcome === "limited" || result.outcome === "unavailable") checks.spent = true;
+    break;
+  }
+  // A cached torrent, or an NZB Ether found complete, starts now: the Scene is Available when the
+  // record kept it (play-tiers decision 30: five stored Releases that score higher can rank it out).
+  const starts = (debridTorrent(candidate) && playsNow(candidate)) || nzbGood;
+  const found = candidate;
+  const { available } = await writeReleases(host, scene.id, starts ? { cause: "feed", scene: { stash: stashScene, filters, shown: false }, onceStarting: true } : null, () =>
+    store.update(scene.id, (latest) => ({
+      ...latest,
+      putAside,
+      releases: rank([found, ...latest.releases.filter((r) => !sameFile(r, found))]).slice(0, MAX_RELEASES),
+      // As a search that found it now, so a Play uses it and does not search first.
+      checkedAt: now,
+      failed: undefined,
+    })),
+  );
+  return available === "yes" ? "ready" : "kept";
+}
+
+/** The Owner's sentence for a run: its counts that are not 0, or "Nothing new." */
+function sentenceOf(run: FeedRun): string {
+  return countsSentence([
+    [run.fresh, `${plural(run.fresh, "new Release", "new Releases")} read`],
+    [run.matched, `${plural(run.matched, "Matched to a Scene", "Matched to Scenes")}`],
+    [run.ready, `${plural(run.ready, "Scene", "Scenes")} ready to play`],
+  ]);
+}
+
+/** A run so far, in detail: a running job's line, and the finished run's line in the add-on's log. */
+function progressOf(run: FeedRun, left: number): string {
+  const hints = run.hints ? `, ${run.hints} from Hint providers` : "";
+  const head = `Read ${run.read} recent release${run.read === 1 ? "" : "s"}, ${run.fresh} new${hints}, ${run.named} named after a Scene's date`;
+  const tail = `; ${run.matched} matched a Scene, ${run.stored} stored for Play, ${run.ready} ready now`;
+  return `${head}${tail}${left > 0 ? `; ${left} left to match` : ""}.`;
+}

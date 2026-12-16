@@ -1,0 +1,856 @@
+{
+  "id": "community.fizzwhirl.stash-apps",
+  "name": "Adult scene apps (Stash)",
+  "version": "1.0.0",
+  "minEther": "0.4.1",
+  "description": "A StashDB Catalogue in Ether, served as a Stash server for StashFlow and Kodi. Plays Scenes through Ether's sources and from your own folders. Adults only (18+).",
+  "ether": {
+    "protocol": 1,
+    "kind": "content",
+    "capabilities": [
+      "catalog_provider",
+      "kind_resolver",
+      "frontend_adapter",
+      "ui",
+      "events"
+    ],
+    "summary": "Catalogue presented as a Stash server",
+    "author": {
+      "name": "FizzWhirl",
+      "url": "https://github.com/FizzWhirl"
+    },
+    "license": "MIT",
+    "repo": "https://github.com/FizzWhirl/ether-stash-plugin",
+    "runtime": {
+      "kind": "hosted",
+      "entry": "dist/plugin.js",
+      "limits": {
+        "memoryBytes": 268435456,
+        "deadline": "6h",
+        "unitBudget": 400000000000,
+        "fetchBytes": 16777216,
+        "poolSize": 4
+      }
+    },
+    "settings": {
+      "$ref": "settings.schema.json"
+    },
+    "schedule": [
+      {
+        "call": "/ether/schedule/work",
+        "every": "15m"
+      }
+    ],
+    "permissions": {
+      "network": [
+        "stashdb.org",
+        "tpb-adult-addon.click",
+        "ptube.ers.pw",
+        "asa.00696900.xyz"
+      ],
+      "secrets": [
+        "stashdbApiKey"
+      ],
+      "sources": "search+check",
+      "media": "probe",
+      "folders": "read",
+      "ai": "complete+search",
+      "storage": "durable"
+    },
+    "strings": {
+      "en": {
+        "jobWork": "Background work",
+        "jobRunNow": "Run now",
+        "statusClearWords": "Clear learned words",
+        "statusTitle": "Status",
+        "statusDescription": "The Catalogue, what is ready to play, and anything that needs you",
+        "statusAttentionPanel": "Needs attention",
+        "statusCataloguePanel": "Catalogue",
+        "statusPlayingPanel": "Playing",
+        "statusPlaybackPanel": "Playback",
+        "statusModelPanel": "Language model",
+        "statusStoragePanel": "Storage",
+        "statusWhat": "What",
+        "statusWorkPanel": "Background work",
+        "statusRunNow": "Run now",
+        "statusRunNowHeader": "Run now",
+        "statusNow": "Now",
+        "statusPrefix": "Kind of data",
+        "statusKeys": "Keys",
+        "statusSize": "Size",
+        "statusSyncNow": "Sync now",
+        "statusBuild": "Build the Catalogue",
+        "statusSetupPanel": "Set up",
+        "statusStep": "Step",
+        "statusCountNow": "Count Releases now",
+        "diagnosticsTitle": "Diagnostics",
+        "diagnosticsDescription": "Numbers for tracking down a problem",
+        "diagnosticsPreparedPanel": "Prepared ahead",
+        "localTitle": "Local library",
+        "localDescription": "Scans of your own folders, and what they found",
+        "localScanPanel": "Scans",
+        "localScanNow": "Scan now",
+        "localScenesPanel": "Local Scenes",
+        "localScenesEmpty": "None yet",
+        "localSceneTitle": "Title",
+        "localSceneDate": "Date",
+        "localSceneStudio": "Studio",
+        "localScenePerformers": "Performers",
+        "localSceneTags": "Tags",
+        "localSceneGuessed": "Guessed",
+        "localSceneId": "Id",
+        "localSceneEdit": "Edit",
+        "localEditClose": "Close",
+        "localEditPanel": "Edit details",
+        "localEditDetails": "Details",
+        "localEditDateHint": "For example 2024-03-15",
+        "localEditStudioHint": "Search the Catalogue",
+        "localEditNamesHint": "Search the Catalogue",
+        "localEditSubmit": "Save changes",
+        "localConfirmSubmit": "Confirm Guessed details",
+        "localHeldPanel": "Held-back scans",
+        "localConfirmLoss": "Confirm the loss",
+        "localMissingPanel": "Missing files",
+        "localRemoveMissing": "Remove Missing files now",
+        "localUnreadablePanel": "Unreadable videos",
+        "localIgnoredPanel": "Ignored files",
+        "localIgnoredPath": "File",
+        "localIgnoredSince": "Ignored",
+        "localIgnoredFile": "File path or Scene id",
+        "localIgnoredFileHint": "A file's path, in its folder or in full, or a Scene id",
+        "localRemoveSubmit": "Remove from the library",
+        "localRestoreSubmit": "Restore to the library",
+        "localMatchedPanel": "Matched to StashDB",
+        "localMatchedBy": "Matched by",
+        "localFoldsPanel": "Folds",
+        "localFoldFrom": "Local Scene",
+        "localFoldTo": "Now part of",
+        "localFoldAt": "Folded",
+        "localAboutPanel": "Your own files",
+        "localAboutWhat": "Videos from the folders you pick for this add-on in Ether.",
+        "localAboutRead": "They are only ever read, never changed.",
+        "localAboutPlay": "A video that matches a StashDB Scene plays from disk first.",
+        "localAboutWhere": "Pick them below this add-on's settings in Ether: Folders this plugin can read.",
+        "localAboutMissing": "Missing files wait until you pick a folder again, or until you remove them.",
+        "localFilePanel": "Remove or restore a file",
+        "localFileChange": "What to do",
+        "localFileSubmit": "Apply"
+      }
+    },
+    "contributes": {
+      "events": {
+        "subscribe": [
+          "plugin.folders.changed"
+        ]
+      },
+      "pages": [
+        {
+          "key": "status",
+          "label": "$t:statusTitle",
+          "route": "/ether/view/status"
+        },
+        {
+          "key": "local-library",
+          "label": "$t:localTitle",
+          "route": "/ether/view/local-library"
+        },
+        {
+          "key": "diagnostics",
+          "label": "$t:diagnosticsTitle",
+          "route": "/ether/view/diagnostics"
+        }
+      ],
+      "mediaKinds": [
+        {
+          "key": "scene",
+          "label": "Scene",
+          "library": {
+            "name": "Scenes",
+            "card": "landscape",
+            "tabs": [
+              {
+                "key": "recommended",
+                "label": "Recommended",
+                "kind": "recommended"
+              },
+              {
+                "key": "library",
+                "label": "Library",
+                "kind": "library"
+              },
+              {
+                "key": "studios",
+                "label": "Studios",
+                "kind": "collections",
+                "facet": "studio",
+                "order": "count",
+                "searchPlaceholder": "Search studios"
+              },
+              {
+                "key": "performers",
+                "label": "Performers",
+                "kind": "people",
+                "facet": "featured",
+                "order": "count",
+                "searchPlaceholder": "Search performers"
+              },
+              {
+                "key": "tags",
+                "label": "Tags",
+                "kind": "collections",
+                "facet": "tags",
+                "order": "count",
+                "searchPlaceholder": "Search tags"
+              }
+            ]
+          },
+          "levels": [
+            {
+              "key": "scene",
+              "label": "Scene",
+              "playable": true
+            }
+          ],
+          "fields": [
+            {
+              "key": "studio",
+              "type": "string",
+              "label": "Studio",
+              "indexed": true
+            },
+            {
+              "key": "performers",
+              "type": "people",
+              "label": "Performers",
+              "indexed": true
+            },
+            {
+              "key": "featured",
+              "type": "people",
+              "label": "Featured performers"
+            },
+            {
+              "key": "tags",
+              "type": "strings",
+              "label": "Tags",
+              "indexed": true
+            },
+            {
+              "key": "availability",
+              "type": "enum",
+              "label": "Available",
+              "indexed": true,
+              "enum": [
+                "yes",
+                "no"
+              ]
+            },
+            {
+              "key": "localFile",
+              "type": "enum",
+              "label": "Has a Local file",
+              "indexed": true,
+              "enum": [
+                "yes",
+                "no"
+              ]
+            },
+            {
+              "key": "localScene",
+              "type": "enum",
+              "label": "It is a Local Scene",
+              "indexed": true,
+              "enum": [
+                "yes",
+                "no"
+              ]
+            },
+            {
+              "key": "guessed",
+              "type": "strings",
+              "label": "Has Guessed details",
+              "indexed": true
+            },
+            {
+              "key": "duration",
+              "type": "int",
+              "label": "Internal: Length in seconds",
+              "indexed": true,
+              "rules": false
+            },
+            {
+              "key": "genders",
+              "type": "strings",
+              "label": "Performer gender",
+              "indexed": true
+            },
+            {
+              "key": "network",
+              "type": "string",
+              "label": "Network",
+              "indexed": true
+            },
+            {
+              "key": "stashId",
+              "type": "string",
+              "label": "Internal: StashDB id",
+              "indexed": true,
+              "rules": false
+            },
+            {
+              "key": "ages",
+              "type": "strings",
+              "label": "Ages in the Scene",
+              "indexed": true
+            },
+            {
+              "key": "hair",
+              "type": "strings",
+              "label": "Hair colour",
+              "indexed": true
+            },
+            {
+              "key": "eyes",
+              "type": "strings",
+              "label": "Eye colour",
+              "indexed": true
+            },
+            {
+              "key": "ethnicity",
+              "type": "strings",
+              "label": "Ethnicity",
+              "indexed": true
+            },
+            {
+              "key": "country",
+              "type": "strings",
+              "label": "Performer country",
+              "indexed": true
+            },
+            {
+              "key": "breasts",
+              "type": "strings",
+              "label": "Breasts",
+              "indexed": true
+            },
+            {
+              "key": "debuts",
+              "type": "enum",
+              "label": "Debut",
+              "indexed": true,
+              "enum": [
+                "yes",
+                "no"
+              ]
+            },
+            {
+              "key": "production",
+              "type": "date",
+              "label": "Production date",
+              "indexed": true
+            },
+            {
+              "key": "performerIds",
+              "type": "strings",
+              "label": "Internal: Performer ids",
+              "indexed": true,
+              "rules": false
+            },
+            {
+              "key": "performerCount",
+              "type": "int",
+              "label": "Number of performers",
+              "indexed": true
+            },
+            {
+              "key": "tagCount",
+              "type": "int",
+              "label": "Number of tags",
+              "indexed": true
+            },
+            {
+              "key": "youngestFemale",
+              "type": "int",
+              "label": "Youngest woman's age",
+              "indexed": true
+            },
+            {
+              "key": "oldestFemale",
+              "type": "int",
+              "label": "Oldest woman's age",
+              "indexed": true
+            },
+            {
+              "key": "youngestMale",
+              "type": "int",
+              "label": "Youngest man's age",
+              "indexed": true
+            },
+            {
+              "key": "oldestMale",
+              "type": "int",
+              "label": "Oldest man's age",
+              "indexed": true
+            },
+            {
+              "key": "youngestTransFemale",
+              "type": "int",
+              "label": "Youngest trans woman's age",
+              "indexed": true
+            },
+            {
+              "key": "oldestTransFemale",
+              "type": "int",
+              "label": "Oldest trans woman's age",
+              "indexed": true
+            },
+            {
+              "key": "youngestTransMale",
+              "type": "int",
+              "label": "Youngest trans man's age",
+              "indexed": true
+            },
+            {
+              "key": "oldestTransMale",
+              "type": "int",
+              "label": "Oldest trans man's age",
+              "indexed": true
+            },
+            {
+              "key": "youngestIntersex",
+              "type": "int",
+              "label": "Youngest intersex Performer's age",
+              "indexed": true
+            },
+            {
+              "key": "oldestIntersex",
+              "type": "int",
+              "label": "Oldest intersex Performer's age",
+              "indexed": true
+            },
+            {
+              "key": "youngestNonBinary",
+              "type": "int",
+              "label": "Youngest non-binary Performer's age",
+              "indexed": true
+            },
+            {
+              "key": "oldestNonBinary",
+              "type": "int",
+              "label": "Oldest non-binary Performer's age",
+              "indexed": true
+            },
+            {
+              "key": "unknownAgeGenders",
+              "type": "strings",
+              "label": "Genders with an unknown age",
+              "indexed": true
+            },
+            {
+              "key": "lengthMinutes",
+              "type": "int",
+              "label": "Length (minutes)",
+              "indexed": true
+            }
+          ],
+          "present": {
+            "adapterOnly": true
+          },
+          "browse": {
+            "sorts": [
+              "title",
+              "released",
+              "added",
+              "year",
+              "rating",
+              "index",
+              "field:performerCount",
+              "field:tagCount",
+              "field:youngestFemale",
+              "field:oldestFemale",
+              "field:youngestMale",
+              "field:oldestMale",
+              "field:youngestTransFemale",
+              "field:oldestTransFemale",
+              "field:youngestTransMale",
+              "field:oldestTransMale",
+              "field:youngestIntersex",
+              "field:oldestIntersex",
+              "field:youngestNonBinary",
+              "field:oldestNonBinary"
+            ],
+            "facets": [
+              "studio",
+              "performers",
+              "featured",
+              "tags",
+              "availability",
+              "localFile",
+              "localScene",
+              "guessed",
+              "year",
+              "ages",
+              "hair",
+              "ethnicity"
+            ],
+            "search": true,
+            "searchFields": [
+              "tags"
+            ]
+          },
+          "sync": {
+            "mode": "push",
+            "undo": "ids"
+          }
+        },
+        {
+          "key": "performer",
+          "label": "Performer",
+          "library": {
+            "name": "Performers",
+            "card": "poster",
+            "tabs": [
+              {
+                "key": "library",
+                "label": "Library",
+                "kind": "library"
+              }
+            ]
+          },
+          "levels": [
+            {
+              "key": "performer",
+              "label": "Performer",
+              "playable": true
+            }
+          ],
+          "present": {
+            "adapterOnly": true
+          },
+          "browse": {
+            "sorts": [
+              "title",
+              "released",
+              "year",
+              "rating",
+              "index"
+            ],
+            "facets": [
+              "gender",
+              "pCountry",
+              "pEthnicity",
+              "pHair",
+              "pEyes",
+              "heightCm",
+              "cup",
+              "pBreasts",
+              "careerStart",
+              "tattooed",
+              "pierced",
+              "birthYear",
+              "inLibrary"
+            ],
+            "search": true,
+            "searchFields": [
+              "aliases"
+            ]
+          },
+          "sync": {
+            "mode": "push"
+          },
+          "fields": [
+            {
+              "key": "pStashId",
+              "type": "string",
+              "label": "Internal: StashDB id",
+              "indexed": true,
+              "rules": false
+            },
+            {
+              "key": "gender",
+              "type": "string",
+              "label": "Gender",
+              "indexed": true
+            },
+            {
+              "key": "pCountry",
+              "type": "string",
+              "label": "Country",
+              "indexed": true
+            },
+            {
+              "key": "pEthnicity",
+              "type": "string",
+              "label": "Ethnicity",
+              "indexed": true
+            },
+            {
+              "key": "pHair",
+              "type": "string",
+              "label": "Hair colour",
+              "indexed": true
+            },
+            {
+              "key": "pEyes",
+              "type": "string",
+              "label": "Eye colour",
+              "indexed": true
+            },
+            {
+              "key": "heightCm",
+              "type": "int",
+              "label": "Height (cm)",
+              "indexed": true
+            },
+            {
+              "key": "cup",
+              "type": "string",
+              "label": "Cup size",
+              "indexed": true
+            },
+            {
+              "key": "band",
+              "type": "int",
+              "label": "Band size",
+              "indexed": true
+            },
+            {
+              "key": "waist",
+              "type": "int",
+              "label": "Waist",
+              "indexed": true
+            },
+            {
+              "key": "hip",
+              "type": "int",
+              "label": "Hips",
+              "indexed": true
+            },
+            {
+              "key": "pBreasts",
+              "type": "string",
+              "label": "Breasts",
+              "indexed": true
+            },
+            {
+              "key": "careerStart",
+              "type": "int",
+              "label": "Career start",
+              "indexed": true
+            },
+            {
+              "key": "careerEnd",
+              "type": "int",
+              "label": "Career end",
+              "indexed": true
+            },
+            {
+              "key": "birthYear",
+              "type": "int",
+              "label": "Born (year)",
+              "indexed": true
+            },
+            {
+              "key": "birthdate",
+              "type": "date",
+              "label": "Birth date",
+              "indexed": true
+            },
+            {
+              "key": "deathdate",
+              "type": "date",
+              "label": "Death date",
+              "indexed": true
+            },
+            {
+              "key": "tattooed",
+              "type": "enum",
+              "label": "Tattooed",
+              "indexed": true,
+              "enum": [
+                "yes",
+                "no"
+              ]
+            },
+            {
+              "key": "tattoos",
+              "type": "strings",
+              "label": "Tattoos",
+              "indexed": true
+            },
+            {
+              "key": "pierced",
+              "type": "enum",
+              "label": "Pierced",
+              "indexed": true,
+              "enum": [
+                "yes",
+                "no"
+              ]
+            },
+            {
+              "key": "piercings",
+              "type": "strings",
+              "label": "Piercings",
+              "indexed": true
+            },
+            {
+              "key": "aliases",
+              "type": "strings",
+              "label": "Aliases"
+            },
+            {
+              "key": "disambiguation",
+              "type": "string",
+              "label": "Disambiguation"
+            },
+            {
+              "key": "sceneCount",
+              "type": "int",
+              "label": "Scenes on StashDB",
+              "indexed": true
+            },
+            {
+              "key": "inLibrary",
+              "type": "enum",
+              "label": "Internal: In the library",
+              "indexed": true,
+              "enum": [
+                "yes",
+                "no"
+              ],
+              "rules": false
+            }
+          ]
+        }
+      ],
+      "frontendAdapters": [
+        {
+          "key": "stash",
+          "label": "Stash",
+          "protocolHint": "custom",
+          "pathPrefix": "/stash",
+          "auth": "ether_token",
+          "clients": [
+            "StashFlow",
+            "Kodi (Stash add-on)"
+          ],
+          "libraries": [
+            "scene",
+            "performer"
+          ],
+          "searchPaths": [
+            "/graphql"
+          ],
+          "icon": "assets/stash.png"
+        }
+      ],
+      "integrations": [
+        {
+          "key": "stashdb",
+          "role": "catalog",
+          "label": "StashDB",
+          "description": "The Scenes, Performers and Studios this add-on lists, from stashdb.org. A free account's API key is enough.",
+          "logo": "assets/stash.svg",
+          "mediaKinds": [
+            "scene"
+          ],
+          "requiredFields": [
+            "stashdbApiKey"
+          ],
+          "testRoute": "/ether/v1/setup/stashdb"
+        }
+      ],
+      "setup": {
+        "intro": "Set up the add-on in a few steps: connect StashDB, choose what to import, then connect StashFlow or Kodi. Have your StashDB API key ready. Steps marked optional can be skipped and finished later from the add-on's Status page.",
+        "closing": "That's everything for now. Ether is building your Catalogue in the background, newest Scenes first. They appear in StashFlow as it goes, and the whole build takes several hours. The add-on's Status page shows its progress and anything that needs attention.",
+        "steps": [
+          {
+            "key": "stashdb",
+            "title": "Connect to StashDB",
+            "body": "The add-on lists Scenes, Performers and Studios from StashDB. Make a free account at [stashdb.org](https://stashdb.org), copy the API key from your account page and paste it here. It is kept as a secret and sent only to StashDB.",
+            "fields": [
+              "stashdbApiKey"
+            ],
+            "fieldHelp": {
+              "stashdbApiKey": "The key on your StashDB account page. A free account's key is enough."
+            },
+            "test": "/ether/v1/setup/stashdb",
+            "testLabel": "Check the key",
+            "required": true
+          },
+          {
+            "key": "import",
+            "title": "Choose what to import",
+            "body": "Leave these as they are to import all of StashDB, about a million Scenes, or narrow them to what you watch. Changing them later means checking every Scene again, so it is worth choosing now. You can change them later in the add-on's settings.",
+            "fields": [
+              "genderFemale",
+              "genderMale",
+              "genderTransFemale",
+              "genderTransMale",
+              "genderIntersex",
+              "genderNonBinary",
+              "importFromYear",
+              "showUpcoming",
+              "excludeTags",
+              "excludeStudios",
+              "minMinutes",
+              "minAge",
+              "maxAge"
+            ],
+            "required": false,
+            "optional": true
+          },
+          {
+            "key": "build",
+            "title": "Build the Catalogue",
+            "body": "The build brings in the newest Scenes first, so you can browse within the first hour. A full build takes several hours and runs in the background: carry on with the next steps while it runs.",
+            "action": "/ether/action/setup-build",
+            "actionLabel": "Build the Catalogue",
+            "test": "/ether/v1/setup/build",
+            "waitFor": true,
+            "required": false
+          },
+          {
+            "key": "sources",
+            "title": "Set up sources",
+            "body": "To play a Scene, Ether needs an indexer that covers adult releases, and a debrid service or a Usenet provider to fetch them. Add them in Ether's Sources, then come back here. Without them you can browse Scenes but not play them.",
+            "link": "/sources/indexers",
+            "linkLabel": "Open Sources",
+            "test": "/ether/v1/setup/sources",
+            "waitFor": true,
+            "required": false
+          },
+          {
+            "key": "folders",
+            "title": "Add your own files",
+            "body": "If you already have files of Scenes, pick the folders that hold them. The add-on only reads them: it matches each file to its StashDB Scene and plays your copy first. Skip this step if you have none; you can pick folders later.",
+            "grant": "folders",
+            "required": false,
+            "optional": true
+          },
+          {
+            "key": "stashflow",
+            "title": "Connect an app",
+            "body": "Turn Stash on in Apps, once for everyone: apps reach the add-on through it. Create a sign-in and add a server in StashFlow: Server address as Stash URL, Bearer Token, Access token. Kodi: [Connecting Kodi](https://github.com/FizzWhirl/ether-stash-plugin/blob/main/docs/user-guide.md#connecting-kodi).",
+            "link": "/apps",
+            "linkLabel": "Open Apps",
+            "appToken": "stash",
+            "test": "/ether/v1/setup/connected",
+            "waitFor": true,
+            "required": false
+          },
+          {
+            "key": "play",
+            "title": "Play a Scene",
+            "body": "Open any Scene in StashFlow and press Play. A Scene's first play can take a little longer while Ether finds a good copy. Kodi does not report plays: skip this step there.",
+            "test": "/ether/v1/setup/play",
+            "waitFor": true,
+            "required": false
+          }
+        ]
+      }
+    },
+    "icon": "assets/stash.svg"
+  }
+}
