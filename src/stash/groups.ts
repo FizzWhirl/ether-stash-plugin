@@ -336,8 +336,6 @@ const statsCacheOf = instanceMemory(() => new Map<string, { at: number; stats: G
  */
 const keptFresh = (group: Group, at: number) => !group.criteria && Date.now() - at < STATS_TTL_MS;
 
-/** Forget the kept counts and favourites' lists (tests). */
-
 const isoDate = (seconds: number | undefined) => (seconds ? new Date(seconds * 1000).toISOString().slice(0, 10) : null);
 
 async function statsKey(ctx: GroupContext, group: Group): Promise<string> {

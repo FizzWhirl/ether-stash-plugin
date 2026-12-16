@@ -158,7 +158,7 @@ const STUDIOS_NAMED_MAX = 3;
 /**
  * The Scenes a dated read names through its Studio: the words just before its date (up to
  * `STUDIO_WORDS_MAX`, the tech words and a leading folder's words left out) that name a Studio by
- * name, alias or web address (`studioNamedBy`), its Scenes dated within two days, each a Match
+ * name, alias or web address (`studiosNamedBy`), its Scenes dated within two days, each a Match
  * under rule (f) and not another's of the same shoot (`scenesItNames`).
  *
  * Within two days of `date`, the day the read gives year first, and of no other reading of its

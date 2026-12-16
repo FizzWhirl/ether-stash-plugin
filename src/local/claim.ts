@@ -13,7 +13,7 @@
 //   4. Ignored: its contents are an Ignored file's (ticket 10);
 //   5. without StashDB nothing can be told unmatched: tried again next scan;
 //   6. moved: its contents are a Missing file's;
-//   7. copied: its contents are a present file's; identified as that one was;
+//   7. copied: its contents are a present file's; matched as that one was;
 //   8. identified: a Fingerprint match, else a name Match (unless a fingerprint settled it or the
 //      path held a Local Scene's file with the same contents), else a Local Scene.
 //
@@ -189,11 +189,11 @@ const moved: Step = async (ctx, file) => {
   return "taken";
 };
 
-/** 7. A present file's contents: a second Local file of its Scene, identified the way the original was. */
+/** 7. A present file's contents: a second Local file of its Scene, matched the way the original was. */
 const copied: Step = async (ctx, file) => {
   if (file.checked) return null;
   const original = (await twinsOf(ctx, file)).copied;
-  // Past the contents checks either way: only its identification is left.
+  // Past the contents checks either way: only its Fingerprint match or name Match is left.
   file.checked = true;
   if (!original) return null;
   const { run } = ctx;
@@ -213,7 +213,7 @@ const copied: Step = async (ctx, file) => {
   const known = await ctx.db!.scene(original.sceneId!).catch(() => null);
   if (!known || known.deleted) return null;
   second.matched = matchedScene(known);
-  // A Local Scene's file replaced in place by a copy of one a fingerprint identified folds it (decision 25).
+  // A Local Scene's file replaced in place by a copy of a Fingerprint match folds it (decision 25).
   const held = original.matchedBy === "fingerprint" ? localSceneFileAt(await ctx.store.get(file.root, file.path), contentKey(file)!) : null;
   if (held && !held.same) await ctx.fold(held.id, known);
   await ctx.record(second);

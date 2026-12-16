@@ -98,8 +98,6 @@ interface FoldRow {
 /** A row of `localScanCountRows`, shaped as the Status page's rows are. */
 export type LocalScanCountRow = Row;
 
-/** The Local Scene to edit, searched by title or id (`pickers.ts`): the editor's first step. */
-
 /** What the feature does and where folders are picked: the page is where the Owner meets "Your own files". */
 const ABOUT = ["$t:localAboutWhat", "$t:localAboutRead", "$t:localAboutPlay", "$t:localAboutWhere"] as const;
 /** Added while files are Missing and no folder is picked: a scan can then mark nothing. */
