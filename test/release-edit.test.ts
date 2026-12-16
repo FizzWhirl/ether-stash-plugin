@@ -81,6 +81,48 @@ describe("a release's edits", () => {
     assert.equal(releaseBody("\n- One.\n- Two.\n\n", "v0.4.1"), "- One.\n- Two.\n\nRequires Ether v0.4.1 or later.\n");
   });
 
+  // A release page draws every newline of its text as a line break (v1.0.0's notes broke
+  // mid-sentence), so the CHANGELOG's wrapped lines are joined.
+  it("joins the CHANGELOG's wrapped lines, keeping paragraphs, list items, headings and code", () => {
+    const notes = [
+      "The first public release. It turns Ether",
+      "into a Stash server.",
+      "",
+      "- **One:** a wrapped",
+      "  item.",
+      "- Two.",
+      "1. A numbered",
+      "   item.",
+      "### A heading",
+      "```",
+      "kept",
+      "  as is",
+      "```",
+      "A hard break  ",
+      "stays.",
+    ].join("\n");
+    assert.equal(
+      releaseBody(notes, "v0.4.1"),
+      [
+        "The first public release. It turns Ether into a Stash server.",
+        "",
+        "- **One:** a wrapped item.",
+        "- Two.",
+        "1. A numbered item.",
+        "### A heading",
+        "```",
+        "kept",
+        "  as is",
+        "```",
+        "A hard break  ",
+        "stays.",
+        "",
+        "Requires Ether v0.4.1 or later.",
+        "",
+      ].join("\n"),
+    );
+  });
+
   it("fits this repository's own manifest and CHANGELOG", () => {
     const manifest = readFileSync(new URL("../manifest.json", import.meta.url), "utf8");
     const changelog = readFileSync(new URL("../CHANGELOG.md", import.meta.url), "utf8");

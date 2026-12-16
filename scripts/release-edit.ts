@@ -66,7 +66,30 @@ export function setVersion(manifest: string, version: string): string {
 
 /** A release's text on GitHub: what changed, then the oldest Ether it installs on. */
 export function releaseBody(notes: string, etherPin: string): string {
-  return `${notes.trim()}\n\nRequires Ether ${etherPin} or later.\n`;
+  return `${unwrap(notes.trim())}\n\nRequires Ether ${etherPin} or later.\n`;
+}
+
+const BLOCK_START = /^\s*([-*+] |\d+[.)] |#|>|\||```)/;
+
+/**
+ * The CHANGELOG wraps its lines; a release page draws each newline as a line break. A line that
+ * continues the one before (neither blank nor the start of a block, the one before not ending in a
+ * hard break) is joined to it; code fences are left as they are.
+ */
+function unwrap(text: string): string {
+  const out: string[] = [];
+  let fenced = false;
+  for (const line of text.split("\n")) {
+    const fence = line.trimStart().startsWith("```");
+    const previous = out.at(-1);
+    const continues =
+      !fenced && !fence && previous !== undefined && previous.trim() !== "" && line.trim() !== "" &&
+      !BLOCK_START.test(line) && !previous.trimStart().startsWith("```") && !/( {2}|\\)$/.test(previous);
+    if (continues) out[out.length - 1] = `${previous} ${line.trim()}`;
+    else out.push(line);
+    if (fence) fenced = !fenced;
+  }
+  return out.join("\n");
 }
 
 /** Why this version cannot be released from this manifest and CHANGELOG, or nothing. */
