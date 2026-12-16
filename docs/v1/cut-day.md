@@ -159,11 +159,15 @@ gh run watch -R $P "$(gh run list -R $P --workflow ci.yml --limit 1 --json datab
 ### 6. Actions settings
 
 ```bash
-gh api -X PUT repos/$P/actions/permissions -F enabled=true -f allowed_actions=all -F sha_pinning_required=true
+gh api -X PUT repos/$P/actions/permissions -F enabled=false -f allowed_actions=all -F sha_pinning_required=false
 gh api -X PUT repos/$P/actions/permissions/workflow -f default_workflow_permissions=read -F can_approve_pull_request_reviews=true
 gh api -X PUT repos/$P/actions/permissions/fork-pr-contributor-approval -f approval_policy=all_external_contributors
 gh api repos/$P/actions/permissions; gh api repos/$P/actions/permissions/workflow
 ```
+
+`sha_pinning_required` stays off: GitHub's setting also refuses the actions another action calls by
+tag (StashFlow's `stash-test-server` calls `actions/cache@v6`), which stopped `compat` on 2026-12-16.
+`test/workflows.test.ts` keeps every action this repository names pinned to a full commit SHA.
 
 `can_approve_pull_request_reviews` is "Allow GitHub Actions to create and approve pull requests":
 without it the adoption pull requests (`compat`, `ether-watch`) cannot be opened.
