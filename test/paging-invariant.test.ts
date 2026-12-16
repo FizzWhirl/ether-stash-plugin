@@ -18,7 +18,6 @@ import assert from "node:assert/strict";
 import { after, before, describe, it } from "node:test";
 
 import type { KindItemInput } from "../src/host.ts";
-import { forgetCounts } from "../src/stash/counts.ts";
 import { answer } from "../src/stash/graphql.ts";
 import { walkFromForTest } from "../src/stash/paging.ts";
 import { matcher } from "../src/stash/browse-match.ts";
@@ -30,7 +29,6 @@ const PER_PAGE = 25;
 
 function coldInstance(h: { request(): import("../src/host.ts").Host }) {
   restartInstanceForTest(h.request());
-  forgetCounts();
 }
 
 type Lib = ReturnType<typeof costLibrary>;

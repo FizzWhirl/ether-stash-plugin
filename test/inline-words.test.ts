@@ -3,13 +3,13 @@
 // before and leaves the search to the learning job; nothing else ever asks.
 
 import assert from "node:assert/strict";
-import { beforeEach, describe, it } from "node:test";
+import { describe, it } from "node:test";
 
 import { ITEM_SHAPE, sceneToItem } from "../src/catalogue/item.ts";
 import { readState, STATE_KEY } from "../src/catalogue/job.ts";
 import type { KindBrowseQuery, KindItemInput } from "../src/host.ts";
 import { MODEL_CALLS_KEPT_PER_MINUTE, ModelLedger, SEARCH_CALLER, SEARCH_CALLS_KEPT_PER_MINUTE } from "../src/model-ledger.ts";
-import { countRecords, forgetCounts } from "../src/stash/counts.ts";
+import { countRecords } from "../src/stash/counts.ts";
 import { answer } from "../src/stash/graphql.ts";
 import type { StashScene } from "../src/stashdb/client.ts";
 import { FakeAI, questionOf, type Scripted } from "../src/testing/fake-ai.ts";
@@ -87,9 +87,6 @@ async function asking(script: Scripted[] = [stockings]) {
   return { ai, host: await library(ai) };
 }
 
-beforeEach(() => {
-  forgetCounts();
-});
 
 describe("a poor search asks the model at once", () => {
   it("answers this search with what the model said, stores it, and asks nothing the next time", async () => {

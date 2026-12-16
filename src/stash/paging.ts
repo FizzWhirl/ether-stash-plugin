@@ -1249,7 +1249,7 @@ async function randomPage(
   const batch = Math.min(MAX_BROWSE, Math.max(per, Math.ceil((per / share) * 1.25)));
   const found = new Map<string, Item>();
   let total: number | undefined;
-  const yearly = await readCounts(host.kv, ["year"]).catch(() => null);
+  const yearly = await readCounts(host, ["year"]).catch(() => null);
   const years = (yearly?.keys("year") ?? [])
     .map((y) => [Number(y), yearly!.of("year", y)] as [number, number])
     .filter(([y, c]) => Number.isInteger(y) && c > 0)

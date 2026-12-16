@@ -136,7 +136,7 @@ const push = (list: string[], names: Iterable<string>) => {
 export async function candidatesFor(host: Host, reader: LibraryReader, phrases: string[], extra: Partial<Candidates> = {}): Promise<Candidates> {
   const out: Candidates = { tags: [], performers: [], studios: [], hair: [], eyes: [], ethnicity: [], country: [] };
   for (const kind of Object.keys(out) as (keyof Candidates)[]) push(out[kind], extra[kind] ?? []);
-  const counts = await readCounts(host.kv, ["tags", "studio", "network", ...LOOK_FIELDS]).catch(() => null);
+  const counts = await readCounts(host, ["tags", "studio", "network", ...LOOK_FIELDS]).catch(() => null);
   const tagPool = counts?.keys("tags") ?? [];
   const studioPool = [...new Set([...(counts?.keys("studio") ?? []), ...(counts?.keys("network") ?? [])])];
   for (const p of phrases) {

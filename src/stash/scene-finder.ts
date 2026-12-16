@@ -65,10 +65,10 @@ export function sceneFinder(host: Host, viewer: FinderViewer, known: FinderKnown
     ...(viewer.favouritePerformers ? { favouritePerformers: viewer.favouritePerformers } : {}),
     ...(viewer.history ? { history: viewer.history } : {}),
     trending: async () => (await readTrending(host.kv)).ids,
-    tagNames: async () => (await readCounts(host.kv, ["tags"]))?.keys("tags") ?? [],
+    tagNames: async () => (await readCounts(host, ["tags"]))?.keys("tags") ?? [],
     performerIds: known.performerIds ?? (await catalogueHasPerformerIds(host)),
     featured,
-    isNetwork: async (name: string) => ((await readCounts(host.kv, ["network"]))?.of("network", name) ?? 0) > 0,
+    isNetwork: async (name: string) => ((await readCounts(host, ["network"]))?.of("network", name) ?? 0) > 0,
     ...Object.fromEntries(Object.entries(extra).filter(([, v]) => v !== undefined)),
   });
 
@@ -125,7 +125,7 @@ export function sceneFinder(host: Host, viewer: FinderViewer, known: FinderKnown
       const found = await findSearchedScenes(host, plan, filter.page ?? 1, filter.per_page ?? 25, {
         seed: randomSeed(filter.sort),
         // Lists Ether would count slowly are walked (`paging.ts`), told by the Scene counts.
-        counts: (q) => readCounts(host.kv, countedFieldsOf(q, featured)).catch(() => null),
+        counts: (q) => readCounts(host, countedFieldsOf(q, featured)).catch(() => null),
         featured,
         // Local Scenes the words as typed find come first (`title-search.ts`).
         localScenes: () => hasLocalScenes(host),

@@ -3,11 +3,11 @@
 // criteria, and the "trending" word and preset (`scenes.ts`).
 
 import assert from "node:assert/strict";
-import { beforeEach, describe, it } from "node:test";
+import { describe, it } from "node:test";
 
 import { ITEM_SHAPE, sceneToItem } from "../src/catalogue/item.ts";
 import { emptyState, STATE_KEY } from "../src/catalogue/job.ts";
-import { countLibrary, forgetCounts } from "../src/stash/counts.ts";
+import { countLibrary } from "../src/stash/counts.ts";
 import { TRENDING_KEY } from "../src/catalogue/trending.ts";
 import type { KindBrowseQuery, KindItemInput } from "../src/host.ts";
 import { answer } from "../src/stash/graphql.ts";
@@ -54,7 +54,7 @@ async function library(trending?: string[], shape = ITEM_SHAPE) {
   // The Performers screens list women, as the items were written.
   (host as unknown as { settings: unknown }).settings = { get: () => ({ listGenders: women.list }) };
   await host.kv.put(STATE_KEY, JSON.stringify({ ...emptyState(), itemShape: shape }));
-  await countLibrary(host.kv, items);
+  await countLibrary(host, items);
   const browses: KindBrowseQuery[] = [];
   (host as unknown as Record<string, unknown>).kinds = {
     ...host.kinds,
@@ -79,9 +79,6 @@ async function search(q: string, opts: { scene_filter?: Record<string, unknown>;
   return { r, query: browses.at(-1), read: browses.find((b) => b.sort && (b.allFacets || b.facets)), titles: (r.data?.findScenes?.scenes ?? []).map((s: { title: string }) => s.title) as string[] };
 }
 
-beforeEach(() => {
-  forgetCounts();
-});
 
 describe("ages in a search", () => {
   const ages = (q: string) => {

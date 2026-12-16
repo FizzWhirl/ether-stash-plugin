@@ -7,7 +7,6 @@ import { describe, it } from "node:test";
 
 import type { HostFetchRequest } from "../src/host.ts";
 import { handle } from "../src/plugin.ts";
-import { forgetCounts } from "../src/stash/counts.ts";
 import { STATUS_PAGE, type StatusPage } from "../src/status/page.ts";
 import { httpOf, MemoryHost } from "../src/testing/memory-host.ts";
 import { MIN, put } from "./status-helpers.ts";
@@ -24,7 +23,6 @@ interface World {
 
 /** An install with a key saved, StashDB and the Hint providers answering over the host's HTTP. */
 function install({ stashdb = "accepts", known = [], hintsDown = [], settings = {} }: World = {}): MemoryHost {
-  forgetCounts();
   const h = new MemoryHost();
   h.secrets.set("stashdbApiKey", "key");
   (h as unknown as { settings: unknown }).settings = { get: () => settings };

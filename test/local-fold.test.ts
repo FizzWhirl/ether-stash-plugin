@@ -182,7 +182,7 @@ describe("a Local Scene whose file StashDB now fingerprints", () => {
     const ctx = setup({ [FILE]: video(), [other]: own(0, "0cc175b9c0f1b6a831c399e269772661"), ...others });
     await scan(ctx, T);
     // Counted, so lists remember their pages; the other Local Scene hidden, so hiding stays on.
-    await countLibrary(ctx.host.kv, ctx.host.storedItems("scene"));
+    await countLibrary(ctx.host, ctx.host.storedItems("scene"));
     delete ctx.host.fakeFolders.tree[ROOT]![other];
     await scan(ctx, T + 60 * 60_000);
     const ids = async () => ((await gql(ctx, "FindScenes", { filter: { per_page: 100 } })).data!.findScenes.scenes as { id: string }[]).map((s) => s.id);

@@ -133,14 +133,14 @@ export function libraryReader(host: Host, given?: StashDB): LibraryReader {
   };
   const has = cachedHas(async (field, value) => {
     if (!(COUNTED_FIELDS as readonly string[]).includes(field)) return ask(field, value);
-    const counts = await readCounts(host.kv, [field]).catch(() => null);
+    const counts = await readCounts(host, [field]).catch(() => null);
     if (!counts) return true;
     if (counts.of(field, value) > 0) return true;
     return counts.coverage < SURE_COVERAGE ? ask(field, value) : false;
   }, Date.now, searchMemory(host).has);
   const size: LibrarySize = async (field, value) => {
     if (!(COUNTED_FIELDS as readonly string[]).includes(field)) return null;
-    const counts = await readCounts(host.kv, [field]).catch(() => null);
+    const counts = await readCounts(host, [field]).catch(() => null);
     return counts ? counts.of(field, value) : null;
   };
   return { lookup, has, size };
@@ -224,26 +224,28 @@ export async function stashdbOf(host: Host, given?: StashDB): Promise<StashDB> {
 }
 
 /** Names for StashDB ids, remembered per instance: they change only by a StashDB rename. */
-const nameCache = new Map<string, string>();
+const namesOf = instanceMemory(() => new Map<string, string>());
 const MAX_NAMES = 20_000;
 
-function remember(kind: Kind, id: string, name: string) {
-  if (nameCache.size >= MAX_NAMES) nameCache.delete(nameCache.keys().next().value!);
-  nameCache.set(`${kind}:${id}`, name);
+function remember(host: Host, kind: Kind, id: string, name: string) {
+  const names = namesOf(host);
+  if (names.size >= MAX_NAMES) names.delete(names.keys().next().value!);
+  names.set(`${kind}:${id}`, name);
 }
 
 /** Names by id, from what lists already showed, else StashDB in one request. */
 export function nameLookup(host: Host, given?: StashDB): NameLookup {
   return async (kind, ids) => {
-    const missing = ids.filter((id) => !nameCache.has(`${kind}:${id}`));
+    const names = namesOf(host);
+    const missing = ids.filter((id) => !names.has(`${kind}:${id}`));
     if (missing.length > 0) {
       const db = await stashdbOf(host, given);
       // `names` leaves unknown ids out, so ask one at a time to keep ids and names paired.
       const found = await Promise.all(missing.map(async (id) => [id, (await db.names(kind, [id]))[0]] as const));
-      for (const [id, name] of found) if (name) remember(kind, id, name);
+      for (const [id, name] of found) if (name) remember(host, kind, id, name);
     }
     return ids.flatMap((id) => {
-      const name = nameCache.get(`${kind}:${id}`);
+      const name = names.get(`${kind}:${id}`);
       return name ? [name] : [];
     });
   };
@@ -273,7 +275,7 @@ const EXACT_SCENES_ONE = WALK_FROM;
 async function counts(host: Host, kind: Kind, list: { name: string; scene_count?: number }[], scenesCap = EXACT_SCENES): Promise<{ n: (number | null)[]; sure: boolean[] }> {
   if (kind === "performer") return { n: list.map((p) => (typeof p.scene_count === "number" ? p.scene_count : null)), sure: list.map(() => true) };
   const field = FACET[kind];
-  const tally = await readCounts(host.kv, [field]).catch(() => null);
+  const tally = await readCounts(host, [field]).catch(() => null);
   if (!tally) return { n: list.map(() => null), sure: list.map(() => false) };
   if (tally.coverage >= 1) return { n: list.map((x) => tally.of(field, x.name)), sure: list.map(() => true) };
   const lib = await libraryOf(host, tally);
@@ -894,7 +896,7 @@ async function byScenes<T extends { name: string }>(
   named: (names: string[]) => Promise<(T | null)[]>,
 ): Promise<{ count: number; list: T[] } | null> {
   const field = FACET[kind];
-  const tally = await readCounts(host.kv, [field]).catch(() => null);
+  const tally = await readCounts(host, [field]).catch(() => null);
   if (!tally) return null;
   const q = filter.q?.trim().toLowerCase();
   const sign = filter.direction === "ASC" ? 1 : -1;
@@ -1194,7 +1196,7 @@ export async function findPerformers(host: Host, db: StashDB, filter: FindFilter
   const { count, list } = fromCatalogue
     ? await cataloguePage(host, fromCatalogue, Math.max(1, filter.page ?? 1), Math.max(1, Math.min(MAX_DIRECTORY_PAGE, (filter.per_page ?? 25) < 0 ? MAX_DIRECTORY_PAGE : filter.per_page || 25))).then((r) => ({ count: r.count, list: r.performers }))
     : await rows(host, "performer", filter, criteria, mine, (id) => db.performer(id), query);
-  for (const p of list) remember("performer", p.id, p.name);
+  for (const p of list) remember(host, "performer", p.id, p.name);
   // Performers with no Scene in the library: the catalogue's browse leaves them out itself; a
   // StashDB page (a Studio, a Tag, a co-star, a random order) leaves them out here, so it can come
   // back short. A Viewer's own starred or rated ones stay (`performer-presence.ts`).
@@ -1213,7 +1215,7 @@ export async function findStudios(host: Host, db: StashDB, filter: FindFilter, c
   const { count, list } = await rows(host, "studio", filter, criteria, mine, (id) => db.studio(id), (input) => db.studios(input).then((r) => ({ count: r.count, list: r.studios })), () =>
     byScenes(host, "studio", filter, (names) => db.studiosNamed(names)),
   );
-  for (const s of list) remember("studio", s.id, s.name);
+  for (const s of list) remember(host, "studio", s.id, s.name);
   const page = await counted(host, "studio", list, tests.keep);
   const logos = await chooseLogos(host, withRelatives(page.map(([s]) => s)));
   return { __typename: "FindStudiosResultType", count, studios: page.map(([s, n]) => toStashStudio(s, n, mine.starred.includes(s.id), mine.ratings?.[s.id] ?? null, logos)) };
@@ -1225,7 +1227,7 @@ export async function findTags(host: Host, db: StashDB, filter: FindFilter, crit
   const { count, list } = await rows(host, "tag", filter, criteria, mine, (id) => db.tag(id), (input) => db.tags(input).then((r) => ({ count: r.count, list: r.tags })), () =>
     byScenes(host, "tag", filter, (names) => db.tagsNamed(names)),
   );
-  for (const t of list) remember("tag", t.id, t.name);
+  for (const t of list) remember(host, "tag", t.id, t.name);
   const page = await counted(host, "tag", list, tests.keep, true);
   return { __typename: "FindTagsResultType", count, tags: page.map(([t, n]) => toStashTag(t, n, mine.starred.includes(t.id))) };
 }
@@ -1233,14 +1235,14 @@ export async function findTags(host: Host, db: StashDB, filter: FindFilter, crit
 export async function findPerformer(host: Host, db: StashDB, id: string, mine: Mine = NONE) {
   const p = await db.performer(id);
   if (!p) return null;
-  remember("performer", p.id, p.name);
+  remember(host, "performer", p.id, p.name);
   return toStashPerformer(p, await sceneCount(host, "performer", p), mine.starred.includes(p.id), mine.ratings?.[p.id] ?? null);
 }
 
 export async function findStudio(host: Host, db: StashDB, id: string, mine: Mine = NONE) {
   const s = await db.studio(id);
   if (!s) return null;
-  remember("studio", s.id, s.name);
+  remember(host, "studio", s.id, s.name);
   const logos = await chooseLogos(host, withRelatives([s]));
   return toStashStudio(s, await sceneCount(host, "studio", s), mine.starred.includes(s.id), mine.ratings?.[s.id] ?? null, logos);
 }
@@ -1249,7 +1251,7 @@ export async function findTag(host: Host, db: StashDB, id: string, mine: Mine = 
   // A Scene's Tag whose id was not known yet carries its name (`tag-ids.ts`).
   const t = UUID_ID.test(id) ? await db.tag(id) : ((await db.tagsNamed([id]).catch(() => [null]))[0] ?? null);
   if (!t) return null;
-  remember("tag", t.id, t.name);
+  remember(host, "tag", t.id, t.name);
   return toStashTag(t, await sceneCount(host, "tag", t), mine.starred.includes(t.id));
 }
 

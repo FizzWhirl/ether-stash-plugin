@@ -86,7 +86,7 @@ export async function testVerdict(host: Host, now = Date.now()): Promise<TestAns
     readSetup(host.kv),
     kvUsage(host.kv),
     readScanState(host),
-    readCounts(host.kv, ["availability"]).catch(() => null),
+    readCounts(host, ["availability"]).catch(() => null),
     readWorkFacts(host),
   ]);
   const progress = setupProgress({ keySaved: key !== null, record, building: state ? buildingNow(state) : null });

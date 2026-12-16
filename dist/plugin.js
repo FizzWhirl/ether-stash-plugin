@@ -17,6 +17,26 @@
       __defProp(target2, name, { get: all[name], enumerable: true });
   };
 
+  // src/instance-memory.ts
+  function instanceMemory(make) {
+    const slot = /* @__PURE__ */ Symbol();
+    return (host) => {
+      const at = instanceOf(host);
+      let memory = held.get(at);
+      if (!memory) held.set(at, memory = /* @__PURE__ */ new Map());
+      if (!memory.has(slot)) memory.set(slot, make());
+      return memory.get(slot);
+    };
+  }
+  var held, instanceOf;
+  var init_instance_memory = __esm({
+    "src/instance-memory.ts"() {
+      "use strict";
+      held = /* @__PURE__ */ new WeakMap();
+      instanceOf = (host) => host.kinds ?? host;
+    }
+  });
+
   // src/stash/counts.ts
   function parseSpan(v) {
     const m = /^(\d+)-(\d+)$/.exec(v);
@@ -53,13 +73,14 @@
       return {};
     }
   }
-  async function dropOrphanTally(kv) {
+  async function dropOrphanTally(host) {
+    const kv = host.kv;
     const meta = await readMeta(kv);
     if (!meta?.next || meta.next.recount) return false;
     for (const field of COUNTED_FIELDS) await kv.delete(fieldKey("next", field));
     delete meta.next;
     await kv.put(META_KEY, JSON.stringify(meta));
-    forgetCounts();
+    forgetCounts(host);
     return true;
   }
   async function startTally(kv, fromStart, expected, now) {
@@ -68,7 +89,8 @@
     meta.next = { scenes: 0, expected, fromStart, at: now, v: TALLY_VERSION };
     await kv.put(META_KEY, JSON.stringify(meta));
   }
-  async function flushTally(kv, gen, delta, expected, patch) {
+  async function flushTally(host, gen, delta, expected, patch) {
+    const kv = host.kv;
     if (delta.scenes === 0 && !patch) return true;
     const meta = await readMeta(kv);
     const target2 = meta?.[gen];
@@ -82,10 +104,11 @@
     if (expected !== void 0) target2.expected = expected;
     patch?.(target2);
     await kv.put(META_KEY, JSON.stringify(meta));
-    forgetCounts();
+    forgetCounts(host);
     return true;
   }
-  async function promoteTally(kv, written, now) {
+  async function promoteTally(host, written, now) {
+    const kv = host.kv;
     const meta = await readMeta(kv);
     const next = meta?.next;
     if (!meta || !next) return;
@@ -100,7 +123,7 @@
     meta.live = { scenes: next.scenes, expected: written, fromStart: next.fromStart, at: now, coverage, ...next.v ? { v: next.v } : {} };
     delete meta.next;
     await kv.put(META_KEY, JSON.stringify(meta));
-    forgetCounts();
+    forgetCounts(host);
   }
   function needsRecount(meta) {
     const live3 = meta?.live;
@@ -123,13 +146,14 @@
     const r = meta?.next?.recount;
     return r?.method === RECOUNT_METHOD && r.cursor !== "" ? r.cursor : null;
   }
-  async function flushRecounted(kv, delta) {
+  async function flushRecounted(host, delta) {
     if (delta.scenes === 0) return;
-    const meta = await readMeta(kv);
+    const meta = await readMeta(host.kv);
     if (meta?.next?.recount?.method !== RECOUNT_METHOD) return;
-    await flushTally(kv, "next", delta);
+    await flushTally(host, "next", delta);
   }
-  async function recountStep(kv, list, now, clock = Date.now, budgetMs = RECOUNT_BUDGET_MS) {
+  async function recountStep(host, list, now, clock = Date.now, budgetMs = RECOUNT_BUDGET_MS) {
+    const kv = host.kv;
     let meta = await readMeta(kv);
     if (!meta || !recountDue(meta, Date.parse(now))) return null;
     if (meta.next?.recount?.method !== RECOUNT_METHOD) {
@@ -159,7 +183,7 @@
       done = false;
     }
     let retryInMs = null;
-    const kept2 = await flushTally(kv, "next", delta, total, (next) => {
+    const kept2 = await flushTally(host, "next", delta, total, (next) => {
       const r = next.recount;
       if (!r) return;
       r.cursor = cursor;
@@ -178,13 +202,14 @@
     const after2 = await readMeta(kv);
     if (!kept2 || !after2?.next?.recount) return { counted: delta.scenes, total, done: false };
     const counted3 = after2.next.scenes;
-    if (done) await promoteTally(kv, counted3, now);
+    if (done) await promoteTally(host, counted3, now);
     return { counted: counted3, total, done, ...failure ? { error: failure, retryInMs } : {} };
   }
-  function forgetCounts() {
-    cache = null;
+  function forgetCounts(host) {
+    cacheOf(host).held = null;
   }
-  async function readCounts(kv, fields = COUNTED_FIELDS, clock = Date.now) {
+  async function readCounts(host, fields = COUNTED_FIELDS, clock = Date.now) {
+    const kv = host.kv;
     const raw = await Promise.resolve().then(() => kv.get(META_KEY)).catch(() => null);
     if (!raw) return null;
     let meta;
@@ -197,8 +222,9 @@
     if (!gen) return null;
     if (fields.includes("ages") && !fields.includes("agespan")) fields = [...fields, "agespan"];
     const now = clock();
-    if (!cache || cache.meta !== raw || now - cache.at > TTL_MS) cache = { at: now, meta: raw, fields: /* @__PURE__ */ new Map() };
-    const held2 = cache;
+    const cache = cacheOf(host);
+    if (!cache.held || cache.held.meta !== raw || now - cache.held.at > TTL_MS) cache.held = { at: now, meta: raw, fields: /* @__PURE__ */ new Map() };
+    const held2 = cache.held;
     for (const field of fields) {
       if (!held2.fields.has(field)) held2.fields.set(field, await readField(kv, gen, field));
     }
@@ -229,10 +255,11 @@
       keys: (field) => Object.keys(held2.fields.get(field) ?? {})
     };
   }
-  var COUNTED_FIELDS, LENGTH_STEP, LENGTH_MAX, TALLY_VERSION, LOOK_FIELDS, ageSpan, emptyTally, valuesOf, META_KEY, fieldKey, RECOUNT_METHOD, RECOUNT_TRIES, RECOUNT_RETRY_MS, RECOUNT_BATCH, RECOUNT_BUDGET_MS, TTL_MS, cache, SURE_COVERAGE;
+  var COUNTED_FIELDS, LENGTH_STEP, LENGTH_MAX, TALLY_VERSION, LOOK_FIELDS, ageSpan, emptyTally, valuesOf, META_KEY, fieldKey, RECOUNT_METHOD, RECOUNT_TRIES, RECOUNT_RETRY_MS, RECOUNT_BATCH, RECOUNT_BUDGET_MS, TTL_MS, cacheOf, SURE_COVERAGE;
   var init_counts = __esm({
     "src/stash/counts.ts"() {
       "use strict";
+      init_instance_memory();
       COUNTED_FIELDS = ["tags", "studio", "network", "availability", "hair", "eyes", "ethnicity", "country", "breasts", "debuts", "ages", "agespan", "year", "length"];
       LENGTH_STEP = 300;
       LENGTH_MAX = 6 * 3600;
@@ -262,7 +289,7 @@
       RECOUNT_BATCH = 1e3;
       RECOUNT_BUDGET_MS = 12e3;
       TTL_MS = 10 * 6e4;
-      cache = null;
+      cacheOf = instanceMemory(() => ({ held: null }));
       SURE_COVERAGE = 0.9;
     }
   });
@@ -1691,26 +1718,6 @@
     }
   });
 
-  // src/instance-memory.ts
-  function instanceMemory(make) {
-    const slot = /* @__PURE__ */ Symbol();
-    return (host) => {
-      const at = instanceOf(host);
-      let memory = held.get(at);
-      if (!memory) held.set(at, memory = /* @__PURE__ */ new Map());
-      if (!memory.has(slot)) memory.set(slot, make());
-      return memory.get(slot);
-    };
-  }
-  var held, instanceOf;
-  var init_instance_memory = __esm({
-    "src/instance-memory.ts"() {
-      "use strict";
-      held = /* @__PURE__ */ new WeakMap();
-      instanceOf = (host) => host.kinds ?? host;
-    }
-  });
-
   // src/stash/images.ts
   async function cachedImage(host, id, entry = id) {
     const blobs = blobsOf(host);
@@ -1750,8 +1757,8 @@
     const known = await cachedImage(host, svgId, entry);
     if (known?.[0]) return known;
     if (known?.[1] === REFUSED) return "none";
-    const cache2 = host.cache;
-    if (!cache2) return "none";
+    const cache = host.cache;
+    if (!cache) return "none";
     let response;
     try {
       response = await host.http.fetch({ url: `https://stashdb.org/images/${svgId}`, timeoutMs: IMAGE_TIMEOUT_MS });
@@ -1763,13 +1770,13 @@
     const data = response.bodyBase64 ? { bodyBase64: response.bodyBase64 } : { body: cleanSvg(response.body ?? "") };
     let svg;
     try {
-      svg = blobRef(await cache2.put(LIBRARY_KEY, `logo-${svgId}.svg`, data));
+      svg = blobRef(await cache.put(LIBRARY_KEY, `logo-${svgId}.svg`, data));
     } catch {
       return void 0;
     }
     if (!svg) return void 0;
     try {
-      const png = await cache2.rasterize.call(cache2, LIBRARY_KEY, `logo-${svgId}.png`, svg, { width: LOGO_WIDTH, format: "png" });
+      const png = await cache.rasterize.call(cache, LIBRARY_KEY, `logo-${svgId}.png`, svg, { width: LOGO_WIDTH, format: "png" });
       const cached = [png.blob, png.contentType || "image/png"];
       await rememberImage(host, svgId, cached, entry);
       return cached;
@@ -3543,11 +3550,11 @@
         }
         async read(key) {
           const span2 = await this.index.get(key).catch(() => null);
-          const cache2 = this.host.cache;
-          if (!span2?.b || !cache2) return null;
+          const cache = this.host.cache;
+          if (!span2?.b || !cache) return null;
           let record;
           try {
-            record = JSON.parse(asciiOf(toBytes(await cache2.open(span2.b))));
+            record = JSON.parse(asciiOf(toBytes(await cache.open(span2.b))));
             if (!Array.isArray(record.files) || !record.release) return null;
           } catch {
             return null;
@@ -3595,9 +3602,9 @@
         }
         /** The blob written, with room made near the quota; null when Ether refuses it (no permission, still full). */
         async save(key, text2) {
-          const cache2 = this.host.cache;
-          if (!cache2) return null;
-          const put = async () => blobRef(await cache2.put("", "pack.json", { body: text2 }, { durable: true })) ?? null;
+          const cache = this.host.cache;
+          if (!cache) return null;
+          const put = async () => blobRef(await cache.put("", "pack.json", { body: text2 }, { durable: true })) ?? null;
           try {
             await this.makeRoom(key, text2.length, false);
             return await put();
@@ -4403,12 +4410,12 @@
     const entry = `card:${digest2}`;
     const known = await cachedImage(host, group, entry);
     if (known?.[0]) return known;
-    const cache2 = host.cache;
-    if (!cache2) return void 0;
+    const cache = host.cache;
+    if (!cache) return void 0;
     try {
-      const ref = blobRef(await cache2.put(LIBRARY_KEY, `card-${digest2}.svg`, { body: svg }));
+      const ref = blobRef(await cache.put(LIBRARY_KEY, `card-${digest2}.svg`, { body: svg }));
       if (!ref) return void 0;
-      const png = await cache2.rasterize.call(cache2, LIBRARY_KEY, `card-${digest2}.png`, ref, { width: 640, format: "png" });
+      const png = await cache.rasterize.call(cache, LIBRARY_KEY, `card-${digest2}.png`, ref, { width: 640, format: "png" });
       const cached = [png.blob, png.contentType || "image/png"];
       await rememberImage(host, group, cached, entry);
       return cached;
@@ -7327,15 +7334,15 @@ Answer with the JSON object only.` }
     const scenes = await db.scenesOn(name.date, performerIds, SCENES_ON_A_DATE);
     return scenesItNames(scenes.filter((sc) => !sc.deleted && releaseMatchesScene(sceneFacts(sc), title)), sceneFacts, title)[0] ?? null;
   }
-  async function performersNamed(db, names3, cache2) {
+  async function performersNamed(db, names3, cache) {
     const out = [];
     for (const name of names3) {
       const key = name.toLowerCase();
-      let found = cache2.get(key);
+      let found = cache.get(key);
       if (!found) {
         const { performers } = await db.performers({ name, page: 1, per_page: 10, sort: "NAME", direction: "ASC" });
         found = performers.filter((p) => [p.name, ...p.aliases ?? []].some((n2) => n2.toLowerCase() === key)).map((p) => p.id);
-        cache2.set(key, found);
+        cache.set(key, found);
       }
       out.push(...found);
     }
@@ -7923,9 +7930,9 @@ Answer with the JSON object only.` }
     const words7 = meant ? wordsOf(meant.text) : wordsOf(q).filter((w) => !isQuiet(w) && !isModifier(w));
     return [...new Set(words7.map((w) => w.key).filter((k) => k !== "" && !isQuiet({ raw: k, key: k })))];
   }
-  function keep2(cache2, max, key, value, now) {
-    if (cache2.size >= max && !cache2.has(key)) cache2.delete(cache2.keys().next().value);
-    cache2.set(key, { value, at: now });
+  function keep2(cache, max, key, value, now) {
+    if (cache.size >= max && !cache.has(key)) cache.delete(cache.keys().next().value);
+    cache.set(key, { value, at: now });
   }
   function cachedLookup(ask2, clock = Date.now, shared, phraseCache = /* @__PURE__ */ new Map()) {
     return async (phrases) => {
@@ -8954,12 +8961,12 @@ Answer with the JSON object only.` }
   async function readSet(host, key) {
     const raw = await Promise.resolve(host.kv.get(key)).catch(() => null);
     if (!raw) return null;
-    const cache2 = cacheOf(host);
-    const kept2 = cache2.get(key);
+    const cache = cacheOf2(host);
+    const kept2 = cache.get(key);
     if (kept2 && kept2.raw === raw) return kept2.set;
     try {
       const set = new Set(JSON.parse(raw));
-      cache2.set(key, { raw, set });
+      cache.set(key, { raw, set });
       return set;
     } catch {
       return null;
@@ -9159,7 +9166,7 @@ Answer with the JSON object only.` }
       if (clock() - t0 >= budgetMs) return pause({ ...s, cursor, skip: 0 });
     }
   }
-  var SCENE_KIND, PRESENCE_FIELD, HIDDEN_KEY2, UNHIDE_KEY, PRESENT_KEY, PRESENT_NEXT_KEY, HIDDEN_NEXT_KEY, FULL_CHECK_DAYS, PRESENCE_BUDGET_MS, PRESENCE_PAGE, PRESENCE_WRITES_PER_CALL, PRESENCE_CHUNK, UNHIDE_PER_CALL, UNHIDE_MAX, cacheOf, readHidden, UNHIDE_TRIES, UNHIDE_TRIES_KEY, errorText, ranOutOfTime, marked;
+  var SCENE_KIND, PRESENCE_FIELD, HIDDEN_KEY2, UNHIDE_KEY, PRESENT_KEY, PRESENT_NEXT_KEY, HIDDEN_NEXT_KEY, FULL_CHECK_DAYS, PRESENCE_BUDGET_MS, PRESENCE_PAGE, PRESENCE_WRITES_PER_CALL, PRESENCE_CHUNK, UNHIDE_PER_CALL, UNHIDE_MAX, cacheOf2, readHidden, UNHIDE_TRIES, UNHIDE_TRIES_KEY, errorText, ranOutOfTime, marked;
   var init_performer_presence = __esm({
     "src/catalogue/performer-presence.ts"() {
       "use strict";
@@ -9179,7 +9186,7 @@ Answer with the JSON object only.` }
       PRESENCE_CHUNK = 10;
       UNHIDE_PER_CALL = 5;
       UNHIDE_MAX = 5e3;
-      cacheOf = instanceMemory(() => /* @__PURE__ */ new Map());
+      cacheOf2 = instanceMemory(() => /* @__PURE__ */ new Map());
       readHidden = (host) => readSet(host, HIDDEN_KEY2);
       UNHIDE_TRIES = 5;
       UNHIDE_TRIES_KEY = "performers/unhide-tries";
@@ -11346,7 +11353,7 @@ Answer with the JSON object only.` }
     const batch = Math.min(MAX_BROWSE2, Math.max(per, Math.ceil(per / share * 1.25)));
     const found = /* @__PURE__ */ new Map();
     let total;
-    const yearly = await readCounts(host.kv, ["year"]).catch(() => null);
+    const yearly = await readCounts(host, ["year"]).catch(() => null);
     const years = (yearly?.keys("year") ?? []).map((y) => [Number(y), yearly.of("year", y)]).filter(([y, c]) => Number.isInteger(y) && c > 0).sort((a, b) => a[0] - b[0]);
     for (let j = 0; j < MAX_JUMPS && found.size < limit; j++) {
       const at = jumpDate(bounds, years, random);
@@ -12338,7 +12345,7 @@ Answer with the JSON object only.` }
   async function candidatesFor(host, reader, phrases, extra = {}) {
     const out = { tags: [], performers: [], studios: [], hair: [], eyes: [], ethnicity: [], country: [] };
     for (const kind of Object.keys(out)) push(out[kind], extra[kind] ?? []);
-    const counts2 = await readCounts(host.kv, ["tags", "studio", "network", ...LOOK_FIELDS2]).catch(() => null);
+    const counts2 = await readCounts(host, ["tags", "studio", "network", ...LOOK_FIELDS2]).catch(() => null);
     const tagPool = counts2?.keys("tags") ?? [];
     const studioPool = [.../* @__PURE__ */ new Set([...counts2?.keys("studio") ?? [], ...counts2?.keys("network") ?? []])];
     for (const p of phrases) {
@@ -12574,14 +12581,14 @@ Answer with the JSON object only.` }
     };
     const has = cachedHas(async (field, value) => {
       if (!COUNTED_FIELDS.includes(field)) return ask2(field, value);
-      const counts2 = await readCounts(host.kv, [field]).catch(() => null);
+      const counts2 = await readCounts(host, [field]).catch(() => null);
       if (!counts2) return true;
       if (counts2.of(field, value) > 0) return true;
       return counts2.coverage < SURE_COVERAGE ? ask2(field, value) : false;
     }, Date.now, searchMemory(host).has);
     const size = async (field, value) => {
       if (!COUNTED_FIELDS.includes(field)) return null;
-      const counts2 = await readCounts(host.kv, [field]).catch(() => null);
+      const counts2 = await readCounts(host, [field]).catch(() => null);
       return counts2 ? counts2.of(field, value) : null;
     };
     return { lookup, has, size };
@@ -12630,20 +12637,22 @@ Answer with the JSON object only.` }
     if (!key) throw new Error("No StashDB API key is saved, so Performers, Studios and Tags cannot be listed.");
     return stashdbFor(host, key);
   }
-  function remember(kind, id, name) {
-    if (nameCache.size >= MAX_NAMES) nameCache.delete(nameCache.keys().next().value);
-    nameCache.set(`${kind}:${id}`, name);
+  function remember(host, kind, id, name) {
+    const names3 = namesOf2(host);
+    if (names3.size >= MAX_NAMES) names3.delete(names3.keys().next().value);
+    names3.set(`${kind}:${id}`, name);
   }
   function nameLookup(host, given) {
     return async (kind, ids) => {
-      const missing = ids.filter((id) => !nameCache.has(`${kind}:${id}`));
+      const names3 = namesOf2(host);
+      const missing = ids.filter((id) => !names3.has(`${kind}:${id}`));
       if (missing.length > 0) {
         const db = await stashdbOf(host, given);
         const found = await Promise.all(missing.map(async (id) => [id, (await db.names(kind, [id]))[0]]));
-        for (const [id, name] of found) if (name) remember(kind, id, name);
+        for (const [id, name] of found) if (name) remember(host, kind, id, name);
       }
       return ids.flatMap((id) => {
-        const name = nameCache.get(`${kind}:${id}`);
+        const name = names3.get(`${kind}:${id}`);
         return name ? [name] : [];
       });
     };
@@ -12651,7 +12660,7 @@ Answer with the JSON object only.` }
   async function counts(host, kind, list, scenesCap = EXACT_SCENES) {
     if (kind === "performer") return { n: list.map((p) => typeof p.scene_count === "number" ? p.scene_count : null), sure: list.map(() => true) };
     const field = FACET[kind];
-    const tally = await readCounts(host.kv, [field]).catch(() => null);
+    const tally = await readCounts(host, [field]).catch(() => null);
     if (!tally) return { n: list.map(() => null), sure: list.map(() => false) };
     if (tally.coverage >= 1) return { n: list.map((x) => tally.of(field, x.name)), sure: list.map(() => true) };
     const lib = await libraryOf(host, tally);
@@ -13043,7 +13052,7 @@ Answer with the JSON object only.` }
   }
   async function byScenes(host, kind, filter, named3) {
     const field = FACET[kind];
-    const tally = await readCounts(host.kv, [field]).catch(() => null);
+    const tally = await readCounts(host, [field]).catch(() => null);
     if (!tally) return null;
     const q = filter.q?.trim().toLowerCase();
     const sign = filter.direction === "ASC" ? 1 : -1;
@@ -13256,7 +13265,7 @@ Answer with the JSON object only.` }
     if (tests.none) return { __typename: "FindPerformersResultType", count: 0, performers: [] };
     const fromCatalogue2 = !favouritesOnly(criteria) && !isSet(criteria.rating100) && await performersReady(host).catch(() => false) ? catalogueQuery(filter, withoutMarkers(criteria), limited ? shown : []) : null;
     const { count: count2, list } = fromCatalogue2 ? await cataloguePage(host, fromCatalogue2, Math.max(1, filter.page ?? 1), Math.max(1, Math.min(MAX_DIRECTORY_PAGE, (filter.per_page ?? 25) < 0 ? MAX_DIRECTORY_PAGE : filter.per_page || 25))).then((r) => ({ count: r.count, list: r.performers })) : await rows(host, "performer", filter, criteria, mine, (id) => db.performer(id), query);
-    for (const p of list) remember("performer", p.id, p.name);
+    for (const p of list) remember(host, "performer", p.id, p.name);
     const own = favouritesOnly(criteria) || isSet(criteria.rating100);
     const hidden = fromCatalogue2 || own ? null : await readHidden(host).catch(() => null);
     const shownList = hidden ? list.filter((p) => !hidden.has(p.id)) : list;
@@ -13276,7 +13285,7 @@ Answer with the JSON object only.` }
       (input) => db.studios(input).then((r) => ({ count: r.count, list: r.studios })),
       () => byScenes(host, "studio", filter, (names3) => db.studiosNamed(names3))
     );
-    for (const s of list) remember("studio", s.id, s.name);
+    for (const s of list) remember(host, "studio", s.id, s.name);
     const page = await counted(host, "studio", list, tests.keep);
     const logos = await chooseLogos(host, withRelatives(page.map(([s]) => s)));
     return { __typename: "FindStudiosResultType", count: count2, studios: page.map(([s, n2]) => toStashStudio(s, n2, mine.starred.includes(s.id), mine.ratings?.[s.id] ?? null, logos)) };
@@ -13294,27 +13303,27 @@ Answer with the JSON object only.` }
       (input) => db.tags(input).then((r) => ({ count: r.count, list: r.tags })),
       () => byScenes(host, "tag", filter, (names3) => db.tagsNamed(names3))
     );
-    for (const t of list) remember("tag", t.id, t.name);
+    for (const t of list) remember(host, "tag", t.id, t.name);
     const page = await counted(host, "tag", list, tests.keep, true);
     return { __typename: "FindTagsResultType", count: count2, tags: page.map(([t, n2]) => toStashTag(t, n2, mine.starred.includes(t.id))) };
   }
   async function findPerformer(host, db, id, mine = NONE) {
     const p = await db.performer(id);
     if (!p) return null;
-    remember("performer", p.id, p.name);
+    remember(host, "performer", p.id, p.name);
     return toStashPerformer(p, await sceneCount(host, "performer", p), mine.starred.includes(p.id), mine.ratings?.[p.id] ?? null);
   }
   async function findStudio(host, db, id, mine = NONE) {
     const s = await db.studio(id);
     if (!s) return null;
-    remember("studio", s.id, s.name);
+    remember(host, "studio", s.id, s.name);
     const logos = await chooseLogos(host, withRelatives([s]));
     return toStashStudio(s, await sceneCount(host, "studio", s), mine.starred.includes(s.id), mine.ratings?.[s.id] ?? null, logos);
   }
   async function findTag(host, db, id, mine = NONE) {
     const t = UUID_ID.test(id) ? await db.tag(id) : (await db.tagsNamed([id]).catch(() => [null]))[0] ?? null;
     if (!t) return null;
-    remember("tag", t.id, t.name);
+    remember(host, "tag", t.id, t.name);
     return toStashTag(t, await sceneCount(host, "tag", t), mine.starred.includes(t.id));
   }
   async function stats(host, db) {
@@ -13345,7 +13354,7 @@ Answer with the JSON object only.` }
       total_play_duration: 0
     };
   }
-  var PHRASE_TIMEOUT_MS, READER_STATE_MS, readerHeld, searchMemory, PHRASE_PREFIX, PHRASE_BUCKETS, PHRASES_PER_BUCKET, SHARED_PHRASE_TTL_MS, phrasesId, nameCache, MAX_NAMES, FACET, EXACT_BUDGET_MS, EXACT_SCENES, EXACT_SCENES_ONE, svgOnly, NEW_LOGOS_PER_ANSWER, withRelatives, words5, BREASTS, mods, sceneLogosOf, SCENE_LOGO_TTL_MS, studioRef, MAX_DIRECTORY_PAGE, SORT_WORDS, NONE, ENUM, SIMPLE, DIRECTORY_LABELS, favouritesOnly, present, MAX_OWN_SEARCH, gcd, RANDOM_POOL, IGNORED_BY_STASHDB, LOCAL_SORTS, lower, modList, UUID_ID;
+  var PHRASE_TIMEOUT_MS, READER_STATE_MS, readerHeld, searchMemory, PHRASE_PREFIX, PHRASE_BUCKETS, PHRASES_PER_BUCKET, SHARED_PHRASE_TTL_MS, phrasesId, namesOf2, MAX_NAMES, FACET, EXACT_BUDGET_MS, EXACT_SCENES, EXACT_SCENES_ONE, svgOnly, NEW_LOGOS_PER_ANSWER, withRelatives, words5, BREASTS, mods, sceneLogosOf, SCENE_LOGO_TTL_MS, studioRef, MAX_DIRECTORY_PAGE, SORT_WORDS, NONE, ENUM, SIMPLE, DIRECTORY_LABELS, favouritesOnly, present, MAX_OWN_SEARCH, gcd, RANDOM_POOL, IGNORED_BY_STASHDB, LOCAL_SORTS, lower, modList, UUID_ID;
   var init_directory = __esm({
     "src/stash/directory.ts"() {
       "use strict";
@@ -13374,7 +13383,7 @@ Answer with the JSON object only.` }
       PHRASES_PER_BUCKET = 6;
       SHARED_PHRASE_TTL_MS = 36e5;
       phrasesId = (phrases) => phrases.map((p) => p.key).join("|");
-      nameCache = /* @__PURE__ */ new Map();
+      namesOf2 = instanceMemory(() => /* @__PURE__ */ new Map());
       MAX_NAMES = 2e4;
       FACET = { performer: "performers", studio: "studio", tag: "tags" };
       EXACT_BUDGET_MS = 700;
@@ -13920,10 +13929,10 @@ Answer with the JSON object only.` }
       ...viewer.favouritePerformers ? { favouritePerformers: viewer.favouritePerformers } : {},
       ...viewer.history ? { history: viewer.history } : {},
       trending: async () => (await readTrending(host.kv)).ids,
-      tagNames: async () => (await readCounts(host.kv, ["tags"]))?.keys("tags") ?? [],
+      tagNames: async () => (await readCounts(host, ["tags"]))?.keys("tags") ?? [],
       performerIds: known.performerIds ?? await catalogueHasPerformerIds(host),
       featured,
-      isNetwork: async (name) => ((await readCounts(host.kv, ["network"]))?.of("network", name) ?? 0) > 0,
+      isNetwork: async (name) => ((await readCounts(host, ["network"]))?.of("network", name) ?? 0) > 0,
       ...Object.fromEntries(Object.entries(extra).filter(([, v]) => v !== void 0))
     });
     return {
@@ -13975,7 +13984,7 @@ Answer with the JSON object only.` }
         const found = await findSearchedScenes(host, plan, filter.page ?? 1, filter.per_page ?? 25, {
           seed: randomSeed(filter.sort),
           // Lists Ether would count slowly are walked (`paging.ts`), told by the Scene counts.
-          counts: (q) => readCounts(host.kv, countedFieldsOf(q, featured)).catch(() => null),
+          counts: (q) => readCounts(host, countedFieldsOf(q, featured)).catch(() => null),
           featured,
           // Local Scenes the words as typed find come first (`title-search.ts`).
           localScenes: () => hasLocalScenes(host),
@@ -14440,7 +14449,7 @@ Answer with the JSON object only.` }
     const filters = await readFilters(host);
     const showUpcoming = await readShowUpcoming(host);
     const setting = await readImportLimit(host);
-    if (!state.run) await dropOrphanTally(host.kv).catch(() => false);
+    if (!state.run) await dropOrphanTally(host).catch(() => false);
     const countsMeta = await readMeta(host.kv).catch(() => null);
     const counted3 = Boolean(countsMeta?.live || countsMeta?.next);
     if (!state.run && recountDue(countsMeta, Date.parse(now()))) {
@@ -14448,7 +14457,7 @@ Answer with the JSON object only.` }
       if (due.kind === "sync" && !due.full) {
         const kinds = host.kinds;
         const list = async (cursor2, limit2) => kinds.items(KIND, cursor2, limit2);
-        const recount = await recountStep(host.kv, list, now()).catch((caught) => ({ counted: 0, total: null, done: false, error: String(caught), retryInMs: null }));
+        const recount = await recountStep(host, list, now()).catch((caught) => ({ counted: 0, total: null, done: false, error: String(caught), retryInMs: null }));
         if (recount) return { progress: recountProgress(recount), continueInMs: REQUEST_GAP_MS };
       }
     }
@@ -14579,14 +14588,14 @@ Answer with the JSON object only.` }
       tallyItems(items, tally.delta);
       tally.calls++;
       if (tally.calls >= TALLY_FLUSH_CALLS || walkEnds) {
-        await flushTally(host.kv, tally.gen, tally.delta, tally.gen === "next" ? expected : void 0);
+        await flushTally(host, tally.gen, tally.delta, tally.gen === "next" ? expected : void 0);
         tally.delta = emptyTally();
-        if (tally.behind) await flushRecounted(host.kv, tally.behind);
+        if (tally.behind) await flushRecounted(host, tally.behind);
         delete tally.behind;
         tally.calls = 0;
       }
       if (walkingAll && walkEnds) {
-        await promoteTally(host.kv, run.counts.upserted, now);
+        await promoteTally(host, run.counts.upserted, now);
         delete run.tally;
       }
     } catch {
@@ -20607,7 +20616,7 @@ ${phrase}`);
       prewarmPerDay(host),
       kvUsage(kv),
       readScanState(host),
-      readCounts(kv, ["availability"]).catch(() => null),
+      readCounts(host, ["availability"]).catch(() => null),
       readSetup(kv),
       readWorkFacts(host)
     ]);
@@ -21365,7 +21374,7 @@ ${phrase}`);
       readSetup(host.kv),
       kvUsage(host.kv),
       readScanState(host),
-      readCounts(host.kv, ["availability"]).catch(() => null),
+      readCounts(host, ["availability"]).catch(() => null),
       readWorkFacts(host)
     ]);
     const progress = setupProgress({ keySaved: key !== null, record, building: state ? buildingNow(state) : null });

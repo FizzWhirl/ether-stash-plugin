@@ -2,7 +2,7 @@
 // Studios and Tags by longest match against StashDB, as Ether facets, the rest as text.
 
 import assert from "node:assert/strict";
-import { beforeEach, describe, it } from "node:test";
+import { describe, it } from "node:test";
 
 import { sceneToItem } from "../src/catalogue/item.ts";
 import type { KindBrowseQuery, KindItemInput } from "../src/host.ts";
@@ -11,7 +11,7 @@ import { fold, phrasesOf, understand, wordsOf, yearRange, type PhraseAnswer } fr
 import type { StashScene } from "../src/stashdb/client.ts";
 import { FakeStashDB, T0 } from "../src/testing/fake-stashdb.ts";
 import { facetFilter, MemoryHost, textKept } from "../src/testing/memory-host.ts";
-import { countRecords, forgetCounts } from "../src/stash/counts.ts";
+import { countRecords } from "../src/stash/counts.ts";
 
 let n = 0;
 function scene(title: string, performers: string[], tags: string[], studio: string | null, parent: string | null = null, date: string | null = null): StashScene {
@@ -87,9 +87,6 @@ async function search(q: string, opts: { db?: FakeStashDB; scene_filter?: Record
   return { query: browses.at(-1)!, titles: list.scenes.map((s) => s.title).sort(), browses, db };
 }
 
-beforeEach(() => {
-  forgetCounts();
-});
 
 describe("searching Scenes by name", () => {
   it("reads `Riley Reid lesbian threesome` as Riley Reid AND a Lesbian Tag AND a Threesome Tag", async () => {

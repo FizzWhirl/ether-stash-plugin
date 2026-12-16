@@ -22,7 +22,6 @@ import { after, before, describe, it } from "node:test";
 
 import type { KindItemInput } from "../src/host.ts";
 import { answer } from "../src/stash/graphql.ts";
-import { forgetCounts } from "../src/stash/counts.ts";
 import { walkFromForTest } from "../src/stash/paging.ts";
 import { matcher } from "../src/stash/browse-match.ts";
 import { fold, trimAnswer, type PhraseAnswer } from "../src/stash/understand.ts";
@@ -37,7 +36,6 @@ let h: Cost;
 /** A new instance: nothing in memory; KV (shared by every instance) as it is. */
 function otherInstance() {
   restartInstanceForTest(h.request());
-  forgetCounts();
 }
 
 async function search(q: string, page = 1) {

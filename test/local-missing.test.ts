@@ -235,7 +235,7 @@ describe("StashFlow's lists while some Local Scene stays hidden (ticket 27)", ()
   async function withOneHidden() {
     const ctx = setup({ [OWN]: video(1260, { md5: OWN_MD5 }), ...others(20) });
     await scan(ctx);
-    await countLibrary(ctx.host.kv, ctx.host.storedItems("scene"));
+    await countLibrary(ctx.host, ctx.host.storedItems("scene"));
     delete ctx.tree[STAYS_GONE];
     await scan(ctx, T0 + HOUR);
     return ctx;

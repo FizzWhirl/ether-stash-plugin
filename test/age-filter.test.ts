@@ -9,7 +9,7 @@ import { beforeEach, describe, it } from "node:test";
 import { ITEM_SHAPE, sceneToItem } from "../src/catalogue/item.ts";
 import { emptyState, STATE_KEY } from "../src/catalogue/job.ts";
 import type { EtherBrowseQuery, KindBrowseQuery, KindItemInput } from "../src/host.ts";
-import { countLibrary, forgetCounts } from "../src/stash/counts.ts";
+import { countLibrary } from "../src/stash/counts.ts";
 import { answer } from "../src/stash/graphql.ts";
 import { walkFromForTest } from "../src/stash/paging.ts";
 import { forEther, matcher, queryMatches } from "../src/stash/browse-match.ts";
@@ -56,7 +56,7 @@ async function library(list: string[], scenes: StashScene[] = SCENES) {
   const host = new MemoryHost();
   (host as unknown as { settings: unknown }).settings = { get: () => ({ listGenders: list }) };
   await host.kv.put(STATE_KEY, JSON.stringify({ ...emptyState(), itemShape: ITEM_SHAPE }));
-  await countLibrary(host.kv, items);
+  await countLibrary(host, items);
   const ether = etherBrowse(items);
   (host as unknown as Record<string, unknown>).kinds = { ...host.kinds, browse: ether.browse };
   const db = new FakeStashDB();
@@ -73,7 +73,6 @@ async function library(list: string[], scenes: StashScene[] = SCENES) {
 const age = (modifier: string, value = 0, value2?: number) => ({ performer_age: { modifier, value, ...(value2 === undefined ? {} : { value2 }) } });
 
 beforeEach(() => {
-  forgetCounts();
   walkFromForTest(undefined);
 });
 

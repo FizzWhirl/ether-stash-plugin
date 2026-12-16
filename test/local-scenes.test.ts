@@ -5,13 +5,13 @@
 
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { beforeEach, describe, it } from "node:test";
+import { describe, it } from "node:test";
 
 import { sceneToItem } from "../src/catalogue/item.ts";
 import { API_KEY_SECRET, catalogueStep } from "../src/catalogue/job.ts";
 import type { KindBrowseQuery, KindItemInput } from "../src/host.ts";
 import { localScanStep } from "../src/local/scan.ts";
-import { countLibrary, forgetCounts } from "../src/stash/counts.ts";
+import { countLibrary } from "../src/stash/counts.ts";
 import { resolve } from "../src/playback/resolve.ts";
 import { UNMATCHED_GROUP } from "../src/stash/groups.ts";
 import { answer } from "../src/stash/graphql.ts";
@@ -95,9 +95,6 @@ function gql(ctx: ReturnType<typeof setup>, op: string, variables: Record<string
 }
 const ids = (r: Reply) => (r.data!.findScenes.scenes as { id: string }[]).map((s) => s.id);
 
-beforeEach(() => {
-  forgetCounts();
-});
 
 describe("an unmatched video", () => {
   it("becomes one Local Scene, titled from its file name, with no Studio", async () => {
@@ -320,7 +317,7 @@ describe("searching by title", () => {
     ctx.db.scenes.push(shore);
     const items = ctx.db.scenes.map((s) => sceneToItem(s, false));
     await ctx.host.kinds.upsert("scene", items);
-    await countLibrary(ctx.host.kv, items);
+    await countLibrary(ctx.host, items);
     return ctx;
   }
   const search = async (ctx: ReturnType<typeof setup>, q: string) => {

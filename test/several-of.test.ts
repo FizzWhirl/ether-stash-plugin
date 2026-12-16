@@ -4,12 +4,12 @@
 // the same day.
 
 import assert from "node:assert/strict";
-import { beforeEach, describe, it } from "node:test";
+import { describe, it } from "node:test";
 
 import { sceneToItem } from "../src/catalogue/item.ts";
 import { TRENDING_KEY } from "../src/catalogue/trending.ts";
 import { PREPARED_KEY } from "../src/playback/prepared.ts";
-import { countRecords, forgetCounts } from "../src/stash/counts.ts";
+import { countRecords } from "../src/stash/counts.ts";
 import { answer } from "../src/stash/graphql.ts";
 import { forEther } from "../src/stash/browse-match.ts";
 import { sceneQuery } from "../src/stash/scenes.ts";
@@ -71,9 +71,6 @@ describe("Galleries", () => {
 });
 
 describe("Groups left out, in none or in any", () => {
-  beforeEach(() => {
-    forgetCounts();
-  });
   async function setUp() {
     const scenes: StashScene[] = Array.from({ length: 12 }, (_, n) => FakeStashDB.scene(n, Date.UTC(2026, 0, 1)));
     const items = scenes.map((s, n) => sceneToItem(s, n % 2 === 0));

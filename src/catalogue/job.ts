@@ -731,7 +731,7 @@ export async function catalogueStep(given: Host, options: JobOptions = {}): Prom
   const filters = await readFilters(host);
   const showUpcoming = await readShowUpcoming(host);
   const setting = await readImportLimit(host);
-  if (!state.run) await dropOrphanTally(host.kv).catch(() => false);
+  if (!state.run) await dropOrphanTally(host).catch(() => false);
   const countsMeta = await readMeta(host.kv).catch(() => null);
   const counted = Boolean(countsMeta?.live || countsMeta?.next);
   // Between runs, a Scene-count tally that is only an estimate is counted again from the plugin's
@@ -743,7 +743,7 @@ export async function catalogueStep(given: Host, options: JobOptions = {}): Prom
     if (due.kind === "sync" && !due.full) {
       const kinds = host.kinds!;
       const list = async (cursor: string, limit: number) => kinds.items(KIND, cursor, limit);
-      const recount = await recountStep(host.kv, list, now()).catch((caught) => ({ counted: 0, total: null, done: false, error: String(caught), retryInMs: null }));
+      const recount = await recountStep(host, list, now()).catch((caught) => ({ counted: 0, total: null, done: false, error: String(caught), retryInMs: null }));
       if (recount) return { progress: recountProgress(recount), continueInMs: REQUEST_GAP_MS };
     }
   }
@@ -925,14 +925,14 @@ async function countScenes(
     tallyItems(items, tally.delta);
     tally.calls++;
     if (tally.calls >= TALLY_FLUSH_CALLS || walkEnds) {
-      await flushTally(host.kv, tally.gen, tally.delta, tally.gen === "next" ? expected : undefined);
+      await flushTally(host, tally.gen, tally.delta, tally.gen === "next" ? expected : undefined);
       tally.delta = emptyTally();
-      if (tally.behind) await flushRecounted(host.kv, tally.behind);
+      if (tally.behind) await flushRecounted(host, tally.behind);
       delete tally.behind;
       tally.calls = 0;
     }
     if (walkingAll && walkEnds) {
-      await promoteTally(host.kv, run.counts.upserted, now);
+      await promoteTally(host, run.counts.upserted, now);
       delete run.tally;
     }
   } catch {

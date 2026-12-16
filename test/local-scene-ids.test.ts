@@ -3,13 +3,13 @@
 // before (their own suites).
 
 import assert from "node:assert/strict";
-import { beforeEach, describe, it } from "node:test";
+import { describe, it } from "node:test";
 
 import { ITEM_SHAPE, sceneToItem } from "../src/catalogue/item.ts";
 import { emptyState, STATE_KEY } from "../src/catalogue/job.ts";
 import { isLocalSceneId, localSceneId } from "../src/catalogue/scene-id.ts";
 import type { KindBrowseQuery, KindItemInput } from "../src/host.ts";
-import { countLibrary, forgetCounts } from "../src/stash/counts.ts";
+import { countLibrary } from "../src/stash/counts.ts";
 import { answer } from "../src/stash/graphql.ts";
 import { stashRoute } from "../src/stash/routes.ts";
 import type { StashScene } from "../src/stashdb/client.ts";
@@ -49,7 +49,7 @@ const values = (item: KindItemInput, field: string): string[] => {
 async function library() {
   const host = new MemoryHost();
   await host.kv.put(STATE_KEY, JSON.stringify({ ...emptyState(), itemShape: ITEM_SHAPE }));
-  await countLibrary(host.kv, items);
+  await countLibrary(host, items);
   const h = host as unknown as Record<string, unknown>;
   h.kinds = {
     ...host.kinds,
@@ -79,9 +79,6 @@ const gql = (host: MemoryHost, op: string, variables: Record<string, unknown> = 
   answer(host, { operationName: op, ...(query ? { query } : {}), variables }, { stashdb: db, viewer, names: async () => [] }) as Promise<Reply>;
 const ids = (r: Reply) => (r.data!.findScenes.scenes as { id: string }[]).map((s) => s.id);
 
-beforeEach(() => {
-  forgetCounts();
-});
 
 describe("a Local Scene id", () => {
   it("is minted from the file's MD5, fits Ether's item ids, and can never be a StashDB UUID", () => {

@@ -4,13 +4,13 @@
 // answer is checked against the library; an Ether without `ai` behaves exactly as before.
 
 import assert from "node:assert/strict";
-import { beforeEach, describe, it, before, after, mock } from "node:test";
+import { describe, it, before, after, mock } from "node:test";
 
 import { ITEM_SHAPE, sceneToItem } from "../src/catalogue/item.ts";
 import { readState, STATE_KEY } from "../src/catalogue/job.ts";
 import type { KindBrowseQuery, KindItemInput } from "../src/host.ts";
 import { handle } from "../src/plugin.ts";
-import { countRecords, forgetCounts } from "../src/stash/counts.ts";
+import { countRecords } from "../src/stash/counts.ts";
 import { answer } from "../src/stash/graphql.ts";
 import type { StashScene } from "../src/stashdb/client.ts";
 import { FakeAI, questionOf, type Scripted } from "../src/testing/fake-ai.ts";
@@ -85,9 +85,6 @@ async function search(host: MemoryHost, q: string, db = stashdb()) {
   return (r.data!.findScenes.scenes as { title: string }[]).map((s) => s.title).sort();
 }
 
-beforeEach(() => {
-  forgetCounts();
-});
 
 describe("recording searches the rules left words in", () => {
   it("records a poor search's leftover words, folded, counted and without the viewer, when the search may not ask", async () => {
