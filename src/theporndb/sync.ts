@@ -17,7 +17,9 @@
 //   each wanted history's newest page (25 Scenes, a request each; and of its JAV titles and its
 //   movies while the Owner keeps those, `jav-movies.ts`) and keeps it. Only while ThePornDB
 //   is the install's one source, as the walks themselves.
-// - **A walk** reads the Scenes' changes, then the Performers', then the wanted histories, from the time the last finished run
+// - **A walk** reads the Scenes' changes (and the JAV titles' and movies', `/changes/jav` and
+//   `/changes/movies`, while the Owner keeps them; each fetched again from its own list, as
+//   ThePornDB answers a JAV title by id only there), then the Performers', then the wanted histories, from the time the last finished run
 //   started less `OVERLAP_MS`; an interrupted run resumes where it stopped (`theporndb/sync`).
 //   The first run looks back `FIRST_LOOKBACK_MS`: on-demand asks fetch again after a day anyway.
 // - **It stops** while no ThePornDB token is saved or ThePornDB's card is turned off
@@ -40,7 +42,7 @@ import { listsKept, type ThePornDBList } from "./jav-movies.ts";
 import { holdsThePornDBScenes, keepThePornDBScenes, thePornDBNames } from "./keep.ts";
 import { THEPORNDB_INTEGRATION_KEY, THEPORNDB_KEY_PLACE, readThePornDBKey, thePornDBFor } from "./key.ts";
 import { thePornDBOnlyKey } from "./on-demand.ts";
-import { kvIds, thePornDBLists, thePornDBSource, TPDB_QUERY } from "./source.ts";
+import { kvIds, thePornDBLists, thePornDBSceneIn, thePornDBSource, TPDB_QUERY } from "./source.ts";
 
 export const SYNC_STATE_KEY = "theporndb/sync";
 /** How often it syncs. */
@@ -54,7 +56,12 @@ export const THEPORNDB_ENABLED_SETTING = `integration.${THEPORNDB_INTEGRATION_KE
 /** What ThePornDB's card shows: `{lastSync, health}` (`catalogue/integration.ts` explains the card). */
 export const THEPORNDB_STATUS_KEY = `integration.${THEPORNDB_INTEGRATION_KEY}.status`;
 
-type Stream = "scenes" | "performers" | "wanted";
+type Stream = "scenes" | "jav" | "movies" | "performers" | "wanted";
+
+const STREAM_WORDS: Record<Stream, string> = { scenes: "Scenes", jav: "JAV titles", movies: "Movies", performers: "Performers", wanted: "Wanted histories" };
+
+/** The `/changes` streams read, in order: Scenes, the JAV titles and movies the Owner keeps (`jav-movies.ts`), Performers. */
+const changeStreams = (kept: readonly ThePornDBList[]): Stream[] => [...kept, "performers"];
 
 interface Run {
   startedAt: number;
@@ -156,8 +163,9 @@ async function advance(host: Host, tpdb: ThePornDB, source: CatalogueSource, run
   }
   const [next, ...rest] = run.pending;
   if (next !== undefined) {
-    if (run.stream === "scenes") {
-      const scene = await source.scene(thePornDbId(next));
+    if (run.stream === "scenes" || run.stream === "jav" || run.stream === "movies") {
+      // From its own list: ThePornDB answers a JAV title or movie by id nowhere else.
+      const scene = await thePornDBSceneIn(tpdb, run.stream, next);
       const kept = scene ? await keepThePornDBScenes(host, [scene], now) : { written: [] };
       return { ...run, pending: rest, refreshed: run.refreshed + kept.written.length };
     }
@@ -169,7 +177,7 @@ async function advance(host: Host, tpdb: ThePornDB, source: CatalogueSource, run
   }
   if (run.more && run.stream !== "wanted") {
     const got = await tpdb.changes(run.stream, run.from, run.page);
-    const pending = run.stream === "scenes" ? await heldThePornDBScenes(host, got.ids) : [...(await thePornDBNames(host, "performer", got.ids.map(thePornDbId))).keys()].map((id) => id.slice(THEPORNDB_PREFIX.length));
+    const pending = run.stream !== "performers" ? await heldThePornDBScenes(host, got.ids) : [...(await thePornDBNames(host, "performer", got.ids.map(thePornDbId))).keys()].map((id) => id.slice(THEPORNDB_PREFIX.length));
     return { ...run, page: run.page + 1, more: got.more && got.ids.length > 0, pending };
   }
   if (run.stream === "wanted") {
@@ -182,9 +190,13 @@ async function advance(host: Host, tpdb: ThePornDB, source: CatalogueSource, run
     const kept = await keepThePornDBScenes(host, got.scenes, now);
     return { ...run, wanted: left, refreshed: run.refreshed + kept.written.length };
   }
-  if (run.stream === "scenes") return { ...run, stream: "performers", page: 1, more: true, pending: [] };
-  // Wanted histories are walked only while ThePornDB is the install's one source (`history.ts`).
   const kept = await listsKept(host);
+  const streams = changeStreams(kept);
+  // A list switched off during the run: on to the Performers.
+  const at = streams.indexOf(run.stream);
+  const after = at === -1 ? "performers" : streams[at + 1];
+  if (run.stream !== "performers" && after) return { ...run, stream: after, page: 1, more: true, pending: [] };
+  // Wanted histories are walked only while ThePornDB is the install's one source (`history.ts`).
   const wanted = (await thePornDBOnlyKey(host)) ? (await wantedHistories(host)).flatMap((of) => kept.map((list) => ({ ...of, list }))) : [];
   return wanted.length > 0 ? { ...run, stream: "wanted", more: false, pending: [], wanted } : null;
 }
@@ -222,7 +234,7 @@ export async function thePornDBSyncStep(host: Host, now: number): Promise<TaskSt
   if (next) {
     run = next;
     await writeState(host, { ...state, run });
-    return { done: false, progress: `Syncing ThePornDB: ${run.stream === "wanted" ? `newest Scenes of wanted histories, ${n(run.wanted?.length ?? 0)} to read` : `${run.stream === "scenes" ? "Scenes" : "Performers"} changed, page ${n(Math.max(1, run.page - 1))}`}; ${count(run.refreshed, "Scene")} kept again.`, continueInMs: REQUEST_GAP_MS };
+    return { done: false, progress: `Syncing ThePornDB: ${run.stream === "wanted" ? `newest Scenes of wanted histories, ${n(run.wanted?.length ?? 0)} to read` : `${STREAM_WORDS[run.stream]} changed, page ${n(Math.max(1, run.page - 1))}`}; ${count(run.refreshed, "Scene")} kept again.`, continueInMs: REQUEST_GAP_MS };
   }
   const finished: SyncState = { v: 1, syncedFrom: run.startedAt, lastFinished: now };
   await writeState(host, finished);

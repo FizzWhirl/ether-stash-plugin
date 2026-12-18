@@ -27,6 +27,7 @@ import { ReleaseStore } from "../playback/store.ts";
 import type { StashScene } from "../stashdb/client.ts";
 import { readJSON } from "../storage.ts";
 import { keptKind, listsKept } from "./jav-movies.ts";
+import { kvIds } from "./source.ts";
 
 /** The What to import setting that keeps creator sites (`isCreatorSite`); off by default. */
 export const CREATOR_SITES_SETTING = "creatorSites";
@@ -218,6 +219,8 @@ export async function keepThePornDBScenes(host: Host, scenes: StashScene[], nowM
   await kinds.upsert(KIND, items);
   await Promise.resolve(host.kv.put(HELD_KEY, "1")).catch(() => undefined);
   await rememberNames(host, wanted);
+  // A JAV title or movie is read again by id from its own list (`ThePornDBIds.listOf`).
+  await kvIds(host.kv).rememberLists(wanted);
   // Hidden Performers named by these Scenes are shown again (`performer-presence.ts`).
   await noteScenePerformers(host, items).catch(() => undefined);
   return { written: items, leftOut: scenes.length - wanted.length, creatorSites };

@@ -152,8 +152,8 @@ export interface ThePornDB {
   check(): Promise<{ name: string }>;
   /** One page of the Scenes, JAV titles or movies dated `date` (YYYY-MM-DD). */
   scenesOn(kind: "scenes" | "jav" | "movies", date: string, page: number): Promise<TpdbPage<TpdbScene>>;
-  /** One page of the ids (UUIDs) of the Scenes or Performers changed since `from` (RFC 3339). */
-  changes(type: "scenes" | "performers", from: string, page: number): Promise<{ ids: string[]; more: boolean }>;
+  /** One page of the ids (UUIDs) of the Scenes, JAV titles, movies or Performers changed since `from` (RFC 3339). */
+  changes(type: "scenes" | "jav" | "movies" | "performers", from: string, page: number): Promise<{ ids: string[]; more: boolean }>;
   /** One paced GET of a path (`/scenes/<id>`), its JSON answer whole; null for a 404. */
   get<T>(path: string, query?: Record<string, string | number>): Promise<T | null>;
   /**
