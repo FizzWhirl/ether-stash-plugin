@@ -446,24 +446,26 @@ describe("StashDB's Studio search, and a ThePornDB Studio paired through it (sta
 });
 
 describe("StashDB's key removed from an install with both keys", () => {
-  /** Both keys, a search kept (so Only BBC was paired with StashDB's), the Catalogue built; then StashDB's key removed. */
+  const search = (w: { h: MemoryHost }, q: string) => stashGraphQL(w, "FindScenes", "query FindScenes($filter: FindFilterType) { findScenes(filter: $filter) { count } }", { filter: { q, page: 1 } });
+
+  /** Both keys, two searches kept (Only BBC paired with StashDB's, Solo Lounge with none), the Catalogue built; then StashDB's key removed. */
   async function removed() {
     const w = await bothKeys();
     await w.h.kv.put(STATE_KEY, JSON.stringify({ version: 1, scenesSince: new Date(T0).toISOString(), editsSince: null, run: null, lastError: null, lastFinished: T0 }));
-    await stashGraphQL(w, "FindScenes", "query FindScenes($filter: FindFilterType) { findScenes(filter: $filter) { count } }", { filter: { q: "Late", page: 1 } });
+    await search(w, "Late");
+    await search(w, "Morning");
     await runBackgroundWork(w);
-    assert.deepEqual(w.kept(), ["Behind The Booty", "Late Checkout", "Pool Party"]);
+    assert.deepEqual(w.kept(), ["Behind The Booty", "Late Checkout", "Morning Light", "Pool Party"]);
     w.h.secrets.delete(API_KEY_SECRET);
     return w;
   }
 
-  it("keeps what Viewers look up, but not a Scene StashDB's in the Catalogue already is", withClock(T0, async () => {
+  it("keeps what Viewers look up of a Studio StashDB was found not to hold, and nothing of one it holds", withClock(T0, async () => {
     const w = await removed();
-    const fresh = scene("Party Fresh", "2026-12-16", onlyBBC);
-    w.tpdb.scenes.push(fresh);
-    await stashGraphQL(w, "FindScenes", "query FindScenes($filter: FindFilterType) { findScenes(filter: $filter) { count } }", { filter: { q: "Party", page: 1 } });
+    w.tpdb.scenes.push(scene("Party Light", "2026-12-16", solo), scene("Party Fresh", "2026-12-16", onlyBBC));
+    await search(w, "Party");
     await runBackgroundWork(w);
-    assert.deepEqual(w.kept(), ["Behind The Booty", "Late Checkout", "Party Fresh", "Pool Party"]);
+    assert.deepEqual(w.kept(), ["Behind The Booty", "Late Checkout", "Morning Light", "Party Light", "Pool Party"]);
     assert.ok(!ids(w).includes(`tpdb-${pool.id}`), "StashDB's Pool Party is not kept again");
   }));
 
@@ -471,7 +473,7 @@ describe("StashDB's key removed from an install with both keys", () => {
     const w = await removed();
     await favourite(w, `tpdb-${onlyBBC.uuid}`);
     await runBackgroundWork(w);
-    assert.deepEqual(w.kept(), ["Behind The Booty", "Late Checkout", "Pool Party"], "no walk: First Ever waits");
+    assert.deepEqual(w.kept(), ["Behind The Booty", "Late Checkout", "Morning Light", "Pool Party"], "no walk: First Ever waits");
     const attention = (await statusPage(w.h)).data.attention.find((r) => r.key === "stashdb-key-removed");
     assert.match(String(attention?.value), /StashDB's key was removed: ThePornDB adds only what Viewers look up until it is back/);
 
