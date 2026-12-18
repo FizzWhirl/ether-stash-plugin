@@ -194,6 +194,8 @@ describe("ThePornDB's sync", () => {
 
   it("brings in a new Scene of a Studio whose whole history is wanted", withClock(async () => {
     const w = install();
+    // A Viewer's Favourite, as their star writes it.
+    await w.h.kv.put("favourites/12", JSON.stringify({ performer: [], studio: [`tpdb-${onlyBBC.uuid}`] }));
     await wantHistory(w.h, { kind: "studio", id: `tpdb-${onlyBBC.uuid}` }, "favourite");
     await backgroundWork(w);
     assert.deepEqual(w.kept().map((i) => i.title).sort(), ["Behind The Booty", "Poolside Afternoon"]);

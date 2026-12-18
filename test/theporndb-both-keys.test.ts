@@ -26,6 +26,8 @@ import { runBackgroundWork, stashGraphQL, withClock } from "../src/testing/thepo
 import type { TpdbPerformer, TpdbScene, TpdbSite } from "../src/theporndb/client.ts";
 import { stashDbHolds, stashDbSceneMatches } from "../src/theporndb/gap-fill.ts";
 import { sameStudioAcrossSources } from "../src/theporndb/studio-pairs.ts";
+import { stashDbKeyRemoved } from "../src/theporndb/key-removed.ts";
+import { STATE_KEY } from "../src/catalogue/state-key.ts";
 import { THEPORNDB_KEY_SECRET } from "../src/theporndb/key.ts";
 import { thePornDBStep } from "../src/theporndb/on-demand.ts";
 import { sceneFromThePornDB } from "../src/theporndb/source.ts";
@@ -441,4 +443,74 @@ describe("StashDB's Studio search, and a ThePornDB Studio paired through it (sta
     assert.deepEqual(w.held, []);
     assert.deepEqual(w.asked, ["Only BBC"]);
   });
+});
+
+describe("StashDB's key removed from an install with both keys", () => {
+  /** Both keys, a search kept (so Only BBC was paired with StashDB's), the Catalogue built; then StashDB's key removed. */
+  async function removed() {
+    const w = await bothKeys();
+    await w.h.kv.put(STATE_KEY, JSON.stringify({ version: 1, scenesSince: new Date(T0).toISOString(), editsSince: null, run: null, lastError: null, lastFinished: T0 }));
+    await stashGraphQL(w, "FindScenes", "query FindScenes($filter: FindFilterType) { findScenes(filter: $filter) { count } }", { filter: { q: "Late", page: 1 } });
+    await runBackgroundWork(w);
+    assert.deepEqual(w.kept(), ["Behind The Booty", "Late Checkout", "Pool Party"]);
+    w.h.secrets.delete(API_KEY_SECRET);
+    return w;
+  }
+
+  it("keeps what Viewers look up, but not a Scene StashDB's in the Catalogue already is", withClock(T0, async () => {
+    const w = await removed();
+    const fresh = scene("Party Fresh", "2026-12-16", onlyBBC);
+    w.tpdb.scenes.push(fresh);
+    await stashGraphQL(w, "FindScenes", "query FindScenes($filter: FindFilterType) { findScenes(filter: $filter) { count } }", { filter: { q: "Party", page: 1 } });
+    await runBackgroundWork(w);
+    assert.deepEqual(w.kept(), ["Behind The Booty", "Late Checkout", "Party Fresh", "Pool Party"]);
+    assert.ok(!ids(w).includes(`tpdb-${pool.id}`), "StashDB's Pool Party is not kept again");
+  }));
+
+  it("walks no Favourite's history, imports no Studio by itself, and says so in Needs attention", withClock(T0, async () => {
+    const w = await removed();
+    await favourite(w, `tpdb-${onlyBBC.uuid}`);
+    await runBackgroundWork(w);
+    assert.deepEqual(w.kept(), ["Behind The Booty", "Late Checkout", "Pool Party"], "no walk: First Ever waits");
+    const attention = (await statusPage(w.h)).data.attention.find((r) => r.key === "stashdb-key-removed");
+    assert.match(String(attention?.value), /StashDB's key was removed: ThePornDB adds only what Viewers look up until it is back/);
+
+    // The key back: the walk goes on.
+    w.h.secrets.set(API_KEY_SECRET, "key");
+    mock.timers.setTime(Date.now() + 2 * 3_600_000);
+    await runBackgroundWork(w);
+    assert.ok(w.kept().includes("First Ever"));
+    assert.equal((await statusPage(w.h)).data.attention.find((r) => r.key === "stashdb-key-removed"), undefined);
+  }));
+
+  it("is told apart from an install that never had StashDB's key", withClock(T0, async () => {
+    const w = await bothKeys();
+    w.h.secrets.delete(API_KEY_SECRET);
+    assert.equal(await stashDbKeyRemoved(w.h), false);
+  }));
+});
+
+describe("both keys: a Favourite whose ThePornDB Scenes StashDB holds every one of", () => {
+  it("still has its new ThePornDB Scenes brought by the sync, though nothing of ThePornDB's is held", withClock(T0, async () => {
+    const w = await bothKeys();
+    w.tpdb.scenes = [booty, pool, ...soloScenes];
+    await favourite(w, BBC);
+    await runBackgroundWork(w);
+    assert.deepEqual(w.kept(), ["Behind The Booty", "Pool Party"], "nothing of ThePornDB's kept");
+    mock.timers.setTime(Date.now() + 10 * 60_000);
+    const stamp = new Date(Date.now()).toISOString();
+    w.tpdb.scenes.push({ ...scene("After All", "2026-12-17", onlyBBC), created: stamp, last_updated: stamp });
+    mock.timers.setTime(Date.now() + 2 * 3_600_000);
+    await runBackgroundWork(w);
+    assert.deepEqual(w.kept(), ["After All", "Behind The Booty", "Pool Party"]);
+  }));
+
+  it("made before ThePornDB's token was saved, has its gaps walked once it is", withClock(T0, async () => {
+    const w = await bothKeys();
+    w.h.secrets.delete(THEPORNDB_KEY_SECRET);
+    await favourite(w, BBC);
+    w.h.secrets.set(THEPORNDB_KEY_SECRET, FakeThePornDB.TOKEN);
+    await runBackgroundWork(w);
+    assert.deepEqual(w.kept(), ["Behind The Booty", "First Ever", "Late Checkout", "Pool Party"]);
+  }));
 });

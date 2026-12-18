@@ -111,6 +111,15 @@ export async function idsOfStashDbPerformer(kv: Pick<KvService, "get">, stashId:
   return [...new Set([lower(stashId), alive, ...((await readTwins(kv, twinsKey(alive))).twins[alive] ?? [])])];
 }
 
+/** Whether any pairing with a StashDB Performer is kept (one storage list): the sync's weekly check has something to do. */
+export async function anyPairings(kv: Pick<KvService, "list">): Promise<boolean> {
+  try {
+    return (await kv.list(TWINS_PREFIX)).length > 0;
+  } catch {
+    return false;
+  }
+}
+
 /** The StashDB Performers paired with ThePornDB ones in one bucket (`PAIR_BUCKETS`). */
 export async function pairedStashDbPerformersIn(kv: Pick<KvService, "get">, bucket: string): Promise<string[]> {
   const t = await readTwins(kv, TWINS_PREFIX + bucket);

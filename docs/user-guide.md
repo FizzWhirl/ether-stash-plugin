@@ -213,11 +213,31 @@ Scene. A favourite, rating or playlist entry given to it in Ether's own apps aft
 history moved stays on it. Anything less sure is left as it is:
 a Scene shown twice is better than two Scenes made one, which cannot be undone. The hourly sync
 notes a ThePornDB Scene it fetches again that StashDB has come to hold, and the task Merges it. The add-on's Performer,
-Studio and Tag Favourites are not moved by this.
+Studio and Tag Favourites are not moved by this. A ThePornDB Scene whose StashDB Scene What to
+import leaves out is not Merged: it stays as it is.
+
+With both keys, a Local file ThePornDB knows by its pHash (one StashDB did not know) becomes the
+StashDB Scene's Local file when StashDB surely holds the same Scene (as for a Merge: the same
+Studio, day and title, a Performer in common); otherwise it is the ThePornDB Scene's, shown with
+StashDB's Tags and synced like any other.
+
+Remove StashDB's key from an install with both, and the Catalogue keeps StashDB's Scenes, but
+nothing can then ask StashDB which ThePornDB Scenes it holds. Until the key is back, ThePornDB adds
+only what Viewers look up, leaving out a Scene a StashDB Scene in the Catalogue already is (the
+ThePornDB Studio paired with it before, the same day, a Performer in common); Favourites'
+histories, automatic Studios, Studios to always import and Days of new ThePornDB Scenes wait, and
+Needs attention says "StashDB's key was removed: ThePornDB adds only what Viewers look up until it
+is back". The hourly sync still keeps the ThePornDB Scenes current.
+
+A search or a Studio ThePornDB will not answer (an error other than asking too fast) is given up,
+noted in the add-on's log, and the searches after it go on.
 
 Kept ThePornDB Scenes are synced every hour: those ThePornDB changed are fetched again (and a
 Performer ThePornDB renamed is renamed on them), and a Favourite ThePornDB Studio's or Performer's
-new Scenes are brought in. Remove the token, or turn ThePornDB's card off, and
+new Scenes are brought in, even while none of its Scenes is kept (with both keys, when StashDB
+holds them all). At most 40 Favourite and always-imported histories are checked an hour, taking
+turns, so with more each is checked every few hours. A Favourite made before the token was saved
+has its history brought once it is. Remove the token, or turn ThePornDB's card off, and
 the sync stops: the Scenes stay in the Catalogue and still play, and the **Status** page's Catalogue
 panel says they are no longer synced. Nothing is deleted.
 

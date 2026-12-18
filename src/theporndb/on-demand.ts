@@ -18,7 +18,12 @@
 //   after a week.
 //
 // With a StashDB key too, what is fetched is kept only where StashDB holds no Scene that Matches it
-// (`gap-fill.ts`, through the keep): a search drops the results StashDB holds.
+// (`gap-fill.ts`, through the keep): a search drops the results StashDB holds. With StashDB's key
+// removed, only where no StashDB Scene already in the Catalogue fits it (`key-removed.ts`).
+//
+// An ask ThePornDB answers with an error asking again would not change (a 4xx but a 429, a body it
+// cannot read) fails alone: it is noted done with the reason and logged, and the next ask goes on.
+// ThePornDB's pace, its cooldown and StashDB not answering put the step off as before.
 
 import { sourceOfId, THEPORNDB_PREFIX, thePornDBUuidOf } from "../catalogue/scene-id.ts";
 import { idsOf } from "../stash/criteria.ts";
@@ -31,6 +36,8 @@ import { FIRST } from "../work/chooser.ts";
 import { stopped, type Task, type TaskStep } from "../work/task.ts";
 import { PER_PAGE, REQUEST_GAP_MS } from "./client.ts";
 import { readThePornDBKey, thePornDBFor } from "./key.ts";
+import { ThePornDBError } from "./client.ts";
+import { heldByStashDbItems, stashDbKeyRemoved } from "./key-removed.ts";
 import { refused } from "./refusals.ts";
 import { keepThePornDBScenes } from "./keep.ts";
 import { listsKept, type ThePornDBList } from "./jav-movies.ts";
@@ -63,6 +70,8 @@ interface AskRecord {
   /** Scenes kept for it so far. */
   kept?: number;
   doneAt?: number;
+  /** Why it failed for good (ThePornDB answered it with an error that asking again would not change); done then. */
+  failed?: string;
 }
 
 const keyOf = (ask: Ask) =>
@@ -181,11 +190,16 @@ export async function thePornDBStep(host: Host, now: number): Promise<TaskStep> 
   } catch (caught) {
     const later = refused(caught, `Fetching ${what(head.record.ask)} from ThePornDB`);
     if (later) return later;
+    // An answer asking again would not change (a 4xx, a body it cannot read): this ask fails, the queue goes on.
+    if (caught instanceof ThePornDBError && caught.failure === "bad_response") return failAsk(host, head, asks.length, caught.message, now);
     throw caught;
   }
   let kept;
   try {
-    kept = await keepThePornDBScenes(host, fetched.scenes, now);
+    // StashDB's key removed: a Scene a StashDB Scene in the Catalogue fits is not kept again (`key-removed.ts`).
+    const removed = await stashDbKeyRemoved(host);
+    const fits = removed ? await heldByStashDbItems(host, fetched.scenes) : new Set<string>();
+    kept = await keepThePornDBScenes(host, fits.size > 0 ? fetched.scenes.filter((s) => !fits.has(s.id)) : fetched.scenes, now);
   } catch (caught) {
     // StashDB could not say which of them it holds: nothing kept, asked again later.
     const later = refused(caught, `Fetching ${what(head.record.ask)} from ThePornDB`);
@@ -199,6 +213,19 @@ export async function thePornDBStep(host: Host, now: number): Promise<TaskStep> 
   const left = asks.length - (record.doneAt === undefined ? 0 : 1);
   if (left === 0) return { done: true, progress: `Kept ${count(record.kept ?? 0, "Scene")} from ThePornDB for ${what(record.ask)}.` };
   return { done: false, progress: `Kept ${count(record.kept ?? 0, "Scene")} from ThePornDB for ${what(record.ask)}; ${count(left, "ask")} to fetch.`, continueInMs: REQUEST_GAP_MS };
+}
+
+/** An ask that failed for good: noted as done with the reason, logged, and the queue goes on. */
+async function failAsk(host: Host, head: { key: string; record: AskRecord }, open: number, why: string, now: number): Promise<TaskStep> {
+  const record: AskRecord = { ...head.record, doneAt: now, failed: why.slice(0, 200) };
+  delete record.pages;
+  delete record.lists;
+  await host.kv.put(head.key, JSON.stringify(record));
+  const said = `Fetching ${what(record.ask)} from ThePornDB failed: ${record.failed}`;
+  host.log?.(`theporndb-on-demand: ${said}`);
+  const left = open - 1;
+  if (left === 0) return { done: true, progress: `${said}.` };
+  return { done: false, progress: `${said}; ${count(left, "ask")} to fetch.`, continueInMs: REQUEST_GAP_MS };
 }
 
 async function thePornDBWanted(host: Host, now: number) {
