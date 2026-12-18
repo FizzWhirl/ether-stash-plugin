@@ -40,6 +40,7 @@ import { attentionFacts, attentionReasons, besideChecklist } from "./attention.t
 import { readSetup, setupProgress, workingLine } from "./setup.ts";
 import { button, relative, row, table, when, whenIso, type Row } from "./view.ts";
 import { readWorkFacts } from "../work/job.ts";
+import { thePornDBSyncRow } from "../theporndb/sync.ts";
 import { isWanted, RUN_TASK_ACTION, workRows } from "../work/status.ts";
 
 export const STATUS_PAGE = "/ether/view/status";
@@ -84,6 +85,8 @@ export interface StatusShape {
   buildFinished: boolean;
   /** Background work has run: its panel is drawn before set-up is finished too. */
   workStarted: boolean;
+  /** The Catalogue holds ThePornDB Scenes: the Catalogue panel says how their sync stands. */
+  thePornDB?: boolean;
 }
 
 /**
@@ -105,7 +108,7 @@ export function statusSpec(show: StatusShape) {
     body: [
       ...(show.finished ? [{ kind: "text", content: { $: "summary" } }] : [checklist]),
       ...(show.attention ? [attention] : []),
-      ...(show.finished || show.buildStarted ? [catalogue] : []),
+      ...(show.finished || show.buildStarted || show.thePornDB ? [catalogue] : []),
       ...(show.finished ? [playing] : []),
       ...(show.finished || show.workStarted ? [work] : []),
     ],
@@ -172,7 +175,7 @@ export function availableAndSynced(state: CatalogueState | null, counts: SceneCo
 /** The page: under a dozen small reads, no network. */
 export async function statusPage(host: Host, now = Date.now()): Promise<StatusPage> {
   const kv = host.kv;
-  const [state, keySaved, on, queue, prewarm, perDay, usage, scan, counts, record, work] = await Promise.all([
+  const [state, keySaved, on, queue, prewarm, perDay, usage, scan, counts, record, work, thePornDB] = await Promise.all([
     readState(host).catch(() => null),
     readApiKey(host).then((k) => k !== null),
     stashdbOn(host),
@@ -184,6 +187,7 @@ export async function statusPage(host: Host, now = Date.now()): Promise<StatusPa
     readCounts(host, ["availability"]).catch(() => null),
     readSetup(kv),
     readWorkFacts(host),
+    thePornDBSyncRow(host, now).catch(() => null),
   ]);
   const catalogueState = state ?? { version: 1, scenesSince: null, editsSince: null, run: null, lastError: null, lastFinished: null };
 
@@ -200,6 +204,8 @@ export async function statusPage(host: Host, now = Date.now()): Promise<StatusPa
   const catalogue = [
     row("scenes", "Scenes in Ether", inEther !== undefined ? n(inEther) : counts ? counted(counts, counts.scenes) : "None yet", inEther !== undefined || counts ? "default" : "muted"),
     ...syncRows(catalogueState, keySaved, on, isWanted(work.tasks[catalogueTask.id]), now),
+    // ThePornDB's sync, once the Catalogue holds its Scenes: synced, or why not (`theporndb/sync.ts`).
+    ...(thePornDB ? [thePornDB] : []),
   ];
 
   // The Scene being prepared ahead now is on Ether's Background jobs card.
@@ -222,6 +228,7 @@ export async function statusPage(host: Host, now = Date.now()): Promise<StatusPa
     buildStarted: record.buildStarted !== undefined,
     buildFinished: record.buildFinished !== undefined,
     workStarted: Object.keys(work.tasks).length > 0,
+    thePornDB: thePornDB !== null,
   });
   return { spec, data: { setup, summary, attention, catalogue, playing, work: workRows(work, now) } };
 }
