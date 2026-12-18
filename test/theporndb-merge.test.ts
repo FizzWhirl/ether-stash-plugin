@@ -443,3 +443,18 @@ describe("a StashDB key added later: ThePornDB Scenes StashDB holds are Merged",
     assert.deepEqual(await history(w, BOOTY), [2, 0, 300, 80]);
   }));
 });
+
+describe("a StashDB twin the Owner's What to import leaves out", () => {
+  it("is not Merged into: the ThePornDB Scene stays as it is, with its history", withClock(T0, async () => {
+    const w = await install([booty]);
+    w.db.scenes = [{ ...stashBooty(), tags: [{ id: "t-out", name: "Left Out", aliases: [] }] }];
+    (w.h as unknown as { settings: unknown }).settings = { get: () => ({ hintProviders: false, excludeTags: ["Left Out"] }) };
+    await watch(w, BOOTY);
+    w.addStashDB();
+    await runBackgroundWork(w);
+    const shown = await listed(w);
+    assert.ok(shown.includes(BOOTY), "the ThePornDB Scene is shown");
+    assert.ok(!shown.includes(S1), "the StashDB Scene is not written");
+    assert.deepEqual(await history(w, BOOTY), [2, 0, 300, 80]);
+  }));
+});

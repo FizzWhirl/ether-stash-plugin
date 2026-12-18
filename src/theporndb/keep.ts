@@ -159,8 +159,12 @@ export interface Kept {
   notAutomatic: Set<string>;
 }
 
-/** Keeps these ThePornDB Scenes as Scene items, leaving out what the Catalogue does not hold. */
-export async function keepThePornDBScenes(host: Host, given: StashScene[], nowMs: number): Promise<Kept> {
+/**
+ * Keeps these ThePornDB Scenes as Scene items, leaving out what the Catalogue does not hold.
+ * `localFiles`: Scenes a Local file was just found to be (`local/scene-with-file.ts`), kept as a
+ * Scene with a Local file even before its record is read back.
+ */
+export async function keepThePornDBScenes(host: Host, given: StashScene[], nowMs: number, options: { localFiles?: string[] } = {}): Promise<Kept> {
   const kinds = host.kinds;
   if (!kinds) throw new Error("kinds service missing: the manifest must declare the scene kind");
   // A Scene Merged into StashDB's is never written again, with a StashDB key or without (`merge.ts`).
@@ -172,7 +176,7 @@ export async function keepThePornDBScenes(host: Host, given: StashScene[], nowMs
   const showUpcoming = await readShowUpcoming(host);
   const today = todayOf(nowMs);
   const files = new LocalFileStore(host.kv);
-  const local = await files.scenesWithFiles(scenes.map((s) => s.id));
+  const local = new Set([...(await files.scenesWithFiles(scenes.map((s) => s.id))), ...(options.localFiles ?? [])]);
   const leftOut = await creatorSiteLeftOut(host, scenes);
   const creatorSites = new Set(scenes.filter(leftOut).map((s) => s.id));
   const lists = await listsKept(host);

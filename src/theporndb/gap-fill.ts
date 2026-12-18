@@ -130,3 +130,14 @@ export async function stashDbHolds(host: Host, scenes: StashScene[], now: number
   }
   return out;
 }
+
+/**
+ * The StashDB Scene a ThePornDB Scene surely is, or null: exactly one Matches it (`matches`, from
+ * `stashDbHolds`), both name Performers (so one is in common), and its title is the same.
+ */
+export function strictTwin(scene: StashScene, matches: StashScene[] | undefined): StashScene | null {
+  const twins = [...new Map((matches ?? []).map((t) => [t.id, t])).values()];
+  const twin = twins.length === 1 ? twins[0]! : null;
+  if (!twin || scene.performers.length === 0 || twin.performers.length === 0) return null;
+  return sameTitle(scene.title, twin.title) ? twin : null;
+}

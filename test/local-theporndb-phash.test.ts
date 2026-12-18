@@ -15,11 +15,13 @@ import { resolve } from "../src/playback/resolve.ts";
 import { handle } from "../src/plugin.ts";
 import type { StashScene } from "../src/stashdb/client.ts";
 import type { FakeFile } from "../src/testing/fake-folders.ts";
-import { FakeStashDB } from "../src/testing/fake-stashdb.ts";
+import { FakeStashDB, stashdbFetch } from "../src/testing/fake-stashdb.ts";
 import { FakeThePornDB, tpdbScene, tpdbUuid } from "../src/testing/fake-theporndb.ts";
 import { httpOf, MemoryHost } from "../src/testing/memory-host.ts";
 import type { TpdbScene } from "../src/theporndb/client.ts";
+import { HELD_KEY } from "../src/theporndb/keep.ts";
 import { THEPORNDB_KEY_SECRET } from "../src/theporndb/key.ts";
+import { API_KEY_SECRET } from "../src/stashdb/key.ts";
 
 const ROOT = "/Volumes/media/scenes";
 const T0 = Date.parse("2026-12-18T10:00:00Z");
@@ -220,6 +222,74 @@ describe("a ThePornDB Scene's Local file", () => {
       mock.timers.setTime(Date.now() + 60 * 60_000);
       await scan(w);
       assert.deepEqual(await localFiles(w.host, thePornDbId(tpdbUuid(1))), ["moved/clip.mp4"]);
+    }),
+  );
+});
+
+describe("with both keys, a file whose pHash ThePornDB knows and StashDB's Scenes do not", () => {
+  const site = { uuid: tpdbUuid(40, 1), id: 40, parent_id: null, network_id: null, name: "Only BBC", url: "https://onlybbc.com" };
+  const ada = { id: tpdbUuid(41, 2), _id: 41, name: "Ada Lane", disambiguation: null, aliases: [], extras: { gender: "Female", birthday: null } };
+  const STUDIO = "5b0c2b1e-0000-4000-8000-0000000000bb";
+  /** ThePornDB's Scene, at Only BBC with Ada, Tagged `Big-Tits`. */
+  const hit = (): TpdbScene => ({
+    ...onThePornDB(1, "Poolside Afternoon", PHASH),
+    date: "2026-11-02",
+    site,
+    performers: [{ id: tpdbUuid(42, 3), _id: 42, name: "Ada Lane", parent: ada }],
+    tags: [{ id: 7, uuid: tpdbUuid(7, 4), name: "Big-Tits" }],
+  });
+  /** StashDB's Scene at its Only BBC with Ada, on `date`, named `title`; Tagged `Big Tits`. */
+  const stashScene = (title: string, date: string): StashScene =>
+    ({
+      ...onStashDB(),
+      fingerprints: [],
+      title,
+      release_date: date,
+      studio: { id: STUDIO, name: "Only BBC", parent: null },
+      performers: [{ as: null, performer: { id: "sp-ada", name: "Ada Lane", disambiguation: null, gender: "FEMALE", deleted: false, merged_into_id: null, aliases: [] } }],
+      tags: [{ id: "st-tits", name: "Big Tits", description: null, aliases: [] }],
+    }) as unknown as StashScene;
+
+  /** Both keys saved, StashDB's fake answering over the host's HTTP too (the keep's Tag list and pairings). */
+  function bothKeys(stashdb: StashScene[]) {
+    const w = install({ "clip.mp4": video({ oshash: "ffffffffffffffff" }) }, { stashdb });
+    w.db!.details.studio = (s) => (s.id === STUDIO ? { urls: [{ url: "https://www.onlybbc.com/" }] } : {});
+    w.host.secrets.set(API_KEY_SECRET, "key");
+    const wire = stashdbFetch(w.db!);
+    (w.host as unknown as { http: unknown }).http = httpOf((request) => (request.url.startsWith("https://api.theporndb.net/") ? w.tpdb.fetch(request) : wire(request)));
+    w.tpdb.scenes = [hit()];
+    return w;
+  }
+
+  it(
+    "is kept as ThePornDB's through its keep: its Tags as StashDB's, and its sync on",
+    withClock(async () => {
+      const w = bothKeys([stashScene("Elsewhere", "2026-10-01")]);
+      await scan(w);
+      const id = thePornDbId(tpdbUuid(1));
+      assert.deepEqual(await localFiles(w.host, id), ["clip.mp4"]);
+      const item = w.host.storedItems("scene").find((i) => i.id === id);
+      assert.deepEqual(item?.fields?.tags, ["Big Tits"], "the Tag StashDB holds by that name");
+      assert.equal(await w.host.kv.get(HELD_KEY), "1", "ThePornDB's sync keeps it current");
+    }),
+  );
+
+  it(
+    "is the StashDB Scene's Local file when StashDB surely holds the same Scene",
+    withClock(async () => {
+      const w = bothKeys([stashScene("Poolside Afternoon", "2026-11-02")]);
+      await scan(w);
+      assert.deepEqual(await localFiles(w.host, STASHDB_SCENE), ["clip.mp4"]);
+      assert.equal(w.host.storedItems("scene").some((i) => i.id === thePornDbId(tpdbUuid(1))), false, "no ThePornDB Scene beside it");
+    }),
+  );
+
+  it(
+    "stays ThePornDB's when StashDB's Scene that day is not surely it (another title)",
+    withClock(async () => {
+      const w = bothKeys([stashScene("Poolside Evening", "2026-11-02")]);
+      await scan(w);
+      assert.deepEqual(await localFiles(w.host, thePornDbId(tpdbUuid(1))), ["clip.mp4"]);
     }),
   );
 });
