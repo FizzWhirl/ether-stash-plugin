@@ -22,7 +22,7 @@
 // - **StashDB cannot be asked:** the error is thrown, and the caller keeps nothing this time (a
 //   walk asks the page again): keeping it could show the Scene twice.
 //
-// Later tickets build on these two rules: Tags (#15), Performers (#16) and the Merge when StashDB's
+// Later tickets build on these two rules: Tags (#15), Performers (#16, `performer-pairs.ts`) and the Merge when StashDB's
 // key comes later (#17).
 
 import { KEY_PLACE } from "../catalogue/integration.ts";

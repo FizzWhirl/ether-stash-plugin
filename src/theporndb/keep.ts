@@ -9,6 +9,7 @@
 //   and movies unless switched on (`jav-movies.ts`), Scenes the Owner's What to import
 //   leaves out (`keepScene`), and Scenes dated after today unless the Owner lists those
 //   (`readShowUpcoming`): a later fetch of the same Scene keeps it once its day has come.
+// - **A Performer StashDB holds too** is written as StashDB's (`performer-pairs.ts`), with a StashDB key.
 // - **Each write states the whole item** (Ether replaces every field), with its Available state
 //   and its Local file mark, as the catalogue's own writes do (`catalogue/job.ts`, `apply`).
 // - **Names by id.** StashFlow asks for a Scene list by a Studio's or Performer's id and the
@@ -29,8 +30,9 @@ import { ReleaseStore } from "../playback/store.ts";
 import type { StashScene } from "../stashdb/client.ts";
 import { readJSON } from "../storage.ts";
 import { keptKind, LIST_OF_TYPE, listsKept, type ThePornDBList } from "./jav-movies.ts";
-import { stashDbHolds } from "./gap-fill.ts";
+import { stashDbBeside, stashDbHolds } from "./gap-fill.ts";
 import { mergedInto } from "./merged.ts";
+import { stashDbPerformersOf, withStashDbPerformers } from "./performer-pairs.ts";
 import { withStashDbTags } from "./tags.ts";
 
 /** The What to import setting that keeps creator sites (`isCreatorSite`); off by default. */
@@ -247,11 +249,20 @@ export async function keepThePornDBScenes(host: Host, given: StashScene[], nowMs
   const lists = await listsKept(host);
   const fits = (s: StashScene) => keptKind(s, lists) && !creatorSites.has(s.id) && keepScene(s, filters) && (showUpcoming || !isUpcoming(s, today));
   // StashDB is asked only about the Scenes that would be kept otherwise.
-  const stashdb = await stashDbHolds(host, scenes.filter((s) => !s.deleted && !local.has(s.id) && fits(s)), nowMs);
+  const beside = await stashDbBeside(host);
+  const asked = scenes.filter((s) => !s.deleted && !local.has(s.id) && fits(s));
+  const stashdb = await stashDbHolds(host, asked, nowMs, beside);
   const wanted = scenes.filter((s) => !s.deleted && (local.has(s.id) || (fits(s) && !stashdb.scenes.has(s.id))));
+  // Their Performers that are StashDB's too are written as StashDB's (`performer-pairs.ts`); a
+  // Scene StashDB surely holds (one Match) pairs the Performers both name.
+  const held = new Map([...stashdb.matches].filter(([, found]) => found.length === 1).map(([id, found]) => [id, found[0]!] as const));
+  const twins = beside && wanted.length + held.size > 0 ? await stashDbPerformersOf(host, beside, [...wanted, ...asked.filter((s) => held.has(s.id))], held, nowMs) : new Map();
   if (wanted.length === 0) return { written: [], leftOut: given.length, creatorSites, notAutomatic: stashdb.notAutomatic };
   const available = await new ReleaseStore(host).availability(wanted.map((s) => s.id));
-  const items = wanted.map((s) => (local.has(s.id) ? withLocalFile(sceneToItem(s, true, filters)) : sceneToItem(s, available.has(s.id), filters)));
+  const items = wanted.map((each) => {
+    const s = withStashDbPerformers(each, twins);
+    return local.has(s.id) ? withLocalFile(sceneToItem(s, true, filters)) : sceneToItem(s, available.has(s.id), filters);
+  });
   await kinds.upsert(KIND, items);
   await Promise.resolve(host.kv.put(HELD_KEY, "1")).catch(() => undefined);
   await rememberNames(host, wanted);

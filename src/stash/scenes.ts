@@ -64,6 +64,11 @@ export type NameLookup = (kind: "performer" | "studio" | "tag", ids: string[]) =
 /** What a Scene query needs besides the filter itself. */
 export interface SceneContext {
   names: NameLookup;
+  /**
+   * These Performer ids with those paired with them across sources (`theporndb/performer-pairs.ts`),
+   * so a Performer's Scenes are both sources'. Absent: the ids alone.
+   */
+  performerTwins?: (ids: string[]) => Promise<string[]>;
   /** The Viewer's starred Performers, for `performer_favorite`. */
   favouritePerformers?: string[];
   /** The Viewer's history, read only when a criterion or sort needs it; absent without a Viewer. */
@@ -387,10 +392,13 @@ export async function sceneQuery(filter: FindFilter, sceneFilter: Record<string,
           }
           const ids = idsOf(c);
           const none = idsOf({ value: p.excludes });
+          // Any of them, or none of them, is any or none of each one's ids across sources; all of
+          // them is asked of the ids as given (a facet cannot ask "this one or their twin, and that one").
+          const twins = ctx.performerTwins ?? (async (given: string[]) => given);
           if (modifier === "EXCLUDES" || modifier === "NOT_EQUALS") none.push(...ids);
           else if (modifier === "INCLUDES_ALL" && ids.length > 1) add(allFacets, "performerIds", ids);
-          else add(facets, "performerIds", ids);
-          add(excludeFacets, "performerIds", [...new Set(none)]);
+          else add(facets, "performerIds", await twins(ids));
+          add(excludeFacets, "performerIds", none.length > 0 ? await twins([...new Set(none)]) : []);
           break;
         }
         const kind = key === "performers" ? "performer" : key === "studios" ? "studio" : "tag";
@@ -456,7 +464,7 @@ export async function sceneQuery(filter: FindFilter, sceneFilter: Record<string,
           empty = true;
           break;
         }
-        if (ctx.performerIds) facets.performerIds = [...(facets.performerIds ?? []), ...ctx.favouritePerformers];
+        if (ctx.performerIds) facets.performerIds = [...(facets.performerIds ?? []), ...(ctx.performerTwins ? await ctx.performerTwins(ctx.favouritePerformers) : ctx.favouritePerformers)];
         else facets.performers = [...(facets.performers ?? []), ...(await ctx.names("performer", ctx.favouritePerformers))];
         break;
       case "title": {

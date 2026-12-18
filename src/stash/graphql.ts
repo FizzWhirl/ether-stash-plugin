@@ -52,6 +52,8 @@ import { directVersion } from "./versions.ts";
 import { defaultRelease } from "../playback/resolve.ts";
 import { birthDates } from "./births.ts";
 import { favouriteHistoryChanged } from "../theporndb/favourites.ts";
+import { readApiKey } from "../catalogue/job.ts";
+import { stashDbPerformerOf } from "../theporndb/performer-pair-store.ts";
 
 /** The Stash version StashFlow's contract was validated against (Phase 0). */
 export const STASH_VERSION = "v0.32.1";
@@ -522,8 +524,13 @@ async function answerData(host: Host, request: GraphQLRequest, options: GraphQLO
         return { data: { findPerformers: await findPerformers(host, db, (vars.filter ?? {}) as FindFilter, (vars.performer_filter ?? {}) as Record<string, unknown>, mine.performer, (await readFilters(host)).list) } };
       }
       case "FindPerformer":
-        if (sourceOfId(String(vars.id ?? "")) === "theporndb") return { data: { findPerformer: await thePornDBPerformer(host, String(vars.id), mine.performer.starred) } };
-        return { data: { findPerformer: await findPerformer(host, await stashdbOf(host, options.stashdb), String(vars.id ?? ""), mine.performer) } };
+      {
+        // A ThePornDB Performer paired with StashDB's is StashDB's (`theporndb/performer-pairs.ts`), while a StashDB key is saved.
+        const id = String(vars.id ?? "");
+        const twin = sourceOfId(id) === "theporndb" && (await readApiKey(host)) ? await stashDbPerformerOf(host.kv, id).catch(() => null) : null;
+        if (sourceOfId(id) === "theporndb" && !twin) return { data: { findPerformer: await thePornDBPerformer(host, id, mine.performer.starred) } };
+        return { data: { findPerformer: await findPerformer(host, await stashdbOf(host, options.stashdb), twin ?? id, mine.performer) } };
+      }
       case "FindStudios": {
         const db = await stashdbOf(host, options.stashdb);
         return { data: { findStudios: await findStudios(host, db, (vars.filter ?? {}) as FindFilter, (vars.studio_filter ?? {}) as Record<string, unknown>, mine.studio) } };

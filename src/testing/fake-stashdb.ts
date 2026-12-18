@@ -151,6 +151,36 @@ export class FakeStashDB implements StashDB {
     this.studiosByWordAsked.push(text);
     return this.client().studiosByWord!(text);
   }
+  /** Every `performersByName` asked. */
+  performersByNameAsked: string[] = [];
+  async performersByName(name: string) {
+    this.performersByNameAsked.push(name);
+    return this.client().performersByName!(name);
+  }
+  /**
+   * As StashDB's `searchPerformer(term:, limit:)`, a full-text search of names and aliases: those
+   * whose name and aliases hold every word of the term (any case), a name or alias that is the
+   * whole term first, then most Scenes; at most `limit`.
+   */
+  searchPerformers(term: string, limit: number): StashPerformer[] {
+    const words = term.toLowerCase().split(/\s+/).filter(Boolean);
+    const whole = term.trim().toLowerCase();
+    const known = (p: StashPerformer) => [p.name, ...(p.aliases ?? [])].map((n) => n.toLowerCase());
+    return this.allPerformers()
+      .filter((p) => words.length > 0 && words.every((w) => known(p).some((n) => n.includes(w))))
+      .sort((a, b) => Number(known(b).includes(whole)) - Number(known(a).includes(whole)) || b.scene_count - a.scene_count)
+      .slice(0, limit);
+  }
+  /** Performers StashDB merged away: their id to the survivor's. Found by id, deleted and naming the survivor. */
+  mergedPerformers: Record<string, string> = {};
+  /** As StashDB's `findPerformer(id:)` for the pairing: a deleted one says so (as a Scene's credit of them does), a merged one names the survivor. */
+  performerFound(id: string): (StashPerformer & { deleted: boolean; merged_into_id: string | null }) | null {
+    const p = this.allPerformers().find((x) => x.id === id);
+    if (!p) return null;
+    const merged = this.mergedPerformers[id] ?? null;
+    const deleted = merged !== null || this.scenes.some((s) => s.performers.some(({ performer }) => performer.id === id && performer.deleted));
+    return { ...p, deleted, merged_into_id: merged };
+  }
   /** As StashDB's `queryStudios(name:)`: the Studios whose name holds the text, any case. */
   studiosNameHolds(text: string): StashStudio[] {
     const q = text.trim().toLowerCase();
@@ -224,6 +254,9 @@ export class FakeStashDB implements StashDB {
 
   private directory<T extends { name: string }>(all: T[], input: DirectoryQuery) {
     this.directoryAsked.push(input);
+    // Not StashDB: there `name` is a name-only substring and `alias` is unread (stash-box
+    // `internal/service/performer/query.go`); here both are ignored, which the source seam's alias
+    // case (`performersNamed`, `catalogue-source-cases.ts`) relies on. Left as found (#16 report).
     const q = typeof input.names === "string" ? input.names.toLowerCase() : "";
     const scenes = (x: T) => (x as unknown as { scene_count?: number }).scene_count ?? 0;
     const by = (a: T, b: T) => (input.sort === "SCENE_COUNT" ? scenes(a) - scenes(b) : 0) || a.name.localeCompare(b.name);
@@ -394,6 +427,12 @@ export function stashdbFetch(db: FakeStashDB): HttpService["fetch"] {
       // n: queryStudios(name: $s), and u0, u1, …: queryStudios(url: $u0) …, one address each.
       const addresses = Object.keys(variables).filter((k) => k.startsWith("u"));
       data = { n: { studios: db.studiosNameHolds(String(variables.s)).map(wordStudio) }, ...Object.fromEntries(addresses.map((k) => [k, { studios: db.studiosAt(String(variables[k])).map(wordStudio) }])) };
+    } else if (query.startsWith("query PerformersByName(")) {
+      const limit = Number(/limit: (\d+)/.exec(query)?.[1] ?? 25);
+      data = { searchPerformer: db.searchPerformers(String(variables.s), limit).map((p) => db.performerFound(p.id)) };
+    } else if (query.startsWith("query PerformersById(")) {
+      // p0: findPerformer(id: $i0) …, one id each.
+      data = Object.fromEntries(Object.entries(variables).map(([k, id]) => [`p${k.slice(1)}`, db.performerFound(String(id))]));
     } else if (query.startsWith("query Phrases(")) {
       // For phrase i: t<i> findTagOrAlias, p<i> queryPerformers and s<i> queryStudios by $s<i>; u<i>_<k>: queryStudios(url: $u<i>_<k>).
       data = {};
