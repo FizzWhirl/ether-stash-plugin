@@ -47,7 +47,10 @@ No list of Studios to pick, and no Studio named in code (generic rules only):
 - **Studios** are the same when name and site address agree.
 - **Performers** are the same only on a name or alias match **and** one more fact: the same
   birthday, a shared link, or a Scene both sources hold. Otherwise they stay apart (a duplicate
-  is better than a wrong merge).
+  is better than a wrong merge). A ThePornDB Performer's own StashDB link
+  (`stashdb.org/performers/<uuid>` among their `links`, measured 2026-12-19) pairs on its own with
+  the Performer it names, unless StashDB has none or deleted them (decided 2026-12-19). Known
+  limit: a StashDB Favourite with no pairing yet is not looked for on ThePornDB.
 - **Tags** match StashDB's by name or alias, case and punctuation aside; an unmatched one stays
   ThePornDB's own.
 - **One "What to import" section** serves both sources; Tag and Studio picks show their source.

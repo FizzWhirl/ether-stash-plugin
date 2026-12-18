@@ -268,6 +268,53 @@ Scene. A key removed leaves its Scenes in place, no longer synced.
   limits: the same date only (a day off between sources is two Scenes); two Scenes of one Studio,
   day and Performer where StashDB holds one (ThePornDB's "Part 2" with Ada, StashDB's only "Part 1"
   with Ada) leave out both on ThePornDB.
+  As built (#16): `theporndb/performer-pairs.ts`, the pairings in `performer-pair-store.ts`.
+  **A StashDB link decides alone** (decided 2026-12-19): a ThePornDB Performer whose `links` hold
+  `https://stashdb.org/performers/<uuid>` is that Performer, asked by id (`performersById`;
+  `findPerformer` is a plain read, so a merged one comes back deleted naming `merged_into_id`,
+  which is followed), with no name check and no search, unless StashDB has none or deleted them.
+  Otherwise `samePerformerAcrossSources`: a name or alias in common (`personName`: case and
+  accents aside, `Ł`/`ø`/`æ`-style letters folded, an apostrophe or dot inside a word dropped,
+  other punctuation a word break, word breaks kept, so `Ann Abel` is not `Anna Bel` and `O'Neil`
+  is `ONeil`) plus the same whole birthday (`YYYY-MM-DD`; a StashDB year or month alone is none),
+  a web address both list (host without `www.`, path and query, any case; a bare site is none),
+  or a Scene both hold (`StashDbHolds.matched`, the Performers that Scene names). Two whole
+  birthdays that differ refuse it whatever else agrees, as does a fact that fits two StashDB
+  Performers of the name. Asked as ThePornDB Scenes are kept: a Scene StashDB holds pairs with no
+  request; a ThePornDB Performer with a birthday or a web address is looked up once, by the link's
+  id or by StashDB's search (`performersByName`: `searchPerformer(term, limit: 25)`, its index
+  covering names and aliases; the name is then read on our side), again a week later when nothing
+  paired; one with neither pairs only through a Scene both hold. Not `queryPerformers`: its `name`
+  is a substring match that does not strip quotes and its `alias` is ignored (stash-box
+  `internal/service/performer/query.go`, main 4de5e1c and v0.10.3). ThePornDB's facts come from the
+  Scene's shared Performer (`performers[].parent.extras`, measured 2026-12-19 on `/scenes?q=` and
+  `/scenes/<uuid>`: `birthday`, `birthday_type`, and `links`, a map from a site's label to one
+  address; a list is read too). A birthday counts only while `birthday_type` is null: it was null
+  in every sample and no other value was found, so any value is taken as not exact. Scenes and
+  Studios carry no StashDB link (a Scene's `links` empty, a site's null).
+  **Storage:** a pairing is kept for good, in 256 keys each by FNV-1a of the id
+  (`theporndb/pair/performer/<hh>`, and `theporndb/pair/stashdb-performer/<hh>` with each StashDB
+  Performer's other ids and the merges seen), not a key a Performer: Ether refuses every write of
+  an add-on past 10,000 keys (`KVQuotaKeys`, internal/plugins/store.go). Two writes at once to a
+  key can lose one; a lost pairing is decided again by the next keep naming the Performer, and a
+  keep using a pairing writes its StashDB side again when missing (`ensureTwin`).
+  ThePornDB Scenes kept after a pairing name the StashDB Performer (credited as ThePornDB names
+  them when the names differ); a Scene list by any id of the Performer (Stash's `performers`
+  any-of or none-of, and `performer_favorite`) asks every id of them, which covers Scenes kept
+  earlier (all-of asks the ids given); FindPerformer of the ThePornDB id answers the StashDB
+  Performer while a StashDB key is saved.
+  **Favourites and ratings** of a paired ThePornDB id read as the StashDB Performer's wherever
+  they are read (StashDB's own rating wins); nothing is written on a read. The fold is kept by the
+  Viewer's next star or rating, which reads the pairings strictly: one that cannot be read fails
+  the star or unstar. No job writes a Viewer's key. A star or unstar wants or stops the ThePornDB
+  walk of every id of the Performer while any Viewer favours any of them; each sync run wants the
+  walks of a Favourite StashDB Performer's ThePornDB twins (a pairing made after the star) and
+  stops a Performer's walk whose Favourite is gone. **StashDB merges:** once a week the sync asks
+  StashDB for every paired StashDB Performer (50 a request, walking the 256 keys with a cursor) and
+  re-points the pairings of one merged away to the survivor, keeping the old id among the
+  survivor's and as merged into it, so Scenes kept earlier and a Favourite of the old id still
+  reach them. Known limit: a StashDB Favourite with no pairing yet is not looked for on ThePornDB;
+  a StashDB Performer deleted without a merge keeps their pairings.
 - **Merge across sources.** When a StashDB key is added and a StashDB Scene Matches a ThePornDB
   Scene, the ThePornDB Scene is Merged into it through the existing Merge handling (`src/stashdb/sync.ts`
   and its stores): Favourites, Watch history, stored Releases and Local file links move.
