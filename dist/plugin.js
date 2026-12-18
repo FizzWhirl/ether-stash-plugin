@@ -21085,6 +21085,7 @@ Answer with the JSON object only.` }
   // src/theporndb/catalogue-counts.ts
   init_kind();
   init_scene_id();
+  init_state_key();
   init_file_marks();
   init_numbers();
   init_storage();
@@ -21367,28 +21368,56 @@ Answer with the JSON object only.` }
       favourite: (await walksWantedFor(host, "studio", FAVOURITE)).length,
       always: (await walksWantedFor(host, "studio", ALWAYS_REASON)).length
     };
-    if (out.cursor !== void 0 || out.countedAt === void 0 || now - out.countedAt >= COUNT_AGAIN_MS) {
-      let cursor = out.cursor ?? THEPORNDB_PREFIX;
+    const alone = !await catalogueHoldsStashDbScenes(host.kv);
+    if (alone) {
+      const total = (await host.kinds.items(KIND, "", 1)).total;
+      if (typeof total === "number") out.inEther = total;
+    } else {
+      delete out.inEther;
+      delete out.available;
+      delete out.availableSofar;
+    }
+    if (out.cursor !== void 0 && out.everyScene === true !== alone) {
+      delete out.cursor;
+      delete out.sofar;
+      delete out.availableSofar;
+    }
+    if (out.cursor !== void 0 || out.countedAt === void 0 || alone || now - out.countedAt >= COUNT_AGAIN_MS) {
+      let cursor = out.cursor ?? (alone ? "" : THEPORNDB_PREFIX);
       let sofar = out.sofar ?? 0;
+      let available = out.availableSofar ?? 0;
       let end = false;
       for (let p = 0; p < PAGES_A_RUN && !end; p++) {
         const page = await host.kinds.items(KIND, cursor, PAGE2);
+        const shown = page.items.filter((i) => i.fields?.[LOCAL_FILE_FIELD] !== "no");
         const ours = page.items.filter((i) => i.id.startsWith(THEPORNDB_PREFIX));
-        sofar += ours.filter((i) => i.fields?.[LOCAL_FILE_FIELD] !== "no").length;
-        end = ours.length < page.items.length || page.items.length < PAGE2 || !page.nextCursor;
+        sofar += shown.filter((i) => i.id.startsWith(THEPORNDB_PREFIX)).length;
+        available += shown.filter((i) => i.fields?.availability === "yes").length;
+        end = !alone && ours.length < page.items.length || page.items.length < PAGE2 || !page.nextCursor;
         if (!end) cursor = page.nextCursor;
       }
       if (end) {
         out.scenes = sofar;
         out.countedAt = now;
+        if (alone) out.available = available;
         delete out.cursor;
         delete out.sofar;
+        delete out.availableSofar;
+        delete out.everyScene;
       } else {
         out.cursor = cursor;
         out.sofar = sofar;
+        if (alone) {
+          out.availableSofar = available;
+          out.everyScene = true;
+        } else delete out.everyScene;
       }
     }
     await host.kv.put(CATALOGUE_KEY, JSON.stringify(out));
+  }
+  async function thePornDBOnlyCounts(host) {
+    const counts2 = await read6(host);
+    return { ...counts2?.inEther !== void 0 ? { inEther: counts2.inEther } : {}, ...counts2?.available !== void 0 ? { available: counts2.available } : {} };
   }
   async function thePornDBCatalogueRows(host, automatic, now) {
     const [counts2, pace] = await Promise.all([read6(host).catch(() => null), readJSON(host.kv, PACE_KEY, (v) => typeof v === "object").catch(() => null)]);
@@ -24050,9 +24079,10 @@ ${phrase}`);
     return `${n(run.counts.upserted)}${run.sceneTotal !== null ? ` of ${n(run.sceneTotal)}` : ""} Scenes`;
   }
   var counted2 = (counts2, value) => counts2.coverage < 1 ? `About ${n(value)}` : n(value);
-  function availableAndSynced(state, counts2, now, thePornDBSynced) {
+  function availableAndSynced(state, counts2, now, thePornDBSynced, thePornDBAvailable) {
     const finishedAt = state?.lastFinished ? Date.parse(state.lastFinished) : thePornDBSynced ?? NaN;
-    return { available: counts2 ? counted2(counts2, counts2.of("availability", "yes")) : null, synced: Number.isFinite(finishedAt) ? relative(finishedAt, now) : null };
+    const available = counts2 ? counted2(counts2, counts2.of("availability", "yes")) : thePornDBAvailable !== void 0 ? n(thePornDBAvailable) : null;
+    return { available, synced: Number.isFinite(finishedAt) ? relative(finishedAt, now) : null };
   }
   async function statusPage(host, now = Date.now()) {
     const kv = host.kv;
@@ -24075,6 +24105,7 @@ ${phrase}`);
       readAutomaticStudios(host)
     ]);
     const thePornDBRows = thePornDBKeySaved ? await thePornDBCatalogueRows(host, automatic.length, now).catch(() => []) : [];
+    const alone = !counts2 && thePornDBKeySaved ? await thePornDBOnlyCounts(host).catch(() => ({})) : {};
     const catalogueState = state ?? { version: 1, scenesSince: null, editsSince: null, run: null, lastError: null, lastFinished: null };
     const setupFacts = { keySaved, thePornDBKeySaved, record, building: buildingNow(catalogueState) };
     const progress = setupProgress(setupFacts);
@@ -24082,7 +24113,7 @@ ${phrase}`);
       (s) => row(s.key, `${s.number}. ${s.title}`, s.done ? "Done" : s === progress.next ? s.instruction : s.waiting, s.done ? "positive" : s === progress.next ? "default" : "muted")
     );
     const attention = besideChecklist(attentionReasons(attentionFacts({ keySaved, thePornDBKeySaved, record, state: catalogueState, thePornDBFailure, usage, scan, work, now })), progress.finished).map((r) => row(r.key, r.label, r.text, r.tone));
-    const inEther = catalogueState.scenesInEther;
+    const inEther = catalogueState.scenesInEther ?? (counts2 ? void 0 : alone.inEther);
     const catalogue = [
       row("scenes", "Scenes in Ether", inEther !== void 0 ? n(inEther) : counts2 ? counted2(counts2, counts2.scenes) : "None yet", inEther !== void 0 || counts2 ? "default" : "muted"),
       // StashDB's sync, unless the install never had StashDB (a ThePornDB-only one: no build, no key to wait for).
@@ -24094,9 +24125,9 @@ ${phrase}`);
     ];
     const today = prewarm.today?.day === utcDay(now) ? prewarm.today.started : 0;
     const limit = perDay <= 0 ? "None" : today >= perDay ? `${n(perDay)} a day, reached: more Scenes are prepared ahead tomorrow` : `${n(perDay)} a day`;
-    const { available, synced } = availableAndSynced(catalogueState, counts2, now, thePornDBSync?.lastFinished);
+    const { available, synced } = availableAndSynced(catalogueState, counts2, now, thePornDBSync?.lastFinished, alone.available);
     const playing = [
-      row("available", "Scenes Available", available ?? "None yet", counts2 ? "default" : "muted"),
+      row("available", "Scenes Available", available ?? "None yet", available !== null ? "default" : "muted"),
       row("waiting", "New Scenes waiting", n(waiting(queue, prewarm).length)),
       row("today", "Prepared ahead today", n(today)),
       // Reaching it is an everyday event, so it is never a warning.
@@ -24856,7 +24887,8 @@ ${phrase}`);
       const message = setupVerdict(progress, { problem: problem?.text, available: null, synced: null });
       return { ok: false, message: tpdbNote ? `${message} ${tpdbNote.text}` : message };
     }
-    const parts = [setupVerdict(progress, { problem: problem?.text, ...availableAndSynced(state, counts2, now, thePornDBSync?.lastFinished), empty: nothingYet(setupFacts) })];
+    const alone = !counts2 && tpdb !== null ? await thePornDBOnlyCounts(host).catch(() => ({})) : {};
+    const parts = [setupVerdict(progress, { problem: problem?.text, ...availableAndSynced(state, counts2, now, thePornDBSync?.lastFinished, alone.available), empty: nothingYet(setupFacts) })];
     let ok = problem?.tone !== "negative";
     const storage = reasons.find((r) => r.key === "storage-full");
     if (storage && storage !== problem) parts.push(storage.text);

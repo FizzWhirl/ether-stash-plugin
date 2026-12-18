@@ -13,6 +13,9 @@ Ether it needs when that changes.
 - **A finished set-up with nothing built** no longer says "Working: Scenes are being counted": the
   Status page (and Test) say nothing is built yet and what to do, and the Catalogue panel carries
   Build the Catalogue.
+- **The Status page counts a ThePornDB-only install's Scenes:** Scenes in Ether and Scenes Available
+  (and Test's verdict) said "None yet" and "Scenes are being counted" however many Scenes
+  ThePornDB had brought; each hourly ThePornDB sync now counts them.
 - **ThePornDB's sync no longer fails every run** with "cannot read property '0' of null": it
   stopped whenever a changed Scene sorted after every ThePornDB Scene the Catalogue holds.
 - **A StashDB sync no longer stops on a big page:** when more than 1,000 of a page's Scenes were to
