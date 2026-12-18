@@ -21,7 +21,8 @@ export const STASH_GRAPHQL = "/ether/v1/frontend/stash/graphql";
 export function thePornDBInstall(tpdb = new FakeThePornDB(() => Date.now())) {
   const h = new MemoryHost({ sources: {} });
   h.secrets.set(THEPORNDB_KEY_SECRET, FakeThePornDB.TOKEN);
-  (h as unknown as { settings: unknown }).settings = { get: () => ({ hintProviders: false }) };
+  // Days of new ThePornDB Scenes off, so a test sees only what it drives (left empty, it is 7 with ThePornDB alone).
+  (h as unknown as { settings: unknown }).settings = { get: () => ({ hintProviders: false, newReleaseDays: 0 }) };
   (h as unknown as { http: unknown }).http = httpOf((request) => {
     if (request.url.startsWith("https://api.theporndb.net/")) return tpdb.fetch(request);
     return { status: 404, headers: {}, body: "" };

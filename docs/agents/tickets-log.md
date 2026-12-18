@@ -3,6 +3,24 @@
 What each ticket built, the seams to reuse, decisions, and anything left for later
 (`docs/agents/implementer.md`). The log of the work before v1.0.0 is in the private history.
 
+## #45 ThePornDB: Build the Catalogue on a ThePornDB-only install (2026-12-19)
+
+- **Built (rolling, the Owner's decision of 2026-12-19, not the issue's one-off):**
+  `readNewReleaseDays` reads an empty `newReleaseDays` as 7 with ThePornDB alone (`thePornDBAlone`:
+  no StashDB key, no StashDB Scenes held) and 0 otherwise; the schema's `default: 0` is gone (Ether
+  stores declared defaults). `newScenesAction` (`catalogue/sync-now.ts`) is Build the Catalogue on a
+  ThePornDB-only install: Run now on `theporndb-new-releases`, or "is 0" (`NO_NEW_DAYS`).
+  `walkDayPage`/`resumeAt` (`widening.ts`) are one page of a day's walk; the window keeps `total`.
+  `windowProgress` feeds the Status row `new-scenes`, set-up step 3 and the wizard test. Setup
+  events `newScenesAsked`, `newScenesKept`; `canBuild` on a ThePornDB-only install until either;
+  the ThePornDB-only steps are no longer held back for the later ones. `FIRST_BUILD_STARTS` is the
+  first build's answer and its waiting wizard test, so Ether shows it once.
+- **Tests:** `test/theporndb-new-scenes-build.test.ts`; ThePornDB test installs set
+  `newReleaseDays: 0` (`thePornDBInstall`), so only what a test drives is fetched.
+- **Creator sites in the request:** no exclude parameter found (`site_operation` only includes);
+  filtered after the fetch as before.
+- No kind item field, `ITEM_SHAPE`, manifest permission or new KV key; Matching unchanged.
+
 ## #10 ThePornDB 06: optional widening, Studios to always import and a window of new releases (2026-12-19)
 
 - **Built:** `src/theporndb/widening.ts`: settings `alwaysImportStudios` (multiSelect, search,

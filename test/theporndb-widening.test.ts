@@ -42,7 +42,7 @@ function world(settings: Record<string, unknown> = {}) {
   tpdb.scenes = [...harbours, ...meadows, ...creators];
   tpdb.sites = [network, harbour, meadow, clips, creatorA, creatorB];
   const w = thePornDBInstall(tpdb);
-  let saved: Record<string, unknown> = { hintProviders: false, ...settings };
+  let saved: Record<string, unknown> = { hintProviders: false, newReleaseDays: 0, ...settings };
   (w.h as unknown as { settings: unknown }).settings = { get: () => saved };
   const set = (more: Record<string, unknown>) => void (saved = { ...saved, ...more });
   return { w, set, harbours, meadows, creators };
@@ -127,7 +127,7 @@ describe("A window of new releases", () => {
     assert.deepEqual([...new Set(days)], [dayOf(T0)], "only the new day is asked");
   }));
 
-  it("does nothing while both are off, as they are by default", withClock(T0, async () => {
+  it("does nothing while both are off", withClock(T0, async () => {
     const { w } = world();
     await runBackgroundWork(w);
     assert.equal(keptIds(w).size, 0);
