@@ -9,7 +9,8 @@
 // enums is a 422, a plain `site_id` is that site alone, `Site/Parent/Network` adds the sites under
 // it, `former_created` is oldest created first, `recently_released` newest release date first, and
 // `date` is compared by `date_operation` (=, >, >=, <, <=) (`theporndb/source.ts`, `TPDB_QUERY`).
-// One item is found by its UUID or its number (`/scenes/<_id>`, as namer's `metadataapi.py` asks).
+// One item is found by its UUID or its number (`/scenes/<_id>`, as namer's `metadataapi.py` asks),
+// in its own list only: a JAV title's UUID under `/scenes` is a 404, under `/jav` a 200 (2026-12-19).
 
 import type { HostFetchRequest, HostFetchResponse } from "../host.ts";
 import type { TpdbPerformer, TpdbScene, TpdbSite, TpdbTag } from "../theporndb/client.ts";
@@ -88,10 +89,11 @@ export class FakeThePornDB {
     const path = url.pathname;
     if (path === "/auth/user") return answer(200, { data: { id: 1, name: FakeThePornDB.USER, roles: [], permissions: [] } });
 
-    const changes = /^\/changes\/(scenes|performers)$/.exec(path);
+    // Each list its own changes: a JAV title is in `/changes/jav`, not `/changes/scenes` (measured 2026-12-19).
+    const changes = /^\/changes\/(scenes|jav|movies|performers)$/.exec(path);
     if (changes) {
       const from = Date.parse(q.get("from") ?? "");
-      const all = (changes[1] === "scenes" ? this.scenes : this.performers) as { id: string; _id: number; last_updated?: string }[];
+      const all = this.list(changes[1]!) as { id: string; _id: number; last_updated?: string }[];
       const changed = all.filter((x) => !Number.isFinite(from) || Date.parse(x.last_updated ?? "") >= from);
       return answer(200, paged(changed.map((x) => ({ id: x._id, uuid: x.id })), Number(q.get("page") ?? 1), CHANGES_PER_PAGE));
     }

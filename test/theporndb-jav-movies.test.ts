@@ -7,6 +7,7 @@
 import assert from "node:assert/strict";
 import { describe, it, mock } from "node:test";
 
+import { installSources } from "../src/catalogue/sources.ts";
 import type { Candidate } from "../src/playback/search.ts";
 import { FakeThePornDB, tpdbScene, tpdbUuid } from "../src/testing/fake-theporndb.ts";
 import { runBackgroundWork, stashGraphQL, thePornDBInstall, withClock } from "../src/testing/theporndb-install.ts";
@@ -143,9 +144,34 @@ describe("JAV titles and movies from ThePornDB", () => {
     assert.equal(asked(off, "/jav"), 0, "not looked up while JAV is off");
 
     const w = install({ jav: true });
+    // ThePornDB's `q` is fuzzy (measured 2026-12-19: `SAVR-1242` answers 29 rows, mostly the label's
+    // other titles): a wrong title answers first, and is refused.
+    w.tpdb.jav.unshift(entry(6, "JAV", "SAVR-12420: Another Title Of The Label", kmp, "2026-12-17", "savr-12420"));
     w.indexed.push(release("SAVR-1242 Adult Breast Sucking 1080p", 1), release("[FHD] ABCD-777 Somebody Else", 2));
     await runBackgroundWork(w);
     assert.deepEqual(keptTitles(w), [javTitle.title]);
     assert.equal(w.kept()[0]!.fields?.availability, "yes", "its Release is stored: it plays now");
+  }));
+
+  it("keeps a held JAV title and movie current through ThePornDB's own changes and ids, never asking /scenes for them", withClock(T0, async () => {
+    const w = install({ jav: true, movies: true });
+    await findScenes(w, { q: "Chemistry" });
+    await findScenes(w, { q: "SAVR-01242" });
+    await runBackgroundWork(w);
+    const stamp = new Date(Date.now() + 30 * 60_000).toISOString();
+    w.tpdb.jav = w.tpdb.jav.map((t) => (t.id === javTitle.id ? { ...t, title: "SAVR-01242: Renamed On ThePornDB", last_updated: stamp } : t));
+    w.tpdb.movies = w.tpdb.movies.map((m) => (m.id === movie.id ? { ...m, title: "Perfect Chemistry 3 (Director's Cut)", last_updated: stamp } : m));
+    mock.timers.setTime(Date.now() + 2 * 3_600_000);
+    await runBackgroundWork(w);
+    assert.deepEqual(keptTitles(w), ["Chemistry Class", "Perfect Chemistry 3 (Director's Cut)", "SAVR-01242: Renamed On ThePornDB"]);
+    assert.ok(asked(w, "/changes/jav") > 0 && asked(w, "/changes/movies") > 0, "read through /changes/jav and /changes/movies");
+    assert.equal(asked(w, `/scenes/${javTitle.id}`) + asked(w, `/scenes/${movie.id}`), 0, "ThePornDB answers 404 there");
+
+    // Read by its id from its own list (as Local files read a Scene).
+    const sources = await installSources(w.h, { stashdb: null });
+    assert.equal((await sources.scene(`tpdb-${javTitle.id}`))?.title, "SAVR-01242: Renamed On ThePornDB");
+    mock.timers.setTime(Date.now() + 10_000);
+    assert.equal((await sources.scene(`tpdb-${movie.id}`))?.title, "Perfect Chemistry 3 (Director's Cut)");
+    assert.equal(asked(w, `/scenes/${javTitle.id}`) + asked(w, `/scenes/${movie.id}`), 0);
   }));
 });

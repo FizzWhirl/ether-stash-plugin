@@ -41,16 +41,63 @@ export const TPDB_QUERY = {
 /** Performers asked of ThePornDB for one name: the exact one is near the top of a name search. */
 const NAMED_PERFORMERS = 10;
 
-/** Where a site's or Performer's ThePornDB number is kept once looked up (they never change). */
+/**
+ * Where a site's or Performer's ThePornDB number is kept once looked up (they never change), and
+ * which list a kept JAV title or movie is in: ThePornDB answers one by id only from its own list
+ * (`/jav/<uuid>`; `/scenes/<uuid>` is a 404, measured 2026-12-19), and the id does not say.
+ */
 export interface ThePornDBIds {
   get(key: string): Promise<number | undefined>;
   put(key: string, n: number): Promise<void>;
+  /** The list a Scene's UUID is in: `/scenes` unless remembered otherwise. */
+  listOf(uuid: string): Promise<ThePornDBList>;
+  /** Remembers the list of each JAV title and movie among these Scenes (a Scene needs nothing). */
+  rememberLists(scenes: StashScene[]): Promise<void>;
 }
 
-/** Numbers kept in the install's storage, one small key each (`theporndb/n/<kind>/<uuid>`). */
+const listOfScene = (s: StashScene): ThePornDBList | null => (s.sceneType === "JAV" ? "jav" : s.sceneType === "Movie" ? "movies" : null);
+
+/**
+ * Numbers kept in the install's storage, one small key each (`theporndb/n/<kind>/<uuid>`); the
+ * lists of JAV titles and movies grouped by the UUID's first two hex digits (`theporndb/list/3e`).
+ */
 export function kvIds(kv: KvService): ThePornDBIds {
   const key = (k: string) => `theporndb/n/${k}`;
+  const listKey = (uuid: string) => `theporndb/list/${uuid.slice(0, 2).toLowerCase()}`;
+  const readLists = async (k: string): Promise<Record<string, ThePornDBList>> => {
+    try {
+      const raw = await kv.get(k);
+      const parsed = raw ? (JSON.parse(raw) as unknown) : null;
+      return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? (parsed as Record<string, ThePornDBList>) : {};
+    } catch {
+      return {};
+    }
+  };
   return {
+    async listOf(uuid) {
+      const list = (await readLists(listKey(uuid)))[uuid.toLowerCase()];
+      return list === "jav" || list === "movies" ? list : "scenes";
+    },
+    async rememberLists(scenes) {
+      const changed = new Map<string, Record<string, ThePornDBList>>();
+      for (const s of scenes) {
+        const list = listOfScene(s);
+        if (!list || !owns(s.id)) continue;
+        const uuid = uuidOf(s.id);
+        const k = listKey(uuid);
+        const group = changed.get(k) ?? (await readLists(k));
+        if (group[uuid] === list) continue;
+        group[uuid] = list;
+        changed.set(k, group);
+      }
+      for (const [k, group] of changed) {
+        try {
+          await kv.put(k, JSON.stringify(group));
+        } catch {
+          // Storage full or busy: remembered with the next keep.
+        }
+      }
+    },
     async get(k) {
       try {
         const raw = await kv.get(key(k));
@@ -73,7 +120,18 @@ export function kvIds(kv: KvService): ThePornDBIds {
 /** Numbers kept for this adapter's life only (the tests). */
 export function memoryIds(): ThePornDBIds {
   const held = new Map<string, number>();
-  return { get: async (k) => held.get(k), put: async (k, n) => void held.set(k, n) };
+  const lists = new Map<string, ThePornDBList>();
+  return {
+    get: async (k) => held.get(k),
+    put: async (k, n) => void held.set(k, n),
+    listOf: async (uuid) => lists.get(uuid.toLowerCase()) ?? "scenes",
+    rememberLists: async (scenes) => {
+      for (const s of scenes) {
+        const list = listOfScene(s);
+        if (list && owns(s.id)) lists.set(uuidOf(s.id), list);
+      }
+    },
+  };
 }
 
 const owns = (id: string) => sourceOfId(id) === "theporndb";
@@ -172,6 +230,12 @@ export function sceneFromThePornDB(s: TpdbScene): StashScene {
   };
 }
 
+/** One Scene, JAV title or movie by its UUID, from its own list (ThePornDB answers no other); null when it has none. */
+export async function thePornDBSceneIn(tpdb: ThePornDB, list: ThePornDBList, uuid: string): Promise<StashScene | null> {
+  const found = await tpdb.get<{ data?: TpdbScene }>(`/${list}/${uuid.toLowerCase()}`);
+  return found?.data?.id ? sceneFromThePornDB(found.data) : null;
+}
+
 /** ThePornDB's Scene lists as the adapter and the history walks (`history.ts`) read them. */
 export interface ThePornDBLists {
   /** A site's or shared Performer's number, looked up by its UUID once; null when ThePornDB has none. */
@@ -208,8 +272,7 @@ export function thePornDBSource(tpdb: ThePornDB, ids: ThePornDBIds): CatalogueSo
 
   async function sceneById(id: string): Promise<StashScene | null> {
     if (!owns(id)) return null;
-    const found = await tpdb.get<{ data?: TpdbScene }>(`/scenes/${uuidOf(id)}`);
-    return found?.data?.id ? sceneFromThePornDB(found.data) : null;
+    return thePornDBSceneIn(tpdb, await ids.listOf(uuidOf(id)), uuidOf(id));
   }
 
   return {
