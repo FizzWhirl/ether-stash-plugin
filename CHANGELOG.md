@@ -74,6 +74,13 @@ Ether it needs when that changes.
   no web site for it) is never imported automatically, nor one ThePornDB has no web site for, and
   favouriting a StashDB Studio brings the Scenes only ThePornDB has of it. **Leave out these Tags**
   and **Leave out these Studios** search both, each choice naming its source.
+- **ThePornDB Favourites and birthdays:** a ThePornDB Performer's birthday is now their birth date,
+  so the Performer age filter, the Rules' youngest and oldest ages and What to import's **Youngest
+  age** and **Oldest age** work on ThePornDB Scenes (a Performer the add-on pairs with StashDB's
+  keeps StashDB's birth date). New Scenes of Favourite ThePornDB Studios and Performers, from
+  ThePornDB's hourly sync, the days of new ThePornDB Scenes or the recent-release feed, are
+  Prepared ahead; a Favourite's whole history is not. **Favourites' Packs** search ThePornDB
+  Favourites' Packs by name too, under the same limits.
 - **Both keys: ThePornDB Tags shown as StashDB's.** A ThePornDB Scene's Tag StashDB holds by name or
   alias, case and punctuation aside (`big-tits` is `Big Tits`), shows as StashDB's Tag, so a Tag
   filter in StashFlow covers both sources' Scenes and **Leave out these Tags** leaves out both; a

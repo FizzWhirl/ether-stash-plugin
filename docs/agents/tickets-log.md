@@ -414,3 +414,24 @@ Performer, Studio or Tag take StashDB ids only. No kind item field or manifest p
   sync"; its id `catalogue` stays (nothing keys on a task's name). `scopeNamesNote` without a
   StashDB key asks ThePornDB about every left-out name, at most 4, and names those it lacks.
 - **Seams to reuse:** none new. No kind item field, settings key or manifest permission added.
+## #39 ThePornDB Favourites and birthdays: ages, Prepared ahead, Favourites' Packs (2026-12-19)
+
+- **Built:** `birthDateOf` (`theporndb/source.ts`): `extras.birthday` becomes the Performer's
+  `birth_date` (`YYYY-MM-DD`; the year alone when `birthday_type` is set; none before 1900), so
+  `ages`, the `youngest*`/`oldest*` fields, `unknownAgeGenders` and Youngest/Oldest age read it;
+  `withStashDbPerformers` keeps StashDB's for a paired Performer. `keepThePornDBScenes(…, {
+  newScenes: true })` (the sync's wanted pages, the window, the feed) queues a Favourite's Scene
+  ThePornDB added within `NEW_SCENE_WITHIN_MS` (2 days) through `queueForPrewarm`. Favourites'
+  Packs: keys of both sources; `CatalogueSources` replaces the StashDB client in
+  `holdScenesPage`, `writeAssigned`, `withdrawAssigned`, `checkNextPackFile`; `catalogueScene`
+  (`pack-checks.ts`) reads a Scene from its own source, a ThePornDB one only when kept
+  (`keptThePornDBItem`), throwing ThePornDB's pace, which `packFavouritesStep` turns into a wait
+  with the queues put back. A ThePornDB Favourite's name: `thePornDBNames`, else ThePornDB's record.
+  Tests: `test/theporndb-birthdays.test.ts`, `theporndb-prepared-ahead.test.ts`,
+  `theporndb-favourites-packs.test.ts`.
+- **Rewrite nights:** none added. No kind item field, `ITEM_SHAPE` or manifest change: only the
+  values of ThePornDB Scene items' age fields change, and no released install holds one; the
+  `sceneType` re-index stays the one rewrite night.
+- **Matching:** unchanged (what is searched and prepared changes, not how a Release Matches).
+- **Left for later:** the Scene page's per-Performer ages (`stash/births.ts`) still come from
+  StashDB alone, so a ThePornDB-only install shows none there.
