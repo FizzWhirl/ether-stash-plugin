@@ -13,6 +13,8 @@ import { runBackgroundWork, stashGraphQL, thePornDBInstall, withClock } from "..
 import type { TpdbScene, TpdbSite } from "../src/theporndb/client.ts";
 import { HISTORY_PREFIX, wantHistory } from "../src/theporndb/history.ts";
 import { THEPORNDB_KEY_SECRET } from "../src/theporndb/key.ts";
+import { PACE_KEY } from "../src/theporndb/client.ts";
+import { statusPage } from "../src/status/page.ts";
 import { askThePornDB, thePornDBStep } from "../src/theporndb/on-demand.ts";
 import { readThePornDBSync, thePornDBSyncTask, WANTED_READS } from "../src/theporndb/sync.ts";
 
@@ -120,5 +122,26 @@ describe("a Favourite made before ThePornDB's token was saved", () => {
     w.h.secrets.set(THEPORNDB_KEY_SECRET, FakeThePornDB.TOKEN);
     await runBackgroundWork(w);
     assert.deepEqual(w.kept().map((i) => i.title), ["Harbour Lights"]);
+  }));
+});
+
+describe("the Status page's ThePornDB figures", () => {
+  it("count the Studios imported by reason and the Scenes held, and say when ThePornDB asked to wait", withClock(T0, async () => {
+    const tpdb = new FakeThePornDB(() => Date.now());
+    const meadow = site(12, "Meadow Films");
+    tpdb.scenes = [scene(1, harbour, "Harbour Lights", 3), scene(2, harbour, "Harbour Nights", 4), scene(3, meadow, "Meadow Morning", 5)];
+    tpdb.sites = [harbour, meadow];
+    const w = thePornDBInstall(tpdb);
+    await favourite(w, `tpdb-${harbour.uuid}`);
+    await wantHistory(w.h, { kind: "studio", id: `tpdb-${meadow.uuid}` }, "always");
+    await runBackgroundWork(w);
+    mock.timers.setTime(Date.now() + 2 * HOUR);
+    await runBackgroundWork(w);
+    const value = async (key: string) => (await statusPage(w.h)).data.catalogue.find((r) => r.key === key)?.value;
+    assert.equal(await value("theporndb-studios"), "0 automatic, 1 Favourite, 1 always");
+    assert.match(String(await value("theporndb-scenes")), /^3 \(counted /);
+    assert.equal(await value("theporndb-cooldown"), undefined);
+    await w.h.kv.put(PACE_KEY, JSON.stringify({ v: 1, next: 0, until: Date.now() + 5 * 60_000, cooldownMs: 300_000 }));
+    assert.match(String(await value("theporndb-cooldown")), /resume in 5 minutes/);
   }));
 });

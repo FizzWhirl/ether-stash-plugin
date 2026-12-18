@@ -423,11 +423,12 @@ Scene. A key removed leaves its Scenes in place, no longer synced.
   that StashDB Scene's Local file (`lookUpOnThePornDB`); one with no strict twin stays ThePornDB's.
 - **StashDB's key removed** from a both-keys install (the final review; `theporndb/key-removed.ts`):
   the Catalogue job's state shows StashDB's Scenes imported (`catalogue/state-key.ts`) and no key
-  is saved. ThePornDB keeps nothing new but on-demand asks, each fetched Scene checked against the
-  StashDB items already in the Catalogue: the ThePornDB Studio's remembered pairing (its StashDB
-  names, kept with the pairing since), one Ether browse a Studio and day (the `studio` facet and a
-  `released` range, StashFlow's own shapes), dropped when one of the paired Studio's items lists a
-  Performer of it by plain name. An unpaired Studio's Scene is kept. Walks, the window, the feed's
+  is saved. ThePornDB keeps nothing new but on-demand asks, and of those only the Scenes of a
+  Studio remembered as paired with no StashDB Studio (`mayBeStashDbs`). Checking each against the
+  StashDB items already in the Catalogue (Studio, day, a Performer) was the review's first choice,
+  but needs `kinds.browse`, which Ether refuses outside a Viewer's request, and the asks are
+  fetched in Background work; `kinds.items` reads by id only. So the cheap, safe rule: a Studio
+  paired with StashDB's, or never paired, brings nothing. Walks, the window, the feed's
   ThePornDB look-ups, automatic counting and the sync's wanted reads wait; Needs attention gives
   `stashdb-key-removed`.
 - **Merges and What to import** (the final review): a StashDB twin `keepScene` leaves out is never
@@ -442,6 +443,11 @@ Scene. A key removed leaves its Scenes in place, no longer synced.
   fails that ask alone (`failed`, logged); pace, cooldown and StashDB not answering put it off.
 - **Status page.** The Catalogue panel shows each source: Studios imported (automatic, Favourite,
   always), Scenes, last sync, and the cooldown when one is running.
+  As built (the final review): `theporndb/catalogue-counts.ts`. The sync counts at the end of each
+  run into `theporndb/catalogue` (the Favourite and always walks; the held Scenes by `kinds.items`
+  from `tpdb-`, Merged ones aside, 10 pages a run, again a day after a whole count); the page reads
+  that key and `theporndb/pace`, only while the token is saved, so a StashDB-only page makes no
+  more reads.
 - **Glossary.** When built, CONTEXT.md's Scene and Local Scene say "a Catalogue source" where they
   say StashDB.
 

@@ -37,6 +37,7 @@ import { readCounts, type SceneCounts } from "../stash/counts.ts";
 import { prewarmPerDay, readPrewarmState, readQueue, utcDay, waiting } from "../playback/prewarm-queue.ts";
 import { readScanState } from "../local/scan.ts";
 import { kvUsage } from "../storage.ts";
+import { thePornDBCatalogueRows } from "../theporndb/catalogue-counts.ts";
 import { attentionFacts, attentionReasons, besideChecklist } from "./attention.ts";
 import { readSetup, setupProgress, workingLine } from "./setup.ts";
 import { button, relative, row, table, when, whenIso, type Row } from "./view.ts";
@@ -211,6 +212,8 @@ export async function statusPage(host: Host, now = Date.now()): Promise<StatusPa
     thePornDBSyncRow(host, now).catch(() => null),
     readAutomaticStudios(host),
   ]);
+  // ThePornDB's figures, only while its token is saved: two reads (`catalogue-counts.ts`).
+  const thePornDBRows = thePornDBKeySaved ? await thePornDBCatalogueRows(host, automatic.length, now).catch(() => []) : [];
   const catalogueState = state ?? { version: 1, scenesSince: null, editsSince: null, run: null, lastError: null, lastFinished: null };
 
   const progress = setupProgress({ keySaved, thePornDBKeySaved, record, building: buildingNow(catalogueState) });
@@ -231,6 +234,7 @@ export async function statusPage(host: Host, now = Date.now()): Promise<StatusPa
       : []),
     // ThePornDB's sync, once the Catalogue holds its Scenes: synced, or why not (`theporndb/sync.ts`).
     ...(thePornDB ? [thePornDB] : []),
+    ...thePornDBRows,
     ...automaticRow(automatic),
   ];
 
