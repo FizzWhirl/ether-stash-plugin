@@ -1,5 +1,10 @@
 // Set-up progress: the six steps from a fresh install to a playing Scene. This module owns their
-// order, when each counts as done, what each tells the Owner to do, and the verdict sentence. The
+// order, when each counts as done, what each tells the Owner to do, and the verdict sentence.
+// Step 1 takes either Catalogue source, or both; steps 2 and 3 mean what that source does. With a
+// StashDB key (alone or beside ThePornDB) they are StashDB's whole-Catalogue build; with a ThePornDB
+// token alone there is no build: Studios are imported as the feed Matches their Releases or a
+// Viewer favourites them (`theporndb/automatic.ts`, `favourites.ts`), so both are done when the
+// first Studio is (`studioImported`, written by `wantHistory`). The
 // Status page draws its checklist from it, the health route takes the key's state from it
 // (`attention.ts`), and the Test button's verdict is `setupVerdict` (`test-button.ts`); none works a step out itself.
 //
@@ -8,18 +13,24 @@
 //
 // | Step | Done when | Written by |
 // |---|---|---|
-// | 1 Connect to StashDB | a key is saved and StashDB's last answer did not reject it | the catalogue job, Test |
-// | 2 Choose what to import | the first build has started | the build button, the catalogue job |
-// | 3 Build the Catalogue | a build has finished | the catalogue job |
+// | 1 Connect a Catalogue source | a key or token is saved, and no saved one was rejected at its source's last answer | the catalogue job, any ThePornDB request, Test |
+// | 2 Choose what to import | the first build has started; ThePornDB alone: the first Studio is imported | the build button, the catalogue job; `wantHistory` |
+// | 3 Build the Catalogue | a build has finished; ThePornDB alone: as step 2 | the catalogue job; `wantHistory` |
 // | 4 Set up sources in Ether | a search had an answer from an indexer (it also notes a search that had none) | every `indexer_search` |
 // | 5 Connect an app | an app's request was served | the Stash adapter's GraphQL route |
 // | 6 Play a Scene | a Viewer's app reported a play | the play and activity mutations |
 //
-// Each is written once and never cleared, except the key's, which follows the last answer StashDB
-// gave.
+// Each is written once and never cleared, except the keys', each following the last answer its
+// source gave.
+//
+// While steps 2 and 3 wait on a ThePornDB-only install, they wait on what the later steps bring
+// (sources finding Releases, a Viewer's Favourite), so the next step shown is the first later one
+// not done; they are next only once those are.
 //
 // **Once finished, set-up stays finished.** The write that leaves all six done also records
-// `finished`: the five events, and a key StashDB's last answer accepted. From then on the checklist
+// `finished`: the three later events, and either a key StashDB's last answer accepted with both
+// build events, or a token ThePornDB's last answer accepted with a Studio imported (and neither
+// source's last answer a rejection). From then on the checklist
 // is one line whatever happens to the key; a key removed or rejected is a Needs attention reason
 // (`attention.ts`), as a failed sync is. The record knows the key only by StashDB's answers, so a
 // key removed just before the last step is done does not hold `finished` back.
@@ -32,6 +43,7 @@
 
 import { KEY_PLACE } from "../catalogue/integration.ts";
 import type { Host, KvService } from "../host.ts";
+import { THEPORNDB_KEY_PLACE } from "../theporndb/key.ts";
 
 export const SETUP_KEY = "setup/progress";
 
@@ -42,14 +54,18 @@ export const SETUP_KEY = "setup/progress";
 export const APP_SERVED = "stashflowServed";
 
 /** The events written once, each with when it first happened (ms). */
-export type SetupEvent = "buildStarted" | "buildFinished" | "indexerSearched" | "indexerAnswered" | typeof APP_SERVED | "scenePlayed";
+export type SetupEvent = "buildStarted" | "buildFinished" | "studioImported" | "indexerSearched" | "indexerAnswered" | typeof APP_SERVED | "scenePlayed";
 
 export interface SetupRecord {
   v: 1;
   /** StashDB's last answer about the saved key; absent until it has been asked. */
   key?: "accepted" | "rejected";
+  /** ThePornDB's last answer about the saved token; absent until it has been asked. */
+  thePornDB?: "accepted" | "rejected";
   buildStarted?: number;
   buildFinished?: number;
+  /** The first ThePornDB Studio imported (a Favourite or automatic): steps 2 and 3 with ThePornDB alone. */
+  studioImported?: number;
   /** A search ran that no indexer answered: step 4 then says so, where before it is "not checked yet". */
   indexerSearched?: number;
   indexerAnswered?: number;
@@ -60,12 +76,15 @@ export interface SetupRecord {
   finished?: number;
 }
 
-const STEP_EVENTS = ["buildStarted", "buildFinished", "indexerAnswered", APP_SERVED, "scenePlayed"] as const;
+const LATER_EVENTS = ["indexerAnswered", APP_SERVED, "scenePlayed"] as const;
 
 /** The record about to be written, with `finished` once it leaves all six steps done. */
 function withFinished(record: SetupRecord, now: number): SetupRecord {
-  if (record.finished !== undefined || record.key !== "accepted" || STEP_EVENTS.some((e) => record[e] === undefined)) return record;
-  return { ...record, finished: now };
+  if (record.finished !== undefined || LATER_EVENTS.some((e) => record[e] === undefined)) return record;
+  if (record.key === "rejected" || record.thePornDB === "rejected") return record;
+  const stashdb = record.key === "accepted" && record.buildStarted !== undefined && record.buildFinished !== undefined;
+  const thePornDB = record.thePornDB === "accepted" && record.studioImported !== undefined;
+  return stashdb || thePornDB ? { ...record, finished: now } : record;
 }
 
 export async function readSetup(kv: KvService): Promise<SetupRecord> {
@@ -104,17 +123,18 @@ export async function noteSetup(host: Host, event: SetupEvent, now = Date.now())
 }
 
 /**
- * StashDB answered about the saved key: accepted it, or rejected it. Written only when the answer
- * differs from the last one, or finishes set-up; read each time, since another instance may have
- * heard otherwise. Called where StashDB is already being asked over the network, never on a
- * Viewer's request.
+ * A source answered about its saved key: accepted it, or rejected it (StashDB's key by default,
+ * else ThePornDB's token). Written only when the answer differs from the last one, or finishes
+ * set-up; read each time, since another instance may have heard otherwise. Called where the source
+ * is already being asked over the network, never on a Viewer's request.
  */
-export async function noteKeyAnswer(host: Host, accepted: boolean, now = Date.now()): Promise<void> {
+export async function noteKeyAnswer(host: Host, accepted: boolean, now = Date.now(), source: "stashdb" | "theporndb" = "stashdb"): Promise<void> {
   try {
-    const key = accepted ? "accepted" : "rejected";
+    const answer = accepted ? "accepted" : "rejected";
+    const field = source === "stashdb" ? "key" : "thePornDB";
     const record = await readSetup(host.kv);
-    const next = withFinished({ ...record, key }, now);
-    if (record.key !== key || next.finished !== record.finished) await host.kv.put(SETUP_KEY, JSON.stringify(next));
+    const next = withFinished({ ...record, [field]: answer }, now);
+    if (record[field] !== answer || next.finished !== record.finished) await host.kv.put(SETUP_KEY, JSON.stringify(next));
   } catch {
     // A note only.
   }
@@ -138,16 +158,44 @@ export async function noteIndexerAnswer(host: Host, answer: unknown): Promise<vo
 
 export type KeyState = "missing" | "rejected" | "ok";
 
-/** The saved key's state: step 1's rule, which Needs attention and health read too. */
-export const keyState = (keySaved: boolean, record: SetupRecord): KeyState => (!keySaved ? "missing" : record.key === "rejected" ? "rejected" : "ok");
+/** A saved key's state from its source's last answer: step 1's rule, which Needs attention and health read too. */
+export const keyState = (keySaved: boolean, answer: SetupRecord["key"]): KeyState => (!keySaved ? "missing" : answer === "rejected" ? "rejected" : "ok");
+
+/** Step 1's state over both sources: each saved key's, and whether any is saved at all. */
+export interface SourceKeys {
+  stashdb: KeyState;
+  thePornDB: KeyState;
+}
+
+export const sourceKeys = (facts: Pick<SetupFacts, "keySaved" | "thePornDBKeySaved" | "record">): SourceKeys => ({
+  stashdb: keyState(facts.keySaved, facts.record.key),
+  thePornDB: keyState(facts.thePornDBKeySaved ?? false, facts.record.thePornDB),
+});
+
+/** Step 1 is done: a key is saved, and no saved one was rejected. */
+export const sourceConnected = (keys: SourceKeys) => (keys.stashdb === "ok" || keys.thePornDB === "ok") && keys.stashdb !== "rejected" && keys.thePornDB !== "rejected";
+
+/** What step 1 asks for while it is not done: the rejected key's fix, or which key to choose. */
+export function sourceInstruction(keys: SourceKeys): string {
+  const fixes = [
+    ...(keys.stashdb === "rejected" ? [`StashDB rejected the API key. Check it on ${KEY_PLACE}, then press Test connection there.`] : []),
+    ...(keys.thePornDB === "rejected" ? [`ThePornDB rejected the API token. Check it on ${THEPORNDB_KEY_PLACE}, then press Test connection there.`] : []),
+  ];
+  if (fixes.length) return fixes.join(" ");
+  return `Save a StashDB API key, a ThePornDB API token, or both. StashDB is invite-only: with an account at stashdb.org, copy the API key from your account page into ${KEY_PLACE}. ThePornDB is open to anyone: make a free account at theporndb.net and copy the API token from its API page into ${THEPORNDB_KEY_PLACE}.`;
+}
 
 export interface SetupFacts {
+  /** A StashDB key is saved. */
   keySaved: boolean;
+  /** A ThePornDB token is saved. */
+  thePornDBKeySaved?: boolean;
   record: SetupRecord;
   /** The build under way, as "12,345 of 1,100,000 Scenes"; null when none is running. */
   building?: string | null;
 }
 
+/** `stashdb` is step 1, Connect a Catalogue source: the name is the wizard step's (`guided-setup.ts`). */
 export type StepKey = "stashdb" | "import" | "build" | "sources" | "stashflow" | "play";
 
 export interface SetupStep {
@@ -168,43 +216,58 @@ export interface SetupProgress {
   next: SetupStep | null;
   /** All six were done together at some time (`SetupRecord.finished`), or are now. */
   finished: boolean;
-  /** The build can be started or carried on: a key StashDB has not rejected, no build finished yet. */
+  /** The build can be started or carried on: a StashDB key StashDB has not rejected, no build finished yet. */
   canBuild: boolean;
 }
 
 const HOURS = "A full build takes hours and carries on while this page is closed.";
+const FIRST_STUDIO = "Done when the first Studio is imported";
 
 /** The six steps as these facts leave them. */
 export function setupProgress(facts: SetupFacts): SetupProgress {
   const { record } = facts;
-  const key = keyState(facts.keySaved, record);
+  const keys = sourceKeys(facts);
+  // With a StashDB key the Catalogue is StashDB's build, as with no key at all; with a ThePornDB
+  // token alone, Studios are imported one by one.
+  const thePornDBOnly = facts.keySaved === false && facts.thePornDBKeySaved === true;
   const step = (number: number, stepKey: StepKey, title: string, done: boolean, instruction: string, waiting = "Not done yet"): SetupStep => ({ key: stepKey, number, title, done, instruction, waiting });
   // No search has been answered while this step is not done, so the last one was not either.
   const unanswered = record.indexerSearched !== undefined ? "No indexer answered the last search" : "Not checked yet";
+  const imported = record.studioImported !== undefined;
   const steps = [
-    step(
-      1,
-      "stashdb",
-      "Connect to StashDB",
-      key === "ok",
-      key === "rejected"
-        ? `StashDB rejected the API key. Check it on ${KEY_PLACE}, then press Test connection there.`
-        : `Create a free account at stashdb.org and copy the API key from your account page. Paste it into ${KEY_PLACE}.`,
-    ),
-    step(
-      2,
-      "import",
-      "Choose what to import",
-      record.buildStarted !== undefined,
-      "Optional. Leave the What to import tab of settings as it is to import all of StashDB, or narrow it there. Changing it later checks every Scene again, so choose now, then press Build the Catalogue.",
-    ),
-    step(
-      3,
-      "build",
-      "Build the Catalogue",
-      record.buildFinished !== undefined,
-      facts.building ? `Building: ${facts.building} so far. ${HOURS}` : `The build starts within a few minutes. ${HOURS} Press Build the Catalogue if it has stopped.`,
-    ),
+    step(1, "stashdb", "Connect a Catalogue source", sourceConnected(keys), sourceInstruction(keys)),
+    thePornDBOnly
+      ? step(
+          2,
+          "import",
+          "Choose what to import",
+          imported,
+          "With ThePornDB alone the add-on chooses the Studios: a Studio's whole history is imported once your sources have found Releases of 3 of its Scenes within 30 days, or when a Viewer makes it a Favourite. To widen it, add ThePornDB Studios to always import, or days of new ThePornDB releases, in the What to import tab of settings, which also says which Scenes are kept; creator sites are left out unless you include them there. This step is done when the first Studio is imported.",
+          `${FIRST_STUDIO}, as your sources find Releases or a Viewer favourites a Studio`,
+        )
+      : step(
+          2,
+          "import",
+          "Choose what to import",
+          record.buildStarted !== undefined,
+          "Optional. Leave the What to import tab of settings as it is to import all of StashDB, or narrow it there. Changing it later checks every Scene again, so choose now, then press Build the Catalogue.",
+        ),
+    thePornDBOnly
+      ? step(
+          3,
+          "build",
+          "Build the Catalogue",
+          imported,
+          "With ThePornDB alone nothing is built in one go: a Studio's whole history is imported once your sources have found Releases of 3 of its Scenes within 30 days, or when a Viewer makes it a Favourite. This step is done when the first Studio is imported.",
+          `${FIRST_STUDIO}, as your sources find Releases or a Viewer favourites a Studio`,
+        )
+      : step(
+          3,
+          "build",
+          "Build the Catalogue",
+          record.buildFinished !== undefined,
+          facts.building ? `Building: ${facts.building} so far. ${HOURS}` : `The build starts within a few minutes. ${HOURS} Press Build the Catalogue if it has stopped.`,
+        ),
     step(
       4,
       "sources",
@@ -222,8 +285,11 @@ export function setupProgress(facts: SetupFacts): SetupProgress {
     ),
     step(6, "play", "Play a Scene", record.scenePlayed !== undefined, "Open a Scene in StashFlow and press Play."),
   ];
-  const next = record.finished !== undefined ? null : (steps.find((s) => !s.done) ?? null);
-  return { steps, next, finished: next === null, canBuild: key === "ok" && record.buildFinished === undefined };
+  // With ThePornDB alone, steps 2 and 3 wait on what the later steps bring: those come first.
+  const waitsOnLater = (s: SetupStep) => thePornDBOnly && (s.key === "import" || s.key === "build");
+  const open = steps.filter((s) => !s.done);
+  const next = record.finished !== undefined ? null : (open.find((s) => !waitsOnLater(s)) ?? open[0] ?? null);
+  return { steps, next, finished: next === null, canBuild: facts.keySaved && keys.stashdb === "ok" && record.buildFinished === undefined };
 }
 
 /**
@@ -243,7 +309,7 @@ export function workingLine(available: string | null, synced: string | null, att
  */
 export function setupVerdict(progress: SetupProgress, facts: { problem?: string | null; available: string | null; synced: string | null }): string {
   const { next } = progress;
-  // A key missing or rejected is step 1's own instruction, which says where to fix it.
+  // No key, or a rejected one, is step 1's own instruction, which says which and where to fix it.
   if (next?.key === "stashdb") return next.instruction;
   if (facts.problem) return facts.problem;
   if (next) return `Next is ${next.title}. The Status page says how.`;
