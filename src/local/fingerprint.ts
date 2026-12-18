@@ -13,11 +13,14 @@
 // Scenes holding the file's fingerprints within that 5% go to the clearly closest duration; when none is clearly
 // closest the file stays Unmatched, and no name Match settles it.
 //
-// `lookUpFingerprints` is the one lookup, for the scan's new and changed files (scan.ts) and the
-// slow relook of Local Scenes (ticket 16). Every file is fingerprinted from its first scan.
+// `lookUpFingerprints` is the one lookup on a source, for the scan's new and changed files (scan.ts)
+// and the slow relook of Local Scenes (ticket 16). Every file is fingerprinted from its first scan.
+// With a ThePornDB key (#13), a file StashDB answers nothing for, or every file with no StashDB key,
+// is asked of ThePornDB by its pHash alone (`lookUpFingerprintInTurn`), a request a file and paced.
 
 import { sceneDuration } from "../catalogue/item.ts";
 import type { CatalogueSource } from "../catalogue/source.ts";
+import type { CatalogueSources } from "../catalogue/sources.ts";
 import type { FingerprintQuery, StashScene } from "../stashdb/client.ts";
 import { DURATION_AGREES } from "./identify.ts";
 
@@ -111,4 +114,31 @@ export async function lookUpFingerprints(source: CatalogueSource, files: Fingerp
     verdicts[i] = decideByFingerprint(answers[k] ?? [], asked[i]!, files[i]!.durationSec);
   });
   return verdicts;
+}
+
+/** What ThePornDB is asked of a file: its pHash alone, one request a file (spec "Local files"). */
+export function thePornDBQuery(fp: Fingerprints): FingerprintQuery[] {
+  return fingerprintQuery(fp).filter((q) => q.algorithm === "PHASH");
+}
+
+/**
+ * Look a file up on each Catalogue source in turn (#13): StashDB first, the Catalogue of record;
+ * a file StashDB answers nothing for (no Scene within its length) is then asked of ThePornDB by its
+ * pHash. A tie on StashDB settles it: ThePornDB is not asked. Throws when a source fails, ThePornDB's
+ * `paced` and `cooling_down` included (`theporndb/client.ts`).
+ */
+export async function lookUpFingerprintInTurn(sources: CatalogueSources, file: FingerprintFile): Promise<FingerprintVerdict> {
+  if (sources.stashdb) {
+    const [verdict] = await lookUpFingerprints(sources.stashdb, [file]);
+    if (verdict) return verdict;
+  }
+  return lookUpOnThePornDB(sources, file);
+}
+
+/** A file looked up on ThePornDB alone, by its pHash; null with no ThePornDB key or no pHash. */
+export async function lookUpOnThePornDB(sources: CatalogueSources, file: FingerprintFile): Promise<FingerprintVerdict> {
+  const asked = thePornDBQuery(file.fingerprints);
+  if (!sources.theporndb || asked.length === 0) return null;
+  const [found] = await sources.theporndb.scenesByHashes([asked]);
+  return decideByFingerprint(found ?? [], asked, file.durationSec);
 }

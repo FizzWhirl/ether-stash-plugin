@@ -182,6 +182,14 @@ Scene. A key removed leaves its Scenes in place, no longer synced.
   ThePornDB); `stash_id_endpoint` filters accept either.
 - **Local files.** With a ThePornDB key, an unknown file's pHash is looked up on ThePornDB
   (`/scenes/hash/<phash>?type=PHASH`) before it becomes a Local Scene.
+  As built (#13): `lookUpFingerprintInTurn` (`local/fingerprint.ts`) asks StashDB first (oshash
+  and pHash), then ThePornDB by the pHash alone when StashDB has nothing within the file's length
+  (a tie on StashDB stays a tie). A ThePornDB-only install scans and identifies (the claim's step 5
+  needs any Catalogue source; a new Local Scene's Guessed details are then its date alone, no
+  name Match). Local files' lifecycle (restore, moves, copies, leaving, Ignored, Missing) fetches a
+  Scene from its own source through `CatalogueSources`. ThePornDB's pace pauses the scan
+  (`continueInMs`); a cooldown or failure leaves the file for the next scan. The weekly relook asks
+  ThePornDB, one file a request, for the Local Scenes StashDB has nothing for.
 - **Status page.** The Catalogue panel shows each source: Studios imported (automatic, Favourite,
   always), Scenes, last sync, and the cooldown when one is running.
 - **Glossary.** When built, CONTEXT.md's Scene and Local Scene say "a Catalogue source" where they

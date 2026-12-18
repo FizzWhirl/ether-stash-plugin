@@ -23,6 +23,11 @@ Ether it needs when that changes.
   ThePornDB Studio's or Performer's new Scenes come in. Removing the
   ThePornDB token, or turning its card off, stops that sync: the Scenes stay and play, and the
   Status page says they are no longer synced.
+- **Local files looked up on ThePornDB:** with a ThePornDB token, a Local file StashDB does not
+  know (or every file, with no StashDB key) is looked up on ThePornDB by its pHash before it
+  becomes a Local Scene, and a file ThePornDB knows becomes that Scene's Local file. The weekly
+  relook asks ThePornDB too, so a Local Scene it comes to know is folded into its Scene. A
+  ThePornDB-only install now scans its folders: before, its files waited for a StashDB key.
 - **Performers sorted by career length** are refused with a message, as Stash itself refuses that
   sort, rather than listed by career start. StashFlow does not offer it.
 

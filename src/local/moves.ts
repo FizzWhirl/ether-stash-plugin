@@ -19,8 +19,7 @@
 import type { readFilters } from "../catalogue/filters.ts";
 import { isLocalSceneId } from "../catalogue/scene-id.ts";
 import type { Host } from "../host.ts";
-import type { StashDB } from "../stashdb/client.ts";
-import { catalogueSources } from "../catalogue/sources.ts";
+import type { CatalogueSources } from "../catalogue/sources.ts";
 import { faultCode } from "../words/model.ts";
 import { scenesWithMissing } from "./leave.ts";
 import { missingAgain } from "./missing.ts";
@@ -76,10 +75,10 @@ export async function probeForMoves(host: Host, queue: MoveCandidate[], origins:
 
 /**
  * Pair each probed new file with an unlisted or Missing file of the same size and duration, each one
- * once. A Missing StashDB Scene's file pairs only when StashDB can be asked (its Scene is written
- * again). Returns the places of the unlisted files paired.
+ * once. A Missing Catalogue Scene's file pairs only when its source can be asked (`canFetch`: its
+ * Scene is written again). Returns the places of the unlisted files paired.
  */
-export function pairMoves(queue: MoveCandidate[], origins: LocalFileRecord[], known: Set<string>, canFetch: boolean): Set<string> {
+export function pairMoves(queue: MoveCandidate[], origins: LocalFileRecord[], known: Set<string>, canFetch: (sceneId: string) => boolean): Set<string> {
   const claimed = new Set<string>();
   for (const q of queue) {
     delete q.from;
@@ -90,7 +89,7 @@ export function pairMoves(queue: MoveCandidate[], origins: LocalFileRecord[], kn
         !claimed.has(placeKey(r.root, r.path)) &&
         r.size === q.size &&
         Math.abs(r.probe!.durationSec - q.probe!.durationSec) <= SAME_DURATION_SEC &&
-        (r.state !== "missing" || isLocalSceneId(r.sceneId!) || canFetch),
+        (r.state !== "missing" || isLocalSceneId(r.sceneId!) || canFetch(r.sceneId!)),
     );
     if (!o) continue;
     claimed.add(placeKey(o.root, o.path));
@@ -101,14 +100,14 @@ export function pairMoves(queue: MoveCandidate[], origins: LocalFileRecord[], kn
 
 /**
  * The file at `place` taking `origin`'s place: its Scene and fingerprints, and written to Ether when the
- * Scene was Missing or is a Local Scene. Null when its StashDB Scene cannot be fetched. The caller
+ * Scene was Missing or is a Local Scene. Null when its Catalogue Scene cannot be fetched. The caller
  * stores the record and removes the origin's.
  */
 export async function movedRecord(
   host: Host,
   place: MoveCandidate,
   origin: LocalFileRecord,
-  db: StashDB | null,
+  sources: CatalogueSources | null,
   filters: Filters,
   pairing: boolean,
 ): Promise<LocalFileRecord | null> {
@@ -131,10 +130,10 @@ export async function movedRecord(
     await writeLocalScene(host, moved);
   } else if (origin.state === "missing") {
     // The Scene was written without this file's Available: write it again.
-    if (!db) return null;
+    if (!sources) return null;
     let scene;
     try {
-      scene = await catalogueSources({ stashdb: db }).scene(origin.sceneId);
+      scene = await sources.scene(origin.sceneId);
     } catch {
       return null;
     }
@@ -148,13 +147,13 @@ export async function movedRecord(
  * A pairing its contents disagree with: the file paired goes back to being Missing (keeping the time
  * it went Missing, when it was Missing before this scan) and this file's record goes, to be identified anew.
  */
-export async function undoPairing(host: Host, paired: LocalFileRecord, now: number, healthyMs: number, db: StashDB | null): Promise<void> {
+export async function undoPairing(host: Host, paired: LocalFileRecord, now: number, healthyMs: number, sources: CatalogueSources | null): Promise<void> {
   const store = new LocalFileStore(host.kv);
   const origin = paired.pairedWith!;
   await store.remove(paired.root, paired.path);
   const missing: LocalFileRecord =
     origin.state === "missing" ? origin : { ...origin, state: "missing", was: origin.state as "identified" | "unmatched", missingSince: now, missingAt: healthyMs };
-  await missingAgain(host, missing, await scenesWithMissing(host), { stashdb: db });
+  await missingAgain(host, missing, await scenesWithMissing(host), { sources });
 }
 
 /** The recorded files by their contents (`contentKey`), read once and kept in step with the scan's writes. */

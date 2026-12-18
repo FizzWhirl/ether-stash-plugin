@@ -6,10 +6,10 @@ import { describe, it } from "node:test";
 import { CLAIM_ORDER } from "../src/local/claim.ts";
 
 describe("the folder scan's claim order", () => {
-  it("is returned, read, paired, Ignored, StashDB, moved, copied, identified", () => {
+  it("is returned, read, paired, Ignored, a Catalogue source, moved, copied, identified", () => {
     assert.deepEqual(
       CLAIM_ORDER.map((step) => step.name),
-      ["returned", "read", "paired", "ignored", "needsStashDB", "moved", "copied", "identified"],
+      ["returned", "read", "paired", "ignored", "needsCatalogueSource", "moved", "copied", "identified"],
     );
   });
 });

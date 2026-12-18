@@ -26,7 +26,7 @@
 
 import { KEY_PLACE } from "../catalogue/integration.ts";
 import { readApiKey, stashdbFor } from "../catalogue/job.ts";
-import { isLocalSceneId, isStashDbId } from "../catalogue/scene-id.ts";
+import { isLocalSceneId, isStashDbId, isThePornDbId } from "../catalogue/scene-id.ts";
 import type { Host } from "../host.ts";
 import type { StashDB } from "../stashdb/client.ts";
 import { actionValues, type ActionResult } from "../actions.ts";
@@ -64,6 +64,7 @@ const fail = (text: string): ActionResult => ({ toast: { text, kind: "error" }, 
 function notEditable(id: string): string | null {
   if (isLocalSceneId(id)) return null;
   if (isStashDbId(id)) return "Scenes from StashDB cannot be edited: their details are StashDB's.";
+  if (isThePornDbId(id)) return "Scenes from ThePornDB cannot be edited: their details are ThePornDB's.";
   return `No Local Scene has the id ${id}.`;
 }
 
@@ -205,7 +206,7 @@ async function localSceneNow(host: Host, id: string): Promise<{ ok: true; detail
   const files = new LocalFileStore(host.kv);
   const [details, withFiles, withMissing] = await Promise.all([new LocalSceneDetailsStore(host.kv).get(id), files.scenesWithFiles([id]), files.scenesWithMissing([id])]);
   if (!details) return { ok: false, reason: `No Local Scene has the id ${id}.` };
-  if (!withFiles.has(id) && !withMissing.has(id)) return { ok: false, reason: `"${details.title}" is no longer in the library: its files were removed, or StashDB came to know it. Pick another Scene.` };
+  if (!withFiles.has(id) && !withMissing.has(id)) return { ok: false, reason: `"${details.title}" is no longer in the library: its files were removed, or StashDB or ThePornDB came to know it. Pick another Scene.` };
   return { ok: true, details };
 }
 
