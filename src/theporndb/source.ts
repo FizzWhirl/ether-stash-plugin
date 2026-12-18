@@ -16,7 +16,8 @@ import { thePornDbId, sourceOfId, THEPORNDB_PREFIX } from "../catalogue/scene-id
 import type { CatalogueSource } from "../catalogue/source.ts";
 import type { KvService } from "../host.ts";
 import type { ScenePage, StashImage, StashScene } from "../stashdb/client.ts";
-import { productCode, sceneTypeOf, type ThePornDBList } from "./jav-movies.ts";
+import { productCode } from "../matching/product-code.ts";
+import { sceneTypeOf, type ThePornDBList } from "./jav-movies.ts";
 import { CHANGES_PER_PAGE, PER_PAGE, RESULT_CAP, type ThePornDB, type TpdbPerformer, type TpdbScene, type TpdbSite } from "./client.ts";
 
 /**
@@ -41,63 +42,16 @@ export const TPDB_QUERY = {
 /** Performers asked of ThePornDB for one name: the exact one is near the top of a name search. */
 const NAMED_PERFORMERS = 10;
 
-/**
- * Where a site's or Performer's ThePornDB number is kept once looked up (they never change), and
- * which list a kept JAV title or movie is in: ThePornDB answers one by id only from its own list
- * (`/jav/<uuid>`; `/scenes/<uuid>` is a 404, measured 2026-12-19), and the id does not say.
- */
+/** Where a site's or Performer's ThePornDB number is kept once looked up (they never change). */
 export interface ThePornDBIds {
   get(key: string): Promise<number | undefined>;
   put(key: string, n: number): Promise<void>;
-  /** The list a Scene's UUID is in: `/scenes` unless remembered otherwise. */
-  listOf(uuid: string): Promise<ThePornDBList>;
-  /** Remembers the list of each JAV title and movie among these Scenes (a Scene needs nothing). */
-  rememberLists(scenes: StashScene[]): Promise<void>;
 }
 
-const listOfScene = (s: StashScene): ThePornDBList | null => (s.sceneType === "JAV" ? "jav" : s.sceneType === "Movie" ? "movies" : null);
-
-/**
- * Numbers kept in the install's storage, one small key each (`theporndb/n/<kind>/<uuid>`); the
- * lists of JAV titles and movies grouped by the UUID's first two hex digits (`theporndb/list/3e`).
- */
+/** Numbers kept in the install's storage, one small key each (`theporndb/n/<kind>/<uuid>`). */
 export function kvIds(kv: KvService): ThePornDBIds {
   const key = (k: string) => `theporndb/n/${k}`;
-  const listKey = (uuid: string) => `theporndb/list/${uuid.slice(0, 2).toLowerCase()}`;
-  const readLists = async (k: string): Promise<Record<string, ThePornDBList>> => {
-    try {
-      const raw = await kv.get(k);
-      const parsed = raw ? (JSON.parse(raw) as unknown) : null;
-      return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? (parsed as Record<string, ThePornDBList>) : {};
-    } catch {
-      return {};
-    }
-  };
   return {
-    async listOf(uuid) {
-      const list = (await readLists(listKey(uuid)))[uuid.toLowerCase()];
-      return list === "jav" || list === "movies" ? list : "scenes";
-    },
-    async rememberLists(scenes) {
-      const changed = new Map<string, Record<string, ThePornDBList>>();
-      for (const s of scenes) {
-        const list = listOfScene(s);
-        if (!list || !owns(s.id)) continue;
-        const uuid = uuidOf(s.id);
-        const k = listKey(uuid);
-        const group = changed.get(k) ?? (await readLists(k));
-        if (group[uuid] === list) continue;
-        group[uuid] = list;
-        changed.set(k, group);
-      }
-      for (const [k, group] of changed) {
-        try {
-          await kv.put(k, JSON.stringify(group));
-        } catch {
-          // Storage full or busy: remembered with the next keep.
-        }
-      }
-    },
     async get(k) {
       try {
         const raw = await kv.get(key(k));
@@ -120,18 +74,7 @@ export function kvIds(kv: KvService): ThePornDBIds {
 /** Numbers kept for this adapter's life only (the tests). */
 export function memoryIds(): ThePornDBIds {
   const held = new Map<string, number>();
-  const lists = new Map<string, ThePornDBList>();
-  return {
-    get: async (k) => held.get(k),
-    put: async (k, n) => void held.set(k, n),
-    listOf: async (uuid) => lists.get(uuid.toLowerCase()) ?? "scenes",
-    rememberLists: async (scenes) => {
-      for (const s of scenes) {
-        const list = listOfScene(s);
-        if (list && owns(s.id)) lists.set(uuidOf(s.id), list);
-      }
-    },
-  };
+  return { get: async (k) => held.get(k), put: async (k, n) => void held.set(k, n) };
 }
 
 const owns = (id: string) => sourceOfId(id) === "theporndb";
@@ -267,12 +210,27 @@ export function thePornDBLists(tpdb: ThePornDB, ids: ThePornDBIds): ThePornDBLis
   };
 }
 
-export function thePornDBSource(tpdb: ThePornDB, ids: ThePornDBIds): CatalogueSource {
-  const { numberOf, scenes } = thePornDBLists(tpdb, ids);
+/** Which of ThePornDB's lists an adapter reads, and how it learns a Scene's list from its id. */
+export interface ThePornDBSourceOptions {
+  /** The list its searches and its Studios' and Performers' Scenes are read from (default `/scenes`). */
+  list?: ThePornDBList;
+  /**
+   * The list a Scene is on, by its id: ThePornDB answers a JAV title or movie by id only on its own
+   * list (`/scenes/<uuid>` is a 404, measured 2026-12-19). Default: `/scenes`. The install's sources
+   * read it from the kept item's Scene type (`keptListOf`).
+   */
+  listOf?: (id: string) => Promise<ThePornDBList>;
+}
+
+export function thePornDBSource(tpdb: ThePornDB, ids: ThePornDBIds, options: ThePornDBSourceOptions = {}): CatalogueSource {
+  const lists = thePornDBLists(tpdb, ids);
+  const { numberOf } = lists;
+  const list = options.list ?? "scenes";
+  const scenes = (query: Record<string, string | number>, pageNo: number, perPage: number) => lists.scenes(query, pageNo, perPage, list);
 
   async function sceneById(id: string): Promise<StashScene | null> {
     if (!owns(id)) return null;
-    return thePornDBSceneIn(tpdb, await ids.listOf(uuidOf(id)), uuidOf(id));
+    return thePornDBSceneIn(tpdb, options.listOf ? await options.listOf(id) : "scenes", uuidOf(id));
   }
 
   return {

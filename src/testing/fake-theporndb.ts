@@ -139,6 +139,10 @@ export class FakeThePornDB {
         // The shared Performer's number (a Scene lists the site's own Performer, the shared one its `parent`).
         if (performer && "performers" in x && !(x as TpdbScene).performers.some((p) => String(p.parent?._id ?? p._id) === performer)) return false;
         const names = "title" in x ? [x.title] : [(x as { name: string }).name, ...((x as { aliases?: string[] }).aliases ?? [])];
+        // A product code asked of `/jav` is fuzzy (measured 2026-12-19: `SAVR-1242` answered 29 rows,
+        // mostly the label's other titles): every title whose code starts with its first three letters.
+        const fuzzy = list[1] === "jav" && words ? /^([a-z]{3})[a-z]{0,3}-?\d+$/.exec(words)?.[1] : undefined;
+        if (fuzzy) return names.some((n) => n.toLowerCase().startsWith(fuzzy));
         return !words || names.some((n) => n.toLowerCase().includes(words));
       });
       if (order === "former_created") all.sort((a, b) => Date.parse((a as TpdbScene).created) - Date.parse((b as TpdbScene).created));
