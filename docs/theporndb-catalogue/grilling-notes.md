@@ -22,6 +22,11 @@ Settled with the Owner on 2026-12-18, after measuring ThePornDB's API from a thr
 7. **Tags with both keys?** Matched to StashDB's by name or alias; unmatched ones stay ThePornDB's.
 8. **Performers with both keys?** Paired only on a name or alias plus one more fact (birthday,
    shared link, a shared Scene); otherwise kept apart.
+   Added 2026-12-19 (the coordinator's decision, building #16): a ThePornDB Performer whose own
+   `links` name a StashDB Performer (`https://stashdb.org/performers/<uuid>`, measured that day:
+   ThePornDB's links often carry one) is that Performer on the link alone, unless StashDB has none
+   or deleted them; the name-plus-fact rule is the fallback. Known limit: a StashDB Favourite with
+   no pairing yet is not looked for on ThePornDB.
 9. **Build order?** Both pieces (ThePornDB alone, and both keys) in one spec.
 10. **Do Hint providers count toward automatic Studios?** Yes, the same as the indexers' Releases,
     while the Hint providers are on; TPB's StashDB-id list only with a StashDB key.

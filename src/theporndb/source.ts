@@ -123,6 +123,29 @@ function studioOf(site: TpdbSite | null): StashScene["studio"] {
   };
 }
 
+/** A StashDB Performer's page (`https://stashdb.org/performers/<uuid>`): its id, lowercased. */
+const STASHDB_PERFORMER = /^https?:\/\/(?:www\.)?stashdb\.org\/performers\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:[/?#]|$)/i;
+
+/** What a ThePornDB Performer's record says that can show them to be a StashDB Performer (`StashPerformerRef.identity`). */
+export type PerformerIdentity = NonNullable<StashScene["performers"][number]["performer"]["identity"]>;
+
+/**
+ * What a ThePornDB Performer's record says that can show them to be a StashDB Performer: an exact
+ * whole birthday (`YYYY-MM-DD`, a time after it aside; none when `birthday_type` says anything, as
+ * it is null for exact ones), their web addresses (`links`, a site's label to an address; a list
+ * is read too), and the StashDB Performer a `stashdb.org/performers/<uuid>` link names.
+ */
+export function performerIdentity(extras: TpdbPerformer["extras"]): PerformerIdentity {
+  const day = extras?.birthday_type ? null : /^(\d{4}-\d{2}-\d{2})(?:$|[T ])/.exec(extras?.birthday?.trim() ?? "");
+  const raw = extras?.links;
+  const values: unknown[] = Array.isArray(raw) ? raw : raw && typeof raw === "object" ? Object.values(raw) : [];
+  const links = values.filter((v): v is string => typeof v === "string" && v.trim() !== "").map((v) => v.trim());
+  const stashdb = links.map((l) => STASHDB_PERFORMER.exec(l)?.[1]?.toLowerCase()).find((id) => id !== undefined) ?? null;
+  return { birthday: day?.[1] ?? null, links, stashdb };
+}
+
+const known = (identity: PerformerIdentity) => (identity.birthday || identity.stashdb || identity.links.length > 0 ? { identity } : {});
+
 /**
  * A ThePornDB Scene in the `StashScene` shape, its ids `tpdb-`. A JAV title or a movie is a Scene
  * too, with its `sceneType`; a JAV title's code is its product code (`jav-movies.ts`).
@@ -149,6 +172,7 @@ export function sceneFromThePornDB(s: TpdbScene): StashScene {
         merged_into_id: null,
         aliases: shared.aliases ?? [],
         ...(http(image) ? { images: [{ url: image }] } : {}),
+        ...known(performerIdentity(shared.extras)),
       },
     });
   }

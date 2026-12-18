@@ -74,6 +74,12 @@ Ether it needs when that changes.
   ThePornDB entry left in place, which plays the StashDB Scene). The
   ThePornDB Scene leaves every list for good, and its old id reaches the StashDB Scene. Anything
   less sure is left as it is.
+- **Both keys: one Performer when surely the same person.** A ThePornDB Performer is shown as the
+  StashDB Performer of the same name or alias only when one more thing agrees: the same birthday,
+  a web address both list, or a Scene both hold. Their page then lists both sources' Scenes, and
+  ThePornDB's Scenes name the StashDB Performer. A ThePornDB Performer whose links name a StashDB
+  Performer is that Performer. A Favourite follows to the StashDB Performer and still brings their
+  ThePornDB Scenes. Otherwise they stay two Performers.
 - **Performers sorted by career length** are refused with a message, as Stash itself refuses that
   sort, rather than listed by career start. StashFlow does not offer it.
 

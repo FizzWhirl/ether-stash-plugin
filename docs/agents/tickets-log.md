@@ -326,3 +326,38 @@ Performer, Studio or Tag take StashDB ids only. No kind item field or manifest p
   Viewer's move stays there (known limit); a held Scene is Merged only
   with a ThePornDB token; the add-on's `tpdb-` Performer/Studio/Tag Favourites are #15's and #16's.
 - **Manifest/settings:** none; no kind item field added (`mergedFrom` is in the add-on's own KV).
+## #16 ThePornDB 12: both keys, Performers joined only when surely the same person (2026-12-19)
+
+- **Built:** `src/theporndb/performer-pairs.ts`: the rule `samePerformerAcrossSources` (generic
+  over its candidates; `personName` keeps word breaks, folds `Ł`/`ø`/`æ`-style letters and drops
+  an apostrophe or dot inside a word; `sameLink` compares host, path and query and refuses a bare
+  site); `stashDbPerformersOf` (called by `keepThePornDBScenes` with a StashDB key: a StashDB link
+  pairs alone via `aliveStashDbPerformer`, following `merged_into_id`; Scenes StashDB holds pair
+  with no request; else StashDB's `searchPerformer`, again a week later); `withStashDbPerformers`.
+  `src/theporndb/performer-pair-store.ts` (256 keys each by FNV-1a; no ThePornDB code imported,
+  so `viewer-state.ts` reads it): `readPair`, `writePair`, `ensureTwin`, `performerTwins`,
+  `idsOfStashDbPerformer`, `stashDbPerformerOf`, `asPairedPerformers`, `repointPairs`,
+  `pairedStashDbPerformersIn`, `PAIR_BUCKETS`. Favourites: read-time resolution in `ViewerState`
+  (`personal`, no write on a read; `setFavourite`/`setRating` read strictly and keep the fold) and
+  `allFavourites`; `favouriteHistoryChanged` for a Performer covers every id of them;
+  `upkeepFavouritePerformerWalks` (each sync run) wants a Favourite StashDB Performer's twins'
+  walks and stops a walk whose Favourite is gone (`walksWantedFor`, `history.ts`). The sync's
+  weekly `pairs` stream re-points pairings of a merged StashDB Performer, its place a bucket index.
+  New: StashDB client `performersByName` (`searchPerformer`, 25) and `performersById` (50 a
+  request, `merged_into_id`), on the source seam and in the fake (`searchPerformers`,
+  `mergedPerformers`, `performerFound`; the fake's `queryPerformers` `name` is a substring and
+  `alias` ignored, as stash-box); `StashDbHolds.matched`; `StashPerformerRef.identity`
+  (`performerIdentity`, `theporndb/source.ts`). Test: `test/theporndb-performers.test.ts`.
+- **Measured (2026-12-19, by the coordinator):** a Scene's `performers[].parent.extras` carries
+  `birthday`, `birthday_type` (null in every sample) and `links` (a site label to one address,
+  often a `StashDB` one); Scenes and Studios carry no StashDB link. stash-box (read by the
+  coordinator): `queryPerformers` `name` is `ILIKE '%'||value||'%'`, `alias` unread;
+  `findPerformer` is a plain read.
+- **Seams to reuse:** #17 Merge: the pairings (`performer-pair-store.ts`); Performer Favourites
+  and ratings already follow a pairing at read time.
+- **Decisions:** buckets, not a key a pairing, against Ether's 10,000-key limit (losses heal, see
+  the store's header); no job and no read writes a Viewer's key; a star or unstar fails when its
+  pairing cannot be read. All-of (`INCLUDES_ALL`) is asked of the ids as given.
+- **Left for later:** a StashDB Favourite with no pairing yet is not looked for on ThePornDB; a
+  StashDB Performer deleted without a merge keeps the pairing; `searchPerformer` is deprecated in
+  stash-box for `searchPerformers`. No kind item field or manifest permission added.
