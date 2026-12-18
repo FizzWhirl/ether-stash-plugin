@@ -111,7 +111,14 @@ export interface TpdbPerformer {
   aliases?: string[];
   image?: string | null;
   last_updated?: string;
-  extras?: { gender?: string | null; birthday?: string | null; links?: unknown };
+  /**
+   * Measured 2026-12-19 on `/scenes?q=` and `/scenes/<uuid>` (a Scene's `performers[].parent`
+   * carries them too): `birthday` `YYYY-MM-DD`; `birthday_type` null in every sample (a value is
+   * taken to mean the birthday is not exact); `links` a map from a site's label to one address
+   * (`{"IAFD": "https://www.iafd.com/…", "StashDB": "https://stashdb.org/performers/<uuid>"}`), an
+   * empty list when there are none.
+   */
+  extras?: { gender?: string | null; birthday?: string | null; birthday_type?: string | null; links?: Record<string, string> | unknown[] | null };
 }
 
 /** One page of a list, and whether to ask for the next. */

@@ -53,6 +53,16 @@ export interface StashPerformerRef {
   cup_size?: string | null;
   breast_type?: string | null;
   career_start_year?: number | null;
+  /**
+   * ThePornDB's Performers only: what their record says that can show them to be a StashDB
+   * Performer (`theporndb/performer-pairs.ts`). Never written to an item.
+   */
+  identity?: {
+    birthday: string | null;
+    links: string[];
+    /** The StashDB Performer one of `links` names (`stashdb.org/performers/<uuid>`), by id. */
+    stashdb: string | null;
+  };
 }
 
 export interface StashStudioRef {
@@ -337,6 +347,32 @@ export interface WordStudio {
 }
 const WORD_STUDIO_FIELDS = "id name aliases urls { url } deleted";
 
+/** A Performer as `performersByName` answers it: what shows whether a ThePornDB Performer is them. */
+export interface NamedPerformer {
+  id: string;
+  name: string;
+  disambiguation: string | null;
+  aliases?: string[] | null;
+  gender: string | null;
+  birth_date: string | null;
+  urls?: { url: string }[] | null;
+  images?: { url: string }[] | null;
+  deleted?: boolean | null;
+  /** The Performer StashDB merged this one into, if it did. */
+  merged_into_id?: string | null;
+}
+const NAMED_PERFORMER_FIELDS = "id name disambiguation aliases gender birth_date urls { url } images { url } deleted merged_into_id";
+/**
+ * Performers StashDB's search answers for a name (`searchPerformer`, its full-text index of names
+ * and aliases, best first). Not `queryPerformers`: there `name` is a substring match (stash-box
+ * `internal/service/performer/query.go`: `ILIKE '%'||value||'%'`, quotes not stripped, so a quoted
+ * name matches nothing) and `alias` is not read at all (re-reviewed against stash-box main
+ * 4de5e1c and v0.10.3, 2026-12-19).
+ */
+const NAMED_PERFORMERS = 25;
+/** Performers asked by id in one request (`performersById`). */
+export const PERFORMERS_BY_ID = 50;
+
 const TAG_FIELDS = "id name aliases description created updated";
 
 const ME = `query Me { version { version } me { name roles } }`;
@@ -423,6 +459,16 @@ export interface StashDB {
    * word, by web address (`matching/studio-word.ts` decides which it names). One request.
    */
   studiosByWord?(text: string): Promise<WordStudio[]>;
+  /**
+   * The Performers StashDB's search finds for `name` (`searchPerformer`, names and aliases), at most
+   * `NAMED_PERFORMERS`: whether one is known by the name is the caller's to read. One request.
+   */
+  performersByName?(name: string): Promise<NamedPerformer[]>;
+  /**
+   * Performers by id, in order, as `performersByName` answers them (a deleted or merged one says
+   * so); an unknown id is null. One request for at most `PERFORMERS_BY_ID`.
+   */
+  performersById?(ids: string[]): Promise<(NamedPerformer | null)[]>;
   /**
    * StashDB's scene search for `term` (`searchScenes`), best first, at most `perPage`: any word may
    * match the title, Performers, Studio, date or code. For Local files named without a date
@@ -650,6 +696,19 @@ export function createStashDB(options: StashDBOptions): StashDB {
       const data = await call<Record<string, { studios: WordStudio[] } | null>>(q, { s: text.trim(), ...Object.fromEntries(urls.map((u, k) => [`u${k}`, u])) });
       const seen = new Set<string>();
       return [data.n, ...vars.map((_, k) => data[`u${k}`])].flatMap((d) => d?.studios ?? []).filter((s) => !seen.has(s.id) && seen.add(s.id));
+    },
+    async performersByName(name) {
+      // `searchPerformer` is marked deprecated for `searchPerformers` (paged), which StashDB's build may not have yet.
+      const q = `query PerformersByName($s: String!) { searchPerformer(term: $s, limit: ${NAMED_PERFORMERS}) { ${NAMED_PERFORMER_FIELDS} } }`;
+      return (await call<{ searchPerformer: NamedPerformer[] | null }>(q, { s: name.trim() })).searchPerformer ?? [];
+    },
+    async performersById(ids) {
+      const list = ids.slice(0, PERFORMERS_BY_ID);
+      if (list.length === 0) return [];
+      // p0: findPerformer(id: $i0) { … } …, one id each.
+      const q = `query PerformersById(${list.map((_, i) => `$i${i}: ID!`).join(", ")}) { ${list.map((_, i) => `p${i}: findPerformer(id: $i${i}) { ${NAMED_PERFORMER_FIELDS} }`).join(" ")} }`;
+      const data = await call<Record<string, NamedPerformer | null>>(q, Object.fromEntries(list.map((id, i) => [`i${i}`, id])));
+      return list.map((_, i) => data[`p${i}`] ?? null);
     },
     async searchScenes(term, perPage) {
       const data = await call<{ searchScenes: { scenes: StashScene[] } }>(SEARCH_SCENES, { term, perPage });

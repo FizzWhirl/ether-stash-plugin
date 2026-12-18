@@ -104,6 +104,16 @@ async function readWalk(host: Host, key: string): Promise<Walk | null> {
   }
 }
 
+/** The walks of this kind wanted for `reason`: one storage list, and a read a walk. */
+export async function walksWantedFor(host: Host, kind: HistoryOf["kind"], reason: string): Promise<HistoryOf[]> {
+  const out: HistoryOf[] = [];
+  for (const key of await host.kv.list(`${HISTORY_PREFIX}${kind}/`)) {
+    const walk = await readWalk(host, key);
+    if (walk?.for.includes(reason)) out.push(walk.of);
+  }
+  return out;
+}
+
 /** Wants this ThePornDB Studio's or Performer's whole history walked, or a StashDB Studio's ThePornDB gaps, for `reason`. */
 export async function wantHistory(host: Host, of: HistoryOf, reason: string, now = Date.now()): Promise<void> {
   if (!of.id.toLowerCase().startsWith(THEPORNDB_PREFIX) && !ofStashDB(of)) return;
