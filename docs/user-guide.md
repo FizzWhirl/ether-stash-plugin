@@ -82,11 +82,12 @@ Contents: [What it does](#what-it-does) · [What you need](#what-you-need) · [S
   Pack's next file that matches the Scene is checked instead (most often the right one is another
   Scene of the same day in the same Pack). The Pack is left out only when none of its matching
   files fits.
-- **Prepared ahead.** New Scenes from anyone's Favourite Performers and Studios (StashDB's, as its
-  sync brings them), or that anyone's saved filter lists, are prepared ahead after each sync: looked for before anyone plays them, so
+- **Prepared ahead.** New Scenes from anyone's Favourite Performers and Studios (StashDB's as its
+  sync brings them, ThePornDB's as its sync, the days of new ThePornDB Scenes or the
+  recent-release feed bring them), or that anyone's saved filter lists, are prepared ahead after each sync: looked for before anyone plays them, so
   they play at once (see Settings). So are the day's top 10 trending Scenes on StashDB, and up to
   10 Scenes of each Group page StashFlow lists.
-- **Favourites' Packs.** StashDB Favourite Studios' and Favourite Performers' Packs are found and their
+- **Favourites' Packs.** Favourite Studios' and Favourite Performers' Packs (StashDB's and ThePornDB's) are found and their
   file lists read ahead, so a Play picks the right Pack, and the right part of a 50-part Pack, at
   once (see Settings).
 - **Learning search words.** Searches that found little because of words the add-on did not
@@ -389,8 +390,7 @@ before downloads all of StashDB once for that rewrite, to find the Scenes to rem
 - **Shortest length (minutes)**: when the Scene's source knows its length.
 - **Youngest age** and **Oldest age**: a Scene is left out if a Performer of a Required gender
   (any Performer, when none is Required) was younger or older on its date; Performers without a
-  birth date on StashDB are not judged, so these leave out no ThePornDB Scene whose Performers
-  StashDB does not hold (none, with ThePornDB alone).
+  birth date (on StashDB, or a birthday on ThePornDB) are not judged.
 - **ThePornDB's creator sites**, **ThePornDB's JAV titles**, **ThePornDB's movies** (all off),
   **ThePornDB Studios to always import** and **Days of new ThePornDB Scenes** (0, off): see
   [Connect a Catalogue source](#1-connect-a-catalogue-source-required).
@@ -406,8 +406,8 @@ Blank or 0 means no limit for every number here.
   searches still use them.
 - **Away from home, play first** (up to 1080p): outside your home network, Releases up to this
   resolution are tried first; higher ones still follow if those fail.
-- **New Scenes prepared a day** (default 40; 0 means no limit): see below. New StashDB Scenes only.
-- **Read Favourites' Packs ahead of Play** (on; StashDB Favourites) and **Usenet Packs read a day** (default 40): see below.
+- **New Scenes prepared a day** (default 40; 0 means no limit): see below. StashDB's and ThePornDB's new Scenes.
+- **Read Favourites' Packs ahead of Play** (on; StashDB's and ThePornDB's Favourites) and **Usenet Packs read a day** (default 40): see below.
 
 **Fine tuning** holds numbers and switches that are right for most setups as they are.
 
@@ -427,8 +427,10 @@ Blank or 0 means no limit for every number here.
 ### Scenes prepared ahead
 
 After each sync, new Scenes (released in the last 90 days) from anyone's Favourite Performers and
-Studios are **prepared ahead**: Background work (see Health) searches your indexers for them, checks
-Usenet and debrid, and stores what it finds, so pressing Play answers at once. It queues at most
+Studios are **prepared ahead**. A ThePornDB Scene is new when ThePornDB added it in the last two
+days and its hourly sync, the days of new ThePornDB Scenes or the recent-release feed brings it;
+the Scenes a Favourite's whole history brings are not new. For each, Background work (see Health)
+searches your indexers, checks Usenet and debrid, and stores what it finds, so pressing Play answers at once. It queues at most
 30 new Scenes per sync and prepares them one at a time, waiting while someone's Play is being
 prepared. A Scene with nothing to play yet (Releases often reach indexers days after StashDB adds
 a Scene) is searched again 12 hours, 1 day and 3 days later. A search that no indexer could answer
@@ -444,7 +446,8 @@ Besides new Scenes, Background work prepares ahead the day's top 10 trending Sce
 (once a day) and, when StashFlow lists a Group page, up to 10 of its Scenes not yet Available.
 
 **Favourites' Packs** are read ahead too. Background work searches for the Packs of
-anyone's Favourite Studios and Performers, a newly starred one first, and reads the file lists of
+anyone's Favourite Studios and Performers, StashDB's and ThePornDB's alike (by name, under the
+same limits), a newly starred one first, and reads the file lists of
 those that can play now: debrid-cached torrents, torrents named without an info hash (read if
 your debrid service holds them), and NZBs. Each Pack's file list and the dates its
 files name are kept for good, so a Play matches the Scene's file without reading the Pack again, and
@@ -568,7 +571,9 @@ matched against its sub-studios' Scenes as well as its own.
 StashFlow's **Performer age** filter asks about a Scene's **Featured Performers**: the Performers
 whose gender the Performers screens list (the "Performers screens list" setting, under Fine
 tuning). The age it reads is the **Age in the Scene**: how old a Performer was on the Scene's
-date, worked out from the birth date on StashDB. It is never the Performer's age today.
+date, worked out from the birth date on StashDB, or the birthday on ThePornDB for a ThePornDB
+Performer (a Performer the add-on knows to be StashDB's too keeps StashDB's; a birthday ThePornDB
+marks as not exact counts as its year). It is never the Performer's age today.
 
 A Scene passes when every Featured Performer is in the range you set. A Scene with a Featured
 Performer whose age is not known is left out, and so is a Scene with no Featured Performer at all.
@@ -768,7 +773,7 @@ of them, all of them, none of them.
   every Performer of that gender in the Scene whose age is known, whatever the Performers screens
   list. A Scene with no such Performer has no value for that gender.
 - **Genders with an unknown age**: each gender that has a Performer in the Scene whose age is not
-  known (no birth date on StashDB, or the Scene has no date). Its values are Female, Male, Trans
+  known (no birth date on StashDB or birthday on ThePornDB, or the Scene has no date). Its values are Female, Male, Trans
   woman, Trans man, Intersex and Non-binary.
 - **Length (minutes)**: whole minutes, rounded down. A Scene shorter than a minute is 0. A Scene
   whose length is not known has no value.
@@ -796,8 +801,8 @@ Write a limit as a **hide** Rule.
    hide when **Oldest man's age** is greater than 50;
    hide when **Oldest woman's age** is greater than 30.
    A Scene with no men has no "Oldest man's age", so the first Rule leaves it alone.
-2. **No man of unknown age either.** The first Rule cannot see a man whose age StashDB does not
-   know. To close that gap, add:
+2. **No man of unknown age either.** The first Rule cannot see a man whose age is not
+   known. To close that gap, add:
    hide when **Genders with an unknown age** has any of Male.
 3. **Nothing under 5 minutes.**
    Hide when **Length (minutes)** is less than 5.

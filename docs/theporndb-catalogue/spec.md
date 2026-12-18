@@ -133,6 +133,17 @@ Scene. A key removed leaves its Scenes in place, no longer synced.
   `<` when a pass stayed on one day). A walk no reason wants is forgotten; its Scenes stay. Only
   while ThePornDB is the install's one source (both keys: #14). Performer and Studio Favourites
   and ratings take `tpdb-` ids; Favourites' Packs look only at StashDB Favourites.
+  As built (#39, the Owner's yes of 2026-12-19): Favourites' Packs search ThePornDB Favourites
+  too, by the name their kept Scenes gave (else ThePornDB's `/sites/<uuid>` or
+  `/performers/<uuid>`), their Scenes paged from ThePornDB, under the same settings; a ThePornDB
+  Scene is written only when the Catalogue keeps its item; ThePornDB's pace puts a call off with
+  the state as it was. New Scenes of ThePornDB Favourites are Prepared ahead: the keep's
+  `newScenes` (the sync's wanted pages, the days of new ThePornDB Scenes, the feed; never a walk)
+  queues a Scene ThePornDB added within 2 days, as the catalogue job queues StashDB's. A
+  ThePornDB Performer's birthday is their `birth_date` (its year alone when `birthday_type` is
+  set), so ages, the age fields and Youngest/Oldest age read it; a paired Performer is written
+  with StashDB's. No item field or `ITEM_SHAPE` change: only ThePornDB Scene items' age values
+  change, none of which exists on a released install.
   As built (#10): `theporndb/widening.ts`. Studios to always import (`alwaysImportStudios`, a
   search picker over ThePornDB's `/sites?q=`, each value JSON `{id, name}`) are wanted for
   `"always"` from #8's walk, and unwanted when taken off (`theporndb/always` holds those wanted),

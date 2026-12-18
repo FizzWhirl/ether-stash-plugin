@@ -42,7 +42,10 @@ function world() {
   tpdb.scenes = [...harbours, ...meadows];
   tpdb.sites = [network, harbour, meadow];
   tpdb.performers = [ada, bea];
-  return { w: thePornDBInstall(tpdb), harbours, meadows };
+  const w = thePornDBInstall(tpdb);
+  // The walk's requests alone: a Favourite's Packs (#39) would take ThePornDB's turns as well.
+  (w.h as unknown as { settings: unknown }).settings = { get: () => ({ hintProviders: false, packFavourites: false }) };
+  return { w, harbours, meadows };
 }
 
 const keptIds = (w: ReturnType<typeof thePornDBInstall>) => new Set(w.kept().map((i) => i.id));
