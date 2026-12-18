@@ -61,6 +61,10 @@ Ether it needs when that changes.
   no web site for it) is never imported automatically, nor one ThePornDB has no web site for, and
   favouriting a StashDB Studio brings the Scenes only ThePornDB has of it. **Leave out these Tags**
   and **Leave out these Studios** search both, each choice naming its source.
+- **Both keys: ThePornDB Tags shown as StashDB's.** A ThePornDB Scene's Tag StashDB holds by name or
+  alias, case and punctuation aside (`big-tits` is `Big Tits`), shows as StashDB's Tag, so a Tag
+  filter in StashFlow covers both sources' Scenes and **Leave out these Tags** leaves out both; a
+  Tag StashDB lacks stays ThePornDB's own. StashDB's Tag list is read once a week for this.
 - **Performers sorted by career length** are refused with a message, as Stash itself refuses that
   sort, rather than listed by career start. StashFlow does not offer it.
 

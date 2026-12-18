@@ -72,7 +72,8 @@ The producer or channel a Scene was released under, as StashDB records it.
 _Avoid_: site, network, label
 
 **Tag**:
-A descriptive label StashDB attaches to a Scene or Performer.
+A descriptive label StashDB attaches to a Scene or Performer. A ThePornDB Tag StashDB holds by name
+or alias is shown as StashDB's; one StashDB lacks stays ThePornDB's own.
 _Avoid_: genre, category, keyword
 
 **Merge**:

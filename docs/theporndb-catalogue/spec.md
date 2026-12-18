@@ -226,6 +226,15 @@ Scene. A key removed leaves its Scenes in place, no longer synced.
   - Performers pair on name or alias plus one of: the same birthday, a shared link, or a Scene both
     sources hold.
   - Tags pair on name or alias, case and punctuation aside.
+    As built (#15): `theporndb/tags.ts`. `sameTagAcrossSources` (the name or a StashDB alias, by
+    `gap-fill.ts`'s `plain`: case, accents, spaces and punctuation aside). The keep renames a
+    ThePornDB Scene's paired Tags to StashDB's (`withStashDbTags`, before the excluded Tags are
+    read), so its item's `tags` hold StashDB's names and the Tag id map gives their StashDB ids;
+    two Tags pairing with one StashDB Tag are one. StashDB's `findTagOrAlias` is not
+    punctuation-blind, so its whole Tag list (100 a request) is read once a week and kept by plain
+    name, then plain alias (`theporndb/pair/tags`, 16 bucket keys). With no list read yet and
+    StashDB not answering, the keep throws as `stashDbHolds` does; with an older list, that one
+    serves. Match rate: not yet measured (needs the real APIs).
   - Unpaired ones stay as ThePornDB's own.
   As built (#14): `theporndb/gap-fill.ts`. The gates of #7, #8, #9 and #11 (`thePornDBOnlyKey`,
   removed) are now the ThePornDB token alone; every keep (`keepThePornDBScenes`) leaves out the

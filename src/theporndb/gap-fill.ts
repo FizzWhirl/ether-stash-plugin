@@ -45,7 +45,7 @@ const STASHDB_PAGE = 25;
 export const STASHDB_RETRY_MS = 5 * 60_000;
 
 /** A name with case, accents, spaces and punctuation aside: `Only-BBC` is `onlybbc`. */
-const plain = (s: string | null | undefined) =>
+export const plain = (s: string | null | undefined) =>
   (s ?? "").normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
 
 /** A web address's host, `www.` aside; null when it is not one. */
