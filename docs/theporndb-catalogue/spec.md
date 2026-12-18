@@ -111,7 +111,7 @@ Scene. A key removed leaves its Scenes in place, no longer synced.
   As built (#7): on demand only while ThePornDB is the install's one source (with both keys,
   #14). FindScenes' search words (page 1) and its ThePornDB Studio and Performer criteria, and
   FindStudio / FindPerformer of a `tpdb-` id, leave an ask (`theporndb/on-demand.ts`, one KV key
-  each) and answer with what is kept; the Background work task "Scenes from ThePornDB" (level 1)
+  each) and answer with what is kept; the Background work task "What Viewers look up on ThePornDB" (level 1; named "Scenes from ThePornDB" until #19)
   fetches it a request a step, `continueInMs` on `paced` / `cooling_down`. A search is ThePornDB's
   best 25; a Studio or Performer its newest 250 (the oldest-first list walked from its last page
   back). Asked again a day after. Kept through `keepThePornDBScenes` (`theporndb/keep.ts`): the
@@ -141,8 +141,8 @@ Scene. A key removed leaves its Scenes in place, no longer synced.
   (every Scene of the day, 25 a page, about 155 requests a day), kept through
   `keepThePornDBScenes`, so creator sites and What to import decide; a day leaving the window
   keeps what it kept, and a day already walked is not read again (`/changes` keeps held Scenes
-  current; a Scene added to a past day later is not seen). The task "New releases from
-  ThePornDB" (`theporndb-new-releases`, level 3), only while ThePornDB is the one source. The
+  current; a Scene added to a past day later is not seen). The task "New Scenes from
+  ThePornDB" (`theporndb-new-releases`; "New releases from ThePornDB" until #19, level 3), only while ThePornDB is the one source. The
   picker asks ThePornDB at once with the client's `getNow`, which takes the pool's next turn
   (the turns after it wait a gap more, at most four gaps ahead; a cooldown still holds).
 - **Creator sites** are told apart structurally: a site whose parent or network is a clip platform,
@@ -381,6 +381,18 @@ Scene. A key removed leaves its Scenes in place, no longer synced.
   `/sites`, `q=`); a choice's value stays the name, so a name both hold is one choice whose hint
   says "StashDB and ThePornDB" (then StashDB's detail); while ThePornDB is paced, the ThePornDB
   names kept so far are offered (`keptThePornDBNamesHolding`).
+  As built (#19, the final review): Ether cannot hide a field by whether a secret is saved (the
+  drawer's values leave out integration-owned fields, `publicPluginSettings`), so the five ThePornDB
+  settings sit together at the foot of What to import, each ending "Only with a ThePornDB API
+  token."; the group's description says what a change does to each source (StashDB's Scenes are
+  all checked again; a ThePornDB Scene is checked when kept, so one kept before stays). The
+  wizard's import step lists the tab's fields in the same order. `newReleaseDays`' label is "Days
+  of new ThePornDB Scenes" (a Release is a file). Settings that act on StashDB alone say so
+  (`prewarmPerDay`, `packFavourites`, `tpbHints`), and TPB 4K Porn is asked about StashDB Scenes
+  only (`fromHint`). Test's left-out names, with a ThePornDB token too, ask ThePornDB (`getNow`,
+  at most 4) for a name StashDB lacks and name only one neither knows. The Status page leaves out
+  StashDB's sync rows on an install that never had a StashDB key or build, and names them
+  StashDB's beside ThePornDB's row.
 - **Manifest:** network hosts `api.theporndb.net`, `cdn.theporndb.net`, `thumb.theporndb.net`
   (image hosts of the sites themselves go through the image proxy as StashDB's do, or are dropped
   if the proxy cannot reach them); secret `theporndbApiKey`.

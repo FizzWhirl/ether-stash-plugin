@@ -9,20 +9,24 @@
 
 > **Adults only (18+, or the age of majority where you live).** This add-on catalogues adult content.
 
-Browse every Scene on [StashDB](https://stashdb.org) in a Stash app, and play any of them through
-your own [Ether](https://github.com/braedonsaunders/ether) server.
+Browse the Scenes of [StashDB](https://stashdb.org), [ThePornDB](https://theporndb.net) or both in
+a Stash app, and play any of them through your own [Ether](https://github.com/braedonsaunders/ether)
+server.
 
 This add-on turns Ether into a [Stash](https://github.com/stashapp/stash) server. Point
 [StashFlow](https://github.com/Alchemist-Aloha/StashFlow) or
 [Kodi's Stash add-on](https://github.com/gitgiggety/plugin.video.stash) at it, and you get the
-whole StashDB Catalogue (Scenes, Performers, Studios, Tags and Groups) to browse, search and filter
+Catalogue (Scenes, Performers, Studios, Tags and Groups) to browse, search and filter
 as if it were your own Stash library. Press Play on any Scene and the add-on finds a copy through
 the sources you have set up in Ether, checks it really is that Scene, and Ether plays it.
 
 ## How it works
 
-1. **The Catalogue.** The add-on imports StashDB's Scenes into Ether and keeps them up to date every
-   hour. You choose how much: all of it, or narrowed by gender, year, Tag, Studio, length or age.
+1. **The Catalogue.** The add-on imports Scenes into Ether from its Catalogue sources and keeps them
+   up to date every hour. From StashDB (invite-only) all of it, or narrowed by gender, year, Tag,
+   Studio, length or age. From ThePornDB (open to anyone) the Studios your sources find Releases
+   of, your Favourites, and what you look up, narrowed the same way. With both, StashDB is the
+   record and ThePornDB adds only what it lacks.
 2. **The apps.** StashFlow (Android, iOS, desktop) or Kodi signs in to Ether with a token of its
    own and talks to it as it would to Stash.
 3. **Play.** The add-on searches Ether's indexers for that Scene, keeps only the Releases that
@@ -34,8 +38,8 @@ providers you set up in Ether.
 ## Features
 
 **Browsing**
-- Every StashDB Scene with its Studio, Performers, Tags and Groups, following StashDB's merges,
-  renames and deletions.
+- Every StashDB Scene, and the ThePornDB Scenes imported, with their Studios, Performers, Tags and
+  Groups, following each source's changes.
 - StashFlow's filters and sorts, and a Scene search that understands Performer and Tag names
   (and their aliases) and ages.
 - Each Viewer has their own Watch history, ratings, Favourites and saved filters. Ether's library
@@ -46,13 +50,13 @@ providers you set up in Ether.
   shows it is a trailer or another Scene. Releases are ordered by your quality profile in Ether.
 - Finds the Scene's file inside a Pack (a torrent or Usenet post holding many Scenes), including
   files split in parts and RAR sets.
-- **Prepared ahead:** new Scenes of your Favourite Performers and Studios, and the Scenes your
+- **Prepared ahead:** new StashDB Scenes of your Favourite Performers and Studios, and the Scenes your
   saved filters list, are looked for before anyone presses Play, so they start at once.
 
 **Your own files**
-- Pick folders in Ether and their videos are matched to StashDB Scenes by fingerprint or by name.
-  A matched file plays straight from disk; one with no StashDB Scene becomes a Local Scene of its
-  own.
+- Pick folders in Ether and their videos are matched to Catalogue Scenes by fingerprint (StashDB's,
+  then ThePornDB's) or by name. A matched file plays straight from disk; one no source knows becomes
+  a Local Scene of its own.
 
 **Optional extras**
 - **Hint providers:** three third-party Stremio addons that suggest torrents for a Scene, so Play
@@ -107,8 +111,9 @@ and Diagnostics pages.
 
 ## Privacy
 
-The add-on talks to stashdb.org with your API key, to theporndb.net only if you give it a ThePornDB
-token, and to nothing else unless the Hint providers are on. Of the three, only TPB 4K Porn is sent anything about a Scene: its StashDB id, at most once an
+The add-on talks to stashdb.org only if you give it a StashDB API key, to theporndb.net only if you
+give it a ThePornDB API token, and to nothing else unless the Hint providers are on. Of the three,
+only TPB 4K Porn is sent anything about a Scene: a StashDB Scene's id (never a ThePornDB Scene's), at most once an
 hour, for a Scene that is played or Prepared ahead with nothing ready to play. Porn Tube and the
 Adult Stremio Addon are only asked for their own lists of newest releases. Turn any of them off in
 the add-on's settings.
@@ -153,5 +158,5 @@ problems privately, as [SECURITY.md](SECURITY.md) describes. Changes are listed 
 ## Licence
 
 [MIT](LICENSE). The Stash logo in `assets/` belongs to the Stash project (AGPL-3.0); see
-[NOTICE](NOTICE). This add-on is not affiliated with or endorsed by Stash, StashDB, StashFlow, Kodi
-or Ether.
+[NOTICE](NOTICE). This add-on is not affiliated with or endorsed by Stash, StashDB, ThePornDB,
+StashFlow, Kodi or Ether.

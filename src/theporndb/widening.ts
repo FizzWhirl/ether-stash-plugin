@@ -6,7 +6,7 @@
 //   name). Each Studio on the list has its whole history walked (`history.ts`, wanted for
 //   `"always"`); one taken off is no longer wanted for it, and its kept Scenes stay. The list is read
 //   with the task's want, so a change is taken up at the next read of Background work's wants.
-// - **Days of new releases** (`newReleaseDays`, 0 = off): every Scene ThePornDB dates on each of
+// - **Days of new ThePornDB Scenes** (`newReleaseDays`, 0 = off): every Scene ThePornDB dates on each of
 //   the last N days is kept, creator sites' and what What to import leaves out aside
 //   (`keepThePornDBScenes`). A day is walked once it is over (UTC), the newest first, 25 a page, a
 //   request a step: the window runs up to yesterday and rolls forward a day each day. A day that
@@ -200,12 +200,12 @@ async function windowWanted(host: Host, now: number): Promise<boolean> {
  */
 export const thePornDBWideningTask: Task = {
   id: "theporndb-new-releases",
-  name: "New releases from ThePornDB",
+  name: "New Scenes from ThePornDB",
   periodMs: QUEUE_PERIOD_MS,
   wanted: async (host, now) => {
     await followAlwaysImport(host, now).catch(() => undefined);
     return (await windowWanted(host, now)) ? QUEUE : null;
   },
-  step: (host, now) => windowStep(host, now).catch(stopped("Importing new releases from ThePornDB")),
+  step: (host, now) => windowStep(host, now).catch(stopped("Importing new Scenes from ThePornDB")),
   runNow: windowWanted,
 };

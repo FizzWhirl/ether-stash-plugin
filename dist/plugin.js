@@ -1108,7 +1108,7 @@
         "import",
         "Choose what to import",
         imported2,
-        "With ThePornDB alone the add-on chooses the Studios: a Studio's whole history is imported once your sources have found Releases of 3 of its Scenes within 30 days, or when a Viewer makes it a Favourite. To widen it, add ThePornDB Studios to always import, or days of new ThePornDB releases, in the What to import tab of settings, which also says which Scenes are kept; creator sites are left out unless you include them there. This step is done when the first Studio is imported.",
+        "With ThePornDB alone the add-on chooses the Studios: a Studio's whole history is imported once your sources have found Releases of 3 of its Scenes within 30 days, or when a Viewer makes it a Favourite. To widen it, add ThePornDB Studios to always import, or days of new ThePornDB Scenes, in the What to import tab of settings, which also says which Scenes are kept; creator sites are left out unless you include them there. This step is done when the first Studio is imported.",
         `${FIRST_STUDIO}, as your sources find Releases or a Viewer favourites a Studio`
       ) : step(
         2,
@@ -1122,7 +1122,7 @@
         "build",
         "Build the Catalogue",
         imported2,
-        "With ThePornDB alone nothing is built in one go: a Studio's whole history is imported once your sources have found Releases of 3 of its Scenes within 30 days, or when a Viewer makes it a Favourite. This step is done when the first Studio is imported.",
+        "With ThePornDB alone nothing is built in one go: a Studio's whole history is imported once your sources have found Releases of 3 of its Scenes within 30 days, when a Viewer makes it a Favourite, or when you add it to ThePornDB Studios to always import. This step is done when the first Studio is imported.",
         `${FIRST_STUDIO}, as your sources find Releases or a Viewer favourites a Studio`
       ) : step(
         3,
@@ -7609,6 +7609,7 @@ Answer with the JSON object only.` }
     return { pending: true, retryInMs: 1e3, job: PREPARE_JOB };
   }
   async function fromHint(host, item, record, now, whole3) {
+    if (sourceOfId(item.id) !== "stashdb") return null;
     const base2 = await tpbAddonBase(host);
     if (!base2) return null;
     if (record?.hintedAt !== void 0 && now - record.hintedAt < HINT_RECHECK_MS) return null;
@@ -16631,22 +16632,45 @@ Answer with the JSON object only.` }
     const db = given ?? (key ? stashdbFor(host, key) : null);
     if (!db) return null;
     const missing = async (list, find) => list?.length ? (await find(list)).flatMap((x, i) => x ? [] : [list[i]]) : [];
-    const tags = await missing(f.noTags, (n2) => db.tagsNamed(n2));
-    const studios = await missing(f.noStudios, (n2) => db.studiosNamed(n2));
+    let tags = await missing(f.noTags, (n2) => db.tagsNamed(n2));
+    let studios = await missing(f.noStudios, (n2) => db.studiosNamed(n2));
+    const token = tags.length || studios.length ? await readThePornDBKey(host) : null;
+    if (token) {
+      const tpdb = thePornDBFor(host, token);
+      let asked2 = 0;
+      const lacks = async (path, name) => {
+        if (asked2++ >= THEPORNDB_NAMES_ASKED) return false;
+        try {
+          const answer4 = await tpdb.getNow(path, { q: name, page: 1, per_page: 25 });
+          return !(answer4?.data ?? []).some((x) => typeof x.name === "string" && x.name.trim().toLowerCase() === name.toLowerCase());
+        } catch {
+          return false;
+        }
+      };
+      const surelyLacked = async (path, names3) => {
+        const out2 = [];
+        for (const name of names3) if (await lacks(path, name)) out2.push(name);
+        return out2;
+      };
+      tags = await surelyLacked("/tags", tags);
+      studios = await surelyLacked("/sites", studios);
+    }
+    const who = token ? "neither StashDB nor ThePornDB knows" : "StashDB does not know";
     const out = [];
-    if (tags.length) out.push(`Tags StashDB does not know: ${tags.join(", ")}.`);
-    if (studios.length) out.push(`Studios StashDB does not know: ${studios.join(", ")}.`);
+    if (tags.length) out.push(`Tags ${who}: ${tags.join(", ")}.`);
+    if (studios.length) out.push(`Studios ${who}: ${studios.join(", ")}.`);
     return out.length ? `What to import: ${out.join(" ")} Check the spelling.` : null;
   }
   function listsPerformer(gender, f) {
     return f.list.length === 0 || !!gender && f.list.includes(gender);
   }
-  var GENDER_VALUES, NO_FILTERS, SCOPE_SETTINGS, GENDER_SETTING, whole, GENDER_KEYS, LIST_GENDERS_SETTING, hasScope, MIXED_FILTER_KEY;
+  var GENDER_VALUES, NO_FILTERS, SCOPE_SETTINGS, GENDER_SETTING, whole, GENDER_KEYS, LIST_GENDERS_SETTING, hasScope, MIXED_FILTER_KEY, THEPORNDB_NAMES_ASKED;
   var init_filters = __esm({
     "src/catalogue/filters.ts"() {
       "use strict";
       init_item();
       init_job();
+      init_key();
       GENDER_VALUES = ["FEMALE", "MALE", "TRANSGENDER_FEMALE", "TRANSGENDER_MALE", "INTERSEX", "NON_BINARY"];
       NO_FILTERS = { keep: [], drop: [], list: [] };
       SCOPE_SETTINGS = { fromYear: "importFromYear", noTags: "excludeTags", noStudios: "excludeStudios", minMinutes: "minMinutes", minAge: "minAge", maxAge: "maxAge" };
@@ -16666,6 +16690,7 @@ Answer with the JSON object only.` }
       LIST_GENDERS_SETTING = "listGenders";
       hasScope = (f) => !!(f.fromYear || f.minMinutes || f.minAge || f.maxAge || f.noTags?.length || f.noStudios?.length);
       MIXED_FILTER_KEY = "mixed";
+      THEPORNDB_NAMES_ASKED = 4;
     }
   });
 
@@ -20692,7 +20717,7 @@ Answer with the JSON object only.` }
   }
   var thePornDBTask = {
     id: "theporndb-on-demand",
-    name: "Scenes from ThePornDB",
+    name: "What Viewers look up on ThePornDB",
     periodMs: 15 * 6e4,
     wanted: thePornDBWanted,
     step: (host, now) => thePornDBStep(host, now).catch(stopped("Fetching from ThePornDB")),
@@ -21153,13 +21178,13 @@ Answer with the JSON object only.` }
   }
   var thePornDBWideningTask = {
     id: "theporndb-new-releases",
-    name: "New releases from ThePornDB",
+    name: "New Scenes from ThePornDB",
     periodMs: QUEUE_PERIOD_MS,
     wanted: async (host, now) => {
       await followAlwaysImport(host, now).catch(() => void 0);
       return await windowWanted(host, now) ? QUEUE : null;
     },
-    step: (host, now) => windowStep(host, now).catch(stopped("Importing new releases from ThePornDB")),
+    step: (host, now) => windowStep(host, now).catch(stopped("Importing new Scenes from ThePornDB")),
     runNow: windowWanted
   };
 
@@ -23430,7 +23455,7 @@ ${phrase}`);
     if (keys.thePornDB === "rejected") reasons.push({ key: "theporndb-key-rejected", label: "ThePornDB API token", text: `ThePornDB rejected the API token; check it on ${THEPORNDB_KEY_PLACE}.`, tone: "negative" });
     if (keys.stashdb === "ok" && lastError) {
       const why = lastError.message.replace(/\.+$/, "");
-      reasons.push({ key: "sync-failed", label: "Last sync failed", text: `The last StashDB sync failed (${lastError.at}): ${why}. It is tried again within the hour.`, tone: "negative" });
+      reasons.push({ key: "sync-failed", label: "StashDB sync failed", text: `The last StashDB sync failed (${lastError.at}): ${why}. It is tried again within the hour.`, tone: "negative" });
     }
     if (usage && fullness(usage) >= NEAR_FULL) {
       reasons.push({ key: "storage-full", label: "Storage", text: `Storage is ${Math.round(fullness(usage) * 100)}% full; old Releases are being dropped. ${describeUsage(usage)}`, tone: "warning" });
@@ -23498,9 +23523,9 @@ ${phrase}`);
       ]
     };
   }
-  function syncRows(state, keySaved, on, wanted2, now) {
+  function syncRows(state, keySaved, on, wanted2, now, named3 = false) {
     const finished = whenIso(state.lastFinished, now);
-    const last = row("last", "Last sync", finished ?? (state.scenesSince ? "Unknown" : "The first build has not finished"), finished ? "default" : "muted");
+    const last = row("last", named3 ? "Last StashDB sync" : "Last sync", finished ?? (state.scenesSince ? "Unknown" : "The first build has not finished"), finished ? "default" : "muted");
     const finishedAt = state.lastFinished ? Date.parse(state.lastFinished) : NaN;
     let next;
     if (!keySaved) next = "Waits for a StashDB API key";
@@ -23509,7 +23534,7 @@ ${phrase}`);
     else if (Number.isFinite(finishedAt)) next = `Due ${when(finishedAt + SYNC_DUE_MS, now)}; it syncs every hour`;
     else next = "Within the hour; it syncs every hour";
     if (state.run !== null && keySaved && on) next += ". The run in progress continues first";
-    return [last, row("next", "Next sync", next, keySaved && on ? "default" : "warning")];
+    return [last, row("next", named3 ? "Next StashDB sync" : "Next sync", next, keySaved && on ? "default" : "warning")];
   }
   var AUTOMATIC_NAMED = 10;
   function automaticRow(studios) {
@@ -23557,7 +23582,8 @@ ${phrase}`);
     const inEther = catalogueState.scenesInEther;
     const catalogue = [
       row("scenes", "Scenes in Ether", inEther !== void 0 ? n(inEther) : counts2 ? counted2(counts2, counts2.scenes) : "None yet", inEther !== void 0 || counts2 ? "default" : "muted"),
-      ...syncRows(catalogueState, keySaved, on, isWanted(work.tasks[catalogueTask.id]), now),
+      // StashDB's sync, unless the install never had StashDB (a ThePornDB-only one: no build, no key to wait for).
+      ...keySaved || record.buildStarted !== void 0 || catalogueState.lastFinished !== null || !thePornDBKeySaved ? syncRows(catalogueState, keySaved, on, isWanted(work.tasks[catalogueTask.id]), now, thePornDB !== null) : [],
       // ThePornDB's sync, once the Catalogue holds its Scenes: synced, or why not (`theporndb/sync.ts`).
       ...thePornDB ? [thePornDB] : [],
       ...automaticRow(automatic)
@@ -23952,7 +23978,7 @@ ${phrase}`);
     data.matchedPage = matched.page;
     data.matchedPaged = matched.total > TABLE_PAGE_ROWS;
     shown.matched = matched.total > 0;
-    data.matchedNote = `${n(matched.total)} ${matched.total === 1 ? "file" : "files"} Matched to StashDB Scenes, newest first. A Fingerprint match is StashDB's own record of the file. A name Match is read from the file and folder names: if one is wrong, remove the file below.`;
+    data.matchedNote = `${n(matched.total)} ${matched.total === 1 ? "file" : "files"} Matched to Catalogue Scenes, newest first. A Fingerprint match is StashDB's own record of the file. A name Match is read from the file and folder names: if one is wrong, remove the file below.`;
     const foldList = await readFolds(host.kv);
     data.folds = foldList.folds.map((f) => ({ key: `${f.from}\0${f.at}`, from: f.fromTitle, to: f.toTitle, at: `Folded ${when(f.at, now)}` }));
     shown.folds = foldList.count > 0;
@@ -24407,7 +24433,7 @@ ${phrase}`);
     const detail = ok ? `${said.join(" ")} Continue to the next step.` : said.join(" ");
     return Object.keys(fields).length ? { ok, detail, fields } : { ok, detail };
   }
-  var THEPORNDB_BUILD = "With ThePornDB alone nothing is built in one go: a Studio's whole history is imported once your sources have found Releases of 3 of its Scenes within 30 days, or when a Viewer makes it a Favourite. Carry on with the next steps.";
+  var THEPORNDB_BUILD = "With ThePornDB alone nothing is built in one go: a Studio's whole history is imported once your sources have found Releases of 3 of its Scenes within 30 days, when a Viewer makes it a Favourite, or when you add it to ThePornDB Studios to always import (What to import). Carry on with the next steps.";
   var thePornDBOnly = async (host) => await readApiKey(host) === null && await readThePornDBKey(host) !== null;
   async function setupBuildAction(host, now = Date.now()) {
     if (await thePornDBOnly(host)) return { ok: true, detail: THEPORNDB_BUILD };

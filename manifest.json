@@ -3,7 +3,7 @@
   "name": "Adult scene apps (Stash)",
   "version": "1.0.0",
   "minEther": "0.4.1",
-  "description": "A StashDB Catalogue in Ether, served as a Stash server for StashFlow and Kodi. Plays Scenes through Ether's sources and from your own folders. Adults only (18+).",
+  "description": "A StashDB or ThePornDB Catalogue in Ether, served as a Stash server for StashFlow and Kodi. Plays Scenes through Ether's sources and from your own folders. Adults only (18+).",
   "ether": {
     "protocol": 1,
     "kind": "content",
@@ -124,7 +124,7 @@
         "localIgnoredFileHint": "A file's path, in its folder or in full, or a Scene id",
         "localRemoveSubmit": "Remove from the library",
         "localRestoreSubmit": "Restore to the library",
-        "localMatchedPanel": "Matched to StashDB",
+        "localMatchedPanel": "Files matched to Catalogue Scenes",
         "localMatchedBy": "Matched by",
         "localFoldsPanel": "Folds",
         "localFoldFrom": "Local Scene",
@@ -133,7 +133,7 @@
         "localAboutPanel": "Your own files",
         "localAboutWhat": "Videos from the folders you pick for this add-on in Ether.",
         "localAboutRead": "They are only ever read, never changed.",
-        "localAboutPlay": "A video that matches a StashDB Scene plays from disk first.",
+        "localAboutPlay": "A video that matches a Catalogue Scene plays from disk first.",
         "localAboutWhere": "Pick them below this add-on's settings in Ether: Folders this plugin can read.",
         "localAboutMissing": "Missing files wait until you pick a folder again, or until you remove them.",
         "localFilePanel": "Remove or restore a file",
@@ -764,7 +764,7 @@
           "key": "stashdb",
           "role": "catalog",
           "label": "StashDB",
-          "description": "The Scenes, Performers and Studios this add-on lists, from stashdb.org. A free account's API key is enough.",
+          "description": "Scenes, Performers and Studios from stashdb.org, the Catalogue's record when ThePornDB is used too. An invited account's API key is enough.",
           "logo": "assets/stash.svg",
           "mediaKinds": [
             "scene"
@@ -811,7 +811,7 @@
           {
             "key": "import",
             "title": "Choose what to import",
-            "body": "With StashDB, leave these as they are to import all of it, or narrow them; changing them later checks every Scene again. With ThePornDB alone the add-on chooses the Studios; add Studios to always import or days of new releases to widen it, and these say which Scenes are kept.",
+            "body": "With StashDB, leave these as they are to import all of it, or narrow them; changing them later checks every Scene again. With ThePornDB the add-on chooses the Studios and these say which Scenes are kept; the ThePornDB settings at the foot widen it.",
             "fields": [
               "genderFemale",
               "genderMale",
@@ -821,16 +821,16 @@
               "genderNonBinary",
               "importFromYear",
               "showUpcoming",
-              "creatorSites",
-              "alwaysImportStudios",
-              "newReleaseDays",
-              "jav",
-              "movies",
               "excludeTags",
               "excludeStudios",
               "minMinutes",
               "minAge",
-              "maxAge"
+              "maxAge",
+              "creatorSites",
+              "jav",
+              "movies",
+              "alwaysImportStudios",
+              "newReleaseDays"
             ],
             "required": false,
             "optional": true

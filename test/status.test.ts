@@ -150,7 +150,7 @@ describe("the Status page", () => {
       const h = well();
       put(h, "catalogue/state", catalogueState({ lastError: { failure: "unreachable", message: "StashDB: timeout", at: "2026-11-20T10:00:00Z" } }));
       const { row } = await oneReason(h);
-      assert.equal(row.label, "Last sync failed");
+      assert.equal(row.label, "StashDB sync failed");
       assert.equal(row.value, "The last StashDB sync failed (2026-11-20T10:00:00Z): StashDB: timeout. It is tried again within the hour.");
     });
 
