@@ -54,6 +54,17 @@ export const localPictureLink = (id: string, title: string, picture?: string) =>
   `${MOUNT}/scene/${encodeURIComponent(id)}/screenshot?v=${cardStamp(picture ? `${title}\u0000${picture}` : title)}`;
 
 /**
+ * A ThePornDB Scene's picture: the adapter's screenshot route, which Ether answers with the kept
+ * item's poster art through its image proxy (`routes.ts`), so the app never reaches ThePornDB's
+ * or a site's image host itself. The stamp follows the picture's address, so a changed picture
+ * loads afresh. Null when ThePornDB has no picture of it.
+ */
+export function artLink(item: Pick<Item, "id" | "art">): string | null {
+  const poster = item.art?.find((a) => a.role === "poster")?.url;
+  return poster ? `${MOUNT}/scene/${encodeURIComponent(item.id)}/screenshot?v=${cardStamp(poster)}` : null;
+}
+
+/**
  * A Studio logo StashDB has only as SVG, which StashFlow cannot draw: the adapter's route serves
  * Ether's PNG of it (`images.ts`, ether#630). Relative, as StashFlow resolves it against its
  * GraphQL URL and sends its token with it.
@@ -175,7 +186,7 @@ export function toStashScene(item: Item, state: SceneState = NO_STATE, stream?: 
     ],
     paths: {
       __typename: "ScenePathsType",
-      screenshot: isLocalSceneId(id) ? localPictureLink(id, item.title, (item.hints as { picture?: string } | undefined)?.picture) : imageLink("scene", id, h.image),
+      screenshot: isLocalSceneId(id) ? localPictureLink(id, item.title, (item.hints as { picture?: string } | undefined)?.picture) : sourceOfId(id) === "theporndb" ? artLink(item) : imageLink("scene", id, h.image),
       preview: null,
       stream: stream ?? `${MOUNT}/scene/${encodeURIComponent(id)}/stream`,
       webp: null,

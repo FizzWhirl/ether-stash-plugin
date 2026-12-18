@@ -26,7 +26,7 @@ import { KIND } from "../catalogue/kind.ts";
 import type { Host } from "../host.ts";
 import { ReleaseStore } from "../playback/store.ts";
 import type { StashDB } from "../stashdb/client.ts";
-import { stashdbSource } from "../stashdb/source.ts";
+import { catalogueSources } from "../catalogue/sources.ts";
 import { kindsOf } from "./scenes.ts";
 import { LocalFileStore } from "./store.ts";
 
@@ -74,7 +74,7 @@ async function reapply(host: Host, sceneId: string, options: LeaveOptions): Prom
   if (!db) return false;
   let scene;
   try {
-    scene = await stashdbSource(db).scene(sceneId);
+    scene = await catalogueSources({ stashdb: db }).scene(sceneId);
   } catch {
     return false;
   }

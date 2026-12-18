@@ -38,6 +38,7 @@ import { exactCount, libraryOf, rememberedCount, valueEstimate, WALK_FROM } from
 import { saveExact } from "./exact.ts";
 import type { Host } from "../host.ts";
 import { sourceOfId } from "../catalogue/scene-id.ts";
+import { thePornDBNames } from "../theporndb/keep.ts";
 import type { DirectoryQuery, StashDB, StashPerformer, StashStudio, StashTag } from "../stashdb/client.ts";
 import { asksNothing, idsOf, isSet, passes, UnsupportedFilter, withModifier, type DateCriterion, type IntCriterion, type StringCriterion } from "./criteria.ts";
 import { logoState } from "./images.ts";
@@ -238,7 +239,10 @@ function remember(host: Host, kind: Kind, id: string, name: string) {
 export function nameLookup(host: Host, given?: StashDB): NameLookup {
   return async (kind, ids) => {
     const names = namesOf(host);
-    const missing = ids.filter((id) => !names.has(`${kind}:${id}`));
+    // ThePornDB's ids are named by what kept Scenes said (`theporndb/keep.ts`), never by StashDB.
+    const tpdb = ids.filter((id) => sourceOfId(id) === "theporndb" && !names.has(`${kind}:${id}`));
+    if (tpdb.length > 0) for (const [id, name] of await thePornDBNames(host, kind, tpdb)) remember(host, kind, id, name);
+    const missing = ids.filter((id) => !names.has(`${kind}:${id}`) && sourceOfId(id) === "stashdb");
     if (missing.length > 0) {
       const db = await stashdbOf(host, given);
       // `names` leaves unknown ids out, so ask one at a time to keep ids and names paired.

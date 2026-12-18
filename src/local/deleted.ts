@@ -34,7 +34,7 @@ import { sceneToItem, SCENE_LEVEL } from "../catalogue/item.ts";
 import { KIND } from "../catalogue/kind.ts";
 import type { Host, KindItemInput } from "../host.ts";
 import type { StashDB, StashScene } from "../stashdb/client.ts";
-import { stashdbSource } from "../stashdb/source.ts";
+import { catalogueSources } from "../catalogue/sources.ts";
 import { LocalSceneDetailsStore, type Guess, type LocalSceneDetails } from "./details.ts";
 import { addPendingMerge } from "./fold-merges.ts";
 import { markHidden } from "./hidden.ts";
@@ -95,7 +95,7 @@ export async function deletedScenesLeave(host: Host, db: StashDB, ids: string[],
   if (bySceneId.size === 0) return kept;
   // Details are fetched only for a Scene whose files make a Local Scene: Ignored files alone make none.
   const scenes = new Map<string, StashScene | null>();
-  for (const [id, own] of bySceneId) if (own.some((r) => r.state !== "ignored" && r.state !== "set-aside")) scenes.set(id, await stashdbSource(db).scene(id));
+  for (const [id, own] of bySceneId) if (own.some((r) => r.state !== "ignored" && r.state !== "set-aside")) scenes.set(id, await catalogueSources({ stashdb: db }).scene(id));
   const detailsStore = new LocalSceneDetailsStore(host.kv);
   for (const [id, own] of bySceneId) {
     const scene = scenes.get(id) ?? null;

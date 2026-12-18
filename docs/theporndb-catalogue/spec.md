@@ -108,6 +108,21 @@ Scene. A key removed leaves its Scenes in place, no longer synced.
   days, tuned on live). An imported Studio's history is walked from its newest Scene back; new days
   come through `/changes`. Performer Favourites walk the Performer's Scenes. On-demand fetches keep
   what they fetch.
+  As built (#7): on demand only while ThePornDB is the install's one source (with both keys,
+  #14). FindScenes' search words (page 1) and its ThePornDB Studio and Performer criteria, and
+  FindStudio / FindPerformer of a `tpdb-` id, leave an ask (`theporndb/on-demand.ts`, one KV key
+  each) and answer with what is kept; the Background work task "Scenes from ThePornDB" (level 1)
+  fetches it a request a step, `continueInMs` on `paced` / `cooling_down`. A search is ThePornDB's
+  best 25; a Studio or Performer its newest 250 (the oldest-first list walked from its last page
+  back). Asked again a day after. Kept through `keepThePornDBScenes` (`theporndb/keep.ts`): the
+  Owner's What to import, upcoming Scenes and creator sites left out (a site named
+  `<its parent or network>: <creator>`; the platforms named otherwise and the switch are #9's).
+  FindStudio / FindPerformer of a `tpdb-` id answer its id and name from kept Scenes (stored by id
+  in `theporndb/names/…`), as does the name lookup behind a Scene list's criteria. A ThePornDB
+  Scene's StashFlow picture is the adapter's screenshot route answered with Ether's `art` reply
+  (the kept item's poster art through Ether's image proxy). The Scene list's filters sent to
+  ThePornDB (`site_id` + `site_operation`, `performer_id`, `orderBy=oldest_created`; `TPDB_QUERY`
+  in `theporndb/source.ts`) are not measured yet: check them on a throwaway Ether.
 - **Creator sites** are told apart structurally: a site whose parent or network is a clip platform,
   that is a network whose sites are named `<Network>: <creator>`. No list of platforms.
 - **JAV and movies** come from `/jav` and `/movies` into the same `scene` kind, with a field saying

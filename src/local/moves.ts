@@ -20,7 +20,7 @@ import type { readFilters } from "../catalogue/filters.ts";
 import { isLocalSceneId } from "../catalogue/scene-id.ts";
 import type { Host } from "../host.ts";
 import type { StashDB } from "../stashdb/client.ts";
-import { stashdbSource } from "../stashdb/source.ts";
+import { catalogueSources } from "../catalogue/sources.ts";
 import { faultCode } from "../words/model.ts";
 import { scenesWithMissing } from "./leave.ts";
 import { missingAgain } from "./missing.ts";
@@ -134,7 +134,7 @@ export async function movedRecord(
     if (!db) return null;
     let scene;
     try {
-      scene = await stashdbSource(db).scene(origin.sceneId);
+      scene = await catalogueSources({ stashdb: db }).scene(origin.sceneId);
     } catch {
       return null;
     }
