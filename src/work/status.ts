@@ -1,11 +1,13 @@
 // Background work as the Owner sees it on the Status page (background-work spec, "The Status page"
 // and "Run now"): each task's last run and, while it is wanted, for how long; its Run now button
 // (`run-task`); and a task wanted for more than twice its period without a step, a Needs attention
-// reason (`status/attention.ts`). Every task in the registry (`tasks.ts`) is listed, so a task
-// moved in is on the page without a change here.
+// reason (`status/attention.ts`). Every task in the registry (`tasks.ts`) that can run on the
+// install is listed, so a task moved in is on the page without a change here; one needing a source
+// with no key is left out until it has run (`Task.sources`).
 
 import { FIRST } from "./chooser.ts";
 import type { Toast } from "../actions.ts";
+import type { CatalogueSourceName } from "../catalogue/source.ts";
 import type { Host } from "../host.ts";
 import { relative, row, span, type Row } from "../status/view.ts";
 import { readRunNowState, runNowAlive } from "./claim.ts";
@@ -50,10 +52,15 @@ export function overdueTasks(s: WorkState, now: number, tasks: readonly Task[] =
   });
 }
 
-/** One row per task, keyed by its id (the Run now button's `task`). */
-export function workRows(s: WorkState, now: number, tasks: readonly Task[] = TASKS): Row[] {
+/**
+ * One row per task that can run on this install, keyed by its id (the Run now button's `task`). A
+ * task needing a source whose key is not `saved` is left out until it has run, so a StashDB-only
+ * install lists no ThePornDB task, and a task that ran keeps its last run on the page.
+ */
+export function workRows(s: WorkState, now: number, saved: Record<CatalogueSourceName, boolean>, tasks: readonly Task[] = TASKS): Row[] {
   const late = new Set(overdueTasks(s, now, tasks).map((o) => o.id));
-  return tasks.map((t) => {
+  const listed = tasks.filter((t) => s.tasks[t.id]?.lastRanAt !== undefined || (t.sources ?? []).every((source) => saved[source]));
+  return listed.map((t) => {
     const rec = s.tasks[t.id] ?? {};
     const last = rec.lastRanAt === undefined ? "Not run yet" : `Last run ${relative(rec.lastRanAt, now)}`;
     const since = wantedSince(rec);

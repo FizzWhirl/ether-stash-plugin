@@ -168,13 +168,14 @@ const workRow = (p: StatusPage, id: string) => p.data.work.find((r) => r.key ===
 const runTask = (w: World, task: string) => post(w, "/ether/action/run-task", { params: { task } });
 
 describe("the Status page's Background work", () => {
-  it("lists every task with its last run, a task not wanted with no since, and a Run now button for each", withClock(async () => {
+  it("lists every task a StashDB key runs with its last run, a task not wanted with no since, and a Run now button for each", withClock(async () => {
     const w = world();
     await runJob(w);
     at(T0 + 10 * MIN);
     const p = await statusOf(w);
-    assert.deepEqual(p.data.work.map((r) => r.key), TASKS.map((t) => t.id));
-    assert.deepEqual(p.data.work.map((r) => r.label), TASKS.map((t) => t.name));
+    const runnable = TASKS.filter((t) => !t.sources?.includes("theporndb"));
+    assert.deepEqual(p.data.work.map((r) => r.key), runnable.map((t) => t.id));
+    assert.deepEqual(p.data.work.map((r) => r.label), runnable.map((t) => t.name));
     assert.equal(workRow(p, "recheck")!.value, "Last run 10 minutes ago");
     assert.equal(workRow(p, "prepared-ahead")!.value, "Not run yet");
     assert.deepEqual(validatePluginSpec(JSON.parse(JSON.stringify(p.spec))), []);

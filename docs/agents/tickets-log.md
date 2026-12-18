@@ -449,3 +449,18 @@ Performer, Studio or Tag take StashDB ids only. No kind item field or manifest p
   `pack-favourites.ts`; `askThePornDBName` (`theporndb/names.ts`). Tests:
   `test/pack-matching-pace.test.ts`, a card-off case in `theporndb-sync.test.ts`.
 - **Matching:** unchanged. No kind item field, settings key or manifest permission added.
+
+## #46 Console: Background work lists what can run, a fresh install's summary, Check the keys (2026-12-19)
+
+- **Built:** `Task.sources` (`work/task.ts`): the Catalogue sources whose keys a task needs (StashDB
+  sync and Performers update `stashdb`; ThePornDB sync, on-demand, widening and history `theporndb`;
+  ThePornDB Scenes into StashDB both). `workRows(state, now, saved)` (`work/status.ts`) leaves out a
+  task needing a key not saved unless it has a `lastRanAt`; the Status page passes the two keys it
+  reads already (no new read). `nothingYet(facts)` (`status/setup.ts`) is what the summary and Test's
+  verdict say while nothing is counted and no sync has finished (`workingLine`'s and
+  `setupVerdict`'s `empty`); the Catalogue panel carries Build the Catalogue once set-up is
+  finished while `canBuild`.
+- **Check the keys:** nothing to build. Ether's wizard shows a passing test's `detail` under the step
+  (`stepDetail`, `SetupWizard.tsx`), and `sourceTest` already names each source that accepted
+  ("StashDB accepted the key. ThePornDB accepted the API token. Continue to the next step.").
+- **Matching:** unchanged. No kind item field, settings key or manifest permission added.

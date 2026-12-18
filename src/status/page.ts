@@ -39,7 +39,7 @@ import { readScanState } from "../local/scan.ts";
 import { kvUsage } from "../storage.ts";
 import { thePornDBCatalogueRows } from "../theporndb/catalogue-counts.ts";
 import { attentionFacts, attentionReasons, besideChecklist } from "./attention.ts";
-import { readSetup, setupProgress, workingLine } from "./setup.ts";
+import { nothingYet, readSetup, setupProgress, workingLine } from "./setup.ts";
 import { button, relative, row, table, when, whenIso, type Row } from "./view.ts";
 import { readWorkFacts } from "../work/job.ts";
 import { readThePornDBSync, thePornDBSyncFailure, thePornDBSyncRow } from "../theporndb/sync.ts";
@@ -85,7 +85,7 @@ export interface StatusShape {
   canBuild: boolean;
   /** A build has started: the Catalogue panel is drawn. */
   buildStarted: boolean;
-  /** A build has finished: the Catalogue panel carries Sync now. */
+  /** A build has finished: the Catalogue panel carries Sync now (else, once set-up is finished, Build the Catalogue while `canBuild`). */
   buildFinished: boolean;
   /** ThePornDB Studios were imported automatically: the Catalogue panel lists them. */
   automatic?: boolean;
@@ -104,7 +104,9 @@ export interface StatusShape {
 export function statusSpec(show: StatusShape) {
   const checklist = { kind: "panel", title: "$t:statusSetupPanel", blocks: [steps(), ...(show.canBuild ? [button("$t:statusBuild", SYNC_ACTION)] : [])] };
   const attention = { kind: "panel", title: "$t:statusAttentionPanel", blocks: [table("attention")] };
-  const catalogue = { kind: "panel", title: "$t:statusCataloguePanel", blocks: [table("catalogue"), ...(show.buildFinished ? [button("$t:statusSyncNow", SYNC_ACTION)] : [])] };
+  // Once set-up is finished the checklist and its build button are gone: a build not yet finished is started here.
+  const catalogueButton = show.buildFinished ? [button("$t:statusSyncNow", SYNC_ACTION)] : show.finished && show.canBuild ? [button("$t:statusBuild", SYNC_ACTION)] : [];
+  const catalogue = { kind: "panel", title: "$t:statusCataloguePanel", blocks: [table("catalogue"), ...catalogueButton] };
   const playing = { kind: "panel", title: "$t:statusPlayingPanel", blocks: [table("playing")] };
   const work = { kind: "panel", title: "$t:statusWorkPanel", blocks: [workTable()] };
   return {
@@ -217,7 +219,8 @@ export async function statusPage(host: Host, now = Date.now()): Promise<StatusPa
   const thePornDBRows = thePornDBKeySaved ? await thePornDBCatalogueRows(host, automatic.length, now).catch(() => []) : [];
   const catalogueState = state ?? { version: 1, scenesSince: null, editsSince: null, run: null, lastError: null, lastFinished: null };
 
-  const progress = setupProgress({ keySaved, thePornDBKeySaved, record, building: buildingNow(catalogueState) });
+  const setupFacts = { keySaved, thePornDBKeySaved, record, building: buildingNow(catalogueState) };
+  const progress = setupProgress(setupFacts);
   const setup = progress.steps.map((s) =>
     row(s.key, `${s.number}. ${s.title}`, s.done ? "Done" : s === progress.next ? s.instruction : s.waiting, s.done ? "positive" : s === progress.next ? "default" : "muted"),
   );
@@ -251,7 +254,7 @@ export async function statusPage(host: Host, now = Date.now()): Promise<StatusPa
     row("limit", "Daily limit", limit),
   ];
 
-  const summary = workingLine(available, synced, attention.length > 0);
+  const summary = workingLine(available, synced, attention.length > 0, nothingYet(setupFacts));
   const spec = statusSpec({
     finished: progress.finished,
     attention: attention.length > 0,
@@ -262,5 +265,5 @@ export async function statusPage(host: Host, now = Date.now()): Promise<StatusPa
     thePornDB: thePornDB !== null,
     automatic: automatic.length > 0,
   });
-  return { spec, data: { setup, summary, attention, catalogue, playing, work: workRows(work, now) } };
+  return { spec, data: { setup, summary, attention, catalogue, playing, work: workRows(work, now, { stashdb: keySaved, theporndb: thePornDBKeySaved }) } };
 }
