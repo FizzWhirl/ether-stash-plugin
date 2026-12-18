@@ -20,14 +20,19 @@ Ether it needs when that changes.
   work; unfavouriting stops it and keeps what came.
 - **ThePornDB Scenes stay current:** every hour the ThePornDB Scenes the Catalogue holds that
   ThePornDB changed are fetched again, a renamed Performer is renamed on them, and a Favourite
-  ThePornDB Studio's or Performer's new Scenes come in. Removing the
+  ThePornDB Studio's or Performer's new Scenes come in, even while none of its Scenes is kept
+  (with both keys, StashDB holding them all). With many Favourites, up to 40 are checked an hour,
+  in turn. A Favourite made before the token was saved has its history brought once it is. Removing the
   ThePornDB token, or turning its card off, stops that sync: the Scenes stay and play, and the
   Status page says they are no longer synced.
 - **Local files looked up on ThePornDB:** with a ThePornDB token, a Local file StashDB does not
   know (or every file, with no StashDB key) is looked up on ThePornDB by its pHash before it
   becomes a Local Scene, and a file ThePornDB knows becomes that Scene's Local file. The weekly
   relook asks ThePornDB too, so a Local Scene it comes to know is folded into its Scene. A
-  ThePornDB-only install now scans its folders: before, its files waited for a StashDB key.
+  ThePornDB-only install now scans its folders: before, its files waited for a StashDB key. With
+  both keys, a file ThePornDB knows whose Scene StashDB surely holds (same Studio, day, title and a
+  Performer in common) becomes the StashDB Scene's Local file, not a second Scene; otherwise its
+  ThePornDB Scene shows StashDB's Tags and is kept current like any other.
 - **Automatic Studios on a ThePornDB-only install:** the recent-release feed now Matches your
   indexers' and Hint providers' Releases to ThePornDB Scenes too, and a ThePornDB Studio with 3
   Scenes Matched within 30 days has its whole history imported in Background work ("Whole histories
@@ -73,7 +78,14 @@ Ether it needs when that changes.
   entries move on their next StashFlow request (a playlist gets the StashDB Scene at its end, its
   ThePornDB entry left in place, which plays the StashDB Scene). The
   ThePornDB Scene leaves every list for good, and its old id reaches the StashDB Scene. Anything
-  less sure is left as it is.
+  less sure is left as it is, and so is a ThePornDB Scene whose StashDB Scene What to import leaves out.
+- **StashDB's key removed from an install with both:** ThePornDB then adds only what Viewers look
+  up, and not a Scene a StashDB Scene in the Catalogue already is (the Studio paired before, the
+  same day, a Performer in common); Favourites' histories, automatic Studios, Studios to always
+  import and Days of new ThePornDB Scenes wait. Needs attention says "StashDB's key was removed:
+  ThePornDB adds only what Viewers look up until it is back". Saving the key again resumes them.
+- **A search ThePornDB will not answer** (an error other than its pace) now fails alone, noted in
+  the add-on's log, and the searches after it go on; before, it held up every other one.
 - **Both keys: one Performer when surely the same person.** A ThePornDB Performer is shown as the
   StashDB Performer of the same name or alias only when one more thing agrees: the same birthday,
   a web address both list, or a Scene both hold. Their page then lists both sources' Scenes, and

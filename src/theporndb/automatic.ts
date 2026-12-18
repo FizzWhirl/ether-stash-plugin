@@ -10,6 +10,7 @@
 //   counts once, so a Scene's 1080p and 4K Releases are one.
 //   With a StashDB key too, a ThePornDB Studio StashDB holds, or one with no address that nothing
 //   confirms it does not (`Kept.notAutomatic`, `gap-fill.ts`), is not counted.
+//   With StashDB's key removed from a both-keys install, nothing is counted (`key-removed.ts`).
 // - **The threshold:** `AUTOMATIC_SCENES` Matched within `AUTOMATIC_WINDOW_MS`, starting values
 //   to be tuned on live (spec, "Further Notes").
 // - **Bookkeeping only:** a count that cannot be written is lost, and the feed carries on.
@@ -21,6 +22,7 @@ import { sourceOfId } from "../catalogue/scene-id.ts";
 import { providerOn, type ProviderId } from "../hints/providers.ts";
 import type { StashScene } from "../stashdb/client.ts";
 import { wantHistory } from "./history.ts";
+import { stashDbKeyRemoved } from "./key-removed.ts";
 import { readJSON } from "../storage.ts";
 
 /** Matched Scenes of one Studio within the window that import it. */
@@ -78,6 +80,8 @@ export async function countMatchedRelease(host: Host, scene: StashScene, hint: P
   const studio = scene.studio;
   if (!studio || sourceOfId(studio.id) !== "theporndb") return false;
   if (hint && !(await providerOn(host, hint))) return false;
+  // StashDB's key removed: nothing confirms StashDB does not hold the Studio (`key-removed.ts`).
+  if (await stashDbKeyRemoved(host)) return false;
   if ((await readAutomaticStudios(host)).some((s) => s.id === studio.id)) return false;
   const counts = await readCounts(host);
   const since = now - AUTOMATIC_WINDOW_MS;

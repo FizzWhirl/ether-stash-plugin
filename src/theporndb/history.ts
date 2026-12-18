@@ -24,7 +24,10 @@
 // - **One walk at a time,** the one wanted longest first, as a task of Background work (level 3, a
 //   long queue). One key per walk (`theporndb/history/<studio|performer>/<uuid>`).
 // - **With a StashDB key too,** a page keeps only the Scenes StashDB holds no Match for
-//   (`gap-fill.ts`, through the keep): ThePornDB fills only what StashDB lacks.
+//   (`gap-fill.ts`, through the keep): ThePornDB fills only what StashDB lacks. With StashDB's key
+//   removed from such an install, no walk steps until it is back (`key-removed.ts`).
+// - **Only with a ThePornDB token** is a walk wanted: an install of StashDB alone writes none of
+//   these keys; the sync's upkeep wants a Favourite's walk once a token is saved (`favourites.ts`).
 
 import { readApiKey, stashdbFor } from "../stashdb/key.ts";
 import { sourceOfId, THEPORNDB_PREFIX, thePornDBUuidOf } from "../catalogue/scene-id.ts";
@@ -35,6 +38,7 @@ import { QUEUE } from "../work/chooser.ts";
 import { QUEUE_PERIOD_MS, stopped, type Task, type TaskStep } from "../work/task.ts";
 import { PER_PAGE, REQUEST_GAP_MS, RESULT_CAP } from "./client.ts";
 import { readThePornDBKey, thePornDBFor } from "./key.ts";
+import { KEY_REMOVED_TEXT, stashDbKeyRemoved } from "./key-removed.ts";
 import { refused } from "./refusals.ts";
 import { thePornDBStudioOf } from "./studio-pairs.ts";
 import { keepThePornDBScenes } from "./keep.ts";
@@ -116,9 +120,15 @@ export async function walksWantedFor(host: Host, kind: HistoryOf["kind"], reason
   return out;
 }
 
-/** Wants this ThePornDB Studio's or Performer's whole history walked, or a StashDB Studio's ThePornDB gaps, for `reason`. */
+/**
+ * Wants this ThePornDB Studio's or Performer's whole history walked, or a StashDB Studio's ThePornDB
+ * gaps, for `reason`. Nothing while no ThePornDB token is saved, so an install of StashDB alone
+ * writes no key of ThePornDB's: a Favourite made before the token is wanted by the sync's upkeep
+ * once it is saved (`favourites.ts`).
+ */
 export async function wantHistory(host: Host, of: HistoryOf, reason: string, now = Date.now()): Promise<void> {
   if (!of.id.toLowerCase().startsWith(THEPORNDB_PREFIX) && !ofStashDB(of)) return;
+  if (!(await readThePornDBKey(host))) return;
   const key = keyOf(of);
   const known = await readWalk(host, key);
   if (known?.for.includes(reason)) return;
@@ -219,6 +229,7 @@ export async function historyStep(host: Host, now: number): Promise<TaskStep> {
   const walks = await openWalks(host, kept, stashKey !== null);
   const head = walks[0];
   if (!token || !head) return { done: true, progress: "No ThePornDB history to walk." };
+  if (await stashDbKeyRemoved(host)) return { done: true, progress: `Walking histories on ThePornDB waits: ${KEY_REMOVED_TEXT}.` };
   if (ofStashDB(head.walk.of)) return twinStep(host, token, stashKey!, head, walks.length, now);
   const list = listUnderWay(head.walk, kept)!;
   // A list not under way yet starts its own pass from its newest page.
@@ -290,7 +301,7 @@ export async function historyStep(host: Host, now: number): Promise<TaskStep> {
 }
 
 async function historyWanted(host: Host): Promise<boolean> {
-  if (!(await readThePornDBKey(host))) return false;
+  if (!(await readThePornDBKey(host)) || (await stashDbKeyRemoved(host))) return false;
   return (await openWalks(host, await listsKept(host), (await readApiKey(host)) !== null)).length > 0;
 }
 
