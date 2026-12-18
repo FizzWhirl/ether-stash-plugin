@@ -50,7 +50,7 @@ import { keepScene, readFilters, type CatalogueFilters } from "../catalogue/filt
 import { sceneFacts } from "../matching/facts.ts";
 import type { SceneFacts } from "../matching/rule-f.ts";
 import type { StashDB } from "../stashdb/client.ts";
-import { stashdbSource } from "../stashdb/source.ts";
+import { catalogueSources } from "../catalogue/sources.ts";
 import { byScoreThenSize, fileScores } from "./pack-rule.ts";
 import { PackStore, type ReadPack } from "./pack-store.ts";
 import { withFile } from "./pack-leads.ts";
@@ -145,8 +145,9 @@ export async function holdScenesPage(host: Host, db: StashDB, kind: "studio" | "
   let got;
   try {
     // Oldest created first: an edit made between two calls does not move a Scene to a page read already.
-    const source = stashdbSource(db);
-    got = await (kind === "studio" ? source.studioScenes(id, held.page, SCENES_PER_PAGE) : source.performerScenes(id, held.page, SCENES_PER_PAGE));
+    // The Favourite's own source answers for it; another's id has no Scenes here.
+    const source = catalogueSources({ stashdb: db }).forId(id);
+    got = !source ? { count: 0, scenes: [] } : await (kind === "studio" ? source.studioScenes(id, held.page, SCENES_PER_PAGE) : source.performerScenes(id, held.page, SCENES_PER_PAGE));
   } catch {
     held.fails++;
     if (held.fails >= PAGE_TRIES) Object.assign(held, { failed: true, done: true });
@@ -297,7 +298,7 @@ export async function writeAssigned(host: Host, db: StashDB, queue: PackAssignme
     if (others.some((r) => sameFile(r, candidate))) continue;
     const releases = rank([candidate, ...others]).slice(0, MAX_RELEASES);
     if (!releases.some((r) => sameFile(r, candidate))) continue;
-    const stash = await stashdbSource(db).scene(id).catch(() => null);
+    const stash = await catalogueSources({ stashdb: db }).scene(id).catch(() => null);
     filters ??= await readFilters(host);
     if (!stash || stash.deleted || !keepScene(stash, filters)) continue;
     const wasAvailable = startsNow(before);
@@ -384,7 +385,7 @@ export async function withdrawAssigned(host: Host, db: StashDB, queue: PackWithd
     try {
       // Not Available once nothing starts at once (a Local file keeps it): the item rebuilt from
       // StashDB, as Recheck writes it.
-      if ((await settle(host, id, "packMatch", { stash: () => stashdbSource(db).scene(id), shown: true })) === "no") unmarked++;
+      if ((await settle(host, id, "packMatch", { stash: () => catalogueSources({ stashdb: db }).scene(id), shown: true })) === "no") unmarked++;
     } catch {
       retry(entry);
     }

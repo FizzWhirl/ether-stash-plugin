@@ -69,7 +69,7 @@ import { takeFrames } from "./frames.ts";
 import { bestFirst } from "./pictures.ts";
 import type { CatalogueSource } from "../catalogue/source.ts";
 import { FINGERPRINT_FILES_PER_CALL, type StashDB, type StashScene } from "../stashdb/client.ts";
-import { stashdbSource } from "../stashdb/source.ts";
+import { catalogueSources } from "../catalogue/sources.ts";
 import { identifyByName } from "./identify.ts";
 import { isLocalSceneId } from "../catalogue/scene-id.ts";
 import { localFileLeft, retryLeaving } from "./leave.ts";
@@ -571,7 +571,7 @@ export async function localScanStep(host: Host, options: { stashdb?: StashDB; no
 
   const key = options.stashdb ? null : await readApiKey(host);
   const db = options.stashdb ?? (key ? stashdbFor(host, key) : null);
-  const source = db ? stashdbSource(db) : null;
+  const source = catalogueSources({ stashdb: db }).stashdb;
 
   if (!run.settled) {
     const verdict = await settle(host, s, run, store, db, started, () => clock() - started < CALL_BUDGET_MS);

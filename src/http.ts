@@ -32,6 +32,12 @@ export type Response = {
    * nothing expires mid-Scene. Like `blob`, it carries no body.
    */
   media?: { itemRef: string; partIndex?: number; source?: string };
+  /**
+   * A stored item's artwork, served by Ether (v0.3.21): it fetches the item's own `art` URL of
+   * this role through its guarded, cached image fetcher, so a plugin cannot proxy any other
+   * address (`ServeFrontendArt`, `internal/app/frontend_adapter.go`, v0.4.1). No body, as `media`.
+   */
+  art?: { itemRef: string; role?: string };
 };
 
 const JSON_HEADERS = { "Content-Type": "application/json" };
