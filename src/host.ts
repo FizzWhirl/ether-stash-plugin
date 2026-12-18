@@ -820,31 +820,49 @@ export function etherHost(): Host {
       "no host: this module is running outside Ether. Use MemoryHost for tests and the dev server.",
     );
   }
-  return withKvListFixed(raw);
+  return withEtherNullsFixed(raw);
 }
 
 /**
- * `kv.list` returns `null` when nothing matches, and the TypeScript shape says `string[]`.
+ * Ether's lists that come back `null` when empty, fixed once at the boundary rather than in each
+ * caller: Ether's side is a Go slice that is nil when nothing matches, and a nil slice marshals to
+ * JSON `null` rather than `[]`, while the TypeScript shapes say an array.
  *
- * Ether's side is a Go `[]string` that is nil when the prefix matches nothing, and a nil slice
- * marshals to JSON `null` rather than `[]`. Every caller here treats the answer as an array, so the
- * result is `cannot read property 'length' of null` — measured on a real install, on the first page
- * load of a plugin with no data yet, which is exactly the fresh state a page is opened in.
+ * - `kv.list`, when the prefix matches nothing: `cannot read property 'length' of null`, measured
+ *   on a real install's first page load, with no data yet.
+ * - `kinds.items`' `items`, when no item follows the cursor (`pluginitems/store.go` `KindItems`,
+ *   v0.4.1): ThePornDB's sync stopped every run with `cannot read property '0' of null` on a
+ *   throwaway install (2026-12-19), reading for a changed Scene whose id sorts after every one held.
  *
- * Fixed once at the boundary rather than in each caller: a wrapper object that passes every other
- * service through untouched, because copying the host into a local shape would drop services Ether
- * adds later.
+ * A wrapper object that passes every other service through untouched, because copying the host
+ * into a local shape would drop services Ether adds later.
  */
-function withKvListFixed(host: Host): Host {
-  const kv = host.kv;
-  if (!kv) return host;
+function withEtherNullsFixed(host: Host): Host {
+  const { kv, kinds } = host;
   return {
     ...host,
-    kv: {
-      ...kv,
-      list: async (prefix: string) => (await kv.list(prefix)) ?? [],
-    },
+    ...(kv ? { kv: { ...kv, list: async (prefix: string) => (await kv.list(prefix)) ?? [] } } : {}),
+    ...(kinds ? { kinds: kindsFixed(kinds) } : {}),
   } as Host;
+}
+
+/**
+ * One wrapper per Ether `kinds` object: it is the instance's anchor for what it keeps in memory
+ * between requests (`instance-memory.ts`), so a new one each request would forget it all.
+ */
+const fixedKinds = new WeakMap<KindsService, KindsService>();
+function kindsFixed(kinds: KindsService): KindsService {
+  let fixed = fixedKinds.get(kinds);
+  if (!fixed) {
+    fixed = Object.assign(Object.create(kinds) as KindsService, {
+      items: async (kind: string, cursor: string, limit: number) => {
+        const page = await kinds.items(kind, cursor, limit);
+        return { ...page, items: page?.items ?? [] };
+      },
+    });
+    fixedKinds.set(kinds, fixed);
+  }
+  return fixed;
 }
 
 /**
