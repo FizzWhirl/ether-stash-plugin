@@ -79,7 +79,9 @@ _Avoid_: genre, category, keyword
 **Merge**:
 StashDB deciding that two Performers, Tags or Studios were one all along. The surviving id
 takes over the other's Favourites, and the Scenes that named the other are re-fetched (StashDB
-does not update them itself). StashDB allows Scene merges but has never applied one.
+does not update them itself). StashDB allows Scene merges but has never applied one. Also a
+ThePornDB Scene that a StashDB Scene Matches becoming that StashDB Scene, with what Viewers did
+with it, once the install has a StashDB key.
 _Avoid_: dedupe, combine, link
 
 ### People

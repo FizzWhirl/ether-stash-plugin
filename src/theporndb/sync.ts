@@ -40,6 +40,7 @@ import { PER_PAGE, REQUEST_GAP_MS, ThePornDBError, type ThePornDB, type TpdbPerf
 import { wantedHistories, type HistoryOf } from "./history.ts";
 import { stashDbRefused } from "./gap-fill.ts";
 import { listsKept, type ThePornDBList } from "./jav-movies.ts";
+import { mergeIfStashDBHolds } from "./merge.ts";
 import { holdsThePornDBScenes, keepThePornDBScenes, keptThePornDBItem, thePornDBNames } from "./keep.ts";
 import { THEPORNDB_INTEGRATION_KEY, THEPORNDB_KEY_PLACE, readThePornDBKey, thePornDBFor } from "./key.ts";
 import { kvIds, thePornDBLists, thePornDBSceneIn, thePornDBSource, TPDB_QUERY } from "./source.ts";
@@ -152,6 +153,8 @@ async function advance(host: Host, tpdb: ThePornDB, source: CatalogueSource, run
     if (run.stream === "scenes" || run.stream === "jav" || run.stream === "movies") {
       // From its own list: ThePornDB answers a JAV title or movie by id nowhere else.
       const scene = await thePornDBSceneIn(tpdb, run.stream, next);
+      // One StashDB now holds is Merged into StashDB's (`merge.ts`), with a StashDB key.
+      if (scene && (await mergeIfStashDBHolds(host, scene, now))) return { ...run, pending: rest };
       const kept = scene ? await keepThePornDBScenes(host, [scene], now) : { written: [] };
       return { ...run, pending: rest, refreshed: run.refreshed + kept.written.length };
     }

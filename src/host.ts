@@ -334,6 +334,36 @@ export interface KindsService {
   played?(kind: string, id: string): void | Promise<void>;
   /** The adapter viewer's rating of one item, 0–10; 0 clears it. */
   rate?(kind: string, id: string, rating: number): void | Promise<void>;
+  /** Stars (or unstars) these items (at most 500) as the adapter viewer's favourites. */
+  favorite?(kind: string, ids: string[], on: boolean): void | Promise<void>;
+  /** The adapter viewer's playlists, each with this add-on's items of the kind in it, in order. */
+  playlists?(kind: string): KindPlaylist[] | Promise<KindPlaylist[]>;
+  /** Edits one of the adapter viewer's playlists: `remove` (positions in the whole playlist) before `add` (appended). */
+  playlistUpdate?(kind: string, id: string, update: KindPlaylistUpdate): unknown;
+}
+
+/**
+ * One of a viewer's playlists as Ether hands it to the add-on (`kinds.playlists`,
+ * `internal/plugins/host_viewer_state.go`, v0.4.1): `items` are the add-on's own items of the kind,
+ * in order, and `indexes` their positions in the whole playlist, which `total` counts.
+ */
+export interface KindPlaylist {
+  id: string;
+  title: string;
+  summary?: string;
+  smart?: boolean;
+  createdAt: number;
+  updatedAt: number;
+  total: number;
+  items?: string[];
+  indexes?: number[];
+}
+
+export interface KindPlaylistUpdate {
+  title?: string;
+  summary?: string;
+  add?: string[];
+  remove?: number[];
 }
 
 /** One item's state for a viewer in Ether's stores (`kinds.state`). */

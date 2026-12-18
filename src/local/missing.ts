@@ -24,6 +24,7 @@ import { installSources, type CatalogueSources } from "../catalogue/sources.ts";
 import { isLocalSceneId } from "../catalogue/scene-id.ts";
 import type { Host, KvService } from "../host.ts";
 import type { StashDB } from "../stashdb/client.ts";
+import { mergedThePornDBHidden } from "../theporndb/merge.ts";
 import { pendingMerges } from "./fold-merges.ts";
 import { noteHidden } from "./hidden.ts";
 import { localFileLeft, removeLocalFile } from "./leave.ts";
@@ -79,7 +80,8 @@ export async function noteMissing(host: Host, records: LocalFileRecord[]): Promi
   const present = new Set(records.map(sceneOfRecord).filter((id): id is string => !!id));
   const hidden = missing.flatMap((r) => (r.sceneId && isLocalSceneId(r.sceneId) && !present.has(r.sceneId) ? [r.sceneId] : []));
   // A folded Local Scene's item is hidden too while its Viewers' history is merged (`fold.ts`).
-  await noteHidden(host.kv, [...hidden, ...(await pendingMerges(host.kv)).map((m) => m.from)]);
+  // So are ThePornDB Scenes Merged into StashDB's, by a stamp of their log (`theporndb/merge.ts`).
+  await noteHidden(host.kv, [...hidden, ...(await pendingMerges(host.kv)).map((m) => m.from), ...(await mergedThePornDBHidden(host.kv))]);
   return {
     count: missing.length,
     files: missing.slice(0, LISTED).map((r) => ({ root: r.root, path: r.path, since: r.missingSince ?? 0, missingAt: r.missingAt ?? 0 })),

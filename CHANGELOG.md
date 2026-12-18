@@ -65,6 +65,13 @@ Ether it needs when that changes.
   alias, case and punctuation aside (`big-tits` is `Big Tits`), shows as StashDB's Tag, so a Tag
   filter in StashFlow covers both sources' Scenes and **Leave out these Tags** leaves out both; a
   Tag StashDB lacks stays ThePornDB's own. StashDB's Tag list is read once a week for this.
+- **A StashDB key added to a ThePornDB install:** each ThePornDB Scene StashDB turns out to hold
+  (same Studio, same day, a Performer in common) is Merged into the StashDB Scene in Background work
+  ("ThePornDB Scenes into StashDB"), as is one the hourly sync finds StashDB now holds. Its Local
+  files and Releases move at once; each Viewer's plays, resume point, O-count, rating, picked
+  version, Ether favourite and playlist entries move on their next StashFlow request (a playlist
+  gets the StashDB Scene at its end). The ThePornDB Scene leaves every list and is removed after 30
+  days. ThePornDB Scenes StashDB does not hold stay as they are.
 - **Performers sorted by career length** are refused with a message, as Stash itself refuses that
   sort, rather than listed by career start. StashFlow does not offer it.
 
