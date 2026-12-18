@@ -162,8 +162,9 @@ Scene. A key removed leaves its Scenes in place, no longer synced.
   fetched it (a Local file's Scene aside, as for creator sites), and `/jav` and `/movies` are not
   asked. On, each is a list of its own after `/scenes` in every fetch: a search (one request a
   list), a Studio or Performer opened (its newest 250 a list), a history walk (each list a pass;
-  a walk finished before a list was switched on walks that list then) and the sync's read of each
-  wanted history's newest page. The adapter maps ThePornDB's `type` to `StashScene.sceneType`
+  a walk finished before a list was switched on walks that list then), each day of new releases
+  (#10's window: a day's lists in turn; a day walked before a list was switched on is not walked
+  again) and the sync's read of each wanted history's newest page. The adapter maps ThePornDB's `type` to `StashScene.sceneType`
   ("JAV", "Movie"), written as the item field `sceneType` (an indexed `enum`, "Scene type"; a Scene
   has no value, so no rewrite came with it). A JAV title's code is its product code as releases
   write it (`external_id` `savr-01242` → `SAVR-1242`: leading zeros dropped, three digits at least);
