@@ -37,6 +37,12 @@ export function stashdbSource(db: StashDB): CatalogueSource {
       return ids.length > 0 ? db.scenesOn!(date, ids, perPage) : Promise.resolve([]);
     };
   }
+  if (db.studioScenesFrom) {
+    source.studioScenesFrom = (date, studioIds, page, perPage) => {
+      const ids = studioIds.filter(owns);
+      return ids.length > 0 ? db.studioScenesFrom!(date, ids, page, perPage) : Promise.resolve({ count: 0, scenes: [] });
+    };
+  }
   if (db.studiosByWord) source.studiosByWord = (text) => db.studiosByWord!(text);
   if (db.studioScenesNear) {
     source.studioScenesNear = (date, studioIds, perPage) => {

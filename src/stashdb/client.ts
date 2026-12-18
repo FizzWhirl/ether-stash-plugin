@@ -71,6 +71,11 @@ export interface StashStudioRef {
    * tells a creator's own page on a clip platform apart (`isCreatorSite`). StashDB has none.
    */
   network?: { id: string; name: string } | null;
+  /**
+   * ThePornDB only: the Studio's site address, which pairs it with a StashDB Studio when both keys
+   * are set (`sameStudioAcrossSources`, `theporndb/gap-fill.ts`).
+   */
+  url?: string | null;
 }
 
 /** A Studio named after its parent with a dash: `Vixen Media Group - Behind The Scenes`. */
@@ -288,6 +293,8 @@ const FINGERPRINT_SCENES = `query FingerprintScenes($fingerprints: [[Fingerprint
 const QUERY_SCENES = `query QueryScenes($input: SceneQueryInput!) {
   queryScenes(input: $input) { count scenes { ${SCENE_FIELDS} } }
 }`;
+/** The same query under its own name, for `studioScenesFrom`'s pages. */
+const STUDIO_SCENES_FROM = QUERY_SCENES.replace("query QueryScenes(", "query StudioScenesFrom(");
 
 /**
  * StashDB's scene search (stash-box `searchScenes`, read 2026-11-28 from its
@@ -405,6 +412,12 @@ export interface StashDB {
    * first, at most `perPage`: a dated Local file name's Studio and date (`local/identify.ts`, #180).
    */
   studioScenesNear?(date: string, studioIds: string[], perPage: number): Promise<StashScene[]>;
+  /**
+   * One page of these Studios' Scenes (by id) dated `date` (`YYYY-MM-DD`) or later, oldest first
+   * (ties by id, StashDB's own order): which ThePornDB Scenes StashDB holds (`theporndb/gap-fill.ts`).
+   * Pages start at 1.
+   */
+  studioScenesFrom?(date: string, studioIds: string[], page: number, perPage: number): Promise<ScenePage>;
   /**
    * Studios a name or release name may mean by `text`: by name, alias or parent's name, and, for one
    * word, by web address (`matching/studio-word.ts` decides which it names). One request.
@@ -621,6 +634,14 @@ export function createStashDB(options: StashDBOptions): StashDB {
         input: { date: { value: from, modifier: "GREATER_THAN" }, studios: { value: studioIds, modifier: "INCLUDES" }, page: 1, per_page: perPage, sort: "DATE", direction: "ASC" },
       });
       return withSisters(data.queryScenes.scenes);
+    },
+    async studioScenesFrom(date, studioIds, page, perPage) {
+      const dayBefore = new Date(Date.parse(`${date}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
+      const data = await call<{ queryScenes: ScenePage }>(STUDIO_SCENES_FROM, {
+        input: { date: { value: dayBefore, modifier: "GREATER_THAN" }, studios: { value: studioIds, modifier: "INCLUDES" }, page, per_page: perPage, sort: "DATE", direction: "ASC" },
+      });
+      await withSisters(data.queryScenes.scenes);
+      return data.queryScenes;
     },
     async studiosByWord(text) {
       const urls = oneWord(text) ? siteUrls(text) : [];

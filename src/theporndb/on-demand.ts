@@ -17,10 +17,9 @@
 // - **Asked again** only a day after it was fetched (`ASK_AGAIN_MS`); a fetched ask is forgotten
 //   after a week.
 //
-// Only while ThePornDB is the install's one Catalogue source: with a StashDB key too, ThePornDB
-// fills only what StashDB lacks, which the both-keys tickets build (#14).
+// With a StashDB key too, what is fetched is kept only where StashDB holds no Scene that Matches it
+// (`gap-fill.ts`, through the keep): a search drops the results StashDB holds.
 
-import { readApiKey } from "../catalogue/job.ts";
 import { sourceOfId, THEPORNDB_PREFIX } from "../catalogue/scene-id.ts";
 import { idsOf } from "../stash/criteria.ts";
 import type { CatalogueSource } from "../catalogue/source.ts";
@@ -32,6 +31,7 @@ import { FIRST } from "../work/chooser.ts";
 import { stopped, type Task, type TaskStep } from "../work/task.ts";
 import { PER_PAGE, REQUEST_GAP_MS, ThePornDBError } from "./client.ts";
 import { THEPORNDB_KEY_PLACE, readThePornDBKey, thePornDBFor } from "./key.ts";
+import { stashDbRefused } from "./gap-fill.ts";
 import { keepThePornDBScenes } from "./keep.ts";
 import { listsKept, type ThePornDBList } from "./jav-movies.ts";
 import { kvIds, thePornDBSource } from "./source.ts";
@@ -68,13 +68,6 @@ interface AskRecord {
 const keyOf = (ask: Ask) =>
   ask.kind === "search" ? `${ASK_PREFIX}search/${sha256Hex(ask.term.toLowerCase()).slice(0, 32)}` : `${ASK_PREFIX}${ask.kind}/${ask.id.slice(THEPORNDB_PREFIX.length).toLowerCase()}`;
 
-/** The ThePornDB token when ThePornDB is the install's one Catalogue source, else null. */
-export async function thePornDBOnlyKey(host: Host): Promise<string | null> {
-  const key = await readThePornDBKey(host);
-  if (!key) return null;
-  return (await readApiKey(host)) ? null : key;
-}
-
 async function readAsk(host: Host, key: string): Promise<AskRecord | null> {
   try {
     const raw = await host.kv.get(key);
@@ -96,7 +89,7 @@ export async function askThePornDB(host: Host, ask: Ask, now = Date.now()): Prom
       if (term === "" || term.length > MAX_TERM) return false;
       ask = { kind: "search", term };
     } else if (!ask.id.toLowerCase().startsWith(THEPORNDB_PREFIX)) return false;
-    if (!(await thePornDBOnlyKey(host))) return false;
+    if (!(await readThePornDBKey(host))) return false;
     const key = keyOf(ask);
     const known = await readAsk(host, key);
     if (known && (known.doneAt === undefined || now - known.doneAt < ASK_AGAIN_MS)) return false;
@@ -177,7 +170,7 @@ async function fetchOnce(sourceOf: (list: ThePornDBList) => CatalogueSource, rec
 
 /** One step of the on-demand fetches: one ask's next request, its Scenes kept. */
 export async function thePornDBStep(host: Host, now: number): Promise<TaskStep> {
-  const key = await thePornDBOnlyKey(host);
+  const key = await readThePornDBKey(host);
   const asks = await openAsks(host, now);
   const head = asks[0];
   if (!key || !head) return { done: true, progress: "Nothing asked of ThePornDB." };
@@ -195,7 +188,15 @@ export async function thePornDBStep(host: Host, now: number): Promise<TaskStep> 
     }
     throw caught;
   }
-  const kept = await keepThePornDBScenes(host, fetched.scenes, now);
+  let kept;
+  try {
+    kept = await keepThePornDBScenes(host, fetched.scenes, now);
+  } catch (caught) {
+    // StashDB could not say which of them it holds: nothing kept, asked again later.
+    const later = stashDbRefused(caught, `Fetching ${what(head.record.ask)} from ThePornDB`);
+    if (later) return later;
+    throw caught;
+  }
   const record: AskRecord = { ...head.record, pages: fetched.pages, lists: fetched.lists, kept: (head.record.kept ?? 0) + kept.written.length };
   if (fetched.pages === undefined) delete record.pages;
   if (fetched.lists.length === 0) record.doneAt = now;
@@ -206,7 +207,7 @@ export async function thePornDBStep(host: Host, now: number): Promise<TaskStep> 
 }
 
 async function thePornDBWanted(host: Host, now: number) {
-  if (!(await thePornDBOnlyKey(host))) return null;
+  if (!(await readThePornDBKey(host))) return null;
   return (await openAsks(host, now)).length > 0 ? FIRST : null;
 }
 

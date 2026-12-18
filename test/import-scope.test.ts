@@ -148,14 +148,14 @@ describe("the import scope", () => {
 });
 
 describe("the Tag and Studio pickers in settings (ether#771)", () => {
-  it("offer StashDB's Tags and Studios matching what is typed, by name", async () => {
+  it("offer StashDB's Tags and Studios matching what is typed, by name, each naming StashDB", async () => {
     const { db, host } = setup({});
     const tags = await scopeOptions(host, "excludeTags", "virt", db);
     assert.deepEqual(tags?.map((o) => o.value), ["Virtual Reality"]);
     const studios = await scopeOptions(host, "excludeStudios", "network", db);
-    assert.deepEqual(studios?.map((o) => [o.value, o.hint]), [["Big Network", "Its sub-studios are left out too"]]);
+    assert.deepEqual(studios?.map((o) => [o.value, o.hint]), [["Big Network", "StashDB · Its sub-studios are left out too"]]);
     const sub = await scopeOptions(host, "excludeStudios", "sub", db);
-    assert.deepEqual(sub?.map((o) => o.hint), ["Part of Big Network"]);
+    assert.deepEqual(sub?.map((o) => o.hint), ["StashDB · Part of Big Network"]);
   });
 
   it("offer nothing before anything is typed, and no choices for other settings", async () => {

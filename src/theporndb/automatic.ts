@@ -8,6 +8,8 @@
 //   import and creator sites decide first, `keepThePornDBScenes`), the Owner's indexers' and
 //   the Hint providers' alike, a Hint provider's only while it is on (`providerOn`). Each Scene
 //   counts once, so a Scene's 1080p and 4K Releases are one.
+//   With a StashDB key too, a ThePornDB Studio StashDB holds, or one with no address that nothing
+//   confirms it does not (`Kept.notAutomatic`, `gap-fill.ts`), is not counted.
 // - **The threshold:** `AUTOMATIC_SCENES` Matched within `AUTOMATIC_WINDOW_MS`, starting values
 //   to be tuned on live (spec, "Further Notes").
 // - **Bookkeeping only:** a count that cannot be written is lost, and the feed carries on.
