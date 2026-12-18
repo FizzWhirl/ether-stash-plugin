@@ -180,7 +180,7 @@
           "key": "excludeTags",
           "kind": "multiSelect",
           "label": "Leave out these Tags",
-          "placeholder": "Search StashDB Tags",
+          "placeholder": "Search Tags",
           "description": "Scenes with any of these Tags.",
           "default": [],
           "search": true
@@ -189,7 +189,7 @@
           "key": "excludeStudios",
           "kind": "multiSelect",
           "label": "Leave out these Studios",
-          "placeholder": "Search StashDB Studios",
+          "placeholder": "Search Studios",
           "description": "Scenes from these Studios, and from a parent Studio's sub-studios.",
           "default": [],
           "search": true

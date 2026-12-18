@@ -227,6 +227,38 @@ Scene. A key removed leaves its Scenes in place, no longer synced.
     sources hold.
   - Tags pair on name or alias, case and punctuation aside.
   - Unpaired ones stay as ThePornDB's own.
+  As built (#14): `theporndb/gap-fill.ts`. The gates of #7, #8, #9 and #11 (`thePornDBOnlyKey`,
+  removed) are now the ThePornDB token alone; every keep (`keepThePornDBScenes`) leaves out the
+  Scenes StashDB holds (`stashDbHolds`), so the walks, the sync, on demand and the feed fill gaps
+  alike. Studios pair by `sameStudioAcrossSources` (name or StashDB alias, case and punctuation
+  aside, and the site address's host, `www.` aside), asked once a ThePornDB Studio with
+  `studiosByWord` and remembered a week (`theporndb/pair/studio/<uuid>`); the ThePornDB Studio ref
+  carries its site address (`url`). A ThePornDB Studio with no address pairs on the name or alias
+  alone (the Owner's decision, 2026-12-19), with every StashDB Studio of that name (a Scene any of
+  them holds is left out), but only to leave Scenes out: a Favourite StashDB Studio's twin to walk
+  needs the name and the address (`sameStudioAcrossSources(…, true)`). With both keys it is never
+  imported automatically, paired or not: nothing confirms StashDB does not hold it
+  (`StashDbHolds.notAutomatic`). A StashDB
+  Scene Matches (`stashDbSceneMatches`) when it is the paired Studio's, on the same release date,
+  with a Performer in common by name, alias or credited name; with no Performers on either, the
+  same title. The paired Studio's Scenes are read with the StashDB client's `studioScenesFrom`
+  (dated from a day on, oldest first, by page), 25 a request, from the oldest day asked about
+  until every day asked about is read whole. StashDB failing: the keep throws and keeps nothing.
+  On demand, the walks, the new-release window and the sync (`stashDbRefused`) come back in 5
+  minutes when StashDB was unreachable (no answer, a 5xx, a 429), and fail with the reason when
+  the failure lasts (the key rejected, naming where to check it; a page too large; an answer it
+  cannot read); the feed puts the release back for 5 minutes when StashDB was unreachable. The feed asks StashDB first, then
+  ThePornDB for a release StashDB has no Scene for (`notOnStashDB` on the queued release), and a
+  ThePornDB Scene whose Studio pairs with StashDB's counts toward no automatic Studio.
+  Favouriting a StashDB Studio wants a walk keyed by its id whose one step finds its twin on
+  ThePornDB (`thePornDBStudioOf`, `/sites?q=`) and wants that walk for `stashdb:<id>`; a
+  ThePornDB Studio's Favourite walks it, keeping its gaps. #10's widening (Studios to always
+  import, the window of new releases) and #12's JAV titles and movies run with both keys too,
+  through the same keep (StashDB holds JAV as well); the feed looks a Release named by a product
+  code up among ThePornDB's JAV titles after StashDB has no Scene for it. Known
+  limits: the same date only (a day off between sources is two Scenes); two Scenes of one Studio,
+  day and Performer where StashDB holds one (ThePornDB's "Part 2" with Ada, StashDB's only "Part 1"
+  with Ada) leave out both on ThePornDB.
 - **Merge across sources.** When a StashDB key is added and a StashDB Scene Matches a ThePornDB
   Scene, the ThePornDB Scene is Merged into it through the existing Merge handling (`src/stashdb/sync.ts`
   and its stores): Favourites, Watch history, stored Releases and Local file links move.
@@ -249,6 +281,10 @@ Scene. A key removed leaves its Scenes in place, no longer synced.
   checklist's next step skips them while a later step is open; the wizard's build action and test
   pass at once, saying how Studios come in. Needs attention, health and Test name the rejected
   source (`theporndb-key-rejected`). The Working line's last sync is ThePornDB's when StashDB has none.
+  As built (#14): `catalogue/scope-options.ts` asks StashDB and ThePornDB (`/tags`,
+  `/sites`, `q=`); a choice's value stays the name, so a name both hold is one choice whose hint
+  says "StashDB and ThePornDB" (then StashDB's detail); while ThePornDB is paced, the ThePornDB
+  names kept so far are offered (`keptThePornDBNamesHolding`).
 - **Manifest:** network hosts `api.theporndb.net`, `cdn.theporndb.net`, `thumb.theporndb.net`
   (image hosts of the sites themselves go through the image proxy as StashDB's do, or are dropped
   if the proxy cannot reach them); secret `theporndbApiKey`.

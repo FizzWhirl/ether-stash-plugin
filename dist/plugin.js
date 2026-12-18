@@ -591,6 +591,14 @@
         });
         return withSisters(data.queryScenes.scenes);
       },
+      async studioScenesFrom(date, studioIds, page, perPage) {
+        const dayBefore = new Date(Date.parse(`${date}T00:00:00Z`) - 864e5).toISOString().slice(0, 10);
+        const data = await call(STUDIO_SCENES_FROM, {
+          input: { date: { value: dayBefore, modifier: "GREATER_THAN" }, studios: { value: studioIds, modifier: "INCLUDES" }, page, per_page: perPage, sort: "DATE", direction: "ASC" }
+        });
+        await withSisters(data.queryScenes.scenes);
+        return data.queryScenes;
+      },
       async studiosByWord(text2) {
         const urls = oneWord(text2) ? siteUrls(text2) : [];
         const vars = urls.map((_, k) => `$u${k}`);
@@ -689,7 +697,7 @@
       }
     };
   }
-  var STASHDB_URL, namedAfterParent, StashDBError, SCENE_HEAD, SCENE_REST, SCENE_FIELDS, FINGERPRINT_SCENE_FIELDS, FINGERPRINT_FILES_PER_CALL, FINGERPRINT_SCENES, QUERY_SCENES, SEARCH_SCENES, TRENDING_SCENES, FIND_SCENE, QUERY_EDITS, PERFORMER_FIELDS, STUDIO_FIELDS, WORD_STUDIO_FIELDS, TAG_FIELDS, ME, EDIT_FILTERS, SCENES_ON_A_DATE, PHRASE_PERFORMERS, PHRASE_STUDIOS, oneWord, siteUrls, byUrlFields, FIND_BY_KIND;
+  var STASHDB_URL, namedAfterParent, StashDBError, SCENE_HEAD, SCENE_REST, SCENE_FIELDS, FINGERPRINT_SCENE_FIELDS, FINGERPRINT_FILES_PER_CALL, FINGERPRINT_SCENES, QUERY_SCENES, STUDIO_SCENES_FROM, SEARCH_SCENES, TRENDING_SCENES, FIND_SCENE, QUERY_EDITS, PERFORMER_FIELDS, STUDIO_FIELDS, WORD_STUDIO_FIELDS, TAG_FIELDS, ME, EDIT_FILTERS, SCENES_ON_A_DATE, PHRASE_PERFORMERS, PHRASE_STUDIOS, oneWord, siteUrls, byUrlFields, FIND_BY_KIND;
   var init_client = __esm({
     "src/stashdb/client.ts"() {
       "use strict";
@@ -723,6 +731,7 @@
       QUERY_SCENES = `query QueryScenes($input: SceneQueryInput!) {
   queryScenes(input: $input) { count scenes { ${SCENE_FIELDS} } }
 }`;
+      STUDIO_SCENES_FROM = QUERY_SCENES.replace("query QueryScenes(", "query StudioScenesFrom(");
       SEARCH_SCENES = `query SearchScenes($term: String!, $perPage: Int!) {
   searchScenes(term: $term, page: 1, per_page: $perPage) { scenes { ${SCENE_FIELDS} } }
 }`;
@@ -817,6 +826,12 @@
       source.scenesOn = (date, performerIds, perPage) => {
         const ids = performerIds.filter(owns);
         return ids.length > 0 ? db.scenesOn(date, ids, perPage) : Promise.resolve([]);
+      };
+    }
+    if (db.studioScenesFrom) {
+      source.studioScenesFrom = (date, studioIds, page, perPage) => {
+        const ids = studioIds.filter(owns);
+        return ids.length > 0 ? db.studioScenesFrom(date, ids, page, perPage) : Promise.resolve({ count: 0, scenes: [] });
       };
     }
     if (db.studiosByWord) source.studiosByWord = (text2) => db.studiosByWord(text2);
@@ -2938,8 +2953,8 @@
     return DATE_IN.test(release) || DATE_DMY.test(release) || DATE_MDY.test(release) || compactDays(release).length > 0;
   }
   function numbersIn(text2) {
-    const plain = text2.replace(/\b(?:e|ep)(\d{1,3})\b/gi, " $1 ").replace(/(\d)\.(\d)/g, "$1 $2").replace(/\b(?:\d{2}|\d{4})[ ._-]\d{2}[ ._-]\d{2,4}\b/g, " ").replace(/\b(?:2160|1080|720|480|360)p\b|\bx26[45]\b|\bh26[45]\b|\bmp4\b|\bvr180\b/gi, " ");
-    return words(plain).filter((w) => /^\d{1,3}$/.test(w)).map(Number);
+    const plain2 = text2.replace(/\b(?:e|ep)(\d{1,3})\b/gi, " $1 ").replace(/(\d)\.(\d)/g, "$1 $2").replace(/\b(?:\d{2}|\d{4})[ ._-]\d{2}[ ._-]\d{2,4}\b/g, " ").replace(/\b(?:2160|1080|720|480|360)p\b|\bx26[45]\b|\bh26[45]\b|\bmp4\b|\bvr180\b/gi, " ");
+    return words(plain2).filter((w) => /^\d{1,3}$/.test(w)).map(Number);
   }
   function numbersAgree(scene, release) {
     const sceneWord = /\b(?:scene|sc)[ ._#-]*\d/i;
@@ -3779,13 +3794,13 @@
     const hints = item.hints ?? {};
     const peopleNames = (v) => Array.isArray(v) ? v.flatMap((p) => typeof p === "string" ? [p] : typeof p?.name === "string" ? [p.name] : []) : [];
     const strings = (v) => Array.isArray(v) ? v.filter((x) => typeof x === "string") : [];
-    const performerNames2 = strings(hints.performerNames);
+    const performerNames3 = strings(hints.performerNames);
     const credited = peopleNames(fields.performers);
     return {
       title: item.title,
       studio: typeof fields.studio === "string" ? fields.studio : null,
       date: typeof hints.date === "string" ? hints.date : null,
-      performers: performerNames2.length > 0 ? performerNames2 : peopleNames(fields.performers),
+      performers: performerNames3.length > 0 ? performerNames3 : peopleNames(fields.performers),
       studioAliases: strings(hints.studioAliases),
       code: typeof hints.code === "string" ? hints.code : null,
       featured: peopleNames(fields.featured),
@@ -7843,119 +7858,119 @@ Answer with the JSON object only.` }
     }
   });
 
-  // src/stash/criteria.ts
-  function withModifier(what2, modifier) {
-    if (!modifier) return what2;
-    return `${what2} with "${MODIFIER_WORDS[modifier] ?? modifier.toLowerCase().replaceAll("_", " ")}"`;
+  // src/theporndb/gap-fill.ts
+  function siteOf(url) {
+    const text2 = url?.trim() ?? "";
+    if (!text2) return null;
+    const host = httpParts(/^[a-z][a-z0-9+.-]*:\/\//i.test(text2) ? text2 : `https://${text2}`)?.hostname ?? "";
+    return host.replace(/^www\./, "") || null;
   }
-  function isSet(v) {
-    if (v === null || v === void 0) return false;
-    if (Array.isArray(v)) return v.length > 0;
-    return true;
+  function sameStudioAcrossSources(tpdb, stash, addressNeeded = false) {
+    if (stash.deleted) return false;
+    const name = plain(tpdb.name);
+    if (!name || ![stash.name, ...stash.aliases ?? []].some((n2) => plain(n2) === name)) return false;
+    const host = siteOf(tpdb.url);
+    if (host === null) return !addressNeeded;
+    return (stash.urls ?? []).some((u) => siteOf(u.url) === host);
   }
-  function asksNothing(c) {
-    if (!c || typeof c !== "object" || Array.isArray(c)) return false;
-    const { value, modifier, excludes } = c;
-    if (!Array.isArray(value) || value.length > 0) return false;
-    if (Array.isArray(excludes) && excludes.length > 0) return false;
-    return modifier !== "IS_NULL" && modifier !== "NOT_NULL";
+  function stashDbSceneMatches(tpdb, stash, stashStudioId) {
+    if (stash.deleted || stash.studio?.id !== stashStudioId) return false;
+    if (!tpdb.release_date || tpdb.release_date !== stash.release_date) return false;
+    const ours = performerNames2(tpdb);
+    const theirs = performerNames2(stash);
+    if (ours.size > 0 && theirs.size > 0) return [...ours].some((n2) => theirs.has(n2));
+    return plain(tpdb.title) !== "" && plain(tpdb.title) === plain(stash.title);
   }
-  function idsOf2(c) {
-    const v = c?.value;
-    const list = Array.isArray(v) ? v : v?.items;
-    if (!Array.isArray(list)) return [];
-    return list.flatMap((x) => typeof x === "string" ? [x] : typeof x?.id === "string" ? [x.id] : []);
+  async function thePornDBStudioOf(tpdb, stash) {
+    const answer4 = await tpdb.get("/sites", { q: stash.name, page: 1, per_page: PER_PAGE });
+    const studio = (answer4?.data ?? []).find((s) => !!s.uuid && sameStudioAcrossSources({ name: s.name, url: s.url }, stash, true));
+    return studio ? thePornDbId(studio.uuid) : null;
   }
-  function rangesOf(c, what2, min = -BIG, max = BIG, span2 = 0) {
-    const v = c.value;
-    const v2 = c.value2;
-    const r = (lo, hi) => `${lo}..${hi}`;
-    if (typeof v !== "number") throw new UnsupportedFilter(what2);
-    switch (c.modifier ?? "EQUALS") {
-      case "EQUALS":
-        return [r(v, v + span2)];
-      case "NOT_EQUALS":
-        return [r(min, v - 1), r(v + span2 + 1, max)];
-      case "GREATER_THAN":
-        return [r(v + span2 + 1, max)];
-      case "LESS_THAN":
-        return [r(min, v - 1)];
-      case "BETWEEN":
-        if (typeof v2 !== "number") throw new UnsupportedFilter(what2);
-        return [r(Math.min(v, v2), Math.max(v, v2) + span2)];
-      case "NOT_BETWEEN":
-        if (typeof v2 !== "number") throw new UnsupportedFilter(what2);
-        return [r(min, Math.min(v, v2) - 1), r(Math.max(v, v2) + span2 + 1, max)];
-      default:
-        throw new UnsupportedFilter(withModifier(what2, c.modifier));
-    }
+  async function stashDbStudiosOf(host, stashdb, studio, now) {
+    if (sourceOfId(studio.id) !== "theporndb" || !stashdb.studiosByWord) return [];
+    const key = pairKey(studio.id);
+    const known = await readJSON(host.kv, key, (v) => v?.v === 2 && Array.isArray(v.ids) && typeof v.at === "number");
+    if (known && now - known.at < PAIR_AGAIN_MS) return known.ids;
+    const found = await stashdb.studiosByWord(studio.name);
+    const ids = found.filter((s) => sameStudioAcrossSources(studio, s)).map((s) => s.id);
+    await Promise.resolve(host.kv.put(key, JSON.stringify({ v: 2, ids, at: now }))).catch(() => void 0);
+    return ids;
   }
-  function dayStart(value, what2) {
-    const m = value ? /^(\d{4})-(\d{2})-(\d{2})/.exec(value) : null;
-    if (!m) throw new UnsupportedFilter(what2);
-    return Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])) / 1e3;
+  async function stashDbBeside(host) {
+    const key = await readApiKey(host);
+    return key ? stashdbSource(stashdbFor(host, key)) : null;
   }
-  function dateRanges(c, what2) {
-    if (c.modifier === "IS_NULL" || c.modifier === "NOT_NULL") throw new UnsupportedFilter(`${what2} being empty or set`);
-    const v = dayStart(c.value, what2);
-    const v2 = c.value2 ? dayStart(c.value2, what2) : void 0;
-    return rangesOf({ value: v, value2: v2, modifier: c.modifier }, what2, -BIG, BIG, 86399);
-  }
-  function passes(c, n2) {
-    const v = c.value ?? 0;
-    const v2 = c.value2 ?? v;
-    switch (c.modifier ?? "EQUALS") {
-      case "IS_NULL":
-        return n2 === null;
-      case "NOT_NULL":
-        return n2 !== null;
-    }
-    if (n2 === null) return false;
-    switch (c.modifier ?? "EQUALS") {
-      case "EQUALS":
-        return n2 === v;
-      case "NOT_EQUALS":
-        return n2 !== v;
-      case "GREATER_THAN":
-        return n2 > v;
-      case "LESS_THAN":
-        return n2 < v;
-      case "BETWEEN":
-        return n2 >= Math.min(v, v2) && n2 <= Math.max(v, v2);
-      case "NOT_BETWEEN":
-        return n2 < Math.min(v, v2) || n2 > Math.max(v, v2);
-      default:
-        return false;
-    }
-  }
-  var UnsupportedFilter, MODIFIER_WORDS, BIG;
-  var init_criteria = __esm({
-    "src/stash/criteria.ts"() {
-      "use strict";
-      UnsupportedFilter = class extends Error {
-        /** `sort`: a sort the server cannot answer, said as such (2026-11-25). */
-        constructor(what2, sort = false) {
-          super(sort ? `This server can't ${what2}.` : `This server can't filter by ${what2}.`);
-          this.name = "UnsupportedFilter";
-          this.code = sort ? "UNSUPPORTED_SORT" : "UNSUPPORTED_FILTER";
+  async function stashDbHolds(host, scenes, now, stashdb) {
+    const out = heldNone();
+    const source = stashdb === void 0 ? await stashDbBeside(host) : stashdb;
+    if (!source?.studioScenesFrom || scenes.length === 0) return out;
+    const byStudio = /* @__PURE__ */ new Map();
+    const unpaired = /* @__PURE__ */ new Set();
+    for (const s of scenes) {
+      if (!s.studio || sourceOfId(s.studio.id) !== "theporndb" || unpaired.has(s.studio.id)) continue;
+      if (!siteOf(s.studio.url)) out.notAutomatic.add(s.studio.id);
+      if (!out.studios.has(s.studio.id)) {
+        const paired2 = await stashDbStudiosOf(host, source, s.studio, now);
+        if (paired2.length === 0) {
+          unpaired.add(s.studio.id);
+          continue;
         }
-      };
-      MODIFIER_WORDS = {
-        EQUALS: "is",
-        NOT_EQUALS: "is not",
-        GREATER_THAN: "is greater than",
-        LESS_THAN: "is less than",
-        BETWEEN: "between",
-        NOT_BETWEEN: "not between",
-        IS_NULL: "is empty",
-        NOT_NULL: "is set",
-        INCLUDES: "includes",
-        INCLUDES_ALL: "includes all",
-        EXCLUDES: "excludes",
-        MATCHES_REGEX: "matches regex",
-        NOT_MATCHES_REGEX: "does not match regex"
-      };
-      BIG = 1e15;
+        out.studios.set(s.studio.id, paired2);
+        out.notAutomatic.add(s.studio.id);
+      }
+      if (s.release_date) for (const id of out.studios.get(s.studio.id)) byStudio.set(id, [...byStudio.get(id) ?? [], s]);
+    }
+    for (const [id, ours] of byStudio) {
+      const days = [...new Set(ours.map((s) => s.release_date))].sort();
+      let from = days[0];
+      while (from !== void 0) {
+        const read7 = [];
+        let readTo = null;
+        for (let page = 1; ; page++) {
+          const got = await source.studioScenesFrom(from, [id], page, STASHDB_PAGE);
+          read7.push(...got.scenes);
+          const last = got.scenes.at(-1)?.release_date ?? null;
+          if (got.scenes.length < STASHDB_PAGE || page * STASHDB_PAGE >= got.count) break;
+          if (last !== null && last > from) {
+            readTo = last;
+            break;
+          }
+        }
+        const start = from;
+        const whole3 = (d) => d >= start && (readTo === null || d < readTo);
+        for (const s of ours) if (whole3(s.release_date) && read7.some((t) => stashDbSceneMatches(s, t, id))) out.scenes.add(s.id);
+        from = readTo === null ? void 0 : days.find((d) => d >= readTo);
+      }
+    }
+    return out;
+  }
+  function stashDbRefused(caught, doing) {
+    if (!(caught instanceof StashDBError)) return null;
+    if (caught.failure === "unreachable") {
+      return { done: false, progress: `${doing}: StashDB could not be asked whether it holds these Scenes (${caught.message.slice(0, 200)}); trying again later.`, continueInMs: STASHDB_RETRY_MS };
+    }
+    const why = caught.failure === "key_rejected" ? `StashDB rejected the API key; check it on ${KEY_PLACE}` : caught.message.slice(0, 200);
+    return { done: true, failed: true, progress: `${doing}: nothing kept, since StashDB could not say which of these Scenes it holds. ${why}.` };
+  }
+  var PAIR_AGAIN_MS, STASHDB_PAGE, STASHDB_RETRY_MS, plain, performerNames2, pairKey, heldNone;
+  var init_gap_fill = __esm({
+    "src/theporndb/gap-fill.ts"() {
+      "use strict";
+      init_integration();
+      init_job();
+      init_scene_id();
+      init_qs();
+      init_client();
+      init_source();
+      init_storage();
+      init_client2();
+      PAIR_AGAIN_MS = 7 * 24 * 60 * 6e4;
+      STASHDB_PAGE = 25;
+      STASHDB_RETRY_MS = 5 * 6e4;
+      plain = (s) => (s ?? "").normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+      performerNames2 = (s) => new Set(s.performers.flatMap(({ as, performer }) => [performer.name, ...performer.aliases ?? [], ...as ? [as] : []]).map(plain).filter((n2) => n2 !== ""));
+      pairKey = (tpdbStudioId) => `theporndb/pair/studio/${tpdbStudioId.slice(THEPORNDB_PREFIX.length).toLowerCase()}`;
+      heldNone = () => ({ scenes: /* @__PURE__ */ new Set(), studios: /* @__PURE__ */ new Map(), notAutomatic: /* @__PURE__ */ new Set() });
     }
   });
 
@@ -8040,7 +8055,8 @@ Answer with the JSON object only.` }
       id: thePornDbId(site.uuid),
       name: site.name,
       parent: above2 ? { id: thePornDbId(above2.uuid), name: above2.name } : null,
-      ...network ? { network: { id: thePornDbId(network.uuid), name: network.name } } : {}
+      ...network ? { network: { id: thePornDbId(network.uuid), name: network.name } } : {},
+      ...http(site.url) ? { url: site.url } : {}
     };
   }
   function sceneFromThePornDB(s) {
@@ -8233,155 +8249,6 @@ Answer with the JSON object only.` }
     }
   });
 
-  // src/theporndb/on-demand.ts
-  async function thePornDBOnlyKey(host) {
-    const key = await readThePornDBKey(host);
-    if (!key) return null;
-    return await readApiKey(host) ? null : key;
-  }
-  async function readAsk(host, key) {
-    try {
-      const raw = await host.kv.get(key);
-      const parsed = raw ? JSON.parse(raw) : null;
-      return parsed?.v === 1 && parsed.ask ? parsed : null;
-    } catch {
-      return null;
-    }
-  }
-  async function askThePornDB(host, ask2, now = Date.now()) {
-    try {
-      if (ask2.kind === "search") {
-        const term = ask2.term.trim().replace(/\s+/g, " ");
-        if (term === "" || term.length > MAX_TERM) return false;
-        ask2 = { kind: "search", term };
-      } else if (!ask2.id.toLowerCase().startsWith(THEPORNDB_PREFIX)) return false;
-      if (!await thePornDBOnlyKey(host)) return false;
-      const key = keyOf(ask2);
-      const known = await readAsk(host, key);
-      if (known && (known.doneAt === void 0 || now - known.doneAt < ASK_AGAIN_MS)) return false;
-      await host.kv.put(key, JSON.stringify({ v: 1, ask: ask2, askedAt: now }));
-      return true;
-    } catch {
-      return false;
-    }
-  }
-  async function askForFoundScenes(host, filter, criteria, now = Date.now()) {
-    const q = typeof filter.q === "string" ? filter.q.trim() : "";
-    const named3 = (key) => idsOf2(criteria[key]).filter((id) => sourceOfId(id) === "theporndb");
-    const studios = named3("studios");
-    const performers = named3("performers");
-    if ((q === "" || (filter.page ?? 1) > 1) && studios.length === 0 && performers.length === 0) return;
-    if (q !== "" && (filter.page ?? 1) <= 1) await askThePornDB(host, { kind: "search", term: q }, now);
-    for (const id of studios) await askThePornDB(host, { kind: "studio", id }, now);
-    for (const id of performers) await askThePornDB(host, { kind: "performer", id }, now);
-  }
-  async function openAsks(host, now) {
-    const out = [];
-    let keys;
-    try {
-      keys = await host.kv.list(ASK_PREFIX);
-    } catch {
-      return [];
-    }
-    for (const key of keys) {
-      const record = await readAsk(host, key);
-      if (!record || record.doneAt !== void 0 && now - record.doneAt > FORGET_AFTER_MS) await Promise.resolve(host.kv.delete(key)).catch(() => void 0);
-      else if (record.doneAt === void 0) out.push({ key, record });
-    }
-    return out.sort((a, b) => a.record.askedAt - b.record.askedAt);
-  }
-  function pageOf(source, ask2, page) {
-    if (ask2.kind === "search") return source.search(ask2.term, PER_PAGE).then((scenes) => ({ count: 0, scenes }));
-    return ask2.kind === "studio" ? source.studioScenes(ask2.id, page, PER_PAGE) : source.performerScenes(ask2.id, page, PER_PAGE);
-  }
-  async function fetchOnce(sourceOf, record, kept2) {
-    const { ask: ask2 } = record;
-    const todo = record.lists ?? kept2;
-    const [list = "scenes", ...later] = todo;
-    const source = sourceOf(list);
-    let scenes;
-    let pages = [];
-    if (record.pages === void 0) {
-      const first = await pageOf(source, ask2, 1);
-      scenes = first.scenes;
-      if (ask2.kind !== "search") {
-        for (let p = Math.ceil(first.count / PER_PAGE); p > 1 && (pages.length + 1) * PER_PAGE < ON_DEMAND_SCENES; p--) pages.push(p);
-      }
-    } else {
-      const [page, ...rest] = record.pages;
-      scenes = page === void 0 ? [] : (await pageOf(source, ask2, page)).scenes;
-      pages = rest;
-    }
-    return pages.length > 0 ? { scenes, pages, lists: todo } : { scenes, pages: void 0, lists: later };
-  }
-  async function thePornDBStep(host, now) {
-    const key = await thePornDBOnlyKey(host);
-    const asks = await openAsks(host, now);
-    const head = asks[0];
-    if (!key || !head) return { done: true, progress: "Nothing asked of ThePornDB." };
-    const tpdb = thePornDBFor(host, key);
-    let fetched;
-    try {
-      fetched = await fetchOnce((list) => thePornDBSource(tpdb, kvIds(host.kv), { list }), head.record, await listsKept(host));
-    } catch (caught) {
-      if (caught instanceof ThePornDBError && (caught.failure === "paced" || caught.failure === "cooling_down")) {
-        const waiting2 = caught.failure === "cooling_down" ? "ThePornDB refused too many requests; waiting before asking again" : "waiting for ThePornDB's pace";
-        return { done: false, progress: `Fetching ${what(head.record.ask)} from ThePornDB: ${waiting2}.`, continueInMs: Math.max(REQUEST_GAP_MS, caught.retryInMs) };
-      }
-      if (caught instanceof ThePornDBError && caught.failure === "key_rejected") {
-        return { done: true, failed: true, progress: `ThePornDB rejected the API token; check it on ${THEPORNDB_KEY_PLACE}.` };
-      }
-      throw caught;
-    }
-    const kept2 = await keepThePornDBScenes(host, fetched.scenes, now);
-    const record = { ...head.record, pages: fetched.pages, lists: fetched.lists, kept: (head.record.kept ?? 0) + kept2.written.length };
-    if (fetched.pages === void 0) delete record.pages;
-    if (fetched.lists.length === 0) record.doneAt = now;
-    await host.kv.put(head.key, JSON.stringify(record));
-    const left = asks.length - (record.doneAt === void 0 ? 0 : 1);
-    if (left === 0) return { done: true, progress: `Kept ${count(record.kept ?? 0, "Scene")} from ThePornDB for ${what(record.ask)}.` };
-    return { done: false, progress: `Kept ${count(record.kept ?? 0, "Scene")} from ThePornDB for ${what(record.ask)}; ${count(left, "ask")} to fetch.`, continueInMs: REQUEST_GAP_MS };
-  }
-  async function thePornDBWanted(host, now) {
-    if (!await thePornDBOnlyKey(host)) return null;
-    return (await openAsks(host, now)).length > 0 ? FIRST : null;
-  }
-  var ASK_PREFIX, ON_DEMAND_SCENES, ASK_AGAIN_MS, FORGET_AFTER_MS, MAX_TERM, keyOf, count, what, thePornDBTask;
-  var init_on_demand = __esm({
-    "src/theporndb/on-demand.ts"() {
-      "use strict";
-      init_job();
-      init_scene_id();
-      init_criteria();
-      init_numbers();
-      init_sha256();
-      init_chooser();
-      init_task();
-      init_client2();
-      init_key();
-      init_keep();
-      init_jav_movies();
-      init_source2();
-      ASK_PREFIX = "theporndb/ask/";
-      ON_DEMAND_SCENES = 250;
-      ASK_AGAIN_MS = 24 * 60 * 6e4;
-      FORGET_AFTER_MS = 7 * 24 * 60 * 6e4;
-      MAX_TERM = 200;
-      keyOf = (ask2) => ask2.kind === "search" ? `${ASK_PREFIX}search/${sha256Hex(ask2.term.toLowerCase()).slice(0, 32)}` : `${ASK_PREFIX}${ask2.kind}/${ask2.id.slice(THEPORNDB_PREFIX.length).toLowerCase()}`;
-      count = (k, one2) => `${n(k)} ${one2}${k === 1 ? "" : "s"}`;
-      what = (ask2) => ask2.kind === "search" ? `the search \u201C${ask2.term}\u201D` : ask2.kind === "studio" ? "a Studio a Viewer opened" : "a Performer a Viewer opened";
-      thePornDBTask = {
-        id: "theporndb-on-demand",
-        name: "Scenes from ThePornDB",
-        periodMs: 15 * 6e4,
-        wanted: thePornDBWanted,
-        step: (host, now) => thePornDBStep(host, now).catch(stopped("Fetching from ThePornDB")),
-        // Nothing to run without an ask: a Viewer's search or opened page leaves one.
-        runNow: async (host, now) => await thePornDBWanted(host, now) !== null
-      };
-    }
-  });
-
   // src/theporndb/history.ts
   function listUnderWay(w, kept2) {
     const walked = walkedOf(w);
@@ -8399,23 +8266,25 @@ Answer with the JSON object only.` }
     }
   }
   async function wantHistory(host, of, reason, now = Date.now()) {
-    if (!of.id.toLowerCase().startsWith(THEPORNDB_PREFIX)) return;
-    const key = keyOf2(of);
+    if (!of.id.toLowerCase().startsWith(THEPORNDB_PREFIX) && !ofStashDB(of)) return;
+    const key = keyOf(of);
     const known = await readWalk(host, key);
     if (known?.for.includes(reason)) return;
     const walk2 = known ? { ...known, for: [...known.for, reason] } : { v: 1, of: { kind: of.kind, id: of.id.toLowerCase() }, for: [reason], since: now, page: 1, kept: 0 };
     await host.kv.put(key, JSON.stringify(walk2));
-    if (of.kind === "studio") await noteSetup(host, "studioImported", now);
+    if (of.kind === "studio" && !ofStashDB(of)) await noteSetup(host, "studioImported", now);
   }
   async function unwantHistory(host, of, reason) {
-    const key = keyOf2(of);
+    const key = keyOf(of);
     const known = await readWalk(host, key);
     if (!known?.for.includes(reason)) return;
     const rest = known.for.filter((r) => r !== reason);
-    if (rest.length === 0) await host.kv.delete(key);
-    else await host.kv.put(key, JSON.stringify({ ...known, for: rest }));
+    if (rest.length === 0) {
+      await host.kv.delete(key);
+      if (known.twin) await unwantHistory(host, { kind: "studio", id: known.twin }, twinReason(known.of.id));
+    } else await host.kv.put(key, JSON.stringify({ ...known, for: rest }));
   }
-  async function openWalks(host, kept2) {
+  async function openWalks(host, kept2, stashdbToo) {
     let keys;
     try {
       keys = await host.kv.list(HISTORY_PREFIX);
@@ -8425,7 +8294,8 @@ Answer with the JSON object only.` }
     const out = [];
     for (const key of keys) {
       const walk2 = await readWalk(host, key);
-      if (walk2 && walk2.for.length > 0 && listUnderWay(walk2, kept2) !== null) out.push({ key, walk: walk2 });
+      if (!walk2 || walk2.for.length === 0) continue;
+      if (ofStashDB(walk2.of) ? stashdbToo && walk2.doneAt === void 0 : listUnderWay(walk2, kept2) !== null) out.push({ key, walk: walk2 });
     }
     return out.sort((a, b) => a.walk.since - b.walk.since);
   }
@@ -8439,7 +8309,7 @@ Answer with the JSON object only.` }
     const out = [];
     for (const key of keys) {
       const walk2 = await readWalk(host, key);
-      if (walk2 && walk2.for.length > 0 && (walk2.doneAt !== void 0 || walk2.page > 1 || walk2.upTo !== void 0 || walkedOf(walk2).length > 0)) out.push(walk2.of);
+      if (walk2 && !ofStashDB(walk2.of) && walk2.for.length > 0 && (walk2.doneAt !== void 0 || walk2.page > 1 || walk2.upTo !== void 0 || walkedOf(walk2).length > 0)) out.push(walk2.of);
     }
     return out;
   }
@@ -8448,12 +8318,45 @@ Answer with the JSON object only.` }
     const kind = of.kind === "studio" ? "Studio" : "Performer";
     return name ? `${name}'s` : `a ${kind}'s`;
   }
+  function thePornDBRefused(caught, doing) {
+    if (caught instanceof ThePornDBError && (caught.failure === "paced" || caught.failure === "cooling_down")) {
+      const waiting2 = caught.failure === "cooling_down" ? "ThePornDB refused too many requests; waiting before asking again" : "waiting for ThePornDB's pace";
+      return { done: false, progress: `${doing}: ${waiting2}.`, continueInMs: Math.max(REQUEST_GAP_MS, caught.retryInMs) };
+    }
+    if (caught instanceof ThePornDBError && caught.failure === "key_rejected") {
+      return { done: true, failed: true, progress: `ThePornDB rejected the API token; check it on ${THEPORNDB_KEY_PLACE}.` };
+    }
+    return null;
+  }
+  async function twinStep(host, token, stashKey, head, left, now) {
+    let name = "a StashDB Studio";
+    let twin;
+    try {
+      const studio = await stashdbFor(host, stashKey).studio(head.walk.of.id);
+      if (studio) name = studio.name;
+      twin = studio ? await thePornDBStudioOf(thePornDBFor(host, token), studio) : null;
+    } catch (caught) {
+      const refused3 = thePornDBRefused(caught, `Finding ${name} on ThePornDB`);
+      if (refused3) return refused3;
+      throw caught;
+    }
+    const still = await readWalk(host, head.key);
+    if (still) {
+      await host.kv.put(head.key, JSON.stringify({ ...still, twin, doneAt: now }));
+      if (twin) await wantHistory(host, { kind: "studio", id: twin }, twinReason(head.walk.of.id), now);
+    }
+    const said = twin ? `Found ${name} on ThePornDB; its Scenes StashDB lacks are walked next` : `${name} is not on ThePornDB`;
+    const more = left - 1 + (still && twin ? 1 : 0);
+    return more <= 0 ? { done: true, progress: `${said}.` } : { done: false, progress: `${said}.`, continueInMs: REQUEST_GAP_MS };
+  }
   async function historyStep(host, now) {
-    const token = await thePornDBOnlyKey(host);
+    const token = await readThePornDBKey(host);
+    const stashKey = await readApiKey(host);
     const kept2 = await listsKept(host);
-    const walks = await openWalks(host, kept2);
+    const walks = await openWalks(host, kept2, stashKey !== null);
     const head = walks[0];
     if (!token || !head) return { done: true, progress: "No ThePornDB history to walk." };
+    if (ofStashDB(head.walk.of)) return twinStep(host, token, stashKey, head, walks.length, now);
     const list = listUnderWay(head.walk, kept2);
     const walk2 = list === (head.walk.list ?? "scenes") ? head.walk : { ...head.walk, list, page: 1 };
     if (walk2 !== head.walk) {
@@ -8468,16 +8371,18 @@ Answer with the JSON object only.` }
       const filter = n2 === null ? null : walk2.of.kind === "studio" ? TPDB_QUERY.site(n2) : TPDB_QUERY.performer(n2);
       page = filter === null ? { count: 0, scenes: [] } : await lists.scenes({ ...filter, ...TPDB_QUERY.newestReleased, ...walk2.upTo ? TPDB_QUERY.releasedUpTo(walk2.upTo.date, walk2.upTo.operation) : {} }, walk2.page, PER_PAGE, list);
     } catch (caught) {
-      if (caught instanceof ThePornDBError && (caught.failure === "paced" || caught.failure === "cooling_down")) {
-        const waiting2 = caught.failure === "cooling_down" ? "ThePornDB refused too many requests; waiting before asking again" : "waiting for ThePornDB's pace";
-        return { done: false, progress: `Walking ${whose} history on ThePornDB: ${waiting2}.`, continueInMs: Math.max(REQUEST_GAP_MS, caught.retryInMs) };
-      }
-      if (caught instanceof ThePornDBError && caught.failure === "key_rejected") {
-        return { done: true, failed: true, progress: `ThePornDB rejected the API token; check it on ${THEPORNDB_KEY_PLACE}.` };
-      }
+      const refused3 = thePornDBRefused(caught, `Walking ${whose} history on ThePornDB`);
+      if (refused3) return refused3;
       throw caught;
     }
-    const written = (await keepThePornDBScenes(host, page.scenes, now)).written.length;
+    let written;
+    try {
+      written = (await keepThePornDBScenes(host, page.scenes, now)).written.length;
+    } catch (caught) {
+      const later = stashDbRefused(caught, `Walking ${whose} history on ThePornDB`);
+      if (later) return later;
+      throw caught;
+    }
     const still = await readWalk(host, head.key);
     if (!still) return { done: walks.length <= 1, progress: `Stopped walking ${whose} history on ThePornDB.`, continueInMs: REQUEST_GAP_MS };
     const days = page.scenes.map((s) => s.release_date).filter((d) => typeof d === "string");
@@ -8507,18 +8412,19 @@ Answer with the JSON object only.` }
     }
     await host.kv.put(head.key, JSON.stringify(next));
     const left = walks.length - (next.doneAt === void 0 ? 0 : 1);
-    const said = `Kept ${count2(next.kept, "Scene")} of ${whose} history from ThePornDB`;
+    const said = `Kept ${count(next.kept, "Scene")} of ${whose} history from ThePornDB`;
     if (left === 0) return { done: true, progress: `${said}; done.` };
     return { done: false, progress: `${said}; ${n(left)} ${left === 1 ? "history" : "histories"} to walk.`, continueInMs: REQUEST_GAP_MS };
   }
   async function historyWanted(host) {
-    if (!await thePornDBOnlyKey(host)) return false;
-    return (await openWalks(host, await listsKept(host))).length > 0;
+    if (!await readThePornDBKey(host)) return false;
+    return (await openWalks(host, await listsKept(host), await readApiKey(host) !== null)).length > 0;
   }
-  var HISTORY_PREFIX, walkedOf, keyOf2, count2, thePornDBHistoryTask;
+  var HISTORY_PREFIX, walkedOf, ofStashDB, keyOf, twinReason, count, thePornDBHistoryTask;
   var init_history = __esm({
     "src/theporndb/history.ts"() {
       "use strict";
+      init_job();
       init_scene_id();
       init_numbers();
       init_setup();
@@ -8526,14 +8432,16 @@ Answer with the JSON object only.` }
       init_task();
       init_client2();
       init_key();
+      init_gap_fill();
       init_keep();
-      init_on_demand();
       init_jav_movies();
       init_source2();
       HISTORY_PREFIX = "theporndb/history/";
       walkedOf = (w) => w.walked ?? (w.doneAt !== void 0 ? ["scenes"] : []);
-      keyOf2 = (of) => `${HISTORY_PREFIX}${of.kind}/${of.id.slice(THEPORNDB_PREFIX.length).toLowerCase()}`;
-      count2 = (k, one2) => `${n(k)} ${one2}${k === 1 ? "" : "s"}`;
+      ofStashDB = (of) => of.kind === "studio" && sourceOfId(of.id) === "stashdb";
+      keyOf = (of) => `${HISTORY_PREFIX}${of.kind}/${ofStashDB(of) ? `stashdb-${of.id.toLowerCase()}` : of.id.slice(THEPORNDB_PREFIX.length).toLowerCase()}`;
+      twinReason = (stashId) => `stashdb:${stashId.toLowerCase()}`;
+      count = (k, one2) => `${n(k)} ${one2}${k === 1 ? "" : "s"}`;
       thePornDBHistoryTask = {
         id: "theporndb-history",
         name: "Whole histories from ThePornDB",
@@ -8648,10 +8556,9 @@ Answer with the JSON object only.` }
     const s = await readFeedState(host);
     const apiKey = stashdb ? null : await readApiKey(host);
     const db = stashdb ?? (apiKey ? stashdbFor(host, apiKey) : null);
-    const tpdbKey = db ? null : await thePornDBOnlyKey(host);
+    const tpdbKey = await readThePornDBKey(host);
     const tpdb = tpdbKey ? thePornDBFor(host, tpdbKey) : null;
     const sources = catalogueSources({ stashdb: db, theporndb: tpdb, ids: kvIds(host.kv) });
-    const source = sources.stashdb ?? sources.theporndb;
     const javTitles = tpdb && (await listsKept(host)).includes("jav") ? thePornDBSource(tpdb, kvIds(host.kv), { list: "jav" }) : null;
     const named3 = (title, maxAgeDays) => !!sceneName(title, now, maxAgeDays) || !!javTitles && releaseProductCode(title) !== null;
     const run = s.run ??= emptyRun();
@@ -8699,26 +8606,37 @@ Answer with the JSON object only.` }
     let looked = 0;
     const checks = { spent: false };
     let pacedMs = null;
-    while (source?.scenesOn && s.queue.length > 0 && looked < MAX_PER_CALL && clock() - started < CALL_BUDGET_MS) {
+    while (sources.list.some((source) => source.scenesOn) && s.queue.length > 0 && looked < MAX_PER_CALL && clock() - started < CALL_BUDGET_MS) {
       const queued = s.queue.shift();
-      const { tpdbNumber: _number, numbered: _numbered, codeFormsTried: _tried, ...c } = queued;
+      const { tpdbNumber: _number, numbered: _numbered, codeFormsTried: _tried, notOnStashDB: _asked, ...c } = queued;
       looked++;
       const hint = HINT_PROVIDER.get(c.indexer ?? "") ?? null;
-      let scene;
+      let scene = null;
+      let kept2 = null;
       try {
-        scene = await sceneOfQueued(source, queued, now, hint ? Infinity : MAX_AGE_DAYS, ids) ?? (javTitles ? await javTitleOfRelease(javTitles, queued) : null);
+        for (const source of sources.list) {
+          if (source.name === "stashdb" && queued.notOnStashDB) continue;
+          scene = await sceneOfQueued(source, queued, now, hint ? Infinity : MAX_AGE_DAYS, ids);
+          if (!scene && source.name === "theporndb" && javTitles) scene = await javTitleOfRelease(javTitles, queued);
+          if (scene) {
+            if (source.name === "theporndb") kept2 = await keepThePornDBScenes(host, [scene], now);
+            break;
+          }
+          if (source.name === "stashdb") queued.notOnStashDB = true;
+        }
       } catch (caught) {
-        if (!(caught instanceof ThePornDBError && (caught.failure === "paced" || caught.failure === "cooling_down"))) throw caught;
+        const paced = caught instanceof ThePornDBError && (caught.failure === "paced" || caught.failure === "cooling_down") ? caught : null;
+        if (!paced && !(caught instanceof StashDBError && caught.failure === "unreachable" && queued.notOnStashDB)) throw caught;
         s.queue.unshift(queued);
-        pacedMs = Math.max(REQUEST_GAP_MS, caught.retryInMs);
+        pacedMs = paced ? Math.max(REQUEST_GAP_MS, paced.retryInMs) : FEED_RETRY_MS;
         break;
       }
       if (!scene) continue;
       run.matched++;
-      if (source.name === "theporndb") {
-        const kept2 = await keepThePornDBScenes(host, [scene], now);
+      if (kept2) {
         if (kept2.written.length === 0) continue;
-        if (!kept2.creatorSites.has(scene.id)) await countMatchedRelease(host, scene, hint, now).catch(() => false);
+        const covered = !!scene.studio && kept2.notAutomatic.has(scene.studio.id);
+        if (!kept2.creatorSites.has(scene.id) && !covered) await countMatchedRelease(host, scene, hint, now).catch(() => false);
       }
       const stored2 = await keep(host, store, scene, c, now, checks);
       if (stored2) run.stored++;
@@ -8904,7 +8822,7 @@ Answer with the JSON object only.` }
       init_client2();
       init_keep();
       init_key();
-      init_on_demand();
+      init_client();
       init_jav_movies();
       init_product_code();
       init_source2();
@@ -8924,7 +8842,7 @@ Answer with the JSON object only.` }
       TAG = /^(?:xxx|\d{3,4}p|4k|uhd|hd|sd|mp4|mkv|web(?:-?dl|rip)?|hevc|x26[45]|h26[45]|repack|proper|internal|split|scenes?|vr\d*|.*-[a-z0-9]+)$/i;
       isTagWord = (word) => TAG.test(word);
       leadNames = (words7) => [words7.slice(0, 2).join(" "), ...words7.length >= 3 ? [words7.slice(0, 3).join(" ")] : []];
-      feedReadable = async (host) => !!host.sources && !!host.kinds && (await readApiKey(host) !== null || await thePornDBOnlyKey(host) !== null);
+      feedReadable = async (host) => !!host.sources && !!host.kinds && (await readApiKey(host) !== null || await readThePornDBKey(host) !== null);
       readDueAt = (s) => s.polledAt === void 0 ? null : s.polledAt + FEED_EVERY_MS - 6e4;
     }
   });
@@ -10079,6 +9997,22 @@ Answer with the JSON object only.` }
     }
     return out;
   }
+  async function keptThePornDBNamesHolding(host, kind, text2, max) {
+    const q = text2.trim().toLowerCase();
+    const out = /* @__PURE__ */ new Set();
+    if (!q) return [];
+    let keys;
+    try {
+      keys = await host.kv.list(`theporndb/names/${kind}/`);
+    } catch {
+      return [];
+    }
+    for (const key of keys.sort()) {
+      for (const name of Object.values(await readGroup(host, key))) if (name.toLowerCase().includes(q)) out.add(name);
+      if (out.size >= max) break;
+    }
+    return [...out].slice(0, max);
+  }
   async function rememberNames(host, scenes) {
     const named3 = [];
     for (const s of scenes) {
@@ -10121,15 +10055,17 @@ Answer with the JSON object only.` }
     const leftOut2 = await creatorSiteLeftOut(host, scenes);
     const creatorSites = new Set(scenes.filter(leftOut2).map((s) => s.id));
     const lists = await listsKept(host);
-    const wanted = scenes.filter((s) => !s.deleted && (local2.has(s.id) || keptKind(s, lists) && !creatorSites.has(s.id) && keepScene(s, filters) && (showUpcoming || !isUpcoming(s, today))));
-    if (wanted.length === 0) return { written: [], leftOut: scenes.length, creatorSites };
+    const fits = (s) => keptKind(s, lists) && !creatorSites.has(s.id) && keepScene(s, filters) && (showUpcoming || !isUpcoming(s, today));
+    const stashdb = await stashDbHolds(host, scenes.filter((s) => !s.deleted && !local2.has(s.id) && fits(s)), nowMs);
+    const wanted = scenes.filter((s) => !s.deleted && (local2.has(s.id) || fits(s) && !stashdb.scenes.has(s.id)));
+    if (wanted.length === 0) return { written: [], leftOut: scenes.length, creatorSites, notAutomatic: stashdb.notAutomatic };
     const available = await new ReleaseStore(host).availability(wanted.map((s) => s.id));
     const items = wanted.map((s) => local2.has(s.id) ? withLocalFile(sceneToItem(s, true, filters)) : sceneToItem(s, available.has(s.id), filters));
     await kinds.upsert(KIND, items);
     await Promise.resolve(host.kv.put(HELD_KEY, "1")).catch(() => void 0);
     await rememberNames(host, wanted);
     await noteScenePerformers(host, items).catch(() => void 0);
-    return { written: items, leftOut: scenes.length - wanted.length, creatorSites };
+    return { written: items, leftOut: scenes.length - wanted.length, creatorSites, notAutomatic: stashdb.notAutomatic };
   }
   async function keptThePornDBItem(host, id) {
     const kinds = host.kinds;
@@ -10163,6 +10099,7 @@ Answer with the JSON object only.` }
       init_store2();
       init_storage();
       init_jav_movies();
+      init_gap_fill();
       CREATOR_SITES_SETTING = "creatorSites";
       above = (studio) => [studio.parent, studio.network].filter((s) => !!s);
       PLATFORMS_KEY = "theporndb/platforms";
@@ -11275,6 +11212,122 @@ Answer with the JSON object only.` }
     }
   });
 
+  // src/stash/criteria.ts
+  function withModifier(what2, modifier) {
+    if (!modifier) return what2;
+    return `${what2} with "${MODIFIER_WORDS[modifier] ?? modifier.toLowerCase().replaceAll("_", " ")}"`;
+  }
+  function isSet(v) {
+    if (v === null || v === void 0) return false;
+    if (Array.isArray(v)) return v.length > 0;
+    return true;
+  }
+  function asksNothing(c) {
+    if (!c || typeof c !== "object" || Array.isArray(c)) return false;
+    const { value, modifier, excludes } = c;
+    if (!Array.isArray(value) || value.length > 0) return false;
+    if (Array.isArray(excludes) && excludes.length > 0) return false;
+    return modifier !== "IS_NULL" && modifier !== "NOT_NULL";
+  }
+  function idsOf2(c) {
+    const v = c?.value;
+    const list = Array.isArray(v) ? v : v?.items;
+    if (!Array.isArray(list)) return [];
+    return list.flatMap((x) => typeof x === "string" ? [x] : typeof x?.id === "string" ? [x.id] : []);
+  }
+  function rangesOf(c, what2, min = -BIG, max = BIG, span2 = 0) {
+    const v = c.value;
+    const v2 = c.value2;
+    const r = (lo, hi) => `${lo}..${hi}`;
+    if (typeof v !== "number") throw new UnsupportedFilter(what2);
+    switch (c.modifier ?? "EQUALS") {
+      case "EQUALS":
+        return [r(v, v + span2)];
+      case "NOT_EQUALS":
+        return [r(min, v - 1), r(v + span2 + 1, max)];
+      case "GREATER_THAN":
+        return [r(v + span2 + 1, max)];
+      case "LESS_THAN":
+        return [r(min, v - 1)];
+      case "BETWEEN":
+        if (typeof v2 !== "number") throw new UnsupportedFilter(what2);
+        return [r(Math.min(v, v2), Math.max(v, v2) + span2)];
+      case "NOT_BETWEEN":
+        if (typeof v2 !== "number") throw new UnsupportedFilter(what2);
+        return [r(min, Math.min(v, v2) - 1), r(Math.max(v, v2) + span2 + 1, max)];
+      default:
+        throw new UnsupportedFilter(withModifier(what2, c.modifier));
+    }
+  }
+  function dayStart(value, what2) {
+    const m = value ? /^(\d{4})-(\d{2})-(\d{2})/.exec(value) : null;
+    if (!m) throw new UnsupportedFilter(what2);
+    return Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])) / 1e3;
+  }
+  function dateRanges(c, what2) {
+    if (c.modifier === "IS_NULL" || c.modifier === "NOT_NULL") throw new UnsupportedFilter(`${what2} being empty or set`);
+    const v = dayStart(c.value, what2);
+    const v2 = c.value2 ? dayStart(c.value2, what2) : void 0;
+    return rangesOf({ value: v, value2: v2, modifier: c.modifier }, what2, -BIG, BIG, 86399);
+  }
+  function passes(c, n2) {
+    const v = c.value ?? 0;
+    const v2 = c.value2 ?? v;
+    switch (c.modifier ?? "EQUALS") {
+      case "IS_NULL":
+        return n2 === null;
+      case "NOT_NULL":
+        return n2 !== null;
+    }
+    if (n2 === null) return false;
+    switch (c.modifier ?? "EQUALS") {
+      case "EQUALS":
+        return n2 === v;
+      case "NOT_EQUALS":
+        return n2 !== v;
+      case "GREATER_THAN":
+        return n2 > v;
+      case "LESS_THAN":
+        return n2 < v;
+      case "BETWEEN":
+        return n2 >= Math.min(v, v2) && n2 <= Math.max(v, v2);
+      case "NOT_BETWEEN":
+        return n2 < Math.min(v, v2) || n2 > Math.max(v, v2);
+      default:
+        return false;
+    }
+  }
+  var UnsupportedFilter, MODIFIER_WORDS, BIG;
+  var init_criteria = __esm({
+    "src/stash/criteria.ts"() {
+      "use strict";
+      UnsupportedFilter = class extends Error {
+        /** `sort`: a sort the server cannot answer, said as such (2026-11-25). */
+        constructor(what2, sort = false) {
+          super(sort ? `This server can't ${what2}.` : `This server can't filter by ${what2}.`);
+          this.name = "UnsupportedFilter";
+          this.code = sort ? "UNSUPPORTED_SORT" : "UNSUPPORTED_FILTER";
+        }
+      };
+      MODIFIER_WORDS = {
+        EQUALS: "is",
+        NOT_EQUALS: "is not",
+        GREATER_THAN: "is greater than",
+        LESS_THAN: "is less than",
+        BETWEEN: "between",
+        NOT_BETWEEN: "not between",
+        IS_NULL: "is empty",
+        NOT_NULL: "is set",
+        INCLUDES: "includes",
+        INCLUDES_ALL: "includes all",
+        EXCLUDES: "excludes",
+        MATCHES_REGEX: "matches regex",
+        NOT_MATCHES_REGEX: "does not match regex"
+      };
+      BIG = 1e15;
+    }
+  });
+
   // src/stash/number-range.ts
   function readRange(value) {
     const m = RANGE.exec(value);
@@ -11730,7 +11783,7 @@ Answer with the JSON object only.` }
     const scope = scopeOf(host);
     const mine = byScope.get(scope);
     if (mine && mine.stamp === stamp && Date.now() - mine.at < RELOAD_MS) return mine;
-    const stored2 = parse3(await Promise.resolve().then(() => host.kv.get(keyOf3(host))).catch(() => null));
+    const stored2 = parse3(await Promise.resolve().then(() => host.kv.get(keyOf2(host))).catch(() => null));
     const h = { stamp, n: /* @__PURE__ */ new Map(), old: /* @__PURE__ */ new Map(), fresh: /* @__PURE__ */ new Map(), at: Date.now() };
     if (stored2) {
       age(h.old, Object.entries(stored2.old ?? {}));
@@ -11767,7 +11820,7 @@ Answer with the JSON object only.` }
     const h = heldOf(host).get(scopeOf(host));
     if (!h || h.fresh.size === 0) return;
     try {
-      const stored2 = parse3(await host.kv.get(keyOf3(host)));
+      const stored2 = parse3(await host.kv.get(keyOf2(host)));
       const n2 = /* @__PURE__ */ new Map();
       const old = /* @__PURE__ */ new Map();
       if (stored2) {
@@ -11780,13 +11833,13 @@ Answer with the JSON object only.` }
       const keepN = newest(n2, MAX_EXACT);
       const keepOld = newest(old, Math.max(0, MAX_EXACT - Object.keys(keepN).length));
       const out = { version: 1, stamp: h.stamp, n: keepN, old: keepOld };
-      await host.kv.put(keyOf3(host), JSON.stringify(out));
+      await host.kv.put(keyOf2(host), JSON.stringify(out));
       h.fresh.clear();
       age(h.n, n2);
     } catch {
     }
   }
-  var KEY_PREFIX, MAX_EXACT, RELOAD_MS, heldOf, viewers, scopeOf, viewerScope, keyOf3, exactKey;
+  var KEY_PREFIX, MAX_EXACT, RELOAD_MS, heldOf, viewers, scopeOf, viewerScope, keyOf2, exactKey;
   var init_exact = __esm({
     "src/stash/exact.ts"() {
       "use strict";
@@ -11798,7 +11851,7 @@ Answer with the JSON object only.` }
       viewers = /* @__PURE__ */ new WeakMap();
       scopeOf = (host) => viewers.get(host) || "anyone";
       viewerScope = scopeOf;
-      keyOf3 = (host) => KEY_PREFIX + scopeOf(host);
+      keyOf2 = (host) => KEY_PREFIX + scopeOf(host);
       exactKey = (q) => {
         const more = { anyGroups: q.anyGroups, anyOf: q.anyOf, empty: q.empty, excludeQuery: q.excludeQuery, ages: q.ages };
         const extra = Object.fromEntries(Object.entries(more).filter(([, v]) => v !== void 0 && (typeof v === "string" ? v !== "" : Object.keys(v).length > 0)));
@@ -12318,7 +12371,7 @@ Answer with the JSON object only.` }
     const out = ids.flatMap((id) => byId.has(id) ? [byId.get(id)] : []);
     return out.length === ids.length ? out : null;
   }
-  async function pageOf2(host, browse, list, stamp, p, page, limit, mode, holds2) {
+  async function pageOf(host, browse, list, stamp, p, page, limit, mode, holds2) {
     const r = await recall(host, list, stamp, page) ?? { stamp, known: [], total: 0, pages: /* @__PURE__ */ new Map() };
     if (!stamp) r.pages = /* @__PURE__ */ new Map();
     if (r.mode !== "plain" || mode !== "walk") r.mode = mode;
@@ -12449,7 +12502,7 @@ Answer with the JSON object only.` }
     };
     const run = async (p, mode) => {
       try {
-        return { ...await pageOf2(host, browse, list, stamp, p, page, limit, mode, holds2), lib };
+        return { ...await pageOf(host, browse, list, stamp, p, page, limit, mode, holds2), lib };
       } catch (caught) {
         if (caught instanceof LibraryChanged) {
           await forget(host, list, stamp);
@@ -13186,8 +13239,8 @@ Answer with the JSON object only.` }
     const featured = featuredGenders(ctx);
     const plan = await finishPlan(filter, words7, { facets, allFacets, excludeFacets, blank, across, ages: agesAsked, notWords, typed, empty: empty2, ...anyGroups ? { anyGroups } : {} }, personal, personalLabels, trending, once2, featured);
     if (!read7) return plan;
-    const plain = await finishPlan(filter, words7, asTyped, personal, personalLabels, trending, once2, featured);
-    return { ...plan, plain, typed: asTyped.typed, leftText, notTitle };
+    const plain2 = await finishPlan(filter, words7, asTyped, personal, personalLabels, trending, once2, featured);
+    return { ...plan, plain: plain2, typed: asTyped.typed, leftText, notTitle };
   }
   async function finishPlan(filter, words7, gathered, personal, personalLabels, trending, readHistory, featured) {
     const facets = { ...gathered.facets };
@@ -15148,11 +15201,11 @@ Answer with the JSON object only.` }
     }
     return { count: first.count, items: items.slice(0, count5) };
   }
-  async function localScenesTyped(host, plain, random, hasLocalScenes2) {
-    if (random || plain.empty || !plain.query.query || !host.kinds?.browse || !hasLocalScenes2) return [];
+  async function localScenesTyped(host, plain2, random, hasLocalScenes2) {
+    if (random || plain2.empty || !plain2.query.query || !host.kinds?.browse || !hasLocalScenes2) return [];
     if (!await hasLocalScenes2().catch(() => false)) return [];
-    const facets = { ...plain.query.facets ?? {}, [LOCAL_SCENE_FIELD]: ["yes"] };
-    const got = await host.kinds.browse.call(host.kinds, KIND, forEther({ ...plain.query, facets, limit: MAX_TITLE_FIRST, total: "none" }));
+    const facets = { ...plain2.query.facets ?? {}, [LOCAL_SCENE_FIELD]: ["yes"] };
+    const got = await host.kinds.browse.call(host.kinds, KIND, forEther({ ...plain2.query, facets, limit: MAX_TITLE_FIRST, total: "none" }));
     return got.items;
   }
   async function findSearchedScenes(host, plan, page, perPage, options) {
@@ -15161,7 +15214,7 @@ Answer with the JSON object only.` }
       if (p.order) return findScenesInOrder(host, p.query, p.order, pg, pp);
       return findScenes(host, p.query, pg, pp, { counts: await options.counts(p.query), seed: options.seed, hiding: options.hiding, ...options.featured ? { featured: options.featured } : {} });
     };
-    const plain = plan.plain;
+    const plain2 = plan.plain;
     const limit = Math.max(1, Math.min(MAX_PER_PAGE, perPage < 0 ? MAX_PER_PAGE : perPage || 25));
     if (plan.order && plan.rest) {
       const start = (Math.max(1, page) - 1) * limit;
@@ -15180,17 +15233,17 @@ Answer with the JSON object only.` }
       ]);
       return { count: whole3.count, items, answeredBy: "read" };
     }
-    if (!plain || plan.order) return { ...await run(plan)(page, perPage), answeredBy: "read" };
+    if (!plain2 || plan.order) return { ...await run(plan)(page, perPage), answeredBy: "read" };
     const random = options.seed !== null;
     let probe = null;
     let titled = [];
-    if (!random && !plain.empty && plain.query.query && mayBeTitle(plan.typed ?? "", plan.leftText ?? false, plan.notTitle ?? false) && host.kinds?.browse) {
-      const got = await host.kinds.browse.call(host.kinds, KIND, forEther({ ...plain.query, limit: PROBE, total: "none" }));
+    if (!random && !plain2.empty && plain2.query.query && mayBeTitle(plan.typed ?? "", plan.leftText ?? false, plan.notTitle ?? false) && host.kinds?.browse) {
+      const got = await host.kinds.browse.call(host.kinds, KIND, forEther({ ...plain2.query, limit: PROBE, total: "none" }));
       const whole3 = !got.nextCursor && got.items.length < PROBE;
       if (whole3) probe = got.items;
       titled = got.items.filter((i) => isTitleOf(plan.typed ?? "", i.title));
     }
-    const local2 = await localScenesTyped(host, plain, random, options.localScenes);
+    const local2 = await localScenesTyped(host, plain2, random, options.localScenes);
     const room = MAX_FACET_VALUES - facetValues(plan.query);
     const heads = [...titled, ...local2.filter((i) => !titled.some((t) => t.id === i.id))].slice(0, Math.max(0, Math.min(MAX_TITLE_FIRST, room)));
     if (heads.length > 0) {
@@ -15201,14 +15254,14 @@ Answer with the JSON object only.` }
       const need = limit - shown.length;
       let rest = await windowOf(run(without2(plan, ids)), offset, need, limit);
       if (rest.count === 0) {
-        const others = probe ? listed(probe.filter((i) => !ids.includes(i.id))) : run(without2(plain, ids));
+        const others = probe ? listed(probe.filter((i) => !ids.includes(i.id))) : run(without2(plain2, ids));
         rest = await windowOf(others, offset, need, limit);
       }
       return { count: heads.length + rest.count, items: [...shown, ...rest.items], answeredBy: "title" };
     }
     const read7 = await run(plan)(page, perPage);
     if (read7.count > 0 || read7.items.length > 0) return { ...read7, answeredBy: "read" };
-    const typed = probe ? await listed(probe)(page, limit) : await run(plain)(page, perPage);
+    const typed = probe ? await listed(probe)(page, limit) : await run(plain2)(page, perPage);
     return { ...typed, answeredBy: "typed" };
   }
   var TITLE_WORDS, PROBE, MAX_TITLE_FIRST, words6, facetValues, listed;
@@ -17075,7 +17128,7 @@ Answer with the JSON object only.` }
   var PREFIX5 = "versions/";
   var CHOICES_PER_KEY = 100;
   var hexOf = (sceneId) => (fnv1a(sceneId) & 15).toString(16);
-  var keyOf4 = (viewer, sceneId) => `${PREFIX5}${viewer}/${hexOf(sceneId)}`;
+  var keyOf3 = (viewer, sceneId) => `${PREFIX5}${viewer}/${hexOf(sceneId)}`;
   async function dropChoice(kv, key, bucket, sceneId) {
     delete bucket[sceneId];
     if (Object.keys(bucket).length > 0) await kv.put(key, JSON.stringify(bucket));
@@ -17096,7 +17149,7 @@ Answer with the JSON object only.` }
   }
   async function rememberVersion(kv, viewer, sceneId, source, now = Date.now()) {
     try {
-      const key = keyOf4(viewer, sceneId);
+      const key = keyOf3(viewer, sceneId);
       const bucket = await read3(kv, key);
       bucket[sceneId] = { source, at: now };
       const kept2 = Object.entries(bucket).sort((a, b) => b[1].at - a[1].at).slice(0, CHOICES_PER_KEY);
@@ -17106,19 +17159,19 @@ Answer with the JSON object only.` }
   }
   async function moveVersion(kv, viewer, from, to) {
     try {
-      const fromKey = keyOf4(viewer, from);
+      const fromKey = keyOf3(viewer, from);
       const fromBucket = await read3(kv, fromKey);
       const choice = fromBucket[from];
       if (!choice) return;
       await dropChoice(kv, fromKey, fromBucket, from);
-      const toBucket = await read3(kv, keyOf4(viewer, to));
+      const toBucket = await read3(kv, keyOf3(viewer, to));
       if (!toBucket[to]) await rememberVersion(kv, viewer, to, choice.source, choice.at);
     } catch {
     }
   }
   async function forgetDeletedSceneVersion(kv, viewer, sceneId) {
     try {
-      const key = keyOf4(viewer, sceneId);
+      const key = keyOf3(viewer, sceneId);
       const bucket = await read3(kv, key);
       if (!bucket[sceneId]) return;
       await dropChoice(kv, key, bucket, sceneId);
@@ -17135,7 +17188,7 @@ Answer with the JSON object only.` }
   }
   async function chosenVersion(host, viewer, sceneId) {
     if (!viewer) return void 0;
-    const source = (await read3(host.kv, keyOf4(viewer, sceneId)))[sceneId]?.source;
+    const source = (await read3(host.kv, keyOf3(viewer, sceneId)))[sceneId]?.source;
     if (!source) return void 0;
     if (isLocalSourceId(source)) return (await localFileSources(host, sceneId)).some((s) => s.id === source) ? source : void 0;
     const token = tokenOfSource(source);
@@ -17329,8 +17382,8 @@ Answer with the JSON object only.` }
   async function movedRecord(host, place, origin, sources, filters, pairing) {
     const state = origin.state === "missing" ? origin.was : origin.state;
     if (state !== "identified" && state !== "unmatched" || !origin.sceneId) return null;
-    const { pairedWith: _paired, ...plain } = origin;
-    const { was: _was, missingSince: _since, missingAt: _at, ...rest } = plain;
+    const { pairedWith: _paired, ...plain2 } = origin;
+    const { was: _was, missingSince: _since, missingAt: _at, ...rest } = plain2;
     const moved2 = {
       ...rest,
       root: place.root,
@@ -17338,7 +17391,7 @@ Answer with the JSON object only.` }
       size: place.size,
       probe: place.probe ?? origin.probe,
       state,
-      ...pairing ? { pairedWith: plain } : {}
+      ...pairing ? { pairedWith: plain2 } : {}
     };
     if (place.mtime !== void 0) moved2.mtime = place.mtime;
     else delete moved2.mtime;
@@ -19607,7 +19660,151 @@ Answer with the JSON object only.` }
 
   // src/work/tasks.ts
   init_history();
-  init_on_demand();
+
+  // src/theporndb/on-demand.ts
+  init_scene_id();
+  init_criteria();
+  init_numbers();
+  init_sha256();
+  init_chooser();
+  init_task();
+  init_client2();
+  init_key();
+  init_gap_fill();
+  init_keep();
+  init_jav_movies();
+  init_source2();
+  var ASK_PREFIX = "theporndb/ask/";
+  var ON_DEMAND_SCENES = 250;
+  var ASK_AGAIN_MS = 24 * 60 * 6e4;
+  var FORGET_AFTER_MS = 7 * 24 * 60 * 6e4;
+  var MAX_TERM = 200;
+  var keyOf4 = (ask2) => ask2.kind === "search" ? `${ASK_PREFIX}search/${sha256Hex(ask2.term.toLowerCase()).slice(0, 32)}` : `${ASK_PREFIX}${ask2.kind}/${ask2.id.slice(THEPORNDB_PREFIX.length).toLowerCase()}`;
+  async function readAsk(host, key) {
+    try {
+      const raw = await host.kv.get(key);
+      const parsed = raw ? JSON.parse(raw) : null;
+      return parsed?.v === 1 && parsed.ask ? parsed : null;
+    } catch {
+      return null;
+    }
+  }
+  async function askThePornDB(host, ask2, now = Date.now()) {
+    try {
+      if (ask2.kind === "search") {
+        const term = ask2.term.trim().replace(/\s+/g, " ");
+        if (term === "" || term.length > MAX_TERM) return false;
+        ask2 = { kind: "search", term };
+      } else if (!ask2.id.toLowerCase().startsWith(THEPORNDB_PREFIX)) return false;
+      if (!await readThePornDBKey(host)) return false;
+      const key = keyOf4(ask2);
+      const known = await readAsk(host, key);
+      if (known && (known.doneAt === void 0 || now - known.doneAt < ASK_AGAIN_MS)) return false;
+      await host.kv.put(key, JSON.stringify({ v: 1, ask: ask2, askedAt: now }));
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  async function askForFoundScenes(host, filter, criteria, now = Date.now()) {
+    const q = typeof filter.q === "string" ? filter.q.trim() : "";
+    const named3 = (key) => idsOf2(criteria[key]).filter((id) => sourceOfId(id) === "theporndb");
+    const studios = named3("studios");
+    const performers = named3("performers");
+    if ((q === "" || (filter.page ?? 1) > 1) && studios.length === 0 && performers.length === 0) return;
+    if (q !== "" && (filter.page ?? 1) <= 1) await askThePornDB(host, { kind: "search", term: q }, now);
+    for (const id of studios) await askThePornDB(host, { kind: "studio", id }, now);
+    for (const id of performers) await askThePornDB(host, { kind: "performer", id }, now);
+  }
+  async function openAsks(host, now) {
+    const out = [];
+    let keys;
+    try {
+      keys = await host.kv.list(ASK_PREFIX);
+    } catch {
+      return [];
+    }
+    for (const key of keys) {
+      const record = await readAsk(host, key);
+      if (!record || record.doneAt !== void 0 && now - record.doneAt > FORGET_AFTER_MS) await Promise.resolve(host.kv.delete(key)).catch(() => void 0);
+      else if (record.doneAt === void 0) out.push({ key, record });
+    }
+    return out.sort((a, b) => a.record.askedAt - b.record.askedAt);
+  }
+  var count2 = (k, one2) => `${n(k)} ${one2}${k === 1 ? "" : "s"}`;
+  var what = (ask2) => ask2.kind === "search" ? `the search \u201C${ask2.term}\u201D` : ask2.kind === "studio" ? "a Studio a Viewer opened" : "a Performer a Viewer opened";
+  function pageOf2(source, ask2, page) {
+    if (ask2.kind === "search") return source.search(ask2.term, PER_PAGE).then((scenes) => ({ count: 0, scenes }));
+    return ask2.kind === "studio" ? source.studioScenes(ask2.id, page, PER_PAGE) : source.performerScenes(ask2.id, page, PER_PAGE);
+  }
+  async function fetchOnce(sourceOf, record, kept2) {
+    const { ask: ask2 } = record;
+    const todo = record.lists ?? kept2;
+    const [list = "scenes", ...later] = todo;
+    const source = sourceOf(list);
+    let scenes;
+    let pages = [];
+    if (record.pages === void 0) {
+      const first = await pageOf2(source, ask2, 1);
+      scenes = first.scenes;
+      if (ask2.kind !== "search") {
+        for (let p = Math.ceil(first.count / PER_PAGE); p > 1 && (pages.length + 1) * PER_PAGE < ON_DEMAND_SCENES; p--) pages.push(p);
+      }
+    } else {
+      const [page, ...rest] = record.pages;
+      scenes = page === void 0 ? [] : (await pageOf2(source, ask2, page)).scenes;
+      pages = rest;
+    }
+    return pages.length > 0 ? { scenes, pages, lists: todo } : { scenes, pages: void 0, lists: later };
+  }
+  async function thePornDBStep(host, now) {
+    const key = await readThePornDBKey(host);
+    const asks = await openAsks(host, now);
+    const head = asks[0];
+    if (!key || !head) return { done: true, progress: "Nothing asked of ThePornDB." };
+    const tpdb = thePornDBFor(host, key);
+    let fetched;
+    try {
+      fetched = await fetchOnce((list) => thePornDBSource(tpdb, kvIds(host.kv), { list }), head.record, await listsKept(host));
+    } catch (caught) {
+      if (caught instanceof ThePornDBError && (caught.failure === "paced" || caught.failure === "cooling_down")) {
+        const waiting2 = caught.failure === "cooling_down" ? "ThePornDB refused too many requests; waiting before asking again" : "waiting for ThePornDB's pace";
+        return { done: false, progress: `Fetching ${what(head.record.ask)} from ThePornDB: ${waiting2}.`, continueInMs: Math.max(REQUEST_GAP_MS, caught.retryInMs) };
+      }
+      if (caught instanceof ThePornDBError && caught.failure === "key_rejected") {
+        return { done: true, failed: true, progress: `ThePornDB rejected the API token; check it on ${THEPORNDB_KEY_PLACE}.` };
+      }
+      throw caught;
+    }
+    let kept2;
+    try {
+      kept2 = await keepThePornDBScenes(host, fetched.scenes, now);
+    } catch (caught) {
+      const later = stashDbRefused(caught, `Fetching ${what(head.record.ask)} from ThePornDB`);
+      if (later) return later;
+      throw caught;
+    }
+    const record = { ...head.record, pages: fetched.pages, lists: fetched.lists, kept: (head.record.kept ?? 0) + kept2.written.length };
+    if (fetched.pages === void 0) delete record.pages;
+    if (fetched.lists.length === 0) record.doneAt = now;
+    await host.kv.put(head.key, JSON.stringify(record));
+    const left = asks.length - (record.doneAt === void 0 ? 0 : 1);
+    if (left === 0) return { done: true, progress: `Kept ${count2(record.kept ?? 0, "Scene")} from ThePornDB for ${what(record.ask)}.` };
+    return { done: false, progress: `Kept ${count2(record.kept ?? 0, "Scene")} from ThePornDB for ${what(record.ask)}; ${count2(left, "ask")} to fetch.`, continueInMs: REQUEST_GAP_MS };
+  }
+  async function thePornDBWanted(host, now) {
+    if (!await readThePornDBKey(host)) return null;
+    return (await openAsks(host, now)).length > 0 ? FIRST : null;
+  }
+  var thePornDBTask = {
+    id: "theporndb-on-demand",
+    name: "Scenes from ThePornDB",
+    periodMs: 15 * 6e4,
+    wanted: thePornDBWanted,
+    step: (host, now) => thePornDBStep(host, now).catch(stopped("Fetching from ThePornDB")),
+    // Nothing to run without an ask: a Viewer's search or opened page leaves one.
+    runNow: async (host, now) => await thePornDBWanted(host, now) !== null
+  };
 
   // src/theporndb/sync.ts
   init_kind();
@@ -19617,10 +19814,10 @@ Answer with the JSON object only.` }
   init_task();
   init_client2();
   init_history();
+  init_gap_fill();
   init_jav_movies();
   init_keep();
   init_key();
-  init_on_demand();
   init_source2();
   var SYNC_STATE_KEY = "theporndb/sync";
   var THEPORNDB_SYNC_PERIOD_MS = 60 * 6e4;
@@ -19706,7 +19903,7 @@ Answer with the JSON object only.` }
     const at = streams.indexOf(run.stream);
     const after2 = at === -1 ? "performers" : streams[at + 1];
     if (run.stream !== "performers" && after2) return { ...run, stream: after2, page: 1, more: true, pending: [] };
-    const wanted = await thePornDBOnlyKey(host) ? (await wantedHistories(host)).flatMap((of) => kept2.map((list) => ({ ...of, list }))) : [];
+    const wanted = (await wantedHistories(host)).flatMap((of) => kept2.map((list) => ({ ...of, list })));
     return wanted.length > 0 ? { ...run, stream: "wanted", more: false, pending: [], wanted } : null;
   }
   async function thePornDBSyncStep(host, now) {
@@ -19732,6 +19929,11 @@ Answer with the JSON object only.` }
         await writeState4(host, { ...state, run });
         const waiting2 = caught.failure === "cooling_down" ? "ThePornDB refused too many requests; waiting before asking again" : "waiting for ThePornDB's pace";
         return { done: false, progress: `Syncing ThePornDB: ${waiting2}.`, continueInMs: Math.max(REQUEST_GAP_MS, caught.retryInMs) };
+      }
+      const later = stashDbRefused(caught, "Syncing ThePornDB");
+      if (later) {
+        await writeState4(host, { ...state, run });
+        return later;
       }
       const why = caught instanceof ThePornDBError && caught.failure === "key_rejected" ? `ThePornDB rejected the API token; check it on ${THEPORNDB_KEY_PLACE}` : caught instanceof Error ? caught.message : String(caught);
       await writeState4(host, { ...state, run, lastError: why });
@@ -19788,28 +19990,57 @@ Answer with the JSON object only.` }
   // src/catalogue/scope-options.ts
   init_filters();
   init_job();
+  init_keep();
+  init_key();
   var OPTIONS_PATH = "/ether/options/";
   var MAX_OPTIONS = 20;
-  async function scopeOptions(host, key, q, stashdb) {
+  async function scopeOptions(host, key, q, stashdb, theporndb) {
     const kind = key === SCOPE_SETTINGS.noTags ? "tag" : key === SCOPE_SETTINGS.noStudios ? "studio" : null;
     if (!kind) return null;
     const text2 = q.trim();
     if (!text2) return [];
     const apiKey = stashdb ? null : await readApiKey(host);
     const db = stashdb ?? (apiKey ? stashdbFor(host, apiKey) : null);
-    if (!db) return [];
+    const tpdbKey = theporndb !== void 0 ? null : await readThePornDBKey(host);
+    const tpdb = theporndb !== void 0 ? theporndb : tpdbKey ? thePornDBFor(host, tpdbKey) : null;
+    const found = /* @__PURE__ */ new Map();
+    const add3 = (name, source, detail) => {
+      const known = found.get(name.toLowerCase());
+      if (known) known.sources.add(source);
+      else found.set(name.toLowerCase(), { name, sources: /* @__PURE__ */ new Set([source]), ...detail ? { detail } : {} });
+    };
+    if (db) for (const o of await fromStashDB(db, kind, text2)) add3(o.name, "StashDB", o.detail);
+    if (tpdb) for (const o of await fromThePornDB(host, tpdb, kind, text2)) add3(o.name, "ThePornDB", o.detail);
+    const options = [...found.values()].map((f) => {
+      const sources = [...f.sources].sort().join(" and ");
+      return { value: f.name, label: f.name, hint: f.detail ? `${sources} \xB7 ${f.detail}` : sources };
+    });
+    return ranked2(text2, options).slice(0, MAX_OPTIONS);
+  }
+  async function fromStashDB(db, kind, text2) {
     const input = { page: 1, per_page: MAX_OPTIONS, sort: "NAME", direction: "ASC", names: text2 };
     try {
       if (kind === "tag") {
         const [{ tags }, [exact4]] = await Promise.all([db.tags(input), db.tagsNamed([text2]).catch(() => [null])]);
         const all2 = exact4 && !tags.some((t) => t.id === exact4.id) ? [exact4, ...tags] : tags;
-        return ranked2(text2, all2.map((t) => ({ value: t.name, label: t.name, ...t.description ? { hint: t.description.slice(0, 120) } : {} }))).slice(0, MAX_OPTIONS);
+        return all2.map((t) => ({ name: t.name, ...t.description ? { detail: t.description.slice(0, 120) } : {} }));
       }
       const [{ studios }, [exact3]] = await Promise.all([db.studios(input), db.studiosNamed([text2]).catch(() => [null])]);
       const all = exact3 && !studios.some((s) => s.id === exact3.id) ? [exact3, ...studios] : studios;
-      return ranked2(text2, all.map((s) => ({ value: s.name, label: s.name, ...s.parent ? { hint: `Part of ${s.parent.name}` } : { hint: "Its sub-studios are left out too" } }))).slice(0, MAX_OPTIONS);
+      return all.map((s) => ({ name: s.name, detail: s.parent ? `Part of ${s.parent.name}` : "Its sub-studios are left out too" }));
     } catch {
       return [];
+    }
+  }
+  async function fromThePornDB(host, tpdb, kind, text2) {
+    try {
+      const answer4 = await tpdb.get(kind === "tag" ? "/tags" : "/sites", { q: text2, page: 1, per_page: MAX_OPTIONS });
+      return (answer4?.data ?? []).filter((x) => typeof x.name === "string" && x.name.trim() !== "").map((x) => {
+        const parent = "parent" in x ? x.parent ?? x.network : null;
+        return { name: x.name, ...parent?.name ? { detail: `Part of ${parent.name}` } : {} };
+      });
+    } catch {
+      return (await keptThePornDBNamesHolding(host, kind, text2, MAX_OPTIONS)).map((name) => ({ name }));
     }
   }
   function ranked2(text2, options) {
@@ -19828,10 +20059,10 @@ Answer with the JSON object only.` }
   init_task();
   init_client2();
   init_history();
+  init_gap_fill();
   init_keep();
   init_key();
   init_jav_movies();
-  init_on_demand();
   init_source2();
   var ALWAYS_IMPORT_SETTING = "alwaysImportStudios";
   var NEW_RELEASE_DAYS_SETTING = "newReleaseDays";
@@ -19905,7 +20136,7 @@ Answer with the JSON object only.` }
     return { due: days.filter((d) => !state.walked.includes(d)), days, state };
   }
   async function windowStep(host, now) {
-    const token = await thePornDBOnlyKey(host);
+    const token = await readThePornDBKey(host);
     const { due, days, state } = await daysToWalk(host, now);
     if (!token || due.length === 0) return { done: true, progress: "No new releases to import from ThePornDB." };
     const day = state.day && due.includes(state.day) ? state.day : due[0];
@@ -19925,7 +20156,14 @@ Answer with the JSON object only.` }
       }
       throw caught;
     }
-    const kept2 = await keepThePornDBScenes(host, got.items.map(sceneFromThePornDB), now);
+    let kept2;
+    try {
+      kept2 = await keepThePornDBScenes(host, got.items.map(sceneFromThePornDB), now);
+    } catch (caught) {
+      const later = stashDbRefused(caught, `Importing ThePornDB's releases of ${day}`);
+      if (later) return later;
+      throw caught;
+    }
     const next = { v: 1, walked: state.walked.filter((d) => days.includes(d)), kept: (day === state.day ? state.kept : 0) + kept2.written.length };
     const listEnded = !got.more || got.items.length < PER_PAGE;
     const nextList = listEnded ? lists[lists.indexOf(list) + 1] : list;
@@ -19939,7 +20177,7 @@ Answer with the JSON object only.` }
     return { done: false, progress: `${said}; ${n(left)} ${left === 1 ? "day" : "days"} to import.`, continueInMs: REQUEST_GAP_MS };
   }
   async function windowWanted(host, now) {
-    if (!await thePornDBOnlyKey(host)) return false;
+    if (!await readThePornDBKey(host)) return false;
     return (await daysToWalk(host, now)).due.length > 0;
   }
   var thePornDBWideningTask = {
@@ -20766,11 +21004,9 @@ ${phrase}`);
   init_performers();
   init_performer_catalogue();
   init_scene_id();
-  init_on_demand();
 
   // src/stash/theporndb-directory.ts
   init_keep();
-  init_on_demand();
   var KEPT_AT = "2000-01-01T00:00:00Z";
   async function thePornDBStudio(host, id, starred) {
     await askThePornDB(host, { kind: "studio", id });
@@ -21599,7 +21835,7 @@ ${phrase}`);
   init_history();
   var FAVOURITE = "favourite";
   async function favouriteHistoryChanged(host, kind, id, now = Date.now()) {
-    if (!isThePornDbId(id)) return;
+    if (!isThePornDbId(id) && !(kind === "studio" && sourceOfId(id) === "stashdb")) return;
     const favoured = [...(await allFavourites(host.kv))[kind]].some((f) => f.toLowerCase() === id.toLowerCase());
     if (favoured) await wantHistory(host, { kind, id }, FAVOURITE, now);
     else await unwantHistory(host, { kind, id }, FAVOURITE);

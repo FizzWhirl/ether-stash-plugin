@@ -1,0 +1,395 @@
+// Both keys (#14): StashDB is the record, and ThePornDB fills only what StashDB lacks. A
+// ThePornDB Scene a StashDB Scene Matches (the same Studio across sources, the same day, a shared
+// Performer) is never kept, whether a Favourite's walk, the recent-release feed or a Viewer's search
+// brought it; a ThePornDB site StashDB covers is never imported automatically; and the What to
+// import pickers search both sources, each choice naming its own. Driven as Ether drives it, through
+// `handle`, with both fakes answering over the host's HTTP and the clock mocked.
+
+import assert from "node:assert/strict";
+import { describe, it, mock } from "node:test";
+
+import { NO_FILTERS } from "../src/catalogue/filters.ts";
+import { sceneToItem } from "../src/catalogue/item.ts";
+import { API_KEY_SECRET } from "../src/catalogue/job.ts";
+import { KIND } from "../src/catalogue/kind.ts";
+import type { HostFetchRequest } from "../src/host.ts";
+import { handle } from "../src/plugin.ts";
+import type { Candidate } from "../src/playback/search.ts";
+import type { StashScene } from "../src/stashdb/client.ts";
+import { stashdbSource } from "../src/stashdb/source.ts";
+import { statusPage } from "../src/status/page.ts";
+import { etherBrowse } from "../src/testing/ether-browse.ts";
+import { FakeStashDB, stashdbFetch } from "../src/testing/fake-stashdb.ts";
+import { FakeThePornDB, tpdbScene, tpdbUuid } from "../src/testing/fake-theporndb.ts";
+import { httpOf, MemoryHost } from "../src/testing/memory-host.ts";
+import { runBackgroundWork, stashGraphQL, withClock } from "../src/testing/theporndb-install.ts";
+import type { TpdbPerformer, TpdbScene, TpdbSite } from "../src/theporndb/client.ts";
+import { sameStudioAcrossSources, stashDbHolds, stashDbSceneMatches } from "../src/theporndb/gap-fill.ts";
+import { THEPORNDB_KEY_SECRET } from "../src/theporndb/key.ts";
+import { thePornDBStep } from "../src/theporndb/on-demand.ts";
+import { sceneFromThePornDB } from "../src/theporndb/source.ts";
+
+const T0 = Date.parse("2026-12-18T10:00:00Z");
+
+const site = (n: number, name: string, url: string | null): TpdbSite => ({ uuid: tpdbUuid(n, 1), id: n, parent_id: null, network_id: null, name, url });
+/** A site StashDB holds too: the same name, the same address (StashDB keeps it with `www.` and a slash). */
+const onlyBBC = site(30247, "Only BBC", "https://onlybbc.com");
+/** A site StashDB does not hold. */
+const solo = site(30300, "Solo Lounge", "https://sololounge.com");
+const sisi: TpdbPerformer = { id: tpdbUuid(7, 2), _id: 7, name: "Sisi Rose", disambiguation: null, aliases: [], extras: { gender: "Female", birthday: null } };
+
+let next = 1;
+function scene(title: string, date: string, on: TpdbSite): TpdbScene {
+  const n = next++;
+  return {
+    ...tpdbScene(n, date, T0 - 86_400_000),
+    title,
+    created: `${date}T12:00:00.000000Z`,
+    site: on,
+    performers: [{ id: tpdbUuid(1000 + n, 3), _id: 1000 + n, name: "Sisi Rose", parent: sisi }],
+    duration: 1800,
+  };
+}
+
+/** Only BBC on ThePornDB: two Scenes StashDB holds, one it lacks, and an old one it lacks. */
+const booty = scene("Behind The Booty", "2026-12-10", onlyBBC);
+const pool = scene("Pool Party", "2026-12-12", onlyBBC);
+const late = scene("Late Checkout", "2026-12-14", onlyBBC);
+const first = scene("First Ever", "2024-03-01", onlyBBC);
+const soloScenes = [scene("Morning Light", "2026-12-11", solo), scene("Noon Light", "2026-12-13", solo), scene("Evening Light", "2026-12-15", solo), scene("Years Ago", "2023-01-01", solo)];
+
+/** StashDB's Only BBC, and its two Scenes. */
+const BBC = "5b0c2b1e-0000-4000-8000-0000000000bb";
+const stashStudio = { id: BBC, name: "Only BBC", parent: null };
+function stashScene(n: number, title: string, date: string): StashScene {
+  return {
+    ...FakeStashDB.scene(n, T0 - 5 * 86_400_000),
+    title,
+    release_date: date,
+    duration: 1800,
+    studio: stashStudio,
+    performers: [{ as: null, performer: { id: "sp-sisi", name: "Sisi Rose", disambiguation: null, gender: "FEMALE", deleted: false, merged_into_id: null, aliases: [] } }],
+  };
+}
+
+/**
+ * An install with both keys: StashDB's fake and ThePornDB's answering over the host's HTTP, and
+ * StashDB's Scenes in the Catalogue already, as its own sync imports them.
+ */
+async function bothKeys(settings: Record<string, unknown> = {}) {
+  const tpdb = new FakeThePornDB(() => Date.now());
+  tpdb.scenes = [booty, pool, late, first, ...soloScenes];
+  tpdb.sites = [onlyBBC, solo];
+  tpdb.performers = [sisi];
+  const db = new FakeStashDB();
+  db.scenes = [stashScene(1, "Behind The Booty", "2026-12-10"), stashScene(2, "Pool Party", "2026-12-12")];
+  db.details.studio = (s) => (s.id === stashStudio.id ? { urls: [{ url: "https://www.onlybbc.com/" }] } : {});
+  const indexed: Candidate[] = [];
+  const h = new MemoryHost({ sources: {} });
+  h.secrets.set(THEPORNDB_KEY_SECRET, FakeThePornDB.TOKEN);
+  h.secrets.set(API_KEY_SECRET, "key");
+  (h as unknown as { settings: unknown }).settings = { get: () => ({ hintProviders: false, ...settings }) };
+  const stashdb = stashdbFetch(db);
+  /** StashDB not answering, as Ether's fetch reports a 503. */
+  const stash = { down: false, rejected: false };
+  (h as unknown as { http: unknown }).http = httpOf((request: HostFetchRequest) =>
+    request.url.startsWith("https://api.theporndb.net/") ? tpdb.fetch(request) : stash.down ? { status: 503, headers: {}, body: "" } : stash.rejected ? { status: 401, headers: {}, body: "" } : stashdb(request));
+  (h as unknown as { sources: unknown }).sources = { resolve: (q: { kind: string }) => ({ candidates: q.kind === "indexer_search" ? indexed : [] }) };
+  (h.kinds as { browse?: unknown }).browse = (kind: string, q: never) => etherBrowse(h.storedItems(KIND)).browse(kind, q);
+  await h.kinds!.upsert(KIND, db.scenes.map((sc) => sceneToItem(sc, false, NO_FILTERS)));
+  const kept = () => h.storedItems(KIND).map((i) => i.title).sort();
+  return { h, tpdb, db, kept, indexed, stash };
+}
+
+/** A release name as the indexers give one. */
+const release = (studio: string, s: TpdbScene, k: number): Candidate => {
+  const [y, m, d] = s.date!.split("-");
+  return { title: `${studio} ${y!.slice(2)} ${m} ${d} Sisi Rose ${s.title} XXX 1080p MP4-WRB`, infoHash: k.toString(16).padStart(40, "0"), seeders: 10, indexer: "x", cached: true };
+};
+
+async function favourite(w: { h: MemoryHost }, id: string, on = true) {
+  await stashGraphQL(w, "UpdateStudioFavorite", "mutation UpdateStudioFavorite($id: ID!, $favorite: Boolean!) { studioUpdate(input: { id: $id, favorite: $favorite }) { id favorite } }", { id, favorite: on });
+}
+
+const ids = (w: { h: MemoryHost }) => w.h.storedItems(KIND).map((i) => i.id);
+
+describe("both keys: ThePornDB fills only what StashDB lacks", () => {
+  it("a Favourite ThePornDB Studio's walk keeps only the Scenes StashDB does not hold", withClock(T0, async () => {
+    const w = await bothKeys();
+    await favourite(w, `tpdb-${onlyBBC.uuid}`);
+    await runBackgroundWork(w);
+    assert.deepEqual(w.kept(), ["Behind The Booty", "First Ever", "Late Checkout", "Pool Party"], "each Scene once");
+    assert.ok(ids(w).includes("s1") && ids(w).includes("s2"), "the shared ones are StashDB's");
+    assert.ok(ids(w).includes(`tpdb-${late.id}`) && ids(w).includes(`tpdb-${first.id}`), "the gaps are ThePornDB's");
+    assert.equal(w.tpdb.tooMany, 0);
+  }));
+
+  it("a Favourite StashDB Studio brings the gaps of the same Studio on ThePornDB; unfavouriting stops it", withClock(T0, async () => {
+    const w = await bothKeys();
+    await favourite(w, BBC);
+    await runBackgroundWork(w);
+    assert.deepEqual(w.kept(), ["Behind The Booty", "First Ever", "Late Checkout", "Pool Party"], "Only BBC's ThePornDB gaps");
+    assert.ok(!w.kept().includes("Morning Light"), "no other Studio's");
+
+    // Unfavoured, the walk is forgotten: a new ThePornDB Scene of it comes no more.
+    await favourite(w, BBC, false);
+    w.tpdb.scenes.push(scene("After All", "2026-12-17", onlyBBC));
+    mock.timers.setTime(Date.now() + 2 * 3_600_000);
+    await runBackgroundWork(w);
+    assert.ok(!w.kept().includes("After All"));
+  }));
+
+  it("the feed Matches on StashDB first, keeps ThePornDB's gaps, and never imports a site StashDB covers", withClock(T0, async () => {
+    const w = await bothKeys();
+    // Only BBC: two Releases of Scenes StashDB holds, and three of Scenes it lacks: enough to import a site StashDB does not cover.
+    const gaps = [late, scene("Late Again", "2026-12-15", onlyBBC), scene("Late Thrice", "2026-12-16", onlyBBC)];
+    w.tpdb.scenes.push(...gaps.slice(1));
+    w.indexed.push(release("OnlyBBC", booty, 1), release("OnlyBBC", pool, 2), ...gaps.map((s, k) => release("OnlyBBC", s, 3 + k)));
+    // Solo Lounge, which StashDB does not hold: three Releases import it.
+    w.indexed.push(...soloScenes.slice(0, 3).map((s, k) => release("SoloLounge", s, 10 + k)));
+    await runBackgroundWork(w);
+    assert.deepEqual(w.kept(), ["Behind The Booty", "Evening Light", "Late Again", "Late Checkout", "Late Thrice", "Morning Light", "Noon Light", "Pool Party", "Years Ago"], "Solo Lounge's whole history; Only BBC's gaps, and not its history");
+    assert.ok(!ids(w).includes(`tpdb-${booty.id}`) && !ids(w).includes(`tpdb-${pool.id}`), "StashDB's Scenes are not added again");
+    const automatic = (await statusPage(w.h)).data.catalogue.find((r) => r.key === "automatic")?.value;
+    assert.equal(automatic, "1: Solo Lounge");
+  }));
+
+  it("never imports automatically a ThePornDB Studio with no address: nothing confirms StashDB does not hold it", withClock(T0, async () => {
+    const w = await bothKeys();
+    const garden = site(700, "Garden Girls", null);
+    const gardens = [scene("Rose One", "2026-12-10", garden), scene("Rose Two", "2026-12-12", garden), scene("Rose Three", "2026-12-14", garden), scene("Rose Old", "2024-01-01", garden)];
+    w.tpdb.scenes.push(...gardens);
+    w.tpdb.sites.push(garden);
+    w.indexed.push(...gardens.slice(0, 3).map((s, k) => release("GardenGirls", s, 20 + k)));
+    await runBackgroundWork(w);
+    assert.ok(["Rose One", "Rose Two", "Rose Three"].every((t) => w.kept().includes(t)), "its Matched Scenes are kept: StashDB has none of them");
+    assert.ok(!w.kept().includes("Rose Old"), "not its history");
+    assert.equal((await statusPage(w.h)).data.catalogue.find((r) => r.key === "automatic")?.value, undefined);
+  }));
+
+  it("a search waits while StashDB cannot be asked, and keeps its gaps once it can", withClock(T0, async () => {
+    const w = await bothKeys();
+    w.stash.down = true;
+    await stashGraphQL(w, "FindScenes", "query FindScenes($filter: FindFilterType) { findScenes(filter: $filter) { count } }", { filter: { q: "Late", page: 1 } });
+    await runBackgroundWork(w, 30);
+    assert.deepEqual(w.kept(), ["Behind The Booty", "Pool Party"], "nothing kept that StashDB might hold");
+    w.stash.down = false;
+    mock.timers.setTime(Date.now() + 10 * 60_000);
+    await runBackgroundWork(w);
+    assert.deepEqual(w.kept(), ["Behind The Booty", "Late Checkout", "Pool Party"]);
+  }));
+
+  it("a search fails, saying so, when StashDB rejects its key, and keeps nothing", withClock(T0, async () => {
+    const w = await bothKeys();
+    w.stash.rejected = true;
+    await stashGraphQL(w, "FindScenes", "query FindScenes($filter: FindFilterType) { findScenes(filter: $filter) { count } }", { filter: { q: "Late", page: 1 } });
+    const step = await thePornDBStep(w.h, Date.now());
+    assert.equal(step.failed, true);
+    assert.match(step.progress, /StashDB rejected the API key/);
+    assert.deepEqual(w.kept(), ["Behind The Booty", "Pool Party"]);
+  }));
+
+  it("a Favourite StashDB Studio never walks a ThePornDB Studio of the same name that has no address", withClock(T0, async () => {
+    const w = await bothKeys();
+    const GIRLS = "6a0c2b1e-0000-4000-8000-0000000000aa";
+    w.db.scenes.push({ ...stashScene(50, "Their Own", "2026-12-01"), studio: { id: GIRLS, name: "Girls", parent: null } });
+    const prev = w.db.details.studio!;
+    w.db.details.studio = (st) => (st.id === GIRLS ? { urls: [{ url: "https://girls.example/" }] } : prev(st));
+    const girls = site(800, "Girls", null);
+    w.tpdb.sites.push(girls);
+    w.tpdb.scenes.push(scene("Unrelated One", "2025-05-01", girls), scene("Unrelated Two", "2025-06-01", girls));
+    await favourite(w, GIRLS);
+    await runBackgroundWork(w);
+    assert.ok(!w.kept().some((t) => t.startsWith("Unrelated")), "a walk needs the name and the address to agree");
+  }));
+
+  it("the sync waits while StashDB cannot be asked, and brings the change once it can", withClock(T0, async () => {
+    const w = await bothKeys();
+    await stashGraphQL(w, "FindScenes", "query FindScenes($filter: FindFilterType) { findScenes(filter: $filter) { count } }", { filter: { q: "Late", page: 1 } });
+    await runBackgroundWork(w);
+    assert.ok(w.kept().includes("Late Checkout"));
+    const before = { ...late };
+    late.title = "Late Checkout Extended";
+    late.last_updated = new Date(Date.now()).toISOString();
+    try {
+      w.stash.down = true;
+      mock.timers.setTime(Date.now() + 2 * 3_600_000);
+      await runBackgroundWork(w, 30);
+      assert.ok(w.kept().includes("Late Checkout"), "not rewritten while StashDB is down");
+      w.stash.down = false;
+      mock.timers.setTime(Date.now() + 10 * 60_000);
+      await runBackgroundWork(w);
+      assert.ok(w.kept().includes("Late Checkout Extended"));
+    } finally {
+      Object.assign(late, before);
+    }
+  }));
+
+  it("the window of new releases keeps only the days' Scenes StashDB does not hold", withClock(T0, async () => {
+    const w = await bothKeys({ newReleaseDays: 7 });
+    await runBackgroundWork(w);
+    assert.deepEqual(w.kept(), ["Behind The Booty", "Evening Light", "Late Checkout", "Morning Light", "Noon Light", "Pool Party"]);
+    assert.ok(!ids(w).includes(`tpdb-${pool.id}`), "Pool Party is StashDB's alone");
+  }));
+
+  it("the feed looks up a Release named by a JAV title's code on ThePornDB, and keeps only the titles StashDB does not hold", withClock(T0, async () => {
+    const w = await bothKeys({ jav: true });
+    const kmp = site(9506, "KMPVR", "https://www.kmpvr.example");
+    const KMP = "6a0c2b1e-0000-4000-8000-00000000c0de";
+    const title = (n: number, code: string, name: string, date: string): TpdbScene => ({ ...scene(`${code.toUpperCase()}: ${name}`, date, kmp), type: "JAV", external_id: code });
+    const held = title(1, "savr-01242", "Held By StashDB", "2026-12-16");
+    const gap = title(2, "savr-01243", "Not On StashDB", "2026-12-17");
+    w.tpdb.jav = [held, gap];
+    w.tpdb.sites.push(kmp);
+    w.db.scenes.push({ ...stashScene(60, "Held By StashDB", "2026-12-16"), code: "SAVR-1242", studio: { id: KMP, name: "KMPVR", parent: null } });
+    const prev = w.db.details.studio!;
+    w.db.details.studio = (st) => (st.id === KMP ? { urls: [{ url: "https://kmpvr.example/" }] } : prev(st));
+    const byCode = (name: string, k: number): Candidate => ({ title: name, infoHash: k.toString(16).padStart(40, "0"), seeders: 10, indexer: "x", cached: true });
+    w.indexed.push(byCode("SAVR-1242 Held By StashDB 1080p", 30), byCode("SAVR-1243 Not On StashDB 1080p", 31));
+    await runBackgroundWork(w);
+    assert.ok(ids(w).includes(`tpdb-${gap.id}`), "the JAV title StashDB lacks");
+    assert.ok(!ids(w).includes(`tpdb-${held.id}`), "not the one StashDB holds");
+  }));
+
+  it("a Viewer's search keeps only the results StashDB does not hold", withClock(T0, async () => {
+    const w = await bothKeys();
+    // On Booty's day at Only BBC, with someone else: another Scene, kept.
+    const bus = { ...scene("Party Bus", "2026-12-10", onlyBBC), performers: [] };
+    w.tpdb.scenes.push(bus);
+    await stashGraphQL(w, "FindScenes", "query FindScenes($filter: FindFilterType) { findScenes(filter: $filter) { count } }", { filter: { q: "Party", page: 1 } });
+    await runBackgroundWork(w);
+    assert.deepEqual(w.kept(), ["Behind The Booty", "Party Bus", "Pool Party"]);
+    assert.ok(ids(w).includes(`tpdb-${bus.id}`) && !ids(w).includes(`tpdb-${pool.id}`));
+  }));
+});
+
+describe("whether a StashDB Scene Matches a ThePornDB Scene", () => {
+  const tp = (over: Partial<TpdbScene> = {}) => sceneFromThePornDB({ ...booty, ...over });
+  const st = (over: Partial<StashScene> = {}) => ({ ...stashScene(1, "Behind The Booty", "2026-12-10"), ...over });
+  const ada = { as: null, performer: { id: "sp-ada", name: "Ada Lane", disambiguation: null, gender: "FEMALE", deleted: false, merged_into_id: null, aliases: ["Sisi"] } };
+
+  it("on the paired Studio, the same day, a Performer in common", () => {
+    assert.equal(stashDbSceneMatches(tp(), st(), BBC), true);
+    assert.equal(stashDbSceneMatches(tp({ title: "Another Title Altogether" }), st(), BBC), true, "titles differ between sources");
+  });
+
+  it("refuses the ones that nearly fit", () => {
+    assert.equal(stashDbSceneMatches(tp(), st({ release_date: "2026-12-11" }), BBC), false, "the next day");
+    assert.equal(stashDbSceneMatches(tp(), st({ release_date: "2026-10-12" }), BBC), false, "the date read the other way round");
+    assert.equal(stashDbSceneMatches(tp(), st({ studio: { id: "st-parent", name: "PervyPass", parent: null } }), BBC), false, "the parent Studio's Scene that day");
+    assert.equal(stashDbSceneMatches(tp(), st({ performers: [ada] }), BBC), false, "another Performer that day, whose alias is only part of the name");
+    assert.equal(stashDbSceneMatches(tp(), st({ deleted: true }), BBC), false, "a deleted Scene");
+    assert.equal(stashDbSceneMatches(tp({ date: null }), st({ release_date: null }), BBC), false, "no date");
+  });
+
+  it("by the title when either lists no Performers", () => {
+    assert.equal(stashDbSceneMatches(tp({ performers: [] }), st(), BBC), true);
+    assert.equal(stashDbSceneMatches(tp({ performers: [], title: "Behind-the booty!" }), st(), BBC), true, "case and punctuation aside");
+    assert.equal(stashDbSceneMatches(tp({ performers: [], title: "Behind The Booty 2" }), st(), BBC), false);
+  });
+
+  it("known limit: another Scene of the Studio that day with the same Performer is taken for StashDB's", () => {
+    // StashDB holds only Part 1; ThePornDB's Part 2 of the same day and Performer is left out.
+    assert.equal(stashDbSceneMatches(tp({ title: "Part 2" }), st({ title: "Part 1" }), BBC), true);
+  });
+});
+
+describe("the same Studio across sources", () => {
+  const stash = { name: "Only BBC", aliases: ["OnlyBBC"], urls: [{ url: "https://www.onlybbc.com/" }] };
+
+  it("when the name and the site address agree", () => {
+    assert.equal(sameStudioAcrossSources({ name: "Only BBC", url: "https://onlybbc.com" }, stash), true);
+    assert.equal(sameStudioAcrossSources({ name: "onlybbc", url: "http://www.onlybbc.com/videos" }, stash), true, "an alias, case aside; the address's path aside");
+  });
+
+  it("on the name or an alias alone when ThePornDB has no address for it", () => {
+    assert.equal(sameStudioAcrossSources({ name: "Only BBC", url: null }, stash), true);
+    assert.equal(sameStudioAcrossSources({ name: "only-bbc", url: null }, stash), true, "an alias, case and punctuation aside");
+  });
+
+  it("refuses the ones that nearly fit", () => {
+    assert.equal(sameStudioAcrossSources({ name: "Only BBC", url: "https://onlybbc.net" }, stash), false, "another address");
+    assert.equal(sameStudioAcrossSources({ name: "Only BBC Selects", url: null }, stash), false, "no address, and another name");
+    assert.equal(sameStudioAcrossSources({ name: "Only BBC Selects", url: "https://onlybbc.com" }, stash), false, "a Studio whose name starts the same, on the same site");
+    assert.equal(sameStudioAcrossSources({ name: "PervyPass", url: "https://onlybbc.com" }, stash), false, "the network, on the site's address");
+    assert.equal(sameStudioAcrossSources({ name: "Only BBC", url: "https://onlybbc.com" }, { ...stash, urls: [] }), false, "StashDB keeps no address");
+    assert.equal(sameStudioAcrossSources({ name: "Only BBC", url: "https://onlybbc.com" }, { ...stash, deleted: true }), false, "a deleted Studio");
+  });
+});
+
+describe("What to import's pickers with both keys", () => {
+  /** The Owner typing, a pause of ThePornDB's pace (3 s) after the last. */
+  async function options(w: { h: MemoryHost }, key: string, q: string) {
+    mock.timers.setTime(Date.now() + 3_000);
+    return (await handle({ method: "GET", path: `/ether/options/${key}?q=${encodeURIComponent(q)}` }, w.h)).body as unknown as { value: string; label: string; hint?: string }[];
+  }
+
+  it("search both sources, each choice naming its own, one choice for a name both hold", withClock(T0, async () => {
+    const w = await bothKeys();
+    w.tpdb.tags = [{ id: 1, uuid: tpdbUuid(1, 4), name: "Pool" }, { id: 2, uuid: tpdbUuid(2, 4), name: "Poolside" }];
+    w.db.scenes[1]!.tags = [{ id: "t-pool", name: "Pool" }];
+    const tags = await options(w, "excludeTags", "pool");
+    assert.deepEqual(tags.map((o) => [o.value, o.hint]), [["Pool", "StashDB and ThePornDB"], ["Poolside", "ThePornDB"]]);
+    const studios = await options(w, "excludeStudios", "solo");
+    assert.deepEqual(studios.map((o) => [o.value, o.hint]), [["Solo Lounge", "ThePornDB"]]);
+    const shared = await options(w, "excludeStudios", "only");
+    assert.deepEqual(shared.map((o) => o.value), ["Only BBC"]);
+    assert.match(shared[0]!.hint ?? "", /^StashDB and ThePornDB/);
+  }));
+
+  it("offer the ThePornDB names already kept while ThePornDB's pace says wait", withClock(T0, async () => {
+    const w = await bothKeys();
+    await favourite(w, `tpdb-${solo.uuid}`);
+    await runBackgroundWork(w);
+    w.tpdb.refuseAll = true;
+    const studios = await options(w, "excludeStudios", "lounge");
+    assert.deepEqual(studios.map((o) => [o.value, o.hint]), [["Solo Lounge", "ThePornDB"]]);
+  }));
+});
+
+describe("which ThePornDB Scenes StashDB holds, read page by page", () => {
+  /** StashDB's Only BBC with `count` Scenes a day on each of these days, the Performer `X<n>`, and the ThePornDB Scenes asked about. */
+  function holds(days: Record<string, number>, extra: StashScene[] = []) {
+    const db = new FakeStashDB();
+    let k = 100;
+    for (const [day, count] of Object.entries(days)) for (let i = 0; i < count; i++) db.scenes.push({ ...stashScene(k, `Filler ${k}`, day), performers: [{ as: null, performer: { id: `p${k}`, name: `X${k}`, disambiguation: null, gender: "FEMALE", deleted: false, merged_into_id: null, aliases: [] } }] }), k++;
+    db.scenes.push(...extra);
+    db.details.studio = (st) => (st.id === BBC ? { urls: [{ url: "https://onlybbc.com/" }] } : {});
+    const h = new MemoryHost();
+    return { db, h, ask: (scenes: TpdbScene[]) => stashDbHolds(h, scenes.map(sceneFromThePornDB), T0, stashdbSource(db)) };
+  }
+
+  it("ends when the two days before the oldest day asked hold a page of StashDB Scenes", async () => {
+    const w = holds({ "2026-12-08": 12, "2026-12-09": 13 }, [stashScene(1, "Behind The Booty", "2026-12-10")]);
+    const held = await w.ask([booty]);
+    assert.deepEqual([...held.scenes], [`tpdb-${booty.id}`]);
+  });
+
+  it("reads past a day with a page of StashDB Scenes to the next day asked", async () => {
+    const next = { ...booty, id: tpdbUuid(9001), date: "2026-12-11", title: "Next Day" };
+    const w = holds({ "2026-12-10": 25 }, [stashScene(2, "Next Day", "2026-12-11")]);
+    const held = await w.ask([{ ...booty, title: "Not On StashDB", performers: [] }, next]);
+    assert.deepEqual([...held.scenes], [`tpdb-${next.id}`]);
+  });
+
+  it("finds the Scenes StashDB holds among more than a page of the Studio's in the days asked", async () => {
+    const a = { ...booty, id: tpdbUuid(9002), date: "2026-12-10" };
+    const b = { ...booty, id: tpdbUuid(9003), date: "2026-12-15" };
+    const c = { ...booty, id: tpdbUuid(9004), date: "2026-12-13", performers: [] };
+    const w = holds({ "2026-12-10": 10, "2026-12-11": 10, "2026-12-12": 10, "2026-12-13": 10, "2026-12-14": 10, "2026-12-15": 10 }, [stashScene(1, "Behind The Booty", "2026-12-10"), stashScene(2, "Behind The Booty", "2026-12-15")]);
+    const held = await w.ask([a, b, c]);
+    assert.deepEqual([...held.scenes].sort(), [`tpdb-${a.id}`, `tpdb-${b.id}`].sort(), "the day between, with no Scene of StashDB's that fits, is kept");
+  });
+});
+
+describe("several StashDB Studios of one name, and a ThePornDB Studio with no address", () => {
+  it("is held when any of them holds the Scene", async () => {
+    const db = new FakeStashDB();
+    const first = { id: "6a0c2b1e-0000-4000-8000-000000000001", name: "Girls", parent: null };
+    const second = { id: "6a0c2b1e-0000-4000-8000-000000000002", name: "Girls", parent: null };
+    db.scenes = [{ ...stashScene(1, "Elsewhere", "2026-12-01"), studio: first }, { ...stashScene(2, "Behind The Booty", "2026-12-10"), studio: second }];
+    const girls = site(801, "Girls", null);
+    const held = await stashDbHolds(new MemoryHost(), [sceneFromThePornDB({ ...booty, site: girls })], T0, stashdbSource(db));
+    assert.deepEqual([...held.scenes], [`tpdb-${booty.id}`]);
+  });
+});

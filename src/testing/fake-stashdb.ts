@@ -125,6 +125,16 @@ export class FakeStashDB implements StashDB {
       .sort((a, b) => (a.release_date ?? "").localeCompare(b.release_date ?? ""))
       .slice(0, perPage);
   }
+  /** Every `studioScenesFrom` asked: date and page. */
+  studioScenesFromAsked: [string, number][] = [];
+  /** As StashDB's `queryScenes` for these Studios dated `date` or later, oldest first, ties by id. */
+  async studioScenesFrom(date: string, studioIds: string[], page: number, perPage: number) {
+    this.studioScenesFromAsked.push([date, page]);
+    const all = this.scenes
+      .filter((s) => !s.deleted && !!s.studio && studioIds.includes(s.studio.id) && (s.release_date ?? "") >= date)
+      .sort((a, b) => (a.release_date ?? "").localeCompare(b.release_date ?? "") || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+    return { count: all.length, scenes: all.slice((page - 1) * perPage, page * perPage) };
+  }
   /**
    * The add-on's own client, sending through the fake's wire (`stashdbFetch`). What is asked of
    * StashDB for a word (which web addresses a one-word site may be stored at) is the client's to
@@ -393,6 +403,10 @@ export function stashdbFetch(db: FakeStashDB): HttpService["fetch"] {
           Object.assign(data, { [`t${k.slice(1)}`]: tag, [`p${k.slice(1)}`]: { performers }, [`s${k.slice(1)}`]: { studios } });
         }
       }
+    } else if (query.startsWith("query StudioScenesFrom(")) {
+      const after: string = variables.input.date.value;
+      const date = new Date(Date.parse(`${after}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
+      data = { queryScenes: await db.studioScenesFrom(date, variables.input.studios.value, variables.input.page, variables.input.per_page) };
     } else if (query.includes("queryScenes") && variables.input?.date && variables.input?.studios) {
       const from: string = variables.input.date.value;
       const date = new Date(Date.parse(`${from}T00:00:00Z`) + 3 * 86_400_000).toISOString().slice(0, 10);
