@@ -375,7 +375,8 @@ export function fakeWith(n: number): FakeStashDB {
  * the plugin as Ether does (`handle`), where the add-on builds its own client from the saved key
  * (`httpOf(stashdbFetch(db))`, memory-host.ts, adds `fetchMany`). Only the directory searches the
  * console's editor makes: `queryPerformers`, `queryStudios`, `queryTags`, `findStudio` /
- * `findTag` by name, and `findPerformer`, `findStudio` and `findTag` by id; the name
+ * `findTag` by name, and `findPerformer`, `findStudio`, `findTag` and `findScene` by id; Scenes by
+ * fingerprints; the name
  * lookups (`names`, `scenesOn`); and the catalogue's walk of every Scene without an import scope
  * (no trending Scenes, no edits).
  */
@@ -430,7 +431,9 @@ export function stashdbFetch(db: FakeStashDB): HttpService["fetch"] {
       const names = keys.map((k) => String(variables[k]));
       const found = query.includes("findStudio(name:") ? await db.studiosNamed(names) : await db.tagsNamed(names);
       data = Object.fromEntries(keys.map((k, i) => [k, found[i] ?? null]));
-    } else if (/findPerformer\(id:/.test(query)) data = { findPerformer: await db.performer(String(variables.id)) };
+    } else if (query.includes("findScenesBySceneFingerprints")) data = { findScenesBySceneFingerprints: await db.scenesByFingerprints(variables.fingerprints) };
+    else if (/findScene\(id:/.test(query)) data = { findScene: await db.scene(String(variables.id)) };
+    else if (/findPerformer\(id:/.test(query)) data = { findPerformer: await db.performer(String(variables.id)) };
     else if (/findStudio\(id:/.test(query)) data = { findStudio: await db.studio(String(variables.id)) };
     else if (/findTag\(id:/.test(query)) data = { findTag: await db.tag(String(variables.id)) };
     else return { status: 400, headers: {}, body: JSON.stringify({ errors: [{ message: "the fake answers only directory searches over HTTP" }] }) };

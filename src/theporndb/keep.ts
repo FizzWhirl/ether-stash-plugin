@@ -3,7 +3,7 @@
 // Scene items, the same items a StashDB Scene becomes (`catalogue/item.ts`), so StashFlow, the
 // search, rule (f) and Play read them alike.
 //
-// - **What is left out:** with a StashDB key too, the Scenes StashDB holds (`gap-fill.ts`: StashDB is
+// - **What is left out:** a Scene Merged into StashDB's (`merge.ts`), always; with a StashDB key too, the Scenes StashDB holds (`gap-fill.ts`: StashDB is
 //   the record, ThePornDB fills its gaps; JAV titles and movies too, as StashDB holds those as
 //   well); creator sites (`isCreatorSite`) unless the Owner keeps them, JAV titles
 //   and movies unless switched on (`jav-movies.ts`), Scenes the Owner's What to import
@@ -30,6 +30,7 @@ import type { StashScene } from "../stashdb/client.ts";
 import { readJSON } from "../storage.ts";
 import { keptKind, LIST_OF_TYPE, listsKept, type ThePornDBList } from "./jav-movies.ts";
 import { stashDbHolds } from "./gap-fill.ts";
+import { mergedInto } from "./merged.ts";
 import { withStashDbTags } from "./tags.ts";
 
 /** The What to import setting that keeps creator sites (`isCreatorSite`); off by default. */
@@ -202,8 +203,8 @@ export async function rememberNames(host: Host, scenes: StashScene[]): Promise<v
 }
 
 /**
- * Set once the Catalogue holds a ThePornDB Scene, and cleared when the last one goes (Merged into
- * StashDB's and removed, `merge.ts`), so the sync's want and the Status page know a ThePornDB
+ * Set once the Catalogue holds a ThePornDB Scene, and cleared when none is left shown (each Merged
+ * into StashDB's, `merge.ts`), so the sync's want and the Status page know a ThePornDB
  * Catalogue exists in one small read (`theporndb/sync.ts`) without asking Ether.
  */
 export const HELD_KEY = "theporndb/held";
@@ -231,8 +232,11 @@ export interface Kept {
 export async function keepThePornDBScenes(host: Host, given: StashScene[], nowMs: number): Promise<Kept> {
   const kinds = host.kinds;
   if (!kinds) throw new Error("kinds service missing: the manifest must declare the scene kind");
+  // A Scene Merged into StashDB's is never written again, with a StashDB key or without (`merge.ts`).
+  const merged = await mergedInto(host.kv, given.map((s) => s.id));
+  const unmerged = merged.size === 0 ? given : given.filter((s) => !merged.has(s.id.toLowerCase()));
   // With a StashDB key, Tags StashDB holds are StashDB's before the excluded Tags are read (`tags.ts`).
-  const scenes = await withStashDbTags(host, given, nowMs);
+  const scenes = await withStashDbTags(host, unmerged, nowMs);
   const filters = await readFilters(host);
   const showUpcoming = await readShowUpcoming(host);
   const today = todayOf(nowMs);
@@ -245,7 +249,7 @@ export async function keepThePornDBScenes(host: Host, given: StashScene[], nowMs
   // StashDB is asked only about the Scenes that would be kept otherwise.
   const stashdb = await stashDbHolds(host, scenes.filter((s) => !s.deleted && !local.has(s.id) && fits(s)), nowMs);
   const wanted = scenes.filter((s) => !s.deleted && (local.has(s.id) || (fits(s) && !stashdb.scenes.has(s.id))));
-  if (wanted.length === 0) return { written: [], leftOut: scenes.length, creatorSites, notAutomatic: stashdb.notAutomatic };
+  if (wanted.length === 0) return { written: [], leftOut: given.length, creatorSites, notAutomatic: stashdb.notAutomatic };
   const available = await new ReleaseStore(host).availability(wanted.map((s) => s.id));
   const items = wanted.map((s) => (local.has(s.id) ? withLocalFile(sceneToItem(s, true, filters)) : sceneToItem(s, available.has(s.id), filters)));
   await kinds.upsert(KIND, items);
@@ -253,7 +257,7 @@ export async function keepThePornDBScenes(host: Host, given: StashScene[], nowMs
   await rememberNames(host, wanted);
   // Hidden Performers named by these Scenes are shown again (`performer-presence.ts`).
   await noteScenePerformers(host, items).catch(() => undefined);
-  return { written: items, leftOut: scenes.length - wanted.length, creatorSites, notAutomatic: stashdb.notAutomatic };
+  return { written: items, leftOut: given.length - wanted.length, creatorSites, notAutomatic: stashdb.notAutomatic };
 }
 
 /**

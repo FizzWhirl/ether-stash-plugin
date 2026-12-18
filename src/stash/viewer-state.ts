@@ -39,7 +39,12 @@ export interface Watched {
   playedAt?: number;
   /** When an O was last counted, ms (recorded from 2026-11-27). */
   oAt?: number;
+  /** The ThePornDB Scenes whose history was Merged into this one, each once (`theporndb/merge.ts`). */
+  mergedFrom?: string[];
 }
+
+/** A record's numbers: what lists sort and filter by. */
+export type WatchedNumber = Exclude<keyof Watched, "mergedFrom">;
 
 export type FavouriteKind = "performer" | "studio" | "tag";
 

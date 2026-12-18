@@ -338,6 +338,8 @@ export interface KindsService {
   favorite?(kind: string, ids: string[], on: boolean): void | Promise<void>;
   /** The adapter viewer's playlists, each with this add-on's items of the kind in it, in order. */
   playlists?(kind: string): KindPlaylist[] | Promise<KindPlaylist[]>;
+  /** One of the adapter viewer's playlists, read afresh. */
+  playlist?(kind: string, id: string): KindPlaylist | Promise<KindPlaylist>;
   /** Edits one of the adapter viewer's playlists: `remove` (positions in the whole playlist) before `add` (appended). */
   playlistUpdate?(kind: string, id: string, update: KindPlaylistUpdate): unknown;
 }
