@@ -173,6 +173,12 @@ every Scene ThePornDB dates on each of the last that many days, up to yesterday,
 a day each day (Background work's "New releases from ThePornDB"; a day is about 150 requests, so a
 long window takes hours at first). The other What to import choices, creator sites included, still
 apply. Taking a Studio off the list, or lowering the days, keeps what they brought.
+ThePornDB's JAV titles and its movies are kept only when **ThePornDB's JAV titles** and
+**ThePornDB's movies** are switched on under What to import (both off at first); then they come
+in the same ways. A JAV title's label is its Studio and its product code (`SAVR-242`) its code: a
+Release in the feed named by that code is Matched to it, as Play finds Releases by it. A movie is
+one long Scene, not linked to the Scenes inside it. Rules can tell them apart by **Scene type**
+(JAV or Movie; a Scene has none).
 
 Kept ThePornDB Scenes are synced every hour: those ThePornDB changed are fetched again (and a
 Performer ThePornDB renamed is renamed on them), and a Favourite ThePornDB Studio's or Performer's

@@ -163,6 +163,20 @@
           "default": 0
         },
         {
+          "key": "jav",
+          "kind": "bool",
+          "label": "ThePornDB's JAV titles",
+          "description": "On: Japanese titles from ThePornDB's JAV list are kept as Scenes, their label as the Studio and their product code as the code, and a Release named by its product code is Matched to them.",
+          "default": false
+        },
+        {
+          "key": "movies",
+          "kind": "bool",
+          "label": "ThePornDB's movies",
+          "description": "On: whole movies from ThePornDB's movie list are kept, each as one long Scene, not linked to the Scenes inside it.",
+          "default": false
+        },
+        {
           "key": "excludeTags",
           "kind": "multiSelect",
           "label": "Leave out these Tags",

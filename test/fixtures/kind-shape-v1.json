@@ -237,6 +237,16 @@
         "type": "int",
         "label": "Length (minutes)",
         "indexed": true
+      },
+      {
+        "key": "sceneType",
+        "type": "enum",
+        "label": "Scene type",
+        "indexed": true,
+        "enum": [
+          "JAV",
+          "Movie"
+        ]
       }
     ],
     "searchFields": [

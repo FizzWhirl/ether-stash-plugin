@@ -100,7 +100,15 @@ export interface StashScene {
   performers: { as: string | null; performer: StashPerformerRef }[];
   tags: { id: string; name: string; aliases?: string[]; category?: { name: string } | null }[];
   images: StashImage[];
+  /**
+   * ThePornDB only: a JAV title (`/jav`) or a movie (`/movies`) rather than one of its Scenes
+   * (`theporndb/jav-movies.ts`); absent for a Scene. StashDB has none.
+   */
+  sceneType?: SceneType;
 }
+
+/** What a ThePornDB Scene is besides a Scene, as the `sceneType` field spells it (the manifest declares the values). */
+export type SceneType = "JAV" | "Movie";
 
 /** A Performer as the Stash adapter shows one (`PerformerData` in StashFlow). */
 export interface StashPerformer {

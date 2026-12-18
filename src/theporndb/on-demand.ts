@@ -9,10 +9,11 @@
 // (`theporndb/ask/<kind>/<id or the search's hash>`), written by any adapter call on any instance
 // and stepped by the one job, so no two writers share a value.
 //
-// - **A search** is one request: ThePornDB's best 25 for the words.
+// - **A search** is one request a list: ThePornDB's best 25 for the words, among its Scenes, and its
+//   JAV titles and movies when the Owner keeps those (`jav-movies.ts`).
 // - **A Studio or Performer** is read newest first, up to `ON_DEMAND_SCENES`: its first page says
 //   how many there are, and the walk then goes from the last page back (the list is oldest created
-//   first, `CatalogueSource.studioScenes`). Its whole history is the Favourites' (#8).
+//   first, `CatalogueSource.studioScenes`), from each list kept. Its whole history is the Favourites' (#8).
 // - **Asked again** only a day after it was fetched (`ASK_AGAIN_MS`); a fetched ask is forgotten
 //   after a week.
 //
@@ -24,6 +25,7 @@ import { sourceOfId, THEPORNDB_PREFIX } from "../catalogue/scene-id.ts";
 import { idsOf } from "../stash/criteria.ts";
 import type { CatalogueSource } from "../catalogue/source.ts";
 import type { Host } from "../host.ts";
+import type { ScenePage } from "../stashdb/client.ts";
 import { n } from "../numbers.ts";
 import { sha256Hex } from "../playback/sha256.ts";
 import { FIRST } from "../work/chooser.ts";
@@ -31,7 +33,8 @@ import { stopped, type Task, type TaskStep } from "../work/task.ts";
 import { PER_PAGE, REQUEST_GAP_MS, ThePornDBError } from "./client.ts";
 import { THEPORNDB_KEY_PLACE, readThePornDBKey, thePornDBFor } from "./key.ts";
 import { keepThePornDBScenes } from "./keep.ts";
-import { kvIds, thePornDBSource } from "./source.ts";
+import { listsKept, type ThePornDBList } from "./jav-movies.ts";
+import { kvIds, thePornDBLists, thePornDBSource, TPDB_QUERY, type ThePornDBLists } from "./source.ts";
 
 export const ASK_PREFIX = "theporndb/ask/";
 /** A Studio's or Performer's newest Scenes fetched when a Viewer opens it: ten requests at the pace. */
@@ -49,8 +52,14 @@ interface AskRecord {
   v: 1;
   ask: Ask;
   askedAt: number;
-  /** The pages still to fetch, in order; absent until the first page said how many there are. */
+  /** The pages of the list under way still to fetch, in order; absent until its first page said how many there are. */
   pages?: number[];
+  /**
+   * The lists still to fetch it from, the one under way first (`/scenes`, then `/jav` and
+   * `/movies` when the Owner keeps those, `jav-movies.ts`); absent until the first step, which
+   * reads the switches.
+   */
+  lists?: ThePornDBList[];
   /** Scenes kept for it so far. */
   kept?: number;
   doneAt?: number;
@@ -134,20 +143,42 @@ const count = (k: number, one: string) => `${n(k)} ${one}${k === 1 ? "" : "s"}`;
 
 const what = (ask: Ask) => (ask.kind === "search" ? `the search “${ask.term}”` : ask.kind === "studio" ? "a Studio a Viewer opened" : "a Performer a Viewer opened");
 
-/** One request's worth of an ask: the Scenes it fetched, and the pages still to fetch (none: done). */
-async function fetchOnce(source: CatalogueSource, record: AskRecord) {
-  const { ask } = record;
-  if (ask.kind === "search") return { scenes: await source.search(ask.term, PER_PAGE), pages: [] as number[] };
-  const list = (page: number) => (ask.kind === "studio" ? source.studioScenes(ask.id, page, PER_PAGE) : source.performerScenes(ask.id, page, PER_PAGE));
-  if (record.pages === undefined) {
-    const first = await list(1);
-    const last = Math.ceil(first.count / PER_PAGE);
-    const pages: number[] = [];
-    for (let p = last; p > 1 && (pages.length + 1) * PER_PAGE < ON_DEMAND_SCENES; p--) pages.push(p);
-    return { scenes: first.scenes, pages };
+/** One page of an ask's list: ThePornDB's Scenes through the source, its JAV titles and movies through their own lists. */
+async function pageOf(source: CatalogueSource, lists: ThePornDBLists, list: ThePornDBList, ask: Ask, page: number): Promise<ScenePage> {
+  if (list === "scenes") {
+    if (ask.kind === "search") return { count: 0, scenes: await source.search(ask.term, PER_PAGE) };
+    return ask.kind === "studio" ? source.studioScenes(ask.id, page, PER_PAGE) : source.performerScenes(ask.id, page, PER_PAGE);
   }
-  const [page, ...rest] = record.pages;
-  return { scenes: page === undefined ? [] : (await list(page)).scenes, pages: rest };
+  if (ask.kind === "search") return lists.scenes({ q: ask.term }, 1, PER_PAGE, list);
+  const n = await lists.numberOf(ask.kind === "studio" ? "sites" : "performers", ask.id);
+  if (n === null) return { count: 0, scenes: [] };
+  const filter = ask.kind === "studio" ? TPDB_QUERY.site(n) : TPDB_QUERY.performer(n);
+  return lists.scenes({ ...filter, ...TPDB_QUERY.oldestCreated }, page, PER_PAGE, list);
+}
+
+/**
+ * One request's worth of an ask: the Scenes it fetched, the pages of its list still to fetch,
+ * and the lists still to fetch (none: done). A search is one page a list; a Studio's or
+ * Performer's list its newest `ON_DEMAND_SCENES`.
+ */
+async function fetchOnce(source: CatalogueSource, lists: ThePornDBLists, record: AskRecord, kept: ThePornDBList[]) {
+  const { ask } = record;
+  const todo = record.lists ?? kept;
+  const [list = "scenes", ...later] = todo;
+  let scenes;
+  let pages: number[] = [];
+  if (record.pages === undefined) {
+    const first = await pageOf(source, lists, list, ask, 1);
+    scenes = first.scenes;
+    if (ask.kind !== "search") {
+      for (let p = Math.ceil(first.count / PER_PAGE); p > 1 && (pages.length + 1) * PER_PAGE < ON_DEMAND_SCENES; p--) pages.push(p);
+    }
+  } else {
+    const [page, ...rest] = record.pages;
+    scenes = page === undefined ? [] : (await pageOf(source, lists, list, ask, page)).scenes;
+    pages = rest;
+  }
+  return pages.length > 0 ? { scenes, pages, lists: todo } : { scenes, pages: undefined, lists: later };
 }
 
 /** One step of the on-demand fetches: one ask's next request, its Scenes kept. */
@@ -156,10 +187,11 @@ export async function thePornDBStep(host: Host, now: number): Promise<TaskStep> 
   const asks = await openAsks(host, now);
   const head = asks[0];
   if (!key || !head) return { done: true, progress: "Nothing asked of ThePornDB." };
-  const source = thePornDBSource(thePornDBFor(host, key), kvIds(host.kv));
+  const tpdb = thePornDBFor(host, key);
+  const source = thePornDBSource(tpdb, kvIds(host.kv));
   let fetched;
   try {
-    fetched = await fetchOnce(source, head.record);
+    fetched = await fetchOnce(source, thePornDBLists(tpdb, kvIds(host.kv)), head.record, await listsKept(host));
   } catch (caught) {
     if (caught instanceof ThePornDBError && (caught.failure === "paced" || caught.failure === "cooling_down")) {
       const waiting = caught.failure === "cooling_down" ? "ThePornDB refused too many requests; waiting before asking again" : "waiting for ThePornDB's pace";
@@ -171,8 +203,9 @@ export async function thePornDBStep(host: Host, now: number): Promise<TaskStep> 
     throw caught;
   }
   const kept = await keepThePornDBScenes(host, fetched.scenes, now);
-  const record: AskRecord = { ...head.record, pages: fetched.pages, kept: (head.record.kept ?? 0) + kept.written.length };
-  if (fetched.pages.length === 0) record.doneAt = now;
+  const record: AskRecord = { ...head.record, pages: fetched.pages, lists: fetched.lists, kept: (head.record.kept ?? 0) + kept.written.length };
+  if (fetched.pages === undefined) delete record.pages;
+  if (fetched.lists.length === 0) record.doneAt = now;
   await host.kv.put(head.key, JSON.stringify(record));
   const left = asks.length - (record.doneAt === undefined ? 0 : 1);
   if (left === 0) return { done: true, progress: `Kept ${count(record.kept ?? 0, "Scene")} from ThePornDB for ${what(record.ask)}.` };

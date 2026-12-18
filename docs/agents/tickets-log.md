@@ -49,6 +49,29 @@ What each ticket built, the seams to reuse, decisions, and anything left for lat
   `fields` (the test keeps it equal to the What to import tab) and to step 2's ThePornDB wording;
   with both keys the steps mean StashDB's (ThePornDB's widening, #14, adds nothing to set-up).
   No kind item field or manifest permission added.
+## #12 ThePornDB 08: JAV titles and movies, each behind a switch (2026-12-19)
+
+- **Built:** `src/theporndb/jav-movies.ts`: settings `jav` / `movies` (bool, off, What to import
+  and the set-up's import step), `listsKept(host)` (`["scenes", "jav"?, "movies"?]`), `keptKind`,
+  `sceneTypeOf`, `productCode` (`savr-01242` → `SAVR-1242`), `releaseProductCode`, `productCodeForms`.
+  `StashScene.sceneType?: "JAV" | "Movie"` (ThePornDB only) from the adapter; a JAV title's `code`.
+  `thePornDBLists.scenes(…, list)` reads `/jav` or `/movies`. The keep leaves out a kind switched
+  off. On demand: `AskRecord.lists` (lists still to fetch, the first under way). History walks:
+  `Walk.list` / `Walk.walked`; an open walk is one with a kept list not walked (a finished walk
+  reopens when a list is switched on). Sync: each wanted history's newest page per kept list.
+  Feed: a release starting with a product code is queued while JAV is on and looked up by
+  `javTitleOfRelease` (`QueuedRelease.codeFormsTried`). Test: `test/theporndb-jav-movies.test.ts`.
+- **Kind item field (permanent):** `sceneType`, `enum` ["JAV", "Movie"], indexed, label "Scene
+  type". Written only on a JAV title or movie (no value on a Scene, so no `ITEM_SHAPE` rewrite);
+  "Scene" can be added to the enum later if a Rule needs it (adding a value is allowed, removing
+  one is not). A changed kind shape: installing it re-indexes the whole scene kind (prod's ~1M
+  items, about an hour; `test/fixtures/kind-shape-v1.json` updated), a rewrite night the Owner
+  schedules. No manifest permission added.
+- **Review:** the feed's code path is a new way a release finds a Scene (the Match itself is rule
+  (f)'s unchanged `codeMatches`): reviewed before landing.
+- **Left for later:** the unmeasured parts in the spec's "As built (#12)" (the `/jav`, `/movies`
+  filters, `q` on a code, `/changes` and `/scenes/<uuid>` for them); the pHash lookup asks
+  `/scenes/hash` only; the feed's progress counts a code-named release under "named after a Scene's date".
 
 ## #13 ThePornDB 09: Local files looked up on ThePornDB by pHash (2026-12-18)
 
