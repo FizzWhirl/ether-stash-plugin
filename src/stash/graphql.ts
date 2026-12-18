@@ -19,7 +19,7 @@ import { PERFORMER_KIND } from "../catalogue/performers.ts";
 import { itemPerformer } from "./performer-catalogue.ts";
 import type { Host } from "../host.ts";
 import type { StashDB } from "../stashdb/client.ts";
-import { isLocalSceneId, isSceneId, isStashDbId, sourceOfId } from "../catalogue/scene-id.ts";
+import { isLocalSceneId, isSceneId, isStashDbId, isThePornDbId, sourceOfId } from "../catalogue/scene-id.ts";
 import { askForFoundScenes } from "../theporndb/on-demand.ts";
 import { thePornDBPerformer, thePornDBStudio } from "./theporndb-directory.ts";
 import { editsDetails, localSceneUpdate, mayEditLocalScenes, OWNER_EDITS } from "../local/stashflow-edit.ts";
@@ -49,6 +49,7 @@ import { isLocalSourceId, localFileSources } from "../local/sources.ts";
 import { directVersion } from "./versions.ts";
 import { defaultRelease } from "../playback/resolve.ts";
 import { birthDates } from "./births.ts";
+import { favouriteHistoryChanged } from "../theporndb/favourites.ts";
 
 /** The Stash version StashFlow's contract was validated against (Phase 0). */
 export const STASH_VERSION = "v0.32.1";
@@ -174,6 +175,9 @@ const PERSONAL: Record<string, (vars: Record<string, unknown>, now: number) => P
   UpdateStudioFavorite: (v) => star("studio", "studioUpdate", "Studio", v.favorite),
   UpdateTagFavorite: (v) => star("tag", "tagUpdate", "Tag", v.favorite),
 };
+
+/** The favourite mutations whose ThePornDB Studio or Performer has its history walked. */
+const FAVOURITE_KIND: Record<string, "studio" | "performer"> = { UpdateStudioFavorite: "studio", UpdatePerformerFavorite: "performer" };
 
 /** The personal mutations on a Scene, whose id may be a Local Scene's (`scene-id.ts`). */
 const SCENE_PERSONAL = new Set(Object.keys(PERSONAL).filter((op) => op.startsWith("Scene") || op === "UpdateSceneRating"));
@@ -370,11 +374,15 @@ async function answerData(host: Host, request: GraphQLRequest, options: GraphQLO
     if (personal) {
       const id = String(vars.id ?? ((vars.input ?? {}) as { id?: unknown }).id ?? "");
       if (!state) return error("Sign in with an Ether token to save this.", "UNAUTHENTICATED");
-      // A Scene's id may be a Local or ThePornDB Scene's; a Performer's, Studio's or Tag's is StashDB's.
-      if (!(SCENE_PERSONAL.has(op) ? isSceneId(id) : isStashDbId(id))) return error(`No such item: ${id}`, "NOT_FOUND");
-      const run = personal(vars, options.now?.() ?? Date.now());
+      // A Scene's id may be a Local or ThePornDB Scene's; a Performer's, Studio's or Tag's StashDB's or ThePornDB's.
+      if (!(SCENE_PERSONAL.has(op) ? isSceneId(id) : isStashDbId(id) || isThePornDbId(id))) return error(`No such item: ${id}`, "NOT_FOUND");
+      const now = options.now?.() ?? Date.now();
+      const run = personal(vars, now);
       if (typeof run === "string") return error(run, "READ_ONLY");
       const data = await run(state, id);
+      // A ThePornDB Favourite's whole history is walked while any Viewer favours it (`theporndb/favourites.ts`).
+      const starred = FAVOURITE_KIND[op];
+      if (starred) await favouriteHistoryChanged(host, starred, id, now);
       if (reportsPlay(op, vars)) await noteSetup(host, "scenePlayed");
       return { data };
     }
