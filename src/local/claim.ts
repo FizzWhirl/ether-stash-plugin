@@ -437,7 +437,7 @@ async function fingerprintStage(host: Host, run: ScanRun, file: Queued, sources:
   }
   if (fingerprintQuery(fp).length === 0) return null;
   try {
-    return await lookUpFingerprintInTurn(sources, { fingerprints: fp, durationSec });
+    return await lookUpFingerprintInTurn(sources, { fingerprints: fp, durationSec }, host.kv);
   } catch (caught) {
     if (caught instanceof ThePornDBError && caught.failure === "paced") return { wait: Math.max(caught.retryInMs, 1) };
     return "retry";
