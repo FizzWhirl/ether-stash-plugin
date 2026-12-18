@@ -9,7 +9,7 @@ Ether it needs when that changes.
 
 - **ThePornDB sync failures need attention:** a ThePornDB sync that failed is under Needs attention
   ("ThePornDB sync failed") and in Ether's health, as a failed StashDB sync is; Test is then not ok.
-  Removing the token is not a failure.
+  Removing the token, or turning ThePornDB's card off, is not a failure.
 - **"Catalogue sync" is now "StashDB sync"** under Background work and in its lines; its schedule
   and last run carry over.
 - **Test on a ThePornDB-only install** names the left-out Tags and Studios ThePornDB does not know

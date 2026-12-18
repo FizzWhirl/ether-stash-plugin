@@ -418,7 +418,8 @@ Scene. A key removed leaves its Scenes in place, no longer synced.
   StashDB's beside ThePornDB's row.
   As built (#40): a failed ThePornDB sync is a Needs attention and health reason
   (`theporndb-sync-failed`, "ThePornDB sync failed", with when it stopped, `failedAt`) while the
-  token is saved and not rejected; a removed token gives none. The task "Catalogue sync" is named
+  token is saved and not rejected and ThePornDB's card is on (`thePornDBSyncFailure`: while the
+  sync would run); a removed token or the card off gives none. The task "Catalogue sync" is named
   "StashDB sync" (id `catalogue` kept). Test on a ThePornDB-only install asks ThePornDB about the
   left-out names (at most 4) and names those it lacks.
 - **Manifest:** network hosts `api.theporndb.net`, `cdn.theporndb.net`, `thumb.theporndb.net`

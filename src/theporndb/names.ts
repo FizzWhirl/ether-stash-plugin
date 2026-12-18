@@ -7,6 +7,7 @@
 import { THEPORNDB_PREFIX, thePornDBUuidOf } from "../catalogue/scene-id.ts";
 import type { Host } from "../host.ts";
 import type { StashScene } from "../stashdb/client.ts";
+import type { ThePornDB } from "./client.ts";
 import { readJSON } from "../storage.ts";
 
 export type NameKind = "studio" | "performer" | "tag";
@@ -29,6 +30,17 @@ export async function thePornDBNames(host: Host, kind: NameKind, ids: string[]):
     if (name) out.set(id, name);
   }
   return out;
+}
+
+/**
+ * A ThePornDB Studio's or Performer's name from ThePornDB's own record of it (a request, at its
+ * pace, which throws as the client does): for one no kept Scene has named yet. Undefined when
+ * ThePornDB does not know the id or gives no name.
+ */
+export async function askThePornDBName(tpdb: ThePornDB, kind: "studio" | "performer", id: string): Promise<string | undefined> {
+  const found = await tpdb.get<{ data?: { name?: unknown } }>(`/${kind === "studio" ? "sites" : "performers"}/${thePornDBUuidOf(id)}`);
+  const name = found?.data?.name;
+  return typeof name === "string" && name.trim() ? name.trim() : undefined;
 }
 
 /**
