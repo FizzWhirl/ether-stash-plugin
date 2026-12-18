@@ -403,3 +403,14 @@ Performer, Studio or Tag take StashDB ids only. No kind item field or manifest p
   `internal/service/studio/query.go` was read instead), so it is searched, not kept.
 - **Left for later:** checking an on-demand Scene against the StashDB items in the Catalogue
   needs `kinds.browse`, which Ether answers only inside a Viewer's request.
+
+## ThePornDB: sync failures in Needs attention, StashDB sync named, Test on ThePornDB only (#40)
+
+- **Built:** `attentionFacts` takes ThePornDB's sync state (`thePornDBSync`, already read by the
+  Status page and Test; health reads it only with a token saved), and gives
+  `theporndb-sync-failed` ("ThePornDB sync failed") when its `lastError` is set, the token saved
+  and not rejected, and the error is not the rejected-token sentence. The sync writes `failedAt`
+  beside `lastError` (an older state without it gives no time). `catalogueTask` is named "StashDB
+  sync"; its id `catalogue` stays (nothing keys on a task's name). `scopeNamesNote` without a
+  StashDB key asks ThePornDB about every left-out name, at most 4, and names those it lacks.
+- **Seams to reuse:** none new. No kind item field, settings key or manifest permission added.

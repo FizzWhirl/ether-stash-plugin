@@ -15,8 +15,9 @@ import { readApiKey } from "../stashdb/key.ts";
 export const CATALOGUE_PERIOD_MS = 60 * 60_000;
 
 export const catalogueTask: Task = {
+  // The id predates the name ("Catalogue sync" until #40): schedules and last runs are kept by it.
   id: "catalogue",
-  name: "Catalogue sync",
+  name: "StashDB sync",
   periodMs: CATALOGUE_PERIOD_MS,
   wanted: async (host, now) => {
     const want = await catalogueWanted(host, now);

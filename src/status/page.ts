@@ -221,7 +221,7 @@ export async function statusPage(host: Host, now = Date.now()): Promise<StatusPa
     row(s.key, `${s.number}. ${s.title}`, s.done ? "Done" : s === progress.next ? s.instruction : s.waiting, s.done ? "positive" : s === progress.next ? "default" : "muted"),
   );
 
-  const attention = besideChecklist(attentionReasons(attentionFacts({ keySaved, thePornDBKeySaved, record, state: catalogueState, usage, scan, work, now })), progress.finished).map((r) => row(r.key, r.label, r.text, r.tone));
+  const attention = besideChecklist(attentionReasons(attentionFacts({ keySaved, thePornDBKeySaved, record, state: catalogueState, thePornDBSync, usage, scan, work, now })), progress.finished).map((r) => row(r.key, r.label, r.text, r.tone));
 
   // Ether's own count as the last finished sync left it (`countInEther`, `catalogue/job.ts`);
   // during the first build, before any sync has finished, the Scene counts' size.

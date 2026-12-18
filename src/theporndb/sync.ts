@@ -114,12 +114,14 @@ interface Run {
   pairsChecked?: boolean;
 }
 
-interface SyncState {
+export interface SyncState {
   v: 1;
   /** When the last finished run started: the next run's changes are since then. */
   syncedFrom?: number;
   lastFinished?: number;
   lastError?: string;
+  /** When the run that left `lastError` stopped (absent in a state written before #40). */
+  failedAt?: number;
   run?: Run;
   /** When a run last checked every pairing for a StashDB merge. */
   pairsCheckedAt?: number;
@@ -334,7 +336,7 @@ async function syncStep(host: Host, now: number): Promise<TaskStep> {
       return later;
     }
     const why = thePornDBKeyRejected(caught) ? THEPORNDB_KEY_REJECTED : caught instanceof Error ? caught.message : String(caught);
-    await writeState(host, { ...state, run, lastError: why });
+    await writeState(host, { ...state, run, lastError: why, failedAt: now });
     await publishCard(host, "error", state.lastFinished);
     return { done: true, failed: true, progress: `Syncing ThePornDB stopped: ${why}.` };
   }
