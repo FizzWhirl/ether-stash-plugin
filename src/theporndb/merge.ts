@@ -4,9 +4,10 @@
 // leaves the ThePornDB Scene as it is (showing a Scene twice beats Merging two Scenes wrongly).
 //
 // - **Surely the same** (`strictTwin`): exactly one StashDB Scene Matches it (`stashDbHolds`: the
-//   paired Studio, the same day, a Performer in common), the titles agree (case and punctuation
-//   aside; "Part 2" is not "Part 1"), and no other held ThePornDB Scene is known to have that same
-//   twin (`theporndb/merge/twins/<n>`, every pairing proposed; two for one StashDB Scene: neither).
+//   paired Studio, the same day, a Performer in common), both name Performers (an equal title alone
+//   is not enough: two "Compilation" Scenes with none stay apart), the titles agree (case and
+//   punctuation aside; "Part 2" is not "Part 1"), and no other held ThePornDB Scene is known to have
+//   that same twin (`theporndb/merge/twins/<n>`, every pairing proposed; two for one: neither).
 // - **At once** (`mergeIntoStashDB`): its Local files (and Missing ones still waiting) become the
 //   StashDB Scene's; its stored Releases join the StashDB Scene's; the StashDB Scene is written to
 //   the Catalogue; the Merge is logged and the redirect noted (`merged.ts`); and only then is the
@@ -19,9 +20,13 @@
 // - **On each Viewer's next StashFlow request** (`mergeThePornDBFor`; Ether's stores are read and
 //   written only for the Viewer of a request): their Watch history and rating are merged as a fold's
 //   are (`mergeWatched`, `withEther`), each Merge once (the StashDB Scene's record notes it,
-//   `mergedFrom`, in the same write), their pick of version moves, an Ether favourite moves to the
-//   StashDB Scene, and each playlist holding the ThePornDB Scene holds the StashDB Scene instead (at
-//   its end: Ether adds to a playlist only there), re-read just before it is changed.
+//   `mergedFrom`, in the write that moves it, the record re-read just before), their pick of version
+//   moves, an Ether favourite moves to the StashDB Scene (the ThePornDB Scene's is taken off only
+//   once that is done), and each playlist holding the ThePornDB Scene gets the StashDB Scene at its
+//   end (Ether adds only there). The ThePornDB entry stays where it is: Ether removes only by
+//   position, which a playlist changed meanwhile would make the wrong entry, and Play of it plays
+//   the StashDB Scene. Ether's state written on the hidden item after the move (from Ether's own
+//   apps) stays there: StashFlow's writes and Play are redirected, Ether's own are not.
 // - **After `FOLD_MERGE_DAYS`** the log key goes: Viewers who did not come back have the add-on's
 //   record merged alone (`expireOldest`); their Ether state stays on the hidden item.
 //
@@ -29,8 +34,12 @@
 // ThePornDB token is too (again after a key is removed and saved): it fetches every held ThePornDB
 // Scene again (one paced request each) and proposes its twin, then Merges each StashDB Scene
 // proposed by exactly one, then clears `HELD_KEY` when no ThePornDB Scene is left shown, which stops
-// ThePornDB's sync. Once it has run, ThePornDB's hourly sync Merges a held Scene it fetches that now
-// has a strict twin (`mergeIfStrictTwin`).
+// ThePornDB's sync. ThePornDB's hourly sync notes a held Scene it fetches that now has a strict twin
+// (`noteStrictTwin`, a key of that Scene's own); the task, wanted while one is noted, Merges it.
+//
+// **One writer.** Only the task writes the twins, the log and the redirects; the sync writes only
+// its notes. Run now can step a task beside Background work (`work/claim.ts`), so the task and the
+// sync also take turns (`turns.ts`): neither steps while the other's step is under way.
 //
 // **Scale.** A ThePornDB-only Catalogue may hold tens of thousands of Scenes StashDB holds too, so
 // the log is kept in keys of `LOG_KEY_HOLDS` Merges (`theporndb/merge/log/<n>`), each Viewer keeps
@@ -66,10 +75,15 @@ import { HELD_KEY, holdsThePornDBScenes, keptThePornDBItem } from "./keep.ts";
 import { readThePornDBKey, thePornDBFor, thePornDBOn, THEPORNDB_KEY_PLACE } from "./key.ts";
 import { mergedInto, noteMergedInto } from "./merged.ts";
 import { thePornDBSceneIn } from "./source.ts";
+import { endTurn, takeTurn, TURN_WAIT_MS } from "./turns.ts";
 
 const DAY_MS = 86_400_000;
 const PASS_KEY = "theporndb/merge/pass";
 const LOG_KEY = "theporndb/merge/log";
+/** The first Merge whose log key is kept: the expiry's own key, so a Merge logged never undoes it. */
+const FIRST_KEY = "theporndb/merge/first";
+/** A held Scene ThePornDB's sync found a strict twin for, by its id: the StashDB Scene's id. */
+const CANDIDATE_PREFIX = "theporndb/merge/candidate/";
 const logKey = (k: number) => `${LOG_KEY}/${k}`;
 const viewerKey = (viewer: string) => `theporndb/merge/viewer/${viewer}`;
 /** Proposed twins, in `TWIN_KEYS` keys by the StashDB Scene's id. */
@@ -94,7 +108,7 @@ interface Merge {
 
 interface Log {
   v: 1;
-  /** The first Merge whose log key is kept, and the next Merge's number. */
+  /** The first Merge whose log key is kept (`FIRST_KEY`), and the next Merge's number. */
   first: number;
   next: number;
   /** The time of each kept log key's newest Merge, by its number. */
@@ -113,7 +127,10 @@ interface Pass {
 }
 
 const emptyLog = (): Log => ({ v: 1, first: 0, next: 0, newest: {} });
-const readLog = async (kv: KvService): Promise<Log> => (await readJSON<Log>(kv, LOG_KEY, (v) => v?.v === 1 && typeof v.next === "number")) ?? emptyLog();
+async function readLog(kv: KvService): Promise<Log> {
+  const [log, first] = await Promise.all([readJSON<Log>(kv, LOG_KEY, (v) => v?.v === 1 && typeof v.next === "number"), kv.get(FIRST_KEY)]);
+  return { ...(log ?? emptyLog()), first: Number(first ?? 0) || 0 };
+}
 const readLogKey = async (kv: KvService, k: number): Promise<Merge[]> => (await readJSON<Merge[]>(kv, logKey(k), Array.isArray)) ?? [];
 const readPass = async (host: Host): Promise<Pass | null> => readJSON<Pass>(host.kv, PASS_KEY, (v) => v?.v === 1 && typeof v.phase === "string");
 const readTwins = async (kv: KvService, k: number): Promise<Record<string, string[]>> => (await readJSON<Record<string, string[]>>(kv, twinKey(k), (v) => typeof v === "object" && !Array.isArray(v))) ?? {};
@@ -143,7 +160,8 @@ async function appendMerge(kv: KvService, merge: Merge): Promise<void> {
   const k = Math.floor(log.next / LOG_KEY_HOLDS);
   const held = log.next % LOG_KEY_HOLDS === 0 ? [] : await readLogKey(kv, k);
   await putMakingRoom(kv, logKey(k), JSON.stringify([...held, merge]));
-  await putMakingRoom(kv, LOG_KEY, JSON.stringify({ ...log, next: log.next + 1, newest: { ...log.newest, [k]: merge.at } } satisfies Log));
+  const { first: _expiry, ...mine } = log;
+  await putMakingRoom(kv, LOG_KEY, JSON.stringify({ ...mine, next: log.next + 1, newest: { ...log.newest, [k]: merge.at } }));
 }
 
 /**
@@ -157,11 +175,13 @@ export async function mergedThePornDBHidden(kv: KvService): Promise<string[]> {
 
 /**
  * The StashDB Scene a ThePornDB Scene surely is, or null: exactly one Matches it (`matches`, from
- * `stashDbHolds`) and its title is the same.
+ * `stashDbHolds`), both name Performers (so one is in common), and its title is the same.
  */
 export function strictTwin(scene: StashScene, matches: StashScene[] | undefined): StashScene | null {
   const twins = [...new Map((matches ?? []).map((t) => [t.id, t])).values()];
-  return twins.length === 1 && sameTitle(scene.title, twins[0]!.title) ? twins[0]! : null;
+  const twin = twins.length === 1 ? twins[0]! : null;
+  if (!twin || scene.performers.length === 0 || twin.performers.length === 0) return null;
+  return sameTitle(scene.title, twin.title) ? twin : null;
 }
 
 /** Propose `to` as `from`'s twin; answers every held ThePornDB Scene proposed for `to`. */
@@ -226,22 +246,21 @@ async function hideMerged(host: Host, held: KindItemInput): Promise<void> {
 }
 
 /**
- * A held ThePornDB Scene the sync fetched again: Merged when it has a strict twin no other held
- * Scene was proposed for, once the task has run (before, the task Merges it). Throws when StashDB
- * cannot be asked (`stashDbRefused` tells the caller what to do).
+ * A held ThePornDB Scene the sync fetched again: true when it is Merged (the sync leaves it); when it
+ * has a strict twin, it is noted for the task to Merge (`CANDIDATE_PREFIX`), its only write. Throws
+ * when StashDB cannot be asked (`stashDbRefused` tells the caller what to do).
  */
-export async function mergeIfStrictTwin(host: Host, scene: StashScene, now: number): Promise<boolean> {
-  if ((await mergedInto(host.kv, [scene.id])).has(scene.id)) {
-    const held = await keptThePornDBItem(host, scene.id);
-    if (held) await hideMerged(host, held);
-    return true;
-  }
+export async function noteStrictTwin(host: Host, scene: StashScene, now: number): Promise<boolean> {
+  if ((await mergedInto(host.kv, [scene.id])).has(scene.id)) return true;
   const twin = strictTwin(scene, (await stashDbHolds(host, [scene], now)).matches.get(scene.id));
-  if (!twin) return false;
-  const proposed = await propose(host.kv, scene.id, twin.id);
-  if (proposed.length !== 1 || !(await readPass(host))?.done) return false;
-  return mergeIntoStashDB(host, scene.id, twin, now);
+  if (twin) await host.kv.put(`${CANDIDATE_PREFIX}${scene.id}`, twin.id);
+  return false;
 }
+
+/** Ether's answer, or null when it failed (thrown at once or later). */
+const asked = <T>(call: () => T | Promise<T>): Promise<T | null> => Promise.resolve().then(call).catch(() => null);
+/** Whether Ether did it. */
+const tried = (call: () => unknown): Promise<boolean> => Promise.resolve().then(call).then(() => true, () => false);
 
 /**
  * Move one Viewer's history of these Merges into the StashDB Scenes: the add-on's records, and,
@@ -261,46 +280,49 @@ async function moveFor(host: Host, viewer: string, merges: Merge[], withEtherSto
     }
   }
   const state = new ViewerState(host.kv, viewer);
-  const records = await state.records(merges.flatMap((m) => [m.from, m.to]));
-  const changed = new Map<string, Watched>();
-  const rate: [string, number][] = [];
+  const records = await state.records(merges.map((m) => m.from));
+  // Each StashDB Scene's record is changed as it is when written (`amend` reads it just before), so
+  // a play of it meanwhile is kept; the ThePornDB Scene's record is left as it is.
+  const changes = new Map<string, (w: Watched) => Watched>();
+  const rate = new Map<string, number>();
   for (const m of merges) {
-    const before = records[m.to] ?? {};
-    if (before.mergedFrom?.includes(m.from)) continue;
     const { mergedFrom: _none, ...moved } = withEther(records[m.from] ?? {}, shared.get(m.from));
     if (Object.keys(moved).length === 0) continue;
     // Ether's state of the StashDB Scene counts once, with its first Merge here.
-    const kept = withEther(before, changed.has(m.to) ? undefined : shared.get(m.to));
-    const next: Watched = { ...mergeWatched(kept, moved), mergedFrom: [...(before.mergedFrom ?? []), m.from] };
-    if (ether && kept.rating === undefined && next.rating !== undefined) rate.push([m.to, next.rating / 10]);
-    records[m.to] = next;
-    records[m.from] = {};
-    changed.set(m.to, next);
-    changed.set(m.from, {});
+    const first = !changes.has(m.to);
+    const earlier = changes.get(m.to) ?? ((w: Watched) => w);
+    changes.set(m.to, (w) => {
+      const before = earlier(w);
+      if (before.mergedFrom?.includes(m.from)) return before;
+      const kept = withEther(before, first ? shared.get(m.to) : undefined);
+      const next: Watched = { ...mergeWatched(kept, moved), mergedFrom: [...(before.mergedFrom ?? []), m.from] };
+      if (ether && kept.rating === undefined && next.rating !== undefined) rate.set(m.to, next.rating / 10);
+      return next;
+    });
   }
-  await state.replace(changed);
+  await state.amend(changes);
   for (const m of merges) await moveVersion(host.kv, viewer, m.from, m.to);
   if (!ether || !kinds) return true;
-  // Ether's own: best-effort, as the fold's rating is; the add-on's record above stands either way.
+  // Ether's own: a rating best-effort, as the fold's is; the add-on's record above stands either way.
   for (const [id, rating] of rate) await ether.rate(id, rating).catch(() => undefined);
   const starred = merges.filter((m) => shared.get(m.from)?.favorite);
   if (starred.length > 0 && kinds.favorite) {
-    await Promise.resolve(kinds.favorite(KIND, [...new Set(starred.map((m) => m.to))], true)).catch(() => undefined);
-    await Promise.resolve(kinds.favorite(KIND, starred.map((m) => m.from), false)).catch(() => undefined);
+    // The ThePornDB Scene stays a favourite until the StashDB Scene is one.
+    if (await tried(() => kinds.favorite!(KIND, [...new Set(starred.map((m) => m.to))], true))) await tried(() => kinds.favorite!(KIND, starred.map((m) => m.from), false));
   }
   if (kinds.playlists && kinds.playlist && kinds.playlistUpdate) {
+    // Added to, never taken from (see the top); a failure is tried again on the next request.
     const into = new Map(merges.map((m) => [m.from, m.to]));
-    const lists = await Promise.resolve(kinds.playlists(KIND)).catch(() => []);
+    const lists = await asked(() => kinds.playlists!(KIND));
+    if (!lists) return false;
     for (const listed of lists) {
       if (listed.smart || !(listed.items ?? []).some((id) => into.has(id))) continue;
-      // Read again just before the change: another request may have changed it since.
-      const list = await Promise.resolve(kinds.playlist(KIND, listed.id)).catch(() => null);
-      const items = list?.items ?? [];
-      const indexes = list?.indexes ?? [];
-      const at = items.flatMap((id, i) => (into.has(id) && indexes[i] !== undefined ? [i] : []));
-      if (!list || at.length === 0) continue;
-      const add = [...new Set(at.map((i) => into.get(items[i]!)!))].filter((id) => !items.includes(id));
-      await Promise.resolve(kinds.playlistUpdate(KIND, list.id, { remove: at.map((i) => indexes[i]!), add })).catch(() => undefined);
+      const list = await asked(() => kinds.playlist!(KIND, listed.id));
+      if (!list) return false;
+      const items = list.items ?? [];
+      const add = [...new Set(items.flatMap((id) => (into.has(id) ? [into.get(id)!] : [])))].filter((id) => !items.includes(id));
+      if (add.length === 0) continue;
+      if (!(await tried(() => kinds.playlistUpdate!(KIND, list.id, { add })))) return false;
     }
   }
   return true;
@@ -336,7 +358,7 @@ const LEASE_MS = 60_000;
  * holds it (it moves them; this one answers without waiting). Written, then read back: of two
  * requests at once, the one whose claim was written last moves (KV has no compare-and-set, so two
  * claims read back each as their own can still both move; each Merge is then still moved once,
- * `mergedFrom`, and a playlist is read again before each change).
+ * `mergedFrom`, and a playlist gets the StashDB Scene only when it is not there).
  */
 async function takeLease(kv: KvService, viewer: string, now: number): Promise<string | null> {
   const held = await Promise.resolve(kv.get(leaseKey(viewer))).catch(() => null);
@@ -368,11 +390,9 @@ async function expireOldest(host: Host, log: Log): Promise<number> {
     await moveFor(host, viewer, merges.slice(at - log.first), false);
     await putMakingRoom(host.kv, viewerKey(viewer), String(end));
   }
-  // A log key still being filled stays: the next Merge is added to it.
-  const whole = end === (k + 1) * LOG_KEY_HOLDS;
-  if (whole) await host.kv.delete(logKey(k));
-  const { [String(k)]: _gone, ...newest } = log.newest;
-  await putMakingRoom(host.kv, LOG_KEY, JSON.stringify({ ...log, first: end, newest: whole ? newest : log.newest } satisfies Log));
+  // Its own key only: the log is the Merges' (a log key still being filled stays: the next Merge is added to it).
+  await putMakingRoom(host.kv, FIRST_KEY, String(end));
+  if (end === (k + 1) * LOG_KEY_HOLDS) await host.kv.delete(logKey(k));
   return merges.length;
 }
 
@@ -449,6 +469,25 @@ async function mergeStep(host: Host, now: number, pass: Pass, keys: { key: strin
   return { done: false, progress: `Merging ThePornDB Scenes StashDB holds: ${scenes(merged)} Merged so far.` };
 }
 
+/** After the run: the held Scenes ThePornDB's sync noted, each Merged when it is its twin's only proposer. */
+async function noticedStep(host: Host, now: number, pass: Pass, keys: { key: string; stashdb: CatalogueSource }): Promise<TaskStep> {
+  const noted = (await host.kv.list(CANDIDATE_PREFIX)).slice(0, MERGES_A_STEP);
+  if (noted.length === 0) return { done: true, progress: "Nothing to Merge into StashDB's Scenes." };
+  let merged = 0;
+  for (const key of noted) {
+    const from = key.slice(CANDIDATE_PREFIX.length);
+    const to = await host.kv.get(key);
+    if (to && !(await mergedInto(host.kv, [from])).has(from) && (await propose(host.kv, from, to)).length === 1) {
+      const twin = await keys.stashdb.scene(to);
+      if (twin && !twin.deleted && (await mergeIntoStashDB(host, from, twin, now))) merged++;
+    }
+    await host.kv.delete(key);
+  }
+  // A Merge made: whether any ThePornDB Scene is left shown is asked again.
+  if (merged > 0) await savePass(host, { v: 1, phase: "held", merged: pass.merged + merged });
+  return { done: false, progress: `Merging ThePornDB Scenes StashDB holds: ${scenes(merged)} the sync found Merged.` };
+}
+
 /** Held: whether any ThePornDB Scene is left shown; none, and `HELD_KEY` goes, which stops ThePornDB's sync. */
 async function heldStep(host: Host, pass: Pass): Promise<TaskStep> {
   const shown = await nextShown(host, pass.cursor);
@@ -461,8 +500,18 @@ async function heldStep(host: Host, pass: Pass): Promise<TaskStep> {
   return { done: true, progress: `Merged ${scenes(pass.merged)} into StashDB's.` };
 }
 
-/** One step of the task: a log key due to go first, else the run. */
+/** One step of the task, never beside a step of ThePornDB's sync (`turns.ts`). */
 export async function thePornDBMergeStep(host: Host, now: number): Promise<TaskStep> {
+  if (!(await takeTurn(host, "merge", now))) return { done: false, progress: "Merging ThePornDB Scenes StashDB holds: waiting for ThePornDB's sync.", continueInMs: TURN_WAIT_MS };
+  try {
+    return await mergeTaskStep(host, now);
+  } finally {
+    await endTurn(host, "merge");
+  }
+}
+
+/** A log key due to go first, else the run, else what the sync noted. */
+async function mergeTaskStep(host: Host, now: number): Promise<TaskStep> {
   const log = await readLog(host.kv);
   const due = expiryAt(log);
   if (due !== null && due <= now) {
@@ -471,8 +520,9 @@ export async function thePornDBMergeStep(host: Host, now: number): Promise<TaskS
   }
   const keys = await bothKeysHolding(host);
   const pass: Pass = (await readPass(host)) ?? { v: 1, phase: "propose", merged: 0 };
-  if (!keys || pass.done) return { done: true, progress: "Nothing to Merge into StashDB's Scenes." };
+  if (!keys) return { done: true, progress: "Nothing to Merge into StashDB's Scenes." };
   try {
+    if (pass.done) return await noticedStep(host, now, pass, keys);
     if (pass.phase === "propose") return await proposeStep(host, now, pass, keys);
     if (pass.phase === "merge") return await mergeStep(host, now, pass, keys);
     return await heldStep(host, pass);
@@ -496,7 +546,8 @@ async function wanted(host: Host, now: number) {
     return null;
   }
   if (!(await bothKeysHolding(host))) return null;
-  return (await readPass(host))?.done ? null : UPKEEP;
+  if (!(await readPass(host))?.done) return UPKEEP;
+  return (await host.kv.list(CANDIDATE_PREFIX)).length > 0 ? UPKEEP : null;
 }
 
 /** The run and the log's expiry as a task of Background work. */

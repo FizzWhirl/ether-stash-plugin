@@ -282,19 +282,32 @@ Scene. A key removed leaves its Scenes in place, no longer synced.
   StashDB key is saved (again after a key is removed and saved): it fetches every held ThePornDB
   Scene (one paced request each) and proposes its twin, Merges each StashDB Scene proposed once,
   then clears `theporndb/held` when no ThePornDB Scene is left shown. Afterwards ThePornDB's hourly
-  sync Merges a held Scene it fetches that has a strict twin. Merging moves the Local files (Missing
+  sync notes a held Scene it fetches that has a strict twin (`theporndb/merge/candidate/<id>`, its
+  only write), and the task, wanted while one is noted, Merges it: only the task writes the twins,
+  the log and the redirects, and the two take turns (`theporndb/turn/<sync|merge>`, `turns.ts`), as
+  Run now can step one beside Background work. A strict twin needs Performers on both sides: an
+  equal title alone (two "Compilation" Scenes with none) is not enough. Merging moves the Local files (Missing
   ones too), joins the Releases, writes the StashDB Scene's item, logs the Merge and notes the
   redirect (`theporndb/merge/into/<2 hex>`, `merged.ts`), and only then hides the ThePornDB item
   (`hiddenFromLists`): it is never deleted, so Ether's state of it stays. Every read and write of a
   Merged id (StashFlow's requests, the stream route, Play) acts on the StashDB twin; a keep never
   writes a Merged Scene again, with or without a StashDB key, and a pHash match on one is its
   twin's (read from StashDB; nothing without a StashDB key). Each Viewer's Watch history and rating
-  (`mergeWatched`, `withEther`), version pick, Ether favourite (`kinds.favorite`) and playlist
-  entries (`kinds.playlist` read again before each `playlistUpdate`; the StashDB Scene is added at
-  the playlist's end, as Ether adds only there) move on their next StashFlow request, 100 Merges a
-  request, under a short per-Viewer claim (`theporndb/merge/moving/<viewer>`), each Merge once
-  (`mergedFrom` on the StashDB Scene's record). After 30 days a log key goes, the add-on's records
-  of Viewers who did not come back merged alone; their Ether state stays on the hidden item.
+  (`mergeWatched`, `withEther`; the StashDB Scene's record re-read just before it is written, the
+  ThePornDB Scene's left as it was), version pick, Ether favourite (`kinds.favorite`; the ThePornDB
+  Scene unfavourited only once the StashDB Scene is a favourite) and playlist entries move on their
+  next StashFlow request, 100 Merges a request, under a short per-Viewer claim
+  (`theporndb/merge/moving/<viewer>`), each Merge once (`mergedFrom` on the StashDB Scene's record).
+  A playlist is only added to: Ether's `playlistUpdate` removes by position alone (no remove by
+  item id, v0.4.1), and a position read before the change can name another entry by then, so the
+  StashDB Scene is added at the end (when not there) and the ThePornDB entry stays, playing the
+  StashDB Scene. A playlist Ether could not list or change is tried again on the Viewer's next
+  request (their position does not move). StashFlow's ids are redirected wherever they are
+  (`id`, `input.id`, `ids`, `scene_ids`, a filter's `id`). Known limit: Ether-native state written
+  on the hidden item after a Viewer's move (a favourite, play or playlist entry from Ether's own
+  apps) stays there; StashFlow's writes and Play are redirected, Ether's own are not. After 30 days
+  a log key goes, the add-on's records of Viewers who did not come back merged alone (the expiry
+  writes only its own key, `theporndb/merge/first`); their Ether state stays on the hidden item.
   Merges are a log in 200-Merge keys with a position per Viewer, as tens of thousands may come at
   once. Not Merged: a held Scene when no ThePornDB token is saved (it is fetched again to be
   Matched); an Ignored file of a ThePornDB Scene stays its own.
