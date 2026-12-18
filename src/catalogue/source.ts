@@ -1,8 +1,8 @@
 // A Catalogue source: what the Catalogue, the recent-release feed, Favourites work and Local files
 // ask of StashDB or ThePornDB for Scenes (ADR-0008, spec "A source seam").
 //
-// **One interface, one adapter per source.** StashDB's is `src/stashdb/source.ts`; ThePornDB's
-// joins it. Both answer `StashScene`-shaped records, so matching reads the same Scene facts
+// **One interface, one adapter per source.** StashDB's is `src/stashdb/source.ts`, ThePornDB's
+// `src/theporndb/source.ts`; an install's are chosen by id in `sources.ts`. Both answer `StashScene`-shaped records, so matching reads the same Scene facts
 // (`matching/facts.ts`) whichever source a Scene came from. What only StashDB has (its edits, its
 // trending list, its Performer, Studio and Tag directory for StashFlow, the import scope's
 // filters) stays on the StashDB client.

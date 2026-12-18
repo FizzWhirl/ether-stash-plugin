@@ -37,7 +37,7 @@ import type { Host, KindItemInput } from "../host.ts";
 import { sceneFacts } from "../matching/facts.ts";
 import type { CatalogueSource } from "../catalogue/source.ts";
 import { SCENES_ON_A_DATE, type StashDB, type StashScene } from "../stashdb/client.ts";
-import { stashdbSource } from "../stashdb/source.ts";
+import { catalogueSources } from "../catalogue/sources.ts";
 import { releaseMatchesScene, scenesItNames } from "../matching/rule-f.ts";
 import { pollHintCatalogues } from "../hints/catalogues.ts";
 import { PROVIDERS } from "../hints/providers.ts";
@@ -239,7 +239,7 @@ export async function feedStep(host: Host, now = Date.now(), clock: () => number
   const store = new ReleaseStore(host);
   const apiKey = stashdb ? null : await readApiKey(host);
   const db = stashdb ?? (apiKey ? stashdbFor(host, apiKey) : null);
-  const source = db ? stashdbSource(db) : null;
+  const source = catalogueSources({ stashdb: db }).stashdb;
   const ids = new Map(Object.entries(s.performerIds ?? {}));
   let looked = 0;
   // Once Ether says the day's background checks are spent (or it cannot check), none is asked this call.

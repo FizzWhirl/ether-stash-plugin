@@ -34,7 +34,7 @@ import { keepScene, readFilters } from "../catalogue/filters.ts";
 import { sceneToItem } from "../catalogue/item.ts";
 import { readTrending } from "../catalogue/trending.ts";
 import type { StashDB } from "../stashdb/client.ts";
-import { stashdbSource } from "../stashdb/source.ts";
+import { catalogueSources } from "../catalogue/sources.ts";
 import type { Host } from "../host.ts";
 import { PackRunStore } from "./prepare.ts";
 import { prepareCall } from "./prepare.ts";
@@ -128,7 +128,7 @@ export async function queueTrending(host: Host, now: number, stashdb?: StashDB):
     if ((await store.get(id))?.releases.some(startsAtOnce)) continue;
     // Its Local file plays; its Releases are searched when a Viewer opens it (`asked.ts`).
     if ((await locals.forScene(id).catch(() => [])).length > 0) continue;
-    const scene = await stashdbSource(db).scene(id).catch(() => null);
+    const scene = await catalogueSources({ stashdb: db }).scene(id).catch(() => null);
     if (!scene || scene.deleted || !keepScene(scene, filters)) continue;
     items.push(sceneToItem(scene, false, filters));
   }

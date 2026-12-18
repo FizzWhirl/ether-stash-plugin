@@ -3,6 +3,10 @@
 // most (more is a 422) that stop at 10,000 results (a page past them is empty); `/changes/{type}`
 // listing ids only, 100 a page; and Cloudflare's 429, with no Retry-After, once more than 25
 // requests arrive within a minute. Shared by the tests; the shapes follow the recorded answers.
+//
+// The Scene list's filters the ThePornDB adapter sends (`site_id` with `site_operation`,
+// `performer_id`, `orderBy=oldest_created`) are answered as the adapter expects them; they are not
+// yet measured against ThePornDB itself (`theporndb/source.ts`, `TPDB_QUERY`).
 
 import type { HostFetchRequest, HostFetchResponse } from "../host.ts";
 import type { TpdbPerformer, TpdbScene, TpdbSite, TpdbTag } from "../theporndb/client.ts";
@@ -98,12 +102,22 @@ export class FakeThePornDB {
       const words = q.get("q")?.toLowerCase();
       const date = q.get("date");
       const site = q.get("site_id");
+      // "Site" alone, or "Site + Network": the site and the sites under it.
+      const withChildren = q.get("site_operation") === "Site + Network";
+      const performer = q.get("performer_id");
       const all = this.list(list[1]!).filter((x) => {
         if (date && "date" in x && x.date !== date) return false;
-        if (site && "site" in x && String((x as TpdbScene).site?.id ?? "") !== site) return false;
-        const name = "title" in x ? x.title : (x as { name: string }).name;
-        return !words || name.toLowerCase().includes(words);
+        if (site && "site" in x) {
+          const s = (x as TpdbScene).site;
+          const ids = [s?.id, ...(withChildren ? [s?.parent_id, s?.network_id] : [])].map((n) => String(n ?? ""));
+          if (!ids.includes(site)) return false;
+        }
+        // The shared Performer's number (a Scene lists the site's own Performer, the shared one its `parent`).
+        if (performer && "performers" in x && !(x as TpdbScene).performers.some((p) => String(p.parent?._id ?? p._id) === performer)) return false;
+        const names = "title" in x ? [x.title] : [(x as { name: string }).name, ...((x as { aliases?: string[] }).aliases ?? [])];
+        return !words || names.some((n) => n.toLowerCase().includes(words));
       });
+      if (q.get("orderBy") === "oldest_created") all.sort((a, b) => Date.parse((a as TpdbScene).created) - Date.parse((b as TpdbScene).created));
       return answer(200, paged(all, Number(q.get("page") ?? 1), perPage));
     }
     return answer(404, { message: "Not found" });
