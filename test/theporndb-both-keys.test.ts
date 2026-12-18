@@ -438,6 +438,17 @@ describe("StashDB's Studio search, and a ThePornDB Studio paired through it (sta
     assert.deepEqual((await pairedAs("O.B.B.C.", "https://onlybbc.com", "OBBC Studio", ["OBBC"], "https://www.onlybbc.com/")).held, [`tpdb-${booty.id}`]);
   });
 
+  it("reads past a full page of other Studios the name's pattern finds, to the one that is it", async () => {
+    const db = new FakeStashDB();
+    const XART = "7a0c2b1e-0000-4000-8000-0000000000a7";
+    // 60 Studios `x%art` finds that sort before X-Art: StashDB's first page of 50 holds none of it.
+    const others = Array.from({ length: 60 }, (_, i) => ({ ...stashScene(100 + i, `Other ${i}`, "2026-12-01"), studio: studio(`7a0c2b1e-0000-4000-8000-${String(1000 + i).padStart(12, "0")}`, `Sex Art ${String(i).padStart(2, "0")}`) }));
+    db.scenes = [...others, { ...stashScene(1, "Behind The Booty", "2026-12-10"), studio: studio(XART, "X-Art") }];
+    const xart = site(30500, "X-Art", null);
+    const held = await stashDbHolds(new MemoryHost(), [sceneFromThePornDB({ ...booty, site: xart })], T0, stashdbSource(db));
+    assert.deepEqual([...held.scenes], [`tpdb-${booty.id}`]);
+  });
+
   it("still refuses a Studio of the same name at another address, and asks StashDB once a week", async () => {
     const w = await pairedAs("Only BBC", "https://onlybbc.net", "OnlyBBC", [], "https://www.onlybbc.com/");
     assert.deepEqual(w.held, []);
