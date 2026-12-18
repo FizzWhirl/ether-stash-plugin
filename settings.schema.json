@@ -183,6 +183,12 @@
           "kind": "secret",
           "label": "StashDB API key",
           "description": "From your StashDB account page. Sent only to stashdb.org."
+        },
+        {
+          "key": "theporndbApiKey",
+          "kind": "secret",
+          "label": "ThePornDB API token",
+          "description": "From the API page of your ThePornDB account. Sent only to theporndb.net."
         }
       ]
     },

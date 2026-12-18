@@ -59,8 +59,9 @@ describe("the settings an Owner sees", () => {
       "Shortest length (minutes)",
       "Youngest age",
       "Oldest age",
-      // Shown only on StashDB's card on Ether's Integrations page: Ether prunes it from the drawer.
+      // Shown only on StashDB's and ThePornDB's cards on Ether's Integrations page: Ether prunes them from the drawer.
       "StashDB API key",
+      "ThePornDB API token",
     ]);
     assert.deepEqual(labels("Playing Scenes"), [
       "Ask Hint providers",

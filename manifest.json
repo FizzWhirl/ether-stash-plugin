@@ -44,12 +44,16 @@
     "permissions": {
       "network": [
         "stashdb.org",
+        "api.theporndb.net",
+        "cdn.theporndb.net",
+        "thumb.theporndb.net",
         "tpb-adult-addon.click",
         "ptube.ers.pw",
         "asa.00696900.xyz"
       ],
       "secrets": [
-        "stashdbApiKey"
+        "stashdbApiKey",
+        "theporndbApiKey"
       ],
       "sources": "search+check",
       "media": "probe",
@@ -759,6 +763,19 @@
             "stashdbApiKey"
           ],
           "testRoute": "/ether/v1/setup/stashdb"
+        },
+        {
+          "key": "theporndb",
+          "role": "catalog",
+          "label": "ThePornDB",
+          "description": "Scenes, Performers and Studios from theporndb.net, for a Catalogue without StashDB or beside it. A free account's API token is enough.",
+          "mediaKinds": [
+            "scene"
+          ],
+          "requiredFields": [
+            "theporndbApiKey"
+          ],
+          "testRoute": "/ether/v1/setup/theporndb"
         }
       ],
       "setup": {
