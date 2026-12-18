@@ -55,6 +55,8 @@ describe("the settings an Owner sees", () => {
       "Released from (year)",
       "List Scenes before their release date",
       "ThePornDB's creator sites",
+      "ThePornDB Studios to always import",
+      "Days of new ThePornDB releases",
       "Leave out these Tags",
       "Leave out these Studios",
       "Shortest length (minutes)",

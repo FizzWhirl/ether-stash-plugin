@@ -135,6 +135,26 @@ describe("the pace", () => {
     assert.equal(fake.tooMany, 0, "ThePornDB never refused one");
   });
 
+  it("lets an Owner's request go at once, the pool's turns after it waiting longer, never past the burst", async () => {
+    const { clock, fake, instance } = world();
+    const [background, owner] = [instance(), instance()];
+    let ownerAnswered = 0;
+    for (let tick = 0; clock.t < Date.UTC(2026, 11, 18, 10, 10); tick++, clock.t += 250) {
+      await refusal(background.check());
+      // The Owner types a word every two seconds.
+      if (tick % 8 === 0 && !(await refusal(owner.getNow("/auth/user")))) ownerAnswered++;
+    }
+    const times = fake.receivedAt;
+    for (const at of times) assert.ok(times.filter((t) => t >= at && t < at + MIN).length <= 25, "within ThePornDB's burst");
+    assert.ok(ownerAnswered >= 20, `the Owner's words were answered (${ownerAnswered})`);
+    assert.equal(fake.tooMany, 0);
+
+    fake.refuseAll = true;
+    clock.t += HOUR;
+    await refusal(background.check());
+    assert.equal((await refusal(owner.getNow("/auth/user")))?.failure, "cooling_down", "a cooldown holds the Owner's request too");
+  });
+
   it("after a 429, every instance waits out a cooldown from 60 s, doubling to an hour, and a success ends it", async () => {
     const { clock, fake, instance } = world();
     const [a, b] = [instance(), instance()];

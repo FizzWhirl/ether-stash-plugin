@@ -38,6 +38,8 @@ export const LAST_PAGE = RESULT_CAP / PER_PAGE;
 export const REQUEST_GAP_MS = 3_000;
 export const FIRST_COOLDOWN_MS = 60_000;
 export const LONGEST_COOLDOWN_MS = 60 * 60_000;
+/** How far ahead an Owner's request (`getNow`) may push the pool's turns: four requests' gaps. */
+export const MOST_BORROWED_MS = 4 * REQUEST_GAP_MS;
 /** The pace and cooldown every instance reads. */
 export const PACE_KEY = "theporndb/pace";
 /** Ids `/changes/{type}` lists a page. */
@@ -154,6 +156,13 @@ export interface ThePornDB {
   changes(type: "scenes" | "performers", from: string, page: number): Promise<{ ids: string[]; more: boolean }>;
   /** One paced GET of a path (`/scenes/<id>`), its JSON answer whole; null for a 404. */
   get<T>(path: string, query?: Record<string, string | number>): Promise<T | null>;
+  /**
+   * As `get`, for an Owner waiting on the answer (a settings picker): it goes at once, unless
+   * ThePornDB is cooling down, by taking the pool's next turn, so the requests after it wait a gap
+   * longer and the pace over a minute stays the same. `paced` only when the turns are already
+   * `MOST_BORROWED_MS` ahead.
+   */
+  getNow<T>(path: string, query?: Record<string, string | number>): Promise<T | null>;
 }
 
 interface Pace {
@@ -187,15 +196,16 @@ export function createThePornDB(options: ThePornDBOptions): ThePornDB {
   const now = options.now ?? Date.now;
   const { kv } = options;
 
-  /** Takes the pool's next turn, or throws how long until there is one. */
-  async function takeTurn(): Promise<void> {
+  /** Takes the pool's next turn, or throws how long until there is one; `borrow`: takes it now (`getNow`). */
+  async function takeTurn(borrow = false): Promise<void> {
     const pace = await readPace(kv);
     const at = now();
     if (pace.until > at) {
       throw new ThePornDBError("cooling_down", "ThePornDB refused too many requests; waiting before asking again", 429, pace.until - at);
     }
-    if (pace.next > at) throw new ThePornDBError("paced", "ThePornDB's pace: the next request is not due yet", undefined, pace.next - at);
-    await writePace(kv, { ...pace, next: at + REQUEST_GAP_MS });
+    const ahead = pace.next - at;
+    if (ahead > (borrow ? MOST_BORROWED_MS : 0)) throw new ThePornDBError("paced", "ThePornDB's pace: the next request is not due yet", undefined, ahead);
+    await writePace(kv, { ...pace, next: Math.max(pace.next, at) + REQUEST_GAP_MS });
   }
 
   async function startCooldown(): Promise<never> {
@@ -208,8 +218,8 @@ export function createThePornDB(options: ThePornDBOptions): ThePornDB {
     throw new ThePornDBError("cooling_down", "ThePornDB refused too many requests; waiting before asking again", 429, cooldownMs);
   }
 
-  async function call<T>(path: string, query: Record<string, string | number> = {}): Promise<T | null> {
-    await takeTurn();
+  async function call<T>(path: string, query: Record<string, string | number> = {}, borrow = false): Promise<T | null> {
+    await takeTurn(borrow);
     const search = Object.entries(query).map(([k, v]) => `${encodeComponent(k)}=${encodeComponent(String(v))}`).join("&");
     let response;
     try {
@@ -269,6 +279,7 @@ export function createThePornDB(options: ThePornDBOptions): ThePornDB {
       return { ids: answer.items.map((x) => x.uuid).filter((id): id is string => typeof id === "string"), more: answer.more };
     },
 
-    get: call,
+    get: (path, query) => call(path, query),
+    getNow: (path, query) => call(path, query, true),
   };
 }

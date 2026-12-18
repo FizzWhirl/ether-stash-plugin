@@ -1041,14 +1041,15 @@
   function createThePornDB(options) {
     const now = options.now ?? Date.now;
     const { kv } = options;
-    async function takeTurn() {
+    async function takeTurn(borrow = false) {
       const pace = await readPace(kv);
       const at = now();
       if (pace.until > at) {
         throw new ThePornDBError("cooling_down", "ThePornDB refused too many requests; waiting before asking again", 429, pace.until - at);
       }
-      if (pace.next > at) throw new ThePornDBError("paced", "ThePornDB's pace: the next request is not due yet", void 0, pace.next - at);
-      await writePace(kv, { ...pace, next: at + REQUEST_GAP_MS });
+      const ahead = pace.next - at;
+      if (ahead > (borrow ? MOST_BORROWED_MS : 0)) throw new ThePornDBError("paced", "ThePornDB's pace: the next request is not due yet", void 0, ahead);
+      await writePace(kv, { ...pace, next: Math.max(pace.next, at) + REQUEST_GAP_MS });
     }
     async function startCooldown() {
       const pace = await readPace(kv);
@@ -1058,8 +1059,8 @@
       await writePace(kv, { ...pace, until: at + cooldownMs, cooldownMs });
       throw new ThePornDBError("cooling_down", "ThePornDB refused too many requests; waiting before asking again", 429, cooldownMs);
     }
-    async function call(path, query = {}) {
-      await takeTurn();
+    async function call(path, query = {}, borrow = false) {
+      await takeTurn(borrow);
       const search2 = Object.entries(query).map(([k, v]) => `${encodeComponent(k)}=${encodeComponent(String(v))}`).join("&");
       let response;
       try {
@@ -1110,10 +1111,11 @@
         const answer4 = await listPage(`/changes/${type}`, { from }, page, CHANGES_PER_PAGE);
         return { ids: answer4.items.map((x) => x.uuid).filter((id) => typeof id === "string"), more: answer4.more };
       },
-      get: call
+      get: (path, query) => call(path, query),
+      getNow: (path, query) => call(path, query, true)
     };
   }
-  var THEPORNDB_API, USER_AGENT, PER_PAGE, RESULT_CAP, LAST_PAGE, REQUEST_GAP_MS, FIRST_COOLDOWN_MS, LONGEST_COOLDOWN_MS, PACE_KEY, CHANGES_PER_PAGE, ThePornDBError, NO_PACE, writePace, ONE_DAY;
+  var THEPORNDB_API, USER_AGENT, PER_PAGE, RESULT_CAP, LAST_PAGE, REQUEST_GAP_MS, FIRST_COOLDOWN_MS, LONGEST_COOLDOWN_MS, MOST_BORROWED_MS, PACE_KEY, CHANGES_PER_PAGE, ThePornDBError, NO_PACE, writePace, ONE_DAY;
   var init_client2 = __esm({
     "src/theporndb/client.ts"() {
       "use strict";
@@ -1126,6 +1128,7 @@
       REQUEST_GAP_MS = 3e3;
       FIRST_COOLDOWN_MS = 6e4;
       LONGEST_COOLDOWN_MS = 60 * 6e4;
+      MOST_BORROWED_MS = 4 * REQUEST_GAP_MS;
       PACE_KEY = "theporndb/pace";
       CHANGES_PER_PAGE = 100;
       ThePornDBError = class extends Error {
@@ -19582,6 +19585,173 @@ Answer with the JSON object only.` }
     return row("theporndb", "ThePornDB", `Synced ${relative(state.lastFinished, now)}; it syncs every hour`);
   }
 
+  // src/theporndb/widening.ts
+  init_scene_id();
+
+  // src/catalogue/scope-options.ts
+  init_filters();
+  init_job();
+  var OPTIONS_PATH = "/ether/options/";
+  var MAX_OPTIONS = 20;
+  async function scopeOptions(host, key, q, stashdb) {
+    const kind = key === SCOPE_SETTINGS.noTags ? "tag" : key === SCOPE_SETTINGS.noStudios ? "studio" : null;
+    if (!kind) return null;
+    const text2 = q.trim();
+    if (!text2) return [];
+    const apiKey = stashdb ? null : await readApiKey(host);
+    const db = stashdb ?? (apiKey ? stashdbFor(host, apiKey) : null);
+    if (!db) return [];
+    const input = { page: 1, per_page: MAX_OPTIONS, sort: "NAME", direction: "ASC", names: text2 };
+    try {
+      if (kind === "tag") {
+        const [{ tags }, [exact4]] = await Promise.all([db.tags(input), db.tagsNamed([text2]).catch(() => [null])]);
+        const all2 = exact4 && !tags.some((t) => t.id === exact4.id) ? [exact4, ...tags] : tags;
+        return ranked2(text2, all2.map((t) => ({ value: t.name, label: t.name, ...t.description ? { hint: t.description.slice(0, 120) } : {} }))).slice(0, MAX_OPTIONS);
+      }
+      const [{ studios }, [exact3]] = await Promise.all([db.studios(input), db.studiosNamed([text2]).catch(() => [null])]);
+      const all = exact3 && !studios.some((s) => s.id === exact3.id) ? [exact3, ...studios] : studios;
+      return ranked2(text2, all.map((s) => ({ value: s.name, label: s.name, ...s.parent ? { hint: `Part of ${s.parent.name}` } : { hint: "Its sub-studios are left out too" } }))).slice(0, MAX_OPTIONS);
+    } catch {
+      return [];
+    }
+  }
+  function ranked2(text2, options) {
+    const q = text2.toLowerCase();
+    const rank2 = (o) => {
+      const name = o.label.toLowerCase();
+      return name === q ? 0 : name.startsWith(q) ? 1 : name.includes(q) ? 2 : 3;
+    };
+    return options.map((o, i) => ({ o, i })).sort((a, b) => rank2(a.o) - rank2(b.o) || a.i - b.i).map(({ o }) => o);
+  }
+
+  // src/theporndb/widening.ts
+  init_numbers();
+  init_storage();
+  init_chooser();
+  init_task();
+  init_client2();
+  init_history();
+  init_keep();
+  init_key();
+  init_on_demand();
+  init_source2();
+  var ALWAYS_IMPORT_SETTING = "alwaysImportStudios";
+  var NEW_RELEASE_DAYS_SETTING = "newReleaseDays";
+  var ALWAYS_REASON = "always";
+  var ALWAYS_KEY = "theporndb/always";
+  var WINDOW_KEY = "theporndb/window";
+  var MOST_DAYS = 365;
+  var DAY_MS4 = 864e5;
+  async function readSettings(host) {
+    try {
+      return await host.settings?.get() ?? {};
+    } catch {
+      return null;
+    }
+  }
+  function pickedIds(v) {
+    if (!Array.isArray(v)) return [];
+    const ids = [];
+    for (const raw of v) {
+      try {
+        const id = typeof raw === "string" ? JSON.parse(raw)?.id : null;
+        if (typeof id === "string" && id.toLowerCase().startsWith(THEPORNDB_PREFIX) && !ids.includes(id.toLowerCase())) ids.push(id.toLowerCase());
+      } catch {
+      }
+    }
+    return ids;
+  }
+  async function readNewReleaseDays(host) {
+    const days = Number((await readSettings(host))?.[NEW_RELEASE_DAYS_SETTING]);
+    return Number.isFinite(days) && days >= 1 ? Math.min(Math.floor(days), MOST_DAYS) : 0;
+  }
+  async function followAlwaysImport(host, now) {
+    const settings = await readSettings(host);
+    if (!settings) return;
+    const listed2 = pickedIds(settings[ALWAYS_IMPORT_SETTING]);
+    const before = await readJSON(host.kv, ALWAYS_KEY, Array.isArray) ?? [];
+    if (listed2.length === before.length && listed2.every((id) => before.includes(id))) return;
+    for (const id of listed2.filter((id2) => !before.includes(id2))) await wantHistory(host, { kind: "studio", id }, ALWAYS_REASON, now);
+    for (const id of before.filter((id2) => !listed2.includes(id2))) await unwantHistory(host, { kind: "studio", id }, ALWAYS_REASON);
+    if (listed2.length === 0) await host.kv.delete(ALWAYS_KEY);
+    else await host.kv.put(ALWAYS_KEY, JSON.stringify(listed2));
+  }
+  async function alwaysImportOptions(host, key, q) {
+    if (key !== ALWAYS_IMPORT_SETTING) return null;
+    const text2 = q.trim();
+    if (!text2) return [];
+    const token = await readThePornDBKey(host);
+    if (!token) return [];
+    try {
+      const answer4 = await thePornDBFor(host, token).getNow("/sites", { q: text2, page: 1, per_page: MAX_OPTIONS });
+      const sites = (answer4?.data ?? []).filter((s) => typeof s?.uuid === "string" && typeof s.name === "string");
+      return ranked2(
+        text2,
+        sites.map((s) => {
+          const above2 = [s.parent, s.network].find((p) => p?.uuid && p.uuid !== s.uuid);
+          const id = `${THEPORNDB_PREFIX}${s.uuid.toLowerCase()}`;
+          return { value: JSON.stringify({ id, name: s.name }), label: s.name, hint: above2 ? `Part of ${above2.name}` : "Its own sites are imported too" };
+        })
+      ).slice(0, MAX_OPTIONS);
+    } catch {
+      return [];
+    }
+  }
+  var readWindow = async (host) => await readJSON(host.kv, WINDOW_KEY, (v) => v?.v === 1 && Array.isArray(v.walked)) ?? { v: 1, walked: [], kept: 0 };
+  function windowDays(days, now) {
+    return Array.from({ length: days }, (_, i) => new Date(now - (i + 1) * DAY_MS4).toISOString().slice(0, 10));
+  }
+  async function daysToWalk(host, now) {
+    const days = windowDays(await readNewReleaseDays(host), now);
+    const state = await readWindow(host);
+    return { due: days.filter((d) => !state.walked.includes(d)), days, state };
+  }
+  async function windowStep(host, now) {
+    const token = await thePornDBOnlyKey(host);
+    const { due, days, state } = await daysToWalk(host, now);
+    if (!token || due.length === 0) return { done: true, progress: "No new releases to import from ThePornDB." };
+    const day = state.day && due.includes(state.day) ? state.day : due[0];
+    const page = day === state.day ? state.page ?? 1 : 1;
+    let got;
+    try {
+      got = await thePornDBFor(host, token).scenesOn("scenes", day, page);
+    } catch (caught) {
+      if (caught instanceof ThePornDBError && (caught.failure === "paced" || caught.failure === "cooling_down")) {
+        const waiting2 = caught.failure === "cooling_down" ? "ThePornDB refused too many requests; waiting before asking again" : "waiting for ThePornDB's pace";
+        return { done: false, progress: `Importing ThePornDB's releases of ${day}: ${waiting2}.`, continueInMs: Math.max(REQUEST_GAP_MS, caught.retryInMs) };
+      }
+      if (caught instanceof ThePornDBError && caught.failure === "key_rejected") {
+        return { done: true, failed: true, progress: `ThePornDB rejected the API token; check it on ${THEPORNDB_KEY_PLACE}.` };
+      }
+      throw caught;
+    }
+    const kept2 = await keepThePornDBScenes(host, got.items.map(sceneFromThePornDB), now);
+    const next = { v: 1, walked: state.walked.filter((d) => days.includes(d)), kept: (day === state.day ? state.kept : 0) + kept2.written.length };
+    const ended = !got.more || got.items.length < PER_PAGE;
+    if (ended) next.walked.push(day);
+    else Object.assign(next, { day, page: page + 1 });
+    await host.kv.put(WINDOW_KEY, JSON.stringify(next));
+    const said = `Kept ${n(next.kept)} of ThePornDB's releases of ${day}`;
+    const left = due.length - (ended ? 1 : 0);
+    if (left === 0) return { done: true, progress: `${said}; done.` };
+    return { done: false, progress: `${said}; ${n(left)} ${left === 1 ? "day" : "days"} to import.`, continueInMs: REQUEST_GAP_MS };
+  }
+  async function windowWanted(host, now) {
+    if (!await thePornDBOnlyKey(host)) return false;
+    return (await daysToWalk(host, now)).due.length > 0;
+  }
+  var thePornDBWideningTask = {
+    id: "theporndb-new-releases",
+    name: "New releases from ThePornDB",
+    periodMs: QUEUE_PERIOD_MS,
+    wanted: async (host, now) => {
+      await followAlwaysImport(host, now).catch(() => void 0);
+      return await windowWanted(host, now) ? QUEUE : null;
+    },
+    step: (host, now) => windowStep(host, now).catch(stopped("Importing new releases from ThePornDB")),
+    runNow: windowWanted
+  };
+
   // src/words/work-task.ts
   init_chooser();
   init_task();
@@ -19817,7 +19987,7 @@ ${phrase}`);
   };
 
   // src/work/tasks.ts
-  var TASKS = [catalogueTask, thePornDBSyncTask, thePornDBTask, feedTask, recheckTask, performersTask, localScanTask, preparedAheadTask, packFavouritesTask, thePornDBHistoryTask, wordsTask];
+  var TASKS = [catalogueTask, thePornDBSyncTask, thePornDBTask, feedTask, recheckTask, performersTask, localScanTask, preparedAheadTask, packFavouritesTask, thePornDBWideningTask, thePornDBHistoryTask, wordsTask];
 
   // src/work/job.ts
   var WORK_STATE_KEY = "work/state";
@@ -20094,42 +20264,6 @@ ${phrase}`);
   }
   function pluginError(status, code, message) {
     return json(status, { error: { code, message } });
-  }
-
-  // src/catalogue/scope-options.ts
-  init_filters();
-  init_job();
-  var OPTIONS_PATH = "/ether/options/";
-  var MAX_OPTIONS = 20;
-  async function scopeOptions(host, key, q, stashdb) {
-    const kind = key === SCOPE_SETTINGS.noTags ? "tag" : key === SCOPE_SETTINGS.noStudios ? "studio" : null;
-    if (!kind) return null;
-    const text2 = q.trim();
-    if (!text2) return [];
-    const apiKey = stashdb ? null : await readApiKey(host);
-    const db = stashdb ?? (apiKey ? stashdbFor(host, apiKey) : null);
-    if (!db) return [];
-    const input = { page: 1, per_page: MAX_OPTIONS, sort: "NAME", direction: "ASC", names: text2 };
-    try {
-      if (kind === "tag") {
-        const [{ tags }, [exact4]] = await Promise.all([db.tags(input), db.tagsNamed([text2]).catch(() => [null])]);
-        const all2 = exact4 && !tags.some((t) => t.id === exact4.id) ? [exact4, ...tags] : tags;
-        return ranked2(text2, all2.map((t) => ({ value: t.name, label: t.name, ...t.description ? { hint: t.description.slice(0, 120) } : {} }))).slice(0, MAX_OPTIONS);
-      }
-      const [{ studios }, [exact3]] = await Promise.all([db.studios(input), db.studiosNamed([text2]).catch(() => [null])]);
-      const all = exact3 && !studios.some((s) => s.id === exact3.id) ? [exact3, ...studios] : studios;
-      return ranked2(text2, all.map((s) => ({ value: s.name, label: s.name, ...s.parent ? { hint: `Part of ${s.parent.name}` } : { hint: "Its sub-studios are left out too" } }))).slice(0, MAX_OPTIONS);
-    } catch {
-      return [];
-    }
-  }
-  function ranked2(text2, options) {
-    const q = text2.toLowerCase();
-    const rank2 = (o) => {
-      const name = o.label.toLowerCase();
-      return name === q ? 0 : name.startsWith(q) ? 1 : name.includes(q) ? 2 : 3;
-    };
-    return options.map((o, i) => ({ o, i })).sort((a, b) => rank2(a.o) - rank2(b.o) || a.i - b.i).map(({ o }) => o);
   }
 
   // src/local/pickers.ts
@@ -23201,7 +23335,7 @@ ${phrase}`);
       const q = query.q;
       const key = decodeURIComponent(path.slice(OPTIONS_PATH.length));
       const words7 = (Array.isArray(q) ? q[0] : q) ?? "";
-      const options = await editorOptions(host(), key, words7) ?? await scopeOptions(host(), key, words7);
+      const options = await editorOptions(host(), key, words7) ?? await alwaysImportOptions(host(), key, words7) ?? await scopeOptions(host(), key, words7);
       return options === null ? json(404, { error: "no options for this setting" }) : json(200, options);
     }
     if (path === START_PATH && method === "POST") return json(200, await syncNowAction(host()).catch(actionFailed));

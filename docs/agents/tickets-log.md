@@ -3,6 +3,27 @@
 What each ticket built, the seams to reuse, decisions, and anything left for later
 (`docs/agents/implementer.md`). The log of the work before v1.0.0 is in the private history.
 
+## #10 ThePornDB 06: optional widening, Studios to always import and a window of new releases (2026-12-19)
+
+- **Built:** `src/theporndb/widening.ts`: settings `alwaysImportStudios` (multiSelect, search,
+  values JSON `{id, name}` of `tpdb-` site ids) and `newReleaseDays` (number, 0 = off, capped at
+  365), both in What to import after `creatorSites`. `followAlwaysImport` wants #8's walk for
+  `"always"` (`ALWAYS_REASON`) and unwants a Studio taken off (`theporndb/always`); it runs in the
+  want of the task `thePornDBWideningTask` (id `theporndb-new-releases`, "New releases from
+  ThePornDB", level 3, in `TASKS` just before the history task, so the walk is seen in the same
+  read). The window walks the N days up to yesterday by `scenesOn("scenes", day, page)`, newest
+  day first, a request a step, state in `theporndb/window`. `alwaysImportOptions` answers the
+  picker from `/sites?q=`. Client: `ThePornDB.getNow` (an Owner's request takes the pool's next
+  turn at once; `MOST_BORROWED_MS`). Tests: `test/theporndb-widening.test.ts`, one in
+  `test/theporndb-client.test.ts`.
+- **Seams to reuse:** `getNow` for any request an Owner waits on; `readNewReleaseDays`. #14
+  widens the gate (`thePornDBOnlyKey` in the window's want and step).
+- **Decisions:** a day is walked once, after it ends (no second read of today); an always-imported
+  creator site still follows the `creatorSites` switch; both settings are in the guided set-up's
+  import step too (it holds the What to import tab entire).
+- **Left for later:** the Status page does not list the always-imported Studios or the window's
+  progress (Background work's line does). No kind item field or manifest permission added.
+
 ## #13 ThePornDB 09: Local files looked up on ThePornDB by pHash (2026-12-18)
 
 - **Built:** `lookUpFingerprintInTurn(sources, file)` and `lookUpOnThePornDB` (`local/fingerprint.ts`,

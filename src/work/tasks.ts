@@ -9,7 +9,8 @@ import { feedTask, recheckTask } from "../playback/work-tasks.ts";
 import { thePornDBHistoryTask } from "../theporndb/history.ts";
 import { thePornDBTask } from "../theporndb/on-demand.ts";
 import { thePornDBSyncTask } from "../theporndb/sync.ts";
+import { thePornDBWideningTask } from "../theporndb/widening.ts";
 import { wordsTask } from "../words/work-task.ts";
 import type { Task } from "./task.ts";
 
-export const TASKS: readonly Task[] = [catalogueTask, thePornDBSyncTask, thePornDBTask, feedTask, recheckTask, performersTask, localScanTask, preparedAheadTask, packFavouritesTask, thePornDBHistoryTask, wordsTask];
+export const TASKS: readonly Task[] = [catalogueTask, thePornDBSyncTask, thePornDBTask, feedTask, recheckTask, performersTask, localScanTask, preparedAheadTask, packFavouritesTask, thePornDBWideningTask, thePornDBHistoryTask, wordsTask];
