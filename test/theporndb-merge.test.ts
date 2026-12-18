@@ -18,6 +18,7 @@ import { resolve } from "../src/playback/resolve.ts";
 import { ReleaseStore } from "../src/playback/store.ts";
 import type { StashScene } from "../src/stashdb/client.ts";
 import { chosenVersion, rememberVersion } from "../src/stash/versions.ts";
+import { ViewerState } from "../src/stash/viewer-state.ts";
 import { EtherStores } from "../src/testing/ether-stores.ts";
 import { FakeStashDB, stashdbFetch } from "../src/testing/fake-stashdb.ts";
 import { FakeThePornDB, tpdbScene, tpdbUuid } from "../src/testing/fake-theporndb.ts";
@@ -28,6 +29,10 @@ import type { TpdbPerformer, TpdbScene, TpdbSite } from "../src/theporndb/client
 import { holdsThePornDBScenes, keepThePornDBScenes } from "../src/theporndb/keep.ts";
 import { THEPORNDB_KEY_SECRET } from "../src/theporndb/key.ts";
 import { sceneFromThePornDB } from "../src/theporndb/source.ts";
+import { thePornDBMergeStep } from "../src/theporndb/merge.ts";
+import { endTurn, takeTurn } from "../src/theporndb/turns.ts";
+import { thePornDBSyncStep } from "../src/theporndb/sync.ts";
+import { toMergedTwins } from "../src/stash/graphql.ts";
 
 const T0 = Date.parse("2026-12-18T10:00:00Z");
 const DAY = 86_400_000;
@@ -145,6 +150,7 @@ describe("a StashDB key added later: ThePornDB Scenes StashDB holds are Merged",
     assert.deepEqual(await history(w, S1), [2, 0, 300, 80], "the StashDB Scene has what the Viewer did");
     assert.deepEqual(await listed(w), [LATE, S1].sort(), "each Scene once; the one StashDB lacks stays");
     assert.deepEqual(await history(w, LATE), [2, 0, 300, 80], "the unmatched ThePornDB Scene is untouched");
+    assert.equal((await new ViewerState(w.h.kv, "12").records([BOOTY]))[BOOTY]?.plays, 2, "the ThePornDB Scene's own record is left as it was");
   }));
 
   it("moves the Ether favourite, playlist entries and rating a Viewer gave in Ether's own apps", withClock(T0, async () => {
@@ -158,7 +164,40 @@ describe("a StashDB key added later: ThePornDB Scenes StashDB holds are Merged",
     const mine = w.ether.byViewer.get("12")!;
     assert.equal(mine.get(S1)?.favorite, true, "the StashDB Scene is the Viewer's favourite");
     assert.equal(mine.get(BOOTY)?.favorite, false);
-    assert.deepEqual(w.ether.playlistsOf("12")[0]!.entries, ["elsewhere:film", LATE, "elsewhere:song", S1], "the StashDB Scene in place of the ThePornDB Scene (at the end: Ether adds only there)");
+    assert.deepEqual(w.ether.playlistsOf("12")[0]!.entries, ["elsewhere:film", LATE, BOOTY, "elsewhere:song", S1], "the StashDB Scene added at the end (Ether adds only there); the ThePornDB entry left, as it plays the StashDB Scene");
+  }));
+
+  it("leaves the ThePornDB Scene a favourite when Ether would not make the StashDB Scene one", withClock(T0, async () => {
+    const w = await install([booty]);
+    w.ether.set("12", BOOTY, { favorite: true });
+    const favorite = w.ether.favorite;
+    (w.h.kinds as unknown as Record<string, unknown>).favorite = (kind: string, ids: string[], on: boolean) => {
+      if (ids.includes(S1)) throw new Error("Ether busy");
+      return favorite(kind, ids, on);
+    };
+    w.addStashDB();
+    await runBackgroundWork(w);
+    await history(w, S1);
+    assert.equal(w.ether.byViewer.get("12")!.get(BOOTY)?.favorite, true, "not lost");
+  }));
+
+  it("tries a Viewer's playlists again on their next request when Ether could not list them", withClock(T0, async () => {
+    const w = await install([booty]);
+    w.ether.addPlaylist("12", "Evening", [BOOTY]);
+    let fail = true;
+    (w.h.kinds as unknown as Record<string, unknown>).playlists = (kind: string) => {
+      if (fail) {
+        fail = false;
+        throw new Error("Ether busy");
+      }
+      return w.ether.playlists(kind);
+    };
+    w.addStashDB();
+    await runBackgroundWork(w);
+    await history(w, S1);
+    assert.deepEqual(w.ether.playlistsOf("12")[0]!.entries, [BOOTY]);
+    await history(w, S1);
+    assert.deepEqual(w.ether.playlistsOf("12")[0]!.entries, [BOOTY, S1]);
   }));
 
   it("moves each Merge once when two requests of one Viewer come at once", withClock(T0, async () => {
@@ -174,7 +213,7 @@ describe("a StashDB key added later: ThePornDB Scenes StashDB holds are Merged",
       w.ether.viewer = null;
     }
     assert.deepEqual(await history(w, S1), [2, 0, 300, 80], "the plays counted once");
-    assert.deepEqual(w.ether.playlistsOf("12")[0]!.entries, ["elsewhere:a", "elsewhere:b", S1], "nothing else lost, the StashDB Scene once");
+    assert.deepEqual(w.ether.playlistsOf("12")[0]!.entries, ["elsewhere:a", BOOTY, "elsewhere:b", S1], "nothing lost, the StashDB Scene once");
   }));
 
   it("moves the Local file and the stored Releases to the StashDB Scene", withClock(T0, async () => {
@@ -236,6 +275,10 @@ describe("a StashDB key added later: ThePornDB Scenes StashDB holds are Merged",
     booty.last_updated = new Date(Date.now()).toISOString();
     try {
       mock.timers.setTime(Date.now() + 2 * 3_600_000);
+      // The sync alone only notes it: the Merge is the task's to make.
+      for (let i = 0; i < 100 && !(await thePornDBSyncStep(w.h, Date.now())).done; i++) mock.timers.setTime(Date.now() + 5_000);
+      assert.ok((await listed(w)).includes(BOOTY));
+      assert.equal(await w.h.kv.get("theporndb/merge/log"), null, "the sync writes no Merge");
       await runBackgroundWork(w);
     } finally {
       Object.assign(booty, before);
@@ -356,6 +399,40 @@ describe("a StashDB key added later: ThePornDB Scenes StashDB holds are Merged",
     assert.deepEqual(await history(w, "m229"), [0, 0, null, null], "a request moves the first hundred");
     await history(w, "m229");
     assert.deepEqual(await history(w, "m229"), [2, 0, 300, 80], "the third request reaches it");
+  }));
+
+  it("does not Merge two Scenes with no Performers on either side, whatever their titles", withClock(T0, async () => {
+    const compilation = { ...scene(7, "Compilation", "2026-12-11"), performers: [] };
+    const w = await install([compilation]);
+    w.db.scenes = [{ ...stashBooty(), id: "s7", title: "Compilation", release_date: "2026-12-11", performers: [] }];
+    w.addStashDB();
+    await runBackgroundWork(w);
+    assert.ok((await listed(w)).includes(`tpdb-${compilation.id}`));
+  }));
+
+  it("never steps beside ThePornDB's sync: Run now of one while the other steps waits", withClock(T0, async () => {
+    const w = await install([booty]);
+    w.addStashDB();
+    await takeTurn(w.h, "sync", Date.now());
+    const step = await thePornDBMergeStep(w.h, Date.now());
+    assert.equal(step.done, false);
+    assert.match(step.progress, /waiting for ThePornDB's sync/);
+    await endTurn(w.h, "sync");
+    await takeTurn(w.h, "merge", Date.now());
+    const sync = await thePornDBSyncStep(w.h, Date.now());
+    assert.equal(sync.done, false);
+    assert.match(sync.progress, /waiting for ThePornDB Scenes into StashDB/);
+    await endTurn(w.h, "merge");
+    await runBackgroundWork(w);
+    assert.deepEqual(await listed(w), [S1]);
+  }));
+
+  it("reads a Merged id in a request's id lists as the StashDB Scene's", withClock(T0, async () => {
+    const w = await install([booty]);
+    w.addStashDB();
+    await runBackgroundWork(w);
+    const vars = await toMergedTwins(w.h, { ids: [BOOTY, LATE], scene_ids: [BOOTY], scene_filter: { id: { value: BOOTY, modifier: "EQUALS" }, OR: { id: { value: [BOOTY], modifier: "INCLUDES" } } } });
+    assert.deepEqual(vars, { ids: [S1, LATE], scene_ids: [S1], scene_filter: { id: { value: S1, modifier: "EQUALS" }, OR: { id: { value: [S1], modifier: "INCLUDES" } } } });
   }));
 
   it("leaves everything as it is without a StashDB key", withClock(T0, async () => {

@@ -297,7 +297,7 @@ Performer, Studio or Tag take StashDB ids only. No kind item field or manifest p
 ## #17 ThePornDB 13: a StashDB key added later, ThePornDB Scenes StashDB holds are Merged (2026-12-19)
 
 - **Built:** `src/theporndb/merge.ts` and `src/theporndb/merged.ts`. Only a strict twin is Merged
-  (`strictTwin`: one StashDB Scene in `StashDbHolds.matches`, `sameTitle`, and no other held
+  (`strictTwin`: one StashDB Scene in `StashDbHolds.matches`, Performers on both sides, `sameTitle`, and no other held
   ThePornDB Scene proposed for it, `theporndb/merge/twins/<n>`). Task `thePornDBMergeTask` (id
   `theporndb-merge`, "ThePornDB Scenes into StashDB", level 2): propose (every held Scene fetched
   again), Merge (each StashDB Scene proposed once), held (clears `theporndb/held` when none is
@@ -307,10 +307,13 @@ Performer, Studio or Tag take StashDB ids only. No kind item field or manifest p
   shared with the fold and StashDB deletions); a rerun finishes what a failure left. `redirected` /
   `mergedInto` (`merged.ts`): StashFlow's GraphQL (`toMergedTwins`), the stream route and Play
   (`onMergedTwin`) act on the twin; `keepThePornDBScenes` never writes a Merged Scene; a pHash hit
-  on one is its twin's (`lookUpOnThePornDB(…, kv)`). ThePornDB's sync calls `mergeIfStrictTwin`.
+  on one is its twin's (`lookUpOnThePornDB(…, kv)`). ThePornDB's sync calls `noteStrictTwin`, which only notes a candidate
+  (`theporndb/merge/candidate/<id>`) for the task; the sync and the task take turns (`turns.ts`).
   `mergeThePornDBFor(host, viewer)` before each StashFlow request: 100 Merges, a KV claim per Viewer
-  (`theporndb/merge/moving/<viewer>`), each Merge once (`Watched.mergedFrom`), Ether favourite and
-  playlist entries (re-read before each change). `thePornDBOn` moved to `key.ts` (no import cycle).
+  (`theporndb/merge/moving/<viewer>`), each Merge once (`Watched.mergedFrom`), `ViewerState.amend` (each record changed as
+  read just before the write), Ether favourite (off on the ThePornDB Scene only after on on the
+  StashDB one) and playlists added to only (no remove: Ether removes by position alone); a failed
+  playlist call leaves the Viewer's position. `thePornDBOn` moved to `key.ts` (no import cycle).
   Host: optional `kinds.favorite`, `playlists`, `playlist`, `playlistUpdate`; `EtherStores` models
   playlists with entries from elsewhere; the StashDB fake answers `findScene` and fingerprints over
   HTTP. Test: `test/theporndb-merge.test.ts`.
@@ -318,6 +321,8 @@ Performer, Studio or Tag take StashDB ids only. No kind item field or manifest p
   a `tpdb-` item; `strictTwin` / `StashDbHolds.matches` for anything that must not be wrong.
 - **Decisions (the coordinator's):** strict twins only (shown twice beats Merged wrongly); a Merged
   item is never deleted, its id redirected; the log in keys of 200 with a position per Viewer;
-  a playlist gets the StashDB Scene at its end (Ether has no insert); a held Scene is Merged only
+  a playlist gets the StashDB Scene at its end (Ether has no insert), its ThePornDB entry left;
+  one writer per shared key (the task); Ether-native state written on the hidden item after a
+  Viewer's move stays there (known limit); a held Scene is Merged only
   with a ThePornDB token; the add-on's `tpdb-` Performer/Studio/Tag Favourites are #15's and #16's.
 - **Manifest/settings:** none; no kind item field added (`mergedFrom` is in the add-on's own KV).

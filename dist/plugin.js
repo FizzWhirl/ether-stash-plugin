@@ -515,10 +515,10 @@
     const SISTERS_PAGES = 10;
     const sistersAsked = /* @__PURE__ */ new Map();
     const sistersOf = (parentId) => {
-      let asked = sistersAsked.get(parentId);
-      if (!asked) {
+      let asked2 = sistersAsked.get(parentId);
+      if (!asked2) {
         const q = `query SisterStudios($id: ID!, $page: Int!) { findStudio(id: $id) { sub_studios(input: { page: $page, per_page: ${SISTERS_PAGE}, sort: NAME, direction: ASC }) { studios { name deleted } } } }`;
-        asked = (async () => {
+        asked2 = (async () => {
           const names3 = [];
           for (let page = 1; page <= SISTERS_PAGES; page++) {
             const d = await call(q, { id: parentId, page });
@@ -528,10 +528,10 @@
           }
           return names3;
         })();
-        sistersAsked.set(parentId, asked);
-        asked.catch(() => sistersAsked.delete(parentId));
+        sistersAsked.set(parentId, asked2);
+        asked2.catch(() => sistersAsked.delete(parentId));
       }
-      return asked;
+      return asked2;
     };
     async function withSisters(scenes2) {
       for (const scene of scenes2) {
@@ -1202,7 +1202,7 @@
   function createThePornDB(options) {
     const now = options.now ?? Date.now;
     const { kv } = options;
-    async function takeTurn(borrow = false) {
+    async function takeTurn2(borrow = false) {
       const pace = await readPace(kv);
       const at = now();
       if (pace.until > at) {
@@ -1221,7 +1221,7 @@
       throw new ThePornDBError("cooling_down", "ThePornDB refused too many requests; waiting before asking again", 429, cooldownMs);
     }
     async function call(path, query = {}, borrow = false) {
-      await takeTurn(borrow);
+      await takeTurn2(borrow);
       const search2 = Object.entries(query).map(([k, v]) => `${encodeComponent(k)}=${encodeComponent(String(v))}`).join("&");
       let response;
       try {
@@ -3633,8 +3633,8 @@
     if (candidatesOf(answer4).length > 0) return false;
     const listed2 = answer4?.indexers;
     if (!Array.isArray(listed2)) return false;
-    const asked = listed2.filter((i) => i?.status !== "skipped" || i.reason === "paused_backoff");
-    return asked.length > 0 && !asked.some((i) => i?.status === "answered" || i?.status === "pending");
+    const asked2 = listed2.filter((i) => i?.status !== "skipped" || i.reason === "paused_backoff");
+    return asked2.length > 0 && !asked2.some((i) => i?.status === "answered" || i?.status === "pending");
   }
   function withoutIndexerKey(url) {
     return url.replace(KEY_PARAM, "$1").replace(/([?&])[?&]+/g, "$1").replace(/[?&]+(?=#|$)/, "");
@@ -3680,12 +3680,12 @@
     const answers = /* @__PURE__ */ new Map();
     const wave = state.queries.slice(0, state.searches === 0 ? FIRST_WAVE : SEARCH_WAVE);
     const last = wave.length === state.queries.length;
-    const asked = last ? [...wave, ...state.extra] : wave;
-    state.searches += asked.length;
+    const asked2 = last ? [...wave, ...state.extra] : wave;
+    state.searches += asked2.length;
     const started = Date.now();
     const skip = await skippedIndexers(host);
     const replies = await Promise.all(
-      asked.map(
+      asked2.map(
         (query, i) => i >= wave.length ? packSearch(host, query) : sources.resolve({ kind: "indexer_search", query, category: "adult", ...FIRST_RESULTS, ...skip.length > 0 ? { skipIndexers: skip } : {} })
       )
     );
@@ -3701,7 +3701,7 @@
     const near = new Set(state.near ?? []);
     replies.forEach((answer4, i) => {
       if (i >= wave.length) {
-        answers.set(asked[i], answer4);
+        answers.set(asked2[i], answer4);
         return;
       }
       for (const c of candidatesOf(answer4)) {
@@ -3756,10 +3756,10 @@
   }
   async function checkDescriptors(host, candidates, limit = MAX_DESCRIPTOR_CHECKS) {
     const sources = host.sources;
-    const asked = candidates.filter(descriptorOnly).slice(0, limit);
-    if (!sources || asked.length === 0) return 0;
+    const asked2 = candidates.filter(descriptorOnly).slice(0, limit);
+    if (!sources || asked2.length === 0) return 0;
     await Promise.all(
-      asked.map(async (c) => {
+      asked2.map(async (c) => {
         const { file: _f, fileSize: _s, fileIndex: _i, insideArchive: _a, probe: _p, cached: _c, cachedBy: _b, ...candidate } = c;
         try {
           const listed2 = candidatesOf(await sources.resolve({ kind: "release_files", candidate }))[0];
@@ -3771,7 +3771,7 @@
         }
       })
     );
-    return asked.length;
+    return asked2.length;
   }
   async function refreshCached(host, candidates) {
     const hashes = candidates.flatMap((c) => c.infoHash ? [c.infoHash] : []);
@@ -6099,12 +6099,12 @@
   }
   async function take(host, facts, aside, state, leads, asker) {
     const store = new PackStore(host);
-    const tried = new Set(state.tried);
+    const tried2 = new Set(state.tried);
     const untried = [];
     for (const lead of leads) {
       const key = keptKeyOf(lead.candidate) || `x:${lead.candidate.title ?? ""}`;
-      if (tried.has(key)) continue;
-      tried.add(key);
+      if (tried2.has(key)) continue;
+      tried2.add(key);
       state.tried.push(key);
       state.stats.seen++;
       if (!debridTorrent(lead.candidate) && !lead.candidate.nzbRef) {
@@ -6416,9 +6416,9 @@
       if (got.result.outcome === "bad" && !got.result.notFound) incomplete++;
       else if (got.result.outcome === "good" && got.result.wrongLength) wrongLength++;
     }
-    for (const [key, { asked, result }] of results) {
+    for (const [key, { asked: asked2, result }] of results) {
       if (landed.has(key) || result.outcome !== "bad" && !result.wrongLength) continue;
-      out = (await applyVerdict(host, out, asked, result, context)).record;
+      out = (await applyVerdict(host, out, asked2, result, context)).record;
     }
     return { record: out, incomplete, wrongLength };
   }
@@ -6888,9 +6888,9 @@ Answer with the JSON object only.` }
             if (!(this.state.failedWhy ?? []).includes(why)) this.state.failedWhy = [...this.state.failedWhy ?? [], why];
             return { found: today, asked: true, said };
           };
-          let asked;
+          let asked2;
           try {
-            asked = await askTiebreak(this.host.ai, facts, list, {
+            asked2 = await askTiebreak(this.host.ai, facts, list, {
               packName: pending.lead.candidate.title,
               timeoutMs: () => Math.min(TIEBREAK_TIMEOUT_MS, this.timeLeft()),
               mayRetry: () => {
@@ -6905,8 +6905,8 @@ Answer with the JSON object only.` }
             if (code === "rate_limited") await ledger.hold(now);
             return failed(` The language model gave no answer (${code}).`, code);
           }
-          if (asked.retried) await ledger.record(now, TIEBREAK_CALLER, 1);
-          const answer4 = asked.answer;
+          if (asked2.retried) await ledger.record(now, TIEBREAK_CALLER, 1);
+          const answer4 = asked2.answer;
           if (!answer4) return failed(" The language model's answer could not be read.", "unreadable");
           const among = `${list.length} file${list.length === 1 ? "" : "s"}`;
           const none2 = async (said) => {
@@ -7441,14 +7441,14 @@ Answer with the JSON object only.` }
     for (const c of failed) if (!heldCount.has(releaseKey(c))) out = out.add(c, "failedNotHeld", now);
     return out;
   }
-  function withDebridAnswer(c, asked) {
-    if (!asked || !c.infoHash) return c;
+  function withDebridAnswer(c, asked2) {
+    if (!asked2 || !c.infoHash) return c;
     const { cached: _c, cachedBy: _by, downloadRefused: _r, ...rest } = c;
     return {
       ...rest,
-      cached: asked.cached,
-      ...asked.cachedBy !== void 0 ? { cachedBy: asked.cachedBy } : {},
-      ...asked.downloadRefused !== void 0 ? { downloadRefused: asked.downloadRefused } : {}
+      cached: asked2.cached,
+      ...asked2.cachedBy !== void 0 ? { cachedBy: asked2.cachedBy } : {},
+      ...asked2.downloadRefused !== void 0 ? { downloadRefused: asked2.downloadRefused } : {}
     };
   }
   function toSource(c, sceneSec) {
@@ -7558,9 +7558,9 @@ Answer with the JSON object only.` }
       }
       const lastAsked = Math.max(record.cacheCheckedAt ?? 0, record.servedAt ?? 0, record.checkedAt);
       if (now - lastAsked >= REVISIT_CHECK_MS && record.releases.some((c) => c.infoHash)) {
-        const asked = record.releases.map((c) => ({ ...c }));
-        if (await refreshCached(host, asked)) {
-          const answer4 = new Map(asked.map((c) => [releaseKey(c), c]));
+        const asked2 = record.releases.map((c) => ({ ...c }));
+        if (await refreshCached(host, asked2)) {
+          const answer4 = new Map(asked2.map((c) => [releaseKey(c), c]));
           const revisited = await writeReleases(
             host,
             item.id,
@@ -8777,8 +8777,8 @@ Answer with the JSON object only.` }
         const numbered = queued.numbered;
         if (numbered && !numbered.deleted) {
           const day = await source.scenesOn(name.date, numbered.performers.map((p) => p.performer.id), SCENES_ON_A_DATE);
-          const tried = [numbered, ...day.filter((d) => d.id !== numbered.id)].filter((sc) => !sc.deleted && releaseMatchesScene(sceneFacts(sc), title));
-          const found = scenesItNames(tried, sceneFacts, title)[0];
+          const tried2 = [numbered, ...day.filter((d) => d.id !== numbered.id)].filter((sc) => !sc.deleted && releaseMatchesScene(sceneFacts(sc), title));
+          const found = scenesItNames(tried2, sceneFacts, title)[0];
           if (found) return found;
         }
       }
@@ -8813,7 +8813,7 @@ Answer with the JSON object only.` }
     await checkDescriptors(host, [candidate], 1);
     if (!playsNow(candidate) && !waitsForDownload(candidate)) return null;
     let nzbGood = false;
-    for (let tried = 0; isUsenet(candidate) && !checks.spent && tried < MAX_PACK_FILES_TRIED; tried++) {
+    for (let tried2 = 0; isUsenet(candidate) && !checks.spent && tried2 < MAX_PACK_FILES_TRIED; tried2++) {
       const result = await checkForScene(host, candidate, sceneSeconds(scene));
       const kept2 = { releases: [candidate, ...(before?.releases ?? []).filter((r) => !sameFile(r, candidate))], putAside };
       const out = await applyVerdict(host, kept2, candidate, result, { facts: factsFromItem(scene), sceneId: scene.id, now });
@@ -9156,10 +9156,10 @@ Answer with the JSON object only.` }
         else {
           const lo = Math.max(YOUNGEST, ...run.phrases.map((p) => p.lo));
           const hi = Math.min(OLDEST, ...run.phrases.map((p) => p.hi));
-          const asked = whose.find((x) => x.gender === gender && !x.not);
-          if (asked) {
-            asked.lo = Math.max(asked.lo, lo);
-            asked.hi = Math.min(asked.hi, hi);
+          const asked2 = whose.find((x) => x.gender === gender && !x.not);
+          if (asked2) {
+            asked2.lo = Math.max(asked2.lo, lo);
+            asked2.hi = Math.min(asked2.hi, hi);
           } else whose.push({ gender, lo, hi });
         }
       }
@@ -9224,7 +9224,7 @@ Answer with the JSON object only.` }
     const wholeKey = `=${whole3}`;
     if (!beside && whole3 !== typed.map((w) => w.raw).join(" ") && /[\p{L}\p{N}]/u.test(whole3)) phrases.push({ key: wholeKey, text: whole3 });
     const ownWords2 = beside !== null || looks && typed.some((w) => LOOK_WORDS[w.key]) || learned !== void 0 && phrases.some((p) => learned.has(p.key));
-    const ask2 = async (asked) => asked.length > 0 ? lookup(asked).catch((caught) => {
+    const ask2 = async (asked2) => asked2.length > 0 ? lookup(asked2).catch((caught) => {
       if (ownWords2) return /* @__PURE__ */ new Map();
       throw caught;
     }) : /* @__PURE__ */ new Map();
@@ -10613,16 +10613,17 @@ Answer with the JSON object only.` }
           return Object.fromEntries(ids.flatMap((id) => all[id] ? [[id, all[id]]] : []));
         }
         /**
-         * Replace these Scenes' records, each group read and written once; an empty one is dropped. The
-         * add-on's records only: Ether is not told (a move of history, not a new play or rating).
+         * Change these Scenes' records, each as it is when its group is read, just before it is written
+         * (each group read and written once); an empty one is dropped. The add-on's records only: Ether is
+         * not told (a move of history, not a new play or rating).
          */
-        async replace(records) {
+        async amend(changes) {
           const byKey = /* @__PURE__ */ new Map();
-          for (const [id, w] of records) byKey.set(watchKey(this.viewer, id), [...byKey.get(watchKey(this.viewer, id)) ?? [], [id, w]]);
+          for (const [id, change] of changes) byKey.set(watchKey(this.viewer, id), [...byKey.get(watchKey(this.viewer, id)) ?? [], [id, change]]);
           for (const [key, entries2] of byKey) {
             const group = await readJSON2(this.kv, key, {});
-            for (const [id, w] of entries2) {
-              const next = { ...w };
+            for (const [id, change] of entries2) {
+              const next = change({ ...group[id] ?? {} });
               for (const k of Object.keys(next)) if (next[k] === void 0 || next[k] === 0) delete next[k];
               if (Object.keys(next).length === 0) delete group[id];
               else group[id] = next;
@@ -10839,11 +10840,11 @@ Answer with the JSON object only.` }
   async function refreshTrending(host, db, now) {
     if (!db.trending) return null;
     const kv = host.kv;
-    const tried = tries(host);
-    if (now - tried.last < TRENDING_RETRY_MS) return null;
+    const tried2 = tries(host);
+    if (now - tried2.last < TRENDING_RETRY_MS) return null;
     const old = await readTrending(kv);
     if (!trendingDue(old, now)) return null;
-    tried.last = now;
+    tried2.last = now;
     let next;
     try {
       const ids = await db.trending(TRENDING_COUNT);
@@ -11544,31 +11545,31 @@ Answer with the JSON object only.` }
   });
 
   // src/stash/age-query.ts
-  function everyAgeWithin(asked) {
-    const fields = fieldsOf(asked.genders);
+  function everyAgeWithin(asked2) {
+    const fields = fieldsOf(asked2.genders);
     const parts = { empty: {}, anyOf: [], excludeFacets: {} };
     if (fields.length === 1) parts.empty[fields[0].youngest] = false;
     else parts.anyOf.push(fields.map((f) => ({ field: f.youngest, values: [HAS_VALUE] })));
     for (const f of fields) {
-      parts.excludeFacets[f.youngest] = [writeRange(-Infinity, asked.lo - 1)];
-      parts.excludeFacets[f.oldest] = [writeRange(asked.hi + 1, Infinity)];
+      parts.excludeFacets[f.youngest] = [writeRange(-Infinity, asked2.lo - 1)];
+      parts.excludeFacets[f.oldest] = [writeRange(asked2.hi + 1, Infinity)];
     }
-    if (asked.holes?.length) parts.excludeFacets.ages = asked.holes.map(String);
-    if (asked.strict) parts.excludeFacets[UNKNOWN_AGE_GENDERS_FIELD] = asked.genders.flatMap((g) => GENDERS[g] ? [GENDERS[g]] : []);
+    if (asked2.holes?.length) parts.excludeFacets.ages = asked2.holes.map(String);
+    if (asked2.strict) parts.excludeFacets[UNKNOWN_AGE_GENDERS_FIELD] = asked2.genders.flatMap((g) => GENDERS[g] ? [GENDERS[g]] : []);
     return parts;
   }
-  function noAgeWithin(asked) {
+  function noAgeWithin(asked2) {
     const parts = { empty: {}, anyOf: [], excludeFacets: {} };
-    if (asked.lo > asked.hi) return parts;
-    const toTheTop = asked.hi >= MAX_AGE;
-    for (const f of fieldsOf(asked.genders)) {
-      parts.excludeFacets[f.oldest] = [writeRange(asked.lo, toTheTop ? Infinity : asked.hi)];
-      if (!toTheTop) parts.excludeFacets[f.youngest] = [writeRange(asked.lo, asked.hi)];
+    if (asked2.lo > asked2.hi) return parts;
+    const toTheTop = asked2.hi >= MAX_AGE;
+    for (const f of fieldsOf(asked2.genders)) {
+      parts.excludeFacets[f.oldest] = [writeRange(asked2.lo, toTheTop ? Infinity : asked2.hi)];
+      if (!toTheTop) parts.excludeFacets[f.youngest] = [writeRange(asked2.lo, asked2.hi)];
     }
     return parts;
   }
-  function noneCredited(asked) {
-    return { empty: {}, anyOf: [], excludeFacets: { genders: asked.genders.flatMap((g) => GENDERS[g] ? [GENDERS[g]] : []) } };
+  function noneCredited(asked2) {
+    return { empty: {}, anyOf: [], excludeFacets: { genders: asked2.genders.flatMap((g) => GENDERS[g] ? [GENDERS[g]] : []) } };
   }
   function ageValueCount(asks) {
     const written = writeAges({ ages: asks });
@@ -11580,8 +11581,8 @@ Answer with the JSON object only.` }
     const empty2 = { ...rest.empty };
     const anyOf = [...rest.anyOf ?? []];
     const excludeFacets = Object.fromEntries(Object.entries(rest.excludeFacets ?? {}).map(([f, v]) => [f, [...v]]));
-    for (const asked of ages) {
-      const parts = asked.not && asked.atAll ? noneCredited(asked) : asked.not ? noAgeWithin(asked) : everyAgeWithin(asked);
+    for (const asked2 of ages) {
+      const parts = asked2.not && asked2.atAll ? noneCredited(asked2) : asked2.not ? noAgeWithin(asked2) : everyAgeWithin(asked2);
       Object.assign(empty2, parts.empty);
       anyOf.push(...parts.anyOf);
       for (const [field, values] of Object.entries(parts.excludeFacets)) {
@@ -11593,7 +11594,7 @@ Answer with the JSON object only.` }
   }
   function countsKnowAge(q, featured) {
     const listed2 = new Set(featured ?? []);
-    return (q.ages ?? []).every((asked) => !asked.not && listed2.size > 0 && asked.genders.length === listed2.size && asked.genders.every((g) => listed2.has(g)));
+    return (q.ages ?? []).every((asked2) => !asked2.not && listed2.size > 0 && asked2.genders.length === listed2.size && asked2.genders.every((g) => listed2.has(g)));
   }
   function agesCounted(q, featured) {
     const { ages = [], ...beside } = q;
@@ -11621,10 +11622,10 @@ Answer with the JSON object only.` }
         continue;
       }
       const bound = (end, open) => Math.abs(end) >= UNBOUNDED ? open : end;
-      const asked = spans2.map((r) => [bound(r.lo, -Infinity), bound(r.hi, Infinity)]).sort((a, b) => a[0] - b[0]);
+      const asked2 = spans2.map((r) => [bound(r.lo, -Infinity), bound(r.hi, Infinity)]).sort((a, b) => a[0] - b[0]);
       const outside = [];
       let next = -Infinity;
-      for (const [lo, hi] of asked) {
+      for (const [lo, hi] of asked2) {
         if (lo > next) outside.push(`${next === -Infinity ? "" : next}..${lo - 1}`);
         next = Math.max(next, hi + 1);
       }
@@ -11658,8 +11659,8 @@ Answer with the JSON object only.` }
     const list = Array.isArray(v) ? v : v === void 0 || v === null ? [] : [v];
     return list.map((x) => typeof x === "object" && x !== null ? String(x.name ?? "") : String(x));
   }
-  function etherShape(asked) {
-    const q = writeAges(asked);
+  function etherShape(asked2) {
+    const q = writeAges(asked2);
     const { anyGroups = {}, anyOf = [], ...rest } = q;
     const groups = Object.entries(anyGroups).flatMap(([field, gs]) => gs.filter((g) => g.length > 0).map((values) => ({ field, values })));
     for (const g of anyOf) {
@@ -11668,8 +11669,8 @@ Answer with the JSON object only.` }
     }
     return groups.length > 0 ? { ...rest, anyGroups: groups } : rest;
   }
-  function forEther(asked) {
-    return etherShape(rangesAsExclusions(asked));
+  function forEther(asked2) {
+    return etherShape(rangesAsExclusions(asked2));
   }
   function facetTest(q, values = itemValues) {
     const entries2 = (m) => Object.entries(m ?? {}).map(([f, v]) => [f, kept(v)]).filter(([, v]) => v.length > 0);
@@ -11681,8 +11682,8 @@ Answer with the JSON object only.` }
     const has = (item, f, want) => holds(values(item, f), want);
     return (item) => any.every(([f, want]) => want.some((w) => has(item, f, w))) && all.every(([f, want]) => want.every((w) => has(item, f, w))) && none2.every(([f, want]) => !want.some((w) => has(item, f, w))) && groups.every((g) => g.some(([f, want]) => want.some((w) => has(item, f, w)))) && blank.every(([f, isEmpty]) => values(item, f).filter((v) => v !== "").length === 0 === isEmpty);
   }
-  function matcher(asked) {
-    return facetTest(etherShape(asked));
+  function matcher(asked2) {
+    return facetTest(etherShape(asked2));
   }
   function textMatches(text2, item) {
     const words7 = fold(text2).split(" ").filter(Boolean);
@@ -11690,10 +11691,10 @@ Answer with the JSON object only.` }
     const hay = fold([item.title, ...itemValues(item, "tags"), ...itemValues(item, "performers"), ...itemValues(item, "studio"), ...itemValues(item, "network")].join(" ")).split(" ");
     return words7.every((w) => hay.some((h) => h.startsWith(w)));
   }
-  function queryMatches(asked, item) {
-    if (!matcher(asked)(item)) return false;
-    if (asked.query && !textMatches(asked.query, item)) return false;
-    if (asked.excludeQuery && textMatches(asked.excludeQuery, item)) return false;
+  function queryMatches(asked2, item) {
+    if (!matcher(asked2)(item)) return false;
+    if (asked2.query && !textMatches(asked2.query, item)) return false;
+    if (asked2.excludeQuery && textMatches(asked2.excludeQuery, item)) return false;
     return true;
   }
   var kept;
@@ -11868,8 +11869,8 @@ Answer with the JSON object only.` }
       if (!ok) return null;
     }
     if (!facets.gender && blank.gender === void 0 && shown.length > 0) facets.gender = shown.map(readable);
-    const asked = filter.sort ?? "name";
-    const sort = SORTS[asked];
+    const asked2 = filter.sort ?? "name";
+    const sort = SORTS[asked2];
     if (!sort) return null;
     const q = [filter.q?.trim(), ...words7].filter(Boolean).join(" ");
     const sorted = !q || !!filter.sort;
@@ -12367,8 +12368,8 @@ Answer with the JSON object only.` }
       }
     }
   }
-  function estimateScenes(asked, counts2, lib) {
-    const q = agesCounted(asked);
+  function estimateScenes(asked2, counts2, lib) {
+    const q = agesCounted(asked2);
     if (!counts2 || uncounted(q)) return null;
     const library = lib ?? countsLibrary(counts2);
     let est = library.scenes;
@@ -12444,7 +12445,7 @@ Answer with the JSON object only.` }
     }
     const base2 = Math.round(x);
     let count5 = base2;
-    let asked = 0;
+    let asked2 = 0;
     for (const [field, values] of Object.entries(q.excludeFacets ?? {})) {
       if (field === "ages" && ages !== null) continue;
       if (field === "stashId") continue;
@@ -12453,7 +12454,7 @@ Answer with the JSON object only.` }
       for (const value of values) {
         const e = fieldEstimate(counts2, lib, field, [value]);
         if (e === null) continue;
-        if (!aged && Math.min(bound, e.upper) <= walkFrom && asked++ < MAX_EXACT_OVERLAPS) {
+        if (!aged && Math.min(bound, e.upper) <= walkFrom && asked2++ < MAX_EXACT_OVERLAPS) {
           const all = { ...q.allFacets ?? {} };
           all[field] = [...all[field] ?? [], value];
           const n2 = await exact3({ ...q.facets ? { facets: q.facets } : {}, allFacets: all });
@@ -13368,11 +13369,11 @@ Answer with the JSON object only.` }
     }
     let typed = filter.q?.trim() ?? "";
     let trending = ctx.listed ? [...ctx.listed] : null;
-    const asked = trendingWord(typed);
-    if ((asked.trending || filter.sort === "trending") && ctx.trending) {
+    const asked2 = trendingWord(typed);
+    if ((asked2.trending || filter.sort === "trending") && ctx.trending) {
       const list = await ctx.trending().catch(() => []);
       if (list.length > 0) {
-        typed = asked.rest;
+        typed = asked2.rest;
         const kept2 = new Set(list);
         trending = trending ? trending.filter((id) => kept2.has(id)) : list;
       }
@@ -13907,8 +13908,8 @@ Answer with the JSON object only.` }
       const known = Object.values(LOOK_WORDS).filter((l) => l.field === field).map((l) => l.value);
       push(out[field], [.../* @__PURE__ */ new Set([...counts2?.keys(field) ?? [], ...known])].sort());
     }
-    const asked = phrases.slice(0, 20).map((key) => ({ key, text: key }));
-    const answers = await reader.lookup(asked).catch(() => /* @__PURE__ */ new Map());
+    const asked2 = phrases.slice(0, 20).map((key) => ({ key, text: key }));
+    const answers = await reader.lookup(asked2).catch(() => /* @__PURE__ */ new Map());
     const maybe = { tags: /* @__PURE__ */ new Set(), performers: /* @__PURE__ */ new Set(), studios: /* @__PURE__ */ new Set() };
     for (const a of answers.values()) {
       if (a.tag && !a.tag.deleted) maybe.tags.add(a.tag.name);
@@ -14417,10 +14418,10 @@ Answer with the JSON object only.` }
       rating: "POPULARITY",
       rating100: "POPULARITY"
     };
-    const asked = filter.sort ?? "";
-    const sort = (kind === "performer" ? performer : common)[asked];
+    const asked2 = filter.sort ?? "";
+    const sort = (kind === "performer" ? performer : common)[asked2];
     if (sort) return { sort, direction };
-    if (kind === "performer" && asked && !asked.startsWith("random")) throw new UnsupportedFilter(`sort Performers by ${SORT_WORDS[asked] ?? asked.replace(/_/g, " ")} (StashDB has no such sort)`, true);
+    if (kind === "performer" && asked2 && !asked2.startsWith("random")) throw new UnsupportedFilter(`sort Performers by ${SORT_WORDS[asked2] ?? asked2.replace(/_/g, " ")} (StashDB has no such sort)`, true);
     return kind === "performer" ? { sort: "POPULARITY", direction: "DESC" } : { sort: "NAME", direction: "ASC" };
   }
   function knownForSort(kind, filter, criteria) {
@@ -14626,9 +14627,9 @@ Answer with the JSON object only.` }
     const rating = criteria.rating100;
     const own = favouritesOnly(criteria) || isSet(rating);
     if (!own && kind === "performer") {
-      const asked = directoryCriteria(kind, criteria);
+      const asked2 = directoryCriteria(kind, criteria);
       for (const [k, what2] of IGNORED_BY_STASHDB) {
-        if (k in asked) throw new UnsupportedFilter(`${what2} (StashDB does not filter its Performers by it; your favourites can be)`);
+        if (k in asked2) throw new UnsupportedFilter(`${what2} (StashDB does not filter its Performers by it; your favourites can be)`);
       }
     }
     page = notAValue(page);
@@ -14637,9 +14638,9 @@ Answer with the JSON object only.` }
       if (got) return got;
     }
     if (!own && (filter.sort === "rating" || filter.sort === "rating100") && Object.keys(mine.ratings ?? {}).length > 0) {
-      const asked = directoryCriteria(kind, criteria);
-      const match = Object.keys(asked).length > 0 ? checkedHere(asked) : void 0;
-      if (match !== null) return ratedFirst(filter, mine.ratings, read7, (input) => page({ ...input, ...asked }), kind, match);
+      const asked2 = directoryCriteria(kind, criteria);
+      const match = Object.keys(asked2).length > 0 ? checkedHere(asked2) : void 0;
+      if (match !== null) return ratedFirst(filter, mine.ratings, read7, (input) => page({ ...input, ...asked2 }), kind, match);
     }
     if (!own && (filter.sort ?? "").startsWith("random")) return randomPage2(kind, filter, criteria, page);
     const order2 = LOCAL_SORTS.has(filter.sort ?? "") ? (list) => sortRows(host, kind, list, filter, mine) : void 0;
@@ -14749,9 +14750,9 @@ Answer with the JSON object only.` }
         return false;
     }
   }
-  function checkedHere(asked) {
+  function checkedHere(asked2) {
     try {
-      return localMatch(asked);
+      return localMatch(asked2);
     } catch (caught) {
       if (caught instanceof UnsupportedFilter) return null;
       throw caught;
@@ -15498,8 +15499,8 @@ Answer with the JSON object only.` }
       ...Object.fromEntries(Object.entries(extra).filter(([, v]) => v !== void 0))
     });
     return {
-      async find(asked, askedCriteria, newest2, heard) {
-        let filter = asked;
+      async find(asked2, askedCriteria, newest2, heard) {
+        let filter = asked2;
         let sceneFilter = askedCriteria;
         let listed2;
         let unlisted;
@@ -15590,8 +15591,8 @@ Answer with the JSON object only.` }
       init_paging();
       init_scenes2();
       init_title_search();
-      countedFieldsOf = (asked, featured) => {
-        const q = agesCounted(asked, featured);
+      countedFieldsOf = (asked2, featured) => {
+        const q = agesCounted(asked2, featured);
         const keys = [q.facets, q.allFacets, q.excludeFacets].flatMap((m) => Object.keys(m ?? {})).map((k) => k === "released" ? "year" : k === "duration" ? "length" : k);
         return COUNTED_FIELDS.filter((f) => keys.includes(f));
       };
@@ -16956,8 +16957,8 @@ Answer with the JSON object only.` }
   var sceneOf = (v) => v && typeof v === "object" && "scene" in v ? v.scene : null;
   var CLEARLY_TIMES = 2;
   var CLEARLY_SEC = 2;
-  function decideByFingerprint(found, asked, durationSec) {
-    const hashes = new Set(asked.map((q) => q.hash.toLowerCase()));
+  function decideByFingerprint(found, asked2, durationSec) {
+    const hashes = new Set(asked2.map((q) => q.hash.toLowerCase()));
     const byId = /* @__PURE__ */ new Map();
     for (const s of found) if (!s.deleted && !byId.has(s.id)) byId.set(s.id, s);
     const candidates = [...byId.values()].map((scene) => {
@@ -16979,12 +16980,12 @@ Answer with the JSON object only.` }
   }
   async function lookUpFingerprints(source, files2) {
     const verdicts = files2.map(() => null);
-    const asked = files2.map((f) => fingerprintQuery(f.fingerprints));
-    const sent = files2.map((_, i) => i).filter((i) => asked[i].length > 0);
+    const asked2 = files2.map((f) => fingerprintQuery(f.fingerprints));
+    const sent = files2.map((_, i) => i).filter((i) => asked2[i].length > 0);
     if (sent.length === 0) return verdicts;
-    const answers = await source.scenesByHashes(sent.map((i) => asked[i]));
+    const answers = await source.scenesByHashes(sent.map((i) => asked2[i]));
     sent.forEach((i, k) => {
-      verdicts[i] = decideByFingerprint(answers[k] ?? [], asked[i], files2[i].durationSec);
+      verdicts[i] = decideByFingerprint(answers[k] ?? [], asked2[i], files2[i].durationSec);
     });
     return verdicts;
   }
@@ -16999,10 +17000,10 @@ Answer with the JSON object only.` }
     return lookUpOnThePornDB(sources, file, kv);
   }
   async function lookUpOnThePornDB(sources, file, kv) {
-    const asked = thePornDBQuery(file.fingerprints);
-    if (!sources.theporndb || asked.length === 0) return null;
-    const [found] = await sources.theporndb.scenesByHashes([asked]);
-    const verdict = decideByFingerprint(found ?? [], asked, file.durationSec);
+    const asked2 = thePornDBQuery(file.fingerprints);
+    if (!sources.theporndb || asked2.length === 0) return null;
+    const [found] = await sources.theporndb.scenesByHashes([asked2]);
+    const verdict = decideByFingerprint(found ?? [], asked2, file.durationSec);
     const hit = sceneOf(verdict);
     const twin = hit ? (await mergedInto(kv, [hit.id])).get(hit.id.toLowerCase()) : void 0;
     if (twin === void 0) return verdict;
@@ -17355,9 +17356,29 @@ Answer with the JSON object only.` }
   init_key();
   init_merged();
   init_source2();
+
+  // src/theporndb/turns.ts
+  var turnKey = (who) => `theporndb/turn/${who}`;
+  var TURN_WAIT_MS = 1e4;
+  async function takeTurn(host, who, now) {
+    await host.kv.put(turnKey(who), String(now + STEP_STALE_MS));
+    const other = Number(await host.kv.get(turnKey(who === "sync" ? "merge" : "sync")) ?? 0);
+    if (other > now) {
+      await host.kv.delete(turnKey(who));
+      return false;
+    }
+    return true;
+  }
+  async function endTurn(host, who) {
+    await Promise.resolve(host.kv.delete(turnKey(who))).catch(() => void 0);
+  }
+
+  // src/theporndb/merge.ts
   var DAY_MS3 = 864e5;
   var PASS_KEY = "theporndb/merge/pass";
   var LOG_KEY = "theporndb/merge/log";
+  var FIRST_KEY = "theporndb/merge/first";
+  var CANDIDATE_PREFIX = "theporndb/merge/candidate/";
   var logKey = (k) => `${LOG_KEY}/${k}`;
   var viewerKey = (viewer) => `theporndb/merge/viewer/${viewer}`;
   var TWIN_KEYS = 64;
@@ -17368,7 +17389,10 @@ Answer with the JSON object only.` }
   var READS_A_STEP = 50;
   var MERGES_A_STEP = 5;
   var emptyLog = () => ({ v: 1, first: 0, next: 0, newest: {} });
-  var readLog = async (kv) => await readJSON(kv, LOG_KEY, (v) => v?.v === 1 && typeof v.next === "number") ?? emptyLog();
+  async function readLog(kv) {
+    const [log, first] = await Promise.all([readJSON(kv, LOG_KEY, (v) => v?.v === 1 && typeof v.next === "number"), kv.get(FIRST_KEY)]);
+    return { ...log ?? emptyLog(), first: Number(first ?? 0) || 0 };
+  }
   var readLogKey = async (kv, k) => await readJSON(kv, logKey(k), Array.isArray) ?? [];
   var readPass = async (host) => readJSON(host.kv, PASS_KEY, (v) => v?.v === 1 && typeof v.phase === "string");
   var readTwins = async (kv, k) => await readJSON(kv, twinKey(k), (v) => typeof v === "object" && !Array.isArray(v)) ?? {};
@@ -17394,7 +17418,8 @@ Answer with the JSON object only.` }
     const k = Math.floor(log.next / LOG_KEY_HOLDS);
     const held2 = log.next % LOG_KEY_HOLDS === 0 ? [] : await readLogKey(kv, k);
     await putMakingRoom(kv, logKey(k), JSON.stringify([...held2, merge]));
-    await putMakingRoom(kv, LOG_KEY, JSON.stringify({ ...log, next: log.next + 1, newest: { ...log.newest, [k]: merge.at } }));
+    const { first: _expiry, ...mine } = log;
+    await putMakingRoom(kv, LOG_KEY, JSON.stringify({ ...mine, next: log.next + 1, newest: { ...log.newest, [k]: merge.at } }));
   }
   async function mergedThePornDBHidden(kv) {
     const log = await readLog(kv);
@@ -17402,7 +17427,9 @@ Answer with the JSON object only.` }
   }
   function strictTwin(scene, matches) {
     const twins2 = [...new Map((matches ?? []).map((t) => [t.id, t])).values()];
-    return twins2.length === 1 && sameTitle(scene.title, twins2[0].title) ? twins2[0] : null;
+    const twin = twins2.length === 1 ? twins2[0] : null;
+    if (!twin || scene.performers.length === 0 || twin.performers.length === 0) return null;
+    return sameTitle(scene.title, twin.title) ? twin : null;
   }
   async function propose(kv, from, to) {
     const k = twinKeyOf(to);
@@ -17450,18 +17477,14 @@ Answer with the JSON object only.` }
     await kindsOf(host).upsert(KIND, [hiddenFromLists(held2)]);
     await markHidden(host.kv, held2.id);
   }
-  async function mergeIfStrictTwin(host, scene, now) {
-    if ((await mergedInto(host.kv, [scene.id])).has(scene.id)) {
-      const held2 = await keptThePornDBItem(host, scene.id);
-      if (held2) await hideMerged(host, held2);
-      return true;
-    }
+  async function noteStrictTwin(host, scene, now) {
+    if ((await mergedInto(host.kv, [scene.id])).has(scene.id)) return true;
     const twin = strictTwin(scene, (await stashDbHolds(host, [scene], now)).matches.get(scene.id));
-    if (!twin) return false;
-    const proposed = await propose(host.kv, scene.id, twin.id);
-    if (proposed.length !== 1 || !(await readPass(host))?.done) return false;
-    return mergeIntoStashDB(host, scene.id, twin, now);
+    if (twin) await host.kv.put(`${CANDIDATE_PREFIX}${scene.id}`, twin.id);
+    return false;
   }
+  var asked = (call) => Promise.resolve().then(call).catch(() => null);
+  var tried = (call) => Promise.resolve().then(call).then(() => true, () => false);
   async function moveFor(host, viewer, merges, withEtherStores) {
     const kinds = host.kinds;
     const ether = withEtherStores ? etherStateOf(host) : void 0;
@@ -17474,43 +17497,43 @@ Answer with the JSON object only.` }
       }
     }
     const state = new ViewerState(host.kv, viewer);
-    const records = await state.records(merges.flatMap((m) => [m.from, m.to]));
-    const changed = /* @__PURE__ */ new Map();
-    const rate2 = [];
+    const records = await state.records(merges.map((m) => m.from));
+    const changes = /* @__PURE__ */ new Map();
+    const rate2 = /* @__PURE__ */ new Map();
     for (const m of merges) {
-      const before = records[m.to] ?? {};
-      if (before.mergedFrom?.includes(m.from)) continue;
       const { mergedFrom: _none, ...moved2 } = withEther(records[m.from] ?? {}, shared.get(m.from));
       if (Object.keys(moved2).length === 0) continue;
-      const kept2 = withEther(before, changed.has(m.to) ? void 0 : shared.get(m.to));
-      const next = { ...mergeWatched(kept2, moved2), mergedFrom: [...before.mergedFrom ?? [], m.from] };
-      if (ether && kept2.rating === void 0 && next.rating !== void 0) rate2.push([m.to, next.rating / 10]);
-      records[m.to] = next;
-      records[m.from] = {};
-      changed.set(m.to, next);
-      changed.set(m.from, {});
+      const first = !changes.has(m.to);
+      const earlier = changes.get(m.to) ?? ((w) => w);
+      changes.set(m.to, (w) => {
+        const before = earlier(w);
+        if (before.mergedFrom?.includes(m.from)) return before;
+        const kept2 = withEther(before, first ? shared.get(m.to) : void 0);
+        const next = { ...mergeWatched(kept2, moved2), mergedFrom: [...before.mergedFrom ?? [], m.from] };
+        if (ether && kept2.rating === void 0 && next.rating !== void 0) rate2.set(m.to, next.rating / 10);
+        return next;
+      });
     }
-    await state.replace(changed);
+    await state.amend(changes);
     for (const m of merges) await moveVersion(host.kv, viewer, m.from, m.to);
     if (!ether || !kinds) return true;
     for (const [id, rating] of rate2) await ether.rate(id, rating).catch(() => void 0);
     const starred = merges.filter((m) => shared.get(m.from)?.favorite);
     if (starred.length > 0 && kinds.favorite) {
-      await Promise.resolve(kinds.favorite(KIND, [...new Set(starred.map((m) => m.to))], true)).catch(() => void 0);
-      await Promise.resolve(kinds.favorite(KIND, starred.map((m) => m.from), false)).catch(() => void 0);
+      if (await tried(() => kinds.favorite(KIND, [...new Set(starred.map((m) => m.to))], true))) await tried(() => kinds.favorite(KIND, starred.map((m) => m.from), false));
     }
     if (kinds.playlists && kinds.playlist && kinds.playlistUpdate) {
       const into = new Map(merges.map((m) => [m.from, m.to]));
-      const lists = await Promise.resolve(kinds.playlists(KIND)).catch(() => []);
+      const lists = await asked(() => kinds.playlists(KIND));
+      if (!lists) return false;
       for (const listed2 of lists) {
         if (listed2.smart || !(listed2.items ?? []).some((id) => into.has(id))) continue;
-        const list = await Promise.resolve(kinds.playlist(KIND, listed2.id)).catch(() => null);
-        const items = list?.items ?? [];
-        const indexes = list?.indexes ?? [];
-        const at = items.flatMap((id, i) => into.has(id) && indexes[i] !== void 0 ? [i] : []);
-        if (!list || at.length === 0) continue;
-        const add3 = [...new Set(at.map((i) => into.get(items[i])))].filter((id) => !items.includes(id));
-        await Promise.resolve(kinds.playlistUpdate(KIND, list.id, { remove: at.map((i) => indexes[i]), add: add3 })).catch(() => void 0);
+        const list = await asked(() => kinds.playlist(KIND, listed2.id));
+        if (!list) return false;
+        const items = list.items ?? [];
+        const add3 = [...new Set(items.flatMap((id) => into.has(id) ? [into.get(id)] : []))].filter((id) => !items.includes(id));
+        if (add3.length === 0) continue;
+        if (!await tried(() => kinds.playlistUpdate(KIND, list.id, { add: add3 }))) return false;
       }
     }
     return true;
@@ -17553,10 +17576,8 @@ Answer with the JSON object only.` }
       await moveFor(host, viewer, merges.slice(at - log.first), false);
       await putMakingRoom(host.kv, viewerKey(viewer), String(end));
     }
-    const whole3 = end === (k + 1) * LOG_KEY_HOLDS;
-    if (whole3) await host.kv.delete(logKey(k));
-    const { [String(k)]: _gone, ...newest2 } = log.newest;
-    await putMakingRoom(host.kv, LOG_KEY, JSON.stringify({ ...log, first: end, newest: whole3 ? newest2 : log.newest }));
+    await putMakingRoom(host.kv, FIRST_KEY, String(end));
+    if (end === (k + 1) * LOG_KEY_HOLDS) await host.kv.delete(logKey(k));
     return merges.length;
   }
   async function bothKeysHolding(host) {
@@ -17620,6 +17641,22 @@ Answer with the JSON object only.` }
     else await savePass(host, { ...pass, twins: k, cursor: after2, merged: merged2 });
     return { done: false, progress: `Merging ThePornDB Scenes StashDB holds: ${scenes(merged2)} Merged so far.` };
   }
+  async function noticedStep(host, now, pass, keys) {
+    const noted = (await host.kv.list(CANDIDATE_PREFIX)).slice(0, MERGES_A_STEP);
+    if (noted.length === 0) return { done: true, progress: "Nothing to Merge into StashDB's Scenes." };
+    let merged2 = 0;
+    for (const key of noted) {
+      const from = key.slice(CANDIDATE_PREFIX.length);
+      const to = await host.kv.get(key);
+      if (to && !(await mergedInto(host.kv, [from])).has(from) && (await propose(host.kv, from, to)).length === 1) {
+        const twin = await keys.stashdb.scene(to);
+        if (twin && !twin.deleted && await mergeIntoStashDB(host, from, twin, now)) merged2++;
+      }
+      await host.kv.delete(key);
+    }
+    if (merged2 > 0) await savePass(host, { v: 1, phase: "held", merged: pass.merged + merged2 });
+    return { done: false, progress: `Merging ThePornDB Scenes StashDB holds: ${scenes(merged2)} the sync found Merged.` };
+  }
   async function heldStep(host, pass) {
     const shown = await nextShown(host, pass.cursor);
     if (!("end" in shown) && !("item" in shown)) {
@@ -17631,6 +17668,14 @@ Answer with the JSON object only.` }
     return { done: true, progress: `Merged ${scenes(pass.merged)} into StashDB's.` };
   }
   async function thePornDBMergeStep(host, now) {
+    if (!await takeTurn(host, "merge", now)) return { done: false, progress: "Merging ThePornDB Scenes StashDB holds: waiting for ThePornDB's sync.", continueInMs: TURN_WAIT_MS };
+    try {
+      return await mergeTaskStep(host, now);
+    } finally {
+      await endTurn(host, "merge");
+    }
+  }
+  async function mergeTaskStep(host, now) {
     const log = await readLog(host.kv);
     const due = expiryAt(log);
     if (due !== null && due <= now) {
@@ -17639,8 +17684,9 @@ Answer with the JSON object only.` }
     }
     const keys = await bothKeysHolding(host);
     const pass = await readPass(host) ?? { v: 1, phase: "propose", merged: 0 };
-    if (!keys || pass.done) return { done: true, progress: "Nothing to Merge into StashDB's Scenes." };
+    if (!keys) return { done: true, progress: "Nothing to Merge into StashDB's Scenes." };
     try {
+      if (pass.done) return await noticedStep(host, now, pass, keys);
       if (pass.phase === "propose") return await proposeStep(host, now, pass, keys);
       if (pass.phase === "merge") return await mergeStep(host, now, pass, keys);
       return await heldStep(host, pass);
@@ -17662,7 +17708,8 @@ Answer with the JSON object only.` }
       return null;
     }
     if (!await bothKeysHolding(host)) return null;
-    return (await readPass(host))?.done ? null : UPKEEP;
+    if (!(await readPass(host))?.done) return UPKEEP;
+    return (await host.kv.list(CANDIDATE_PREFIX)).length > 0 ? UPKEEP : null;
   }
   var thePornDBMergeTask = {
     id: "theporndb-merge",
@@ -18733,11 +18780,11 @@ Answer with the JSON object only.` }
           break;
         }
         const files2 = await relookFiles(store, ids);
-        const asked = files2.map(([, r]) => ({ fingerprints: r.fingerprints ?? {}, durationSec: r.probe?.durationSec ?? 0 }));
+        const asked2 = files2.map(([, r]) => ({ fingerprints: r.fingerprints ?? {}, durationSec: r.probe?.durationSec ?? 0 }));
         let verdicts = files2.map(() => null);
         if (source) {
           try {
-            verdicts = await lookUpFingerprints(source, asked);
+            verdicts = await lookUpFingerprints(source, asked2);
           } catch {
             delete run.relook;
             delete run.relookOnThePornDB;
@@ -18747,7 +18794,7 @@ Answer with the JSON object only.` }
         for (let i = 0; i < files2.length; i++) {
           const scene = sceneOf(verdicts[i]);
           if (scene) await fold2(files2[i][0], scene);
-          else if (!verdicts[i] && sources.theporndb && thePornDBQuery(asked[i].fingerprints).length > 0) (run.relookOnThePornDB ??= []).push(files2[i][0]);
+          else if (!verdicts[i] && sources.theporndb && thePornDBQuery(asked2[i].fingerprints).length > 0) (run.relookOnThePornDB ??= []).push(files2[i][0]);
         }
         run.relook = run.relook.slice(ids.length);
       }
@@ -19427,8 +19474,8 @@ Answer with the JSON object only.` }
     for (const key of keys) {
       try {
         const raw = await host.kv.get(key);
-        const asked = raw ? JSON.parse(raw) : null;
-        if (asked && asked.item?.id === key.slice(ASKED_PREFIX.length)) out.push(asked);
+        const asked2 = raw ? JSON.parse(raw) : null;
+        if (asked2 && asked2.item?.id === key.slice(ASKED_PREFIX.length)) out.push(asked2);
         else await host.kv.delete(key);
       } catch {
       }
@@ -19524,20 +19571,20 @@ Answer with the JSON object only.` }
     const due = dueRetries(state, now).map((r) => r.id).filter((id2) => !left.includes(id2));
     const retryOf = (id2) => (state.retries ?? []).find((r) => r.id === id2);
     let inHand = state.current && (state.current.asked || left.includes(state.current.id) || retryOf(state.current.id)) ? state.current.id : void 0;
-    const asked = inHand === void 0 || !state.current?.asked ? (await askedScenes(host))[0] : void 0;
-    if (asked) {
+    const asked2 = inHand === void 0 || !state.current?.asked ? (await askedScenes(host))[0] : void 0;
+    if (asked2) {
       if (inHand !== void 0 && state.current) {
         state.aside = { ...state.current, asideAt: now };
         inHand = void 0;
       }
-      await kv.put(ITEM_PREFIX + asked.item.id, JSON.stringify({ queuedAt: asked.askedAt, item: asked.item }));
+      await kv.put(ITEM_PREFIX + asked2.item.id, JSON.stringify({ queuedAt: asked2.askedAt, item: asked2.item }));
     }
     const save = async () => {
       await kv.put(STATE_KEY, JSON.stringify(state));
-      if (asked) await kv.delete(ASKED_PREFIX + asked.item.id);
+      if (asked2) await kv.delete(ASKED_PREFIX + asked2.item.id);
     };
-    const id = inHand ?? asked?.item.id ?? left[0] ?? due[0];
-    const isAsked = asked !== void 0 || inHand !== void 0 && state.current?.asked === true;
+    const id = inHand ?? asked2?.item.id ?? left[0] ?? due[0];
+    const isAsked = asked2 !== void 0 || inHand !== void 0 && state.current?.asked === true;
     const reply = (r) => ({ ...r, progress: clipBytes(r.progress) });
     const end = (sentence, detail) => endJobRun(given, LOG_NAME2, sentence, detail);
     if (id === void 0) {
@@ -19922,9 +19969,9 @@ Answer with the JSON object only.` }
     }
     const unasked = m.fresh ? debridTorrent(pack.release) : descriptorOnly(pack.release);
     if (unasked && m.at === 0 && m.chunk === 0 && !pass.notCached?.[m.key]) {
-      const asked = { ...pack.release };
-      const answered = asked.infoHash ? await markCached(job, [asked]) : await checkDescriptors(job, [asked], 1) > 0 && asked.cached !== void 0;
-      if (!answered || !playsNow(asked)) pass.notCached = { ...pass.notCached, [m.key]: asked.downloadRefused ? "refused" : "uncached" };
+      const asked2 = { ...pack.release };
+      const answered = asked2.infoHash ? await markCached(job, [asked2]) : await checkDescriptors(job, [asked2], 1) > 0 && asked2.cached !== void 0;
+      if (!answered || !playsNow(asked2)) pass.notCached = { ...pass.notCached, [m.key]: asked2.downloadRefused ? "refused" : "uncached" };
     }
     if (m.fresh && pass.notCached?.[m.key] === "refused") {
       delete pass.matching;
@@ -20092,16 +20139,16 @@ Answer with the JSON object only.` }
     const torrents = [...records.values()].flatMap((r) => r.releases.filter((c) => c.infoHash));
     const described = [...records.values()].flatMap((r) => r.releases.filter(descriptorOnly));
     const before = new Map([...torrents, ...described].map((c) => [c, c.cached === true]));
-    const asked = torrents.length === 0 || await refreshCached(host, torrents);
+    const asked2 = torrents.length === 0 || await refreshCached(host, torrents);
     await checkDescriptors(host, described, RECHECK_DESCRIPTORS);
-    if (asked) {
+    if (asked2) {
       const stamped = /* @__PURE__ */ new Map();
       for (const [id, r] of records) {
         const changed = r.releases.filter((c) => debridTorrent(c) && before.get(c) !== (c.cached === true));
         counts2.dropped += changed.filter((c) => !c.cached).length;
-        const asked2 = changed.length > 0 ? { releases: rank(r.releases), cacheCheckedAt: now } : {};
-        stamped.set(id, (latest) => ({ ...latest, ...asked2, recheckedAt: now }));
-        records.set(id, { ...r, ...asked2, recheckedAt: now });
+        const asked3 = changed.length > 0 ? { releases: rank(r.releases), cacheCheckedAt: now } : {};
+        stamped.set(id, (latest) => ({ ...latest, ...asked3, recheckedAt: now }));
+        records.set(id, { ...r, ...asked3, recheckedAt: now });
       }
       await store.updateMany(stamped);
     }
@@ -20415,7 +20462,7 @@ Answer with the JSON object only.` }
     if (next !== void 0) {
       if (run.stream === "scenes" || run.stream === "jav" || run.stream === "movies") {
         const scene = await thePornDBSceneIn(tpdb, run.stream, next);
-        if (scene && await mergeIfStrictTwin(host, scene, now)) return { ...run, pending: rest };
+        if (scene && await noteStrictTwin(host, scene, now)) return { ...run, pending: rest };
         const kept3 = scene ? await keepThePornDBScenes(host, [scene], now) : { written: [] };
         return { ...run, pending: rest, refreshed: run.refreshed + kept3.written.length };
       }
@@ -20449,6 +20496,14 @@ Answer with the JSON object only.` }
     return wanted2.length > 0 ? { ...run, stream: "wanted", more: false, pending: [], wanted: wanted2 } : null;
   }
   async function thePornDBSyncStep(host, now) {
+    if (!await takeTurn(host, "sync", now)) return { done: false, progress: "Syncing ThePornDB: waiting for ThePornDB Scenes into StashDB.", continueInMs: TURN_WAIT_MS };
+    try {
+      return await syncStep(host, now);
+    } finally {
+      await endTurn(host, "sync");
+    }
+  }
+  async function syncStep(host, now) {
     const key = await syncKey(host);
     const state = await readThePornDBSync(host);
     if (!key) return { done: true, progress: "ThePornDB is not synced: nothing to sync, or no token, or its card is off." };
@@ -20906,7 +20961,7 @@ ${phrase}`);
       const learned2 = turn.learned + learnedNow;
       return waiting3 > 0 && calls < MAX_CALLS_PER_RUN ? { progress, continueInMs: PACE_MS * Math.max(1, reply.calls), continuation: { ...turn, calls, learned: learned2 } } : endJobRun(host, LOG_NAME4, countsSentence([[learned2, `${plural(learned2, "new search word", "new search words")} learned`]]), progress);
     };
-    const asked = new Set(batch.map((m) => m.q));
+    const asked2 = new Set(batch.map((m) => m.q));
     if (!reply.ok) {
       store.last = { at: now, asked: batch.length, learned: 0, failure: reply.failure, message: failureText(reply.failure), detail: reply.message?.slice(0, 300) };
       if (reply.failure === "rate_limited" && turn.rateWaits < 1) {
@@ -20917,7 +20972,7 @@ ${phrase}`);
         await writeMisses(host.kv, store, now);
         return { done: true, failed: true, progress: `Not learning now: ${failureText(reply.failure)}` };
       }
-      for (const m of store.misses) if (asked.has(m.q)) m.tries = (m.tries ?? 0) + 1;
+      for (const m of store.misses) if (asked2.has(m.q)) m.tries = (m.tries ?? 0) + 1;
       store.misses = store.misses.filter((m) => (m.tries ?? 0) < MAX_TRIES);
       await writeMisses(host.kv, store, now);
       return keepGoing(`The model gave no usable answer (${reply.failure}${reply.retried ? ", asked twice" : ""}); ${store.misses.length} searches wait.`, store.misses.length);
@@ -20944,11 +20999,11 @@ ${phrase}`);
       }
     }
     const learned = await addLearned(kv, fresh3, now);
-    const asked = new Set(batch.map((m) => m.q));
+    const asked2 = new Set(batch.map((m) => m.q));
     const done = new Set(batch.filter((m) => m.left.every((w) => answered.get(m.q)?.has(w))).map((m) => m.q));
     const left = await readMisses(kv);
     if (countTries) {
-      for (const m of left.misses) if (asked.has(m.q) && !done.has(m.q)) m.tries = (m.tries ?? 0) + 1;
+      for (const m of left.misses) if (asked2.has(m.q) && !done.has(m.q)) m.tries = (m.tries ?? 0) + 1;
     }
     left.misses = left.misses.filter((m) => !done.has(m.q) && (m.tries ?? 0) < MAX_TRIES);
     const already = new Set(left.unknown.map((u) => u.w));
@@ -22601,11 +22656,23 @@ ${phrase}`);
     return result;
   }
   async function toMergedTwins(host, vars) {
-    const input = vars.input && typeof vars.input === "object" ? vars.input : null;
-    const out = { ...vars };
-    if (typeof vars.id === "string") out.id = await redirected(host.kv, vars.id);
-    if (input && typeof input.id === "string") out.input = { ...input, id: await redirected(host.kv, input.id) };
-    return out;
+    const found = [];
+    const collect3 = (v) => {
+      if (typeof v === "string") {
+        if (v.toLowerCase().startsWith(THEPORNDB_PREFIX)) found.push(v);
+      } else if (Array.isArray(v)) v.forEach(collect3);
+      else if (v && typeof v === "object") Object.values(v).forEach(collect3);
+    };
+    collect3(vars);
+    const into = found.length > 0 ? await mergedInto(host.kv, found) : /* @__PURE__ */ new Map();
+    if (into.size === 0) return vars;
+    const swap = (v) => {
+      if (typeof v === "string") return into.get(v.toLowerCase()) ?? v;
+      if (Array.isArray(v)) return v.map(swap);
+      if (v && typeof v === "object") return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, swap(x)]));
+      return v;
+    };
+    return swap(vars);
   }
   async function answerData(host, request, options) {
     const op = operationOf(request);
@@ -23186,9 +23253,9 @@ ${phrase}`);
   });
   function pageOf3(query, param, total) {
     const raw = query[param];
-    const asked = Math.trunc(Number(Array.isArray(raw) ? raw[0] : raw));
+    const asked2 = Math.trunc(Number(Array.isArray(raw) ? raw[0] : raw));
     const last = Math.max(1, Math.ceil(total / TABLE_PAGE_ROWS));
-    return Number.isFinite(asked) && asked >= 1 ? Math.min(asked, last) : 1;
+    return Number.isFinite(asked2) && asked2 >= 1 ? Math.min(asked2, last) : 1;
   }
   var ABOUT = ["$t:localAboutWhat", "$t:localAboutRead", "$t:localAboutPlay", "$t:localAboutWhere"];
   var ABOUT_MISSING = "$t:localAboutMissing";
@@ -23770,7 +23837,7 @@ ${phrase}`);
   }
   async function diagnosticsPage(host, now = Date.now()) {
     const kv = host.kv;
-    const [state, meta, prewarm, minute, tried, playback, usage, keys, feed, learned, misses, packChecks, performers] = await Promise.all([
+    const [state, meta, prewarm, minute, tried2, playback, usage, keys, feed, learned, misses, packChecks, performers] = await Promise.all([
       readState(host).catch(() => null),
       readMeta(kv).catch(() => null),
       readPrewarmState(kv),
@@ -23807,7 +23874,7 @@ ${phrase}`);
     const calls = Object.entries(minute.byCaller).sort((a, b) => b[1] - a[1]);
     const totalCalls = calls.reduce((sum, [, c]) => sum + c, 0);
     const hold = minute.holdUntil;
-    const triedLately = tried ? Object.values(tried).filter((at) => typeof at === "number" && now - at < TRIED_TTL_MS).length : 0;
+    const triedLately = tried2 ? Object.values(tried2).filter((at) => typeof at === "number" && now - at < TRIED_TTL_MS).length : 0;
     const modelTable = [
       row("calls", "Calls in the last minute", totalCalls ? `${n(totalCalls)}: ${calls.map(([who, c]) => `${CALLERS[who] ?? who} ${n(c)}`).join(", ")}` : "None")
     ];
@@ -24062,16 +24129,16 @@ ${phrase}`);
     const files2 = packFiles(c, packs);
     const list = shortlist(c.scene, files2);
     const started = clock();
-    let asked;
+    let asked2;
     try {
-      asked = await askTiebreak(host.ai, c.scene, list, { mayRetry });
+      asked2 = await askTiebreak(host.ai, c.scene, list, { mayRetry });
     } catch (caught) {
       const failed = aiErrorCode(caught);
       return { id: c.id, category: c.category, ms: clock() - started, failed, raw: "abstained", final: "abstained" };
     }
     const ms = clock() - started;
-    const { answer: answer4 } = asked;
-    const retried = asked.retried ? { retried: true } : {};
+    const { answer: answer4 } = asked2;
+    const retried = asked2.retried ? { retried: true } : {};
     if (!answer4) return { id: c.id, category: c.category, ms, failed: "unreadable", ...retried, raw: "abstained", final: "abstained" };
     const file = answer4.file >= 0 ? list[answer4.file] : null;
     const base2 = { id: c.id, category: c.category, ms, ...retried, pick: file ? file.index : -1, confidence: answer4.confidence, reason: answer4.reason };
@@ -24151,29 +24218,29 @@ ${phrase}`);
     const done = new Set(state.results.map((r) => r.id));
     const todo = set.cases.filter((c) => !done.has(c.id));
     const started = clock();
-    let asked = 0;
+    let asked2 = 0;
     let stopped2 = "";
     for (const c of todo) {
       const now = clock();
       state.calls = state.calls.filter((t) => now - t < 6e4);
-      if (asked >= AI_CALLS_PER_STEP) break;
+      if (asked2 >= AI_CALLS_PER_STEP) break;
       if (now - started >= AI_STEP_BUDGET_MS) break;
       if (state.calls.length >= AI_CALLS_PER_MINUTE) {
         stopped2 = `The minute's ${AI_CALLS_PER_MINUTE} model calls are used; call again in ${Math.ceil((6e4 - (now - state.calls[0])) / 1e3)} s.`;
         break;
       }
       state.calls.push(now);
-      asked++;
+      asked2++;
       let deferred = false;
       const mayRetry = () => {
         const at = clock();
         state.calls = state.calls.filter((t) => at - t < 6e4);
-        if (state.calls.length >= AI_CALLS_PER_MINUTE || asked >= AI_CALLS_PER_STEP) {
+        if (state.calls.length >= AI_CALLS_PER_MINUTE || asked2 >= AI_CALLS_PER_STEP) {
           deferred = true;
           return false;
         }
         state.calls.push(at);
-        asked++;
+        asked2++;
         return true;
       };
       const result = await runCase(host, c, set.packs, clock, mayRetry);
@@ -24193,7 +24260,7 @@ ${phrase}`);
       await host.kv.put(AI_EVAL_STATE_KEY, JSON.stringify(state));
     }
     await host.kv.put(AI_EVAL_STATE_KEY, JSON.stringify(state));
-    await new ModelLedger(host.kv).record(clock(), AI_EVAL_CALLER, asked);
+    await new ModelLedger(host.kv).record(clock(), AI_EVAL_CALLER, asked2);
     const total = set.cases.length;
     if (state.results.length < total) {
       return {
@@ -24203,7 +24270,7 @@ ${phrase}`);
           finished: false,
           done: state.results.length,
           total,
-          message: `${state.results.length} of ${total} cases asked (${asked} model calls this time). ${stopped2 || "Call again to go on."}`.trim()
+          message: `${state.results.length} of ${total} cases asked (${asked2} model calls this time). ${stopped2 || "Call again to go on."}`.trim()
         }
       };
     }

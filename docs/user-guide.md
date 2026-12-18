@@ -198,14 +198,16 @@ StashDB cannot be asked and it has never been read, ThePornDB Scenes wait in Bac
 A StashDB key saved on an install that already holds ThePornDB Scenes has each of them fetched
 again and looked for on StashDB, in Background work ("ThePornDB Scenes into StashDB", a ThePornDB
 request each, so hours for a large Catalogue). One that is surely a StashDB Scene (exactly one
-StashDB Scene of the same Studio on the same day with a Performer in common, with the same title,
+StashDB Scene of the same Studio on the same day, both naming Performers with one in common, with the same title,
 and no other ThePornDB Scene for it) is **Merged** into it: its Local files and Releases become the
 StashDB Scene's, and each Viewer's plays, resume point, O-count, rating, chosen version, Ether
 favourite and playlist entries follow on their next StashFlow request (a playlist gets the StashDB
-Scene at its end). The ThePornDB Scene leaves every list for good, and anything that still names
-it (an old link, Ether's own apps) reaches the StashDB Scene. Anything less sure is left as it is:
+Scene at its end; its ThePornDB entry stays where it was and plays the StashDB Scene). The
+ThePornDB Scene leaves every list for good, and an old link or a Play of it reaches the StashDB
+Scene. A favourite, rating or playlist entry given to it in Ether's own apps after its Viewer's
+history moved stays on it. Anything less sure is left as it is:
 a Scene shown twice is better than two Scenes made one, which cannot be undone. The hourly sync
-Merges a ThePornDB Scene it fetches again that StashDB has come to hold. The add-on's Performer,
+notes a ThePornDB Scene it fetches again that StashDB has come to hold, and the task Merges it. The add-on's Performer,
 Studio and Tag Favourites are not moved by this.
 
 Kept ThePornDB Scenes are synced every hour: those ThePornDB changed are fetched again (and a
