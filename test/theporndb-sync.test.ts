@@ -181,6 +181,36 @@ describe("ThePornDB's sync", () => {
     assert.match(row?.value ?? "", /turned off/);
   }));
 
+  // #40: a failed ThePornDB sync needs the Owner, as a failed StashDB one does; a removed token does not.
+  it("puts a failed sync in Needs attention, health and Test, and drops it once the token is removed", withClock(async () => {
+    const w = install();
+    await keepOne(w);
+    w.tpdb.down = "ThePornDB: no answer";
+    mock.timers.setTime(Date.now() + HOUR);
+    const failedAt = Date.now();
+    await backgroundWork(w);
+
+    const page = await statusRows(w);
+    const reason = page.data.attention.find((r) => r.key === "theporndb-sync-failed");
+    assert.equal(reason?.label, "ThePornDB sync failed");
+    assert.equal(reason?.tone, "negative");
+    assert.match(reason?.value ?? "", /^The last ThePornDB sync failed \(2026-12-18T1\d:\d\d:\d\d\.\d{3}Z\): .*ThePornDB: no answer.*\. It is tried again within the hour\.$/);
+    assert.ok(Date.parse(/\((.+?)\)/.exec(reason!.value)![1]!) >= failedAt);
+    const health = JSON.parse((await handle({ method: "GET", path: "/ether/health" }, w.h)).body as string) as { status: string; reason: string };
+    assert.equal(health.status, "attention");
+    assert.ok(health.reason.includes(reason!.value), health.reason);
+    const test = (await handle({ method: "POST", path: "/ether/test" }, w.h)).body as unknown as { ok: boolean; message: string };
+    const verdict = typeof test === "string" ? (JSON.parse(test) as { ok: boolean; message: string }) : test;
+    assert.equal(verdict.ok, false);
+    assert.ok(verdict.message.includes("The last ThePornDB sync failed"), verdict.message);
+
+    // The token removed: its own row on the Catalogue panel says so; no failure is left to fix.
+    w.h.secrets.delete(THEPORNDB_KEY_SECRET);
+    const after = await statusRows(w);
+    assert.equal(after.data.attention.find((r) => r.key === "theporndb-sync-failed"), undefined);
+    assert.ok(!JSON.parse((await handle({ method: "GET", path: "/ether/health" }, w.h)).body as string).reason.includes("ThePornDB sync failed"));
+  }));
+
   it("names a held Performer again when ThePornDB renames them", withClock(async () => {
     const w = install();
     await keepOne(w);

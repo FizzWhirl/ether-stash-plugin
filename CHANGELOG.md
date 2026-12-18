@@ -7,6 +7,13 @@ Ether it needs when that changes.
 
 ## [Unreleased]
 
+- **ThePornDB sync failures need attention:** a ThePornDB sync that failed is under Needs attention
+  ("ThePornDB sync failed") and in Ether's health, as a failed StashDB sync is; Test is then not ok.
+  Removing the token is not a failure.
+- **"Catalogue sync" is now "StashDB sync"** under Background work and in its lines; its schedule
+  and last run carry over.
+- **Test on a ThePornDB-only install** names the left-out Tags and Studios ThePornDB does not know
+  (about 4 names asked at most).
 - **A ThePornDB API token** can be saved on ThePornDB's new card on Ether's Integrations page,
   beside StashDB's key; Test connection there, and the add-on's Test button, say whether ThePornDB
   accepted it. New permissions: `api.theporndb.net`,

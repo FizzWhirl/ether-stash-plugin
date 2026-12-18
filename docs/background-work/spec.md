@@ -293,7 +293,7 @@ and the Status page shows no job's last run except the catalogue sync's.
   `jobCatalogue`, and the Status page's `status/sync-schedule` note. The manifest has the one
   schedule. A catalogue job running when the build is installed ends at its next call (the route
   is gone); the task carries its run on from `catalogue/state`.
-- *As built (ticket 04), the catalogue's task* (`catalogue`, "Catalogue sync", period 60 min,
+- *As built (ticket 04), the catalogue's task* (`catalogue`, "Catalogue sync", "StashDB sync" since #40, period 60 min,
   `catalogue/work-task.ts`): `catalogueWanted` answers "sync" (level 1: due, owed, or a sync's run
   under way), "first" (level 1, from issue #76: no build has finished yet) or "rebuild" (level 3: a walk of every Scene for an older item
   shape, What to import changed, the import limit raised or the Scene counts missing). A sync owed

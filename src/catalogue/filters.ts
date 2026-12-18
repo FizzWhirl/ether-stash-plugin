@@ -231,23 +231,25 @@ export function inScope(scene: StashScene, f: CatalogueFilters): boolean {
 const THEPORNDB_NAMES_ASKED = 4;
 
 /**
- * The Tag and Studio names left out that StashDB does not know, for the Test button: an unknown one
- * leaves nothing out. With a ThePornDB token too, the pickers offer ThePornDB's names as well, so a
- * name StashDB lacks is asked of ThePornDB (its exact name, at once, `getNow`) and named only when
- * ThePornDB lacks it too; one ThePornDB could not be asked about is not named. Null when every name
- * is known, or none is set, or StashDB has no key.
+ * The Tag and Studio names left out that the install's Catalogue sources do not know, for the Test
+ * button: an unknown one leaves nothing out. Each is asked of StashDB, with its key; a name it lacks,
+ * or every name on a ThePornDB-only install, is asked of ThePornDB when a token is saved (its exact
+ * name, at once, `getNow`, at most `THEPORNDB_NAMES_ASKED` of them) and named only when ThePornDB
+ * lacks it too; one ThePornDB could not be asked about is not named. Null when every name is known,
+ * or none is set, or neither source has a key.
  */
 export async function scopeNamesNote(host: Host, given?: StashDB): Promise<string | null> {
   const f = await readFilters(host);
   if (!f.noTags?.length && !f.noStudios?.length) return null;
   const key = given ? null : await readApiKey(host);
   const db = given ?? (key ? stashdbFor(host, key) : null);
-  if (!db) return null;
-  const missing = async (list: string[] | undefined, find: (n: string[]) => Promise<({ name: string } | null)[]>) =>
-    list?.length ? (await find(list)).flatMap((x, i) => (x ? [] : [list[i]!])) : [];
-  let tags = await missing(f.noTags, (n) => db.tagsNamed(n));
-  let studios = await missing(f.noStudios, (n) => db.studiosNamed(n));
+  // Without StashDB, every name is left for ThePornDB to say.
+  const missing = async (list: string[] | undefined, find: ((n: string[]) => Promise<({ name: string } | null)[]>) | null) =>
+    !list?.length ? [] : find ? (await find(list)).flatMap((x, i) => (x ? [] : [list[i]!])) : [...list];
+  let tags = await missing(f.noTags, db ? (n) => db.tagsNamed(n) : null);
+  let studios = await missing(f.noStudios, db ? (n) => db.studiosNamed(n) : null);
   const token = tags.length || studios.length ? await readThePornDBKey(host) : null;
+  if (!db && !token) return null;
   if (token) {
     const tpdb = thePornDBFor(host, token);
     let asked = 0;
@@ -269,7 +271,7 @@ export async function scopeNamesNote(host: Host, given?: StashDB): Promise<strin
     tags = await surelyLacked("/tags", tags);
     studios = await surelyLacked("/sites", studios);
   }
-  const who = token ? "neither StashDB nor ThePornDB knows" : "StashDB does not know";
+  const who = !db ? "ThePornDB does not know" : token ? "neither StashDB nor ThePornDB knows" : "StashDB does not know";
   const out: string[] = [];
   if (tags.length) out.push(`Tags ${who}: ${tags.join(", ")}.`);
   if (studios.length) out.push(`Studios ${who}: ${studios.join(", ")}.`);

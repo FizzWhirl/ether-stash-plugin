@@ -737,7 +737,7 @@ describe("routes", () => {
     assert.equal(await catalogueTask.wanted(host, Date.now()), null, "a saved key alone builds nothing: What to import comes first");
     const asked = await handle({ method: "POST", path: START_PATH }, host);
     assert.equal(typeof asked.body, "object");
-    assert.deepEqual(asked.body, { toast: { text: "Catalogue sync starts within a few minutes", kind: "info" }, refresh: true }, "the build button starts no job: Background work's schedule takes the build");
+    assert.deepEqual(asked.body, { toast: { text: "StashDB sync starts within a few minutes", kind: "info" }, refresh: true }, "the build button starts no job: Background work's schedule takes the build");
     assert.notEqual(await catalogueTask.wanted(host, Date.now()), null, "and the schedule carries on from then");
   });
 
