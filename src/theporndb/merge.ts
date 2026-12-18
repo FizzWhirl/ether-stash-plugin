@@ -32,7 +32,8 @@
 //   record merged alone (`expireOldest`); their Ether state stays on the hidden item.
 //
 // **When.** The task "ThePornDB Scenes into StashDB" runs once after a StashDB key is saved, while a
-// ThePornDB token is too (again after a key is removed and saved): it fetches every held ThePornDB
+// ThePornDB token is too (again after a key is removed and saved, however briefly, once any of
+// ThePornDB's tasks saw it gone, `key-removed.ts` `KEY_GONE_KEY`): it fetches every held ThePornDB
 // Scene again (one paced request each) and proposes its twin, then Merges each StashDB Scene
 // proposed by exactly one, then clears `HELD_KEY` when no ThePornDB Scene is left shown, which stops
 // ThePornDB's sync. ThePornDB's hourly sync notes a held Scene it fetches that now has a strict twin
@@ -76,6 +77,7 @@ import { refused } from "./refusals.ts";
 import { LIST_OF_TYPE, type ThePornDBList } from "./jav-movies.ts";
 import { HELD_KEY, holdsThePornDBScenes, keptThePornDBItem } from "./keep.ts";
 import { readThePornDBKey, thePornDBFor, thePornDBOn } from "./key.ts";
+import { KEY_GONE_KEY } from "./key-removed.ts";
 import { mergedInto, noteMergedInto } from "./merged.ts";
 import { thePornDBSceneIn } from "./source.ts";
 import { endTurn, takeTurn, TURN_WAIT_MS } from "./turns.ts";
@@ -513,6 +515,7 @@ async function mergeTaskStep(host: Host, now: number): Promise<TaskStep> {
     const gone = await expireOldest(host, log);
     return { done: false, progress: `Moved the Watch history of ${scenes(gone)} Merged ${FOLD_MERGE_DAYS} days ago for Viewers who did not come back.` };
   }
+  await afreshIfKeyCameBack(host);
   const keys = await bothKeysHolding(host);
   const pass: Pass = (await readPass(host)) ?? { v: 1, phase: "propose", merged: 0 };
   if (!keys) return { done: true, progress: "Nothing to Merge into StashDB's Scenes." };
@@ -528,7 +531,15 @@ async function mergeTaskStep(host: Host, now: number): Promise<TaskStep> {
   }
 }
 
+/** StashDB's key back after a ThePornDB task saw it gone (`KEY_GONE_KEY`): the run starts again. */
+async function afreshIfKeyCameBack(host: Host): Promise<void> {
+  if ((await host.kv.get(KEY_GONE_KEY)) === null || !(await readApiKey(host))) return;
+  await host.kv.delete(PASS_KEY);
+  await host.kv.delete(KEY_GONE_KEY);
+}
+
 async function wanted(host: Host, now: number) {
+  await afreshIfKeyCameBack(host);
   const due = expiryAt(await readLog(host.kv));
   if (due !== null && due <= now) return UPKEEP;
   // A StashDB key removed: the task runs again when one is saved.

@@ -25,6 +25,8 @@ import type { FingerprintQuery, StashScene } from "../stashdb/client.ts";
 import type { Host } from "../host.ts";
 import { stashDbHolds, strictTwin } from "../theporndb/gap-fill.ts";
 import { mergedInto } from "../theporndb/merged.ts";
+import { keepsWithLocalFile } from "../theporndb/keep.ts";
+import { mayBeStashDbs, stashDbKeyRemoved } from "../theporndb/key-removed.ts";
 import { DURATION_AGREES } from "./identify.ts";
 
 /** The fingerprints Ether can give, each asked for every new or changed file. */
@@ -156,11 +158,17 @@ export async function lookUpOnThePornDB(sources: CatalogueSources, file: Fingerp
   if (!hit) return verdict;
   const merged = (await mergedInto(host.kv, [hit.id])).get(hit.id.toLowerCase());
   if (merged === undefined) {
-    if (!sources.stashdb) return verdict;
+    // A hit the keep would not write (deleted, left out) is no Scene's: the file stays a Local Scene.
+    const ours = async () => ((await keepsWithLocalFile(host, hit)) ? verdict : null);
+    if (!sources.stashdb) {
+      // StashDB's key removed: only a Studio StashDB was found not to hold (`key-removed.ts`).
+      if ((await stashDbKeyRemoved(host)) && (await mayBeStashDbs(host, [hit])).has(hit.id)) return null;
+      return ours();
+    }
     const twin = strictTwin(hit, (await stashDbHolds(host, [hit], now, sources.stashdb)).matches.get(hit.id));
-    if (!twin) return verdict;
+    if (!twin) return ours();
     const scene = await sources.stashdb.scene(twin.id);
-    return scene && !scene.deleted ? { scene } : verdict;
+    return scene && !scene.deleted ? { scene } : ours();
   }
   const scene = sources.stashdb ? await sources.stashdb.scene(merged) : null;
   return scene && !scene.deleted ? { scene } : null;

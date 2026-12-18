@@ -246,7 +246,10 @@ Scene. A key removed leaves its Scenes in place, no longer synced.
   pattern its words apart (`name:` and `names:`, which reads aliases and the parent's name too;
   stash-box puts the text into `%…%` unescaped, so `Team Skeet` asked as `team%skeet` finds
   `TeamSkeet`), its letters apart (`name:`, names of 5 letters or more), and the root addresses of
-  the site and of the name as one word (`url:`, exact). StashDB's whole Studio list (as the Tags
+  the site and of the name as one word (`url:`, exact). A name ask with more than its page of 50
+  (sorted by name) is read a page further while none found is the Studio, 3 pages at most, so a
+  name sorting late ("X-Art", whose `x%art` finds "Sex Art …") is not cut off and remembered as
+  none for a week. StashDB's whole Studio list (as the Tags
   are kept) was not read: its size could not be measured without a StashDB key (the reviewer's
   estimate is 10–20k Studios, some megabytes kept), so the searches stand in for it. Kept in 256
   keys (`theporndb/pair/studio/<hh>`); the ThePornDB Studio ref
@@ -420,7 +423,10 @@ Scene. A key removed leaves its Scenes in place, no longer synced.
   `local/scene-with-file.ts`: Tags as StashDB's, `theporndb/held` set so the sync keeps it
   current); with both keys a hit StashDB holds by a strict twin (`strictTwin`, the Merge's test:
   one StashDB Scene of the paired Studio and day, the same title, a Performer in common) becomes
-  that StashDB Scene's Local file (`lookUpOnThePornDB`); one with no strict twin stays ThePornDB's.
+  that StashDB Scene's Local file (`lookUpOnThePornDB`); one with no strict twin stays ThePornDB's,
+  if the keep would write it (`keepsWithLocalFile`: not deleted, Merged or left out; a Merged one
+  is its twin's), else the file stays a Local Scene. `writeSceneWithFile` never writes a ThePornDB
+  Scene past the keep: a refusal or failure there throws, and the step is tried again.
 - **StashDB's key removed** from a both-keys install (the final review; `theporndb/key-removed.ts`):
   the Catalogue job's state shows StashDB's Scenes imported (`catalogue/state-key.ts`) and no key
   is saved. ThePornDB keeps nothing new but on-demand asks, and of those only the Scenes of a
@@ -430,7 +436,8 @@ Scene. A key removed leaves its Scenes in place, no longer synced.
   fetched in Background work; `kinds.items` reads by id only. So the cheap, safe rule: a Studio
   paired with StashDB's, or never paired, brings nothing. Walks, the window, the feed's
   ThePornDB look-ups, automatic counting and the sync's wanted reads wait; Needs attention gives
-  `stashdb-key-removed`.
+  `stashdb-key-removed`. Local files' pHash hits take the same rule. A task seeing the key gone
+  notes it (`theporndb/merge/key-gone`); the Merge task starts its run afresh once the key is back.
 - **Merges and What to import** (the final review): a StashDB twin `keepScene` leaves out is never
   Merged into; the ThePornDB Scene stays.
 - **The sync's gate** (the final review): it runs while the token is saved and its card on,
