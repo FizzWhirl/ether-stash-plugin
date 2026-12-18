@@ -10,9 +10,16 @@
 //   `tpdb-`), less those Merged into StashDB's (hidden, `localFile` "no"). At most `PAGES_A_RUN`
 //   pages a run, going on from where the last stopped, and again a day after a count finishes:
 //   the figure is the last whole count's.
+// - **With ThePornDB alone** (no StashDB Scenes imported, so no Scene counts, `stash/counts.ts`, and
+//   no StashDB sync's count of Ether's): the page's Scenes in Ether is Ether's own count when the last
+//   run finished (`kinds.items`' total, one read a run), and its Scenes Available is counted with the
+//   held Scenes, over every Scene of the add-on (its Local Scenes too, read from the first id), again
+//   at each run's end. A throwaway install holding 112 Scenes said "None yet" and "Scenes are being
+//   counted" (2026-12-19).
 
 import { KIND } from "../catalogue/kind.ts";
 import { THEPORNDB_PREFIX } from "../catalogue/scene-id.ts";
+import { catalogueHoldsStashDbScenes } from "../catalogue/state-key.ts";
 import type { Host } from "../host.ts";
 import { LOCAL_FILE_FIELD } from "../local/file-marks.ts";
 import { n } from "../numbers.ts";
@@ -35,9 +42,21 @@ interface CatalogueCounts {
   /** The last whole count of the held Scenes, and when it finished. */
   scenes?: number;
   countedAt?: number;
-  /** A count under way: the last id read, and the Scenes so far. */
+  /** A count under way: the last id read, and the Scenes so far; `everyScene` when it reads every Scene (ThePornDB alone). */
   cursor?: string;
   sofar?: number;
+  everyScene?: boolean;
+  /** With ThePornDB alone: Ether's count of the add-on's Scenes when the last run finished. */
+  inEther?: number;
+  /** With ThePornDB alone: the last whole count's Scenes Available, and the count under way's. */
+  available?: number;
+  availableSofar?: number;
+}
+
+/** With ThePornDB alone, the page's Scenes in Ether and Scenes Available (null: not counted, or StashDB's figures stand). */
+export interface ThePornDBOnlyCounts {
+  inEther?: number;
+  available?: number;
 }
 
 const read = (host: Host) => readJSON<CatalogueCounts>(host.kv, CATALOGUE_KEY, (v) => v?.v === 1);
@@ -50,28 +69,60 @@ export async function countThePornDBCatalogue(host: Host, now: number): Promise<
     favourite: (await walksWantedFor(host, "studio", FAVOURITE)).length,
     always: (await walksWantedFor(host, "studio", ALWAYS_REASON)).length,
   };
-  if (out.cursor !== undefined || out.countedAt === undefined || now - out.countedAt >= COUNT_AGAIN_MS) {
-    let cursor = out.cursor ?? THEPORNDB_PREFIX;
+  // With ThePornDB alone every Scene is counted, from the first id, at each run's end.
+  const alone = !(await catalogueHoldsStashDbScenes(host.kv));
+  if (alone) {
+    const total = (await host.kinds!.items(KIND, "", 1)).total;
+    if (typeof total === "number") out.inEther = total;
+  } else {
+    delete out.inEther;
+    delete out.available;
+    delete out.availableSofar;
+  }
+  // A count under way begun the other way (StashDB's Scenes imported since, or none any more) begins again.
+  if (out.cursor !== undefined && (out.everyScene === true) !== alone) {
+    delete out.cursor;
+    delete out.sofar;
+    delete out.availableSofar;
+  }
+  if (out.cursor !== undefined || out.countedAt === undefined || alone || now - out.countedAt >= COUNT_AGAIN_MS) {
+    let cursor = out.cursor ?? (alone ? "" : THEPORNDB_PREFIX);
     let sofar = out.sofar ?? 0;
+    let available = out.availableSofar ?? 0;
     let end = false;
     for (let p = 0; p < PAGES_A_RUN && !end; p++) {
       const page = await host.kinds!.items(KIND, cursor, PAGE);
+      const shown = page.items.filter((i) => i.fields?.[LOCAL_FILE_FIELD] !== "no");
       const ours = page.items.filter((i) => i.id.startsWith(THEPORNDB_PREFIX));
-      sofar += ours.filter((i) => i.fields?.[LOCAL_FILE_FIELD] !== "no").length;
-      end = ours.length < page.items.length || page.items.length < PAGE || !page.nextCursor;
+      sofar += shown.filter((i) => i.id.startsWith(THEPORNDB_PREFIX)).length;
+      available += shown.filter((i) => i.fields?.availability === "yes").length;
+      end = (!alone && ours.length < page.items.length) || page.items.length < PAGE || !page.nextCursor;
       if (!end) cursor = page.nextCursor!;
     }
     if (end) {
       out.scenes = sofar;
       out.countedAt = now;
+      if (alone) out.available = available;
       delete out.cursor;
       delete out.sofar;
+      delete out.availableSofar;
+      delete out.everyScene;
     } else {
       out.cursor = cursor;
       out.sofar = sofar;
+      if (alone) {
+        out.availableSofar = available;
+        out.everyScene = true;
+      } else delete out.everyScene;
     }
   }
   await host.kv.put(CATALOGUE_KEY, JSON.stringify(out));
+}
+
+/** With ThePornDB alone, the page's Scenes in Ether and Scenes Available as the last run left them: one storage read. */
+export async function thePornDBOnlyCounts(host: Host): Promise<ThePornDBOnlyCounts> {
+  const counts = await read(host);
+  return { ...(counts?.inEther !== undefined ? { inEther: counts.inEther } : {}), ...(counts?.available !== undefined ? { available: counts.available } : {}) };
 }
 
 /**
