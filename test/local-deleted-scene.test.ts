@@ -6,7 +6,8 @@
 
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { API_KEY_SECRET, catalogueStep } from "../src/catalogue/job.ts";
+import { catalogueStep } from "../src/catalogue/job.ts";
+import { API_KEY_SECRET } from "../src/stashdb/key.ts";
 import type { KindBrowseQuery, KindItemInput } from "../src/host.ts";
 import { LocalSceneDetailsStore } from "../src/local/details.ts";
 import { localRemoveAction, localRestoreAction } from "../src/local/ignored.ts";

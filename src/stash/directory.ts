@@ -30,7 +30,8 @@
 import { readHidden } from "../catalogue/performer-presence.ts";
 import { performersReady } from "../catalogue/performers.ts";
 import { catalogueQuery, cataloguePage } from "./performer-catalogue.ts";
-import { readApiKey, readState, stashdbFor } from "../catalogue/job.ts";
+import { readState } from "../catalogue/job.ts";
+import { readApiKey, stashdbFor } from "../stashdb/key.ts";
 import { KIND } from "../catalogue/kind.ts";
 import { ITEM_SHAPE, stashImageId } from "../catalogue/item.ts";
 import { COUNTED_FIELDS, readCounts, SURE_COVERAGE } from "./counts.ts";
@@ -38,7 +39,7 @@ import { exactCount, libraryOf, rememberedCount, valueEstimate, WALK_FROM } from
 import { saveExact } from "./exact.ts";
 import type { Host } from "../host.ts";
 import { sourceOfId } from "../catalogue/scene-id.ts";
-import { thePornDBNames } from "../theporndb/keep.ts";
+import { thePornDBNames } from "../theporndb/names.ts";
 import type { DirectoryQuery, StashDB, StashPerformer, StashStudio, StashTag } from "../stashdb/client.ts";
 import { asksNothing, idsOf, isSet, passes, UnsupportedFilter, withModifier, type DateCriterion, type IntCriterion, type StringCriterion } from "./criteria.ts";
 import { logoState } from "./images.ts";

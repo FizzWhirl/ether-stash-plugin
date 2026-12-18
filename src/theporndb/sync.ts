@@ -34,26 +34,28 @@
 // - **Paced:** one request a step; `paced` / `cooling_down` come back after `retryInMs`.
 
 import { KIND } from "../catalogue/kind.ts";
-import { THEPORNDB_PREFIX, thePornDbId } from "../catalogue/scene-id.ts";
+import { thePornDbId, thePornDBUuidOf } from "../catalogue/scene-id.ts";
 import type { CatalogueSource } from "../catalogue/source.ts";
 import type { Host } from "../host.ts";
 import { n } from "../numbers.ts";
 import { row, relative, type Row } from "../status/view.ts";
 import { FIRST } from "../work/chooser.ts";
 import { stopped, type Task, type TaskStep } from "../work/task.ts";
-import { PER_PAGE, REQUEST_GAP_MS, ThePornDBError, type ThePornDB, type TpdbPerformer } from "./client.ts";
+import { PER_PAGE, REQUEST_GAP_MS, type ThePornDB, type TpdbPerformer } from "./client.ts";
 import { wantedHistories, type HistoryOf } from "./history.ts";
-import { stashDbBeside, stashDbRefused } from "./gap-fill.ts";
+import { stashDbBeside } from "./gap-fill.ts";
+import { stashDbRefused, thePornDBKeyRejected, THEPORNDB_KEY_REJECTED, thePornDBWaiting } from "./refusals.ts";
 import { upkeepFavouritePerformerWalks } from "./favourites.ts";
 import { PAIR_BUCKETS, pairedStashDbPerformersIn, repointPairs } from "./performer-pair-store.ts";
 import { aliveStashDbPerformer, refOf } from "./performer-pairs.ts";
 import { PERFORMERS_BY_ID, StashDBError } from "../stashdb/client.ts";
 import { listsKept, type ThePornDBList } from "./jav-movies.ts";
 import { noteStrictTwin } from "./merge.ts";
-import { holdsThePornDBScenes, keepThePornDBScenes, keptThePornDBItem, thePornDBNames } from "./keep.ts";
+import { holdsThePornDBScenes, keepThePornDBScenes, keptThePornDBItem } from "./keep.ts";
+import { thePornDBNames } from "./names.ts";
 import { THEPORNDB_INTEGRATION_KEY, THEPORNDB_KEY_PLACE, readThePornDBKey, thePornDBFor, thePornDBOn } from "./key.ts";
 import { endTurn, takeTurn, TURN_WAIT_MS } from "./turns.ts";
-import { kvIds, thePornDBLists, thePornDBSceneIn, thePornDBSource, TPDB_QUERY } from "./source.ts";
+import { thePornDBListsFor, thePornDBSceneIn, thePornDBSourceFor, TPDB_QUERY } from "./source.ts";
 
 export const SYNC_STATE_KEY = "theporndb/sync";
 /** How often it syncs. */
@@ -172,8 +174,8 @@ async function advance(host: Host, tpdb: ThePornDB, source: CatalogueSource, run
   if (run.renamed) {
     const { id, page } = run.renamed;
     const got = await source.performerScenes(id, page, PER_PAGE);
-    const held = new Set(await heldThePornDBScenes(host, got.scenes.map((s) => s.id.slice(THEPORNDB_PREFIX.length))));
-    const kept = await keepThePornDBScenes(host, got.scenes.filter((s) => held.has(s.id.slice(THEPORNDB_PREFIX.length))), now);
+    const held = new Set(await heldThePornDBScenes(host, got.scenes.map((s) => thePornDBUuidOf(s.id))));
+    const kept = await keepThePornDBScenes(host, got.scenes.filter((s) => held.has(thePornDBUuidOf(s.id))), now);
     const more = got.scenes.length > 0 && page * PER_PAGE < got.count;
     return { ...run, refreshed: run.refreshed + kept.written.length, renamed: more ? { id, page: page + 1 } : undefined };
   }
@@ -195,7 +197,7 @@ async function advance(host: Host, tpdb: ThePornDB, source: CatalogueSource, run
   }
   if (run.more && run.stream !== "wanted" && run.stream !== "pairs") {
     const got = await tpdb.changes(run.stream, run.from, run.page);
-    const pending = run.stream !== "performers" ? await heldThePornDBScenes(host, got.ids) : [...(await thePornDBNames(host, "performer", got.ids.map(thePornDbId))).keys()].map((id) => id.slice(THEPORNDB_PREFIX.length));
+    const pending = run.stream !== "performers" ? await heldThePornDBScenes(host, got.ids) : [...(await thePornDBNames(host, "performer", got.ids.map(thePornDbId))).keys()].map(thePornDBUuidOf);
     return { ...run, page: run.page + 1, more: got.more && got.ids.length > 0, pending };
   }
   if (run.stream === "pairs") {
@@ -216,7 +218,7 @@ async function advance(host: Host, tpdb: ThePornDB, source: CatalogueSource, run
   if (run.stream === "wanted") {
     const [of, ...left] = run.wanted ?? [];
     if (!of) return null;
-    const lists = thePornDBLists(tpdb, kvIds(host.kv));
+    const lists = thePornDBListsFor(host, tpdb);
     const number = await lists.numberOf(of.kind === "studio" ? "sites" : "performers", of.id);
     const filter = number === null ? null : of.kind === "studio" ? TPDB_QUERY.site(number) : TPDB_QUERY.performer(number);
     const got = filter === null ? { scenes: [] } : await lists.scenes({ ...filter, ...TPDB_QUERY.newestReleased }, 1, PER_PAGE, of.list);
@@ -270,12 +272,12 @@ async function syncStep(host: Host, now: number): Promise<TaskStep> {
   const tpdb = thePornDBFor(host, key);
   let next: Run | null;
   try {
-    next = await advance(host, tpdb, thePornDBSource(tpdb, kvIds(host.kv)), run, now, state.pairsCheckedAt === undefined || now - state.pairsCheckedAt >= PAIRS_CHECK_MS);
+    next = await advance(host, tpdb, thePornDBSourceFor(host, tpdb), run, now, state.pairsCheckedAt === undefined || now - state.pairsCheckedAt >= PAIRS_CHECK_MS);
   } catch (caught) {
-    if (caught instanceof ThePornDBError && (caught.failure === "paced" || caught.failure === "cooling_down")) {
+    const waiting = thePornDBWaiting(caught);
+    if (waiting) {
       await writeState(host, { ...state, run });
-      const waiting = caught.failure === "cooling_down" ? "ThePornDB refused too many requests; waiting before asking again" : "waiting for ThePornDB's pace";
-      return { done: false, progress: `Syncing ThePornDB: ${waiting}.`, continueInMs: Math.max(REQUEST_GAP_MS, caught.retryInMs) };
+      return { done: false, progress: `Syncing ThePornDB: ${waiting.words}.`, continueInMs: Math.max(REQUEST_GAP_MS, waiting.retryInMs) };
     }
     // StashDB could not say which Scenes it holds: the run is kept, resumed later or after the failure is fixed.
     const later = stashDbRefused(caught, "Syncing ThePornDB");
@@ -283,7 +285,7 @@ async function syncStep(host: Host, now: number): Promise<TaskStep> {
       await writeState(host, { ...state, run });
       return later;
     }
-    const why = caught instanceof ThePornDBError && caught.failure === "key_rejected" ? `ThePornDB rejected the API token; check it on ${THEPORNDB_KEY_PLACE}` : caught instanceof Error ? caught.message : String(caught);
+    const why = thePornDBKeyRejected(caught) ? THEPORNDB_KEY_REJECTED : caught instanceof Error ? caught.message : String(caught);
     await writeState(host, { ...state, run, lastError: why });
     await publishCard(host, "error", state.lastFinished);
     return { done: true, failed: true, progress: `Syncing ThePornDB stopped: ${why}.` };

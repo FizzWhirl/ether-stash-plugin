@@ -8,7 +8,8 @@ import { readFile } from "node:fs/promises";
 import { describe, it } from "node:test";
 
 import { sceneToItem } from "../src/catalogue/item.ts";
-import { API_KEY_SECRET, catalogueStep } from "../src/catalogue/job.ts";
+import { catalogueStep } from "../src/catalogue/job.ts";
+import { API_KEY_SECRET } from "../src/stashdb/key.ts";
 import type { KindBrowseQuery, KindItemInput } from "../src/host.ts";
 import { localScanStep } from "../src/local/scan.ts";
 import { countLibrary } from "../src/stash/counts.ts";

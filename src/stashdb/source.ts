@@ -44,6 +44,7 @@ export function stashdbSource(db: StashDB): CatalogueSource {
     };
   }
   if (db.studiosByWord) source.studiosByWord = (text) => db.studiosByWord!(text);
+  if (db.studiosLike) source.studiosLike = (name, url) => db.studiosLike!(name, url);
   if (db.performersByName) source.performersByName = (name) => db.performersByName!(name);
   if (db.performersById) source.performersById = (ids) => db.performersById!(ids.filter(owns));
   if (db.studioScenesNear) {

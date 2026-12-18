@@ -6,7 +6,8 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { API_KEY_SECRET, catalogueStep, type JobStep } from "../src/catalogue/job.ts";
+import { catalogueStep, type JobStep } from "../src/catalogue/job.ts";
+import { API_KEY_SECRET } from "../src/stashdb/key.ts";
 import type { Host } from "../src/host.ts";
 import { PREWARM_FILTERS_BUDGET_MS, PREWARM_FILTERS_PER_PAGE, savedFilterCheck } from "../src/playback/prewarm-filters.ts";
 import { preparedAheadWanted, prewarmStep } from "../src/playback/prewarm.ts";

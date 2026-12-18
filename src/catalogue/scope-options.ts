@@ -12,10 +12,10 @@
 
 import type { Host } from "../host.ts";
 import { SCOPE_SETTINGS } from "./filters.ts";
-import { readApiKey, stashdbFor } from "./job.ts";
+import { readApiKey, stashdbFor } from "../stashdb/key.ts";
 import type { StashDB } from "../stashdb/client.ts";
 import type { ThePornDB, TpdbSite, TpdbTag } from "../theporndb/client.ts";
-import { keptThePornDBNamesHolding } from "../theporndb/keep.ts";
+import { keptThePornDBNamesHolding } from "../theporndb/names.ts";
 import { readThePornDBKey, thePornDBFor } from "../theporndb/key.ts";
 
 export const OPTIONS_PATH = "/ether/options/";

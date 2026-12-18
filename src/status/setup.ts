@@ -41,9 +41,8 @@
 // record at once can lose one's event, and the next request there reads, sees it missing and
 // writes it again.
 
-import { KEY_PLACE } from "../catalogue/integration.ts";
+import { KEY_PLACE, THEPORNDB_KEY_PLACE } from "../catalogue/integration.ts";
 import type { Host, KvService } from "../host.ts";
-import { THEPORNDB_KEY_PLACE } from "../theporndb/key.ts";
 
 export const SETUP_KEY = "setup/progress";
 

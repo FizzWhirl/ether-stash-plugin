@@ -25,7 +25,7 @@
 // a value. A remembered Scene that left the library (removed, folded) is refused and forgotten.
 
 import { KEY_PLACE } from "../catalogue/integration.ts";
-import { readApiKey, stashdbFor } from "../catalogue/job.ts";
+import { readApiKey, stashdbFor } from "../stashdb/key.ts";
 import { isLocalSceneId, isStashDbId, isThePornDbId } from "../catalogue/scene-id.ts";
 import type { Host } from "../host.ts";
 import type { StashDB } from "../stashdb/client.ts";

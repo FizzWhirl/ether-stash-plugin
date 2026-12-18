@@ -151,6 +151,12 @@ export class FakeStashDB implements StashDB {
     this.studiosByWordAsked.push(text);
     return this.client().studiosByWord!(text);
   }
+  /** Every `studiosLike` asked: the name. */
+  studiosLikeAsked: string[] = [];
+  async studiosLike(name: string, url?: string | null) {
+    this.studiosLikeAsked.push(name);
+    return this.client().studiosLike!(name, url);
+  }
   /** Every `performersByName` asked. */
   performersByNameAsked: string[] = [];
   async performersByName(name: string) {
@@ -181,10 +187,19 @@ export class FakeStashDB implements StashDB {
     const deleted = merged !== null || this.scenes.some((s) => s.performers.some(({ performer }) => performer.id === id && performer.deleted));
     return { ...p, deleted, merged_into_id: merged };
   }
-  /** As StashDB's `queryStudios(name:)`: the Studios whose name holds the text, any case. */
+  /**
+   * As StashDB's `queryStudios(name:)`: the Studios whose name is like `%<text>%`, any case, the
+   * text's own `%` and `_` read as wildcards (stash-box `internal/service/studio/query.go`: the
+   * text goes into the pattern unescaped).
+   */
   studiosNameHolds(text: string): StashStudio[] {
-    const q = text.trim().toLowerCase();
-    return this.allStudios().filter((s) => s.name.toLowerCase().includes(q));
+    const like = likePattern(text);
+    return this.allStudios().filter((s) => like.test(s.name));
+  }
+  /** As StashDB's `queryStudios(names:)`: as `name:`, over the name, the parent's name and the aliases. */
+  studiosNamesHold(text: string): StashStudio[] {
+    const like = likePattern(text);
+    return this.allStudios().filter((s) => [s.name, s.parent?.name ?? "", ...(s.aliases ?? [])].some((n) => like.test(n)));
   }
   /**
    * As StashDB's `queryStudios(url:)`: the Studios with this very address stored, and nothing
@@ -252,7 +267,7 @@ export class FakeStashDB implements StashDB {
   /** Every input a directory query was asked with. */
   directoryAsked: DirectoryQuery[] = [];
 
-  private directory<T extends { name: string }>(all: T[], input: DirectoryQuery) {
+  private directory<T extends { name: string }>(all: T[], input: DirectoryQuery, named = (x: T, q: string) => x.name.toLowerCase().includes(q)) {
     this.directoryAsked.push(input);
     // Not StashDB: there `name` is a name-only substring and `alias` is unread (stash-box
     // `internal/service/performer/query.go`); here both are ignored, which the source seam's alias
@@ -260,7 +275,7 @@ export class FakeStashDB implements StashDB {
     const q = typeof input.names === "string" ? input.names.toLowerCase() : "";
     const scenes = (x: T) => (x as unknown as { scene_count?: number }).scene_count ?? 0;
     const by = (a: T, b: T) => (input.sort === "SCENE_COUNT" ? scenes(a) - scenes(b) : 0) || a.name.localeCompare(b.name);
-    const list = all.filter((x) => x.name.toLowerCase().includes(q)).sort((a, b) => by(a, b) * (input.direction === "DESC" ? -1 : 1));
+    const list = all.filter((x) => named(x, q)).sort((a, b) => by(a, b) * (input.direction === "DESC" ? -1 : 1));
     return { count: list.length, list: list.slice((input.page - 1) * input.per_page, input.page * input.per_page) };
   }
   /**
@@ -314,8 +329,11 @@ export class FakeStashDB implements StashDB {
     const { count, list } = this.directory(this.allPerformers(), input);
     return { count, performers: list };
   }
+  /** As StashDB's `queryStudios`: `names` over the name, the parent's name and the aliases, `name` over the name alone (both `LIKE`, `studiosNameHolds`). */
   async studios(input: DirectoryQuery) {
-    const { count, list } = this.directory(this.allStudios(), input);
+    const byName = typeof input.name === "string" && input.name !== "" ? new Set(this.studiosNameHolds(input.name).map((x) => x.id)) : null;
+    const byNames = typeof input.names === "string" && input.names !== "" ? new Set(this.studiosNamesHold(input.names).map((x) => x.id)) : null;
+    const { count, list } = this.directory(this.allStudios(), input, (x) => (!byName || byName.has(x.id)) && (!byNames || byNames.has(x.id)));
     return { count, studios: list };
   }
   async tags(input: DirectoryQuery) {
@@ -390,6 +408,10 @@ export class FakeStashDB implements StashDB {
 }
 
 /** A Studio as the word and phrase queries select it. */
+/** SQL's `ILIKE '%<text>%'` as a regular expression: `%` any run of characters, `_` one. */
+const likePattern = (text: string) =>
+  new RegExp(`^.*${[...text].map((c) => (c === "%" ? ".*" : c === "_" ? "." : c.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))).join("")}.*$`, "isu");
+
 const wordStudio = (x: StashStudio) => ({ id: x.id, name: x.name, aliases: x.aliases ?? [], urls: x.urls });
 
 export const T0 = Date.UTC(2026, 10, 19, 12, 0, 0);
@@ -427,6 +449,11 @@ export function stashdbFetch(db: FakeStashDB): HttpService["fetch"] {
       // n: queryStudios(name: $s), and u0, u1, …: queryStudios(url: $u0) …, one address each.
       const addresses = Object.keys(variables).filter((k) => k.startsWith("u"));
       data = { n: { studios: db.studiosNameHolds(String(variables.s)).map(wordStudio) }, ...Object.fromEntries(addresses.map((k) => [k, { studios: db.studiosAt(String(variables[k])).map(wordStudio) }])) };
+    } else if (query.startsWith("query StudiosLike(")) {
+      // w, c: queryStudios(name:), n: queryStudios(names:), u0, u1, …: queryStudios(url:), each by its variable.
+      data = Object.fromEntries(
+        Object.entries(variables).map(([k, v]) => [k, { studios: (k.startsWith("u") ? db.studiosAt(String(v)) : k === "n" ? db.studiosNamesHold(String(v)) : db.studiosNameHolds(String(v))).map(wordStudio) }]),
+      );
     } else if (query.startsWith("query PerformersByName(")) {
       const limit = Number(/limit: (\d+)/.exec(query)?.[1] ?? 25);
       data = { searchPerformer: db.searchPerformers(String(variables.s), limit).map((p) => db.performerFound(p.id)) };

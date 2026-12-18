@@ -43,7 +43,7 @@ import { plural } from "../actions.ts";
 import { countsSentence, endJobRun } from "../job-reply.ts";
 import { readFilters, keepScene } from "../catalogue/filters.ts";
 import { sceneToItem } from "../catalogue/item.ts";
-import { readApiKey, stashdbFor } from "../catalogue/job.ts";
+import { readApiKey, stashdbFor } from "../stashdb/key.ts";
 import type { Host, KindItemInput } from "../host.ts";
 import { sceneFacts } from "../matching/facts.ts";
 import type { CatalogueSource } from "../catalogue/source.ts";
@@ -70,7 +70,7 @@ import { readThePornDBKey, thePornDBFor } from "../theporndb/key.ts";
 import { StashDBError } from "../stashdb/client.ts";
 import { codeSearches, releaseProductCode, listsKept } from "../theporndb/jav-movies.ts";
 import { sameProductCode } from "../matching/product-code.ts";
-import { kvIds, thePornDBSource } from "../theporndb/source.ts";
+import { kvIds, thePornDBSourceFor } from "../theporndb/source.ts";
 import type { HintCandidate } from "../hints/catalogues.ts";
 
 export const FEED_STATE_KEY = "feed/state";
@@ -235,7 +235,7 @@ export async function feedStep(host: Host, now = Date.now(), clock: () => number
   // StashDB with its key first, the record; then ThePornDB with its token.
   const sources = catalogueSources({ stashdb: db, theporndb: tpdb, ids: kvIds(host.kv) });
   // ThePornDB's JAV titles, while the Owner keeps them: a release named by its product code is looked up there.
-  const javTitles = tpdb && (await listsKept(host)).includes("jav") ? thePornDBSource(tpdb, kvIds(host.kv), { list: "jav" }) : null;
+  const javTitles = tpdb && (await listsKept(host)).includes("jav") ? thePornDBSourceFor(host, tpdb, { list: "jav" }) : null;
   const named = (title: string, maxAgeDays?: number) => !!sceneName(title, now, maxAgeDays) || (!!javTitles && releaseProductCode(title) !== null);
   const run = (s.run ??= emptyRun());
   if (s.queue.length === 0 && (s.stashIds?.length ?? 0) === 0 && (s.polledAt === undefined || now - s.polledAt >= FEED_EVERY_MS - 60_000)) {

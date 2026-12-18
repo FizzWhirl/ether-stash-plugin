@@ -19,7 +19,8 @@
 // a successful step clears.
 
 import { KEY_PLACE } from "../catalogue/integration.ts";
-import { readApiKey, readState, type CatalogueState } from "../catalogue/job.ts";
+import { readState, type CatalogueState } from "../catalogue/job.ts";
+import { readApiKey } from "../stashdb/key.ts";
 import { n } from "../numbers.ts";
 import type { Host, KvUsage } from "../host.ts";
 import { readScanState, type HeldLoss, type ScanState } from "../local/scan.ts";

@@ -28,7 +28,8 @@
 // Ether's library sync does not.
 
 import type { Host } from "../host.ts";
-import { readApiKey, readState, SYNC_DUE_MS, type CatalogueState } from "../catalogue/job.ts";
+import { readState, SYNC_DUE_MS, type CatalogueState } from "../catalogue/job.ts";
+import { readApiKey } from "../stashdb/key.ts";
 import { n } from "../numbers.ts";
 import { catalogueTask } from "../catalogue/work-task.ts";
 import { KEY_PLACE, stashdbOn } from "../catalogue/integration.ts";

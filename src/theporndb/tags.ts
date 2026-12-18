@@ -11,13 +11,13 @@
 // StashDB not answering, the keep throws as `stashDbHolds` does (a Scene kept now would carry
 // ThePornDB's names for good); with last week's list, that one serves until StashDB answers.
 
-import { readApiKey, stashdbFor } from "../catalogue/job.ts";
+import { readApiKey, stashdbFor } from "../stashdb/key.ts";
 import type { Host } from "../host.ts";
 import { instanceMemory } from "../instance-memory.ts";
 import { fnv1a } from "../local/store.ts";
 import type { StashDB, StashScene, StashTag } from "../stashdb/client.ts";
 import { isQuotaError, readJSON } from "../storage.ts";
-import { PAIR_AGAIN_MS, plain } from "./gap-fill.ts";
+import { plain } from "../matching/fold-name.ts";
 import { sourceOfId } from "../catalogue/scene-id.ts";
 
 /** When StashDB's Tag list was last read whole. */
@@ -30,6 +30,8 @@ const bucketOf = (key: string) => fnv1a(key) % BUCKETS;
 const PER_PAGE = 100;
 /** A list longer than this many pages is not StashDB's Tags (about 30 pages): the read stops. */
 const MAX_PAGES = 200;
+/** StashDB's Tag list is read again after a week: StashDB adds and renames Tags. */
+const LIST_AGAIN_MS = 7 * 24 * 60 * 60_000;
 /** How long an instance trusts the list it read. */
 const HELD_MS = 5 * 60_000;
 
@@ -85,9 +87,9 @@ async function keep(host: Host, tags: TagList, now: number): Promise<void> {
 /** StashDB's Tag list, read again once a week; last week's while StashDB cannot be asked. */
 async function stashDbTagList(host: Host, db: StashDB, now: number): Promise<TagList> {
   const held = heldOf(host).list;
-  if (held && now - held.readAt < HELD_MS && now - held.at < PAIR_AGAIN_MS) return held.tags;
+  if (held && now - held.readAt < HELD_MS && now - held.at < LIST_AGAIN_MS) return held.tags;
   const kept = await readKept(host);
-  if (kept && now - kept.at < PAIR_AGAIN_MS) {
+  if (kept && now - kept.at < LIST_AGAIN_MS) {
     heldOf(host).list = { ...kept, readAt: now };
     return kept.tags;
   }

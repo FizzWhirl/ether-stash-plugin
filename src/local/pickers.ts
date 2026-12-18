@@ -10,7 +10,7 @@
 //
 // The route has Ether's 2 s for a view: one StashDB search.
 
-import { readApiKey, stashdbFor } from "../catalogue/job.ts";
+import { readApiKey, stashdbFor } from "../stashdb/key.ts";
 import { MAX_OPTIONS, ranked, type Option } from "../catalogue/scope-options.ts";
 import type { Host } from "../host.ts";
 import type { StashDB } from "../stashdb/client.ts";

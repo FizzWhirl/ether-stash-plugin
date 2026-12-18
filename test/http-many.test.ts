@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { stashdbFor } from "../src/catalogue/job.ts";
+import { stashdbFor } from "../src/stashdb/key.ts";
 import type { HostFetchManyResult, HostFetchRequest, HostFetchResponse, HttpService } from "../src/host.ts";
 import { batchesOf, batchingFetch, fetchAll, originOf } from "../src/http-many.ts";
 import { findPerformers, findStudios, nameLookup, stats } from "../src/stash/directory.ts";
