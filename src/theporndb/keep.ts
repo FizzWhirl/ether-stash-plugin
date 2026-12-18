@@ -91,6 +91,22 @@ async function rememberNames(host: Host, scenes: StashScene[]): Promise<void> {
   }
 }
 
+/**
+ * Set once the Catalogue holds a ThePornDB Scene, and never cleared (nothing deletes them yet), so
+ * the sync's want and the Status page know a ThePornDB Catalogue exists in one small read
+ * (`theporndb/sync.ts`) without asking Ether.
+ */
+export const HELD_KEY = "theporndb/held";
+
+/** Whether the Catalogue has held ThePornDB Scenes (`HELD_KEY`). */
+export async function holdsThePornDBScenes(host: Host): Promise<boolean> {
+  try {
+    return (await host.kv.get(HELD_KEY)) !== null;
+  } catch {
+    return false;
+  }
+}
+
 /** What a keep wrote and left out. */
 export interface Kept {
   written: KindItemInput[];
@@ -111,6 +127,7 @@ export async function keepThePornDBScenes(host: Host, scenes: StashScene[], nowM
   const available = await new ReleaseStore(host).availability(wanted.map((s) => s.id));
   const items = wanted.map((s) => (local.has(s.id) ? withLocalFile(sceneToItem(s, true, filters)) : sceneToItem(s, available.has(s.id), filters)));
   await kinds.upsert(KIND, items);
+  await Promise.resolve(host.kv.put(HELD_KEY, "1")).catch(() => undefined);
   await rememberNames(host, wanted);
   // Hidden Performers named by these Scenes are shown again (`performer-presence.ts`).
   await noteScenePerformers(host, items).catch(() => undefined);

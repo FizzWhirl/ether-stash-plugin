@@ -91,10 +91,12 @@ describe("Favourites in a ThePornDB-only install", () => {
     assert.equal(before.size, 25);
 
     await favourite(w, "Studio", `tpdb-${network.uuid}`, false);
-    const asked = w.tpdb.received.length;
+    // The walk's pages; the sync's reads (#11: `/changes`, a held Scene by id) are not the walk's.
+    const walked = () => w.tpdb.received.filter((r) => new URL(r.url).pathname === "/scenes").length;
+    const asked = walked();
     await runBackgroundWork(w);
     assert.deepEqual(keptIds(w), before, "nothing more, nothing dropped");
-    assert.ok(w.tpdb.received.length - asked <= 1, "at most the request already under way");
+    assert.ok(walked() - asked <= 1, "at most the request already under way");
   }));
 
   it("keeps walking while another Viewer still favours it", withClock(T0, async () => {

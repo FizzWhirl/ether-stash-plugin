@@ -101,6 +101,25 @@ async function openWalks(host: Host): Promise<{ key: string; walk: Walk }[]> {
   return out.sort((a, b) => a.walk.since - b.walk.since);
 }
 
+/**
+ * The Studios and Performers whose history is wanted and has been read from its newest page on:
+ * the sync (`sync.ts`) reads each one's newest page every hour, so their new Scenes come in.
+ */
+export async function wantedHistories(host: Host): Promise<HistoryOf[]> {
+  let keys: string[];
+  try {
+    keys = await host.kv.list(HISTORY_PREFIX);
+  } catch {
+    return [];
+  }
+  const out: HistoryOf[] = [];
+  for (const key of keys) {
+    const walk = await readWalk(host, key);
+    if (walk && walk.for.length > 0 && (walk.doneAt !== undefined || walk.page > 1 || walk.upTo !== undefined)) out.push(walk.of);
+  }
+  return out;
+}
+
 const count = (k: number, one: string) => `${n(k)} ${one}${k === 1 ? "" : "s"}`;
 
 async function nameOf(host: Host, of: HistoryOf): Promise<string> {

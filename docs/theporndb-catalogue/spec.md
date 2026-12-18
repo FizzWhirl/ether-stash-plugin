@@ -139,6 +139,18 @@ Scene. A key removed leaves its Scenes in place, no longer synced.
   which; a JAV label is the Studio and its product code the code. Two settings, off by default.
 - **Sync** reads `/changes/{scenes,performers}?from=` (ids, 100 a page), refetching only items the
   Catalogue holds or wants.
+  As built (#11): `theporndb/sync.ts`, the Background work task "ThePornDB sync" (`theporndb-sync`,
+  level 1, hourly), one request a step. A Scene is held when Ether has its `tpdb-` item (a keyset
+  read of the add-on's items from just before the id); a Performer when a kept Scene named them
+  (the names by id). A held Scene is fetched again and kept through `keepThePornDBScenes`; a held
+  Performer is fetched, and only when their name changed are the held Scenes on their list kept
+  again. From the start of the last finished run less 10 minutes; the first run looks back a day.
+  It runs only with a token, ThePornDB's card on (`integration.theporndb.enabled`) and a
+  ThePornDB Scene held (`theporndb/held`, set by the keep, so neither the want nor the Status page
+  asks Ether); it writes ThePornDB's card status (`{lastSync, health}`). Wanted: `/changes` does
+  not name a Scene's Studio, so each run ends by reading the newest page (25) of every wanted
+  history (`history.ts`, a Favourite's or an automatic Studio's) and keeping it, a request each,
+  while ThePornDB is the one source.
 - **The feed** (`src/playback/feed.ts`) matches a release name on ThePornDB as well as StashDB
   (step 3 is now per source) and counts matched Releases per ThePornDB site for automatic Studios.
   Porn Tube's `tpdb_catalog` entries may carry ThePornDB ids directly; use them when they do.
@@ -155,7 +167,10 @@ Scene. A key removed leaves its Scenes in place, no longer synced.
   Scene, the ThePornDB Scene is Merged into it through the existing Merge handling (`src/stashdb/sync.ts`
   and its stores): Favourites, Watch history, stored Releases and Local file links move.
 - **A key removed** stops that source's sync; its items stay and the Status page names the source
-  as not synced. Nothing is deleted.
+  as not synced. Nothing is deleted. As built (#11), for ThePornDB: the Status page's Catalogue panel (drawn
+  whenever ThePornDB Scenes are held) has a ThePornDB row: when it last synced, or "Not synced"
+  and why (no token, or the card turned off). StashDB's removed key is the "Next sync" row's
+  "Waits for a StashDB API key", as before.
 - **Settings** (`settings.schema.json`): secret `theporndbApiKey` beside `stashdbApiKey`. One "What
   to import" group for both sources, adding: creator sites, JAV, movies, Studios to always import,
   days of new releases (0 = off). Exclude Tags and Studios search both sources, each option naming

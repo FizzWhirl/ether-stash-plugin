@@ -18,6 +18,11 @@ Ether it needs when that changes.
 - **ThePornDB Favourites:** in a ThePornDB-only install, favouriting a ThePornDB Studio or Performer
   in StashFlow brings their whole ThePornDB history into the Catalogue, newest first, in Background
   work; unfavouriting stops it and keeps what came.
+- **ThePornDB Scenes stay current:** every hour the ThePornDB Scenes the Catalogue holds that
+  ThePornDB changed are fetched again, a renamed Performer is renamed on them, and a Favourite
+  ThePornDB Studio's or Performer's new Scenes come in. Removing the
+  ThePornDB token, or turning its card off, stops that sync: the Scenes stay and play, and the
+  Status page says they are no longer synced.
 - **Performers sorted by career length** are refused with a message, as Stash itself refuses that
   sort, rather than listed by career start. StashFlow does not offer it.
 
