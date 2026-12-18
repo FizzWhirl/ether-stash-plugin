@@ -1122,3 +1122,19 @@ describe("job answer limit", () => {
     assert.deepEqual(fitJobReply({ progress: "ok", continueInMs: 1000 }), { progress: "ok", continueInMs: 1000 });
   });
 });
+
+describe("removals over Ether's 1,000-item limit", () => {
+  it("are sent in batches Ether takes when a tighter filter leaves a whole page out", async () => {
+    const settings: Record<string, unknown> = {};
+    const host = hostWith(settings);
+    const db = fakeWith(2500);
+    db.scenes.forEach((s, i) => (s.performers = [{ as: null, performer: { id: `p${i}`, name: `P ${i}`, disambiguation: null, gender: "MALE", deleted: false, merged_into_id: null } }]));
+    const clock = { t: T0 };
+    await runJob(host, db, clock);
+    assert.equal(host.storedItems(KIND).length, 2500);
+    settings.genderMale = "excluded";
+    const steps = await runJob(host, db, clock);
+    assert.match(steps.at(-1)!.progress, /Synced StashDB/);
+    assert.equal(host.storedItems(KIND).length, 0);
+  });
+});

@@ -7,6 +7,9 @@ Ether it needs when that changes.
 
 ## [Unreleased]
 
+- **A StashDB sync no longer stops on a big page:** when more than 1,000 of a page's Scenes were to
+  leave the Catalogue (a tighter filter, or a sync after a long pause with an import year set), the
+  sync failed every hour ("kind delete batch larger than 1000 items"). Removals now go in batches.
 - **ThePornDB sync failures need attention:** a ThePornDB sync that failed is under Needs attention
   ("ThePornDB sync failed") and in Ether's health, as a failed StashDB sync is; Test is then not ok.
   Removing the token, or turning ThePornDB's card off, is not a failure.

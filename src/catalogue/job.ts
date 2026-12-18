@@ -64,6 +64,14 @@ export const REQUEST_GAP_MS = 1000;
  */
 export const UPSERT_BATCH = 100;
 
+/** Ether refuses a `kinds.delete` of more than 1,000 ids (`MaxKindUpsertItems`, v0.4.1); a page of
+ * StashDB Scenes can hold up to 4,000, all of them left out by a tighter filter. */
+const DELETE_BATCH = 1000;
+
+async function deleteScenes(kinds: KindsService, ids: string[]): Promise<void> {
+  for (let i = 0; i < ids.length; i += DELETE_BATCH) await kinds.delete(KIND, ids.slice(i, i + DELETE_BATCH));
+}
+
 /**
  * How long one write may hold Ether's write slot. Every other write in Ether (a Viewer's token
  * check, a Play's prepare job, Ether's own housekeeping) fails after waiting 10 s for the slot.
@@ -511,14 +519,14 @@ async function apply({ host, run, changes, room, filters, prune, db, nowMs, upco
   // first import, which has nothing to remove. The kept list itself is stored when the step is
   // done (`storeKept`).
   const split = await splitUpcoming(host.kv, changes.upserts, changes.deletes, held, { today: todayOf(nowMs), leftKept: run.leftKept ?? [], ...upcoming });
-  if (split.keptBack.length > 0 && run.kind !== "import") await kinds.delete(KIND, split.keptBack);
+  if (split.keptBack.length > 0 && run.kind !== "import") await deleteScenes(kinds, split.keptBack);
   const upserts = split.write;
   spent.upserts = upserts;
   // The owner's filters: a Scene that fails is not written, and is removed if it was before.
   const wanted = upserts.filter((s) => held.has(s.id) || keepScene(s, filters));
   const unwanted = upserts.filter((s) => !held.has(s.id) && !keepScene(s, filters)).map((s) => s.id);
   if (unwanted.length > 0) {
-    if (prune) await kinds.delete(KIND, unwanted);
+    if (prune) await deleteScenes(kinds, unwanted);
     run.counts.skipped = (run.counts.skipped ?? 0) + unwanted.length;
   }
   const scenes = wanted.slice(0, room);
@@ -579,7 +587,7 @@ async function apply({ host, run, changes, room, filters, prune, db, nowMs, upco
   const leftHidden = await deletedScenesLeave(host, db, changes.deletes, filters, nowMs);
   const deletes = changes.deletes.filter((id) => !leftHidden.has(id));
   if (deletes.length > 0) {
-    await kinds.delete(KIND, deletes);
+    await deleteScenes(kinds, deletes);
     run.counts.deleted += deletes.length;
   }
   // Favourites do not exist yet (Phase 4); when they do, they follow these moves.
