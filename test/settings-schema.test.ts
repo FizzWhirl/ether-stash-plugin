@@ -57,6 +57,8 @@ describe("the settings an Owner sees", () => {
       "ThePornDB's creator sites",
       "ThePornDB Studios to always import",
       "Days of new ThePornDB releases",
+      "ThePornDB's JAV titles",
+      "ThePornDB's movies",
       "Leave out these Tags",
       "Leave out these Studios",
       "Shortest length (minutes)",

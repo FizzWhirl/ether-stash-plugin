@@ -3,7 +3,8 @@
 // Scene items, the same items a StashDB Scene becomes (`catalogue/item.ts`), so StashFlow, the
 // search, rule (f) and Play read them alike.
 //
-// - **What is left out:** creator sites (`isCreatorSite`) unless the Owner keeps them, Scenes the Owner's What to import
+// - **What is left out:** creator sites (`isCreatorSite`) unless the Owner keeps them, JAV titles
+//   and movies unless switched on (`jav-movies.ts`), Scenes the Owner's What to import
 //   leaves out (`keepScene`), and Scenes dated after today unless the Owner lists those
 //   (`readShowUpcoming`): a later fetch of the same Scene keeps it once its day has come.
 // - **Each write states the whole item** (Ether replaces every field), with its Available state
@@ -25,6 +26,7 @@ import { LocalFileStore } from "../local/store.ts";
 import { ReleaseStore } from "../playback/store.ts";
 import type { StashScene } from "../stashdb/client.ts";
 import { readJSON } from "../storage.ts";
+import { keptKind, listsKept } from "./jav-movies.ts";
 
 /** The What to import setting that keeps creator sites (`isCreatorSite`); off by default. */
 export const CREATOR_SITES_SETTING = "creatorSites";
@@ -208,7 +210,8 @@ export async function keepThePornDBScenes(host: Host, scenes: StashScene[], nowM
   const local = await files.scenesWithFiles(scenes.map((s) => s.id));
   const leftOut = await creatorSiteLeftOut(host, scenes);
   const creatorSites = new Set(scenes.filter(leftOut).map((s) => s.id));
-  const wanted = scenes.filter((s) => !s.deleted && (local.has(s.id) || (!creatorSites.has(s.id) && keepScene(s, filters) && (showUpcoming || !isUpcoming(s, today)))));
+  const lists = await listsKept(host);
+  const wanted = scenes.filter((s) => !s.deleted && (local.has(s.id) || (keptKind(s, lists) && !creatorSites.has(s.id) && keepScene(s, filters) && (showUpcoming || !isUpcoming(s, today)))));
   if (wanted.length === 0) return { written: [], leftOut: scenes.length, creatorSites };
   const available = await new ReleaseStore(host).availability(wanted.map((s) => s.id));
   const items = wanted.map((s) => (local.has(s.id) ? withLocalFile(sceneToItem(s, true, filters)) : sceneToItem(s, available.has(s.id), filters)));

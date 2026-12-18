@@ -1,0 +1,151 @@
+// JAV titles and movies from ThePornDB (#12): two What to import switches, off by default. Off,
+// nothing from ThePornDB's `/jav` and `/movies` is kept, even what a Viewer searches for. On, they
+// come into the same Scenes through the same rules (on demand, Favourites, automatic Studios): a
+// JAV title's label is its Studio and its product code the Scene's code, by which the feed Matches
+// a Release; a movie is one long Scene. Driven through `handle`, ThePornDB's fake over the host's HTTP.
+
+import assert from "node:assert/strict";
+import { describe, it, mock } from "node:test";
+
+import type { Candidate } from "../src/playback/search.ts";
+import { FakeThePornDB, tpdbScene, tpdbUuid } from "../src/testing/fake-theporndb.ts";
+import { runBackgroundWork, stashGraphQL, thePornDBInstall, withClock } from "../src/testing/theporndb-install.ts";
+import type { TpdbScene, TpdbSite } from "../src/theporndb/client.ts";
+
+const T0 = Date.parse("2026-12-18T10:00:00Z");
+
+const site = (n: number, name: string, network?: TpdbSite): TpdbSite => ({
+  uuid: tpdbUuid(n, 1), id: n, parent_id: network?.id ?? null, network_id: network?.id ?? null, name, url: null,
+  ...(network ? { network, parent: network } : {}),
+});
+const r18 = site(9482, "R18");
+const kmp = site(9506, "KMPVR-Color-", r18);
+const bellesa = site(3572, "Bellesa Films");
+const hana = { id: tpdbUuid(9, 2), _id: 9, name: "Hana Mori", disambiguation: null, aliases: [], extras: { gender: "Female", birthday: null } };
+
+function entry(n: number, type: string, title: string, on: TpdbSite, date: string, externalId: string | null): TpdbScene {
+  return {
+    ...tpdbScene(n, date, T0 - 86_400_000),
+    type, title, external_id: externalId, site: on, created: `${date}T05:36:30.000000Z`,
+    performers: [{ id: tpdbUuid(100 + n, 3), _id: 100 + n, name: "Hana Mori", parent: hana }],
+    duration: type === "Movie" ? 8890 : 4920,
+  };
+}
+
+/** As ThePornDB lists them (2026-12-18): the code in the title and, lower case, in `external_id`; `sku` null. */
+const javTitle = entry(1, "JAV", "SAVR-01242: Adult Breast Sucking In Class", kmp, "2026-12-16", "savr-01242");
+const movie = entry(2, "Movie", "Perfect Chemistry 3", bellesa, "2026-12-15", "3193360");
+const plain = entry(3, "Scene", "Chemistry Class", bellesa, "2026-12-14", "chemistry-class");
+
+/** A ThePornDB-only install with these What to import settings and the indexers' recent releases. */
+function install(settings: Record<string, unknown> = {}) {
+  const tpdb = new FakeThePornDB(() => Date.now());
+  tpdb.scenes = [plain];
+  tpdb.jav = [javTitle];
+  tpdb.movies = [movie];
+  tpdb.sites = [r18, kmp, bellesa];
+  tpdb.performers = [hana];
+  const w = thePornDBInstall(tpdb);
+  const indexed: Candidate[] = [];
+  (w.h as unknown as { settings: unknown }).settings = { get: () => ({ hintProviders: false, ...settings }) };
+  (w.h as unknown as { sources: unknown }).sources = { resolve: (q: { kind: string }) => ({ candidates: q.kind === "indexer_search" ? indexed : [] }) };
+  return { ...w, indexed };
+}
+type Install = ReturnType<typeof install>;
+
+const SCENE_FIELDS = "id title code date studio { id name }";
+type Shown = { id: string; title: string; code: string | null; date: string; studio: { id: string; name: string } | null };
+
+async function findScenes(w: Install, filter: Record<string, unknown>, sceneFilter: Record<string, unknown> = {}) {
+  const data = await stashGraphQL(w, "FindScenes", `query FindScenes($filter: FindFilterType, $scene_filter: SceneFilterType) { findScenes(filter: $filter, scene_filter: $scene_filter) { count scenes { ${SCENE_FIELDS} } } }`, { filter, scene_filter: sceneFilter });
+  return data.findScenes as { count: number; scenes: Shown[] };
+}
+
+async function favourite(w: Install, id: string) {
+  await stashGraphQL(w, "UpdateStudioFavorite", "mutation UpdateStudioFavorite($id: ID!, $favorite: Boolean!) { studioUpdate(input: { id: $id, favorite: $favorite }) { id favorite } }", { id, favorite: true });
+}
+
+const keptTitles = (w: Install) => w.kept().map((i) => i.title).sort();
+const asked = (w: Install, path: string) => w.tpdb.received.filter((r) => new URL(r.url).pathname.startsWith(path)).length;
+
+describe("JAV titles and movies from ThePornDB", () => {
+  it("keeps none while their switches are off, even what a Viewer searches for", withClock(T0, async () => {
+    const w = install();
+    await findScenes(w, { q: "Chemistry" });
+    await findScenes(w, { q: "SAVR-01242" });
+    await runBackgroundWork(w);
+    assert.deepEqual(keptTitles(w), ["Chemistry Class"]);
+    assert.equal(asked(w, "/jav") + asked(w, "/movies"), 0, "ThePornDB's JAV and movies are not asked for");
+  }));
+
+  it("keeps a JAV title with its label as the Studio and its product code as the code, and a movie as one Scene", withClock(T0, async () => {
+    const w = install({ jav: true, movies: true });
+    await findScenes(w, { q: "Chemistry" });
+    await findScenes(w, { q: "SAVR-01242" });
+    await runBackgroundWork(w);
+    assert.deepEqual(keptTitles(w), ["Chemistry Class", "Perfect Chemistry 3", "SAVR-01242: Adult Breast Sucking In Class"]);
+
+    const jav = (await findScenes(w, { q: "SAVR" })).scenes;
+    assert.deepEqual(jav.map((s) => ({ code: s.code, studio: s.studio?.name })), [{ code: "SAVR-1242", studio: "KMPVR-Color-" }]);
+    const film = (await findScenes(w, { q: "Perfect Chemistry" })).scenes;
+    assert.deepEqual(film.map((s) => ({ code: s.code, studio: s.studio?.name })), [{ code: null, studio: "Bellesa Films" }], "a movie's catalogue number is not a code");
+
+    // The Owner's Rules tell them apart by the Scene type.
+    const typeOf = (title: string) => w.kept().find((i) => i.title === title)?.fields?.sceneType;
+    assert.deepEqual([typeOf("Chemistry Class"), typeOf(javTitle.title), typeOf(movie.title)], [undefined, "JAV", "Movie"]);
+  }));
+
+  it("keeps no JAV title or movie while off, even one ThePornDB answers among its Scenes", withClock(T0, async () => {
+    const w = install();
+    w.tpdb.scenes.push(javTitle, movie);
+    await findScenes(w, {}, { studios: { value: [`tpdb-${kmp.uuid}`, `tpdb-${bellesa.uuid}`], modifier: "INCLUDES" } });
+    await runBackgroundWork(w);
+    assert.deepEqual(keptTitles(w), ["Chemistry Class"]);
+  }));
+
+  it("keeps only the kinds switched on", withClock(T0, async () => {
+    const w = install({ movies: true });
+    await findScenes(w, { q: "Chemistry" });
+    await findScenes(w, { q: "SAVR-01242" });
+    await runBackgroundWork(w);
+    assert.deepEqual(keptTitles(w), ["Chemistry Class", "Perfect Chemistry 3"]);
+    assert.equal(asked(w, "/jav"), 0);
+  }));
+
+  it("brings a Favourite Studio's JAV titles and movies with its Scenes, and walks them when switched on later", withClock(T0, async () => {
+    const settings: Record<string, unknown> = {};
+    const w = install(settings);
+    const more = entry(4, "Movie", "Perfect Chemistry 2", bellesa, "2026-10-01", "3100000");
+    w.tpdb.movies.push(more);
+    await favourite(w, `tpdb-${bellesa.uuid}`);
+    await runBackgroundWork(w);
+    assert.deepEqual(keptTitles(w), ["Chemistry Class"]);
+
+    settings.movies = true;
+    await runBackgroundWork(w);
+    assert.deepEqual(keptTitles(w), ["Chemistry Class", "Perfect Chemistry 2", "Perfect Chemistry 3"]);
+
+    // The hourly sync brings its new movie, as its new Scenes.
+    w.tpdb.movies.push(entry(5, "Movie", "Perfect Chemistry 4", bellesa, "2026-12-18", "3200000"));
+    mock.timers.setTime(Date.now() + 2 * 3_600_000);
+    await runBackgroundWork(w);
+    assert.ok(keptTitles(w).includes("Perfect Chemistry 4"));
+    assert.equal(asked(w, "/jav"), 0);
+    assert.equal(w.tpdb.tooMany, 0);
+  }));
+
+  it("Matches a Release to a JAV title by its product code, as releases write it", withClock(T0, async () => {
+    const release = (title: string, k: number): Candidate => ({ title, infoHash: k.toString(16).padStart(40, "0"), seeders: 10, indexer: "x", cached: true });
+    const off = install();
+    off.indexed.push(release("SAVR-1242 Adult Breast Sucking 1080p", 1));
+    await runBackgroundWork(off);
+    assert.deepEqual(keptTitles(off), []);
+    assert.equal(asked(off, "/jav"), 0, "not looked up while JAV is off");
+
+    const w = install({ jav: true });
+    w.indexed.push(release("SAVR-1242 Adult Breast Sucking 1080p", 1), release("[FHD] ABCD-777 Somebody Else", 2));
+    await runBackgroundWork(w);
+    assert.deepEqual(keptTitles(w), [javTitle.title]);
+    assert.equal(w.kept()[0]!.fields?.availability, "yes", "its Release is stored: it plays now");
+  }));
+});

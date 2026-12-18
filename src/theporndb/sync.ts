@@ -14,7 +14,8 @@
 //   on any item, so they cost one request and nothing more.
 // - **Wanted:** `/changes` names no Studio, so a new Scene of a Studio or Performer whose whole
 //   history is wanted (a Favourite, `history.ts`) is not told apart there; instead each run reads
-//   each wanted history's newest page (25 Scenes, a request each) and keeps it. Only while ThePornDB
+//   each wanted history's newest page (25 Scenes, a request each; and of its JAV titles and its
+//   movies while the Owner keeps those, `jav-movies.ts`) and keeps it. Only while ThePornDB
 //   is the install's one source, as the walks themselves.
 // - **A walk** reads the Scenes' changes, then the Performers', then the wanted histories, from the time the last finished run
 //   started less `OVERLAP_MS`; an interrupted run resumes where it stopped (`theporndb/sync`).
@@ -35,6 +36,7 @@ import { FIRST } from "../work/chooser.ts";
 import { stopped, type Task, type TaskStep } from "../work/task.ts";
 import { PER_PAGE, REQUEST_GAP_MS, ThePornDBError, type ThePornDB, type TpdbPerformer } from "./client.ts";
 import { wantedHistories, type HistoryOf } from "./history.ts";
+import { listsKept, type ThePornDBList } from "./jav-movies.ts";
 import { holdsThePornDBScenes, keepThePornDBScenes, thePornDBNames } from "./keep.ts";
 import { THEPORNDB_INTEGRATION_KEY, THEPORNDB_KEY_PLACE, readThePornDBKey, thePornDBFor } from "./key.ts";
 import { thePornDBOnlyKey } from "./on-demand.ts";
@@ -66,8 +68,8 @@ interface Run {
   pending: string[];
   /** A renamed Performer's Scene list being read (its add-on id), and the next page. */
   renamed?: { id: string; page: number };
-  /** For the `wanted` stream: the wanted histories still to read the newest page of. */
-  wanted?: HistoryOf[];
+  /** For the `wanted` stream: the wanted histories still to read the newest page of, each list kept a read (absent: `/scenes`). */
+  wanted?: (HistoryOf & { list?: ThePornDBList })[];
   /** Scenes kept again this run. */
   refreshed: number;
 }
@@ -176,13 +178,14 @@ async function advance(host: Host, tpdb: ThePornDB, source: CatalogueSource, run
     const lists = thePornDBLists(tpdb, kvIds(host.kv));
     const number = await lists.numberOf(of.kind === "studio" ? "sites" : "performers", of.id);
     const filter = number === null ? null : of.kind === "studio" ? TPDB_QUERY.site(number) : TPDB_QUERY.performer(number);
-    const got = filter === null ? { scenes: [] } : await lists.scenes({ ...filter, ...TPDB_QUERY.newestReleased }, 1, PER_PAGE);
+    const got = filter === null ? { scenes: [] } : await lists.scenes({ ...filter, ...TPDB_QUERY.newestReleased }, 1, PER_PAGE, of.list);
     const kept = await keepThePornDBScenes(host, got.scenes, now);
     return { ...run, wanted: left, refreshed: run.refreshed + kept.written.length };
   }
   if (run.stream === "scenes") return { ...run, stream: "performers", page: 1, more: true, pending: [] };
   // Wanted histories are walked only while ThePornDB is the install's one source (`history.ts`).
-  const wanted = (await thePornDBOnlyKey(host)) ? await wantedHistories(host) : [];
+  const kept = await listsKept(host);
+  const wanted = (await thePornDBOnlyKey(host)) ? (await wantedHistories(host)).flatMap((of) => kept.map((list) => ({ ...of, list }))) : [];
   return wanted.length > 0 ? { ...run, stream: "wanted", more: false, pending: [], wanted } : null;
 }
 
