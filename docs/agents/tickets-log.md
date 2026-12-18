@@ -495,3 +495,16 @@ Performer, Studio or Tag take StashDB ids only. No kind item field or manifest p
 - **Not a bug:** the MYLF Labs walk "stopped at 100": ThePornDB lists exactly 100 Scenes for
   that site (`site_id=5070`, measured 2026-12-19); 5070 is its number, not a count.
 - **Matching:** unchanged. No kind item field, settings key or manifest permission added.
+
+## #45 follow-up: the quick start at level 1 (2026-12-19)
+
+- **Measured** on a ThePornDB-only throwaway: Scenes 9 → 171 in 2 minutes, then still for 16, a day
+  at about 20 minutes, then still for 18+ ("waiting for ThePornDB's pace · next: New releases").
+  Cause: "New Scenes from ThePornDB" was always level 3, so Run now dropped it after its slice
+  (`run-now.ts`) and Background work put New releases (level 2, asking ThePornDB too) ahead of it
+  at every turn of the pace, after waiting for the schedule's tick.
+- **Built:** `windowLevel` (`theporndb/widening.ts`): level 1 while the window's oldest day is not
+  walked (the first week, or days the Owner added), level 3 for a day added as it ends. Read from
+  the window's `walked`; no new key or field. While it is level 1 and under way, the Status page
+  names no task overdue (`overdueTasks`), as during the first StashDB build.
+- **Matching:** unchanged. No kind item field, settings key or manifest permission added.

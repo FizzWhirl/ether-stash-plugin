@@ -14,6 +14,14 @@ import { FakeThePornDB, tpdbScene, tpdbUuid } from "../src/testing/fake-thepornd
 import { backgroundJob } from "../src/testing/memory-host.ts";
 import { runBackgroundWork, thePornDBInstall, withClock } from "../src/testing/theporndb-install.ts";
 import type { TpdbScene, TpdbSite } from "../src/theporndb/client.ts";
+import { thePornDBWideningTask } from "../src/theporndb/widening.ts";
+import { REQUEST_GAP_MS } from "../src/theporndb/client.ts";
+import { thePornDBFor } from "../src/theporndb/key.ts";
+import { refused } from "../src/theporndb/refusals.ts";
+import { QUEUE, SLICE_MS, UPKEEP } from "../src/work/chooser.ts";
+import { workStep } from "../src/work/job.ts";
+import type { Task } from "../src/work/task.ts";
+import { TASKS } from "../src/work/tasks.ts";
 import { RUN_NOW_JOB } from "../src/work/routes.ts";
 
 const manifest = JSON.parse(await readFile(new URL("../manifest.json", import.meta.url), "utf8"));
@@ -66,6 +74,45 @@ const scenesAsked = (w: Install, from = 0) =>
 type Row = { key: string; label: string; value: string; tone: string };
 const statusPage = async (w: Install) => (await handle({ method: "GET", path: STATUS_PAGE }, w.h)).body as unknown as StatusPage;
 
+/** `world` with 150 more of Meadow's Scenes on each day of the last week: the week takes longer than a slice. */
+function busyWeek(settings: Record<string, unknown> = {}) {
+  const made = world(settings);
+  const more = Array.from({ length: 7 }, (_, d) => Array.from({ length: 150 }, () => scene(meadow, d + 1))).flat();
+  made.w.tpdb.scenes.push(...more);
+  return made;
+}
+
+/** Upkeep that is always wanted and asks ThePornDB at each step, as New releases does with many releases. */
+const upkeepAskingThePornDB: Task = {
+  id: "upkeep-asking-theporndb",
+  name: "Upkeep asking ThePornDB",
+  periodMs: 30 * 60_000,
+  wanted: async () => UPKEEP,
+  runNow: async () => true,
+  step: async (host) => {
+    try {
+      await thePornDBFor(host, FakeThePornDB.TOKEN).get(`/sites/${meadow.id}`);
+    } catch (caught) {
+      const later = refused(caught, "Asking ThePornDB");
+      if (later) return later;
+      throw caught;
+    }
+    return { done: false, progress: "Asked ThePornDB", continueInMs: REQUEST_GAP_MS };
+  },
+};
+
+/** The Run now job's calls until it ends; the clock moves as each asks. */
+async function runNowJob(w: Install): Promise<void> {
+  let continuation: unknown;
+  for (let i = 0; i < 2_000; i++) {
+    const reply = await post(w, RUN_NOW_JOB, continuation === undefined ? {} : { continuation });
+    if (reply.done === true) return;
+    continuation = reply.continuation;
+    mock.timers.setTime(Date.now() + Math.max(100, Number(reply.continueInMs ?? 0)));
+  }
+  throw new Error("Run now never ended");
+}
+
 const lastWeek = Array.from({ length: 7 }, (_, i) => dayOf(T0 - (i + 1) * DAY));
 const inWeek = (s: TpdbScene) => lastWeek.includes(s.date!);
 
@@ -94,6 +141,34 @@ describe("Build the Catalogue on a ThePornDB-only install", () => {
       mock.timers.setTime(Date.now() + Math.max(100, Number(reply.continueInMs ?? 0)));
     }
     assert.ok(keptIds(w).size > 0, "Scenes kept within a minute");
+  }));
+
+  it("the press walks the whole week, though it takes longer than a slice", withClock(T0, async () => {
+    const { w } = busyWeek();
+    await build(w);
+    await runNowJob(w);
+    assert.deepEqual([...new Set(scenesAsked(w))], lastWeek, "every day of the week walked by the press");
+    assert.ok(Date.now() - T0 > SLICE_MS, "the week took longer than a slice");
+    assert.equal(keptIds(w).size, 37 + 7 * 150);
+  }));
+
+  it("Background work walks the week ahead of upkeep that asks ThePornDB too", withClock(T0, async () => {
+    const { w } = busyWeek();
+    const tasks = [...TASKS, upkeepAskingThePornDB];
+    let continuation: unknown;
+    while (new Set(scenesAsked(w)).size < lastWeek.length || keptIds(w).size < 37 + 7 * 150) {
+      assert.ok(Date.now() - T0 < 5 * 60_000, `the week is walked at ThePornDB's pace, not shared: ${new Set(scenesAsked(w)).size} days in 5 minutes`);
+      const reply = await workStep(w.h, continuation === undefined ? {} : { continuation }, Date.now, tasks);
+      continuation = reply.continuation;
+      mock.timers.setTime(Date.now() + Math.max(100, Number(reply.continueInMs ?? 0)));
+    }
+  }));
+
+  it("a new day once the week is walked takes its turn among the long queues", withClock(T0, async () => {
+    const { w } = world();
+    await build(w);
+    await runBackgroundWork(w);
+    assert.equal(await thePornDBWideningTask.wanted(w.h, T0 + DAY), QUEUE);
   }));
 
   it("adds each new day as it ends, and asks no day twice", withClock(T0, async () => {

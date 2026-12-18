@@ -3,8 +3,8 @@
 // the Run now job, which Ether starts, or hands back when it runs; a first build or a rewrite
 // answers no job (no action answers Background work's, which yields to playback). On a ThePornDB-only
 // install it is Run now on the days of new ThePornDB Scenes (`theporndb/widening.ts`, 7 days unless
-// the Owner set otherwise): Run now's job gives that walk one slice at once, so the first Scenes are
-// kept within a minute, and Background work walks the rest.
+// the Owner set otherwise): Run now's job walks that week at once (level 1 until it is walked), so
+// the first Scenes are kept within a minute.
 
 import type { Host } from "../host.ts";
 import { noteSetup } from "../status/setup.ts";
