@@ -18,12 +18,13 @@ import { stashImageId } from "../catalogue/item.ts";
 import { PERFORMER_KIND } from "../catalogue/performers.ts";
 import { itemPerformer } from "./performer-catalogue.ts";
 import type { Host } from "../host.ts";
-import { STASHDB_URL, type StashDB } from "../stashdb/client.ts";
+import type { StashDB } from "../stashdb/client.ts";
 import { isLocalSceneId, isSceneId, isStashDbId } from "../catalogue/scene-id.ts";
 import { editsDetails, localSceneUpdate, mayEditLocalScenes, OWNER_EDITS } from "../local/stashflow-edit.ts";
 import { withArguments } from "./arguments.ts";
 import { findPerformer, findPerformers, findStudio, findStudios, findTag, findTags, nameLookup, searchReader, stashdbOf, stats, studioLogos } from "./directory.ts";
 import { withTagIds } from "./tag-ids.ts";
+import { stashIdOf } from "./stash-ids.ts";
 import { setExactViewer } from "./exact.ts";
 import { etherStateOf, PresetRefused, ViewerState, type FavouriteKind, type Favourites, type Preset } from "./viewer-state.ts";
 import { MAX_FACET_VALUES } from "./paging.ts";
@@ -295,17 +296,18 @@ async function answerPresets(op: string, vars: Record<string, unknown>, state: V
   }
 }
 
-/** Types whose ids are StashDB's own, so their `stash_ids` can be told. */
-const FROM_STASHDB = new Set(["Scene", "Performer", "Studio", "Tag"]);
+/** Types whose ids are a Catalogue source's own, so their `stash_ids` can be told (`stash-ids.ts`). */
+const FROM_SOURCE = new Set(["Scene", "Performer", "Studio", "Tag"]);
 
 /**
  * Real values for fields a reply lacks, where the adapter knows them without asking anything:
- * a Scene's, Performer's, Studio's or Tag's StashDB id (every id here is one), and an O-count of
+ * a Scene's, Performer's, Studio's or Tag's id at its source (StashDB's or ThePornDB's), and an O-count of
  * 0 where none is kept. Everything else missing gets its type's empty value (`selection.ts`).
  */
 const derived: Derive = (type, field, object) => {
-  if (field === "stash_ids" && FROM_STASHDB.has(type) && typeof object.id === "string" && isStashDbId(object.id)) {
-    return [{ __typename: "StashID", endpoint: STASHDB_URL, stash_id: object.id }];
+  if (field === "stash_ids" && FROM_SOURCE.has(type) && typeof object.id === "string") {
+    const at = stashIdOf(object.id);
+    if (at) return [{ __typename: "StashID", ...at }];
   }
   if (field === "o_counter") return 0;
   return undefined;
@@ -366,7 +368,7 @@ async function answerData(host: Host, request: GraphQLRequest, options: GraphQLO
     if (personal) {
       const id = String(vars.id ?? ((vars.input ?? {}) as { id?: unknown }).id ?? "");
       if (!state) return error("Sign in with an Ether token to save this.", "UNAUTHENTICATED");
-      // A Scene's id may be a Local Scene's; a Performer's, Studio's or Tag's is always StashDB's.
+      // A Scene's id may be a Local or ThePornDB Scene's; a Performer's, Studio's or Tag's is StashDB's.
       if (!(SCENE_PERSONAL.has(op) ? isSceneId(id) : isStashDbId(id))) return error(`No such item: ${id}`, "NOT_FOUND");
       const run = personal(vars, options.now?.() ?? Date.now());
       if (typeof run === "string") return error(run, "READ_ONLY");

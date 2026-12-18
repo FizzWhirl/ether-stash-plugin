@@ -23,6 +23,7 @@ import { readApiKey, stashdbFor } from "../catalogue/job.ts";
 import { isLocalSceneId, isSceneId } from "../catalogue/scene-id.ts";
 import type { Host, KvService } from "../host.ts";
 import type { StashDB } from "../stashdb/client.ts";
+import { stashdbSource } from "../stashdb/source.ts";
 import { actionValues, type Toast } from "../actions.ts";
 import { localFileLeft, removeLocalFile, scenesWithMissing } from "./leave.ts";
 import { noteMissing } from "./missing.ts";
@@ -121,7 +122,7 @@ async function unignore(host: Host, r: LocalFileRecord, db: StashDB | null): Pro
     await writeLocalScene(host, restored);
     return true;
   }
-  const scene = db ? await db.scene(r.sceneId).catch(() => null) : null;
+  const scene = db ? await stashdbSource(db).scene(r.sceneId).catch(() => null) : null;
   if (!scene || scene.deleted) {
     // Read again by the next scan, as a new file.
     await store.remove(r.root, r.path);

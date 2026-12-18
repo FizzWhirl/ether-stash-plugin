@@ -37,6 +37,7 @@ import { COUNTED_FIELDS, readCounts, SURE_COVERAGE } from "./counts.ts";
 import { exactCount, libraryOf, rememberedCount, valueEstimate, WALK_FROM } from "./paging.ts";
 import { saveExact } from "./exact.ts";
 import type { Host } from "../host.ts";
+import { sourceOfId } from "../catalogue/scene-id.ts";
 import type { DirectoryQuery, StashDB, StashPerformer, StashStudio, StashTag } from "../stashdb/client.ts";
 import { asksNothing, idsOf, isSet, passes, UnsupportedFilter, withModifier, type DateCriterion, type IntCriterion, type StringCriterion } from "./criteria.ts";
 import { logoState } from "./images.ts";
@@ -1246,6 +1247,7 @@ export async function findTags(host: Host, db: StashDB, filter: FindFilter, crit
 }
 
 export async function findPerformer(host: Host, db: StashDB, id: string, mine: Mine = NONE) {
+  if (sourceOfId(id) !== "stashdb") return null;
   const p = await db.performer(id);
   if (!p) return null;
   remember(host, "performer", p.id, p.name);
@@ -1253,6 +1255,7 @@ export async function findPerformer(host: Host, db: StashDB, id: string, mine: M
 }
 
 export async function findStudio(host: Host, db: StashDB, id: string, mine: Mine = NONE) {
+  if (sourceOfId(id) !== "stashdb") return null;
   const s = await db.studio(id);
   if (!s) return null;
   remember(host, "studio", s.id, s.name);
@@ -1261,7 +1264,9 @@ export async function findStudio(host: Host, db: StashDB, id: string, mine: Mine
 }
 
 export async function findTag(host: Host, db: StashDB, id: string, mine: Mine = NONE) {
-  // A Scene's Tag whose id was not known yet carries its name (`tag-ids.ts`).
+  // A Scene's Tag whose id was not known yet carries its name (`tag-ids.ts`). Another source's
+  // Tag id is never asked of StashDB, by id or as a name.
+  if (sourceOfId(id) !== "stashdb") return null;
   const t = UUID_ID.test(id) ? await db.tag(id) : ((await db.tagsNamed([id]).catch(() => [null]))[0] ?? null);
   if (!t) return null;
   remember(host, "tag", t.id, t.name);

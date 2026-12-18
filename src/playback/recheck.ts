@@ -42,6 +42,7 @@ import { keepScene, readFilters } from "../catalogue/filters.ts";
 import { sceneToItem } from "../catalogue/item.ts";
 import type { Host } from "../host.ts";
 import type { StashDB } from "../stashdb/client.ts";
+import { stashdbSource } from "../stashdb/source.ts";
 import { settle } from "./availability.ts";
 import { checkLength, lengthDone } from "./length-check.ts";
 import { readPackQueue, readPrepared, RECHECK_KEY } from "./prepared.ts";
@@ -255,7 +256,7 @@ export async function recheckStep(host: Host, now = Date.now(), stashdb?: StashD
       stillUnprobed.push(id);
       continue;
     }
-    const scene = await db.scene(id).catch(() => null);
+    const scene = await stashdbSource(db).scene(id).catch(() => null);
     if (!scene || scene.deleted || !keepScene(scene, filters)) continue;
     probes++;
     const { verdict } = await checkLength(host, sceneToItem(scene, true, filters));
@@ -276,7 +277,7 @@ export async function recheckStep(host: Host, now = Date.now(), stashdb?: StashD
     }
     // Not Available once nothing starts at once (a Local file keeps it). Each StashDB read counts
     // against the call's share.
-    const stash = () => (written++, db.scene(id));
+    const stash = () => (written++, stashdbSource(db).scene(id));
     try {
       if ((await settle(host, id, "recheck", { stash, filters, shown: true })) === "no") counts.unmarked++;
       await forgetRechecked(store, id);
