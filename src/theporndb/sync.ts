@@ -53,6 +53,7 @@ import { PER_PAGE, REQUEST_GAP_MS, type ThePornDB, type TpdbPerformer } from "./
 import { wantedHistories, type HistoryOf } from "./history.ts";
 import { stashDbBeside } from "./gap-fill.ts";
 import { stashDbRefused, thePornDBKeyRejected, THEPORNDB_KEY_REJECTED, thePornDBWaiting } from "./refusals.ts";
+import { countThePornDBCatalogue } from "./catalogue-counts.ts";
 import { favouriteWalksDue, upkeepFavouriteWalks } from "./favourites.ts";
 import { stashDbKeyRemoved } from "./key-removed.ts";
 import { anyPairings, PAIR_BUCKETS, pairedStashDbPerformersIn, repointPairs } from "./performer-pair-store.ts";
@@ -346,6 +347,8 @@ async function syncStep(host: Host, now: number): Promise<TaskStep> {
   const wantedAfter = run.wantedAfter ?? state.wantedAfter;
   const finished: SyncState = { v: 1, syncedFrom: run.startedAt, lastFinished: now, ...(pairsCheckedAt !== undefined ? { pairsCheckedAt } : {}), ...(wantedAfter !== undefined ? { wantedAfter } : {}) };
   await writeState(host, finished);
+  // The Status page's figures (`catalogue-counts.ts`); a failure leaves the last ones.
+  await countThePornDBCatalogue(host, now).catch(() => undefined);
   await publishCard(host, "ok", now);
   return { done: true, progress: `Synced ThePornDB: ${count(run.refreshed, "Scene")} kept again.` };
 }

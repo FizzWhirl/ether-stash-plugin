@@ -223,8 +223,8 @@ StashDB's Tags and synced like any other.
 
 Remove StashDB's key from an install with both, and the Catalogue keeps StashDB's Scenes, but
 nothing can then ask StashDB which ThePornDB Scenes it holds. Until the key is back, ThePornDB adds
-only what Viewers look up, leaving out a Scene a StashDB Scene in the Catalogue already is (the
-ThePornDB Studio paired with it before, the same day, a Performer in common); Favourites'
+only what Viewers look up, and of that only the Scenes of Studios StashDB was found, while the key
+was there, not to hold (a Studio StashDB holds, or one never looked for, brings nothing); Favourites'
 histories, automatic Studios, Studios to always import and Days of new ThePornDB Scenes wait, and
 Needs attention says "StashDB's key was removed: ThePornDB adds only what Viewers look up until it
 is back". The hourly sync still keeps the ThePornDB Scenes current.
@@ -908,6 +908,7 @@ Ether checks the add-on often. It asks for attention, with a reason, when:
 
 - neither a StashDB API key nor a ThePornDB API token is saved;
 - StashDB rejected the key or ThePornDB the token, or the last StashDB sync failed;
+- StashDB's key was removed from an install with both (see Connect a Catalogue source);
 - the add-on's storage is 90% full;
 - a scan of your own folders is held back until you confirm it;
 - a kind of background work has waited more than twice its usual wait to run (twice your interval
@@ -933,8 +934,10 @@ After that it shows:
   reasons above).
 - **Catalogue:** **Scenes in Ether**, when StashDB's last sync finished and when the next is
   due (named StashDB's when ThePornDB's is there too; left out on an install that never had a
-  StashDB key), ThePornDB's sync once ThePornDB Scenes are kept, and the ThePornDB Studios imported
-  automatically. Scenes in Ether is Ether's own count of the add-on's Scenes, taken each time a sync finishes
+  StashDB key), ThePornDB's sync once ThePornDB Scenes are kept, and, with a ThePornDB token, the
+  ThePornDB Studios imported (how many automatically, for a Favourite and always), ThePornDB's
+  Scenes (counted by its sync about once a day), the cooldown while ThePornDB has asked the add-on
+  to wait, and the Studios imported automatically by name. Scenes in Ether is Ether's own count of the add-on's Scenes, taken each time a sync finishes
   (your Local Scenes are among them), so it matches the count Ether shows as of the last sync.
   **Sync now** asks for a sync, which Background work runs next.
 - **Playing:** Scenes Available, new Scenes waiting to be prepared ahead, how many were prepared
