@@ -8,6 +8,8 @@
 // 1. reads that page once, keeping only releases not seen before (`seen`, at most `MAX_SEEN` keys);
 // 2. keeps those named the way scene releases are (`Studio YY MM DD Performer Name Title …`) with a
 //    date in the last `MAX_AGE_DAYS`;
+//    A release named by a JAV title's product code (`SAVR-242 …`) is kept too while the Owner keeps
+//    ThePornDB's JAV titles, and found by that code (`javTitleOfRelease`);
 // 3. finds the Scene on the Catalogue source (`catalogue/source.ts`): the performer the name starts with (two or three words, by name or
 //    alias), then that performer's Scenes on that date, kept when the release Matches by rule (f).
 //    Ether's own library search (`kinds.browse`) is refused in a job ("requires an authenticated
@@ -60,11 +62,12 @@ import { checkForScene } from "./usenet.ts";
 import { applyVerdict } from "./verdict.ts";
 import { noteIndexerAnswer } from "../status/setup.ts";
 import { countMatchedRelease } from "../theporndb/automatic.ts";
-import { REQUEST_GAP_MS, ThePornDBError } from "../theporndb/client.ts";
+import { PER_PAGE, REQUEST_GAP_MS, ThePornDBError } from "../theporndb/client.ts";
 import { keepThePornDBScenes } from "../theporndb/keep.ts";
 import { thePornDBFor } from "../theporndb/key.ts";
 import { thePornDBOnlyKey } from "../theporndb/on-demand.ts";
-import { kvIds } from "../theporndb/source.ts";
+import { productCodeForms, releaseProductCode, listsKept } from "../theporndb/jav-movies.ts";
+import { kvIds, thePornDBLists, type ThePornDBLists } from "../theporndb/source.ts";
 import type { HintCandidate } from "../hints/catalogues.ts";
 
 export const FEED_STATE_KEY = "feed/state";
@@ -87,8 +90,12 @@ export const MAX_PER_CALL = 8;
 /** A job call stops starting new lookups after this long. */
 export const CALL_BUDGET_MS = 4000;
 
-/** A release waiting to be Matched; a Porn Tube one with its ThePornDB Scene once read (`sceneOfQueued`). */
-export type QueuedRelease = HintCandidate & { numbered?: StashScene | null };
+/**
+ * A release waiting to be Matched; a Porn Tube one with its ThePornDB Scene once read
+ * (`sceneOfQueued`); one named by a product code with the code's forms already looked up
+ * (`javTitleOfRelease`), so a lookup thrown back by ThePornDB's pace goes on from the next form.
+ */
+export type QueuedRelease = HintCandidate & { numbered?: StashScene | null; codeFormsTried?: number };
 
 export interface FeedState {
   v: 1;
@@ -216,9 +223,13 @@ export async function feedStep(host: Host, now = Date.now(), clock: () => number
   const apiKey = stashdb ? null : await readApiKey(host);
   const db = stashdb ?? (apiKey ? stashdbFor(host, apiKey) : null);
   const tpdbKey = db ? null : await thePornDBOnlyKey(host);
-  const sources = catalogueSources({ stashdb: db, theporndb: tpdbKey ? thePornDBFor(host, tpdbKey) : null, ids: kvIds(host.kv) });
+  const tpdb = tpdbKey ? thePornDBFor(host, tpdbKey) : null;
+  const sources = catalogueSources({ stashdb: db, theporndb: tpdb, ids: kvIds(host.kv) });
   // StashDB with its key; else ThePornDB, the install's one source.
   const source = sources.stashdb ?? sources.theporndb;
+  // ThePornDB's JAV titles, while the Owner keeps them: a release named by its product code is looked up there.
+  const javTitles = tpdb && (await listsKept(host)).includes("jav") ? thePornDBLists(tpdb, kvIds(host.kv)) : null;
+  const named = (title: string, maxAgeDays?: number) => !!sceneName(title, now, maxAgeDays) || (!!javTitles && releaseProductCode(title) !== null);
   const run = (s.run ??= emptyRun());
   if (s.queue.length === 0 && (s.stashIds?.length ?? 0) === 0 && (s.polledAt === undefined || now - s.polledAt >= FEED_EVERY_MS - 60_000)) {
     s.polledAt = now;
@@ -242,7 +253,7 @@ export async function feedStep(host: Host, now = Date.now(), clock: () => number
       seen.add(key);
       s.seen.push(key);
       run.fresh++;
-      if (!sceneName(c.title, now)) continue;
+      if (!named(c.title)) continue;
       run.named++;
       if (s.queue.length < MAX_QUEUE) s.queue.push(c);
     }
@@ -253,7 +264,7 @@ export async function feedStep(host: Host, now = Date.now(), clock: () => number
     s.errors.push(...hints.errors);
     run.hints = (run.hints ?? 0) + hints.candidates.length + hints.stashIds.length;
     for (const c of hints.candidates) {
-      if (!sceneName(c.title ?? "", now, Infinity)) continue;
+      if (!named(c.title ?? "", Infinity)) continue;
       run.named++;
       if (s.queue.length < MAX_QUEUE) s.queue.push(c);
     }
@@ -269,12 +280,12 @@ export async function feedStep(host: Host, now = Date.now(), clock: () => number
   let pacedMs: number | null = null;
   while (source?.scenesOn && s.queue.length > 0 && looked < MAX_PER_CALL && clock() - started < CALL_BUDGET_MS) {
     const queued = s.queue.shift()!;
-    const { tpdbNumber: _number, numbered: _numbered, ...c } = queued;
+    const { tpdbNumber: _number, numbered: _numbered, codeFormsTried: _tried, ...c } = queued;
     looked++;
     const hint = HINT_PROVIDER.get(c.indexer ?? "") ?? null;
     let scene: StashScene | null;
     try {
-      scene = await sceneOfQueued(source, queued, now, hint ? Infinity : MAX_AGE_DAYS, ids);
+      scene = (await sceneOfQueued(source, queued, now, hint ? Infinity : MAX_AGE_DAYS, ids)) ?? (javTitles ? await javTitleOfRelease(javTitles, queued) : null);
     } catch (caught) {
       if (!(caught instanceof ThePornDBError && (caught.failure === "paced" || caught.failure === "cooling_down"))) throw caught;
       s.queue.unshift(queued);
@@ -344,6 +355,26 @@ export async function sceneOfRelease(source: Pick<CatalogueSource, "performersNa
   if (performerIds.length === 0) return null;
   const scenes = await source.scenesOn(name.date, performerIds, SCENES_ON_A_DATE);
   return scenesItNames(scenes.filter((sc) => !sc.deleted && releaseMatchesScene(sceneFacts(sc), title)), sceneFacts, title)[0] ?? null;
+}
+
+/**
+ * The JAV title a release name starting with a product code Matches (`SAVR-242 …`), found on
+ * ThePornDB's JAV list (`theporndb/jav-movies.ts`) by the code as the release writes it, then as
+ * ThePornDB pads it (`SAVR-00242`), a request each; kept when the release Matches it by the same
+ * rule (the code, `codeMatches`). Null when the name starts with no code or Matches none.
+ */
+async function javTitleOfRelease(lists: ThePornDBLists, queued: QueuedRelease): Promise<StashScene | null> {
+  const title = queued.title ?? "";
+  const code = releaseProductCode(title);
+  if (!code) return null;
+  const forms = productCodeForms(code);
+  for (let i = queued.codeFormsTried ?? 0; i < forms.length; i++) {
+    const found = (await lists.scenes({ q: forms[i]! }, 1, PER_PAGE, "jav")).scenes.filter((sc) => !sc.deleted && releaseMatchesScene(sceneFacts(sc), title));
+    queued.codeFormsTried = i + 1;
+    const best = scenesItNames(found, sceneFacts, title)[0];
+    if (best) return best;
+  }
+  return null;
 }
 
 /**

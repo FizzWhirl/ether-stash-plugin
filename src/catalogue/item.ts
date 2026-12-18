@@ -348,6 +348,9 @@ export const AGE_FIELDS: Record<string, { youngest: string; oldest: string }> = 
 /** The genders with a Performer of unknown age, spelled as `genders` spells them (`GENDERS`). */
 export const UNKNOWN_AGE_GENDERS_FIELD = "unknownAgeGenders";
 
+/** A ThePornDB JAV title's or movie's kind ("JAV", "Movie"), an `enum` field the manifest declares; a Scene has none. */
+export const SCENE_TYPE_FIELD = "sceneType";
+
 /** The length in whole minutes, for an Owner's Rules; the sorts and the length filter read `duration`. */
 export const LENGTH_MINUTES_FIELD = "lengthMinutes";
 
@@ -447,6 +450,9 @@ export function sceneToItem(given: StashScene, available?: boolean, filters: Cat
   const genders = unique(scene.performers.flatMap(({ performer }) => (performer.gender ? [GENDERS[performer.gender] ?? performer.gender] : [])));
   if (genders.length > 0) fields.genders = genders;
   if (scene.studio?.parent?.name) fields.network = scene.studio.parent.name;
+  // A ThePornDB JAV title or movie says so, for the Owner's Rules; a Scene has no value (so no
+  // rewrite of the Catalogue's Scenes came with the field, `theporndb/jav-movies.ts`).
+  if (scene.sceneType) fields[SCENE_TYPE_FIELD] = scene.sceneType;
   // StashDB's `site.name` on a Scene link is the link's type ("Studio"), so the site is its domain.
   const ages = agesByGender(scene, date);
   Object.assign(fields, performerLooks(scene, date, filters), ages.numbers);

@@ -16,6 +16,7 @@ import { thePornDbId, sourceOfId, THEPORNDB_PREFIX } from "../catalogue/scene-id
 import type { CatalogueSource } from "../catalogue/source.ts";
 import type { KvService } from "../host.ts";
 import type { ScenePage, StashImage, StashScene } from "../stashdb/client.ts";
+import { productCode, sceneTypeOf, type ThePornDBList } from "./jav-movies.ts";
 import { CHANGES_PER_PAGE, PER_PAGE, RESULT_CAP, type ThePornDB, type TpdbPerformer, type TpdbScene, type TpdbSite } from "./client.ts";
 
 /**
@@ -120,8 +121,12 @@ function studioOf(site: TpdbSite | null): StashScene["studio"] {
   };
 }
 
-/** A ThePornDB Scene in the `StashScene` shape, its ids `tpdb-`. */
+/**
+ * A ThePornDB Scene in the `StashScene` shape, its ids `tpdb-`. A JAV title or a movie is a Scene
+ * too, with its `sceneType`; a JAV title's code is its product code (`jav-movies.ts`).
+ */
 export function sceneFromThePornDB(s: TpdbScene): StashScene {
+  const sceneType = sceneTypeOf(s.type);
   const seen = new Set<string>();
   const performers: StashScene["performers"] = [];
   for (const p of s.performers ?? []) {
@@ -153,7 +158,7 @@ export function sceneFromThePornDB(s: TpdbScene): StashScene {
     production_date: null,
     duration: s.duration ?? null,
     fingerprints: (s.hashes ?? []).map((h) => ({ hash: h.hash, algorithm: h.type.toUpperCase(), duration: h.duration ?? 0, submissions: 1, reports: 0 })),
-    code: null,
+    code: sceneType === "JAV" ? productCode(s.external_id, s.title) : null,
     director: s.directors?.[0]?.name ?? null,
     deleted: false,
     created: s.created,
@@ -163,6 +168,7 @@ export function sceneFromThePornDB(s: TpdbScene): StashScene {
     performers,
     tags: (s.tags ?? []).filter((t) => t.uuid && t.name).map((t) => ({ id: thePornDbId(t.uuid), name: t.name })),
     images: images(s),
+    ...(sceneType ? { sceneType } : {}),
   };
 }
 
@@ -170,8 +176,8 @@ export function sceneFromThePornDB(s: TpdbScene): StashScene {
 export interface ThePornDBLists {
   /** A site's or shared Performer's number, looked up by its UUID once; null when ThePornDB has none. */
   numberOf(kind: "sites" | "performers", id: string): Promise<number | null>;
-  /** One page of `/scenes`, at most 25 a page, with ThePornDB's count of the whole list (within its 10,000 cap). */
-  scenes(query: Record<string, string | number>, pageNo: number, perPage: number): Promise<ScenePage>;
+  /** One page of `/scenes` (or `/jav`, `/movies`), at most 25 a page, with ThePornDB's count of the whole list (within its 10,000 cap). */
+  scenes(query: Record<string, string | number>, pageNo: number, perPage: number, list?: ThePornDBList): Promise<ScenePage>;
 }
 
 export function thePornDBLists(tpdb: ThePornDB, ids: ThePornDBIds): ThePornDBLists {
@@ -186,10 +192,10 @@ export function thePornDBLists(tpdb: ThePornDB, ids: ThePornDBIds): ThePornDBLis
       await ids.put(key, n);
       return n;
     },
-    async scenes(query, pageNo, perPage) {
+    async scenes(query, pageNo, perPage, list = "scenes") {
       const size = Math.min(perPage, PER_PAGE);
       if (pageNo > Math.floor(RESULT_CAP / size)) return EMPTY;
-      const answer = await tpdb.get<{ data?: TpdbScene[]; meta?: { total?: number } }>("/scenes", { ...query, page: pageNo, per_page: size });
+      const answer = await tpdb.get<{ data?: TpdbScene[]; meta?: { total?: number } }>(`/${list}`, { ...query, page: pageNo, per_page: size });
       const items = Array.isArray(answer?.data) ? answer.data : [];
       const total = Number(answer?.meta?.total);
       return { count: Number.isFinite(total) ? Math.min(total, RESULT_CAP) : (pageNo - 1) * size + items.length, scenes: items.map(sceneFromThePornDB) };
