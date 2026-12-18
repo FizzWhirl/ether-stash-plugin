@@ -1354,357 +1354,359 @@
     }
   });
 
-  // src/theporndb/jav-movies.ts
-  async function listsKept(host) {
-    let s = {};
+  // src/catalogue/performer-presence.ts
+  async function readSet(host, key) {
+    const raw = await Promise.resolve(host.kv.get(key)).catch(() => null);
+    if (!raw) return null;
+    const cache = cacheOf2(host);
+    const kept2 = cache.get(key);
+    if (kept2 && kept2.raw === raw) return kept2.set;
     try {
-      s = await host.settings?.get() ?? {};
+      const set = new Set(JSON.parse(raw));
+      cache.set(key, { raw, set });
+      return set;
     } catch {
+      return null;
     }
-    return ["scenes", ...s[JAV_SETTING] === true ? ["jav"] : [], ...s[MOVIES_SETTING] === true ? ["movies"] : []];
   }
-  function keptKind(scene, lists) {
-    if (!scene.sceneType) return true;
-    return lists.includes(scene.sceneType === "JAV" ? "jav" : "movies");
+  async function writeSet(host, key, set) {
+    await host.kv.put(key, JSON.stringify([...set]));
   }
-  function sceneTypeOf(type) {
-    const t = (type ?? "").trim().toLowerCase();
-    return t === "jav" ? "JAV" : t === "movie" ? "Movie" : void 0;
+  function presenceOf(id, sceneCount2, hidden) {
+    return sceneCount2 === 0 || hidden?.has(id) ? "no" : void 0;
   }
-  function productCode(externalId, title) {
-    const m = CODE.exec((externalId ?? "").trim()) ?? LEADING_CODE.exec((title ?? "").trim());
-    if (!m) return null;
-    return `${m[1].toUpperCase()}-${m[2].replace(/^0+/, "").padStart(3, "0")}`;
+  async function noteHidden(host, ids) {
+    if (ids.length === 0) return;
+    const hidden = new Set(await readHidden(host) ?? []);
+    const before = hidden.size;
+    for (const id of ids) hidden.add(id);
+    if (hidden.size !== before) await writeSet(host, HIDDEN_KEY, hidden);
   }
-  function releaseProductCode(title) {
-    const m = LEADING_CODE.exec(title.trim());
-    return m ? productCode(`${m[1]}-${m[2]}`, null) : null;
-  }
-  function productCodeForms(code) {
-    const m = CODE.exec(code);
-    if (!m) return [code];
-    const padded = `${m[1]}-${m[2].padStart(5, "0")}`;
-    return padded === code ? [code] : [code, padded];
-  }
-  var JAV_SETTING, MOVIES_SETTING, CODE, LEADING_CODE;
-  var init_jav_movies = __esm({
-    "src/theporndb/jav-movies.ts"() {
-      "use strict";
-      JAV_SETTING = "jav";
-      MOVIES_SETTING = "movies";
-      CODE = /^([A-Za-z]{2,6})-?(\d{2,6})$/;
-      LEADING_CODE = /^(?:\[[^\]]*\]\s*)?([A-Za-z]{2,6})-(\d{3,6})(?![A-Za-z0-9])/;
+  async function noteScenePerformers(host, items) {
+    const hidden = await readHidden(host);
+    if (!hidden || hidden.size === 0) return;
+    const found = /* @__PURE__ */ new Set();
+    for (const item of items) {
+      const ids = item.fields?.performerIds;
+      if (Array.isArray(ids)) {
+        for (const id of ids) if (typeof id === "string" && hidden.has(id)) found.add(id);
+      }
     }
-  });
-
-  // src/theporndb/source.ts
-  function kvIds(kv) {
-    const key = (k) => `theporndb/n/${k}`;
-    const listKey = (uuid) => `theporndb/list/${uuid.slice(0, 2).toLowerCase()}`;
-    const readLists = async (k) => {
+    if (found.size === 0) return;
+    const queue = new Set(await readSet(host, UNHIDE_KEY) ?? []);
+    const before = queue.size;
+    for (const id of found) if (queue.size < UNHIDE_MAX) queue.add(id);
+    if (queue.size !== before) await writeSet(host, UNHIDE_KEY, queue);
+  }
+  async function unhideWaiting(host) {
+    return ((await readSet(host, UNHIDE_KEY))?.size ?? 0) > 0;
+  }
+  async function unhideStep(host, db, kind, build) {
+    const queue = [...await readSet(host, UNHIDE_KEY) ?? []];
+    if (queue.length === 0) return { shown: 0, left: 0, passedOver: [] };
+    const tries2 = await readTries(host);
+    const triesBefore = JSON.stringify(tries2);
+    const settled = /* @__PURE__ */ new Set();
+    const passedOver = [];
+    const retry = [];
+    const failed = (id, caught) => {
+      const n2 = (tries2[id] ?? 0) + 1;
+      delete tries2[id];
+      settled.add(id);
+      if (n2 >= UNHIDE_TRIES) passedOver.push({ id, why: errorText(caught) });
+      else {
+        tries2[id] = n2;
+        settled.delete(id);
+        retry.push(id);
+      }
+    };
+    const read7 = [];
+    for (const id of queue.slice(0, UNHIDE_PER_CALL)) {
+      let p;
       try {
-        const raw = await kv.get(k);
-        const parsed = raw ? JSON.parse(raw) : null;
-        return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+        p = await db.performer(id);
+      } catch (caught) {
+        if (!ranOutOfTime(caught)) throw caught;
+        failed(id, caught);
+        break;
+      }
+      if (!p) {
+        settled.add(id);
+        delete tries2[id];
+        continue;
+      }
+      const item = build(p);
+      read7.push({ id, item: { ...item, fields: { ...item.fields ?? {}, [PRESENCE_FIELD]: "yes" } } });
+    }
+    const shownIds = [];
+    const kinds = host.kinds;
+    if (kinds && read7.length > 0) {
+      try {
+        await kinds.upsert(kind, read7.map((r) => r.item));
+        shownIds.push(...read7.map((r) => r.id));
       } catch {
-        return {};
-      }
-    };
-    return {
-      async listOf(uuid) {
-        const list = (await readLists(listKey(uuid)))[uuid.toLowerCase()];
-        return list === "jav" || list === "movies" ? list : "scenes";
-      },
-      async rememberLists(scenes) {
-        const changed = /* @__PURE__ */ new Map();
-        for (const s of scenes) {
-          const list = listOfScene(s);
-          if (!list || !owns2(s.id)) continue;
-          const uuid = uuidOf(s.id);
-          const k = listKey(uuid);
-          const group = changed.get(k) ?? await readLists(k);
-          if (group[uuid] === list) continue;
-          group[uuid] = list;
-          changed.set(k, group);
-        }
-        for (const [k, group] of changed) {
+        for (const r of read7) {
           try {
-            await kv.put(k, JSON.stringify(group));
-          } catch {
+            await kinds.upsert(kind, [r.item]);
+            shownIds.push(r.id);
+          } catch (caught) {
+            failed(r.id, caught);
           }
         }
-      },
-      async get(k) {
-        try {
-          const raw = await kv.get(key(k));
-          const n2 = raw === null ? NaN : Number(raw);
-          return Number.isFinite(n2) ? n2 : void 0;
-        } catch {
-          return void 0;
-        }
-      },
-      async put(k, n2) {
-        try {
-          await kv.put(key(k), String(n2));
-        } catch {
-        }
       }
-    };
-  }
-  function memoryIds() {
-    const held2 = /* @__PURE__ */ new Map();
-    const lists = /* @__PURE__ */ new Map();
-    return {
-      get: async (k) => held2.get(k),
-      put: async (k, n2) => void held2.set(k, n2),
-      listOf: async (uuid) => lists.get(uuid.toLowerCase()) ?? "scenes",
-      rememberLists: async (scenes) => {
-        for (const s of scenes) {
-          const list = listOfScene(s);
-          if (list && owns2(s.id)) lists.set(uuidOf(s.id), list);
-        }
-      }
-    };
-  }
-  function images(s) {
-    const out = [];
-    const background = s.background?.large ?? s.background?.full ?? null;
-    if (http(background)) out.push({ url: background, width: 1280, height: 720 });
-    if (http(s.image) && s.image !== background) out.push({ url: s.image, width: 1280, height: 720 });
-    if (http(s.poster)) out.push({ url: s.poster, width: 800, height: 1200 });
-    return out;
-  }
-  function studioOf(site) {
-    if (!site?.uuid) return null;
-    const above2 = [site.parent, site.network].find((p) => p?.uuid && p.uuid !== site.uuid) ?? null;
-    const network = site.network?.uuid && site.network.uuid !== site.uuid && site.network.uuid !== above2?.uuid ? site.network : null;
-    return {
-      id: thePornDbId(site.uuid),
-      name: site.name,
-      parent: above2 ? { id: thePornDbId(above2.uuid), name: above2.name } : null,
-      ...network ? { network: { id: thePornDbId(network.uuid), name: network.name } } : {}
-    };
-  }
-  function sceneFromThePornDB(s) {
-    const sceneType = sceneTypeOf(s.type);
-    const seen = /* @__PURE__ */ new Set();
-    const performers = [];
-    for (const p of s.performers ?? []) {
-      const shared = p.parent ?? p;
-      const id = thePornDbId(shared.id);
-      if (seen.has(id)) continue;
-      seen.add(id);
-      const gender = shared.extras?.gender ? GENDER[shared.extras.gender.trim().toLowerCase()] ?? null : null;
-      const image2 = shared.image ?? p.image;
-      performers.push({
-        as: p.name && p.name !== shared.name ? p.name : null,
-        performer: {
-          id,
-          name: shared.name,
-          disambiguation: shared.disambiguation ?? null,
-          gender,
-          deleted: false,
-          merged_into_id: null,
-          aliases: shared.aliases ?? [],
-          ...http(image2) ? { images: [{ url: image2 }] } : {}
-        }
-      });
     }
-    return {
-      id: thePornDbId(s.id),
-      title: s.title ?? null,
-      details: s.description ?? null,
-      release_date: s.date ?? null,
-      production_date: null,
-      duration: s.duration ?? null,
-      fingerprints: (s.hashes ?? []).map((h) => ({ hash: h.hash, algorithm: h.type.toUpperCase(), duration: h.duration ?? 0, submissions: 1, reports: 0 })),
-      code: sceneType === "JAV" ? productCode(s.external_id, s.title) : null,
-      director: s.directors?.[0]?.name ?? null,
-      deleted: false,
-      created: s.created,
-      updated: s.last_updated,
-      urls: http(s.url) ? [{ url: s.url, site: { name: "Studio" } }] : [],
-      studio: studioOf(s.site),
-      performers,
-      tags: (s.tags ?? []).filter((t) => t.uuid && t.name).map((t) => ({ id: thePornDbId(t.uuid), name: t.name })),
-      images: images(s),
-      ...sceneType ? { sceneType } : {}
-    };
-  }
-  async function thePornDBSceneIn(tpdb, list, uuid) {
-    const found = await tpdb.get(`/${list}/${uuid.toLowerCase()}`);
-    return found?.data?.id ? sceneFromThePornDB(found.data) : null;
-  }
-  function thePornDBLists(tpdb, ids) {
-    return {
-      async numberOf(kind, id) {
-        const key = `${kind}/${uuidOf(id)}`;
-        const known = await ids.get(key);
-        if (known !== void 0) return known;
-        const found = await tpdb.get(`/${kind}/${uuidOf(id)}`);
-        const n2 = Number(kind === "sites" ? found?.data?.id : found?.data?._id);
-        if (!Number.isFinite(n2)) return null;
-        await ids.put(key, n2);
-        return n2;
-      },
-      async scenes(query, pageNo, perPage, list = "scenes") {
-        const size = Math.min(perPage, PER_PAGE);
-        if (pageNo > Math.floor(RESULT_CAP / size)) return EMPTY;
-        const answer4 = await tpdb.get(`/${list}`, { ...query, page: pageNo, per_page: size });
-        const items = Array.isArray(answer4?.data) ? answer4.data : [];
-        const total = Number(answer4?.meta?.total);
-        return { count: Number.isFinite(total) ? Math.min(total, RESULT_CAP) : (pageNo - 1) * size + items.length, scenes: items.map(sceneFromThePornDB) };
-      }
-    };
-  }
-  function thePornDBSource(tpdb, ids) {
-    const { numberOf, scenes } = thePornDBLists(tpdb, ids);
-    async function sceneById(id) {
-      if (!owns2(id)) return null;
-      return thePornDBSceneIn(tpdb, await ids.listOf(uuidOf(id)), uuidOf(id));
+    for (const id of shownIds) {
+      settled.add(id);
+      delete tries2[id];
     }
-    return {
-      name: "theporndb",
-      owns: owns2,
-      async performersNamed(name) {
-        const key = name.toLowerCase();
-        const answer4 = await tpdb.get("/performers", { q: name, page: 1, per_page: NAMED_PERFORMERS2 });
-        return (answer4?.data ?? []).filter((p) => [p.name, ...p.aliases ?? []].some((n2) => n2.toLowerCase() === key)).map((p) => thePornDbId(p.id));
-      },
-      async scenesOn(date, performerIds, perPage) {
-        const out = [];
-        for (const id of performerIds.filter(owns2)) {
-          const n2 = await numberOf("performers", id);
-          if (n2 === null) continue;
-          const got = await scenes({ date, ...TPDB_QUERY.performer(n2) }, 1, perPage);
-          for (const s of got.scenes) if (!out.some((o) => o.id === s.id)) out.push(s);
-        }
-        return out.slice(0, perPage);
-      },
-      async studioScenes(id, pageNo, perPage) {
-        if (!owns2(id)) return EMPTY;
-        const n2 = await numberOf("sites", id);
-        return n2 === null ? EMPTY : scenes({ ...TPDB_QUERY.site(n2), ...TPDB_QUERY.oldestCreated }, pageNo, perPage);
-      },
-      async performerScenes(id, pageNo, perPage) {
-        if (!owns2(id)) return EMPTY;
-        const n2 = await numberOf("performers", id);
-        return n2 === null ? EMPTY : scenes({ ...TPDB_QUERY.performer(n2), ...TPDB_QUERY.oldestCreated }, pageNo, perPage);
-      },
-      scene: sceneById,
-      async sceneByNumber(n2) {
-        if (!Number.isSafeInteger(n2) || n2 <= 0) return null;
-        const found = await tpdb.get(`/scenes/${n2}`);
-        return found?.data?.id ? sceneFromThePornDB(found.data) : null;
-      },
-      async search(term, perPage) {
-        return (await scenes({ q: term }, 1, perPage)).scenes;
-      },
-      async scenesByHashes(files2) {
-        const out = [];
-        for (const hashes of files2) {
-          let found = [];
-          for (const h of hashes) {
-            const answer4 = await tpdb.get(`/scenes/hash/${encodeURIComponent(h.hash)}`, { type: h.algorithm });
-            const list = Array.isArray(answer4?.data) ? answer4.data : answer4?.data ? [answer4.data] : [];
-            found = list.map(sceneFromThePornDB);
-            if (found.length > 0) break;
+    if (shownIds.length > 0) {
+      const hidden = new Set(await readHidden(host) ?? []);
+      for (const id of shownIds) hidden.delete(id);
+      await writeSet(host, HIDDEN_KEY, hidden);
+    }
+    const left = [...queue.filter((id) => !settled.has(id) && !retry.includes(id)), ...retry];
+    if (left.length > 0) await writeSet(host, UNHIDE_KEY, left);
+    else await Promise.resolve(host.kv.delete(UNHIDE_KEY)).catch(() => void 0);
+    if (left.length === 0 || Object.keys(tries2).length === 0) await Promise.resolve(host.kv.delete(UNHIDE_TRIES_KEY)).catch(() => void 0);
+    else if (JSON.stringify(tries2) !== triesBefore) await host.kv.put(UNHIDE_TRIES_KEY, JSON.stringify(tries2));
+    return { shown: shownIds.length, left: left.length, passedOver };
+  }
+  async function readTries(host) {
+    try {
+      const raw = await host.kv.get(UNHIDE_TRIES_KEY);
+      const parsed = raw ? JSON.parse(raw) : {};
+      return parsed && typeof parsed === "object" ? parsed : {};
+    } catch {
+      return {};
+    }
+  }
+  function fullCheckDue(presence, presenceAt, fullFinished, now) {
+    if (presence) return true;
+    if (!presenceAt) return true;
+    const full = fullFinished ? Date.parse(fullFinished) : NaN;
+    if (Number.isFinite(full) && full > presenceAt) return true;
+    return now - presenceAt >= FULL_CHECK_DAYS * 864e5;
+  }
+  function remarked(item, mark) {
+    const { unavailable: _u, etag: _e, ...rest } = item;
+    return { ...rest, fields: { ...item.fields ?? {}, [PRESENCE_FIELD]: mark } };
+  }
+  async function presenceStep(host, kind, state, now, clock = Date.now, budgetMs = PRESENCE_BUDGET_MS) {
+    const kinds = host.kinds;
+    if (!kinds) return { state: null, progress: "Checking Performers against the Catalogue needs the kinds service." };
+    let s = state ?? { stage: "scenes", cursor: "", startedAt: now, marked: 0 };
+    const t0 = clock();
+    if (s.stage === "scenes") {
+      const found = new Set(s.cursor ? await readSet(host, PRESENT_NEXT_KEY) ?? [] : []);
+      let done = false;
+      let cursor2 = s.cursor;
+      do {
+        const page = await kinds.items(SCENE_KIND, cursor2, PRESENCE_PAGE);
+        for (const item of page.items) {
+          const ids = item.fields?.performerIds;
+          if (Array.isArray(ids)) {
+            for (const id of ids) if (typeof id === "string" && id) found.add(id);
           }
-          out.push(found);
         }
-        return out;
-      },
-      async changesSince(since, pageNo, perPage) {
-        const from = (pageNo - 1) * perPage;
-        const first = Math.floor(from / CHANGES_PER_PAGE) + 1;
-        const ids2 = [];
-        for (let p = first; ; p++) {
-          const got = await tpdb.changes("scenes", since, p);
-          ids2.push(...got.ids);
-          if (!got.more || p * CHANGES_PER_PAGE >= from + perPage) break;
-        }
-        const offset = from - (first - 1) * CHANGES_PER_PAGE;
-        const scenes2 = [];
-        for (const uuid of ids2.slice(offset, offset + perPage)) {
-          const s = await sceneById(thePornDbId(uuid));
-          if (s) scenes2.push(s);
-        }
-        scenes2.sort((x, y) => Date.parse(y.updated) - Date.parse(x.updated));
-        return { count: from + scenes2.length, scenes: scenes2 };
+        if (!page.nextCursor || page.items.length === 0) done = true;
+        else cursor2 = page.nextCursor;
+      } while (!done && clock() - t0 < budgetMs);
+      if (!done) {
+        await writeSet(host, PRESENT_NEXT_KEY, found);
+        return { state: { ...s, cursor: cursor2 }, progress: `Finding the Performers in the Catalogue: ${n(found.size)} so far.` };
       }
+      await writeSet(host, PRESENT_KEY, found);
+      await Promise.resolve(host.kv.delete(PRESENT_NEXT_KEY)).catch(() => void 0);
+      await Promise.resolve(host.kv.delete(HIDDEN_NEXT_KEY)).catch(() => void 0);
+      s = { ...s, stage: "performers", cursor: "", skip: 0 };
+      return { state: s, progress: `${n(found.size)} Performers have Scenes in the Catalogue; marking the rest.` };
+    }
+    const present2 = await readSet(host, PRESENT_KEY);
+    if (!present2) return { state: null, progress: "The Performers in the Catalogue were not found; checking again next time." };
+    const hiddenNext = new Set(s.cursor || s.skip ? await readSet(host, HIDDEN_NEXT_KEY) ?? [] : []);
+    let cursor = s.cursor;
+    let skip = s.skip ?? 0;
+    let writes = 0;
+    let pending = [];
+    const flush = async () => {
+      if (pending.length === 0) return;
+      await kinds.upsert(kind, pending);
+      writes += pending.length;
+      s.marked += pending.length;
+      pending = [];
     };
+    const pause = async (next) => {
+      await writeSet(host, HIDDEN_NEXT_KEY, hiddenNext);
+      return { state: next, progress: `Hiding Performers with no Scene in the Catalogue: ${n(s.marked)} changed so far.` };
+    };
+    for (; ; ) {
+      const page = await kinds.items(kind, cursor, PRESENCE_PAGE);
+      let i = skip;
+      for (; i < page.items.length; i++) {
+        if (writes + pending.length >= PRESENCE_WRITES_PER_CALL || clock() - t0 >= budgetMs) break;
+        const item = page.items[i];
+        const want = present2.has(item.id) ? "yes" : "no";
+        if (want === "no") hiddenNext.add(item.id);
+        const has = marked(item);
+        if (want === "no" ? has !== "no" : has === "no") pending.push(remarked(item, want));
+        if (pending.length >= PRESENCE_CHUNK) await flush();
+      }
+      await flush();
+      if (i < page.items.length) return pause({ ...s, cursor, skip: i });
+      if (!page.nextCursor || page.items.length === 0) {
+        await writeSet(host, HIDDEN_KEY, hiddenNext);
+        for (const key of [PRESENT_KEY, HIDDEN_NEXT_KEY]) await Promise.resolve(host.kv.delete(key)).catch(() => void 0);
+        return { state: null, progress: `Performers checked against the Catalogue: ${n(s.marked)} changed; ${n(hiddenNext.size)} hidden.`, marked: s.marked };
+      }
+      cursor = page.nextCursor;
+      skip = 0;
+      if (clock() - t0 >= budgetMs) return pause({ ...s, cursor, skip: 0 });
+    }
   }
-  var TPDB_QUERY, NAMED_PERFORMERS2, listOfScene, owns2, uuidOf, EMPTY, GENDER, http;
-  var init_source2 = __esm({
-    "src/theporndb/source.ts"() {
+  var SCENE_KIND, PRESENCE_FIELD, HIDDEN_KEY, UNHIDE_KEY, PRESENT_KEY, PRESENT_NEXT_KEY, HIDDEN_NEXT_KEY, FULL_CHECK_DAYS, PRESENCE_BUDGET_MS, PRESENCE_PAGE, PRESENCE_WRITES_PER_CALL, PRESENCE_CHUNK, UNHIDE_PER_CALL, UNHIDE_MAX, cacheOf2, readHidden, UNHIDE_TRIES, UNHIDE_TRIES_KEY, errorText, ranOutOfTime, marked;
+  var init_performer_presence = __esm({
+    "src/catalogue/performer-presence.ts"() {
       "use strict";
-      init_scene_id();
-      init_jav_movies();
-      init_client2();
-      TPDB_QUERY = {
-        /** A site's Scenes and its child sites'. */
-        site: (n2) => ({ site_id: n2, site_operation: "Site/Parent/Network" }),
-        performer: (n2) => ({ performer_id: n2 }),
-        /** Oldest created first: an order an edit does not change, so a walk reads each Scene once. */
-        oldestCreated: { orderBy: "former_created" },
-        /** Newest release date first: a whole history's walk (`history.ts`). */
-        newestReleased: { orderBy: "recently_released" },
-        /** Released on or before a day (`<=`), or before it (`<`): a walk past the 10,000-result cap. */
-        releasedUpTo: (date, operation) => ({ date, date_operation: operation })
-      };
-      NAMED_PERFORMERS2 = 10;
-      listOfScene = (s) => s.sceneType === "JAV" ? "jav" : s.sceneType === "Movie" ? "movies" : null;
-      owns2 = (id) => sourceOfId(id) === "theporndb";
-      uuidOf = (id) => id.slice(THEPORNDB_PREFIX.length).toLowerCase();
-      EMPTY = { count: 0, scenes: [] };
-      GENDER = {
-        female: "FEMALE",
-        male: "MALE",
-        "transgender female": "TRANSGENDER_FEMALE",
-        "trans female": "TRANSGENDER_FEMALE",
-        "transgender male": "TRANSGENDER_MALE",
-        "trans male": "TRANSGENDER_MALE",
-        intersex: "INTERSEX",
-        "non binary": "NON_BINARY",
-        "non-binary": "NON_BINARY"
-      };
-      http = (url) => typeof url === "string" && /^https?:\/\//i.test(url);
+      init_instance_memory();
+      init_numbers();
+      SCENE_KIND = "scene";
+      PRESENCE_FIELD = "inLibrary";
+      HIDDEN_KEY = "performers/hidden";
+      UNHIDE_KEY = "performers/unhide";
+      PRESENT_KEY = "performers/present";
+      PRESENT_NEXT_KEY = "performers/present-next";
+      HIDDEN_NEXT_KEY = "performers/hidden-next";
+      FULL_CHECK_DAYS = 30;
+      PRESENCE_BUDGET_MS = 12e3;
+      PRESENCE_PAGE = 1e3;
+      PRESENCE_WRITES_PER_CALL = 200;
+      PRESENCE_CHUNK = 10;
+      UNHIDE_PER_CALL = 5;
+      UNHIDE_MAX = 5e3;
+      cacheOf2 = instanceMemory(() => /* @__PURE__ */ new Map());
+      readHidden = (host) => readSet(host, HIDDEN_KEY);
+      UNHIDE_TRIES = 5;
+      UNHIDE_TRIES_KEY = "performers/unhide-tries";
+      errorText = (caught) => caught instanceof Error ? caught.message : String(caught);
+      ranOutOfTime = (caught) => /deadline|timed? ?out/i.test(errorText(caught));
+      marked = (item) => item.fields?.[PRESENCE_FIELD];
     }
   });
 
-  // src/catalogue/sources.ts
-  function catalogueSources(parts) {
-    const stashdb = parts.stashdb ? stashdbSource(parts.stashdb) : null;
-    const theporndb = parts.theporndb ? thePornDBSource(parts.theporndb, parts.ids ?? memoryIds()) : null;
-    const forId = (id) => {
-      const source = sourceOfId(id);
-      return source === "stashdb" ? stashdb : source === "theporndb" ? theporndb : null;
-    };
-    return {
-      list: [stashdb, theporndb].filter((s) => s !== null),
-      stashdb,
-      theporndb,
-      forId,
-      scene: (id) => forId(id)?.scene(id) ?? Promise.resolve(null)
-    };
+  // src/storage.ts
+  function isQuotaError(caught) {
+    const message = caught instanceof Error ? caught.message : String(caught);
+    return /quota exceeded/i.test(message);
   }
-  async function installSources(host, given = {}) {
-    const stashKey = given.stashdb !== void 0 ? null : await readApiKey(host);
-    const tpdbKey = await readThePornDBKey(host);
-    return catalogueSources({
-      stashdb: given.stashdb ?? (stashKey ? stashdbFor(host, stashKey) : null),
-      theporndb: tpdbKey ? thePornDBFor(host, tpdbKey) : null,
-      ids: kvIds(host.kv)
-    });
+  async function kvUsage(kv) {
+    try {
+      const usage = await kv.usage();
+      return usage && typeof usage.bytes === "number" && usage.quotaBytes > 0 ? usage : null;
+    } catch {
+      return null;
+    }
   }
-  var init_sources = __esm({
-    "src/catalogue/sources.ts"() {
+  function fullness(usage) {
+    return Math.max(usage.bytes / usage.quotaBytes, usage.quotaKeys > 0 ? usage.keys / usage.quotaKeys : 0);
+  }
+  function describeUsage(usage) {
+    return `Storage: ${mib(usage.bytes)} of ${mib(usage.quotaBytes)} MiB, ${thousands(usage.keys)} of ${thousands(usage.quotaKeys)} keys.`;
+  }
+  async function readJSON(kv, key, fits = () => true) {
+    try {
+      const raw = await kv.get(key);
+      const parsed = raw ? JSON.parse(raw) : null;
+      return parsed !== null && fits(parsed) ? parsed : null;
+    } catch {
+      return null;
+    }
+  }
+  var RELEASE_BUCKET_BYTES, IMAGE_BUCKET_BYTES, NEAR_FULL, StorageFull, thousands, mib;
+  var init_storage = __esm({
+    "src/storage.ts"() {
       "use strict";
-      init_source();
-      init_key();
-      init_source2();
-      init_job();
-      init_scene_id();
+      RELEASE_BUCKET_BYTES = 128 * 1024;
+      IMAGE_BUCKET_BYTES = 32 * 1024;
+      NEAR_FULL = 0.9;
+      StorageFull = class extends Error {
+        constructor() {
+          super("This server's storage is full, so the change was not saved. Ask the owner to check the add-on in Ether.");
+          this.name = "StorageFull";
+        }
+      };
+      thousands = (value) => String(Math.trunc(value)).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+      mib = (bytes) => (bytes / (1024 * 1024)).toFixed(1);
+    }
+  });
+
+  // src/catalogue/upcoming.ts
+  function isUpcoming(scene, today) {
+    return (scene.release_date ?? "") > today;
+  }
+  async function readShowUpcoming(host) {
+    try {
+      const s = await host.settings?.get() ?? {};
+      return s[SHOW_UPCOMING_SETTING] === true;
+    } catch {
+      return false;
+    }
+  }
+  async function splitUpcoming(kv, upserts, deletes, local2, { today, showAll, releaseDue, leftKept }) {
+    const before = await readJSON(kv, UPCOMING_KEY, (v) => typeof v === "object" && v !== null && !Array.isArray(v)) ?? {};
+    const kept2 = { ...before };
+    let changed = false;
+    const write3 = [];
+    const keptBack = [];
+    const leaving = /* @__PURE__ */ new Map();
+    for (const scene of upserts) {
+      if (!showAll && !local2.has(scene.id) && isUpcoming(scene, today)) {
+        kept2[scene.id] = scene;
+        keptBack.push(scene.id);
+        changed = true;
+      } else {
+        write3.push(scene);
+        if (scene.id in kept2) leaving.set(scene.id, scene);
+      }
+    }
+    for (const id of deletes) {
+      if (id in kept2) {
+        delete kept2[id];
+        changed = true;
+      }
+    }
+    for (const [id, scene] of releaseDue ? Object.entries(kept2) : []) {
+      if (keptBack.includes(id) || leaving.has(id) || leftKept.includes(id)) continue;
+      if (showAll || !isUpcoming(scene, today)) {
+        write3.push(scene);
+        leaving.set(id, scene);
+      }
+    }
+    const store = async (unwritten) => {
+      const missed = new Set(unwritten);
+      const staying = [];
+      for (const [id, scene] of leaving) {
+        const stays = missed.has(id);
+        if (stays) staying.push(id);
+        if (stays && kept2[id] === scene) continue;
+        if (stays) kept2[id] = scene;
+        else delete kept2[id];
+        changed = true;
+      }
+      if (!changed) return staying;
+      if (Object.keys(kept2).length === 0) await kv.delete(UPCOMING_KEY);
+      else await kv.put(UPCOMING_KEY, JSON.stringify(kept2));
+      return staying;
+    };
+    return { write: write3, keptBack, store };
+  }
+  var UPCOMING_KEY, SHOW_UPCOMING_SETTING, todayOf;
+  var init_upcoming = __esm({
+    "src/catalogue/upcoming.ts"() {
+      "use strict";
+      init_storage();
+      UPCOMING_KEY = "catalogue/upcoming";
+      SHOW_UPCOMING_SETTING = "showUpcoming";
+      todayOf = (nowMs) => new Date(nowMs).toISOString().slice(0, 10);
     }
   });
 
@@ -1912,110 +1914,6 @@
           else await this.kv.delete(key);
         }
       };
-    }
-  });
-
-  // src/storage.ts
-  function isQuotaError(caught) {
-    const message = caught instanceof Error ? caught.message : String(caught);
-    return /quota exceeded/i.test(message);
-  }
-  async function kvUsage(kv) {
-    try {
-      const usage = await kv.usage();
-      return usage && typeof usage.bytes === "number" && usage.quotaBytes > 0 ? usage : null;
-    } catch {
-      return null;
-    }
-  }
-  function fullness(usage) {
-    return Math.max(usage.bytes / usage.quotaBytes, usage.quotaKeys > 0 ? usage.keys / usage.quotaKeys : 0);
-  }
-  function describeUsage(usage) {
-    return `Storage: ${mib(usage.bytes)} of ${mib(usage.quotaBytes)} MiB, ${thousands(usage.keys)} of ${thousands(usage.quotaKeys)} keys.`;
-  }
-  async function readJSON(kv, key, fits = () => true) {
-    try {
-      const raw = await kv.get(key);
-      const parsed = raw ? JSON.parse(raw) : null;
-      return parsed !== null && fits(parsed) ? parsed : null;
-    } catch {
-      return null;
-    }
-  }
-  var RELEASE_BUCKET_BYTES, IMAGE_BUCKET_BYTES, NEAR_FULL, StorageFull, thousands, mib;
-  var init_storage = __esm({
-    "src/storage.ts"() {
-      "use strict";
-      RELEASE_BUCKET_BYTES = 128 * 1024;
-      IMAGE_BUCKET_BYTES = 32 * 1024;
-      NEAR_FULL = 0.9;
-      StorageFull = class extends Error {
-        constructor() {
-          super("This server's storage is full, so the change was not saved. Ask the owner to check the add-on in Ether.");
-          this.name = "StorageFull";
-        }
-      };
-      thousands = (value) => String(Math.trunc(value)).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
-      mib = (bytes) => (bytes / (1024 * 1024)).toFixed(1);
-    }
-  });
-
-  // src/sources/bytes.ts
-  function toBytes(value) {
-    if (value instanceof Uint8Array) return value;
-    if (value instanceof ArrayBuffer) return new Uint8Array(value);
-    if (value !== null && typeof value === "object") {
-      const shaped = value;
-      if (typeof shaped.bodyBase64 === "string") return base64Decode(shaped.bodyBase64);
-      if (typeof shaped.body === "string") return utf8Encode(shaped.body);
-    }
-    throw new Error(
-      `a host data call returned ${value === null ? "null" : typeof value}, which is not bytes; the guest envelope is {bodyBase64, size} and this caller did not convert it`
-    );
-  }
-  function utf8Encode(text2) {
-    return new globalCodec.TextEncoder().encode(text2);
-  }
-  function base64Decode(text2) {
-    const native = globalCodec.__ether_b64_decode;
-    if (typeof native === "function") {
-      try {
-        return new Uint8Array(native(text2));
-      } catch {
-      }
-    }
-    const length = text2.length;
-    const out = new Uint8Array((length * 3 >> 2) + 3);
-    let outIndex = 0;
-    let buffer = 0;
-    let bits = 0;
-    for (let at = 0; at < length; at += 1) {
-      const code = text2.charCodeAt(at);
-      if (code > 127) continue;
-      const value = B64_INDEX[code];
-      if (value < 0) continue;
-      buffer = (buffer << 6 | value) & 16777215;
-      bits += 6;
-      if (bits >= 8) {
-        bits -= 8;
-        out[outIndex] = buffer >> bits & 255;
-        outIndex += 1;
-      }
-    }
-    return out.subarray(0, outIndex);
-  }
-  var globalCodec, B64_ALPHABET, B64_INDEX;
-  var init_bytes = __esm({
-    "src/sources/bytes.ts"() {
-      "use strict";
-      globalCodec = globalThis;
-      B64_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-      B64_INDEX = (() => {
-        const table2 = new Int16Array(128).fill(-1);
-        for (let i = 0; i < B64_ALPHABET.length; i += 1) table2[B64_ALPHABET.charCodeAt(i)] = i;
-        return table2;
-      })();
     }
   });
 
@@ -2603,6 +2501,282 @@
     }
   });
 
+  // src/model-ledger.ts
+  function modelFailureCode(caught) {
+    const code = caught?.code;
+    if (typeof code === "string" && code !== "") return code;
+    const message = caught instanceof Error ? caught.message : String(caught);
+    if (/\b402\b|payment required|insufficient balance/i.test(message)) return "payment_required";
+    return /not_configured|forbidden|rate_limited|invalid_input|invalid_output|timeout|unavailable/.exec(message)?.[0] ?? "error";
+  }
+  var MODEL_CALLS_KEPT_PER_MINUTE, SEARCH_CALLER, WORDS_CALLER, SEARCH_CALLS_KEPT_PER_MINUTE, LEDGER_KEY, MINUTE, isSearch, ModelLedger;
+  var init_model_ledger = __esm({
+    "src/model-ledger.ts"() {
+      "use strict";
+      init_storage();
+      MODEL_CALLS_KEPT_PER_MINUTE = 18;
+      SEARCH_CALLER = "search";
+      WORDS_CALLER = "words";
+      SEARCH_CALLS_KEPT_PER_MINUTE = 8;
+      LEDGER_KEY = "ai/calls";
+      MINUTE = 6e4;
+      isSearch = (caller) => caller === SEARCH_CALLER;
+      ModelLedger = class {
+        constructor(kv) {
+          this.kv = kv;
+        }
+        async read(now) {
+          try {
+            const raw = await this.kv.get(LEDGER_KEY);
+            const parsed = raw ? JSON.parse(raw) : {};
+            const calls = Array.isArray(parsed.calls) ? parsed.calls.filter((c) => Array.isArray(c) && typeof c[0] === "number" && typeof c[1] === "string" && c[0] > now - MINUTE && c[0] <= now + MINUTE) : [];
+            const holdUntil = typeof parsed.holdUntil === "number" && parsed.holdUntil > now ? parsed.holdUntil : void 0;
+            const searchHoldUntil = typeof parsed.searchHoldUntil === "number" && parsed.searchHoldUntil > now ? parsed.searchHoldUntil : void 0;
+            return { calls, ...holdUntil !== void 0 ? { holdUntil } : {}, ...searchHoldUntil !== void 0 ? { searchHoldUntil } : {} };
+          } catch {
+            return { calls: [] };
+          }
+        }
+        async write(record) {
+          try {
+            await this.kv.put(LEDGER_KEY, JSON.stringify(record));
+          } catch (caught) {
+            if (!isQuotaError(caught)) throw caught;
+          }
+        }
+        /**
+         * How many calls `caller` may make now: within its `share` a minute and the plugin's whole
+         * minute. Search calls (`SEARCH_CALLER`) are a pool of their own (`SEARCH_CALLS_KEPT_PER_MINUTE`).
+         */
+        async room(now, caller, share) {
+          const record = await this.read(now);
+          const search2 = isSearch(caller);
+          if ((search2 ? record.searchHoldUntil : record.holdUntil) !== void 0) return 0;
+          const pool = record.calls.filter(([, who]) => isSearch(who) === search2);
+          const own = pool.filter(([, who]) => who === caller).length;
+          const whole3 = search2 ? SEARCH_CALLS_KEPT_PER_MINUTE : MODEL_CALLS_KEPT_PER_MINUTE;
+          return Math.max(0, Math.min((share ?? whole3) - own, whole3 - pool.length));
+        }
+        /** Count `count` calls `caller` made at `now`. */
+        async record(now, caller, count5 = 1) {
+          if (count5 <= 0) return;
+          const record = await this.read(now);
+          for (let i = 0; i < count5; i++) record.calls.push([now, caller]);
+          await this.write(record);
+        }
+        /**
+         * Ether answered `rate_limited`: nobody asks for the rest of the minute. With `SEARCH_CALLER`,
+         * only searches stop, for `ms` (a minute; longer after a refusal, `words/inline.ts`).
+         */
+        async hold(now, caller, ms = MINUTE) {
+          const record = await this.read(now);
+          await this.write(caller !== void 0 && isSearch(caller) ? { ...record, searchHoldUntil: now + ms } : { ...record, holdUntil: now + ms });
+        }
+        /** The last minute's calls by caller and any holds, for the owner's Diagnostics page; one read. */
+        async minute(now) {
+          const record = await this.read(now);
+          const byCaller = {};
+          for (const [at, who] of record.calls) if (at <= now) byCaller[who] = (byCaller[who] ?? 0) + 1;
+          return { byCaller, ...record.holdUntil !== void 0 ? { holdUntil: record.holdUntil } : {}, ...record.searchHoldUntil !== void 0 ? { searchHoldUntil: record.searchHoldUntil } : {} };
+        }
+        /** Whether searches are held (after `rate_limited` or a refusal), without counting anything. */
+        async searchHeld(now) {
+          return (await this.read(now)).searchHoldUntil !== void 0;
+        }
+      };
+    }
+  });
+
+  // src/model-json.ts
+  function firstJsonObject(text2) {
+    for (let start = text2.indexOf("{"); start >= 0; start = text2.indexOf("{", start + 1)) {
+      let depth = 0;
+      let inString = false;
+      let escaped = false;
+      for (let i = start; i < text2.length; i++) {
+        const c = text2[i];
+        if (escaped) escaped = false;
+        else if (inString) {
+          if (c === "\\") escaped = true;
+          else if (c === '"') inString = false;
+        } else if (c === '"') inString = true;
+        else if (c === "{") depth++;
+        else if (c === "}" && --depth === 0) {
+          try {
+            return JSON.parse(text2.slice(start, i + 1));
+          } catch {
+            break;
+          }
+        }
+      }
+    }
+    return null;
+  }
+  var init_model_json = __esm({
+    "src/model-json.ts"() {
+      "use strict";
+    }
+  });
+
+  // src/words/model.ts
+  function faultCode(caught) {
+    const code = caught?.code;
+    if (typeof code === "string" && code) return code;
+    const message = caught instanceof Error ? caught.message : String(caught);
+    const at = message.indexOf("__ETHER_FAULT__");
+    if (at >= 0) {
+      const m = /"code"\s*:\s*"([a-z_]+)"/.exec(message.slice(at));
+      if (m) return m[1];
+    }
+    return null;
+  }
+  async function askModel(host, messages, schema, options = {}) {
+    if (!hasModel(host)) return { ok: false, failure: "absent", message: "This host has no language model service.", calls: 0, retried: false };
+    const { mayRetry = () => true } = options;
+    const first = await once(host, messages, schema, options);
+    if (first.ok || first.failure !== "invalid_output" || !mayRetry()) return { ...first, calls: 1, retried: false };
+    return { ...await once(host, messages, void 0, options), calls: 2, retried: true };
+  }
+  async function once(host, messages, schema, options) {
+    const ledger = new ModelLedger(host.kv);
+    const caller = options.caller ?? WORDS_CALLER;
+    const now = Date.now();
+    if (await ledger.room(now, caller).catch(() => 1) < 1) {
+      return { ok: false, failure: "rate_limited", message: "The plugin's model calls for this minute are used up." };
+    }
+    await ledger.record(now, caller).catch(() => void 0);
+    const timeoutMs = typeof options.timeoutMs === "function" ? options.timeoutMs() : options.timeoutMs ?? TIMEOUT_MS;
+    try {
+      const reply = await host.ai.complete({
+        messages,
+        ...schema ? { schema } : {},
+        maxTokens: MAX_TOKENS,
+        temperature: 0,
+        timeoutMs,
+        ...options.searchQuery ? { searchQuery: options.searchQuery } : {}
+      });
+      let json2 = reply?.json;
+      if ((json2 === void 0 || json2 === null) && typeof reply?.text === "string") json2 = firstJsonObject(reply.text);
+      if (!json2 || typeof json2 !== "object" || Array.isArray(json2)) {
+        const text2 = typeof reply?.text === "string" ? reply.text : "";
+        const seen = text2.trim() === "" ? "an empty reply" : `${text2.length} characters: ${JSON.stringify(text2.slice(0, 160))}`;
+        return { ok: false, failure: "invalid_output", message: `The model's reply held no JSON object (${seen}).` };
+      }
+      return { ok: true, json: json2 };
+    } catch (caught) {
+      const code = faultCode(caught);
+      const failure = code && KNOWN.has(code) ? code : "error";
+      if (failure === "rate_limited") await ledger.hold(Date.now(), caller).catch(() => void 0);
+      const message = caught instanceof Error ? caught.message : String(caught);
+      return { ok: false, failure, message: message.replace(/__ETHER_FAULT__/g, "").slice(0, 300) };
+    }
+  }
+  function failureText(failure) {
+    switch (failure) {
+      case "absent":
+        return "This host has no language model service.";
+      case "not_configured":
+        return "No language model is set up in Ether. Set one up in Ether's settings, then try again.";
+      case "forbidden":
+        return "Ether did not allow this add-on to use the language model (check the add-on's AI permission).";
+      case "rate_limited":
+        return "The language model is busy with this add-on's other requests (20 a minute at most). Try again in a minute.";
+      case "timeout":
+        return "The language model took longer than 30 seconds. It is asked again at the next run.";
+      case "invalid_output":
+        return "The language model's answer could not be read, even when asked a second time without a schema. Try again.";
+      case "invalid_input":
+        return "The question was too large for the language model.";
+      case "unavailable":
+        return "The language model could not be reached.";
+      default:
+        return "The language model failed.";
+    }
+  }
+  var KNOWN, hasModel, MAX_TOKENS, TIMEOUT_MS;
+  var init_model = __esm({
+    "src/words/model.ts"() {
+      "use strict";
+      init_model_ledger();
+      init_model_json();
+      KNOWN = /* @__PURE__ */ new Set(["not_configured", "forbidden", "rate_limited", "invalid_input", "invalid_output", "timeout", "unavailable"]);
+      hasModel = (host) => typeof host.ai?.complete === "function";
+      MAX_TOKENS = 4096;
+      TIMEOUT_MS = 3e4;
+    }
+  });
+
+  // src/playback/indexers.ts
+  async function skippedIndexers(host) {
+    let raw;
+    try {
+      raw = (await host.settings?.get())?.[SKIP_INDEXERS_SETTING];
+    } catch {
+      return [];
+    }
+    const list = Array.isArray(raw) ? raw : typeof raw === "string" ? raw.split(",") : [];
+    return [...new Set(list.map((v) => String(v).trim()).filter(Boolean))].slice(0, MAX_SKIPPED);
+  }
+  async function withSkipped(host, query) {
+    const skip = await skippedIndexers(host);
+    return skip.length > 0 ? { ...query, skipIndexers: skip } : query;
+  }
+  async function listedIndexers(host) {
+    try {
+      const answer4 = await host.sources?.resolve({ kind: "indexers" });
+      return answer4?.indexers ?? null;
+    } catch {
+      return null;
+    }
+  }
+  async function indexerOptions(host) {
+    const listed2 = await listedIndexers(host) ?? [];
+    const options = listed2.filter((i) => i.indexerId).map((i) => ({ value: i.indexerId, label: i.indexer || i.indexerId, ...i.kind ? { hint: KIND_NAMES[i.kind] ?? i.kind } : {} }));
+    const known = new Set(options.map((o) => o.value));
+    for (const id of await skippedIndexers(host)) {
+      if (!known.has(id)) options.push({ value: id, label: id, hint: "Not among Ether's enabled indexers now" });
+    }
+    return options;
+  }
+  var SKIP_INDEXERS_SETTING, MAX_SKIPPED, KIND_NAMES;
+  var init_indexers = __esm({
+    "src/playback/indexers.ts"() {
+      "use strict";
+      SKIP_INDEXERS_SETTING = "skipIndexers";
+      MAX_SKIPPED = 256;
+      KIND_NAMES = { newznab: "Usenet (Newznab)", torznab: "Torrents (Torznab)", builtin: "Built-in site", stremio: "Stremio addon", zilean: "Zilean", addon: "Addon" };
+    }
+  });
+
+  // src/matching/product-code.ts
+  function titleCode(title) {
+    return TITLE_CODE.exec(title.trim())?.[0] ?? null;
+  }
+  function productCode(code, title) {
+    const m = BARE_CODE.exec((code ?? "").trim()) ?? TITLE_CODE.exec((title ?? "").trim());
+    return m ? normalCode(m[1], m[2]) : null;
+  }
+  function releaseCodeParts(release) {
+    const m = RELEASE_CODE.exec(release.trim());
+    return m ? { label: m[1], number: m[2] } : null;
+  }
+  function sameProductCode(a, b) {
+    const x = productCode(a, null);
+    return x !== null && x === productCode(b, null);
+  }
+  var LABEL, NUMBER2, TITLE_CODE, BARE_CODE, RELEASE_CODE, normalCode;
+  var init_product_code = __esm({
+    "src/matching/product-code.ts"() {
+      "use strict";
+      LABEL = "[A-Za-z]{2,6}";
+      NUMBER2 = "\\d{3,6}";
+      TITLE_CODE = new RegExp(`^(${LABEL})-(${NUMBER2})(?![A-Za-z0-9])`);
+      BARE_CODE = new RegExp(`^(${LABEL})-?(${NUMBER2})$`);
+      RELEASE_CODE = new RegExp(`^(?:\\[[^\\]]*\\]\\s*)?(${LABEL})-(${NUMBER2})(?=\\s|$)`);
+      normalCode = (label, number) => `${label.toUpperCase()}-${number.replace(/^0+/, "").padStart(3, "0")}`;
+    }
+  });
+
   // src/matching/rule-f.ts
   function dayRead(yearDigits, month, day) {
     const last = lastReadYear();
@@ -2736,7 +2910,7 @@
   }
   function codeMatches(scene, release) {
     const present2 = words(release);
-    const candidates = [scene.code, TITLE_CODE.exec(scene.title)?.[1]];
+    const candidates = [scene.code, titleCode(scene.title)];
     return candidates.some((code) => {
       const parts = trustedCode(code);
       if (!parts || parts.length === 0) return false;
@@ -2909,10 +3083,11 @@
     if (!dateIsNear) return refused2("date off");
     return refused2(studio ? "title" : "no studio or title");
   }
-  var squash, words, DATE_IN, pad, FIRST_YEAR, FIRST_SHORT_YEAR, lastReadYear, MIN_BARE_STUDIO, without, withoutTail, releasedAs, studioNames, MIN_CODE_LENGTH, TITLE_CODE, MATCH, refused2, DATE_DMY, DATE_MDY, UPLOAD_DATE, PACK_WORD, IMAGE_SET_WORD, isImageSet, EXTRA_WORD, TECH_TAIL, FORMAT_WORDS, COMMON_WORDS, TAG_WORDS, OTHER_TITLE_SHARE, STUDIO_DAY, COMPILATION_STUDIO, COMPILATION_TITLE;
+  var squash, words, DATE_IN, pad, FIRST_YEAR, FIRST_SHORT_YEAR, lastReadYear, MIN_BARE_STUDIO, without, withoutTail, releasedAs, studioNames, MIN_CODE_LENGTH, MATCH, refused2, DATE_DMY, DATE_MDY, UPLOAD_DATE, PACK_WORD, IMAGE_SET_WORD, isImageSet, EXTRA_WORD, TECH_TAIL, FORMAT_WORDS, COMMON_WORDS, TAG_WORDS, OTHER_TITLE_SHARE, STUDIO_DAY, COMPILATION_STUDIO, COMPILATION_TITLE;
   var init_rule_f = __esm({
     "src/matching/rule-f.ts"() {
       "use strict";
+      init_product_code();
       squash = (s) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
       words = (s) => s.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w !== "");
       DATE_IN = /\b(\d{2}|(?:19|20)\d{2})[ ._-](0[1-9]|1[0-2])[ ._-](0[1-9]|[12]\d|3[01])\b/;
@@ -2929,7 +3104,6 @@
       releasedAs = (name) => without(withoutTail(name), /\s*-?\s*\bcompilations\s*$/i);
       studioNames = (scene) => [scene.studio, ...scene.studioAliases ?? []].filter((n2) => !!n2);
       MIN_CODE_LENGTH = 5;
-      TITLE_CODE = /^([A-Za-z]{2,6}-\d{3,5})\b/;
       MATCH = { match: true };
       refused2 = (why) => ({ match: false, why });
       DATE_DMY = /\b(0[1-9]|[12]\d|3[01])[ ._-](0[1-9]|1[0-2])[ ._-]((?:19|20)\d{2})\b/;
@@ -3029,352 +3203,6 @@
       STUDIO_DAY = /^[^a-z0-9]*([a-z0-9]+)[ ._-]+(\d{2}|\d{4})[ ._-](\d{2})[ ._-](\d{2})(?![0-9])(.*)$/i;
       COMPILATION_STUDIO = /\b(?:compilations?|selects)\s*$/i;
       COMPILATION_TITLE = /\b(?:compilations?|best of)\b/i;
-    }
-  });
-
-  // src/matching/in-pack.ts
-  function yearIn(name) {
-    const m = /(?:^|[^0-9])((?:19|20)\d{2})(?:[^0-9]|$)/.exec(name);
-    return m ? +m[1] : null;
-  }
-  function sceneDay(date) {
-    const m = date ? /^(\d{4})-(\d{2})-(\d{2})/.exec(date) : null;
-    return m ? Date.UTC(+m[1], +m[2] - 1, +m[3]) : null;
-  }
-  function dayGap(facts, name) {
-    const scene = sceneDay(facts.date);
-    const dates = datesIn(name);
-    if (scene === null || dates.length === 0) return null;
-    return Math.min(...dates.map((d) => Math.abs(d - scene) / DAY));
-  }
-  function sceneNumber(text2) {
-    const m = /(?:\bscene|\bsc)[ ._#-]*0*(\d{1,2})(?![0-9])/i.exec(text2);
-    return m ? +m[1] : null;
-  }
-  function titleVolume(title, readWords = true) {
-    const rest = (readWords ? numberWordsAsDigits(title) : title).replace(/(?:\bscene|\bsc)[ ._#-]*\d{1,2}(?![0-9])/gi, " ").replace(/[\s!?.,:;)-]+$/, "");
-    const m = /(?:#|\bvol(?:ume)?\.?\s*)0*(\d{1,3})(?![0-9])/i.exec(rest) ?? /(?:^|[^0-9#])0*(\d{1,3})\s*(?:[,:-]\s*)?(?:\bpart\b|\bchapter\b|$)/i.exec(rest);
-    return m ? +m[1] : null;
-  }
-  function fileNumbers(name) {
-    const stripped = numberWordsAsDigits(withoutExtension(name)).toLowerCase().replace(/(^|[^0-9])(\d{4}|\d{2})[ ._-](\d{2})[ ._-](\d{2,4})(?![0-9])/g, "$1 ").replace(/(?:\bscene|\bsc)[ ._#-]*\d{1,2}(?![0-9])/g, " ");
-    return new Set(stripped.split(/[^a-z0-9]+/).filter((w) => /^\d{1,3}$/.test(w)).map(Number));
-  }
-  function numbersAgree2(facts, path) {
-    const name = basename(path);
-    let agree = 0;
-    const scene = [sceneNumber(facts.title), sceneNumber(name)];
-    if (scene[0] !== null && scene[1] !== null) {
-      if (scene[0] !== scene[1]) return -1;
-      agree++;
-    }
-    const volume = titleVolume(facts.title);
-    const numbers2 = fileNumbers(name);
-    if (volume !== null && numbers2.size > 0) {
-      if (!numbers2.has(volume)) return -1;
-      if (titleVolume(facts.title, false) !== null) agree++;
-    }
-    return agree;
-  }
-  function tellingWords(facts, text2) {
-    const performer = new Set(facts.performers.flatMap(words2));
-    return [...new Set(words2(text2))].filter((w) => w.length >= 3 && !/^\d/.test(w) && !GENERIC.has(w) && !performer.has(w));
-  }
-  function titleFound(facts, name) {
-    const wanted = tellingWords(facts, facts.title);
-    const present2 = new Set(words2(name));
-    return { found: wanted.filter((w) => present2.has(w)).length, wanted: wanted.length };
-  }
-  function titleStrong(facts, path, agree = numbersAgree2(facts, path)) {
-    const { found, wanted } = titleFound(facts, path);
-    if (found > 0 && found + Math.min(agree, 1) >= 2 && found / wanted >= 0.6) return true;
-    const performer = new Set(facts.performers.flatMap(words2));
-    const own = words2(facts.title).filter((w) => !performer.has(w));
-    return own.length >= 4 && squash2(path).includes(own.join(""));
-  }
-  function titleWhole(facts, path) {
-    const present2 = new Set(words2(path));
-    return tellingWords(facts, facts.title).every((w) => present2.has(w) || NUMBER_WORDS[w] !== void 0 && present2.has(String(NUMBER_WORDS[w])));
-  }
-  function titleCover(facts, path) {
-    const own = tellingWords(facts, withoutExtension(basename(path))).filter((w) => !studioMatches(facts, w));
-    if (own.length === 0) return 1;
-    const title = new Set(words2(facts.title));
-    return own.filter((w) => title.has(w)).length / own.length;
-  }
-  function squashedTitles(facts) {
-    const performer = new Set(facts.performers.flatMap(words2));
-    const own = words2(facts.title).filter((w) => !performer.has(w));
-    const keys = [own.join(""), own.filter((w) => w !== "pov").join("")];
-    return [...new Set(keys)].filter((k) => k.replace(/\d/g, "").length >= 8);
-  }
-  function squashedNameMatches(facts, path, keys = squashedTitles(facts)) {
-    if (keys.length === 0) return false;
-    const stem = squash2(withoutExtension(basename(path)));
-    return facts.performers.some((name) => {
-      const performer = squash2(name);
-      if (performer.length < 6 || !stem.startsWith(performer)) return false;
-      const rest = stem.slice(performer.length);
-      return keys.some((key) => rest === key || !/\d$/.test(key) && rest === `${key}1`);
-    });
-  }
-  function squashedNumberAgrees(facts, path, keys = squashedTitles(facts)) {
-    if (keys.length === 0) return 0;
-    const bases = [...new Set(keys.map((k) => k.replace(/\d+$/, "")))].filter((b) => b.length > 0);
-    const stem = squash2(withoutExtension(basename(path)));
-    let verdict = 0;
-    for (const name of facts.performers) {
-      const performer = squash2(name);
-      if (performer.length < 6 || !stem.startsWith(performer)) continue;
-      const rest = stem.slice(performer.length);
-      for (const base2 of bases) {
-        if (!rest.startsWith(base2)) continue;
-        const digits = /^\d*/.exec(rest.slice(base2.length))[0];
-        const read7 = base2 + digits;
-        if (keys.some((key) => read7 === key || !/\d$/.test(key) && read7 === `${key}1`)) return 1;
-        verdict = -1;
-      }
-    }
-    return verdict;
-  }
-  function sharedFolder(videos) {
-    if (videos.length < 2) return "";
-    const dirs = videos.map((p) => p.split(/[\\/]/).slice(0, -1));
-    let n2 = Math.min(...dirs.map((d) => d.length));
-    for (let k = 0; k < n2; k++) {
-      if (dirs.some((d) => d[k] !== dirs[0][k])) n2 = k;
-    }
-    return n2 === 0 ? "" : videos[0].slice(0, dirs[0].slice(0, n2).join("/").length + 1);
-  }
-  function onlyFileOfTheDay(facts, pack) {
-    if (!pack?.name || !studioNamedWhole(facts, pack.name)) return null;
-    const names3 = new Set(pack.videos.map((p) => basename(p).toLowerCase()).filter((name) => dateNear(facts.date, name, 0)));
-    return names3.size === 1 ? [...names3][0] : null;
-  }
-  function dayAloneScore(facts, path) {
-    const agree = numbersAgree2(facts, path);
-    if (agree < 0) return null;
-    if (EXTRA.test(basename(path).replace(/[._]/g, " ")) && !EXTRA.test(facts.title)) return null;
-    return 8 + agree;
-  }
-  function packMatcher(facts, pack) {
-    const onlyOfDay = onlyFileOfTheDay(facts, pack);
-    const folder = pack ? sharedFolder(pack.videos) : "";
-    const telling = new Set(tellingWords(facts, facts.title));
-    const performer = new Set(facts.performers.flatMap(words2));
-    const whole3 = words2(facts.title).filter((w) => !performer.has(w)).join("");
-    const mayHaveCode = !!facts.code?.trim() || /^[A-Za-z]{2,6}-\d{3,5}\b/.test(facts.title);
-    const squashed = squashedTitles(facts);
-    const day = sceneDay(facts.date);
-    const forms = [];
-    for (let offset = -1; day !== null && offset <= 1; offset++) {
-      const d = new Date(day + offset * DAY);
-      const [y, m, dd] = [d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate()].map((n2) => String(n2).padStart(2, "0"));
-      const yy = y.slice(2);
-      forms.push(` ${yy} ${m} ${dd} `, ` ${y} ${m} ${dd} `, ` ${dd} ${m} ${yy} `, ` ${dd} ${m} ${y} `, ` ${yy}${m}${dd} `, ` ${y}${m}${dd} `);
-    }
-    return (fullPath) => {
-      const path = folder !== "" && fullPath.startsWith(folder) ? fullPath.slice(folder.length) : fullPath;
-      const own = words2(path);
-      const text2 = ` ${own.join(" ")} `;
-      const possible = mayHaveCode || own.some((w) => telling.has(w)) || whole3.length > 0 && squash2(path).includes(whole3) || squashed.some((key) => squash2(path).includes(key)) || forms.some((form) => text2.includes(form));
-      const score = possible ? packFileScore(facts, path) : null;
-      if (onlyOfDay === null || basename(path).toLowerCase() !== onlyOfDay) return score;
-      const alone = dayAloneScore(facts, path);
-      return alone === null ? score : Math.max(alone, score ?? alone);
-    };
-  }
-  function namesOtherPerformer(facts, path) {
-    const titleWords = words2(facts.title);
-    const title = ` ${titleWords.join(" ")} `;
-    const named3 = facts.performers.some((p) => {
-      const w = words2(p).join(" ");
-      return w.length > 0 && title.includes(` ${w} `);
-    });
-    if (!named3) return false;
-    const own = words2(basename(path).replace(/\.[a-z0-9]{2,4}$/i, ""));
-    const file = ` ${own.join(" ")} `;
-    const fileSquashed = squash2(basename(path));
-    const hasPerformer = facts.performers.some((p) => {
-      const w = words2(p).join(" ");
-      const s = squash2(p);
-      return w.length > 0 && file.includes(` ${w} `) || s.length >= 6 && fileSquashed.includes(s);
-    });
-    if (hasPerformer) return false;
-    const performerWords = new Set(facts.performers.flatMap(words2));
-    const rest = new Set(titleWords.filter((w) => !performerWords.has(w) && w.length >= 3 && w !== "pov"));
-    const at = own.findIndex((w) => rest.has(w));
-    if (at < 2) return false;
-    const studioWords = new Set([facts.studio ?? "", ...facts.studioAliases ?? []].flatMap(words2));
-    let run = 0;
-    for (let k = at - 1; k >= 0; k--) {
-      const w = own[k];
-      if (!/^[a-z]{2,}$/.test(w) || titleWords.includes(w) || studioWords.has(w) || FILLER.has(w)) break;
-      run++;
-    }
-    return run >= 2;
-  }
-  function packFileScore(facts, path) {
-    if (codeMatches(facts, path)) return 16;
-    if (namesOtherPerformer(facts, path) && !studioMatches(facts, path) && !dateNear(facts.date, path, 1)) return null;
-    const agree = numbersAgree2(facts, path);
-    if (agree < 0) return null;
-    if (EXTRA.test(facts.title) !== EXTRA.test(basename(path).replace(/[._]/g, " "))) return null;
-    const exact3 = dateNear(facts.date, path, 0);
-    const studio = studioMatches(facts, path);
-    if (squashedNameMatches(facts, path)) return (exact3 ? 8 : 0) + 4 + (studio ? 2 : 0) + agree;
-    const strong = titleStrong(facts, path, agree);
-    const { found, wanted } = titleFound(facts, path);
-    const title = strong || found > 0 && found / wanted >= 0.6 || titleMatches(facts, path);
-    const score = (exact3 ? 8 : 0) + (strong ? 4 : title ? 2 : 0) + (studio ? 2 : 0) + agree;
-    if (exact3) return studio || title ? score : null;
-    const gap = dayGap(facts, path);
-    if (gap !== null && gap <= 1 && studio && titleCover(facts, path) > 0) return score;
-    if (gap !== null && gap <= 2 && title && found > 0) return score;
-    if (!strong) return null;
-    if (gap !== null) {
-      if (gap <= 7 || gap <= 31 && studio && titleCover(facts, path) >= 0.8) return score;
-      return gap <= DVD_GAP_DAYS && studio && agree > 0 && titleCover(facts, path) >= 0.5 ? score : null;
-    }
-    const year = yearIn(basename(path));
-    const sceneYear = facts.date ? +facts.date.slice(0, 4) : null;
-    if (!studio && year !== null && sceneYear !== null && Math.abs(year - sceneYear) > 1) return null;
-    const cover = titleCover(facts, path);
-    return studio || cover >= 0.5 && (year !== null || titleWhole(facts, path)) ? score : null;
-  }
-  var words2, squash2, DAY, basename, withoutExtension, GENERIC, DVD_GAP_DAYS, EXTRA, NUMBER_WORDS, numberWordsAsDigits, FILLER;
-  var init_in_pack = __esm({
-    "src/matching/in-pack.ts"() {
-      "use strict";
-      init_rule_f();
-      words2 = (s) => s.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w !== "");
-      squash2 = (s) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
-      DAY = 864e5;
-      basename = (path) => path.split(/[\\/]/).pop() ?? path;
-      withoutExtension = (name) => name.replace(/\.[a-z0-9]{2,4}$/i, "");
-      GENERIC = /* @__PURE__ */ new Set([
-        "the",
-        "and",
-        "for",
-        "with",
-        "from",
-        "her",
-        "his",
-        "you",
-        "your",
-        "she",
-        "him",
-        "are",
-        "was",
-        "this",
-        "that",
-        "into",
-        "featuring",
-        "scene",
-        "part",
-        "vol",
-        "volume",
-        "xxx",
-        "parody",
-        "episode",
-        "com",
-        "net",
-        // Words half the files in a performer's pack carry (measured on Riley Reid's): two of them
-        // together (`Big Black Cock`, `Step Daughter`) said nothing about which Scene it is.
-        "big",
-        "black",
-        "cock",
-        "cocks",
-        "dick",
-        "fuck",
-        "fucked",
-        "fucking",
-        "fucks",
-        "anal",
-        "teen",
-        "teens",
-        "girl",
-        "girls",
-        "hot",
-        "sex",
-        "pussy",
-        "first",
-        "time",
-        "threesome",
-        "ass",
-        "cum",
-        "blowjob",
-        "loves",
-        "gets",
-        "step",
-        "wants",
-        "sexy",
-        "new",
-        "lesbian"
-      ]);
-      DVD_GAP_DAYS = 400;
-      EXTRA = /\b(?:bts|behind the scenes|interviews?|featurette|bonus)\b/i;
-      NUMBER_WORDS = {
-        one: 1,
-        two: 2,
-        three: 3,
-        four: 4,
-        five: 5,
-        six: 6,
-        seven: 7,
-        eight: 8,
-        nine: 9,
-        ten: 10,
-        eleven: 11,
-        twelve: 12
-      };
-      numberWordsAsDigits = (title) => title.replace(
-        /\b(part|chapter|vol(?:ume)?|episode)([\s._-]+)(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b/gi,
-        (_m, word, space, n2) => `${word}${space}${NUMBER_WORDS[n2.toLowerCase()]}`
-      );
-      FILLER = /* @__PURE__ */ new Set(["pov", "xxx", "hd", "uhd", "sd", "scene", "vol", "part", "the", "and", "with", "web", "dl", "rip", "mp", "full", "new", "hot"]);
-    }
-  });
-
-  // src/playback/indexers.ts
-  async function skippedIndexers(host) {
-    let raw;
-    try {
-      raw = (await host.settings?.get())?.[SKIP_INDEXERS_SETTING];
-    } catch {
-      return [];
-    }
-    const list = Array.isArray(raw) ? raw : typeof raw === "string" ? raw.split(",") : [];
-    return [...new Set(list.map((v) => String(v).trim()).filter(Boolean))].slice(0, MAX_SKIPPED);
-  }
-  async function withSkipped(host, query) {
-    const skip = await skippedIndexers(host);
-    return skip.length > 0 ? { ...query, skipIndexers: skip } : query;
-  }
-  async function listedIndexers(host) {
-    try {
-      const answer4 = await host.sources?.resolve({ kind: "indexers" });
-      return answer4?.indexers ?? null;
-    } catch {
-      return null;
-    }
-  }
-  async function indexerOptions(host) {
-    const listed2 = await listedIndexers(host) ?? [];
-    const options = listed2.filter((i) => i.indexerId).map((i) => ({ value: i.indexerId, label: i.indexer || i.indexerId, ...i.kind ? { hint: KIND_NAMES[i.kind] ?? i.kind } : {} }));
-    const known = new Set(options.map((o) => o.value));
-    for (const id of await skippedIndexers(host)) {
-      if (!known.has(id)) options.push({ value: id, label: id, hint: "Not among Ether's enabled indexers now" });
-    }
-    return options;
-  }
-  var SKIP_INDEXERS_SETTING, MAX_SKIPPED, KIND_NAMES;
-  var init_indexers = __esm({
-    "src/playback/indexers.ts"() {
-      "use strict";
-      SKIP_INDEXERS_SETTING = "skipIndexers";
-      MAX_SKIPPED = 256;
-      KIND_NAMES = { newznab: "Usenet (Newznab)", torznab: "Torrents (Torznab)", builtin: "Built-in site", stremio: "Stremio addon", zilean: "Zilean", addon: "Addon" };
     }
   });
 
@@ -3731,7 +3559,7 @@
   }
   function searchQueries(facts) {
     const out = [];
-    const code = facts.code?.trim() || /^([A-Za-z]{2,6}-\d{3,5})\b/.exec(facts.title.trim())?.[1];
+    const code = facts.code?.trim() || titleCode(facts.title);
     if (code && /[a-z]/i.test(code) && /\d/.test(code) && code.replace(/[^a-z0-9]/gi, "").length >= 5) out.push(code);
     const m = facts.date ? /^(\d{4})-(\d{2})-(\d{2})/.exec(facts.date) : null;
     const studio = facts.studio ? studioWord(facts.studio) : "";
@@ -3975,6 +3803,7 @@
       init_put_aside();
       init_readiness();
       init_setup();
+      init_product_code();
       MAX_SEARCHES = 12;
       SEARCH_WAVE = 6;
       FIRST_WAVE = 2;
@@ -3999,707 +3828,6 @@
       FIRST_RESULTS = { firstResults: true, settleMs: 1e3, timeoutMs: 3e3 };
       cachedOnlyOf = (answer4) => answer4?.cachedOnly === true;
       MAX_DESCRIPTOR_CHECKS = 2;
-    }
-  });
-
-  // src/playback/pack-index.ts
-  function spanOf(title, files2, now) {
-    const videos = files2.filter((f) => VIDEO.test(f.path));
-    const span2 = { t: title, at: now, n: videos.length };
-    let lo = Infinity;
-    let hi = -Infinity;
-    let dated = 0;
-    for (const f of videos) {
-      const days = datesIn(base(f.path));
-      if (days.length === 0) continue;
-      dated++;
-      lo = Math.min(lo, ...days);
-      hi = Math.max(hi, ...days);
-    }
-    if (dated > 0 && dated >= videos.length / 2) {
-      span2.lo = lo;
-      span2.hi = hi;
-      span2.dated = dated;
-    }
-    return span2;
-  }
-  function coverOf(span2, day) {
-    if (!span2 || day === null || span2.lo === void 0 || span2.hi === void 0) return "unknown";
-    const slack = SPAN_SLACK_DAYS * DAY_MS;
-    return day >= span2.lo - slack && day <= span2.hi + slack ? "in" : "out";
-  }
-  function bucketOf2(key) {
-    let h = 2166136261;
-    for (let i = 0; i < key.length; i++) {
-      h ^= key.charCodeAt(i);
-      h = Math.imul(h, 16777619) >>> 0;
-    }
-    return PACK_INDEX_PREFIX + (h % 16).toString(16);
-  }
-  var PACK_INDEX_PREFIX, PACK_INDEX_BUCKET_BYTES, DAY_MS, SPAN_SLACK_DAYS, VIDEO, base, titleYear, PackIndex;
-  var init_pack_index = __esm({
-    "src/playback/pack-index.ts"() {
-      "use strict";
-      init_in_pack();
-      init_rule_f();
-      init_storage();
-      init_search();
-      PACK_INDEX_PREFIX = "pack-index/";
-      PACK_INDEX_BUCKET_BYTES = 256 * 1024;
-      DAY_MS = 864e5;
-      SPAN_SLACK_DAYS = 3;
-      VIDEO = /\.(?:mp4|m4v|mkv|avi|wmv|mov|webm|flv|mpe?g|ts)$/i;
-      base = (path) => path.split(/[\\/]/).pop() ?? path;
-      titleYear = (title) => yearIn(title);
-      PackIndex = class {
-        constructor(host) {
-          this.read = /* @__PURE__ */ new Map();
-          this.host = host;
-        }
-        /** A bucket, read once per `PackIndex` unless `reread` (another writer may have changed it since). */
-        bucket(name, reread = false) {
-          if (!reread && this.read.has(name)) return this.read.get(name);
-          const got = (async () => {
-            try {
-              const raw = await this.host.kv.get(name);
-              const parsed = raw ? JSON.parse(raw) : null;
-              if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
-              return parsed;
-            } catch {
-              return {};
-            }
-          })();
-          this.read.set(name, got);
-          return got;
-        }
-        /** A pack's entry by its `releaseKey` (kept as its `keptKey`, without an NZB link's API key). */
-        async get(releaseKeyOfPack) {
-          const key = keptKey(releaseKeyOfPack);
-          return (await this.bucket(bucketOf2(key)))[key] ?? null;
-        }
-        /** Entries for several packs, by `releaseKey`; packs not listed yet are left out. */
-        async getMany(releaseKeys) {
-          const out = /* @__PURE__ */ new Map();
-          for (const rk of new Set(releaseKeys)) {
-            const span2 = await this.get(rk);
-            if (span2) out.set(rk, span2);
-          }
-          return out;
-        }
-        /** Every pack listed so far, by `keptKey`: 16 reads (`reread`: not the ones this `PackIndex` made before). */
-        async all(reread = false) {
-          const out = [];
-          for (let i = 0; i < 16; i++) out.push(...Object.entries(await this.bucket(PACK_INDEX_PREFIX + i.toString(16), reread)));
-          return out;
-        }
-        /**
-         * Keep a pack's entry. One without a blob keeps the blob the pack had (`b`, `z`, `u`). Answers
-         * the blobs of entries dropped to make room, for the caller to delete (`PackStore`).
-         */
-        async put(releaseKeyOfPack, span2) {
-          const key = keptKey(releaseKeyOfPack);
-          const name = bucketOf2(key);
-          const bucket = { ...await this.bucket(name, true) };
-          const before = bucket[key];
-          bucket[key] = span2.b || !before?.b ? span2 : { ...span2, b: before.b, z: before.z, u: Math.max(before.u ?? before.at, span2.at) };
-          const used = (s) => s.u ?? s.at;
-          const oldest = Object.entries(bucket).filter(([k]) => k !== key).sort(([, a], [, b]) => used(a) - used(b));
-          const dropped = [];
-          while (JSON.stringify(bucket).length > PACK_INDEX_BUCKET_BYTES && oldest.length > 0) {
-            const [k, s] = oldest.shift();
-            if (s.b) dropped.push(s.b);
-            delete bucket[k];
-          }
-          await this.write(name, bucket);
-          return dropped;
-        }
-        /** Drop packs' entries, by `keptKey`. */
-        async remove(keys) {
-          const byBucket = /* @__PURE__ */ new Map();
-          for (const key of keys) byBucket.set(bucketOf2(key), [...byBucket.get(bucketOf2(key)) ?? [], key]);
-          for (const [name, gone] of byBucket) {
-            const bucket = { ...await this.bucket(name, true) };
-            for (const key of gone) delete bucket[key];
-            await this.write(name, bucket);
-          }
-        }
-        async write(name, bucket) {
-          this.read.set(name, Promise.resolve(bucket));
-          try {
-            await this.host.kv.put(name, JSON.stringify(bucket));
-          } catch (caught) {
-            if (!isQuotaError(caught)) throw caught;
-          }
-        }
-      };
-    }
-  });
-
-  // src/playback/pack-rule.ts
-  function isPackFor(facts, name) {
-    return isPackName(name) && (performerMatches(facts, name) || studioMatches(facts, name));
-  }
-  function matchFile(facts, files2, pointed, packName) {
-    return ruleChoice(facts, files2, pointed, packName).best;
-  }
-  function fileScores(facts, videos, packName) {
-    const scoreOf = packMatcher(facts, { name: packName, videos: videos.map((f) => f.path) });
-    return videos.flatMap((f) => {
-      const score = scoreOf(f.path);
-      return score === null ? [] : [{ f, score }];
-    });
-  }
-  function ruleChoice(facts, files2, pointed, packName) {
-    const videos = files2.filter(isVideoFile);
-    const scored = fileScores(facts, videos, packName).map(({ f, score }) => ({ f, score: score * 2 + (f.index === pointed ? 1 : 0) }));
-    scored.sort(byScoreThenSize);
-    const top = scored[0];
-    if (top) {
-      const tied = scored.filter((x) => x.score === top.score);
-      const names3 = new Set(tied.map((x) => basename2(x.f.path).toLowerCase()));
-      return { best: top.f, tied: names3.size > 1 ? tied.map((x) => x.f) : [], ranked: scored.map((x) => x.f) };
-    }
-    if (pointed === void 0) return { best: null, tied: [], ranked: [] };
-    const hinted = videos.find((f) => f.index === pointed);
-    const best = hinted && titleMatches(facts, hinted.path) ? hinted : null;
-    return { best, tied: [], ranked: best ? [best] : [] };
-  }
-  var PACK_NAME, VIDEO_FILE, SAMPLE, basename2, isVideoFile, isPackName, byScoreThenSize;
-  var init_pack_rule = __esm({
-    "src/playback/pack-rule.ts"() {
-      "use strict";
-      init_in_pack();
-      init_rule_f();
-      PACK_NAME = /\b(?:mega\s*packs?|packs?|site\s*rips?|collections?|complete|compilations?)\b/i;
-      VIDEO_FILE = /\.(?:mp4|m4v|mkv|avi|wmv|mov|webm|flv|mpe?g|ts)$/i;
-      SAMPLE = /(?:^|[^a-z])(?:sample|trailer)(?:[^a-z]|$)/i;
-      basename2 = (path) => path.split(/[\\/]/).pop() ?? path;
-      isVideoFile = (f) => VIDEO_FILE.test(f.path) && !SAMPLE.test(basename2(f.path));
-      isPackName = (name) => PACK_NAME.test(name) && !isImageSet(name);
-      byScoreThenSize = (a, b) => b.score - a.score || b.f.size - a.f.size;
-    }
-  });
-
-  // src/playback/pack-store.ts
-  function packRelease(c) {
-    const out = {};
-    for (const k of ["title", "infoHash", "magnet", "nzbRef", "torrentRef", "indexer", "indexerId", "size"]) {
-      if (c[k] !== void 0) out[k] = c[k];
-    }
-    if (out.nzbRef) out.nzbRef = withoutIndexerKey(out.nzbRef);
-    return out;
-  }
-  function asciiOf(bytes) {
-    let out = "";
-    for (let i = 0; i < bytes.length; i += 8192) out += String.fromCharCode(...bytes.subarray(i, i + 8192));
-    return out;
-  }
-  var MAX_REMEMBERED_FILES, filesOf, DURABLE_HIGH, DURABLE_LOW, TOUCH_MS, asciiJson, usedAt, PackStore;
-  var init_pack_store = __esm({
-    "src/playback/pack-store.ts"() {
-      "use strict";
-      init_bytes();
-      init_images();
-      init_storage();
-      init_pack_index();
-      init_pack_rule();
-      init_search();
-      MAX_REMEMBERED_FILES = 1500;
-      filesOf = (record) => record.files.map(([index, path, size, inside]) => ({ index, path, size, ...inside ? { insideArchive: true } : {} }));
-      DURABLE_HIGH = 0.95;
-      DURABLE_LOW = 0.9;
-      TOUCH_MS = 24 * 60 * 60 * 1e3;
-      asciiJson = (value) => JSON.stringify(value).replace(/[\u007f-￿]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`);
-      usedAt = (span2) => span2.u ?? span2.at;
-      PackStore = class {
-        constructor(host) {
-          this.host = host;
-          this.index = new PackIndex(host);
-        }
-        async read(key) {
-          const span2 = await this.index.get(key).catch(() => null);
-          const cache = this.host.cache;
-          if (!span2?.b || !cache) return null;
-          let record;
-          try {
-            record = JSON.parse(asciiOf(toBytes(await cache.open(span2.b))));
-            if (!Array.isArray(record.files) || !record.release) return null;
-          } catch {
-            return null;
-          }
-          return { span: span2, record };
-        }
-        /** A pack's files by its `releaseKey`, marking it used at `now`. An NZB pack is kept under its `keptKey` (no API key). */
-        async get(releaseKeyOfPack, now = Date.now()) {
-          const key = keptKey(releaseKeyOfPack);
-          const got = await this.read(key);
-          if (!got) return null;
-          await this.touch(key, now);
-          return filesOf(got.record);
-        }
-        /** A pack's files and release by its `keptKey`, as the pack index names it (`PackIndex.all`). */
-        async withRelease(key) {
-          const got = await this.read(key);
-          return got ? { files: filesOf(got.record), release: got.record.release } : null;
-        }
-        /** Mark a pack used at `now`: the Packs used longest ago are the first deleted. */
-        async touch(key, now) {
-          const span2 = await this.index.get(key).catch(() => null);
-          if (!span2 || now - usedAt(span2) < TOUCH_MS) return;
-          const dropped = await this.index.put(key, { ...span2, u: now }).catch(() => []);
-          for (const old of dropped) await this.deleteBlob(old);
-        }
-        /** Keep a pack's listing and its entry in the Pack index; answers the entry. */
-        async put(releaseKeyOfPack, files2, now, candidate) {
-          const key = keptKey(releaseKeyOfPack);
-          const record = {
-            key,
-            files: files2.filter(isVideoFile).slice(0, MAX_REMEMBERED_FILES).map((f) => f.insideArchive ? [f.index, f.path, f.size, 1] : [f.index, f.path, f.size]),
-            release: packRelease(candidate)
-          };
-          const span2 = spanOf(candidate.title ?? "", files2, now);
-          const text2 = asciiJson(record);
-          const ref = await this.save(key, text2);
-          const before = await this.index.get(key).catch(() => null);
-          if (ref) Object.assign(span2, { b: ref, z: text2.length, u: now });
-          else span2.r = 1;
-          const dropped = await this.index.put(key, span2);
-          if (ref && before?.b && before.b !== ref) dropped.push(before.b);
-          for (const old of dropped) await this.deleteBlob(old);
-          return span2;
-        }
-        /** The blob written, with room made near the quota; null when Ether refuses it (no permission, still full). */
-        async save(key, text2) {
-          const cache = this.host.cache;
-          if (!cache) return null;
-          const put = async () => blobRef(await cache.put("", "pack.json", { body: text2 }, { durable: true })) ?? null;
-          try {
-            await this.makeRoom(key, text2.length, false);
-            return await put();
-          } catch (caught) {
-            if (!isQuotaError(caught)) return null;
-          }
-          try {
-            await this.makeRoom(key, text2.length, true);
-            return await put();
-          } catch {
-            return null;
-          }
-        }
-        /**
-         * Near either durable quota (`DURABLE_HIGH`, or `force` after a refusal), delete the Packs used
-         * longest ago, and their index entries, until a blob of `size` leaves `DURABLE_LOW` of it used.
-         */
-        async makeRoom(key, size, force) {
-          const usage = await this.host.cache.usage({ durable: true });
-          const near = usage.bytes + size > DURABLE_HIGH * usage.quotaBytes || usage.files + 1 > DURABLE_HIGH * usage.quotaFiles;
-          if (!near && !force) return;
-          let bytes = usage.bytes + size - DURABLE_LOW * usage.quotaBytes;
-          let count5 = usage.files + 1 - DURABLE_LOW * usage.quotaFiles;
-          const oldest = (await this.index.all(true)).filter(([k, span2]) => span2.b && k !== key).sort(([, a], [, b]) => usedAt(a) - usedAt(b));
-          const gone = [];
-          for (const [k, span2] of oldest) {
-            if (bytes <= 0 && count5 <= 0) break;
-            await this.deleteBlob(span2.b);
-            gone.push(k);
-            bytes -= span2.z ?? 0;
-            count5--;
-          }
-          await this.index.remove(gone);
-        }
-        async deleteBlob(ref) {
-          try {
-            await this.host.cache?.delete(ref);
-          } catch {
-          }
-        }
-      };
-    }
-  });
-
-  // src/playback/store.ts
-  function bucketOf3(sceneId) {
-    const id = sceneId.toLowerCase();
-    let h = 2166136261;
-    for (let i = 0; i < id.length; i++) h = Math.imul(h ^ id.charCodeAt(i), 16777619);
-    return PREFIX + (h >>> 0 & 255).toString(16).padStart(2, "0");
-  }
-  function startsNow(record) {
-    if (!record) return false;
-    return record.releases.some((kept2) => startsAtOnce(isRef(kept2) ? stateOfRef(kept2) : kept2));
-  }
-  function refOf(c, pack) {
-    if (!pack || c.fileIndex === void 0 || !c.file) return null;
-    const file = pack.files.find((f) => f.index === c.fileIndex && f.path === c.file);
-    if (!file) return null;
-    const ref = { p: keptKeyOf(c), i: file.index };
-    if (file.insideArchive) ref.h = hashText(file.path);
-    if (debridTorrent(c) && c.cached === true) ref.c = 1;
-    if (c.usenetOk !== void 0 && c.usenetCheckedAt !== void 0) Object.assign(ref, { ok: c.usenetOk, at: c.usenetCheckedAt });
-    if (c.usenetMissedAt !== void 0) ref.u = c.usenetMissedAt;
-    if (c.score !== void 0) ref.s = c.score;
-    if (c.resolution !== void 0) ref.r = c.resolution;
-    if (c.probe !== void 0) ref.pr = c.probe;
-    return ref;
-  }
-  function opened(ref, pack) {
-    const file = pack?.files.find((f) => f.index === ref.i && (ref.h ? f.insideArchive === true && hashText(f.path) === ref.h : !f.insideArchive));
-    if (!pack || !file) return null;
-    const c = { ...pack.release, fileIndex: file.index, file: file.path, fileSize: file.size };
-    if (file.insideArchive) c.insideArchive = true;
-    if (debridTorrent(c)) c.cached = ref.c === 1;
-    Object.assign(c, usenetStateOf(ref));
-    if (ref.s !== void 0) c.score = ref.s;
-    if (ref.r !== void 0) c.resolution = ref.r;
-    if (ref.pr !== void 0) c.probe = ref.pr;
-    return c;
-  }
-  function compact(c) {
-    const out = {};
-    for (const k of ["infoHash", "magnet", "nzbRef", "torrentRef", "fileIndex", "file", "fileSize", "insideArchive", "downloadRefused", "title", "size", "seeders", "cached", "cachedBy", "indexer", "score", "resolution", "probe"]) {
-      if (c[k] !== void 0 && c[k] !== null) out[k] = c[k];
-    }
-    if (c.usenetOk !== void 0 && c.usenetCheckedAt !== void 0) Object.assign(out, { usenetOk: c.usenetOk, usenetCheckedAt: c.usenetCheckedAt });
-    if (c.usenetMissedAt !== void 0) out.usenetMissedAt = c.usenetMissedAt;
-    if (out.infoHash) delete out.magnet;
-    if (out.infoHash || out.magnet) delete out.torrentRef;
-    return out;
-  }
-  function trim(bucket, target2, keep4) {
-    let size = JSON.stringify(bucket).length;
-    if (size <= target2) return 0;
-    const order2 = Object.entries(bucket).filter(([id]) => typeof keep4 === "string" ? id !== keep4 : !keep4?.has(id)).sort(([, a], [, b]) => (a.releases.length > 0 ? 1 : 0) - (b.releases.length > 0 ? 1 : 0) || lastUsed(a) - lastUsed(b));
-    let dropped = 0;
-    for (const [id, record] of order2) {
-      if (size <= target2) break;
-      size -= JSON.stringify(record).length + id.length + 4;
-      delete bucket[id];
-      dropped++;
-    }
-    return dropped;
-  }
-  function countIn(raw) {
-    const scenes = raw.split('"releases":[').length - 1;
-    const empty2 = raw.split('"releases":[]').length - 1;
-    return { scenes, available: scenes - empty2 };
-  }
-  function stored(record, releases) {
-    const excluded = record.putAside?.stored();
-    const hintNames = record.hintNames?.slice(0, MAX_HINT_NAMES);
-    const hintReleases = record.hintReleases?.slice(0, MAX_HINT_NAMES).map(compact);
-    const { putAside: _p, ...rest } = record;
-    const out = {
-      ...rest,
-      releases,
-      ...excluded?.length ? { excluded } : {},
-      ...hintNames?.length ? { hintNames } : {},
-      ...hintReleases?.length ? { hintReleases } : {}
-    };
-    if (!excluded?.length) delete out.excluded;
-    if (!hintNames?.length) delete out.hintNames;
-    if (!hintReleases?.length) delete out.hintReleases;
-    return out;
-  }
-  function afterSearch(latest, s) {
-    const record = { releases: s.releases, checkedAt: s.checkedAt };
-    const set = (k, v) => {
-      if (v !== void 0) record[k] = v;
-    };
-    set("searchedAt", s.searchedAt);
-    set("failed", s.failed);
-    set("miss", s.miss);
-    set("provisional", s.provisional);
-    set("servedAt", s.servedAt);
-    set("putAside", s.putAside ?? latest?.putAside);
-    set("hintedAt", s.hintedAt ?? latest?.hintedAt);
-    set("hintNames", s.hintNames ?? latest?.hintNames);
-    set("hintReleases", s.hintReleases ?? (s.hintsRanked ? void 0 : latest?.hintReleases));
-    return record;
-  }
-  async function putMakingRoom(kv, key, value) {
-    try {
-      await kv.put(key, value);
-      return;
-    } catch (caught) {
-      if (!isQuotaError(caught)) throw caught;
-    }
-    await new ReleaseStore({ kv }).shed(ROOM_BYTES);
-    try {
-      await kv.put(key, value);
-    } catch (caught) {
-      if (isQuotaError(caught)) throw new StorageFull();
-      throw caught;
-    }
-  }
-  var MAX_HINT_NAMES, PREFIX, isRef, stateOfRef, usenetStateOf, shortable, lastUsed, ReleaseStore, ROOM_BYTES;
-  var init_store2 = __esm({
-    "src/playback/store.ts"() {
-      "use strict";
-      init_storage();
-      init_pack_store();
-      init_put_aside();
-      init_search();
-      init_readiness();
-      MAX_HINT_NAMES = 5;
-      PREFIX = "releases/";
-      isRef = (kept2) => typeof kept2.p === "string";
-      stateOfRef = (ref) => ref.p.startsWith("h:") ? { infoHash: ref.p.slice(2), cached: ref.c === 1 } : ref.p.startsWith("t:") ? { torrentRef: ref.p.slice(2), cached: ref.c === 1 } : { nzbRef: ref.p, ...usenetStateOf(ref) };
-      usenetStateOf = (ref) => ({
-        ...ref.ok !== void 0 && ref.at !== void 0 ? { usenetOk: ref.ok, usenetCheckedAt: ref.at } : {},
-        ...ref.u !== void 0 ? { usenetMissedAt: ref.u } : {}
-      });
-      shortable = (key) => key.startsWith("h:") || key.startsWith("t:") || key.startsWith("n#");
-      lastUsed = (r) => Math.max(r.servedAt ?? 0, r.checkedAt ?? 0, r.hintedAt ?? 0);
-      ReleaseStore = class {
-        constructor(host) {
-          /** Packs read for this store's records, by `keptKey`. */
-          this.packs = /* @__PURE__ */ new Map();
-          this.kv = host.kv;
-          this.packStore = new PackStore(host);
-        }
-        async bucket(key) {
-          const raw = await this.kv.get(key);
-          if (!raw) return {};
-          try {
-            const parsed = JSON.parse(raw);
-            return parsed && typeof parsed === "object" ? parsed : {};
-          } catch {
-            return {};
-          }
-        }
-        pack(key) {
-          if (!this.packs.has(key)) this.packs.set(key, this.packStore.withRelease(key).catch(() => null));
-          return this.packs.get(key);
-        }
-        /** A record whole: its put-aside list read (`PutAside.of`), short Pack Releases read from their Packs' blobs, each Pack marked used. */
-        async whole(kept2) {
-          const { excluded, ...rest } = kept2;
-          const record = { ...rest, ...excluded?.length ? { putAside: PutAside.of(excluded) } : {} };
-          if (!record.releases.some(isRef)) return record;
-          const releases = [];
-          for (const kept3 of record.releases) {
-            if (!isRef(kept3)) {
-              releases.push(kept3);
-              continue;
-            }
-            const c = opened(kept3, await this.pack(kept3.p));
-            if (!c) continue;
-            releases.push(c);
-            await this.packStore.touch(kept3.p, Date.now()).catch(() => void 0);
-          }
-          return releases.length === 0 ? { ...record, releases, checkedAt: 0, searchedAt: void 0 } : { ...record, releases };
-        }
-        /** A Release as kept: a Pack's file in short when its Pack's blob holds that file, else compacted. */
-        async kept(c) {
-          const key = c.file && c.fileIndex !== void 0 ? keptKeyOf(c) : "";
-          const ref = shortable(key) ? refOf(c, await this.pack(key)) : null;
-          return ref ?? compact(c);
-        }
-        async get(sceneId) {
-          const record = (await this.bucket(bucketOf3(sceneId)))[sceneId];
-          return record ? this.whole(record) : null;
-        }
-        /**
-         * A search's outcome in place of the record's search part (`Searched`), the rest of the latest
-         * record kept: the six writes that rebuild a record (the prepare job's hand-over, end and failed
-         * search; resolve's three rebuilds). `outcome` may be a function of the latest record, answering
-         * null to write nothing. Answers the record written, or null.
-         */
-        async searched(sceneId, outcome) {
-          return this.write(sceneId, (latest) => {
-            const s = typeof outcome === "function" ? outcome(latest) : outcome;
-            return s ? afterSearch(latest, s) : null;
-          });
-        }
-        /**
-         * Any other change to the Scene's record: `change` is given the latest one (an empty one for a
-         * Scene with none) and answers it changed, keeping what it does not change, or null to write
-         * nothing. Answers the record written, or null.
-         */
-        async update(sceneId, change) {
-          return this.write(sceneId, (latest) => change(latest ?? { releases: [], checkedAt: 0 }));
-        }
-        /**
-         * `update` for several Scenes, each key read and written once (2026-11-25: the recheck job
-         * touches dozens of Scenes that share a key).
-         */
-        async updateMany(changes) {
-          await this.writeMany(new Map([...changes].map(([id, change]) => [id, (latest) => change(latest ?? { releases: [], checkedAt: 0 })])));
-        }
-        async write(sceneId, change) {
-          return (await this.writeMany(/* @__PURE__ */ new Map([[sceneId, change]]))).get(sceneId) ?? null;
-        }
-        /** Each Scene's latest record changed, each key read and written once; answers the records written. */
-        async writeMany(changes) {
-          const byKey = /* @__PURE__ */ new Map();
-          for (const [id, change] of changes) {
-            const key = bucketOf3(id);
-            byKey.set(key, [...byKey.get(key) ?? [], [id, change]]);
-          }
-          const written = /* @__PURE__ */ new Map();
-          for (const [key, entries2] of byKey) {
-            const bucket = await this.bucket(key);
-            const keep4 = /* @__PURE__ */ new Set();
-            for (const [id, change] of entries2) {
-              const latest = bucket[id] ? await this.whole(bucket[id]) : null;
-              const record = await change(latest);
-              if (!record) continue;
-              bucket[id] = stored(record, await Promise.all(record.releases.map((c) => this.kept(c))));
-              keep4.add(id);
-              written.set(id, record);
-            }
-            if (keep4.size === 0) continue;
-            trim(bucket, RELEASE_BUCKET_BYTES, keep4);
-            try {
-              await this.kv.put(key, JSON.stringify(bucket));
-            } catch (caught) {
-              if (!isQuotaError(caught)) throw caught;
-              trim(bucket, RELEASE_BUCKET_BYTES / 2, keep4);
-              try {
-                await this.kv.put(key, JSON.stringify(bucket));
-              } catch (again) {
-                if (!isQuotaError(again)) throw again;
-              }
-            }
-          }
-          return written;
-        }
-        /**
-         * Free about `bytes` by halving buckets, starting at a random one so repeated calls spread out.
-         * Only called when a put has already failed for quota. Returns the bytes freed.
-         */
-        async shed(bytes) {
-          const start = Math.floor(Math.random() * 256);
-          let freed = 0;
-          for (let i = 0; i < 256 && freed < bytes; i++) {
-            const key = PREFIX + ((start + i) % 256).toString(16).padStart(2, "0");
-            const raw = await this.kv.get(key);
-            if (!raw) continue;
-            const bucket = await this.bucket(key);
-            if (trim(bucket, raw.length / 2) === 0) continue;
-            const text2 = JSON.stringify(bucket);
-            try {
-              await this.kv.put(key, text2);
-              freed += raw.length - text2.length;
-            } catch {
-            }
-          }
-          return freed;
-        }
-        /** How many Scenes have a record, and how many of those have Releases (reads all 256 keys). */
-        async counts() {
-          const total = { scenes: 0, available: 0 };
-          for (let i = 0; i < 256; i++) {
-            const raw = await this.kv.get(PREFIX + i.toString(16).padStart(2, "0"));
-            if (!raw) continue;
-            const c = countIn(raw);
-            total.scenes += c.scenes;
-            total.available += c.available;
-          }
-          return total;
-        }
-        /** Which of these Scenes are Available (`startsNow`), reading each bucket once. */
-        async availability(sceneIds) {
-          const byBucket = /* @__PURE__ */ new Map();
-          for (const id of sceneIds) {
-            const key = bucketOf3(id);
-            const list = byBucket.get(key);
-            if (list) list.push(id);
-            else byBucket.set(key, [id]);
-          }
-          const available = /* @__PURE__ */ new Set();
-          for (const [key, ids] of byBucket) {
-            const raw = await this.kv.get(key);
-            if (!raw || !ids.some((id) => raw.includes(`"${id}":`))) continue;
-            let bucket;
-            try {
-              bucket = JSON.parse(raw);
-            } catch {
-              continue;
-            }
-            if (!bucket || typeof bucket !== "object") continue;
-            for (const id of ids) if (startsNow(bucket[id])) available.add(id);
-          }
-          return available;
-        }
-      };
-      ROOM_BYTES = 1024 * 1024;
-    }
-  });
-
-  // src/local/fold-merges.ts
-  async function readList(kv, key) {
-    try {
-      const raw = await kv.get(key);
-      const value = raw ? JSON.parse(raw) : null;
-      return Array.isArray(value) ? value : [];
-    } catch {
-      return [];
-    }
-  }
-  async function writeList(kv, key, list) {
-    if (list.length === 0) await kv.delete(key);
-    else await putMakingRoom(kv, key, JSON.stringify(list));
-  }
-  async function addPendingMerge(kv, merge) {
-    const key = mergeKey(merge);
-    await writeList(kv, PENDING_KEY, [...(await pendingMerges(kv)).filter((m) => mergeKey(m) !== key), merge]);
-  }
-  async function dropPendingMerges(kv, merges) {
-    const gone = new Set(merges.map(mergeKey));
-    await writeList(kv, PENDING_KEY, (await pendingMerges(kv)).filter((m) => !gone.has(mergeKey(m))));
-    for (const key of await kv.list("local/fold-merged/")) {
-      const viewer = key.slice("local/fold-merged/".length);
-      await writeList(kv, key, (await mergedBy(kv, viewer)).filter((k) => !gone.has(k)));
-    }
-  }
-  async function noteMerged(kv, viewer, merge) {
-    const list = await mergedBy(kv, viewer);
-    const key = mergeKey(merge);
-    if (!list.includes(key)) await writeList(kv, mergedKey(viewer), [...list, key]);
-  }
-  var PENDING_KEY, mergedKey, FOLD_MERGE_DAYS, pendingMerges, mergeKey, mergedBy;
-  var init_fold_merges = __esm({
-    "src/local/fold-merges.ts"() {
-      "use strict";
-      init_store2();
-      PENDING_KEY = "local/fold-merges";
-      mergedKey = (viewer) => `local/fold-merged/${viewer}`;
-      FOLD_MERGE_DAYS = 30;
-      pendingMerges = (kv) => readList(kv, PENDING_KEY);
-      mergeKey = (m) => `${m.from}>${m.to}@${m.at}`;
-      mergedBy = (kv, viewer) => readList(kv, mergedKey(viewer));
-    }
-  });
-
-  // src/local/hidden.ts
-  async function markHidden(kv, id) {
-    const before = await hidingStamp(kv);
-    await kv.put(HIDDEN_KEY, fnv1a(`${before}+${id}`).toString(36));
-  }
-  async function noteHidden(kv, ids) {
-    const set = [...new Set(ids)].sort();
-    if (set.length === 0) {
-      await kv.delete(HIDDEN_KEY);
-      return;
-    }
-    const stamp = fnv1a(set.join("\n")).toString(36);
-    if (await hidingStamp(kv) !== stamp) await kv.put(HIDDEN_KEY, stamp);
-  }
-  async function hidingStamp(kv) {
-    try {
-      return await kv.get(HIDDEN_KEY) ?? "";
-    } catch {
-      return "";
-    }
-  }
-  var HIDDEN_KEY, leavesHiddenOut;
-  var init_hidden = __esm({
-    "src/local/hidden.ts"() {
-      "use strict";
-      init_store();
-      HIDDEN_KEY = "local/hidden";
-      leavesHiddenOut = (q) => (q.excludeFacets?.localFile ?? []).includes("no");
     }
   });
 
@@ -4877,7 +4005,7 @@
     return out;
   }
   var fnv24, MIME, VIDEO_EXTENSIONS, hasVideoName, localFileName, labelOf, isLocalSourceId;
-  var init_sources2 = __esm({
+  var init_sources = __esm({
     "src/local/sources.ts"() {
       "use strict";
       init_choice();
@@ -4980,7 +4108,7 @@
   var init_card = __esm({
     "src/local/card.ts"() {
       "use strict";
-      init_sources2();
+      init_sources();
       WIDTH = 640;
       HEIGHT = 360;
       NUMBER_BUDGET = 1900;
@@ -5112,670 +4240,11 @@
     }
   });
 
-  // src/catalogue/performer-presence.ts
-  async function readSet(host, key) {
-    const raw = await Promise.resolve(host.kv.get(key)).catch(() => null);
-    if (!raw) return null;
-    const cache = cacheOf2(host);
-    const kept2 = cache.get(key);
-    if (kept2 && kept2.raw === raw) return kept2.set;
-    try {
-      const set = new Set(JSON.parse(raw));
-      cache.set(key, { raw, set });
-      return set;
-    } catch {
-      return null;
-    }
-  }
-  async function writeSet(host, key, set) {
-    await host.kv.put(key, JSON.stringify([...set]));
-  }
-  function presenceOf(id, sceneCount2, hidden) {
-    return sceneCount2 === 0 || hidden?.has(id) ? "no" : void 0;
-  }
-  async function noteHidden2(host, ids) {
-    if (ids.length === 0) return;
-    const hidden = new Set(await readHidden(host) ?? []);
-    const before = hidden.size;
-    for (const id of ids) hidden.add(id);
-    if (hidden.size !== before) await writeSet(host, HIDDEN_KEY2, hidden);
-  }
-  async function noteScenePerformers(host, items) {
-    const hidden = await readHidden(host);
-    if (!hidden || hidden.size === 0) return;
-    const found = /* @__PURE__ */ new Set();
-    for (const item of items) {
-      const ids = item.fields?.performerIds;
-      if (Array.isArray(ids)) {
-        for (const id of ids) if (typeof id === "string" && hidden.has(id)) found.add(id);
-      }
-    }
-    if (found.size === 0) return;
-    const queue = new Set(await readSet(host, UNHIDE_KEY) ?? []);
-    const before = queue.size;
-    for (const id of found) if (queue.size < UNHIDE_MAX) queue.add(id);
-    if (queue.size !== before) await writeSet(host, UNHIDE_KEY, queue);
-  }
-  async function unhideWaiting(host) {
-    return ((await readSet(host, UNHIDE_KEY))?.size ?? 0) > 0;
-  }
-  async function unhideStep(host, db, kind, build) {
-    const queue = [...await readSet(host, UNHIDE_KEY) ?? []];
-    if (queue.length === 0) return { shown: 0, left: 0, passedOver: [] };
-    const tries2 = await readTries(host);
-    const triesBefore = JSON.stringify(tries2);
-    const settled = /* @__PURE__ */ new Set();
-    const passedOver = [];
-    const retry = [];
-    const failed = (id, caught) => {
-      const n2 = (tries2[id] ?? 0) + 1;
-      delete tries2[id];
-      settled.add(id);
-      if (n2 >= UNHIDE_TRIES) passedOver.push({ id, why: errorText(caught) });
-      else {
-        tries2[id] = n2;
-        settled.delete(id);
-        retry.push(id);
-      }
-    };
-    const read7 = [];
-    for (const id of queue.slice(0, UNHIDE_PER_CALL)) {
-      let p;
-      try {
-        p = await db.performer(id);
-      } catch (caught) {
-        if (!ranOutOfTime(caught)) throw caught;
-        failed(id, caught);
-        break;
-      }
-      if (!p) {
-        settled.add(id);
-        delete tries2[id];
-        continue;
-      }
-      const item = build(p);
-      read7.push({ id, item: { ...item, fields: { ...item.fields ?? {}, [PRESENCE_FIELD]: "yes" } } });
-    }
-    const shownIds = [];
-    const kinds = host.kinds;
-    if (kinds && read7.length > 0) {
-      try {
-        await kinds.upsert(kind, read7.map((r) => r.item));
-        shownIds.push(...read7.map((r) => r.id));
-      } catch {
-        for (const r of read7) {
-          try {
-            await kinds.upsert(kind, [r.item]);
-            shownIds.push(r.id);
-          } catch (caught) {
-            failed(r.id, caught);
-          }
-        }
-      }
-    }
-    for (const id of shownIds) {
-      settled.add(id);
-      delete tries2[id];
-    }
-    if (shownIds.length > 0) {
-      const hidden = new Set(await readHidden(host) ?? []);
-      for (const id of shownIds) hidden.delete(id);
-      await writeSet(host, HIDDEN_KEY2, hidden);
-    }
-    const left = [...queue.filter((id) => !settled.has(id) && !retry.includes(id)), ...retry];
-    if (left.length > 0) await writeSet(host, UNHIDE_KEY, left);
-    else await Promise.resolve(host.kv.delete(UNHIDE_KEY)).catch(() => void 0);
-    if (left.length === 0 || Object.keys(tries2).length === 0) await Promise.resolve(host.kv.delete(UNHIDE_TRIES_KEY)).catch(() => void 0);
-    else if (JSON.stringify(tries2) !== triesBefore) await host.kv.put(UNHIDE_TRIES_KEY, JSON.stringify(tries2));
-    return { shown: shownIds.length, left: left.length, passedOver };
-  }
-  async function readTries(host) {
-    try {
-      const raw = await host.kv.get(UNHIDE_TRIES_KEY);
-      const parsed = raw ? JSON.parse(raw) : {};
-      return parsed && typeof parsed === "object" ? parsed : {};
-    } catch {
-      return {};
-    }
-  }
-  function fullCheckDue(presence, presenceAt, fullFinished, now) {
-    if (presence) return true;
-    if (!presenceAt) return true;
-    const full = fullFinished ? Date.parse(fullFinished) : NaN;
-    if (Number.isFinite(full) && full > presenceAt) return true;
-    return now - presenceAt >= FULL_CHECK_DAYS * 864e5;
-  }
-  function remarked(item, mark) {
-    const { unavailable: _u, etag: _e, ...rest } = item;
-    return { ...rest, fields: { ...item.fields ?? {}, [PRESENCE_FIELD]: mark } };
-  }
-  async function presenceStep(host, kind, state, now, clock = Date.now, budgetMs = PRESENCE_BUDGET_MS) {
-    const kinds = host.kinds;
-    if (!kinds) return { state: null, progress: "Checking Performers against the Catalogue needs the kinds service." };
-    let s = state ?? { stage: "scenes", cursor: "", startedAt: now, marked: 0 };
-    const t0 = clock();
-    if (s.stage === "scenes") {
-      const found = new Set(s.cursor ? await readSet(host, PRESENT_NEXT_KEY) ?? [] : []);
-      let done = false;
-      let cursor2 = s.cursor;
-      do {
-        const page = await kinds.items(SCENE_KIND, cursor2, PRESENCE_PAGE);
-        for (const item of page.items) {
-          const ids = item.fields?.performerIds;
-          if (Array.isArray(ids)) {
-            for (const id of ids) if (typeof id === "string" && id) found.add(id);
-          }
-        }
-        if (!page.nextCursor || page.items.length === 0) done = true;
-        else cursor2 = page.nextCursor;
-      } while (!done && clock() - t0 < budgetMs);
-      if (!done) {
-        await writeSet(host, PRESENT_NEXT_KEY, found);
-        return { state: { ...s, cursor: cursor2 }, progress: `Finding the Performers in the Catalogue: ${n(found.size)} so far.` };
-      }
-      await writeSet(host, PRESENT_KEY, found);
-      await Promise.resolve(host.kv.delete(PRESENT_NEXT_KEY)).catch(() => void 0);
-      await Promise.resolve(host.kv.delete(HIDDEN_NEXT_KEY)).catch(() => void 0);
-      s = { ...s, stage: "performers", cursor: "", skip: 0 };
-      return { state: s, progress: `${n(found.size)} Performers have Scenes in the Catalogue; marking the rest.` };
-    }
-    const present2 = await readSet(host, PRESENT_KEY);
-    if (!present2) return { state: null, progress: "The Performers in the Catalogue were not found; checking again next time." };
-    const hiddenNext = new Set(s.cursor || s.skip ? await readSet(host, HIDDEN_NEXT_KEY) ?? [] : []);
-    let cursor = s.cursor;
-    let skip = s.skip ?? 0;
-    let writes = 0;
-    let pending = [];
-    const flush = async () => {
-      if (pending.length === 0) return;
-      await kinds.upsert(kind, pending);
-      writes += pending.length;
-      s.marked += pending.length;
-      pending = [];
-    };
-    const pause = async (next) => {
-      await writeSet(host, HIDDEN_NEXT_KEY, hiddenNext);
-      return { state: next, progress: `Hiding Performers with no Scene in the Catalogue: ${n(s.marked)} changed so far.` };
-    };
-    for (; ; ) {
-      const page = await kinds.items(kind, cursor, PRESENCE_PAGE);
-      let i = skip;
-      for (; i < page.items.length; i++) {
-        if (writes + pending.length >= PRESENCE_WRITES_PER_CALL || clock() - t0 >= budgetMs) break;
-        const item = page.items[i];
-        const want = present2.has(item.id) ? "yes" : "no";
-        if (want === "no") hiddenNext.add(item.id);
-        const has = marked(item);
-        if (want === "no" ? has !== "no" : has === "no") pending.push(remarked(item, want));
-        if (pending.length >= PRESENCE_CHUNK) await flush();
-      }
-      await flush();
-      if (i < page.items.length) return pause({ ...s, cursor, skip: i });
-      if (!page.nextCursor || page.items.length === 0) {
-        await writeSet(host, HIDDEN_KEY2, hiddenNext);
-        for (const key of [PRESENT_KEY, HIDDEN_NEXT_KEY]) await Promise.resolve(host.kv.delete(key)).catch(() => void 0);
-        return { state: null, progress: `Performers checked against the Catalogue: ${n(s.marked)} changed; ${n(hiddenNext.size)} hidden.`, marked: s.marked };
-      }
-      cursor = page.nextCursor;
-      skip = 0;
-      if (clock() - t0 >= budgetMs) return pause({ ...s, cursor, skip: 0 });
-    }
-  }
-  var SCENE_KIND, PRESENCE_FIELD, HIDDEN_KEY2, UNHIDE_KEY, PRESENT_KEY, PRESENT_NEXT_KEY, HIDDEN_NEXT_KEY, FULL_CHECK_DAYS, PRESENCE_BUDGET_MS, PRESENCE_PAGE, PRESENCE_WRITES_PER_CALL, PRESENCE_CHUNK, UNHIDE_PER_CALL, UNHIDE_MAX, cacheOf2, readHidden, UNHIDE_TRIES, UNHIDE_TRIES_KEY, errorText, ranOutOfTime, marked;
-  var init_performer_presence = __esm({
-    "src/catalogue/performer-presence.ts"() {
-      "use strict";
-      init_instance_memory();
-      init_numbers();
-      SCENE_KIND = "scene";
-      PRESENCE_FIELD = "inLibrary";
-      HIDDEN_KEY2 = "performers/hidden";
-      UNHIDE_KEY = "performers/unhide";
-      PRESENT_KEY = "performers/present";
-      PRESENT_NEXT_KEY = "performers/present-next";
-      HIDDEN_NEXT_KEY = "performers/hidden-next";
-      FULL_CHECK_DAYS = 30;
-      PRESENCE_BUDGET_MS = 12e3;
-      PRESENCE_PAGE = 1e3;
-      PRESENCE_WRITES_PER_CALL = 200;
-      PRESENCE_CHUNK = 10;
-      UNHIDE_PER_CALL = 5;
-      UNHIDE_MAX = 5e3;
-      cacheOf2 = instanceMemory(() => /* @__PURE__ */ new Map());
-      readHidden = (host) => readSet(host, HIDDEN_KEY2);
-      UNHIDE_TRIES = 5;
-      UNHIDE_TRIES_KEY = "performers/unhide-tries";
-      errorText = (caught) => caught instanceof Error ? caught.message : String(caught);
-      ranOutOfTime = (caught) => /deadline|timed? ?out/i.test(errorText(caught));
-      marked = (item) => item.fields?.[PRESENCE_FIELD];
-    }
-  });
-
-  // src/catalogue/upcoming.ts
-  function isUpcoming(scene, today) {
-    return (scene.release_date ?? "") > today;
-  }
-  async function readShowUpcoming(host) {
-    try {
-      const s = await host.settings?.get() ?? {};
-      return s[SHOW_UPCOMING_SETTING] === true;
-    } catch {
-      return false;
-    }
-  }
-  async function splitUpcoming(kv, upserts, deletes, local2, { today, showAll, releaseDue, leftKept }) {
-    const before = await readJSON(kv, UPCOMING_KEY, (v) => typeof v === "object" && v !== null && !Array.isArray(v)) ?? {};
-    const kept2 = { ...before };
-    let changed = false;
-    const write3 = [];
-    const keptBack = [];
-    const leaving = /* @__PURE__ */ new Map();
-    for (const scene of upserts) {
-      if (!showAll && !local2.has(scene.id) && isUpcoming(scene, today)) {
-        kept2[scene.id] = scene;
-        keptBack.push(scene.id);
-        changed = true;
-      } else {
-        write3.push(scene);
-        if (scene.id in kept2) leaving.set(scene.id, scene);
-      }
-    }
-    for (const id of deletes) {
-      if (id in kept2) {
-        delete kept2[id];
-        changed = true;
-      }
-    }
-    for (const [id, scene] of releaseDue ? Object.entries(kept2) : []) {
-      if (keptBack.includes(id) || leaving.has(id) || leftKept.includes(id)) continue;
-      if (showAll || !isUpcoming(scene, today)) {
-        write3.push(scene);
-        leaving.set(id, scene);
-      }
-    }
-    const store = async (unwritten) => {
-      const missed = new Set(unwritten);
-      const staying = [];
-      for (const [id, scene] of leaving) {
-        const stays = missed.has(id);
-        if (stays) staying.push(id);
-        if (stays && kept2[id] === scene) continue;
-        if (stays) kept2[id] = scene;
-        else delete kept2[id];
-        changed = true;
-      }
-      if (!changed) return staying;
-      if (Object.keys(kept2).length === 0) await kv.delete(UPCOMING_KEY);
-      else await kv.put(UPCOMING_KEY, JSON.stringify(kept2));
-      return staying;
-    };
-    return { write: write3, keptBack, store };
-  }
-  var UPCOMING_KEY, SHOW_UPCOMING_SETTING, todayOf;
-  var init_upcoming = __esm({
-    "src/catalogue/upcoming.ts"() {
-      "use strict";
-      init_storage();
-      UPCOMING_KEY = "catalogue/upcoming";
-      SHOW_UPCOMING_SETTING = "showUpcoming";
-      todayOf = (nowMs) => new Date(nowMs).toISOString().slice(0, 10);
-    }
-  });
-
-  // src/theporndb/keep.ts
-  async function readCreatorSites(host) {
-    try {
-      const s = await host.settings?.get() ?? {};
-      return s[CREATOR_SITES_SETTING] === true;
-    } catch {
-      return false;
-    }
-  }
-  function platformNamedIn(studio) {
-    const colon = studio.name.indexOf(":");
-    if (colon <= 0) return null;
-    const prefix = studio.name.slice(0, colon).trim().toLowerCase();
-    return above(studio).find((s) => s.name.trim().toLowerCase() === prefix) ?? null;
-  }
-  function isCreatorSite(studio, platforms = /* @__PURE__ */ new Set()) {
-    if (!studio) return false;
-    if (platformNamedIn(studio)) return true;
-    return platforms.has(studio.id) || above(studio).some((s) => platforms.has(s.id));
-  }
-  async function learnPlatforms(host, scenes) {
-    const known = await readPlatformState(host);
-    let changed = false;
-    for (const s of scenes) {
-      const platform = s.studio ? platformNamedIn(s.studio) : null;
-      if (!platform || known.platforms[platform.id] !== void 0 || Object.keys(known.platforms).length >= MAX_PLATFORMS) continue;
-      const named3 = known.named[platform.id] ?? [];
-      if (named3.includes(s.studio.id)) continue;
-      named3.push(s.studio.id);
-      changed = true;
-      if (named3.length >= PLATFORM_SITES) {
-        known.platforms[platform.id] = platform.name;
-        delete known.named[platform.id];
-      } else if (known.named[platform.id] || Object.keys(known.named).length < MAX_WATCHED) known.named[platform.id] = named3;
-    }
-    if (changed) {
-      try {
-        await host.kv.put(PLATFORMS_KEY, JSON.stringify(known));
-      } catch {
-      }
-    }
-    return new Set(Object.keys(known.platforms));
-  }
-  async function creatorSiteLeftOut(host, scenes) {
-    const platforms = await learnPlatforms(host, scenes);
-    if (await readCreatorSites(host)) return () => false;
-    return (s) => isCreatorSite(s.studio, platforms);
-  }
-  async function readGroup(host, key) {
-    return await readJSON(host.kv, key, (v) => typeof v === "object" && !Array.isArray(v)) ?? {};
-  }
-  async function thePornDBNames(host, kind, ids) {
-    const out = /* @__PURE__ */ new Map();
-    const groups = /* @__PURE__ */ new Map();
-    for (const id of ids) {
-      const key = namesKey(kind, id);
-      if (!groups.has(key)) groups.set(key, await readGroup(host, key));
-      const name = groups.get(key)[id.toLowerCase()];
-      if (name) out.set(id, name);
-    }
-    return out;
-  }
-  async function rememberNames(host, scenes) {
-    const named3 = [];
-    for (const s of scenes) {
-      if (s.studio) named3.push(["studio", s.studio.id, s.studio.name]);
-      if (s.studio?.parent) named3.push(["studio", s.studio.parent.id, s.studio.parent.name]);
-      for (const { performer } of s.performers) named3.push(["performer", performer.id, performer.name]);
-      for (const t of s.tags) named3.push(["tag", t.id, t.name]);
-    }
-    const changed = /* @__PURE__ */ new Map();
-    for (const [kind, id, name] of named3) {
-      if (!id.toLowerCase().startsWith(THEPORNDB_PREFIX)) continue;
-      const key = namesKey(kind, id);
-      const group = changed.get(key) ?? await readGroup(host, key);
-      if (group[id.toLowerCase()] === name) continue;
-      group[id.toLowerCase()] = name;
-      changed.set(key, group);
-    }
-    for (const [key, group] of changed) {
-      try {
-        await host.kv.put(key, JSON.stringify(group));
-      } catch {
-      }
-    }
-  }
-  async function holdsThePornDBScenes(host) {
-    try {
-      return await host.kv.get(HELD_KEY) !== null;
-    } catch {
-      return false;
-    }
-  }
-  async function keepThePornDBScenes(host, scenes, nowMs) {
-    const kinds = host.kinds;
-    if (!kinds) throw new Error("kinds service missing: the manifest must declare the scene kind");
-    const filters = await readFilters(host);
-    const showUpcoming = await readShowUpcoming(host);
-    const today = todayOf(nowMs);
-    const files2 = new LocalFileStore(host.kv);
-    const local2 = await files2.scenesWithFiles(scenes.map((s) => s.id));
-    const leftOut2 = await creatorSiteLeftOut(host, scenes);
-    const creatorSites = new Set(scenes.filter(leftOut2).map((s) => s.id));
-    const lists = await listsKept(host);
-    const wanted = scenes.filter((s) => !s.deleted && (local2.has(s.id) || keptKind(s, lists) && !creatorSites.has(s.id) && keepScene(s, filters) && (showUpcoming || !isUpcoming(s, today))));
-    if (wanted.length === 0) return { written: [], leftOut: scenes.length, creatorSites };
-    const available = await new ReleaseStore(host).availability(wanted.map((s) => s.id));
-    const items = wanted.map((s) => local2.has(s.id) ? withLocalFile(sceneToItem(s, true, filters)) : sceneToItem(s, available.has(s.id), filters));
-    await kinds.upsert(KIND, items);
-    await Promise.resolve(host.kv.put(HELD_KEY, "1")).catch(() => void 0);
-    await rememberNames(host, wanted);
-    await kvIds(host.kv).rememberLists(wanted);
-    await noteScenePerformers(host, items).catch(() => void 0);
-    return { written: items, leftOut: scenes.length - wanted.length, creatorSites };
-  }
-  var CREATOR_SITES_SETTING, above, PLATFORMS_KEY, PLATFORM_SITES, MAX_PLATFORMS, MAX_WATCHED, fitsPlatforms, readPlatformState, namesKey, HELD_KEY;
-  var init_keep = __esm({
-    "src/theporndb/keep.ts"() {
-      "use strict";
-      init_item();
-      init_kind();
-      init_filters();
-      init_performer_presence();
-      init_scene_id();
-      init_upcoming();
-      init_scenes();
-      init_store();
-      init_store2();
-      init_storage();
-      init_jav_movies();
-      init_source2();
-      CREATOR_SITES_SETTING = "creatorSites";
-      above = (studio) => [studio.parent, studio.network].filter((s) => !!s);
-      PLATFORMS_KEY = "theporndb/platforms";
-      PLATFORM_SITES = 2;
-      MAX_PLATFORMS = 200;
-      MAX_WATCHED = 500;
-      fitsPlatforms = (v) => v?.v === 1 && typeof v.platforms === "object" && typeof v.named === "object";
-      readPlatformState = async (host) => await readJSON(host.kv, PLATFORMS_KEY, fitsPlatforms) ?? { v: 1, platforms: {}, named: {} };
-      namesKey = (kind, id) => `theporndb/names/${kind}/${id.slice(THEPORNDB_PREFIX.length, THEPORNDB_PREFIX.length + 2).toLowerCase()}`;
-      HELD_KEY = "theporndb/held";
-    }
-  });
-
-  // src/model-ledger.ts
-  function modelFailureCode(caught) {
-    const code = caught?.code;
-    if (typeof code === "string" && code !== "") return code;
-    const message = caught instanceof Error ? caught.message : String(caught);
-    if (/\b402\b|payment required|insufficient balance/i.test(message)) return "payment_required";
-    return /not_configured|forbidden|rate_limited|invalid_input|invalid_output|timeout|unavailable/.exec(message)?.[0] ?? "error";
-  }
-  var MODEL_CALLS_KEPT_PER_MINUTE, SEARCH_CALLER, WORDS_CALLER, SEARCH_CALLS_KEPT_PER_MINUTE, LEDGER_KEY, MINUTE, isSearch, ModelLedger;
-  var init_model_ledger = __esm({
-    "src/model-ledger.ts"() {
-      "use strict";
-      init_storage();
-      MODEL_CALLS_KEPT_PER_MINUTE = 18;
-      SEARCH_CALLER = "search";
-      WORDS_CALLER = "words";
-      SEARCH_CALLS_KEPT_PER_MINUTE = 8;
-      LEDGER_KEY = "ai/calls";
-      MINUTE = 6e4;
-      isSearch = (caller) => caller === SEARCH_CALLER;
-      ModelLedger = class {
-        constructor(kv) {
-          this.kv = kv;
-        }
-        async read(now) {
-          try {
-            const raw = await this.kv.get(LEDGER_KEY);
-            const parsed = raw ? JSON.parse(raw) : {};
-            const calls = Array.isArray(parsed.calls) ? parsed.calls.filter((c) => Array.isArray(c) && typeof c[0] === "number" && typeof c[1] === "string" && c[0] > now - MINUTE && c[0] <= now + MINUTE) : [];
-            const holdUntil = typeof parsed.holdUntil === "number" && parsed.holdUntil > now ? parsed.holdUntil : void 0;
-            const searchHoldUntil = typeof parsed.searchHoldUntil === "number" && parsed.searchHoldUntil > now ? parsed.searchHoldUntil : void 0;
-            return { calls, ...holdUntil !== void 0 ? { holdUntil } : {}, ...searchHoldUntil !== void 0 ? { searchHoldUntil } : {} };
-          } catch {
-            return { calls: [] };
-          }
-        }
-        async write(record) {
-          try {
-            await this.kv.put(LEDGER_KEY, JSON.stringify(record));
-          } catch (caught) {
-            if (!isQuotaError(caught)) throw caught;
-          }
-        }
-        /**
-         * How many calls `caller` may make now: within its `share` a minute and the plugin's whole
-         * minute. Search calls (`SEARCH_CALLER`) are a pool of their own (`SEARCH_CALLS_KEPT_PER_MINUTE`).
-         */
-        async room(now, caller, share) {
-          const record = await this.read(now);
-          const search2 = isSearch(caller);
-          if ((search2 ? record.searchHoldUntil : record.holdUntil) !== void 0) return 0;
-          const pool = record.calls.filter(([, who]) => isSearch(who) === search2);
-          const own = pool.filter(([, who]) => who === caller).length;
-          const whole3 = search2 ? SEARCH_CALLS_KEPT_PER_MINUTE : MODEL_CALLS_KEPT_PER_MINUTE;
-          return Math.max(0, Math.min((share ?? whole3) - own, whole3 - pool.length));
-        }
-        /** Count `count` calls `caller` made at `now`. */
-        async record(now, caller, count5 = 1) {
-          if (count5 <= 0) return;
-          const record = await this.read(now);
-          for (let i = 0; i < count5; i++) record.calls.push([now, caller]);
-          await this.write(record);
-        }
-        /**
-         * Ether answered `rate_limited`: nobody asks for the rest of the minute. With `SEARCH_CALLER`,
-         * only searches stop, for `ms` (a minute; longer after a refusal, `words/inline.ts`).
-         */
-        async hold(now, caller, ms = MINUTE) {
-          const record = await this.read(now);
-          await this.write(caller !== void 0 && isSearch(caller) ? { ...record, searchHoldUntil: now + ms } : { ...record, holdUntil: now + ms });
-        }
-        /** The last minute's calls by caller and any holds, for the owner's Diagnostics page; one read. */
-        async minute(now) {
-          const record = await this.read(now);
-          const byCaller = {};
-          for (const [at, who] of record.calls) if (at <= now) byCaller[who] = (byCaller[who] ?? 0) + 1;
-          return { byCaller, ...record.holdUntil !== void 0 ? { holdUntil: record.holdUntil } : {}, ...record.searchHoldUntil !== void 0 ? { searchHoldUntil: record.searchHoldUntil } : {} };
-        }
-        /** Whether searches are held (after `rate_limited` or a refusal), without counting anything. */
-        async searchHeld(now) {
-          return (await this.read(now)).searchHoldUntil !== void 0;
-        }
-      };
-    }
-  });
-
-  // src/model-json.ts
-  function firstJsonObject(text2) {
-    for (let start = text2.indexOf("{"); start >= 0; start = text2.indexOf("{", start + 1)) {
-      let depth = 0;
-      let inString = false;
-      let escaped = false;
-      for (let i = start; i < text2.length; i++) {
-        const c = text2[i];
-        if (escaped) escaped = false;
-        else if (inString) {
-          if (c === "\\") escaped = true;
-          else if (c === '"') inString = false;
-        } else if (c === '"') inString = true;
-        else if (c === "{") depth++;
-        else if (c === "}" && --depth === 0) {
-          try {
-            return JSON.parse(text2.slice(start, i + 1));
-          } catch {
-            break;
-          }
-        }
-      }
-    }
-    return null;
-  }
-  var init_model_json = __esm({
-    "src/model-json.ts"() {
-      "use strict";
-    }
-  });
-
-  // src/words/model.ts
-  function faultCode(caught) {
-    const code = caught?.code;
-    if (typeof code === "string" && code) return code;
-    const message = caught instanceof Error ? caught.message : String(caught);
-    const at = message.indexOf("__ETHER_FAULT__");
-    if (at >= 0) {
-      const m = /"code"\s*:\s*"([a-z_]+)"/.exec(message.slice(at));
-      if (m) return m[1];
-    }
-    return null;
-  }
-  async function askModel(host, messages, schema, options = {}) {
-    if (!hasModel(host)) return { ok: false, failure: "absent", message: "This host has no language model service.", calls: 0, retried: false };
-    const { mayRetry = () => true } = options;
-    const first = await once(host, messages, schema, options);
-    if (first.ok || first.failure !== "invalid_output" || !mayRetry()) return { ...first, calls: 1, retried: false };
-    return { ...await once(host, messages, void 0, options), calls: 2, retried: true };
-  }
-  async function once(host, messages, schema, options) {
-    const ledger = new ModelLedger(host.kv);
-    const caller = options.caller ?? WORDS_CALLER;
-    const now = Date.now();
-    if (await ledger.room(now, caller).catch(() => 1) < 1) {
-      return { ok: false, failure: "rate_limited", message: "The plugin's model calls for this minute are used up." };
-    }
-    await ledger.record(now, caller).catch(() => void 0);
-    const timeoutMs = typeof options.timeoutMs === "function" ? options.timeoutMs() : options.timeoutMs ?? TIMEOUT_MS;
-    try {
-      const reply = await host.ai.complete({
-        messages,
-        ...schema ? { schema } : {},
-        maxTokens: MAX_TOKENS,
-        temperature: 0,
-        timeoutMs,
-        ...options.searchQuery ? { searchQuery: options.searchQuery } : {}
-      });
-      let json2 = reply?.json;
-      if ((json2 === void 0 || json2 === null) && typeof reply?.text === "string") json2 = firstJsonObject(reply.text);
-      if (!json2 || typeof json2 !== "object" || Array.isArray(json2)) {
-        const text2 = typeof reply?.text === "string" ? reply.text : "";
-        const seen = text2.trim() === "" ? "an empty reply" : `${text2.length} characters: ${JSON.stringify(text2.slice(0, 160))}`;
-        return { ok: false, failure: "invalid_output", message: `The model's reply held no JSON object (${seen}).` };
-      }
-      return { ok: true, json: json2 };
-    } catch (caught) {
-      const code = faultCode(caught);
-      const failure = code && KNOWN.has(code) ? code : "error";
-      if (failure === "rate_limited") await ledger.hold(Date.now(), caller).catch(() => void 0);
-      const message = caught instanceof Error ? caught.message : String(caught);
-      return { ok: false, failure, message: message.replace(/__ETHER_FAULT__/g, "").slice(0, 300) };
-    }
-  }
-  function failureText(failure) {
-    switch (failure) {
-      case "absent":
-        return "This host has no language model service.";
-      case "not_configured":
-        return "No language model is set up in Ether. Set one up in Ether's settings, then try again.";
-      case "forbidden":
-        return "Ether did not allow this add-on to use the language model (check the add-on's AI permission).";
-      case "rate_limited":
-        return "The language model is busy with this add-on's other requests (20 a minute at most). Try again in a minute.";
-      case "timeout":
-        return "The language model took longer than 30 seconds. It is asked again at the next run.";
-      case "invalid_output":
-        return "The language model's answer could not be read, even when asked a second time without a schema. Try again.";
-      case "invalid_input":
-        return "The question was too large for the language model.";
-      case "unavailable":
-        return "The language model could not be reached.";
-      default:
-        return "The language model failed.";
-    }
-  }
-  var KNOWN, hasModel, MAX_TOKENS, TIMEOUT_MS;
-  var init_model = __esm({
-    "src/words/model.ts"() {
-      "use strict";
-      init_model_ledger();
-      init_model_json();
-      KNOWN = /* @__PURE__ */ new Set(["not_configured", "forbidden", "rate_limited", "invalid_input", "invalid_output", "timeout", "unavailable"]);
-      hasModel = (host) => typeof host.ai?.complete === "function";
-      MAX_TOKENS = 4096;
-      TIMEOUT_MS = 3e4;
-    }
-  });
-
   // src/local/frames.ts
   async function localFrame(host, sceneId) {
     const file = bestFirst(await new LocalFileStore(host.kv).forScene(sceneId).catch(() => []))[0];
     if (!file) return void 0;
-    const entry = parse(await Promise.resolve(host.kv.get(bucketOf4(file))).catch(() => null))[fileKey2(file)];
+    const entry = parse(await Promise.resolve(host.kv.get(bucketOf2(file))).catch(() => null))[fileKey2(file)];
     return current(entry, file) && entry.ref ? [entry.ref, "image/png"] : void 0;
   }
   async function pictureStamp(host, sceneId) {
@@ -5798,7 +4267,7 @@
       return buckets.get(key);
     };
     const remember2 = async (file, entry) => {
-      const key = bucketOf4(file);
+      const key = bucketOf2(file);
       const b = await bucket(key);
       for (const k of Object.keys(b)) if (!wanted.has(k)) delete b[k];
       b[fileKey2(file)] = entry;
@@ -5808,7 +4277,7 @@
     for (const files2 of byScene.values()) {
       const file = bestFirst(files2)[0];
       if (await imageBeside(file, (root, path) => setAside.has(fileKey2({ root, path })))) continue;
-      if (current((await bucket(bucketOf4(file)))[fileKey2(file)], file)) continue;
+      if (current((await bucket(bucketOf2(file)))[fileKey2(file)], file)) continue;
       if (!more()) return { wait: 0 };
       const stamp = { size: file.size, ...file.mtime !== void 0 ? { mtime: file.mtime } : {} };
       try {
@@ -5834,7 +4303,7 @@
     }
     return null;
   }
-  var FRAMES, FRAME_WIDTH, FRAME_WAIT_MS, WAITED, fileKey2, bucketOf4, current, frameAt;
+  var FRAMES, FRAME_WIDTH, FRAME_WAIT_MS, WAITED, fileKey2, bucketOf2, current, frameAt;
   var init_frames = __esm({
     "src/local/frames.ts"() {
       "use strict";
@@ -5848,7 +4317,7 @@
       FRAME_WAIT_MS = 6e4;
       WAITED = "local/frames-waited";
       fileKey2 = (r) => `${r.root}\0${r.path}`;
-      bucketOf4 = (r) => FRAMES + fnvBucket(fileKey2(r));
+      bucketOf2 = (r) => FRAMES + fnvBucket(fileKey2(r));
       current = (entry, file) => !!entry && entry.size === file.size && (entry.mtime ?? 0) === (file.mtime ?? 0);
       frameAt = (durationSec) => Math.max(0, Math.floor(durationSec / 3));
     }
@@ -6293,6 +4762,994 @@
       PACK_RECHECK_MAX = 2e3;
       RECHECK_KEY = "recheck/state";
       readPackQueue = async (host) => await readJSON(host.kv, PACK_RECHECK_KEY, (q) => typeof q.n === "number" && Array.isArray(q.entries)) ?? { n: 0, entries: [] };
+    }
+  });
+
+  // src/sources/bytes.ts
+  function toBytes(value) {
+    if (value instanceof Uint8Array) return value;
+    if (value instanceof ArrayBuffer) return new Uint8Array(value);
+    if (value !== null && typeof value === "object") {
+      const shaped = value;
+      if (typeof shaped.bodyBase64 === "string") return base64Decode(shaped.bodyBase64);
+      if (typeof shaped.body === "string") return utf8Encode(shaped.body);
+    }
+    throw new Error(
+      `a host data call returned ${value === null ? "null" : typeof value}, which is not bytes; the guest envelope is {bodyBase64, size} and this caller did not convert it`
+    );
+  }
+  function utf8Encode(text2) {
+    return new globalCodec.TextEncoder().encode(text2);
+  }
+  function base64Decode(text2) {
+    const native = globalCodec.__ether_b64_decode;
+    if (typeof native === "function") {
+      try {
+        return new Uint8Array(native(text2));
+      } catch {
+      }
+    }
+    const length = text2.length;
+    const out = new Uint8Array((length * 3 >> 2) + 3);
+    let outIndex = 0;
+    let buffer = 0;
+    let bits = 0;
+    for (let at = 0; at < length; at += 1) {
+      const code = text2.charCodeAt(at);
+      if (code > 127) continue;
+      const value = B64_INDEX[code];
+      if (value < 0) continue;
+      buffer = (buffer << 6 | value) & 16777215;
+      bits += 6;
+      if (bits >= 8) {
+        bits -= 8;
+        out[outIndex] = buffer >> bits & 255;
+        outIndex += 1;
+      }
+    }
+    return out.subarray(0, outIndex);
+  }
+  var globalCodec, B64_ALPHABET, B64_INDEX;
+  var init_bytes = __esm({
+    "src/sources/bytes.ts"() {
+      "use strict";
+      globalCodec = globalThis;
+      B64_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+      B64_INDEX = (() => {
+        const table2 = new Int16Array(128).fill(-1);
+        for (let i = 0; i < B64_ALPHABET.length; i += 1) table2[B64_ALPHABET.charCodeAt(i)] = i;
+        return table2;
+      })();
+    }
+  });
+
+  // src/matching/in-pack.ts
+  function yearIn(name) {
+    const m = /(?:^|[^0-9])((?:19|20)\d{2})(?:[^0-9]|$)/.exec(name);
+    return m ? +m[1] : null;
+  }
+  function sceneDay(date) {
+    const m = date ? /^(\d{4})-(\d{2})-(\d{2})/.exec(date) : null;
+    return m ? Date.UTC(+m[1], +m[2] - 1, +m[3]) : null;
+  }
+  function dayGap(facts, name) {
+    const scene = sceneDay(facts.date);
+    const dates = datesIn(name);
+    if (scene === null || dates.length === 0) return null;
+    return Math.min(...dates.map((d) => Math.abs(d - scene) / DAY));
+  }
+  function sceneNumber(text2) {
+    const m = /(?:\bscene|\bsc)[ ._#-]*0*(\d{1,2})(?![0-9])/i.exec(text2);
+    return m ? +m[1] : null;
+  }
+  function titleVolume(title, readWords = true) {
+    const rest = (readWords ? numberWordsAsDigits(title) : title).replace(/(?:\bscene|\bsc)[ ._#-]*\d{1,2}(?![0-9])/gi, " ").replace(/[\s!?.,:;)-]+$/, "");
+    const m = /(?:#|\bvol(?:ume)?\.?\s*)0*(\d{1,3})(?![0-9])/i.exec(rest) ?? /(?:^|[^0-9#])0*(\d{1,3})\s*(?:[,:-]\s*)?(?:\bpart\b|\bchapter\b|$)/i.exec(rest);
+    return m ? +m[1] : null;
+  }
+  function fileNumbers(name) {
+    const stripped = numberWordsAsDigits(withoutExtension(name)).toLowerCase().replace(/(^|[^0-9])(\d{4}|\d{2})[ ._-](\d{2})[ ._-](\d{2,4})(?![0-9])/g, "$1 ").replace(/(?:\bscene|\bsc)[ ._#-]*\d{1,2}(?![0-9])/g, " ");
+    return new Set(stripped.split(/[^a-z0-9]+/).filter((w) => /^\d{1,3}$/.test(w)).map(Number));
+  }
+  function numbersAgree2(facts, path) {
+    const name = basename(path);
+    let agree = 0;
+    const scene = [sceneNumber(facts.title), sceneNumber(name)];
+    if (scene[0] !== null && scene[1] !== null) {
+      if (scene[0] !== scene[1]) return -1;
+      agree++;
+    }
+    const volume = titleVolume(facts.title);
+    const numbers2 = fileNumbers(name);
+    if (volume !== null && numbers2.size > 0) {
+      if (!numbers2.has(volume)) return -1;
+      if (titleVolume(facts.title, false) !== null) agree++;
+    }
+    return agree;
+  }
+  function tellingWords(facts, text2) {
+    const performer = new Set(facts.performers.flatMap(words2));
+    return [...new Set(words2(text2))].filter((w) => w.length >= 3 && !/^\d/.test(w) && !GENERIC.has(w) && !performer.has(w));
+  }
+  function titleFound(facts, name) {
+    const wanted = tellingWords(facts, facts.title);
+    const present2 = new Set(words2(name));
+    return { found: wanted.filter((w) => present2.has(w)).length, wanted: wanted.length };
+  }
+  function titleStrong(facts, path, agree = numbersAgree2(facts, path)) {
+    const { found, wanted } = titleFound(facts, path);
+    if (found > 0 && found + Math.min(agree, 1) >= 2 && found / wanted >= 0.6) return true;
+    const performer = new Set(facts.performers.flatMap(words2));
+    const own = words2(facts.title).filter((w) => !performer.has(w));
+    return own.length >= 4 && squash2(path).includes(own.join(""));
+  }
+  function titleWhole(facts, path) {
+    const present2 = new Set(words2(path));
+    return tellingWords(facts, facts.title).every((w) => present2.has(w) || NUMBER_WORDS[w] !== void 0 && present2.has(String(NUMBER_WORDS[w])));
+  }
+  function titleCover(facts, path) {
+    const own = tellingWords(facts, withoutExtension(basename(path))).filter((w) => !studioMatches(facts, w));
+    if (own.length === 0) return 1;
+    const title = new Set(words2(facts.title));
+    return own.filter((w) => title.has(w)).length / own.length;
+  }
+  function squashedTitles(facts) {
+    const performer = new Set(facts.performers.flatMap(words2));
+    const own = words2(facts.title).filter((w) => !performer.has(w));
+    const keys = [own.join(""), own.filter((w) => w !== "pov").join("")];
+    return [...new Set(keys)].filter((k) => k.replace(/\d/g, "").length >= 8);
+  }
+  function squashedNameMatches(facts, path, keys = squashedTitles(facts)) {
+    if (keys.length === 0) return false;
+    const stem = squash2(withoutExtension(basename(path)));
+    return facts.performers.some((name) => {
+      const performer = squash2(name);
+      if (performer.length < 6 || !stem.startsWith(performer)) return false;
+      const rest = stem.slice(performer.length);
+      return keys.some((key) => rest === key || !/\d$/.test(key) && rest === `${key}1`);
+    });
+  }
+  function squashedNumberAgrees(facts, path, keys = squashedTitles(facts)) {
+    if (keys.length === 0) return 0;
+    const bases = [...new Set(keys.map((k) => k.replace(/\d+$/, "")))].filter((b) => b.length > 0);
+    const stem = squash2(withoutExtension(basename(path)));
+    let verdict = 0;
+    for (const name of facts.performers) {
+      const performer = squash2(name);
+      if (performer.length < 6 || !stem.startsWith(performer)) continue;
+      const rest = stem.slice(performer.length);
+      for (const base2 of bases) {
+        if (!rest.startsWith(base2)) continue;
+        const digits = /^\d*/.exec(rest.slice(base2.length))[0];
+        const read7 = base2 + digits;
+        if (keys.some((key) => read7 === key || !/\d$/.test(key) && read7 === `${key}1`)) return 1;
+        verdict = -1;
+      }
+    }
+    return verdict;
+  }
+  function sharedFolder(videos) {
+    if (videos.length < 2) return "";
+    const dirs = videos.map((p) => p.split(/[\\/]/).slice(0, -1));
+    let n2 = Math.min(...dirs.map((d) => d.length));
+    for (let k = 0; k < n2; k++) {
+      if (dirs.some((d) => d[k] !== dirs[0][k])) n2 = k;
+    }
+    return n2 === 0 ? "" : videos[0].slice(0, dirs[0].slice(0, n2).join("/").length + 1);
+  }
+  function onlyFileOfTheDay(facts, pack) {
+    if (!pack?.name || !studioNamedWhole(facts, pack.name)) return null;
+    const names3 = new Set(pack.videos.map((p) => basename(p).toLowerCase()).filter((name) => dateNear(facts.date, name, 0)));
+    return names3.size === 1 ? [...names3][0] : null;
+  }
+  function dayAloneScore(facts, path) {
+    const agree = numbersAgree2(facts, path);
+    if (agree < 0) return null;
+    if (EXTRA.test(basename(path).replace(/[._]/g, " ")) && !EXTRA.test(facts.title)) return null;
+    return 8 + agree;
+  }
+  function packMatcher(facts, pack) {
+    const onlyOfDay = onlyFileOfTheDay(facts, pack);
+    const folder = pack ? sharedFolder(pack.videos) : "";
+    const telling = new Set(tellingWords(facts, facts.title));
+    const performer = new Set(facts.performers.flatMap(words2));
+    const whole3 = words2(facts.title).filter((w) => !performer.has(w)).join("");
+    const mayHaveCode = !!facts.code?.trim() || titleCode(facts.title) !== null;
+    const squashed = squashedTitles(facts);
+    const day = sceneDay(facts.date);
+    const forms = [];
+    for (let offset = -1; day !== null && offset <= 1; offset++) {
+      const d = new Date(day + offset * DAY);
+      const [y, m, dd] = [d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate()].map((n2) => String(n2).padStart(2, "0"));
+      const yy = y.slice(2);
+      forms.push(` ${yy} ${m} ${dd} `, ` ${y} ${m} ${dd} `, ` ${dd} ${m} ${yy} `, ` ${dd} ${m} ${y} `, ` ${yy}${m}${dd} `, ` ${y}${m}${dd} `);
+    }
+    return (fullPath) => {
+      const path = folder !== "" && fullPath.startsWith(folder) ? fullPath.slice(folder.length) : fullPath;
+      const own = words2(path);
+      const text2 = ` ${own.join(" ")} `;
+      const possible = mayHaveCode || own.some((w) => telling.has(w)) || whole3.length > 0 && squash2(path).includes(whole3) || squashed.some((key) => squash2(path).includes(key)) || forms.some((form) => text2.includes(form));
+      const score = possible ? packFileScore(facts, path) : null;
+      if (onlyOfDay === null || basename(path).toLowerCase() !== onlyOfDay) return score;
+      const alone = dayAloneScore(facts, path);
+      return alone === null ? score : Math.max(alone, score ?? alone);
+    };
+  }
+  function namesOtherPerformer(facts, path) {
+    const titleWords = words2(facts.title);
+    const title = ` ${titleWords.join(" ")} `;
+    const named3 = facts.performers.some((p) => {
+      const w = words2(p).join(" ");
+      return w.length > 0 && title.includes(` ${w} `);
+    });
+    if (!named3) return false;
+    const own = words2(basename(path).replace(/\.[a-z0-9]{2,4}$/i, ""));
+    const file = ` ${own.join(" ")} `;
+    const fileSquashed = squash2(basename(path));
+    const hasPerformer = facts.performers.some((p) => {
+      const w = words2(p).join(" ");
+      const s = squash2(p);
+      return w.length > 0 && file.includes(` ${w} `) || s.length >= 6 && fileSquashed.includes(s);
+    });
+    if (hasPerformer) return false;
+    const performerWords = new Set(facts.performers.flatMap(words2));
+    const rest = new Set(titleWords.filter((w) => !performerWords.has(w) && w.length >= 3 && w !== "pov"));
+    const at = own.findIndex((w) => rest.has(w));
+    if (at < 2) return false;
+    const studioWords = new Set([facts.studio ?? "", ...facts.studioAliases ?? []].flatMap(words2));
+    let run = 0;
+    for (let k = at - 1; k >= 0; k--) {
+      const w = own[k];
+      if (!/^[a-z]{2,}$/.test(w) || titleWords.includes(w) || studioWords.has(w) || FILLER.has(w)) break;
+      run++;
+    }
+    return run >= 2;
+  }
+  function packFileScore(facts, path) {
+    if (codeMatches(facts, path)) return 16;
+    if (namesOtherPerformer(facts, path) && !studioMatches(facts, path) && !dateNear(facts.date, path, 1)) return null;
+    const agree = numbersAgree2(facts, path);
+    if (agree < 0) return null;
+    if (EXTRA.test(facts.title) !== EXTRA.test(basename(path).replace(/[._]/g, " "))) return null;
+    const exact3 = dateNear(facts.date, path, 0);
+    const studio = studioMatches(facts, path);
+    if (squashedNameMatches(facts, path)) return (exact3 ? 8 : 0) + 4 + (studio ? 2 : 0) + agree;
+    const strong = titleStrong(facts, path, agree);
+    const { found, wanted } = titleFound(facts, path);
+    const title = strong || found > 0 && found / wanted >= 0.6 || titleMatches(facts, path);
+    const score = (exact3 ? 8 : 0) + (strong ? 4 : title ? 2 : 0) + (studio ? 2 : 0) + agree;
+    if (exact3) return studio || title ? score : null;
+    const gap = dayGap(facts, path);
+    if (gap !== null && gap <= 1 && studio && titleCover(facts, path) > 0) return score;
+    if (gap !== null && gap <= 2 && title && found > 0) return score;
+    if (!strong) return null;
+    if (gap !== null) {
+      if (gap <= 7 || gap <= 31 && studio && titleCover(facts, path) >= 0.8) return score;
+      return gap <= DVD_GAP_DAYS && studio && agree > 0 && titleCover(facts, path) >= 0.5 ? score : null;
+    }
+    const year = yearIn(basename(path));
+    const sceneYear = facts.date ? +facts.date.slice(0, 4) : null;
+    if (!studio && year !== null && sceneYear !== null && Math.abs(year - sceneYear) > 1) return null;
+    const cover = titleCover(facts, path);
+    return studio || cover >= 0.5 && (year !== null || titleWhole(facts, path)) ? score : null;
+  }
+  var words2, squash2, DAY, basename, withoutExtension, GENERIC, DVD_GAP_DAYS, EXTRA, NUMBER_WORDS, numberWordsAsDigits, FILLER;
+  var init_in_pack = __esm({
+    "src/matching/in-pack.ts"() {
+      "use strict";
+      init_rule_f();
+      init_product_code();
+      words2 = (s) => s.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w !== "");
+      squash2 = (s) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
+      DAY = 864e5;
+      basename = (path) => path.split(/[\\/]/).pop() ?? path;
+      withoutExtension = (name) => name.replace(/\.[a-z0-9]{2,4}$/i, "");
+      GENERIC = /* @__PURE__ */ new Set([
+        "the",
+        "and",
+        "for",
+        "with",
+        "from",
+        "her",
+        "his",
+        "you",
+        "your",
+        "she",
+        "him",
+        "are",
+        "was",
+        "this",
+        "that",
+        "into",
+        "featuring",
+        "scene",
+        "part",
+        "vol",
+        "volume",
+        "xxx",
+        "parody",
+        "episode",
+        "com",
+        "net",
+        // Words half the files in a performer's pack carry (measured on Riley Reid's): two of them
+        // together (`Big Black Cock`, `Step Daughter`) said nothing about which Scene it is.
+        "big",
+        "black",
+        "cock",
+        "cocks",
+        "dick",
+        "fuck",
+        "fucked",
+        "fucking",
+        "fucks",
+        "anal",
+        "teen",
+        "teens",
+        "girl",
+        "girls",
+        "hot",
+        "sex",
+        "pussy",
+        "first",
+        "time",
+        "threesome",
+        "ass",
+        "cum",
+        "blowjob",
+        "loves",
+        "gets",
+        "step",
+        "wants",
+        "sexy",
+        "new",
+        "lesbian"
+      ]);
+      DVD_GAP_DAYS = 400;
+      EXTRA = /\b(?:bts|behind the scenes|interviews?|featurette|bonus)\b/i;
+      NUMBER_WORDS = {
+        one: 1,
+        two: 2,
+        three: 3,
+        four: 4,
+        five: 5,
+        six: 6,
+        seven: 7,
+        eight: 8,
+        nine: 9,
+        ten: 10,
+        eleven: 11,
+        twelve: 12
+      };
+      numberWordsAsDigits = (title) => title.replace(
+        /\b(part|chapter|vol(?:ume)?|episode)([\s._-]+)(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b/gi,
+        (_m, word, space, n2) => `${word}${space}${NUMBER_WORDS[n2.toLowerCase()]}`
+      );
+      FILLER = /* @__PURE__ */ new Set(["pov", "xxx", "hd", "uhd", "sd", "scene", "vol", "part", "the", "and", "with", "web", "dl", "rip", "mp", "full", "new", "hot"]);
+    }
+  });
+
+  // src/playback/pack-index.ts
+  function spanOf(title, files2, now) {
+    const videos = files2.filter((f) => VIDEO.test(f.path));
+    const span2 = { t: title, at: now, n: videos.length };
+    let lo = Infinity;
+    let hi = -Infinity;
+    let dated = 0;
+    for (const f of videos) {
+      const days = datesIn(base(f.path));
+      if (days.length === 0) continue;
+      dated++;
+      lo = Math.min(lo, ...days);
+      hi = Math.max(hi, ...days);
+    }
+    if (dated > 0 && dated >= videos.length / 2) {
+      span2.lo = lo;
+      span2.hi = hi;
+      span2.dated = dated;
+    }
+    return span2;
+  }
+  function coverOf(span2, day) {
+    if (!span2 || day === null || span2.lo === void 0 || span2.hi === void 0) return "unknown";
+    const slack = SPAN_SLACK_DAYS * DAY_MS;
+    return day >= span2.lo - slack && day <= span2.hi + slack ? "in" : "out";
+  }
+  function bucketOf3(key) {
+    let h = 2166136261;
+    for (let i = 0; i < key.length; i++) {
+      h ^= key.charCodeAt(i);
+      h = Math.imul(h, 16777619) >>> 0;
+    }
+    return PACK_INDEX_PREFIX + (h % 16).toString(16);
+  }
+  var PACK_INDEX_PREFIX, PACK_INDEX_BUCKET_BYTES, DAY_MS, SPAN_SLACK_DAYS, VIDEO, base, titleYear, PackIndex;
+  var init_pack_index = __esm({
+    "src/playback/pack-index.ts"() {
+      "use strict";
+      init_in_pack();
+      init_rule_f();
+      init_storage();
+      init_search();
+      PACK_INDEX_PREFIX = "pack-index/";
+      PACK_INDEX_BUCKET_BYTES = 256 * 1024;
+      DAY_MS = 864e5;
+      SPAN_SLACK_DAYS = 3;
+      VIDEO = /\.(?:mp4|m4v|mkv|avi|wmv|mov|webm|flv|mpe?g|ts)$/i;
+      base = (path) => path.split(/[\\/]/).pop() ?? path;
+      titleYear = (title) => yearIn(title);
+      PackIndex = class {
+        constructor(host) {
+          this.read = /* @__PURE__ */ new Map();
+          this.host = host;
+        }
+        /** A bucket, read once per `PackIndex` unless `reread` (another writer may have changed it since). */
+        bucket(name, reread = false) {
+          if (!reread && this.read.has(name)) return this.read.get(name);
+          const got = (async () => {
+            try {
+              const raw = await this.host.kv.get(name);
+              const parsed = raw ? JSON.parse(raw) : null;
+              if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
+              return parsed;
+            } catch {
+              return {};
+            }
+          })();
+          this.read.set(name, got);
+          return got;
+        }
+        /** A pack's entry by its `releaseKey` (kept as its `keptKey`, without an NZB link's API key). */
+        async get(releaseKeyOfPack) {
+          const key = keptKey(releaseKeyOfPack);
+          return (await this.bucket(bucketOf3(key)))[key] ?? null;
+        }
+        /** Entries for several packs, by `releaseKey`; packs not listed yet are left out. */
+        async getMany(releaseKeys) {
+          const out = /* @__PURE__ */ new Map();
+          for (const rk of new Set(releaseKeys)) {
+            const span2 = await this.get(rk);
+            if (span2) out.set(rk, span2);
+          }
+          return out;
+        }
+        /** Every pack listed so far, by `keptKey`: 16 reads (`reread`: not the ones this `PackIndex` made before). */
+        async all(reread = false) {
+          const out = [];
+          for (let i = 0; i < 16; i++) out.push(...Object.entries(await this.bucket(PACK_INDEX_PREFIX + i.toString(16), reread)));
+          return out;
+        }
+        /**
+         * Keep a pack's entry. One without a blob keeps the blob the pack had (`b`, `z`, `u`). Answers
+         * the blobs of entries dropped to make room, for the caller to delete (`PackStore`).
+         */
+        async put(releaseKeyOfPack, span2) {
+          const key = keptKey(releaseKeyOfPack);
+          const name = bucketOf3(key);
+          const bucket = { ...await this.bucket(name, true) };
+          const before = bucket[key];
+          bucket[key] = span2.b || !before?.b ? span2 : { ...span2, b: before.b, z: before.z, u: Math.max(before.u ?? before.at, span2.at) };
+          const used = (s) => s.u ?? s.at;
+          const oldest = Object.entries(bucket).filter(([k]) => k !== key).sort(([, a], [, b]) => used(a) - used(b));
+          const dropped = [];
+          while (JSON.stringify(bucket).length > PACK_INDEX_BUCKET_BYTES && oldest.length > 0) {
+            const [k, s] = oldest.shift();
+            if (s.b) dropped.push(s.b);
+            delete bucket[k];
+          }
+          await this.write(name, bucket);
+          return dropped;
+        }
+        /** Drop packs' entries, by `keptKey`. */
+        async remove(keys) {
+          const byBucket = /* @__PURE__ */ new Map();
+          for (const key of keys) byBucket.set(bucketOf3(key), [...byBucket.get(bucketOf3(key)) ?? [], key]);
+          for (const [name, gone] of byBucket) {
+            const bucket = { ...await this.bucket(name, true) };
+            for (const key of gone) delete bucket[key];
+            await this.write(name, bucket);
+          }
+        }
+        async write(name, bucket) {
+          this.read.set(name, Promise.resolve(bucket));
+          try {
+            await this.host.kv.put(name, JSON.stringify(bucket));
+          } catch (caught) {
+            if (!isQuotaError(caught)) throw caught;
+          }
+        }
+      };
+    }
+  });
+
+  // src/playback/pack-rule.ts
+  function isPackFor(facts, name) {
+    return isPackName(name) && (performerMatches(facts, name) || studioMatches(facts, name));
+  }
+  function matchFile(facts, files2, pointed, packName) {
+    return ruleChoice(facts, files2, pointed, packName).best;
+  }
+  function fileScores(facts, videos, packName) {
+    const scoreOf = packMatcher(facts, { name: packName, videos: videos.map((f) => f.path) });
+    return videos.flatMap((f) => {
+      const score = scoreOf(f.path);
+      return score === null ? [] : [{ f, score }];
+    });
+  }
+  function ruleChoice(facts, files2, pointed, packName) {
+    const videos = files2.filter(isVideoFile);
+    const scored = fileScores(facts, videos, packName).map(({ f, score }) => ({ f, score: score * 2 + (f.index === pointed ? 1 : 0) }));
+    scored.sort(byScoreThenSize);
+    const top = scored[0];
+    if (top) {
+      const tied = scored.filter((x) => x.score === top.score);
+      const names3 = new Set(tied.map((x) => basename2(x.f.path).toLowerCase()));
+      return { best: top.f, tied: names3.size > 1 ? tied.map((x) => x.f) : [], ranked: scored.map((x) => x.f) };
+    }
+    if (pointed === void 0) return { best: null, tied: [], ranked: [] };
+    const hinted = videos.find((f) => f.index === pointed);
+    const best = hinted && titleMatches(facts, hinted.path) ? hinted : null;
+    return { best, tied: [], ranked: best ? [best] : [] };
+  }
+  var PACK_NAME, VIDEO_FILE, SAMPLE, basename2, isVideoFile, isPackName, byScoreThenSize;
+  var init_pack_rule = __esm({
+    "src/playback/pack-rule.ts"() {
+      "use strict";
+      init_in_pack();
+      init_rule_f();
+      PACK_NAME = /\b(?:mega\s*packs?|packs?|site\s*rips?|collections?|complete|compilations?)\b/i;
+      VIDEO_FILE = /\.(?:mp4|m4v|mkv|avi|wmv|mov|webm|flv|mpe?g|ts)$/i;
+      SAMPLE = /(?:^|[^a-z])(?:sample|trailer)(?:[^a-z]|$)/i;
+      basename2 = (path) => path.split(/[\\/]/).pop() ?? path;
+      isVideoFile = (f) => VIDEO_FILE.test(f.path) && !SAMPLE.test(basename2(f.path));
+      isPackName = (name) => PACK_NAME.test(name) && !isImageSet(name);
+      byScoreThenSize = (a, b) => b.score - a.score || b.f.size - a.f.size;
+    }
+  });
+
+  // src/playback/pack-store.ts
+  function packRelease(c) {
+    const out = {};
+    for (const k of ["title", "infoHash", "magnet", "nzbRef", "torrentRef", "indexer", "indexerId", "size"]) {
+      if (c[k] !== void 0) out[k] = c[k];
+    }
+    if (out.nzbRef) out.nzbRef = withoutIndexerKey(out.nzbRef);
+    return out;
+  }
+  function asciiOf(bytes) {
+    let out = "";
+    for (let i = 0; i < bytes.length; i += 8192) out += String.fromCharCode(...bytes.subarray(i, i + 8192));
+    return out;
+  }
+  var MAX_REMEMBERED_FILES, filesOf, DURABLE_HIGH, DURABLE_LOW, TOUCH_MS, asciiJson, usedAt, PackStore;
+  var init_pack_store = __esm({
+    "src/playback/pack-store.ts"() {
+      "use strict";
+      init_bytes();
+      init_images();
+      init_storage();
+      init_pack_index();
+      init_pack_rule();
+      init_search();
+      MAX_REMEMBERED_FILES = 1500;
+      filesOf = (record) => record.files.map(([index, path, size, inside]) => ({ index, path, size, ...inside ? { insideArchive: true } : {} }));
+      DURABLE_HIGH = 0.95;
+      DURABLE_LOW = 0.9;
+      TOUCH_MS = 24 * 60 * 60 * 1e3;
+      asciiJson = (value) => JSON.stringify(value).replace(/[\u007f-￿]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`);
+      usedAt = (span2) => span2.u ?? span2.at;
+      PackStore = class {
+        constructor(host) {
+          this.host = host;
+          this.index = new PackIndex(host);
+        }
+        async read(key) {
+          const span2 = await this.index.get(key).catch(() => null);
+          const cache = this.host.cache;
+          if (!span2?.b || !cache) return null;
+          let record;
+          try {
+            record = JSON.parse(asciiOf(toBytes(await cache.open(span2.b))));
+            if (!Array.isArray(record.files) || !record.release) return null;
+          } catch {
+            return null;
+          }
+          return { span: span2, record };
+        }
+        /** A pack's files by its `releaseKey`, marking it used at `now`. An NZB pack is kept under its `keptKey` (no API key). */
+        async get(releaseKeyOfPack, now = Date.now()) {
+          const key = keptKey(releaseKeyOfPack);
+          const got = await this.read(key);
+          if (!got) return null;
+          await this.touch(key, now);
+          return filesOf(got.record);
+        }
+        /** A pack's files and release by its `keptKey`, as the pack index names it (`PackIndex.all`). */
+        async withRelease(key) {
+          const got = await this.read(key);
+          return got ? { files: filesOf(got.record), release: got.record.release } : null;
+        }
+        /** Mark a pack used at `now`: the Packs used longest ago are the first deleted. */
+        async touch(key, now) {
+          const span2 = await this.index.get(key).catch(() => null);
+          if (!span2 || now - usedAt(span2) < TOUCH_MS) return;
+          const dropped = await this.index.put(key, { ...span2, u: now }).catch(() => []);
+          for (const old of dropped) await this.deleteBlob(old);
+        }
+        /** Keep a pack's listing and its entry in the Pack index; answers the entry. */
+        async put(releaseKeyOfPack, files2, now, candidate) {
+          const key = keptKey(releaseKeyOfPack);
+          const record = {
+            key,
+            files: files2.filter(isVideoFile).slice(0, MAX_REMEMBERED_FILES).map((f) => f.insideArchive ? [f.index, f.path, f.size, 1] : [f.index, f.path, f.size]),
+            release: packRelease(candidate)
+          };
+          const span2 = spanOf(candidate.title ?? "", files2, now);
+          const text2 = asciiJson(record);
+          const ref = await this.save(key, text2);
+          const before = await this.index.get(key).catch(() => null);
+          if (ref) Object.assign(span2, { b: ref, z: text2.length, u: now });
+          else span2.r = 1;
+          const dropped = await this.index.put(key, span2);
+          if (ref && before?.b && before.b !== ref) dropped.push(before.b);
+          for (const old of dropped) await this.deleteBlob(old);
+          return span2;
+        }
+        /** The blob written, with room made near the quota; null when Ether refuses it (no permission, still full). */
+        async save(key, text2) {
+          const cache = this.host.cache;
+          if (!cache) return null;
+          const put = async () => blobRef(await cache.put("", "pack.json", { body: text2 }, { durable: true })) ?? null;
+          try {
+            await this.makeRoom(key, text2.length, false);
+            return await put();
+          } catch (caught) {
+            if (!isQuotaError(caught)) return null;
+          }
+          try {
+            await this.makeRoom(key, text2.length, true);
+            return await put();
+          } catch {
+            return null;
+          }
+        }
+        /**
+         * Near either durable quota (`DURABLE_HIGH`, or `force` after a refusal), delete the Packs used
+         * longest ago, and their index entries, until a blob of `size` leaves `DURABLE_LOW` of it used.
+         */
+        async makeRoom(key, size, force) {
+          const usage = await this.host.cache.usage({ durable: true });
+          const near = usage.bytes + size > DURABLE_HIGH * usage.quotaBytes || usage.files + 1 > DURABLE_HIGH * usage.quotaFiles;
+          if (!near && !force) return;
+          let bytes = usage.bytes + size - DURABLE_LOW * usage.quotaBytes;
+          let count5 = usage.files + 1 - DURABLE_LOW * usage.quotaFiles;
+          const oldest = (await this.index.all(true)).filter(([k, span2]) => span2.b && k !== key).sort(([, a], [, b]) => usedAt(a) - usedAt(b));
+          const gone = [];
+          for (const [k, span2] of oldest) {
+            if (bytes <= 0 && count5 <= 0) break;
+            await this.deleteBlob(span2.b);
+            gone.push(k);
+            bytes -= span2.z ?? 0;
+            count5--;
+          }
+          await this.index.remove(gone);
+        }
+        async deleteBlob(ref) {
+          try {
+            await this.host.cache?.delete(ref);
+          } catch {
+          }
+        }
+      };
+    }
+  });
+
+  // src/playback/store.ts
+  function bucketOf4(sceneId) {
+    const id = sceneId.toLowerCase();
+    let h = 2166136261;
+    for (let i = 0; i < id.length; i++) h = Math.imul(h ^ id.charCodeAt(i), 16777619);
+    return PREFIX + (h >>> 0 & 255).toString(16).padStart(2, "0");
+  }
+  function startsNow(record) {
+    if (!record) return false;
+    return record.releases.some((kept2) => startsAtOnce(isRef(kept2) ? stateOfRef(kept2) : kept2));
+  }
+  function refOf(c, pack) {
+    if (!pack || c.fileIndex === void 0 || !c.file) return null;
+    const file = pack.files.find((f) => f.index === c.fileIndex && f.path === c.file);
+    if (!file) return null;
+    const ref = { p: keptKeyOf(c), i: file.index };
+    if (file.insideArchive) ref.h = hashText(file.path);
+    if (debridTorrent(c) && c.cached === true) ref.c = 1;
+    if (c.usenetOk !== void 0 && c.usenetCheckedAt !== void 0) Object.assign(ref, { ok: c.usenetOk, at: c.usenetCheckedAt });
+    if (c.usenetMissedAt !== void 0) ref.u = c.usenetMissedAt;
+    if (c.score !== void 0) ref.s = c.score;
+    if (c.resolution !== void 0) ref.r = c.resolution;
+    if (c.probe !== void 0) ref.pr = c.probe;
+    return ref;
+  }
+  function opened(ref, pack) {
+    const file = pack?.files.find((f) => f.index === ref.i && (ref.h ? f.insideArchive === true && hashText(f.path) === ref.h : !f.insideArchive));
+    if (!pack || !file) return null;
+    const c = { ...pack.release, fileIndex: file.index, file: file.path, fileSize: file.size };
+    if (file.insideArchive) c.insideArchive = true;
+    if (debridTorrent(c)) c.cached = ref.c === 1;
+    Object.assign(c, usenetStateOf(ref));
+    if (ref.s !== void 0) c.score = ref.s;
+    if (ref.r !== void 0) c.resolution = ref.r;
+    if (ref.pr !== void 0) c.probe = ref.pr;
+    return c;
+  }
+  function compact(c) {
+    const out = {};
+    for (const k of ["infoHash", "magnet", "nzbRef", "torrentRef", "fileIndex", "file", "fileSize", "insideArchive", "downloadRefused", "title", "size", "seeders", "cached", "cachedBy", "indexer", "score", "resolution", "probe"]) {
+      if (c[k] !== void 0 && c[k] !== null) out[k] = c[k];
+    }
+    if (c.usenetOk !== void 0 && c.usenetCheckedAt !== void 0) Object.assign(out, { usenetOk: c.usenetOk, usenetCheckedAt: c.usenetCheckedAt });
+    if (c.usenetMissedAt !== void 0) out.usenetMissedAt = c.usenetMissedAt;
+    if (out.infoHash) delete out.magnet;
+    if (out.infoHash || out.magnet) delete out.torrentRef;
+    return out;
+  }
+  function trim(bucket, target2, keep4) {
+    let size = JSON.stringify(bucket).length;
+    if (size <= target2) return 0;
+    const order2 = Object.entries(bucket).filter(([id]) => typeof keep4 === "string" ? id !== keep4 : !keep4?.has(id)).sort(([, a], [, b]) => (a.releases.length > 0 ? 1 : 0) - (b.releases.length > 0 ? 1 : 0) || lastUsed(a) - lastUsed(b));
+    let dropped = 0;
+    for (const [id, record] of order2) {
+      if (size <= target2) break;
+      size -= JSON.stringify(record).length + id.length + 4;
+      delete bucket[id];
+      dropped++;
+    }
+    return dropped;
+  }
+  function countIn(raw) {
+    const scenes = raw.split('"releases":[').length - 1;
+    const empty2 = raw.split('"releases":[]').length - 1;
+    return { scenes, available: scenes - empty2 };
+  }
+  function stored(record, releases) {
+    const excluded = record.putAside?.stored();
+    const hintNames = record.hintNames?.slice(0, MAX_HINT_NAMES);
+    const hintReleases = record.hintReleases?.slice(0, MAX_HINT_NAMES).map(compact);
+    const { putAside: _p, ...rest } = record;
+    const out = {
+      ...rest,
+      releases,
+      ...excluded?.length ? { excluded } : {},
+      ...hintNames?.length ? { hintNames } : {},
+      ...hintReleases?.length ? { hintReleases } : {}
+    };
+    if (!excluded?.length) delete out.excluded;
+    if (!hintNames?.length) delete out.hintNames;
+    if (!hintReleases?.length) delete out.hintReleases;
+    return out;
+  }
+  function afterSearch(latest, s) {
+    const record = { releases: s.releases, checkedAt: s.checkedAt };
+    const set = (k, v) => {
+      if (v !== void 0) record[k] = v;
+    };
+    set("searchedAt", s.searchedAt);
+    set("failed", s.failed);
+    set("miss", s.miss);
+    set("provisional", s.provisional);
+    set("servedAt", s.servedAt);
+    set("putAside", s.putAside ?? latest?.putAside);
+    set("hintedAt", s.hintedAt ?? latest?.hintedAt);
+    set("hintNames", s.hintNames ?? latest?.hintNames);
+    set("hintReleases", s.hintReleases ?? (s.hintsRanked ? void 0 : latest?.hintReleases));
+    return record;
+  }
+  async function putMakingRoom(kv, key, value) {
+    try {
+      await kv.put(key, value);
+      return;
+    } catch (caught) {
+      if (!isQuotaError(caught)) throw caught;
+    }
+    await new ReleaseStore({ kv }).shed(ROOM_BYTES);
+    try {
+      await kv.put(key, value);
+    } catch (caught) {
+      if (isQuotaError(caught)) throw new StorageFull();
+      throw caught;
+    }
+  }
+  var MAX_HINT_NAMES, PREFIX, isRef, stateOfRef, usenetStateOf, shortable, lastUsed, ReleaseStore, ROOM_BYTES;
+  var init_store2 = __esm({
+    "src/playback/store.ts"() {
+      "use strict";
+      init_storage();
+      init_pack_store();
+      init_put_aside();
+      init_search();
+      init_readiness();
+      MAX_HINT_NAMES = 5;
+      PREFIX = "releases/";
+      isRef = (kept2) => typeof kept2.p === "string";
+      stateOfRef = (ref) => ref.p.startsWith("h:") ? { infoHash: ref.p.slice(2), cached: ref.c === 1 } : ref.p.startsWith("t:") ? { torrentRef: ref.p.slice(2), cached: ref.c === 1 } : { nzbRef: ref.p, ...usenetStateOf(ref) };
+      usenetStateOf = (ref) => ({
+        ...ref.ok !== void 0 && ref.at !== void 0 ? { usenetOk: ref.ok, usenetCheckedAt: ref.at } : {},
+        ...ref.u !== void 0 ? { usenetMissedAt: ref.u } : {}
+      });
+      shortable = (key) => key.startsWith("h:") || key.startsWith("t:") || key.startsWith("n#");
+      lastUsed = (r) => Math.max(r.servedAt ?? 0, r.checkedAt ?? 0, r.hintedAt ?? 0);
+      ReleaseStore = class {
+        constructor(host) {
+          /** Packs read for this store's records, by `keptKey`. */
+          this.packs = /* @__PURE__ */ new Map();
+          this.kv = host.kv;
+          this.packStore = new PackStore(host);
+        }
+        async bucket(key) {
+          const raw = await this.kv.get(key);
+          if (!raw) return {};
+          try {
+            const parsed = JSON.parse(raw);
+            return parsed && typeof parsed === "object" ? parsed : {};
+          } catch {
+            return {};
+          }
+        }
+        pack(key) {
+          if (!this.packs.has(key)) this.packs.set(key, this.packStore.withRelease(key).catch(() => null));
+          return this.packs.get(key);
+        }
+        /** A record whole: its put-aside list read (`PutAside.of`), short Pack Releases read from their Packs' blobs, each Pack marked used. */
+        async whole(kept2) {
+          const { excluded, ...rest } = kept2;
+          const record = { ...rest, ...excluded?.length ? { putAside: PutAside.of(excluded) } : {} };
+          if (!record.releases.some(isRef)) return record;
+          const releases = [];
+          for (const kept3 of record.releases) {
+            if (!isRef(kept3)) {
+              releases.push(kept3);
+              continue;
+            }
+            const c = opened(kept3, await this.pack(kept3.p));
+            if (!c) continue;
+            releases.push(c);
+            await this.packStore.touch(kept3.p, Date.now()).catch(() => void 0);
+          }
+          return releases.length === 0 ? { ...record, releases, checkedAt: 0, searchedAt: void 0 } : { ...record, releases };
+        }
+        /** A Release as kept: a Pack's file in short when its Pack's blob holds that file, else compacted. */
+        async kept(c) {
+          const key = c.file && c.fileIndex !== void 0 ? keptKeyOf(c) : "";
+          const ref = shortable(key) ? refOf(c, await this.pack(key)) : null;
+          return ref ?? compact(c);
+        }
+        async get(sceneId) {
+          const record = (await this.bucket(bucketOf4(sceneId)))[sceneId];
+          return record ? this.whole(record) : null;
+        }
+        /**
+         * A search's outcome in place of the record's search part (`Searched`), the rest of the latest
+         * record kept: the six writes that rebuild a record (the prepare job's hand-over, end and failed
+         * search; resolve's three rebuilds). `outcome` may be a function of the latest record, answering
+         * null to write nothing. Answers the record written, or null.
+         */
+        async searched(sceneId, outcome) {
+          return this.write(sceneId, (latest) => {
+            const s = typeof outcome === "function" ? outcome(latest) : outcome;
+            return s ? afterSearch(latest, s) : null;
+          });
+        }
+        /**
+         * Any other change to the Scene's record: `change` is given the latest one (an empty one for a
+         * Scene with none) and answers it changed, keeping what it does not change, or null to write
+         * nothing. Answers the record written, or null.
+         */
+        async update(sceneId, change) {
+          return this.write(sceneId, (latest) => change(latest ?? { releases: [], checkedAt: 0 }));
+        }
+        /**
+         * `update` for several Scenes, each key read and written once (2026-11-25: the recheck job
+         * touches dozens of Scenes that share a key).
+         */
+        async updateMany(changes) {
+          await this.writeMany(new Map([...changes].map(([id, change]) => [id, (latest) => change(latest ?? { releases: [], checkedAt: 0 })])));
+        }
+        async write(sceneId, change) {
+          return (await this.writeMany(/* @__PURE__ */ new Map([[sceneId, change]]))).get(sceneId) ?? null;
+        }
+        /** Each Scene's latest record changed, each key read and written once; answers the records written. */
+        async writeMany(changes) {
+          const byKey = /* @__PURE__ */ new Map();
+          for (const [id, change] of changes) {
+            const key = bucketOf4(id);
+            byKey.set(key, [...byKey.get(key) ?? [], [id, change]]);
+          }
+          const written = /* @__PURE__ */ new Map();
+          for (const [key, entries2] of byKey) {
+            const bucket = await this.bucket(key);
+            const keep4 = /* @__PURE__ */ new Set();
+            for (const [id, change] of entries2) {
+              const latest = bucket[id] ? await this.whole(bucket[id]) : null;
+              const record = await change(latest);
+              if (!record) continue;
+              bucket[id] = stored(record, await Promise.all(record.releases.map((c) => this.kept(c))));
+              keep4.add(id);
+              written.set(id, record);
+            }
+            if (keep4.size === 0) continue;
+            trim(bucket, RELEASE_BUCKET_BYTES, keep4);
+            try {
+              await this.kv.put(key, JSON.stringify(bucket));
+            } catch (caught) {
+              if (!isQuotaError(caught)) throw caught;
+              trim(bucket, RELEASE_BUCKET_BYTES / 2, keep4);
+              try {
+                await this.kv.put(key, JSON.stringify(bucket));
+              } catch (again) {
+                if (!isQuotaError(again)) throw again;
+              }
+            }
+          }
+          return written;
+        }
+        /**
+         * Free about `bytes` by halving buckets, starting at a random one so repeated calls spread out.
+         * Only called when a put has already failed for quota. Returns the bytes freed.
+         */
+        async shed(bytes) {
+          const start = Math.floor(Math.random() * 256);
+          let freed = 0;
+          for (let i = 0; i < 256 && freed < bytes; i++) {
+            const key = PREFIX + ((start + i) % 256).toString(16).padStart(2, "0");
+            const raw = await this.kv.get(key);
+            if (!raw) continue;
+            const bucket = await this.bucket(key);
+            if (trim(bucket, raw.length / 2) === 0) continue;
+            const text2 = JSON.stringify(bucket);
+            try {
+              await this.kv.put(key, text2);
+              freed += raw.length - text2.length;
+            } catch {
+            }
+          }
+          return freed;
+        }
+        /** How many Scenes have a record, and how many of those have Releases (reads all 256 keys). */
+        async counts() {
+          const total = { scenes: 0, available: 0 };
+          for (let i = 0; i < 256; i++) {
+            const raw = await this.kv.get(PREFIX + i.toString(16).padStart(2, "0"));
+            if (!raw) continue;
+            const c = countIn(raw);
+            total.scenes += c.scenes;
+            total.available += c.available;
+          }
+          return total;
+        }
+        /** Which of these Scenes are Available (`startsNow`), reading each bucket once. */
+        async availability(sceneIds) {
+          const byBucket = /* @__PURE__ */ new Map();
+          for (const id of sceneIds) {
+            const key = bucketOf4(id);
+            const list = byBucket.get(key);
+            if (list) list.push(id);
+            else byBucket.set(key, [id]);
+          }
+          const available = /* @__PURE__ */ new Set();
+          for (const [key, ids] of byBucket) {
+            const raw = await this.kv.get(key);
+            if (!raw || !ids.some((id) => raw.includes(`"${id}":`))) continue;
+            let bucket;
+            try {
+              bucket = JSON.parse(raw);
+            } catch {
+              continue;
+            }
+            if (!bucket || typeof bucket !== "object") continue;
+            for (const id of ids) if (startsNow(bucket[id])) available.add(id);
+          }
+          return available;
+        }
+      };
+      ROOM_BYTES = 1024 * 1024;
     }
   });
 
@@ -6811,7 +6268,7 @@
       init_facts();
       init_rule_f();
       init_client();
-      init_sources();
+      init_sources2();
       init_search();
     }
   });
@@ -8110,7 +7567,7 @@ Answer with the JSON object only.` }
       init_readiness();
       init_sha256();
       init_store2();
-      init_sources2();
+      init_sources();
       init_pictures();
       init_prepare();
       PREPARE_JOB = "/ether/job/prepare";
@@ -8502,6 +7959,280 @@ Answer with the JSON object only.` }
     }
   });
 
+  // src/theporndb/jav-movies.ts
+  async function listsKept(host) {
+    let s = {};
+    try {
+      s = await host.settings?.get() ?? {};
+    } catch {
+    }
+    return ["scenes", ...s[JAV_SETTING] === true ? ["jav"] : [], ...s[MOVIES_SETTING] === true ? ["movies"] : []];
+  }
+  function keptKind(scene, lists) {
+    return lists.includes(listOfScene(scene));
+  }
+  function sceneTypeOf(type) {
+    const t = (type ?? "").trim().toLowerCase();
+    return Object.keys(LIST_OF_TYPE).find((k) => k.toLowerCase() === t);
+  }
+  function releaseProductCode(release) {
+    const parts = releaseCodeParts(release);
+    if (!parts || YEAR.test(parts.number) && hasDate(release)) return null;
+    return normalCode(parts.label, parts.number);
+  }
+  function codeSearches(code) {
+    const [label, number] = code.split("-");
+    const padded = `${label}-${number.padStart(5, "0")}`;
+    return padded === code ? [code] : [code, padded];
+  }
+  var JAV_SETTING, MOVIES_SETTING, LIST_OF_TYPE, listOfScene, YEAR;
+  var init_jav_movies = __esm({
+    "src/theporndb/jav-movies.ts"() {
+      "use strict";
+      init_rule_f();
+      init_product_code();
+      JAV_SETTING = "jav";
+      MOVIES_SETTING = "movies";
+      LIST_OF_TYPE = { JAV: "jav", Movie: "movies" };
+      listOfScene = (scene) => scene.sceneType ? LIST_OF_TYPE[scene.sceneType] : "scenes";
+      YEAR = /^(?:19|20)\d\d$/;
+    }
+  });
+
+  // src/theporndb/source.ts
+  function kvIds(kv) {
+    const key = (k) => `theporndb/n/${k}`;
+    return {
+      async get(k) {
+        try {
+          const raw = await kv.get(key(k));
+          const n2 = raw === null ? NaN : Number(raw);
+          return Number.isFinite(n2) ? n2 : void 0;
+        } catch {
+          return void 0;
+        }
+      },
+      async put(k, n2) {
+        try {
+          await kv.put(key(k), String(n2));
+        } catch {
+        }
+      }
+    };
+  }
+  function memoryIds() {
+    const held2 = /* @__PURE__ */ new Map();
+    return { get: async (k) => held2.get(k), put: async (k, n2) => void held2.set(k, n2) };
+  }
+  function images(s) {
+    const out = [];
+    const background = s.background?.large ?? s.background?.full ?? null;
+    if (http(background)) out.push({ url: background, width: 1280, height: 720 });
+    if (http(s.image) && s.image !== background) out.push({ url: s.image, width: 1280, height: 720 });
+    if (http(s.poster)) out.push({ url: s.poster, width: 800, height: 1200 });
+    return out;
+  }
+  function studioOf(site) {
+    if (!site?.uuid) return null;
+    const above2 = [site.parent, site.network].find((p) => p?.uuid && p.uuid !== site.uuid) ?? null;
+    const network = site.network?.uuid && site.network.uuid !== site.uuid && site.network.uuid !== above2?.uuid ? site.network : null;
+    return {
+      id: thePornDbId(site.uuid),
+      name: site.name,
+      parent: above2 ? { id: thePornDbId(above2.uuid), name: above2.name } : null,
+      ...network ? { network: { id: thePornDbId(network.uuid), name: network.name } } : {}
+    };
+  }
+  function sceneFromThePornDB(s) {
+    const sceneType = sceneTypeOf(s.type);
+    const seen = /* @__PURE__ */ new Set();
+    const performers = [];
+    for (const p of s.performers ?? []) {
+      const shared = p.parent ?? p;
+      const id = thePornDbId(shared.id);
+      if (seen.has(id)) continue;
+      seen.add(id);
+      const gender = shared.extras?.gender ? GENDER[shared.extras.gender.trim().toLowerCase()] ?? null : null;
+      const image2 = shared.image ?? p.image;
+      performers.push({
+        as: p.name && p.name !== shared.name ? p.name : null,
+        performer: {
+          id,
+          name: shared.name,
+          disambiguation: shared.disambiguation ?? null,
+          gender,
+          deleted: false,
+          merged_into_id: null,
+          aliases: shared.aliases ?? [],
+          ...http(image2) ? { images: [{ url: image2 }] } : {}
+        }
+      });
+    }
+    return {
+      id: thePornDbId(s.id),
+      title: s.title ?? null,
+      details: s.description ?? null,
+      release_date: s.date ?? null,
+      production_date: null,
+      duration: s.duration ?? null,
+      fingerprints: (s.hashes ?? []).map((h) => ({ hash: h.hash, algorithm: h.type.toUpperCase(), duration: h.duration ?? 0, submissions: 1, reports: 0 })),
+      code: sceneType === "JAV" ? productCode(s.external_id, s.title) : null,
+      director: s.directors?.[0]?.name ?? null,
+      deleted: false,
+      created: s.created,
+      updated: s.last_updated,
+      urls: http(s.url) ? [{ url: s.url, site: { name: "Studio" } }] : [],
+      studio: studioOf(s.site),
+      performers,
+      tags: (s.tags ?? []).filter((t) => t.uuid && t.name).map((t) => ({ id: thePornDbId(t.uuid), name: t.name })),
+      images: images(s),
+      ...sceneType ? { sceneType } : {}
+    };
+  }
+  async function thePornDBSceneIn(tpdb, list, uuid) {
+    const found = await tpdb.get(`/${list}/${uuid.toLowerCase()}`);
+    return found?.data?.id ? sceneFromThePornDB(found.data) : null;
+  }
+  function thePornDBLists(tpdb, ids) {
+    return {
+      async numberOf(kind, id) {
+        const key = `${kind}/${uuidOf(id)}`;
+        const known = await ids.get(key);
+        if (known !== void 0) return known;
+        const found = await tpdb.get(`/${kind}/${uuidOf(id)}`);
+        const n2 = Number(kind === "sites" ? found?.data?.id : found?.data?._id);
+        if (!Number.isFinite(n2)) return null;
+        await ids.put(key, n2);
+        return n2;
+      },
+      async scenes(query, pageNo, perPage, list = "scenes") {
+        const size = Math.min(perPage, PER_PAGE);
+        if (pageNo > Math.floor(RESULT_CAP / size)) return EMPTY;
+        const answer4 = await tpdb.get(`/${list}`, { ...query, page: pageNo, per_page: size });
+        const items = Array.isArray(answer4?.data) ? answer4.data : [];
+        const total = Number(answer4?.meta?.total);
+        return { count: Number.isFinite(total) ? Math.min(total, RESULT_CAP) : (pageNo - 1) * size + items.length, scenes: items.map(sceneFromThePornDB) };
+      }
+    };
+  }
+  function thePornDBSource(tpdb, ids, options = {}) {
+    const lists = thePornDBLists(tpdb, ids);
+    const { numberOf } = lists;
+    const list = options.list ?? "scenes";
+    const scenes = (query, pageNo, perPage) => lists.scenes(query, pageNo, perPage, list);
+    async function sceneById(id) {
+      if (!owns2(id)) return null;
+      return thePornDBSceneIn(tpdb, options.listOf ? await options.listOf(id) : "scenes", uuidOf(id));
+    }
+    return {
+      name: "theporndb",
+      owns: owns2,
+      async performersNamed(name) {
+        const key = name.toLowerCase();
+        const answer4 = await tpdb.get("/performers", { q: name, page: 1, per_page: NAMED_PERFORMERS2 });
+        return (answer4?.data ?? []).filter((p) => [p.name, ...p.aliases ?? []].some((n2) => n2.toLowerCase() === key)).map((p) => thePornDbId(p.id));
+      },
+      async scenesOn(date, performerIds, perPage) {
+        const out = [];
+        for (const id of performerIds.filter(owns2)) {
+          const n2 = await numberOf("performers", id);
+          if (n2 === null) continue;
+          const got = await scenes({ date, ...TPDB_QUERY.performer(n2) }, 1, perPage);
+          for (const s of got.scenes) if (!out.some((o) => o.id === s.id)) out.push(s);
+        }
+        return out.slice(0, perPage);
+      },
+      async studioScenes(id, pageNo, perPage) {
+        if (!owns2(id)) return EMPTY;
+        const n2 = await numberOf("sites", id);
+        return n2 === null ? EMPTY : scenes({ ...TPDB_QUERY.site(n2), ...TPDB_QUERY.oldestCreated }, pageNo, perPage);
+      },
+      async performerScenes(id, pageNo, perPage) {
+        if (!owns2(id)) return EMPTY;
+        const n2 = await numberOf("performers", id);
+        return n2 === null ? EMPTY : scenes({ ...TPDB_QUERY.performer(n2), ...TPDB_QUERY.oldestCreated }, pageNo, perPage);
+      },
+      scene: sceneById,
+      async sceneByNumber(n2) {
+        if (!Number.isSafeInteger(n2) || n2 <= 0) return null;
+        const found = await tpdb.get(`/scenes/${n2}`);
+        return found?.data?.id ? sceneFromThePornDB(found.data) : null;
+      },
+      async search(term, perPage) {
+        return (await scenes({ q: term }, 1, perPage)).scenes;
+      },
+      async scenesByHashes(files2) {
+        const out = [];
+        for (const hashes of files2) {
+          let found = [];
+          for (const h of hashes) {
+            const answer4 = await tpdb.get(`/scenes/hash/${encodeURIComponent(h.hash)}`, { type: h.algorithm });
+            const list2 = Array.isArray(answer4?.data) ? answer4.data : answer4?.data ? [answer4.data] : [];
+            found = list2.map(sceneFromThePornDB);
+            if (found.length > 0) break;
+          }
+          out.push(found);
+        }
+        return out;
+      },
+      async changesSince(since, pageNo, perPage) {
+        const from = (pageNo - 1) * perPage;
+        const first = Math.floor(from / CHANGES_PER_PAGE) + 1;
+        const ids2 = [];
+        for (let p = first; ; p++) {
+          const got = await tpdb.changes("scenes", since, p);
+          ids2.push(...got.ids);
+          if (!got.more || p * CHANGES_PER_PAGE >= from + perPage) break;
+        }
+        const offset = from - (first - 1) * CHANGES_PER_PAGE;
+        const scenes2 = [];
+        for (const uuid of ids2.slice(offset, offset + perPage)) {
+          const s = await sceneById(thePornDbId(uuid));
+          if (s) scenes2.push(s);
+        }
+        scenes2.sort((x, y) => Date.parse(y.updated) - Date.parse(x.updated));
+        return { count: from + scenes2.length, scenes: scenes2 };
+      }
+    };
+  }
+  var TPDB_QUERY, NAMED_PERFORMERS2, owns2, uuidOf, EMPTY, GENDER, http;
+  var init_source2 = __esm({
+    "src/theporndb/source.ts"() {
+      "use strict";
+      init_scene_id();
+      init_product_code();
+      init_jav_movies();
+      init_client2();
+      TPDB_QUERY = {
+        /** A site's Scenes and its child sites'. */
+        site: (n2) => ({ site_id: n2, site_operation: "Site/Parent/Network" }),
+        performer: (n2) => ({ performer_id: n2 }),
+        /** Oldest created first: an order an edit does not change, so a walk reads each Scene once. */
+        oldestCreated: { orderBy: "former_created" },
+        /** Newest release date first: a whole history's walk (`history.ts`). */
+        newestReleased: { orderBy: "recently_released" },
+        /** Released on or before a day (`<=`), or before it (`<`): a walk past the 10,000-result cap. */
+        releasedUpTo: (date, operation) => ({ date, date_operation: operation })
+      };
+      NAMED_PERFORMERS2 = 10;
+      owns2 = (id) => sourceOfId(id) === "theporndb";
+      uuidOf = (id) => id.slice(THEPORNDB_PREFIX.length).toLowerCase();
+      EMPTY = { count: 0, scenes: [] };
+      GENDER = {
+        female: "FEMALE",
+        male: "MALE",
+        "transgender female": "TRANSGENDER_FEMALE",
+        "trans female": "TRANSGENDER_FEMALE",
+        "transgender male": "TRANSGENDER_MALE",
+        "trans male": "TRANSGENDER_MALE",
+        intersex: "INTERSEX",
+        "non binary": "NON_BINARY",
+        "non-binary": "NON_BINARY"
+      };
+      http = (url) => typeof url === "string" && /^https?:\/\//i.test(url);
+    }
+  });
+
   // src/theporndb/on-demand.ts
   async function thePornDBOnlyKey(host) {
     const key = await readThePornDBKey(host);
@@ -8559,32 +8290,26 @@ Answer with the JSON object only.` }
     }
     return out.sort((a, b) => a.record.askedAt - b.record.askedAt);
   }
-  async function pageOf(source, lists, list, ask2, page) {
-    if (list === "scenes") {
-      if (ask2.kind === "search") return { count: 0, scenes: await source.search(ask2.term, PER_PAGE) };
-      return ask2.kind === "studio" ? source.studioScenes(ask2.id, page, PER_PAGE) : source.performerScenes(ask2.id, page, PER_PAGE);
-    }
-    if (ask2.kind === "search") return lists.scenes({ q: ask2.term }, 1, PER_PAGE, list);
-    const n2 = await lists.numberOf(ask2.kind === "studio" ? "sites" : "performers", ask2.id);
-    if (n2 === null) return { count: 0, scenes: [] };
-    const filter = ask2.kind === "studio" ? TPDB_QUERY.site(n2) : TPDB_QUERY.performer(n2);
-    return lists.scenes({ ...filter, ...TPDB_QUERY.oldestCreated }, page, PER_PAGE, list);
+  function pageOf(source, ask2, page) {
+    if (ask2.kind === "search") return source.search(ask2.term, PER_PAGE).then((scenes) => ({ count: 0, scenes }));
+    return ask2.kind === "studio" ? source.studioScenes(ask2.id, page, PER_PAGE) : source.performerScenes(ask2.id, page, PER_PAGE);
   }
-  async function fetchOnce(source, lists, record, kept2) {
+  async function fetchOnce(sourceOf, record, kept2) {
     const { ask: ask2 } = record;
     const todo = record.lists ?? kept2;
     const [list = "scenes", ...later] = todo;
+    const source = sourceOf(list);
     let scenes;
     let pages = [];
     if (record.pages === void 0) {
-      const first = await pageOf(source, lists, list, ask2, 1);
+      const first = await pageOf(source, ask2, 1);
       scenes = first.scenes;
       if (ask2.kind !== "search") {
         for (let p = Math.ceil(first.count / PER_PAGE); p > 1 && (pages.length + 1) * PER_PAGE < ON_DEMAND_SCENES; p--) pages.push(p);
       }
     } else {
       const [page, ...rest] = record.pages;
-      scenes = page === void 0 ? [] : (await pageOf(source, lists, list, ask2, page)).scenes;
+      scenes = page === void 0 ? [] : (await pageOf(source, ask2, page)).scenes;
       pages = rest;
     }
     return pages.length > 0 ? { scenes, pages, lists: todo } : { scenes, pages: void 0, lists: later };
@@ -8595,10 +8320,9 @@ Answer with the JSON object only.` }
     const head = asks[0];
     if (!key || !head) return { done: true, progress: "Nothing asked of ThePornDB." };
     const tpdb = thePornDBFor(host, key);
-    const source = thePornDBSource(tpdb, kvIds(host.kv));
     let fetched;
     try {
-      fetched = await fetchOnce(source, thePornDBLists(tpdb, kvIds(host.kv)), head.record, await listsKept(host));
+      fetched = await fetchOnce((list) => thePornDBSource(tpdb, kvIds(host.kv), { list }), head.record, await listsKept(host));
     } catch (caught) {
       if (caught instanceof ThePornDBError && (caught.failure === "paced" || caught.failure === "cooling_down")) {
         const waiting2 = caught.failure === "cooling_down" ? "ThePornDB refused too many requests; waiting before asking again" : "waiting for ThePornDB's pace";
@@ -8928,7 +8652,7 @@ Answer with the JSON object only.` }
     const tpdb = tpdbKey ? thePornDBFor(host, tpdbKey) : null;
     const sources = catalogueSources({ stashdb: db, theporndb: tpdb, ids: kvIds(host.kv) });
     const source = sources.stashdb ?? sources.theporndb;
-    const javTitles = tpdb && (await listsKept(host)).includes("jav") ? thePornDBLists(tpdb, kvIds(host.kv)) : null;
+    const javTitles = tpdb && (await listsKept(host)).includes("jav") ? thePornDBSource(tpdb, kvIds(host.kv), { list: "jav" }) : null;
     const named3 = (title, maxAgeDays) => !!sceneName(title, now, maxAgeDays) || !!javTitles && releaseProductCode(title) !== null;
     const run = s.run ??= emptyRun();
     if (s.queue.length === 0 && (s.stashIds?.length ?? 0) === 0 && (s.polledAt === void 0 || now - s.polledAt >= FEED_EVERY_MS - 6e4)) {
@@ -9039,15 +8763,15 @@ Answer with the JSON object only.` }
     const scenes = await source.scenesOn(name.date, performerIds, SCENES_ON_A_DATE);
     return scenesItNames(scenes.filter((sc) => !sc.deleted && releaseMatchesScene(sceneFacts(sc), title)), sceneFacts, title)[0] ?? null;
   }
-  async function javTitleOfRelease(lists, queued) {
+  async function javTitleOfRelease(javTitles, queued) {
     const title = queued.title ?? "";
     const code = releaseProductCode(title);
     if (!code) return null;
-    const forms = productCodeForms(code);
-    for (let i = queued.codeFormsTried ?? 0; i < forms.length; i++) {
-      const found = (await lists.scenes({ q: forms[i] }, 1, PER_PAGE, "jav")).scenes.filter((sc) => !sc.deleted && releaseMatchesScene(sceneFacts(sc), title));
+    const searches = codeSearches(code);
+    for (let i = queued.codeFormsTried ?? 0; i < searches.length; i++) {
+      const found = (await javTitles.search(searches[i], PER_PAGE)).filter((sc) => !sc.deleted && sameProductCode(sc.code, code));
       queued.codeFormsTried = i + 1;
-      const best = scenesItNames(found, sceneFacts, title)[0];
+      const best = scenesItNames(found, sceneFacts, title)[0] ?? found[0];
       if (best) return best;
     }
     return null;
@@ -9161,7 +8885,7 @@ Answer with the JSON object only.` }
       init_job();
       init_facts();
       init_client();
-      init_sources();
+      init_sources2();
       init_rule_f();
       init_catalogues();
       init_providers();
@@ -9182,6 +8906,7 @@ Answer with the JSON object only.` }
       init_key();
       init_on_demand();
       init_jav_movies();
+      init_product_code();
       init_source2();
       FEED_STATE_KEY = "feed/state";
       FEED_EVERY_MS = 30 * 60 * 1e3;
@@ -10292,6 +10017,280 @@ Answer with the JSON object only.` }
     }
   });
 
+  // src/theporndb/keep.ts
+  async function readCreatorSites(host) {
+    try {
+      const s = await host.settings?.get() ?? {};
+      return s[CREATOR_SITES_SETTING] === true;
+    } catch {
+      return false;
+    }
+  }
+  function platformNamedIn(studio) {
+    const colon = studio.name.indexOf(":");
+    if (colon <= 0) return null;
+    const prefix = studio.name.slice(0, colon).trim().toLowerCase();
+    return above(studio).find((s) => s.name.trim().toLowerCase() === prefix) ?? null;
+  }
+  function isCreatorSite(studio, platforms = /* @__PURE__ */ new Set()) {
+    if (!studio) return false;
+    if (platformNamedIn(studio)) return true;
+    return platforms.has(studio.id) || above(studio).some((s) => platforms.has(s.id));
+  }
+  async function learnPlatforms(host, scenes) {
+    const known = await readPlatformState(host);
+    let changed = false;
+    for (const s of scenes) {
+      const platform = s.studio ? platformNamedIn(s.studio) : null;
+      if (!platform || known.platforms[platform.id] !== void 0 || Object.keys(known.platforms).length >= MAX_PLATFORMS) continue;
+      const named3 = known.named[platform.id] ?? [];
+      if (named3.includes(s.studio.id)) continue;
+      named3.push(s.studio.id);
+      changed = true;
+      if (named3.length >= PLATFORM_SITES) {
+        known.platforms[platform.id] = platform.name;
+        delete known.named[platform.id];
+      } else if (known.named[platform.id] || Object.keys(known.named).length < MAX_WATCHED) known.named[platform.id] = named3;
+    }
+    if (changed) {
+      try {
+        await host.kv.put(PLATFORMS_KEY, JSON.stringify(known));
+      } catch {
+      }
+    }
+    return new Set(Object.keys(known.platforms));
+  }
+  async function creatorSiteLeftOut(host, scenes) {
+    const platforms = await learnPlatforms(host, scenes);
+    if (await readCreatorSites(host)) return () => false;
+    return (s) => isCreatorSite(s.studio, platforms);
+  }
+  async function readGroup(host, key) {
+    return await readJSON(host.kv, key, (v) => typeof v === "object" && !Array.isArray(v)) ?? {};
+  }
+  async function thePornDBNames(host, kind, ids) {
+    const out = /* @__PURE__ */ new Map();
+    const groups = /* @__PURE__ */ new Map();
+    for (const id of ids) {
+      const key = namesKey(kind, id);
+      if (!groups.has(key)) groups.set(key, await readGroup(host, key));
+      const name = groups.get(key)[id.toLowerCase()];
+      if (name) out.set(id, name);
+    }
+    return out;
+  }
+  async function rememberNames(host, scenes) {
+    const named3 = [];
+    for (const s of scenes) {
+      if (s.studio) named3.push(["studio", s.studio.id, s.studio.name]);
+      if (s.studio?.parent) named3.push(["studio", s.studio.parent.id, s.studio.parent.name]);
+      for (const { performer } of s.performers) named3.push(["performer", performer.id, performer.name]);
+      for (const t of s.tags) named3.push(["tag", t.id, t.name]);
+    }
+    const changed = /* @__PURE__ */ new Map();
+    for (const [kind, id, name] of named3) {
+      if (!id.toLowerCase().startsWith(THEPORNDB_PREFIX)) continue;
+      const key = namesKey(kind, id);
+      const group = changed.get(key) ?? await readGroup(host, key);
+      if (group[id.toLowerCase()] === name) continue;
+      group[id.toLowerCase()] = name;
+      changed.set(key, group);
+    }
+    for (const [key, group] of changed) {
+      try {
+        await host.kv.put(key, JSON.stringify(group));
+      } catch {
+      }
+    }
+  }
+  async function holdsThePornDBScenes(host) {
+    try {
+      return await host.kv.get(HELD_KEY) !== null;
+    } catch {
+      return false;
+    }
+  }
+  async function keepThePornDBScenes(host, scenes, nowMs) {
+    const kinds = host.kinds;
+    if (!kinds) throw new Error("kinds service missing: the manifest must declare the scene kind");
+    const filters = await readFilters(host);
+    const showUpcoming = await readShowUpcoming(host);
+    const today = todayOf(nowMs);
+    const files2 = new LocalFileStore(host.kv);
+    const local2 = await files2.scenesWithFiles(scenes.map((s) => s.id));
+    const leftOut2 = await creatorSiteLeftOut(host, scenes);
+    const creatorSites = new Set(scenes.filter(leftOut2).map((s) => s.id));
+    const lists = await listsKept(host);
+    const wanted = scenes.filter((s) => !s.deleted && (local2.has(s.id) || keptKind(s, lists) && !creatorSites.has(s.id) && keepScene(s, filters) && (showUpcoming || !isUpcoming(s, today))));
+    if (wanted.length === 0) return { written: [], leftOut: scenes.length, creatorSites };
+    const available = await new ReleaseStore(host).availability(wanted.map((s) => s.id));
+    const items = wanted.map((s) => local2.has(s.id) ? withLocalFile(sceneToItem(s, true, filters)) : sceneToItem(s, available.has(s.id), filters));
+    await kinds.upsert(KIND, items);
+    await Promise.resolve(host.kv.put(HELD_KEY, "1")).catch(() => void 0);
+    await rememberNames(host, wanted);
+    await noteScenePerformers(host, items).catch(() => void 0);
+    return { written: items, leftOut: scenes.length - wanted.length, creatorSites };
+  }
+  async function keptThePornDBItem(host, id) {
+    const kinds = host.kinds;
+    if (!kinds) return null;
+    const prefix = id.slice(0, -1);
+    let cursor = prefix;
+    for (let i = 0; i < 16; i++) {
+      const first = (await kinds.items(KIND, cursor, 1)).items[0];
+      if (first?.id === id) return first;
+      if (first === void 0 || !first.id.startsWith(prefix) || first.id > id) return null;
+      cursor = first.id;
+    }
+    return null;
+  }
+  async function keptListOf(host, id) {
+    const type = (await keptThePornDBItem(host, id.toLowerCase()).catch(() => null))?.fields?.[SCENE_TYPE_FIELD];
+    return typeof type === "string" && type in LIST_OF_TYPE ? LIST_OF_TYPE[type] : "scenes";
+  }
+  var CREATOR_SITES_SETTING, above, PLATFORMS_KEY, PLATFORM_SITES, MAX_PLATFORMS, MAX_WATCHED, fitsPlatforms, readPlatformState, namesKey, HELD_KEY;
+  var init_keep = __esm({
+    "src/theporndb/keep.ts"() {
+      "use strict";
+      init_item();
+      init_kind();
+      init_filters();
+      init_performer_presence();
+      init_scene_id();
+      init_upcoming();
+      init_scenes();
+      init_store();
+      init_store2();
+      init_storage();
+      init_jav_movies();
+      CREATOR_SITES_SETTING = "creatorSites";
+      above = (studio) => [studio.parent, studio.network].filter((s) => !!s);
+      PLATFORMS_KEY = "theporndb/platforms";
+      PLATFORM_SITES = 2;
+      MAX_PLATFORMS = 200;
+      MAX_WATCHED = 500;
+      fitsPlatforms = (v) => v?.v === 1 && typeof v.platforms === "object" && typeof v.named === "object";
+      readPlatformState = async (host) => await readJSON(host.kv, PLATFORMS_KEY, fitsPlatforms) ?? { v: 1, platforms: {}, named: {} };
+      namesKey = (kind, id) => `theporndb/names/${kind}/${id.slice(THEPORNDB_PREFIX.length, THEPORNDB_PREFIX.length + 2).toLowerCase()}`;
+      HELD_KEY = "theporndb/held";
+    }
+  });
+
+  // src/catalogue/sources.ts
+  function catalogueSources(parts) {
+    const stashdb = parts.stashdb ? stashdbSource(parts.stashdb) : null;
+    const theporndb = parts.theporndb ? thePornDBSource(parts.theporndb, parts.ids ?? memoryIds(), { listOf: parts.listOf }) : null;
+    const forId = (id) => {
+      const source = sourceOfId(id);
+      return source === "stashdb" ? stashdb : source === "theporndb" ? theporndb : null;
+    };
+    return {
+      list: [stashdb, theporndb].filter((s) => s !== null),
+      stashdb,
+      theporndb,
+      forId,
+      scene: (id) => forId(id)?.scene(id) ?? Promise.resolve(null)
+    };
+  }
+  async function installSources(host, given = {}) {
+    const stashKey = given.stashdb !== void 0 ? null : await readApiKey(host);
+    const tpdbKey = await readThePornDBKey(host);
+    return catalogueSources({
+      stashdb: given.stashdb ?? (stashKey ? stashdbFor(host, stashKey) : null),
+      theporndb: tpdbKey ? thePornDBFor(host, tpdbKey) : null,
+      ids: kvIds(host.kv),
+      // A kept JAV title or movie is read by id from its own list (its item's Scene type).
+      listOf: (id) => keptListOf(host, id)
+    });
+  }
+  var init_sources2 = __esm({
+    "src/catalogue/sources.ts"() {
+      "use strict";
+      init_source();
+      init_key();
+      init_keep();
+      init_source2();
+      init_job();
+      init_scene_id();
+    }
+  });
+
+  // src/local/fold-merges.ts
+  async function readList(kv, key) {
+    try {
+      const raw = await kv.get(key);
+      const value = raw ? JSON.parse(raw) : null;
+      return Array.isArray(value) ? value : [];
+    } catch {
+      return [];
+    }
+  }
+  async function writeList(kv, key, list) {
+    if (list.length === 0) await kv.delete(key);
+    else await putMakingRoom(kv, key, JSON.stringify(list));
+  }
+  async function addPendingMerge(kv, merge) {
+    const key = mergeKey(merge);
+    await writeList(kv, PENDING_KEY, [...(await pendingMerges(kv)).filter((m) => mergeKey(m) !== key), merge]);
+  }
+  async function dropPendingMerges(kv, merges) {
+    const gone = new Set(merges.map(mergeKey));
+    await writeList(kv, PENDING_KEY, (await pendingMerges(kv)).filter((m) => !gone.has(mergeKey(m))));
+    for (const key of await kv.list("local/fold-merged/")) {
+      const viewer = key.slice("local/fold-merged/".length);
+      await writeList(kv, key, (await mergedBy(kv, viewer)).filter((k) => !gone.has(k)));
+    }
+  }
+  async function noteMerged(kv, viewer, merge) {
+    const list = await mergedBy(kv, viewer);
+    const key = mergeKey(merge);
+    if (!list.includes(key)) await writeList(kv, mergedKey(viewer), [...list, key]);
+  }
+  var PENDING_KEY, mergedKey, FOLD_MERGE_DAYS, pendingMerges, mergeKey, mergedBy;
+  var init_fold_merges = __esm({
+    "src/local/fold-merges.ts"() {
+      "use strict";
+      init_store2();
+      PENDING_KEY = "local/fold-merges";
+      mergedKey = (viewer) => `local/fold-merged/${viewer}`;
+      FOLD_MERGE_DAYS = 30;
+      pendingMerges = (kv) => readList(kv, PENDING_KEY);
+      mergeKey = (m) => `${m.from}>${m.to}@${m.at}`;
+      mergedBy = (kv, viewer) => readList(kv, mergedKey(viewer));
+    }
+  });
+
+  // src/local/hidden.ts
+  async function markHidden(kv, id) {
+    const before = await hidingStamp(kv);
+    await kv.put(HIDDEN_KEY2, fnv1a(`${before}+${id}`).toString(36));
+  }
+  async function noteHidden2(kv, ids) {
+    const set = [...new Set(ids)].sort();
+    if (set.length === 0) {
+      await kv.delete(HIDDEN_KEY2);
+      return;
+    }
+    const stamp = fnv1a(set.join("\n")).toString(36);
+    if (await hidingStamp(kv) !== stamp) await kv.put(HIDDEN_KEY2, stamp);
+  }
+  async function hidingStamp(kv) {
+    try {
+      return await kv.get(HIDDEN_KEY2) ?? "";
+    } catch {
+      return "";
+    }
+  }
+  var HIDDEN_KEY2, leavesHiddenOut;
+  var init_hidden = __esm({
+    "src/local/hidden.ts"() {
+      "use strict";
+      init_store();
+      HIDDEN_KEY2 = "local/hidden";
+      leavesHiddenOut = (q) => (q.excludeFacets?.localFile ?? []).includes("no");
+    }
+  });
+
   // src/local/deleted.ts
   function detailsOf(scene) {
     const guessed = ["title"];
@@ -10366,7 +10365,7 @@ Answer with the JSON object only.` }
       "use strict";
       init_item();
       init_kind();
-      init_sources();
+      init_sources2();
       init_details();
       init_fold_merges();
       init_hidden();
@@ -11169,7 +11168,7 @@ Answer with the JSON object only.` }
     const toItem = (p) => performerToItem(p, hidden);
     const write3 = async (items2) => {
       for (let i = 0; i < items2.length; i += WRITE_CHUNK) await kinds.upsert(PERFORMER_KIND, items2.slice(i, i + WRITE_CHUNK));
-      await noteHidden2(host, items2.filter((i) => i.fields[PRESENCE_FIELD] === "no").map((i) => i.id));
+      await noteHidden(host, items2.filter((i) => i.fields[PRESENCE_FIELD] === "no").map((i) => i.id));
     };
     const timedPage = async (page, sort) => {
       const timed = startTimer();
@@ -13565,7 +13564,7 @@ Answer with the JSON object only.` }
       "use strict";
       init_item();
       init_choice();
-      init_sources2();
+      init_sources();
       init_storage();
       init_pictures();
       init_scene_id();
@@ -16593,7 +16592,7 @@ Answer with the JSON object only.` }
   init_task();
 
   // src/local/parts.ts
-  init_sources2();
+  init_sources();
   init_deleted();
   init_identify();
   init_scenes();
@@ -16764,7 +16763,7 @@ Answer with the JSON object only.` }
   init_frames();
   init_pictures();
   init_client();
-  init_sources();
+  init_sources2();
   init_identify();
   init_scene_id();
 
@@ -16841,7 +16840,7 @@ Answer with the JSON object only.` }
   }
 
   // src/local/missing.ts
-  init_sources();
+  init_sources2();
   init_scene_id();
   init_fold_merges();
   init_hidden();
@@ -16871,7 +16870,7 @@ Answer with the JSON object only.` }
     const missing = records.filter((r) => r.state === "missing").sort((a, b) => (a.missingSince ?? 0) - (b.missingSince ?? 0));
     const present2 = new Set(records.map(sceneOfRecord).filter((id) => !!id));
     const hidden = missing.flatMap((r) => r.sceneId && isLocalSceneId(r.sceneId) && !present2.has(r.sceneId) ? [r.sceneId] : []);
-    await noteHidden(host.kv, [...hidden, ...(await pendingMerges(host.kv)).map((m) => m.from)]);
+    await noteHidden2(host.kv, [...hidden, ...(await pendingMerges(host.kv)).map((m) => m.from)]);
     return {
       count: missing.length,
       files: missing.slice(0, LISTED).map((r) => ({ root: r.root, path: r.path, since: r.missingSince ?? 0, missingAt: r.missingAt ?? 0 }))
@@ -16932,7 +16931,7 @@ Answer with the JSON object only.` }
   // src/local/ignored.ts
   init_filters();
   init_scene_id();
-  init_sources();
+  init_sources2();
   init_actions();
   init_roots();
   init_scenes();
@@ -17070,7 +17069,7 @@ Answer with the JSON object only.` }
   // src/stash/versions.ts
   init_choice();
   init_resolve();
-  init_sources2();
+  init_sources();
   init_store();
   init_stash_scene();
   var PREFIX5 = "versions/";
@@ -17853,7 +17852,7 @@ Answer with the JSON object only.` }
 
   // src/local/scan.ts
   init_store();
-  init_sources2();
+  init_sources();
   var LOCAL_SCAN_ACTION = "local-scan";
   var LOCAL_SCAN_MINUTES_SETTING = "localScanMinutes";
   var LOCAL_SCAN_MINUTES = 60;
@@ -18381,7 +18380,7 @@ Answer with the JSON object only.` }
   // src/playback/pack-matching.ts
   init_filters();
   init_facts();
-  init_sources();
+  init_sources2();
   init_pack_rule();
   init_pack_store();
   init_pack_leads();
@@ -18389,7 +18388,7 @@ Answer with the JSON object only.` }
 
   // src/playback/pack-checks.ts
   init_facts();
-  init_sources();
+  init_sources2();
   init_feed();
   init_pack_match_record();
   init_availability();
@@ -18779,7 +18778,7 @@ Answer with the JSON object only.` }
   init_filters();
   init_item();
   init_trending();
-  init_sources();
+  init_sources2();
   init_prepare();
   init_prepare();
   init_length_check();
@@ -19396,7 +19395,7 @@ Answer with the JSON object only.` }
   init_job();
   init_filters();
   init_item();
-  init_sources();
+  init_sources2();
   init_availability();
   init_length_check();
   init_prepared();
@@ -19649,20 +19648,8 @@ Answer with the JSON object only.` }
     }
   }
   async function heldThePornDBScenes(host, uuids) {
-    const kinds = host.kinds;
-    if (!kinds) return [];
     const out = [];
-    for (const uuid of uuids) {
-      const id = thePornDbId(uuid);
-      const prefix = id.slice(0, -1);
-      let cursor = prefix;
-      for (let i = 0; i < 16; i++) {
-        const first = (await kinds.items(KIND, cursor, 1)).items[0]?.id;
-        if (first === id) out.push(uuid);
-        if (first === void 0 || first === id || !first.startsWith(prefix) || first > id) break;
-        cursor = first;
-      }
-    }
+    for (const uuid of uuids) if (await keptThePornDBItem(host, thePornDbId(uuid))) out.push(uuid);
     return out;
   }
   async function publishCard(host, health2, lastSync) {
@@ -20817,13 +20804,13 @@ ${phrase}`);
   function editsDetails(input) {
     return Object.keys(input).some((k) => k !== "id" && k !== "rating100");
   }
-  var LABEL = { performer: "Performer", studio: "Studio", tag: "Tag" };
+  var LABEL2 = { performer: "Performer", studio: "Studio", tag: "Tag" };
   async function named2(names3, kind, ids) {
     const list = Array.isArray(ids) ? ids.map(String) : ids === void 0 || ids === null ? [] : [String(ids)];
     const out = [];
     for (const id of list) {
       const [name] = looksLikeId(id) ? await names3(kind, [id]) : [];
-      if (!name) return { ok: false, reason: `No ${LABEL[kind]} in the Catalogue has the id ${id}.` };
+      if (!name) return { ok: false, reason: `No ${LABEL2[kind]} in the Catalogue has the id ${id}.` };
       out.push({ id, name });
     }
     return { ok: true, value: out };
@@ -21578,7 +21565,7 @@ ${phrase}`);
 
   // src/stash/graphql.ts
   init_groups();
-  init_sources2();
+  init_sources();
   init_resolve();
 
   // src/stash/births.ts

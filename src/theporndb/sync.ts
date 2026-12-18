@@ -39,7 +39,7 @@ import { stopped, type Task, type TaskStep } from "../work/task.ts";
 import { PER_PAGE, REQUEST_GAP_MS, ThePornDBError, type ThePornDB, type TpdbPerformer } from "./client.ts";
 import { wantedHistories, type HistoryOf } from "./history.ts";
 import { listsKept, type ThePornDBList } from "./jav-movies.ts";
-import { holdsThePornDBScenes, keepThePornDBScenes, thePornDBNames } from "./keep.ts";
+import { holdsThePornDBScenes, keepThePornDBScenes, keptThePornDBItem, thePornDBNames } from "./keep.ts";
 import { THEPORNDB_INTEGRATION_KEY, THEPORNDB_KEY_PLACE, readThePornDBKey, thePornDBFor } from "./key.ts";
 import { thePornDBOnlyKey } from "./on-demand.ts";
 import { kvIds, thePornDBLists, thePornDBSceneIn, thePornDBSource, TPDB_QUERY } from "./source.ts";
@@ -112,25 +112,11 @@ export async function thePornDBOn(host: Host): Promise<boolean> {
 }
 
 /**
- * Which of these ThePornDB Scene UUIDs the Catalogue holds. One keyset read each, from just before
- * the id (its id less the last character), so the id is the first item read unless another id
- * shares all but its last character.
+ * Which of these ThePornDB Scene UUIDs the Catalogue holds: one keyset read each (`keptThePornDBItem`).
  */
 export async function heldThePornDBScenes(host: Host, uuids: string[]): Promise<string[]> {
-  const kinds = host.kinds;
-  if (!kinds) return [];
   const out: string[] = [];
-  for (const uuid of uuids) {
-    const id = thePornDbId(uuid);
-    const prefix = id.slice(0, -1);
-    let cursor = prefix;
-    for (let i = 0; i < 16; i++) {
-      const first = (await kinds.items(KIND, cursor, 1)).items[0]?.id;
-      if (first === id) out.push(uuid);
-      if (first === undefined || first === id || !first.startsWith(prefix) || first > id) break;
-      cursor = first;
-    }
-  }
+  for (const uuid of uuids) if (await keptThePornDBItem(host, thePornDbId(uuid))) out.push(uuid);
   return out;
 }
 

@@ -18,6 +18,8 @@
 // (docs/research/release-matching.md: `matchesRefined` 2026-11-21, here `refinedVerdict`; how a Studio's name is read,
 // and compilations, 2026-11-28): measure a change on those fixtures before keeping it.
 
+import { titleCode } from "./product-code.ts";
+
 /** What rule (f) needs to know about a Scene. */
 export interface SceneFacts {
   title: string;
@@ -297,9 +299,6 @@ export function titleMatches(scene: SceneFacts, release: string): boolean {
 /** The shortest code trusted as an identity, and only with both letters and digits. */
 export const MIN_CODE_LENGTH = 5;
 
-/** A code-shaped start of a title: `MIDE-709: (It's 1 in the Morning) …`. */
-const TITLE_CODE = /^([A-Za-z]{2,6}-\d{3,5})\b/;
-
 function trustedCode(code: string | null | undefined): string[] | null {
   if (!code) return null;
   const joined = squash(code);
@@ -314,7 +313,8 @@ function trustedCode(code: string | null | undefined): string[] | null {
  */
 export function codeMatches(scene: SceneFacts, release: string): boolean {
   const present = words(release);
-  const candidates = [scene.code, TITLE_CODE.exec(scene.title)?.[1]];
+  // StashDB's code, and a code-shaped start of the title (`MIDE-709: …`, `product-code.ts`).
+  const candidates = [scene.code, titleCode(scene.title)];
   return candidates.some((code) => {
     const parts = trustedCode(code);
     if (!parts || parts.length === 0) return false;

@@ -14,7 +14,7 @@
 //   ThePornDB's are remembered here as their Scenes are kept (`thePornDBNames`), so a Viewer's list
 //   never waits on ThePornDB.
 
-import { sceneToItem } from "../catalogue/item.ts";
+import { SCENE_TYPE_FIELD, sceneToItem } from "../catalogue/item.ts";
 import { KIND } from "../catalogue/kind.ts";
 import { keepScene, readFilters } from "../catalogue/filters.ts";
 import { noteScenePerformers } from "../catalogue/performer-presence.ts";
@@ -26,8 +26,7 @@ import { LocalFileStore } from "../local/store.ts";
 import { ReleaseStore } from "../playback/store.ts";
 import type { StashScene } from "../stashdb/client.ts";
 import { readJSON } from "../storage.ts";
-import { keptKind, listsKept } from "./jav-movies.ts";
-import { kvIds } from "./source.ts";
+import { keptKind, LIST_OF_TYPE, listsKept, type ThePornDBList } from "./jav-movies.ts";
 
 /** The What to import setting that keeps creator sites (`isCreatorSite`); off by default. */
 export const CREATOR_SITES_SETTING = "creatorSites";
@@ -219,9 +218,35 @@ export async function keepThePornDBScenes(host: Host, scenes: StashScene[], nowM
   await kinds.upsert(KIND, items);
   await Promise.resolve(host.kv.put(HELD_KEY, "1")).catch(() => undefined);
   await rememberNames(host, wanted);
-  // A JAV title or movie is read again by id from its own list (`ThePornDBIds.listOf`).
-  await kvIds(host.kv).rememberLists(wanted);
   // Hidden Performers named by these Scenes are shown again (`performer-presence.ts`).
   await noteScenePerformers(host, items).catch(() => undefined);
   return { written: items, leftOut: scenes.length - wanted.length, creatorSites };
+}
+
+/**
+ * The Catalogue's item of a ThePornDB Scene (`tpdb-<uuid>`), or null when it holds none: one keyset
+ * read from just before the id (its id less the last character), so the id is the first item read
+ * unless another id shares all but its last character.
+ */
+export async function keptThePornDBItem(host: Host, id: string): Promise<KindItemInput | null> {
+  const kinds = host.kinds;
+  if (!kinds) return null;
+  const prefix = id.slice(0, -1);
+  let cursor = prefix;
+  for (let i = 0; i < 16; i++) {
+    const first = (await kinds.items(KIND, cursor, 1)).items[0];
+    if (first?.id === id) return first;
+    if (first === undefined || !first.id.startsWith(prefix) || first.id > id) return null;
+    cursor = first.id;
+  }
+  return null;
+}
+
+/**
+ * The list a kept ThePornDB Scene is read from by id: its Scene type's (`/jav`, `/movies`), else
+ * `/scenes`. ThePornDB answers a JAV title or movie by id only on its own list (2026-12-19).
+ */
+export async function keptListOf(host: Host, id: string): Promise<ThePornDBList> {
+  const type = (await keptThePornDBItem(host, id.toLowerCase()).catch(() => null))?.fields?.[SCENE_TYPE_FIELD];
+  return typeof type === "string" && type in LIST_OF_TYPE ? LIST_OF_TYPE[type as keyof typeof LIST_OF_TYPE] : "scenes";
 }

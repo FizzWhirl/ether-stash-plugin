@@ -153,6 +153,46 @@ describe("JAV titles and movies from ThePornDB", () => {
     assert.equal(w.kept()[0]!.fields?.availability, "yes", "its Release is stored: it plays now");
   }));
 
+  it("takes a JAV title only when its product code is the release's, whatever else the release names", withClock(T0, async () => {
+    const yua = { id: tpdbUuid(10, 2), _id: 10, name: "Yua Mikami", disambiguation: null, aliases: [], extras: { gender: "Female", birthday: null } };
+    const hot = { ...entry(7, "JAV", "SAVR-00242: Hot Spring Night", kmp, "2025-01-10", "savr-00242"), performers: [{ id: tpdbUuid(107, 3), _id: 107, name: "Yua Mikami", parent: yua }] };
+    const release = (title: string, k: number): Candidate => ({ title, infoHash: k.toString(16).padStart(40, "0"), seeders: 10, indexer: "x", cached: true });
+    // Each refused; `codeRead`: whether the name is read as starting with a code at all.
+    const nearMisses: [string, boolean][] = [
+      ["SAVR-999 Yua Mikami Hot Spring Night 1080p", true], // another code; Performer, title and Studio fit
+      ["SAV-242 Yua Mikami Hot Spring Night", true], // another label
+      ["SAVR-2420 Yua Mikami Hot Spring Night", true], // another number
+      ["Hot Spring Night Yua Mikami 1080p SAVR-242", false], // a code in the tail only
+      ["Tushy-2025.01.10 Yua Mikami Hot Spring Night", false], // a Studio and a date
+      ["SAVR-2025 01 10 Yua Mikami Hot Spring Night", false], // a year, then a date
+    ];
+    for (const [k, [title, codeRead]] of nearMisses.entries()) {
+      const w = install({ jav: true });
+      w.tpdb.jav.push(hot);
+      w.indexed.push(release(title, k + 1));
+      await runBackgroundWork(w);
+      assert.deepEqual(keptTitles(w), [], title);
+      assert.equal(asked(w, "/jav") > 0, codeRead, title);
+    }
+
+    // The same code written otherwise is the same code.
+    for (const [k, title] of ["SAVR-0242 Yua Mikami 1080p", "SAVR-242 1080p", "[FHD] SAVR-00242"].entries()) {
+      const w = install({ jav: true });
+      w.tpdb.jav.push(hot);
+      w.indexed.push(release(title, k + 1));
+      await runBackgroundWork(w);
+      assert.deepEqual(keptTitles(w), [hot.title], title);
+    }
+  }));
+
+  it("leaves out a movie dated far ahead, as ThePornDB dates some (3024-01-03)", withClock(T0, async () => {
+    const w = install({ movies: true });
+    w.tpdb.movies.push(entry(8, "Movie", "Chemistry Of The Future", bellesa, "3024-01-03", "9999999"));
+    await findScenes(w, { q: "Chemistry" });
+    await runBackgroundWork(w);
+    assert.deepEqual(keptTitles(w), ["Chemistry Class", "Perfect Chemistry 3"]);
+  }));
+
   it("keeps a held JAV title and movie current through ThePornDB's own changes and ids, never asking /scenes for them", withClock(T0, async () => {
     const w = install({ jav: true, movies: true });
     await findScenes(w, { q: "Chemistry" });
