@@ -96,7 +96,8 @@ Contents: [What it does](#what-it-does) · [What you need](#what-you-need) · [S
 
 - **Ether v0.4.1 or later** (Ether's Stable channel has it: Maintenance › Updates › Channel). Ether refuses to install the add-on on an older one. Its
   setup steps need Ether 0.4's Plugin setup.
-- **A StashDB account** and its API key (the free READ role is enough).
+- **A Catalogue source:** a StashDB account and its API key (StashDB is invite-only; the free READ
+  role is enough), a free ThePornDB account and its API token (open to anyone), or both.
 - **Ether on PostgreSQL** (recommended). The Catalogue is about a million Scenes, some 40 GB of
   Ether's database. SQLite has one writer: a sync's writes hold it for seconds, a re-index for
   minutes, and Ether's other writes wait or fail meanwhile. On PostgreSQL the same writes ran about
@@ -117,7 +118,8 @@ own. Ether walks you through it in its **Plugin setup** drawer, one step at a ti
 
 **Before you start**, have to hand:
 
-- a **StashDB account**: sign up free at [stashdb.org](https://stashdb.org);
+- a **StashDB account** (by invitation, at [stashdb.org](https://stashdb.org)), a **ThePornDB
+  account** (sign up free at [theporndb.net](https://theporndb.net)), or both;
 - **sources in Ether**, or the details to add them: an indexer that covers adult releases, and a
   debrid service or a Usenet provider;
 - **StashFlow** installed on the phone, tablet or computer you will watch on, or Kodi with its
@@ -130,19 +132,22 @@ saved as you go, so you can close the drawer at any point and carry on later whe
 The steps are listed down the side of the drawer, each with a tick once done, and you can open any
 of them in any order.
 
-### 1. Connect to StashDB (required)
+### 1. Connect a Catalogue source (required)
 
-StashDB is where the add-on gets its Scenes, Performers and Studios. Open your StashDB account
-page, copy your **API key**, paste it into the step and press **Check the key**. The step saves
-the key, checks it with StashDB and says whether it was accepted.
+The add-on gets its Scenes, Performers and Studios from a Catalogue source: StashDB, ThePornDB, or
+both. **Which to choose:** StashDB is invite-only; with an invite, it gives the whole Catalogue,
+built once and then synced. ThePornDB is open to anyone; on its own it fills the Catalogue Studio
+by Studio, as described below. With both, StashDB stays the record.
 
-Until this step is done, Ether keeps the add-on's Scenes hidden. The key is stored as a secret and
-sent only to stashdb.org. It is the same key as on the **StashDB** card on Ether's **Integrations**
-page: change it in either place.
+Paste your StashDB **API key** (from your StashDB account page), your ThePornDB **API token** (from
+the API page of your theporndb.net account), or both, into the step and press **Check the keys**.
+The step saves them, checks each with its source and says what each answered; a key its source
+rejected is marked beside its field. The step is done once every key you saved was accepted.
 
-A **ThePornDB** card sits beside it on the **Integrations** page. A ThePornDB API token (from the
-API page of a free theporndb.net account) can be saved there; **Test connection**, and the add-on's
-**Test** button, say whether ThePornDB accepted it. The token is sent only to theporndb.net.
+Until this step is done, Ether keeps the add-on's Scenes hidden. Each key is stored as a secret and
+sent only to its own source. They are the same as on the **StashDB** and **ThePornDB** cards on
+Ether's **Integrations** page: change them in either place. **Test connection** on each card, and
+the add-on's **Test** button, say whether that source accepted its key.
 
 With a ThePornDB token and no StashDB key, ThePornDB is the Catalogue, filled as Viewers use it:
 a search in StashFlow, or a ThePornDB Studio or Performer opened there, has its Scenes fetched from
@@ -177,16 +182,27 @@ panel says they are no longer synced. Nothing is deleted.
 
 ### 2. Choose what to import (optional)
 
-Leave this step as it is to import all of StashDB, about a million Scenes. Or narrow it to what
+With StashDB, leave this step as it is to import all of StashDB, about a million Scenes. Or narrow it to what
 you watch: which genders to require or leave out, Scenes from a given year, the shortest length,
 Performers' ages, and Tags and Studios to leave out. Each choice is explained under
 [Settings](#settings). Choose now if you want to narrow it: changing these after the first build
 means checking every Scene again. Press **Save and continue**, or **Skip for now** to keep
 everything.
 
+With ThePornDB alone the add-on chooses the Studios itself (those your sources keep finding
+Releases of, your Viewers' Favourites, and what a Viewer opens or searches for), and these choices
+say which of their Scenes are kept. To widen it, add **ThePornDB Studios to always import**, or a
+number of **Days of new ThePornDB releases** (see below). **ThePornDB's creator sites** is off: a creator's own page on a
+clip platform is left out until you switch it on.
+
 ### 3. Build the Catalogue
 
-Press **Build the Catalogue**. The build starts within a few minutes, and the step finishes once
+With ThePornDB alone there is nothing to build in one go: pressing **Build the Catalogue** says so
+and the step passes. A Studio's whole history is imported once your sources have found Releases of
+3 of its Scenes within 30 days, or when a Viewer makes it a Favourite, so carry on with the next
+steps.
+
+With StashDB, press **Build the Catalogue**. The build starts within a few minutes, and the step finishes once
 it is running, showing how far it has got (for example "Building: 12,345 of 1,100,000 Scenes so
 far"); the Status page follows it from there. The newest Scenes come first,
 so you can browse within the first hour. A full build takes several hours and carries on when you
@@ -250,14 +266,17 @@ Kodi does not report plays: if you use only Kodi, skip this step once a Scene pl
 
 The add-on's **Status** page shows six of these steps as a checklist (all but Add your own files)
 until a Scene has played; there, Build the Catalogue is done when the first build finishes, and Set up
-sources when an indexer has answered a search. Then it shows
+sources when an indexer has answered a search. With ThePornDB alone, Choose what to import and
+Build the Catalogue are both done when the first Studio is imported (automatically, as a
+Favourite or from the always-import list); until then the checklist shows the later steps'
+instructions first, since those are what bring the first Studio in. Then it shows
 one line such as "Working: 4,321 Scenes Available, synced 12 minutes ago." Setup then stays
-finished: a key you later remove, or one StashDB rejects, shows under **Needs attention** with its
-fix, not as a step again. While Needs attention holds anything, the line leaves out "Working" and
+finished: a key you later remove (leaving no Catalogue source), or one its source rejects, shows
+under **Needs attention** with its fix, naming StashDB or ThePornDB, not as a step again. While Needs attention holds anything, the line leaves out "Working" and
 ends "See Needs attention."
 
 **Test**, in the add-on's settings, gives the same verdict in a sentence or two. It checks the
-StashDB key, the Tags and Studios you left out, and the Hint providers. Then it says the one
+StashDB key and the ThePornDB token (naming the one its source rejected), the Tags and Studios you left out, and the Hint providers. Then it says the one
 problem and how to fix it; or, when nothing is wrong, the next step; or, when you are set up,
 "Working" with the number of Scenes Available and the last sync. It adds, only when true, how many
 of the Hint providers that are switched on did not answer, storage when it is nearly full, and any

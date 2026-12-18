@@ -39,6 +39,13 @@ Ether it needs when that changes.
   on each of the last that many days (up to yesterday), creator sites aside unless kept, rolling
   forward each day (Background work's "New releases from ThePornDB"). Taking a Studio off the list,
   or lowering the days, keeps what came.
+- **Set up with either Catalogue source:** the setup drawer's and Status page's first step is now
+  **Connect a Catalogue source**: a StashDB API key, a ThePornDB API token, or both, each checked
+  with its source, with a line on which to choose. With ThePornDB alone, Choose what to import and
+  Build the Catalogue say what really happens (Studios imported as your sources find their Releases
+  or Viewers favourite them) and are done when the first Studio is imported, so such an install
+  reaches Play a Scene and its Scenes are no longer hidden. Needs attention, health and Test name
+  the source whose key was rejected.
 - **Performers sorted by career length** are refused with a message, as Stash itself refuses that
   sort, rather than listed by career start. StashFlow does not offer it.
 

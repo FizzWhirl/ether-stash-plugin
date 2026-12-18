@@ -33,7 +33,7 @@ import { attentionReasons, readAttentionFacts } from "./status/attention.ts";
 import { keyTest, testVerdict } from "./status/test-button.ts";
 import { THEPORNDB_TEST_ROUTE, thePornDBCardTest } from "./theporndb/key.ts";
 import { alwaysImportOptions } from "./theporndb/widening.ts";
-import { buildTest, playTest, SETUP_BUILD_ACTION, SETUP_BUILD_TEST, SETUP_PLAY_TEST, SETUP_SOURCES_TEST, SETUP_CONNECTED_TEST, setupBuildAction, sourcesTest, connectedTest } from "./status/guided-setup.ts";
+import { buildTest, playTest, SETUP_BUILD_ACTION, SETUP_BUILD_TEST, SETUP_PLAY_TEST, SETUP_SOURCE_TEST, SETUP_SOURCES_TEST, SETUP_CONNECTED_TEST, setupBuildAction, sourceTest, sourcesTest, connectedTest } from "./status/guided-setup.ts";
 import { AI_EVAL_PATH, aiEvalStep } from "./eval/ai-tiebreak.ts";
 import { foldersChangedEvent } from "./local/roots.ts";
 import { LOCAL_SCAN_ACTION } from "./local/scan.ts";
@@ -142,7 +142,8 @@ async function route(
   if (path === TEST_ROUTE && method === "POST") return json(200, await keyTest(host()));
   // ThePornDB's card on the same page (`theporndb/key.ts`).
   if (path === THEPORNDB_TEST_ROUTE && method === "POST") return json(200, await thePornDBCardTest(host()));
-  // Ether's setup wizard (`status/guided-setup.ts`); the key's step uses TEST_ROUTE above.
+  // Ether's setup wizard (`status/guided-setup.ts`).
+  if (path === SETUP_SOURCE_TEST && method === "POST") return json(200, await sourceTest(host()));
   if (path === SETUP_BUILD_TEST && method === "POST") return json(200, await buildTest(host()));
   if (path === SETUP_SOURCES_TEST && method === "POST") return json(200, await sourcesTest(host()));
   if (path === SETUP_CONNECTED_TEST && method === "POST") return json(200, await connectedTest(host()));

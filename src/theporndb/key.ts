@@ -4,9 +4,14 @@
 //
 // The card's Test connection shows only `ok` (Ether drops a provider's message, which could carry
 // credentials); the Test button says the sentence.
+//
+// Every request with the token tells set-up step 1 ThePornDB's answer (`noteKeyAnswer`): a 401 is
+// the token rejected, any success it accepted, so the checklist and Needs attention follow what
+// Background work hears as well as what Test asks.
 
 import { duration } from "../catalogue/build-timing.ts";
 import type { Host } from "../host.ts";
+import { noteKeyAnswer } from "../status/setup.ts";
 import { createThePornDB, ThePornDBError, type ThePornDB } from "./client.ts";
 
 /** The secret's name is the settings field's key (Ether derives it), and is declared. */
@@ -29,7 +34,13 @@ export async function readThePornDBKey(host: Host): Promise<string | null> {
 
 /** A client with the saved token, paced with the rest of the pool through the install's storage. */
 export function thePornDBFor(host: Host, apiKey: string): ThePornDB {
-  return createThePornDB({ fetch: (request) => host.http.fetch(request), kv: host.kv, apiKey });
+  const fetch = async (request: Parameters<Host["http"]["fetch"]>[0]) => {
+    const response = await host.http.fetch(request);
+    if (response.status === 401) await noteKeyAnswer(host, false, Date.now(), "theporndb");
+    else if (response.status >= 200 && response.status < 300) await noteKeyAnswer(host, true, Date.now(), "theporndb");
+    return response;
+  };
+  return createThePornDB({ fetch, kv: host.kv, apiKey });
 }
 
 export type ThePornDBKeyAnswer = "accepted" | "rejected" | "not checked";

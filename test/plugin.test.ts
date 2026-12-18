@@ -22,7 +22,7 @@ describe("Ether's own routes", () => {
     const res = await call("GET", "/ether/health");
     assert.equal(res.status, 200);
     // A fresh install has no StashDB key yet (test/storage.test.ts has the rest).
-    assert.deepEqual(JSON.parse(res.body as string), { status: "attention", reason: "Add your StashDB API key on StashDB's card on Ether's Integrations page." });
+    assert.deepEqual(JSON.parse(res.body as string), { status: "attention", reason: "Add a StashDB API key on StashDB's card on Ether's Integrations page, or a ThePornDB API token on ThePornDB's card on Ether's Integrations page." });
   });
 
   it("accepts any proposed settings, as an object body: Ether v0.4.1 reads the reply itself and refuses the save otherwise (#196)", async () => {

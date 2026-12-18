@@ -208,6 +208,16 @@ Scene. A key removed leaves its Scenes in place, no longer synced.
   to import" group for both sources, adding: creator sites, JAV, movies, Studios to always import,
   days of new releases (0 = off). Exclude Tags and Studios search both sources, each option naming
   its source. The Set up checklist (`src/status/setup.ts`) accepts either key.
+  As built (#18): step 1 is "Connect a Catalogue source" (the wizard step keeps its key `stashdb`,
+  since Ether stores a step's result by key; its test is `/ether/v1/setup/catalogue`, asking each
+  saved key's source and naming a refused one in `fields`). It is done when a key is saved and no
+  saved one was rejected at its source's last answer (`SetupRecord.thePornDB` beside `key`; every
+  ThePornDB request notes it, through `thePornDBFor`). With a StashDB key the steps mean what they
+  did; with a ThePornDB token alone, steps 2 and 3 are done at the first Studio imported
+  (`studioImported`, written by `wantHistory` for a Studio: a Favourite, automatic or always imported), and the
+  checklist's next step skips them while a later step is open; the wizard's build action and test
+  pass at once, saying how Studios come in. Needs attention, health and Test name the rejected
+  source (`theporndb-key-rejected`). The Working line's last sync is ThePornDB's when StashDB has none.
 - **Manifest:** network hosts `api.theporndb.net`, `cdn.theporndb.net`, `thumb.theporndb.net`
   (image hosts of the sites themselves go through the image proxy as StashDB's do, or are dropped
   if the proxy cannot reach them); secret `theporndbApiKey`.

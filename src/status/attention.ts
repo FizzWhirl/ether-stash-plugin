@@ -1,11 +1,11 @@
 // What needs the Owner: the one list behind the Status page's Needs attention panel and the health
 // route (`/ether/health`), so the two cannot disagree. It holds only what the Owner can fix: no
-// StashDB key, a key StashDB rejected, a sync that failed, storage nearly full, a scan of their
+// key for either Catalogue source, a key its source rejected (named), a StashDB sync that failed, storage nearly full, a scan of their
 // folders held back, a Background work task wanted for more than twice its period without a
 // step. A number the Owner cannot act on (estimated Scene counts, a daily limit reached) is a row
 // on a page, never a reason.
 //
-// The key's two reasons are set-up step 1 not being done (`keyState`, `setup.ts`). While the
+// The keys' reasons are set-up step 1 not being done (`sourceKeys`, `setup.ts`). While the
 // checklist is on the Status page its first step says them, so the page and Test leave them out
 // until set-up is finished (`besideChecklist`); health gives them always, so a fresh install is
 // never reported well.
@@ -14,7 +14,7 @@
 // turn it into the facts here (`attentionFacts`), so a new fact is added in one place.
 //
 // Ether calls health often with a 5 s limit (`kit/check.go`), and gives a view 2 s, so the facts
-// are small reads and no network: one secret, the set-up record, the catalogue job's state, the
+// are small reads and no network: two secrets, the set-up record, the catalogue job's state, the
 // scan's state, Background work's state and `kv.usage()`. A sync's trouble comes from the catalogue job's last error, which
 // a successful step clears.
 
@@ -24,12 +24,14 @@ import { n } from "../numbers.ts";
 import type { Host, KvUsage } from "../host.ts";
 import { readScanState, type HeldLoss, type ScanState } from "../local/scan.ts";
 import { describeUsage, fullness, kvUsage, NEAR_FULL } from "../storage.ts";
-import { keyState, readSetup, type KeyState, type SetupRecord } from "./setup.ts";
+import { readSetup, sourceKeys, type SetupRecord, type SourceKeys } from "./setup.ts";
+import { readThePornDBKey, THEPORNDB_KEY_PLACE } from "../theporndb/key.ts";
 import { readWorkFacts, type WorkState } from "../work/job.ts";
 import { overdueTasks, type Overdue } from "../work/status.ts";
 
 export interface AttentionFacts {
-  key: KeyState;
+  /** Each Catalogue source's key: missing, rejected or ok. */
+  keys: SourceKeys;
   lastError: CatalogueState["lastError"];
   usage: KvUsage | null;
   held: HeldLoss | undefined;
@@ -40,6 +42,7 @@ export interface AttentionFacts {
 /** What a route has read; the catalogue job's state may be left unread (null) when no key is saved. */
 export interface AttentionRead {
   keySaved: boolean;
+  thePornDBKeySaved: boolean;
   record: SetupRecord;
   state: Pick<CatalogueState, "lastError"> | null;
   usage: KvUsage | null;
@@ -50,7 +53,7 @@ export interface AttentionRead {
 
 /** The facts in what was read. */
 export const attentionFacts = (read: AttentionRead): AttentionFacts => ({
-  key: keyState(read.keySaved, read.record),
+  keys: sourceKeys(read),
   lastError: read.state?.lastError ?? null,
   usage: read.usage,
   held: read.scan.held,
@@ -58,7 +61,7 @@ export const attentionFacts = (read: AttentionRead): AttentionFacts => ({
 });
 
 export interface AttentionReason {
-  key: "key-missing" | "key-rejected" | "sync-failed" | "storage-full" | "scan-held" | `work-overdue-${string}`;
+  key: "key-missing" | "key-rejected" | "theporndb-key-rejected" | "sync-failed" | "storage-full" | "scan-held" | `work-overdue-${string}`;
   /** What it is about, in a few words. */
   label: string;
   /** What is wrong and what to do, as sentences. */
@@ -70,9 +73,13 @@ export interface AttentionReason {
 export function attentionReasons(facts: AttentionFacts): AttentionReason[] {
   const reasons: AttentionReason[] = [];
   const { lastError, usage, held } = facts;
-  if (facts.key === "missing") reasons.push({ key: "key-missing", label: "StashDB API key", text: `Add your StashDB API key on ${KEY_PLACE}.`, tone: "warning" });
-  else if (facts.key === "rejected") reasons.push({ key: "key-rejected", label: "StashDB API key", text: `StashDB rejected the API key; check it on ${KEY_PLACE}.`, tone: "negative" });
-  else if (lastError) {
+  const { keys } = facts;
+  if (keys.stashdb === "missing" && keys.thePornDB === "missing") {
+    reasons.push({ key: "key-missing", label: "Catalogue source", text: `Add a StashDB API key on ${KEY_PLACE}, or a ThePornDB API token on ${THEPORNDB_KEY_PLACE}.`, tone: "warning" });
+  }
+  if (keys.stashdb === "rejected") reasons.push({ key: "key-rejected", label: "StashDB API key", text: `StashDB rejected the API key; check it on ${KEY_PLACE}.`, tone: "negative" });
+  if (keys.thePornDB === "rejected") reasons.push({ key: "theporndb-key-rejected", label: "ThePornDB API token", text: `ThePornDB rejected the API token; check it on ${THEPORNDB_KEY_PLACE}.`, tone: "negative" });
+  if (keys.stashdb === "ok" && lastError) {
     const why = lastError.message.replace(/\.+$/, "");
     reasons.push({ key: "sync-failed", label: "Last sync failed", text: `The last StashDB sync failed (${lastError.at}): ${why}. It is tried again within the hour.`, tone: "negative" });
   }
@@ -90,7 +97,7 @@ export function attentionReasons(facts: AttentionFacts): AttentionReason[] {
 }
 
 /** The reasons the set-up checklist's first step says itself. */
-const ownChecklist = (reason: AttentionReason) => reason.key === "key-missing" || reason.key === "key-rejected";
+const ownChecklist = (reason: AttentionReason) => reason.key === "key-missing" || reason.key === "key-rejected" || reason.key === "theporndb-key-rejected";
 
 /**
  * The reasons shown beside set-up progress, on the Status page and by Test: all of them once
@@ -100,7 +107,7 @@ export const besideChecklist = (reasons: AttentionReason[], finished: boolean) =
 
 /** The facts, read for the health route. The catalogue job's state is not read without a key. */
 export async function readAttentionFacts(host: Host, now = Date.now()): Promise<AttentionFacts> {
-  const keySaved = (await readApiKey(host)) !== null;
+  const [keySaved, thePornDBKeySaved] = await Promise.all([readApiKey(host).then((k) => k !== null), readThePornDBKey(host).then((k) => k !== null)]);
   const [state, usage, scan, record, work] = await Promise.all([keySaved ? readState(host) : null, kvUsage(host.kv), readScanState(host), readSetup(host.kv), readWorkFacts(host)]);
-  return attentionFacts({ keySaved, record, state, usage, scan, work, now });
+  return attentionFacts({ keySaved, thePornDBKeySaved, record, state, usage, scan, work, now });
 }

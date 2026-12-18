@@ -23,6 +23,32 @@ What each ticket built, the seams to reuse, decisions, and anything left for lat
   import step too (it holds the What to import tab entire).
 - **Left for later:** the Status page does not list the always-imported Studios or the window's
   progress (Background work's line does). No kind item field or manifest permission added.
+## #18 ThePornDB 14: set up for either Catalogue source (2026-12-19)
+
+- **Built:** `status/setup.ts`: step 1 "Connect a Catalogue source" (`sourceKeys`, `sourceConnected`,
+  `sourceInstruction`; `SetupFacts.thePornDBKeySaved`); `SetupRecord.thePornDB` (ThePornDB's last
+  answer, `noteKeyAnswer(host, accepted, now, "theporndb")`) and the event `studioImported`;
+  `finished` by either source's path. ThePornDB-only steps 2 and 3 are done at the first Studio
+  imported and are passed over as `next` while a later step is open. `theporndb/key.ts`
+  `thePornDBFor` notes every 401 / 2xx for step 1. `history.ts` `wantHistory` notes `studioImported`
+  for a Studio. Attention: `keys: SourceKeys` replaces `key`; reasons `key-missing` (no source at
+  all, label "Catalogue source"), `key-rejected` (StashDB), `theporndb-key-rejected`. Test reads
+  ThePornDB before the record; the rejection is said once. Wizard: `sourceTest` at
+  `SETUP_SOURCE_TEST` (`/ether/v1/setup/catalogue`, `{ok, detail, fields}`); `setupBuildAction` /
+  `buildTest` pass at once on a ThePornDB-only install. `availableAndSynced` takes ThePornDB's last
+  sync when StashDB has none. Manifest: step `stashdb` retitled, collects both keys, new test
+  route; intro, closing, import and build bodies name both sources. Test: `test/setup-either-source.test.ts`.
+- **Seams to reuse:** `sourceKeys(facts)` / `sourceConnected` for anything asking "is a Catalogue
+  source usable"; `noteSetup(host, "studioImported")` comes free with `wantHistory`.
+- **Decisions:** the wizard step keeps the key `stashdb` (Ether's `plugins_setup` is keyed by step:
+  a new key would hide installed add-ons' Scenes). Both keys: step 1 needs every saved key accepted
+  (both counted); a rejected one is named in `fields`. "First Studio imported" is a Studio's whole
+  history wanted (Favourite or automatic), not an on-demand keep. The Status page reads two more
+  small values (the token secret, `theporndb/sync`).
+- **Left for later:** #12 should add the JAV and movies switches to the wizard's import step
+  `fields` (the test keeps it equal to the What to import tab) and to step 2's ThePornDB wording;
+  with both keys the steps mean StashDB's (ThePornDB's widening, #14, adds nothing to set-up).
+  No kind item field or manifest permission added.
 
 ## #13 ThePornDB 09: Local files looked up on ThePornDB by pHash (2026-12-18)
 
