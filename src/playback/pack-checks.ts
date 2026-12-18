@@ -45,7 +45,7 @@
 import type { Host } from "../host.ts";
 import { sceneFacts } from "../matching/facts.ts";
 import type { StashDB, StashScene } from "../stashdb/client.ts";
-import { stashdbSource } from "../stashdb/source.ts";
+import { catalogueSources } from "../catalogue/sources.ts";
 import { readFeedState } from "./feed.ts";
 import { packFileIdOf } from "./pack-match-record.ts";
 import { writeReleases } from "./availability.ts";
@@ -226,7 +226,7 @@ export async function checkNextPackFile(host: Host, db: StashDB, now: number): P
     await done();
     return { progress: "Favourites' Packs: a Pack file waiting for its check was dropped or checked since.", available: 0 };
   }
-  const stash = await stashdbSource(db).scene(picked.s).catch(() => null);
+  const stash = await catalogueSources({ stashdb: db }).scene(picked.s).catch(() => null);
   if (!stash || stash.deleted) {
     await done();
     return { progress: "Favourites' Packs: a Scene waiting for its Pack file's check is gone from StashDB.", available: 0 };

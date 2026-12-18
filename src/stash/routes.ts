@@ -15,7 +15,7 @@ import { chosenVersion, rememberVersion, sourceOfLink } from "./versions.ts";
 import { BROWSE_PROBE_PATH, browseProbe } from "../status/browse-probe.ts";
 import { APP_SERVED, noteSetup } from "../status/setup.ts";
 import { blobRef, cachedImage, IMAGE_TIMEOUT_MS, LIBRARY_KEY, rememberImage, svgLogo } from "./images.ts";
-import { isLocalSceneId, isSceneId, isStashDbId } from "../catalogue/scene-id.ts";
+import { isLocalSceneId, isSceneId, isStashDbId, sourceOfId } from "../catalogue/scene-id.ts";
 import { localPicture, localResolution, placeholderPicture } from "../local/pictures.ts";
 import { localFrame } from "../local/frames.ts";
 
@@ -167,7 +167,12 @@ export async function stashRoute(host: Host, request: AdapterRequest, options: G
     const id = decodeURIComponent(scene[1]!);
     // A StashDB Scene or a Local Scene (`scene-id.ts`).
     if (!isSceneId(id)) return notFound("scene");
-    if (scene[2] === "screenshot") return isLocalSceneId(id) ? localScreenshot(host, id) : image(host, queryValue(request.query, "i"));
+    if (scene[2] === "screenshot") {
+      if (isLocalSceneId(id)) return localScreenshot(host, id);
+      // A ThePornDB Scene's poster, which Ether fetches from the kept item's art (`artLink`).
+      if (sourceOfId(id) === "theporndb") return { status: 200, body: "", art: { itemRef: `pk:${PLUGIN_ID}:scene:${id}`, role: "poster" } };
+      return image(host, queryValue(request.query, "i"));
+    }
     // `stream.m3u8?resolution=<token>` is one Release chosen in StashFlow's menu (plan §5.5): its
     // ticket names that Release's source (`r-<token>`, ether#661), which Ether passes to the
     // resolver and opens alone. Without a token, automatic.

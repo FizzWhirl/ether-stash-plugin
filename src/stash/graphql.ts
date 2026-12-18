@@ -19,7 +19,9 @@ import { PERFORMER_KIND } from "../catalogue/performers.ts";
 import { itemPerformer } from "./performer-catalogue.ts";
 import type { Host } from "../host.ts";
 import type { StashDB } from "../stashdb/client.ts";
-import { isLocalSceneId, isSceneId, isStashDbId } from "../catalogue/scene-id.ts";
+import { isLocalSceneId, isSceneId, isStashDbId, sourceOfId } from "../catalogue/scene-id.ts";
+import { askForFoundScenes } from "../theporndb/on-demand.ts";
+import { thePornDBPerformer, thePornDBStudio } from "./theporndb-directory.ts";
 import { editsDetails, localSceneUpdate, mayEditLocalScenes, OWNER_EDITS } from "../local/stashflow-edit.ts";
 import { withArguments } from "./arguments.ts";
 import { findPerformer, findPerformers, findStudio, findStudios, findTag, findTags, nameLookup, searchReader, stashdbOf, stats, studioLogos } from "./directory.ts";
@@ -404,6 +406,9 @@ async function answerData(host: Host, request: GraphQLRequest, options: GraphQLO
       case "FindScenes": {
         const filter = (vars.filter ?? {}) as FindFilter;
         const page = filter.page ?? 1;
+        // A search, or a ThePornDB Studio's or Performer's Scenes, asked of ThePornDB in the
+        // background: this answer is what is kept already (`theporndb/on-demand.ts`).
+        await askForFoundScenes(host, filter, (vars.scene_filter ?? {}) as Record<string, unknown>);
         // How the search box was read, so a poor search with words no rule understood can be
         // learned from (`src/words/`): asked about at once on page 1 (`inline.ts`), else later.
         let heard: { q: string; meant: Understood | null } | null = null;
@@ -478,12 +483,14 @@ async function answerData(host: Host, request: GraphQLRequest, options: GraphQLO
         return { data: { findPerformers: await findPerformers(host, db, (vars.filter ?? {}) as FindFilter, (vars.performer_filter ?? {}) as Record<string, unknown>, mine.performer, (await readFilters(host)).list) } };
       }
       case "FindPerformer":
+        if (sourceOfId(String(vars.id ?? "")) === "theporndb") return { data: { findPerformer: await thePornDBPerformer(host, String(vars.id), mine.performer.starred) } };
         return { data: { findPerformer: await findPerformer(host, await stashdbOf(host, options.stashdb), String(vars.id ?? ""), mine.performer) } };
       case "FindStudios": {
         const db = await stashdbOf(host, options.stashdb);
         return { data: { findStudios: await findStudios(host, db, (vars.filter ?? {}) as FindFilter, (vars.studio_filter ?? {}) as Record<string, unknown>, mine.studio) } };
       }
       case "FindStudio":
+        if (sourceOfId(String(vars.id ?? "")) === "theporndb") return { data: { findStudio: await thePornDBStudio(host, String(vars.id), mine.studio.starred) } };
         return { data: { findStudio: await findStudio(host, await stashdbOf(host, options.stashdb), String(vars.id ?? ""), mine.studio) } };
       // The marker editor's Tag picker asks the same question with fewer fields.
       case "FindTags":

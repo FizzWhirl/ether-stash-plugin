@@ -59,6 +59,8 @@ export interface TpdbScene {
   url: string | null;
   image: string | null;
   poster: string | null;
+  /** ThePornDB's landscape picture of it, at its sizes (`full`, `large`, …). */
+  background?: { full?: string | null; large?: string | null; medium?: string | null; small?: string | null } | null;
   created: string;
   last_updated: string;
   external_id: string | null;

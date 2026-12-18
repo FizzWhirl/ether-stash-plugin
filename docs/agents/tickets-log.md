@@ -3,6 +3,43 @@
 What each ticket built, the seams to reuse, decisions, and anything left for later
 (`docs/agents/implementer.md`). The log of the work before v1.0.0 is in the private history.
 
+## #7 ThePornDB 03: a ThePornDB-only install, filled on demand (2026-12-18)
+
+- **Built:** ThePornDB's adapter `thePornDBSource(tpdb, ids)` (`src/theporndb/source.ts`;
+  `sceneFromThePornDB` maps a `TpdbScene` to `StashScene`, the shared Performer as the Performer,
+  the site's name as `as`, the parent-or-network as the Studio's parent, the background / site
+  picture / poster as images), passing `catalogueSourceCases`. `src/catalogue/sources.ts`:
+  `catalogueSources({stashdb, theporndb, ids})` (`forId`, `scene(id)`, `list`) and
+  `installSources(host, given)` from the saved keys; every `stashdbSource(db)` call site but the
+  StashDB sync now goes through `catalogueSources({ stashdb: db })` (same behaviour: those jobs
+  still hold their StashDB-key gates). On demand: `src/theporndb/on-demand.ts` (`askThePornDB`,
+  `askForFoundScenes`, `thePornDBOnlyKey`, the task `thePornDBTask`, id `theporndb-on-demand`,
+  "Scenes from ThePornDB", level 1, in `TASKS` after the catalogue). Keeping:
+  `keepThePornDBScenes(host, scenes, now)` (`src/theporndb/keep.ts`) with `isCreatorSite` and the
+  ThePornDB names by id (`thePornDBNames`, KV `theporndb/names/<kind>/<2 hex>`). StashFlow:
+  `stash/theporndb-directory.ts` (FindStudio / FindPerformer of a `tpdb-` id), `nameLookup`
+  names `tpdb-` ids from kept Scenes, `artLink` + the screenshot route's `art` reply
+  (`Response.art`, passed through `plugin.ts` like `media`). Test: `test/theporndb-only.test.ts`.
+- **Seams to reuse:** `keepThePornDBScenes` for anything that keeps ThePornDB Scenes (Favourites
+  #8, automatic Studios #9, widening #10, JAV/movies #12); `isCreatorSite` for #9 to widen and put
+  behind its switch; `thePornDBOnlyKey` is the gate #14 replaces (both keys: fill gaps); asks are
+  `theporndb/ask/<kind>/<id | search hash>`; `kvIds` keeps a site's or Performer's ThePornDB number
+  (`theporndb/n/<sites|performers>/<uuid>`), looked up once by UUID; `installSources` for jobs that
+  should reach ThePornDB too.
+- **Decisions:** the Viewer never waits on ThePornDB (no inline fetch, even when the pace allows);
+  a Studio/Performer brings its newest 250; asked again after a day, forgotten after a week;
+  Scenes dated after today left out unless `showUpcoming` (no kept list for ThePornDB yet);
+  FindStudio/FindPerformer of a `tpdb-` id answer `{id, name}` only, `created_at`/`updated_at` a
+  fixed 2000-01-01.
+- **Left for later:** `TPDB_QUERY`'s list filters and order are unmeasured (check on a throwaway
+  Ether before #8 relies on the order); `stash_id_endpoint` IS_NULL/NOT_NULL at ThePornDB's endpoint
+  still answer as before (EQUALS/NOT_EQUALS work); no Performer photos or Studio logos for
+  ThePornDB rows; Performer/Studio Favourites and ratings still take StashDB ids only (#8);
+  `wouldAsk`/`notEditable` unchanged; Set up still asks for the StashDB key and Ether hides the
+  Scenes until it is done (#18); jobs gated on a StashDB key (Recheck, Prepared ahead's trending,
+  Pack matching, the feed) do nothing in a ThePornDB-only install; the Scene counts (`counts.ts`)
+  do not tally kept ThePornDB Scenes. No kind item field or manifest permission added.
+
 ## #6 ThePornDB 02: ThePornDB key and a paced ThePornDB client (2026-12-18)
 
 - **Built:** `src/theporndb/client.ts` (`createThePornDB`: REST, Bearer, `User-Agent` "Ether add-on

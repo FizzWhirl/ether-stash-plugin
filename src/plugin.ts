@@ -278,7 +278,7 @@ export type EtherAnswer = Omit<Response, "body"> & { body?: unknown };
 function forEther(path: string, adapter: AdapterKind, response: Response): EtherAnswer {
   if (!adapter && !PARSED_BY_ETHER.some((prefix) => path.startsWith(prefix))) return response;
   // A blob response has no body by now (withoutBodyWhenBlob ran first).
-  if (response.blob !== undefined || response.media !== undefined || typeof response.body !== "string") return response;
+  if (response.blob !== undefined || response.media !== undefined || response.art !== undefined || typeof response.body !== "string") return response;
   const first = response.body.trimStart()[0];
   if (first !== "{" && first !== "[") return response;
   try {
@@ -290,7 +290,7 @@ function forEther(path: string, adapter: AdapterKind, response: Response): Ether
 
 /** A blob response must not carry a body: Ether refuses `body: ""` with 502. */
 export function withoutBodyWhenBlob(response: Response): Response {
-  if (response.blob === undefined && response.media === undefined) return response;
+  if (response.blob === undefined && response.media === undefined && response.art === undefined) return response;
   const { body: _body, ...rest } = response;
   return rest as Response;
 }

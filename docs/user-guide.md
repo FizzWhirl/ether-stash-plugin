@@ -142,8 +142,16 @@ page: change it in either place.
 
 A **ThePornDB** card sits beside it on the **Integrations** page. A ThePornDB API token (from the
 API page of a free theporndb.net account) can be saved there; **Test connection**, and the add-on's
-**Test** button, say whether ThePornDB accepted it. The token is sent only to theporndb.net. Nothing
-is imported from ThePornDB yet.
+**Test** button, say whether ThePornDB accepted it. The token is sent only to theporndb.net.
+
+With a ThePornDB token and no StashDB key, ThePornDB is the Catalogue, filled as Viewers use it:
+a search in StashFlow, or a ThePornDB Studio or Performer opened there, has its Scenes fetched from
+ThePornDB in Background work and kept. The search answers at once with what is kept already, and
+shows the new Scenes when it is run again a little later (ThePornDB is asked no more than once
+every 3 seconds, and waits longer after it refuses requests). A Studio or Performer brings its
+newest 250 Scenes. Kept Scenes look and play like any other; their pictures come through Ether.
+Scenes of a creator's own page on a clip platform (a site named like `ManyVids: <creator>`) are
+not kept. With a StashDB key as well, nothing is fetched from ThePornDB yet.
 
 ### 2. Choose what to import (optional)
 

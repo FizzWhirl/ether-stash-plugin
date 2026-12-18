@@ -9,8 +9,12 @@ Ether it needs when that changes.
 
 - **A ThePornDB API token** can be saved on ThePornDB's new card on Ether's Integrations page,
   beside StashDB's key; Test connection there, and the add-on's Test button, say whether ThePornDB
-  accepted it. Nothing is imported from ThePornDB yet. New permissions: `api.theporndb.net`,
+  accepted it. New permissions: `api.theporndb.net`,
   `cdn.theporndb.net`, `thumb.theporndb.net` and the secret `theporndbApiKey`.
+- **A ThePornDB-only install:** with a ThePornDB token and no StashDB key, a search in StashFlow,
+  or a ThePornDB Studio or Performer opened there, fetches its Scenes from ThePornDB in Background
+  work and keeps them; they list, open and play like any other Scene, their pictures through Ether.
+  Creator sites (`ManyVids: <creator>`) are left out.
 - **Performers sorted by career length** are refused with a message, as Stash itself refuses that
   sort, rather than listed by career start. StashFlow does not offer it.
 
