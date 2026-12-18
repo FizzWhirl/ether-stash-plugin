@@ -55,6 +55,7 @@
 // `since` only when the walk finishes, so an interrupted walk is repeated rather than lost.
 
 import { StashDBError, type EditStream, type SceneFilter, type SceneScope, type StashDB, type StashEdit, type StashScene } from "./client.ts";
+import { stashdbSource } from "./source.ts";
 
 export type Stream = "scenes" | EditStream;
 
@@ -204,7 +205,13 @@ async function fetchPage(db: StashDB, cursor: WalkCursor, page: number, floor: n
   const changes = none();
   if (cursor.stream === "scenes") {
     const byDate = cursor.byDate && cursor.since === null && !cursor.filter;
-    const got = byDate ? await db.scenesByDate(page, cursor.pageSize, cursor.scope) : await db.scenesByUpdated(page, cursor.pageSize, cursor.filter, cursor.scope);
+    // A sync's changed Scenes are the Catalogue source's `changesSince`; a whole walk, by release
+    // date or by update, and an edit's re-fetch by Tag, Performer or Studio are StashDB's own.
+    const got = byDate
+      ? await db.scenesByDate(page, cursor.pageSize, cursor.scope)
+      : cursor.since !== null && !cursor.filter
+        ? await stashdbSource(db).changesSince(cursor.since, page, cursor.pageSize, cursor.scope)
+        : await db.scenesByUpdated(page, cursor.pageSize, cursor.filter, cursor.scope);
     changes.upserts = got.scenes.filter((s) => floor === null || isoMs(s.updated) >= floor);
     return { changes, stamps: got.scenes.map((s) => s.updated), total: got.count };
   }

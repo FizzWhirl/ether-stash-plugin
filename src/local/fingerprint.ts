@@ -17,7 +17,8 @@
 // slow relook of Local Scenes (ticket 16). Every file is fingerprinted from its first scan.
 
 import { sceneDuration } from "../catalogue/item.ts";
-import type { FingerprintQuery, StashDB, StashScene } from "../stashdb/client.ts";
+import type { CatalogueSource } from "../catalogue/source.ts";
+import type { FingerprintQuery, StashScene } from "../stashdb/client.ts";
 import { DURATION_AGREES } from "./identify.ts";
 
 /** The fingerprints Ether can give, each asked for every new or changed file. */
@@ -96,15 +97,16 @@ export interface FingerprintFile {
 }
 
 /**
- * Look files up on StashDB by their fingerprints, 40 a call (the client splits), and decide each.
- * A file with no usable fingerprint is not sent and answers null. Throws when StashDB fails.
+ * Look files up on the Catalogue source by their fingerprints (StashDB's client sends 40 a call),
+ * and decide each. A file with no usable fingerprint is not sent and answers null. Throws when the
+ * source fails.
  */
-export async function lookUpFingerprints(db: StashDB, files: FingerprintFile[]): Promise<FingerprintVerdict[]> {
+export async function lookUpFingerprints(source: CatalogueSource, files: FingerprintFile[]): Promise<FingerprintVerdict[]> {
   const verdicts: FingerprintVerdict[] = files.map(() => null);
   const asked = files.map((f) => fingerprintQuery(f.fingerprints));
   const sent = files.map((_, i) => i).filter((i) => asked[i]!.length > 0);
   if (sent.length === 0) return verdicts;
-  const answers = await db.scenesByFingerprints(sent.map((i) => asked[i]!));
+  const answers = await source.scenesByHashes(sent.map((i) => asked[i]!));
   sent.forEach((i, k) => {
     verdicts[i] = decideByFingerprint(answers[k] ?? [], asked[i]!, files[i]!.durationSec);
   });

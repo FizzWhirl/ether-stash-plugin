@@ -12,7 +12,7 @@ import { containerOf, localMenuLabel, type LocalSource } from "../local/sources.
 import { readJSON } from "../storage.ts";
 import type { Candidate } from "../playback/search.ts";
 import { cardStamp } from "../local/pictures.ts";
-import { isLocalSceneId } from "../catalogue/scene-id.ts";
+import { isLocalSceneId, sourceOfId } from "../catalogue/scene-id.ts";
 import { SVG_CLEANER_VERSION } from "./svg-clean.ts";
 import { ReleaseStore } from "../playback/store.ts";
 import { handOrder } from "../playback/resolve.ts";
@@ -159,7 +159,8 @@ export function toStashScene(item: Item, state: SceneState = NO_STATE, stream?: 
       {
         __typename: "VideoFile",
         id,
-        path: `stashdb:${id}`,
+        // The source the Scene is from, never StashDB for a ThePornDB Scene (`scene-id.ts`).
+        path: `${sourceOfId(id) === "theporndb" ? "theporndb" : "stashdb"}:${id}`,
         basename: item.title,
         size: 0,
         duration,
