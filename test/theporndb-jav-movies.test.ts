@@ -48,7 +48,7 @@ function install(settings: Record<string, unknown> = {}) {
   tpdb.performers = [hana];
   const w = thePornDBInstall(tpdb);
   const indexed: Candidate[] = [];
-  (w.h as unknown as { settings: unknown }).settings = { get: () => ({ hintProviders: false, ...settings }) };
+  (w.h as unknown as { settings: unknown }).settings = { get: () => ({ hintProviders: false, newReleaseDays: 0, ...settings }) };
   (w.h as unknown as { sources: unknown }).sources = { resolve: (q: { kind: string }) => ({ candidates: q.kind === "indexer_search" ? indexed : [] }) };
   return { ...w, indexed };
 }

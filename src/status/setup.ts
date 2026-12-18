@@ -2,9 +2,11 @@
 // order, when each counts as done, what each tells the Owner to do, and the verdict sentence.
 // Step 1 takes either Catalogue source, or both; steps 2 and 3 mean what that source does. With a
 // StashDB key (alone or beside ThePornDB) they are StashDB's whole-Catalogue build; with a ThePornDB
-// token alone there is no build: Studios are imported as the feed Matches their Releases or a
-// Viewer favourites them (`theporndb/automatic.ts`, `favourites.ts`), so both are done when the
-// first Studio is (`studioImported`, written by `wantHistory`). The
+// token alone the build is the days of new ThePornDB Scenes (`theporndb/widening.ts`, the last 7
+// unless the Owner set otherwise, rolling forward a day each day), beside which Studios are imported
+// as the feed Matches their Releases or a Viewer favourites them (`theporndb/automatic.ts`,
+// `favourites.ts`); a Studio imported does both steps too (`studioImported`, written by
+// `wantHistory`). The
 // Status page draws its checklist from it, the health route takes the key's state from it
 // (`attention.ts`), and the Test button's verdict is `setupVerdict` (`test-button.ts`); none works a step out itself.
 //
@@ -14,8 +16,8 @@
 // | Step | Done when | Written by |
 // |---|---|---|
 // | 1 Connect a Catalogue source | a key or token is saved, and no saved one was rejected at its source's last answer | the catalogue job, any ThePornDB request, Test |
-// | 2 Choose what to import | the first build has started; ThePornDB alone: the first Studio is imported | the build button, the catalogue job; `wantHistory` |
-// | 3 Build the Catalogue | a build has finished; ThePornDB alone: as step 2 | the catalogue job; `wantHistory` |
+// | 2 Choose what to import | the first build has started; ThePornDB alone: Build is pressed, or a new Scene or a Studio imported | the build button, the catalogue job; `wantHistory` |
+// | 3 Build the Catalogue | a build has finished; ThePornDB alone: the days of new Scenes kept their first, or a Studio imported | the catalogue job; the window's walk, `wantHistory` |
 // | 4 Set up sources in Ether | a search had an answer from an indexer (it also notes a search that had none) | every `indexer_search` |
 // | 5 Connect an app | an app's request was served | the Stash adapter's GraphQL route |
 // | 6 Play a Scene | a Viewer's app reported a play | the play and activity mutations |
@@ -23,13 +25,10 @@
 // Each is written once and never cleared, except the keys', each following the last answer its
 // source gave.
 //
-// While steps 2 and 3 wait on a ThePornDB-only install, they wait on what the later steps bring
-// (sources finding Releases, a Viewer's Favourite), so the next step shown is the first later one
-// not done; they are next only once those are.
-//
 // **Once finished, set-up stays finished.** The write that leaves all six done also records
 // `finished`: the three later events, and either a key StashDB's last answer accepted with both
-// build events, or a token ThePornDB's last answer accepted with a Studio imported (and neither
+// build events, or a token ThePornDB's last answer accepted with the first new Scene or a
+// Studio imported (and neither
 // source's last answer a rejection). From then on the checklist
 // is one line whatever happens to the key; a key removed or rejected is a Needs attention reason
 // (`attention.ts`), as a failed sync is. The record knows the key only by StashDB's answers, so a
@@ -53,7 +52,7 @@ export const SETUP_KEY = "setup/progress";
 export const APP_SERVED = "stashflowServed";
 
 /** The events written once, each with when it first happened (ms). */
-export type SetupEvent = "buildStarted" | "buildFinished" | "studioImported" | "indexerSearched" | "indexerAnswered" | typeof APP_SERVED | "scenePlayed";
+export type SetupEvent = "buildStarted" | "buildFinished" | "newScenesAsked" | "newScenesKept" | "studioImported" | "indexerSearched" | "indexerAnswered" | typeof APP_SERVED | "scenePlayed";
 
 export interface SetupRecord {
   v: 1;
@@ -63,7 +62,10 @@ export interface SetupRecord {
   thePornDB?: "accepted" | "rejected";
   buildStarted?: number;
   buildFinished?: number;
-  /** The first ThePornDB Studio imported (a Favourite or automatic): steps 2 and 3 with ThePornDB alone. */
+  /** ThePornDB alone: Build pressed for the days of new ThePornDB Scenes (step 2), and their first Scene kept (step 3). */
+  newScenesAsked?: number;
+  newScenesKept?: number;
+  /** The first ThePornDB Studio imported (a Favourite or automatic): steps 2 and 3 with ThePornDB alone too. */
   studioImported?: number;
   /** A search ran that no indexer answered: step 4 then says so, where before it is "not checked yet". */
   indexerSearched?: number;
@@ -82,7 +84,7 @@ function withFinished(record: SetupRecord, now: number): SetupRecord {
   if (record.finished !== undefined || LATER_EVENTS.some((e) => record[e] === undefined)) return record;
   if (record.key === "rejected" || record.thePornDB === "rejected") return record;
   const stashdb = record.key === "accepted" && record.buildStarted !== undefined && record.buildFinished !== undefined;
-  const thePornDB = record.thePornDB === "accepted" && record.studioImported !== undefined;
+  const thePornDB = record.thePornDB === "accepted" && (record.newScenesKept !== undefined || record.studioImported !== undefined);
   return stashdb || thePornDB ? { ...record, finished: now } : record;
 }
 
@@ -192,6 +194,8 @@ export interface SetupFacts {
   record: SetupRecord;
   /** The build under way, as "12,345 of 1,100,000 Scenes"; null when none is running. */
   building?: string | null;
+  /** ThePornDB alone: the days of new ThePornDB Scenes so far, as "3 of 7 days, 1,234 Scenes kept"; null while off. */
+  newScenes?: string | null;
 }
 
 /** `stashdb` is step 1, Connect a Catalogue source: the name is the wizard step's (`guided-setup.ts`). */
@@ -215,24 +219,31 @@ export interface SetupProgress {
   next: SetupStep | null;
   /** All six were done together at some time (`SetupRecord.finished`), or are now. */
   finished: boolean;
-  /** The build can be started or carried on: a StashDB key StashDB has not rejected, no build finished yet. */
+  /**
+   * The build can be started or carried on: a StashDB key StashDB has not rejected, no build
+   * finished yet; or, with a ThePornDB token alone that ThePornDB has not rejected, Build not pressed
+   * and no new Scene kept yet (on an install that never started StashDB's build).
+   */
   canBuild: boolean;
 }
 
 const HOURS = "A full build takes hours and carries on while this page is closed.";
-const FIRST_STUDIO = "Done when the first Studio is imported";
+const NEW_SCENES =
+  "Press Build the Catalogue: it imports every Scene ThePornDB dates on the last days set in Days of new ThePornDB Scenes (What to import, 7 unless you change it), the newest first, then each new day as it ends. Studios also come in as your sources find their Releases or Viewers make them Favourites.";
 
 /** The six steps as these facts leave them. */
 export function setupProgress(facts: SetupFacts): SetupProgress {
   const { record } = facts;
   const keys = sourceKeys(facts);
   // With a StashDB key the Catalogue is StashDB's build, as with no key at all; with a ThePornDB
-  // token alone, Studios are imported one by one.
+  // token alone, the days of new ThePornDB Scenes, and Studios one by one.
   const thePornDBOnly = facts.keySaved === false && facts.thePornDBKeySaved === true;
   const step = (number: number, stepKey: StepKey, title: string, done: boolean, instruction: string, waiting = "Not done yet"): SetupStep => ({ key: stepKey, number, title, done, instruction, waiting });
   // No search has been answered while this step is not done, so the last one was not either.
   const unanswered = record.indexerSearched !== undefined ? "No indexer answered the last search" : "Not checked yet";
   const imported = record.studioImported !== undefined;
+  const asked = record.newScenesAsked !== undefined;
+  const kept = record.newScenesKept !== undefined;
   const steps = [
     step(1, "stashdb", "Connect a Catalogue source", sourceConnected(keys), sourceInstruction(keys)),
     thePornDBOnly
@@ -240,9 +251,8 @@ export function setupProgress(facts: SetupFacts): SetupProgress {
           2,
           "import",
           "Choose what to import",
-          imported,
-          "With ThePornDB alone the add-on chooses the Studios: a Studio's whole history is imported once your sources have found Releases of 3 of its Scenes within 30 days, or when a Viewer makes it a Favourite. To widen it, add ThePornDB Studios to always import, or days of new ThePornDB Scenes, in the What to import tab of settings, which also says which Scenes are kept; creator sites are left out unless you include them there. This step is done when the first Studio is imported.",
-          `${FIRST_STUDIO}, as your sources find Releases or a Viewer favourites a Studio`,
+          asked || kept || imported,
+          "Optional. With ThePornDB alone the add-on chooses the Studios: a Studio's whole history is imported once your sources have found Releases of 3 of its Scenes within 30 days, or when a Viewer makes it a Favourite. To widen it, add ThePornDB Studios to always import, or days of new ThePornDB Scenes, in the What to import tab of settings, which also says which Scenes are kept; creator sites are left out unless you include them there. Then press Build the Catalogue.",
         )
       : step(
           2,
@@ -256,9 +266,9 @@ export function setupProgress(facts: SetupFacts): SetupProgress {
           3,
           "build",
           "Build the Catalogue",
-          imported,
-          "With ThePornDB alone nothing is built in one go: a Studio's whole history is imported once your sources have found Releases of 3 of its Scenes within 30 days, when a Viewer makes it a Favourite, or when you add it to ThePornDB Studios to always import. This step is done when the first Studio is imported.",
-          `${FIRST_STUDIO}, as your sources find Releases or a Viewer favourites a Studio`,
+          kept || imported,
+          asked ? `Importing new ThePornDB Scenes: ${facts.newScenes ?? "starting"} so far. This step is done when the first Scene is kept.` : NEW_SCENES,
+          asked ? "Done when the first new Scene is kept" : "Not done yet",
         )
       : step(
           3,
@@ -284,11 +294,9 @@ export function setupProgress(facts: SetupFacts): SetupProgress {
     ),
     step(6, "play", "Play a Scene", record.scenePlayed !== undefined, "Open a Scene in StashFlow and press Play."),
   ];
-  // With ThePornDB alone, steps 2 and 3 wait on what the later steps bring: those come first.
-  const waitsOnLater = (s: SetupStep) => thePornDBOnly && (s.key === "import" || s.key === "build");
-  const open = steps.filter((s) => !s.done);
-  const next = record.finished !== undefined ? null : (open.find((s) => !waitsOnLater(s)) ?? open[0] ?? null);
-  return { steps, next, finished: next === null, canBuild: facts.keySaved && keys.stashdb === "ok" && record.buildFinished === undefined };
+  const next = record.finished !== undefined ? null : (steps.find((s) => !s.done) ?? null);
+  const newScenesToPress = thePornDBOnly && keys.thePornDB === "ok" && !asked && !kept && record.buildStarted === undefined;
+  return { steps, next, finished: next === null, canBuild: (facts.keySaved && keys.stashdb === "ok" && record.buildFinished === undefined) || newScenesToPress };
 }
 
 /** What is true while nothing is counted and no sync has finished, and what to do next. */
@@ -305,11 +313,12 @@ export interface NothingYet {
 export function nothingYet(facts: SetupFacts): NothingYet {
   if (facts.building) return { fact: `Building the Catalogue: ${facts.building} so far, not synced yet.`, next: HOURS };
   if (!facts.keySaved && facts.thePornDBKeySaved) {
+    if (facts.record.newScenesKept !== undefined) return { fact: "New Scenes are being imported from ThePornDB, not synced yet.", next: "" };
     return facts.record.studioImported !== undefined
       ? { fact: "Studios are being imported from ThePornDB, not synced yet.", next: "" }
       : {
           fact: "Nothing is imported from ThePornDB yet.",
-          next: "A Studio's whole history is imported once your sources have found Releases of 3 of its Scenes within 30 days, when a Viewer makes it a Favourite, or when you add it to ThePornDB Studios to always import, in the What to import tab of settings.",
+          next: "Press Build the Catalogue on the Status page: it imports the Days of new ThePornDB Scenes (What to import, 7 unless you change it), the newest first. A Studio's whole history is imported too once your sources have found Releases of 3 of its Scenes within 30 days, or when a Viewer makes it a Favourite.",
         };
   }
   if (!facts.keySaved) return { fact: "Nothing is built yet.", next: sourceInstruction(sourceKeys(facts)) };

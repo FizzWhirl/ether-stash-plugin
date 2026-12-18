@@ -173,13 +173,17 @@ Scenes Available are as each hourly sync left them. Scenes of a creator's own pa
 Studio named like `ManyVids: <creator>`, or one under such a platform) are not kept, and such a
 page is never imported automatically, unless **ThePornDB's creator sites** is switched on under
 What to import.
-To widen it, two settings under What to import, empty and off by default:
-**ThePornDB Studios to always import** (type to search ThePornDB's Studios) has each Studio's whole
-history fetched as a Favourite's is, its own sites' too; **Days of new ThePornDB Scenes** keeps
-every Scene ThePornDB dates on each of the last that many days, up to yesterday, and rolls forward
-a day each day (Background work's "New Scenes from ThePornDB"; a day is about 150 requests, so a
-long window takes hours at first). The other What to import choices, creator sites included, still
-apply. Taking a Studio off the list, or lowering the days, keeps what they brought.
+Two settings under What to import widen it:
+**ThePornDB Studios to always import** (type to search ThePornDB's Studios, empty at first) has each
+Studio's whole history fetched as a Favourite's is, its own sites' too; **Days of new ThePornDB
+Scenes** keeps every Scene ThePornDB dates on each of the last that many days, up to yesterday, and
+rolls forward a day each day (Background work's "New Scenes from ThePornDB"). Left empty, it is 7
+with ThePornDB alone, so a new install has the last week to browse, and 0 (off) with StashDB; set 0
+to stop it. A day is about 3,900 Scenes before the other choices (about 500 once creator sites are
+left out) and 150 requests, so a long window takes hours at first and the Catalogue grows by every
+day it adds: Ether holds at most 2,000,000 items for the add-on. The other What to import choices,
+creator sites included, still apply. Taking a Studio off the list, or lowering the days, keeps what
+they brought.
 ThePornDB's JAV titles and its movies are kept only when **ThePornDB's JAV titles** and
 **ThePornDB's movies** are switched on under What to import (both off at first); then they come
 in the same ways. A JAV title's label is its Studio and its product code (`SAVR-242`) its code: a
@@ -258,18 +262,22 @@ everything.
 With ThePornDB alone the add-on chooses the Studios itself (those your sources keep finding
 Releases of, your Viewers' Favourites, and what a Viewer opens or searches for), and these choices
 say which of their Scenes are kept. To widen it, add **ThePornDB Studios to always import**, or a
-number of **Days of new ThePornDB Scenes** (see above). **ThePornDB's creator sites** is off: a creator's own page on a
+different number of **Days of new ThePornDB Scenes** (7 unless you change it; see above). **ThePornDB's creator sites** is off: a creator's own page on a
 clip platform is left out until you switch it on. These ThePornDB settings are together at the
 foot of the step; without a ThePornDB token they do nothing.
 
 ### 3. Build the Catalogue
 
-With ThePornDB alone there is nothing to build in one go: pressing **Build the Catalogue** says so
-and the step passes. A Studio's whole history is imported once your sources have found Releases of
-3 of its Scenes within 30 days, or when a Viewer makes it a Favourite, so carry on with the next
-steps.
+With ThePornDB alone, **Build the Catalogue** imports the Days of new ThePornDB Scenes at once: every
+Scene ThePornDB dates on the last 7 days up to yesterday (or as many as you set), the newest day
+first, so the first Scenes are browsable within a minute. The step passes once pressed and shows how
+far it has got ("New ThePornDB Scenes: 2 of 7 days, 812 Scenes kept"); the rest comes in Background
+work, and each new day is added once it ends. Beside it, a Studio's whole history is imported once
+your sources have found Releases of 3 of its Scenes within 30 days, or when a Viewer makes it a
+Favourite, so carry on with the next steps. Set the days to 0 and Build says there is nothing to
+import.
 
-With StashDB, press **Build the Catalogue**. The build starts within a few minutes, and the step finishes once
+With StashDB, press **Build the Catalogue**. The StashDB build starts within a few minutes, and the step finishes once
 it is running, showing how far it has got (for example "Building: 12,345 of 1,100,000 Scenes so
 far"); the Status page follows it from there. The newest Scenes come first,
 so you can browse within the first hour. A full build takes several hours and carries on when you
@@ -333,16 +341,17 @@ Kodi does not report plays: if you use only Kodi, skip this step once a Scene pl
 
 The add-on's **Status** page shows six of these steps as a checklist (all but Add your own files)
 until a Scene has played; there, Build the Catalogue is done when the first build finishes, and Set up
-sources when an indexer has answered a search. With ThePornDB alone, Choose what to import and
-Build the Catalogue are both done when the first Studio is imported (automatically, as a
-Favourite or from the always-import list); until then the checklist shows the later steps'
-instructions first, since those are what bring the first Studio in. Then it shows
+sources when an indexer has answered a search. With ThePornDB alone, Choose what to import is done
+when Build the Catalogue is pressed, and Build the Catalogue when the first new ThePornDB Scene is
+kept (both also when a Studio is imported, automatically, as a Favourite or from the always-import
+list); the Catalogue panel shows the Days of new ThePornDB Scenes so far ("3 of 7 days, 1,234
+Scenes kept"). Then it shows
 one line such as "Working: 4,321 Scenes Available, synced 12 minutes ago." Setup then stays
 finished: a key you later remove (leaving no Catalogue source), or one its source rejects, shows
 under **Needs attention** with its fix, naming StashDB or ThePornDB, not as a step again. While Needs attention holds anything, the line leaves out "Working" and
 ends "See Needs attention." While nothing is counted or synced yet, the line says so and what to
-do next instead: "Nothing is built yet. Press Build the Catalogue…", or with ThePornDB alone how
-Studios come in.
+do next instead: "Nothing is built yet. Press Build the Catalogue…", or with ThePornDB alone
+"Nothing is imported from ThePornDB yet. Press Build the Catalogue…".
 
 **Test**, in the add-on's settings, gives the same verdict in a sentence or two. It checks the
 StashDB key and the ThePornDB token (naming the one its source rejected), the Tags and Studios you left out, and the Hint providers. Then it says the one
@@ -395,7 +404,8 @@ before downloads all of StashDB once for that rewrite, to find the Scenes to rem
   (any Performer, when none is Required) was younger or older on its date; Performers without a
   birth date (on StashDB, or a birthday on ThePornDB) are not judged.
 - **ThePornDB's creator sites**, **ThePornDB's JAV titles**, **ThePornDB's movies** (all off),
-  **ThePornDB Studios to always import** and **Days of new ThePornDB Scenes** (0, off): see
+  **ThePornDB Studios to always import** and **Days of new ThePornDB Scenes** (empty: 7 with
+  ThePornDB alone, 0 with StashDB): see
   [Connect a Catalogue source](#1-connect-a-catalogue-source-required).
 
 Blank or 0 means no limit for every number here.
@@ -952,7 +962,8 @@ After that it shows:
   StashDB key), ThePornDB's sync once ThePornDB Scenes are kept, and, with a ThePornDB token, the
   ThePornDB Studios imported (how many automatically, for a Favourite and always), ThePornDB's
   Scenes (counted by its sync about once a day), the cooldown while ThePornDB has asked the add-on
-  to wait, and the Studios imported automatically by name. Scenes in Ether is Ether's own count of the add-on's Scenes, taken each time a sync finishes
+  to wait, the Days of new ThePornDB Scenes so far ("3 of 7 days, 1,234 Scenes kept"), and the
+  Studios imported automatically by name. Scenes in Ether is Ether's own count of the add-on's Scenes, taken each time a sync finishes
   (your Local Scenes are among them), so it matches the count Ether shows as of the last sync.
   **Sync now** asks for a sync, which Background work runs next (**Build the Catalogue** while
   nothing is built yet).
