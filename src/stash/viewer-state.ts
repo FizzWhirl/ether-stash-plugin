@@ -201,16 +201,17 @@ export class ViewerState {
   }
 
   /**
-   * Replace these Scenes' records, each group read and written once; an empty one is dropped. The
-   * add-on's records only: Ether is not told (a move of history, not a new play or rating).
+   * Change these Scenes' records, each as it is when its group is read, just before it is written
+   * (each group read and written once); an empty one is dropped. The add-on's records only: Ether is
+   * not told (a move of history, not a new play or rating).
    */
-  async replace(records: Map<string, Watched>): Promise<void> {
-    const byKey = new Map<string, [string, Watched][]>();
-    for (const [id, w] of records) byKey.set(watchKey(this.viewer, id), [...(byKey.get(watchKey(this.viewer, id)) ?? []), [id, w]]);
+  async amend(changes: Map<string, (w: Watched) => Watched>): Promise<void> {
+    const byKey = new Map<string, [string, (w: Watched) => Watched][]>();
+    for (const [id, change] of changes) byKey.set(watchKey(this.viewer, id), [...(byKey.get(watchKey(this.viewer, id)) ?? []), [id, change]]);
     for (const [key, entries] of byKey) {
       const group = await readJSON<Record<string, Watched>>(this.kv, key, {});
-      for (const [id, w] of entries) {
-        const next = { ...w };
+      for (const [id, change] of entries) {
+        const next = change({ ...(group[id] ?? {}) });
         for (const k of Object.keys(next) as (keyof Watched)[]) if (next[k] === undefined || next[k] === 0) delete next[k];
         if (Object.keys(next).length === 0) delete group[id];
         else group[id] = next;
