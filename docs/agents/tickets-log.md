@@ -247,3 +247,33 @@ is keyed by name alone (one source); `stash_id_endpoint` IS_NULL/NOT_NULL at The
 the Local-Scene facet do not tell ThePornDB Scenes apart yet; `wouldAsk` (`asked.ts`) and
 `notEditable` (`local/edit.ts`) treat only StashDB ids as Catalogue Scenes; personal mutations on a
 Performer, Studio or Tag take StashDB ids only. No kind item field or manifest permission added.
+
+## #14 ThePornDB 10: both keys, ThePornDB fills only what StashDB lacks (2026-12-19)
+
+- **Built:** `src/theporndb/gap-fill.ts`: `sameStudioAcrossSources` (name or alias plus the site's
+  host), `stashDbStudiosOf` (a ThePornDB Studio's StashDB twin, KV `theporndb/pair/studio/<uuid>`,
+  a week), `stashDbSceneMatches` (paired Studio, same date, a Performer in common; the title when
+  either lists none), `stashDbHolds(host, scenes, now)` (the Scenes and Studios StashDB holds; empty
+  without a StashDB key), `thePornDBStudioOf` (a StashDB Studio's ThePornDB twin), `stashDbBeside`.
+  `keepThePornDBScenes` leaves out what StashDB holds and answers `Kept.notAutomatic`. The gate
+  `thePornDBOnlyKey` is gone: on demand, the walks, the sync's wanted read, the feed and #10's
+  widening run on the ThePornDB token alone. The feed asks StashDB then ThePornDB (`QueuedRelease.notOnStashDB`), and
+  counts no paired Studio toward automatic import. A StashDB Studio Favourite wants a walk
+  (`history.ts`, key `…/studio/stashdb-<uuid>`) whose one step wants its ThePornDB twin's walk for
+  `stashdb:<id>`. Settings pickers search both (`scope-options.ts`, hints name the sources), with
+  kept ThePornDB names (`keptThePornDBNamesHolding`) while paced. Test: `test/theporndb-both-keys.test.ts`.
+- **Seams to reuse:** #15 Tags and #16 Performers: `sameStudioAcrossSources` is the Studio rule;
+  `stashDbSceneMatches` / `stashDbHolds` say which ThePornDB Scenes StashDB holds (a Scene both
+  hold is #16's "Scene both sources hold"). #17 Merge: `stashDbHolds` on the held ThePornDB Scenes
+  names those to Merge, and `stashDbStudiosOf` the Studio pairs; the keep no longer rewrites a held
+  Scene StashDB now holds (it is left as it is for the Merge).
+- **Decisions:** a StashDB failure throws from the keep (keeping risks a Scene twice); every
+  step that keeps comes back in 5 minutes when StashDB was unreachable and fails, naming the
+  reason, when the failure lasts (`stashDbRefused`); a ThePornDB Studio with no address pairs on
+  the name alone with every StashDB Studio of the name, only to leave Scenes out (never to walk a
+  twin), and is never imported automatically with both keys (`notAutomatic`, the Owner's call); a StashDB Studio's twin is looked up once while wanted.
+  StashDB's Scenes are paged by `studioScenesFrom` (new optional on the StashDB client and the
+  source seam). After review: #10's widening and #12's JAV titles and movies (the
+  feed's product-code lookup after StashDB, the walks' and sync's lists) opened too.
+- **Manifest/settings:** the two pickers' placeholders say "Search Tags" / "Search Studios"; the
+  optional `StashStudioRef.url` (ThePornDB only, not on any item). No kind item field or permission added.

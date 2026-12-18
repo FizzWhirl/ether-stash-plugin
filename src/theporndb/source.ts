@@ -119,6 +119,7 @@ function studioOf(site: TpdbSite | null): StashScene["studio"] {
     name: site.name,
     parent: above ? { id: thePornDbId(above.uuid), name: above.name } : null,
     ...(network ? { network: { id: thePornDbId(network.uuid), name: network.name } } : {}),
+    ...(http(site.url) ? { url: site.url } : {}),
   };
 }
 

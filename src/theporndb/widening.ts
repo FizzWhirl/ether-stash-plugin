@@ -14,8 +14,8 @@
 //   while the Owner keeps them (`jav-movies.ts`; a day walked before one was switched on is not
 //   walked again); new Scenes of a day already walked come through
 //   `/changes` only when they are held, so a late addition to a day walked is not seen.
-// - **Only while ThePornDB is the install's one Catalogue source** (`thePornDBOnlyKey`), as the
-//   other ThePornDB imports; with both keys, #14.
+// - **With a StashDB key too,** only the Scenes StashDB holds no Match for are kept
+//   (`gap-fill.ts`, through the keep), as the other ThePornDB imports.
 // - **The picker asks ThePornDB at once** (`getNow`): the pool's next turn is taken, so the
 //   background work after it waits a gap longer.
 
@@ -28,10 +28,10 @@ import { QUEUE } from "../work/chooser.ts";
 import { QUEUE_PERIOD_MS, stopped, type Task, type TaskStep } from "../work/task.ts";
 import { PER_PAGE, REQUEST_GAP_MS, ThePornDBError, type TpdbSite } from "./client.ts";
 import { unwantHistory, wantHistory } from "./history.ts";
+import { stashDbRefused } from "./gap-fill.ts";
 import { keepThePornDBScenes } from "./keep.ts";
 import { THEPORNDB_KEY_PLACE, readThePornDBKey, thePornDBFor } from "./key.ts";
 import { listsKept, type ThePornDBList } from "./jav-movies.ts";
-import { thePornDBOnlyKey } from "./on-demand.ts";
 import { sceneFromThePornDB } from "./source.ts";
 
 /** The What to import setting listing ThePornDB Studios whose whole history is imported. */
@@ -146,7 +146,7 @@ async function daysToWalk(host: Host, now: number): Promise<{ due: string[]; day
 
 /** One step: the next page of the newest day not walked yet, its Scenes kept. */
 export async function windowStep(host: Host, now: number): Promise<TaskStep> {
-  const token = await thePornDBOnlyKey(host);
+  const token = await readThePornDBKey(host);
   const { due, days, state } = await daysToWalk(host, now);
   if (!token || due.length === 0) return { done: true, progress: "No new releases to import from ThePornDB." };
   const day = state.day && due.includes(state.day) ? state.day : due[0]!;
@@ -167,7 +167,15 @@ export async function windowStep(host: Host, now: number): Promise<TaskStep> {
     }
     throw caught;
   }
-  const kept = await keepThePornDBScenes(host, got.items.map(sceneFromThePornDB), now);
+  let kept;
+  try {
+    kept = await keepThePornDBScenes(host, got.items.map(sceneFromThePornDB), now);
+  } catch (caught) {
+    // StashDB could not say which of them it holds: nothing kept, asked again later.
+    const later = stashDbRefused(caught, `Importing ThePornDB's releases of ${day}`);
+    if (later) return later;
+    throw caught;
+  }
   const next: Window = { v: 1, walked: state.walked.filter((d) => days.includes(d)), kept: (day === state.day ? state.kept : 0) + kept.written.length };
   const listEnded = !got.more || got.items.length < PER_PAGE;
   const nextList = listEnded ? lists[lists.indexOf(list) + 1] : list;
@@ -182,7 +190,7 @@ export async function windowStep(host: Host, now: number): Promise<TaskStep> {
 }
 
 async function windowWanted(host: Host, now: number): Promise<boolean> {
-  if (!(await thePornDBOnlyKey(host))) return false;
+  if (!(await readThePornDBKey(host))) return false;
   return (await daysToWalk(host, now)).due.length > 0;
 }
 

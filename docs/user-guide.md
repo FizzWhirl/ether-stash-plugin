@@ -165,7 +165,7 @@ the same way, its new Scenes then come with the hourly sync, and the Status page
 panel lists the Studios imported so. Scenes of a creator's own page on a clip platform (a
 Studio named like `ManyVids: <creator>`, or one under such a platform) are not kept, and such a
 page is never imported automatically, unless **ThePornDB's creator sites** is switched on under
-What to import. With a StashDB key as well, nothing is fetched from ThePornDB yet.
+What to import.
 To widen it, two settings under What to import, empty and off by default:
 **ThePornDB Studios to always import** (type to search ThePornDB's Studios) has each Studio's whole
 history fetched as a Favourite's is, its own sites' too; **Days of new ThePornDB releases** keeps
@@ -179,6 +179,17 @@ in the same ways. A JAV title's label is its Studio and its product code (`SAVR-
 Release in the feed named by that code is Matched to it, as Play finds Releases by it. A movie is
 one long Scene, not linked to the Scenes inside it. Rules can tell them apart by **Scene type**
 (JAV or Movie; a Scene has none).
+
+With a StashDB key as well, StashDB is the record and ThePornDB fills only what it lacks. All of
+the above still happens, but a ThePornDB Scene is kept only when StashDB has no Scene of the same
+Studio on the same day with a Performer in common (with no Performers listed, the same title),
+so no Scene shows twice: a search, a Favourite's history and the recent-release feed all leave
+out what StashDB holds. A Studio is the same on both when its name and its web site agree (its
+name alone when ThePornDB has no web site for it); favouriting either one brings the other's
+missing Scenes too. The feed asks StashDB first, and ThePornDB only for a Release StashDB has no
+Scene for; a Studio StashDB holds, or one ThePornDB has no web site for, is never imported
+automatically from ThePornDB. Studios to always import and Days of new ThePornDB releases keep
+only what StashDB lacks too.
 
 Kept ThePornDB Scenes are synced every hour: those ThePornDB changed are fetched again (and a
 Performer ThePornDB renamed is renamed on them), and a Favourite ThePornDB Studio's or Performer's
@@ -317,8 +328,10 @@ before downloads all of StashDB once for that rewrite, to find the Scenes to rem
   its date comes (UTC); on, it is listed at once. A Scene you have a file of is always listed.
   Turning it off keeps back Scenes from the next sync on; one already listed stays until StashDB
   next changes it.
-- **Leave out these Tags** and **Leave out these Studios**: type to search StashDB and pick each
-  as a chip (Virtual Reality is about 4% of Scenes, JAV about 2%). A parent Studio takes its
+- **Leave out these Tags** and **Leave out these Studios**: type to search StashDB and ThePornDB
+  (whichever has a key) and pick each as a chip; each choice says which of them has it, and a name
+  both have is one choice that leaves out both. While ThePornDB asks the add-on to wait, the
+  ThePornDB names already in the Catalogue are offered instead (Virtual Reality is about 4% of Scenes, JAV about 2%). A parent Studio takes its
   sub-studios with it. **Test** names any StashDB no longer has.
 - **Shortest length (minutes)**: when StashDB knows a Scene's length.
 - **Youngest age** and **Oldest age**: a Scene is left out if a Performer of a Required gender

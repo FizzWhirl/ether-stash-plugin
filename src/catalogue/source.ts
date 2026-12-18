@@ -57,4 +57,6 @@ export interface CatalogueSource {
   studiosByWord?(text: string): Promise<WordStudio[]>;
   /** These Studios' Scenes dated from two days before `date` on, oldest first, at most `perPage`. */
   studioScenesNear?(date: string, studioIds: string[], perPage: number): Promise<StashScene[]>;
+  /** One page of these Studios' Scenes dated `date` or later, oldest first; pages start at 1. */
+  studioScenesFrom?(date: string, studioIds: string[], page: number, perPage: number): Promise<ScenePage>;
 }
