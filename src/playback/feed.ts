@@ -303,7 +303,7 @@ export async function feedStep(host: Host, now = Date.now(), clock: () => number
         if (scene) {
           // A ThePornDB Scene is in the Catalogue only once kept; one left out (What to import, a
           // creator site, a Scene StashDB holds) stores nothing and counts toward no automatic Studio.
-          if (source.name === "theporndb") kept = await keepThePornDBScenes(host, [scene], now);
+          if (source.name === "theporndb") kept = await keepThePornDBScenes(host, [scene], now, { newScenes: true });
           break;
         }
         if (source.name === "stashdb") queued.notOnStashDB = true;

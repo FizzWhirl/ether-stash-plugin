@@ -3,7 +3,7 @@
     {
       "id": "scope",
       "title": "What to import",
-      "description": "Which Scenes the Catalogue keeps, from either source. With StashDB, leave everything as it is to import all of it; changing these after the first build checks every StashDB Scene again. A ThePornDB Scene is checked when it is kept, so one kept before a change stays. Scenes left out are never stored. Ages come from StashDB's birth dates. For each gender: Required means a Scene needs at least one such Performer, Left out means it has none.",
+      "description": "Which Scenes the Catalogue keeps, from either source. With StashDB, leave everything as it is to import all of it; changing these after the first build checks every StashDB Scene again. A ThePornDB Scene is checked when it is kept, so one kept before a change stays. Scenes left out are never stored. Ages come from the Performers' birth dates on StashDB or ThePornDB. For each gender: Required means a Scene needs at least one such Performer, Left out means it has none.",
       "fields": [
         {
           "key": "genderFemale",
@@ -274,14 +274,14 @@
           "key": "prewarmPerDay",
           "kind": "number",
           "label": "New Scenes prepared a day",
-          "description": "New StashDB Scenes of Favourite Performers and Studios are Prepared ahead as each sync brings them: looked for before anyone plays them, so Play starts at once. Each takes 6 to 20 indexer searches.",
+          "description": "New Scenes of Favourite Performers and Studios, StashDB's or ThePornDB's, are Prepared ahead as each sync brings them: looked for before anyone plays them, so Play starts at once. Each takes 6 to 20 indexer searches.",
           "default": 40
         },
         {
           "key": "packFavourites",
           "kind": "bool",
           "label": "Read Favourites' Packs ahead of Play",
-          "description": "A Pack is a Release that holds many Scenes in one torrent or Usenet post, such as everything a Studio released. Reading the file lists of your StashDB Favourites' Packs ahead lets Play find the file at once. Off: only when a Scene is played.",
+          "description": "A Pack is a Release that holds many Scenes in one torrent or Usenet post, such as everything a Studio released. Reading the file lists of your Favourites' Packs ahead (StashDB's and ThePornDB's) lets Play find the file at once. Off: only when a Scene is played.",
           "default": true
         },
         {

@@ -256,7 +256,8 @@ async function advance(host: Host, tpdb: ThePornDB, source: CatalogueSource, run
     const number = await lists.numberOf(of.kind === "studio" ? "sites" : "performers", of.id);
     const filter = number === null ? null : of.kind === "studio" ? TPDB_QUERY.site(number) : TPDB_QUERY.performer(number);
     const got = filter === null ? { scenes: [] } : await lists.scenes({ ...filter, ...TPDB_QUERY.newestReleased }, 1, PER_PAGE, of.list);
-    const kept = await keepThePornDBScenes(host, got.scenes, now);
+    // The newest page: a Favourite's new Scene is Prepared ahead.
+    const kept = await keepThePornDBScenes(host, got.scenes, now, { newScenes: true });
     return { ...run, wanted: left, refreshed: run.refreshed + kept.written.length };
   }
   const kept = await listsKept(host);

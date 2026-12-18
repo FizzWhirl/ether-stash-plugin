@@ -167,7 +167,7 @@ export async function windowStep(host: Host, now: number): Promise<TaskStep> {
   }
   let kept;
   try {
-    kept = await keepThePornDBScenes(host, got.items.map(sceneFromThePornDB), now);
+    kept = await keepThePornDBScenes(host, got.items.map(sceneFromThePornDB), now, { newScenes: true });
   } catch (caught) {
     // StashDB could not say which of them it holds: nothing kept, asked again later.
     const later = refused(caught, `Importing ThePornDB's releases of ${day}`);

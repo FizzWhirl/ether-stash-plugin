@@ -16,6 +16,13 @@
 //   adapter filters Scenes by name (`stash/scenes.ts`); StashDB answers its own ids' names, and
 //   ThePornDB's are remembered here as their Scenes are kept (`thePornDBNames`), so a Viewer's list
 //   never waits on ThePornDB.
+// - **New Scenes of Favourites are Prepared ahead** when the fetch says it finds new Scenes
+//   (`newScenes`: the sync's reads of wanted histories, the days of new ThePornDB Scenes, the
+//   recent-release feed; never a history walk): a Scene ThePornDB added within
+//   `NEW_SCENE_WITHIN_MS` is new, and is queued as a StashDB Favourite's new Scene is
+//   (`queueForPrewarm`: released lately, not Available, a Favourite's Studio or Performer).
+//   Background work steps one task at a time, so this and the catalogue sync never write the
+//   queue at once.
 
 import { SCENE_TYPE_FIELD, sceneToItem } from "../catalogue/item.ts";
 import { KIND } from "../catalogue/kind.ts";
@@ -26,6 +33,7 @@ import type { Host, KindItemInput } from "../host.ts";
 import { withLocalFile } from "../local/file-marks.ts";
 import { LocalFileStore } from "../local/store.ts";
 import { ReleaseStore } from "../playback/store.ts";
+import { PREWARM_PER_SYNC, queueForPrewarm } from "../playback/prewarm-queue.ts";
 import type { StashScene } from "../stashdb/client.ts";
 import { readJSON } from "../storage.ts";
 import { keptKind, LIST_OF_TYPE, listsKept, type ThePornDBList } from "./jav-movies.ts";
@@ -149,6 +157,12 @@ export async function holdsThePornDBScenes(host: Host): Promise<boolean> {
   }
 }
 
+/**
+ * A ThePornDB Scene added within this long counts as new (`newScenes`): the sync reads a wanted
+ * history's newest page every hour or so, and the days of new Scenes are walked once each is over.
+ */
+export const NEW_SCENE_WITHIN_MS = 2 * 24 * 60 * 60 * 1000;
+
 /** What a keep wrote and left out. */
 export interface Kept {
   written: KindItemInput[];
@@ -162,9 +176,10 @@ export interface Kept {
 /**
  * Keeps these ThePornDB Scenes as Scene items, leaving out what the Catalogue does not hold.
  * `localFiles`: Scenes a Local file was just found to be (`local/scene-with-file.ts`), kept as a
- * Scene with a Local file even before its record is read back.
+ * Scene with a Local file even before its record is read back. `newScenes`: the fetch finds new
+ * Scenes, so a Favourite's new one is Prepared ahead (`NEW_SCENE_WITHIN_MS`).
  */
-export async function keepThePornDBScenes(host: Host, given: StashScene[], nowMs: number, options: { localFiles?: string[] } = {}): Promise<Kept> {
+export async function keepThePornDBScenes(host: Host, given: StashScene[], nowMs: number, options: { localFiles?: string[]; newScenes?: boolean } = {}): Promise<Kept> {
   const kinds = host.kinds;
   if (!kinds) throw new Error("kinds service missing: the manifest must declare the scene kind");
   // A Scene Merged into StashDB's is never written again, with a StashDB key or without (`merge.ts`).
@@ -192,11 +207,13 @@ export async function keepThePornDBScenes(host: Host, given: StashScene[], nowMs
   const twins = beside && wanted.length + held.size > 0 ? await stashDbPerformersOf(host, beside, [...wanted, ...asked.filter((s) => held.has(s.id))], held, nowMs) : new Map();
   if (wanted.length === 0) return { written: [], leftOut: given.length, creatorSites, notAutomatic: stashdb.notAutomatic };
   const available = await new ReleaseStore(host).availability(wanted.map((s) => s.id));
-  const items = wanted.map((each) => {
-    const s = withStashDbPerformers(each, twins);
-    return local.has(s.id) ? withLocalFile(sceneToItem(s, true, filters)) : sceneToItem(s, available.has(s.id), filters);
-  });
+  const written = wanted.map((each) => withStashDbPerformers(each, twins));
+  const items = written.map((s) => (local.has(s.id) ? withLocalFile(sceneToItem(s, true, filters)) : sceneToItem(s, available.has(s.id), filters)));
   await kinds.upsert(KIND, items);
+  if (options.newScenes) {
+    const isNew = (s: StashScene) => nowMs - Date.parse(s.created) <= NEW_SCENE_WITHIN_MS;
+    await queueForPrewarm(host.kv, written.map((scene, i) => ({ scene, item: items[i]!, isNew: isNew(scene) })), PREWARM_PER_SYNC, nowMs);
+  }
   await Promise.resolve(host.kv.put(HELD_KEY, "1")).catch(() => undefined);
   await rememberNames(host, wanted);
   // Hidden Performers named by these Scenes are shown again (`performer-presence.ts`).

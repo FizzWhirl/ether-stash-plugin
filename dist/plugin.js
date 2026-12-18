@@ -5639,6 +5639,479 @@
     }
   });
 
+  // src/theporndb/performer-pair-store.ts
+  async function readKey(kv, key, fits) {
+    const raw = await kv.get(key);
+    try {
+      const parsed = raw ? JSON.parse(raw) : null;
+      return parsed !== null && fits(parsed) ? parsed : null;
+    } catch {
+      return null;
+    }
+  }
+  async function readPair(kv, tpdbId) {
+    const pair = (await readPairs(kv, pairsKey(tpdbId)))[lower(tpdbId)];
+    return pair?.v === 1 && typeof pair.at === "number" ? pair : null;
+  }
+  async function writePair(kv, tpdbId, stashdb, now) {
+    const key = pairsKey(tpdbId);
+    const pairs = await readPairs(kv, key);
+    pairs[lower(tpdbId)] = { v: 1, at: now, stashdb };
+    await kv.put(key, JSON.stringify(pairs));
+    if (stashdb) await ensureTwin(kv, stashdb.id, tpdbId);
+  }
+  async function ensureTwin(kv, stashId, id) {
+    const key = twinsKey(stashId);
+    const t = await readTwins(kv, key);
+    const ids = t.twins[lower(stashId)] ?? [];
+    if (ids.includes(lower(id))) return;
+    t.twins[lower(stashId)] = [...ids, lower(id)];
+    await kv.put(key, JSON.stringify(t));
+  }
+  async function survivorOf(kv, stashId) {
+    let id = lower(stashId);
+    for (let hop = 0; hop < 8; hop++) {
+      const next = (await readTwins(kv, twinsKey(id))).merged[id];
+      if (!next) break;
+      id = next;
+    }
+    return id;
+  }
+  async function idsOfStashDbPerformer(kv, stashId) {
+    const alive = await survivorOf(kv, stashId);
+    return [.../* @__PURE__ */ new Set([lower(stashId), alive, ...(await readTwins(kv, twinsKey(alive))).twins[alive] ?? []])];
+  }
+  async function anyPairings(kv) {
+    try {
+      return (await kv.list(TWINS_PREFIX)).length > 0;
+    } catch {
+      return false;
+    }
+  }
+  async function pairedStashDbPerformersIn(kv, bucket) {
+    const t = await readTwins(kv, TWINS_PREFIX + bucket);
+    return Object.entries(t.twins).filter(([, ids]) => ids.some((id) => sourceOfId(id) === "theporndb")).map(([id]) => id);
+  }
+  async function repointPairs(kv, from, to, now) {
+    const fromKey = twinsKey(from);
+    const ids = (await readTwins(kv, fromKey)).twins[lower(from)] ?? [];
+    for (const id of ids) {
+      if (sourceOfId(id) === "theporndb") await writePair(kv, id, to, now);
+      else await ensureTwin(kv, to.id, id);
+    }
+    await ensureTwin(kv, to.id, from);
+    const t = await readTwins(kv, fromKey);
+    delete t.twins[lower(from)];
+    t.merged[lower(from)] = lower(to.id);
+    await kv.put(fromKey, JSON.stringify(t));
+  }
+  async function performerTwins(kv, ids) {
+    const out = new Set(ids);
+    for (const id of ids) {
+      try {
+        const stash = sourceOfId(id) === "theporndb" ? (await readPair(kv, id))?.stashdb?.id : sourceOfId(id) === "stashdb" ? id : void 0;
+        if (stash) for (const twin of await idsOfStashDbPerformer(kv, stash)) out.add(twin);
+      } catch {
+      }
+    }
+    return [...out];
+  }
+  async function stashDbPerformerOf(kv, tpdbId) {
+    return (await readPair(kv, tpdbId))?.stashdb?.id ?? null;
+  }
+  async function asPairedPerformers(kv, ids) {
+    const out = /* @__PURE__ */ new Map();
+    for (const id of ids) if (sourceOfId(id) === "theporndb") {
+      const stash = await stashDbPerformerOf(kv, id);
+      if (stash) out.set(id, stash);
+    }
+    return out;
+  }
+  var PAIRS_PREFIX, TWINS_PREFIX, PAIR_BUCKETS, lower, pairsKey, twinsKey, readPairs, readTwins;
+  var init_performer_pair_store = __esm({
+    "src/theporndb/performer-pair-store.ts"() {
+      "use strict";
+      init_scene_id();
+      init_store();
+      PAIRS_PREFIX = "theporndb/pair/performer/";
+      TWINS_PREFIX = "theporndb/pair/stashdb-performer/";
+      PAIR_BUCKETS = Array.from({ length: 256 }, (_, i) => i.toString(16).padStart(2, "0"));
+      lower = (id) => id.toLowerCase();
+      pairsKey = (tpdbId) => PAIRS_PREFIX + fnvBucket(lower(tpdbId));
+      twinsKey = (stashId) => TWINS_PREFIX + fnvBucket(lower(stashId));
+      readPairs = async (kv, key) => await readKey(kv, key, (v) => typeof v === "object" && v !== null && !Array.isArray(v)) ?? {};
+      readTwins = async (kv, key) => await readKey(kv, key, (v) => v?.v === 1 && typeof v.twins === "object" && typeof v.merged === "object") ?? { v: 1, twins: {}, merged: {} };
+    }
+  });
+
+  // src/stash/viewer-state.ts
+  function merged(w, e) {
+    const own = stateOf2(w);
+    if (!e) return own;
+    const ownAt = w?.playedAt ?? 0;
+    const at = Math.max(ownAt, e.lastPlayedAt ?? 0);
+    return {
+      ...own,
+      play_count: Math.max(own.play_count, e.playCount),
+      last_played_at: at > 0 ? new Date(at).toISOString() : null,
+      rating100: own.rating100 ?? (e.rating && e.rating > 0 ? Math.round(e.rating * 10) : null)
+    };
+  }
+  function stateOf2(w) {
+    return {
+      rating100: w?.rating ?? null,
+      o_counter: w?.o ?? 0,
+      play_count: w?.plays ?? 0,
+      play_duration: w?.duration ?? 0,
+      resume_time: w?.resume ?? null,
+      last_played_at: w?.playedAt ? new Date(w.playedAt).toISOString() : null
+    };
+  }
+  async function readJSON2(kv, key, empty2) {
+    const raw = await kv.get(key);
+    if (!raw) return empty2;
+    try {
+      const parsed = JSON.parse(raw);
+      return parsed && typeof parsed === "object" ? parsed : empty2;
+    } catch {
+      return empty2;
+    }
+  }
+  function etherStateOf(host) {
+    const k = host.kinds;
+    if (!k?.state || !k.played || !k.rate) return void 0;
+    return {
+      state: async (ids) => await k.state.call(k, KIND, ids) ?? [],
+      played: async (id) => void await k.played.call(k, KIND, id),
+      rate: async (id, rating) => void await k.rate.call(k, KIND, id, rating)
+    };
+  }
+  async function allFavourites(kv) {
+    const out = { performer: /* @__PURE__ */ new Set(), studio: /* @__PURE__ */ new Set() };
+    for (const key of await kv.list("favourites/")) {
+      const f = await readJSON2(kv, key, {});
+      for (const kind of ["performer", "studio"]) {
+        const ids = f[kind];
+        if (Array.isArray(ids)) {
+          for (const id of ids) if (typeof id === "string") out[kind].add(id);
+        }
+      }
+    }
+    const paired2 = await asPairedPerformers(kv, [...out.performer]).catch(() => /* @__PURE__ */ new Map());
+    out.performer = new Set([...out.performer].map((id) => paired2.get(id) ?? id));
+    return out;
+  }
+  function foldPaired(p, paired2) {
+    const performer = [...new Set(p.favourites.performer.map((id) => paired2.get(id) ?? id))];
+    const rated = {};
+    for (const [id, rating] of Object.entries(p.ratings.performer)) if (!paired2.has(id)) rated[id] = rating;
+    for (const [id, rating] of Object.entries(p.ratings.performer)) {
+      const to = paired2.get(id);
+      if (to && rated[to] === void 0) rated[to] = rating;
+    }
+    return { favourites: { ...p.favourites, performer }, ratings: { ...p.ratings, performer: rated } };
+  }
+  function viewerOf(headers) {
+    if (!headers) return null;
+    for (const [k, v] of Object.entries(headers)) {
+      if (k.toLowerCase() !== "x-ether-viewer") continue;
+      const value = (Array.isArray(v) ? v[0] : v)?.trim();
+      return value && /^[0-9]{1,20}$/.test(value) ? value : null;
+    }
+    return null;
+  }
+  var MAX_PRESETS, MAX_PRESET_BYTES, MAX_PRESET_NAME, PresetRefused, watchKey, favouritesKey, presetsKey, HEX, ViewerState;
+  var init_viewer_state = __esm({
+    "src/stash/viewer-state.ts"() {
+      "use strict";
+      init_item();
+      init_kind();
+      init_scene_id();
+      init_store2();
+      init_performer_pair_store();
+      MAX_PRESETS = 200;
+      MAX_PRESET_BYTES = 8 * 1024;
+      MAX_PRESET_NAME = 100;
+      PresetRefused = class extends Error {
+      };
+      watchKey = (viewer, sceneId) => {
+        const hex = sceneId.toLowerCase().replace(LOCAL_SCENE_PREFIX, "").replace(THEPORNDB_PREFIX, "").replace(/[^0-9a-f]/g, "");
+        return `watch/${viewer}/${hex[0] ?? "0"}`;
+      };
+      favouritesKey = (viewer) => `favourites/${viewer}`;
+      presetsKey = (viewer) => `presets/${viewer}`;
+      HEX = "0123456789abcdef";
+      ViewerState = class {
+        constructor(kv, viewer, ether) {
+          this.kv = kv;
+          this.viewer = viewer;
+          this.ether = ether;
+        }
+        /** The state of each of these Scenes, reading each group once, with Ether's plays and ratings. */
+        async scenes(ids) {
+          const keys = [...new Set(ids.map((id) => watchKey(this.viewer, id)))];
+          const groups = await Promise.all(keys.map((k) => readJSON2(this.kv, k, {})));
+          const all = Object.assign({}, ...groups);
+          const shared = /* @__PURE__ */ new Map();
+          if (this.ether && ids.length > 0) {
+            for (let i = 0; i < ids.length; i += 500) {
+              const got = await this.ether.state(ids.slice(i, i + 500)).catch(() => []);
+              for (const st of got) shared.set(st.id, st);
+            }
+          }
+          return new Map(ids.map((id) => [id, merged(all[id], shared.get(id))]));
+        }
+        /** Change one Scene's record and save it; returns the new record. A play or rating is Ether's too. */
+        async update(sceneId, change) {
+          const key = watchKey(this.viewer, sceneId);
+          const group = await readJSON2(this.kv, key, {});
+          const before = { ...group[sceneId] ?? {} };
+          const next = change({ ...group[sceneId] ?? {} });
+          for (const k of Object.keys(next)) if (next[k] === void 0 || next[k] === 0) delete next[k];
+          if (Object.keys(next).length === 0) delete group[sceneId];
+          else group[sceneId] = next;
+          if (Object.keys(group).length === 0) await this.kv.delete(key);
+          else await putMakingRoom(this.kv, key, JSON.stringify(group));
+          if (this.ether) {
+            if ((next.plays ?? 0) > (before.plays ?? 0)) await this.ether.played(sceneId).catch(() => void 0);
+            if ((next.rating ?? 0) !== (before.rating ?? 0)) await this.ether.rate(sceneId, (next.rating ?? 0) / 10).catch(() => void 0);
+          }
+          return next;
+        }
+        /** These Scenes' records (the add-on's own, not Ether's), reading each group once. */
+        async records(ids) {
+          const keys = [...new Set(ids.map((id) => watchKey(this.viewer, id)))];
+          const all = Object.assign({}, ...await Promise.all(keys.map((k) => readJSON2(this.kv, k, {}))));
+          return Object.fromEntries(ids.flatMap((id) => all[id] ? [[id, all[id]]] : []));
+        }
+        /**
+         * Change these Scenes' records, each as it is when its group is read, just before it is written
+         * (each group read and written once); an empty one is dropped. The add-on's records only: Ether is
+         * not told (a move of history, not a new play or rating).
+         */
+        async amend(changes) {
+          const byKey = /* @__PURE__ */ new Map();
+          for (const [id, change] of changes) byKey.set(watchKey(this.viewer, id), [...byKey.get(watchKey(this.viewer, id)) ?? [], [id, change]]);
+          for (const [key, entries2] of byKey) {
+            const group = await readJSON2(this.kv, key, {});
+            for (const [id, change] of entries2) {
+              const next = change({ ...group[id] ?? {} });
+              for (const k of Object.keys(next)) if (next[k] === void 0 || next[k] === 0) delete next[k];
+              if (Object.keys(next).length === 0) delete group[id];
+              else group[id] = next;
+            }
+            if (Object.keys(group).length === 0) await this.kv.delete(key);
+            else await putMakingRoom(this.kv, key, JSON.stringify(group));
+          }
+        }
+        /** Every Scene this Viewer has a record for (all 16 groups). */
+        async all() {
+          const groups = await Promise.all([...HEX].map((h) => readJSON2(this.kv, `watch/${this.viewer}/${h}`, {})));
+          return Object.assign({}, ...groups);
+        }
+        /**
+         * The Viewer's Favourites and ratings, a paired ThePornDB Performer read as their StashDB one
+         * (`asPairedPerformers`; StashDB's own rating wins). Nothing is written here: a read that wrote
+         * could overwrite a star given meanwhile. The fold is kept by the Viewer's next star or rating
+         * (`setFavourite`, `setRating`), never by a job. `strict` (a write): a pairing that cannot be read
+         * fails it, rather than leave a ThePornDB id to fold back after an unstar.
+         */
+        async personal(strict = false) {
+          const f = await readJSON2(this.kv, favouritesKey(this.viewer), {});
+          const read8 = {
+            favourites: { performer: f.performer ?? [], studio: f.studio ?? [], tag: f.tag ?? [] },
+            ratings: { performer: f.ratings?.performer ?? {}, studio: f.ratings?.studio ?? {} }
+          };
+          const asking = asPairedPerformers(this.kv, [...read8.favourites.performer, ...Object.keys(read8.ratings.performer)]);
+          const paired2 = strict ? await asking : await asking.catch(() => /* @__PURE__ */ new Map());
+          return paired2.size === 0 ? read8 : foldPaired(read8, paired2);
+        }
+        async savePersonal(p) {
+          await putMakingRoom(this.kv, favouritesKey(this.viewer), JSON.stringify({ ...p.favourites, ratings: p.ratings }));
+        }
+        async favourites() {
+          return (await this.personal()).favourites;
+        }
+        async ratings() {
+          return (await this.personal()).ratings;
+        }
+        /** Star or unstar one item: a parent Studio alone, never its sub-studios with it (#151). A paired ThePornDB Performer is their StashDB one. */
+        async setFavourite(kind, given, on) {
+          const id = kind === "performer" ? await this.meant(given) : given;
+          const p = await this.personal(true);
+          const list = new Set(p.favourites[kind]);
+          if (on) list.add(id);
+          else list.delete(id);
+          p.favourites[kind] = [...list];
+          await this.savePersonal(p);
+        }
+        /** Rate a Performer or Studio 1–100; undefined clears it. */
+        async setRating(kind, given, rating) {
+          const id = kind === "performer" ? await this.meant(given) : given;
+          const p = await this.personal(true);
+          if (rating === void 0) delete p.ratings[kind][id];
+          else p.ratings[kind][id] = rating;
+          await this.savePersonal(p);
+        }
+        /** The Performer a Viewer means by an id: a paired ThePornDB Performer is their StashDB one. Throws when the pairing cannot be read. */
+        async meant(id) {
+          return (await asPairedPerformers(this.kv, [id])).get(id) ?? id;
+        }
+        async presets() {
+          const list = await readJSON2(this.kv, presetsKey(this.viewer), []);
+          return Array.isArray(list) ? list : [];
+        }
+        /** Save a new preset, or replace the one with the same id; returns what was stored. `PresetRefused` for one too large, or one past the 200th. */
+        async savePreset(input) {
+          const list = await this.presets();
+          const id = input.id && list.some((p) => p.id === input.id) ? input.id : String(list.reduce((max, p) => Math.max(max, Number(p.id) || 0), 0) + 1);
+          const preset = { id, mode: input.mode, name: input.name, find_filter: input.find_filter ?? null, object_filter: input.object_filter ?? null, ui_options: input.ui_options ?? null };
+          if ([...preset.name].length > MAX_PRESET_NAME) throw new PresetRefused(`A saved filter's name can be at most ${MAX_PRESET_NAME} characters.`);
+          if (utf8Length(JSON.stringify(preset)) > MAX_PRESET_BYTES) {
+            throw new PresetRefused(`This saved filter is too large to keep (over ${MAX_PRESET_BYTES / 1024} KB). Save it with fewer conditions.`);
+          }
+          const rest = list.filter((p) => p.id !== id);
+          if (rest.length >= MAX_PRESETS) throw new PresetRefused(`At most ${MAX_PRESETS} saved filters can be kept. Delete one to save another.`);
+          await putMakingRoom(this.kv, presetsKey(this.viewer), JSON.stringify([...rest, preset]));
+          return preset;
+        }
+        async deletePreset(id) {
+          const list = await this.presets();
+          const rest = list.filter((p) => p.id !== id);
+          if (rest.length === list.length) return false;
+          await putMakingRoom(this.kv, presetsKey(this.viewer), JSON.stringify(rest));
+          return true;
+        }
+      };
+    }
+  });
+
+  // src/playback/prewarm-queue.ts
+  async function prewarmPerDay(host) {
+    let raw;
+    try {
+      raw = (await host.settings?.get())?.[PREWARM_DAY_SETTING];
+    } catch {
+      raw = void 0;
+    }
+    const value = typeof raw === "number" ? raw : typeof raw === "string" && raw.trim() !== "" ? Number(raw) : NaN;
+    return Number.isFinite(value) && value >= 0 ? Math.floor(value) : PREWARM_PER_DAY;
+  }
+  function dayIsFull(state, now, limit = PREWARM_PER_DAY) {
+    return limit > 0 && state.today?.day === utcDay(now) && state.today.started >= limit;
+  }
+  async function readJSON3(kv, key) {
+    try {
+      const raw = await kv.get(key);
+      return raw ? JSON.parse(raw) : null;
+    } catch {
+      return null;
+    }
+  }
+  async function readQueue(kv) {
+    const q = await readJSON3(kv, QUEUE_KEY);
+    return q?.version === 1 && Array.isArray(q.ids) ? q : { version: 1, ids: [] };
+  }
+  function emptyPrewarmState() {
+    return { version: 1, done: [], prewarmed: 0, nothing: 0, skipped: 0 };
+  }
+  async function readPrewarmState(kv) {
+    const s = await readJSON3(kv, STATE_KEY);
+    return s?.version === 1 && Array.isArray(s.done) ? s : emptyPrewarmState();
+  }
+  async function readQueued(kv, id) {
+    const q = await readJSON3(kv, ITEM_PREFIX + id);
+    return q && q.item?.id === id ? q : null;
+  }
+  function waiting(queue, state) {
+    const done = new Set(state.done);
+    return queue.ids.filter((id) => !done.has(id));
+  }
+  function dueRetries(state, now) {
+    return (state.retries ?? []).filter((r) => r.dueAt <= now).sort((a, b) => a.dueAt - b.dueAt);
+  }
+  function releasedLately(released, now) {
+    if (released === void 0) return false;
+    const at = released * 1e3;
+    return at <= now + RELEASE_DATE_SLACK_MS && now - at <= PREWARM_RELEASED_WITHIN_MS;
+  }
+  function fromFavourites(scene, favourites) {
+    if (scene.studio && favourites.studio.has(scene.studio.id)) return true;
+    return scene.performers.some(({ performer }) => favourites.performer.has(performer.id));
+  }
+  async function queueItemsForPrewarm(kv, items, now, room = PREWARM_PER_GROUP_PAGE) {
+    try {
+      const candidates = items.filter((i) => i.fields?.availability !== "yes");
+      if (candidates.length === 0) return 0;
+      const [queue, state] = await Promise.all([readQueue(kv), readPrewarmState(kv)]);
+      const skip = /* @__PURE__ */ new Set([...queue.ids, ...state.done, ...(state.retries ?? []).map((r) => r.id)]);
+      const fresh3 = candidates.filter((i) => !skip.has(i.id)).slice(0, room);
+      if (fresh3.length === 0) return 0;
+      if (queue.ids.length + fresh3.length > PREWARM_QUEUE_MAX) return 0;
+      for (const item of fresh3) await kv.put(ITEM_PREFIX + item.id, JSON.stringify({ queuedAt: now, item }));
+      await kv.put(QUEUE_KEY, JSON.stringify({ version: 1, ids: [...queue.ids, ...fresh3.map((i) => i.id)] }));
+      return fresh3.length;
+    } catch {
+      return 0;
+    }
+  }
+  async function queueForPrewarm(kv, written, room, now, savedFilters) {
+    try {
+      const candidates = room > 0 ? written.filter((w) => w.isNew && w.item.fields?.availability !== "yes" && releasedLately(w.item.released, now)) : [];
+      const queue = await readQueue(kv);
+      const queued = new Set(queue.ids);
+      const recent = written.some((w) => releasedLately(w.item.released, now));
+      const state = recent ? await readPrewarmState(kv) : emptyPrewarmState();
+      const retrying = new Set((state.retries ?? []).map((r) => r.id));
+      for (const w of written) {
+        if ((queued.has(w.item.id) || retrying.has(w.item.id)) && await kv.get(ITEM_PREFIX + w.item.id) !== null) {
+          await kv.put(ITEM_PREFIX + w.item.id, JSON.stringify({ queuedAt: now, item: w.item }));
+        }
+      }
+      if (candidates.length === 0) return 0;
+      const done = new Set(state.done);
+      const open = candidates.filter((w) => !queued.has(w.item.id) && !done.has(w.item.id));
+      if (open.length === 0) return 0;
+      const favourites = await allFavourites(kv);
+      const fresh3 = open.filter((w) => fromFavourites(w.scene, favourites)).slice(0, room);
+      const rest = open.filter((w) => !fresh3.includes(w));
+      if (savedFilters && fresh3.length < room && rest.length > 0) {
+        const listed2 = await savedFilters(rest).catch(() => /* @__PURE__ */ new Set());
+        fresh3.push(...rest.filter((w) => listed2.has(w.item.id)).slice(0, room - fresh3.length));
+      }
+      if (fresh3.length === 0) return 0;
+      for (const w of fresh3) await kv.put(ITEM_PREFIX + w.item.id, JSON.stringify({ queuedAt: now, item: w.item }));
+      const ids = [...queue.ids.filter((id) => !done.has(id)), ...fresh3.map((w) => w.item.id)];
+      const dropped = ids.length > PREWARM_QUEUE_MAX ? ids.splice(0, ids.length - PREWARM_QUEUE_MAX) : [];
+      for (const id of dropped) await kv.delete(ITEM_PREFIX + id);
+      await kv.put(QUEUE_KEY, JSON.stringify({ version: 1, ids }));
+      return fresh3.length - dropped.filter((id) => fresh3.some((w) => w.item.id === id)).length;
+    } catch {
+      return 0;
+    }
+  }
+  var PREWARM_RELEASED_WITHIN_MS, RELEASE_DATE_SLACK_MS, PREWARM_PER_SYNC, PREWARM_QUEUE_MAX, PREWARM_PER_DAY, utcDay, PREWARM_DAY_SETTING, PREWARM_RETRY_AFTER_MS, PREWARM_RETRIES_MAX, PREWARM_DONE_MAX, QUEUE_KEY, STATE_KEY, ITEM_PREFIX, PREWARM_PER_GROUP_PAGE;
+  var init_prewarm_queue = __esm({
+    "src/playback/prewarm-queue.ts"() {
+      "use strict";
+      init_viewer_state();
+      PREWARM_RELEASED_WITHIN_MS = 90 * 24 * 60 * 60 * 1e3;
+      RELEASE_DATE_SLACK_MS = 24 * 60 * 60 * 1e3;
+      PREWARM_PER_SYNC = 30;
+      PREWARM_QUEUE_MAX = 200;
+      PREWARM_PER_DAY = 40;
+      utcDay = (now) => new Date(now).toISOString().slice(0, 10);
+      PREWARM_DAY_SETTING = "prewarmPerDay";
+      PREWARM_RETRY_AFTER_MS = [12, 24, 72].map((h) => h * 60 * 60 * 1e3);
+      PREWARM_RETRIES_MAX = 200;
+      PREWARM_DONE_MAX = 2 * PREWARM_QUEUE_MAX;
+      QUEUE_KEY = "prewarm/queue";
+      STATE_KEY = "prewarm/state";
+      ITEM_PREFIX = "prewarm/items/";
+      PREWARM_PER_GROUP_PAGE = 10;
+    }
+  });
+
   // src/theporndb/jav-movies.ts
   async function listsKept(host) {
     let s = {};
@@ -5937,111 +6410,6 @@
     }
   });
 
-  // src/theporndb/performer-pair-store.ts
-  async function readKey(kv, key, fits) {
-    const raw = await kv.get(key);
-    try {
-      const parsed = raw ? JSON.parse(raw) : null;
-      return parsed !== null && fits(parsed) ? parsed : null;
-    } catch {
-      return null;
-    }
-  }
-  async function readPair(kv, tpdbId) {
-    const pair = (await readPairs(kv, pairsKey(tpdbId)))[lower(tpdbId)];
-    return pair?.v === 1 && typeof pair.at === "number" ? pair : null;
-  }
-  async function writePair(kv, tpdbId, stashdb, now) {
-    const key = pairsKey(tpdbId);
-    const pairs = await readPairs(kv, key);
-    pairs[lower(tpdbId)] = { v: 1, at: now, stashdb };
-    await kv.put(key, JSON.stringify(pairs));
-    if (stashdb) await ensureTwin(kv, stashdb.id, tpdbId);
-  }
-  async function ensureTwin(kv, stashId, id) {
-    const key = twinsKey(stashId);
-    const t = await readTwins(kv, key);
-    const ids = t.twins[lower(stashId)] ?? [];
-    if (ids.includes(lower(id))) return;
-    t.twins[lower(stashId)] = [...ids, lower(id)];
-    await kv.put(key, JSON.stringify(t));
-  }
-  async function survivorOf(kv, stashId) {
-    let id = lower(stashId);
-    for (let hop = 0; hop < 8; hop++) {
-      const next = (await readTwins(kv, twinsKey(id))).merged[id];
-      if (!next) break;
-      id = next;
-    }
-    return id;
-  }
-  async function idsOfStashDbPerformer(kv, stashId) {
-    const alive = await survivorOf(kv, stashId);
-    return [.../* @__PURE__ */ new Set([lower(stashId), alive, ...(await readTwins(kv, twinsKey(alive))).twins[alive] ?? []])];
-  }
-  async function anyPairings(kv) {
-    try {
-      return (await kv.list(TWINS_PREFIX)).length > 0;
-    } catch {
-      return false;
-    }
-  }
-  async function pairedStashDbPerformersIn(kv, bucket) {
-    const t = await readTwins(kv, TWINS_PREFIX + bucket);
-    return Object.entries(t.twins).filter(([, ids]) => ids.some((id) => sourceOfId(id) === "theporndb")).map(([id]) => id);
-  }
-  async function repointPairs(kv, from, to, now) {
-    const fromKey = twinsKey(from);
-    const ids = (await readTwins(kv, fromKey)).twins[lower(from)] ?? [];
-    for (const id of ids) {
-      if (sourceOfId(id) === "theporndb") await writePair(kv, id, to, now);
-      else await ensureTwin(kv, to.id, id);
-    }
-    await ensureTwin(kv, to.id, from);
-    const t = await readTwins(kv, fromKey);
-    delete t.twins[lower(from)];
-    t.merged[lower(from)] = lower(to.id);
-    await kv.put(fromKey, JSON.stringify(t));
-  }
-  async function performerTwins(kv, ids) {
-    const out = new Set(ids);
-    for (const id of ids) {
-      try {
-        const stash = sourceOfId(id) === "theporndb" ? (await readPair(kv, id))?.stashdb?.id : sourceOfId(id) === "stashdb" ? id : void 0;
-        if (stash) for (const twin of await idsOfStashDbPerformer(kv, stash)) out.add(twin);
-      } catch {
-      }
-    }
-    return [...out];
-  }
-  async function stashDbPerformerOf(kv, tpdbId) {
-    return (await readPair(kv, tpdbId))?.stashdb?.id ?? null;
-  }
-  async function asPairedPerformers(kv, ids) {
-    const out = /* @__PURE__ */ new Map();
-    for (const id of ids) if (sourceOfId(id) === "theporndb") {
-      const stash = await stashDbPerformerOf(kv, id);
-      if (stash) out.set(id, stash);
-    }
-    return out;
-  }
-  var PAIRS_PREFIX, TWINS_PREFIX, PAIR_BUCKETS, lower, pairsKey, twinsKey, readPairs, readTwins;
-  var init_performer_pair_store = __esm({
-    "src/theporndb/performer-pair-store.ts"() {
-      "use strict";
-      init_scene_id();
-      init_store();
-      PAIRS_PREFIX = "theporndb/pair/performer/";
-      TWINS_PREFIX = "theporndb/pair/stashdb-performer/";
-      PAIR_BUCKETS = Array.from({ length: 256 }, (_, i) => i.toString(16).padStart(2, "0"));
-      lower = (id) => id.toLowerCase();
-      pairsKey = (tpdbId) => PAIRS_PREFIX + fnvBucket(lower(tpdbId));
-      twinsKey = (stashId) => TWINS_PREFIX + fnvBucket(lower(stashId));
-      readPairs = async (kv, key) => await readKey(kv, key, (v) => typeof v === "object" && v !== null && !Array.isArray(v)) ?? {};
-      readTwins = async (kv, key) => await readKey(kv, key, (v) => v?.v === 1 && typeof v.twins === "object" && typeof v.merged === "object") ?? { v: 1, twins: {}, merged: {} };
-    }
-  });
-
   // src/theporndb/performer-pairs.ts
   function linkOf(url) {
     const text2 = url.trim();
@@ -6334,11 +6702,13 @@
     const twins2 = beside && wanted2.length + held2.size > 0 ? await stashDbPerformersOf(host, beside, [...wanted2, ...asked2.filter((s) => held2.has(s.id))], held2, nowMs) : /* @__PURE__ */ new Map();
     if (wanted2.length === 0) return { written: [], leftOut: given.length, creatorSites, notAutomatic: stashdb.notAutomatic };
     const available = await new ReleaseStore(host).availability(wanted2.map((s) => s.id));
-    const items = wanted2.map((each) => {
-      const s = withStashDbPerformers(each, twins2);
-      return local2.has(s.id) ? withLocalFile(sceneToItem(s, true, filters)) : sceneToItem(s, available.has(s.id), filters);
-    });
+    const written = wanted2.map((each) => withStashDbPerformers(each, twins2));
+    const items = written.map((s) => local2.has(s.id) ? withLocalFile(sceneToItem(s, true, filters)) : sceneToItem(s, available.has(s.id), filters));
     await kinds.upsert(KIND, items);
+    if (options.newScenes) {
+      const isNew = (s) => nowMs - Date.parse(s.created) <= NEW_SCENE_WITHIN_MS;
+      await queueForPrewarm(host.kv, written.map((scene, i) => ({ scene, item: items[i], isNew: isNew(scene) })), PREWARM_PER_SYNC, nowMs);
+    }
     await Promise.resolve(host.kv.put(HELD_KEY, "1")).catch(() => void 0);
     await rememberNames(host, wanted2);
     await noteScenePerformers(host, items).catch(() => void 0);
@@ -6368,7 +6738,7 @@
     const type = (await keptThePornDBItem(host, id.toLowerCase()).catch(() => null))?.fields?.[SCENE_TYPE_FIELD];
     return typeof type === "string" && type in LIST_OF_TYPE ? LIST_OF_TYPE[type] : "scenes";
   }
-  var CREATOR_SITES_SETTING, above, PLATFORMS_KEY, PLATFORM_SITES, MAX_PLATFORMS, MAX_WATCHED, fitsPlatforms, readPlatformState, HELD_KEY;
+  var CREATOR_SITES_SETTING, above, PLATFORMS_KEY, PLATFORM_SITES, MAX_PLATFORMS, MAX_WATCHED, fitsPlatforms, readPlatformState, HELD_KEY, NEW_SCENE_WITHIN_MS;
   var init_keep = __esm({
     "src/theporndb/keep.ts"() {
       "use strict";
@@ -6380,6 +6750,7 @@
       init_file_marks();
       init_store();
       init_store2();
+      init_prewarm_queue();
       init_storage();
       init_jav_movies();
       init_gap_fill();
@@ -6396,6 +6767,7 @@
       fitsPlatforms = (v) => v?.v === 1 && typeof v.platforms === "object" && typeof v.named === "object";
       readPlatformState = async (host) => await readJSON(host.kv, PLATFORMS_KEY, fitsPlatforms) ?? { v: 1, platforms: {}, named: {} };
       HELD_KEY = "theporndb/held";
+      NEW_SCENE_WITHIN_MS = 2 * 24 * 60 * 60 * 1e3;
     }
   });
 
@@ -6453,6 +6825,11 @@
     const stashdb = links.map((l) => STASHDB_PERFORMER.exec(l)?.[1]?.toLowerCase()).find((id) => id !== void 0) ?? null;
     return { birthday: day?.[1] ?? null, links, stashdb };
   }
+  function birthDateOf(extras) {
+    const day = /^(\d{4})-\d{2}-\d{2}(?:$|[T ])/.exec(extras?.birthday?.trim() ?? "");
+    if (!day || Number(day[1]) < 1900) return null;
+    return extras?.birthday_type ? day[1] : day[0].slice(0, 10);
+  }
   function sceneFromThePornDB(s) {
     const sceneType = sceneTypeOf(s.type);
     const seen = /* @__PURE__ */ new Set();
@@ -6474,6 +6851,7 @@
           deleted: false,
           merged_into_id: null,
           aliases: shared.aliases ?? [],
+          birth_date: birthDateOf(shared.extras),
           ...http(image2) ? { images: [{ url: image2 }] } : {},
           ...known(performerIdentity(shared.extras))
         }
@@ -9932,15 +10310,15 @@ Answer with the JSON object only.` }
 
   // src/catalogue/state-key.ts
   async function catalogueHoldsStashDbScenes(kv) {
-    const state = await readJSON(kv, STATE_KEY, (v) => v?.version === 1);
+    const state = await readJSON(kv, STATE_KEY2, (v) => v?.version === 1);
     return !!state && ((state.scenesSince ?? null) !== null || (state.run ?? null) !== null);
   }
-  var STATE_KEY;
+  var STATE_KEY2;
   var init_state_key = __esm({
     "src/catalogue/state-key.ts"() {
       "use strict";
       init_storage();
-      STATE_KEY = "catalogue/state";
+      STATE_KEY2 = "catalogue/state";
     }
   });
 
@@ -10353,7 +10731,7 @@ Answer with the JSON object only.` }
           scene = await sceneOfQueued(source, queued, now, hint ? Infinity : MAX_AGE_DAYS, ids);
           if (!scene && source.name === "theporndb" && javTitles) scene = await javTitleOfRelease(javTitles, queued);
           if (scene) {
-            if (source.name === "theporndb") kept2 = await keepThePornDBScenes(host, [scene], now);
+            if (source.name === "theporndb") kept2 = await keepThePornDBScenes(host, [scene], now, { newScenes: true });
             break;
           }
           if (source.name === "stashdb") queued.notOnStashDB = true;
@@ -11744,374 +12122,6 @@ Answer with the JSON object only.` }
         ...bestFirst(files2.filter((r) => r.state === "unmatched")),
         ...bestFirst(files2.filter((r) => r.state === "missing"))
       ];
-    }
-  });
-
-  // src/stash/viewer-state.ts
-  function merged(w, e) {
-    const own = stateOf2(w);
-    if (!e) return own;
-    const ownAt = w?.playedAt ?? 0;
-    const at = Math.max(ownAt, e.lastPlayedAt ?? 0);
-    return {
-      ...own,
-      play_count: Math.max(own.play_count, e.playCount),
-      last_played_at: at > 0 ? new Date(at).toISOString() : null,
-      rating100: own.rating100 ?? (e.rating && e.rating > 0 ? Math.round(e.rating * 10) : null)
-    };
-  }
-  function stateOf2(w) {
-    return {
-      rating100: w?.rating ?? null,
-      o_counter: w?.o ?? 0,
-      play_count: w?.plays ?? 0,
-      play_duration: w?.duration ?? 0,
-      resume_time: w?.resume ?? null,
-      last_played_at: w?.playedAt ? new Date(w.playedAt).toISOString() : null
-    };
-  }
-  async function readJSON2(kv, key, empty2) {
-    const raw = await kv.get(key);
-    if (!raw) return empty2;
-    try {
-      const parsed = JSON.parse(raw);
-      return parsed && typeof parsed === "object" ? parsed : empty2;
-    } catch {
-      return empty2;
-    }
-  }
-  function etherStateOf(host) {
-    const k = host.kinds;
-    if (!k?.state || !k.played || !k.rate) return void 0;
-    return {
-      state: async (ids) => await k.state.call(k, KIND, ids) ?? [],
-      played: async (id) => void await k.played.call(k, KIND, id),
-      rate: async (id, rating) => void await k.rate.call(k, KIND, id, rating)
-    };
-  }
-  async function allFavourites(kv) {
-    const out = { performer: /* @__PURE__ */ new Set(), studio: /* @__PURE__ */ new Set() };
-    for (const key of await kv.list("favourites/")) {
-      const f = await readJSON2(kv, key, {});
-      for (const kind of ["performer", "studio"]) {
-        const ids = f[kind];
-        if (Array.isArray(ids)) {
-          for (const id of ids) if (typeof id === "string") out[kind].add(id);
-        }
-      }
-    }
-    const paired2 = await asPairedPerformers(kv, [...out.performer]).catch(() => /* @__PURE__ */ new Map());
-    out.performer = new Set([...out.performer].map((id) => paired2.get(id) ?? id));
-    return out;
-  }
-  function foldPaired(p, paired2) {
-    const performer = [...new Set(p.favourites.performer.map((id) => paired2.get(id) ?? id))];
-    const rated = {};
-    for (const [id, rating] of Object.entries(p.ratings.performer)) if (!paired2.has(id)) rated[id] = rating;
-    for (const [id, rating] of Object.entries(p.ratings.performer)) {
-      const to = paired2.get(id);
-      if (to && rated[to] === void 0) rated[to] = rating;
-    }
-    return { favourites: { ...p.favourites, performer }, ratings: { ...p.ratings, performer: rated } };
-  }
-  function viewerOf(headers) {
-    if (!headers) return null;
-    for (const [k, v] of Object.entries(headers)) {
-      if (k.toLowerCase() !== "x-ether-viewer") continue;
-      const value = (Array.isArray(v) ? v[0] : v)?.trim();
-      return value && /^[0-9]{1,20}$/.test(value) ? value : null;
-    }
-    return null;
-  }
-  var MAX_PRESETS, MAX_PRESET_BYTES, MAX_PRESET_NAME, PresetRefused, watchKey, favouritesKey, presetsKey, HEX, ViewerState;
-  var init_viewer_state = __esm({
-    "src/stash/viewer-state.ts"() {
-      "use strict";
-      init_item();
-      init_kind();
-      init_scene_id();
-      init_store2();
-      init_performer_pair_store();
-      MAX_PRESETS = 200;
-      MAX_PRESET_BYTES = 8 * 1024;
-      MAX_PRESET_NAME = 100;
-      PresetRefused = class extends Error {
-      };
-      watchKey = (viewer, sceneId) => {
-        const hex = sceneId.toLowerCase().replace(LOCAL_SCENE_PREFIX, "").replace(THEPORNDB_PREFIX, "").replace(/[^0-9a-f]/g, "");
-        return `watch/${viewer}/${hex[0] ?? "0"}`;
-      };
-      favouritesKey = (viewer) => `favourites/${viewer}`;
-      presetsKey = (viewer) => `presets/${viewer}`;
-      HEX = "0123456789abcdef";
-      ViewerState = class {
-        constructor(kv, viewer, ether) {
-          this.kv = kv;
-          this.viewer = viewer;
-          this.ether = ether;
-        }
-        /** The state of each of these Scenes, reading each group once, with Ether's plays and ratings. */
-        async scenes(ids) {
-          const keys = [...new Set(ids.map((id) => watchKey(this.viewer, id)))];
-          const groups = await Promise.all(keys.map((k) => readJSON2(this.kv, k, {})));
-          const all = Object.assign({}, ...groups);
-          const shared = /* @__PURE__ */ new Map();
-          if (this.ether && ids.length > 0) {
-            for (let i = 0; i < ids.length; i += 500) {
-              const got = await this.ether.state(ids.slice(i, i + 500)).catch(() => []);
-              for (const st of got) shared.set(st.id, st);
-            }
-          }
-          return new Map(ids.map((id) => [id, merged(all[id], shared.get(id))]));
-        }
-        /** Change one Scene's record and save it; returns the new record. A play or rating is Ether's too. */
-        async update(sceneId, change) {
-          const key = watchKey(this.viewer, sceneId);
-          const group = await readJSON2(this.kv, key, {});
-          const before = { ...group[sceneId] ?? {} };
-          const next = change({ ...group[sceneId] ?? {} });
-          for (const k of Object.keys(next)) if (next[k] === void 0 || next[k] === 0) delete next[k];
-          if (Object.keys(next).length === 0) delete group[sceneId];
-          else group[sceneId] = next;
-          if (Object.keys(group).length === 0) await this.kv.delete(key);
-          else await putMakingRoom(this.kv, key, JSON.stringify(group));
-          if (this.ether) {
-            if ((next.plays ?? 0) > (before.plays ?? 0)) await this.ether.played(sceneId).catch(() => void 0);
-            if ((next.rating ?? 0) !== (before.rating ?? 0)) await this.ether.rate(sceneId, (next.rating ?? 0) / 10).catch(() => void 0);
-          }
-          return next;
-        }
-        /** These Scenes' records (the add-on's own, not Ether's), reading each group once. */
-        async records(ids) {
-          const keys = [...new Set(ids.map((id) => watchKey(this.viewer, id)))];
-          const all = Object.assign({}, ...await Promise.all(keys.map((k) => readJSON2(this.kv, k, {}))));
-          return Object.fromEntries(ids.flatMap((id) => all[id] ? [[id, all[id]]] : []));
-        }
-        /**
-         * Change these Scenes' records, each as it is when its group is read, just before it is written
-         * (each group read and written once); an empty one is dropped. The add-on's records only: Ether is
-         * not told (a move of history, not a new play or rating).
-         */
-        async amend(changes) {
-          const byKey = /* @__PURE__ */ new Map();
-          for (const [id, change] of changes) byKey.set(watchKey(this.viewer, id), [...byKey.get(watchKey(this.viewer, id)) ?? [], [id, change]]);
-          for (const [key, entries2] of byKey) {
-            const group = await readJSON2(this.kv, key, {});
-            for (const [id, change] of entries2) {
-              const next = change({ ...group[id] ?? {} });
-              for (const k of Object.keys(next)) if (next[k] === void 0 || next[k] === 0) delete next[k];
-              if (Object.keys(next).length === 0) delete group[id];
-              else group[id] = next;
-            }
-            if (Object.keys(group).length === 0) await this.kv.delete(key);
-            else await putMakingRoom(this.kv, key, JSON.stringify(group));
-          }
-        }
-        /** Every Scene this Viewer has a record for (all 16 groups). */
-        async all() {
-          const groups = await Promise.all([...HEX].map((h) => readJSON2(this.kv, `watch/${this.viewer}/${h}`, {})));
-          return Object.assign({}, ...groups);
-        }
-        /**
-         * The Viewer's Favourites and ratings, a paired ThePornDB Performer read as their StashDB one
-         * (`asPairedPerformers`; StashDB's own rating wins). Nothing is written here: a read that wrote
-         * could overwrite a star given meanwhile. The fold is kept by the Viewer's next star or rating
-         * (`setFavourite`, `setRating`), never by a job. `strict` (a write): a pairing that cannot be read
-         * fails it, rather than leave a ThePornDB id to fold back after an unstar.
-         */
-        async personal(strict = false) {
-          const f = await readJSON2(this.kv, favouritesKey(this.viewer), {});
-          const read8 = {
-            favourites: { performer: f.performer ?? [], studio: f.studio ?? [], tag: f.tag ?? [] },
-            ratings: { performer: f.ratings?.performer ?? {}, studio: f.ratings?.studio ?? {} }
-          };
-          const asking = asPairedPerformers(this.kv, [...read8.favourites.performer, ...Object.keys(read8.ratings.performer)]);
-          const paired2 = strict ? await asking : await asking.catch(() => /* @__PURE__ */ new Map());
-          return paired2.size === 0 ? read8 : foldPaired(read8, paired2);
-        }
-        async savePersonal(p) {
-          await putMakingRoom(this.kv, favouritesKey(this.viewer), JSON.stringify({ ...p.favourites, ratings: p.ratings }));
-        }
-        async favourites() {
-          return (await this.personal()).favourites;
-        }
-        async ratings() {
-          return (await this.personal()).ratings;
-        }
-        /** Star or unstar one item: a parent Studio alone, never its sub-studios with it (#151). A paired ThePornDB Performer is their StashDB one. */
-        async setFavourite(kind, given, on) {
-          const id = kind === "performer" ? await this.meant(given) : given;
-          const p = await this.personal(true);
-          const list = new Set(p.favourites[kind]);
-          if (on) list.add(id);
-          else list.delete(id);
-          p.favourites[kind] = [...list];
-          await this.savePersonal(p);
-        }
-        /** Rate a Performer or Studio 1–100; undefined clears it. */
-        async setRating(kind, given, rating) {
-          const id = kind === "performer" ? await this.meant(given) : given;
-          const p = await this.personal(true);
-          if (rating === void 0) delete p.ratings[kind][id];
-          else p.ratings[kind][id] = rating;
-          await this.savePersonal(p);
-        }
-        /** The Performer a Viewer means by an id: a paired ThePornDB Performer is their StashDB one. Throws when the pairing cannot be read. */
-        async meant(id) {
-          return (await asPairedPerformers(this.kv, [id])).get(id) ?? id;
-        }
-        async presets() {
-          const list = await readJSON2(this.kv, presetsKey(this.viewer), []);
-          return Array.isArray(list) ? list : [];
-        }
-        /** Save a new preset, or replace the one with the same id; returns what was stored. `PresetRefused` for one too large, or one past the 200th. */
-        async savePreset(input) {
-          const list = await this.presets();
-          const id = input.id && list.some((p) => p.id === input.id) ? input.id : String(list.reduce((max, p) => Math.max(max, Number(p.id) || 0), 0) + 1);
-          const preset = { id, mode: input.mode, name: input.name, find_filter: input.find_filter ?? null, object_filter: input.object_filter ?? null, ui_options: input.ui_options ?? null };
-          if ([...preset.name].length > MAX_PRESET_NAME) throw new PresetRefused(`A saved filter's name can be at most ${MAX_PRESET_NAME} characters.`);
-          if (utf8Length(JSON.stringify(preset)) > MAX_PRESET_BYTES) {
-            throw new PresetRefused(`This saved filter is too large to keep (over ${MAX_PRESET_BYTES / 1024} KB). Save it with fewer conditions.`);
-          }
-          const rest = list.filter((p) => p.id !== id);
-          if (rest.length >= MAX_PRESETS) throw new PresetRefused(`At most ${MAX_PRESETS} saved filters can be kept. Delete one to save another.`);
-          await putMakingRoom(this.kv, presetsKey(this.viewer), JSON.stringify([...rest, preset]));
-          return preset;
-        }
-        async deletePreset(id) {
-          const list = await this.presets();
-          const rest = list.filter((p) => p.id !== id);
-          if (rest.length === list.length) return false;
-          await putMakingRoom(this.kv, presetsKey(this.viewer), JSON.stringify(rest));
-          return true;
-        }
-      };
-    }
-  });
-
-  // src/playback/prewarm-queue.ts
-  async function prewarmPerDay(host) {
-    let raw;
-    try {
-      raw = (await host.settings?.get())?.[PREWARM_DAY_SETTING];
-    } catch {
-      raw = void 0;
-    }
-    const value = typeof raw === "number" ? raw : typeof raw === "string" && raw.trim() !== "" ? Number(raw) : NaN;
-    return Number.isFinite(value) && value >= 0 ? Math.floor(value) : PREWARM_PER_DAY;
-  }
-  function dayIsFull(state, now, limit = PREWARM_PER_DAY) {
-    return limit > 0 && state.today?.day === utcDay(now) && state.today.started >= limit;
-  }
-  async function readJSON3(kv, key) {
-    try {
-      const raw = await kv.get(key);
-      return raw ? JSON.parse(raw) : null;
-    } catch {
-      return null;
-    }
-  }
-  async function readQueue(kv) {
-    const q = await readJSON3(kv, QUEUE_KEY);
-    return q?.version === 1 && Array.isArray(q.ids) ? q : { version: 1, ids: [] };
-  }
-  function emptyPrewarmState() {
-    return { version: 1, done: [], prewarmed: 0, nothing: 0, skipped: 0 };
-  }
-  async function readPrewarmState(kv) {
-    const s = await readJSON3(kv, STATE_KEY2);
-    return s?.version === 1 && Array.isArray(s.done) ? s : emptyPrewarmState();
-  }
-  async function readQueued(kv, id) {
-    const q = await readJSON3(kv, ITEM_PREFIX + id);
-    return q && q.item?.id === id ? q : null;
-  }
-  function waiting(queue, state) {
-    const done = new Set(state.done);
-    return queue.ids.filter((id) => !done.has(id));
-  }
-  function dueRetries(state, now) {
-    return (state.retries ?? []).filter((r) => r.dueAt <= now).sort((a, b) => a.dueAt - b.dueAt);
-  }
-  function releasedLately(released, now) {
-    if (released === void 0) return false;
-    const at = released * 1e3;
-    return at <= now + RELEASE_DATE_SLACK_MS && now - at <= PREWARM_RELEASED_WITHIN_MS;
-  }
-  function fromFavourites(scene, favourites) {
-    if (scene.studio && favourites.studio.has(scene.studio.id)) return true;
-    return scene.performers.some(({ performer }) => favourites.performer.has(performer.id));
-  }
-  async function queueItemsForPrewarm(kv, items, now, room = PREWARM_PER_GROUP_PAGE) {
-    try {
-      const candidates = items.filter((i) => i.fields?.availability !== "yes");
-      if (candidates.length === 0) return 0;
-      const [queue, state] = await Promise.all([readQueue(kv), readPrewarmState(kv)]);
-      const skip = /* @__PURE__ */ new Set([...queue.ids, ...state.done, ...(state.retries ?? []).map((r) => r.id)]);
-      const fresh3 = candidates.filter((i) => !skip.has(i.id)).slice(0, room);
-      if (fresh3.length === 0) return 0;
-      if (queue.ids.length + fresh3.length > PREWARM_QUEUE_MAX) return 0;
-      for (const item of fresh3) await kv.put(ITEM_PREFIX + item.id, JSON.stringify({ queuedAt: now, item }));
-      await kv.put(QUEUE_KEY, JSON.stringify({ version: 1, ids: [...queue.ids, ...fresh3.map((i) => i.id)] }));
-      return fresh3.length;
-    } catch {
-      return 0;
-    }
-  }
-  async function queueForPrewarm(kv, written, room, now, savedFilters) {
-    try {
-      const candidates = room > 0 ? written.filter((w) => w.isNew && w.item.fields?.availability !== "yes" && releasedLately(w.item.released, now)) : [];
-      const queue = await readQueue(kv);
-      const queued = new Set(queue.ids);
-      const recent = written.some((w) => releasedLately(w.item.released, now));
-      const state = recent ? await readPrewarmState(kv) : emptyPrewarmState();
-      const retrying = new Set((state.retries ?? []).map((r) => r.id));
-      for (const w of written) {
-        if ((queued.has(w.item.id) || retrying.has(w.item.id)) && await kv.get(ITEM_PREFIX + w.item.id) !== null) {
-          await kv.put(ITEM_PREFIX + w.item.id, JSON.stringify({ queuedAt: now, item: w.item }));
-        }
-      }
-      if (candidates.length === 0) return 0;
-      const done = new Set(state.done);
-      const open = candidates.filter((w) => !queued.has(w.item.id) && !done.has(w.item.id));
-      if (open.length === 0) return 0;
-      const favourites = await allFavourites(kv);
-      const fresh3 = open.filter((w) => fromFavourites(w.scene, favourites)).slice(0, room);
-      const rest = open.filter((w) => !fresh3.includes(w));
-      if (savedFilters && fresh3.length < room && rest.length > 0) {
-        const listed2 = await savedFilters(rest).catch(() => /* @__PURE__ */ new Set());
-        fresh3.push(...rest.filter((w) => listed2.has(w.item.id)).slice(0, room - fresh3.length));
-      }
-      if (fresh3.length === 0) return 0;
-      for (const w of fresh3) await kv.put(ITEM_PREFIX + w.item.id, JSON.stringify({ queuedAt: now, item: w.item }));
-      const ids = [...queue.ids.filter((id) => !done.has(id)), ...fresh3.map((w) => w.item.id)];
-      const dropped = ids.length > PREWARM_QUEUE_MAX ? ids.splice(0, ids.length - PREWARM_QUEUE_MAX) : [];
-      for (const id of dropped) await kv.delete(ITEM_PREFIX + id);
-      await kv.put(QUEUE_KEY, JSON.stringify({ version: 1, ids }));
-      return fresh3.length - dropped.filter((id) => fresh3.some((w) => w.item.id === id)).length;
-    } catch {
-      return 0;
-    }
-  }
-  var PREWARM_RELEASED_WITHIN_MS, RELEASE_DATE_SLACK_MS, PREWARM_PER_SYNC, PREWARM_QUEUE_MAX, PREWARM_PER_DAY, utcDay, PREWARM_DAY_SETTING, PREWARM_RETRY_AFTER_MS, PREWARM_RETRIES_MAX, PREWARM_DONE_MAX, QUEUE_KEY, STATE_KEY2, ITEM_PREFIX, PREWARM_PER_GROUP_PAGE;
-  var init_prewarm_queue = __esm({
-    "src/playback/prewarm-queue.ts"() {
-      "use strict";
-      init_viewer_state();
-      PREWARM_RELEASED_WITHIN_MS = 90 * 24 * 60 * 60 * 1e3;
-      RELEASE_DATE_SLACK_MS = 24 * 60 * 60 * 1e3;
-      PREWARM_PER_SYNC = 30;
-      PREWARM_QUEUE_MAX = 200;
-      PREWARM_PER_DAY = 40;
-      utcDay = (now) => new Date(now).toISOString().slice(0, 10);
-      PREWARM_DAY_SETTING = "prewarmPerDay";
-      PREWARM_RETRY_AFTER_MS = [12, 24, 72].map((h) => h * 60 * 60 * 1e3);
-      PREWARM_RETRIES_MAX = 200;
-      PREWARM_DONE_MAX = 2 * PREWARM_QUEUE_MAX;
-      QUEUE_KEY = "prewarm/queue";
-      STATE_KEY2 = "prewarm/state";
-      ITEM_PREFIX = "prewarm/items/";
-      PREWARM_PER_GROUP_PAGE = 10;
     }
   });
 
@@ -16708,7 +16718,7 @@ Answer with the JSON object only.` }
     return { version: 1, scenesSince: null, editsSince: null, run: null, lastError: null, lastFinished: null };
   }
   async function readState(host) {
-    const raw = await host.kv.get(STATE_KEY);
+    const raw = await host.kv.get(STATE_KEY2);
     if (!raw) return emptyState();
     try {
       const parsed = JSON.parse(raw);
@@ -16718,7 +16728,7 @@ Answer with the JSON object only.` }
     }
   }
   async function writeState2(host, state) {
-    await putMakingRoom(host.kv, STATE_KEY, JSON.stringify(state));
+    await putMakingRoom(host.kv, STATE_KEY2, JSON.stringify(state));
   }
   async function buildWanted(host, state) {
     const s = state ?? await readState(host);
@@ -19570,9 +19580,14 @@ Answer with the JSON object only.` }
   init_actions();
   init_job_reply();
   init_job();
-  init_key();
   init_viewer_state();
   init_scene_id();
+  init_key2();
+  init_sources();
+  init_client2();
+  init_names();
+  init_refusals();
+  init_key();
   init_pack_index();
   init_pack_search_cache();
   init_pack_rule();
@@ -19582,7 +19597,7 @@ Answer with the JSON object only.` }
   // src/playback/pack-matching.ts
   init_filters();
   init_facts();
-  init_sources();
+  init_refusals();
   init_pack_rule();
   init_pack_store();
   init_pack_leads();
@@ -19590,7 +19605,6 @@ Answer with the JSON object only.` }
 
   // src/playback/pack-checks.ts
   init_facts();
-  init_sources();
   init_feed();
   init_pack_match_record();
   init_availability();
@@ -19599,6 +19613,9 @@ Answer with the JSON object only.` }
   init_search();
   init_store2();
   init_storage();
+  init_scene_id();
+  init_keep();
+  init_refusals();
   init_usenet();
   init_readiness();
   init_verdict();
@@ -19654,7 +19671,16 @@ Answer with the JSON object only.` }
     }
     if (unread2.length === 0) q.r = from + slice.length;
   }
-  async function checkNextPackFile(host, db, now) {
+  async function catalogueScene(host, sources, id) {
+    try {
+      if (sourceOfId(id) === "theporndb" && !await keptThePornDBItem(host, id)) return null;
+      return await sources.scene(id);
+    } catch (caught) {
+      if (thePornDBWaiting(caught)) throw caught;
+      return null;
+    }
+  }
+  async function checkNextPackFile(host, sources, now) {
     const q = await read5(host);
     const today = utcDay(now);
     const store = new ReleaseStore(host);
@@ -19683,10 +19709,10 @@ Answer with the JSON object only.` }
       await done();
       return { progress: "Favourites' Packs: a Pack file waiting for its check was dropped or checked since.", available: 0 };
     }
-    const stash = await catalogueSources({ stashdb: db }).scene(picked.s).catch(() => null);
+    const stash = await catalogueScene(host, sources, picked.s);
     if (!stash || stash.deleted) {
       await done();
-      return { progress: "Favourites' Packs: a Scene waiting for its Pack file's check is gone from StashDB.", available: 0 };
+      return { progress: "Favourites' Packs: a Scene waiting for its Pack file's check is gone from its Catalogue source.", available: 0 };
     }
     const sceneSec = typeof stash.duration === "number" && stash.duration > 0 ? stash.duration : void 0;
     const result = await checkForScene(host, c, sceneSec);
@@ -19772,12 +19798,13 @@ Answer with the JSON object only.` }
     ...f.studioAliases?.length ? { studioAliases: f.studioAliases } : {},
     ...f.code ? { code: f.code } : {}
   });
-  async function holdScenesPage(host, db, kind, id, held2, matchedBefore = /* @__PURE__ */ new Set()) {
+  async function holdScenesPage(host, sources, kind, id, held2, matchedBefore = /* @__PURE__ */ new Set()) {
     let got;
     try {
-      const source = catalogueSources({ stashdb: db }).forId(id);
+      const source = sources.forId(id);
       got = !source ? { count: 0, scenes: [] } : await (kind === "studio" ? source.studioScenes(id, held2.page, SCENES_PER_PAGE) : source.performerScenes(id, held2.page, SCENES_PER_PAGE));
-    } catch {
+    } catch (caught) {
+      if (thePornDBWaiting(caught)) throw caught;
       held2.fails++;
       if (held2.fails >= PAGE_TRIES) Object.assign(held2, { failed: true, done: true });
       return;
@@ -19849,14 +19876,15 @@ Answer with the JSON object only.` }
     const writes = [...after2].filter(([id, file]) => before.get(id) !== file).map(([id, file]) => [id, m.key, file]);
     return { changes, writes, withdrawals };
   }
-  async function writeAssigned(host, db, queue, now, favourite, notCached = {}) {
+  async function writeAssigned(host, sources, queue, now, favourite, notCached = {}) {
     const out = { available: 0, versions: 0 };
     const store = new ReleaseStore(host);
     const packs = new PackStore(host);
     const opened2 = /* @__PURE__ */ new Map();
     let filters;
     const checks = [];
-    for (const [id, key, fileId] of queue.splice(0, WRITES_PER_CALL)) {
+    const slice = queue.splice(0, WRITES_PER_CALL);
+    for (const [at, [id, key, fileId]] of slice.entries()) {
       if (!opened2.has(key)) opened2.set(key, await packs.withRelease(key));
       const pack = opened2.get(key);
       const file = pack?.files.find((f) => packFileId(f) === fileId);
@@ -19870,7 +19898,14 @@ Answer with the JSON object only.` }
       if (others.some((r) => sameFile(r, candidate))) continue;
       const releases = rank([candidate, ...others]).slice(0, MAX_RELEASES);
       if (!releases.some((r) => sameFile(r, candidate))) continue;
-      const stash = await catalogueSources({ stashdb: db }).scene(id).catch(() => null);
+      let stash;
+      try {
+        stash = await catalogueScene(host, sources, id);
+      } catch (caught) {
+        queue.unshift(...slice.slice(at));
+        await queuePackChecks(host, checks);
+        throw caught;
+      }
       filters ??= await readFilters(host);
       if (!stash || stash.deleted || !keepScene(stash, filters)) continue;
       const wasAvailable = startsNow(before);
@@ -19906,7 +19941,7 @@ Answer with the JSON object only.` }
     return out;
   }
   var WITHDRAW_TRIES = 5;
-  async function withdrawAssigned(host, db, queue) {
+  async function withdrawAssigned(host, sources, queue) {
     let unmarked = 0;
     const store = new ReleaseStore(host);
     const packs = new PackStore(host);
@@ -19916,7 +19951,8 @@ Answer with the JSON object only.` }
       const tries2 = (entry[3] ?? 0) + 1;
       if (tries2 < WITHDRAW_TRIES) again.push([entry[0], entry[1], entry[2], tries2]);
     };
-    for (const entry of queue.splice(0, WRITES_PER_CALL)) {
+    const slice = queue.splice(0, WRITES_PER_CALL);
+    for (const [at, entry] of slice.entries()) {
       const [id, key, fileId] = entry;
       if (!opened2.has(key)) opened2.set(key, await packs.withRelease(key));
       const pack = opened2.get(key);
@@ -19932,8 +19968,12 @@ Answer with the JSON object only.` }
         });
       }
       try {
-        if (await settle(host, id, "packMatch", { stash: () => catalogueSources({ stashdb: db }).scene(id), shown: true }) === "no") unmarked++;
-      } catch {
+        if (await settle(host, id, "packMatch", { stash: () => sources.scene(id), shown: true }) === "no") unmarked++;
+      } catch (caught) {
+        if (thePornDBWaiting(caught)) {
+          queue.unshift(...slice.slice(at), ...again);
+          throw caught;
+        }
         retry(entry);
       }
     }
@@ -20134,7 +20174,7 @@ Answer with the JSON object only.` }
       await kv.put(ITEM_PREFIX + asked2.item.id, JSON.stringify({ queuedAt: asked2.askedAt, item: asked2.item }));
     }
     const save = async () => {
-      await kv.put(STATE_KEY2, JSON.stringify(state));
+      await kv.put(STATE_KEY, JSON.stringify(state));
       if (asked2) await kv.delete(ASKED_PREFIX + asked2.item.id);
     };
     const id = inHand ?? asked2?.item.id ?? left[0] ?? due[0];
@@ -20144,7 +20184,7 @@ Answer with the JSON object only.` }
     if (id === void 0) {
       if (state.current) {
         delete state.current;
-        await kv.put(STATE_KEY2, JSON.stringify(state));
+        await kv.put(STATE_KEY, JSON.stringify(state));
       }
       return end(sentenceOf4(state, 0), describe2(state, 0, now));
     }
@@ -20297,8 +20337,21 @@ Answer with the JSON object only.` }
   var write2 = (host, s) => host.kv.put(STATE_KEY4, JSON.stringify(s));
   async function favouriteKeys(host) {
     const f = await allFavourites(host.kv);
-    const stashdb = (ids) => [...ids].filter((id) => sourceOfId(id) === "stashdb");
-    return [...stashdb(f.studio).map((id) => `studio:${id}`), ...stashdb(f.performer).map((id) => `performer:${id}`)];
+    const sourced = (ids) => [...ids].filter((id) => sourceOfId(id) !== "local");
+    return [...sourced(f.studio).map((id) => `studio:${id}`), ...sourced(f.performer).map((id) => `performer:${id}`)];
+  }
+  var idOfKey = (key) => key.slice(key.indexOf(":") + 1);
+  var askable = (keys, sources) => keys.filter((k) => sources.forId(idOfKey(k)) !== null);
+  async function nameOf3(host, stashdb, kind, id) {
+    if (sourceOfId(id) === "theporndb") {
+      const kept2 = (await thePornDBNames(host, kind, [id]).catch(() => /* @__PURE__ */ new Map())).get(id);
+      if (kept2) return kept2;
+      const token = await readThePornDBKey(host);
+      if (!token) return void 0;
+      const found = await thePornDBFor(host, token).get(`/${kind === "studio" ? "sites" : "performers"}/${thePornDBUuidOf(id)}`);
+      return typeof found?.data?.name === "string" && found.data.name.trim() ? found.data.name.trim() : void 0;
+    }
+    return stashdb ? (await stashdb.names(kind, [id]).catch(() => []))[0] : void 0;
   }
   function nextFavourite(keys, s, now, rescanMs = RESCAN_MS) {
     const newlyStarred = keys.find((k) => s.done[k] === void 0);
@@ -20324,7 +20377,9 @@ Answer with the JSON object only.` }
     await dropUnstarredChecks(host, new Set(keys));
     if (await packCheckDue(host, now)) return true;
     if (limits.grabsPerDay > 0 && s.grabs >= limits.grabsPerDay) return false;
-    return nextFavourite(keys, s, now, limits.rescanMs) !== null;
+    const sources = await installSources(host, { stashdb: null });
+    const counted3 = keys.filter((k) => sourceOfId(idOfKey(k)) !== "theporndb" || sources.theporndb);
+    return nextFavourite(counted3, s, now, limits.rescanMs) !== null;
   }
   var LOG_NAME3 = "Favourites' Packs";
   async function packFavouritesStep(host, now = Date.now(), stashdb, body = {}) {
@@ -20348,13 +20403,21 @@ Answer with the JSON object only.` }
     };
     const apiKey = stashdb ? null : await readApiKey(job);
     const db = stashdb ?? (apiKey ? stashdbFor(job, apiKey) : null);
+    const sources = await installSources(job, { stashdb: db });
     const keys = await favouriteKeys(job);
-    const call = { job, s, keys, db, limits, run, now, again, end };
+    const call = { job, s, keys, sources, stashdb: db, readable: sources.list.length > 0, limits, run, now, again, end };
     await dropUnstarredChecks(job, new Set(keys));
     if (s.current && !keys.includes(s.current.key)) dropUndecided(s.current);
-    return PHASES[await nextPhase(call)](call);
+    try {
+      return await PHASES[await nextPhase(call)](call);
+    } catch (caught) {
+      const waiting2 = thePornDBWaiting(caught);
+      if (!waiting2) throw caught;
+      await write2(job, s);
+      return again(`Favourites' Packs: ${waiting2.words}.`, Math.max(REQUEST_GAP_MS, waiting2.retryInMs));
+    }
   }
-  async function nextPhase({ job, s, keys, db, limits, now }) {
+  async function nextPhase({ job, s, keys, readable: db, limits, now }) {
     const pass = s.current;
     if (pass && !keys.includes(pass.key)) {
       if (db && pass.toWithdraw?.length) return "withdraw";
@@ -20394,22 +20457,22 @@ Answer with the JSON object only.` }
     await write2(job, trim2(s, keys));
     return again(`Favourites' Packs: ${stopped2.name} is no longer a favourite; its pass stopped.`, 1e3);
   }
-  async function checkPackFile({ job, db, run, now, again }) {
-    const checked = await checkNextPackFile(job, db, now);
+  async function checkPackFile({ job, sources, run, now, again }) {
+    const checked = await checkNextPackFile(job, sources, now);
     run.available += checked.available;
     return again(checked.progress, checked.waitMs ?? CHECK_STEP_MS);
   }
-  async function startPass({ job, s, keys, db, limits, now, again, end }) {
-    const next = nextFavourite(keys, s, now, limits.rescanMs);
+  async function startPass({ job, s, keys, sources, stashdb, limits, now, again, end }) {
+    const next = nextFavourite(askable(keys, sources), s, now, limits.rescanMs);
+    if (!next && !sources.stashdb && nextFavourite(keys.filter((k) => sourceOfId(idOfKey(k)) === "stashdb"), s, now, limits.rescanMs)) return { done: true, progress: "Favourites' Packs: StashDB is not set up." };
     if (!next) return end(summary(s, "Favourites' Packs: every favourite is up to date."));
     if (limits.grabsPerDay > 0 && s.grabs >= limits.grabsPerDay) return end(summary(s, `Favourites' Packs: today's ${limits.grabsPerDay} NZB listings are used; the rest wait for tomorrow.`));
     const [kind, id] = next.split(":");
-    if (!db) return { done: true, progress: "Favourites' Packs: StashDB is not set up." };
-    const [name] = await db.names(kind, [id]).catch(() => []);
+    const name = await nameOf3(job, stashdb, kind, id);
     if (!name) {
       s.done[next] = now;
       await write2(job, trim2(s, keys));
-      return again("Favourites' Packs: a favourite StashDB no longer knows was skipped.", 1e3);
+      return again("Favourites' Packs: a favourite whose name is not known was skipped.", 1e3);
     }
     s.current = { key: next, kind, name, queries: favouriteQueries(kind, name), leads: [], listed: 0, found: 0, startedAt: now };
     const before = await matchedPacks(job, next);
@@ -20474,17 +20537,17 @@ Answer with the JSON object only.` }
     return finished ? again(`Favourites' Packs: ${pass.name} done, ${pass.listed} packs listed.`, STEP_MS) : end(`Favourites' Packs: ${pass.name}, ${pass.listed} packs listed.${why}`);
   }
   async function matching(c, phase) {
-    const progress = await phase({ job: c.job, db: c.db, pass: c.s.current, run: c.run, now: c.now });
+    const progress = await phase({ job: c.job, sources: c.sources, pass: c.s.current, run: c.run, now: c.now });
     await write2(c.job, c.s);
     return c.again(progress, MATCH_STEP_MS);
   }
-  async function withdrawFiles({ job, db, pass }) {
-    await withdrawAssigned(job, db, pass.toWithdraw);
+  async function withdrawFiles({ job, sources, pass }) {
+    await withdrawAssigned(job, sources, pass.toWithdraw);
     await noteWritten(job, pass);
     return `Favourites' Packs: taking pack files from Scenes another Scene matches as well or better, ${pass.toWithdraw.length} left.`;
   }
-  async function writeScenes({ job, db, pass, run, now }) {
-    const written = await writeAssigned(job, db, pass.toWrite, now, pass.key, pass.notCached);
+  async function writeScenes({ job, sources, pass, run, now }) {
+    const written = await writeAssigned(job, sources, pass.toWrite, now, pass.key, pass.notCached);
     pass.available = (pass.available ?? 0) + written.available;
     pass.versions = (pass.versions ?? 0) + written.versions;
     run.available += written.available;
@@ -20492,10 +20555,11 @@ Answer with the JSON object only.` }
     await noteWritten(job, pass);
     return `Favourites' Packs: ${pass.available} of ${pass.name}'s Scenes made Available, ${pass.toWrite.length} left to write.`;
   }
-  async function holdScenes({ job, db, pass }) {
+  async function holdScenes({ job, sources, pass }) {
     const held2 = pass.scenes ??= newHeldScenes();
-    await holdScenesPage(job, db, pass.kind, pass.key.slice(pass.kind.length + 1), held2, await matchedScenes(job, pass.key));
-    return `Favourites' Packs: read ${held2.seen} of ${pass.name}'s Scenes from StashDB.`;
+    const id = pass.key.slice(pass.kind.length + 1);
+    await holdScenesPage(job, sources, pass.kind, id, held2, await matchedScenes(job, pass.key));
+    return `Favourites' Packs: read ${held2.seen} of ${pass.name}'s Scenes from ${sourceOfId(id) === "theporndb" ? "ThePornDB" : "StashDB"}.`;
   }
   function nextPackToMatch(pass, held2) {
     if (pass.toMatch?.length) return { key: pass.toMatch.shift(), chunk: 0, at: 0, best: {} };
@@ -20508,7 +20572,7 @@ Answer with the JSON object only.` }
       delete pass.matching;
       delete pass.toMatch;
       delete pass.fresh;
-      return `Favourites' Packs: StashDB did not answer for ${pass.name}'s Scenes; its packs are Matched on its next pass.`;
+      return `Favourites' Packs: ${sourceOfId(pass.key.slice(pass.kind.length + 1)) === "theporndb" ? "ThePornDB" : "StashDB"} did not answer for ${pass.name}'s Scenes; its packs are Matched on its next pass.`;
     }
     pass.matching ??= nextPackToMatch(pass, held2);
     if (!pass.matching) {
@@ -21215,7 +21279,7 @@ Answer with the JSON object only.` }
     }
     let kept2;
     try {
-      kept2 = await keepThePornDBScenes(host, got.items.map(sceneFromThePornDB), now);
+      kept2 = await keepThePornDBScenes(host, got.items.map(sceneFromThePornDB), now, { newScenes: true });
     } catch (caught) {
       const later = refused(caught, `Importing ThePornDB's releases of ${day}`);
       if (later) return later;
@@ -21409,7 +21473,7 @@ Answer with the JSON object only.` }
       const number = await lists.numberOf(of.kind === "studio" ? "sites" : "performers", of.id);
       const filter = number === null ? null : of.kind === "studio" ? TPDB_QUERY.site(number) : TPDB_QUERY.performer(number);
       const got = filter === null ? { scenes: [] } : await lists.scenes({ ...filter, ...TPDB_QUERY.newestReleased }, 1, PER_PAGE, of.list);
-      const kept3 = await keepThePornDBScenes(host, got.scenes, now);
+      const kept3 = await keepThePornDBScenes(host, got.scenes, now, { newScenes: true });
       return { ...run, wanted: left, refreshed: run.refreshed + kept3.written.length };
     }
     const kept2 = await listsKept(host);
@@ -21833,7 +21897,7 @@ ${phrase}`);
     await takePresses(host, s, tasks, now, rn);
     const held2 = claimedBy(rn, now);
     const views = () => viewsOf(s, tasks).map((v) => held2.has(v.id) ? { ...v, level: null } : v);
-    const nameOf3 = (id) => tasks.find((t) => t.id === id)?.name ?? id;
+    const nameOf4 = (id) => tasks.find((t) => t.id === id)?.name ?? id;
     const nextAfter = (id, at) => queueOrder(views(), at, id)[0];
     endOwnersSlice(s, now);
     const choice = chooseNext(views(), s.inHand, now);
@@ -21842,7 +21906,7 @@ ${phrase}`);
       await writeWorkState(host, s);
       return answer2(choice, run, () => {
         const next2 = nextAfter(void 0, now) ?? fallsDueFirst(s);
-        return next2 ? `Waiting ${Math.ceil(("waitMs" in choice ? choice.waitMs : 0) / 1e3)} s \xB7 next: ${nameOf3(next2)}` : run.last ?? "Nothing to do now.";
+        return next2 ? `Waiting ${Math.ceil(("waitMs" in choice ? choice.waitMs : 0) / 1e3)} s \xB7 next: ${nameOf4(next2)}` : run.last ?? "Nothing to do now.";
       });
     }
     const task = tasks.find((t) => t.id === choice.step);
@@ -21878,7 +21942,7 @@ ${phrase}`);
     const after2 = chooseNext(views(), s.inHand, later);
     await writeWorkState(host, s);
     const next = nextAfter(task.id, later);
-    return answer2(after2, run, () => progressLine(task.name, step.progress, next === void 0 ? void 0 : nameOf3(next)));
+    return answer2(after2, run, () => progressLine(task.name, step.progress, next === void 0 ? void 0 : nameOf4(next)));
   }
   function endOwnersSlice(s, now) {
     for (const rec of Object.values(s.tasks)) {
