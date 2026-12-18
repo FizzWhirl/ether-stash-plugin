@@ -23206,10 +23206,14 @@ ${phrase}`);
   init_resolve();
 
   // src/stash/births.ts
+  init_scene_id();
   init_instance_memory();
+  init_keep();
+  init_key2();
+  init_source2();
   var BIRTH_TTL_MS = 7 * 24 * 60 * 60 * 1e3;
   var knownOf = instanceMemory(() => /* @__PURE__ */ new Map());
-  async function birthDates(host, db, ids, now = Date.now()) {
+  async function birthDates(host, db, sceneId, ids, now = Date.now()) {
     const known2 = knownOf(host);
     const out = /* @__PURE__ */ new Map();
     const ask2 = [];
@@ -23218,16 +23222,30 @@ ${phrase}`);
       if (kept2 && now - kept2.at < BIRTH_TTL_MS) out.set(id, kept2.birth);
       else ask2.push(id);
     }
-    const answers = await Promise.all(ask2.map((id) => db.performer(id).catch(() => void 0)));
-    ask2.forEach((id, i) => {
-      const p = answers[i];
-      if (p === void 0) return;
-      const birth = p?.birth_date ?? null;
+    const remember2 = (id, birth) => {
       known2.set(id, { at: now, birth });
       out.set(id, birth);
-    });
+    };
+    const fromStashDb = db ? ask2.filter((id) => sourceOfId(id) === "stashdb") : [];
+    const answers = await Promise.all(fromStashDb.map((id) => db.performer(id).catch(() => void 0)));
+    fromStashDb.forEach((id, i) => answers[i] !== void 0 && remember2(id, answers[i]?.birth_date ?? null));
+    if (ask2.some((id) => sourceOfId(id) === "theporndb") && sourceOfId(sceneId) === "theporndb") {
+      for (const { performer } of (await thePornDBSceneNow(host, sceneId))?.performers ?? []) {
+        if (sourceOfId(performer.id) === "theporndb" && ask2.includes(performer.id)) remember2(performer.id, performer.birth_date ?? null);
+      }
+    }
     if (known2.size > 5e3) known2.clear();
     return out;
+  }
+  async function thePornDBSceneNow(host, sceneId) {
+    try {
+      const token = await readThePornDBKey(host);
+      if (!token) return null;
+      const found = await thePornDBFor(host, token).getNow(`/${await keptListOf(host, sceneId)}/${thePornDBUuidOf(sceneId)}`);
+      return found?.data?.id ? sceneFromThePornDB(found.data) : null;
+    } catch {
+      return null;
+    }
   }
 
   // src/stash/graphql.ts
@@ -23569,7 +23587,7 @@ ${phrase}`);
           const shown = toStashScene(item, states.get(item.id), ticket);
           const scene = (await filledIn(host, options.stashdb, [localFirst ? withLocalFileDetails(shown, localFirst) : withReleaseFile(shown, first)]))[0];
           const db = await stashdbOf(host, options.stashdb).catch(() => null);
-          const births = db ? await birthDates(host, db, scene.performers.map((p) => p.id)).catch(() => /* @__PURE__ */ new Map()) : /* @__PURE__ */ new Map();
+          const births = await birthDates(host, db, item.id, scene.performers.map((p) => p.id)).catch(() => /* @__PURE__ */ new Map());
           const performers = scene.performers.map((p) => ({ ...p, birthdate: births.get(p.id) ?? null }));
           return { data: { findScene: { ...scene, performers, sceneStreams: sceneStreams(item.id, ticket, releases, options.kodi ? [] : local2) } } };
         }
