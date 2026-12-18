@@ -1,8 +1,9 @@
 // A Favourite's Packs Matched against its own Scenes (pack-favourites-match, ticket 03), for the
 // "Packs of Favourites" job (`pack-favourites.ts`), one bounded step a call.
 //
-// - **The Favourite's Scenes** are paged from StashDB's `queryScenes` (a Performer's every Scene, a
-//   Studio's with its sub-studios', `parentStudio`), one page a call, oldest created first (an
+// - **The Favourite's Scenes** are paged from the Catalogue source (`studioScenes` and
+//   `performerScenes`: a Performer's every Scene, a Studio's with its sub-studios'), one page a
+//   call, oldest created first (an
 //   order an edit does not change), and held for the pass in kv (`pack-fav/scenes/<n>`, a page
 //   each), deleted when the pass ends. Scenes the add-on's Owner settings leave out of the
 //   Catalogue are held and scored too, so they tie; only the Catalogue's are written (`keepScene`
@@ -48,7 +49,8 @@ import type { Host } from "../host.ts";
 import { keepScene, readFilters, type CatalogueFilters } from "../catalogue/filters.ts";
 import { sceneFacts } from "../matching/facts.ts";
 import type { SceneFacts } from "../matching/rule-f.ts";
-import type { SceneFilter, StashDB } from "../stashdb/client.ts";
+import type { StashDB } from "../stashdb/client.ts";
+import { stashdbSource } from "../stashdb/source.ts";
 import { byScoreThenSize, fileScores } from "./pack-rule.ts";
 import { PackStore, type ReadPack } from "./pack-store.ts";
 import { withFile } from "./pack-leads.ts";
@@ -128,7 +130,6 @@ export type PackAssignment = [scene: string, pack: string, file: string];
 
 export const newHeldScenes = (): HeldScenes => ({ page: 1, seen: 0, chunks: 0, done: false, fails: 0 });
 
-const filterOf = (kind: "studio" | "performer", id: string): SceneFilter => (kind === "studio" ? { by: "parentStudio", id } : { by: "performers", ids: [id] });
 
 const compact = (f: SceneFacts): SceneFacts => ({
   title: f.title,
@@ -144,7 +145,8 @@ export async function holdScenesPage(host: Host, db: StashDB, kind: "studio" | "
   let got;
   try {
     // Oldest created first: an edit made between two calls does not move a Scene to a page read already.
-    got = await db.scenesByCreated(held.page, SCENES_PER_PAGE, filterOf(kind, id));
+    const source = stashdbSource(db);
+    got = await (kind === "studio" ? source.studioScenes(id, held.page, SCENES_PER_PAGE) : source.performerScenes(id, held.page, SCENES_PER_PAGE));
   } catch {
     held.fails++;
     if (held.fails >= PAGE_TRIES) Object.assign(held, { failed: true, done: true });
@@ -295,7 +297,7 @@ export async function writeAssigned(host: Host, db: StashDB, queue: PackAssignme
     if (others.some((r) => sameFile(r, candidate))) continue;
     const releases = rank([candidate, ...others]).slice(0, MAX_RELEASES);
     if (!releases.some((r) => sameFile(r, candidate))) continue;
-    const stash = await db.scene(id).catch(() => null);
+    const stash = await stashdbSource(db).scene(id).catch(() => null);
     filters ??= await readFilters(host);
     if (!stash || stash.deleted || !keepScene(stash, filters)) continue;
     const wasAvailable = startsNow(before);
@@ -382,7 +384,7 @@ export async function withdrawAssigned(host: Host, db: StashDB, queue: PackWithd
     try {
       // Not Available once nothing starts at once (a Local file keeps it): the item rebuilt from
       // StashDB, as Recheck writes it.
-      if ((await settle(host, id, "packMatch", { stash: () => db.scene(id), shown: true })) === "no") unmarked++;
+      if ((await settle(host, id, "packMatch", { stash: () => stashdbSource(db).scene(id), shown: true })) === "no") unmarked++;
     } catch {
       retry(entry);
     }

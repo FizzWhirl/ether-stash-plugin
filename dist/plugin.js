@@ -767,6 +767,77 @@
     }
   });
 
+  // src/catalogue/scene-id.ts
+  function localSceneId(md5) {
+    if (!MD5.test(md5)) throw new Error(`not an MD5: ${md5}`);
+    return LOCAL_SCENE_PREFIX + md5.toLowerCase();
+  }
+  function sourceOfId(id) {
+    if (id.startsWith(LOCAL_SCENE_PREFIX)) return "local";
+    if (id.toLowerCase().startsWith(THEPORNDB_PREFIX)) return "theporndb";
+    return "stashdb";
+  }
+  var UUID, MD5, LOCAL_SCENE_PREFIX, LOCAL, isLocalSceneId, isStashDbId, THEPORNDB_PREFIX, THEPORNDB, isThePornDbId, thePornDbId, isSceneId;
+  var init_scene_id = __esm({
+    "src/catalogue/scene-id.ts"() {
+      "use strict";
+      UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+      MD5 = /^[0-9a-f]{32}$/i;
+      LOCAL_SCENE_PREFIX = "local-";
+      LOCAL = /^local-[0-9a-f]{32}$/;
+      isLocalSceneId = (id) => LOCAL.test(id);
+      isStashDbId = (id) => UUID.test(id);
+      THEPORNDB_PREFIX = "tpdb-";
+      THEPORNDB = /^tpdb-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+      isThePornDbId = (id) => THEPORNDB.test(id);
+      thePornDbId = (uuid) => THEPORNDB_PREFIX + uuid.toLowerCase();
+      isSceneId = (id) => isStashDbId(id) || isThePornDbId(id) || isLocalSceneId(id);
+    }
+  });
+
+  // src/stashdb/source.ts
+  function stashdbSource(db) {
+    const source = {
+      name: "stashdb",
+      owns,
+      async performersNamed(name) {
+        const key = name.toLowerCase();
+        const { performers } = await db.performers({ name, page: 1, per_page: NAMED_PERFORMERS, sort: "NAME", direction: "ASC" });
+        return performers.filter((p) => [p.name, ...p.aliases ?? []].some((n2) => n2.toLowerCase() === key)).map((p) => p.id);
+      },
+      studioScenes: (id, page, perPage) => owns(id) ? db.scenesByCreated(page, perPage, { by: "parentStudio", id }) : Promise.resolve({ count: 0, scenes: [] }),
+      performerScenes: (id, page, perPage) => owns(id) ? db.scenesByCreated(page, perPage, { by: "performers", ids: [id] }) : Promise.resolve({ count: 0, scenes: [] }),
+      scene: (id) => owns(id) ? db.scene(id) : Promise.resolve(null),
+      search: (term, perPage) => db.searchScenes(term, perPage),
+      scenesByHashes: (files2) => db.scenesByFingerprints(files2),
+      // StashDB cannot ask by time: newest updated first, and the caller stops at `since`.
+      changesSince: (_since, page, perPage, scope) => db.scenesByUpdated(page, perPage, void 0, scope)
+    };
+    if (db.scenesOn) {
+      source.scenesOn = (date, performerIds, perPage) => {
+        const ids = performerIds.filter(owns);
+        return ids.length > 0 ? db.scenesOn(date, ids, perPage) : Promise.resolve([]);
+      };
+    }
+    if (db.studiosByWord) source.studiosByWord = (text2) => db.studiosByWord(text2);
+    if (db.studioScenesNear) {
+      source.studioScenesNear = (date, studioIds, perPage) => {
+        const ids = studioIds.filter(owns);
+        return ids.length > 0 ? db.studioScenesNear(date, ids, perPage) : Promise.resolve([]);
+      };
+    }
+    return source;
+  }
+  var NAMED_PERFORMERS, owns;
+  var init_source = __esm({
+    "src/stashdb/source.ts"() {
+      "use strict";
+      init_scene_id();
+      NAMED_PERFORMERS = 10;
+      owns = (id) => sourceOfId(id) === "stashdb";
+    }
+  });
+
   // src/stashdb/sync.ts
   function startWalk(stream, since, pageSize) {
     const size = pageSize ?? (since === null ? FULL_PAGE_SIZE : INCREMENTAL_PAGE_SIZE);
@@ -806,7 +877,7 @@
     const changes = none();
     if (cursor.stream === "scenes") {
       const byDate = cursor.byDate && cursor.since === null && !cursor.filter;
-      const got2 = byDate ? await db.scenesByDate(page, cursor.pageSize, cursor.scope) : await db.scenesByUpdated(page, cursor.pageSize, cursor.filter, cursor.scope);
+      const got2 = byDate ? await db.scenesByDate(page, cursor.pageSize, cursor.scope) : cursor.since !== null && !cursor.filter ? await stashdbSource(db).changesSince(cursor.since, page, cursor.pageSize, cursor.scope) : await db.scenesByUpdated(page, cursor.pageSize, cursor.filter, cursor.scope);
       changes.upserts = got2.scenes.filter((s) => floor === null || isoMs(s.updated) >= floor);
       return { changes, stamps: got2.scenes.map((s) => s.updated), total: got2.count };
     }
@@ -848,6 +919,7 @@
     "src/stashdb/sync.ts"() {
       "use strict";
       init_client();
+      init_source();
       OVERLAP_MS = 10 * 60 * 1e3;
       FULL_PAGE_SIZE = 1500;
       INCREMENTAL_PAGE_SIZE = 500;
@@ -888,25 +960,6 @@
     "src/catalogue/kind.ts"() {
       "use strict";
       KIND = "scene";
-    }
-  });
-
-  // src/catalogue/scene-id.ts
-  function localSceneId(md5) {
-    if (!MD5.test(md5)) throw new Error(`not an MD5: ${md5}`);
-    return LOCAL_SCENE_PREFIX + md5.toLowerCase();
-  }
-  var UUID, MD5, LOCAL_SCENE_PREFIX, LOCAL, isLocalSceneId, isStashDbId, isSceneId;
-  var init_scene_id = __esm({
-    "src/catalogue/scene-id.ts"() {
-      "use strict";
-      UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-      MD5 = /^[0-9a-f]{32}$/i;
-      LOCAL_SCENE_PREFIX = "local-";
-      LOCAL = /^local-[0-9a-f]{32}$/;
-      isLocalSceneId = (id) => LOCAL.test(id);
-      isStashDbId = (id) => UUID.test(id);
-      isSceneId = (id) => isStashDbId(id) || isLocalSceneId(id);
     }
   });
 
@@ -5674,8 +5727,9 @@
     try {
       const apiKey = stashdb ? null : await readApiKey(host);
       const db = stashdb ?? (apiKey ? stashdbFor(host, apiKey) : null);
-      if (!db?.scenesOn) return found;
-      const others = (await db.scenesOn(facts.date, performerIds, SCENES_ON_A_DATE)).filter((s) => !s.deleted && s.id !== item.id).map(sceneFacts);
+      const source = db ? stashdbSource(db) : null;
+      if (!source?.scenesOn) return found;
+      const others = (await source.scenesOn(facts.date, performerIds, SCENES_ON_A_DATE)).filter((s) => !s.deleted && s.id !== item.id).map(sceneFacts);
       if (others.length === 0) return found;
       return found.filter((c) => c.title === void 0 || !namesAnother(facts, others, c.title));
     } catch {
@@ -5689,6 +5743,7 @@
       init_facts();
       init_rule_f();
       init_client();
+      init_source();
       init_search();
     }
   });
@@ -7286,13 +7341,14 @@ Answer with the JSON object only.` }
     const store = new ReleaseStore(host);
     const apiKey = stashdb ? null : await readApiKey(host);
     const db = stashdb ?? (apiKey ? stashdbFor(host, apiKey) : null);
+    const source = db ? stashdbSource(db) : null;
     const ids = new Map(Object.entries(s.performerIds ?? {}));
     let looked = 0;
     const checks = { spent: false };
-    while (db?.scenesOn && s.queue.length > 0 && looked < MAX_PER_CALL && clock() - started < CALL_BUDGET_MS) {
+    while (source?.scenesOn && s.queue.length > 0 && looked < MAX_PER_CALL && clock() - started < CALL_BUDGET_MS) {
       const c = s.queue.shift();
       looked++;
-      const scene = await sceneOfRelease(db, c.title ?? "", now, HINT_LABELS.has(c.indexer ?? "") ? Infinity : MAX_AGE_DAYS, ids);
+      const scene = await sceneOfRelease(source, c.title ?? "", now, HINT_LABELS.has(c.indexer ?? "") ? Infinity : MAX_AGE_DAYS, ids);
       if (!scene) continue;
       run.matched++;
       const stored2 = await keep(host, store, scene, c, now, checks);
@@ -7302,11 +7358,11 @@ Answer with the JSON object only.` }
     const tpbBase = (s.stashIds?.length ?? 0) > 0 ? await tpbAddonBase(host, now) : null;
     if ((s.stashIds?.length ?? 0) > 0 && !tpbBase) s.stashIds = [];
     let filters;
-    while (db && tpbBase && (s.stashIds?.length ?? 0) > 0 && looked < MAX_PER_CALL && clock() - started < CALL_BUDGET_MS) {
+    while (source && tpbBase && (s.stashIds?.length ?? 0) > 0 && looked < MAX_PER_CALL && clock() - started < CALL_BUDGET_MS) {
       const id = s.stashIds.shift();
       looked++;
       if ((await store.get(id))?.releases.some(startsAtOnce)) continue;
-      const scene = await db.scene(id).catch(() => null);
+      const scene = await source.scene(id).catch(() => null);
       if (!scene || scene.deleted || !keepScene(scene, filters ??= await readFilters(host))) continue;
       const hint = await tpbHints(host, tpbBase, id, sceneFacts(scene));
       if (hint.releases.length > 0) run.matched++;
@@ -7330,22 +7386,21 @@ Answer with the JSON object only.` }
     await writeState(host, s);
     return endJobRun(host, "Recent releases", sentenceOf2(run), progressOf(run, 0));
   }
-  async function sceneOfRelease(db, title, now, maxAgeDays, ids) {
+  async function sceneOfRelease(source, title, now, maxAgeDays, ids) {
     const name = sceneName(title, now, maxAgeDays);
-    if (!name || !db.scenesOn) return null;
-    const performerIds = await performersNamed(db, leadNames(name.words), ids);
+    if (!name || !source.scenesOn) return null;
+    const performerIds = await performersNamed(source, leadNames(name.words), ids);
     if (performerIds.length === 0) return null;
-    const scenes = await db.scenesOn(name.date, performerIds, SCENES_ON_A_DATE);
+    const scenes = await source.scenesOn(name.date, performerIds, SCENES_ON_A_DATE);
     return scenesItNames(scenes.filter((sc) => !sc.deleted && releaseMatchesScene(sceneFacts(sc), title)), sceneFacts, title)[0] ?? null;
   }
-  async function performersNamed(db, names3, cache) {
+  async function performersNamed(source, names3, cache) {
     const out = [];
     for (const name of names3) {
       const key = name.toLowerCase();
       let found = cache.get(key);
       if (!found) {
-        const { performers } = await db.performers({ name, page: 1, per_page: 10, sort: "NAME", direction: "ASC" });
-        found = performers.filter((p) => [p.name, ...p.aliases ?? []].some((n2) => n2.toLowerCase() === key)).map((p) => p.id);
+        found = await source.performersNamed(name);
         cache.set(key, found);
       }
       out.push(...found);
@@ -7429,6 +7484,7 @@ Answer with the JSON object only.` }
       init_job();
       init_facts();
       init_client();
+      init_source();
       init_rule_f();
       init_catalogues();
       init_providers();
@@ -8375,23 +8431,23 @@ Answer with the JSON object only.` }
     }
     return words7.length >= 2 ? words7.join(" ") : null;
   }
-  async function scenesNamed(db, text2, performers) {
+  async function scenesNamed(source, text2, performers) {
     if (isImageSet(text2)) return [];
     const read7 = readName(text2);
-    if (read7 && db.scenesOn) {
-      const performerIds = await performersNamed(db, leadNames(read7.words), performers);
+    if (read7 && source.scenesOn) {
+      const performerIds = await performersNamed(source, leadNames(read7.words), performers);
       if (performerIds.length > 0) {
-        const scenes2 = await db.scenesOn(read7.date, performerIds, SCENES_ON_A_DATE);
+        const scenes2 = await source.scenesOn(read7.date, performerIds, SCENES_ON_A_DATE);
         const named3 = scenesItNames(scenes2.filter((s) => !s.deleted && releaseMatchesScene(sceneFacts(s), text2)), sceneFacts, text2);
         if (named3.length > 0) return named3;
       }
-      const byStudio = await studioScenesNamed(db, text2, read7.date, performers);
+      const byStudio = await studioScenesNamed(source, text2, read7.date, performers);
       if (byStudio.length > 0) return byStudio;
     }
     const undated = undatedRead(text2);
     if (!undated) return [];
     const dated = dateIn(text2) !== null;
-    const scenes = await db.searchScenes(undated, SEARCHED_SCENES);
+    const scenes = await source.search(undated, SEARCHED_SCENES);
     return scenes.filter((s) => {
       if (s.deleted) return false;
       const facts = sceneFacts(s);
@@ -8399,8 +8455,8 @@ Answer with the JSON object only.` }
       return releaseMatchesScene(facts, undated);
     });
   }
-  async function studioScenesNamed(db, text2, date, memory) {
-    if (!db.studiosByWord || !db.studioScenesNear) return [];
+  async function studioScenesNamed(source, text2, date, memory) {
+    if (!source.studiosByWord || !source.studioScenesNear) return [];
     const found = dateIn(text2);
     if (!found) return [];
     const words7 = text2.slice(0, found.start).split(/[\s._\-[\]()]+/).filter((w) => w !== "" && !isTagWord(w));
@@ -8409,18 +8465,18 @@ Answer with the JSON object only.` }
       const key = `studio:${squashFolded(phrase)}`;
       let ids = memory.get(key);
       if (!ids) {
-        ids = studiosNamedBy(await db.studiosByWord(phrase), phrase).slice(0, STUDIOS_NAMED_MAX).map((s) => s.id);
+        ids = studiosNamedBy(await source.studiosByWord(phrase), phrase).slice(0, STUDIOS_NAMED_MAX).map((s) => s.id);
         memory.set(key, ids);
       }
       if (ids.length === 0) continue;
-      const scenes = await db.studioScenesNear(date, ids, STUDIO_SCENES_NEAR);
+      const scenes = await source.studioScenesNear(date, ids, STUDIO_SCENES_NEAR);
       return scenesItNames(scenes.filter((s) => !s.deleted && dateNear(sceneFacts(s).date, date) && releaseMatchesScene(sceneFacts(s), text2)), sceneFacts, text2);
     }
     return [];
   }
-  async function identifyByName(db, path, durationSec, performers) {
+  async function identifyByName(source, path, durationSec, performers) {
     for (const text2 of readsOf(path)) {
-      const named3 = await scenesNamed(db, text2, performers);
+      const named3 = await scenesNamed(source, text2, performers);
       if (named3.length === 0) continue;
       if (named3.length !== 1) return null;
       const scene = named3[0];
@@ -8586,7 +8642,7 @@ Answer with the JSON object only.` }
     for (const r of await store.all()) if (r.sceneId && wanted.has(r.sceneId)) bySceneId.set(r.sceneId, [...bySceneId.get(r.sceneId) ?? [], r]);
     if (bySceneId.size === 0) return kept2;
     const scenes = /* @__PURE__ */ new Map();
-    for (const [id, own] of bySceneId) if (own.some((r) => r.state !== "ignored" && r.state !== "set-aside")) scenes.set(id, await db.scene(id));
+    for (const [id, own] of bySceneId) if (own.some((r) => r.state !== "ignored" && r.state !== "set-aside")) scenes.set(id, await stashdbSource(db).scene(id));
     const detailsStore = new LocalSceneDetailsStore(host.kv);
     for (const [id, own] of bySceneId) {
       const scene = scenes.get(id) ?? null;
@@ -8624,6 +8680,7 @@ Answer with the JSON object only.` }
       "use strict";
       init_item();
       init_kind();
+      init_source();
       init_details();
       init_fold_merges();
       init_hidden();
@@ -8715,7 +8772,7 @@ Answer with the JSON object only.` }
       PresetRefused = class extends Error {
       };
       watchKey = (viewer, sceneId) => {
-        const hex = sceneId.toLowerCase().replace(LOCAL_SCENE_PREFIX, "").replace(/[^0-9a-f]/g, "");
+        const hex = sceneId.toLowerCase().replace(LOCAL_SCENE_PREFIX, "").replace(THEPORNDB_PREFIX, "").replace(/[^0-9a-f]/g, "");
         return `watch/${viewer}/${hex[0] ?? "0"}`;
       };
       favouritesKey = (viewer) => `favourites/${viewer}`;
@@ -11479,6 +11536,27 @@ Answer with the JSON object only.` }
     }
   });
 
+  // src/stash/stash-ids.ts
+  function stashIdOf(id) {
+    if (isThePornDbId(id)) return { endpoint: THEPORNDB_URL, stash_id: id.slice(THEPORNDB_PREFIX.length).toLowerCase() };
+    if (isStashDbId(id)) return { endpoint: STASHDB_URL, stash_id: id };
+    return null;
+  }
+  function idAtEndpoint(endpoint, stashId) {
+    if (!endpoint || endpoint === STASHDB_URL) return sourceOfId(stashId) === "stashdb" ? stashId : null;
+    if (endpoint === THEPORNDB_URL) return sourceOfId(stashId) === "theporndb" ? stashId.toLowerCase() : thePornDbId(stashId);
+    return null;
+  }
+  var THEPORNDB_URL;
+  var init_stash_ids = __esm({
+    "src/stash/stash-ids.ts"() {
+      "use strict";
+      init_scene_id();
+      init_client();
+      THEPORNDB_URL = "https://theporndb.net/graphql";
+    }
+  });
+
   // src/stash/scenes.ts
   function sortOf(sort) {
     switch (sort) {
@@ -11758,7 +11836,8 @@ Answer with the JSON object only.` }
           break;
         }
         // A StashDB Scene has one StashDB id, its own (the indexed `stashId`); a Local Scene has none
-        // (its `stashId` is its own `local-` id, never a StashDB one).
+        // (its `stashId` is its own `local-` id, never a StashDB one). An id asked at an endpoint is
+        // read as that source's (`idAtEndpoint`): a `tpdb-` id is never taken for StashDB's.
         case "stash_id_endpoint": {
           const s = c;
           const modifier = s.modifier ?? "EQUALS";
@@ -11774,10 +11853,13 @@ Answer with the JSON object only.` }
               if (yes && ours) add(excludeFacets, LOCAL_SCENE_FIELD, ["yes"]);
               else if (yes) empty2 = true;
               else if (ours) facets[LOCAL_SCENE_FIELD] = ["yes"];
-            } else if (!ours || isLocalSceneId(s.stash_id)) {
-              if (yes) empty2 = true;
-            } else if (yes) facets.stashId = [...facets.stashId ?? [], s.stash_id];
-            else add(excludeFacets, "stashId", [s.stash_id]);
+            } else {
+              const id = idAtEndpoint(s.endpoint, s.stash_id);
+              if (id === null) {
+                if (yes) empty2 = true;
+              } else if (yes) facets.stashId = [...facets.stashId ?? [], id];
+              else add(excludeFacets, "stashId", [id]);
+            }
           } else throw new UnsupportedFilter(`StashDB id (${modifier})`);
           break;
         }
@@ -12001,9 +12083,9 @@ Answer with the JSON object only.` }
       init_criteria();
       init_understand();
       init_scenes();
-      init_scene_id();
       init_paging();
       init_client();
+      init_stash_ids();
       init_paging();
       featuredGenders = (ctx) => ctx.featured?.length ? ctx.featured : Object.keys(AGE_FIELDS);
       PERSONAL = {
@@ -12135,7 +12217,8 @@ Answer with the JSON object only.` }
         {
           __typename: "VideoFile",
           id,
-          path: `stashdb:${id}`,
+          // The source the Scene is from, never StashDB for a ThePornDB Scene (`scene-id.ts`).
+          path: `${sourceOfId(id) === "theporndb" ? "theporndb" : "stashdb"}:${id}`,
           basename: item.title,
           size: 0,
           duration: duration2,
@@ -13313,12 +13396,14 @@ Answer with the JSON object only.` }
     return { __typename: "FindTagsResultType", count: count2, tags: page.map(([t, n2]) => toStashTag(t, n2, mine.starred.includes(t.id))) };
   }
   async function findPerformer(host, db, id, mine = NONE) {
+    if (sourceOfId(id) !== "stashdb") return null;
     const p = await db.performer(id);
     if (!p) return null;
     remember(host, "performer", p.id, p.name);
     return toStashPerformer(p, await sceneCount(host, "performer", p), mine.starred.includes(p.id), mine.ratings?.[p.id] ?? null);
   }
   async function findStudio(host, db, id, mine = NONE) {
+    if (sourceOfId(id) !== "stashdb") return null;
     const s = await db.studio(id);
     if (!s) return null;
     remember(host, "studio", s.id, s.name);
@@ -13326,6 +13411,7 @@ Answer with the JSON object only.` }
     return toStashStudio(s, await sceneCount(host, "studio", s), mine.starred.includes(s.id), mine.ratings?.[s.id] ?? null, logos);
   }
   async function findTag(host, db, id, mine = NONE) {
+    if (sourceOfId(id) !== "stashdb") return null;
     const t = UUID_ID.test(id) ? await db.tag(id) : (await db.tagsNamed([id]).catch(() => [null]))[0] ?? null;
     if (!t) return null;
     remember(host, "tag", t.id, t.name);
@@ -13372,6 +13458,7 @@ Answer with the JSON object only.` }
       init_counts();
       init_paging();
       init_exact();
+      init_scene_id();
       init_criteria();
       init_images();
       init_scenes2();
@@ -15463,12 +15550,12 @@ Answer with the JSON object only.` }
     if (next && !(next.off >= closest2.off * CLEARLY_TIMES && next.off - closest2.off >= CLEARLY_SEC)) return { tie: true };
     return { scene: closest2.scene };
   }
-  async function lookUpFingerprints(db, files2) {
+  async function lookUpFingerprints(source, files2) {
     const verdicts = files2.map(() => null);
     const asked = files2.map((f) => fingerprintQuery(f.fingerprints));
     const sent = files2.map((_, i) => i).filter((i) => asked[i].length > 0);
     if (sent.length === 0) return verdicts;
-    const answers = await db.scenesByFingerprints(sent.map((i) => asked[i]));
+    const answers = await source.scenesByHashes(sent.map((i) => asked[i]));
     sent.forEach((i, k) => {
       verdicts[i] = decideByFingerprint(answers[k] ?? [], asked[i], files2[i].durationSec);
     });
@@ -15480,6 +15567,7 @@ Answer with the JSON object only.` }
   init_frames();
   init_pictures();
   init_client();
+  init_source();
   init_identify();
   init_scene_id();
 
@@ -15489,6 +15577,7 @@ Answer with the JSON object only.` }
   init_scene_id();
   init_kind();
   init_store2();
+  init_source();
   init_scenes();
   init_store();
   var LEAVING_KEY = "local/leaving";
@@ -15520,7 +15609,7 @@ Answer with the JSON object only.` }
     if (!db) return false;
     let scene;
     try {
-      scene = await db.scene(sceneId);
+      scene = await stashdbSource(db).scene(sceneId);
     } catch {
       return false;
     }
@@ -15653,6 +15742,7 @@ Answer with the JSON object only.` }
   init_filters();
   init_job();
   init_scene_id();
+  init_source();
   init_actions();
   init_roots();
   init_scenes();
@@ -15713,7 +15803,7 @@ Answer with the JSON object only.` }
       await writeLocalScene(host, restored);
       return true;
     }
-    const scene = db ? await db.scene(r.sceneId).catch(() => null) : null;
+    const scene = db ? await stashdbSource(db).scene(r.sceneId).catch(() => null) : null;
     if (!scene || scene.deleted) {
       await store.remove(r.root, r.path);
       return false;
@@ -16015,6 +16105,7 @@ Answer with the JSON object only.` }
 
   // src/local/moves.ts
   init_scene_id();
+  init_source();
   init_model();
   init_roots();
   init_scenes();
@@ -16073,7 +16164,7 @@ Answer with the JSON object only.` }
       if (!db) return null;
       let scene;
       try {
-        scene = await db.scene(origin.sceneId);
+        scene = await stashdbSource(db).scene(origin.sceneId);
       } catch {
         return null;
       }
@@ -16262,7 +16353,7 @@ Answer with the JSON object only.` }
     const split = async (scene, r) => {
       if (splittable(r)) await splitIfPart(ctx, r.path, scene);
     };
-    if (await restore(ctx.host, file, ctx.store, ctx.db, ctx.filters, split)) {
+    if (await restore(ctx.host, file, ctx.store, ctx.source, ctx.filters, split)) {
       run.counts.returned = (run.counts.returned ?? 0) + 1;
       return "taken";
     }
@@ -16387,7 +16478,7 @@ Answer with the JSON object only.` }
       run.counts.unmatched++;
       return "taken";
     }
-    const known = await ctx.db.scene(original.sceneId).catch(() => null);
+    const known = await ctx.source.scene(original.sceneId).catch(() => null);
     if (!known || known.deleted) return null;
     second.matched = matchedScene(known);
     const held2 = original.matchedBy === "fingerprint" ? localSceneFileAt(await ctx.store.get(file.root, file.path), contentKey(file)) : null;
@@ -16400,8 +16491,9 @@ Answer with the JSON object only.` }
   var identified = async (ctx, file) => {
     const { host, run, store, clock } = ctx;
     const db = ctx.db;
+    const source = ctx.source;
     const key = contentKey(file);
-    const verdict = file.local ? null : await fingerprintStage(host, run, file, db);
+    const verdict = file.local ? null : await fingerprintStage(host, run, file, source);
     if (verdict === "wait") return { wait: 2e3 };
     if (verdict === "retry") {
       run.counts.retry++;
@@ -16413,7 +16505,7 @@ Answer with the JSON object only.` }
     const held2 = localSceneFileAt(was, key);
     const ofLocalScene = held2?.same ? held2.id : null;
     const replacedOf = held2 && !held2.same ? held2.id : null;
-    const found = file.local ? null : byFingerprint ?? (verdict || ofLocalScene ? null : await identifyByName(db, file.path, file.probe.durationSec, ctx.performers));
+    const found = file.local ? null : byFingerprint ?? (verdict || ofLocalScene ? null : await identifyByName(source, file.path, file.probe.durationSec, ctx.performers));
     const partOf = was?.partOf ?? (held2 ? await partOfLocalScene(store, held2.id) : void 0);
     const scene = found && ofLocalScene && partOf === found.id ? null : found;
     if (!file.md5 && was?.md5 && contentKey(was) === key) file.md5 = was.md5;
@@ -16519,14 +16611,14 @@ Answer with the JSON object only.` }
     if (job === "wait") return "wait";
     return (job?.state === "done" ? job.result?.md5?.toLowerCase() : void 0) ?? null;
   }
-  async function fingerprintStage(host, run, file, db) {
+  async function fingerprintStage(host, run, file, source) {
     const fp = file.fingerprints ??= {};
     const durationSec = file.probe?.durationSec ?? 0;
     if (!file.oshashLookedUp) {
       if (usableHash("oshash", fp.oshash)) {
         let verdict;
         try {
-          [verdict] = await lookUpFingerprints(db, [{ fingerprints: { oshash: fp.oshash }, durationSec }]);
+          [verdict] = await lookUpFingerprints(source, [{ fingerprints: { oshash: fp.oshash }, durationSec }]);
         } catch {
           return "retry";
         }
@@ -16544,12 +16636,12 @@ Answer with the JSON object only.` }
     }
     if (fingerprintQuery(fp).length === 0) return null;
     try {
-      return (await lookUpFingerprints(db, [{ fingerprints: fp, durationSec }]))[0] ?? null;
+      return (await lookUpFingerprints(source, [{ fingerprints: fp, durationSec }]))[0] ?? null;
     } catch {
       return "retry";
     }
   }
-  async function restore(host, file, store, db, filters, after2) {
+  async function restore(host, file, store, source, filters, after2) {
     const r = await store.get(file.root, file.path);
     if (!r || r.state !== "missing" || !r.was || !r.sceneId) return true;
     const { was, missingSince: _since, missingAt: _at, ...rest } = r;
@@ -16559,10 +16651,10 @@ Answer with the JSON object only.` }
       await writeLocalScene(host, restored);
       return true;
     }
-    if (!db) return false;
+    if (!source) return false;
     let scene;
     try {
-      scene = await db.scene(r.sceneId);
+      scene = await source.scene(r.sceneId);
     } catch {
       return false;
     }
@@ -16798,6 +16890,7 @@ Answer with the JSON object only.` }
     }
     const key = options.stashdb ? null : await readApiKey(host);
     const db = options.stashdb ?? (key ? stashdbFor(host, key) : null);
+    const source = db ? stashdbSource(db) : null;
     if (!run.settled) {
       const verdict = await settle2(host, s, run, store, db, started, () => clock() - started < CALL_BUDGET_MS2);
       if (verdict) {
@@ -16822,7 +16915,7 @@ Answer with the JSON object only.` }
       contents.current = new ByContent(store);
       run.counts.folded = (run.counts.folded ?? 0) + 1;
     };
-    const ctx = { host, run, healthyMs: s.healthyMs ?? 0, store, db, filters, performers, detailsStore, clock, record, fold: fold2, contents };
+    const ctx = { host, run, healthyMs: s.healthyMs ?? 0, store, db, source, filters, performers, detailsStore, clock, record, fold: fold2, contents };
     while (run.queue.length > 0 && clock() - started < CALL_BUDGET_MS2) {
       const claim = await claimFile(ctx, run.queue[0]);
       if (claim === "again") continue;
@@ -16832,7 +16925,7 @@ Answer with the JSON object only.` }
     if (run.queue.length > 0) {
       return pause(progressOf2(run, false), 0);
     }
-    if (db) {
+    if (source) {
       if (s.relookedAt === void 0) s.relookedAt = run.startedAt;
       else if (!run.relook && run.startedAt - s.relookedAt >= RELOOK_DAYS * 864e5) {
         const all2 = await store.all();
@@ -16854,7 +16947,7 @@ Answer with the JSON object only.` }
         const files2 = await relookFiles(store, ids);
         let verdicts;
         try {
-          verdicts = await lookUpFingerprints(db, files2.map(([, r]) => ({ fingerprints: r.fingerprints ?? {}, durationSec: r.probe?.durationSec ?? 0 })));
+          verdicts = await lookUpFingerprints(source, files2.map(([, r]) => ({ fingerprints: r.fingerprints ?? {}, durationSec: r.probe?.durationSec ?? 0 })));
         } catch {
           delete run.relook;
           break;
@@ -16876,7 +16969,7 @@ Answer with the JSON object only.` }
     if (await reshape(host, store, run, !s.last, () => clock() - started < CALL_BUDGET_MS2)) {
       return pause("Writing Local Scenes again.", 0);
     }
-    if (db && await splitEarlierParts({ host, store, detailsStore, record, counts: run.counts }, db, run, () => clock() - started < CALL_BUDGET_MS2)) {
+    if (source && await splitEarlierParts({ host, store, detailsStore, record, counts: run.counts }, source, run, () => clock() - started < CALL_BUDGET_MS2)) {
       return pause("Splitting numbered parts into Local Scenes.", 0);
     }
     const unreadSizes = new Set(run.unread ?? []);
@@ -16936,7 +17029,7 @@ Answer with the JSON object only.` }
     await host.kv.put(LOCAL_SCENE_SHAPE_KEY, String(LOCAL_SCENE_SHAPE));
     return false;
   }
-  async function splitEarlierParts(ctx, db, run, more) {
+  async function splitEarlierParts(ctx, source, run, more) {
     if (!run.splitting) {
       if (await ctx.host.kv.get(PARTS_SPLIT_KEY) === "1") return false;
       const numbered = /* @__PURE__ */ new Map();
@@ -16944,7 +17037,7 @@ Answer with the JSON object only.` }
       run.splitting = [...numbered].filter(([, n2]) => n2 >= 2).map(([id]) => id);
     }
     while (run.splitting.length > 0 && more()) {
-      const scene = await db.scene(run.splitting[0]).catch(() => null);
+      const scene = await source.scene(run.splitting[0]).catch(() => null);
       if (scene && !scene.deleted) await splitParts(ctx, scene);
       else if (!scene) run.splitRetry = true;
       run.splitting = run.splitting.slice(1);
@@ -17069,6 +17162,7 @@ Answer with the JSON object only.` }
   // src/playback/pack-matching.ts
   init_filters();
   init_facts();
+  init_source();
   init_pack_rule();
   init_pack_store();
   init_pack_leads();
@@ -17076,6 +17170,7 @@ Answer with the JSON object only.` }
 
   // src/playback/pack-checks.ts
   init_facts();
+  init_source();
   init_feed();
   init_pack_match_record();
   init_availability();
@@ -17168,7 +17263,7 @@ Answer with the JSON object only.` }
       await done();
       return { progress: "Favourites' Packs: a Pack file waiting for its check was dropped or checked since.", available: 0 };
     }
-    const stash = await db.scene(picked.s).catch(() => null);
+    const stash = await stashdbSource(db).scene(picked.s).catch(() => null);
     if (!stash || stash.deleted) {
       await done();
       return { progress: "Favourites' Packs: a Scene waiting for its Pack file's check is gone from StashDB.", available: 0 };
@@ -17249,7 +17344,6 @@ Answer with the JSON object only.` }
   var SCENES_PREFIX = "pack-fav/scenes/";
   var MATCHED_PREFIX = "pack-fav/matched/";
   var newHeldScenes = () => ({ page: 1, seen: 0, chunks: 0, done: false, fails: 0 });
-  var filterOf = (kind, id) => kind === "studio" ? { by: "parentStudio", id } : { by: "performers", ids: [id] };
   var compact2 = (f) => ({
     title: f.title,
     studio: f.studio,
@@ -17261,7 +17355,8 @@ Answer with the JSON object only.` }
   async function holdScenesPage(host, db, kind, id, held2, matchedBefore = /* @__PURE__ */ new Set()) {
     let got;
     try {
-      got = await db.scenesByCreated(held2.page, SCENES_PER_PAGE, filterOf(kind, id));
+      const source = stashdbSource(db);
+      got = await (kind === "studio" ? source.studioScenes(id, held2.page, SCENES_PER_PAGE) : source.performerScenes(id, held2.page, SCENES_PER_PAGE));
     } catch {
       held2.fails++;
       if (held2.fails >= PAGE_TRIES) Object.assign(held2, { failed: true, done: true });
@@ -17355,7 +17450,7 @@ Answer with the JSON object only.` }
       if (others.some((r) => sameFile(r, candidate))) continue;
       const releases = rank([candidate, ...others]).slice(0, MAX_RELEASES);
       if (!releases.some((r) => sameFile(r, candidate))) continue;
-      const stash = await db.scene(id).catch(() => null);
+      const stash = await stashdbSource(db).scene(id).catch(() => null);
       filters ??= await readFilters(host);
       if (!stash || stash.deleted || !keepScene(stash, filters)) continue;
       const wasAvailable = startsNow(before);
@@ -17417,7 +17512,7 @@ Answer with the JSON object only.` }
         });
       }
       try {
-        if (await settle(host, id, "packMatch", { stash: () => db.scene(id), shown: true }) === "no") unmarked++;
+        if (await settle(host, id, "packMatch", { stash: () => stashdbSource(db).scene(id), shown: true }) === "no") unmarked++;
       } catch {
         retry(entry);
       }
@@ -17465,6 +17560,7 @@ Answer with the JSON object only.` }
   init_filters();
   init_item();
   init_trending();
+  init_source();
   init_prepare();
   init_prepare();
   init_length_check();
@@ -17557,7 +17653,7 @@ Answer with the JSON object only.` }
       if (items.length >= TRENDING_PREWARM) break;
       if ((await store.get(id))?.releases.some(startsAtOnce)) continue;
       if ((await locals.forScene(id).catch(() => [])).length > 0) continue;
-      const scene = await db.scene(id).catch(() => null);
+      const scene = await stashdbSource(db).scene(id).catch(() => null);
       if (!scene || scene.deleted || !keepScene(scene, filters)) continue;
       items.push(sceneToItem(scene, false, filters));
     }
@@ -18078,6 +18174,7 @@ Answer with the JSON object only.` }
   init_job();
   init_filters();
   init_item();
+  init_source();
   init_availability();
   init_length_check();
   init_prepared();
@@ -18203,7 +18300,7 @@ Answer with the JSON object only.` }
         stillUnprobed.push(id);
         continue;
       }
-      const scene = await db.scene(id).catch(() => null);
+      const scene = await stashdbSource(db).scene(id).catch(() => null);
       if (!scene || scene.deleted || !keepScene(scene, filters)) continue;
       probes++;
       const { verdict } = await checkLength(host, sceneToItem(scene, true, filters));
@@ -18218,7 +18315,7 @@ Answer with the JSON object only.` }
         waiting2.push(id);
         continue;
       }
-      const stash = () => (written++, db.scene(id));
+      const stash = () => (written++, stashdbSource(db).scene(id));
       try {
         if (await settle(host, id, "recheck", { stash, filters, shown: true }) === "no") counts2.unmarked++;
         await forgetRechecked(store, id);
@@ -19129,7 +19226,6 @@ ${phrase}`);
   init_item();
   init_performers();
   init_performer_catalogue();
-  init_client();
   init_scene_id();
 
   // src/local/stashflow-edit.ts
@@ -19348,6 +19444,7 @@ ${phrase}`);
   init_directory();
 
   // src/stash/tag-ids.ts
+  init_scene_id();
   init_storage();
   init_instance_memory();
   var TAG_IDS_KEY = "stash/tag-ids";
@@ -19386,8 +19483,9 @@ ${phrase}`);
     const latest = { ...await read6(host, now) };
     ask2.forEach((name, i) => {
       const tag = found[i];
-      latest[name] = tag?.id ? tag.id : [null, now];
-      if (tag?.id) out.set(name, tag.id);
+      const id = tag?.id && sourceOfId(tag.id) === "stashdb" ? tag.id : null;
+      latest[name] = id ?? [null, now];
+      if (id) out.set(name, id);
     });
     const keys = Object.keys(latest);
     if (keys.length > MAX_NAMES2) for (const k of keys.slice(0, keys.length - MAX_NAMES2)) delete latest[k];
@@ -19407,6 +19505,7 @@ ${phrase}`);
   }
 
   // src/stash/graphql.ts
+  init_stash_ids();
   init_exact();
   init_viewer_state();
   init_paging();
@@ -20131,10 +20230,11 @@ ${phrase}`);
         return null;
     }
   }
-  var FROM_STASHDB = /* @__PURE__ */ new Set(["Scene", "Performer", "Studio", "Tag"]);
+  var FROM_SOURCE = /* @__PURE__ */ new Set(["Scene", "Performer", "Studio", "Tag"]);
   var derived = (type, field, object) => {
-    if (field === "stash_ids" && FROM_STASHDB.has(type) && typeof object.id === "string" && isStashDbId(object.id)) {
-      return [{ __typename: "StashID", endpoint: STASHDB_URL, stash_id: object.id }];
+    if (field === "stash_ids" && FROM_SOURCE.has(type) && typeof object.id === "string") {
+      const at = stashIdOf(object.id);
+      if (at) return [{ __typename: "StashID", ...at }];
     }
     if (field === "o_counter") return 0;
     return void 0;

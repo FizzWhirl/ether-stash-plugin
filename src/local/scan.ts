@@ -67,7 +67,9 @@ import { fingerprintQuery, lookUpFingerprints, sceneOf, type Fingerprints, type 
 import { faultCode } from "../words/model.ts";
 import { takeFrames } from "./frames.ts";
 import { bestFirst } from "./pictures.ts";
+import type { CatalogueSource } from "../catalogue/source.ts";
 import { FINGERPRINT_FILES_PER_CALL, type StashDB, type StashScene } from "../stashdb/client.ts";
+import { stashdbSource } from "../stashdb/source.ts";
 import { identifyByName } from "./identify.ts";
 import { isLocalSceneId } from "../catalogue/scene-id.ts";
 import { localFileLeft, retryLeaving } from "./leave.ts";
@@ -569,6 +571,7 @@ export async function localScanStep(host: Host, options: { stashdb?: StashDB; no
 
   const key = options.stashdb ? null : await readApiKey(host);
   const db = options.stashdb ?? (key ? stashdbFor(host, key) : null);
+  const source = db ? stashdbSource(db) : null;
 
   if (!run.settled) {
     const verdict = await settle(host, s, run, store, db, started, () => clock() - started < CALL_BUDGET_MS);
@@ -598,7 +601,7 @@ export async function localScanStep(host: Host, options: { stashdb?: StashDB; no
     run.counts.folded = (run.counts.folded ?? 0) + 1;
   };
 
-  const ctx: ClaimContext = { host, run, healthyMs: s.healthyMs ?? 0, store, db, filters, performers, detailsStore, clock, record, fold, contents };
+  const ctx: ClaimContext = { host, run, healthyMs: s.healthyMs ?? 0, store, db, source, filters, performers, detailsStore, clock, record, fold, contents };
   while (run.queue.length > 0 && clock() - started < CALL_BUDGET_MS) {
     const claim = await claimFile(ctx, run.queue[0]!);
     if (claim === "again") continue;
@@ -610,7 +613,7 @@ export async function localScanStep(host: Host, options: { stashdb?: StashDB; no
     return pause(progressOf(run, false), 0);
   }
   // Every Local Scene looked up again by its stored fingerprints, now and then (ticket 16).
-  if (db) {
+  if (source) {
     if (s.relookedAt === undefined) s.relookedAt = run.startedAt;
     else if (!run.relook && run.startedAt - s.relookedAt >= RELOOK_DAYS * 86_400_000) {
       const all = await store.all();
@@ -634,7 +637,7 @@ export async function localScanStep(host: Host, options: { stashdb?: StashDB; no
       const files = await relookFiles(store, ids);
       let verdicts: FingerprintVerdict[];
       try {
-        verdicts = await lookUpFingerprints(db, files.map(([, r]) => ({ fingerprints: r.fingerprints ?? {}, durationSec: r.probe?.durationSec ?? 0 })));
+        verdicts = await lookUpFingerprints(source, files.map(([, r]) => ({ fingerprints: r.fingerprints ?? {}, durationSec: r.probe?.durationSec ?? 0 })));
       } catch {
         // StashDB failed: the next scan tries again.
         delete run.relook;
@@ -658,7 +661,7 @@ export async function localScanStep(host: Host, options: { stashdb?: StashDB; no
   if (await reshape(host, store, run, !s.last, () => clock() - started < CALL_BUDGET_MS)) {
     return pause("Writing Local Scenes again.", 0);
   }
-  if (db && (await splitEarlierParts({ host, store, detailsStore, record, counts: run.counts }, db, run, () => clock() - started < CALL_BUDGET_MS))) {
+  if (source && (await splitEarlierParts({ host, store, detailsStore, record, counts: run.counts }, source, run, () => clock() - started < CALL_BUDGET_MS))) {
     return pause("Splitting numbered parts into Local Scenes.", 0);
   }
   // Ignored files no longer on disk are dropped, now that any of them moved is Ignored at its new place.
@@ -745,7 +748,7 @@ async function reshape(host: Host, store: LocalFileStore, run: ScanRun, fresh: b
  * `more()` allows. True while some are left for the next call. A Scene StashDB does not answer now
  * is tried again at the next scan's end.
  */
-async function splitEarlierParts(ctx: SplitContext, db: StashDB, run: ScanRun, more: () => boolean): Promise<boolean> {
+async function splitEarlierParts(ctx: SplitContext, source: CatalogueSource, run: ScanRun, more: () => boolean): Promise<boolean> {
   if (!run.splitting) {
     if ((await ctx.host.kv.get(PARTS_SPLIT_KEY)) === "1") return false;
     const numbered = new Map<string, number>();
@@ -753,7 +756,7 @@ async function splitEarlierParts(ctx: SplitContext, db: StashDB, run: ScanRun, m
     run.splitting = [...numbered].filter(([, n]) => n >= 2).map(([id]) => id);
   }
   while (run.splitting.length > 0 && more()) {
-    const scene = await db.scene(run.splitting[0]!).catch(() => null);
+    const scene = await source.scene(run.splitting[0]!).catch(() => null);
     if (scene && !scene.deleted) await splitParts(ctx, scene);
     else if (!scene) run.splitRetry = true;
     run.splitting = run.splitting.slice(1);

@@ -19,9 +19,9 @@ import { asksNothing, dateRanges, idsOf, isSet, passes, rangesOf, UnsupportedFil
 import type { Watched } from "./viewer-state.ts";
 import { tagFamily, yearRange, type Understood } from "./understand.ts";
 import { LOCAL_FILE_FIELD, LOCAL_SCENE_FIELD } from "../local/scenes.ts";
-import { isLocalSceneId } from "../catalogue/scene-id.ts";
 import { MAX_FACET_VALUES } from "./paging.ts";
 import { STASHDB_URL } from "../stashdb/client.ts";
+import { idAtEndpoint } from "./stash-ids.ts";
 
 type Item = KindItemInput & { unavailable?: unknown };
 
@@ -538,7 +538,8 @@ export async function sceneQuery(filter: FindFilter, sceneFilter: Record<string,
         break;
       }
       // A StashDB Scene has one StashDB id, its own (the indexed `stashId`); a Local Scene has none
-      // (its `stashId` is its own `local-` id, never a StashDB one).
+      // (its `stashId` is its own `local-` id, never a StashDB one). An id asked at an endpoint is
+      // read as that source's (`idAtEndpoint`): a `tpdb-` id is never taken for StashDB's.
       case "stash_id_endpoint": {
         const s = c as { endpoint?: string | null; stash_id?: string | null; modifier?: string };
         const modifier = s.modifier ?? "EQUALS";
@@ -555,10 +556,13 @@ export async function sceneQuery(filter: FindFilter, sceneFilter: Record<string,
             if (yes && ours) add(excludeFacets, LOCAL_SCENE_FIELD, ["yes"]);
             else if (yes) empty = true;
             else if (ours) facets[LOCAL_SCENE_FIELD] = ["yes"];
-          } else if (!ours || isLocalSceneId(s.stash_id)) {
-            if (yes) empty = true;
-          } else if (yes) facets.stashId = [...(facets.stashId ?? []), s.stash_id];
-          else add(excludeFacets, "stashId", [s.stash_id]);
+          } else {
+            const id = idAtEndpoint(s.endpoint, s.stash_id);
+            if (id === null) {
+              if (yes) empty = true;
+            } else if (yes) facets.stashId = [...(facets.stashId ?? []), id];
+            else add(excludeFacets, "stashId", [id]);
+          }
         } else throw new UnsupportedFilter(`StashDB id (${modifier})`);
         break;
       }
