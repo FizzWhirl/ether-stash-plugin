@@ -30,6 +30,7 @@ import type { StashScene } from "../stashdb/client.ts";
 import { readJSON } from "../storage.ts";
 import { keptKind, LIST_OF_TYPE, listsKept, type ThePornDBList } from "./jav-movies.ts";
 import { stashDbHolds } from "./gap-fill.ts";
+import { withStashDbTags } from "./tags.ts";
 
 /** The What to import setting that keeps creator sites (`isCreatorSite`); off by default. */
 export const CREATOR_SITES_SETTING = "creatorSites";
@@ -227,9 +228,11 @@ export interface Kept {
 }
 
 /** Keeps these ThePornDB Scenes as Scene items, leaving out what the Catalogue does not hold. */
-export async function keepThePornDBScenes(host: Host, scenes: StashScene[], nowMs: number): Promise<Kept> {
+export async function keepThePornDBScenes(host: Host, given: StashScene[], nowMs: number): Promise<Kept> {
   const kinds = host.kinds;
   if (!kinds) throw new Error("kinds service missing: the manifest must declare the scene kind");
+  // With a StashDB key, Tags StashDB holds are StashDB's before the excluded Tags are read (`tags.ts`).
+  const scenes = await withStashDbTags(host, given, nowMs);
   const filters = await readFilters(host);
   const showUpcoming = await readShowUpcoming(host);
   const today = todayOf(nowMs);
