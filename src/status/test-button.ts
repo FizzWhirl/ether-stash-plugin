@@ -8,8 +8,8 @@
 // - **The keys.** StashDB is asked, and its answer is recorded for step 1 (`noteKeyAnswer`); so is
 //   ThePornDB's, when a token is saved. No key for either source, a rejected one (named) or no
 //   answer from StashDB is the whole message: nothing else can be checked.
-// - **Left-out Tag and Studio names** StashDB does not know (typed by hand in What to import) are
-//   named and fail Test, since an unknown name leaves nothing out.
+// - **Left-out Tag and Studio names** StashDB does not know (with a ThePornDB token too, that
+//   neither knows; `scopeNamesNote`) are named and fail Test, since an unknown name leaves nothing out.
 // - **The ThePornDB token**, when one is saved: accepted or not is said either way, and a token
 //   ThePornDB rejects or could not check fails Test.
 // - **The Hint providers** that are on. One that is down is counted in a few words and does not

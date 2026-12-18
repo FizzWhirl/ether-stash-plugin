@@ -242,7 +242,7 @@ export function setupProgress(facts: SetupFacts): SetupProgress {
           "import",
           "Choose what to import",
           imported,
-          "With ThePornDB alone the add-on chooses the Studios: a Studio's whole history is imported once your sources have found Releases of 3 of its Scenes within 30 days, or when a Viewer makes it a Favourite. To widen it, add ThePornDB Studios to always import, or days of new ThePornDB releases, in the What to import tab of settings, which also says which Scenes are kept; creator sites are left out unless you include them there. This step is done when the first Studio is imported.",
+          "With ThePornDB alone the add-on chooses the Studios: a Studio's whole history is imported once your sources have found Releases of 3 of its Scenes within 30 days, or when a Viewer makes it a Favourite. To widen it, add ThePornDB Studios to always import, or days of new ThePornDB Scenes, in the What to import tab of settings, which also says which Scenes are kept; creator sites are left out unless you include them there. This step is done when the first Studio is imported.",
           `${FIRST_STUDIO}, as your sources find Releases or a Viewer favourites a Studio`,
         )
       : step(
@@ -258,7 +258,7 @@ export function setupProgress(facts: SetupFacts): SetupProgress {
           "build",
           "Build the Catalogue",
           imported,
-          "With ThePornDB alone nothing is built in one go: a Studio's whole history is imported once your sources have found Releases of 3 of its Scenes within 30 days, or when a Viewer makes it a Favourite. This step is done when the first Studio is imported.",
+          "With ThePornDB alone nothing is built in one go: a Studio's whole history is imported once your sources have found Releases of 3 of its Scenes within 30 days, when a Viewer makes it a Favourite, or when you add it to ThePornDB Studios to always import. This step is done when the first Studio is imported.",
           `${FIRST_STUDIO}, as your sources find Releases or a Viewer favourites a Studio`,
         )
       : step(

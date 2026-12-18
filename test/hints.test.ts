@@ -124,6 +124,15 @@ describe("pressing Play with the Hint provider on", () => {
     assert.equal(fetches.length, 2);
   });
 
+  // The addon knows StashDB ids only: a ThePornDB or Local Scene's id is never sent to it (#19).
+  it("never asks the addon about a ThePornDB Scene or a Local Scene", async () => {
+    for (const id of ["tpdb-01a1f270-7001-747d-b4a7-9cb63fd5d9ab", `local-${"0".repeat(32)}`]) {
+      const { host, fetches } = setup({ cached: [HASH] });
+      await resolve(host, { item: sceneToItem({ ...scene, id }, false) }, T);
+      assert.deepEqual(fetches.map((f) => f.url), [], id);
+    }
+  });
+
   it("falls through to the search when the addon is unreachable or not approved", async () => {
     const { host } = setup({ addon: new Error("tpb.example needs owner approval; the owner can approve it in this plugin's settings") });
     assert.deepEqual(await resolve(host, { item }, T), { pending: true, retryInMs: 1000, job: PREPARE_JOB });

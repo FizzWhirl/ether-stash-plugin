@@ -54,16 +54,17 @@ describe("the settings an Owner sees", () => {
       "Non-binary people",
       "Released from (year)",
       "List Scenes before their release date",
-      "ThePornDB's creator sites",
-      "ThePornDB Studios to always import",
-      "Days of new ThePornDB releases",
-      "ThePornDB's JAV titles",
-      "ThePornDB's movies",
       "Leave out these Tags",
       "Leave out these Studios",
       "Shortest length (minutes)",
       "Youngest age",
       "Oldest age",
+      // ThePornDB's own, together at the foot: they do nothing without its token (#19).
+      "ThePornDB's creator sites",
+      "ThePornDB's JAV titles",
+      "ThePornDB's movies",
+      "ThePornDB Studios to always import",
+      "Days of new ThePornDB Scenes",
       // Shown only on StashDB's and ThePornDB's cards on Ether's Integrations page: Ether prunes them from the drawer.
       "StashDB API key",
       "ThePornDB API token",
@@ -122,10 +123,17 @@ describe("the settings an Owner sees", () => {
     for (const key of ["tpbHints", "porntubeHints", "asaHints"]) assert.deepEqual([field(key).kind, field(key).default], ["bool", true]);
   });
 
-  it("say first that What to import can be left as it is, then what changing it later costs", () => {
+  it("say that What to import can be left as it is for StashDB, then what changing it later does to each source", () => {
     const text = group("What to import").description!;
-    assert.match(text, /^Leave everything as it is to import all of StashDB\./);
-    assert.match(text, /Changing these after the first build checks every Scene again\./);
+    assert.match(text, /With StashDB, leave everything as it is to import all of it; changing these after the first build checks every StashDB Scene again\./);
+    assert.match(text, /A ThePornDB Scene is checked when it is kept, so one kept before a change stays\./);
+  });
+
+  // #19: Ether cannot hide a field by whether a secret is saved, so each says it.
+  it("say on each ThePornDB setting that it needs ThePornDB's token, and name no source on the settings both use", () => {
+    for (const key of ["creatorSites", "jav", "movies", "alwaysImportStudios", "newReleaseDays"]) assert.match(field(key).description!, /Only with a ThePornDB API token\.$/, key);
+    for (const key of ["showUpcoming", "excludeTags", "excludeStudios", "minMinutes"]) assert.doesNotMatch(field(key).description!, /StashDB/, key);
+    for (const key of ["prewarmPerDay", "packFavourites", "tpbHints"]) assert.match(field(key).description!, /StashDB/, `${key} works on StashDB's Scenes or Favourites alone`);
   });
 
   it("keep each age description to one short sentence", () => {

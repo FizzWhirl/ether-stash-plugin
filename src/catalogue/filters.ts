@@ -16,6 +16,7 @@ import type { Host } from "../host.ts";
 import type { StashDB, StashScene } from "../stashdb/client.ts";
 import { ageAt, sceneDuration } from "./item.ts";
 import { readApiKey, stashdbFor } from "./job.ts";
+import { readThePornDBKey, thePornDBFor } from "../theporndb/key.ts";
 
 /** StashDB's Performer genders, as the settings list them. */
 export const GENDER_VALUES = ["FEMALE", "MALE", "TRANSGENDER_FEMALE", "TRANSGENDER_MALE", "INTERSEX", "NON_BINARY"] as const;
@@ -226,10 +227,15 @@ export function inScope(scene: StashScene, f: CatalogueFilters): boolean {
   return true;
 }
 
+/** At most this many names left out are asked of ThePornDB by Test: each is a request of its paced pool. */
+const THEPORNDB_NAMES_ASKED = 4;
+
 /**
- * The Tag and Studio names left out that StashDB does not know, for the Test button: they are
- * typed by hand (Ether's settings form has no search for a list), and an unknown one leaves
- * nothing out. Null when every name is known, or none is set, or StashDB has no key.
+ * The Tag and Studio names left out that StashDB does not know, for the Test button: an unknown one
+ * leaves nothing out. With a ThePornDB token too, the pickers offer ThePornDB's names as well, so a
+ * name StashDB lacks is asked of ThePornDB (its exact name, at once, `getNow`) and named only when
+ * ThePornDB lacks it too; one ThePornDB could not be asked about is not named. Null when every name
+ * is known, or none is set, or StashDB has no key.
  */
 export async function scopeNamesNote(host: Host, given?: StashDB): Promise<string | null> {
   const f = await readFilters(host);
@@ -239,11 +245,34 @@ export async function scopeNamesNote(host: Host, given?: StashDB): Promise<strin
   if (!db) return null;
   const missing = async (list: string[] | undefined, find: (n: string[]) => Promise<({ name: string } | null)[]>) =>
     list?.length ? (await find(list)).flatMap((x, i) => (x ? [] : [list[i]!])) : [];
-  const tags = await missing(f.noTags, (n) => db.tagsNamed(n));
-  const studios = await missing(f.noStudios, (n) => db.studiosNamed(n));
+  let tags = await missing(f.noTags, (n) => db.tagsNamed(n));
+  let studios = await missing(f.noStudios, (n) => db.studiosNamed(n));
+  const token = tags.length || studios.length ? await readThePornDBKey(host) : null;
+  if (token) {
+    const tpdb = thePornDBFor(host, token);
+    let asked = 0;
+    // Whether ThePornDB surely lacks the name: false when it holds it, or could not be asked.
+    const lacks = async (path: "/tags" | "/sites", name: string) => {
+      if (asked++ >= THEPORNDB_NAMES_ASKED) return false;
+      try {
+        const answer = await tpdb.getNow<{ data?: { name?: unknown }[] }>(path, { q: name, page: 1, per_page: 25 });
+        return !(answer?.data ?? []).some((x) => typeof x.name === "string" && x.name.trim().toLowerCase() === name.toLowerCase());
+      } catch {
+        return false;
+      }
+    };
+    const surelyLacked = async (path: "/tags" | "/sites", names: string[]) => {
+      const out: string[] = [];
+      for (const name of names) if (await lacks(path, name)) out.push(name);
+      return out;
+    };
+    tags = await surelyLacked("/tags", tags);
+    studios = await surelyLacked("/sites", studios);
+  }
+  const who = token ? "neither StashDB nor ThePornDB knows" : "StashDB does not know";
   const out: string[] = [];
-  if (tags.length) out.push(`Tags StashDB does not know: ${tags.join(", ")}.`);
-  if (studios.length) out.push(`Studios StashDB does not know: ${studios.join(", ")}.`);
+  if (tags.length) out.push(`Tags ${who}: ${tags.join(", ")}.`);
+  if (studios.length) out.push(`Studios ${who}: ${studios.join(", ")}.`);
   return out.length ? `What to import: ${out.join(" ")} Check the spelling.` : null;
 }
 
