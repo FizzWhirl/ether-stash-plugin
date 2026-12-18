@@ -5521,10 +5521,10 @@
     if (out.infoHash || out.magnet) delete out.torrentRef;
     return out;
   }
-  function trim(bucket, target2, keep4) {
+  function trim(bucket, target2, keep5) {
     let size = JSON.stringify(bucket).length;
     if (size <= target2) return 0;
-    const order2 = Object.entries(bucket).filter(([id]) => typeof keep4 === "string" ? id !== keep4 : !keep4?.has(id)).sort(([, a], [, b]) => (a.releases.length > 0 ? 1 : 0) - (b.releases.length > 0 ? 1 : 0) || lastUsed(a) - lastUsed(b));
+    const order2 = Object.entries(bucket).filter(([id]) => typeof keep5 === "string" ? id !== keep5 : !keep5?.has(id)).sort(([, a], [, b]) => (a.releases.length > 0 ? 1 : 0) - (b.releases.length > 0 ? 1 : 0) || lastUsed(a) - lastUsed(b));
     let dropped = 0;
     for (const [id, record] of order2) {
       if (size <= target2) break;
@@ -5695,22 +5695,22 @@
           const written = /* @__PURE__ */ new Map();
           for (const [key, entries2] of byKey) {
             const bucket = await this.bucket(key);
-            const keep4 = /* @__PURE__ */ new Set();
+            const keep5 = /* @__PURE__ */ new Set();
             for (const [id, change] of entries2) {
               const latest = bucket[id] ? await this.whole(bucket[id]) : null;
               const record = await change(latest);
               if (!record) continue;
               bucket[id] = stored(record, await Promise.all(record.releases.map((c) => this.kept(c))));
-              keep4.add(id);
+              keep5.add(id);
               written.set(id, record);
             }
-            if (keep4.size === 0) continue;
-            trim(bucket, RELEASE_BUCKET_BYTES, keep4);
+            if (keep5.size === 0) continue;
+            trim(bucket, RELEASE_BUCKET_BYTES, keep5);
             try {
               await this.kv.put(key, JSON.stringify(bucket));
             } catch (caught) {
               if (!isQuotaError(caught)) throw caught;
-              trim(bucket, RELEASE_BUCKET_BYTES / 2, keep4);
+              trim(bucket, RELEASE_BUCKET_BYTES / 2, keep5);
               try {
                 await this.kv.put(key, JSON.stringify(bucket));
               } catch (again) {
@@ -10011,6 +10011,95 @@ Answer with the JSON object only.` }
     }
   });
 
+  // src/theporndb/tags.ts
+  async function readKept(host) {
+    const meta = await readJSON(host.kv, TAG_LIST_KEY, (v) => typeof v?.at === "number");
+    if (!meta) return null;
+    const tags = /* @__PURE__ */ new Map();
+    for (let b = 0; b < BUCKETS; b++) {
+      const bucket = await readJSON(host.kv, bucketKey(b), (v) => typeof v === "object" && !Array.isArray(v));
+      for (const [key, pair] of Object.entries(bucket ?? {})) tags.set(key, pair);
+    }
+    return { at: meta.at, tags };
+  }
+  async function readStashDbTags(db) {
+    const all = [];
+    for (let page = 1; page <= MAX_PAGES; page++) {
+      const { count: count5, tags } = await db.tags({ page, per_page: PER_PAGE2, sort: "NAME", direction: "ASC" });
+      all.push(...tags);
+      if (tags.length === 0 || all.length >= count5) break;
+    }
+    const out = /* @__PURE__ */ new Map();
+    for (const t of all) if (plain(t.name) && !out.has(plain(t.name))) out.set(plain(t.name), [t.id, t.name]);
+    for (const t of all) for (const a of t.aliases ?? []) if (plain(a) && !out.has(plain(a))) out.set(plain(a), [t.id, t.name]);
+    return out;
+  }
+  async function keep3(host, tags, now) {
+    const buckets = Array.from({ length: BUCKETS }, () => ({}));
+    for (const [key, pair] of tags) buckets[bucketOf5(key)][key] = pair;
+    try {
+      for (let b = 0; b < BUCKETS; b++) await host.kv.put(bucketKey(b), JSON.stringify(buckets[b]));
+      await host.kv.put(TAG_LIST_KEY, JSON.stringify({ at: now }));
+    } catch (caught) {
+      if (!isQuotaError(caught)) throw caught;
+    }
+  }
+  async function stashDbTagList(host, db, now) {
+    const held2 = heldOf(host).list;
+    if (held2 && now - held2.readAt < HELD_MS && now - held2.at < PAIR_AGAIN_MS) return held2.tags;
+    const kept2 = await readKept(host);
+    if (kept2 && now - kept2.at < PAIR_AGAIN_MS) {
+      heldOf(host).list = { ...kept2, readAt: now };
+      return kept2.tags;
+    }
+    let tags;
+    try {
+      tags = await readStashDbTags(db);
+    } catch (caught) {
+      if (kept2) return kept2.tags;
+      throw caught;
+    }
+    await keep3(host, tags, now);
+    heldOf(host).list = { at: now, readAt: now, tags };
+    return tags;
+  }
+  async function withStashDbTags(host, scenes2, now) {
+    if (!scenes2.some((s) => s.tags.some((t) => sourceOfId(t.id) === "theporndb"))) return scenes2;
+    const key = await readApiKey(host);
+    if (!key) return scenes2;
+    const list = await stashDbTagList(host, stashdbFor(host, key), now);
+    return scenes2.map((s) => {
+      const seen = /* @__PURE__ */ new Set();
+      const tags = s.tags.flatMap((t) => {
+        const [id, name] = (sourceOfId(t.id) === "theporndb" ? list.get(plain(t.name)) : void 0) ?? [t.id, t.name];
+        if (seen.has(id)) return [];
+        seen.add(id);
+        return [{ ...t, id, name }];
+      });
+      return { ...s, tags };
+    });
+  }
+  var TAG_LIST_KEY, BUCKETS, bucketKey, bucketOf5, PER_PAGE2, MAX_PAGES, HELD_MS, heldOf;
+  var init_tags = __esm({
+    "src/theporndb/tags.ts"() {
+      "use strict";
+      init_job();
+      init_instance_memory();
+      init_store();
+      init_storage();
+      init_gap_fill();
+      init_scene_id();
+      TAG_LIST_KEY = "theporndb/pair/tags";
+      BUCKETS = 16;
+      bucketKey = (b) => `${TAG_LIST_KEY}/${b.toString(16)}`;
+      bucketOf5 = (key) => fnv1a(key) % BUCKETS;
+      PER_PAGE2 = 100;
+      MAX_PAGES = 200;
+      HELD_MS = 5 * 6e4;
+      heldOf = instanceMemory(() => ({ list: null }));
+    }
+  });
+
   // src/theporndb/keep.ts
   async function readCreatorSites(host) {
     try {
@@ -10124,7 +10213,8 @@ Answer with the JSON object only.` }
     const kinds = host.kinds;
     if (!kinds) throw new Error("kinds service missing: the manifest must declare the scene kind");
     const merged2 = await mergedInto(host.kv, given.map((s) => s.id));
-    const scenes2 = merged2.size === 0 ? given : given.filter((s) => !merged2.has(s.id.toLowerCase()));
+    const unmerged = merged2.size === 0 ? given : given.filter((s) => !merged2.has(s.id.toLowerCase()));
+    const scenes2 = await withStashDbTags(host, unmerged, nowMs);
     const filters = await readFilters(host);
     const showUpcoming = await readShowUpcoming(host);
     const today = todayOf(nowMs);
@@ -10179,6 +10269,7 @@ Answer with the JSON object only.` }
       init_jav_movies();
       init_gap_fill();
       init_merged();
+      init_tags();
       CREATOR_SITES_SETTING = "creatorSites";
       above = (studio) => [studio.parent, studio.network].filter((s) => !!s);
       PLATFORMS_KEY = "theporndb/platforms";
@@ -11198,7 +11289,7 @@ Answer with the JSON object only.` }
     const f = await readFilters(host);
     let s = await readPerformersState(host) ?? fresh2(f, now);
     if (s.listKey !== listKeyOf(f)) s = { ...fresh2(f, now), syncedTo: s.syncedTo, ...s.lastImport ? { lastImport: s.lastImport } : {} };
-    const keep4 = imported(f);
+    const keep5 = imported(f);
     const gender = f.list.length === 1 ? f.list[0] : void 0;
     const kinds = host.kinds;
     if (!kinds) return { done: true, progress: "Importing Performers needs the performer kind in the manifest." };
@@ -11214,7 +11305,7 @@ Answer with the JSON object only.` }
       const timed = startTimer();
       const r2 = await db.performers({ page, per_page: PAGE, sort, direction: "ASC", ...gender ? { gender } : {} });
       timed.fetched();
-      const items2 = r2.performers.filter(keep4).map(toItem);
+      const items2 = r2.performers.filter(keep5).map(toItem);
       timed.built();
       await write3(items2);
       timed.wrote();
@@ -11270,7 +11361,7 @@ Answer with the JSON object only.` }
     }
     const r = await db.performers({ page: s.syncPage, per_page: PAGE, sort: "UPDATED_AT", direction: "DESC", ...gender ? { gender } : {} });
     const changed = r.performers.filter((p) => isoMs2(p.updated) > s.syncedTo);
-    const items = changed.filter(keep4).map(toItem);
+    const items = changed.filter(keep5).map(toItem);
     await write3(items);
     s.written += items.length;
     s.syncNewest = Math.max(s.syncNewest ?? s.syncedTo, ...changed.map((p) => isoMs2(p.updated)));
@@ -11882,7 +11973,7 @@ Answer with the JSON object only.` }
     }
   }
   async function load(host, stamp) {
-    const byScope = heldOf(host);
+    const byScope = heldOf2(host);
     const scope = scopeOf(host);
     const mine = byScope.get(scope);
     if (mine && mine.stamp === stamp && Date.now() - mine.at < RELOAD_MS) return mine;
@@ -11920,7 +12011,7 @@ Answer with the JSON object only.` }
     return Object.fromEntries(entries2.slice(Math.max(0, entries2.length - max)));
   }
   async function saveExact(host) {
-    const h = heldOf(host).get(scopeOf(host));
+    const h = heldOf2(host).get(scopeOf(host));
     if (!h || h.fresh.size === 0) return;
     try {
       const stored2 = parse3(await host.kv.get(keyOf2(host)));
@@ -11942,7 +12033,7 @@ Answer with the JSON object only.` }
     } catch {
     }
   }
-  var KEY_PREFIX, MAX_EXACT, RELOAD_MS, heldOf, viewers, scopeOf, viewerScope, keyOf2, exactKey;
+  var KEY_PREFIX, MAX_EXACT, RELOAD_MS, heldOf2, viewers, scopeOf, viewerScope, keyOf2, exactKey;
   var init_exact = __esm({
     "src/stash/exact.ts"() {
       "use strict";
@@ -11950,7 +12041,7 @@ Answer with the JSON object only.` }
       KEY_PREFIX = "stash/exact/";
       MAX_EXACT = 8e3;
       RELOAD_MS = 6e4;
-      heldOf = instanceMemory(() => /* @__PURE__ */ new Map());
+      heldOf2 = instanceMemory(() => /* @__PURE__ */ new Map());
       viewers = /* @__PURE__ */ new WeakMap();
       scopeOf = (host) => viewers.get(host) || "anyone";
       viewerScope = scopeOf;
@@ -11984,13 +12075,13 @@ Answer with the JSON object only.` }
   });
 
   // src/stash/positions.ts
-  function bucketOf5(key) {
+  function bucketOf6(key) {
     let h = 2166136261;
     for (let i = 0; i < key.length; i++) {
       h ^= key.charCodeAt(i);
       h = Math.imul(h, 16777619) >>> 0;
     }
-    return PREFIX4 + h % BUCKETS;
+    return PREFIX4 + h % BUCKETS2;
   }
   function fromStored(s) {
     const known = [];
@@ -12030,7 +12121,7 @@ Answer with the JSON object only.` }
     const mine = memoryOf(host).get(key);
     const fresh3 = mine && mine.stamp === stamp ? mine : void 0;
     if (fresh3 && (page <= 1 || fresh3.known[page - 1] !== void 0 || fresh3.pages.has(page))) return fresh3;
-    const stored2 = (await readBucket(host, bucketOf5(key))).find((s) => s.k === key && s.st === stamp);
+    const stored2 = (await readBucket(host, bucketOf6(key))).find((s) => s.k === key && s.st === stamp);
     if (!stored2) return fresh3;
     const kept2 = fromStored(stored2);
     if (!fresh3) return kept2;
@@ -12050,7 +12141,7 @@ Answer with the JSON object only.` }
   async function forget(host, list, stamp) {
     const key = fullKey(host, list);
     memoryOf(host).delete(key);
-    const bucket = bucketOf5(key);
+    const bucket = bucketOf6(key);
     try {
       const stored2 = await readBucket(host, bucket);
       const next = stored2.filter((s) => !(s.k === key && s.st === stamp));
@@ -12060,14 +12151,14 @@ Answer with the JSON object only.` }
     } catch {
     }
   }
-  async function keep3(host, list, value, changed) {
+  async function keep4(host, list, value, changed) {
     const key = fullKey(host, list);
     const memory = memoryOf(host);
     if (!memory.has(key) && memory.size >= MAX_IN_MEMORY) memory.delete(memory.keys().next().value);
     memory.delete(key);
     memory.set(key, value);
     if (!changed) return;
-    const bucket = bucketOf5(key);
+    const bucket = bucketOf6(key);
     try {
       const others = (await readBucket(host, bucket)).filter((s) => s.k !== key);
       const next = [...others.sort((a, b) => b.at - a.at).slice(0, PER_BUCKET - 1), toStored(key, value)];
@@ -12076,13 +12167,13 @@ Answer with the JSON object only.` }
     } catch {
     }
   }
-  var BUCKETS, PREFIX4, PER_BUCKET, KEEP_PAGES, KEEP_IDS, MAX_IN_MEMORY, memoryOf, read2, fullKey;
+  var BUCKETS2, PREFIX4, PER_BUCKET, KEEP_PAGES, KEEP_IDS, MAX_IN_MEMORY, memoryOf, read2, fullKey;
   var init_positions = __esm({
     "src/stash/positions.ts"() {
       "use strict";
       init_exact();
       init_instance_memory();
-      BUCKETS = 32;
+      BUCKETS2 = 32;
       PREFIX4 = "stash/walk/";
       PER_BUCKET = 8;
       KEEP_PAGES = 12;
@@ -12542,7 +12633,7 @@ Answer with the JSON object only.` }
     } else if (p.count !== void 0 && !r.exact) {
       total = Math.max(r.est ?? p.count, (page - 1) * limit + result.length + (known[page] ? 1 : 0));
     } else if (p.count === void 0 && result.length > 0) total = Math.max(total, (page - 1) * limit + result.length);
-    await keep3(host, list, r, changed);
+    await keep4(host, list, r, changed);
     return { count: total, items: result, ether: Boolean(r.ether) && (p.count === void 0 || r.mode === "plain") };
   }
   function sortParts(q) {
@@ -12567,9 +12658,9 @@ Answer with the JSON object only.` }
     if (ids.length === 0) return 0;
     const rest = { ...query, excludeFacets: { ...query.excludeFacets } };
     delete rest.excludeFacets.stashId;
-    const keep4 = matcher(rest);
+    const keep5 = matcher(rest);
     const got = await browse({ facets: { stashId: ids }, limit: ids.length, total: "none" });
-    return got.items.filter(keep4).length;
+    return got.items.filter(keep5).length;
   }
   async function sceneList(host, query, page, perPage, options) {
     const browse = browser(host);
@@ -12645,14 +12736,14 @@ Answer with the JSON object only.` }
     if (walk2) {
       const lo = seekRange ? Math.min(...ranges.map((r) => r[0])) : 0;
       const hi = seekRange ? Math.max(...ranges.map((r) => r[1])) : 0;
-      const keep4 = matcher(query);
+      const keep5 = matcher(query);
       const bound = aged ? beside : est;
       const share = bound / Math.max(scope, bound);
       const batch = Math.min(MAX_BROWSE2, Math.max(limit, Math.ceil(limit / share * 1.25)));
       return run(
         {
           base: { sort: query.sort },
-          keep: keep4,
+          keep: keep5,
           batch,
           start: () => ({ cursor: seekRange ? seekCursor(desc, desc ? hi : lo) : undatedLast ? pastZeros() : "", skip: 0, phase: 1 }),
           pastEnd: (item, phase) => {
@@ -12776,7 +12867,7 @@ Answer with the JSON object only.` }
       return { count: order2.length, items: order2.slice(start, start + limit) };
     }
     const random = seeded((seed ^ Math.imul(page, 2654435761)) >>> 0);
-    const keep4 = matcher(query);
+    const keep5 = matcher(query);
     const share = filtered && est !== null ? est / library : 1;
     const per = Math.ceil(limit / JUMPS);
     const batch = Math.min(MAX_BROWSE2, Math.max(per, Math.ceil(per / share * 1.25)));
@@ -12788,7 +12879,7 @@ Answer with the JSON object only.` }
       const at = jumpDate(bounds, years, random);
       const got = await browse({ sort: "released:desc", limit: batch, cursor: seekCursor(true, at), total: !filtered && total === void 0 ? "exact" : "none" });
       total ??= got.total;
-      for (const item of got.items.filter(keep4).filter((i) => !found.has(i.id)).slice(0, j < JUMPS ? per : limit - found.size)) found.set(item.id, item);
+      for (const item of got.items.filter(keep5).filter((i) => !found.has(i.id)).slice(0, j < JUMPS ? per : limit - found.size)) found.set(item.id, item);
     }
     const items = shuffle([...found.values()], random).slice(0, limit);
     const count5 = filtered && counts2 && lib ? await walkCount(counted3, counts2, lib, (q) => exactCount(host, q), walkFrom) : total ?? library;
@@ -14053,7 +14144,7 @@ Answer with the JSON object only.` }
     };
     return { lookup, has, size };
   }
-  function bucketOf6(id) {
+  function bucketOf7(id) {
     let h = 2166136261;
     for (let i = 0; i < id.length; i++) h = Math.imul(h ^ id.charCodeAt(i), 16777619);
     return PHRASE_PREFIX + (h >>> 0) % PHRASE_BUCKETS;
@@ -14071,14 +14162,14 @@ Answer with the JSON object only.` }
     return {
       async read(phrases) {
         const id = phrasesId(phrases);
-        const entry = (await readBucket2(host, bucketOf6(id))).e[id];
+        const entry = (await readBucket2(host, bucketOf7(id))).e[id];
         if (!entry || clock() - entry.at >= SHARED_PHRASE_TTL_MS) return null;
         return new Map(phrases.map((p) => [p.key, entry.a[p.key] ?? null]));
       },
       async write(phrases, answers) {
         if (!phrases.every((p) => answers.has(p.key))) return;
         const id = phrasesId(phrases);
-        const key = bucketOf6(id);
+        const key = bucketOf7(id);
         const now = clock();
         const bucket = await readBucket2(host, key);
         const a = {};
@@ -14173,9 +14264,9 @@ Answer with the JSON object only.` }
     const markers = test("marker_count", "number of markers");
     return { none: !markers(0), keep: test("scene_count", "number of Scenes") };
   }
-  async function counted(host, kind, list, keep4, hideEmpty = false) {
+  async function counted(host, kind, list, keep5, hideEmpty = false) {
     const { n: n2, sure } = await counts(host, kind, list);
-    return list.map((x, i) => [x, n2[i] ?? null]).filter(([, c], i) => c === null || keep4(c) && !(hideEmpty && sure[i] && c === 0)).map(([x, c]) => [x, c ?? 0]);
+    return list.map((x, i) => [x, n2[i] ?? null]).filter(([, c], i) => c === null || keep5(c) && !(hideEmpty && sure[i] && c === 0)).map(([x, c]) => [x, c ?? 0]);
   }
   function rasterImage(images2) {
     return stashImageId(images2?.find((i) => i.width !== -1)?.url);
@@ -14451,15 +14542,15 @@ Answer with the JSON object only.` }
     if (q) input.names = q;
     return { ...input, ...knownForSort(kind, filter, criteria), ...directoryCriteria(kind, criteria) };
   }
-  async function ownPage(ids, filter, read7, keep4, order2) {
+  async function ownPage(ids, filter, read7, keep5, order2) {
     const { page, per_page } = directoryQuery("tag", { ...filter, q: null });
     const q = filter.q?.trim().toLowerCase();
-    if (!q && !keep4 && (!order2 || ids.length > MAX_OWN_SEARCH)) {
+    if (!q && !keep5 && (!order2 || ids.length > MAX_OWN_SEARCH)) {
       const list = present(await Promise.all(ids.slice((page - 1) * per_page, page * per_page).map(read7)));
       return { count: ids.length, list };
     }
     const all = present(await Promise.all(ids.slice(0, MAX_OWN_SEARCH).map(read7)));
-    const found = all.filter(searchedAndKept(q, keep4));
+    const found = all.filter(searchedAndKept(q, keep5));
     const hits = order2 ? await order2(found) : found;
     return { count: hits.length, list: hits.slice((page - 1) * per_page, page * per_page) };
   }
@@ -14484,7 +14575,7 @@ Answer with the JSON object only.` }
     }
     return { count: pool, list };
   }
-  async function ratedFirst(filter, ratings, read7, page, kind, keep4) {
+  async function ratedFirst(filter, ratings, read7, page, kind, keep5) {
     const sign = filter.direction === "ASC" ? 1 : -1;
     const all = Object.keys(ratings).sort((a, b) => sign * (ratings[a] - ratings[b]) || (a < b ? -1 : 1));
     const { page: n2, per_page: limit } = directoryQuery(kind, { ...filter, sort: null, q: null });
@@ -14492,9 +14583,9 @@ Answer with the JSON object only.` }
     const q = filter.q?.trim().toLowerCase();
     const known = /* @__PURE__ */ new Map();
     let rated = all;
-    if (q || keep4) {
+    if (q || keep5) {
       for (const r of present(await Promise.all(all.slice(0, MAX_OWN_SEARCH).map(read7)))) known.set(r.id, r);
-      const wanted2 = searchedAndKept(q, keep4);
+      const wanted2 = searchedAndKept(q, keep5);
       rated = all.filter((id) => {
         const r = known.get(id);
         return !!r && wanted2(r);
@@ -14555,7 +14646,7 @@ Answer with the JSON object only.` }
     if (!own && order2 && kind !== "performer" && filter.sort === "scenes_count") return sortedHere(kind, filter, criteria, page, order2);
     if (!own) return page(directoryQuery(kind, filter, criteria));
     const other = directoryCriteria(kind, criteria);
-    const keep4 = Object.keys(other).length > 0 ? localMatch(other) : void 0;
+    const keep5 = Object.keys(other).length > 0 ? localMatch(other) : void 0;
     let ids = favouritesOnly(criteria) ? [...mine.starred].reverse() : void 0;
     if (isSet(rating)) {
       const ratings = mine.ratings ?? {};
@@ -14563,7 +14654,7 @@ Answer with the JSON object only.` }
       const rated = Object.keys(ratings).filter((id) => passes(rating, ratings[id])).sort((a, b) => ratings[b] - ratings[a]);
       ids = ids ? ids.filter((id) => rated.includes(id)) : rated;
     }
-    return ownPage(ids ?? [], filter, read7, keep4, order2);
+    return ownPage(ids ?? [], filter, read7, keep5, order2);
   }
   async function sortRows(host, kind, list, filter, mine) {
     const key = filter.sort ?? "";
@@ -14928,7 +15019,7 @@ Answer with the JSON object only.` }
       favouritesOnly = (criteria) => criteria?.filter_favorites === true || criteria?.favorite === true;
       present = (list) => list.flatMap((x) => x === null ? [] : [x]);
       MAX_OWN_SEARCH = 500;
-      searchedAndKept = (q, keep4) => (row2) => (!q || [row2.name, ...row2.aliases ?? []].some((n2) => n2.toLowerCase().includes(q))) && (!keep4 || keep4(row2));
+      searchedAndKept = (q, keep5) => (row2) => (!q || [row2.name, ...row2.aliases ?? []].some((n2) => n2.toLowerCase().includes(q))) && (!keep5 || keep5(row2));
       gcd = (a, b) => b === 0 ? a : gcd(b, a % b);
       RANDOM_POOL = 5e3;
       IGNORED_BY_STASHDB = [
@@ -16147,8 +16238,8 @@ Answer with the JSON object only.` }
     try {
       const s = await host.settings?.get() ?? {};
       const chosen = (value) => GENDER_VALUES.filter((g) => s[GENDER_SETTING(g)] === value);
-      const keep4 = chosen("required");
-      const out = { keep: keep4, drop: chosen("excluded"), list: listedGenders(s[LIST_GENDERS_SETTING], keep4) };
+      const keep5 = chosen("required");
+      const out = { keep: keep5, drop: chosen("excluded"), list: listedGenders(s[LIST_GENDERS_SETTING], keep5) };
       const minAge = whole(s[SCOPE_SETTINGS.minAge]);
       const maxAge = whole(s[SCOPE_SETTINGS.maxAge]);
       if (minAge) out.minAge = minAge;
@@ -21694,11 +21785,11 @@ ${phrase}`);
   var ASK_AT_ONCE = 100;
   var UNKNOWN_TTL_MS2 = 24 * 60 * 60 * 1e3;
   var MAX_NAMES2 = 6e3;
-  var HELD_MS = 5 * 60 * 1e3;
-  var heldOf2 = instanceMemory(() => ({ map: null }));
+  var HELD_MS2 = 5 * 60 * 1e3;
+  var heldOf3 = instanceMemory(() => ({ map: null }));
   async function read6(host, now) {
-    const held2 = heldOf2(host).map;
-    if (held2 && now - held2.at < HELD_MS) return held2.ids;
+    const held2 = heldOf3(host).map;
+    if (held2 && now - held2.at < HELD_MS2) return held2.ids;
     let ids = {};
     try {
       const raw = await host.kv.get(TAG_IDS_KEY);
@@ -21706,7 +21797,7 @@ ${phrase}`);
       if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) ids = parsed;
     } catch {
     }
-    heldOf2(host).map = { at: now, ids };
+    heldOf3(host).map = { at: now, ids };
     return ids;
   }
   async function tagIds(host, db, names3, now = Date.now()) {
@@ -21722,7 +21813,7 @@ ${phrase}`);
     const ask2 = missing.slice(0, ASK_AT_ONCE);
     const found = await db.tagsNamed(ask2).catch(() => null);
     if (!found) return out;
-    heldOf2(host).map = null;
+    heldOf3(host).map = null;
     const latest = { ...await read6(host, now) };
     ask2.forEach((name, i) => {
       const tag = found[i];
@@ -21732,7 +21823,7 @@ ${phrase}`);
     });
     const keys = Object.keys(latest);
     if (keys.length > MAX_NAMES2) for (const k of keys.slice(0, keys.length - MAX_NAMES2)) delete latest[k];
-    heldOf2(host).map = { at: now, ids: latest };
+    heldOf3(host).map = { at: now, ids: latest };
     try {
       await host.kv.put(TAG_IDS_KEY, JSON.stringify(latest));
     } catch (caught) {
