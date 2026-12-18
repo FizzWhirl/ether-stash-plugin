@@ -10,7 +10,9 @@
 //   the last N days is kept, creator sites' and what What to import leaves out aside
 //   (`keepThePornDBScenes`). A day is walked once it is over (UTC), the newest first, 25 a page, a
 //   request a step: the window runs up to yesterday and rolls forward a day each day. A day that
-//   leaves the window keeps what it kept; new Scenes of a day already walked come through
+//   leaves the window keeps what it kept; a day's JAV titles and movies are read after its Scenes
+//   while the Owner keeps them (`jav-movies.ts`; a day walked before one was switched on is not
+//   walked again); new Scenes of a day already walked come through
 //   `/changes` only when they are held, so a late addition to a day walked is not seen.
 // - **Only while ThePornDB is the install's one Catalogue source** (`thePornDBOnlyKey`), as the
 //   other ThePornDB imports; with both keys, #14.
@@ -28,6 +30,7 @@ import { PER_PAGE, REQUEST_GAP_MS, ThePornDBError, type TpdbSite } from "./clien
 import { unwantHistory, wantHistory } from "./history.ts";
 import { keepThePornDBScenes } from "./keep.ts";
 import { THEPORNDB_KEY_PLACE, readThePornDBKey, thePornDBFor } from "./key.ts";
+import { listsKept, type ThePornDBList } from "./jav-movies.ts";
 import { thePornDBOnlyKey } from "./on-demand.ts";
 import { sceneFromThePornDB } from "./source.ts";
 
@@ -119,8 +122,9 @@ interface Window {
   v: 1;
   /** Days walked to their end, within the window. */
   walked: string[];
-  /** The day under way and its next page. */
+  /** The day under way, the list of it under way (absent: `/scenes`) and its next page. */
   day?: string;
+  list?: ThePornDBList;
   page?: number;
   /** Scenes kept by the walk under way. */
   kept: number;
@@ -146,10 +150,13 @@ export async function windowStep(host: Host, now: number): Promise<TaskStep> {
   const { due, days, state } = await daysToWalk(host, now);
   if (!token || due.length === 0) return { done: true, progress: "No new releases to import from ThePornDB." };
   const day = state.day && due.includes(state.day) ? state.day : due[0]!;
-  const page = day === state.day ? (state.page ?? 1) : 1;
+  const lists = await listsKept(host);
+  // The day's lists in turn: its Scenes, then its JAV titles and movies while kept (`jav-movies.ts`).
+  const list = day === state.day && state.list && lists.includes(state.list) ? state.list : "scenes";
+  const page = day === state.day && list === (state.list ?? "scenes") ? (state.page ?? 1) : 1;
   let got;
   try {
-    got = await thePornDBFor(host, token).scenesOn("scenes", day, page);
+    got = await thePornDBFor(host, token).scenesOn(list, day, page);
   } catch (caught) {
     if (caught instanceof ThePornDBError && (caught.failure === "paced" || caught.failure === "cooling_down")) {
       const waiting = caught.failure === "cooling_down" ? "ThePornDB refused too many requests; waiting before asking again" : "waiting for ThePornDB's pace";
@@ -162,9 +169,11 @@ export async function windowStep(host: Host, now: number): Promise<TaskStep> {
   }
   const kept = await keepThePornDBScenes(host, got.items.map(sceneFromThePornDB), now);
   const next: Window = { v: 1, walked: state.walked.filter((d) => days.includes(d)), kept: (day === state.day ? state.kept : 0) + kept.written.length };
-  const ended = !got.more || got.items.length < PER_PAGE;
+  const listEnded = !got.more || got.items.length < PER_PAGE;
+  const nextList = listEnded ? lists[lists.indexOf(list) + 1] : list;
+  const ended = nextList === undefined;
   if (ended) next.walked.push(day);
-  else Object.assign(next, { day, page: page + 1 });
+  else Object.assign(next, { day, page: listEnded ? 1 : page + 1, ...(nextList !== "scenes" ? { list: nextList } : {}) });
   await host.kv.put(WINDOW_KEY, JSON.stringify(next));
   const said = `Kept ${n(next.kept)} of ThePornDB's releases of ${day}`;
   const left = due.length - (ended ? 1 : 0);
