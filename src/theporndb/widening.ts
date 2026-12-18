@@ -15,7 +15,8 @@
 //   walked again); new Scenes of a day already walked come through
 //   `/changes` only when they are held, so a late addition to a day walked is not seen.
 // - **With a StashDB key too,** only the Scenes StashDB holds no Match for are kept
-//   (`gap-fill.ts`, through the keep), as the other ThePornDB imports.
+//   (`gap-fill.ts`, through the keep), as the other ThePornDB imports; with StashDB's key removed
+//   from such an install, no day is walked until it is back (`key-removed.ts`).
 // - **The picker asks ThePornDB at once** (`getNow`): the pool's next turn is taken, so the
 //   background work after it waits a gap longer.
 
@@ -28,6 +29,7 @@ import { QUEUE } from "../work/chooser.ts";
 import { QUEUE_PERIOD_MS, stopped, type Task, type TaskStep } from "../work/task.ts";
 import { PER_PAGE, REQUEST_GAP_MS, type TpdbSite } from "./client.ts";
 import { unwantHistory, wantHistory } from "./history.ts";
+import { KEY_REMOVED_TEXT, stashDbKeyRemoved } from "./key-removed.ts";
 import { refused } from "./refusals.ts";
 import { keepThePornDBScenes } from "./keep.ts";
 import { readThePornDBKey, thePornDBFor } from "./key.ts";
@@ -149,6 +151,7 @@ export async function windowStep(host: Host, now: number): Promise<TaskStep> {
   const token = await readThePornDBKey(host);
   const { due, days, state } = await daysToWalk(host, now);
   if (!token || due.length === 0) return { done: true, progress: "No new releases to import from ThePornDB." };
+  if (await stashDbKeyRemoved(host)) return { done: true, progress: `Importing ThePornDB's new releases waits: ${KEY_REMOVED_TEXT}.` };
   const day = state.day && due.includes(state.day) ? state.day : due[0]!;
   const lists = await listsKept(host);
   // The day's lists in turn: its Scenes, then its JAV titles and movies while kept (`jav-movies.ts`).
@@ -185,7 +188,7 @@ export async function windowStep(host: Host, now: number): Promise<TaskStep> {
 }
 
 async function windowWanted(host: Host, now: number): Promise<boolean> {
-  if (!(await readThePornDBKey(host))) return false;
+  if (!(await readThePornDBKey(host)) || (await stashDbKeyRemoved(host))) return false;
   return (await daysToWalk(host, now)).due.length > 0;
 }
 

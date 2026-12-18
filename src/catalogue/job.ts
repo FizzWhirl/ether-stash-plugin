@@ -48,7 +48,9 @@ import { addCall, type BuildTiming } from "./build-timing.ts";
 import { n } from "../numbers.ts";
 import { readShowUpcoming, splitUpcoming, todayOf, type UpcomingRule } from "./upcoming.ts";
 
-export const STATE_KEY = "catalogue/state";
+import { STATE_KEY } from "./state-key.ts";
+
+export { STATE_KEY };
 
 /** Pause between StashDB requests: one a second at most, to be a light client. */
 export const REQUEST_GAP_MS = 1000;

@@ -90,7 +90,7 @@ export async function testVerdict(host: Host, now = Date.now()): Promise<TestAns
   const tpdb = await thePornDBTestNote(host);
 
   const [state, record, usage, scan, counts, work, thePornDBSync] = await Promise.all([
-    key ? readState(host) : null,
+    key || tpdb ? readState(host) : null,
     readSetup(host.kv),
     kvUsage(host.kv),
     readScanState(host),

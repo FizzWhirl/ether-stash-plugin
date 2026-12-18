@@ -4,12 +4,15 @@
 // or a StashDB Studio: with both keys, the same Studio on ThePornDB has its gaps walked
 // (`history.ts`, `gap-fill.ts`), so Favouriting either covers both. A StashDB Performer's
 // ThePornDB twins (`performer-pairs.ts`) are walked while it is favoured; a Favourite of a paired
-// ThePornDB Performer is read as StashDB's (`stash/viewer-state.ts`).
+// ThePornDB Performer is read as StashDB's (`stash/viewer-state.ts`). No walk is wanted while no
+// ThePornDB token is saved (`wantHistory`): the sync's upkeep wants each Favourite's once one is
+// (`upkeepFavouriteWalks`).
 
 import { isThePornDbId, sourceOfId } from "../catalogue/scene-id.ts";
 import type { Host } from "../host.ts";
 import { allFavourites } from "../stash/viewer-state.ts";
-import { unwantHistory, walksWantedFor, wantHistory } from "./history.ts";
+import { readApiKey } from "../stashdb/key.ts";
+import { unwantHistory, walksWantedFor, wantHistory, type HistoryOf } from "./history.ts";
 import { performerTwins } from "./performer-pair-store.ts";
 
 /** A walk's reason while a Viewer favours it. */
@@ -50,19 +53,48 @@ const favouredAmong = (favourites: Set<string>, ids: string[]) => {
 };
 
 /**
- * The sync's upkeep of Performer Favourites' walks (`sync.ts`), each run: the ThePornDB Performers
- * that are a Favourite StashDB Performer have their histories walked (a pairing made after the star
- * too), and a Performer's walk whose Favourite is gone (an unstar while a run wanted it) stops.
+ * The walks the Favourites want and those wanted that no Favourite holds any more: a Favourite
+ * ThePornDB Studio's, a Favourite StashDB Studio's (its gaps on ThePornDB; with a StashDB key),
+ * and the ThePornDB Performers that are a Favourite StashDB Performer (`performerTwins`).
  */
-export async function upkeepFavouritePerformerWalks(host: Host, now = Date.now()): Promise<void> {
-  const favourites = (await allFavourites(host.kv)).performer;
-  for (const id of favourites) {
+async function favouriteWalks(host: Host): Promise<{ want: HistoryOf[]; stop: HistoryOf[] }> {
+  const favourites = await allFavourites(host.kv);
+  const stashKey = (await readApiKey(host)) !== null;
+  const want: HistoryOf[] = [];
+  for (const id of favourites.studio) if (isThePornDbId(id) || (stashKey && sourceOfId(id) === "stashdb")) want.push({ kind: "studio", id: id.toLowerCase() });
+  for (const id of favourites.performer) {
     if (sourceOfId(id) !== "stashdb") continue;
-    for (const tpdb of (await performerTwins(host.kv, [id])).filter(isThePornDbId)) await wantHistory(host, { kind: "performer", id: tpdb }, FAVOURITE, now);
+    for (const tpdb of (await performerTwins(host.kv, [id])).filter(isThePornDbId)) want.push({ kind: "performer", id: tpdb.toLowerCase() });
   }
+  const stop: HistoryOf[] = [];
+  const studios = new Set([...favourites.studio].map((f) => f.toLowerCase()));
+  for (const walk of await walksWantedFor(host, "studio", FAVOURITE)) if (!studios.has(walk.id.toLowerCase())) stop.push(walk);
+  for (const walk of await walksWantedFor(host, "performer", FAVOURITE)) if (!favouredAmong(favourites.performer, await performerTwins(host.kv, [walk.id]))) stop.push(walk);
+  return { want, stop };
+}
+
+/**
+ * Whether the sync's upkeep has anything to do (`sync.ts` runs for it): a Favourite whose walk is
+ * not wanted yet (one made before the ThePornDB token was saved, or a pairing made after the
+ * star), or a walk wanted for a Favourite that is gone.
+ */
+export async function favouriteWalksDue(host: Host): Promise<boolean> {
+  const { want, stop } = await favouriteWalks(host);
+  if (stop.length > 0) return true;
+  const wanted = new Set([...(await walksWantedFor(host, "studio", FAVOURITE)), ...(await walksWantedFor(host, "performer", FAVOURITE))].map((w) => `${w.kind}/${w.id.toLowerCase()}`));
+  return want.some((w) => !wanted.has(`${w.kind}/${w.id}`));
+}
+
+/**
+ * The sync's upkeep of Favourites' walks (`sync.ts`), each run: a Favourite ThePornDB Studio has
+ * its history walked and a Favourite StashDB Studio its gaps on ThePornDB (a Favourite made before
+ * the token was saved too); the ThePornDB Performers that are a Favourite StashDB Performer have
+ * theirs walked (a pairing made after the star too); and a walk whose Favourite is gone (an unstar
+ * while a run wanted it) stops.
+ */
+export async function upkeepFavouriteWalks(host: Host, now = Date.now()): Promise<void> {
+  const { want } = await favouriteWalks(host);
+  for (const walk of want) await wantHistory(host, walk, FAVOURITE, now);
   // Read again: a star taken back while the walks above were wanted is seen here, or by the next run.
-  const still = (await allFavourites(host.kv)).performer;
-  for (const walk of await walksWantedFor(host, "performer", FAVOURITE)) {
-    if (!favouredAmong(still, await performerTwins(host.kv, [walk.id]))) await unwantHistory(host, walk, FAVOURITE);
-  }
+  for (const walk of (await favouriteWalks(host)).stop) await unwantHistory(host, walk, FAVOURITE);
 }
