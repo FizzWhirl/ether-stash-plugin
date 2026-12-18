@@ -433,5 +433,6 @@ Performer, Studio or Tag take StashDB ids only. No kind item field or manifest p
   values of ThePornDB Scene items' age fields change, and no released install holds one; the
   `sceneType` re-index stays the one rewrite night.
 - **Matching:** unchanged (what is searched and prepared changes, not how a Release Matches).
-- **Left for later:** the Scene page's per-Performer ages (`stash/births.ts`) still come from
-  StashDB alone, so a ThePornDB-only install shows none there.
+- **The Scene page's ages** (`stash/births.ts`, `birthDates(host, db, sceneId, ids)`): StashDB's
+  ids asked of StashDB as before (a `tpdb-` id no longer is); ThePornDB's read from the Scene's
+  ThePornDB record, one `getNow` request, each remembered a week.

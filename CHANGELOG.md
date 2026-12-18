@@ -76,8 +76,9 @@ Ether it needs when that changes.
   and **Leave out these Studios** search both, each choice naming its source.
 - **ThePornDB Favourites and birthdays:** a ThePornDB Performer's birthday is now their birth date,
   so the Performer age filter, the Rules' youngest and oldest ages and What to import's **Youngest
-  age** and **Oldest age** work on ThePornDB Scenes (a Performer the add-on pairs with StashDB's
-  keeps StashDB's birth date). New Scenes of Favourite ThePornDB Studios and Performers, from
+  age** and **Oldest age** work on ThePornDB Scenes, and a ThePornDB Scene's page in StashFlow
+  shows each Performer's age (a Performer the add-on pairs with StashDB's keeps StashDB's birth
+  date). New Scenes of Favourite ThePornDB Studios and Performers, from
   ThePornDB's hourly sync, the days of new ThePornDB Scenes or the recent-release feed, are
   Prepared ahead; a Favourite's whole history is not. **Favourites' Packs** search ThePornDB
   Favourites' Packs by name too, under the same limits.

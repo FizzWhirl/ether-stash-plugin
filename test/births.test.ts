@@ -24,11 +24,11 @@ describe("birth dates for a Scene's Performers", () => {
   it("are read from StashDB once a week, a failed lookup asked again", async () => {
     const host = new MemoryHost();
     const t = db({ a: "1998-04-02", b: null }, ["c"]);
-    const got = await birthDates(host, t.db, ["a", "b", "c"], 0);
+    const got = await birthDates(host, t.db, "s-1", ["a", "b", "c"], 0);
     assert.deepEqual([...got], [["a", "1998-04-02"], ["b", null]]);
-    await birthDates(host, t.db, ["a", "b", "c"], 1000);
+    await birthDates(host, t.db, "s-1", ["a", "b", "c"], 1000);
     assert.deepEqual(t.asked, ["a", "b", "c", "c"], "only the failed one again");
-    await birthDates(host, t.db, ["a"], BIRTH_TTL_MS + 1);
+    await birthDates(host, t.db, "s-1", ["a"], BIRTH_TTL_MS + 1);
     assert.equal(t.asked.at(-1), "a", "after a week");
   });
 });
