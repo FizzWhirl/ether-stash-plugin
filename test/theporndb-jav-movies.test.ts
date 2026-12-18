@@ -174,4 +174,15 @@ describe("JAV titles and movies from ThePornDB", () => {
     assert.equal((await sources.scene(`tpdb-${movie.id}`))?.title, "Perfect Chemistry 3 (Director's Cut)");
     assert.equal(asked(w, `/scenes/${javTitle.id}`) + asked(w, `/scenes/${movie.id}`), 0);
   }));
+
+  it("brings the JAV titles and movies of the days of new releases, when switched on", withClock(T0, async () => {
+    const off = install({ newReleaseDays: 3 });
+    await runBackgroundWork(off);
+    assert.deepEqual(keptTitles(off), []);
+    assert.equal(asked(off, "/jav") + asked(off, "/movies"), 0);
+
+    const w = install({ newReleaseDays: 3, jav: true, movies: true });
+    await runBackgroundWork(w);
+    assert.deepEqual(keptTitles(w), ["Perfect Chemistry 3", javTitle.title], "dated within the last 3 days; the Scene of 4 days ago is not");
+  }));
 });

@@ -19843,6 +19843,7 @@ Answer with the JSON object only.` }
   init_history();
   init_keep();
   init_key();
+  init_jav_movies();
   init_on_demand();
   init_source2();
   var ALWAYS_IMPORT_SETTING = "alwaysImportStudios";
@@ -19921,10 +19922,12 @@ Answer with the JSON object only.` }
     const { due, days, state } = await daysToWalk(host, now);
     if (!token || due.length === 0) return { done: true, progress: "No new releases to import from ThePornDB." };
     const day = state.day && due.includes(state.day) ? state.day : due[0];
-    const page = day === state.day ? state.page ?? 1 : 1;
+    const lists = await listsKept(host);
+    const list = day === state.day && state.list && lists.includes(state.list) ? state.list : "scenes";
+    const page = day === state.day && list === (state.list ?? "scenes") ? state.page ?? 1 : 1;
     let got;
     try {
-      got = await thePornDBFor(host, token).scenesOn("scenes", day, page);
+      got = await thePornDBFor(host, token).scenesOn(list, day, page);
     } catch (caught) {
       if (caught instanceof ThePornDBError && (caught.failure === "paced" || caught.failure === "cooling_down")) {
         const waiting2 = caught.failure === "cooling_down" ? "ThePornDB refused too many requests; waiting before asking again" : "waiting for ThePornDB's pace";
@@ -19937,9 +19940,11 @@ Answer with the JSON object only.` }
     }
     const kept2 = await keepThePornDBScenes(host, got.items.map(sceneFromThePornDB), now);
     const next = { v: 1, walked: state.walked.filter((d) => days.includes(d)), kept: (day === state.day ? state.kept : 0) + kept2.written.length };
-    const ended = !got.more || got.items.length < PER_PAGE;
+    const listEnded = !got.more || got.items.length < PER_PAGE;
+    const nextList = listEnded ? lists[lists.indexOf(list) + 1] : list;
+    const ended = nextList === void 0;
     if (ended) next.walked.push(day);
-    else Object.assign(next, { day, page: page + 1 });
+    else Object.assign(next, { day, page: listEnded ? 1 : page + 1, ...nextList !== "scenes" ? { list: nextList } : {} });
     await host.kv.put(WINDOW_KEY, JSON.stringify(next));
     const said = `Kept ${n(next.kept)} of ThePornDB's releases of ${day}`;
     const left = due.length - (ended ? 1 : 0);
