@@ -14,6 +14,8 @@
 //   Performer) would need Ether's browse, which Ether answers only inside a Viewer's request, never
 //   in Background work, where the asks are fetched; so the Studio's pairing stands in for it.
 // - **The Owner is told** in Needs attention (`status/attention.ts`): `KEY_REMOVED_TEXT`.
+// - **Local files** a pHash finds on ThePornDB follow the same rule (`local/fingerprint.ts`).
+// - **When it is back** the Merge task runs again (`KEY_GONE_KEY`), for what was kept meanwhile.
 
 import { sourceOfId } from "../catalogue/scene-id.ts";
 import { catalogueHoldsStashDbScenes } from "../catalogue/state-key.ts";
@@ -25,10 +27,19 @@ import { rememberedStashDbStudios } from "./studio-pairs.ts";
 /** What the Owner reads while it lasts. */
 export const KEY_REMOVED_TEXT = "StashDB's key was removed: ThePornDB adds only what Viewers look up until it is back";
 
-/** Whether StashDB's key was removed while the Catalogue holds StashDB's Scenes. */
+/**
+ * Set while StashDB's key was seen removed (`stashDbKeyRemoved`), so the Merge task runs again
+ * once it is back (`merge.ts`), however briefly it was away: what ThePornDB kept meanwhile is
+ * looked for on StashDB.
+ */
+export const KEY_GONE_KEY = "theporndb/merge/key-gone";
+
+/** Whether StashDB's key was removed while the Catalogue holds StashDB's Scenes; noted, when it is (`KEY_GONE_KEY`). */
 export async function stashDbKeyRemoved(host: Host): Promise<boolean> {
   if (await readApiKey(host)) return false;
-  return catalogueHoldsStashDbScenes(host.kv).catch(() => false);
+  if (!(await catalogueHoldsStashDbScenes(host.kv).catch(() => false))) return false;
+  if ((await Promise.resolve(host.kv.get(KEY_GONE_KEY)).catch(() => "1")) === null) await Promise.resolve(host.kv.put(KEY_GONE_KEY, "1")).catch(() => undefined);
+  return true;
 }
 
 /**

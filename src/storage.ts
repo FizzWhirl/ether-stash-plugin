@@ -31,7 +31,7 @@
 // | `theporndb/pair/studio/<2 hex>` (256), `theporndb/pair/tags`, `theporndb/pair/tags/<hex>` (16) | Each ThePornDB Studio's StashDB Studios, asked again in a week (`studio-pairs.ts`); StashDB's Tag list by plain name, read a week (`tags.ts`) | ~100 bytes a Studio; ~400 KB the Tags |
 // | `theporndb/history/<studio or performer>/<uuid>` | A whole history wanted (a Favourite, automatic, always) and how far its walk is (`history.ts`) | ~200 bytes each; one per Favourite, always or automatic Studio or Performer, written only while a ThePornDB token is saved |
 // | `theporndb/ask/<search, studio or performer>/<id>` | A Viewer's ask and how far it is fetched (`on-demand.ts`) | ~200 bytes each; one per distinct search, Studio or Performer looked up, forgotten a week after it is fetched |
-// | `theporndb/merge/pass`, `theporndb/merge/log`, `theporndb/merge/log/<n>`, `theporndb/merge/first`, `theporndb/merge/viewer/<viewer>`, `theporndb/merge/moving/<viewer>` | ThePornDB Scenes Merged into StashDB's: the task's run, the log (200 a key, kept 30 days; the expiry's own first kept number), how far each Viewer's history has moved and a request's short claim on moving it (`theporndb/merge.ts`) | ~25 KB a 200 Merges, a few bytes a Viewer |
+// | `theporndb/merge/pass`, `theporndb/merge/log`, `theporndb/merge/log/<n>`, `theporndb/merge/first`, `theporndb/merge/key-gone`, `theporndb/merge/viewer/<viewer>`, `theporndb/merge/moving/<viewer>` | ThePornDB Scenes Merged into StashDB's: the task's run, the log (200 a key, kept 30 days; the expiry's own first kept number; StashDB's key seen removed, so the run starts again when it is back), how far each Viewer's history has moved and a request's short claim on moving it (`theporndb/merge.ts`) | ~25 KB a 200 Merges, a few bytes a Viewer |
 // | `theporndb/merge/candidate/<tpdb- id>`, `theporndb/turn/<sync or merge>` | A held Scene ThePornDB's sync found a strict twin for, until the task takes it; the sync's and the task's turns, so neither steps beside the other (`merge.ts`, `turns.ts`) | ~60 bytes each |
 // | `theporndb/merge/twins/<n>` (64), `theporndb/merge/into/<2 hex>` (256) | Twins proposed for Merging, by StashDB Scene; each Merged ThePornDB Scene's StashDB twin, never dropped (`merge.ts`, `merged.ts`) | ~80 bytes a Scene |
 // | `theporndb/pair/performer/<2 hex>` (256), `theporndb/pair/stashdb-performer/<2 hex>` (256) | Each ThePornDB Performer's pairing with a StashDB Performer (or none, asked again in a week); each StashDB Performer's paired ThePornDB ids and the StashDB merges followed (`theporndb/performer-pair-store.ts`) | ~100 bytes a Performer |
@@ -39,8 +39,8 @@
 // | `words/misses`, `words/learned` | Searches waiting to be learned from, and learned words (`words/learned.ts`) | ~15 KB and ~30 KB, capped |
 // | `prewarm/filters-next` | Where the next sync page starts checking Viewers' saved filters (`playback/prewarm-filters.ts`) | a few bytes |
 //
-// With a ThePornDB token, ThePornDB's fixed keys are 2,143 (`names` 768, `n` 256, the three
-// pairings 768, `merge/into` 256 and `merge/twins` 64, `pair/tags` 17, 14 singletons) and two a
+// With a ThePornDB token, ThePornDB's fixed keys are 2,144 (`names` 768, `n` 256, the three
+// pairings 768, `merge/into` 256 and `merge/twins` 64, `pair/tags` 17, 15 singletons) and two a
 // Viewer (`merge/viewer`, `merge/moving`); an install of StashDB alone writes none of them. Its
 // per-item keys are one a wanted history, one an ask for at most a week, `merge/candidate` until
 // the task takes it and `merge/log/<n>` one a 200 Merges for 30 days. Beside the rest of the

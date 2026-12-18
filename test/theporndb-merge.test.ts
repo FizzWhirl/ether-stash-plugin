@@ -33,6 +33,8 @@ import { thePornDBMergeStep } from "../src/theporndb/merge.ts";
 import { endTurn, takeTurn } from "../src/theporndb/turns.ts";
 import { thePornDBSyncStep } from "../src/theporndb/sync.ts";
 import { toMergedTwins } from "../src/stash/graphql.ts";
+import { STATE_KEY } from "../src/catalogue/state-key.ts";
+import { stashDbKeyRemoved } from "../src/theporndb/key-removed.ts";
 
 const T0 = Date.parse("2026-12-18T10:00:00Z");
 const DAY = 86_400_000;
@@ -456,5 +458,24 @@ describe("a StashDB twin the Owner's What to import leaves out", () => {
     assert.ok(shown.includes(BOOTY), "the ThePornDB Scene is shown");
     assert.ok(!shown.includes(S1), "the StashDB Scene is not written");
     assert.deepEqual(await history(w, BOOTY), [2, 0, 300, 80]);
+  }));
+});
+
+describe("StashDB's key removed and saved again", () => {
+  it("Merges what ThePornDB kept meanwhile, though the task never ran while the key was away", withClock(T0, async () => {
+    const w = await install([late]);
+    w.addStashDB();
+    await runBackgroundWork(w);
+    // The Catalogue built from StashDB; the key removed, and a Scene StashDB holds kept from ThePornDB meanwhile (a Viewer's search).
+    await w.h.kv.put(STATE_KEY, JSON.stringify({ version: 1, scenesSince: new Date(T0).toISOString(), editsSince: null, run: null, lastError: null, lastFinished: T0 }));
+    w.removeStashDB();
+    assert.equal(await stashDbKeyRemoved(w.h), true, "a task of ThePornDB's sees it gone");
+    w.tpdb.scenes.push(booty);
+    await keepThePornDBScenes(w.h, [sceneFromThePornDB(booty)], Date.now());
+    w.addStashDB();
+    mock.timers.setTime(Date.now() + 60_000);
+    await runBackgroundWork(w);
+    const shown = await listed(w);
+    assert.ok(!shown.includes(BOOTY) && shown.includes(S1), "Merged into StashDB's");
   }));
 });
