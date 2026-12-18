@@ -1,0 +1,170 @@
+# Spec: ThePornDB as a Catalogue source, on its own or beside StashDB
+
+Labels: `ready-for-agent`
+Branch: `feature/theporndb-catalogue`, kept apart from main until the ThePornDB-only install works
+end to end on a test Ether (`scripts/branch-worktree.sh --from`, `land-branch.sh --into`).
+Sources: [ADR-0008](../adr/0008-theporndb-catalogue-source.md) (the decision and every
+measurement of ThePornDB's API); [ADR-0001](../adr/0001-stashdb-catalogue-ether-sources.md);
+[docs/research/theporndb-plugin.md](../research/theporndb-plugin.md) (the community ThePornDB
+add-on); the StashDB client and sync (`src/stashdb/`); the Catalogue (`src/catalogue/`); the Stash
+adapter (`src/stash/`); the recent-release feed (`src/playback/feed.ts`,
+`src/hints/catalogues.ts`); Local files (`src/local/`); [CONTEXT.md](../../CONTEXT.md) (Catalogue,
+Catalogue source, Scene, Merge, Favourite, Release hint, Hint provider, Match). Decisions:
+[grilling-notes.md](grilling-notes.md). Issue: #3 (tickets are its sub-issues).
+
+## Problem Statement
+
+StashDB is invite-only. An Owner without an invite cannot get a key, and without one the add-on
+has no Catalogue: nothing to browse, nothing to Match a Release to, nothing for StashFlow. Owners
+who do have StashDB also miss what it holds little of: JAV, movies, and Studios StashDB has not
+caught up with.
+
+ThePornDB gives tokens to any registered account and holds far more, but it is too big to import
+whole: 3,000 to 3,900 Scenes are dated each day, over a million a year, 87% of them from creator
+sites. Its API allows about 25 requests in a burst and 25 Scenes a page. A Catalogue drawn from it
+has to be chosen, and the Owner should not have to do the choosing.
+
+## Solution
+
+The add-on takes a **Catalogue source** per key. With only a ThePornDB key it works as it does
+with StashDB today. With both, StashDB stays the record and ThePornDB adds only Scenes StashDB does
+not hold.
+
+From ThePornDB the add-on imports, without the Owner picking anything:
+
+- the whole history of each Studio whose Releases keep turning up in the recent-release feed (the
+  Owner's indexers, and the Hint providers while they are on);
+- the whole history of each Favourite Studio and Performer;
+- whatever a Viewer opens or searches for;
+- and, if the Owner asks: Studios to always import, and the last N days of new releases.
+
+Creator sites are left out unless the Owner includes them; JAV and movies each have a switch,
+off by default. A ThePornDB Scene that StashDB later turns out to hold is Merged into the StashDB
+Scene. A key removed leaves its Scenes in place, no longer synced.
+
+## User Stories
+
+1. As an Owner without a StashDB invite, I want to give a ThePornDB key and have a working
+   Catalogue, so that I can use the add-on at all.
+2. As that Owner, I want the Catalogue to fill itself with what my indexers and Hint providers can
+   play, so that I do not have to choose Studios.
+3. As an Owner, I want creator sites left out unless I include them, so that the database holds
+   what I watch and not millions of clips.
+4. As an Owner, I want to switch JAV and movies on when I want them, so that they do not fill the
+   Catalogue unasked.
+5. As an Owner, I want an optional list of Studios to always import and an optional window of new
+   releases, so that I can widen the Catalogue when I want more.
+6. As a Viewer, I want a Studio or Performer I open, or a search, to show their ThePornDB Scenes,
+   so that I can find a Scene nobody imported yet.
+7. As a Viewer, I want favouriting a Studio or Performer to bring in their whole history, so that
+   my Favourites are complete.
+8. As an Owner with both keys, I want ThePornDB to add only what StashDB lacks, so that no Scene
+   shows twice.
+9. As an Owner with both keys, I want ThePornDB's Tags shown as the matching StashDB Tags, so that
+   a Tag filter covers the whole library.
+10. As an Owner with both keys, I want a ThePornDB Performer joined to the StashDB one only when it
+    is surely the same person, so that nobody's page shows someone else's Scenes.
+11. As an Owner who adds a StashDB key later, I want a ThePornDB Scene StashDB holds to become the
+    StashDB Scene with its Favourites, Watch history, Releases and Local file links, so that nothing
+    is lost.
+12. As an Owner who removes a key, I want that source's Scenes to stay, marked as no longer synced,
+    so that Watch history and Favourites survive.
+13. As a Viewer in StashFlow, I want ThePornDB Scenes to look and play like any other Scene, and
+    their source to be named correctly, so that the app works as before.
+14. As an Owner with Local files, I want a file StashDB does not know looked up on ThePornDB by its
+    pHash before it becomes a Local Scene, so that more files are recognised.
+15. As an Owner, I want the add-on to stay well under ThePornDB's request limit, and the Status page
+    to say how the ThePornDB Catalogue is coming along, so that I can see it working.
+
+## Implementation Decisions
+
+- **Ids.** A ThePornDB Scene is `tpdb-<uuid>`; its Studio, Performer and Tag ids in an item's hints
+  likewise (`src/catalogue/scene-id.ts`, `src/catalogue/item.ts`). StashDB ids stay bare, so stored
+  data is not rewritten. Anything that treats any UUID as StashDB's (`isStashDbId`, the image id
+  regex in `item.ts`, `src/stash/graphql.ts` `stash_ids`, the endpoint filter in
+  `src/stash/scenes.ts`, `src/stash/tag-ids.ts`) learns the source from the id.
+- **A source seam.** The Catalogue, feed, Favourites, search and Local files ask one Catalogue
+  source interface, not `stashdb/client` directly: Scenes on a date, a Studio's or Performer's
+  Scenes, one Scene by id, a search, a pHash lookup, changes since a time. StashDB and ThePornDB are
+  its two adapters. Both map to `StashScene`-shaped records and to `SceneFacts`.
+- **ThePornDB client** (`src/theporndb/`): REST, `Authorization: Bearer`, a `User-Agent` naming the
+  add-on, 25 a page. Requests are paced (start at 20 a minute) with one cooldown in KV shared by
+  the pool; a 429 (no `Retry-After`) backs off from 60 s, doubling to an hour. Lists are walked by
+  single `date`, never past 10,000 results.
+- **Import.** A ThePornDB Studio enters the import when it is Favourited, on the always list, or
+  automatic: its Releases Matched in the feed reach a threshold (start at 3 matched Releases in 30
+  days, tuned on live). An imported Studio's history is walked from its newest Scene back; new days
+  come through `/changes`. Performer Favourites walk the Performer's Scenes. On-demand fetches keep
+  what they fetch.
+- **Creator sites** are told apart structurally: a site whose parent or network is a clip platform,
+  that is a network whose sites are named `<Network>: <creator>`. No list of platforms.
+- **JAV and movies** come from `/jav` and `/movies` into the same `scene` kind, with a field saying
+  which; a JAV label is the Studio and its product code the code. Two settings, off by default.
+- **Sync** reads `/changes/{scenes,performers}?from=` (ids, 100 a page), refetching only items the
+  Catalogue holds or wants.
+- **The feed** (`src/playback/feed.ts`) matches a release name on ThePornDB as well as StashDB
+  (step 3 is now per source) and counts matched Releases per ThePornDB site for automatic Studios.
+  Porn Tube's `tpdb_catalog` entries may carry ThePornDB ids directly; use them when they do.
+  TPB's StashDB-id list counts only with a StashDB key. Hint providers count only while on.
+- **Both keys.**
+  - StashDB Scenes are imported as today.
+  - A ThePornDB Scene is kept only when no StashDB Scene Matches it (Studio, date, Performers).
+  - Studios pair on name plus site address.
+  - Performers pair on name or alias plus one of: the same birthday, a shared link, or a Scene both
+    sources hold.
+  - Tags pair on name or alias, case and punctuation aside.
+  - Unpaired ones stay as ThePornDB's own.
+- **Merge across sources.** When a StashDB key is added and a StashDB Scene Matches a ThePornDB
+  Scene, the ThePornDB Scene is Merged into it through the existing Merge handling (`src/stashdb/sync.ts`
+  and its stores): Favourites, Watch history, stored Releases and Local file links move.
+- **A key removed** stops that source's sync; its items stay and the Status page names the source
+  as not synced. Nothing is deleted.
+- **Settings** (`settings.schema.json`): secret `theporndbApiKey` beside `stashdbApiKey`. One "What
+  to import" group for both sources, adding: creator sites, JAV, movies, Studios to always import,
+  days of new releases (0 = off). Exclude Tags and Studios search both sources, each option naming
+  its source. The Set up checklist (`src/status/setup.ts`) accepts either key.
+- **Manifest:** network hosts `api.theporndb.net`, `cdn.theporndb.net`, `thumb.theporndb.net`
+  (image hosts of the sites themselves go through the image proxy as StashDB's do, or are dropped
+  if the proxy cannot reach them); secret `theporndbApiKey`.
+- **StashFlow.** `stash_ids` give each Scene's own endpoint (`https://theporndb.net/graphql` for
+  ThePornDB); `stash_id_endpoint` filters accept either.
+- **Local files.** With a ThePornDB key, an unknown file's pHash is looked up on ThePornDB
+  (`/scenes/hash/<phash>?type=PHASH`) before it becomes a Local Scene.
+- **Status page.** The Catalogue panel shows each source: Studios imported (automatic, Favourite,
+  always), Scenes, last sync, and the cooldown when one is running.
+- **Glossary.** When built, CONTEXT.md's Scene and Local Scene say "a Catalogue source" where they
+  say StashDB.
+
+## Testing Decisions
+
+- External behaviour at the `handle` seam with `MemoryHost` and a ThePornDB fake in `src/testing/`
+  (answering `/scenes`, `/sites`, `/performers`, `/tags`, `/changes`, hash lookups, 422 past 25 a
+  page, empty past 10,000, 429 after a burst), as the StashDB fake does now.
+- The source seam tested once against both adapters with the same cases.
+- A ThePornDB-only install end to end: key saved, feed Releases Matched, a Studio imported
+  automatically, a Favourite's history imported, a search kept, StashFlow's `FindScenes` and a Play.
+- Both keys: no Scene twice; a ThePornDB Scene StashDB holds is never added; adding StashDB later
+  Merges and moves a Favourite, Watch history and a Local file link.
+- Pairing: Performers with the same name and no second fact stay apart; with a shared birthday they
+  pair. Tags pair across case and punctuation.
+- Pacing: no more than the paced rate over a simulated hour; a 429 starts a shared cooldown.
+- Creator sites: a `<Network>: <creator>` site is left out, a studio in a network is kept, with no
+  platform named in code.
+- On a test Ether (never live first): a ThePornDB-only install with a real key, and a both-keys
+  install against a copy of live's StashDB Catalogue.
+
+## Out of Scope
+
+- ThePornDB's GraphQL endpoint (not stash-box's schema).
+- JAVStash, FansDB and other stash-box instances.
+- Linking a movie to the Scenes inside it.
+- Writing anything back to ThePornDB (hashes, edits).
+
+## Further Notes
+
+- ThePornDB's terms are unknown; the Owner chose to build without asking first. Keep the pace well
+  under the measured burst.
+- Prod's database is large already (32 GB of StashDB field rows); the size of the ThePornDB
+  Catalogue on a both-keys install is watched on live before prod.
+- The thresholds (requests a minute, matched Releases for an automatic Studio) are starting values,
+  tuned on live.

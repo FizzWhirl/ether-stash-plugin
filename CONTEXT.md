@@ -8,8 +8,15 @@ sources, and presents them to Stash client apps as if it were a Stash server.
 ### Catalogue
 
 **Catalogue**:
-Everything known to exist, whether or not anyone has found a file for it. Drawn from StashDB.
+Everything known to exist, whether or not anyone has found a file for it. Drawn from its
+Catalogue sources: StashDB, ThePornDB, or both (StashDB first).
 _Avoid_: library, database, index
+
+**Catalogue source**:
+StashDB or ThePornDB, each used when the Owner has given its key. With both, StashDB is the
+record and ThePornDB adds only Scenes StashDB does not hold. ThePornDB is imported selectively:
+the Studios the recent-release feed finds playable, Favourites, and what Viewers open or search.
+_Avoid_: provider, backend, metadata source
 
 **Scene**:
 One piece of content: a single release by a studio, with its performers and date. The unit a
