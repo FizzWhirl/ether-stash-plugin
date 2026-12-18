@@ -556,6 +556,7 @@ async function wanted(host: Host, now: number) {
 export const thePornDBMergeTask: Task = {
   id: "theporndb-merge",
   name: "ThePornDB Scenes into StashDB",
+  sources: ["stashdb", "theporndb"],
   periodMs: DAY_MS,
   wanted,
   nextDueAt: async (host) => expiryAt(await readLog(host.kv)),

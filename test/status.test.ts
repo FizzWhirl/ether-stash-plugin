@@ -236,6 +236,70 @@ describe("the Status page", () => {
     for (const key of JSON.stringify(body.spec).match(/\$t:\w+/g) ?? []) assert.doesNotMatch(en[key.slice(3)]!, /prewarm/i, key);
   });
 
+  describe("Background work lists the tasks that can run on this install", () => {
+    const THEPORNDB_TASKS = ["ThePornDB sync", "ThePornDB Scenes into StashDB", "What Viewers look up on ThePornDB", "New Scenes from ThePornDB", "Whole histories from ThePornDB"];
+    const STASHDB_TASKS = ["StashDB sync", "ThePornDB Scenes into StashDB", "Performers update"];
+    const tasks = async (h: MemoryHost) => (await statusPage(h, NOW)).data.work.map((r) => r.label);
+
+    it("leaves ThePornDB's tasks out of a StashDB-only install", async () => {
+      const listed = await tasks(well());
+      for (const name of THEPORNDB_TASKS) assert.ok(!listed.includes(name), name);
+      for (const name of ["StashDB sync", "Performers update", "Favourites' Packs", "Prepared ahead", "New releases"]) assert.ok(listed.includes(name), name);
+    });
+
+    it("leaves StashDB's tasks out of a ThePornDB-only install", async () => {
+      const h = new MemoryHost();
+      h.secrets.set("theporndbApiKey", "t");
+      const listed = await tasks(h);
+      for (const name of STASHDB_TASKS) assert.ok(!listed.includes(name), name);
+      for (const name of THEPORNDB_TASKS.filter((t) => !STASHDB_TASKS.includes(t))) assert.ok(listed.includes(name), name);
+    });
+
+    it("lists every task with both keys", async () => {
+      const h = well();
+      h.secrets.set("theporndbApiKey", "t");
+      const listed = await tasks(h);
+      for (const name of [...STASHDB_TASKS, ...THEPORNDB_TASKS]) assert.ok(listed.includes(name), name);
+    });
+
+    it("keeps a task that has run, so its last run stays visible after its key is removed", async () => {
+      const h = well();
+      put(h, "work/state", { v: 1, tasks: { "theporndb-sync": { lastRanAt: NOW - HOUR } } });
+      const work = (await statusPage(h, NOW)).data.work;
+      assert.equal(value(work, "theporndb-sync"), "Last run 60 minutes ago");
+      assert.ok(!work.some((r) => r.label === "Whole histories from ThePornDB"));
+    });
+  });
+
+  describe("the summary of a finished set-up with nothing built", () => {
+    const finishedWithoutBuild = { indexerAnswered: 3, stashflowServed: 4, scenePlayed: 5, finished: 5 };
+
+    it("says nothing is built yet and offers the build, with a StashDB key", async () => {
+      const h = new MemoryHost();
+      h.secrets.set("stashdbApiKey", "k");
+      put(h, "setup/progress", { v: 1, key: "accepted", ...finishedWithoutBuild });
+      const body = await statusPage(h, NOW);
+      assert.equal(body.data.summary, "Nothing is built yet. Press Build the Catalogue on the Status page: a full build takes hours and carries on while the page is closed.");
+      assert.ok(JSON.stringify(body.spec).includes('"label":"$t:statusBuild","action":"catalogue"'), "the build button, in Catalogue");
+      assert.doesNotMatch(body.data.summary, /Working|being counted/);
+    });
+
+    it("says nothing is imported yet, and how Studios come in, with ThePornDB alone", async () => {
+      const h = new MemoryHost();
+      h.secrets.set("theporndbApiKey", "t");
+      put(h, "setup/progress", { v: 1, thePornDB: "accepted", ...finishedWithoutBuild });
+      const { summary } = (await statusPage(h, NOW)).data;
+      assert.match(summary, /^Nothing is imported from ThePornDB yet\. /);
+      assert.match(summary, /when a Viewer makes it a Favourite/);
+    });
+
+    it("points to Needs attention when something needs the Owner", async () => {
+      const h = new MemoryHost();
+      put(h, "setup/progress", { v: 1, key: "accepted", ...finishedWithoutBuild });
+      assert.equal((await statusPage(h, NOW)).data.summary, "Nothing is built yet. See Needs attention.");
+    });
+  });
+
   it("formats times as relative words plus the server's clock", () => {
     assert.equal(relative(NOW - 12 * MIN, NOW), "12 minutes ago");
     assert.equal(relative(NOW + HOUR, NOW), "in 60 minutes");

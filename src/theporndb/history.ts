@@ -309,6 +309,7 @@ async function historyWanted(host: Host): Promise<boolean> {
 export const thePornDBHistoryTask: Task = {
   id: "theporndb-history",
   name: "Whole histories from ThePornDB",
+  sources: ["theporndb"],
   periodMs: QUEUE_PERIOD_MS,
   wanted: async (host) => ((await historyWanted(host)) ? QUEUE : null),
   step: (host, now) => historyStep(host, now).catch(stopped("Walking histories on ThePornDB")),

@@ -3,6 +3,7 @@
 // its own KV keys, so a run dropped mid-task loses nothing; the job keeps only when it is wanted,
 // when it ran, and its per-run tally.
 
+import type { CatalogueSourceName } from "../catalogue/source.ts";
 import type { Host } from "../host.ts";
 import type { Level } from "./chooser.ts";
 
@@ -25,6 +26,11 @@ export interface Task {
   name: string;
   /** How often it is meant to run. */
   periodMs: number;
+  /**
+   * The Catalogue sources whose keys it needs: with one not saved it has nothing to do, and the
+   * Status page leaves it out until it has run once (`work/status.ts`).
+   */
+  sources?: readonly CatalogueSourceName[];
   /** How often the Owner set it to run, read with its want, in place of `periodMs` (the folder scan's interval). */
   ownerPeriodMs?(host: Host): Promise<number>;
   /**

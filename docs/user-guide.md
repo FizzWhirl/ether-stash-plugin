@@ -339,7 +339,9 @@ instructions first, since those are what bring the first Studio in. Then it show
 one line such as "Working: 4,321 Scenes Available, synced 12 minutes ago." Setup then stays
 finished: a key you later remove (leaving no Catalogue source), or one its source rejects, shows
 under **Needs attention** with its fix, naming StashDB or ThePornDB, not as a step again. While Needs attention holds anything, the line leaves out "Working" and
-ends "See Needs attention."
+ends "See Needs attention." While nothing is counted or synced yet, the line says so and what to
+do next instead: "Nothing is built yet. Press Build the Catalogue…", or with ThePornDB alone how
+Studios come in.
 
 **Test**, in the add-on's settings, gives the same verdict in a sentence or two. It checks the
 StashDB key and the ThePornDB token (naming the one its source rejected), the Tags and Studios you left out, and the Hint providers. Then it says the one
@@ -951,11 +953,14 @@ After that it shows:
   Scenes (counted by its sync about once a day), the cooldown while ThePornDB has asked the add-on
   to wait, and the Studios imported automatically by name. Scenes in Ether is Ether's own count of the add-on's Scenes, taken each time a sync finishes
   (your Local Scenes are among them), so it matches the count Ether shows as of the last sync.
-  **Sync now** asks for a sync, which Background work runs next.
+  **Sync now** asks for a sync, which Background work runs next (**Build the Catalogue** while
+  nothing is built yet).
 - **Playing:** Scenes Available, new Scenes waiting to be prepared ahead, how many were prepared
   ahead today, and the daily limit.
-- **Background work:** each kind of background work with its last run ("Last run 10 minutes ago")
-  and, while it waits to run, for how long. Its **Run now** button runs it next, ahead of
+- **Background work:** each kind of background work that can run on your install with its last
+  run ("Last run 10 minutes ago") and, while it waits to run, for how long. Work for a source with
+  no key (StashDB's sync on a ThePornDB-only install, ThePornDB's on a StashDB-only one) is left out
+  until it has run once. Its **Run now** button runs it next, ahead of
   everything (a long queue, such as a rewrite of the Catalogue, for one slice of about 2 minutes,
   then in its turn); the toast says it runs next, is already running, or has nothing to do.
 
