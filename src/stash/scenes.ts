@@ -16,7 +16,7 @@ import { ageValueCount, asksAge, type AgesAsked } from "./age-query.ts";
 import { COUNTRIES, countryName } from "../catalogue/countries.ts";
 import type { BrowseFacetAlt, Host, KindBrowseQuery, KindItemInput } from "../host.ts";
 import { asksNothing, dateRanges, idsOf, isSet, passes, rangesOf, UnsupportedFilter, withModifier, type DateCriterion, type IntCriterion, type StringCriterion } from "./criteria.ts";
-import type { Watched } from "./viewer-state.ts";
+import type { Watched, WatchedNumber } from "./viewer-state.ts";
 import { tagFamily, yearRange, type Understood } from "./understand.ts";
 import { LOCAL_FILE_FIELD, LOCAL_SCENE_FIELD } from "../local/scenes.ts";
 import { MAX_FACET_VALUES } from "./paging.ts";
@@ -141,7 +141,7 @@ export interface ScenePlan {
  * Stash criteria answered from the Viewer's history: the record's field, with Stash's default for
  * a Scene never touched (no rating; 0 of the rest).
  */
-const PERSONAL: Record<string, { label: string; field: keyof Watched }> = {
+const PERSONAL: Record<string, { label: string; field: WatchedNumber }> = {
   rating100: { label: "your rating", field: "rating" },
   play_count: { label: "play count", field: "plays" },
   o_counter: { label: "O-count", field: "o" },
@@ -149,10 +149,10 @@ const PERSONAL: Record<string, { label: string; field: keyof Watched }> = {
   resume_time: { label: "resume point", field: "resume" },
 };
 
-const personalValue = (w: Watched | undefined, field: keyof Watched): number | null => w?.[field] ?? (field === "rating" ? null : 0);
+const personalValue = (w: Watched | undefined, field: WatchedNumber): number | null => w?.[field] ?? (field === "rating" ? null : 0);
 
 /** Stash sorts answered from the Viewer's history, by the record's field: only Scenes with a value, best first. */
-const PERSONAL_SORTS: Record<string, keyof Watched> = {
+const PERSONAL_SORTS: Record<string, WatchedNumber> = {
   last_played_at: "playedAt",
   play_count: "plays",
   o_counter: "o",

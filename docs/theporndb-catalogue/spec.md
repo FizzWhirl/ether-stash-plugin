@@ -272,23 +272,32 @@ Scene. A key removed leaves its Scenes in place, no longer synced.
   Scene, the ThePornDB Scene is Merged into it through the existing Merge handling (`src/stashdb/sync.ts`
   and its stores): Favourites, Watch history, stored Releases and Local file links move.
   As built (#17): `theporndb/merge.ts`, modelled on the Local Scene fold (`local/fold.ts`), not on
-  `stashdb/sync.ts` (whose Merges are Performers', by id). The task "ThePornDB Scenes into StashDB"
-  (`theporndb-merge`, level 2) walks every held ThePornDB Scene once after a StashDB key is saved
-  (again after a key is removed and saved), fetching each from ThePornDB (one paced request) and
-  asking `stashDbHolds` (now also answering `twins`, the StashDB Scene each Matches); ThePornDB's
-  hourly sync Merges a held Scene it fetches that StashDB now holds. Merging moves the Local files
-  (Missing ones too) and joins the Releases at once, writes the StashDB Scene's item, and keeps the
-  ThePornDB Scene's item hidden (`localFile` "no"). Each Viewer's Watch history and rating
+  `stashdb/sync.ts` (whose Merges are Performers', by id). "Favourites" here are Ether's favourites
+  of the Scene; the add-on's Performer, Studio and Tag Favourites follow #16 and #15. A Merge cannot
+  be undone, so only a strict twin is Merged (`strictTwin`): exactly one StashDB Scene Matches
+  (`stashDbHolds`, now answering every match, `matches`), the titles agree case and punctuation
+  aside (words and numbers count: "Part 2" is not "Part 1"), and no other held ThePornDB Scene was
+  proposed for the same StashDB Scene (`theporndb/merge/twins/<n>`); anything less stays a ThePornDB
+  Scene. The task "ThePornDB Scenes into StashDB" (`theporndb-merge`, level 2) runs once after a
+  StashDB key is saved (again after a key is removed and saved): it fetches every held ThePornDB
+  Scene (one paced request each) and proposes its twin, Merges each StashDB Scene proposed once,
+  then clears `theporndb/held` when no ThePornDB Scene is left shown. Afterwards ThePornDB's hourly
+  sync Merges a held Scene it fetches that has a strict twin. Merging moves the Local files (Missing
+  ones too), joins the Releases, writes the StashDB Scene's item, logs the Merge and notes the
+  redirect (`theporndb/merge/into/<2 hex>`, `merged.ts`), and only then hides the ThePornDB item
+  (`hiddenFromLists`): it is never deleted, so Ether's state of it stays. Every read and write of a
+  Merged id (StashFlow's requests, the stream route, Play) acts on the StashDB twin; a keep never
+  writes a Merged Scene again, with or without a StashDB key, and a pHash match on one is its
+  twin's (read from StashDB; nothing without a StashDB key). Each Viewer's Watch history and rating
   (`mergeWatched`, `withEther`), version pick, Ether favourite (`kinds.favorite`) and playlist
-  entries (`kinds.playlists` / `playlistUpdate`: the StashDB Scene is added at the playlist's end,
-  as Ether adds only there) move on their next StashFlow request, 100 Merges a request. "Favourites"
-  here are Ether's favourites of the Scene: the add-on's Favourites are Performers, Studios and
-  Tags (#15, #16). After 30 days the add-on's records of Viewers who did not come back are merged
-  alone and the hidden items go; `theporndb/held` is cleared when no ThePornDB Scene is left.
+  entries (`kinds.playlist` read again before each `playlistUpdate`; the StashDB Scene is added at
+  the playlist's end, as Ether adds only there) move on their next StashFlow request, 100 Merges a
+  request, under a short per-Viewer claim (`theporndb/merge/moving/<viewer>`), each Merge once
+  (`mergedFrom` on the StashDB Scene's record). After 30 days a log key goes, the add-on's records
+  of Viewers who did not come back merged alone; their Ether state stays on the hidden item.
   Merges are a log in 200-Merge keys with a position per Viewer, as tens of thousands may come at
-  once (the fold's single list would be read whole by every request). Not Merged: a held Scene
-  whose ThePornDB token was removed (nothing to fetch it with); an Ignored file of a ThePornDB Scene
-  stays its own.
+  once. Not Merged: a held Scene when no ThePornDB token is saved (it is fetched again to be
+  Matched); an Ignored file of a ThePornDB Scene stays its own.
 - **A key removed** stops that source's sync; its items stay and the Status page names the source
   as not synced. Nothing is deleted. As built (#11), for ThePornDB: the Status page's Catalogue panel (drawn
   whenever ThePornDB Scenes are held) has a ThePornDB row: when it last synced, or "Not synced"

@@ -672,7 +672,7 @@ export async function localScanStep(host: Host, options: { stashdb?: StashDB; no
       if (file) {
         let verdict: FingerprintVerdict;
         try {
-          verdict = await lookUpOnThePornDB(sources, { fingerprints: file[1].fingerprints ?? {}, durationSec: file[1].probe?.durationSec ?? 0 });
+          verdict = await lookUpOnThePornDB(sources, { fingerprints: file[1].fingerprints ?? {}, durationSec: file[1].probe?.durationSec ?? 0 }, host.kv);
         } catch (caught) {
           if (caught instanceof ThePornDBError && caught.failure === "paced") return pause("Looking Local Scenes up again on ThePornDB.", Math.max(caught.retryInMs, 1));
           // ThePornDB failed or is cooling down after a 429: the next scan tries again.

@@ -39,7 +39,7 @@ import { LocalSceneDetailsStore, type Guess, type LocalSceneDetails } from "./de
 import { addPendingMerge } from "./fold-merges.ts";
 import { markHidden } from "./hidden.ts";
 import { bestFirst } from "./pictures.ts";
-import { guessedDetails, kindsOf, LOCAL_FILE_FIELD, writeLocalScene } from "./scenes.ts";
+import { guessedDetails, hiddenFromLists, kindsOf, writeLocalScene } from "./scenes.ts";
 import { localSceneIdOf, LocalFileStore, type LocalFileRecord } from "./store.ts";
 
 /** A deleted StashDB Scene's details, as a Local Scene's, every one filled marked Guessed. */
@@ -70,8 +70,7 @@ function unfolded(r: LocalFileRecord, from: string): LocalFileRecord {
 
 /** The deleted Scene's item, kept out of every list (`localFile` "no") while its Viewers' history moves. */
 function hiddenItem(id: string, scene: StashScene | null, filters: CatalogueFilters): KindItemInput {
-  const item: KindItemInput = scene ? sceneToItem(scene, false, filters) : { id, level: SCENE_LEVEL, playable: true, title: id, fields: { stashId: id } };
-  return { ...item, fields: { ...(item.fields ?? {}), availability: "no", [LOCAL_FILE_FIELD]: "no" } };
+  return hiddenFromLists(scene ? sceneToItem(scene, false, filters) : { id, level: SCENE_LEVEL, playable: true, title: id, fields: { stashId: id } });
 }
 
 /** Files as Play would choose among them: present ones first, then Missing ones, each best first (`bestFirst`). */
