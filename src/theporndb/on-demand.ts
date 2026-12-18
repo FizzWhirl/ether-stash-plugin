@@ -214,7 +214,7 @@ async function thePornDBWanted(host: Host, now: number) {
 /** The on-demand fetches as a task of Background work: level 1, as a Scene a Viewer opened. */
 export const thePornDBTask: Task = {
   id: "theporndb-on-demand",
-  name: "Scenes from ThePornDB",
+  name: "What Viewers look up on ThePornDB",
   periodMs: 15 * 60_000,
   wanted: thePornDBWanted,
   step: (host, now) => thePornDBStep(host, now).catch(stopped("Fetching from ThePornDB")),

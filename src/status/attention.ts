@@ -81,7 +81,7 @@ export function attentionReasons(facts: AttentionFacts): AttentionReason[] {
   if (keys.thePornDB === "rejected") reasons.push({ key: "theporndb-key-rejected", label: "ThePornDB API token", text: `ThePornDB rejected the API token; check it on ${THEPORNDB_KEY_PLACE}.`, tone: "negative" });
   if (keys.stashdb === "ok" && lastError) {
     const why = lastError.message.replace(/\.+$/, "");
-    reasons.push({ key: "sync-failed", label: "Last sync failed", text: `The last StashDB sync failed (${lastError.at}): ${why}. It is tried again within the hour.`, tone: "negative" });
+    reasons.push({ key: "sync-failed", label: "StashDB sync failed", text: `The last StashDB sync failed (${lastError.at}): ${why}. It is tried again within the hour.`, tone: "negative" });
   }
   if (usage && fullness(usage) >= NEAR_FULL) {
     reasons.push({ key: "storage-full", label: "Storage", text: `Storage is ${Math.round(fullness(usage) * 100)}% full; old Releases are being dropped. ${describeUsage(usage)}`, tone: "warning" });

@@ -52,7 +52,7 @@ The Group holding every Local Scene, whatever details it has been given.
 _Avoid_: unsorted, misc, other, an "Unmatched" Studio
 
 **Performer**:
-A person who appears in Scenes, as StashDB records them.
+A person who appears in Scenes, as a Catalogue source records them (StashDB's when both hold them).
 _Avoid_: actor, model, cast
 
 **Featured Performer**:
@@ -68,7 +68,7 @@ Scene, "under 30" in a search.
 _Avoid_: performer age, current age, age (alone, where it could be the Performer's age today)
 
 **Studio**:
-The producer or channel a Scene was released under, as StashDB records it.
+The producer or channel a Scene was released under, as its Catalogue source records it.
 _Avoid_: site, network, label
 
 **Tag**:

@@ -16,8 +16,11 @@ Contents: [What it does](#what-it-does) · [What you need](#what-you-need) · [S
 
 ## What it does
 
-- **Catalogue.** Imports Scenes from StashDB, with their Studios, Performers and Tags, then
-  syncs every hour. It follows StashDB's merges, renames and deletions.
+- **Catalogue.** Imports Scenes from StashDB, ThePornDB or both, with their Studios, Performers
+  and Tags, then syncs every hour. From StashDB it imports the whole Catalogue (or the part you
+  choose) and follows its merges, renames and deletions; from ThePornDB it imports the Studios your
+  sources find Releases of, your Viewers' Favourites and what they look up, and with both keys only
+  what StashDB lacks (see [Setup](#1-connect-a-catalogue-source-required)).
 - **Playback.** On Play, it searches your Ether indexers for the Scene, keeps only Releases whose
   names match it, and hands them to Ether in order of your quality profile. Ether plays the first
   one that works. A Scene with a Release that starts at once is **Available**.
@@ -38,15 +41,16 @@ Contents: [What it does](#what-it-does) · [What you need](#what-you-need) · [S
   and one whose running time Ether could not read stays offered. A Scene's first debrid-cached
   torrent has its running time read ahead of Play too.
 - **Hint providers.** Three third-party Stremio addons whose torrents carry Release names, all
-  on by default: **TPB 4K Porn** (asked on Play by StashDB id, about 0.1 s, and its list of the
+  on by default: **TPB 4K Porn** (asked on Play by StashDB id, about 0.1 s, so for StashDB Scenes only, and its list of the
   StashDB Scenes it holds walked in the background), **Porn Tube** and the **Adult Stremio Addon**
   (their newest releases read every 30 minutes with the recent-release feed, or after 5 when no
   indexer could answer the feed). Every hinted torrent must still match the Scene and play through
   your own debrid account. A provider that fails or times out is skipped for 5 minutes, then 15,
   then an hour, so nothing waits on one that is down.
-  **What they are sent.** TPB 4K Porn (`tpb-adult-addon.click`) is sent a Scene's StashDB id, in
+  **What they are sent.** TPB 4K Porn (`tpb-adult-addon.click`) is sent a StashDB Scene's id, in
   the address of the request, when a Scene with nothing ready to play is played or Prepared ahead
-  (at most once an hour for one Scene); so it can tell which Scenes your Ether looks for. A Pack
+  (at most once an hour for one Scene); so it can tell which Scenes your Ether looks for. A
+  ThePornDB Scene or a Local Scene is never sent. A Pack
   search also asks it for the file lists of its own Packs named after the Scene's Performers or
   Studio. Porn Tube (`ptube.ers.pw`) and the Adult Stremio Addon (`asa.00696900.xyz`) are never
   sent a Scene: they are asked for their lists of newest releases and for the torrents of entries
@@ -78,11 +82,11 @@ Contents: [What it does](#what-it-does) · [What you need](#what-you-need) · [S
   Pack's next file that matches the Scene is checked instead (most often the right one is another
   Scene of the same day in the same Pack). The Pack is left out only when none of its matching
   files fits.
-- **Prepared ahead.** New Scenes from anyone's Favourite Performers and Studios, or that anyone's
-  saved filter lists, are prepared ahead after each sync: looked for before anyone plays them, so
+- **Prepared ahead.** New Scenes from anyone's Favourite Performers and Studios (StashDB's, as its
+  sync brings them), or that anyone's saved filter lists, are prepared ahead after each sync: looked for before anyone plays them, so
   they play at once (see Settings). So are the day's top 10 trending Scenes on StashDB, and up to
   10 Scenes of each Group page StashFlow lists.
-- **Favourites' Packs.** Favourite Studios' and Favourite Performers' Packs are found and their
+- **Favourites' Packs.** StashDB Favourite Studios' and Favourite Performers' Packs are found and their
   file lists read ahead, so a Play picks the right Pack, and the right part of a 50-part Pack, at
   once (see Settings).
 - **Learning search words.** Searches that found little because of words the add-on did not
@@ -152,7 +156,8 @@ the add-on's **Test** button, say whether that source accepted its key.
 With a ThePornDB token and no StashDB key, ThePornDB is the Catalogue, filled as Viewers use it:
 a search in StashFlow, or a ThePornDB Studio or Performer opened there, has its Scenes fetched from
 ThePornDB in Background work and kept. The search answers at once with what is kept already, and
-shows the new Scenes when it is run again a little later (ThePornDB is asked no more than once
+shows the new Scenes when it is run again a little later (Background work's "What Viewers look
+up on ThePornDB"; ThePornDB is asked no more than once
 every 3 seconds, and waits longer after it refuses requests). A Studio or Performer brings its
 newest 250 Scenes; a Studio or Performer a Viewer favourites brings their whole history, newest
 first, over the following hours (Background work's "Whole histories from ThePornDB"). Once no
@@ -168,9 +173,9 @@ page is never imported automatically, unless **ThePornDB's creator sites** is sw
 What to import.
 To widen it, two settings under What to import, empty and off by default:
 **ThePornDB Studios to always import** (type to search ThePornDB's Studios) has each Studio's whole
-history fetched as a Favourite's is, its own sites' too; **Days of new ThePornDB releases** keeps
+history fetched as a Favourite's is, its own sites' too; **Days of new ThePornDB Scenes** keeps
 every Scene ThePornDB dates on each of the last that many days, up to yesterday, and rolls forward
-a day each day (Background work's "New releases from ThePornDB"; a day is about 150 requests, so a
+a day each day (Background work's "New Scenes from ThePornDB"; a day is about 150 requests, so a
 long window takes hours at first). The other What to import choices, creator sites included, still
 apply. Taking a Studio off the list, or lowering the days, keeps what they brought.
 ThePornDB's JAV titles and its movies are kept only when **ThePornDB's JAV titles** and
@@ -188,7 +193,7 @@ out what StashDB holds. A Studio is the same on both when its name and its web s
 name alone when ThePornDB has no web site for it); favouriting either one brings the other's
 missing Scenes too. The feed asks StashDB first, and ThePornDB only for a Release StashDB has no
 Scene for; a Studio StashDB holds, or one ThePornDB has no web site for, is never imported
-automatically from ThePornDB. Studios to always import and Days of new ThePornDB releases keep
+automatically from ThePornDB. Studios to always import and Days of new ThePornDB Scenes keep
 only what StashDB lacks too. A ThePornDB Scene's Tags that StashDB holds by name or alias (case
 and punctuation aside: `big-tits` is StashDB's `Big Tits`) show as StashDB's, so a Tag filter in
 StashFlow, and **Leave out these Tags**, cover both sources' Scenes; a Tag StashDB lacks stays as
@@ -228,8 +233,9 @@ everything.
 With ThePornDB alone the add-on chooses the Studios itself (those your sources keep finding
 Releases of, your Viewers' Favourites, and what a Viewer opens or searches for), and these choices
 say which of their Scenes are kept. To widen it, add **ThePornDB Studios to always import**, or a
-number of **Days of new ThePornDB releases** (see below). **ThePornDB's creator sites** is off: a creator's own page on a
-clip platform is left out until you switch it on.
+number of **Days of new ThePornDB Scenes** (see above). **ThePornDB's creator sites** is off: a creator's own page on a
+clip platform is left out until you switch it on. These ThePornDB settings are together at the
+foot of the step; without a ThePornDB token they do nothing.
 
 ### 3. Build the Catalogue
 
@@ -261,7 +267,7 @@ indexer, naming the ones it found. Without sources you can browse Scenes but not
 
 If you already have files of Scenes, pick the folders that hold them, press **Save**, then **Save
 and continue**. The add-on only ever reads them: it
-matches each file to its StashDB Scene and plays your copy before looking anywhere else. Skip
+matches each file to its Scene and plays your copy before looking anywhere else. Skip
 this step if you have none; you can pick folders at any time in the add-on's settings, under
 **Folders this plugin can read**. More under [Your own files](#your-own-files).
 
@@ -316,25 +322,29 @@ StashDB key and the ThePornDB token (naming the one its source rejected), the Ta
 problem and how to fix it; or, when nothing is wrong, the next step; or, when you are set up,
 "Working" with the number of Scenes Available and the last sync. It adds, only when true, how many
 of the Hint providers that are switched on did not answer, storage when it is nearly full, and any
-Tag or Studio you left out that StashDB no longer knows.
+Tag or Studio you left out that StashDB no longer knows (with a ThePornDB token too, that neither
+knows; checked with a StashDB key only).
 
 ### Settings
 
 The settings are two tabs, **What to import** and **Playing Scenes**, in the order you need them, and a folded group, **Fine tuning**, at
 the foot of each tab.
 
-The **StashDB API key** is not among them: it is on the **StashDB** card on Ether's **Settings ›
-Integrations** page. The card also shows how many Scenes the Catalogue holds and when it last
+The **StashDB API key** and the **ThePornDB API token** are not among them: each is on its own
+card on Ether's **Settings › Integrations** page (the ThePornDB card works as the StashDB card
+below does, for ThePornDB's sync). The card also shows how many Scenes the Catalogue holds and when it last
 synced, and has a switch: turned off, the Catalogue stops syncing (the Status page's Next sync says
 so) and keeps what it holds; Play and your own files still look names up on
 StashDB. Turn it on again to sync. Delete on the card removes the key and turns it off.
 
-**What to import.** Leave everything as it is to import all of StashDB. Scenes left out are not
-stored, and those left out by year, Tag or Studio are not even downloaded from StashDB, so the
-build and every later rewrite are shorter.
+**What to import** says which Scenes the Catalogue keeps, from either source; the five ThePornDB
+settings are at its foot and do nothing without a ThePornDB token. With StashDB, leave everything
+as it is to import all of it. Scenes left out are not stored, and those left out by year, Tag or
+Studio are not even downloaded from StashDB, so the build and every later rewrite are shorter.
 
-Changing What to import later rewrites the Catalogue: the next sync checks every Scene, removing
-those now left out and adding those now wanted. A change made while the first build or a sync is
+Changing What to import later rewrites the StashDB Catalogue: the next sync checks every StashDB
+Scene, removing those now left out and adding those now wanted. A ThePornDB Scene is checked when
+it is kept (fetched, walked or synced), so one kept before a change stays. A change made while the first build or a sync is
 running takes effect in full at the sync after it. Leaving out more years, Tags or Studios than
 before downloads all of StashDB once for that rewrite, to find the Scenes to remove.
 
@@ -342,23 +352,26 @@ before downloads all of StashDB once for that rewrite, to find the Scenes to rem
   people**: each Required, Allowed or Left out. A Scene needs at least one Performer of a
   Required gender, and none of a Left out one.
 - **Released from (year)**: only Scenes from that year on (2010 leaves out about 12%).
-- **List Scenes before their release date** (off): StashDB lists a few Scenes ahead of their
-  release, and none can play yet. Off, such a Scene is kept back and appears in the hour after
+- **List Scenes before their release date** (off): StashDB and ThePornDB list some Scenes ahead of
+  their release, and none can play yet. Off, such a Scene is kept back and appears in the hour after
   its date comes (UTC); on, it is listed at once. A Scene you have a file of is always listed.
-  Turning it off keeps back Scenes from the next sync on; one already listed stays until StashDB
-  next changes it.
+  Turning it off keeps back Scenes from the next sync on; one already listed stays until its
+  source next changes it.
 - **Leave out these Tags** and **Leave out these Studios**: type to search StashDB and ThePornDB
   (whichever has a key) and pick each as a chip; each choice says which of them has it, and a name
   both have is one choice that leaves out both. While ThePornDB asks the add-on to wait, the
   ThePornDB names already in the Catalogue are offered instead (Virtual Reality is about 4% of Scenes, JAV about 2%). A parent Studio takes its
   sub-studios with it. **Test** names any StashDB no longer has.
-- **Shortest length (minutes)**: when StashDB knows a Scene's length.
+- **Shortest length (minutes)**: when the Scene's source knows its length.
 - **Youngest age** and **Oldest age**: a Scene is left out if a Performer of a Required gender
   (any Performer, when none is Required) was younger or older on its date; Performers without a
-  birth date on StashDB are not judged.
+  birth date on StashDB are not judged, so these leave out no ThePornDB Scene whose Performers
+  StashDB does not hold (none, with ThePornDB alone).
+- **ThePornDB's creator sites**, **ThePornDB's JAV titles**, **ThePornDB's movies** (all off),
+  **ThePornDB Studios to always import** and **Days of new ThePornDB Scenes** (0, off): see
+  [Connect a Catalogue source](#1-connect-a-catalogue-source-required).
 
-Blank or 0 means no limit for every number here. Changing these after the first build checks
-every Scene again, adding and removing Scenes to match.
+Blank or 0 means no limit for every number here.
 
 **Playing Scenes** is how Scenes are found and made ready to play. All of it is optional.
 
@@ -369,8 +382,8 @@ every Scene again, adding and removing Scenes to match.
   searches still use them.
 - **Away from home, play first** (up to 1080p): outside your home network, Releases up to this
   resolution are tried first; higher ones still follow if those fail.
-- **New Scenes prepared a day** (default 40; 0 means no limit): see below.
-- **Read Favourites' Packs ahead of Play** (on) and **Usenet Packs read a day** (default 40): see below.
+- **New Scenes prepared a day** (default 40; 0 means no limit): see below. New StashDB Scenes only.
+- **Read Favourites' Packs ahead of Play** (on; StashDB Favourites) and **Usenet Packs read a day** (default 40): see below.
 
 **Fine tuning** holds numbers and switches that are right for most setups as they are.
 
@@ -379,6 +392,7 @@ every Scene again, adding and removing Scenes to match.
   Everyone still shows on their own Scenes and in search.
 - **TPB 4K Porn hints**, **Porn Tube hints**, **Adult Stremio addon hints**: a switch for each
   Hint provider, to stop asking one of them. They count only while **Ask Hint providers** is on.
+  TPB 4K Porn is asked about StashDB Scenes only.
 - **Packs per Favourite** and **Look again every (days)**: see below.
 - **Scan every (minutes)**, **Largest loss without asking (%)** and **Keep Missing files (days)**:
   for your own files, below.
@@ -872,8 +886,8 @@ In StashFlow, and in Kodi where it offers the same screen:
 
 Ether checks the add-on often. It asks for attention, with a reason, when:
 
-- no StashDB API key is saved;
-- StashDB rejected the key, or the last sync failed;
+- neither a StashDB API key nor a ThePornDB API token is saved;
+- StashDB rejected the key or ThePornDB the token, or the last StashDB sync failed;
 - the add-on's storage is 90% full;
 - a scan of your own folders is held back until you confirm it;
 - a kind of background work has waited more than twice its usual wait to run (twice your interval
@@ -883,8 +897,10 @@ The add-on has three pages in Ether. They show only what Ether's own pages don't
 shows the add-on's health, calls, stored Scene count, running jobs and permissions.
 
 Ether's **Background jobs** names each of the add-on's two jobs. **Background work** runs the
-Catalogue sync, New releases, Recheck, the Performers update, the Folder scan,
-Prepared ahead, Favourites' Packs and Learned words, one step at a time, and its line says which
+Catalogue sync (StashDB's), New releases, Recheck, the Performers update, the Folder scan,
+Prepared ahead, Favourites' Packs and Learned words, and with a ThePornDB token ThePornDB sync,
+What Viewers look up on ThePornDB, Whole histories from ThePornDB, New Scenes from ThePornDB and
+ThePornDB Scenes into StashDB, one step at a time, and its line says which
 it is on and which comes next. A Play's job names its Scene: "Finding Releases: <the Scene's
 title>".
 
@@ -895,8 +911,10 @@ After that it shows:
   under Needs attention it gives the two numbers and points there.
 - **Needs attention**, only when something needs you: what is wrong and what to do about it (the
   reasons above).
-- **Catalogue:** **Scenes in Ether**, when the last sync finished and when the next is
-  due. Scenes in Ether is Ether's own count of the add-on's Scenes, taken each time a sync finishes
+- **Catalogue:** **Scenes in Ether**, when StashDB's last sync finished and when the next is
+  due (named StashDB's when ThePornDB's is there too; left out on an install that never had a
+  StashDB key), ThePornDB's sync once ThePornDB Scenes are kept, and the ThePornDB Studios imported
+  automatically. Scenes in Ether is Ether's own count of the add-on's Scenes, taken each time a sync finishes
   (your Local Scenes are among them), so it matches the count Ether shows as of the last sync.
   **Sync now** asks for a sync, which Background work runs next.
 - **Playing:** Scenes Available, new Scenes waiting to be prepared ahead, how many were prepared
@@ -909,7 +927,7 @@ After that it shows:
 **Local library** is for your own files. With no folder picked it is one panel that says what the
 feature does and where to pick folders. With folders it shows the scans (and **Scan now**), your
 Local Scenes and their details, Guessed ones first, each with an **Edit** button that opens its
-editor above the list (**Close** closes it), the files Matched to StashDB Scenes (each Scene's
+editor above the list (**Close** closes it), the files matched to Catalogue Scenes (each Scene's
 title, Studio and date, the file, and whether a Fingerprint match or its name matched it; newest
 first), and one form to remove or restore a file. Both lists show 100 a page, with Previous and
 Next when there are more. Held-back scans and
