@@ -140,6 +140,33 @@ async function bothKeys(...cast: TpdbPerformer[]) {
   return { h, tpdb, db };
 }
 
+/** A Scene's page in StashFlow: each Performer's birth date, from which it shows their age on the Scene's date. */
+async function birthdatesOnPage(w: { h: MemoryHost }, title: string): Promise<Record<string, string | null>> {
+  const item = w.h.storedItems(KIND).find((i) => i.title === title);
+  assert.ok(item, `${title} is kept`);
+  const data = await stashGraphQL(w, "FindScene", "query FindScene($id: ID) { findScene(id: $id) { id performers { id name birthdate } } }", { id: item.id });
+  const performers = (data.findScene as { performers: { name: string; birthdate: string | null }[] }).performers;
+  return Object.fromEntries(performers.map((p) => [p.name, p.birthdate]));
+}
+
+describe("ThePornDB's birthdays on a Scene's page", () => {
+  it("a ThePornDB-only install: each Performer's birth date is ThePornDB's birthday, with one request for the Scene", withClock(T0, async () => {
+    const ada = performer(1, "Ada Lane", "Female", { birthday: "2000-06-15" });
+    const bea = performer(2, "Bea Moss", "Female");
+    const tpdb = new FakeThePornDB(() => Date.now());
+    tpdb.sites = [solo];
+    tpdb.performers = [ada, bea];
+    tpdb.scenes = [scene("Morning Light", "2026-12-11", solo, ada, bea)];
+    const w = thePornDBInstall(tpdb);
+    await favouriteAndWalk(w, solo);
+    const asked = tpdb.received.length;
+    assert.deepEqual(await birthdatesOnPage(w, "Morning Light"), { "Ada Lane": "2000-06-15", "Bea Moss": null });
+    assert.equal(tpdb.received.length - asked, 1, "the Scene's record, once");
+    await birthdatesOnPage(w, "Morning Light");
+    assert.equal(tpdb.received.length - asked, 1, "remembered: not asked again");
+  }));
+});
+
 describe("ThePornDB's birthdays with both keys", () => {
   it("a Performer paired with StashDB's keeps StashDB's birth date; one of ThePornDB's own has ThePornDB's", withClock(T0, async () => {
     // Paired by the shared link; ThePornDB's birthday is an estimate, a year earlier than StashDB's.
@@ -151,5 +178,6 @@ describe("ThePornDB's birthdays with both keys", () => {
     assert.ok((morning.performerIds as string[]).includes(SISI), "ThePornDB's Sisi Rose is written as StashDB's");
     assert.equal(morning.oldestFemale, 35, "Ada, by ThePornDB's birthday (her birthday comes after the Scene's day)");
     assert.equal(morning.youngestFemale, 27, "Sisi, by StashDB's 1999-04-02, not ThePornDB's 1998");
+    assert.deepEqual(await birthdatesOnPage(w, "Morning Light"), { "Sisi Rose": "1999-04-02", "Ada Lane": "1990-12-20" }, "the Scene's page says the same");
   }));
 });
