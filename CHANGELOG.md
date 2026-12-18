@@ -9,8 +9,8 @@ Ether it needs when that changes.
 
 - **A ThePornDB-only install has Scenes at once:** Days of new ThePornDB Scenes, left empty, is now 7
   with ThePornDB alone (still 0 with StashDB), and Build the Catalogue imports that week straight
-  away, the newest day first, so the first Scenes are browsable within a minute; each new day is
-  added as it ends. Set it to 0 to stop. The Status page shows how far it is (days done, Scenes
+  away, the newest day first, so the first Scenes are browsable within a minute and the week is in
+  within about an hour, ahead of other Background work; each new day is added as it ends. Set it to 0 to stop. The Status page shows how far it is (days done, Scenes
   kept), and set-up's Choose what to import and Build the Catalogue follow it, where they waited for
   the first Studio. A StashDB key added stops it; what it kept stays.
 - **Build the Catalogue says it once:** the first build's answer is "The StashDB build starts
