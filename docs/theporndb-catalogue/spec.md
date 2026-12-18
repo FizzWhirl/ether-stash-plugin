@@ -171,10 +171,17 @@ Scene. A key removed leaves its Scenes in place, no longer synced.
   a release starting with a product code (`SAVR-242 …`, after a bracketed tag or not) while JAV is
   on, and looks it up on `/jav` by `q` as written, then padded to five digits, kept when it Matches
   by the code (`codeMatches`, unchanged). A movie's `external_id` (a shop's number) is no code.
-  Unmeasured: whether `/jav` and `/movies` take the `/scenes` filters (`site_id`, `performer_id`,
-  `orderBy`, `date_operation`; the fake answers them alike), whether `q` finds a code in either
-  form, and whether `/changes/scenes` and `/scenes/<uuid>` cover them (a held JAV title ThePornDB
-  answers 404 for by `/scenes/<uuid>` stays as kept).
+  Measured on 2026-12-19: `/jav` takes `site_id` with `site_operation=Site/Parent/Network`,
+  `orderBy` `recently_released` and `former_created`, and `date` with `date_operation`, capped at
+  10,000 as `/scenes`. Its `q` is fuzzy (`SAVR-1242` answered 29 rows, mostly the label's other
+  titles), so only a row whose code the release names is taken. A JAV title is not under
+  `/scenes`: `/scenes/<its uuid>` is a 404, `/jav/<uuid>` a 200, and its changes are in
+  `/changes/jav`. So the keep remembers each JAV title's and movie's list
+  (`ThePornDBIds.listOf`, `theporndb/list/<2 hex>`) and a read by id (`CatalogueSource.scene`,
+  Local files' restore and moves) asks that list; the hourly sync reads `/changes/jav` and
+  `/changes/movies` after `/changes/scenes` while each is switched on, fetching from the list
+  itself (`thePornDBSceneIn`). `/movies` and `/changes/movies` are taken to behave as `/jav`
+  (not measured).
 - **Sync** reads `/changes/{scenes,performers}?from=` (ids, 100 a page), refetching only items the
   Catalogue holds or wants.
   As built (#11): `theporndb/sync.ts`, the Background work task "ThePornDB sync" (`theporndb-sync`,
