@@ -16714,6 +16714,9 @@ Answer with the JSON object only.` }
   });
 
   // src/catalogue/job.ts
+  async function deleteScenes(kinds, ids) {
+    for (let i = 0; i < ids.length; i += DELETE_BATCH) await kinds.delete(KIND, ids.slice(i, i + DELETE_BATCH));
+  }
   function nextBatch(size, ms) {
     if (ms > WRITE_TARGET_MS * 1.5) return Math.max(1, Math.floor(size * WRITE_TARGET_MS / ms));
     if (ms < WRITE_TARGET_MS / 2) return Math.min(UPSERT_BATCH, Math.max(size + 1, Math.ceil(size * 1.25)));
@@ -16890,13 +16893,13 @@ Answer with the JSON object only.` }
     const local2 = await files2.scenesWithFiles(ids);
     const held2 = /* @__PURE__ */ new Set([...local2, ...await files2.scenesWithMissing(ids)]);
     const split = await splitUpcoming(host.kv, changes.upserts, changes.deletes, held2, { today: todayOf(nowMs), leftKept: run.leftKept ?? [], ...upcoming });
-    if (split.keptBack.length > 0 && run.kind !== "import") await kinds.delete(KIND, split.keptBack);
+    if (split.keptBack.length > 0 && run.kind !== "import") await deleteScenes(kinds, split.keptBack);
     const upserts = split.write;
     spent.upserts = upserts;
     const wanted2 = upserts.filter((s) => held2.has(s.id) || keepScene(s, filters));
     const unwanted = upserts.filter((s) => !held2.has(s.id) && !keepScene(s, filters)).map((s) => s.id);
     if (unwanted.length > 0) {
-      if (prune) await kinds.delete(KIND, unwanted);
+      if (prune) await deleteScenes(kinds, unwanted);
       run.counts.skipped = (run.counts.skipped ?? 0) + unwanted.length;
     }
     const scenes2 = wanted2.slice(0, room);
@@ -16944,7 +16947,7 @@ Answer with the JSON object only.` }
     const leftHidden = await deletedScenesLeave(host, db, changes.deletes, filters, nowMs);
     const deletes = changes.deletes.filter((id) => !leftHidden.has(id));
     if (deletes.length > 0) {
-      await kinds.delete(KIND, deletes);
+      await deleteScenes(kinds, deletes);
       run.counts.deleted += deletes.length;
     }
     run.counts.performerMoves += changes.performerMerges.length;
@@ -17198,7 +17201,7 @@ Answer with the JSON object only.` }
     const s = (ms) => `${(ms / 1e3).toFixed(1)} s`;
     return ` (StashDB ${s(t.fetchMs)}, availability ${s(t.availabilityMs)}, items ${s(t.buildMs)}, writes ${s(t.writeMs)} in ${t.writes})`;
   }
-  var REQUEST_GAP_MS2, UPSERT_BATCH, WRITE_TARGET_MS, MAX_RETRIES, EDIT_STREAMS, BUILD_KEY, SYNC_DUE_MS, SYNC_ASKED_KEY, isFullRun, ADAPTER_ONLY, TALLY_FLUSH_CALLS;
+  var REQUEST_GAP_MS2, UPSERT_BATCH, DELETE_BATCH, WRITE_TARGET_MS, MAX_RETRIES, EDIT_STREAMS, BUILD_KEY, SYNC_DUE_MS, SYNC_ASKED_KEY, isFullRun, ADAPTER_ONLY, TALLY_FLUSH_CALLS;
   var init_job = __esm({
     "src/catalogue/job.ts"() {
       "use strict";
@@ -17224,6 +17227,7 @@ Answer with the JSON object only.` }
       init_state_key();
       REQUEST_GAP_MS2 = 1e3;
       UPSERT_BATCH = 100;
+      DELETE_BATCH = 1e3;
       WRITE_TARGET_MS = 4e3;
       MAX_RETRIES = 5;
       EDIT_STREAMS = [
