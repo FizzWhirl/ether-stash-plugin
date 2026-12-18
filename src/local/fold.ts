@@ -38,7 +38,8 @@ import { etherStateOf, ViewerState, type EtherState, type Watched } from "../sta
 import { LocalSceneDetailsStore } from "./details.ts";
 import { addPendingMerge, dropPendingMerges, FOLD_MERGE_DAYS, mergedBy, mergeKey, noteMerged, pendingMerges, type PendingMerge } from "./fold-merges.ts";
 import { markHidden } from "./hidden.ts";
-import { hiddenLocalSceneItem, kindsOf, titleOf, writeSceneWithFile } from "./scenes.ts";
+import { hiddenLocalSceneItem, kindsOf, titleOf } from "./scenes.ts";
+import { writeSceneWithFile } from "./scene-with-file.ts";
 import { localSceneIdOf, LocalFileStore, matchedScene, type LocalFileRecord } from "./store.ts";
 
 const FOLDS_KEY = "local/folds";

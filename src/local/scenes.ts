@@ -21,7 +21,6 @@ import { KIND } from "../catalogue/kind.ts";
 import { isThePornDbId, localSceneId } from "../catalogue/scene-id.ts";
 import type { Host, KindItemInput, KindsService } from "../host.ts";
 import type { StashScene } from "../stashdb/client.ts";
-import { rememberNames as rememberThePornDBNames } from "../theporndb/names.ts";
 import type { Filled } from "./auto-fill.ts";
 import { GUESS_LABEL, GUESSED_FIELD, LocalSceneDetailsStore, type Guess, type LocalSceneDetails } from "./details.ts";
 import { pictureStamp } from "./frames.ts";
@@ -114,15 +113,6 @@ export function localSceneItem(file: LocalFileRecord, details: LocalSceneDetails
 export function kindsOf(host: Host): KindsService {
   if (!host.kinds) throw new Error("kinds service missing: the manifest must declare the scene kind");
   return host.kinds;
-}
-
-/**
- * Write a Catalogue Scene with its Local file: Available, and marked as having one. A ThePornDB
- * Scene's Studio and Performer names are remembered, for StashFlow (`theporndb/keep.ts`).
- */
-export async function writeSceneWithFile(host: Host, scene: StashScene, filters: CatalogueFilters): Promise<void> {
-  await kindsOf(host).upsert(KIND, [withLocalFile(sceneToItem(scene, true, filters))]);
-  if (isThePornDbId(scene.id)) await rememberThePornDBNames(host, [scene]);
 }
 
 /**
