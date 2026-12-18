@@ -180,8 +180,8 @@ Scenes** keeps every Scene ThePornDB dates on each of the last that many days, u
 rolls forward a day each day (Background work's "New Scenes from ThePornDB"). Left empty, it is 7
 with ThePornDB alone, so a new install has the last week to browse, and 0 (off) with StashDB; set 0
 to stop it. A day is about 3,900 Scenes before the other choices (about 500 once creator sites are
-left out) and 150 requests, so a long window takes hours at first and the Catalogue grows by every
-day it adds: Ether holds at most 2,000,000 items for the add-on. The other What to import choices,
+left out) and 150 requests, so a long window takes hours at first (its days go ahead of the rest of
+Background work until they are all imported, raised days too) and the Catalogue grows by every day it adds: Ether holds at most 2,000,000 items for the add-on. The other What to import choices,
 creator sites included, still apply. Taking a Studio off the list, or lowering the days, keeps what
 they brought.
 ThePornDB's JAV titles and its movies are kept only when **ThePornDB's JAV titles** and
@@ -271,8 +271,9 @@ foot of the step; without a ThePornDB token they do nothing.
 With ThePornDB alone, **Build the Catalogue** imports the Days of new ThePornDB Scenes at once: every
 Scene ThePornDB dates on the last 7 days up to yesterday (or as many as you set), the newest day
 first, so the first Scenes are browsable within a minute. The step passes once pressed and shows how
-far it has got ("New ThePornDB Scenes: 2 of 7 days, 812 Scenes kept"); the rest comes in Background
-work, and each new day is added once it ends. Beside it, a Studio's whole history is imported once
+far it has got ("New ThePornDB Scenes: 2 of 7 days, 812 Scenes kept"). The press carries on to the
+week's end, about an hour at ThePornDB's pace, ahead of the rest of Background work; each new day is
+then added once it ends, taking its turn with the other long work. Beside it, a Studio's whole history is imported once
 your sources have found Releases of 3 of its Scenes within 30 days, or when a Viewer makes it a
 Favourite, so carry on with the next steps. Set the days to 0 and Build says there is nothing to
 import.

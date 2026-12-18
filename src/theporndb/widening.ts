@@ -21,7 +21,9 @@
 //   settings (`NonSecretSettings`, `internal/plugins/settings_public.go`, v0.4.1), which would hide
 //   an empty field; an Owner's 0 stops it. A StashDB key added later turns the empty field to 0.
 // - **Build the Catalogue** on a ThePornDB-only install (`catalogue/sync-now.ts`) is Run now on
-//   this task, so the week's first Scenes are kept within a minute; Background work walks the rest.
+//   this task, so the week's first Scenes are kept within a minute. Until the window is walked back
+//   to its oldest day the task is level 1, so Run now carries the press to its end and Background
+//   work puts it ahead of upkeep (`windowLevel`); a day added as it ends is level 3.
 //   ThePornDB's `/scenes` cannot leave creator sites out in the request (`site_operation` only
 //   includes: Network, Parent, Site and their joins), so they are left out after the fetch.
 //   Set-up's steps 2 and 3 note the press (`newScenesAsked`) and the first Scene kept
@@ -40,7 +42,7 @@ import { MAX_OPTIONS, ranked, type Option } from "../catalogue/scope-options.ts"
 import type { Host } from "../host.ts";
 import { n } from "../numbers.ts";
 import { readJSON } from "../storage.ts";
-import { QUEUE } from "../work/chooser.ts";
+import { FIRST, QUEUE, type Level } from "../work/chooser.ts";
 import { QUEUE_PERIOD_MS, stopped, type Task, type TaskStep } from "../work/task.ts";
 import { PER_PAGE, REQUEST_GAP_MS, type TpdbSite } from "./client.ts";
 import { unwantHistory, wantHistory } from "./history.ts";
@@ -249,14 +251,24 @@ export async function windowProgress(host: Host, now: number): Promise<string | 
   return `${n(walked)} of ${n(days.length)} ${days.length === 1 ? "day" : "days"}, ${n(kept)} ${kept === 1 ? "Scene" : "Scenes"} kept`;
 }
 
-async function windowWanted(host: Host, now: number): Promise<boolean> {
-  if (!(await readThePornDBKey(host)) || (await stashDbKeyRemoved(host))) return false;
-  return (await daysToWalk(host, now)).due.length > 0;
+/**
+ * The window's level while a day is due: level 1 while it is not yet walked back to its oldest day
+ * (the week Build the Catalogue starts, or the days the Owner added), as the first StashDB build is;
+ * level 3 for a day added as it ends, the oldest walked.
+ */
+async function windowLevel(host: Host, now: number): Promise<Level | null> {
+  if (!(await readThePornDBKey(host)) || (await stashDbKeyRemoved(host))) return null;
+  const { due, days } = await daysToWalk(host, now);
+  if (due.length === 0) return null;
+  return due.includes(days.at(-1)!) ? FIRST : QUEUE;
 }
 
+const windowWanted = async (host: Host, now: number): Promise<boolean> => (await windowLevel(host, now)) !== null;
+
 /**
- * The window as a task of Background work (a long queue, level 3). Its want also takes up the
- * Studios to always import, so it sits before the history walks in `TASKS`.
+ * The window as a task of Background work: level 1 until it is walked back to its oldest day, so
+ * Run now carries the press to the week's end and upkeep waits for it; then a long queue (level 3).
+ * Its want also takes up the Studios to always import, so it sits before the history walks in `TASKS`.
  */
 export const thePornDBWideningTask: Task = {
   id: "theporndb-new-releases",
@@ -265,7 +277,7 @@ export const thePornDBWideningTask: Task = {
   periodMs: QUEUE_PERIOD_MS,
   wanted: async (host, now) => {
     await followAlwaysImport(host, now).catch(() => undefined);
-    return (await windowWanted(host, now)) ? QUEUE : null;
+    return windowLevel(host, now);
   },
   step: (host, now) => windowStep(host, now).catch(stopped("Importing new Scenes from ThePornDB")),
   runNow: windowWanted,
