@@ -26,6 +26,11 @@
 // | `watch/<viewer>/<hex>` (16 per Viewer), `favourites/<viewer>`, `presets/<viewer>` | Each Viewer's own | the rest, never dropped |
 // | `catalogue/state` | The catalogue job | under 2 KB |
 // | `theporndb/sync`, `theporndb/held` | ThePornDB's sync and its run's held ids; whether the Catalogue holds ThePornDB Scenes (`theporndb/sync.ts`, `keep.ts`) | under 8 KB |
+// | `theporndb/pace`, `theporndb/catalogue`, `theporndb/platforms`, `theporndb/always`, `theporndb/window`, `theporndb/automatic/counts`, `theporndb/automatic/imported` | ThePornDB's pace and cooldown (`client.ts`); the Status page's figures (`catalogue-counts.ts`); the clip platforms learnt (`keep.ts`); Studios to always import and the window of new releases (`widening.ts`); Releases Matched a Studio in 30 days and the Studios imported automatically (`automatic.ts`) | under 50 KB in all |
+// | `theporndb/names/<studio, performer or tag>/<2 hex>` (768), `theporndb/n/<2 hex>` (256) | The names of ThePornDB's Studios, Performers and Tags kept (`names.ts`); ThePornDB's numeric ids by uuid (`source.ts` `kvIds`) | ~60 bytes a name or id |
+// | `theporndb/pair/studio/<2 hex>` (256), `theporndb/pair/tags`, `theporndb/pair/tags/<hex>` (16) | Each ThePornDB Studio's StashDB Studios, asked again in a week (`studio-pairs.ts`); StashDB's Tag list by plain name, read a week (`tags.ts`) | ~100 bytes a Studio; ~400 KB the Tags |
+// | `theporndb/history/<studio or performer>/<uuid>` | A whole history wanted (a Favourite, automatic, always) and how far its walk is (`history.ts`) | ~200 bytes each; one per Favourite, always or automatic Studio or Performer, written only while a ThePornDB token is saved |
+// | `theporndb/ask/<search, studio or performer>/<id>` | A Viewer's ask and how far it is fetched (`on-demand.ts`) | ~200 bytes each; one per distinct search, Studio or Performer looked up, forgotten a week after it is fetched |
 // | `theporndb/merge/pass`, `theporndb/merge/log`, `theporndb/merge/log/<n>`, `theporndb/merge/first`, `theporndb/merge/viewer/<viewer>`, `theporndb/merge/moving/<viewer>` | ThePornDB Scenes Merged into StashDB's: the task's run, the log (200 a key, kept 30 days; the expiry's own first kept number), how far each Viewer's history has moved and a request's short claim on moving it (`theporndb/merge.ts`) | ~25 KB a 200 Merges, a few bytes a Viewer |
 // | `theporndb/merge/candidate/<tpdb- id>`, `theporndb/turn/<sync or merge>` | A held Scene ThePornDB's sync found a strict twin for, until the task takes it; the sync's and the task's turns, so neither steps beside the other (`merge.ts`, `turns.ts`) | ~60 bytes each |
 // | `theporndb/merge/twins/<n>` (64), `theporndb/merge/into/<2 hex>` (256) | Twins proposed for Merging, by StashDB Scene; each Merged ThePornDB Scene's StashDB twin, never dropped (`merge.ts`, `merged.ts`) | ~80 bytes a Scene |
@@ -33,6 +38,14 @@
 // | `catalogue/trending` | StashDB's 500 trending Scene ids, fetched daily (`catalogue/trending.ts`) | ~20 KB, skipped if storage is full |
 // | `words/misses`, `words/learned` | Searches waiting to be learned from, and learned words (`words/learned.ts`) | ~15 KB and ~30 KB, capped |
 // | `prewarm/filters-next` | Where the next sync page starts checking Viewers' saved filters (`playback/prewarm-filters.ts`) | a few bytes |
+//
+// With a ThePornDB token, ThePornDB's fixed keys are 2,143 (`names` 768, `n` 256, the three
+// pairings 768, `merge/into` 256 and `merge/twins` 64, `pair/tags` 17, 14 singletons) and two a
+// Viewer (`merge/viewer`, `merge/moving`); an install of StashDB alone writes none of them. Its
+// per-item keys are one a wanted history, one an ask for at most a week, `merge/candidate` until
+// the task takes it and `merge/log/<n>` one a 200 Merges for 30 days. Beside the rest of the
+// add-on's (about 3,000 fixed), that leaves some 4,800 of the 10,000 keys for the per-item ones and
+// the Viewers'. `test/storage-budget.test.ts` fails when a `theporndb/` key family is not listed.
 //
 // Pack file lists are not in kv: each is a durable blob of its own (`PackStore` in
 // `playback/pack-store.ts`, `permissions.storage: "durable"`, 1 GiB and 10,000 blobs), the Packs used

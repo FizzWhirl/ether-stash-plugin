@@ -380,3 +380,26 @@ Performer, Studio or Tag take StashDB ids only. No kind item field or manifest p
   attention's sync reason is labelled "StashDB sync failed"; Local library's panel is "Files
   matched to Catalogue Scenes".
 - **Seams to reuse:** none new. No kind item field, settings key or manifest permission added.
+
+## ThePornDB: the integration branch's final review fixes (2026-12-19)
+
+- **Built:** the review's sixteen items on `feature/theporndb-catalogue`. Keys: ThePornDB's
+  numeric ids (`theporndb/n/<hh>`) and Studio pairings (`theporndb/pair/studio/<hh>`) in 256
+  buckets each; `wantHistory` writes nothing without a token; the budget table in `storage.ts`
+  lists every `theporndb/` family (2,143 fixed keys), and `test/storage-budget.test.ts` checks it.
+  Studio pairing asks StashDB's `queryStudios` (`studiosLike`: name and names as `LIKE` patterns,
+  letters apart, root addresses), the fake answering as stash-box does. A Local file's ThePornDB
+  hit goes through the keep, and with both keys a strict StashDB twin takes the file. StashDB's
+  key removed (`key-removed.ts`): on-demand only, of Studios remembered unpaired; Needs attention
+  says so. The sync runs whenever anything needs it (`syncNeeded`), reads at most 40 wanted
+  histories a run in turn, and its upkeep wants Favourite Studios' walks. A lasting on-demand
+  failure fails its ask alone. No Merge into a StashDB twin What to import leaves out. Status: the
+  ThePornDB Studios by reason, Scenes held and the cooldown (`catalogue-counts.ts`).
+- **Refactors:** `stashdb/key.ts`, `theporndb/names.ts`, `local/file-marks.ts`,
+  `local/scene-with-file.ts`, `matching/fold-name.ts`, `theporndb/studio-pairs.ts`,
+  `theporndb/refusals.ts`, `catalogue/state-key.ts`; `thePornDBUuidOf` (lower-case ids) and
+  `thePornDBSourceFor`. No `theporndb/` module is in an import cycle any more.
+- **Not measured:** StashDB's Studio list size (no StashDB key here; stash-box's
+  `internal/service/studio/query.go` was read instead), so it is searched, not kept.
+- **Left for later:** checking an on-demand Scene against the StashDB items in the Catalogue
+  needs `kinds.browse`, which Ether answers only inside a Viewer's request.
