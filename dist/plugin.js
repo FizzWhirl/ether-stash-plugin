@@ -900,7 +900,7 @@
     if (record.finished !== void 0 || LATER_EVENTS.some((e) => record[e] === void 0)) return record;
     if (record.key === "rejected" || record.thePornDB === "rejected") return record;
     const stashdb = record.key === "accepted" && record.buildStarted !== void 0 && record.buildFinished !== void 0;
-    const thePornDB = record.thePornDB === "accepted" && record.studioImported !== void 0;
+    const thePornDB = record.thePornDB === "accepted" && (record.newScenesKept !== void 0 || record.studioImported !== void 0);
     return stashdb || thePornDB ? { ...record, finished: now } : record;
   }
   async function readSetup(kv) {
@@ -953,19 +953,20 @@
   function setupProgress(facts) {
     const { record } = facts;
     const keys = sourceKeys(facts);
-    const thePornDBOnly2 = facts.keySaved === false && facts.thePornDBKeySaved === true;
+    const thePornDBOnly = facts.keySaved === false && facts.thePornDBKeySaved === true;
     const step = (number, stepKey, title, done, instruction, waiting2 = "Not done yet") => ({ key: stepKey, number, title, done, instruction, waiting: waiting2 });
     const unanswered = record.indexerSearched !== void 0 ? "No indexer answered the last search" : "Not checked yet";
     const imported2 = record.studioImported !== void 0;
+    const asked2 = record.newScenesAsked !== void 0;
+    const kept2 = record.newScenesKept !== void 0;
     const steps2 = [
       step(1, "stashdb", "Connect a Catalogue source", sourceConnected(keys), sourceInstruction(keys)),
-      thePornDBOnly2 ? step(
+      thePornDBOnly ? step(
         2,
         "import",
         "Choose what to import",
-        imported2,
-        "With ThePornDB alone the add-on chooses the Studios: a Studio's whole history is imported once your sources have found Releases of 3 of its Scenes within 30 days, or when a Viewer makes it a Favourite. To widen it, add ThePornDB Studios to always import, or days of new ThePornDB Scenes, in the What to import tab of settings, which also says which Scenes are kept; creator sites are left out unless you include them there. This step is done when the first Studio is imported.",
-        `${FIRST_STUDIO}, as your sources find Releases or a Viewer favourites a Studio`
+        asked2 || kept2 || imported2,
+        "Optional. With ThePornDB alone the add-on chooses the Studios: a Studio's whole history is imported once your sources have found Releases of 3 of its Scenes within 30 days, or when a Viewer makes it a Favourite. To widen it, add ThePornDB Studios to always import, or days of new ThePornDB Scenes, in the What to import tab of settings, which also says which Scenes are kept; creator sites are left out unless you include them there. Then press Build the Catalogue."
       ) : step(
         2,
         "import",
@@ -973,13 +974,13 @@
         record.buildStarted !== void 0,
         "Optional. Leave the What to import tab of settings as it is to import all of StashDB, or narrow it there. Changing it later checks every Scene again, so choose now, then press Build the Catalogue."
       ),
-      thePornDBOnly2 ? step(
+      thePornDBOnly ? step(
         3,
         "build",
         "Build the Catalogue",
-        imported2,
-        "With ThePornDB alone nothing is built in one go: a Studio's whole history is imported once your sources have found Releases of 3 of its Scenes within 30 days, when a Viewer makes it a Favourite, or when you add it to ThePornDB Studios to always import. This step is done when the first Studio is imported.",
-        `${FIRST_STUDIO}, as your sources find Releases or a Viewer favourites a Studio`
+        kept2 || imported2,
+        asked2 ? `Importing new ThePornDB Scenes: ${facts.newScenes ?? "starting"} so far. This step is done when the first Scene is kept.` : NEW_SCENES,
+        asked2 ? "Done when the first new Scene is kept" : "Not done yet"
       ) : step(
         3,
         "build",
@@ -1004,17 +1005,17 @@
       ),
       step(6, "play", "Play a Scene", record.scenePlayed !== void 0, "Open a Scene in StashFlow and press Play.")
     ];
-    const waitsOnLater = (s) => thePornDBOnly2 && (s.key === "import" || s.key === "build");
-    const open = steps2.filter((s) => !s.done);
-    const next = record.finished !== void 0 ? null : open.find((s) => !waitsOnLater(s)) ?? open[0] ?? null;
-    return { steps: steps2, next, finished: next === null, canBuild: facts.keySaved && keys.stashdb === "ok" && record.buildFinished === void 0 };
+    const next = record.finished !== void 0 ? null : steps2.find((s) => !s.done) ?? null;
+    const newScenesToPress = thePornDBOnly && keys.thePornDB === "ok" && !asked2 && !kept2 && record.buildStarted === void 0;
+    return { steps: steps2, next, finished: next === null, canBuild: facts.keySaved && keys.stashdb === "ok" && record.buildFinished === void 0 || newScenesToPress };
   }
   function nothingYet(facts) {
     if (facts.building) return { fact: `Building the Catalogue: ${facts.building} so far, not synced yet.`, next: HOURS };
     if (!facts.keySaved && facts.thePornDBKeySaved) {
+      if (facts.record.newScenesKept !== void 0) return { fact: "New Scenes are being imported from ThePornDB, not synced yet.", next: "" };
       return facts.record.studioImported !== void 0 ? { fact: "Studios are being imported from ThePornDB, not synced yet.", next: "" } : {
         fact: "Nothing is imported from ThePornDB yet.",
-        next: "A Studio's whole history is imported once your sources have found Releases of 3 of its Scenes within 30 days, when a Viewer makes it a Favourite, or when you add it to ThePornDB Studios to always import, in the What to import tab of settings."
+        next: "Press Build the Catalogue on the Status page: it imports the Days of new ThePornDB Scenes (What to import, 7 unless you change it), the newest first. A Studio's whole history is imported too once your sources have found Releases of 3 of its Scenes within 30 days, or when a Viewer makes it a Favourite."
       };
     }
     if (!facts.keySaved) return { fact: "Nothing is built yet.", next: sourceInstruction(sourceKeys(facts)) };
@@ -1035,7 +1036,7 @@
     if (next) return `Next is ${next.title}. The Status page says how.`;
     return workingLine(facts.available, facts.synced, false, facts.empty);
   }
-  var SETUP_KEY, APP_SERVED, LATER_EVENTS, recorded, keyState, sourceKeys, sourceConnected, HOURS, FIRST_STUDIO;
+  var SETUP_KEY, APP_SERVED, LATER_EVENTS, recorded, keyState, sourceKeys, sourceConnected, HOURS, NEW_SCENES;
   var init_setup = __esm({
     "src/status/setup.ts"() {
       "use strict";
@@ -1051,7 +1052,7 @@
       });
       sourceConnected = (keys) => (keys.stashdb === "ok" || keys.thePornDB === "ok") && keys.stashdb !== "rejected" && keys.thePornDB !== "rejected";
       HOURS = "A full build takes hours and carries on while this page is closed.";
-      FIRST_STUDIO = "Done when the first Studio is imported";
+      NEW_SCENES = "Press Build the Catalogue: it imports every Scene ThePornDB dates on the last days set in Days of new ThePornDB Scenes (What to import, 7 unless you change it), the newest first, then each new day as it ends. Studios also come in as your sources find their Releases or Viewers make them Favourites.";
     }
   });
 
@@ -21151,6 +21152,9 @@ Answer with the JSON object only.` }
 
   // src/theporndb/widening.ts
   init_scene_id();
+  init_state_key();
+  init_key();
+  init_setup();
 
   // src/catalogue/scope-options.ts
   init_filters();
@@ -21236,6 +21240,7 @@ Answer with the JSON object only.` }
   var ALWAYS_KEY = "theporndb/always";
   var WINDOW_KEY = "theporndb/window";
   var MOST_DAYS = 365;
+  var THEPORNDB_ONLY_DAYS = 7;
   var DAY_MS5 = 864e5;
   async function readSettings(host) {
     try {
@@ -21257,8 +21262,13 @@ Answer with the JSON object only.` }
     return ids;
   }
   async function readNewReleaseDays(host) {
-    const days = Number((await readSettings(host))?.[NEW_RELEASE_DAYS_SETTING]);
+    const set = (await readSettings(host))?.[NEW_RELEASE_DAYS_SETTING];
+    if (set === void 0 || set === null || set === "") return await thePornDBAlone(host) ? THEPORNDB_ONLY_DAYS : 0;
+    const days = Number(set);
     return Number.isFinite(days) && days >= 1 ? Math.min(Math.floor(days), MOST_DAYS) : 0;
+  }
+  async function thePornDBAlone(host) {
+    return await readApiKey(host) === null && !await catalogueHoldsStashDbScenes(host.kv).catch(() => true);
   }
   async function followAlwaysImport(host, now) {
     const settings = await readSettings(host);
@@ -21301,42 +21311,59 @@ Answer with the JSON object only.` }
     const state = await readWindow(host);
     return { due: days.filter((d) => !state.walked.includes(d)), days, state };
   }
-  async function windowStep(host, now) {
-    const token = await readThePornDBKey(host);
-    const { due, days, state } = await daysToWalk(host, now);
-    if (!token || due.length === 0) return { done: true, progress: "No new releases to import from ThePornDB." };
-    if (await stashDbKeyRemoved(host)) return { done: true, progress: `Importing ThePornDB's new releases waits: ${KEY_REMOVED_TEXT}.` };
-    const day = state.day && due.includes(state.day) ? state.day : due[0];
-    const lists = await listsKept(host);
-    const list = day === state.day && state.list && lists.includes(state.list) ? state.list : "scenes";
-    const page = day === state.day && list === (state.list ?? "scenes") ? state.page ?? 1 : 1;
+  async function walkDayPage(host, token, day, at, lists, now, doing) {
     let got;
     try {
-      got = await thePornDBFor(host, token).scenesOn(list, day, page);
+      got = await thePornDBFor(host, token).scenesOn(at.list, day, at.page);
     } catch (caught) {
-      const later = refused(caught, `Importing ThePornDB's releases of ${day}`);
-      if (later) return later;
+      const later = refused(caught, doing);
+      if (later) return { refused: later };
       throw caught;
     }
     let kept2;
     try {
       kept2 = await keepThePornDBScenes(host, got.items.map(sceneFromThePornDB), now, { newScenes: true });
     } catch (caught) {
-      const later = refused(caught, `Importing ThePornDB's releases of ${day}`);
-      if (later) return later;
+      const later = refused(caught, doing);
+      if (later) return { refused: later };
       throw caught;
     }
-    const next = { v: 1, walked: state.walked.filter((d) => days.includes(d)), kept: (day === state.day ? state.kept : 0) + kept2.written.length };
     const listEnded = !got.more || got.items.length < PER_PAGE;
-    const nextList = listEnded ? lists[lists.indexOf(list) + 1] : list;
-    const ended = nextList === void 0;
+    const nextList = listEnded ? lists[lists.indexOf(at.list) + 1] : at.list;
+    return { kept: kept2.written.length, next: nextList === void 0 ? null : { list: nextList, page: listEnded ? 1 : at.page + 1 } };
+  }
+  function resumeAt(state, due, lists) {
+    const day = state.day && due.includes(state.day) ? state.day : due[0];
+    const list = day === state.day && state.list && lists.includes(state.list) ? state.list : "scenes";
+    return { day, at: { list, page: day === state.day && list === (state.list ?? "scenes") ? state.page ?? 1 : 1 } };
+  }
+  async function windowStep(host, now) {
+    const token = await readThePornDBKey(host);
+    const { due, days, state } = await daysToWalk(host, now);
+    if (!token || due.length === 0) return { done: true, progress: "No new releases to import from ThePornDB." };
+    if (await stashDbKeyRemoved(host)) return { done: true, progress: `Importing ThePornDB's new releases waits: ${KEY_REMOVED_TEXT}.` };
+    const lists = await listsKept(host);
+    const { day, at } = resumeAt(state, due, lists);
+    const walked = await walkDayPage(host, token, day, at, lists, now, `Importing ThePornDB's releases of ${day}`);
+    if ("refused" in walked) return walked.refused;
+    const total = (state.total ?? 0) + walked.kept;
+    const next = { v: 1, walked: state.walked.filter((d) => days.includes(d)), kept: (day === state.day ? state.kept : 0) + walked.kept, ...total ? { total } : {} };
+    const ended = walked.next === null;
     if (ended) next.walked.push(day);
-    else Object.assign(next, { day, page: listEnded ? 1 : page + 1, ...nextList !== "scenes" ? { list: nextList } : {} });
+    else Object.assign(next, { day, page: walked.next.page, ...walked.next.list !== "scenes" ? { list: walked.next.list } : {} });
     await host.kv.put(WINDOW_KEY, JSON.stringify(next));
+    if (total > 0) await noteSetup(host, "newScenesKept", now);
     const said = `Kept ${n(next.kept)} of ThePornDB's releases of ${day}`;
     const left = due.length - (ended ? 1 : 0);
     if (left === 0) return { done: true, progress: `${said}; done.` };
     return { done: false, progress: `${said}; ${n(left)} ${left === 1 ? "day" : "days"} to import.`, continueInMs: REQUEST_GAP_MS };
+  }
+  async function windowProgress(host, now) {
+    const { days, state } = await daysToWalk(host, now);
+    if (days.length === 0) return null;
+    const walked = days.filter((d) => state.walked.includes(d)).length;
+    const kept2 = state.total ?? 0;
+    return `${n(walked)} of ${n(days.length)} ${days.length === 1 ? "day" : "days"}, ${n(kept2)} ${kept2 === 1 ? "Scene" : "Scenes"} kept`;
   }
   async function windowWanted(host, now) {
     if (!await readThePornDBKey(host) || await stashDbKeyRemoved(host)) return false;
@@ -22141,13 +22168,25 @@ ${phrase}`);
   init_integration();
   init_job();
   init_key();
+  init_key2();
+  var FIRST_BUILD_STARTS = "The StashDB build starts within a few minutes";
+  var NO_NEW_DAYS = "Days of new ThePornDB Scenes is 0 in What to import: set it to import ThePornDB's newest Scenes";
+  var thePornDBOnlyInstall = async (host) => await readThePornDBKey(host) !== null && await thePornDBAlone(host);
+  async function newScenesAction(host, now = Date.now()) {
+    if (await readNewReleaseDays(host) === 0) return { toast: { text: NO_NEW_DAYS, kind: "info" } };
+    await noteSetup(host, "newScenesAsked", now);
+    return runTaskAnswer(host, thePornDBWideningTask, now);
+  }
   async function syncNowAction(host, now = Date.now()) {
+    if (await thePornDBOnlyInstall(host)) return newScenesAction(host, now);
     if (await readApiKey(host) === null) return { toast: { text: `Add your StashDB API key on ${KEY_PLACE} first.`, kind: "error" } };
     if (!await stashdbOn(host)) return { toast: { text: OFF_TEXT, kind: "info" } };
     await askForBuild(host);
     await noteSetup(host, "buildStarted");
     const want = await catalogueWanted(host, now);
-    if ((want === "first" || want === "rebuild") && !await taskUnderWay(host, catalogueTask.id)) return { toast: { text: `${catalogueTask.name} starts within a few minutes`, kind: "info" }, refresh: true };
+    if ((want === "first" || want === "rebuild") && !await taskUnderWay(host, catalogueTask.id)) {
+      return { toast: { text: want === "first" ? FIRST_BUILD_STARTS : `${catalogueTask.name} starts within a few minutes`, kind: "info" }, refresh: true };
+    }
     return runTaskAnswer(host, catalogueTask, now);
   }
 
@@ -24046,7 +24085,7 @@ ${phrase}`);
       body: [
         ...show.finished ? [{ kind: "text", content: { $: "summary" } }] : [checklist],
         ...show.attention ? [attention] : [],
-        ...show.finished || show.buildStarted || show.thePornDB || show.automatic ? [catalogue] : [],
+        ...show.finished || show.buildStarted || show.thePornDB || show.automatic || show.newScenes ? [catalogue] : [],
         ...show.finished ? [playing] : [],
         ...show.finished || show.workStarted ? [work] : []
       ]
@@ -24104,10 +24143,10 @@ ${phrase}`);
       thePornDBSyncRow(host, now).catch(() => null),
       readAutomaticStudios(host)
     ]);
-    const thePornDBRows = thePornDBKeySaved ? await thePornDBCatalogueRows(host, automatic.length, now).catch(() => []) : [];
+    const [thePornDBRows, newScenes] = thePornDBKeySaved ? await Promise.all([thePornDBCatalogueRows(host, automatic.length, now).catch(() => []), windowProgress(host, now).catch(() => null)]) : [[], null];
     const alone = !counts2 && thePornDBKeySaved ? await thePornDBOnlyCounts(host).catch(() => ({})) : {};
     const catalogueState = state ?? { version: 1, scenesSince: null, editsSince: null, run: null, lastError: null, lastFinished: null };
-    const setupFacts = { keySaved, thePornDBKeySaved, record, building: buildingNow(catalogueState) };
+    const setupFacts = { keySaved, thePornDBKeySaved, record, building: buildingNow(catalogueState), newScenes };
     const progress = setupProgress(setupFacts);
     const setup = progress.steps.map(
       (s) => row(s.key, `${s.number}. ${s.title}`, s.done ? "Done" : s === progress.next ? s.instruction : s.waiting, s.done ? "positive" : s === progress.next ? "default" : "muted")
@@ -24121,6 +24160,7 @@ ${phrase}`);
       // ThePornDB's sync, once the Catalogue holds its Scenes: synced, or why not (`theporndb/sync.ts`).
       ...thePornDB ? [thePornDB] : [],
       ...thePornDBRows,
+      ...newScenes ? [row("new-scenes", "Days of new ThePornDB Scenes", newScenes)] : [],
       ...automaticRow(automatic)
     ];
     const today = prewarm.today?.day === utcDay(now) ? prewarm.today.started : 0;
@@ -24142,7 +24182,8 @@ ${phrase}`);
       buildFinished: record.buildFinished !== void 0,
       workStarted: Object.keys(work.tasks).length > 0,
       thePornDB: thePornDB !== null,
-      automatic: automatic.length > 0
+      automatic: automatic.length > 0,
+      newScenes: newScenes !== null
     });
     return { spec, data: { setup, summary: summary3, attention, catalogue, playing, work: workRows(work, now, { stashdb: keySaved, theporndb: thePornDBKeySaved }) } };
   }
@@ -24932,7 +24973,6 @@ ${phrase}`);
   init_client();
   init_key2();
   init_integration();
-  init_automatic();
   var SETUP_SOURCE_TEST = "/ether/v1/setup/catalogue";
   var SETUP_BUILD_ACTION = "setup-build";
   var SETUP_BUILD_TEST = "/ether/v1/setup/build";
@@ -24973,10 +25013,13 @@ ${phrase}`);
     const detail = ok ? `${said.join(" ")} Continue to the next step.` : said.join(" ");
     return Object.keys(fields).length ? { ok, detail, fields } : { ok, detail };
   }
-  var THEPORNDB_BUILD = "With ThePornDB alone nothing is built in one go: a Studio's whole history is imported once your sources have found Releases of 3 of its Scenes within 30 days, when a Viewer makes it a Favourite, or when you add it to ThePornDB Studios to always import (What to import). Carry on with the next steps.";
-  var thePornDBOnly = async (host) => await readApiKey(host) === null && await readThePornDBKey(host) !== null;
+  var AFTER_NEW_SCENES = "The first Scenes are browsable within a minute, and each new day is added as it ends. Beside them, a Studio's whole history is imported once your sources have found Releases of 3 of its Scenes within 30 days, when a Viewer makes it a Favourite, or when you add it to ThePornDB Studios to always import (What to import). Carry on with the next steps.";
   async function setupBuildAction(host, now = Date.now()) {
-    if (await thePornDBOnly(host)) return { ok: true, detail: THEPORNDB_BUILD };
+    if (await thePornDBOnlyInstall(host)) {
+      const answer5 = await newScenesAction(host, now);
+      if (!("job" in answer5) || !answer5.job) return { ok: true, detail: `${answer5.toast.text}.` };
+      return { ok: true, detail: AFTER_NEW_SCENES, job: answer5.job };
+    }
     if (await readApiKey(host) === null) {
       return { ok: false, detail: `Connect a Catalogue source first: a StashDB API key on ${KEY_PLACE}, or a ThePornDB API token on ${THEPORNDB_KEY_PLACE}.` };
     }
@@ -24984,16 +25027,17 @@ ${phrase}`);
     return { ok: answer4.toast.kind !== "error", detail: answer4.toast.text.replace(/\.?$/, "."), ..."job" in answer4 && answer4.job ? { job: answer4.job } : {} };
   }
   async function buildTest(host) {
-    if (await thePornDBOnly(host)) {
-      const studios = await readAutomaticStudios(host);
-      const imported2 = studios.length ? `${n(studios.length)} ${studios.length === 1 ? "Studio" : "Studios"} imported automatically so far.` : "No Studio is imported yet.";
-      return { ok: true, detail: `${imported2} ${THEPORNDB_BUILD}` };
+    if (await thePornDBOnlyInstall(host)) {
+      const [progress, record2] = await Promise.all([windowProgress(host, Date.now()), readSetup(host.kv)]);
+      if (progress === null) return { ok: true, detail: `${NO_NEW_DAYS}.` };
+      if (record2.newScenesAsked === void 0 && record2.newScenesKept === void 0) return { ok: false, detail: "Press Build the Catalogue to start." };
+      return { ok: true, detail: `New ThePornDB Scenes: ${progress}.` };
     }
     const [record, state] = await Promise.all([readSetup(host.kv), readState(host).catch(() => null)]);
     if (record.buildFinished !== void 0) return { ok: true, detail: "The Catalogue is built. It syncs every hour from now on." };
     if (record.buildStarted === void 0) return { ok: false, detail: "Press Build the Catalogue to start." };
     const building = state ? buildingNow(state) : null;
-    return building ? { ok: true, detail: `Building: ${building} so far. ${CARRIES_ON}` } : { ok: false, detail: "The build starts within a few minutes. This step finishes when it is running." };
+    return building ? { ok: true, detail: `Building: ${building} so far. ${CARRIES_ON}` } : { ok: false, detail: `${FIRST_BUILD_STARTS}.` };
   }
   async function sourcesTest(host) {
     const indexers = await listedIndexers(host);

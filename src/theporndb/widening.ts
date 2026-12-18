@@ -14,6 +14,18 @@
 //   while the Owner keeps them (`jav-movies.ts`; a day walked before one was switched on is not
 //   walked again); new Scenes of a day already walked come through
 //   `/changes` only when they are held, so a late addition to a day walked is not seen.
+// - **Its default depends on the source** (the Owner's decision, 2026-12-19, #45): left empty, it is
+//   7 on a ThePornDB-only install, so a fresh install has the last week to browse at once, and 0 on
+//   one with StashDB (its key saved, or its Scenes held), whose build brings the newest Scenes
+//   first. The schema declares no default for it, since Ether stores declared defaults with the
+//   settings (`NonSecretSettings`, `internal/plugins/settings_public.go`, v0.4.1), which would hide
+//   an empty field; an Owner's 0 stops it. A StashDB key added later turns the empty field to 0.
+// - **Build the Catalogue** on a ThePornDB-only install (`catalogue/sync-now.ts`) is Run now on
+//   this task, so the week's first Scenes are kept within a minute; Background work walks the rest.
+//   ThePornDB's `/scenes` cannot leave creator sites out in the request (`site_operation` only
+//   includes: Network, Parent, Site and their joins), so they are left out after the fetch.
+//   Set-up's steps 2 and 3 note the press (`newScenesAsked`) and the first Scene kept
+//   (`newScenesKept`, `status/setup.ts`).
 // - **With a StashDB key too,** only the Scenes StashDB holds no Match for are kept
 //   (`gap-fill.ts`, through the keep), as the other ThePornDB imports; with StashDB's key removed
 //   from such an install, no day is walked until it is back (`key-removed.ts`).
@@ -21,6 +33,9 @@
 //   background work after it waits a gap longer.
 
 import { THEPORNDB_PREFIX } from "../catalogue/scene-id.ts";
+import { catalogueHoldsStashDbScenes } from "../catalogue/state-key.ts";
+import { readApiKey } from "../stashdb/key.ts";
+import { noteSetup } from "../status/setup.ts";
 import { MAX_OPTIONS, ranked, type Option } from "../catalogue/scope-options.ts";
 import type { Host } from "../host.ts";
 import { n } from "../numbers.ts";
@@ -48,6 +63,8 @@ export const ALWAYS_KEY = "theporndb/always";
 export const WINDOW_KEY = "theporndb/window";
 /** At most this many days: a day is about 155 requests (ADR-0008: 3,860 Scenes on 2026-12-01). */
 export const MOST_DAYS = 365;
+/** The days of new ThePornDB Scenes on a ThePornDB-only install while the Owner has left the setting empty. */
+export const THEPORNDB_ONLY_DAYS = 7;
 
 const DAY_MS = 86_400_000;
 
@@ -74,10 +91,17 @@ function pickedIds(v: unknown): string[] {
   return ids;
 }
 
-/** The days of new releases the Owner asked for, 0 when off. */
+/** The days of new ThePornDB Scenes: the Owner's number, 0 when off; left empty, 7 with ThePornDB alone, else 0. */
 export async function readNewReleaseDays(host: Host): Promise<number> {
-  const days = Number((await readSettings(host))?.[NEW_RELEASE_DAYS_SETTING]);
+  const set = (await readSettings(host))?.[NEW_RELEASE_DAYS_SETTING];
+  if (set === undefined || set === null || set === "") return (await thePornDBAlone(host)) ? THEPORNDB_ONLY_DAYS : 0;
+  const days = Number(set);
   return Number.isFinite(days) && days >= 1 ? Math.min(Math.floor(days), MOST_DAYS) : 0;
+}
+
+/** No StashDB key saved and none of StashDB's Scenes held: ThePornDB is the install's one source. */
+export async function thePornDBAlone(host: Host): Promise<boolean> {
+  return (await readApiKey(host)) === null && !(await catalogueHoldsStashDbScenes(host.kv).catch(() => true));
 }
 
 /**
@@ -130,6 +154,8 @@ interface Window {
   page?: number;
   /** Scenes kept by the walk under way. */
   kept: number;
+  /** Scenes kept by every day's walk (absent: none yet). */
+  total?: number;
 }
 
 const readWindow = async (host: Host): Promise<Window> => (await readJSON<Window>(host.kv, WINDOW_KEY, (v) => v?.v === 1 && Array.isArray(v.walked))) ?? { v: 1, walked: [], kept: 0 };
@@ -146,23 +172,25 @@ async function daysToWalk(host: Host, now: number): Promise<{ due: string[]; day
   return { due: days.filter((d) => !state.walked.includes(d)), days, state };
 }
 
-/** One step: the next page of the newest day not walked yet, its Scenes kept. */
-export async function windowStep(host: Host, now: number): Promise<TaskStep> {
-  const token = await readThePornDBKey(host);
-  const { due, days, state } = await daysToWalk(host, now);
-  if (!token || due.length === 0) return { done: true, progress: "No new releases to import from ThePornDB." };
-  if (await stashDbKeyRemoved(host)) return { done: true, progress: `Importing ThePornDB's new releases waits: ${KEY_REMOVED_TEXT}.` };
-  const day = state.day && due.includes(state.day) ? state.day : due[0]!;
-  const lists = await listsKept(host);
-  // The day's lists in turn: its Scenes, then its JAV titles and movies while kept (`jav-movies.ts`).
-  const list = day === state.day && state.list && lists.includes(state.list) ? state.list : "scenes";
-  const page = day === state.day && list === (state.list ?? "scenes") ? (state.page ?? 1) : 1;
+/** Where a day's walk is: the list under way (`/scenes`, then JAV titles and movies while kept) and its page. */
+export interface DayPlace {
+  list: ThePornDBList;
+  page: number;
+}
+
+/**
+ * One page of a day's walk, its Scenes kept as new ones (`keepThePornDBScenes`, so What to import,
+ * creator sites, JAV titles and movies decide): how many were written and where the day's walk goes
+ * next, null at its end; or the step a refusal answers (`refused`, opened by `doing`). The window
+ * and the quick start (`quick-start.ts`) walk their days with it.
+ */
+export async function walkDayPage(host: Host, token: string, day: string, at: DayPlace, lists: readonly ThePornDBList[], now: number, doing: string): Promise<{ kept: number; next: DayPlace | null } | { refused: TaskStep }> {
   let got;
   try {
-    got = await thePornDBFor(host, token).scenesOn(list, day, page);
+    got = await thePornDBFor(host, token).scenesOn(at.list, day, at.page);
   } catch (caught) {
-    const later = refused(caught, `Importing ThePornDB's releases of ${day}`);
-    if (later) return later;
+    const later = refused(caught, doing);
+    if (later) return { refused: later };
     throw caught;
   }
   let kept;
@@ -170,21 +198,55 @@ export async function windowStep(host: Host, now: number): Promise<TaskStep> {
     kept = await keepThePornDBScenes(host, got.items.map(sceneFromThePornDB), now, { newScenes: true });
   } catch (caught) {
     // StashDB could not say which of them it holds: nothing kept, asked again later.
-    const later = refused(caught, `Importing ThePornDB's releases of ${day}`);
-    if (later) return later;
+    const later = refused(caught, doing);
+    if (later) return { refused: later };
     throw caught;
   }
-  const next: Window = { v: 1, walked: state.walked.filter((d) => days.includes(d)), kept: (day === state.day ? state.kept : 0) + kept.written.length };
   const listEnded = !got.more || got.items.length < PER_PAGE;
-  const nextList = listEnded ? lists[lists.indexOf(list) + 1] : list;
-  const ended = nextList === undefined;
+  const nextList = listEnded ? lists[lists.indexOf(at.list) + 1] : at.list;
+  return { kept: kept.written.length, next: nextList === undefined ? null : { list: nextList, page: listEnded ? 1 : at.page + 1 } };
+}
+
+/** Where a walk of days takes up: the day under way while still due, else the first due, at its list and page. */
+export function resumeAt(state: { day?: string; list?: ThePornDBList; page?: number }, due: readonly string[], lists: readonly ThePornDBList[]): { day: string; at: DayPlace } {
+  const day = state.day && due.includes(state.day) ? state.day : due[0]!;
+  const list = day === state.day && state.list && lists.includes(state.list) ? state.list : "scenes";
+  return { day, at: { list, page: day === state.day && list === (state.list ?? "scenes") ? (state.page ?? 1) : 1 } };
+}
+
+/** One step: the next page of the newest day not walked yet, its Scenes kept. */
+export async function windowStep(host: Host, now: number): Promise<TaskStep> {
+  const token = await readThePornDBKey(host);
+  const { due, days, state } = await daysToWalk(host, now);
+  if (!token || due.length === 0) return { done: true, progress: "No new releases to import from ThePornDB." };
+  if (await stashDbKeyRemoved(host)) return { done: true, progress: `Importing ThePornDB's new releases waits: ${KEY_REMOVED_TEXT}.` };
+  const lists = await listsKept(host);
+  const { day, at } = resumeAt(state, due, lists);
+  const walked = await walkDayPage(host, token, day, at, lists, now, `Importing ThePornDB's releases of ${day}`);
+  if ("refused" in walked) return walked.refused;
+  const total = (state.total ?? 0) + walked.kept;
+  const next: Window = { v: 1, walked: state.walked.filter((d) => days.includes(d)), kept: (day === state.day ? state.kept : 0) + walked.kept, ...(total ? { total } : {}) };
+  const ended = walked.next === null;
   if (ended) next.walked.push(day);
-  else Object.assign(next, { day, page: listEnded ? 1 : page + 1, ...(nextList !== "scenes" ? { list: nextList } : {}) });
+  else Object.assign(next, { day, page: walked.next!.page, ...(walked.next!.list !== "scenes" ? { list: walked.next!.list } : {}) });
   await host.kv.put(WINDOW_KEY, JSON.stringify(next));
+  if (total > 0) await noteSetup(host, "newScenesKept", now);
   const said = `Kept ${n(next.kept)} of ThePornDB's releases of ${day}`;
   const left = due.length - (ended ? 1 : 0);
   if (left === 0) return { done: true, progress: `${said}; done.` };
   return { done: false, progress: `${said}; ${n(left)} ${left === 1 ? "day" : "days"} to import.`, continueInMs: REQUEST_GAP_MS };
+}
+
+/**
+ * The window's progress as the Status page and the set-up wizard show it, "3 of 7 days, 1,234
+ * Scenes kept"; null while it is off. The days counted are those in the window now.
+ */
+export async function windowProgress(host: Host, now: number): Promise<string | null> {
+  const { days, state } = await daysToWalk(host, now);
+  if (days.length === 0) return null;
+  const walked = days.filter((d) => state.walked.includes(d)).length;
+  const kept = state.total ?? 0;
+  return `${n(walked)} of ${n(days.length)} ${days.length === 1 ? "day" : "days"}, ${n(kept)} ${kept === 1 ? "Scene" : "Scenes"} kept`;
 }
 
 async function windowWanted(host: Host, now: number): Promise<boolean> {

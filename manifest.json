@@ -838,7 +838,7 @@
           {
             "key": "build",
             "title": "Build the Catalogue",
-            "body": "With StashDB the build brings in the newest Scenes first, so you can browse within the first hour, and runs for several hours in the background. With ThePornDB alone nothing is built in one go: Studios come in as your sources find their Releases. Carry on with the next steps.",
+            "body": "With StashDB the build brings in the newest Scenes first, so you can browse within the first hour, and runs for several hours in the background. With ThePornDB alone it imports the days set in Days of new ThePornDB Scenes (7 unless changed), the newest first, then each new day.",
             "action": "/ether/action/setup-build",
             "actionLabel": "Build the Catalogue",
             "test": "/ether/v1/setup/build",

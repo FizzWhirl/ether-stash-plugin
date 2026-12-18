@@ -133,33 +133,27 @@ describe("a ThePornDB-only install", () => {
   const network: TpdbSite = { uuid: tpdbUuid(10, 1), id: 10, parent_id: null, network_id: null, name: "Blue Network", url: null };
   const harbour: TpdbSite = { uuid: tpdbUuid(11, 1), id: 11, parent_id: 10, network_id: 10, name: "Harbour Studio", url: null, network, parent: network };
 
-  it("says what really happens in Choose what to import and Build the Catalogue, and points on to the steps that fill it", async () => {
+  it("says what really happens in Choose what to import and Build the Catalogue, and offers the button", async () => {
     const { h } = install({ tpdb: FakeThePornDB.TOKEN });
     const setup = await rows(h);
     assert.deepEqual(done(setup), [true, false, false, false, false, false]);
-    assert.match(setup[1]!.value, /^Done when the first Studio is imported/);
-    assert.match(setup[2]!.value, /^Done when the first Studio is imported/);
-    // Steps 2 and 3 wait on Releases found and Favourites, so the next instruction is Set up sources.
-    assert.match(setup[3]!.value, /In Ether's Sources, add an indexer/);
-    assert.deepEqual(await testButton(h), { ok: true, message: "Next is Set up sources. The Status page says how. ThePornDB accepted the API token." });
-    const buttons = JSON.stringify((await page(h)).spec);
-    assert.doesNotMatch(buttons, /"action":"catalogue"/, "no whole build to start");
-    // Step 2's instruction, when it is next, names the ways to widen what ThePornDB brings.
-    const record = { v: 1, indexerAnswered: 1, stashflowServed: 2, scenePlayed: 3 };
-    await h.kv.put("setup/progress", JSON.stringify(record));
-    const later = await rows(h);
-    assert.match(later[1]!.value, /To widen it, add ThePornDB Studios to always import, or days of new ThePornDB Scenes/, "Choose what to import is next once the later steps are done");
-    assert.match(later[2]!.value, /^Done when the first Studio is imported/);
+    // Choose what to import is next, naming the ways to widen what ThePornDB brings, then the press.
+    assert.match(setup[1]!.value, /To widen it, add ThePornDB Studios to always import, or days of new ThePornDB Scenes/);
+    assert.match(setup[1]!.value, /Then press Build the Catalogue\.$/);
+    assert.equal(setup[2]!.value, "Not done yet");
+    assert.deepEqual(await testButton(h), { ok: true, message: "Next is Choose what to import. The Status page says how. ThePornDB accepted the API token." });
+    assert.match(JSON.stringify((await page(h)).spec), /"action":"catalogue"/, "Build the Catalogue imports the days of new ThePornDB Scenes");
   });
 
-  it("the wizard's build step passes, saying how Studios come in", async () => {
+  it("the wizard's build step waits for the press, then passes with the walk's progress", async () => {
     const { h } = install({ tpdb: FakeThePornDB.TOKEN });
+    assert.deepEqual(await wizard(h, "/ether/v1/setup/build"), { ok: false, detail: "Press Build the Catalogue to start." });
     const action = (await handle({ method: "POST", path: "/ether/action/setup-build" }, h)).body as unknown as { ok: boolean; detail: string };
     assert.equal(action.ok, true);
-    assert.match(action.detail, /^With ThePornDB alone nothing is built in one go/);
+    assert.match(action.detail, /^The first Scenes are browsable within a minute/);
     const test = await wizard(h, "/ether/v1/setup/build");
     assert.equal(test.ok, true);
-    assert.match(test.detail, /No Studio is imported yet/);
+    assert.match(test.detail, /^New ThePornDB Scenes: \d of 7 days/);
   });
 
   it("reaches Play a Scene through the checklist, and is then Working", withClock(T0, async () => {
@@ -196,7 +190,7 @@ describe("the Status page's Catalogue panel names each source's sync (#19)", () 
     const { h } = install({ tpdb: FakeThePornDB.TOKEN });
     await h.kv.put("theporndb/held", "1");
     const rows = await catalogue(h);
-    assert.deepEqual(rows.map((r) => r.label), ["Scenes in Ether", "ThePornDB"]);
+    assert.deepEqual(rows.map((r) => r.label), ["Scenes in Ether", "ThePornDB", "Days of new ThePornDB Scenes"]);
     assert.doesNotMatch(JSON.stringify(rows), /StashDB|first build/);
   });
 
