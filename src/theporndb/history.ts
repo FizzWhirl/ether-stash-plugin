@@ -26,19 +26,21 @@
 // - **With a StashDB key too,** a page keeps only the Scenes StashDB holds no Match for
 //   (`gap-fill.ts`, through the keep): ThePornDB fills only what StashDB lacks.
 
-import { readApiKey, stashdbFor } from "../catalogue/job.ts";
-import { sourceOfId, THEPORNDB_PREFIX } from "../catalogue/scene-id.ts";
+import { readApiKey, stashdbFor } from "../stashdb/key.ts";
+import { sourceOfId, THEPORNDB_PREFIX, thePornDBUuidOf } from "../catalogue/scene-id.ts";
 import type { Host } from "../host.ts";
 import { n } from "../numbers.ts";
 import { noteSetup } from "../status/setup.ts";
 import { QUEUE } from "../work/chooser.ts";
 import { QUEUE_PERIOD_MS, stopped, type Task, type TaskStep } from "../work/task.ts";
-import { PER_PAGE, REQUEST_GAP_MS, RESULT_CAP, ThePornDBError } from "./client.ts";
-import { THEPORNDB_KEY_PLACE, readThePornDBKey, thePornDBFor } from "./key.ts";
-import { stashDbRefused, thePornDBStudioOf } from "./gap-fill.ts";
-import { keepThePornDBScenes, thePornDBNames } from "./keep.ts";
+import { PER_PAGE, REQUEST_GAP_MS, RESULT_CAP } from "./client.ts";
+import { readThePornDBKey, thePornDBFor } from "./key.ts";
+import { refused } from "./refusals.ts";
+import { thePornDBStudioOf } from "./studio-pairs.ts";
+import { keepThePornDBScenes } from "./keep.ts";
+import { thePornDBNames } from "./names.ts";
 import { listsKept, type ThePornDBList } from "./jav-movies.ts";
-import { kvIds, thePornDBLists, TPDB_QUERY } from "./source.ts";
+import { thePornDBListsFor, TPDB_QUERY } from "./source.ts";
 
 export const HISTORY_PREFIX = "theporndb/history/";
 
@@ -90,7 +92,7 @@ function listUnderWay(w: Walk, kept: readonly ThePornDBList[]): ThePornDBList | 
 }
 
 const ofStashDB = (of: HistoryOf) => of.kind === "studio" && sourceOfId(of.id) === "stashdb";
-const keyOf = (of: HistoryOf) => `${HISTORY_PREFIX}${of.kind}/${ofStashDB(of) ? `stashdb-${of.id.toLowerCase()}` : of.id.slice(THEPORNDB_PREFIX.length).toLowerCase()}`;
+const keyOf = (of: HistoryOf) => `${HISTORY_PREFIX}${of.kind}/${ofStashDB(of) ? `stashdb-${of.id.toLowerCase()}` : thePornDBUuidOf(of.id)}`;
 /** Why a StashDB Studio's twin on ThePornDB is walked. */
 const twinReason = (stashId: string) => `stashdb:${stashId.toLowerCase()}`;
 
@@ -185,18 +187,6 @@ async function nameOf(host: Host, of: HistoryOf): Promise<string> {
   return name ? `${name}'s` : `a ${kind}'s`;
 }
 
-/** A step ThePornDB's pace or a rejected token ended; null for any other failure. */
-function thePornDBRefused(caught: unknown, doing: string): TaskStep | null {
-  if (caught instanceof ThePornDBError && (caught.failure === "paced" || caught.failure === "cooling_down")) {
-    const waiting = caught.failure === "cooling_down" ? "ThePornDB refused too many requests; waiting before asking again" : "waiting for ThePornDB's pace";
-    return { done: false, progress: `${doing}: ${waiting}.`, continueInMs: Math.max(REQUEST_GAP_MS, caught.retryInMs) };
-  }
-  if (caught instanceof ThePornDBError && caught.failure === "key_rejected") {
-    return { done: true, failed: true, progress: `ThePornDB rejected the API token; check it on ${THEPORNDB_KEY_PLACE}.` };
-  }
-  return null;
-}
-
 /** A Favourite StashDB Studio's one step: the same Studio found on ThePornDB, and its walk wanted. */
 async function twinStep(host: Host, token: string, stashKey: string, head: { key: string; walk: Walk }, left: number, now: number): Promise<TaskStep> {
   let name = "a StashDB Studio";
@@ -206,8 +196,8 @@ async function twinStep(host: Host, token: string, stashKey: string, head: { key
     if (studio) name = studio.name;
     twin = studio ? await thePornDBStudioOf(thePornDBFor(host, token), studio) : null;
   } catch (caught) {
-    const refused = thePornDBRefused(caught, `Finding ${name} on ThePornDB`);
-    if (refused) return refused;
+    const later = refused(caught, `Finding ${name} on ThePornDB`);
+    if (later) return later;
     throw caught;
   }
   const still = await readWalk(host, head.key);
@@ -237,7 +227,7 @@ export async function historyStep(host: Host, now: number): Promise<TaskStep> {
     delete walk.upTo;
     delete walk.oldest;
   }
-  const lists = thePornDBLists(thePornDBFor(host, token), kvIds(host.kv));
+  const lists = thePornDBListsFor(host, thePornDBFor(host, token));
   const whose = await nameOf(host, walk.of);
   let page;
   try {
@@ -247,8 +237,8 @@ export async function historyStep(host: Host, now: number): Promise<TaskStep> {
       ? { count: 0, scenes: [] }
       : await lists.scenes({ ...filter, ...TPDB_QUERY.newestReleased, ...(walk.upTo ? TPDB_QUERY.releasedUpTo(walk.upTo.date, walk.upTo.operation) : {}) }, walk.page, PER_PAGE, list);
   } catch (caught) {
-    const refused = thePornDBRefused(caught, `Walking ${whose} history on ThePornDB`);
-    if (refused) return refused;
+    const later = refused(caught, `Walking ${whose} history on ThePornDB`);
+    if (later) return later;
     throw caught;
   }
   let written;
@@ -256,7 +246,7 @@ export async function historyStep(host: Host, now: number): Promise<TaskStep> {
     written = (await keepThePornDBScenes(host, page.scenes, now)).written.length;
   } catch (caught) {
     // StashDB could not say which of them it holds: nothing kept, asked again later.
-    const later = stashDbRefused(caught, `Walking ${whose} history on ThePornDB`);
+    const later = refused(caught, `Walking ${whose} history on ThePornDB`);
     if (later) return later;
     throw caught;
   }

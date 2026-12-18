@@ -6,7 +6,8 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import { addCall, duration, timingLine } from "../src/catalogue/build-timing.ts";
-import { API_KEY_SECRET, catalogueStep, readState, type JobStep } from "../src/catalogue/job.ts";
+import { catalogueStep, readState, type JobStep } from "../src/catalogue/job.ts";
+import { API_KEY_SECRET } from "../src/stashdb/key.ts";
 import { PAGE, performersStep, readPerformersState } from "../src/catalogue/performers.ts";
 import { diagnosticsPage } from "../src/status/diagnostics.ts";
 import type { StashDB, StashPerformer } from "../src/stashdb/client.ts";

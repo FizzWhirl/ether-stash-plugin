@@ -49,15 +49,16 @@
 
 import { readFilters } from "../catalogue/filters.ts";
 import { SCENE_TYPE_FIELD, sceneToItem } from "../catalogue/item.ts";
-import { readApiKey } from "../catalogue/job.ts";
+import { readApiKey } from "../stashdb/key.ts";
 import { KIND } from "../catalogue/kind.ts";
-import { THEPORNDB_PREFIX } from "../catalogue/scene-id.ts";
+import { THEPORNDB_PREFIX, thePornDBUuidOf } from "../catalogue/scene-id.ts";
 import type { CatalogueSource } from "../catalogue/source.ts";
 import type { Host, KindItemInput, KindItemState, KvService } from "../host.ts";
 import { FOLD_MERGE_DAYS } from "../local/fold-merges.ts";
 import { mergeWatched, viewers, withEther } from "../local/fold.ts";
 import { markHidden } from "../local/hidden.ts";
-import { hiddenFromLists, kindsOf, LOCAL_FILE_FIELD, withLocalFile } from "../local/scenes.ts";
+import { hiddenFromLists, LOCAL_FILE_FIELD, withLocalFile } from "../local/file-marks.ts";
+import { kindsOf } from "../local/scenes.ts";
 import { fnv1a, LocalFileStore, matchedScene, type LocalFileRecord } from "../local/store.ts";
 import { n } from "../numbers.ts";
 import type { Candidate } from "../playback/search.ts";
@@ -68,11 +69,13 @@ import { etherStateOf, ViewerState, type Watched } from "../stash/viewer-state.t
 import { readJSON } from "../storage.ts";
 import { UPKEEP } from "../work/chooser.ts";
 import { stopped, type Task, type TaskStep } from "../work/task.ts";
-import { REQUEST_GAP_MS, ThePornDBError } from "./client.ts";
-import { sameTitle, stashDbBeside, stashDbHolds, stashDbRefused } from "./gap-fill.ts";
+import { REQUEST_GAP_MS } from "./client.ts";
+import { sameTitle } from "../matching/fold-name.ts";
+import { stashDbBeside, stashDbHolds } from "./gap-fill.ts";
+import { refused } from "./refusals.ts";
 import { LIST_OF_TYPE, type ThePornDBList } from "./jav-movies.ts";
 import { HELD_KEY, holdsThePornDBScenes, keptThePornDBItem } from "./keep.ts";
-import { readThePornDBKey, thePornDBFor, thePornDBOn, THEPORNDB_KEY_PLACE } from "./key.ts";
+import { readThePornDBKey, thePornDBFor, thePornDBOn } from "./key.ts";
 import { mergedInto, noteMergedInto } from "./merged.ts";
 import { thePornDBSceneIn } from "./source.ts";
 import { endTurn, takeTurn, TURN_WAIT_MS } from "./turns.ts";
@@ -437,7 +440,7 @@ async function proposeStep(host: Host, now: number, pass: Pass, keys: { key: str
   const { item, cursor } = shown;
   const type = item.fields?.[SCENE_TYPE_FIELD];
   const list: ThePornDBList = typeof type === "string" && type in LIST_OF_TYPE ? LIST_OF_TYPE[type as keyof typeof LIST_OF_TYPE] : "scenes";
-  const scene = await thePornDBSceneIn(thePornDBFor(host, keys.key), list, item.id.slice(THEPORNDB_PREFIX.length));
+  const scene = await thePornDBSceneIn(thePornDBFor(host, keys.key), list, thePornDBUuidOf(item.id));
   const twin = scene ? strictTwin(scene, (await stashDbHolds(host, [scene], now, keys.stashdb)).matches.get(scene.id)) : null;
   if (twin) await propose(host.kv, item.id, twin.id);
   await savePass(host, { ...pass, cursor });
@@ -527,12 +530,8 @@ async function mergeTaskStep(host: Host, now: number): Promise<TaskStep> {
     if (pass.phase === "merge") return await mergeStep(host, now, pass, keys);
     return await heldStep(host, pass);
   } catch (caught) {
-    if (caught instanceof ThePornDBError && (caught.failure === "paced" || caught.failure === "cooling_down")) {
-      return { done: false, progress: "Merging ThePornDB Scenes StashDB holds: waiting for ThePornDB's pace.", continueInMs: Math.max(REQUEST_GAP_MS, caught.retryInMs) };
-    }
-    const later = stashDbRefused(caught, "Merging ThePornDB Scenes StashDB holds");
+    const later = refused(caught, "Merging ThePornDB Scenes StashDB holds");
     if (later) return later;
-    if (caught instanceof ThePornDBError && caught.failure === "key_rejected") return { done: true, failed: true, progress: `Merging ThePornDB Scenes StashDB holds stopped: ThePornDB rejected the API token; check it on ${THEPORNDB_KEY_PLACE}.` };
     throw caught;
   }
 }

@@ -33,6 +33,7 @@ import type { CatalogueSource } from "../catalogue/source.ts";
 import type { Host } from "../host.ts";
 import { httpParts } from "../qs.ts";
 import { StashDBError, type NamedPerformer, type StashPerformerRef, type StashScene } from "../stashdb/client.ts";
+import { personName } from "../matching/fold-name.ts";
 import { ensureTwin, readPair, writePair, type PerformerPair } from "./performer-pair-store.ts";
 
 /** A ThePornDB Performer nothing paired is asked again after a week: StashDB may have added them. */
@@ -50,23 +51,6 @@ export interface ThePornDBPerformerFacts {
 /** A StashDB Performer as the rule reads one. */
 export type StashDbPerformerFacts = Pick<NamedPerformer, "id" | "name" | "disambiguation" | "aliases" | "birth_date" | "urls" | "deleted">;
 
-/** Letters Unicode does not split into a letter and an accent: `Łucja` is `lucja`, `Bjørk` is `bjork`. */
-const UNSPLIT: Record<string, string> = { ł: "l", ø: "o", æ: "ae", œ: "oe", ß: "ss", đ: "d", ð: "d", þ: "th", ı: "i", ħ: "h", ŧ: "t" };
-
-/**
- * A Performer's name as compared: case and accents aside (`UNSPLIT` too), an apostrophe or dot
- * inside a word dropped (`O'Neil` is `oneil`, `J.Lo` is `jlo`), other punctuation a word break,
- * words kept apart (`Sisi-Rose` is `sisi rose`; `Ann Abel` is not `Anna Bel`).
- */
-export const personName = (s: string | null | undefined) =>
-  (s ?? "")
-    .normalize("NFKD")
-    .replace(/\p{M}/gu, "")
-    .toLowerCase()
-    .replace(/[łøæœßđðþıħŧ]/g, (c) => UNSPLIT[c] ?? c)
-    .replace(/(?<=[\p{L}\p{N}])['’.](?=[\p{L}\p{N}])/gu, "")
-    .replace(/[^\p{L}\p{N}]+/gu, " ")
-    .trim();
 
 /** A whole date (`YYYY-MM-DD`); StashDB's year or month alone is null. */
 const wholeDay = (date: string | null | undefined) => (date && /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : null);

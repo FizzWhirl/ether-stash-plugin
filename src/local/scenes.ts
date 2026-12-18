@@ -21,31 +21,15 @@ import { KIND } from "../catalogue/kind.ts";
 import { isThePornDbId, localSceneId } from "../catalogue/scene-id.ts";
 import type { Host, KindItemInput, KindsService } from "../host.ts";
 import type { StashScene } from "../stashdb/client.ts";
-import { rememberNames as rememberThePornDBNames } from "../theporndb/keep.ts";
+import { rememberNames as rememberThePornDBNames } from "../theporndb/names.ts";
 import type { Filled } from "./auto-fill.ts";
 import { GUESS_LABEL, GUESSED_FIELD, LocalSceneDetailsStore, type Guess, type LocalSceneDetails } from "./details.ts";
 import { pictureStamp } from "./frames.ts";
 import { nameOf } from "./identify.ts";
+import { hiddenFromLists, LOCAL_SCENE_FIELD, withLocalFile } from "./file-marks.ts";
 import { localSceneIdOf, type LocalFileRecord } from "./store.ts";
 
-/** "yes" on a Scene with at least one Local file (Available, and the console's filter). */
-export const LOCAL_FILE_FIELD = "localFile";
-/** "yes" on a Local Scene: the Unmatched Group, and the console's filter. */
-export const LOCAL_SCENE_FIELD = "localScene";
-
-/** The item with its Local-file marks: Available, and "has a Local file". */
-export function withLocalFile(item: KindItemInput): KindItemInput {
-  return { ...item, fields: { ...(item.fields ?? {}), availability: "yes", [LOCAL_FILE_FIELD]: "yes" } };
-}
-
-/**
- * The item kept, with its id and Ether's state of it, but hidden from StashFlow's lists: not
- * Available, and `localFile` "no", which the adapter leaves out of every list while hiding is on
- * (`sceneQuery`'s `hideMissing`, `hidden.ts`).
- */
-export function hiddenFromLists(item: KindItemInput): KindItemInput {
-  return { ...item, fields: { ...(item.fields ?? {}), availability: "no", [LOCAL_FILE_FIELD]: "no" } };
-}
+export { hiddenFromLists, LOCAL_FILE_FIELD, LOCAL_SCENE_FIELD, withLocalFile } from "./file-marks.ts";
 
 /** A Local Scene whose only file is Missing (ticket 08): kept, with its id, history and details, but hidden (`hiddenFromLists`). */
 export function hiddenLocalSceneItem(file: LocalFileRecord, details?: LocalSceneDetails): KindItemInput {

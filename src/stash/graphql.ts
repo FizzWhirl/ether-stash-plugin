@@ -52,7 +52,7 @@ import { directVersion } from "./versions.ts";
 import { defaultRelease } from "../playback/resolve.ts";
 import { birthDates } from "./births.ts";
 import { favouriteHistoryChanged } from "../theporndb/favourites.ts";
-import { readApiKey } from "../catalogue/job.ts";
+import { readApiKey } from "../stashdb/key.ts";
 import { stashDbPerformerOf } from "../theporndb/performer-pair-store.ts";
 
 /** The Stash version StashFlow's contract was validated against (Phase 0). */

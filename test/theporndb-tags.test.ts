@@ -8,7 +8,7 @@ import { describe, it, mock } from "node:test";
 
 import { NO_FILTERS } from "../src/catalogue/filters.ts";
 import { sceneToItem } from "../src/catalogue/item.ts";
-import { API_KEY_SECRET } from "../src/catalogue/job.ts";
+import { API_KEY_SECRET } from "../src/stashdb/key.ts";
 import { KIND } from "../src/catalogue/kind.ts";
 import type { HostFetchRequest } from "../src/host.ts";
 import type { StashScene } from "../src/stashdb/client.ts";

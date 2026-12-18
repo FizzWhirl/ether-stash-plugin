@@ -8,7 +8,8 @@ import { logJobRun } from "../job-reply.ts";
 import { FIRST, QUEUE } from "../work/chooser.ts";
 import { fromJobStep, stopped, type Task } from "../work/task.ts";
 import { publishStatus, stashdbOn } from "./integration.ts";
-import { askForSync, buildWanted, catalogueStep, catalogueWanted, readApiKey, readState, syncDueAt } from "./job.ts";
+import { askForSync, buildWanted, catalogueStep, catalogueWanted, readState, syncDueAt } from "./job.ts";
+import { readApiKey } from "../stashdb/key.ts";
 
 /** How often a sync is meant to run (`SYNC_DUE_MS` makes it due a little sooner). */
 export const CATALOGUE_PERIOD_MS = 60 * 60_000;

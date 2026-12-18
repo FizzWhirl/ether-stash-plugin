@@ -9,7 +9,8 @@ import { describe, it } from "node:test";
 
 import { filterKey, readFilters } from "../src/catalogue/filters.ts";
 import { ITEM_SHAPE, sceneToItem } from "../src/catalogue/item.ts";
-import { API_KEY_SECRET, STATE_KEY } from "../src/catalogue/job.ts";
+import { STATE_KEY } from "../src/catalogue/job.ts";
+import { API_KEY_SECRET } from "../src/stashdb/key.ts";
 import { handle, jobLabel, KIND_KEY, withJobLabel } from "../src/plugin.ts";
 import { FakeStashDB, T0 } from "../src/testing/fake-stashdb.ts";
 import { backgroundJob, JOB_LABEL_MAX_BYTES, MemoryHost } from "../src/testing/memory-host.ts";

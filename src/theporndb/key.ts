@@ -10,9 +10,11 @@
 // Background work hears as well as what Test asks.
 
 import { duration } from "../catalogue/build-timing.ts";
+import { THEPORNDB_KEY_PLACE } from "../catalogue/integration.ts";
 import type { Host } from "../host.ts";
 import { noteKeyAnswer } from "../status/setup.ts";
 import { createThePornDB, ThePornDBError, type ThePornDB } from "./client.ts";
+import { thePornDBWaiting } from "./refusals.ts";
 
 /** The secret's name is the settings field's key (Ether derives it), and is declared. */
 export const THEPORNDB_KEY_SECRET = "theporndbApiKey";
@@ -30,8 +32,6 @@ export async function thePornDBOn(host: Host): Promise<boolean> {
 }
 /** The card's Test connection (`ContentIntegration.testRoute`: one segment after `setup/`). */
 export const THEPORNDB_TEST_ROUTE = `/ether/v1/setup/${THEPORNDB_INTEGRATION_KEY}`;
-/** Where the Owner saves and checks the token, as every sentence names it. */
-export const THEPORNDB_KEY_PLACE = "ThePornDB's card on Ether's Integrations page";
 
 /** The saved token, or null. */
 export async function readThePornDBKey(host: Host): Promise<string | null> {
@@ -54,6 +54,9 @@ export function thePornDBFor(host: Host, apiKey: string): ThePornDB {
   return createThePornDB({ fetch, kv: host.kv, apiKey });
 }
 
+/** Where the Owner saves and checks the token (`catalogue/integration.ts`, beside StashDB's). */
+export { THEPORNDB_KEY_PLACE };
+
 export type ThePornDBKeyAnswer = "accepted" | "rejected" | "not checked";
 
 /** ThePornDB asked whether it accepts the saved token (`/auth/user`); null when none is saved. */
@@ -65,9 +68,10 @@ export async function checkThePornDBKey(host: Host): Promise<{ answer: ThePornDB
     return { answer: "accepted", why: "" };
   } catch (caught) {
     if (caught instanceof ThePornDBError && caught.failure === "key_rejected") return { answer: "rejected", why: "" };
-    if (caught instanceof ThePornDBError && (caught.failure === "cooling_down" || caught.failure === "paced")) {
-      const what = caught.failure === "cooling_down" ? "ThePornDB refused too many requests" : "ThePornDB is busy with the add-on's other requests";
-      return { answer: "not checked", why: `${what}. The token was not checked; press Test again in ${duration(Math.max(1000, caught.retryInMs))}.` };
+    const waiting = thePornDBWaiting(caught);
+    if (waiting) {
+      const what = caught instanceof ThePornDBError && caught.failure === "cooling_down" ? "ThePornDB refused too many requests" : "ThePornDB is busy with the add-on's other requests";
+      return { answer: "not checked", why: `${what}. The token was not checked; press Test again in ${duration(Math.max(1000, waiting.retryInMs))}.` };
     }
     const message = (caught instanceof Error ? caught.message : String(caught)).replace(/\.+$/, "");
     return { answer: "not checked", why: `${message}. The token was not checked; press Test again in a few minutes.` };

@@ -55,6 +55,8 @@ export interface CatalogueSource {
   changesSince(since: string, page: number, perPage: number, scope?: SceneScope): Promise<ScenePage>;
   /** Studios a Local file name's words may name: by name, alias, parent's name or web address. */
   studiosByWord?(text: string): Promise<WordStudio[]>;
+  /** Studios that may be the one another source names `name` at `url` (StashDB's `studiosLike`): ThePornDB's Studios paired. */
+  studiosLike?(name: string, url?: string | null): Promise<WordStudio[]>;
   /** Performers whose name or an alias holds `name`, with their birthday and web addresses: who a ThePornDB Performer may be. */
   performersByName?(name: string): Promise<NamedPerformer[]>;
   /** Performers by id, in order, saying whether deleted or merged (null: unknown): whom a ThePornDB Performer's StashDB link names, and a pairing's upkeep. */

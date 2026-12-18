@@ -10,7 +10,7 @@ import { describe, it, mock } from "node:test";
 
 import { NO_FILTERS } from "../src/catalogue/filters.ts";
 import { sceneToItem } from "../src/catalogue/item.ts";
-import { API_KEY_SECRET } from "../src/catalogue/job.ts";
+import { API_KEY_SECRET } from "../src/stashdb/key.ts";
 import { KIND } from "../src/catalogue/kind.ts";
 import type { HostFetchRequest } from "../src/host.ts";
 import { handle } from "../src/plugin.ts";
@@ -24,7 +24,8 @@ import { FakeThePornDB, tpdbScene, tpdbUuid } from "../src/testing/fake-thepornd
 import { httpOf, MemoryHost } from "../src/testing/memory-host.ts";
 import { runBackgroundWork, stashGraphQL, withClock } from "../src/testing/theporndb-install.ts";
 import type { TpdbPerformer, TpdbScene, TpdbSite } from "../src/theporndb/client.ts";
-import { sameStudioAcrossSources, stashDbHolds, stashDbSceneMatches } from "../src/theporndb/gap-fill.ts";
+import { stashDbHolds, stashDbSceneMatches } from "../src/theporndb/gap-fill.ts";
+import { sameStudioAcrossSources } from "../src/theporndb/studio-pairs.ts";
 import { THEPORNDB_KEY_SECRET } from "../src/theporndb/key.ts";
 import { thePornDBStep } from "../src/theporndb/on-demand.ts";
 import { sceneFromThePornDB } from "../src/theporndb/source.ts";
@@ -391,5 +392,53 @@ describe("several StashDB Studios of one name, and a ThePornDB Studio with no ad
     const girls = site(801, "Girls", null);
     const held = await stashDbHolds(new MemoryHost(), [sceneFromThePornDB({ ...booty, site: girls })], T0, stashdbSource(db));
     assert.deepEqual([...held.scenes], [`tpdb-${booty.id}`]);
+  });
+});
+
+describe("StashDB's Studio search, and a ThePornDB Studio paired through it (stash-box's queryStudios)", () => {
+  const studio = (id: string, name: string, parent: { id: string; name: string } | null = null) => ({ id, name, parent });
+  const TEAM = "7a0c2b1e-0000-4000-8000-000000000001";
+  const SUB = "7a0c2b1e-0000-4000-8000-000000000002";
+
+  it("the fake answers as StashDB: `name` a substring of the name alone, `names` of the name, aliases and parent's name, `%` and `_` wildcards", async () => {
+    const db = new FakeStashDB();
+    db.scenes = [{ ...stashScene(1, "A", "2026-12-01"), studio: studio(TEAM, "TeamSkeet") }, { ...stashScene(2, "B", "2026-12-01"), studio: studio(SUB, "Exxxtra Small", studio(TEAM, "TeamSkeet")) }];
+    db.details.studio = (s) => (s.id === SUB ? { aliases: ["XS Team"] } : {});
+    const names = (list: { name: string }[]) => list.map((s) => s.name).sort();
+    assert.deepEqual(names(db.studiosNameHolds("team skeet")), [], "punctuation and spaces count");
+    assert.deepEqual(names(db.studiosNameHolds("team%skeet")), ["TeamSkeet"]);
+    assert.deepEqual(names(db.studiosNameHolds("xs team")), [], "the name alone");
+    assert.deepEqual(names(db.studiosNamesHold("xs team")), ["Exxxtra Small"], "an alias");
+    assert.deepEqual(names(db.studiosNamesHold("teamskeet")), ["Exxxtra Small", "TeamSkeet"], "a parent's name");
+    assert.deepEqual(names((await db.studios({ page: 1, per_page: 25, sort: "NAME", direction: "ASC", names: "xs team" })).studios), ["Exxxtra Small"]);
+  });
+
+  /** ThePornDB's `tpdbName` at `tpdbUrl` and StashDB's Only BBC renamed `stashName` (with `aliases`), its address `stashUrl`. */
+  async function pairedAs(tpdbName: string, tpdbUrl: string | null, stashName: string, aliases: string[], stashUrl: string | null) {
+    const db = new FakeStashDB();
+    const renamed = { ...stashStudio, name: stashName };
+    db.scenes = [{ ...stashScene(1, "Behind The Booty", "2026-12-10"), studio: renamed }];
+    db.details.studio = (s) => (s.id === BBC ? { aliases, urls: stashUrl ? [{ url: stashUrl }] : [] } : {});
+    const held = await stashDbHolds(new MemoryHost(), [sceneFromThePornDB({ ...booty, site: site(30247, tpdbName, tpdbUrl) })], T0, stashdbSource(db));
+    return { held: [...held.scenes], asked: db.studiosLikeAsked };
+  }
+
+  it("pairs a Studio StashDB spells without the space or with other punctuation", async () => {
+    assert.deepEqual((await pairedAs("Only BBC", "https://onlybbc.com", "OnlyBBC", [], "https://www.onlybbc.com/")).held, [`tpdb-${booty.id}`]);
+    assert.deepEqual((await pairedAs("OnlyBBC", "https://onlybbc.com", "Only-BBC", [], "https://onlybbc.com/")).held, [`tpdb-${booty.id}`]);
+  });
+
+  it("pairs a Studio by a StashDB alias", async () => {
+    assert.deepEqual((await pairedAs("Only Big BBC", "https://onlybbc.com", "OBBC Studio", ["Only Big BBC"], "https://onlybbc.com/")).held, [`tpdb-${booty.id}`]);
+  });
+
+  it("pairs a Studio found only by its address, when its name is an alias StashDB writes otherwise", async () => {
+    assert.deepEqual((await pairedAs("O.B.B.C.", "https://onlybbc.com", "OBBC Studio", ["OBBC"], "https://www.onlybbc.com/")).held, [`tpdb-${booty.id}`]);
+  });
+
+  it("still refuses a Studio of the same name at another address, and asks StashDB once a week", async () => {
+    const w = await pairedAs("Only BBC", "https://onlybbc.net", "OnlyBBC", [], "https://www.onlybbc.com/");
+    assert.deepEqual(w.held, []);
+    assert.deepEqual(w.asked, ["Only BBC"]);
   });
 });

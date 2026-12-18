@@ -4,7 +4,7 @@
 // these from StashDB (`directory.ts`).
 
 import type { Host } from "../host.ts";
-import { thePornDBNames } from "../theporndb/keep.ts";
+import { thePornDBNames } from "../theporndb/names.ts";
 import { askThePornDB } from "../theporndb/on-demand.ts";
 
 /**

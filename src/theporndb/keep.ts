@@ -21,10 +21,9 @@ import { SCENE_TYPE_FIELD, sceneToItem } from "../catalogue/item.ts";
 import { KIND } from "../catalogue/kind.ts";
 import { keepScene, readFilters } from "../catalogue/filters.ts";
 import { noteScenePerformers } from "../catalogue/performer-presence.ts";
-import { THEPORNDB_PREFIX } from "../catalogue/scene-id.ts";
 import { isUpcoming, readShowUpcoming, todayOf } from "../catalogue/upcoming.ts";
 import type { Host, KindItemInput } from "../host.ts";
-import { withLocalFile } from "../local/scenes.ts";
+import { withLocalFile } from "../local/file-marks.ts";
 import { LocalFileStore } from "../local/store.ts";
 import { ReleaseStore } from "../playback/store.ts";
 import type { StashScene } from "../stashdb/client.ts";
@@ -32,6 +31,7 @@ import { readJSON } from "../storage.ts";
 import { keptKind, LIST_OF_TYPE, listsKept, type ThePornDBList } from "./jav-movies.ts";
 import { stashDbBeside, stashDbHolds } from "./gap-fill.ts";
 import { mergedInto } from "./merged.ts";
+import { rememberNames } from "./names.ts";
 import { stashDbPerformersOf, withStashDbPerformers } from "./performer-pairs.ts";
 import { withStashDbTags } from "./tags.ts";
 
@@ -131,77 +131,6 @@ export async function creatorSiteLeftOut(host: Host, scenes: StashScene[]): Prom
   const platforms = await learnPlatforms(host, scenes);
   if (await readCreatorSites(host)) return () => false;
   return (s) => isCreatorSite(s.studio, platforms);
-}
-
-export type NameKind = "studio" | "performer" | "tag";
-
-/** ThePornDB names grouped by the UUID's first two hex digits, one key a group (`theporndb/names/studio/3e`). */
-const namesKey = (kind: NameKind, id: string) => `theporndb/names/${kind}/${id.slice(THEPORNDB_PREFIX.length, THEPORNDB_PREFIX.length + 2).toLowerCase()}`;
-
-async function readGroup(host: Host, key: string): Promise<Record<string, string>> {
-  return (await readJSON<Record<string, string>>(host.kv, key, (v) => typeof v === "object" && !Array.isArray(v))) ?? {};
-}
-
-/** The names of these ThePornDB ids that kept Scenes named, in order; an unknown id is left out. */
-export async function thePornDBNames(host: Host, kind: NameKind, ids: string[]): Promise<Map<string, string>> {
-  const out = new Map<string, string>();
-  const groups = new Map<string, Record<string, string>>();
-  for (const id of ids) {
-    const key = namesKey(kind, id);
-    if (!groups.has(key)) groups.set(key, await readGroup(host, key));
-    const name = groups.get(key)![id.toLowerCase()];
-    if (name) out.set(id, name);
-  }
-  return out;
-}
-
-/**
- * The ThePornDB names kept so far that hold `text` (any case), at most `max`: What to import's
- * pickers offer them when ThePornDB cannot be asked (`catalogue/scope-options.ts`). Reads every
- * group of the kind, at most 256 small keys.
- */
-export async function keptThePornDBNamesHolding(host: Host, kind: NameKind, text: string, max: number): Promise<string[]> {
-  const q = text.trim().toLowerCase();
-  const out = new Set<string>();
-  if (!q) return [];
-  let keys: string[];
-  try {
-    keys = await host.kv.list(`theporndb/names/${kind}/`);
-  } catch {
-    return [];
-  }
-  for (const key of keys.sort()) {
-    for (const name of Object.values(await readGroup(host, key))) if (name.toLowerCase().includes(q)) out.add(name);
-    if (out.size >= max) break;
-  }
-  return [...out].slice(0, max);
-}
-
-/** Remember the ThePornDB Studio, Performer and Tag names these Scenes give (StashDB ids are skipped). */
-export async function rememberNames(host: Host, scenes: StashScene[]): Promise<void> {
-  const named: [NameKind, string, string][] = [];
-  for (const s of scenes) {
-    if (s.studio) named.push(["studio", s.studio.id, s.studio.name]);
-    if (s.studio?.parent) named.push(["studio", s.studio.parent.id, s.studio.parent.name]);
-    for (const { performer } of s.performers) named.push(["performer", performer.id, performer.name]);
-    for (const t of s.tags) named.push(["tag", t.id, t.name]);
-  }
-  const changed = new Map<string, Record<string, string>>();
-  for (const [kind, id, name] of named) {
-    if (!id.toLowerCase().startsWith(THEPORNDB_PREFIX)) continue;
-    const key = namesKey(kind, id);
-    const group = changed.get(key) ?? (await readGroup(host, key));
-    if (group[id.toLowerCase()] === name) continue;
-    group[id.toLowerCase()] = name;
-    changed.set(key, group);
-  }
-  for (const [key, group] of changed) {
-    try {
-      await host.kv.put(key, JSON.stringify(group));
-    } catch {
-      // Storage full or busy: the names come again with the next keep.
-    }
-  }
 }
 
 /**

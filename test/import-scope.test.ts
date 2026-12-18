@@ -6,7 +6,8 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import { filterKey, filtersOfKey, inScope, keepsAllOf, readFilters, scopeNamesNote, type CatalogueFilters } from "../src/catalogue/filters.ts";
-import { API_KEY_SECRET, catalogueStep, scopeFor } from "../src/catalogue/job.ts";
+import { catalogueStep, scopeFor } from "../src/catalogue/job.ts";
+import { API_KEY_SECRET } from "../src/stashdb/key.ts";
 import { KIND } from "../src/catalogue/kind.ts";
 import { scopeInput, type StashScene } from "../src/stashdb/client.ts";
 import { FakeStashDB, iso, T0 } from "../src/testing/fake-stashdb.ts";
@@ -166,7 +167,8 @@ describe("the Tag and Studio pickers in settings (ether#771)", () => {
     const tags = await scopeOptions(host, "excludeTags", "virt", db);
     assert.deepEqual(tags?.map((o) => o.value), ["Virtual Reality"]);
     const studios = await scopeOptions(host, "excludeStudios", "network", db);
-    assert.deepEqual(studios?.map((o) => [o.value, o.hint]), [["Big Network", "StashDB · Its sub-studios are left out too"]]);
+    // StashDB's `names` search reads the parent's name too, so the sub-studio comes with it.
+    assert.deepEqual(studios?.map((o) => [o.value, o.hint]), [["Big Network", "StashDB · Its sub-studios are left out too"], ["Sub Studio", "StashDB · Part of Big Network"]]);
     const sub = await scopeOptions(host, "excludeStudios", "sub", db);
     assert.deepEqual(sub?.map((o) => o.hint), ["StashDB · Part of Big Network"]);
   });
