@@ -4,12 +4,17 @@
 // listing ids only, 100 a page; and Cloudflare's 429, with no Retry-After, once more than 25
 // requests arrive within a minute. Shared by the tests; the shapes follow the recorded answers.
 //
-// The Scene list's filters the ThePornDB adapter sends (`site_id` with `site_operation`,
-// `performer_id`, `orderBy=oldest_created`) are answered as the adapter expects them; they are not
-// yet measured against ThePornDB itself (`theporndb/source.ts`, `TPDB_QUERY`).
+// The Scene list's filters (`site_id` with `site_operation`, `performer_id`, `orderBy`) are
+// answered as ThePornDB answered them on 2026-12-18: an `orderBy` or `site_operation` outside its
+// enums is a 422, a plain `site_id` is that site alone, `Site/Parent/Network` adds the sites under
+// it, and `former_created` is oldest created first (`theporndb/source.ts`, `TPDB_QUERY`).
 
 import type { HostFetchRequest, HostFetchResponse } from "../host.ts";
 import type { TpdbPerformer, TpdbScene, TpdbSite, TpdbTag } from "../theporndb/client.ts";
+
+/** ThePornDB's `SearchOrderEnum` and `SearchSiteOperationEnum` (OpenAPI v3.25.19). */
+const ORDERS = new Set(["duration_asc", "duration_desc", "former_created", "former_released", "former_updated", "most_relevant", "recently_created", "recently_released", "recently_updated"]);
+const SITE_OPERATIONS = new Set(["Network", "Parent", "Site", "Site/Network", "Site/Parent", "Site/Parent/Network"]);
 
 /** A Scene id the fake makes from a number: a UUID, as ThePornDB's are. */
 export const tpdbUuid = (n: number, kind = 0): string => `00000000-0000-4000-8${kind.toString(16).padStart(3, "0")}-${n.toString(16).padStart(12, "0")}`;
@@ -102,8 +107,12 @@ export class FakeThePornDB {
       const words = q.get("q")?.toLowerCase();
       const date = q.get("date");
       const site = q.get("site_id");
-      // "Site" alone, or "Site + Network": the site and the sites under it.
-      const withChildren = q.get("site_operation") === "Site + Network";
+      const order = q.get("orderBy");
+      if (order !== null && !ORDERS.has(order)) return answer(422, { message: "The selected order by is invalid.", errors: { orderBy: ["The selected order by is invalid."] } });
+      const operation = q.get("site_operation");
+      if (operation !== null && !SITE_OPERATIONS.has(operation)) return answer(422, { message: "The selected site operation is invalid.", errors: { site_operation: ["The selected site operation is invalid."] } });
+      // A plain site_id (or "Site") is that site alone; "Site/Parent/Network" adds the sites under it.
+      const withChildren = operation === "Site/Parent/Network";
       const performer = q.get("performer_id");
       const all = this.list(list[1]!).filter((x) => {
         if (date && "date" in x && x.date !== date) return false;
@@ -117,7 +126,7 @@ export class FakeThePornDB {
         const names = "title" in x ? [x.title] : [(x as { name: string }).name, ...((x as { aliases?: string[] }).aliases ?? [])];
         return !words || names.some((n) => n.toLowerCase().includes(words));
       });
-      if (q.get("orderBy") === "oldest_created") all.sort((a, b) => Date.parse((a as TpdbScene).created) - Date.parse((b as TpdbScene).created));
+      if (order === "former_created") all.sort((a, b) => Date.parse((a as TpdbScene).created) - Date.parse((b as TpdbScene).created));
       return answer(200, paged(all, Number(q.get("page") ?? 1), perPage));
     }
     return answer(404, { message: "Not found" });
