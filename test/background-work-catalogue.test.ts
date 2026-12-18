@@ -155,7 +155,7 @@ describe("the catalogue button", () => {
     const w = await world();
     const pressed = await post(w, "/ether/action/catalogue");
     assert.equal(backgroundJob(pressed), null, "no job runs a build through playback");
-    assert.deepEqual(pressed.toast, { text: "StashDB sync starts within a few minutes", kind: "info" });
+    assert.deepEqual(pressed.toast, { text: "The StashDB build starts within a few minutes", kind: "info" });
     assert.equal((await post(w, WORK_SCHEDULE)).job, WORK_JOB);
     await runJob(w);
     assert.match(w.lines[0]!.line, /^StashDB sync: /, "the first build before upkeep: nothing else works without it");

@@ -145,7 +145,7 @@ describe("the set-up checklist", () => {
   describe("2. Choose what to import, 3. Build the Catalogue", () => {
     it("step 2 is done when the build is asked for; step 3 then says it takes hours", async () => {
       const h = withKey();
-      assert.deepEqual((await build(h)).body, { toast: { text: "StashDB sync starts within a few minutes", kind: "info" }, refresh: true });
+      assert.deepEqual((await build(h)).body, { toast: { text: "The StashDB build starts within a few minutes", kind: "info" }, refresh: true });
       const body = await page(h);
       assert.deepEqual(done(body), [true, true, false, false, false, false]);
       assert.equal(step(body, 3).value, "The build starts within a few minutes. A full build takes hours and carries on while this page is closed. Press Build the Catalogue if it has stopped.");

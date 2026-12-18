@@ -130,7 +130,7 @@ describe("3. Build the Catalogue", () => {
   });
 
   it("waits once the build is asked for, until it is running", async () => {
-    assert.deepEqual(await call(withRecord({ buildStarted: 1 }), "/ether/v1/setup/build"), { ok: false, detail: "The build starts within a few minutes. This step finishes when it is running." });
+    assert.deepEqual(await call(withRecord({ buildStarted: 1 }), "/ether/v1/setup/build"), { ok: false, detail: "The StashDB build starts within a few minutes." });
   });
 
   it("passes once the build is running, with how far it has got", async () => {
@@ -141,6 +141,16 @@ describe("3. Build the Catalogue", () => {
 
   it("passes once the build has finished", async () => {
     assert.deepEqual(await call(withRecord({ buildStarted: 1, buildFinished: 2 }), "/ether/v1/setup/build"), { ok: true, detail: "The Catalogue is built. It syncs every hour from now on." });
+  });
+
+  it("says once that the first build starts: the action and the waiting test answer the same sentence, which Ether shows once", async () => {
+    const h = new MemoryHost();
+    h.secrets.set("stashdbApiKey", "key");
+    (h as unknown as { http: unknown }).http = stashdb(true);
+    const action = await call(h, "/ether/action/setup-build", {});
+    assert.deepEqual(action, { ok: true, detail: "The StashDB build starts within a few minutes." });
+    assert.deepEqual(await call(h, "/ether/v1/setup/build"), { ok: false, detail: action.detail }, "waiting for it to run");
+    assert.ok(!steps.find((s) => s.key === "build")!.body.includes(action.detail), "the step's body does not say it too");
   });
 
   it("the button needs a key first, naming both sources, in a sentence the wizard shows as an error", async () => {

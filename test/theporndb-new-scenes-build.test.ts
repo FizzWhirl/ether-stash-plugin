@@ -1,0 +1,176 @@
+// Build the Catalogue on a ThePornDB-only install (#45, decided rolling by the Owner 2026-12-19):
+// Days of new ThePornDB Scenes, left empty, is 7 with ThePornDB alone and 0 with StashDB; the press
+// walks that week at once, the newest day first, each page kept as it arrives, and each new day is
+// added as it ends. A StashDB key added stops it. Driven through `handle`, ThePornDB's fake answering
+// over the host's HTTP, the clock mocked.
+
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { describe, it, mock } from "node:test";
+
+import { handle } from "../src/plugin.ts";
+import { STATUS_PAGE, type StatusPage } from "../src/status/page.ts";
+import { FakeThePornDB, tpdbScene, tpdbUuid } from "../src/testing/fake-theporndb.ts";
+import { backgroundJob } from "../src/testing/memory-host.ts";
+import { runBackgroundWork, thePornDBInstall, withClock } from "../src/testing/theporndb-install.ts";
+import type { TpdbScene, TpdbSite } from "../src/theporndb/client.ts";
+import { RUN_NOW_JOB } from "../src/work/routes.ts";
+
+const manifest = JSON.parse(await readFile(new URL("../manifest.json", import.meta.url), "utf8"));
+const BUILD_BODY = (manifest.ether.contributes.setup.steps as { key: string; body: string }[]).find((s) => s.key === "build")!.body;
+
+const T0 = Date.parse("2026-12-18T10:00:00Z");
+const DAY = 86_400_000;
+const dayOf = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+
+const site = (n: number, name: string, network?: TpdbSite): TpdbSite => ({
+  uuid: tpdbUuid(n, 1), id: n, parent_id: network?.id ?? null, network_id: network?.id ?? null, name, url: null,
+  ...(network ? { network, parent: network } : {}),
+});
+const network = site(10, "Blue Network");
+const harbour = site(11, "Harbour Studio", network);
+const meadow = site(12, "Meadow Films");
+const clips = site(20, "ClipHub");
+const creatorA = site(21, "ClipHub: anna", clips);
+const creatorB = site(22, "ClipHub: bella", clips);
+
+let next = 1;
+function scene(on: TpdbSite, daysAgo: number): TpdbScene {
+  const n = next++;
+  return { ...tpdbScene(n, dayOf(T0 - daysAgo * DAY), T0 - 30 * DAY), created: new Date(T0 - 30 * DAY).toISOString(), site: on };
+}
+
+/** Meadow's one Scene a day for 12 days, today's included; Harbour's 30 a day on the last two days (two pages each); two creators' one a day. */
+function world(settings: Record<string, unknown> = {}) {
+  const tpdb = new FakeThePornDB(() => Date.now());
+  const meadows = Array.from({ length: 12 }, (_, i) => scene(meadow, i));
+  const harbours = [0, 1].flatMap((d) => Array.from({ length: 30 }, () => scene(harbour, d)));
+  const creators = Array.from({ length: 12 }, (_, i) => [scene(creatorA, i), scene(creatorB, i)]).flat();
+  tpdb.scenes = [...meadows, ...harbours, ...creators];
+  tpdb.sites = [network, harbour, meadow, clips, creatorA, creatorB];
+  const w = thePornDBInstall(tpdb);
+  let saved: Record<string, unknown> = { hintProviders: false, ...settings };
+  (w.h as unknown as { settings: unknown }).settings = { get: () => saved };
+  return { w, meadows, harbours, creators };
+}
+
+type Install = ReturnType<typeof thePornDBInstall>;
+const keptIds = (w: Install) => new Set(w.kept().map((i) => i.id));
+const idOf = (s: TpdbScene) => `tpdb-${s.id}`;
+const post = async (w: Install, path: string, body: unknown = {}) => (await handle({ method: "POST", path, body: JSON.stringify(body) }, w.h)).body as unknown as Record<string, unknown>;
+const build = (w: Install) => post(w, "/ether/action/catalogue") as Promise<{ toast: { text: string; kind: string }; job?: string }>;
+const wizardBuild = (w: Install) => post(w, "/ether/action/setup-build") as Promise<{ ok: boolean; detail: string; job?: string }>;
+const wizardTest = (w: Install) => post(w, "/ether/v1/setup/build", { step: "build", fields: {} }) as Promise<{ ok: boolean; detail: string }>;
+const scenesAsked = (w: Install, from = 0) =>
+  w.tpdb.received.slice(from).map((r) => new URL(r.url)).filter((u) => u.pathname === "/scenes" && u.searchParams.has("date")).map((u) => u.searchParams.get("date"));
+type Row = { key: string; label: string; value: string; tone: string };
+const statusPage = async (w: Install) => (await handle({ method: "GET", path: STATUS_PAGE }, w.h)).body as unknown as StatusPage;
+
+const lastWeek = Array.from({ length: 7 }, (_, i) => dayOf(T0 - (i + 1) * DAY));
+const inWeek = (s: TpdbScene) => lastWeek.includes(s.date!);
+
+describe("Build the Catalogue on a ThePornDB-only install", () => {
+  it("imports every Scene of the last 7 days, newest day first, but creator sites'", withClock(T0, async () => {
+    const { w, meadows, harbours, creators } = world();
+    await build(w);
+    await runBackgroundWork(w);
+    const kept = keptIds(w);
+    const want = [...meadows, ...harbours].filter(inWeek).map(idOf).sort();
+    assert.equal(want.length, 37);
+    assert.deepEqual([...kept].sort(), want);
+    assert.ok(!creators.some((s) => kept.has(idOf(s))), "creator sites left out");
+    assert.deepEqual([...new Set(scenesAsked(w))], lastWeek, "yesterday first, then each day back");
+    assert.equal(w.tpdb.tooMany, 0);
+  }));
+
+  it("keeps the first Scenes within a minute of the press", withClock(T0, async () => {
+    const { w } = world();
+    const pressed = await build(w);
+    assert.equal(backgroundJob(pressed as never)?.path, RUN_NOW_JOB, "the press starts Run now's job at once");
+    let continuation: unknown;
+    while (keptIds(w).size === 0 && Date.now() - T0 < 60_000) {
+      const reply = await post(w, RUN_NOW_JOB, continuation === undefined ? {} : { continuation });
+      continuation = reply.continuation;
+      mock.timers.setTime(Date.now() + Math.max(100, Number(reply.continueInMs ?? 0)));
+    }
+    assert.ok(keptIds(w).size > 0, "Scenes kept within a minute");
+  }));
+
+  it("adds each new day as it ends, and asks no day twice", withClock(T0, async () => {
+    const { w, meadows } = world();
+    await build(w);
+    await runBackgroundWork(w);
+    const asked = w.tpdb.received.length;
+    mock.timers.setTime(T0 + DAY);
+    await runBackgroundWork(w);
+    assert.deepEqual([...new Set(scenesAsked(w, asked))], [dayOf(T0)], "only the day that ended");
+    assert.ok(keptIds(w).has(idOf(meadows[0]!)));
+  }));
+
+  it("stops at the Owner's 0, and the press says so", withClock(T0, async () => {
+    const { w } = world({ newReleaseDays: 0 });
+    const pressed = await build(w);
+    assert.match(pressed.toast.text, /^Days of new ThePornDB Scenes is 0/);
+    await runBackgroundWork(w);
+    assert.deepEqual(scenesAsked(w), []);
+  }));
+
+  it("shows its progress on the Status page, and the checklist's steps 2 and 3 follow it", withClock(T0, async () => {
+    const { w } = world();
+    let page = await statusPage(w);
+    let setup = page.data.setup as Row[];
+    assert.match(setup[1]!.value, /Then press Build the Catalogue\.$/, "step 2 is next: it says to press Build");
+    assert.match(setup[2]!.value, /^Not done yet/);
+    assert.match(JSON.stringify(page.spec), /"action":"catalogue"/, "the checklist carries Build the Catalogue");
+    await build(w);
+    await runBackgroundWork(w, 2);
+    page = await statusPage(w);
+    setup = page.data.setup as Row[];
+    assert.deepEqual(setup.slice(1, 3).map((r) => r.value), ["Done", "Done"], "done once the first Scene is kept");
+    assert.doesNotMatch(JSON.stringify(page.spec), /"action":"catalogue"/, "no second press offered");
+    const row = (page.data.catalogue as Row[]).find((r) => r.key === "new-scenes");
+    assert.match(row!.value, /^\d of 7 days, [\d,]+ Scenes kept$/);
+    await runBackgroundWork(w);
+    const after = ((await statusPage(w)).data.catalogue as Row[]).find((r) => r.key === "new-scenes");
+    assert.equal(after!.value, "7 of 7 days, 37 Scenes kept");
+  }));
+
+  it("the wizard's build step passes once pressed, saying each thing once", withClock(T0, async () => {
+    const { w } = world();
+    assert.equal((await wizardTest(w)).ok, false, "not before the press");
+    const action = await wizardBuild(w);
+    assert.equal(action.ok, true);
+    assert.equal(action.job, RUN_NOW_JOB);
+    const test = await wizardTest(w);
+    assert.equal(test.ok, true);
+    assert.match(test.detail, /^New ThePornDB Scenes: 0 of 7 days, 0 Scenes kept\.$/);
+    // Ether shows the step's body, the action's detail, then the test's when it differs: none repeats another.
+    const sentences = (s: string) => s.split(/(?<=\.) /);
+    const shared = sentences(action.detail).filter((s) => sentences(test.detail).includes(s) || sentences(BUILD_BODY).includes(s));
+    assert.deepEqual(shared, [], `${action.detail} | ${test.detail}`);
+  }));
+});
+
+describe("Build the Catalogue and StashDB", () => {
+  it("imports no new ThePornDB Scenes on an install with a StashDB key, unless the Owner sets the days", withClock(T0, async () => {
+    const { w } = world();
+    w.h.secrets.set("stashdbApiKey", "key");
+    await wizardBuild(w);
+    await build(w);
+    await runBackgroundWork(w, 50);
+    assert.deepEqual(scenesAsked(w), []);
+  }));
+
+  it("stops when StashDB's key is added, keeping what it kept", withClock(T0, async () => {
+    const { w } = world();
+    await build(w);
+    await runBackgroundWork(w, 3);
+    const before = keptIds(w);
+    assert.ok(before.size > 0);
+    w.h.secrets.set("stashdbApiKey", "key");
+    const asked = w.tpdb.received.length;
+    await runBackgroundWork(w, 50);
+    assert.deepEqual(scenesAsked(w, asked), [], "no more days asked");
+    assert.ok([...before].every((id) => keptIds(w).has(id)), "what it kept stays");
+  }));
+});

@@ -7,6 +7,14 @@ Ether it needs when that changes.
 
 ## [Unreleased]
 
+- **A ThePornDB-only install has Scenes at once:** Days of new ThePornDB Scenes, left empty, is now 7
+  with ThePornDB alone (still 0 with StashDB), and Build the Catalogue imports that week straight
+  away, the newest day first, so the first Scenes are browsable within a minute; each new day is
+  added as it ends. Set it to 0 to stop. The Status page shows how far it is (days done, Scenes
+  kept), and set-up's Choose what to import and Build the Catalogue follow it, where they waited for
+  the first Studio. A StashDB key added stops it; what it kept stays.
+- **Build the Catalogue says it once:** the first build's answer is "The StashDB build starts
+  within a few minutes", and the set-up wizard no longer repeats it.
 - **Background work lists only what can run:** a StashDB-only install no longer lists ThePornDB's
   tasks as "Not run yet", nor a ThePornDB-only one StashDB's sync and Performers update. A task
   that has run keeps its row.
@@ -60,11 +68,10 @@ Ether it needs when that changes.
   Scenes Matched within 30 days has its whole history imported in Background work ("Whole histories
   from ThePornDB"). The Status page lists the Studios imported automatically. Creator sites are left out
   unless you switch on **ThePornDB's creator sites** under What to import.
-- **Widening a ThePornDB-only install:** two settings under What to import, empty and off by
-  default. **ThePornDB Studios to always import** (search ThePornDB's Studios by name) brings each
+- **Widening a ThePornDB-only install:** two settings under What to import. **ThePornDB Studios to always import** (search ThePornDB's Studios by name) brings each
   one's whole history in; **Days of new ThePornDB Scenes** imports every Scene ThePornDB dates
   on each of the last that many days (up to yesterday), creator sites aside unless kept, rolling
-  forward each day (Background work's "New Scenes from ThePornDB"). Taking a Studio off the list,
+  forward each day (Background work's "New Scenes from ThePornDB"; 7 unless set, see above). Taking a Studio off the list,
   or lowering the days, keeps what came.
 - **Set up with either Catalogue source:** the setup drawer's and Status page's first step is now
   **Connect a Catalogue source**: a StashDB API key, a ThePornDB API token, or both, each checked

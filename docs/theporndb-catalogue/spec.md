@@ -157,6 +157,28 @@ Scene. A key removed leaves its Scenes in place, no longer synced.
   ThePornDB" (`theporndb-new-releases`; "New releases from ThePornDB" until #19, level 3), only while ThePornDB is the one source. The
   picker asks ThePornDB at once with the client's `getNow`, which takes the pool's next turn
   (the turns after it wait a gap more, at most four gaps ahead; a cooldown still holds).
+  As built (#45; the issue asked for a one-off quick start of the last 7 days, today included, and
+  the Owner decided on 2026-12-19 to make it the rolling window instead): `newReleaseDays` left
+  empty is 7 on a ThePornDB-only install (no StashDB key, none of its Scenes held: `thePornDBAlone`)
+  and 0 with StashDB; the schema declares no default, since Ether stores declared defaults with the
+  settings and an empty field could not be told from 0; an Owner's 0 stops it, and a StashDB key
+  added turns the empty field to 0, so the walk stops and what it kept stays. **Build the
+  Catalogue** on a ThePornDB-only install (`newScenesAction`, `catalogue/sync-now.ts`; the Status
+  page's button and the wizard's `setup-build`) is Run now on "New Scenes from ThePornDB": one slice
+  at once, the first page within seconds, Background work after it. Today is not read (the window
+  walks a day once it is over, so the first week is the 7 days up to yesterday). No new task: the
+  window's walk (`walkDayPage`, `resumeAt`, its total kept in `theporndb/window`). Set-up: the press
+  notes `newScenesAsked` (step 2), the first Scene kept `newScenesKept` (step 3; either also by a
+  Studio imported), the checklist's next step is no longer held back, and the Build button shows
+  until one of them; the Status page's Catalogue panel has "Days of new ThePornDB Scenes", "3 of 7
+  days, 1,234 Scenes kept". The wizard: the body says what it imports, the action what comes after,
+  the test the progress; StashDB's first build answers "The StashDB build starts within a few
+  minutes" from both the action and the waiting test, which Ether shows once (`SetupWizard.tsx`
+  hides a test detail equal to the action's). **Creator sites in the request:** no way found.
+  ThePornDB's `site_operation` only includes (Network, Parent, Site and their joins, OpenAPI
+  v3.25.19 as measured 2026-12-18), with no negation or exclude parameter, and the OpenAPI pages
+  saved from here are Cloudflare challenges; so creator sites are still left out after the fetch,
+  and a day stays about 155 requests.
 - **Creator sites** are told apart structurally: a site whose parent or network is a clip platform,
   that is a network whose sites are named `<Network>: <creator>`. No list of platforms.
   As built (#9): `isCreatorSite` (`theporndb/keep.ts`) reads the site's parent and network (a
@@ -388,7 +410,7 @@ Scene. A key removed leaves its Scenes in place, no longer synced.
   "Waits for a StashDB API key", as before.
 - **Settings** (`settings.schema.json`): secret `theporndbApiKey` beside `stashdbApiKey`. One "What
   to import" group for both sources, adding: creator sites, JAV, movies, Studios to always import,
-  days of new releases (0 = off). Exclude Tags and Studios search both sources, each option naming
+  days of new releases (0 = off; empty, 7 with ThePornDB alone, as built in #45). Exclude Tags and Studios search both sources, each option naming
   its source. The Set up checklist (`src/status/setup.ts`) accepts either key.
   As built (#18): step 1 is "Connect a Catalogue source" (the wizard step keeps its key `stashdb`,
   since Ether stores a step's result by key; its test is `/ether/v1/setup/catalogue`, asking each
