@@ -1,8 +1,9 @@
-// Each Viewer's plays and ratings in Ether's own stores (`kinds.state`, `played`, `rate`), as Ether
+// Each Viewer's plays, ratings, favourites and playlists in Ether's own stores (`kinds.state`,
+// `played`, `rate`, `favorite`, `playlists`, `playlistUpdate`), as Ether
 // keeps them for every app: only for items that exist, for the Viewer of the request being answered.
 // Shared by every test that folds or moves Watch history, so they agree on how Ether behaves.
 
-import type { KindItemState } from "../host.ts";
+import type { KindItemState, KindPlaylist, KindPlaylistUpdate } from "../host.ts";
 import type { MemoryHost } from "./memory-host.ts";
 
 /**
@@ -18,6 +19,8 @@ export class EtherStores {
   /** The time Ether stamps on a play it is told of: the test's clock when it sets one. */
   clock: () => number = Date.now;
   readonly byViewer = new Map<string, Map<string, KindItemState>>();
+  /** Each Viewer's playlists: the add-on's items in each, in order (Ether's `KindPlaylist.items`). */
+  private readonly lists = new Map<string, { id: string; title: string; items: string[] }[]>();
   private readonly host: MemoryHost;
   constructor(host: MemoryHost) {
     this.host = host;
@@ -45,5 +48,25 @@ export class EtherStores {
     if (!this.exists(id)) throw new Error("not found");
     const { rating: _r, ...st } = this.one(id);
     this.of(this.viewer).set(id, rating === 0 ? st : { ...st, rating });
+  };
+  favorite = (_kind: string, ids: string[], on: boolean) => {
+    for (const id of ids.filter(this.exists)) this.of(this.viewer).set(id, { ...this.one(id), favorite: on });
+  };
+  /** A playlist a Viewer made in Ether's apps. */
+  addPlaylist(viewer: string, title: string, items: string[]) {
+    const mine = this.lists.get(viewer) ?? [];
+    mine.push({ id: `pl${mine.length + 1}`, title, items: [...items] });
+    this.lists.set(viewer, mine);
+  }
+  playlistsOf = (viewer: string) => this.lists.get(viewer) ?? [];
+  playlists = (_kind: string): KindPlaylist[] => {
+    this.of(this.viewer);
+    return this.playlistsOf(this.viewer!).map((p) => ({ id: p.id, title: p.title, createdAt: 0, updatedAt: 0, total: p.items.length, items: [...p.items], indexes: p.items.map((_, i) => i) }));
+  };
+  playlistUpdate = (_kind: string, id: string, update: KindPlaylistUpdate) => {
+    const p = this.playlistsOf(this.viewer!).find((x) => x.id === id);
+    if (!p) throw new Error("not found");
+    const gone = new Set(update.remove ?? []);
+    p.items = [...p.items.filter((_, i) => !gone.has(i)), ...(update.add ?? []).filter(this.exists)];
   };
 }

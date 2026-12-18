@@ -202,9 +202,9 @@ export async function rememberNames(host: Host, scenes: StashScene[]): Promise<v
 }
 
 /**
- * Set once the Catalogue holds a ThePornDB Scene, and never cleared (nothing deletes them yet), so
- * the sync's want and the Status page know a ThePornDB Catalogue exists in one small read
- * (`theporndb/sync.ts`) without asking Ether.
+ * Set once the Catalogue holds a ThePornDB Scene, and cleared when the last one goes (Merged into
+ * StashDB's and removed, `merge.ts`), so the sync's want and the Status page know a ThePornDB
+ * Catalogue exists in one small read (`theporndb/sync.ts`) without asking Ether.
  */
 export const HELD_KEY = "theporndb/held";
 
