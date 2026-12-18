@@ -165,7 +165,7 @@ describe("the Status page", () => {
       const h = well();
       h.secrets.delete("stashdbApiKey");
       const { row } = await oneReason(h);
-      assert.deepEqual(row, { key: "key-missing", label: "StashDB API key", value: "Add your StashDB API key on StashDB's card on Ether's Integrations page.", tone: "warning" });
+      assert.deepEqual(row, { key: "key-missing", label: "Catalogue source", value: "Add a StashDB API key on StashDB's card on Ether's Integrations page, or a ThePornDB API token on ThePornDB's card on Ether's Integrations page.", tone: "warning" });
     });
 
     it("leaves a rejected key to the checklist's first step until set-up is finished, which health says too", async () => {

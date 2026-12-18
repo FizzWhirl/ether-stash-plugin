@@ -1008,6 +1008,152 @@
     }
   });
 
+  // src/status/setup.ts
+  function withFinished(record, now) {
+    if (record.finished !== void 0 || LATER_EVENTS.some((e) => record[e] === void 0)) return record;
+    if (record.key === "rejected" || record.thePornDB === "rejected") return record;
+    const stashdb = record.key === "accepted" && record.buildStarted !== void 0 && record.buildFinished !== void 0;
+    const thePornDB = record.thePornDB === "accepted" && record.studioImported !== void 0;
+    return stashdb || thePornDB ? { ...record, finished: now } : record;
+  }
+  async function readSetup(kv) {
+    try {
+      const raw = await kv.get(SETUP_KEY);
+      const parsed = raw ? JSON.parse(raw) : null;
+      return parsed && parsed.v === 1 ? parsed : { v: 1 };
+    } catch {
+      return { v: 1 };
+    }
+  }
+  async function noteSetup(host, event, now = Date.now()) {
+    try {
+      const instance = host.secret ?? host.kinds ?? host;
+      let seen = recorded.get(instance);
+      if (!seen) recorded.set(instance, seen = /* @__PURE__ */ new Set());
+      if (seen.has(event)) return;
+      const record = await readSetup(host.kv);
+      if (record[event] !== void 0) {
+        seen.add(event);
+        return;
+      }
+      await host.kv.put(SETUP_KEY, JSON.stringify(withFinished({ ...record, [event]: now }, now)));
+    } catch {
+    }
+  }
+  async function noteKeyAnswer(host, accepted, now = Date.now(), source = "stashdb") {
+    try {
+      const answer4 = accepted ? "accepted" : "rejected";
+      const field = source === "stashdb" ? "key" : "thePornDB";
+      const record = await readSetup(host.kv);
+      const next = withFinished({ ...record, [field]: answer4 }, now);
+      if (record[field] !== answer4 || next.finished !== record.finished) await host.kv.put(SETUP_KEY, JSON.stringify(next));
+    } catch {
+    }
+  }
+  async function noteIndexerAnswer(host, answer4) {
+    const a = answer4;
+    const answered = Array.isArray(a?.indexers) && a.indexers.some((i) => i?.status === "answered") || Array.isArray(a?.candidates) && a.candidates.length > 0;
+    await noteSetup(host, answered ? "indexerAnswered" : "indexerSearched");
+  }
+  function sourceInstruction(keys) {
+    const fixes = [
+      ...keys.stashdb === "rejected" ? [`StashDB rejected the API key. Check it on ${KEY_PLACE}, then press Test connection there.`] : [],
+      ...keys.thePornDB === "rejected" ? [`ThePornDB rejected the API token. Check it on ${THEPORNDB_KEY_PLACE}, then press Test connection there.`] : []
+    ];
+    if (fixes.length) return fixes.join(" ");
+    return `Save a StashDB API key, a ThePornDB API token, or both. StashDB is invite-only: with an account at stashdb.org, copy the API key from your account page into ${KEY_PLACE}. ThePornDB is open to anyone: make a free account at theporndb.net and copy the API token from its API page into ${THEPORNDB_KEY_PLACE}.`;
+  }
+  function setupProgress(facts) {
+    const { record } = facts;
+    const keys = sourceKeys(facts);
+    const thePornDBOnly2 = facts.keySaved === false && facts.thePornDBKeySaved === true;
+    const step = (number, stepKey, title, done, instruction, waiting2 = "Not done yet") => ({ key: stepKey, number, title, done, instruction, waiting: waiting2 });
+    const unanswered = record.indexerSearched !== void 0 ? "No indexer answered the last search" : "Not checked yet";
+    const imported2 = record.studioImported !== void 0;
+    const steps2 = [
+      step(1, "stashdb", "Connect a Catalogue source", sourceConnected(keys), sourceInstruction(keys)),
+      thePornDBOnly2 ? step(
+        2,
+        "import",
+        "Choose what to import",
+        imported2,
+        "With ThePornDB alone the add-on chooses the Studios: a Studio's whole history is imported once your sources have found Releases of 3 of its Scenes within 30 days, or when a Viewer makes it a Favourite. To widen it, add ThePornDB Studios to always import, or days of new ThePornDB releases, in the What to import tab of settings, which also says which Scenes are kept; creator sites are left out unless you include them there. This step is done when the first Studio is imported.",
+        `${FIRST_STUDIO}, as your sources find Releases or a Viewer favourites a Studio`
+      ) : step(
+        2,
+        "import",
+        "Choose what to import",
+        record.buildStarted !== void 0,
+        "Optional. Leave the What to import tab of settings as it is to import all of StashDB, or narrow it there. Changing it later checks every Scene again, so choose now, then press Build the Catalogue."
+      ),
+      thePornDBOnly2 ? step(
+        3,
+        "build",
+        "Build the Catalogue",
+        imported2,
+        "With ThePornDB alone nothing is built in one go: a Studio's whole history is imported once your sources have found Releases of 3 of its Scenes within 30 days, or when a Viewer makes it a Favourite. This step is done when the first Studio is imported.",
+        `${FIRST_STUDIO}, as your sources find Releases or a Viewer favourites a Studio`
+      ) : step(
+        3,
+        "build",
+        "Build the Catalogue",
+        record.buildFinished !== void 0,
+        facts.building ? `Building: ${facts.building} so far. ${HOURS}` : `The build starts within a few minutes. ${HOURS} Press Build the Catalogue if it has stopped.`
+      ),
+      step(
+        4,
+        "sources",
+        "Set up sources",
+        record.indexerAnswered !== void 0,
+        `${unanswered}. In Ether's Sources, add an indexer that covers adult releases, and a debrid or Usenet service. This step is done when a search has had an answer from an indexer.`,
+        unanswered
+      ),
+      step(
+        5,
+        "stashflow",
+        "Connect an app",
+        record[APP_SERVED] !== void 0,
+        "In Ether, turn Stash on in Apps, then open Connect apps, choose Stash and create a sign-in. In StashFlow, add a server: the Stash URL is the Server address Ether shows, the authentication method is Bearer Token, and the token is the Access token. For Kodi, the token goes in the server address: see Connecting Kodi in the user guide, github.com/FizzWhirl/ether-stash-plugin/blob/main/docs/user-guide.md#connecting-kodi"
+      ),
+      step(6, "play", "Play a Scene", record.scenePlayed !== void 0, "Open a Scene in StashFlow and press Play.")
+    ];
+    const waitsOnLater = (s) => thePornDBOnly2 && (s.key === "import" || s.key === "build");
+    const open = steps2.filter((s) => !s.done);
+    const next = record.finished !== void 0 ? null : open.find((s) => !waitsOnLater(s)) ?? open[0] ?? null;
+    return { steps: steps2, next, finished: next === null, canBuild: facts.keySaved && keys.stashdb === "ok" && record.buildFinished === void 0 };
+  }
+  function workingLine(available, synced, attention = false) {
+    const facts = `${available === null ? "Scenes are being counted" : `${available} Scenes Available`}, ${synced === null ? "not synced yet" : `synced ${synced}`}.`;
+    return attention ? `${facts} See Needs attention.` : `Working: ${facts}`;
+  }
+  function setupVerdict(progress, facts) {
+    const { next } = progress;
+    if (next?.key === "stashdb") return next.instruction;
+    if (facts.problem) return facts.problem;
+    if (next) return `Next is ${next.title}. The Status page says how.`;
+    return workingLine(facts.available, facts.synced);
+  }
+  var SETUP_KEY, APP_SERVED, LATER_EVENTS, recorded, keyState, sourceKeys, sourceConnected, HOURS, FIRST_STUDIO;
+  var init_setup = __esm({
+    "src/status/setup.ts"() {
+      "use strict";
+      init_integration();
+      init_key();
+      SETUP_KEY = "setup/progress";
+      APP_SERVED = "stashflowServed";
+      LATER_EVENTS = ["indexerAnswered", APP_SERVED, "scenePlayed"];
+      recorded = /* @__PURE__ */ new WeakMap();
+      keyState = (keySaved, answer4) => !keySaved ? "missing" : answer4 === "rejected" ? "rejected" : "ok";
+      sourceKeys = (facts) => ({
+        stashdb: keyState(facts.keySaved, facts.record.key),
+        thePornDB: keyState(facts.thePornDBKeySaved ?? false, facts.record.thePornDB)
+      });
+      sourceConnected = (keys) => (keys.stashdb === "ok" || keys.thePornDB === "ok") && keys.stashdb !== "rejected" && keys.thePornDB !== "rejected";
+      HOURS = "A full build takes hours and carries on while this page is closed.";
+      FIRST_STUDIO = "Done when the first Studio is imported";
+    }
+  });
+
   // src/qs.ts
   function encodeComponent(value) {
     return encodeURIComponent(value);
@@ -1156,7 +1302,13 @@
     }
   }
   function thePornDBFor(host, apiKey) {
-    return createThePornDB({ fetch: (request) => host.http.fetch(request), kv: host.kv, apiKey });
+    const fetch = async (request) => {
+      const response = await host.http.fetch(request);
+      if (response.status === 401) await noteKeyAnswer(host, false, Date.now(), "theporndb");
+      else if (response.status >= 200 && response.status < 300) await noteKeyAnswer(host, true, Date.now(), "theporndb");
+      return response;
+    };
+    return createThePornDB({ fetch, kv: host.kv, apiKey });
   }
   async function checkThePornDBKey(host) {
     const key = await readThePornDBKey(host);
@@ -1193,6 +1345,7 @@
     "src/theporndb/key.ts"() {
       "use strict";
       init_build_timing();
+      init_setup();
       init_client2();
       THEPORNDB_KEY_SECRET = "theporndbApiKey";
       THEPORNDB_INTEGRATION_KEY = "theporndb";
@@ -3128,121 +3281,6 @@
       SKIP_INDEXERS_SETTING = "skipIndexers";
       MAX_SKIPPED = 256;
       KIND_NAMES = { newznab: "Usenet (Newznab)", torznab: "Torrents (Torznab)", builtin: "Built-in site", stremio: "Stremio addon", zilean: "Zilean", addon: "Addon" };
-    }
-  });
-
-  // src/status/setup.ts
-  function withFinished(record, now) {
-    if (record.finished !== void 0 || record.key !== "accepted" || STEP_EVENTS.some((e) => record[e] === void 0)) return record;
-    return { ...record, finished: now };
-  }
-  async function readSetup(kv) {
-    try {
-      const raw = await kv.get(SETUP_KEY);
-      const parsed = raw ? JSON.parse(raw) : null;
-      return parsed && parsed.v === 1 ? parsed : { v: 1 };
-    } catch {
-      return { v: 1 };
-    }
-  }
-  async function noteSetup(host, event, now = Date.now()) {
-    try {
-      const instance = host.secret ?? host.kinds ?? host;
-      let seen = recorded.get(instance);
-      if (!seen) recorded.set(instance, seen = /* @__PURE__ */ new Set());
-      if (seen.has(event)) return;
-      const record = await readSetup(host.kv);
-      if (record[event] !== void 0) {
-        seen.add(event);
-        return;
-      }
-      await host.kv.put(SETUP_KEY, JSON.stringify(withFinished({ ...record, [event]: now }, now)));
-    } catch {
-    }
-  }
-  async function noteKeyAnswer(host, accepted, now = Date.now()) {
-    try {
-      const key = accepted ? "accepted" : "rejected";
-      const record = await readSetup(host.kv);
-      const next = withFinished({ ...record, key }, now);
-      if (record.key !== key || next.finished !== record.finished) await host.kv.put(SETUP_KEY, JSON.stringify(next));
-    } catch {
-    }
-  }
-  async function noteIndexerAnswer(host, answer4) {
-    const a = answer4;
-    const answered = Array.isArray(a?.indexers) && a.indexers.some((i) => i?.status === "answered") || Array.isArray(a?.candidates) && a.candidates.length > 0;
-    await noteSetup(host, answered ? "indexerAnswered" : "indexerSearched");
-  }
-  function setupProgress(facts) {
-    const { record } = facts;
-    const key = keyState(facts.keySaved, record);
-    const step = (number, stepKey, title, done, instruction, waiting2 = "Not done yet") => ({ key: stepKey, number, title, done, instruction, waiting: waiting2 });
-    const unanswered = record.indexerSearched !== void 0 ? "No indexer answered the last search" : "Not checked yet";
-    const steps2 = [
-      step(
-        1,
-        "stashdb",
-        "Connect to StashDB",
-        key === "ok",
-        key === "rejected" ? `StashDB rejected the API key. Check it on ${KEY_PLACE}, then press Test connection there.` : `Create a free account at stashdb.org and copy the API key from your account page. Paste it into ${KEY_PLACE}.`
-      ),
-      step(
-        2,
-        "import",
-        "Choose what to import",
-        record.buildStarted !== void 0,
-        "Optional. Leave the What to import tab of settings as it is to import all of StashDB, or narrow it there. Changing it later checks every Scene again, so choose now, then press Build the Catalogue."
-      ),
-      step(
-        3,
-        "build",
-        "Build the Catalogue",
-        record.buildFinished !== void 0,
-        facts.building ? `Building: ${facts.building} so far. ${HOURS}` : `The build starts within a few minutes. ${HOURS} Press Build the Catalogue if it has stopped.`
-      ),
-      step(
-        4,
-        "sources",
-        "Set up sources",
-        record.indexerAnswered !== void 0,
-        `${unanswered}. In Ether's Sources, add an indexer that covers adult releases, and a debrid or Usenet service. This step is done when a search has had an answer from an indexer.`,
-        unanswered
-      ),
-      step(
-        5,
-        "stashflow",
-        "Connect an app",
-        record[APP_SERVED] !== void 0,
-        "In Ether, turn Stash on in Apps, then open Connect apps, choose Stash and create a sign-in. In StashFlow, add a server: the Stash URL is the Server address Ether shows, the authentication method is Bearer Token, and the token is the Access token. For Kodi, the token goes in the server address: see Connecting Kodi in the user guide, github.com/FizzWhirl/ether-stash-plugin/blob/main/docs/user-guide.md#connecting-kodi"
-      ),
-      step(6, "play", "Play a Scene", record.scenePlayed !== void 0, "Open a Scene in StashFlow and press Play.")
-    ];
-    const next = record.finished !== void 0 ? null : steps2.find((s) => !s.done) ?? null;
-    return { steps: steps2, next, finished: next === null, canBuild: key === "ok" && record.buildFinished === void 0 };
-  }
-  function workingLine(available, synced, attention = false) {
-    const facts = `${available === null ? "Scenes are being counted" : `${available} Scenes Available`}, ${synced === null ? "not synced yet" : `synced ${synced}`}.`;
-    return attention ? `${facts} See Needs attention.` : `Working: ${facts}`;
-  }
-  function setupVerdict(progress, facts) {
-    const { next } = progress;
-    if (next?.key === "stashdb") return next.instruction;
-    if (facts.problem) return facts.problem;
-    if (next) return `Next is ${next.title}. The Status page says how.`;
-    return workingLine(facts.available, facts.synced);
-  }
-  var SETUP_KEY, APP_SERVED, STEP_EVENTS, recorded, keyState, HOURS;
-  var init_setup = __esm({
-    "src/status/setup.ts"() {
-      "use strict";
-      init_integration();
-      SETUP_KEY = "setup/progress";
-      APP_SERVED = "stashflowServed";
-      STEP_EVENTS = ["buildStarted", "buildFinished", "indexerAnswered", APP_SERVED, "scenePlayed"];
-      recorded = /* @__PURE__ */ new WeakMap();
-      keyState = (keySaved, record) => !keySaved ? "missing" : record.key === "rejected" ? "rejected" : "ok";
-      HOURS = "A full build takes hours and carries on while this page is closed.";
     }
   });
 
@@ -8520,6 +8558,7 @@ Answer with the JSON object only.` }
     if (known?.for.includes(reason)) return;
     const walk2 = known ? { ...known, for: [...known.for, reason] } : { v: 1, of: { kind: of.kind, id: of.id.toLowerCase() }, for: [reason], since: now, page: 1, kept: 0 };
     await host.kv.put(key, JSON.stringify(walk2));
+    if (of.kind === "studio") await noteSetup(host, "studioImported", now);
   }
   async function unwantHistory(host, of, reason) {
     const key = keyOf2(of);
@@ -8616,6 +8655,7 @@ Answer with the JSON object only.` }
       "use strict";
       init_scene_id();
       init_numbers();
+      init_setup();
       init_chooser();
       init_task();
       init_client2();
@@ -21987,8 +22027,9 @@ ${phrase}`);
   init_numbers();
   init_storage();
   init_setup();
+  init_key();
   var attentionFacts = (read7) => ({
-    key: keyState(read7.keySaved, read7.record),
+    keys: sourceKeys(read7),
     lastError: read7.state?.lastError ?? null,
     usage: read7.usage,
     held: read7.scan.held,
@@ -21997,9 +22038,13 @@ ${phrase}`);
   function attentionReasons(facts) {
     const reasons = [];
     const { lastError, usage, held: held2 } = facts;
-    if (facts.key === "missing") reasons.push({ key: "key-missing", label: "StashDB API key", text: `Add your StashDB API key on ${KEY_PLACE}.`, tone: "warning" });
-    else if (facts.key === "rejected") reasons.push({ key: "key-rejected", label: "StashDB API key", text: `StashDB rejected the API key; check it on ${KEY_PLACE}.`, tone: "negative" });
-    else if (lastError) {
+    const { keys } = facts;
+    if (keys.stashdb === "missing" && keys.thePornDB === "missing") {
+      reasons.push({ key: "key-missing", label: "Catalogue source", text: `Add a StashDB API key on ${KEY_PLACE}, or a ThePornDB API token on ${THEPORNDB_KEY_PLACE}.`, tone: "warning" });
+    }
+    if (keys.stashdb === "rejected") reasons.push({ key: "key-rejected", label: "StashDB API key", text: `StashDB rejected the API key; check it on ${KEY_PLACE}.`, tone: "negative" });
+    if (keys.thePornDB === "rejected") reasons.push({ key: "theporndb-key-rejected", label: "ThePornDB API token", text: `ThePornDB rejected the API token; check it on ${THEPORNDB_KEY_PLACE}.`, tone: "negative" });
+    if (keys.stashdb === "ok" && lastError) {
       const why = lastError.message.replace(/\.+$/, "");
       reasons.push({ key: "sync-failed", label: "Last sync failed", text: `The last StashDB sync failed (${lastError.at}): ${why}. It is tried again within the hour.`, tone: "negative" });
     }
@@ -22015,16 +22060,17 @@ ${phrase}`);
     }
     return reasons;
   }
-  var ownChecklist = (reason) => reason.key === "key-missing" || reason.key === "key-rejected";
+  var ownChecklist = (reason) => reason.key === "key-missing" || reason.key === "key-rejected" || reason.key === "theporndb-key-rejected";
   var besideChecklist = (reasons, finished) => finished ? reasons : reasons.filter((r) => !ownChecklist(r));
   async function readAttentionFacts(host, now = Date.now()) {
-    const keySaved = await readApiKey(host) !== null;
+    const [keySaved, thePornDBKeySaved] = await Promise.all([readApiKey(host).then((k) => k !== null), readThePornDBKey(host).then((k) => k !== null)]);
     const [state, usage, scan, record, work] = await Promise.all([keySaved ? readState(host) : null, kvUsage(host.kv), readScanState(host), readSetup(host.kv), readWorkFacts(host)]);
-    return attentionFacts({ keySaved, record, state, usage, scan, work, now });
+    return attentionFacts({ keySaved, thePornDBKeySaved, record, state, usage, scan, work, now });
   }
 
   // src/status/page.ts
   init_setup();
+  init_key();
   init_automatic();
   var STATUS_PAGE = "/ether/view/status";
   var SYNC_ACTION = "catalogue";
@@ -22095,15 +22141,17 @@ ${phrase}`);
     return `${n(run.counts.upserted)}${run.sceneTotal !== null ? ` of ${n(run.sceneTotal)}` : ""} Scenes`;
   }
   var counted2 = (counts2, value) => counts2.coverage < 1 ? `About ${n(value)}` : n(value);
-  function availableAndSynced(state, counts2, now) {
-    const finishedAt = state?.lastFinished ? Date.parse(state.lastFinished) : NaN;
+  function availableAndSynced(state, counts2, now, thePornDBSynced) {
+    const finishedAt = state?.lastFinished ? Date.parse(state.lastFinished) : thePornDBSynced ?? NaN;
     return { available: counts2 ? counted2(counts2, counts2.of("availability", "yes")) : null, synced: Number.isFinite(finishedAt) ? relative(finishedAt, now) : null };
   }
   async function statusPage(host, now = Date.now()) {
     const kv = host.kv;
-    const [state, keySaved, on, queue, prewarm, perDay, usage, scan, counts2, record, work, thePornDB, automatic] = await Promise.all([
+    const [state, keySaved, thePornDBKeySaved, thePornDBSync, on, queue, prewarm, perDay, usage, scan, counts2, record, work, thePornDB, automatic] = await Promise.all([
       readState(host).catch(() => null),
       readApiKey(host).then((k) => k !== null),
+      readThePornDBKey(host).then((k) => k !== null),
+      readThePornDBSync(host).catch(() => null),
       stashdbOn(host),
       readQueue(kv),
       readPrewarmState(kv),
@@ -22117,11 +22165,11 @@ ${phrase}`);
       readAutomaticStudios(host)
     ]);
     const catalogueState = state ?? { version: 1, scenesSince: null, editsSince: null, run: null, lastError: null, lastFinished: null };
-    const progress = setupProgress({ keySaved, record, building: buildingNow(catalogueState) });
+    const progress = setupProgress({ keySaved, thePornDBKeySaved, record, building: buildingNow(catalogueState) });
     const setup = progress.steps.map(
       (s) => row(s.key, `${s.number}. ${s.title}`, s.done ? "Done" : s === progress.next ? s.instruction : s.waiting, s.done ? "positive" : s === progress.next ? "default" : "muted")
     );
-    const attention = besideChecklist(attentionReasons(attentionFacts({ keySaved, record, state: catalogueState, usage, scan, work, now })), progress.finished).map((r) => row(r.key, r.label, r.text, r.tone));
+    const attention = besideChecklist(attentionReasons(attentionFacts({ keySaved, thePornDBKeySaved, record, state: catalogueState, usage, scan, work, now })), progress.finished).map((r) => row(r.key, r.label, r.text, r.tone));
     const inEther = catalogueState.scenesInEther;
     const catalogue = [
       row("scenes", "Scenes in Ether", inEther !== void 0 ? n(inEther) : counts2 ? counted2(counts2, counts2.scenes) : "None yet", inEther !== void 0 || counts2 ? "default" : "muted"),
@@ -22132,7 +22180,7 @@ ${phrase}`);
     ];
     const today = prewarm.today?.day === utcDay(now) ? prewarm.today.started : 0;
     const limit = perDay <= 0 ? "None" : today >= perDay ? `${n(perDay)} a day, reached: more Scenes are prepared ahead tomorrow` : `${n(perDay)} a day`;
-    const { available, synced } = availableAndSynced(catalogueState, counts2, now);
+    const { available, synced } = availableAndSynced(catalogueState, counts2, now, thePornDBSync?.lastFinished);
     const playing = [
       row("available", "Scenes Available", available ?? "None yet", counts2 ? "default" : "muted"),
       row("waiting", "New Scenes waiting", n(waiting(queue, prewarm).length)),
@@ -22871,24 +22919,27 @@ ${phrase}`);
         await noteKeyAnswer(host, false);
       }
     }
-    const [state, record, usage, scan, counts2, work] = await Promise.all([
+    const tpdb = await thePornDBTestNote(host);
+    const [state, record, usage, scan, counts2, work, thePornDBSync] = await Promise.all([
       key ? readState(host) : null,
       readSetup(host.kv),
       kvUsage(host.kv),
       readScanState(host),
       readCounts(host, ["availability"]).catch(() => null),
-      readWorkFacts(host)
+      readWorkFacts(host),
+      readThePornDBSync(host).catch(() => null)
     ]);
-    const progress = setupProgress({ keySaved: key !== null, record, building: state ? buildingNow(state) : null });
-    const facts = attentionFacts({ keySaved: key !== null, record, state, usage, scan, work, now });
+    const saved = { keySaved: key !== null, thePornDBKeySaved: tpdb !== null };
+    const progress = setupProgress({ ...saved, record, building: state ? buildingNow(state) : null });
+    const facts = attentionFacts({ ...saved, record, state, usage, scan, work, now });
     const reasons = besideChecklist(attentionReasons(facts), progress.finished);
     const problem = reasons[0];
-    if (facts.key !== "ok") {
+    const tpdbNote = tpdb && facts.keys.thePornDB !== "rejected" ? tpdb : null;
+    if (!sourceConnected(facts.keys)) {
       const message = setupVerdict(progress, { problem: problem?.text, available: null, synced: null });
-      const tpdb2 = await thePornDBTestNote(host);
-      return { ok: false, message: tpdb2 ? `${message} ${tpdb2.text}` : message };
+      return { ok: false, message: tpdbNote ? `${message} ${tpdbNote.text}` : message };
     }
-    const parts = [setupVerdict(progress, { problem: problem?.text, ...availableAndSynced(state, counts2, now) })];
+    const parts = [setupVerdict(progress, { problem: problem?.text, ...availableAndSynced(state, counts2, now, thePornDBSync?.lastFinished) })];
     let ok = problem?.tone !== "negative";
     const storage = reasons.find((r) => r.key === "storage-full");
     if (storage && storage !== problem) parts.push(storage.text);
@@ -22899,10 +22950,9 @@ ${phrase}`);
     }
     const hints = await hintProvidersNote(host).catch(() => null);
     if (hints) parts.push(hints);
-    const tpdb = await thePornDBTestNote(host);
-    if (tpdb) {
-      parts.push(tpdb.text);
-      ok &&= tpdb.ok;
+    if (tpdbNote) {
+      parts.push(tpdbNote.text);
+      ok &&= tpdbNote.ok;
     }
     return { ok, message: parts.join(" ") };
   }
@@ -22925,21 +22975,70 @@ ${phrase}`);
   init_key();
 
   // src/status/guided-setup.ts
-  init_job();
   init_numbers();
   init_indexers();
   init_setup();
+  init_job();
+  init_client();
+  init_key();
+  init_integration();
+  init_automatic();
+  var SETUP_SOURCE_TEST = "/ether/v1/setup/catalogue";
   var SETUP_BUILD_ACTION = "setup-build";
   var SETUP_BUILD_TEST = "/ether/v1/setup/build";
   var SETUP_SOURCES_TEST = "/ether/v1/setup/sources";
   var SETUP_CONNECTED_TEST = "/ether/v1/setup/connected";
   var SETUP_PLAY_TEST = "/ether/v1/setup/play";
   var CARRIES_ON = "A full build takes hours and carries on after you close this.";
+  async function sourceTest(host) {
+    const [stashdbKey, thePornDBKey] = await Promise.all([readApiKey(host), readThePornDBKey(host)]);
+    if (!stashdbKey && !thePornDBKey) return { ok: false, detail: "Save a StashDB API key, a ThePornDB API token, or both, then press Check the keys." };
+    const said = [];
+    const fields = {};
+    let ok = true;
+    if (stashdbKey) {
+      try {
+        await stashdbFor(host, stashdbKey).check();
+        await noteKeyAnswer(host, true);
+        said.push("StashDB accepted the key.");
+      } catch (caught) {
+        ok = false;
+        if (caught instanceof StashDBError && caught.failure === "key_rejected") {
+          await noteKeyAnswer(host, false);
+          said.push("StashDB rejected the key.");
+          fields.stashdbApiKey = "StashDB rejected this key.";
+        } else said.push(`${(caught instanceof Error ? caught.message : String(caught)).replace(/\.+$/, "")}. The StashDB key was not checked.`);
+      }
+    }
+    const tpdb = thePornDBKey ? await checkThePornDBKey(host) : null;
+    if (tpdb?.answer === "accepted") said.push("ThePornDB accepted the API token.");
+    else if (tpdb?.answer === "rejected") {
+      ok = false;
+      said.push("ThePornDB rejected the API token.");
+      fields.theporndbApiKey = "ThePornDB rejected this token.";
+    } else if (tpdb) {
+      ok = false;
+      said.push(tpdb.why);
+    }
+    const detail = ok ? `${said.join(" ")} Continue to the next step.` : said.join(" ");
+    return Object.keys(fields).length ? { ok, detail, fields } : { ok, detail };
+  }
+  var THEPORNDB_BUILD = "With ThePornDB alone nothing is built in one go: a Studio's whole history is imported once your sources have found Releases of 3 of its Scenes within 30 days, or when a Viewer makes it a Favourite. Carry on with the next steps.";
+  var thePornDBOnly = async (host) => await readApiKey(host) === null && await readThePornDBKey(host) !== null;
   async function setupBuildAction(host, now = Date.now()) {
+    if (await thePornDBOnly(host)) return { ok: true, detail: THEPORNDB_BUILD };
+    if (await readApiKey(host) === null) {
+      return { ok: false, detail: `Connect a Catalogue source first: a StashDB API key on ${KEY_PLACE}, or a ThePornDB API token on ${THEPORNDB_KEY_PLACE}.` };
+    }
     const answer4 = await syncNowAction(host, now);
     return { ok: answer4.toast.kind !== "error", detail: answer4.toast.text.replace(/\.?$/, "."), ..."job" in answer4 && answer4.job ? { job: answer4.job } : {} };
   }
   async function buildTest(host) {
+    if (await thePornDBOnly(host)) {
+      const studios = await readAutomaticStudios(host);
+      const imported2 = studios.length ? `${n(studios.length)} ${studios.length === 1 ? "Studio" : "Studios"} imported automatically so far.` : "No Studio is imported yet.";
+      return { ok: true, detail: `${imported2} ${THEPORNDB_BUILD}` };
+    }
     const [record, state] = await Promise.all([readSetup(host.kv), readState(host).catch(() => null)]);
     if (record.buildFinished !== void 0) return { ok: true, detail: "The Catalogue is built. It syncs every hour from now on." };
     if (record.buildStarted === void 0) return { ok: false, detail: "Press Build the Catalogue to start." };
@@ -23322,6 +23421,7 @@ ${phrase}`);
     if (path === "/ether/test") return json(200, await testVerdict(host()));
     if (path === TEST_ROUTE && method === "POST") return json(200, await keyTest(host()));
     if (path === THEPORNDB_TEST_ROUTE && method === "POST") return json(200, await thePornDBCardTest(host()));
+    if (path === SETUP_SOURCE_TEST && method === "POST") return json(200, await sourceTest(host()));
     if (path === SETUP_BUILD_TEST && method === "POST") return json(200, await buildTest(host()));
     if (path === SETUP_SOURCES_TEST && method === "POST") return json(200, await sourcesTest(host()));
     if (path === SETUP_CONNECTED_TEST && method === "POST") return json(200, await connectedTest(host()));

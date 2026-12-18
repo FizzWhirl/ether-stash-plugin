@@ -109,7 +109,7 @@ describe("the steps the manifest declares", () => {
   });
 });
 
-describe("1. Connect to StashDB", () => {
+describe("1. Connect a Catalogue source: StashDB's card test", () => {
   it("says StashDB accepted the key", async () => {
     const h = new MemoryHost();
     h.secrets.set("stashdbApiKey", "key");
@@ -143,11 +143,11 @@ describe("3. Build the Catalogue", () => {
     assert.deepEqual(await call(withRecord({ buildStarted: 1, buildFinished: 2 }), "/ether/v1/setup/build"), { ok: true, detail: "The Catalogue is built. It syncs every hour from now on." });
   });
 
-  it("the button needs the key first, in a sentence the wizard shows as an error", async () => {
+  it("the button needs a key first, naming both sources, in a sentence the wizard shows as an error", async () => {
     const res = await handle({ method: "POST", path: "/ether/action/setup-build", body: "{}" }, new MemoryHost());
     const answer = res.body as unknown as { ok: boolean; detail: string };
     assert.equal(answer.ok, false);
-    assert.match(answer.detail, /^Add your StashDB API key on .+ first\.$/);
+    assert.equal(answer.detail, "Connect a Catalogue source first: a StashDB API key on StashDB's card on Ether's Integrations page, or a ThePornDB API token on ThePornDB's card on Ether's Integrations page.");
   });
 });
 

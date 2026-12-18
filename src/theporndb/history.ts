@@ -6,7 +6,8 @@
 //   automatic Studio's, #9). `wantHistory` adds one, `unwantHistory` takes one away, and a walk no
 //   reason wants is forgotten at once: its next step finds nothing and asks ThePornDB nothing. The
 //   Scenes it kept stay. A finished walk is kept as finished while any reason wants it, so wanting
-//   it again does not walk it again.
+//   it again does not walk it again. The first Studio wanted is set-up's first Studio imported
+//   (`studioImported`, `status/setup.ts`): a ThePornDB-only install's steps 2 and 3.
 // - **Newest first, past the 10,000-result cap:** the list is asked newest release date first
 //   (`TPDB_QUERY.newestReleased`), 25 a page. A list ThePornDB cuts at 10,000 (a big network) is
 //   walked again from its oldest day reached (`date <=` that day; `<` when a whole pass stayed on
@@ -20,6 +21,7 @@
 import { THEPORNDB_PREFIX } from "../catalogue/scene-id.ts";
 import type { Host } from "../host.ts";
 import { n } from "../numbers.ts";
+import { noteSetup } from "../status/setup.ts";
 import { QUEUE } from "../work/chooser.ts";
 import { QUEUE_PERIOD_MS, stopped, type Task, type TaskStep } from "../work/task.ts";
 import { PER_PAGE, REQUEST_GAP_MS, RESULT_CAP, ThePornDBError } from "./client.ts";
@@ -73,6 +75,7 @@ export async function wantHistory(host: Host, of: HistoryOf, reason: string, now
   if (known?.for.includes(reason)) return;
   const walk: Walk = known ? { ...known, for: [...known.for, reason] } : { v: 1, of: { kind: of.kind, id: of.id.toLowerCase() }, for: [reason], since: now, page: 1, kept: 0 };
   await host.kv.put(key, JSON.stringify(walk));
+  if (of.kind === "studio") await noteSetup(host, "studioImported", now);
 }
 
 /** No longer wants it walked for `reason`; with no reason left, the walk stops and is forgotten (its Scenes stay). */
