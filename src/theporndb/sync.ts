@@ -14,20 +14,28 @@
 //   on any item, so they cost one request and nothing more.
 // - **Wanted:** `/changes` names no Studio, so a new Scene of a Studio or Performer whose whole
 //   history is wanted (a Favourite, `history.ts`) is not told apart there; instead each run reads
-//   each wanted history's newest page (25 Scenes, a request each; and of its JAV titles and its
-//   movies while the Owner keeps those, `jav-movies.ts`) and keeps it (with a StashDB key
-//   too, only what StashDB lacks, as the walks themselves).
+//   wanted histories' newest pages (25 Scenes, a request each; and of its JAV titles and its
+//   movies while the Owner keeps those, `jav-movies.ts`) and keeps them (with a StashDB key
+//   too, only what StashDB lacks, as the walks themselves). At most `WANTED_READS` a run, taken in
+//   turn from where the last run stopped (`wantedAfter`), so the sync never takes more than about
+//   two-thirds of the hour's pace however many histories are wanted; with more, each is read every
+//   few hours. None while StashDB's key is removed from a both-keys install (`key-removed.ts`).
 // - **A walk** reads the Scenes' changes (and the JAV titles' and movies', `/changes/jav` and
 //   `/changes/movies`, while the Owner keeps them; each fetched again from its own list, as
 //   ThePornDB answers a JAV title by id only there), then the Performers', then the wanted histories, from the time the last finished run
 //   started less `OVERLAP_MS`; an interrupted run resumes where it stopped (`theporndb/sync`).
 //   The first run looks back `FIRST_LOOKBACK_MS`: on-demand asks fetch again after a day anyway.
-// - **It stops** while no ThePornDB token is saved or ThePornDB's card is turned off
-//   (`integration.theporndb.enabled`, which Ether forces off without a token), and while the
-//   Catalogue has never held a ThePornDB Scene (`HELD_KEY`). Nothing is deleted: the Scenes stay as last synced, and the
-//   Status page says so (`thePornDBSyncRow`).
-// - **Paired Performers** (`performer-pairs.ts`): each run has a Favourite StashDB Performer's
-//   ThePornDB twins walked, and a Performer's walk whose Favourite is gone stopped (`upkeepFavouritePerformerWalks`), and once a week, with a StashDB key,
+// - **It runs** while a ThePornDB token is saved and its card is on (`integration.theporndb.enabled`,
+//   which Ether forces off without a token), whenever anything needs it (`syncNeeded`): held
+//   ThePornDB Scenes (`HELD_KEY`), wanted histories, Favourites whose walks the upkeep has to want
+//   or stop, or pairings due their weekly check. With no Scene held, the `/changes` streams are not
+//   read. Stopped, nothing is deleted: the Scenes stay as last synced, and the Status page says so
+//   (`thePornDBSyncRow`).
+// - **Favourites' walks** (`upkeepFavouriteWalks`): each run has a Favourite ThePornDB Studio's
+//   history and a Favourite StashDB Studio's gaps walked (one made before the token was saved too),
+//   a Favourite StashDB Performer's ThePornDB twins walked, and a walk whose Favourite is gone
+//   stopped.
+// - **Paired Performers** (`performer-pairs.ts`): once a week, with a StashDB key,
 //   asks StashDB for every paired StashDB Performer, `PERFORMERS_BY_ID` a request, re-pointing the
 //   pairings of one it merged away to the survivor (`repointPairs`); the run keeps only its place
 //   among the pairings' 256 keys and that key's Performers left to ask.
@@ -45,8 +53,9 @@ import { PER_PAGE, REQUEST_GAP_MS, type ThePornDB, type TpdbPerformer } from "./
 import { wantedHistories, type HistoryOf } from "./history.ts";
 import { stashDbBeside } from "./gap-fill.ts";
 import { stashDbRefused, thePornDBKeyRejected, THEPORNDB_KEY_REJECTED, thePornDBWaiting } from "./refusals.ts";
-import { upkeepFavouritePerformerWalks } from "./favourites.ts";
-import { PAIR_BUCKETS, pairedStashDbPerformersIn, repointPairs } from "./performer-pair-store.ts";
+import { favouriteWalksDue, upkeepFavouriteWalks } from "./favourites.ts";
+import { stashDbKeyRemoved } from "./key-removed.ts";
+import { anyPairings, PAIR_BUCKETS, pairedStashDbPerformersIn, repointPairs } from "./performer-pair-store.ts";
 import { aliveStashDbPerformer, refOf } from "./performer-pairs.ts";
 import { PERFORMERS_BY_ID, StashDBError } from "../stashdb/client.ts";
 import { listsKept, type ThePornDBList } from "./jav-movies.ts";
@@ -71,6 +80,9 @@ type Stream = "scenes" | "jav" | "movies" | "performers" | "pairs" | "wanted";
 
 const STREAM_WORDS: Record<Stream, string> = { scenes: "Scenes", jav: "JAV titles", movies: "Movies", performers: "Performers", pairs: "Paired Performers", wanted: "Wanted histories" };
 
+/** Wanted histories' newest pages a run reads at most (`wantedAfter`): two minutes of ThePornDB's pace. */
+export const WANTED_READS = 40;
+
 /** The `/changes` streams read, in order: Scenes, the JAV titles and movies the Owner keeps (`jav-movies.ts`), Performers. */
 const changeStreams = (kept: readonly ThePornDBList[]): Stream[] => [...kept, "performers"];
 
@@ -88,6 +100,8 @@ interface Run {
   renamed?: { id: string; page: number };
   /** For the `wanted` stream: the wanted histories still to read the newest page of, each list kept a read (absent: `/scenes`). */
   wanted?: (HistoryOf & { list?: ThePornDBList })[];
+  /** The last wanted history read (`wantedKey`): the next run starts after it. */
+  wantedAfter?: string;
   /** Scenes kept again this run. */
   refreshed: number;
   /**
@@ -108,6 +122,8 @@ interface SyncState {
   run?: Run;
   /** When a run last checked every pairing for a StashDB merge. */
   pairsCheckedAt?: number;
+  /** The last wanted history a run read (`wantedKey`): the next starts after it. */
+  wantedAfter?: string;
 }
 
 /** How often the pairings of ThePornDB Performers with StashDB ones are checked for a StashDB merge. */
@@ -162,11 +178,25 @@ async function publishCard(host: Host, health: "loading" | "ok" | "error", lastS
 
 const count = (k: number, one: string) => `${n(k)} ${one}${k === 1 ? "" : "s"}`;
 
-/** The token when this source may sync now: saved, its card on, and something held. */
+/** The token when this source may sync: saved, and its card on. */
 async function syncKey(host: Host): Promise<string | null> {
   const key = await readThePornDBKey(host);
-  if (!key || !(await thePornDBOn(host)) || !(await holdsThePornDBScenes(host))) return null;
+  if (!key || !(await thePornDBOn(host))) return null;
   return key;
+}
+
+const pairsDue = (state: SyncState, now: number) => state.pairsCheckedAt === undefined || now - state.pairsCheckedAt >= PAIRS_CHECK_MS;
+
+/**
+ * Whether anything needs a run: held ThePornDB Scenes, wanted histories, Favourites whose walks the
+ * upkeep has to want or stop, or pairings due their weekly check (with a StashDB key). The
+ * cheapest first: one small read when Scenes are held.
+ */
+async function syncNeeded(host: Host, state: SyncState, now: number): Promise<boolean> {
+  if (await holdsThePornDBScenes(host)) return true;
+  if ((await wantedHistories(host)).length > 0) return true;
+  if (await favouriteWalksDue(host)) return true;
+  return pairsDue(state, now) && (await anyPairings(host.kv)) && (await stashDbBeside(host)) !== null;
 }
 
 /** One request's worth of the run. Answers the run, or null when it finished. */
@@ -218,6 +248,7 @@ async function advance(host: Host, tpdb: ThePornDB, source: CatalogueSource, run
   if (run.stream === "wanted") {
     const [of, ...left] = run.wanted ?? [];
     if (!of) return null;
+    run = { ...run, wantedAfter: wantedKey(of) };
     const lists = thePornDBListsFor(host, tpdb);
     const number = await lists.numberOf(of.kind === "studio" ? "sites" : "performers", of.id);
     const filter = number === null ? null : of.kind === "studio" ? TPDB_QUERY.site(number) : TPDB_QUERY.performer(number);
@@ -231,17 +262,29 @@ async function advance(host: Host, tpdb: ThePornDB, source: CatalogueSource, run
   const at = streams.indexOf(run.stream);
   const after = at === -1 ? "performers" : streams[at + 1];
   if (run.stream !== "performers" && after) return { ...run, stream: after, page: 1, more: true, pending: [] };
-  // A Favourite StashDB Performer's ThePornDB twins are walked, a pairing made since the star too.
-  await upkeepFavouritePerformerWalks(host, now);
+  // The Favourites' walks wanted (a Favourite made before the token, a pairing made since the star) and stopped.
+  await upkeepFavouriteWalks(host, now);
   if (pairsDue && (await stashDbBeside(host))) return { ...run, stream: "pairs", more: false, pending: [], pairs: { bucket: 0, ids: [] }, pairsChecked: true };
   return wantedNext(host, run);
 }
 
-/** On to the wanted histories' newest pages, or the end of the run. */
+/** A wanted history's newest page of one list, as the rotation orders them. */
+const wantedKey = (w: HistoryOf & { list?: ThePornDBList }) => `${w.kind}/${w.id.toLowerCase()}/${w.list ?? "scenes"}`;
+
+/**
+ * On to the wanted histories' newest pages, or the end of the run: at most `WANTED_READS`, the
+ * first after the last one the previous run read (`wantedAfter`), round to the start again. None
+ * while StashDB's key is removed from a both-keys install (`key-removed.ts`).
+ */
 async function wantedNext(host: Host, run: Run): Promise<Run | null> {
+  if (await stashDbKeyRemoved(host)) return null;
   const kept = await listsKept(host);
-  const wanted = (await wantedHistories(host)).flatMap((of) => kept.map((list) => ({ ...of, list })));
-  return wanted.length > 0 ? { ...run, stream: "wanted", more: false, pending: [], wanted } : null;
+  const all = (await wantedHistories(host)).flatMap((of) => kept.map((list) => ({ ...of, list }))).sort((a, b) => (wantedKey(a) < wantedKey(b) ? -1 : 1));
+  if (all.length === 0) return null;
+  const at = run.wantedAfter === undefined ? 0 : all.findIndex((w) => wantedKey(w) > run.wantedAfter!);
+  const from = at === -1 ? 0 : at;
+  const wanted = [...all.slice(from), ...all.slice(0, from)].slice(0, WANTED_READS);
+  return { ...run, stream: "wanted", more: false, pending: [], wanted };
 }
 
 /** One step of the sync. */
@@ -258,21 +301,25 @@ export async function thePornDBSyncStep(host: Host, now: number): Promise<TaskSt
 async function syncStep(host: Host, now: number): Promise<TaskStep> {
   const key = await syncKey(host);
   const state = await readThePornDBSync(host);
-  if (!key) return { done: true, progress: "ThePornDB is not synced: nothing to sync, or no token, or its card is off." };
+  if (!key) return { done: true, progress: "ThePornDB is not synced: no token, or its card is off." };
+  if (!state.run && !(await syncNeeded(host, state, now))) return { done: true, progress: "ThePornDB is not synced: nothing needs it." };
+  // With no ThePornDB Scene held, no change is anyone's: straight on to the Favourites, pairings and wanted histories.
+  const held = state.run ? true : await holdsThePornDBScenes(host);
   let run: Run = state.run ?? {
     startedAt: now,
     from: new Date((state.syncedFrom ?? now - FIRST_LOOKBACK_MS) - OVERLAP_MS).toISOString(),
-    stream: "scenes",
+    stream: held ? "scenes" : "performers",
     page: 1,
-    more: true,
+    more: held,
     pending: [],
     refreshed: 0,
+    ...(state.wantedAfter !== undefined ? { wantedAfter: state.wantedAfter } : {}),
   };
   if (!state.run) await publishCard(host, "loading", state.lastFinished);
   const tpdb = thePornDBFor(host, key);
   let next: Run | null;
   try {
-    next = await advance(host, tpdb, thePornDBSourceFor(host, tpdb), run, now, state.pairsCheckedAt === undefined || now - state.pairsCheckedAt >= PAIRS_CHECK_MS);
+    next = await advance(host, tpdb, thePornDBSourceFor(host, tpdb), run, now, pairsDue(state, now));
   } catch (caught) {
     const waiting = thePornDBWaiting(caught);
     if (waiting) {
@@ -296,7 +343,8 @@ async function syncStep(host: Host, now: number): Promise<TaskStep> {
     return { done: false, progress: `Syncing ThePornDB: ${run.stream === "wanted" ? `newest Scenes of wanted histories, ${n(run.wanted?.length ?? 0)} to read` : `${STREAM_WORDS[run.stream]} changed, page ${n(Math.max(1, run.page - 1))}`}; ${count(run.refreshed, "Scene")} kept again.`, continueInMs: REQUEST_GAP_MS };
   }
   const pairsCheckedAt = run.pairsChecked ? run.startedAt : state.pairsCheckedAt;
-  const finished: SyncState = { v: 1, syncedFrom: run.startedAt, lastFinished: now, ...(pairsCheckedAt !== undefined ? { pairsCheckedAt } : {}) };
+  const wantedAfter = run.wantedAfter ?? state.wantedAfter;
+  const finished: SyncState = { v: 1, syncedFrom: run.startedAt, lastFinished: now, ...(pairsCheckedAt !== undefined ? { pairsCheckedAt } : {}), ...(wantedAfter !== undefined ? { wantedAfter } : {}) };
   await writeState(host, finished);
   await publishCard(host, "ok", now);
   return { done: true, progress: `Synced ThePornDB: ${count(run.refreshed, "Scene")} kept again.` };
@@ -305,8 +353,9 @@ async function syncStep(host: Host, now: number): Promise<TaskStep> {
 async function thePornDBSyncWanted(host: Host, now: number) {
   if (!(await syncKey(host))) return null;
   const state = await readThePornDBSync(host);
-  const due = state.run !== undefined || state.lastFinished === undefined || state.lastFinished + THEPORNDB_SYNC_PERIOD_MS <= now;
-  return due ? FIRST : null;
+  if (state.run !== undefined) return FIRST;
+  const due = state.lastFinished === undefined || state.lastFinished + THEPORNDB_SYNC_PERIOD_MS <= now;
+  return due && (await syncNeeded(host, state, now)) ? FIRST : null;
 }
 
 /** ThePornDB's sync as a task of Background work: level 1, as the Catalogue's sync. */
@@ -320,9 +369,10 @@ export const thePornDBSyncTask: Task = {
     return state.lastFinished === undefined ? null : state.lastFinished + THEPORNDB_SYNC_PERIOD_MS;
   },
   step: (host, now) => thePornDBSyncStep(host, now).catch(stopped("Syncing ThePornDB")),
-  runNow: async (host) => {
+  runNow: async (host, now) => {
     if (!(await syncKey(host))) return false;
     const state = await readThePornDBSync(host);
+    if (!state.run && !(await syncNeeded(host, state, now))) return false;
     if (!state.run) await writeState(host, { ...state, lastFinished: undefined });
     return true;
   },

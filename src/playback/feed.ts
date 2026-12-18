@@ -66,6 +66,7 @@ import { noteIndexerAnswer } from "../status/setup.ts";
 import { countMatchedRelease } from "../theporndb/automatic.ts";
 import { PER_PAGE, REQUEST_GAP_MS, ThePornDBError } from "../theporndb/client.ts";
 import { keepThePornDBScenes } from "../theporndb/keep.ts";
+import { stashDbKeyRemoved } from "../theporndb/key-removed.ts";
 import { readThePornDBKey, thePornDBFor } from "../theporndb/key.ts";
 import { StashDBError } from "../stashdb/client.ts";
 import { codeSearches, releaseProductCode, listsKept } from "../theporndb/jav-movies.ts";
@@ -231,7 +232,8 @@ export async function feedStep(host: Host, now = Date.now(), clock: () => number
   const apiKey = stashdb ? null : await readApiKey(host);
   const db = stashdb ?? (apiKey ? stashdbFor(host, apiKey) : null);
   const tpdbKey = await readThePornDBKey(host);
-  const tpdb = tpdbKey ? thePornDBFor(host, tpdbKey) : null;
+  // StashDB's key removed from a both-keys install: ThePornDB adds only what Viewers look up (`key-removed.ts`).
+  const tpdb = tpdbKey && !(await stashDbKeyRemoved(host)) ? thePornDBFor(host, tpdbKey) : null;
   // StashDB with its key first, the record; then ThePornDB with its token.
   const sources = catalogueSources({ stashdb: db, theporndb: tpdb, ids: kvIds(host.kv) });
   // ThePornDB's JAV titles, while the Owner keeps them: a release named by its product code is looked up there.

@@ -70,6 +70,8 @@ export async function thePornDBStudioOf(tpdb: ThePornDB, stash: Pick<WordStudio,
 interface Pair {
   /** The StashDB Studios that are the same; several when ThePornDB has no address and StashDB has several of the name. */
   ids: string[];
+  /** Their names, as the Catalogue's items carry them (`key-removed.ts` finds their Scenes by them). */
+  names?: string[];
   at: number;
 }
 
@@ -91,11 +93,21 @@ export async function stashDbStudiosOf(host: Host, stashdb: Pick<CatalogueSource
   const known = (await readJSON<Record<string, Pair>>(host.kv, key, (v) => typeof v === "object" && !Array.isArray(v)))?.[uuid];
   if (fitsPair(known) && now - known.at < PAIR_AGAIN_MS) return known.ids;
   const found = await stashdb.studiosLike(studio.name, studio.url ?? null);
-  const ids = found.filter((s) => sameStudioAcrossSources(studio, s)).map((s) => s.id);
+  const same = found.filter((s) => sameStudioAcrossSources(studio, s));
+  const ids = same.map((s) => s.id);
   // Read again just before the write: another Studio of this key may have been paired meanwhile.
   const group = (await readJSON<Record<string, Pair>>(host.kv, key, (v) => typeof v === "object" && !Array.isArray(v))) ?? {};
-  group[uuid] = { ids, at: now };
+  group[uuid] = { ids, names: [...new Set(same.map((s) => s.name))], at: now };
   // Storage full or busy: asked again next time.
   await Promise.resolve(host.kv.put(key, JSON.stringify(group))).catch(() => undefined);
   return ids;
+}
+
+/**
+ * The StashDB Studios a ThePornDB Studio was last paired with, by id and name, however long ago;
+ * null when it never was. Asks StashDB nothing (`key-removed.ts`: StashDB's key is gone).
+ */
+export async function rememberedStashDbStudios(host: Host, tpdbStudioId: string): Promise<{ ids: string[]; names: string[] } | null> {
+  const known = (await readJSON<Record<string, Pair>>(host.kv, pairKey(tpdbStudioId), (v) => typeof v === "object" && !Array.isArray(v)))?.[thePornDBUuidOf(tpdbStudioId)];
+  return fitsPair(known) ? { ids: known.ids, names: known.names ?? [] } : null;
 }

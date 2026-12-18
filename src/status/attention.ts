@@ -1,6 +1,7 @@
 // What needs the Owner: the one list behind the Status page's Needs attention panel and the health
 // route (`/ether/health`), so the two cannot disagree. It holds only what the Owner can fix: no
-// key for either Catalogue source, a key its source rejected (named), a StashDB sync that failed, storage nearly full, a scan of their
+// key for either Catalogue source, a key its source rejected (named), StashDB's key removed from an
+// install whose Catalogue holds StashDB's Scenes while ThePornDB's token stays, a StashDB sync that failed, storage nearly full, a scan of their
 // folders held back, a Background work task wanted for more than twice its period without a
 // step. A number the Owner cannot act on (estimated Scene counts, a daily limit reached) is a row
 // on a page, never a reason.
@@ -27,6 +28,7 @@ import { readScanState, type HeldLoss, type ScanState } from "../local/scan.ts";
 import { describeUsage, fullness, kvUsage, NEAR_FULL } from "../storage.ts";
 import { readSetup, sourceKeys, type SetupRecord, type SourceKeys } from "./setup.ts";
 import { readThePornDBKey, THEPORNDB_KEY_PLACE } from "../theporndb/key.ts";
+import { KEY_REMOVED_TEXT } from "../theporndb/key-removed.ts";
 import { readWorkFacts, type WorkState } from "../work/job.ts";
 import { overdueTasks, type Overdue } from "../work/status.ts";
 
@@ -38,14 +40,16 @@ export interface AttentionFacts {
   held: HeldLoss | undefined;
   /** Background work's tasks wanted more than twice their period without a step. */
   overdue: Overdue[];
+  /** StashDB's key removed while the Catalogue holds StashDB's Scenes and a ThePornDB token is saved (`key-removed.ts`). */
+  stashDbKeyRemoved: boolean;
 }
 
-/** What a route has read; the catalogue job's state may be left unread (null) when no key is saved. */
+/** What a route has read; the catalogue job's state may be left unread (null) when neither key is saved. */
 export interface AttentionRead {
   keySaved: boolean;
   thePornDBKeySaved: boolean;
   record: SetupRecord;
-  state: Pick<CatalogueState, "lastError"> | null;
+  state: Pick<CatalogueState, "lastError" | "scenesSince" | "run"> | null;
   usage: KvUsage | null;
   scan: Pick<ScanState, "held">;
   work: WorkState;
@@ -59,10 +63,11 @@ export const attentionFacts = (read: AttentionRead): AttentionFacts => ({
   usage: read.usage,
   held: read.scan.held,
   overdue: overdueTasks(read.work, read.now),
+  stashDbKeyRemoved: !read.keySaved && read.thePornDBKeySaved && !!read.state && (read.state.scenesSince !== null || read.state.run !== null),
 });
 
 export interface AttentionReason {
-  key: "key-missing" | "key-rejected" | "theporndb-key-rejected" | "sync-failed" | "storage-full" | "scan-held" | `work-overdue-${string}`;
+  key: "key-missing" | "key-rejected" | "theporndb-key-rejected" | "stashdb-key-removed" | "sync-failed" | "storage-full" | "scan-held" | `work-overdue-${string}`;
   /** What it is about, in a few words. */
   label: string;
   /** What is wrong and what to do, as sentences. */
@@ -80,6 +85,7 @@ export function attentionReasons(facts: AttentionFacts): AttentionReason[] {
   }
   if (keys.stashdb === "rejected") reasons.push({ key: "key-rejected", label: "StashDB API key", text: `StashDB rejected the API key; check it on ${KEY_PLACE}.`, tone: "negative" });
   if (keys.thePornDB === "rejected") reasons.push({ key: "theporndb-key-rejected", label: "ThePornDB API token", text: `ThePornDB rejected the API token; check it on ${THEPORNDB_KEY_PLACE}.`, tone: "negative" });
+  if (facts.stashDbKeyRemoved) reasons.push({ key: "stashdb-key-removed", label: "StashDB API key", text: `${KEY_REMOVED_TEXT}. Add it again on ${KEY_PLACE}.`, tone: "warning" });
   if (keys.stashdb === "ok" && lastError) {
     const why = lastError.message.replace(/\.+$/, "");
     reasons.push({ key: "sync-failed", label: "StashDB sync failed", text: `The last StashDB sync failed (${lastError.at}): ${why}. It is tried again within the hour.`, tone: "negative" });
@@ -106,9 +112,9 @@ const ownChecklist = (reason: AttentionReason) => reason.key === "key-missing" |
  */
 export const besideChecklist = (reasons: AttentionReason[], finished: boolean) => (finished ? reasons : reasons.filter((r) => !ownChecklist(r)));
 
-/** The facts, read for the health route. The catalogue job's state is not read without a key. */
+/** The facts, read for the health route. The catalogue job's state is not read without either key. */
 export async function readAttentionFacts(host: Host, now = Date.now()): Promise<AttentionFacts> {
   const [keySaved, thePornDBKeySaved] = await Promise.all([readApiKey(host).then((k) => k !== null), readThePornDBKey(host).then((k) => k !== null)]);
-  const [state, usage, scan, record, work] = await Promise.all([keySaved ? readState(host) : null, kvUsage(host.kv), readScanState(host), readSetup(host.kv), readWorkFacts(host)]);
+  const [state, usage, scan, record, work] = await Promise.all([keySaved || thePornDBKeySaved ? readState(host) : null, kvUsage(host.kv), readScanState(host), readSetup(host.kv), readWorkFacts(host)]);
   return attentionFacts({ keySaved, thePornDBKeySaved, record, state, usage, scan, work, now });
 }

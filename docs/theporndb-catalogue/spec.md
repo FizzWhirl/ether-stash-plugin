@@ -416,6 +416,30 @@ Scene. A key removed leaves its Scenes in place, no longer synced.
   Scene from its own source through `CatalogueSources`. ThePornDB's pace pauses the scan
   (`continueInMs`); a cooldown or failure leaves the file for the next scan. The weekly relook asks
   ThePornDB, one file a request, for the Local Scenes StashDB has nothing for.
+  As built (the final review): a ThePornDB hit goes through the keep (`writeSceneWithFile`,
+  `local/scene-with-file.ts`: Tags as StashDB's, `theporndb/held` set so the sync keeps it
+  current); with both keys a hit StashDB holds by a strict twin (`strictTwin`, the Merge's test:
+  one StashDB Scene of the paired Studio and day, the same title, a Performer in common) becomes
+  that StashDB Scene's Local file (`lookUpOnThePornDB`); one with no strict twin stays ThePornDB's.
+- **StashDB's key removed** from a both-keys install (the final review; `theporndb/key-removed.ts`):
+  the Catalogue job's state shows StashDB's Scenes imported (`catalogue/state-key.ts`) and no key
+  is saved. ThePornDB keeps nothing new but on-demand asks, each fetched Scene checked against the
+  StashDB items already in the Catalogue: the ThePornDB Studio's remembered pairing (its StashDB
+  names, kept with the pairing since), one Ether browse a Studio and day (the `studio` facet and a
+  `released` range, StashFlow's own shapes), dropped when one of the paired Studio's items lists a
+  Performer of it by plain name. An unpaired Studio's Scene is kept. Walks, the window, the feed's
+  ThePornDB look-ups, automatic counting and the sync's wanted reads wait; Needs attention gives
+  `stashdb-key-removed`.
+- **Merges and What to import** (the final review): a StashDB twin `keepScene` leaves out is never
+  Merged into; the ThePornDB Scene stays.
+- **The sync's gate** (the final review): it runs while the token is saved and its card on,
+  whenever something needs it (`syncNeeded`: held Scenes, wanted histories, Favourites' walks to
+  want or stop, pairings due their weekly check); with nothing held it skips `/changes`. Its reads
+  of wanted histories are capped at 40 a run (`WANTED_READS`) and rotate (`wantedAfter`). Its
+  upkeep wants Favourite Studios' walks too (`upkeepFavouriteWalks`), so a Favourite made before
+  the token (no walk is wanted without one) is walked once it is saved.
+- **On-demand failures** (the final review): a `bad_response` (a 4xx but 429, a body not read)
+  fails that ask alone (`failed`, logged); pace, cooldown and StashDB not answering put it off.
 - **Status page.** The Catalogue panel shows each source: Studios imported (automatic, Favourite,
   always), Scenes, last sync, and the cooldown when one is running.
 - **Glossary.** When built, CONTEXT.md's Scene and Local Scene say "a Catalogue source" where they
