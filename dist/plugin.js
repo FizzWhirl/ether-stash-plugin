@@ -2755,6 +2755,9 @@
   });
 
   // src/qs.ts
+  function encodeComponent(value) {
+    return encodeURIComponent(value);
+  }
   function httpParts(value) {
     const match = /^([a-zA-Z][a-zA-Z0-9+.-]*):\/\/([^/?#]*)/.exec(value.trim());
     if (match === null) return null;
@@ -21347,6 +21350,168 @@ ${phrase}`);
   init_client();
   init_storage();
   init_setup();
+
+  // src/theporndb/key.ts
+  init_build_timing();
+
+  // src/theporndb/client.ts
+  init_qs();
+  var THEPORNDB_API = "https://api.theporndb.net";
+  var USER_AGENT = "Ether add-on (stash-apps)";
+  var PER_PAGE = 25;
+  var RESULT_CAP = 1e4;
+  var LAST_PAGE = RESULT_CAP / PER_PAGE;
+  var REQUEST_GAP_MS2 = 3e3;
+  var FIRST_COOLDOWN_MS = 6e4;
+  var LONGEST_COOLDOWN_MS = 60 * 6e4;
+  var PACE_KEY = "theporndb/pace";
+  var CHANGES_PER_PAGE = 100;
+  var ThePornDBError = class extends Error {
+    constructor(failure, message, status, retryInMs = 0) {
+      super(message);
+      this.name = "ThePornDBError";
+      this.failure = failure;
+      this.status = status;
+      this.retryInMs = retryInMs;
+    }
+  };
+  var NO_PACE = { v: 1, next: 0, until: 0, cooldownMs: 0 };
+  async function readPace(kv) {
+    try {
+      const raw = await kv.get(PACE_KEY);
+      const parsed = raw ? JSON.parse(raw) : null;
+      if (parsed?.v !== 1) return NO_PACE;
+      return { v: 1, next: Number(parsed.next) || 0, until: Number(parsed.until) || 0, cooldownMs: Number(parsed.cooldownMs) || 0 };
+    } catch {
+      return NO_PACE;
+    }
+  }
+  var writePace = (kv, pace) => kv.put(PACE_KEY, JSON.stringify(pace));
+  var ONE_DAY = /^\d{4}-\d{2}-\d{2}$/;
+  function createThePornDB(options) {
+    const now = options.now ?? Date.now;
+    const { kv } = options;
+    async function takeTurn() {
+      const pace = await readPace(kv);
+      const at = now();
+      if (pace.until > at) {
+        throw new ThePornDBError("cooling_down", "ThePornDB refused too many requests; waiting before asking again", 429, pace.until - at);
+      }
+      if (pace.next > at) throw new ThePornDBError("paced", "ThePornDB's pace: the next request is not due yet", void 0, pace.next - at);
+      await writePace(kv, { ...pace, next: at + REQUEST_GAP_MS2 });
+    }
+    async function startCooldown() {
+      const pace = await readPace(kv);
+      const at = now();
+      if (pace.until > at) throw new ThePornDBError("cooling_down", "ThePornDB refused too many requests; waiting before asking again", 429, pace.until - at);
+      const cooldownMs = pace.cooldownMs > 0 ? Math.min(pace.cooldownMs * 2, LONGEST_COOLDOWN_MS) : FIRST_COOLDOWN_MS;
+      await writePace(kv, { ...pace, until: at + cooldownMs, cooldownMs });
+      throw new ThePornDBError("cooling_down", "ThePornDB refused too many requests; waiting before asking again", 429, cooldownMs);
+    }
+    async function call(path, query = {}) {
+      await takeTurn();
+      const search2 = Object.entries(query).map(([k, v]) => `${encodeComponent(k)}=${encodeComponent(String(v))}`).join("&");
+      let response;
+      try {
+        response = await options.fetch({
+          method: "GET",
+          url: `${THEPORNDB_API}${path}${search2 ? `?${search2}` : ""}`,
+          headers: { Accept: "application/json", Authorization: `Bearer ${options.apiKey}`, "User-Agent": USER_AGENT }
+        });
+      } catch (caught) {
+        throw new ThePornDBError("unreachable", `ThePornDB unreachable: ${caught instanceof Error ? caught.message : String(caught)}`);
+      }
+      const { status } = response;
+      if (status === 429) return startCooldown();
+      if (status === 401) throw new ThePornDBError("key_rejected", "ThePornDB rejected the API token", status);
+      if (status === 404) return null;
+      if (status === 403 || status >= 500) throw new ThePornDBError("unreachable", `ThePornDB answered HTTP ${status}`, status);
+      if (status !== 200) throw new ThePornDBError("bad_response", `ThePornDB answered HTTP ${status}`, status);
+      let parsed;
+      try {
+        parsed = JSON.parse(response.body);
+      } catch {
+        throw new ThePornDBError("bad_response", "ThePornDB answered with a body that is not JSON", status);
+      }
+      const pace = await readPace(kv);
+      if (pace.cooldownMs > 0) await writePace(kv, { ...pace, cooldownMs: 0 });
+      return parsed;
+    }
+    async function listPage(path, query, page, perPage) {
+      const size = perPage === PER_PAGE ? { per_page: perPage } : {};
+      const answer4 = await call(path, { ...query, page, ...size });
+      if (!answer4 || !Array.isArray(answer4.data)) throw new ThePornDBError("bad_response", `ThePornDB answered ${path} without a list`);
+      const lastPage = Math.min(Number(answer4.meta?.last_page) || page, Math.floor(RESULT_CAP / perPage));
+      return { items: answer4.data, more: page < lastPage && answer4.data.length > 0, capped: Number(answer4.meta?.total) >= RESULT_CAP };
+    }
+    return {
+      async check() {
+        const answer4 = await call("/auth/user");
+        const name = answer4?.data?.name;
+        if (typeof name !== "string") throw new ThePornDBError("bad_response", "ThePornDB answered /auth/user without an account");
+        return { name };
+      },
+      async scenesOn(kind, date, page) {
+        if (!ONE_DAY.test(date)) throw new Error(`ThePornDB lists are walked a day at a time, not by "${date}"`);
+        if (page > LAST_PAGE) return { items: [], more: false, capped: true };
+        return listPage(`/${kind}`, { date }, page, PER_PAGE);
+      },
+      async changes(type, from, page) {
+        const answer4 = await listPage(`/changes/${type}`, { from }, page, CHANGES_PER_PAGE);
+        return { ids: answer4.items.map((x) => x.uuid).filter((id) => typeof id === "string"), more: answer4.more };
+      },
+      get: call
+    };
+  }
+
+  // src/theporndb/key.ts
+  var THEPORNDB_KEY_SECRET = "theporndbApiKey";
+  var THEPORNDB_INTEGRATION_KEY = "theporndb";
+  var THEPORNDB_TEST_ROUTE = `/ether/v1/setup/${THEPORNDB_INTEGRATION_KEY}`;
+  var THEPORNDB_KEY_PLACE = "ThePornDB's card on Ether's Integrations page";
+  async function readThePornDBKey(host) {
+    try {
+      const value = await host.secret?.get(THEPORNDB_KEY_SECRET);
+      return typeof value === "string" && value.trim() !== "" ? value.trim() : null;
+    } catch {
+      return null;
+    }
+  }
+  function thePornDBFor(host, apiKey) {
+    return createThePornDB({ fetch: (request) => host.http.fetch(request), kv: host.kv, apiKey });
+  }
+  async function checkThePornDBKey(host) {
+    const key = await readThePornDBKey(host);
+    if (!key) return null;
+    try {
+      await thePornDBFor(host, key).check();
+      return { answer: "accepted", why: "" };
+    } catch (caught) {
+      if (caught instanceof ThePornDBError && caught.failure === "key_rejected") return { answer: "rejected", why: "" };
+      if (caught instanceof ThePornDBError && (caught.failure === "cooling_down" || caught.failure === "paced")) {
+        const what = caught.failure === "cooling_down" ? "ThePornDB refused too many requests" : "ThePornDB is busy with the add-on's other requests";
+        return { answer: "not checked", why: `${what}. The token was not checked; press Test again in ${duration(Math.max(1e3, caught.retryInMs))}.` };
+      }
+      const message = (caught instanceof Error ? caught.message : String(caught)).replace(/\.+$/, "");
+      return { answer: "not checked", why: `${message}. The token was not checked; press Test again in a few minutes.` };
+    }
+  }
+  async function thePornDBCardTest(host) {
+    const checked = await checkThePornDBKey(host);
+    if (!checked) return { ok: false, message: "No ThePornDB API token is saved." };
+    if (checked.answer === "accepted") return { ok: true, message: "ThePornDB accepted the API token." };
+    if (checked.answer === "rejected") return { ok: false, message: "ThePornDB rejected the API token." };
+    return { ok: false, message: checked.why };
+  }
+  async function thePornDBTestNote(host) {
+    const checked = await checkThePornDBKey(host);
+    if (!checked) return null;
+    if (checked.answer === "accepted") return { ok: true, text: "ThePornDB accepted the API token." };
+    if (checked.answer === "rejected") return { ok: false, text: `ThePornDB rejected the API token; check it on ${THEPORNDB_KEY_PLACE}.` };
+    return { ok: false, text: checked.why };
+  }
+
+  // src/status/test-button.ts
   async function integrationTest(host) {
     const key = await readApiKey(host);
     if (!key) return { ok: false, message: "No StashDB API key is saved." };
@@ -21387,7 +21552,11 @@ ${phrase}`);
     const facts = attentionFacts({ keySaved: key !== null, record, state, usage, scan, work, now });
     const reasons = besideChecklist(attentionReasons(facts), progress.finished);
     const problem = reasons[0];
-    if (facts.key !== "ok") return { ok: false, message: setupVerdict(progress, { problem: problem?.text, available: null, synced: null }) };
+    if (facts.key !== "ok") {
+      const message = setupVerdict(progress, { problem: problem?.text, available: null, synced: null });
+      const tpdb2 = await thePornDBTestNote(host);
+      return { ok: false, message: tpdb2 ? `${message} ${tpdb2.text}` : message };
+    }
     const parts = [setupVerdict(progress, { problem: problem?.text, ...availableAndSynced(state, counts2, now) })];
     let ok = problem?.tone !== "negative";
     const storage = reasons.find((r) => r.key === "storage-full");
@@ -21399,6 +21568,11 @@ ${phrase}`);
     }
     const hints = await hintProvidersNote(host).catch(() => null);
     if (hints) parts.push(hints);
+    const tpdb = await thePornDBTestNote(host);
+    if (tpdb) {
+      parts.push(tpdb.text);
+      ok &&= tpdb.ok;
+    }
     return { ok, message: parts.join(" ") };
   }
   async function hintProvidersNote(host) {
@@ -21812,6 +21986,7 @@ ${phrase}`);
     }
     if (path === "/ether/test") return json(200, await testVerdict(host()));
     if (path === TEST_ROUTE && method === "POST") return json(200, await keyTest(host()));
+    if (path === THEPORNDB_TEST_ROUTE && method === "POST") return json(200, await thePornDBCardTest(host()));
     if (path === SETUP_BUILD_TEST && method === "POST") return json(200, await buildTest(host()));
     if (path === SETUP_SOURCES_TEST && method === "POST") return json(200, await sourcesTest(host()));
     if (path === SETUP_CONNECTED_TEST && method === "POST") return json(200, await connectedTest(host()));

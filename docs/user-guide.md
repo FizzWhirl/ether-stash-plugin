@@ -140,6 +140,11 @@ Until this step is done, Ether keeps the add-on's Scenes hidden. The key is stor
 sent only to stashdb.org. It is the same key as on the **StashDB** card on Ether's **Integrations**
 page: change it in either place.
 
+A **ThePornDB** card sits beside it on the **Integrations** page. A ThePornDB API token (from the
+API page of a free theporndb.net account) can be saved there; **Test connection**, and the add-on's
+**Test** button, say whether ThePornDB accepted it. The token is sent only to theporndb.net. Nothing
+is imported from ThePornDB yet.
+
 ### 2. Choose what to import (optional)
 
 Leave this step as it is to import all of StashDB, about a million Scenes. Or narrow it to what
