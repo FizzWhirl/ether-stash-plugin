@@ -79,24 +79,24 @@ describe("the set-up checklist", () => {
     assert.deepEqual(panelTitles(body.spec), ["$t:statusSetupPanel"]);
     assert.equal(en.statusSetupPanel, "Set up");
     assert.deepEqual(body.data.setup.map((r) => r.label), [
-      "1. Connect to StashDB",
+      "1. Connect a Catalogue source",
       "2. Choose what to import",
       "3. Build the Catalogue",
       "4. Set up sources",
       "5. Connect an app",
       "6. Play a Scene",
     ]);
-    assert.equal(step(body, 1).value, "Create a free account at stashdb.org and copy the API key from your account page. Paste it into StashDB's card on Ether's Integrations page.");
+    assert.equal(step(body, 1).value, "Save a StashDB API key, a ThePornDB API token, or both. StashDB is invite-only: with an account at stashdb.org, copy the API key from your account page into StashDB's card on Ether's Integrations page. ThePornDB is open to anyone: make a free account at theporndb.net and copy the API token from its API page into ThePornDB's card on Ether's Integrations page.");
     // Only the first step not done shows its instruction.
     assert.deepEqual(body.data.setup.slice(1).map((r) => r.value), ["Not done yet", "Not done yet", "Not checked yet", "Not done yet", "Not done yet"]);
     assert.deepEqual(body.data.setup.slice(1).map((r) => r.tone), ["muted", "muted", "muted", "muted", "muted"]);
     assert.deepEqual(buttons(body), [], "nothing to build before a key is saved");
     // The checklist says a key is needed; Needs attention does not say it again, and health still does.
     assert.deepEqual(body.data.attention, []);
-    assert.deepEqual(await health(h), { status: "attention", reason: "Add your StashDB API key on StashDB's card on Ether's Integrations page." });
+    assert.deepEqual(await health(h), { status: "attention", reason: "Add a StashDB API key on StashDB's card on Ether's Integrations page, or a ThePornDB API token on ThePornDB's card on Ether's Integrations page." });
   });
 
-  describe("1. Connect to StashDB", () => {
+  describe("1. Connect a Catalogue source, with a StashDB key", () => {
     it("is done once a key is saved, and moves the Owner on to what to import", async () => {
       const h = withKey();
       const body = await page(h);
@@ -362,7 +362,7 @@ describe("the set-up checklist", () => {
       h.secrets.delete("stashdbApiKey");
       const body = await page(h);
       assert.deepEqual(panelTitles(body.spec), AFTER);
-      assert.deepEqual(body.data.attention.map((r) => [r.key, r.value]), [["key-missing", "Add your StashDB API key on StashDB's card on Ether's Integrations page."]]);
+      assert.deepEqual(body.data.attention.map((r) => [r.key, r.value]), [["key-missing", "Add a StashDB API key on StashDB's card on Ether's Integrations page, or a ThePornDB API token on ThePornDB's card on Ether's Integrations page."]]);
     });
 
     it("is finished whichever step came last, the key's included", async () => {

@@ -88,11 +88,11 @@ describe("the Test button, with a ThePornDB token saved", () => {
     assert.deepEqual(await post(h, "/ether/test"), { ok: true, message: "Next is Choose what to import. The Status page says how. ThePornDB accepted the API token." });
   });
 
-  it("is not ok when ThePornDB rejects it, and says where to fix it", async () => {
+  it("is not ok when ThePornDB rejects it, and says where to fix it: set-up step 1 counts both keys", async () => {
     const { h } = install("wrong");
     assert.deepEqual(await post(h, "/ether/test"), {
       ok: false,
-      message: "Next is Choose what to import. The Status page says how. ThePornDB rejected the API token; check it on ThePornDB's card on Ether's Integrations page.",
+      message: "ThePornDB rejected the API token. Check it on ThePornDB's card on Ether's Integrations page, then press Test connection there.",
     });
   });
 

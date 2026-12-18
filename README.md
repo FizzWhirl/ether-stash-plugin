@@ -68,7 +68,7 @@ providers you set up in Ether.
 | | |
 |---|---|
 | Ether | **v0.4.1** or later. |
-| StashDB | A free account and its API key (the READ role is enough). |
+| A Catalogue source | A [StashDB](https://stashdb.org) API key (invite-only; the READ role is enough), a [ThePornDB](https://theporndb.net) API token (open to anyone), or both. |
 | Database | **PostgreSQL recommended.** The full Catalogue is about a million Scenes (some 40 GB). SQLite works but every write waits its turn, so a sync can hold up the rest of Ether. |
 | Sources in Ether | An indexer covering adult releases, and a debrid service or a Usenet provider. Without them Scenes browse but nothing plays. |
 | An app | [StashFlow](https://github.com/Alchemist-Aloha/StashFlow) (tested with 1.46.0) or [Kodi's Stash add-on](https://github.com/gitgiggety/plugin.video.stash) (tested with 0.0.10 in Kodi 21). |
@@ -91,9 +91,11 @@ To check a download: `sha256sum -c stash-apps-<version>.etherpkg.sha256`, or
 Ether's setup drawer walks you through seven steps and saves each as you go. You can leave and come
 back: open the add-on on Ether's **Plugins** page and press **Open** beside **Continue setup**.
 
-1. **Connect to StashDB:** paste your StashDB API key.
-2. **Choose what to import** (optional): all of StashDB, or a narrower part of it.
-3. **Build the Catalogue:** this runs for several hours in the background.
+1. **Connect a Catalogue source:** paste your StashDB API key, your ThePornDB API token, or both.
+2. **Choose what to import** (optional): all of StashDB, or a narrower part of it; with ThePornDB
+   alone, which Scenes of the Studios it imports are kept.
+3. **Build the Catalogue:** with StashDB, this runs for several hours in the background; with
+   ThePornDB alone, Studios come in as your sources find their Releases or Viewers favourite them.
 4. **Set up sources** in Ether: an indexer, and a debrid service or Usenet provider.
 5. **Add your own files** (optional): pick the folders that hold them.
 6. **Connect an app:** turn **Stash** on in Ether's **Apps**, create a sign-in, and add the server
