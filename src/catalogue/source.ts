@@ -35,6 +35,11 @@ export interface CatalogueSource {
   performerScenes(performerId: string, page: number, perPage: number): Promise<ScenePage>;
   /** One Scene by id, a deleted one too (`deleted: true`); null when unknown or another source's id. */
   scene(id: string): Promise<StashScene | null>;
+  /**
+   * One Scene by the source's own number for it (ThePornDB's `_id`, which a Hint provider's
+   * catalogue names it by: `porndb:<number>`); null when unknown. Absent where a source has none.
+   */
+  sceneByNumber?(n: number): Promise<StashScene | null>;
   /** The source's own Scene search for `term`, best first, at most `perPage`. May include deleted Scenes. */
   search(term: string, perPage: number): Promise<StashScene[]>;
   /**

@@ -70,6 +70,28 @@ What each ticket built, the seams to reuse, decisions, and anything left for lat
   `date_operation` are taken from the enums as reported, not timed or checked for order on a
   throwaway Ether yet; Scenes with no date are reached only in the first pass of a capped list;
   new Scenes after a walk come through `/changes` (#11); the Status page does not count walks yet.
+## #9 ThePornDB 05: automatic Studios (2026-12-18)
+
+- **Built:** the feed (`playback/feed.ts`) reads on a ThePornDB-only install: its source is StashDB
+  with a key, else ThePornDB (`thePornDBOnlyKey`); a paced ThePornDB request puts the release back
+  at the queue's head and answers `continueInMs`; Performer names are cached per source
+  (`theporndb:<name>`); TPB's StashDB ids are collected only with a StashDB key. A Porn Tube entry's
+  number rides on its releases (`HintCandidate.tpdbNumber`, `hints/catalogues.ts`) and is read with
+  the new optional `CatalogueSource.sceneByNumber`, tried with the day's Scenes of its Performers
+  under rule (f) (the rule is unchanged: a new way to find the Scenes it is tried on), the read
+  Scene kept on the queued release so a paced retry does not read it again. `theporndb/automatic.ts`:
+  `countMatchedRelease` (3 distinct Scenes in 30 days, `theporndb/automatic/counts`),
+  `importStudioAutomatically` (`theporndb/automatic/imported`, `readAutomaticStudios` for Status).
+  The import wants #8's walk (`wantHistory(host, {kind: "studio", id}, "automatic")`). Creator sites:
+  `isCreatorSite(studio, platforms)` reads `network` too (new optional `StashStudioRef.network`,
+  ThePornDB only), platforms learnt in `theporndb/platforms` (`learnPlatforms`: two colon-named sites
+  make one; `creatorSiteLeftOut`; `Kept.creatorSites`), setting `creatorSites`. Status: a Catalogue row "Studios imported
+  automatically", the panel drawn when there are any. Test: `test/theporndb-automatic.test.ts`.
+- **Seams to reuse:** `creatorSiteLeftOut(host, scenes)` for any keep. `countMatchedRelease` for #14 when the feed asks ThePornDB with both keys.
+- **Decisions:** ThePornDB-only, as #7; Scenes, not Releases, are counted; an automatic Studio is
+  never unwanted (its new days come with #11's sync).
+- **Manifest/settings:** setting `creatorSites` (bool, What to import, in the guided set-up's
+  import step); no kind item field or permission added.
 
 ## #7 ThePornDB 03: a ThePornDB-only install, filled on demand (2026-12-18)
 

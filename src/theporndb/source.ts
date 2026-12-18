@@ -111,7 +111,13 @@ function images(s: TpdbScene): StashImage[] {
 function studioOf(site: TpdbSite | null): StashScene["studio"] {
   if (!site?.uuid) return null;
   const above = [site.parent, site.network].find((p) => p?.uuid && p.uuid !== site.uuid) ?? null;
-  return { id: thePornDbId(site.uuid), name: site.name, parent: above ? { id: thePornDbId(above.uuid), name: above.name } : null };
+  const network = site.network?.uuid && site.network.uuid !== site.uuid && site.network.uuid !== above?.uuid ? site.network : null;
+  return {
+    id: thePornDbId(site.uuid),
+    name: site.name,
+    parent: above ? { id: thePornDbId(above.uuid), name: above.name } : null,
+    ...(network ? { network: { id: thePornDbId(network.uuid), name: network.name } } : {}),
+  };
 }
 
 /** A ThePornDB Scene in the `StashScene` shape, its ids `tpdb-`. */
@@ -229,6 +235,12 @@ export function thePornDBSource(tpdb: ThePornDB, ids: ThePornDBIds): CatalogueSo
       return n === null ? EMPTY : scenes({ ...TPDB_QUERY.performer(n), ...TPDB_QUERY.oldestCreated }, pageNo, perPage);
     },
     scene: sceneById,
+    async sceneByNumber(n) {
+      // `/scenes/<number>` answers as `/scenes/<uuid>` does (namer's `metadataapi.py` asks it so).
+      if (!Number.isSafeInteger(n) || n <= 0) return null;
+      const found = await tpdb.get<{ data?: TpdbScene }>(`/scenes/${n}`);
+      return found?.data?.id ? sceneFromThePornDB(found.data) : null;
+    },
     async search(term, perPage) {
       return (await scenes({ q: term }, 1, perPage)).scenes;
     },

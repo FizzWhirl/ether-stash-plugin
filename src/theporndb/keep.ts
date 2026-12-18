@@ -3,7 +3,7 @@
 // Scene items, the same items a StashDB Scene becomes (`catalogue/item.ts`), so StashFlow, the
 // search, rule (f) and Play read them alike.
 //
-// - **What is left out:** creator sites (`isCreatorSite`), Scenes the Owner's What to import
+// - **What is left out:** creator sites (`isCreatorSite`) unless the Owner keeps them, Scenes the Owner's What to import
 //   leaves out (`keepScene`), and Scenes dated after today unless the Owner lists those
 //   (`readShowUpcoming`): a later fetch of the same Scene keeps it once its day has come.
 // - **Each write states the whole item** (Ether replaces every field), with its Available state
@@ -24,17 +24,104 @@ import { withLocalFile } from "../local/scenes.ts";
 import { LocalFileStore } from "../local/store.ts";
 import { ReleaseStore } from "../playback/store.ts";
 import type { StashScene } from "../stashdb/client.ts";
+import { readJSON } from "../storage.ts";
+
+/** The What to import setting that keeps creator sites (`isCreatorSite`); off by default. */
+export const CREATOR_SITES_SETTING = "creatorSites";
+
+/** Whether the Owner keeps creator sites' Scenes. */
+export async function readCreatorSites(host: Host): Promise<boolean> {
+  try {
+    const s = ((await host.settings?.get()) ?? {}) as Record<string, unknown>;
+    return s[CREATOR_SITES_SETTING] === true;
+  } catch {
+    return false;
+  }
+}
+
+/** The ThePornDB Studios above a Studio: its parent and its network. */
+const above = (studio: NonNullable<StashScene["studio"]>) => [studio.parent, studio.network].filter((s): s is { id: string; name: string } => !!s);
+
+/** The Studio above it that a Studio is named after with a colon (`ManyVids: <creator>`), if any. */
+function platformNamedIn(studio: NonNullable<StashScene["studio"]>): { id: string; name: string } | null {
+  const colon = studio.name.indexOf(":");
+  if (colon <= 0) return null;
+  const prefix = studio.name.slice(0, colon).trim().toLowerCase();
+  return above(studio).find((s) => s.name.trim().toLowerCase() === prefix) ?? null;
+}
 
 /**
- * A creator's own page on a clip platform (`ManyVids: <creator>`), told apart by its name alone:
- * the site is named after its parent or network, a colon, and the creator. 87% of a day's
- * ThePornDB Scenes were on such sites (ADR-0008). The setting that includes them, and the
- * platforms whose creators' sites are named otherwise, are the automatic-Studios ticket's (#9).
+ * A creator's own page on a clip platform, told apart by structure alone (no platform is named
+ * here): a Studio named after its parent or network, a colon, and the creator (`ManyVids: <creator>`);
+ * or one whose parent or network is such a platform (`platforms`, learnt from the first kind, as
+ * `learnPlatforms` keeps them), since a platform names some creators' pages plainly (on
+ * 2026-12-01 one platform's network held both `<Platform>: <creator>` pages and plainly named
+ * ones); or the platform itself. 87% of a day's ThePornDB Scenes were on such pages (ADR-0008).
  */
-export function isCreatorSite(studio: StashScene["studio"]): boolean {
-  if (!studio?.parent) return false;
-  const colon = studio.name.indexOf(":");
-  return colon > 0 && studio.name.slice(0, colon).trim().toLowerCase() === studio.parent.name.trim().toLowerCase();
+export function isCreatorSite(studio: StashScene["studio"], platforms: ReadonlySet<string> = new Set()): boolean {
+  if (!studio) return false;
+  if (platformNamedIn(studio)) return true;
+  return platforms.has(studio.id) || above(studio).some((s) => platforms.has(s.id));
+}
+
+/** The clip platforms learnt so far, by ThePornDB id (`isCreatorSite`). */
+export const PLATFORMS_KEY = "theporndb/platforms";
+/** Studios named `<it>: <creator>` that make a parent or network a platform: one may be a series of a studio's own. */
+export const PLATFORM_SITES = 2;
+/** Bounds on what is kept: a handful of platforms are known (ADR-0008). */
+const MAX_PLATFORMS = 200;
+const MAX_WATCHED = 500;
+
+interface Platforms {
+  v: 1;
+  /** Platforms by id, with their names. */
+  platforms: Record<string, string>;
+  /** A parent or network seen with fewer than `PLATFORM_SITES` Studios named after it so far: their ids. */
+  named: Record<string, string[]>;
+}
+
+const fitsPlatforms = (v: Platforms) => v?.v === 1 && typeof v.platforms === "object" && typeof v.named === "object";
+const readPlatformState = async (host: Host): Promise<Platforms> => (await readJSON<Platforms>(host.kv, PLATFORMS_KEY, fitsPlatforms)) ?? { v: 1, platforms: {}, named: {} };
+
+/** The clip platforms learnt so far. */
+export async function readPlatforms(host: Host): Promise<Set<string>> {
+  return new Set(Object.keys((await readPlatformState(host)).platforms));
+}
+
+/**
+ * Learns the platforms these Scenes show: a parent or network with `PLATFORM_SITES` Studios named
+ * after it with a colon is one. Answers every platform known. Never throws.
+ */
+export async function learnPlatforms(host: Host, scenes: StashScene[]): Promise<Set<string>> {
+  const known = await readPlatformState(host);
+  let changed = false;
+  for (const s of scenes) {
+    const platform = s.studio ? platformNamedIn(s.studio) : null;
+    if (!platform || known.platforms[platform.id] !== undefined || Object.keys(known.platforms).length >= MAX_PLATFORMS) continue;
+    const named = known.named[platform.id] ?? [];
+    if (named.includes(s.studio!.id)) continue;
+    named.push(s.studio!.id);
+    changed = true;
+    if (named.length >= PLATFORM_SITES) {
+      known.platforms[platform.id] = platform.name;
+      delete known.named[platform.id];
+    } else if (known.named[platform.id] || Object.keys(known.named).length < MAX_WATCHED) known.named[platform.id] = named;
+  }
+  if (changed) {
+    try {
+      await host.kv.put(PLATFORMS_KEY, JSON.stringify(known));
+    } catch {
+      // Storage full or busy: learnt again from the next Scenes.
+    }
+  }
+  return new Set(Object.keys(known.platforms));
+}
+
+/** Which Scenes are left out as a creator site's (none while the Owner keeps those), the platforms these Scenes show learnt first. */
+export async function creatorSiteLeftOut(host: Host, scenes: StashScene[]): Promise<(s: StashScene) => boolean> {
+  const platforms = await learnPlatforms(host, scenes);
+  if (await readCreatorSites(host)) return () => false;
+  return (s) => isCreatorSite(s.studio, platforms);
 }
 
 export type NameKind = "studio" | "performer" | "tag";
@@ -43,13 +130,7 @@ export type NameKind = "studio" | "performer" | "tag";
 const namesKey = (kind: NameKind, id: string) => `theporndb/names/${kind}/${id.slice(THEPORNDB_PREFIX.length, THEPORNDB_PREFIX.length + 2).toLowerCase()}`;
 
 async function readGroup(host: Host, key: string): Promise<Record<string, string>> {
-  try {
-    const raw = await host.kv.get(key);
-    const parsed = raw ? (JSON.parse(raw) as unknown) : null;
-    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? (parsed as Record<string, string>) : {};
-  } catch {
-    return {};
-  }
+  return (await readJSON<Record<string, string>>(host.kv, key, (v) => typeof v === "object" && !Array.isArray(v))) ?? {};
 }
 
 /** The names of these ThePornDB ids that kept Scenes named, in order; an unknown id is left out. */
@@ -112,6 +193,8 @@ export async function holdsThePornDBScenes(host: Host): Promise<boolean> {
 export interface Kept {
   written: KindItemInput[];
   leftOut: number;
+  /** The ids of the Scenes on creator sites the Owner does not keep (`isCreatorSite`), kept for a Local file or not. */
+  creatorSites: Set<string>;
 }
 
 /** Keeps these ThePornDB Scenes as Scene items, leaving out what the Catalogue does not hold. */
@@ -123,8 +206,10 @@ export async function keepThePornDBScenes(host: Host, scenes: StashScene[], nowM
   const today = todayOf(nowMs);
   const files = new LocalFileStore(host.kv);
   const local = await files.scenesWithFiles(scenes.map((s) => s.id));
-  const wanted = scenes.filter((s) => !s.deleted && (local.has(s.id) || (!isCreatorSite(s.studio) && keepScene(s, filters) && (showUpcoming || !isUpcoming(s, today)))));
-  if (wanted.length === 0) return { written: [], leftOut: scenes.length };
+  const leftOut = await creatorSiteLeftOut(host, scenes);
+  const creatorSites = new Set(scenes.filter(leftOut).map((s) => s.id));
+  const wanted = scenes.filter((s) => !s.deleted && (local.has(s.id) || (!creatorSites.has(s.id) && keepScene(s, filters) && (showUpcoming || !isUpcoming(s, today)))));
+  if (wanted.length === 0) return { written: [], leftOut: scenes.length, creatorSites };
   const available = await new ReleaseStore(host).availability(wanted.map((s) => s.id));
   const items = wanted.map((s) => (local.has(s.id) ? withLocalFile(sceneToItem(s, true, filters)) : sceneToItem(s, available.has(s.id), filters)));
   await kinds.upsert(KIND, items);
@@ -132,5 +217,5 @@ export async function keepThePornDBScenes(host: Host, scenes: StashScene[], nowM
   await rememberNames(host, wanted);
   // Hidden Performers named by these Scenes are shown again (`performer-presence.ts`).
   await noteScenePerformers(host, items).catch(() => undefined);
-  return { written: items, leftOut: scenes.length - wanted.length };
+  return { written: items, leftOut: scenes.length - wanted.length, creatorSites };
 }

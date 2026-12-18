@@ -135,6 +135,14 @@ Scene. A key removed leaves its Scenes in place, no longer synced.
   and ratings take `tpdb-` ids; Favourites' Packs look only at StashDB Favourites.
 - **Creator sites** are told apart structurally: a site whose parent or network is a clip platform,
   that is a network whose sites are named `<Network>: <creator>`. No list of platforms.
+  As built (#9): `isCreatorSite` (`theporndb/keep.ts`) reads the site's parent and network (a
+  ThePornDB Studio carries `network` beside `parent` when they differ): a site named after either
+  with a colon is a creator site; a parent or network with two such sites seen (one may be a
+  studio's own series) is a platform, learnt from every Scene kept or Matched
+  (`theporndb/platforms`), and a site under a learnt platform, or the platform itself, is a creator
+  site too. A plainly named page under a platform fewer than two colon-named sites have been seen
+  under yet is not known as one. The setting `creatorSites` (What to import,
+  off) keeps them, in every keep and for automatic Studios.
 - **JAV and movies** come from `/jav` and `/movies` into the same `scene` kind, with a field saying
   which; a JAV label is the Studio and its product code the code. Two settings, off by default.
 - **Sync** reads `/changes/{scenes,performers}?from=` (ids, 100 a page), refetching only items the
@@ -155,6 +163,19 @@ Scene. A key removed leaves its Scenes in place, no longer synced.
   (step 3 is now per source) and counts matched Releases per ThePornDB site for automatic Studios.
   Porn Tube's `tpdb_catalog` entries may carry ThePornDB ids directly; use them when they do.
   TPB's StashDB-id list counts only with a StashDB key. Hint providers count only while on.
+  As built (#9): only while ThePornDB is the install's one source (with both keys the feed asks
+  StashDB alone, as before; #14). Each Scene counts once (a Scene's 1080p and 4K Releases are one),
+  so the threshold is 3 Scenes Matched within 30 days (`theporndb/automatic.ts`); a Hint
+  provider's Release counts only while it is on when it is Matched. A Porn Tube entry's id
+  (`porndb:<digits>`) is read as `/scenes/<number>` (`sceneByNumber`, measured 2026-12-19: it and
+  `/scenes/<uuid>` both answer); that Scene and the day's Scenes of its Performers are tried
+  together under rule (f), so a sister Scene the release names wins; when none fits, the name is
+  looked up as any other. A ThePornDB Scene Matched is kept (`keepThePornDBScenes`) before its
+  Release is stored, and counts only when kept and not a creator site's: What to import decides
+  first. A paced request puts the release back
+  at the head of the queue. An imported Studio's history is wanted for `"automatic"` from #8's walk
+  (`wantHistory`, `theporndb/history.ts`), and the hourly sync (#11) brings its new Scenes; the
+  Status page's Catalogue panel lists the Studios imported (`theporndb/automatic/imported`).
 - **Both keys.**
   - StashDB Scenes are imported as today.
   - A ThePornDB Scene is kept only when no StashDB Scene Matches it (Studio, date, Performers).

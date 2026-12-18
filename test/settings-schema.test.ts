@@ -54,6 +54,7 @@ describe("the settings an Owner sees", () => {
       "Non-binary people",
       "Released from (year)",
       "List Scenes before their release date",
+      "ThePornDB's creator sites",
       "Leave out these Tags",
       "Leave out these Studios",
       "Shortest length (minutes)",

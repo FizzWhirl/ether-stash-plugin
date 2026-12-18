@@ -140,6 +140,13 @@
           "default": false
         },
         {
+          "key": "creatorSites",
+          "kind": "bool",
+          "label": "ThePornDB's creator sites",
+          "description": "Off: ThePornDB Scenes from a creator's own page on a clip platform (named like ManyVids: <creator>) are left out, and never imported automatically.",
+          "default": false
+        },
+        {
           "key": "excludeTags",
           "kind": "multiSelect",
           "label": "Leave out these Tags",
