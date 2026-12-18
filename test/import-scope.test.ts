@@ -159,6 +159,29 @@ describe("the import scope", () => {
     (host as unknown as { http: unknown }).http = httpOf((request) => tpdb.fetch(request));
     assert.equal(await scopeNamesNote(host, db), "What to import: Tags neither StashDB nor ThePornDB knows: Virtul Realty. Studios neither StashDB nor ThePornDB knows: Nowhere Films. Check the spelling.");
   });
+
+  // #40: on a ThePornDB-only install the pickers offer ThePornDB's names alone, so they are asked of it alone.
+  it("with a ThePornDB token alone, names what ThePornDB does not know, asking at most 4 names and skipping one it could not be asked about", async () => {
+    const tpdb = new FakeThePornDB(() => T0);
+    tpdb.tags = [{ id: 1, uuid: tpdbUuid(1, 9), name: "Pegging POV" }];
+    tpdb.sites = [{ uuid: tpdbUuid(11, 1), id: 11, parent_id: null, network_id: null, name: "Harbour Studio", url: null }];
+    const only = (settings: Record<string, unknown>) => {
+      const host = new MemoryHost({ sources: {} });
+      host.secrets.set(THEPORNDB_KEY_SECRET, FakeThePornDB.TOKEN);
+      (host as unknown as { settings: unknown }).settings = { get: () => settings };
+      (host as unknown as { http: unknown }).http = httpOf((request) => tpdb.fetch(request));
+      return host;
+    };
+    assert.equal(await scopeNamesNote(only({ excludeTags: ["Virtul Realty", "Pegging Pov"], excludeStudios: ["Harbour Studio", "Nowhere Films"] })), "What to import: Tags ThePornDB does not know: Virtul Realty. Studios ThePornDB does not know: Nowhere Films. Check the spelling.");
+    assert.equal(await scopeNamesNote(only({ excludeTags: ["Pegging POV"] })), null);
+
+    const asked = tpdb.received.length;
+    assert.equal(await scopeNamesNote(only({ excludeTags: ["A1", "A2", "A3", "A4", "A5", "A6"] })), "What to import: Tags ThePornDB does not know: A1, A2, A3, A4. Check the spelling.");
+    assert.equal(tpdb.received.length - asked, 4, "at most 4 names asked");
+
+    tpdb.down = "no answer";
+    assert.equal(await scopeNamesNote(only({ excludeTags: ["Virtul Realty"] })), null, "a name ThePornDB could not be asked about is not named");
+  });
 });
 
 describe("the Tag and Studio pickers in settings (ether#771)", () => {
