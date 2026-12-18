@@ -4,12 +4,14 @@
 // automatic Studios); off, none is kept, whatever fetched it (`keepThePornDBScenes`).
 //
 // - **A JAV title** is a Scene whose Studio is its label (ThePornDB's site) and whose code is its
-//   product code (`productCode`), by which rule (f) Matches a Release (`codeMatches`) and the feed
-//   finds it (`releaseProductCode`).
+//   product code (`matching/product-code.ts`); the feed finds it by a release's code
+//   (`releaseProductCode`) and takes it only when the two codes are the same code.
 // - **A movie** is one long Scene, not linked to the Scenes inside it.
 // - The item's `sceneType` field says which ("JAV", "Movie"; a Scene has none), for the Owner's Rules.
 
 import type { Host } from "../host.ts";
+import { hasDate } from "../matching/rule-f.ts";
+import { normalCode, releaseCodeParts } from "../matching/product-code.ts";
 import type { SceneType, StashScene } from "../stashdb/client.ts";
 
 /** The What to import switches. */
@@ -30,46 +32,40 @@ export async function listsKept(host: Host): Promise<ThePornDBList[]> {
   return ["scenes", ...(s[JAV_SETTING] === true ? (["jav"] as const) : []), ...(s[MOVIES_SETTING] === true ? (["movies"] as const) : [])];
 }
 
+/** Each Scene type's list on ThePornDB: where it is listed, searched and read by id (`/jav/<uuid>`; `/scenes/<uuid>` is a 404, measured 2026-12-19). */
+export const LIST_OF_TYPE: Record<SceneType, ThePornDBList> = { JAV: "jav", Movie: "movies" };
+
+/** The list a Scene is on: a JAV title's or a movie's own, else `/scenes`. */
+export const listOfScene = (scene: Pick<StashScene, "sceneType">): ThePornDBList => (scene.sceneType ? LIST_OF_TYPE[scene.sceneType] : "scenes");
+
 /** Whether the Owner keeps this Scene's kind: a Scene always, a JAV title or a movie only switched on. */
 export function keptKind(scene: StashScene, lists: readonly ThePornDBList[]): boolean {
-  if (!scene.sceneType) return true;
-  return lists.includes(scene.sceneType === "JAV" ? "jav" : "movies");
+  return lists.includes(listOfScene(scene));
 }
 
 /** ThePornDB's `type` as the `sceneType` field spells it; undefined for a Scene (or a type not known). */
 export function sceneTypeOf(type: string | null | undefined): SceneType | undefined {
   const t = (type ?? "").trim().toLowerCase();
-  return t === "jav" ? "JAV" : t === "movie" ? "Movie" : undefined;
+  return (Object.keys(LIST_OF_TYPE) as SceneType[]).find((k) => k.toLowerCase() === t);
 }
 
-/** A product code: a label's letters, a dash, its number (`SAVR-242`, `MIDE-709`). */
-const CODE = /^([A-Za-z]{2,6})-?(\d{2,6})$/;
-/** A code at the start of a title or a release name (`SAVR-01242: …`), after a bracketed tag or not. */
-const LEADING_CODE = /^(?:\[[^\]]*\]\s*)?([A-Za-z]{2,6})-(\d{3,6})(?![A-Za-z0-9])/;
+/** A four-digit number that reads as a year (`Tushy-2023 01 10 …`). */
+const YEAR = /^(?:19|20)\d\d$/;
 
 /**
- * A product code as releases write it: the label upper case, a dash, the number without the
- * leading zeros a catalogue id pads it with, three digits at least (`savr-01242` → `SAVR-1242`,
- * `savr00242` → `SAVR-242`). ThePornDB keeps the padded form in `external_id` and the title
- * (measured 2026-12-18); the code read from the title stays a second form for rule (f), which
- * reads both (`codeMatches`). Null when neither has a code.
+ * The product code a release name starts with (`SAVR-242 …`, `[FHD] MIDE-709 …`), as `normalCode`
+ * writes it; null when none, or when its number reads as a year and the name has a date (a
+ * Studio and its year, `Studio-2025 01 10 …`).
  */
-export function productCode(externalId: string | null | undefined, title: string | null | undefined): string | null {
-  const m = CODE.exec((externalId ?? "").trim()) ?? LEADING_CODE.exec((title ?? "").trim());
-  if (!m) return null;
-  return `${m[1]!.toUpperCase()}-${m[2]!.replace(/^0+/, "").padStart(3, "0")}`;
+export function releaseProductCode(release: string): string | null {
+  const parts = releaseCodeParts(release);
+  if (!parts || (YEAR.test(parts.number) && hasDate(release))) return null;
+  return normalCode(parts.label, parts.number);
 }
 
-/** The product code a release name starts with (`SAVR-242 …`, `[Tag] MIDE-709 …`), as `productCode` writes it; null when none. */
-export function releaseProductCode(title: string): string | null {
-  const m = LEADING_CODE.exec(title.trim());
-  return m ? productCode(`${m[1]}-${m[2]}`, null) : null;
-}
-
-/** The forms of a product code ThePornDB's search is asked for: as releases write it, then padded to five digits as ThePornDB keeps it. */
-export function productCodeForms(code: string): string[] {
-  const m = CODE.exec(code);
-  if (!m) return [code];
-  const padded = `${m[1]}-${m[2]!.padStart(5, "0")}`;
+/** What ThePornDB's JAV search is asked for a code (`normalCode`'s): as releases write it, then padded to five digits as ThePornDB keeps it. */
+export function codeSearches(code: string): string[] {
+  const [label, number] = code.split("-") as [string, string];
+  const padded = `${label}-${number.padStart(5, "0")}`;
   return padded === code ? [code] : [code, padded];
 }

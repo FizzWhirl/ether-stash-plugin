@@ -34,7 +34,7 @@ import { PER_PAGE, REQUEST_GAP_MS, ThePornDBError } from "./client.ts";
 import { THEPORNDB_KEY_PLACE, readThePornDBKey, thePornDBFor } from "./key.ts";
 import { keepThePornDBScenes } from "./keep.ts";
 import { listsKept, type ThePornDBList } from "./jav-movies.ts";
-import { kvIds, thePornDBLists, thePornDBSource, TPDB_QUERY, type ThePornDBLists } from "./source.ts";
+import { kvIds, thePornDBSource } from "./source.ts";
 
 export const ASK_PREFIX = "theporndb/ask/";
 /** A Studio's or Performer's newest Scenes fetched when a Viewer opens it: ten requests at the pace. */
@@ -143,17 +143,10 @@ const count = (k: number, one: string) => `${n(k)} ${one}${k === 1 ? "" : "s"}`;
 
 const what = (ask: Ask) => (ask.kind === "search" ? `the search “${ask.term}”` : ask.kind === "studio" ? "a Studio a Viewer opened" : "a Performer a Viewer opened");
 
-/** One page of an ask's list: ThePornDB's Scenes through the source, its JAV titles and movies through their own lists. */
-async function pageOf(source: CatalogueSource, lists: ThePornDBLists, list: ThePornDBList, ask: Ask, page: number): Promise<ScenePage> {
-  if (list === "scenes") {
-    if (ask.kind === "search") return { count: 0, scenes: await source.search(ask.term, PER_PAGE) };
-    return ask.kind === "studio" ? source.studioScenes(ask.id, page, PER_PAGE) : source.performerScenes(ask.id, page, PER_PAGE);
-  }
-  if (ask.kind === "search") return lists.scenes({ q: ask.term }, 1, PER_PAGE, list);
-  const n = await lists.numberOf(ask.kind === "studio" ? "sites" : "performers", ask.id);
-  if (n === null) return { count: 0, scenes: [] };
-  const filter = ask.kind === "studio" ? TPDB_QUERY.site(n) : TPDB_QUERY.performer(n);
-  return lists.scenes({ ...filter, ...TPDB_QUERY.oldestCreated }, page, PER_PAGE, list);
+/** One page of an ask, from the source over the list under way (`/scenes`, `/jav`, `/movies`). */
+function pageOf(source: CatalogueSource, ask: Ask, page: number): Promise<ScenePage> {
+  if (ask.kind === "search") return source.search(ask.term, PER_PAGE).then((scenes) => ({ count: 0, scenes }));
+  return ask.kind === "studio" ? source.studioScenes(ask.id, page, PER_PAGE) : source.performerScenes(ask.id, page, PER_PAGE);
 }
 
 /**
@@ -161,21 +154,22 @@ async function pageOf(source: CatalogueSource, lists: ThePornDBLists, list: TheP
  * and the lists still to fetch (none: done). A search is one page a list; a Studio's or
  * Performer's list its newest `ON_DEMAND_SCENES`.
  */
-async function fetchOnce(source: CatalogueSource, lists: ThePornDBLists, record: AskRecord, kept: ThePornDBList[]) {
+async function fetchOnce(sourceOf: (list: ThePornDBList) => CatalogueSource, record: AskRecord, kept: ThePornDBList[]) {
   const { ask } = record;
   const todo = record.lists ?? kept;
   const [list = "scenes", ...later] = todo;
+  const source = sourceOf(list);
   let scenes;
   let pages: number[] = [];
   if (record.pages === undefined) {
-    const first = await pageOf(source, lists, list, ask, 1);
+    const first = await pageOf(source, ask, 1);
     scenes = first.scenes;
     if (ask.kind !== "search") {
       for (let p = Math.ceil(first.count / PER_PAGE); p > 1 && (pages.length + 1) * PER_PAGE < ON_DEMAND_SCENES; p--) pages.push(p);
     }
   } else {
     const [page, ...rest] = record.pages;
-    scenes = page === undefined ? [] : (await pageOf(source, lists, list, ask, page)).scenes;
+    scenes = page === undefined ? [] : (await pageOf(source, ask, page)).scenes;
     pages = rest;
   }
   return pages.length > 0 ? { scenes, pages, lists: todo } : { scenes, pages: undefined, lists: later };
@@ -188,10 +182,9 @@ export async function thePornDBStep(host: Host, now: number): Promise<TaskStep> 
   const head = asks[0];
   if (!key || !head) return { done: true, progress: "Nothing asked of ThePornDB." };
   const tpdb = thePornDBFor(host, key);
-  const source = thePornDBSource(tpdb, kvIds(host.kv));
   let fetched;
   try {
-    fetched = await fetchOnce(source, thePornDBLists(tpdb, kvIds(host.kv)), head.record, await listsKept(host));
+    fetched = await fetchOnce((list) => thePornDBSource(tpdb, kvIds(host.kv), { list }), head.record, await listsKept(host));
   } catch (caught) {
     if (caught instanceof ThePornDBError && (caught.failure === "paced" || caught.failure === "cooling_down")) {
       const waiting = caught.failure === "cooling_down" ? "ThePornDB refused too many requests; waiting before asking again" : "waiting for ThePornDB's pace";

@@ -166,23 +166,28 @@ Scene. A key removed leaves its Scenes in place, no longer synced.
   (#10's window: a day's lists in turn; a day walked before a list was switched on is not walked
   again) and the sync's read of each wanted history's newest page. The adapter maps ThePornDB's `type` to `StashScene.sceneType`
   ("JAV", "Movie"), written as the item field `sceneType` (an indexed `enum`, "Scene type"; a Scene
-  has no value, so no rewrite came with it). A JAV title's code is its product code as releases
-  write it (`external_id` `savr-01242` → `SAVR-1242`: leading zeros dropped, three digits at least);
-  the title's own `SAVR-01242` stays a second form for rule (f), which reads both. The feed queues
-  a release starting with a product code (`SAVR-242 …`, after a bracketed tag or not) while JAV is
-  on, and looks it up on `/jav` by `q` as written, then padded to five digits, kept when it Matches
-  by the code (`codeMatches`, unchanged). A movie's `external_id` (a shop's number) is no code.
-  Measured on 2026-12-19: `/jav` takes `site_id` with `site_operation=Site/Parent/Network`,
-  `orderBy` `recently_released` and `former_created`, and `date` with `date_operation`, capped at
-  10,000 as `/scenes`. Its `q` is fuzzy (`SAVR-1242` answered 29 rows, mostly the label's other
-  titles), so only a row whose code the release names is taken. A JAV title is not under
-  `/scenes`: `/scenes/<its uuid>` is a 404, `/jav/<uuid>` a 200, and its changes are in
-  `/changes/jav`. So the keep remembers each JAV title's and movie's list
-  (`ThePornDBIds.listOf`, `theporndb/list/<2 hex>`) and a read by id (`CatalogueSource.scene`,
-  Local files' restore and moves) asks that list; the hourly sync reads `/changes/jav` and
-  `/changes/movies` after `/changes/scenes` while each is switched on, fetching from the list
-  itself (`thePornDBSceneIn`). `/movies` and `/changes/movies` are taken to behave as `/jav`
-  (not measured).
+  has no value, so no rewrite came with it). Product codes are read in one place
+  (`matching/product-code.ts`, shared with rule (f)'s code shortcut and Play's search): a label's
+  2–6 letters, a dash, 3–6 digits; two codes are the same when equal with the leading zeros
+  dropped (`SAVR-242`, `SAVR-0242`, `SAVR-00242`). A JAV title's code is written so
+  (`external_id` `savr-01242` → `SAVR-1242`); its title's `SAVR-01242` stays a second form for
+  rule (f). The feed queues a release starting with a product code (after a bracketed tag or
+  not, the number followed by a space or the end; a 19xx/20xx number in a dated name is a
+  Studio's year, not a code) while JAV is on, and searches `/jav` by the code as written, then
+  padded to five digits; a row is taken only when its code is the release's (`sameProductCode`),
+  never on rule (f)'s Performer, title or Studio steps. A movie's `external_id` (a shop's number)
+  is no code. A movie dated far ahead (ThePornDB dates some 3024-01-03) is upcoming, left out
+  unless `showUpcoming`.
+  Measured on 2026-12-19: `/jav` and `/movies` take `site_id` with
+  `site_operation=Site/Parent/Network`, `orderBy` `recently_released` and `former_created`, and
+  `date` with `date_operation`, capped at 10,000 as `/scenes`. `/jav`'s `q` is fuzzy
+  (`SAVR-1242` answered 29 rows, mostly the label's other titles; the fake answers a code so). A
+  JAV title is not under `/scenes`: `/scenes/<its uuid>` is a 404, `/jav/<uuid>` a 200; its
+  changes are in `/changes/jav` (`/changes/movies` exists too). So a read by id
+  (`CatalogueSource.scene`, Local files' restore and moves) asks the list the kept item's Scene
+  type names (`keptListOf`, the install's sources), and the hourly sync reads `/changes/jav` and
+  `/changes/movies` after `/changes/scenes` while each is switched on, fetching from that list
+  (`thePornDBSceneIn`).
 - **Sync** reads `/changes/{scenes,performers}?from=` (ids, 100 a page), refetching only items the
   Catalogue holds or wants.
   As built (#11): `theporndb/sync.ts`, the Background work task "ThePornDB sync" (`theporndb-sync`,

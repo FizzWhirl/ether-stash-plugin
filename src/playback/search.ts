@@ -8,6 +8,7 @@ import { packSearch } from "./pack-search-cache.ts";
 import { NOTHING_ASIDE, type Aside } from "./put-aside.ts";
 import { startsAtOnce } from "./readiness.ts";
 import { noteIndexerAnswer } from "../status/setup.ts";
+import { titleCode } from "../matching/product-code.ts";
 
 /** One search result, as Ether's `sources.resolve` returns it (`core.SourceCandidate`). */
 export interface Candidate {
@@ -158,7 +159,7 @@ export const searchKey = (query: string) =>
 export function searchQueries(facts: SceneFacts): string[] {
   const out: string[] = [];
   // A code StashDB keeps as the title instead (`MIDA-139`, `MIDE-709: …`), as rule (f) reads it.
-  const code = facts.code?.trim() || /^([A-Za-z]{2,6}-\d{3,5})\b/.exec(facts.title.trim())?.[1];
+  const code = facts.code?.trim() || titleCode(facts.title);
   if (code && /[a-z]/i.test(code) && /\d/.test(code) && code.replace(/[^a-z0-9]/gi, "").length >= 5) out.push(code);
   const m = facts.date ? /^(\d{4})-(\d{2})-(\d{2})/.exec(facts.date) : null;
   const studio = facts.studio ? studioWord(facts.studio) : "";
