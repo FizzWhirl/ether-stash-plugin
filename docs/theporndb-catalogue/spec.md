@@ -142,7 +142,8 @@ Scene. A key removed leaves its Scenes in place, no longer synced.
   queues a Scene ThePornDB added within 2 days, as the catalogue job queues StashDB's. A
   ThePornDB Performer's birthday is their `birth_date` (its year alone when `birthday_type` is
   set), so ages, the age fields and Youngest/Oldest age read it; a paired Performer is written
-  with StashDB's. No item field or `ITEM_SHAPE` change: only ThePornDB Scene items' age values
+  with StashDB's; the Scene page's ages read the Scene's ThePornDB record at once (`getNow`, one
+  request, each Performer remembered a week, `stash/births.ts`). No item field or `ITEM_SHAPE` change: only ThePornDB Scene items' age values
   change, none of which exists on a released install.
   As built (#10): `theporndb/widening.ts`. Studios to always import (`alwaysImportStudios`, a
   search picker over ThePornDB's `/sites?q=`, each value JSON `{id, name}`) are wanted for

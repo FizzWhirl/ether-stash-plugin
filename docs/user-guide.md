@@ -630,8 +630,9 @@ both Lesbian and Threesome.
   19). An age on its own is read as the Performer age filter reads it (above): every Featured
   Performer is in range, and none has an unknown age. `all`, `every`, `both` or `each` in front
   (`all 18 lesbian`, `both under 25`) ask the same thing. A Scene's page in StashFlow shows each
-  Performer's Age in the Scene beside their name. Scenes whose Featured Performers have no birth
-  date on StashDB (about a quarter) are not found by age.
+  Performer's Age in the Scene beside their name (a ThePornDB Performer's from their ThePornDB
+  birthday, read when the Scene is opened). Scenes whose Featured Performers have no birth
+  date on StashDB (about a quarter) or birthday on ThePornDB are not found by age.
 - **Whose age.** The add-on reads the likely searches. It does not read every way of putting one.
   These read as you would mean them:
   - `red heads under 30`, `lesbian under 25`, `blonde over 40`, `milf over 40`, `teen anal`: a look
