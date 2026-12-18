@@ -460,6 +460,11 @@ export interface StashDB {
    */
   studiosByWord?(text: string): Promise<WordStudio[]>;
   /**
+   * Studios that may be the one another source names `name` at `url`, in one request (`studiosLike`
+   * explains the asks): whether one is, is the caller's to decide (`theporndb/studio-pairs.ts`).
+   */
+  studiosLike?(name: string, url?: string | null): Promise<WordStudio[]>;
+  /**
    * The Performers StashDB's search finds for `name` (`searchPerformer`, names and aliases), at most
    * `NAMED_PERFORMERS`: whether one is known by the name is the caller's to read. One request.
    */
@@ -530,6 +535,34 @@ export const siteUrls = (word: string): string[] => {
 /** `queryStudios` by each of a word's site addresses, as aliases `<prefix>0`…: one request still. */
 const byUrlFields = (prefix: string, vars: string[]) =>
   vars.map((v, k) => ` ${prefix}${k}: queryStudios(input: { url: ${v}, page: 1, per_page: 5, sort: NAME, direction: ASC }) { studios { ${WORD_STUDIO_FIELDS} } }`).join("");
+
+/** Studios each `studiosLike` ask reads, at most; a name's own Studio is among few. */
+const LIKE_STUDIOS = 50;
+/** A `studiosLike` pattern spells every letter apart only for names this long: shorter ones match too much. */
+const LETTERS_APART_FROM = 5;
+
+/**
+ * StashDB's Studio search takes its text as an SQL `LIKE` pattern inside `%…%`, unescaped
+ * (stash-box `internal/service/studio/query.go`, read 2026-12-19: `"%" + *input.Name + "%"`), so
+ * `%` stands for any run of characters and `_` for one. A name as such a pattern: its words (runs
+ * of letters and digits, lower-cased) joined by `%`, so `Team Skeet` finds `TeamSkeet` and
+ * `Team-Skeet`; a letter outside ASCII is `_`, so an accent one source writes and the other leaves
+ * out does not count. `apart`: every letter and digit joined by `%` (`OnlyBBC` finds `Only BBC`).
+ * Null when nothing is left.
+ */
+export function studioNamePattern(name: string, apart = false): string | null {
+  const chars = [...name.normalize("NFC").toLowerCase()].map((c) => (/[a-z0-9]/.test(c) ? c : /[\p{L}\p{N}]/u.test(c) ? "_" : " "));
+  const words = chars.join("").split(" ").filter((w) => w !== "");
+  if (words.length === 0) return null;
+  return apart ? words.join("").split("").join("%") : words.join("%");
+}
+
+/** The root addresses a Studio at `url` may be stored as on StashDB, which matches an address exactly (`siteUrls`). */
+export function studioUrls(url: string | null | undefined): string[] {
+  const host = /^(?:[a-z][a-z0-9+.-]*:\/\/)?(?:www\.)?([^/?#:\s]+)/i.exec(url?.trim() ?? "")?.[1]?.toLowerCase();
+  if (!host || !host.includes(".")) return [];
+  return ["https://", "https://www.", "http://", "http://www."].map((p) => `${p}${host}/`);
+}
 
 const FIND_BY_KIND = { performer: "findPerformer", studio: "findStudio", tag: "findTag" } as const;
 
@@ -696,6 +729,24 @@ export function createStashDB(options: StashDBOptions): StashDB {
       const data = await call<Record<string, { studios: WordStudio[] } | null>>(q, { s: text.trim(), ...Object.fromEntries(urls.map((u, k) => [`u${k}`, u])) });
       const seen = new Set<string>();
       return [data.n, ...vars.map((_, k) => data[`u${k}`])].flatMap((d) => d?.studios ?? []).filter((s) => !seen.has(s.id) && seen.add(s.id));
+    },
+    async studiosLike(name, url) {
+      // w: the name's words in its name; n: the same in its name, aliases or parent's name; c: its
+      // letters apart, in its name; u<k>: each root address of its site, then of its name as one word.
+      const words = studioNamePattern(name);
+      const apart = studioNamePattern(name, true);
+      const squashed = words?.replace(/%/g, "") ?? "";
+      const urls = [...new Set([...studioUrls(url), ...(/^[a-z0-9]{5,}$/.test(squashed) ? siteUrls(squashed) : [])])];
+      const asks: [string, string, string][] = [];
+      if (words) asks.push(["w", "name", words], ["n", "names", words]);
+      if (apart && apart.replace(/%/g, "").length >= LETTERS_APART_FROM && apart !== words) asks.push(["c", "name", apart]);
+      const vars = urls.map((_, k) => `$u${k}`);
+      if (asks.length === 0 && vars.length === 0) return [];
+      const fields = asks.map(([k, field]) => ` ${k}: queryStudios(input: { ${field}: $${k}, page: 1, per_page: ${LIKE_STUDIOS}, sort: NAME, direction: ASC }) { studios { ${WORD_STUDIO_FIELDS} } }`).join("");
+      const q = `query StudiosLike(${[...asks.map(([k]) => `$${k}: String!`), ...vars.map((v) => `${v}: String!`)].join(", ")}) {${fields}${byUrlFields("u", vars)} }`;
+      const data = await call<Record<string, { studios: WordStudio[] } | null>>(q, { ...Object.fromEntries(asks.map(([k, , v]) => [k, v])), ...Object.fromEntries(urls.map((u, k) => [`u${k}`, u])) });
+      const seen = new Set<string>();
+      return Object.values(data).flatMap((d) => d?.studios ?? []).filter((s) => !seen.has(s.id) && seen.add(s.id));
     },
     async performersByName(name) {
       // `searchPerformer` is marked deprecated for `searchPerformers` (paged), which StashDB's build may not have yet.

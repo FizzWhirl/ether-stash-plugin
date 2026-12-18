@@ -5,11 +5,11 @@
 // imports. Kept by the UUID's first two hex digits (`theporndb/merge/into/3e`), never dropped: a
 // Merge is not undone, and the hidden item and Ether's state of it stay.
 
-import { THEPORNDB_PREFIX } from "../catalogue/scene-id.ts";
+import { THEPORNDB_PREFIX, thePornDBUuidOf } from "../catalogue/scene-id.ts";
 import type { KvService } from "../host.ts";
 import { putMakingRoom } from "../playback/store.ts";
 
-const intoKey = (id: string) => `theporndb/merge/into/${id.slice(THEPORNDB_PREFIX.length, THEPORNDB_PREFIX.length + 2)}`;
+const intoKey = (id: string) => `theporndb/merge/into/${thePornDBUuidOf(id).slice(0, 2)}`;
 const isThePornDB = (id: string) => id.startsWith(THEPORNDB_PREFIX);
 
 async function readGroup(kv: KvService, key: string): Promise<Record<string, string>> {

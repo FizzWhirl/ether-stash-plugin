@@ -16,7 +16,7 @@ import type { ThePornDB } from "../theporndb/client.ts";
 import { readThePornDBKey, thePornDBFor } from "../theporndb/key.ts";
 import { keptListOf } from "../theporndb/keep.ts";
 import { kvIds, memoryIds, thePornDBSource, type ThePornDBIds, type ThePornDBSourceOptions } from "../theporndb/source.ts";
-import { readApiKey, stashdbFor } from "./job.ts";
+import { readApiKey, stashdbFor } from "../stashdb/key.ts";
 import { sourceOfId } from "./scene-id.ts";
 import type { CatalogueSource } from "./source.ts";
 

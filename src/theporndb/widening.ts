@@ -26,11 +26,11 @@ import { n } from "../numbers.ts";
 import { readJSON } from "../storage.ts";
 import { QUEUE } from "../work/chooser.ts";
 import { QUEUE_PERIOD_MS, stopped, type Task, type TaskStep } from "../work/task.ts";
-import { PER_PAGE, REQUEST_GAP_MS, ThePornDBError, type TpdbSite } from "./client.ts";
+import { PER_PAGE, REQUEST_GAP_MS, type TpdbSite } from "./client.ts";
 import { unwantHistory, wantHistory } from "./history.ts";
-import { stashDbRefused } from "./gap-fill.ts";
+import { refused } from "./refusals.ts";
 import { keepThePornDBScenes } from "./keep.ts";
-import { THEPORNDB_KEY_PLACE, readThePornDBKey, thePornDBFor } from "./key.ts";
+import { readThePornDBKey, thePornDBFor } from "./key.ts";
 import { listsKept, type ThePornDBList } from "./jav-movies.ts";
 import { sceneFromThePornDB } from "./source.ts";
 
@@ -158,13 +158,8 @@ export async function windowStep(host: Host, now: number): Promise<TaskStep> {
   try {
     got = await thePornDBFor(host, token).scenesOn(list, day, page);
   } catch (caught) {
-    if (caught instanceof ThePornDBError && (caught.failure === "paced" || caught.failure === "cooling_down")) {
-      const waiting = caught.failure === "cooling_down" ? "ThePornDB refused too many requests; waiting before asking again" : "waiting for ThePornDB's pace";
-      return { done: false, progress: `Importing ThePornDB's releases of ${day}: ${waiting}.`, continueInMs: Math.max(REQUEST_GAP_MS, caught.retryInMs) };
-    }
-    if (caught instanceof ThePornDBError && caught.failure === "key_rejected") {
-      return { done: true, failed: true, progress: `ThePornDB rejected the API token; check it on ${THEPORNDB_KEY_PLACE}.` };
-    }
+    const later = refused(caught, `Importing ThePornDB's releases of ${day}`);
+    if (later) return later;
     throw caught;
   }
   let kept;
@@ -172,7 +167,7 @@ export async function windowStep(host: Host, now: number): Promise<TaskStep> {
     kept = await keepThePornDBScenes(host, got.items.map(sceneFromThePornDB), now);
   } catch (caught) {
     // StashDB could not say which of them it holds: nothing kept, asked again later.
-    const later = stashDbRefused(caught, `Importing ThePornDB's releases of ${day}`);
+    const later = refused(caught, `Importing ThePornDB's releases of ${day}`);
     if (later) return later;
     throw caught;
   }

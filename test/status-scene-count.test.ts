@@ -7,7 +7,8 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { API_KEY_SECRET, catalogueStep, type JobStep } from "../src/catalogue/job.ts";
+import { catalogueStep, type JobStep } from "../src/catalogue/job.ts";
+import { API_KEY_SECRET } from "../src/stashdb/key.ts";
 import { statusPage } from "../src/status/page.ts";
 import type { StashDB } from "../src/stashdb/client.ts";
 import { FakeStashDB, fakeWith, iso, MIN, T0 } from "../src/testing/fake-stashdb.ts";

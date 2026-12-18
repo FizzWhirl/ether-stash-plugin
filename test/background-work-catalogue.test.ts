@@ -9,7 +9,8 @@ import { describe, it, mock } from "node:test";
 
 import { filterKey, readFilters } from "../src/catalogue/filters.ts";
 import { ITEM_SHAPE } from "../src/catalogue/item.ts";
-import { API_KEY_SECRET, STATE_KEY } from "../src/catalogue/job.ts";
+import { STATE_KEY } from "../src/catalogue/job.ts";
+import { API_KEY_SECRET } from "../src/stashdb/key.ts";
 import { handle } from "../src/plugin.ts";
 import { TALLY_VERSION } from "../src/stash/counts.ts";
 import { STATUS_PAGE, type StatusPage } from "../src/status/page.ts";

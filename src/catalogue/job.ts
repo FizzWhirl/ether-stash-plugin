@@ -21,8 +21,8 @@
 
 import { KEY_PLACE, OFF_TEXT, publishStatus, settleWhileOff, stashdbOn } from "./integration.ts";
 import type { Host, KindItemInput, KindsService } from "../host.ts";
-import { batchingFetch } from "../http-many.ts";
-import { createStashDB, StashDBError, type SceneFilter, type SceneScope, type StashDB, type StashScene } from "../stashdb/client.ts";
+import { readApiKey, stashdbFor } from "../stashdb/key.ts";
+import { StashDBError, type SceneFilter, type SceneScope, type StashDB, type StashScene } from "../stashdb/client.ts";
 import {
   batchRefetches,
   startRefetch,
@@ -49,8 +49,6 @@ import { n } from "../numbers.ts";
 import { readShowUpcoming, splitUpcoming, todayOf, type UpcomingRule } from "./upcoming.ts";
 
 export const STATE_KEY = "catalogue/state";
-/** The secret's name is the settings field's key (Ether derives it), and must be declared. */
-export const API_KEY_SECRET = "stashdbApiKey";
 
 /** Pause between StashDB requests: one a second at most, to be a light client. */
 export const REQUEST_GAP_MS = 1000;
@@ -227,16 +225,6 @@ async function writeState(host: Host, state: CatalogueState): Promise<void> {
   await putMakingRoom(host.kv, STATE_KEY, JSON.stringify(state));
 }
 
-/** The saved API key, or null when none is saved (the state every install starts in). */
-export async function readApiKey(host: Host): Promise<string | null> {
-  try {
-    const value = await host.secret?.get(API_KEY_SECRET);
-    return typeof value === "string" && value.trim() !== "" ? value.trim() : null;
-  } catch {
-    return null;
-  }
-}
-
 /**
  * The first build waits for the owner's word (2026-11-24): saving the StashDB key (needed to try
  * it with Test, and to look StashDB's names up) must not start a build of 1.1 million Scenes before
@@ -337,15 +325,6 @@ export async function readImportLimit(host: Host): Promise<number> {
   } catch {
     return 0;
   }
-}
-
-/**
- * A StashDB client over Ether's HTTP. Requests started together (a `Promise.all` of reads: a page
- * of the Viewer's own Performers, the home counts, names by id) go to Ether as one
- * `http.fetchMany` call (`batchingFetch`).
- */
-export function stashdbFor(host: Host, apiKey: string): StashDB {
-  return createStashDB({ fetch: batchingFetch(host.http), apiKey });
 }
 
 /** Whether the owner raised the import limit since the last full walk (0 is no limit). */

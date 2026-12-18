@@ -37,7 +37,7 @@
 import { KEY_PLACE } from "../catalogue/integration.ts";
 import { plural } from "../actions.ts";
 import { countsSentence, endJobRun } from "../job-reply.ts";
-import { readApiKey, stashdbFor } from "../catalogue/job.ts";
+import { readApiKey, stashdbFor } from "../stashdb/key.ts";
 import { keepScene, readFilters } from "../catalogue/filters.ts";
 import { sceneToItem } from "../catalogue/item.ts";
 import type { Host } from "../host.ts";

@@ -12,9 +12,11 @@
 //   and the site's name for them is what the Scene credits them as.
 // - **A Studio's parent** is the site's parent, else its network (a site's sites hang from it).
 
-import { thePornDbId, sourceOfId, THEPORNDB_PREFIX } from "../catalogue/scene-id.ts";
+import { thePornDbId, sourceOfId, thePornDBUuidOf } from "../catalogue/scene-id.ts";
 import type { CatalogueSource } from "../catalogue/source.ts";
-import type { KvService } from "../host.ts";
+import type { Host, KvService } from "../host.ts";
+import { fnvBucket } from "../local/store.ts";
+import { readJSON } from "../storage.ts";
 import type { ScenePage, StashImage, StashScene } from "../stashdb/client.ts";
 import { productCode } from "../matching/product-code.ts";
 import { sceneTypeOf, type ThePornDBList } from "./jav-movies.ts";
@@ -42,34 +44,48 @@ export const TPDB_QUERY = {
 /** Performers asked of ThePornDB for one name: the exact one is near the top of a name search. */
 const NAMED_PERFORMERS = 10;
 
+/** Where the numbers are kept (`kvIds`). */
+export const IDS_PREFIX = "theporndb/n/";
+
 /** Where a site's or Performer's ThePornDB number is kept once looked up (they never change). */
 export interface ThePornDBIds {
   get(key: string): Promise<number | undefined>;
   put(key: string, n: number): Promise<void>;
 }
 
-/** Numbers kept in the install's storage, one small key each (`theporndb/n/<kind>/<uuid>`). */
+/**
+ * Numbers kept in the install's storage, in 256 keys (`theporndb/n/<hh>`, by FNV-1a of the kind and
+ * UUID), never one a site or Performer: Ether refuses every write of an add-on past 10,000 keys
+ * (`storage.ts`). Two writes to one key at once can lose one number, looked up again next time.
+ */
 export function kvIds(kv: KvService): ThePornDBIds {
-  const key = (k: string) => `theporndb/n/${k}`;
+  const keyOf = (k: string) => `${IDS_PREFIX}${fnvBucket(k.toLowerCase())}`;
+  const read = async (key: string) => (await readJSON<Record<string, number>>(kv, key, (v) => typeof v === "object" && !Array.isArray(v))) ?? {};
   return {
     async get(k) {
       try {
-        const raw = await kv.get(key(k));
-        const n = raw === null ? NaN : Number(raw);
-        return Number.isFinite(n) ? n : undefined;
+        const n = (await read(keyOf(k)))[k.toLowerCase()];
+        return typeof n === "number" && Number.isFinite(n) ? n : undefined;
       } catch {
         return undefined;
       }
     },
     async put(k, n) {
       try {
-        await kv.put(key(k), String(n));
+        const key = keyOf(k);
+        await kv.put(key, JSON.stringify({ ...(await read(key)), [k.toLowerCase()]: n }));
       } catch {
         // Storage full or busy: looked up again next time.
       }
     },
   };
 }
+
+/** ThePornDB as a Catalogue source over the install's storage: the one way every task reaches it. */
+export const thePornDBSourceFor = (host: Pick<Host, "kv">, tpdb: ThePornDB, options: ThePornDBSourceOptions = {}): CatalogueSource => thePornDBSource(tpdb, kvIds(host.kv), options);
+
+/** ThePornDB's Scene lists over the install's storage. */
+export const thePornDBListsFor = (host: Pick<Host, "kv">, tpdb: ThePornDB): ThePornDBLists => thePornDBLists(tpdb, kvIds(host.kv));
 
 /** Numbers kept for this adapter's life only (the tests). */
 export function memoryIds(): ThePornDBIds {
@@ -78,7 +94,7 @@ export function memoryIds(): ThePornDBIds {
 }
 
 const owns = (id: string) => sourceOfId(id) === "theporndb";
-const uuidOf = (id: string) => id.slice(THEPORNDB_PREFIX.length).toLowerCase();
+const uuidOf = thePornDBUuidOf;
 const EMPTY: ScenePage = { count: 0, scenes: [] };
 
 /** ThePornDB's gender words as StashDB spells them (`GENDERS` in `catalogue/item.ts` reads these). */

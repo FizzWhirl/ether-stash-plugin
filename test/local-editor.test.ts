@@ -9,7 +9,7 @@ import { readFile } from "node:fs/promises";
 import { describe, it } from "node:test";
 import { LOCAL_CONFIRM_ACTION, LOCAL_EDIT_ACTION, LOCAL_EDIT_CLOSE_ACTION, LOCAL_EDIT_PICK_ACTION, localConfirmAction, localEditAction } from "../src/local/edit.ts";
 import { localRemoveAction } from "../src/local/ignored.ts";
-import { API_KEY_SECRET } from "../src/catalogue/job.ts";
+import { API_KEY_SECRET } from "../src/stashdb/key.ts";
 import type { Option } from "../src/catalogue/scope-options.ts";
 import { LOCAL_LIBRARY_PAGE, LOCAL_LIBRARY_SPEC, localLibraryPage } from "../src/local/page.ts";
 import { localScanStep } from "../src/local/scan.ts";
