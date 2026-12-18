@@ -188,6 +188,17 @@ async function syncKey(host: Host): Promise<string | null> {
   return key;
 }
 
+/**
+ * Why ThePornDB's last sync stopped, and when, only while the sync would run (its card on, its token
+ * saved): turned off, a failure left from before is nothing the Owner has to fix. A rejected token is
+ * told apart by the caller (`attention.ts`). Null when the last run did not fail.
+ */
+export async function thePornDBSyncFailure(host: Host): Promise<Pick<SyncState, "lastError" | "failedAt"> | null> {
+  if (!(await syncKey(host))) return null;
+  const { lastError, failedAt } = await readThePornDBSync(host);
+  return lastError ? { lastError, ...(failedAt !== undefined ? { failedAt } : {}) } : null;
+}
+
 const pairsDue = (state: SyncState, now: number) => state.pairsCheckedAt === undefined || now - state.pairsCheckedAt >= PAIRS_CHECK_MS;
 
 /**

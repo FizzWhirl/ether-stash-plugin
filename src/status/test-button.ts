@@ -37,7 +37,7 @@ import { attentionFacts, attentionReasons, besideChecklist } from "./attention.t
 import { readWorkFacts } from "../work/job.ts";
 import { availableAndSynced, buildingNow } from "./page.ts";
 import { noteKeyAnswer, readSetup, setupProgress, setupVerdict, sourceConnected } from "./setup.ts";
-import { readThePornDBSync } from "../theporndb/sync.ts";
+import { readThePornDBSync, thePornDBSyncFailure } from "../theporndb/sync.ts";
 import { thePornDBTestNote } from "../theporndb/key.ts";
 
 /**
@@ -90,7 +90,7 @@ export async function testVerdict(host: Host, now = Date.now()): Promise<TestAns
   // ThePornDB's token is asked before the record is read: its answer is noted there (`thePornDBFor`).
   const tpdb = await thePornDBTestNote(host);
 
-  const [state, record, usage, scan, counts, work, thePornDBSync] = await Promise.all([
+  const [state, record, usage, scan, counts, work, thePornDBSync, thePornDBFailure] = await Promise.all([
     key || tpdb ? readState(host) : null,
     readSetup(host.kv),
     kvUsage(host.kv),
@@ -98,10 +98,11 @@ export async function testVerdict(host: Host, now = Date.now()): Promise<TestAns
     readCounts(host, ["availability"]).catch(() => null),
     readWorkFacts(host),
     readThePornDBSync(host).catch(() => null),
+    thePornDBSyncFailure(host).catch(() => null),
   ]);
   const saved = { keySaved: key !== null, thePornDBKeySaved: tpdb !== null };
   const progress = setupProgress({ ...saved, record, building: state ? buildingNow(state) : null });
-  const facts = attentionFacts({ ...saved, record, state, thePornDBSync, usage, scan, work, now });
+  const facts = attentionFacts({ ...saved, record, state, thePornDBFailure, usage, scan, work, now });
   const reasons = besideChecklist(attentionReasons(facts), progress.finished);
   const problem = reasons[0];
   // ThePornDB's sentence, unless step 1 or a reason says its rejection already.

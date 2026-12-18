@@ -243,11 +243,15 @@ export async function scopeNamesNote(host: Host, given?: StashDB): Promise<strin
   if (!f.noTags?.length && !f.noStudios?.length) return null;
   const key = given ? null : await readApiKey(host);
   const db = given ?? (key ? stashdbFor(host, key) : null);
+  let tags = [...(f.noTags ?? [])];
+  let studios = [...(f.noStudios ?? [])];
   // Without StashDB, every name is left for ThePornDB to say.
-  const missing = async (list: string[] | undefined, find: ((n: string[]) => Promise<({ name: string } | null)[]>) | null) =>
-    !list?.length ? [] : find ? (await find(list)).flatMap((x, i) => (x ? [] : [list[i]!])) : [...list];
-  let tags = await missing(f.noTags, db ? (n) => db.tagsNamed(n) : null);
-  let studios = await missing(f.noStudios, db ? (n) => db.studiosNamed(n) : null);
+  if (db) {
+    const missing = async (list: string[], find: (n: string[]) => Promise<({ name: string } | null)[]>) =>
+      list.length ? (await find(list)).flatMap((x, i) => (x ? [] : [list[i]!])) : [];
+    tags = await missing(tags, (n) => db.tagsNamed(n));
+    studios = await missing(studios, (n) => db.studiosNamed(n));
+  }
   const token = tags.length || studios.length ? await readThePornDBKey(host) : null;
   if (!db && !token) return null;
   if (token) {

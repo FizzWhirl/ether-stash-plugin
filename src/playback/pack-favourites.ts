@@ -43,11 +43,11 @@ import type { Host } from "../host.ts";
 import type { SceneFacts } from "../matching/rule-f.ts";
 import type { StashDB } from "../stashdb/client.ts";
 import { allFavourites } from "../stash/viewer-state.ts";
-import { sourceOfId, thePornDBUuidOf } from "../catalogue/scene-id.ts";
+import { sourceOfId } from "../catalogue/scene-id.ts";
 import { readThePornDBKey, thePornDBFor } from "../theporndb/key.ts";
 import { installSources, type CatalogueSources } from "../catalogue/sources.ts";
 import { REQUEST_GAP_MS } from "../theporndb/client.ts";
-import { thePornDBNames } from "../theporndb/names.ts";
+import { askThePornDBName, thePornDBNames } from "../theporndb/names.ts";
 import { thePornDBWaiting } from "../theporndb/refusals.ts";
 import { readApiKey, stashdbFor } from "../stashdb/key.ts";
 import { PackIndex } from "./pack-index.ts";
@@ -242,9 +242,27 @@ async function favouriteKeys(host: Host): Promise<string[]> {
   return [...sourced(f.studio).map((id) => `studio:${id}`), ...sourced(f.performer).map((id) => `performer:${id}`)];
 }
 
-const idOfKey = (key: string) => key.slice(key.indexOf(":") + 1);
+/** A favourite's `kind:id` key, parsed. */
+function favouriteKey(key: string): { kind: Kind; id: string } {
+  const at = key.indexOf(":");
+  return { kind: key.slice(0, at) as Kind, id: key.slice(at + 1) };
+}
+
+/** The Favourite's source, as the progress lines name it. */
+const sourceWord = (id: string) => (sourceOfId(id) === "theporndb" ? "ThePornDB" : "StashDB");
+
 /** The favourites whose source the install can ask: a pass starts only for those. */
-const askable = (keys: string[], sources: CatalogueSources) => keys.filter((k) => sources.forId(idOfKey(k)) !== null);
+const askable = (keys: string[], sources: CatalogueSources) => keys.filter((k) => sources.forId(favouriteKey(k).id) !== null);
+
+/**
+ * The favourites that want a call: those `askable`, and StashDB's even without its key, whose call
+ * says StashDB is not set up. A ThePornDB favourite waits for a ThePornDB token.
+ */
+const callable = (keys: string[], sources: CatalogueSources) =>
+  keys.filter((k) => {
+    const { id } = favouriteKey(k);
+    return sourceOfId(id) === "stashdb" || sources.forId(id) !== null;
+  });
 
 /**
  * A favourite's name: StashDB's for its ids; for ThePornDB's, the one its kept Scenes gave
@@ -256,9 +274,7 @@ async function nameOf(host: Host, stashdb: StashDB | null, kind: Kind, id: strin
     const kept = (await thePornDBNames(host, kind, [id]).catch(() => new Map<string, string>())).get(id);
     if (kept) return kept;
     const token = await readThePornDBKey(host);
-    if (!token) return undefined;
-    const found = await thePornDBFor(host, token).get<{ data?: { name?: unknown } }>(`/${kind === "studio" ? "sites" : "performers"}/${thePornDBUuidOf(id)}`);
-    return typeof found?.data?.name === "string" && found.data.name.trim() ? found.data.name.trim() : undefined;
+    return token ? askThePornDBName(thePornDBFor(host, token), kind, id) : undefined;
   }
   return stashdb ? (await stashdb.names(kind, [id]).catch(() => [] as string[]))[0] : undefined;
 }
@@ -298,10 +314,7 @@ export async function packFavouritesWanted(host: Host, now = Date.now()): Promis
   // With no NZB listings left today, a pass may still read debrid-cached torrents; it starts tomorrow
   // unless the owner reads torrents only (0 a day).
   if (limits.grabsPerDay > 0 && s.grabs >= limits.grabsPerDay) return false;
-  // A ThePornDB favourite only with a ThePornDB token; a StashDB one as before (its step says when StashDB is not set up).
-  const sources = await installSources(host, { stashdb: null });
-  const counted = keys.filter((k) => sourceOfId(idOfKey(k)) !== "theporndb" || sources.theporndb);
-  return nextFavourite(counted, s, now, limits.rescanMs) !== null;
+  return nextFavourite(callable(keys, await installSources(host, { stashdb: null })), s, now, limits.rescanMs) !== null;
 }
 
 /** The job's name in the add-on's log. */
@@ -414,19 +427,19 @@ export async function packFavouritesStep(host: Host, now = Date.now(), stashdb?:
  * - Then the pass: its searches, then each Pack it found Matched (its Scenes written as it goes,
  *   pending Match records ahead of them) before the next is listed, then the pass ends.
  */
-async function nextPhase({ job, s, keys, readable: db, limits, now }: Call): Promise<Phase> {
+async function nextPhase({ job, s, keys, readable, limits, now }: Call): Promise<Phase> {
   const pass = s.current;
   if (pass && !keys.includes(pass.key)) {
-    if (db && pass.toWithdraw?.length) return "withdraw";
-    if (db && pass.toWrite?.length) return "write";
+    if (readable && pass.toWithdraw?.length) return "withdraw";
+    if (readable && pass.toWrite?.length) return "write";
     return "stop";
   }
-  if (db && pass?.toWithdraw?.length) return "withdraw";
-  if (db && (await packCheckDue(job, now))) return "check";
+  if (readable && pass?.toWithdraw?.length) return "withdraw";
+  if (readable && (await packCheckDue(job, now))) return "check";
   if (!pass) return "start";
   if (pass.queries.length > 0) return "search";
-  if (db && pass.toWrite?.length) return "write";
-  if (db && (pass.matching || pass.toMatch?.length || pass.fresh?.length)) return pass.scenes?.done ? "match" : "hold";
+  if (readable && pass.toWrite?.length) return "write";
+  if (readable && (pass.matching || pass.toMatch?.length || pass.fresh?.length)) return pass.scenes?.done ? "match" : "hold";
   // One listing a call, within the favourite's share and, for an NZB, the day's grabs.
   const lead = pass.leads[0];
   if (!lead || pass.listed >= limits.perFavourite || (isUsenet(lead) && s.grabs >= limits.grabsPerDay)) return "finish";
@@ -469,10 +482,12 @@ async function checkPackFile({ job, sources, run, now, again }: Call): Promise<P
 
 async function startPass({ job, s, keys, sources, stashdb, limits, now, again, end }: Call): Promise<PackFavouritesStep> {
   const next = nextFavourite(askable(keys, sources), s, now, limits.rescanMs);
-  if (!next && !sources.stashdb && nextFavourite(keys.filter((k) => sourceOfId(idOfKey(k)) === "stashdb"), s, now, limits.rescanMs)) return { done: true, progress: "Favourites' Packs: StashDB is not set up." };
+  // None the install can ask is due, but a StashDB favourite is, and StashDB has no key.
+  const waitsOnStashDB = !next && nextFavourite(callable(keys, sources), s, now, limits.rescanMs) !== null;
+  if (waitsOnStashDB) return { done: true, progress: "Favourites' Packs: StashDB is not set up." };
   if (!next) return end(summary(s, "Favourites' Packs: every favourite is up to date."));
   if (limits.grabsPerDay > 0 && s.grabs >= limits.grabsPerDay) return end(summary(s, `Favourites' Packs: today's ${limits.grabsPerDay} NZB listings are used; the rest wait for tomorrow.`));
-  const [kind, id] = next.split(":") as [Kind, string];
+  const { kind, id } = favouriteKey(next);
   const name = await nameOf(job, stashdb, kind, id);
   if (!name) {
     // Unknown or deleted on StashDB, or no ThePornDB Scene of theirs kept yet: not looked at again
@@ -580,7 +595,8 @@ async function matching(c: Call, phase: (m: MatchingCall) => Promise<string>): P
 
 /** Take files from the Scenes that lost them; one left with nothing is written as not Available. */
 async function withdrawFiles({ job, sources, pass }: MatchingCall): Promise<string> {
-  await withdrawAssigned(job, sources, pass.toWithdraw!);
+  const { waiting } = await withdrawAssigned(job, sources, pass.toWithdraw!);
+  if (waiting) throw waiting;
   await noteWritten(job, pass);
   return `Favourites' Packs: taking pack files from Scenes another Scene matches as well or better, ${pass.toWithdraw!.length} left.`;
 }
@@ -592,6 +608,8 @@ async function writeScenes({ job, sources, pass, run, now }: MatchingCall): Prom
   pass.versions = (pass.versions ?? 0) + written.versions;
   run.available += written.available;
   run.versions += written.versions;
+  // ThePornDB's pace: the counts of the Scenes written are kept with the state (`packFavouritesStep`).
+  if (written.waiting) throw written.waiting;
   await noteWritten(job, pass);
   return `Favourites' Packs: ${pass.available} of ${pass.name}'s Scenes made Available, ${pass.toWrite!.length} left to write.`;
 }
@@ -599,9 +617,9 @@ async function writeScenes({ job, sources, pass, run, now }: MatchingCall): Prom
 /** Hold one more page of the favourite's Scenes, for every Pack the pass Matches. */
 async function holdScenes({ job, sources, pass }: MatchingCall): Promise<string> {
   const held = (pass.scenes ??= newHeldScenes());
-  const id = pass.key.slice(pass.kind.length + 1);
+  const { id } = favouriteKey(pass.key);
   await holdScenesPage(job, sources, pass.kind, id, held, await matchedScenes(job, pass.key));
-  return `Favourites' Packs: read ${held.seen} of ${pass.name}'s Scenes from ${sourceOfId(id) === "theporndb" ? "ThePornDB" : "StashDB"}.`;
+  return `Favourites' Packs: read ${held.seen} of ${pass.name}'s Scenes from ${sourceWord(id)}.`;
 }
 
 /**
@@ -625,7 +643,7 @@ async function matchPack({ job, pass }: MatchingCall): Promise<string> {
     delete pass.matching;
     delete pass.toMatch;
     delete pass.fresh;
-    return `Favourites' Packs: ${sourceOfId(pass.key.slice(pass.kind.length + 1)) === "theporndb" ? "ThePornDB" : "StashDB"} did not answer for ${pass.name}'s Scenes; its packs are Matched on its next pass.`;
+    return `Favourites' Packs: ${sourceWord(favouriteKey(pass.key).id)} did not answer for ${pass.name}'s Scenes; its packs are Matched on its next pass.`;
   }
   pass.matching ??= nextPackToMatch(pass, held);
   if (!pass.matching) {
