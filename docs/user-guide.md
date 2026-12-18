@@ -189,7 +189,11 @@ name alone when ThePornDB has no web site for it); favouriting either one brings
 missing Scenes too. The feed asks StashDB first, and ThePornDB only for a Release StashDB has no
 Scene for; a Studio StashDB holds, or one ThePornDB has no web site for, is never imported
 automatically from ThePornDB. Studios to always import and Days of new ThePornDB releases keep
-only what StashDB lacks too.
+only what StashDB lacks too. A ThePornDB Scene's Tags that StashDB holds by name or alias (case
+and punctuation aside: `big-tits` is StashDB's `Big Tits`) show as StashDB's, so a Tag filter in
+StashFlow, and **Leave out these Tags**, cover both sources' Scenes; a Tag StashDB lacks stays as
+ThePornDB names it. StashDB's Tag list is read for this once a week (about 30 requests); while
+StashDB cannot be asked and it has never been read, ThePornDB Scenes wait in Background work.
 
 Kept ThePornDB Scenes are synced every hour: those ThePornDB changed are fetched again (and a
 Performer ThePornDB renamed is renamed on them), and a Favourite ThePornDB Studio's or Performer's
