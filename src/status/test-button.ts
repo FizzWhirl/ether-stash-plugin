@@ -36,6 +36,7 @@ import { kvUsage } from "../storage.ts";
 import { attentionFacts, attentionReasons, besideChecklist } from "./attention.ts";
 import { readWorkFacts } from "../work/job.ts";
 import { availableAndSynced, buildingNow } from "./page.ts";
+import { thePornDBOnlyCounts, type ThePornDBOnlyCounts } from "../theporndb/catalogue-counts.ts";
 import { noteKeyAnswer, nothingYet, readSetup, setupProgress, setupVerdict, sourceConnected } from "./setup.ts";
 import { readThePornDBSync, thePornDBSyncFailure } from "../theporndb/sync.ts";
 import { thePornDBTestNote } from "../theporndb/key.ts";
@@ -115,7 +116,9 @@ export async function testVerdict(host: Host, now = Date.now()): Promise<TestAns
     return { ok: false, message: tpdbNote ? `${message} ${tpdbNote.text}` : message };
   }
 
-  const parts = [setupVerdict(progress, { problem: problem?.text, ...availableAndSynced(state, counts, now, thePornDBSync?.lastFinished), empty: nothingYet(setupFacts) })];
+  // With ThePornDB alone, its sync's count of Scenes Available stands for the Scene counts (`catalogue-counts.ts`).
+  const alone = !counts && tpdb !== null ? await thePornDBOnlyCounts(host).catch(() => ({}) as ThePornDBOnlyCounts) : {};
+  const parts = [setupVerdict(progress, { problem: problem?.text, ...availableAndSynced(state, counts, now, thePornDBSync?.lastFinished, alone.available), empty: nothingYet(setupFacts) })];
   let ok = problem?.tone !== "negative";
   // Storage nearly full is said whatever else is: it explains Releases going missing.
   const storage = reasons.find((r) => r.key === "storage-full");
