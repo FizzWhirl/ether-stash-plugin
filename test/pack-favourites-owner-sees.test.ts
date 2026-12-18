@@ -10,6 +10,7 @@ import { KIND } from "../src/catalogue/kind.ts";
 import { sceneToItem } from "../src/catalogue/item.ts";
 import type { ReleaseFile } from "../src/host.ts";
 import { checkNextPackFile, queuePackChecks } from "../src/playback/pack-checks.ts";
+import { catalogueSources } from "../src/catalogue/sources.ts";
 import { packFavouritesStep } from "../src/playback/pack-favourites.ts";
 import { PackIndex } from "../src/playback/pack-index.ts";
 import { PackStore } from "../src/playback/pack-store.ts";
@@ -135,7 +136,7 @@ describe("Diagnostics, for Favourites' Packs", () => {
     clock = at;
     const db = new FakeStashDB();
     db.scenes = [{ ...FakeStashDB.scene(2, at), id: "s2", studio, duration: 1800 }];
-    assert.match((await checkNextPackFile(h, db, at)).progress, /today's Usenet checks are used/);
+    assert.match((await checkNextPackFile(h, catalogueSources({ stashdb: db }), at)).progress, /today's Usenet checks are used/);
   }
 
   it("shows the Packs kept, their blob space, the Scenes Available from Packs and the checks waiting", async () => {

@@ -160,6 +160,19 @@ export function performerIdentity(extras: TpdbPerformer["extras"]): PerformerIde
   return { birthday: day?.[1] ?? null, links, stashdb };
 }
 
+/**
+ * A ThePornDB Performer's birth date, as StashDB spells one (`birth_date`): their birthday's day
+ * (`YYYY-MM-DD`, a time after it aside), or its year alone when `birthday_type` says it is not
+ * exact (null on every exact one measured, 2026-12-19); null without one. Ages in the Scene are
+ * worked out from it as from StashDB's (`ageInScene`); a Performer paired with StashDB's is written
+ * with StashDB's birth date instead (`withStashDbPerformers`).
+ */
+export function birthDateOf(extras: TpdbPerformer["extras"]): string | null {
+  const day = /^(\d{4})-\d{2}-\d{2}(?:$|[T ])/.exec(extras?.birthday?.trim() ?? "");
+  if (!day || Number(day[1]) < 1900) return null;
+  return extras?.birthday_type ? day[1]! : day[0].slice(0, 10);
+}
+
 const known = (identity: PerformerIdentity) => (identity.birthday || identity.stashdb || identity.links.length > 0 ? { identity } : {});
 
 /**
@@ -187,6 +200,7 @@ export function sceneFromThePornDB(s: TpdbScene): StashScene {
         deleted: false,
         merged_into_id: null,
         aliases: shared.aliases ?? [],
+        birth_date: birthDateOf(shared.extras),
         ...(http(image) ? { images: [{ url: image }] } : {}),
         ...known(performerIdentity(shared.extras)),
       },
