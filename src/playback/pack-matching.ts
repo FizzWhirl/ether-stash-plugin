@@ -7,11 +7,11 @@
 //   order an edit does not change), and held for the pass in kv (`pack-fav/scenes/<n>`, a page
 //   each), deleted when the pass ends. Scenes the add-on's Owner settings leave out of the
 //   Catalogue are held and scored too, so they tie; only the Catalogue's are written (`keepScene`
-//   in `writeAssigned`; a ThePornDB Scene only when the Catalogue keeps its item, as the keep
+//   in `writeAssigned`; a ThePornDB Scene only when the Catalogue keeps that Scene, as the keep
 //   leaves out more than What to import: creator sites, Scenes StashDB holds, `theporndb/keep.ts`).
 //   A ThePornDB Favourite's Scenes come from ThePornDB (25 a page, at its pace): its pace or
-//   cooldown is thrown to the caller (`pack-favourites.ts`), which comes back later with nothing
-//   changed, never counted as a failed page.
+//   cooldown goes to the caller (`pack-favourites.ts`), which comes back later for the work not
+//   done, never counted as a failed page; Scenes written before it are counted.
 // - **Each file goes to one Scene at most** (spec "One Scene per file"): every Scene is scored
 //   against every file by the in-pack rule (`fileScores`), whose score is its tie order (the exact
 //   date, the title, the Studio, agreeing numbers); a file goes to the Scene with the highest score,
@@ -267,6 +267,8 @@ export function weighMatch(pack: ReadPack, record: PackFileMatch, m: PackMatchin
 export interface Written {
   available: number;
   versions: number;
+  /** ThePornDB's pace or cooldown, which stopped the slice: the caller keeps the counts, then throws it. */
+  waiting?: unknown;
 }
 
 /**
@@ -275,7 +277,9 @@ export interface Written {
  * (not "Newly prepared") and queued for Recheck. An NZB's: stored unchecked and queued for its
  * Usenet check (`pack-checks.ts`), which makes the Scene Available; one inside an archive set is
  * left to Play, which checks it. A Scene already Available gains
- * it as another Release. `favourite` (`kind:id`) is the Favourite whose Match this is.
+ * it as another Release. `favourite` (`kind:id`) is the Favourite whose Match this is. ThePornDB's
+ * pace stops the slice: the Scenes not yet written go back to the front of `queue`, and those
+ * written are counted (`waiting`).
  */
 export async function writeAssigned(host: Host, sources: CatalogueSources, queue: PackAssignment[], now: number, favourite: string, notCached: NotCached = {}): Promise<Written> {
   const out: Written = { available: 0, versions: 0 };
@@ -312,7 +316,7 @@ export async function writeAssigned(host: Host, sources: CatalogueSources, queue
       // ThePornDB's pace: this one and the rest wait, and the checks of those written go now.
       queue.unshift(...slice.slice(at));
       await queuePackChecks(host, checks);
-      throw caught;
+      return { ...out, waiting: caught };
     }
     filters ??= await readFilters(host);
     if (!stash || stash.deleted || !keepScene(stash, filters)) continue;
@@ -369,9 +373,10 @@ const WITHDRAW_TRIES = 5;
  * Scene with nothing that starts at once is written as not Available (one with a Local file
  * stays). Decided by what starts now, not by whether the Release was there, so a withdrawal
  * whose source read or item write failed is tried again (to the back of the queue) and writes
- * the Scene then. Answers how many Scenes were written as not Available.
+ * the Scene then. Answers how many Scenes were written as not Available; ThePornDB's pace stops
+ * the slice as in `writeAssigned` (`waiting`), the rest back at the front of `queue`.
  */
-export async function withdrawAssigned(host: Host, sources: CatalogueSources, queue: PackWithdrawal[]): Promise<number> {
+export async function withdrawAssigned(host: Host, sources: CatalogueSources, queue: PackWithdrawal[]): Promise<{ unmarked: number; waiting?: unknown }> {
   let unmarked = 0;
   const store = new ReleaseStore(host);
   const packs = new PackStore(host);
@@ -406,13 +411,13 @@ export async function withdrawAssigned(host: Host, sources: CatalogueSources, qu
       // ThePornDB's pace: written again by a later call, its tries not counted.
       if (thePornDBWaiting(caught)) {
         queue.unshift(...slice.slice(at), ...again);
-        throw caught;
+        return { unmarked, waiting: caught };
       }
       retry(entry);
     }
   }
   queue.push(...again);
-  return unmarked;
+  return { unmarked };
 }
 
 /** A Scene as the record of Matched Scenes keeps it: a short hash of its id. */

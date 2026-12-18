@@ -1390,9 +1390,13 @@
     if (!f.noTags?.length && !f.noStudios?.length) return null;
     const key = given ? null : await readApiKey(host);
     const db = given ?? (key ? stashdbFor(host, key) : null);
-    const missing = async (list, find) => !list?.length ? [] : find ? (await find(list)).flatMap((x, i) => x ? [] : [list[i]]) : [...list];
-    let tags = await missing(f.noTags, db ? (n2) => db.tagsNamed(n2) : null);
-    let studios = await missing(f.noStudios, db ? (n2) => db.studiosNamed(n2) : null);
+    let tags = [...f.noTags ?? []];
+    let studios = [...f.noStudios ?? []];
+    if (db) {
+      const missing = async (list, find) => list.length ? (await find(list)).flatMap((x, i) => x ? [] : [list[i]]) : [];
+      tags = await missing(tags, (n2) => db.tagsNamed(n2));
+      studios = await missing(studios, (n2) => db.studiosNamed(n2));
+    }
     const token = tags.length || studios.length ? await readThePornDBKey(host) : null;
     if (!db && !token) return null;
     if (token) {
@@ -6359,6 +6363,11 @@
       if (name) out.set(id, name);
     }
     return out;
+  }
+  async function askThePornDBName(tpdb, kind, id) {
+    const found = await tpdb.get(`/${kind === "studio" ? "sites" : "performers"}/${thePornDBUuidOf(id)}`);
+    const name = found?.data?.name;
+    return typeof name === "string" && name.trim() ? name.trim() : void 0;
   }
   async function keptThePornDBNamesHolding(host, kind, text2, max) {
     const q = text2.trim().toLowerCase();
@@ -17325,7 +17334,7 @@ Answer with the JSON object only.` }
   init_key();
   var CATALOGUE_PERIOD_MS = 60 * 6e4;
   var catalogueTask = {
-    // The id predates the name ("Catalogue sync" until #40): schedules and last runs are kept by it.
+    // Schedules and last runs are kept by the id, so it stays as the name changes.
     id: "catalogue",
     name: "StashDB sync",
     periodMs: CATALOGUE_PERIOD_MS,
@@ -19904,7 +19913,7 @@ Answer with the JSON object only.` }
       } catch (caught) {
         queue.unshift(...slice.slice(at));
         await queuePackChecks(host, checks);
-        throw caught;
+        return { ...out, waiting: caught };
       }
       filters ??= await readFilters(host);
       if (!stash || stash.deleted || !keepScene(stash, filters)) continue;
@@ -19972,13 +19981,13 @@ Answer with the JSON object only.` }
       } catch (caught) {
         if (thePornDBWaiting(caught)) {
           queue.unshift(...slice.slice(at), ...again);
-          throw caught;
+          return { unmarked, waiting: caught };
         }
         retry(entry);
       }
     }
     queue.push(...again);
-    return unmarked;
+    return { unmarked };
   }
   var sceneMark = (id) => hashText(id).slice(0, MARK_LENGTH);
   var MARK_LENGTH = 12;
@@ -20340,16 +20349,22 @@ Answer with the JSON object only.` }
     const sourced = (ids) => [...ids].filter((id) => sourceOfId(id) !== "local");
     return [...sourced(f.studio).map((id) => `studio:${id}`), ...sourced(f.performer).map((id) => `performer:${id}`)];
   }
-  var idOfKey = (key) => key.slice(key.indexOf(":") + 1);
-  var askable = (keys, sources) => keys.filter((k) => sources.forId(idOfKey(k)) !== null);
+  function favouriteKey(key) {
+    const at = key.indexOf(":");
+    return { kind: key.slice(0, at), id: key.slice(at + 1) };
+  }
+  var sourceWord = (id) => sourceOfId(id) === "theporndb" ? "ThePornDB" : "StashDB";
+  var askable = (keys, sources) => keys.filter((k) => sources.forId(favouriteKey(k).id) !== null);
+  var callable = (keys, sources) => keys.filter((k) => {
+    const { id } = favouriteKey(k);
+    return sourceOfId(id) === "stashdb" || sources.forId(id) !== null;
+  });
   async function nameOf3(host, stashdb, kind, id) {
     if (sourceOfId(id) === "theporndb") {
       const kept2 = (await thePornDBNames(host, kind, [id]).catch(() => /* @__PURE__ */ new Map())).get(id);
       if (kept2) return kept2;
       const token = await readThePornDBKey(host);
-      if (!token) return void 0;
-      const found = await thePornDBFor(host, token).get(`/${kind === "studio" ? "sites" : "performers"}/${thePornDBUuidOf(id)}`);
-      return typeof found?.data?.name === "string" && found.data.name.trim() ? found.data.name.trim() : void 0;
+      return token ? askThePornDBName(thePornDBFor(host, token), kind, id) : void 0;
     }
     return stashdb ? (await stashdb.names(kind, [id]).catch(() => []))[0] : void 0;
   }
@@ -20377,9 +20392,7 @@ Answer with the JSON object only.` }
     await dropUnstarredChecks(host, new Set(keys));
     if (await packCheckDue(host, now)) return true;
     if (limits.grabsPerDay > 0 && s.grabs >= limits.grabsPerDay) return false;
-    const sources = await installSources(host, { stashdb: null });
-    const counted3 = keys.filter((k) => sourceOfId(idOfKey(k)) !== "theporndb" || sources.theporndb);
-    return nextFavourite(counted3, s, now, limits.rescanMs) !== null;
+    return nextFavourite(callable(keys, await installSources(host, { stashdb: null })), s, now, limits.rescanMs) !== null;
   }
   var LOG_NAME3 = "Favourites' Packs";
   async function packFavouritesStep(host, now = Date.now(), stashdb, body = {}) {
@@ -20417,19 +20430,19 @@ Answer with the JSON object only.` }
       return again(`Favourites' Packs: ${waiting2.words}.`, Math.max(REQUEST_GAP_MS, waiting2.retryInMs));
     }
   }
-  async function nextPhase({ job, s, keys, readable: db, limits, now }) {
+  async function nextPhase({ job, s, keys, readable: readable2, limits, now }) {
     const pass = s.current;
     if (pass && !keys.includes(pass.key)) {
-      if (db && pass.toWithdraw?.length) return "withdraw";
-      if (db && pass.toWrite?.length) return "write";
+      if (readable2 && pass.toWithdraw?.length) return "withdraw";
+      if (readable2 && pass.toWrite?.length) return "write";
       return "stop";
     }
-    if (db && pass?.toWithdraw?.length) return "withdraw";
-    if (db && await packCheckDue(job, now)) return "check";
+    if (readable2 && pass?.toWithdraw?.length) return "withdraw";
+    if (readable2 && await packCheckDue(job, now)) return "check";
     if (!pass) return "start";
     if (pass.queries.length > 0) return "search";
-    if (db && pass.toWrite?.length) return "write";
-    if (db && (pass.matching || pass.toMatch?.length || pass.fresh?.length)) return pass.scenes?.done ? "match" : "hold";
+    if (readable2 && pass.toWrite?.length) return "write";
+    if (readable2 && (pass.matching || pass.toMatch?.length || pass.fresh?.length)) return pass.scenes?.done ? "match" : "hold";
     const lead = pass.leads[0];
     if (!lead || pass.listed >= limits.perFavourite || isUsenet(lead) && s.grabs >= limits.grabsPerDay) return "finish";
     return "list";
@@ -20464,10 +20477,11 @@ Answer with the JSON object only.` }
   }
   async function startPass({ job, s, keys, sources, stashdb, limits, now, again, end }) {
     const next = nextFavourite(askable(keys, sources), s, now, limits.rescanMs);
-    if (!next && !sources.stashdb && nextFavourite(keys.filter((k) => sourceOfId(idOfKey(k)) === "stashdb"), s, now, limits.rescanMs)) return { done: true, progress: "Favourites' Packs: StashDB is not set up." };
+    const waitsOnStashDB = !next && nextFavourite(callable(keys, sources), s, now, limits.rescanMs) !== null;
+    if (waitsOnStashDB) return { done: true, progress: "Favourites' Packs: StashDB is not set up." };
     if (!next) return end(summary(s, "Favourites' Packs: every favourite is up to date."));
     if (limits.grabsPerDay > 0 && s.grabs >= limits.grabsPerDay) return end(summary(s, `Favourites' Packs: today's ${limits.grabsPerDay} NZB listings are used; the rest wait for tomorrow.`));
-    const [kind, id] = next.split(":");
+    const { kind, id } = favouriteKey(next);
     const name = await nameOf3(job, stashdb, kind, id);
     if (!name) {
       s.done[next] = now;
@@ -20542,7 +20556,8 @@ Answer with the JSON object only.` }
     return c.again(progress, MATCH_STEP_MS);
   }
   async function withdrawFiles({ job, sources, pass }) {
-    await withdrawAssigned(job, sources, pass.toWithdraw);
+    const { waiting: waiting2 } = await withdrawAssigned(job, sources, pass.toWithdraw);
+    if (waiting2) throw waiting2;
     await noteWritten(job, pass);
     return `Favourites' Packs: taking pack files from Scenes another Scene matches as well or better, ${pass.toWithdraw.length} left.`;
   }
@@ -20552,14 +20567,15 @@ Answer with the JSON object only.` }
     pass.versions = (pass.versions ?? 0) + written.versions;
     run.available += written.available;
     run.versions += written.versions;
+    if (written.waiting) throw written.waiting;
     await noteWritten(job, pass);
     return `Favourites' Packs: ${pass.available} of ${pass.name}'s Scenes made Available, ${pass.toWrite.length} left to write.`;
   }
   async function holdScenes({ job, sources, pass }) {
     const held2 = pass.scenes ??= newHeldScenes();
-    const id = pass.key.slice(pass.kind.length + 1);
+    const { id } = favouriteKey(pass.key);
     await holdScenesPage(job, sources, pass.kind, id, held2, await matchedScenes(job, pass.key));
-    return `Favourites' Packs: read ${held2.seen} of ${pass.name}'s Scenes from ${sourceOfId(id) === "theporndb" ? "ThePornDB" : "StashDB"}.`;
+    return `Favourites' Packs: read ${held2.seen} of ${pass.name}'s Scenes from ${sourceWord(id)}.`;
   }
   function nextPackToMatch(pass, held2) {
     if (pass.toMatch?.length) return { key: pass.toMatch.shift(), chunk: 0, at: 0, best: {} };
@@ -20572,7 +20588,7 @@ Answer with the JSON object only.` }
       delete pass.matching;
       delete pass.toMatch;
       delete pass.fresh;
-      return `Favourites' Packs: ${sourceOfId(pass.key.slice(pass.kind.length + 1)) === "theporndb" ? "ThePornDB" : "StashDB"} did not answer for ${pass.name}'s Scenes; its packs are Matched on its next pass.`;
+      return `Favourites' Packs: ${sourceWord(favouriteKey(pass.key).id)} did not answer for ${pass.name}'s Scenes; its packs are Matched on its next pass.`;
     }
     pass.matching ??= nextPackToMatch(pass, held2);
     if (!pass.matching) {
@@ -21416,6 +21432,11 @@ Answer with the JSON object only.` }
     const key = await readThePornDBKey(host);
     if (!key || !await thePornDBOn(host)) return null;
     return key;
+  }
+  async function thePornDBSyncFailure(host) {
+    if (!await syncKey(host)) return null;
+    const { lastError, failedAt } = await readThePornDBSync(host);
+    return lastError ? { lastError, ...failedAt !== void 0 ? { failedAt } : {} } : null;
   }
   var pairsDue = (state, now) => state.pairsCheckedAt === void 0 || now - state.pairsCheckedAt >= PAIRS_CHECK_MS;
   async function syncNeeded(host, state, now) {
@@ -23865,7 +23886,7 @@ ${phrase}`);
   var attentionFacts = (read8) => ({
     keys: sourceKeys(read8),
     lastError: read8.state?.lastError ?? null,
-    thePornDBLastError: read8.thePornDBSync?.lastError ? { message: read8.thePornDBSync.lastError, ...read8.thePornDBSync.failedAt !== void 0 ? { at: read8.thePornDBSync.failedAt } : {} } : null,
+    thePornDBLastError: read8.thePornDBFailure?.lastError ? { message: read8.thePornDBFailure.lastError, ...read8.thePornDBFailure.failedAt !== void 0 ? { at: read8.thePornDBFailure.failedAt } : {} } : null,
     usage: read8.usage,
     held: read8.scan.held,
     overdue: overdueTasks(read8.work, read8.now),
@@ -23906,15 +23927,15 @@ ${phrase}`);
   var besideChecklist = (reasons, finished) => finished ? reasons : reasons.filter((r) => !ownChecklist(r));
   async function readAttentionFacts(host, now = Date.now()) {
     const [keySaved, thePornDBKeySaved] = await Promise.all([readApiKey(host).then((k) => k !== null), readThePornDBKey(host).then((k) => k !== null)]);
-    const [state, thePornDBSync, usage, scan, record, work] = await Promise.all([
+    const [state, thePornDBFailure, usage, scan, record, work] = await Promise.all([
       keySaved || thePornDBKeySaved ? readState(host) : null,
-      thePornDBKeySaved ? readThePornDBSync(host) : null,
+      thePornDBKeySaved ? thePornDBSyncFailure(host) : null,
       kvUsage(host.kv),
       readScanState(host),
       readSetup(host.kv),
       readWorkFacts(host)
     ]);
-    return attentionFacts({ keySaved, thePornDBKeySaved, record, state, thePornDBSync, usage, scan, work, now });
+    return attentionFacts({ keySaved, thePornDBKeySaved, record, state, thePornDBFailure, usage, scan, work, now });
   }
 
   // src/status/page.ts
@@ -23996,11 +24017,12 @@ ${phrase}`);
   }
   async function statusPage(host, now = Date.now()) {
     const kv = host.kv;
-    const [state, keySaved, thePornDBKeySaved, thePornDBSync, on, queue, prewarm, perDay, usage, scan, counts2, record, work, thePornDB, automatic] = await Promise.all([
+    const [state, keySaved, thePornDBKeySaved, thePornDBSync, thePornDBFailure, on, queue, prewarm, perDay, usage, scan, counts2, record, work, thePornDB, automatic] = await Promise.all([
       readState(host).catch(() => null),
       readApiKey(host).then((k) => k !== null),
       readThePornDBKey(host).then((k) => k !== null),
       readThePornDBSync(host).catch(() => null),
+      thePornDBSyncFailure(host).catch(() => null),
       stashdbOn(host),
       readQueue(kv),
       readPrewarmState(kv),
@@ -24019,7 +24041,7 @@ ${phrase}`);
     const setup = progress.steps.map(
       (s) => row(s.key, `${s.number}. ${s.title}`, s.done ? "Done" : s === progress.next ? s.instruction : s.waiting, s.done ? "positive" : s === progress.next ? "default" : "muted")
     );
-    const attention = besideChecklist(attentionReasons(attentionFacts({ keySaved, thePornDBKeySaved, record, state: catalogueState, thePornDBSync, usage, scan, work, now })), progress.finished).map((r) => row(r.key, r.label, r.text, r.tone));
+    const attention = besideChecklist(attentionReasons(attentionFacts({ keySaved, thePornDBKeySaved, record, state: catalogueState, thePornDBFailure, usage, scan, work, now })), progress.finished).map((r) => row(r.key, r.label, r.text, r.tone));
     const inEther = catalogueState.scenesInEther;
     const catalogue = [
       row("scenes", "Scenes in Ether", inEther !== void 0 ? n(inEther) : counts2 ? counted2(counts2, counts2.scenes) : "None yet", inEther !== void 0 || counts2 ? "default" : "muted"),
@@ -24773,18 +24795,19 @@ ${phrase}`);
       }
     }
     const tpdb = await thePornDBTestNote(host);
-    const [state, record, usage, scan, counts2, work, thePornDBSync] = await Promise.all([
+    const [state, record, usage, scan, counts2, work, thePornDBSync, thePornDBFailure] = await Promise.all([
       key || tpdb ? readState(host) : null,
       readSetup(host.kv),
       kvUsage(host.kv),
       readScanState(host),
       readCounts(host, ["availability"]).catch(() => null),
       readWorkFacts(host),
-      readThePornDBSync(host).catch(() => null)
+      readThePornDBSync(host).catch(() => null),
+      thePornDBSyncFailure(host).catch(() => null)
     ]);
     const saved = { keySaved: key !== null, thePornDBKeySaved: tpdb !== null };
     const progress = setupProgress({ ...saved, record, building: state ? buildingNow(state) : null });
-    const facts = attentionFacts({ ...saved, record, state, thePornDBSync, usage, scan, work, now });
+    const facts = attentionFacts({ ...saved, record, state, thePornDBFailure, usage, scan, work, now });
     const reasons = besideChecklist(attentionReasons(facts), progress.finished);
     const problem = reasons[0];
     const tpdbNote = tpdb && facts.keys.thePornDB !== "rejected" ? tpdb : null;

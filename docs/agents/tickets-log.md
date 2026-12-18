@@ -436,3 +436,16 @@ Performer, Studio or Tag take StashDB ids only. No kind item field or manifest p
 - **The Scene page's ages** (`stash/births.ts`, `birthDates(host, db, sceneId, ids)`): StashDB's
   ids asked of StashDB as before (a `tpdb-` id no longer is); ThePornDB's read from the Scene's
   ThePornDB record, one `getNow` request, each remembered a week.
+
+## Review fixes on #39 and #40 (2026-12-19)
+
+- **Built:** `writeAssigned` and `withdrawAssigned` (`pack-matching.ts`) no longer throw ThePornDB's
+  pace: they hand it back (`waiting`) with the counts of the Scenes written before it, the rest of
+  the slice back at the front of the queue; `writeScenes`/`withdrawFiles` keep the counts, then
+  throw it for `packFavouritesStep`. `withdrawAssigned` answers `{ unmarked, waiting? }`.
+  `thePornDBSyncFailure` (`theporndb/sync.ts`) is ThePornDB's sync failure only while the sync
+  would run (`syncKey`: token saved, card on); `attentionFacts` takes it as `thePornDBFailure`
+  (Status page, health, Test). Tidy-ups: `favouriteKey`, `callable`, `sourceWord` in
+  `pack-favourites.ts`; `askThePornDBName` (`theporndb/names.ts`). Tests:
+  `test/pack-matching-pace.test.ts`, a card-off case in `theporndb-sync.test.ts`.
+- **Matching:** unchanged. No kind item field, settings key or manifest permission added.

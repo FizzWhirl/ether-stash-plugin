@@ -211,6 +211,27 @@ describe("ThePornDB's sync", () => {
     assert.ok(!JSON.parse((await handle({ method: "GET", path: "/ether/health" }, w.h)).body as string).reason.includes("ThePornDB sync failed"));
   }));
 
+  // #39/#40 review: the reason shows only while the sync would run; the card off stops it, the token kept.
+  it("drops a failed sync from Needs attention, health and Test while ThePornDB's card is turned off", withClock(async () => {
+    const w = install();
+    await keepOne(w);
+    w.tpdb.down = "ThePornDB: no answer";
+    mock.timers.setTime(Date.now() + HOUR);
+    await backgroundWork(w);
+    assert.ok((await statusRows(w)).data.attention.some((r) => r.key === "theporndb-sync-failed"), "failed first");
+
+    w.set({ "integration.theporndb.enabled": false });
+    assert.equal((await statusRows(w)).data.attention.find((r) => r.key === "theporndb-sync-failed"), undefined);
+    assert.ok(!JSON.parse((await handle({ method: "GET", path: "/ether/health" }, w.h)).body as string).reason?.includes("ThePornDB sync failed"));
+    const test = (await handle({ method: "POST", path: "/ether/test" }, w.h)).body as unknown as { ok: boolean; message: string };
+    const verdict = typeof test === "string" ? (JSON.parse(test) as { ok: boolean; message: string }) : test;
+    assert.ok(!verdict.message.includes("ThePornDB sync failed"), verdict.message);
+
+    // Turned on again, the failure is the Owner's again until the next run finishes.
+    w.set({ "integration.theporndb.enabled": true });
+    assert.ok((await statusRows(w)).data.attention.some((r) => r.key === "theporndb-sync-failed"));
+  }));
+
   it("names a held Performer again when ThePornDB renames them", withClock(async () => {
     const w = install();
     await keepOne(w);
