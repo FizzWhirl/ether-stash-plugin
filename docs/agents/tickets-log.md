@@ -277,3 +277,20 @@ Performer, Studio or Tag take StashDB ids only. No kind item field or manifest p
   feed's product-code lookup after StashDB, the walks' and sync's lists) opened too.
 - **Manifest/settings:** the two pickers' placeholders say "Search Tags" / "Search Studios"; the
   optional `StashStudioRef.url` (ThePornDB only, not on any item). No kind item field or permission added.
+
+## #15 ThePornDB 11: both keys, ThePornDB Tags shown as the matching StashDB Tags (2026-12-19)
+
+- **Built:** `src/theporndb/tags.ts`: `sameTagAcrossSources(name, stashTag)` (name or alias,
+  `plain` from `gap-fill.ts`, now exported) and `withStashDbTags(host, scenes, now)`, called first
+  in `keepThePornDBScenes`, so excluded Tags, the item's `tags` and `rememberNames` see StashDB's
+  names. StashDB's whole Tag list (`db.tags`, 100 a page, by name) read once a week into KV
+  `theporndb/pair/tags` (`{at}`) and `theporndb/pair/tags/<0-f>` (plain name or alias → [id, name],
+  FNV-1a buckets), held 5 minutes an instance. Test: `test/theporndb-tags.test.ts`.
+- **Seams to reuse:** `withStashDbTags` for anything else that writes ThePornDB Scenes; `plain` is
+  the one "case and punctuation aside" rule (#16's Performer names).
+- **Decisions:** a plain name wins over another Tag's alias; never read and StashDB down → the
+  keep throws (a Scene kept then would keep ThePornDB's names for good: nothing re-pairs kept
+  items); a stale list serves while StashDB is down. Already kept items are not re-paired when the
+  list changes (the next sync or walk of the Scene rewrites it).
+- **Left for later:** the match rate on a real sample (spec, "Both keys") needs the real APIs.
+  No kind item field or manifest permission added.
