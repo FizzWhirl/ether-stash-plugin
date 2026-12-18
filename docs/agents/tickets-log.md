@@ -3,6 +3,36 @@
 What each ticket built, the seams to reuse, decisions, and anything left for later
 (`docs/agents/implementer.md`). The log of the work before v1.0.0 is in the private history.
 
+## #8 ThePornDB 04: Favourites import a Studio's or Performer's whole history (2026-12-18)
+
+- **Built:** the history walk `src/theporndb/history.ts`: `wantHistory(host, {kind, id}, reason)`
+  / `unwantHistory(host, of, reason)` (one KV key a walk, `theporndb/history/<studio|performer>/<uuid>`,
+  holding its reasons; none left, the key is deleted and the walk stops, kept Scenes stay; a
+  finished walk stays finished while wanted), `historyStep`, and the task `thePornDBHistoryTask`
+  (id `theporndb-history`, "Whole histories from ThePornDB", level 3, in `TASKS` before Learned
+  words). One request a step, newest release date first (`TPDB_QUERY.newestReleased`), the longest
+  wanted walk first; a list ThePornDB cuts at 10,000 is walked again from its oldest day reached
+  (`TPDB_QUERY.releasedUpTo`, `<=`, or `<` when a pass stayed on one day). Favourites:
+  `src/theporndb/favourites.ts` (`favouriteHistoryChanged`, reason `"favourite"`, wanted while any
+  Viewer favours the id), called from `graphql.ts` after `UpdateStudioFavorite` /
+  `UpdatePerformerFavorite`. Performer, Studio and Tag personal mutations (favourites, ratings)
+  now take `tpdb-` ids. `thePornDBLists(tpdb, ids)` in `source.ts` (`numberOf`, `scenes`) is the
+  adapter's list reader, shared with the walk. The fake answers `recently_released` and
+  `date_operation` (=, >, >=, <, <=; others 422). Test helpers for a ThePornDB-only install:
+  `src/testing/theporndb-install.ts`. Test: `test/theporndb-favourites.test.ts`.
+- **Seams to reuse:** #9's automatic Studios call `wantHistory(host, {kind: "studio", id}, "automatic")`
+  (and `unwantHistory` when a Studio stops qualifying); the same task walks them. #14 widens the
+  gate (`thePornDBOnlyKey` in `historyStep` / the task's want): walks wanted meanwhile wait.
+- **Decisions:** Favourites' Packs look only at StashDB Favourites (`favouriteKeys`): a `tpdb-`
+  Favourite made that task wanted forever in a ThePornDB-only install ("StashDB is not set up").
+  Newest first by release date rather than #7's oldest-created-from-the-last-page, so a list past
+  the cap still starts at its newest.
+- **Left for later:** `recently_released` (newest release date first) and `date` with
+  `date_operation` are taken from the enums as reported, not timed or checked for order on a
+  throwaway Ether yet; Scenes with no date are reached only in the first pass of a capped list;
+  new Scenes after a walk come through `/changes` (#11); the Status page does not count walks yet.
+  No kind item field or manifest permission added.
+
 ## #7 ThePornDB 03: a ThePornDB-only install, filled on demand (2026-12-18)
 
 - **Built:** ThePornDB's adapter `thePornDBSource(tpdb, ids)` (`src/theporndb/source.ts`;

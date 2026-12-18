@@ -7,7 +7,8 @@
 // The Scene list's filters (`site_id` with `site_operation`, `performer_id`, `orderBy`) are
 // answered as ThePornDB answered them on 2026-12-18: an `orderBy` or `site_operation` outside its
 // enums is a 422, a plain `site_id` is that site alone, `Site/Parent/Network` adds the sites under
-// it, and `former_created` is oldest created first (`theporndb/source.ts`, `TPDB_QUERY`).
+// it, `former_created` is oldest created first, `recently_released` newest release date first, and
+// `date` is compared by `date_operation` (=, >, >=, <, <=) (`theporndb/source.ts`, `TPDB_QUERY`).
 
 import type { HostFetchRequest, HostFetchResponse } from "../host.ts";
 import type { TpdbPerformer, TpdbScene, TpdbSite, TpdbTag } from "../theporndb/client.ts";
@@ -15,6 +16,14 @@ import type { TpdbPerformer, TpdbScene, TpdbSite, TpdbTag } from "../theporndb/c
 /** ThePornDB's `SearchOrderEnum` and `SearchSiteOperationEnum` (OpenAPI v3.25.19). */
 const ORDERS = new Set(["duration_asc", "duration_desc", "former_created", "former_released", "former_updated", "most_relevant", "recently_created", "recently_released", "recently_updated"]);
 const SITE_OPERATIONS = new Set(["Network", "Parent", "Site", "Site/Network", "Site/Parent", "Site/Parent/Network"]);
+/** How `date` is compared (`date_operation`); without one, the day itself. */
+const DATE_OPERATIONS: Record<string, (date: string, asked: string) => boolean> = {
+  "=": (d, a) => d === a,
+  ">": (d, a) => d > a,
+  ">=": (d, a) => d >= a,
+  "<": (d, a) => d < a,
+  "<=": (d, a) => d <= a,
+};
 
 /** A Scene id the fake makes from a number: a UUID, as ThePornDB's are. */
 export const tpdbUuid = (n: number, kind = 0): string => `00000000-0000-4000-8${kind.toString(16).padStart(3, "0")}-${n.toString(16).padStart(12, "0")}`;
@@ -113,9 +122,12 @@ export class FakeThePornDB {
       if (operation !== null && !SITE_OPERATIONS.has(operation)) return answer(422, { message: "The selected site operation is invalid.", errors: { site_operation: ["The selected site operation is invalid."] } });
       // A plain site_id (or "Site") is that site alone; "Site/Parent/Network" adds the sites under it.
       const withChildren = operation === "Site/Parent/Network";
+      const dateOperation = q.get("date_operation");
+      if (dateOperation !== null && !DATE_OPERATIONS[dateOperation]) return answer(422, { message: "The selected date operation is invalid.", errors: { date_operation: ["The selected date operation is invalid."] } });
+      const onDate = DATE_OPERATIONS[dateOperation ?? "="]!;
       const performer = q.get("performer_id");
       const all = this.list(list[1]!).filter((x) => {
-        if (date && "date" in x && x.date !== date) return false;
+        if (date && "date" in x && (x.date === null || !onDate(x.date, date))) return false;
         if (site && "site" in x) {
           const s = (x as TpdbScene).site;
           const ids = [s?.id, ...(withChildren ? [s?.parent_id, s?.network_id] : [])].map((n) => String(n ?? ""));
@@ -127,6 +139,8 @@ export class FakeThePornDB {
         return !words || names.some((n) => n.toLowerCase().includes(words));
       });
       if (order === "former_created") all.sort((a, b) => Date.parse((a as TpdbScene).created) - Date.parse((b as TpdbScene).created));
+      // Newest release date first; a Scene with no date last.
+      if (order === "recently_released") all.sort((a, b) => ((b as TpdbScene).date ?? "").localeCompare((a as TpdbScene).date ?? ""));
       return answer(200, paged(all, Number(q.get("page") ?? 1), perPage));
     }
     return answer(404, { message: "Not found" });

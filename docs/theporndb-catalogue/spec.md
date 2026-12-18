@@ -126,6 +126,13 @@ Scene. A key removed leaves its Scenes in place, no longer synced.
   nothing), `performer_id`, and `orderBy=former_created` (oldest created first); a value outside
   ThePornDB's enums is a 422. A big network passes the 10,000-result cap, so its walk is split by
   child site or date range.
+  As built (#8): a Favourite's walk is `theporndb/history.ts` (`wantHistory` / `unwantHistory`
+  with a reason, `"favourite"` from `theporndb/favourites.ts`; the task "Whole histories from
+  ThePornDB", level 3), one request a step, newest release date first (`orderBy=recently_released`),
+  and past the 10,000 cap again from the oldest day reached (`date` with `date_operation` `<=`, or
+  `<` when a pass stayed on one day). A walk no reason wants is forgotten; its Scenes stay. Only
+  while ThePornDB is the install's one source (both keys: #14). Performer and Studio Favourites
+  and ratings take `tpdb-` ids; Favourites' Packs look only at StashDB Favourites.
 - **Creator sites** are told apart structurally: a site whose parent or network is a clip platform,
   that is a network whose sites are named `<Network>: <creator>`. No list of platforms.
 - **JAV and movies** come from `/jav` and `/movies` into the same `scene` kind, with a field saying

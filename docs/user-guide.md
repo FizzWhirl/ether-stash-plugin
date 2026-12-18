@@ -149,7 +149,10 @@ a search in StashFlow, or a ThePornDB Studio or Performer opened there, has its 
 ThePornDB in Background work and kept. The search answers at once with what is kept already, and
 shows the new Scenes when it is run again a little later (ThePornDB is asked no more than once
 every 3 seconds, and waits longer after it refuses requests). A Studio or Performer brings its
-newest 250 Scenes. Kept Scenes look and play like any other; their pictures come through Ether.
+newest 250 Scenes; a Studio or Performer a Viewer favourites brings their whole history, newest
+first, over the following hours (Background work's "Whole histories from ThePornDB"). Once no
+Viewer favourites them, the walk stops; what it kept stays. Kept Scenes look and play like any
+other; their pictures come through Ether.
 Scenes of a creator's own page on a clip platform (a site named like `ManyVids: <creator>`) are
 not kept. With a StashDB key as well, nothing is fetched from ThePornDB yet.
 
