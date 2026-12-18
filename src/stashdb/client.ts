@@ -66,6 +66,11 @@ export interface StashStudioRef {
    * sister Studios' names (`Vixen.21.02.18.Freya.Mayer.Intimates.Series`, `withSisters`).
    */
   parent: { id: string; name: string; aliases?: string[]; sisters?: string[] } | null;
+  /**
+   * ThePornDB only: the site's network when it is not its parent (`theporndb/source.ts`), which
+   * tells a creator's own page on a clip platform apart (`isCreatorSite`). StashDB has none.
+   */
+  network?: { id: string; name: string } | null;
 }
 
 /** A Studio named after its parent with a dash: `Vixen Media Group - Behind The Scenes`. */

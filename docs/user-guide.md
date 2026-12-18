@@ -153,8 +153,14 @@ newest 250 Scenes; a Studio or Performer a Viewer favourites brings their whole 
 first, over the following hours (Background work's "Whole histories from ThePornDB"). Once no
 Viewer favourites them, the walk stops; what it kept stays. Kept Scenes look and play like any
 other; their pictures come through Ether.
-Scenes of a creator's own page on a clip platform (a site named like `ManyVids: <creator>`) are
-not kept. With a StashDB key as well, nothing is fetched from ThePornDB yet.
+The recent-release feed fills it too: your indexers' newest Releases, and the Hint providers'
+while they are on, are Matched to ThePornDB Scenes, and a Matched Scene is kept. A ThePornDB Studio
+with 3 Scenes Matched within 30 days is imported automatically: its whole history is fetched in
+the same way, its new Scenes then come with the hourly sync, and the Status page's Catalogue
+panel lists the Studios imported so. Scenes of a creator's own page on a clip platform (a
+Studio named like `ManyVids: <creator>`, or one under such a platform) are not kept, and such a
+page is never imported automatically, unless **ThePornDB's creator sites** is switched on under
+What to import. With a StashDB key as well, nothing is fetched from ThePornDB yet.
 
 Kept ThePornDB Scenes are synced every hour: those ThePornDB changed are fetched again (and a
 Performer ThePornDB renamed is renamed on them), and a Favourite ThePornDB Studio's or Performer's
