@@ -90,7 +90,7 @@ export async function stashDbStudiosOf(host: Host, stashdb: Pick<CatalogueSource
   const uuid = thePornDBUuidOf(studio.id);
   const known = (await readJSON<Record<string, Pair>>(host.kv, key, (v) => typeof v === "object" && !Array.isArray(v)))?.[uuid];
   if (fitsPair(known) && now - known.at < PAIR_AGAIN_MS) return known.ids;
-  const found = await stashdb.studiosLike(studio.name, studio.url ?? null);
+  const found = await stashdb.studiosLike(studio.name, studio.url ?? null, (s) => sameStudioAcrossSources(studio, s));
   const ids = found.filter((s) => sameStudioAcrossSources(studio, s)).map((s) => s.id);
   // Read again just before the write: another Studio of this key may have been paired meanwhile.
   const group = (await readJSON<Record<string, Pair>>(host.kv, key, (v) => typeof v === "object" && !Array.isArray(v))) ?? {};

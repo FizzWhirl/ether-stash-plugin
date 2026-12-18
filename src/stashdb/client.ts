@@ -462,8 +462,9 @@ export interface StashDB {
   /**
    * Studios that may be the one another source names `name` at `url`, in one request (`studiosLike`
    * explains the asks): whether one is, is the caller's to decide (`theporndb/studio-pairs.ts`).
+   * With `fits`, a name ask's further pages are read while none found fits (`LIKE_PAGES` at most).
    */
-  studiosLike?(name: string, url?: string | null): Promise<WordStudio[]>;
+  studiosLike?(name: string, url?: string | null, fits?: (s: WordStudio) => boolean): Promise<WordStudio[]>;
   /**
    * The Performers StashDB's search finds for `name` (`searchPerformer`, names and aliases), at most
    * `NAMED_PERFORMERS`: whether one is known by the name is the caller's to read. One request.
@@ -538,6 +539,8 @@ const byUrlFields = (prefix: string, vars: string[]) =>
 
 /** Studios each `studiosLike` ask reads, at most; a name's own Studio is among few. */
 const LIKE_STUDIOS = 50;
+/** Pages a `studiosLike` name ask reads at most, while none of what it found is the Studio. */
+const LIKE_PAGES = 3;
 /** A `studiosLike` pattern spells every letter apart only for names this long: shorter ones match too much. */
 const LETTERS_APART_FROM = 5;
 
@@ -730,7 +733,7 @@ export function createStashDB(options: StashDBOptions): StashDB {
       const seen = new Set<string>();
       return [data.n, ...vars.map((_, k) => data[`u${k}`])].flatMap((d) => d?.studios ?? []).filter((s) => !seen.has(s.id) && seen.add(s.id));
     },
-    async studiosLike(name, url) {
+    async studiosLike(name, url, fits) {
       // w: the name's words in its name; n: the same in its name, aliases or parent's name; c: its
       // letters apart, in its name; u<k>: each root address of its site, then of its name as one word.
       const words = studioNamePattern(name);
@@ -742,11 +745,21 @@ export function createStashDB(options: StashDBOptions): StashDB {
       if (apart && apart.replace(/%/g, "").length >= LETTERS_APART_FROM && apart !== words) asks.push(["c", "name", apart]);
       const vars = urls.map((_, k) => `$u${k}`);
       if (asks.length === 0 && vars.length === 0) return [];
-      const fields = asks.map(([k, field]) => ` ${k}: queryStudios(input: { ${field}: $${k}, page: 1, per_page: ${LIKE_STUDIOS}, sort: NAME, direction: ASC }) { studios { ${WORD_STUDIO_FIELDS} } }`).join("");
-      const q = `query StudiosLike(${[...asks.map(([k]) => `$${k}: String!`), ...vars.map((v) => `${v}: String!`)].join(", ")}) {${fields}${byUrlFields("u", vars)} }`;
-      const data = await call<Record<string, { studios: WordStudio[] } | null>>(q, { ...Object.fromEntries(asks.map(([k, , v]) => [k, v])), ...Object.fromEntries(urls.map((u, k) => [`u${k}`, u])) });
+      const named = (list: typeof asks, page: number) =>
+        list.map(([k, field]) => ` ${k}: queryStudios(input: { ${field}: $${k}, page: ${page}, per_page: ${LIKE_STUDIOS}, sort: NAME, direction: ASC }) { count studios { ${WORD_STUDIO_FIELDS} } }`).join("");
+      const q = `query StudiosLike(${[...asks.map(([k]) => `$${k}: String!`), ...vars.map((v) => `${v}: String!`)].join(", ")}) {${named(asks, 1)}${byUrlFields("u", vars)} }`;
+      const data = await call<Record<string, { count?: number; studios: WordStudio[] } | null>>(q, { ...Object.fromEntries(asks.map(([k, , v]) => [k, v])), ...Object.fromEntries(urls.map((u, k) => [`u${k}`, u])) });
       const seen = new Set<string>();
-      return Object.values(data).flatMap((d) => d?.studios ?? []).filter((s) => !seen.has(s.id) && seen.add(s.id));
+      const found = Object.values(data).flatMap((d) => d?.studios ?? []).filter((s) => !seen.has(s.id) && seen.add(s.id));
+      // A name's pattern can find a page of other Studios sorting before it ("X-Art": `x%art` finds
+      // "Sex Art …"): while none is it and an ask has more, its next pages, `LIKE_PAGES` in all.
+      let more = asks.filter(([k]) => (data[k]?.count ?? 0) > LIKE_STUDIOS);
+      for (let page = 2; fits && page <= LIKE_PAGES && more.length > 0 && !found.some(fits); page++) {
+        const next = await call<Record<string, { count?: number; studios: WordStudio[] } | null>>(`query StudiosLike(${more.map(([k]) => `$${k}: String!`).join(", ")}) {${named(more, page)} }`, Object.fromEntries(more.map(([k, , v]) => [k, v])));
+        for (const s of Object.values(next).flatMap((d) => d?.studios ?? [])) if (!seen.has(s.id) && seen.add(s.id)) found.push(s);
+        more = more.filter(([k]) => (next[k]?.count ?? 0) > page * LIKE_STUDIOS);
+      }
+      return found;
     },
     async performersByName(name) {
       // `searchPerformer` is marked deprecated for `searchPerformers` (paged), which StashDB's build may not have yet.
