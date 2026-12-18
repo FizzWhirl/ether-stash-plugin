@@ -17,7 +17,6 @@ import { httpOf, MemoryHost } from "../src/testing/memory-host.ts";
 import { workIdle } from "../src/testing/work.ts";
 import type { TpdbScene, TpdbSite } from "../src/theporndb/client.ts";
 import { THEPORNDB_KEY_SECRET } from "../src/theporndb/key.ts";
-import { ASK_PREFIX } from "../src/theporndb/on-demand.ts";
 import { WORK_JOB } from "../src/work/job.ts";
 
 const T0 = Date.parse("2026-12-18T10:00:00Z");
@@ -199,14 +198,5 @@ describe("a ThePornDB-only install", () => {
     mock.timers.setTime(Date.now() + 61 * 60_000);
     await backgroundWork(w);
     assert.deepEqual(titles(await findScenes(w, { q: "Behind The Booty" })), ["Behind The Booty"]);
-  }));
-
-  it("asks ThePornDB nothing when StashDB is the Catalogue too (ThePornDB then fills gaps only, #14)", withClock(async () => {
-    const w = install();
-    w.h.secrets.set("stashdbApiKey", "key");
-    await findScenes(w, { q: "Behind The Booty" });
-    assert.deepEqual(await w.h.kv.list(ASK_PREFIX), []);
-    await backgroundWork(w);
-    assert.equal(w.tpdb.received.length, 0);
   }));
 });

@@ -3,7 +3,9 @@
 // Scene items, the same items a StashDB Scene becomes (`catalogue/item.ts`), so StashFlow, the
 // search, rule (f) and Play read them alike.
 //
-// - **What is left out:** creator sites (`isCreatorSite`) unless the Owner keeps them, JAV titles
+// - **What is left out:** with a StashDB key too, the Scenes StashDB holds (`gap-fill.ts`: StashDB is
+//   the record, ThePornDB fills its gaps; JAV titles and movies too, as StashDB holds those as
+//   well); creator sites (`isCreatorSite`) unless the Owner keeps them, JAV titles
 //   and movies unless switched on (`jav-movies.ts`), Scenes the Owner's What to import
 //   leaves out (`keepScene`), and Scenes dated after today unless the Owner lists those
 //   (`readShowUpcoming`): a later fetch of the same Scene keeps it once its day has come.
@@ -27,6 +29,7 @@ import { ReleaseStore } from "../playback/store.ts";
 import type { StashScene } from "../stashdb/client.ts";
 import { readJSON } from "../storage.ts";
 import { keptKind, LIST_OF_TYPE, listsKept, type ThePornDBList } from "./jav-movies.ts";
+import { stashDbHolds } from "./gap-fill.ts";
 
 /** The What to import setting that keeps creator sites (`isCreatorSite`); off by default. */
 export const CREATOR_SITES_SETTING = "creatorSites";
@@ -148,6 +151,28 @@ export async function thePornDBNames(host: Host, kind: NameKind, ids: string[]):
   return out;
 }
 
+/**
+ * The ThePornDB names kept so far that hold `text` (any case), at most `max`: What to import's
+ * pickers offer them when ThePornDB cannot be asked (`catalogue/scope-options.ts`). Reads every
+ * group of the kind, at most 256 small keys.
+ */
+export async function keptThePornDBNamesHolding(host: Host, kind: NameKind, text: string, max: number): Promise<string[]> {
+  const q = text.trim().toLowerCase();
+  const out = new Set<string>();
+  if (!q) return [];
+  let keys: string[];
+  try {
+    keys = await host.kv.list(`theporndb/names/${kind}/`);
+  } catch {
+    return [];
+  }
+  for (const key of keys.sort()) {
+    for (const name of Object.values(await readGroup(host, key))) if (name.toLowerCase().includes(q)) out.add(name);
+    if (out.size >= max) break;
+  }
+  return [...out].slice(0, max);
+}
+
 /** Remember the ThePornDB Studio, Performer and Tag names these Scenes give (StashDB ids are skipped). */
 export async function rememberNames(host: Host, scenes: StashScene[]): Promise<void> {
   const named: [NameKind, string, string][] = [];
@@ -197,6 +222,8 @@ export interface Kept {
   leftOut: number;
   /** The ids of the Scenes on creator sites the Owner does not keep (`isCreatorSite`), kept for a Local file or not. */
   creatorSites: Set<string>;
+  /** With a StashDB key too: the ThePornDB Studios of these Scenes never imported automatically (`StashDbHolds.notAutomatic`). */
+  notAutomatic: Set<string>;
 }
 
 /** Keeps these ThePornDB Scenes as Scene items, leaving out what the Catalogue does not hold. */
@@ -211,8 +238,11 @@ export async function keepThePornDBScenes(host: Host, scenes: StashScene[], nowM
   const leftOut = await creatorSiteLeftOut(host, scenes);
   const creatorSites = new Set(scenes.filter(leftOut).map((s) => s.id));
   const lists = await listsKept(host);
-  const wanted = scenes.filter((s) => !s.deleted && (local.has(s.id) || (keptKind(s, lists) && !creatorSites.has(s.id) && keepScene(s, filters) && (showUpcoming || !isUpcoming(s, today)))));
-  if (wanted.length === 0) return { written: [], leftOut: scenes.length, creatorSites };
+  const fits = (s: StashScene) => keptKind(s, lists) && !creatorSites.has(s.id) && keepScene(s, filters) && (showUpcoming || !isUpcoming(s, today));
+  // StashDB is asked only about the Scenes that would be kept otherwise.
+  const stashdb = await stashDbHolds(host, scenes.filter((s) => !s.deleted && !local.has(s.id) && fits(s)), nowMs);
+  const wanted = scenes.filter((s) => !s.deleted && (local.has(s.id) || (fits(s) && !stashdb.scenes.has(s.id))));
+  if (wanted.length === 0) return { written: [], leftOut: scenes.length, creatorSites, notAutomatic: stashdb.notAutomatic };
   const available = await new ReleaseStore(host).availability(wanted.map((s) => s.id));
   const items = wanted.map((s) => (local.has(s.id) ? withLocalFile(sceneToItem(s, true, filters)) : sceneToItem(s, available.has(s.id), filters)));
   await kinds.upsert(KIND, items);
@@ -220,7 +250,7 @@ export async function keepThePornDBScenes(host: Host, scenes: StashScene[], nowM
   await rememberNames(host, wanted);
   // Hidden Performers named by these Scenes are shown again (`performer-presence.ts`).
   await noteScenePerformers(host, items).catch(() => undefined);
-  return { written: items, leftOut: scenes.length - wanted.length, creatorSites };
+  return { written: items, leftOut: scenes.length - wanted.length, creatorSites, notAutomatic: stashdb.notAutomatic };
 }
 
 /**

@@ -14,11 +14,13 @@
 //    alias), then that performer's Scenes on that date, kept when the release Matches by rule (f).
 //    Ether's own library search (`kinds.browse`) is refused in a job ("requires an authenticated
 //    frontend adapter viewer", v0.3.18 candidate, 2026-11-23), so the source answers instead:
-//    StashDB with its key, else ThePornDB while it is the install's one source. A Porn Tube entry
-//    names its ThePornDB Scene (`porndb:<number>`), which is read by that number first, kept when
-//    the release Matches it by the same rule. A ThePornDB Scene Matched is kept in the Catalogue
-//    (`keepThePornDBScenes`) and counted toward its Studio's automatic import
-//    (`theporndb/automatic.ts`). ThePornDB is paced (`theporndb/client.ts`): a release whose
+//    StashDB with its key, then ThePornDB with its token, for a release StashDB has no Scene for
+//    (StashDB is the record; a release it was asked about is not asked again, `notOnStashDB`). A
+//    Porn Tube entry names its ThePornDB Scene (`porndb:<number>`), which is read by that number
+//    first, kept when the release Matches it by the same rule. A ThePornDB Scene Matched is kept in
+//    the Catalogue (`keepThePornDBScenes`: with both keys, only when no StashDB Scene Matches it)
+//    and counted toward its Studio's automatic import (`theporndb/automatic.ts`), unless StashDB
+//    holds that Studio too, or may (one with no address): such a Studio is never imported automatically from ThePornDB. ThePornDB is paced (`theporndb/client.ts`): a release whose
 //    request has to wait goes back to the head of the queue, and the step comes back then;
 // 4. stores the release for that Scene when it has nothing that plays now, so a Play needs no
 //    search. A debrid-cached torrent marks the Scene Available at once (`debrid_check` may run in a
@@ -64,8 +66,8 @@ import { noteIndexerAnswer } from "../status/setup.ts";
 import { countMatchedRelease } from "../theporndb/automatic.ts";
 import { PER_PAGE, REQUEST_GAP_MS, ThePornDBError } from "../theporndb/client.ts";
 import { keepThePornDBScenes } from "../theporndb/keep.ts";
-import { thePornDBFor } from "../theporndb/key.ts";
-import { thePornDBOnlyKey } from "../theporndb/on-demand.ts";
+import { readThePornDBKey, thePornDBFor } from "../theporndb/key.ts";
+import { StashDBError } from "../stashdb/client.ts";
 import { codeSearches, releaseProductCode, listsKept } from "../theporndb/jav-movies.ts";
 import { sameProductCode } from "../matching/product-code.ts";
 import { kvIds, thePornDBSource } from "../theporndb/source.ts";
@@ -96,7 +98,12 @@ export const CALL_BUDGET_MS = 4000;
  * (`sceneOfQueued`); one named by a product code with the code's forms already looked up
  * (`javTitleOfRelease`), so a lookup thrown back by ThePornDB's pace goes on from the next form.
  */
-export type QueuedRelease = HintCandidate & { numbered?: StashScene | null; codeFormsTried?: number };
+export type QueuedRelease = HintCandidate & {
+  numbered?: StashScene | null;
+  codeFormsTried?: number;
+  /** With both keys: StashDB was asked and has no Scene for it, so ThePornDB is asked next. */
+  notOnStashDB?: true;
+};
 
 export interface FeedState {
   v: 1;
@@ -181,7 +188,7 @@ export function sceneName(title: string, now: number, maxAgeDays = MAX_AGE_DAYS)
 export const leadNames = (words: string[]) => [words.slice(0, 2).join(" "), ...(words.length >= 3 ? [words.slice(0, 3).join(" ")] : [])];
 
 /** Whether the feed can be read here: Ether's indexers, the kinds and a Catalogue source's key. */
-const feedReadable = async (host: Host) => !!host.sources && !!host.kinds && ((await readApiKey(host)) !== null || (await thePornDBOnlyKey(host)) !== null);
+const feedReadable = async (host: Host) => !!host.sources && !!host.kinds && ((await readApiKey(host)) !== null || (await readThePornDBKey(host)) !== null);
 
 /** Wanted when the feed is due or releases wait to be matched. */
 export async function feedWanted(host: Host, now = Date.now()): Promise<boolean> {
@@ -223,11 +230,10 @@ export async function feedStep(host: Host, now = Date.now(), clock: () => number
   const s = await readFeedState(host);
   const apiKey = stashdb ? null : await readApiKey(host);
   const db = stashdb ?? (apiKey ? stashdbFor(host, apiKey) : null);
-  const tpdbKey = db ? null : await thePornDBOnlyKey(host);
+  const tpdbKey = await readThePornDBKey(host);
   const tpdb = tpdbKey ? thePornDBFor(host, tpdbKey) : null;
+  // StashDB with its key first, the record; then ThePornDB with its token.
   const sources = catalogueSources({ stashdb: db, theporndb: tpdb, ids: kvIds(host.kv) });
-  // StashDB with its key; else ThePornDB, the install's one source.
-  const source = sources.stashdb ?? sources.theporndb;
   // ThePornDB's JAV titles, while the Owner keeps them: a release named by its product code is looked up there.
   const javTitles = tpdb && (await listsKept(host)).includes("jav") ? thePornDBSource(tpdb, kvIds(host.kv), { list: "jav" }) : null;
   const named = (title: string, maxAgeDays?: number) => !!sceneName(title, now, maxAgeDays) || (!!javTitles && releaseProductCode(title) !== null);
@@ -279,28 +285,41 @@ export async function feedStep(host: Host, now = Date.now(), clock: () => number
   const checks = { spent: false };
   // How long ThePornDB asked to wait, when a request had to.
   let pacedMs: number | null = null;
-  while (source?.scenesOn && s.queue.length > 0 && looked < MAX_PER_CALL && clock() - started < CALL_BUDGET_MS) {
+  while (sources.list.some((source) => source.scenesOn) && s.queue.length > 0 && looked < MAX_PER_CALL && clock() - started < CALL_BUDGET_MS) {
     const queued = s.queue.shift()!;
-    const { tpdbNumber: _number, numbered: _numbered, codeFormsTried: _tried, ...c } = queued;
+    const { tpdbNumber: _number, numbered: _numbered, codeFormsTried: _tried, notOnStashDB: _asked, ...c } = queued;
     looked++;
     const hint = HINT_PROVIDER.get(c.indexer ?? "") ?? null;
-    let scene: StashScene | null;
+    let scene: StashScene | null = null;
+    let kept: Awaited<ReturnType<typeof keepThePornDBScenes>> | null = null;
     try {
-      scene = (await sceneOfQueued(source, queued, now, hint ? Infinity : MAX_AGE_DAYS, ids)) ?? (javTitles ? await javTitleOfRelease(javTitles, queued) : null);
+      for (const source of sources.list) {
+        if (source.name === "stashdb" && queued.notOnStashDB) continue;
+        scene = await sceneOfQueued(source, queued, now, hint ? Infinity : MAX_AGE_DAYS, ids);
+        // A release named by a JAV title's product code: looked up among ThePornDB's JAV titles.
+        if (!scene && source.name === "theporndb" && javTitles) scene = await javTitleOfRelease(javTitles, queued);
+        if (scene) {
+          // A ThePornDB Scene is in the Catalogue only once kept; one left out (What to import, a
+          // creator site, a Scene StashDB holds) stores nothing and counts toward no automatic Studio.
+          if (source.name === "theporndb") kept = await keepThePornDBScenes(host, [scene], now);
+          break;
+        }
+        if (source.name === "stashdb") queued.notOnStashDB = true;
+      }
     } catch (caught) {
-      if (!(caught instanceof ThePornDBError && (caught.failure === "paced" || caught.failure === "cooling_down"))) throw caught;
+      const paced = caught instanceof ThePornDBError && (caught.failure === "paced" || caught.failure === "cooling_down") ? caught : null;
+      // StashDB unreachable while asked whether it holds a ThePornDB Scene: tried again later.
+      if (!paced && !(caught instanceof StashDBError && caught.failure === "unreachable" && queued.notOnStashDB)) throw caught;
       s.queue.unshift(queued);
-      pacedMs = Math.max(REQUEST_GAP_MS, caught.retryInMs);
+      pacedMs = paced ? Math.max(REQUEST_GAP_MS, paced.retryInMs) : FEED_RETRY_MS;
       break;
     }
     if (!scene) continue;
     run.matched++;
-    if (source.name === "theporndb") {
-      // A ThePornDB Scene is in the Catalogue only once kept; one left out (What to import, a
-      // creator site) stores nothing and counts toward no automatic Studio.
-      const kept = await keepThePornDBScenes(host, [scene], now);
+    if (kept) {
       if (kept.written.length === 0) continue;
-      if (!kept.creatorSites.has(scene.id)) await countMatchedRelease(host, scene, hint, now).catch(() => false);
+      const covered = !!scene.studio && kept.notAutomatic.has(scene.studio.id);
+      if (!kept.creatorSites.has(scene.id) && !covered) await countMatchedRelease(host, scene, hint, now).catch(() => false);
     }
     const stored = await keep(host, store, scene, c, now, checks);
     if (stored) run.stored++;

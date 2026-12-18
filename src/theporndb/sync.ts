@@ -15,8 +15,8 @@
 // - **Wanted:** `/changes` names no Studio, so a new Scene of a Studio or Performer whose whole
 //   history is wanted (a Favourite, `history.ts`) is not told apart there; instead each run reads
 //   each wanted history's newest page (25 Scenes, a request each; and of its JAV titles and its
-//   movies while the Owner keeps those, `jav-movies.ts`) and keeps it. Only while ThePornDB
-//   is the install's one source, as the walks themselves.
+//   movies while the Owner keeps those, `jav-movies.ts`) and keeps it (with a StashDB key
+//   too, only what StashDB lacks, as the walks themselves).
 // - **A walk** reads the Scenes' changes (and the JAV titles' and movies', `/changes/jav` and
 //   `/changes/movies`, while the Owner keeps them; each fetched again from its own list, as
 //   ThePornDB answers a JAV title by id only there), then the Performers', then the wanted histories, from the time the last finished run
@@ -38,10 +38,10 @@ import { FIRST } from "../work/chooser.ts";
 import { stopped, type Task, type TaskStep } from "../work/task.ts";
 import { PER_PAGE, REQUEST_GAP_MS, ThePornDBError, type ThePornDB, type TpdbPerformer } from "./client.ts";
 import { wantedHistories, type HistoryOf } from "./history.ts";
+import { stashDbRefused } from "./gap-fill.ts";
 import { listsKept, type ThePornDBList } from "./jav-movies.ts";
 import { holdsThePornDBScenes, keepThePornDBScenes, keptThePornDBItem, thePornDBNames } from "./keep.ts";
 import { THEPORNDB_INTEGRATION_KEY, THEPORNDB_KEY_PLACE, readThePornDBKey, thePornDBFor } from "./key.ts";
-import { thePornDBOnlyKey } from "./on-demand.ts";
 import { kvIds, thePornDBLists, thePornDBSceneIn, thePornDBSource, TPDB_QUERY } from "./source.ts";
 
 export const SYNC_STATE_KEY = "theporndb/sync";
@@ -182,8 +182,7 @@ async function advance(host: Host, tpdb: ThePornDB, source: CatalogueSource, run
   const at = streams.indexOf(run.stream);
   const after = at === -1 ? "performers" : streams[at + 1];
   if (run.stream !== "performers" && after) return { ...run, stream: after, page: 1, more: true, pending: [] };
-  // Wanted histories are walked only while ThePornDB is the install's one source (`history.ts`).
-  const wanted = (await thePornDBOnlyKey(host)) ? (await wantedHistories(host)).flatMap((of) => kept.map((list) => ({ ...of, list }))) : [];
+  const wanted = (await wantedHistories(host)).flatMap((of) => kept.map((list) => ({ ...of, list })));
   return wanted.length > 0 ? { ...run, stream: "wanted", more: false, pending: [], wanted } : null;
 }
 
@@ -211,6 +210,12 @@ export async function thePornDBSyncStep(host: Host, now: number): Promise<TaskSt
       await writeState(host, { ...state, run });
       const waiting = caught.failure === "cooling_down" ? "ThePornDB refused too many requests; waiting before asking again" : "waiting for ThePornDB's pace";
       return { done: false, progress: `Syncing ThePornDB: ${waiting}.`, continueInMs: Math.max(REQUEST_GAP_MS, caught.retryInMs) };
+    }
+    // StashDB could not say which Scenes it holds: the run is kept, resumed later or after the failure is fixed.
+    const later = stashDbRefused(caught, "Syncing ThePornDB");
+    if (later) {
+      await writeState(host, { ...state, run });
+      return later;
     }
     const why = caught instanceof ThePornDBError && caught.failure === "key_rejected" ? `ThePornDB rejected the API token; check it on ${THEPORNDB_KEY_PLACE}` : caught instanceof Error ? caught.message : String(caught);
     await writeState(host, { ...state, run, lastError: why });

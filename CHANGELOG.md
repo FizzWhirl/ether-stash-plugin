@@ -53,6 +53,14 @@ Ether it needs when that changes.
   Studio and its product code its code, and the recent-release feed Matches a Release named by that
   code (`SAVR-242 …`). A movie is one long Scene. The Scene type field (JAV, Movie) lets Rules tell
   them apart. Off, none is kept, even what a Viewer searches for.
+- **Both keys: ThePornDB fills only what StashDB lacks.** With a StashDB key and a ThePornDB token,
+  searches, Favourites, the recent-release feed and the two widening settings now bring ThePornDB
+  Scenes too, but only those
+  StashDB does not hold (same Studio, same day, a Performer in common), so no Scene shows twice. A
+  ThePornDB Studio StashDB holds (same name and web site, or the name alone when ThePornDB has
+  no web site for it) is never imported automatically, nor one ThePornDB has no web site for, and
+  favouriting a StashDB Studio brings the Scenes only ThePornDB has of it. **Leave out these Tags**
+  and **Leave out these Studios** search both, each choice naming its source.
 - **Performers sorted by career length** are refused with a message, as Stash itself refuses that
   sort, rather than listed by career start. StashFlow does not offer it.
 
