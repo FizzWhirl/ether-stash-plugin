@@ -24,7 +24,8 @@ import { faultCode } from "../words/model.ts";
 import { scenesWithMissing } from "./leave.ts";
 import { missingAgain } from "./missing.ts";
 import { absolutePath } from "./roots.ts";
-import { writeLocalScene, writeSceneWithFile } from "./scenes.ts";
+import { writeLocalScene } from "./scenes.ts";
+import { writeSceneWithFile } from "./scene-with-file.ts";
 import { contentKey, isSceneFile, LocalFileStore, type LocalFileRecord, type Probe } from "./store.ts";
 
 /** Probed durations of one file read again agree to within this (seconds). */

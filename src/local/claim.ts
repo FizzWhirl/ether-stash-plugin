@@ -40,7 +40,8 @@ import { ignoredRecord } from "./ignored.ts";
 import { ByContent, movedRecord, undoPairing } from "./moves.ts";
 import { absolutePath, foldersOf } from "./roots.ts";
 import type { Queued, ScanRun } from "./scan.ts";
-import { guessedDetails, writeLocalScene, writeSceneWithFile } from "./scenes.ts";
+import { guessedDetails, writeLocalScene } from "./scenes.ts";
+import { writeSceneWithFile } from "./scene-with-file.ts";
 import { contentKey, matchedScene, type LocalFileRecord, type LocalFileStore } from "./store.ts";
 
 /** What a step answers for the file at the head of the queue. */
@@ -437,7 +438,7 @@ async function fingerprintStage(host: Host, run: ScanRun, file: Queued, sources:
   }
   if (fingerprintQuery(fp).length === 0) return null;
   try {
-    return await lookUpFingerprintInTurn(sources, { fingerprints: fp, durationSec }, host.kv);
+    return await lookUpFingerprintInTurn(sources, { fingerprints: fp, durationSec }, host);
   } catch (caught) {
     if (caught instanceof ThePornDBError && caught.failure === "paced") return { wait: Math.max(caught.retryInMs, 1) };
     return "retry";
