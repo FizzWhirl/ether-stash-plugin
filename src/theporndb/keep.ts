@@ -205,6 +205,20 @@ export async function keepThePornDBScenes(host: Host, given: StashScene[], nowMs
 }
 
 /**
+ * Whether the keep writes this ThePornDB Scene with a Local file: not deleted, not Merged into
+ * StashDB's, of a list the Owner keeps (`jav-movies.ts`), not a creator site left out, and not left
+ * out by What to import. A Local file's look-up (`local/fingerprint.ts`) asks before taking it, so
+ * a file is never attached to a ThePornDB Scene the keep would refuse.
+ */
+export async function keepsWithLocalFile(host: Host, scene: StashScene): Promise<boolean> {
+  if (scene.deleted || (await mergedInto(host.kv, [scene.id])).size > 0) return false;
+  if (!keptKind(scene, await listsKept(host))) return false;
+  if ((await creatorSiteLeftOut(host, [scene]))(scene)) return false;
+  const [tagged] = await withStashDbTags(host, [scene], Date.now());
+  return keepScene(tagged ?? scene, await readFilters(host));
+}
+
+/**
  * The Catalogue's item of a ThePornDB Scene (`tpdb-<uuid>`), or null when it holds none: one keyset
  * read from just before the id (its id less the last character), so the id is the first item read
  * unless another id shares all but its last character.

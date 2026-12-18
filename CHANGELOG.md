@@ -32,7 +32,8 @@ Ether it needs when that changes.
   ThePornDB-only install now scans its folders: before, its files waited for a StashDB key. With
   both keys, a file ThePornDB knows whose Scene StashDB surely holds (same Studio, day, title and a
   Performer in common) becomes the StashDB Scene's Local file, not a second Scene; otherwise its
-  ThePornDB Scene shows StashDB's Tags and is kept current like any other.
+  ThePornDB Scene shows StashDB's Tags and is kept current like any other. A file whose ThePornDB
+  Scene What to import leaves out (or ThePornDB deleted) stays a Local Scene.
 - **Automatic Studios on a ThePornDB-only install:** the recent-release feed now Matches your
   indexers' and Hint providers' Releases to ThePornDB Scenes too, and a ThePornDB Studio with 3
   Scenes Matched within 30 days has its whole history imported in Background work ("Whole histories
@@ -83,7 +84,9 @@ Ether it needs when that changes.
   up, and of that only the Scenes of Studios StashDB was found, while the key was there, not to
   hold; Favourites' histories, automatic Studios, Studios to always
   import and Days of new ThePornDB Scenes wait. Needs attention says "StashDB's key was removed:
-  ThePornDB adds only what Viewers look up until it is back". Saving the key again resumes them.
+  ThePornDB adds only what Viewers look up until it is back". Local files found on ThePornDB
+  follow the same rule. Saving the key again resumes them, and what ThePornDB kept meanwhile is
+  Merged into StashDB's Scenes where it surely is one.
 - **ThePornDB on the Status page:** with a ThePornDB token, the Catalogue panel counts the ThePornDB
   Studios imported automatically, for a Favourite and always, ThePornDB's Scenes (counted about
   once a day by its sync), and says when ThePornDB has asked the add-on to wait, and until when.
