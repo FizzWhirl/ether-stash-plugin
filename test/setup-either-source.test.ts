@@ -148,7 +148,7 @@ describe("a ThePornDB-only install", () => {
     const record = { v: 1, indexerAnswered: 1, stashflowServed: 2, scenePlayed: 3 };
     await h.kv.put("setup/progress", JSON.stringify(record));
     const later = await rows(h);
-    assert.match(later[1]!.value, /To widen it, add ThePornDB Studios to always import, or days of new ThePornDB releases/, "Choose what to import is next once the later steps are done");
+    assert.match(later[1]!.value, /To widen it, add ThePornDB Studios to always import, or days of new ThePornDB Scenes/, "Choose what to import is next once the later steps are done");
     assert.match(later[2]!.value, /^Done when the first Studio is imported/);
   });
 
@@ -187,6 +187,26 @@ describe("a ThePornDB-only install", () => {
     assert.match(String(body.data.summary), /^Working: /);
     assert.doesNotMatch(String(body.data.summary), /not synced yet/);
   }));
+});
+
+describe("the Status page's Catalogue panel names each source's sync (#19)", () => {
+  const catalogue = async (h: MemoryHost) => (await page(h)).data.catalogue as Row[];
+
+  it("with ThePornDB alone, shows ThePornDB's sync and no StashDB build or key it never had", async () => {
+    const { h } = install({ tpdb: FakeThePornDB.TOKEN });
+    await h.kv.put("theporndb/held", "1");
+    const rows = await catalogue(h);
+    assert.deepEqual(rows.map((r) => r.label), ["Scenes in Ether", "ThePornDB"]);
+    assert.doesNotMatch(JSON.stringify(rows), /StashDB|first build/);
+  });
+
+  it("with both keys, says which sync each row is", async () => {
+    const { h } = install({ stashdb: "key", tpdb: FakeThePornDB.TOKEN });
+    await h.kv.put("theporndb/held", "1");
+    await h.kv.put("setup/progress", JSON.stringify({ v: 1, buildStarted: 1 }));
+    const rows = await catalogue(h);
+    assert.deepEqual(rows.map((r) => r.label), ["Scenes in Ether", "Last StashDB sync", "Next StashDB sync", "ThePornDB"]);
+  });
 });
 
 describe("a StashDB-only install sees no change in its steps' meaning", () => {

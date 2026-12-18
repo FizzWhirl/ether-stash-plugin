@@ -13,7 +13,7 @@ Ether it needs when that changes.
   `cdn.theporndb.net`, `thumb.theporndb.net` and the secret `theporndbApiKey`.
 - **A ThePornDB-only install:** with a ThePornDB token and no StashDB key, a search in StashFlow,
   or a ThePornDB Studio or Performer opened there, fetches its Scenes from ThePornDB in Background
-  work and keeps them; they list, open and play like any other Scene, their pictures through Ether.
+  work ("What Viewers look up on ThePornDB") and keeps them; they list, open and play like any other Scene, their pictures through Ether.
   Creator sites (`ManyVids: <creator>`) are left out.
 - **ThePornDB Favourites:** in a ThePornDB-only install, favouriting a ThePornDB Studio or Performer
   in StashFlow brings their whole ThePornDB history into the Catalogue, newest first, in Background
@@ -35,9 +35,9 @@ Ether it needs when that changes.
   unless you switch on **ThePornDB's creator sites** under What to import.
 - **Widening a ThePornDB-only install:** two settings under What to import, empty and off by
   default. **ThePornDB Studios to always import** (search ThePornDB's Studios by name) brings each
-  one's whole history in; **Days of new ThePornDB releases** imports every Scene ThePornDB dates
+  one's whole history in; **Days of new ThePornDB Scenes** imports every Scene ThePornDB dates
   on each of the last that many days (up to yesterday), creator sites aside unless kept, rolling
-  forward each day (Background work's "New releases from ThePornDB"). Taking a Studio off the list,
+  forward each day (Background work's "New Scenes from ThePornDB"). Taking a Studio off the list,
   or lowering the days, keeps what came.
 - **Set up with either Catalogue source:** the setup drawer's and Status page's first step is now
   **Connect a Catalogue source**: a StashDB API key, a ThePornDB API token, or both, each checked
@@ -49,7 +49,7 @@ Ether it needs when that changes.
 - **JAV titles and movies from ThePornDB:** two switches under What to import, off by default.
   On, ThePornDB's JAV titles and movies come in as Scenes the way its Scenes do (a search, a Studio
   or Performer opened, Favourites, automatic Studios, Studios to always import, days of new
-  releases, the hourly sync). A JAV title's label is its
+  ThePornDB Scenes, the hourly sync). A JAV title's label is its
   Studio and its product code its code, and the recent-release feed Matches a Release named by that
   code (`SAVR-242 …`). A movie is one long Scene. The Scene type field (JAV, Movie) lets Rules tell
   them apart. Off, none is kept, even what a Viewer searches for.
@@ -80,6 +80,15 @@ Ether it needs when that changes.
   ThePornDB's Scenes name the StashDB Performer. A ThePornDB Performer whose links name a StashDB
   Performer is that Performer. A Favourite follows to the StashDB Performer and still brings their
   ThePornDB Scenes. Otherwise they stay two Performers.
+- **Settings and pages for either source:** What to import now says what it does with StashDB, with
+  ThePornDB and with both, and its five ThePornDB settings sit together at its foot, each saying it
+  needs a ThePornDB token. Settings that work on StashDB's Scenes or Favourites alone (New Scenes
+  prepared a day, Favourites' Packs, TPB 4K Porn hints) say so. On a ThePornDB-only install the
+  Status page's Catalogue panel no longer shows StashDB's build and a missing StashDB key; with
+  both, StashDB's sync rows are named. TPB 4K Porn is no longer asked about a ThePornDB or Local
+  Scene (it knows StashDB ids only). With both keys, Test names a left-out Tag or Studio only when
+  neither source knows it. Local library's matched files panel is "Files matched to Catalogue
+  Scenes".
 - **Performers sorted by career length** are refused with a message, as Stash itself refuses that
   sort, rather than listed by career start. StashFlow does not offer it.
 

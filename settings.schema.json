@@ -3,7 +3,7 @@
     {
       "id": "scope",
       "title": "What to import",
-      "description": "Leave everything as it is to import all of StashDB. Changing these after the first build checks every Scene again. Scenes left out are never stored. For each gender: Required means a Scene needs at least one such Performer, Left out means it has none.",
+      "description": "Which Scenes the Catalogue keeps, from either source. With StashDB, leave everything as it is to import all of it; changing these after the first build checks every StashDB Scene again. A ThePornDB Scene is checked when it is kept, so one kept before a change stays. Scenes left out are never stored. Ages come from StashDB's birth dates. For each gender: Required means a Scene needs at least one such Performer, Left out means it has none.",
       "fields": [
         {
           "key": "genderFemale",
@@ -136,44 +136,7 @@
           "key": "showUpcoming",
           "kind": "bool",
           "label": "List Scenes before their release date",
-          "description": "Off: a Scene StashDB dates after today is kept back and listed on its release date, as nothing can play it yet.",
-          "default": false
-        },
-        {
-          "key": "creatorSites",
-          "kind": "bool",
-          "label": "ThePornDB's creator sites",
-          "description": "Off: ThePornDB Scenes from a creator's own page on a clip platform (named like ManyVids: <creator>) are left out, and never imported automatically.",
-          "default": false
-        },
-        {
-          "key": "alwaysImportStudios",
-          "kind": "multiSelect",
-          "label": "ThePornDB Studios to always import",
-          "placeholder": "Search ThePornDB Studios",
-          "description": "Each one's whole history is imported, its own sites' too; one taken off keeps what it brought. The other choices here still apply.",
-          "default": [],
-          "search": true
-        },
-        {
-          "key": "newReleaseDays",
-          "kind": "number",
-          "label": "Days of new ThePornDB releases",
-          "description": "Import the Scenes ThePornDB dates on each of the last this many days, up to yesterday, rolling forward each day; what it brought stays. The other choices here still apply. A day is about 150 requests to ThePornDB. 0: off.",
-          "default": 0
-        },
-        {
-          "key": "jav",
-          "kind": "bool",
-          "label": "ThePornDB's JAV titles",
-          "description": "On: Japanese titles from ThePornDB's JAV list are kept as Scenes, their label as the Studio and their product code as the code, and a Release named by its product code is Matched to them.",
-          "default": false
-        },
-        {
-          "key": "movies",
-          "kind": "bool",
-          "label": "ThePornDB's movies",
-          "description": "On: whole movies from ThePornDB's movie list are kept, each as one long Scene, not linked to the Scenes inside it.",
+          "description": "Off: a Scene its Catalogue source dates after today is kept back and listed on its release date, as nothing can play it yet.",
           "default": false
         },
         {
@@ -181,7 +144,7 @@
           "kind": "multiSelect",
           "label": "Leave out these Tags",
           "placeholder": "Search Tags",
-          "description": "Scenes with any of these Tags.",
+          "description": "Scenes with any of these Tags, from either source.",
           "default": [],
           "search": true
         },
@@ -198,7 +161,7 @@
           "key": "minMinutes",
           "kind": "number",
           "label": "Shortest length (minutes)",
-          "description": "Leave out shorter Scenes, when StashDB knows the length.",
+          "description": "Leave out shorter Scenes, when their Catalogue source knows the length.",
           "default": 0
         },
         {
@@ -213,6 +176,43 @@
           "kind": "number",
           "label": "Oldest age",
           "description": "Leave out a Scene with a Performer over this age on its date (Required genders, if any).",
+          "default": 0
+        },
+        {
+          "key": "creatorSites",
+          "kind": "bool",
+          "label": "ThePornDB's creator sites",
+          "description": "Off: ThePornDB Scenes from a creator's own page on a clip platform (named like ManyVids: <creator>) are left out, and never imported automatically. Only with a ThePornDB API token.",
+          "default": false
+        },
+        {
+          "key": "jav",
+          "kind": "bool",
+          "label": "ThePornDB's JAV titles",
+          "description": "On: Japanese titles from ThePornDB's JAV list are kept as Scenes, their label as the Studio and their product code as the code, and a Release named by its product code is Matched to them. Only with a ThePornDB API token.",
+          "default": false
+        },
+        {
+          "key": "movies",
+          "kind": "bool",
+          "label": "ThePornDB's movies",
+          "description": "On: whole movies from ThePornDB's movie list are kept, each as one long Scene, not linked to the Scenes inside it. Only with a ThePornDB API token.",
+          "default": false
+        },
+        {
+          "key": "alwaysImportStudios",
+          "kind": "multiSelect",
+          "label": "ThePornDB Studios to always import",
+          "placeholder": "Search ThePornDB Studios",
+          "description": "Each one's whole history is imported, its own sites' too; one taken off keeps what it brought. The other choices here still apply. Only with a ThePornDB API token.",
+          "default": [],
+          "search": true
+        },
+        {
+          "key": "newReleaseDays",
+          "kind": "number",
+          "label": "Days of new ThePornDB Scenes",
+          "description": "Import the Scenes ThePornDB dates on each of the last this many days, up to yesterday, rolling forward each day; what they brought stays. The other choices here still apply. A day is about 150 requests to ThePornDB. 0: off. Only with a ThePornDB API token.",
           "default": 0
         },
         {
@@ -274,14 +274,14 @@
           "key": "prewarmPerDay",
           "kind": "number",
           "label": "New Scenes prepared a day",
-          "description": "New Scenes of Favourite Performers and Studios are Prepared ahead: looked for before anyone plays them, so Play starts at once. Each takes 6 to 20 indexer searches.",
+          "description": "New StashDB Scenes of Favourite Performers and Studios are Prepared ahead as each sync brings them: looked for before anyone plays them, so Play starts at once. Each takes 6 to 20 indexer searches.",
           "default": 40
         },
         {
           "key": "packFavourites",
           "kind": "bool",
           "label": "Read Favourites' Packs ahead of Play",
-          "description": "A Pack is a Release that holds many Scenes in one torrent or Usenet post, such as everything a Studio released. Reading the file lists of your Favourites' Packs ahead lets Play find the file at once. Off: only when a Scene is played.",
+          "description": "A Pack is a Release that holds many Scenes in one torrent or Usenet post, such as everything a Studio released. Reading the file lists of your StashDB Favourites' Packs ahead lets Play find the file at once. Off: only when a Scene is played.",
           "default": true
         },
         {
@@ -341,7 +341,7 @@
           "key": "tpbHints",
           "kind": "bool",
           "label": "TPB 4K Porn hints",
-          "description": "Ask the TPB 4K Porn addon which torrents it has for a Scene. Sent to tpb-adult-addon.click.",
+          "description": "Ask the TPB 4K Porn addon which torrents it has for a StashDB Scene, by its StashDB id. Sent to tpb-adult-addon.click.",
           "default": true,
           "visibleWhen": {
             "key": "hintProviders",

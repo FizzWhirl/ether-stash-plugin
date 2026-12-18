@@ -361,3 +361,22 @@ Performer, Studio or Tag take StashDB ids only. No kind item field or manifest p
 - **Left for later:** a StashDB Favourite with no pairing yet is not looked for on ThePornDB; a
   StashDB Performer deleted without a merge keeps the pairing; `searchPerformer` is deprecated in
   stash-box for `searchPerformers`. No kind item field or manifest permission added.
+
+## #19 ThePornDB 15: final review of the settings and set-up pages for both sources (2026-12-19)
+
+- **Built:** What to import reads for StashDB-only, ThePornDB-only and both keys: the group's
+  description says what a change does to each source; the five ThePornDB settings sit at its foot,
+  each ending "Only with a ThePornDB API token." (Ether cannot `visibleWhen` on a secret or on
+  `integration.<key>.enabled`: `publicPluginSettings` removes integration-owned keys from the
+  drawer's values, so such a field would never show). The wizard's import step lists the tab's
+  fields in the same order (`test/guided-setup.test.ts` keeps them equal). `newReleaseDays` is
+  labelled "Days of new ThePornDB Scenes". StashDB-only settings say so (`prewarmPerDay`,
+  `packFavourites`, `tpbHints`). Task names: "What Viewers look up on ThePornDB"
+  (`theporndb-on-demand`), "New Scenes from ThePornDB" (`theporndb-new-releases`); ids unchanged.
+- **Behaviour:** `fromHint` (`playback/resolve.ts`) asks TPB 4K Porn about StashDB ids only;
+  `scopeNamesNote` asks ThePornDB (`getNow`, at most 4 names) for a left-out name StashDB lacks
+  when a token is saved; the Status page drops StashDB's sync rows on an install that never had a
+  StashDB key or build, and labels them "Last/Next StashDB sync" beside ThePornDB's row; Needs
+  attention's sync reason is labelled "StashDB sync failed"; Local library's panel is "Files
+  matched to Catalogue Scenes".
+- **Seams to reuse:** none new. No kind item field, settings key or manifest permission added.

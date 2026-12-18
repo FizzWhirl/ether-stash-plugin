@@ -122,12 +122,13 @@ export function statusSpec(show: StatusShape) {
 // ---- Sections -----------------------------------------------------------------------------------
 
 /**
- * When the last sync finished, and when the next is due: now while Background work has the
- * catalogue wanted (`work/state`), else `SYNC_DUE_MS` after the last finished.
+ * When StashDB's last sync finished, and when the next is due: now while Background work has the
+ * catalogue wanted (`work/state`), else `SYNC_DUE_MS` after the last finished. `named`: the rows say
+ * StashDB, as ThePornDB's sync is on the panel too.
  */
-function syncRows(state: CatalogueState, keySaved: boolean, on: boolean, wanted: boolean, now: number): Row[] {
+function syncRows(state: CatalogueState, keySaved: boolean, on: boolean, wanted: boolean, now: number, named = false): Row[] {
   const finished = whenIso(state.lastFinished, now);
-  const last = row("last", "Last sync", finished ?? (state.scenesSince ? "Unknown" : "The first build has not finished"), finished ? "default" : "muted");
+  const last = row("last", named ? "Last StashDB sync" : "Last sync", finished ?? (state.scenesSince ? "Unknown" : "The first build has not finished"), finished ? "default" : "muted");
   const finishedAt = state.lastFinished ? Date.parse(state.lastFinished) : NaN;
   let next: string;
   if (!keySaved) next = "Waits for a StashDB API key";
@@ -136,7 +137,7 @@ function syncRows(state: CatalogueState, keySaved: boolean, on: boolean, wanted:
   else if (Number.isFinite(finishedAt)) next = `Due ${when(finishedAt + SYNC_DUE_MS, now)}; it syncs every hour`;
   else next = "Within the hour; it syncs every hour";
   if (state.run !== null && keySaved && on) next += ". The run in progress continues first";
-  return [last, row("next", "Next sync", next, keySaved && on ? "default" : "warning")];
+  return [last, row("next", named ? "Next StashDB sync" : "Next sync", next, keySaved && on ? "default" : "warning")];
 }
 
 /** Studios named on the Status page; the rest are counted. */
@@ -223,7 +224,10 @@ export async function statusPage(host: Host, now = Date.now()): Promise<StatusPa
   const inEther = catalogueState.scenesInEther;
   const catalogue = [
     row("scenes", "Scenes in Ether", inEther !== undefined ? n(inEther) : counts ? counted(counts, counts.scenes) : "None yet", inEther !== undefined || counts ? "default" : "muted"),
-    ...syncRows(catalogueState, keySaved, on, isWanted(work.tasks[catalogueTask.id]), now),
+    // StashDB's sync, unless the install never had StashDB (a ThePornDB-only one: no build, no key to wait for).
+    ...(keySaved || record.buildStarted !== undefined || catalogueState.lastFinished !== null || !thePornDBKeySaved
+      ? syncRows(catalogueState, keySaved, on, isWanted(work.tasks[catalogueTask.id]), now, thePornDB !== null)
+      : []),
     // ThePornDB's sync, once the Catalogue holds its Scenes: synced, or why not (`theporndb/sync.ts`).
     ...(thePornDB ? [thePornDB] : []),
     ...automaticRow(automatic),

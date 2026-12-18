@@ -107,7 +107,7 @@ export async function sourceTest(host: Host): Promise<SetupReply> {
 }
 
 const THEPORNDB_BUILD =
-  "With ThePornDB alone nothing is built in one go: a Studio's whole history is imported once your sources have found Releases of 3 of its Scenes within 30 days, or when a Viewer makes it a Favourite. Carry on with the next steps.";
+  "With ThePornDB alone nothing is built in one go: a Studio's whole history is imported once your sources have found Releases of 3 of its Scenes within 30 days, when a Viewer makes it a Favourite, or when you add it to ThePornDB Studios to always import (What to import). Carry on with the next steps.";
 
 /** A ThePornDB token is the install's one Catalogue source. */
 const thePornDBOnly = async (host: Host) => (await readApiKey(host)) === null && (await readThePornDBKey(host)) !== null;

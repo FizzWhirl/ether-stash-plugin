@@ -45,7 +45,7 @@
 import { keptThePornDBItem } from "../theporndb/keep.ts";
 import { redirected } from "../theporndb/merged.ts";
 import { awayCap, capFirst, ownerAwayCap } from "./away.ts";
-import { isLocalSceneId } from "../catalogue/scene-id.ts";
+import { isLocalSceneId, sourceOfId } from "../catalogue/scene-id.ts";
 import type { Host, KindItemInput } from "../host.ts";
 import { tpbAddonBase, tpbHints } from "../hints/tpb.ts";
 import { releaseDescription, releaseToken, sourceIdOf, tokenOfSource } from "./choice.ts";
@@ -417,9 +417,11 @@ async function answer(host: Host, given: ResolveRequest, now: number): Promise<u
  * Ask the Hint provider, when the owner has set one up and it was not asked lately. Answers
  * Ether's sources when a hinted torrent Matches the Scene and a debrid service holds it; null
  * otherwise. `whole` (a Play of the whole Scene) records the hand-over in `servedAt`; the prewarm
- * job (`prewarm.ts`) hands nothing over and passes false.
+ * job (`prewarm.ts`) hands nothing over and passes false. The addon knows StashDB ids only, so a
+ * ThePornDB or Local Scene's id is never sent to it.
  */
 export async function fromHint(host: Host, item: KindItemInput, record: SceneReleases | null, now: number, whole: boolean): Promise<unknown | null> {
+  if (sourceOfId(item.id) !== "stashdb") return null;
   const base = await tpbAddonBase(host);
   if (!base) return null;
   if (record?.hintedAt !== undefined && now - record.hintedAt < HINT_RECHECK_MS) return null;

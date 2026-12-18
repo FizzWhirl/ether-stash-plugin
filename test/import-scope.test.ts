@@ -10,7 +10,9 @@ import { API_KEY_SECRET, catalogueStep, scopeFor } from "../src/catalogue/job.ts
 import { KIND } from "../src/catalogue/kind.ts";
 import { scopeInput, type StashScene } from "../src/stashdb/client.ts";
 import { FakeStashDB, iso, T0 } from "../src/testing/fake-stashdb.ts";
-import { MemoryHost } from "../src/testing/memory-host.ts";
+import { httpOf, MemoryHost } from "../src/testing/memory-host.ts";
+import { FakeThePornDB, tpdbUuid } from "../src/testing/fake-theporndb.ts";
+import { THEPORNDB_KEY_SECRET } from "../src/theporndb/key.ts";
 import { scopeOptions } from "../src/catalogue/scope-options.ts";
 import { handle } from "../src/plugin.ts";
 
@@ -144,6 +146,17 @@ describe("the import scope", () => {
     assert.equal(await scopeNamesNote(host, db), "What to import: Tags StashDB does not know: Virtul Realty. Check the spelling.");
     const fine = setup({ excludeTags: ["Virtual Reality"] });
     assert.equal(await scopeNamesNote(fine.host, fine.db), null);
+  });
+
+  // #19: with both keys the pickers offer ThePornDB's names too, so one only ThePornDB holds is no misspelling.
+  it("with a ThePornDB token too, names only what neither source knows", async () => {
+    const { db, host } = setup({ excludeTags: ["Virtul Realty", "Pegging Pov"], excludeStudios: ["Vixen", "Harbour Studio", "Nowhere Films"] });
+    const tpdb = new FakeThePornDB(() => T0);
+    tpdb.tags = [{ id: 1, uuid: tpdbUuid(1, 9), name: "Pegging POV" }];
+    tpdb.sites = [{ uuid: tpdbUuid(11, 1), id: 11, parent_id: null, network_id: null, name: "Harbour Studio", url: null }];
+    host.secrets.set(THEPORNDB_KEY_SECRET, FakeThePornDB.TOKEN);
+    (host as unknown as { http: unknown }).http = httpOf((request) => tpdb.fetch(request));
+    assert.equal(await scopeNamesNote(host, db), "What to import: Tags neither StashDB nor ThePornDB knows: Virtul Realty. Studios neither StashDB nor ThePornDB knows: Nowhere Films. Check the spelling.");
   });
 });
 
