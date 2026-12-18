@@ -379,6 +379,7 @@ async function thePornDBSyncWanted(host: Host, now: number) {
 export const thePornDBSyncTask: Task = {
   id: "theporndb-sync",
   name: "ThePornDB sync",
+  sources: ["theporndb"],
   periodMs: THEPORNDB_SYNC_PERIOD_MS,
   wanted: thePornDBSyncWanted,
   nextDueAt: async (host) => {

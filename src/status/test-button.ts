@@ -36,7 +36,7 @@ import { kvUsage } from "../storage.ts";
 import { attentionFacts, attentionReasons, besideChecklist } from "./attention.ts";
 import { readWorkFacts } from "../work/job.ts";
 import { availableAndSynced, buildingNow } from "./page.ts";
-import { noteKeyAnswer, readSetup, setupProgress, setupVerdict, sourceConnected } from "./setup.ts";
+import { noteKeyAnswer, nothingYet, readSetup, setupProgress, setupVerdict, sourceConnected } from "./setup.ts";
 import { readThePornDBSync, thePornDBSyncFailure } from "../theporndb/sync.ts";
 import { thePornDBTestNote } from "../theporndb/key.ts";
 
@@ -101,7 +101,8 @@ export async function testVerdict(host: Host, now = Date.now()): Promise<TestAns
     thePornDBSyncFailure(host).catch(() => null),
   ]);
   const saved = { keySaved: key !== null, thePornDBKeySaved: tpdb !== null };
-  const progress = setupProgress({ ...saved, record, building: state ? buildingNow(state) : null });
+  const setupFacts = { ...saved, record, building: state ? buildingNow(state) : null };
+  const progress = setupProgress(setupFacts);
   const facts = attentionFacts({ ...saved, record, state, thePornDBFailure, usage, scan, work, now });
   const reasons = besideChecklist(attentionReasons(facts), progress.finished);
   const problem = reasons[0];
@@ -114,7 +115,7 @@ export async function testVerdict(host: Host, now = Date.now()): Promise<TestAns
     return { ok: false, message: tpdbNote ? `${message} ${tpdbNote.text}` : message };
   }
 
-  const parts = [setupVerdict(progress, { problem: problem?.text, ...availableAndSynced(state, counts, now, thePornDBSync?.lastFinished) })];
+  const parts = [setupVerdict(progress, { problem: problem?.text, ...availableAndSynced(state, counts, now, thePornDBSync?.lastFinished), empty: nothingYet(setupFacts) })];
   let ok = problem?.tone !== "negative";
   // Storage nearly full is said whatever else is: it explains Releases going missing.
   const storage = reasons.find((r) => r.key === "storage-full");

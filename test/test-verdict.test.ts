@@ -117,6 +117,14 @@ describe("the Test button", () => {
     assert.doesNotMatch(answer.message, /wait|searched again|learned|Storage|Hint|key works/i);
   });
 
+  it("set up with nothing built, says so and how to build it, as the Status page does", async () => {
+    const h = install();
+    put(h, "setup/progress", { v: 1, key: "accepted", indexerAnswered: 3, stashflowServed: 4, scenePlayed: 5, finished: 5 });
+    const answer = await test(h);
+    assert.match(answer.message, /^Nothing is built yet\. Press Build the Catalogue on the Status page/);
+    assert.equal(answer.message, (await page(h)).data.summary);
+  });
+
   it("counts the Hint providers that did not answer, in a few words, and stays ok", async () => {
     const one = await test(setUp({ hintsDown: ["ptube"] }));
     assert.deepEqual(one, { ok: true, message: `${WORKING} 1 of 3 Hint providers did not answer.` });

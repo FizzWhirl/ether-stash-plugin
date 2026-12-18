@@ -291,12 +291,42 @@ export function setupProgress(facts: SetupFacts): SetupProgress {
   return { steps, next, finished: next === null, canBuild: facts.keySaved && keys.stashdb === "ok" && record.buildFinished === undefined };
 }
 
+/** What is true while nothing is counted and no sync has finished, and what to do next. */
+export interface NothingYet {
+  fact: string;
+  next: string;
+}
+
+/**
+ * A finished set-up whose Catalogue holds nothing yet (set-up stays finished, so a reinstall that
+ * kept its record, or a build never started, reaches it): the build under way; with ThePornDB
+ * alone, how Studios come in; with a StashDB key, the button that builds it.
+ */
+export function nothingYet(facts: SetupFacts): NothingYet {
+  if (facts.building) return { fact: `Building the Catalogue: ${facts.building} so far, not synced yet.`, next: HOURS };
+  if (!facts.keySaved && facts.thePornDBKeySaved) {
+    return facts.record.studioImported !== undefined
+      ? { fact: "Studios are being imported from ThePornDB, not synced yet.", next: "" }
+      : {
+          fact: "Nothing is imported from ThePornDB yet.",
+          next: "A Studio's whole history is imported once your sources have found Releases of 3 of its Scenes within 30 days, when a Viewer makes it a Favourite, or when you add it to ThePornDB Studios to always import, in the What to import tab of settings.",
+        };
+  }
+  if (!facts.keySaved) return { fact: "Nothing is built yet.", next: sourceInstruction(sourceKeys(facts)) };
+  return {
+    fact: "Nothing is built yet.",
+    next: facts.record.buildFinished !== undefined ? "Press Sync now on the Status page to build it again." : "Press Build the Catalogue on the Status page: a full build takes hours and carries on while the page is closed.",
+  };
+}
+
 /**
  * The checklist once all six are done, as one line: "Working: 4,321 Scenes Available, synced 12
  * minutes ago." With `attention` (a reason in Needs attention) it gives the facts without the
- * verdict and points there, so the line never says "Working" while Test says what is wrong.
+ * verdict and points there, so the line never says "Working" while Test says what is wrong. With
+ * nothing counted and no sync finished, `empty` says so instead (`nothingYet`).
  */
-export function workingLine(available: string | null, synced: string | null, attention = false): string {
+export function workingLine(available: string | null, synced: string | null, attention = false, empty?: NothingYet): string {
+  if (available === null && synced === null && empty) return attention ? `${empty.fact} See Needs attention.` : `${empty.fact} ${empty.next}`.trim();
   const facts = `${available === null ? "Scenes are being counted" : `${available} Scenes Available`}, ${synced === null ? "not synced yet" : `synced ${synced}`}.`;
   return attention ? `${facts} See Needs attention.` : `Working: ${facts}`;
 }
@@ -306,11 +336,11 @@ export function workingLine(available: string | null, synced: string | null, att
  * "Working" with the Available count and the last sync. `problem` is the first thing that needs
  * the Owner (`besideChecklist`, `attention.ts`), when there is one.
  */
-export function setupVerdict(progress: SetupProgress, facts: { problem?: string | null; available: string | null; synced: string | null }): string {
+export function setupVerdict(progress: SetupProgress, facts: { problem?: string | null; available: string | null; synced: string | null; empty?: NothingYet }): string {
   const { next } = progress;
   // No key, or a rejected one, is step 1's own instruction, which says which and where to fix it.
   if (next?.key === "stashdb") return next.instruction;
   if (facts.problem) return facts.problem;
   if (next) return `Next is ${next.title}. The Status page says how.`;
-  return workingLine(facts.available, facts.synced);
+  return workingLine(facts.available, facts.synced, false, facts.empty);
 }

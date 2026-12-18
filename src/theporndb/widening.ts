@@ -199,6 +199,7 @@ async function windowWanted(host: Host, now: number): Promise<boolean> {
 export const thePornDBWideningTask: Task = {
   id: "theporndb-new-releases",
   name: "New Scenes from ThePornDB",
+  sources: ["theporndb"],
   periodMs: QUEUE_PERIOD_MS,
   wanted: async (host, now) => {
     await followAlwaysImport(host, now).catch(() => undefined);
