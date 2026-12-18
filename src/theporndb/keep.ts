@@ -65,7 +65,8 @@ export async function thePornDBNames(host: Host, kind: NameKind, ids: string[]):
   return out;
 }
 
-async function rememberNames(host: Host, scenes: StashScene[]): Promise<void> {
+/** Remember the ThePornDB Studio, Performer and Tag names these Scenes give (StashDB ids are skipped). */
+export async function rememberNames(host: Host, scenes: StashScene[]): Promise<void> {
   const named: [NameKind, string, string][] = [];
   for (const s of scenes) {
     if (s.studio) named.push(["studio", s.studio.id, s.studio.name]);
