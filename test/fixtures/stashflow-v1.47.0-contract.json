@@ -1,10 +1,10 @@
 {
   "summary": {
-    "operations": 65,
-    "queries": 35,
+    "operations": 71,
+    "queries": 41,
     "mutations": 30,
     "subscriptions": 0,
-    "fragments": 16,
+    "fragments": 20,
     "sources": 21,
     "parseFailures": [],
     "withSchemaErrors": []
@@ -13,7 +13,7 @@
     {
       "name": "CreateMarkerPrimaryTag",
       "kind": "mutation",
-      "file": "lib/features/scenes/data/repositories/graphql_scene_repository.dart:601",
+      "file": "lib/features/scenes/data/repositories/graphql_scene_repository.dart:635",
       "variables": [
         "$input: TagCreateInput!"
       ],
@@ -47,7 +47,7 @@
     {
       "name": "CreateSceneMarker",
       "kind": "mutation",
-      "file": "lib/features/scenes/data/repositories/graphql_scene_repository.dart:506",
+      "file": "lib/features/scenes/data/repositories/graphql_scene_repository.dart:540",
       "variables": [
         "$input: SceneMarkerCreateInput!"
       ],
@@ -93,7 +93,7 @@
     {
       "name": "DeleteSceneMarker",
       "kind": "mutation",
-      "file": "lib/features/scenes/data/repositories/graphql_scene_repository.dart:543",
+      "file": "lib/features/scenes/data/repositories/graphql_scene_repository.dart:577",
       "variables": [
         "$id: ID!"
       ],
@@ -933,7 +933,7 @@
     {
       "name": "FindMarkerPrimaryTag",
       "kind": "query",
-      "file": "lib/features/scenes/data/repositories/graphql_scene_repository.dart:568",
+      "file": "lib/features/scenes/data/repositories/graphql_scene_repository.dart:602",
       "variables": [
         "$filter: FindFilterType"
       ],
@@ -961,6 +961,7 @@
       ],
       "fragments": [
         "PerformerData",
+        "PerformerDetailCore",
         "PerformerDetailData"
       ],
       "fieldPaths": [
@@ -969,6 +970,63 @@
         "findPerformer.birthdate",
         "findPerformer.career_end",
         "findPerformer.career_start",
+        "findPerformer.circumcised",
+        "findPerformer.country",
+        "findPerformer.custom_fields",
+        "findPerformer.death_date",
+        "findPerformer.details",
+        "findPerformer.disambiguation",
+        "findPerformer.ethnicity",
+        "findPerformer.eye_color",
+        "findPerformer.fake_tits",
+        "findPerformer.favorite",
+        "findPerformer.gallery_count",
+        "findPerformer.gender",
+        "findPerformer.group_count",
+        "findPerformer.hair_color",
+        "findPerformer.height_cm",
+        "findPerformer.id",
+        "findPerformer.image_count",
+        "findPerformer.image_path",
+        "findPerformer.measurements",
+        "findPerformer.name",
+        "findPerformer.o_counter",
+        "findPerformer.penis_length",
+        "findPerformer.piercings",
+        "findPerformer.rating100",
+        "findPerformer.scene_count",
+        "findPerformer.stash_ids",
+        "findPerformer.stash_ids.endpoint",
+        "findPerformer.stash_ids.stash_id",
+        "findPerformer.tags",
+        "findPerformer.tags.id",
+        "findPerformer.tags.name",
+        "findPerformer.tattoos",
+        "findPerformer.url",
+        "findPerformer.urls",
+        "findPerformer.weight"
+      ],
+      "schemaErrors": []
+    },
+    {
+      "name": "FindPerformerLegacy",
+      "kind": "query",
+      "file": "lib/features/performers/data/graphql/performers.graphql",
+      "variables": [
+        "$id: ID!"
+      ],
+      "rootFields": [
+        "findPerformer"
+      ],
+      "fragments": [
+        "PerformerData",
+        "PerformerDetailCore"
+      ],
+      "fieldPaths": [
+        "findPerformer",
+        "findPerformer.alias_list",
+        "findPerformer.birthdate",
+        "findPerformer.career_length",
         "findPerformer.circumcised",
         "findPerformer.country",
         "findPerformer.custom_fields",
@@ -1099,6 +1157,7 @@
       ],
       "fragments": [
         "SceneData",
+        "SceneDetailCore",
         "SlimSceneData"
       ],
       "fieldPaths": [
@@ -1109,6 +1168,102 @@
         "findScene.code",
         "findScene.created_at",
         "findScene.custom_fields",
+        "findScene.date",
+        "findScene.details",
+        "findScene.director",
+        "findScene.files",
+        "findScene.files.audio_codec",
+        "findScene.files.basename",
+        "findScene.files.bit_rate",
+        "findScene.files.duration",
+        "findScene.files.fingerprints",
+        "findScene.files.fingerprints.type",
+        "findScene.files.fingerprints.value",
+        "findScene.files.format",
+        "findScene.files.frame_rate",
+        "findScene.files.height",
+        "findScene.files.path",
+        "findScene.files.size",
+        "findScene.files.video_codec",
+        "findScene.files.width",
+        "findScene.groups",
+        "findScene.groups.group",
+        "findScene.groups.group.front_image_path",
+        "findScene.groups.group.id",
+        "findScene.groups.group.name",
+        "findScene.groups.scene_index",
+        "findScene.id",
+        "findScene.interactive",
+        "findScene.last_played_at",
+        "findScene.o_counter",
+        "findScene.organized",
+        "findScene.paths",
+        "findScene.paths.caption",
+        "findScene.paths.preview",
+        "findScene.paths.screenshot",
+        "findScene.paths.sprite",
+        "findScene.paths.stream",
+        "findScene.paths.vtt",
+        "findScene.performers",
+        "findScene.performers.birthdate",
+        "findScene.performers.id",
+        "findScene.performers.image_path",
+        "findScene.performers.name",
+        "findScene.play_count",
+        "findScene.play_duration",
+        "findScene.rating100",
+        "findScene.resume_time",
+        "findScene.scene_markers",
+        "findScene.scene_markers.end_seconds",
+        "findScene.scene_markers.id",
+        "findScene.scene_markers.preview",
+        "findScene.scene_markers.primary_tag",
+        "findScene.scene_markers.primary_tag.id",
+        "findScene.scene_markers.primary_tag.name",
+        "findScene.scene_markers.screenshot",
+        "findScene.scene_markers.seconds",
+        "findScene.scene_markers.stream",
+        "findScene.scene_markers.tags",
+        "findScene.scene_markers.tags.id",
+        "findScene.scene_markers.tags.name",
+        "findScene.scene_markers.title",
+        "findScene.stash_ids",
+        "findScene.stash_ids.endpoint",
+        "findScene.stash_ids.stash_id",
+        "findScene.studio",
+        "findScene.studio.id",
+        "findScene.studio.image_path",
+        "findScene.studio.name",
+        "findScene.tags",
+        "findScene.tags.id",
+        "findScene.tags.name",
+        "findScene.title",
+        "findScene.updated_at",
+        "findScene.urls"
+      ],
+      "schemaErrors": []
+    },
+    {
+      "name": "FindSceneLegacy",
+      "kind": "query",
+      "file": "lib/features/scenes/data/graphql/scenes.graphql",
+      "variables": [
+        "$id: ID!"
+      ],
+      "rootFields": [
+        "findScene"
+      ],
+      "fragments": [
+        "SceneDetailCore",
+        "SlimSceneData"
+      ],
+      "fieldPaths": [
+        "findScene",
+        "findScene.captions",
+        "findScene.captions.caption_type",
+        "findScene.captions.language_code",
+        "findScene.code",
+        "findScene.created_at",
         "findScene.date",
         "findScene.details",
         "findScene.director",
@@ -1656,6 +1811,44 @@
       "schemaErrors": []
     },
     {
+      "name": "PerformerIdentity",
+      "kind": "query",
+      "file": "lib/features/performers/data/graphql/performers.graphql",
+      "variables": [
+        "$criteria: PerformerFilterType!"
+      ],
+      "rootFields": [
+        "findPerformers"
+      ],
+      "fragments": [],
+      "fieldPaths": [
+        "findPerformers",
+        "findPerformers.performers",
+        "findPerformers.performers.id"
+      ],
+      "schemaErrors": []
+    },
+    {
+      "name": "SceneAssociations",
+      "kind": "query",
+      "file": "lib/features/scenes/data/graphql/scenes.graphql",
+      "variables": [
+        "$id: ID!"
+      ],
+      "rootFields": [
+        "findScene"
+      ],
+      "fragments": [],
+      "fieldPaths": [
+        "findScene",
+        "findScene.performers",
+        "findScene.performers.id",
+        "findScene.tags",
+        "findScene.tags.id"
+      ],
+      "schemaErrors": []
+    },
+    {
       "name": "SceneStreams",
       "kind": "query",
       "file": "lib/features/scenes/data/graphql/scenes.graphql",
@@ -1710,13 +1903,59 @@
       "rootFields": [
         "scrapePerformerURL"
       ],
-      "fragments": [],
+      "fragments": [
+        "ScrapedPerformerCore",
+        "ScrapedPerformerData"
+      ],
       "fieldPaths": [
         "scrapePerformerURL",
         "scrapePerformerURL.aliases",
         "scrapePerformerURL.birthdate",
         "scrapePerformerURL.career_end",
         "scrapePerformerURL.career_start",
+        "scrapePerformerURL.circumcised",
+        "scrapePerformerURL.country",
+        "scrapePerformerURL.death_date",
+        "scrapePerformerURL.details",
+        "scrapePerformerURL.disambiguation",
+        "scrapePerformerURL.ethnicity",
+        "scrapePerformerURL.eye_color",
+        "scrapePerformerURL.fake_tits",
+        "scrapePerformerURL.gender",
+        "scrapePerformerURL.hair_color",
+        "scrapePerformerURL.height",
+        "scrapePerformerURL.image",
+        "scrapePerformerURL.images",
+        "scrapePerformerURL.measurements",
+        "scrapePerformerURL.name",
+        "scrapePerformerURL.penis_length",
+        "scrapePerformerURL.piercings",
+        "scrapePerformerURL.remote_site_id",
+        "scrapePerformerURL.stored_id",
+        "scrapePerformerURL.tattoos",
+        "scrapePerformerURL.urls",
+        "scrapePerformerURL.weight"
+      ],
+      "schemaErrors": []
+    },
+    {
+      "name": "ScrapePerformerURLLegacy",
+      "kind": "query",
+      "file": "lib/features/performers/data/graphql/performers.graphql",
+      "variables": [
+        "$url: String!"
+      ],
+      "rootFields": [
+        "scrapePerformerURL"
+      ],
+      "fragments": [
+        "ScrapedPerformerCore"
+      ],
+      "fieldPaths": [
+        "scrapePerformerURL",
+        "scrapePerformerURL.aliases",
+        "scrapePerformerURL.birthdate",
+        "scrapePerformerURL.career_length",
         "scrapePerformerURL.circumcised",
         "scrapePerformerURL.country",
         "scrapePerformerURL.death_date",
@@ -1759,8 +1998,10 @@
         "scrapeSceneURL.date",
         "scrapeSceneURL.details",
         "scrapeSceneURL.director",
+        "scrapeSceneURL.duration",
         "scrapeSceneURL.image",
         "scrapeSceneURL.performers",
+        "scrapeSceneURL.performers.disambiguation",
         "scrapeSceneURL.performers.images",
         "scrapeSceneURL.performers.name",
         "scrapeSceneURL.performers.remote_site_id",
@@ -1789,13 +2030,60 @@
       "rootFields": [
         "scrapeSinglePerformer"
       ],
-      "fragments": [],
+      "fragments": [
+        "ScrapedPerformerCore",
+        "ScrapedPerformerData"
+      ],
       "fieldPaths": [
         "scrapeSinglePerformer",
         "scrapeSinglePerformer.aliases",
         "scrapeSinglePerformer.birthdate",
         "scrapeSinglePerformer.career_end",
         "scrapeSinglePerformer.career_start",
+        "scrapeSinglePerformer.circumcised",
+        "scrapeSinglePerformer.country",
+        "scrapeSinglePerformer.death_date",
+        "scrapeSinglePerformer.details",
+        "scrapeSinglePerformer.disambiguation",
+        "scrapeSinglePerformer.ethnicity",
+        "scrapeSinglePerformer.eye_color",
+        "scrapeSinglePerformer.fake_tits",
+        "scrapeSinglePerformer.gender",
+        "scrapeSinglePerformer.hair_color",
+        "scrapeSinglePerformer.height",
+        "scrapeSinglePerformer.image",
+        "scrapeSinglePerformer.images",
+        "scrapeSinglePerformer.measurements",
+        "scrapeSinglePerformer.name",
+        "scrapeSinglePerformer.penis_length",
+        "scrapeSinglePerformer.piercings",
+        "scrapeSinglePerformer.remote_site_id",
+        "scrapeSinglePerformer.stored_id",
+        "scrapeSinglePerformer.tattoos",
+        "scrapeSinglePerformer.urls",
+        "scrapeSinglePerformer.weight"
+      ],
+      "schemaErrors": []
+    },
+    {
+      "name": "ScrapeSinglePerformerLegacy",
+      "kind": "query",
+      "file": "lib/features/performers/data/graphql/performers.graphql",
+      "variables": [
+        "$source: ScraperSourceInput!",
+        "$input: ScrapeSinglePerformerInput!"
+      ],
+      "rootFields": [
+        "scrapeSinglePerformer"
+      ],
+      "fragments": [
+        "ScrapedPerformerCore"
+      ],
+      "fieldPaths": [
+        "scrapeSinglePerformer",
+        "scrapeSinglePerformer.aliases",
+        "scrapeSinglePerformer.birthdate",
+        "scrapeSinglePerformer.career_length",
         "scrapeSinglePerformer.circumcised",
         "scrapeSinglePerformer.country",
         "scrapeSinglePerformer.death_date",
@@ -1839,8 +2127,10 @@
         "scrapeSingleScene.date",
         "scrapeSingleScene.details",
         "scrapeSingleScene.director",
+        "scrapeSingleScene.duration",
         "scrapeSingleScene.image",
         "scrapeSingleScene.performers",
+        "scrapeSingleScene.performers.disambiguation",
         "scrapeSingleScene.performers.images",
         "scrapeSingleScene.performers.name",
         "scrapeSingleScene.performers.remote_site_id",
