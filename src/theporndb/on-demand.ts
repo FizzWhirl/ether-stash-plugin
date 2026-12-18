@@ -19,7 +19,7 @@
 //
 // With a StashDB key too, what is fetched is kept only where StashDB holds no Scene that Matches it
 // (`gap-fill.ts`, through the keep): a search drops the results StashDB holds. With StashDB's key
-// removed, only where no StashDB Scene already in the Catalogue fits it (`key-removed.ts`).
+// removed, only Scenes of a Studio StashDB was found not to hold (`key-removed.ts`).
 //
 // An ask ThePornDB answers with an error asking again would not change (a 4xx but a 429, a body it
 // cannot read) fails alone: it is noted done with the reason and logged, and the next ask goes on.
@@ -37,7 +37,7 @@ import { stopped, type Task, type TaskStep } from "../work/task.ts";
 import { PER_PAGE, REQUEST_GAP_MS } from "./client.ts";
 import { readThePornDBKey, thePornDBFor } from "./key.ts";
 import { ThePornDBError } from "./client.ts";
-import { heldByStashDbItems, stashDbKeyRemoved } from "./key-removed.ts";
+import { mayBeStashDbs, stashDbKeyRemoved } from "./key-removed.ts";
 import { refused } from "./refusals.ts";
 import { keepThePornDBScenes } from "./keep.ts";
 import { listsKept, type ThePornDBList } from "./jav-movies.ts";
@@ -196,9 +196,9 @@ export async function thePornDBStep(host: Host, now: number): Promise<TaskStep> 
   }
   let kept;
   try {
-    // StashDB's key removed: a Scene a StashDB Scene in the Catalogue fits is not kept again (`key-removed.ts`).
+    // StashDB's key removed: only Scenes of a Studio StashDB was found not to hold are kept (`key-removed.ts`).
     const removed = await stashDbKeyRemoved(host);
-    const fits = removed ? await heldByStashDbItems(host, fetched.scenes) : new Set<string>();
+    const fits = removed ? await mayBeStashDbs(host, fetched.scenes) : new Set<string>();
     kept = await keepThePornDBScenes(host, fits.size > 0 ? fetched.scenes.filter((s) => !fits.has(s.id)) : fetched.scenes, now);
   } catch (caught) {
     // StashDB could not say which of them it holds: nothing kept, asked again later.
