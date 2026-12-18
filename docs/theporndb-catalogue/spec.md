@@ -164,8 +164,13 @@ Scene. A key removed leaves its Scenes in place, no longer synced.
   settings and an empty field could not be told from 0; an Owner's 0 stops it, and a StashDB key
   added turns the empty field to 0, so the walk stops and what it kept stays. **Build the
   Catalogue** on a ThePornDB-only install (`newScenesAction`, `catalogue/sync-now.ts`; the Status
-  page's button and the wizard's `setup-build`) is Run now on "New Scenes from ThePornDB": one slice
-  at once, the first page within seconds, Background work after it. Today is not read (the window
+  page's button and the wizard's `setup-build`) is Run now on "New Scenes from ThePornDB", the first
+  page within seconds. The task is level 1 while the window is not walked back to its oldest day
+  (the first week, or days the Owner added), so Run now carries the press to the window's end and
+  Background work puts it ahead of upkeep, as the first StashDB build; a day added as it ends is
+  level 3 (measured on a throwaway before: Run now dropped it after its 2-minute slice, and at
+  level 3 it waited for the schedule, then behind New releases at level 2, for 16 minutes and more
+  between days). Today is not read (the window
   walks a day once it is over, so the first week is the 7 days up to yesterday). No new task: the
   window's walk (`walkDayPage`, `resumeAt`, its total kept in `theporndb/window`). Set-up: the press
   notes `newScenesAsked` (step 2), the first Scene kept `newScenesKept` (step 3; either also by a

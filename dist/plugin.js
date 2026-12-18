@@ -21365,10 +21365,13 @@ Answer with the JSON object only.` }
     const kept2 = state.total ?? 0;
     return `${n(walked)} of ${n(days.length)} ${days.length === 1 ? "day" : "days"}, ${n(kept2)} ${kept2 === 1 ? "Scene" : "Scenes"} kept`;
   }
-  async function windowWanted(host, now) {
-    if (!await readThePornDBKey(host) || await stashDbKeyRemoved(host)) return false;
-    return (await daysToWalk(host, now)).due.length > 0;
+  async function windowLevel(host, now) {
+    if (!await readThePornDBKey(host) || await stashDbKeyRemoved(host)) return null;
+    const { due, days } = await daysToWalk(host, now);
+    if (due.length === 0) return null;
+    return due.includes(days.at(-1)) ? FIRST : QUEUE;
   }
+  var windowWanted = async (host, now) => await windowLevel(host, now) !== null;
   var thePornDBWideningTask = {
     id: "theporndb-new-releases",
     name: "New Scenes from ThePornDB",
@@ -21376,7 +21379,7 @@ Answer with the JSON object only.` }
     periodMs: QUEUE_PERIOD_MS,
     wanted: async (host, now) => {
       await followAlwaysImport(host, now).catch(() => void 0);
-      return await windowWanted(host, now) ? QUEUE : null;
+      return windowLevel(host, now);
     },
     step: (host, now) => windowStep(host, now).catch(stopped("Importing new Scenes from ThePornDB")),
     runNow: windowWanted
