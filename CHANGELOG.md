@@ -33,6 +33,12 @@ Ether it needs when that changes.
   Scenes Matched within 30 days has its whole history imported in Background work ("Whole histories
   from ThePornDB"). The Status page lists the Studios imported automatically. Creator sites are left out
   unless you switch on **ThePornDB's creator sites** under What to import.
+- **Widening a ThePornDB-only install:** two settings under What to import, empty and off by
+  default. **ThePornDB Studios to always import** (search ThePornDB's Studios by name) brings each
+  one's whole history in; **Days of new ThePornDB releases** imports every Scene ThePornDB dates
+  on each of the last that many days (up to yesterday), creator sites aside unless kept, rolling
+  forward each day (Background work's "New releases from ThePornDB"). Taking a Studio off the list,
+  or lowering the days, keeps what came.
 - **Performers sorted by career length** are refused with a message, as Stash itself refuses that
   sort, rather than listed by career start. StashFlow does not offer it.
 
