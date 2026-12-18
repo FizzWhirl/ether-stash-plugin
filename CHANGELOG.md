@@ -15,6 +15,9 @@ Ether it needs when that changes.
   or a ThePornDB Studio or Performer opened there, fetches its Scenes from ThePornDB in Background
   work and keeps them; they list, open and play like any other Scene, their pictures through Ether.
   Creator sites (`ManyVids: <creator>`) are left out.
+- **ThePornDB Favourites:** in a ThePornDB-only install, favouriting a ThePornDB Studio or Performer
+  in StashFlow brings their whole ThePornDB history into the Catalogue, newest first, in Background
+  work; unfavouriting stops it and keeps what came.
 - **Performers sorted by career length** are refused with a message, as Stash itself refuses that
   sort, rather than listed by career start. StashFlow does not offer it.
 

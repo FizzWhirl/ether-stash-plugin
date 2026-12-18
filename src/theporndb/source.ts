@@ -31,6 +31,10 @@ export const TPDB_QUERY = {
   performer: (n: number) => ({ performer_id: n }),
   /** Oldest created first: an order an edit does not change, so a walk reads each Scene once. */
   oldestCreated: { orderBy: "former_created" },
+  /** Newest release date first: a whole history's walk (`history.ts`). */
+  newestReleased: { orderBy: "recently_released" },
+  /** Released on or before a day (`<=`), or before it (`<`): a walk past the 10,000-result cap. */
+  releasedUpTo: (date: string, operation: "<=" | "<") => ({ date, date_operation: operation }),
 } as const;
 
 /** Performers asked of ThePornDB for one name: the exact one is near the top of a name search. */
@@ -156,28 +160,39 @@ export function sceneFromThePornDB(s: TpdbScene): StashScene {
   };
 }
 
-export function thePornDBSource(tpdb: ThePornDB, ids: ThePornDBIds): CatalogueSource {
+/** ThePornDB's Scene lists as the adapter and the history walks (`history.ts`) read them. */
+export interface ThePornDBLists {
   /** A site's or shared Performer's number, looked up by its UUID once; null when ThePornDB has none. */
-  async function numberOf(kind: "sites" | "performers", id: string): Promise<number | null> {
-    const key = `${kind}/${uuidOf(id)}`;
-    const known = await ids.get(key);
-    if (known !== undefined) return known;
-    const found = await tpdb.get<{ data?: { id?: unknown; _id?: unknown } }>(`/${kind}/${uuidOf(id)}`);
-    const n = Number(kind === "sites" ? found?.data?.id : found?.data?._id);
-    if (!Number.isFinite(n)) return null;
-    await ids.put(key, n);
-    return n;
-  }
-
+  numberOf(kind: "sites" | "performers", id: string): Promise<number | null>;
   /** One page of `/scenes`, at most 25 a page, with ThePornDB's count of the whole list (within its 10,000 cap). */
-  async function scenes(query: Record<string, string | number>, pageNo: number, perPage: number): Promise<ScenePage> {
-    const size = Math.min(perPage, PER_PAGE);
-    if (pageNo > Math.floor(RESULT_CAP / size)) return EMPTY;
-    const answer = await tpdb.get<{ data?: TpdbScene[]; meta?: { total?: number } }>("/scenes", { ...query, page: pageNo, per_page: size });
-    const items = Array.isArray(answer?.data) ? answer.data : [];
-    const total = Number(answer?.meta?.total);
-    return { count: Number.isFinite(total) ? Math.min(total, RESULT_CAP) : (pageNo - 1) * size + items.length, scenes: items.map(sceneFromThePornDB) };
-  }
+  scenes(query: Record<string, string | number>, pageNo: number, perPage: number): Promise<ScenePage>;
+}
+
+export function thePornDBLists(tpdb: ThePornDB, ids: ThePornDBIds): ThePornDBLists {
+  return {
+    async numberOf(kind, id) {
+      const key = `${kind}/${uuidOf(id)}`;
+      const known = await ids.get(key);
+      if (known !== undefined) return known;
+      const found = await tpdb.get<{ data?: { id?: unknown; _id?: unknown } }>(`/${kind}/${uuidOf(id)}`);
+      const n = Number(kind === "sites" ? found?.data?.id : found?.data?._id);
+      if (!Number.isFinite(n)) return null;
+      await ids.put(key, n);
+      return n;
+    },
+    async scenes(query, pageNo, perPage) {
+      const size = Math.min(perPage, PER_PAGE);
+      if (pageNo > Math.floor(RESULT_CAP / size)) return EMPTY;
+      const answer = await tpdb.get<{ data?: TpdbScene[]; meta?: { total?: number } }>("/scenes", { ...query, page: pageNo, per_page: size });
+      const items = Array.isArray(answer?.data) ? answer.data : [];
+      const total = Number(answer?.meta?.total);
+      return { count: Number.isFinite(total) ? Math.min(total, RESULT_CAP) : (pageNo - 1) * size + items.length, scenes: items.map(sceneFromThePornDB) };
+    },
+  };
+}
+
+export function thePornDBSource(tpdb: ThePornDB, ids: ThePornDBIds): CatalogueSource {
+  const { numberOf, scenes } = thePornDBLists(tpdb, ids);
 
   async function sceneById(id: string): Promise<StashScene | null> {
     if (!owns(id)) return null;
