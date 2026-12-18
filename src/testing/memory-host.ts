@@ -465,6 +465,8 @@ export class MemoryHost implements Host {
         return items.length;
       },
       delete: (kind, externalIds) => {
+        // As Ether (`MaxKindUpsertItems`, host_kinds.go, v0.4.1).
+        if (externalIds.length > 1000) throw new Error("plugins: kind delete batch larger than 1000 items");
         this.calls.deletes += 1;
         const store = this.itemsByKind.get(kind);
         for (const id of externalIds) store?.delete(id);
