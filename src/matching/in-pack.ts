@@ -45,6 +45,7 @@
 // plan §5.4 has the numbers).
 
 import { codeMatches, dateNear, datesIn, studioMatches, studioNamedWhole, titleMatches, type SceneFacts } from "./rule-f.ts";
+import { titleCode } from "./product-code.ts";
 
 const words = (s: string) => s.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w !== "");
 const squash = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
@@ -304,7 +305,7 @@ export function packMatcher(facts: SceneFacts, pack?: PackSeen): (path: string) 
   const telling = new Set(tellingWords(facts, facts.title));
   const performer = new Set(facts.performers.flatMap(words));
   const whole = words(facts.title).filter((w) => !performer.has(w)).join("");
-  const mayHaveCode = !!facts.code?.trim() || /^[A-Za-z]{2,6}-\d{3,5}\b/.test(facts.title);
+  const mayHaveCode = !!facts.code?.trim() || titleCode(facts.title) !== null;
   const squashed = squashedTitles(facts);
   // The ways a name writes the Scene's date or a day either side (as `dateNear` reads them).
   const day = sceneDay(facts.date);

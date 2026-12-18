@@ -21,13 +21,14 @@ _Avoid_: provider, backend, metadata source
 **Scene**:
 One piece of content: a single release by a studio, with its performers and date. The unit a
 person browses and plays. Either recorded by a Catalogue source (StashDB or ThePornDB), or a Local Scene.
-_Avoid_: video, movie, item, torrent
+_Avoid_: video, movie (but for the Scene type Movie), item, torrent
 
 **Scene type**:
-What a ThePornDB Scene is besides a Scene: a JAV title (its label the Studio, its product code
-the code) or a movie (one long Scene, not linked to the Scenes inside it). Kept only when the Owner
+What a ThePornDB Scene is besides a Scene, from ThePornDB's own lists: a JAV title (its label the
+Studio, its product code the code) or a Movie (a whole film as one long Scene, not linked to the
+Scenes inside it). "Movie" names this type only, never a Scene in general. Kept only when the Owner
 switches that type on; a Scene has none.
-_Avoid_: format, category
+_Avoid_: format, category, film
 
 **Local Scene**:
 A Scene made from a Local file that no Catalogue source knows. It belongs to this add-on, plays and

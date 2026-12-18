@@ -14,7 +14,8 @@ import type { StashDB, StashScene } from "../stashdb/client.ts";
 import { stashdbSource } from "../stashdb/source.ts";
 import type { ThePornDB } from "../theporndb/client.ts";
 import { readThePornDBKey, thePornDBFor } from "../theporndb/key.ts";
-import { kvIds, memoryIds, thePornDBSource, type ThePornDBIds } from "../theporndb/source.ts";
+import { keptListOf } from "../theporndb/keep.ts";
+import { kvIds, memoryIds, thePornDBSource, type ThePornDBIds, type ThePornDBSourceOptions } from "../theporndb/source.ts";
 import { readApiKey, stashdbFor } from "./job.ts";
 import { sourceOfId } from "./scene-id.ts";
 import type { CatalogueSource } from "./source.ts";
@@ -30,9 +31,9 @@ export interface CatalogueSources {
   scene(id: string): Promise<StashScene | null>;
 }
 
-export function catalogueSources(parts: { stashdb?: StashDB | null; theporndb?: ThePornDB | null; ids?: ThePornDBIds }): CatalogueSources {
+export function catalogueSources(parts: { stashdb?: StashDB | null; theporndb?: ThePornDB | null; ids?: ThePornDBIds; listOf?: ThePornDBSourceOptions["listOf"] }): CatalogueSources {
   const stashdb = parts.stashdb ? stashdbSource(parts.stashdb) : null;
-  const theporndb = parts.theporndb ? thePornDBSource(parts.theporndb, parts.ids ?? memoryIds()) : null;
+  const theporndb = parts.theporndb ? thePornDBSource(parts.theporndb, parts.ids ?? memoryIds(), { listOf: parts.listOf }) : null;
   const forId = (id: string) => {
     const source = sourceOfId(id);
     return source === "stashdb" ? stashdb : source === "theporndb" ? theporndb : null;
@@ -57,5 +58,7 @@ export async function installSources(host: Host, given: { stashdb?: StashDB | nu
     stashdb: given.stashdb ?? (stashKey ? stashdbFor(host, stashKey) : null),
     theporndb: tpdbKey ? thePornDBFor(host, tpdbKey) : null,
     ids: kvIds(host.kv),
+    // A kept JAV title or movie is read by id from its own list (its item's Scene type).
+    listOf: (id) => keptListOf(host, id),
   });
 }

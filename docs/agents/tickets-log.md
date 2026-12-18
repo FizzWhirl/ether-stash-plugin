@@ -53,28 +53,32 @@ What each ticket built, the seams to reuse, decisions, and anything left for lat
 
 - **Built:** `src/theporndb/jav-movies.ts`: settings `jav` / `movies` (bool, off, What to import
   and the set-up's import step), `listsKept(host)` (`["scenes", "jav"?, "movies"?]`), `keptKind`,
-  `sceneTypeOf`, `productCode` (`savr-01242` → `SAVR-1242`), `releaseProductCode`, `productCodeForms`.
+  `sceneTypeOf`, `LIST_OF_TYPE` / `listOfScene`, `releaseProductCode`, `codeSearches`. Product codes:
+  `src/matching/product-code.ts` (`normalCode`, `titleCode`, `productCode`, `releaseCodeParts`,
+  `sameProductCode`), now also rule (f)'s, Play's search's and the Pack check's title code (3–6
+  digits where they read 3–5).
   `StashScene.sceneType?: "JAV" | "Movie"` (ThePornDB only) from the adapter; a JAV title's `code`.
-  `thePornDBLists.scenes(…, list)` reads `/jav` or `/movies`. The keep leaves out a kind switched
+  `thePornDBLists.scenes(…, list)` reads `/jav` or `/movies`; `thePornDBSource(tpdb, ids, {list,
+  listOf})` is a source over one list, reading a Scene by id from `listOf(id)`'s list. The keep leaves out a kind switched
   off. On demand: `AskRecord.lists` (lists still to fetch, the first under way). History walks:
   `Walk.list` / `Walk.walked`; an open walk is one with a kept list not walked (a finished walk
   reopens when a list is switched on). #10's window: `Window.list`, a day's lists in turn. Sync:
   each wanted history's newest page per kept list.
   Feed: a release starting with a product code is queued while JAV is on and looked up by
-  `javTitleOfRelease` (`QueuedRelease.codeFormsTried`). Test: `test/theporndb-jav-movies.test.ts`.
+  `javTitleOfRelease` (`QueuedRelease.codeFormsTried`), a row taken only when its code is the release's. Test: `test/theporndb-jav-movies.test.ts`.
 - **Kind item field (permanent):** `sceneType`, `enum` ["JAV", "Movie"], indexed, label "Scene
   type". Written only on a JAV title or movie (no value on a Scene, so no `ITEM_SHAPE` rewrite);
   "Scene" can be added to the enum later if a Rule needs it (adding a value is allowed, removing
   one is not). A changed kind shape: installing it re-indexes the whole scene kind (prod's ~1M
   items, about an hour; `test/fixtures/kind-shape-v1.json` updated), a rewrite night the Owner
   schedules. No manifest permission added.
-- **Review:** the feed's code path is a new way a release finds a Scene (the Match itself is rule
-  (f)'s unchanged `codeMatches`): reviewed before landing.
-- **By id:** ThePornDB answers a JAV title only at `/jav/<uuid>` (measured): the keep remembers
-  each JAV title's and movie's list (`ThePornDBIds.listOf` / `rememberLists`, KV
-  `theporndb/list/<2 hex>`), so `CatalogueSource.scene` asks the right list; the sync reads
-  `/changes/jav` and `/changes/movies` while switched on (`thePornDBSceneIn`).
-- **Left for later:** `/movies` assumed to behave as the measured `/jav`; a renamed Performer's
+- **Review:** the feed's code path is a new way a release finds a Scene: reviewed before landing
+  (the first review found it took a row on rule (f)'s other steps; now on the code alone).
+- **By id:** ThePornDB answers a JAV title only at `/jav/<uuid>` (measured): the install's sources
+  read a kept item's Scene type (`keptListOf`, `keptThePornDBItem`, a keyset read) for the list
+  to ask; no KV key. The sync reads `/changes/jav` and `/changes/movies` while switched on
+  (`thePornDBSceneIn`).
+- **Left for later:** a renamed Performer's
   JAV titles and movies are not kept again (the rename reads `/scenes`); the pHash lookup asks
   `/scenes/hash` only; the feed's progress counts a code-named release under "named after a Scene's date".
 
