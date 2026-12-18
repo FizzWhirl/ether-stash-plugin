@@ -3,6 +3,27 @@
 What each ticket built, the seams to reuse, decisions, and anything left for later
 (`docs/agents/implementer.md`). The log of the work before v1.0.0 is in the private history.
 
+## #11 ThePornDB 07: sync through /changes, and a removed key freezes its source (2026-12-18)
+
+- **Built:** `src/theporndb/sync.ts`: the task `thePornDBSyncTask` (id `theporndb-sync`, "ThePornDB
+  sync", level 1, hourly, in `TASKS` after the catalogue), one request a step, state in
+  `theporndb/sync` (`readThePornDBSync`). Reads `/changes/scenes` then `/changes/performers` from
+  the last finished run's start less 10 min (first run: a day back); a held Scene is fetched again
+  and kept (`keepThePornDBScenes`); a held Performer is fetched, and when renamed the held Scenes of
+  their list are kept again. Writes ThePornDB's card status `integration.theporndb.status`.
+  Status page: a `theporndb` row in the Catalogue panel (`thePornDBSyncRow`), and the panel drawn
+  while ThePornDB Scenes are held. Test: `test/theporndb-sync.test.ts`.
+- **Seams to reuse:** `heldThePornDBScenes(host, uuids)` (which UUIDs Ether holds, a keyset read
+  each); `holdsThePornDBScenes(host)` / `HELD_KEY` in `keep.ts` (set by every keep, never
+  cleared: a ticket that deletes ThePornDB Scenes, e.g. the Merge into StashDB, should clear it when
+  none are left); `thePornDBOn(host)` reads `integration.theporndb.enabled` (on-demand does not read
+  it yet). Wanted (rebased on #8): each run ends by reading the newest page of every wanted history
+  (`wantedHistories` in `history.ts`: wanted, and read from its newest page on), a request each,
+  only while ThePornDB is the one source; #9's automatic Studios get this through `wantHistory`.
+- **Decisions:** a Scene ThePornDB answers 404 for stays; a held Scene the What to import now
+  leaves out is not rewritten (nothing deleted); Performer changes other than the name are ignored.
+  No kind item field or manifest permission added.
+
 ## #8 ThePornDB 04: Favourites import a Studio's or Performer's whole history (2026-12-18)
 
 - **Built:** the history walk `src/theporndb/history.ts`: `wantHistory(host, {kind, id}, reason)`
@@ -31,7 +52,6 @@ What each ticket built, the seams to reuse, decisions, and anything left for lat
   `date_operation` are taken from the enums as reported, not timed or checked for order on a
   throwaway Ether yet; Scenes with no date are reached only in the first pass of a capped list;
   new Scenes after a walk come through `/changes` (#11); the Status page does not count walks yet.
-  No kind item field or manifest permission added.
 
 ## #7 ThePornDB 03: a ThePornDB-only install, filled on demand (2026-12-18)
 

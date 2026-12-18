@@ -156,6 +156,12 @@ other; their pictures come through Ether.
 Scenes of a creator's own page on a clip platform (a site named like `ManyVids: <creator>`) are
 not kept. With a StashDB key as well, nothing is fetched from ThePornDB yet.
 
+Kept ThePornDB Scenes are synced every hour: those ThePornDB changed are fetched again (and a
+Performer ThePornDB renamed is renamed on them), and a Favourite ThePornDB Studio's or Performer's
+new Scenes are brought in. Remove the token, or turn ThePornDB's card off, and
+the sync stops: the Scenes stay in the Catalogue and still play, and the **Status** page's Catalogue
+panel says they are no longer synced. Nothing is deleted.
+
 ### 2. Choose what to import (optional)
 
 Leave this step as it is to import all of StashDB, about a million Scenes. Or narrow it to what
