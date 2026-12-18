@@ -161,6 +161,13 @@ panel lists the Studios imported so. Scenes of a creator's own page on a clip pl
 Studio named like `ManyVids: <creator>`, or one under such a platform) are not kept, and such a
 page is never imported automatically, unless **ThePornDB's creator sites** is switched on under
 What to import. With a StashDB key as well, nothing is fetched from ThePornDB yet.
+To widen it, two settings under What to import, empty and off by default:
+**ThePornDB Studios to always import** (type to search ThePornDB's Studios) has each Studio's whole
+history fetched as a Favourite's is, its own sites' too; **Days of new ThePornDB releases** keeps
+every Scene ThePornDB dates on each of the last that many days, up to yesterday, and rolls forward
+a day each day (Background work's "New releases from ThePornDB"; a day is about 150 requests, so a
+long window takes hours at first). The other What to import choices, creator sites included, still
+apply. Taking a Studio off the list, or lowering the days, keeps what they brought.
 
 Kept ThePornDB Scenes are synced every hour: those ThePornDB changed are fetched again (and a
 Performer ThePornDB renamed is renamed on them), and a Favourite ThePornDB Studio's or Performer's

@@ -810,6 +810,8 @@
               "importFromYear",
               "showUpcoming",
               "creatorSites",
+              "alwaysImportStudios",
+              "newReleaseDays",
               "excludeTags",
               "excludeStudios",
               "minMinutes",
