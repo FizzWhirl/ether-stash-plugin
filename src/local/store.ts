@@ -245,12 +245,21 @@ export class LocalFileStore {
   }
 
   /** A Scene's Local files (a StashDB Scene's or a Local Scene's), in the order they were found. */
-  async forScene(sceneId: string): Promise<LocalFileRecord[]> {
-    const refs = parse<SceneBucket>(await this.kv.get(sceneBucket(SCENES, sceneId)))[sceneId] ?? [];
+  forScene(sceneId: string): Promise<LocalFileRecord[]> {
+    return this.indexedFiles(SCENES, sceneId, sceneOfRecord);
+  }
+
+  /** A Scene's Local files and its Missing ones still waiting: every record holding it in the library. */
+  async inLibraryFor(sceneId: string): Promise<LocalFileRecord[]> {
+    return [...(await this.forScene(sceneId)), ...(await this.indexedFiles(MISSING_SCENES, sceneId, sceneMissing))];
+  }
+
+  private async indexedFiles(index: string, sceneId: string, of: (r: LocalFileRecord) => string | undefined): Promise<LocalFileRecord[]> {
+    const refs = parse<SceneBucket>(await this.kv.get(sceneBucket(index, sceneId)))[sceneId] ?? [];
     const out: LocalFileRecord[] = [];
     for (const [root, path] of refs) {
       const record = await this.get(root, path);
-      if (record && sceneOfRecord(record) === sceneId) out.push(record);
+      if (record && of(record) === sceneId) out.push(record);
     }
     return out;
   }

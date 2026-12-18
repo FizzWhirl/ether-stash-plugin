@@ -45,6 +45,7 @@ import { fillSelection, type Derive } from "./selection.ts";
 import { findGroup, findGroups, listGroups, type GroupContext, type SceneRunner } from "./groups.ts";
 import { askForReleases } from "../playback/asked.ts";
 import { mergeFoldsFor } from "../local/fold.ts";
+import { mergeThePornDBFor } from "../theporndb/merge.ts";
 import { isLocalSourceId, localFileSources } from "../local/sources.ts";
 import { directVersion } from "./versions.ts";
 import { defaultRelease } from "../playback/resolve.ts";
@@ -354,6 +355,8 @@ async function answerData(host: Host, request: GraphQLRequest, options: GraphQLO
   setExactViewer(host, options.viewer);
   // Folds this Viewer's history has not been merged for yet are merged first (`local/fold.ts`).
   if (options.viewer) await mergeFoldsFor(host, options.viewer).catch(() => undefined);
+  // So are ThePornDB Scenes Merged into StashDB's (`theporndb/merge.ts`).
+  if (options.viewer) await mergeThePornDBFor(host, options.viewer).catch(() => undefined);
   const state = options.viewer ? new ViewerState(host.kv, options.viewer, etherStateOf(host)) : null;
   try {
     // StashFlow's edit screen saves a Scene's details with `SceneUpdate`: a Local Scene takes

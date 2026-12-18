@@ -188,6 +188,33 @@ export class ViewerState {
     return next;
   }
 
+  /** These Scenes' records (the add-on's own, not Ether's), reading each group once. */
+  async records(ids: string[]): Promise<Record<string, Watched>> {
+    const keys = [...new Set(ids.map((id) => watchKey(this.viewer, id)))];
+    const all = Object.assign({}, ...(await Promise.all(keys.map((k) => readJSON<Record<string, Watched>>(this.kv, k, {}))))) as Record<string, Watched>;
+    return Object.fromEntries(ids.flatMap((id) => (all[id] ? [[id, all[id]]] : [])));
+  }
+
+  /**
+   * Replace these Scenes' records, each group read and written once; an empty one is dropped. The
+   * add-on's records only: Ether is not told (a move of history, not a new play or rating).
+   */
+  async replace(records: Map<string, Watched>): Promise<void> {
+    const byKey = new Map<string, [string, Watched][]>();
+    for (const [id, w] of records) byKey.set(watchKey(this.viewer, id), [...(byKey.get(watchKey(this.viewer, id)) ?? []), [id, w]]);
+    for (const [key, entries] of byKey) {
+      const group = await readJSON<Record<string, Watched>>(this.kv, key, {});
+      for (const [id, w] of entries) {
+        const next = { ...w };
+        for (const k of Object.keys(next) as (keyof Watched)[]) if (next[k] === undefined || next[k] === 0) delete next[k];
+        if (Object.keys(next).length === 0) delete group[id];
+        else group[id] = next;
+      }
+      if (Object.keys(group).length === 0) await this.kv.delete(key);
+      else await putMakingRoom(this.kv, key, JSON.stringify(group));
+    }
+  }
+
   /** Every Scene this Viewer has a record for (all 16 groups). */
   async all(): Promise<Record<string, Watched>> {
     const groups = await Promise.all([...HEX].map((h) => readJSON<Record<string, Watched>>(this.kv, `watch/${this.viewer}/${h}`, {})));

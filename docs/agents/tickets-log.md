@@ -294,3 +294,29 @@ Performer, Studio or Tag take StashDB ids only. No kind item field or manifest p
   list changes (the next sync or walk of the Scene rewrites it).
 - **Left for later:** the match rate on a real sample (spec, "Both keys") needs the real APIs.
   No kind item field or manifest permission added.
+## #17 ThePornDB 13: a StashDB key added later, ThePornDB Scenes StashDB holds are Merged (2026-12-19)
+
+- **Built:** `src/theporndb/merge.ts`. `mergeIntoStashDB(host, from, to, now)` moves a held
+  ThePornDB Scene's Local files (`LocalFileStore.inLibraryFor`: identified and Missing) and joins its
+  Releases into the StashDB Scene's, writes the StashDB Scene's item, keeps the ThePornDB item hidden
+  (`localFile` "no") and appends the Merge to a chunked log (`theporndb/merge/log/<n>`, 200 a key).
+  `mergeIfStashDBHolds` asks `stashDbHolds`, which now answers `twins` (the StashDB Scene each
+  ThePornDB Scene Matches). `mergeThePornDBFor(host, viewer)` runs before each StashFlow request
+  (beside `mergeFoldsFor`): 100 Merges a request, the Viewer's position in
+  `theporndb/merge/viewer/<id>`; history by the fold's `mergeWatched` / `withEther` (now exported),
+  `moveVersion`, Ether's favourite and playlist entries. Task `thePornDBMergeTask` (id
+  `theporndb-merge`, "ThePornDB Scenes into StashDB", level 2): the walk of held items once a
+  StashDB key is saved (one ThePornDB request each; reset when the key goes), and the 30-day expiry
+  (add-on records merged alone, hidden items deleted, `theporndb/held` cleared with the last
+  ThePornDB Scene). ThePornDB's sync Merges a held Scene it fetches that StashDB now holds. The
+  scan's hiding stamp counts the log (`mergedThePornDBHidden`). `ViewerState.records` / `replace`
+  (bulk, no Ether mirror). Host: optional `kinds.favorite`, `playlists`, `playlistUpdate`;
+  `EtherStores` fakes them. Test: `test/theporndb-merge.test.ts`.
+- **Seams to reuse:** `mergeIntoStashDB` for any later Merge of a ThePornDB Scene; `twins` on
+  `StashDbHolds`; `kinds.favorite` / `playlists` through `host.kinds` (adapter requests only).
+- **Decisions:** the fold's mechanism, not `stashdb/sync.ts` (Performer Merges by id); a log with a
+  position per Viewer instead of the fold's one list, for tens of thousands of Merges; a playlist
+  gets the StashDB Scene at its end (Ether has no insert); a held Scene is Merged only with a
+  ThePornDB token (it is fetched again to be Matched); Performer/Studio/Tag Favourites with `tpdb-`
+  ids are not moved here (#15, #16).
+- **Manifest/settings:** none; no kind item field added.
