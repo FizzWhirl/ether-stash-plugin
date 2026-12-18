@@ -227,7 +227,7 @@ Scene. A key removed leaves its Scenes in place, no longer synced.
     sources hold.
   - Tags pair on name or alias, case and punctuation aside.
     As built (#15): `theporndb/tags.ts`. `sameTagAcrossSources` (the name or a StashDB alias, by
-    `gap-fill.ts`'s `plain`: case, accents, spaces and punctuation aside). The keep renames a
+    `matching/fold-name.ts`'s `plain`: case, accents, spaces and punctuation aside). The keep renames a
     ThePornDB Scene's paired Tags to StashDB's (`withStashDbTags`, before the excluded Tags are
     read), so its item's `tags` hold StashDB's names and the Tag id map gives their StashDB ids;
     two Tags pairing with one StashDB Tag are one. StashDB's `findTagOrAlias` is not
@@ -240,8 +240,16 @@ Scene. A key removed leaves its Scenes in place, no longer synced.
   removed) are now the ThePornDB token alone; every keep (`keepThePornDBScenes`) leaves out the
   Scenes StashDB holds (`stashDbHolds`), so the walks, the sync, on demand and the feed fill gaps
   alike. Studios pair by `sameStudioAcrossSources` (name or StashDB alias, case and punctuation
-  aside, and the site address's host, `www.` aside), asked once a ThePornDB Studio with
-  `studiosByWord` and remembered a week (`theporndb/pair/studio/<uuid>`); the ThePornDB Studio ref
+  aside, and the site address's host, `www.` aside), asked once a ThePornDB Studio and
+  remembered a week; as built (the final review): `theporndb/studio-pairs.ts`, asked with the
+  StashDB client's `studiosLike`, one request of StashDB's `queryStudios` asks: the name as a `LIKE`
+  pattern its words apart (`name:` and `names:`, which reads aliases and the parent's name too;
+  stash-box puts the text into `%…%` unescaped, so `Team Skeet` asked as `team%skeet` finds
+  `TeamSkeet`), its letters apart (`name:`, names of 5 letters or more), and the root addresses of
+  the site and of the name as one word (`url:`, exact). StashDB's whole Studio list (as the Tags
+  are kept) was not read: its size could not be measured without a StashDB key (the reviewer's
+  estimate is 10–20k Studios, some megabytes kept), so the searches stand in for it. Kept in 256
+  keys (`theporndb/pair/studio/<hh>`); the ThePornDB Studio ref
   carries its site address (`url`). A ThePornDB Studio with no address pairs on the name or alias
   alone (the Owner's decision, 2026-12-19), with every StashDB Studio of that name (a Scene any of
   them holds is left out), but only to leave Scenes out: a Favourite StashDB Studio's twin to walk

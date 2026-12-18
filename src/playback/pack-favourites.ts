@@ -33,7 +33,8 @@
 
 import { plural } from "../actions.ts";
 import { countsSentence, endJobRun } from "../job-reply.ts";
-import { readApiKey, stashdbFor, asJobHost } from "../catalogue/job.ts";
+import { asJobHost } from "../catalogue/job.ts";
+import { readApiKey, stashdbFor } from "../stashdb/key.ts";
 import type { Host } from "../host.ts";
 import type { SceneFacts } from "../matching/rule-f.ts";
 import type { StashDB } from "../stashdb/client.ts";

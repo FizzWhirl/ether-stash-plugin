@@ -8,7 +8,7 @@
 // each release that another of the day's Scenes names by title is left out (`namesAnother`).
 // StashDB not set up or not answering leaves the releases as they were.
 
-import { readApiKey, stashdbFor } from "../catalogue/job.ts";
+import { readApiKey, stashdbFor } from "../stashdb/key.ts";
 import type { Host, KindItemInput } from "../host.ts";
 import { sceneFacts } from "../matching/facts.ts";
 import { carriesWholeTitle, mayBeAnothers, namesAnother } from "../matching/rule-f.ts";

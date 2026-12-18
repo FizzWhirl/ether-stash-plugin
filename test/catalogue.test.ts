@@ -7,23 +7,8 @@ import { describe, it } from "node:test";
 
 import { filterKey, filtersOfKey, keepScene, keepsAllOf, NO_FILTERS, type CatalogueFilters } from "../src/catalogue/filters.ts";
 import { fitSummary, ITEM_SHAPE, MAX_HINT_BYTES, MAX_SUMMARY_CHARS, utf8Length, performerPeople, releasedAt, sceneToItem } from "../src/catalogue/item.ts";
-import {
-  ADAPTER_ONLY,
-  API_KEY_SECRET,
-  asJobHost,
-  catalogueStep,
-  isItemRejection,
-  limitRaised,
-  MAX_RETRIES,
-  readState,
-  REQUEST_GAP_MS,
-  UPSERT_BATCH,
-  nextBatch,
-  WRITE_TARGET_MS,
-  STATE_KEY,
-  TALLY_FLUSH_CALLS,
-  type JobStep,
-} from "../src/catalogue/job.ts";
+import { ADAPTER_ONLY, asJobHost, catalogueStep, isItemRejection, limitRaised, MAX_RETRIES, readState, REQUEST_GAP_MS, UPSERT_BATCH, nextBatch, WRITE_TARGET_MS, STATE_KEY, TALLY_FLUSH_CALLS, type JobStep } from "../src/catalogue/job.ts";
+import { API_KEY_SECRET } from "../src/stashdb/key.ts";
 import { KIND } from "../src/catalogue/kind.ts";
 import { n } from "../src/numbers.ts";
 import { catalogueTask } from "../src/catalogue/work-task.ts";

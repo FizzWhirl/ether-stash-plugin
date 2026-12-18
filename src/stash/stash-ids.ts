@@ -3,7 +3,7 @@
 // UUID is StashDB's, `tpdb-<uuid>` ThePornDB's (its stash-box address, with the bare UUID), a
 // Local Scene's none.
 
-import { isStashDbId, isThePornDbId, sourceOfId, THEPORNDB_PREFIX, thePornDbId } from "../catalogue/scene-id.ts";
+import { isStashDbId, isThePornDbId, sourceOfId, thePornDbId, thePornDBUuidOf } from "../catalogue/scene-id.ts";
 import { STASHDB_URL } from "../stashdb/client.ts";
 
 /** ThePornDB's stash-box endpoint, as Stash names it in a `StashID`. */
@@ -16,7 +16,7 @@ export interface StashId {
 
 /** The `StashID` an id of the add-on's is at its source; null for a Local Scene's or an unknown shape. */
 export function stashIdOf(id: string): StashId | null {
-  if (isThePornDbId(id)) return { endpoint: THEPORNDB_URL, stash_id: id.slice(THEPORNDB_PREFIX.length).toLowerCase() };
+  if (isThePornDbId(id)) return { endpoint: THEPORNDB_URL, stash_id: thePornDBUuidOf(id) };
   if (isStashDbId(id)) return { endpoint: STASHDB_URL, stash_id: id };
   return null;
 }

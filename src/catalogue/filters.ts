@@ -15,7 +15,7 @@
 import type { Host } from "../host.ts";
 import type { StashDB, StashScene } from "../stashdb/client.ts";
 import { ageAt, sceneDuration } from "./item.ts";
-import { readApiKey, stashdbFor } from "./job.ts";
+import { readApiKey, stashdbFor } from "../stashdb/key.ts";
 import { readThePornDBKey, thePornDBFor } from "../theporndb/key.ts";
 
 /** StashDB's Performer genders, as the settings list them. */

@@ -20,7 +20,7 @@
 // With a StashDB key too, what is fetched is kept only where StashDB holds no Scene that Matches it
 // (`gap-fill.ts`, through the keep): a search drops the results StashDB holds.
 
-import { sourceOfId, THEPORNDB_PREFIX } from "../catalogue/scene-id.ts";
+import { sourceOfId, THEPORNDB_PREFIX, thePornDBUuidOf } from "../catalogue/scene-id.ts";
 import { idsOf } from "../stash/criteria.ts";
 import type { CatalogueSource } from "../catalogue/source.ts";
 import type { Host } from "../host.ts";
@@ -29,12 +29,12 @@ import { n } from "../numbers.ts";
 import { sha256Hex } from "../playback/sha256.ts";
 import { FIRST } from "../work/chooser.ts";
 import { stopped, type Task, type TaskStep } from "../work/task.ts";
-import { PER_PAGE, REQUEST_GAP_MS, ThePornDBError } from "./client.ts";
-import { THEPORNDB_KEY_PLACE, readThePornDBKey, thePornDBFor } from "./key.ts";
-import { stashDbRefused } from "./gap-fill.ts";
+import { PER_PAGE, REQUEST_GAP_MS } from "./client.ts";
+import { readThePornDBKey, thePornDBFor } from "./key.ts";
+import { refused } from "./refusals.ts";
 import { keepThePornDBScenes } from "./keep.ts";
 import { listsKept, type ThePornDBList } from "./jav-movies.ts";
-import { kvIds, thePornDBSource } from "./source.ts";
+import { thePornDBSourceFor } from "./source.ts";
 
 export const ASK_PREFIX = "theporndb/ask/";
 /** A Studio's or Performer's newest Scenes fetched when a Viewer opens it: ten requests at the pace. */
@@ -66,7 +66,7 @@ interface AskRecord {
 }
 
 const keyOf = (ask: Ask) =>
-  ask.kind === "search" ? `${ASK_PREFIX}search/${sha256Hex(ask.term.toLowerCase()).slice(0, 32)}` : `${ASK_PREFIX}${ask.kind}/${ask.id.slice(THEPORNDB_PREFIX.length).toLowerCase()}`;
+  ask.kind === "search" ? `${ASK_PREFIX}search/${sha256Hex(ask.term.toLowerCase()).slice(0, 32)}` : `${ASK_PREFIX}${ask.kind}/${thePornDBUuidOf(ask.id)}`;
 
 async function readAsk(host: Host, key: string): Promise<AskRecord | null> {
   try {
@@ -177,15 +177,10 @@ export async function thePornDBStep(host: Host, now: number): Promise<TaskStep> 
   const tpdb = thePornDBFor(host, key);
   let fetched;
   try {
-    fetched = await fetchOnce((list) => thePornDBSource(tpdb, kvIds(host.kv), { list }), head.record, await listsKept(host));
+    fetched = await fetchOnce((list) => thePornDBSourceFor(host, tpdb, { list }), head.record, await listsKept(host));
   } catch (caught) {
-    if (caught instanceof ThePornDBError && (caught.failure === "paced" || caught.failure === "cooling_down")) {
-      const waiting = caught.failure === "cooling_down" ? "ThePornDB refused too many requests; waiting before asking again" : "waiting for ThePornDB's pace";
-      return { done: false, progress: `Fetching ${what(head.record.ask)} from ThePornDB: ${waiting}.`, continueInMs: Math.max(REQUEST_GAP_MS, caught.retryInMs) };
-    }
-    if (caught instanceof ThePornDBError && caught.failure === "key_rejected") {
-      return { done: true, failed: true, progress: `ThePornDB rejected the API token; check it on ${THEPORNDB_KEY_PLACE}.` };
-    }
+    const later = refused(caught, `Fetching ${what(head.record.ask)} from ThePornDB`);
+    if (later) return later;
     throw caught;
   }
   let kept;
@@ -193,7 +188,7 @@ export async function thePornDBStep(host: Host, now: number): Promise<TaskStep> 
     kept = await keepThePornDBScenes(host, fetched.scenes, now);
   } catch (caught) {
     // StashDB could not say which of them it holds: nothing kept, asked again later.
-    const later = stashDbRefused(caught, `Fetching ${what(head.record.ask)} from ThePornDB`);
+    const later = refused(caught, `Fetching ${what(head.record.ask)} from ThePornDB`);
     if (later) return later;
     throw caught;
   }

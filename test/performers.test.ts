@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { API_KEY_SECRET } from "../src/catalogue/job.ts";
+import { API_KEY_SECRET } from "../src/stashdb/key.ts";
 import { PAGE, PERFORMER_KIND, STUCK_TRIES, STUCK_WAIT_MS, WRITE_CHUNK, PERFORMERS_STATE_KEY, performersReady, performersStep, performersWanted, performerToItem, readPerformersState } from "../src/catalogue/performers.ts";
 import type { DirectoryQuery, StashDB, StashPerformer } from "../src/stashdb/client.ts";
 import { answer } from "../src/stash/graphql.ts";

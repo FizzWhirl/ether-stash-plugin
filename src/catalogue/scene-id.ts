@@ -35,6 +35,9 @@ const THEPORNDB = /^tpdb-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f
 /** ThePornDB's id for a Scene, Performer, Studio or Tag, as the add-on keeps it: `tpdb-<uuid>`. */
 export const isThePornDbId = (id: string): boolean => THEPORNDB.test(id);
 
+/** ThePornDB's own UUID in a `tpdb-` id, lower-cased: ids are kept lower-cased, but one may come in from a Viewer's request as typed. */
+export const thePornDBUuidOf = (id: string): string => id.slice(THEPORNDB_PREFIX.length).toLowerCase();
+
 /** The add-on's id for ThePornDB's own UUID. */
 export const thePornDbId = (uuid: string): string => THEPORNDB_PREFIX + uuid.toLowerCase();
 

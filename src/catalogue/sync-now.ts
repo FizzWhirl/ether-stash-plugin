@@ -7,7 +7,8 @@ import type { Host } from "../host.ts";
 import { noteSetup } from "../status/setup.ts";
 import { runTaskAnswer, taskUnderWay, type RunNowAnswer } from "../work/status.ts";
 import { KEY_PLACE, OFF_TEXT, stashdbOn } from "./integration.ts";
-import { askForBuild, catalogueWanted, readApiKey } from "./job.ts";
+import { askForBuild, catalogueWanted } from "./job.ts";
+import { readApiKey } from "../stashdb/key.ts";
 import { catalogueTask } from "./work-task.ts";
 
 export async function syncNowAction(host: Host, now = Date.now()): Promise<RunNowAnswer> {
