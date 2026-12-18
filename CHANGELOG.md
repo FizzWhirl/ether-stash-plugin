@@ -46,6 +46,12 @@ Ether it needs when that changes.
   or Viewers favourite them) and are done when the first Studio is imported, so such an install
   reaches Play a Scene and its Scenes are no longer hidden. Needs attention, health and Test name
   the source whose key was rejected.
+- **JAV titles and movies from ThePornDB:** two switches under What to import, off by default.
+  On, ThePornDB's JAV titles and movies come in as Scenes the way its Scenes do (a search, a Studio
+  or Performer opened, Favourites, automatic Studios, the hourly sync). A JAV title's label is its
+  Studio and its product code its code, and the recent-release feed Matches a Release named by that
+  code (`SAVR-242 …`). A movie is one long Scene. The Scene type field (JAV, Movie) lets Rules tell
+  them apart. Off, none is kept, even what a Viewer searches for.
 - **Performers sorted by career length** are refused with a message, as Stash itself refuses that
   sort, rather than listed by career start. StashFlow does not offer it.
 

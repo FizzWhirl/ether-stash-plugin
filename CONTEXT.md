@@ -23,6 +23,12 @@ One piece of content: a single release by a studio, with its performers and date
 person browses and plays. Either recorded by a Catalogue source (StashDB or ThePornDB), or a Local Scene.
 _Avoid_: video, movie, item, torrent
 
+**Scene type**:
+What a ThePornDB Scene is besides a Scene: a JAV title (its label the Studio, its product code
+the code) or a movie (one long Scene, not linked to the Scenes inside it). Kept only when the Owner
+switches that type on; a Scene has none.
+_Avoid_: format, category
+
 **Local Scene**:
 A Scene made from a Local file that no Catalogue source knows. It belongs to this add-on, plays and
 keeps Watch history like any other Scene, and is in the Unmatched Group until a Catalogue source

@@ -157,6 +157,24 @@ Scene. A key removed leaves its Scenes in place, no longer synced.
   off) keeps them, in every keep and for automatic Studios.
 - **JAV and movies** come from `/jav` and `/movies` into the same `scene` kind, with a field saying
   which; a JAV label is the Studio and its product code the code. Two settings, off by default.
+  As built (#12): settings `jav` and `movies` (What to import, in the guided set-up's import step;
+  `theporndb/jav-movies.ts`). Off, `keepThePornDBScenes` keeps no JAV title or movie, whatever
+  fetched it (a Local file's Scene aside, as for creator sites), and `/jav` and `/movies` are not
+  asked. On, each is a list of its own after `/scenes` in every fetch: a search (one request a
+  list), a Studio or Performer opened (its newest 250 a list), a history walk (each list a pass;
+  a walk finished before a list was switched on walks that list then) and the sync's read of each
+  wanted history's newest page. The adapter maps ThePornDB's `type` to `StashScene.sceneType`
+  ("JAV", "Movie"), written as the item field `sceneType` (an indexed `enum`, "Scene type"; a Scene
+  has no value, so no rewrite came with it). A JAV title's code is its product code as releases
+  write it (`external_id` `savr-01242` → `SAVR-1242`: leading zeros dropped, three digits at least);
+  the title's own `SAVR-01242` stays a second form for rule (f), which reads both. The feed queues
+  a release starting with a product code (`SAVR-242 …`, after a bracketed tag or not) while JAV is
+  on, and looks it up on `/jav` by `q` as written, then padded to five digits, kept when it Matches
+  by the code (`codeMatches`, unchanged). A movie's `external_id` (a shop's number) is no code.
+  Unmeasured: whether `/jav` and `/movies` take the `/scenes` filters (`site_id`, `performer_id`,
+  `orderBy`, `date_operation`; the fake answers them alike), whether `q` finds a code in either
+  form, and whether `/changes/scenes` and `/scenes/<uuid>` cover them (a held JAV title ThePornDB
+  answers 404 for by `/scenes/<uuid>` stays as kept).
 - **Sync** reads `/changes/{scenes,performers}?from=` (ids, 100 a page), refetching only items the
   Catalogue holds or wants.
   As built (#11): `theporndb/sync.ts`, the Background work task "ThePornDB sync" (`theporndb-sync`,
