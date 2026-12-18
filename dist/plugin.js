@@ -1427,6 +1427,15 @@
       scene: (id) => forId(id)?.scene(id) ?? Promise.resolve(null)
     };
   }
+  async function installSources(host, given = {}) {
+    const stashKey = given.stashdb !== void 0 ? null : await readApiKey(host);
+    const tpdbKey = await readThePornDBKey(host);
+    return catalogueSources({
+      stashdb: given.stashdb ?? (stashKey ? stashdbFor(host, stashKey) : null),
+      theporndb: tpdbKey ? thePornDBFor(host, tpdbKey) : null,
+      ids: kvIds(host.kv)
+    });
+  }
   var init_sources = __esm({
     "src/catalogue/sources.ts"() {
       "use strict";
@@ -4954,6 +4963,409 @@
       bestFirst = (files2) => [...files2].sort((a, b) => (b.probe?.height ?? 0) - (a.probe?.height ?? 0) || b.size - a.size);
       fnv = (text2) => fnv1a(text2).toString(16).padStart(8, "0");
       cardStamp = (title) => fnv(title);
+    }
+  });
+
+  // src/catalogue/performer-presence.ts
+  async function readSet(host, key) {
+    const raw = await Promise.resolve(host.kv.get(key)).catch(() => null);
+    if (!raw) return null;
+    const cache = cacheOf2(host);
+    const kept2 = cache.get(key);
+    if (kept2 && kept2.raw === raw) return kept2.set;
+    try {
+      const set = new Set(JSON.parse(raw));
+      cache.set(key, { raw, set });
+      return set;
+    } catch {
+      return null;
+    }
+  }
+  async function writeSet(host, key, set) {
+    await host.kv.put(key, JSON.stringify([...set]));
+  }
+  function presenceOf(id, sceneCount2, hidden) {
+    return sceneCount2 === 0 || hidden?.has(id) ? "no" : void 0;
+  }
+  async function noteHidden2(host, ids) {
+    if (ids.length === 0) return;
+    const hidden = new Set(await readHidden(host) ?? []);
+    const before = hidden.size;
+    for (const id of ids) hidden.add(id);
+    if (hidden.size !== before) await writeSet(host, HIDDEN_KEY2, hidden);
+  }
+  async function noteScenePerformers(host, items) {
+    const hidden = await readHidden(host);
+    if (!hidden || hidden.size === 0) return;
+    const found = /* @__PURE__ */ new Set();
+    for (const item of items) {
+      const ids = item.fields?.performerIds;
+      if (Array.isArray(ids)) {
+        for (const id of ids) if (typeof id === "string" && hidden.has(id)) found.add(id);
+      }
+    }
+    if (found.size === 0) return;
+    const queue = new Set(await readSet(host, UNHIDE_KEY) ?? []);
+    const before = queue.size;
+    for (const id of found) if (queue.size < UNHIDE_MAX) queue.add(id);
+    if (queue.size !== before) await writeSet(host, UNHIDE_KEY, queue);
+  }
+  async function unhideWaiting(host) {
+    return ((await readSet(host, UNHIDE_KEY))?.size ?? 0) > 0;
+  }
+  async function unhideStep(host, db, kind, build) {
+    const queue = [...await readSet(host, UNHIDE_KEY) ?? []];
+    if (queue.length === 0) return { shown: 0, left: 0, passedOver: [] };
+    const tries2 = await readTries(host);
+    const triesBefore = JSON.stringify(tries2);
+    const settled = /* @__PURE__ */ new Set();
+    const passedOver = [];
+    const retry = [];
+    const failed = (id, caught) => {
+      const n2 = (tries2[id] ?? 0) + 1;
+      delete tries2[id];
+      settled.add(id);
+      if (n2 >= UNHIDE_TRIES) passedOver.push({ id, why: errorText(caught) });
+      else {
+        tries2[id] = n2;
+        settled.delete(id);
+        retry.push(id);
+      }
+    };
+    const read7 = [];
+    for (const id of queue.slice(0, UNHIDE_PER_CALL)) {
+      let p;
+      try {
+        p = await db.performer(id);
+      } catch (caught) {
+        if (!ranOutOfTime(caught)) throw caught;
+        failed(id, caught);
+        break;
+      }
+      if (!p) {
+        settled.add(id);
+        delete tries2[id];
+        continue;
+      }
+      const item = build(p);
+      read7.push({ id, item: { ...item, fields: { ...item.fields ?? {}, [PRESENCE_FIELD]: "yes" } } });
+    }
+    const shownIds = [];
+    const kinds = host.kinds;
+    if (kinds && read7.length > 0) {
+      try {
+        await kinds.upsert(kind, read7.map((r) => r.item));
+        shownIds.push(...read7.map((r) => r.id));
+      } catch {
+        for (const r of read7) {
+          try {
+            await kinds.upsert(kind, [r.item]);
+            shownIds.push(r.id);
+          } catch (caught) {
+            failed(r.id, caught);
+          }
+        }
+      }
+    }
+    for (const id of shownIds) {
+      settled.add(id);
+      delete tries2[id];
+    }
+    if (shownIds.length > 0) {
+      const hidden = new Set(await readHidden(host) ?? []);
+      for (const id of shownIds) hidden.delete(id);
+      await writeSet(host, HIDDEN_KEY2, hidden);
+    }
+    const left = [...queue.filter((id) => !settled.has(id) && !retry.includes(id)), ...retry];
+    if (left.length > 0) await writeSet(host, UNHIDE_KEY, left);
+    else await Promise.resolve(host.kv.delete(UNHIDE_KEY)).catch(() => void 0);
+    if (left.length === 0 || Object.keys(tries2).length === 0) await Promise.resolve(host.kv.delete(UNHIDE_TRIES_KEY)).catch(() => void 0);
+    else if (JSON.stringify(tries2) !== triesBefore) await host.kv.put(UNHIDE_TRIES_KEY, JSON.stringify(tries2));
+    return { shown: shownIds.length, left: left.length, passedOver };
+  }
+  async function readTries(host) {
+    try {
+      const raw = await host.kv.get(UNHIDE_TRIES_KEY);
+      const parsed = raw ? JSON.parse(raw) : {};
+      return parsed && typeof parsed === "object" ? parsed : {};
+    } catch {
+      return {};
+    }
+  }
+  function fullCheckDue(presence, presenceAt, fullFinished, now) {
+    if (presence) return true;
+    if (!presenceAt) return true;
+    const full = fullFinished ? Date.parse(fullFinished) : NaN;
+    if (Number.isFinite(full) && full > presenceAt) return true;
+    return now - presenceAt >= FULL_CHECK_DAYS * 864e5;
+  }
+  function remarked(item, mark) {
+    const { unavailable: _u, etag: _e, ...rest } = item;
+    return { ...rest, fields: { ...item.fields ?? {}, [PRESENCE_FIELD]: mark } };
+  }
+  async function presenceStep(host, kind, state, now, clock = Date.now, budgetMs = PRESENCE_BUDGET_MS) {
+    const kinds = host.kinds;
+    if (!kinds) return { state: null, progress: "Checking Performers against the Catalogue needs the kinds service." };
+    let s = state ?? { stage: "scenes", cursor: "", startedAt: now, marked: 0 };
+    const t0 = clock();
+    if (s.stage === "scenes") {
+      const found = new Set(s.cursor ? await readSet(host, PRESENT_NEXT_KEY) ?? [] : []);
+      let done = false;
+      let cursor2 = s.cursor;
+      do {
+        const page = await kinds.items(SCENE_KIND, cursor2, PRESENCE_PAGE);
+        for (const item of page.items) {
+          const ids = item.fields?.performerIds;
+          if (Array.isArray(ids)) {
+            for (const id of ids) if (typeof id === "string" && id) found.add(id);
+          }
+        }
+        if (!page.nextCursor || page.items.length === 0) done = true;
+        else cursor2 = page.nextCursor;
+      } while (!done && clock() - t0 < budgetMs);
+      if (!done) {
+        await writeSet(host, PRESENT_NEXT_KEY, found);
+        return { state: { ...s, cursor: cursor2 }, progress: `Finding the Performers in the Catalogue: ${n(found.size)} so far.` };
+      }
+      await writeSet(host, PRESENT_KEY, found);
+      await Promise.resolve(host.kv.delete(PRESENT_NEXT_KEY)).catch(() => void 0);
+      await Promise.resolve(host.kv.delete(HIDDEN_NEXT_KEY)).catch(() => void 0);
+      s = { ...s, stage: "performers", cursor: "", skip: 0 };
+      return { state: s, progress: `${n(found.size)} Performers have Scenes in the Catalogue; marking the rest.` };
+    }
+    const present2 = await readSet(host, PRESENT_KEY);
+    if (!present2) return { state: null, progress: "The Performers in the Catalogue were not found; checking again next time." };
+    const hiddenNext = new Set(s.cursor || s.skip ? await readSet(host, HIDDEN_NEXT_KEY) ?? [] : []);
+    let cursor = s.cursor;
+    let skip = s.skip ?? 0;
+    let writes = 0;
+    let pending = [];
+    const flush = async () => {
+      if (pending.length === 0) return;
+      await kinds.upsert(kind, pending);
+      writes += pending.length;
+      s.marked += pending.length;
+      pending = [];
+    };
+    const pause = async (next) => {
+      await writeSet(host, HIDDEN_NEXT_KEY, hiddenNext);
+      return { state: next, progress: `Hiding Performers with no Scene in the Catalogue: ${n(s.marked)} changed so far.` };
+    };
+    for (; ; ) {
+      const page = await kinds.items(kind, cursor, PRESENCE_PAGE);
+      let i = skip;
+      for (; i < page.items.length; i++) {
+        if (writes + pending.length >= PRESENCE_WRITES_PER_CALL || clock() - t0 >= budgetMs) break;
+        const item = page.items[i];
+        const want = present2.has(item.id) ? "yes" : "no";
+        if (want === "no") hiddenNext.add(item.id);
+        const has = marked(item);
+        if (want === "no" ? has !== "no" : has === "no") pending.push(remarked(item, want));
+        if (pending.length >= PRESENCE_CHUNK) await flush();
+      }
+      await flush();
+      if (i < page.items.length) return pause({ ...s, cursor, skip: i });
+      if (!page.nextCursor || page.items.length === 0) {
+        await writeSet(host, HIDDEN_KEY2, hiddenNext);
+        for (const key of [PRESENT_KEY, HIDDEN_NEXT_KEY]) await Promise.resolve(host.kv.delete(key)).catch(() => void 0);
+        return { state: null, progress: `Performers checked against the Catalogue: ${n(s.marked)} changed; ${n(hiddenNext.size)} hidden.`, marked: s.marked };
+      }
+      cursor = page.nextCursor;
+      skip = 0;
+      if (clock() - t0 >= budgetMs) return pause({ ...s, cursor, skip: 0 });
+    }
+  }
+  var SCENE_KIND, PRESENCE_FIELD, HIDDEN_KEY2, UNHIDE_KEY, PRESENT_KEY, PRESENT_NEXT_KEY, HIDDEN_NEXT_KEY, FULL_CHECK_DAYS, PRESENCE_BUDGET_MS, PRESENCE_PAGE, PRESENCE_WRITES_PER_CALL, PRESENCE_CHUNK, UNHIDE_PER_CALL, UNHIDE_MAX, cacheOf2, readHidden, UNHIDE_TRIES, UNHIDE_TRIES_KEY, errorText, ranOutOfTime, marked;
+  var init_performer_presence = __esm({
+    "src/catalogue/performer-presence.ts"() {
+      "use strict";
+      init_instance_memory();
+      init_numbers();
+      SCENE_KIND = "scene";
+      PRESENCE_FIELD = "inLibrary";
+      HIDDEN_KEY2 = "performers/hidden";
+      UNHIDE_KEY = "performers/unhide";
+      PRESENT_KEY = "performers/present";
+      PRESENT_NEXT_KEY = "performers/present-next";
+      HIDDEN_NEXT_KEY = "performers/hidden-next";
+      FULL_CHECK_DAYS = 30;
+      PRESENCE_BUDGET_MS = 12e3;
+      PRESENCE_PAGE = 1e3;
+      PRESENCE_WRITES_PER_CALL = 200;
+      PRESENCE_CHUNK = 10;
+      UNHIDE_PER_CALL = 5;
+      UNHIDE_MAX = 5e3;
+      cacheOf2 = instanceMemory(() => /* @__PURE__ */ new Map());
+      readHidden = (host) => readSet(host, HIDDEN_KEY2);
+      UNHIDE_TRIES = 5;
+      UNHIDE_TRIES_KEY = "performers/unhide-tries";
+      errorText = (caught) => caught instanceof Error ? caught.message : String(caught);
+      ranOutOfTime = (caught) => /deadline|timed? ?out/i.test(errorText(caught));
+      marked = (item) => item.fields?.[PRESENCE_FIELD];
+    }
+  });
+
+  // src/catalogue/upcoming.ts
+  function isUpcoming(scene, today) {
+    return (scene.release_date ?? "") > today;
+  }
+  async function readShowUpcoming(host) {
+    try {
+      const s = await host.settings?.get() ?? {};
+      return s[SHOW_UPCOMING_SETTING] === true;
+    } catch {
+      return false;
+    }
+  }
+  async function splitUpcoming(kv, upserts, deletes, local2, { today, showAll, releaseDue, leftKept }) {
+    const before = await readJSON(kv, UPCOMING_KEY, (v) => typeof v === "object" && v !== null && !Array.isArray(v)) ?? {};
+    const kept2 = { ...before };
+    let changed = false;
+    const write3 = [];
+    const keptBack = [];
+    const leaving = /* @__PURE__ */ new Map();
+    for (const scene of upserts) {
+      if (!showAll && !local2.has(scene.id) && isUpcoming(scene, today)) {
+        kept2[scene.id] = scene;
+        keptBack.push(scene.id);
+        changed = true;
+      } else {
+        write3.push(scene);
+        if (scene.id in kept2) leaving.set(scene.id, scene);
+      }
+    }
+    for (const id of deletes) {
+      if (id in kept2) {
+        delete kept2[id];
+        changed = true;
+      }
+    }
+    for (const [id, scene] of releaseDue ? Object.entries(kept2) : []) {
+      if (keptBack.includes(id) || leaving.has(id) || leftKept.includes(id)) continue;
+      if (showAll || !isUpcoming(scene, today)) {
+        write3.push(scene);
+        leaving.set(id, scene);
+      }
+    }
+    const store = async (unwritten) => {
+      const missed = new Set(unwritten);
+      const staying = [];
+      for (const [id, scene] of leaving) {
+        const stays = missed.has(id);
+        if (stays) staying.push(id);
+        if (stays && kept2[id] === scene) continue;
+        if (stays) kept2[id] = scene;
+        else delete kept2[id];
+        changed = true;
+      }
+      if (!changed) return staying;
+      if (Object.keys(kept2).length === 0) await kv.delete(UPCOMING_KEY);
+      else await kv.put(UPCOMING_KEY, JSON.stringify(kept2));
+      return staying;
+    };
+    return { write: write3, keptBack, store };
+  }
+  var UPCOMING_KEY, SHOW_UPCOMING_SETTING, todayOf;
+  var init_upcoming = __esm({
+    "src/catalogue/upcoming.ts"() {
+      "use strict";
+      init_storage();
+      UPCOMING_KEY = "catalogue/upcoming";
+      SHOW_UPCOMING_SETTING = "showUpcoming";
+      todayOf = (nowMs) => new Date(nowMs).toISOString().slice(0, 10);
+    }
+  });
+
+  // src/theporndb/keep.ts
+  function isCreatorSite(studio) {
+    if (!studio?.parent) return false;
+    const colon = studio.name.indexOf(":");
+    return colon > 0 && studio.name.slice(0, colon).trim().toLowerCase() === studio.parent.name.trim().toLowerCase();
+  }
+  async function readGroup(host, key) {
+    try {
+      const raw = await host.kv.get(key);
+      const parsed = raw ? JSON.parse(raw) : null;
+      return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+    } catch {
+      return {};
+    }
+  }
+  async function thePornDBNames(host, kind, ids) {
+    const out = /* @__PURE__ */ new Map();
+    const groups = /* @__PURE__ */ new Map();
+    for (const id of ids) {
+      const key = namesKey(kind, id);
+      if (!groups.has(key)) groups.set(key, await readGroup(host, key));
+      const name = groups.get(key)[id.toLowerCase()];
+      if (name) out.set(id, name);
+    }
+    return out;
+  }
+  async function rememberNames(host, scenes) {
+    const named3 = [];
+    for (const s of scenes) {
+      if (s.studio) named3.push(["studio", s.studio.id, s.studio.name]);
+      if (s.studio?.parent) named3.push(["studio", s.studio.parent.id, s.studio.parent.name]);
+      for (const { performer } of s.performers) named3.push(["performer", performer.id, performer.name]);
+      for (const t of s.tags) named3.push(["tag", t.id, t.name]);
+    }
+    const changed = /* @__PURE__ */ new Map();
+    for (const [kind, id, name] of named3) {
+      if (!id.toLowerCase().startsWith(THEPORNDB_PREFIX)) continue;
+      const key = namesKey(kind, id);
+      const group = changed.get(key) ?? await readGroup(host, key);
+      if (group[id.toLowerCase()] === name) continue;
+      group[id.toLowerCase()] = name;
+      changed.set(key, group);
+    }
+    for (const [key, group] of changed) {
+      try {
+        await host.kv.put(key, JSON.stringify(group));
+      } catch {
+      }
+    }
+  }
+  async function holdsThePornDBScenes(host) {
+    try {
+      return await host.kv.get(HELD_KEY) !== null;
+    } catch {
+      return false;
+    }
+  }
+  async function keepThePornDBScenes(host, scenes, nowMs) {
+    const kinds = host.kinds;
+    if (!kinds) throw new Error("kinds service missing: the manifest must declare the scene kind");
+    const filters = await readFilters(host);
+    const showUpcoming = await readShowUpcoming(host);
+    const today = todayOf(nowMs);
+    const files2 = new LocalFileStore(host.kv);
+    const local2 = await files2.scenesWithFiles(scenes.map((s) => s.id));
+    const wanted = scenes.filter((s) => !s.deleted && (local2.has(s.id) || !isCreatorSite(s.studio) && keepScene(s, filters) && (showUpcoming || !isUpcoming(s, today))));
+    if (wanted.length === 0) return { written: [], leftOut: scenes.length };
+    const available = await new ReleaseStore(host).availability(wanted.map((s) => s.id));
+    const items = wanted.map((s) => local2.has(s.id) ? withLocalFile(sceneToItem(s, true, filters)) : sceneToItem(s, available.has(s.id), filters));
+    await kinds.upsert(KIND, items);
+    await Promise.resolve(host.kv.put(HELD_KEY, "1")).catch(() => void 0);
+    await rememberNames(host, wanted);
+    await noteScenePerformers(host, items).catch(() => void 0);
+    return { written: items, leftOut: scenes.length - wanted.length };
+  }
+  var namesKey, HELD_KEY;
+  var init_keep = __esm({
+    "src/theporndb/keep.ts"() {
+      "use strict";
+      init_item();
+      init_kind();
+      init_filters();
+      init_performer_presence();
+      init_scene_id();
+      init_upcoming();
+      init_scenes();
+      init_store();
+      init_store2();
+      namesKey = (kind, id) => `theporndb/names/${kind}/${id.slice(THEPORNDB_PREFIX.length, THEPORNDB_PREFIX.length + 2).toLowerCase()}`;
+      HELD_KEY = "theporndb/held";
     }
   });
 
@@ -9040,6 +9452,7 @@ Answer with the JSON object only.` }
   }
   async function writeSceneWithFile(host, scene, filters) {
     await kindsOf(host).upsert(KIND, [withLocalFile(sceneToItem(scene, true, filters))]);
+    if (isThePornDbId(scene.id)) await rememberNames(host, [scene]);
   }
   async function writeLocalScene(host, file, options = {}) {
     const id = file.sceneId ?? localSceneIdOf(file) ?? localSceneId("");
@@ -9053,6 +9466,7 @@ Answer with the JSON object only.` }
       init_item();
       init_kind();
       init_scene_id();
+      init_keep();
       init_details();
       init_frames();
       init_identify();
@@ -9463,245 +9877,6 @@ Answer with the JSON object only.` }
     }
   });
 
-  // src/catalogue/performer-presence.ts
-  async function readSet(host, key) {
-    const raw = await Promise.resolve(host.kv.get(key)).catch(() => null);
-    if (!raw) return null;
-    const cache = cacheOf2(host);
-    const kept2 = cache.get(key);
-    if (kept2 && kept2.raw === raw) return kept2.set;
-    try {
-      const set = new Set(JSON.parse(raw));
-      cache.set(key, { raw, set });
-      return set;
-    } catch {
-      return null;
-    }
-  }
-  async function writeSet(host, key, set) {
-    await host.kv.put(key, JSON.stringify([...set]));
-  }
-  function presenceOf(id, sceneCount2, hidden) {
-    return sceneCount2 === 0 || hidden?.has(id) ? "no" : void 0;
-  }
-  async function noteHidden2(host, ids) {
-    if (ids.length === 0) return;
-    const hidden = new Set(await readHidden(host) ?? []);
-    const before = hidden.size;
-    for (const id of ids) hidden.add(id);
-    if (hidden.size !== before) await writeSet(host, HIDDEN_KEY2, hidden);
-  }
-  async function noteScenePerformers(host, items) {
-    const hidden = await readHidden(host);
-    if (!hidden || hidden.size === 0) return;
-    const found = /* @__PURE__ */ new Set();
-    for (const item of items) {
-      const ids = item.fields?.performerIds;
-      if (Array.isArray(ids)) {
-        for (const id of ids) if (typeof id === "string" && hidden.has(id)) found.add(id);
-      }
-    }
-    if (found.size === 0) return;
-    const queue = new Set(await readSet(host, UNHIDE_KEY) ?? []);
-    const before = queue.size;
-    for (const id of found) if (queue.size < UNHIDE_MAX) queue.add(id);
-    if (queue.size !== before) await writeSet(host, UNHIDE_KEY, queue);
-  }
-  async function unhideWaiting(host) {
-    return ((await readSet(host, UNHIDE_KEY))?.size ?? 0) > 0;
-  }
-  async function unhideStep(host, db, kind, build) {
-    const queue = [...await readSet(host, UNHIDE_KEY) ?? []];
-    if (queue.length === 0) return { shown: 0, left: 0, passedOver: [] };
-    const tries2 = await readTries(host);
-    const triesBefore = JSON.stringify(tries2);
-    const settled = /* @__PURE__ */ new Set();
-    const passedOver = [];
-    const retry = [];
-    const failed = (id, caught) => {
-      const n2 = (tries2[id] ?? 0) + 1;
-      delete tries2[id];
-      settled.add(id);
-      if (n2 >= UNHIDE_TRIES) passedOver.push({ id, why: errorText(caught) });
-      else {
-        tries2[id] = n2;
-        settled.delete(id);
-        retry.push(id);
-      }
-    };
-    const read7 = [];
-    for (const id of queue.slice(0, UNHIDE_PER_CALL)) {
-      let p;
-      try {
-        p = await db.performer(id);
-      } catch (caught) {
-        if (!ranOutOfTime(caught)) throw caught;
-        failed(id, caught);
-        break;
-      }
-      if (!p) {
-        settled.add(id);
-        delete tries2[id];
-        continue;
-      }
-      const item = build(p);
-      read7.push({ id, item: { ...item, fields: { ...item.fields ?? {}, [PRESENCE_FIELD]: "yes" } } });
-    }
-    const shownIds = [];
-    const kinds = host.kinds;
-    if (kinds && read7.length > 0) {
-      try {
-        await kinds.upsert(kind, read7.map((r) => r.item));
-        shownIds.push(...read7.map((r) => r.id));
-      } catch {
-        for (const r of read7) {
-          try {
-            await kinds.upsert(kind, [r.item]);
-            shownIds.push(r.id);
-          } catch (caught) {
-            failed(r.id, caught);
-          }
-        }
-      }
-    }
-    for (const id of shownIds) {
-      settled.add(id);
-      delete tries2[id];
-    }
-    if (shownIds.length > 0) {
-      const hidden = new Set(await readHidden(host) ?? []);
-      for (const id of shownIds) hidden.delete(id);
-      await writeSet(host, HIDDEN_KEY2, hidden);
-    }
-    const left = [...queue.filter((id) => !settled.has(id) && !retry.includes(id)), ...retry];
-    if (left.length > 0) await writeSet(host, UNHIDE_KEY, left);
-    else await Promise.resolve(host.kv.delete(UNHIDE_KEY)).catch(() => void 0);
-    if (left.length === 0 || Object.keys(tries2).length === 0) await Promise.resolve(host.kv.delete(UNHIDE_TRIES_KEY)).catch(() => void 0);
-    else if (JSON.stringify(tries2) !== triesBefore) await host.kv.put(UNHIDE_TRIES_KEY, JSON.stringify(tries2));
-    return { shown: shownIds.length, left: left.length, passedOver };
-  }
-  async function readTries(host) {
-    try {
-      const raw = await host.kv.get(UNHIDE_TRIES_KEY);
-      const parsed = raw ? JSON.parse(raw) : {};
-      return parsed && typeof parsed === "object" ? parsed : {};
-    } catch {
-      return {};
-    }
-  }
-  function fullCheckDue(presence, presenceAt, fullFinished, now) {
-    if (presence) return true;
-    if (!presenceAt) return true;
-    const full = fullFinished ? Date.parse(fullFinished) : NaN;
-    if (Number.isFinite(full) && full > presenceAt) return true;
-    return now - presenceAt >= FULL_CHECK_DAYS * 864e5;
-  }
-  function remarked(item, mark) {
-    const { unavailable: _u, etag: _e, ...rest } = item;
-    return { ...rest, fields: { ...item.fields ?? {}, [PRESENCE_FIELD]: mark } };
-  }
-  async function presenceStep(host, kind, state, now, clock = Date.now, budgetMs = PRESENCE_BUDGET_MS) {
-    const kinds = host.kinds;
-    if (!kinds) return { state: null, progress: "Checking Performers against the Catalogue needs the kinds service." };
-    let s = state ?? { stage: "scenes", cursor: "", startedAt: now, marked: 0 };
-    const t0 = clock();
-    if (s.stage === "scenes") {
-      const found = new Set(s.cursor ? await readSet(host, PRESENT_NEXT_KEY) ?? [] : []);
-      let done = false;
-      let cursor2 = s.cursor;
-      do {
-        const page = await kinds.items(SCENE_KIND, cursor2, PRESENCE_PAGE);
-        for (const item of page.items) {
-          const ids = item.fields?.performerIds;
-          if (Array.isArray(ids)) {
-            for (const id of ids) if (typeof id === "string" && id) found.add(id);
-          }
-        }
-        if (!page.nextCursor || page.items.length === 0) done = true;
-        else cursor2 = page.nextCursor;
-      } while (!done && clock() - t0 < budgetMs);
-      if (!done) {
-        await writeSet(host, PRESENT_NEXT_KEY, found);
-        return { state: { ...s, cursor: cursor2 }, progress: `Finding the Performers in the Catalogue: ${n(found.size)} so far.` };
-      }
-      await writeSet(host, PRESENT_KEY, found);
-      await Promise.resolve(host.kv.delete(PRESENT_NEXT_KEY)).catch(() => void 0);
-      await Promise.resolve(host.kv.delete(HIDDEN_NEXT_KEY)).catch(() => void 0);
-      s = { ...s, stage: "performers", cursor: "", skip: 0 };
-      return { state: s, progress: `${n(found.size)} Performers have Scenes in the Catalogue; marking the rest.` };
-    }
-    const present2 = await readSet(host, PRESENT_KEY);
-    if (!present2) return { state: null, progress: "The Performers in the Catalogue were not found; checking again next time." };
-    const hiddenNext = new Set(s.cursor || s.skip ? await readSet(host, HIDDEN_NEXT_KEY) ?? [] : []);
-    let cursor = s.cursor;
-    let skip = s.skip ?? 0;
-    let writes = 0;
-    let pending = [];
-    const flush = async () => {
-      if (pending.length === 0) return;
-      await kinds.upsert(kind, pending);
-      writes += pending.length;
-      s.marked += pending.length;
-      pending = [];
-    };
-    const pause = async (next) => {
-      await writeSet(host, HIDDEN_NEXT_KEY, hiddenNext);
-      return { state: next, progress: `Hiding Performers with no Scene in the Catalogue: ${n(s.marked)} changed so far.` };
-    };
-    for (; ; ) {
-      const page = await kinds.items(kind, cursor, PRESENCE_PAGE);
-      let i = skip;
-      for (; i < page.items.length; i++) {
-        if (writes + pending.length >= PRESENCE_WRITES_PER_CALL || clock() - t0 >= budgetMs) break;
-        const item = page.items[i];
-        const want = present2.has(item.id) ? "yes" : "no";
-        if (want === "no") hiddenNext.add(item.id);
-        const has = marked(item);
-        if (want === "no" ? has !== "no" : has === "no") pending.push(remarked(item, want));
-        if (pending.length >= PRESENCE_CHUNK) await flush();
-      }
-      await flush();
-      if (i < page.items.length) return pause({ ...s, cursor, skip: i });
-      if (!page.nextCursor || page.items.length === 0) {
-        await writeSet(host, HIDDEN_KEY2, hiddenNext);
-        for (const key of [PRESENT_KEY, HIDDEN_NEXT_KEY]) await Promise.resolve(host.kv.delete(key)).catch(() => void 0);
-        return { state: null, progress: `Performers checked against the Catalogue: ${n(s.marked)} changed; ${n(hiddenNext.size)} hidden.`, marked: s.marked };
-      }
-      cursor = page.nextCursor;
-      skip = 0;
-      if (clock() - t0 >= budgetMs) return pause({ ...s, cursor, skip: 0 });
-    }
-  }
-  var SCENE_KIND, PRESENCE_FIELD, HIDDEN_KEY2, UNHIDE_KEY, PRESENT_KEY, PRESENT_NEXT_KEY, HIDDEN_NEXT_KEY, FULL_CHECK_DAYS, PRESENCE_BUDGET_MS, PRESENCE_PAGE, PRESENCE_WRITES_PER_CALL, PRESENCE_CHUNK, UNHIDE_PER_CALL, UNHIDE_MAX, cacheOf2, readHidden, UNHIDE_TRIES, UNHIDE_TRIES_KEY, errorText, ranOutOfTime, marked;
-  var init_performer_presence = __esm({
-    "src/catalogue/performer-presence.ts"() {
-      "use strict";
-      init_instance_memory();
-      init_numbers();
-      SCENE_KIND = "scene";
-      PRESENCE_FIELD = "inLibrary";
-      HIDDEN_KEY2 = "performers/hidden";
-      UNHIDE_KEY = "performers/unhide";
-      PRESENT_KEY = "performers/present";
-      PRESENT_NEXT_KEY = "performers/present-next";
-      HIDDEN_NEXT_KEY = "performers/hidden-next";
-      FULL_CHECK_DAYS = 30;
-      PRESENCE_BUDGET_MS = 12e3;
-      PRESENCE_PAGE = 1e3;
-      PRESENCE_WRITES_PER_CALL = 200;
-      PRESENCE_CHUNK = 10;
-      UNHIDE_PER_CALL = 5;
-      UNHIDE_MAX = 5e3;
-      cacheOf2 = instanceMemory(() => /* @__PURE__ */ new Map());
-      readHidden = (host) => readSet(host, HIDDEN_KEY2);
-      UNHIDE_TRIES = 5;
-      UNHIDE_TRIES_KEY = "performers/unhide-tries";
-      errorText = (caught) => caught instanceof Error ? caught.message : String(caught);
-      ranOutOfTime = (caught) => /deadline|timed? ?out/i.test(errorText(caught));
-      marked = (item) => item.fields?.[PRESENCE_FIELD];
-    }
-  });
-
   // src/catalogue/trending.ts
   async function readTrending(kv) {
     try {
@@ -9746,77 +9921,6 @@ Answer with the JSON object only.` }
       TRENDING_EVERY_MS = 24 * 36e5;
       TRENDING_RETRY_MS = 36e5;
       tries = instanceMemory(() => ({ last: 0 }));
-    }
-  });
-
-  // src/catalogue/upcoming.ts
-  function isUpcoming(scene, today) {
-    return (scene.release_date ?? "") > today;
-  }
-  async function readShowUpcoming(host) {
-    try {
-      const s = await host.settings?.get() ?? {};
-      return s[SHOW_UPCOMING_SETTING] === true;
-    } catch {
-      return false;
-    }
-  }
-  async function splitUpcoming(kv, upserts, deletes, local2, { today, showAll, releaseDue, leftKept }) {
-    const before = await readJSON(kv, UPCOMING_KEY, (v) => typeof v === "object" && v !== null && !Array.isArray(v)) ?? {};
-    const kept2 = { ...before };
-    let changed = false;
-    const write3 = [];
-    const keptBack = [];
-    const leaving = /* @__PURE__ */ new Map();
-    for (const scene of upserts) {
-      if (!showAll && !local2.has(scene.id) && isUpcoming(scene, today)) {
-        kept2[scene.id] = scene;
-        keptBack.push(scene.id);
-        changed = true;
-      } else {
-        write3.push(scene);
-        if (scene.id in kept2) leaving.set(scene.id, scene);
-      }
-    }
-    for (const id of deletes) {
-      if (id in kept2) {
-        delete kept2[id];
-        changed = true;
-      }
-    }
-    for (const [id, scene] of releaseDue ? Object.entries(kept2) : []) {
-      if (keptBack.includes(id) || leaving.has(id) || leftKept.includes(id)) continue;
-      if (showAll || !isUpcoming(scene, today)) {
-        write3.push(scene);
-        leaving.set(id, scene);
-      }
-    }
-    const store = async (unwritten) => {
-      const missed = new Set(unwritten);
-      const staying = [];
-      for (const [id, scene] of leaving) {
-        const stays = missed.has(id);
-        if (stays) staying.push(id);
-        if (stays && kept2[id] === scene) continue;
-        if (stays) kept2[id] = scene;
-        else delete kept2[id];
-        changed = true;
-      }
-      if (!changed) return staying;
-      if (Object.keys(kept2).length === 0) await kv.delete(UPCOMING_KEY);
-      else await kv.put(UPCOMING_KEY, JSON.stringify(kept2));
-      return staying;
-    };
-    return { write: write3, keptBack, store };
-  }
-  var UPCOMING_KEY, SHOW_UPCOMING_SETTING, todayOf;
-  var init_upcoming = __esm({
-    "src/catalogue/upcoming.ts"() {
-      "use strict";
-      init_storage();
-      UPCOMING_KEY = "catalogue/upcoming";
-      SHOW_UPCOMING_SETTING = "showUpcoming";
-      todayOf = (nowMs) => new Date(nowMs).toISOString().slice(0, 10);
     }
   });
 
@@ -11899,99 +12003,6 @@ Answer with the JSON object only.` }
       JUMPS = 4;
       MAX_JUMPS = 16;
       spans = instanceMemory(() => ({ span: null }));
-    }
-  });
-
-  // src/theporndb/keep.ts
-  function isCreatorSite(studio) {
-    if (!studio?.parent) return false;
-    const colon = studio.name.indexOf(":");
-    return colon > 0 && studio.name.slice(0, colon).trim().toLowerCase() === studio.parent.name.trim().toLowerCase();
-  }
-  async function readGroup(host, key) {
-    try {
-      const raw = await host.kv.get(key);
-      const parsed = raw ? JSON.parse(raw) : null;
-      return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
-    } catch {
-      return {};
-    }
-  }
-  async function thePornDBNames(host, kind, ids) {
-    const out = /* @__PURE__ */ new Map();
-    const groups = /* @__PURE__ */ new Map();
-    for (const id of ids) {
-      const key = namesKey(kind, id);
-      if (!groups.has(key)) groups.set(key, await readGroup(host, key));
-      const name = groups.get(key)[id.toLowerCase()];
-      if (name) out.set(id, name);
-    }
-    return out;
-  }
-  async function rememberNames(host, scenes) {
-    const named3 = [];
-    for (const s of scenes) {
-      if (s.studio) named3.push(["studio", s.studio.id, s.studio.name]);
-      if (s.studio?.parent) named3.push(["studio", s.studio.parent.id, s.studio.parent.name]);
-      for (const { performer } of s.performers) named3.push(["performer", performer.id, performer.name]);
-      for (const t of s.tags) named3.push(["tag", t.id, t.name]);
-    }
-    const changed = /* @__PURE__ */ new Map();
-    for (const [kind, id, name] of named3) {
-      if (!id.toLowerCase().startsWith(THEPORNDB_PREFIX)) continue;
-      const key = namesKey(kind, id);
-      const group = changed.get(key) ?? await readGroup(host, key);
-      if (group[id.toLowerCase()] === name) continue;
-      group[id.toLowerCase()] = name;
-      changed.set(key, group);
-    }
-    for (const [key, group] of changed) {
-      try {
-        await host.kv.put(key, JSON.stringify(group));
-      } catch {
-      }
-    }
-  }
-  async function holdsThePornDBScenes(host) {
-    try {
-      return await host.kv.get(HELD_KEY) !== null;
-    } catch {
-      return false;
-    }
-  }
-  async function keepThePornDBScenes(host, scenes, nowMs) {
-    const kinds = host.kinds;
-    if (!kinds) throw new Error("kinds service missing: the manifest must declare the scene kind");
-    const filters = await readFilters(host);
-    const showUpcoming = await readShowUpcoming(host);
-    const today = todayOf(nowMs);
-    const files2 = new LocalFileStore(host.kv);
-    const local2 = await files2.scenesWithFiles(scenes.map((s) => s.id));
-    const wanted = scenes.filter((s) => !s.deleted && (local2.has(s.id) || !isCreatorSite(s.studio) && keepScene(s, filters) && (showUpcoming || !isUpcoming(s, today))));
-    if (wanted.length === 0) return { written: [], leftOut: scenes.length };
-    const available = await new ReleaseStore(host).availability(wanted.map((s) => s.id));
-    const items = wanted.map((s) => local2.has(s.id) ? withLocalFile(sceneToItem(s, true, filters)) : sceneToItem(s, available.has(s.id), filters));
-    await kinds.upsert(KIND, items);
-    await Promise.resolve(host.kv.put(HELD_KEY, "1")).catch(() => void 0);
-    await rememberNames(host, wanted);
-    await noteScenePerformers(host, items).catch(() => void 0);
-    return { written: items, leftOut: scenes.length - wanted.length };
-  }
-  var namesKey, HELD_KEY;
-  var init_keep = __esm({
-    "src/theporndb/keep.ts"() {
-      "use strict";
-      init_item();
-      init_kind();
-      init_filters();
-      init_performer_presence();
-      init_scene_id();
-      init_upcoming();
-      init_scenes();
-      init_store();
-      init_store2();
-      namesKey = (kind, id) => `theporndb/names/${kind}/${id.slice(THEPORNDB_PREFIX.length, THEPORNDB_PREFIX.length + 2).toLowerCase()}`;
-      HELD_KEY = "theporndb/held";
     }
   });
 
@@ -16072,8 +16083,25 @@ Answer with the JSON object only.` }
     });
     return verdicts;
   }
+  function thePornDBQuery(fp) {
+    return fingerprintQuery(fp).filter((q) => q.algorithm === "PHASH");
+  }
+  async function lookUpFingerprintInTurn(sources, file) {
+    if (sources.stashdb) {
+      const [verdict] = await lookUpFingerprints(sources.stashdb, [file]);
+      if (verdict) return verdict;
+    }
+    return lookUpOnThePornDB(sources, file);
+  }
+  async function lookUpOnThePornDB(sources, file) {
+    const asked = thePornDBQuery(file.fingerprints);
+    if (!sources.theporndb || asked.length === 0) return null;
+    const [found] = await sources.theporndb.scenesByHashes([asked]);
+    return decideByFingerprint(found ?? [], asked, file.durationSec);
+  }
 
   // src/local/scan.ts
+  init_client2();
   init_model();
   init_frames();
   init_pictures();
@@ -16088,7 +16116,6 @@ Answer with the JSON object only.` }
   init_scene_id();
   init_kind();
   init_store2();
-  init_sources();
   init_scenes();
   init_store();
   var LEAVING_KEY = "local/leaving";
@@ -16116,11 +16143,11 @@ Answer with the JSON object only.` }
   }
   async function reapply(host, sceneId, options) {
     if ((await new LocalFileStore(host.kv).forScene(sceneId)).length > 0) return true;
-    const db = options.stashdb;
-    if (!db) return false;
+    const source = options.sources?.forId(sceneId);
+    if (!source) return false;
     let scene;
     try {
-      scene = await catalogueSources({ stashdb: db }).scene(sceneId);
+      scene = await source.scene(sceneId);
     } catch {
       return false;
     }
@@ -16156,7 +16183,7 @@ Answer with the JSON object only.` }
   }
 
   // src/local/missing.ts
-  init_job();
+  init_sources();
   init_scene_id();
   init_fold_merges();
   init_hidden();
@@ -16208,7 +16235,7 @@ Answer with the JSON object only.` }
     missing.add(sceneId);
     if (isLocalSceneId(sceneId)) {
       if ((await store.forScene(sceneId)).length === 0) await writeLocalScene(host, record, { hidden: true });
-    } else await localFileLeft(host, sceneId, { stashdb: options.stashdb, missing });
+    } else await localFileLeft(host, sceneId, { sources: options.sources, missing });
   }
   async function removeMissing(host, removing, all, options) {
     const left = /* @__PURE__ */ new Map();
@@ -16216,7 +16243,7 @@ Answer with the JSON object only.` }
     for (const r of removing) {
       if (r.sceneId) left.set(r.sceneId, (left.get(r.sceneId) ?? 1) - 1);
       const missing = new Set([...left].filter(([, n2]) => n2 > 0).map(([id]) => id));
-      await removeLocalFile(host, r.root, r.path, { stashdb: options.stashdb, missing });
+      await removeLocalFile(host, r.root, r.path, { sources: options.sources, missing });
     }
   }
   async function confirmLossAction(host, now = Date.now()) {
@@ -16233,12 +16260,7 @@ Answer with the JSON object only.` }
     const all = await store.all();
     const missing = all.filter((r) => r.state === "missing");
     if (missing.length === 0) return { toast: { text: "No file is Missing.", kind: "info" } };
-    let db = options.stashdb;
-    if (db === void 0) {
-      const key = await readApiKey(host);
-      db = key ? stashdbFor(host, key) : null;
-    }
-    await removeMissing(host, missing, all, { stashdb: db });
+    await removeMissing(host, missing, all, { sources: await installSources(host, { stashdb: options.stashdb }) });
     const summary3 = await noteMissing(host, await store.all());
     await writeScanState(host, { ...await readScanState(host), missing: summary3 });
     return { toast: { text: `Removed ${missing.length} Missing ${missing.length === 1 ? "file" : "files"}.`, kind: "info" }, refresh: true };
@@ -16251,7 +16273,6 @@ Answer with the JSON object only.` }
 
   // src/local/ignored.ts
   init_filters();
-  init_job();
   init_scene_id();
   init_sources();
   init_actions();
@@ -16285,23 +16306,19 @@ Answer with the JSON object only.` }
     const before = isSceneFile(r) ? r.state : r.was;
     return { ...rest, state: "ignored", ...before ? { was: before } : {}, ignoredAt: r.ignoredAt ?? now };
   }
-  async function stashdbOf2(host, options) {
-    if (options.stashdb !== void 0) return options.stashdb;
-    const key = await readApiKey(host);
-    return key ? stashdbFor(host, key) : null;
-  }
-  async function ignore(host, r, now, db) {
+  var sourcesOf2 = (host, options) => installSources(host, { stashdb: options.stashdb });
+  async function ignore(host, r, now, sources) {
     const store = new LocalFileStore(host.kv);
     await store.put(ignoredRecord(r, now));
     const sceneId = sceneOfRecord(r);
     if (!sceneId) return;
-    await localFileLeft(host, sceneId, { stashdb: db });
+    await localFileLeft(host, sceneId, { sources });
     if (isLocalSceneId(sceneId) && (await store.forScene(sceneId)).length === 0) {
       const missing = (await store.all()).find((x) => x.state === "missing" && x.sceneId === sceneId);
       if (missing) await writeLocalScene(host, missing, { hidden: true });
     }
   }
-  async function unignore(host, r, db) {
+  async function unignore(host, r, sources) {
     const store = new LocalFileStore(host.kv);
     const { ignoredAt: _at, was, ...rest } = r;
     if (!was || !r.sceneId) {
@@ -16314,7 +16331,7 @@ Answer with the JSON object only.` }
       await writeLocalScene(host, restored);
       return true;
     }
-    const scene = db ? await catalogueSources({ stashdb: db }).scene(r.sceneId).catch(() => null) : null;
+    const scene = await sources.scene(r.sceneId).catch(() => null);
     if (!scene || scene.deleted) {
       await store.remove(r.root, r.path);
       return false;
@@ -16345,12 +16362,12 @@ Answer with the JSON object only.` }
     const store = new LocalFileStore(host.kv);
     const hits = named(await store.all(), typed, (r) => !!sceneOfRecord(r) || r.state === "missing" && !!r.sceneId);
     if (hits.length === 0) return fail(`No Local file in the library is at "${typed}" or of that Scene.`);
-    const db = await stashdbOf2(host, options);
+    const sources = await sourcesOf2(host, options);
     const now = options.now ?? Date.now();
     for (const r of hits) {
       if (r.state === "missing") {
-        await removeLocalFile(host, r.root, r.path, { stashdb: db, missing: await scenesWithMissing(host) });
-      } else await ignore(host, r, now, db);
+        await removeLocalFile(host, r.root, r.path, { sources, missing: await scenesWithMissing(host) });
+      } else await ignore(host, r, now, sources);
     }
     await noteAll(host);
     const ignored2 = hits.filter((r) => r.state !== "missing").length;
@@ -16363,9 +16380,9 @@ Answer with the JSON object only.` }
     if (!typed) return fail("Type the Ignored file's path, or its Scene's id.");
     const hits = named(await new LocalFileStore(host.kv).all(), typed, (r) => r.state === "ignored");
     if (hits.length === 0) return fail(`"${typed}" is not Ignored: no Ignored file is at that path or of that Scene.`);
-    const db = await stashdbOf2(host, options);
+    const sources = await sourcesOf2(host, options);
     let later = 0;
-    for (const r of hits) if (!await unignore(host, r, db)) later++;
+    for (const r of hits) if (!await unignore(host, r, sources)) later++;
     await noteAll(host);
     if (later === 0) return { toast: { text: `Restored ${files(hits.length)} to the library.`, kind: "success" }, refresh: true };
     if (await runScanNow(host, options.now ?? Date.now())) return { job: RUN_NOW_JOB, toast: { text: `${LOCAL_SCAN_TASK_NAME} runs next`, kind: "info" }, refresh: true };
@@ -16616,7 +16633,6 @@ Answer with the JSON object only.` }
 
   // src/local/moves.ts
   init_scene_id();
-  init_sources();
   init_model();
   init_roots();
   init_scenes();
@@ -16645,7 +16661,7 @@ Answer with the JSON object only.` }
       delete q.from;
       if (q.returned || !q.probe || known.has(placeKey(q.root, q.path))) continue;
       const o = origins.find(
-        (r) => movable(r) && !claimed.has(placeKey(r.root, r.path)) && r.size === q.size && Math.abs(r.probe.durationSec - q.probe.durationSec) <= SAME_DURATION_SEC && (r.state !== "missing" || isLocalSceneId(r.sceneId) || canFetch)
+        (r) => movable(r) && !claimed.has(placeKey(r.root, r.path)) && r.size === q.size && Math.abs(r.probe.durationSec - q.probe.durationSec) <= SAME_DURATION_SEC && (r.state !== "missing" || isLocalSceneId(r.sceneId) || canFetch(r.sceneId))
       );
       if (!o) continue;
       claimed.add(placeKey(o.root, o.path));
@@ -16653,7 +16669,7 @@ Answer with the JSON object only.` }
     }
     return claimed;
   }
-  async function movedRecord(host, place, origin, db, filters, pairing) {
+  async function movedRecord(host, place, origin, sources, filters, pairing) {
     const state = origin.state === "missing" ? origin.was : origin.state;
     if (state !== "identified" && state !== "unmatched" || !origin.sceneId) return null;
     const { pairedWith: _paired, ...plain } = origin;
@@ -16672,10 +16688,10 @@ Answer with the JSON object only.` }
     if (isLocalSceneId(origin.sceneId)) {
       await writeLocalScene(host, moved2);
     } else if (origin.state === "missing") {
-      if (!db) return null;
+      if (!sources) return null;
       let scene;
       try {
-        scene = await catalogueSources({ stashdb: db }).scene(origin.sceneId);
+        scene = await sources.scene(origin.sceneId);
       } catch {
         return null;
       }
@@ -16684,12 +16700,12 @@ Answer with the JSON object only.` }
     }
     return moved2;
   }
-  async function undoPairing(host, paired2, now, healthyMs, db) {
+  async function undoPairing(host, paired2, now, healthyMs, sources) {
     const store = new LocalFileStore(host.kv);
     const origin = paired2.pairedWith;
     await store.remove(paired2.root, paired2.path);
     const missing = origin.state === "missing" ? origin : { ...origin, state: "missing", was: origin.state, missingSince: now, missingAt: healthyMs };
-    await missingAgain(host, missing, await scenesWithMissing(host), { stashdb: db });
+    await missingAgain(host, missing, await scenesWithMissing(host), { sources });
   }
   var ByContent = class {
     constructor(store) {
@@ -16730,6 +16746,7 @@ Answer with the JSON object only.` }
 
   // src/local/claim.ts
   init_scene_id();
+  init_client2();
   init_model();
 
   // src/local/auto-fill.ts
@@ -16815,7 +16832,7 @@ Answer with the JSON object only.` }
   async function autoFill(db, path) {
     const { parts, dates } = partsOf(path);
     const filled = { performers: [], ...dates[0] ? { date: dates[0] } : {} };
-    if (!db.phrases) return filled;
+    if (!db?.phrases) return filled;
     const runs = parts.map((p) => p.whole ? p.words.length > 0 ? [[{ at: 0, n: p.words.length, text: p.words.join(" "), several: p.words.length > 1 }]] : [] : runsOf(p.words));
     parts.forEach((p, i) => {
       const split = p.whole && p.words.length === 1 ? camelSplit(p.words[0]) : null;
@@ -16864,11 +16881,11 @@ Answer with the JSON object only.` }
     const split = async (scene, r) => {
       if (splittable(r)) await splitIfPart(ctx, r.path, scene);
     };
-    if (await restore(ctx.host, file, ctx.store, ctx.source, ctx.filters, split)) {
+    if (await restore(ctx.host, file, ctx.store, ctx.sources, ctx.filters, split)) {
       run.counts.returned = (run.counts.returned ?? 0) + 1;
       return "taken";
     }
-    if (ctx.db) {
+    if (ctx.sources.list.length > 0) {
       delete file.returned;
       file.counted = true;
       run.counts.changed++;
@@ -16930,7 +16947,7 @@ Answer with the JSON object only.` }
       ctx.run.counts.moved = (ctx.run.counts.moved ?? 0) + 1;
       return "taken";
     }
-    await undoPairing(ctx.host, before, ctx.clock(), ctx.healthyMs, ctx.db);
+    await undoPairing(ctx.host, before, ctx.clock(), ctx.healthyMs, ctx.sources);
     ctx.contents.current = new ByContent(ctx.store);
     ctx.run.counts.split = (ctx.run.counts.split ?? 0) + 1;
     return null;
@@ -16945,8 +16962,8 @@ Answer with the JSON object only.` }
     ctx.run.counts.ignored = (ctx.run.counts.ignored ?? 0) + 1;
     return "taken";
   };
-  var needsStashDB = async (ctx) => {
-    if (ctx.db) return null;
+  var needsCatalogueSource = async (ctx) => {
+    if (ctx.sources.list.length > 0) return null;
     ctx.run.counts.retry++;
     return "taken";
   };
@@ -16954,7 +16971,7 @@ Answer with the JSON object only.` }
     if (file.checked) return null;
     const twin = (await twinsOf(ctx, file)).moved;
     if (!twin) return null;
-    const record = await movedRecord(ctx.host, file, twin, ctx.db, ctx.filters, false);
+    const record = await movedRecord(ctx.host, file, twin, ctx.sources, ctx.filters, false);
     if (!record) return null;
     await ctx.record({ ...record, ...file.md5 ? { md5: file.md5 } : {}, seenAt: twin.seenAt });
     await ctx.store.remove(twin.root, twin.path);
@@ -16989,7 +17006,7 @@ Answer with the JSON object only.` }
       run.counts.unmatched++;
       return "taken";
     }
-    const known = await ctx.source.scene(original.sceneId).catch(() => null);
+    const known = await ctx.sources.scene(original.sceneId).catch(() => null);
     if (!known || known.deleted) return null;
     second.matched = matchedScene(known);
     const held2 = original.matchedBy === "fingerprint" ? localSceneFileAt(await ctx.store.get(file.root, file.path), contentKey(file)) : null;
@@ -17001,11 +17018,11 @@ Answer with the JSON object only.` }
   };
   var identified = async (ctx, file) => {
     const { host, run, store, clock } = ctx;
-    const db = ctx.db;
-    const source = ctx.source;
+    const { db, source } = ctx;
     const key = contentKey(file);
-    const verdict = file.local ? null : await fingerprintStage(host, run, file, source);
+    const verdict = file.local ? null : await fingerprintStage(host, run, file, ctx.sources);
     if (verdict === "wait") return { wait: 2e3 };
+    if (typeof verdict === "object" && verdict && "wait" in verdict) return verdict;
     if (verdict === "retry") {
       run.counts.retry++;
       return "taken";
@@ -17016,7 +17033,7 @@ Answer with the JSON object only.` }
     const held2 = localSceneFileAt(was, key);
     const ofLocalScene = held2?.same ? held2.id : null;
     const replacedOf = held2 && !held2.same ? held2.id : null;
-    const found = file.local ? null : byFingerprint ?? (verdict || ofLocalScene ? null : await identifyByName(source, file.path, file.probe.durationSec, ctx.performers));
+    const found = file.local ? null : byFingerprint ?? (verdict || ofLocalScene || !source ? null : await identifyByName(source, file.path, file.probe.durationSec, ctx.performers));
     const partOf = was?.partOf ?? (held2 ? await partOfLocalScene(store, held2.id) : void 0);
     const scene = found && ofLocalScene && partOf === found.id ? null : found;
     if (!file.md5 && was?.md5 && contentKey(was) === key) file.md5 = was.md5;
@@ -17074,7 +17091,7 @@ Answer with the JSON object only.` }
     }
     return "taken";
   };
-  var CLAIM_ORDER = [returned, read4, paired, ignored, needsStashDB, moved, copied, identified];
+  var CLAIM_ORDER = [returned, read4, paired, ignored, needsCatalogueSource, moved, copied, identified];
   async function claimFile(ctx, file) {
     twins.delete(file);
     for (const step of CLAIM_ORDER) {
@@ -17122,14 +17139,14 @@ Answer with the JSON object only.` }
     if (job === "wait") return "wait";
     return (job?.state === "done" ? job.result?.md5?.toLowerCase() : void 0) ?? null;
   }
-  async function fingerprintStage(host, run, file, source) {
+  async function fingerprintStage(host, run, file, sources) {
     const fp = file.fingerprints ??= {};
     const durationSec = file.probe?.durationSec ?? 0;
     if (!file.oshashLookedUp) {
-      if (usableHash("oshash", fp.oshash)) {
+      if (sources.stashdb && usableHash("oshash", fp.oshash)) {
         let verdict;
         try {
-          [verdict] = await lookUpFingerprints(source, [{ fingerprints: { oshash: fp.oshash }, durationSec }]);
+          [verdict] = await lookUpFingerprints(sources.stashdb, [{ fingerprints: { oshash: fp.oshash }, durationSec }]);
         } catch {
           return "retry";
         }
@@ -17147,12 +17164,13 @@ Answer with the JSON object only.` }
     }
     if (fingerprintQuery(fp).length === 0) return null;
     try {
-      return (await lookUpFingerprints(source, [{ fingerprints: fp, durationSec }]))[0] ?? null;
-    } catch {
+      return await lookUpFingerprintInTurn(sources, { fingerprints: fp, durationSec });
+    } catch (caught) {
+      if (caught instanceof ThePornDBError && caught.failure === "paced") return { wait: Math.max(caught.retryInMs, 1) };
       return "retry";
     }
   }
-  async function restore(host, file, store, source, filters, after2) {
+  async function restore(host, file, store, sources, filters, after2) {
     const r = await store.get(file.root, file.path);
     if (!r || r.state !== "missing" || !r.was || !r.sceneId) return true;
     const { was, missingSince: _since, missingAt: _at, ...rest } = r;
@@ -17162,10 +17180,9 @@ Answer with the JSON object only.` }
       await writeLocalScene(host, restored);
       return true;
     }
-    if (!source) return false;
     let scene;
     try {
-      scene = await source.scene(r.sceneId);
+      scene = await sources.scene(r.sceneId);
     } catch {
       return false;
     }
@@ -17401,9 +17418,10 @@ Answer with the JSON object only.` }
     }
     const key = options.stashdb ? null : await readApiKey(host);
     const db = options.stashdb ?? (key ? stashdbFor(host, key) : null);
-    const source = catalogueSources({ stashdb: db }).stashdb;
+    const sources = await installSources(host, { stashdb: db });
+    const source = sources.stashdb;
     if (!run.settled) {
-      const verdict = await settle2(host, s, run, store, db, started, () => clock() - started < CALL_BUDGET_MS2);
+      const verdict = await settle2(host, s, run, store, sources, started, () => clock() - started < CALL_BUDGET_MS2);
       if (verdict) {
         if ("done" in verdict) return verdict;
         return pause("Looking for moved files.", verdict.wait);
@@ -17419,14 +17437,14 @@ Answer with the JSON object only.` }
       await store.put(next2);
       contents.current.note(next2);
       const left = sceneOfRecord(before);
-      if (left && left !== sceneOfRecord(next2)) await localFileLeft(host, left, { stashdb: db });
+      if (left && left !== sceneOfRecord(next2)) await localFileLeft(host, left, { sources });
     };
     const fold2 = async (localId, scene) => {
       await foldLocalScene(host, localId, scene, filters, clock());
       contents.current = new ByContent(store);
       run.counts.folded = (run.counts.folded ?? 0) + 1;
     };
-    const ctx = { host, run, healthyMs: s.healthyMs ?? 0, store, db, source, filters, performers, detailsStore, clock, record, fold: fold2, contents };
+    const ctx = { host, run, healthyMs: s.healthyMs ?? 0, store, db, sources, source, filters, performers, detailsStore, clock, record, fold: fold2, contents };
     while (run.queue.length > 0 && clock() - started < CALL_BUDGET_MS2) {
       const claim = await claimFile(ctx, run.queue[0]);
       if (claim === "again") continue;
@@ -17436,41 +17454,68 @@ Answer with the JSON object only.` }
     if (run.queue.length > 0) {
       return pause(progressOf2(run, false), 0);
     }
-    if (source) {
+    if (sources.list.length > 0) {
       if (s.relookedAt === void 0) s.relookedAt = run.startedAt;
-      else if (!run.relook && run.startedAt - s.relookedAt >= RELOOK_DAYS * 864e5) {
+      else if (!run.relook && !run.relookOnThePornDB && run.startedAt - s.relookedAt >= RELOOK_DAYS * 864e5) {
         const all2 = await store.all();
         const rephash = all2.filter(phashToRetry);
         const again = new Set(rephash.map((r) => r.sceneId));
         run.relook = localScenesToRelook(all2).filter((id) => !again.has(id));
         if (rephash.length > 0) {
           run.queue.push(...rephash.map((r) => ({ root: r.root, path: r.path, size: r.size, ...r.mtime !== void 0 ? { mtime: r.mtime } : {}, probe: r.probe, md5: r.md5, fingerprints: { oshash: r.fingerprints?.oshash ?? null }, checked: true, oshashLookedUp: true, rephash: true })));
-          return pause("Looking Local Scenes up again on StashDB.", 0);
+          return pause("Looking Local Scenes up again.", 0);
         }
       }
       while (run.relook && clock() - started < CALL_BUDGET_MS2) {
         const ids = run.relook.slice(0, FINGERPRINT_FILES_PER_CALL);
         if (ids.length === 0) {
           delete run.relook;
-          s.relookedAt = run.startedAt;
+          if (!run.relookOnThePornDB) s.relookedAt = run.startedAt;
           break;
         }
         const files2 = await relookFiles(store, ids);
-        let verdicts;
-        try {
-          verdicts = await lookUpFingerprints(source, files2.map(([, r]) => ({ fingerprints: r.fingerprints ?? {}, durationSec: r.probe?.durationSec ?? 0 })));
-        } catch {
-          delete run.relook;
-          break;
+        const asked = files2.map(([, r]) => ({ fingerprints: r.fingerprints ?? {}, durationSec: r.probe?.durationSec ?? 0 }));
+        let verdicts = files2.map(() => null);
+        if (source) {
+          try {
+            verdicts = await lookUpFingerprints(source, asked);
+          } catch {
+            delete run.relook;
+            delete run.relookOnThePornDB;
+            break;
+          }
         }
         for (let i = 0; i < files2.length; i++) {
           const scene = sceneOf(verdicts[i]);
           if (scene) await fold2(files2[i][0], scene);
+          else if (!verdicts[i] && sources.theporndb && thePornDBQuery(asked[i].fingerprints).length > 0) (run.relookOnThePornDB ??= []).push(files2[i][0]);
         }
         run.relook = run.relook.slice(ids.length);
       }
-      if (run.relook) {
-        return pause("Looking Local Scenes up again on StashDB.", 0);
+      while (!run.relook && run.relookOnThePornDB && clock() - started < CALL_BUDGET_MS2) {
+        const [id] = run.relookOnThePornDB;
+        if (id === void 0) {
+          delete run.relookOnThePornDB;
+          s.relookedAt = run.startedAt;
+          break;
+        }
+        const [file] = await relookFiles(store, [id]);
+        if (file) {
+          let verdict;
+          try {
+            verdict = await lookUpOnThePornDB(sources, { fingerprints: file[1].fingerprints ?? {}, durationSec: file[1].probe?.durationSec ?? 0 });
+          } catch (caught) {
+            if (caught instanceof ThePornDBError && caught.failure === "paced") return pause("Looking Local Scenes up again on ThePornDB.", Math.max(caught.retryInMs, 1));
+            delete run.relookOnThePornDB;
+            break;
+          }
+          const scene = sceneOf(verdict);
+          if (scene) await fold2(id, scene);
+        }
+        run.relookOnThePornDB = run.relookOnThePornDB.slice(1);
+      }
+      if (run.relook || run.relookOnThePornDB) {
+        return pause("Looking Local Scenes up again.", 0);
       }
     }
     const framing = await takeFrames(host, () => clock() - started < CALL_BUDGET_MS2, (file) => writeLocalScene(host, file));
@@ -17495,10 +17540,10 @@ Answer with the JSON object only.` }
     const healthy = s.healthyMs ?? 0;
     const past = all.filter((r) => r.state === "missing" && healthy - (r.missingAt ?? 0) >= wait);
     if (past.length > 0) {
-      await removeMissing(host, past, all, { stashdb: db });
+      await removeMissing(host, past, all, { sources });
       run.counts.removed = past.length;
     }
-    await retryLeaving(host, { stashdb: db });
+    await retryLeaving(host, { sources });
     await expireFolds(host, clock());
     const after2 = past.length > 0 ? await store.all() : all;
     const missing = await noteMissing(host, after2);
@@ -17566,7 +17611,7 @@ Answer with the JSON object only.` }
     const progress = why.warning ? `Changed nothing: ${warningText(why.warning)}.` : `Changed nothing: held back until you confirm the loss (${why.held.reasons.join("; ")}).`;
     return { done: true, progress };
   }
-  async function settle2(host, s, run, store, db, now, inTime) {
+  async function settle2(host, s, run, store, sources, now, inTime) {
     if (run.warning) return endUnchanged(host, s, run, now, { warning: run.warning });
     const all = await store.all();
     const byPlace = new Map(all.map((r) => [placeKey2(r.root, r.path), r]));
@@ -17587,7 +17632,7 @@ Answer with the JSON object only.` }
     const origins = [...unlisted, ...all.filter((r) => r.state === "missing" && !returning.has(placeKey2(r.root, r.path)))];
     const probed = await probeForMoves(host, run.queue, origins, known, inTime);
     if (probed !== true) return { wait: probed === "rate" ? 6e4 : 0 };
-    const paired2 = pairMoves(run.queue, origins, known, !!db);
+    const paired2 = pairMoves(run.queue, origins, known, (id) => sources.forId(id) !== null);
     const lost = unlisted.filter((r) => !paired2.has(placeKey2(r.root, r.path)));
     if (lost.length > 0 && !(s.confirmed && lost.length <= s.confirmed.files)) {
       const reasons = lossReasons(present2, lost, await lossPercent(host), unpicked);
@@ -17607,7 +17652,7 @@ Answer with the JSON object only.` }
     for (const q of run.queue) {
       if (!q.from) continue;
       const origin = byPlace.get(placeKey2(q.from.root, q.from.path));
-      const moved2 = await movedRecord(host, q, origin, db, filters, true);
+      const moved2 = await movedRecord(host, q, origin, sources, filters, true);
       if (!moved2) {
         delete q.from;
         if (origin.state !== "missing") lost.push(origin);
@@ -17618,7 +17663,7 @@ Answer with the JSON object only.` }
     }
     const missing = new Set((await store.all()).filter((r) => r.state === "missing" && r.sceneId).map((r) => r.sceneId));
     for (const r of lost) {
-      await goMissing(host, r, now, s.healthyMs, missing, { stashdb: db });
+      await goMissing(host, r, now, s.healthyMs, missing, { sources });
       if (r.state !== "set-aside" && r.sceneId) run.counts.missing = (run.counts.missing ?? 0) + 1;
     }
     run.unlisted = [];
@@ -19893,6 +19938,7 @@ ${phrase}`);
   function notEditable(id) {
     if (isLocalSceneId(id)) return null;
     if (isStashDbId(id)) return "Scenes from StashDB cannot be edited: their details are StashDB's.";
+    if (isThePornDbId(id)) return "Scenes from ThePornDB cannot be edited: their details are ThePornDB's.";
     return `No Local Scene has the id ${id}.`;
   }
   var isDate = (s) => /^\d{4}-\d{2}-\d{2}$/.test(s) && (/* @__PURE__ */ new Date(`${s}T00:00:00Z`)).toISOString().slice(0, 10) === s;
@@ -19971,7 +20017,7 @@ ${phrase}`);
     }
     return { ok: true, value: out };
   }
-  async function stashdbOf3(host, given) {
+  async function stashdbOf2(host, given) {
     if (given) return given;
     const key = await readApiKey(host);
     return key ? stashdbFor(host, key) : null;
@@ -19992,7 +20038,7 @@ ${phrase}`);
     const files2 = new LocalFileStore(host.kv);
     const [details, withFiles, withMissing] = await Promise.all([new LocalSceneDetailsStore(host.kv).get(id), files2.scenesWithFiles([id]), files2.scenesWithMissing([id])]);
     if (!details) return { ok: false, reason: `No Local Scene has the id ${id}.` };
-    if (!withFiles.has(id) && !withMissing.has(id)) return { ok: false, reason: `"${details.title}" is no longer in the library: its files were removed, or StashDB came to know it. Pick another Scene.` };
+    if (!withFiles.has(id) && !withMissing.has(id)) return { ok: false, reason: `"${details.title}" is no longer in the library: its files were removed, or StashDB or ThePornDB came to know it. Pick another Scene.` };
     return { ok: true, details };
   }
   async function sceneOf2(host, v) {
@@ -20051,7 +20097,7 @@ ${phrase}`);
     const changed = (kind) => lists[kind] !== void 0 && !sameIds(lists[kind], stored2[kind]);
     const known = new Map([...before.performers, ...before.tags ?? [], ...before.studio ? [before.studio] : []].map((x) => [x.id, x]));
     const newIds = [...studioChanged && studioId ? [studioId] : [], ...["performer", "tag"].flatMap((k) => changed(k) ? lists[k] : [])].filter((id) => !known.has(id));
-    const db = newIds.length > 0 ? await stashdbOf3(host, stashdb) : null;
+    const db = newIds.length > 0 ? await stashdbOf2(host, stashdb) : null;
     if (newIds.length > 0 && !db) return { ok: false, reason: `Add your StashDB API key on ${KEY_PLACE} first: Studio, Performers and Tags are looked up there.` };
     const resolve2 = async (kind, ids) => {
       const out = [];

@@ -3,6 +3,24 @@
 What each ticket built, the seams to reuse, decisions, and anything left for later
 (`docs/agents/implementer.md`). The log of the work before v1.0.0 is in the private history.
 
+## #13 ThePornDB 09: Local files looked up on ThePornDB by pHash (2026-12-18)
+
+- **Built:** `lookUpFingerprintInTurn(sources, file)` and `lookUpOnThePornDB` (`local/fingerprint.ts`,
+  `thePornDBQuery`: the pHash alone): StashDB first, ThePornDB when StashDB answers nothing. The
+  claim (`local/claim.ts`) and the scan carry `sources: CatalogueSources` (`installSources`); step 5
+  is now `needsCatalogueSource`; name Match and auto fill's phrase lookup only with StashDB
+  (`autoFill(null, path)` gives the date alone). Local files' lifecycle takes `CatalogueSources`
+  instead of a StashDB client: `LeaveOptions.sources`, `MissingOptions.sources`, `movedRecord` /
+  `undoPairing(…, sources)`, `pairMoves(…, canFetch(sceneId))`, Ignored's restore. The relook adds
+  `ScanRun.relookOnThePornDB` (ids StashDB had nothing for, one request a call, paused on `paced`).
+  `writeSceneWithFile` remembers a `tpdb-` Scene's names (`rememberNames`, now exported from
+  `theporndb/keep.ts`). `notEditable` (`local/edit.ts`) refuses a `tpdb-` id by name.
+- **Decisions:** `paced` pauses the scan for `retryInMs`; `cooling_down` or any ThePornDB failure
+  leaves the file for the next scan (no hour-long pause of a scan). `installSources(host,
+  { stashdb: null })` now means no StashDB (undefined still reads the key).
+- **Left for later:** splitting numbered parts (`splitEarlierParts`, `splitParts`) still asks
+  StashDB only; `deletedScenesLeave` is StashDB's sync's. No kind item field or manifest permission added.
+
 ## #11 ThePornDB 07: sync through /changes, and a removed key freezes its source (2026-12-18)
 
 - **Built:** `src/theporndb/sync.ts`: the task `thePornDBSyncTask` (id `theporndb-sync`, "ThePornDB

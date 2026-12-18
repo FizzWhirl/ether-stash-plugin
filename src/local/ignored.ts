@@ -12,18 +12,18 @@
 // - An Ignored file no longer on disk is dropped at the end of the scan that finds it unlisted (once
 //   that scan's new files are hashed, so a move is still caught), never Missing and never counted
 //   as a loss that holds a scan back.
-// - Restoring puts the record back as it was and writes its Scene again (a StashDB Scene fetched
-//   by id); when StashDB cannot be asked, the record is dropped and a scan finds the file anew.
+// - Restoring puts the record back as it was and writes its Scene again (a Catalogue Scene fetched
+//   by id from its source); when that source cannot be asked, the record is dropped and a scan
+//   finds the file anew.
 //
 // The page names a file by its path (relative to the picked folder, or in full) or a whole Scene
 // by its id: a page form cannot draw a button per row (only `ether.settingsForm` posts values).
 
 import { readFilters } from "../catalogue/filters.ts";
-import { readApiKey, stashdbFor } from "../catalogue/job.ts";
 import { isLocalSceneId, isSceneId } from "../catalogue/scene-id.ts";
 import type { Host, KvService } from "../host.ts";
 import type { StashDB } from "../stashdb/client.ts";
-import { catalogueSources } from "../catalogue/sources.ts";
+import { installSources, type CatalogueSources } from "../catalogue/sources.ts";
 import { actionValues, type Toast } from "../actions.ts";
 import { localFileLeft, removeLocalFile, scenesWithMissing } from "./leave.ts";
 import { noteMissing } from "./missing.ts";
@@ -88,19 +88,15 @@ interface Options {
   now?: number;
 }
 
-async function stashdbOf(host: Host, options: Options): Promise<StashDB | null> {
-  if (options.stashdb !== undefined) return options.stashdb;
-  const key = await readApiKey(host);
-  return key ? stashdbFor(host, key) : null;
-}
+const sourcesOf = (host: Host, options: Options): Promise<CatalogueSources> => installSources(host, { stashdb: options.stashdb });
 
 /** Ignore one present Local file: its record changes, and its Scene follows `leave.ts`. */
-async function ignore(host: Host, r: LocalFileRecord, now: number, db: StashDB | null): Promise<void> {
+async function ignore(host: Host, r: LocalFileRecord, now: number, sources: CatalogueSources): Promise<void> {
   const store = new LocalFileStore(host.kv);
   await store.put(ignoredRecord(r, now));
   const sceneId = sceneOfRecord(r);
   if (!sceneId) return;
-  await localFileLeft(host, sceneId, { stashdb: db });
+  await localFileLeft(host, sceneId, { sources });
   // A Local Scene with a Missing file left is kept hidden, as Missing ones are (ticket 08).
   if (isLocalSceneId(sceneId) && (await store.forScene(sceneId)).length === 0) {
     const missing = (await store.all()).find((x) => x.state === "missing" && x.sceneId === sceneId);
@@ -109,7 +105,7 @@ async function ignore(host: Host, r: LocalFileRecord, now: number, db: StashDB |
 }
 
 /** Put an Ignored file back as it was. False when its StashDB Scene could not be fetched. */
-async function unignore(host: Host, r: LocalFileRecord, db: StashDB | null): Promise<boolean> {
+async function unignore(host: Host, r: LocalFileRecord, sources: CatalogueSources): Promise<boolean> {
   const store = new LocalFileStore(host.kv);
   const { ignoredAt: _at, was, ...rest } = r;
   if (!was || !r.sceneId) {
@@ -122,7 +118,7 @@ async function unignore(host: Host, r: LocalFileRecord, db: StashDB | null): Pro
     await writeLocalScene(host, restored);
     return true;
   }
-  const scene = db ? await catalogueSources({ stashdb: db }).scene(r.sceneId).catch(() => null) : null;
+  const scene = await sources.scene(r.sceneId).catch(() => null);
   if (!scene || scene.deleted) {
     // Read again by the next scan, as a new file.
     await store.remove(r.root, r.path);
@@ -165,12 +161,12 @@ export async function localRemoveAction(host: Host, body: unknown, options: Opti
   const store = new LocalFileStore(host.kv);
   const hits = named(await store.all(), typed, (r) => !!sceneOfRecord(r) || (r.state === "missing" && !!r.sceneId));
   if (hits.length === 0) return fail(`No Local file in the library is at "${typed}" or of that Scene.`);
-  const db = await stashdbOf(host, options);
+  const sources = await sourcesOf(host, options);
   const now = options.now ?? Date.now();
   for (const r of hits) {
     if (r.state === "missing") {
-      await removeLocalFile(host, r.root, r.path, { stashdb: db, missing: await scenesWithMissing(host) });
-    } else await ignore(host, r, now, db);
+      await removeLocalFile(host, r.root, r.path, { sources, missing: await scenesWithMissing(host) });
+    } else await ignore(host, r, now, sources);
   }
   await noteAll(host);
   const ignored = hits.filter((r) => r.state !== "missing").length;
@@ -187,9 +183,9 @@ export async function localRestoreAction(host: Host, body: unknown, options: Opt
   if (!typed) return fail("Type the Ignored file's path, or its Scene's id.");
   const hits = named(await new LocalFileStore(host.kv).all(), typed, (r) => r.state === "ignored");
   if (hits.length === 0) return fail(`"${typed}" is not Ignored: no Ignored file is at that path or of that Scene.`);
-  const db = await stashdbOf(host, options);
+  const sources = await sourcesOf(host, options);
   let later = 0;
-  for (const r of hits) if (!(await unignore(host, r, db))) later++;
+  for (const r of hits) if (!(await unignore(host, r, sources))) later++;
   await noteAll(host);
   if (later === 0) return { toast: { text: `Restored ${files(hits.length)} to the library.`, kind: "success" }, refresh: true };
   // Files whose Scene could not be written now are found anew by a scan, asked for here as Run now asks.

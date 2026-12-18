@@ -20,12 +20,12 @@ _Avoid_: provider, backend, metadata source
 
 **Scene**:
 One piece of content: a single release by a studio, with its performers and date. The unit a
-person browses and plays. Either recorded by StashDB, or a Local Scene.
+person browses and plays. Either recorded by a Catalogue source (StashDB or ThePornDB), or a Local Scene.
 _Avoid_: video, movie, item, torrent
 
 **Local Scene**:
-A Scene made from a Local file that StashDB does not know. It belongs to this add-on, plays and
-keeps Watch history like any other Scene, and is in the Unmatched Group until StashDB
+A Scene made from a Local file that no Catalogue source knows. It belongs to this add-on, plays and
+keeps Watch history like any other Scene, and is in the Unmatched Group until a Catalogue source
 recognises its file. Its Studio, Performers and Tags, when set, come from the Catalogue.
 _Avoid_: unknown scene, orphan, custom scene
 

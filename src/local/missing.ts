@@ -20,7 +20,7 @@
 //   (`leave.ts`): its Local Scene goes, and a StashDB Scene the import excludes leaves too.
 
 import type { Toast } from "../actions.ts";
-import { readApiKey, stashdbFor } from "../catalogue/job.ts";
+import { installSources, type CatalogueSources } from "../catalogue/sources.ts";
 import { isLocalSceneId } from "../catalogue/scene-id.ts";
 import type { Host, KvService } from "../host.ts";
 import type { StashDB } from "../stashdb/client.ts";
@@ -87,7 +87,7 @@ export async function noteMissing(host: Host, records: LocalFileRecord[]): Promi
 }
 
 export interface MissingOptions {
-  stashdb?: StashDB | null;
+  sources?: CatalogueSources | null;
 }
 
 /**
@@ -118,7 +118,7 @@ export async function missingAgain(host: Host, record: LocalFileRecord, missing:
   if (isLocalSceneId(sceneId)) {
     // Written with the details it has (Guessed or the owner's), so nothing is lost while hidden.
     if ((await store.forScene(sceneId)).length === 0) await writeLocalScene(host, record, { hidden: true });
-  } else await localFileLeft(host, sceneId, { stashdb: options.stashdb, missing });
+  } else await localFileLeft(host, sceneId, { sources: options.sources, missing });
 }
 
 /** Remove Missing files from the library; the Scenes they leave follow `leave.ts`. */
@@ -128,7 +128,7 @@ export async function removeMissing(host: Host, removing: LocalFileRecord[], all
   for (const r of removing) {
     if (r.sceneId) left.set(r.sceneId, (left.get(r.sceneId) ?? 1) - 1);
     const missing = new Set([...left].filter(([, n]) => n > 0).map(([id]) => id));
-    await removeLocalFile(host, r.root, r.path, { stashdb: options.stashdb, missing });
+    await removeLocalFile(host, r.root, r.path, { sources: options.sources, missing });
   }
 }
 
@@ -152,12 +152,7 @@ export async function removeMissingAction(host: Host, options: { stashdb?: Stash
   const all = await store.all();
   const missing = all.filter((r) => r.state === "missing");
   if (missing.length === 0) return { toast: { text: "No file is Missing.", kind: "info" } };
-  let db = options.stashdb;
-  if (db === undefined) {
-    const key = await readApiKey(host);
-    db = key ? stashdbFor(host, key) : null;
-  }
-  await removeMissing(host, missing, all, { stashdb: db });
+  await removeMissing(host, missing, all, { sources: await installSources(host, { stashdb: options.stashdb }) });
   const summary = await noteMissing(host, await store.all());
   await writeScanState(host, { ...(await readScanState(host)), missing: summary });
   return { toast: { text: `Removed ${missing.length} Missing ${missing.length === 1 ? "file" : "files"}.`, kind: "info" }, refresh: true };
