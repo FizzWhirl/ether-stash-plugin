@@ -133,6 +133,18 @@ Scene. A key removed leaves its Scenes in place, no longer synced.
   `<` when a pass stayed on one day). A walk no reason wants is forgotten; its Scenes stay. Only
   while ThePornDB is the install's one source (both keys: #14). Performer and Studio Favourites
   and ratings take `tpdb-` ids; Favourites' Packs look only at StashDB Favourites.
+  As built (#10): `theporndb/widening.ts`. Studios to always import (`alwaysImportStudios`, a
+  search picker over ThePornDB's `/sites?q=`, each value JSON `{id, name}`) are wanted for
+  `"always"` from #8's walk, and unwanted when taken off (`theporndb/always` holds those wanted),
+  the list read with the task's want. The window (`newReleaseDays`, 0 = off, at most 365) is the
+  N days up to yesterday (UTC): a day is walked once it is over, newest first, by `scenesOn`
+  (every Scene of the day, 25 a page, about 155 requests a day), kept through
+  `keepThePornDBScenes`, so creator sites and What to import decide; a day leaving the window
+  keeps what it kept, and a day already walked is not read again (`/changes` keeps held Scenes
+  current; a Scene added to a past day later is not seen). The task "New releases from
+  ThePornDB" (`theporndb-new-releases`, level 3), only while ThePornDB is the one source. The
+  picker asks ThePornDB at once with the client's `getNow`, which takes the pool's next turn
+  (the turns after it wait a gap more, at most four gaps ahead; a cooldown still holds).
 - **Creator sites** are told apart structurally: a site whose parent or network is a clip platform,
   that is a network whose sites are named `<Network>: <creator>`. No list of platforms.
   As built (#9): `isCreatorSite` (`theporndb/keep.ts`) reads the site's parent and network (a

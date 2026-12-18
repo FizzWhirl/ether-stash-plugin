@@ -147,6 +147,22 @@
           "default": false
         },
         {
+          "key": "alwaysImportStudios",
+          "kind": "multiSelect",
+          "label": "ThePornDB Studios to always import",
+          "placeholder": "Search ThePornDB Studios",
+          "description": "Each one's whole history is imported, its own sites' too; one taken off keeps what it brought. The other choices here still apply.",
+          "default": [],
+          "search": true
+        },
+        {
+          "key": "newReleaseDays",
+          "kind": "number",
+          "label": "Days of new ThePornDB releases",
+          "description": "Import the Scenes ThePornDB dates on each of the last this many days, up to yesterday, rolling forward each day; what it brought stays. The other choices here still apply. A day is about 150 requests to ThePornDB. 0: off.",
+          "default": 0
+        },
+        {
           "key": "excludeTags",
           "kind": "multiSelect",
           "label": "Leave out these Tags",
