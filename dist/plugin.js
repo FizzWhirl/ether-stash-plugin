@@ -1400,7 +1400,40 @@
   // src/theporndb/source.ts
   function kvIds(kv) {
     const key = (k) => `theporndb/n/${k}`;
+    const listKey = (uuid) => `theporndb/list/${uuid.slice(0, 2).toLowerCase()}`;
+    const readLists = async (k) => {
+      try {
+        const raw = await kv.get(k);
+        const parsed = raw ? JSON.parse(raw) : null;
+        return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+      } catch {
+        return {};
+      }
+    };
     return {
+      async listOf(uuid) {
+        const list = (await readLists(listKey(uuid)))[uuid.toLowerCase()];
+        return list === "jav" || list === "movies" ? list : "scenes";
+      },
+      async rememberLists(scenes) {
+        const changed = /* @__PURE__ */ new Map();
+        for (const s of scenes) {
+          const list = listOfScene(s);
+          if (!list || !owns2(s.id)) continue;
+          const uuid = uuidOf(s.id);
+          const k = listKey(uuid);
+          const group = changed.get(k) ?? await readLists(k);
+          if (group[uuid] === list) continue;
+          group[uuid] = list;
+          changed.set(k, group);
+        }
+        for (const [k, group] of changed) {
+          try {
+            await kv.put(k, JSON.stringify(group));
+          } catch {
+          }
+        }
+      },
       async get(k) {
         try {
           const raw = await kv.get(key(k));
@@ -1420,7 +1453,18 @@
   }
   function memoryIds() {
     const held2 = /* @__PURE__ */ new Map();
-    return { get: async (k) => held2.get(k), put: async (k, n2) => void held2.set(k, n2) };
+    const lists = /* @__PURE__ */ new Map();
+    return {
+      get: async (k) => held2.get(k),
+      put: async (k, n2) => void held2.set(k, n2),
+      listOf: async (uuid) => lists.get(uuid.toLowerCase()) ?? "scenes",
+      rememberLists: async (scenes) => {
+        for (const s of scenes) {
+          const list = listOfScene(s);
+          if (list && owns2(s.id)) lists.set(uuidOf(s.id), list);
+        }
+      }
+    };
   }
   function images(s) {
     const out = [];
@@ -1487,6 +1531,10 @@
       ...sceneType ? { sceneType } : {}
     };
   }
+  async function thePornDBSceneIn(tpdb, list, uuid) {
+    const found = await tpdb.get(`/${list}/${uuid.toLowerCase()}`);
+    return found?.data?.id ? sceneFromThePornDB(found.data) : null;
+  }
   function thePornDBLists(tpdb, ids) {
     return {
       async numberOf(kind, id) {
@@ -1513,8 +1561,7 @@
     const { numberOf, scenes } = thePornDBLists(tpdb, ids);
     async function sceneById(id) {
       if (!owns2(id)) return null;
-      const found = await tpdb.get(`/scenes/${uuidOf(id)}`);
-      return found?.data?.id ? sceneFromThePornDB(found.data) : null;
+      return thePornDBSceneIn(tpdb, await ids.listOf(uuidOf(id)), uuidOf(id));
     }
     return {
       name: "theporndb",
@@ -1587,7 +1634,7 @@
       }
     };
   }
-  var TPDB_QUERY, NAMED_PERFORMERS2, owns2, uuidOf, EMPTY, GENDER, http;
+  var TPDB_QUERY, NAMED_PERFORMERS2, listOfScene, owns2, uuidOf, EMPTY, GENDER, http;
   var init_source2 = __esm({
     "src/theporndb/source.ts"() {
       "use strict";
@@ -1606,6 +1653,7 @@
         releasedUpTo: (date, operation) => ({ date, date_operation: operation })
       };
       NAMED_PERFORMERS2 = 10;
+      listOfScene = (s) => s.sceneType === "JAV" ? "jav" : s.sceneType === "Movie" ? "movies" : null;
       owns2 = (id) => sourceOfId(id) === "theporndb";
       uuidOf = (id) => id.slice(THEPORNDB_PREFIX.length).toLowerCase();
       EMPTY = { count: 0, scenes: [] };
@@ -5485,6 +5533,7 @@
     await kinds.upsert(KIND, items);
     await Promise.resolve(host.kv.put(HELD_KEY, "1")).catch(() => void 0);
     await rememberNames(host, wanted);
+    await kvIds(host.kv).rememberLists(wanted);
     await noteScenePerformers(host, items).catch(() => void 0);
     return { written: items, leftOut: scenes.length - wanted.length, creatorSites };
   }
@@ -5503,6 +5552,7 @@
       init_store2();
       init_storage();
       init_jav_movies();
+      init_source2();
       CREATOR_SITES_SETTING = "creatorSites";
       above = (studio) => [studio.parent, studio.network].filter((s) => !!s);
       PLATFORMS_KEY = "theporndb/platforms";
@@ -19579,6 +19629,8 @@ Answer with the JSON object only.` }
   var FIRST_LOOKBACK_MS = 24 * 60 * 6e4;
   var THEPORNDB_ENABLED_SETTING = `integration.${THEPORNDB_INTEGRATION_KEY}.enabled`;
   var THEPORNDB_STATUS_KEY = `integration.${THEPORNDB_INTEGRATION_KEY}.status`;
+  var STREAM_WORDS = { scenes: "Scenes", jav: "JAV titles", movies: "Movies", performers: "Performers", wanted: "Wanted histories" };
+  var changeStreams = (kept2) => [...kept2, "performers"];
   async function readThePornDBSync(host) {
     try {
       const raw = await host.kv.get(SYNC_STATE_KEY);
@@ -19636,8 +19688,8 @@ Answer with the JSON object only.` }
     }
     const [next, ...rest] = run.pending;
     if (next !== void 0) {
-      if (run.stream === "scenes") {
-        const scene = await source.scene(thePornDbId(next));
+      if (run.stream === "scenes" || run.stream === "jav" || run.stream === "movies") {
+        const scene = await thePornDBSceneIn(tpdb, run.stream, next);
         const kept3 = scene ? await keepThePornDBScenes(host, [scene], now) : { written: [] };
         return { ...run, pending: rest, refreshed: run.refreshed + kept3.written.length };
       }
@@ -19649,7 +19701,7 @@ Answer with the JSON object only.` }
     }
     if (run.more && run.stream !== "wanted") {
       const got = await tpdb.changes(run.stream, run.from, run.page);
-      const pending = run.stream === "scenes" ? await heldThePornDBScenes(host, got.ids) : [...(await thePornDBNames(host, "performer", got.ids.map(thePornDbId))).keys()].map((id) => id.slice(THEPORNDB_PREFIX.length));
+      const pending = run.stream !== "performers" ? await heldThePornDBScenes(host, got.ids) : [...(await thePornDBNames(host, "performer", got.ids.map(thePornDbId))).keys()].map((id) => id.slice(THEPORNDB_PREFIX.length));
       return { ...run, page: run.page + 1, more: got.more && got.ids.length > 0, pending };
     }
     if (run.stream === "wanted") {
@@ -19662,8 +19714,11 @@ Answer with the JSON object only.` }
       const kept3 = await keepThePornDBScenes(host, got.scenes, now);
       return { ...run, wanted: left, refreshed: run.refreshed + kept3.written.length };
     }
-    if (run.stream === "scenes") return { ...run, stream: "performers", page: 1, more: true, pending: [] };
     const kept2 = await listsKept(host);
+    const streams = changeStreams(kept2);
+    const at = streams.indexOf(run.stream);
+    const after2 = at === -1 ? "performers" : streams[at + 1];
+    if (run.stream !== "performers" && after2) return { ...run, stream: after2, page: 1, more: true, pending: [] };
     const wanted = await thePornDBOnlyKey(host) ? (await wantedHistories(host)).flatMap((of) => kept2.map((list) => ({ ...of, list }))) : [];
     return wanted.length > 0 ? { ...run, stream: "wanted", more: false, pending: [], wanted } : null;
   }
@@ -19699,7 +19754,7 @@ Answer with the JSON object only.` }
     if (next) {
       run = next;
       await writeState4(host, { ...state, run });
-      return { done: false, progress: `Syncing ThePornDB: ${run.stream === "wanted" ? `newest Scenes of wanted histories, ${n(run.wanted?.length ?? 0)} to read` : `${run.stream === "scenes" ? "Scenes" : "Performers"} changed, page ${n(Math.max(1, run.page - 1))}`}; ${count3(run.refreshed, "Scene")} kept again.`, continueInMs: REQUEST_GAP_MS };
+      return { done: false, progress: `Syncing ThePornDB: ${run.stream === "wanted" ? `newest Scenes of wanted histories, ${n(run.wanted?.length ?? 0)} to read` : `${STREAM_WORDS[run.stream]} changed, page ${n(Math.max(1, run.page - 1))}`}; ${count3(run.refreshed, "Scene")} kept again.`, continueInMs: REQUEST_GAP_MS };
     }
     const finished = { v: 1, syncedFrom: run.startedAt, lastFinished: now };
     await writeState4(host, finished);

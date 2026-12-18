@@ -69,8 +69,12 @@ What each ticket built, the seams to reuse, decisions, and anything left for lat
   schedules. No manifest permission added.
 - **Review:** the feed's code path is a new way a release finds a Scene (the Match itself is rule
   (f)'s unchanged `codeMatches`): reviewed before landing.
-- **Left for later:** the unmeasured parts in the spec's "As built (#12)" (the `/jav`, `/movies`
-  filters, `q` on a code, `/changes` and `/scenes/<uuid>` for them); the pHash lookup asks
+- **By id:** ThePornDB answers a JAV title only at `/jav/<uuid>` (measured): the keep remembers
+  each JAV title's and movie's list (`ThePornDBIds.listOf` / `rememberLists`, KV
+  `theporndb/list/<2 hex>`), so `CatalogueSource.scene` asks the right list; the sync reads
+  `/changes/jav` and `/changes/movies` while switched on (`thePornDBSceneIn`).
+- **Left for later:** `/movies` assumed to behave as the measured `/jav`; a renamed Performer's
+  JAV titles and movies are not kept again (the rename reads `/scenes`); the pHash lookup asks
   `/scenes/hash` only; the feed's progress counts a code-named release under "named after a Scene's date".
 
 ## #13 ThePornDB 09: Local files looked up on ThePornDB by pHash (2026-12-18)
