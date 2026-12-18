@@ -19,17 +19,18 @@ import type { ScenePage, StashImage, StashScene } from "../stashdb/client.ts";
 import { CHANGES_PER_PAGE, PER_PAGE, RESULT_CAP, type ThePornDB, type TpdbPerformer, type TpdbScene, type TpdbSite } from "./client.ts";
 
 /**
- * The Scene list's filters and order as the adapter asks them. Not yet measured against
- * ThePornDB itself (ADR-0008 measured paging, dates, `/changes` and hashes only): checked on a
- * throwaway Ether with a real token before a ticket relies on their order. The fake answers them
- * as written here (`testing/fake-theporndb.ts`).
+ * The Scene list's filters and order as the adapter asks them, measured against ThePornDB on
+ * 2026-12-18 (OpenAPI v3.25.19 enums `SearchOrderEnum`, `SearchSiteOperationEnum`): a value
+ * outside them is a 422. A plain `site_id` answers that site alone (a network's id: nothing);
+ * `Site/Parent/Network` adds the sites under it. A big network passes the 10,000-result cap, so
+ * its walk is split. The fake answers them the same way (`testing/fake-theporndb.ts`).
  */
 export const TPDB_QUERY = {
   /** A site's Scenes and its child sites'. */
-  site: (n: number) => ({ site_id: n, site_operation: "Site + Network" }),
+  site: (n: number) => ({ site_id: n, site_operation: "Site/Parent/Network" }),
   performer: (n: number) => ({ performer_id: n }),
   /** Oldest created first: an order an edit does not change, so a walk reads each Scene once. */
-  oldestCreated: { orderBy: "oldest_created" },
+  oldestCreated: { orderBy: "former_created" },
 } as const;
 
 /** Performers asked of ThePornDB for one name: the exact one is near the top of a name search. */

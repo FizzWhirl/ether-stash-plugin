@@ -1378,10 +1378,10 @@
       init_client2();
       TPDB_QUERY = {
         /** A site's Scenes and its child sites'. */
-        site: (n2) => ({ site_id: n2, site_operation: "Site + Network" }),
+        site: (n2) => ({ site_id: n2, site_operation: "Site/Parent/Network" }),
         performer: (n2) => ({ performer_id: n2 }),
         /** Oldest created first: an order an edit does not change, so a walk reads each Scene once. */
-        oldestCreated: { orderBy: "oldest_created" }
+        oldestCreated: { orderBy: "former_created" }
       };
       NAMED_PERFORMERS2 = 10;
       owns2 = (id) => sourceOfId(id) === "theporndb";
