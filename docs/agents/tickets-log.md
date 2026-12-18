@@ -463,4 +463,17 @@ Performer, Studio or Tag take StashDB ids only. No kind item field or manifest p
 - **Check the keys:** nothing to build. Ether's wizard shows a passing test's `detail` under the step
   (`stepDetail`, `SetupWizard.tsx`), and `sourceTest` already names each source that accepted
   ("StashDB accepted the key. ThePornDB accepted the API token. Continue to the next step.").
+## ThePornDB-only live bugs (2026-12-19)
+
+- **Built:** `etherHost` (`host.ts`, `withEtherNullsFixed`) reads `kinds.items`' `items: null`
+  (Ether's nil slice past the last item) as `[]`, as it already did `kv.list`'s; one wrapper per
+  Ether `kinds` object (`kindsFixed`), the instance memory's anchor. A test that should see Ether's
+  null sets `globalThis.ether` and calls `handle` without a host (`theporndb-sync.test.ts`).
+  With ThePornDB alone (no StashDB Scenes imported), `countThePornDBCatalogue` records Ether's
+  own count (`inEther`) each run and counts Scenes Available over every Scene from the first id
+  at each run's end; `thePornDBOnlyCounts` gives them to the Status page and Test
+  (`availableAndSynced`'s new `thePornDBAvailable`). The Scene counts (`stash/counts.ts`) are
+  untouched: Scene lists trust them, and keeps between recounts would make them wrong.
+- **Not a bug:** the MYLF Labs walk "stopped at 100": ThePornDB lists exactly 100 Scenes for
+  that site (`site_id=5070`, measured 2026-12-19); 5070 is its number, not a count.
 - **Matching:** unchanged. No kind item field, settings key or manifest permission added.

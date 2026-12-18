@@ -37,7 +37,7 @@ import { readCounts, type SceneCounts } from "../stash/counts.ts";
 import { prewarmPerDay, readPrewarmState, readQueue, utcDay, waiting } from "../playback/prewarm-queue.ts";
 import { readScanState } from "../local/scan.ts";
 import { kvUsage } from "../storage.ts";
-import { thePornDBCatalogueRows } from "../theporndb/catalogue-counts.ts";
+import { thePornDBCatalogueRows, thePornDBOnlyCounts, type ThePornDBOnlyCounts } from "../theporndb/catalogue-counts.ts";
 import { attentionFacts, attentionReasons, besideChecklist } from "./attention.ts";
 import { nothingYet, readSetup, setupProgress, workingLine } from "./setup.ts";
 import { button, relative, row, table, when, whenIso, type Row } from "./view.ts";
@@ -189,9 +189,10 @@ const counted = (counts: SceneCounts, value: number) => (counts.coverage < 1 ? `
  * Test's verdict (`test-button.ts`): null while nothing is counted, and while no sync has finished.
  * The sync is StashDB's; with none (a ThePornDB-only install), ThePornDB's (`thePornDBSynced`).
  */
-export function availableAndSynced(state: CatalogueState | null, counts: SceneCounts | null, now: number, thePornDBSynced?: number): { available: string | null; synced: string | null } {
+export function availableAndSynced(state: CatalogueState | null, counts: SceneCounts | null, now: number, thePornDBSynced?: number, thePornDBAvailable?: number): { available: string | null; synced: string | null } {
   const finishedAt = state?.lastFinished ? Date.parse(state.lastFinished) : (thePornDBSynced ?? NaN);
-  return { available: counts ? counted(counts, counts.of("availability", "yes")) : null, synced: Number.isFinite(finishedAt) ? relative(finishedAt, now) : null };
+  const available = counts ? counted(counts, counts.of("availability", "yes")) : thePornDBAvailable !== undefined ? n(thePornDBAvailable) : null;
+  return { available, synced: Number.isFinite(finishedAt) ? relative(finishedAt, now) : null };
 }
 
 /** The page: under a dozen small reads, no network. */
@@ -217,6 +218,8 @@ export async function statusPage(host: Host, now = Date.now()): Promise<StatusPa
   ]);
   // ThePornDB's figures, only while its token is saved: two reads (`catalogue-counts.ts`).
   const thePornDBRows = thePornDBKeySaved ? await thePornDBCatalogueRows(host, automatic.length, now).catch(() => []) : [];
+  // With ThePornDB alone, its sync's figures stand for StashDB's: there are no Scene counts.
+  const alone: ThePornDBOnlyCounts = !counts && thePornDBKeySaved ? await thePornDBOnlyCounts(host).catch(() => ({})) : {};
   const catalogueState = state ?? { version: 1, scenesSince: null, editsSince: null, run: null, lastError: null, lastFinished: null };
 
   const setupFacts = { keySaved, thePornDBKeySaved, record, building: buildingNow(catalogueState) };
@@ -229,7 +232,7 @@ export async function statusPage(host: Host, now = Date.now()): Promise<StatusPa
 
   // Ether's own count as the last finished sync left it (`countInEther`, `catalogue/job.ts`);
   // during the first build, before any sync has finished, the Scene counts' size.
-  const inEther = catalogueState.scenesInEther;
+  const inEther = catalogueState.scenesInEther ?? (counts ? undefined : alone.inEther);
   const catalogue = [
     row("scenes", "Scenes in Ether", inEther !== undefined ? n(inEther) : counts ? counted(counts, counts.scenes) : "None yet", inEther !== undefined || counts ? "default" : "muted"),
     // StashDB's sync, unless the install never had StashDB (a ThePornDB-only one: no build, no key to wait for).
@@ -245,9 +248,9 @@ export async function statusPage(host: Host, now = Date.now()): Promise<StatusPa
   // The Scene being prepared ahead now is on Ether's Background jobs card.
   const today = prewarm.today?.day === utcDay(now) ? prewarm.today.started : 0;
   const limit = perDay <= 0 ? "None" : today >= perDay ? `${n(perDay)} a day, reached: more Scenes are prepared ahead tomorrow` : `${n(perDay)} a day`;
-  const { available, synced } = availableAndSynced(catalogueState, counts, now, thePornDBSync?.lastFinished);
+  const { available, synced } = availableAndSynced(catalogueState, counts, now, thePornDBSync?.lastFinished, alone.available);
   const playing = [
-    row("available", "Scenes Available", available ?? "None yet", counts ? "default" : "muted"),
+    row("available", "Scenes Available", available ?? "None yet", available !== null ? "default" : "muted"),
     row("waiting", "New Scenes waiting", n(waiting(queue, prewarm).length)),
     row("today", "Prepared ahead today", n(today)),
     // Reaching it is an everyday event, so it is never a warning.
