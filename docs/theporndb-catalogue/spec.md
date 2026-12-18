@@ -121,8 +121,11 @@ Scene. A key removed leaves its Scenes in place, no longer synced.
   in `theporndb/names/…`), as does the name lookup behind a Scene list's criteria. A ThePornDB
   Scene's StashFlow picture is the adapter's screenshot route answered with Ether's `art` reply
   (the kept item's poster art through Ether's image proxy). The Scene list's filters sent to
-  ThePornDB (`site_id` + `site_operation`, `performer_id`, `orderBy=oldest_created`; `TPDB_QUERY`
-  in `theporndb/source.ts`) are not measured yet: check them on a throwaway Ether.
+  ThePornDB (`TPDB_QUERY` in `theporndb/source.ts`) were measured on 2026-12-18: `site_id` with
+  `site_operation=Site/Parent/Network` (a plain `site_id` is that site alone, a network's id
+  nothing), `performer_id`, and `orderBy=former_created` (oldest created first); a value outside
+  ThePornDB's enums is a 422. A big network passes the 10,000-result cap, so its walk is split by
+  child site or date range.
 - **Creator sites** are told apart structurally: a site whose parent or network is a clip platform,
   that is a network whose sites are named `<Network>: <creator>`. No list of platforms.
 - **JAV and movies** come from `/jav` and `/movies` into the same `scene` kind, with a field saying
