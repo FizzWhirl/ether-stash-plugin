@@ -1390,11 +1390,11 @@
     if (!f.noTags?.length && !f.noStudios?.length) return null;
     const key = given ? null : await readApiKey(host);
     const db = given ?? (key ? stashdbFor(host, key) : null);
-    if (!db) return null;
-    const missing = async (list, find) => list?.length ? (await find(list)).flatMap((x, i) => x ? [] : [list[i]]) : [];
-    let tags = await missing(f.noTags, (n2) => db.tagsNamed(n2));
-    let studios = await missing(f.noStudios, (n2) => db.studiosNamed(n2));
+    const missing = async (list, find) => !list?.length ? [] : find ? (await find(list)).flatMap((x, i) => x ? [] : [list[i]]) : [...list];
+    let tags = await missing(f.noTags, db ? (n2) => db.tagsNamed(n2) : null);
+    let studios = await missing(f.noStudios, db ? (n2) => db.studiosNamed(n2) : null);
     const token = tags.length || studios.length ? await readThePornDBKey(host) : null;
+    if (!db && !token) return null;
     if (token) {
       const tpdb = thePornDBFor(host, token);
       let asked2 = 0;
@@ -1415,7 +1415,7 @@
       tags = await surelyLacked("/tags", tags);
       studios = await surelyLacked("/sites", studios);
     }
-    const who = token ? "neither StashDB nor ThePornDB knows" : "StashDB does not know";
+    const who = !db ? "ThePornDB does not know" : token ? "neither StashDB nor ThePornDB knows" : "StashDB does not know";
     const out = [];
     if (tags.length) out.push(`Tags ${who}: ${tags.join(", ")}.`);
     if (studios.length) out.push(`Studios ${who}: ${studios.join(", ")}.`);
@@ -17315,8 +17315,9 @@ Answer with the JSON object only.` }
   init_key();
   var CATALOGUE_PERIOD_MS = 60 * 6e4;
   var catalogueTask = {
+    // The id predates the name ("Catalogue sync" until #40): schedules and last runs are kept by it.
     id: "catalogue",
-    name: "Catalogue sync",
+    name: "StashDB sync",
     periodMs: CATALOGUE_PERIOD_MS,
     wanted: async (host, now) => {
       const want = await catalogueWanted(host, now);
@@ -21472,7 +21473,7 @@ Answer with the JSON object only.` }
         return later;
       }
       const why = thePornDBKeyRejected(caught) ? THEPORNDB_KEY_REJECTED : caught instanceof Error ? caught.message : String(caught);
-      await writeState4(host, { ...state, run, lastError: why });
+      await writeState4(host, { ...state, run, lastError: why, failedAt: now });
       await publishCard(host, "error", state.lastFinished);
       return { done: true, failed: true, progress: `Syncing ThePornDB stopped: ${why}.` };
     }
@@ -23778,9 +23779,11 @@ ${phrase}`);
   init_setup();
   init_key2();
   init_key_removed();
+  init_refusals();
   var attentionFacts = (read8) => ({
     keys: sourceKeys(read8),
     lastError: read8.state?.lastError ?? null,
+    thePornDBLastError: read8.thePornDBSync?.lastError ? { message: read8.thePornDBSync.lastError, ...read8.thePornDBSync.failedAt !== void 0 ? { at: read8.thePornDBSync.failedAt } : {} } : null,
     usage: read8.usage,
     held: read8.scan.held,
     overdue: overdueTasks(read8.work, read8.now),
@@ -23800,6 +23803,11 @@ ${phrase}`);
       const why = lastError.message.replace(/\.+$/, "");
       reasons.push({ key: "sync-failed", label: "StashDB sync failed", text: `The last StashDB sync failed (${lastError.at}): ${why}. It is tried again within the hour.`, tone: "negative" });
     }
+    const tpdbError = facts.thePornDBLastError;
+    if (keys.thePornDB === "ok" && tpdbError && tpdbError.message !== THEPORNDB_KEY_REJECTED) {
+      const when2 = tpdbError.at !== void 0 ? ` (${new Date(tpdbError.at).toISOString()})` : "";
+      reasons.push({ key: "theporndb-sync-failed", label: "ThePornDB sync failed", text: `The last ThePornDB sync failed${when2}: ${tpdbError.message.replace(/\.+$/, "")}. It is tried again within the hour.`, tone: "negative" });
+    }
     if (usage && fullness(usage) >= NEAR_FULL) {
       reasons.push({ key: "storage-full", label: "Storage", text: `Storage is ${Math.round(fullness(usage) * 100)}% full; old Releases are being dropped. ${describeUsage(usage)}`, tone: "warning" });
     }
@@ -23816,8 +23824,15 @@ ${phrase}`);
   var besideChecklist = (reasons, finished) => finished ? reasons : reasons.filter((r) => !ownChecklist(r));
   async function readAttentionFacts(host, now = Date.now()) {
     const [keySaved, thePornDBKeySaved] = await Promise.all([readApiKey(host).then((k) => k !== null), readThePornDBKey(host).then((k) => k !== null)]);
-    const [state, usage, scan, record, work] = await Promise.all([keySaved || thePornDBKeySaved ? readState(host) : null, kvUsage(host.kv), readScanState(host), readSetup(host.kv), readWorkFacts(host)]);
-    return attentionFacts({ keySaved, thePornDBKeySaved, record, state, usage, scan, work, now });
+    const [state, thePornDBSync, usage, scan, record, work] = await Promise.all([
+      keySaved || thePornDBKeySaved ? readState(host) : null,
+      thePornDBKeySaved ? readThePornDBSync(host) : null,
+      kvUsage(host.kv),
+      readScanState(host),
+      readSetup(host.kv),
+      readWorkFacts(host)
+    ]);
+    return attentionFacts({ keySaved, thePornDBKeySaved, record, state, thePornDBSync, usage, scan, work, now });
   }
 
   // src/status/page.ts
@@ -23922,7 +23937,7 @@ ${phrase}`);
     const setup = progress.steps.map(
       (s) => row(s.key, `${s.number}. ${s.title}`, s.done ? "Done" : s === progress.next ? s.instruction : s.waiting, s.done ? "positive" : s === progress.next ? "default" : "muted")
     );
-    const attention = besideChecklist(attentionReasons(attentionFacts({ keySaved, thePornDBKeySaved, record, state: catalogueState, usage, scan, work, now })), progress.finished).map((r) => row(r.key, r.label, r.text, r.tone));
+    const attention = besideChecklist(attentionReasons(attentionFacts({ keySaved, thePornDBKeySaved, record, state: catalogueState, thePornDBSync, usage, scan, work, now })), progress.finished).map((r) => row(r.key, r.label, r.text, r.tone));
     const inEther = catalogueState.scenesInEther;
     const catalogue = [
       row("scenes", "Scenes in Ether", inEther !== void 0 ? n(inEther) : counts2 ? counted2(counts2, counts2.scenes) : "None yet", inEther !== void 0 || counts2 ? "default" : "muted"),
@@ -24687,7 +24702,7 @@ ${phrase}`);
     ]);
     const saved = { keySaved: key !== null, thePornDBKeySaved: tpdb !== null };
     const progress = setupProgress({ ...saved, record, building: state ? buildingNow(state) : null });
-    const facts = attentionFacts({ ...saved, record, state, usage, scan, work, now });
+    const facts = attentionFacts({ ...saved, record, state, thePornDBSync, usage, scan, work, now });
     const reasons = besideChecklist(attentionReasons(facts), progress.finished);
     const problem = reasons[0];
     const tpdbNote = tpdb && facts.keys.thePornDB !== "rejected" ? tpdb : null;

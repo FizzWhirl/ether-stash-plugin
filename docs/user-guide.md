@@ -346,7 +346,8 @@ problem and how to fix it; or, when nothing is wrong, the next step; or, when yo
 "Working" with the number of Scenes Available and the last sync. It adds, only when true, how many
 of the Hint providers that are switched on did not answer, storage when it is nearly full, and any
 Tag or Studio you left out that StashDB no longer knows (with a ThePornDB token too, that neither
-knows; checked with a StashDB key only).
+knows; with ThePornDB alone, that ThePornDB does not know). It asks ThePornDB about 4 names at most,
+and leaves out a name ThePornDB did not answer about.
 
 ### Settings
 
@@ -384,7 +385,7 @@ before downloads all of StashDB once for that rewrite, to find the Scenes to rem
   (whichever has a key) and pick each as a chip; each choice says which of them has it, and a name
   both have is one choice that leaves out both. While ThePornDB asks the add-on to wait, the
   ThePornDB names already in the Catalogue are offered instead (Virtual Reality is about 4% of Scenes, JAV about 2%). A parent Studio takes its
-  sub-studios with it. **Test** names any StashDB no longer has.
+  sub-studios with it. **Test** names any your sources no longer have.
 - **Shortest length (minutes)**: when the Scene's source knows its length.
 - **Youngest age** and **Oldest age**: a Scene is left out if a Performer of a Required gender
   (any Performer, when none is Required) was younger or older on its date; Performers without a
@@ -910,7 +911,9 @@ In StashFlow, and in Kodi where it offers the same screen:
 Ether checks the add-on often. It asks for attention, with a reason, when:
 
 - neither a StashDB API key nor a ThePornDB API token is saved;
-- StashDB rejected the key or ThePornDB the token, or the last StashDB sync failed;
+- StashDB rejected the key or ThePornDB the token, or the last StashDB or ThePornDB sync failed
+  (a removed ThePornDB token is no failure: the Catalogue's ThePornDB row says its Scenes are no
+  longer synced);
 - StashDB's key was removed from an install with both (see Connect a Catalogue source);
 - the add-on's storage is 90% full;
 - a scan of your own folders is held back until you confirm it;
@@ -921,7 +924,7 @@ The add-on has three pages in Ether. They show only what Ether's own pages don't
 shows the add-on's health, calls, stored Scene count, running jobs and permissions.
 
 Ether's **Background jobs** names each of the add-on's two jobs. **Background work** runs the
-Catalogue sync (StashDB's), New releases, Recheck, the Performers update, the Folder scan,
+StashDB sync, New releases, Recheck, the Performers update, the Folder scan,
 Prepared ahead, Favourites' Packs and Learned words, and with a ThePornDB token ThePornDB sync,
 What Viewers look up on ThePornDB, Whole histories from ThePornDB, New Scenes from ThePornDB and
 ThePornDB Scenes into StashDB, one step at a time, and its line says which

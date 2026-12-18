@@ -1,7 +1,8 @@
 // What needs the Owner: the one list behind the Status page's Needs attention panel and the health
 // route (`/ether/health`), so the two cannot disagree. It holds only what the Owner can fix: no
 // key for either Catalogue source, a key its source rejected (named), StashDB's key removed from an
-// install whose Catalogue holds StashDB's Scenes while ThePornDB's token stays, a StashDB sync that failed, storage nearly full, a scan of their
+// install whose Catalogue holds StashDB's Scenes while ThePornDB's token stays, a StashDB or
+// ThePornDB sync that failed (with its key saved and not rejected), storage nearly full, a scan of their
 // folders held back, a Background work task wanted for more than twice its period without a
 // step. A number the Owner cannot act on (estimated Scene counts, a daily limit reached) is a row
 // on a page, never a reason.
@@ -15,9 +16,9 @@
 // turn it into the facts here (`attentionFacts`), so a new fact is added in one place.
 //
 // Ether calls health often with a 5 s limit (`kit/check.go`), and gives a view 2 s, so the facts
-// are small reads and no network: two secrets, the set-up record, the catalogue job's state, the
-// scan's state, Background work's state and `kv.usage()`. A sync's trouble comes from the catalogue job's last error, which
-// a successful step clears.
+// are small reads and no network: two secrets, the set-up record, the catalogue job's state,
+// ThePornDB's sync state (with its token saved), the scan's state, Background work's state and
+// `kv.usage()`. A sync's trouble comes from its last error, which its next finished run clears.
 
 import { KEY_PLACE } from "../catalogue/integration.ts";
 import { readState, type CatalogueState } from "../catalogue/job.ts";
@@ -29,6 +30,8 @@ import { describeUsage, fullness, kvUsage, NEAR_FULL } from "../storage.ts";
 import { readSetup, sourceKeys, type SetupRecord, type SourceKeys } from "./setup.ts";
 import { readThePornDBKey, THEPORNDB_KEY_PLACE } from "../theporndb/key.ts";
 import { KEY_REMOVED_TEXT } from "../theporndb/key-removed.ts";
+import { THEPORNDB_KEY_REJECTED } from "../theporndb/refusals.ts";
+import { readThePornDBSync, type SyncState } from "../theporndb/sync.ts";
 import { readWorkFacts, type WorkState } from "../work/job.ts";
 import { overdueTasks, type Overdue } from "../work/status.ts";
 
@@ -36,6 +39,8 @@ export interface AttentionFacts {
   /** Each Catalogue source's key: missing, rejected or ok. */
   keys: SourceKeys;
   lastError: CatalogueState["lastError"];
+  /** Why ThePornDB's last sync stopped, and when (ms; absent in an older state); null when it did not. */
+  thePornDBLastError: { message: string; at?: number } | null;
   usage: KvUsage | null;
   held: HeldLoss | undefined;
   /** Background work's tasks wanted more than twice their period without a step. */
@@ -50,6 +55,8 @@ export interface AttentionRead {
   thePornDBKeySaved: boolean;
   record: SetupRecord;
   state: Pick<CatalogueState, "lastError" | "scenesSince" | "run"> | null;
+  /** ThePornDB's sync state; may be left unread (null) when no token is saved. */
+  thePornDBSync: Pick<SyncState, "lastError" | "failedAt"> | null;
   usage: KvUsage | null;
   scan: Pick<ScanState, "held">;
   work: WorkState;
@@ -60,6 +67,7 @@ export interface AttentionRead {
 export const attentionFacts = (read: AttentionRead): AttentionFacts => ({
   keys: sourceKeys(read),
   lastError: read.state?.lastError ?? null,
+  thePornDBLastError: read.thePornDBSync?.lastError ? { message: read.thePornDBSync.lastError, ...(read.thePornDBSync.failedAt !== undefined ? { at: read.thePornDBSync.failedAt } : {}) } : null,
   usage: read.usage,
   held: read.scan.held,
   overdue: overdueTasks(read.work, read.now),
@@ -67,7 +75,7 @@ export const attentionFacts = (read: AttentionRead): AttentionFacts => ({
 });
 
 export interface AttentionReason {
-  key: "key-missing" | "key-rejected" | "theporndb-key-rejected" | "stashdb-key-removed" | "sync-failed" | "storage-full" | "scan-held" | `work-overdue-${string}`;
+  key: "key-missing" | "key-rejected" | "theporndb-key-rejected" | "stashdb-key-removed" | "sync-failed" | "theporndb-sync-failed" | "storage-full" | "scan-held" | `work-overdue-${string}`;
   /** What it is about, in a few words. */
   label: string;
   /** What is wrong and what to do, as sentences. */
@@ -89,6 +97,12 @@ export function attentionReasons(facts: AttentionFacts): AttentionReason[] {
   if (keys.stashdb === "ok" && lastError) {
     const why = lastError.message.replace(/\.+$/, "");
     reasons.push({ key: "sync-failed", label: "StashDB sync failed", text: `The last StashDB sync failed (${lastError.at}): ${why}. It is tried again within the hour.`, tone: "negative" });
+  }
+  // A rejected token says so in its own reason; a removed one is no failure (the Catalogue panel's ThePornDB row says it).
+  const tpdbError = facts.thePornDBLastError;
+  if (keys.thePornDB === "ok" && tpdbError && tpdbError.message !== THEPORNDB_KEY_REJECTED) {
+    const when = tpdbError.at !== undefined ? ` (${new Date(tpdbError.at).toISOString()})` : "";
+    reasons.push({ key: "theporndb-sync-failed", label: "ThePornDB sync failed", text: `The last ThePornDB sync failed${when}: ${tpdbError.message.replace(/\.+$/, "")}. It is tried again within the hour.`, tone: "negative" });
   }
   if (usage && fullness(usage) >= NEAR_FULL) {
     reasons.push({ key: "storage-full", label: "Storage", text: `Storage is ${Math.round(fullness(usage) * 100)}% full; old Releases are being dropped. ${describeUsage(usage)}`, tone: "warning" });
@@ -115,6 +129,13 @@ export const besideChecklist = (reasons: AttentionReason[], finished: boolean) =
 /** The facts, read for the health route. The catalogue job's state is not read without either key. */
 export async function readAttentionFacts(host: Host, now = Date.now()): Promise<AttentionFacts> {
   const [keySaved, thePornDBKeySaved] = await Promise.all([readApiKey(host).then((k) => k !== null), readThePornDBKey(host).then((k) => k !== null)]);
-  const [state, usage, scan, record, work] = await Promise.all([keySaved || thePornDBKeySaved ? readState(host) : null, kvUsage(host.kv), readScanState(host), readSetup(host.kv), readWorkFacts(host)]);
-  return attentionFacts({ keySaved, thePornDBKeySaved, record, state, usage, scan, work, now });
+  const [state, thePornDBSync, usage, scan, record, work] = await Promise.all([
+    keySaved || thePornDBKeySaved ? readState(host) : null,
+    thePornDBKeySaved ? readThePornDBSync(host) : null,
+    kvUsage(host.kv),
+    readScanState(host),
+    readSetup(host.kv),
+    readWorkFacts(host),
+  ]);
+  return attentionFacts({ keySaved, thePornDBKeySaved, record, state, thePornDBSync, usage, scan, work, now });
 }

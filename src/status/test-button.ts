@@ -8,15 +8,16 @@
 // - **The keys.** StashDB is asked, and its answer is recorded for step 1 (`noteKeyAnswer`); so is
 //   ThePornDB's, when a token is saved. No key for either source, a rejected one (named) or no
 //   answer from StashDB is the whole message: nothing else can be checked.
-// - **Left-out Tag and Studio names** StashDB does not know (with a ThePornDB token too, that
-//   neither knows; `scopeNamesNote`) are named and fail Test, since an unknown name leaves nothing out.
+// - **Left-out Tag and Studio names** the install's sources do not know (StashDB's, ThePornDB's,
+//   or with both keys those neither knows; `scopeNamesNote`) are named and fail Test, since an
+//   unknown name leaves nothing out.
 // - **The ThePornDB token**, when one is saved: accepted or not is said either way, and a token
 //   ThePornDB rejects or could not check fails Test.
 // - **The Hint providers** that are on. One that is down is counted in a few words and does not
 //   fail Test: Play and the jobs carry on without it.
 //
 // Test is not ok when the key does not work, a left-out name is unknown, or the problem is one
-// the Status page shows as an error (the last sync failed). A warning there (storage nearly full,
+// the Status page shows as an error (StashDB's or ThePornDB's last sync failed). A warning there (storage nearly full,
 // a scan held back) is said and leaves Test ok; storage nearly full is added to any other verdict
 // too. All being well, storage, waiting Scenes, retries and learned words are not mentioned: they
 // are rows on the Status and Diagnostics pages.
@@ -100,7 +101,7 @@ export async function testVerdict(host: Host, now = Date.now()): Promise<TestAns
   ]);
   const saved = { keySaved: key !== null, thePornDBKeySaved: tpdb !== null };
   const progress = setupProgress({ ...saved, record, building: state ? buildingNow(state) : null });
-  const facts = attentionFacts({ ...saved, record, state, usage, scan, work, now });
+  const facts = attentionFacts({ ...saved, record, state, thePornDBSync, usage, scan, work, now });
   const reasons = besideChecklist(attentionReasons(facts), progress.finished);
   const problem = reasons[0];
   // ThePornDB's sentence, unless step 1 or a reason says its rejection already.

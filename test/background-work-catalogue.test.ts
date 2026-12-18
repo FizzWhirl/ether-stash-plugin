@@ -104,14 +104,14 @@ describe("the catalogue inside Background work", () => {
     const w = await world({ built: 70 });
     assert.deepEqual(backgroundJob(await post(w, WORK_SCHEDULE)), { path: WORK_JOB, title: "Background work" });
     await runJob(w);
-    assert.match(w.lines[0]!.line, /^Catalogue sync: /, "the sync before upkeep");
+    assert.match(w.lines[0]!.line, /^StashDB sync: /, "the sync before upkeep");
     assert.deepEqual(catalogueLines(w).map((l) => l.line), ["info: Catalogue: Synced StashDB: 3 Scenes updated, 0 removed"]);
   }));
 
   it("syncs only when an hour has nearly passed, a run is unfinished, or the catalogue must be rewritten", withClock(async () => {
     const stepped = async (w: World) => {
       await runJob(w);
-      return stepsOf(w, "Catalogue sync").length > 0;
+      return stepsOf(w, "StashDB sync").length > 0;
     };
     assert.equal(await stepped(await world({ built: 10 })), false, "synced 10 minutes ago");
     assert.equal(await stepped(await world({ built: 70 })), true, "an hour on");
@@ -125,8 +125,8 @@ describe("the catalogue inside Background work", () => {
   it("lets upkeep go before a rewrite of every Scene", withClock(async () => {
     const w = await world({ built: 10, extra: { itemShape: ITEM_SHAPE - 1 } });
     await runJob(w);
-    assert.doesNotMatch(w.lines[0]!.line, /^Catalogue sync: /, "upkeep first");
-    assert.ok(stepsOf(w, "Catalogue sync").length > 0, "the rewrite after it");
+    assert.doesNotMatch(w.lines[0]!.line, /^StashDB sync: /, "upkeep first");
+    assert.ok(stepsOf(w, "StashDB sync").length > 0, "the rewrite after it");
   }));
 
   it("gives a due sync the next step within one slice", withClock(async () => {
@@ -136,7 +136,7 @@ describe("the catalogue inside Background work", () => {
     for (const [i, id] of performers.entries()) w.db.scenes.push({ ...FakeStashDB.scene(100 + i, T0 - 30 * HOUR), performers: [{ as: null, performer: { id, name: `Star Number${i}`, disambiguation: null, gender: "FEMALE", deleted: false, merged_into_id: null, aliases: [] } }] } as StashScene);
     await runJob(w, T0 + 15 * MIN);
     assert.ok(w.lines.some((l) => l.at < T0 + 5 * MIN && l.line.startsWith("Performers update: ")), "the Performers update in hand before the sync fell due");
-    const sync = stepsOf(w, "Catalogue sync")[0];
+    const sync = stepsOf(w, "StashDB sync")[0];
     assert.ok(sync, "the sync stepped");
     assert.ok(sync.at <= T0 + 5 * MIN + SLICE_MS + WANTS_READ_EVERY_MS, `the sync stepped at ${(sync.at - T0) / MIN} min, within a slice and the wants' minute of 5`);
   }));
@@ -155,11 +155,11 @@ describe("the catalogue button", () => {
     const w = await world();
     const pressed = await post(w, "/ether/action/catalogue");
     assert.equal(backgroundJob(pressed), null, "no job runs a build through playback");
-    assert.deepEqual(pressed.toast, { text: "Catalogue sync starts within a few minutes", kind: "info" });
+    assert.deepEqual(pressed.toast, { text: "StashDB sync starts within a few minutes", kind: "info" });
     assert.equal((await post(w, WORK_SCHEDULE)).job, WORK_JOB);
     await runJob(w);
-    assert.match(w.lines[0]!.line, /^Catalogue sync: /, "the first build before upkeep: nothing else works without it");
-    assert.match(stepsOf(w, "Catalogue sync")[0]!.line, /^Catalogue sync: Imported 3 Scenes from StashDB/);
+    assert.match(w.lines[0]!.line, /^StashDB sync: /, "the first build before upkeep: nothing else works without it");
+    assert.match(stepsOf(w, "StashDB sync")[0]!.line, /^StashDB sync: Imported 3 Scenes from StashDB/);
     assert.deepEqual(catalogueLines(w).map((l) => l.line), ["info: Catalogue: Imported 3 Scenes from StashDB"]);
   }));
 
@@ -172,7 +172,7 @@ describe("the catalogue button", () => {
     await runJob(w, T0 + 6 * HOUR);
     const imported = catalogueLines(w).find((l) => /Imported 400 Scenes/.test(l.line));
     assert.ok(imported, "the first build finished");
-    const before = w.lines.filter((l) => l.at < imported.at && !l.line.startsWith("Catalogue sync: "));
+    const before = w.lines.filter((l) => l.at < imported.at && !l.line.startsWith("StashDB sync: "));
     assert.deepEqual(before.map((l) => l.line.split(":")[0]), [], "nothing else stepped before the first build finished");
   }));
 
@@ -181,11 +181,11 @@ describe("the catalogue button", () => {
     await runJob(w);
     assert.equal(catalogueLines(w).length, 0, "not due");
     at(T0 + 2 * MIN);
-    assert.deepEqual((await post(w, "/ether/action/catalogue")).toast, { text: "Catalogue sync runs next", kind: "info" });
+    assert.deepEqual((await post(w, "/ether/action/catalogue")).toast, { text: "StashDB sync runs next", kind: "info" });
     assert.equal((await post(w, WORK_SCHEDULE)).job, WORK_JOB);
     w.lines.length = 0;
     await runJob(w);
-    assert.match(w.lines[0]!.line, /^Catalogue sync: /, "the Owner's sync first");
+    assert.match(w.lines[0]!.line, /^StashDB sync: /, "the Owner's sync first");
     assert.equal(catalogueLines(w).length, 1);
     at(T0 + 10 * MIN);
     assert.deepEqual(await post(w, WORK_SCHEDULE), {}, "asked once, synced once");
@@ -200,7 +200,7 @@ describe("the catalogue button", () => {
     await runJob(w);
     assert.match(catalogueLines(w)[0]!.line, /^info: Catalogue: Stopped: /, "the sync stopped, its run kept");
     (w.h as unknown as { http: unknown }).http = http;
-    assert.deepEqual((await post(w, "/ether/action/catalogue")).toast, { text: "Catalogue sync runs next", kind: "info" });
+    assert.deepEqual((await post(w, "/ether/action/catalogue")).toast, { text: "StashDB sync runs next", kind: "info" });
     await runJob(w, Infinity, RUN_NOW_JOB);
     assert.match(catalogueLines(w)[1]!.line, /^info: Catalogue: Synced StashDB/, "the kept run finished");
     assert.equal(w.h.kv.get("catalogue/sync-asked"), null, "the sync asked for is done");
@@ -216,10 +216,10 @@ describe("the catalogue button", () => {
       throw new Error("socket closed");
     });
     const first = await post(w, WORK_JOB);
-    assert.match(String(first.progress), /^Catalogue sync: StashDB unreachable/);
+    assert.match(String(first.progress), /^StashDB sync: StashDB unreachable/);
     assert.equal(first.done, false);
     const pressed = await post(w, "/ether/action/catalogue");
-    assert.deepEqual(pressed.toast, { text: "Catalogue sync is running", kind: "info" });
+    assert.deepEqual(pressed.toast, { text: "StashDB sync is running", kind: "info" });
     assert.equal(pressed.job, RUN_NOW_JOB, "the Run now job carries the run on");
   }));
 
@@ -238,16 +238,26 @@ describe("Run now on the catalogue", () => {
     await runJob(w);
     at(T0 + 2 * MIN);
     const pressed = await post(w, "/ether/action/run-task", { params: { task: "catalogue" } });
-    assert.deepEqual(pressed.toast, { text: "Catalogue sync runs next", kind: "info" });
+    assert.deepEqual(pressed.toast, { text: "StashDB sync runs next", kind: "info" });
     w.lines.length = 0;
     await runJob(w);
-    assert.match(w.lines[0]!.line, /^Catalogue sync: /);
+    assert.match(w.lines[0]!.line, /^StashDB sync: /);
+  }));
+
+  // #40: renamed from "Catalogue sync"; its id stays, so the last run kept before the rename carries over.
+  it("is named StashDB sync on the Status page, under the id its history was kept by", withClock(async () => {
+    const w = await world({ built: 10 });
+    const before: WorkState = { v: 1, tasks: { catalogue: { lastRanAt: T0 - 20 * MIN } } };
+    await w.h.kv.put(WORK_STATE_KEY, JSON.stringify(before));
+    const row = ((await handle({ method: "GET", path: STATUS_PAGE }, w.h)).body as unknown as StatusPage).data.work.find((r) => r.key === "catalogue");
+    assert.equal(row?.label, "StashDB sync");
+    assert.equal(row?.value, "Last run 20 minutes ago");
   }));
 
   it("has nothing to do before the first build is asked for", withClock(async () => {
     const w = await world();
     const pressed = await post(w, "/ether/action/run-task", { params: { task: "catalogue" } });
-    assert.deepEqual(pressed.toast, { text: "Catalogue sync: nothing to do", kind: "info" });
+    assert.deepEqual(pressed.toast, { text: "StashDB sync: nothing to do", kind: "info" });
     assert.equal(pressed.job, undefined);
   }));
 });
@@ -272,7 +282,7 @@ describe("Needs attention while the first build runs", () => {
   it("names no task overdue for waiting behind it, and names one again once it is done", () => {
     const now = T0 + 5 * HOUR;
     const waiting = { level: 2 as const, wantedSince: T0, underWay: true as const, steppedAt: T0 };
-    const state = (catalogue: Record<string, unknown>) => ({ v: 1 as const, tasks: { catalogue, feed: { ...waiting }, performers: { ...waiting } } }) as unknown as WorkState;
+    const state = (catalogue: Record<string, unknown>) => ({ v: 1 as const, tasks: { catalogue, feed: { ...waiting }, performers: { ...waiting } } }) ;
     assert.deepEqual(overdueTasks(state({ level: 1, wantedSince: T0, underWay: true, steppedAt: now - MIN }), now), [], "the first build in hand");
     assert.deepEqual(overdueTasks(state({ lastRanAt: now - MIN }), now).map((o) => o.id), ["feed", "performers"], "built: waiting hours is overdue again");
   });
