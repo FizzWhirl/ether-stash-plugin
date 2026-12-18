@@ -80,10 +80,17 @@ Ether it needs when that changes.
   ThePornDB Scene leaves every list for good, and its old id reaches the StashDB Scene. Anything
   less sure is left as it is, and so is a ThePornDB Scene whose StashDB Scene What to import leaves out.
 - **StashDB's key removed from an install with both:** ThePornDB then adds only what Viewers look
-  up, and not a Scene a StashDB Scene in the Catalogue already is (the Studio paired before, the
-  same day, a Performer in common); Favourites' histories, automatic Studios, Studios to always
+  up, and of that only the Scenes of Studios StashDB was found, while the key was there, not to
+  hold; Favourites' histories, automatic Studios, Studios to always
   import and Days of new ThePornDB Scenes wait. Needs attention says "StashDB's key was removed:
   ThePornDB adds only what Viewers look up until it is back". Saving the key again resumes them.
+- **ThePornDB on the Status page:** with a ThePornDB token, the Catalogue panel counts the ThePornDB
+  Studios imported automatically, for a Favourite and always, ThePornDB's Scenes (counted about
+  once a day by its sync), and says when ThePornDB has asked the add-on to wait, and until when.
+- **On a StashDB-only install too:** **Leave out these Tags** and **Leave out these Studios**
+  choices now say their source first ("StashDB · Part of Big Network"); StashDB's card on Ether's Integrations page reads "the
+  Catalogue's record when ThePornDB is used too" and asks for an invited account's key; the
+  folder scan's progress line, while Local Scenes are looked up again, no longer names StashDB.
 - **A search ThePornDB will not answer** (an error other than its pace) now fails alone, noted in
   the add-on's log, and the searches after it go on; before, it held up every other one.
 - **Both keys: one Performer when surely the same person.** A ThePornDB Performer is shown as the
