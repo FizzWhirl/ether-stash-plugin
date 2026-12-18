@@ -237,6 +237,7 @@ async function thePornDBWanted(host: Host, now: number) {
 export const thePornDBTask: Task = {
   id: "theporndb-on-demand",
   name: "What Viewers look up on ThePornDB",
+  sources: ["theporndb"],
   periodMs: 15 * 60_000,
   wanted: thePornDBWanted,
   step: (host, now) => thePornDBStep(host, now).catch(stopped("Fetching from ThePornDB")),

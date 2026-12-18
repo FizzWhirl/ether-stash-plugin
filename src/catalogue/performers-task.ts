@@ -8,6 +8,7 @@ import { performersDueAt, performersStep, performersWanted, runPerformersNow, SY
 export const performersTask: Task = {
   id: "performers",
   name: "Performers update",
+  sources: ["stashdb"],
   periodMs: SYNC_EVERY_MS,
   wanted: wantedAs(UPKEEP, performersWanted),
   nextDueAt: performersDueAt,

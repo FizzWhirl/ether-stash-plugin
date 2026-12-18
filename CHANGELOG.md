@@ -7,6 +7,12 @@ Ether it needs when that changes.
 
 ## [Unreleased]
 
+- **Background work lists only what can run:** a StashDB-only install no longer lists ThePornDB's
+  tasks as "Not run yet", nor a ThePornDB-only one StashDB's sync and Performers update. A task
+  that has run keeps its row.
+- **A finished set-up with nothing built** no longer says "Working: Scenes are being counted": the
+  Status page (and Test) say nothing is built yet and what to do, and the Catalogue panel carries
+  Build the Catalogue.
 - **A StashDB sync no longer stops on a big page:** when more than 1,000 of a page's Scenes were to
   leave the Catalogue (a tighter filter, or a sync after a long pause with an import year set), the
   sync failed every hour ("kind delete batch larger than 1000 items"). Removals now go in batches.

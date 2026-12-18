@@ -1009,7 +1009,22 @@
     const next = record.finished !== void 0 ? null : open.find((s) => !waitsOnLater(s)) ?? open[0] ?? null;
     return { steps: steps2, next, finished: next === null, canBuild: facts.keySaved && keys.stashdb === "ok" && record.buildFinished === void 0 };
   }
-  function workingLine(available, synced, attention = false) {
+  function nothingYet(facts) {
+    if (facts.building) return { fact: `Building the Catalogue: ${facts.building} so far, not synced yet.`, next: HOURS };
+    if (!facts.keySaved && facts.thePornDBKeySaved) {
+      return facts.record.studioImported !== void 0 ? { fact: "Studios are being imported from ThePornDB, not synced yet.", next: "" } : {
+        fact: "Nothing is imported from ThePornDB yet.",
+        next: "A Studio's whole history is imported once your sources have found Releases of 3 of its Scenes within 30 days, when a Viewer makes it a Favourite, or when you add it to ThePornDB Studios to always import, in the What to import tab of settings."
+      };
+    }
+    if (!facts.keySaved) return { fact: "Nothing is built yet.", next: sourceInstruction(sourceKeys(facts)) };
+    return {
+      fact: "Nothing is built yet.",
+      next: facts.record.buildFinished !== void 0 ? "Press Sync now on the Status page to build it again." : "Press Build the Catalogue on the Status page: a full build takes hours and carries on while the page is closed."
+    };
+  }
+  function workingLine(available, synced, attention = false, empty2) {
+    if (available === null && synced === null && empty2) return attention ? `${empty2.fact} See Needs attention.` : `${empty2.fact} ${empty2.next}`.trim();
     const facts = `${available === null ? "Scenes are being counted" : `${available} Scenes Available`}, ${synced === null ? "not synced yet" : `synced ${synced}`}.`;
     return attention ? `${facts} See Needs attention.` : `Working: ${facts}`;
   }
@@ -1018,7 +1033,7 @@
     if (next?.key === "stashdb") return next.instruction;
     if (facts.problem) return facts.problem;
     if (next) return `Next is ${next.title}. The Status page says how.`;
-    return workingLine(facts.available, facts.synced);
+    return workingLine(facts.available, facts.synced, false, facts.empty);
   }
   var SETUP_KEY, APP_SERVED, LATER_EVENTS, recorded, keyState, sourceKeys, sourceConnected, HOURS, FIRST_STUDIO;
   var init_setup = __esm({
@@ -8894,8 +8909,8 @@
         state.waitUntil = room.freeAt;
         return { done: false, waitMs: Math.max(0, room.freeAt - now) };
       }
-      const nothingYet = !state.releases.some(knownToPlay);
-      const first = afterRound && nothingYet ? 1 : USENET_CHECKS_PER_CALL;
+      const nothingYet2 = !state.releases.some(knownToPlay);
+      const first = afterRound && nothingYet2 ? 1 : USENET_CHECKS_PER_CALL;
       const batch = pending.slice(0, Math.min(first, room.free));
       await ledger.record(now, batch.length);
       state.rounds++;
@@ -10564,6 +10579,7 @@ Answer with the JSON object only.` }
       thePornDBHistoryTask = {
         id: "theporndb-history",
         name: "Whole histories from ThePornDB",
+        sources: ["theporndb"],
         periodMs: QUEUE_PERIOD_MS,
         wanted: async (host) => await historyWanted(host) ? QUEUE : null,
         step: (host, now) => historyStep(host, now).catch(stopped("Walking histories on ThePornDB")),
@@ -17341,6 +17357,7 @@ Answer with the JSON object only.` }
     // Schedules and last runs are kept by the id, so it stays as the name changes.
     id: "catalogue",
     name: "StashDB sync",
+    sources: ["stashdb"],
     periodMs: CATALOGUE_PERIOD_MS,
     wanted: async (host, now) => {
       const want = await catalogueWanted(host, now);
@@ -17370,6 +17387,7 @@ Answer with the JSON object only.` }
   var performersTask = {
     id: "performers",
     name: "Performers update",
+    sources: ["stashdb"],
     periodMs: SYNC_EVERY_MS,
     wanted: wantedAs(UPKEEP, performersWanted),
     nextDueAt: performersDueAt,
@@ -18289,6 +18307,7 @@ Answer with the JSON object only.` }
   var thePornDBMergeTask = {
     id: "theporndb-merge",
     name: "ThePornDB Scenes into StashDB",
+    sources: ["stashdb", "theporndb"],
     periodMs: DAY_MS3,
     wanted,
     nextDueAt: async (host) => expiryAt(await readLog(host.kv)),
@@ -21044,6 +21063,7 @@ Answer with the JSON object only.` }
   var thePornDBTask = {
     id: "theporndb-on-demand",
     name: "What Viewers look up on ThePornDB",
+    sources: ["theporndb"],
     periodMs: 15 * 6e4,
     wanted: thePornDBWanted,
     step: (host, now) => thePornDBStep(host, now).catch(stopped("Fetching from ThePornDB")),
@@ -21324,6 +21344,7 @@ Answer with the JSON object only.` }
   var thePornDBWideningTask = {
     id: "theporndb-new-releases",
     name: "New Scenes from ThePornDB",
+    sources: ["theporndb"],
     periodMs: QUEUE_PERIOD_MS,
     wanted: async (host, now) => {
       await followAlwaysImport(host, now).catch(() => void 0);
@@ -21589,6 +21610,7 @@ Answer with the JSON object only.` }
   var thePornDBSyncTask = {
     id: "theporndb-sync",
     name: "ThePornDB sync",
+    sources: ["theporndb"],
     periodMs: THEPORNDB_SYNC_PERIOD_MS,
     wanted: thePornDBSyncWanted,
     nextDueAt: async (host) => {
@@ -22054,9 +22076,10 @@ ${phrase}`);
       return waited2 > OVERDUE_AFTER_PERIODS * periodOf(t, rec) ? [{ id: t.id, name: t.name, waited: span(waited2) }] : [];
     });
   }
-  function workRows(s, now, tasks = TASKS) {
+  function workRows(s, now, saved, tasks = TASKS) {
     const late = new Set(overdueTasks(s, now, tasks).map((o) => o.id));
-    return tasks.map((t) => {
+    const listed2 = tasks.filter((t) => s.tasks[t.id]?.lastRanAt !== void 0 || (t.sources ?? []).every((source) => saved[source]));
+    return listed2.map((t) => {
       const rec = s.tasks[t.id] ?? {};
       const last = rec.lastRanAt === void 0 ? "Not run yet" : `Last run ${relative(rec.lastRanAt, now)}`;
       const since = wantedSince(rec);
@@ -23972,7 +23995,8 @@ ${phrase}`);
   function statusSpec(show) {
     const checklist = { kind: "panel", title: "$t:statusSetupPanel", blocks: [steps(), ...show.canBuild ? [button("$t:statusBuild", SYNC_ACTION)] : []] };
     const attention = { kind: "panel", title: "$t:statusAttentionPanel", blocks: [table("attention")] };
-    const catalogue = { kind: "panel", title: "$t:statusCataloguePanel", blocks: [table("catalogue"), ...show.buildFinished ? [button("$t:statusSyncNow", SYNC_ACTION)] : []] };
+    const catalogueButton = show.buildFinished ? [button("$t:statusSyncNow", SYNC_ACTION)] : show.finished && show.canBuild ? [button("$t:statusBuild", SYNC_ACTION)] : [];
+    const catalogue = { kind: "panel", title: "$t:statusCataloguePanel", blocks: [table("catalogue"), ...catalogueButton] };
     const playing = { kind: "panel", title: "$t:statusPlayingPanel", blocks: [table("playing")] };
     const work = { kind: "panel", title: "$t:statusWorkPanel", blocks: [workTable()] };
     return {
@@ -24041,7 +24065,8 @@ ${phrase}`);
     ]);
     const thePornDBRows = thePornDBKeySaved ? await thePornDBCatalogueRows(host, automatic.length, now).catch(() => []) : [];
     const catalogueState = state ?? { version: 1, scenesSince: null, editsSince: null, run: null, lastError: null, lastFinished: null };
-    const progress = setupProgress({ keySaved, thePornDBKeySaved, record, building: buildingNow(catalogueState) });
+    const setupFacts = { keySaved, thePornDBKeySaved, record, building: buildingNow(catalogueState) };
+    const progress = setupProgress(setupFacts);
     const setup = progress.steps.map(
       (s) => row(s.key, `${s.number}. ${s.title}`, s.done ? "Done" : s === progress.next ? s.instruction : s.waiting, s.done ? "positive" : s === progress.next ? "default" : "muted")
     );
@@ -24066,7 +24091,7 @@ ${phrase}`);
       // Reaching it is an everyday event, so it is never a warning.
       row("limit", "Daily limit", limit)
     ];
-    const summary3 = workingLine(available, synced, attention.length > 0);
+    const summary3 = workingLine(available, synced, attention.length > 0, nothingYet(setupFacts));
     const spec = statusSpec({
       finished: progress.finished,
       attention: attention.length > 0,
@@ -24077,7 +24102,7 @@ ${phrase}`);
       thePornDB: thePornDB !== null,
       automatic: automatic.length > 0
     });
-    return { spec, data: { setup, summary: summary3, attention, catalogue, playing, work: workRows(work, now) } };
+    return { spec, data: { setup, summary: summary3, attention, catalogue, playing, work: workRows(work, now, { stashdb: keySaved, theporndb: thePornDBKeySaved }) } };
   }
 
   // src/status/diagnostics.ts
@@ -24810,7 +24835,8 @@ ${phrase}`);
       thePornDBSyncFailure(host).catch(() => null)
     ]);
     const saved = { keySaved: key !== null, thePornDBKeySaved: tpdb !== null };
-    const progress = setupProgress({ ...saved, record, building: state ? buildingNow(state) : null });
+    const setupFacts = { ...saved, record, building: state ? buildingNow(state) : null };
+    const progress = setupProgress(setupFacts);
     const facts = attentionFacts({ ...saved, record, state, thePornDBFailure, usage, scan, work, now });
     const reasons = besideChecklist(attentionReasons(facts), progress.finished);
     const problem = reasons[0];
@@ -24819,7 +24845,7 @@ ${phrase}`);
       const message = setupVerdict(progress, { problem: problem?.text, available: null, synced: null });
       return { ok: false, message: tpdbNote ? `${message} ${tpdbNote.text}` : message };
     }
-    const parts = [setupVerdict(progress, { problem: problem?.text, ...availableAndSynced(state, counts2, now, thePornDBSync?.lastFinished) })];
+    const parts = [setupVerdict(progress, { problem: problem?.text, ...availableAndSynced(state, counts2, now, thePornDBSync?.lastFinished), empty: nothingYet(setupFacts) })];
     let ok = problem?.tone !== "negative";
     const storage = reasons.find((r) => r.key === "storage-full");
     if (storage && storage !== problem) parts.push(storage.text);
