@@ -15,17 +15,15 @@ import { withLocalFile } from "./file-marks.ts";
 import { kindsOf } from "./scenes.ts";
 
 /**
- * Write a Catalogue Scene with its Local file. A ThePornDB Scene the keep cannot write now (StashDB
- * not answering for its Tags) is written as it is, so the file is not lost; ThePornDB's sync keeps
- * it again.
+ * Write a Catalogue Scene with its Local file. A ThePornDB Scene is written by the keep alone, never
+ * as it is: its Tags mapped and `theporndb/held` set. Its look-up asked the keep first
+ * (`keepsWithLocalFile`), so the keep refusing it here (Merged or deleted meanwhile) or failing
+ * (StashDB not answering for its Tags) throws, and the step is tried again.
  */
 export async function writeSceneWithFile(host: Host, scene: StashScene, filters: CatalogueFilters, now = Date.now()): Promise<void> {
   if (isThePornDbId(scene.id)) {
-    try {
-      if ((await keepThePornDBScenes(host, [scene], now, { localFiles: [scene.id] })).written.length > 0) return;
-    } catch {
-      // Written below as it is.
-    }
+    if ((await keepThePornDBScenes(host, [scene], now, { localFiles: [scene.id] })).written.length > 0) return;
+    throw new Error(`ThePornDB's Scene ${scene.id} was not kept: it was Merged or deleted meanwhile`);
   }
   await kindsOf(host).upsert(KIND, [withLocalFile(sceneToItem(scene, true, filters))]);
 }

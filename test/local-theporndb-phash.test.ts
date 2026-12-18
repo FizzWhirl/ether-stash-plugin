@@ -22,6 +22,8 @@ import type { TpdbScene } from "../src/theporndb/client.ts";
 import { HELD_KEY } from "../src/theporndb/keep.ts";
 import { THEPORNDB_KEY_SECRET } from "../src/theporndb/key.ts";
 import { API_KEY_SECRET } from "../src/stashdb/key.ts";
+import { STATE_KEY } from "../src/catalogue/state-key.ts";
+import { stashDbStudiosOf } from "../src/theporndb/studio-pairs.ts";
 
 const ROOT = "/Volumes/media/scenes";
 const T0 = Date.parse("2026-12-18T10:00:00Z");
@@ -292,4 +294,47 @@ describe("with both keys, a file whose pHash ThePornDB knows and StashDB's Scene
       assert.deepEqual(await localFiles(w.host, thePornDbId(tpdbUuid(1))), ["clip.mp4"]);
     }),
   );
+  it(
+    "stays a Local Scene when What to import leaves its ThePornDB Scene out: never written past the keep",
+    withClock(async () => {
+      const w = bothKeys([]);
+      (w.host as unknown as { settings: unknown }).settings = { get: () => ({ excludeStudios: ["Only BBC"] }) };
+      await scan(w);
+      assert.equal(w.host.storedItems("scene").some((i) => i.id === thePornDbId(tpdbUuid(1))), false);
+      assert.equal(isLocalScene(w.host), true);
+      assert.equal(await w.host.kv.get(HELD_KEY), null);
+    }),
+  );
+
+  describe("and StashDB's key removed since", () => {
+    /** Both keys as above, the Catalogue built from StashDB, then StashDB's key removed; `pair` remembers Only BBC's pairing. */
+    async function removed(pair: string[] | null) {
+      const w = bothKeys([]);
+      await w.host.kv.put(STATE_KEY, JSON.stringify({ version: 1, scenesSince: new Date(T0).toISOString(), editsSince: null, run: null, lastError: null, lastFinished: T0 }));
+      if (pair) await stashDbStudiosOf(w.host, { studiosLike: async () => (pair.length ? [{ id: pair[0]!, name: "Only BBC", aliases: [], urls: [{ url: "https://onlybbc.com/" }], parent: null }] : []) } as never, { id: `tpdb-${site.uuid}`, name: site.name, url: site.url }, Date.now());
+      w.host.secrets.delete(API_KEY_SECRET);
+      return { ...w, db: undefined };
+    }
+
+    it(
+      "a hit of a Studio StashDB was found not to hold is ThePornDB's",
+      withClock(async () => {
+        const w = await removed([]);
+        await scan(w);
+        assert.deepEqual(await localFiles(w.host, thePornDbId(tpdbUuid(1))), ["clip.mp4"]);
+      }),
+    );
+
+    it(
+      "a hit of a Studio paired with StashDB's, or never asked about, stays a Local Scene",
+      withClock(async () => {
+        for (const pair of [[STUDIO], null]) {
+          const w = await removed(pair);
+          await scan(w);
+          assert.equal(w.host.storedItems("scene").some((i) => i.id === thePornDbId(tpdbUuid(1))), false, String(pair));
+          assert.equal(isLocalScene(w.host), true);
+        }
+      }),
+    );
+  });
 });

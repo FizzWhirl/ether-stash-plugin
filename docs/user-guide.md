@@ -219,7 +219,8 @@ import leaves out is not Merged: it stays as it is.
 With both keys, a Local file ThePornDB knows by its pHash (one StashDB did not know) becomes the
 StashDB Scene's Local file when StashDB surely holds the same Scene (as for a Merge: the same
 Studio, day and title, a Performer in common); otherwise it is the ThePornDB Scene's, shown with
-StashDB's Tags and synced like any other.
+StashDB's Tags and synced like any other. A file whose ThePornDB Scene What to import leaves out,
+or one ThePornDB deleted, stays a Local Scene.
 
 Remove StashDB's key from an install with both, and the Catalogue keeps StashDB's Scenes, but
 nothing can then ask StashDB which ThePornDB Scenes it holds. Until the key is back, ThePornDB adds
@@ -227,7 +228,9 @@ only what Viewers look up, and of that only the Scenes of Studios StashDB was fo
 was there, not to hold (a Studio StashDB holds, or one never looked for, brings nothing); Favourites'
 histories, automatic Studios, Studios to always import and Days of new ThePornDB Scenes wait, and
 Needs attention says "StashDB's key was removed: ThePornDB adds only what Viewers look up until it
-is back". The hourly sync still keeps the ThePornDB Scenes current.
+is back". Local files found on ThePornDB by their pHash follow the same rule. The hourly sync still
+keeps the ThePornDB Scenes current. Once the key is saved again, the ThePornDB Scenes kept
+meanwhile are looked for on StashDB and Merged where they surely are its Scenes.
 
 A search or a Studio ThePornDB will not answer (an error other than asking too fast) is given up,
 noted in the add-on's log, and the searches after it go on.
