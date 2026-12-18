@@ -46,9 +46,12 @@ export function catalogueSources(parts: { stashdb?: StashDB | null; theporndb?: 
   };
 }
 
-/** The sources the install's saved keys give; a StashDB client handed in (tests) stands for StashDB's key. */
-export async function installSources(host: Host, given: { stashdb?: StashDB } = {}): Promise<CatalogueSources> {
-  const stashKey = given.stashdb ? null : await readApiKey(host);
+/**
+ * The sources the install's saved keys give; a StashDB client handed in (tests) stands for StashDB's
+ * key, and `stashdb: null` for none.
+ */
+export async function installSources(host: Host, given: { stashdb?: StashDB | null } = {}): Promise<CatalogueSources> {
+  const stashKey = given.stashdb !== undefined ? null : await readApiKey(host);
   const tpdbKey = await readThePornDBKey(host);
   return catalogueSources({
     stashdb: given.stashdb ?? (stashKey ? stashdbFor(host, stashKey) : null),
