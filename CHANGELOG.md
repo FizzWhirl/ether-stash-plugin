@@ -7,6 +7,10 @@ Ether it needs when that changes.
 
 ## [Unreleased]
 
+- **A ThePornDB API token** can be saved on ThePornDB's new card on Ether's Integrations page,
+  beside StashDB's key; Test connection there, and the add-on's Test button, say whether ThePornDB
+  accepted it. Nothing is imported from ThePornDB yet. New permissions: `api.theporndb.net`,
+  `cdn.theporndb.net`, `thumb.theporndb.net` and the secret `theporndbApiKey`.
 - **Performers sorted by career length** are refused with a message, as Stash itself refuses that
   sort, rather than listed by career start. StashFlow does not offer it.
 

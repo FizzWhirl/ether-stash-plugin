@@ -3,12 +3,14 @@
 // disagree. Either the one problem and its fix, or the next set-up step, or "Working" with the
 // number of Scenes Available and the last sync.
 //
-// Unlike a page, Test has time for the network, so it makes three live checks first:
+// Unlike a page, Test has time for the network, so it makes four live checks first:
 //
 // - **The key.** StashDB is asked, and its answer is recorded for step 1 (`noteKeyAnswer`). No
 //   key, a rejected key or no answer is the whole message: nothing else can be checked.
 // - **Left-out Tag and Studio names** StashDB does not know (typed by hand in What to import) are
 //   named and fail Test, since an unknown name leaves nothing out.
+// - **The ThePornDB token**, when one is saved: accepted or not is said either way, and a token
+//   ThePornDB rejects or could not check fails Test.
 // - **The Hint providers** that are on. One that is down is counted in a few words and does not
 //   fail Test: Play and the jobs carry on without it.
 //
@@ -32,6 +34,7 @@ import { attentionFacts, attentionReasons, besideChecklist } from "./attention.t
 import { readWorkFacts } from "../work/job.ts";
 import { availableAndSynced, buildingNow } from "./page.ts";
 import { noteKeyAnswer, readSetup, setupProgress, setupVerdict } from "./setup.ts";
+import { thePornDBTestNote } from "../theporndb/key.ts";
 
 /**
  * The Integrations card's Test connection (`TEST_ROUTE`, POSTed with no body): StashDB asked with
@@ -95,7 +98,11 @@ export async function testVerdict(host: Host, now = Date.now()): Promise<TestAns
   const problem = reasons[0];
   // A key missing or rejected is the whole message, since nothing else can be checked: step 1's
   // instruction while the checklist is drawn, the key's reason once set-up is finished.
-  if (facts.key !== "ok") return { ok: false, message: setupVerdict(progress, { problem: problem?.text, available: null, synced: null }) };
+  if (facts.key !== "ok") {
+    const message = setupVerdict(progress, { problem: problem?.text, available: null, synced: null });
+    const tpdb = await thePornDBTestNote(host);
+    return { ok: false, message: tpdb ? `${message} ${tpdb.text}` : message };
+  }
 
   const parts = [setupVerdict(progress, { problem: problem?.text, ...availableAndSynced(state, counts, now) })];
   let ok = problem?.tone !== "negative";
@@ -109,6 +116,11 @@ export async function testVerdict(host: Host, now = Date.now()): Promise<TestAns
   }
   const hints = await hintProvidersNote(host).catch(() => null);
   if (hints) parts.push(hints);
+  const tpdb = await thePornDBTestNote(host);
+  if (tpdb) {
+    parts.push(tpdb.text);
+    ok &&= tpdb.ok;
+  }
   return { ok, message: parts.join(" ") };
 }
 
