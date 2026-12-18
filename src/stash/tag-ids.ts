@@ -9,6 +9,7 @@
 // `FindTag` reads a name too (`directory.ts`), so the link still opens the Tag.
 
 import type { Host } from "../host.ts";
+import { sourceOfId } from "../catalogue/scene-id.ts";
 import type { StashDB } from "../stashdb/client.ts";
 import { isQuotaError } from "../storage.ts";
 import { instanceMemory } from "../instance-memory.ts";
@@ -64,8 +65,10 @@ export async function tagIds(host: Host, db: StashDB | null, names: string[], no
   const latest = { ...(await read(host, now)) };
   ask.forEach((name, i) => {
     const tag = found[i];
-    latest[name] = tag?.id ? tag.id : [null, now];
-    if (tag?.id) out.set(name, tag.id);
+    // The map holds StashDB's ids only: an answer in another source's (`tpdb-`) counts as none.
+    const id = tag?.id && sourceOfId(tag.id) === "stashdb" ? tag.id : null;
+    latest[name] = id ?? [null, now];
+    if (id) out.set(name, id);
   });
   const keys = Object.keys(latest);
   if (keys.length > MAX_NAMES) for (const k of keys.slice(0, keys.length - MAX_NAMES)) delete latest[k];

@@ -1,5 +1,5 @@
-// File identification (spec: "File identification"; grilling decisions 11 and 22): which StashDB
-// Scene a probed, hashed Local file is, or none.
+// File identification (spec: "File identification"; grilling decisions 11 and 22): which Scene of
+// the Catalogue source (`catalogue/source.ts`) a probed, hashed Local file is, or none.
 //
 // StashDB takes no MD5. A Fingerprint match on the oshash or phash Ether gives (`fingerprint.ts`,
 // ticket 18) comes first; a file it does not settle is matched by name (`identifyByName`):
@@ -25,7 +25,8 @@ import { sceneFacts } from "../matching/facts.ts";
 import { dateNear, isImageSet, releaseMatchesScene, scenesItNames } from "../matching/rule-f.ts";
 import { isTagWord, leadNames, performersNamed } from "../playback/feed.ts";
 import { squashFolded, studiosNamedBy } from "../matching/studio-word.ts";
-import { SCENES_ON_A_DATE, type StashDB, type StashScene } from "../stashdb/client.ts";
+import type { CatalogueSource } from "../catalogue/source.ts";
+import { SCENES_ON_A_DATE, type StashScene } from "../stashdb/client.ts";
 
 /** How far a Local file's length may be from its Scene's, as a share of the Scene's (decision 11). */
 export const DURATION_AGREES = 0.05;
@@ -115,14 +116,14 @@ export function undatedRead(text: string): string | null {
 }
 
 /** The StashDB Scenes one read names under rule (f): by its date first, else by a scene search. */
-async function scenesNamed(db: StashDB, text: string, performers: Map<string, string[]>): Promise<StashScene[]> {
+async function scenesNamed(source: CatalogueSource, text: string, performers: Map<string, string[]>): Promise<StashScene[]> {
   // An image set is refused on the whole read: the undated read below stops before its tech tail.
   if (isImageSet(text)) return [];
   const read = readName(text);
-  if (read && db.scenesOn) {
-    const performerIds = await performersNamed(db, leadNames(read.words), performers);
+  if (read && source.scenesOn) {
+    const performerIds = await performersNamed(source, leadNames(read.words), performers);
     if (performerIds.length > 0) {
-      const scenes = await db.scenesOn(read.date, performerIds, SCENES_ON_A_DATE);
+      const scenes = await source.scenesOn(read.date, performerIds, SCENES_ON_A_DATE);
       // Of the day's Scenes the name Matches, not one it is another's of (`scenesItNames`).
       const named = scenesItNames(scenes.filter((s) => !s.deleted && releaseMatchesScene(sceneFacts(s), text)), sceneFacts, text);
       if (named.length > 0) return named;
@@ -130,7 +131,7 @@ async function scenesNamed(db: StashDB, text: string, performers: Map<string, st
     // Its Performers named nobody StashDB knows by those words (a Studio that lists them by first
     // name: `Ftvgirls 23 06 03 Mindy Corin …`), but the words before its date name a Studio: that
     // Studio's Scenes within two days of the date, each held to rule (f) (#180).
-    const byStudio = await studioScenesNamed(db, text, read.date, performers);
+    const byStudio = await studioScenesNamed(source, text, read.date, performers);
     if (byStudio.length > 0) return byStudio;
   }
   // No date, or its date names no Scene (decision 23): one search by the read's words, each
@@ -139,7 +140,7 @@ async function scenesNamed(db: StashDB, text: string, performers: Map<string, st
   const undated = undatedRead(text);
   if (!undated) return [];
   const dated = dateIn(text) !== null;
-  const scenes = await db.searchScenes(undated, SEARCHED_SCENES);
+  const scenes = await source.search(undated, SEARCHED_SCENES);
   return scenes.filter((s) => {
     if (s.deleted) return false;
     const facts = sceneFacts(s);
@@ -166,8 +167,8 @@ const STUDIOS_NAMED_MAX = 3;
  * from 2003 on with no end, so a Studio of few Scenes would answer with that one, twenty years
  * from the day asked. The Studio, a first name and a day are too little to read the day two ways.
  */
-async function studioScenesNamed(db: StashDB, text: string, date: string, memory: Map<string, string[]>): Promise<StashScene[]> {
-  if (!db.studiosByWord || !db.studioScenesNear) return [];
+async function studioScenesNamed(source: CatalogueSource, text: string, date: string, memory: Map<string, string[]>): Promise<StashScene[]> {
+  if (!source.studiosByWord || !source.studioScenesNear) return [];
   const found = dateIn(text);
   if (!found) return [];
   const words = text.slice(0, found.start).split(/[\s._\-[\]()]+/).filter((w) => w !== "" && !isTagWord(w));
@@ -177,11 +178,11 @@ async function studioScenesNamed(db: StashDB, text: string, date: string, memory
     const key = `studio:${squashFolded(phrase)}`;
     let ids = memory.get(key);
     if (!ids) {
-      ids = studiosNamedBy(await db.studiosByWord(phrase), phrase).slice(0, STUDIOS_NAMED_MAX).map((s) => s.id);
+      ids = studiosNamedBy(await source.studiosByWord(phrase), phrase).slice(0, STUDIOS_NAMED_MAX).map((s) => s.id);
       memory.set(key, ids);
     }
     if (ids.length === 0) continue;
-    const scenes = await db.studioScenesNear(date, ids, STUDIO_SCENES_NEAR);
+    const scenes = await source.studioScenesNear(date, ids, STUDIO_SCENES_NEAR);
     return scenesItNames(scenes.filter((s) => !s.deleted && dateNear(sceneFacts(s).date, date) && releaseMatchesScene(sceneFacts(s), text)), sceneFacts, text);
   }
   return [];
@@ -192,9 +193,9 @@ async function studioScenesNamed(db: StashDB, text: string, date: string, memory
  * Matches and whose length agrees, or null. `performers` remembers Performer lookups by name
  * across a scan.
  */
-export async function identifyByName(db: StashDB, path: string, durationSec: number, performers: Map<string, string[]>): Promise<StashScene | null> {
+export async function identifyByName(source: CatalogueSource, path: string, durationSec: number, performers: Map<string, string[]>): Promise<StashScene | null> {
   for (const text of readsOf(path)) {
-    const named = await scenesNamed(db, text, performers);
+    const named = await scenesNamed(source, text, performers);
     if (named.length === 0) continue;
     if (named.length !== 1) return null;
     const scene = named[0]!;

@@ -25,6 +25,7 @@
 import type { CatalogueFilters } from "../catalogue/filters.ts";
 import { isLocalSceneId, localSceneId } from "../catalogue/scene-id.ts";
 import type { FolderHashJob, Host } from "../host.ts";
+import type { CatalogueSource } from "../catalogue/source.ts";
 import type { StashDB, StashScene } from "../stashdb/client.ts";
 import { faultCode } from "../words/model.ts";
 import { autoFill } from "./auto-fill.ts";
@@ -50,6 +51,8 @@ export interface ClaimContext {
   healthyMs: number;
   store: LocalFileStore;
   db: StashDB | null;
+  /** The Catalogue source a file's Scene is fetched and identified on; null with no key. */
+  source: CatalogueSource | null;
   filters: CatalogueFilters;
   /** Performer names by id, read once a call for name Matches. */
   performers: Map<string, string[]>;
@@ -81,7 +84,7 @@ const returned: Step = async (ctx, file) => {
   const split = async (scene: StashScene, r: LocalFileRecord) => {
     if (splittable(r)) await splitIfPart(ctx, r.path, scene);
   };
-  if (await restore(ctx.host, file, ctx.store, ctx.db, ctx.filters, split)) {
+  if (await restore(ctx.host, file, ctx.store, ctx.source, ctx.filters, split)) {
     run.counts.returned = (run.counts.returned ?? 0) + 1;
     return "taken";
   }
@@ -218,7 +221,7 @@ const copied: Step = async (ctx, file) => {
     run.counts.unmatched++;
     return "taken";
   }
-  const known = await ctx.db!.scene(original.sceneId!).catch(() => null);
+  const known = await ctx.source!.scene(original.sceneId!).catch(() => null);
   if (!known || known.deleted) return null;
   second.matched = matchedScene(known);
   // A Local Scene's file replaced in place by a copy of a Fingerprint match folds it (decision 25).
@@ -234,10 +237,11 @@ const copied: Step = async (ctx, file) => {
 const identified: Step = async (ctx, file) => {
   const { host, run, store, clock } = ctx;
   const db = ctx.db!;
+  const source = ctx.source!;
   const key = contentKey(file)!;
   // A Fingerprint match first (ticket 18): it beats any name. A file already found to be no
   // StashDB Scene waits only for its MD5.
-  const verdict = file.local ? null : await fingerprintStage(host, run, file, db);
+  const verdict = file.local ? null : await fingerprintStage(host, run, file, source);
   if (verdict === "wait") return { wait: 2000 };
   if (verdict === "retry") {
     run.counts.retry++;
@@ -252,7 +256,7 @@ const identified: Step = async (ctx, file) => {
   const ofLocalScene = held?.same ? held.id : null;
   const replacedOf = held && !held.same ? held.id : null;
   // A fingerprint on several Scenes, none clearly closest, leaves the file Unmatched: no name settles it.
-  const found = file.local ? null : byFingerprint ?? (verdict || ofLocalScene ? null : await identifyByName(db, file.path, file.probe!.durationSec, ctx.performers));
+  const found = file.local ? null : byFingerprint ?? (verdict || ofLocalScene ? null : await identifyByName(source, file.path, file.probe!.durationSec, ctx.performers));
   // A part split from this Scene (`parts.ts`), or a file of its Local Scene, found to be it again
   // stays that Local Scene's.
   const partOf = was?.partOf ?? (held ? await partOfLocalScene(store, held.id) : undefined);
@@ -399,14 +403,14 @@ async function md5Of(host: Host, run: ScanRun, file: Queued): Promise<string | "
  * checks); a match there settles it. Otherwise Ether's phash job, and both looked up together. "wait":
  * the phash job runs; "retry": StashDB failed, the file is tried again next scan.
  */
-async function fingerprintStage(host: Host, run: ScanRun, file: Queued, db: StashDB): Promise<FingerprintVerdict | "wait" | "retry"> {
+async function fingerprintStage(host: Host, run: ScanRun, file: Queued, source: CatalogueSource): Promise<FingerprintVerdict | "wait" | "retry"> {
   const fp = (file.fingerprints ??= {});
   const durationSec = file.probe?.durationSec ?? 0;
   if (!file.oshashLookedUp) {
     if (usableHash("oshash", fp.oshash)) {
       let verdict;
       try {
-        [verdict] = await lookUpFingerprints(db, [{ fingerprints: { oshash: fp.oshash }, durationSec }]);
+        [verdict] = await lookUpFingerprints(source, [{ fingerprints: { oshash: fp.oshash }, durationSec }]);
       } catch {
         return "retry";
       }
@@ -424,14 +428,14 @@ async function fingerprintStage(host: Host, run: ScanRun, file: Queued, db: Stas
   }
   if (fingerprintQuery(fp).length === 0) return null;
   try {
-    return (await lookUpFingerprints(db, [{ fingerprints: fp, durationSec }]))[0] ?? null;
+    return (await lookUpFingerprints(source, [{ fingerprints: fp, durationSec }]))[0] ?? null;
   } catch {
     return "retry";
   }
 }
 
 /** A Missing file found again unchanged: its record and Scene as they were. False when its StashDB Scene cannot be fetched. */
-async function restore(host: Host, file: Queued, store: LocalFileStore, db: StashDB | null, filters: CatalogueFilters, after: (scene: StashScene, r: LocalFileRecord) => Promise<void>): Promise<boolean> {
+async function restore(host: Host, file: Queued, store: LocalFileStore, source: CatalogueSource | null, filters: CatalogueFilters, after: (scene: StashScene, r: LocalFileRecord) => Promise<void>): Promise<boolean> {
   const r = await store.get(file.root, file.path);
   if (!r || r.state !== "missing" || !r.was || !r.sceneId) return true;
   const { was, missingSince: _since, missingAt: _at, ...rest } = r;
@@ -441,10 +445,10 @@ async function restore(host: Host, file: Queued, store: LocalFileStore, db: Stas
     await writeLocalScene(host, restored);
     return true;
   }
-  if (!db) return false;
+  if (!source) return false;
   let scene;
   try {
-    scene = await db.scene(r.sceneId);
+    scene = await source.scene(r.sceneId);
   } catch {
     return false;
   }

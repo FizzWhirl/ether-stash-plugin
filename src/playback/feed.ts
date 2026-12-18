@@ -8,7 +8,7 @@
 // 1. reads that page once, keeping only releases not seen before (`seen`, at most `MAX_SEEN` keys);
 // 2. keeps those named the way scene releases are (`Studio YY MM DD Performer Name Title …`) with a
 //    date in the last `MAX_AGE_DAYS`;
-// 3. finds the Scene on StashDB: the performer the name starts with (two or three words, by name or
+// 3. finds the Scene on the Catalogue source (`catalogue/source.ts`): the performer the name starts with (two or three words, by name or
 //    alias), then that performer's Scenes on that date, kept when the release Matches by rule (f).
 //    Ether's own library search (`kinds.browse`) is refused in a job ("requires an authenticated
 //    frontend adapter viewer", v0.3.18 candidate, 2026-11-23), so StashDB answers instead;
@@ -35,7 +35,9 @@ import { sceneToItem } from "../catalogue/item.ts";
 import { readApiKey, stashdbFor } from "../catalogue/job.ts";
 import type { Host, KindItemInput } from "../host.ts";
 import { sceneFacts } from "../matching/facts.ts";
+import type { CatalogueSource } from "../catalogue/source.ts";
 import { SCENES_ON_A_DATE, type StashDB, type StashScene } from "../stashdb/client.ts";
+import { stashdbSource } from "../stashdb/source.ts";
 import { releaseMatchesScene, scenesItNames } from "../matching/rule-f.ts";
 import { pollHintCatalogues } from "../hints/catalogues.ts";
 import { PROVIDERS } from "../hints/providers.ts";
@@ -237,14 +239,15 @@ export async function feedStep(host: Host, now = Date.now(), clock: () => number
   const store = new ReleaseStore(host);
   const apiKey = stashdb ? null : await readApiKey(host);
   const db = stashdb ?? (apiKey ? stashdbFor(host, apiKey) : null);
+  const source = db ? stashdbSource(db) : null;
   const ids = new Map(Object.entries(s.performerIds ?? {}));
   let looked = 0;
   // Once Ether says the day's background checks are spent (or it cannot check), none is asked this call.
   const checks = { spent: false };
-  while (db?.scenesOn && s.queue.length > 0 && looked < MAX_PER_CALL && clock() - started < CALL_BUDGET_MS) {
+  while (source?.scenesOn && s.queue.length > 0 && looked < MAX_PER_CALL && clock() - started < CALL_BUDGET_MS) {
     const c = s.queue.shift()!;
     looked++;
-    const scene = await sceneOfRelease(db, c.title ?? "", now, HINT_LABELS.has(c.indexer ?? "") ? Infinity : MAX_AGE_DAYS, ids);
+    const scene = await sceneOfRelease(source, c.title ?? "", now, HINT_LABELS.has(c.indexer ?? "") ? Infinity : MAX_AGE_DAYS, ids);
     if (!scene) continue;
     run.matched++;
     const stored = await keep(host, store, scene, c, now, checks);
@@ -255,13 +258,13 @@ export async function feedStep(host: Host, now = Date.now(), clock: () => number
   const tpbBase = (s.stashIds?.length ?? 0) > 0 ? await tpbAddonBase(host, now) : null;
   if ((s.stashIds?.length ?? 0) > 0 && !tpbBase) s.stashIds = [];
   let filters: Awaited<ReturnType<typeof readFilters>> | undefined;
-  while (db && tpbBase && (s.stashIds?.length ?? 0) > 0 && looked < MAX_PER_CALL && clock() - started < CALL_BUDGET_MS) {
+  while (source && tpbBase && (s.stashIds?.length ?? 0) > 0 && looked < MAX_PER_CALL && clock() - started < CALL_BUDGET_MS) {
     const id = s.stashIds!.shift()!;
     looked++;
     // Only a Scene with a tier-1 Release is skipped (play-tiers decision 16): one holding only
     // never-checked NZBs or torrents nobody holds may gain one that starts at once.
     if ((await store.get(id))?.releases.some(startsAtOnce)) continue;
-    const scene = await db.scene(id).catch(() => null);
+    const scene = await source.scene(id).catch(() => null);
     // Only a Scene the library holds, before asking TPB about it.
     if (!scene || scene.deleted || !keepScene(scene, (filters ??= await readFilters(host)))) continue;
     const hint = await tpbHints(host, tpbBase, id, sceneFacts(scene));
@@ -289,29 +292,28 @@ export async function feedStep(host: Host, now = Date.now(), clock: () => number
 }
 
 /**
- * The Scene a release name Matches, found on StashDB without a search (steps 2 and 3 above): the
+ * The Scene a release name Matches, found on a Catalogue source without a search (steps 2 and 3 above): the
  * Scenes of the name's date with the performer it starts with, kept when the name Matches by rule
  * (f), the first it is not another Scene's of (`scenesItNames`). Null when the name is not a scene
  * release's (`sceneName`, within `maxAgeDays`) or Matches none.
  */
-export async function sceneOfRelease(db: Pick<StashDB, "performers" | "scenesOn">, title: string, now: number, maxAgeDays: number, ids: Map<string, string[]>): Promise<StashScene | null> {
+export async function sceneOfRelease(source: Pick<CatalogueSource, "performersNamed" | "scenesOn">, title: string, now: number, maxAgeDays: number, ids: Map<string, string[]>): Promise<StashScene | null> {
   const name = sceneName(title, now, maxAgeDays);
-  if (!name || !db.scenesOn) return null;
-  const performerIds = await performersNamed(db, leadNames(name.words), ids);
+  if (!name || !source.scenesOn) return null;
+  const performerIds = await performersNamed(source, leadNames(name.words), ids);
   if (performerIds.length === 0) return null;
-  const scenes = await db.scenesOn(name.date, performerIds, SCENES_ON_A_DATE);
+  const scenes = await source.scenesOn(name.date, performerIds, SCENES_ON_A_DATE);
   return scenesItNames(scenes.filter((sc) => !sc.deleted && releaseMatchesScene(sceneFacts(sc), title)), sceneFacts, title)[0] ?? null;
 }
 
-/** The ids of StashDB Performers named exactly so (name or alias, any case), remembered in `cache`. */
-export async function performersNamed(db: Pick<StashDB, "performers">, names: string[], cache: Map<string, string[]>): Promise<string[]> {
+/** The ids of a source's Performers named exactly so (name or alias, any case), remembered in `cache`. */
+export async function performersNamed(source: Pick<CatalogueSource, "performersNamed">, names: string[], cache: Map<string, string[]>): Promise<string[]> {
   const out: string[] = [];
   for (const name of names) {
     const key = name.toLowerCase();
     let found = cache.get(key);
     if (!found) {
-      const { performers } = await db.performers({ name, page: 1, per_page: 10, sort: "NAME", direction: "ASC" });
-      found = performers.filter((p) => [p.name, ...(p.aliases ?? [])].some((n) => n.toLowerCase() === key)).map((p) => p.id);
+      found = await source.performersNamed(name);
       cache.set(key, found);
     }
     out.push(...found);
