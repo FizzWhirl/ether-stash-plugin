@@ -9,6 +9,7 @@
 // enums is a 422, a plain `site_id` is that site alone, `Site/Parent/Network` adds the sites under
 // it, `former_created` is oldest created first, `recently_released` newest release date first, and
 // `date` is compared by `date_operation` (=, >, >=, <, <=) (`theporndb/source.ts`, `TPDB_QUERY`).
+// One item is found by its UUID or its number (`/scenes/<_id>`, as namer's `metadataapi.py` asks).
 
 import type { HostFetchRequest, HostFetchResponse } from "../host.ts";
 import type { TpdbPerformer, TpdbScene, TpdbSite, TpdbTag } from "../theporndb/client.ts";
@@ -103,7 +104,7 @@ export class FakeThePornDB {
 
     const one = /^\/(scenes|jav|movies|performers|sites|tags)\/([^/]+)$/.exec(path);
     if (one) {
-      const found = this.list(one[1]!).find((x) => String(x.id) === one[2] || ("uuid" in x && x.uuid === one[2]));
+      const found = this.list(one[1]!).find((x) => String(x.id) === one[2] || ("uuid" in x && x.uuid === one[2]) || ("_id" in x && String(x._id) === one[2]));
       return found ? answer(200, { data: found }) : answer(404, { message: "Not found" });
     }
 

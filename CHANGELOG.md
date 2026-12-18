@@ -28,6 +28,11 @@ Ether it needs when that changes.
   becomes a Local Scene, and a file ThePornDB knows becomes that Scene's Local file. The weekly
   relook asks ThePornDB too, so a Local Scene it comes to know is folded into its Scene. A
   ThePornDB-only install now scans its folders: before, its files waited for a StashDB key.
+- **Automatic Studios on a ThePornDB-only install:** the recent-release feed now Matches your
+  indexers' and Hint providers' Releases to ThePornDB Scenes too, and a ThePornDB Studio with 3
+  Scenes Matched within 30 days has its whole history imported in Background work ("Whole histories
+  from ThePornDB"). The Status page lists the Studios imported automatically. Creator sites are left out
+  unless you switch on **ThePornDB's creator sites** under What to import.
 - **Performers sorted by career length** are refused with a message, as Stash itself refuses that
   sort, rather than listed by career start. StashFlow does not offer it.
 
