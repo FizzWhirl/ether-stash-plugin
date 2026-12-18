@@ -129,6 +129,8 @@ export async function stashDbStudiosOf(host: Host, stashdb: Pick<CatalogueSource
 export interface StashDbHolds {
   /** The ThePornDB Scenes a StashDB Scene Matches, by id. */
   scenes: Set<string>;
+  /** That StashDB Scene, by the ThePornDB Scene's id: the one a held ThePornDB Scene is Merged into (`merge.ts`). */
+  twins: Map<string, StashScene>;
   /** The ThePornDB Studios (of these Scenes) StashDB holds too, by id, to StashDB's ids. */
   studios: Map<string, string[]>;
   /**
@@ -138,7 +140,7 @@ export interface StashDbHolds {
   notAutomatic: Set<string>;
 }
 
-const heldNone = (): StashDbHolds => ({ scenes: new Set(), studios: new Map(), notAutomatic: new Set() });
+const heldNone = (): StashDbHolds => ({ scenes: new Set(), twins: new Map(), studios: new Map(), notAutomatic: new Set() });
 
 /** StashDB's Catalogue source when the install has a StashDB key too; null otherwise. */
 export async function stashDbBeside(host: Host): Promise<CatalogueSource | null> {
@@ -193,7 +195,12 @@ export async function stashDbHolds(host: Host, scenes: StashScene[], now: number
       }
       const start = from;
       const whole = (d: string) => d >= start && (readTo === null || d < readTo);
-      for (const s of ours) if (whole(s.release_date!) && read.some((t) => stashDbSceneMatches(s, t, id))) out.scenes.add(s.id);
+      for (const s of ours) {
+        const twin = whole(s.release_date!) ? read.find((t) => stashDbSceneMatches(s, t, id)) : undefined;
+        if (!twin) continue;
+        out.scenes.add(s.id);
+        if (!out.twins.has(s.id)) out.twins.set(s.id, twin);
+      }
       from = readTo === null ? undefined : days.find((d) => d >= readTo!);
     }
   }
