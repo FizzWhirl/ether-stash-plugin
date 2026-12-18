@@ -38,6 +38,7 @@ import type { Host } from "../host.ts";
 import type { SceneFacts } from "../matching/rule-f.ts";
 import type { StashDB } from "../stashdb/client.ts";
 import { allFavourites } from "../stash/viewer-state.ts";
+import { sourceOfId } from "../catalogue/scene-id.ts";
 import { PackIndex } from "./pack-index.ts";
 import { packSearch } from "./pack-search-cache.ts";
 import { isPackFor } from "./pack-rule.ts";
@@ -220,10 +221,15 @@ export async function readPackFavouritesState(host: Host, now: number): Promise<
 
 const write = (host: Host, s: PackFavouritesState) => host.kv.put(STATE_KEY, JSON.stringify(s));
 
-/** Every Viewer's favourites, Studios first, as `kind:id` keys. */
+/**
+ * Every Viewer's StashDB favourites, Studios first, as `kind:id` keys. A ThePornDB Favourite's
+ * name is not StashDB's to give, so its Packs are not looked for (its history is walked instead,
+ * `theporndb/favourites.ts`).
+ */
 async function favouriteKeys(host: Host): Promise<string[]> {
   const f = await allFavourites(host.kv);
-  return [...[...f.studio].map((id) => `studio:${id}`), ...[...f.performer].map((id) => `performer:${id}`)];
+  const stashdb = (ids: Set<string>) => [...ids].filter((id) => sourceOfId(id) === "stashdb");
+  return [...stashdb(f.studio).map((id) => `studio:${id}`), ...stashdb(f.performer).map((id) => `performer:${id}`)];
 }
 
 /** The favourite to look at next: one never looked at first (newly starred), then the longest ago, when due. */
