@@ -1,0 +1,129 @@
+// An in-memory ThePornDB answering its REST API over the host's `fetch`, as it was measured from
+// Ether on 2026-12-18 (ADR-0008): a Bearer token checked at `/auth/user`; lists of 25 a page at
+// most (more is a 422) that stop at 10,000 results (a page past them is empty); `/changes/{type}`
+// listing ids only, 100 a page; and Cloudflare's 429, with no Retry-After, once more than 25
+// requests arrive within a minute. Shared by the tests; the shapes follow the recorded answers.
+
+import type { HostFetchRequest, HostFetchResponse } from "../host.ts";
+import type { TpdbPerformer, TpdbScene, TpdbSite, TpdbTag } from "../theporndb/client.ts";
+
+/** A Scene id the fake makes from a number: a UUID, as ThePornDB's are. */
+export const tpdbUuid = (n: number, kind = 0): string => `00000000-0000-4000-8${kind.toString(16).padStart(3, "0")}-${n.toString(16).padStart(12, "0")}`;
+
+/** A ThePornDB Scene dated `date`, last changed at `updatedMs`. */
+export function tpdbScene(n: number, date: string, updatedMs = Date.UTC(2026, 11, 1)): TpdbScene {
+  const at = new Date(updatedMs).toISOString().replace(/\.\d{3}Z$/, ".000000Z");
+  return {
+    id: tpdbUuid(n), _id: n, title: `Scene ${n}`, type: "Scene", description: null, date, duration: null,
+    url: null, image: null, poster: null, created: at, last_updated: at, external_id: null, sku: null,
+    site: null, performers: [], tags: [], hashes: [], directors: [],
+  };
+}
+
+/** Every ThePornDB list stops at this many results. */
+const RESULT_CAP = 10_000;
+const MAX_PER_PAGE = 25;
+const BURST = 25;
+const BURST_WINDOW_MS = 60_000;
+const CHANGES_PER_PAGE = 100;
+
+export class FakeThePornDB {
+  static readonly TOKEN = "tpdb-token";
+  static readonly USER = "Owner";
+
+  scenes: TpdbScene[] = [];
+  jav: TpdbScene[] = [];
+  movies: TpdbScene[] = [];
+  performers: TpdbPerformer[] = [];
+  sites: TpdbSite[] = [];
+  tags: TpdbTag[] = [];
+  /** Every request answered or refused, in order, and when (the fake's clock). */
+  readonly received: HostFetchRequest[] = [];
+  readonly receivedAt: number[] = [];
+  /** Requests refused with a 429. */
+  tooMany = 0;
+  /** Refuse every request with a 429, as Cloudflare does for a while after a burst. */
+  refuseAll = false;
+  /** Throw this, as Ether's `fetch` does when ThePornDB does not answer. */
+  down: string | null = null;
+
+  private readonly now: () => number;
+  constructor(now: () => number = Date.now) {
+    this.now = now;
+  }
+
+  async fetch(request: HostFetchRequest): Promise<HostFetchResponse> {
+    if (this.down) throw new Error(this.down);
+    const at = this.now();
+    this.received.push(request);
+    this.receivedAt.push(at);
+    const recent = this.receivedAt.filter((t) => t > at - BURST_WINDOW_MS).length;
+    if (this.refuseAll || recent > BURST) {
+      this.tooMany++;
+      return { status: 429, headers: { "Content-Type": "text/html" }, body: "<html>Too Many Requests</html>" };
+    }
+    if (request.headers?.Authorization !== `Bearer ${FakeThePornDB.TOKEN}`) return answer(401, { message: "Unauthenticated." });
+
+    const url = new URL(request.url);
+    const q = url.searchParams;
+    const path = url.pathname;
+    if (path === "/auth/user") return answer(200, { data: { id: 1, name: FakeThePornDB.USER, roles: [], permissions: [] } });
+
+    const changes = /^\/changes\/(scenes|performers)$/.exec(path);
+    if (changes) {
+      const from = Date.parse(q.get("from") ?? "");
+      const all = (changes[1] === "scenes" ? this.scenes : this.performers) as { id: string; _id: number; last_updated?: string }[];
+      const changed = all.filter((x) => !Number.isFinite(from) || Date.parse(x.last_updated ?? "") >= from);
+      return answer(200, paged(changed.map((x) => ({ id: x._id, uuid: x.id })), Number(q.get("page") ?? 1), CHANGES_PER_PAGE));
+    }
+
+    const hash = /^\/(scenes|jav|movies)\/hash\/([^/]+)$/.exec(path);
+    if (hash) {
+      const found = (this.list(hash[1]!) as TpdbScene[]).filter((s) => s.hashes.some((h) => h.hash === hash[2]));
+      return answer(200, { data: found });
+    }
+
+    const one = /^\/(scenes|jav|movies|performers|sites|tags)\/([^/]+)$/.exec(path);
+    if (one) {
+      const found = this.list(one[1]!).find((x) => String(x.id) === one[2] || ("uuid" in x && x.uuid === one[2]));
+      return found ? answer(200, { data: found }) : answer(404, { message: "Not found" });
+    }
+
+    const list = /^\/(scenes|jav|movies|performers|sites|tags)$/.exec(path);
+    if (list) {
+      const perPage = Number(q.get("per_page") ?? 15);
+      if (perPage > MAX_PER_PAGE) {
+        return answer(422, { message: "The per page field must not be greater than 25.", errors: { per_page: ["The per page field must not be greater than 25."] } });
+      }
+      const words = q.get("q")?.toLowerCase();
+      const date = q.get("date");
+      const site = q.get("site_id");
+      const all = this.list(list[1]!).filter((x) => {
+        if (date && "date" in x && x.date !== date) return false;
+        if (site && "site" in x && String((x as TpdbScene).site?.id ?? "") !== site) return false;
+        const name = "title" in x ? x.title : (x as { name: string }).name;
+        return !words || name.toLowerCase().includes(words);
+      });
+      return answer(200, paged(all, Number(q.get("page") ?? 1), perPage));
+    }
+    return answer(404, { message: "Not found" });
+  }
+
+  private list(kind: string): (TpdbScene | TpdbPerformer | TpdbSite | TpdbTag)[] {
+    return { scenes: this.scenes, jav: this.jav, movies: this.movies, performers: this.performers, sites: this.sites, tags: this.tags }[kind] ?? [];
+  }
+}
+
+const answer = (status: number, body: unknown): HostFetchResponse => ({ status, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+
+/** One page of a list as ThePornDB pages one (Laravel's `data`, `links`, `meta`), cut at 10,000 results. */
+function paged<T>(all: T[], page: number, perPage: number) {
+  const total = Math.min(all.length, RESULT_CAP);
+  const start = (page - 1) * perPage;
+  const data = all.slice(start, Math.min(start + perPage, total));
+  return {
+    data,
+    links: {},
+    meta: { current_page: page, from: data.length ? start + 1 : null, last_page: Math.max(1, Math.ceil(total / perPage)), per_page: perPage, to: data.length ? start + data.length : null, total },
+  };
+}

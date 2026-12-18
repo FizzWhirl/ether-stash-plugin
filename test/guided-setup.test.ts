@@ -67,7 +67,7 @@ describe("the steps the manifest declares", () => {
     const scope = (schema.groups as Array<{ id: string; fields: Array<{ key: string }> }>).find((g) => g.id === "scope")!;
     assert.deepEqual(
       steps.find((s) => s.key === "import")!.fields,
-      scope.fields.map((f) => f.key).filter((k) => k !== "stashdbApiKey"),
+      scope.fields.map((f) => f.key).filter((k) => k !== "stashdbApiKey" && k !== "theporndbApiKey"),
     );
   });
 

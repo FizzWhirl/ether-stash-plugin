@@ -31,6 +31,7 @@ import { STATUS_PAGE, statusPage, SYNC_ACTION } from "./status/page.ts";
 import { COUNT_ACTION, countAction, DIAGNOSTICS_PAGE, diagnosticsPage } from "./status/diagnostics.ts";
 import { attentionReasons, readAttentionFacts } from "./status/attention.ts";
 import { keyTest, testVerdict } from "./status/test-button.ts";
+import { THEPORNDB_TEST_ROUTE, thePornDBCardTest } from "./theporndb/key.ts";
 import { buildTest, playTest, SETUP_BUILD_ACTION, SETUP_BUILD_TEST, SETUP_PLAY_TEST, SETUP_SOURCES_TEST, SETUP_CONNECTED_TEST, setupBuildAction, sourcesTest, connectedTest } from "./status/guided-setup.ts";
 import { AI_EVAL_PATH, aiEvalStep } from "./eval/ai-tiebreak.ts";
 import { foldersChangedEvent } from "./local/roots.ts";
@@ -138,6 +139,8 @@ async function route(
   if (path === "/ether/test") return json(200, await testVerdict(host()));
   // StashDB's card on Ether's Integrations page: Test connection (`catalogue/integration.ts`).
   if (path === TEST_ROUTE && method === "POST") return json(200, await keyTest(host()));
+  // ThePornDB's card on the same page (`theporndb/key.ts`).
+  if (path === THEPORNDB_TEST_ROUTE && method === "POST") return json(200, await thePornDBCardTest(host()));
   // Ether's setup wizard (`status/guided-setup.ts`); the key's step uses TEST_ROUTE above.
   if (path === SETUP_BUILD_TEST && method === "POST") return json(200, await buildTest(host()));
   if (path === SETUP_SOURCES_TEST && method === "POST") return json(200, await sourcesTest(host()));

@@ -1,0 +1,71 @@
+// The ThePornDB API token: a secret settings field that ThePornDB's card on Ether's Integrations
+// page holds (as StashDB's card holds its key; `catalogue/integration.ts` explains the card), and
+// its check, for the card's Test connection and the Test button.
+//
+// The card's Test connection shows only `ok` (Ether drops a provider's message, which could carry
+// credentials); the Test button says the sentence.
+
+import { duration } from "../catalogue/build-timing.ts";
+import type { Host } from "../host.ts";
+import { createThePornDB, ThePornDBError, type ThePornDB } from "./client.ts";
+
+/** The secret's name is the settings field's key (Ether derives it), and is declared. */
+export const THEPORNDB_KEY_SECRET = "theporndbApiKey";
+export const THEPORNDB_INTEGRATION_KEY = "theporndb";
+/** The card's Test connection (`ContentIntegration.testRoute`: one segment after `setup/`). */
+export const THEPORNDB_TEST_ROUTE = `/ether/v1/setup/${THEPORNDB_INTEGRATION_KEY}`;
+/** Where the Owner saves and checks the token, as every sentence names it. */
+export const THEPORNDB_KEY_PLACE = "ThePornDB's card on Ether's Integrations page";
+
+/** The saved token, or null. */
+export async function readThePornDBKey(host: Host): Promise<string | null> {
+  try {
+    const value = await host.secret?.get(THEPORNDB_KEY_SECRET);
+    return typeof value === "string" && value.trim() !== "" ? value.trim() : null;
+  } catch {
+    return null;
+  }
+}
+
+/** A client with the saved token, paced with the rest of the pool through the install's storage. */
+export function thePornDBFor(host: Host, apiKey: string): ThePornDB {
+  return createThePornDB({ fetch: (request) => host.http.fetch(request), kv: host.kv, apiKey });
+}
+
+export type ThePornDBKeyAnswer = "accepted" | "rejected" | "not checked";
+
+/** ThePornDB asked whether it accepts the saved token (`/auth/user`); null when none is saved. */
+export async function checkThePornDBKey(host: Host): Promise<{ answer: ThePornDBKeyAnswer; why: string } | null> {
+  const key = await readThePornDBKey(host);
+  if (!key) return null;
+  try {
+    await thePornDBFor(host, key).check();
+    return { answer: "accepted", why: "" };
+  } catch (caught) {
+    if (caught instanceof ThePornDBError && caught.failure === "key_rejected") return { answer: "rejected", why: "" };
+    if (caught instanceof ThePornDBError && (caught.failure === "cooling_down" || caught.failure === "paced")) {
+      const what = caught.failure === "cooling_down" ? "ThePornDB refused too many requests" : "ThePornDB is busy with the add-on's other requests";
+      return { answer: "not checked", why: `${what}. The token was not checked; press Test again in ${duration(Math.max(1000, caught.retryInMs))}.` };
+    }
+    const message = (caught instanceof Error ? caught.message : String(caught)).replace(/\.+$/, "");
+    return { answer: "not checked", why: `${message}. The token was not checked; press Test again in a few minutes.` };
+  }
+}
+
+/** ThePornDB's card's Test connection. */
+export async function thePornDBCardTest(host: Host): Promise<{ ok: boolean; message: string }> {
+  const checked = await checkThePornDBKey(host);
+  if (!checked) return { ok: false, message: "No ThePornDB API token is saved." };
+  if (checked.answer === "accepted") return { ok: true, message: "ThePornDB accepted the API token." };
+  if (checked.answer === "rejected") return { ok: false, message: "ThePornDB rejected the API token." };
+  return { ok: false, message: checked.why };
+}
+
+/** The Test button's sentence on the token; null when none is saved. */
+export async function thePornDBTestNote(host: Host): Promise<{ ok: boolean; text: string } | null> {
+  const checked = await checkThePornDBKey(host);
+  if (!checked) return null;
+  if (checked.answer === "accepted") return { ok: true, text: "ThePornDB accepted the API token." };
+  if (checked.answer === "rejected") return { ok: false, text: `ThePornDB rejected the API token; check it on ${THEPORNDB_KEY_PLACE}.` };
+  return { ok: false, text: checked.why };
+}

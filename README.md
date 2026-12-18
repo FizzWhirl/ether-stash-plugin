@@ -105,8 +105,8 @@ and Diagnostics pages.
 
 ## Privacy
 
-The add-on talks to stashdb.org with your API key, and to nothing else unless the Hint providers are
-on. Of the three, only TPB 4K Porn is sent anything about a Scene: its StashDB id, at most once an
+The add-on talks to stashdb.org with your API key, to theporndb.net only if you give it a ThePornDB
+token, and to nothing else unless the Hint providers are on. Of the three, only TPB 4K Porn is sent anything about a Scene: its StashDB id, at most once an
 hour, for a Scene that is played or Prepared ahead with nothing ready to play. Porn Tube and the
 Adult Stremio Addon are only asked for their own lists of newest releases. Turn any of them off in
 the add-on's settings.
@@ -122,6 +122,8 @@ Ether shows these when you install.
 | Network: `stashdb.org` | The Catalogue, images and lists. |
 | Network: `tpb-adult-addon.click`, `ptube.ers.pw`, `asa.00696900.xyz` | The three Hint providers (see [Privacy](#privacy)). |
 | Secret: `stashdbApiKey` | Your StashDB key, kept by Ether and sent only to stashdb.org. |
+| Network: `api.theporndb.net`, `cdn.theporndb.net`, `thumb.theporndb.net` | ThePornDB, when you give it a token. |
+| Secret: `theporndbApiKey` | Your ThePornDB token, kept by Ether and sent only to theporndb.net. |
 | Sources: search and check | Searching Ether's indexers and checking Usenet and debrid. |
 | Media: probe | Reading a Release's length and resolution, to tell the Scene from a trailer. |
 | Folders: read | Reading the folders you pick for your own files. Nothing is written. |
