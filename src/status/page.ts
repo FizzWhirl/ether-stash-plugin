@@ -42,7 +42,7 @@ import { attentionFacts, attentionReasons, besideChecklist } from "./attention.t
 import { readSetup, setupProgress, workingLine } from "./setup.ts";
 import { button, relative, row, table, when, whenIso, type Row } from "./view.ts";
 import { readWorkFacts } from "../work/job.ts";
-import { readThePornDBSync, thePornDBSyncRow } from "../theporndb/sync.ts";
+import { readThePornDBSync, thePornDBSyncFailure, thePornDBSyncRow } from "../theporndb/sync.ts";
 import { readThePornDBKey } from "../theporndb/key.ts";
 import { readAutomaticStudios, type ImportedStudio } from "../theporndb/automatic.ts";
 import { isWanted, RUN_TASK_ACTION, workRows } from "../work/status.ts";
@@ -195,11 +195,12 @@ export function availableAndSynced(state: CatalogueState | null, counts: SceneCo
 /** The page: under a dozen small reads, no network. */
 export async function statusPage(host: Host, now = Date.now()): Promise<StatusPage> {
   const kv = host.kv;
-  const [state, keySaved, thePornDBKeySaved, thePornDBSync, on, queue, prewarm, perDay, usage, scan, counts, record, work, thePornDB, automatic] = await Promise.all([
+  const [state, keySaved, thePornDBKeySaved, thePornDBSync, thePornDBFailure, on, queue, prewarm, perDay, usage, scan, counts, record, work, thePornDB, automatic] = await Promise.all([
     readState(host).catch(() => null),
     readApiKey(host).then((k) => k !== null),
     readThePornDBKey(host).then((k) => k !== null),
     readThePornDBSync(host).catch(() => null),
+    thePornDBSyncFailure(host).catch(() => null),
     stashdbOn(host),
     readQueue(kv),
     readPrewarmState(kv),
@@ -221,7 +222,7 @@ export async function statusPage(host: Host, now = Date.now()): Promise<StatusPa
     row(s.key, `${s.number}. ${s.title}`, s.done ? "Done" : s === progress.next ? s.instruction : s.waiting, s.done ? "positive" : s === progress.next ? "default" : "muted"),
   );
 
-  const attention = besideChecklist(attentionReasons(attentionFacts({ keySaved, thePornDBKeySaved, record, state: catalogueState, thePornDBSync, usage, scan, work, now })), progress.finished).map((r) => row(r.key, r.label, r.text, r.tone));
+  const attention = besideChecklist(attentionReasons(attentionFacts({ keySaved, thePornDBKeySaved, record, state: catalogueState, thePornDBFailure, usage, scan, work, now })), progress.finished).map((r) => row(r.key, r.label, r.text, r.tone));
 
   // Ether's own count as the last finished sync left it (`countInEther`, `catalogue/job.ts`);
   // during the first build, before any sync has finished, the Scene counts' size.

@@ -918,8 +918,8 @@ Ether checks the add-on often. It asks for attention, with a reason, when:
 
 - neither a StashDB API key nor a ThePornDB API token is saved;
 - StashDB rejected the key or ThePornDB the token, or the last StashDB or ThePornDB sync failed
-  (a removed ThePornDB token is no failure: the Catalogue's ThePornDB row says its Scenes are no
-  longer synced);
+  (a removed ThePornDB token, or ThePornDB's card turned off, is no failure: the Catalogue's
+  ThePornDB row says its Scenes are no longer synced);
 - StashDB's key was removed from an install with both (see Connect a Catalogue source);
 - the add-on's storage is 90% full;
 - a scan of your own folders is held back until you confirm it;
