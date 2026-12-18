@@ -58,7 +58,8 @@ What each ticket built, the seams to reuse, decisions, and anything left for lat
   `thePornDBLists.scenes(…, list)` reads `/jav` or `/movies`. The keep leaves out a kind switched
   off. On demand: `AskRecord.lists` (lists still to fetch, the first under way). History walks:
   `Walk.list` / `Walk.walked`; an open walk is one with a kept list not walked (a finished walk
-  reopens when a list is switched on). Sync: each wanted history's newest page per kept list.
+  reopens when a list is switched on). #10's window: `Window.list`, a day's lists in turn. Sync:
+  each wanted history's newest page per kept list.
   Feed: a release starting with a product code is queued while JAV is on and looked up by
   `javTitleOfRelease` (`QueuedRelease.codeFormsTried`). Test: `test/theporndb-jav-movies.test.ts`.
 - **Kind item field (permanent):** `sceneType`, `enum` ["JAV", "Movie"], indexed, label "Scene
