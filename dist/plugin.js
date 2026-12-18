@@ -22130,18 +22130,29 @@ ${phrase}`);
         "no host: this module is running outside Ether. Use MemoryHost for tests and the dev server."
       );
     }
-    return withKvListFixed(raw);
+    return withEtherNullsFixed(raw);
   }
-  function withKvListFixed(host) {
-    const kv = host.kv;
-    if (!kv) return host;
+  function withEtherNullsFixed(host) {
+    const { kv, kinds } = host;
     return {
       ...host,
-      kv: {
-        ...kv,
-        list: async (prefix) => await kv.list(prefix) ?? []
-      }
+      ...kv ? { kv: { ...kv, list: async (prefix) => await kv.list(prefix) ?? [] } } : {},
+      ...kinds ? { kinds: kindsFixed(kinds) } : {}
     };
+  }
+  var fixedKinds = /* @__PURE__ */ new WeakMap();
+  function kindsFixed(kinds) {
+    let fixed = fixedKinds.get(kinds);
+    if (!fixed) {
+      fixed = Object.assign(Object.create(kinds), {
+        items: async (kind, cursor, limit) => {
+          const page = await kinds.items(kind, cursor, limit);
+          return { ...page, items: page?.items ?? [] };
+        }
+      });
+      fixedKinds.set(kinds, fixed);
+    }
+    return fixed;
   }
 
   // src/http.ts

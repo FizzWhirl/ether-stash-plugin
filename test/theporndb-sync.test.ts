@@ -135,6 +135,42 @@ describe("ThePornDB's sync", () => {
     assert.match(row?.value ?? "", /^Synced .*; it syncs every hour$/);
   }));
 
+  // A throwaway install, 2026-12-19: every run stopped "cannot read property '0' of null". Ether's
+  // `kinds.items` answers `items: null`, not `[]`, when no item follows the cursor (a Go nil slice,
+  // `pluginitems/store.go` `KindItems`), and a changed Scene whose id sorts after every held one is
+  // just that read.
+  it("syncs when a changed Scene's id sorts after every Scene held, as Ether answers that read", withClock(async () => {
+    const w = install();
+    await keepOne(w);
+    mock.timers.setTime(Date.now() + 10 * 60_000);
+    edit(w, 2, "Poolside Afternoon, renamed");
+    edit(w, 1, "Behind The Booty (Director's Cut)");
+
+    // As Ether runs the add-on: through its global host, whose keyset read answers null past the last item.
+    const items = w.h.kinds.items.bind(w.h.kinds);
+    (w.h.kinds as { items: unknown }).items = async (kind: string, cursor: string, limit: number) => {
+      const page = await items(kind, cursor, limit);
+      return page.items.length === 0 ? { ...page, items: null } : page;
+    };
+    const global = globalThis as { ether?: unknown };
+    global.ether = w.h;
+    try {
+      mock.timers.setTime(Date.now() + HOUR);
+      let continuation: unknown;
+      for (let i = 0; i < 500; i++) {
+        const reply = (await handle({ method: "POST", path: WORK_JOB, body: continuation === undefined ? {} : { continuation } })).body as unknown as Record<string, unknown>;
+        if (reply.done === true || (await workIdle(w.h))) break;
+        continuation = reply.continuation;
+        mock.timers.setTime(Date.now() + Math.max(100, Number(reply.continueInMs ?? 0)));
+      }
+    } finally {
+      delete global.ether;
+    }
+
+    assert.equal(JSON.parse((await w.h.kv.get("theporndb/sync"))!).lastError, undefined);
+    assert.deepEqual(w.kept().map((i) => i.title), ["Behind The Booty (Director's Cut)"]);
+  }));
+
   it("keeps the Catalogue's ThePornDB Scenes playable when the token is removed, and the Status page says they are no longer synced", withClock(async () => {
     const w = install();
     await keepOne(w);
