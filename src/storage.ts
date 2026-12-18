@@ -26,7 +26,8 @@
 // | `watch/<viewer>/<hex>` (16 per Viewer), `favourites/<viewer>`, `presets/<viewer>` | Each Viewer's own | the rest, never dropped |
 // | `catalogue/state` | The catalogue job | under 2 KB |
 // | `theporndb/sync`, `theporndb/held` | ThePornDB's sync and its run's held ids; whether the Catalogue holds ThePornDB Scenes (`theporndb/sync.ts`, `keep.ts`) | under 8 KB |
-// | `theporndb/merge/pass`, `theporndb/merge/log`, `theporndb/merge/log/<n>`, `theporndb/merge/viewer/<viewer>` | ThePornDB Scenes Merged into StashDB's: the walk, the log (200 a key, kept 30 days), how far each Viewer's history has moved (`theporndb/merge.ts`) | ~25 KB a 200 Merges, a few bytes a Viewer |
+// | `theporndb/merge/pass`, `theporndb/merge/log`, `theporndb/merge/log/<n>`, `theporndb/merge/viewer/<viewer>`, `theporndb/merge/moving/<viewer>` | ThePornDB Scenes Merged into StashDB's: the task's run, the log (200 a key, kept 30 days), how far each Viewer's history has moved and a request's short claim on moving it (`theporndb/merge.ts`) | ~25 KB a 200 Merges, a few bytes a Viewer |
+// | `theporndb/merge/twins/<n>` (64), `theporndb/merge/into/<2 hex>` (256) | Twins proposed for Merging, by StashDB Scene; each Merged ThePornDB Scene's StashDB twin, never dropped (`merge.ts`, `merged.ts`) | ~80 bytes a Scene |
 // | `catalogue/trending` | StashDB's 500 trending Scene ids, fetched daily (`catalogue/trending.ts`) | ~20 KB, skipped if storage is full |
 // | `words/misses`, `words/learned` | Searches waiting to be learned from, and learned words (`words/learned.ts`) | ~15 KB and ~30 KB, capped |
 // | `prewarm/filters-next` | Where the next sync page starts checking Viewers' saved filters (`playback/prewarm-filters.ts`) | a few bytes |

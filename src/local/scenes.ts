@@ -39,13 +39,17 @@ export function withLocalFile(item: KindItemInput): KindItemInput {
 }
 
 /**
- * A Local Scene whose only file is Missing (ticket 08): kept, with its id, history and details, but
- * hidden from StashFlow's lists. `localFile` "no" marks it (no other Scene carries "no"), and the
- * adapter leaves such Scenes out of every list while any exist (`sceneQuery`'s `hideMissing`).
+ * The item kept, with its id and Ether's state of it, but hidden from StashFlow's lists: not
+ * Available, and `localFile` "no", which the adapter leaves out of every list while hiding is on
+ * (`sceneQuery`'s `hideMissing`, `hidden.ts`).
  */
-export function hiddenLocalSceneItem(file: LocalFileRecord, details?: LocalSceneDetails): KindItemInput {
-  const item = localSceneItem(file, details ?? undefined);
+export function hiddenFromLists(item: KindItemInput): KindItemInput {
   return { ...item, fields: { ...(item.fields ?? {}), availability: "no", [LOCAL_FILE_FIELD]: "no" } };
+}
+
+/** A Local Scene whose only file is Missing (ticket 08): kept, with its id, history and details, but hidden (`hiddenFromLists`). */
+export function hiddenLocalSceneItem(file: LocalFileRecord, details?: LocalSceneDetails): KindItemInput {
+  return hiddenFromLists(localSceneItem(file, details ?? undefined));
 }
 
 /** A file name as a title: no folders or extension, its `.` and `_` separators as spaces. */

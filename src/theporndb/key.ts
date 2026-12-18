@@ -17,6 +17,17 @@ import { createThePornDB, ThePornDBError, type ThePornDB } from "./client.ts";
 /** The secret's name is the settings field's key (Ether derives it), and is declared. */
 export const THEPORNDB_KEY_SECRET = "theporndbApiKey";
 export const THEPORNDB_INTEGRATION_KEY = "theporndb";
+/** ThePornDB's card's on/off switch; Ether forces it off while no token is saved. */
+export const THEPORNDB_ENABLED_SETTING = `integration.${THEPORNDB_INTEGRATION_KEY}.enabled`;
+
+/** Whether ThePornDB's card is on. Ether always sends the setting; a host without it (a test's) is on. */
+export async function thePornDBOn(host: Host): Promise<boolean> {
+  try {
+    return (await host.settings?.get())?.[THEPORNDB_ENABLED_SETTING] !== false;
+  } catch {
+    return true;
+  }
+}
 /** The card's Test connection (`ContentIntegration.testRoute`: one segment after `setup/`). */
 export const THEPORNDB_TEST_ROUTE = `/ether/v1/setup/${THEPORNDB_INTEGRATION_KEY}`;
 /** Where the Owner saves and checks the token, as every sentence names it. */

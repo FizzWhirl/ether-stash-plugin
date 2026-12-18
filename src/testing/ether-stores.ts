@@ -19,8 +19,8 @@ export class EtherStores {
   /** The time Ether stamps on a play it is told of: the test's clock when it sets one. */
   clock: () => number = Date.now;
   readonly byViewer = new Map<string, Map<string, KindItemState>>();
-  /** Each Viewer's playlists: the add-on's items in each, in order (Ether's `KindPlaylist.items`). */
-  private readonly lists = new Map<string, { id: string; title: string; items: string[] }[]>();
+  /** Each Viewer's playlists, every entry in order. */
+  private readonly lists = new Map<string, { id: string; title: string; entries: string[] }[]>();
   private readonly host: MemoryHost;
   constructor(host: MemoryHost) {
     this.host = host;
@@ -52,21 +52,37 @@ export class EtherStores {
   favorite = (_kind: string, ids: string[], on: boolean) => {
     for (const id of ids.filter(this.exists)) this.of(this.viewer).set(id, { ...this.one(id), favorite: on });
   };
-  /** A playlist a Viewer made in Ether's apps. */
-  addPlaylist(viewer: string, title: string, items: string[]) {
+  /**
+   * A playlist a Viewer made in Ether's apps: `entries` in order, this add-on's item ids and, for
+   * anything else in Ether (another add-on's, a film), any id starting `elsewhere:`.
+   */
+  addPlaylist(viewer: string, title: string, entries: string[]) {
     const mine = this.lists.get(viewer) ?? [];
-    mine.push({ id: `pl${mine.length + 1}`, title, items: [...items] });
+    mine.push({ id: `pl${mine.length + 1}`, title, entries: [...entries] });
     this.lists.set(viewer, mine);
   }
+  /** A Viewer's playlists as Ether keeps them, every entry. */
   playlistsOf = (viewer: string) => this.lists.get(viewer) ?? [];
+  /** One as Ether hands it to the add-on: its own items, and their positions in the whole playlist. */
+  private shown(p: { id: string; title: string; entries: string[] }): KindPlaylist {
+    const at = p.entries.flatMap((id, i) => (id.startsWith("elsewhere:") ? [] : [i]));
+    return { id: p.id, title: p.title, createdAt: 0, updatedAt: 0, total: p.entries.length, items: at.map((i) => p.entries[i]!), indexes: at };
+  }
   playlists = (_kind: string): KindPlaylist[] => {
     this.of(this.viewer);
-    return this.playlistsOf(this.viewer!).map((p) => ({ id: p.id, title: p.title, createdAt: 0, updatedAt: 0, total: p.items.length, items: [...p.items], indexes: p.items.map((_, i) => i) }));
+    return this.playlistsOf(this.viewer!).map((p) => this.shown(p));
   };
+  playlist = (_kind: string, id: string): KindPlaylist => {
+    this.of(this.viewer);
+    const p = this.playlistsOf(this.viewer!).find((x) => x.id === id);
+    if (!p) throw new Error("not found");
+    return this.shown(p);
+  };
+  /** Ether's `UpdatePlaylist`: the positions removed first, then `add` appended. */
   playlistUpdate = (_kind: string, id: string, update: KindPlaylistUpdate) => {
     const p = this.playlistsOf(this.viewer!).find((x) => x.id === id);
     if (!p) throw new Error("not found");
     const gone = new Set(update.remove ?? []);
-    p.items = [...p.items.filter((_, i) => !gone.has(i)), ...(update.add ?? []).filter(this.exists)];
+    p.entries = [...p.entries.filter((_, i) => !gone.has(i)), ...(update.add ?? []).filter(this.exists)];
   };
 }

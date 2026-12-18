@@ -2,6 +2,7 @@
 //
 // Paths arrive relative to the adapter's mount (`/graphql`, `/scene/<id>/stream`).
 
+import { redirected } from "../theporndb/merged.ts";
 import { isAway, noteAway, originHeader } from "../playback/away.ts";
 import type { Host } from "../host.ts";
 import type { Response } from "../http.ts";
@@ -164,7 +165,8 @@ export async function stashRoute(host: Host, request: AdapterRequest, options: G
 
   const scene = /^\/scene\/([^/]+)\/(stream|stream\.m3u8|screenshot)$/.exec(path);
   if (scene && (method === "GET" || method === "HEAD")) {
-    const id = decodeURIComponent(scene[1]!);
+    // A Merged ThePornDB Scene's id plays and pictures its StashDB twin (`theporndb/merge.ts`).
+    const id = await redirected(host.kv, decodeURIComponent(scene[1]!));
     // A StashDB Scene or a Local Scene (`scene-id.ts`).
     if (!isSceneId(id)) return notFound("scene");
     if (scene[2] === "screenshot") {

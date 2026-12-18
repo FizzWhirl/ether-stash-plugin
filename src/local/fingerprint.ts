@@ -22,6 +22,8 @@ import { sceneDuration } from "../catalogue/item.ts";
 import type { CatalogueSource } from "../catalogue/source.ts";
 import type { CatalogueSources } from "../catalogue/sources.ts";
 import type { FingerprintQuery, StashScene } from "../stashdb/client.ts";
+import type { KvService } from "../host.ts";
+import { mergedInto } from "../theporndb/merged.ts";
 import { DURATION_AGREES } from "./identify.ts";
 
 /** The fingerprints Ether can give, each asked for every new or changed file. */
@@ -127,18 +129,28 @@ export function thePornDBQuery(fp: Fingerprints): FingerprintQuery[] {
  * pHash. A tie on StashDB settles it: ThePornDB is not asked. Throws when a source fails, ThePornDB's
  * `paced` and `cooling_down` included (`theporndb/client.ts`).
  */
-export async function lookUpFingerprintInTurn(sources: CatalogueSources, file: FingerprintFile): Promise<FingerprintVerdict> {
+export async function lookUpFingerprintInTurn(sources: CatalogueSources, file: FingerprintFile, kv: KvService): Promise<FingerprintVerdict> {
   if (sources.stashdb) {
     const [verdict] = await lookUpFingerprints(sources.stashdb, [file]);
     if (verdict) return verdict;
   }
-  return lookUpOnThePornDB(sources, file);
+  return lookUpOnThePornDB(sources, file, kv);
 }
 
-/** A file looked up on ThePornDB alone, by its pHash; null with no ThePornDB key or no pHash. */
-export async function lookUpOnThePornDB(sources: CatalogueSources, file: FingerprintFile): Promise<FingerprintVerdict> {
+/**
+ * A file looked up on ThePornDB alone, by its pHash; null with no ThePornDB key or no pHash. A
+ * ThePornDB Scene Merged into StashDB's (`theporndb/merge.ts`) answers as its StashDB twin, read
+ * from StashDB; with no StashDB key to read it from, nothing (the file is not made that ThePornDB
+ * Scene's again).
+ */
+export async function lookUpOnThePornDB(sources: CatalogueSources, file: FingerprintFile, kv: KvService): Promise<FingerprintVerdict> {
   const asked = thePornDBQuery(file.fingerprints);
   if (!sources.theporndb || asked.length === 0) return null;
   const [found] = await sources.theporndb.scenesByHashes([asked]);
-  return decideByFingerprint(found ?? [], asked, file.durationSec);
+  const verdict = decideByFingerprint(found ?? [], asked, file.durationSec);
+  const hit = sceneOf(verdict);
+  const twin = hit ? (await mergedInto(kv, [hit.id])).get(hit.id.toLowerCase()) : undefined;
+  if (twin === undefined) return verdict;
+  const scene = sources.stashdb ? await sources.stashdb.scene(twin) : null;
+  return scene && !scene.deleted ? { scene } : null;
 }

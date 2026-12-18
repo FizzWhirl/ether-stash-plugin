@@ -46,6 +46,7 @@ import { findGroup, findGroups, listGroups, type GroupContext, type SceneRunner 
 import { askForReleases } from "../playback/asked.ts";
 import { mergeFoldsFor } from "../local/fold.ts";
 import { mergeThePornDBFor } from "../theporndb/merge.ts";
+import { redirected } from "../theporndb/merged.ts";
 import { isLocalSourceId, localFileSources } from "../local/sources.ts";
 import { directVersion } from "./versions.ts";
 import { defaultRelease } from "../playback/resolve.ts";
@@ -344,10 +345,23 @@ export async function answer(host: Host, request: GraphQLRequest, options: Graph
   return result;
 }
 
+/**
+ * The request's Scene id (`id`, or `input.id`) as the StashDB Scene it was Merged into, when it is a
+ * Merged ThePornDB Scene's (`theporndb/merge.ts`): a play, resume point, rating, O-count or look-up
+ * of the old id acts on its twin.
+ */
+async function toMergedTwins(host: Host, vars: Record<string, unknown>): Promise<Record<string, unknown>> {
+  const input = vars.input && typeof vars.input === "object" ? (vars.input as Record<string, unknown>) : null;
+  const out = { ...vars };
+  if (typeof vars.id === "string") out.id = await redirected(host.kv, vars.id);
+  if (input && typeof input.id === "string") out.input = { ...input, id: await redirected(host.kv, input.id) };
+  return out;
+}
+
 async function answerData(host: Host, request: GraphQLRequest, options: GraphQLOptions): Promise<GraphQLResult> {
   const op = operationOf(request);
   // Each root argument under its own name, however the client named its variables (`arguments.ts`).
-  const vars = withArguments(request.query, op, request.variables);
+  const vars = await toMergedTwins(host, withArguments(request.query, op, request.variables));
   if (!op) return error("The request names no operation.", "BAD_REQUEST");
   if (READ_ONLY.has(op)) return error("This server is read-only: it shows the StashDB Catalogue and cannot change it.", "READ_ONLY");
   if (op in EMPTY) return { data: EMPTY[op] };
