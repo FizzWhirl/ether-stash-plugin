@@ -19,7 +19,7 @@ import { PERFORMER_KIND } from "../catalogue/performers.ts";
 import { itemPerformer } from "./performer-catalogue.ts";
 import type { Host } from "../host.ts";
 import type { StashDB } from "../stashdb/client.ts";
-import { isLocalSceneId, isSceneId, isStashDbId, isThePornDbId, sourceOfId } from "../catalogue/scene-id.ts";
+import { isLocalSceneId, isSceneId, isStashDbId, isThePornDbId, sourceOfId, THEPORNDB_PREFIX } from "../catalogue/scene-id.ts";
 import { askForFoundScenes } from "../theporndb/on-demand.ts";
 import { thePornDBPerformer, thePornDBStudio } from "./theporndb-directory.ts";
 import { editsDetails, localSceneUpdate, mayEditLocalScenes, OWNER_EDITS } from "../local/stashflow-edit.ts";
@@ -46,7 +46,7 @@ import { findGroup, findGroups, listGroups, type GroupContext, type SceneRunner 
 import { askForReleases } from "../playback/asked.ts";
 import { mergeFoldsFor } from "../local/fold.ts";
 import { mergeThePornDBFor } from "../theporndb/merge.ts";
-import { redirected } from "../theporndb/merged.ts";
+import { mergedInto } from "../theporndb/merged.ts";
 import { isLocalSourceId, localFileSources } from "../local/sources.ts";
 import { directVersion } from "./versions.ts";
 import { defaultRelease } from "../playback/resolve.ts";
@@ -346,16 +346,30 @@ export async function answer(host: Host, request: GraphQLRequest, options: Graph
 }
 
 /**
- * The request's Scene id (`id`, or `input.id`) as the StashDB Scene it was Merged into, when it is a
- * Merged ThePornDB Scene's (`theporndb/merge.ts`): a play, resume point, rating, O-count or look-up
+ * The request's Scene ids as the StashDB Scenes they were Merged into, when one is a Merged
+ * ThePornDB Scene's (`theporndb/merge.ts`): a play, resume point, rating, O-count or look-up
  * of the old id acts on its twin.
  */
-async function toMergedTwins(host: Host, vars: Record<string, unknown>): Promise<Record<string, unknown>> {
-  const input = vars.input && typeof vars.input === "object" ? (vars.input as Record<string, unknown>) : null;
-  const out = { ...vars };
-  if (typeof vars.id === "string") out.id = await redirected(host.kv, vars.id);
-  if (input && typeof input.id === "string") out.input = { ...input, id: await redirected(host.kv, input.id) };
-  return out;
+export async function toMergedTwins(host: Host, vars: Record<string, unknown>): Promise<Record<string, unknown>> {
+  // Wherever a Scene id is (`id`, `input.id`, `ids`, `scene_ids`, a filter's `id` criterion): any
+  // string that is a Merged id. A Performer's or Studio's `tpdb-` id is never one.
+  const found: string[] = [];
+  const collect = (v: unknown): void => {
+    if (typeof v === "string") {
+      if (v.toLowerCase().startsWith(THEPORNDB_PREFIX)) found.push(v);
+    } else if (Array.isArray(v)) v.forEach(collect);
+    else if (v && typeof v === "object") Object.values(v).forEach(collect);
+  };
+  collect(vars);
+  const into = found.length > 0 ? await mergedInto(host.kv, found) : new Map<string, string>();
+  if (into.size === 0) return vars;
+  const swap = (v: unknown): unknown => {
+    if (typeof v === "string") return into.get(v.toLowerCase()) ?? v;
+    if (Array.isArray(v)) return v.map(swap);
+    if (v && typeof v === "object") return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, swap(x)]));
+    return v;
+  };
+  return swap(vars) as Record<string, unknown>;
 }
 
 async function answerData(host: Host, request: GraphQLRequest, options: GraphQLOptions): Promise<GraphQLResult> {

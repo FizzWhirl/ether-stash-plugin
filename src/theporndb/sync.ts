@@ -40,9 +40,10 @@ import { PER_PAGE, REQUEST_GAP_MS, ThePornDBError, type ThePornDB, type TpdbPerf
 import { wantedHistories, type HistoryOf } from "./history.ts";
 import { stashDbRefused } from "./gap-fill.ts";
 import { listsKept, type ThePornDBList } from "./jav-movies.ts";
-import { mergeIfStrictTwin } from "./merge.ts";
+import { noteStrictTwin } from "./merge.ts";
 import { holdsThePornDBScenes, keepThePornDBScenes, keptThePornDBItem, thePornDBNames } from "./keep.ts";
 import { THEPORNDB_INTEGRATION_KEY, THEPORNDB_KEY_PLACE, readThePornDBKey, thePornDBFor, thePornDBOn } from "./key.ts";
+import { endTurn, takeTurn, TURN_WAIT_MS } from "./turns.ts";
 import { kvIds, thePornDBLists, thePornDBSceneIn, thePornDBSource, TPDB_QUERY } from "./source.ts";
 
 export const SYNC_STATE_KEY = "theporndb/sync";
@@ -142,8 +143,8 @@ async function advance(host: Host, tpdb: ThePornDB, source: CatalogueSource, run
     if (run.stream === "scenes" || run.stream === "jav" || run.stream === "movies") {
       // From its own list: ThePornDB answers a JAV title or movie by id nowhere else.
       const scene = await thePornDBSceneIn(tpdb, run.stream, next);
-      // One surely StashDB's is Merged into it (`merge.ts`), with a StashDB key; one Merged stays so.
-      if (scene && (await mergeIfStrictTwin(host, scene, now))) return { ...run, pending: rest };
+      // One surely StashDB's is noted for the task to Merge (`merge.ts`); one Merged is left as it is.
+      if (scene && (await noteStrictTwin(host, scene, now))) return { ...run, pending: rest };
       const kept = scene ? await keepThePornDBScenes(host, [scene], now) : { written: [] };
       return { ...run, pending: rest, refreshed: run.refreshed + kept.written.length };
     }
@@ -180,6 +181,16 @@ async function advance(host: Host, tpdb: ThePornDB, source: CatalogueSource, run
 
 /** One step of the sync. */
 export async function thePornDBSyncStep(host: Host, now: number): Promise<TaskStep> {
+  // Never beside a step of the task "ThePornDB Scenes into StashDB" (`turns.ts`).
+  if (!(await takeTurn(host, "sync", now))) return { done: false, progress: "Syncing ThePornDB: waiting for ThePornDB Scenes into StashDB.", continueInMs: TURN_WAIT_MS };
+  try {
+    return await syncStep(host, now);
+  } finally {
+    await endTurn(host, "sync");
+  }
+}
+
+async function syncStep(host: Host, now: number): Promise<TaskStep> {
   const key = await syncKey(host);
   const state = await readThePornDBSync(host);
   if (!key) return { done: true, progress: "ThePornDB is not synced: nothing to sync, or no token, or its card is off." };

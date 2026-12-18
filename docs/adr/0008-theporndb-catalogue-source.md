@@ -58,7 +58,8 @@ No list of Studios to pick, and no Studio named in code (generic rules only):
   **Merge** into the StashDB Scene, its Favourites, Watch history, Releases and Local file links
   moving with it. As built (#17): "Favourites" here are Ether's favourites of the Scene (the
   add-on's Performer, Studio and Tag Favourites follow #16 and #15); only a strict twin is Merged
-  (one StashDB Scene, the same title, no other ThePornDB Scene for it), as a Merge cannot be undone;
+  (one StashDB Scene, Performers on both sides, the same title, no other ThePornDB Scene for it),
+  as a Merge cannot be undone;
   the ThePornDB Scene is kept hidden for good and its id redirected to the StashDB Scene.
 - **A key removed:** that source's Scenes stay, no longer synced, and the Status page says so.
   Nothing is deleted unless the Owner asks.
