@@ -30,7 +30,8 @@ import { noteMissing } from "./missing.ts";
 import { absolutePath } from "./roots.ts";
 import { LOCAL_SCAN_TASK_NAME, readScanState, runScanNow, writeScanState } from "./scan.ts";
 import { RUN_NOW_JOB } from "../work/routes.ts";
-import { writeLocalScene, writeSceneWithFile } from "./scenes.ts";
+import { writeLocalScene } from "./scenes.ts";
+import { writeSceneWithFile } from "./scene-with-file.ts";
 import { isSceneFile, LocalFileStore, sceneOfRecord, type LocalFileRecord } from "./store.ts";
 
 /** The page's one form (`/ether/action/local-file`): `file`, and `change`, Remove or Restore. */

@@ -3,7 +3,7 @@
 // nothing a Viewer did with it is lost. A Merge cannot be undone, so it is strict; anything less
 // leaves the ThePornDB Scene as it is (showing a Scene twice beats Merging two Scenes wrongly).
 //
-// - **Surely the same** (`strictTwin`): exactly one StashDB Scene Matches it (`stashDbHolds`: the
+// - **Surely the same** (`strictTwin`, `gap-fill.ts`): exactly one StashDB Scene Matches it (`stashDbHolds`: the
 //   paired Studio, the same day, a Performer in common), both name Performers (an equal title alone
 //   is not enough: two "Compilation" Scenes with none stay apart), the titles agree (case and
 //   punctuation aside; "Part 2" is not "Part 1"), and no other held ThePornDB Scene is known to have
@@ -12,8 +12,9 @@
 //   StashDB Scene's; its stored Releases join the StashDB Scene's; the StashDB Scene is written to
 //   the Catalogue; the Merge is logged and the redirect noted (`merged.ts`); and only then is the
 //   ThePornDB Scene's item hidden from every list (`hiddenFromLists`), so a failure on the way never
-//   leaves an item hidden with no Merge to account for it. The hidden item is never deleted: Ether's
-//   plays, rating, favourite and playlist entries of it stay.
+//   leaves an item hidden with no Merge to account for it. A StashDB Scene the Owner's What to
+//   import leaves out (`keepScene`) is never Merged into: the ThePornDB Scene stays as it is. The
+//   hidden item is never deleted: Ether's plays, rating, favourite and playlist entries of it stay.
 // - **Redirected:** every read and write of a Merged `tpdb-` id (StashFlow's requests, the stream
 //   route, Play) acts on its StashDB twin (`redirected`); a keep never writes a Merged Scene again,
 //   and a pHash match on it is its twin's (`local/fingerprint.ts`).
@@ -47,7 +48,7 @@
 // `PER_REQUEST` (one `kinds.state` call, one `kinds.playlists` call). Several instances share the
 // storage: nothing here is kept in memory, and a Merge moved twice is moved once (`mergedFrom`).
 
-import { readFilters } from "../catalogue/filters.ts";
+import { keepScene, readFilters } from "../catalogue/filters.ts";
 import { SCENE_TYPE_FIELD, sceneToItem } from "../catalogue/item.ts";
 import { readApiKey } from "../stashdb/key.ts";
 import { KIND } from "../catalogue/kind.ts";
@@ -70,8 +71,7 @@ import { readJSON } from "../storage.ts";
 import { UPKEEP } from "../work/chooser.ts";
 import { stopped, type Task, type TaskStep } from "../work/task.ts";
 import { REQUEST_GAP_MS } from "./client.ts";
-import { sameTitle } from "../matching/fold-name.ts";
-import { stashDbBeside, stashDbHolds } from "./gap-fill.ts";
+import { stashDbBeside, stashDbHolds, strictTwin } from "./gap-fill.ts";
 import { refused } from "./refusals.ts";
 import { LIST_OF_TYPE, type ThePornDBList } from "./jav-movies.ts";
 import { HELD_KEY, holdsThePornDBScenes, keptThePornDBItem } from "./keep.ts";
@@ -176,17 +176,6 @@ export async function mergedThePornDBHidden(kv: KvService): Promise<string[]> {
   return log.next > 0 ? [`${THEPORNDB_PREFIX}merged:${log.next}`] : [];
 }
 
-/**
- * The StashDB Scene a ThePornDB Scene surely is, or null: exactly one Matches it (`matches`, from
- * `stashDbHolds`), both name Performers (so one is in common), and its title is the same.
- */
-export function strictTwin(scene: StashScene, matches: StashScene[] | undefined): StashScene | null {
-  const twins = [...new Map((matches ?? []).map((t) => [t.id, t])).values()];
-  const twin = twins.length === 1 ? twins[0]! : null;
-  if (!twin || scene.performers.length === 0 || twin.performers.length === 0) return null;
-  return sameTitle(scene.title, twin.title) ? twin : null;
-}
-
 /** Propose `to` as `from`'s twin; answers every held ThePornDB Scene proposed for `to`. */
 async function propose(kv: KvService, from: string, to: string): Promise<string[]> {
   const k = twinKeyOf(to);
@@ -219,6 +208,9 @@ export async function mergeIntoStashDB(host: Host, from: string, to: StashScene,
   const held = await keptThePornDBItem(host, from);
   if (!held) return false;
   if (!(await mergedInto(host.kv, [from])).has(from)) {
+    // A StashDB Scene the Owner's What to import leaves out is not written: the ThePornDB Scene stays as it is.
+    const filters = await readFilters(host);
+    if (!keepScene(to, filters)) return false;
     const files = new LocalFileStore(host.kv);
     for (const r of await files.inLibraryFor(from)) {
       const next = movedRecord(r, from, to);
@@ -231,7 +223,7 @@ export async function mergeIntoStashDB(host: Host, from: string, to: StashScene,
       await releases.update(to.id, (kept) => (kept.releases.length === 0 ? moving : { ...kept, releases: joined(kept.releases, moving.releases) }));
     }
     const withFile = (await files.scenesWithFiles([to.id])).size > 0;
-    const item = sceneToItem(to, withFile || (await releases.availability([to.id])).has(to.id), await readFilters(host));
+    const item = sceneToItem(to, withFile || (await releases.availability([to.id])).has(to.id), filters);
     await kindsOf(host).upsert(KIND, [withFile ? withLocalFile(item) : item]);
     // Logged before it is noted (a Merge noted is not Merged again), and both before the item is hidden.
     await appendMerge(host.kv, { from, to: to.id, at: now });
