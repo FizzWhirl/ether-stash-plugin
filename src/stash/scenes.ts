@@ -69,6 +69,8 @@ export interface SceneContext {
    * so a Performer's Scenes are both sources'. Absent: the ids alone.
    */
   performerTwins?: (ids: string[]) => Promise<string[]>;
+  /** These Studio ids with each StashDB Studio's ThePornDB twins (`theporndb/stashdb-lists.ts`). */
+  studioTwins?: (ids: string[]) => Promise<string[]>;
   /** The Viewer's starred Performers, for `performer_favorite`. */
   favouritePerformers?: string[];
   /** The Viewer's history, read only when a criterion or sort needs it; absent without a Viewer. */
@@ -409,7 +411,14 @@ export async function sceneQuery(filter: FindFilter, sceneFilter: Record<string,
           blank[field] = nullModifier === "IS_NULL";
           break;
         }
-        const named = await nameFacet(c, kind, key, ctx.names);
+        // A StashDB Studio's list shows the Scenes kept from its ThePornDB twins too (any of them,
+        // or none of them; all of them as given), under ThePornDB's spelling of the name.
+        const studioModifier = (c as { modifier?: string }).modifier ?? "INCLUDES";
+        const withTwins = key === "studios" && ctx.studioTwins && !(studioModifier === "INCLUDES_ALL" && idsOf(c).length > 1);
+        const criterion = withTwins
+          ? { ...(c as object), value: await ctx.studioTwins!(idsOf(c)), excludes: await ctx.studioTwins!(idsOf({ value: (c as { excludes?: unknown }).excludes })) }
+          : c;
+        const named = await nameFacet(criterion, kind, key, ctx.names);
         // A Studio with its sub-studios (`depth` other than 0, 2026-11-25): a network's Scenes are
         // its sub-studios', which carry it as `network` (as the search box reads one), and its
         // own, which carry it as `studio`: one any-of across both fields (ether#807), beside any

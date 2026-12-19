@@ -36,16 +36,17 @@
 // | `theporndb/merge/candidate/<tpdb- id>`, `theporndb/turn/<sync or merge>` | A held Scene ThePornDB's sync or the daily check found a strict twin for (its twin, day and time), until the task takes it or the run starts afresh; the sync's and the task's turns, so neither steps beside the other (`merge.ts`, `turns.ts`) | ~60 bytes each |
 // | `theporndb/merge/twins/<n>` (64), `theporndb/merge/into/<2 hex>` (256) | Twins proposed for Merging, by StashDB Scene; each Merged ThePornDB Scene's StashDB twin, never dropped (`merge.ts`, `merged.ts`) | ~80 bytes a Scene |
 // | `theporndb/pair/performer/<2 hex>` (256), `theporndb/pair/stashdb-performer/<2 hex>` (256) | Each ThePornDB Performer's pairing with a StashDB Performer (or none, asked again in a week); each StashDB Performer's paired ThePornDB ids and the StashDB merges followed (`theporndb/performer-pair-store.ts`) | ~100 bytes a Performer |
+// | `theporndb/pair/stashdb-studio/<2 hex>` (256), `theporndb/more/<2 hex>` (64) | Each StashDB Studio's ThePornDB twins (name and address agree); whether ThePornDB clearly has more Scenes of a twin than StashDB, kept 30 days and dropped after (`theporndb/stashdb-lists.ts`) | ~80 bytes a Studio; ~80 bytes a twin opened within the month |
 // | `catalogue/trending` | StashDB's 500 trending Scene ids, fetched daily (`catalogue/trending.ts`) | ~20 KB, skipped if storage is full |
 // | `words/misses`, `words/learned` | Searches waiting to be learned from, and learned words (`words/learned.ts`) | ~15 KB and ~30 KB, capped |
 // | `prewarm/filters-next` | Where the next sync page starts checking Viewers' saved filters (`playback/prewarm-filters.ts`) | a few bytes |
 //
-// With a ThePornDB token, ThePornDB's fixed keys are 2,160 (`names` 768, `n` 256, the three
-// pairings 768, `merge/into` 256 and `merge/twins` 64, `pair/tags` 17, `lists` 16, 15 singletons) and two a
+// With a ThePornDB token, ThePornDB's fixed keys are 2,480 (`names` 768, `n` 256, the four
+// pairings 1,024, `more` 64, `merge/into` 256 and `merge/twins` 64, `pair/tags` 17, `lists` 16, 15 singletons) and two a
 // Viewer (`merge/viewer`, `merge/moving`); an install of StashDB alone writes none of them. Its
 // per-item keys are one a wanted history, one an ask for at most a week, `merge/candidate` until
 // the task takes it and `merge/log/<n>` one a 200 Merges for 30 days. Beside the rest of the
-// add-on's (about 3,000 fixed), that leaves some 4,800 of the 10,000 keys for the per-item ones and
+// add-on's (about 3,000 fixed), that leaves some 4,500 of the 10,000 keys for the per-item ones and
 // the Viewers'. `test/storage-budget.test.ts` fails when a `theporndb/` key family is not listed.
 //
 // Pack file lists are not in kv: each is a durable blob of its own (`PackStore` in

@@ -496,6 +496,10 @@ export function stashdbFetch(db: FakeStashDB): HttpService["fetch"] {
     } else if (query.includes("queryScenes") && variables.input?.sort === "UPDATED_AT" && !variables.input.performers && !variables.input.tags && !variables.input.parentStudio && !variables.input.studios && !variables.input.date) {
       // The catalogue's walk of every Scene, or of those changed, without an import scope.
       data = { queryScenes: await db.scenesByUpdated(variables.input.page, variables.input.per_page) };
+    } else if (query.includes("queryScenes") && variables.input?.sort === "CREATED_AT" && (variables.input.parentStudio || variables.input.performers)) {
+      // A Studio's (its child Studios' too) or Performers' Scenes, oldest created first.
+      const filter = variables.input.parentStudio ? { by: "parentStudio" as const, id: String(variables.input.parentStudio) } : { by: "performers" as const, ids: variables.input.performers.value as string[] };
+      data = { queryScenes: await db.scenesByCreated(variables.input.page, variables.input.per_page, filter) };
     } else if (query.includes("queryEdits")) data = { queryEdits: { count: 0, edits: [] } };
     else if (query.includes("queryPerformers")) data = { queryPerformers: await db.performers(variables.input) };
     else if (query.includes("queryStudios")) data = { queryStudios: await db.studios(variables.input) };

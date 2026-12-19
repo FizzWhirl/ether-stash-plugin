@@ -656,3 +656,24 @@ Performer, Studio or Tag take StashDB ids only. No kind item field or manifest p
   filters on the list the count is the held one. Not timed on live.
 - **Matching:** unchanged (the same keep and gap-fill, now also in the request). No kind item
   field, settings key or manifest permission added.
+
+## StashDB Studio's or Performer's list with ThePornDB's extras (2026-12-19, "Cheaper")
+
+- **Built:** `theporndb/stashdb-lists.ts`: `noteStudioTwin` / `studioTwinsOf` / `studioTwins`
+  (StashDB Studio → ThePornDB twins, written by `stashDbStudiosOf` when name and address agree and by
+  `history.ts`'s twin step), `thePornDBTwinOf` (Studio or Performer), `twinVerdict` (ThePornDB's
+  total, a page of 1, vs StashDB's `studioScenes` / `performerScenes` count, a page of 1; kept 30
+  days), `clearlyMore` (≥ 20 Scenes and ≥ 10% more). `askForFoundScenes` (`on-demand.ts`) asks the
+  twin through `answerInRequest` when the verdict says more (`twinWorthFetching`, `soleStashDbList`);
+  the count is never ThePornDB's. `stash/scenes.ts` reads `SceneContext.studioTwins` so a StashDB
+  Studio's list names its twins' Studio names. Fake StashDB answers `queryScenes` by `parentStudio`
+  or `performers` sorted by created. Test: `test/theporndb-stashdb-lists.test.ts`.
+- **Seams to reuse:** `studioTwins` / `thePornDBTwinOf` for anything going from a StashDB Studio to
+  ThePornDB's; `twinVerdict` for any other "does ThePornDB have more" question.
+- **Decisions:** StashDB's own count (the Catalogue may hold a window); capped twins skipped and
+  remembered as such for the month; first twin noted when several; a verdict not asked in time is
+  not stored. Pairings made before this build have no reverse entry until re-paired (a week at
+  most; no migration, unreleased data).
+- Keys added: `theporndb/pair/stashdb-studio/<hh>` (256), `theporndb/more/<hh>` (64), in
+  `storage.ts`. No kind item field, settings key or manifest permission added. Matching unchanged.
+
