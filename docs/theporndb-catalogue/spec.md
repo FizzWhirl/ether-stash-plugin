@@ -419,7 +419,13 @@ Scene. A key removed leaves its Scenes in place, no longer synced.
   pairing only while under a week old, as for a keep, never renewed there since an item has no
   Studio address to pair it by: its Scenes wait for a keep to pair it again); each with a strict
   twin is noted (`theporndb/merge/candidate/<id>`) and Merged as the sync's notes are, with the same
-  safeguards: every note is proposed before any is Merged, so two notes for one twin give neither. An item keeps only Performers' names of two words or more, so any other StashDB Scene
+  safeguards: every note is proposed before any is Merged, so two notes for one twin give neither.
+  A note (its twin, day and time) is a hint, never a decision: it is Merged only after a daily check
+  that started after it was written (or the run, for one from before it), which proposes every held
+  Scene in the 30 days and every one on a noted day, however old, for each StashDB Scene a strict twin
+  could be; and only when StashDB, asked again just before, still says it is surely that twin. Notes
+  go whenever the run starts afresh. So a Scene ThePornDB's sync notes waits for the next daily
+  check, a day at most. An item keeps only Performers' names of two words or more, so any other StashDB Scene
   of the paired Studio that day naming Performers counts as a Match too (it might be one through a
   name the item lacks): two for one, neither. 30 days because StashDB's lag is on the newest days
   and each day checked costs StashDB a read of its paired Studios' Scenes every day; an older Scene
