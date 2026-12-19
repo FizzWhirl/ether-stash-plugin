@@ -61,11 +61,11 @@ import { QUEUE_PERIOD_MS, stopped, type Task, type TaskStep } from "../work/task
 import { PER_PAGE, REQUEST_GAP_MS, type TpdbSite } from "./client.ts";
 import { unwantHistory, wantHistory } from "./history.ts";
 import { KEY_REMOVED_TEXT, stashDbKeyRemoved } from "./key-removed.ts";
-import { refused } from "./refusals.ts";
-import { keepThePornDBScenes, keptThePornDBItem, readCreatorSites } from "./keep.ts";
+import { refused, thePornDBRefused } from "./refusals.ts";
+import { keepThePornDBScenes, keptThePornDBItem, readCreatorSites, type CreatorSites } from "./keep.ts";
 import { readThePornDBKey, thePornDBFor } from "./key.ts";
 import { listsKept, type ThePornDBList } from "./jav-movies.ts";
-import { queueSiteReads, readNextSite } from "./single-creator.ts";
+import { forgetStudioReads, queueStudioReads, readNextStudio } from "./single-creator.ts";
 import { sceneFromThePornDB } from "./source.ts";
 
 /** The What to import setting listing ThePornDB Studios whose whole history is imported. */
@@ -228,7 +228,7 @@ export interface DayPlace {
  * next, null at its end; or the step a refusal answers (`refused`, opened by `doing`). `skipHeld`
  * (a re-walk): a Scene the Catalogue holds already is not written again, nor asked of StashDB.
  */
-export async function walkDayPage(host: Host, token: string, day: string, at: DayPlace, lists: readonly ThePornDBList[], now: number, doing: string, skipHeld = false): Promise<{ kept: number; next: DayPlace | null } | { refused: TaskStep }> {
+export async function walkDayPage(host: Host, token: string, day: string, at: DayPlace, lists: readonly ThePornDBList[], now: number, doing: string, skipHeld = false, creatorSites?: CreatorSites): Promise<{ kept: number; next: DayPlace | null } | { refused: TaskStep }> {
   let got;
   try {
     got = await thePornDBFor(host, token).scenesOn(at.list, day, at.page);
@@ -243,9 +243,10 @@ export async function walkDayPage(host: Host, token: string, day: string, at: Da
     for (const s of scenes) if (await keptThePornDBItem(host, s.id.toLowerCase())) held.add(s.id);
     scenes = scenes.filter((s) => !held.has(s.id));
   }
+  creatorSites ??= await readCreatorSites(host);
   let kept;
   try {
-    kept = scenes.length === 0 ? { written: [] } : await keepThePornDBScenes(host, scenes, now, { newScenes: true });
+    kept = scenes.length === 0 ? { written: [] } : await keepThePornDBScenes(host, scenes, now, { newScenes: true, recentDaysWalk: true, creatorSites });
   } catch (caught) {
     // StashDB could not say which of them it holds: nothing kept, asked again later.
     const later = refused(caught, doing);
@@ -253,9 +254,9 @@ export async function walkDayPage(host: Host, token: string, day: string, at: Da
     throw caught;
   }
   // Rule B: the parentless sites kept here unread are read by the next steps (`single-creator.ts`).
-  if (kept.written.length > 0 && (await readCreatorSites(host)) !== "on") {
+  if (kept.written.length > 0 && creatorSites !== "on") {
     const written = new Set(kept.written.map((i) => i.id));
-    await queueSiteReads(host, scenes.filter((s) => written.has(s.id)), got.items.flatMap((s) => (s.site ? [s.site] : [])), now);
+    await queueStudioReads(host, scenes.filter((s) => written.has(s.id)), got.items.flatMap((s) => (s.site ? [s.site] : [])), now);
   }
   const listEnded = !got.more || got.items.length < PER_PAGE;
   const nextList = listEnded ? lists[lists.indexOf(at.list) + 1] : at.list;
@@ -278,21 +279,27 @@ export async function windowStep(host: Host, now: number): Promise<TaskStep> {
   const { due, dueAgain, days, state } = await daysToWalk(host, now);
   if (!token || due.length + dueAgain.length === 0) return { done: true, progress: "No new releases to import from ThePornDB." };
   if (await stashDbKeyRemoved(host)) return { done: true, progress: `Importing ThePornDB's new releases waits: ${KEY_REMOVED_TEXT}.` };
-  // A site the walk met unread is read before the next page (rule B, `single-creator.ts`), one a step.
-  try {
-    const read = await readNextSite(host, thePornDBFor(host, token), now);
-    if (read) return { done: false, progress: "Reading a ThePornDB site's newest Scenes, to tell whether it is one creator's own.", continueInMs: REQUEST_GAP_MS };
-  } catch (caught) {
-    const later = refused(caught, "Reading a ThePornDB site's newest Scenes");
-    if (later) return later;
-    throw caught;
+  // A Studio the walk met unread is read before the next page (rule B, `single-creator.ts`), one a
+  // step; with creator sites kept everywhere none needs reading. One ThePornDB will not answer is
+  // left for the walk to meet again, and the walk goes on.
+  const creatorSites = await readCreatorSites(host);
+  if (creatorSites === "on") await forgetStudioReads(host);
+  else {
+    const doing = "Reading a ThePornDB Studio's newest Scenes, to tell whether it is a single creator's own";
+    try {
+      if (await readNextStudio(host, thePornDBFor(host, token), now, (caught) => thePornDBRefused(caught, doing) !== null)) return { done: false, progress: `${doing}.`, continueInMs: REQUEST_GAP_MS };
+    } catch (caught) {
+      const later = thePornDBRefused(caught, doing);
+      if (later) return later;
+      // Taken off the list: on to the walk.
+    }
   }
   const lists = await listsKept(host);
   const first = due.length > 0;
   const under = first ? state : (state.rewalk ?? {});
   const { day, at } = resumeAt(under, first ? due : dueAgain, lists);
   const doing = first ? `Importing ThePornDB's releases of ${day}` : `Importing ThePornDB's releases of ${day} again`;
-  const walked = await walkDayPage(host, token, day, at, lists, now, doing, !first);
+  const walked = await walkDayPage(host, token, day, at, lists, now, doing, !first, creatorSites);
   if ("refused" in walked) return walked.refused;
   const total = (state.total ?? 0) + walked.kept;
   const again = againKept(state.again, now);

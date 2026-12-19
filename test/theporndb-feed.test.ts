@@ -154,6 +154,19 @@ describe("the feed on a ThePornDB-only install", () => {
     assert.equal(await new ReleaseStore(w.h).get(`tpdb-${unmatched.id}`), null);
   }));
 
+  it("on Only when looked up, keeps no creator site's Scene whose Matched Release is an incomplete NZB", withClock(async () => {
+    const w = install();
+    const { infoHash: _torrent, cached: _cached, ...named } = release("Manyvids", creatorScenes[1]!, 1);
+    w.indexed.push({ ...named, nzbRef: "https://nzb/incomplete" });
+    (w.h as unknown as { sources: unknown }).sources = {
+      resolve: (q: { kind: string; candidate?: { nzbRef: string } }) =>
+        q.kind === "usenet_check" ? { candidates: [{ nzbRef: q.candidate!.nzbRef, usenetCheck: { available: false, checked: 30, missing: 9 } }] } : { candidates: q.kind === "indexer_search" ? w.indexed : [] },
+    };
+    await backgroundWork(w);
+    assert.deepEqual(w.kept(), [], "Matched, but nothing to play: not kept");
+    assert.equal(await lookedUpOn(w.h, `tpdb-${creatorScenes[1]!.id}`), null, "nor noted looked up");
+  }));
+
   it("makes a network a platform only when two of its Studios are named after it with a colon", withClock(async () => {
     const w = install();
     w.indexed.push(...lensScenes.map((s, k) => release(s.site!.name.replace(/\W/g, ""), s, k + 1)));

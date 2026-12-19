@@ -249,7 +249,7 @@ async function keepInRequest(host: Host, scenes: StashScene[], now: number, unti
 /** Keeps fetched Scenes, StashDB's in place of those it holds; with StashDB's key removed, only those of a Studio StashDB was found not to hold (`key-removed.ts`). */
 async function keepFetched(host: Host, scenes: StashScene[], now: number) {
   const fits = (await stashDbKeyRemoved(host)) ? await mayBeStashDbs(host, scenes) : new Set<string>();
-  const kept = await keepThePornDBScenes(host, fits.size > 0 ? scenes.filter((s) => !fits.has(s.id)) : scenes, now, { inPlace: true, lookedUp: true });
+  const kept = await keepThePornDBScenes(host, fits.size > 0 ? scenes.filter((s) => !fits.has(s.id)) : scenes, now, { inPlace: true });
   // Looked up: each kept Scene's lookup record restarts its Rolling window (`scope/seen.ts`).
   await noteLookedUp(host, kept.written.map((i) => i.id), now);
   return kept;
