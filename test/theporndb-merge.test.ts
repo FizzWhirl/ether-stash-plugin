@@ -281,6 +281,8 @@ describe("a StashDB key added later: ThePornDB Scenes StashDB holds are Merged",
       for (let i = 0; i < 100 && !(await thePornDBSyncStep(w.h, Date.now())).done; i++) mock.timers.setTime(Date.now() + 5_000);
       assert.ok((await listed(w)).includes(BOOTY));
       assert.equal(await w.h.kv.get("theporndb/merge/log"), null, "the sync writes no Merge");
+      // Merged once the next daily check has looked for a look-alike.
+      mock.timers.setTime(Date.now() + DAY);
       await runBackgroundWork(w);
     } finally {
       Object.assign(booty, before);
@@ -588,5 +590,80 @@ describe("both keys: a held ThePornDB Scene StashDB adds later (the daily check)
     await runBackgroundWork(w);
     assert.deepEqual(await listed(w), [S1]);
     assert.deepEqual(await history(w, S1), [2, 0, 300, 80], "moved once");
+  }));
+
+  /** ThePornDB changes `changed`, and its hourly sync alone runs: it notes each with a strict twin. */
+  async function syncNotes(w: Install, changed: TpdbScene[]) {
+    const before = changed.map((s) => ({ ...s }));
+    for (const s of changed) s.last_updated = new Date(Date.now()).toISOString();
+    try {
+      mock.timers.setTime(Date.now() + 2 * 3_600_000);
+      for (let i = 0; i < 100 && !(await thePornDBSyncStep(w.h, Date.now())).done; i++) mock.timers.setTime(Date.now() + 5_000);
+    } finally {
+      changed.forEach((s, i) => Object.assign(s, before[i]));
+    }
+  }
+
+  it("does not Merge on a note StashDB has since made unsure: a second StashDB Scene added while its key was away", withClock(T0, async () => {
+    const { w, other } = await keptWhileStashDBLacksThem([booty]);
+    w.db.scenes = [other, stashBooty()];
+    await syncNotes(w, [booty]);
+    // The Catalogue built from StashDB, so a task of ThePornDB's notes the key gone.
+    await w.h.kv.put(STATE_KEY, JSON.stringify({ version: 1, scenesSince: new Date(T0).toISOString(), editsSince: null, run: null, lastError: null, lastFinished: T0 }));
+    w.removeStashDB();
+    assert.equal(await stashDbKeyRemoved(w.h), true, "a task of ThePornDB's sees it gone");
+    // StashDB adds another of that Studio and day with Sisi Rose: the Scene is no longer surely S1.
+    w.db.scenes = [other, stashBooty(), { ...stashBooty(), id: "s-bts", title: "Behind The Booty: BTS" }];
+    w.addStashDB();
+    mock.timers.setTime(Date.now() + 60_000);
+    await runBackgroundWork(w);
+    mock.timers.setTime(Date.now() + DAY);
+    await runBackgroundWork(w);
+    assert.ok((await listed(w)).includes(BOOTY), "a note is a hint: not Merged");
+  }));
+
+  it("does not Merge on a note StashDB has since made unsure, though the task never saw the key gone", withClock(T0, async () => {
+    const { w, other } = await keptWhileStashDBLacksThem([booty]);
+    w.db.scenes = [other, stashBooty()];
+    await syncNotes(w, [booty]);
+    w.db.scenes = [other, stashBooty(), { ...stashBooty(), id: "s-bts", title: "Behind The Booty: BTS" }];
+    mock.timers.setTime(Date.now() + DAY);
+    await runBackgroundWork(w);
+    assert.ok((await listed(w)).includes(BOOTY), "a note is a hint: not Merged");
+  }));
+
+  it("does not Merge a Scene the sync notes while a held look-alike has the same twin", withClock(T0, async () => {
+    const again = scene(6, "Behind The Booty", "2026-12-10");
+    const { w, other } = await keptWhileStashDBLacksThem([booty, again]);
+    w.db.scenes = [other, stashBooty()];
+    // Only one of them changes on ThePornDB.
+    await syncNotes(w, [booty]);
+    await runBackgroundWork(w);
+    mock.timers.setTime(Date.now() + DAY);
+    await runBackgroundWork(w);
+    const shown = await listed(w);
+    assert.ok(shown.includes(BOOTY) && shown.includes(`tpdb-${again.id}`), "two for one: neither");
+  }));
+
+  it("does not Merge a Scene the sync notes while a held look-alike older than 30 days has the same twin", withClock(T0, async () => {
+    const old = scene(8, "Old Times", "2026-11-01");
+    const oldAgain = scene(9, "Old Times", "2026-11-01");
+    const { w, other } = await keptWhileStashDBLacksThem([old, oldAgain]);
+    w.db.scenes = [other, { ...stashBooty(), id: "s7", title: "Old Times", release_date: "2026-11-01" }];
+    await syncNotes(w, [old]);
+    await runBackgroundWork(w);
+    mock.timers.setTime(Date.now() + DAY);
+    await runBackgroundWork(w);
+    const shown = await listed(w);
+    assert.ok(shown.includes(`tpdb-${old.id}`) && shown.includes(`tpdb-${oldAgain.id}`), "two for one: neither");
+  }));
+
+  it("Merges a Scene the sync notes after the next daily check, a day later at most", withClock(T0, async () => {
+    const { w, other } = await keptWhileStashDBLacksThem([booty]);
+    w.db.scenes = [other, stashBooty()];
+    await syncNotes(w, [booty]);
+    mock.timers.setTime(Date.now() + DAY);
+    await runBackgroundWork(w);
+    assert.ok(!(await listed(w)).includes(BOOTY), "Merged");
   }));
 });
