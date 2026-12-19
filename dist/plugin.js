@@ -9930,9 +9930,6 @@ Answer with the JSON object only.` }
   });
 
   // src/scope/seen.ts
-  function hexOf(id) {
-    return id.toLowerCase().replace(THEPORNDB_PREFIX, "").replace(/[^0-9a-f]/g, "");
-  }
   async function noteLookedUp(host, ids, now = Date.now()) {
     const day = dayOf(now);
     const byKey = /* @__PURE__ */ new Map();
@@ -9967,11 +9964,12 @@ Answer with the JSON object only.` }
     "src/scope/seen.ts"() {
       "use strict";
       init_scene_id();
+      init_store();
       init_storage();
       DAY_MS4 = 864e5;
       SEEN_A_KEY = 1e3;
       dayOf = (ms) => Math.floor(ms / DAY_MS4);
-      seenKey = (id) => `scope/seen/${hexOf(id).slice(0, 2).padEnd(2, "0")}`;
+      seenKey = (id) => `scope/seen/${fnvBucket(id.toLowerCase())}`;
     }
   });
 
@@ -18093,8 +18091,8 @@ Answer with the JSON object only.` }
   init_stash_scene();
   var PREFIX5 = "versions/";
   var CHOICES_PER_KEY = 100;
-  var hexOf2 = (sceneId) => (fnv1a(sceneId) & 15).toString(16);
-  var keyOf3 = (viewer, sceneId) => `${PREFIX5}${viewer}/${hexOf2(sceneId)}`;
+  var hexOf = (sceneId) => (fnv1a(sceneId) & 15).toString(16);
+  var keyOf3 = (viewer, sceneId) => `${PREFIX5}${viewer}/${hexOf(sceneId)}`;
   async function dropChoice(kv, key, bucket, sceneId) {
     delete bucket[sceneId];
     if (Object.keys(bucket).length > 0) await kv.put(key, JSON.stringify(bucket));
@@ -22031,8 +22029,9 @@ Answer with the JSON object only.` }
   init_kind();
   init_stash_scene();
   init_storage();
+  init_store();
   init_seen();
-  var playedKey = (id) => `scope/played/${hexOf(id)[0] ?? "0"}`;
+  var playedKey = (id) => `scope/played/${(fnv1a(id.toLowerCase()) & 15).toString(16)}`;
   var etherKey = (viewer) => `scope/ether/${viewer}`;
   var SCENE_REF = `pk:${PLUGIN_ID}:${KIND}:`;
   var PLAY_EVENTS = /* @__PURE__ */ new Set(["viewer.watch.watched", "viewer.watch.progress"]);
@@ -22359,6 +22358,16 @@ Answer with the JSON object only.` }
   var narrowedSince = (state, settings) => state.applied !== void 0 && scopeNarrowed(state.applied, scopeIn(settings));
   var readScopeState = async (host) => await readJSON(host.kv, STATE_KEY5, (v) => v?.v === 1) ?? { v: 1 };
   var saveScopeState = (host, state) => host.kv.put(STATE_KEY5, JSON.stringify(state));
+  async function noteScopeBeforeSave(host, incoming) {
+    try {
+      const before = await readSettings(host);
+      if (!before || !stashDbAllKept(before) || !scopeNarrowed(scopeIn(before), scopeIn(incoming))) return;
+      const state = await readScopeState(host);
+      if (state.pass) return;
+      await saveScopeState(host, { ...state, applied: scopeIn(before) });
+    } catch {
+    }
+  }
   async function passCouldRemove(host) {
     const settings = await readSettings(host);
     if (!settings) return false;
@@ -22407,7 +22416,7 @@ Answer with the JSON object only.` }
     const seenOn = lookupRecords(host.kv);
     const touched = await touchedCheck(host);
     const recentDays = recentDaysIn(settings);
-    const out = { remove: [], due: [], inScope: 0, lookedUp: 0 };
+    const out = { remove: [], due: [], dueNext: /* @__PURE__ */ new Set(), inScope: 0, lookedUp: 0 };
     for (const item of scenes3) {
       if (merged2.has(item.id.toLowerCase())) continue;
       const held2 = heldSceneOf2(item);
@@ -22433,7 +22442,10 @@ Answer with the JSON object only.` }
         continue;
       }
       if (lastDay < today && swept.has(item.id)) out.remove.push(item.id);
-      else out.due.push(item.id);
+      else {
+        out.due.push(item.id);
+        if (lastDay <= today) out.dueNext.add(item.id);
+      }
     }
     return out;
   }
@@ -22461,6 +22473,8 @@ Answer with the JSON object only.` }
     const failure = reads.failed();
     if (failure) throw failure instanceof Error ? failure : new Error(String(failure));
     if (verdicts.remove.length > 0) await removeScenes(host, verdicts.remove);
+    const due = await addDue(host.kv, pass.due, verdicts.due);
+    const listedNow = verdicts.due.slice(0, dueListed(due) - dueListed(pass.due));
     const next = {
       ...pass,
       cursor: page.items.at(-1)?.id ?? pass.cursor,
@@ -22469,7 +22483,8 @@ Answer with the JSON object only.` }
       inScope: (pass.inScope ?? 0) + verdicts.inScope,
       lookedUp: (pass.lookedUp ?? 0) + verdicts.lookedUp,
       dueCount: (pass.dueCount ?? 0) + verdicts.due.length,
-      due: await addDue(host.kv, pass.due, verdicts.due),
+      nextCount: (pass.nextCount ?? 0) + listedNow.filter((id) => verdicts.dueNext.has(id)).length,
+      due,
       duePage: swept?.next.page ?? pass.duePage
     };
     if (page.nextCursor) {
@@ -22479,7 +22494,7 @@ Answer with the JSON object only.` }
     }
     await publishDue(host.kv, next.due, dayOf(now));
     const { pass: _done, ...rest } = state;
-    const last = { day: dayOf(now), endedAt: now, read: next.read, removed: next.removed, inScope: next.inScope ?? 0, lookedUp: next.lookedUp ?? 0, due: next.dueCount ?? 0, listed: dueListed(next.due) };
+    const last = { day: dayOf(now), endedAt: now, read: next.read, removed: next.removed, inScope: next.inScope ?? 0, lookedUp: next.lookedUp ?? 0, due: next.dueCount ?? 0, listed: dueListed(next.due), next: next.nextCount ?? 0 };
     await saveScopeState(host, { ...rest, applied: next.scope ?? null, last });
     return { done: true, progress: `Removed ${sceneCount2(next.removed)} left untouched past the Rolling window, of ${n(next.read)} read.` };
   }
@@ -26099,12 +26114,12 @@ ${phrase}`);
     if (scene && (method === "GET" || method === "HEAD")) {
       const id = await redirected(host.kv, decodeURIComponent(scene[1]));
       if (!isSceneId(id)) return notFound("scene");
-      if (!isNextSceneWarmUp(request.headers)) await noteLookedUp(host, [id]);
       if (scene[2] === "screenshot") {
         if (isLocalSceneId(id)) return localScreenshot(host, id);
         if (sourceOfId(id) === "theporndb") return { status: 200, body: "", art: { itemRef: `pk:${PLUGIN_ID}:scene:${id}`, role: "poster" } };
         return image(host, queryValue(request.query, "i"));
       }
+      if (!isNextSceneWarmUp(request.headers)) await noteLookedUp(host, [id]);
       if (scene[2] === "stream" && !isLocalSceneId(id) && isNextSceneWarmUp(request.headers)) {
         const item = await findScene(host, id).catch(() => null);
         if (item) await queueItemsForPrewarm(host.kv, [item], Date.now(), 1);
@@ -26145,6 +26160,7 @@ ${phrase}`);
   init_scope();
   init_numbers();
   var scenes2 = (k) => `${n(k)} Scene${k === 1 ? "" : "s"}`;
+  var untouched = (k) => `${n(k)} untouched Scene${k === 1 ? "" : "s"}`;
   var sameScope = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b);
   function scopeName(scope) {
     if (scope.kind === "whole") return "The whole of StashDB";
@@ -26174,11 +26190,12 @@ ${phrase}`);
       if (last.lookedUp !== void 0) out.removal.push(row("looked-up", "Scenes looked up and kept", n(last.lookedUp)));
       out.removal.push(row("removed", "Removed in the last pass", `${last.removed > 0 ? scenes2(last.removed) : "None"} (${relative(last.endedAt, now)})`));
       const due = last.due ?? 0;
-      const listed2 = last.listed ?? due;
-      if (due > 0)
-        out.removal.push(
-          row("due", "Due to leave", listed2 >= due ? `${n(due)} untouched Scene${due === 1 ? "" : "s"}, at the next pass` : `${n(listed2)} of ${n(due)} untouched Scenes at the next pass; the rest after, ${n(listed2)} a day`)
-        );
+      const next = last.next ?? 0;
+      if (due > 0) {
+        const later = due - next;
+        const value = next > 0 ? `${untouched(next)} at the next pass, after each recent Viewer's next visit${later > 0 ? `; ${n(later)} more later` : ""}` : `${untouched(due)}, after the next pass`;
+        out.removal.push(row("due", "Due to leave", value));
+      }
     }
     return out;
   }
@@ -27621,6 +27638,7 @@ ${phrase}`);
     if (adapter) return stashRoute(host(), { method, path, query, headers, body });
     if (path === "/ether/health") return json(200, await health(host()));
     if (path === "/ether/configure" && (method === "POST" || method === "GET")) {
+      if (method === "POST") await noteScopeBeforeSave(host(), bodyOf(body));
       return json(200, { errors: {} });
     }
     if (path === "/ether/test") return json(200, await testVerdict(host()));

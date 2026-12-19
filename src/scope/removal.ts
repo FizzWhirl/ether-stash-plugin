@@ -74,14 +74,18 @@ export interface PassFigures {
   due?: number;
   /** Of those, the ones in the published due list (`due.ts`: at most 50,000). */
   listed?: number;
+  /** Of those listed, the ones past their last day by the next pass: what it removes, once each recent Viewer's sweep has read them. */
+  next?: number;
 }
 
-interface Pass extends Omit<PassFigures, "due" | "listed"> {
+interface Pass extends Omit<PassFigures, "due" | "listed" | "next"> {
   /** The last item id read. */
   cursor: string;
   /** The due list this pass writes (`due.ts`), and the Scenes due so far, listed or not. */
   due: DueDraft;
   dueCount?: number;
+  /** Of the Scenes listed so far, those the next pass removes (`PassFigures.next`). */
+  nextCount?: number;
   /** The first page of the published due list the walk is not yet past. */
   duePage: number;
   startedAt: number;
@@ -104,6 +108,25 @@ const freshPass = (now: number, scope: StashDbScope | null): Pass => ({ cursor: 
 const narrowedSince = (state: ScopeState, settings: Record<string, unknown>) => state.applied !== undefined && scopeNarrowed(state.applied, scopeIn(settings));
 export const readScopeState = async (host: Host): Promise<ScopeState> => (await readJSON<ScopeState>(host.kv, STATE_KEY, (v) => v?.v === 1)) ?? { v: 1 };
 const saveScopeState = (host: Host, state: ScopeState) => host.kv.put(STATE_KEY, JSON.stringify(state));
+
+/**
+ * A settings save, before Ether stores it (`/ether/configure` gets the new values while
+ * `settings.get` still answers the old): while the old settings kept every StashDB Scene, no pass
+ * recorded the Scope (none runs on the whole with no ThePornDB Scenes), so the old Scope is recorded
+ * as `applied` here, and a narrowing from the whole starts its pass at once and says so. A Scope
+ * that removes is recorded by its passes. Never throws: a save never fails for it.
+ */
+export async function noteScopeBeforeSave(host: Host, incoming: Record<string, unknown>): Promise<void> {
+  try {
+    const before = await readSettings(host);
+    if (!before || !stashDbAllKept(before) || !scopeNarrowed(scopeIn(before), scopeIn(incoming))) return;
+    const state = await readScopeState(host);
+    if (state.pass) return;
+    await saveScopeState(host, { ...state, applied: scopeIn(before) });
+  } catch {
+    // Storage failing: the pass starts on its day, saying "Under way".
+  }
+}
 
 /** Whether a pass has anything it could remove: unread settings, none. */
 async function passCouldRemove(host: Host): Promise<boolean> {
@@ -156,6 +179,8 @@ function watchedReads(host: Host): { host: Host; failed: () => unknown } {
 interface Verdicts {
   remove: string[];
   due: string[];
+  /** Of `due`, those past their last day by the next pass's day. */
+  dueNext: Set<string>;
   /** The page's StashDB Scenes in the Scope, and its Scenes kept outside it with a lookup record. */
   inScope: number;
   lookedUp: number;
@@ -177,7 +202,7 @@ async function judge(host: Host, items: KindItemInput[], settings: Record<string
   const seenOn = lookupRecords(host.kv);
   const touched = await touchedCheck(host);
   const recentDays = recentDaysIn(settings);
-  const out: Verdicts = { remove: [], due: [], inScope: 0, lookedUp: 0 };
+  const out: Verdicts = { remove: [], due: [], dueNext: new Set(), inScope: 0, lookedUp: 0 };
   for (const item of scenes) {
     if (merged.has(item.id.toLowerCase())) continue;
     const held = heldSceneOf(item);
@@ -205,7 +230,10 @@ async function judge(host: Host, items: KindItemInput[], settings: Record<string
       continue;
     }
     if (lastDay < today && swept.has(item.id)) out.remove.push(item.id);
-    else out.due.push(item.id);
+    else {
+      out.due.push(item.id);
+      if (lastDay <= today) out.dueNext.add(item.id);
+    }
   }
   return out;
 }
@@ -240,6 +268,9 @@ export async function removalStep(host: Host, now: number): Promise<TaskStep> {
   const failure = reads.failed();
   if (failure) throw failure instanceof Error ? failure : new Error(String(failure));
   if (verdicts.remove.length > 0) await removeScenes(host, verdicts.remove);
+  const due = await addDue(host.kv, pass.due, verdicts.due);
+  // The list takes the page's due Scenes in order, until it is full.
+  const listedNow = verdicts.due.slice(0, dueListed(due) - dueListed(pass.due));
   const next: Pass = {
     ...pass,
     cursor: page.items.at(-1)?.id ?? pass.cursor,
@@ -248,7 +279,8 @@ export async function removalStep(host: Host, now: number): Promise<TaskStep> {
     inScope: (pass.inScope ?? 0) + verdicts.inScope,
     lookedUp: (pass.lookedUp ?? 0) + verdicts.lookedUp,
     dueCount: (pass.dueCount ?? 0) + verdicts.due.length,
-    due: await addDue(host.kv, pass.due, verdicts.due),
+    nextCount: (pass.nextCount ?? 0) + listedNow.filter((id) => verdicts.dueNext.has(id)).length,
+    due,
     duePage: swept?.next.page ?? pass.duePage,
   };
   if (page.nextCursor) {
@@ -259,7 +291,7 @@ export async function removalStep(host: Host, now: number): Promise<TaskStep> {
   }
   await publishDue(host.kv, next.due, dayOf(now));
   const { pass: _done, ...rest } = state;
-  const last = { day: dayOf(now), endedAt: now, read: next.read, removed: next.removed, inScope: next.inScope ?? 0, lookedUp: next.lookedUp ?? 0, due: next.dueCount ?? 0, listed: dueListed(next.due) };
+  const last = { day: dayOf(now), endedAt: now, read: next.read, removed: next.removed, inScope: next.inScope ?? 0, lookedUp: next.lookedUp ?? 0, due: next.dueCount ?? 0, listed: dueListed(next.due), next: next.nextCount ?? 0 };
   await saveScopeState(host, { ...rest, applied: next.scope ?? null, last });
   return { done: true, progress: `Removed ${sceneCount(next.removed)} left untouched past the Rolling window, of ${n(next.read)} read.` };
 }

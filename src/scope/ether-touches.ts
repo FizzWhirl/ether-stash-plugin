@@ -6,7 +6,7 @@
 //   (`enrichViewerWatchEvent`, `internal/app/plugin_watch.go`; `fanOutEvent`,
 //   `internal/plugins/events.go`). Ether sends no add-on the events it produced itself
 //   (`r.ID == producer`), so StashFlow's plays come from Watch history alone. Kept for good in
-//   `scope/played/<hex>` (16 keys by the id's first hex digit, ~40 bytes a Scene).
+//   `scope/played/<hex>` (16 keys by a hash of the id, ~40 bytes a Scene).
 // - **Stars, playlist entries and ratings: no event an add-on can use.** No event names a favourite
 //   or a playlist; `viewer.rating.submitted` carries Ether's rating key, which no host call turns
 //   back into the add-on's item. Ether's viewer state is read only inside that Viewer's adapter
@@ -30,9 +30,11 @@ import { KIND } from "../catalogue/kind.ts";
 import { PLUGIN_ID } from "../stash/stash-scene.ts";
 import { readJSON } from "../storage.ts";
 import { readThrough, sweepDuePages, type DueList, type DueRead } from "./due.ts";
-import { dayOf, hexOf } from "./seen.ts";
+import { fnv1a } from "../local/store.ts";
+import { dayOf } from "./seen.ts";
 
-const playedKey = (id: string) => `scope/played/${hexOf(id)[0] ?? "0"}`;
+/** One of 16 keys by an FNV-1a hash of the whole id: StashDB's time-ordered ids share their first digits. */
+const playedKey = (id: string) => `scope/played/${(fnv1a(id.toLowerCase()) & 0xf).toString(16)}`;
 const etherKey = (viewer: string) => `scope/ether/${viewer}`;
 const SCENE_REF = `pk:${PLUGIN_ID}:${KIND}:`;
 const PLAY_EVENTS = new Set(["viewer.watch.watched", "viewer.watch.progress"]);
