@@ -21,6 +21,7 @@ import type { Host } from "../host.ts";
 import type { StashDB } from "../stashdb/client.ts";
 import { isLocalSceneId, isSceneId, isStashDbId, isThePornDbId, sourceOfId, THEPORNDB_PREFIX } from "../catalogue/scene-id.ts";
 import { askForFoundScenes } from "../theporndb/on-demand.ts";
+import { listsGrew } from "./paging.ts";
 import { thePornDBAnswersDirectory, thePornDBSizes, thePornDBPerformer, thePornDBPerformers, thePornDBStudio, thePornDBStudios, thePornDBTag, thePornDBTags } from "./theporndb-directory.ts";
 import { editsDetails, localSceneUpdate, mayEditLocalScenes, OWNER_EDITS } from "../local/stashflow-edit.ts";
 import { withArguments } from "./arguments.ts";
@@ -124,6 +125,8 @@ export interface GraphQLOptions {
   away?: boolean;
   /** The time of a play or an O the Viewer reports (tests set it; otherwise the clock). */
   now?: () => number;
+  /** When the answer must be on its way, StashFlow giving up at 15 s (`viewerAnswerBy`); otherwise 13 s from now. */
+  answerBy?: number;
 }
 
 /**
@@ -449,9 +452,12 @@ async function answerData(host: Host, request: GraphQLRequest, options: GraphQLO
       case "FindScenes": {
         const filter = (vars.filter ?? {}) as FindFilter;
         const page = filter.page ?? 1;
-        // A search, or a ThePornDB Studio's or Performer's Scenes, asked of ThePornDB in the
-        // background: this answer is what is kept already (`theporndb/on-demand.ts`).
-        await askForFoundScenes(host, filter, (vars.scene_filter ?? {}) as Record<string, unknown>);
+        // A search, or a ThePornDB Studio's or Performer's Scenes: the ThePornDB pages this page
+        // reaches asked within this request and kept, else left for Background work; this answer
+        // is what is kept then (`theporndb/on-demand.ts`). Kept into the list, a page that ended
+        // it before is read again (`listsGrew`).
+        const asked = await askForFoundScenes(host, filter, (vars.scene_filter ?? {}) as Record<string, unknown>, options.answerBy);
+        listsGrew(host, asked.grew);
         // How the search box was read, so a poor search with words no rule understood can be
         // learned from (`src/words/`): asked about at once on page 1 (`inline.ts`), else later.
         let heard: { q: string; meant: Understood | null } | null = null;
@@ -481,7 +487,11 @@ async function answerData(host: Host, request: GraphQLRequest, options: GraphQLO
           const after = inline.learned > 0 ? poor(found) : first;
           if (after && !inline.nothingToAsk) await recordMiss(host, after.q, after.left, found.count);
         }
-        const { count, items } = found;
+        listsGrew(host, false);
+        const { items } = found;
+        // A ThePornDB Studio's or Performer's list alone counts ThePornDB's Scenes of them, so the
+        // app pages on before they are all kept.
+        const count = asked.total !== null ? Math.max(found.count, asked.total) : found.count;
         const states = state ? await state.scenes(items.map((i) => i.id)) : new Map();
         const scenes = await filledIn(host, options.stashdb, items.map((i) => toStashScene(i, states.get(i.id))));
         return { data: { findScenes: { __typename: "FindScenesResultType", count, scenes } } };
@@ -523,7 +533,7 @@ async function answerData(host: Host, request: GraphQLRequest, options: GraphQLO
       }
       case "FindPerformers": {
         // With ThePornDB alone, its own lists answer (`theporndb-directory.ts`); else StashDB's.
-        if (await alone()) return { data: { findPerformers: await thePornDBPerformers(host, (vars.filter ?? {}) as FindFilter, (vars.performer_filter ?? {}) as Record<string, unknown>, mine.performer.starred, (await readFilters(host)).list) } };
+        if (await alone()) return { data: { findPerformers: await thePornDBPerformers(host, (vars.filter ?? {}) as FindFilter, (vars.performer_filter ?? {}) as Record<string, unknown>, mine.performer.starred, (await readFilters(host)).list, options.answerBy) } };
         const db = await stashdbOf(host, options.stashdb);
         return { data: { findPerformers: await findPerformers(host, db, (vars.filter ?? {}) as FindFilter, (vars.performer_filter ?? {}) as Record<string, unknown>, mine.performer, (await readFilters(host)).list) } };
       }
@@ -532,24 +542,24 @@ async function answerData(host: Host, request: GraphQLRequest, options: GraphQLO
         // A ThePornDB Performer paired with StashDB's is StashDB's (`theporndb/performer-pairs.ts`), while a StashDB key is saved.
         const id = String(vars.id ?? "");
         const twin = sourceOfId(id) === "theporndb" && (await readApiKey(host)) ? await stashDbPerformerOf(host.kv, id).catch(() => null) : null;
-        if (sourceOfId(id) === "theporndb" && !twin) return { data: { findPerformer: await thePornDBPerformer(host, id, mine.performer.starred) } };
+        if (sourceOfId(id) === "theporndb" && !twin) return { data: { findPerformer: await thePornDBPerformer(host, id, mine.performer.starred, options.answerBy) } };
         return { data: { findPerformer: await findPerformer(host, await stashdbOf(host, options.stashdb), twin ?? id, mine.performer) } };
       }
       case "FindStudios": {
-        if (await alone()) return { data: { findStudios: await thePornDBStudios(host, (vars.filter ?? {}) as FindFilter, (vars.studio_filter ?? {}) as Record<string, unknown>, mine.studio.starred) } };
+        if (await alone()) return { data: { findStudios: await thePornDBStudios(host, (vars.filter ?? {}) as FindFilter, (vars.studio_filter ?? {}) as Record<string, unknown>, mine.studio.starred, options.answerBy) } };
         const db = await stashdbOf(host, options.stashdb);
         return { data: { findStudios: await findStudios(host, db, (vars.filter ?? {}) as FindFilter, (vars.studio_filter ?? {}) as Record<string, unknown>, mine.studio) } };
       }
       case "FindStudio":
-        if (sourceOfId(String(vars.id ?? "")) === "theporndb") return { data: { findStudio: await thePornDBStudio(host, String(vars.id), mine.studio.starred) } };
+        if (sourceOfId(String(vars.id ?? "")) === "theporndb") return { data: { findStudio: await thePornDBStudio(host, String(vars.id), mine.studio.starred, options.answerBy) } };
         return { data: { findStudio: await findStudio(host, await stashdbOf(host, options.stashdb), String(vars.id ?? ""), mine.studio) } };
       // The marker editor's Tag picker asks the same question with fewer fields.
       case "FindTags":
       case "FindMarkerPrimaryTag":
-        if (await alone()) return { data: { findTags: await thePornDBTags(host, (vars.filter ?? {}) as FindFilter, (vars.tag_filter ?? {}) as Record<string, unknown>, mine.tag.starred) } };
+        if (await alone()) return { data: { findTags: await thePornDBTags(host, (vars.filter ?? {}) as FindFilter, (vars.tag_filter ?? {}) as Record<string, unknown>, mine.tag.starred, options.answerBy) } };
         return { data: { findTags: await findTags(host, await stashdbOf(host, options.stashdb), (vars.filter ?? {}) as FindFilter, (vars.tag_filter ?? {}) as Record<string, unknown>, mine.tag) } };
       case "FindTag":
-        if (sourceOfId(String(vars.id ?? "")) === "theporndb" && (await alone())) return { data: { findTag: await thePornDBTag(host, String(vars.id), mine.tag.starred) } };
+        if (sourceOfId(String(vars.id ?? "")) === "theporndb" && (await alone())) return { data: { findTag: await thePornDBTag(host, String(vars.id), mine.tag.starred, options.answerBy) } };
         return { data: { findTag: await findTag(host, await stashdbOf(host, options.stashdb), String(vars.id ?? ""), mine.tag) } };
       case "GetStats":
         // With ThePornDB alone, the sizes its lists last gave, else 0: the home screen asks it nothing.

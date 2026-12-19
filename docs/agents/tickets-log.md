@@ -591,3 +591,68 @@ Performer, Studio or Tag take StashDB ids only. No kind item field or manifest p
   fresh load; the running app held the error from before the install (StudioList is keepAlive).
 - No kind item field, settings key or manifest permission added.
 
+## #3 ThePornDB within the Viewer's request (2026-12-19)
+
+- **Built:** `answerInRequest` (`theporndb/on-demand.ts`), called by `askForFoundScenes` on every
+  FindScenes page: the ThePornDB pages of 25 the page reaches (`ceil(page × per_page / 25)`) not
+  kept yet, a search's on `/scenes`, a Studio's or Performer's newest first
+  (`TPDB_QUERY.newestReleased`), asked through `waitedOn(tpdb, until)` (every `get` a `getNow` with
+  `aheadMs: VIEWER_AHEAD_MS`, `timeoutMs` the time left), kept by `keepInRequest` (one keep with
+  ThePornDB alone; with StashDB's key Studio by Studio until `VIEWER_KEEP_UNTIL_MS`), via
+  `keepFetched` (shared with the step: the key-removed rule). `AskRecord` gains `triedAt`,
+  `triedNeed`, `fetched`, `total`, `covered`, `heldOnly` (optional, no new key family). `askForFoundScenes` answers
+  `{grew, total}`: FindScenes counts a sole ThePornDB Studio's or Performer's list as max(held,
+  ThePornDB's total), and `listsGrew(host, grew)` (`stash/paging.ts`, a WeakSet of the request's
+  host) has `pageOf` read again a page that ended the list. Client: `getNow(path, query, {aheadMs,
+  timeoutMs})`, `Waiting`, `VIEWER_AHEAD_MS`. Fake: `FakeThePornDB.slowMs`. Test:
+  `test/theporndb-viewer-wait.test.ts` (incl. a scroll right after opening).
+- **Seams to reuse:** `waitedOn` for any other ThePornDB read a Viewer waits on; `listsGrew` for
+  anything else that adds to a list within the request that reads it.
+- **Decisions:** the answer is the Catalogue's own list after the keep (filters, Rules, paging and
+  the next look agree), not ThePornDB's order; nothing is shown unkept, so ids, pictures and Play
+  work with no keep-on-open. FindStudio / FindPerformer still only ask (the page's FindScenes does
+  the fetch). StashFlow pages by page length (a full page asks the next), 30 a page on a Studio's
+  page, 40 on the Scenes page; `count` is still answered as ThePornDB's.
+- **After the live test (2026-12-19):** a page paced by recent searches answered from held Scenes
+  (12, then newer ones on page 2). Now a Viewer's request waits for its turn within its deadline
+  (`Waiting.deadline`, `pause` spins; `wait` injectable, tests move the mocked clock in
+  `withClock`), `VIEWER_WAIT_MS` 11 s with `VIEWER_FETCH_MS` 4 s a request, a list is fetched until
+  `covered` reaches the page's end, and a first page that could not reach ThePornDB marks the ask
+  `heldOnly` (later pages fetch nothing) until page 1 is asked again.
+- **Numbers kept by the keep:** `sceneFromThePornDB` holds each Scene's site, parent, network and
+  shared Performer numbers beside it (a WeakMap); `keepThePornDBScenes` stores them in the existing
+  `theporndb/n/<hh>` buckets (`rememberThePornDBNumbers`: one read and at most one write a bucket,
+  8 buckets a keep at most, none for keys this instance stored already), so a Studio's or
+  Performer's page a kept Scene named asks no `/sites/` or `/performers/` look-up (live on
+  2026-12-19 page 1 took 9.2 s with the look-up after searches had taken the pace).
+- **After the code review (2026-12-19):** the time is StashFlow's 15 s from when Ether took the
+  request (`viewerAnswerBy` from `X-Ether-Deadline`, read in `stash/routes.ts`, passed as
+  `GraphQLOptions.answerBy`; a lane wait does not move an adapter request's header, only a
+  resolve's, `wasm.go` `CallDetailed`); one Viewer's request at a time waits on the pace
+  (`VIEWER_WAIT_KEY` `theporndb/viewer-wait`), and a turn written is read back (`Pace.by`) so two
+  instances rarely share one; pages are fetched and kept one by one until `covered` reaches the page
+  (`fetchAndKeep`); both keys show StashDB's Scene in place (`keepThePornDBScenes(…, {inPlace})`,
+  `Kept.inPlace`); the keep's StashDB requests end by the answer's time (`boundedBy`, a host view
+  whose `http` sets `timeoutMs`); the ask is changed from a fresh read (`changeAsk`, `after`); the
+  numbers ride on the page (`ThePornDBPage.numbers`, no WeakMap) and are stored only by a Viewer's
+  request, 200 a key (`NUMBERS_A_KEY`). `listsGrew` stays a WeakSet of the request's host: passing
+  it as a value would thread a flag through `sceneFinder` and every paging call.
+- **After the second live test (c2958f6, 2026-12-19):** StashFlow's strip (24) and grid (30) sent
+  at once ended a Studio at 20: one request held the pace's waiting mark, the other answered from
+  held Scenes and marked the list held-only. Now one request fetches a list (`AskRecord.fetching`,
+  claimed and read back, released at the end; `after` is gone); the other asks it to reach its page
+  (`fetching.wantTo`, read by the fetcher after each page) and waits for the pages (`waitForFetch`,
+  `pause.idle`: a spin in Ether; tests let the other request run, `withClock`), taking no turn.
+  Each page kept is written to the ask at once (`FetchHooks.kept`). `heldOnly` is never set while
+  another request fetches. Test: "opens a Studio as StashFlow does", the live sequence, checking
+  each page is the newest in order and no page is asked twice.
+- **Reconciled with the ThePornDB-only lists (67f1fb8):** one pace helper, this branch's: the
+  directory's `live(host, answerBy)` asks through `viewerThePornDB` (`on-demand.ts`, the former
+  `waitedOn`) until `GraphQLOptions.answerBy`, so a tab page shares the deadline, the single-waiter
+  rule and the read-back turn with searches and Scene lists; its own `VIEWER_WAIT_MS` (4 s from
+  its first ask) is gone. The branch's commits were squashed into one to rebase over it.
+- **Left for later:** a ThePornDB slower than the budget, or cooling down, still gets a short page,
+  and StashFlow stops paging until the page is reopened. With other
+  filters on the list the count is the held one. Not timed on live.
+- **Matching:** unchanged (the same keep and gap-fill, now also in the request). No kind item
+  field, settings key or manifest permission added.

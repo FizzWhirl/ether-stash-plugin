@@ -157,11 +157,17 @@ the add-on's **Test** button, say whether that source accepted its key.
 
 With a ThePornDB token and no StashDB key, ThePornDB is the Catalogue, filled as Viewers use it:
 a search in StashFlow, or a ThePornDB Studio or Performer opened there, has its Scenes fetched from
-ThePornDB in Background work and kept. The search answers at once with what is kept already, and
-shows the new Scenes when it is run again a little later (Background work's "What Viewers look
-up on ThePornDB"; ThePornDB is asked no more than once
-every 3 seconds, and waits longer after it refuses requests). A Studio or Performer brings its
-newest 250 Scenes; a Studio or Performer a Viewer favourites brings their whole history, newest
+ThePornDB and kept. A search asks ThePornDB within the Viewer's own request and answers with what
+it finds (ThePornDB's best results for the words), and a Studio's or Performer's page opens with
+their newest Scenes, each next page fetched as the Viewer scrolls, the page counting all of
+ThePornDB's Scenes of them; this takes a few seconds more than a search of what is kept. ThePornDB is asked no
+more than once every 3 seconds from the whole add-on, and waits longer after it refuses requests;
+a Viewer's request goes ahead of Background work's next one, or waits a few seconds for its turn.
+When ThePornDB cannot answer in time (refusing requests for a while, slower than 4 seconds, or
+down), the search or page answers with what is kept already, nothing fails, the next page tries again, and Background work fetches it ("What Viewers look up on
+ThePornDB"): the same search a little later shows it. The same words searched again within a day
+ask ThePornDB nothing. Opening a Studio or Performer also has Background work bring their newest
+250 Scenes; a Studio or Performer a Viewer favourites brings their whole history, newest
 first, over the following hours (Background work's "Whole histories from ThePornDB"). Once no
 Viewer favourites them, the walk stops; what it kept stays. Kept Scenes look and play like any
 other; their pictures come through Ether.
@@ -200,7 +206,11 @@ With a StashDB key as well, StashDB is the record and ThePornDB fills only what 
 the above still happens, but a ThePornDB Scene is kept only when StashDB has no Scene of the same
 Studio on the same day with a Performer in common (with no Performers listed, the same title),
 so no Scene shows twice: a search, a Favourite's history and the recent-release feed all leave
-out what StashDB holds. A Studio is the same on both when its name and its web site agree (its
+out what StashDB holds. A search's answer from ThePornDB checks this with StashDB within the
+Viewer's request too, Studio by Studio while there is time (the answer always comes within
+StashFlow's 15 seconds); what is not checked by then is left to Background work and shows on the
+next search. A result StashDB holds shows as StashDB's Scene in its place, added to the Catalogue
+if it did not hold it yet. A Studio is the same on both when its name and its web site agree (its
 name alone when ThePornDB has no web site for it); favouriting either one brings the other's
 missing Scenes too. The feed asks StashDB first, and ThePornDB only for a Release StashDB has no
 Scene for. Studios to always import and Days of new ThePornDB Scenes keep
@@ -638,7 +648,7 @@ on StashDB: it is kept as recorded and passes no range.
 
 **With ThePornDB alone** (a ThePornDB token, no StashDB key), the Studios, Performers and Tags
 tabs list ThePornDB's own Studios, Performers and Tags, asked of ThePornDB while you wait (a few
-seconds at most), and so do their search box and a Studio, Performer or Tag you open. A page
+seconds, sharing ThePornDB's pace with searches), and so do their search box and a Studio, Performer or Tag you open. A page
 shown in the last 10 minutes is shown again without asking. They come in ThePornDB's order
 whatever the sort; a search matches names only, and another filter is refused with a message.
 Studio logos and Performer pictures load from ThePornDB. ThePornDB gives no number of Scenes for

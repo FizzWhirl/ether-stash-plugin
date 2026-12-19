@@ -66,6 +66,8 @@ export class FakeThePornDB {
   refuseAll = false;
   /** Throw this, as Ether's `fetch` does when ThePornDB does not answer. */
   down: string | null = null;
+  /** How long ThePornDB takes to answer: a request whose `timeoutMs` is shorter throws, as Ether's `fetch` does. */
+  slowMs = 0;
 
   private readonly now: () => number;
   constructor(now: () => number = Date.now) {
@@ -77,6 +79,7 @@ export class FakeThePornDB {
     const at = this.now();
     this.received.push(request);
     this.receivedAt.push(at);
+    if (request.timeoutMs !== undefined && this.slowMs > request.timeoutMs) throw new Error("context deadline exceeded");
     const recent = this.receivedAt.filter((t) => t > at - BURST_WINDOW_MS).length;
     if (this.refuseAll || recent > BURST) {
       this.tooMany++;
