@@ -761,8 +761,8 @@ Performer, Studio or Tag take StashDB ids only. No kind item field or manifest p
   publishes it.
 - **Seams to reuse:** #67's removal task: `touchedCheck` once a pass (or page), `lookedUpOn` /
   the `scope/seen/<2 hex>` buckets, writes `DUE_KEY`. #61's StashDB keep calls `noteLookedUp`.
-- **Decisions:** records written on every Scope until #60's Scope can gate StashDB Scenes on the
-  whole; a full record key drops its oldest; sweep's played/rated kept for good, stars and
+- **Decisions:** no record for a StashDB Scene while the Scope is the whole (#60's `scopeIn`); a
+  full record key drops its oldest; sweep's played/rated kept for good, stars and
   playlists replaced; a resume point counts as a play; a parent Studio's Favourite counts for its
   own Scenes only (hints carry no parent id).
 - **Manifest:** `contributes.events.subscribe` gains `viewer.watch.watched` and
