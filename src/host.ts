@@ -336,6 +336,11 @@ export interface KindsService {
   rate?(kind: string, id: string, rating: number): void | Promise<void>;
   /** Stars (or unstars) these items (at most 500) as the adapter viewer's favourites. */
   favorite?(kind: string, ids: string[], on: boolean): void | Promise<void>;
+  /**
+   * The adapter viewer's favourites of this add-on's items of the kind, newest first, at most
+   * `limit` (1,000; `MaxKindFavorites`, `internal/plugins/host_viewer_state.go`, v0.4.1).
+   */
+  favorites?(kind: string, query?: { level?: string; limit?: number }): KindFavorite[] | Promise<KindFavorite[]>;
   /** The adapter viewer's playlists, each with this add-on's items of the kind in it, in order. */
   playlists?(kind: string): KindPlaylist[] | Promise<KindPlaylist[]>;
   /** One of the adapter viewer's playlists, read afresh. */
@@ -366,6 +371,14 @@ export interface KindPlaylistUpdate {
   summary?: string;
   add?: string[];
   remove?: number[];
+}
+
+/** One of the adapter viewer's favourites (`kinds.favorites`, `KindFavorite`, v0.4.1). */
+export interface KindFavorite {
+  id: string;
+  level: string;
+  /** Unix ms. */
+  addedAt: number;
 }
 
 /** One item's state for a viewer in Ether's stores (`kinds.state`). */

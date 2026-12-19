@@ -11,6 +11,8 @@ import { viewerAnswerBy } from "../lookups/lookups.ts";
 import { findScene } from "./scenes.ts";
 import { PLUGIN_ID } from "./stash-scene.ts";
 import { viewerOf } from "./viewer-state.ts";
+import { sweepEtherState } from "../scope/ether-touches.ts";
+import { noteLookedUp } from "../scope/seen.ts";
 import { askForReleases, wouldAsk } from "../playback/asked.ts";
 import { queueItemsForPrewarm } from "../playback/prewarm-queue.ts";
 import { chosenVersion, rememberVersion, sourceOfLink } from "./versions.ts";
@@ -159,6 +161,9 @@ export async function stashRoute(host: Host, request: AdapterRequest, options: G
     // Set-up step 5: an app reached this add-on with a token Ether accepted (`status/setup.ts`).
     // Free once recorded: no stored read or write on the requests that follow.
     await noteSetup(host, APP_SERVED);
+    // Once a day, the Viewer's touches in Ether's own apps, read after the answer is built (`scope/ether-touches.ts`).
+    const viewer = viewerOf(request.headers);
+    if (viewer) await sweepEtherState(host, viewer, answerBy);
     return graphqlReply(reply);
   }
 
@@ -177,6 +182,9 @@ export async function stashRoute(host: Host, request: AdapterRequest, options: G
     const id = await redirected(host.kv, decodeURIComponent(scene[1]!));
     // A StashDB Scene or a Local Scene (`scene-id.ts`).
     if (!isSceneId(id)) return notFound("scene");
+    // Opened: the Scene's lookup record restarts its Rolling window (`scope/seen.ts`); the next
+    // Scene's warm-up is not an opening.
+    if (!isNextSceneWarmUp(request.headers)) await noteLookedUp(host, [id]);
     if (scene[2] === "screenshot") {
       if (isLocalSceneId(id)) return localScreenshot(host, id);
       // A ThePornDB Scene's poster, which Ether fetches from the kept item's art (`artLink`).

@@ -42,7 +42,8 @@ the Rolling window, so a small Catalogue stays small; whatever a Viewer touched 
   Releases keyed by it still apply, but an Ether-native state written in Ether's own apps by a
   Viewer who never uses StashFlow or Kodi is not seen (Ether sends no event for a favourite or a
   playlist entry, and reads viewer state only in that Viewer's adapter request), so such a Scene can
-  be removed. Whether Ether's state returns with a re-written id is to be measured.
+  be removed. Ether's state does not return with a re-written id (measured 2026-12-19, #66: it is keyed by
+  a sequence number a re-written item never gets back), so such a removal loses it for good.
 - Lists and counts of a Studio, Performer or Tag come from the source within the request, so their
   speed rests on StashDB's and ThePornDB's answers and ThePornDB's pace, not Ether alone.
 - Narrowing a Scope deletes up to a million items; it runs as Background work, a page at a time.

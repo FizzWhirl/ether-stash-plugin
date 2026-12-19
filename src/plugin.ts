@@ -36,6 +36,7 @@ import { alwaysImportOptions } from "./theporndb/widening.ts";
 import { buildTest, playTest, SETUP_BUILD_ACTION, SETUP_BUILD_TEST, SETUP_PLAY_TEST, SETUP_SOURCE_TEST, SETUP_SOURCES_TEST, SETUP_CONNECTED_TEST, setupBuildAction, sourceTest, sourcesTest, connectedTest } from "./status/guided-setup.ts";
 import { AI_EVAL_PATH, aiEvalStep } from "./eval/ai-tiebreak.ts";
 import { foldersChangedEvent } from "./local/roots.ts";
+import { playEventsDelivered } from "./scope/ether-touches.ts";
 import { LOCAL_SCAN_ACTION } from "./local/scan.ts";
 import { scanNowAction } from "./local/scan-now.ts";
 import { LOCAL_LIBRARY_PAGE, localLibraryPage } from "./local/page.ts";
@@ -151,8 +152,14 @@ async function route(
   if (path === `/ether/action/${SETUP_BUILD_ACTION}` && method === "POST") {
     return json(200, await setupBuildAction(host()).catch(setupFailed));
   }
-  // Ether's events: the add-on subscribes only to the folders picked for it changing (`local/roots.ts`).
-  if (path === "/ether/event" && method === "POST") return json(200, await foldersChangedEvent(host(), bodyOf(body)));
+  // Ether's events: the folders picked for it changing (`local/roots.ts`), and Scenes played in
+  // Ether's own apps (`scope/ether-touches.ts`). An event is acknowledged when both took it.
+  if (path === "/ether/event" && method === "POST") {
+    const delivered = bodyOf(body);
+    const folders = await foldersChangedEvent(host(), delivered);
+    const plays = await playEventsDelivered(host(), delivered);
+    return json(200, { ack: folders.ack.filter((id) => plays.ack.includes(id)) });
+  }
   // Choices for the Tag and Studio pickers in settings, as the owner types (ether#771), the
   // indexers to leave out, listed whole when the settings open (`playback/indexers.ts`), and the
   // Local library editor's pickers (`local/pickers.ts`), and ThePornDB's Studios to always import
