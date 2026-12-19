@@ -303,6 +303,12 @@ where StashDB has it); a StashDB Studio's or Performer's page counts StashDB's S
 ThePornDB's extras kept (below). When StashDB takes the time, ThePornDB's part is left to
 Background work and shows next time.
 
+The hourly sync keeps what is held up to date on either: StashDB's edits to any Scene held (one
+looked up, a Favourite's, or one older than the Recent days now) are applied whatever its date, and
+new Scenes within the Scope come in; an edit to a Scene not held brings nothing, as a later lookup
+fetches it as it is then. StashDB's 500 trending Scenes, fetched once a day, are kept too, so
+`trending` and **Trending on StashDB** list as many as on the whole of StashDB.
+
 Then narrow it to what you watch if you like: which genders to require or leave out, the shortest
 length, Performers' ages, and Tags and Studios to leave out. Each choice is explained under
 [Settings](#settings). Choose now: changing these after the first build means checking every Scene
