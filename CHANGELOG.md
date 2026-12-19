@@ -7,6 +7,18 @@ Ether it needs when that changes.
 
 ## [Unreleased]
 
+- **ThePornDB answers within the search:** a Viewer's search in StashFlow, and a ThePornDB Studio's
+  or Performer's page, ask ThePornDB at once and show what it finds (its best results for the words,
+  or the newest Scenes), kept, so each opens and plays; each next page is fetched as the Viewer
+  scrolls, and a Studio's or Performer's page counts all of ThePornDB's Scenes of them. Before, the first look came back empty and only the
+  same search a little later showed them. ThePornDB's pace is kept (a Viewer's request goes ahead of
+  Background work's next one, or waits a few seconds for its turn); when ThePornDB is refusing,
+  slower than 4 seconds or down, the search answers with what is kept and Background work fetches
+  it. A page that left some of ThePornDB's Scenes out (What to import, upcoming Scenes) fetches the
+  next ones to fill it. The same search sent again asks ThePornDB nothing for a day. With both
+  keys, a result StashDB holds shows as StashDB's Scene in its place; StashDB is asked within the
+  request while there is time, and the rest is left to Background work. The answer always comes
+  within StashFlow's 15 seconds.
 - **StashFlow's Studios, Performers and Tags tabs work with ThePornDB alone:** they failed ("The
   server could not complete the request") without a StashDB key. Now they list ThePornDB's own
   Studios, Performers and Tags, asked of ThePornDB while the Viewer waits (a few seconds at most,

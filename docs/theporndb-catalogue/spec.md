@@ -131,8 +131,9 @@ Scene. A key removed leaves its Scenes in place, no longer synced.
   key): with a ThePornDB token and no StashDB key, FindStudios, FindPerformers, FindTags (their
   `q`, Favourites only) and FindStudio / FindPerformer / FindTag of a `tpdb-` id are answered live
   from ThePornDB's `/sites`, `/performers` and `/tags` (`stash/theporndb-directory.ts`), within the
-  Viewer's request: a 4 s budget, each request at most two turns ahead of the pool (`getNow` with
-  `aheadMs: VIEWER_AHEAD_MS` and `timeoutMs`, `client.ts`), answers kept 10 minutes in 16
+  Viewer's request, under a search's time and pace (`viewerThePornDB`, `on-demand.ts`, since #3:
+  until the answer's time from `X-Ether-Deadline`, 4 s a request, at most two turns ahead of the
+  pool, else its turn waited for when no other Viewer's request waits, each turn read back), answers kept 10 minutes in 16
   `theporndb/lists/<n>` keys; paced, cooling down or failing, a kept answer, the kept name, else
   an empty page, never an error. ThePornDB's order whatever the sort (its list orders were never
   measured), names only as criteria, `scene_count` 0 (its answers carry none), logos and pictures
@@ -146,6 +147,52 @@ Scene. A key removed leaves its Scenes in place, no longer synced.
   nothing), `performer_id`, and `orderBy=former_created` (oldest created first); a value outside
   ThePornDB's enums is a 422. A big network passes the 10,000-result cap, so its walk is split by
   child site or date range.
+  As built (#3, the Owner's requirement of 2026-12-19, "No one will search again"): on every
+  FindScenes page, the search words and each ThePornDB Studio or Performer criterion ask ThePornDB
+  within the Viewer's request (`answerInRequest`, `theporndb/on-demand.ts`) for the pages of 25 the
+  page reaches not kept yet: a search's on `/scenes` in ThePornDB's
+  order, a Studio's or Performer's newest first (`recently_released`, after its number when not
+  known). The ask keeps `fetched` (pages kept) and `total` (ThePornDB's count); a list of one
+  ThePornDB Studio or Performer alone answers `count` as max(held, `total`), and a page past
+  ThePornDB's last asks nothing. A request that kept Scenes has the paging memory read again a
+  page that ended the list (`listsGrew`, `stash/paging.ts`); otherwise a page past the end still
+  asks nothing. Kept through the same keep before the Catalogue answers, so every Scene shown is held
+  (no keep-on-open is needed: FindScene, the stream and the screenshot routes read the kept item).
+  Time (the code review of 2026-12-19): the answer is due StashFlow's 15 s (its GraphQL timeout)
+  from when Ether took the request, less 2 s (`viewerAnswerBy`): Ether's `X-Ether-Deadline` is
+  30 s after it took it, and on an adapter request a lane wait does not move it, so time queued
+  counts. ThePornDB is asked until 2 s before that (`KEEP_MS`), each request `VIEWER_FETCH_MS` 4 s
+  at most; with StashDB's key every StashDB request of the keep ends by the answer's time
+  (`boundedBy`). Pace: `getNow` with `aheadMs: VIEWER_AHEAD_MS` (two turns) and a `deadline`: a
+  later turn is taken and waited for (a spin, `pause`) when it comes 1 s before the deadline and no
+  other Viewer's request is waiting (`theporndb/viewer-wait`, a short-lived mark), so one lane at
+  most spins and the others answer at once with what is held; each turn written is read back, and
+  a request that finds another wrote the same turn after it is paced (KV has no compare-and-set:
+  two requests can still share a turn when each reads its own write back before the other writes,
+  a few milliseconds apart). No minute holds more than 23 requests; nothing is sent while cooling
+  down. Order and a full page: pages of 25 are fetched and kept one at a time until the Scenes shown
+  from them (`covered`: kept, or StashDB's in place) reach the page's end, the list ends or time
+  runs out, so a page the keep left Scenes out of is followed by the next. A first page that could
+  not reach ThePornDB answers with what is held and marks the list `heldOnly` (later pages fetch
+  nothing and count what is held) until page 1 is asked again. Both keys: a result StashDB holds
+  shows as StashDB's Scene in its place, written into the Catalogue when it lacks it and What to
+  import keeps it (`keepStashDbInPlace`, `keep.ts`, only for a Viewer's keep). One request
+  fetches a list at a time (the live test of 2026-12-19: StashFlow sends a Studio's strip of 24 and
+  grid of 30 at once, and the grid fell back to held Scenes, ending the list at 20): it claims the
+  ask (`fetching`, read back) and writes each page as it is kept; another request for the same
+  list asks it to reach its page too (`fetching.wantTo`) and waits for those pages, taking no turn
+  (`waitForFetch`, re-reading the ask every 200 ms within its own time), then answers from the
+  Catalogue, or fetches the rest itself if the first ended short. A request for another list goes
+  on at once. The ask's record is changed from a fresh read (`changeAsk`); `heldOnly` is never set
+  while another request fetches the list, and goes when a later request's pages reach its page.
+  The same words or page again ask nothing (fetched pages stand a day; pages tried and not got are tried again `TRY_AGAIN_MS`,
+  10 s, later). A Viewer's request stores the site and Performer numbers of the Scenes it fetched
+  (`rememberThePornDBNumbers`, the `theporndb/n/` buckets, 200 numbers a key at most, the oldest
+  dropped), so a Studio or Performer one of them names needs no number look-up; the sync, walks and
+  the feed store none.
+  Paced, cooling down, slow, failing, or StashDB not answering: what is held answers and the ask is
+  left for Background work. A search's JAV titles and movies, a Studio's or Performer's newest
+  250 and FindStudio / FindPerformer stay Background work's too.
   As built (#8): a Favourite's walk is `theporndb/history.ts` (`wantHistory` / `unwantHistory`
   with a reason, `"favourite"` from `theporndb/favourites.ts`; the task "Whole histories from
   ThePornDB", level 3), one request a step, newest release date first (`orderBy=recently_released`),

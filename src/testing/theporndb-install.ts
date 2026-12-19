@@ -8,6 +8,7 @@ import { mock } from "node:test";
 
 import { KIND } from "../catalogue/kind.ts";
 import { handle } from "../plugin.ts";
+import { pause } from "../theporndb/client.ts";
 import { THEPORNDB_KEY_SECRET } from "../theporndb/key.ts";
 import { WORK_JOB } from "../work/job.ts";
 import { etherBrowse } from "./ether-browse.ts";
@@ -57,9 +58,19 @@ export async function runBackgroundWork(w: { h: MemoryHost }, calls = 2_000): Pr
 export function withClock(now: number, test: () => Promise<void>): () => Promise<void> {
   return async () => {
     mock.timers.enable({ apis: ["Date"], now });
+    // A ThePornDB request waiting for its turn moves the mocked clock, as time passes while it spins.
+    const [spin, idle] = [pause.until, pause.idle];
+    pause.until = (at) => mock.timers.setTime(Math.max(Date.now(), at));
+    // A request waiting for another's pages lets the other run, then the time passes.
+    pause.idle = async (ms) => {
+      await new Promise((resolve) => setImmediate(resolve));
+      mock.timers.setTime(Date.now() + ms);
+    };
     try {
       await test();
     } finally {
+      pause.until = spin;
+      pause.idle = idle;
       mock.timers.reset();
     }
   };
