@@ -188,16 +188,16 @@ interface Note {
 }
 
 const writeNote = (kv: KvService, from: string, note: Note) => kv.put(`${CANDIDATE_PREFIX}${from}`, JSON.stringify(note));
-async function readNotes(kv: KvService): Promise<{ key: string; from: string; note: Note | null }[]> {
+async function readNotes(kv: KvService): Promise<{ key: string; from: string; note: Note }[]> {
   const out = [];
   for (const key of await kv.list(CANDIDATE_PREFIX)) {
-    const note = await readJSON<Note>(kv, key, (v) => typeof v?.to === "string" && typeof v.at === "number" && typeof v.day === "string").catch(() => null);
-    out.push({ key, from: key.slice(CANDIDATE_PREFIX.length), note });
+    const note = await readJSON<Note>(kv, key);
+    if (note) out.push({ key, from: key.slice(CANDIDATE_PREFIX.length), note });
   }
   return out;
 }
 /** A note the last daily check (or the run) covered: every held Scene that could share its twin was proposed after it was written. */
-const covered = (note: Note | null, pass: Pass): boolean => note === null || note.at <= (pass.coveredTo ?? -1);
+const covered = (note: Note, pass: Pass): boolean => note.at <= (pass.coveredTo ?? -1);
 
 /** The run starts afresh: its pass and every note go (a note from before is no hint any more). */
 async function resetPass(host: Host): Promise<void> {
@@ -582,11 +582,11 @@ async function noticedStep(host: Host, now: number, pass: Pass, keys: { key: str
   const notes = (await readNotes(host.kv)).filter((n) => covered(n.note, pass));
   if (notes.length === 0) return { done: true, progress: "Nothing to Merge into StashDB's Scenes." };
   const done = await mergedInto(host.kv, notes.map((n) => n.from));
-  const open = notes.flatMap((n) => (n.note && !done.has(n.from) ? [{ from: n.from, to: n.note.to }] : []));
+  const open = notes.flatMap((n) => (!done.has(n.from) ? [{ from: n.from, to: n.note.to }] : []));
   const proposed = await proposeEvery(host.kv, open);
   let merged = 0;
   for (const { key, from, note } of notes.slice(0, MERGES_A_STEP)) {
-    if (note && !done.has(from) && proposed.get(note.to)?.length === 1 && (await twinNow(host, from, now, keys.stashdb))?.id === note.to) {
+    if (!done.has(from) && proposed.get(note.to)?.length === 1 && (await twinNow(host, from, now, keys.stashdb))?.id === note.to) {
       const twin = await keys.stashdb.scene(note.to);
       if (twin && !twin.deleted && (await mergeIntoStashDB(host, from, twin, now))) merged++;
     }
@@ -663,7 +663,7 @@ const proposedFor = (scene: StashScene, holds: StashDbHolds): StashScene[] =>
 async function dailyCheckStep(host: Host, now: number, pass: Pass, keys: { stashdb: CatalogueSource }): Promise<TaskStep> {
   let checking = pass.checking;
   if (!checking) {
-    const days = [...new Set((await readNotes(host.kv)).flatMap((n) => (n.note && n.note.at < now ? [n.note.day] : [])))];
+    const days = [...new Set((await readNotes(host.kv)).flatMap((n) => (n.note.at < now ? [n.note.day] : [])))];
     checking = { startedAt: now, cursor: THEPORNDB_PREFIX, days };
   }
   const since = new Date(checking.startedAt - DAILY_CHECK_DAYS * DAY_MS).toISOString().slice(0, 10);

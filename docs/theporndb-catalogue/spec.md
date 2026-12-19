@@ -111,9 +111,9 @@ Scene. A key removed leaves its Scenes in place, no longer synced.
   Owner's indexers carry Releases of most active Studios, so it would import nearly everything;
   and the feed and the folder scan already look each Release or file up on the sources and keep
   that one Scene, so Matching never needed the imports. `theporndb/automatic.ts` and its keys
-  (`theporndb/automatic/counts`, `theporndb/automatic/imported`) are gone; a walk an earlier build
-  wanted for `"automatic"` reads as unwanted (`history.ts`, `RETIRED_REASONS`), so it stops and its
-  Scenes stay, and the sync's upkeep deletes it and those keys (`forgetAutomaticStudios`). An imported Studio's history is walked from its newest Scene back; new days
+  (`theporndb/automatic/counts`, `theporndb/automatic/imported`) are gone, with nothing to clear
+  what an unreleased build wrote (the Owner, 2026-12-19: data written only by builds of this
+  feature gets no cleanup, migration or old-format reading). An imported Studio's history is walked from its newest Scene back; new days
   come through `/changes`. Performer Favourites walk the Performer's Scenes. On-demand fetches keep
   what they fetch.
   As built (#7): on demand only while ThePornDB is the install's one source (with both keys,

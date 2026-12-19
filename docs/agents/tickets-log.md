@@ -428,7 +428,7 @@ Performer, Studio or Tag take StashDB ids only. No kind item field or manifest p
   Status page and Test; health reads it only with a token saved), and gives
   `theporndb-sync-failed` ("ThePornDB sync failed") when its `lastError` is set, the token saved
   and not rejected, and the error is not the rejected-token sentence. The sync writes `failedAt`
-  beside `lastError` (an older state without it gives no time). `catalogueTask` is named "StashDB
+  beside `lastError`, always with it. `catalogueTask` is named "StashDB
   sync"; its id `catalogue` stays (nothing keys on a task's name). `scopeNamesNote` without a
   StashDB key asks ThePornDB about every left-out name, at most 4, and names those it lacks.
 - **Seams to reuse:** none new. No kind item field, settings key or manifest permission added.
@@ -547,10 +547,20 @@ Performer, Studio or Tag take StashDB ids only. No kind item field or manifest p
   (now "N Favourite, N always"), `StashDbHolds.notAutomatic` / `Kept.notAutomatic`, and every
   Owner-facing text (wizard, set-up steps, settings help, user guide, README, CHANGELOG). A
   Studio's whole history now comes only from a Favourite or Studios to always import.
-- **Earlier builds' data:** `history.ts` reads the `"automatic"` reason as absent
-  (`RETIRED_REASONS`), so those walks stop at once and their Scenes stay; the sync's upkeep
-  (`forgetAutomaticStudios`) deletes such walks (or rewrites one with other reasons) and the keys
-  `theporndb/automatic/counts` and `theporndb/automatic/imported`, one storage read a run after.
+- **Earlier builds' data:** none read or cleared (`RETIRED_REASONS` and `forgetAutomaticStudios`
+  were built here, then removed: see "No compatibility for this feature's unreleased builds").
 - **Seams:** none new. Tests: `test/theporndb-feed.test.ts` (was `theporndb-automatic.test.ts`).
 - **Matching:** what the feed Matches is unchanged; only what follows a Match. No kind item field,
   settings key or manifest permission added.
+
+## No compatibility for this feature's unreleased builds (2026-12-19, the Owner's decision)
+
+- **Removed:** data written only by unreleased builds of this feature gets no cleanup, migration or
+  old-format reading. Gone: `history.ts` `RETIRED_REASONS`, `RETIRED_KEYS` and
+  `forgetAutomaticStudios` (and its call in the sync's upkeep, its storage-table row and its test);
+  `merge.ts` reading a candidate note that is not `{to, at, day}` (an earlier build's bare twin id)
+  as covered and deleting it: `readNotes` now reads only the new shape; and the sync state's
+  `failedAt` read as optional beside `lastError` (`thePornDBSyncFailure` answers both or nothing,
+  and Needs attention always gives the time).
+- **Kept:** compatibility for what released v1.0.0 writes (bare StashDB ids, `scene-id.ts`).
+- **Seams:** none new. No kind item field, settings key or manifest permission added or changed.

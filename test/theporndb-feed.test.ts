@@ -1,7 +1,7 @@
 // The recent-release feed on a ThePornDB-only install (#9; automatic Studios dropped, the Owner's
 // decision 2026-12-19): the indexers' and Hint providers' Releases are Matched to ThePornDB Scenes
 // and each Matched Scene alone is kept, never its Studio's whole history; creator sites are left
-// out unless the Owner keeps them. Walks an earlier build wanted for its automatic Studios stop.
+// out unless the Owner keeps them.
 // Driven as Ether drives it, through `handle`, with the ThePornDB fake answering over the host's
 // HTTP and the clock mocked.
 
@@ -18,7 +18,6 @@ import { FakeThePornDB, tpdbScene, tpdbUuid } from "../src/testing/fake-thepornd
 import { httpOf, MemoryHost } from "../src/testing/memory-host.ts";
 import { workIdle } from "../src/testing/work.ts";
 import type { TpdbScene, TpdbSite } from "../src/theporndb/client.ts";
-import { wantHistory } from "../src/theporndb/history.ts";
 import { THEPORNDB_KEY_SECRET } from "../src/theporndb/key.ts";
 import { WORK_JOB } from "../src/work/job.ts";
 
@@ -126,21 +125,6 @@ describe("the feed on a ThePornDB-only install", () => {
     await backgroundWork(w);
     assert.deepEqual(w.kept(), ["Behind The Booty", "Late Checkout", "Morning Light", "Pool Party"], "the Matched Scenes alone");
     assert.deepEqual(await w.h.kv.list("theporndb/history/"), [], "no walk wanted");
-  }));
-
-  it("stops the walks an earlier build wanted for its automatic Studios, keeping what they kept, and forgets its counts", withClock(async () => {
-    const w = install({ alwaysImportStudios: [JSON.stringify({ id: `tpdb-${solo.uuid}`, name: "Solo Lounge" })] });
-    // As the earlier build left it: Only BBC imported automatically, Solo Lounge also always imported.
-    await wantHistory(w.h, { kind: "studio", id: `tpdb-${onlyBBC.uuid}` }, "automatic");
-    await wantHistory(w.h, { kind: "studio", id: `tpdb-${solo.uuid}` }, "automatic");
-    await w.h.kv.put("theporndb/automatic/imported", JSON.stringify({ v: 1, studios: [{ id: `tpdb-${onlyBBC.uuid}`, name: "Only BBC", at: T0 }, { id: `tpdb-${solo.uuid}`, name: "Solo Lounge", at: T0 }] }));
-    await w.h.kv.put("theporndb/automatic/counts", JSON.stringify({ v: 1, studios: { [`tpdb-${pervyPass.uuid}`]: { name: "PervyPass", scenes: [{ id: "x", at: T0 }] } } }));
-    await backgroundWork(w);
-    mock.timers.setTime(Date.now() + 2 * 3_600_000);
-    await backgroundWork(w);
-    assert.ok(!w.kept().some((t) => bbc.concat(bbcHistory).some((s) => s.title === t)), "Only BBC's walk stopped");
-    assert.ok(w.kept().includes("Years Ago"), "Solo Lounge, always imported, is still walked");
-    assert.deepEqual((await w.h.kv.list("theporndb/")).filter((k) => k.startsWith("theporndb/automatic/") || k.endsWith(onlyBBC.uuid)), [], "the old keys are gone");
   }));
 
   it("keeps no creator site's Scene unless the Owner keeps them; a Studio inside a network is kept", withClock(async () => {
