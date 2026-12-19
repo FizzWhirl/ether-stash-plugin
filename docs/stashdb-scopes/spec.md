@@ -358,9 +358,8 @@ And what is looked up is kept for good, so a Catalogue that starts small grows w
   `localFile` field) with at most the two Local index keys (`LocalFileStore.holdsAnyFor`), each
   read once; `isTouched` is one Scene's. A resume point counts as a play (Ether's `progress` event
   does too). A StashDB Favourite's history walk wanted counts too, by the walk's own rule
-  (`stashDbHistoryWalks`, `ofWalkedHistory`, #65). A Favourite parent Studio counts for its own
-  Scenes only: the hints name no parent Studio's id, so its sub-Studios' Scenes are not seen as
-  Touched through it (#67 decides whether the hints should carry it). Lookup records:
+  (`stashDbHistoryWalks`, `ofWalkedHistory`, #65). A Favourite parent Studio counted for its own
+  Scenes only, as the hints named no parent Studio's id: #67 added it (below). Lookup records:
   `src/scope/seen.ts` `noteLookedUp` / `lookedUpOn`, written by FindScene, the stream and screenshot
   routes (not the next Scene's warm-up) and ThePornDB's lookup keep (`keepFetched`: the Scenes it
   wrote; StashDB's adapter, #61, calls `noteLookedUp` from its keep); a Scene noted today is not
@@ -402,6 +401,56 @@ And what is looked up is kept for good, so a Catalogue that starts small grows w
   runs only while the Rolling window is longer than 30 days (else its Scenes would be removed as
   they came).
 - **A removed Scene** is found again by the next search or page that reaches it (Q4).
+- **Decision (the Owner, 2026-12-20): removal runs whether or not the Scenes library is published
+  beyond the adapter.** When the Owner lifts `present.adapterOnly` and publishes the Scenes library to
+  Ether's own apps, the removal does not pause. What keeps a Scene is the same: plays seen through
+  Ether's watch events (`scope/played`), and everything else in Touched. A favourite, rating or
+  playlist entry made in Ether's own apps (not StashFlow or Kodi) is not seen (only a Viewer's own
+  StashFlow or Kodi requests can read it, through the daily sweep), so such a Scene can be removed,
+  and that state is lost for good (#66's measurement). The setting's help says so plainly, and so
+  does the user guide ("Untouched Scenes leave").
+- **As built (#67):** `src/scope/removal.ts`, task "Removing untouched Scenes" (`scope-removal`,
+  level 3, `periodMs` a day, `nextDueAt` the next UTC day): a pass reads `kinds.items` 1,000 a step
+  from the cursor in `scope/state` (`{v, pass?: {cursor, read, removed, due, startedAt}, last?: {day,
+  endedAt, read, removed}}`, other fields kept for #68 and #69), deletes 500 a `kinds.delete` and
+  drops the removed Scenes' Release records (`ReleaseStore.forget`). The rule per Scene: `local-` and
+  Merged ThePornDB ids skipped; a StashDB Scene kept on the whole, an unchosen Scope (`scopeIn` null)
+  or, from a year on, dated from 1 January of the year; a ThePornDB Scene kept when its Studio or the
+  Studio's parent is on the always list (read from the settings, `alwaysImportedStudios`); else its
+  last day kept is the later of its date plus `keptByDateDays` (the longer of the Rolling window and
+  the Recent days) and its lookup record plus the Rolling window; past it and not Touched, removed;
+  on it or the day before and not Touched, due. `scope/due` is written at the pass's end, soonest
+  first, at most 500 (deleted when none). Wanted once a UTC day while a Scope is chosen that is not
+  whole or ThePornDB holds Scenes (`theporndb/held`); unread settings remove nothing. Settings
+  (`catalogue/scope.ts`): `KEEP_UNTOUCHED_SETTING`, `rollingWindowIn`, `keptByDateDays`. Storage that
+  cannot be read stops the step, so nothing is removed for want of a record. Images' records
+  (`images/<2 hex>`) are not forgotten: they are keyed by image id, shared with Studios and
+  Performers, and drop their oldest themselves. A Merged ThePornDB Scene's StashDB twin is an
+  ordinary StashDB Scene (the Merge moved any history to it, which makes it Touched).
+  - **The parent Studio in the hints (decided here):** `hints.stash.studio.parent`, the Studio's
+    parent's id (StashDB's parent; ThePornDB's parent, else its network), written from now on with
+    every Scene (not a kind field: no manifest change, no rewrite). `HeldScene.parent` reads it, so a
+    Favourite parent Studio's sub-Studios' Scenes are Touched, and `ofWalkedHistory`'s parent test now
+    fires. An item written before has none until its source next writes it; on an upgraded v1
+    install those are in the Scope (from a year on), and a Favourite's history walk writes its
+    Scenes again.
+  - **Touched, widened (found building this):** a ThePornDB Scene names its Performers by ThePornDB
+    id, while a Favourite of a paired ThePornDB Performer is kept as the StashDB one
+    (`allFavourites`): each Scene's ThePornDB Performers are read through their pairing too
+    (`asPairedPerformers`). And a ThePornDB history walk wanted for any reason (a Favourite's, a
+    Favourite StashDB Studio's twin, the always list: `thePornDBHistoryWalks`) keeps its Scenes, as
+    #65's StashDB walks do; without it a Favourite StashDB Studio's ThePornDB extras would go.
+  - **A ThePornDB Scene the feed keeps for a Release** (`playback/feed.ts`, ThePornDB's part of the
+    Catalogue) is noted looked up as it is kept, so its Rolling window starts then: an older one is
+    not removed by the next pass before a Viewer can see it.
+  - **ThePornDB's re-walks:** the first (7 days) always; a later one (30 days) only while that age
+    is under `keptByDateDays`, so Recent days over 30 allow it too (the spec said the Rolling window
+    alone; either keeps a Scene that old by its date). A day passed over keeps its re-walk due until
+    `LATE_DAYS` after, so raising the window walks it a day late.
+  - Tests: `test/rolling-window.test.ts` (each touch kept a year on; the due sweep; a dropped
+    Favourite; the always list; Local and Merged; Recent days only and a search again; the whole
+    with no ThePornDB runs no pass; a v1 From a year install removes nothing it held),
+    `test/theporndb-rewalk.test.ts`.
 
 ### Narrowing the Scope (Q4)
 

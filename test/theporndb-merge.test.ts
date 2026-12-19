@@ -5,6 +5,7 @@
 // the ThePornDB Scene leaves every list for good, its id now its twin's. Anything less is left as
 // it is. Driven as Ether drives it, through `handle`, both fakes answering over the host's HTTP.
 
+import { noteLookedUp } from "../src/scope/seen.ts";
 import assert from "node:assert/strict";
 import { describe, it, mock } from "node:test";
 
@@ -396,6 +397,8 @@ describe("a StashDB key added later: ThePornDB Scenes StashDB holds are Merged",
     const w = await install(many);
     w.db.scenes = many.map((t, k) => ({ ...stashBooty(), id: `m${k}`, title: t.title!, release_date: t.date! }));
     const lastOne = `tpdb-${many.at(-1)!.id}`;
+    // Looked up today, so the Rolling window keeps them while the Merges run (#67).
+    await noteLookedUp(w.h, many.map((t) => `tpdb-${t.id}`));
     await watch(w, lastOne);
     w.addStashDB();
     await runBackgroundWork(w, 5_000);
@@ -486,6 +489,8 @@ describe("both keys: a held ThePornDB Scene StashDB adds later (the daily check)
   /** Both keys; StashDB holds Only BBC with another Scene, not `held`'s: they are kept from ThePornDB. */
   async function keptWhileStashDBLacksThem(held: TpdbScene[]) {
     const w = await install(held);
+    // Looked up today, so the Rolling window keeps an older one while it is checked (#67).
+    await noteLookedUp(w.h, held.map((t) => `tpdb-${t.id}`));
     const other = { ...stashBooty(), id: "s9", title: "Another Day", release_date: "2026-12-01" };
     w.db.scenes = [other];
     w.addStashDB();

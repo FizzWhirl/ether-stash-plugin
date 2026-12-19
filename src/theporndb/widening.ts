@@ -4,20 +4,25 @@
 // - **Studios to always import** (`alwaysImportStudios`): a search picker over ThePornDB's sites
 //   (`alwaysImportOptions`, each value the picker's JSON `{id, name}`, which Ether shows by the
 //   name). Each Studio on the list has its whole history walked (`history.ts`, wanted for
-//   `"always"`); one taken off is no longer wanted for it, and its kept Scenes stay. The list is read
+//   `"always"`); one taken off is no longer wanted for it, and its kept Scenes are ordinary: those
+//   untouched leave with the Rolling window (`scope/removal.ts`). The list is read
 //   with the task's want, so a change is taken up at the next read of Background work's wants.
 // - **Days of recent Scenes** (`recentDays`, `catalogue/scope.ts`, one number for both Catalogue
 //   sources; 0 = off): ThePornDB's Recent days, whatever StashDB's Scope. Every Scene ThePornDB dates
 //   on each of the last N days is kept, creator sites' and what What to import leaves out aside
 //   (`keepThePornDBScenes`). A day is walked once it is over (UTC), the newest first, 25 a page, a
 //   request a step: the window runs up to yesterday and rolls forward a day each day. A day that
-//   leaves the window keeps what it kept; a day's JAV titles and movies are read after its Scenes
+//   leaves the window no longer keeps what it kept: its untouched Scenes leave with the Rolling
+//   window after their date (`scope/removal.ts`); a day's JAV titles and movies are read after its Scenes
 //   while the Owner keeps them (`jav-movies.ts`).
 // - **Each day walked is walked again** when it is 7 and when it is 30 days old (`AGAIN_AT`; the
 //   Owner's decision, 2026-12-19): ThePornDB fills a day in over weeks, and `/changes` keeps only
 //   held Scenes current, so a day walked once misses what is added to it later. A re-walk keeps the
 //   Scenes not held yet through the same keep (filters, gap-fill), writing none it holds again; it
-//   is level 3, after every day of the window, newest first, about 155 requests each. A day first
+//   is level 3, after every day of the window, newest first, about 155 requests each. The re-walk at
+//   30 days runs only while an untouched Scene that old is still kept by its date (the Rolling window
+//   or the Recent days longer than 30 days, `keptByDateDays`), else the Rolling window's pass would
+//   remove what it brought as it came (#67). A day first
 //   walked at 30 days old or more (the days raised) has no re-walk; one more than `LATE_DAYS` late
 //   is dropped.
 // - **Left empty, it is 30** (`DEFAULT_RECENT_DAYS`), with StashDB's key too (the Owner's
@@ -45,7 +50,7 @@
 import { THEPORNDB_PREFIX } from "../catalogue/scene-id.ts";
 import { catalogueHoldsStashDbScenes } from "../catalogue/state-key.ts";
 import { readApiKey } from "../stashdb/key.ts";
-import { readRecentDays } from "../catalogue/scope.ts";
+import { readKeptByDateDays, readRecentDays } from "../catalogue/scope.ts";
 import { noteSetup } from "../status/setup.ts";
 import { MAX_OPTIONS, ranked, type Option } from "../catalogue/scope-options.ts";
 import type { Host } from "../host.ts";
@@ -96,6 +101,8 @@ function pickedIds(v: unknown): string[] {
   return ids;
 }
 
+/** The ThePornDB Studios on the Owner's always list, by `tpdb-` id: their Scenes are ThePornDB's Scope (`scope/removal.ts`). */
+export const alwaysImportedStudios = (settings: Record<string, unknown>): string[] => pickedIds(settings[ALWAYS_IMPORT_SETTING]);
 
 /** No StashDB key saved and none of StashDB's Scenes held: ThePornDB is the install's one source. */
 export async function thePornDBAlone(host: Host): Promise<boolean> {
@@ -200,7 +207,11 @@ async function daysToWalk(host: Host, now: number): Promise<{ due: string[]; due
   const state = await readWindow(host);
   const due = days.filter((d) => !state.walked.includes(d));
   const again = againKept(state.again, now);
-  const dueAgain = days.length === 0 ? [] : Object.keys(again).filter((d) => again[d]!.next !== undefined && ageOf(d, now) >= again[d]!.next! && !due.includes(d)).sort().reverse();
+  // A later re-walk only while a Scene that old is still kept by its date (#67): else the Rolling
+  // window's pass would remove what it brought as it came.
+  const keptDays = await readKeptByDateDays(host);
+  const walksAt = (age: number) => age === AGAIN_AT[0] || age < keptDays;
+  const dueAgain = days.length === 0 ? [] : Object.keys(again).filter((d) => again[d]!.next !== undefined && walksAt(again[d]!.next!) && ageOf(d, now) >= again[d]!.next! && !due.includes(d)).sort().reverse();
   return { due, dueAgain, days, state };
 }
 

@@ -189,12 +189,14 @@ StashDB's users have not added yet); set 0 to stop it. A day is about 3,900 Scen
 left out) and 150 requests. ThePornDB fills a day in over weeks (a month on, a day lists about 40%
 more studio Scenes than the day after it ended), so each day is walked again when it is 7 days old
 and again at 30 days, keeping only what was added since: about 150 more requests each time, two such
-walks a day, after the new days. A day already more than 30 days old when you raise the days gets
+walks a day, after the new days. The walk at 30 days runs only while Days of recent Scenes or **Keep
+untouched Scenes for** is more than 30, as otherwise what it brought would be removed as it came
+(see [Untouched Scenes leave](#untouched-scenes-leave)). A day already more than 30 days old when you raise the days gets
 its first walk only. So a long window takes hours at first (with ThePornDB alone its days go ahead of the rest of
 Background work until they are all imported, raised days too; with StashDB too they take their turn
 with the other long work, StashDB's build first) and the Catalogue grows by every day it adds: Ether holds at most 2,000,000 items for the add-on. The other What to import choices,
-creator sites included, still apply. Taking a Studio off the list, or lowering the days, keeps what
-they brought.
+creator sites included, still apply. Taking a Studio off the list, or lowering the days, makes what
+they brought ordinary: what nobody touched leaves with the Rolling window.
 ThePornDB's JAV titles and its movies are kept only when **ThePornDB's JAV titles** and
 **ThePornDB's movies** are switched on under What to import (both off at first); then they come
 in the same ways. A JAV title's label is its Studio and its product code (`SAVR-242`) its code: a
@@ -290,7 +292,8 @@ you choose:
 On either of the last two, a StashDB Studio or Performer a Viewer favourites brings their whole
 StashDB history, whatever its dates, over the following minutes (Background work's "Whole
 histories from StashDB"); the other choices below still apply to it. Once no Viewer favours them,
-a walk under way stops and what it brought stays.
+a walk under way stops and what it brought is ordinary: what nobody touched leaves with the Rolling
+window (below).
 
 On From a year on and Recent days only, nothing outside them is out of reach: a Viewer's search in
 StashFlow, and a StashDB Studio's, Performer's or Tag's page, ask StashDB within the request and
@@ -310,6 +313,38 @@ looked up, a Favourite's, or one older than the Recent days now) are applied wha
 new Scenes within the Scope come in; an edit to a Scene not held brings nothing, as a later lookup
 fetches it as it is then. StashDB's 500 trending Scenes, fetched once a day, are kept too, so
 `trending` and **Trending on StashDB** list as many as on the whole of StashDB.
+
+#### Untouched Scenes leave
+
+What is looked up does not stay for good, or the Catalogue would grow without end. **Keep untouched
+Scenes for (days)** (under What to import; empty means the Days of recent Scenes, or 30 with none)
+is the Rolling window: once a day Background work ("Removing untouched Scenes") removes each Scene
+outside StashDB's Scope that nobody touched and that was not looked up or opened within that many
+days. A Recent days Scene is counted from its date (by the longer of the Rolling window and the Days
+of recent Scenes), so the recent days roll on, ThePornDB's too. A removed Scene is found again by the
+next search or page that reaches it. Never removed:
+
+- a Scene played, rated, starred or put in a playlist in StashFlow or Kodi, by any Viewer;
+- a Scene played in any app, Ether's own included (Ether tells the add-on of each play);
+- a Scene with a Local file (or a Missing one still waiting), or a Release file a Favourite's Pack
+  Matched to it;
+- a Scene of a Favourite Studio (its sub-studios' too) or Performer, or of a Favourite's whole
+  history;
+- a Scene in StashDB's Scope (every one on the whole of StashDB; from the year on, on From a year on),
+  or of a ThePornDB Studio to always import (its own sites' too);
+- a Local Scene, and a ThePornDB Scene Merged into StashDB's.
+
+**Warning: favourites, ratings and playlist entries made in Ether's own apps (Vela, Plex,
+Jellyfin; not StashFlow or Kodi) are not seen.** Ether tells an add-on nothing of them, and lets it
+read a Viewer's state only within that Viewer's StashFlow or Kodi request: for a Viewer who also uses
+StashFlow or Kodi, their Ether stars and playlists are read once a day, and their ratings of the
+Scenes about to go. A Scene starred, rated or put in a playlist only in Ether's own apps can be
+removed, and Ether's state of it is lost for good: it does not come back when the Scene is found
+again. As shipped, the Scenes are shown to StashFlow and Kodi alone; this matters once you publish
+the Scenes library to Ether's own apps in Ether's console, and the removal runs then too.
+
+On the whole of StashDB with no ThePornDB Scenes nothing is removed, and the task does not run. An
+install that built from a year before StashDB's Scope existed removes nothing it held.
 
 Then narrow it to what you watch if you like: which genders to require or leave out, the shortest
 length, Performers' ages, and Tags and Studios to leave out. Each choice is explained under
@@ -453,6 +488,9 @@ before downloads all of StashDB once for that rewrite, to find the Scenes to rem
   about 12%).
 - **Days of recent Scenes** (empty: 30, up to 365): StashDB's days on Recent days only, and
   ThePornDB's days always. 0: no recent Scenes from either.
+- **Keep untouched Scenes for (days)** (empty: the Days of recent Scenes, or 30 with none; 1 to
+  365): the Rolling window, after which a Scene nobody touched leaves (see
+  [Untouched Scenes leave](#untouched-scenes-leave), and its warning on Ether's own apps).
 - **List Scenes before their release date** (off): StashDB and ThePornDB list some Scenes ahead of
   their release, and none can play yet. Off, such a Scene is kept back and appears in the hour after
   its date comes (UTC); on, it is listed at once. A Scene you have a file of is always listed.
@@ -1021,7 +1059,8 @@ Ether's **Background jobs** names each of the add-on's two jobs. **Background wo
 StashDB sync, Whole histories from StashDB (on a Scope that is not the whole), New releases, Recheck, the Performers update, the Folder scan,
 Prepared ahead, Favourites' Packs and Learned words, and with a ThePornDB token ThePornDB sync,
 What Viewers look up on ThePornDB, Whole histories from ThePornDB, New Scenes from ThePornDB and
-ThePornDB Scenes into StashDB, one step at a time, and its line says which
+ThePornDB Scenes into StashDB, and Removing untouched Scenes (outside the whole of StashDB, or with
+ThePornDB Scenes held), one step at a time, and its line says which
 it is on and which comes next. A Play's job names its Scene: "Finding Releases: <the Scene's
 title>".
 

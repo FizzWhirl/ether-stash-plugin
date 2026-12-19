@@ -108,7 +108,7 @@ describe("Touched", () => {
     withClock(T0, async () => {
       const w = await install();
       const studio = "6a1f0c52-0000-4000-8000-00000000aa01";
-      const stashDbScene = { id: "0193a6c2-6a4f-7c11-9e0a-3b2c1d4e5f61", studio, performers: [], localFile: false };
+      const stashDbScene = { id: "0193a6c2-6a4f-7c11-9e0a-3b2c1d4e5f61", studio, parent: null, performers: [], localFile: false };
       assert.equal(await isTouched(w.h, stashDbScene), false);
       await wantStashDbHistory(w.h, { kind: "studio", id: studio }, "favourite");
       assert.equal(await isTouched(w.h, stashDbScene), true);

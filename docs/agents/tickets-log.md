@@ -853,3 +853,31 @@ Performer, Studio or Tag take StashDB ids only. No kind item field or manifest p
   `owns` is a UUID only; a ThePornDB Tag no kept Scene named asks nothing. **Left undone:** the
   measurement from Ether of `/scenes?tags[<n>]=<name>` (the brief forbids calling ThePornDB).
 - No kind item field, settings key or manifest permission added. Matching and Merging unchanged.
+## #67 The Rolling window: untouched Scenes removed (2026-12-20, spec docs/stashdb-scopes)
+
+- **Built:** `src/scope/removal.ts`, `removalTask` "Removing untouched Scenes" (`scope-removal`,
+  level 3, daily, `nextDueAt` the next UTC day): `kinds.items` 1,000 a step, the rule in the spec's
+  "As built (#67)", `kinds.delete` 500 a call and `ReleaseStore.forget`; `scope/due` written at
+  each pass's end (≤500, soonest first); `scope/state` `{v, pass?, last?}` (other fields kept).
+  Setting `keepUntouchedDays` ("Keep untouched Scenes for (days)", What to import, after Days of
+  recent Scenes), read by `catalogue/scope.ts` `rollingWindowIn` / `keptByDateDays` /
+  `readKeptByDateDays`. ThePornDB's 30-day re-walk only while under `keptByDateDays`
+  (`widening.ts` `daysToWalk`). `seen.ts` `lookupRecords(kv)`: each bucket read once a page.
+- **Touched widened:** `HeldScene.parent` from `hints.stash.studio.parent` (new hint, written by
+  `stashHints` from now on); paired ThePornDB Performers read as their StashDB Favourite
+  (`asPairedPerformers`); `theporndb/history.ts` `thePornDBHistoryWalks` (every ThePornDB walk
+  wanted, any reason) keeps its Scenes as #65's StashDB walks do.
+- **Lookup records:** a ThePornDB Scene the feed keeps for a Release is noted looked up
+  (`feed.ts`). Tests that held old untouched Scenes for other purposes note them looked up
+  (`theporndb-merge.test.ts`) or set a longer window (`theporndb-widening.test.ts`).
+- **Seams to reuse:** #68 (narrowing): `removalTask.runNow` starts a pass at once (writes
+  `scope/state.pass`); keep `scope/state`'s other fields. #69 (Status): `scope/state.last`
+  `{day, endedAt, read, removed}` and `pass` `{read, removed}`.
+- **Decisions:** removal runs with the library published beyond the adapter (the Owner,
+  2026-12-20; the setting's help and the user guide warn); an unchosen Scope keeps every StashDB
+  Scene; unread settings or unreadable storage remove nothing; images' records not forgotten
+  (keyed by image id, shared); the always list is read from the settings each pass. Tests that
+  asserted a walk's Scenes stay after an unfavourite now say they leave
+  (`stashdb-favourite-histories.test.ts`); `theporndb-rewalk.test.ts`'s 30-day case sets a window of 40.
+- Settings key added: `keepUntouchedDays`. Hint added: `stash.studio.parent` (opaque to Ether). No
+  kind item field or manifest permission. Matching unchanged.

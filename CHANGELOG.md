@@ -7,6 +7,17 @@ Ether it needs when that changes.
 
 ## [Unreleased]
 
+- **Untouched Scenes leave after the Rolling window:** a new setting, **Keep untouched Scenes for
+  (days)** (empty: the Days of recent Scenes, or 30), and a daily Background work task, "Removing
+  untouched Scenes". Outside StashDB's Scope, a Scene nobody touched that was not looked up or
+  opened within that many days (a Recent days Scene: past its date) is removed, ThePornDB's too, and
+  found again by the next search or page. Never removed: a Scene played, rated, starred or in a
+  playlist in StashFlow or Kodi, played anywhere, with a Local file or a Favourite's Pack file, of a
+  Favourite Studio (its sub-studios' too) or Performer, or in the Scope. Favourites, ratings and
+  playlist entries made in Ether's own apps are not seen, so such a Scene can be removed, losing
+  them. ThePornDB's days are walked again at 30 days old only while the days or the window pass 30.
+  An unfavoured Favourite's history, and an always-imported Studio taken off the list, now leave the
+  same way instead of staying.
 - **A Tag's page looks its Scenes up too:** outside the whole of StashDB, a StashDB Tag's page asks
   StashDB for the Tag's Scenes, newest first, as a Studio's page does; with a ThePornDB token too it
   also asks ThePornDB by every ThePornDB Tag shown as that Tag, each Scene shown once, its missing
@@ -26,7 +37,7 @@ Ether it needs when that changes.
   (from a year on, or Recent days only), favouriting a StashDB Studio or Performer in StashFlow
   brings in every Scene StashDB lists for them, whatever its date, as Background work ("Whole
   histories from StashDB"); What to import's other filters still apply. Unfavouriting stops a walk
-  under way and keeps what it brought. A Favourite made earlier is walked once the Scope is not the
+  under way, and what it brought leaves with the Rolling window unless touched. A Favourite made earlier is walked once the Scope is not the
   whole; on the whole of StashDB nothing more is needed, and nothing is walked.
 - **StashDB answers within the search outside the whole of StashDB:** on From a year on and Recent
   days only, a Viewer's search in StashFlow, and a StashDB Studio's or Performer's page, ask StashDB
