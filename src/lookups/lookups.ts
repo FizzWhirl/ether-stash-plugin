@@ -1,17 +1,18 @@
 // Lookups (ADR-0009, spec "Lookups: one module, two adapters"): a Viewer's search in StashFlow, or a
-// Studio or Performer they open, has a Catalogue source's Scenes fetched and kept within their own
-// request, so a Scene nobody imported yet can be found, opened and played. What is the same for
+// Studio, Performer or Tag they open, has a Catalogue source's Scenes fetched and kept within their
+// own request, so a Scene nobody imported yet can be found, opened and played. What is the same for
 // every source is here; what differs is its adapter (`LookupAdapter`): its list pages (a search, a
-// Studio's, a Performer's, newest first, with the source's total), its page size, its pace within
-// a request and its keep. StashDB's is `stashdb/lookups.ts`, ThePornDB's `theporndb/on-demand.ts`;
+// Studio's, a Performer's, a Tag's, newest first, with the source's total), its page size, its pace
+// within a request and its keep. StashDB's is `stashdb/lookups.ts`, ThePornDB's `theporndb/on-demand.ts`;
 // a FindScenes asks both, StashDB first (`found-scenes.ts`).
 //
 // **Within the Viewer's own request** (the Owner's requirement of 2026-12-19, "No one will search
-// again"): a search, and a Studio's or Performer's Scene list, ask the source at once for the
-// pages the page asked reaches and not kept yet (`answerInRequest`): a search's in the source's
-// order, a Studio's or Performer's newest first by release date, so a Viewer scrolling finds each
-// next page. What comes is kept before the answer is read from the Catalogue, so every Scene shown
-// is held and opens, shows its picture and plays. A Studio's or Performer's list alone counts the
+// again"): a search, and a Studio's, Performer's or Tag's Scene list, ask the source at once for
+// the pages the page asked reaches and not kept yet (`answerInRequest`): a search's in the source's
+// order, a list newest first by release date, so a Viewer scrolling finds each next page. What
+// comes is kept before the answer is read from the Catalogue, so every Scene shown is held and
+// opens, shows its picture and plays. A Tag is asked only on its own page (the one Tag alone). A
+// Studio's, Performer's or Tag's list alone counts the
 // source's Scenes of them (`total`), and a page that ended it before it grew is read again
 // (`listsGrew`, `stash/paging.ts`).
 //
@@ -61,7 +62,9 @@ export const FORGET_AFTER_MS = 7 * 24 * 60 * 60_000;
 /** The longest search kept as asked. */
 const MAX_TERM = 200;
 
-export type Ask = { kind: "search"; term: string } | { kind: "studio" | "performer"; id: string };
+export type Ask = { kind: "search"; term: string } | { kind: ListKind; id: string };
+/** A list of one Studio's, Performer's or Tag's Scenes. */
+export type ListKind = "studio" | "performer" | "tag";
 
 export interface AskRecord {
   v: 1;
@@ -130,17 +133,19 @@ export interface LookupAdapter {
   perPage: number;
   /** The last page the source answers (its result cap). */
   lastPage: number;
-  /** Whether a Studio's or Performer's id is the source's. */
+  /** Whether a Studio's, Performer's or Tag's id is the source's. */
   owns(id: string): boolean;
-  /** A Studio's or Performer's id as its ask's key names it. */
+  /** Whether a Tag's id can be asked of the source when not its own (ThePornDB's: a StashDB Tag it pairs with, `besideList`); default `owns`. */
+  asksTag?(id: string): boolean;
+  /** A Studio's, Performer's or Tag's id as its ask's key names it. */
   keyId(id: string): string;
   /** The source within a request; null when it cannot be asked (no key saved). */
   connect(host: Host): Promise<LookupConnection | null>;
   /**
-   * The list of another source's one Studio or Performer, alone on a page: this source's ask to
-   * fetch beside it, or null. What it keeps shows among the other's Scenes, counted as held.
+   * The list of another source's one Studio, Performer or Tag, alone on a page: this source's ask
+   * to fetch beside it, or null. What it keeps shows among the other's Scenes, counted as held.
    */
-  besideList?(host: Host, list: { kind: "studio" | "performer"; id: string }, answerBy: number, now: number): Promise<Ask | null>;
+  besideList?(host: Host, list: { kind: ListKind; id: string }, answerBy: number, now: number): Promise<Ask | null>;
 }
 
 const keyOf = (adapter: LookupAdapter, ask: Ask) =>
@@ -161,7 +166,7 @@ export const writeAsk = (host: Host, key: string, record: AskRecord) => host.kv.
 
 /** An ask as it is kept: a search's words trimmed, one space apart; null when it is no ask of this source. */
 function normalised(adapter: LookupAdapter, ask: Ask): Ask | null {
-  if (ask.kind !== "search") return adapter.owns(ask.id) ? ask : null;
+  if (ask.kind !== "search") return (ask.kind === "tag" && adapter.asksTag ? adapter.asksTag(ask.id) : adapter.owns(ask.id)) ? ask : null;
   const term = ask.term.trim().replace(/\s+/g, " ");
   return term === "" || term.length > MAX_TERM ? null : { kind: "search", term };
 }
@@ -218,9 +223,9 @@ export interface FoundScenesAsked {
   /** Scenes were kept into the list: a page that ended it before may not end it now. */
   grew: boolean;
   /**
-   * The list is one Studio's or Performer's Scenes alone, of a source looked up: its count of them,
-   * when known, plus the Scenes another source's ask beside it kept (`besideList`: ThePornDB's
-   * extras beside a StashDB Studio's or Performer's list).
+   * The list is one Studio's, Performer's or Tag's Scenes alone, of a source looked up: its count of
+   * them, when known, plus the Scenes another source's ask beside it kept (`besideList`: ThePornDB's
+   * extras beside a StashDB Studio's, Performer's or Tag's list).
    */
   total: number | null;
 }
@@ -251,11 +256,11 @@ export function viewerAnswerBy(header: string | undefined, startedAt: number): n
 }
 
 /**
- * A Scene list a Viewer asked for (FindScenes): its search's words, and the Studios and Performers
- * its criteria name, of each source looked up. The pages the page asked reaches are asked of each
+ * A Scene list a Viewer asked for (FindScenes): its search's words, the Studios and Performers
+ * its criteria name, and a Tag alone, of each source looked up. The pages the page asked reaches are asked of each
  * source at once, until `answerBy` (`viewerAnswerBy`), and what came is kept (`answerInRequest`);
  * what could not be is left for Background work (a search's on its first page only). A list of one
- * Studio or Performer alone of no source here may have another source's ask beside it
+ * Studio, Performer or Tag alone of no source here may have another source's ask beside it
  * (`besideList`), counted as held. Never throws.
  */
 export async function lookUpFoundScenes(
@@ -277,6 +282,8 @@ export async function lookUpFoundScenes(
       ...(q !== "" ? [{ kind: "search", term: q } as const] : []),
       ...named("studios").map((id) => ({ kind: "studio", id }) as const),
       ...named("performers").map((id) => ({ kind: "performer", id }) as const),
+      // A Tag's page is the one Tag alone: a list of several Tags, or a Tag among other filters, asks nothing.
+      ...(sole?.kind === "tag" && adapter.owns(sole.id) ? [sole] : []),
     ];
     for (const ask of asks) {
       const answered = await answerInRequest(host, adapter, ask, { page, perPage }, answerBy, now);
@@ -284,7 +291,7 @@ export async function lookUpFoundScenes(
       if (sole && ask.kind !== "search" && answered?.total !== undefined) out.total = answered.total;
       if (!answered && (page === 1 || ask.kind !== "search")) await leaveForBackground(host, adapter, ask, now);
     }
-    // Another source's Studio or Performer alone: this source's ask beside it, never its total;
+    // Another source's Studio, Performer or Tag alone: this source's ask beside it, never its total;
     // the Scenes it kept add to the other's count (spec "Counts": "plus the ThePornDB extras kept").
     const beside = sole && asks.length === 0 && adapter.besideList ? await adapter.besideList(host, sole, answerBy, now).catch(() => null) : null;
     if (beside) {
@@ -297,22 +304,24 @@ export async function lookUpFoundScenes(
   return out;
 }
 
-/** The one Studio or Performer the criteria name (`onlyCriterion`), or null. */
-function soleList(criteria: Record<string, unknown>): { kind: "studio" | "performer"; id: string } | null {
-  for (const key of ["studios", "performers"] as const) {
+const LIST_KINDS = { studios: "studio", performers: "performer", tags: "tag" } as const;
+
+/** The one Studio, Performer or Tag the criteria name (`onlyCriterion`), or null. */
+function soleList(criteria: Record<string, unknown>): { kind: ListKind; id: string } | null {
+  for (const key of ["studios", "performers", "tags"] as const) {
     const [id] = idsOf(criteria[key]);
-    if (id) return { kind: key === "studios" ? "studio" : "performer", id };
+    if (id) return { kind: LIST_KINDS[key], id };
   }
   return null;
 }
 
-/** Whether the criteria name nothing but one list of ids (`studios` or `performers`), as a Studio's or Performer's page asks. */
+/** Whether the criteria name nothing but one id (`studios`, `performers` or `tags`), as a Studio's, Performer's or Tag's page asks. */
 function onlyCriterion(criteria: Record<string, unknown>): boolean {
   const given = Object.entries(criteria).filter(([, v]) => v !== null && v !== undefined);
   if (given.length !== 1) return false;
   const [key, value] = given[0]!;
   const modifier = (value as { modifier?: unknown }).modifier;
-  return (key === "studios" || key === "performers") && idsOf(value).length === 1 && (modifier === undefined || modifier === "INCLUDES" || modifier === "INCLUDES_ALL");
+  return key in LIST_KINDS && idsOf(value).length === 1 && (modifier === undefined || modifier === "INCLUDES" || modifier === "INCLUDES_ALL");
 }
 
 /** The page a Viewer asked for: its number and its size. */

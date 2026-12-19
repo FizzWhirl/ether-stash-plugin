@@ -495,9 +495,10 @@ export function stashdbFetch(db: FakeStashDB): HttpService["fetch"] {
       data = { queryScenes: { count: 0, scenes: await db.scenesOn(variables.input.date.value, variables.input.performers.value, variables.input.per_page) } };
     } else if (query.startsWith("query SearchScenePage(")) {
       data = { searchScenes: await db.searchScenePage(String(variables.term), Number(variables.page), Number(variables.perPage)) };
-    } else if (query.includes("queryScenes") && variables.input?.sort === "DATE" && (variables.input.parentStudio || variables.input.performers) && !variables.input.date) {
-      // A Studio's (its child Studios' too) or Performers' Scenes, newest released first.
-      const filter = variables.input.parentStudio ? { by: "parentStudio" as const, id: String(variables.input.parentStudio) } : { by: "performers" as const, ids: variables.input.performers.value as string[] };
+    } else if (query.includes("queryScenes") && variables.input?.sort === "DATE" && (variables.input.parentStudio || variables.input.performers || variables.input.tags?.modifier === "INCLUDES") && !variables.input.date) {
+      // A Studio's (its child Studios' too), Performers' or Tags' Scenes, newest released first.
+      const by = variables.input.performers ? ("performers" as const) : ("tags" as const);
+      const filter = variables.input.parentStudio ? { by: "parentStudio" as const, id: String(variables.input.parentStudio) } : { by, ids: variables.input[by].value as string[] };
       data = { queryScenes: await db.scenesByDate(variables.input.page, variables.input.per_page, undefined, filter) };
     } else if (query.includes("queryScenes") && variables.input?.sort === "TRENDING") {
       // The ids alone or the whole Scenes, as the query asks; a fake without trending Scenes has none.

@@ -42,13 +42,19 @@ function tpdb(d: number): TpdbScene {
     created: `${day(d)}T12:00:00.000000Z`,
     site,
     performers: [{ id: tpdbUuid(1000 + d, 3), _id: 1000 + d, name: "Sisi Rose", parent: sisi }],
+    tags: d % 3 === 0 ? [outdoor, rare] : [outdoor],
     duration: 1800,
   };
 }
 
 function stash(d: number): StashScene {
-  return { ...FakeStashDB.scene(d, T0 - 5 * DAY), title: title(d), release_date: day(d), duration: 1800, studio: stashStudio, performers: [{ as: null, performer: sisiRef }] };
+  return { ...FakeStashDB.scene(d, T0 - 5 * DAY), title: title(d), release_date: day(d), duration: 1800, studio: stashStudio, performers: [{ as: null, performer: sisiRef }], tags: [{ id: OUTDOOR, name: "Outdoor" }] };
 }
+
+/** A Tag both sources have, ThePornDB spelling it lower-case; and one only ThePornDB has, on what StashDB lacks. */
+const OUTDOOR = "5b0c2b1e-0000-4000-8000-00000000d00d";
+const outdoor = { id: 70, uuid: tpdbUuid(70, 4), name: "outdoor" };
+const rare = { id: 71, uuid: tpdbUuid(71, 4), name: "Rare Thing" };
 
 const range = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => from + i);
 /** ThePornDB has days 1–300; StashDB lacks every third of them (200 of 300). */
@@ -64,6 +70,7 @@ async function install() {
   tp.scenes = range(1, 300).map(tpdb);
   tp.sites = [site];
   tp.performers = [sisi];
+  tp.tags = [outdoor, rare];
   const db = new FakeStashDB();
   db.scenes = STASHDB_DAYS.map(stash);
   db.details.studio = (s) => (s.id === BBC ? { urls: [{ url: "https://www.onlybbc.com/" }] } : {});
@@ -153,5 +160,41 @@ describe("both keys, StashDB not whole: a StashDB Studio's page", () => {
     mock.timers.setTime(Date.now() + 3_000);
     const second = await studioPage(w, 2);
     assert.deepEqual(titles(second), range(241, 270).reverse().map(title), "the next page in order, with its extras");
+  }));
+});
+
+/** StashFlow's Tag page: 30 a page, newest first. */
+const tagPage = (w: Install, tag: string, page = 1) => findScenes(w, { page, per_page: 30, sort: "date", direction: "DESC" }, { tags: { value: [tag], modifier: "INCLUDES_ALL", depth: 0 } });
+
+describe("both keys, StashDB not whole: a Tag's page", () => {
+  it("shows a paired Tag's Scenes of both sources in date order, each once, counted with StashDB's total", withClock(T0, async () => {
+    const w = await install();
+    const first = await tagPage(w, OUTDOOR);
+    assert.deepEqual(titles(first), range(271, 300).reverse().map(title), "the newest 30 of both, in date order");
+    assert.equal(new Set(first.scenes.map((s) => s.id)).size, 30, "no Scene twice");
+    for (const s of first.scenes) assert.equal(fromThePornDB(s), Number(s.title.slice(-3)) % 3 === 0, `${s.title}: only what StashDB lacks is ThePornDB's`);
+    // StashDB's 200, and the 17 extras kept from ThePornDB's newest 50 (days 252, 255, … 300).
+    assert.equal(first.count, 200 + 17, "StashDB's total plus the ThePornDB extras kept");
+    const stashdbAt = w.log.findIndex((l) => l === "stashdb QueryScenes");
+    const tpdbAt = w.log.findIndex((l) => l.startsWith("theporndb") && l.includes("/scenes?") && l.includes(encodeURIComponent("tags[70]")));
+    assert.ok(stashdbAt >= 0 && tpdbAt > stashdbAt, "StashDB asked, then ThePornDB by its paired Tag");
+
+    mock.timers.setTime(Date.now() + 3_000);
+    const second = await tagPage(w, OUTDOOR, 2);
+    assert.deepEqual(titles(second), range(241, 270).reverse().map(title), "the next page in order, with its extras");
+    const lookUps = w.log.filter((l) => l.startsWith("theporndb https://api.theporndb.net/tags?"));
+    assert.deepEqual(lookUps, ["theporndb https://api.theporndb.net/tags?q=Outdoor"], "ThePornDB's Tag looked up by StashDB's name once, its number kept");
+  }));
+
+  it("asks ThePornDB alone for a Tag only ThePornDB has", withClock(T0, async () => {
+    const w = await install();
+    // A search keeps Scenes of the Tag (days 291, 294, 297: what StashDB lacks), so a Viewer can open it.
+    await search(w, "Moonlit");
+    mock.timers.setTime(Date.now() + 60_000);
+    const asked = w.log.length;
+    const found = await tagPage(w, `tpdb-${rare.uuid}`);
+    assert.deepEqual(titles(found), range(1, 100).map((i) => 303 - 3 * i).slice(0, 30).map(title), "ThePornDB's newest 30 of the Tag");
+    assert.equal(found.count, 100, "ThePornDB's count of the Tag's Scenes");
+    assert.ok(!w.log.slice(asked).includes("stashdb QueryScenes"), "StashDB not asked for the Tag's Scenes");
   }));
 });
