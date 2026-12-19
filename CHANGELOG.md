@@ -7,6 +7,10 @@ Ether it needs when that changes.
 
 ## [Unreleased]
 
+- **With both keys, a Scene StashDB adds later shows once:** once a day, Background work's
+  "ThePornDB Scenes into StashDB" looks again at the ThePornDB Scenes released in the last 30 days
+  and Merges each that StashDB has since added, by the same strict rule (StashDB requests only).
+  Before, only a Scene ThePornDB changed was looked at again, so many showed twice.
 - **A ThePornDB-only install has Scenes at once:** Days of new ThePornDB Scenes, left empty, is now 7
   with ThePornDB alone (still 0 with StashDB), and Build the Catalogue imports that week straight
   away, the newest day first, so the first Scenes are browsable within a minute and the week is in

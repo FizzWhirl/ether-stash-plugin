@@ -6251,7 +6251,8 @@
     const key = await readApiKey(host);
     return key ? stashdbSource(stashdbFor(host, key)) : null;
   }
-  async function stashDbHolds(host, scenes2, now, stashdb) {
+  async function stashDbHolds(host, scenes2, now, stashdb, asked2 = {}) {
+    const matches = asked2.matches ?? stashDbSceneMatches;
     const out = heldNone();
     const source = stashdb === void 0 ? await stashDbBeside(host) : stashdb;
     if (!source?.studioScenesFrom || scenes2.length === 0) return out;
@@ -6261,7 +6262,7 @@
       if (!s.studio || sourceOfId(s.studio.id) !== "theporndb" || unpaired.has(s.studio.id)) continue;
       if (!siteOf(s.studio.url)) out.notAutomatic.add(s.studio.id);
       if (!out.studios.has(s.studio.id)) {
-        const paired2 = await stashDbStudiosOf(host, source, s.studio, now);
+        const paired2 = asked2.remembered ? await rememberedStashDbStudios(host, s.studio.id) ?? [] : await stashDbStudiosOf(host, source, s.studio, now);
         if (paired2.length === 0) {
           unpaired.add(s.studio.id);
           continue;
@@ -6290,7 +6291,7 @@
         const start = from;
         const whole3 = (d) => d >= start && (readTo === null || d < readTo);
         for (const s of ours) {
-          const found = whole3(s.release_date) ? read8.filter((t) => stashDbSceneMatches(s, t, id)) : [];
+          const found = whole3(s.release_date) ? read8.filter((t) => matches(s, t, id)) : [];
           if (found.length === 0) continue;
           out.scenes.add(s.id);
           const known2 = out.matches.get(s.id) ?? [];
@@ -17983,6 +17984,9 @@ Answer with the JSON object only.` }
   var PER_REQUEST = 100;
   var READS_A_STEP = 50;
   var MERGES_A_STEP = 5;
+  var CATCH_UP_DAYS = 30;
+  var CATCH_UP_READS = 200;
+  var CATCH_UP_ASKS = 25;
   var emptyLog = () => ({ v: 1, first: 0, next: 0, newest: {} });
   async function readLog(kv) {
     const [log, first] = await Promise.all([readJSON(kv, LOG_KEY, (v) => v?.v === 1 && typeof v.next === "number"), kv.get(FIRST_KEY)]);
@@ -18245,17 +18249,79 @@ Answer with the JSON object only.` }
       }
       await host.kv.delete(key);
     }
-    if (merged2 > 0) await savePass(host, { v: 1, phase: "held", merged: pass.merged + merged2 });
+    if (merged2 > 0) await savePass(host, { v: 1, phase: "held", merged: pass.merged + merged2, ...pass.checkedAt ? { checkedAt: pass.checkedAt } : {} });
     return { done: false, progress: `Merging ThePornDB Scenes StashDB holds: ${scenes(merged2)} the sync found Merged.` };
   }
-  async function heldStep(host, pass) {
+  var checkDue = (pass, now) => pass.checking !== void 0 || now - (pass.checkedAt ?? 0) >= DAY_MS3;
+  function heldSceneOf(item) {
+    const hints = item.hints ?? {};
+    const studio = hints.stash?.studio;
+    if (!studio || !hints.date) return null;
+    const people = hints.stash?.performers ?? [];
+    const names3 = [.../* @__PURE__ */ new Set([...people.map((p) => p.name), ...hints.performerNames ?? []])];
+    const performers = people.map((p, i) => ({ as: null, performer: { id: p.id, name: p.name, disambiguation: null, gender: null, deleted: false, merged_into_id: null, aliases: i === 0 ? names3 : [] } }));
+    const title = item.title === "Untitled scene" || item.title === hints.code?.trim() ? null : item.title;
+    return {
+      id: item.id,
+      title,
+      details: null,
+      release_date: hints.date,
+      production_date: null,
+      duration: null,
+      code: hints.code ?? null,
+      director: null,
+      deleted: false,
+      created: "",
+      updated: "",
+      urls: [],
+      studio: { id: studio.id, name: studio.name, parent: null },
+      performers,
+      tags: [],
+      images: []
+    };
+  }
+  var mayMatch = (held2, stash, stashStudioId) => stashDbSceneMatches(held2, stash, stashStudioId) || !stash.deleted && stash.studio?.id === stashStudioId && stash.release_date === held2.release_date && stash.performers.length > 0;
+  async function catchUpStep(host, now, pass, keys) {
+    const since = new Date(now - CATCH_UP_DAYS * DAY_MS3).toISOString().slice(0, 10);
+    const page = await kindsOf(host).items(KIND, pass.checking ?? THEPORNDB_PREFIX, CATCH_UP_READS);
+    const ours = page.items.filter((i) => i.id.startsWith(THEPORNDB_PREFIX));
+    let end = ours.length < page.items.length || page.items.length < CATCH_UP_READS || !page.nextCursor;
+    const recent = [];
+    let last = pass.checking;
+    for (const item of ours) {
+      const scene = item.fields?.[LOCAL_FILE_FIELD] === "no" ? null : heldSceneOf(item);
+      if (scene && scene.release_date >= since) {
+        if (recent.length === CATCH_UP_ASKS) {
+          end = false;
+          break;
+        }
+        recent.push(scene);
+      }
+      last = item.id;
+    }
+    const merged2 = await mergedInto(host.kv, recent.map((s) => s.id));
+    const asking = recent.filter((s) => !merged2.has(s.id));
+    const holds2 = await stashDbHolds(host, asking, now, keys.stashdb, { remembered: true, matches: mayMatch });
+    for (const scene of asking) {
+      const twin = strictTwin(scene, holds2.matches.get(scene.id));
+      if (twin && (holds2.studios.get(scene.studio.id) ?? []).some((id) => stashDbSceneMatches(scene, twin, id))) await host.kv.put(`${CANDIDATE_PREFIX}${scene.id}`, twin.id);
+    }
+    if (end) {
+      const { checking: _done, ...rest } = pass;
+      await savePass(host, { ...rest, checkedAt: now });
+      return { done: false, progress: `Checked the held ThePornDB Scenes of the last ${CATCH_UP_DAYS} days against StashDB.` };
+    }
+    await savePass(host, { ...pass, checking: last });
+    return { done: false, progress: `Checking the held ThePornDB Scenes of the last ${CATCH_UP_DAYS} days against StashDB.` };
+  }
+  async function heldStep(host, pass, now) {
     const shown = await nextShown(host, pass.cursor);
     if (!("end" in shown) && !("item" in shown)) {
       await savePass(host, { ...pass, cursor: shown.cursor });
       return { done: false, progress: `Merging ThePornDB Scenes StashDB holds: ${scenes(pass.merged)} Merged.` };
     }
     if ("end" in shown) await host.kv.delete(HELD_KEY);
-    await savePass(host, { v: 1, phase: "held", merged: pass.merged, done: true });
+    await savePass(host, { v: 1, phase: "held", merged: pass.merged, done: true, checkedAt: pass.checkedAt ?? now });
     return { done: true, progress: `Merged ${scenes(pass.merged)} into StashDB's.` };
   }
   async function thePornDBMergeStep(host, now) {
@@ -18278,10 +18344,11 @@ Answer with the JSON object only.` }
     const pass = await readPass(host) ?? { v: 1, phase: "propose", merged: 0 };
     if (!keys) return { done: true, progress: "Nothing to Merge into StashDB's Scenes." };
     try {
+      if (pass.done && checkDue(pass, now)) return await catchUpStep(host, now, pass, keys);
       if (pass.done) return await noticedStep(host, now, pass, keys);
       if (pass.phase === "propose") return await proposeStep(host, now, pass, keys);
       if (pass.phase === "merge") return await mergeStep(host, now, pass, keys);
-      return await heldStep(host, pass);
+      return await heldStep(host, pass, now);
     } catch (caught) {
       const later = refused(caught, "Merging ThePornDB Scenes StashDB holds");
       if (later) return later;
@@ -18302,7 +18369,8 @@ Answer with the JSON object only.` }
       return null;
     }
     if (!await bothKeysHolding(host)) return null;
-    if (!(await readPass(host))?.done) return UPKEEP;
+    const pass = await readPass(host);
+    if (!pass?.done || checkDue(pass, now)) return UPKEEP;
     return (await host.kv.list(CANDIDATE_PREFIX)).length > 0 ? UPKEEP : null;
   }
   var thePornDBMergeTask = {
@@ -18311,7 +18379,11 @@ Answer with the JSON object only.` }
     sources: ["stashdb", "theporndb"],
     periodMs: DAY_MS3,
     wanted,
-    nextDueAt: async (host) => expiryAt(await readLog(host.kv)),
+    nextDueAt: async (host) => {
+      const pass = await readPass(host);
+      const times = [expiryAt(await readLog(host.kv)), pass?.done && await bothKeysHolding(host) ? (pass.checkedAt ?? 0) + DAY_MS3 : null].filter((t) => t !== null);
+      return times.length > 0 ? Math.min(...times) : null;
+    },
     step: (host, now) => thePornDBMergeStep(host, now).catch(stopped("Merging ThePornDB Scenes into StashDB")),
     runNow: async (host, now) => {
       if (await bothKeysHolding(host)) await host.kv.delete(PASS_KEY);
