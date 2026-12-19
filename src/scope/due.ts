@@ -59,6 +59,9 @@ export interface DueDraft {
   full?: true;
 }
 
+/** The Scenes a draft lists. */
+export const dueListed = (draft: DueDraft): number => (draft.lasts.length === 0 ? 0 : (draft.lasts.length - 1) * DUE_PAGE + draft.open);
+
 export const newDraft = (startedAt: number): DueDraft => ({ gen: startedAt.toString(36), lasts: [], open: DUE_PAGE });
 
 /** The published list, or null; one that cannot be read throws (the pass removes nothing on it). */

@@ -5,7 +5,8 @@
 // has started, and Background work once it has run. Once all six are done the checklist is one line for good (`workingLine`; a key
 // later removed or rejected is a reason, not a step again) and the page is Needs attention
 // (only when something needs them; `attention.ts`, the health route's reasons), Catalogue (Scenes
-// in it, the last and next sync, Sync now, ThePornDB's Recent days), Playing
+// in it, the last and next sync, Sync now, StashDB's Scope, ThePornDB's Recent days, and the
+// removal task's figures, `scope/status.ts`), Playing
 // (Scenes Available, new Scenes waiting, Prepared ahead today, the daily limit) and Background work (each task's last run and its Run
 // now, `work/status.ts`). Every other number is on the Diagnostics page
 // (`diagnostics.ts`). A ViewSpec document built from what was read (`statusSpec`), so a panel with
@@ -27,7 +28,8 @@
 // buttons ask for the catalogue's build or sync, which Background work runs (`catalogue/sync-now.ts`);
 // Ether's library sync does not.
 
-import { stashDbScopeUnchosen } from "../catalogue/scope.ts";
+import { readSettings, stashDbScopeUnchosen } from "../catalogue/scope.ts";
+import { scopeRows } from "../scope/status.ts";
 import type { Host } from "../host.ts";
 import { readState, SYNC_DUE_MS, type CatalogueState } from "../catalogue/job.ts";
 import { readApiKey } from "../stashdb/key.ts";
@@ -224,16 +226,20 @@ export async function statusPage(host: Host, now = Date.now()): Promise<StatusPa
   // Ether's own count as the last finished sync left it (`countInEther`, `catalogue/job.ts`);
   // during the first build, before any sync has finished, the Scene counts' size.
   const inEther = catalogueState.scenesInEther ?? (counts ? undefined : alone.inEther);
+  // StashDB's Scope, and the removal task's figures: one read (`scope/status.ts`).
+  const scope = await scopeRows(host, await readSettings(host), { stashdb: keySaved, unchosen: scopeUnchosen, inEther }, now).catch(() => ({ scope: [], removal: [] }));
   const catalogue = [
     row("scenes", "Scenes in Ether", inEther !== undefined ? n(inEther) : counts ? counted(counts, counts.scenes) : "None yet", inEther !== undefined || counts ? "default" : "muted"),
     // StashDB's sync, unless the install never had StashDB (a ThePornDB-only one: no build, no key to wait for).
     ...(keySaved || record.buildStarted !== undefined || catalogueState.lastFinished !== null || !thePornDBKeySaved
       ? syncRows(catalogueState, keySaved, on, isWanted(work.tasks[catalogueTask.id]), now, thePornDB !== null)
       : []),
+    ...scope.scope,
     // ThePornDB's sync, once the Catalogue holds its Scenes: synced, or why not (`theporndb/sync.ts`).
     ...(thePornDB ? [thePornDB] : []),
     ...thePornDBRows,
     ...(newScenes ? [row("new-scenes", "Days of recent Scenes", newScenes)] : []),
+    ...scope.removal,
   ];
 
   // The Scene being prepared ahead now is on Ether's Background jobs card.
