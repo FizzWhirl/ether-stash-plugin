@@ -126,7 +126,18 @@ Scene. A key removed leaves its Scenes in place, no longer synced.
   Owner's What to import, upcoming Scenes and creator sites left out (a site named
   `<its parent or network>: <creator>`; the platforms named otherwise and the switch are #9's).
   FindStudio / FindPerformer of a `tpdb-` id answer its id and name from kept Scenes (stored by id
-  in `theporndb/names/…`), as does the name lookup behind a Scene list's criteria. A ThePornDB
+  in `theporndb/names/…`), as does the name lookup behind a Scene list's criteria.
+  As built (the Owner's decision, 2026-12-19, after StashFlow's tabs failed for want of a StashDB
+  key): with a ThePornDB token and no StashDB key, FindStudios, FindPerformers, FindTags (their
+  `q`, Favourites only) and FindStudio / FindPerformer / FindTag of a `tpdb-` id are answered live
+  from ThePornDB's `/sites`, `/performers` and `/tags` (`stash/theporndb-directory.ts`), within the
+  Viewer's request: a 4 s budget, each request at most two turns ahead of the pool (`getNow` with
+  `aheadMs: VIEWER_AHEAD_MS` and `timeoutMs`, `client.ts`), answers kept 10 minutes in 16
+  `theporndb/lists/<n>` keys; paced, cooling down or failing, a kept answer, the kept name, else
+  an empty page, never an error. ThePornDB's order whatever the sort (its list orders were never
+  measured), names only as criteria, `scene_count` 0 (its answers carry none), logos and pictures
+  ThePornDB's own `*.theporndb.net` addresses, loaded by the app. A single read remembers the name
+  for its Scene list. With both keys the directory stays StashDB's. A ThePornDB
   Scene's StashFlow picture is the adapter's screenshot route answered with Ether's `art` reply
   (the kept item's poster art through Ether's image proxy). The Scene list's filters sent to
   ThePornDB (`TPDB_QUERY` in `theporndb/source.ts`) were measured on 2026-12-18: `site_id` with

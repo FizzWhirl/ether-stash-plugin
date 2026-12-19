@@ -18,6 +18,10 @@
 // request lands on any of them. KV has no compare-and-set, so two instances reading the value at
 // the same moment can both take one slot: a pair at most per slot, far under the burst.
 //
+// Someone waiting on the answer (an Owner's picker, a Viewer's list, `getNow`) takes the pool's
+// next turn at once, the turns after it moving a gap later: an Owner's up to four turns ahead, a
+// Viewer's up to two (`VIEWER_AHEAD_MS`), so the pace over a minute stays within the burst.
+//
 // The guest has no timers, so the client never waits: a request whose turn has not come throws a
 // `ThePornDBError` ("paced" or "cooling_down") saying how long to wait, and a job comes back then
 // (`continueInMs`).
@@ -40,6 +44,11 @@ export const FIRST_COOLDOWN_MS = 60_000;
 export const LONGEST_COOLDOWN_MS = 60 * 60_000;
 /** How far ahead an Owner's request (`getNow`) may push the pool's turns: four requests' gaps. */
 export const MOST_BORROWED_MS = 4 * REQUEST_GAP_MS;
+/**
+ * How far ahead a Viewer's request (`getNow` with `aheadMs`) may push them: two gaps, so with the
+ * pool's own one every 3 s no minute holds more than 23 requests, under the burst of about 25.
+ */
+export const VIEWER_AHEAD_MS = 2 * REQUEST_GAP_MS;
 /** The pace and cooldown every instance reads. */
 export const PACE_KEY = "theporndb/pace";
 /** Ids `/changes/{type}` lists a page. */
@@ -164,12 +173,21 @@ export interface ThePornDB {
   /** One paced GET of a path (`/scenes/<id>`), its JSON answer whole; null for a 404. */
   get<T>(path: string, query?: Record<string, string | number>): Promise<T | null>;
   /**
-   * As `get`, for an Owner waiting on the answer (a settings picker): it goes at once, unless
-   * ThePornDB is cooling down, by taking the pool's next turn, so the requests after it wait a gap
-   * longer and the pace over a minute stays the same. `paced` only when the turns are already
-   * `MOST_BORROWED_MS` ahead.
+   * As `get`, for someone waiting on the answer (an Owner's settings picker, a Viewer's list): it
+   * goes at once, unless ThePornDB is cooling down, by taking the pool's next turn, so the requests
+   * after it wait a gap longer and the pace over a minute stays the same. `paced` only when the
+   * turns are already `aheadMs` ahead (default `MOST_BORROWED_MS`); `timeoutMs` bounds the
+   * request (Ether's `http.fetch`), past which it is `unreachable`.
    */
-  getNow<T>(path: string, query?: Record<string, string | number>): Promise<T | null>;
+  getNow<T>(path: string, query?: Record<string, string | number>, waiting?: Waiting): Promise<T | null>;
+}
+
+/** How a request someone waits on may go (`getNow`). */
+export interface Waiting {
+  /** How far ahead of the pool's turns it may go. */
+  aheadMs?: number;
+  /** How long Ether's fetch may take. */
+  timeoutMs?: number;
 }
 
 interface Pace {
@@ -203,15 +221,15 @@ export function createThePornDB(options: ThePornDBOptions): ThePornDB {
   const now = options.now ?? Date.now;
   const { kv } = options;
 
-  /** Takes the pool's next turn, or throws how long until there is one; `borrow`: takes it now (`getNow`). */
-  async function takeTurn(borrow = false): Promise<void> {
+  /** Takes the pool's next turn, or throws how long until there is one; `borrow`: takes it now if the turns are no further ahead (`getNow`). */
+  async function takeTurn(borrow = 0): Promise<void> {
     const pace = await readPace(kv);
     const at = now();
     if (pace.until > at) {
       throw new ThePornDBError("cooling_down", "ThePornDB refused too many requests; waiting before asking again", 429, pace.until - at);
     }
     const ahead = pace.next - at;
-    if (ahead > (borrow ? MOST_BORROWED_MS : 0)) throw new ThePornDBError("paced", "ThePornDB's pace: the next request is not due yet", undefined, ahead);
+    if (ahead > borrow) throw new ThePornDBError("paced", "ThePornDB's pace: the next request is not due yet", undefined, ahead);
     await writePace(kv, { ...pace, next: Math.max(pace.next, at) + REQUEST_GAP_MS });
   }
 
@@ -225,7 +243,7 @@ export function createThePornDB(options: ThePornDBOptions): ThePornDB {
     throw new ThePornDBError("cooling_down", "ThePornDB refused too many requests; waiting before asking again", 429, cooldownMs);
   }
 
-  async function call<T>(path: string, query: Record<string, string | number> = {}, borrow = false): Promise<T | null> {
+  async function call<T>(path: string, query: Record<string, string | number> = {}, borrow = 0, timeoutMs?: number): Promise<T | null> {
     await takeTurn(borrow);
     const search = Object.entries(query).map(([k, v]) => `${encodeComponent(k)}=${encodeComponent(String(v))}`).join("&");
     let response;
@@ -234,6 +252,7 @@ export function createThePornDB(options: ThePornDBOptions): ThePornDB {
         method: "GET",
         url: `${THEPORNDB_API}${path}${search ? `?${search}` : ""}`,
         headers: { Accept: "application/json", Authorization: `Bearer ${options.apiKey}`, "User-Agent": USER_AGENT },
+        ...(timeoutMs === undefined ? {} : { timeoutMs }),
       });
     } catch (caught) {
       throw new ThePornDBError("unreachable", `ThePornDB unreachable: ${caught instanceof Error ? caught.message : String(caught)}`);
@@ -287,6 +306,6 @@ export function createThePornDB(options: ThePornDBOptions): ThePornDB {
     },
 
     get: (path, query) => call(path, query),
-    getNow: (path, query) => call(path, query, true),
+    getNow: (path, query, waiting = {}) => call(path, query, waiting.aheadMs ?? MOST_BORROWED_MS, waiting.timeoutMs),
   };
 }

@@ -21,7 +21,7 @@ import type { Host } from "../host.ts";
 import type { StashDB } from "../stashdb/client.ts";
 import { isLocalSceneId, isSceneId, isStashDbId, isThePornDbId, sourceOfId, THEPORNDB_PREFIX } from "../catalogue/scene-id.ts";
 import { askForFoundScenes } from "../theporndb/on-demand.ts";
-import { thePornDBPerformer, thePornDBStudio } from "./theporndb-directory.ts";
+import { thePornDBAnswersDirectory, thePornDBPerformer, thePornDBPerformers, thePornDBStudio, thePornDBStudios, thePornDBTag, thePornDBTags } from "./theporndb-directory.ts";
 import { editsDetails, localSceneUpdate, mayEditLocalScenes, OWNER_EDITS } from "../local/stashflow-edit.ts";
 import { withArguments } from "./arguments.ts";
 import { findPerformer, findPerformers, findStudio, findStudios, findTag, findTags, nameLookup, searchReader, stashdbOf, stats, studioLogos } from "./directory.ts";
@@ -440,6 +440,8 @@ async function answerData(host: Host, request: GraphQLRequest, options: GraphQLO
       groups,
     });
     const runScenes = finder.find;
+    // ThePornDB answers the directory: a token saved, no StashDB key, none handed in (the tests').
+    const alone = async () => !options.stashdb && (await thePornDBAnswersDirectory(host));
     const runForGroups: SceneRunner = (filter, sceneFilter, newest) => runScenes(filter, sceneFilter, newest);
     switch (op) {
       case "GetVersion":
@@ -520,6 +522,8 @@ async function answerData(host: Host, request: GraphQLRequest, options: GraphQLO
         return { data: op === "SceneStreams" ? { findScene: findScene_ } : { findScene: findScene_, sceneStreams: streams } };
       }
       case "FindPerformers": {
+        // With ThePornDB alone, its own lists answer (`theporndb-directory.ts`); else StashDB's.
+        if (await alone()) return { data: { findPerformers: await thePornDBPerformers(host, (vars.filter ?? {}) as FindFilter, (vars.performer_filter ?? {}) as Record<string, unknown>, mine.performer.starred, (await readFilters(host)).list) } };
         const db = await stashdbOf(host, options.stashdb);
         return { data: { findPerformers: await findPerformers(host, db, (vars.filter ?? {}) as FindFilter, (vars.performer_filter ?? {}) as Record<string, unknown>, mine.performer, (await readFilters(host)).list) } };
       }
@@ -532,6 +536,7 @@ async function answerData(host: Host, request: GraphQLRequest, options: GraphQLO
         return { data: { findPerformer: await findPerformer(host, await stashdbOf(host, options.stashdb), twin ?? id, mine.performer) } };
       }
       case "FindStudios": {
+        if (await alone()) return { data: { findStudios: await thePornDBStudios(host, (vars.filter ?? {}) as FindFilter, (vars.studio_filter ?? {}) as Record<string, unknown>, mine.studio.starred) } };
         const db = await stashdbOf(host, options.stashdb);
         return { data: { findStudios: await findStudios(host, db, (vars.filter ?? {}) as FindFilter, (vars.studio_filter ?? {}) as Record<string, unknown>, mine.studio) } };
       }
@@ -541,8 +546,10 @@ async function answerData(host: Host, request: GraphQLRequest, options: GraphQLO
       // The marker editor's Tag picker asks the same question with fewer fields.
       case "FindTags":
       case "FindMarkerPrimaryTag":
+        if (await alone()) return { data: { findTags: await thePornDBTags(host, (vars.filter ?? {}) as FindFilter, (vars.tag_filter ?? {}) as Record<string, unknown>, mine.tag.starred) } };
         return { data: { findTags: await findTags(host, await stashdbOf(host, options.stashdb), (vars.filter ?? {}) as FindFilter, (vars.tag_filter ?? {}) as Record<string, unknown>, mine.tag) } };
       case "FindTag":
+        if (sourceOfId(String(vars.id ?? "")) === "theporndb" && (await alone())) return { data: { findTag: await thePornDBTag(host, String(vars.id), mine.tag.starred) } };
         return { data: { findTag: await findTag(host, await stashdbOf(host, options.stashdb), String(vars.id ?? ""), mine.tag) } };
       case "GetStats":
         return { data: { stats: { ...(await stats(host, await stashdbOf(host, options.stashdb))), group_count: (await listGroups(groups)).length } } };

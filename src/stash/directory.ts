@@ -4,6 +4,10 @@
 // (decided 2026-11-20; an Ether request is drafted). So the lists, their order and their search
 // are StashDB's.
 //
+// **With ThePornDB alone** (a token saved, no StashDB key) ThePornDB's own lists answer instead,
+// live within the Viewer's request, a search's budget and pace (`theporndb-directory.ts`, decided
+// 2026-12-19); with both keys, everything here is StashDB's as before.
+//
 // **A large Scene count is never asked of Ether row by row** (decided 2026-11-21): a
 // `kinds.browse` by a Tag counts its Scenes exactly (always up to v0.3.17; from v0.3.18 when asked
 // `total: "exact"`, ether#682), which for a large Tag took 20–35 s on the live library,
