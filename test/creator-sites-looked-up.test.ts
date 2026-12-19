@@ -13,10 +13,11 @@ import { describe, it, mock } from "node:test";
 
 import { handle } from "../src/plugin.ts";
 import { FakeThePornDB, tpdbScene, tpdbUuid } from "../src/testing/fake-theporndb.ts";
+import { httpOf } from "../src/testing/memory-host.ts";
 import { runBackgroundWork, stashGraphQL, thePornDBInstall, withClock } from "../src/testing/theporndb-install.ts";
 import type { ThePornDB, TpdbPerformer, TpdbScene, TpdbSite } from "../src/theporndb/client.ts";
 import { sceneFromThePornDB } from "../src/theporndb/source.ts";
-import { MOST_WAITING, queueSiteReads, readNextSite, SITE_READS_KEY, VERDICTS_A_KEY, VERDICTS_PREFIX } from "../src/theporndb/single-creator.ts";
+import { MOST_WAITING, queueStudioReads, readNextStudio, STUDIO_READS_KEY, VERDICTS_A_KEY, VERDICTS_PREFIX } from "../src/theporndb/single-creator.ts";
 
 const T0 = Date.parse("2026-12-18T10:00:00Z");
 const DAY = 86_400_000;
@@ -163,6 +164,42 @@ describe("creator-site Scenes only when looked up", () => {
     assert.deepEqual([grandeRicardo, princessNikki, reflectiveDesire].map((s) => siteReads(tpdb, s)), [1, 1, 1], "kept, not read again");
   }));
 
+  it("never reads a Studio whose row names its parent by number alone", withClock(T0, async () => {
+    const { w, tpdb } = world({ recentDays: 2 });
+    // Hardcore Holiday as a row may come: `parent_id` and `network_id` set, the parent's own row left out.
+    const bare: TpdbSite = { uuid: hardcoreHoliday.uuid, id: hardcoreHoliday.id, parent_id: adultPrime.id, network_id: adultPrime.id, name: hardcoreHoliday.name, url: null };
+    tpdb.scenes = [scene(bare, YESTERDAY, [jasonLove], "Holiday One"), scene(bare, DAY_BEFORE, [jasonLove], "Holiday Two"), ...history(bare, jasonLove, 23)];
+    await build(w);
+    await runBackgroundWork(w);
+    assert.deepEqual(keptTitles(w), ["Holiday One", "Holiday Two"]);
+    assert.equal(siteReads(tpdb, bare), 0);
+  }));
+
+  it("goes on walking when ThePornDB cannot answer for one Studio, which is read again when the walk meets it next", withClock(T0, async () => {
+    const { w, tpdb } = world({ recentDays: 2 });
+    tpdb.scenes = [YESTERDAY, DAY_BEFORE].flatMap((d) => [scene(grandeRicardo, d, [ricardo], `Ricardo ${d}`), scene(reflectiveDesire, d, [vespa, chuck], `Reflective ${d}`)]);
+    // Grande Ricardo's newest Scenes answer with a page ThePornDB's client cannot read, every time.
+    let tries = 0;
+    (w.h as unknown as { http: unknown }).http = httpOf((request) => {
+      if (request.url.includes(`site_id=${grandeRicardo.id}&`)) {
+        tries++;
+        return { status: 200, headers: {}, body: "<html>oops</html>" };
+      }
+      if (request.url.startsWith("https://api.theporndb.net/")) return tpdb.fetch(request);
+      return { status: 404, headers: {}, body: "" };
+    });
+    await build(w);
+    await runBackgroundWork(w);
+    assert.deepEqual(keptTitles(w), [`Reflective ${DAY_BEFORE}`, `Reflective ${YESTERDAY}`, `Ricardo ${DAY_BEFORE}`, `Ricardo ${YESTERDAY}`], "both days walked; no verdict, so a studio");
+    assert.equal(tries, 1, "given up after the failure");
+    // The next day's walk: queued again by the last page, it is tried again.
+    mock.timers.setTime(T0 + DAY);
+    tpdb.scenes.push(scene(grandeRicardo, dayOf(T0), [ricardo], "Ricardo Again"));
+    await runBackgroundWork(w);
+    assert.equal(tries, 2);
+    assert.ok(keptTitles(w).includes("Ricardo Again"));
+  }));
+
   it("keeps a Favourite Performer's creator-site Scenes through the Favourite's history", withClock(T0, async () => {
     const { w, tpdb } = world();
     tpdb.scenes = [scene(sisisPage, "2026-10-01", [sisi], "Sisi Older Clip"), scene(sisisPage, "2026-11-01", [sisi], "Sisi Newer Clip")];
@@ -180,10 +217,13 @@ describe("creator-site Scenes only when looked up", () => {
     for (const on of [true, "true"]) {
       const { w, tpdb } = world({ creatorSites: on, recentDays: 1 });
       tpdb.scenes = [scene(sisisPage, YESTERDAY, [sisi], "Sisi Custom Clip"), scene(leluLove, YESTERDAY, [lelu], "Lelu Custom Clip"), scene(grandeRicardo, YESTERDAY, [ricardo], "Ricardo Clip"), ...history(grandeRicardo, ricardo, 23)];
+      // A Studio left waiting from before the switch.
+      await w.h.kv.put(STUDIO_READS_KEY, JSON.stringify([[`tpdb-${reflectiveDesire.uuid}`, reflectiveDesire.id]]));
       await build(w);
       await runBackgroundWork(w);
       assert.deepEqual(keptTitles(w), ["Lelu Custom Clip", "Ricardo Clip", "Sisi Custom Clip"], `${JSON.stringify(on)}: the walk keeps them`);
-      assert.equal(siteReads(tpdb, grandeRicardo), 0, "no site is read while every creator site is kept");
+      assert.deepEqual([siteReads(tpdb, grandeRicardo), siteReads(tpdb, reflectiveDesire)], [0, 0], "no Studio is read while every creator site is kept");
+      assert.equal(await w.h.kv.get(STUDIO_READS_KEY), null, "and none is left waiting");
     }
   }));
 
@@ -192,18 +232,18 @@ describe("creator-site Scenes only when looked up", () => {
     // 150 parentless sites the walk kept unread: at most 100 wait.
     const sites = Array.from({ length: 150 }, (_, i) => site(20_000 + i, `Small Studio ${i}`));
     const rows = sites.map((on) => scene(on, YESTERDAY, [partners[0]!]));
-    await queueSiteReads(w.h, rows.map(sceneFromThePornDB), sites, T0);
-    assert.equal((JSON.parse((await w.h.kv.get(SITE_READS_KEY))!) as unknown[]).length, MOST_WAITING);
+    await queueStudioReads(w.h, rows.map(sceneFromThePornDB), sites, T0);
+    assert.equal((JSON.parse((await w.h.kv.get(STUDIO_READS_KEY))!) as unknown[]).length, MOST_WAITING);
 
     // A verdicts key full: reading one more site of it drops the oldest read.
     const answers: Pick<ThePornDB, "get"> = { get: async <T>() => ({ data: [] }) as T };
-    const read = (await readNextSite(w.h, answers as ThePornDB, T0))!;
+    const read = (await readNextStudio(w.h, answers as ThePornDB, T0, () => false))!;
     const key = (await w.h.kv.list(VERDICTS_PREFIX))[0]!;
     const full = Object.fromEntries(Array.from({ length: VERDICTS_A_KEY }, (_, i) => [`tpdb-old-${i}`, { c: false, d: dayOf(T0 - (200 - i) * DAY), n: 25 }]));
     await w.h.kv.put(key, JSON.stringify({ ...full, ...JSON.parse((await w.h.kv.get(key))!) }));
     // The next sites waiting, until one falls in that key.
     let another: string | null;
-    while ((another = await readNextSite(w.h, answers as ThePornDB, T0)) !== null && !JSON.parse((await w.h.kv.get(key))!)[another]);
+    while ((another = await readNextStudio(w.h, answers as ThePornDB, T0, () => false)) !== null && !JSON.parse((await w.h.kv.get(key))!)[another]);
     const held = JSON.parse((await w.h.kv.get(key))!) as Record<string, unknown>;
     assert.equal(Object.keys(held).length, VERDICTS_A_KEY);
     assert.ok(held[read] && another && held[another] && !held["tpdb-old-0"], "the newest kept, the oldest dropped");

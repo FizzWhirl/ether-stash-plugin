@@ -82,6 +82,12 @@ export interface StashStudioRef {
    */
   network?: { id: string; name: string } | null;
   /**
+   * ThePornDB only: the Studio's row names a parent or network by number (`parent_id`, `network_id`) that
+   * its row does not include, so it is not parentless though `parent` and `network` are absent
+   * (`theporndb/single-creator.ts`).
+   */
+  underAnother?: boolean;
+  /**
    * ThePornDB only: the Studio's site address, which pairs it with a StashDB Studio when both keys
    * are set (`sameStudioAcrossSources`, `theporndb/gap-fill.ts`).
    */
