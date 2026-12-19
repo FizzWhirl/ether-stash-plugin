@@ -53,6 +53,7 @@ import { directVersion } from "./versions.ts";
 import { defaultRelease } from "../playback/resolve.ts";
 import { birthDates } from "./births.ts";
 import { favouriteHistoryChanged } from "../theporndb/favourites.ts";
+import { stashDbFavouriteChanged } from "../stashdb/history.ts";
 import { readApiKey } from "../stashdb/key.ts";
 import { stashDbPerformerOf } from "../theporndb/performer-pair-store.ts";
 
@@ -416,9 +417,13 @@ async function answerData(host: Host, request: GraphQLRequest, options: GraphQLO
       const run = personal(vars, now);
       if (typeof run === "string") return error(run, "READ_ONLY");
       const data = await run(state, id);
-      // A ThePornDB Favourite's whole history is walked while any Viewer favours it (`theporndb/favourites.ts`).
+      // A Favourite's whole history is walked while any Viewer favours it: ThePornDB's
+      // (`theporndb/favourites.ts`), and StashDB's on a Scope that is not whole (`stashdb/history.ts`).
       const starred = FAVOURITE_KIND[op];
-      if (starred) await favouriteHistoryChanged(host, starred, id, now);
+      if (starred) {
+        await favouriteHistoryChanged(host, starred, id, now);
+        await stashDbFavouriteChanged(host, starred, id, now);
+      }
       if (reportsPlay(op, vars)) await noteSetup(host, "scenePlayed");
       return { data };
     }
