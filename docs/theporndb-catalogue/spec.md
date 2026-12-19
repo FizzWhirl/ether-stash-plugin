@@ -187,6 +187,18 @@ Scene. A key removed leaves its Scenes in place, no longer synced.
   v3.25.19 as measured 2026-12-18), with no negation or exclude parameter, and the OpenAPI pages
   saved from here are Cloudflare challenges; so creator sites are still left out after the fetch,
   and a day stays about 155 requests.
+  As built later (the Owner's decision, 2026-12-19; ThePornDB listed 539 Scenes for 2026-12-18 a day
+  after it ended, 274 not creator sites', and 3,610 for 2026-11-18 a month on, 440): **each day the
+  window walks is walked again** at 7 and at 30 days old (`AGAIN_AT`), the first week's days too,
+  with either set of keys, so "a day already walked is not read again" above no longer holds. A
+  re-walk keeps only the Scenes not held yet (`keptThePornDBItem`; `keepThePornDBScenes` itself
+  writes every Scene it is given) through the same keep, so the filters and gap-fill apply; it is
+  level 3, never level 1, after every day of the window not walked, newest first, about 155
+  requests each, about two a day. A day first walked at 30 days old or more has none; a re-walk
+  more than 7 days late (the window off) is dropped; none runs while the window is 0. State: the
+  window's `again` (each day's next age and re-walks done, about 40 days at most) and `rewalk` (the
+  re-walk under way, apart from the first walk's place) in `theporndb/window`; no new key. The
+  Status row adds ", 2 days walked again" (days of the last 30 walked again).
 - **Creator sites** are told apart structurally: a site whose parent or network is a clip platform,
   that is a network whose sites are named `<Network>: <creator>`. No list of platforms.
   As built (#9): `isCreatorSite` (`theporndb/keep.ts`) reads the site's parent and network (a
