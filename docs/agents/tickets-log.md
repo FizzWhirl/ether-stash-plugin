@@ -909,15 +909,24 @@ Performer, Studio or Tag take StashDB ids only. No kind item field or manifest p
 - **No walk for a narrower Scope date:** `catalogue/filters.ts` `onlyScopeDateNarrowed(before,
   now)`; `job.ts` `filtersChanged(key, filters)` replaces the plain `filterKey` comparison in
   `syncDue`, `walksEveryScene` and a run's `mixed`. The year left `scopeKeepsAllOf` (and so
-  `keepsAllOf`, `mustPrune`); `apply` skips a Scene outside the Scope's date on every Scope that is
-  not whole, a walk of every Scene too (neither written nor removed).
-- **The pass at once:** `scope/removal.ts` `scopeNarrowed(before, now)`; `scope/state.applied` (the
-  Scope the last pass started with), `pass.scope`, `pass.narrowing`. No `applied` is no narrowing.
+  `keepsAllOf`, `mustPrune`); `apply` reads a Scene outside the Scope's date from Ether on every
+  Scope that is not whole, a walk of every Scene too (`heldDecides`): held, written and judged
+  without the date; not held, neither written nor removed. `ApplyContext.walkingAll` is gone.
+- **The pass on the next schedule:** `catalogue/scope.ts` `scopeNarrowed(before, now)`, the one
+  copy of the rule (`onlyScopeDateNarrowed` reads it through `scopeOfFilters`);
+  `scope/state.applied` (the Scope the last pass started with), `pass.scope`. No `applied` is no
+  narrowing.
+- **After review:** a due page goes only once every Viewer whose sweep ran within 7 days has read
+  it (`ether-touches.ts` `pagesSweptByAll`, `ACTIVE_DAYS`; `due.ts` `DueCursor {list, page, swept}`,
+  `openDue`, `dueIdsUpTo`, `dropPassed`); `DueRead` gained `of`, and a Viewer read through today
+  costs one read (`readThrough`); a sweep starts no call it lacks the time for; an unreadable list
+  names nothing. Lookup records are written on the whole too (`seen.ts`). `twoPasses` takes a
+  visit, for tests with an active Viewer.
 - **The due list, paged:** `src/scope/due.ts` (`DUE_KEY` and `MAX_DUE` moved there from
   `ether-touches.ts`; `MAX_DUE` is now `MOST_DUE_PAGES` × `DUE_PAGE`, 100 × 500). `scope/due` is
   `{v: 2, gen, day, lasts}`, pages `scope/due/<gen>/<n>`; `scope/state.dueDay` is gone (the list's
   `day`), `pass.due` is a `DueDraft`, `pass.duePage` the published page the walk is at. Sweeps:
-  `sweepDuePages`, `scope/ether/<viewer>.due` `{gen, pages}`, 10 pages and 1 s a request at most.
+  `sweepDuePages`, `scope/ether/<viewer>.due` `{gen, pages, of}`, 10 pages and 1 s a request at most.
   Test helper to publish a list: `publishDue(kv, await addDue(kv, newDraft(now), ids), day)`.
 - **Docs:** the Scope's help, set-up step 2's body and the What to import group's description warn
   of a smaller Scope; user guide "Untouched Scenes leave"; spec "As built (#68)" with the

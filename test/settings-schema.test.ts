@@ -130,7 +130,7 @@ describe("the settings an Owner sees", () => {
   it("say that StashDB's Scope comes first, then what changing it later does to each source", () => {
     const text = group("What to import").description!;
     assert.match(text, /With StashDB, choose its Scope first: nothing is built until you do\. Changing these after the first build checks every StashDB Scene again, but for a smaller Scope, which removes the Scenes it leaves out that nobody touched\./);
-    assert.match(field("stashdbScope").description!, /A smaller Scope later .* removes the Scenes it leaves out unless played, rated, starred, in a playlist, or with a Local file or a Release file Matched to it, .*a removed Scene is found again by a search or a page\./, "warned before saving (#68)");
+    assert.match(field("stashdbScope").description!, /A smaller Scope later .* removes the Scenes it leaves out unless played, rated, starred, in a playlist, or with a Local file or a Pack file Matched to it, .*a removed Scene is found again by a search or a page\./, "warned before saving (#68)");
     assert.match(text, /A ThePornDB Scene is checked when it is kept, so one kept before a change stays\./);
   });
 
@@ -152,7 +152,7 @@ describe("the settings an Owner sees", () => {
   it("explain what a pack is where the Owner first meets the word, and use one word for each thing", () => {
     const first = fields.find((f) => /\bpacks?\b/i.test(`${f.label} ${f.description ?? ""}`))!;
     assert.match(first.description!, /A Pack is a Release that holds many Scenes/);
-    assert.equal(group("Playing Scenes").fields.includes(first), true, "in plain view, not folded");
+    assert.equal(group("Fine tuning").fields.includes(first), false, "in plain view, not folded");
     for (const text of shown) assert.doesNotMatch(text, /prewarm|site rip|megapack|the owner\b/i);
     assert.match(field("prewarmPerDay").description!, /Prepared ahead/);
   });

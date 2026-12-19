@@ -29,7 +29,7 @@ import type { Host, KvService } from "../host.ts";
 import { KIND } from "../catalogue/kind.ts";
 import { PLUGIN_ID } from "../stash/stash-scene.ts";
 import { readJSON } from "../storage.ts";
-import { sweepDuePages, type DueRead } from "./due.ts";
+import { readThrough, sweepDuePages, type DueList, type DueRead } from "./due.ts";
 import { dayOf, hexOf } from "./seen.ts";
 
 const playedKey = (id: string) => `scope/played/${hexOf(id)[0] ?? "0"}`;
@@ -97,6 +97,25 @@ export async function etherTouchedScenes(kv: KvService): Promise<Set<string>> {
   return out;
 }
 
+/** A Viewer whose sweep ran within this many days must have read a due page before it goes. */
+export const ACTIVE_DAYS = 7;
+
+/**
+ * How many of the list's pages, from the first, every Viewer whose sweep ran within `ACTIVE_DAYS`
+ * has read (`Infinity` with none): a page past them waits, so no Scene goes before each recent
+ * Viewer's state of it was read. A record that cannot be read throws.
+ */
+export async function pagesSweptByAll(kv: Pick<KvService, "get" | "list">, list: DueList, today: number): Promise<number> {
+  let least = Infinity;
+  for (const key of (await kv.list("scope/ether/")) ?? []) {
+    const raw = await kv.get(key);
+    const rec = raw ? (JSON.parse(raw) as Partial<EtherTouches>) : null;
+    if (typeof rec?.day !== "number" || rec.day < today - ACTIVE_DAYS) continue;
+    least = Math.min(least, rec.due?.gen === list.gen ? rec.due.pages : 0);
+  }
+  return least;
+}
+
 /**
  * This Viewer's sweep of their Ether state, inside their adapter request (Ether's viewer state is
  * read nowhere else): their stars and playlists once a UTC day, and the due list's pages from where
@@ -110,6 +129,9 @@ export async function sweepEtherState(host: Host, viewer: string, answerBy: numb
     if (!kinds?.favorites || !kinds.playlists || !kinds.state || Date.now() >= answerBy) return;
     const day = dayOf(now);
     const last = await readJSON<EtherTouches>(host.kv, etherKey(viewer), (v) => typeof v === "object" && typeof v.day === "number");
+    // Swept today and read through: one read, as a request cost before the list was paged. A list
+    // published later today is read tomorrow; its pages wait for it (`pagesSweptByAll`).
+    if (last?.day === day && readThrough(last.due)) return;
     const read = async <T>(call: () => T | Promise<T>): Promise<T | null> => {
       try {
         return await call();
