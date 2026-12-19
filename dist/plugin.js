@@ -21542,6 +21542,7 @@ Answer with the JSON object only.` }
       if (beside) {
         const answered = await answerInRequest(host, adapter, beside, { page, perPage }, answerBy, now);
         if (answered?.grew) out.grew = true;
+        if (answered && out.total !== null) out.total += answered.kept;
         if (!answered) await leaveForBackground(host, adapter, beside, now);
       }
     }
@@ -21597,7 +21598,7 @@ Answer with the JSON object only.` }
       const first = list && asked2.page === 1;
       const target2 = asked2.page * asked2.perPage;
       const keptBefore = base2.kept ?? 0;
-      const answered = (record) => ({ grew: (record.kept ?? 0) > keptBefore, ...record.total === void 0 || record.heldOnly ? {} : { total: record.total } });
+      const answered = (record) => ({ grew: (record.kept ?? 0) > keptBefore, kept: record.kept ?? 0, ...record.total === void 0 || record.heldOnly ? {} : { total: record.total } });
       if (list && asked2.page > 1 && base2.heldOnly && !fetchingByOther(base2, me)) return answered(base2);
       if (fetchingByOther(base2, me)) base2 = await waitForFetch(host, adapter, key, base2, target2, answerBy);
       const { fetched, covered: covered2 } = fetchedOf(adapter, base2);
