@@ -275,7 +275,8 @@ export async function historyStep(host: Host, now: number): Promise<TaskStep> {
   }
   let written;
   try {
-    written = (await keepThePornDBScenes(host, page.scenes, now)).written.length;
+    // A wanted history is a lookup: on "Only when looked up" its creator sites' Scenes are kept.
+    written = (await keepThePornDBScenes(host, page.scenes, now, { lookedUp: true })).written.length;
   } catch (caught) {
     // StashDB could not say which of them it holds: nothing kept, asked again later.
     const later = refused(caught, `Walking ${whose} history on ThePornDB`);

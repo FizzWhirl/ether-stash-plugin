@@ -61,7 +61,8 @@ function install() {
   const indexed: Candidate[] = [];
   const h = new MemoryHost({ sources: {} });
   h.secrets.set(THEPORNDB_KEY_SECRET, FakeThePornDB.TOKEN);
-  (h as unknown as { settings: unknown }).settings = { get: () => ({ hintProviders: false }) };
+  // Creator sites Off, so the creator site's Scene a search finds is left out (#83: by default a search keeps it).
+  (h as unknown as { settings: unknown }).settings = { get: () => ({ hintProviders: false, creatorSites: false }) };
   (h as unknown as { http: unknown }).http = httpOf((request) => {
     if (request.url.startsWith("https://api.theporndb.net/")) return tpdb.fetch(request);
     return { status: 404, headers: {}, body: "" };
