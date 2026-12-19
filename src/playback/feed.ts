@@ -65,7 +65,7 @@ import { applyVerdict } from "./verdict.ts";
 import { noteIndexerAnswer } from "../status/setup.ts";
 import { PER_PAGE, REQUEST_GAP_MS, ThePornDBError } from "../theporndb/client.ts";
 import { noteLookedUp } from "../scope/seen.ts";
-import { keepThePornDBScenes } from "../theporndb/keep.ts";
+import { creatorSiteLeftOut, keepThePornDBScenes, readCreatorSites } from "../theporndb/keep.ts";
 import { stashDbKeyRemoved } from "../theporndb/key-removed.ts";
 import { readThePornDBKey, thePornDBFor } from "../theporndb/key.ts";
 import { StashDBError } from "../stashdb/client.ts";
@@ -294,6 +294,9 @@ export async function feedStep(host: Host, now = Date.now(), clock: () => number
     const hint = HINT_PROVIDER.get(c.indexer ?? "") ?? null;
     let scene: StashScene | null = null;
     let kept: Awaited<ReturnType<typeof keepThePornDBScenes>> | null = null;
+    // A creator site's Scene on "Only when looked up": its Match alone brings it, so it is kept only
+    // once its Release is stored (#83).
+    let byReleaseOnly = false;
     try {
       for (const source of sources.list) {
         if (source.name === "stashdb" && queued.notOnStashDB) continue;
@@ -304,11 +307,13 @@ export async function feedStep(host: Host, now = Date.now(), clock: () => number
           // A ThePornDB Scene is in the Catalogue only once kept; one left out (What to import, a
           // creator site, a Scene StashDB holds) stores nothing.
           if (source.name === "theporndb") {
-            // Matched already: on "Only when looked up" a creator site's Scene comes in with its Release (#83).
-            kept = await keepThePornDBScenes(host, [scene], now, { newScenes: true, lookedUp: true });
-            // Found by a Release, as a lookup finds a Scene: its Rolling window starts now (#67), so
-            // an older Scene is not removed by the next pass before a Viewer can see it.
-            await noteLookedUp(host, kept.written.map((i) => i.id), now);
+            byReleaseOnly = (await readCreatorSites(host)) === "lookups" && (await creatorSiteLeftOut(host, [scene], { recentDaysWalk: true, choice: "lookups", nowMs: now }))(scene);
+            if (!byReleaseOnly) {
+              kept = await keepThePornDBScenes(host, [scene], now, { newScenes: true });
+              // Found by a Release, as a lookup finds a Scene: its Rolling window starts now (#67), so
+              // an older Scene is not removed by the next pass before a Viewer can see it.
+              await noteLookedUp(host, kept.written.map((i) => i.id), now);
+            }
           }
           break;
         }
@@ -326,6 +331,13 @@ export async function feedStep(host: Host, now = Date.now(), clock: () => number
     run.matched++;
     if (kept && kept.written.length === 0) continue;
     const stored = await keep(host, store, scene, c, now, checks);
+    if (byReleaseOnly) {
+      if (!stored) continue;
+      // Its Release stored: the Scene now, Available as the record says, and noted looked up.
+      const after = await keepThePornDBScenes(host, [scene], now, { newScenes: true });
+      await noteLookedUp(host, after.written.map((i) => i.id), now);
+      if (after.written.length === 0) continue;
+    }
     if (stored) run.stored++;
     if (stored === "ready") run.ready++;
   }

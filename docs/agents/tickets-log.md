@@ -938,21 +938,25 @@ Performer, Studio or Tag take StashDB ids only. No kind item field or manifest p
 ## #83 Creator-site Scenes only when looked up (2026-12-20, spec docs/stashdb-scopes)
 
 - **Built:** `creatorSites` is a `select` ("lookups" default, "false", "true"); `readCreatorSites`
-  answers `"off" | "lookups" | "on"` and reads a saved boolean as Off or On. `keepThePornDBScenes`'s
-  `lookedUp` (on-demand's keep, `history.ts`, the sync's held Scenes and wanted pages, the feed's
-  Matched Scene) keeps creator sites on "lookups"; the Recent days walk and its re-walks do not pass
-  it. `src/theporndb/single-creator.ts`: rule A (`namedAfterItsPerformer`, free), rule B
-  (`oneCreatorIn`, parentless sites only, verdicts in `theporndb/solo/<hex>` 90 days, reads queued
-  in `theporndb/solo-reads` by `walkDayPage` and read one a step by `windowStep` before its page).
-  The colon test compares with `plain`.
-- **Seams to reuse:** `creatorSiteLeftOut(host, scenes, lookedUp)`; `singleCreatorSites` (cached
-  verdicts, no request) for any other keep.
-- **Decisions:** rule A is equality only (the issue's wording), not the research's containment at
-  5 characters; a site not read yet counts as a studio (its first Scenes the walk meets are kept and
-  roll off), rather than holding them or fetching each page again; fewer than 4 Scenes is no
-  creator verdict, read again in 14 days; a Local file's look-up is a lookup; "Off" applies B's
-  cached verdicts to lookups too; on "On" no site is read. The research's summary is in the spec.
-- **Near Matching:** the feed's Match is unchanged; only its keep after a Match now keeps a creator
-  site's Scene (and stores its Release) on "lookups".
+  answers `"off" | "lookups" | "on"` and reads a saved boolean as Off or On. `keepThePornDBScenes`
+  keeps creator sites' Scenes on "lookups" unless passed `recentDaysWalk` (only `walkDayPage`, with
+  the setting read once a step). The feed keeps a creator site's Scene its Match alone brings only
+  after `keep()` stored the Release, then notes it looked up. `src/theporndb/single-creator.ts`:
+  rule A (`namedAfterItsPerformer`, free), rule B (`oneCreatorIn`, parentless Studios only, by
+  object or by `parent_id`/`network_id`: `StashStudioRef.underAnother`; verdicts in
+  `theporndb/solo/<hex>` 90 days, reads queued in `theporndb/solo-reads` by `walkDayPage`
+  (`queueStudioReads`) and read one a step by `windowStep` (`readNextStudio`) before its page; a
+  Studio ThePornDB will not answer for is dropped with no verdict; on On the list is emptied). The
+  colon test compares with `plain`.
+- **Seams to reuse:** `creatorSiteLeftOut(host, scenes, {recentDaysWalk, choice})`;
+  `singleCreatorStudios` (cached verdicts, no request) for any other keep.
+- **Decisions:** rule A is equality only (the issue's wording); its recall recomputed for equality
+  (spec: 28 of 72 day-A Scenes, 16 of 32 Studios read, 1 studio Scene). A Studio not read yet counts
+  as a studio (its first Scenes the walk meets are kept and roll off); fewer than 4 Scenes is no
+  creator verdict, read again in 14 days; "Off" applies B's cached verdicts to lookups too.
+- **Review fixes:** the flag turned round (`recentDaysWalk`); the Local-file case is tested (it was
+  kept already: the keep's `localFiles` path takes a Scene with a file whatever the creator rule);
+  the feed's order; a failing Studio read no longer stops the walk; `underAnother`; Studio wording.
+- **Near Matching:** the feed's Match is unchanged; only what it keeps after a Match, and when.
 - Settings key changed kind: `creatorSites` bool → select (values chosen so saved booleans show).
-  No kind item field or manifest permission.
+  Studio ref field added: `underAnother` (not a kind item field). No manifest permission.

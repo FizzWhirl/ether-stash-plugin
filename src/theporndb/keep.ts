@@ -5,8 +5,8 @@
 //
 // - **What is left out:** a Scene Merged into StashDB's (`merge.ts`), always; with a StashDB key too, the Scenes StashDB holds (`gap-fill.ts`: StashDB is
 //   the record, ThePornDB fills its gaps; JAV titles and movies too, as StashDB holds those as
-//   well); creator sites (`isCreatorSite`, `single-creator.ts`) unless the Owner keeps them, or
-//   on "Only when looked up" the fetch is a lookup (`lookedUp`: never the Recent days' walk), JAV titles
+//   well); creator sites (`isCreatorSite`, `single-creator.ts`) on Off, and on "Only when looked
+//   up" in the Recent days' walk alone (`recentDaysWalk`), JAV titles
 //   and movies unless switched on (`jav-movies.ts`), Scenes the Owner's What to import
 //   leaves out (`keepScene`), and Scenes dated after today unless the Owner lists those
 //   (`readShowUpcoming`): a later fetch of the same Scene keeps it once its day has come.
@@ -45,18 +45,20 @@ import { stashDbBeside, stashDbHolds } from "./gap-fill.ts";
 import { mergedInto } from "./merged.ts";
 import { rememberNames } from "./names.ts";
 import { stashDbPerformersOf, withStashDbPerformers } from "./performer-pairs.ts";
-import { namedAfterItsPerformer, singleCreatorSites } from "./single-creator.ts";
+import { namedAfterItsPerformer, singleCreatorStudios } from "./single-creator.ts";
 import { withStashDbTags } from "./tags.ts";
 
 /** The What to import setting that decides where creator sites' Scenes are kept (`CreatorSites`). */
 export const CREATOR_SITES_SETTING = "creatorSites";
 
 /**
- * Where creator sites' Scenes are kept: nowhere ("off"), only when looked up (a Viewer's search
- * or page, a Favourite's history, a Release the feed Matched: `lookedUp`), the default; or
- * everywhere ("on"). The schema's values are `"false"`, `"lookups"` and `"true"`, so a switch
- * saved by the builds before the third choice (`false`, `true`) reads, and shows in the drawer, as
- * Off or On.
+ * Where creator sites' Scenes are kept: nowhere ("off"); everywhere but the Recent days' walk
+ * ("lookups", "Only when looked up", the default: what a Viewer looks up, a Favourite's or
+ * always-imported Studio's history, a Local file's Scene, a Release the feed Matched once its
+ * Release is stored); or everywhere ("on"). The schema's values are `"false"`, `"lookups"` and
+ * `"true"`, so a switch saved by the builds before the third choice (`false`, `true`) reads as Off
+ * or On, and shows so in Ether's drawer, which matches `String(value)` against the options
+ * (`SelectRow`, `web/src/pages/settings/SchemaForm.tsx`, Ether v0.4.1).
  */
 export type CreatorSites = "off" | "lookups" | "on";
 
@@ -152,14 +154,16 @@ export async function learnPlatforms(host: Host, scenes: StashScene[]): Promise<
 
 /**
  * Which Scenes are left out as a creator site's (`isCreatorSite`, `namedAfterItsPerformer`, and
- * rule B's verdicts kept, `singleCreatorSites`), the platforms these Scenes show learnt first: none
- * while the Owner keeps them, nor on "Only when looked up" when the fetch is a lookup (`lookedUp`).
+ * rule B's verdicts kept, `singleCreatorStudios`), the platforms these Scenes show learnt first: none
+ * while the Owner keeps them, nor on "Only when looked up" outside the Recent days' walk
+ * (`recentDaysWalk`). `choice`: the setting, when the caller read it already.
  */
-export async function creatorSiteLeftOut(host: Host, scenes: StashScene[], lookedUp = false, nowMs = Date.now()): Promise<(s: StashScene) => boolean> {
+export async function creatorSiteLeftOut(host: Host, scenes: StashScene[], options: { recentDaysWalk?: boolean; choice?: CreatorSites; nowMs?: number } = {}): Promise<(s: StashScene) => boolean> {
   const platforms = await learnPlatforms(host, scenes);
-  const choice = await readCreatorSites(host);
-  if (choice === "on" || (choice === "lookups" && lookedUp)) return () => false;
-  const single = await singleCreatorSites(host, scenes, nowMs);
+  const choice = options.choice ?? (await readCreatorSites(host));
+  const nowMs = options.nowMs ?? Date.now();
+  if (choice === "on" || (choice === "lookups" && !options.recentDaysWalk)) return () => false;
+  const single = await singleCreatorStudios(host, scenes, nowMs);
   return (s) => isCreatorSite(s.studio, platforms) || namedAfterItsPerformer(s) || (!!s.studio && single.has(s.studio.id.toLowerCase()));
 }
 
@@ -201,11 +205,10 @@ export interface Kept {
  * Scene with a Local file even before its record is read back. `newScenes`: the fetch finds new
  * Scenes, so a Favourite's new one is Prepared ahead (`NEW_SCENE_WITHIN_MS`). `inPlace`: a Viewer's
  * search or page, which shows StashDB's Scene where StashDB holds one (`keepStashDbInPlace`).
- * `lookedUp`: a Viewer's search or page, a Favourite's or always-imported Studio's history, a held
- * Scene fetched again, or a Release the feed Matched, which keep creator sites' Scenes on "Only
- * when looked up" (`readCreatorSites`).
+ * `recentDaysWalk`: the Recent days' walk and its re-walks, which leave creator sites' Scenes out
+ * on "Only when looked up" too (`readCreatorSites`); `creatorSites`: that setting, read already.
  */
-export async function keepThePornDBScenes(host: Host, given: StashScene[], nowMs: number, options: { localFiles?: string[]; newScenes?: boolean; inPlace?: boolean; lookedUp?: boolean } = {}): Promise<Kept> {
+export async function keepThePornDBScenes(host: Host, given: StashScene[], nowMs: number, options: { localFiles?: string[]; newScenes?: boolean; inPlace?: boolean; recentDaysWalk?: boolean; creatorSites?: CreatorSites } = {}): Promise<Kept> {
   const kinds = host.kinds;
   if (!kinds) throw new Error("kinds service missing: the manifest must declare the scene kind");
   // A Scene Merged into StashDB's is never written again, with a StashDB key or without (`merge.ts`).
@@ -218,7 +221,7 @@ export async function keepThePornDBScenes(host: Host, given: StashScene[], nowMs
   const today = todayOf(nowMs);
   const files = new LocalFileStore(host.kv);
   const local = new Set([...(await files.scenesWithFiles(scenes.map((s) => s.id))), ...(options.localFiles ?? [])]);
-  const leftOut = await creatorSiteLeftOut(host, scenes, options.lookedUp, nowMs);
+  const leftOut = await creatorSiteLeftOut(host, scenes, { recentDaysWalk: options.recentDaysWalk, choice: options.creatorSites, nowMs });
   const creatorSites = new Set(scenes.filter(leftOut).map((s) => s.id));
   const lists = await listsKept(host);
   const fits = (s: StashScene) => keptKind(s, lists) && !creatorSites.has(s.id) && keepScene(s, filters) && (showUpcoming || !isUpcoming(s, today));
@@ -274,8 +277,8 @@ async function keepStashDbInPlace(host: Host, twins: StashScene[], filters: Cata
 export async function keepsWithLocalFile(host: Host, scene: StashScene): Promise<boolean> {
   if (scene.deleted || (await mergedInto(host.kv, [scene.id])).size > 0) return false;
   if (!keptKind(scene, await listsKept(host))) return false;
-  // A Local file's look-up is a lookup: on "Only when looked up" a creator site's Scene is taken.
-  if ((await creatorSiteLeftOut(host, [scene], true))(scene)) return false;
+  // On "Only when looked up" a creator site's Scene takes its Local file.
+  if ((await creatorSiteLeftOut(host, [scene]))(scene)) return false;
   const [tagged] = await withStashDbTags(host, [scene], Date.now());
   return keepScene(tagged ?? scene, await readFilters(host));
 }
