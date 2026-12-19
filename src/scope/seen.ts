@@ -5,12 +5,12 @@
 // StashDB's daily trending fetch (`catalogue/trending.ts`). Not Touched:
 // a record only restarts the Rolling window, which the removal task reads.
 //
-// **Where:** `scope/seen/<2 hex>`, 256 keys by the Scene id's first two hex digits (a ThePornDB
-// Scene's by its UUID's, not the `d` of `tpdb-`), so the removal task's walk by id reads each key
-// about twice a pass (StashDB's bare ids, then `tpdb-`). Each key is `{id: day}`, the day a UTC day
-// number. A Local Scene is never removed, so it has none. A StashDB Scene has one on the whole of
-// StashDB too, where nothing is removed for it, so a narrowing keeps what was opened within the
-// Rolling window before it (#68).
+// **Where:** `scope/seen/<2 hex>`, 256 keys by an FNV-1a hash of the whole id, as the Release
+// store's (`bucketOf`, `playback/store.ts`): StashDB's ids are time-ordered (UUIDv7) and all begin
+// `01`, so their first digits would crowd every record into one key. Each key is `{id: day}`, the
+// day a UTC day number. A Local Scene is never removed, so it has none. A StashDB Scene has one on
+// the whole of StashDB too, where nothing is removed for it, so a narrowing keeps what was opened
+// within the Rolling window before it (#68).
 //
 // **Cost:** a Scene already noted today is read and not written again, so a Viewer's many Range
 // requests of one stream or a list's screenshots write a key once a day at most. A key holds at most
@@ -18,7 +18,8 @@
 // needs none, and an untouched one so old is past most Rolling windows).
 
 import type { Host } from "../host.ts";
-import { sourceOfId, THEPORNDB_PREFIX } from "../catalogue/scene-id.ts";
+import { sourceOfId } from "../catalogue/scene-id.ts";
+import { fnvBucket } from "../local/store.ts";
 import { readJSON } from "../storage.ts";
 
 const DAY_MS = 86_400_000;
@@ -28,12 +29,8 @@ export const SEEN_A_KEY = 1_000;
 /** The UTC day number of a time. */
 export const dayOf = (ms: number): number => Math.floor(ms / DAY_MS);
 
-/** A Scene id's hex digits, a ThePornDB Scene's UUID's: what its keys are bucketed by. */
-export function hexOf(id: string): string {
-  return id.toLowerCase().replace(THEPORNDB_PREFIX, "").replace(/[^0-9a-f]/g, "");
-}
-
-const seenKey = (id: string) => `scope/seen/${hexOf(id).slice(0, 2).padEnd(2, "0")}`;
+/** One of 256 keys by an FNV-1a hash of the whole id, never its first digits (UUIDv7 ids share them). */
+const seenKey = (id: string) => `scope/seen/${fnvBucket(id.toLowerCase())}`;
 
 type Seen = Record<string, number>;
 
