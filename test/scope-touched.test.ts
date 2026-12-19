@@ -231,4 +231,20 @@ describe("Looked up", () => {
       assert.deepEqual([await lookedUpOn(w.h, ID(1)), await lookedUpOn(w.h, ID(2)), await lookedUpOn(w.h, ID(9))], [today(), today(), today() - 1]);
     }),
   );
+
+  it(
+    "a StashDB Scene opened has a lookup record on every Scope but the whole",
+    withClock(T0, async () => {
+      const w = await install();
+      const stashDb = "0193a6c2-6a4f-7c11-9e0a-3b2c1d4e5f60";
+      const open = (scope: string) => {
+        (w.h as unknown as { settings: unknown }).settings = { get: () => ({ stashdbScope: scope, hintProviders: false }) };
+        return handle({ method: "GET", path: `/ether/v1/frontend/stash/scene/${stashDb}/screenshot`, headers: { "X-Ether-Viewer": "12" } }, w.h);
+      };
+      await open("whole");
+      assert.equal(await lookedUpOn(w.h, stashDb), null, "the whole of StashDB: none");
+      await open("recent");
+      assert.equal(await lookedUpOn(w.h, stashDb), today(), "Recent days only");
+    }),
+  );
 });

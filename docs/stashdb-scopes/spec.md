@@ -294,9 +294,8 @@ And what is looked up is kept for good, so a Catalogue that starts small grows w
   `src/scope/seen.ts` `noteLookedUp` / `lookedUpOn`, written by FindScene, the stream and screenshot
   routes (not the next Scene's warm-up) and ThePornDB's lookup keep (`keepFetched`: the Scenes it
   wrote; StashDB's adapter, #61, calls `noteLookedUp` from its keep); a Scene noted today is not
-  written again; a full key drops its oldest record. They are written on every Scope for now: the
-  whole Scope's "none for StashDB Scenes" waits for #60's Scope (whichever of #60 and #67 lands
-  second adds it in `noteLookedUp`). The trending fetch writes none yet (its keep on a Scope that is
+  written again; a full key drops its oldest record. A StashDB Scene has none while the Scope is
+  the whole (`scopeIn`, #60); a ThePornDB Scene always may. The trending fetch writes none yet (its keep on a Scope that is
   not whole is the sync ticket's). Events and the sweep: `src/scope/ether-touches.ts`; the sweep
   runs in the Viewer's first adapter request of the UTC day once its answer is built and before it
   is sent (three host calls), skipped when the answer's time has passed: Ether retires a hosted
