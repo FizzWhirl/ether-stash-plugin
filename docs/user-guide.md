@@ -212,7 +212,14 @@ StashFlow's 15 seconds); what is not checked by then is left to Background work 
 next search. A result StashDB holds shows as StashDB's Scene in its place, added to the Catalogue
 if it did not hold it yet. A Studio is the same on both when its name and its web site agree (its
 name alone when ThePornDB has no web site for it); favouriting either one brings the other's
-missing Scenes too. The feed asks StashDB first, and ThePornDB only for a Release StashDB has no
+missing Scenes too. Opening a StashDB Studio's or Performer's page in StashFlow also fetches
+the same Studio's or Performer's Scenes from ThePornDB while the Viewer waits, newest first, as a
+ThePornDB Studio's page does, but only where ThePornDB clearly has more of them: at least 20 Scenes
+more than StashDB, and at least a tenth more. The Scenes StashDB lacks then show among StashDB's in
+date order, and the page counts StashDB's Scenes plus those kept. Whether ThePornDB has more is
+asked once a month a Studio or Performer (one ThePornDB request and one StashDB request); a Studio
+with 10,000 Scenes or more on ThePornDB (its count stops there) is left as StashDB's. A Studio is
+taken as the same here only when its name and web site agree, and a Performer only once paired. The feed asks StashDB first, and ThePornDB only for a Release StashDB has no
 Scene for. Studios to always import and Days of new ThePornDB Scenes keep
 only what StashDB lacks too. A ThePornDB Scene's Tags that StashDB holds by name or alias (case
 and punctuation aside: `big-tits` is StashDB's `Big Tits`) show as StashDB's, so a Tag filter in

@@ -27,6 +27,7 @@ import { httpParts } from "../qs.ts";
 import type { StashStudioRef, WordStudio } from "../stashdb/client.ts";
 import { readJSON } from "../storage.ts";
 import { PER_PAGE, type ThePornDB, type TpdbSite } from "./client.ts";
+import { noteStudioTwin } from "./stashdb-lists.ts";
 
 /** A pairing (or its absence) is asked again after a week: StashDB may have added the Studio. */
 export const PAIR_AGAIN_MS = 7 * 24 * 60 * 60_000;
@@ -90,6 +91,8 @@ export async function stashDbStudiosOf(host: Host, stashdb: Pick<CatalogueSource
   if (fitsPair(known) && now - known.at < PAIR_AGAIN_MS) return known.ids;
   const found = await stashdb.studiosLike(studio.name, studio.url ?? null, (s) => sameStudioAcrossSources(studio, s));
   const ids = found.filter((s) => sameStudioAcrossSources(studio, s)).map((s) => s.id);
+  // Surely the same (the address agrees too): a StashDB Studio's list may fetch it (`stashdb-lists.ts`).
+  for (const s of found) if (sameStudioAcrossSources(studio, s, true)) await noteStudioTwin(host.kv, s.id, studio.id);
   // Read again just before the write: another Studio of this key may have been paired meanwhile.
   const group = (await readJSON<Record<string, Pair>>(host.kv, key, (v) => typeof v === "object" && !Array.isArray(v))) ?? {};
   group[uuid] = { ids, at: now };

@@ -41,6 +41,7 @@ import { readThePornDBKey, thePornDBFor } from "./key.ts";
 import { KEY_REMOVED_TEXT, stashDbKeyRemoved } from "./key-removed.ts";
 import { refused } from "./refusals.ts";
 import { thePornDBStudioOf } from "./studio-pairs.ts";
+import { noteStudioTwin } from "./stashdb-lists.ts";
 import { keepThePornDBScenes } from "./keep.ts";
 import { thePornDBNames } from "./names.ts";
 import { listsKept, type ThePornDBList } from "./jav-movies.ts";
@@ -215,6 +216,8 @@ async function twinStep(host: Host, token: string, stashKey: string, head: { key
     await host.kv.put(head.key, JSON.stringify({ ...still, twin, doneAt: now } satisfies Walk));
     if (twin) await wantHistory(host, { kind: "studio", id: twin }, twinReason(head.walk.of.id), now);
   }
+  // Its list may fetch the twin's Scenes too (`stashdb-lists.ts`).
+  if (twin) await noteStudioTwin(host.kv, head.walk.of.id, twin);
   const said = twin ? `Found ${name} on ThePornDB; its Scenes StashDB lacks are walked next` : `${name} is not on ThePornDB`;
   // The twin's own walk, if any, is one more to go.
   const more = left - 1 + (still && twin ? 1 : 0);

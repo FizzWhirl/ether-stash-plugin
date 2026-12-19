@@ -47,6 +47,12 @@
 //   Viewer gets what is held, nothing errors, and the ask is left for Background work
 //   (`thePornDBTask`, level 1, as a Scene a Viewer opened); their next look or page tries again.
 //
+// **A StashDB Studio's or Performer's list** (both keys, the Owner's decision of 2026-12-19,
+// "Cheaper") asks its ThePornDB twin's list the same way, the same ask, deadline, pace, coverage and
+// held-only rule, but only where ThePornDB clearly has more Scenes of it than StashDB
+// (`stashdb-lists.ts`: the pairings kept, a verdict asked once a month). What is kept shows among
+// StashDB's Scenes in date order, and the count stays what is held.
+//
 // Background work fetches the rest: a Studio's or Performer's newest 250 Scenes, a search's JAV
 // titles and movies, and an opened Studio or Performer (FindStudio, FindPerformer).
 // One key per ask (`theporndb/ask/<kind>/<id or the search's hash>`), written by any adapter call
@@ -83,6 +89,7 @@ import { stashDbBeside } from "./gap-fill.ts";
 import { mayBeStashDbs, stashDbKeyRemoved } from "./key-removed.ts";
 import { refused } from "./refusals.ts";
 import { keepThePornDBScenes } from "./keep.ts";
+import { thePornDBTwinOf, twinVerdict, type StashDbList } from "./stashdb-lists.ts";
 import { listsKept, type ThePornDBList } from "./jav-movies.ts";
 import { rememberThePornDBNumbers, thePornDBListsFor, thePornDBSourceFor, TPDB_QUERY } from "./source.ts";
 
@@ -237,7 +244,45 @@ export async function askForFoundScenes(
     if (ask === sole && answered?.total !== undefined) out.total = answered.total;
     if (!answered && (page === 1 || ask.kind !== "search")) await askThePornDB(host, ask, now);
   }
+  // A StashDB Studio's or Performer's list alone: its ThePornDB twin's, where ThePornDB clearly has
+  // more. Counted as held: StashDB's Scenes and the extras kept, never ThePornDB's total.
+  const stashList = q === "" && asks.length === 0 && onlyCriterion(criteria) ? soleStashDbList(criteria) : null;
+  const twin = stashList ? await twinWorthFetching(host, stashList, answerBy, now) : null;
+  if (twin) {
+    const answered = await answerInRequest(host, twin, { page, perPage }, answerBy, now);
+    if (answered?.grew) out.grew = true;
+    if (!answered) await askThePornDB(host, twin, now);
+  }
   return out;
+}
+
+/** The one StashDB Studio or Performer the criteria name (`onlyCriterion`), or null. */
+function soleStashDbList(criteria: Record<string, unknown>): StashDbList | null {
+  for (const key of ["studios", "performers"] as const) {
+    const [id] = idsOf(criteria[key]);
+    if (id && sourceOfId(id) === "stashdb") return { kind: key === "studios" ? "studio" : "performer", id };
+  }
+  return null;
+}
+
+/**
+ * With both keys, a StashDB Studio's or Performer's ThePornDB twin as an ask, when ThePornDB clearly
+ * has more of its Scenes (`stashdb-lists.ts`, `twinVerdict`: remembered a month, else asked within
+ * this request, at its pace and by its deadline); null otherwise, or when it could not be asked.
+ * Never throws.
+ */
+async function twinWorthFetching(host: Host, list: StashDbList, answerBy: number, now: number): Promise<Ask | null> {
+  try {
+    const twin = await thePornDBTwinOf(host.kv, list);
+    if (!twin) return null;
+    const token = await readThePornDBKey(host);
+    const stashdb = token ? await stashDbBeside(boundedBy(host, answerBy)) : null;
+    if (!token || !stashdb) return null;
+    const more = await twinVerdict(host, viewerThePornDB(thePornDBFor(host, token), answerBy - KEEP_MS), stashdb, list, twin, now);
+    return more ? { kind: list.kind, id: twin } : null;
+  } catch {
+    return null;
+  }
 }
 
 /** Whether the criteria name nothing but one list of ids (`studios` or `performers`), as a Studio's or Performer's page asks. */
