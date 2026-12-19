@@ -25,7 +25,7 @@ import { plain, sameTitle } from "../matching/fold-name.ts";
 import type { StashScene } from "../stashdb/client.ts";
 import { readApiKey, stashdbFor } from "../stashdb/key.ts";
 import { stashdbSource } from "../stashdb/source.ts";
-import { rememberedStashDbStudios, siteOf, stashDbStudiosOf } from "./studio-pairs.ts";
+import { freshStashDbStudios, siteOf, stashDbStudiosOf } from "./studio-pairs.ts";
 
 /** StashDB Scenes read a request when looking for the ones some ThePornDB Scenes Match. */
 const STASHDB_PAGE = 25;
@@ -71,15 +71,15 @@ export async function stashDbBeside(host: Host): Promise<CatalogueSource | null>
   return key ? stashdbSource(stashdbFor(host, key)) : null;
 }
 
-/** How `stashDbHolds` asks, when not as a keep does. */
-export interface HoldsAsked {
+/** How `stashDbHolds` asks about Scenes read back from the Catalogue rather than from ThePornDB. */
+export interface FromCatalogue {
   /**
-   * Each Studio's pairing as last remembered, however old, StashDB never asked for it: a Scene read
-   * back from the Catalogue has no Studio address to pair it again by (`rememberedStashDbStudios`).
+   * Only Studios paired within the week (`freshStashDbStudios`), never paired again: such a Scene
+   * has no Studio address to pair it by. A Studio whose pairing is older counts as unpaired.
    */
-  remembered?: true;
+  freshPairingsOnly?: true;
   /** Which StashDB Scenes are counted as Matches, in place of `stashDbSceneMatches`. */
-  matches?: (tpdb: StashScene, stash: StashScene, stashStudioId: string) => boolean;
+  countsAsMatch?: (tpdb: StashScene, stash: StashScene, stashStudioId: string) => boolean;
 }
 
 /**
@@ -89,8 +89,8 @@ export interface HoldsAsked {
  * (that day, and every day before the last one read, are then whole) or the list ends, and the
  * next pass starts at the next day asked about not read whole. Throws when StashDB cannot be asked.
  */
-export async function stashDbHolds(host: Host, scenes: StashScene[], now: number, stashdb?: CatalogueSource | null, asked: HoldsAsked = {}): Promise<StashDbHolds> {
-  const matches = asked.matches ?? stashDbSceneMatches;
+export async function stashDbHolds(host: Host, scenes: StashScene[], now: number, stashdb?: CatalogueSource | null, asked: FromCatalogue = {}): Promise<StashDbHolds> {
+  const matches = asked.countsAsMatch ?? stashDbSceneMatches;
   const out = heldNone();
   const source = stashdb === undefined ? await stashDbBeside(host) : stashdb;
   if (!source?.studioScenesFrom || scenes.length === 0) return out;
@@ -100,7 +100,7 @@ export async function stashDbHolds(host: Host, scenes: StashScene[], now: number
     if (!s.studio || sourceOfId(s.studio.id) !== "theporndb" || unpaired.has(s.studio.id)) continue;
     if (!siteOf(s.studio.url)) out.notAutomatic.add(s.studio.id);
     if (!out.studios.has(s.studio.id)) {
-      const paired = asked.remembered ? ((await rememberedStashDbStudios(host, s.studio.id)) ?? []) : await stashDbStudiosOf(host, source, s.studio, now);
+      const paired = asked.freshPairingsOnly ? ((await freshStashDbStudios(host, s.studio.id, now)) ?? []) : await stashDbStudiosOf(host, source, s.studio, now);
       if (paired.length === 0) {
         unpaired.add(s.studio.id);
         continue;

@@ -514,12 +514,13 @@ Performer, Studio or Tag take StashDB ids only. No kind item field or manifest p
 - **Built:** "ThePornDB Scenes into StashDB" (`merge.ts`) checks, once a day after its run, the held
   ThePornDB Scenes released within `CATCH_UP_DAYS` (30) days: read back from the Catalogue
   (`kinds.items`, `heldSceneOf` from the item's hints), asked of StashDB with `stashDbHolds(…, {
-  remembered: true, matches: mayMatch })` (pairings as remembered, never paired again without the
-  Studio's address; any other StashDB Scene of the paired Studio that day naming Performers counts as
+  freshPairingsOnly: true, countsAsMatch: mayMatch })` (`FromCatalogue`: a Studio paired within the
+  week only, `freshStashDbStudios`, never paired again without the Studio's address; any other StashDB Scene of the paired Studio that day naming Performers counts as
   a Match, as items keep only names of two words or more), each strict twin noted under
-  `CANDIDATE_PREFIX` and Merged by `noticedStep`. State: `Pass.checkedAt` / `Pass.checking`; no new
+  `CANDIDATE_PREFIX` and Merged by `noticedStep`, which now proposes every note (`proposeEvery`)
+  before Merging any, so two noted for one twin gives neither (the sync's notes too). State: `Pass.checkedAt` / `Pass.checking`; no new
   key family. No check sooner on StashDB's sync (see the spec). `readNewReleaseDays`: empty is
   `DEFAULT_NEW_RELEASE_DAYS` (7) whatever the keys; `windowLevel` is level 1 only with ThePornDB alone.
-- **Seams to reuse:** `stashDbHolds`' `HoldsAsked`; `heldSceneOf`.
+- **Seams to reuse:** `stashDbHolds`' `FromCatalogue`; `heldSceneOf`; `standInTitle` (`item.ts`).
 - **Matching:** when a Scene is Merged changes (not how): reviewed before landing. No kind item
   field, settings key or manifest permission added.

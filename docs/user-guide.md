@@ -223,7 +223,7 @@ notes a ThePornDB Scene it fetches again that StashDB has come to hold, and the 
 is filled by its users and lags on the newest days, so with both keys the task also looks again,
 once a day, for each ThePornDB Scene released in the last 30 days (StashDB requests only), and
 Merges those StashDB has added since, by the same rule; one whose day at that Studio has another
-StashDB Scene naming Performers is left as it is. The add-on's Performer,
+StashDB Scene naming Performers, or two ThePornDB Scenes for one StashDB Scene, is left as it is. The add-on's Performer,
 Studio and Tag Favourites are not moved by this. A ThePornDB Scene whose StashDB Scene What to
 import leaves out is not Merged: it stays as it is.
 
