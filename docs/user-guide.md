@@ -644,8 +644,9 @@ whatever the sort; a search matches names only, and another filter is refused wi
 Studio logos and Performer pictures load from ThePornDB. ThePornDB gives no number of Scenes for
 these, so each shows 0. **Favourites only** lists yours, newest star first (or by name). While
 ThePornDB is busy with the add-on's other requests, or refuses requests for a while, a page not
-shown recently comes back empty rather than failing: scroll or look again shortly. With a StashDB
-key too, these tabs are StashDB's, as above.
+shown recently comes back empty rather than failing: scroll or look again shortly. The home
+screen's counts are the Scenes you can see and the sizes ThePornDB's lists gave when last shown
+(0 before a tab is opened). With a StashDB key too, these tabs are StashDB's, as above.
 
 ### What the Scene search understands
 
