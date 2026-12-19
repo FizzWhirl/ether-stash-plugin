@@ -479,3 +479,50 @@ describe("StashDB's key removed and saved again", () => {
     assert.ok(!shown.includes(BOOTY) && shown.includes(S1), "Merged into StashDB's");
   }));
 });
+
+describe("both keys: a held ThePornDB Scene StashDB adds later", () => {
+  /** Both keys; StashDB holds Only BBC with another Scene, not `held`'s: it is kept from ThePornDB. */
+  async function bothKeys(held: TpdbScene[]) {
+    const w = await install(held);
+    const other = { ...stashBooty(), id: "s9", title: "Another Day", release_date: "2026-12-01" };
+    w.db.scenes = [other];
+    w.addStashDB();
+    await runBackgroundWork(w);
+    assert.ok((await listed(w)).includes(`tpdb-${held[0]!.id}`), "StashDB lacks it: kept from ThePornDB");
+    return { w, other };
+  }
+  /** ThePornDB's requests for one Scene since `from`. */
+  const scenesFetched = (w: Install, from: number) => w.tpdb.received.slice(from).filter((r) => /\/(scenes|jav|movies)\/[^/?]+/.test(new URL(r.url).pathname));
+
+  it("is Merged by the next day's check, though ThePornDB never changes it, and asks ThePornDB nothing for it", withClock(T0, async () => {
+    const { w, other } = await bothKeys([booty, late]);
+    await watch(w, BOOTY);
+    w.db.scenes = [other, stashBooty()];
+    const asked = w.tpdb.received.length;
+    mock.timers.setTime(Date.now() + DAY);
+    await runBackgroundWork(w);
+    assert.deepEqual(await listed(w), [LATE, S1].sort(), "Merged into StashDB's; the one StashDB lacks stays");
+    assert.deepEqual(await history(w, S1), [2, 0, 300, 80]);
+    assert.deepEqual(scenesFetched(w, asked), [], "no ThePornDB request for a held Scene");
+  }));
+
+  it("is not checked again once released more than 30 days ago", withClock(T0, async () => {
+    const old = scene(7, "Old Times", "2026-11-01");
+    const { w, other } = await bothKeys([old]);
+    w.db.scenes = [other, { ...stashBooty(), id: "s7", title: "Old Times", release_date: "2026-11-01" }];
+    mock.timers.setTime(Date.now() + DAY);
+    await runBackgroundWork(w);
+    assert.ok((await listed(w)).includes(`tpdb-${old.id}`), "left as it is");
+  }));
+
+  it("is not Merged while another StashDB Scene of the Studio that day names Performers: one may be it through a name the Catalogue does not keep", withClock(T0, async () => {
+    // ThePornDB knows Sisi Rose as "Sisi" too: the item keeps names of two words or more only.
+    const known = { ...booty, performers: [{ ...booty.performers[0]!, parent: { ...sisi, aliases: ["Sisi"] } }] };
+    const { w, other } = await bothKeys([known]);
+    const sisiOnly = { ...stashBooty(), id: "s8", title: "Pool Day", performers: [{ as: "Sisi", performer: { ...stashBooty().performers[0]!.performer, id: "sp-other", name: "Sisi Jones" } }] };
+    w.db.scenes = [other, stashBooty(), sisiOnly];
+    mock.timers.setTime(Date.now() + DAY);
+    await runBackgroundWork(w);
+    assert.ok((await listed(w)).includes(BOOTY), "two StashDB Scenes may be it: neither");
+  }));
+});
