@@ -21959,6 +21959,11 @@ Answer with the JSON object only.` }
     }
   }
   var lookupFilters = async (host) => withoutScopeDate(await readFilters(host));
+  async function keepLookedUp(host, scenes2, filters, now) {
+    const kept2 = await keepStashDbScenes(host, scenes2, filters, now);
+    await noteLookedUp(host, kept2, now);
+    return kept2;
+  }
   function pageOf3(db, ask2, page) {
     if (ask2.kind === "search") {
       if (!db.searchScenePage) throw new StashDBError("bad_response", "This StashDB client cannot page a search");
@@ -21984,7 +21989,7 @@ Answer with the JSON object only.` }
           return {
             async page(page) {
               const got = await pageOf3(db, ask2, page);
-              const kept2 = await keepStashDbScenes(host, got.scenes, await (filters ??= lookupFilters(host)), now);
+              const kept2 = await keepLookedUp(host, got.scenes, await (filters ??= lookupFilters(host)), now);
               return { count: got.count, scenes: got.scenes.length, written: kept2.length, shown: kept2.length, whole: true };
             },
             finish: async () => void 0
@@ -22009,7 +22014,7 @@ Answer with the JSON object only.` }
     if (fetched < pagesWanted2(record)) {
       try {
         const got = await pageOf3(stashdbFor(host, key), record.ask, fetched + 1);
-        const kept2 = await keepStashDbScenes(host, got.scenes, await lookupFilters(host), now);
+        const kept2 = await keepLookedUp(host, got.scenes, await lookupFilters(host), now);
         Object.assign(record, { fetched: fetched + 1, covered: (record.covered ?? 0) + kept2.length, kept: (record.kept ?? 0) + kept2.length, total: got.count });
         delete record.heldOnly;
       } catch (caught) {
