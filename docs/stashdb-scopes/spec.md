@@ -165,9 +165,12 @@ And what is looked up is kept for good, so a Catalogue that starts small grows w
 - **Tags** (Q7): a Tag's page looks Scenes up within the request, newest first. A Tag paired across
   the sources (a ThePornDB Tag shown as StashDB's, `theporndb/tags.ts`) is asked of StashDB by its
   id, then of ThePornDB by every ThePornDB Tag paired with it; a Tag only one source has is asked of
-  that source alone. ThePornDB's `/scenes` takes `tags` (an object of ThePornDB's numeric Tag ids to
-  names) and `tag_and` (OpenAPI v3.25.19; not yet measured from Ether: the Tag ticket measures it
-  first). A ThePornDB Tag's number is stored as a Studio's is (`theporndb/n/`, by a request's kept
+  that source alone. ThePornDB's `/scenes` takes `tags[<ThePornDB Tag number>]=<name>` and `tag_and`
+  (measured from Ether 2026-12-20): the number alone filters, the name is ignored;
+  `orderBy=recently_released` lists newest first; `tag_and=1` is all of the Tags, `0` or none is any
+  (so several paired Tags send `tag_and=0`); `meta.total` stops at 10,000, so a common Tag's total
+  is a floor, not its count. `/tags?q=` matches names only (no aliases), a substring search from
+  which the exact name is picked. A ThePornDB Tag's number is stored as a Studio's is (`theporndb/n/`, by a request's kept
   Scenes, else one look-up of `/tags?q=`). A list of several Tags asks nothing (as several Studios
   do today); a Tag's page is the one Tag alone.
 - **As built (#64):** `lookUpFoundScenes` asks a source for a Tag only when the criteria are that one
