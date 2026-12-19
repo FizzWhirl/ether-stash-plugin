@@ -782,7 +782,7 @@ const grown = new WeakSet<object>();
 
 /**
  * Says whether this request kept Scenes into the lists it reads (a ThePornDB Studio's next page,
- * fetched within the request, `theporndb/on-demand.ts`): a remembered end before the page asked
+ * fetched within the request, `lookups/lookups.ts`): a remembered end before the page asked
  * is then read again, as is a remembered page. Without it, a page past a list's end asks nothing.
  */
 export function listsGrew(host: Host, grew: boolean): void {

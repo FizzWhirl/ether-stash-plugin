@@ -454,7 +454,7 @@ async function answerData(host: Host, request: GraphQLRequest, options: GraphQLO
         const page = filter.page ?? 1;
         // A search, or a ThePornDB Studio's or Performer's Scenes: the ThePornDB pages this page
         // reaches asked within this request and kept, else left for Background work; this answer
-        // is what is kept then (`theporndb/on-demand.ts`). Kept into the list, a page that ended
+        // is what is kept then (Lookups, `lookups/lookups.ts`). Kept into the list, a page that ended
         // it before is read again (`listsGrew`).
         const asked = await askForFoundScenes(host, filter, (vars.scene_filter ?? {}) as Record<string, unknown>, options.answerBy);
         listsGrew(host, asked.grew);
