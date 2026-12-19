@@ -18,9 +18,9 @@
 //    (StashDB is the record; a release it was asked about is not asked again, `notOnStashDB`). A
 //    Porn Tube entry names its ThePornDB Scene (`porndb:<number>`), which is read by that number
 //    first, kept when the release Matches it by the same rule. A ThePornDB Scene Matched is kept in
-//    the Catalogue (`keepThePornDBScenes`: with both keys, only when no StashDB Scene Matches it)
-//    and counted toward its Studio's automatic import (`theporndb/automatic.ts`), unless StashDB
-//    holds that Studio too, or may (one with no address): such a Studio is never imported automatically from ThePornDB. ThePornDB is paced (`theporndb/client.ts`): a release whose
+//    the Catalogue (`keepThePornDBScenes`: with both keys, only when no StashDB Scene Matches it),
+//    that Scene alone: a Studio's whole history comes only from a Favourite or the Owner's
+//    Studios to always import (the Owner's decision, 2026-12-19). ThePornDB is paced (`theporndb/client.ts`): a release whose
 //    request has to wait goes back to the head of the queue, and the step comes back then;
 // 4. stores the release for that Scene when it has nothing that plays now, so a Play needs no
 //    search. A debrid-cached torrent marks the Scene Available at once (`debrid_check` may run in a
@@ -63,7 +63,6 @@ import { ReleaseStore } from "./store.ts";
 import { checkForScene } from "./usenet.ts";
 import { applyVerdict } from "./verdict.ts";
 import { noteIndexerAnswer } from "../status/setup.ts";
-import { countMatchedRelease } from "../theporndb/automatic.ts";
 import { PER_PAGE, REQUEST_GAP_MS, ThePornDBError } from "../theporndb/client.ts";
 import { keepThePornDBScenes } from "../theporndb/keep.ts";
 import { stashDbKeyRemoved } from "../theporndb/key-removed.ts";
@@ -302,7 +301,7 @@ export async function feedStep(host: Host, now = Date.now(), clock: () => number
         if (!scene && source.name === "theporndb" && javTitles) scene = await javTitleOfRelease(javTitles, queued);
         if (scene) {
           // A ThePornDB Scene is in the Catalogue only once kept; one left out (What to import, a
-          // creator site, a Scene StashDB holds) stores nothing and counts toward no automatic Studio.
+          // creator site, a Scene StashDB holds) stores nothing.
           if (source.name === "theporndb") kept = await keepThePornDBScenes(host, [scene], now, { newScenes: true });
           break;
         }
@@ -318,11 +317,7 @@ export async function feedStep(host: Host, now = Date.now(), clock: () => number
     }
     if (!scene) continue;
     run.matched++;
-    if (kept) {
-      if (kept.written.length === 0) continue;
-      const covered = !!scene.studio && kept.notAutomatic.has(scene.studio.id);
-      if (!kept.creatorSites.has(scene.id) && !covered) await countMatchedRelease(host, scene, hint, now).catch(() => false);
-    }
+    if (kept && kept.written.length === 0) continue;
     const stored = await keep(host, store, scene, c, now, checks);
     if (stored) run.stored++;
     if (stored === "ready") run.ready++;

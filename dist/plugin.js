@@ -966,7 +966,7 @@
         "import",
         "Choose what to import",
         asked2 || kept2 || imported2,
-        "Optional. With ThePornDB alone the add-on chooses the Studios: a Studio's whole history is imported once your sources have found Releases of 3 of its Scenes within 30 days, or when a Viewer makes it a Favourite. To widen it, add ThePornDB Studios to always import, or days of new ThePornDB Scenes, in the What to import tab of settings, which also says which Scenes are kept; creator sites are left out unless you include them there. Then press Build the Catalogue."
+        "Optional. With ThePornDB alone, a Studio's whole history is imported when a Viewer makes it a Favourite. To widen it, add ThePornDB Studios to always import, or days of new ThePornDB Scenes, in the What to import tab of settings, which also says which Scenes are kept; creator sites are left out unless you include them there. Then press Build the Catalogue."
       ) : step(
         2,
         "import",
@@ -1015,7 +1015,7 @@
       if (facts.record.newScenesKept !== void 0) return { fact: "New Scenes are being imported from ThePornDB, not synced yet.", next: "" };
       return facts.record.studioImported !== void 0 ? { fact: "Studios are being imported from ThePornDB, not synced yet.", next: "" } : {
         fact: "Nothing is imported from ThePornDB yet.",
-        next: "Press Build the Catalogue on the Status page: it imports the Days of new ThePornDB Scenes (What to import, 7 unless you change it), the newest first. A Studio's whole history is imported too once your sources have found Releases of 3 of its Scenes within 30 days, or when a Viewer makes it a Favourite."
+        next: "Press Build the Catalogue on the Status page: it imports the Days of new ThePornDB Scenes (What to import, 7 unless you change it), the newest first. A Studio's whole history is imported too when a Viewer makes it a Favourite, or when you add it to ThePornDB Studios to always import."
       };
     }
     if (!facts.keySaved) return { fact: "Nothing is built yet.", next: sourceInstruction(sourceKeys(facts)) };
@@ -2148,51 +2148,6 @@
     }
   });
 
-  // src/work/chooser.ts
-  function levelOf(t, now) {
-    const level = t.level ?? Infinity;
-    return level === QUEUE && waited(t, now) > PROMOTE_AFTER_PERIODS * t.periodMs ? UPKEEP : level;
-  }
-  function chooseNext(tasks, inHand, now) {
-    const ready = ranked(tasks, now);
-    const held2 = inHand ? ready.find((t) => t.id === inHand.task) : void 0;
-    if (held2 && inHand && !ready[0]?.ownerRun) {
-      const rivals = ready.some((t) => t !== held2 && levelOf(t, now) <= levelOf(held2, now));
-      if (now - inHand.since < SLICE_MS || !rivals) return { step: held2.id };
-      return { step: ranked(tasks, now, held2.id)[0].id, yielded: held2.id };
-    }
-    if (ready[0]) return { step: ready[0].id };
-    const soonest = Math.min(...tasks.filter((t) => t.level !== null && t.notBefore !== void 0).map((t) => t.notBefore));
-    if (soonest - now <= WAIT_LIMIT_MS) return { waitMs: Math.min(soonest - now, IDLE_CALL_MS) };
-    const due = Math.min(...tasks.filter((t) => t.level === null && t.dueAt !== void 0 && t.dueAt > now).map((t) => t.dueAt));
-    if (due - now <= DUE_WAIT_MS) return { waitMs: Math.min(due - now, IDLE_CALL_MS) };
-    return { end: true };
-  }
-  function queueOrder(tasks, now, current2) {
-    const others = tasks.filter((t) => t.id !== current2 && t.level !== null);
-    const waiting2 = others.filter((t) => !isReady(t, now)).sort((a, b) => (a.notBefore ?? 0) - (b.notBefore ?? 0) || byTurn(now)(a, b));
-    return [...ranked(others, now), ...waiting2].map((t) => t.id);
-  }
-  var FIRST, UPKEEP, QUEUE, SLICE_MS, PROMOTE_AFTER_PERIODS, WAIT_LIMIT_MS, DUE_WAIT_MS, IDLE_CALL_MS, waited, overdue, isReady, byTurn, ranked;
-  var init_chooser = __esm({
-    "src/work/chooser.ts"() {
-      "use strict";
-      FIRST = 1;
-      UPKEEP = 2;
-      QUEUE = 3;
-      SLICE_MS = 2 * 6e4;
-      PROMOTE_AFTER_PERIODS = 2;
-      WAIT_LIMIT_MS = 5 * 6e4;
-      DUE_WAIT_MS = 15 * 6e4;
-      IDLE_CALL_MS = 3e4;
-      waited = (t, now) => Math.max(0, now - (t.wantedSince ?? now));
-      overdue = (t, now) => waited(t, now) / t.periodMs;
-      isReady = (t, now) => t.level !== null && now >= (t.notBefore ?? -Infinity);
-      byTurn = (now, last) => (a, b) => Number(b.ownerRun === true) - Number(a.ownerRun === true) || levelOf(a, now) - levelOf(b, now) || Number(a.id === last) - Number(b.id === last) || overdue(b, now) - overdue(a, now);
-      ranked = (tasks, now, last) => tasks.filter((t) => isReady(t, now)).sort(byTurn(now, last));
-    }
-  });
-
   // src/storage.ts
   function isQuotaError(caught) {
     const message = caught instanceof Error ? caught.message : String(caught);
@@ -2236,27 +2191,6 @@
       };
       thousands = (value) => String(Math.trunc(value)).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
       mib2 = (bytes) => (bytes / (1024 * 1024)).toFixed(1);
-    }
-  });
-
-  // src/work/task.ts
-  function fromJobStep(step) {
-    const done = step.done === true;
-    return {
-      done,
-      progress: step.progress ?? "",
-      ...step.failed !== void 0 && step.failed !== false ? { failed: true } : {},
-      ...step.continueInMs !== void 0 ? { continueInMs: step.continueInMs } : {},
-      ...!done && step.continuation !== void 0 ? { carry: step.continuation } : {}
-    };
-  }
-  var wantedAs, QUEUE_PERIOD_MS, stopped;
-  var init_task = __esm({
-    "src/work/task.ts"() {
-      "use strict";
-      wantedAs = (level, want) => async (host, now) => await want(host, now) ? level : null;
-      QUEUE_PERIOD_MS = 15 * 6e4;
-      stopped = (what2) => (caught) => ({ done: true, failed: true, progress: `${what2} stopped: ${caught instanceof Error ? caught.message : String(caught)}` });
     }
   });
 
@@ -6266,7 +6200,6 @@
     const unpaired = /* @__PURE__ */ new Set();
     for (const s of scenes2) {
       if (!s.studio || sourceOfId(s.studio.id) !== "theporndb" || unpaired.has(s.studio.id)) continue;
-      if (!siteOf(s.studio.url)) out.notAutomatic.add(s.studio.id);
       if (!out.studios.has(s.studio.id)) {
         const paired2 = asked2.freshPairingsOnly ? await freshStashDbStudios(host, s.studio.id, now) ?? [] : await stashDbStudiosOf(host, source, s.studio, now);
         if (paired2.length === 0) {
@@ -6274,7 +6207,6 @@
           continue;
         }
         out.studios.set(s.studio.id, paired2);
-        out.notAutomatic.add(s.studio.id);
       }
       if (s.release_date) for (const id of out.studios.get(s.studio.id)) byStudio.set(id, [...byStudio.get(id) ?? [], s]);
     }
@@ -6325,7 +6257,7 @@
       init_studio_pairs();
       STASHDB_PAGE = 25;
       performerNames2 = (s) => new Set(s.performers.flatMap(({ as, performer }) => [performer.name, ...performer.aliases ?? [], ...as ? [as] : []]).map(plain).filter((n2) => n2 !== ""));
-      heldNone = () => ({ scenes: /* @__PURE__ */ new Set(), matches: /* @__PURE__ */ new Map(), studios: /* @__PURE__ */ new Map(), notAutomatic: /* @__PURE__ */ new Set() });
+      heldNone = () => ({ scenes: /* @__PURE__ */ new Set(), matches: /* @__PURE__ */ new Map(), studios: /* @__PURE__ */ new Map() });
     }
   });
 
@@ -6732,7 +6664,7 @@
     const wanted2 = scenes2.filter((s) => !s.deleted && (local2.has(s.id) || fits(s) && !stashdb.scenes.has(s.id)));
     const held2 = new Map([...stashdb.matches].filter(([, found]) => found.length === 1).map(([id, found]) => [id, found[0]]));
     const twins2 = beside && wanted2.length + held2.size > 0 ? await stashDbPerformersOf(host, beside, [...wanted2, ...asked2.filter((s) => held2.has(s.id))], held2, nowMs) : /* @__PURE__ */ new Map();
-    if (wanted2.length === 0) return { written: [], leftOut: given.length, creatorSites, notAutomatic: stashdb.notAutomatic };
+    if (wanted2.length === 0) return { written: [], leftOut: given.length, creatorSites };
     const available = await new ReleaseStore(host).availability(wanted2.map((s) => s.id));
     const written = wanted2.map((each) => withStashDbPerformers(each, twins2));
     const items = written.map((s) => local2.has(s.id) ? withLocalFile(sceneToItem(s, true, filters)) : sceneToItem(s, available.has(s.id), filters));
@@ -6744,7 +6676,7 @@
     await Promise.resolve(host.kv.put(HELD_KEY, "1")).catch(() => void 0);
     await rememberNames(host, wanted2);
     await noteScenePerformers(host, items).catch(() => void 0);
-    return { written: items, leftOut: given.length - wanted2.length, creatorSites, notAutomatic: stashdb.notAutomatic };
+    return { written: items, leftOut: given.length - wanted2.length, creatorSites };
   }
   async function keepsWithLocalFile(host, scene) {
     if (scene.deleted || (await mergedInto(host.kv, [scene.id])).size > 0) return false;
@@ -10388,271 +10320,6 @@ Answer with the JSON object only.` }
     }
   });
 
-  // src/theporndb/history.ts
-  function listUnderWay(w, kept2) {
-    const walked = walkedOf(w);
-    const current2 = w.list ?? "scenes";
-    if (kept2.includes(current2) && !walked.includes(current2)) return current2;
-    return kept2.find((l) => !walked.includes(l)) ?? null;
-  }
-  async function readWalk(host, key) {
-    try {
-      const raw = await host.kv.get(key);
-      const parsed = raw ? JSON.parse(raw) : null;
-      return parsed?.v === 1 && parsed.of && Array.isArray(parsed.for) ? parsed : null;
-    } catch {
-      return null;
-    }
-  }
-  async function walksWantedFor(host, kind, reason) {
-    const out = [];
-    for (const key of await host.kv.list(`${HISTORY_PREFIX}${kind}/`)) {
-      const walk2 = await readWalk(host, key);
-      if (walk2?.for.includes(reason)) out.push(walk2.of);
-    }
-    return out;
-  }
-  async function wantHistory(host, of, reason, now = Date.now()) {
-    if (!of.id.toLowerCase().startsWith(THEPORNDB_PREFIX) && !ofStashDB(of)) return;
-    if (!await readThePornDBKey(host)) return;
-    const key = keyOf(of);
-    const known2 = await readWalk(host, key);
-    if (known2?.for.includes(reason)) return;
-    const walk2 = known2 ? { ...known2, for: [...known2.for, reason] } : { v: 1, of: { kind: of.kind, id: of.id.toLowerCase() }, for: [reason], since: now, page: 1, kept: 0 };
-    await host.kv.put(key, JSON.stringify(walk2));
-    if (of.kind === "studio" && !ofStashDB(of)) await noteSetup(host, "studioImported", now);
-  }
-  async function unwantHistory(host, of, reason) {
-    const key = keyOf(of);
-    const known2 = await readWalk(host, key);
-    if (!known2?.for.includes(reason)) return;
-    const rest = known2.for.filter((r) => r !== reason);
-    if (rest.length === 0) {
-      await host.kv.delete(key);
-      if (known2.twin) await unwantHistory(host, { kind: "studio", id: known2.twin }, twinReason(known2.of.id));
-    } else await host.kv.put(key, JSON.stringify({ ...known2, for: rest }));
-  }
-  async function openWalks(host, kept2, stashdbToo) {
-    let keys;
-    try {
-      keys = await host.kv.list(HISTORY_PREFIX);
-    } catch {
-      return [];
-    }
-    const out = [];
-    for (const key of keys) {
-      const walk2 = await readWalk(host, key);
-      if (!walk2 || walk2.for.length === 0) continue;
-      if (ofStashDB(walk2.of) ? stashdbToo && walk2.doneAt === void 0 : listUnderWay(walk2, kept2) !== null) out.push({ key, walk: walk2 });
-    }
-    return out.sort((a, b) => a.walk.since - b.walk.since);
-  }
-  async function wantedHistories(host) {
-    let keys;
-    try {
-      keys = await host.kv.list(HISTORY_PREFIX);
-    } catch {
-      return [];
-    }
-    const out = [];
-    for (const key of keys) {
-      const walk2 = await readWalk(host, key);
-      if (walk2 && !ofStashDB(walk2.of) && walk2.for.length > 0 && (walk2.doneAt !== void 0 || walk2.page > 1 || walk2.upTo !== void 0 || walkedOf(walk2).length > 0)) out.push(walk2.of);
-    }
-    return out;
-  }
-  async function nameOf(host, of) {
-    const name = (await thePornDBNames(host, of.kind, [of.id])).get(of.id);
-    const kind = of.kind === "studio" ? "Studio" : "Performer";
-    return name ? `${name}'s` : `a ${kind}'s`;
-  }
-  async function twinStep(host, token, stashKey, head, left, now) {
-    let name = "a StashDB Studio";
-    let twin;
-    try {
-      const studio = await stashdbFor(host, stashKey).studio(head.walk.of.id);
-      if (studio) name = studio.name;
-      twin = studio ? await thePornDBStudioOf(thePornDBFor(host, token), studio) : null;
-    } catch (caught) {
-      const later = refused(caught, `Finding ${name} on ThePornDB`);
-      if (later) return later;
-      throw caught;
-    }
-    const still = await readWalk(host, head.key);
-    if (still) {
-      await host.kv.put(head.key, JSON.stringify({ ...still, twin, doneAt: now }));
-      if (twin) await wantHistory(host, { kind: "studio", id: twin }, twinReason(head.walk.of.id), now);
-    }
-    const said = twin ? `Found ${name} on ThePornDB; its Scenes StashDB lacks are walked next` : `${name} is not on ThePornDB`;
-    const more = left - 1 + (still && twin ? 1 : 0);
-    return more <= 0 ? { done: true, progress: `${said}.` } : { done: false, progress: `${said}.`, continueInMs: REQUEST_GAP_MS };
-  }
-  async function historyStep(host, now) {
-    const token = await readThePornDBKey(host);
-    const stashKey = await readApiKey(host);
-    const kept2 = await listsKept(host);
-    const walks = await openWalks(host, kept2, stashKey !== null);
-    const head = walks[0];
-    if (!token || !head) return { done: true, progress: "No ThePornDB history to walk." };
-    if (await stashDbKeyRemoved(host)) return { done: true, progress: `Walking histories on ThePornDB waits: ${KEY_REMOVED_TEXT}.` };
-    if (ofStashDB(head.walk.of)) return twinStep(host, token, stashKey, head, walks.length, now);
-    const list = listUnderWay(head.walk, kept2);
-    const walk2 = list === (head.walk.list ?? "scenes") ? head.walk : { ...head.walk, list, page: 1 };
-    if (walk2 !== head.walk) {
-      delete walk2.upTo;
-      delete walk2.oldest;
-    }
-    const lists = thePornDBListsFor(host, thePornDBFor(host, token));
-    const whose = await nameOf(host, walk2.of);
-    let page;
-    try {
-      const n2 = await lists.numberOf(walk2.of.kind === "studio" ? "sites" : "performers", walk2.of.id);
-      const filter = n2 === null ? null : walk2.of.kind === "studio" ? TPDB_QUERY.site(n2) : TPDB_QUERY.performer(n2);
-      page = filter === null ? { count: 0, scenes: [] } : await lists.scenes({ ...filter, ...TPDB_QUERY.newestReleased, ...walk2.upTo ? TPDB_QUERY.releasedUpTo(walk2.upTo.date, walk2.upTo.operation) : {} }, walk2.page, PER_PAGE, list);
-    } catch (caught) {
-      const later = refused(caught, `Walking ${whose} history on ThePornDB`);
-      if (later) return later;
-      throw caught;
-    }
-    let written;
-    try {
-      written = (await keepThePornDBScenes(host, page.scenes, now)).written.length;
-    } catch (caught) {
-      const later = refused(caught, `Walking ${whose} history on ThePornDB`);
-      if (later) return later;
-      throw caught;
-    }
-    const still = await readWalk(host, head.key);
-    if (!still) return { done: walks.length <= 1, progress: `Stopped walking ${whose} history on ThePornDB.`, continueInMs: REQUEST_GAP_MS };
-    const days = page.scenes.map((s) => s.release_date).filter((d) => typeof d === "string");
-    const oldest = [walk2.oldest, ...days].filter((d) => d !== void 0).sort()[0];
-    const next = { ...still, list, walked: walkedOf(still), kept: still.kept + written, page: walk2.page + 1 };
-    delete next.doneAt;
-    delete next.upTo;
-    delete next.oldest;
-    if (walk2.upTo) next.upTo = walk2.upTo;
-    if (oldest) next.oldest = oldest;
-    const passEnded = page.scenes.length < PER_PAGE || walk2.page * PER_PAGE >= page.count;
-    if (passEnded) {
-      if (page.count >= RESULT_CAP && oldest) {
-        const stuck = walk2.upTo?.date === oldest;
-        next.upTo = { date: oldest, operation: stuck ? "<" : "<=" };
-        next.page = 1;
-        delete next.oldest;
-      } else {
-        next.walked = [...next.walked, list];
-        next.page = 1;
-        delete next.upTo;
-        delete next.oldest;
-        const after2 = listUnderWay(next, kept2);
-        if (after2 === null) next.doneAt = now;
-        else next.list = after2;
-      }
-    }
-    await host.kv.put(head.key, JSON.stringify(next));
-    const left = walks.length - (next.doneAt === void 0 ? 0 : 1);
-    const said = `Kept ${count(next.kept, "Scene")} of ${whose} history from ThePornDB`;
-    if (left === 0) return { done: true, progress: `${said}; done.` };
-    return { done: false, progress: `${said}; ${n(left)} ${left === 1 ? "history" : "histories"} to walk.`, continueInMs: REQUEST_GAP_MS };
-  }
-  async function historyWanted(host) {
-    if (!await readThePornDBKey(host) || await stashDbKeyRemoved(host)) return false;
-    return (await openWalks(host, await listsKept(host), await readApiKey(host) !== null)).length > 0;
-  }
-  var HISTORY_PREFIX, walkedOf, ofStashDB, keyOf, twinReason, count, thePornDBHistoryTask;
-  var init_history = __esm({
-    "src/theporndb/history.ts"() {
-      "use strict";
-      init_key();
-      init_scene_id();
-      init_numbers();
-      init_setup();
-      init_chooser();
-      init_task();
-      init_client2();
-      init_key2();
-      init_key_removed();
-      init_refusals();
-      init_studio_pairs();
-      init_keep();
-      init_names();
-      init_jav_movies();
-      init_source2();
-      HISTORY_PREFIX = "theporndb/history/";
-      walkedOf = (w) => w.walked ?? (w.doneAt !== void 0 ? ["scenes"] : []);
-      ofStashDB = (of) => of.kind === "studio" && sourceOfId(of.id) === "stashdb";
-      keyOf = (of) => `${HISTORY_PREFIX}${of.kind}/${ofStashDB(of) ? `stashdb-${of.id.toLowerCase()}` : thePornDBUuidOf(of.id)}`;
-      twinReason = (stashId) => `stashdb:${stashId.toLowerCase()}`;
-      count = (k, one2) => `${n(k)} ${one2}${k === 1 ? "" : "s"}`;
-      thePornDBHistoryTask = {
-        id: "theporndb-history",
-        name: "Whole histories from ThePornDB",
-        sources: ["theporndb"],
-        periodMs: QUEUE_PERIOD_MS,
-        wanted: async (host) => await historyWanted(host) ? QUEUE : null,
-        step: (host, now) => historyStep(host, now).catch(stopped("Walking histories on ThePornDB")),
-        runNow: historyWanted
-      };
-    }
-  });
-
-  // src/theporndb/automatic.ts
-  async function readAutomaticStudios(host) {
-    return (await readImported(host)).studios;
-  }
-  async function importStudioAutomatically(host, studio, now) {
-    const imported2 = await readImported(host);
-    if (!imported2.studios.some((s) => s.id === studio.id)) {
-      imported2.studios.push({ id: studio.id, name: studio.name, at: now });
-      await host.kv.put(IMPORTED_KEY, JSON.stringify(imported2));
-    }
-    await wantHistory(host, { kind: "studio", id: studio.id }, AUTOMATIC_REASON, now);
-  }
-  async function countMatchedRelease(host, scene, hint, now) {
-    const studio = scene.studio;
-    if (!studio || sourceOfId(studio.id) !== "theporndb") return false;
-    if (hint && !await providerOn(host, hint)) return false;
-    if (await stashDbKeyRemoved(host)) return false;
-    if ((await readAutomaticStudios(host)).some((s) => s.id === studio.id)) return false;
-    const counts2 = await readCounts2(host);
-    const since = now - AUTOMATIC_WINDOW_MS;
-    const entry = counts2.studios[studio.id] ?? { name: studio.name, scenes: [] };
-    entry.name = studio.name;
-    entry.scenes = entry.scenes.filter((s) => s.at >= since && s.id !== scene.id);
-    entry.scenes.push({ id: scene.id, at: now });
-    counts2.studios[studio.id] = entry;
-    const reached = entry.scenes.length >= AUTOMATIC_SCENES;
-    if (reached) delete counts2.studios[studio.id];
-    const latest = (e) => Math.max(...e.scenes.map((s) => s.at));
-    const kept2 = Object.entries(counts2.studios).map(([id, e]) => [id, { ...e, scenes: e.scenes.filter((s) => s.at >= since) }]).filter(([, e]) => e.scenes.length > 0).sort((a, b) => latest(b[1]) - latest(a[1])).slice(0, MAX_COUNTED);
-    try {
-      await host.kv.put(COUNTS_KEY, JSON.stringify({ v: 1, studios: Object.fromEntries(kept2) }));
-    } catch {
-      return false;
-    }
-    if (reached) await importStudioAutomatically(host, studio, now);
-    return reached;
-  }
-  var AUTOMATIC_SCENES, AUTOMATIC_WINDOW_MS, AUTOMATIC_REASON, COUNTS_KEY, IMPORTED_KEY, MAX_COUNTED, readCounts2, readImported;
-  var init_automatic = __esm({
-    "src/theporndb/automatic.ts"() {
-      "use strict";
-      init_scene_id();
-      init_providers();
-      init_history();
-      init_key_removed();
-      init_storage();
-      AUTOMATIC_SCENES = 3;
-      AUTOMATIC_WINDOW_MS = 30 * 24 * 60 * 6e4;
-      AUTOMATIC_REASON = "automatic";
-      COUNTS_KEY = "theporndb/automatic/counts";
-      IMPORTED_KEY = "theporndb/automatic/imported";
-      MAX_COUNTED = 2e3;
-      readCounts2 = async (host) => await readJSON(host.kv, COUNTS_KEY, (v) => v?.v === 1 && typeof v.studios === "object") ?? { v: 1, studios: {} };
-      readImported = async (host) => await readJSON(host.kv, IMPORTED_KEY, (v) => v?.v === 1 && Array.isArray(v.studios)) ?? { v: 1, studios: [] };
-    }
-  });
-
   // src/playback/feed.ts
   async function readFeedState(host) {
     try {
@@ -10778,11 +10445,7 @@ Answer with the JSON object only.` }
       }
       if (!scene) continue;
       run.matched++;
-      if (kept2) {
-        if (kept2.written.length === 0) continue;
-        const covered2 = !!scene.studio && kept2.notAutomatic.has(scene.studio.id);
-        if (!kept2.creatorSites.has(scene.id) && !covered2) await countMatchedRelease(host, scene, hint, now).catch(() => false);
-      }
+      if (kept2 && kept2.written.length === 0) continue;
       const stored2 = await keep2(host, store, scene, c, now, checks);
       if (stored2) run.stored++;
       if (stored2 === "ready") run.ready++;
@@ -10963,7 +10626,6 @@ Answer with the JSON object only.` }
       init_usenet();
       init_verdict();
       init_setup();
-      init_automatic();
       init_client2();
       init_keep();
       init_key_removed();
@@ -11858,7 +11520,7 @@ Answer with the JSON object only.` }
     if (!sceneSec || sceneSec <= 0 || !(fileSec > 0)) return false;
     return Math.abs(fileSec - sceneSec) <= sceneSec * DURATION_AGREES;
   }
-  function nameOf2(path) {
+  function nameOf(path) {
     const base2 = path.split("/").pop() ?? path;
     const dot = base2.lastIndexOf(".");
     return dot > 0 ? base2.slice(0, dot) : base2;
@@ -11886,8 +11548,8 @@ Answer with the JSON object only.` }
   function readsOf(path) {
     const parts = path.split("/").filter((p) => p !== "");
     const folders = parts.slice(0, -1);
-    const reads = [nameOf2(path)];
-    for (let k = 1; k <= folders.length; k++) reads.push([...folders.slice(folders.length - k), nameOf2(path)].join(" "));
+    const reads = [nameOf(path)];
+    for (let k = 1; k <= folders.length; k++) reads.push([...folders.slice(folders.length - k), nameOf(path)].join(" "));
     return reads.map((r) => r.replace(/_/g, " "));
   }
   function undatedRead(text2) {
@@ -11981,7 +11643,7 @@ Answer with the JSON object only.` }
     return hiddenFromLists(localSceneItem(file, details ?? void 0));
   }
   function titleOf(path) {
-    const title = nameOf2(path).replace(/[._]+/g, " ").replace(/\s+/g, " ").trim();
+    const title = nameOf(path).replace(/[._]+/g, " ").replace(/\s+/g, " ").trim();
     return title || "Untitled scene";
   }
   function guessedDetails(path, filled) {
@@ -13029,7 +12691,7 @@ Answer with the JSON object only.` }
     const scope = scopeOf(host);
     const mine = byScope.get(scope);
     if (mine && mine.stamp === stamp && Date.now() - mine.at < RELOAD_MS) return mine;
-    const stored2 = parse3(await Promise.resolve().then(() => host.kv.get(keyOf2(host))).catch(() => null));
+    const stored2 = parse3(await Promise.resolve().then(() => host.kv.get(keyOf(host))).catch(() => null));
     const h = { stamp, n: /* @__PURE__ */ new Map(), old: /* @__PURE__ */ new Map(), fresh: /* @__PURE__ */ new Map(), at: Date.now() };
     if (stored2) {
       age(h.old, Object.entries(stored2.old ?? {}));
@@ -13066,7 +12728,7 @@ Answer with the JSON object only.` }
     const h = heldOf2(host).get(scopeOf(host));
     if (!h || h.fresh.size === 0) return;
     try {
-      const stored2 = parse3(await host.kv.get(keyOf2(host)));
+      const stored2 = parse3(await host.kv.get(keyOf(host)));
       const n2 = /* @__PURE__ */ new Map();
       const old = /* @__PURE__ */ new Map();
       if (stored2) {
@@ -13079,13 +12741,13 @@ Answer with the JSON object only.` }
       const keepN = newest(n2, MAX_EXACT);
       const keepOld = newest(old, Math.max(0, MAX_EXACT - Object.keys(keepN).length));
       const out = { version: 1, stamp: h.stamp, n: keepN, old: keepOld };
-      await host.kv.put(keyOf2(host), JSON.stringify(out));
+      await host.kv.put(keyOf(host), JSON.stringify(out));
       h.fresh.clear();
       age(h.n, n2);
     } catch {
     }
   }
-  var KEY_PREFIX, MAX_EXACT, RELOAD_MS, heldOf2, viewers, scopeOf, viewerScope, keyOf2, exactKey;
+  var KEY_PREFIX, MAX_EXACT, RELOAD_MS, heldOf2, viewers, scopeOf, viewerScope, keyOf, exactKey;
   var init_exact = __esm({
     "src/stash/exact.ts"() {
       "use strict";
@@ -13097,7 +12759,7 @@ Answer with the JSON object only.` }
       viewers = /* @__PURE__ */ new WeakMap();
       scopeOf = (host) => viewers.get(host) || "anyone";
       viewerScope = scopeOf;
-      keyOf2 = (host) => KEY_PREFIX + scopeOf(host);
+      keyOf = (host) => KEY_PREFIX + scopeOf(host);
       exactKey = (q) => {
         const more = { anyGroups: q.anyGroups, anyOf: q.anyOf, empty: q.empty, excludeQuery: q.excludeQuery, ages: q.ages };
         const extra = Object.fromEntries(Object.entries(more).filter(([, v]) => v !== void 0 && (typeof v === "string" ? v !== "" : Object.keys(v).length > 0)));
@@ -17279,8 +16941,44 @@ Answer with the JSON object only.` }
   // src/catalogue/sync-now.ts
   init_setup();
 
-  // src/work/status.ts
-  init_chooser();
+  // src/work/chooser.ts
+  var FIRST = 1;
+  var UPKEEP = 2;
+  var QUEUE = 3;
+  var SLICE_MS = 2 * 6e4;
+  var PROMOTE_AFTER_PERIODS = 2;
+  var WAIT_LIMIT_MS = 5 * 6e4;
+  var DUE_WAIT_MS = 15 * 6e4;
+  var IDLE_CALL_MS = 3e4;
+  var waited = (t, now) => Math.max(0, now - (t.wantedSince ?? now));
+  function levelOf(t, now) {
+    const level = t.level ?? Infinity;
+    return level === QUEUE && waited(t, now) > PROMOTE_AFTER_PERIODS * t.periodMs ? UPKEEP : level;
+  }
+  var overdue = (t, now) => waited(t, now) / t.periodMs;
+  var isReady = (t, now) => t.level !== null && now >= (t.notBefore ?? -Infinity);
+  var byTurn = (now, last) => (a, b) => Number(b.ownerRun === true) - Number(a.ownerRun === true) || levelOf(a, now) - levelOf(b, now) || Number(a.id === last) - Number(b.id === last) || overdue(b, now) - overdue(a, now);
+  var ranked = (tasks, now, last) => tasks.filter((t) => isReady(t, now)).sort(byTurn(now, last));
+  function chooseNext(tasks, inHand, now) {
+    const ready = ranked(tasks, now);
+    const held2 = inHand ? ready.find((t) => t.id === inHand.task) : void 0;
+    if (held2 && inHand && !ready[0]?.ownerRun) {
+      const rivals = ready.some((t) => t !== held2 && levelOf(t, now) <= levelOf(held2, now));
+      if (now - inHand.since < SLICE_MS || !rivals) return { step: held2.id };
+      return { step: ranked(tasks, now, held2.id)[0].id, yielded: held2.id };
+    }
+    if (ready[0]) return { step: ready[0].id };
+    const soonest = Math.min(...tasks.filter((t) => t.level !== null && t.notBefore !== void 0).map((t) => t.notBefore));
+    if (soonest - now <= WAIT_LIMIT_MS) return { waitMs: Math.min(soonest - now, IDLE_CALL_MS) };
+    const due = Math.min(...tasks.filter((t) => t.level === null && t.dueAt !== void 0 && t.dueAt > now).map((t) => t.dueAt));
+    if (due - now <= DUE_WAIT_MS) return { waitMs: Math.min(due - now, IDLE_CALL_MS) };
+    return { end: true };
+  }
+  function queueOrder(tasks, now, current2) {
+    const others = tasks.filter((t) => t.id !== current2 && t.level !== null);
+    const waiting2 = others.filter((t) => !isReady(t, now)).sort((a, b) => (a.notBefore ?? 0) - (b.notBefore ?? 0) || byTurn(now)(a, b));
+    return [...ranked(others, now), ...waiting2].map((t) => t.id);
+  }
 
   // src/status/view.ts
   var table = (rows2) => ({
@@ -17351,12 +17049,26 @@ Answer with the JSON object only.` }
   init_item();
   init_job_reply();
   init_storage();
-  init_chooser();
 
   // src/catalogue/work-task.ts
   init_job_reply();
-  init_chooser();
-  init_task();
+
+  // src/work/task.ts
+  var wantedAs = (level, want) => async (host, now) => await want(host, now) ? level : null;
+  var QUEUE_PERIOD_MS = 15 * 6e4;
+  function fromJobStep(step) {
+    const done = step.done === true;
+    return {
+      done,
+      progress: step.progress ?? "",
+      ...step.failed !== void 0 && step.failed !== false ? { failed: true } : {},
+      ...step.continueInMs !== void 0 ? { continueInMs: step.continueInMs } : {},
+      ...!done && step.continuation !== void 0 ? { carry: step.continuation } : {}
+    };
+  }
+  var stopped = (what2) => (caught) => ({ done: true, failed: true, progress: `${what2} stopped: ${caught instanceof Error ? caught.message : String(caught)}` });
+
+  // src/catalogue/work-task.ts
   init_integration();
   init_job();
   init_key();
@@ -17389,8 +17101,6 @@ Answer with the JSON object only.` }
   };
 
   // src/catalogue/performers-task.ts
-  init_chooser();
-  init_task();
   init_performers();
   var performersTask = {
     id: "performers",
@@ -17402,10 +17112,6 @@ Answer with the JSON object only.` }
     step: (host, now) => performersStep(host, now).catch(stopped("Importing Performers")),
     runNow: runPerformersNow
   };
-
-  // src/local/work-task.ts
-  init_chooser();
-  init_task();
 
   // src/local/parts.ts
   init_sources2();
@@ -17708,7 +17414,7 @@ Answer with the JSON object only.` }
   var PREFIX5 = "versions/";
   var CHOICES_PER_KEY = 100;
   var hexOf = (sceneId) => (fnv1a(sceneId) & 15).toString(16);
-  var keyOf3 = (viewer, sceneId) => `${PREFIX5}${viewer}/${hexOf(sceneId)}`;
+  var keyOf2 = (viewer, sceneId) => `${PREFIX5}${viewer}/${hexOf(sceneId)}`;
   async function dropChoice(kv, key, bucket, sceneId) {
     delete bucket[sceneId];
     if (Object.keys(bucket).length > 0) await kv.put(key, JSON.stringify(bucket));
@@ -17729,7 +17435,7 @@ Answer with the JSON object only.` }
   }
   async function rememberVersion(kv, viewer, sceneId, source, now = Date.now()) {
     try {
-      const key = keyOf3(viewer, sceneId);
+      const key = keyOf2(viewer, sceneId);
       const bucket = await read3(kv, key);
       bucket[sceneId] = { source, at: now };
       const kept2 = Object.entries(bucket).sort((a, b) => b[1].at - a[1].at).slice(0, CHOICES_PER_KEY);
@@ -17739,19 +17445,19 @@ Answer with the JSON object only.` }
   }
   async function moveVersion(kv, viewer, from, to) {
     try {
-      const fromKey = keyOf3(viewer, from);
+      const fromKey = keyOf2(viewer, from);
       const fromBucket = await read3(kv, fromKey);
       const choice = fromBucket[from];
       if (!choice) return;
       await dropChoice(kv, fromKey, fromBucket, from);
-      const toBucket = await read3(kv, keyOf3(viewer, to));
+      const toBucket = await read3(kv, keyOf2(viewer, to));
       if (!toBucket[to]) await rememberVersion(kv, viewer, to, choice.source, choice.at);
     } catch {
     }
   }
   async function forgetDeletedSceneVersion(kv, viewer, sceneId) {
     try {
-      const key = keyOf3(viewer, sceneId);
+      const key = keyOf2(viewer, sceneId);
       const bucket = await read3(kv, key);
       if (!bucket[sceneId]) return;
       await dropChoice(kv, key, bucket, sceneId);
@@ -17768,7 +17474,7 @@ Answer with the JSON object only.` }
   }
   async function chosenVersion(host, viewer, sceneId) {
     if (!viewer) return void 0;
-    const source = (await read3(host.kv, keyOf3(viewer, sceneId)))[sceneId]?.source;
+    const source = (await read3(host.kv, keyOf2(viewer, sceneId)))[sceneId]?.source;
     if (!source) return void 0;
     if (isLocalSourceId(source)) return (await localFileSources(host, sceneId)).some((s) => s.id === source) ? source : void 0;
     const token = tokenOfSource(source);
@@ -17947,8 +17653,6 @@ Answer with the JSON object only.` }
   init_store2();
   init_viewer_state();
   init_storage();
-  init_chooser();
-  init_task();
   init_client2();
   init_gap_fill();
   init_fold_name();
@@ -18848,7 +18552,7 @@ Answer with the JSON object only.` }
   function partsOf(path) {
     const parts = [];
     const dates = [];
-    const name = nameOf2(path);
+    const name = nameOf(path);
     const date = dateIn(name);
     if (date) {
       dates.push(date.date);
@@ -19739,10 +19443,6 @@ Answer with the JSON object only.` }
     runNow: askForScan
   };
 
-  // src/playback/queue-tasks.ts
-  init_chooser();
-  init_task();
-
   // src/playback/pack-favourites.ts
   init_actions();
   init_job_reply();
@@ -20517,7 +20217,7 @@ Answer with the JSON object only.` }
     const { id } = favouriteKey(k);
     return sourceOfId(id) === "stashdb" || sources.forId(id) !== null;
   });
-  async function nameOf3(host, stashdb, kind, id) {
+  async function nameOf2(host, stashdb, kind, id) {
     if (sourceOfId(id) === "theporndb") {
       const kept2 = (await thePornDBNames(host, kind, [id]).catch(() => /* @__PURE__ */ new Map())).get(id);
       if (kept2) return kept2;
@@ -20640,7 +20340,7 @@ Answer with the JSON object only.` }
     if (!next) return end(summary(s, "Favourites' Packs: every favourite is up to date."));
     if (limits.grabsPerDay > 0 && s.grabs >= limits.grabsPerDay) return end(summary(s, `Favourites' Packs: today's ${limits.grabsPerDay} NZB listings are used; the rest wait for tomorrow.`));
     const { kind, id } = favouriteKey(next);
-    const name = await nameOf3(job, stashdb, kind, id);
+    const name = await nameOf2(job, stashdb, kind, id);
     if (!name) {
       s.done[next] = now;
       await write2(job, trim2(s, keys));
@@ -20825,8 +20525,6 @@ Answer with the JSON object only.` }
   };
 
   // src/playback/work-tasks.ts
-  init_chooser();
-  init_task();
   init_feed();
 
   // src/playback/recheck.ts
@@ -21046,16 +20744,226 @@ Answer with the JSON object only.` }
     runNow: runRecheckNow
   };
 
-  // src/work/tasks.ts
-  init_history();
+  // src/theporndb/history.ts
+  init_key();
+  init_scene_id();
+  init_numbers();
+  init_setup();
+  init_client2();
+  init_key2();
+  init_key_removed();
+  init_refusals();
+  init_studio_pairs();
+  init_keep();
+  init_names();
+  init_jav_movies();
+  init_source2();
+  var HISTORY_PREFIX = "theporndb/history/";
+  var RETIRED_REASONS = ["automatic"];
+  var RETIRED_KEYS = ["theporndb/automatic/counts", "theporndb/automatic/imported"];
+  var walkedOf = (w) => w.walked ?? (w.doneAt !== void 0 ? ["scenes"] : []);
+  function listUnderWay(w, kept2) {
+    const walked = walkedOf(w);
+    const current2 = w.list ?? "scenes";
+    if (kept2.includes(current2) && !walked.includes(current2)) return current2;
+    return kept2.find((l) => !walked.includes(l)) ?? null;
+  }
+  var ofStashDB = (of) => of.kind === "studio" && sourceOfId(of.id) === "stashdb";
+  var keyOf3 = (of) => `${HISTORY_PREFIX}${of.kind}/${ofStashDB(of) ? `stashdb-${of.id.toLowerCase()}` : thePornDBUuidOf(of.id)}`;
+  var twinReason = (stashId) => `stashdb:${stashId.toLowerCase()}`;
+  async function readWalk(host, key) {
+    try {
+      const raw = await host.kv.get(key);
+      const parsed = raw ? JSON.parse(raw) : null;
+      if (!(parsed?.v === 1 && parsed.of && Array.isArray(parsed.for))) return null;
+      return { ...parsed, for: parsed.for.filter((r) => !RETIRED_REASONS.includes(r)) };
+    } catch {
+      return null;
+    }
+  }
+  async function walksWantedFor(host, kind, reason) {
+    const out = [];
+    for (const key of await host.kv.list(`${HISTORY_PREFIX}${kind}/`)) {
+      const walk2 = await readWalk(host, key);
+      if (walk2?.for.includes(reason)) out.push(walk2.of);
+    }
+    return out;
+  }
+  async function wantHistory(host, of, reason, now = Date.now()) {
+    if (!of.id.toLowerCase().startsWith(THEPORNDB_PREFIX) && !ofStashDB(of)) return;
+    if (!await readThePornDBKey(host)) return;
+    const key = keyOf3(of);
+    const known2 = await readWalk(host, key);
+    if (known2?.for.includes(reason)) return;
+    const walk2 = known2 ? { ...known2, for: [...known2.for, reason] } : { v: 1, of: { kind: of.kind, id: of.id.toLowerCase() }, for: [reason], since: now, page: 1, kept: 0 };
+    await host.kv.put(key, JSON.stringify(walk2));
+    if (of.kind === "studio" && !ofStashDB(of)) await noteSetup(host, "studioImported", now);
+  }
+  async function unwantHistory(host, of, reason) {
+    const key = keyOf3(of);
+    const known2 = await readWalk(host, key);
+    if (!known2?.for.includes(reason)) return;
+    const rest = known2.for.filter((r) => r !== reason);
+    if (rest.length === 0) {
+      await host.kv.delete(key);
+      if (known2.twin) await unwantHistory(host, { kind: "studio", id: known2.twin }, twinReason(known2.of.id));
+    } else await host.kv.put(key, JSON.stringify({ ...known2, for: rest }));
+  }
+  async function forgetAutomaticStudios(host) {
+    const left = (await Promise.all(RETIRED_KEYS.map((k) => host.kv.get(k)))).some((v) => v !== null);
+    if (!left) return;
+    for (const key of await host.kv.list(HISTORY_PREFIX)) {
+      const raw = await host.kv.get(key);
+      const walk2 = await readWalk(host, key);
+      if (!raw || !walk2 || !RETIRED_REASONS.some((r) => raw.includes(`"${r}"`))) continue;
+      if (walk2.for.length === 0) await host.kv.delete(key);
+      else await host.kv.put(key, JSON.stringify(walk2));
+    }
+    for (const key of RETIRED_KEYS) await host.kv.delete(key);
+  }
+  async function openWalks(host, kept2, stashdbToo) {
+    let keys;
+    try {
+      keys = await host.kv.list(HISTORY_PREFIX);
+    } catch {
+      return [];
+    }
+    const out = [];
+    for (const key of keys) {
+      const walk2 = await readWalk(host, key);
+      if (!walk2 || walk2.for.length === 0) continue;
+      if (ofStashDB(walk2.of) ? stashdbToo && walk2.doneAt === void 0 : listUnderWay(walk2, kept2) !== null) out.push({ key, walk: walk2 });
+    }
+    return out.sort((a, b) => a.walk.since - b.walk.since);
+  }
+  async function wantedHistories(host) {
+    let keys;
+    try {
+      keys = await host.kv.list(HISTORY_PREFIX);
+    } catch {
+      return [];
+    }
+    const out = [];
+    for (const key of keys) {
+      const walk2 = await readWalk(host, key);
+      if (walk2 && !ofStashDB(walk2.of) && walk2.for.length > 0 && (walk2.doneAt !== void 0 || walk2.page > 1 || walk2.upTo !== void 0 || walkedOf(walk2).length > 0)) out.push(walk2.of);
+    }
+    return out;
+  }
+  var count = (k, one2) => `${n(k)} ${one2}${k === 1 ? "" : "s"}`;
+  async function nameOf3(host, of) {
+    const name = (await thePornDBNames(host, of.kind, [of.id])).get(of.id);
+    const kind = of.kind === "studio" ? "Studio" : "Performer";
+    return name ? `${name}'s` : `a ${kind}'s`;
+  }
+  async function twinStep(host, token, stashKey, head, left, now) {
+    let name = "a StashDB Studio";
+    let twin;
+    try {
+      const studio = await stashdbFor(host, stashKey).studio(head.walk.of.id);
+      if (studio) name = studio.name;
+      twin = studio ? await thePornDBStudioOf(thePornDBFor(host, token), studio) : null;
+    } catch (caught) {
+      const later = refused(caught, `Finding ${name} on ThePornDB`);
+      if (later) return later;
+      throw caught;
+    }
+    const still = await readWalk(host, head.key);
+    if (still) {
+      await host.kv.put(head.key, JSON.stringify({ ...still, twin, doneAt: now }));
+      if (twin) await wantHistory(host, { kind: "studio", id: twin }, twinReason(head.walk.of.id), now);
+    }
+    const said = twin ? `Found ${name} on ThePornDB; its Scenes StashDB lacks are walked next` : `${name} is not on ThePornDB`;
+    const more = left - 1 + (still && twin ? 1 : 0);
+    return more <= 0 ? { done: true, progress: `${said}.` } : { done: false, progress: `${said}.`, continueInMs: REQUEST_GAP_MS };
+  }
+  async function historyStep(host, now) {
+    const token = await readThePornDBKey(host);
+    const stashKey = await readApiKey(host);
+    const kept2 = await listsKept(host);
+    const walks = await openWalks(host, kept2, stashKey !== null);
+    const head = walks[0];
+    if (!token || !head) return { done: true, progress: "No ThePornDB history to walk." };
+    if (await stashDbKeyRemoved(host)) return { done: true, progress: `Walking histories on ThePornDB waits: ${KEY_REMOVED_TEXT}.` };
+    if (ofStashDB(head.walk.of)) return twinStep(host, token, stashKey, head, walks.length, now);
+    const list = listUnderWay(head.walk, kept2);
+    const walk2 = list === (head.walk.list ?? "scenes") ? head.walk : { ...head.walk, list, page: 1 };
+    if (walk2 !== head.walk) {
+      delete walk2.upTo;
+      delete walk2.oldest;
+    }
+    const lists = thePornDBListsFor(host, thePornDBFor(host, token));
+    const whose = await nameOf3(host, walk2.of);
+    let page;
+    try {
+      const n2 = await lists.numberOf(walk2.of.kind === "studio" ? "sites" : "performers", walk2.of.id);
+      const filter = n2 === null ? null : walk2.of.kind === "studio" ? TPDB_QUERY.site(n2) : TPDB_QUERY.performer(n2);
+      page = filter === null ? { count: 0, scenes: [] } : await lists.scenes({ ...filter, ...TPDB_QUERY.newestReleased, ...walk2.upTo ? TPDB_QUERY.releasedUpTo(walk2.upTo.date, walk2.upTo.operation) : {} }, walk2.page, PER_PAGE, list);
+    } catch (caught) {
+      const later = refused(caught, `Walking ${whose} history on ThePornDB`);
+      if (later) return later;
+      throw caught;
+    }
+    let written;
+    try {
+      written = (await keepThePornDBScenes(host, page.scenes, now)).written.length;
+    } catch (caught) {
+      const later = refused(caught, `Walking ${whose} history on ThePornDB`);
+      if (later) return later;
+      throw caught;
+    }
+    const still = await readWalk(host, head.key);
+    if (!still) return { done: walks.length <= 1, progress: `Stopped walking ${whose} history on ThePornDB.`, continueInMs: REQUEST_GAP_MS };
+    const days = page.scenes.map((s) => s.release_date).filter((d) => typeof d === "string");
+    const oldest = [walk2.oldest, ...days].filter((d) => d !== void 0).sort()[0];
+    const next = { ...still, list, walked: walkedOf(still), kept: still.kept + written, page: walk2.page + 1 };
+    delete next.doneAt;
+    delete next.upTo;
+    delete next.oldest;
+    if (walk2.upTo) next.upTo = walk2.upTo;
+    if (oldest) next.oldest = oldest;
+    const passEnded = page.scenes.length < PER_PAGE || walk2.page * PER_PAGE >= page.count;
+    if (passEnded) {
+      if (page.count >= RESULT_CAP && oldest) {
+        const stuck = walk2.upTo?.date === oldest;
+        next.upTo = { date: oldest, operation: stuck ? "<" : "<=" };
+        next.page = 1;
+        delete next.oldest;
+      } else {
+        next.walked = [...next.walked, list];
+        next.page = 1;
+        delete next.upTo;
+        delete next.oldest;
+        const after2 = listUnderWay(next, kept2);
+        if (after2 === null) next.doneAt = now;
+        else next.list = after2;
+      }
+    }
+    await host.kv.put(head.key, JSON.stringify(next));
+    const left = walks.length - (next.doneAt === void 0 ? 0 : 1);
+    const said = `Kept ${count(next.kept, "Scene")} of ${whose} history from ThePornDB`;
+    if (left === 0) return { done: true, progress: `${said}; done.` };
+    return { done: false, progress: `${said}; ${n(left)} ${left === 1 ? "history" : "histories"} to walk.`, continueInMs: REQUEST_GAP_MS };
+  }
+  async function historyWanted(host) {
+    if (!await readThePornDBKey(host) || await stashDbKeyRemoved(host)) return false;
+    return (await openWalks(host, await listsKept(host), await readApiKey(host) !== null)).length > 0;
+  }
+  var thePornDBHistoryTask = {
+    id: "theporndb-history",
+    name: "Whole histories from ThePornDB",
+    sources: ["theporndb"],
+    periodMs: QUEUE_PERIOD_MS,
+    wanted: async (host) => await historyWanted(host) ? QUEUE : null,
+    step: (host, now) => historyStep(host, now).catch(stopped("Walking histories on ThePornDB")),
+    runNow: historyWanted
+  };
 
   // src/theporndb/on-demand.ts
   init_scene_id();
   init_criteria();
   init_numbers();
   init_sha256();
-  init_chooser();
-  init_task();
   init_client2();
   init_key2();
   init_client2();
@@ -21210,10 +21118,7 @@ Answer with the JSON object only.` }
   init_kind();
   init_scene_id();
   init_numbers();
-  init_chooser();
-  init_task();
   init_client2();
-  init_history();
   init_gap_fill();
   init_refusals();
 
@@ -21230,7 +21135,6 @@ Answer with the JSON object only.` }
   init_scene_id();
   init_viewer_state();
   init_key();
-  init_history();
   init_performer_pair_store();
   var FAVOURITE = "favourite";
   async function favouriteHistoryChanged(host, kind, id, now = Date.now()) {
@@ -21280,9 +21184,6 @@ Answer with the JSON object only.` }
     for (const walk2 of want) await wantHistory(host, walk2, FAVOURITE, now);
     for (const walk2 of (await favouriteWalks(host)).stop) await unwantHistory(host, walk2, FAVOURITE);
   }
-
-  // src/theporndb/catalogue-counts.ts
-  init_history();
 
   // src/theporndb/widening.ts
   init_scene_id();
@@ -21358,10 +21259,7 @@ Answer with the JSON object only.` }
   // src/theporndb/widening.ts
   init_numbers();
   init_storage();
-  init_chooser();
-  init_task();
   init_client2();
-  init_history();
   init_key_removed();
   init_refusals();
   init_keep();
@@ -21623,12 +21521,12 @@ Answer with the JSON object only.` }
     const counts2 = await read6(host);
     return { ...counts2?.inEther !== void 0 ? { inEther: counts2.inEther } : {}, ...counts2?.available !== void 0 ? { available: counts2.available } : {} };
   }
-  async function thePornDBCatalogueRows(host, automatic, now) {
+  async function thePornDBCatalogueRows(host, now) {
     const [counts2, pace] = await Promise.all([read6(host).catch(() => null), readJSON(host.kv, PACE_KEY, (v) => typeof v === "object").catch(() => null)]);
     const rows2 = [];
     const favourite = counts2?.favourite ?? 0;
     const always = counts2?.always ?? 0;
-    if (automatic + favourite + always > 0) rows2.push(row("theporndb-studios", "ThePornDB Studios imported", `${n(automatic)} automatic, ${n(favourite)} Favourite, ${n(always)} always`));
+    if (favourite + always > 0) rows2.push(row("theporndb-studios", "ThePornDB Studios imported", `${n(favourite)} Favourite, ${n(always)} always`));
     if (counts2?.scenes !== void 0) rows2.push(row("theporndb-scenes", "ThePornDB Scenes", `${n(counts2.scenes)} (counted ${relative(counts2.countedAt, now)})`));
     if (pace?.until && pace.until > now) rows2.push(row("theporndb-cooldown", "ThePornDB cooldown", `ThePornDB asked the add-on to wait: its requests resume ${relative(pace.until, now)}`, "warning"));
     return rows2;
@@ -21761,6 +21659,7 @@ Answer with the JSON object only.` }
     const after2 = at === -1 ? "performers" : streams[at + 1];
     if (run.stream !== "performers" && after2) return { ...run, stream: after2, page: 1, more: true, pending: [] };
     await upkeepFavouriteWalks(host, now);
+    await forgetAutomaticStudios(host);
     if (pairsDue2 && await stashDbBeside(host)) return { ...run, stream: "pairs", more: false, pending: [], pairs: { bucket: 0, ids: [] }, pairsChecked: true };
     return wantedNext(host, run);
   }
@@ -21869,10 +21768,6 @@ Answer with the JSON object only.` }
     if (state.lastFinished === void 0) return row("theporndb", "ThePornDB", "The first sync runs within the hour; it syncs every hour", "muted");
     return row("theporndb", "ThePornDB", `Synced ${relative(state.lastFinished, now)}; it syncs every hour`);
   }
-
-  // src/words/work-task.ts
-  init_chooser();
-  init_task();
 
   // src/words/learn.ts
   init_actions();
@@ -24224,7 +24119,6 @@ ${phrase}`);
   // src/status/page.ts
   init_setup();
   init_key2();
-  init_automatic();
   var STATUS_PAGE = "/ether/view/status";
   var SYNC_ACTION = "catalogue";
   var steps = () => ({
@@ -24262,7 +24156,7 @@ ${phrase}`);
       body: [
         ...show.finished ? [{ kind: "text", content: { $: "summary" } }] : [checklist],
         ...show.attention ? [attention] : [],
-        ...show.finished || show.buildStarted || show.thePornDB || show.automatic || show.newScenes ? [catalogue] : [],
+        ...show.finished || show.buildStarted || show.thePornDB || show.newScenes ? [catalogue] : [],
         ...show.finished ? [playing] : [],
         ...show.finished || show.workStarted ? [work] : []
       ]
@@ -24281,14 +24175,6 @@ ${phrase}`);
     if (state.run !== null && keySaved && on) next += ". The run in progress continues first";
     return [last, row("next", named3 ? "Next StashDB sync" : "Next sync", next, keySaved && on ? "default" : "warning")];
   }
-  var AUTOMATIC_NAMED = 10;
-  function automaticRow(studios) {
-    if (studios.length === 0) return [];
-    const newest2 = [...studios].sort((a, b) => b.at - a.at);
-    const names3 = newest2.slice(0, AUTOMATIC_NAMED).map((s) => s.name);
-    const more = studios.length - names3.length;
-    return [row("automatic", "Studios imported automatically", `${n(studios.length)}: ${names3.join(", ")}${more > 0 ? ` and ${n(more)} more` : ""}`)];
-  }
   function buildingNow(state) {
     const run = state.run;
     if (!run) return null;
@@ -24302,7 +24188,7 @@ ${phrase}`);
   }
   async function statusPage(host, now = Date.now()) {
     const kv = host.kv;
-    const [state, keySaved, thePornDBKeySaved, thePornDBSync, thePornDBFailure, on, queue, prewarm, perDay, usage, scan, counts2, record, work, thePornDB, automatic] = await Promise.all([
+    const [state, keySaved, thePornDBKeySaved, thePornDBSync, thePornDBFailure, on, queue, prewarm, perDay, usage, scan, counts2, record, work, thePornDB] = await Promise.all([
       readState(host).catch(() => null),
       readApiKey(host).then((k) => k !== null),
       readThePornDBKey(host).then((k) => k !== null),
@@ -24317,10 +24203,9 @@ ${phrase}`);
       readCounts(host, ["availability"]).catch(() => null),
       readSetup(kv),
       readWorkFacts(host),
-      thePornDBSyncRow(host, now).catch(() => null),
-      readAutomaticStudios(host)
+      thePornDBSyncRow(host, now).catch(() => null)
     ]);
-    const [thePornDBRows, newScenes] = thePornDBKeySaved ? await Promise.all([thePornDBCatalogueRows(host, automatic.length, now).catch(() => []), windowProgress(host, now).catch(() => null)]) : [[], null];
+    const [thePornDBRows, newScenes] = thePornDBKeySaved ? await Promise.all([thePornDBCatalogueRows(host, now).catch(() => []), windowProgress(host, now).catch(() => null)]) : [[], null];
     const alone = !counts2 && thePornDBKeySaved ? await thePornDBOnlyCounts(host).catch(() => ({})) : {};
     const catalogueState = state ?? { version: 1, scenesSince: null, editsSince: null, run: null, lastError: null, lastFinished: null };
     const setupFacts = { keySaved, thePornDBKeySaved, record, building: buildingNow(catalogueState), newScenes };
@@ -24337,8 +24222,7 @@ ${phrase}`);
       // ThePornDB's sync, once the Catalogue holds its Scenes: synced, or why not (`theporndb/sync.ts`).
       ...thePornDB ? [thePornDB] : [],
       ...thePornDBRows,
-      ...newScenes ? [row("new-scenes", "Days of new ThePornDB Scenes", newScenes)] : [],
-      ...automaticRow(automatic)
+      ...newScenes ? [row("new-scenes", "Days of new ThePornDB Scenes", newScenes)] : []
     ];
     const today = prewarm.today?.day === utcDay(now) ? prewarm.today.started : 0;
     const limit = perDay <= 0 ? "None" : today >= perDay ? `${n(perDay)} a day, reached: more Scenes are prepared ahead tomorrow` : `${n(perDay)} a day`;
@@ -24359,7 +24243,6 @@ ${phrase}`);
       buildFinished: record.buildFinished !== void 0,
       workStarted: Object.keys(work.tasks).length > 0,
       thePornDB: thePornDB !== null,
-      automatic: automatic.length > 0,
       newScenes: newScenes !== null
     });
     return { spec, data: { setup, summary: summary3, attention, catalogue, playing, work: workRows(work, now, { stashdb: keySaved, theporndb: thePornDBKeySaved }) } };
@@ -25190,7 +25073,7 @@ ${phrase}`);
     const detail = ok ? `${said.join(" ")} Continue to the next step.` : said.join(" ");
     return Object.keys(fields).length ? { ok, detail, fields } : { ok, detail };
   }
-  var AFTER_NEW_SCENES = "The first Scenes are browsable within a minute, and each new day is added as it ends. Beside them, a Studio's whole history is imported once your sources have found Releases of 3 of its Scenes within 30 days, when a Viewer makes it a Favourite, or when you add it to ThePornDB Studios to always import (What to import). Carry on with the next steps.";
+  var AFTER_NEW_SCENES = "The first Scenes are browsable within a minute, and each new day is added as it ends. Beside them, a Studio's whole history is imported when a Viewer makes it a Favourite, or when you add it to ThePornDB Studios to always import (What to import). Carry on with the next steps.";
   async function setupBuildAction(host, now = Date.now()) {
     if (await thePornDBOnlyInstall(host)) {
       const answer5 = await newScenesAction(host, now);
@@ -25450,7 +25333,6 @@ ${phrase}`);
   }
 
   // src/work/run-now.ts
-  init_chooser();
   var CLAIM_WAIT_MS = 5e3;
   async function queuePresses(host, rn, background, tasks) {
     for (const task of tasks) {

@@ -112,7 +112,7 @@ export async function sourceTest(host: Host): Promise<SetupReply> {
 }
 
 const AFTER_NEW_SCENES =
-  "The first Scenes are browsable within a minute, and each new day is added as it ends. Beside them, a Studio's whole history is imported once your sources have found Releases of 3 of its Scenes within 30 days, when a Viewer makes it a Favourite, or when you add it to ThePornDB Studios to always import (What to import). Carry on with the next steps.";
+  "The first Scenes are browsable within a minute, and each new day is added as it ends. Beside them, a Studio's whole history is imported when a Viewer makes it a Favourite, or when you add it to ThePornDB Studios to always import (What to import). Carry on with the next steps.";
 
 /** **Build the Catalogue**, as the Status page's button, in the words the wizard shows. */
 export async function setupBuildAction(host: Host, now = Date.now()): Promise<SetupActionReply> {

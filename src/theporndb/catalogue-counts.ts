@@ -5,7 +5,7 @@
 // pace's (`PACE_KEY`), only while a ThePornDB token is saved.
 //
 // - **Studios:** the walks wanted for a Favourite and for Studios to always import (one storage
-//   list each); the automatic ones the page reads as it did (`automatic.ts`).
+//   list each).
 // - **Scenes held:** ThePornDB's items read back from Ether (`kinds.items`, keyset by id from
 //   `tpdb-`), less those Merged into StashDB's (hidden, `localFile` "no"). At most `PAGES_A_RUN`
 //   pages a run, going on from where the last stopped, and again a day after a count finishes:
@@ -129,12 +129,12 @@ export async function thePornDBOnlyCounts(host: Host): Promise<ThePornDBOnlyCoun
  * The Status page's ThePornDB rows: the Studios imported by reason, the Scenes held, and the
  * cooldown while one runs. Two storage reads.
  */
-export async function thePornDBCatalogueRows(host: Host, automatic: number, now: number): Promise<Row[]> {
+export async function thePornDBCatalogueRows(host: Host, now: number): Promise<Row[]> {
   const [counts, pace] = await Promise.all([read(host).catch(() => null), readJSON<{ until?: number }>(host.kv, PACE_KEY, (v) => typeof v === "object").catch(() => null)]);
   const rows: Row[] = [];
   const favourite = counts?.favourite ?? 0;
   const always = counts?.always ?? 0;
-  if (automatic + favourite + always > 0) rows.push(row("theporndb-studios", "ThePornDB Studios imported", `${n(automatic)} automatic, ${n(favourite)} Favourite, ${n(always)} always`));
+  if (favourite + always > 0) rows.push(row("theporndb-studios", "ThePornDB Studios imported", `${n(favourite)} Favourite, ${n(always)} always`));
   if (counts?.scenes !== undefined) rows.push(row("theporndb-scenes", "ThePornDB Scenes", `${n(counts.scenes)} (counted ${relative(counts.countedAt!, now)})`));
   if (pace?.until && pace.until > now) rows.push(row("theporndb-cooldown", "ThePornDB cooldown", `ThePornDB asked the add-on to wait: its requests resume ${relative(pace.until, now)}`, "warning"));
   return rows;

@@ -1,6 +1,6 @@
 // Both keys (ADR-0008, spec "Both keys"; grilling notes 4): StashDB is the record, and ThePornDB
 // fills only what StashDB lacks. Every keep of ThePornDB Scenes (`keep.ts`: a Favourite's or an
-// automatic Studio's walk, the recent-release feed, a Viewer's search or opened page, the sync)
+// always imported Studio's walk, the recent-release feed, a Viewer's search or opened page, the sync)
 // asks here which of them StashDB holds, and leaves those out, so no Scene shows twice.
 //
 // - **The same Studio across sources** is `studio-pairs.ts`'s rule, asked once a week a Studio.
@@ -25,7 +25,7 @@ import { plain, sameTitle } from "../matching/fold-name.ts";
 import type { StashScene } from "../stashdb/client.ts";
 import { readApiKey, stashdbFor } from "../stashdb/key.ts";
 import { stashdbSource } from "../stashdb/source.ts";
-import { freshStashDbStudios, siteOf, stashDbStudiosOf } from "./studio-pairs.ts";
+import { freshStashDbStudios, stashDbStudiosOf } from "./studio-pairs.ts";
 
 /** StashDB Scenes read a request when looking for the ones some ThePornDB Scenes Match. */
 const STASHDB_PAGE = 25;
@@ -56,14 +56,9 @@ export interface StashDbHolds {
   matches: Map<string, StashScene[]>;
   /** The ThePornDB Studios (of these Scenes) StashDB holds too, by id, to StashDB's ids. */
   studios: Map<string, string[]>;
-  /**
-   * The ThePornDB Studios (of these Scenes) never imported automatically: those StashDB holds,
-   * and, with a StashDB key, those with no address, which nothing confirms StashDB does not hold.
-   */
-  notAutomatic: Set<string>;
 }
 
-const heldNone = (): StashDbHolds => ({ scenes: new Set(), matches: new Map(), studios: new Map(), notAutomatic: new Set() });
+const heldNone = (): StashDbHolds => ({ scenes: new Set(), matches: new Map(), studios: new Map() });
 
 /** StashDB's Catalogue source when the install has a StashDB key too; null otherwise. */
 export async function stashDbBeside(host: Host): Promise<CatalogueSource | null> {
@@ -98,7 +93,6 @@ export async function stashDbHolds(host: Host, scenes: StashScene[], now: number
   const unpaired = new Set<string>();
   for (const s of scenes) {
     if (!s.studio || sourceOfId(s.studio.id) !== "theporndb" || unpaired.has(s.studio.id)) continue;
-    if (!siteOf(s.studio.url)) out.notAutomatic.add(s.studio.id);
     if (!out.studios.has(s.studio.id)) {
       const paired = asked.freshPairingsOnly ? ((await freshStashDbStudios(host, s.studio.id, now)) ?? []) : await stashDbStudiosOf(host, source, s.studio, now);
       if (paired.length === 0) {
@@ -106,7 +100,6 @@ export async function stashDbHolds(host: Host, scenes: StashScene[], now: number
         continue;
       }
       out.studios.set(s.studio.id, paired);
-      out.notAutomatic.add(s.studio.id);
     }
     // Asked of each StashDB Studio it pairs with: any that holds it is enough.
     if (s.release_date) for (const id of out.studios.get(s.studio.id)!) byStudio.set(id, [...(byStudio.get(id) ?? []), s]);

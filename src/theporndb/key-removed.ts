@@ -5,7 +5,7 @@
 //
 // - **ThePornDB keeps nothing new but what Viewers look up** (`on-demand.ts`): the walks
 //   (`history.ts`), the window of new releases (`widening.ts`), the feed's look-ups on ThePornDB
-//   (`playback/feed.ts`), automatic Studios (`automatic.ts`) and the sync's reads of wanted
+//   (`playback/feed.ts`) and the sync's reads of wanted
 //   histories (`sync.ts`) wait. The sync still keeps the held ThePornDB Scenes current.
 // - **What a Viewer looks up** is kept only when its Studio was found, while the key was there, to
 //   be one StashDB does not hold (`mayBeStashDbs`: a remembered pairing with no StashDB Studio,
