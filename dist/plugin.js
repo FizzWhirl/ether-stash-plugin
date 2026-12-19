@@ -21686,6 +21686,7 @@ Answer with the JSON object only.` }
 
   // src/scope/seen.ts
   init_scene_id();
+  init_scope();
   init_storage();
   var DAY_MS6 = 864e5;
   var SEEN_A_KEY = 1e3;
@@ -21694,10 +21695,18 @@ Answer with the JSON object only.` }
     return id.toLowerCase().replace(THEPORNDB_PREFIX, "").replace(/[^0-9a-f]/g, "");
   }
   var seenKey = (id) => `scope/seen/${hexOf2(id).slice(0, 2).padEnd(2, "0")}`;
+  async function stashDbWhole(host) {
+    try {
+      return scopeIn(await host.settings?.get() ?? {})?.kind === "whole";
+    } catch {
+      return false;
+    }
+  }
   async function noteLookedUp(host, ids, now = Date.now()) {
     const day = dayOf(now);
     const byKey = /* @__PURE__ */ new Map();
-    for (const id of ids) if (!id.startsWith(LOCAL_SCENE_PREFIX)) byKey.set(seenKey(id), [...byKey.get(seenKey(id)) ?? [], id]);
+    const stashDbToo = ids.some((id) => sourceOfId(id) === "stashdb") && !await stashDbWhole(host);
+    for (const id of ids) if (sourceOfId(id) === "theporndb" || stashDbToo && sourceOfId(id) === "stashdb") byKey.set(seenKey(id), [...byKey.get(seenKey(id)) ?? [], id]);
     for (const [key, group] of byKey) {
       try {
         const seen = await readJSON(host.kv, key, (v) => typeof v === "object" && !Array.isArray(v)) ?? {};
