@@ -1,6 +1,6 @@
 // Both keys, a StashDB Studio's or Performer's Scene list (the Owner's decision of 2026-12-19,
 // "Cheaper"): its ThePornDB twin's Scenes are fetched within the Viewer's request as a ThePornDB
-// Studio's or Performer's list is (`on-demand.ts`, `answerInRequest`), but only where ThePornDB
+// Studio's or Performer's list is (`lookups/lookups.ts`, `answerInRequest`), but only where ThePornDB
 // clearly has more of them than StashDB, so a big Studio StashDB holds whole costs one request a
 // month and nothing more.
 //
