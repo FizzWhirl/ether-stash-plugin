@@ -92,7 +92,8 @@ describe("the Status page", () => {
     reads.bytes = 0;
     const d = (await statusPage(h, NOW)).data;
     assert.equal(d.summary, "Working: 4,321 Scenes Available, synced 12 minutes ago.");
-    assert.deepEqual(d.catalogue.map((r) => r.label), ["Scenes in Ether", "Last sync", "Next sync"]);
+    assert.deepEqual(d.catalogue.map((r) => r.label), ["Scenes in Ether", "Last sync", "Next sync", "StashDB's Scope"]);
+    assert.equal(value(d.catalogue, "scope"), "The whole of StashDB", "a v1 install that built, with no year");
     assert.equal(value(d.catalogue, "scenes"), "12,345");
     assert.match(value(d.catalogue, "last"), /^12 minutes ago \(\d{4}-\d\d-\d\d \d\d:\d\d (UTC|[+-]\d\d:\d\d)\)$/);
     assert.match(value(d.catalogue, "next"), /^Due in 43 minutes/);

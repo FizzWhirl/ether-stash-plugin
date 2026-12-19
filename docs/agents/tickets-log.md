@@ -960,3 +960,22 @@ Performer, Studio or Tag take StashDB ids only. No kind item field or manifest p
 - **Near Matching:** the feed's Match is unchanged; only what it keeps after a Match, and when.
 - Settings key changed kind: `creatorSites` bool → select (values chosen so saved booleans show).
   Studio ref field added: `underAnother` (not a kind item field). No manifest permission.
+
+## #70 Status page, user guide and the final review (2026-12-20, spec docs/stashdb-scopes)
+
+- **Built:** `src/scope/status.ts` `scopeRows(host, settings, {stashdb, unchosen, inEther}, now)`
+  gives the Status page's "StashDB's Scope" row and the removal rows ("Removing untouched Scenes"
+  while a pass runs, "Scenes looked up and kept", "Removed in the last pass", "Due to leave"), all
+  from one read of `scope/state`. The removal task's pass now tallies `inScope`, `lookedUp` and
+  `dueCount` per page and writes `last.{inScope, lookedUp, due, listed}`; `readScopeState` and
+  `ScopeState` are exported. `due.ts` `dueListed(draft)`.
+- **Docs and the review:** README's "How it works" and requirements, the user guide (What it does,
+  What you need, Which to choose, the three Scopes with trade-offs, Build, Settings in the tab's
+  order, the Status rows, Known limits "What Ether cannot tell the add-on", Other Ether apps), the
+  help of StashDB's Scope (Tag's page, Favourites), Released from (year) (looked up, not out of
+  reach), Keep untouched Scenes for (its source's Scope), ThePornDB Studios to always import (taken
+  off: the Rolling window), set-up's closing line, and the checklist's ThePornDB texts (no Studio
+  from its Releases alone; creator sites only when looked up).
+- **Decisions:** the creator-sites choice is not on the Status page (it shows no ThePornDB
+  setting). No kind item field, manifest permission or setting added. Matching unchanged.
+

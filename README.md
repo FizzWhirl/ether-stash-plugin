@@ -22,12 +22,15 @@ the sources you have set up in Ether, checks it really is that Scene, and Ether 
 
 ## How it works
 
-1. **The Catalogue.** The add-on imports Scenes into Ether from its Catalogue sources and keeps them
-   up to date every hour. From StashDB (invite-only) all of it, or narrowed by gender, year, Tag,
-   Studio, length or age. From ThePornDB (open to anyone) the newest days' Scenes, the Scenes your
-   sources find Releases of, your Favourites and the Studios you choose, and what you look up,
-   narrowed the same way. With both, StashDB is the
-   record and ThePornDB adds only what it lacks.
+1. **The Catalogue.** The add-on imports a Scope of Scenes into Ether from its Catalogue sources
+   and keeps it up to date every hour. From StashDB (invite-only) you choose the Scope: the whole of
+   StashDB (about 1.1M Scenes, hours, PostgreSQL recommended), from a year on, or Recent days only
+   (minutes). From ThePornDB (open to anyone) its Recent days, your Favourites' and the Studios you
+   choose. A search or a Studio's, Performer's or Tag's page looks up the rest from either source as
+   a Viewer opens it; what nobody plays, rates, stars or has a file of leaves again after the days
+   you set. Gender,
+   Tag, Studio, length and age narrow both. With both, StashDB is the record and ThePornDB adds only
+   what it lacks.
 2. **The apps.** StashFlow (Android, iOS, desktop) or Kodi signs in to Ether with a token of its
    own and talks to it as it would to Stash.
 3. **Play.** The add-on searches Ether's indexers for that Scene, keeps only the Releases that
@@ -39,8 +42,8 @@ providers you set up in Ether.
 ## Features
 
 **Browsing**
-- Every StashDB Scene, and the ThePornDB Scenes imported, with their Studios, Performers, Tags and
-  Groups, following each source's changes.
+- Any Scene of StashDB or ThePornDB, imported ahead or looked up when reached, with its Studio,
+  Performers, Tags and Groups, following each source's changes.
 - StashFlow's filters and sorts, and a Scene search that understands Performer and Tag names
   (and their aliases) and ages.
 - Each Viewer has their own Watch history, ratings, Favourites and saved filters. Ether's library
@@ -74,7 +77,7 @@ providers you set up in Ether.
 |---|---|
 | Ether | **v0.4.1** or later. |
 | A Catalogue source | A [StashDB](https://stashdb.org) API key (invite-only; the READ role is enough), a [ThePornDB](https://theporndb.net) API token (open to anyone), or both. |
-| Database | **PostgreSQL recommended.** The full Catalogue is about a million Scenes (some 40 GB). SQLite works but every write waits its turn, so a sync can hold up the rest of Ether. |
+| Database | **PostgreSQL recommended** for the whole of StashDB: about a million Scenes (some 40 GB). SQLite works, but every write waits its turn, so a big sync can hold up the rest of Ether; Recent days only is a few thousand Scenes. |
 | Sources in Ether | An indexer covering adult releases, and a debrid service or a Usenet provider. Without them Scenes browse but nothing plays. |
 | An app | [StashFlow](https://github.com/Alchemist-Aloha/StashFlow) (tested with 1.46.0) or [Kodi's Stash add-on](https://github.com/gitgiggety/plugin.video.stash) (tested with 0.0.10 in Kodi 21). |
 
