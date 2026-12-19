@@ -141,7 +141,7 @@ And what is looked up is kept for good, so a Catalogue that starts small grows w
   A list's `lastPage` is 1,000 (StashDB states no cap). ThePornDB's step does the same for a list a
   request fetched from (its newest 10 pages of 25, newest first), instead of walking it again. #65's
   history walk writes through the same `keepStashDbScenes`. Each Scene a StashDB lookup keeps, in the request or by
-  Background work, is noted in its lookup record (`noteLookedUp`, `keepLookedUp`). Not yet: a Tag's page (#64), StashDB's ask on a Studio or Performer opened (FindStudio, FindPerformer).
+  Background work, is noted in its lookup record (`noteLookedUp`, `keepLookedUp`). A Tag's page: #64 (below, "Tags"). Not yet: StashDB's ask on a Studio or Performer opened (FindStudio, FindPerformer).
 - **When it runs:** StashDB's adapter on every Scope but the whole (from a year on included), with a
   StashDB key; ThePornDB's as today, with a token. On the whole of StashDB nothing is looked up on
   StashDB.
@@ -170,6 +170,27 @@ And what is looked up is kept for good, so a Catalogue that starts small grows w
   first). A ThePornDB Tag's number is stored as a Studio's is (`theporndb/n/`, by a request's kept
   Scenes, else one look-up of `/tags?q=`). A list of several Tags asks nothing (as several Studios
   do today); a Tag's page is the one Tag alone.
+- **As built (#64):** `lookUpFoundScenes` asks a source for a Tag only when the criteria are that one
+  Tag alone (`soleList`, `onlyCriterion` now take `tags`). StashDB's adapter asks `queryScenes` with
+  `tags` (its `owns` is now a UUID only: a Tag StashDB could not name has its name for an id). A
+  ThePornDB Tag (`tpdb-…`) is ThePornDB's own ask, its count the list's; a StashDB Tag is
+  ThePornDB's ask beside StashDB's (`besideList`, with both keys; asked of ThePornDB by
+  `asksTag`, keyed `lookups/ask/theporndb/tag/<StashDB id>`), its `kept` added to StashDB's total
+  as #63's. Which ThePornDB Tags pair with a StashDB Tag: every plain name or alias StashDB's Tag
+  list gives it (`stashDbTagPairs`, `theporndb/tags.ts`). A ThePornDB Tag's number is stored by its
+  plain name (`tags/<plain>` in `theporndb/n/`, from the Tags of Scenes a Viewer's request fetched,
+  `numbersOf`), not by UUID, so both a StashDB Tag's names and a ThePornDB Tag's own name (from
+  `theporndb/names.ts`) find it; with no number for the first name, one `/tags?q=<name>` look-up
+  stores those whose plain name pairs (or whose UUID is the Tag's). The query:
+  `tags[<n>]=<name>` for each, `tag_and=0` for several, `orderBy=recently_released`; the name sent
+  is the one asked by (for a paired Tag, StashDB's). A ThePornDB Tag no kept Scene named asks
+  nothing (no name to look it up by: ThePornDB's API has no `/tags/<uuid>`). Background work reads a
+  Tag's list as a request does (`fetchOnFromRequest`, its newest 250), StashDB's its newest 3 pages.
+  **Not yet measured from Ether** (the ticket's first box, left for the session with ThePornDB's
+  token): that `/scenes?tags[<n>]=<name>` answers the Tag's Scenes newest first with `meta.total`,
+  whether the name sent matters, and that `tag_and=0` is any of them. Tests:
+  `src/testing/lookup-cases.ts` (a Tag for both adapters), `test/both-keys-not-whole.test.ts`,
+  `test/lookups.test.ts`.
 
 ### Scopes
 

@@ -22,6 +22,7 @@ import { fnvBucket } from "../local/store.ts";
 import { readJSON } from "../storage.ts";
 import type { ScenePage, StashImage, StashScene } from "../stashdb/client.ts";
 import { productCode } from "../matching/product-code.ts";
+import { plain } from "../matching/fold-name.ts";
 import { sceneTypeOf, type ThePornDBList } from "./jav-movies.ts";
 import { CHANGES_PER_PAGE, PER_PAGE, RESULT_CAP, type ThePornDB, type TpdbPerformer, type TpdbScene, type TpdbSite } from "./client.ts";
 
@@ -40,6 +41,14 @@ export const TPDB_QUERY = {
   oldestCreated: { orderBy: "former_created" },
   /** Newest release date first: a whole history's walk (`history.ts`). */
   newestReleased: { orderBy: "recently_released" },
+  /**
+   * Scenes of any of these Tags (number, name): `tags[<n>]=<name>`, `tag_and` off for several
+   * (OpenAPI v3.25.19: `tags` a deepObject of numbers to names, `tag_and` whether all of them).
+   */
+  tags: (tags: [number, string][]): Record<string, string | number> => ({
+    ...Object.fromEntries(tags.map(([n, name]) => [`tags[${n}]`, name])),
+    ...(tags.length > 1 ? { tag_and: 0 } : {}),
+  }),
   /** Released on or before a day (`<=`), or before it (`<`): a walk past the 10,000-result cap. */
   releasedUpTo: (date: string, operation: "<=" | "<") => ({ date, date_operation: operation }),
 } as const;
@@ -99,8 +108,9 @@ async function writeNumbers(kv: KvService, key: string, numbers: [string, number
 }
 
 /**
- * The site and Performer numbers a ThePornDB Scene names: its site's, the site's parent's and
- * network's, and each shared Performer's, as `ThePornDBIds` keys.
+ * The site, Performer and Tag numbers a ThePornDB Scene names: its site's, the site's parent's and
+ * network's, each shared Performer's, and each Tag's by its plain name (`tags/<plain>`: a Tag's
+ * page finds ThePornDB's Tags by name, `ThePornDBLists.tagsNamed`), as `ThePornDBIds` keys.
  */
 export function numbersOf(s: TpdbScene): [string, number][] {
   const out: [string, number][] = [];
@@ -111,6 +121,7 @@ export function numbersOf(s: TpdbScene): [string, number][] {
     const shared = p.parent ?? p;
     if (shared.id && Number.isSafeInteger(shared._id)) out.push([`performers/${shared.id.toLowerCase()}`, shared._id]);
   }
+  for (const t of s.tags ?? []) if (plain(t.name) && Number.isSafeInteger(t.id)) out.push([`tags/${plain(t.name)}`, t.id]);
   return out;
 }
 
@@ -129,7 +140,9 @@ const NUMBER_KEYS_A_CALL = 8;
 export async function rememberThePornDBNumbers(host: Host, numbers: [string, number][]): Promise<void> {
   const stored = storedNumbers(host);
   const byKey = new Map<string, [string, number][]>();
-  for (const [k, n] of numbers) {
+  // Sites and Performers first: a page names many Tags, and the keys a call writes are few.
+  const tagsLast = [...numbers.filter(([k]) => !k.startsWith("tags/")), ...numbers.filter(([k]) => k.startsWith("tags/"))];
+  for (const [k, n] of tagsLast) {
     if (stored.has(k)) continue;
     const key = `${IDS_PREFIX}${fnvBucket(k)}`;
     if (!byKey.has(key) && byKey.size >= NUMBER_KEYS_A_CALL) continue;
@@ -307,6 +320,13 @@ export async function thePornDBSceneIn(tpdb: ThePornDB, list: ThePornDBList, uui
 export interface ThePornDBLists {
   /** A site's or shared Performer's number, looked up by its UUID once; null when ThePornDB has none. */
   numberOf(kind: "sites" | "performers", id: string): Promise<number | null>;
+  /**
+   * ThePornDB's Tags known by these plain names (`plain`), each its number and a name to ask it
+   * by: the numbers stored from Scenes a Viewer's request fetched (`numbersOf`), else, when the
+   * first name has none, one look-up of `/tags?q=<name>` (stored then), a Tag of `uuid` counted
+   * whatever its name. None when ThePornDB has no such Tag.
+   */
+  tagsNamed(name: string, plains: string[], uuid?: string): Promise<[number, string][]>;
   /** One page of `/scenes` (or `/jav`, `/movies`), at most 25 a page, with ThePornDB's count of the whole list (within its 10,000 cap). */
   scenes(query: Record<string, string | number>, pageNo: number, perPage: number, list?: ThePornDBList): Promise<ThePornDBPage>;
 }
@@ -322,6 +342,23 @@ export function thePornDBLists(tpdb: ThePornDB, ids: ThePornDBIds): ThePornDBLis
       if (!Number.isFinite(n)) return null;
       await ids.put(key, n);
       return n;
+    },
+    async tagsNamed(name, plains, uuid) {
+      const out = new Map<number, string>();
+      for (const p of plains) {
+        const n = await ids.get(`tags/${p}`);
+        if (n !== undefined) out.set(n, name);
+      }
+      if (plains[0] !== undefined && (await ids.get(`tags/${plains[0]}`)) !== undefined) return [...out];
+      const found = await tpdb.get<{ data?: { id?: unknown; uuid?: unknown; name?: unknown }[] }>("/tags", { q: name });
+      for (const t of Array.isArray(found?.data) ? found.data : []) {
+        const n = Number(t.id);
+        const tagName = typeof t.name === "string" ? t.name : "";
+        if (!Number.isSafeInteger(n) || !plain(tagName) || !(plains.includes(plain(tagName)) || (uuid !== undefined && String(t.uuid).toLowerCase() === uuid))) continue;
+        await ids.put(`tags/${plain(tagName)}`, n);
+        out.set(n, tagName);
+      }
+      return [...out];
     },
     async scenes(query, pageNo, perPage, list = "scenes") {
       const size = Math.min(perPage, PER_PAGE);

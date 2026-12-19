@@ -7,6 +7,10 @@ Ether it needs when that changes.
 
 ## [Unreleased]
 
+- **A Tag's page looks its Scenes up too:** outside the whole of StashDB, a StashDB Tag's page asks
+  StashDB for the Tag's Scenes, newest first, as a Studio's page does; with a ThePornDB token too it
+  also asks ThePornDB by every ThePornDB Tag shown as that Tag, each Scene shown once, its missing
+  Scenes adding to the count. A Tag only ThePornDB has asks ThePornDB alone, counted by ThePornDB.
 - **Both sources within the search outside the whole of StashDB:** with both keys on From a year
   on or Recent days only, a Viewer's search and a StashDB Studio's or Performer's page ask StashDB
   first and ThePornDB in the time left, each Scene shown once (StashDB's where StashDB has it).

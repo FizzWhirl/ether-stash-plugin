@@ -132,6 +132,9 @@ export class FakeThePornDB {
       if (dateOperation !== null && !DATE_OPERATIONS[dateOperation]) return answer(422, { message: "The selected date operation is invalid.", errors: { date_operation: ["The selected date operation is invalid."] } });
       const onDate = DATE_OPERATIONS[dateOperation ?? "="]!;
       const performer = q.get("performer_id");
+      // `tags[<n>]=<name>` (a deepObject): Scenes of any of them, or of all with `tag_and` on. Only the numbers count.
+      const tagNumbers = [...q.keys()].map((k) => /^tags\[(\d+)\]$/.exec(k)?.[1]).filter((n): n is string => n !== undefined);
+      const allTags = q.get("tag_and") === "1" || q.get("tag_and") === "true";
       const all = this.list(list[1]!).filter((x) => {
         if (date && "date" in x && (x.date === null || !onDate(x.date, date))) return false;
         if (site && "site" in x) {
@@ -141,6 +144,10 @@ export class FakeThePornDB {
         }
         // The shared Performer's number (a Scene lists the site's own Performer, the shared one its `parent`).
         if (performer && "performers" in x && !(x as TpdbScene).performers.some((p) => String(p.parent?._id ?? p._id) === performer)) return false;
+        if (tagNumbers.length > 0 && "tags" in x) {
+          const has = (x as TpdbScene).tags.map((t) => String(t.id));
+          if (!(allTags ? tagNumbers.every((n) => has.includes(n)) : tagNumbers.some((n) => has.includes(n)))) return false;
+        }
         const names = "title" in x ? [x.title] : [(x as { name: string }).name, ...((x as { aliases?: string[] }).aliases ?? [])];
         // A product code asked of `/jav` is fuzzy (measured 2026-12-19: `SAVR-1242` answered 29 rows,
         // mostly the label's other titles): every title whose code starts with its first three letters.
