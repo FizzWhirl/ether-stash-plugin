@@ -7,6 +7,12 @@ Ether it needs when that changes.
 
 ## [Unreleased]
 
+- **A Favourite brings in their whole StashDB history:** on any Scope but the whole of StashDB
+  (from a year on, or Recent days only), favouriting a StashDB Studio or Performer in StashFlow
+  brings in every Scene StashDB lists for them, whatever its date, as Background work ("Whole
+  histories from StashDB"); What to import's other filters still apply. Unfavouriting stops a walk
+  under way and keeps what it brought. A Favourite made earlier is walked once the Scope is not the
+  whole; on the whole of StashDB nothing more is needed, and nothing is walked.
 - **Choose StashDB's Scope at set-up:** What to import now starts with **StashDB's Scope**: the whole
   of StashDB (about 1.1 million Scenes, hours to build and tens of gigabytes of disk; PostgreSQL is
   recommended for it), from a year on (Released from (year)), or Recent days only (the Scenes StashDB

@@ -726,3 +726,21 @@ Performer, Studio or Tag take StashDB ids only. No kind item field or manifest p
 - Settings keys added: `stashdbScope` (select, no default), `recentDays` (number, min 0, max 365);
   `newReleaseDays` removed (unreleased). No kind item field or manifest permission added. Matching
   unchanged.
+
+## Scopes 07: Favourites' whole histories on StashDB (#65, 2026-12-19)
+
+- **Built:** `src/stashdb/history.ts`: `wantStashDbHistory` / `unwantStashDbHistory(host, {kind, id},
+  reason)` (as `theporndb/history.ts`, reason `"favourite"`), `stashDbFavouriteChanged` (called
+  beside `favouriteHistoryChanged` in `stash/graphql.ts`), `stashDbHistoryStep` and
+  `stashDbHistoryTask` ("Whole histories from StashDB", `stashdb-history`, level 3, in
+  `work/tasks.ts`). Walks `stashdbSource`'s `studioScenes` / `performerScenes`, pages of 100, no
+  pace; only on a chosen Scope that is not whole, with a key and StashDB's card on. Each step first
+  reconciles the Favourites with the walks. Test: `test/stashdb-favourite-histories.test.ts`.
+- **Seams to reuse:** for Touched (#66, #67), `stashDbHistoryWalks(host)` → `{studios, performers}`
+  and `ofWalkedHistory(scene, walks)`. `keepHistoryScenes` (private) is a copy of the Catalogue's
+  write of a StashDB Scene without the Scope's date; fold it into #61's keep when both have landed.
+- **Decisions:** the upkeep lives in the task's step (no sync of its own to hang it on); nothing is
+  written on the whole of StashDB; a finished walk is never re-walked while favoured.
+- Keys added: `stashdb/history/<studio|performer>/<uuid>` (in `storage.ts`; the budget test now
+  checks `stashdb/` families too). No kind item field, settings key or manifest permission added.
+  Matching unchanged.
