@@ -764,6 +764,11 @@ Performer, Studio or Tag take StashDB ids only. No kind item field or manifest p
   Background work after its newest 3 pages (none fetched when the request already went further),
   so it is asked again a day later, as ThePornDB's. Not built here: lookup records (#66), Tags (#64),
   the both-keys count with ThePornDB's extras (#63).
+- **After review:** #65's `keepHistoryScenes` now writes through `keepStashDbScenes`, which took its
+  additions (a Missing Local file held, refused items left out one by one) and `withoutScopeDate`.
+  ThePornDB's Background work step no longer walks again a list a Viewer's request fetched: it goes
+  on from the request's pages, newest first, to its newest 250 (`fetchOnFromRequest`), then marks
+  the ask done, as StashDB's step does.
 - No kind item field, settings key or manifest permission added (the Scope's help text changed).
   Matching unchanged.
 ## #66 What counts as Touched, and how the add-on learns of it (2026-12-19, spec docs/stashdb-scopes)
