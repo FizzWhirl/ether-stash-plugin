@@ -38,7 +38,15 @@
           "label": "Days of recent Scenes",
           "min": 0,
           "max": 365,
-          "description": "Both sources' Recent days, up to 365. StashDB on Recent days only imports the Scenes it dates within this many days, the newest first, then each new day's. ThePornDB imports every Scene it dates on each of these days, up to yesterday, the newest first, then each new day as it ends (with a StashDB key too, only the Scenes StashDB lacks); each day is walked again at 7 and at 30 days old for what ThePornDB has added since. A ThePornDB day is about 3,900 Scenes before the choices here (about 500 without creator sites) and 150 requests; Ether holds at most 2,000,000 items per add-on. Left empty: 30. 0: no recent Scenes from either."
+          "description": "Both sources' Recent days, up to 365. StashDB on Recent days only imports the Scenes it dates within this many days, the newest first, then each new day's. ThePornDB imports every Scene it dates on each of these days, up to yesterday, the newest first, then each new day as it ends (with a StashDB key too, only the Scenes StashDB lacks); each day is walked again at 7 days old for what ThePornDB has added since, and at 30 while this or Keep untouched Scenes for is over 30. A ThePornDB day is about 3,900 Scenes before the choices here (about 500 without creator sites) and 150 requests; Ether holds at most 2,000,000 items per add-on. Left empty: 30. 0: no recent Scenes from either."
+        },
+        {
+          "key": "keepUntouchedDays",
+          "kind": "number",
+          "label": "Keep untouched Scenes for (days)",
+          "min": 1,
+          "max": 365,
+          "description": "Both sources. A Scene outside StashDB's Scope that nobody touched is removed this many days after it was last looked up or opened (a search, a Studio's, Performer's or Tag's page, or its own page), or, for a Recent days Scene, after its date; the next search or page that reaches it finds it again. Never removed: a Scene played, rated, starred or put in a playlist in StashFlow or Kodi, played in any app, with a Local file or a Release file Matched to it, or of a Favourite Studio or Performer. Warning: favourites, ratings and playlist entries made in Ether's own apps (not StashFlow or Kodi) are not seen, so such a Scene can be removed, and they are lost with it for good. Left empty: the Days of recent Scenes, or 30 with none."
         },
         {
           "key": "genderFemale",

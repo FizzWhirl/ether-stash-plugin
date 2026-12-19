@@ -105,5 +105,29 @@ export async function readRecentDays(host: Host): Promise<number> {
   return recentDaysIn((await readSettings(host)) ?? {});
 }
 
+/** "Keep untouched Scenes for (days)": the Rolling window (`scope/removal.ts`). */
+export const KEEP_UNTOUCHED_SETTING = "keepUntouchedDays";
+/** At most this many days. */
+export const MOST_KEEP_DAYS = 365;
+
+/** The Rolling window in days: the Owner's number, else the Recent days, else 30. */
+export function rollingWindowIn(settings: Record<string, unknown>): number {
+  const set = settings[KEEP_UNTOUCHED_SETTING];
+  const days = set === undefined || set === null || set === "" ? NaN : Number(set);
+  if (Number.isFinite(days) && days >= 1) return Math.min(Math.floor(days), MOST_KEEP_DAYS);
+  return recentDaysIn(settings) || DEFAULT_RECENT_DAYS;
+}
+
+/**
+ * How many days old an untouched Scene's date may be and still keep it: the longer of the Rolling
+ * window and the Recent days (a shorter window would remove what the next walk brings back).
+ */
+export const keptByDateDays = (settings: Record<string, unknown>): number => Math.max(rollingWindowIn(settings), recentDaysIn(settings));
+
+/** `keptByDateDays` as the Owner set it; unread settings: the defaults. */
+export async function readKeptByDateDays(host: Host): Promise<number> {
+  return keptByDateDays((await readSettings(host)) ?? {});
+}
+
 /** The Scope's date on Recent days only: Scenes dated after it are within the days (`SceneScope.from`). */
 export const recentFrom = (days: number, nowMs: number): string => new Date(nowMs - days * 86_400_000).toISOString().slice(0, 10);

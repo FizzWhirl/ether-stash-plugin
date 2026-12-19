@@ -69,7 +69,7 @@ describe("Studios to always import", () => {
     assert.equal(w.tpdb.tooMany, 0);
   }));
 
-  it("stops walking a Studio taken off the list, keeping what it kept", withClock(T0, async () => {
+  it("stops walking a Studio taken off the list (what it kept is ordinary then: the Rolling window's, #67)", withClock(T0, async () => {
     const { w, set } = world({ alwaysImportStudios: [picked(network)] });
     await runBackgroundWork(w, 3);
     const before = keptIds(w);
@@ -78,8 +78,7 @@ describe("Studios to always import", () => {
     mock.timers.setTime(Date.now() + 60 * 60_000);
     await runBackgroundWork(w);
     const after = keptIds(w);
-    assert.ok([...before].every((id) => after.has(id)), "nothing dropped");
-    assert.ok(after.size < 80, `the walk stopped (${after.size})`);
+    assert.ok([...after].every((id) => before.has(id)), `the walk stopped: nothing more kept (${after.size})`);
   }));
 
   it("offers ThePornDB's Studios by name as the Owner types, while ThePornDB is busy too", withClock(T0, async () => {
@@ -109,8 +108,8 @@ describe("A window of new releases", () => {
     assert.equal(w.tpdb.tooMany, 0);
   }));
 
-  it("rolls forward a day and drops nothing already kept", withClock(T0, async () => {
-    const { w, meadows } = world({ recentDays: 2 });
+  it("rolls forward a day, the day that left the Recent days kept while the Rolling window keeps it", withClock(T0, async () => {
+    const { w, meadows } = world({ recentDays: 2, keepUntouchedDays: 10 });
     await runBackgroundWork(w);
     const before = keptIds(w);
     const asked = w.tpdb.received.length;
@@ -120,7 +119,7 @@ describe("A window of new releases", () => {
     mock.timers.setTime(T0 + DAY);
     await runBackgroundWork(w);
     const after = keptIds(w);
-    assert.ok([...before].every((id) => after.has(id)), "the day that left the window stays");
+    assert.ok([...before].every((id) => after.has(id)), "the day that left the Recent days stays within the Rolling window");
     assert.ok(after.has(`tpdb-${today.id}`), "the new day is imported");
     assert.ok(after.has(idOf(meadows[1]!)));
     const days = w.tpdb.received.slice(asked).map((r) => new URL(r.url).searchParams.get("date")).filter(Boolean);

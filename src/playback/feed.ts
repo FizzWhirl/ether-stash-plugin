@@ -64,6 +64,7 @@ import { checkForScene } from "./usenet.ts";
 import { applyVerdict } from "./verdict.ts";
 import { noteIndexerAnswer } from "../status/setup.ts";
 import { PER_PAGE, REQUEST_GAP_MS, ThePornDBError } from "../theporndb/client.ts";
+import { noteLookedUp } from "../scope/seen.ts";
 import { keepThePornDBScenes } from "../theporndb/keep.ts";
 import { stashDbKeyRemoved } from "../theporndb/key-removed.ts";
 import { readThePornDBKey, thePornDBFor } from "../theporndb/key.ts";
@@ -302,7 +303,12 @@ export async function feedStep(host: Host, now = Date.now(), clock: () => number
         if (scene) {
           // A ThePornDB Scene is in the Catalogue only once kept; one left out (What to import, a
           // creator site, a Scene StashDB holds) stores nothing.
-          if (source.name === "theporndb") kept = await keepThePornDBScenes(host, [scene], now, { newScenes: true });
+          if (source.name === "theporndb") {
+            kept = await keepThePornDBScenes(host, [scene], now, { newScenes: true });
+            // Found by a Release, as a lookup finds a Scene: its Rolling window starts now (#67), so
+            // an older Scene is not removed by the next pass before a Viewer can see it.
+            await noteLookedUp(host, kept.written.map((i) => i.id), now);
+          }
           break;
         }
         if (source.name === "stashdb") queued.notOnStashDB = true;

@@ -107,14 +107,14 @@ describe("a Favourite's whole history on StashDB", () => {
     assert.equal(w.walked.length, 3);
   }));
 
-  it("unfavouriting stops a walk under way and keeps what it brought", withClock(T0, async () => {
+  it("unfavouriting stops a walk under way, and what it brought is ordinary: removed untouched by the Rolling window's pass (#67)", withClock(T0, async () => {
     const w = world(RECENT);
     await favourite(w, "Studio", HARBOUR);
     await workUntil(w, () => w.ids().size > 0);
     assert.equal(w.ids().size, 100, "the first page is in");
     await favourite(w, "Studio", HARBOUR, false);
     await runBackgroundWork(w);
-    assert.equal(w.ids().size, 100, "nothing more, and nothing removed");
+    assert.equal(w.ids().size, 0, "nothing more walked, and what came removed, untouched and outside the Scope");
     assert.equal(w.walked.length, 1);
   }));
 
