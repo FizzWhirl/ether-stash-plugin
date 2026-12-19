@@ -193,6 +193,25 @@ Scene. A key removed leaves its Scenes in place, no longer synced.
   Paced, cooling down, slow, failing, or StashDB not answering: what is held answers and the ask is
   left for Background work. A search's JAV titles and movies, a Studio's or Performer's newest
   250 and FindStudio / FindPerformer stay Background work's too.
+  As built (the Owner's decision of 2026-12-19, "Cheaper"): with both keys, a FindScenes of one
+  StashDB Studio or Performer alone also asks its ThePornDB twin's list in the request, the same ask
+  (`theporndb/ask/studio|performer/<twin uuid>`), deadline, single waiter, coverage and `heldOnly`,
+  only where ThePornDB clearly has more (`theporndb/stashdb-lists.ts`). The twin: a StashDB Studio's
+  only from `studio-pairs.ts`, kept the other way (`theporndb/pair/stashdb-studio/<hh>`, 256 keys,
+  written by `stashDbStudiosOf` for a StashDB Studio whose name and address agree, and by a
+  Favourite StashDB Studio's twin look-up; never on the name alone); a Performer's from
+  `idsOfStashDbPerformer`. The first twin noted is used. The verdict (`twinVerdict`): ThePornDB's
+  total (a page of 1, `site_id` with `Site/Parent/Network`, or `performer_id`; the number looked up
+  first when not known) against StashDB's own count (a page of 1 of `queryScenes`, `parentStudio`
+  for a Studio, so its child Studios too, as ThePornDB's scope), not the Catalogue's held count,
+  which What to import may cut to a window. Clearly more: at least 20 Scenes and at least 10% above
+  StashDB's count (`MORE_AT_LEAST`, `MORE_SHARE`). A total at ThePornDB's 10,000 cap is not known and
+  fetches nothing (StashDB is not asked; a by-year sum, ~40 requests, does not fit a request). Kept
+  30 days a twin (`theporndb/more/<hh>`, 64 keys, entries past 30 days dropped on write); a verdict
+  that could not be asked (slow, paced, out of time) keeps nothing and is asked by a later request.
+  The count stays the Catalogue's (StashDB's held and the extras kept); a StashDB Studio's list's
+  `studio` facet also names its twins' ThePornDB names (`studioTwins`, `stash/scenes.ts`), as a
+  Performer's list already reads `performerTwins`, so the extras show in date order among StashDB's.
   As built (#8): a Favourite's walk is `theporndb/history.ts` (`wantHistory` / `unwantHistory`
   with a reason, `"favourite"` from `theporndb/favourites.ts`; the task "Whole histories from
   ThePornDB", level 3), one request a step, newest release date first (`orderBy=recently_released`),

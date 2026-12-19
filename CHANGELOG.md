@@ -7,6 +7,12 @@ Ether it needs when that changes.
 
 ## [Unreleased]
 
+- **A StashDB Studio's or Performer's page adds ThePornDB's missing Scenes:** with both keys,
+  opening a StashDB Studio or Performer in StashFlow fetches the same Studio's or Performer's newest
+  Scenes from ThePornDB within the request, where ThePornDB clearly has more of them than StashDB (at
+  least 20 Scenes and a tenth more), and shows those StashDB lacks among StashDB's in date order. It
+  is asked once a month a Studio or Performer; one StashDB holds as fully as ThePornDB fetches
+  nothing more, and a Studio over ThePornDB's 10,000-Scene count is left as StashDB's.
 - **ThePornDB answers within the search:** a Viewer's search in StashFlow, and a ThePornDB Studio's
   or Performer's page, ask ThePornDB at once and show what it finds (its best results for the words,
   or the newest Scenes), kept, so each opens and plays; each next page is fetched as the Viewer
