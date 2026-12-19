@@ -180,7 +180,11 @@ Scenes** keeps every Scene ThePornDB dates on each of the last that many days, u
 rolls forward a day each day (Background work's "New Scenes from ThePornDB"). Left empty, it is 7,
 so a new install has the last week to browse (with a StashDB key too, where it fills the newest days
 StashDB's users have not added yet); set 0 to stop it. A day is about 3,900 Scenes before the other choices (about 500 once creator sites are
-left out) and 150 requests, so a long window takes hours at first (with ThePornDB alone its days go ahead of the rest of
+left out) and 150 requests. ThePornDB fills a day in over weeks (a month on, a day lists about 40%
+more studio Scenes than the day after it ended), so each day is walked again when it is 7 days old
+and again at 30 days, keeping only what was added since: about 150 more requests each time, two such
+walks a day, after the new days. A day already more than 30 days old when you raise the days gets
+its first walk only. So a long window takes hours at first (with ThePornDB alone its days go ahead of the rest of
 Background work until they are all imported, raised days too; with StashDB too they take their turn
 with the other long work, StashDB's build first) and the Catalogue grows by every day it adds: Ether holds at most 2,000,000 items for the add-on. The other What to import choices,
 creator sites included, still apply. Taking a Studio off the list, or lowering the days, keeps what
@@ -352,7 +356,7 @@ sources when an indexer has answered a search. With ThePornDB alone, Choose what
 when Build the Catalogue is pressed, and Build the Catalogue when the first new ThePornDB Scene is
 kept (both also when a Studio is imported, automatically, as a Favourite or from the always-import
 list); the Catalogue panel shows the Days of new ThePornDB Scenes so far ("3 of 7 days, 1,234
-Scenes kept"). Then it shows
+Scenes kept", then ", 2 days walked again" for those of the last 30 days walked again). Then it shows
 one line such as "Working: 4,321 Scenes Available, synced 12 minutes ago." Setup then stays
 finished: a key you later remove (leaving no Catalogue source), or one its source rejects, shows
 under **Needs attention** with its fix, naming StashDB or ThePornDB, not as a step again. While Needs attention holds anything, the line leaves out "Working" and
