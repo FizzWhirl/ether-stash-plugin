@@ -14,16 +14,17 @@
 //   while the Owner keeps them (`jav-movies.ts`; a day walked before one was switched on is not
 //   walked again); new Scenes of a day already walked come through
 //   `/changes` only when they are held, so a late addition to a day walked is not seen.
-// - **Its default depends on the source** (the Owner's decision, 2026-12-19, #45): left empty, it is
-//   7 on a ThePornDB-only install, so a fresh install has the last week to browse at once, and 0 on
-//   one with StashDB (its key saved, or its Scenes held), whose build brings the newest Scenes
-//   first. The schema declares no default for it, since Ether stores declared defaults with the
-//   settings (`NonSecretSettings`, `internal/plugins/settings_public.go`, v0.4.1), which would hide
-//   an empty field; an Owner's 0 stops it. A StashDB key added later turns the empty field to 0.
+// - **Left empty, it is 7** (`DEFAULT_NEW_RELEASE_DAYS`), with StashDB's key too (the Owner's
+//   decisions, 2026-12-19, #45 and after): a fresh install has the last week to browse at once, and
+//   with both keys StashDB's lag on its newest days is filled from ThePornDB. The schema declares no
+//   default for it, since Ether stores declared defaults with the settings (`NonSecretSettings`,
+//   `internal/plugins/settings_public.go`, v0.4.1), which would hide an empty field; an Owner's 0
+//   stops it.
 // - **Build the Catalogue** on a ThePornDB-only install (`catalogue/sync-now.ts`) is Run now on
 //   this task, so the week's first Scenes are kept within a minute. Until the window is walked back
 //   to its oldest day the task is level 1, so Run now carries the press to its end and Background
-//   work puts it ahead of upkeep (`windowLevel`); a day added as it ends is level 3.
+//   work puts it ahead of upkeep (`windowLevel`); a day added as it ends is level 3. With StashDB's
+//   key too it is always level 3: StashDB's build is the first build there.
 //   ThePornDB's `/scenes` cannot leave creator sites out in the request (`site_operation` only
 //   includes: Network, Parent, Site and their joins), so they are left out after the fetch.
 //   Set-up's steps 2 and 3 note the press (`newScenesAsked`) and the first Scene kept
@@ -65,8 +66,8 @@ export const ALWAYS_KEY = "theporndb/always";
 export const WINDOW_KEY = "theporndb/window";
 /** At most this many days: a day is about 155 requests (ADR-0008: 3,860 Scenes on 2026-12-01). */
 export const MOST_DAYS = 365;
-/** The days of new ThePornDB Scenes on a ThePornDB-only install while the Owner has left the setting empty. */
-export const THEPORNDB_ONLY_DAYS = 7;
+/** The days of new ThePornDB Scenes while the Owner has left the setting empty. */
+export const DEFAULT_NEW_RELEASE_DAYS = 7;
 
 const DAY_MS = 86_400_000;
 
@@ -93,10 +94,10 @@ function pickedIds(v: unknown): string[] {
   return ids;
 }
 
-/** The days of new ThePornDB Scenes: the Owner's number, 0 when off; left empty, 7 with ThePornDB alone, else 0. */
+/** The days of new ThePornDB Scenes: the Owner's number, 0 when off; left empty, 7. */
 export async function readNewReleaseDays(host: Host): Promise<number> {
   const set = (await readSettings(host))?.[NEW_RELEASE_DAYS_SETTING];
-  if (set === undefined || set === null || set === "") return (await thePornDBAlone(host)) ? THEPORNDB_ONLY_DAYS : 0;
+  if (set === undefined || set === null || set === "") return DEFAULT_NEW_RELEASE_DAYS;
   const days = Number(set);
   return Number.isFinite(days) && days >= 1 ? Math.min(Math.floor(days), MOST_DAYS) : 0;
 }
@@ -252,22 +253,24 @@ export async function windowProgress(host: Host, now: number): Promise<string | 
 }
 
 /**
- * The window's level while a day is due: level 1 while it is not yet walked back to its oldest day
- * (the week Build the Catalogue starts, or the days the Owner added), as the first StashDB build is;
- * level 3 for a day added as it ends, the oldest walked.
+ * The window's level while a day is due: on a ThePornDB-only install, level 1 while it is not yet
+ * walked back to its oldest day (the week Build the Catalogue starts, or the days the Owner added),
+ * as the first StashDB build is; level 3 for a day added as it ends, the oldest walked, and always
+ * with StashDB's key too, whose build is the first build there.
  */
 async function windowLevel(host: Host, now: number): Promise<Level | null> {
   if (!(await readThePornDBKey(host)) || (await stashDbKeyRemoved(host))) return null;
   const { due, days } = await daysToWalk(host, now);
   if (due.length === 0) return null;
-  return due.includes(days.at(-1)!) ? FIRST : QUEUE;
+  return due.includes(days.at(-1)!) && (await thePornDBAlone(host)) ? FIRST : QUEUE;
 }
 
 const windowWanted = async (host: Host, now: number): Promise<boolean> => (await windowLevel(host, now)) !== null;
 
 /**
- * The window as a task of Background work: level 1 until it is walked back to its oldest day, so
- * Run now carries the press to the week's end and upkeep waits for it; then a long queue (level 3).
+ * The window as a task of Background work: with ThePornDB alone, level 1 until it is walked back to
+ * its oldest day, so Run now carries the press to the week's end and upkeep waits for it; then, and
+ * with StashDB's key too, a long queue (level 3).
  * Its want also takes up the Studios to always import, so it sits before the history walks in `TASKS`.
  */
 export const thePornDBWideningTask: Task = {

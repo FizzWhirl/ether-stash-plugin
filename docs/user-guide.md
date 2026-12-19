@@ -177,11 +177,12 @@ Two settings under What to import widen it:
 **ThePornDB Studios to always import** (type to search ThePornDB's Studios, empty at first) has each
 Studio's whole history fetched as a Favourite's is, its own sites' too; **Days of new ThePornDB
 Scenes** keeps every Scene ThePornDB dates on each of the last that many days, up to yesterday, and
-rolls forward a day each day (Background work's "New Scenes from ThePornDB"). Left empty, it is 7
-with ThePornDB alone, so a new install has the last week to browse, and 0 (off) with StashDB; set 0
-to stop it. A day is about 3,900 Scenes before the other choices (about 500 once creator sites are
-left out) and 150 requests, so a long window takes hours at first (its days go ahead of the rest of
-Background work until they are all imported, raised days too) and the Catalogue grows by every day it adds: Ether holds at most 2,000,000 items for the add-on. The other What to import choices,
+rolls forward a day each day (Background work's "New Scenes from ThePornDB"). Left empty, it is 7,
+so a new install has the last week to browse (with a StashDB key too, where it fills the newest days
+StashDB's users have not added yet); set 0 to stop it. A day is about 3,900 Scenes before the other choices (about 500 once creator sites are
+left out) and 150 requests, so a long window takes hours at first (with ThePornDB alone its days go ahead of the rest of
+Background work until they are all imported, raised days too; with StashDB too they take their turn
+with the other long work, StashDB's build first) and the Catalogue grows by every day it adds: Ether holds at most 2,000,000 items for the add-on. The other What to import choices,
 creator sites included, still apply. Taking a Studio off the list, or lowering the days, keeps what
 they brought.
 ThePornDB's JAV titles and its movies are kept only when **ThePornDB's JAV titles** and
@@ -409,8 +410,7 @@ before downloads all of StashDB once for that rewrite, to find the Scenes to rem
   (any Performer, when none is Required) was younger or older on its date; Performers without a
   birth date (on StashDB, or a birthday on ThePornDB) are not judged.
 - **ThePornDB's creator sites**, **ThePornDB's JAV titles**, **ThePornDB's movies** (all off),
-  **ThePornDB Studios to always import** and **Days of new ThePornDB Scenes** (empty: 7 with
-  ThePornDB alone, 0 with StashDB): see
+  **ThePornDB Studios to always import** and **Days of new ThePornDB Scenes** (empty: 7): see
   [Connect a Catalogue source](#1-connect-a-catalogue-source-required).
 
 Blank or 0 means no limit for every number here.

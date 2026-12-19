@@ -212,7 +212,7 @@
           "key": "newReleaseDays",
           "kind": "number",
           "label": "Days of new ThePornDB Scenes",
-          "description": "Import the Scenes ThePornDB dates on each of the last this many days, up to yesterday, the newest first, then each new day as it ends; what they brought stays. Left empty: 7 with ThePornDB alone, 0 with StashDB. A day is about 3,900 Scenes before the choices here (about 500 without creator sites) and 150 requests; Ether holds at most 2,000,000 items per add-on. 0: off. Only with a ThePornDB API token."
+          "description": "Import the Scenes ThePornDB dates on each of the last this many days, up to yesterday, the newest first, then each new day as it ends; what they brought stays. Left empty: 7 (with a StashDB key too, only the Scenes StashDB lacks are kept). A day is about 3,900 Scenes before the choices here (about 500 without creator sites) and 150 requests; Ether holds at most 2,000,000 items per add-on. 0: off. Only with a ThePornDB API token."
         },
         {
           "key": "stashdbApiKey",
