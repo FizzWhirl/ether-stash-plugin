@@ -1,7 +1,8 @@
 // Build the Catalogue on a ThePornDB-only install (#45, decided rolling by the Owner 2026-12-19):
-// Days of new ThePornDB Scenes, left empty, is 7 with ThePornDB alone and 0 with StashDB; the press
-// walks that week at once, the newest day first, each page kept as it arrives, and each new day is
-// added as it ends. A StashDB key added stops it. Driven through `handle`, ThePornDB's fake answering
+// Days of new ThePornDB Scenes, left empty, is 7, with StashDB's key too (the Owner, 2026-12-19); the
+// press walks that week at once, the newest day first, each page kept as it arrives, and each new day
+// is added as it ends. With both keys it is a long queue (StashDB's build is the first build), and
+// keeps only what StashDB lacks. Driven through `handle`, ThePornDB's fake answering
 // over the host's HTTP, the clock mocked.
 
 import assert from "node:assert/strict";
@@ -9,9 +10,12 @@ import { readFile } from "node:fs/promises";
 import { describe, it, mock } from "node:test";
 
 import { handle } from "../src/plugin.ts";
+import type { HostFetchRequest } from "../src/host.ts";
+import { API_KEY_SECRET } from "../src/stashdb/key.ts";
+import { FakeStashDB, stashdbFetch } from "../src/testing/fake-stashdb.ts";
+import { backgroundJob, httpOf } from "../src/testing/memory-host.ts";
 import { STATUS_PAGE, type StatusPage } from "../src/status/page.ts";
 import { FakeThePornDB, tpdbScene, tpdbUuid } from "../src/testing/fake-theporndb.ts";
-import { backgroundJob } from "../src/testing/memory-host.ts";
 import { runBackgroundWork, thePornDBInstall, withClock } from "../src/testing/theporndb-install.ts";
 import type { TpdbScene, TpdbSite } from "../src/theporndb/client.ts";
 import { thePornDBWideningTask } from "../src/theporndb/widening.ts";
@@ -226,26 +230,45 @@ describe("Build the Catalogue on a ThePornDB-only install", () => {
   }));
 });
 
-describe("Build the Catalogue and StashDB", () => {
-  it("imports no new ThePornDB Scenes on an install with a StashDB key, unless the Owner sets the days", withClock(T0, async () => {
-    const { w } = world();
-    w.h.secrets.set("stashdbApiKey", "key");
-    await wizardBuild(w);
-    await build(w);
-    await runBackgroundWork(w, 50);
-    assert.deepEqual(scenesAsked(w), []);
+/** StashDB's key saved too, its fake answering (holding none of ThePornDB's Studios here). */
+function addStashDB(w: Install, db = new FakeStashDB()) {
+  const stashdb = stashdbFetch(db);
+  const tpdb = w.tpdb;
+  (w.h as unknown as { http: unknown }).http = httpOf((request: HostFetchRequest) => (request.url.startsWith("https://api.theporndb.net/") ? tpdb.fetch(request) : stashdb(request)));
+  w.h.secrets.set(API_KEY_SECRET, "key");
+}
+
+describe("Days of new ThePornDB Scenes with StashDB's key too", () => {
+  it("left empty, is 7 too: the week's Scenes StashDB lacks are kept", withClock(T0, async () => {
+    const { w, meadows, harbours } = world();
+    addStashDB(w);
+    await runBackgroundWork(w);
+    assert.deepEqual([...new Set(scenesAsked(w))], lastWeek, "yesterday first, then each day back");
+    assert.deepEqual([...keptIds(w)].sort(), [...meadows, ...harbours].filter(inWeek).map(idOf).sort());
   }));
 
-  it("stops when StashDB's key is added, keeping what it kept", withClock(T0, async () => {
+  it("takes its turn among the long queues: StashDB's build is the first build", withClock(T0, async () => {
+    const { w } = world();
+    addStashDB(w);
+    assert.equal(await thePornDBWideningTask.wanted(w.h, T0), QUEUE);
+  }));
+
+  it("carries on when StashDB's key is added, keeping what it kept", withClock(T0, async () => {
     const { w } = world();
     await build(w);
     await runBackgroundWork(w, 3);
     const before = keptIds(w);
     assert.ok(before.size > 0);
-    w.h.secrets.set("stashdbApiKey", "key");
-    const asked = w.tpdb.received.length;
-    await runBackgroundWork(w, 50);
-    assert.deepEqual(scenesAsked(w, asked), [], "no more days asked");
+    addStashDB(w);
+    await runBackgroundWork(w);
+    assert.deepEqual([...new Set(scenesAsked(w))], lastWeek, "every day of the week walked");
     assert.ok([...before].every((id) => keptIds(w).has(id)), "what it kept stays");
+  }));
+
+  it("stops at the Owner's 0", withClock(T0, async () => {
+    const { w } = world({ newReleaseDays: 0 });
+    addStashDB(w);
+    await runBackgroundWork(w);
+    assert.deepEqual(scenesAsked(w), []);
   }));
 });
