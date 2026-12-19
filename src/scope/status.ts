@@ -7,12 +7,12 @@
 
 import { scopeIn, scopeNarrowed, type StashDbScope } from "../catalogue/scope.ts";
 import type { Host } from "../host.ts";
-import { n } from "../numbers.ts";
+import { count, n } from "../numbers.ts";
 import { relative, row, type Row } from "../status/view.ts";
 import { readScopeState } from "./removal.ts";
 
-const scenes = (k: number) => `${n(k)} Scene${k === 1 ? "" : "s"}`;
-const untouched = (k: number) => `${n(k)} untouched Scene${k === 1 ? "" : "s"}`;
+const scenes = (k: number) => count(k, "Scene");
+const untouched = (k: number) => count(k, "untouched Scene");
 const sameScope = (a: StashDbScope | null | undefined, b: StashDbScope | null) => JSON.stringify(a ?? null) === JSON.stringify(b);
 
 function scopeName(scope: StashDbScope): string {

@@ -50,7 +50,9 @@
 import { idsOf } from "../stash/criteria.ts";
 import type { Host, HostFetchRequest } from "../host.ts";
 import { sha256Hex } from "../playback/sha256.ts";
-import { LEAST_FETCH_MS, pause } from "../theporndb/client.ts";
+import { count } from "../numbers.ts";
+import type { TaskStep } from "../work/task.ts";
+import { LEAST_FETCH_MS, pause } from "./wait.ts";
 
 export const ASK_PREFIX = "lookups/ask/";
 /** Asks kept at most, every source's together: past it the oldest done ask is forgotten first. */
@@ -63,6 +65,24 @@ export const FORGET_AFTER_MS = 7 * 24 * 60 * 60_000;
 const MAX_TERM = 200;
 
 export type Ask = { kind: "search"; term: string } | { kind: ListKind; id: string };
+
+/**
+ * A Studio's, Performer's or Tag's newest Scenes Background work fetches for a Viewer who could not
+ * wait, every source alike, in whole pages of its own: ThePornDB's 10 of 25 (ten requests at its
+ * pace), StashDB's 3 of 100. Its whole history is the Favourites' (`theporndb/history.ts`,
+ * `stashdb/history.ts`).
+ */
+export const BACKGROUND_SCENES = 250;
+
+/** What a lookup task's progress calls an ask. */
+export const askNamed = (ask: Ask): string => (ask.kind === "search" ? `the search “${ask.term}”` : `a ${{ studio: "Studio", performer: "Performer", tag: "Tag" }[ask.kind]} a Viewer opened`);
+
+/** A lookup task's step once its ask is written: what the ask kept from `source`, and how many asks are left. */
+export function askStepEnd(source: string, record: AskRecord, left: number, continueInMs?: number): TaskStep {
+  const said = `Kept ${count(record.kept ?? 0, "Scene")} from ${source} for ${askNamed(record.ask)}`;
+  if (left === 0) return { done: true, progress: `${said}.` };
+  return { done: false, progress: `${said}; ${count(left, "ask")} to fetch.`, ...(continueInMs !== undefined ? { continueInMs } : {}) };
+}
 /** A list of one Studio's, Performer's or Tag's Scenes. */
 export type ListKind = "studio" | "performer" | "tag";
 

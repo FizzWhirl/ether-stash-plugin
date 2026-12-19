@@ -9,8 +9,8 @@ import { describe, it, mock } from "node:test";
 import { KIND } from "../src/catalogue/kind.ts";
 import type { KindItemInput } from "../src/host.ts";
 import { handle } from "../src/plugin.ts";
-import { heldSceneOf, isTouched, lookedUpOn } from "../src/scope/touched.ts";
-import { noteLookedUp } from "../src/scope/seen.ts";
+import { heldSceneOf, isTouched } from "../src/scope/touched.ts";
+import { lookedUpOn, noteLookedUp } from "../src/scope/seen.ts";
 import { EtherStores } from "../src/testing/ether-stores.ts";
 import { tpdbScene, tpdbUuid } from "../src/testing/fake-theporndb.ts";
 import { stashGraphQL, thePornDBInstall, withClock } from "../src/testing/theporndb-install.ts";
@@ -22,6 +22,8 @@ import { updatePackFileMatch } from "../src/playback/pack-match-record.ts";
 import { addDue, newDraft, publishDue } from "../src/scope/due.ts";
 import { unwantStashDbHistory, wantStashDbHistory } from "../src/stashdb/history.ts";
 import { sceneFromThePornDB } from "../src/theporndb/source.ts";
+import { wantHistory } from "../src/theporndb/history.ts";
+import { ALWAYS_REASON } from "../src/theporndb/widening.ts";
 
 const T0 = Date.parse("2026-12-19T10:00:00Z");
 const DAY = 86_400_000;
@@ -115,6 +117,18 @@ describe("Touched", () => {
       assert.equal(await isTouched(w.h, stashDbScene), true);
       await unwantStashDbHistory(w.h, { kind: "studio", id: studio }, "favourite");
       assert.equal(await isTouched(w.h, stashDbScene), false);
+    }),
+  );
+
+  it(
+    "a ThePornDB Scene of a Favourite's walked history is Touched; of an always-imported Studio's alone it is not, being in ThePornDB's Scope",
+    withClock(T0, async () => {
+      const w = await install();
+      const studio = { kind: "studio" as const, id: `tpdb-${tpdbUuid(40, 1)}` };
+      await wantHistory(w.h, studio, ALWAYS_REASON);
+      assert.equal(await touched(w, 1), false, "always imported");
+      await wantHistory(w.h, studio, "favourite");
+      assert.equal(await touched(w, 1), true, "a Favourite's too");
     }),
   );
 

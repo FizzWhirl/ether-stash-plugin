@@ -30,6 +30,7 @@
 
 import type { HttpService, KvService } from "../host.ts";
 import { encodeComponent } from "../qs.ts";
+import { LEAST_FETCH_MS, pause } from "../lookups/wait.ts";
 
 export const THEPORNDB_API = "https://api.theporndb.net";
 /** Names the add-on to ThePornDB, as the measured requests did. */
@@ -202,30 +203,6 @@ export interface Waiting {
    */
   deadline?: number;
 }
-
-/** The least time left for a request after waiting for its turn. */
-export const LEAST_FETCH_MS = 1_000;
-
-/**
- * How the client waits for a turn it took: the guest has no timers and no host call waits, so it
- * spins on the clock (the real one when `Date` is held still, as tests hold it). Only a Viewer's
- * request (`deadline`) waits, and at most a turn or two.
- */
-export const pause = {
-  until(at: number): void {
-    const perf = (globalThis as { performance?: { now(): number } }).performance;
-    const real = perf ? () => perf.now() : Date.now;
-    const begun = real();
-    const ms = at - Date.now();
-    while (Date.now() < at && real() - begun < ms) {
-      // Spinning: nothing else to do until the turn comes.
-    }
-  },
-  /** Waits this long for another request's work (`lookups/lookups.ts`, `waitForFetch`): a spin here; tests let the other request run. */
-  async idle(ms: number): Promise<void> {
-    pause.until(Date.now() + ms);
-  },
-};
 
 interface Pace {
   v: 1;

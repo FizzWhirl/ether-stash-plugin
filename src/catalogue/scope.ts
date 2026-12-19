@@ -78,11 +78,24 @@ export function scopeNarrowed(before: StashDbScope | null, now: StashDbScope | n
   return now.kind === "recent" && now.days < before.days;
 }
 
-/** Whether every StashDB Scene is in the Scope: the whole of StashDB, or no Scope chosen yet. */
-export const stashDbAllKept = (settings: Record<string, unknown>): boolean => {
-  const scope = scopeIn(settings);
-  return scope === null || scope.kind === "whole";
-};
+/** Whether this Scope holds every StashDB Scene: the whole of StashDB, or none chosen yet. The one copy of "StashDB is not whole". */
+export const scopeHoldsAll = (scope: StashDbScope | null): scope is null | { kind: "whole" } => scope === null || scope.kind === "whole";
+
+/** Whether every StashDB Scene is in the Scope the settings choose (`scopeHoldsAll`). */
+export const stashDbAllKept = (settings: Record<string, unknown>): boolean => scopeHoldsAll(scopeIn(settings));
+
+/**
+ * Whether a StashDB Scene dated on UTC day `dated` (null: undated) is in the Scope by its date on
+ * UTC day `today`, as the build reads the Scope's date (`recentFrom`, `catalogue/job.ts`): from a
+ * year on, dated from its first day; Recent days only, dated after `recentFrom` (none on 0 days).
+ * A Scope that holds every Scene holds it whatever its date.
+ */
+export function inScopeByDate(scope: StashDbScope | null, dated: number | null, today: number): boolean {
+  if (scopeHoldsAll(scope)) return true;
+  if (dated === null) return false;
+  if (scope.kind === "fromYear") return dated >= Date.UTC(scope.year, 0, 1) / 86_400_000;
+  return scope.days > 0 && dated > today - scope.days;
+}
 
 /** Whether the Owner made a choice: a known `stashdbScope`. */
 const chosenIn = (settings: Record<string, unknown>) => Object.values(SCOPE_KINDS).includes(settings[SCOPE_SETTING] as never);
