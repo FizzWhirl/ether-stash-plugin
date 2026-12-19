@@ -3,7 +3,7 @@
 // keeps them for every app: only for items that exist, for the Viewer of the request being answered.
 // Shared by every test that folds or moves Watch history, so they agree on how Ether behaves.
 
-import type { KindItemState, KindPlaylist, KindPlaylistUpdate } from "../host.ts";
+import type { KindFavorite, KindItemState, KindPlaylist, KindPlaylistUpdate } from "../host.ts";
 import type { MemoryHost } from "./memory-host.ts";
 
 /**
@@ -24,6 +24,19 @@ export class EtherStores {
   private readonly host: MemoryHost;
   constructor(host: MemoryHost) {
     this.host = host;
+    host.onKindsDelete.push((kind, ids) => kind === "scene" && this.forget(ids));
+  }
+  /**
+   * A deleted item's state is never seen again, even when its id is written again: Ether keys every
+   * Viewer's plays, ratings, favourites and playlist entries by the item's rating key, a sequence
+   * number a re-written id never gets back (`allocateSeqRangeTx`, `internal/pluginitems/store.go`,
+   * v0.4.1; measured on a throwaway Ether 2026-12-19, #66: the old rows stay, keyed by the old
+   * number, and a playlist keeps its entry, counted in its length but shown to no app).
+   */
+  private forget(ids: string[]) {
+    const gone = new Set(ids);
+    for (const m of this.byViewer.values()) for (const id of gone) m.delete(id);
+    for (const lists of this.lists.values()) for (const p of lists) p.entries = p.entries.map((e) => (gone.has(e) ? `elsewhere:deleted-${e}` : e));
   }
   private of(viewer: string | null): Map<string, KindItemState> {
     if (!viewer) throw new Error("kinds.state: adapter requests only");
@@ -49,6 +62,9 @@ export class EtherStores {
     const { rating: _r, ...st } = this.one(id);
     this.of(this.viewer).set(id, rating === 0 ? st : { ...st, rating });
   };
+  /** The Viewer's starred items of the kind that exist, newest first as Ether lists them (here: as starred). */
+  favorites = (_kind: string, query: { limit?: number } = {}): KindFavorite[] =>
+    [...this.of(this.viewer).values()].filter((st) => st.favorite && this.exists(st.id)).slice(0, query.limit ?? 1000).map((st) => ({ id: st.id, level: "scene", addedAt: 0 }));
   favorite = (_kind: string, ids: string[], on: boolean) => {
     for (const id of ids.filter(this.exists)) this.of(this.viewer).set(id, { ...this.one(id), favorite: on });
   };

@@ -47,6 +47,7 @@ import { findGroup, findGroups, listGroups, type GroupContext, type SceneRunner 
 import { askForReleases } from "../playback/asked.ts";
 import { mergeFoldsFor } from "../local/fold.ts";
 import { mergeThePornDBFor } from "../theporndb/merge.ts";
+import { noteLookedUp } from "../scope/seen.ts";
 import { mergedInto } from "../theporndb/merged.ts";
 import { isLocalSourceId, localFileSources } from "../local/sources.ts";
 import { directVersion } from "./versions.ts";
@@ -504,6 +505,8 @@ async function answerData(host: Host, request: GraphQLRequest, options: GraphQLO
       case "FindScene": {
         const item = await findScene(host, String(vars.id ?? ""));
         if (!item) return { data: { findScene: null } };
+        // Opened: its lookup record restarts its Rolling window (`scope/seen.ts`).
+        await noteLookedUp(host, [item.id]);
         const states = state ? await state.scenes([item.id]) : new Map();
         // The Scene's Local files, best first; the Viewer's remembered version plays as Direct
         // (`versions.ts`). Opening a Scene with a Local file has its Releases searched in the

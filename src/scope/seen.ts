@@ -1,0 +1,59 @@
+// Lookup records (spec docs/stashdb-scopes/spec.md, "Touched, opened and looked up"): each Scene's
+// last day looked up (kept by a lookup, `theporndb/on-demand.ts` `keepFetched`), or opened
+// (FindScene, its stream or screenshot route, `stash/graphql.ts`, `stash/routes.ts`). Not Touched:
+// a record only restarts the Rolling window, which the removal task reads.
+//
+// **Where:** `scope/seen/<2 hex>`, 256 keys by the Scene id's first two hex digits (a ThePornDB
+// Scene's by its UUID's, not the `d` of `tpdb-`), so the removal task's walk by id reads each key
+// about twice a pass (StashDB's bare ids, then `tpdb-`). Each key is `{id: day}`, the day a UTC day
+// number. A Local Scene is never removed, so it has none.
+//
+// **Cost:** a Scene already noted today is read and not written again, so a Viewer's many Range
+// requests of one stream or a list's screenshots write a key once a day at most. A key holds at most
+// `SEEN_A_KEY` Scenes (~50 bytes each); a full one drops its oldest record first (a Touched Scene
+// needs none, and an untouched one so old is past most Rolling windows).
+
+import type { Host } from "../host.ts";
+import { LOCAL_SCENE_PREFIX, THEPORNDB_PREFIX } from "../catalogue/scene-id.ts";
+import { readJSON } from "../storage.ts";
+
+const DAY_MS = 86_400_000;
+/** Records one key holds at most. */
+export const SEEN_A_KEY = 1_000;
+
+/** The UTC day number of a time. */
+export const dayOf = (ms: number): number => Math.floor(ms / DAY_MS);
+
+/** A Scene id's hex digits, a ThePornDB Scene's UUID's: what its keys are bucketed by. */
+export function hexOf(id: string): string {
+  return id.toLowerCase().replace(THEPORNDB_PREFIX, "").replace(/[^0-9a-f]/g, "");
+}
+
+const seenKey = (id: string) => `scope/seen/${hexOf(id).slice(0, 2).padEnd(2, "0")}`;
+
+type Seen = Record<string, number>;
+
+/** Notes these Scenes looked up or opened on the day of `now`. A storage failure is skipped: a record is a hint, never a Viewer's answer. */
+export async function noteLookedUp(host: Pick<Host, "kv">, ids: string[], now = Date.now()): Promise<void> {
+  const day = dayOf(now);
+  const byKey = new Map<string, string[]>();
+  for (const id of ids) if (!id.startsWith(LOCAL_SCENE_PREFIX)) byKey.set(seenKey(id), [...(byKey.get(seenKey(id)) ?? []), id]);
+  for (const [key, group] of byKey) {
+    try {
+      const seen = (await readJSON<Seen>(host.kv, key, (v) => typeof v === "object" && !Array.isArray(v))) ?? {};
+      if (group.every((id) => seen[id] === day)) continue;
+      for (const id of group) seen[id] = day;
+      const kept = Object.entries(seen).sort((a, b) => b[1] - a[1]).slice(0, SEEN_A_KEY);
+      await host.kv.put(key, JSON.stringify(Object.fromEntries(kept)));
+    } catch {
+      // Storage full or failing: the Scene keeps its older record, or none. Never room made for it
+      // at the Releases' cost (`putMakingRoom`).
+    }
+  }
+}
+
+/** The day this Scene was last looked up or opened, or null. */
+export async function lookedUpOn(host: Pick<Host, "kv">, id: string): Promise<number | null> {
+  const seen = await readJSON<Seen>(host.kv, seenKey(id), (v) => typeof v === "object" && !Array.isArray(v));
+  return seen?.[id] ?? null;
+}

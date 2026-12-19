@@ -144,7 +144,9 @@
     "contributes": {
       "events": {
         "subscribe": [
-          "plugin.folders.changed"
+          "plugin.folders.changed",
+          "viewer.watch.watched",
+          "viewer.watch.progress"
         ]
       },
       "pages": [
