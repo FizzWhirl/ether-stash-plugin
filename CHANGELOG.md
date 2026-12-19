@@ -13,8 +13,8 @@ Ether it needs when that changes.
   never more than two requests ahead of Background work), with their search, Favourites only, a
   Studio, Performer or Tag opened, Studio logos and Performer pictures. A page shown in the last 10
   minutes is not asked again; while ThePornDB is busy or refusing, a page comes back empty instead
-  of an error. In ThePornDB's order, with 0 Scenes each (ThePornDB gives no count). With both keys,
-  nothing changes.
+  of an error. In ThePornDB's order, with 0 Scenes each (ThePornDB gives no count). StashFlow's home
+  counts answer too (the lists' sizes ThePornDB last gave, else 0). With both keys, nothing changes.
 - **Days of new ThePornDB Scenes are walked again:** ThePornDB fills a day in over weeks, so each
   day imported is walked again when it is 7 days old and when it is 30, keeping what was added since
   (about 150 ThePornDB requests each, two a day, after the new days). The Status page's row adds how

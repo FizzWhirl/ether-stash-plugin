@@ -1284,16 +1284,27 @@ export async function findTag(host: Host, db: StashDB, id: string, mine: Mine = 
 
 const UUID_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-/** StashFlow's home counts: Scenes the viewer can see, and StashDB's directory sizes. */
-export async function stats(host: Host, db: StashDB) {
+/** The directory's sizes on StashFlow's home screen. */
+export interface DirectorySizes {
+  performers: number;
+  studios: number;
+  tags: number;
+}
+
+/** StashDB's directory sizes. */
+export async function stashDbSizes(db: StashDB): Promise<DirectorySizes> {
   const one = { page: 1, per_page: 1, sort: "NAME", direction: "ASC" } as const;
+  const [performers, studios, tags] = await Promise.all([db.performers(one), db.studios(one), db.tags(one)]);
+  return { performers: performers.count, studios: studios.count, tags: tags.count };
+}
+
+/** StashFlow's home counts: Scenes the viewer can see, and the directory's sizes (StashDB's, or with ThePornDB alone `thePornDBSizes`). */
+export async function stats(host: Host, sizes: DirectorySizes | Promise<DirectorySizes>) {
   const browse = host.kinds?.browse;
-  const [scenes, performers, studios, tags] = await Promise.all([
+  const [scenes, { performers, studios, tags }] = await Promise.all([
     // "exact": no facets, so Ether's tally (free); unasked, v0.3.18 may leave it out (ether#682).
     browse ? browse.call(host.kinds, KIND, { limit: 1, total: "exact" }) : { items: [] },
-    db.performers(one),
-    db.studios(one),
-    db.tags(one),
+    sizes,
   ]);
   return {
     __typename: "StatsResultType",
@@ -1305,9 +1316,9 @@ export async function stats(host: Host, db: StashDB) {
     images_size: 0,
     gallery_count: 0,
     group_count: 0,
-    performer_count: performers.count,
-    studio_count: studios.count,
-    tag_count: tags.count,
+    performer_count: performers,
+    studio_count: studios,
+    tag_count: tags,
     total_o_count: 0,
     total_play_count: 0,
     total_play_duration: 0,

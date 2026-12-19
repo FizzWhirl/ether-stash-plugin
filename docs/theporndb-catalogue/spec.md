@@ -137,7 +137,8 @@ Scene. A key removed leaves its Scenes in place, no longer synced.
   an empty page, never an error. ThePornDB's order whatever the sort (its list orders were never
   measured), names only as criteria, `scene_count` 0 (its answers carry none), logos and pictures
   ThePornDB's own `*.theporndb.net` addresses, loaded by the app. A single read remembers the name
-  for its Scene list. With both keys the directory stays StashDB's. A ThePornDB
+  for its Scene list. GetStats: Ether's Scene count and the totals of the lists' kept first pages,
+  else 0, asking ThePornDB nothing. With both keys the directory stays StashDB's. A ThePornDB
   Scene's StashFlow picture is the adapter's screenshot route answered with Ether's `art` reply
   (the kept item's poster art through Ether's image proxy). The Scene list's filters sent to
   ThePornDB (`TPDB_QUERY` in `theporndb/source.ts`) were measured on 2026-12-18: `site_id` with
