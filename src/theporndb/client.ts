@@ -221,7 +221,7 @@ export const pause = {
       // Spinning: nothing else to do until the turn comes.
     }
   },
-  /** Waits this long for another request's work (`on-demand.ts`, `waitForFetch`): a spin here; tests let the other request run. */
+  /** Waits this long for another request's work (`lookups/lookups.ts`, `waitForFetch`): a spin here; tests let the other request run. */
   async idle(ms: number): Promise<void> {
     pause.until(Date.now() + ms);
   },

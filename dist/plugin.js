@@ -1234,7 +1234,7 @@
           while (Date.now() < at && real() - begun < ms) {
           }
         },
-        /** Waits this long for another request's work (`on-demand.ts`, `waitForFetch`): a spin here; tests let the other request run. */
+        /** Waits this long for another request's work (`lookups/lookups.ts`, `waitForFetch`): a spin here; tests let the other request run. */
         async idle(ms) {
           pause.until(Date.now() + ms);
         }
@@ -21165,24 +21165,17 @@ Answer with the JSON object only.` }
 
   // src/theporndb/on-demand.ts
   init_scene_id();
+
+  // src/lookups/lookups.ts
   init_criteria();
-  init_numbers();
   init_sha256();
   init_client2();
-  init_key2();
-  init_gap_fill();
-  init_key_removed();
-  init_refusals();
-  init_keep();
-  init_stashdb_lists();
-  init_jav_movies();
-  init_source2();
-  var ASK_PREFIX = "theporndb/ask/";
-  var ON_DEMAND_SCENES = 250;
+  var ASK_PREFIX = "lookups/ask/";
+  var MAX_ASKS = 1e3;
   var ASK_AGAIN_MS = 24 * 60 * 6e4;
   var FORGET_AFTER_MS = 7 * 24 * 60 * 6e4;
   var MAX_TERM = 200;
-  var keyOf4 = (ask2) => ask2.kind === "search" ? `${ASK_PREFIX}search/${sha256Hex(ask2.term.toLowerCase()).slice(0, 32)}` : `${ASK_PREFIX}${ask2.kind}/${thePornDBUuidOf(ask2.id)}`;
+  var keyOf4 = (adapter, ask2) => `${ASK_PREFIX}${adapter.source}/${ask2.kind === "search" ? `search/${sha256Hex(ask2.term.toLowerCase()).slice(0, 32)}` : `${ask2.kind}/${adapter.keyId(ask2.id)}`}`;
   async function readAsk(host, key) {
     try {
       const raw = await host.kv.get(key);
@@ -21192,30 +21185,52 @@ Answer with the JSON object only.` }
       return null;
     }
   }
-  function normalised(ask2) {
-    if (ask2.kind !== "search") return ask2.id.toLowerCase().startsWith(THEPORNDB_PREFIX) ? ask2 : null;
+  var writeAsk = (host, key, record) => host.kv.put(key, JSON.stringify(record));
+  function normalised(adapter, ask2) {
+    if (ask2.kind !== "search") return adapter.owns(ask2.id) ? ask2 : null;
     const term = ask2.term.trim().replace(/\s+/g, " ");
     return term === "" || term.length > MAX_TERM ? null : { kind: "search", term };
   }
-  async function askThePornDB(host, given, now = Date.now()) {
+  async function leaveForBackground(host, adapter, given, now = Date.now()) {
     try {
-      const ask2 = normalised(given);
+      const ask2 = normalised(adapter, given);
       if (!ask2) return false;
-      if (!await readThePornDBKey(host)) return false;
-      const key = keyOf4(ask2);
+      if (!await adapter.connect(host)) return false;
+      const key = keyOf4(adapter, ask2);
       const known2 = await readAsk(host, key);
       if (known2 && (known2.doneAt === void 0 || now - known2.doneAt < ASK_AGAIN_MS)) return false;
-      await host.kv.put(key, JSON.stringify({ v: 1, ask: ask2, askedAt: now }));
+      await writeAsk(host, key, { v: 1, ask: ask2, askedAt: now });
       return true;
     } catch {
       return false;
     }
   }
+  async function openAsks(host, adapter, now) {
+    let keys;
+    try {
+      keys = await host.kv.list(ASK_PREFIX);
+    } catch {
+      return [];
+    }
+    const forget3 = (key) => Promise.resolve(host.kv.delete(key)).catch(() => void 0);
+    const kept2 = [];
+    for (const key of keys) {
+      const record = await readAsk(host, key);
+      if (!record || record.doneAt !== void 0 && now - record.doneAt > FORGET_AFTER_MS) await forget3(key);
+      else kept2.push({ key, record });
+    }
+    if (kept2.length > MAX_ASKS) {
+      const order2 = (r) => r.doneAt === void 0 ? [1, r.askedAt] : [0, r.doneAt];
+      kept2.sort((a, b) => order2(a.record)[0] - order2(b.record)[0] || order2(a.record)[1] - order2(b.record)[1]);
+      for (const { key } of kept2.splice(0, kept2.length - MAX_ASKS)) await forget3(key);
+    }
+    const mine = `${ASK_PREFIX}${adapter.source}/`;
+    return kept2.filter(({ key, record }) => key.startsWith(mine) && record.doneAt === void 0).sort((a, b) => a.record.askedAt - b.record.askedAt);
+  }
   var STASHFLOW_WAITS_MS = 15e3;
   var ETHER_DEADLINE_MS = 3e4;
   var ANSWER_MARGIN_MS = 2e3;
   var KEEP_MS = 2e3;
-  var VIEWER_FETCH_MS = 4e3;
   var TRY_AGAIN_MS = 1e4;
   function viewerAnswerBy(header2, startedAt) {
     const end = header2 ? Date.parse(header2) : NaN;
@@ -21223,52 +21238,40 @@ Answer with the JSON object only.` }
     const arrived = Math.min(startedAt, end - ETHER_DEADLINE_MS);
     return Math.min(end, arrived + STASHFLOW_WAITS_MS) - ANSWER_MARGIN_MS;
   }
-  async function askForFoundScenes(host, filter, criteria, answerBy = viewerAnswerBy(void 0, Date.now()), now = Date.now()) {
+  async function lookUpFoundScenes(host, adapters, filter, criteria, answerBy = viewerAnswerBy(void 0, Date.now()), now = Date.now()) {
     const q = typeof filter.q === "string" ? filter.q.trim() : "";
-    const named3 = (key) => idsOf2(criteria[key]).filter((id) => sourceOfId(id) === "theporndb");
     const page = Math.max(1, filter.page ?? 1);
-    const perPage = filter.per_page && filter.per_page > 0 ? filter.per_page : PER_PAGE;
-    const asks = [
-      ...q !== "" ? [{ kind: "search", term: q }] : [],
-      ...named3("studios").map((id) => ({ kind: "studio", id })),
-      ...named3("performers").map((id) => ({ kind: "performer", id }))
-    ];
-    const sole = q === "" && asks.length === 1 && onlyCriterion(criteria) ? asks[0] : null;
+    const sole = q === "" && onlyCriterion(criteria) ? soleList(criteria) : null;
     const out = { grew: false, total: null };
-    for (const ask2 of asks) {
-      const answered = await answerInRequest(host, ask2, { page, perPage }, answerBy, now);
-      if (answered?.grew) out.grew = true;
-      if (ask2 === sole && answered?.total !== void 0) out.total = answered.total;
-      if (!answered && (page === 1 || ask2.kind !== "search")) await askThePornDB(host, ask2, now);
-    }
-    const stashList = q === "" && asks.length === 0 && onlyCriterion(criteria) ? soleStashDbList(criteria) : null;
-    const twin = stashList ? await twinWorthFetching(host, stashList, answerBy, now) : null;
-    if (twin) {
-      const answered = await answerInRequest(host, twin, { page, perPage }, answerBy, now);
-      if (answered?.grew) out.grew = true;
-      if (!answered) await askThePornDB(host, twin, now);
+    for (const adapter of adapters) {
+      const perPage = filter.per_page && filter.per_page > 0 ? filter.per_page : adapter.perPage;
+      const named3 = (key) => idsOf2(criteria[key]).filter((id) => adapter.owns(id));
+      const asks = [
+        ...q !== "" ? [{ kind: "search", term: q }] : [],
+        ...named3("studios").map((id) => ({ kind: "studio", id })),
+        ...named3("performers").map((id) => ({ kind: "performer", id }))
+      ];
+      for (const ask2 of asks) {
+        const answered = await answerInRequest(host, adapter, ask2, { page, perPage }, answerBy, now);
+        if (answered?.grew) out.grew = true;
+        if (sole && ask2.kind !== "search" && answered?.total !== void 0) out.total = answered.total;
+        if (!answered && (page === 1 || ask2.kind !== "search")) await leaveForBackground(host, adapter, ask2, now);
+      }
+      const beside = sole && asks.length === 0 && adapter.besideList ? await adapter.besideList(host, sole, answerBy, now).catch(() => null) : null;
+      if (beside) {
+        const answered = await answerInRequest(host, adapter, beside, { page, perPage }, answerBy, now);
+        if (answered?.grew) out.grew = true;
+        if (!answered) await leaveForBackground(host, adapter, beside, now);
+      }
     }
     return out;
   }
-  function soleStashDbList(criteria) {
+  function soleList(criteria) {
     for (const key of ["studios", "performers"]) {
       const [id] = idsOf2(criteria[key]);
-      if (id && sourceOfId(id) === "stashdb") return { kind: key === "studios" ? "studio" : "performer", id };
+      if (id) return { kind: key === "studios" ? "studio" : "performer", id };
     }
     return null;
-  }
-  async function twinWorthFetching(host, list, answerBy, now) {
-    try {
-      const twin = await thePornDBTwinOf(host.kv, list);
-      if (!twin) return null;
-      const token2 = await readThePornDBKey(host);
-      const stashdb = token2 ? await stashDbBeside(boundedBy(host, answerBy)) : null;
-      if (!token2 || !stashdb) return null;
-      const more = await twinVerdict(host, viewerThePornDB(thePornDBFor(host, token2), answerBy - KEEP_MS), stashdb, list, twin, now);
-      return more ? { kind: list.kind, id: twin } : null;
-    } catch {
-      return null;
-    }
   }
   function onlyCriterion(criteria) {
     const given = Object.entries(criteria).filter(([, v]) => v !== null && v !== void 0);
@@ -21277,35 +21280,35 @@ Answer with the JSON object only.` }
     const modifier = value.modifier;
     return (key === "studios" || key === "performers") && idsOf2(value).length === 1 && (modifier === void 0 || modifier === "INCLUDES" || modifier === "INCLUDES_ALL");
   }
-  var pagesFor = (scenes2) => Math.ceil(Math.max(0, scenes2) / PER_PAGE);
-  function fetchedOf(record) {
+  var pagesFor = (adapter, scenes2) => Math.ceil(Math.max(0, scenes2) / adapter.perPage);
+  function fetchedOf(adapter, record) {
     const fetched = record.fetched ?? (record.ask.kind === "search" && record.doneAt !== void 0 && !record.failed ? 1 : 0);
-    return { fetched, covered: record.covered ?? fetched * PER_PAGE };
+    return { fetched, covered: record.covered ?? fetched * adapter.perPage };
   }
-  var lastPageOf = (record) => Math.min(LAST_PAGE, record.total === void 0 ? LAST_PAGE : Math.max(1, Math.ceil(record.total / PER_PAGE)));
-  var endedOf = (record) => record.total !== void 0 && fetchedOf(record).fetched >= lastPageOf(record);
+  var lastPageOf = (adapter, record) => Math.min(adapter.lastPage, record.total === void 0 ? adapter.lastPage : Math.max(1, Math.ceil(record.total / adapter.perPage)));
+  var endedOf = (adapter, record) => record.total !== void 0 && fetchedOf(adapter, record).fetched >= lastPageOf(adapter, record);
   var fetchingByOther = (record, me) => record.fetching !== void 0 && record.fetching.by !== me && record.fetching.until > Date.now();
   var FETCH_WAIT_STEP_MS = 200;
   var claimToken = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
   async function changeAsk(host, key, fallback, change) {
     const changed = change(await readAsk(host, key) ?? fallback);
-    await host.kv.put(key, JSON.stringify(changed));
+    await writeAsk(host, key, changed);
     return changed;
   }
-  async function waitForFetch(host, key, base2, target2, answerBy) {
+  async function waitForFetch(host, adapter, key, base2, target2, answerBy) {
     let latest = await changeAsk(host, key, base2, (l) => l.fetching ? { ...l, fetching: { ...l.fetching, wantTo: Math.max(l.fetching.wantTo ?? 0, target2) } } : l);
-    while (latest.fetching && latest.fetching.until > Date.now() && fetchedOf(latest).covered < target2 && !endedOf(latest) && Date.now() + FETCH_WAIT_STEP_MS < answerBy) {
+    while (latest.fetching && latest.fetching.until > Date.now() && fetchedOf(adapter, latest).covered < target2 && !endedOf(adapter, latest) && Date.now() + FETCH_WAIT_STEP_MS < answerBy) {
       await pause.idle(FETCH_WAIT_STEP_MS);
       latest = await readAsk(host, key) ?? latest;
     }
     return latest;
   }
-  async function answerInRequest(host, given, asked2, answerBy, now) {
+  async function answerInRequest(host, adapter, given, asked2, answerBy, now) {
     try {
-      const ask2 = normalised(given);
-      const token2 = await readThePornDBKey(host);
-      if (!ask2 || !token2) return null;
-      const key = keyOf4(ask2);
+      const ask2 = normalised(adapter, given);
+      const source = ask2 ? await adapter.connect(host) : null;
+      if (!ask2 || !source) return null;
+      const key = keyOf4(adapter, ask2);
       const me = claimToken();
       const known2 = await readAsk(host, key);
       let base2 = known2 && (known2.doneAt === void 0 || now - known2.doneAt < ASK_AGAIN_MS) ? known2 : { v: 1, ask: ask2, askedAt: now };
@@ -21315,9 +21318,9 @@ Answer with the JSON object only.` }
       const keptBefore = base2.kept ?? 0;
       const answered = (record) => ({ grew: (record.kept ?? 0) > keptBefore, ...record.total === void 0 || record.heldOnly ? {} : { total: record.total } });
       if (list && asked2.page > 1 && base2.heldOnly && !fetchingByOther(base2, me)) return answered(base2);
-      if (fetchingByOther(base2, me)) base2 = await waitForFetch(host, key, base2, target2, answerBy);
-      const { fetched, covered: covered2 } = fetchedOf(base2);
-      const want = Math.min(fetched + pagesFor(target2 - covered2), lastPageOf(base2));
+      if (fetchingByOther(base2, me)) base2 = await waitForFetch(host, adapter, key, base2, target2, answerBy);
+      const { fetched, covered: covered2 } = fetchedOf(adapter, base2);
+      const want = Math.min(fetched + pagesFor(adapter, target2 - covered2), lastPageOf(adapter, base2));
       if (want <= fetched) return answered(first || base2.heldOnly ? await changeAsk(host, key, base2, (latest) => withoutHeldOnly(latest)) : base2);
       if (fetchingByOther(base2, me)) return answered(base2);
       if (base2.triedAt !== void 0 && now - base2.triedAt < TRY_AGAIN_MS && (base2.triedNeed ?? 0) >= want) return answered(base2);
@@ -21333,28 +21336,29 @@ Answer with the JSON object only.` }
         (latest) => fetchingByOther(latest, me) ? latest : { ...first ? withoutHeldOnly(latest) : latest, triedAt: now, triedNeed: Math.max(want, latest.triedNeed ?? 0), fetching: { by: me, until: answerBy, wantTo: target2 } }
       );
       const claimed = await readAsk(host, key) ?? base2;
-      if (claimed.fetching?.by !== me) return answered(await waitForFetch(host, key, claimed, target2, answerBy));
-      const got = await fetchAndKeep(host, thePornDBFor(host, token2), ask2, { from: fetched, want, target: target2, covered: covered2 }, fetchUntil, answerBy, now, {
+      if (claimed.fetching?.by !== me) return answered(await waitForFetch(host, adapter, key, claimed, target2, answerBy));
+      const reader = source.reader(ask2, { fetchUntil, answerBy, now });
+      const got = await fetchAndKeep(adapter, reader, { from: fetched, want, target: target2, covered: covered2 }, {
         claim: (upTo) => changeAsk(host, key, base2, (latest) => ({ ...latest, triedNeed: Math.max(upTo, latest.triedNeed ?? 0) })),
         wanted: async () => (await readAsk(host, key))?.fetching?.wantTo ?? 0,
         kept: (page, shown, written, total) => changeAsk(host, key, base2, (latest) => {
-          const out = { ...latest, kept: (latest.kept ?? 0) + written, ...total === void 0 ? {} : { total } };
-          const at = fetchedOf(latest);
+          const out = { ...latest, kept: (latest.kept ?? 0) + written, total };
+          const at = fetchedOf(adapter, latest);
           if (at.fetched === page - 1) Object.assign(out, { fetched: page, covered: at.covered + shown });
           return out;
         })
       });
-      await rememberThePornDBNumbers(host, got.numbers);
+      await reader.finish();
       const done = await changeAsk(host, key, base2, (latest) => {
         const out = { ...latest };
         if (out.fetching?.by === me) delete out.fetching;
-        const reached = fetchedOf(out).fetched >= got.want || endedOf(out);
+        const reached = fetchedOf(adapter, out).fetched >= got.want || endedOf(adapter, out);
         if (first && !reached && !fetchingByOther(out, me)) out.heldOnly = true;
         else if (reached) delete out.heldOnly;
         return out;
       });
       if (!list && got.pages > fetched && done.doneAt === void 0 && done.lists === void 0) {
-        const lists = (await listsKept(host)).filter((l) => l !== "scenes");
+        const lists = await source.laterLists?.() ?? [];
         await changeAsk(host, key, done, (latest) => lists.length === 0 ? { ...latest, doneAt: now } : { ...latest, lists });
       }
       return answered(done);
@@ -21367,47 +21371,116 @@ Answer with the JSON object only.` }
     delete out.heldOnly;
     return out;
   };
-  function viewerThePornDB(tpdb, until2) {
-    const get2 = (path, query) => {
-      if (until2 - Date.now() < LEAST_FETCH_MS) return Promise.reject(new ThePornDBError("unreachable", "The Viewer's time for ThePornDB ran out"));
-      return tpdb.getNow(path, query, { aheadMs: VIEWER_AHEAD_MS, deadline: until2, timeoutMs: VIEWER_FETCH_MS });
-    };
-    return { ...tpdb, get: get2, getNow: get2 };
-  }
-  async function fetchAndKeep(host, tpdb, ask2, reach, fetchUntil, answerBy, now, hooks) {
-    const lists = thePornDBListsFor(host, viewerThePornDB(tpdb, fetchUntil));
-    const out = { pages: reach.from, want: reach.want, numbers: [] };
+  async function fetchAndKeep(adapter, reader, reach, hooks) {
+    const out = { pages: reach.from, want: reach.want };
     let shown = 0;
     try {
-      let query;
-      if (ask2.kind === "search") query = { q: ask2.term };
-      else {
-        const number = await lists.numberOf(ask2.kind === "studio" ? "sites" : "performers", ask2.id);
-        if (number === null) {
-          await hooks.kept(reach.from + 1, 0, 0, 0);
-          return { ...out, pages: reach.from + 1 };
-        }
-        query = { ...ask2.kind === "studio" ? TPDB_QUERY.site(number) : TPDB_QUERY.performer(number), ...TPDB_QUERY.newestReleased };
-      }
       while (out.pages < out.want) {
-        const got = await lists.scenes(query, out.pages + 1, PER_PAGE);
-        out.numbers.push(...got.numbers);
-        const kept2 = await keepInRequest(host, got.scenes, now, answerBy);
-        if (!kept2.whole) break;
+        const got = await reader.page(out.pages + 1);
+        if (!got.whole) break;
         out.pages++;
-        shown += kept2.shown;
-        await hooks.kept(out.pages, kept2.shown, kept2.written, got.count);
-        if (got.scenes.length < PER_PAGE) break;
+        shown += got.shown;
+        await hooks.kept(out.pages, got.shown, got.written, got.count);
+        if (got.scenes < adapter.perPage) break;
         const target2 = Math.max(reach.target, await hooks.wanted());
-        const last = Math.min(LAST_PAGE, Math.max(1, Math.ceil(got.count / PER_PAGE)));
+        const last = Math.min(adapter.lastPage, Math.max(1, Math.ceil(got.count / adapter.perPage)));
         if (out.pages === out.want && reach.covered + shown < target2 && out.pages < last) {
-          out.want = Math.min(last, out.pages + pagesFor(target2 - reach.covered - shown));
+          out.want = Math.min(last, out.pages + pagesFor(adapter, target2 - reach.covered - shown));
           await hooks.claim(out.want);
         }
       }
     } catch {
     }
     return out;
+  }
+  function boundedBy(host, until2) {
+    const http2 = host.http;
+    const bound = (request) => {
+      const left = until2 - Date.now();
+      if (left < 1) throw new Error("The Viewer's time ran out");
+      return { ...request, timeoutMs: Math.min(request.timeoutMs ?? left, left) };
+    };
+    const view = Object.create(host);
+    Object.defineProperty(view, "http", {
+      value: { ...http2, fetch: (r) => http2.fetch(bound(r)), fetchMany: (rs, o) => http2.fetchMany(rs.map(bound), o) }
+    });
+    return view;
+  }
+
+  // src/theporndb/on-demand.ts
+  init_numbers();
+  init_client2();
+  init_key2();
+  init_gap_fill();
+  init_key_removed();
+  init_refusals();
+  init_keep();
+  init_stashdb_lists();
+  init_jav_movies();
+  init_source2();
+  var ON_DEMAND_SCENES = 250;
+  var VIEWER_FETCH_MS = 4e3;
+  var thePornDBLookups = {
+    source: "theporndb",
+    perPage: PER_PAGE,
+    lastPage: LAST_PAGE,
+    owns: (id) => id.toLowerCase().startsWith(THEPORNDB_PREFIX),
+    keyId: (id) => thePornDBUuidOf(id),
+    async connect(host) {
+      const token2 = await readThePornDBKey(host);
+      if (!token2) return null;
+      return {
+        reader: (ask2, { fetchUntil, answerBy, now }) => thePornDBReader(host, viewerThePornDB(thePornDBFor(host, token2), fetchUntil), ask2, answerBy, now),
+        // A search's JAV titles and movies, when kept, are Background work's.
+        laterLists: async () => (await listsKept(host)).filter((l) => l !== "scenes")
+      };
+    },
+    besideList: (host, list, answerBy, now) => sourceOfId(list.id) === "stashdb" ? twinWorthFetching(host, list, answerBy, now) : Promise.resolve(null)
+  };
+  var askThePornDB = (host, ask2, now = Date.now()) => leaveForBackground(host, thePornDBLookups, ask2, now);
+  function askForFoundScenes(host, filter, criteria, answerBy = viewerAnswerBy(void 0, Date.now()), now = Date.now()) {
+    return lookUpFoundScenes(host, [thePornDBLookups], filter, criteria, answerBy, now);
+  }
+  async function twinWorthFetching(host, list, answerBy, now) {
+    try {
+      const twin = await thePornDBTwinOf(host.kv, list);
+      if (!twin) return null;
+      const token2 = await readThePornDBKey(host);
+      const stashdb = token2 ? await stashDbBeside(boundedBy(host, answerBy)) : null;
+      if (!token2 || !stashdb) return null;
+      const more = await twinVerdict(host, viewerThePornDB(thePornDBFor(host, token2), answerBy - KEEP_MS), stashdb, list, twin, now);
+      return more ? { kind: list.kind, id: twin } : null;
+    } catch {
+      return null;
+    }
+  }
+  function thePornDBReader(host, tpdb, ask2, answerBy, now) {
+    const lists = thePornDBListsFor(host, tpdb);
+    const numbers2 = [];
+    let query;
+    const queryOf2 = async () => {
+      if (ask2.kind === "search") return { q: ask2.term };
+      const number = await lists.numberOf(ask2.kind === "studio" ? "sites" : "performers", ask2.id);
+      return number === null ? null : { ...ask2.kind === "studio" ? TPDB_QUERY.site(number) : TPDB_QUERY.performer(number), ...TPDB_QUERY.newestReleased };
+    };
+    return {
+      async page(page) {
+        const asked2 = await (query ??= queryOf2());
+        if (asked2 === null) return { count: 0, scenes: 0, written: 0, shown: 0, whole: true };
+        const got = await lists.scenes(asked2, page, PER_PAGE);
+        numbers2.push(...got.numbers);
+        const kept2 = await keepInRequest(host, got.scenes, now, answerBy);
+        return { count: got.count, scenes: got.scenes.length, ...kept2 };
+      },
+      finish: () => rememberThePornDBNumbers(host, numbers2)
+    };
+  }
+  function viewerThePornDB(tpdb, until2) {
+    const get2 = (path, query) => {
+      if (until2 - Date.now() < LEAST_FETCH_MS) return Promise.reject(new ThePornDBError("unreachable", "The Viewer's time for ThePornDB ran out"));
+      return tpdb.getNow(path, query, { aheadMs: VIEWER_AHEAD_MS, deadline: until2, timeoutMs: VIEWER_FETCH_MS });
+    };
+    return { ...tpdb, get: get2, getNow: get2 };
   }
   async function keepInRequest(host, scenes2, now, until2) {
     const out = { written: 0, shown: 0, whole: true };
@@ -21430,37 +21503,9 @@ Answer with the JSON object only.` }
     }
     return out;
   }
-  function boundedBy(host, until2) {
-    const http2 = host.http;
-    const bound = (request) => {
-      const left = until2 - Date.now();
-      if (left < 1) throw new Error("The Viewer's time ran out");
-      return { ...request, timeoutMs: Math.min(request.timeoutMs ?? left, left) };
-    };
-    const view = Object.create(host);
-    Object.defineProperty(view, "http", {
-      value: { ...http2, fetch: (r) => http2.fetch(bound(r)), fetchMany: (rs, o) => http2.fetchMany(rs.map(bound), o) }
-    });
-    return view;
-  }
   async function keepFetched(host, scenes2, now) {
     const fits = await stashDbKeyRemoved(host) ? await mayBeStashDbs(host, scenes2) : /* @__PURE__ */ new Set();
     return keepThePornDBScenes(host, fits.size > 0 ? scenes2.filter((s) => !fits.has(s.id)) : scenes2, now, { inPlace: true });
-  }
-  async function openAsks(host, now) {
-    const out = [];
-    let keys;
-    try {
-      keys = await host.kv.list(ASK_PREFIX);
-    } catch {
-      return [];
-    }
-    for (const key of keys) {
-      const record = await readAsk(host, key);
-      if (!record || record.doneAt !== void 0 && now - record.doneAt > FORGET_AFTER_MS) await Promise.resolve(host.kv.delete(key)).catch(() => void 0);
-      else if (record.doneAt === void 0) out.push({ key, record });
-    }
-    return out.sort((a, b) => a.record.askedAt - b.record.askedAt);
   }
   var count2 = (k, one2) => `${n(k)} ${one2}${k === 1 ? "" : "s"}`;
   var what = (ask2) => ask2.kind === "search" ? `the search \u201C${ask2.term}\u201D` : ask2.kind === "studio" ? "a Studio a Viewer opened" : "a Performer a Viewer opened";
@@ -21490,7 +21535,7 @@ Answer with the JSON object only.` }
   }
   async function thePornDBStep(host, now) {
     const key = await readThePornDBKey(host);
-    const asks = await openAsks(host, now);
+    const asks = await openAsks(host, thePornDBLookups, now);
     const head = asks[0];
     if (!key || !head) return { done: true, progress: "Nothing asked of ThePornDB." };
     const tpdb = thePornDBFor(host, key);
@@ -21514,7 +21559,7 @@ Answer with the JSON object only.` }
     const record = { ...head.record, pages: fetched.pages, lists: fetched.lists, kept: (head.record.kept ?? 0) + kept2.written.length };
     if (fetched.pages === void 0) delete record.pages;
     if (fetched.lists.length === 0) record.doneAt = now;
-    await host.kv.put(head.key, JSON.stringify(record));
+    await writeAsk(host, head.key, record);
     const left = asks.length - (record.doneAt === void 0 ? 0 : 1);
     if (left === 0) return { done: true, progress: `Kept ${count2(record.kept ?? 0, "Scene")} from ThePornDB for ${what(record.ask)}.` };
     return { done: false, progress: `Kept ${count2(record.kept ?? 0, "Scene")} from ThePornDB for ${what(record.ask)}; ${count2(left, "ask")} to fetch.`, continueInMs: REQUEST_GAP_MS };
@@ -21523,7 +21568,7 @@ Answer with the JSON object only.` }
     const record = { ...head.record, doneAt: now, failed: why.slice(0, 200) };
     delete record.pages;
     delete record.lists;
-    await host.kv.put(head.key, JSON.stringify(record));
+    await writeAsk(host, head.key, record);
     const said = `Fetching ${what(record.ask)} from ThePornDB failed: ${record.failed}`;
     host.log?.(`theporndb-on-demand: ${said}`);
     const left = open - 1;
@@ -21532,7 +21577,7 @@ Answer with the JSON object only.` }
   }
   async function thePornDBWanted(host, now) {
     if (!await readThePornDBKey(host)) return null;
-    return (await openAsks(host, now)).length > 0 ? FIRST : null;
+    return (await openAsks(host, thePornDBLookups, now)).length > 0 ? FIRST : null;
   }
   var thePornDBTask = {
     id: "theporndb-on-demand",

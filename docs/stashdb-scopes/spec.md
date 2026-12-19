@@ -110,6 +110,16 @@ And what is looked up is kept for good, so a Catalogue that starts small grows w
   verdict for a StashDB Studio's or Performer's extras (`stashdb-lists.ts`). Its asks move from
   `theporndb/ask/` to `lookups/ask/theporndb/…` (unreleased: no migration). Its Background work
   task keeps its name, "What Viewers look up on ThePornDB".
+- **As built (#59):** `src/lookups/lookups.ts` holds the ask, `answerInRequest`, `waitForFetch`,
+  `lookUpFoundScenes` (the count of a list alone, `besideList` for another source's Studio or
+  Performer alone), `leaveForBackground` and `openAsks`; an adapter (`LookupAdapter`) gives its
+  `perPage`, `lastPage`, `owns`/`keyId`, and `connect(host)` → a `reader(ask, times)` whose
+  `page(n)` fetches, paces and keeps one page (`PageKept`), with `finish()` after (ThePornDB's
+  numbers) and `laterLists()` (a search's lists left to Background work). Each source's Background
+  work step stays its own (ThePornDB's in `on-demand.ts`) over `openAsks`. The 1,000 asks are
+  held to when Background work reads the asks (`openAsks`, every step and each time it is asked
+  whether it is wanted), not on each write, which would read every ask within a Viewer's request:
+  a burst between two reads may pass it briefly. The shared cases: `src/testing/lookup-cases.ts`.
 - **StashDB's adapter:** `searchScenes(term, page, per_page)` for a search (StashDB's order),
   `queryScenes` for a Studio's (`parentStudio`, its child Studios too), a Performer's
   (`performers`) and a Tag's (`tags`) list, sorted `DATE` descending, each with StashDB's `count`.
