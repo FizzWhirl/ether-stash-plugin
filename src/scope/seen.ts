@@ -6,7 +6,8 @@
 // **Where:** `scope/seen/<2 hex>`, 256 keys by the Scene id's first two hex digits (a ThePornDB
 // Scene's by its UUID's, not the `d` of `tpdb-`), so the removal task's walk by id reads each key
 // about twice a pass (StashDB's bare ids, then `tpdb-`). Each key is `{id: day}`, the day a UTC day
-// number. A Local Scene is never removed, so it has none.
+// number. A Local Scene is never removed, so it has none; nor has a StashDB Scene while StashDB's
+// Scope is the whole (`catalogue/scope.ts`). A ThePornDB Scene always may: ThePornDB is never whole.
 //
 // **Cost:** a Scene already noted today is read and not written again, so a Viewer's many Range
 // requests of one stream or a list's screenshots write a key once a day at most. A key holds at most
@@ -14,7 +15,8 @@
 // needs none, and an untouched one so old is past most Rolling windows).
 
 import type { Host } from "../host.ts";
-import { LOCAL_SCENE_PREFIX, THEPORNDB_PREFIX } from "../catalogue/scene-id.ts";
+import { sourceOfId, THEPORNDB_PREFIX } from "../catalogue/scene-id.ts";
+import { scopeIn } from "../catalogue/scope.ts";
 import { readJSON } from "../storage.ts";
 
 const DAY_MS = 86_400_000;
@@ -33,11 +35,21 @@ const seenKey = (id: string) => `scope/seen/${hexOf(id).slice(0, 2).padEnd(2, "0
 
 type Seen = Record<string, number>;
 
+/** Whether StashDB's Scope is the whole of StashDB, whose Scenes are never removed; unread settings count as not. */
+async function stashDbWhole(host: Pick<Host, "settings">): Promise<boolean> {
+  try {
+    return scopeIn(((await host.settings?.get()) ?? {}) as Record<string, unknown>)?.kind === "whole";
+  } catch {
+    return false;
+  }
+}
+
 /** Notes these Scenes looked up or opened on the day of `now`. A storage failure is skipped: a record is a hint, never a Viewer's answer. */
-export async function noteLookedUp(host: Pick<Host, "kv">, ids: string[], now = Date.now()): Promise<void> {
+export async function noteLookedUp(host: Pick<Host, "kv" | "settings">, ids: string[], now = Date.now()): Promise<void> {
   const day = dayOf(now);
   const byKey = new Map<string, string[]>();
-  for (const id of ids) if (!id.startsWith(LOCAL_SCENE_PREFIX)) byKey.set(seenKey(id), [...(byKey.get(seenKey(id)) ?? []), id]);
+  const stashDbToo = ids.some((id) => sourceOfId(id) === "stashdb") && !(await stashDbWhole(host));
+  for (const id of ids) if (sourceOfId(id) === "theporndb" || (stashDbToo && sourceOfId(id) === "stashdb")) byKey.set(seenKey(id), [...(byKey.get(seenKey(id)) ?? []), id]);
   for (const [key, group] of byKey) {
     try {
       const seen = (await readJSON<Seen>(host.kv, key, (v) => typeof v === "object" && !Array.isArray(v))) ?? {};
