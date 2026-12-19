@@ -62,9 +62,10 @@ import { PER_PAGE, REQUEST_GAP_MS, type TpdbSite } from "./client.ts";
 import { unwantHistory, wantHistory } from "./history.ts";
 import { KEY_REMOVED_TEXT, stashDbKeyRemoved } from "./key-removed.ts";
 import { refused } from "./refusals.ts";
-import { keepThePornDBScenes, keptThePornDBItem } from "./keep.ts";
+import { keepThePornDBScenes, keptThePornDBItem, readCreatorSites } from "./keep.ts";
 import { readThePornDBKey, thePornDBFor } from "./key.ts";
 import { listsKept, type ThePornDBList } from "./jav-movies.ts";
+import { queueSiteReads, readNextSite } from "./single-creator.ts";
 import { sceneFromThePornDB } from "./source.ts";
 
 /** The What to import setting listing ThePornDB Studios whose whole history is imported. */
@@ -251,6 +252,11 @@ export async function walkDayPage(host: Host, token: string, day: string, at: Da
     if (later) return { refused: later };
     throw caught;
   }
+  // Rule B: the parentless sites kept here unread are read by the next steps (`single-creator.ts`).
+  if (kept.written.length > 0 && (await readCreatorSites(host)) !== "on") {
+    const written = new Set(kept.written.map((i) => i.id));
+    await queueSiteReads(host, scenes.filter((s) => written.has(s.id)), got.items.flatMap((s) => (s.site ? [s.site] : [])), now);
+  }
   const listEnded = !got.more || got.items.length < PER_PAGE;
   const nextList = listEnded ? lists[lists.indexOf(at.list) + 1] : at.list;
   return { kept: kept.written.length, next: nextList === undefined ? null : { list: nextList, page: listEnded ? 1 : at.page + 1 } };
@@ -272,6 +278,15 @@ export async function windowStep(host: Host, now: number): Promise<TaskStep> {
   const { due, dueAgain, days, state } = await daysToWalk(host, now);
   if (!token || due.length + dueAgain.length === 0) return { done: true, progress: "No new releases to import from ThePornDB." };
   if (await stashDbKeyRemoved(host)) return { done: true, progress: `Importing ThePornDB's new releases waits: ${KEY_REMOVED_TEXT}.` };
+  // A site the walk met unread is read before the next page (rule B, `single-creator.ts`), one a step.
+  try {
+    const read = await readNextSite(host, thePornDBFor(host, token), now);
+    if (read) return { done: false, progress: "Reading a ThePornDB site's newest Scenes, to tell whether it is one creator's own.", continueInMs: REQUEST_GAP_MS };
+  } catch (caught) {
+    const later = refused(caught, "Reading a ThePornDB site's newest Scenes");
+    if (later) return later;
+    throw caught;
+  }
   const lists = await listsKept(host);
   const first = due.length > 0;
   const under = first ? state : (state.rewalk ?? {});
