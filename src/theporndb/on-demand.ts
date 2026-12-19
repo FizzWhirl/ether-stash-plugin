@@ -1,5 +1,5 @@
 // On demand from ThePornDB (#7, ADR-0008 "On demand"; ADR-0009): ThePornDB's adapter of Lookups
-// (`lookups/lookups.ts`), so a Viewer's search in StashFlow, or a ThePornDB Studio or Performer
+// (`lookups/lookups.ts`), so a Viewer's search in StashFlow, or a ThePornDB Studio, Performer or Tag
 // they open, has its ThePornDB Scenes fetched and kept (`keep.ts`: What to import, creator sites,
 // and with StashDB's key the gap-fill) within their request, as Lookups says.
 //
@@ -18,6 +18,9 @@
 //   request ending by the answer's time (`boundedBy`).
 // - **Numbers:** the site and Performer numbers of the Scenes fetched are stored
 //   (`rememberThePornDBNumbers`), so a Studio or Performer they name opens with no look-up.
+//
+// **A StashDB Tag's list** (both keys, the Owner's rule Q7) asks ThePornDB by every ThePornDB Tag
+// shown as it (`pairedTag`, `tagQuery`), always, beside StashDB's ask.
 //
 // **A StashDB Studio's or Performer's list** (both keys, the Owner's decision of 2026-12-19,
 // "Cheaper") asks its ThePornDB twin's list the same way (`besideList`), the same ask, deadline,
@@ -49,7 +52,11 @@
 // cannot read) fails alone: it is noted done with the reason and logged, and the next ask goes on.
 // ThePornDB's pace, its cooldown and StashDB not answering put the step off.
 
-import { sourceOfId, THEPORNDB_PREFIX, thePornDBUuidOf } from "../catalogue/scene-id.ts";
+import { isStashDbId, isThePornDbId, sourceOfId, THEPORNDB_PREFIX, thePornDBUuidOf } from "../catalogue/scene-id.ts";
+import { plain } from "../matching/fold-name.ts";
+import { readApiKey } from "../stashdb/key.ts";
+import { thePornDBNames } from "./names.ts";
+import { stashDbTagPairs } from "./tags.ts";
 import type { CatalogueSource } from "../catalogue/source.ts";
 import type { Host } from "../host.ts";
 import {
@@ -75,7 +82,7 @@ import { keepThePornDBScenes } from "./keep.ts";
 import { noteLookedUp } from "../scope/seen.ts";
 import { thePornDBTwinOf, twinVerdict } from "./stashdb-lists.ts";
 import { listsKept, type ThePornDBList } from "./jav-movies.ts";
-import { rememberThePornDBNumbers, thePornDBListsFor, thePornDBSourceFor, TPDB_QUERY } from "./source.ts";
+import { rememberThePornDBNumbers, thePornDBListsFor, thePornDBSourceFor, TPDB_QUERY, type ThePornDBLists } from "./source.ts";
 
 export { ASK_AGAIN_MS, FORGET_AFTER_MS, KEEP_MS, STASHFLOW_WAITS_MS, TRY_AGAIN_MS, viewerAnswerBy, type Ask } from "../lookups/lookups.ts";
 /** A Studio's or Performer's newest Scenes fetched when a Viewer opens it: ten requests at the pace. */
@@ -89,7 +96,9 @@ export const thePornDBLookups: LookupAdapter = {
   perPage: PER_PAGE,
   lastPage: LAST_PAGE,
   owns: (id) => id.toLowerCase().startsWith(THEPORNDB_PREFIX),
-  keyId: (id) => thePornDBUuidOf(id),
+  // A StashDB Tag's page asks ThePornDB's Tags paired with it, beside StashDB's ask (`besideList`).
+  asksTag: (id) => id.toLowerCase().startsWith(THEPORNDB_PREFIX) || isStashDbId(id),
+  keyId: (id) => (isThePornDbId(id) ? thePornDBUuidOf(id) : id.toLowerCase()),
   async connect(host) {
     const token = await readThePornDBKey(host);
     if (!token) return null;
@@ -99,7 +108,10 @@ export const thePornDBLookups: LookupAdapter = {
       laterLists: async () => (await listsKept(host)).filter((l) => l !== "scenes"),
     };
   },
-  besideList: (host, list, answerBy, now) => (sourceOfId(list.id) === "stashdb" ? twinWorthFetching(host, list, answerBy, now) : Promise.resolve(null)),
+  besideList: (host, list, answerBy, now) => {
+    if (sourceOfId(list.id) !== "stashdb") return Promise.resolve(null);
+    return list.kind === "tag" ? pairedTag(host, list.id) : twinWorthFetching(host, { kind: list.kind, id: list.id }, answerBy, now);
+  },
 };
 
 /**
@@ -129,6 +141,39 @@ async function twinWorthFetching(host: Host, list: { kind: "studio" | "performer
 }
 
 /**
+ * With both keys, a StashDB Tag's page asks ThePornDB too (the Owner's rule, Q7): its list is
+ * every ThePornDB Tag paired with it (`tagQuery`), an empty one when none is. Never throws.
+ */
+async function pairedTag(host: Host, id: string): Promise<Ask | null> {
+  try {
+    return isStashDbId(id) && (await readThePornDBKey(host)) && (await readApiKey(host)) ? { kind: "tag", id } : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * A Tag's list on ThePornDB, newest released first: a ThePornDB Tag's own by the name its kept
+ * Scenes gave it (`theporndb/names.ts`), a StashDB Tag's by every ThePornDB Tag shown as it
+ * (`stashDbTagPairs`), each Tag's number stored or looked up once (`tagsNamed`). Null when there
+ * is none: the list is empty.
+ */
+async function tagQuery(host: Host, lists: ThePornDBLists, id: string, now: number): Promise<Record<string, string | number> | null> {
+  let tags: [number, string][];
+  if (isThePornDbId(id)) {
+    const name = (await thePornDBNames(host, "tag", [id])).get(id);
+    if (!name) return null;
+    tags = await lists.tagsNamed(name, [plain(name)], thePornDBUuidOf(id));
+  } else {
+    const pairs = await stashDbTagPairs(host, id, now);
+    if (!pairs) return null;
+    const first = plain(pairs.name);
+    tags = await lists.tagsNamed(pairs.name, [first, ...pairs.plains.filter((p) => p !== first)]);
+  }
+  return tags.length === 0 ? null : { ...TPDB_QUERY.tags(tags), ...TPDB_QUERY.newestReleased };
+}
+
+/**
  * An ask's ThePornDB pages of 25 as a Viewer's request reads them (a search's on `/scenes`, a
  * Studio's or Performer's newest first), each kept as it comes (`keepInRequest`); a Studio or
  * Performer ThePornDB does not have is an empty list. The numbers its Scenes name are stored after.
@@ -139,6 +184,7 @@ function thePornDBReader(host: Host, tpdb: ThePornDB, ask: Ask, answerBy: number
   let query: Promise<Record<string, string | number> | null> | undefined;
   const queryOf = async (): Promise<Record<string, string | number> | null> => {
     if (ask.kind === "search") return { q: ask.term };
+    if (ask.kind === "tag") return tagQuery(host, lists, ask.id, now);
     const number = await lists.numberOf(ask.kind === "studio" ? "sites" : "performers", ask.id);
     return number === null ? null : { ...(ask.kind === "studio" ? TPDB_QUERY.site(number) : TPDB_QUERY.performer(number)), ...TPDB_QUERY.newestReleased };
   };
@@ -211,11 +257,13 @@ async function keepFetched(host: Host, scenes: StashScene[], now: number) {
 
 const count = (k: number, one: string) => `${n(k)} ${one}${k === 1 ? "" : "s"}`;
 
-const what = (ask: Ask) => (ask.kind === "search" ? `the search “${ask.term}”` : ask.kind === "studio" ? "a Studio a Viewer opened" : "a Performer a Viewer opened");
+const what = (ask: Ask) => (ask.kind === "search" ? `the search “${ask.term}”` : `a ${{ studio: "Studio", performer: "Performer", tag: "Tag" }[ask.kind]} a Viewer opened`);
 
 /** One page of an ask, from the source over the list under way (`/scenes`, `/jav`, `/movies`). */
 function pageOf(source: CatalogueSource, ask: Ask, page: number): Promise<ScenePage> {
   if (ask.kind === "search") return source.search(ask.term, PER_PAGE).then((scenes) => ({ count: 0, scenes }));
+  // A Tag's list is read as a Viewer's request reads it (`fetchOnFromRequest`), never here.
+  if (ask.kind === "tag") return Promise.resolve({ count: 0, scenes: [] });
   return ask.kind === "studio" ? source.studioScenes(ask.id, page, PER_PAGE) : source.performerScenes(ask.id, page, PER_PAGE);
 }
 
@@ -292,7 +340,8 @@ export async function thePornDBStep(host: Host, now: number): Promise<TaskStep> 
   const head = asks[0];
   if (!key || !head) return { done: true, progress: "Nothing asked of ThePornDB." };
   const tpdb = thePornDBFor(host, key);
-  if (head.record.ask.kind !== "search" && head.record.fetched !== undefined) return fetchOnFromRequest(host, tpdb, head, asks.length, now);
+  // A Tag's list, and a list a Viewer's request fetched from, go on newest first as a request reads them.
+  if (head.record.ask.kind === "tag" || (head.record.ask.kind !== "search" && head.record.fetched !== undefined)) return fetchOnFromRequest(host, tpdb, head, asks.length, now);
   let fetched;
   try {
     fetched = await fetchOnce((list) => thePornDBSourceFor(host, tpdb, { list }), head.record, await listsKept(host));

@@ -22,6 +22,8 @@ export interface LookupScene {
   studio: "harbour" | "dawn";
   /** Whether the world's one Performer is in it. */
   withPerformer: boolean;
+  /** Whether it carries the world's one Tag ("Rooftop": every Harbour Scene without the Performer). */
+  withTag: boolean;
 }
 
 const dayBefore = (days: number) => new Date(Date.UTC(2026, 10, 30) - days * 86_400_000).toISOString().slice(0, 10);
@@ -29,19 +31,20 @@ const dayAfter = (days: number) => new Date(Date.UTC(2026, 11, 19) + days * 86_4
 const two = (i: number) => String(i).padStart(2, "0");
 
 /**
- * Harbour: 70 Scenes, "Harbour Nights 01" the newest, a day apart; the Performer in the odd ones.
+ * Harbour: 70 Scenes, "Harbour Nights 01" the newest, a day apart; the Performer in the odd ones,
+ * the Tag on the even ones.
  * Dawn: 13 Scenes dated after today (the keep leaves them out) newest, then 40 before it.
  */
 export const LOOKUP_WORLD: LookupScene[] = [
-  ...Array.from({ length: 70 }, (_, i) => ({ n: 1 + i, title: `Harbour Nights ${two(i + 1)}`, date: dayBefore(i), studio: "harbour" as const, withPerformer: i % 2 === 0 })),
-  ...Array.from({ length: 13 }, (_, i) => ({ n: 101 + i, title: `Dawn Upcoming ${two(i + 1)}`, date: dayAfter(12 - i), studio: "dawn" as const, withPerformer: false })),
-  ...Array.from({ length: 40 }, (_, i) => ({ n: 201 + i, title: `Dawn Past ${two(i + 1)}`, date: dayBefore(i), studio: "dawn" as const, withPerformer: false })),
+  ...Array.from({ length: 70 }, (_, i) => ({ n: 1 + i, title: `Harbour Nights ${two(i + 1)}`, date: dayBefore(i), studio: "harbour" as const, withPerformer: i % 2 === 0, withTag: i % 2 === 1 })),
+  ...Array.from({ length: 13 }, (_, i) => ({ n: 101 + i, title: `Dawn Upcoming ${two(i + 1)}`, date: dayAfter(12 - i), studio: "dawn" as const, withPerformer: false, withTag: false })),
+  ...Array.from({ length: 40 }, (_, i) => ({ n: 201 + i, title: `Dawn Past ${two(i + 1)}`, date: dayBefore(i), studio: "dawn" as const, withPerformer: false, withTag: false })),
 ];
 
 export interface LookupUnderTest {
   w: { h: MemoryHost };
-  /** StashFlow's ids of the world's two Studios and its Performer. */
-  ids: { harbour: string; dawn: string; performer: string };
+  /** StashFlow's ids of the world's two Studios, its Performer and its Tag. */
+  ids: { harbour: string; dawn: string; performer: string; tag: string };
   /** Requests sent to the source so far. */
   requests(): number;
   /** The page numbers asked of the source's Scene lists so far, in order. */
@@ -113,6 +116,19 @@ export function lookupCases(name: string, setup: (world: LookupScene[]) => Looku
       const found = await findScenes(t, { page: 1, per_page: 30, sort: "date", direction: "DESC" }, { performers: { value: [t.ids.performer], modifier: "INCLUDES" } });
       assert.deepEqual(titles(found), worldTitles("harbour", (s) => s.withPerformer).slice(0, 30));
       assert.equal(found.count, 35);
+    }));
+
+    it("scrolls a Tag's list newest first, each page fetched within its request, counted by the source", withClock(LOOKUP_T0, async () => {
+      const t = setup(LOOKUP_WORLD);
+      // The Viewer reaches the Tag from a Scene of it: a search for its number keeps the oldest.
+      await findScenes(t, { q: "70", page: 1, per_page: 25 });
+      scroll();
+      const tagPage = (page: number) => findScenes(t, { page, per_page: 30, sort: "date", direction: "DESC" }, { tags: { value: [t.ids.tag], modifier: "INCLUDES_ALL", depth: 0 } });
+      const first = await tagPage(1);
+      assert.equal(first.count, 35, "the source's count of the Tag's Scenes, not what is held");
+      scroll();
+      const second = await tagPage(2);
+      assert.deepEqual([...titles(first), ...titles(second)], worldTitles("harbour", (s) => s.withTag), "newest first, none twice, none skipped");
     }));
 
     it("fetches on within the request until the page is covered when the keep leaves Scenes out", withClock(LOOKUP_T0, async () => {
