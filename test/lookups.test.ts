@@ -12,9 +12,9 @@ import { API_KEY_SECRET } from "../src/stashdb/key.ts";
 import { etherBrowse } from "../src/testing/ether-browse.ts";
 import { FakeStashDB, stashdbFetch } from "../src/testing/fake-stashdb.ts";
 import { httpOf, MemoryHost } from "../src/testing/memory-host.ts";
-import { LOOKUP_T0, lookupCases, type LookupScene } from "../src/testing/lookup-cases.ts";
+import { LOOKUP_T0, LOOKUP_WORLD, lookupCases, type LookupScene } from "../src/testing/lookup-cases.ts";
 import { tpdbScene, tpdbUuid } from "../src/testing/fake-theporndb.ts";
-import { runBackgroundWork, thePornDBInstall, withClock } from "../src/testing/theporndb-install.ts";
+import { runBackgroundWork, stashGraphQL, thePornDBInstall, withClock } from "../src/testing/theporndb-install.ts";
 import type { TpdbScene, TpdbSite } from "../src/theporndb/client.ts";
 import { askThePornDB } from "../src/theporndb/on-demand.ts";
 
@@ -90,6 +90,24 @@ lookupCases("StashDB", (world) => {
     pagesAsked: () => lists().map((b) => b.variables.input!.page),
     slow: (on) => void (slowMs = on ? 60_000 : 0),
   };
+});
+
+describe("ThePornDB's Background work after a Viewer's request", () => {
+  it("fetches a Studio's list on from the pages the request kept, newest first, and walks it not again", withClock(LOOKUP_T0, async () => {
+    const w = thePornDBInstall();
+    w.tpdb.scenes = LOOKUP_WORLD.map(tpdbOf);
+    w.tpdb.sites = [harbour, dawn];
+    w.tpdb.performers = [performer];
+    const SCENES = "query FindScenes($filter: FindFilterType, $scene_filter: SceneFilterType) { findScenes(filter: $filter, scene_filter: $scene_filter) { count } }";
+    await stashGraphQL(w, "FindScenes", SCENES, { filter: { page: 1, per_page: 30, sort: "date", direction: "DESC" }, scene_filter: { studios: { value: [`tpdb-${harbour.uuid}`], modifier: "INCLUDES" } } });
+    const lists = () => w.tpdb.received.map((r) => new URL(r.url)).filter((u) => u.pathname === "/scenes" && u.searchParams.get("site_id") === String(harbour.id) && u.searchParams.has("page"));
+    assert.deepEqual(lists().map((u) => u.searchParams.get("page")), ["1", "2"], "the request kept the newest two pages");
+    await runBackgroundWork(w);
+    await runBackgroundWork(w);
+    const asked = lists().map((u) => `${u.searchParams.get("orderBy")} ${u.searchParams.get("page")}`);
+    assert.deepEqual(asked, ["recently_released 1", "recently_released 2", "recently_released 3"], "only the page after them, newest first, once");
+    assert.equal(w.h.storedItems(KIND).filter((i) => i.title.startsWith("Harbour")).length, 70, "the whole list kept");
+  }));
 });
 
 describe("Lookups' asks in storage", () => {

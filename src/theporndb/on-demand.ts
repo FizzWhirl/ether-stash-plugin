@@ -36,6 +36,8 @@
 // - **A Studio or Performer** is read newest first, up to `ON_DEMAND_SCENES`: its first page says
 //   how many there are, and the walk then goes from the last page back (the list is oldest created
 //   first, `CatalogueSource.studioScenes`), from each list kept. Its whole history is the Favourites' (#8).
+//   One a Viewer's request fetched from goes on from the pages it kept instead, newest first as the
+//   request reads them, to the same newest 250, and is then done (`fetchOnFromRequest`).
 // - **Asked again** only a day after it was fetched (`ASK_AGAIN_MS`); a fetched ask is forgotten
 //   after a week.
 //
@@ -68,7 +70,7 @@ import { LAST_PAGE, LEAST_FETCH_MS, PER_PAGE, REQUEST_GAP_MS, ThePornDBError, VI
 import { readThePornDBKey, thePornDBFor } from "./key.ts";
 import { stashDbBeside } from "./gap-fill.ts";
 import { mayBeStashDbs, stashDbKeyRemoved } from "./key-removed.ts";
-import { refused } from "./refusals.ts";
+import { refused, STASHDB_RETRY_MS } from "./refusals.ts";
 import { keepThePornDBScenes } from "./keep.ts";
 import { noteLookedUp } from "../scope/seen.ts";
 import { thePornDBTwinOf, twinVerdict } from "./stashdb-lists.ts";
@@ -243,6 +245,46 @@ async function fetchOnce(sourceOf: (list: ThePornDBList) => CatalogueSource, rec
   return pages.length > 0 ? { scenes, pages, lists: todo } : { scenes, pages: undefined, lists: later };
 }
 
+/** A Studio's or Performer's newest pages Background work fetches for a Viewer. */
+const ON_DEMAND_PAGES = Math.ceil(ON_DEMAND_SCENES / PER_PAGE);
+/** A step's time for keeping a page, StashDB asked which Scenes it holds (`keepInRequest`). */
+const STEP_KEEP_MS = 30_000;
+
+/** The newest pages of a list Background work wants kept: `ON_DEMAND_PAGES`, to the list's end. */
+const pagesWanted = (record: AskRecord) => Math.min(ON_DEMAND_PAGES, record.total === undefined ? ON_DEMAND_PAGES : Math.ceil(record.total / PER_PAGE));
+
+/**
+ * A Studio's or Performer's list a Viewer's request fetched from: Background work goes on from the
+ * pages it kept, newest first as the request reads them, to `ON_DEMAND_PAGES`, a page a step, and
+ * the ask is then done (asked again a day later), so nothing the request kept is fetched again.
+ */
+async function fetchOnFromRequest(host: Host, tpdb: ThePornDB, head: { key: string; record: AskRecord }, open: number, now: number): Promise<TaskStep> {
+  const record: AskRecord = { ...head.record };
+  const fetched = record.fetched ?? 0;
+  const doing = `Fetching ${what(record.ask)} from ThePornDB`;
+  if (fetched < pagesWanted(record)) {
+    const reader = thePornDBReader(host, tpdb, record.ask, Date.now() + STEP_KEEP_MS, now);
+    let got;
+    try {
+      got = await reader.page(fetched + 1);
+      await reader.finish();
+    } catch (caught) {
+      const later = refused(caught, doing);
+      if (later) return later;
+      if (caught instanceof ThePornDBError && caught.failure === "bad_response") return failAsk(host, head, open, caught.message, now);
+      throw caught;
+    }
+    if (!got.whole) return { done: false, progress: `${doing}: StashDB could not say which of these Scenes it holds; trying again later.`, continueInMs: STASHDB_RETRY_MS };
+    Object.assign(record, { fetched: fetched + 1, covered: (record.covered ?? fetched * PER_PAGE) + got.shown, kept: (record.kept ?? 0) + got.written, total: got.count });
+    delete record.heldOnly;
+  }
+  if ((record.fetched ?? 0) >= pagesWanted(record)) record.doneAt = now;
+  await writeAsk(host, head.key, record);
+  const left = open - (record.doneAt === undefined ? 0 : 1);
+  const said = `Kept ${count(record.kept ?? 0, "Scene")} from ThePornDB for ${what(record.ask)}`;
+  return left === 0 ? { done: true, progress: `${said}.` } : { done: false, progress: `${said}; ${count(left, "ask")} to fetch.`, continueInMs: REQUEST_GAP_MS };
+}
+
 /** One step of the on-demand fetches: one ask's next request, its Scenes kept. */
 export async function thePornDBStep(host: Host, now: number): Promise<TaskStep> {
   const key = await readThePornDBKey(host);
@@ -250,6 +292,7 @@ export async function thePornDBStep(host: Host, now: number): Promise<TaskStep> 
   const head = asks[0];
   if (!key || !head) return { done: true, progress: "Nothing asked of ThePornDB." };
   const tpdb = thePornDBFor(host, key);
+  if (head.record.ask.kind !== "search" && head.record.fetched !== undefined) return fetchOnFromRequest(host, tpdb, head, asks.length, now);
   let fetched;
   try {
     fetched = await fetchOnce((list) => thePornDBSourceFor(host, tpdb, { list }), head.record, await listsKept(host));
