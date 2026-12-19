@@ -50,7 +50,7 @@
 import { THEPORNDB_PREFIX } from "../catalogue/scene-id.ts";
 import { catalogueHoldsStashDbScenes } from "../catalogue/state-key.ts";
 import { readApiKey } from "../stashdb/key.ts";
-import { readKeptByDateDays, readRecentDays } from "../catalogue/scope.ts";
+import { readKeptByDateDays, readRecentDays, readSettings } from "../catalogue/scope.ts";
 import { noteSetup } from "../status/setup.ts";
 import { MAX_OPTIONS, ranked, type Option } from "../catalogue/scope-options.ts";
 import type { Host } from "../host.ts";
@@ -78,14 +78,6 @@ export const ALWAYS_KEY = "theporndb/always";
 export const WINDOW_KEY = "theporndb/window";
 
 const DAY_MS = 86_400_000;
-
-async function readSettings(host: Host): Promise<Record<string, unknown> | null> {
-  try {
-    return ((await host.settings?.get()) ?? {}) as Record<string, unknown>;
-  } catch {
-    return null;
-  }
-}
 
 /** The `tpdb-` ids a picker's saved values name (JSON `{id, name}`); anything else is passed over. */
 function pickedIds(v: unknown): string[] {

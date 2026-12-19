@@ -7,3 +7,6 @@
 export function n(value: number): string {
   return String(Math.trunc(value)).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
 }
+
+/** A count with its noun, plural but for one: "1 Scene", "2,000 Scenes". */
+export const count = (k: number, one: string): string => `${n(k)} ${one}${k === 1 ? "" : "s"}`;

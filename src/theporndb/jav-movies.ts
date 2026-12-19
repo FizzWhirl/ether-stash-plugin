@@ -9,6 +9,7 @@
 // - **A movie** is one long Scene, not linked to the Scenes inside it.
 // - The item's `sceneType` field says which ("JAV", "Movie"; a Scene has none), for the Owner's Rules.
 
+import { readSettings } from "../catalogue/scope.ts";
 import type { Host } from "../host.ts";
 import { hasDate } from "../matching/rule-f.ts";
 import { normalCode, releaseCodeParts } from "../matching/product-code.ts";
@@ -23,12 +24,8 @@ export type ThePornDBList = "scenes" | "jav" | "movies";
 
 /** The lists the Owner keeps: ThePornDB's Scenes always, then JAV titles and movies when switched on. */
 export async function listsKept(host: Host): Promise<ThePornDBList[]> {
-  let s: Record<string, unknown> = {};
-  try {
-    s = ((await host.settings?.get()) ?? {}) as Record<string, unknown>;
-  } catch {
-    // Settings unreadable: ThePornDB's Scenes alone, the default.
-  }
+  // Settings unreadable: ThePornDB's Scenes alone, the default.
+  const s = (await readSettings(host)) ?? {};
   return ["scenes", ...(s[JAV_SETTING] === true ? (["jav"] as const) : []), ...(s[MOVIES_SETTING] === true ? (["movies"] as const) : [])];
 }
 
