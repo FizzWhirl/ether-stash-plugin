@@ -157,4 +157,17 @@ describe("StashFlow's lists on a ThePornDB-only install", () => {
     assert.ok(reply.status === 200);
     assert.equal(w.tpdb.received.length, 0, "ThePornDB is not asked");
   }));
+
+  it("answers StashFlow's home counts: Scenes held, and the lists' sizes ThePornDB last gave, else 0", withClock(T0, async () => {
+    const w = install();
+    const STATS = "query GetStats { stats { scene_count performer_count studio_count tag_count image_count } }";
+    const before = (await stashGraphQL(w, "GetStats", STATS)).stats as Record<string, number>;
+    assert.deepEqual([before.scene_count, before.performer_count, before.studio_count, before.tag_count], [0, 0, 0, 0]);
+    assert.equal(w.tpdb.received.length, 0, "the home screen asks ThePornDB nothing");
+    await stashGraphQL(w, "FindStudios", STUDIOS, { filter: { page: 1, per_page: 25 } });
+    const after = (await stashGraphQL(w, "GetStats", STATS)).stats as Record<string, number>;
+    assert.equal(after.studio_count, sites.length);
+    assert.equal(after.performer_count, 0);
+  }));
 });
+

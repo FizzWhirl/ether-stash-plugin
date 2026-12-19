@@ -584,6 +584,10 @@ Performer, Studio or Tag take StashDB ids only. No kind item field or manifest p
   one would be a 422); `scene_count` 0 (no counts in its list answers); images straight from
   `*.theporndb.net` (Ether's `art` reply needs a kept item); non-name criteria refused.
 - **Seams to reuse:** `source.ts` `genderOf`; `names.ts` `rememberThePornDBNames`.
-- **Not done:** GetStats still needs StashDB's key (StashFlow's home counts). No kind item field,
-  settings key or manifest permission added.
+- **GetStats** with ThePornDB alone: Ether's Scene count and the kept first pages' totals, else 0
+  (`thePornDBSizes`; `directory.ts` `stats(host, sizes)`, `stashDbSizes`).
+- **The Studios tab's error seen on a throwaway (2026-12-19)** was not the reply: the same reply
+  parsed through StashFlow's own repository (VM and Chrome), and the web build listed it after a
+  fresh load; the running app held the error from before the install (StudioList is keepAlive).
+- No kind item field, settings key or manifest permission added.
 

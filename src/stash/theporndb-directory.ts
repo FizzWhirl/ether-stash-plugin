@@ -29,6 +29,7 @@
 //   kept item holds them for Ether's image proxy, which serves only an item's own art.
 // - **Criteria:** a name or alias is searched as `q`; anything else is refused by name, ThePornDB's
 //   lists being searched by name only.
+// - **Home counts** (GetStats): the totals of the lists' kept first pages, else 0 (`thePornDBSizes`).
 // - **A single read** remembers the name (`rememberThePornDBNames`), so its Scene list, which
 //   filters kept Scenes by name, finds its Scenes before any kept Scene named it.
 
@@ -486,6 +487,16 @@ export async function thePornDBPerformers(host: Host, filter: FindFilter, criter
 export async function thePornDBTags(host: Host, filter: FindFilter, criteria: Record<string, unknown>, starred: string[]) {
   const { count, rows } = await rowsOf(host, "tag", filter, criteria, starred);
   return { __typename: "FindTagsResultType", count, tags: (rows as TagRow[]).map((t) => toTag(t, starred)) };
+}
+
+/**
+ * StashFlow's home counts of Performers, Studios and Tags with ThePornDB alone: the totals its
+ * lists last gave (a first page kept, `LIVE_KEEP_MS`), else 0. Asks ThePornDB nothing.
+ */
+export async function thePornDBSizes(host: Host): Promise<{ performers: number; studios: number; tags: number }> {
+  const kept = live(host);
+  const size = async (kind: NameKind) => (await kept.kept<PageRows<Row>>(LIST_PATH[kind], { page: 1, per_page: TPDB_PAGE }).catch(() => undefined))?.total ?? 0;
+  return { performers: await size("performer"), studios: await size("studio"), tags: await size("tag") };
 }
 
 // ---------------------------------------------------------------------------------------------

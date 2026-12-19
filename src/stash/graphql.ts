@@ -21,10 +21,10 @@ import type { Host } from "../host.ts";
 import type { StashDB } from "../stashdb/client.ts";
 import { isLocalSceneId, isSceneId, isStashDbId, isThePornDbId, sourceOfId, THEPORNDB_PREFIX } from "../catalogue/scene-id.ts";
 import { askForFoundScenes } from "../theporndb/on-demand.ts";
-import { thePornDBAnswersDirectory, thePornDBPerformer, thePornDBPerformers, thePornDBStudio, thePornDBStudios, thePornDBTag, thePornDBTags } from "./theporndb-directory.ts";
+import { thePornDBAnswersDirectory, thePornDBSizes, thePornDBPerformer, thePornDBPerformers, thePornDBStudio, thePornDBStudios, thePornDBTag, thePornDBTags } from "./theporndb-directory.ts";
 import { editsDetails, localSceneUpdate, mayEditLocalScenes, OWNER_EDITS } from "../local/stashflow-edit.ts";
 import { withArguments } from "./arguments.ts";
-import { findPerformer, findPerformers, findStudio, findStudios, findTag, findTags, nameLookup, searchReader, stashdbOf, stats, studioLogos } from "./directory.ts";
+import { findPerformer, findPerformers, findStudio, findStudios, findTag, findTags, nameLookup, searchReader, stashDbSizes, stashdbOf, stats, studioLogos } from "./directory.ts";
 import { withTagIds } from "./tag-ids.ts";
 import { stashIdOf } from "./stash-ids.ts";
 import { setExactViewer } from "./exact.ts";
@@ -552,7 +552,8 @@ async function answerData(host: Host, request: GraphQLRequest, options: GraphQLO
         if (sourceOfId(String(vars.id ?? "")) === "theporndb" && (await alone())) return { data: { findTag: await thePornDBTag(host, String(vars.id), mine.tag.starred) } };
         return { data: { findTag: await findTag(host, await stashdbOf(host, options.stashdb), String(vars.id ?? ""), mine.tag) } };
       case "GetStats":
-        return { data: { stats: { ...(await stats(host, await stashdbOf(host, options.stashdb))), group_count: (await listGroups(groups)).length } } };
+        // With ThePornDB alone, the sizes its lists last gave, else 0: the home screen asks it nothing.
+        return { data: { stats: { ...(await stats(host, (await alone()) ? thePornDBSizes(host) : stashDbSizes(await stashdbOf(host, options.stashdb)))), group_count: (await listGroups(groups)).length } } };
       // The add-on's own Groups (`groups.ts`); Kodi's add-on asks for none.
       case "FindGroups":
         return { data: { findGroups: await findGroups(groups, (vars.filter ?? {}) as FindFilter, runForGroups) } };
