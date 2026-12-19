@@ -934,3 +934,25 @@ Performer, Studio or Tag take StashDB ids only. No kind item field or manifest p
 - **Decisions:** listed by the first pass, removed the next day (#67's rule kept; the ticket said
   the first pass); listing in id order, not most overdue first. No kind item field, manifest
   permission or setting added. Matching unchanged.
+
+## #83 Creator-site Scenes only when looked up (2026-12-20, spec docs/stashdb-scopes)
+
+- **Built:** `creatorSites` is a `select` ("lookups" default, "false", "true"); `readCreatorSites`
+  answers `"off" | "lookups" | "on"` and reads a saved boolean as Off or On. `keepThePornDBScenes`'s
+  `lookedUp` (on-demand's keep, `history.ts`, the sync's held Scenes and wanted pages, the feed's
+  Matched Scene) keeps creator sites on "lookups"; the Recent days walk and its re-walks do not pass
+  it. `src/theporndb/single-creator.ts`: rule A (`namedAfterItsPerformer`, free), rule B
+  (`oneCreatorIn`, parentless sites only, verdicts in `theporndb/solo/<hex>` 90 days, reads queued
+  in `theporndb/solo-reads` by `walkDayPage` and read one a step by `windowStep` before its page).
+  The colon test compares with `plain`.
+- **Seams to reuse:** `creatorSiteLeftOut(host, scenes, lookedUp)`; `singleCreatorSites` (cached
+  verdicts, no request) for any other keep.
+- **Decisions:** rule A is equality only (the issue's wording), not the research's containment at
+  5 characters; a site not read yet counts as a studio (its first Scenes the walk meets are kept and
+  roll off), rather than holding them or fetching each page again; fewer than 4 Scenes is no
+  creator verdict, read again in 14 days; a Local file's look-up is a lookup; "Off" applies B's
+  cached verdicts to lookups too; on "On" no site is read. The research's summary is in the spec.
+- **Near Matching:** the feed's Match is unchanged; only its keep after a Match now keeps a creator
+  site's Scene (and stores its Release) on "lookups".
+- Settings key changed kind: `creatorSites` bool → select (values chosen so saved booleans show).
+  No kind item field or manifest permission.

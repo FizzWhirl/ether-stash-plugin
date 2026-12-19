@@ -231,6 +231,8 @@ describe("both keys: ThePornDB fills only what StashDB lacks", () => {
 
   it("the window of new releases keeps only the days' Scenes StashDB does not hold", withClock(T0, async () => {
     const w = await bothKeys({ recentDays: 7 });
+    // Solo Lounge's earlier Scenes have others in them: a studio, not one creator's own site (#83, rule B).
+    w.tpdb.scenes.push(...Array.from({ length: 10 }, (_, i) => ({ ...scene(`Solo Earlier ${i}`, `2025-0${1 + (i % 9)}-10`, solo), performers: [] })));
     await runBackgroundWork(w);
     assert.deepEqual(w.kept(), ["Behind The Booty", "Evening Light", "Late Checkout", "Morning Light", "Noon Light", "Pool Party"]);
     assert.ok(!ids(w).includes(`tpdb-${pool.id}`), "Pool Party is StashDB's alone");

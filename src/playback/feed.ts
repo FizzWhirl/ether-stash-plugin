@@ -304,7 +304,8 @@ export async function feedStep(host: Host, now = Date.now(), clock: () => number
           // A ThePornDB Scene is in the Catalogue only once kept; one left out (What to import, a
           // creator site, a Scene StashDB holds) stores nothing.
           if (source.name === "theporndb") {
-            kept = await keepThePornDBScenes(host, [scene], now, { newScenes: true });
+            // Matched already: on "Only when looked up" a creator site's Scene comes in with its Release (#83).
+            kept = await keepThePornDBScenes(host, [scene], now, { newScenes: true, lookedUp: true });
             // Found by a Release, as a lookup finds a Scene: its Rolling window starts now (#67), so
             // an older Scene is not removed by the next pass before a Viewer can see it.
             await noteLookedUp(host, kept.written.map((i) => i.id), now);

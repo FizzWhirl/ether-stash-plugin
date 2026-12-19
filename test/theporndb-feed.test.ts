@@ -1,7 +1,7 @@
 // The recent-release feed on a ThePornDB-only install (#9; automatic Studios dropped, the Owner's
 // decision 2026-12-19): the indexers' and Hint providers' Releases are Matched to ThePornDB Scenes
-// and each Matched Scene alone is kept, never its Studio's whole history; creator sites are left
-// out unless the Owner keeps them.
+// and each Matched Scene alone is kept, never its Studio's whole history; a creator site's Scene is
+// kept with its Release on "Only when looked up" (the default, #83) and "On", never on "Off".
 // Driven as Ether drives it, through `handle`, with the ThePornDB fake answering over the host's
 // HTTP and the clock mocked.
 
@@ -13,6 +13,8 @@ import { PROVIDERS } from "../src/hints/providers.ts";
 import type { HostFetchRequest } from "../src/host.ts";
 import { handle } from "../src/plugin.ts";
 import type { Candidate } from "../src/playback/search.ts";
+import { ReleaseStore } from "../src/playback/store.ts";
+import { dayOf, lookedUpOn } from "../src/scope/seen.ts";
 import { statusPage } from "../src/status/page.ts";
 import { FakeThePornDB, tpdbScene, tpdbUuid } from "../src/testing/fake-theporndb.ts";
 import { httpOf, MemoryHost } from "../src/testing/memory-host.ts";
@@ -127,8 +129,8 @@ describe("the feed on a ThePornDB-only install", () => {
     assert.deepEqual(await w.h.kv.list("theporndb/history/"), [], "no walk wanted");
   }));
 
-  it("keeps no creator site's Scene unless the Owner keeps them; a Studio inside a network is kept", withClock(async () => {
-    const w = install();
+  it("keeps no creator site's Scene on Off; a Studio inside a network is kept", withClock(async () => {
+    const w = install({ creatorSites: false });
     // Two Studios named `ManyVids: <creator>` make ManyVids a platform, so its plainly named page is a creator's too.
     w.indexed.push(...creator2Scenes.map((s, k) => release("Manyvids", s, k + 30)), ...creatorScenes.map((s, k) => release("Manyvids", s, k + 1)), ...plainScenes.map((s, k) => release("SisisKinkyClips", s, k + 10)), ...bbc.map((s, k) => release("OnlyBBC", s, k + 20)));
     await backgroundWork(w);
@@ -138,6 +140,18 @@ describe("the feed on a ThePornDB-only install", () => {
     keeps.indexed.push(...creatorScenes.map((s, k) => release("Manyvids", s, k + 1)));
     await backgroundWork(keeps);
     assert.deepEqual(keeps.kept(), ["Custom Clip One", "Custom Clip Three", "Custom Clip Two"], "with the setting on, a creator site's are kept too");
+  }));
+
+  it("on Only when looked up, keeps a creator site's Scene a Release Matched, with its Release, and not its other Scene of the day", withClock(async () => {
+    const w = install();
+    const unmatched = scene("Another Clip Entirely", creatorScenes[1]!.date!, creator);
+    w.tpdb.scenes.push(unmatched);
+    w.indexed.push(release("Manyvids", creatorScenes[1]!, 1));
+    await backgroundWork(w);
+    assert.deepEqual(w.kept(), ["Custom Clip Two"]);
+    assert.equal((await new ReleaseStore(w.h).get(`tpdb-${creatorScenes[1]!.id}`))?.releases.length, 1, "its Release is stored");
+    assert.equal(await lookedUpOn(w.h, `tpdb-${creatorScenes[1]!.id}`), dayOf(T0), "noted looked up: the Rolling window starts now");
+    assert.equal(await new ReleaseStore(w.h).get(`tpdb-${unmatched.id}`), null);
   }));
 
   it("makes a network a platform only when two of its Studios are named after it with a colon", withClock(async () => {

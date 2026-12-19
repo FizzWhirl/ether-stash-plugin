@@ -219,7 +219,8 @@ async function advance(host: Host, tpdb: ThePornDB, source: CatalogueSource, run
     const { id, page } = run.renamed;
     const got = await source.performerScenes(id, page, PER_PAGE);
     const held = new Set(await heldThePornDBScenes(host, got.scenes.map((s) => thePornDBUuidOf(s.id))));
-    const kept = await keepThePornDBScenes(host, got.scenes.filter((s) => held.has(thePornDBUuidOf(s.id))), now);
+    // Held Scenes are kept again whatever fetched them first (`lookedUp`).
+    const kept = await keepThePornDBScenes(host, got.scenes.filter((s) => held.has(thePornDBUuidOf(s.id))), now, { lookedUp: true });
     const more = got.scenes.length > 0 && page * PER_PAGE < got.count;
     return { ...run, refreshed: run.refreshed + kept.written.length, renamed: more ? { id, page: page + 1 } : undefined };
   }
@@ -230,7 +231,7 @@ async function advance(host: Host, tpdb: ThePornDB, source: CatalogueSource, run
       const scene = await thePornDBSceneIn(tpdb, run.stream, next);
       // One surely StashDB's is noted for the task to Merge (`merge.ts`); one Merged is left as it is.
       if (scene && (await noteStrictTwin(host, scene, now))) return { ...run, pending: rest };
-      const kept = scene ? await keepThePornDBScenes(host, [scene], now) : { written: [] };
+      const kept = scene ? await keepThePornDBScenes(host, [scene], now, { lookedUp: true }) : { written: [] };
       return { ...run, pending: rest, refreshed: run.refreshed + kept.written.length };
     }
     const id = thePornDbId(next);
@@ -267,8 +268,8 @@ async function advance(host: Host, tpdb: ThePornDB, source: CatalogueSource, run
     const number = await lists.numberOf(of.kind === "studio" ? "sites" : "performers", of.id);
     const filter = number === null ? null : of.kind === "studio" ? TPDB_QUERY.site(number) : TPDB_QUERY.performer(number);
     const got = filter === null ? { scenes: [] } : await lists.scenes({ ...filter, ...TPDB_QUERY.newestReleased }, 1, PER_PAGE, of.list);
-    // The newest page: a Favourite's new Scene is Prepared ahead.
-    const kept = await keepThePornDBScenes(host, got.scenes, now, { newScenes: true });
+    // The newest page: a Favourite's new Scene is Prepared ahead. A wanted history's page is a lookup.
+    const kept = await keepThePornDBScenes(host, got.scenes, now, { newScenes: true, lookedUp: true });
     return { ...run, wanted: left, refreshed: run.refreshed + kept.written.length };
   }
   const kept = await listsKept(host);
