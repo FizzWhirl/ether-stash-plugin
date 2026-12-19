@@ -54,13 +54,10 @@ import {
   boundedBy,
   KEEP_MS,
   leaveForBackground,
-  lookUpFoundScenes,
   openAsks,
-  viewerAnswerBy,
   writeAsk,
   type Ask,
   type AskRecord,
-  type FoundScenesAsked,
   type LookupAdapter,
 } from "../lookups/lookups.ts";
 import type { ScenePage, StashScene } from "../stashdb/client.ts";
@@ -108,21 +105,6 @@ export const thePornDBLookups: LookupAdapter = {
  * opened. Answers whether it was left; never throws, and never asks ThePornDB anything.
  */
 export const askThePornDB = (host: Host, ask: Ask, now = Date.now()): Promise<boolean> => leaveForBackground(host, thePornDBLookups, ask, now);
-
-/**
- * A Scene list a Viewer asked for (FindScenes), looked up on ThePornDB within the request
- * (`lookUpFoundScenes`): its search's words, the ThePornDB Studios and Performers its criteria name,
- * and a StashDB Studio's or Performer's ThePornDB twin alone (`besideList`). Never throws.
- */
-export function askForFoundScenes(
-  host: Host,
-  filter: { q?: string | null; page?: number | null; per_page?: number | null },
-  criteria: Record<string, unknown>,
-  answerBy = viewerAnswerBy(undefined, Date.now()),
-  now = Date.now(),
-): Promise<FoundScenesAsked> {
-  return lookUpFoundScenes(host, [thePornDBLookups], filter, criteria, answerBy, now);
-}
 
 /**
  * With both keys, a StashDB Studio's or Performer's ThePornDB twin as an ask, when ThePornDB clearly

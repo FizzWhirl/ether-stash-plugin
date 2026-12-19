@@ -13,6 +13,12 @@ Ether it needs when that changes.
   histories from StashDB"); What to import's other filters still apply. Unfavouriting stops a walk
   under way and keeps what it brought. A Favourite made earlier is walked once the Scope is not the
   whole; on the whole of StashDB nothing more is needed, and nothing is walked.
+- **StashDB answers within the search outside the whole of StashDB:** on From a year on and Recent
+  days only, a Viewer's search in StashFlow, and a StashDB Studio's or Performer's page, ask StashDB
+  at once and show what it finds, kept (as What to import keeps it, the year or the days aside), so
+  a Scene outside the Scope opens and plays. A Studio's or Performer's page counts all of StashDB's
+  Scenes of them, newest first, each next page fetched as the Viewer scrolls; when StashDB is slow
+  the page shows what is held, and Background work ("What Viewers look up on StashDB") fetches it.
 - **Choose StashDB's Scope at set-up:** What to import now starts with **StashDB's Scope**: the whole
   of StashDB (about 1.1 million Scenes, hours to build and tens of gigabytes of disk; PostgreSQL is
   recommended for it), from a year on (Released from (year)), or Recent days only (the Scenes StashDB

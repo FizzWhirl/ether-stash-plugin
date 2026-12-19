@@ -743,6 +743,28 @@ Performer, Studio or Tag take StashDB ids only. No kind item field or manifest p
   written on the whole of StashDB; a finished walk is never re-walked while favoured.
 - Keys added: `stashdb/history/<studio|performer>/<uuid>` (in `storage.ts`; the budget test now
   checks `stashdb/` families too). No kind item field, settings key or manifest permission added.
+## Scopes 03: StashDB lookups (#61, 2026-12-19)
+
+- **Built:** `src/stashdb/lookups.ts`: `stashDbLookups` (pages of 100, `lastPage` 1,000, no pace,
+  each request `boundedBy` the answer's time; `connect` null with no key or on the whole of StashDB
+  or an unchosen Scope, so nothing is asked); `stashDbLookupTask` "What Viewers look up on StashDB"
+  (`stashdb-on-demand`, level 1: a search's first page, a list's newest 3 pages, a page a step, then
+  done). `src/lookups/found-scenes.ts` `askForFoundScenes` (moved from `on-demand.ts`) asks
+  `[stashDbLookups, thePornDBLookups]`. `src/catalogue/keep-stashdb.ts` `keepStashDbScenes`: the
+  Catalogue's write of StashDB Scenes outside the walk (What to import, Local file mark, Available,
+  upcoming left out unless listed), now also ThePornDB's `keepStashDbInPlace`. Client:
+  `searchScenePage(term, page, perPage)` (with `count`), `scenesByDate(…, scope, filter)`; the fake
+  answers both over HTTP. Shared cases run for StashDB in `test/lookups.test.ts`; end to end:
+  `test/stashdb-lookups.test.ts`.
+- **Seams to reuse:** `keepStashDbScenes` for any StashDB Scene kept outside the walk (#62's
+  trending, #65's histories); `lookupFilters`' rule (What to import less `fromYear`);
+  `stashDbLookups.connect` as "StashDB is looked up".
+- **Decisions:** the shared held-only case now searches "69" (StashDB's search matches any one word,
+  so "Harbour Nights 69" found the whole Studio). A StashDB list ask fetched in a request is done by
+  Background work after its newest 3 pages (none fetched when the request already went further),
+  so it is asked again a day later, as ThePornDB's. Not built here: lookup records (#66), Tags (#64),
+  the both-keys count with ThePornDB's extras (#63).
+- No kind item field, settings key or manifest permission added (the Scope's help text changed).
   Matching unchanged.
 ## #66 What counts as Touched, and how the add-on learns of it (2026-12-19, spec docs/stashdb-scopes)
 
