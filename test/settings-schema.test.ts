@@ -141,6 +141,18 @@ describe("the settings an Owner sees", () => {
     for (const key of ["prewarmPerDay", "packFavourites", "tpbHints"]) assert.match(field(key).description!, /StashDB/, `${key} works on StashDB's Scenes or Favourites alone`);
   });
 
+  // #83: a third choice, the default; a switch saved before it (true, false) shows and reads as On or Off.
+  it("offer ThePornDB's creator sites as Only when looked up, Off or On, Only when looked up as installed, saying why", () => {
+    const creator = field("creatorSites");
+    assert.deepEqual([creator.kind, creator.default], ["select", "lookups"]);
+    assert.deepEqual(creator.options, [
+      { value: "lookups", label: "Only when looked up" },
+      { value: "false", label: "Off" },
+      { value: "true", label: "On" },
+    ]);
+    assert.match(creator.description!, /indexers find few of them/);
+  });
+
   it("keep each age description to one short sentence", () => {
     for (const key of ["minAge", "maxAge"]) {
       const text = field(key).description!;

@@ -465,6 +465,76 @@ And what is looked up is kept for good, so a Catalogue that starts small grows w
     with no ThePornDB runs no pass; a v1 From a year install removes nothing it held),
     `test/theporndb-rewalk.test.ts`.
 
+### Creator sites: only when looked up (#83)
+
+- **The setting** `creatorSites`, "ThePornDB's creator sites" (What to import), gains a third choice,
+  **Only when looked up**, the default; Off and On are as before. Its values are `"lookups"`,
+  `"false"` and `"true"`, so a switch saved by the builds before (`false`, `true`) reads, and shows
+  in Ether's drawer (`String(value)` against the options), as Off or On; nothing is rewritten. Ether
+  does not check a `select`'s value on save (`normalizeSetting`, v0.4.1), so a saved boolean stays
+  as it is until the Owner picks a choice.
+- **Only when looked up:** a creator site's Scene is kept when a lookup brings it: a Viewer's search,
+  a Studio's, Performer's or Tag's page (in the request or by Background work), a Favourite's or
+  always-imported Studio's history (and its newest page read by the sync), a held Scene fetched
+  again, a Local file's look-up, or a Release the feed Matched (kept with its Release, noted looked
+  up as #67 does). The Recent days walk and its re-walks leave them out. Once kept it is an ordinary
+  Scene under the Rolling window.
+- **Why (the Owner, 2026-12-20; measured that day):** of 142 creator Scenes drawn from three days
+  (2026-06-20, 11-20, 12-13; ManyVids 60, I Want Clips 24, Clips4Sale 18, Yourvids 9, PornHub 9,
+  FansDB 6, Faphouse 4, HobbyPorn 2, single-creator sites 10) the Owner's indexers Matched 2 (1.4%,
+  both FansDB's OnlyFans releases), against 11 of 27 studio Scenes (41%) of the same days, two
+  searches each in the add-on's own order and rule (f). Release groups do not post the clip
+  platforms; a creator search's results are other Studios' Scenes of a similar name. Creator Scenes
+  are about 3,100 of a day's ~3,550 (ManyVids alone 52–56%): kept in bulk they would make
+  ThePornDB's part of the Catalogue about 7 times larger (1.3M items a year, over Ether's 2M cap
+  beside prod's StashDB rows) and `/changes` about 2,500 requests a day, for about 45 playable Scenes
+  a day. Their metadata is passable (real titles, a picture, a date; but 71% name only the channel's
+  handle as Performer, shorter, fewer Tags, ~10% the same clip on two platforms). Lookups keep the
+  few a Viewer wants.
+
+#### Single-creator sites (rules A and B)
+
+- **What the colon test missed** (2026-11-18, the whole day, 3,610 Scenes): of the 396 Scenes it
+  left as studios' (306 sites), hand labels read 284 studio, 72 single-creator (18%), 31 re-posts
+  (8%: old Scenes under new dates, all on analvids.com) and 9 unsure; 33% of the studio-rule Scenes
+  of the three days above were single-creator. ThePornDB marks no site's kind (`/sites/{id}` has
+  no type, Scene count or Performers; `url` is often made up).
+- **Rule A** (free, each Scene): the Studio's name, case, spaces and punctuation aside (`plain`),
+  equals the name, an alias or the credited name of one of the Scene's Performers (`Lelu Love`,
+  `Sara Jay`, `Kany-Jane`). On the labels: 38 of 72 single-creator Scenes, 1 of 284 studio Scenes
+  (Martin Spell, a performer-producer); on 108 sites read, 23 of 32 creator sites and none of 58
+  studios. As decided, equality only: the research's "one contains the other at 5 characters"
+  (`Catalina Cruz VR`, `Juniordelao31`) is not built.
+- **Rule B** (one request a site): a site with **no parent and no network** whose newest 25 Scenes
+  (`/scenes?site_id=<n>&orderBy=recently_released`) have one Performer (the shared one) in 80% of
+  them or more. On all sites it caught 27 of 32 creator sites but 2 of 58 studios (Hardcore Holiday,
+  TSPOV: POV studios whose producer is in every Scene, both with a parent), so it is asked of
+  parentless sites only: "A or parentless B" caught 25 of 32 and no studio. Fewer than 4 Scenes
+  give no verdict as a creator's (read again after 14 days).
+- **The colon test** compares names with spaces and punctuation aside: `My Dirty Hobby: Schnuggie91`
+  under `MyDirtyHobby`, `SwagLive: Sunnyday9` under `Swag Live`.
+- **Availability** (2026-11-18, two searches each, rule (f)): rule A's 47 catches Matched 0; B's 23
+  more Matched 2, both on sites with a parent (Vicky at Home, VNA; Hardcore Holiday, Adult Prime),
+  which parentless B keeps; the 31 re-posts 0 (their date is the re-post's, so a release of the
+  original cannot Match); the Anal Vids network's 67 sampled Scenes 0; a studio control 6 of 30. So
+  "A or parentless B" drops about 58 Scenes a day from the walk, none of them playable in the sample.
+  Re-posts have no clean structural rule (the best try caught 8 of 12 with a studio false positive),
+  and are left as they are; Anal Vids as a platform would need a name list (not built).
+- **As built (#83):** `src/theporndb/single-creator.ts` (`namedAfterItsPerformer`, `parentless`,
+  `oneCreatorIn`, `singleCreatorSites`, `queueSiteReads`, `readNextSite`); `keep.ts`
+  `creatorSiteLeftOut(host, scenes, lookedUp)` and `readCreatorSites` (`"off" | "lookups" | "on"`);
+  `keepThePornDBScenes`'s `lookedUp` (on-demand's keep, `history.ts`, the sync's held Scenes and
+  wanted pages, the feed; `keepsWithLocalFile` asks as a lookup). Rule B's reads are the Recent days
+  walk's (`widening.ts`): a page's kept Scenes on parentless sites with no verdict queue their site
+  (`theporndb/solo-reads`, its number from the page's rows, at most 100), and each step reads one
+  waiting site before the next page, at the pace (one request a step). **A site not read yet counts
+  as a studio**, so its Scenes on the page that first met it are kept (as before #83) and roll off
+  with the Rolling window; holding them back would lose a real studio's first Scenes, or cost each
+  page again. Verdicts: `theporndb/solo/<hex>` (16 keys, 300 sites each, the oldest read dropped),
+  kept 90 days. Every keep reads the verdicts (no request), so on Off a site B found is left out of
+  a lookup too; on On no site is read. Tests: `test/creator-sites-looked-up.test.ts` (real site and
+  Performer shapes from 2026-12-20's reads), `test/theporndb-feed.test.ts`.
+
 ### Narrowing the Scope (Q4)
 
 - From the whole to from a year or Recent days, from a year to a later year or to Recent days, or

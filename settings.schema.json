@@ -216,10 +216,24 @@
         },
         {
           "key": "creatorSites",
-          "kind": "bool",
+          "kind": "select",
           "label": "ThePornDB's creator sites",
-          "description": "Off: ThePornDB Scenes from a creator's own page on a clip platform (named like ManyVids: <creator>) are left out. Only with a ThePornDB API token.",
-          "default": false
+          "description": "ThePornDB Scenes from a creator's own page on a clip platform (named like ManyVids: <creator>) or a creator's own site (named after them, or one person in nearly every Scene). Your indexers find few of them (about 1 in 70, against 2 in 5 of studios' Scenes), and they are most of ThePornDB's new Scenes. Only when looked up: kept when a search, a Studio's, Performer's or Tag's page or a Favourite brings them, or a Release found for one; never by Days of recent Scenes. Off: never kept. On: kept like any other. Only with a ThePornDB API token.",
+          "options": [
+            {
+              "value": "lookups",
+              "label": "Only when looked up"
+            },
+            {
+              "value": "false",
+              "label": "Off"
+            },
+            {
+              "value": "true",
+              "label": "On"
+            }
+          ],
+          "default": "lookups"
         },
         {
           "key": "jav",

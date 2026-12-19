@@ -22,7 +22,7 @@ const site = (n: number, name: string, above?: TpdbSite): TpdbSite => ({
 });
 const solo = site(30300, "Solo Lounge");
 const clips = site(40000, "ClipPlace");
-/** A creator's own page on a clip platform: never kept unless the Owner keeps creator sites. */
+/** A creator's own page on a clip platform: never kept with creator sites Off. */
 const adasPage = site(40001, "ClipPlace: Ada Lane", clips);
 const bobsPage = site(40002, "ClipPlace: Bob Ray", clips);
 const ada: TpdbPerformer = { id: tpdbUuid(1, 2), _id: 1, name: "Ada Lane", disambiguation: null, aliases: [], extras: { gender: "Female", birthday: null } };
@@ -52,6 +52,8 @@ describe("Favourites' Packs for ThePornDB Favourites", () => {
     tpdb.performers = [ada];
     tpdb.scenes = [morning, noon, own];
     const w = thePornDBInstall(tpdb);
+    // Creator sites Off: a Favourite's history keeps her own page's Scenes otherwise (#83).
+    (w.h as unknown as { settings: unknown }).settings = { get: () => ({ hintProviders: false, recentDays: 0, creatorSites: false }) };
     const searches: string[] = [];
     const pack = { title: "Ada.Lane.2026.XXX.1080p.MegaPACK", infoHash: HASH, seeders: 9, indexer: "x" };
     w.h.sources = fakeSources({
