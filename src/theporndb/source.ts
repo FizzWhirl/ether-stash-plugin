@@ -6,7 +6,9 @@
 //   not come throws `paced` or `cooling_down` (`ThePornDBError`), and the caller comes back
 //   after `retryInMs`. A call that needs a site's or Performer's number first (ThePornDB's Scene
 //   list filters by number, a Scene names them by UUID) keeps the number (`ThePornDBIds`), so a
-//   call thrown back after the look-up does not look it up again.
+//   call thrown back after the look-up does not look it up again; and a Viewer's request stores
+//   the numbers the Scenes it fetched carry (`rememberThePornDBNumbers`), so a Studio or
+//   Performer one of them names needs no look-up at all.
 // - **Performers are the shared ones.** A Scene lists each site's own Performer with the shared
 //   Performer as its `parent`; the add-on's Performer is the shared one (its id, name, aliases),
 //   and the site's name for them is what the Scene credits them as.
@@ -15,6 +17,7 @@
 import { thePornDbId, sourceOfId, thePornDBUuidOf } from "../catalogue/scene-id.ts";
 import type { CatalogueSource } from "../catalogue/source.ts";
 import type { Host, KvService } from "../host.ts";
+import { instanceMemory } from "../instance-memory.ts";
 import { fnvBucket } from "../local/store.ts";
 import { readJSON } from "../storage.ts";
 import type { ScenePage, StashImage, StashScene } from "../stashdb/client.ts";
@@ -56,29 +59,86 @@ export interface ThePornDBIds {
 /**
  * Numbers kept in the install's storage, in 256 keys (`theporndb/n/<hh>`, by FNV-1a of the kind and
  * UUID), never one a site or Performer: Ether refuses every write of an add-on past 10,000 keys
- * (`storage.ts`). Two writes to one key at once can lose one number, looked up again next time.
+ * (`storage.ts`). Each key holds `NUMBERS_A_KEY` at most, the oldest dropped (about 3 MB in all).
+ * Two writes to one key at once can lose one number, looked up again next time.
  */
 export function kvIds(kv: KvService): ThePornDBIds {
   const keyOf = (k: string) => `${IDS_PREFIX}${fnvBucket(k.toLowerCase())}`;
-  const read = async (key: string) => (await readJSON<Record<string, number>>(kv, key, (v) => typeof v === "object" && !Array.isArray(v))) ?? {};
   return {
     async get(k) {
       try {
-        const n = (await read(keyOf(k)))[k.toLowerCase()];
+        const n = (await readNumbers(kv, keyOf(k)))[k.toLowerCase()];
         return typeof n === "number" && Number.isFinite(n) ? n : undefined;
       } catch {
         return undefined;
       }
     },
     async put(k, n) {
-      try {
-        const key = keyOf(k);
-        await kv.put(key, JSON.stringify({ ...(await read(key)), [k.toLowerCase()]: n }));
-      } catch {
-        // Storage full or busy: looked up again next time.
-      }
+      await writeNumbers(kv, keyOf(k), [[k.toLowerCase(), n]]);
     },
   };
+}
+
+/** Numbers a `theporndb/n/` key holds at most: 256 keys of 200 at about 60 bytes, some 3 MB. */
+export const NUMBERS_A_KEY = 200;
+
+const readNumbers = async (kv: KvService, key: string) => (await readJSON<Record<string, number>>(kv, key, (v) => typeof v === "object" && !Array.isArray(v))) ?? {};
+
+/** Adds numbers to one key, newest last, the oldest dropped past `NUMBERS_A_KEY`; written only when one is new. Never throws. */
+async function writeNumbers(kv: KvService, key: string, numbers: [string, number][]): Promise<void> {
+  try {
+    const held = await readNumbers(kv, key);
+    const fresh = numbers.filter(([k, n]) => held[k] !== n);
+    if (fresh.length === 0) return;
+    for (const [k] of fresh) delete held[k];
+    const all = [...Object.entries(held), ...fresh].slice(-NUMBERS_A_KEY);
+    await kv.put(key, JSON.stringify(Object.fromEntries(all)));
+  } catch {
+    // Storage full or busy: looked up again next time.
+  }
+}
+
+/**
+ * The site and Performer numbers a ThePornDB Scene names: its site's, the site's parent's and
+ * network's, and each shared Performer's, as `ThePornDBIds` keys.
+ */
+export function numbersOf(s: TpdbScene): [string, number][] {
+  const out: [string, number][] = [];
+  for (const site of [s.site, s.site?.parent, s.site?.network]) {
+    if (site?.uuid && Number.isSafeInteger(site.id)) out.push([`sites/${site.uuid.toLowerCase()}`, site.id]);
+  }
+  for (const p of s.performers ?? []) {
+    const shared = p.parent ?? p;
+    if (shared.id && Number.isSafeInteger(shared._id)) out.push([`performers/${shared.id.toLowerCase()}`, shared._id]);
+  }
+  return out;
+}
+
+/** Numbers this instance stored already, so a request reads no key for them again. */
+const storedNumbers = instanceMemory(() => new Set<string>());
+/** At most this many keys read and written a call: the rest wait for a later one, or a look-up. */
+const NUMBER_KEYS_A_CALL = 8;
+
+/**
+ * Stores site and Performer numbers a Viewer's request fetched (`numbersOf`), so a Studio's or
+ * Performer's list is asked of ThePornDB without looking the number up first (`numberOf`, a
+ * request and a turn of the pace). Only a Viewer's request calls it, never the sync, walks or the
+ * feed: one read and at most one write of each key touched, `NUMBER_KEYS_A_CALL` at most, none
+ * for numbers this instance stored already. Never throws.
+ */
+export async function rememberThePornDBNumbers(host: Host, numbers: [string, number][]): Promise<void> {
+  const stored = storedNumbers(host);
+  const byKey = new Map<string, [string, number][]>();
+  for (const [k, n] of numbers) {
+    if (stored.has(k)) continue;
+    const key = `${IDS_PREFIX}${fnvBucket(k)}`;
+    if (!byKey.has(key) && byKey.size >= NUMBER_KEYS_A_CALL) continue;
+    byKey.set(key, [...(byKey.get(key) ?? []), [k, n]]);
+  }
+  for (const [key, entries] of byKey) {
+    await writeNumbers(host.kv, key, entries);
+    for (const [k] of entries) stored.add(k);
+  }
 }
 
 /** ThePornDB as a Catalogue source over the install's storage: the one way every task reaches it. */
@@ -95,7 +155,12 @@ export function memoryIds(): ThePornDBIds {
 
 const owns = (id: string) => sourceOfId(id) === "theporndb";
 const uuidOf = thePornDBUuidOf;
-const EMPTY: ScenePage = { count: 0, scenes: [] };
+/** A page of ThePornDB's Scenes, with the site and Performer numbers they name (`numbersOf`). */
+export interface ThePornDBPage extends ScenePage {
+  numbers: [string, number][];
+}
+
+const EMPTY: ThePornDBPage = { count: 0, scenes: [], numbers: [] };
 
 /** ThePornDB's gender words as StashDB spells them (`GENDERS` in `catalogue/item.ts` reads these). */
 const GENDER: Record<string, string> = {
@@ -209,7 +274,7 @@ export function sceneFromThePornDB(s: TpdbScene): StashScene {
       },
     });
   }
-  return {
+  const scene: StashScene = {
     id: thePornDbId(s.id),
     title: s.title ?? null,
     details: s.description ?? null,
@@ -229,6 +294,7 @@ export function sceneFromThePornDB(s: TpdbScene): StashScene {
     images: images(s),
     ...(sceneType ? { sceneType } : {}),
   };
+  return scene;
 }
 
 /** One Scene, JAV title or movie by its UUID, from its own list (ThePornDB answers no other); null when it has none. */
@@ -242,7 +308,7 @@ export interface ThePornDBLists {
   /** A site's or shared Performer's number, looked up by its UUID once; null when ThePornDB has none. */
   numberOf(kind: "sites" | "performers", id: string): Promise<number | null>;
   /** One page of `/scenes` (or `/jav`, `/movies`), at most 25 a page, with ThePornDB's count of the whole list (within its 10,000 cap). */
-  scenes(query: Record<string, string | number>, pageNo: number, perPage: number, list?: ThePornDBList): Promise<ScenePage>;
+  scenes(query: Record<string, string | number>, pageNo: number, perPage: number, list?: ThePornDBList): Promise<ThePornDBPage>;
 }
 
 export function thePornDBLists(tpdb: ThePornDB, ids: ThePornDBIds): ThePornDBLists {
@@ -263,7 +329,7 @@ export function thePornDBLists(tpdb: ThePornDB, ids: ThePornDBIds): ThePornDBLis
       const answer = await tpdb.get<{ data?: TpdbScene[]; meta?: { total?: number } }>(`/${list}`, { ...query, page: pageNo, per_page: size });
       const items = Array.isArray(answer?.data) ? answer.data : [];
       const total = Number(answer?.meta?.total);
-      return { count: Number.isFinite(total) ? Math.min(total, RESULT_CAP) : (pageNo - 1) * size + items.length, scenes: items.map(sceneFromThePornDB) };
+      return { count: Number.isFinite(total) ? Math.min(total, RESULT_CAP) : (pageNo - 1) * size + items.length, scenes: items.map(sceneFromThePornDB), numbers: items.flatMap(numbersOf) };
     },
   };
 }

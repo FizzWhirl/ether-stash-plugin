@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { describe, it, mock } from "node:test";
 
 import { API_KEY_SECRET } from "../src/stashdb/key.ts";
-import { PACE_KEY } from "../src/theporndb/client.ts";
+import { PACE_KEY, VIEWER_WAIT_KEY } from "../src/theporndb/client.ts";
 import { FakeThePornDB, tpdbUuid } from "../src/testing/fake-theporndb.ts";
 import { STASH_GRAPHQL, stashGraphQL, thePornDBInstall, withClock } from "../src/testing/theporndb-install.ts";
 import { handle } from "../src/plugin.ts";
@@ -140,14 +140,28 @@ describe("StashFlow's lists on a ThePornDB-only install", () => {
     assert.equal(w.tpdb.received.length, 2, "page 2 of 30 is on ThePornDB's second page, kept");
   }));
 
-  it("goes at most two turns ahead of Background work's requests", withClock(T0, async () => {
+  it("goes at most two turns ahead of Background work's requests, else waits for its turn as a search does", withClock(T0, async () => {
     const w = install();
+    // Three turns ahead, and another Viewer's request waiting on the pace: answered at once, nothing sent.
     await w.h.kv.put(PACE_KEY, JSON.stringify({ v: 1, next: Date.now() + 7_000, until: 0, cooldownMs: 0 }));
-    const found = (await stashGraphQL(w, "FindStudios", STUDIOS)).findStudios as { count: number };
-    assert.equal(found.count, 0);
-    assert.equal(w.tpdb.received.length, 0, "three turns ahead: not sent");
-    await w.h.kv.put(PACE_KEY, JSON.stringify({ v: 1, next: Date.now() + 6_000, until: 0, cooldownMs: 0 }));
+    await w.h.kv.put(VIEWER_WAIT_KEY, JSON.stringify({ by: "a search", until: Date.now() + 1_000 }));
+    const start = Date.now();
+    assert.equal(((await stashGraphQL(w, "FindStudios", STUDIOS)).findStudios as { count: number }).count, 0);
+    assert.equal(w.tpdb.received.length, 0, "three turns ahead, another waiting: not sent");
+    assert.equal(Date.now(), start, "no wait");
+    // With no one waiting, the turn a second away is waited for, within the request's time.
+    await w.h.kv.delete(VIEWER_WAIT_KEY);
+    await w.h.kv.put(PACE_KEY, JSON.stringify({ v: 1, next: Date.now() + 7_000, until: 0, cooldownMs: 0 }));
     assert.equal(((await stashGraphQL(w, "FindStudios", STUDIOS)).findStudios as { count: number }).count, sites.length);
+    assert.equal(Date.now(), start + 1_000, "waited a second for its turn");
+  }));
+
+  it("asks ThePornDB nothing when the request reached Ether too long ago for StashFlow's 15 s", withClock(T0, async () => {
+    const w = install();
+    const deadline = new Date(Date.now() - 13_000 + 30_000).toISOString().replace(/\.\d{3}Z$/, "Z");
+    const reply = await handle({ method: "POST", path: STASH_GRAPHQL, headers: { "X-Ether-Viewer": "12", "X-Ether-Deadline": deadline }, body: JSON.stringify({ operationName: "FindStudios", query: STUDIOS, variables: {} }) }, w.h);
+    assert.equal(reply.status, 200);
+    assert.equal(w.tpdb.received.length, 0, "13 s spent before it reached the add-on: what is known, at once");
   }));
 
   it("leaves the lists to StashDB with both keys saved", withClock(T0, async () => {

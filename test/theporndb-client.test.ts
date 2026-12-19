@@ -6,7 +6,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { createThePornDB, ThePornDBError, type ThePornDB } from "../src/theporndb/client.ts";
+import { createThePornDB, PACE_KEY, ThePornDBError, VIEWER_WAIT_KEY, type ThePornDB } from "../src/theporndb/client.ts";
 import { FakeThePornDB, tpdbScene } from "../src/testing/fake-theporndb.ts";
 import { MemoryHost } from "../src/testing/memory-host.ts";
 
@@ -20,7 +20,8 @@ function world() {
   const fake = new FakeThePornDB(now);
   const host = new MemoryHost();
   /** One pool instance's client: each shares the install's storage, none its memory. */
-  const instance = (apiKey = FakeThePornDB.TOKEN): ThePornDB => createThePornDB({ fetch: (r) => fake.fetch(r), kv: host.kv, apiKey, now });
+  /** A wait moves the simulated clock, as time passes while the guest spins. */
+  const instance = (apiKey = FakeThePornDB.TOKEN): ThePornDB => createThePornDB({ fetch: (r) => fake.fetch(r), kv: host.kv, apiKey, now, wait: (ms) => void (clock.t += ms) });
   return { clock, fake, host, instance };
 }
 
@@ -153,6 +154,86 @@ describe("the pace", () => {
     clock.t += HOUR;
     await refusal(background.check());
     assert.equal((await refusal(owner.getNow("/auth/user")))?.failure, "cooling_down", "a cooldown holds the Owner's request too");
+  });
+
+  it("lets a Viewer's request go ahead of Background work's next one, no more than two turns ahead, within ThePornDB's limit", async () => {
+    const { clock, fake, instance } = world();
+    const [background, viewer] = [instance(), instance()];
+    const viewing = { aheadMs: 2 * 3_000, timeoutMs: 4_000 };
+    let viewerAnswered = 0;
+    let viewerPaced = 0;
+    for (let tick = 0; clock.t < Date.UTC(2026, 11, 18, 10, 10); tick++, clock.t += 250) {
+      await refusal(background.check());
+      // Viewers search every second, more than the pace allows.
+      if (tick % 4 === 0) {
+        const failed = await refusal(viewer.getNow("/auth/user", {}, viewing));
+        if (!failed) viewerAnswered++;
+        else if (failed.failure === "paced") viewerPaced++;
+      }
+    }
+    const times = fake.receivedAt;
+    for (const at of times) assert.ok(times.filter((t) => t >= at && t < at + MIN).length <= 23, "never past 23 a minute");
+    assert.ok(viewerAnswered >= 100, `Viewers went ahead of Background work (${viewerAnswered})`);
+    assert.ok(viewerPaced > 0, "and were told to wait once two turns ahead");
+    assert.equal(fake.tooMany, 0);
+    assert.equal(fake.received.find((r) => r.timeoutMs !== undefined)?.timeoutMs, 4_000, "sent with the Viewer's budget");
+  });
+
+  it("has a Viewer's request wait for its turn within its deadline, never send early, and give up past it", async () => {
+    const { clock, fake, instance } = world();
+    const [background, viewer] = [instance(), instance()];
+    // Background work and earlier Viewers have taken the turns 9 s ahead.
+    for (let i = 0; i < 3; i++) await background.getNow("/auth/user", {}, { aheadMs: 2 * 3_000 });
+    const start = clock.t;
+    assert.ok(await viewer.getNow("/auth/user", {}, { aheadMs: 2 * 3_000, deadline: start + 4_000 }));
+    assert.equal(clock.t - start, 3_000, "waited one turn, then went");
+    assert.equal(fake.received.at(-1)?.timeoutMs, 1_000, "with the time left before the deadline");
+    const late = await refusal(viewer.getNow("/auth/user", {}, { aheadMs: 2 * 3_000, deadline: clock.t + 2_000 }));
+    assert.equal(late?.failure, "paced", "a turn later than the deadline allows is not waited for");
+    assert.equal(fake.received.length, 4);
+    const times = fake.receivedAt;
+    for (const at of times) assert.ok(times.filter((t) => t >= at && t < at + MIN).length <= 23);
+  });
+
+  it("lets one Viewer's request at a time wait on the pace: another answers at once", async () => {
+    const { clock, fake, host, instance } = world();
+    const [background, viewer] = [instance(), instance()];
+    for (let i = 0; i < 3; i++) await background.getNow("/auth/user", {}, { aheadMs: 2 * 3_000 });
+    // Another instance's Viewer request is waiting for its turn.
+    await host.kv.put(VIEWER_WAIT_KEY, JSON.stringify({ by: "elsewhere", until: clock.t + 1_000 }));
+    const start = clock.t;
+    const failed = await refusal(viewer.getNow("/auth/user", {}, { aheadMs: 2 * 3_000, deadline: start + 8_000 }));
+    assert.equal(failed?.failure, "paced");
+    assert.equal(clock.t, start, "no wait");
+    assert.equal(fake.received.length, 3);
+    // Once it has gone, this one may wait.
+    clock.t += 1_001;
+    const before = clock.t;
+    assert.ok(await viewer.getNow("/auth/user", {}, { aheadMs: 2 * 3_000, deadline: clock.t + 8_000 }));
+    assert.ok(clock.t > before, "it waited for its turn");
+    assert.equal(await host.kv.get(VIEWER_WAIT_KEY), null, "its mark is taken away after the wait");
+  });
+
+  it("sends no two requests on one turn when two instances take it at once", async () => {
+    const { fake, host, instance } = world();
+    const [a, b] = [instance(), instance()];
+    // b read the pace before a wrote it, and writes it after: both took the same turn.
+    const kv = host.kv as { get: (key: string) => Promise<string | null>; put: (key: string, value: string) => Promise<void> };
+    const [get, put] = [kv.get.bind(kv), kv.put.bind(kv)];
+    let raced = false;
+    kv.put = async (key, value) => {
+      if (key !== PACE_KEY || raced) return put(key, value);
+      raced = true;
+      const before = await get(PACE_KEY);
+      await put(key, value);
+      let stale = true;
+      kv.get = async (k) => (k === PACE_KEY && stale ? ((stale = false), before) : get(k));
+      await refusal(b.get("/auth/user"));
+      kv.get = get;
+    };
+    const failed = await refusal(a.get("/auth/user"));
+    assert.equal(failed?.failure, "paced", "the later writer takes the turn; the other is told to wait");
+    assert.equal(fake.received.length, 1);
   });
 
   it("after a 429, every instance waits out a cooldown from 60 s, doubling to an hour, and a success ends it", async () => {

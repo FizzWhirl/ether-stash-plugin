@@ -184,6 +184,9 @@ describe("both keys: ThePornDB fills only what StashDB lacks", () => {
     const w = await bothKeys();
     w.stash.rejected = true;
     await stashGraphQL(w, "FindScenes", "query FindScenes($filter: FindFilterType) { findScenes(filter: $filter) { count } }", { filter: { q: "Late", page: 1 } });
+    assert.deepEqual(w.kept(), ["Behind The Booty", "Pool Party"], "the Viewer's request kept nothing");
+    // Background work's turn comes after the Viewer's request.
+    mock.timers.setTime(Date.now() + 3_000);
     const step = await thePornDBStep(w.h, Date.now());
     assert.equal(step.failed, true);
     assert.match(step.progress, /StashDB rejected the API key/);
@@ -252,15 +255,53 @@ describe("both keys: ThePornDB fills only what StashDB lacks", () => {
     assert.ok(!ids(w).includes(`tpdb-${held.id}`), "not the one StashDB holds");
   }));
 
-  it("a Viewer's search keeps only the results StashDB does not hold", withClock(T0, async () => {
+  it("a Viewer's search answers at once with only the results StashDB does not hold", withClock(T0, async () => {
     const w = await bothKeys();
     // On Booty's day at Only BBC, with someone else: another Scene, kept.
     const bus = { ...scene("Party Bus", "2026-12-10", onlyBBC), performers: [] };
     w.tpdb.scenes.push(bus);
-    await stashGraphQL(w, "FindScenes", "query FindScenes($filter: FindFilterType) { findScenes(filter: $filter) { count } }", { filter: { q: "Party", page: 1 } });
+    const found = (await stashGraphQL(w, "FindScenes", "query FindScenes($filter: FindFilterType) { findScenes(filter: $filter) { scenes { id title } } }", { filter: { q: "Party", page: 1 } })).findScenes as { scenes: { id: string; title: string }[] };
+    assert.deepEqual(found.scenes.map((s) => s.id).sort(), [`tpdb-${bus.id}`, w.db.scenes[1]!.id].sort(), "at once: ThePornDB's gap, and StashDB's own Pool Party");
+    assert.deepEqual(w.kept(), ["Behind The Booty", "Party Bus", "Pool Party"]);
     await runBackgroundWork(w);
     assert.deepEqual(w.kept(), ["Behind The Booty", "Party Bus", "Pool Party"]);
     assert.ok(ids(w).includes(`tpdb-${bus.id}`) && !ids(w).includes(`tpdb-${pool.id}`));
+  }));
+});
+
+describe("both keys, within the Viewer's request", () => {
+  const SCENES = "query FindScenes($filter: FindFilterType) { findScenes(filter: $filter) { scenes { id title } } }";
+  const search = async (w: { h: MemoryHost }, q: string) => ((await stashGraphQL(w, "FindScenes", SCENES, { filter: { q, page: 1 } })).findScenes as { scenes: { id: string; title: string }[] }).scenes;
+
+  it("shows StashDB's Scene in place of a ThePornDB result StashDB holds, keeping it when the Catalogue lacks it", withClock(T0, async () => {
+    const w = await bothKeys();
+    // StashDB holds Pool Party, but the Catalogue does not (What to import's Studios left it out).
+    await w.h.kinds!.delete(KIND, [w.db.scenes[1]!.id]);
+    const found = await search(w, "Pool Party");
+    assert.deepEqual(found.map((s) => s.id), [w.db.scenes[1]!.id], "StashDB's Scene, once, and not ThePornDB's");
+    assert.deepEqual(w.kept(), ["Behind The Booty", "Pool Party"]);
+    assert.ok(!ids(w).includes(`tpdb-${pool.id}`));
+  }));
+
+  it("answers within StashFlow's 15 s however slowly StashDB answers the gap fill, keeping only what StashDB was asked about", withClock(T0, async () => {
+    const w = await bothKeys();
+    const stashdb = stashdbFetch(w.db);
+    // Each of the gap fill's StashDB requests (the Studio's pairing, its Scenes) takes 9 s, or gives up at its own timeout.
+    (w.h as unknown as { http: unknown }).http = httpOf(async (request: HostFetchRequest) => {
+      if (request.url.startsWith("https://api.theporndb.net/")) return w.tpdb.fetch(request);
+      if (/query (StudiosLike|StudioScenesFrom)/.test(request.body ?? "")) {
+        const took = Math.min(9_000, request.timeoutMs ?? 30_000);
+        mock.timers.setTime(Date.now() + took);
+        if (took < 9_000) throw new Error("context deadline exceeded");
+      }
+      return stashdb(request);
+    });
+    for (const q of ["Late", "Light"]) {
+      const start = Date.now();
+      await search(w, q);
+      assert.ok(Date.now() - start <= 15_000, `“${q}” answered within 15 s (${Date.now() - start} ms)`);
+    }
+    assert.ok(!ids(w).includes(`tpdb-${pool.id}`) && !ids(w).includes(`tpdb-${booty.id}`), "nothing StashDB holds");
   }));
 });
 

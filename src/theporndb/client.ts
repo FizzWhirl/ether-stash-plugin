@@ -18,11 +18,13 @@
 // request lands on any of them. KV has no compare-and-set, so two instances reading the value at
 // the same moment can both take one slot: a pair at most per slot, far under the burst.
 //
-// Someone waiting on the answer (an Owner's picker, a Viewer's list, `getNow`) takes the pool's
+// Someone waiting on the answer (an Owner's picker, a Viewer's list or search, `getNow`) takes the pool's
 // next turn at once, the turns after it moving a gap later: an Owner's up to four turns ahead, a
-// Viewer's up to two (`VIEWER_AHEAD_MS`), so the pace over a minute stays within the burst.
+// Viewer's up to two (`VIEWER_AHEAD_MS`), so the pace over a minute stays within the burst. A
+// Viewer's request with a `deadline` takes a later turn and waits for it (`pause`, a spin: no
+// timers, no host call that waits) when it comes in time.
 //
-// The guest has no timers, so the client never waits: a request whose turn has not come throws a
+// Otherwise the client never waits: a request whose turn has not come throws a
 // `ThePornDBError` ("paced" or "cooling_down") saying how long to wait, and a job comes back then
 // (`continueInMs`).
 
@@ -51,6 +53,8 @@ export const MOST_BORROWED_MS = 4 * REQUEST_GAP_MS;
 export const VIEWER_AHEAD_MS = 2 * REQUEST_GAP_MS;
 /** The pace and cooldown every instance reads. */
 export const PACE_KEY = "theporndb/pace";
+/** The Viewer's request now waiting on the pace, if any (`takeTurn`): one at a time, so waits never fill the pool's lanes. */
+export const VIEWER_WAIT_KEY = "theporndb/viewer-wait";
 /** Ids `/changes/{type}` lists a page. */
 export const CHANGES_PER_PAGE = 100;
 
@@ -161,6 +165,8 @@ export interface ThePornDBOptions {
   kv: KvService;
   apiKey: string;
   now?: () => number;
+  /** Waits this long (default `pause`). */
+  wait?: (ms: number) => void;
 }
 
 export interface ThePornDB {
@@ -173,11 +179,12 @@ export interface ThePornDB {
   /** One paced GET of a path (`/scenes/<id>`), its JSON answer whole; null for a 404. */
   get<T>(path: string, query?: Record<string, string | number>): Promise<T | null>;
   /**
-   * As `get`, for someone waiting on the answer (an Owner's settings picker, a Viewer's list): it
+   * As `get`, for someone waiting on the answer (an Owner's settings picker, a Viewer's list or search): it
    * goes at once, unless ThePornDB is cooling down, by taking the pool's next turn, so the requests
    * after it wait a gap longer and the pace over a minute stays the same. `paced` only when the
-   * turns are already `aheadMs` ahead (default `MOST_BORROWED_MS`); `timeoutMs` bounds the
-   * request (Ether's `http.fetch`), past which it is `unreachable`.
+   * turns are already `aheadMs` ahead (default `MOST_BORROWED_MS`), and with a `deadline` only when
+   * the next turn comes too late for it (one in time is taken and waited for); `timeoutMs` bounds
+   * the request (Ether's `http.fetch`), past which it is `unreachable`.
    */
   getNow<T>(path: string, query?: Record<string, string | number>, waiting?: Waiting): Promise<T | null>;
 }
@@ -188,7 +195,37 @@ export interface Waiting {
   aheadMs?: number;
   /** How long Ether's fetch may take. */
   timeoutMs?: number;
+  /**
+   * When the answer is needed by: a turn further ahead than `aheadMs` is waited for (taken first,
+   * so no other request has it) while `LEAST_FETCH_MS` is left after it, and the fetch is given the
+   * time left, or `timeoutMs` if shorter. Past that, `paced`.
+   */
+  deadline?: number;
 }
+
+/** The least time left for a request after waiting for its turn. */
+export const LEAST_FETCH_MS = 1_000;
+
+/**
+ * How the client waits for a turn it took: the guest has no timers and no host call waits, so it
+ * spins on the clock (the real one when `Date` is held still, as tests hold it). Only a Viewer's
+ * request (`deadline`) waits, and at most a turn or two.
+ */
+export const pause = {
+  until(at: number): void {
+    const perf = (globalThis as { performance?: { now(): number } }).performance;
+    const real = perf ? () => perf.now() : Date.now;
+    const begun = real();
+    const ms = at - Date.now();
+    while (Date.now() < at && real() - begun < ms) {
+      // Spinning: nothing else to do until the turn comes.
+    }
+  },
+  /** Waits this long for another request's work (`on-demand.ts`, `waitForFetch`): a spin here; tests let the other request run. */
+  async idle(ms: number): Promise<void> {
+    pause.until(Date.now() + ms);
+  },
+};
 
 interface Pace {
   v: 1;
@@ -198,16 +235,24 @@ interface Pace {
   until: number;
   /** The cooldown the last 429 started; 0 once a request succeeds. */
   cooldownMs: number;
+  /** Who took the last turn, read back to find two requests that took the same one. */
+  by?: string;
 }
 
 const NO_PACE: Pace = { v: 1, next: 0, until: 0, cooldownMs: 0 };
+
+/** A token naming one request's write, read back to tell it from another's (KV has no compare-and-set). */
+const token = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
+
+const coolingDown = (ms: number) => new ThePornDBError("cooling_down", "ThePornDB refused too many requests; waiting before asking again", 429, ms);
+const paced = (ms: number, why = "ThePornDB's pace: the next request is not due yet") => new ThePornDBError("paced", why, undefined, ms);
 
 async function readPace(kv: KvService): Promise<Pace> {
   try {
     const raw = await kv.get(PACE_KEY);
     const parsed = raw ? (JSON.parse(raw) as Partial<Pace>) : null;
     if (parsed?.v !== 1) return NO_PACE;
-    return { v: 1, next: Number(parsed.next) || 0, until: Number(parsed.until) || 0, cooldownMs: Number(parsed.cooldownMs) || 0 };
+    return { v: 1, next: Number(parsed.next) || 0, until: Number(parsed.until) || 0, cooldownMs: Number(parsed.cooldownMs) || 0, ...(typeof parsed.by === "string" ? { by: parsed.by } : {}) };
   } catch {
     return NO_PACE;
   }
@@ -219,32 +264,77 @@ const ONE_DAY = /^\d{4}-\d{2}-\d{2}$/;
 
 export function createThePornDB(options: ThePornDBOptions): ThePornDB {
   const now = options.now ?? Date.now;
+  const wait = options.wait ?? ((ms: number) => pause.until(now() + ms));
   const { kv } = options;
 
-  /** Takes the pool's next turn, or throws how long until there is one; `borrow`: takes it now if the turns are no further ahead (`getNow`). */
-  async function takeTurn(borrow = 0): Promise<void> {
+  /**
+   * Takes the pool's next turn, or throws how long until there is one. `borrow`: takes it now if
+   * the turns are no further ahead (`getNow`); `deadline`: a later turn is taken and waited for, if
+   * it comes `LEAST_FETCH_MS` before then and no other Viewer's request is waiting
+   * (`VIEWER_WAIT_KEY`). KV has no compare-and-set: each turn taken is read back, and when another
+   * request wrote the same turn after it, this one is `paced`. Two requests can still share a turn
+   * when each reads its own write back before the other writes (a few milliseconds apart).
+   */
+  async function takeTurn(borrow = 0, deadline?: number): Promise<void> {
     const pace = await readPace(kv);
     const at = now();
-    if (pace.until > at) {
-      throw new ThePornDBError("cooling_down", "ThePornDB refused too many requests; waiting before asking again", 429, pace.until - at);
-    }
+    if (pace.until > at) throw coolingDown(pace.until - at);
     const ahead = pace.next - at;
-    if (ahead > borrow) throw new ThePornDBError("paced", "ThePornDB's pace: the next request is not due yet", undefined, ahead);
-    await writePace(kv, { ...pace, next: Math.max(pace.next, at) + REQUEST_GAP_MS });
+    const delay = ahead - borrow;
+    if (delay > 0 && (deadline === undefined || at + delay > deadline - LEAST_FETCH_MS)) throw paced(ahead);
+    const me = token();
+    if (delay > 0 && !(await markWaiting(me, at + delay))) throw paced(ahead, "Another Viewer's request is waiting for ThePornDB's pace");
+    const next = (delay > 0 ? pace.next : Math.max(pace.next, at)) + REQUEST_GAP_MS;
+    await writePace(kv, { ...pace, next, by: me });
+    const back = await readPace(kv);
+    if (back.by !== me && back.next === next) {
+      if (delay > 0) await unmarkWaiting(me);
+      throw paced(REQUEST_GAP_MS, "Another request took the same turn of ThePornDB's pace");
+    }
+    if (delay <= 0) return;
+    wait(delay);
+    await unmarkWaiting(me);
+    // A cooldown another instance started meanwhile holds this request too.
+    const after = await readPace(kv);
+    if (after.until > now()) throw coolingDown(after.until - now());
+  }
+
+  /** Marks this request as the one Viewer's request waiting on the pace; false when another is. */
+  async function markWaiting(me: string, until: number): Promise<boolean> {
+    const held = await readWaiter();
+    if (held && held.until > now()) return false;
+    await kv.put(VIEWER_WAIT_KEY, JSON.stringify({ by: me, until }));
+    return (await readWaiter())?.by === me;
+  }
+
+  async function unmarkWaiting(me: string): Promise<void> {
+    if ((await readWaiter())?.by === me) await Promise.resolve(kv.delete(VIEWER_WAIT_KEY)).catch(() => undefined);
+  }
+
+  async function readWaiter(): Promise<{ by: string; until: number } | null> {
+    try {
+      const raw = await kv.get(VIEWER_WAIT_KEY);
+      const parsed = raw ? (JSON.parse(raw) as { by?: unknown; until?: unknown }) : null;
+      return parsed && typeof parsed.by === "string" ? { by: parsed.by, until: Number(parsed.until) || 0 } : null;
+    } catch {
+      return null;
+    }
   }
 
   async function startCooldown(): Promise<never> {
     const pace = await readPace(kv);
     const at = now();
     // Another instance may have started this cooldown already: it is not doubled again.
-    if (pace.until > at) throw new ThePornDBError("cooling_down", "ThePornDB refused too many requests; waiting before asking again", 429, pace.until - at);
+    if (pace.until > at) throw coolingDown(pace.until - at);
     const cooldownMs = pace.cooldownMs > 0 ? Math.min(pace.cooldownMs * 2, LONGEST_COOLDOWN_MS) : FIRST_COOLDOWN_MS;
     await writePace(kv, { ...pace, until: at + cooldownMs, cooldownMs });
-    throw new ThePornDBError("cooling_down", "ThePornDB refused too many requests; waiting before asking again", 429, cooldownMs);
+    throw coolingDown(cooldownMs);
   }
 
-  async function call<T>(path: string, query: Record<string, string | number> = {}, borrow = 0, timeoutMs?: number): Promise<T | null> {
-    await takeTurn(borrow);
+  async function call<T>(path: string, query: Record<string, string | number> = {}, borrow = 0, waiting: Waiting = {}): Promise<T | null> {
+    await takeTurn(borrow, waiting.deadline);
+    const left = waiting.deadline !== undefined ? Math.max(1, waiting.deadline - now()) : undefined;
+    const timeoutMs = left !== undefined && waiting.timeoutMs !== undefined ? Math.min(left, waiting.timeoutMs) : (left ?? waiting.timeoutMs);
     const search = Object.entries(query).map(([k, v]) => `${encodeComponent(k)}=${encodeComponent(String(v))}`).join("&");
     let response;
     try {
@@ -306,6 +396,6 @@ export function createThePornDB(options: ThePornDBOptions): ThePornDB {
     },
 
     get: (path, query) => call(path, query),
-    getNow: (path, query, waiting = {}) => call(path, query, waiting.aheadMs ?? MOST_BORROWED_MS, waiting.timeoutMs),
+    getNow: (path, query, waiting = {}) => call(path, query, waiting.aheadMs ?? MOST_BORROWED_MS, waiting),
   };
 }
