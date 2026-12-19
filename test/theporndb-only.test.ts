@@ -1,7 +1,8 @@
 // A ThePornDB-only install (#7): with only a ThePornDB token saved, a Viewer's search in StashFlow,
-// or opening a Studio or Performer, has its Scenes fetched from ThePornDB in Background work and
-// kept as `tpdb-` Scenes, which StashFlow then lists and Play Matches. Driven as Ether drives it,
-// through `handle`, with the ThePornDB fake answering over the host's HTTP and the clock mocked.
+// or opening a Studio or Performer, has its Scenes fetched from ThePornDB (within the request, else
+// in Background work) and kept as `tpdb-` Scenes, which StashFlow then lists and Play Matches.
+// Driven as Ether drives it, through `handle`, with the ThePornDB fake answering over the host's
+// HTTP and the clock mocked.
 
 import assert from "node:assert/strict";
 import { describe, it, mock } from "node:test";
@@ -123,15 +124,9 @@ const titles = (found: { scenes: Shown[] }) => found.scenes.map((s) => s.title).
 describe("a ThePornDB-only install", () => {
   it("keeps what a search finds on ThePornDB, lists it in StashFlow, and Plays it", withClock(async () => {
     const w = install();
-    const asked = w.tpdb.received.length;
-    const first = await findScenes(w, { q: "Behind The Booty" });
-    assert.equal(first.count, 0, "nothing is kept yet");
-    assert.equal(w.tpdb.received.length, asked, "the search did not wait on ThePornDB");
-
-    await backgroundWork(w);
-    assert.deepEqual(w.kept().map((i) => i.id), [`tpdb-${booty.id}`], "the creator site's Scene is left out");
-
     const found = await findScenes(w, { q: "Behind The Booty" });
+    assert.deepEqual(w.kept().map((i) => i.id), [`tpdb-${booty.id}`], "kept within the search, the creator site's Scene left out");
+
     assert.deepEqual(titles(found), ["Behind The Booty"]);
     const shown = found.scenes[0]!;
     assert.equal(shown.id, `tpdb-${booty.id}`);
@@ -175,9 +170,8 @@ describe("a ThePornDB-only install", () => {
     const studio = await graphql(w, "FindStudio", "query FindStudio($id: ID!) { findStudio(id: $id) { id name } }", { id: `tpdb-${onlyBBC.uuid}` });
     assert.deepEqual(named(studio.findStudio), { id: `tpdb-${onlyBBC.uuid}`, name: "Only BBC" });
     const studioScenes = { studios: { value: [`tpdb-${onlyBBC.uuid}`], modifier: "INCLUDES", depth: 0 } };
-    assert.deepEqual(titles(await findScenes(w, {}, studioScenes)), ["Behind The Booty"], "what is kept, at once");
+    assert.deepEqual(titles(await findScenes(w, {}, studioScenes)), ["Behind The Booty", "Poolside Afternoon"], "its newest Scenes, fetched at once");
     await backgroundWork(w);
-    assert.deepEqual(titles(await findScenes(w, {}, studioScenes)), ["Behind The Booty", "Poolside Afternoon"], "the Studio's other Scenes once fetched");
 
     const performer = await graphql(w, "FindPerformer", "query FindPerformer($id: ID!) { findPerformer(id: $id) { id name } }", { id: `tpdb-${sisi.id}` });
     assert.deepEqual(named(performer.findPerformer), { id: `tpdb-${sisi.id}`, name: "SiSi Rose" });

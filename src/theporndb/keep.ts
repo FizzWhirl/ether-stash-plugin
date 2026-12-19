@@ -26,7 +26,7 @@
 
 import { SCENE_TYPE_FIELD, sceneToItem } from "../catalogue/item.ts";
 import { KIND } from "../catalogue/kind.ts";
-import { keepScene, readFilters } from "../catalogue/filters.ts";
+import { keepScene, readFilters, type CatalogueFilters } from "../catalogue/filters.ts";
 import { noteScenePerformers } from "../catalogue/performer-presence.ts";
 import { isUpcoming, readShowUpcoming, todayOf } from "../catalogue/upcoming.ts";
 import type { Host, KindItemInput } from "../host.ts";
@@ -167,6 +167,8 @@ export const NEW_SCENE_WITHIN_MS = 2 * 24 * 60 * 60 * 1000;
 export interface Kept {
   written: KindItemInput[];
   leftOut: number;
+  /** With `inPlace`: the Scenes left out because StashDB holds them whose StashDB Scene the Catalogue holds now (`keepStashDbInPlace`). */
+  inPlace: number;
   /** The ids of the Scenes on creator sites the Owner does not keep (`isCreatorSite`), kept for a Local file or not. */
   creatorSites: Set<string>;
 }
@@ -175,9 +177,10 @@ export interface Kept {
  * Keeps these ThePornDB Scenes as Scene items, leaving out what the Catalogue does not hold.
  * `localFiles`: Scenes a Local file was just found to be (`local/scene-with-file.ts`), kept as a
  * Scene with a Local file even before its record is read back. `newScenes`: the fetch finds new
- * Scenes, so a Favourite's new one is Prepared ahead (`NEW_SCENE_WITHIN_MS`).
+ * Scenes, so a Favourite's new one is Prepared ahead (`NEW_SCENE_WITHIN_MS`). `inPlace`: a Viewer's
+ * search or page, which shows StashDB's Scene where StashDB holds one (`keepStashDbInPlace`).
  */
-export async function keepThePornDBScenes(host: Host, given: StashScene[], nowMs: number, options: { localFiles?: string[]; newScenes?: boolean } = {}): Promise<Kept> {
+export async function keepThePornDBScenes(host: Host, given: StashScene[], nowMs: number, options: { localFiles?: string[]; newScenes?: boolean; inPlace?: boolean } = {}): Promise<Kept> {
   const kinds = host.kinds;
   if (!kinds) throw new Error("kinds service missing: the manifest must declare the scene kind");
   // A Scene Merged into StashDB's is never written again, with a StashDB key or without (`merge.ts`).
@@ -203,7 +206,8 @@ export async function keepThePornDBScenes(host: Host, given: StashScene[], nowMs
   // Scene StashDB surely holds (one Match) pairs the Performers both name.
   const held = new Map([...stashdb.matches].filter(([, found]) => found.length === 1).map(([id, found]) => [id, found[0]!] as const));
   const twins = beside && wanted.length + held.size > 0 ? await stashDbPerformersOf(host, beside, [...wanted, ...asked.filter((s) => held.has(s.id))], held, nowMs) : new Map();
-  if (wanted.length === 0) return { written: [], leftOut: given.length, creatorSites };
+  const inPlace = options.inPlace && held.size > 0 ? await keepStashDbInPlace(host, [...held.values()], filters, nowMs) : 0;
+  if (wanted.length === 0) return { written: [], leftOut: given.length, inPlace, creatorSites };
   const available = await new ReleaseStore(host).availability(wanted.map((s) => s.id));
   const written = wanted.map((each) => withStashDbPerformers(each, twins));
   const items = written.map((s) => (local.has(s.id) ? withLocalFile(sceneToItem(s, true, filters)) : sceneToItem(s, available.has(s.id), filters)));
@@ -216,7 +220,30 @@ export async function keepThePornDBScenes(host: Host, given: StashScene[], nowMs
   await rememberNames(host, wanted);
   // Hidden Performers named by these Scenes are shown again (`performer-presence.ts`).
   await noteScenePerformers(host, items).catch(() => undefined);
-  return { written: items, leftOut: given.length - wanted.length, creatorSites };
+  return { written: items, leftOut: given.length - wanted.length, inPlace, creatorSites };
+}
+
+/**
+ * StashDB's Scenes standing in for ThePornDB results a Viewer's search or page found that StashDB
+ * holds (each the one StashDB Scene that Matches it): any the Catalogue lacks is written as the
+ * catalogue sync writes a StashDB Scene, when What to import keeps it, so the Viewer sees it in the
+ * ThePornDB Scene's place, once. Answers how many the Catalogue holds now.
+ */
+async function keepStashDbInPlace(host: Host, twins: StashScene[], filters: CatalogueFilters, nowMs: number): Promise<number> {
+  const kinds = host.kinds!;
+  const unique = [...new Map(twins.map((t) => [t.id, t])).values()];
+  const showUpcoming = await readShowUpcoming(host);
+  const missing: StashScene[] = [];
+  let held = 0;
+  for (const twin of unique) {
+    if (await keptItem(host, twin.id)) held++;
+    else if (!twin.deleted && keepScene(twin, filters) && (showUpcoming || !isUpcoming(twin, todayOf(nowMs)))) missing.push(twin);
+  }
+  if (missing.length === 0) return held;
+  const available = await new ReleaseStore(host).availability(missing.map((s) => s.id));
+  const local = await new LocalFileStore(host.kv).scenesWithFiles(missing.map((s) => s.id));
+  await kinds.upsert(KIND, missing.map((s) => (local.has(s.id) ? withLocalFile(sceneToItem(s, true, filters)) : sceneToItem(s, available.has(s.id), filters))));
+  return held + missing.length;
 }
 
 /**
@@ -238,7 +265,10 @@ export async function keepsWithLocalFile(host: Host, scene: StashScene): Promise
  * read from just before the id (its id less the last character), so the id is the first item read
  * unless another id shares all but its last character.
  */
-export async function keptThePornDBItem(host: Host, id: string): Promise<KindItemInput | null> {
+export const keptThePornDBItem = (host: Host, id: string) => keptItem(host, id);
+
+/** The Catalogue's Scene item of this id, or null when it holds none (`keptThePornDBItem`'s read, for any id). */
+async function keptItem(host: Host, id: string): Promise<KindItemInput | null> {
   const kinds = host.kinds;
   if (!kinds) return null;
   const prefix = id.slice(0, -1);

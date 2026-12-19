@@ -7,6 +7,7 @@ import { isAway, noteAway, originHeader } from "../playback/away.ts";
 import type { Host } from "../host.ts";
 import type { Response } from "../http.ts";
 import { answer, type GraphQLOptions, type GraphQLRequest } from "./graphql.ts";
+import { viewerAnswerBy } from "../theporndb/on-demand.ts";
 import { findScene } from "./scenes.ts";
 import { PLUGIN_ID } from "./stash-scene.ts";
 import { viewerOf } from "./viewer-state.ts";
@@ -142,12 +143,19 @@ export interface AdapterRequest {
   body?: unknown;
 }
 
+/** A request header's first value, by its name in lower case. */
+function headerOf(headers: Record<string, string | string[]> | undefined, name: string): string | undefined {
+  const found = Object.entries(headers ?? {}).find(([k]) => k.toLowerCase() === name)?.[1];
+  return Array.isArray(found) ? found[0] : found;
+}
+
 export async function stashRoute(host: Host, request: AdapterRequest, options: GraphQLOptions = {}): Promise<Response> {
   const { method, path } = request;
   // `/graphql`, and the adapter's own address too: that is the Server address Ether's Connect apps
   // and setup wizard give, and StashFlow posts to an address with a path exactly as typed.
   if ((path === "/graphql" || path === "/") && method === "POST") {
-    const reply = await answer(host, parseBody(request.body), { viewer: viewerOf(request.headers), away: isAway(originHeader(request.headers)), ...options });
+    const answerBy = viewerAnswerBy(headerOf(request.headers, "x-ether-deadline"), Date.now());
+    const reply = await answer(host, parseBody(request.body), { viewer: viewerOf(request.headers), away: isAway(originHeader(request.headers)), answerBy, ...options });
     // Set-up step 5: an app reached this add-on with a token Ether accepted (`status/setup.ts`).
     // Free once recorded: no stored read or write on the requests that follow.
     await noteSetup(host, APP_SERVED);
