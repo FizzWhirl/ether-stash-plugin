@@ -499,7 +499,12 @@ export function stashdbFetch(db: FakeStashDB): HttpService["fetch"] {
       // A Studio's (its child Studios' too) or Performers' Scenes, newest released first.
       const filter = variables.input.parentStudio ? { by: "parentStudio" as const, id: String(variables.input.parentStudio) } : { by: "performers" as const, ids: variables.input.performers.value as string[] };
       data = { queryScenes: await db.scenesByDate(variables.input.page, variables.input.per_page, undefined, filter) };
-    } else if (query.includes("queryScenes") && variables.input?.sort === "TRENDING") data = { queryScenes: { scenes: [] } };
+    } else if (query.includes("queryScenes") && variables.input?.sort === "TRENDING") {
+      // The ids alone or the whole Scenes, as the query asks; a fake without trending Scenes has none.
+      const trending = (db as StashDB).trendingScenes?.bind(db);
+      const scenes = trending ? await trending(variables.input.per_page) : [];
+      data = { queryScenes: { count: scenes.length, scenes: query.includes("TrendingScenes") ? scenes.map((x) => ({ id: x.id })) : scenes } };
+    }
     else if (query.includes("queryScenes") && variables.input?.sort === "DATE" && !variables.input.performers && !variables.input.parentStudio && !variables.input.tags && !variables.input.studios && !variables.input.date) {
       // The catalogue's walk of every Scene, newest released first, without an import scope.
       data = { queryScenes: await db.scenesByDate(variables.input.page, variables.input.per_page) };

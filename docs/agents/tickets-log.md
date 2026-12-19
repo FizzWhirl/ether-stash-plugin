@@ -814,3 +814,24 @@ Performer, Studio or Tag take StashDB ids only. No kind item field or manifest p
   dip after a day until the pages are fetched again; FindScenes' `Math.max` with the held count
   bounds it below. No count added on the whole of StashDB (no StashDB total there).
 - No kind item field, settings key or manifest permission added. Matching and Merging unchanged.
+
+## Scopes 04: StashDB's sync outside the whole (#62, 2026-12-19, spec docs/stashdb-scopes)
+
+- **Built:** `catalogue/job.ts` `apply` (`scopeDateOf`, `walkingAll` in `ApplyContext`): on From a
+  year on and Recent days only, a Scene dated outside the Scope is written only when held and never
+  removed for its date; outside a walk of every Scene each such id is read from Ether
+  (`src/catalogue/held-item.ts` `heldSceneItem` / `heldSceneIds`, the "just before the id" read
+  moved out of `theporndb/keep.ts`), and a held one is judged by `withoutScopeDate` (moved to
+  `filters.ts`; `keep-stashdb.ts` re-exports it). A sync's `scenes` stream on Recent days only asks
+  without the date. Trending: `StashDB.trendingScenes(limit)` (client and fake wire);
+  `refreshTrending` on a Scope that is not whole fetches the whole Scenes, keeps those not held
+  (`keepStashDbScenes`, 100 a write) and notes every held trending Scene looked up. Test:
+  `test/stashdb-sync-scope.test.ts`.
+- **Seams to reuse:** `heldSceneIds(host, ids)` for "which of these does the Catalogue hold" from a
+  job; `scopeDateOf` is job-private (the Scope's date as a test on one Scene).
+- **Decisions:** a walk of every Scene is unchanged (from a year on its year still removes on a
+  narrowing until #68); Tags and Studios left out are not asked of StashDB on a sync, as in v1, so
+  a held Scene edited into one is removed; every trending Scene held is noted, not only those kept
+  that day, so one that stays trending does not roll off; the trending search still lists at most
+  Ether's 256 values a browse, as on the whole. Matching unchanged.
+- No kind item field, settings key or manifest permission added. CHANGELOG line added.

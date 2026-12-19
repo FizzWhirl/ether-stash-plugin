@@ -37,7 +37,8 @@ import { withLocalFile } from "../local/scenes.ts";
 import { LocalFileStore } from "../local/store.ts";
 import { putMakingRoom, ReleaseStore } from "../playback/store.ts";
 import { PREWARM_PER_SYNC, queueForPrewarm } from "../playback/prewarm-queue.ts";
-import { filterKey, filtersOfKey, hasScope, keepScene, keepsAllOf, MIXED_FILTER_KEY, readFilters, scopeKeepsAllOf, type CatalogueFilters } from "./filters.ts";
+import { filterKey, filtersOfKey, hasScope, keepScene, keepsAllOf, MIXED_FILTER_KEY, readFilters, scopeKeepsAllOf, withoutScopeDate, type CatalogueFilters } from "./filters.ts";
+import { heldSceneIds } from "./held-item.ts";
 import { ITEM_SHAPE, PERFORMER_IDS_SHAPE, sceneToItem } from "./item.ts";
 import { KIND } from "./kind.ts";
 import { noteScenePerformers } from "./performer-presence.ts";
@@ -490,6 +491,8 @@ interface ApplyContext {
   nowMs: number;
   /** Scenes dated after today (`upcoming.ts`). */
   upcoming: Omit<UpcomingRule, "today" | "leftKept">;
+  /** Whether this page is of a walk of every Scene (`onWalkOfEveryScene`). */
+  walkingAll: boolean;
 }
 
 /** What a step's write did: where its time went, what it wrote, and the kept list still to store. */
@@ -507,7 +510,7 @@ interface Applied {
   storeKept: () => Promise<string[]>;
 }
 
-async function apply({ host, run, changes, room, filters, prune, db, nowMs, upcoming }: ApplyContext): Promise<Applied> {
+async function apply({ host, run, changes, room, filters, prune, db, nowMs, upcoming, walkingAll }: ApplyContext): Promise<Applied> {
   const spent: Omit<Applied, "storeKept"> = { availabilityMs: 0, buildMs: 0, writeMs: 0, writes: 0, written: [], upserts: [] };
   const kinds = host.kinds;
   if (!kinds) throw new Error("kinds service missing: the manifest must declare the scene kind");
@@ -526,16 +529,26 @@ async function apply({ host, run, changes, room, filters, prune, db, nowMs, upco
   // done (`storeKept`).
   const split = await splitUpcoming(host.kv, changes.upserts, changes.deletes, held, { today: todayOf(nowMs), leftKept: run.leftKept ?? [], ...upcoming });
   if (split.keptBack.length > 0 && run.kind !== "import") await deleteScenes(kinds, split.keptBack);
-  // Recent days only: a Scene dated before the days (an edit's re-fetch asks StashDB without the
-  // Scope's date) is not written, nor removed: the date removes nothing through a walk (`scope.ts`).
-  const from = filters.recentDays !== undefined ? recentFrom(filters.recentDays, nowMs) : null;
-  const upserts = from === null ? split.write : split.write.filter((s) => held.has(s.id) || withinRecentDays(s, from, filters.recentDays!));
+  // A Scope that is not whole (docs/stashdb-scopes/spec.md, "The sync when StashDB is not whole"):
+  // a Scene dated outside the Scope's date is written only when the Catalogue holds it (a lookup's,
+  // a Favourite's history's, a trending one, or one the Recent days left behind), and never removed
+  // for its date. Outside a walk of every Scene (a sync's changed Scenes, an edit's re-fetch) each
+  // such id is read from Ether (`held-item.ts`); a walk of every Scene asks StashDB with the date,
+  // so there only Recent days' re-fetches are outside it, and from a year on its year still
+  // decides (`keepScene`), as a narrowing's walk removes by it.
+  const inDate = scopeDateOf(filters, nowMs);
+  const heldDecides = inDate !== null && !walkingAll;
+  const outsideIds = inDate === null ? [] : split.write.filter((s) => !held.has(s.id) && !inDate(s)).map((s) => s.id);
+  const inEther = heldDecides && outsideIds.length > 0 ? await heldSceneIds(host, outsideIds) : new Set<string>();
+  const byDate = inDate !== null && (heldDecides || filters.recentDays !== undefined);
+  const upserts = byDate ? split.write.filter((s) => held.has(s.id) || inEther.has(s.id) || inDate(s)) : split.write;
   const outside = split.write.length - upserts.length;
   if (outside > 0) run.counts.skipped = (run.counts.skipped ?? 0) + outside;
   spent.upserts = upserts;
   // The owner's filters: a Scene that fails is not written, and is removed if it was before.
-  const wanted = upserts.filter((s) => held.has(s.id) || keepScene(s, filters));
-  const unwanted = upserts.filter((s) => !held.has(s.id) && !keepScene(s, filters)).map((s) => s.id);
+  const keepBy = heldDecides ? withoutScopeDate(filters) : filters;
+  const wanted = upserts.filter((s) => held.has(s.id) || keepScene(s, keepBy));
+  const unwanted = upserts.filter((s) => !held.has(s.id) && !keepScene(s, keepBy)).map((s) => s.id);
   if (unwanted.length > 0) {
     if (prune) await deleteScenes(kinds, unwanted);
     run.counts.skipped = (run.counts.skipped ?? 0) + unwanted.length;
@@ -609,10 +622,20 @@ async function apply({ host, run, changes, room, filters, prune, db, nowMs, upco
   return { ...spent, storeKept: () => split.store([...cut, ...notTaken]) };
 }
 
-/** Whether StashDB dates the Scene within the Recent days: after their date (`SceneScope.from`); none with 0 days. */
-function withinRecentDays(scene: StashScene, from: string, days: number): boolean {
-  const date = scene.release_date ?? scene.production_date;
-  return days > 0 && !!date && date > from;
+/**
+ * Whether StashDB dates a Scene within the Scope: from its year on, or after the Recent days' date
+ * (`SceneScope.from`; none with 0 days). An undated Scene is within neither. Null on the whole.
+ */
+function scopeDateOf(filters: CatalogueFilters, nowMs: number): ((scene: StashScene) => boolean) | null {
+  const dateOf = (scene: StashScene) => scene.release_date ?? scene.production_date;
+  if (filters.recentDays !== undefined) {
+    const from = recentFrom(filters.recentDays, nowMs);
+    const days = filters.recentDays;
+    return (scene) => days > 0 && (dateOf(scene) ?? "") > from;
+  }
+  const year = filters.fromYear;
+  if (year) return (scene) => Number((dateOf(scene) ?? "").slice(0, 4)) >= year;
+  return null;
 }
 
 /** Whether a host call failed by running out of time. */
@@ -776,11 +799,13 @@ export async function catalogueStep(given: Host, options: JobOptions = {}): Prom
     return finishAndSave(host, state, run, now(), filters, setting);
   }
   // The import scope StashDB filters: its Tag and Studio names as ids, once a run (`scopeSafe`).
-  // On Recent days only, every Scene walk asks with the Scope's date of the run's day (`recentFrom`), a sync's too:
-  // the date never removes a Scene through a walk, so it is always safe to ask with.
+  // On Recent days only, a walk of every Scene asks with the Scope's date of the run's day
+  // (`recentFrom`): the date never removes a Scene through a walk, so it is always safe to ask with.
+  // A sync's changed Scenes are asked without it, so an edit to a held Scene the days left behind
+  // is applied (`apply` writes one outside the date only when held).
   if (!run.cursor && "walk" in head && head.walk === "scenes" && run.scope === undefined) {
     if (hasScope(filters) && scopeSafe(state, run, filters)) run.scope = await scopeFor(db, filters, Date.parse(now()));
-    else if (filters.recentDays !== undefined) run.scope = { from: recentFrom(filters.recentDays, Date.parse(now())) };
+    else if (filters.recentDays !== undefined && isFullRun(run)) run.scope = { from: recentFrom(filters.recentDays, Date.parse(now())) };
   }
   const cursor = run.cursor ?? cursorFor(head, run, state);
 
@@ -824,7 +849,7 @@ export async function catalogueStep(given: Host, options: JobOptions = {}): Prom
   const before = JSON.parse(JSON.stringify(run)) as Run;
   let applied;
   try {
-    applied = await apply({ host, run, changes: step.changes, room, filters, prune: mustPrune(state, run, filters), db, nowMs: Date.parse(now()), upcoming: { showAll: showUpcoming, releaseDue: isSceneWalk } });
+    applied = await apply({ host, run, changes: step.changes, room, filters, prune: mustPrune(state, run, filters), db, nowMs: Date.parse(now()), upcoming: { showAll: showUpcoming, releaseDue: isSceneWalk }, walkingAll });
   } catch (caught) {
     const message = caught instanceof Error ? caught.message : String(caught);
     // A write that ran out of Ether's 30 s for one host call is tried again smaller (a quarter,
