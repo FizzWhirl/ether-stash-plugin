@@ -45,7 +45,7 @@ import { KIND } from "../catalogue/kind.ts";
 import { thePornDbId, thePornDBUuidOf } from "../catalogue/scene-id.ts";
 import type { CatalogueSource } from "../catalogue/source.ts";
 import type { Host } from "../host.ts";
-import { n } from "../numbers.ts";
+import { count, n } from "../numbers.ts";
 import { row, relative, type Row } from "../status/view.ts";
 import { FIRST } from "../work/chooser.ts";
 import { stopped, type Task, type TaskStep } from "../work/task.ts";
@@ -178,8 +178,6 @@ async function publishCard(host: Host, health: "loading" | "ok" | "error", lastS
     // The next run writes it again.
   }
 }
-
-const count = (k: number, one: string) => `${n(k)} ${one}${k === 1 ? "" : "s"}`;
 
 /** The token when this source may sync: saved, and its card on. */
 async function syncKey(host: Host): Promise<string | null> {

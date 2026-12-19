@@ -17,17 +17,16 @@
 //
 // Background work ("What Viewers look up on StashDB", level 1, as ThePornDB's) fetches what a
 // Viewer's request could not: a search's first page, a Studio's, Performer's or Tag's newest
-// `BACKGROUND_PAGES` pages, one page a step. A fetched ask is asked again a day after.
+// `BACKGROUND_SCENES` in whole pages (3 of 100), one page a step. A fetched ask is asked again a day after.
 
 import type { CatalogueFilters } from "../catalogue/filters.ts";
 import { readFilters } from "../catalogue/filters.ts";
 import { keepStashDbScenes, withoutScopeDate } from "../catalogue/keep-stashdb.ts";
-import { scopeIn } from "../catalogue/scope.ts";
+import { readSettings, stashDbAllKept } from "../catalogue/scope.ts";
 import { isStashDbId } from "../catalogue/scene-id.ts";
 import type { Host } from "../host.ts";
 import { noteLookedUp } from "../scope/seen.ts";
-import { boundedBy, openAsks, writeAsk, type Ask, type AskRecord, type LookupAdapter } from "../lookups/lookups.ts";
-import { n } from "../numbers.ts";
+import { askNamed, askStepEnd, BACKGROUND_SCENES, boundedBy, openAsks, writeAsk, type Ask, type AskRecord, type LookupAdapter } from "../lookups/lookups.ts";
 import { FIRST } from "../work/chooser.ts";
 import { stopped, type Task, type TaskStep } from "../work/task.ts";
 import { StashDBError, type SceneFilter, type ScenePage, type StashDB, type StashScene } from "./client.ts";
@@ -35,8 +34,8 @@ import { readApiKey, stashdbFor } from "./key.ts";
 
 /** Scenes a page of StashDB's lists. */
 export const STASHDB_LOOKUP_PAGE = 100;
-/** A Studio's, Performer's or Tag's newest pages Background work fetches for a Viewer who could not wait. */
-export const BACKGROUND_PAGES = 3;
+/** A Studio's, Performer's or Tag's newest pages Background work fetches for a Viewer who could not wait (`BACKGROUND_SCENES`). */
+const BACKGROUND_PAGES = Math.ceil(BACKGROUND_SCENES / STASHDB_LOOKUP_PAGE);
 /** How long Background work waits for StashDB once it did not answer. */
 const UNREACHABLE_RETRY_MS = 5 * 60_000;
 
@@ -44,12 +43,8 @@ const UNREACHABLE_RETRY_MS = 5 * 60_000;
 async function lookingUp(host: Host): Promise<string | null> {
   const key = await readApiKey(host);
   if (!key) return null;
-  try {
-    const scope = scopeIn(((await host.settings?.get()) ?? {}) as Record<string, unknown>);
-    return scope && scope.kind !== "whole" ? key : null;
-  } catch {
-    return null;
-  }
+  const settings = await readSettings(host);
+  return settings && !stashDbAllKept(settings) ? key : null;
 }
 
 /** What to import's filters as a lookup keeps by them: the Scope's date left out. */
@@ -101,10 +96,6 @@ export const stashDbLookups: LookupAdapter = {
   },
 };
 
-const count = (k: number, one: string) => `${n(k)} ${one}${k === 1 ? "" : "s"}`;
-
-const what = (ask: Ask) => (ask.kind === "search" ? `the search “${ask.term}”` : `a ${{ studio: "Studio", performer: "Performer", tag: "Tag" }[ask.kind]} a Viewer opened`);
-
 /** The pages of an ask Background work fetches: a search's first, a Studio's, Performer's or Tag's newest `BACKGROUND_PAGES`, to the list's end. */
 function pagesWanted(record: AskRecord): number {
   const pages = record.ask.kind === "search" ? 1 : BACKGROUND_PAGES;
@@ -127,19 +118,17 @@ export async function stashDbLookupStep(host: Host, now: number): Promise<TaskSt
       delete record.heldOnly;
     } catch (caught) {
       if (!(caught instanceof StashDBError)) throw caught;
-      const doing = `Fetching ${what(record.ask)} from StashDB`;
+      const doing = `Fetching ${askNamed(record.ask)} from StashDB`;
       if (caught.failure === "unreachable") return { done: false, progress: `${doing}: StashDB did not answer (${caught.message.slice(0, 200)}); trying again later.`, continueInMs: UNREACHABLE_RETRY_MS };
       if (caught.failure === "key_rejected") return { done: true, failed: true, progress: `${doing} stopped: StashDB rejected the API key.` };
       // An answer asking again would not change: this ask fails, the queue goes on.
       Object.assign(record, { failed: caught.message.slice(0, 200) });
-      host.log?.(`stashdb-on-demand: ${doing} failed: ${record.failed}`);
+      host.log?.(`stashdb-lookups: ${doing} failed: ${record.failed}`);
     }
   }
   if (record.failed || (record.fetched ?? 0) >= pagesWanted(record)) record.doneAt = now;
   await writeAsk(host, head.key, record);
-  const left = asks.length - (record.doneAt === undefined ? 0 : 1);
-  const said = `Kept ${count(record.kept ?? 0, "Scene")} from StashDB for ${what(record.ask)}`;
-  return left === 0 ? { done: true, progress: `${said}.` } : { done: false, progress: `${said}; ${count(left, "ask")} to fetch.` };
+  return askStepEnd("StashDB", record, asks.length - (record.doneAt === undefined ? 0 : 1));
 }
 
 async function stashDbLookupWanted(host: Host, now: number) {
@@ -149,7 +138,7 @@ async function stashDbLookupWanted(host: Host, now: number) {
 
 /** StashDB's lookups as a task of Background work: level 1, as a Scene a Viewer opened. */
 export const stashDbLookupTask: Task = {
-  id: "stashdb-on-demand",
+  id: "stashdb-lookups",
   name: "What Viewers look up on StashDB",
   sources: ["stashdb"],
   periodMs: 15 * 60_000,

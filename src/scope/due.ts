@@ -178,29 +178,29 @@ export const readThrough = (read: DueRead | undefined): boolean => read !== unde
  * The Viewer's sweep of the published list, from where their last request left it: a page a
  * `kinds.state` call, at most `SWEEP_PAGES` pages, within `SWEEP_MS` and before `answerBy`: a call
  * is started only while the time left is more than the slowest call so far took. Answers how far it
- * has now read and the ids each page's state says were played, rated or starred in Ether; a page
+ * has now read and the ids each page's state says were played, rated or starred in Ether (Touched); a page
  * whose call fails is read again by the next request.
  */
-export async function sweepDuePages(host: Host, read: DueRead | undefined, answerBy: number, state: (ids: string[]) => Promise<{ id: string; playCount: number; rating?: number; favorite: boolean }[]>): Promise<{ read: DueRead | undefined; used: string[] }> {
+export async function sweepDuePages(host: Host, read: DueRead | undefined, answerBy: number, state: (ids: string[]) => Promise<{ id: string; playCount: number; rating?: number; favorite: boolean }[]>): Promise<{ read: DueRead | undefined; touched: string[] }> {
   const list = await readDueList(host.kv).catch(() => undefined);
-  if (list === undefined) return { read, used: [] };
-  if (list === null) return { read: { gen: "", pages: 0, of: 0 }, used: [] };
+  if (list === undefined) return { read, touched: [] };
+  if (list === null) return { read: { gen: "", pages: 0, of: 0 }, touched: [] };
   const until = Math.min(answerBy, Date.now() + SWEEP_MS);
   let pages = read?.gen === list.gen ? read.pages : 0;
   let slowest = 0;
-  const used: string[] = [];
+  const touched: string[] = [];
   for (let k = 0; k < SWEEP_PAGES && pages < list.lasts.length; k++) {
     if (until - Date.now() <= slowest) break;
     const began = Date.now();
     try {
       const ids = await readDuePage(host.kv, list.gen, pages);
       const states = ids.length > 0 ? await state(ids) : [];
-      for (const st of states) if (st.playCount > 0 || (st.rating ?? 0) > 0 || st.favorite) used.push(st.id);
+      for (const st of states) if (st.playCount > 0 || (st.rating ?? 0) > 0 || st.favorite) touched.push(st.id);
     } catch {
       break;
     }
     slowest = Math.max(slowest, Date.now() - began);
     pages++;
   }
-  return { read: { gen: list.gen, pages, of: list.lasts.length }, used };
+  return { read: { gen: list.gen, pages, of: list.lasts.length }, touched };
 }

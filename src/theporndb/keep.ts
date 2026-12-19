@@ -30,6 +30,7 @@ import { heldSceneItem } from "../catalogue/held-item.ts";
 import { KIND } from "../catalogue/kind.ts";
 import { keepStashDbScenes } from "../catalogue/keep-stashdb.ts";
 import { keepScene, readFilters, type CatalogueFilters } from "../catalogue/filters.ts";
+import { readSettings } from "../catalogue/scope.ts";
 import { noteScenePerformers } from "../catalogue/performer-presence.ts";
 import { isUpcoming, readShowUpcoming, todayOf } from "../catalogue/upcoming.ts";
 import type { Host, KindItemInput } from "../host.ts";
@@ -64,13 +65,8 @@ export type CreatorSites = "off" | "lookups" | "on";
 
 /** Where the Owner keeps creator sites' Scenes; unread settings: the default. */
 export async function readCreatorSites(host: Host): Promise<CreatorSites> {
-  try {
-    const s = ((await host.settings?.get()) ?? {}) as Record<string, unknown>;
-    const v = s[CREATOR_SITES_SETTING];
-    return v === true || v === "true" ? "on" : v === false || v === "false" ? "off" : "lookups";
-  } catch {
-    return "lookups";
-  }
+  const v = (await readSettings(host))?.[CREATOR_SITES_SETTING];
+  return v === true || v === "true" ? "on" : v === false || v === "false" ? "off" : "lookups";
 }
 
 /** The ThePornDB Studios above a Studio: its parent and its network. */

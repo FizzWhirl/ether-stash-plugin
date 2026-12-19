@@ -41,8 +41,8 @@ import type { Host, KindItemInput, KvService } from "../host.ts";
 import { KIND } from "../catalogue/kind.ts";
 import { SCENE_LEVEL } from "../catalogue/item.ts";
 import { sourceOfId } from "../catalogue/scene-id.ts";
-import { keptByDateDays, readSettings, recentDaysIn, rollingWindowIn, scopeIn, scopeNarrowed, stashDbAllKept, type StashDbScope } from "../catalogue/scope.ts";
-import { n } from "../numbers.ts";
+import { inScopeByDate, keptByDateDays, readSettings, recentDaysIn, rollingWindowIn, scopeHoldsAll, scopeIn, scopeNarrowed, stashDbAllKept, type StashDbScope } from "../catalogue/scope.ts";
+import { count, n } from "../numbers.ts";
 import { ReleaseStore } from "../playback/store.ts";
 import { readJSON } from "../storage.ts";
 import { holdsThePornDBScenes } from "../theporndb/keep.ts";
@@ -196,6 +196,8 @@ async function judge(host: Host, items: KindItemInput[], settings: Record<string
   const windowDays = rollingWindowIn(settings);
   const byDate = keptByDateDays(settings);
   const scope = scopeIn(settings);
+  // ThePornDB's Scope beside its Recent days: its always-imported Studios' Scenes, their own sites'
+  // too (a Favourite's history is Touched, `touched.ts`).
   const always = new Set(alwaysImportedStudios(settings));
   const scenes = items.filter((i) => (i.level ?? SCENE_LEVEL) === SCENE_LEVEL && sourceOfId(i.id) !== "local");
   const merged = await mergedInto(host.kv, scenes.filter((i) => sourceOfId(i.id) === "theporndb").map((i) => i.id));
@@ -207,20 +209,22 @@ async function judge(host: Host, items: KindItemInput[], settings: Record<string
     if (merged.has(item.id.toLowerCase())) continue;
     const held = heldSceneOf(item);
     const dated = dateDayOf(item);
+    // In the Scope by its date: StashDB's (from its year on, or its Recent days), or ThePornDB's Recent days.
+    let byItsDate: boolean;
     if (sourceOfId(item.id) === "stashdb") {
-      if (scope === null || scope.kind === "whole") continue;
-      if (scope.kind === "fromYear" && dated !== null && dated >= dayOf(Date.UTC(scope.year, 0, 1))) {
-        out.inScope++;
-        continue;
-      }
-      if (scope.kind === "recent" && dated !== null && dated >= today - scope.days) out.inScope++;
-    } else if ([held.studio, held.parent].some((id) => id !== null && always.has(id.toLowerCase()))) continue;
-    // In the Scope by its date: StashDB's Recent days (counted above), or ThePornDB's.
-    const inRecentDays = dated !== null && dated >= today - (sourceOfId(item.id) === "stashdb" ? (scope?.kind === "recent" ? scope.days : -Infinity) : recentDays);
+      if (scopeHoldsAll(scope)) continue;
+      const inScope = inScopeByDate(scope, dated, today);
+      if (inScope) out.inScope++;
+      if (inScope && scope.kind === "fromYear") continue;
+      byItsDate = inScope;
+    } else {
+      if ([held.studio, held.parent].some((id) => id !== null && always.has(id.toLowerCase()))) continue;
+      byItsDate = dated !== null && dated >= today - recentDays;
+    }
     const seen = await seenOn(item.id);
     // The last day it is kept, by its date and by its lookup record.
     const lastDay = Math.max(dated === null ? -Infinity : dated + byDate, seen === null ? -Infinity : seen + windowDays);
-    const keptLookedUp = !inRecentDays && seen !== null;
+    const keptLookedUp = !byItsDate && seen !== null;
     if (lastDay > today + 1) {
       if (keptLookedUp) out.lookedUp++;
       continue;
@@ -243,8 +247,6 @@ async function removeScenes(host: Host, ids: string[]): Promise<void> {
   for (let i = 0; i < ids.length; i += DELETE_BATCH) await host.kinds!.delete(KIND, ids.slice(i, i + DELETE_BATCH));
   await new ReleaseStore(host).forget(ids);
 }
-
-const sceneCount = (k: number) => `${n(k)} Scene${k === 1 ? "" : "s"}`;
 
 /** One step of the pass: a page of items read, its untouched Scenes past the window removed. */
 export async function removalStep(host: Host, now: number): Promise<TaskStep> {
@@ -287,13 +289,13 @@ export async function removalStep(host: Host, now: number): Promise<TaskStep> {
     await saveScopeState(host, { ...state, pass: next });
     // The published pages the walk is past: their Scenes are removed or listed again.
     if (cursor && swept) await dropPassed(host.kv, cursor, swept.next);
-    return { done: false, progress: `Removing untouched Scenes: ${sceneCount(next.removed)} removed of ${n(next.read)} read.`, continueInMs: 0 };
+    return { done: false, progress: `Removing untouched Scenes: ${count(next.removed, "Scene")} removed of ${n(next.read)} read.`, continueInMs: 0 };
   }
   await publishDue(host.kv, next.due, dayOf(now));
   const { pass: _done, ...rest } = state;
   const last = { day: dayOf(now), endedAt: now, read: next.read, removed: next.removed, inScope: next.inScope ?? 0, lookedUp: next.lookedUp ?? 0, due: next.dueCount ?? 0, listed: dueListed(next.due), next: next.nextCount ?? 0 };
   await saveScopeState(host, { ...rest, applied: next.scope ?? null, last });
-  return { done: true, progress: `Removed ${sceneCount(next.removed)} left untouched past the Rolling window, of ${n(next.read)} read.` };
+  return { done: true, progress: `Removed ${count(next.removed, "Scene")} left untouched past the Rolling window, of ${n(next.read)} read.` };
 }
 
 /**

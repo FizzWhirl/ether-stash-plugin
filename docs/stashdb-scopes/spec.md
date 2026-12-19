@@ -129,7 +129,7 @@ And what is looked up is kept for good, so a Catalogue that starts small grows w
   and it writes each Scene's lookup record (below). Its Background work task: "What Viewers look up
   on StashDB" (level 1). Asked again a day after, as ThePornDB's.
 - **As built (#61):** `src/stashdb/lookups.ts` (`stashDbLookups`, the task `stashDbLookupTask`,
-  id `stashdb-on-demand`); `src/lookups/found-scenes.ts` asks StashDB's adapter, then ThePornDB's,
+  id `stashdb-lookups`); `src/lookups/found-scenes.ts` asks StashDB's adapter, then ThePornDB's,
   for every FindScenes (the ThePornDB twin beside a StashDB Studio's or Performer's page unchanged).
   The search pages through `searchScenes(term, page, per_page)` with its `count` (client
   `searchScenePage`); the lists through `scenesByDate` with a filter. The keep,
@@ -188,7 +188,9 @@ And what is looked up is kept for good, so a Catalogue that starts small grows w
   `tags[<n>]=<name>` for each, `tag_and=0` for several, `orderBy=recently_released`; the name sent
   is the one asked by (for a paired Tag, StashDB's). A ThePornDB Tag no kept Scene named asks
   nothing (no name to look it up by: ThePornDB's API has no `/tags/<uuid>`). Background work reads a
-  Tag's list as a request does (`fetchOnFromRequest`, its newest 250), StashDB's its newest 3 pages.
+  Tag's list as a request does (`fetchOnFromRequest`, its newest 250), StashDB's its newest 3 pages
+  (as built after the final review, #58: one rule, `BACKGROUND_SCENES` 250 in `lookups/lookups.ts`,
+  in whole pages of each source's own: ThePornDB's 10 of 25, StashDB's 3 of 100).
   **Measured from Ether** (2026-12-20, 3411271; the Tags bullet above): the number alone filters
   and the name sent is ignored, `orderBy=recently_released` lists newest first, `tag_and=0` is any
   of the Tags, and `meta.total` stops at 10,000, so the query as built holds. Tests:
@@ -306,6 +308,13 @@ And what is looked up is kept for good, so a Catalogue that starts small grows w
   (#68: so a narrowing from the whole keeps what was opened within the Rolling window), for both
   sources. Bucketed by the uuid's first two hex digits, so the removal task's walk by id reads each
   bucket about twice a pass (StashDB's bare ids, then `tpdb-`).
+  - **As built (final review, #58):** opened is FindScene and the stream only: the screenshot
+    route is every list card's picture (a ThePornDB card's comes through it, a StashDB card's from
+    stashdb.org), so it notes nothing, for either source. The keys (`scope/seen`, and
+    `scope/played`'s 16) are bucketed by an FNV-1a hash of the whole id, as the Release store's
+    (`bucketOf`): StashDB's ids are UUIDv7 and all begin `01`, so the first digits crowded every
+    StashDB record into `scope/seen/01`, which dropped the newest past 1,000. The removal task reads
+    each key at most once a step (`lookupRecords`, a page of 1,000).
 - **How the add-on learns of each touch.** What a Viewer does in StashFlow or Kodi passes through
   the add-on's adapter, so it is seen as it happens. What a Viewer does in Ether's own apps is not,
   and Ether tells an add-on only some of it:
@@ -579,6 +588,11 @@ And what is looked up is kept for good, so a Catalogue that starts small grows w
     `catalogue/scope.ts`, the one copy of the rule) makes the task wanted whatever the day. No `applied` (a v1
     install, or no pass yet) is not a narrowing. A narrowing during a pass is applied by the rest of
     its walk (each step reads the settings), and the next pass starts as it ends.
+  - **As built (final review, #58):** no pass runs on the whole with no ThePornDB Scenes, so none
+    wrote `applied`. The configure route (Ether delivers the new values to `/ether/configure` and
+    stores them after it answers, so `settings.get` still reads the old) writes `applied` from the
+    old settings while they kept every StashDB Scene and no pass is under way (`noteScopeBeforeSave`):
+    a narrowing from the whole starts its pass at once and the Status page says "Narrowing the Scope".
   - **Departure from the ticket's first box:** untouched Scenes outside the new Scope are *listed*
     by the first pass and go in the next day's, as #67's due-list rule asks (a Viewer's sweep has a
     day to read their Ether state of a Scene before it goes). The pass starts on the next schedule
@@ -712,6 +726,10 @@ And what is looked up is kept for good, so a Catalogue that starts small grows w
   Scenes", "Not chosen: nothing is built until it is"; the count only while the Scope is the one the
   last pass started with, `scope/state.applied`), and after a pass, from `scope/state.last`:
   "Scenes looked up and kept", "Removed in the last pass" ("2 Scenes (1 hour ago)"), "Due to leave"
+  (as built after the final review, #58: what the next pass removes, listed and past its last day
+  by then, `last.next`, and the rest later: "4 untouched Scenes at the next pass, after each recent
+  Viewer's next visit; 1 more later"; with none at the next pass, "N untouched Scenes, after the
+  next pass"; before it the row counted tomorrow's Scenes and every listed one as the next pass's)
   ("50,000 of 160,000 untouched Scenes at the next pass; the rest after, 50,000 a day"); while a
   pass runs, "Removing untouched Scenes" ("Narrowing the Scope: 1,000 of about 1,506 read, none
   removed yet", sized by the last pass's read, else Ether's count). The removal task counts per page
