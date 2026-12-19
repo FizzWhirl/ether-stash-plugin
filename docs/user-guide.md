@@ -636,6 +636,17 @@ on StashDB: it is kept as recorded and passes no range.
   500 matches are sorted here. More than 500 is refused with a message saying so; narrow the
   filter first.
 
+**With ThePornDB alone** (a ThePornDB token, no StashDB key), the Studios, Performers and Tags
+tabs list ThePornDB's own Studios, Performers and Tags, asked of ThePornDB while you wait (a few
+seconds at most), and so do their search box and a Studio, Performer or Tag you open. A page
+shown in the last 10 minutes is shown again without asking. They come in ThePornDB's order
+whatever the sort; a search matches names only, and another filter is refused with a message.
+Studio logos and Performer pictures load from ThePornDB. ThePornDB gives no number of Scenes for
+these, so each shows 0. **Favourites only** lists yours, newest star first (or by name). While
+ThePornDB is busy with the add-on's other requests, or refuses requests for a while, a page not
+shown recently comes back empty rather than failing: scroll or look again shortly. With a StashDB
+key too, these tabs are StashDB's, as above.
+
 ### What the Scene search understands
 
 Type names, not just title words: `Ava Stone lesbian threesome` lists Ava Stone's Scenes tagged

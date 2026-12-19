@@ -110,6 +110,9 @@ const GENDER: Record<string, string> = {
   "non-binary": "NON_BINARY",
 };
 
+/** ThePornDB's gender word for a Performer as StashDB spells it; null when it gives none or another. */
+export const genderOf = (word: unknown): string | null => (typeof word === "string" ? (GENDER[word.trim().toLowerCase()] ?? null) : null);
+
 const http = (url: string | null | undefined): url is string => typeof url === "string" && /^https?:\/\//i.test(url);
 
 /**
@@ -188,7 +191,7 @@ export function sceneFromThePornDB(s: TpdbScene): StashScene {
     const id = thePornDbId(shared.id);
     if (seen.has(id)) continue;
     seen.add(id);
-    const gender = shared.extras?.gender ? (GENDER[shared.extras.gender.trim().toLowerCase()] ?? null) : null;
+    const gender = genderOf(shared.extras?.gender);
     const image = shared.image ?? p.image;
     performers.push({
       as: p.name && p.name !== shared.name ? p.name : null,
