@@ -1,7 +1,7 @@
 // Both keys (#14): StashDB is the record, and ThePornDB fills only what StashDB lacks. A
 // ThePornDB Scene a StashDB Scene Matches (the same Studio across sources, the same day, a shared
 // Performer) is never kept, whether a Favourite's walk, the recent-release feed or a Viewer's search
-// brought it; a ThePornDB site StashDB covers is never imported automatically; and the What to
+// brought it; the feed keeps the Scene it Matched alone, never a Studio's history; and the What to
 // import pickers search both sources, each choice naming its own. Driven as Ether drives it, through
 // `handle`, with both fakes answering over the host's HTTP and the clock mocked.
 
@@ -143,22 +143,20 @@ describe("both keys: ThePornDB fills only what StashDB lacks", () => {
     assert.ok(!w.kept().includes("After All"));
   }));
 
-  it("the feed Matches on StashDB first, keeps ThePornDB's gaps, and never imports a site StashDB covers", withClock(T0, async () => {
+  it("the feed Matches on StashDB first, keeps ThePornDB's gaps, and never a Studio's whole history", withClock(T0, async () => {
     const w = await bothKeys();
-    // Only BBC: two Releases of Scenes StashDB holds, and three of Scenes it lacks: enough to import a site StashDB does not cover.
+    // Only BBC: two Releases of Scenes StashDB holds, and three of Scenes it lacks.
     const gaps = [late, scene("Late Again", "2026-12-15", onlyBBC), scene("Late Thrice", "2026-12-16", onlyBBC)];
     w.tpdb.scenes.push(...gaps.slice(1));
     w.indexed.push(release("OnlyBBC", booty, 1), release("OnlyBBC", pool, 2), ...gaps.map((s, k) => release("OnlyBBC", s, 3 + k)));
-    // Solo Lounge, which StashDB does not hold: three Releases import it.
+    // Solo Lounge, which StashDB does not hold: three Releases, its three Scenes alone kept.
     w.indexed.push(...soloScenes.slice(0, 3).map((s, k) => release("SoloLounge", s, 10 + k)));
     await runBackgroundWork(w);
-    assert.deepEqual(w.kept(), ["Behind The Booty", "Evening Light", "Late Again", "Late Checkout", "Late Thrice", "Morning Light", "Noon Light", "Pool Party", "Years Ago"], "Solo Lounge's whole history; Only BBC's gaps, and not its history");
+    assert.deepEqual(w.kept(), ["Behind The Booty", "Evening Light", "Late Again", "Late Checkout", "Late Thrice", "Morning Light", "Noon Light", "Pool Party"], "Solo Lounge's Matched Scenes; Only BBC's gaps; neither's history");
     assert.ok(!ids(w).includes(`tpdb-${booty.id}`) && !ids(w).includes(`tpdb-${pool.id}`), "StashDB's Scenes are not added again");
-    const automatic = (await statusPage(w.h)).data.catalogue.find((r) => r.key === "automatic")?.value;
-    assert.equal(automatic, "1: Solo Lounge");
   }));
 
-  it("never imports automatically a ThePornDB Studio with no address: nothing confirms StashDB does not hold it", withClock(T0, async () => {
+  it("keeps the Matched Scenes of a ThePornDB Studio with no address StashDB has none of", withClock(T0, async () => {
     const w = await bothKeys();
     const garden = site(700, "Garden Girls", null);
     const gardens = [scene("Rose One", "2026-12-10", garden), scene("Rose Two", "2026-12-12", garden), scene("Rose Three", "2026-12-14", garden), scene("Rose Old", "2024-01-01", garden)];
@@ -168,7 +166,6 @@ describe("both keys: ThePornDB fills only what StashDB lacks", () => {
     await runBackgroundWork(w);
     assert.ok(["Rose One", "Rose Two", "Rose Three"].every((t) => w.kept().includes(t)), "its Matched Scenes are kept: StashDB has none of them");
     assert.ok(!w.kept().includes("Rose Old"), "not its history");
-    assert.equal((await statusPage(w.h)).data.catalogue.find((r) => r.key === "automatic")?.value, undefined);
   }));
 
   it("a search waits while StashDB cannot be asked, and keeps its gaps once it can", withClock(T0, async () => {

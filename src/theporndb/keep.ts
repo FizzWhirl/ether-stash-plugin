@@ -1,5 +1,5 @@
 // Keeping ThePornDB Scenes in the Catalogue: what a fetch from ThePornDB brought (a search, a
-// Studio or Performer a Viewer opened; later Favourites and automatic Studios) written as `tpdb-`
+// Studio or Performer a Viewer opened; later Favourites, Studios to always import and the feed) written as `tpdb-`
 // Scene items, the same items a StashDB Scene becomes (`catalogue/item.ts`), so StashFlow, the
 // search, rule (f) and Play read them alike.
 //
@@ -169,8 +169,6 @@ export interface Kept {
   leftOut: number;
   /** The ids of the Scenes on creator sites the Owner does not keep (`isCreatorSite`), kept for a Local file or not. */
   creatorSites: Set<string>;
-  /** With a StashDB key too: the ThePornDB Studios of these Scenes never imported automatically (`StashDbHolds.notAutomatic`). */
-  notAutomatic: Set<string>;
 }
 
 /**
@@ -205,7 +203,7 @@ export async function keepThePornDBScenes(host: Host, given: StashScene[], nowMs
   // Scene StashDB surely holds (one Match) pairs the Performers both name.
   const held = new Map([...stashdb.matches].filter(([, found]) => found.length === 1).map(([id, found]) => [id, found[0]!] as const));
   const twins = beside && wanted.length + held.size > 0 ? await stashDbPerformersOf(host, beside, [...wanted, ...asked.filter((s) => held.has(s.id))], held, nowMs) : new Map();
-  if (wanted.length === 0) return { written: [], leftOut: given.length, creatorSites, notAutomatic: stashdb.notAutomatic };
+  if (wanted.length === 0) return { written: [], leftOut: given.length, creatorSites };
   const available = await new ReleaseStore(host).availability(wanted.map((s) => s.id));
   const written = wanted.map((each) => withStashDbPerformers(each, twins));
   const items = written.map((s) => (local.has(s.id) ? withLocalFile(sceneToItem(s, true, filters)) : sceneToItem(s, available.has(s.id), filters)));
@@ -218,7 +216,7 @@ export async function keepThePornDBScenes(host: Host, given: StashScene[], nowMs
   await rememberNames(host, wanted);
   // Hidden Performers named by these Scenes are shown again (`performer-presence.ts`).
   await noteScenePerformers(host, items).catch(() => undefined);
-  return { written: items, leftOut: given.length - wanted.length, creatorSites, notAutomatic: stashdb.notAutomatic };
+  return { written: items, leftOut: given.length - wanted.length, creatorSites };
 }
 
 /**

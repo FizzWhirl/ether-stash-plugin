@@ -3,9 +3,8 @@
 // Step 1 takes either Catalogue source, or both; steps 2 and 3 mean what that source does. With a
 // StashDB key (alone or beside ThePornDB) they are StashDB's whole-Catalogue build; with a ThePornDB
 // token alone the build is the days of new ThePornDB Scenes (`theporndb/widening.ts`, the last 7
-// unless the Owner set otherwise, rolling forward a day each day), beside which Studios are imported
-// as the feed Matches their Releases or a Viewer favourites them (`theporndb/automatic.ts`,
-// `favourites.ts`); a Studio imported does both steps too (`studioImported`, written by
+// unless the Owner set otherwise, rolling forward a day each day), beside which a Studio is imported
+// when a Viewer favourites it (`favourites.ts`) or the Owner always imports it (`widening.ts`); a Studio imported does both steps too (`studioImported`, written by
 // `wantHistory`). The
 // Status page draws its checklist from it, the health route takes the key's state from it
 // (`attention.ts`), and the Test button's verdict is `setupVerdict` (`test-button.ts`); none works a step out itself.
@@ -65,7 +64,7 @@ export interface SetupRecord {
   /** ThePornDB alone: Build pressed for the days of new ThePornDB Scenes (step 2), and their first Scene kept (step 3). */
   newScenesAsked?: number;
   newScenesKept?: number;
-  /** The first ThePornDB Studio imported (a Favourite or automatic): steps 2 and 3 with ThePornDB alone too. */
+  /** The first ThePornDB Studio imported (a Favourite or always imported): steps 2 and 3 with ThePornDB alone too. */
   studioImported?: number;
   /** A search ran that no indexer answered: step 4 then says so, where before it is "not checked yet". */
   indexerSearched?: number;
@@ -252,7 +251,7 @@ export function setupProgress(facts: SetupFacts): SetupProgress {
           "import",
           "Choose what to import",
           asked || kept || imported,
-          "Optional. With ThePornDB alone the add-on chooses the Studios: a Studio's whole history is imported once your sources have found Releases of 3 of its Scenes within 30 days, or when a Viewer makes it a Favourite. To widen it, add ThePornDB Studios to always import, or days of new ThePornDB Scenes, in the What to import tab of settings, which also says which Scenes are kept; creator sites are left out unless you include them there. Then press Build the Catalogue.",
+          "Optional. With ThePornDB alone, a Studio's whole history is imported when a Viewer makes it a Favourite. To widen it, add ThePornDB Studios to always import, or days of new ThePornDB Scenes, in the What to import tab of settings, which also says which Scenes are kept; creator sites are left out unless you include them there. Then press Build the Catalogue.",
         )
       : step(
           2,
@@ -318,7 +317,7 @@ export function nothingYet(facts: SetupFacts): NothingYet {
       ? { fact: "Studios are being imported from ThePornDB, not synced yet.", next: "" }
       : {
           fact: "Nothing is imported from ThePornDB yet.",
-          next: "Press Build the Catalogue on the Status page: it imports the Days of new ThePornDB Scenes (What to import, 7 unless you change it), the newest first. A Studio's whole history is imported too once your sources have found Releases of 3 of its Scenes within 30 days, or when a Viewer makes it a Favourite.",
+          next: "Press Build the Catalogue on the Status page: it imports the Days of new ThePornDB Scenes (What to import, 7 unless you change it), the newest first. A Studio's whole history is imported too when a Viewer makes it a Favourite, or when you add it to ThePornDB Studios to always import.",
         };
   }
   if (!facts.keySaved) return { fact: "Nothing is built yet.", next: sourceInstruction(sourceKeys(facts)) };

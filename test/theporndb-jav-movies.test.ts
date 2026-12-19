@@ -1,6 +1,6 @@
 // JAV titles and movies from ThePornDB (#12): two What to import switches, off by default. Off,
 // nothing from ThePornDB's `/jav` and `/movies` is kept, even what a Viewer searches for. On, they
-// come into the same Scenes through the same rules (on demand, Favourites, automatic Studios): a
+// come into the same Scenes through the same rules (on demand, Favourites, Studios to always import): a
 // JAV title's label is its Studio and its product code the Scene's code, by which the feed Matches
 // a Release; a movie is one long Scene. Driven through `handle`, ThePornDB's fake over the host's HTTP.
 

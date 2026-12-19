@@ -28,6 +28,10 @@ No list of Studios to pick, and no Studio named in code (generic rules only):
 
 - **Automatic Studios.** A ThePornDB site whose Releases keep turning up in the recent-release feed
   (the Owner's indexers, and the Hint providers while they are on) has its whole history imported.
+  _Dropped, 2026-12-19 (the Owner's decision):_ the Owner's indexers carry Releases of most active
+  Studios, so this would import nearly everything; and the feed and the folder scan already look
+  each Release or file up on the sources and keep that one Scene, so Matching never needed it. A
+  Studio's whole history now comes only from a Favourite or the always-import list.
 - **Favourites.** A Favourite Studio or Performer has its whole history imported.
 - **On demand.** Opening a Studio or Performer, or searching, fetches those Scenes and keeps them.
 - **Creator sites are left out** by default, told apart by the site's network or parent platform
@@ -42,7 +46,7 @@ No list of Studios to pick, and no Studio named in code (generic rules only):
 ## Both keys
 
 - **ThePornDB fills gaps only.** A feed Release counts toward an automatic Studio only when it
-  Matches no StashDB Scene; a Favourite's ThePornDB Scenes are kept only where StashDB has none
+  Matches no StashDB Scene (automatic Studios dropped 2026-12-19, above); a Favourite's ThePornDB Scenes are kept only where StashDB has none
   (Studio, date and Performers); search drops a ThePornDB result that Matches a StashDB Scene.
 - **Studios** are the same when name and site address agree.
 - **Performers** are the same only on a name or alias match **and** one more fact: the same

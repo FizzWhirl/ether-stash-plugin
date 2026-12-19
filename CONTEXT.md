@@ -15,7 +15,9 @@ _Avoid_: library, database, index
 **Catalogue source**:
 StashDB or ThePornDB, each used when the Owner has given its key. With both, StashDB is the
 record and ThePornDB adds only Scenes StashDB does not hold. ThePornDB is imported selectively:
-the Studios the recent-release feed finds playable, Favourites, and what Viewers open or search.
+the Scenes the recent-release feed Matches, the days of new Scenes, the whole history of each
+Favourite Studio or Performer and each Studio the Owner always imports, and what Viewers open or
+search. No Studio is imported from its Releases alone (the Owner's decision, 2026-12-19).
 _Avoid_: provider, backend, metadata source
 
 **Scene**:

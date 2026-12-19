@@ -1,8 +1,9 @@
-// Automatic Studios (#9): on a ThePornDB-only install, the recent-release feed Matches the
-// indexers' and Hint providers' Releases to ThePornDB Scenes, and a Studio with enough of them
-// Matched within 30 days has its whole history imported; creator sites are left out unless the
-// Owner keeps them. Driven as Ether drives it, through `handle`, with the ThePornDB fake answering
-// over the host's HTTP and the clock mocked.
+// The recent-release feed on a ThePornDB-only install (#9; automatic Studios dropped, the Owner's
+// decision 2026-12-19): the indexers' and Hint providers' Releases are Matched to ThePornDB Scenes
+// and each Matched Scene alone is kept, never its Studio's whole history; creator sites are left
+// out unless the Owner keeps them. Walks an earlier build wanted for its automatic Studios stop.
+// Driven as Ether drives it, through `handle`, with the ThePornDB fake answering over the host's
+// HTTP and the clock mocked.
 
 import assert from "node:assert/strict";
 import { describe, it, mock } from "node:test";
@@ -17,6 +18,7 @@ import { FakeThePornDB, tpdbScene, tpdbUuid } from "../src/testing/fake-thepornd
 import { httpOf, MemoryHost } from "../src/testing/memory-host.ts";
 import { workIdle } from "../src/testing/work.ts";
 import type { TpdbScene, TpdbSite } from "../src/theporndb/client.ts";
+import { wantHistory } from "../src/theporndb/history.ts";
 import { THEPORNDB_KEY_SECRET } from "../src/theporndb/key.ts";
 import { WORK_JOB } from "../src/work/job.ts";
 
@@ -116,67 +118,61 @@ function withClock(test: () => Promise<void>): () => Promise<void> {
   };
 }
 
-const automaticRow = async (w: Install) => (await statusPage(w.h)).data.catalogue.find((r) => r.key === "automatic")?.value;
 
-describe("automatic Studios on a ThePornDB-only install", () => {
-  it("imports the whole history of a Studio with 3 Matched Releases in 30 days, and not one with 1", withClock(async () => {
+describe("the feed on a ThePornDB-only install", () => {
+  it("keeps the Scenes its Releases Match, never a Studio's whole history, however many it Matches", withClock(async () => {
     const w = install();
     w.indexed.push(...bbc.map((s, k) => release("OnlyBBC", s, k + 1)), release("SoloLounge", soloScenes[0]!, 9));
     await backgroundWork(w);
-    assert.deepEqual(w.kept(), ["Behind The Booty", "First Ever", "Late Checkout", "Morning Light", "Pool Party", "Second Time"], "Only BBC's whole history; Solo Lounge's Matched Scene alone");
-    assert.equal(await automaticRow(w), "1: Only BBC");
-    const page = await statusPage(w.h);
-    assert.ok(page.spec.body.some((b) => (b as { title?: string }).title === "$t:statusCataloguePanel"), "the Catalogue panel lists them");
+    assert.deepEqual(w.kept(), ["Behind The Booty", "Late Checkout", "Morning Light", "Pool Party"], "the Matched Scenes alone");
+    assert.deepEqual(await w.h.kv.list("theporndb/history/"), [], "no walk wanted");
   }));
 
-  it("counts each Scene once, and only within 30 days", withClock(async () => {
-    const w = install();
-    // Two Releases of one Scene, then a third Scene 31 days later.
-    w.indexed.push(release("OnlyBBC", bbc[0]!, 1), { ...release("OnlyBBC", bbc[0]!, 2), title: release("OnlyBBC", bbc[0]!, 2).title!.replace("1080p", "2160p") }, release("OnlyBBC", bbc[1]!, 3));
+  it("stops the walks an earlier build wanted for its automatic Studios, keeping what they kept, and forgets its counts", withClock(async () => {
+    const w = install({ alwaysImportStudios: [JSON.stringify({ id: `tpdb-${solo.uuid}`, name: "Solo Lounge" })] });
+    // As the earlier build left it: Only BBC imported automatically, Solo Lounge also always imported.
+    await wantHistory(w.h, { kind: "studio", id: `tpdb-${onlyBBC.uuid}` }, "automatic");
+    await wantHistory(w.h, { kind: "studio", id: `tpdb-${solo.uuid}` }, "automatic");
+    await w.h.kv.put("theporndb/automatic/imported", JSON.stringify({ v: 1, studios: [{ id: `tpdb-${onlyBBC.uuid}`, name: "Only BBC", at: T0 }, { id: `tpdb-${solo.uuid}`, name: "Solo Lounge", at: T0 }] }));
+    await w.h.kv.put("theporndb/automatic/counts", JSON.stringify({ v: 1, studios: { [`tpdb-${pervyPass.uuid}`]: { name: "PervyPass", scenes: [{ id: "x", at: T0 }] } } }));
     await backgroundWork(w);
-    assert.equal(await automaticRow(w), undefined, "two Scenes so far");
-    mock.timers.setTime(Date.now() + 31 * 86_400_000);
-    // A Release dated in the last 60 days still: the third Scene's date moved with the clock.
-    const later = scene("New Year Special", "2027-01-17", onlyBBC);
-    w.tpdb.scenes.push(later);
-    w.indexed.splice(0, w.indexed.length, release("OnlyBBC", later, 4));
+    mock.timers.setTime(Date.now() + 2 * 3_600_000);
     await backgroundWork(w);
-    assert.ok(w.kept().includes("New Year Special"), "the third Scene was Matched");
-    assert.equal(await automaticRow(w), undefined, "the first two were Matched more than 30 days before");
+    assert.ok(!w.kept().some((t) => bbc.concat(bbcHistory).some((s) => s.title === t)), "Only BBC's walk stopped");
+    assert.ok(w.kept().includes("Years Ago"), "Solo Lounge, always imported, is still walked");
+    assert.deepEqual((await w.h.kv.list("theporndb/")).filter((k) => k.startsWith("theporndb/automatic/") || k.endsWith(onlyBBC.uuid)), [], "the old keys are gone");
   }));
 
-  it("never imports a creator site unless the Owner keeps them; a Studio inside a network is imported", withClock(async () => {
+  it("keeps no creator site's Scene unless the Owner keeps them; a Studio inside a network is kept", withClock(async () => {
     const w = install();
     // Two Studios named `ManyVids: <creator>` make ManyVids a platform, so its plainly named page is a creator's too.
     w.indexed.push(...creator2Scenes.map((s, k) => release("Manyvids", s, k + 30)), ...creatorScenes.map((s, k) => release("Manyvids", s, k + 1)), ...plainScenes.map((s, k) => release("SisisKinkyClips", s, k + 10)), ...bbc.map((s, k) => release("OnlyBBC", s, k + 20)));
     await backgroundWork(w);
-    assert.equal(await automaticRow(w), "1: Only BBC");
-    assert.ok(!w.kept().some((t) => t.startsWith("Custom") || t.startsWith("Kinky") || t.startsWith("Tessa")), "no creator site's Scene is kept");
+    assert.deepEqual(w.kept(), ["Behind The Booty", "Late Checkout", "Pool Party"], "Only BBC's, and no creator site's");
 
     const keeps = install({ creatorSites: true });
     keeps.indexed.push(...creatorScenes.map((s, k) => release("Manyvids", s, k + 1)));
     await backgroundWork(keeps);
-    assert.equal(await automaticRow(keeps), "1: Manyvids: sisirose", "with the setting on, a creator site is imported too");
+    assert.deepEqual(keeps.kept(), ["Custom Clip One", "Custom Clip Three", "Custom Clip Two"], "with the setting on, a creator site's are kept too");
   }));
 
   it("makes a network a platform only when two of its Studios are named after it with a colon", withClock(async () => {
     const w = install();
     w.indexed.push(...lensScenes.map((s, k) => release(s.site!.name.replace(/\W/g, ""), s, k + 1)));
     await backgroundWork(w);
-    assert.equal(await automaticRow(w), "1: Lens Studio", "one `Lens House: Backstage` does not make Lens House a platform");
+    assert.deepEqual(w.kept().filter((t) => t.startsWith("Lens")), ["Lens One", "Lens Three", "Lens Two"], "one `Lens House: Backstage` does not make Lens House a platform");
   }));
 
-  it("does not count a Scene What to import leaves out", withClock(async () => {
+  it("keeps nothing What to import leaves out", withClock(async () => {
     const w = install({ excludeStudios: ["Only BBC"] });
     w.indexed.push(...bbc.map((s, k) => release("OnlyBBC", s, k + 1)));
     await backgroundWork(w);
-    assert.equal(await automaticRow(w), undefined);
     assert.deepEqual(w.kept(), []);
     const page = await statusPage(w.h);
     assert.ok(!page.spec.body.some((b) => (b as { title?: string }).title === "$t:statusCataloguePanel"), "nothing to list");
   }));
 
-  it("counts a Hint provider's Releases only while Hint providers are on, reading a Porn Tube entry's ThePornDB Scene by its number", withClock(async () => {
+  it("reads a Porn Tube entry's ThePornDB Scene by its number", withClock(async () => {
     const tube = PROVIDERS.porntube.base;
     const pages: Record<string, string> = {
       [`${tube}/catalog/movie/tpdb_catalog.json`]: JSON.stringify({ metas: bbc.map((s) => ({ id: `porndb:${s._id}` })) }),
@@ -185,24 +181,11 @@ describe("automatic Studios on a ThePornDB-only install", () => {
       const r = release("OnlyBBC", s, k + 1);
       pages[`${tube}/stream/movie/porndb%3A${s._id}.json`] = JSON.stringify({ streams: [{ title: `720p\n${r.title}`, infoHash: r.infoHash }] });
     });
-    // Read while they are on, then turned off before ThePornDB could be asked about them.
-    const settings: Record<string, unknown> = { hintProviders: true };
-    const off = install(settings, pages);
-    off.tpdb.refuseAll = true;
-    await backgroundWork(off);
-    settings.hintProviders = false;
-    off.tpdb.refuseAll = false;
-    mock.timers.setTime(Date.now() + 61 * 60_000);
-    await backgroundWork(off);
-    assert.equal(await automaticRow(off), undefined, "not counted once Hint providers are off");
-    assert.ok(off.kept().length > 0, "their Releases were Matched all the same");
-
     const on = install({ hintProviders: true }, pages);
     await backgroundWork(on);
-    assert.equal(await automaticRow(on), "1: Only BBC");
+    assert.deepEqual(on.kept(), ["Behind The Booty", "Late Checkout", "Pool Party"], "its Scenes, and not their Studio's history");
     assert.ok(on.tpdb.received.some((r) => new URL(r.url).pathname === `/scenes/${bbc[0]!._id}`), "the entry's Scene read by its number");
     assert.ok(!on.tpdb.received.some((r) => new URL(r.url).pathname === "/performers"), "no Performer looked up by name");
-    assert.ok(on.kept().includes("First Ever"));
   }));
 });
 

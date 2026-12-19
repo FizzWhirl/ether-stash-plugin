@@ -72,11 +72,12 @@ Ether it needs when that changes.
   Performer in common) becomes the StashDB Scene's Local file, not a second Scene; otherwise its
   ThePornDB Scene shows StashDB's Tags and is kept current like any other. A file whose ThePornDB
   Scene What to import leaves out (or ThePornDB deleted) stays a Local Scene.
-- **Automatic Studios on a ThePornDB-only install:** the recent-release feed now Matches your
-  indexers' and Hint providers' Releases to ThePornDB Scenes too, and a ThePornDB Studio with 3
-  Scenes Matched within 30 days has its whole history imported in Background work ("Whole histories
-  from ThePornDB"). The Status page lists the Studios imported automatically. Creator sites are left out
-  unless you switch on **ThePornDB's creator sites** under What to import.
+- **The recent-release feed on a ThePornDB-only install:** the feed now Matches your indexers' and
+  Hint providers' Releases to ThePornDB Scenes too, and keeps each Scene it Matches. A Studio's
+  whole history is imported only when a Viewer makes it a Favourite or you list it under **ThePornDB
+  Studios to always import** (Background work's "Whole histories from ThePornDB"), never from the
+  Releases found. Creator sites are left out unless you switch on **ThePornDB's creator sites**
+  under What to import.
 - **Widening a ThePornDB-only install:** two settings under What to import. **ThePornDB Studios to always import** (search ThePornDB's Studios by name) brings each
   one's whole history in; **Days of new ThePornDB Scenes** imports every Scene ThePornDB dates
   on each of the last that many days (up to yesterday), creator sites aside unless kept, rolling
@@ -85,13 +86,13 @@ Ether it needs when that changes.
 - **Set up with either Catalogue source:** the setup drawer's and Status page's first step is now
   **Connect a Catalogue source**: a StashDB API key, a ThePornDB API token, or both, each checked
   with its source, with a line on which to choose. With ThePornDB alone, Choose what to import and
-  Build the Catalogue say what really happens (Studios imported as your sources find their Releases
-  or Viewers favourite them) and are done when the first Studio is imported, so such an install
+  Build the Catalogue say what really happens (Studios imported when Viewers favourite them or
+  you always import them) and are done when the first Studio is imported, so such an install
   reaches Play a Scene and its Scenes are no longer hidden. Needs attention, health and Test name
   the source whose key was rejected.
 - **JAV titles and movies from ThePornDB:** two switches under What to import, off by default.
   On, ThePornDB's JAV titles and movies come in as Scenes the way its Scenes do (a search, a Studio
-  or Performer opened, Favourites, automatic Studios, Studios to always import, days of new
+  or Performer opened, Favourites, Studios to always import, days of new
   ThePornDB Scenes, the hourly sync). A JAV title's label is its
   Studio and its product code its code, and the recent-release feed Matches a Release named by that
   code (`SAVR-242 …`). A movie is one long Scene. The Scene type field (JAV, Movie) lets Rules tell
@@ -100,9 +101,9 @@ Ether it needs when that changes.
   searches, Favourites, the recent-release feed and the two widening settings now bring ThePornDB
   Scenes too, but only those
   StashDB does not hold (same Studio, same day, a Performer in common), so no Scene shows twice. A
-  ThePornDB Studio StashDB holds (same name and web site, or the name alone when ThePornDB has
-  no web site for it) is never imported automatically, nor one ThePornDB has no web site for, and
-  favouriting a StashDB Studio brings the Scenes only ThePornDB has of it. **Leave out these Tags**
+  ThePornDB Studio is StashDB's when it has the same name and web site, or the name alone when
+  ThePornDB has no web site for it, and favouriting a StashDB Studio brings the Scenes only
+  ThePornDB has of it. **Leave out these Tags**
   and **Leave out these Studios** search both, each choice naming its source.
 - **ThePornDB Favourites and birthdays:** a ThePornDB Performer's birthday is now their birth date,
   so the Performer age filter, the Rules' youngest and oldest ages and What to import's **Youngest
@@ -127,13 +128,13 @@ Ether it needs when that changes.
   less sure is left as it is, and so is a ThePornDB Scene whose StashDB Scene What to import leaves out.
 - **StashDB's key removed from an install with both:** ThePornDB then adds only what Viewers look
   up, and of that only the Scenes of Studios StashDB was found, while the key was there, not to
-  hold; Favourites' histories, automatic Studios, Studios to always
+  hold; Favourites' histories, Studios to always
   import and Days of new ThePornDB Scenes wait. Needs attention says "StashDB's key was removed:
   ThePornDB adds only what Viewers look up until it is back". Local files found on ThePornDB
   follow the same rule. Saving the key again resumes them, and what ThePornDB kept meanwhile is
   Merged into StashDB's Scenes where it surely is one.
 - **ThePornDB on the Status page:** with a ThePornDB token, the Catalogue panel counts the ThePornDB
-  Studios imported automatically, for a Favourite and always, ThePornDB's Scenes (counted about
+  Studios imported for a Favourite and always, ThePornDB's Scenes (counted about
   once a day by its sync), and says when ThePornDB has asked the add-on to wait, and until when.
 - **On a StashDB-only install too:** **Leave out these Tags** and **Leave out these Studios**
   choices now say their source first ("StashDB · Part of Big Network"); StashDB's card on Ether's Integrations page reads "the
