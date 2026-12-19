@@ -445,6 +445,12 @@ export interface StashDB {
    */
   trending?(limit: number): Promise<string[]>;
   /**
+   * StashDB's most trending Scenes now, whole, most trending first: on a Scope that is not whole the
+   * daily fetch keeps those the Catalogue lacks (`catalogue/trending.ts`). One request; 500 Scenes
+   * are about a third of a full walk page (1,500 measured under 6.3 MiB), well under Ether's 10 MiB.
+   */
+  trendingScenes?(limit: number): Promise<StashScene[]>;
+  /**
    * The Scenes released on `date` (`YYYY-MM-DD`) with any of these Performers (by id), at most
    * `perPage`. For the recent-release feed (`playback/feed.ts`).
    */
@@ -711,6 +717,12 @@ export function createStashDB(options: StashDBOptions): StashDB {
         input: { page: 1, per_page: limit, sort: "TRENDING", direction: "DESC" },
       });
       return data.queryScenes.scenes.map((s) => s.id);
+    },
+    async trendingScenes(limit) {
+      const data = await call<{ queryScenes: ScenePage }>(QUERY_SCENES, {
+        input: { page: 1, per_page: limit, sort: "TRENDING", direction: "DESC" },
+      });
+      return withSisters(data.queryScenes.scenes);
     },
     async scenesOn(date, performerIds, perPage) {
       const data = await call<{ queryScenes: ScenePage }>(QUERY_SCENES, {

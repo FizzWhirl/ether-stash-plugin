@@ -85,7 +85,7 @@ describe("Recent days only", () => {
     assert.equal(await catalogueWanted(host, next), "sync", "the days moving on walk nothing again");
     await runAll(host, db, next);
     assert.deepEqual(host.storedItems(KIND).map((i) => i.id).sort(), ["s1", "s2", "s3", "s6"]);
-    assert.deepEqual(db.scopesAsked.at(-1), { from: dateOf(next - 30 * DAY) }, "the sync asks with the day's date");
+    assert.equal(db.scopesAsked.length, 1, "the sync's changed Scenes are asked without the Scope's date (#62)");
   });
 
   it("writes no Scene outside the days from an edit's re-fetch, and writes the one within them", async () => {
