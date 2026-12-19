@@ -677,3 +677,28 @@ Performer, Studio or Tag take StashDB ids only. No kind item field or manifest p
 - Keys added: `theporndb/pair/stashdb-studio/<hh>` (256), `theporndb/more/<hh>` (64), in
   `storage.ts`. No kind item field, settings key or manifest permission added. Matching unchanged.
 
+
+## #59 Lookups as one module, ThePornDB its first adapter (2026-12-19, spec docs/stashdb-scopes)
+
+- **Built:** `src/lookups/lookups.ts`, source-neutral: `AskRecord`, `answerInRequest(host, adapter,
+  ask, page, answerBy, now)`, `waitForFetch`, `changeAsk`, `fetchAndKeep` (pages in order until
+  `covered` reaches the page), `lookUpFoundScenes(host, adapters, filter, criteria, …)` (the count
+  of a list alone; `besideList` for another source's Studio or Performer alone), `viewerAnswerBy`,
+  `boundedBy`, `leaveForBackground`, `openAsks` (forgets week-old done asks and holds every source's
+  together to `MAX_ASKS` 1,000, the oldest done first), `writeAsk`. `theporndb/on-demand.ts` is now
+  ThePornDB's adapter (`thePornDBLookups`: pages of 25, `viewerThePornDB`, `keepInRequest`, the
+  twin verdict as `besideList`, `laterLists` = JAV/movies) plus its Background work step and task
+  (unchanged name and id); `askThePornDB` and `askForFoundScenes` stay as thin wrappers, so callers
+  and tests did not change.
+- **Seams to reuse:** a new source is a `LookupAdapter` (`source`, `perPage`, `lastPage`, `owns`,
+  `keyId`, `connect(host)` → `reader(ask, {fetchUntil, answerBy, now})` with `page(n)` → `PageKept`
+  and `finish()`), added to the adapters list `askForFoundScenes` passes (#61: StashDB first). Its
+  Background work task steps `openAsks(host, adapter, now)`. The shared cases
+  `src/testing/lookup-cases.ts` (`lookupCases(name, setup)`, world `LOOKUP_WORLD`) run in
+  `test/lookups.test.ts`; StashDB's adapter adds a `lookupCases("StashDB", …)` there.
+- **Decisions:** asks moved to `lookups/ask/theporndb/…` (unreleased, no migration); the cap is
+  held when Background work reads the asks, not on each write (spec "as built"). `lookups.ts` still
+  takes `pause` and `LEAST_FETCH_MS` from `theporndb/client.ts` (the tests' clock patches `pause`
+  there). `test/storage-budget.test.ts` now checks `lookups/` families too.
+- No kind item field, settings key or manifest permission added. Matching unchanged. No CHANGELOG
+  line (nothing an Owner or Viewer sees changes).
