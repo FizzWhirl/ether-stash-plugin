@@ -416,6 +416,12 @@ export function sceneDuration(scene: Pick<StashScene, "duration" | "fingerprints
 
 /** Ether refuses a `strings` field with more values than this (`validateFieldValue`, pluginitems/limits.go). */
 export const MAX_LIST_VALUES = 256;
+
+/** A Scene item's title when its Scene has none: its code, else this. */
+export const UNTITLED_SCENE = "Untitled scene";
+
+/** Whether an item's title is a stand-in (`sceneToItem`) rather than its Scene's own. */
+export const standInTitle = (title: string, code: string | null | undefined): boolean => title === UNTITLED_SCENE || (!!code?.trim() && title === code.trim());
 const fitList = (values: string[]) => (values.length > MAX_LIST_VALUES ? values.slice(0, MAX_LIST_VALUES) : values);
 
 /** `available` is the add-on's own state (Phase 2), restated on every write because Ether replaces fields. */
@@ -462,7 +468,7 @@ export function sceneToItem(given: StashScene, available?: boolean, filters: Cat
     id: scene.id,
     level: SCENE_LEVEL,
     playable: true,
-    title: scene.title?.trim() || scene.code?.trim() || "Untitled scene",
+    title: scene.title?.trim() || scene.code?.trim() || UNTITLED_SCENE,
     fields,
     // Opaque to Ether and echoed to the resolver: what rule (f) needs that fields don't carry.
     hints: fitHints({

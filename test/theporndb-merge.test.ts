@@ -480,9 +480,9 @@ describe("StashDB's key removed and saved again", () => {
   }));
 });
 
-describe("both keys: a held ThePornDB Scene StashDB adds later", () => {
-  /** Both keys; StashDB holds Only BBC with another Scene, not `held`'s: it is kept from ThePornDB. */
-  async function bothKeys(held: TpdbScene[]) {
+describe("both keys: a held ThePornDB Scene StashDB adds later (the daily check)", () => {
+  /** Both keys; StashDB holds Only BBC with another Scene, not `held`'s: they are kept from ThePornDB. */
+  async function keptWhileStashDBLacksThem(held: TpdbScene[]) {
     const w = await install(held);
     const other = { ...stashBooty(), id: "s9", title: "Another Day", release_date: "2026-12-01" };
     w.db.scenes = [other];
@@ -495,7 +495,7 @@ describe("both keys: a held ThePornDB Scene StashDB adds later", () => {
   const scenesFetched = (w: Install, from: number) => w.tpdb.received.slice(from).filter((r) => /\/(scenes|jav|movies)\/[^/?]+/.test(new URL(r.url).pathname));
 
   it("is Merged by the next day's check, though ThePornDB never changes it, and asks ThePornDB nothing for it", withClock(T0, async () => {
-    const { w, other } = await bothKeys([booty, late]);
+    const { w, other } = await keptWhileStashDBLacksThem([booty, late]);
     await watch(w, BOOTY);
     w.db.scenes = [other, stashBooty()];
     const asked = w.tpdb.received.length;
@@ -508,7 +508,7 @@ describe("both keys: a held ThePornDB Scene StashDB adds later", () => {
 
   it("is not checked again once released more than 30 days ago", withClock(T0, async () => {
     const old = scene(7, "Old Times", "2026-11-01");
-    const { w, other } = await bothKeys([old]);
+    const { w, other } = await keptWhileStashDBLacksThem([old]);
     w.db.scenes = [other, { ...stashBooty(), id: "s7", title: "Old Times", release_date: "2026-11-01" }];
     mock.timers.setTime(Date.now() + DAY);
     await runBackgroundWork(w);
@@ -518,11 +518,75 @@ describe("both keys: a held ThePornDB Scene StashDB adds later", () => {
   it("is not Merged while another StashDB Scene of the Studio that day names Performers: one may be it through a name the Catalogue does not keep", withClock(T0, async () => {
     // ThePornDB knows Sisi Rose as "Sisi" too: the item keeps names of two words or more only.
     const known = { ...booty, performers: [{ ...booty.performers[0]!, parent: { ...sisi, aliases: ["Sisi"] } }] };
-    const { w, other } = await bothKeys([known]);
+    const { w, other } = await keptWhileStashDBLacksThem([known]);
     const sisiOnly = { ...stashBooty(), id: "s8", title: "Pool Day", performers: [{ as: "Sisi", performer: { ...stashBooty().performers[0]!.performer, id: "sp-other", name: "Sisi Jones" } }] };
     w.db.scenes = [other, stashBooty(), sisiOnly];
     mock.timers.setTime(Date.now() + DAY);
     await runBackgroundWork(w);
     assert.ok((await listed(w)).includes(BOOTY), "two StashDB Scenes may be it: neither");
+  }));
+
+  it("Merges neither of two held Scenes StashDB's one Scene is the twin of", withClock(T0, async () => {
+    const again = scene(6, "Behind The Booty", "2026-12-10");
+    const { w, other } = await keptWhileStashDBLacksThem([booty, again]);
+    w.db.scenes = [other, stashBooty()];
+    mock.timers.setTime(Date.now() + DAY);
+    await runBackgroundWork(w);
+    const shown = await listed(w);
+    assert.ok(shown.includes(BOOTY) && shown.includes(`tpdb-${again.id}`), "two for one: neither");
+  }));
+
+  it("Merges neither of two held Scenes ThePornDB's sync notes for StashDB's one Scene", withClock(T0, async () => {
+    const again = scene(6, "Behind The Booty", "2026-12-10");
+    const { w, other } = await keptWhileStashDBLacksThem([booty, again]);
+    w.db.scenes = [other, stashBooty()];
+    const before = [{ ...booty }, { ...again }];
+    const changed = new Date(Date.now()).toISOString();
+    for (const s of w.tpdb.scenes) s.last_updated = changed;
+    try {
+      mock.timers.setTime(Date.now() + 2 * 3_600_000);
+      await runBackgroundWork(w);
+    } finally {
+      Object.assign(booty, before[0]);
+    }
+    const shown = await listed(w);
+    assert.ok(shown.includes(BOOTY) && shown.includes(`tpdb-${again.id}`), "two for one: neither");
+  }));
+
+  it("waits while the Studio's pairing is older than a week: it is not paired again without its address", withClock(T0, async () => {
+    const { w, other } = await keptWhileStashDBLacksThem([booty]);
+    w.db.scenes = [other, stashBooty()];
+    mock.timers.setTime(Date.now() + 8 * DAY);
+    // A held Scene released within 30 days of then.
+    await runBackgroundWork(w);
+    assert.ok((await listed(w)).includes(BOOTY), "not Merged on a stale pairing");
+  }));
+
+  it("does not Merge into a sister Studio's Scene of that day", withClock(T0, async () => {
+    const { w, other } = await keptWhileStashDBLacksThem([booty]);
+    w.db.scenes = [other, { ...stashBooty(), studio: { id: "sister-studio", name: "Only BBC Extra", parent: { id: BBC, name: "Only BBC" } } }];
+    mock.timers.setTime(Date.now() + DAY);
+    await runBackgroundWork(w);
+    assert.ok((await listed(w)).includes(BOOTY), "another Studio's Scene is not it");
+  }));
+
+  it("does not Merge into the same title a day before or after", withClock(T0, async () => {
+    const { w, other } = await keptWhileStashDBLacksThem([booty]);
+    w.db.scenes = [other, { ...stashBooty(), id: "s-before", release_date: "2026-12-09" }, { ...stashBooty(), id: "s-after", release_date: "2026-12-11" }];
+    mock.timers.setTime(Date.now() + DAY);
+    await runBackgroundWork(w);
+    assert.ok((await listed(w)).includes(BOOTY), "another day's Scene is not it");
+  }));
+
+  it("leaves a Scene already Merged as it is: its history moves once", withClock(T0, async () => {
+    const w = await install([booty]);
+    await watch(w, BOOTY);
+    w.addStashDB();
+    await runBackgroundWork(w);
+    assert.deepEqual(await listed(w), [S1]);
+    mock.timers.setTime(Date.now() + DAY);
+    await runBackgroundWork(w);
+    assert.deepEqual(await listed(w), [S1]);
+    assert.deepEqual(await history(w, S1), [2, 0, 300, 80], "moved once");
   }));
 });
