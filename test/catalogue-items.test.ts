@@ -30,6 +30,9 @@ function withoutAdded(item: KindItemInput): KindItemInput {
   // Credited names that differ from the StashDB name, searched since 2026-11-23 (no rewrite: new syncs carry them).
   const hints = { ...(item.hints as Record<string, unknown>) };
   delete hints.creditedAs;
+  // The Studio's parent's id, for the Rolling window's Favourite parent Studio (#67; no rewrite: new writes carry it).
+  const stash = hints.stash as { studio?: Record<string, unknown> | null } | undefined;
+  if (stash?.studio) hints.stash = { ...stash, studio: Object.fromEntries(Object.entries(stash.studio).filter(([k]) => k !== "parent")) };
   // Shape 5's backdrop: another of StashDB's images.
   const art = item.art?.filter((a) => a.role !== "backdrop");
   return { ...item, fields: renamed, hints, ...(art ? { art } : {}) };

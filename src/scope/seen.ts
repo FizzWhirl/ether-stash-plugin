@@ -71,3 +71,23 @@ export async function lookedUpOn(host: Pick<Host, "kv">, id: string): Promise<nu
   const seen = await readJSON<Seen>(host.kv, seenKey(id), (v) => typeof v === "object" && !Array.isArray(v));
   return seen?.[id] ?? null;
 }
+
+/**
+ * Each Scene's last day looked up or opened, or null, each key read once however many Scenes share
+ * it: the removal task asks it for a page of 1,000. A key that cannot be read throws, so nothing is
+ * removed for want of its records.
+ */
+export function lookupRecords(kv: Pick<Host["kv"], "get">): (id: string) => Promise<number | null> {
+  const keys = new Map<string, Promise<Seen>>();
+  const read = async (key: string): Promise<Seen> => {
+    const raw = await kv.get(key);
+    const parsed = raw ? (JSON.parse(raw) as unknown) : null;
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? (parsed as Seen) : {};
+  };
+  return async (id) => {
+    const key = seenKey(id);
+    if (!keys.has(key)) keys.set(key, read(key));
+    const day = (await keys.get(key)!)[id];
+    return typeof day === "number" ? day : null;
+  };
+}

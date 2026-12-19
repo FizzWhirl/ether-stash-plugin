@@ -60,7 +60,8 @@ export function stashImageId(url: string | undefined): string | undefined {
  * returned with each item by `kinds.browse`.
  */
 export interface StashHints {
-  studio: { id: string; name: string } | null;
+  /** Its Studio, and the Studio's parent's id (StashDB's parent, ThePornDB's parent or network), which the removal task reads for a Favourite parent Studio (`scope/touched.ts`). */
+  studio: { id: string; name: string; parent?: string } | null;
   performers: { id: string; name: string; image?: string }[];
   urls: string[];
   director: string | null;
@@ -80,7 +81,7 @@ export function stashHints(scene: StashScene): StashHints {
   }
   const image = stashImageId(poster(scene)?.url);
   return {
-    studio: scene.studio ? { id: scene.studio.id, name: scene.studio.name } : null,
+    studio: scene.studio ? { id: scene.studio.id, name: scene.studio.name, ...(scene.studio.parent?.id ? { parent: scene.studio.parent.id } : {}) } : null,
     performers,
     urls: scene.urls.map((u) => u.url),
     director: scene.director,

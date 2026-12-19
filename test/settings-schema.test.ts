@@ -50,6 +50,8 @@ describe("the settings an Owner sees", () => {
       "StashDB's Scope",
       "Released from (year)",
       "Days of recent Scenes",
+      // The Rolling window (#67), beside the Recent days it defaults to.
+      "Keep untouched Scenes for (days)",
       "Women",
       "Men",
       "Trans women",

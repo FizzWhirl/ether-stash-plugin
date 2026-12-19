@@ -1,0 +1,204 @@
+// The Rolling window and removal (ADR-0009; spec docs/stashdb-scopes/spec.md, "The Rolling window
+// and removal"): Background work's daily pass "Removing untouched Scenes".
+//
+// - **The setting** "Keep untouched Scenes for (days)" (`keepUntouchedDays`, What to import): 1 to
+//   365; left empty, the Recent days, or 30 with none.
+// - **What is kept**, of each held Scene: a Local Scene and a Merged ThePornDB Scene always; a
+//   Touched one (`touched.ts`); one in the Scope (StashDB's whole, or from its year on; the Scenes of
+//   ThePornDB's always-imported Studios, their own sites' too); one dated within the Rolling window or
+//   the Recent days, whichever is longer (a shorter window would remove what the next walk brings
+//   back); one with a lookup record within the Rolling window (`seen.ts`). An unchosen Scope keeps
+//   every StashDB Scene. The rest is removed (`kinds.delete`, with its Releases' records; images'
+//   records are keyed by image id, shared with Studios and Performers, and drop their oldest
+//   themselves).
+// - **Not seen at all**, and so not kept for it (the Owner's decision, 2026-12-20): a Scene starred,
+//   rated or put in a playlist in Ether's own apps by a Viewer who never uses StashFlow or Kodi, and
+//   one opened there. Ether's own apps show the Scenes only when the Owner publishes the library to
+//   them (the manifest declares it adapter-only); the removal runs whether or not they did, and the
+//   setting's help says so. Plays there are seen, by Ether's watch events.
+// - **The pass:** once a UTC day, level 3, the add-on's items walked by id (`kinds.items`, a page of
+//   1,000 a step). Scenes within a day of going (the last day they are kept is today or tomorrow) are
+//   written to `scope/due` at the pass's end, soonest first, at most `MAX_DUE`, so each Viewer's
+//   daily sweep reads their Ether state of them before they go (`ether-touches.ts`: Ether's state of
+//   a removed item never comes back). Skipped while StashDB's Scenes are all kept (the whole, or no
+//   Scope chosen) and ThePornDB holds nothing. No Catalogue source is asked.
+// - **`scope/state`**: the pass under way (its cursor and tally) and the last pass's figures, for
+//   the Status page.
+
+import type { Host, KindItemInput } from "../host.ts";
+import { KIND } from "../catalogue/kind.ts";
+import { SCENE_LEVEL } from "../catalogue/item.ts";
+import { sourceOfId } from "../catalogue/scene-id.ts";
+import { keptByDateDays, rollingWindowIn, scopeIn } from "../catalogue/scope.ts";
+import { n } from "../numbers.ts";
+import { ReleaseStore } from "../playback/store.ts";
+import { readJSON } from "../storage.ts";
+import { holdsThePornDBScenes } from "../theporndb/keep.ts";
+import { mergedInto } from "../theporndb/merged.ts";
+import { alwaysImportedStudios } from "../theporndb/widening.ts";
+import { QUEUE } from "../work/chooser.ts";
+import { stopped, type Task, type TaskStep } from "../work/task.ts";
+import { DUE_KEY, MAX_DUE } from "./ether-touches.ts";
+import { dayOf, lookupRecords } from "./seen.ts";
+import { heldSceneOf, touchedCheck } from "./touched.ts";
+
+export const STATE_KEY = "scope/state";
+/** Items read a step: `kinds.items`' most. */
+const PAGE = 1_000;
+/** Ids a `kinds.delete`. */
+const DELETE_BATCH = 500;
+const DAY_MS = 86_400_000;
+
+interface Pass {
+  /** The last item id read. */
+  cursor: string;
+  read: number;
+  removed: number;
+  /** Scenes within a day of going: id and the last day kept. */
+  due: [string, number][];
+  startedAt: number;
+}
+
+interface ScopeState {
+  v: 1;
+  pass?: Pass;
+  /** The last pass ended: its UTC day, when, and its figures. */
+  last?: { day: number; endedAt: number; read: number; removed: number };
+  [other: string]: unknown;
+}
+
+const readScopeState = async (host: Host): Promise<ScopeState> => (await readJSON<ScopeState>(host.kv, STATE_KEY, (v) => v?.v === 1)) ?? { v: 1 };
+const saveScopeState = (host: Host, state: ScopeState) => host.kv.put(STATE_KEY, JSON.stringify(state));
+
+async function readSettings(host: Host): Promise<Record<string, unknown> | null> {
+  try {
+    return ((await host.settings?.get()) ?? {}) as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+}
+
+/** Whether every StashDB Scene is in the Scope: the whole of StashDB, or no Scope chosen yet. */
+const stashDbAllKept = (settings: Record<string, unknown>) => {
+  const scope = scopeIn(settings);
+  return scope === null || scope.kind === "whole";
+};
+
+/** Whether a pass has anything it could remove: unread settings, none. */
+async function passCouldRemove(host: Host): Promise<boolean> {
+  const settings = await readSettings(host);
+  if (!settings) return false;
+  return !stashDbAllKept(settings) || (await holdsThePornDBScenes(host));
+}
+
+/** The UTC day of a Scene's date (`hints.date`, else `released`), or null when undated. */
+function dateDayOf(item: KindItemInput): number | null {
+  const date = (item.hints as { date?: unknown } | undefined)?.date;
+  const ms = typeof date === "string" ? Date.parse(date.slice(0, 10)) : typeof item.released === "number" ? item.released * 1000 : NaN;
+  return Number.isFinite(ms) ? dayOf(ms) : null;
+}
+
+/** What a page's reading decided: the Scenes to remove, and those within a day of going. */
+interface Verdicts {
+  remove: string[];
+  due: [string, number][];
+}
+
+/** The page's Scenes judged by the rule above. */
+async function judge(host: Host, items: KindItemInput[], settings: Record<string, unknown>, now: number): Promise<Verdicts> {
+  const today = dayOf(now);
+  const window = rollingWindowIn(settings);
+  const byDate = keptByDateDays(settings);
+  const scope = scopeIn(settings);
+  const always = new Set(alwaysImportedStudios(settings));
+  const scenes = items.filter((i) => (i.level ?? SCENE_LEVEL) === SCENE_LEVEL && sourceOfId(i.id) !== "local");
+  const merged = await mergedInto(host.kv, scenes.filter((i) => sourceOfId(i.id) === "theporndb").map((i) => i.id));
+  const seenOn = lookupRecords(host.kv);
+  const touched = await touchedCheck(host);
+  const out: Verdicts = { remove: [], due: [] };
+  for (const item of scenes) {
+    if (merged.has(item.id.toLowerCase())) continue;
+    const held = heldSceneOf(item);
+    const dated = dateDayOf(item);
+    if (sourceOfId(item.id) === "stashdb") {
+      if (scope === null || scope.kind === "whole") continue;
+      if (scope.kind === "fromYear" && dated !== null && dated >= dayOf(Date.UTC(scope.year, 0, 1))) continue;
+    } else if ([held.studio, held.parent].some((id) => id !== null && always.has(id.toLowerCase()))) continue;
+    const seen = await seenOn(item.id);
+    // The last day it is kept, by its date and by its lookup record.
+    const lastDay = Math.max(dated === null ? -Infinity : dated + byDate, seen === null ? -Infinity : seen + window);
+    if (lastDay > today + 1) continue;
+    if (await touched(held)) continue;
+    if (lastDay >= today) out.due.push([item.id, lastDay]);
+    else out.remove.push(item.id);
+  }
+  return out;
+}
+
+/** Removes these Scenes from Ether, with their Releases' records. */
+async function removeScenes(host: Host, ids: string[]): Promise<void> {
+  for (let i = 0; i < ids.length; i += DELETE_BATCH) await host.kinds!.delete(KIND, ids.slice(i, i + DELETE_BATCH));
+  await new ReleaseStore(host).forget(ids);
+}
+
+const scenes = (k: number) => `${n(k)} Scene${k === 1 ? "" : "s"}`;
+
+/** One step of the pass: a page of items read, its untouched Scenes past the window removed. */
+export async function removalStep(host: Host, now: number): Promise<TaskStep> {
+  const settings = await readSettings(host);
+  const state = await readScopeState(host);
+  if (!settings || !host.kinds || !(await passCouldRemove(host))) {
+    if (state.pass) {
+      delete state.pass;
+      await saveScopeState(host, state);
+    }
+    return { done: true, progress: "No untouched Scenes to remove." };
+  }
+  const pass: Pass = state.pass ?? { cursor: "", read: 0, removed: 0, due: [], startedAt: now };
+  const page = await host.kinds.items(KIND, pass.cursor, PAGE);
+  const verdicts = await judge(host, page.items, settings, now);
+  if (verdicts.remove.length > 0) await removeScenes(host, verdicts.remove);
+  const next: Pass = {
+    cursor: page.items.at(-1)?.id ?? pass.cursor,
+    read: pass.read + page.items.length,
+    removed: pass.removed + verdicts.remove.length,
+    due: [...pass.due, ...verdicts.due].sort((a, b) => a[1] - b[1]).slice(0, MAX_DUE),
+    startedAt: pass.startedAt,
+  };
+  if (page.nextCursor) {
+    await saveScopeState(host, { ...state, pass: next });
+    return { done: false, progress: `Removing untouched Scenes: ${scenes(next.removed)} removed of ${n(next.read)} read.`, continueInMs: 0 };
+  }
+  if (next.due.length > 0) await host.kv.put(DUE_KEY, JSON.stringify(next.due.map(([id]) => id)));
+  else await host.kv.delete(DUE_KEY);
+  const { pass: _done, ...rest } = state;
+  await saveScopeState(host, { ...rest, last: { day: dayOf(now), endedAt: now, read: next.read, removed: next.removed } });
+  return { done: true, progress: `Removed ${scenes(next.removed)} left untouched past the Rolling window, of ${n(next.read)} read.` };
+}
+
+/** Wanted while a pass is under way, or once a UTC day while one could remove anything. */
+async function removalWanted(host: Host, now: number): Promise<boolean> {
+  const state = await readScopeState(host);
+  if (state.pass) return true;
+  if (state.last && state.last.day >= dayOf(now)) return false;
+  return passCouldRemove(host);
+}
+
+/** The pass as a task of Background work: a long queue (level 3), once a day. */
+export const removalTask: Task = {
+  id: "scope-removal",
+  name: "Removing untouched Scenes",
+  periodMs: DAY_MS,
+  wanted: async (host, now) => ((await removalWanted(host, now)) ? QUEUE : null),
+  nextDueAt: async (host) => {
+    const last = (await readScopeState(host)).last;
+    return last ? (last.day + 1) * DAY_MS : null;
+  },
+  step: (host, now) => removalStep(host, now).catch(stopped("Removing untouched Scenes")),
+  runNow: async (host, now) => {
+    if (!(await passCouldRemove(host))) return false;
+    const state = await readScopeState(host);
+    if (!state.pass) await saveScopeState(host, { ...state, pass: { cursor: "", read: 0, removed: 0, due: [], startedAt: now } });
+    return true;
+  },
+};
