@@ -13,6 +13,11 @@ Ether it needs when that changes.
   ThePornDB's missing Scenes of a StashDB Studio or Performer (where it clearly has more) add to the
   page's count, so the Viewer scrolls on to them. When StashDB takes the time, ThePornDB's part is
   fetched by Background work and shows next time.
+- **StashDB's sync outside the whole of StashDB:** on From a year on and Recent days only, the
+  hourly sync applies StashDB's edits to every Scene held whatever its date (one looked up, a
+  Favourite's history, one older than the Recent days now), and adds new Scenes within the Scope;
+  an edit to a Scene not held brings nothing in. StashDB's 500 trending Scenes are kept once a day,
+  so the trending search and **Trending on StashDB** are full on Recent days only too.
 - **A Favourite brings in their whole StashDB history:** on any Scope but the whole of StashDB
   (from a year on, or Recent days only), favouriting a StashDB Studio or Performer in StashFlow
   brings in every Scene StashDB lists for them, whatever its date, as Background work ("Whole

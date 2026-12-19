@@ -21,13 +21,7 @@ import { KIND } from "./kind.ts";
 import { noteScenePerformers } from "./performer-presence.ts";
 import { isUpcoming, readShowUpcoming, todayOf } from "./upcoming.ts";
 
-/** What to import without the Scope's date (the year or the Recent days): a lookup's or a Favourite's history's Scenes are kept whatever their date. */
-export function withoutScopeDate(f: CatalogueFilters): CatalogueFilters {
-  const out = { ...f };
-  delete out.fromYear;
-  delete out.recentDays;
-  return out;
-}
+export { withoutScopeDate } from "./filters.ts";
 
 /** Writes those of these StashDB Scenes the Catalogue keeps; answers the ids written. */
 export async function keepStashDbScenes(host: Host, given: StashScene[], filters: CatalogueFilters, nowMs: number): Promise<string[]> {

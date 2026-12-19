@@ -124,6 +124,17 @@ export async function readFilters(host: Host): Promise<CatalogueFilters> {
   }
 }
 
+/**
+ * What to import without the Scope's date (the year or the Recent days): a lookup's, a Favourite's
+ * history's or a trending Scene, and an edit to any Scene held, are kept whatever their date.
+ */
+export function withoutScopeDate(f: CatalogueFilters): CatalogueFilters {
+  const out = { ...f };
+  delete out.fromYear;
+  delete out.recentDays;
+  return out;
+}
+
 /** Whether any of the year, Recent days, Tag, Studio or length filters is set. */
 export const hasScope = (f: CatalogueFilters) => !!(f.fromYear || f.recentDays !== undefined || f.minMinutes || f.minAge || f.maxAge || f.noTags?.length || f.noStudios?.length);
 

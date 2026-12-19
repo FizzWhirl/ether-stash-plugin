@@ -220,8 +220,8 @@ And what is looked up is kept for good, so a Catalogue that starts small grows w
     always.
   - `filterKey` adds `r` (the days) only on Recent days only. A sync's changed-Scenes walk on Recent
     days only asks StashDB with the day's date (`scope.from`), and a Scene dated before the days
-    that an edit's re-fetch brings (asked without the date) is neither written nor removed: until
-    #62, an edit to a held Scene that has aged out of the days is not applied. Narrowing the days or
+    that an edit's re-fetch brings (asked without the date) is neither written nor removed (#62:
+    a sync asks its changed Scenes without the date, and writes one outside it when held). Narrowing the days or
     moving from a year to Recent days removes nothing through a walk (`keepsAllOf` ignores the
     days); from the whole to a year still does until #68.
   - 0 Recent days on Recent days only: the build and syncs walk no Scenes (the edit streams still
@@ -247,6 +247,28 @@ And what is looked up is kept for good, so a Catalogue that starts small grows w
 - StashDB's trending list (`catalogue/trending.ts`): on a Scope that is not whole, its daily fetch
   asks the full Scenes (one request) and keeps those it lacks, each with a lookup record of that
   day, so the trending preset is not empty on Recent days only.
+- **As built (#62):**
+  - `catalogue/job.ts` `apply`: on a Scope that is not whole, a Scene dated outside the Scope's date
+    (before the year, or before the Recent days' date; undated) is written only when held, and never
+    removed for its date. Outside a walk of every Scene (a sync's changed Scenes, an edit's
+    re-fetch) each such id not held for a Local file is read from Ether
+    (`catalogue/held-item.ts` `heldSceneIds`, one `kinds.items` read from just before each; the read
+    ThePornDB's `keptThePornDBItem` now shares); a held one is judged by What to import less the
+    date (`withoutScopeDate`, now in `filters.ts`), so one an edit moves into a Tag or Studio left
+    out, or out of the genders, is still removed. A walk of every Scene is as before: it asks with
+    the date, and from a year on its year still decides (a narrowing's walk removes by it, until #68).
+  - Tags and Studios left out: a sync's changed Scenes are asked of StashDB without them, as in v1,
+    and each Scene is checked (`keepScene`), so a held Scene edited into one is removed; StashDB
+    filters them only on a walk of every Scene (`scopeSafe`).
+  - The sync's `scenes` stream on Recent days only asks without the date (only a walk of every Scene
+    asks with it); the whole of StashDB is unchanged, and a v1 "from a year" install's sync applies
+    edits to the Scenes it holds from before the year (its Local files' and, from now on, lookups').
+  - Trending (`catalogue/trending.ts`): on a Scope that is not whole, `trendingScenes` (the whole
+    Scenes, one request, `sort: TRENDING`) replaces the ids; the Scenes not held are kept through
+    `keepStashDbScenes` (What to import less the date, 100 a write), and every trending Scene held
+    after, kept now or held before, is noted looked up that day, so one that stays trending does not
+    roll off. A failed keep leaves the list stored. The trending search lists at most Ether's 256
+    values a browse, as on the whole (`stash/scenes.ts`).
 
 ### Touched, opened and looked up
 
@@ -319,8 +341,7 @@ And what is looked up is kept for good, so a Catalogue that starts small grows w
   routes (not the next Scene's warm-up) and ThePornDB's lookup keep (`keepFetched`: the Scenes it
   wrote; StashDB's adapter, #61, calls `noteLookedUp` from its keep); a Scene noted today is not
   written again; a full key drops its oldest record. A StashDB Scene has none while the Scope is
-  the whole (`scopeIn`, #60); a ThePornDB Scene always may. The trending fetch writes none yet (its keep on a Scope that is
-  not whole is the sync ticket's). Events and the sweep: `src/scope/ether-touches.ts`; the sweep
+  the whole (`scopeIn`, #60); a ThePornDB Scene always may. The trending fetch notes each trending Scene held after it (#62). Events and the sweep: `src/scope/ether-touches.ts`; the sweep
   runs in the Viewer's first adapter request of the UTC day once its answer is built and before it
   is sent (three host calls), skipped when the answer's time has passed: Ether retires a hosted
   instance whose call ends with promise jobs queued, so nothing can run after the reply. A sweep's

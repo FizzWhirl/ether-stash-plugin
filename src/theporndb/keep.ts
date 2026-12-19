@@ -25,6 +25,7 @@
 //   queue at once.
 
 import { SCENE_TYPE_FIELD, sceneToItem } from "../catalogue/item.ts";
+import { heldSceneItem } from "../catalogue/held-item.ts";
 import { KIND } from "../catalogue/kind.ts";
 import { keepStashDbScenes } from "../catalogue/keep-stashdb.ts";
 import { keepScene, readFilters, type CatalogueFilters } from "../catalogue/filters.ts";
@@ -262,20 +263,8 @@ export async function keepsWithLocalFile(host: Host, scene: StashScene): Promise
  */
 export const keptThePornDBItem = (host: Host, id: string) => keptItem(host, id);
 
-/** The Catalogue's Scene item of this id, or null when it holds none (`keptThePornDBItem`'s read, for any id). */
-async function keptItem(host: Host, id: string): Promise<KindItemInput | null> {
-  const kinds = host.kinds;
-  if (!kinds) return null;
-  const prefix = id.slice(0, -1);
-  let cursor = prefix;
-  for (let i = 0; i < 16; i++) {
-    const first = (await kinds.items(KIND, cursor, 1)).items[0];
-    if (first?.id === id) return first;
-    if (first === undefined || !first.id.startsWith(prefix) || first.id > id) return null;
-    cursor = first.id;
-  }
-  return null;
-}
+/** The Catalogue's Scene item of this id, or null when it holds none (`catalogue/held-item.ts`). */
+const keptItem = (host: Host, id: string): Promise<KindItemInput | null> => heldSceneItem(host, id);
 
 /**
  * The list a kept ThePornDB Scene is read from by id: its Scene type's (`/jav`, `/movies`), else
