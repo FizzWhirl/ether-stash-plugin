@@ -5,7 +5,7 @@
 // has started, and Background work once it has run. Once all six are done the checklist is one line for good (`workingLine`; a key
 // later removed or rejected is a reason, not a step again) and the page is Needs attention
 // (only when something needs them; `attention.ts`, the health route's reasons), Catalogue (Scenes
-// in it, the last and next sync, Sync now, the days of new ThePornDB Scenes, the ThePornDB Studios imported automatically), Playing
+// in it, the last and next sync, Sync now, the days of new ThePornDB Scenes), Playing
 // (Scenes Available, new Scenes waiting, Prepared ahead today, the daily limit) and Background work (each task's last run and its Run
 // now, `work/status.ts`). Every other number is on the Diagnostics page
 // (`diagnostics.ts`). A ViewSpec document built from what was read (`statusSpec`), so a panel with
@@ -44,7 +44,6 @@ import { button, relative, row, table, when, whenIso, type Row } from "./view.ts
 import { readWorkFacts } from "../work/job.ts";
 import { readThePornDBSync, thePornDBSyncFailure, thePornDBSyncRow } from "../theporndb/sync.ts";
 import { readThePornDBKey } from "../theporndb/key.ts";
-import { readAutomaticStudios, type ImportedStudio } from "../theporndb/automatic.ts";
 import { windowProgress } from "../theporndb/widening.ts";
 import { isWanted, RUN_TASK_ACTION, workRows } from "../work/status.ts";
 
@@ -88,8 +87,6 @@ export interface StatusShape {
   buildStarted: boolean;
   /** A build has finished: the Catalogue panel carries Sync now (else, once set-up is finished, Build the Catalogue while `canBuild`). */
   buildFinished: boolean;
-  /** ThePornDB Studios were imported automatically: the Catalogue panel lists them. */
-  automatic?: boolean;
   /** Days of new ThePornDB Scenes are on: the Catalogue panel shows how far they are. */
   newScenes?: boolean;
   /** Background work has run: its panel is drawn before set-up is finished too. */
@@ -119,7 +116,7 @@ export function statusSpec(show: StatusShape) {
     body: [
       ...(show.finished ? [{ kind: "text", content: { $: "summary" } }] : [checklist]),
       ...(show.attention ? [attention] : []),
-      ...(show.finished || show.buildStarted || show.thePornDB || show.automatic || show.newScenes ? [catalogue] : []),
+      ...(show.finished || show.buildStarted || show.thePornDB || show.newScenes ? [catalogue] : []),
       ...(show.finished ? [playing] : []),
       ...(show.finished || show.workStarted ? [work] : []),
     ],
@@ -145,18 +142,6 @@ function syncRows(state: CatalogueState, keySaved: boolean, on: boolean, wanted:
   else next = "Within the hour; it syncs every hour";
   if (state.run !== null && keySaved && on) next += ". The run in progress continues first";
   return [last, row("next", named ? "Next StashDB sync" : "Next sync", next, keySaved && on ? "default" : "warning")];
-}
-
-/** Studios named on the Status page; the rest are counted. */
-const AUTOMATIC_NAMED = 10;
-
-/** The Studios imported automatically, newest first: "3: Only BBC, Brazzers Exxtra, …". */
-function automaticRow(studios: ImportedStudio[]): Row[] {
-  if (studios.length === 0) return [];
-  const newest = [...studios].sort((a, b) => b.at - a.at);
-  const names = newest.slice(0, AUTOMATIC_NAMED).map((s) => s.name);
-  const more = studios.length - names.length;
-  return [row("automatic", "Studios imported automatically", `${n(studios.length)}: ${names.join(", ")}${more > 0 ? ` and ${n(more)} more` : ""}`)];
 }
 
 // ---- The page -----------------------------------------------------------------------------------
@@ -201,7 +186,7 @@ export function availableAndSynced(state: CatalogueState | null, counts: SceneCo
 /** The page: under a dozen small reads, no network. */
 export async function statusPage(host: Host, now = Date.now()): Promise<StatusPage> {
   const kv = host.kv;
-  const [state, keySaved, thePornDBKeySaved, thePornDBSync, thePornDBFailure, on, queue, prewarm, perDay, usage, scan, counts, record, work, thePornDB, automatic] = await Promise.all([
+  const [state, keySaved, thePornDBKeySaved, thePornDBSync, thePornDBFailure, on, queue, prewarm, perDay, usage, scan, counts, record, work, thePornDB] = await Promise.all([
     readState(host).catch(() => null),
     readApiKey(host).then((k) => k !== null),
     readThePornDBKey(host).then((k) => k !== null),
@@ -217,11 +202,10 @@ export async function statusPage(host: Host, now = Date.now()): Promise<StatusPa
     readSetup(kv),
     readWorkFacts(host),
     thePornDBSyncRow(host, now).catch(() => null),
-    readAutomaticStudios(host),
   ]);
   // ThePornDB's figures, only while its token is saved: two reads (`catalogue-counts.ts`).
   const [thePornDBRows, newScenes] = thePornDBKeySaved
-    ? await Promise.all([thePornDBCatalogueRows(host, automatic.length, now).catch(() => []), windowProgress(host, now).catch(() => null)])
+    ? await Promise.all([thePornDBCatalogueRows(host, now).catch(() => []), windowProgress(host, now).catch(() => null)])
     : [[], null];
   // With ThePornDB alone, its sync's figures stand for StashDB's: there are no Scene counts.
   const alone: ThePornDBOnlyCounts = !counts && thePornDBKeySaved ? await thePornDBOnlyCounts(host).catch(() => ({})) : {};
@@ -248,7 +232,6 @@ export async function statusPage(host: Host, now = Date.now()): Promise<StatusPa
     ...(thePornDB ? [thePornDB] : []),
     ...thePornDBRows,
     ...(newScenes ? [row("new-scenes", "Days of new ThePornDB Scenes", newScenes)] : []),
-    ...automaticRow(automatic),
   ];
 
   // The Scene being prepared ahead now is on Ether's Background jobs card.
@@ -272,7 +255,6 @@ export async function statusPage(host: Host, now = Date.now()): Promise<StatusPa
     buildFinished: record.buildFinished !== undefined,
     workStarted: Object.keys(work.tasks).length > 0,
     thePornDB: thePornDB !== null,
-    automatic: automatic.length > 0,
     newScenes: newScenes !== null,
   });
   return { spec, data: { setup, summary, attention, catalogue, playing, work: workRows(work, now, { stashdb: keySaved, theporndb: thePornDBKeySaved }) } };

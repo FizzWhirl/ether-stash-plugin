@@ -32,8 +32,9 @@ not hold.
 
 From ThePornDB the add-on imports, without the Owner picking anything:
 
-- the whole history of each Studio whose Releases keep turning up in the recent-release feed (the
-  Owner's indexers, and the Hint providers while they are on);
+- each Scene the recent-release feed Matches a Release to (the Owner's indexers, and the Hint
+  providers while they are on), that Scene alone (as built, 2026-12-19: no automatic Studios, see
+  "Import");
 - the whole history of each Favourite Studio and Performer;
 - whatever a Viewer opens or searches for;
 - and, if the Owner asks: Studios to always import, and the last N days of new releases.
@@ -47,7 +48,8 @@ Scene. A key removed leaves its Scenes in place, no longer synced.
 1. As an Owner without a StashDB invite, I want to give a ThePornDB key and have a working
    Catalogue, so that I can use the add-on at all.
 2. As that Owner, I want the Catalogue to fill itself with what my indexers and Hint providers can
-   play, so that I do not have to choose Studios.
+   play, so that I do not have to choose Studios. (As built, 2026-12-19: the Scenes they have
+   Releases of and the days of new Scenes, not those Studios' whole histories.)
 3. As an Owner, I want creator sites left out unless I include them, so that the database holds
    what I watch and not millions of clips.
 4. As an Owner, I want to switch JAV and movies on when I want them, so that they do not fill the
@@ -103,9 +105,15 @@ Scene. A key removed leaves its Scenes in place, no longer synced.
   so a request whose turn has not come throws `paced` or `cooling_down` with `retryInMs`, and a
   job comes back then. The token sits on its own Integrations card (`theporndb`, Test connection
   at `/ether/v1/setup/theporndb`), and the Test button adds whether ThePornDB accepted it.
-- **Import.** A ThePornDB Studio enters the import when it is Favourited, on the always list, or
-  automatic: its Releases Matched in the feed reach a threshold (start at 3 matched Releases in 30
-  days, tuned on live). An imported Studio's history is walked from its newest Scene back; new days
+- **Import.** A ThePornDB Studio enters the import when it is Favourited or on the always list.
+  As built (the Owner's decision, 2026-12-19): no automatic Studios. The spec had a Studio whose
+  Releases Matched in the feed reached a threshold (3 Scenes in 30 days) imported too, but the
+  Owner's indexers carry Releases of most active Studios, so it would import nearly everything;
+  and the feed and the folder scan already look each Release or file up on the sources and keep
+  that one Scene, so Matching never needed the imports. `theporndb/automatic.ts` and its keys
+  (`theporndb/automatic/counts`, `theporndb/automatic/imported`) are gone; a walk an earlier build
+  wanted for `"automatic"` reads as unwanted (`history.ts`, `RETIRED_REASONS`), so it stops and its
+  Scenes stay, and the sync's upkeep deletes it and those keys (`forgetAutomaticStudios`). An imported Studio's history is walked from its newest Scene back; new days
   come through `/changes`. Performer Favourites walk the Performer's Scenes. On-demand fetches keep
   what they fetch.
   As built (#7): on demand only while ThePornDB is the install's one source (with both keys,
@@ -208,7 +216,7 @@ Scene. A key removed leaves its Scenes in place, no longer synced.
   (`theporndb/platforms`), and a site under a learnt platform, or the platform itself, is a creator
   site too. A plainly named page under a platform fewer than two colon-named sites have been seen
   under yet is not known as one. The setting `creatorSites` (What to import,
-  off) keeps them, in every keep and for automatic Studios.
+  off) keeps them, in every keep.
 - **JAV and movies** come from `/jav` and `/movies` into the same `scene` kind, with a field saying
   which; a JAV label is the Studio and its product code the code. Two settings, off by default.
   As built (#12): settings `jav` and `movies` (What to import, in the guided set-up's import step;
@@ -254,25 +262,21 @@ Scene. A key removed leaves its Scenes in place, no longer synced.
   ThePornDB Scene held (`theporndb/held`, set by the keep, so neither the want nor the Status page
   asks Ether); it writes ThePornDB's card status (`{lastSync, health}`). Wanted: `/changes` does
   not name a Scene's Studio, so each run ends by reading the newest page (25) of every wanted
-  history (`history.ts`, a Favourite's or an automatic Studio's) and keeping it, a request each,
+  history (`history.ts`, a Favourite's or an always imported Studio's) and keeping it, a request each,
   while ThePornDB is the one source.
 - **The feed** (`src/playback/feed.ts`) matches a release name on ThePornDB as well as StashDB
-  (step 3 is now per source) and counts matched Releases per ThePornDB site for automatic Studios.
+  (step 3 is now per source) and keeps each ThePornDB Scene it Matches (as built, 2026-12-19: it
+  counts nothing toward a Studio; see "Import").
   Porn Tube's `tpdb_catalog` entries may carry ThePornDB ids directly; use them when they do.
   TPB's StashDB-id list counts only with a StashDB key. Hint providers count only while on.
   As built (#9): only while ThePornDB is the install's one source (with both keys the feed asks
-  StashDB alone, as before; #14). Each Scene counts once (a Scene's 1080p and 4K Releases are one),
-  so the threshold is 3 Scenes Matched within 30 days (`theporndb/automatic.ts`); a Hint
-  provider's Release counts only while it is on when it is Matched. A Porn Tube entry's id
+  StashDB alone, as before; #14). A Porn Tube entry's id
   (`porndb:<digits>`) is read as `/scenes/<number>` (`sceneByNumber`, measured 2026-12-19: it and
   `/scenes/<uuid>` both answer); that Scene and the day's Scenes of its Performers are tried
   together under rule (f), so a sister Scene the release names wins; when none fits, the name is
   looked up as any other. A ThePornDB Scene Matched is kept (`keepThePornDBScenes`) before its
-  Release is stored, and counts only when kept and not a creator site's: What to import decides
-  first. A paced request puts the release back
-  at the head of the queue. An imported Studio's history is wanted for `"automatic"` from #8's walk
-  (`wantHistory`, `theporndb/history.ts`), and the hourly sync (#11) brings its new Scenes; the
-  Status page's Catalogue panel lists the Studios imported (`theporndb/automatic/imported`).
+  Release is stored: What to import decides first. A paced request puts the release back
+  at the head of the queue.
 - **Both keys.**
   - StashDB Scenes are imported as today.
   - A ThePornDB Scene is kept only when no StashDB Scene Matches it (Studio, date, Performers).
@@ -310,9 +314,7 @@ Scene. A key removed leaves its Scenes in place, no longer synced.
   carries its site address (`url`). A ThePornDB Studio with no address pairs on the name or alias
   alone (the Owner's decision, 2026-12-19), with every StashDB Studio of that name (a Scene any of
   them holds is left out), but only to leave Scenes out: a Favourite StashDB Studio's twin to walk
-  needs the name and the address (`sameStudioAcrossSources(…, true)`). With both keys it is never
-  imported automatically, paired or not: nothing confirms StashDB does not hold it
-  (`StashDbHolds.notAutomatic`). A StashDB
+  needs the name and the address (`sameStudioAcrossSources(…, true)`). A StashDB
   Scene Matches (`stashDbSceneMatches`) when it is the paired Studio's, on the same release date,
   with a Performer in common by name, alias or credited name; with no Performers on either, the
   same title. The paired Studio's Scenes are read with the StashDB client's `studioScenesFrom`
@@ -322,8 +324,7 @@ Scene. A key removed leaves its Scenes in place, no longer synced.
   minutes when StashDB was unreachable (no answer, a 5xx, a 429), and fail with the reason when
   the failure lasts (the key rejected, naming where to check it; a page too large; an answer it
   cannot read); the feed puts the release back for 5 minutes when StashDB was unreachable. The feed asks StashDB first, then
-  ThePornDB for a release StashDB has no Scene for (`notOnStashDB` on the queued release), and a
-  ThePornDB Scene whose Studio pairs with StashDB's counts toward no automatic Studio.
+  ThePornDB for a release StashDB has no Scene for (`notOnStashDB` on the queued release).
   Favouriting a StashDB Studio wants a walk keyed by its id whose one step finds its twin on
   ThePornDB (`thePornDBStudioOf`, `/sites?q=`) and wants that walk for `stashdb:<id>`; a
   ThePornDB Studio's Favourite walks it, keeping its gaps. #10's widening (Studios to always
@@ -459,7 +460,7 @@ Scene. A key removed leaves its Scenes in place, no longer synced.
   saved one was rejected at its source's last answer (`SetupRecord.thePornDB` beside `key`; every
   ThePornDB request notes it, through `thePornDBFor`). With a StashDB key the steps mean what they
   did; with a ThePornDB token alone, steps 2 and 3 are done at the first Studio imported
-  (`studioImported`, written by `wantHistory` for a Studio: a Favourite, automatic or always imported), and the
+  (`studioImported`, written by `wantHistory` for a Studio: a Favourite or always imported), and the
   checklist's next step skips them while a later step is open; the wizard's build action and test
   pass at once, saying how Studios come in. Needs attention, health and Test name the rejected
   source (`theporndb-key-rejected`). The Working line's last sync is ThePornDB's when StashDB has none.
@@ -516,7 +517,7 @@ Scene. A key removed leaves its Scenes in place, no longer synced.
   but needs `kinds.browse`, which Ether refuses outside a Viewer's request, and the asks are
   fetched in Background work; `kinds.items` reads by id only. So the cheap, safe rule: a Studio
   paired with StashDB's, or never paired, brings nothing. Walks, the window, the feed's
-  ThePornDB look-ups, automatic counting and the sync's wanted reads wait; Needs attention gives
+  ThePornDB look-ups and the sync's wanted reads wait; Needs attention gives
   `stashdb-key-removed`. Local files' pHash hits take the same rule. A task seeing the key gone
   notes it (`theporndb/merge/key-gone`); the Merge task starts its run afresh once the key is back.
 - **Merges and What to import** (the final review): a StashDB twin `keepScene` leaves out is never
@@ -529,8 +530,8 @@ Scene. A key removed leaves its Scenes in place, no longer synced.
   the token (no walk is wanted without one) is walked once it is saved.
 - **On-demand failures** (the final review): a `bad_response` (a 4xx but 429, a body not read)
   fails that ask alone (`failed`, logged); pace, cooldown and StashDB not answering put it off.
-- **Status page.** The Catalogue panel shows each source: Studios imported (automatic, Favourite,
-  always), Scenes, last sync, and the cooldown when one is running.
+- **Status page.** The Catalogue panel shows each source: Studios imported (Favourite,
+  always; automatic until 2026-12-19), Scenes, last sync, and the cooldown when one is running.
   As built (the final review): `theporndb/catalogue-counts.ts`. The sync counts at the end of each
   run into `theporndb/catalogue` (the Favourite and always walks; the held Scenes by `kinds.items`
   from `tpdb-`, Merged ones aside, 10 pages a run, again a day after a whole count); the page reads
@@ -545,8 +546,8 @@ Scene. A key removed leaves its Scenes in place, no longer synced.
   (answering `/scenes`, `/sites`, `/performers`, `/tags`, `/changes`, hash lookups, 422 past 25 a
   page, empty past 10,000, 429 after a burst), as the StashDB fake does now.
 - The source seam tested once against both adapters with the same cases.
-- A ThePornDB-only install end to end: key saved, feed Releases Matched, a Studio imported
-  automatically, a Favourite's history imported, a search kept, StashFlow's `FindScenes` and a Play.
+- A ThePornDB-only install end to end: key saved, feed Releases Matched and their Scenes kept
+  (never their Studio's history), a Favourite's history imported, a search kept, StashFlow's `FindScenes` and a Play.
 - Both keys: no Scene twice; a ThePornDB Scene StashDB holds is never added; adding StashDB later
   Merges and moves a Favourite, Watch history and a Local file link.
 - Pairing: Performers with the same name and no second fact stay apart; with a shared birthday they
@@ -570,5 +571,4 @@ Scene. A key removed leaves its Scenes in place, no longer synced.
   under the measured burst.
 - Prod's database is large already (32 GB of StashDB field rows); the size of the ThePornDB
   Catalogue on a both-keys install is watched on live before prod.
-- The thresholds (requests a minute, matched Releases for an automatic Studio) are starting values,
-  tuned on live.
+- The request pace is a starting value, tuned on live.

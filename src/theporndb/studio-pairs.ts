@@ -5,9 +5,7 @@
 //   its aliases, case and punctuation aside) and the site address (its host, `www.` aside) agree.
 //   A ThePornDB Studio with no address pairs on the name alone (the Owner's decision, 2026-12-19),
 //   with every StashDB Studio of that name, but only to leave Scenes out: a walk is never started
-//   on the name alone (`thePornDBStudioOf` needs the address too). Such a Studio is never
-//   imported automatically: nothing confirms StashDB does not hold it
-//   (`StashDbHolds.notAutomatic`).
+//   on the name alone (`thePornDBStudioOf` needs the address too).
 // - **Asked of StashDB once a week a Studio, in one request** (`studiosLike`). StashDB's Studio
 //   search is a substring of the name alone (`name:`), or of the name, aliases and parent's name
 //   (`names:`), with punctuation and spaces counting, so the name is sent as a `LIKE` pattern its

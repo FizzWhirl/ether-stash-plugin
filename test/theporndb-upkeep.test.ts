@@ -138,7 +138,7 @@ describe("the Status page's ThePornDB figures", () => {
     mock.timers.setTime(Date.now() + 2 * HOUR);
     await runBackgroundWork(w);
     const value = async (key: string) => (await statusPage(w.h)).data.catalogue.find((r) => r.key === key)?.value;
-    assert.equal(await value("theporndb-studios"), "0 automatic, 1 Favourite, 1 always");
+    assert.equal(await value("theporndb-studios"), "1 Favourite, 1 always");
     assert.match(String(await value("theporndb-scenes")), /^3 \(counted /);
     assert.equal(await value("theporndb-cooldown"), undefined);
     await w.h.kv.put(PACE_KEY, JSON.stringify({ v: 1, next: 0, until: Date.now() + 5 * 60_000, cooldownMs: 300_000 }));

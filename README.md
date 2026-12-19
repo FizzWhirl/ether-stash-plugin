@@ -24,8 +24,9 @@ the sources you have set up in Ether, checks it really is that Scene, and Ether 
 
 1. **The Catalogue.** The add-on imports Scenes into Ether from its Catalogue sources and keeps them
    up to date every hour. From StashDB (invite-only) all of it, or narrowed by gender, year, Tag,
-   Studio, length or age. From ThePornDB (open to anyone) the Studios your sources find Releases
-   of, your Favourites, and what you look up, narrowed the same way. With both, StashDB is the
+   Studio, length or age. From ThePornDB (open to anyone) the newest days' Scenes, the Scenes your
+   sources find Releases of, your Favourites and the Studios you choose, and what you look up,
+   narrowed the same way. With both, StashDB is the
    record and ThePornDB adds only what it lacks.
 2. **The apps.** StashFlow (Android, iOS, desktop) or Kodi signs in to Ether with a token of its
    own and talks to it as it would to Stash.
@@ -99,7 +100,8 @@ back: open the add-on on Ether's **Plugins** page and press **Open** beside **Co
 2. **Choose what to import** (optional): all of StashDB, or a narrower part of it; with ThePornDB
    alone, which Scenes of the Studios it imports are kept.
 3. **Build the Catalogue:** with StashDB, this runs for several hours in the background; with
-   ThePornDB alone, Studios come in as your sources find their Releases or Viewers favourite them.
+   ThePornDB alone, it imports the last days of new Scenes, and a Studio's whole history comes in
+   when a Viewer favourites it or you choose to always import it.
 4. **Set up sources** in Ether: an indexer, and a debrid service or Usenet provider.
 5. **Add your own files** (optional): pick the folders that hold them.
 6. **Connect an app:** turn **Stash** on in Ether's **Apps**, create a sign-in, and add the server

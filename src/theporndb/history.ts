@@ -2,8 +2,8 @@
 // every Scene ThePornDB lists for them, newest first, a request a step at ThePornDB's pace, each page
 // kept as it comes (`keepThePornDBScenes`). New days come later through `/changes` (#11).
 //
-// - **Who wants a walk:** each walk keeps the reasons it is wanted for (`"favourite"`, and an
-//   automatic Studio's, #9). `wantHistory` adds one, `unwantHistory` takes one away, and a walk no
+// - **Who wants a walk:** each walk keeps the reasons it is wanted for (`"favourite"`, `"always"`,
+//   a StashDB Studio's twin). `wantHistory` adds one, `unwantHistory` takes one away, and a walk no
 //   reason wants is forgotten at once: its next step finds nothing and asks ThePornDB nothing. The
 //   Scenes it kept stay. A finished walk is kept as finished while any reason wants it, so wanting
 //   it again does not walk it again. The first Studio wanted is set-up's first Studio imported
@@ -26,6 +26,10 @@
 // - **With a StashDB key too,** a page keeps only the Scenes StashDB holds no Match for
 //   (`gap-fill.ts`, through the keep): ThePornDB fills only what StashDB lacks. With StashDB's key
 //   removed from such an install, no walk steps until it is back (`key-removed.ts`).
+// - **No automatic Studios** (the Owner's decision, 2026-12-19): an earlier build of the feature
+//   wanted walks for `"automatic"`. That reason reads as absent (`RETIRED_REASONS`), so those walks
+//   stop and what they kept stays; the sync's upkeep deletes it, and that build's counts
+//   (`forgetAutomaticStudios`).
 // - **Only with a ThePornDB token** is a walk wanted: an install of StashDB alone writes none of
 //   these keys; the sync's upkeep wants a Favourite's walk once a token is saved (`favourites.ts`).
 
@@ -47,6 +51,11 @@ import { listsKept, type ThePornDBList } from "./jav-movies.ts";
 import { thePornDBListsFor, TPDB_QUERY } from "./source.ts";
 
 export const HISTORY_PREFIX = "theporndb/history/";
+
+/** Reasons no build wants a walk for any more: an earlier build's automatic Studios. */
+const RETIRED_REASONS = ["automatic"];
+/** That build's keys: the Releases Matched by Studio, and the Studios imported. */
+const RETIRED_KEYS = ["theporndb/automatic/counts", "theporndb/automatic/imported"];
 
 /**
  * A ThePornDB Studio (its child Studios with it) or a shared Performer, by its `tpdb-` id;
@@ -104,7 +113,8 @@ async function readWalk(host: Host, key: string): Promise<Walk | null> {
   try {
     const raw = await host.kv.get(key);
     const parsed = raw ? (JSON.parse(raw) as Walk) : null;
-    return parsed?.v === 1 && parsed.of && Array.isArray(parsed.for) ? parsed : null;
+    if (!(parsed?.v === 1 && parsed.of && Array.isArray(parsed.for))) return null;
+    return { ...parsed, for: parsed.for.filter((r) => !RETIRED_REASONS.includes(r)) };
   } catch {
     return null;
   }
@@ -148,6 +158,24 @@ export async function unwantHistory(host: Host, of: HistoryOf, reason: string): 
     await host.kv.delete(key);
     if (known.twin) await unwantHistory(host, { kind: "studio", id: known.twin }, twinReason(known.of.id));
   } else await host.kv.put(key, JSON.stringify({ ...known, for: rest }));
+}
+
+/**
+ * An earlier build's automatic Studios forgotten (the sync's upkeep): each walk wanted for no
+ * other reason deleted, the others written without it, and that build's keys deleted. Its Scenes
+ * stay. One storage read while nothing is left of it.
+ */
+export async function forgetAutomaticStudios(host: Host): Promise<void> {
+  const left = (await Promise.all(RETIRED_KEYS.map((k) => host.kv.get(k)))).some((v) => v !== null);
+  if (!left) return;
+  for (const key of await host.kv.list(HISTORY_PREFIX)) {
+    const raw = await host.kv.get(key);
+    const walk = await readWalk(host, key);
+    if (!raw || !walk || !RETIRED_REASONS.some((r) => raw.includes(`"${r}"`))) continue;
+    if (walk.for.length === 0) await host.kv.delete(key);
+    else await host.kv.put(key, JSON.stringify(walk));
+  }
+  for (const key of RETIRED_KEYS) await host.kv.delete(key);
 }
 
 /**
