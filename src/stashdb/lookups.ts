@@ -12,7 +12,8 @@
 //   (`boundedBy`).
 // - **Its keep:** the Catalogue's write of a StashDB Scene (`keepStashDbScenes`): What to import's
 //   filters apply, the Scope's date does not (a Scene before the year or the Recent days is what a
-//   lookup is for).
+//   lookup is for). Each Scene kept is noted looked up that day (`noteLookedUp`), restarting its
+//   Rolling window, as ThePornDB's keep does.
 //
 // Background work ("What Viewers look up on StashDB", level 1, as ThePornDB's) fetches what a
 // Viewer's request could not: a search's first page, a Studio's or Performer's newest
@@ -24,11 +25,12 @@ import { keepStashDbScenes, withoutScopeDate } from "../catalogue/keep-stashdb.t
 import { scopeIn } from "../catalogue/scope.ts";
 import { sourceOfId } from "../catalogue/scene-id.ts";
 import type { Host } from "../host.ts";
+import { noteLookedUp } from "../scope/seen.ts";
 import { boundedBy, openAsks, writeAsk, type Ask, type AskRecord, type LookupAdapter } from "../lookups/lookups.ts";
 import { n } from "../numbers.ts";
 import { FIRST } from "../work/chooser.ts";
 import { stopped, type Task, type TaskStep } from "../work/task.ts";
-import { StashDBError, type SceneFilter, type ScenePage, type StashDB } from "./client.ts";
+import { StashDBError, type SceneFilter, type ScenePage, type StashDB, type StashScene } from "./client.ts";
 import { readApiKey, stashdbFor } from "./key.ts";
 
 /** Scenes a page of StashDB's lists. */
@@ -52,6 +54,13 @@ async function lookingUp(host: Host): Promise<string | null> {
 
 /** What to import's filters as a lookup keeps by them: the Scope's date left out. */
 const lookupFilters = async (host: Host): Promise<CatalogueFilters> => withoutScopeDate(await readFilters(host));
+
+/** Keeps a page of StashDB Scenes a lookup fetched, each kept noted looked up today (`scope/seen.ts`); answers the ids kept. */
+async function keepLookedUp(host: Host, scenes: StashScene[], filters: CatalogueFilters, now: number): Promise<string[]> {
+  const kept = await keepStashDbScenes(host, scenes, filters, now);
+  await noteLookedUp(host, kept, now);
+  return kept;
+}
 
 /** One page of an ask's list from StashDB. */
 function pageOf(db: StashDB, ask: Ask, page: number): Promise<ScenePage> {
@@ -81,7 +90,7 @@ export const stashDbLookups: LookupAdapter = {
         return {
           async page(page: number) {
             const got = await pageOf(db, ask, page);
-            const kept = await keepStashDbScenes(host, got.scenes, await (filters ??= lookupFilters(host)), now);
+            const kept = await keepLookedUp(host, got.scenes, await (filters ??= lookupFilters(host)), now);
             return { count: got.count, scenes: got.scenes.length, written: kept.length, shown: kept.length, whole: true };
           },
           finish: async () => undefined,
@@ -112,7 +121,7 @@ export async function stashDbLookupStep(host: Host, now: number): Promise<TaskSt
   if (fetched < pagesWanted(record)) {
     try {
       const got = await pageOf(stashdbFor(host, key), record.ask, fetched + 1);
-      const kept = await keepStashDbScenes(host, got.scenes, await lookupFilters(host), now);
+      const kept = await keepLookedUp(host, got.scenes, await lookupFilters(host), now);
       Object.assign(record, { fetched: fetched + 1, covered: (record.covered ?? 0) + kept.length, kept: (record.kept ?? 0) + kept.length, total: got.count });
       delete record.heldOnly;
     } catch (caught) {

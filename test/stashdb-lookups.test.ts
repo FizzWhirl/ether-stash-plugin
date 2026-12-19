@@ -15,7 +15,9 @@ import { API_KEY_SECRET } from "../src/stashdb/key.ts";
 import { etherBrowse } from "../src/testing/ether-browse.ts";
 import { FakeStashDB, iso, stashdbFetch } from "../src/testing/fake-stashdb.ts";
 import { httpOf, MemoryHost } from "../src/testing/memory-host.ts";
-import { runBackgroundWork, stashGraphQL, withClock } from "../src/testing/theporndb-install.ts";
+import { handle } from "../src/plugin.ts";
+import { dayOf, lookedUpOn } from "../src/scope/seen.ts";
+import { runBackgroundWork, STASH_GRAPHQL, stashGraphQL, withClock } from "../src/testing/theporndb-install.ts";
 
 const T0 = Date.parse("2026-12-18T10:00:00Z");
 const DAY = 86_400_000;
@@ -113,6 +115,23 @@ describe("StashDB's lookups on Recent days only", () => {
   it("keeps what What to import leaves in, the Scope's date aside", withClock(T0, async () => {
     const t = await install({ stashdbScope: "recent", minMinutes: 40 });
     assert.equal((await findScenes(t.w, { q: "Lighthouse Keepers" })).count, 0, "a Scene shorter than What to import's length is not kept");
+  }));
+});
+
+describe("StashDB's lookup records", () => {
+  it("notes each Scene a lookup keeps as looked up that day, in the request and by Background work", withClock(T0, async () => {
+    const t = await install({ stashdbScope: "recent" });
+    const found = await findScenes(t.w, { q: "Lighthouse Keepers" });
+    assert.equal(await lookedUpOn(t.w.h, found.scenes[0]!.id), dayOf(T0), "kept within the request");
+
+    // A Studio's page out of time: Background work keeps its Scenes, and notes them.
+    const late = new Date(Math.floor((Date.now() - 12_000 + 30_000) / 1000) * 1000).toISOString().replace(/\.\d{3}Z$/, "Z");
+    const body = JSON.stringify({ operationName: "FindScenes", query: SCENES, variables: { filter: { page: 1, per_page: 30, sort: "date", direction: "DESC" }, scene_filter: { studios: { value: [HARBOUR], modifier: "INCLUDES" } } } });
+    await handle({ method: "POST", path: STASH_GRAPHQL, headers: { "X-Ether-Viewer": "12", "X-Ether-Deadline": late }, body }, t.w.h);
+    assert.ok(!t.held().includes(uuid(100)), "not kept within the request");
+    await runBackgroundWork(t.w);
+    assert.ok(t.held().includes(uuid(100)), "kept by Background work");
+    assert.equal(await lookedUpOn(t.w.h, uuid(100)), dayOf(Date.now()));
   }));
 });
 
