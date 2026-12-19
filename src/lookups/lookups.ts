@@ -217,7 +217,11 @@ export async function openAsks(host: Host, adapter: LookupAdapter, now: number):
 export interface FoundScenesAsked {
   /** Scenes were kept into the list: a page that ended it before may not end it now. */
   grew: boolean;
-  /** The list is one Studio's or Performer's Scenes alone, of a source looked up: its count of them, when known. */
+  /**
+   * The list is one Studio's or Performer's Scenes alone, of a source looked up: its count of them,
+   * when known, plus the Scenes another source's ask beside it kept (`besideList`: ThePornDB's
+   * extras beside a StashDB Studio's or Performer's list).
+   */
   total: number | null;
 }
 
@@ -280,11 +284,13 @@ export async function lookUpFoundScenes(
       if (sole && ask.kind !== "search" && answered?.total !== undefined) out.total = answered.total;
       if (!answered && (page === 1 || ask.kind !== "search")) await leaveForBackground(host, adapter, ask, now);
     }
-    // Another source's Studio or Performer alone: this source's ask beside it, never its total.
+    // Another source's Studio or Performer alone: this source's ask beside it, never its total;
+    // the Scenes it kept add to the other's count (spec "Counts": "plus the ThePornDB extras kept").
     const beside = sole && asks.length === 0 && adapter.besideList ? await adapter.besideList(host, sole, answerBy, now).catch(() => null) : null;
     if (beside) {
       const answered = await answerInRequest(host, adapter, beside, { page, perPage }, answerBy, now);
       if (answered?.grew) out.grew = true;
+      if (answered && out.total !== null) out.total += answered.kept;
       if (!answered) await leaveForBackground(host, adapter, beside, now);
     }
   }
@@ -372,7 +378,7 @@ async function waitForFetch(host: Host, adapter: LookupAdapter, key: string, bas
  * newest first by release date: its pages, each kept as it comes, until the Scenes shown from them
  * (`covered`: kept, or StashDB's in their place) reach the page asked's end, the list ends, or the
  * time does; so a page the keep left Scenes out of is followed by the next. Answers what it did
- * (`total`: the source's count of the list); null when it is no ask, the source cannot be asked, or
+ * (`kept`: the Scenes written for the ask so far; `total`: the source's count of the list); null when it is no ask, the source cannot be asked, or
  * the time is spent, and the caller leaves the ask for Background work. Never throws.
  *
  * **One request fetches a list at a time.** It claims the ask (`fetching`, read back) before
@@ -396,7 +402,7 @@ export async function answerInRequest(
   asked: PageAsked,
   answerBy: number,
   now: number,
-): Promise<{ grew: boolean; total?: number } | null> {
+): Promise<{ grew: boolean; kept: number; total?: number } | null> {
   try {
     const ask = normalised(adapter, given);
     const source = ask ? await adapter.connect(host) : null;
@@ -409,7 +415,7 @@ export async function answerInRequest(
     const first = list && asked.page === 1;
     const target = asked.page * asked.perPage;
     const keptBefore = base.kept ?? 0;
-    const answered = (record: AskRecord) => ({ grew: (record.kept ?? 0) > keptBefore, ...(record.total === undefined || record.heldOnly ? {} : { total: record.total }) });
+    const answered = (record: AskRecord) => ({ grew: (record.kept ?? 0) > keptBefore, kept: record.kept ?? 0, ...(record.total === undefined || record.heldOnly ? {} : { total: record.total }) });
     if (list && asked.page > 1 && base.heldOnly && !fetchingByOther(base, me)) return answered(base);
     // Another request is fetching this list: its pages are waited for, taking no turn.
     if (fetchingByOther(base, me)) base = await waitForFetch(host, adapter, key, base, target, answerBy);

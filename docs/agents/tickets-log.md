@@ -799,3 +799,18 @@ Performer, Studio or Tag take StashDB ids only. No kind item field or manifest p
   `viewer.watch.progress`. `KindsService.favorites` typed (`KindFavorite`). Keys `scope/seen`,
   `scope/played`, `scope/ether`, `scope/due`, `scope/state` in `storage.ts`; the budget test
   checks `scope/`. No kind item field or settings key. Matching unchanged. No CHANGELOG line.
+## #63 Both keys, StashDB not whole: StashDB first, ThePornDB in the time left (2026-12-19, spec docs/stashdb-scopes)
+
+- **Built:** the tests of the both-keys order on a Scope that is not whole (a search's overlaps shown
+  once as StashDB's, StashDB asked first; StashDB slow leaves ThePornDB's search to Background work
+  within the answer's time; a StashDB Studio's page with a twin ThePornDB clearly has more of shows
+  the extras in date order among StashDB's), all in `test/both-keys-not-whole.test.ts`; the order
+  itself was #61's. New: the count of a looked-up StashDB Studio's or Performer's list alone is
+  StashDB's total plus the twin ask's `kept` (`lookUpFoundScenes`; `answerInRequest` now answers
+  `kept`).
+- **Seams to reuse:** #64's Tag page: `FoundScenesAsked.total` takes a beside ask's `kept` when the
+  first source's total is known; a Tag's beside asks can add theirs the same way.
+- **Decisions:** `kept` is the ask's since it was last renewed (a day after done), so the count may
+  dip after a day until the pages are fetched again; FindScenes' `Math.max` with the held count
+  bounds it below. No count added on the whole of StashDB (no StashDB total there).
+- No kind item field, settings key or manifest permission added. Matching and Merging unchanged.
