@@ -289,8 +289,10 @@ And what is looked up is kept for good, so a Catalogue that starts small grows w
   answers each `HeldScene` (`heldSceneOf(item)`: its id, `hints.stash` Studio and Performers, the
   `localFile` field) with at most the two Local index keys (`LocalFileStore.holdsAnyFor`), each
   read once; `isTouched` is one Scene's. A resume point counts as a play (Ether's `progress` event
-  does too). A Favourite parent Studio counts for its own Scenes only: the hints name no parent's id,
-  so its sub-Studios' Scenes are kept by the history walk's own rule (#65, #67). Lookup records:
+  does too). A StashDB Favourite's history walk wanted counts too, by the walk's own rule
+  (`stashDbHistoryWalks`, `ofWalkedHistory`, #65). A Favourite parent Studio counts for its own
+  Scenes only: the hints name no parent Studio's id, so its sub-Studios' Scenes are not seen as
+  Touched through it (#67 decides whether the hints should carry it). Lookup records:
   `src/scope/seen.ts` `noteLookedUp` / `lookedUpOn`, written by FindScene, the stream and screenshot
   routes (not the next Scene's warm-up) and ThePornDB's lookup keep (`keepFetched`: the Scenes it
   wrote; StashDB's adapter, #61, calls `noteLookedUp` from its keep); a Scene noted today is not

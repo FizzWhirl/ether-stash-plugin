@@ -6,7 +6,8 @@
 // - a play in Ether's own apps, from Ether's watch events (`scope/played/<hex>`, `ether-touches.ts`);
 // - starred, in a playlist, or played or rated in Ether, as the Viewer's daily sweep found it
 //   (`scope/ether/<viewer>`, `ether-touches.ts`);
-// - its Studio or one of its Performers a Viewer's Favourite (`favourites/<viewer>`);
+// - its Studio or one of its Performers a Viewer's Favourite (`favourites/<viewer>`), or a StashDB
+//   Favourite's history walk wanted (`stashdb/history.ts`, `ofWalkedHistory`);
 // - a Local file, or a Missing one still waiting (the item's `localFile` field, `local/scenes/`);
 // - a Pack file a Favourite's Match gave it (`pack-fav/files/<pack>`, `playback/pack-match-record.ts`).
 //
@@ -26,6 +27,8 @@ import { LocalFileStore } from "../local/store.ts";
 import type { PackFileMatch } from "../playback/pack-match-record.ts";
 import type { StashHints } from "../catalogue/item.ts";
 import { allFavourites, type Watched } from "../stash/viewer-state.ts";
+import type { StashScene } from "../stashdb/client.ts";
+import { ofWalkedHistory, stashDbHistoryWalks } from "../stashdb/history.ts";
 import { readJSON } from "../storage.ts";
 import { etherTouchedScenes } from "./ether-touches.ts";
 
@@ -74,6 +77,10 @@ async function packScenes(kv: KvService): Promise<Set<string>> {
   return out;
 }
 
+/** A held Scene as `ofWalkedHistory` reads a StashDB Scene: its ids alone (the hints name no parent Studio). */
+const walkedShape = (scene: HeldScene) =>
+  ({ studio: scene.studio === null ? null : { id: scene.studio, parent: null }, performers: scene.performers.map((id) => ({ performer: { id } })) }) as unknown as Pick<StashScene, "studio" | "performers">;
+
 /** The kv with each key read once: many Scenes share a Local index key. */
 function readOnce(kv: KvService): KvService {
   const got = new Map<string, Promise<string | null>>();
@@ -81,9 +88,9 @@ function readOnce(kv: KvService): KvService {
 }
 
 /** The check of whether a held Scene is Touched, as storage is now. */
-export async function touchedCheck(host: Pick<Host, "kv">): Promise<(scene: HeldScene) => Promise<boolean>> {
+export async function touchedCheck(host: Host): Promise<(scene: HeldScene) => Promise<boolean>> {
   const kv = host.kv;
-  const [watched, favourites, ether, packs] = await Promise.all([watchedScenes(kv), allFavourites(kv), etherTouchedScenes(kv), packScenes(kv)]);
+  const [watched, favourites, walks, ether, packs] = await Promise.all([watchedScenes(kv), allFavourites(kv), stashDbHistoryWalks(host), etherTouchedScenes(kv), packScenes(kv)]);
   const local = new LocalFileStore(readOnce(kv));
   return async (scene) =>
     watched.has(scene.id) ||
@@ -91,11 +98,13 @@ export async function touchedCheck(host: Pick<Host, "kv">): Promise<(scene: Held
     packs.has(scene.id) ||
     (scene.studio !== null && favourites.studio.has(scene.studio)) ||
     scene.performers.some((p) => favourites.performer.has(p)) ||
+    // A Favourite's StashDB history walked (#65): the walk's own rule, as its keep read the Scene.
+    ofWalkedHistory(walkedShape(scene), walks) ||
     scene.localFile ||
     (await local.holdsAnyFor(scene.id));
 }
 
 /** Whether one held Scene is Touched. */
-export async function isTouched(host: Pick<Host, "kv">, scene: HeldScene): Promise<boolean> {
+export async function isTouched(host: Host, scene: HeldScene): Promise<boolean> {
   return (await touchedCheck(host))(scene);
 }
