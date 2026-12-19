@@ -289,6 +289,12 @@ you choose:
 - **Recent days only**: the Scenes StashDB dates within **Days of recent Scenes** (30 unless you
   change it), built in minutes, the newest first; each hourly sync adds the new days' Scenes.
 
+An install that built on 1.0 keeps what it imported and is not asked: StashDB's Scope stays empty
+and reads as From a year on when **Released from (year)** is set, else the whole of StashDB. Nothing
+is walked again. On From a year on, the upgrade adds what the next paragraphs describe (lookups,
+Favourites' histories, the Rolling window) and removes nothing that was held: the year's Scenes are
+the Scope, and 1.0 held a Scene from before the year only for its Local file, which keeps it.
+
 On either of the last two, a StashDB Studio or Performer a Viewer favourites brings their whole
 StashDB history, whatever its dates, over the following minutes (Background work's "Whole
 histories from StashDB"); the other choices below still apply to it. Once no Viewer favours them,
