@@ -138,7 +138,9 @@ And what is looked up is kept for good, so a Catalogue that starts small grows w
   today out unless the Owner lists those, as the walk does. Background work fetches a search's first
   page and a Studio's or Performer's newest 3 pages, a page a step, recording them as the request's
   pages (`fetched`, `covered`, `total`), then marks the ask done so it is asked again a day later.
-  A list's `lastPage` is 1,000 (StashDB states no cap). Not yet: the lookup record (`scope/seen`,
+  A list's `lastPage` is 1,000 (StashDB states no cap). ThePornDB's step does the same for a list a
+  request fetched from (its newest 10 pages of 25, newest first), instead of walking it again. #65's
+  history walk writes through the same `keepStashDbScenes`. Not yet: the lookup record (`scope/seen`,
   #66), a Tag's page (#64), the count's "plus the ThePornDB extras kept" and the both-keys order's
   tests (#63), StashDB's ask on a Studio or Performer opened (FindStudio, FindPerformer).
 - **When it runs:** StashDB's adapter on every Scope but the whole (from a year on included), with a

@@ -21850,12 +21850,42 @@ Answer with the JSON object only.` }
     }
     return pages.length > 0 ? { scenes: scenes2, pages, lists: todo } : { scenes: scenes2, pages: void 0, lists: later };
   }
+  var ON_DEMAND_PAGES = Math.ceil(ON_DEMAND_SCENES / PER_PAGE);
+  var STEP_KEEP_MS = 3e4;
+  var pagesWanted = (record) => Math.min(ON_DEMAND_PAGES, record.total === void 0 ? ON_DEMAND_PAGES : Math.ceil(record.total / PER_PAGE));
+  async function fetchOnFromRequest(host, tpdb, head, open, now) {
+    const record = { ...head.record };
+    const fetched = record.fetched ?? 0;
+    const doing = `Fetching ${what(record.ask)} from ThePornDB`;
+    if (fetched < pagesWanted(record)) {
+      const reader = thePornDBReader(host, tpdb, record.ask, Date.now() + STEP_KEEP_MS, now);
+      let got;
+      try {
+        got = await reader.page(fetched + 1);
+        await reader.finish();
+      } catch (caught) {
+        const later = refused(caught, doing);
+        if (later) return later;
+        if (caught instanceof ThePornDBError && caught.failure === "bad_response") return failAsk(host, head, open, caught.message, now);
+        throw caught;
+      }
+      if (!got.whole) return { done: false, progress: `${doing}: StashDB could not say which of these Scenes it holds; trying again later.`, continueInMs: STASHDB_RETRY_MS };
+      Object.assign(record, { fetched: fetched + 1, covered: (record.covered ?? fetched * PER_PAGE) + got.shown, kept: (record.kept ?? 0) + got.written, total: got.count });
+      delete record.heldOnly;
+    }
+    if ((record.fetched ?? 0) >= pagesWanted(record)) record.doneAt = now;
+    await writeAsk(host, head.key, record);
+    const left = open - (record.doneAt === void 0 ? 0 : 1);
+    const said = `Kept ${count3(record.kept ?? 0, "Scene")} from ThePornDB for ${what(record.ask)}`;
+    return left === 0 ? { done: true, progress: `${said}.` } : { done: false, progress: `${said}; ${count3(left, "ask")} to fetch.`, continueInMs: REQUEST_GAP_MS };
+  }
   async function thePornDBStep(host, now) {
     const key = await readThePornDBKey(host);
     const asks = await openAsks(host, thePornDBLookups, now);
     const head = asks[0];
     if (!key || !head) return { done: true, progress: "Nothing asked of ThePornDB." };
     const tpdb = thePornDBFor(host, key);
+    if (head.record.ask.kind !== "search" && head.record.fetched !== void 0) return fetchOnFromRequest(host, tpdb, head, asks.length, now);
     let fetched;
     try {
       fetched = await fetchOnce((list) => thePornDBSourceFor(host, tpdb, { list }), head.record, await listsKept(host));
@@ -21965,7 +21995,7 @@ Answer with the JSON object only.` }
   };
   var count4 = (k, one2) => `${n(k)} ${one2}${k === 1 ? "" : "s"}`;
   var what2 = (ask2) => ask2.kind === "search" ? `the search \u201C${ask2.term}\u201D` : ask2.kind === "studio" ? "a Studio a Viewer opened" : "a Performer a Viewer opened";
-  function pagesWanted(record) {
+  function pagesWanted2(record) {
     const pages = record.ask.kind === "search" ? 1 : BACKGROUND_PAGES;
     return record.total === void 0 ? pages : Math.min(pages, Math.ceil(record.total / STASHDB_LOOKUP_PAGE));
   }
@@ -21976,7 +22006,7 @@ Answer with the JSON object only.` }
     if (!key || !head) return { done: true, progress: "Nothing asked of StashDB." };
     const record = { ...head.record };
     const fetched = record.fetched ?? 0;
-    if (fetched < pagesWanted(record)) {
+    if (fetched < pagesWanted2(record)) {
       try {
         const got = await pageOf3(stashdbFor(host, key), record.ask, fetched + 1);
         const kept2 = await keepStashDbScenes(host, got.scenes, await lookupFilters(host), now);
@@ -21991,7 +22021,7 @@ Answer with the JSON object only.` }
         host.log?.(`stashdb-on-demand: ${doing} failed: ${record.failed}`);
       }
     }
-    if (record.failed || (record.fetched ?? 0) >= pagesWanted(record)) record.doneAt = now;
+    if (record.failed || (record.fetched ?? 0) >= pagesWanted2(record)) record.doneAt = now;
     await writeAsk(host, head.key, record);
     const left = asks.length - (record.doneAt === void 0 ? 0 : 1);
     const said = `Kept ${count4(record.kept ?? 0, "Scene")} from StashDB for ${what2(record.ask)}`;
