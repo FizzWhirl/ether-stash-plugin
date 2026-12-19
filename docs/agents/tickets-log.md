@@ -835,3 +835,21 @@ Performer, Studio or Tag take StashDB ids only. No kind item field or manifest p
   that day, so one that stays trending does not roll off; the trending search still lists at most
   Ether's 256 values a browse, as on the whole. Matching unchanged.
 - No kind item field, settings key or manifest permission added. CHANGELOG line added.
+## #64 A Tag's page looks Scenes up from both sources (2026-12-19, spec docs/stashdb-scopes)
+
+- **Built:** a FindScenes of one Tag alone asks each source for the Tag's Scenes newest first
+  (`lookUpFoundScenes`: `soleList`/`onlyCriterion` take `tags`; `Ask` kind `tag`, `ListKind`).
+  StashDB: `queryScenes` with `tags`. ThePornDB: a `tpdb-` Tag its own ask (its total the count);
+  a StashDB Tag its ask beside StashDB's (`besideList` → `pairedTag`, `asksTag`), `kept` added to
+  StashDB's total. `tagQuery` (on-demand.ts) finds the ThePornDB Tags by name: `stashDbTagPairs`
+  (tags.ts: a StashDB Tag's name and every plain name/alias the list pairs with it) or the name
+  kept Scenes gave a ThePornDB Tag (`thePornDBNames`); `ThePornDBLists.tagsNamed` gives numbers.
+  Background work: a Tag ask always goes through `fetchOnFromRequest`.
+- **Seams to reuse:** `TPDB_QUERY.tags`; Tag numbers stored by plain name, `tags/<plain>` in
+  `theporndb/n/` (`numbersOf`; `rememberThePornDBNumbers` writes sites and Performers first); the
+  fakes answer `queryScenes` with `tags` (StashDB) and `tags[<n>]`/`tag_and` (ThePornDB).
+- **Decisions:** numbers by plain name, not UUID (one key finds both a StashDB Tag's ThePornDB
+  pairs and a ThePornDB Tag's own); the name sent with `tags[<n>]` is the one asked by; StashDB's
+  `owns` is a UUID only; a ThePornDB Tag no kept Scene named asks nothing. **Left undone:** the
+  measurement from Ether of `/scenes?tags[<n>]=<name>` (the brief forbids calling ThePornDB).
+- No kind item field, settings key or manifest permission added. Matching and Merging unchanged.

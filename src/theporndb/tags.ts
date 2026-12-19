@@ -126,3 +126,24 @@ export async function withStashDbTags(host: Host, scenes: StashScene[], now: num
     return { ...s, tags };
   });
 }
+
+/**
+ * A StashDB Tag as ThePornDB's Tags pair with it (a Tag's page, `on-demand.ts`): its name, and every
+ * plain name or alias StashDB's Tag list gives it, so each ThePornDB Tag shown as it is known by
+ * one. Null without a StashDB key, or when the list has no such Tag. Throws when StashDB cannot be
+ * asked and its Tag list was never read.
+ */
+export async function stashDbTagPairs(host: Host, id: string, now: number): Promise<{ name: string; plains: string[] } | null> {
+  const key = await readApiKey(host);
+  if (!key) return null;
+  const list = await stashDbTagList(host, stashdbFor(host, key), now);
+  const wanted = id.toLowerCase();
+  let name: string | null = null;
+  const plains: string[] = [];
+  for (const [plainName, [tagId, tagName]] of list) {
+    if (tagId.toLowerCase() !== wanted) continue;
+    name = tagName;
+    plains.push(plainName);
+  }
+  return name === null ? null : { name, plains };
+}

@@ -5466,12 +5466,14 @@
       const shared = p.parent ?? p;
       if (shared.id && Number.isSafeInteger(shared._id)) out.push([`performers/${shared.id.toLowerCase()}`, shared._id]);
     }
+    for (const t of s.tags ?? []) if (plain(t.name) && Number.isSafeInteger(t.id)) out.push([`tags/${plain(t.name)}`, t.id]);
     return out;
   }
   async function rememberThePornDBNumbers(host, numbers2) {
     const stored2 = storedNumbers(host);
     const byKey = /* @__PURE__ */ new Map();
-    for (const [k, n2] of numbers2) {
+    const tagsLast = [...numbers2.filter(([k]) => !k.startsWith("tags/")), ...numbers2.filter(([k]) => k.startsWith("tags/"))];
+    for (const [k, n2] of tagsLast) {
       if (stored2.has(k)) continue;
       const key = `${IDS_PREFIX}${fnvBucket(k)}`;
       if (!byKey.has(key) && byKey.size >= NUMBER_KEYS_A_CALL) continue;
@@ -5584,6 +5586,23 @@
         await ids.put(key, n2);
         return n2;
       },
+      async tagsNamed(name, plains, uuid2) {
+        const out = /* @__PURE__ */ new Map();
+        for (const p of plains) {
+          const n2 = await ids.get(`tags/${p}`);
+          if (n2 !== void 0) out.set(n2, name);
+        }
+        if (plains[0] !== void 0 && await ids.get(`tags/${plains[0]}`) !== void 0) return [...out];
+        const found = await tpdb.get("/tags", { q: name });
+        for (const t of Array.isArray(found?.data) ? found.data : []) {
+          const n2 = Number(t.id);
+          const tagName = typeof t.name === "string" ? t.name : "";
+          if (!Number.isSafeInteger(n2) || !plain(tagName) || !(plains.includes(plain(tagName)) || uuid2 !== void 0 && String(t.uuid).toLowerCase() === uuid2)) continue;
+          await ids.put(`tags/${plain(tagName)}`, n2);
+          out.set(n2, tagName);
+        }
+        return [...out];
+      },
       async scenes(query, pageNo, perPage, list = "scenes") {
         const size = Math.min(perPage, PER_PAGE);
         if (pageNo > Math.floor(RESULT_CAP / size)) return EMPTY;
@@ -5683,6 +5702,7 @@
       init_store();
       init_storage();
       init_product_code();
+      init_fold_name();
       init_jav_movies();
       init_client2();
       TPDB_QUERY = {
@@ -5693,6 +5713,14 @@
         oldestCreated: { orderBy: "former_created" },
         /** Newest release date first: a whole history's walk (`history.ts`). */
         newestReleased: { orderBy: "recently_released" },
+        /**
+         * Scenes of any of these Tags (number, name): `tags[<n>]=<name>`, `tag_and` off for several
+         * (OpenAPI v3.25.19: `tags` a deepObject of numbers to names, `tag_and` whether all of them).
+         */
+        tags: (tags) => ({
+          ...Object.fromEntries(tags.map(([n2, name]) => [`tags[${n2}]`, name])),
+          ...tags.length > 1 ? { tag_and: 0 } : {}
+        }),
         /** Released on or before a day (`<=`), or before it (`<`): a walk past the 10,000-result cap. */
         releasedUpTo: (date, operation) => ({ date, date_operation: operation })
       };
@@ -6258,6 +6286,20 @@
       });
       return { ...s, tags };
     });
+  }
+  async function stashDbTagPairs(host, id, now) {
+    const key = await readApiKey(host);
+    if (!key) return null;
+    const list = await stashDbTagList(host, stashdbFor(host, key), now);
+    const wanted2 = id.toLowerCase();
+    let name = null;
+    const plains = [];
+    for (const [plainName, [tagId, tagName]] of list) {
+      if (tagId.toLowerCase() !== wanted2) continue;
+      name = tagName;
+      plains.push(plainName);
+    }
+    return name === null ? null : { name, plains };
   }
   var TAG_LIST_KEY, BUCKETS, bucketKey, bucketOf3, PER_PAGE2, MAX_PAGES, LIST_AGAIN_MS, HELD_MS, heldOf;
   var init_tags = __esm({
@@ -21546,6 +21588,10 @@ Answer with the JSON object only.` }
 
   // src/theporndb/on-demand.ts
   init_scene_id();
+  init_fold_name();
+  init_key();
+  init_names();
+  init_tags();
 
   // src/lookups/lookups.ts
   init_criteria();
@@ -21568,7 +21614,7 @@ Answer with the JSON object only.` }
   }
   var writeAsk = (host, key, record) => host.kv.put(key, JSON.stringify(record));
   function normalised(adapter, ask2) {
-    if (ask2.kind !== "search") return adapter.owns(ask2.id) ? ask2 : null;
+    if (ask2.kind !== "search") return (ask2.kind === "tag" && adapter.asksTag ? adapter.asksTag(ask2.id) : adapter.owns(ask2.id)) ? ask2 : null;
     const term = ask2.term.trim().replace(/\s+/g, " ");
     return term === "" || term.length > MAX_TERM ? null : { kind: "search", term };
   }
@@ -21630,7 +21676,9 @@ Answer with the JSON object only.` }
       const asks = [
         ...q !== "" ? [{ kind: "search", term: q }] : [],
         ...named3("studios").map((id) => ({ kind: "studio", id })),
-        ...named3("performers").map((id) => ({ kind: "performer", id }))
+        ...named3("performers").map((id) => ({ kind: "performer", id })),
+        // A Tag's page is the one Tag alone: a list of several Tags, or a Tag among other filters, asks nothing.
+        ...sole?.kind === "tag" && adapter.owns(sole.id) ? [sole] : []
       ];
       for (const ask2 of asks) {
         const answered = await answerInRequest(host, adapter, ask2, { page, perPage }, answerBy, now);
@@ -21648,10 +21696,11 @@ Answer with the JSON object only.` }
     }
     return out;
   }
+  var LIST_KINDS = { studios: "studio", performers: "performer", tags: "tag" };
   function soleList(criteria) {
-    for (const key of ["studios", "performers"]) {
+    for (const key of ["studios", "performers", "tags"]) {
       const [id] = idsOf2(criteria[key]);
-      if (id) return { kind: key === "studios" ? "studio" : "performer", id };
+      if (id) return { kind: LIST_KINDS[key], id };
     }
     return null;
   }
@@ -21660,7 +21709,7 @@ Answer with the JSON object only.` }
     if (given.length !== 1) return false;
     const [key, value] = given[0];
     const modifier = value.modifier;
-    return (key === "studios" || key === "performers") && idsOf2(value).length === 1 && (modifier === void 0 || modifier === "INCLUDES" || modifier === "INCLUDES_ALL");
+    return key in LIST_KINDS && idsOf2(value).length === 1 && (modifier === void 0 || modifier === "INCLUDES" || modifier === "INCLUDES_ALL");
   }
   var pagesFor = (adapter, scenes2) => Math.ceil(Math.max(0, scenes2) / adapter.perPage);
   function fetchedOf(adapter, record) {
@@ -21808,7 +21857,9 @@ Answer with the JSON object only.` }
     perPage: PER_PAGE,
     lastPage: LAST_PAGE,
     owns: (id) => id.toLowerCase().startsWith(THEPORNDB_PREFIX),
-    keyId: (id) => thePornDBUuidOf(id),
+    // A StashDB Tag's page asks ThePornDB's Tags paired with it, beside StashDB's ask (`besideList`).
+    asksTag: (id) => id.toLowerCase().startsWith(THEPORNDB_PREFIX) || isStashDbId(id),
+    keyId: (id) => isThePornDbId(id) ? thePornDBUuidOf(id) : id.toLowerCase(),
     async connect(host) {
       const token2 = await readThePornDBKey(host);
       if (!token2) return null;
@@ -21818,7 +21869,10 @@ Answer with the JSON object only.` }
         laterLists: async () => (await listsKept(host)).filter((l) => l !== "scenes")
       };
     },
-    besideList: (host, list, answerBy, now) => sourceOfId(list.id) === "stashdb" ? twinWorthFetching(host, list, answerBy, now) : Promise.resolve(null)
+    besideList: (host, list, answerBy, now) => {
+      if (sourceOfId(list.id) !== "stashdb") return Promise.resolve(null);
+      return list.kind === "tag" ? pairedTag(host, list.id) : twinWorthFetching(host, { kind: list.kind, id: list.id }, answerBy, now);
+    }
   };
   var askThePornDB = (host, ask2, now = Date.now()) => leaveForBackground(host, thePornDBLookups, ask2, now);
   async function twinWorthFetching(host, list, answerBy, now) {
@@ -21834,12 +21888,34 @@ Answer with the JSON object only.` }
       return null;
     }
   }
+  async function pairedTag(host, id) {
+    try {
+      return isStashDbId(id) && await readThePornDBKey(host) && await readApiKey(host) ? { kind: "tag", id } : null;
+    } catch {
+      return null;
+    }
+  }
+  async function tagQuery(host, lists, id, now) {
+    let tags;
+    if (isThePornDbId(id)) {
+      const name = (await thePornDBNames(host, "tag", [id])).get(id);
+      if (!name) return null;
+      tags = await lists.tagsNamed(name, [plain(name)], thePornDBUuidOf(id));
+    } else {
+      const pairs = await stashDbTagPairs(host, id, now);
+      if (!pairs) return null;
+      const first = plain(pairs.name);
+      tags = await lists.tagsNamed(pairs.name, [first, ...pairs.plains.filter((p) => p !== first)]);
+    }
+    return tags.length === 0 ? null : { ...TPDB_QUERY.tags(tags), ...TPDB_QUERY.newestReleased };
+  }
   function thePornDBReader(host, tpdb, ask2, answerBy, now) {
     const lists = thePornDBListsFor(host, tpdb);
     const numbers2 = [];
     let query;
     const queryOf2 = async () => {
       if (ask2.kind === "search") return { q: ask2.term };
+      if (ask2.kind === "tag") return tagQuery(host, lists, ask2.id, now);
       const number = await lists.numberOf(ask2.kind === "studio" ? "sites" : "performers", ask2.id);
       return number === null ? null : { ...ask2.kind === "studio" ? TPDB_QUERY.site(number) : TPDB_QUERY.performer(number), ...TPDB_QUERY.newestReleased };
     };
@@ -21890,9 +21966,10 @@ Answer with the JSON object only.` }
     return kept2;
   }
   var count3 = (k, one2) => `${n(k)} ${one2}${k === 1 ? "" : "s"}`;
-  var what = (ask2) => ask2.kind === "search" ? `the search \u201C${ask2.term}\u201D` : ask2.kind === "studio" ? "a Studio a Viewer opened" : "a Performer a Viewer opened";
+  var what = (ask2) => ask2.kind === "search" ? `the search \u201C${ask2.term}\u201D` : `a ${{ studio: "Studio", performer: "Performer", tag: "Tag" }[ask2.kind]} a Viewer opened`;
   function pageOf2(source, ask2, page) {
     if (ask2.kind === "search") return source.search(ask2.term, PER_PAGE).then((scenes2) => ({ count: 0, scenes: scenes2 }));
+    if (ask2.kind === "tag") return Promise.resolve({ count: 0, scenes: [] });
     return ask2.kind === "studio" ? source.studioScenes(ask2.id, page, PER_PAGE) : source.performerScenes(ask2.id, page, PER_PAGE);
   }
   async function fetchOnce(sourceOf, record, kept2) {
@@ -21950,7 +22027,7 @@ Answer with the JSON object only.` }
     const head = asks[0];
     if (!key || !head) return { done: true, progress: "Nothing asked of ThePornDB." };
     const tpdb = thePornDBFor(host, key);
-    if (head.record.ask.kind !== "search" && head.record.fetched !== void 0) return fetchOnFromRequest(host, tpdb, head, asks.length, now);
+    if (head.record.ask.kind === "tag" || head.record.ask.kind !== "search" && head.record.fetched !== void 0) return fetchOnFromRequest(host, tpdb, head, asks.length, now);
     let fetched;
     try {
       fetched = await fetchOnce((list) => thePornDBSourceFor(host, tpdb, { list }), head.record, await listsKept(host));
@@ -22035,7 +22112,7 @@ Answer with the JSON object only.` }
       if (!db.searchScenePage) throw new StashDBError("bad_response", "This StashDB client cannot page a search");
       return db.searchScenePage(ask2.term, page, STASHDB_LOOKUP_PAGE);
     }
-    const filter = ask2.kind === "studio" ? { by: "parentStudio", id: ask2.id } : { by: "performers", ids: [ask2.id] };
+    const filter = ask2.kind === "studio" ? { by: "parentStudio", id: ask2.id } : { by: ask2.kind === "tag" ? "tags" : "performers", ids: [ask2.id] };
     return db.scenesByDate(page, STASHDB_LOOKUP_PAGE, void 0, filter);
   }
   var stashDbLookups = {
@@ -22043,7 +22120,8 @@ Answer with the JSON object only.` }
     perPage: STASHDB_LOOKUP_PAGE,
     // StashDB states no result cap; this bounds a list at 100,000 Scenes.
     lastPage: 1e3,
-    owns: (id) => sourceOfId(id) === "stashdb",
+    // A UUID: a Tag StashDB could not name has its name for an id (`stash/tag-ids.ts`), never asked.
+    owns: (id) => isStashDbId(id),
     keyId: (id) => id.toLowerCase(),
     async connect(host) {
       const key = await lookingUp(host);
@@ -22065,7 +22143,7 @@ Answer with the JSON object only.` }
     }
   };
   var count4 = (k, one2) => `${n(k)} ${one2}${k === 1 ? "" : "s"}`;
-  var what2 = (ask2) => ask2.kind === "search" ? `the search \u201C${ask2.term}\u201D` : ask2.kind === "studio" ? "a Studio a Viewer opened" : "a Performer a Viewer opened";
+  var what2 = (ask2) => ask2.kind === "search" ? `the search \u201C${ask2.term}\u201D` : `a ${{ studio: "Studio", performer: "Performer", tag: "Tag" }[ask2.kind]} a Viewer opened`;
   function pagesWanted2(record) {
     const pages = record.ask.kind === "search" ? 1 : BACKGROUND_PAGES;
     return record.total === void 0 ? pages : Math.min(pages, Math.ceil(record.total / STASHDB_LOOKUP_PAGE));

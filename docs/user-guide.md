@@ -293,14 +293,16 @@ histories from StashDB"); the other choices below still apply to it. Once no Vie
 a walk under way stops and what it brought stays.
 
 On From a year on and Recent days only, nothing outside them is out of reach: a Viewer's search in
-StashFlow, and a StashDB Studio's or Performer's page, ask StashDB within the request and keep what
-it finds (What to import's other choices still apply), so each Scene opens and plays. A Studio's or
-Performer's page counts all of StashDB's Scenes of them, and each next page is fetched as the Viewer
+StashFlow, and a StashDB Studio's, Performer's or Tag's page, ask StashDB within the request and
+keep what it finds (What to import's other choices still apply), so each Scene opens and plays. A
+Studio's, Performer's or Tag's page counts all of StashDB's Scenes of them, and each next page is fetched as the Viewer
 scrolls. When StashDB is slow, the page shows what is held and Background work ("What Viewers look
 up on StashDB") fetches the rest. On the whole of StashDB nothing is looked up. With a ThePornDB
 token too, StashDB is asked first and ThePornDB in the time left, each Scene shown once (StashDB's
 where StashDB has it); a StashDB Studio's or Performer's page counts StashDB's Scenes plus
-ThePornDB's extras kept (below). When StashDB takes the time, ThePornDB's part is left to
+ThePornDB's extras kept (below). A StashDB Tag's page asks ThePornDB by every ThePornDB Tag shown
+as it, and counts its missing Scenes the same way; a Tag only ThePornDB has asks ThePornDB alone.
+When StashDB takes the time, ThePornDB's part is left to
 Background work and shows next time.
 
 The hourly sync keeps what is held up to date on either: StashDB's edits to any Scene held (one
