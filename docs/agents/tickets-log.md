@@ -886,3 +886,21 @@ Performer, Studio or Tag take StashDB ids only. No kind item field or manifest p
   (`stashdb-favourite-histories.test.ts`); `theporndb-rewalk.test.ts`'s 30-day case sets a window of 40.
 - Settings key added: `keepUntouchedDays`. Hint added: `stash.studio.parent` (opaque to Ether). No
   kind item field or manifest permission. Matching unchanged.
+
+## #69 v1 installs keep their Scope (2026-12-20, spec docs/stashdb-scopes)
+
+- **Built:** no code; the proof from v1.0.0's own data. `scripts/v1-fixtures.sh` extracts the v1.0.0
+  tag and runs `scripts/v1-fixtures.mts` there (v1's catalogue job, scan and StashFlow mutations over
+  its fakes, a fixed clock: the same bytes each run) into `test/fixtures/v1-install-from-2024.json`
+  and `v1-install-whole.json` (settings, KV, items, the StashDB world). `test/v1-upgrade.test.ts`
+  loads one into a `MemoryHost` and drives `handle`: from a year, a search looks up a Scene from
+  before the year, two removal passes and a year on remove nothing v1 held (in-year Scenes, a Local
+  file's, a Missing file's, a Local Scene), v1's rating still reads, a v1 Favourite's history is
+  walked; the whole: no StashDB search, no pass.
+- **Seams to reuse:** the fixtures for any later v1-compatibility test (#70's Status page can read
+  them); `scripts/v1-fixtures.mts` to add v1 data (run the script, commit the JSON).
+- **Decisions:** the fixture's Favourites are a Performer and a Tag, not a Studio: with a Studio
+  Favourite, #67's `parentUnknown` Touches every v1 sub-Studio Scene and the test could not tell
+  whether the year keeps them. CHANGELOG line; the Scope's help says what an empty Scope reads as.
+- Settings help changed (`stashdbScope`). No kind item field, settings key or manifest permission.
+  Matching unchanged.
