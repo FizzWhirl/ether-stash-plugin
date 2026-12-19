@@ -22,6 +22,7 @@ import { noteStudioTwin } from "../src/theporndb/stashdb-lists.ts";
 import { localSceneId } from "../src/catalogue/scene-id.ts";
 import { catalogueStep } from "../src/catalogue/job.ts";
 import { removalTask, STATE_KEY } from "../src/scope/removal.ts";
+import { statusPage } from "../src/status/page.ts";
 import type { StashScene } from "../src/stashdb/client.ts";
 import { API_KEY_SECRET } from "../src/stashdb/key.ts";
 import { etherBrowse } from "../src/testing/ether-browse.ts";
@@ -95,6 +96,9 @@ describe("The Rolling window", () => {
       await noteLookedUp(w.h, [ID(2)]);
       await runBackgroundWork(w);
       assert.deepEqual(held(w), [ID(1), ID(2)].sort(), "both within the window");
+      const rows = (await statusPage(w.h)).data.catalogue;
+      assert.equal(rows.find((r) => r.key === "looked-up")?.value, "1", "the Status page: Scene 2 looked up and kept");
+      assert.equal(rows.find((r) => r.key === "scope"), undefined, "no StashDB key, no StashDB Scope");
       days(5);
       await noteLookedUp(w.h, [ID(2)]);
       await twoPasses(w);

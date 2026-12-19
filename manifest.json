@@ -792,7 +792,7 @@
       ],
       "setup": {
         "intro": "Set up the add-on in a few steps: connect StashDB or ThePornDB, choose what to import, then connect StashFlow or Kodi. Have your StashDB API key or ThePornDB API token ready. Steps marked optional can be skipped and finished later from the add-on's Status page.",
-        "closing": "That's everything for now. Ether fills your Catalogue in the background: from StashDB newest Scenes first, over several hours; from ThePornDB alone Studio by Studio, as your sources find their Releases. The add-on's Status page shows its progress and anything that needs attention.",
+        "closing": "That's everything for now. Ether fills your Catalogue in the background, newest Scenes first: from StashDB in minutes on Recent days only, hours for the whole; from ThePornDB its Recent days and Favourites' histories. The add-on's Status page shows its progress and anything that needs attention.",
         "steps": [
           {
             "key": "stashdb",

@@ -228,7 +228,7 @@ export interface SetupProgress {
 
 const HOURS = "A full build takes hours and carries on while this page is closed.";
 const NEW_SCENES =
-  "Press Build the Catalogue: it imports every Scene ThePornDB dates on the last days set in Days of recent Scenes (What to import, 30 unless you change it), the newest first, then each new day as it ends. Studios also come in as your sources find their Releases or Viewers make them Favourites.";
+  "Press Build the Catalogue: it imports every Scene ThePornDB dates on the last days set in Days of recent Scenes (What to import, 30 unless you change it), the newest first, then each new day as it ends. A Studio's whole history also comes in when a Viewer makes it a Favourite.";
 
 /** The six steps as these facts leave them. */
 export function setupProgress(facts: SetupFacts): SetupProgress {
@@ -251,7 +251,7 @@ export function setupProgress(facts: SetupFacts): SetupProgress {
           "import",
           "Choose what to import",
           asked || kept || imported,
-          "Optional. With ThePornDB alone, a Studio's whole history is imported when a Viewer makes it a Favourite. To widen it, add ThePornDB Studios to always import, or Days of recent Scenes, in the What to import tab of settings, which also says which Scenes are kept; creator sites are left out unless you include them there. Then press Build the Catalogue.",
+          "Optional. With ThePornDB alone, a Studio's whole history is imported when a Viewer makes it a Favourite. To widen it, add ThePornDB Studios to always import, or Days of recent Scenes, in the What to import tab of settings, which also says which Scenes are kept; creator sites come in only when looked up unless you change it there. Then press Build the Catalogue.",
         )
       : step(
           2,
