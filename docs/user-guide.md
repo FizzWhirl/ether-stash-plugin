@@ -506,8 +506,10 @@ StashDB. Turn it on again to sync. Delete on the card removes the key and turns 
 
 **What to import** says which Scenes the Catalogue keeps, from either source; the five ThePornDB
 settings are at its foot and do nothing without a ThePornDB token. With StashDB, choose its Scope
-first. Scenes left out are not stored, and those left out by Tag or Studio, or outside the Scope's
-dates, are not even downloaded from StashDB, so the build and every later rewrite are shorter.
+first. Scenes left out are not stored. A walk of every Scene (the build, or a rewrite) asks StashDB
+without those left out by Tag or Studio, or outside the Scope's dates, so they are not even
+downloaded and the walk is shorter; an hourly sync's changed Scenes are downloaded and then left
+out.
 
 Changing What to import later rewrites the StashDB Catalogue: the next sync checks every StashDB
 Scene, removing those now left out and adding those now wanted. A smaller Scope is the exception:
