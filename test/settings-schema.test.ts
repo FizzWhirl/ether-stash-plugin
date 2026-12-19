@@ -129,7 +129,8 @@ describe("the settings an Owner sees", () => {
 
   it("say that StashDB's Scope comes first, then what changing it later does to each source", () => {
     const text = group("What to import").description!;
-    assert.match(text, /With StashDB, choose its Scope first: nothing is built until you do\. Changing these after the first build checks every StashDB Scene again\./);
+    assert.match(text, /With StashDB, choose its Scope first: nothing is built until you do\. Changing these after the first build checks every StashDB Scene again, but for a smaller Scope, which removes the Scenes it leaves out that nobody touched\./);
+    assert.match(field("stashdbScope").description!, /A smaller Scope later .* removes the Scenes it leaves out unless played, rated, starred, in a playlist, or with a Local file or a Release file Matched to it, .*a removed Scene is found again by a search or a page\./, "warned before saving (#68)");
     assert.match(text, /A ThePornDB Scene is checked when it is kept, so one kept before a change stays\./);
   });
 

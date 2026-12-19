@@ -12,9 +12,10 @@
 //   back into the add-on's item. Ether's viewer state is read only inside that Viewer's adapter
 //   request (`viewerStateFor`, `internal/plugins/host_viewer_state.go`). So once a day per Viewer,
 //   on their first StashFlow or Kodi request, after its answer is built: their Ether favourites
-//   (`kinds.favorites`) and playlists (`kinds.playlists`) of this kind, one call each, and their
-//   state of the Scenes the removal task holds as due (`scope/due`, at most 500: one `kinds.state`),
-//   kept in `scope/ether/<viewer>`. A call that fails leaves that part as the last sweep found it.
+//   (`kinds.favorites`) and playlists (`kinds.playlists`) of this kind, one call each, kept in
+//   `scope/ether/<viewer>`. A call that fails leaves that part as the last sweep found it. And their
+//   state of the Scenes the removal task holds as due (`due.ts`: pages of 500, one `kinds.state`
+//   each), paged through over their requests, a few pages a request, until the list is read.
 //   The sweep cannot run after the reply instead: Ether retires a hosted instance whose call ends
 //   with promise jobs still queued (`finishJSCall`, `internal/plugins/wasm/js.go`).
 //
@@ -28,11 +29,9 @@ import type { Host, KvService } from "../host.ts";
 import { KIND } from "../catalogue/kind.ts";
 import { PLUGIN_ID } from "../stash/stash-scene.ts";
 import { readJSON } from "../storage.ts";
+import { sweepDuePages, type DueRead } from "./due.ts";
 import { dayOf, hexOf } from "./seen.ts";
 
-/** The Scenes the removal task holds as about to go, for the Viewers' sweeps: at most `MAX_DUE`. */
-export const DUE_KEY = "scope/due";
-export const MAX_DUE = 500;
 const playedKey = (id: string) => `scope/played/${hexOf(id)[0] ?? "0"}`;
 const etherKey = (viewer: string) => `scope/ether/${viewer}`;
 const SCENE_REF = `pk:${PLUGIN_ID}:${KIND}:`;
@@ -48,6 +47,8 @@ interface EtherTouches {
   listed: string[];
   /** Played or rated in Ether, of the Scenes due when they were swept. Never undone here: a play stays a play. */
   used: string[];
+  /** How far their sweeps have read the due list. */
+  due?: DueRead;
 }
 
 const isList = (v: unknown): v is string[] => Array.isArray(v) && v.every((x) => typeof x === "string");
@@ -97,9 +98,11 @@ export async function etherTouchedScenes(kv: KvService): Promise<Set<string>> {
 }
 
 /**
- * This Viewer's sweep of their Ether state, once a UTC day, inside their adapter request (Ether's
- * viewer state is read nowhere else). Skipped when the answer's time has passed, or Ether has no
- * viewer-state calls. Never throws: a Viewer's answer never waits on it failing.
+ * This Viewer's sweep of their Ether state, inside their adapter request (Ether's viewer state is
+ * read nowhere else): their stars and playlists once a UTC day, and the due list's pages from where
+ * their last request left it (`sweepDuePages`: a bounded few a request). Skipped when the answer's
+ * time has passed, or Ether has no viewer-state calls. Never throws: a Viewer's answer never waits
+ * on it failing.
  */
 export async function sweepEtherState(host: Host, viewer: string, answerBy: number, now = Date.now()): Promise<void> {
   try {
@@ -107,7 +110,6 @@ export async function sweepEtherState(host: Host, viewer: string, answerBy: numb
     if (!kinds?.favorites || !kinds.playlists || !kinds.state || Date.now() >= answerBy) return;
     const day = dayOf(now);
     const last = await readJSON<EtherTouches>(host.kv, etherKey(viewer), (v) => typeof v === "object" && typeof v.day === "number");
-    if (last?.day === day) return;
     const read = async <T>(call: () => T | Promise<T>): Promise<T | null> => {
       try {
         return await call();
@@ -115,21 +117,22 @@ export async function sweepEtherState(host: Host, viewer: string, answerBy: numb
         return null;
       }
     };
-    const favourites = await read(() => kinds.favorites!.call(kinds, KIND, { limit: 1000 }));
-    const lists = await read(() => kinds.playlists!.call(kinds, KIND));
-    const due = ((await readJSON<string[]>(host.kv, DUE_KEY, isList)) ?? []).slice(0, MAX_DUE);
-    const states = due.length > 0 ? await read(() => kinds.state!.call(kinds, KIND, due)) : [];
-    const used = new Set(last?.used ?? []);
-    for (const st of states ?? []) if (st.playCount > 0 || (st.rating ?? 0) > 0 || st.favorite) used.add(st.id);
+    const daily = last?.day !== day;
+    const favourites = daily ? await read(() => kinds.favorites!.call(kinds, KIND, { limit: 1000 })) : null;
+    const lists = daily ? await read(() => kinds.playlists!.call(kinds, KIND)) : null;
+    const swept = await sweepDuePages(host, last?.due, answerBy, async (ids) => await kinds.state!.call(kinds, KIND, ids));
+    const sameRead = swept.read?.gen === last?.due?.gen && swept.read?.pages === last?.due?.pages;
+    if (!daily && sameRead && swept.used.length === 0) return;
     const next: EtherTouches = {
       day,
       starred: favourites ? favourites.map((f) => f.id) : (last?.starred ?? []),
       listed: lists ? [...new Set(lists.flatMap((l) => l.items ?? []))] : (last?.listed ?? []),
-      used: [...used],
+      used: [...new Set([...(last?.used ?? []), ...swept.used])],
+      ...(swept.read ? { due: swept.read } : {}),
     };
     await host.kv.put(etherKey(viewer), JSON.stringify(next));
   } catch {
-    // Storage full or failing: tomorrow's first request sweeps again.
+    // Storage full or failing: the next request sweeps again.
   }
 }
 

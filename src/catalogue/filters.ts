@@ -180,24 +180,39 @@ export function filtersOfKey(key: string | undefined): CatalogueFilters {
 
 /**
  * Whether StashDB, asked with `now`'s import scope (`scopeFor`: the year, Tags and Studios left
- * out), still answers with every Scene `before` kept. When not, a walk that must remove what `now`
- * leaves out asks without a scope: StashDB would never answer with the Scenes to remove (#54).
+ * out), still answers with every Scene `before` kept that a walk could remove. When not, a walk that
+ * must remove what `now` leaves out asks without a scope: StashDB would never answer with the Scenes
+ * to remove (#54). The Scope's date (the year, the Recent days) removes nothing through a walk
+ * (#68: the removal task removes what a narrower Scope leaves out, keeping Touched Scenes), so a
+ * later year is safe to ask with.
  */
 export function scopeKeepsAllOf(before: CatalogueFilters, now: CatalogueFilters): boolean {
   return (
-    (now.fromYear ?? 0) <= (before.fromYear ?? 0) &&
     (now.noTags ?? []).every((t) => (before.noTags ?? []).includes(t)) &&
     (now.noStudios ?? []).every((t) => (before.noStudios ?? []).includes(t))
   );
 }
 
 /**
+ * Whether `now` differs from `before` only by a narrower Scope date: the whole to from a year or
+ * Recent days, a year to a later year or to Recent days, fewer Recent days. A walk of every Scene
+ * then has nothing to add, and removes nothing for the date, so none is made: the removal task
+ * removes what the narrower Scope leaves out (`scope/removal.ts`, #68).
+ */
+export function onlyScopeDateNarrowed(before: CatalogueFilters, now: CatalogueFilters): boolean {
+  if (filterKey(withoutScopeDate(before)) !== filterKey(withoutScopeDate(now))) return false;
+  if (before.recentDays !== undefined) return now.recentDays !== undefined && now.recentDays < before.recentDays;
+  if (before.fromYear) return now.recentDays !== undefined || (now.fromYear ?? 0) > before.fromYear;
+  return now.recentDays !== undefined || !!now.fromYear;
+}
+
+/**
  * Whether every Scene `before` kept is still kept by `now`, so a walk under `now` cannot find
- * one it must remove. Checked on the sets, not per Scene, so it may say no when a removal is in
+ * one it must remove. The Scope's date is left out (`scopeKeepsAllOf`): it removes nothing through a walk. Checked on the sets, not per Scene, so it may say no when a removal is in
  * fact impossible, never the reverse.
  */
 export function keepsAllOf(before: CatalogueFilters, now: CatalogueFilters): boolean {
-  // The scope is only ever narrower or wider: every year, Tag, Studio and length the old one kept.
+  // The scope is only ever narrower or wider: every Tag, Studio and length the old one kept.
   const scopeWider =
     scopeKeepsAllOf(before, now) &&
     (now.minMinutes ?? 0) <= (before.minMinutes ?? 0) &&
