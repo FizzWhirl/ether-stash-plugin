@@ -80,7 +80,7 @@ function install(settings: Record<string, unknown> = {}, hintPages: Record<strin
   const indexed: Candidate[] = [];
   const h = new MemoryHost({ sources: {} });
   h.secrets.set(THEPORNDB_KEY_SECRET, FakeThePornDB.TOKEN);
-  (h as unknown as { settings: unknown }).settings = { get: () => ({ hintProviders: false, newReleaseDays: 0, ...settings }) };
+  (h as unknown as { settings: unknown }).settings = { get: () => ({ hintProviders: false, recentDays: 0, ...settings }) };
   (h as unknown as { http: unknown }).http = httpOf((request: HostFetchRequest) => {
     if (request.url.startsWith("https://api.theporndb.net/")) return tpdb.fetch(request);
     const body = hintPages[request.url];

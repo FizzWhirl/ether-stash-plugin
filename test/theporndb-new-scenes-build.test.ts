@@ -1,6 +1,7 @@
 // Build the Catalogue on a ThePornDB-only install (#45, decided rolling by the Owner 2026-12-19):
-// Days of new ThePornDB Scenes, left empty, is 7, with StashDB's key too (the Owner, 2026-12-19); the
-// press walks that week at once, the newest day first, each page kept as it arrives, and each new day
+// Days of recent Scenes (`recentDays`, one number for both sources), left empty, is 30, with
+// StashDB's key too (the Owner, 2026-12-19, docs/stashdb-scopes Q3); these tests set 7. The
+// press walks those days at once, the newest day first, each page kept as it arrives, and each new day
 // is added as it ends. With both keys it is a long queue (StashDB's build is the first build), and
 // keeps only what StashDB lacks. Driven through `handle`, ThePornDB's fake answering
 // over the host's HTTP, the clock mocked.
@@ -61,7 +62,8 @@ function world(settings: Record<string, unknown> = {}) {
   tpdb.scenes = [...meadows, ...harbours, ...creators];
   tpdb.sites = [network, harbour, meadow, clips, creatorA, creatorB];
   const w = thePornDBInstall(tpdb);
-  let saved: Record<string, unknown> = { hintProviders: false, ...settings };
+  // A week, so each test walks few days; left empty it is 30 (the test that says so).
+  let saved: Record<string, unknown> = { hintProviders: false, recentDays: 7, ...settings };
   (w.h as unknown as { settings: unknown }).settings = { get: () => saved };
   return { w, meadows, harbours, creators };
 }
@@ -186,10 +188,18 @@ describe("Build the Catalogue on a ThePornDB-only install", () => {
     assert.ok(keptIds(w).has(idOf(meadows[0]!)));
   }));
 
+  it("left empty, walks the last 30 days, the newest first", withClock(T0, async () => {
+    const { w } = world({ recentDays: undefined });
+    await build(w);
+    await runNowJob(w);
+    const days = Array.from({ length: 30 }, (_, i) => dayOf(T0 - (i + 1) * DAY));
+    assert.deepEqual([...new Set(scenesAsked(w))].slice(0, 30), days);
+  }));
+
   it("stops at the Owner's 0, and the press says so", withClock(T0, async () => {
-    const { w } = world({ newReleaseDays: 0 });
+    const { w } = world({ recentDays: 0 });
     const pressed = await build(w);
-    assert.match(pressed.toast.text, /^Days of new ThePornDB Scenes is 0/);
+    assert.match(pressed.toast.text, /^Days of recent Scenes is 0/);
     await runBackgroundWork(w);
     assert.deepEqual(scenesAsked(w), []);
   }));
@@ -238,8 +248,8 @@ function addStashDB(w: Install, db = new FakeStashDB()) {
   w.h.secrets.set(API_KEY_SECRET, "key");
 }
 
-describe("Days of new ThePornDB Scenes with StashDB's key too", () => {
-  it("left empty, is 7 too: the week's Scenes StashDB lacks are kept", withClock(T0, async () => {
+describe("Days of recent Scenes with StashDB's key too", () => {
+  it("the week's Scenes StashDB lacks are kept", withClock(T0, async () => {
     const { w, meadows, harbours } = world();
     addStashDB(w);
     await runBackgroundWork(w);
@@ -266,7 +276,7 @@ describe("Days of new ThePornDB Scenes with StashDB's key too", () => {
   }));
 
   it("stops at the Owner's 0", withClock(T0, async () => {
-    const { w } = world({ newReleaseDays: 0 });
+    const { w } = world({ recentDays: 0 });
     addStashDB(w);
     await runBackgroundWork(w);
     assert.deepEqual(scenesAsked(w), []);

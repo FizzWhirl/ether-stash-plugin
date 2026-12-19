@@ -811,15 +811,17 @@
           {
             "key": "import",
             "title": "Choose what to import",
-            "body": "With StashDB, leave these as they are to import all of it, or narrow them; changing them later checks every Scene again. With ThePornDB the add-on chooses the Studios and these say which Scenes are kept; the ThePornDB settings at the foot widen it.",
+            "body": "Choose StashDB's Scope first, as the build waits for it: the whole of StashDB (about 1.1 million Scenes, hours, tens of gigabytes; PostgreSQL recommended), from a year on, or Recent days only (minutes). Changing these later checks every Scene again. With ThePornDB these say which Scenes are kept.",
             "fields": [
+              "stashdbScope",
+              "importFromYear",
+              "recentDays",
               "genderFemale",
               "genderMale",
               "genderTransFemale",
               "genderTransMale",
               "genderIntersex",
               "genderNonBinary",
-              "importFromYear",
               "showUpcoming",
               "excludeTags",
               "excludeStudios",
@@ -829,8 +831,7 @@
               "creatorSites",
               "jav",
               "movies",
-              "alwaysImportStudios",
-              "newReleaseDays"
+              "alwaysImportStudios"
             ],
             "required": false,
             "optional": true
@@ -838,7 +839,7 @@
           {
             "key": "build",
             "title": "Build the Catalogue",
-            "body": "With StashDB the build brings in the newest Scenes first, so you can browse within the first hour, and runs for several hours in the background. With ThePornDB alone it imports the days set in Days of new ThePornDB Scenes (7 unless changed), the newest first, then each new day.",
+            "body": "With StashDB the build brings in the newest Scenes first: Recent days only in minutes, the whole of StashDB over several hours in the background. With ThePornDB alone it imports the days set in Days of recent Scenes (30 unless changed), the newest first, then each new day.",
             "action": "/ether/action/setup-build",
             "actionLabel": "Build the Catalogue",
             "test": "/ether/v1/setup/build",

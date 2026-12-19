@@ -147,6 +147,7 @@ describe("health", () => {
   const withKey = () => {
     const host = new MemoryHost();
     host.secrets.set(API_KEY_SECRET, "key");
+    (host as unknown as { settings: unknown }).settings = { get: () => ({ stashdbScope: "whole" }) };
     return host;
   };
 

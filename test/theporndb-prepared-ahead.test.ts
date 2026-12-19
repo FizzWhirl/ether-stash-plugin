@@ -1,5 +1,5 @@
 // Prepared ahead for ThePornDB Favourites (#39): a new Scene of a Favourite ThePornDB Studio or
-// Performer, found by ThePornDB's sync or the days of new ThePornDB Scenes, has its Releases looked
+// Performer, found by ThePornDB's sync or ThePornDB's Recent days, has its Releases looked
 // for before anyone plays it, as a StashDB Favourite's new Scene is. A Scene a history walk brings
 // is not new. Driven as Ether drives it, through `handle`, with the clock mocked.
 
@@ -70,8 +70,8 @@ describe("Prepared ahead for ThePornDB Favourites", () => {
     assert.equal(searched("Other Woman"), false, "no one's Favourite");
   }));
 
-  it("a Favourite Studio's new Scene among the days of new ThePornDB Scenes is prepared ahead; another Studio's is not", withClock(T0, async () => {
-    const { w, tpdb, searched } = install({ newReleaseDays: 2 });
+  it("a Favourite Studio's new Scene among ThePornDB's Recent days is prepared ahead; another Studio's is not", withClock(T0, async () => {
+    const { w, tpdb, searched } = install({ recentDays: 2 });
     tpdb.scenes = [scene("Fresh Start", solo, bea, 1, 0), scene("Elsewhere", meadow, bea, 1, 0)];
     await favourite(w, "Studio", `tpdb-${solo.uuid}`);
     await runBackgroundWork(w);

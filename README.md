@@ -97,10 +97,10 @@ Ether's setup drawer walks you through seven steps and saves each as you go. You
 back: open the add-on on Ether's **Plugins** page and press **Open** beside **Continue setup**.
 
 1. **Connect a Catalogue source:** paste your StashDB API key, your ThePornDB API token, or both.
-2. **Choose what to import** (optional): all of StashDB, or a narrower part of it; with ThePornDB
-   alone, which Scenes of the Studios it imports are kept.
-3. **Build the Catalogue:** with StashDB, this runs for several hours in the background; with
-   ThePornDB alone, it imports the last days of new Scenes, and a Studio's whole history comes in
+2. **Choose what to import**: StashDB's Scope (the whole of StashDB, from a year on, or Recent
+   days only), then narrow it if you like; with ThePornDB alone, which Scenes are kept.
+3. **Build the Catalogue:** with StashDB, minutes on Recent days only, several hours for the whole; with
+   ThePornDB alone, it imports the Days of recent Scenes, and a Studio's whole history comes in
    when a Viewer favourites it or you choose to always import it.
 4. **Set up sources** in Ether: an indexer, and a debrid service or Usenet provider.
 5. **Add your own files** (optional): pick the folders that hold them.

@@ -1,0 +1,109 @@
+// StashDB's Scope and the Recent days (ADR-0009; docs/stashdb-scopes/spec.md, "Scopes" and
+// "Upgrade from v1").
+//
+// - **The Scope** (`stashdbScope`, What to import, first): the whole of StashDB, from a year on
+//   (`importFromYear`), or Recent days only. **No default**, and the schema declares none: Ether
+//   stores a declared default with the settings (`NonSecretSettings`,
+//   `internal/plugins/settings_public.go`, v0.4.1), which would hide an unanswered choice. With a
+//   StashDB key and no Scope chosen, or "From a year on" with no year, nothing is built
+//   (`catalogueWanted`), Build the Catalogue says to choose, and Needs attention says the same
+//   (`stashdb-scope-unchosen`, `status/attention.ts`).
+// - **A v1 install** has no `stashdbScope`. One whose StashDB build has started (`catalogue/state`
+//   holds a finished or a running run, the Owner pressed Build, or set-up noted a build started) reads as from a year on when
+//   `importFromYear` is set, else the whole of StashDB, with nothing written. `readFilters` reads
+//   an unset Scope the same way, so the `filterKey` of the inferred Scope equals the v1 one and
+//   nothing is walked again. Only a fresh install, or one that never built, is asked.
+// - **The Recent days** (`recentDays`, "Days of recent Scenes"): one number for both sources, 0 to
+//   365, empty means 30. StashDB on Recent days only builds the Scenes dated within them (the
+//   Scope's date, `recentFrom`, rolling forward a day each day); ThePornDB walks them always
+//   (`theporndb/widening.ts`). 0: no recent Scenes from either.
+
+import type { Host } from "../host.ts";
+import { BUILD_KEY, readState } from "./job.ts";
+import { readSetup } from "../status/setup.ts";
+
+/** The What to import setting choosing StashDB's Scope. */
+export const SCOPE_SETTING = "stashdbScope";
+/** The setting's values. */
+export const SCOPE_KINDS = { whole: "whole", fromYear: "fromYear", recent: "recent" } as const;
+/** "Days of recent Scenes", for both Catalogue sources. */
+export const RECENT_DAYS_SETTING = "recentDays";
+/** The Recent days while the Owner has left the setting empty. */
+export const DEFAULT_RECENT_DAYS = 30;
+/** At most this many Recent days: a ThePornDB day is about 155 requests (ADR-0008: 3,860 Scenes on 2026-12-01). */
+export const MOST_RECENT_DAYS = 365;
+
+export type StashDbScope = { kind: "whole" } | { kind: "fromYear"; year: number } | { kind: "recent"; days: number };
+
+/** What Build the Catalogue, the wizard and Needs attention say while no Scope is chosen. */
+export const SCOPE_UNCHOSEN_TEXT =
+  "Choose StashDB's Scope, first in What to import (the whole of StashDB, from a year on with its year, or Recent days only), then press Build the Catalogue";
+
+const year = (v: unknown) => {
+  const n = typeof v === "number" ? v : typeof v === "string" && v.trim() !== "" ? Number(v) : NaN;
+  return Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
+};
+
+/** The Recent days in settings: the Owner's number, 0 for none; left empty, 30. */
+export function recentDaysIn(settings: Record<string, unknown>): number {
+  const set = settings[RECENT_DAYS_SETTING];
+  if (set === undefined || set === null || set === "") return DEFAULT_RECENT_DAYS;
+  const days = Number(set);
+  return Number.isFinite(days) && days >= 1 ? Math.min(Math.floor(days), MOST_RECENT_DAYS) : 0;
+}
+
+/**
+ * The Scope the settings choose; an unset (or unknown) choice read as v1 read it: from a year on
+ * when a year is set, else the whole. Null for "From a year on" with no year.
+ */
+export function scopeIn(settings: Record<string, unknown>): StashDbScope | null {
+  const kind = settings[SCOPE_SETTING];
+  if (kind === SCOPE_KINDS.whole) return { kind: "whole" };
+  if (kind === SCOPE_KINDS.recent) return { kind: "recent", days: recentDaysIn(settings) };
+  const from = year(settings.importFromYear);
+  if (kind === SCOPE_KINDS.fromYear) return from ? { kind: "fromYear", year: from } : null;
+  return from ? { kind: "fromYear", year: from } : { kind: "whole" };
+}
+
+/** Whether the Owner made a choice: a known `stashdbScope`. */
+const chosenIn = (settings: Record<string, unknown>) => Object.values(SCOPE_KINDS).includes(settings[SCOPE_SETTING] as never);
+
+async function readSettings(host: Host): Promise<Record<string, unknown> | null> {
+  try {
+    return ((await host.settings?.get()) ?? {}) as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Whether StashDB's build has started on this install: a run finished or under way, Build pressed,
+ * or set-up's record of a build started (`status/setup.ts`), each written only once a Scope is chosen
+ * from now on, and by every v1 install that built.
+ */
+async function buildStarted(host: Host): Promise<boolean> {
+  const state = await readState(host);
+  if (state.lastFinished !== null || state.run !== null) return true;
+  if ((await host.kv.get(BUILD_KEY)) === "yes") return true;
+  return (await readSetup(host.kv)).buildStarted !== undefined;
+}
+
+/**
+ * Whether StashDB's Scope waits for the Owner: no choice on an install whose build never started,
+ * or "From a year on" with no year. Unread settings wait for nothing (the Scope then reads as the
+ * filters read it).
+ */
+export async function stashDbScopeUnchosen(host: Host): Promise<boolean> {
+  const settings = await readSettings(host);
+  if (!settings) return false;
+  if (chosenIn(settings)) return scopeIn(settings) === null;
+  return !(await buildStarted(host).catch(() => true));
+}
+
+/** The Recent days, as the Owner set them (`recentDaysIn`); unread settings: the default. */
+export async function readRecentDays(host: Host): Promise<number> {
+  return recentDaysIn((await readSettings(host)) ?? {});
+}
+
+/** The Scope's date on Recent days only: Scenes dated after it are within the days (`SceneScope.from`). */
+export const recentFrom = (days: number, nowMs: number): string => new Date(nowMs - days * 86_400_000).toISOString().slice(0, 10);
