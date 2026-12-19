@@ -986,7 +986,7 @@
         "import",
         "Choose what to import",
         record.buildStarted !== void 0,
-        "Choose StashDB's Scope first in the What to import tab of settings: the whole of StashDB, from a year on, or Recent days only. Narrow the rest there if you like. Changing it later checks every Scene again, so choose now, then press Build the Catalogue."
+        "Choose StashDB's Scope first in the What to import tab of settings: the whole of StashDB, from a year on, or Recent days only. Narrow the rest there if you like. Widening it later checks every Scene again, and narrowing it removes the Scenes it leaves out unless played, rated, starred, in a playlist or with a file (a search finds them again), so choose now, then press Build the Catalogue."
       ),
       thePornDBOnly ? step(
         3,
@@ -16374,7 +16374,7 @@ Answer with the JSON object only.` }
   }
   function syncDue(state, filters, now) {
     if (state.run !== null || state.lastFinished === null) return true;
-    if ((state.itemShape ?? 1) < ITEM_SHAPE || (state.filterKey ?? "") !== filterKey(filters)) return true;
+    if ((state.itemShape ?? 1) < ITEM_SHAPE || filtersChanged(state.filterKey, filters)) return true;
     const finished = Date.parse(state.lastFinished);
     return !Number.isFinite(finished) || now - finished >= SYNC_DUE_MS;
   }
@@ -16427,7 +16427,11 @@ Answer with the JSON object only.` }
     return now === 0 || now > walkedWith;
   }
   function walksEveryScene(state, filters, limit, counted3) {
-    return (state.itemShape ?? 1) < ITEM_SHAPE || (state.filterKey ?? "") !== filterKey(filters) || limitRaised(state.importLimit, limit) || !counted3;
+    return (state.itemShape ?? 1) < ITEM_SHAPE || filtersChanged(state.filterKey, filters) || limitRaised(state.importLimit, limit) || !counted3;
+  }
+  function filtersChanged(key, filters) {
+    if ((key ?? "") === filterKey(filters)) return false;
+    return key === MIXED_FILTER_KEY || !onlyScopeDateNarrowed(filtersOfKey(key), filters);
   }
   function newRun2(state, now, filters, limit, counted3 = true) {
     const kind = state.scenesSince === null ? "import" : "sync";
@@ -16522,8 +16526,7 @@ Answer with the JSON object only.` }
     const heldDecides = inDate !== null && !walkingAll;
     const outsideIds = inDate === null ? [] : split.write.filter((s) => !held2.has(s.id) && !inDate(s)).map((s) => s.id);
     const inEther = heldDecides && outsideIds.length > 0 ? await heldSceneIds(host, outsideIds) : /* @__PURE__ */ new Set();
-    const byDate = inDate !== null && (heldDecides || filters.recentDays !== void 0);
-    const upserts = byDate ? split.write.filter((s) => held2.has(s.id) || inEther.has(s.id) || inDate(s)) : split.write;
+    const upserts = inDate !== null ? split.write.filter((s) => held2.has(s.id) || inEther.has(s.id) || inDate(s)) : split.write;
     const outside = split.write.length - upserts.length;
     if (outside > 0) run.counts.skipped = (run.counts.skipped ?? 0) + outside;
     spent.upserts = upserts;
@@ -16693,7 +16696,7 @@ Answer with the JSON object only.` }
     const run = state.run ?? newRun2(state, now(), filters, setting, counted3);
     if (!state.run) await publishStatus(host, "loading", state.lastFinished);
     state.run = run;
-    if (filterKey(filters) !== (run.writtenWith ?? state.filterKey ?? "")) run.mixed = true;
+    if (filtersChanged(run.writtenWith ?? state.filterKey, filters)) run.mixed = true;
     await noteSetup(host, "buildStarted");
     const restarted = restartForShape(run);
     const limit = isFullRun(run) ? setting : 0;
@@ -17038,7 +17041,13 @@ Answer with the JSON object only.` }
     return out;
   }
   function scopeKeepsAllOf(before, now) {
-    return (now.fromYear ?? 0) <= (before.fromYear ?? 0) && (now.noTags ?? []).every((t) => (before.noTags ?? []).includes(t)) && (now.noStudios ?? []).every((t) => (before.noStudios ?? []).includes(t));
+    return (now.noTags ?? []).every((t) => (before.noTags ?? []).includes(t)) && (now.noStudios ?? []).every((t) => (before.noStudios ?? []).includes(t));
+  }
+  function onlyScopeDateNarrowed(before, now) {
+    if (filterKey(withoutScopeDate(before)) !== filterKey(withoutScopeDate(now))) return false;
+    if (before.recentDays !== void 0) return now.recentDays !== void 0 && now.recentDays < before.recentDays;
+    if (before.fromYear) return now.recentDays !== void 0 || (now.fromYear ?? 0) > before.fromYear;
+    return now.recentDays !== void 0 || !!now.fromYear;
   }
   function keepsAllOf(before, now) {
     const scopeWider = scopeKeepsAllOf(before, now) && (now.minMinutes ?? 0) <= (before.minMinutes ?? 0) && (now.minAge ?? 0) <= (before.minAge ?? 0) && (!now.maxAge || !!before.maxAge && now.maxAge >= before.maxAge);
@@ -21796,97 +21805,86 @@ Answer with the JSON object only.` }
     runNow: windowWanted
   };
 
-  // src/scope/ether-touches.ts
-  init_kind();
-  init_stash_scene();
+  // src/scope/due.ts
   init_storage();
-  init_seen();
   var DUE_KEY = "scope/due";
-  var MAX_DUE = 500;
-  var playedKey = (id) => `scope/played/${hexOf(id)[0] ?? "0"}`;
-  var etherKey = (viewer) => `scope/ether/${viewer}`;
-  var SCENE_REF = `pk:${PLUGIN_ID}:${KIND}:`;
-  var PLAY_EVENTS = /* @__PURE__ */ new Set(["viewer.watch.watched", "viewer.watch.progress"]);
+  var DUE_PAGE = 500;
+  var MOST_DUE_PAGES = 100;
+  var SWEEP_PAGES = 10;
+  var SWEEP_MS = 1e3;
+  var pageKey = (gen, n2) => `scope/due/${gen}/${n2}`;
   var isList = (v) => Array.isArray(v) && v.every((x) => typeof x === "string");
-  function playedInEvents(events) {
-    const ids = [];
-    let plays = false;
-    for (const e of events) {
-      if (typeof e?.name !== "string" || !PLAY_EVENTS.has(e.name)) continue;
-      plays = true;
-      let payload = e.payload;
-      if (typeof payload === "string") {
-        try {
-          payload = JSON.parse(payload);
-        } catch {
-          continue;
-        }
-      }
-      const ref = payload?.itemRef;
-      if (typeof ref === "string" && ref.startsWith(SCENE_REF) && ref.length > SCENE_REF.length) ids.push(ref.slice(SCENE_REF.length));
-    }
-    return { plays, ids };
+  var newDraft = (startedAt) => ({ gen: startedAt.toString(36), lasts: [], open: DUE_PAGE });
+  async function readDueList(kv) {
+    const raw = await kv.get(DUE_KEY);
+    if (!raw) return null;
+    const v = JSON.parse(raw);
+    if (v?.v !== 2 || typeof v.gen !== "string" || typeof v.day !== "number" || !isList(v.lasts)) throw new Error("the due list cannot be read");
+    return v;
   }
-  async function notePlayedInEther(kv, ids) {
-    const byKey = /* @__PURE__ */ new Map();
-    for (const id of ids) byKey.set(playedKey(id), [...byKey.get(playedKey(id)) ?? [], id]);
-    for (const [key, group] of byKey) {
-      const had = await readJSON(kv, key, isList) ?? [];
-      const all = /* @__PURE__ */ new Set([...had, ...group]);
-      if (all.size > had.length) await kv.put(key, JSON.stringify([...all]));
-    }
+  async function readDuePage(kv, gen, n2) {
+    const raw = await kv.get(pageKey(gen, n2));
+    const v = raw ? JSON.parse(raw) : [];
+    if (!isList(v)) throw new Error("a due page cannot be read");
+    return v;
   }
-  async function etherTouchedScenes(kv) {
-    const out = /* @__PURE__ */ new Set();
-    for (const key of [...await kv.list("scope/played/"), ...await kv.list("scope/ether/")]) {
-      const v = await readJSON(kv, key, (x) => typeof x === "object");
-      if (isList(v)) for (const id of v) out.add(id);
-      else if (v) for (const id of [...v.starred ?? [], ...v.listed ?? [], ...v.used ?? []]) out.add(id);
-    }
-    return out;
-  }
-  async function sweepEtherState(host, viewer, answerBy, now = Date.now()) {
-    try {
-      const kinds = host.kinds;
-      if (!kinds?.favorites || !kinds.playlists || !kinds.state || Date.now() >= answerBy) return;
-      const day = dayOf(now);
-      const last = await readJSON(host.kv, etherKey(viewer), (v) => typeof v === "object" && typeof v.day === "number");
-      if (last?.day === day) return;
-      const read8 = async (call) => {
-        try {
-          return await call();
-        } catch {
-          return null;
-        }
-      };
-      const favourites = await read8(() => kinds.favorites.call(kinds, KIND, { limit: 1e3 }));
-      const lists = await read8(() => kinds.playlists.call(kinds, KIND));
-      const due = (await readJSON(host.kv, DUE_KEY, isList) ?? []).slice(0, MAX_DUE);
-      const states = due.length > 0 ? await read8(() => kinds.state.call(kinds, KIND, due)) : [];
-      const used = new Set(last?.used ?? []);
-      for (const st of states ?? []) if (st.playCount > 0 || (st.rating ?? 0) > 0 || st.favorite) used.add(st.id);
-      const next = {
-        day,
-        starred: favourites ? favourites.map((f) => f.id) : last?.starred ?? [],
-        listed: lists ? [...new Set(lists.flatMap((l) => l.items ?? []))] : last?.listed ?? [],
-        used: [...used]
-      };
-      await host.kv.put(etherKey(viewer), JSON.stringify(next));
-    } catch {
-    }
-  }
-  async function playEventsDelivered(host, body) {
-    const events = Array.isArray(body.events) ? body.events : [];
-    const ids = events.map((e) => e?.id).filter((id) => typeof id === "string");
-    const played = playedInEvents(events);
-    if (played.ids.length > 0) {
+  async function addDue(kv, draft, ids) {
+    const lasts = [...draft.lasts];
+    let open = draft.open;
+    let rest = ids;
+    while (rest.length > 0) {
+      if (draft.full || open >= DUE_PAGE && lasts.length >= MOST_DUE_PAGES) break;
+      const n2 = open >= DUE_PAGE ? lasts.length : lasts.length - 1;
+      const had = open >= DUE_PAGE ? [] : await readDuePage(kv, draft.gen, n2);
+      const page = [...had, ...rest.slice(0, DUE_PAGE - had.length)];
       try {
-        await notePlayedInEther(host.kv, played.ids);
+        await kv.put(pageKey(draft.gen, n2), JSON.stringify(page));
       } catch {
-        return { ack: [] };
+        return { gen: draft.gen, lasts, open: DUE_PAGE, full: true };
       }
+      rest = rest.slice(page.length - had.length);
+      lasts[n2] = page.at(-1);
+      open = page.length;
     }
-    return { ack: ids };
+    return { ...draft, lasts, open };
+  }
+  async function duePagesUpTo(kv, list, from, upTo) {
+    const ids = /* @__PURE__ */ new Set();
+    let n2 = from;
+    while (n2 < list.lasts.length && (n2 === 0 || upTo === null || list.lasts[n2 - 1] < upTo)) {
+      for (const id of await readDuePage(kv, list.gen, n2)) ids.add(id);
+      if (upTo !== null && list.lasts[n2] > upTo) break;
+      n2++;
+    }
+    return { ids, next: n2 };
+  }
+  async function dropDuePages(kv, list, from, to) {
+    for (let n2 = from; n2 < to; n2++) await Promise.resolve(kv.delete(pageKey(list.gen, n2))).catch(() => void 0);
+  }
+  async function publishDue(kv, draft, day) {
+    if (draft.lasts.length > 0) await kv.put(DUE_KEY, JSON.stringify({ v: 2, gen: draft.gen, day, lasts: draft.lasts }));
+    else await kv.delete(DUE_KEY);
+    const keep5 = draft.lasts.length > 0 ? `scope/due/${draft.gen}/` : null;
+    for (const key of await kv.list("scope/due/") ?? []) if (keep5 === null || !key.startsWith(keep5)) await kv.delete(key);
+  }
+  async function sweepDuePages(host, read8, answerBy, state) {
+    const list = await readDueList(host.kv).catch(() => null);
+    if (!list) return { read: read8, used: [] };
+    const started = Date.now();
+    let pages = read8?.gen === list.gen ? read8.pages : 0;
+    const used = [];
+    for (let k = 0; k < SWEEP_PAGES && pages < list.lasts.length; k++) {
+      if (Date.now() >= answerBy || Date.now() - started >= SWEEP_MS) break;
+      try {
+        const ids = await readDuePage(host.kv, list.gen, pages);
+        const states = ids.length > 0 ? await state(ids) : [];
+        for (const st of states) if (st.playCount > 0 || (st.rating ?? 0) > 0 || st.favorite) used.push(st.id);
+      } catch {
+        break;
+      }
+      pages++;
+    }
+    return { read: { gen: list.gen, pages }, used };
   }
 
   // src/scope/removal.ts
@@ -22047,6 +22045,99 @@ Answer with the JSON object only.` }
   init_storage();
   init_performer_pair_store();
   init_stashdb_lists();
+
+  // src/scope/ether-touches.ts
+  init_kind();
+  init_stash_scene();
+  init_storage();
+  init_seen();
+  var playedKey = (id) => `scope/played/${hexOf(id)[0] ?? "0"}`;
+  var etherKey = (viewer) => `scope/ether/${viewer}`;
+  var SCENE_REF = `pk:${PLUGIN_ID}:${KIND}:`;
+  var PLAY_EVENTS = /* @__PURE__ */ new Set(["viewer.watch.watched", "viewer.watch.progress"]);
+  var isList2 = (v) => Array.isArray(v) && v.every((x) => typeof x === "string");
+  function playedInEvents(events) {
+    const ids = [];
+    let plays = false;
+    for (const e of events) {
+      if (typeof e?.name !== "string" || !PLAY_EVENTS.has(e.name)) continue;
+      plays = true;
+      let payload = e.payload;
+      if (typeof payload === "string") {
+        try {
+          payload = JSON.parse(payload);
+        } catch {
+          continue;
+        }
+      }
+      const ref = payload?.itemRef;
+      if (typeof ref === "string" && ref.startsWith(SCENE_REF) && ref.length > SCENE_REF.length) ids.push(ref.slice(SCENE_REF.length));
+    }
+    return { plays, ids };
+  }
+  async function notePlayedInEther(kv, ids) {
+    const byKey = /* @__PURE__ */ new Map();
+    for (const id of ids) byKey.set(playedKey(id), [...byKey.get(playedKey(id)) ?? [], id]);
+    for (const [key, group] of byKey) {
+      const had = await readJSON(kv, key, isList2) ?? [];
+      const all = /* @__PURE__ */ new Set([...had, ...group]);
+      if (all.size > had.length) await kv.put(key, JSON.stringify([...all]));
+    }
+  }
+  async function etherTouchedScenes(kv) {
+    const out = /* @__PURE__ */ new Set();
+    for (const key of [...await kv.list("scope/played/"), ...await kv.list("scope/ether/")]) {
+      const v = await readJSON(kv, key, (x) => typeof x === "object");
+      if (isList2(v)) for (const id of v) out.add(id);
+      else if (v) for (const id of [...v.starred ?? [], ...v.listed ?? [], ...v.used ?? []]) out.add(id);
+    }
+    return out;
+  }
+  async function sweepEtherState(host, viewer, answerBy, now = Date.now()) {
+    try {
+      const kinds = host.kinds;
+      if (!kinds?.favorites || !kinds.playlists || !kinds.state || Date.now() >= answerBy) return;
+      const day = dayOf(now);
+      const last = await readJSON(host.kv, etherKey(viewer), (v) => typeof v === "object" && typeof v.day === "number");
+      const read8 = async (call) => {
+        try {
+          return await call();
+        } catch {
+          return null;
+        }
+      };
+      const daily = last?.day !== day;
+      const favourites = daily ? await read8(() => kinds.favorites.call(kinds, KIND, { limit: 1e3 })) : null;
+      const lists = daily ? await read8(() => kinds.playlists.call(kinds, KIND)) : null;
+      const swept = await sweepDuePages(host, last?.due, answerBy, async (ids) => await kinds.state.call(kinds, KIND, ids));
+      const sameRead = swept.read?.gen === last?.due?.gen && swept.read?.pages === last?.due?.pages;
+      if (!daily && sameRead && swept.used.length === 0) return;
+      const next = {
+        day,
+        starred: favourites ? favourites.map((f) => f.id) : last?.starred ?? [],
+        listed: lists ? [...new Set(lists.flatMap((l) => l.items ?? []))] : last?.listed ?? [],
+        used: [.../* @__PURE__ */ new Set([...last?.used ?? [], ...swept.used])],
+        ...swept.read ? { due: swept.read } : {}
+      };
+      await host.kv.put(etherKey(viewer), JSON.stringify(next));
+    } catch {
+    }
+  }
+  async function playEventsDelivered(host, body) {
+    const events = Array.isArray(body.events) ? body.events : [];
+    const ids = events.map((e) => e?.id).filter((id) => typeof id === "string");
+    const played = playedInEvents(events);
+    if (played.ids.length > 0) {
+      try {
+        await notePlayedInEther(host.kv, played.ids);
+      } catch {
+        return { ack: [] };
+      }
+    }
+    return { ack: ids };
+  }
+
+  // src/scope/touched.ts
   init_seen();
   function heldSceneOf2(item) {
     const stash = item.hints?.stash;
@@ -22114,7 +22205,14 @@ Answer with the JSON object only.` }
   var PAGE2 = 1e3;
   var DELETE_BATCH2 = 500;
   var DAY_MS8 = 864e5;
-  var freshPass = (now) => ({ cursor: "", read: 0, removed: 0, due: [], startedAt: now });
+  var freshPass = (now, scope, narrowing = false) => ({ cursor: "", read: 0, removed: 0, due: newDraft(now), duePage: 0, startedAt: now, scope, ...narrowing ? { narrowing: true } : {} });
+  function scopeNarrowed(before, now) {
+    if (now === null || now.kind === "whole") return false;
+    if (before === null || before.kind === "whole") return true;
+    if (before.kind === "fromYear") return now.kind === "recent" || now.year > before.year;
+    return now.kind === "recent" && now.days < before.days;
+  }
+  var narrowedSince = (state, settings) => state.applied !== void 0 && scopeNarrowed(state.applied, scopeIn(settings));
   var readScopeState = async (host) => await readJSON(host.kv, STATE_KEY5, (v) => v?.v === 1) ?? { v: 1 };
   var saveScopeState = (host, state) => host.kv.put(STATE_KEY5, JSON.stringify(state));
   async function passCouldRemove(host) {
@@ -22178,7 +22276,7 @@ Answer with the JSON object only.` }
       if (lastDay > today + 1) continue;
       if (await touched(held2)) continue;
       if (lastDay < today && swept.has(item.id)) out.remove.push(item.id);
-      else out.due.push([item.id, Math.max(lastDay, -1)]);
+      else out.due.push(item.id);
     }
     return out;
   }
@@ -22187,13 +22285,9 @@ Answer with the JSON object only.` }
     await new ReleaseStore(host).forget(ids);
   }
   var sceneCount2 = (k) => `${n(k)} Scene${k === 1 ? "" : "s"}`;
-  var isList2 = (v) => Array.isArray(v) && v.every((x) => typeof x === "string");
-  async function sweptScenes(host, state, now) {
-    if (state.dueDay === void 0 || state.dueDay >= dayOf(now)) return /* @__PURE__ */ new Set();
-    const raw = await host.kv.get(DUE_KEY);
-    const due = raw ? JSON.parse(raw) : [];
-    if (!isList2(due)) throw new Error("the due list cannot be read");
-    return new Set(due);
+  async function sweptScenes(host, list, pass, upTo, now) {
+    if (!list || list.day >= dayOf(now)) return { ids: /* @__PURE__ */ new Set(), next: pass.duePage };
+    return duePagesUpTo(host.kv, list, pass.duePage, upTo);
   }
   async function removalStep(host, now) {
     const settings = await readSettings(host);
@@ -22205,34 +22299,39 @@ Answer with the JSON object only.` }
       }
       return { done: true, progress: "No untouched Scenes to remove." };
     }
-    const pass = state.pass ?? freshPass(now);
+    const pass = state.pass ?? freshPass(now, scopeIn(settings), narrowedSince(state, settings));
     const page = await host.kinds.items(KIND, pass.cursor, PAGE2);
+    const list = await readDueList(host.kv);
+    const swept = await sweptScenes(host, list, pass, page.nextCursor ? page.items.at(-1)?.id ?? null : null, now);
     const reads = watchedReads(host);
-    const verdicts = await judge(reads.host, page.items, settings, await sweptScenes(host, state, now), now);
+    const verdicts = await judge(reads.host, page.items, settings, swept.ids, now);
     const failure = reads.failed();
     if (failure) throw failure instanceof Error ? failure : new Error(String(failure));
     if (verdicts.remove.length > 0) await removeScenes(host, verdicts.remove);
     const next = {
+      ...pass,
       cursor: page.items.at(-1)?.id ?? pass.cursor,
       read: pass.read + page.items.length,
       removed: pass.removed + verdicts.remove.length,
-      due: [...pass.due, ...verdicts.due].sort((a, b) => a[1] - b[1]).slice(0, MAX_DUE),
-      startedAt: pass.startedAt
+      due: await addDue(host.kv, pass.due, verdicts.due),
+      duePage: swept.next
     };
     if (page.nextCursor) {
       await saveScopeState(host, { ...state, pass: next });
+      if (list && swept.next > pass.duePage) await dropDuePages(host.kv, list, pass.duePage, swept.next);
       return { done: false, progress: `Removing untouched Scenes: ${sceneCount2(next.removed)} removed of ${n(next.read)} read.`, continueInMs: 0 };
     }
-    if (next.due.length > 0) await host.kv.put(DUE_KEY, JSON.stringify(next.due.map(([id]) => id)));
-    else await host.kv.delete(DUE_KEY);
+    await publishDue(host.kv, next.due, dayOf(now));
     const { pass: _done, ...rest } = state;
-    await saveScopeState(host, { ...rest, dueDay: dayOf(now), last: { day: dayOf(now), endedAt: now, read: next.read, removed: next.removed } });
+    await saveScopeState(host, { ...rest, applied: next.scope ?? null, last: { day: dayOf(now), endedAt: now, read: next.read, removed: next.removed } });
     return { done: true, progress: `Removed ${sceneCount2(next.removed)} left untouched past the Rolling window, of ${n(next.read)} read.` };
   }
   async function removalWanted(host, now) {
     const state = await readScopeState(host);
     if (state.pass) return true;
-    if (state.last && state.last.day >= dayOf(now)) return false;
+    const settings = await readSettings(host);
+    const narrowed = settings !== null && narrowedSince(state, settings);
+    if (!narrowed && state.last && state.last.day >= dayOf(now)) return false;
     return passCouldRemove(host);
   }
   var removalTask = {
@@ -22248,7 +22347,7 @@ Answer with the JSON object only.` }
     runNow: async (host, now) => {
       if (!await passCouldRemove(host)) return false;
       const state = await readScopeState(host);
-      if (!state.pass) await saveScopeState(host, { ...state, pass: freshPass(now) });
+      if (!state.pass) await saveScopeState(host, { ...state, pass: freshPass(now, scopeIn(await readSettings(host) ?? {})) });
       return true;
     }
   };
