@@ -1,0 +1,363 @@
+# Spec: StashDB scopes, and Scenes looked up from either source
+
+Labels: `ready-for-agent`
+Branch: `feature/theporndb-catalogue`, which this builds on (it is unreleased); each ticket lands
+into it (`scripts/branch-worktree.sh --from`, `land-branch.sh --into`).
+Sources: [ADR-0009](../adr/0009-catalogue-scope-plus-lookups.md) (the decision and the
+back-catalogue measurements); [ADR-0003](../adr/0003-whole-stashdb-in-ether.md) (the whole of
+StashDB in Ether, now one choice of three); [ADR-0008](../adr/0008-theporndb-catalogue-source.md);
+the ThePornDB spec ([docs/theporndb-catalogue/spec.md](../theporndb-catalogue/spec.md)), whose
+on-demand machinery this generalises; StashDB's import scope and sync (`src/stashdb/sync.ts`,
+`src/catalogue/filters.ts`, `src/catalogue/job.ts`, `settings.schema.json`); on demand from
+ThePornDB (`src/theporndb/on-demand.ts`: `answerInRequest`, `viewerThePornDB`), the Catalogue
+source seam (`src/catalogue/source.ts`), the window of new ThePornDB Scenes and its re-walks
+(`src/theporndb/widening.ts`), Favourites' whole histories (`src/theporndb/history.ts`, #8), a
+StashDB Studio's or Performer's page with ThePornDB's extras (`src/theporndb/stashdb-lists.ts`,
+e94e115); the Stash adapter (`src/stash/graphql.ts`, `src/stash/scenes.ts`,
+`src/stash/directory.ts`, `src/stash/paging.ts`); Watch history and Favourites
+(`src/stash/viewer-state.ts`); the KV budget (`src/storage.ts`); Ether v0.4.1's events and viewer
+state (`internal/plugins/events.go`, `internal/plugins/host_viewer_state.go`,
+`internal/app/plugin_watch.go`); [CONTEXT.md](../../CONTEXT.md) (Catalogue, Catalogue source,
+Scope, Recent days, Looked up, Touched, Rolling window). Decisions:
+[grilling-notes.md](grilling-notes.md) (the Owner's answers of 2026-12-19). Issue: #58 (tickets are its
+sub-issues, #59 to #70).
+
+## Problem Statement
+
+The whole of StashDB is about 1.1M Scenes. Held in Ether it takes hours to build, tens of
+gigabytes of disk (prod: 32 GB of StashDB field rows), and an Ether on SQLite struggles with it.
+Most Owners watch a small, recent share of it. Today an Owner's only way to hold less is "Released
+from (year)", and then a Scene before that year cannot be found at all: not in search, not on a
+Studio's or Performer's page.
+
+ThePornDB cannot be held whole either, and never could: about 8.8M Scenes, about 2.7M of them
+studio Scenes, both over Ether's 2,000,000-item cap ([ADR-0009](../adr/0009-catalogue-scope-plus-lookups.md)).
+Its on-demand lookups already let a Viewer find what was never imported, but only for ThePornDB,
+and only on a Studio's or Performer's page or a search, not a Tag's.
+
+And what is looked up is kept for good, so a Catalogue that starts small grows without end.
+
+## Solution
+
+**The Catalogue is a Scope plus Scenes looked up, for both sources.**
+
+- StashDB's import becomes a choice of three Scopes, made on the set-up page with no default:
+  **the whole of StashDB** (as today, with a size warning and PostgreSQL recommended), **from a
+  year on** (as today's year setting), or **Recent days only**. Every Scope but the whole has its
+  Scenes outside it looked up when a Viewer searches or opens a Studio, Performer or Tag.
+- One field, **Days of recent Scenes** (empty means 30), sets the Recent days for whichever source
+  imports them: StashDB on Recent days only, and ThePornDB always. It replaces "Days of new
+  ThePornDB Scenes".
+- On-demand lookups become one source-neutral module with a StashDB and a ThePornDB adapter: a
+  search, a Studio's, Performer's or Tag's page ask the source within the Viewer's request, StashDB
+  first when both keys are saved, and keep what came.
+- **The Rolling window** ("Keep untouched Scenes for N days", empty means the Recent days): a
+  Scene looked up and left alone that long, or a Recent days Scene that old, is removed as
+  Background work, unless it is **Touched** (played, rated, a Favourite or a Favourite's, in a
+  playlist, with a Local file or in a Pack) or was opened within the Rolling window. A removed Scene is
+  found again by the next lookup.
+- A Favourite Studio or Performer has its whole StashDB history walked on any Scope but the whole,
+  as ThePornDB's are; those Scenes are Touched while it stays a Favourite.
+- Narrowing the Scope removes the untouched Scenes it leaves out, gently, after a warning.
+- An install upgraded from v1 keeps its Scope. One that imports from a year gets the lookups and
+  the Rolling window at once, and nothing it held before the upgrade is removed.
+
+## User Stories
+
+1. As a new Owner, I want to choose how much of StashDB to import, with each choice's costs set
+   out, so that I do not build 1.1M Scenes on a machine that cannot hold them.
+2. As an Owner choosing the whole of StashDB, I want to be told its size and that PostgreSQL is
+   recommended, so that I know what I am taking on.
+3. As an Owner on Recent days only, I want the last month of StashDB browsable within minutes of
+   saving my key, so that the add-on is useful at once.
+4. As a Viewer on any Scope but the whole, I want a search, a Studio's, a Performer's and a Tag's
+   page to show Scenes the Catalogue never imported, so that nothing is out of reach.
+5. As a Viewer, I want a looked-up Studio's or Performer's list to show its real size, so that I
+   can tell how much there is to scroll.
+6. As a Viewer with both keys saved, I want a search or a page to show StashDB's Scenes first and
+   ThePornDB's only where StashDB has none, so that no Scene shows twice.
+7. As a Viewer, I want a Tag's page to show Scenes from both sources when the Tag is shared, so
+   that a Tag means the same thing everywhere.
+8. As a Viewer, I want favouriting a StashDB Studio or Performer to bring in their whole history,
+   so that my Favourites are complete whatever the Scope.
+9. As an Owner, I want Scenes nobody touched to leave after a time I set, so that the Catalogue
+   does not grow without end.
+10. As a Viewer, I want every Scene I played, rated, starred, put in a playlist, or have a file or
+    Pack of, never removed, so that nothing of mine disappears.
+11. As an Owner moving from the whole of StashDB to a smaller Scope, I want to be warned what goes
+    and have it go gently, so that Ether stays responsive and nothing touched is lost.
+12. As an Owner upgrading from v1, I want my Scope kept, and with "from a year" the lookups to
+    start without anything I hold being removed, so that the upgrade costs me nothing.
+13. As an Owner on ThePornDB, I want its recent days and the Rolling window to work as StashDB's
+    do, so that both sources behave alike.
+14. As an Owner, I want the Status page to say what the Scope holds, how many Scenes were looked up
+    and how many left, so that I can see it working.
+
+## Implementation Decisions
+
+### Lookups: one module, two adapters
+
+- **A source-neutral module** (`src/lookups/`) takes what `theporndb/on-demand.ts` does for any
+  Catalogue source: the ask and its record (`fetched`, `total`, `covered`, `heldOnly`,
+  `fetching` with `wantTo`, `triedAt`), `answerInRequest` with the answer's time
+  (`viewerAnswerBy`, `X-Ether-Deadline`), one request fetching a list while others wait
+  (`waitForFetch`), pages fetched in order until the page asked is covered, the paging memory read
+  again when the list grew (`listsGrew`), and the fallback to Background work. What differs is an
+  adapter: its list pages (a search, a Studio's, a Performer's, a Tag's, newest first, with the
+  source's total), its page size, its pace within a request, and its keep.
+- **ThePornDB's adapter** is today's behaviour, unchanged: pages of 25, `viewerThePornDB` (its pace,
+  `getNow` with `aheadMs` and a `deadline`, the single waiter), `keepThePornDBScenes`, the twin
+  verdict for a StashDB Studio's or Performer's extras (`stashdb-lists.ts`). Its asks move from
+  `theporndb/ask/` to `lookups/ask/theporndb/…` (unreleased: no migration). Its Background work
+  task keeps its name, "What Viewers look up on ThePornDB".
+- **StashDB's adapter:** `searchScenes(term, page, per_page)` for a search (StashDB's order),
+  `queryScenes` for a Studio's (`parentStudio`, its child Studios too), a Performer's
+  (`performers`) and a Tag's (`tags`) list, sorted `DATE` descending, each with StashDB's `count`.
+  Pages of 100 (one StashDB request covers four of StashFlow's pages). No pace: StashDB has no
+  measured limit; each request ends by the answer's time (`boundedBy`). Its keep is the Catalogue's
+  write of a StashDB Scene (`keepScene`'s What to import filters apply; the Scope's date does not),
+  and it writes each Scene's lookup record (below). Its Background work task: "What Viewers look up
+  on StashDB" (level 1). Asked again a day after, as ThePornDB's.
+- **When it runs:** StashDB's adapter on every Scope but the whole (from a year on included), with a
+  StashDB key; ThePornDB's as today, with a token. On the whole of StashDB nothing is looked up on
+  StashDB.
+- **Counts** (Q11): a list of one looked-up Studio, Performer or Tag alone answers `count` as the
+  larger of the StashDB Scenes held and StashDB's total, plus the ThePornDB extras kept; with any
+  other filter, what is held. A ThePornDB Studio's, Performer's or Tag's list alone: the larger of
+  held and ThePornDB's total, as today. A page past the source's last asks nothing.
+- **Both keys, StashDB not whole** (Q6): a search, and a StashDB Studio's or Performer's page, ask
+  StashDB first and ThePornDB in the time left. ThePornDB's results StashDB holds show as
+  StashDB's Scene (`keepStashDbInPlace`); on a Studio's or Performer's page ThePornDB's twin is asked
+  only where the twin verdict says ThePornDB clearly has more (e94e115), so its pages add extras and
+  not StashDB's Scenes again. Out of time after StashDB: ThePornDB's ask is left for Background work.
+- **Tags** (Q7): a Tag's page looks Scenes up within the request, newest first. A Tag paired across
+  the sources (a ThePornDB Tag shown as StashDB's, `theporndb/tags.ts`) is asked of StashDB by its
+  id, then of ThePornDB by every ThePornDB Tag paired with it; a Tag only one source has is asked of
+  that source alone. ThePornDB's `/scenes` takes `tags` (an object of ThePornDB's numeric Tag ids to
+  names) and `tag_and` (OpenAPI v3.25.19; not yet measured from Ether: the Tag ticket measures it
+  first). A ThePornDB Tag's number is stored as a Studio's is (`theporndb/n/`, by a request's kept
+  Scenes, else one look-up of `/tags?q=`). A list of several Tags asks nothing (as several Studios
+  do today); a Tag's page is the one Tag alone.
+
+### Scopes
+
+- **The setting** `stashdbScope` (What to import, first): "The whole of StashDB", "From a year on",
+  "Recent days only". **No default**, and the schema declares none (Ether stores declared defaults,
+  which would hide an unanswered choice). No choice is marked recommended; each says its costs:
+  - the whole: about 1.1M Scenes, hours to build and tens of gigabytes of disk; PostgreSQL is
+    recommended for it; nothing is looked up;
+  - from a year on: every Scene from that year (`importFromYear`, "Released from (year)", as today),
+    the rest looked up;
+  - Recent days only: the Scenes of the last Days of recent Scenes, built in minutes, the rest
+    looked up.
+- **Set-up:** step 2 "Choose what to import" asks the Scope first; with a StashDB key and no Scope
+  chosen the build does not start, the wizard's build action says to choose one, and Needs attention
+  says the same (`stashdb-scope-unchosen`). "From a year on" with no year is the same: not chosen.
+- **Days of recent Scenes** (`recentDays`, replacing `newReleaseDays`, unreleased: no migration):
+  one field for both sources, 0 to 365, empty means 30 (Q3). StashDB on Recent days only imports
+  the Scenes dated within it; ThePornDB walks its Recent days whatever StashDB's Scope (with both keys
+  only the Scenes StashDB lacks are kept, as now). 0 imports no recent Scenes from either: lookups
+  and Favourites only. Consequence (Q3): ThePornDB's quick start grows from 7 to 30 days, about
+  4,650 requests, about 4 hours at the pace, about 12,000 Scenes on a ThePornDB-only install, newest
+  first so the newest show at once; its level-1 rule (`windowLevel`) holds until the 30 days are
+  walked.
+- **The StashDB build on Recent days only:** `scenesByDate` with the Scope's date (`scope.from`,
+  today less the Recent days) instead of the year, so the walk is the Recent days, newest first. A
+  2026-only build held about 47,000 StashDB Scenes (tw-c), so 30 days is a few thousand Scenes and
+  minutes, not hours. The date moves forward each day: the next sync's `changesSince` asks with the
+  new date, so a new Scene dated within the Recent days comes in, and one StashDB adds late to an earlier
+  day of them too (it is new in `UPDATED_AT`).
+- **`filterKey` and the Scope:** the Scope's kind and its days or year join the key, but never the
+  rolling date, so the days moving on does not walk everything again. Widening (more Recent days, an
+  earlier year, the whole) walks again as a filter change does today. Narrowing does not remove
+  through the walk (`keepsAllOf`, `MIXED_FILTER_KEY`) any more: the Scope's date leaves that
+  removal, and the narrowing goes through the removal task, which keeps Touched Scenes (below). The
+  other What to import filters remove as before.
+
+### The sync when StashDB is not whole (Q9)
+
+- New Scenes inside the Scope are added (dated within the Recent days, or from the year on).
+- Edits to held Scenes are applied: the `scenes` stream and the re-fetches ask StashDB without the
+  Scope's date (Tags and Studios left out still filtered by StashDB), and a changed Scene outside the
+  date is written only when held (`kinds.items` by id: one read of a page's ids from just before
+  each). Scene destroys apply to held Scenes as today.
+- Edits to Scenes not held are skipped; a later lookup fetches the current version.
+- StashDB's trending list (`catalogue/trending.ts`): on a Scope that is not whole, its daily fetch
+  asks the full Scenes (one request) and keeps those it lacks, each with a lookup record of that
+  day, so the trending preset is not empty on Recent days only.
+
+### Touched, opened and looked up
+
+- **Touched** (CONTEXT.md) is lasting: a play or an O, a rating, a Favourite (the Scene starred in
+  Ether, or its Studio or one of its Performers a Viewer's Favourite), a playlist entry, a Local
+  file, or a Pack file Matched to it. A Touched Scene is never removed. It stops being Touched only
+  when the touch is undone (unstarred, taken off a playlist, the Favourite dropped, the file gone).
+- **Opened or looked up** is not lasting: it restarts the Rolling window. A lookup record
+  (`scope/seen/<2 hex>`) holds each Scene's last day looked up, opened (FindScene, its stream or
+  screenshot route) or found by the trending fetch. Written on every Scope but the whole, for both
+  sources. Bucketed by the uuid's first two hex digits, so the removal task's walk by id reads each
+  bucket about twice a pass (StashDB's bare ids, then `tpdb-`).
+- **How the add-on learns of each touch.** What a Viewer does in StashFlow or Kodi passes through
+  the add-on's adapter, so it is seen as it happens. What a Viewer does in Ether's own apps is not,
+  and Ether tells an add-on only some of it:
+
+  | Touch | Seen from StashFlow or Kodi | Seen from Ether's own apps |
+  |---|---|---|
+  | A play, an O, a resume | the add-on's Watch history (`watch/<viewer>/<hex>`) | **events**: subscribe to `viewer.watch.watched` and `viewer.watch.progress`; their payload carries the add-on's `itemRef` (Ether strips it for other add-ons; `fanOutEvent`). Ether does not send an add-on the events it produced itself (`r.ID == producer`), so StashFlow's plays come only from Watch history. Kept in `scope/played/<hex>` |
+  | A rating | Watch history (Scenes); `favourites/<viewer>` ratings (Performers, Studios) | **a sweep**: `viewer.rating.submitted` carries Ether's title key, not the add-on's item, so it cannot be read back to a Scene. Read with `kinds.state` in the Viewer's sweep (below) |
+  | A Scene starred | the adapter's `kinds.favorite` call | **a sweep**: no event. `kinds.favorites` in the Viewer's sweep |
+  | A playlist entry | the adapter's `kinds.playlistUpdate` | **a sweep**: no event. `kinds.playlists` in the Viewer's sweep |
+  | A Favourite Studio or Performer | `favourites/<viewer>` (the add-on's own) | not in Ether's apps |
+  | A Local file | the item's `localFile` field, `local/scenes/` | the same |
+  | A Pack | `pack-fav/files/…`, the Scene's stored Releases | the same |
+  | Opened | FindScene, the stream and screenshot routes | **nothing**: no event, no state |
+
+- **The Viewer's sweep:** Ether's viewer state can be read only within that Viewer's adapter
+  request (`kinds.state`, `kinds.favorites`, `kinds.playlists`). So once a day per Viewer, on their
+  first StashFlow or Kodi request, the add-on reads their Ether favourites and playlists of its
+  Scenes (one call each) and their state of the Scenes the removal task holds as due
+  (`scope/due`, at most 500: one `kinds.state` call), and keeps the Touched ones in
+  `scope/ether/<viewer>`. A sweep runs after the answer is due, never delaying it.
+- **What Ether cannot tell an add-on** (flagged; an upstream issue may be asked for, under the
+  `ether-plugins` skill's rules, the Owner saying yes): a Scene starred, rated or put in a playlist
+  in Ether's own apps by a Viewer who never uses StashFlow or Kodi; and any Scene opened in Ether's
+  own apps. Such a Scene can be removed while untouched in the add-on's eyes. Also unchecked:
+  whether Ether's state of an item (plays, ratings, favourites, playlists) comes back when a
+  removed item's id is written again (`kinds.delete` leaves that state in Ether's stores, the skill's
+  `kinds.md`). The Touched ticket measures it on a throwaway Ether; if it comes back, the gap only
+  hides the Scene until its next lookup.
+
+### The Rolling window and removal
+
+- **The setting** `keepUntouchedDays`, "Keep untouched Scenes for (days)" (What to import), empty
+  means the Recent days (Q5), 1 to 365 (empty with 0 Recent days: 30). Both sources.
+- **What is kept**, for each held Scene of a Catalogue source (Local Scenes and Merged ThePornDB
+  Scenes are never removed):
+  - a Touched Scene;
+  - a Scene in the Scope: StashDB's whole, or from its year on; ThePornDB's always-imported Studios'
+    (the Owner asked for them; taken off the list, they are ordinary);
+  - a Scene dated within the Rolling window or the Recent days, whichever is longer (a Rolling
+    window shorter than the Recent days would remove what the next walk brings back);
+  - a Scene with a lookup record within the Rolling window.
+- **What is removed:** the rest, at the next pass. A Scene outside the Scope with no lookup record
+  dated before the Rolling window (or undated) goes: it came in through the Recent days and aged out,
+  or a narrowing left it out. So a Favourite dropped, or a Studio taken off the always list, makes
+  its Scenes ordinary: those not Touched, not opened or looked up within the Rolling window and not
+  in the Scope go at the next pass.
+- **The removal task** "Removing untouched Scenes" (level 3, Background work, once a day): walks
+  the add-on's items by id (`kinds.items`, 1,000 a page, a page a step), reads each page's Scene
+  date, Studio, Performers and `localFile` from its hints, checks the lookup records, Watch history,
+  Favourites, `scope/played`, `scope/ether/<viewer>`, Local files and Packs, and deletes the rest
+  (`kinds.delete`, 500 a call), with their Releases' and images' records. Scenes about to go (within
+  a day of their Rolling window's end) are kept in `scope/due` for the Viewers' sweeps. No Catalogue source
+  is asked. A pass on a recent-only install reads a few thousand items; on a whole install it finds
+  nothing to remove and is skipped while the Scope is whole and ThePornDB holds nothing.
+- **ThePornDB's Recent days:** a day leaving them no longer keeps what it kept: its untouched
+  Scenes leave a Rolling window after their date. The re-walk at 7 days stays; the re-walk at 30 days
+  runs only while the Rolling window is longer than 30 days (else its Scenes would be removed as
+  they came).
+- **A removed Scene** is found again by the next search or page that reaches it (Q4).
+
+### Narrowing the Scope (Q4)
+
+- From the whole to from a year or Recent days, from a year to a later year or to Recent days, or
+  fewer Recent days: the Scenes the new Scope leaves out that nobody Touched are removed by the
+  removal task's next pass, started when the setting is saved rather than the next day
+  (`scope/state` notes it; the configure route never starts a job, so the next schedule does), gently: a page a step, level
+  3, so Ether stays responsive while it deletes up to a million items. A Scene opened within the
+  Rolling window is kept too (it has a lookup record).
+- **Warned before saving:** the Scope's help and the wizard step say that a smaller Scope removes
+  the Scenes it leaves out unless played, rated, starred, in a playlist, with a Local file or in a
+  Pack, and that a removed Scene is found again by a search or a page.
+
+### Favourites' histories on StashDB (Q8)
+
+- On any Scope but the whole, a Favourite StashDB Studio or Performer has its whole StashDB history
+  walked as Background work ("Whole histories from StashDB", level 3): `stashdbSource`'s
+  `studioScenes` / `performerScenes`, pages of 100, no pace, kept through the Catalogue's write.
+  The want and unwant follow `theporndb/history.ts` (a reason, `"favourite"`), keyed
+  `stashdb/history/<studio|performer>/<uuid>`; one key per Favourite.
+- Those Scenes are Touched (a Favourite's) and never roll off; dropping the Favourite makes them
+  ordinary (above).
+
+### Upgrade from v1 (Q2, Q10: real compatibility, v1 is released)
+
+- An install with no `stashdbScope` whose StashDB build has started (`catalogue/state` holds a
+  run) reads as **from a year on** when `importFromYear` is set, else **the whole of StashDB**, with
+  no setting written and nothing walked again (the `filterKey` of the inferred Scope equals the old
+  one). Only a fresh install, or one that never built, is asked.
+- A "from a year" install gets the lookups and the Rolling window at once. Its Scenes from the year
+  on are its Scope and never roll off. Nothing held before the upgrade is outside its Scope (the
+  year filter kept them out) but its Local files', which are Touched; so nothing it held is removed,
+  and no early pass runs (the Scope did not change). A test holds this: the first pass after the
+  upgrade of a v1 "from a year" install's data removes nothing.
+- A whole install: nothing changes; nothing is looked up or removed.
+- CHANGELOG under Unreleased: the Scope choice, the lookups for "from a year" installs, the Rolling
+  window; the Scope's help says the same.
+
+### Status page
+
+- The Catalogue panel's StashDB row names the Scope ("Recent days only: 30 days, 4,120 Scenes";
+  "From 2020 on"), Scenes looked up and kept, Scenes removed in the last pass, and the narrowing
+  pass's progress while one runs. ThePornDB's row: "Days of recent Scenes" for its Recent days.
+  Counted by the removal task into `scope/state`; the page reads that key only.
+
+### Storage within the KV budget
+
+| Keys | What | Budget |
+|---|---|---|
+| `lookups/ask/<stashdb or theporndb>/<kind>/<id or hash>` | An ask and how far it is fetched (replaces `theporndb/ask/`) | ~200 bytes each, forgotten a week after fetched; at most 1,000 (the oldest done ask forgotten first) |
+| `scope/seen/<2 hex>` (256) | Each looked-up or opened Scene's last day | ~50 bytes a Scene, at most 1,000 a key (~50 KB); a key full removes its oldest untouched Scene's record first |
+| `scope/played/<hex>` (16) | Scenes played in Ether's own apps (events), for good | ~40 bytes a Scene |
+| `scope/ether/<viewer>` | A Viewer's Ether favourites, playlist entries and due Scenes' plays and ratings, from the last sweep | ~40 bytes a Scene |
+| `scope/state`, `scope/due` | The removal task's pass, the narrowing note, the Scope last applied, the Status figures; the Scenes due (at most 500) | under 8 KB; ~20 KB |
+| `stashdb/history/<studio or performer>/<uuid>` | A Favourite's StashDB walk | ~200 bytes, one a Favourite |
+
+That is 274 fixed keys, one a Viewer and one an ask or Favourite, beside the ~5,500 fixed now:
+about 4,200 of the 10,000 stay free. `test/storage-budget.test.ts` lists `lookups/`, `scope/` and
+`stashdb/history/` as it lists `theporndb/`. Reads in a pass are a bucket at a time in id order, as
+`kv.get` strings stay in the instance (the skill's `runtime.md`).
+
+## Testing Decisions
+
+- External behaviour at the `handle` seam with `MemoryHost`, the StashDB fake and the ThePornDB
+  fake, as the ThePornDB tickets did.
+- The lookup module tested once against both adapters with the same cases (`src/testing/`), as the
+  source seam was: a search, a Studio's, a Performer's, a Tag's list; covered pages; held-only;
+  one fetcher and a waiter; the count rule; out of time falls back to Background work.
+- ThePornDB's on-demand tests pass unchanged after the move.
+- Recent days only end to end: no Scope chosen, the build waits; chosen, the Recent days are built, a
+  search finds an older Scene and keeps it, FindScenes counts the Studio's list as StashDB's total.
+- Removal: a looked-up Scene past the Rolling window goes; the same Scene played, rated, starred,
+  in a playlist, with a Local file, in a Pack, or of a Favourite stays; opened within the Rolling window
+  stays; a narrowing removes untouched Scenes at its first pass and keeps Touched ones.
+- Upgrade: a v1 "from a year" install's data (settings with `importFromYear`, a finished
+  `catalogue/state`, no `stashdbScope`) reads as from a year on, looks up, and removes nothing it
+  held; a v1 whole install looks nothing up.
+- Events: a `viewer.watch.watched` event with the add-on's `itemRef` makes its Scene Touched.
+- On a test Ether (never live first): Recent days only with a real StashDB key; a narrowing from
+  the whole on a copy of live's Catalogue, watching Ether's responsiveness while it deletes.
+
+## Out of Scope
+
+- A name index of either source (`docs/research` name-index notes: no bulk download exists, and
+  KV and blobs cannot hold one well).
+- Importing ThePornDB from a year or whole (ADR-0009).
+- Directory rows' Scene counts (StashFlow's Studios and Tags tabs): they stay the held tally;
+  Performers already show StashDB's `scene_count`.
+- The feed and the folder scan: a Release's or file's StashDB Scene outside the Scope is not kept by
+  the feed, as today (a Local file's is, being Touched).
+
+## Further Notes
+
+- Decided while writing this spec, beyond the notes: the setting keys (`stashdbScope`,
+  `recentDays`, `keepUntouchedDays`); 0 Recent days allowed (lookups and Favourites only); opened
+  restarts the Rolling window but is not Touched (Q4 leaves it out of what a narrowing keeps, Q5 lists it);
+  ThePornDB's always-imported Studios are Scope; a dropped Favourite's Scenes are ordinary at once
+  (removed at the next pass unless Touched, opened within the Rolling window or in the Scope);
+  narrowing is the removal task's ordinary rule, its pass started at once; ThePornDB's 30-day re-walk only with a Rolling window
+  longer than 30 days; StashDB pages of 100; on a Studio's or Performer's page with both keys,
+  ThePornDB's twin only on the "clearly more" verdict; trending Scenes kept on a Scope that is not
+  whole; the feed unchanged; the Viewer's daily sweep for Ether-native state.
+- StashDB's Scenes a day are not measured here; the Recent days ticket measures the Recent days' size and
+  build time on a test Ether.

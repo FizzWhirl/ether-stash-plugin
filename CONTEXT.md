@@ -14,11 +14,44 @@ _Avoid_: library, database, index
 
 **Catalogue source**:
 StashDB or ThePornDB, each used when the Owner has given its key. With both, StashDB is the
-record and ThePornDB adds only Scenes StashDB does not hold. ThePornDB is imported selectively:
-the Scenes the recent-release feed Matches, the days of new Scenes, the whole history of each
-Favourite Studio or Performer and each Studio the Owner always imports, and what Viewers open or
-search. No Studio is imported from its Releases alone (the Owner's decision, 2026-12-19).
+record and ThePornDB adds only Scenes StashDB does not hold. Each is held as a Scope plus the Scenes
+Looked up (ADR-0009). ThePornDB's Scope: its Recent days, and the whole history of each Favourite
+Studio or Performer and each Studio the Owner always imports; it also keeps the Scenes the
+recent-release feed Matches. No Studio is imported from its Releases alone (the Owner's decision,
+2026-12-19).
 _Avoid_: provider, backend, metadata source
+
+**Scope**:
+The Scenes of a Catalogue source imported ahead of any Viewer asking. StashDB's is the Owner's
+choice: the whole of StashDB, from a year on, or Recent days only. ThePornDB's is its Recent days
+and the histories above. A Scene in the Scope is never removed for being untouched (Recent days
+Scenes aside, which leave with the Rolling window). Not What to import's filters (genders, Tags,
+Studios, length, ages), which apply inside and outside it.
+_Avoid_: import range, subset, window (alone), mode
+
+**Recent days**:
+The last N days ("Days of recent Scenes", 30 when left empty) whose Scenes are imported ahead: by
+StashDB on Recent days only, and by ThePornDB always. One number for both sources.
+_Avoid_: new releases (a Release is a file), backfill, new days
+
+**Looked up**:
+A Scene outside the Scope fetched from its Catalogue source because a Viewer searched, or opened a
+Studio, Performer or Tag, within that Viewer's request (or by Background work when the request ran
+out of time). Kept like any other Scene until the Rolling window passes with it untouched.
+_Avoid_: on demand (as a state), cached, lazy-loaded, fetched
+
+**Touched**:
+A Scene some Viewer has done something lasting with: played, rated, starred, put in a playlist, of
+a Favourite Studio or Performer, with a Local file, or with a Pack file Matched to it. A Touched
+Scene is never removed. Opening a Scene is not touching it: it only restarts its Rolling window.
+_Avoid_: used, active, engaged, watched (that is Watch history)
+
+**Rolling window**:
+How long a Scene stays untouched before it is removed ("Keep untouched Scenes for N days", the
+Recent days when left empty): counted from its date for a Recent days Scene, and from when it was
+last Looked up or opened for any other Scene outside the Scope. A removed Scene is Looked up again
+when a Viewer next reaches it.
+_Avoid_: TTL, expiry, cache lifetime, retention
 
 **Scene**:
 One piece of content: a single release by a studio, with its performers and date. The unit a
