@@ -1,5 +1,6 @@
 // Lookup records (spec docs/stashdb-scopes/spec.md, "Touched, opened and looked up"): each Scene's
-// last day looked up (kept by a lookup, `theporndb/on-demand.ts` `keepFetched`), or opened
+// last day looked up (kept by a lookup, `theporndb/on-demand.ts` `keepFetched`, `stashdb/lookups.ts`
+// `keepLookedUp`), or opened
 // (FindScene, its stream or screenshot route, `stash/graphql.ts`, `stash/routes.ts`). Not Touched:
 // a record only restarts the Rolling window, which the removal task reads.
 //
