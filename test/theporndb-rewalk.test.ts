@@ -77,7 +77,8 @@ async function daily(w: Install, from: number, to: number): Promise<void> {
 
 describe("ThePornDB's Recent days walked again", () => {
   it("walks each day again at 7 and at 30 days old, keeping what ThePornDB added since, and no more", withClock(T0, async () => {
-    const { w } = world();
+    // A Rolling window longer than 30 days: a Scene dated a month ago is still kept.
+    const { w } = world({ keepUntouchedDays: 40 });
     await runBackgroundWork(w);
     const yesterday = dayOf(T0 - DAY);
     const lateAt3 = scene(meadow, yesterday);
@@ -103,6 +104,22 @@ describe("ThePornDB's Recent days walked again", () => {
     await daily(w, 30, 45);
     assert.ok(!scenesAsked(w, asked).includes(yesterday), "never a third time");
     assert.ok(!keptIds(w).has(idOf(lateAt40)));
+  }));
+
+  it("walks a day again at 30 days old only while the Rolling window is longer than 30 days (#67)", withClock(T0, async () => {
+    const { w, saved } = world({ keepUntouchedDays: 30 });
+    await runBackgroundWork(w);
+    const yesterday = dayOf(T0 - DAY);
+    let asked = w.tpdb.received.length;
+    await daily(w, 6, 6);
+    assert.ok(scenesAsked(w, asked).includes(yesterday), "walked again at 7 days old");
+    asked = w.tpdb.received.length;
+    await daily(w, 7, 29);
+    assert.ok(!scenesAsked(w, asked).includes(yesterday), "not at 30: what it brought would be removed as it came");
+    saved.keepUntouchedDays = 31;
+    asked = w.tpdb.received.length;
+    await daily(w, 30, 30);
+    assert.ok(scenesAsked(w, asked).includes(yesterday), "the window raised past 30 days, the day is walked again, a day late");
   }));
 
   it("writes no Scene it already holds again", withClock(T0, async () => {

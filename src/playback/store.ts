@@ -415,6 +415,20 @@ export class ReleaseStore {
     await this.writeMany(new Map([...changes].map(([id, change]) => [id, (latest: SceneReleases | null) => change(latest ?? { releases: [], checkedAt: 0 })])));
   }
 
+  /** Drops these Scenes' records, each key read and written once (Scenes removed from the Catalogue, `scope/removal.ts`). */
+  async forget(sceneIds: string[]): Promise<void> {
+    const byKey = new Map<string, string[]>();
+    for (const id of sceneIds) byKey.set(bucketOf(id), [...(byKey.get(bucketOf(id)) ?? []), id]);
+    for (const [key, ids] of byKey) {
+      const bucket = await this.bucket(key);
+      const had = ids.filter((id) => id in bucket);
+      if (had.length === 0) continue;
+      for (const id of had) delete bucket[id];
+      if (Object.keys(bucket).length === 0) await this.kv.delete(key);
+      else await this.kv.put(key, JSON.stringify(bucket));
+    }
+  }
+
   private async write(sceneId: string, change: Change): Promise<SceneReleases | null> {
     return (await this.writeMany(new Map([[sceneId, change]]))).get(sceneId) ?? null;
   }
