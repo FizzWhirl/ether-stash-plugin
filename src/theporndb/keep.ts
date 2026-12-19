@@ -1,0 +1,276 @@
+// Keeping ThePornDB Scenes in the Catalogue: what a fetch from ThePornDB brought (a search, a
+// Studio or Performer a Viewer opened; later Favourites, Studios to always import and the feed) written as `tpdb-`
+// Scene items, the same items a StashDB Scene becomes (`catalogue/item.ts`), so StashFlow, the
+// search, rule (f) and Play read them alike.
+//
+// - **What is left out:** a Scene Merged into StashDB's (`merge.ts`), always; with a StashDB key too, the Scenes StashDB holds (`gap-fill.ts`: StashDB is
+//   the record, ThePornDB fills its gaps; JAV titles and movies too, as StashDB holds those as
+//   well); creator sites (`isCreatorSite`) unless the Owner keeps them, JAV titles
+//   and movies unless switched on (`jav-movies.ts`), Scenes the Owner's What to import
+//   leaves out (`keepScene`), and Scenes dated after today unless the Owner lists those
+//   (`readShowUpcoming`): a later fetch of the same Scene keeps it once its day has come.
+// - **A Performer StashDB holds too** is written as StashDB's (`performer-pairs.ts`), with a StashDB key.
+// - **Each write states the whole item** (Ether replaces every field), with its Available state
+//   and its Local file mark, as the catalogue's own writes do (`catalogue/job.ts`, `apply`).
+// - **Names by id.** StashFlow asks for a Scene list by a Studio's or Performer's id and the
+//   adapter filters Scenes by name (`stash/scenes.ts`); StashDB answers its own ids' names, and
+//   ThePornDB's are remembered here as their Scenes are kept (`thePornDBNames`), so a Viewer's list
+//   never waits on ThePornDB.
+// - **New Scenes of Favourites are Prepared ahead** when the fetch says it finds new Scenes
+//   (`newScenes`: the sync's reads of wanted histories, ThePornDB's Recent days, the
+//   recent-release feed; never a history walk): a Scene ThePornDB added within
+//   `NEW_SCENE_WITHIN_MS` is new, and is queued as a StashDB Favourite's new Scene is
+//   (`queueForPrewarm`: released lately, not Available, a Favourite's Studio or Performer).
+//   Background work steps one task at a time, so this and the catalogue sync never write the
+//   queue at once.
+
+import { SCENE_TYPE_FIELD, sceneToItem } from "../catalogue/item.ts";
+import { heldSceneItem } from "../catalogue/held-item.ts";
+import { KIND } from "../catalogue/kind.ts";
+import { keepStashDbScenes } from "../catalogue/keep-stashdb.ts";
+import { keepScene, readFilters, type CatalogueFilters } from "../catalogue/filters.ts";
+import { noteScenePerformers } from "../catalogue/performer-presence.ts";
+import { isUpcoming, readShowUpcoming, todayOf } from "../catalogue/upcoming.ts";
+import type { Host, KindItemInput } from "../host.ts";
+import { withLocalFile } from "../local/file-marks.ts";
+import { LocalFileStore } from "../local/store.ts";
+import { ReleaseStore } from "../playback/store.ts";
+import { PREWARM_PER_SYNC, queueForPrewarm } from "../playback/prewarm-queue.ts";
+import type { StashScene } from "../stashdb/client.ts";
+import { readJSON } from "../storage.ts";
+import { keptKind, LIST_OF_TYPE, listsKept, type ThePornDBList } from "./jav-movies.ts";
+import { stashDbBeside, stashDbHolds } from "./gap-fill.ts";
+import { mergedInto } from "./merged.ts";
+import { rememberNames } from "./names.ts";
+import { stashDbPerformersOf, withStashDbPerformers } from "./performer-pairs.ts";
+import { withStashDbTags } from "./tags.ts";
+
+/** The What to import setting that keeps creator sites (`isCreatorSite`); off by default. */
+export const CREATOR_SITES_SETTING = "creatorSites";
+
+/** Whether the Owner keeps creator sites' Scenes. */
+export async function readCreatorSites(host: Host): Promise<boolean> {
+  try {
+    const s = ((await host.settings?.get()) ?? {}) as Record<string, unknown>;
+    return s[CREATOR_SITES_SETTING] === true;
+  } catch {
+    return false;
+  }
+}
+
+/** The ThePornDB Studios above a Studio: its parent and its network. */
+const above = (studio: NonNullable<StashScene["studio"]>) => [studio.parent, studio.network].filter((s): s is { id: string; name: string } => !!s);
+
+/** The Studio above it that a Studio is named after with a colon (`ManyVids: <creator>`), if any. */
+function platformNamedIn(studio: NonNullable<StashScene["studio"]>): { id: string; name: string } | null {
+  const colon = studio.name.indexOf(":");
+  if (colon <= 0) return null;
+  const prefix = studio.name.slice(0, colon).trim().toLowerCase();
+  return above(studio).find((s) => s.name.trim().toLowerCase() === prefix) ?? null;
+}
+
+/**
+ * A creator's own page on a clip platform, told apart by structure alone (no platform is named
+ * here): a Studio named after its parent or network, a colon, and the creator (`ManyVids: <creator>`);
+ * or one whose parent or network is such a platform (`platforms`, learnt from the first kind, as
+ * `learnPlatforms` keeps them), since a platform names some creators' pages plainly (on
+ * 2026-12-01 one platform's network held both `<Platform>: <creator>` pages and plainly named
+ * ones); or the platform itself. 87% of a day's ThePornDB Scenes were on such pages (ADR-0008).
+ */
+export function isCreatorSite(studio: StashScene["studio"], platforms: ReadonlySet<string> = new Set()): boolean {
+  if (!studio) return false;
+  if (platformNamedIn(studio)) return true;
+  return platforms.has(studio.id) || above(studio).some((s) => platforms.has(s.id));
+}
+
+/** The clip platforms learnt so far, by ThePornDB id (`isCreatorSite`). */
+export const PLATFORMS_KEY = "theporndb/platforms";
+/** Studios named `<it>: <creator>` that make a parent or network a platform: one may be a series of a studio's own. */
+export const PLATFORM_SITES = 2;
+/** Bounds on what is kept: a handful of platforms are known (ADR-0008). */
+const MAX_PLATFORMS = 200;
+const MAX_WATCHED = 500;
+
+interface Platforms {
+  v: 1;
+  /** Platforms by id, with their names. */
+  platforms: Record<string, string>;
+  /** A parent or network seen with fewer than `PLATFORM_SITES` Studios named after it so far: their ids. */
+  named: Record<string, string[]>;
+}
+
+const fitsPlatforms = (v: Platforms) => v?.v === 1 && typeof v.platforms === "object" && typeof v.named === "object";
+const readPlatformState = async (host: Host): Promise<Platforms> => (await readJSON<Platforms>(host.kv, PLATFORMS_KEY, fitsPlatforms)) ?? { v: 1, platforms: {}, named: {} };
+
+/** The clip platforms learnt so far. */
+export async function readPlatforms(host: Host): Promise<Set<string>> {
+  return new Set(Object.keys((await readPlatformState(host)).platforms));
+}
+
+/**
+ * Learns the platforms these Scenes show: a parent or network with `PLATFORM_SITES` Studios named
+ * after it with a colon is one. Answers every platform known. Never throws.
+ */
+export async function learnPlatforms(host: Host, scenes: StashScene[]): Promise<Set<string>> {
+  const known = await readPlatformState(host);
+  let changed = false;
+  for (const s of scenes) {
+    const platform = s.studio ? platformNamedIn(s.studio) : null;
+    if (!platform || known.platforms[platform.id] !== undefined || Object.keys(known.platforms).length >= MAX_PLATFORMS) continue;
+    const named = known.named[platform.id] ?? [];
+    if (named.includes(s.studio!.id)) continue;
+    named.push(s.studio!.id);
+    changed = true;
+    if (named.length >= PLATFORM_SITES) {
+      known.platforms[platform.id] = platform.name;
+      delete known.named[platform.id];
+    } else if (known.named[platform.id] || Object.keys(known.named).length < MAX_WATCHED) known.named[platform.id] = named;
+  }
+  if (changed) {
+    try {
+      await host.kv.put(PLATFORMS_KEY, JSON.stringify(known));
+    } catch {
+      // Storage full or busy: learnt again from the next Scenes.
+    }
+  }
+  return new Set(Object.keys(known.platforms));
+}
+
+/** Which Scenes are left out as a creator site's (none while the Owner keeps those), the platforms these Scenes show learnt first. */
+export async function creatorSiteLeftOut(host: Host, scenes: StashScene[]): Promise<(s: StashScene) => boolean> {
+  const platforms = await learnPlatforms(host, scenes);
+  if (await readCreatorSites(host)) return () => false;
+  return (s) => isCreatorSite(s.studio, platforms);
+}
+
+/**
+ * Set once the Catalogue holds a ThePornDB Scene, and cleared when none is left shown (each Merged
+ * into StashDB's, `merge.ts`), so the sync's want and the Status page know a ThePornDB
+ * Catalogue exists in one small read (`theporndb/sync.ts`) without asking Ether.
+ */
+export const HELD_KEY = "theporndb/held";
+
+/** Whether the Catalogue has held ThePornDB Scenes (`HELD_KEY`). */
+export async function holdsThePornDBScenes(host: Host): Promise<boolean> {
+  try {
+    return (await host.kv.get(HELD_KEY)) !== null;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * A ThePornDB Scene added within this long counts as new (`newScenes`): the sync reads a wanted
+ * history's newest page every hour or so, and the Recent days are walked once each is over.
+ */
+export const NEW_SCENE_WITHIN_MS = 2 * 24 * 60 * 60 * 1000;
+
+/** What a keep wrote and left out. */
+export interface Kept {
+  written: KindItemInput[];
+  leftOut: number;
+  /** With `inPlace`: the Scenes left out because StashDB holds them whose StashDB Scene the Catalogue holds now (`keepStashDbInPlace`). */
+  inPlace: number;
+  /** The ids of the Scenes on creator sites the Owner does not keep (`isCreatorSite`), kept for a Local file or not. */
+  creatorSites: Set<string>;
+}
+
+/**
+ * Keeps these ThePornDB Scenes as Scene items, leaving out what the Catalogue does not hold.
+ * `localFiles`: Scenes a Local file was just found to be (`local/scene-with-file.ts`), kept as a
+ * Scene with a Local file even before its record is read back. `newScenes`: the fetch finds new
+ * Scenes, so a Favourite's new one is Prepared ahead (`NEW_SCENE_WITHIN_MS`). `inPlace`: a Viewer's
+ * search or page, which shows StashDB's Scene where StashDB holds one (`keepStashDbInPlace`).
+ */
+export async function keepThePornDBScenes(host: Host, given: StashScene[], nowMs: number, options: { localFiles?: string[]; newScenes?: boolean; inPlace?: boolean } = {}): Promise<Kept> {
+  const kinds = host.kinds;
+  if (!kinds) throw new Error("kinds service missing: the manifest must declare the scene kind");
+  // A Scene Merged into StashDB's is never written again, with a StashDB key or without (`merge.ts`).
+  const merged = await mergedInto(host.kv, given.map((s) => s.id));
+  const unmerged = merged.size === 0 ? given : given.filter((s) => !merged.has(s.id.toLowerCase()));
+  // With a StashDB key, Tags StashDB holds are StashDB's before the excluded Tags are read (`tags.ts`).
+  const scenes = await withStashDbTags(host, unmerged, nowMs);
+  const filters = await readFilters(host);
+  const showUpcoming = await readShowUpcoming(host);
+  const today = todayOf(nowMs);
+  const files = new LocalFileStore(host.kv);
+  const local = new Set([...(await files.scenesWithFiles(scenes.map((s) => s.id))), ...(options.localFiles ?? [])]);
+  const leftOut = await creatorSiteLeftOut(host, scenes);
+  const creatorSites = new Set(scenes.filter(leftOut).map((s) => s.id));
+  const lists = await listsKept(host);
+  const fits = (s: StashScene) => keptKind(s, lists) && !creatorSites.has(s.id) && keepScene(s, filters) && (showUpcoming || !isUpcoming(s, today));
+  // StashDB is asked only about the Scenes that would be kept otherwise.
+  const beside = await stashDbBeside(host);
+  const asked = scenes.filter((s) => !s.deleted && !local.has(s.id) && fits(s));
+  const stashdb = await stashDbHolds(host, asked, nowMs, beside);
+  const wanted = scenes.filter((s) => !s.deleted && (local.has(s.id) || (fits(s) && !stashdb.scenes.has(s.id))));
+  // Their Performers that are StashDB's too are written as StashDB's (`performer-pairs.ts`); a
+  // Scene StashDB surely holds (one Match) pairs the Performers both name.
+  const held = new Map([...stashdb.matches].filter(([, found]) => found.length === 1).map(([id, found]) => [id, found[0]!] as const));
+  const twins = beside && wanted.length + held.size > 0 ? await stashDbPerformersOf(host, beside, [...wanted, ...asked.filter((s) => held.has(s.id))], held, nowMs) : new Map();
+  const inPlace = options.inPlace && held.size > 0 ? await keepStashDbInPlace(host, [...held.values()], filters, nowMs) : 0;
+  if (wanted.length === 0) return { written: [], leftOut: given.length, inPlace, creatorSites };
+  const available = await new ReleaseStore(host).availability(wanted.map((s) => s.id));
+  const written = wanted.map((each) => withStashDbPerformers(each, twins));
+  const items = written.map((s) => (local.has(s.id) ? withLocalFile(sceneToItem(s, true, filters)) : sceneToItem(s, available.has(s.id), filters)));
+  await kinds.upsert(KIND, items);
+  if (options.newScenes) {
+    const isNew = (s: StashScene) => nowMs - Date.parse(s.created) <= NEW_SCENE_WITHIN_MS;
+    await queueForPrewarm(host.kv, written.map((scene, i) => ({ scene, item: items[i]!, isNew: isNew(scene) })), PREWARM_PER_SYNC, nowMs);
+  }
+  await Promise.resolve(host.kv.put(HELD_KEY, "1")).catch(() => undefined);
+  await rememberNames(host, wanted);
+  // Hidden Performers named by these Scenes are shown again (`performer-presence.ts`).
+  await noteScenePerformers(host, items).catch(() => undefined);
+  return { written: items, leftOut: given.length - wanted.length, inPlace, creatorSites };
+}
+
+/**
+ * StashDB's Scenes standing in for ThePornDB results a Viewer's search or page found that StashDB
+ * holds (each the one StashDB Scene that Matches it): any the Catalogue lacks is written as the
+ * catalogue sync writes a StashDB Scene, when What to import keeps it, so the Viewer sees it in the
+ * ThePornDB Scene's place, once. Answers how many the Catalogue holds now.
+ */
+async function keepStashDbInPlace(host: Host, twins: StashScene[], filters: CatalogueFilters, nowMs: number): Promise<number> {
+  const unique = [...new Map(twins.map((t) => [t.id, t])).values()];
+  const missing: StashScene[] = [];
+  let held = 0;
+  for (const twin of unique) {
+    if (await keptItem(host, twin.id)) held++;
+    else missing.push(twin);
+  }
+  return held + (await keepStashDbScenes(host, missing, filters, nowMs)).length;
+}
+
+/**
+ * Whether the keep writes this ThePornDB Scene with a Local file: not deleted, not Merged into
+ * StashDB's, of a list the Owner keeps (`jav-movies.ts`), not a creator site left out, and not left
+ * out by What to import. A Local file's look-up (`local/fingerprint.ts`) asks before taking it, so
+ * a file is never attached to a ThePornDB Scene the keep would refuse.
+ */
+export async function keepsWithLocalFile(host: Host, scene: StashScene): Promise<boolean> {
+  if (scene.deleted || (await mergedInto(host.kv, [scene.id])).size > 0) return false;
+  if (!keptKind(scene, await listsKept(host))) return false;
+  if ((await creatorSiteLeftOut(host, [scene]))(scene)) return false;
+  const [tagged] = await withStashDbTags(host, [scene], Date.now());
+  return keepScene(tagged ?? scene, await readFilters(host));
+}
+
+/**
+ * The Catalogue's item of a ThePornDB Scene (`tpdb-<uuid>`), or null when it holds none: one keyset
+ * read from just before the id (its id less the last character), so the id is the first item read
+ * unless another id shares all but its last character.
+ */
+export const keptThePornDBItem = (host: Host, id: string) => keptItem(host, id);
+
+/** The Catalogue's Scene item of this id, or null when it holds none (`catalogue/held-item.ts`). */
+const keptItem = (host: Host, id: string): Promise<KindItemInput | null> => heldSceneItem(host, id);
+
+/**
+ * The list a kept ThePornDB Scene is read from by id: its Scene type's (`/jav`, `/movies`), else
+ * `/scenes`. ThePornDB answers a JAV title or movie by id only on its own list (2026-12-19).
+ */
+export async function keptListOf(host: Host, id: string): Promise<ThePornDBList> {
+  const type = (await keptThePornDBItem(host, id.toLowerCase()).catch(() => null))?.fields?.[SCENE_TYPE_FIELD];
+  return typeof type === "string" && type in LIST_OF_TYPE ? LIST_OF_TYPE[type as keyof typeof LIST_OF_TYPE] : "scenes";
+}

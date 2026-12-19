@@ -5,8 +5,8 @@
 // has started, and Background work once it has run. Once all six are done the checklist is one line for good (`workingLine`; a key
 // later removed or rejected is a reason, not a step again) and the page is Needs attention
 // (only when something needs them; `attention.ts`, the health route's reasons), Catalogue (Scenes
-// in it, the last and next sync, Sync now), Playing (Scenes Available, new Scenes waiting,
-// Prepared ahead today, the daily limit) and Background work (each task's last run and its Run
+// in it, the last and next sync, Sync now, ThePornDB's Recent days), Playing
+// (Scenes Available, new Scenes waiting, Prepared ahead today, the daily limit) and Background work (each task's last run and its Run
 // now, `work/status.ts`). Every other number is on the Diagnostics page
 // (`diagnostics.ts`). A ViewSpec document built from what was read (`statusSpec`), so a panel with
 // nothing to say is not drawn: labels are `$t:` keys, everything that changes is data.
@@ -27,8 +27,10 @@
 // buttons ask for the catalogue's build or sync, which Background work runs (`catalogue/sync-now.ts`);
 // Ether's library sync does not.
 
+import { stashDbScopeUnchosen } from "../catalogue/scope.ts";
 import type { Host } from "../host.ts";
-import { readApiKey, readState, SYNC_DUE_MS, type CatalogueState } from "../catalogue/job.ts";
+import { readState, SYNC_DUE_MS, type CatalogueState } from "../catalogue/job.ts";
+import { readApiKey } from "../stashdb/key.ts";
 import { n } from "../numbers.ts";
 import { catalogueTask } from "../catalogue/work-task.ts";
 import { KEY_PLACE, stashdbOn } from "../catalogue/integration.ts";
@@ -36,10 +38,14 @@ import { readCounts, type SceneCounts } from "../stash/counts.ts";
 import { prewarmPerDay, readPrewarmState, readQueue, utcDay, waiting } from "../playback/prewarm-queue.ts";
 import { readScanState } from "../local/scan.ts";
 import { kvUsage } from "../storage.ts";
+import { thePornDBCatalogueRows, thePornDBOnlyCounts, type ThePornDBOnlyCounts } from "../theporndb/catalogue-counts.ts";
 import { attentionFacts, attentionReasons, besideChecklist } from "./attention.ts";
-import { readSetup, setupProgress, workingLine } from "./setup.ts";
+import { nothingYet, readSetup, setupProgress, workingLine } from "./setup.ts";
 import { button, relative, row, table, when, whenIso, type Row } from "./view.ts";
 import { readWorkFacts } from "../work/job.ts";
+import { readThePornDBSync, thePornDBSyncFailure, thePornDBSyncRow } from "../theporndb/sync.ts";
+import { readThePornDBKey } from "../theporndb/key.ts";
+import { windowProgress } from "../theporndb/widening.ts";
 import { isWanted, RUN_TASK_ACTION, workRows } from "../work/status.ts";
 
 export const STATUS_PAGE = "/ether/view/status";
@@ -80,10 +86,14 @@ export interface StatusShape {
   canBuild: boolean;
   /** A build has started: the Catalogue panel is drawn. */
   buildStarted: boolean;
-  /** A build has finished: the Catalogue panel carries Sync now. */
+  /** A build has finished: the Catalogue panel carries Sync now (else, once set-up is finished, Build the Catalogue while `canBuild`). */
   buildFinished: boolean;
+  /** ThePornDB's Recent days are on: the Catalogue panel shows how far they are. */
+  newScenes?: boolean;
   /** Background work has run: its panel is drawn before set-up is finished too. */
   workStarted: boolean;
+  /** The Catalogue holds ThePornDB Scenes: the Catalogue panel says how their sync stands. */
+  thePornDB?: boolean;
 }
 
 /**
@@ -95,7 +105,9 @@ export interface StatusShape {
 export function statusSpec(show: StatusShape) {
   const checklist = { kind: "panel", title: "$t:statusSetupPanel", blocks: [steps(), ...(show.canBuild ? [button("$t:statusBuild", SYNC_ACTION)] : [])] };
   const attention = { kind: "panel", title: "$t:statusAttentionPanel", blocks: [table("attention")] };
-  const catalogue = { kind: "panel", title: "$t:statusCataloguePanel", blocks: [table("catalogue"), ...(show.buildFinished ? [button("$t:statusSyncNow", SYNC_ACTION)] : [])] };
+  // Once set-up is finished the checklist and its build button are gone: a build not yet finished is started here.
+  const catalogueButton = show.buildFinished ? [button("$t:statusSyncNow", SYNC_ACTION)] : show.finished && show.canBuild ? [button("$t:statusBuild", SYNC_ACTION)] : [];
+  const catalogue = { kind: "panel", title: "$t:statusCataloguePanel", blocks: [table("catalogue"), ...catalogueButton] };
   const playing = { kind: "panel", title: "$t:statusPlayingPanel", blocks: [table("playing")] };
   const work = { kind: "panel", title: "$t:statusWorkPanel", blocks: [workTable()] };
   return {
@@ -105,7 +117,7 @@ export function statusSpec(show: StatusShape) {
     body: [
       ...(show.finished ? [{ kind: "text", content: { $: "summary" } }] : [checklist]),
       ...(show.attention ? [attention] : []),
-      ...(show.finished || show.buildStarted ? [catalogue] : []),
+      ...(show.finished || show.buildStarted || show.thePornDB || show.newScenes ? [catalogue] : []),
       ...(show.finished ? [playing] : []),
       ...(show.finished || show.workStarted ? [work] : []),
     ],
@@ -115,12 +127,13 @@ export function statusSpec(show: StatusShape) {
 // ---- Sections -----------------------------------------------------------------------------------
 
 /**
- * When the last sync finished, and when the next is due: now while Background work has the
- * catalogue wanted (`work/state`), else `SYNC_DUE_MS` after the last finished.
+ * When StashDB's last sync finished, and when the next is due: now while Background work has the
+ * catalogue wanted (`work/state`), else `SYNC_DUE_MS` after the last finished. `named`: the rows say
+ * StashDB, as ThePornDB's sync is on the panel too.
  */
-function syncRows(state: CatalogueState, keySaved: boolean, on: boolean, wanted: boolean, now: number): Row[] {
+function syncRows(state: CatalogueState, keySaved: boolean, on: boolean, wanted: boolean, now: number, named = false): Row[] {
   const finished = whenIso(state.lastFinished, now);
-  const last = row("last", "Last sync", finished ?? (state.scenesSince ? "Unknown" : "The first build has not finished"), finished ? "default" : "muted");
+  const last = row("last", named ? "Last StashDB sync" : "Last sync", finished ?? (state.scenesSince ? "Unknown" : "The first build has not finished"), finished ? "default" : "muted");
   const finishedAt = state.lastFinished ? Date.parse(state.lastFinished) : NaN;
   let next: string;
   if (!keySaved) next = "Waits for a StashDB API key";
@@ -129,7 +142,7 @@ function syncRows(state: CatalogueState, keySaved: boolean, on: boolean, wanted:
   else if (Number.isFinite(finishedAt)) next = `Due ${when(finishedAt + SYNC_DUE_MS, now)}; it syncs every hour`;
   else next = "Within the hour; it syncs every hour";
   if (state.run !== null && keySaved && on) next += ". The run in progress continues first";
-  return [last, row("next", "Next sync", next, keySaved && on ? "default" : "warning")];
+  return [last, row("next", named ? "Next StashDB sync" : "Next sync", next, keySaved && on ? "default" : "warning")];
 }
 
 // ---- The page -----------------------------------------------------------------------------------
@@ -163,18 +176,23 @@ const counted = (counts: SceneCounts, value: number) => (counts.coverage < 1 ? `
 /**
  * Scenes Available and the last sync as `workingLine` takes them, for the page's summary and
  * Test's verdict (`test-button.ts`): null while nothing is counted, and while no sync has finished.
+ * The sync is StashDB's; with none (a ThePornDB-only install), ThePornDB's (`thePornDBSynced`).
  */
-export function availableAndSynced(state: CatalogueState | null, counts: SceneCounts | null, now: number): { available: string | null; synced: string | null } {
-  const finishedAt = state?.lastFinished ? Date.parse(state.lastFinished) : NaN;
-  return { available: counts ? counted(counts, counts.of("availability", "yes")) : null, synced: Number.isFinite(finishedAt) ? relative(finishedAt, now) : null };
+export function availableAndSynced(state: CatalogueState | null, counts: SceneCounts | null, now: number, thePornDBSynced?: number, thePornDBAvailable?: number): { available: string | null; synced: string | null } {
+  const finishedAt = state?.lastFinished ? Date.parse(state.lastFinished) : (thePornDBSynced ?? NaN);
+  const available = counts ? counted(counts, counts.of("availability", "yes")) : thePornDBAvailable !== undefined ? n(thePornDBAvailable) : null;
+  return { available, synced: Number.isFinite(finishedAt) ? relative(finishedAt, now) : null };
 }
 
 /** The page: under a dozen small reads, no network. */
 export async function statusPage(host: Host, now = Date.now()): Promise<StatusPage> {
   const kv = host.kv;
-  const [state, keySaved, on, queue, prewarm, perDay, usage, scan, counts, record, work] = await Promise.all([
+  const [state, keySaved, thePornDBKeySaved, thePornDBSync, thePornDBFailure, on, queue, prewarm, perDay, usage, scan, counts, record, work, thePornDB] = await Promise.all([
     readState(host).catch(() => null),
     readApiKey(host).then((k) => k !== null),
+    readThePornDBKey(host).then((k) => k !== null),
+    readThePornDBSync(host).catch(() => null),
+    thePornDBSyncFailure(host).catch(() => null),
     stashdbOn(host),
     readQueue(kv),
     readPrewarmState(kv),
@@ -184,37 +202,53 @@ export async function statusPage(host: Host, now = Date.now()): Promise<StatusPa
     readCounts(host, ["availability"]).catch(() => null),
     readSetup(kv),
     readWorkFacts(host),
+    thePornDBSyncRow(host, now).catch(() => null),
   ]);
+  // ThePornDB's figures, only while its token is saved: two reads (`catalogue-counts.ts`).
+  const [thePornDBRows, newScenes] = thePornDBKeySaved
+    ? await Promise.all([thePornDBCatalogueRows(host, now).catch(() => []), windowProgress(host, now).catch(() => null)])
+    : [[], null];
+  // With ThePornDB alone, its sync's figures stand for StashDB's: there are no Scene counts.
+  const alone: ThePornDBOnlyCounts = !counts && thePornDBKeySaved ? await thePornDBOnlyCounts(host).catch(() => ({})) : {};
   const catalogueState = state ?? { version: 1, scenesSince: null, editsSince: null, run: null, lastError: null, lastFinished: null };
+  const scopeUnchosen = keySaved ? await stashDbScopeUnchosen(host).catch(() => false) : false;
 
-  const progress = setupProgress({ keySaved, record, building: buildingNow(catalogueState) });
+  const setupFacts = { keySaved, thePornDBKeySaved, record, building: buildingNow(catalogueState), newScenes };
+  const progress = setupProgress(setupFacts);
   const setup = progress.steps.map((s) =>
     row(s.key, `${s.number}. ${s.title}`, s.done ? "Done" : s === progress.next ? s.instruction : s.waiting, s.done ? "positive" : s === progress.next ? "default" : "muted"),
   );
 
-  const attention = besideChecklist(attentionReasons(attentionFacts({ keySaved, record, state: catalogueState, usage, scan, work, now })), progress.finished).map((r) => row(r.key, r.label, r.text, r.tone));
+  const attention = besideChecklist(attentionReasons(attentionFacts({ keySaved, thePornDBKeySaved, record, state: catalogueState, thePornDBFailure, usage, scan, work, now, scopeUnchosen })), progress.finished).map((r) => row(r.key, r.label, r.text, r.tone));
 
   // Ether's own count as the last finished sync left it (`countInEther`, `catalogue/job.ts`);
   // during the first build, before any sync has finished, the Scene counts' size.
-  const inEther = catalogueState.scenesInEther;
+  const inEther = catalogueState.scenesInEther ?? (counts ? undefined : alone.inEther);
   const catalogue = [
     row("scenes", "Scenes in Ether", inEther !== undefined ? n(inEther) : counts ? counted(counts, counts.scenes) : "None yet", inEther !== undefined || counts ? "default" : "muted"),
-    ...syncRows(catalogueState, keySaved, on, isWanted(work.tasks[catalogueTask.id]), now),
+    // StashDB's sync, unless the install never had StashDB (a ThePornDB-only one: no build, no key to wait for).
+    ...(keySaved || record.buildStarted !== undefined || catalogueState.lastFinished !== null || !thePornDBKeySaved
+      ? syncRows(catalogueState, keySaved, on, isWanted(work.tasks[catalogueTask.id]), now, thePornDB !== null)
+      : []),
+    // ThePornDB's sync, once the Catalogue holds its Scenes: synced, or why not (`theporndb/sync.ts`).
+    ...(thePornDB ? [thePornDB] : []),
+    ...thePornDBRows,
+    ...(newScenes ? [row("new-scenes", "Days of recent Scenes", newScenes)] : []),
   ];
 
   // The Scene being prepared ahead now is on Ether's Background jobs card.
   const today = prewarm.today?.day === utcDay(now) ? prewarm.today.started : 0;
   const limit = perDay <= 0 ? "None" : today >= perDay ? `${n(perDay)} a day, reached: more Scenes are prepared ahead tomorrow` : `${n(perDay)} a day`;
-  const { available, synced } = availableAndSynced(catalogueState, counts, now);
+  const { available, synced } = availableAndSynced(catalogueState, counts, now, thePornDBSync?.lastFinished, alone.available);
   const playing = [
-    row("available", "Scenes Available", available ?? "None yet", counts ? "default" : "muted"),
+    row("available", "Scenes Available", available ?? "None yet", available !== null ? "default" : "muted"),
     row("waiting", "New Scenes waiting", n(waiting(queue, prewarm).length)),
     row("today", "Prepared ahead today", n(today)),
     // Reaching it is an everyday event, so it is never a warning.
     row("limit", "Daily limit", limit),
   ];
 
-  const summary = workingLine(available, synced, attention.length > 0);
+  const summary = workingLine(available, synced, attention.length > 0, nothingYet(setupFacts));
   const spec = statusSpec({
     finished: progress.finished,
     attention: attention.length > 0,
@@ -222,6 +256,8 @@ export async function statusPage(host: Host, now = Date.now()): Promise<StatusPa
     buildStarted: record.buildStarted !== undefined,
     buildFinished: record.buildFinished !== undefined,
     workStarted: Object.keys(work.tasks).length > 0,
+    thePornDB: thePornDB !== null,
+    newScenes: newScenes !== null,
   });
-  return { spec, data: { setup, summary, attention, catalogue, playing, work: workRows(work, now) } };
+  return { spec, data: { setup, summary, attention, catalogue, playing, work: workRows(work, now, { stashdb: keySaved, theporndb: thePornDBKeySaved }) } };
 }

@@ -21,8 +21,8 @@
 
 import { KEY_PLACE, OFF_TEXT, publishStatus, settleWhileOff, stashdbOn } from "./integration.ts";
 import type { Host, KindItemInput, KindsService } from "../host.ts";
-import { batchingFetch } from "../http-many.ts";
-import { createStashDB, StashDBError, type SceneFilter, type SceneScope, type StashDB, type StashScene } from "../stashdb/client.ts";
+import { readApiKey, stashdbFor } from "../stashdb/key.ts";
+import { StashDBError, type SceneFilter, type SceneScope, type StashDB, type StashScene } from "../stashdb/client.ts";
 import {
   batchRefetches,
   startRefetch,
@@ -37,7 +37,8 @@ import { withLocalFile } from "../local/scenes.ts";
 import { LocalFileStore } from "../local/store.ts";
 import { putMakingRoom, ReleaseStore } from "../playback/store.ts";
 import { PREWARM_PER_SYNC, queueForPrewarm } from "../playback/prewarm-queue.ts";
-import { filterKey, filtersOfKey, hasScope, keepScene, keepsAllOf, MIXED_FILTER_KEY, readFilters, scopeKeepsAllOf, type CatalogueFilters } from "./filters.ts";
+import { filterKey, filtersOfKey, hasScope, keepScene, keepsAllOf, MIXED_FILTER_KEY, readFilters, scopeKeepsAllOf, withoutScopeDate, type CatalogueFilters } from "./filters.ts";
+import { heldSceneIds } from "./held-item.ts";
 import { ITEM_SHAPE, PERFORMER_IDS_SHAPE, sceneToItem } from "./item.ts";
 import { KIND } from "./kind.ts";
 import { noteScenePerformers } from "./performer-presence.ts";
@@ -48,9 +49,10 @@ import { addCall, type BuildTiming } from "./build-timing.ts";
 import { n } from "../numbers.ts";
 import { readShowUpcoming, splitUpcoming, todayOf, type UpcomingRule } from "./upcoming.ts";
 
-export const STATE_KEY = "catalogue/state";
-/** The secret's name is the settings field's key (Ether derives it), and must be declared. */
-export const API_KEY_SECRET = "stashdbApiKey";
+import { STATE_KEY } from "./state-key.ts";
+import { recentFrom, stashDbScopeUnchosen } from "./scope.ts";
+
+export { STATE_KEY };
 
 /** Pause between StashDB requests: one a second at most, to be a light client. */
 export const REQUEST_GAP_MS = 1000;
@@ -63,6 +65,14 @@ export const REQUEST_GAP_MS = 1000;
  * 1,000 and the needless removals, ~60% were refused at ~850 a minute.
  */
 export const UPSERT_BATCH = 100;
+
+/** Ether refuses a `kinds.delete` of more than 1,000 ids (`MaxKindUpsertItems`, v0.4.1); a page of
+ * StashDB Scenes can hold up to 4,000, all of them left out by a tighter filter. */
+const DELETE_BATCH = 1000;
+
+async function deleteScenes(kinds: KindsService, ids: string[]): Promise<void> {
+  for (let i = 0; i < ids.length; i += DELETE_BATCH) await kinds.delete(KIND, ids.slice(i, i + DELETE_BATCH));
+}
 
 /**
  * How long one write may hold Ether's write slot. Every other write in Ether (a Viewer's token
@@ -227,16 +237,6 @@ async function writeState(host: Host, state: CatalogueState): Promise<void> {
   await putMakingRoom(host.kv, STATE_KEY, JSON.stringify(state));
 }
 
-/** The saved API key, or null when none is saved (the state every install starts in). */
-export async function readApiKey(host: Host): Promise<string | null> {
-  try {
-    const value = await host.secret?.get(API_KEY_SECRET);
-    return typeof value === "string" && value.trim() !== "" ? value.trim() : null;
-  } catch {
-    return null;
-  }
-}
-
 /**
  * The first build waits for the owner's word (2026-11-24): saving the StashDB key (needed to try
  * it with Test, and to look StashDB's names up) must not start a build of 1.1 million Scenes before
@@ -316,6 +316,8 @@ export async function catalogueWanted(host: Host, now: number): Promise<"sync" |
     return null;
   }
   if (!(await buildWanted(host, state))) return null;
+  // No Scope chosen (`scope.ts`): nothing is built or synced until the Owner chooses one.
+  if (await stashDbScopeUnchosen(host)) return null;
   const filters = await readFilters(host);
   if (!syncDue(state, filters, now) && (await host.kv.get(SYNC_ASKED_KEY)) === null) return null;
   if (state.lastFinished === null) return "first";
@@ -339,15 +341,6 @@ export async function readImportLimit(host: Host): Promise<number> {
   }
 }
 
-/**
- * A StashDB client over Ether's HTTP. Requests started together (a `Promise.all` of reads: a page
- * of the Viewer's own Performers, the home counts, names by id) go to Ether as one
- * `http.fetchMany` call (`batchingFetch`).
- */
-export function stashdbFor(host: Host, apiKey: string): StashDB {
-  return createStashDB({ fetch: batchingFetch(host.http), apiKey });
-}
-
 /** Whether the owner raised the import limit since the last full walk (0 is no limit). */
 export function limitRaised(walkedWith: number | undefined, now: number): boolean {
   if (walkedWith === undefined || walkedWith === 0) return false;
@@ -365,7 +358,9 @@ function walksEveryScene(state: CatalogueState, filters: CatalogueFilters, limit
 
 function newRun(state: CatalogueState, now: string, filters: CatalogueFilters, limit: number, counted = true): Run {
   const kind = state.scenesSince === null ? "import" : "sync";
-  const tasks: Task[] = kind === "import" ? [{ walk: "scenes" }] : [{ walk: "scenes" }, ...EDIT_STREAMS.map((walk) => ({ walk }))];
+  // Recent days only with 0 days (`scope.ts`): no Scene is walked; a sync still walks the edits, for the Scenes held.
+  const scenes: Task[] = filters.recentDays === 0 ? [] : [{ walk: "scenes" }];
+  const tasks: Task[] = kind === "import" ? scenes : [...scenes, ...EDIT_STREAMS.map((walk) => ({ walk }))];
   const full = kind === "sync" && walksEveryScene(state, filters, limit, counted);
   return {
     kind,
@@ -456,9 +451,10 @@ function cursorFor(task: Task, run: Run, state: CatalogueState): WalkCursor {
  * last day of the year before, and the Tags and Studios by id. A name StashDB does not know, or a
  * lookup that fails, is left to the check on each Scene (`keepScene`), as the length always is.
  */
-export async function scopeFor(db: StashDB, f: CatalogueFilters): Promise<SceneScope> {
+export async function scopeFor(db: StashDB, f: CatalogueFilters, nowMs = Date.now()): Promise<SceneScope> {
   const scope: SceneScope = {};
   if (f.fromYear) scope.from = `${f.fromYear - 1}-12-31`;
+  if (f.recentDays !== undefined) scope.from = recentFrom(f.recentDays, nowMs);
   const ids = (list: ({ id: string } | null)[]) => list.flatMap((x) => (x?.id ? [x.id] : []));
   if (f.noTags?.length) {
     const tags = ids(await db.tagsNamed(f.noTags).catch(() => []));
@@ -495,6 +491,8 @@ interface ApplyContext {
   nowMs: number;
   /** Scenes dated after today (`upcoming.ts`). */
   upcoming: Omit<UpcomingRule, "today" | "leftKept">;
+  /** Whether this page is of a walk of every Scene (`onWalkOfEveryScene`). */
+  walkingAll: boolean;
 }
 
 /** What a step's write did: where its time went, what it wrote, and the kept list still to store. */
@@ -512,7 +510,7 @@ interface Applied {
   storeKept: () => Promise<string[]>;
 }
 
-async function apply({ host, run, changes, room, filters, prune, db, nowMs, upcoming }: ApplyContext): Promise<Applied> {
+async function apply({ host, run, changes, room, filters, prune, db, nowMs, upcoming, walkingAll }: ApplyContext): Promise<Applied> {
   const spent: Omit<Applied, "storeKept"> = { availabilityMs: 0, buildMs: 0, writeMs: 0, writes: 0, written: [], upserts: [] };
   const kinds = host.kinds;
   if (!kinds) throw new Error("kinds service missing: the manifest must declare the scene kind");
@@ -530,14 +528,29 @@ async function apply({ host, run, changes, room, filters, prune, db, nowMs, upco
   // first import, which has nothing to remove. The kept list itself is stored when the step is
   // done (`storeKept`).
   const split = await splitUpcoming(host.kv, changes.upserts, changes.deletes, held, { today: todayOf(nowMs), leftKept: run.leftKept ?? [], ...upcoming });
-  if (split.keptBack.length > 0 && run.kind !== "import") await kinds.delete(KIND, split.keptBack);
-  const upserts = split.write;
+  if (split.keptBack.length > 0 && run.kind !== "import") await deleteScenes(kinds, split.keptBack);
+  // A Scope that is not whole (docs/stashdb-scopes/spec.md, "The sync when StashDB is not whole"):
+  // a Scene dated outside the Scope's date is written only when the Catalogue holds it (a lookup's,
+  // a Favourite's history's, a trending one, or one the Recent days left behind), and never removed
+  // for its date. Outside a walk of every Scene (a sync's changed Scenes, an edit's re-fetch) each
+  // such id is read from Ether (`held-item.ts`); a walk of every Scene asks StashDB with the date,
+  // so there only Recent days' re-fetches are outside it, and from a year on its year still
+  // decides (`keepScene`), as a narrowing's walk removes by it.
+  const inDate = scopeDateOf(filters, nowMs);
+  const heldDecides = inDate !== null && !walkingAll;
+  const outsideIds = inDate === null ? [] : split.write.filter((s) => !held.has(s.id) && !inDate(s)).map((s) => s.id);
+  const inEther = heldDecides && outsideIds.length > 0 ? await heldSceneIds(host, outsideIds) : new Set<string>();
+  const byDate = inDate !== null && (heldDecides || filters.recentDays !== undefined);
+  const upserts = byDate ? split.write.filter((s) => held.has(s.id) || inEther.has(s.id) || inDate(s)) : split.write;
+  const outside = split.write.length - upserts.length;
+  if (outside > 0) run.counts.skipped = (run.counts.skipped ?? 0) + outside;
   spent.upserts = upserts;
   // The owner's filters: a Scene that fails is not written, and is removed if it was before.
-  const wanted = upserts.filter((s) => held.has(s.id) || keepScene(s, filters));
-  const unwanted = upserts.filter((s) => !held.has(s.id) && !keepScene(s, filters)).map((s) => s.id);
+  const keepBy = heldDecides ? withoutScopeDate(filters) : filters;
+  const wanted = upserts.filter((s) => held.has(s.id) || keepScene(s, keepBy));
+  const unwanted = upserts.filter((s) => !held.has(s.id) && !keepScene(s, keepBy)).map((s) => s.id);
   if (unwanted.length > 0) {
-    if (prune) await kinds.delete(KIND, unwanted);
+    if (prune) await deleteScenes(kinds, unwanted);
     run.counts.skipped = (run.counts.skipped ?? 0) + unwanted.length;
   }
   const scenes = wanted.slice(0, room);
@@ -598,7 +611,7 @@ async function apply({ host, run, changes, room, filters, prune, db, nowMs, upco
   const leftHidden = await deletedScenesLeave(host, db, changes.deletes, filters, nowMs);
   const deletes = changes.deletes.filter((id) => !leftHidden.has(id));
   if (deletes.length > 0) {
-    await kinds.delete(KIND, deletes);
+    await deleteScenes(kinds, deletes);
     run.counts.deleted += deletes.length;
   }
   // Favourites do not exist yet (Phase 4); when they do, they follow these moves.
@@ -607,6 +620,22 @@ async function apply({ host, run, changes, room, filters, prune, db, nowMs, upco
   // A kept Scene the import limit left no room for stays kept, as does one Ether did not take.
   const cut = wanted.slice(room).map((s) => s.id);
   return { ...spent, storeKept: () => split.store([...cut, ...notTaken]) };
+}
+
+/**
+ * Whether StashDB dates a Scene within the Scope: from its year on, or after the Recent days' date
+ * (`SceneScope.from`; none with 0 days). An undated Scene is within neither. Null on the whole.
+ */
+function scopeDateOf(filters: CatalogueFilters, nowMs: number): ((scene: StashScene) => boolean) | null {
+  const dateOf = (scene: StashScene) => scene.release_date ?? scene.production_date;
+  if (filters.recentDays !== undefined) {
+    const from = recentFrom(filters.recentDays, nowMs);
+    const days = filters.recentDays;
+    return (scene) => days > 0 && (dateOf(scene) ?? "") > from;
+  }
+  const year = filters.fromYear;
+  if (year) return (scene) => Number((dateOf(scene) ?? "").slice(0, 4)) >= year;
+  return null;
 }
 
 /** Whether a host call failed by running out of time. */
@@ -770,7 +799,14 @@ export async function catalogueStep(given: Host, options: JobOptions = {}): Prom
     return finishAndSave(host, state, run, now(), filters, setting);
   }
   // The import scope StashDB filters: its Tag and Studio names as ids, once a run (`scopeSafe`).
-  if (!run.cursor && "walk" in head && head.walk === "scenes" && run.scope === undefined && hasScope(filters) && scopeSafe(state, run, filters)) run.scope = await scopeFor(db, filters);
+  // On Recent days only, a walk of every Scene asks with the Scope's date of the run's day
+  // (`recentFrom`): the date never removes a Scene through a walk, so it is always safe to ask with.
+  // A sync's changed Scenes are asked without it, so an edit to a held Scene the days left behind
+  // is applied (`apply` writes one outside the date only when held).
+  if (!run.cursor && "walk" in head && head.walk === "scenes" && run.scope === undefined) {
+    if (hasScope(filters) && scopeSafe(state, run, filters)) run.scope = await scopeFor(db, filters, Date.parse(now()));
+    else if (filters.recentDays !== undefined && isFullRun(run)) run.scope = { from: recentFrom(filters.recentDays, Date.parse(now())) };
+  }
   const cursor = run.cursor ?? cursorFor(head, run, state);
 
   let step;
@@ -813,7 +849,7 @@ export async function catalogueStep(given: Host, options: JobOptions = {}): Prom
   const before = JSON.parse(JSON.stringify(run)) as Run;
   let applied;
   try {
-    applied = await apply({ host, run, changes: step.changes, room, filters, prune: mustPrune(state, run, filters), db, nowMs: Date.parse(now()), upcoming: { showAll: showUpcoming, releaseDue: isSceneWalk } });
+    applied = await apply({ host, run, changes: step.changes, room, filters, prune: mustPrune(state, run, filters), db, nowMs: Date.parse(now()), upcoming: { showAll: showUpcoming, releaseDue: isSceneWalk }, walkingAll });
   } catch (caught) {
     const message = caught instanceof Error ? caught.message : String(caught);
     // A write that ran out of Ether's 30 s for one host call is tried again smaller (a quarter,

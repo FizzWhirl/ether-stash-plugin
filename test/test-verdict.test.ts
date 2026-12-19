@@ -25,7 +25,7 @@ interface World {
 function install({ stashdb = "accepts", known = [], hintsDown = [], settings = {} }: World = {}): MemoryHost {
   const h = new MemoryHost();
   h.secrets.set("stashdbApiKey", "key");
-  (h as unknown as { settings: unknown }).settings = { get: () => settings };
+  (h as unknown as { settings: unknown }).settings = { get: () => ({ stashdbScope: "whole", ...settings }) };
   (h as unknown as { http: unknown }).http = httpOf((request: HostFetchRequest) => {
     if (request.url.endsWith("/manifest.json")) {
       if (hintsDown.some((part) => request.url.includes(part))) throw new Error("did not answer in time");
@@ -64,7 +64,7 @@ describe("the Test button", () => {
     const answer = await test(h);
     assert.deepEqual(answer, {
       ok: false,
-      message: "Create a free account at stashdb.org and copy the API key from your account page. Paste it into StashDB's card on Ether's Integrations page.",
+      message: "Save a StashDB API key, a ThePornDB API token, or both. StashDB is invite-only: with an account at stashdb.org, copy the API key from your account page into StashDB's card on Ether's Integrations page. ThePornDB is open to anyone: make a free account at theporndb.net and copy the API token from its API page into ThePornDB's card on Ether's Integrations page.",
     });
     assert.equal(answer.message, (await page(h)).data.setup[0]!.value, "as the Status page's first step says");
   });
@@ -85,7 +85,7 @@ describe("the Test button", () => {
     const removed = setUp();
     removed.secrets.delete("stashdbApiKey");
     const none = await test(removed);
-    assert.deepEqual(none, { ok: false, message: "Add your StashDB API key on StashDB's card on Ether's Integrations page." });
+    assert.deepEqual(none, { ok: false, message: "Add a StashDB API key on StashDB's card on Ether's Integrations page, or a ThePornDB API token on ThePornDB's card on Ether's Integrations page." });
     assert.equal(none.message, (await page(removed)).data.attention[0]!.value);
   });
 
@@ -115,6 +115,14 @@ describe("the Test button", () => {
     assert.deepEqual(answer, { ok: true, message: WORKING });
     assert.equal(answer.message, (await page(h)).data.summary);
     assert.doesNotMatch(answer.message, /wait|searched again|learned|Storage|Hint|key works/i);
+  });
+
+  it("set up with nothing built, says so and how to build it, as the Status page does", async () => {
+    const h = install();
+    put(h, "setup/progress", { v: 1, key: "accepted", indexerAnswered: 3, stashflowServed: 4, scenePlayed: 5, finished: 5 });
+    const answer = await test(h);
+    assert.match(answer.message, /^Nothing is built yet\. Press Build the Catalogue on the Status page/);
+    assert.equal(answer.message, (await page(h)).data.summary);
   });
 
   it("counts the Hint providers that did not answer, in a few words, and stays ok", async () => {

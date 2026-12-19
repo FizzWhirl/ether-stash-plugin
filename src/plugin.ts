@@ -31,9 +31,12 @@ import { STATUS_PAGE, statusPage, SYNC_ACTION } from "./status/page.ts";
 import { COUNT_ACTION, countAction, DIAGNOSTICS_PAGE, diagnosticsPage } from "./status/diagnostics.ts";
 import { attentionReasons, readAttentionFacts } from "./status/attention.ts";
 import { keyTest, testVerdict } from "./status/test-button.ts";
-import { buildTest, playTest, SETUP_BUILD_ACTION, SETUP_BUILD_TEST, SETUP_PLAY_TEST, SETUP_SOURCES_TEST, SETUP_CONNECTED_TEST, setupBuildAction, sourcesTest, connectedTest } from "./status/guided-setup.ts";
+import { THEPORNDB_TEST_ROUTE, thePornDBCardTest } from "./theporndb/key.ts";
+import { alwaysImportOptions } from "./theporndb/widening.ts";
+import { buildTest, playTest, SETUP_BUILD_ACTION, SETUP_BUILD_TEST, SETUP_PLAY_TEST, SETUP_SOURCE_TEST, SETUP_SOURCES_TEST, SETUP_CONNECTED_TEST, setupBuildAction, sourceTest, sourcesTest, connectedTest } from "./status/guided-setup.ts";
 import { AI_EVAL_PATH, aiEvalStep } from "./eval/ai-tiebreak.ts";
 import { foldersChangedEvent } from "./local/roots.ts";
+import { playEventsDelivered } from "./scope/ether-touches.ts";
 import { LOCAL_SCAN_ACTION } from "./local/scan.ts";
 import { scanNowAction } from "./local/scan-now.ts";
 import { LOCAL_LIBRARY_PAGE, localLibraryPage } from "./local/page.ts";
@@ -138,7 +141,10 @@ async function route(
   if (path === "/ether/test") return json(200, await testVerdict(host()));
   // StashDB's card on Ether's Integrations page: Test connection (`catalogue/integration.ts`).
   if (path === TEST_ROUTE && method === "POST") return json(200, await keyTest(host()));
-  // Ether's setup wizard (`status/guided-setup.ts`); the key's step uses TEST_ROUTE above.
+  // ThePornDB's card on the same page (`theporndb/key.ts`).
+  if (path === THEPORNDB_TEST_ROUTE && method === "POST") return json(200, await thePornDBCardTest(host()));
+  // Ether's setup wizard (`status/guided-setup.ts`).
+  if (path === SETUP_SOURCE_TEST && method === "POST") return json(200, await sourceTest(host()));
   if (path === SETUP_BUILD_TEST && method === "POST") return json(200, await buildTest(host()));
   if (path === SETUP_SOURCES_TEST && method === "POST") return json(200, await sourcesTest(host()));
   if (path === SETUP_CONNECTED_TEST && method === "POST") return json(200, await connectedTest(host()));
@@ -146,17 +152,24 @@ async function route(
   if (path === `/ether/action/${SETUP_BUILD_ACTION}` && method === "POST") {
     return json(200, await setupBuildAction(host()).catch(setupFailed));
   }
-  // Ether's events: the add-on subscribes only to the folders picked for it changing (`local/roots.ts`).
-  if (path === "/ether/event" && method === "POST") return json(200, await foldersChangedEvent(host(), bodyOf(body)));
+  // Ether's events: the folders picked for it changing (`local/roots.ts`), and Scenes played in
+  // Ether's own apps (`scope/ether-touches.ts`). An event is acknowledged when both took it.
+  if (path === "/ether/event" && method === "POST") {
+    const delivered = bodyOf(body);
+    const folders = await foldersChangedEvent(host(), delivered);
+    const plays = await playEventsDelivered(host(), delivered);
+    return json(200, { ack: folders.ack.filter((id) => plays.ack.includes(id)) });
+  }
   // Choices for the Tag and Studio pickers in settings, as the owner types (ether#771), the
   // indexers to leave out, listed whole when the settings open (`playback/indexers.ts`), and the
-  // Local library editor's pickers (`local/pickers.ts`).
+  // Local library editor's pickers (`local/pickers.ts`), and ThePornDB's Studios to always import
+  // (`theporndb/widening.ts`).
   if (path === OPTIONS_PATH + SKIP_INDEXERS_SETTING && method === "GET") return json(200, await indexerOptions(host()));
   if (path.startsWith(OPTIONS_PATH) && method === "GET") {
     const q = query.q;
     const key = decodeURIComponent(path.slice(OPTIONS_PATH.length));
     const words = (Array.isArray(q) ? q[0] : q) ?? "";
-    const options = (await editorOptions(host(), key, words)) ?? (await scopeOptions(host(), key, words));
+    const options = (await editorOptions(host(), key, words)) ?? (await alwaysImportOptions(host(), key, words)) ?? (await scopeOptions(host(), key, words));
     return options === null ? json(404, { error: "no options for this setting" }) : json(200, options);
   }
   // The catalogue button: it asks for the first build, then a sync, and answers the Run now job.
@@ -275,7 +288,7 @@ export type EtherAnswer = Omit<Response, "body"> & { body?: unknown };
 function forEther(path: string, adapter: AdapterKind, response: Response): EtherAnswer {
   if (!adapter && !PARSED_BY_ETHER.some((prefix) => path.startsWith(prefix))) return response;
   // A blob response has no body by now (withoutBodyWhenBlob ran first).
-  if (response.blob !== undefined || response.media !== undefined || typeof response.body !== "string") return response;
+  if (response.blob !== undefined || response.media !== undefined || response.art !== undefined || typeof response.body !== "string") return response;
   const first = response.body.trimStart()[0];
   if (first !== "{" && first !== "[") return response;
   try {
@@ -287,7 +300,7 @@ function forEther(path: string, adapter: AdapterKind, response: Response): Ether
 
 /** A blob response must not carry a body: Ether refuses `body: ""` with 502. */
 export function withoutBodyWhenBlob(response: Response): Response {
-  if (response.blob === undefined && response.media === undefined) return response;
+  if (response.blob === undefined && response.media === undefined && response.art === undefined) return response;
   const { body: _body, ...rest } = response;
   return rest as Response;
 }

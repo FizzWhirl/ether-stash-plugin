@@ -18,33 +18,21 @@
 import type { CatalogueFilters } from "../catalogue/filters.ts";
 import { fitSummary, ITEM_SHAPE, LENGTH_MINUTES_FIELD, PERFORMER_IDS_SHAPE, releasedAt, SCENE_LEVEL, sceneToItem } from "../catalogue/item.ts";
 import { KIND } from "../catalogue/kind.ts";
-import { localSceneId } from "../catalogue/scene-id.ts";
+import { isThePornDbId, localSceneId } from "../catalogue/scene-id.ts";
 import type { Host, KindItemInput, KindsService } from "../host.ts";
 import type { StashScene } from "../stashdb/client.ts";
 import type { Filled } from "./auto-fill.ts";
 import { GUESS_LABEL, GUESSED_FIELD, LocalSceneDetailsStore, type Guess, type LocalSceneDetails } from "./details.ts";
 import { pictureStamp } from "./frames.ts";
 import { nameOf } from "./identify.ts";
+import { hiddenFromLists, LOCAL_SCENE_FIELD, withLocalFile } from "./file-marks.ts";
 import { localSceneIdOf, type LocalFileRecord } from "./store.ts";
 
-/** "yes" on a Scene with at least one Local file (Available, and the console's filter). */
-export const LOCAL_FILE_FIELD = "localFile";
-/** "yes" on a Local Scene: the Unmatched Group, and the console's filter. */
-export const LOCAL_SCENE_FIELD = "localScene";
+export { hiddenFromLists, LOCAL_FILE_FIELD, LOCAL_SCENE_FIELD, withLocalFile } from "./file-marks.ts";
 
-/** The item with its Local-file marks: Available, and "has a Local file". */
-export function withLocalFile(item: KindItemInput): KindItemInput {
-  return { ...item, fields: { ...(item.fields ?? {}), availability: "yes", [LOCAL_FILE_FIELD]: "yes" } };
-}
-
-/**
- * A Local Scene whose only file is Missing (ticket 08): kept, with its id, history and details, but
- * hidden from StashFlow's lists. `localFile` "no" marks it (no other Scene carries "no"), and the
- * adapter leaves such Scenes out of every list while any exist (`sceneQuery`'s `hideMissing`).
- */
+/** A Local Scene whose only file is Missing (ticket 08): kept, with its id, history and details, but hidden (`hiddenFromLists`). */
 export function hiddenLocalSceneItem(file: LocalFileRecord, details?: LocalSceneDetails): KindItemInput {
-  const item = localSceneItem(file, details ?? undefined);
-  return { ...item, fields: { ...(item.fields ?? {}), availability: "no", [LOCAL_FILE_FIELD]: "no" } };
+  return hiddenFromLists(localSceneItem(file, details ?? undefined));
 }
 
 /** A file name as a title: no folders or extension, its `.` and `_` separators as spaces. */
@@ -125,11 +113,6 @@ export function localSceneItem(file: LocalFileRecord, details: LocalSceneDetails
 export function kindsOf(host: Host): KindsService {
   if (!host.kinds) throw new Error("kinds service missing: the manifest must declare the scene kind");
   return host.kinds;
-}
-
-/** Write a StashDB Scene with its Local file: Available, and marked as having one. */
-export async function writeSceneWithFile(host: Host, scene: StashScene, filters: CatalogueFilters): Promise<void> {
-  await kindsOf(host).upsert(KIND, [withLocalFile(sceneToItem(scene, true, filters))]);
 }
 
 /**

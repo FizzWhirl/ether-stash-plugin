@@ -53,6 +53,16 @@ export interface StashPerformerRef {
   cup_size?: string | null;
   breast_type?: string | null;
   career_start_year?: number | null;
+  /**
+   * ThePornDB's Performers only: what their record says that can show them to be a StashDB
+   * Performer (`theporndb/performer-pairs.ts`). Never written to an item.
+   */
+  identity?: {
+    birthday: string | null;
+    links: string[];
+    /** The StashDB Performer one of `links` names (`stashdb.org/performers/<uuid>`), by id. */
+    stashdb: string | null;
+  };
 }
 
 export interface StashStudioRef {
@@ -66,6 +76,16 @@ export interface StashStudioRef {
    * sister Studios' names (`Vixen.21.02.18.Freya.Mayer.Intimates.Series`, `withSisters`).
    */
   parent: { id: string; name: string; aliases?: string[]; sisters?: string[] } | null;
+  /**
+   * ThePornDB only: the site's network when it is not its parent (`theporndb/source.ts`), which
+   * tells a creator's own page on a clip platform apart (`isCreatorSite`). StashDB has none.
+   */
+  network?: { id: string; name: string } | null;
+  /**
+   * ThePornDB only: the Studio's site address, which pairs it with a StashDB Studio when both keys
+   * are set (`sameStudioAcrossSources`, `theporndb/gap-fill.ts`).
+   */
+  url?: string | null;
 }
 
 /** A Studio named after its parent with a dash: `Vixen Media Group - Behind The Scenes`. */
@@ -95,7 +115,15 @@ export interface StashScene {
   performers: { as: string | null; performer: StashPerformerRef }[];
   tags: { id: string; name: string; aliases?: string[]; category?: { name: string } | null }[];
   images: StashImage[];
+  /**
+   * ThePornDB only: a JAV title (`/jav`) or a movie (`/movies`) rather than one of its Scenes
+   * (`theporndb/jav-movies.ts`); absent for a Scene. StashDB has none.
+   */
+  sceneType?: SceneType;
 }
+
+/** What a ThePornDB Scene is besides a Scene, as the `sceneType` field spells it (the manifest declares the values). */
+export type SceneType = "JAV" | "Movie";
 
 /** A Performer as the Stash adapter shows one (`PerformerData` in StashFlow). */
 export interface StashPerformer {
@@ -275,6 +303,8 @@ const FINGERPRINT_SCENES = `query FingerprintScenes($fingerprints: [[Fingerprint
 const QUERY_SCENES = `query QueryScenes($input: SceneQueryInput!) {
   queryScenes(input: $input) { count scenes { ${SCENE_FIELDS} } }
 }`;
+/** The same query under its own name, for `studioScenesFrom`'s pages. */
+const STUDIO_SCENES_FROM = QUERY_SCENES.replace("query QueryScenes(", "query StudioScenesFrom(");
 
 /**
  * StashDB's scene search (stash-box `searchScenes`, read 2026-11-28 from its
@@ -284,6 +314,11 @@ const QUERY_SCENES = `query QueryScenes($input: SceneQueryInput!) {
  */
 const SEARCH_SCENES = `query SearchScenes($term: String!, $perPage: Int!) {
   searchScenes(term: $term, page: 1, per_page: $perPage) { scenes { ${SCENE_FIELDS} } }
+}`;
+
+/** The same search a page at a time, with StashDB's count of what it finds: a Viewer's search looked up (`stashdb/lookups.ts`). */
+const SEARCH_SCENE_PAGE = `query SearchScenePage($term: String!, $page: Int!, $perPage: Int!) {
+  searchScenes(term: $term, page: $page, per_page: $perPage) { count scenes { ${SCENE_FIELDS} } }
 }`;
 
 const TRENDING_SCENES = `query TrendingScenes($input: SceneQueryInput!) { queryScenes(input: $input) { scenes { id } } }`;
@@ -316,6 +351,32 @@ export interface WordStudio {
   deleted?: boolean | null;
 }
 const WORD_STUDIO_FIELDS = "id name aliases urls { url } deleted";
+
+/** A Performer as `performersByName` answers it: what shows whether a ThePornDB Performer is them. */
+export interface NamedPerformer {
+  id: string;
+  name: string;
+  disambiguation: string | null;
+  aliases?: string[] | null;
+  gender: string | null;
+  birth_date: string | null;
+  urls?: { url: string }[] | null;
+  images?: { url: string }[] | null;
+  deleted?: boolean | null;
+  /** The Performer StashDB merged this one into, if it did. */
+  merged_into_id?: string | null;
+}
+const NAMED_PERFORMER_FIELDS = "id name disambiguation aliases gender birth_date urls { url } images { url } deleted merged_into_id";
+/**
+ * Performers StashDB's search answers for a name (`searchPerformer`, its full-text index of names
+ * and aliases, best first). Not `queryPerformers`: there `name` is a substring match (stash-box
+ * `internal/service/performer/query.go`: `ILIKE '%'||value||'%'`, quotes not stripped, so a quoted
+ * name matches nothing) and `alias` is not read at all (re-reviewed against stash-box main
+ * 4de5e1c and v0.10.3, 2026-12-19).
+ */
+const NAMED_PERFORMERS = 25;
+/** Performers asked by id in one request (`performersById`). */
+export const PERFORMERS_BY_ID = 50;
 
 const TAG_FIELDS = "id name aliases description created updated";
 
@@ -368,9 +429,10 @@ export interface StashDB {
   /**
    * One page of non-deleted Scenes, newest released first (`sort: DATE`, ties by id; StashDB puts
    * the few undated first), within the owner's import scope: a first build's order, so the Scenes
-   * most likely wanted arrive first (`sync.ts`). Pages start at 1.
+   * most likely wanted arrive first (`sync.ts`). Pages start at 1. With `filter`, only a Studio's
+   * (its child Studios' too) or Performers' Scenes: their list as a Viewer scrolls it (`stashdb/lookups.ts`).
    */
-  scenesByDate(page: number, perPage: number, scope?: SceneScope): Promise<ScenePage>;
+  scenesByDate(page: number, perPage: number, scope?: SceneScope, filter?: SceneFilter): Promise<ScenePage>;
   /**
    * One page of non-deleted Scenes, oldest created first: an order an edit does not change, so a
    * walk whose pages are asked minutes apart reads every Scene once (a Scene created meanwhile comes
@@ -383,6 +445,12 @@ export interface StashDB {
    */
   trending?(limit: number): Promise<string[]>;
   /**
+   * StashDB's most trending Scenes now, whole, most trending first: on a Scope that is not whole the
+   * daily fetch keeps those the Catalogue lacks (`catalogue/trending.ts`). One request; 500 Scenes
+   * are about a third of a full walk page (1,500 measured under 6.3 MiB), well under Ether's 10 MiB.
+   */
+  trendingScenes?(limit: number): Promise<StashScene[]>;
+  /**
    * The Scenes released on `date` (`YYYY-MM-DD`) with any of these Performers (by id), at most
    * `perPage`. For the recent-release feed (`playback/feed.ts`).
    */
@@ -393,16 +461,40 @@ export interface StashDB {
    */
   studioScenesNear?(date: string, studioIds: string[], perPage: number): Promise<StashScene[]>;
   /**
+   * One page of these Studios' Scenes (by id) dated `date` (`YYYY-MM-DD`) or later, oldest first
+   * (ties by id, StashDB's own order): which ThePornDB Scenes StashDB holds (`theporndb/gap-fill.ts`).
+   * Pages start at 1.
+   */
+  studioScenesFrom?(date: string, studioIds: string[], page: number, perPage: number): Promise<ScenePage>;
+  /**
    * Studios a name or release name may mean by `text`: by name, alias or parent's name, and, for one
    * word, by web address (`matching/studio-word.ts` decides which it names). One request.
    */
   studiosByWord?(text: string): Promise<WordStudio[]>;
+  /**
+   * Studios that may be the one another source names `name` at `url`, in one request (`studiosLike`
+   * explains the asks): whether one is, is the caller's to decide (`theporndb/studio-pairs.ts`).
+   * With `fits`, a name ask's further pages are read while none found fits (`LIKE_PAGES` at most).
+   */
+  studiosLike?(name: string, url?: string | null, fits?: (s: WordStudio) => boolean): Promise<WordStudio[]>;
+  /**
+   * The Performers StashDB's search finds for `name` (`searchPerformer`, names and aliases), at most
+   * `NAMED_PERFORMERS`: whether one is known by the name is the caller's to read. One request.
+   */
+  performersByName?(name: string): Promise<NamedPerformer[]>;
+  /**
+   * Performers by id, in order, as `performersByName` answers them (a deleted or merged one says
+   * so); an unknown id is null. One request for at most `PERFORMERS_BY_ID`.
+   */
+  performersById?(ids: string[]): Promise<(NamedPerformer | null)[]>;
   /**
    * StashDB's scene search for `term` (`searchScenes`), best first, at most `perPage`: any word may
    * match the title, Performers, Studio, date or code. For Local files named without a date
    * (`local/identify.ts`). May include deleted Scenes.
    */
   searchScenes(term: string, perPage: number): Promise<StashScene[]>;
+  /** The same search's page `page` (from 1), with StashDB's count of the Scenes it finds. May include deleted Scenes. */
+  searchScenePage?(term: string, page: number, perPage: number): Promise<ScenePage>;
   /**
    * The Scenes holding any of each file's fingerprints (`findScenesBySceneFingerprints`): one list of
    * Scenes per file, in order, each Scene's fingerprints with their hash, algorithm and duration.
@@ -458,6 +550,36 @@ export const siteUrls = (word: string): string[] => {
 /** `queryStudios` by each of a word's site addresses, as aliases `<prefix>0`…: one request still. */
 const byUrlFields = (prefix: string, vars: string[]) =>
   vars.map((v, k) => ` ${prefix}${k}: queryStudios(input: { url: ${v}, page: 1, per_page: 5, sort: NAME, direction: ASC }) { studios { ${WORD_STUDIO_FIELDS} } }`).join("");
+
+/** Studios each `studiosLike` ask reads, at most; a name's own Studio is among few. */
+const LIKE_STUDIOS = 50;
+/** Pages a `studiosLike` name ask reads at most, while none of what it found is the Studio. */
+const LIKE_PAGES = 3;
+/** A `studiosLike` pattern spells every letter apart only for names this long: shorter ones match too much. */
+const LETTERS_APART_FROM = 5;
+
+/**
+ * StashDB's Studio search takes its text as an SQL `LIKE` pattern inside `%…%`, unescaped
+ * (stash-box `internal/service/studio/query.go`, read 2026-12-19: `"%" + *input.Name + "%"`), so
+ * `%` stands for any run of characters and `_` for one. A name as such a pattern: its words (runs
+ * of letters and digits, lower-cased) joined by `%`, so `Team Skeet` finds `TeamSkeet` and
+ * `Team-Skeet`; a letter outside ASCII is `_`, so an accent one source writes and the other leaves
+ * out does not count. `apart`: every letter and digit joined by `%` (`OnlyBBC` finds `Only BBC`).
+ * Null when nothing is left.
+ */
+export function studioNamePattern(name: string, apart = false): string | null {
+  const chars = [...name.normalize("NFC").toLowerCase()].map((c) => (/[a-z0-9]/.test(c) ? c : /[\p{L}\p{N}]/u.test(c) ? "_" : " "));
+  const words = chars.join("").split(" ").filter((w) => w !== "");
+  if (words.length === 0) return null;
+  return apart ? words.join("").split("").join("%") : words.join("%");
+}
+
+/** The root addresses a Studio at `url` may be stored as on StashDB, which matches an address exactly (`siteUrls`). */
+export function studioUrls(url: string | null | undefined): string[] {
+  const host = /^(?:[a-z][a-z0-9+.-]*:\/\/)?(?:www\.)?([^/?#:\s]+)/i.exec(url?.trim() ?? "")?.[1]?.toLowerCase();
+  if (!host || !host.includes(".")) return [];
+  return ["https://", "https://www.", "http://", "http://www."].map((p) => `${p}${host}/`);
+}
 
 const FIND_BY_KIND = { performer: "findPerformer", studio: "findStudio", tag: "findTag" } as const;
 
@@ -576,9 +698,9 @@ export function createStashDB(options: StashDBOptions): StashDB {
       await withSisters(data.queryScenes.scenes);
       return data.queryScenes;
     },
-    async scenesByDate(page, perPage, scope) {
+    async scenesByDate(page, perPage, scope, filter) {
       const data = await call<{ queryScenes: ScenePage }>(QUERY_SCENES, {
-        input: { ...scopeInput(scope, undefined), page, per_page: perPage, sort: "DATE", direction: "DESC" },
+        input: { ...scopeInput(scope, filter), ...filterInput(filter), page, per_page: perPage, sort: "DATE", direction: "DESC" },
       });
       await withSisters(data.queryScenes.scenes);
       return data.queryScenes;
@@ -596,6 +718,12 @@ export function createStashDB(options: StashDBOptions): StashDB {
       });
       return data.queryScenes.scenes.map((s) => s.id);
     },
+    async trendingScenes(limit) {
+      const data = await call<{ queryScenes: ScenePage }>(QUERY_SCENES, {
+        input: { page: 1, per_page: limit, sort: "TRENDING", direction: "DESC" },
+      });
+      return withSisters(data.queryScenes.scenes);
+    },
     async scenesOn(date, performerIds, perPage) {
       const data = await call<{ queryScenes: ScenePage }>(QUERY_SCENES, {
         input: { date: { value: date, modifier: "EQUALS" }, performers: { value: performerIds, modifier: "INCLUDES" }, page: 1, per_page: perPage, sort: "DATE", direction: "DESC" },
@@ -609,6 +737,14 @@ export function createStashDB(options: StashDBOptions): StashDB {
       });
       return withSisters(data.queryScenes.scenes);
     },
+    async studioScenesFrom(date, studioIds, page, perPage) {
+      const dayBefore = new Date(Date.parse(`${date}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
+      const data = await call<{ queryScenes: ScenePage }>(STUDIO_SCENES_FROM, {
+        input: { date: { value: dayBefore, modifier: "GREATER_THAN" }, studios: { value: studioIds, modifier: "INCLUDES" }, page, per_page: perPage, sort: "DATE", direction: "ASC" },
+      });
+      await withSisters(data.queryScenes.scenes);
+      return data.queryScenes;
+    },
     async studiosByWord(text) {
       const urls = oneWord(text) ? siteUrls(text) : [];
       const vars = urls.map((_, k) => `$u${k}`);
@@ -617,9 +753,55 @@ export function createStashDB(options: StashDBOptions): StashDB {
       const seen = new Set<string>();
       return [data.n, ...vars.map((_, k) => data[`u${k}`])].flatMap((d) => d?.studios ?? []).filter((s) => !seen.has(s.id) && seen.add(s.id));
     },
+    async studiosLike(name, url, fits) {
+      // w: the name's words in its name; n: the same in its name, aliases or parent's name; c: its
+      // letters apart, in its name; u<k>: each root address of its site, then of its name as one word.
+      const words = studioNamePattern(name);
+      const apart = studioNamePattern(name, true);
+      const squashed = words?.replace(/%/g, "") ?? "";
+      const urls = [...new Set([...studioUrls(url), ...(/^[a-z0-9]{5,}$/.test(squashed) ? siteUrls(squashed) : [])])];
+      const asks: [string, string, string][] = [];
+      if (words) asks.push(["w", "name", words], ["n", "names", words]);
+      if (apart && apart.replace(/%/g, "").length >= LETTERS_APART_FROM && apart !== words) asks.push(["c", "name", apart]);
+      const vars = urls.map((_, k) => `$u${k}`);
+      if (asks.length === 0 && vars.length === 0) return [];
+      const named = (list: typeof asks, page: number) =>
+        list.map(([k, field]) => ` ${k}: queryStudios(input: { ${field}: $${k}, page: ${page}, per_page: ${LIKE_STUDIOS}, sort: NAME, direction: ASC }) { count studios { ${WORD_STUDIO_FIELDS} } }`).join("");
+      const q = `query StudiosLike(${[...asks.map(([k]) => `$${k}: String!`), ...vars.map((v) => `${v}: String!`)].join(", ")}) {${named(asks, 1)}${byUrlFields("u", vars)} }`;
+      const data = await call<Record<string, { count?: number; studios: WordStudio[] } | null>>(q, { ...Object.fromEntries(asks.map(([k, , v]) => [k, v])), ...Object.fromEntries(urls.map((u, k) => [`u${k}`, u])) });
+      const seen = new Set<string>();
+      const found = Object.values(data).flatMap((d) => d?.studios ?? []).filter((s) => !seen.has(s.id) && seen.add(s.id));
+      // A name's pattern can find a page of other Studios sorting before it ("X-Art": `x%art` finds
+      // "Sex Art …"): while none is it and an ask has more, its next pages, `LIKE_PAGES` in all.
+      let more = asks.filter(([k]) => (data[k]?.count ?? 0) > LIKE_STUDIOS);
+      for (let page = 2; fits && page <= LIKE_PAGES && more.length > 0 && !found.some(fits); page++) {
+        const next = await call<Record<string, { count?: number; studios: WordStudio[] } | null>>(`query StudiosLike(${more.map(([k]) => `$${k}: String!`).join(", ")}) {${named(more, page)} }`, Object.fromEntries(more.map(([k, , v]) => [k, v])));
+        for (const s of Object.values(next).flatMap((d) => d?.studios ?? [])) if (!seen.has(s.id) && seen.add(s.id)) found.push(s);
+        more = more.filter(([k]) => (next[k]?.count ?? 0) > page * LIKE_STUDIOS);
+      }
+      return found;
+    },
+    async performersByName(name) {
+      // `searchPerformer` is marked deprecated for `searchPerformers` (paged), which StashDB's build may not have yet.
+      const q = `query PerformersByName($s: String!) { searchPerformer(term: $s, limit: ${NAMED_PERFORMERS}) { ${NAMED_PERFORMER_FIELDS} } }`;
+      return (await call<{ searchPerformer: NamedPerformer[] | null }>(q, { s: name.trim() })).searchPerformer ?? [];
+    },
+    async performersById(ids) {
+      const list = ids.slice(0, PERFORMERS_BY_ID);
+      if (list.length === 0) return [];
+      // p0: findPerformer(id: $i0) { … } …, one id each.
+      const q = `query PerformersById(${list.map((_, i) => `$i${i}: ID!`).join(", ")}) { ${list.map((_, i) => `p${i}: findPerformer(id: $i${i}) { ${NAMED_PERFORMER_FIELDS} }`).join(" ")} }`;
+      const data = await call<Record<string, NamedPerformer | null>>(q, Object.fromEntries(list.map((id, i) => [`i${i}`, id])));
+      return list.map((_, i) => data[`p${i}`] ?? null);
+    },
     async searchScenes(term, perPage) {
       const data = await call<{ searchScenes: { scenes: StashScene[] } }>(SEARCH_SCENES, { term, perPage });
       return withSisters(data.searchScenes.scenes);
+    },
+    async searchScenePage(term, page, perPage) {
+      const data = await call<{ searchScenes: ScenePage }>(SEARCH_SCENE_PAGE, { term, page, perPage });
+      await withSisters(data.searchScenes.scenes);
+      return data.searchScenes;
     },
     async scenesByFingerprints(files) {
       const out: StashScene[][] = [];

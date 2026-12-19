@@ -12,7 +12,7 @@ import { containerOf, localMenuLabel, type LocalSource } from "../local/sources.
 import { readJSON } from "../storage.ts";
 import type { Candidate } from "../playback/search.ts";
 import { cardStamp } from "../local/pictures.ts";
-import { isLocalSceneId } from "../catalogue/scene-id.ts";
+import { isLocalSceneId, sourceOfId } from "../catalogue/scene-id.ts";
 import { SVG_CLEANER_VERSION } from "./svg-clean.ts";
 import { ReleaseStore } from "../playback/store.ts";
 import { handOrder } from "../playback/resolve.ts";
@@ -52,6 +52,17 @@ export const IMAGE_SIZE = 600;
  */
 export const localPictureLink = (id: string, title: string, picture?: string) =>
   `${MOUNT}/scene/${encodeURIComponent(id)}/screenshot?v=${cardStamp(picture ? `${title}\u0000${picture}` : title)}`;
+
+/**
+ * A ThePornDB Scene's picture: the adapter's screenshot route, which Ether answers with the kept
+ * item's poster art through its image proxy (`routes.ts`), so the app never reaches ThePornDB's
+ * or a site's image host itself. The stamp follows the picture's address, so a changed picture
+ * loads afresh. Null when ThePornDB has no picture of it.
+ */
+export function artLink(item: Pick<Item, "id" | "art">): string | null {
+  const poster = item.art?.find((a) => a.role === "poster")?.url;
+  return poster ? `${MOUNT}/scene/${encodeURIComponent(item.id)}/screenshot?v=${cardStamp(poster)}` : null;
+}
 
 /**
  * A Studio logo StashDB has only as SVG, which StashFlow cannot draw: the adapter's route serves
@@ -159,7 +170,8 @@ export function toStashScene(item: Item, state: SceneState = NO_STATE, stream?: 
       {
         __typename: "VideoFile",
         id,
-        path: `stashdb:${id}`,
+        // The source the Scene is from, never StashDB for a ThePornDB Scene (`scene-id.ts`).
+        path: `${sourceOfId(id) === "theporndb" ? "theporndb" : "stashdb"}:${id}`,
         basename: item.title,
         size: 0,
         duration,
@@ -174,7 +186,7 @@ export function toStashScene(item: Item, state: SceneState = NO_STATE, stream?: 
     ],
     paths: {
       __typename: "ScenePathsType",
-      screenshot: isLocalSceneId(id) ? localPictureLink(id, item.title, (item.hints as { picture?: string } | undefined)?.picture) : imageLink("scene", id, h.image),
+      screenshot: isLocalSceneId(id) ? localPictureLink(id, item.title, (item.hints as { picture?: string } | undefined)?.picture) : sourceOfId(id) === "theporndb" ? artLink(item) : imageLink("scene", id, h.image),
       preview: null,
       stream: stream ?? `${MOUNT}/scene/${encodeURIComponent(id)}/stream`,
       webp: null,

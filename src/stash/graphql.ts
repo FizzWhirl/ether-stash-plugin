@@ -18,12 +18,16 @@ import { stashImageId } from "../catalogue/item.ts";
 import { PERFORMER_KIND } from "../catalogue/performers.ts";
 import { itemPerformer } from "./performer-catalogue.ts";
 import type { Host } from "../host.ts";
-import { STASHDB_URL, type StashDB } from "../stashdb/client.ts";
-import { isLocalSceneId, isSceneId, isStashDbId } from "../catalogue/scene-id.ts";
+import type { StashDB } from "../stashdb/client.ts";
+import { isLocalSceneId, isSceneId, isStashDbId, isThePornDbId, sourceOfId, THEPORNDB_PREFIX } from "../catalogue/scene-id.ts";
+import { askForFoundScenes } from "../lookups/found-scenes.ts";
+import { listsGrew } from "./paging.ts";
+import { thePornDBAnswersDirectory, thePornDBSizes, thePornDBPerformer, thePornDBPerformers, thePornDBStudio, thePornDBStudios, thePornDBTag, thePornDBTags } from "./theporndb-directory.ts";
 import { editsDetails, localSceneUpdate, mayEditLocalScenes, OWNER_EDITS } from "../local/stashflow-edit.ts";
 import { withArguments } from "./arguments.ts";
-import { findPerformer, findPerformers, findStudio, findStudios, findTag, findTags, nameLookup, searchReader, stashdbOf, stats, studioLogos } from "./directory.ts";
+import { findPerformer, findPerformers, findStudio, findStudios, findTag, findTags, nameLookup, searchReader, stashDbSizes, stashdbOf, stats, studioLogos } from "./directory.ts";
 import { withTagIds } from "./tag-ids.ts";
+import { stashIdOf } from "./stash-ids.ts";
 import { setExactViewer } from "./exact.ts";
 import { etherStateOf, PresetRefused, ViewerState, type FavouriteKind, type Favourites, type Preset } from "./viewer-state.ts";
 import { MAX_FACET_VALUES } from "./paging.ts";
@@ -42,10 +46,17 @@ import { fillSelection, type Derive } from "./selection.ts";
 import { findGroup, findGroups, listGroups, type GroupContext, type SceneRunner } from "./groups.ts";
 import { askForReleases } from "../playback/asked.ts";
 import { mergeFoldsFor } from "../local/fold.ts";
+import { mergeThePornDBFor } from "../theporndb/merge.ts";
+import { noteLookedUp } from "../scope/seen.ts";
+import { mergedInto } from "../theporndb/merged.ts";
 import { isLocalSourceId, localFileSources } from "../local/sources.ts";
 import { directVersion } from "./versions.ts";
 import { defaultRelease } from "../playback/resolve.ts";
 import { birthDates } from "./births.ts";
+import { favouriteHistoryChanged } from "../theporndb/favourites.ts";
+import { stashDbFavouriteChanged } from "../stashdb/history.ts";
+import { readApiKey } from "../stashdb/key.ts";
+import { stashDbPerformerOf } from "../theporndb/performer-pair-store.ts";
 
 /** The Stash version StashFlow's contract was validated against (Phase 0). */
 export const STASH_VERSION = "v0.32.1";
@@ -116,6 +127,8 @@ export interface GraphQLOptions {
   away?: boolean;
   /** The time of a play or an O the Viewer reports (tests set it; otherwise the clock). */
   now?: () => number;
+  /** When the answer must be on its way, StashFlow giving up at 15 s (`viewerAnswerBy`); otherwise 13 s from now. */
+  answerBy?: number;
 }
 
 /**
@@ -171,6 +184,9 @@ const PERSONAL: Record<string, (vars: Record<string, unknown>, now: number) => P
   UpdateStudioFavorite: (v) => star("studio", "studioUpdate", "Studio", v.favorite),
   UpdateTagFavorite: (v) => star("tag", "tagUpdate", "Tag", v.favorite),
 };
+
+/** The favourite mutations whose ThePornDB Studio or Performer has its history walked. */
+const FAVOURITE_KIND: Record<string, "studio" | "performer"> = { UpdateStudioFavorite: "studio", UpdatePerformerFavorite: "performer" };
 
 /** The personal mutations on a Scene, whose id may be a Local Scene's (`scene-id.ts`). */
 const SCENE_PERSONAL = new Set(Object.keys(PERSONAL).filter((op) => op.startsWith("Scene") || op === "UpdateSceneRating"));
@@ -295,17 +311,18 @@ async function answerPresets(op: string, vars: Record<string, unknown>, state: V
   }
 }
 
-/** Types whose ids are StashDB's own, so their `stash_ids` can be told. */
-const FROM_STASHDB = new Set(["Scene", "Performer", "Studio", "Tag"]);
+/** Types whose ids are a Catalogue source's own, so their `stash_ids` can be told (`stash-ids.ts`). */
+const FROM_SOURCE = new Set(["Scene", "Performer", "Studio", "Tag"]);
 
 /**
  * Real values for fields a reply lacks, where the adapter knows them without asking anything:
- * a Scene's, Performer's, Studio's or Tag's StashDB id (every id here is one), and an O-count of
+ * a Scene's, Performer's, Studio's or Tag's id at its source (StashDB's or ThePornDB's), and an O-count of
  * 0 where none is kept. Everything else missing gets its type's empty value (`selection.ts`).
  */
 const derived: Derive = (type, field, object) => {
-  if (field === "stash_ids" && FROM_STASHDB.has(type) && typeof object.id === "string" && isStashDbId(object.id)) {
-    return [{ __typename: "StashID", endpoint: STASHDB_URL, stash_id: object.id }];
+  if (field === "stash_ids" && FROM_SOURCE.has(type) && typeof object.id === "string") {
+    const at = stashIdOf(object.id);
+    if (at) return [{ __typename: "StashID", ...at }];
   }
   if (field === "o_counter") return 0;
   return undefined;
@@ -335,10 +352,37 @@ export async function answer(host: Host, request: GraphQLRequest, options: Graph
   return result;
 }
 
+/**
+ * The request's Scene ids as the StashDB Scenes they were Merged into, when one is a Merged
+ * ThePornDB Scene's (`theporndb/merge.ts`): a play, resume point, rating, O-count or look-up
+ * of the old id acts on its twin.
+ */
+export async function toMergedTwins(host: Host, vars: Record<string, unknown>): Promise<Record<string, unknown>> {
+  // Wherever a Scene id is (`id`, `input.id`, `ids`, `scene_ids`, a filter's `id` criterion): any
+  // string that is a Merged id. A Performer's or Studio's `tpdb-` id is never one.
+  const found: string[] = [];
+  const collect = (v: unknown): void => {
+    if (typeof v === "string") {
+      if (v.toLowerCase().startsWith(THEPORNDB_PREFIX)) found.push(v);
+    } else if (Array.isArray(v)) v.forEach(collect);
+    else if (v && typeof v === "object") Object.values(v).forEach(collect);
+  };
+  collect(vars);
+  const into = found.length > 0 ? await mergedInto(host.kv, found) : new Map<string, string>();
+  if (into.size === 0) return vars;
+  const swap = (v: unknown): unknown => {
+    if (typeof v === "string") return into.get(v.toLowerCase()) ?? v;
+    if (Array.isArray(v)) return v.map(swap);
+    if (v && typeof v === "object") return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, swap(x)]));
+    return v;
+  };
+  return swap(vars) as Record<string, unknown>;
+}
+
 async function answerData(host: Host, request: GraphQLRequest, options: GraphQLOptions): Promise<GraphQLResult> {
   const op = operationOf(request);
   // Each root argument under its own name, however the client named its variables (`arguments.ts`).
-  const vars = withArguments(request.query, op, request.variables);
+  const vars = await toMergedTwins(host, withArguments(request.query, op, request.variables));
   if (!op) return error("The request names no operation.", "BAD_REQUEST");
   if (READ_ONLY.has(op)) return error("This server is read-only: it shows the StashDB Catalogue and cannot change it.", "READ_ONLY");
   if (op in EMPTY) return { data: EMPTY[op] };
@@ -346,6 +390,8 @@ async function answerData(host: Host, request: GraphQLRequest, options: GraphQLO
   setExactViewer(host, options.viewer);
   // Folds this Viewer's history has not been merged for yet are merged first (`local/fold.ts`).
   if (options.viewer) await mergeFoldsFor(host, options.viewer).catch(() => undefined);
+  // So are ThePornDB Scenes Merged into StashDB's (`theporndb/merge.ts`).
+  if (options.viewer) await mergeThePornDBFor(host, options.viewer).catch(() => undefined);
   const state = options.viewer ? new ViewerState(host.kv, options.viewer, etherStateOf(host)) : null;
   try {
     // StashFlow's edit screen saves a Scene's details with `SceneUpdate`: a Local Scene takes
@@ -366,11 +412,19 @@ async function answerData(host: Host, request: GraphQLRequest, options: GraphQLO
     if (personal) {
       const id = String(vars.id ?? ((vars.input ?? {}) as { id?: unknown }).id ?? "");
       if (!state) return error("Sign in with an Ether token to save this.", "UNAUTHENTICATED");
-      // A Scene's id may be a Local Scene's; a Performer's, Studio's or Tag's is always StashDB's.
-      if (!(SCENE_PERSONAL.has(op) ? isSceneId(id) : isStashDbId(id))) return error(`No such item: ${id}`, "NOT_FOUND");
-      const run = personal(vars, options.now?.() ?? Date.now());
+      // A Scene's id may be a Local or ThePornDB Scene's; a Performer's, Studio's or Tag's StashDB's or ThePornDB's.
+      if (!(SCENE_PERSONAL.has(op) ? isSceneId(id) : isStashDbId(id) || isThePornDbId(id))) return error(`No such item: ${id}`, "NOT_FOUND");
+      const now = options.now?.() ?? Date.now();
+      const run = personal(vars, now);
       if (typeof run === "string") return error(run, "READ_ONLY");
       const data = await run(state, id);
+      // A Favourite's whole history is walked while any Viewer favours it: ThePornDB's
+      // (`theporndb/favourites.ts`), and StashDB's on a Scope that is not whole (`stashdb/history.ts`).
+      const starred = FAVOURITE_KIND[op];
+      if (starred) {
+        await favouriteHistoryChanged(host, starred, id, now);
+        await stashDbFavouriteChanged(host, starred, id, now);
+      }
       if (reportsPlay(op, vars)) await noteSetup(host, "scenePlayed");
       return { data };
     }
@@ -395,6 +449,8 @@ async function answerData(host: Host, request: GraphQLRequest, options: GraphQLO
       groups,
     });
     const runScenes = finder.find;
+    // ThePornDB answers the directory: a token saved, no StashDB key, none handed in (the tests').
+    const alone = async () => !options.stashdb && (await thePornDBAnswersDirectory(host));
     const runForGroups: SceneRunner = (filter, sceneFilter, newest) => runScenes(filter, sceneFilter, newest);
     switch (op) {
       case "GetVersion":
@@ -402,6 +458,12 @@ async function answerData(host: Host, request: GraphQLRequest, options: GraphQLO
       case "FindScenes": {
         const filter = (vars.filter ?? {}) as FindFilter;
         const page = filter.page ?? 1;
+        // A search, or a Studio's or Performer's Scenes: each looked-up source's pages this page
+        // reaches asked within this request and kept (StashDB's first), else left for Background work; this answer
+        // is what is kept then (Lookups, `lookups/lookups.ts`). Kept into the list, a page that ended
+        // it before is read again (`listsGrew`).
+        const asked = await askForFoundScenes(host, filter, (vars.scene_filter ?? {}) as Record<string, unknown>, options.answerBy);
+        listsGrew(host, asked.grew);
         // How the search box was read, so a poor search with words no rule understood can be
         // learned from (`src/words/`): asked about at once on page 1 (`inline.ts`), else later.
         let heard: { q: string; meant: Understood | null } | null = null;
@@ -431,7 +493,11 @@ async function answerData(host: Host, request: GraphQLRequest, options: GraphQLO
           const after = inline.learned > 0 ? poor(found) : first;
           if (after && !inline.nothingToAsk) await recordMiss(host, after.q, after.left, found.count);
         }
-        const { count, items } = found;
+        listsGrew(host, false);
+        const { items } = found;
+        // A looked-up Studio's or Performer's list alone counts its source's Scenes of them, so the
+        // app pages on before they are all kept.
+        const count = asked.total !== null ? Math.max(found.count, asked.total) : found.count;
         const states = state ? await state.scenes(items.map((i) => i.id)) : new Map();
         const scenes = await filledIn(host, options.stashdb, items.map((i) => toStashScene(i, states.get(i.id))));
         return { data: { findScenes: { __typename: "FindScenesResultType", count, scenes } } };
@@ -439,6 +505,8 @@ async function answerData(host: Host, request: GraphQLRequest, options: GraphQLO
       case "FindScene": {
         const item = await findScene(host, String(vars.id ?? ""));
         if (!item) return { data: { findScene: null } };
+        // Opened: its lookup record restarts its Rolling window (`scope/seen.ts`).
+        await noteLookedUp(host, [item.id]);
         const states = state ? await state.scenes([item.id]) : new Map();
         // The Scene's Local files, best first; the Viewer's remembered version plays as Direct
         // (`versions.ts`). Opening a Scene with a Local file has its Releases searched in the
@@ -458,7 +526,7 @@ async function answerData(host: Host, request: GraphQLRequest, options: GraphQLO
         const scene = (await filledIn(host, options.stashdb, [localFirst ? withLocalFileDetails(shown, localFirst) : withReleaseFile(shown, first)]))[0]!;
         // Birth dates, so StashFlow shows each Performer's age on the Scene's date (`births.ts`).
         const db = await stashdbOf(host, options.stashdb).catch(() => null);
-        const births = db ? await birthDates(host, db, scene.performers.map((p) => p.id)).catch(() => new Map<string, string | null>()) : new Map<string, string | null>();
+        const births = await birthDates(host, db, item.id, scene.performers.map((p) => p.id)).catch(() => new Map<string, string | null>());
         const performers = scene.performers.map((p) => ({ ...p, birthdate: births.get(p.id) ?? null }));
         return { data: { findScene: { ...scene, performers, sceneStreams: sceneStreams(item.id, ticket, releases, options.kodi ? [] : local) } } };
       }
@@ -472,25 +540,38 @@ async function answerData(host: Host, request: GraphQLRequest, options: GraphQLO
         return { data: op === "SceneStreams" ? { findScene: findScene_ } : { findScene: findScene_, sceneStreams: streams } };
       }
       case "FindPerformers": {
+        // With ThePornDB alone, its own lists answer (`theporndb-directory.ts`); else StashDB's.
+        if (await alone()) return { data: { findPerformers: await thePornDBPerformers(host, (vars.filter ?? {}) as FindFilter, (vars.performer_filter ?? {}) as Record<string, unknown>, mine.performer.starred, (await readFilters(host)).list, options.answerBy) } };
         const db = await stashdbOf(host, options.stashdb);
         return { data: { findPerformers: await findPerformers(host, db, (vars.filter ?? {}) as FindFilter, (vars.performer_filter ?? {}) as Record<string, unknown>, mine.performer, (await readFilters(host)).list) } };
       }
       case "FindPerformer":
-        return { data: { findPerformer: await findPerformer(host, await stashdbOf(host, options.stashdb), String(vars.id ?? ""), mine.performer) } };
+      {
+        // A ThePornDB Performer paired with StashDB's is StashDB's (`theporndb/performer-pairs.ts`), while a StashDB key is saved.
+        const id = String(vars.id ?? "");
+        const twin = sourceOfId(id) === "theporndb" && (await readApiKey(host)) ? await stashDbPerformerOf(host.kv, id).catch(() => null) : null;
+        if (sourceOfId(id) === "theporndb" && !twin) return { data: { findPerformer: await thePornDBPerformer(host, id, mine.performer.starred, options.answerBy) } };
+        return { data: { findPerformer: await findPerformer(host, await stashdbOf(host, options.stashdb), twin ?? id, mine.performer) } };
+      }
       case "FindStudios": {
+        if (await alone()) return { data: { findStudios: await thePornDBStudios(host, (vars.filter ?? {}) as FindFilter, (vars.studio_filter ?? {}) as Record<string, unknown>, mine.studio.starred, options.answerBy) } };
         const db = await stashdbOf(host, options.stashdb);
         return { data: { findStudios: await findStudios(host, db, (vars.filter ?? {}) as FindFilter, (vars.studio_filter ?? {}) as Record<string, unknown>, mine.studio) } };
       }
       case "FindStudio":
+        if (sourceOfId(String(vars.id ?? "")) === "theporndb") return { data: { findStudio: await thePornDBStudio(host, String(vars.id), mine.studio.starred, options.answerBy) } };
         return { data: { findStudio: await findStudio(host, await stashdbOf(host, options.stashdb), String(vars.id ?? ""), mine.studio) } };
       // The marker editor's Tag picker asks the same question with fewer fields.
       case "FindTags":
       case "FindMarkerPrimaryTag":
+        if (await alone()) return { data: { findTags: await thePornDBTags(host, (vars.filter ?? {}) as FindFilter, (vars.tag_filter ?? {}) as Record<string, unknown>, mine.tag.starred, options.answerBy) } };
         return { data: { findTags: await findTags(host, await stashdbOf(host, options.stashdb), (vars.filter ?? {}) as FindFilter, (vars.tag_filter ?? {}) as Record<string, unknown>, mine.tag) } };
       case "FindTag":
+        if (sourceOfId(String(vars.id ?? "")) === "theporndb" && (await alone())) return { data: { findTag: await thePornDBTag(host, String(vars.id), mine.tag.starred, options.answerBy) } };
         return { data: { findTag: await findTag(host, await stashdbOf(host, options.stashdb), String(vars.id ?? ""), mine.tag) } };
       case "GetStats":
-        return { data: { stats: { ...(await stats(host, await stashdbOf(host, options.stashdb))), group_count: (await listGroups(groups)).length } } };
+        // With ThePornDB alone, the sizes its lists last gave, else 0: the home screen asks it nothing.
+        return { data: { stats: { ...(await stats(host, (await alone()) ? thePornDBSizes(host) : stashDbSizes(await stashdbOf(host, options.stashdb)))), group_count: (await listGroups(groups)).length } } };
       // The add-on's own Groups (`groups.ts`); Kodi's add-on asks for none.
       case "FindGroups":
         return { data: { findGroups: await findGroups(groups, (vars.filter ?? {}) as FindFilter, runForGroups) } };

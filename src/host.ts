@@ -334,6 +334,51 @@ export interface KindsService {
   played?(kind: string, id: string): void | Promise<void>;
   /** The adapter viewer's rating of one item, 0–10; 0 clears it. */
   rate?(kind: string, id: string, rating: number): void | Promise<void>;
+  /** Stars (or unstars) these items (at most 500) as the adapter viewer's favourites. */
+  favorite?(kind: string, ids: string[], on: boolean): void | Promise<void>;
+  /**
+   * The adapter viewer's favourites of this add-on's items of the kind, newest first, at most
+   * `limit` (1,000; `MaxKindFavorites`, `internal/plugins/host_viewer_state.go`, v0.4.1).
+   */
+  favorites?(kind: string, query?: { level?: string; limit?: number }): KindFavorite[] | Promise<KindFavorite[]>;
+  /** The adapter viewer's playlists, each with this add-on's items of the kind in it, in order. */
+  playlists?(kind: string): KindPlaylist[] | Promise<KindPlaylist[]>;
+  /** One of the adapter viewer's playlists, read afresh. */
+  playlist?(kind: string, id: string): KindPlaylist | Promise<KindPlaylist>;
+  /** Edits one of the adapter viewer's playlists: `remove` (positions in the whole playlist) before `add` (appended). */
+  playlistUpdate?(kind: string, id: string, update: KindPlaylistUpdate): unknown;
+}
+
+/**
+ * One of a viewer's playlists as Ether hands it to the add-on (`kinds.playlists`,
+ * `internal/plugins/host_viewer_state.go`, v0.4.1): `items` are the add-on's own items of the kind,
+ * in order, and `indexes` their positions in the whole playlist, which `total` counts.
+ */
+export interface KindPlaylist {
+  id: string;
+  title: string;
+  summary?: string;
+  smart?: boolean;
+  createdAt: number;
+  updatedAt: number;
+  total: number;
+  items?: string[];
+  indexes?: number[];
+}
+
+export interface KindPlaylistUpdate {
+  title?: string;
+  summary?: string;
+  add?: string[];
+  remove?: number[];
+}
+
+/** One of the adapter viewer's favourites (`kinds.favorites`, `KindFavorite`, v0.4.1). */
+export interface KindFavorite {
+  id: string;
+  level: string;
+  /** Unix ms. */
+  addedAt: number;
 }
 
 /** One item's state for a viewer in Ether's stores (`kinds.state`). */
@@ -788,31 +833,49 @@ export function etherHost(): Host {
       "no host: this module is running outside Ether. Use MemoryHost for tests and the dev server.",
     );
   }
-  return withKvListFixed(raw);
+  return withEtherNullsFixed(raw);
 }
 
 /**
- * `kv.list` returns `null` when nothing matches, and the TypeScript shape says `string[]`.
+ * Ether's lists that come back `null` when empty, fixed once at the boundary rather than in each
+ * caller: Ether's side is a Go slice that is nil when nothing matches, and a nil slice marshals to
+ * JSON `null` rather than `[]`, while the TypeScript shapes say an array.
  *
- * Ether's side is a Go `[]string` that is nil when the prefix matches nothing, and a nil slice
- * marshals to JSON `null` rather than `[]`. Every caller here treats the answer as an array, so the
- * result is `cannot read property 'length' of null` — measured on a real install, on the first page
- * load of a plugin with no data yet, which is exactly the fresh state a page is opened in.
+ * - `kv.list`, when the prefix matches nothing: `cannot read property 'length' of null`, measured
+ *   on a real install's first page load, with no data yet.
+ * - `kinds.items`' `items`, when no item follows the cursor (`pluginitems/store.go` `KindItems`,
+ *   v0.4.1): ThePornDB's sync stopped every run with `cannot read property '0' of null` on a
+ *   throwaway install (2026-12-19), reading for a changed Scene whose id sorts after every one held.
  *
- * Fixed once at the boundary rather than in each caller: a wrapper object that passes every other
- * service through untouched, because copying the host into a local shape would drop services Ether
- * adds later.
+ * A wrapper object that passes every other service through untouched, because copying the host
+ * into a local shape would drop services Ether adds later.
  */
-function withKvListFixed(host: Host): Host {
-  const kv = host.kv;
-  if (!kv) return host;
+function withEtherNullsFixed(host: Host): Host {
+  const { kv, kinds } = host;
   return {
     ...host,
-    kv: {
-      ...kv,
-      list: async (prefix: string) => (await kv.list(prefix)) ?? [],
-    },
+    ...(kv ? { kv: { ...kv, list: async (prefix: string) => (await kv.list(prefix)) ?? [] } } : {}),
+    ...(kinds ? { kinds: kindsFixed(kinds) } : {}),
   } as Host;
+}
+
+/**
+ * One wrapper per Ether `kinds` object: it is the instance's anchor for what it keeps in memory
+ * between requests (`instance-memory.ts`), so a new one each request would forget it all.
+ */
+const fixedKinds = new WeakMap<KindsService, KindsService>();
+function kindsFixed(kinds: KindsService): KindsService {
+  let fixed = fixedKinds.get(kinds);
+  if (!fixed) {
+    fixed = Object.assign(Object.create(kinds) as KindsService, {
+      items: async (kind: string, cursor: string, limit: number) => {
+        const page = await kinds.items(kind, cursor, limit);
+        return { ...page, items: page?.items ?? [] };
+      },
+    });
+    fixedKinds.set(kinds, fixed);
+  }
+  return fixed;
 }
 
 /**

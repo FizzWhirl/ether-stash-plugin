@@ -14,6 +14,8 @@ import type { Host, KindBrowseQuery, KindItemInput } from "../host.ts";
 import { instanceMemory } from "../instance-memory.ts";
 import { hidingStamp } from "../local/hidden.ts";
 import { queueItemsForPrewarm } from "../playback/prewarm-queue.ts";
+import { performerTwins } from "../theporndb/performer-pair-store.ts";
+import { studioTwins } from "../theporndb/stashdb-lists.ts";
 import { agesCounted } from "./age-query.ts";
 import { queryMatches } from "./browse-match.ts";
 import { COUNTED_FIELDS, readCounts } from "./counts.ts";
@@ -62,6 +64,8 @@ export function sceneFinder(host: Host, viewer: FinderViewer, known: FinderKnown
   const featuredOf = async () => featuredGenders({ featured: known.featured ?? (await readFilters(host)).list });
   const contextOf = async (featured: string[], extra: Pick<SceneContext, "listed" | "unlisted" | "hideMissing" | "understand">): Promise<SceneContext> => ({
     names: viewer.names,
+    performerTwins: (ids: string[]) => performerTwins(host.kv, ids),
+    studioTwins: (ids: string[]) => studioTwins(host.kv, ids),
     ...(viewer.favouritePerformers ? { favouritePerformers: viewer.favouritePerformers } : {}),
     ...(viewer.history ? { history: viewer.history } : {}),
     trending: async () => (await readTrending(host.kv)).ids,

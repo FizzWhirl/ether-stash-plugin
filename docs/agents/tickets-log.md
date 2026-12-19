@@ -2,3 +2,854 @@
 
 What each ticket built, the seams to reuse, decisions, and anything left for later
 (`docs/agents/implementer.md`). The log of the work before v1.0.0 is in the private history.
+
+## #45 ThePornDB: Build the Catalogue on a ThePornDB-only install (2026-12-19)
+
+- **Built (rolling, the Owner's decision of 2026-12-19, not the issue's one-off):**
+  `readNewReleaseDays` reads an empty `newReleaseDays` as 7 with ThePornDB alone (`thePornDBAlone`:
+  no StashDB key, no StashDB Scenes held) and 0 otherwise; the schema's `default: 0` is gone (Ether
+  stores declared defaults). `newScenesAction` (`catalogue/sync-now.ts`) is Build the Catalogue on a
+  ThePornDB-only install: Run now on `theporndb-new-releases`, or "is 0" (`NO_NEW_DAYS`).
+  `walkDayPage`/`resumeAt` (`widening.ts`) are one page of a day's walk; the window keeps `total`.
+  `windowProgress` feeds the Status row `new-scenes`, set-up step 3 and the wizard test. Setup
+  events `newScenesAsked`, `newScenesKept`; `canBuild` on a ThePornDB-only install until either;
+  the ThePornDB-only steps are no longer held back for the later ones. `FIRST_BUILD_STARTS` is the
+  first build's answer and its waiting wizard test, so Ether shows it once.
+- **Tests:** `test/theporndb-new-scenes-build.test.ts`; ThePornDB test installs set
+  `newReleaseDays: 0` (`thePornDBInstall`), so only what a test drives is fetched.
+- **Creator sites in the request:** no exclude parameter found (`site_operation` only includes);
+  filtered after the fetch as before.
+- No kind item field, `ITEM_SHAPE`, manifest permission or new KV key; Matching unchanged.
+
+## #10 ThePornDB 06: optional widening, Studios to always import and a window of new releases (2026-12-19)
+
+- **Built:** `src/theporndb/widening.ts`: settings `alwaysImportStudios` (multiSelect, search,
+  values JSON `{id, name}` of `tpdb-` site ids) and `newReleaseDays` (number, 0 = off, capped at
+  365), both in What to import after `creatorSites`. `followAlwaysImport` wants #8's walk for
+  `"always"` (`ALWAYS_REASON`) and unwants a Studio taken off (`theporndb/always`); it runs in the
+  want of the task `thePornDBWideningTask` (id `theporndb-new-releases`, "New releases from
+  ThePornDB", level 3, in `TASKS` just before the history task, so the walk is seen in the same
+  read). The window walks the N days up to yesterday by `scenesOn("scenes", day, page)`, newest
+  day first, a request a step, state in `theporndb/window`. `alwaysImportOptions` answers the
+  picker from `/sites?q=`. Client: `ThePornDB.getNow` (an Owner's request takes the pool's next
+  turn at once; `MOST_BORROWED_MS`). Tests: `test/theporndb-widening.test.ts`, one in
+  `test/theporndb-client.test.ts`.
+- **Seams to reuse:** `getNow` for any request an Owner waits on; `readNewReleaseDays`. #14
+  widens the gate (`thePornDBOnlyKey` in the window's want and step).
+- **Decisions:** a day is walked once, after it ends (no second read of today); an always-imported
+  creator site still follows the `creatorSites` switch; both settings are in the guided set-up's
+  import step too (it holds the What to import tab entire).
+- **Left for later:** the Status page does not list the always-imported Studios or the window's
+  progress (Background work's line does). No kind item field or manifest permission added.
+## #18 ThePornDB 14: set up for either Catalogue source (2026-12-19)
+
+- **Built:** `status/setup.ts`: step 1 "Connect a Catalogue source" (`sourceKeys`, `sourceConnected`,
+  `sourceInstruction`; `SetupFacts.thePornDBKeySaved`); `SetupRecord.thePornDB` (ThePornDB's last
+  answer, `noteKeyAnswer(host, accepted, now, "theporndb")`) and the event `studioImported`;
+  `finished` by either source's path. ThePornDB-only steps 2 and 3 are done at the first Studio
+  imported and are passed over as `next` while a later step is open. `theporndb/key.ts`
+  `thePornDBFor` notes every 401 / 2xx for step 1. `history.ts` `wantHistory` notes `studioImported`
+  for a Studio. Attention: `keys: SourceKeys` replaces `key`; reasons `key-missing` (no source at
+  all, label "Catalogue source"), `key-rejected` (StashDB), `theporndb-key-rejected`. Test reads
+  ThePornDB before the record; the rejection is said once. Wizard: `sourceTest` at
+  `SETUP_SOURCE_TEST` (`/ether/v1/setup/catalogue`, `{ok, detail, fields}`); `setupBuildAction` /
+  `buildTest` pass at once on a ThePornDB-only install. `availableAndSynced` takes ThePornDB's last
+  sync when StashDB has none. Manifest: step `stashdb` retitled, collects both keys, new test
+  route; intro, closing, import and build bodies name both sources. Test: `test/setup-either-source.test.ts`.
+- **Seams to reuse:** `sourceKeys(facts)` / `sourceConnected` for anything asking "is a Catalogue
+  source usable"; `noteSetup(host, "studioImported")` comes free with `wantHistory`.
+- **Decisions:** the wizard step keeps the key `stashdb` (Ether's `plugins_setup` is keyed by step:
+  a new key would hide installed add-ons' Scenes). Both keys: step 1 needs every saved key accepted
+  (both counted); a rejected one is named in `fields`. "First Studio imported" is a Studio's whole
+  history wanted (Favourite or automatic), not an on-demand keep. The Status page reads two more
+  small values (the token secret, `theporndb/sync`).
+- **Left for later:** #12 should add the JAV and movies switches to the wizard's import step
+  `fields` (the test keeps it equal to the What to import tab) and to step 2's ThePornDB wording;
+  with both keys the steps mean StashDB's (ThePornDB's widening, #14, adds nothing to set-up).
+  No kind item field or manifest permission added.
+## #12 ThePornDB 08: JAV titles and movies, each behind a switch (2026-12-19)
+
+- **Built:** `src/theporndb/jav-movies.ts`: settings `jav` / `movies` (bool, off, What to import
+  and the set-up's import step), `listsKept(host)` (`["scenes", "jav"?, "movies"?]`), `keptKind`,
+  `sceneTypeOf`, `LIST_OF_TYPE` / `listOfScene`, `releaseProductCode`, `codeSearches`. Product codes:
+  `src/matching/product-code.ts` (`normalCode`, `titleCode`, `productCode`, `releaseCodeParts`,
+  `sameProductCode`), now also rule (f)'s, Play's search's and the Pack check's title code (3–6
+  digits where they read 3–5).
+  `StashScene.sceneType?: "JAV" | "Movie"` (ThePornDB only) from the adapter; a JAV title's `code`.
+  `thePornDBLists.scenes(…, list)` reads `/jav` or `/movies`; `thePornDBSource(tpdb, ids, {list,
+  listOf})` is a source over one list, reading a Scene by id from `listOf(id)`'s list. The keep leaves out a kind switched
+  off. On demand: `AskRecord.lists` (lists still to fetch, the first under way). History walks:
+  `Walk.list` / `Walk.walked`; an open walk is one with a kept list not walked (a finished walk
+  reopens when a list is switched on). #10's window: `Window.list`, a day's lists in turn. Sync:
+  each wanted history's newest page per kept list.
+  Feed: a release starting with a product code is queued while JAV is on and looked up by
+  `javTitleOfRelease` (`QueuedRelease.codeFormsTried`), a row taken only when its code is the release's. Test: `test/theporndb-jav-movies.test.ts`.
+- **Kind item field (permanent):** `sceneType`, `enum` ["JAV", "Movie"], indexed, label "Scene
+  type". Written only on a JAV title or movie (no value on a Scene, so no `ITEM_SHAPE` rewrite);
+  "Scene" can be added to the enum later if a Rule needs it (adding a value is allowed, removing
+  one is not). A changed kind shape: installing it re-indexes the whole scene kind (prod's ~1M
+  items, about an hour; `test/fixtures/kind-shape-v1.json` updated), a rewrite night the Owner
+  schedules. No manifest permission added.
+- **Review:** the feed's code path is a new way a release finds a Scene: reviewed before landing
+  (the first review found it took a row on rule (f)'s other steps; now on the code alone).
+- **By id:** ThePornDB answers a JAV title only at `/jav/<uuid>` (measured): the install's sources
+  read a kept item's Scene type (`keptListOf`, `keptThePornDBItem`, a keyset read) for the list
+  to ask; no KV key. The sync reads `/changes/jav` and `/changes/movies` while switched on
+  (`thePornDBSceneIn`).
+- **Left for later:** a renamed Performer's
+  JAV titles and movies are not kept again (the rename reads `/scenes`); the pHash lookup asks
+  `/scenes/hash` only; the feed's progress counts a code-named release under "named after a Scene's date".
+
+## #13 ThePornDB 09: Local files looked up on ThePornDB by pHash (2026-12-18)
+
+- **Built:** `lookUpFingerprintInTurn(sources, file)` and `lookUpOnThePornDB` (`local/fingerprint.ts`,
+  `thePornDBQuery`: the pHash alone): StashDB first, ThePornDB when StashDB answers nothing. The
+  claim (`local/claim.ts`) and the scan carry `sources: CatalogueSources` (`installSources`); step 5
+  is now `needsCatalogueSource`; name Match and auto fill's phrase lookup only with StashDB
+  (`autoFill(null, path)` gives the date alone). Local files' lifecycle takes `CatalogueSources`
+  instead of a StashDB client: `LeaveOptions.sources`, `MissingOptions.sources`, `movedRecord` /
+  `undoPairing(…, sources)`, `pairMoves(…, canFetch(sceneId))`, Ignored's restore. The relook adds
+  `ScanRun.relookOnThePornDB` (ids StashDB had nothing for, one request a call, paused on `paced`).
+  `writeSceneWithFile` remembers a `tpdb-` Scene's names (`rememberNames`, now exported from
+  `theporndb/keep.ts`). `notEditable` (`local/edit.ts`) refuses a `tpdb-` id by name.
+- **Decisions:** `paced` pauses the scan for `retryInMs`; `cooling_down` or any ThePornDB failure
+  leaves the file for the next scan (no hour-long pause of a scan). `installSources(host,
+  { stashdb: null })` now means no StashDB (undefined still reads the key).
+- **Left for later:** splitting numbered parts (`splitEarlierParts`, `splitParts`) still asks
+  StashDB only; `deletedScenesLeave` is StashDB's sync's. No kind item field or manifest permission added.
+
+## #11 ThePornDB 07: sync through /changes, and a removed key freezes its source (2026-12-18)
+
+- **Built:** `src/theporndb/sync.ts`: the task `thePornDBSyncTask` (id `theporndb-sync`, "ThePornDB
+  sync", level 1, hourly, in `TASKS` after the catalogue), one request a step, state in
+  `theporndb/sync` (`readThePornDBSync`). Reads `/changes/scenes` then `/changes/performers` from
+  the last finished run's start less 10 min (first run: a day back); a held Scene is fetched again
+  and kept (`keepThePornDBScenes`); a held Performer is fetched, and when renamed the held Scenes of
+  their list are kept again. Writes ThePornDB's card status `integration.theporndb.status`.
+  Status page: a `theporndb` row in the Catalogue panel (`thePornDBSyncRow`), and the panel drawn
+  while ThePornDB Scenes are held. Test: `test/theporndb-sync.test.ts`.
+- **Seams to reuse:** `heldThePornDBScenes(host, uuids)` (which UUIDs Ether holds, a keyset read
+  each); `holdsThePornDBScenes(host)` / `HELD_KEY` in `keep.ts` (set by every keep, never
+  cleared: a ticket that deletes ThePornDB Scenes, e.g. the Merge into StashDB, should clear it when
+  none are left); `thePornDBOn(host)` reads `integration.theporndb.enabled` (on-demand does not read
+  it yet). Wanted (rebased on #8): each run ends by reading the newest page of every wanted history
+  (`wantedHistories` in `history.ts`: wanted, and read from its newest page on), a request each,
+  only while ThePornDB is the one source; #9's automatic Studios get this through `wantHistory`.
+- **Decisions:** a Scene ThePornDB answers 404 for stays; a held Scene the What to import now
+  leaves out is not rewritten (nothing deleted); Performer changes other than the name are ignored.
+  No kind item field or manifest permission added.
+
+## #8 ThePornDB 04: Favourites import a Studio's or Performer's whole history (2026-12-18)
+
+- **Built:** the history walk `src/theporndb/history.ts`: `wantHistory(host, {kind, id}, reason)`
+  / `unwantHistory(host, of, reason)` (one KV key a walk, `theporndb/history/<studio|performer>/<uuid>`,
+  holding its reasons; none left, the key is deleted and the walk stops, kept Scenes stay; a
+  finished walk stays finished while wanted), `historyStep`, and the task `thePornDBHistoryTask`
+  (id `theporndb-history`, "Whole histories from ThePornDB", level 3, in `TASKS` before Learned
+  words). One request a step, newest release date first (`TPDB_QUERY.newestReleased`), the longest
+  wanted walk first; a list ThePornDB cuts at 10,000 is walked again from its oldest day reached
+  (`TPDB_QUERY.releasedUpTo`, `<=`, or `<` when a pass stayed on one day). Favourites:
+  `src/theporndb/favourites.ts` (`favouriteHistoryChanged`, reason `"favourite"`, wanted while any
+  Viewer favours the id), called from `graphql.ts` after `UpdateStudioFavorite` /
+  `UpdatePerformerFavorite`. Performer, Studio and Tag personal mutations (favourites, ratings)
+  now take `tpdb-` ids. `thePornDBLists(tpdb, ids)` in `source.ts` (`numberOf`, `scenes`) is the
+  adapter's list reader, shared with the walk. The fake answers `recently_released` and
+  `date_operation` (=, >, >=, <, <=; others 422). Test helpers for a ThePornDB-only install:
+  `src/testing/theporndb-install.ts`. Test: `test/theporndb-favourites.test.ts`.
+- **Seams to reuse:** #9's automatic Studios call `wantHistory(host, {kind: "studio", id}, "automatic")`
+  (and `unwantHistory` when a Studio stops qualifying); the same task walks them. #14 widens the
+  gate (`thePornDBOnlyKey` in `historyStep` / the task's want): walks wanted meanwhile wait.
+- **Decisions:** Favourites' Packs look only at StashDB Favourites (`favouriteKeys`): a `tpdb-`
+  Favourite made that task wanted forever in a ThePornDB-only install ("StashDB is not set up").
+  Newest first by release date rather than #7's oldest-created-from-the-last-page, so a list past
+  the cap still starts at its newest.
+- **Left for later:** `recently_released` (newest release date first) and `date` with
+  `date_operation` are taken from the enums as reported, not timed or checked for order on a
+  throwaway Ether yet; Scenes with no date are reached only in the first pass of a capped list;
+  new Scenes after a walk come through `/changes` (#11); the Status page does not count walks yet.
+## #9 ThePornDB 05: automatic Studios (2026-12-18)
+
+- **Built:** the feed (`playback/feed.ts`) reads on a ThePornDB-only install: its source is StashDB
+  with a key, else ThePornDB (`thePornDBOnlyKey`); a paced ThePornDB request puts the release back
+  at the queue's head and answers `continueInMs`; Performer names are cached per source
+  (`theporndb:<name>`); TPB's StashDB ids are collected only with a StashDB key. A Porn Tube entry's
+  number rides on its releases (`HintCandidate.tpdbNumber`, `hints/catalogues.ts`) and is read with
+  the new optional `CatalogueSource.sceneByNumber`, tried with the day's Scenes of its Performers
+  under rule (f) (the rule is unchanged: a new way to find the Scenes it is tried on), the read
+  Scene kept on the queued release so a paced retry does not read it again. `theporndb/automatic.ts`:
+  `countMatchedRelease` (3 distinct Scenes in 30 days, `theporndb/automatic/counts`),
+  `importStudioAutomatically` (`theporndb/automatic/imported`, `readAutomaticStudios` for Status).
+  The import wants #8's walk (`wantHistory(host, {kind: "studio", id}, "automatic")`). Creator sites:
+  `isCreatorSite(studio, platforms)` reads `network` too (new optional `StashStudioRef.network`,
+  ThePornDB only), platforms learnt in `theporndb/platforms` (`learnPlatforms`: two colon-named sites
+  make one; `creatorSiteLeftOut`; `Kept.creatorSites`), setting `creatorSites`. Status: a Catalogue row "Studios imported
+  automatically", the panel drawn when there are any. Test: `test/theporndb-automatic.test.ts`.
+- **Seams to reuse:** `creatorSiteLeftOut(host, scenes)` for any keep. `countMatchedRelease` for #14 when the feed asks ThePornDB with both keys.
+- **Decisions:** ThePornDB-only, as #7; Scenes, not Releases, are counted; an automatic Studio is
+  never unwanted (its new days come with #11's sync).
+- **Manifest/settings:** setting `creatorSites` (bool, What to import, in the guided set-up's
+  import step); no kind item field or permission added.
+
+## #7 ThePornDB 03: a ThePornDB-only install, filled on demand (2026-12-18)
+
+- **Built:** ThePornDB's adapter `thePornDBSource(tpdb, ids)` (`src/theporndb/source.ts`;
+  `sceneFromThePornDB` maps a `TpdbScene` to `StashScene`, the shared Performer as the Performer,
+  the site's name as `as`, the parent-or-network as the Studio's parent, the background / site
+  picture / poster as images), passing `catalogueSourceCases`. `src/catalogue/sources.ts`:
+  `catalogueSources({stashdb, theporndb, ids})` (`forId`, `scene(id)`, `list`) and
+  `installSources(host, given)` from the saved keys; every `stashdbSource(db)` call site but the
+  StashDB sync now goes through `catalogueSources({ stashdb: db })` (same behaviour: those jobs
+  still hold their StashDB-key gates). On demand: `src/theporndb/on-demand.ts` (`askThePornDB`,
+  `askForFoundScenes`, `thePornDBOnlyKey`, the task `thePornDBTask`, id `theporndb-on-demand`,
+  "Scenes from ThePornDB", level 1, in `TASKS` after the catalogue). Keeping:
+  `keepThePornDBScenes(host, scenes, now)` (`src/theporndb/keep.ts`) with `isCreatorSite` and the
+  ThePornDB names by id (`thePornDBNames`, KV `theporndb/names/<kind>/<2 hex>`). StashFlow:
+  `stash/theporndb-directory.ts` (FindStudio / FindPerformer of a `tpdb-` id), `nameLookup`
+  names `tpdb-` ids from kept Scenes, `artLink` + the screenshot route's `art` reply
+  (`Response.art`, passed through `plugin.ts` like `media`). Test: `test/theporndb-only.test.ts`.
+- **Seams to reuse:** `keepThePornDBScenes` for anything that keeps ThePornDB Scenes (Favourites
+  #8, automatic Studios #9, widening #10, JAV/movies #12); `isCreatorSite` for #9 to widen and put
+  behind its switch; `thePornDBOnlyKey` is the gate #14 replaces (both keys: fill gaps); asks are
+  `theporndb/ask/<kind>/<id | search hash>`; `kvIds` keeps a site's or Performer's ThePornDB number
+  (`theporndb/n/<sites|performers>/<uuid>`), looked up once by UUID; `installSources` for jobs that
+  should reach ThePornDB too.
+- **Decisions:** the Viewer never waits on ThePornDB (no inline fetch, even when the pace allows);
+  a Studio/Performer brings its newest 250; asked again after a day, forgotten after a week;
+  Scenes dated after today left out unless `showUpcoming` (no kept list for ThePornDB yet);
+  FindStudio/FindPerformer of a `tpdb-` id answer `{id, name}` only, `created_at`/`updated_at` a
+  fixed 2000-01-01.
+- **Left for later:** `TPDB_QUERY`'s list filters and order are unmeasured (check on a throwaway
+  Ether before #8 relies on the order); `stash_id_endpoint` IS_NULL/NOT_NULL at ThePornDB's endpoint
+  still answer as before (EQUALS/NOT_EQUALS work); no Performer photos or Studio logos for
+  ThePornDB rows; Performer/Studio Favourites and ratings still take StashDB ids only (#8);
+  `wouldAsk`/`notEditable` unchanged; Set up still asks for the StashDB key and Ether hides the
+  Scenes until it is done (#18); jobs gated on a StashDB key (Recheck, Prepared ahead's trending,
+  Pack matching, the feed) do nothing in a ThePornDB-only install; the Scene counts (`counts.ts`)
+  do not tally kept ThePornDB Scenes. No kind item field or manifest permission added.
+
+## #6 ThePornDB 02: ThePornDB key and a paced ThePornDB client (2026-12-18)
+
+- **Built:** `src/theporndb/client.ts` (`createThePornDB`: REST, Bearer, `User-Agent` "Ether add-on
+  (stash-apps)", `check` (`/auth/user`), `scenesOn(kind, date, page)` 25 a page and never past page
+  400, `changes(type, from, page)`, `get(path, query)` with null for a 404; `Tpdb*` record types);
+  `src/theporndb/key.ts` (secret `theporndbApiKey`, `readThePornDBKey`, `thePornDBFor(host, key)`,
+  the card's Test connection, the Test button's note); `src/testing/fake-theporndb.ts`
+  (`FakeThePornDB`, an HTTP-level fake on an injected clock: 422 past 25 a page, empty past 10,000,
+  429 past 25 requests a minute or with `refuseAll`, `/changes`, hash and by-id lookups).
+- **Seams to reuse:** `thePornDBFor(host, key)` for every caller; catch `ThePornDBError` with
+  failure `paced` / `cooling_down` and return `continueInMs: error.retryInMs` (no timers in the guest).
+  The fake's `received` / `receivedAt` show what was asked and when.
+- **Decisions:** pace and cooldown share one KV value (`theporndb/pace`): one request every 3 s from
+  the whole pool; a 429 cools down 60 s, doubling to an hour, reset by a success. No compare-and-set
+  in KV, so two instances can share a slot. 401 is a rejected token; 403 and 5xx unreachable.
+- **Manifest (permanent):** network `api.theporndb.net`, `cdn.theporndb.net`, `thumb.theporndb.net`;
+  secret `theporndbApiKey`; integration card `theporndb` (catalog, scene, no logo, no status key
+  written yet, `integration.theporndb.enabled` not read yet: the sync tickets should honour it).
+## #5 ThePornDB 01: a Catalogue source seam (2026-12-18)
+
+Built: `CatalogueSource` (`src/catalogue/source.ts`) with StashDB's adapter `stashdbSource`
+(`src/stashdb/source.ts`). The feed (`sceneOfRelease`, TPB's ids), the day's other Scenes, Favourites'
+Pack matching (`studioScenes`/`performerScenes`), Recheck and prepared-ahead reads, Local files
+(identify, fingerprints, restore, moves, leaving, Ignored, deleted, parts) and a sync's changed
+Scenes (`changesSince`) ask the interface; directory lists, names, phrases, edits, trending and the
+import scope stay on the StashDB client. Ids: `sourceOfId`, `isThePornDbId`, `thePornDbId`,
+`THEPORNDB_PREFIX` (`scene-id.ts`); `isSceneId` takes `tpdb-`; `stash_ids` and the StashDB ID
+filter read the source from the id (`src/stash/stash-ids.ts`, `THEPORNDB_URL`); FindPerformer,
+FindStudio and FindTag answer null for a `tpdb-` id without asking StashDB; the Tag id map keeps
+StashDB ids only; a ThePornDB Scene's watch history is grouped by its UUID's first digit.
+
+Seams to reuse: `catalogueSourceCases` (the ThePornDB adapter's test calls it with its fake built
+from `SOURCE_WORLD`); call sites wrap their StashDB client with `stashdbSource(db)`, so #7 replaces
+that with a choice by id or by install. Left for later: `performersNamed`'s per-run cache in the feed
+is keyed by name alone (one source); `stash_id_endpoint` IS_NULL/NOT_NULL at ThePornDB's endpoint and
+the Local-Scene facet do not tell ThePornDB Scenes apart yet; `wouldAsk` (`asked.ts`) and
+`notEditable` (`local/edit.ts`) treat only StashDB ids as Catalogue Scenes; personal mutations on a
+Performer, Studio or Tag take StashDB ids only. No kind item field or manifest permission added.
+
+## #14 ThePornDB 10: both keys, ThePornDB fills only what StashDB lacks (2026-12-19)
+
+- **Built:** `src/theporndb/gap-fill.ts`: `sameStudioAcrossSources` (name or alias plus the site's
+  host), `stashDbStudiosOf` (a ThePornDB Studio's StashDB twin, KV `theporndb/pair/studio/<uuid>`,
+  a week), `stashDbSceneMatches` (paired Studio, same date, a Performer in common; the title when
+  either lists none), `stashDbHolds(host, scenes, now)` (the Scenes and Studios StashDB holds; empty
+  without a StashDB key), `thePornDBStudioOf` (a StashDB Studio's ThePornDB twin), `stashDbBeside`.
+  `keepThePornDBScenes` leaves out what StashDB holds and answers `Kept.notAutomatic`. The gate
+  `thePornDBOnlyKey` is gone: on demand, the walks, the sync's wanted read, the feed and #10's
+  widening run on the ThePornDB token alone. The feed asks StashDB then ThePornDB (`QueuedRelease.notOnStashDB`), and
+  counts no paired Studio toward automatic import. A StashDB Studio Favourite wants a walk
+  (`history.ts`, key `…/studio/stashdb-<uuid>`) whose one step wants its ThePornDB twin's walk for
+  `stashdb:<id>`. Settings pickers search both (`scope-options.ts`, hints name the sources), with
+  kept ThePornDB names (`keptThePornDBNamesHolding`) while paced. Test: `test/theporndb-both-keys.test.ts`.
+- **Seams to reuse:** #15 Tags and #16 Performers: `sameStudioAcrossSources` is the Studio rule;
+  `stashDbSceneMatches` / `stashDbHolds` say which ThePornDB Scenes StashDB holds (a Scene both
+  hold is #16's "Scene both sources hold"). #17 Merge: `stashDbHolds` on the held ThePornDB Scenes
+  names those to Merge, and `stashDbStudiosOf` the Studio pairs; the keep no longer rewrites a held
+  Scene StashDB now holds (it is left as it is for the Merge).
+- **Decisions:** a StashDB failure throws from the keep (keeping risks a Scene twice); every
+  step that keeps comes back in 5 minutes when StashDB was unreachable and fails, naming the
+  reason, when the failure lasts (`stashDbRefused`); a ThePornDB Studio with no address pairs on
+  the name alone with every StashDB Studio of the name, only to leave Scenes out (never to walk a
+  twin), and is never imported automatically with both keys (`notAutomatic`, the Owner's call); a StashDB Studio's twin is looked up once while wanted.
+  StashDB's Scenes are paged by `studioScenesFrom` (new optional on the StashDB client and the
+  source seam). After review: #10's widening and #12's JAV titles and movies (the
+  feed's product-code lookup after StashDB, the walks' and sync's lists) opened too.
+- **Manifest/settings:** the two pickers' placeholders say "Search Tags" / "Search Studios"; the
+  optional `StashStudioRef.url` (ThePornDB only, not on any item). No kind item field or permission added.
+
+## #15 ThePornDB 11: both keys, ThePornDB Tags shown as the matching StashDB Tags (2026-12-19)
+
+- **Built:** `src/theporndb/tags.ts`: `sameTagAcrossSources(name, stashTag)` (name or alias,
+  `plain` from `gap-fill.ts`, now exported) and `withStashDbTags(host, scenes, now)`, called first
+  in `keepThePornDBScenes`, so excluded Tags, the item's `tags` and `rememberNames` see StashDB's
+  names. StashDB's whole Tag list (`db.tags`, 100 a page, by name) read once a week into KV
+  `theporndb/pair/tags` (`{at}`) and `theporndb/pair/tags/<0-f>` (plain name or alias → [id, name],
+  FNV-1a buckets), held 5 minutes an instance. Test: `test/theporndb-tags.test.ts`.
+- **Seams to reuse:** `withStashDbTags` for anything else that writes ThePornDB Scenes; `plain` is
+  the one "case and punctuation aside" rule (#16's Performer names).
+- **Decisions:** a plain name wins over another Tag's alias; never read and StashDB down → the
+  keep throws (a Scene kept then would keep ThePornDB's names for good: nothing re-pairs kept
+  items); a stale list serves while StashDB is down. Already kept items are not re-paired when the
+  list changes (the next sync or walk of the Scene rewrites it).
+- **Left for later:** the match rate on a real sample (spec, "Both keys") needs the real APIs.
+  No kind item field or manifest permission added.
+## #17 ThePornDB 13: a StashDB key added later, ThePornDB Scenes StashDB holds are Merged (2026-12-19)
+
+- **Built:** `src/theporndb/merge.ts` and `src/theporndb/merged.ts`. Only a strict twin is Merged
+  (`strictTwin`: one StashDB Scene in `StashDbHolds.matches`, Performers on both sides, `sameTitle`, and no other held
+  ThePornDB Scene proposed for it, `theporndb/merge/twins/<n>`). Task `thePornDBMergeTask` (id
+  `theporndb-merge`, "ThePornDB Scenes into StashDB", level 2): propose (every held Scene fetched
+  again), Merge (each StashDB Scene proposed once), held (clears `theporndb/held` when none is
+  shown); runs once per StashDB key saved; the 30-day expiry of log keys. `mergeIntoStashDB(host,
+  fromId, to, now)` moves Local files (`LocalFileStore.inLibraryFor`) and Releases, writes the
+  StashDB item, logs, notes the redirect (`noteMergedInto`), hides last (`hiddenFromLists`, now
+  shared with the fold and StashDB deletions); a rerun finishes what a failure left. `redirected` /
+  `mergedInto` (`merged.ts`): StashFlow's GraphQL (`toMergedTwins`), the stream route and Play
+  (`onMergedTwin`) act on the twin; `keepThePornDBScenes` never writes a Merged Scene; a pHash hit
+  on one is its twin's (`lookUpOnThePornDB(…, kv)`). ThePornDB's sync calls `noteStrictTwin`, which only notes a candidate
+  (`theporndb/merge/candidate/<id>`) for the task; the sync and the task take turns (`turns.ts`).
+  `mergeThePornDBFor(host, viewer)` before each StashFlow request: 100 Merges, a KV claim per Viewer
+  (`theporndb/merge/moving/<viewer>`), each Merge once (`Watched.mergedFrom`), `ViewerState.amend` (each record changed as
+  read just before the write), Ether favourite (off on the ThePornDB Scene only after on on the
+  StashDB one) and playlists added to only (no remove: Ether removes by position alone); a failed
+  playlist call leaves the Viewer's position. `thePornDBOn` moved to `key.ts` (no import cycle).
+  Host: optional `kinds.favorite`, `playlists`, `playlist`, `playlistUpdate`; `EtherStores` models
+  playlists with entries from elsewhere; the StashDB fake answers `findScene` and fingerprints over
+  HTTP. Test: `test/theporndb-merge.test.ts`.
+- **Seams to reuse:** `redirected` for any new route taking a Scene id; `mergedInto` before writing
+  a `tpdb-` item; `strictTwin` / `StashDbHolds.matches` for anything that must not be wrong.
+- **Decisions (the coordinator's):** strict twins only (shown twice beats Merged wrongly); a Merged
+  item is never deleted, its id redirected; the log in keys of 200 with a position per Viewer;
+  a playlist gets the StashDB Scene at its end (Ether has no insert), its ThePornDB entry left;
+  one writer per shared key (the task); Ether-native state written on the hidden item after a
+  Viewer's move stays there (known limit); a held Scene is Merged only
+  with a ThePornDB token; the add-on's `tpdb-` Performer/Studio/Tag Favourites are #15's and #16's.
+- **Manifest/settings:** none; no kind item field added (`mergedFrom` is in the add-on's own KV).
+## #16 ThePornDB 12: both keys, Performers joined only when surely the same person (2026-12-19)
+
+- **Built:** `src/theporndb/performer-pairs.ts`: the rule `samePerformerAcrossSources` (generic
+  over its candidates; `personName` keeps word breaks, folds `Ł`/`ø`/`æ`-style letters and drops
+  an apostrophe or dot inside a word; `sameLink` compares host, path and query and refuses a bare
+  site); `stashDbPerformersOf` (called by `keepThePornDBScenes` with a StashDB key: a StashDB link
+  pairs alone via `aliveStashDbPerformer`, following `merged_into_id`; Scenes StashDB holds pair
+  with no request; else StashDB's `searchPerformer`, again a week later); `withStashDbPerformers`.
+  `src/theporndb/performer-pair-store.ts` (256 keys each by FNV-1a; no ThePornDB code imported,
+  so `viewer-state.ts` reads it): `readPair`, `writePair`, `ensureTwin`, `performerTwins`,
+  `idsOfStashDbPerformer`, `stashDbPerformerOf`, `asPairedPerformers`, `repointPairs`,
+  `pairedStashDbPerformersIn`, `PAIR_BUCKETS`. Favourites: read-time resolution in `ViewerState`
+  (`personal`, no write on a read; `setFavourite`/`setRating` read strictly and keep the fold) and
+  `allFavourites`; `favouriteHistoryChanged` for a Performer covers every id of them;
+  `upkeepFavouritePerformerWalks` (each sync run) wants a Favourite StashDB Performer's twins'
+  walks and stops a walk whose Favourite is gone (`walksWantedFor`, `history.ts`). The sync's
+  weekly `pairs` stream re-points pairings of a merged StashDB Performer, its place a bucket index.
+  New: StashDB client `performersByName` (`searchPerformer`, 25) and `performersById` (50 a
+  request, `merged_into_id`), on the source seam and in the fake (`searchPerformers`,
+  `mergedPerformers`, `performerFound`; the fake's `queryPerformers` `name` is a substring and
+  `alias` ignored, as stash-box); `StashDbHolds.matched`; `StashPerformerRef.identity`
+  (`performerIdentity`, `theporndb/source.ts`). Test: `test/theporndb-performers.test.ts`.
+- **Measured (2026-12-19, by the coordinator):** a Scene's `performers[].parent.extras` carries
+  `birthday`, `birthday_type` (null in every sample) and `links` (a site label to one address,
+  often a `StashDB` one); Scenes and Studios carry no StashDB link. stash-box (read by the
+  coordinator): `queryPerformers` `name` is `ILIKE '%'||value||'%'`, `alias` unread;
+  `findPerformer` is a plain read.
+- **Seams to reuse:** #17 Merge: the pairings (`performer-pair-store.ts`); Performer Favourites
+  and ratings already follow a pairing at read time.
+- **Decisions:** buckets, not a key a pairing, against Ether's 10,000-key limit (losses heal, see
+  the store's header); no job and no read writes a Viewer's key; a star or unstar fails when its
+  pairing cannot be read. All-of (`INCLUDES_ALL`) is asked of the ids as given.
+- **Left for later:** a StashDB Favourite with no pairing yet is not looked for on ThePornDB; a
+  StashDB Performer deleted without a merge keeps the pairing; `searchPerformer` is deprecated in
+  stash-box for `searchPerformers`. No kind item field or manifest permission added.
+
+## #19 ThePornDB 15: final review of the settings and set-up pages for both sources (2026-12-19)
+
+- **Built:** What to import reads for StashDB-only, ThePornDB-only and both keys: the group's
+  description says what a change does to each source; the five ThePornDB settings sit at its foot,
+  each ending "Only with a ThePornDB API token." (Ether cannot `visibleWhen` on a secret or on
+  `integration.<key>.enabled`: `publicPluginSettings` removes integration-owned keys from the
+  drawer's values, so such a field would never show). The wizard's import step lists the tab's
+  fields in the same order (`test/guided-setup.test.ts` keeps them equal). `newReleaseDays` is
+  labelled "Days of new ThePornDB Scenes". StashDB-only settings say so (`prewarmPerDay`,
+  `packFavourites`, `tpbHints`). Task names: "What Viewers look up on ThePornDB"
+  (`theporndb-on-demand`), "New Scenes from ThePornDB" (`theporndb-new-releases`); ids unchanged.
+- **Behaviour:** `fromHint` (`playback/resolve.ts`) asks TPB 4K Porn about StashDB ids only;
+  `scopeNamesNote` asks ThePornDB (`getNow`, at most 4 names) for a left-out name StashDB lacks
+  when a token is saved; the Status page drops StashDB's sync rows on an install that never had a
+  StashDB key or build, and labels them "Last/Next StashDB sync" beside ThePornDB's row; Needs
+  attention's sync reason is labelled "StashDB sync failed"; Local library's panel is "Files
+  matched to Catalogue Scenes".
+- **Seams to reuse:** none new. No kind item field, settings key or manifest permission added.
+
+## ThePornDB: the integration branch's final review fixes (2026-12-19)
+
+- **Built:** the review's sixteen items on `feature/theporndb-catalogue`. Keys: ThePornDB's
+  numeric ids (`theporndb/n/<hh>`) and Studio pairings (`theporndb/pair/studio/<hh>`) in 256
+  buckets each; `wantHistory` writes nothing without a token; the budget table in `storage.ts`
+  lists every `theporndb/` family (2,143 fixed keys), and `test/storage-budget.test.ts` checks it.
+  Studio pairing asks StashDB's `queryStudios` (`studiosLike`: name and names as `LIKE` patterns,
+  letters apart, root addresses), the fake answering as stash-box does. A Local file's ThePornDB
+  hit goes through the keep, and with both keys a strict StashDB twin takes the file. StashDB's
+  key removed (`key-removed.ts`): on-demand only, of Studios remembered unpaired; Needs attention
+  says so. The sync runs whenever anything needs it (`syncNeeded`), reads at most 40 wanted
+  histories a run in turn, and its upkeep wants Favourite Studios' walks. A lasting on-demand
+  failure fails its ask alone. No Merge into a StashDB twin What to import leaves out. Status: the
+  ThePornDB Studios by reason, Scenes held and the cooldown (`catalogue-counts.ts`).
+- **Refactors:** `stashdb/key.ts`, `theporndb/names.ts`, `local/file-marks.ts`,
+  `local/scene-with-file.ts`, `matching/fold-name.ts`, `theporndb/studio-pairs.ts`,
+  `theporndb/refusals.ts`, `catalogue/state-key.ts`; `thePornDBUuidOf` (lower-case ids) and
+  `thePornDBSourceFor`. No `theporndb/` module is in an import cycle any more.
+- **Not measured:** StashDB's Studio list size (no StashDB key here; stash-box's
+  `internal/service/studio/query.go` was read instead), so it is searched, not kept.
+- **Left for later:** checking an on-demand Scene against the StashDB items in the Catalogue
+  needs `kinds.browse`, which Ether answers only inside a Viewer's request.
+
+## ThePornDB: sync failures in Needs attention, StashDB sync named, Test on ThePornDB only (#40)
+
+- **Built:** `attentionFacts` takes ThePornDB's sync state (`thePornDBSync`, already read by the
+  Status page and Test; health reads it only with a token saved), and gives
+  `theporndb-sync-failed` ("ThePornDB sync failed") when its `lastError` is set, the token saved
+  and not rejected, and the error is not the rejected-token sentence. The sync writes `failedAt`
+  beside `lastError`, always with it. `catalogueTask` is named "StashDB
+  sync"; its id `catalogue` stays (nothing keys on a task's name). `scopeNamesNote` without a
+  StashDB key asks ThePornDB about every left-out name, at most 4, and names those it lacks.
+- **Seams to reuse:** none new. No kind item field, settings key or manifest permission added.
+## #39 ThePornDB Favourites and birthdays: ages, Prepared ahead, Favourites' Packs (2026-12-19)
+
+- **Built:** `birthDateOf` (`theporndb/source.ts`): `extras.birthday` becomes the Performer's
+  `birth_date` (`YYYY-MM-DD`; the year alone when `birthday_type` is set; none before 1900), so
+  `ages`, the `youngest*`/`oldest*` fields, `unknownAgeGenders` and Youngest/Oldest age read it;
+  `withStashDbPerformers` keeps StashDB's for a paired Performer. `keepThePornDBScenes(…, {
+  newScenes: true })` (the sync's wanted pages, the window, the feed) queues a Favourite's Scene
+  ThePornDB added within `NEW_SCENE_WITHIN_MS` (2 days) through `queueForPrewarm`. Favourites'
+  Packs: keys of both sources; `CatalogueSources` replaces the StashDB client in
+  `holdScenesPage`, `writeAssigned`, `withdrawAssigned`, `checkNextPackFile`; `catalogueScene`
+  (`pack-checks.ts`) reads a Scene from its own source, a ThePornDB one only when kept
+  (`keptThePornDBItem`), throwing ThePornDB's pace, which `packFavouritesStep` turns into a wait
+  with the queues put back. A ThePornDB Favourite's name: `thePornDBNames`, else ThePornDB's record.
+  Tests: `test/theporndb-birthdays.test.ts`, `theporndb-prepared-ahead.test.ts`,
+  `theporndb-favourites-packs.test.ts`.
+- **Rewrite nights:** none added. No kind item field, `ITEM_SHAPE` or manifest change: only the
+  values of ThePornDB Scene items' age fields change, and no released install holds one; the
+  `sceneType` re-index stays the one rewrite night.
+- **Matching:** unchanged (what is searched and prepared changes, not how a Release Matches).
+- **The Scene page's ages** (`stash/births.ts`, `birthDates(host, db, sceneId, ids)`): StashDB's
+  ids asked of StashDB as before (a `tpdb-` id no longer is); ThePornDB's read from the Scene's
+  ThePornDB record, one `getNow` request, each remembered a week.
+
+## Review fixes on #39 and #40 (2026-12-19)
+
+- **Built:** `writeAssigned` and `withdrawAssigned` (`pack-matching.ts`) no longer throw ThePornDB's
+  pace: they hand it back (`waiting`) with the counts of the Scenes written before it, the rest of
+  the slice back at the front of the queue; `writeScenes`/`withdrawFiles` keep the counts, then
+  throw it for `packFavouritesStep`. `withdrawAssigned` answers `{ unmarked, waiting? }`.
+  `thePornDBSyncFailure` (`theporndb/sync.ts`) is ThePornDB's sync failure only while the sync
+  would run (`syncKey`: token saved, card on); `attentionFacts` takes it as `thePornDBFailure`
+  (Status page, health, Test). Tidy-ups: `favouriteKey`, `callable`, `sourceWord` in
+  `pack-favourites.ts`; `askThePornDBName` (`theporndb/names.ts`). Tests:
+  `test/pack-matching-pace.test.ts`, a card-off case in `theporndb-sync.test.ts`.
+- **Matching:** unchanged. No kind item field, settings key or manifest permission added.
+
+## #46 Console: Background work lists what can run, a fresh install's summary, Check the keys (2026-12-19)
+
+- **Built:** `Task.sources` (`work/task.ts`): the Catalogue sources whose keys a task needs (StashDB
+  sync and Performers update `stashdb`; ThePornDB sync, on-demand, widening and history `theporndb`;
+  ThePornDB Scenes into StashDB both). `workRows(state, now, saved)` (`work/status.ts`) leaves out a
+  task needing a key not saved unless it has a `lastRanAt`; the Status page passes the two keys it
+  reads already (no new read). `nothingYet(facts)` (`status/setup.ts`) is what the summary and Test's
+  verdict say while nothing is counted and no sync has finished (`workingLine`'s and
+  `setupVerdict`'s `empty`); the Catalogue panel carries Build the Catalogue once set-up is
+  finished while `canBuild`.
+- **Check the keys:** nothing to build. Ether's wizard shows a passing test's `detail` under the step
+  (`stepDetail`, `SetupWizard.tsx`), and `sourceTest` already names each source that accepted
+  ("StashDB accepted the key. ThePornDB accepted the API token. Continue to the next step.").
+## ThePornDB-only live bugs (2026-12-19)
+
+- **Built:** `etherHost` (`host.ts`, `withEtherNullsFixed`) reads `kinds.items`' `items: null`
+  (Ether's nil slice past the last item) as `[]`, as it already did `kv.list`'s; one wrapper per
+  Ether `kinds` object (`kindsFixed`), the instance memory's anchor. A test that should see Ether's
+  null sets `globalThis.ether` and calls `handle` without a host (`theporndb-sync.test.ts`).
+  With ThePornDB alone (no StashDB Scenes imported), `countThePornDBCatalogue` records Ether's
+  own count (`inEther`) each run and counts Scenes Available over every Scene from the first id
+  at each run's end; `thePornDBOnlyCounts` gives them to the Status page and Test
+  (`availableAndSynced`'s new `thePornDBAvailable`). The Scene counts (`stash/counts.ts`) are
+  untouched: Scene lists trust them, and keeps between recounts would make them wrong.
+- **Not a bug:** the MYLF Labs walk "stopped at 100": ThePornDB lists exactly 100 Scenes for
+  that site (`site_id=5070`, measured 2026-12-19); 5070 is its number, not a count.
+- **Matching:** unchanged. No kind item field, settings key or manifest permission added.
+
+## #45 follow-up: the quick start at level 1 (2026-12-19)
+
+- **Measured** on a ThePornDB-only throwaway: Scenes 9 → 171 in 2 minutes, then still for 16, a day
+  at about 20 minutes, then still for 18+ ("waiting for ThePornDB's pace · next: New releases").
+  Cause: "New Scenes from ThePornDB" was always level 3, so Run now dropped it after its slice
+  (`run-now.ts`) and Background work put New releases (level 2, asking ThePornDB too) ahead of it
+  at every turn of the pace, after waiting for the schedule's tick.
+- **Built:** `windowLevel` (`theporndb/widening.ts`): level 1 while the window's oldest day is not
+  walked (the first week, or days the Owner added), level 3 for a day added as it ends. Read from
+  the window's `walked`; no new key or field. While it is level 1 and under way, the Status page
+  names no task overdue (`overdueTasks`), as during the first StashDB build.
+- **Matching:** unchanged. No kind item field, settings key or manifest permission added.
+
+## Both keys: the daily check and Days of new ThePornDB Scenes at 7 (2026-12-19)
+
+- **Built:** "ThePornDB Scenes into StashDB" (`merge.ts`) checks, once a day after its run, the held
+  ThePornDB Scenes released within `CATCH_UP_DAYS` (30) days: read back from the Catalogue
+  (`kinds.items`, `heldSceneOf` from the item's hints), asked of StashDB with `stashDbHolds(…, {
+  freshPairingsOnly: true, countsAsMatch: mayMatch })` (`FromCatalogue`: a Studio paired within the
+  week only, `freshStashDbStudios`, never paired again without the Studio's address; any other StashDB Scene of the paired Studio that day naming Performers counts as
+  a Match, as items keep only names of two words or more), each strict twin noted under
+  `CANDIDATE_PREFIX` and Merged by `noticedStep`, which now proposes every note (`proposeEvery`)
+  before Merging any, so two noted for one twin gives neither (the sync's notes too). Second review:
+  a note (`{to, at, day}`) is Merged only once covered (`coveredTo`: the run's start, or a finished
+  daily check's start, which also proposes every held Scene on a noted day, `proposedFor`) and
+  re-checked against StashDB (`twinNow`); `resetPass` drops every note with the pass. State: `Pass.checkedAt` / `Pass.checking`; no new
+  key family. No check sooner on StashDB's sync (see the spec). `readNewReleaseDays`: empty is
+  `DEFAULT_NEW_RELEASE_DAYS` (7) whatever the keys; `windowLevel` is level 1 only with ThePornDB alone.
+- **Seams to reuse:** `stashDbHolds`' `FromCatalogue`; `heldSceneOf`; `standInTitle` (`item.ts`).
+- **Matching:** when a Scene is Merged changes (not how): reviewed before landing. No kind item
+  field, settings key or manifest permission added.
+
+## Days of new ThePornDB Scenes walked again (2026-12-19)
+
+- **Built:** `windowStep` (`theporndb/widening.ts`) walks each day it walked again at 7 and 30 days
+  old (`AGAIN_AT`), after the window's own days, newest first, at level 3 (`windowLevel`). The window
+  state gains `again` (day → `{next?, times?}`, kept to 37 days old) and `rewalk` (the re-walk's own
+  place, so a day ending meanwhile does not restart it); `walked`, `day/list/page`, `kept` and `total`
+  (now counting re-walks' Scenes) as before. Same key, a few KB at most.
+- **Held Scenes are skipped** by `walkDayPage(…, skipHeld)`: the keep rewrote every Scene given, so a
+  re-walk checks each with `keptThePornDBItem` (an Ether keyset read, no ThePornDB request) first.
+- **Seams to reuse:** `walkDayPage`'s `skipHeld`; `AGAIN_AT`.
+- **Matching:** unchanged. No kind item field, settings key or manifest permission added.
+## No automatic Studios (2026-12-19, the Owner's decision)
+
+- **Built:** automatic Studios removed: `theporndb/automatic.ts`, the feed's counting
+  (`playback/feed.ts` keeps each Matched ThePornDB Scene and nothing more), the Status page's
+  "Studios imported automatically" row and the "automatic" figure in "ThePornDB Studios imported"
+  (now "N Favourite, N always"), `StashDbHolds.notAutomatic` / `Kept.notAutomatic`, and every
+  Owner-facing text (wizard, set-up steps, settings help, user guide, README, CHANGELOG). A
+  Studio's whole history now comes only from a Favourite or Studios to always import.
+- **Earlier builds' data:** none read or cleared (`RETIRED_REASONS` and `forgetAutomaticStudios`
+  were built here, then removed: see "No compatibility for this feature's unreleased builds").
+- **Seams:** none new. Tests: `test/theporndb-feed.test.ts` (was `theporndb-automatic.test.ts`).
+- **Matching:** what the feed Matches is unchanged; only what follows a Match. No kind item field,
+  settings key or manifest permission added.
+
+## No compatibility for this feature's unreleased builds (2026-12-19, the Owner's decision)
+
+- **Removed:** data written only by unreleased builds of this feature gets no cleanup, migration or
+  old-format reading. Gone: `history.ts` `RETIRED_REASONS`, `RETIRED_KEYS` and
+  `forgetAutomaticStudios` (and its call in the sync's upkeep, its storage-table row and its test);
+  `merge.ts` reading a candidate note that is not `{to, at, day}` (an earlier build's bare twin id)
+  as covered and deleting it: `readNotes` now reads only the new shape; and the sync state's
+  `failedAt` read as optional beside `lastError` (`thePornDBSyncFailure` answers both or nothing,
+  and Needs attention always gives the time).
+- **Kept:** compatibility for what released v1.0.0 writes (bare StashDB ids, `scene-id.ts`).
+- **Seams:** none new. No kind item field, settings key or manifest permission added or changed.
+
+## StashFlow's lists with ThePornDB alone (2026-12-19, branch 3-theporndb-only-lists)
+
+- **Built:** `stash/theporndb-directory.ts` answers FindStudios, FindPerformers, FindTags and
+  FindStudio / FindPerformer / FindTag of a `tpdb-` id from ThePornDB's `/sites`, `/performers`,
+  `/tags` within the Viewer's request when a token is saved and no StashDB key
+  (`thePornDBAnswersDirectory`; `graphql.ts` `alone()`, skipped when a StashDB client is handed in).
+  A Stash page reads the ThePornDB pages of 25 that hold it; budget 4 s; a refused request stops
+  the answer's further asks. Answers cut to rows and kept 10 min (`theporndb/lists/<n>`, 16 keys,
+  6 answers each). Favourites only: kept answers and kept names, the page's rows read live.
+  Performers limited to the listed genders per page (no gender kept). Single reads remember the
+  name (`names.ts` `rememberThePornDBNames`).
+- **Pace helper (to reconcile with branch 3-theporndb-search-inline):** `client.ts` `getNow(path,
+  query, {aheadMs, timeoutMs})`, `Waiting` and `VIEWER_AHEAD_MS` as that branch first wrote them,
+  without its later `deadline` / `pause`; the 4 s budget is `VIEWER_WAIT_MS` here, kept apart from
+  `on-demand.ts`'s.
+- **Decisions:** ThePornDB's order for every sort (its list `orderBy` values unmeasured; a guessed
+  one would be a 422); `scene_count` 0 (no counts in its list answers); images straight from
+  `*.theporndb.net` (Ether's `art` reply needs a kept item); non-name criteria refused.
+- **Seams to reuse:** `source.ts` `genderOf`; `names.ts` `rememberThePornDBNames`.
+- **GetStats** with ThePornDB alone: Ether's Scene count and the kept first pages' totals, else 0
+  (`thePornDBSizes`; `directory.ts` `stats(host, sizes)`, `stashDbSizes`).
+- **The Studios tab's error seen on a throwaway (2026-12-19)** was not the reply: the same reply
+  parsed through StashFlow's own repository (VM and Chrome), and the web build listed it after a
+  fresh load; the running app held the error from before the install (StudioList is keepAlive).
+- No kind item field, settings key or manifest permission added.
+
+## #3 ThePornDB within the Viewer's request (2026-12-19)
+
+- **Built:** `answerInRequest` (`theporndb/on-demand.ts`), called by `askForFoundScenes` on every
+  FindScenes page: the ThePornDB pages of 25 the page reaches (`ceil(page × per_page / 25)`) not
+  kept yet, a search's on `/scenes`, a Studio's or Performer's newest first
+  (`TPDB_QUERY.newestReleased`), asked through `waitedOn(tpdb, until)` (every `get` a `getNow` with
+  `aheadMs: VIEWER_AHEAD_MS`, `timeoutMs` the time left), kept by `keepInRequest` (one keep with
+  ThePornDB alone; with StashDB's key Studio by Studio until `VIEWER_KEEP_UNTIL_MS`), via
+  `keepFetched` (shared with the step: the key-removed rule). `AskRecord` gains `triedAt`,
+  `triedNeed`, `fetched`, `total`, `covered`, `heldOnly` (optional, no new key family). `askForFoundScenes` answers
+  `{grew, total}`: FindScenes counts a sole ThePornDB Studio's or Performer's list as max(held,
+  ThePornDB's total), and `listsGrew(host, grew)` (`stash/paging.ts`, a WeakSet of the request's
+  host) has `pageOf` read again a page that ended the list. Client: `getNow(path, query, {aheadMs,
+  timeoutMs})`, `Waiting`, `VIEWER_AHEAD_MS`. Fake: `FakeThePornDB.slowMs`. Test:
+  `test/theporndb-viewer-wait.test.ts` (incl. a scroll right after opening).
+- **Seams to reuse:** `waitedOn` for any other ThePornDB read a Viewer waits on; `listsGrew` for
+  anything else that adds to a list within the request that reads it.
+- **Decisions:** the answer is the Catalogue's own list after the keep (filters, Rules, paging and
+  the next look agree), not ThePornDB's order; nothing is shown unkept, so ids, pictures and Play
+  work with no keep-on-open. FindStudio / FindPerformer still only ask (the page's FindScenes does
+  the fetch). StashFlow pages by page length (a full page asks the next), 30 a page on a Studio's
+  page, 40 on the Scenes page; `count` is still answered as ThePornDB's.
+- **After the live test (2026-12-19):** a page paced by recent searches answered from held Scenes
+  (12, then newer ones on page 2). Now a Viewer's request waits for its turn within its deadline
+  (`Waiting.deadline`, `pause` spins; `wait` injectable, tests move the mocked clock in
+  `withClock`), `VIEWER_WAIT_MS` 11 s with `VIEWER_FETCH_MS` 4 s a request, a list is fetched until
+  `covered` reaches the page's end, and a first page that could not reach ThePornDB marks the ask
+  `heldOnly` (later pages fetch nothing) until page 1 is asked again.
+- **Numbers kept by the keep:** `sceneFromThePornDB` holds each Scene's site, parent, network and
+  shared Performer numbers beside it (a WeakMap); `keepThePornDBScenes` stores them in the existing
+  `theporndb/n/<hh>` buckets (`rememberThePornDBNumbers`: one read and at most one write a bucket,
+  8 buckets a keep at most, none for keys this instance stored already), so a Studio's or
+  Performer's page a kept Scene named asks no `/sites/` or `/performers/` look-up (live on
+  2026-12-19 page 1 took 9.2 s with the look-up after searches had taken the pace).
+- **After the code review (2026-12-19):** the time is StashFlow's 15 s from when Ether took the
+  request (`viewerAnswerBy` from `X-Ether-Deadline`, read in `stash/routes.ts`, passed as
+  `GraphQLOptions.answerBy`; a lane wait does not move an adapter request's header, only a
+  resolve's, `wasm.go` `CallDetailed`); one Viewer's request at a time waits on the pace
+  (`VIEWER_WAIT_KEY` `theporndb/viewer-wait`), and a turn written is read back (`Pace.by`) so two
+  instances rarely share one; pages are fetched and kept one by one until `covered` reaches the page
+  (`fetchAndKeep`); both keys show StashDB's Scene in place (`keepThePornDBScenes(…, {inPlace})`,
+  `Kept.inPlace`); the keep's StashDB requests end by the answer's time (`boundedBy`, a host view
+  whose `http` sets `timeoutMs`); the ask is changed from a fresh read (`changeAsk`, `after`); the
+  numbers ride on the page (`ThePornDBPage.numbers`, no WeakMap) and are stored only by a Viewer's
+  request, 200 a key (`NUMBERS_A_KEY`). `listsGrew` stays a WeakSet of the request's host: passing
+  it as a value would thread a flag through `sceneFinder` and every paging call.
+- **After the second live test (c2958f6, 2026-12-19):** StashFlow's strip (24) and grid (30) sent
+  at once ended a Studio at 20: one request held the pace's waiting mark, the other answered from
+  held Scenes and marked the list held-only. Now one request fetches a list (`AskRecord.fetching`,
+  claimed and read back, released at the end; `after` is gone); the other asks it to reach its page
+  (`fetching.wantTo`, read by the fetcher after each page) and waits for the pages (`waitForFetch`,
+  `pause.idle`: a spin in Ether; tests let the other request run, `withClock`), taking no turn.
+  Each page kept is written to the ask at once (`FetchHooks.kept`). `heldOnly` is never set while
+  another request fetches. Test: "opens a Studio as StashFlow does", the live sequence, checking
+  each page is the newest in order and no page is asked twice.
+- **Reconciled with the ThePornDB-only lists (67f1fb8):** one pace helper, this branch's: the
+  directory's `live(host, answerBy)` asks through `viewerThePornDB` (`on-demand.ts`, the former
+  `waitedOn`) until `GraphQLOptions.answerBy`, so a tab page shares the deadline, the single-waiter
+  rule and the read-back turn with searches and Scene lists; its own `VIEWER_WAIT_MS` (4 s from
+  its first ask) is gone. The branch's commits were squashed into one to rebase over it.
+- **Left for later:** a ThePornDB slower than the budget, or cooling down, still gets a short page,
+  and StashFlow stops paging until the page is reopened. With other
+  filters on the list the count is the held one. Not timed on live.
+- **Matching:** unchanged (the same keep and gap-fill, now also in the request). No kind item
+  field, settings key or manifest permission added.
+
+## StashDB Studio's or Performer's list with ThePornDB's extras (2026-12-19, "Cheaper")
+
+- **Built:** `theporndb/stashdb-lists.ts`: `noteStudioTwin` / `studioTwinsOf` / `studioTwins`
+  (StashDB Studio → ThePornDB twins, written by `stashDbStudiosOf` when name and address agree and by
+  `history.ts`'s twin step), `thePornDBTwinOf` (Studio or Performer), `twinVerdict` (ThePornDB's
+  total, a page of 1, vs StashDB's `studioScenes` / `performerScenes` count, a page of 1; kept 30
+  days), `clearlyMore` (≥ 20 Scenes and ≥ 10% more). `askForFoundScenes` (`on-demand.ts`) asks the
+  twin through `answerInRequest` when the verdict says more (`twinWorthFetching`, `soleStashDbList`);
+  the count is never ThePornDB's. `stash/scenes.ts` reads `SceneContext.studioTwins` so a StashDB
+  Studio's list names its twins' Studio names. Fake StashDB answers `queryScenes` by `parentStudio`
+  or `performers` sorted by created. Test: `test/theporndb-stashdb-lists.test.ts`.
+- **Seams to reuse:** `studioTwins` / `thePornDBTwinOf` for anything going from a StashDB Studio to
+  ThePornDB's; `twinVerdict` for any other "does ThePornDB have more" question.
+- **Decisions:** StashDB's own count (the Catalogue may hold a window); capped twins skipped and
+  remembered as such for the month; first twin noted when several; a verdict not asked in time is
+  not stored. Pairings made before this build have no reverse entry until re-paired (a week at
+  most; no migration, unreleased data).
+- Keys added: `theporndb/pair/stashdb-studio/<hh>` (256), `theporndb/more/<hh>` (64), in
+  `storage.ts`. No kind item field, settings key or manifest permission added. Matching unchanged.
+
+
+## #59 Lookups as one module, ThePornDB its first adapter (2026-12-19, spec docs/stashdb-scopes)
+
+- **Built:** `src/lookups/lookups.ts`, source-neutral: `AskRecord`, `answerInRequest(host, adapter,
+  ask, page, answerBy, now)`, `waitForFetch`, `changeAsk`, `fetchAndKeep` (pages in order until
+  `covered` reaches the page), `lookUpFoundScenes(host, adapters, filter, criteria, …)` (the count
+  of a list alone; `besideList` for another source's Studio or Performer alone), `viewerAnswerBy`,
+  `boundedBy`, `leaveForBackground`, `openAsks` (forgets week-old done asks and holds every source's
+  together to `MAX_ASKS` 1,000, the oldest done first), `writeAsk`. `theporndb/on-demand.ts` is now
+  ThePornDB's adapter (`thePornDBLookups`: pages of 25, `viewerThePornDB`, `keepInRequest`, the
+  twin verdict as `besideList`, `laterLists` = JAV/movies) plus its Background work step and task
+  (unchanged name and id); `askThePornDB` and `askForFoundScenes` stay as thin wrappers, so callers
+  and tests did not change.
+- **Seams to reuse:** a new source is a `LookupAdapter` (`source`, `perPage`, `lastPage`, `owns`,
+  `keyId`, `connect(host)` → `reader(ask, {fetchUntil, answerBy, now})` with `page(n)` → `PageKept`
+  and `finish()`), added to the adapters list `askForFoundScenes` passes (#61: StashDB first). Its
+  Background work task steps `openAsks(host, adapter, now)`. The shared cases
+  `src/testing/lookup-cases.ts` (`lookupCases(name, setup)`, world `LOOKUP_WORLD`) run in
+  `test/lookups.test.ts`; StashDB's adapter adds a `lookupCases("StashDB", …)` there.
+- **Decisions:** asks moved to `lookups/ask/theporndb/…` (unreleased, no migration); the cap is
+  held when Background work reads the asks, not on each write (spec "as built"). `lookups.ts` still
+  takes `pause` and `LEAST_FETCH_MS` from `theporndb/client.ts` (the tests' clock patches `pause`
+  there). `test/storage-budget.test.ts` now checks `lookups/` families too.
+- No kind item field, settings key or manifest permission added. Matching unchanged. No CHANGELOG
+  line (nothing an Owner or Viewer sees changes).
+## Scopes 02: StashDB's Scope at set-up, and Days of recent Scenes (#60, 2026-12-19)
+
+- **Built:** `src/catalogue/scope.ts`: `scopeIn(settings)` (the whole, from a year on, Recent days
+  only; an unset choice read as v1: from a year when `importFromYear` is set, else the whole; null
+  for "From a year on" with no year), `stashDbScopeUnchosen(host)` (no choice and no build started,
+  or from a year with no year), `readRecentDays` / `recentDaysIn` (empty 30, 0 to 365), `recentFrom`
+  (the Scope's date), `SCOPE_UNCHOSEN_TEXT`. `CatalogueFilters.recentDays` (in `filterKey` as `r`,
+  only when set; never the date). The job asks `scope.from` on every Scene walk on Recent days only
+  (a sync's too) and skips, without removing, a re-fetched Scene dated before the days; 0 days walks
+  no Scenes. Gate: `catalogueWanted`, the catalogue task's Run now, `syncNowAction`, the wizard's
+  build test; Needs attention `stashdb-scope-unchosen` (`AttentionRead.scopeUnchosen`, said by
+  set-up step 2 before set-up finishes). ThePornDB's window reads `readRecentDays`
+  (`NEW_RELEASE_DAYS_SETTING`, `DEFAULT_NEW_RELEASE_DAYS`, `readNewReleaseDays`, `MOST_DAYS` gone).
+  Test: `test/stashdb-scope.test.ts`.
+- **Seams to reuse:** `scopeIn` / `readFilters` for "which Scope" (#61's "every Scope but the
+  whole": `filters.fromYear || filters.recentDays !== undefined`, or `scopeIn`);
+  `recentFrom` for the Recent days' date (#67's Rolling window).
+- **Decisions:** "started" also counts `catalogue/build` and set-up's `buildStarted`; the year
+  applies only on From a year on (ThePornDB's filters too); the Scope's help does not yet say "the
+  rest looked up" (#61 adds it when lookups exist); test fixtures with a StashDB key now set
+  `stashdbScope: "whole"`.
+- Settings keys added: `stashdbScope` (select, no default), `recentDays` (number, min 0, max 365);
+  `newReleaseDays` removed (unreleased). No kind item field or manifest permission added. Matching
+  unchanged.
+
+## Scopes 07: Favourites' whole histories on StashDB (#65, 2026-12-19)
+
+- **Built:** `src/stashdb/history.ts`: `wantStashDbHistory` / `unwantStashDbHistory(host, {kind, id},
+  reason)` (as `theporndb/history.ts`, reason `"favourite"`), `stashDbFavouriteChanged` (called
+  beside `favouriteHistoryChanged` in `stash/graphql.ts`), `stashDbHistoryStep` and
+  `stashDbHistoryTask` ("Whole histories from StashDB", `stashdb-history`, level 3, in
+  `work/tasks.ts`). Walks `stashdbSource`'s `studioScenes` / `performerScenes`, pages of 100, no
+  pace; only on a chosen Scope that is not whole, with a key and StashDB's card on. Each step first
+  reconciles the Favourites with the walks. Test: `test/stashdb-favourite-histories.test.ts`.
+- **Seams to reuse:** for Touched (#66, #67), `stashDbHistoryWalks(host)` → `{studios, performers}`
+  and `ofWalkedHistory(scene, walks)`. `keepHistoryScenes` (private) is a copy of the Catalogue's
+  write of a StashDB Scene without the Scope's date; fold it into #61's keep when both have landed.
+- **Decisions:** the upkeep lives in the task's step (no sync of its own to hang it on); nothing is
+  written on the whole of StashDB; a finished walk is never re-walked while favoured.
+- Keys added: `stashdb/history/<studio|performer>/<uuid>` (in `storage.ts`; the budget test now
+  checks `stashdb/` families too). No kind item field, settings key or manifest permission added.
+## Scopes 03: StashDB lookups (#61, 2026-12-19)
+
+- **Built:** `src/stashdb/lookups.ts`: `stashDbLookups` (pages of 100, `lastPage` 1,000, no pace,
+  each request `boundedBy` the answer's time; `connect` null with no key or on the whole of StashDB
+  or an unchosen Scope, so nothing is asked); `stashDbLookupTask` "What Viewers look up on StashDB"
+  (`stashdb-on-demand`, level 1: a search's first page, a list's newest 3 pages, a page a step, then
+  done). `src/lookups/found-scenes.ts` `askForFoundScenes` (moved from `on-demand.ts`) asks
+  `[stashDbLookups, thePornDBLookups]`. `src/catalogue/keep-stashdb.ts` `keepStashDbScenes`: the
+  Catalogue's write of StashDB Scenes outside the walk (What to import, Local file mark, Available,
+  upcoming left out unless listed), now also ThePornDB's `keepStashDbInPlace`. Client:
+  `searchScenePage(term, page, perPage)` (with `count`), `scenesByDate(…, scope, filter)`; the fake
+  answers both over HTTP. Shared cases run for StashDB in `test/lookups.test.ts`; end to end:
+  `test/stashdb-lookups.test.ts`.
+- **Seams to reuse:** `keepStashDbScenes` for any StashDB Scene kept outside the walk (#62's
+  trending, #65's histories); `lookupFilters`' rule (What to import less `fromYear`);
+  `stashDbLookups.connect` as "StashDB is looked up".
+- **Decisions:** the shared held-only case now searches "69" (StashDB's search matches any one word,
+  so "Harbour Nights 69" found the whole Studio). A StashDB list ask fetched in a request is done by
+  Background work after its newest 3 pages (none fetched when the request already went further),
+  so it is asked again a day later, as ThePornDB's. Not built here: Tags (#64),
+  the both-keys count with ThePornDB's extras (#63).
+- **After review:** #65's `keepHistoryScenes` now writes through `keepStashDbScenes`, which took its
+  additions (a Missing Local file held, refused items left out one by one) and `withoutScopeDate`.
+  ThePornDB's Background work step no longer walks again a list a Viewer's request fetched: it goes
+  on from the request's pages, newest first, to its newest 250 (`fetchOnFromRequest`), then marks
+  the ask done, as StashDB's step does. After #66: StashDB's lookup keep (`keepLookedUp`, both the
+  request's pages and Background work's) notes each kept Scene with `noteLookedUp`, as ThePornDB's
+  `keepFetched` does.
+- No kind item field, settings key or manifest permission added (the Scope's help text changed).
+  Matching unchanged.
+## #66 What counts as Touched, and how the add-on learns of it (2026-12-19, spec docs/stashdb-scopes)
+
+- **Built:** `src/scope/touched.ts` `touchedCheck(host)` → a check of a `HeldScene` (`heldSceneOf(item)`),
+  `isTouched` for one: Watch history (play, O, resume, rating; any Viewer), `scope/played`,
+  `scope/ether/<viewer>`, Favourite Studio or Performer, a StashDB history walk wanted
+  (#65's `stashDbHistoryWalks` / `ofWalkedHistory`), `localFile` or the Local indexes
+  (`LocalFileStore.holdsAnyFor`), `pack-fav/files/` records. `src/scope/seen.ts` lookup records
+  (`noteLookedUp`, `lookedUpOn`, `dayOf`, `hexOf`): FindScene, stream and screenshot routes,
+  ThePornDB's `keepFetched`. `src/scope/ether-touches.ts`: watch events (`playEventsDelivered`,
+  `/ether/event` acks an event only when both it and the folders handler took it), the Viewer's
+  daily sweep (`sweepEtherState`, in `stashRoute` after the answer), `DUE_KEY`/`MAX_DUE` for #67.
+- **Measured on a throwaway Ether (tw-f, removed after):** a deleted item's Ether state does not
+  come back with the same id (new `plugin_items.seq`, new rating key). Spec, ADR-0009 and the skill
+  say so; `EtherStores` forgets a deleted Scene's state (MemoryHost `onKindsDelete`) as Ether does.
+  The Scenes library is adapter-only as shipped: Ether's own apps show no Scene unless the Owner
+  publishes it.
+- **Seams to reuse:** #67's removal task: `touchedCheck` once a pass (or page), `lookedUpOn` /
+  the `scope/seen/<2 hex>` buckets, writes `DUE_KEY`. #61's StashDB keep calls `noteLookedUp`.
+- **Decisions:** no record for a StashDB Scene while the Scope is the whole (#60's `scopeIn`); a
+  full record key drops its oldest; sweep's played/rated kept for good, stars and
+  playlists replaced; a resume point counts as a play; a parent Studio's Favourite counts for its
+  own Scenes only (hints carry no parent Studio id, so `ofWalkedHistory`'s parent test cannot fire).
+- **Manifest:** `contributes.events.subscribe` gains `viewer.watch.watched` and
+  `viewer.watch.progress`. `KindsService.favorites` typed (`KindFavorite`). Keys `scope/seen`,
+  `scope/played`, `scope/ether`, `scope/due`, `scope/state` in `storage.ts`; the budget test
+  checks `scope/`. No kind item field or settings key. Matching unchanged. No CHANGELOG line.
+## #63 Both keys, StashDB not whole: StashDB first, ThePornDB in the time left (2026-12-19, spec docs/stashdb-scopes)
+
+- **Built:** the tests of the both-keys order on a Scope that is not whole (a search's overlaps shown
+  once as StashDB's, StashDB asked first; StashDB slow leaves ThePornDB's search to Background work
+  within the answer's time; a StashDB Studio's page with a twin ThePornDB clearly has more of shows
+  the extras in date order among StashDB's), all in `test/both-keys-not-whole.test.ts`; the order
+  itself was #61's. New: the count of a looked-up StashDB Studio's or Performer's list alone is
+  StashDB's total plus the twin ask's `kept` (`lookUpFoundScenes`; `answerInRequest` now answers
+  `kept`).
+- **Seams to reuse:** #64's Tag page: `FoundScenesAsked.total` takes a beside ask's `kept` when the
+  first source's total is known; a Tag's beside asks can add theirs the same way.
+- **Decisions:** `kept` is the ask's since it was last renewed (a day after done), so the count may
+  dip after a day until the pages are fetched again; FindScenes' `Math.max` with the held count
+  bounds it below. No count added on the whole of StashDB (no StashDB total there).
+- No kind item field, settings key or manifest permission added. Matching and Merging unchanged.
+
+## Scopes 04: StashDB's sync outside the whole (#62, 2026-12-19, spec docs/stashdb-scopes)
+
+- **Built:** `catalogue/job.ts` `apply` (`scopeDateOf`, `walkingAll` in `ApplyContext`): on From a
+  year on and Recent days only, a Scene dated outside the Scope is written only when held and never
+  removed for its date; outside a walk of every Scene each such id is read from Ether
+  (`src/catalogue/held-item.ts` `heldSceneItem` / `heldSceneIds`, the "just before the id" read
+  moved out of `theporndb/keep.ts`), and a held one is judged by `withoutScopeDate` (moved to
+  `filters.ts`; `keep-stashdb.ts` re-exports it). A sync's `scenes` stream on Recent days only asks
+  without the date. Trending: `StashDB.trendingScenes(limit)` (client and fake wire);
+  `refreshTrending` on a Scope that is not whole fetches the whole Scenes, keeps those not held
+  (`keepStashDbScenes`, 100 a write) and notes every held trending Scene looked up. Test:
+  `test/stashdb-sync-scope.test.ts`.
+- **Seams to reuse:** `heldSceneIds(host, ids)` for "which of these does the Catalogue hold" from a
+  job; `scopeDateOf` is job-private (the Scope's date as a test on one Scene).
+- **Decisions:** a walk of every Scene is unchanged (from a year on its year still removes on a
+  narrowing until #68); Tags and Studios left out are not asked of StashDB on a sync, as in v1, so
+  a held Scene edited into one is removed; every trending Scene held is noted, not only those kept
+  that day, so one that stays trending does not roll off; the trending search still lists at most
+  Ether's 256 values a browse, as on the whole. Matching unchanged.
+- No kind item field, settings key or manifest permission added. CHANGELOG line added.
+## #64 A Tag's page looks Scenes up from both sources (2026-12-19, spec docs/stashdb-scopes)
+
+- **Built:** a FindScenes of one Tag alone asks each source for the Tag's Scenes newest first
+  (`lookUpFoundScenes`: `soleList`/`onlyCriterion` take `tags`; `Ask` kind `tag`, `ListKind`).
+  StashDB: `queryScenes` with `tags`. ThePornDB: a `tpdb-` Tag its own ask (its total the count);
+  a StashDB Tag its ask beside StashDB's (`besideList` → `pairedTag`, `asksTag`), `kept` added to
+  StashDB's total. `tagQuery` (on-demand.ts) finds the ThePornDB Tags by name: `stashDbTagPairs`
+  (tags.ts: a StashDB Tag's name and every plain name/alias the list pairs with it) or the name
+  kept Scenes gave a ThePornDB Tag (`thePornDBNames`); `ThePornDBLists.tagsNamed` gives numbers.
+  Background work: a Tag ask always goes through `fetchOnFromRequest`.
+- **Seams to reuse:** `TPDB_QUERY.tags`; Tag numbers stored by plain name, `tags/<plain>` in
+  `theporndb/n/` (`numbersOf`; `rememberThePornDBNumbers` writes sites and Performers first); the
+  fakes answer `queryScenes` with `tags` (StashDB) and `tags[<n>]`/`tag_and` (ThePornDB).
+- **Decisions:** numbers by plain name, not UUID (one key finds both a StashDB Tag's ThePornDB
+  pairs and a ThePornDB Tag's own); the name sent with `tags[<n>]` is the one asked by; StashDB's
+  `owns` is a UUID only; a ThePornDB Tag no kept Scene named asks nothing. **Left undone:** the
+  measurement from Ether of `/scenes?tags[<n>]=<name>` (the brief forbids calling ThePornDB).
+- No kind item field, settings key or manifest permission added. Matching and Merging unchanged.

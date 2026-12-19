@@ -4,6 +4,10 @@
 // (decided 2026-11-20; an Ether request is drafted). So the lists, their order and their search
 // are StashDB's.
 //
+// **With ThePornDB alone** (a token saved, no StashDB key) ThePornDB's own lists answer instead,
+// live within the Viewer's request, a search's budget and pace (`theporndb-directory.ts`, decided
+// 2026-12-19); with both keys, everything here is StashDB's as before.
+//
 // **A large Scene count is never asked of Ether row by row** (decided 2026-11-21): a
 // `kinds.browse` by a Tag counts its Scenes exactly (always up to v0.3.17; from v0.3.18 when asked
 // `total: "exact"`, ether#682), which for a large Tag took 20–35 s on the live library,
@@ -30,13 +34,16 @@
 import { readHidden } from "../catalogue/performer-presence.ts";
 import { performersReady } from "../catalogue/performers.ts";
 import { catalogueQuery, cataloguePage } from "./performer-catalogue.ts";
-import { readApiKey, readState, stashdbFor } from "../catalogue/job.ts";
+import { readState } from "../catalogue/job.ts";
+import { readApiKey, stashdbFor } from "../stashdb/key.ts";
 import { KIND } from "../catalogue/kind.ts";
 import { ITEM_SHAPE, stashImageId } from "../catalogue/item.ts";
 import { COUNTED_FIELDS, readCounts, SURE_COVERAGE } from "./counts.ts";
 import { exactCount, libraryOf, rememberedCount, valueEstimate, WALK_FROM } from "./paging.ts";
 import { saveExact } from "./exact.ts";
 import type { Host } from "../host.ts";
+import { sourceOfId } from "../catalogue/scene-id.ts";
+import { thePornDBNames } from "../theporndb/names.ts";
 import type { DirectoryQuery, StashDB, StashPerformer, StashStudio, StashTag } from "../stashdb/client.ts";
 import { asksNothing, idsOf, isSet, passes, UnsupportedFilter, withModifier, type DateCriterion, type IntCriterion, type StringCriterion } from "./criteria.ts";
 import { logoState } from "./images.ts";
@@ -237,7 +244,10 @@ function remember(host: Host, kind: Kind, id: string, name: string) {
 export function nameLookup(host: Host, given?: StashDB): NameLookup {
   return async (kind, ids) => {
     const names = namesOf(host);
-    const missing = ids.filter((id) => !names.has(`${kind}:${id}`));
+    // ThePornDB's ids are named by what kept Scenes said (`theporndb/keep.ts`), never by StashDB.
+    const tpdb = ids.filter((id) => sourceOfId(id) === "theporndb" && !names.has(`${kind}:${id}`));
+    if (tpdb.length > 0) for (const [id, name] of await thePornDBNames(host, kind, tpdb)) remember(host, kind, id, name);
+    const missing = ids.filter((id) => !names.has(`${kind}:${id}`) && sourceOfId(id) === "stashdb");
     if (missing.length > 0) {
       const db = await stashdbOf(host, given);
       // `names` leaves unknown ids out, so ask one at a time to keep ids and names paired.
@@ -1246,6 +1256,7 @@ export async function findTags(host: Host, db: StashDB, filter: FindFilter, crit
 }
 
 export async function findPerformer(host: Host, db: StashDB, id: string, mine: Mine = NONE) {
+  if (sourceOfId(id) !== "stashdb") return null;
   const p = await db.performer(id);
   if (!p) return null;
   remember(host, "performer", p.id, p.name);
@@ -1253,6 +1264,7 @@ export async function findPerformer(host: Host, db: StashDB, id: string, mine: M
 }
 
 export async function findStudio(host: Host, db: StashDB, id: string, mine: Mine = NONE) {
+  if (sourceOfId(id) !== "stashdb") return null;
   const s = await db.studio(id);
   if (!s) return null;
   remember(host, "studio", s.id, s.name);
@@ -1261,7 +1273,9 @@ export async function findStudio(host: Host, db: StashDB, id: string, mine: Mine
 }
 
 export async function findTag(host: Host, db: StashDB, id: string, mine: Mine = NONE) {
-  // A Scene's Tag whose id was not known yet carries its name (`tag-ids.ts`).
+  // A Scene's Tag whose id was not known yet carries its name (`tag-ids.ts`). Another source's
+  // Tag id is never asked of StashDB, by id or as a name.
+  if (sourceOfId(id) !== "stashdb") return null;
   const t = UUID_ID.test(id) ? await db.tag(id) : ((await db.tagsNamed([id]).catch(() => [null]))[0] ?? null);
   if (!t) return null;
   remember(host, "tag", t.id, t.name);
@@ -1270,16 +1284,27 @@ export async function findTag(host: Host, db: StashDB, id: string, mine: Mine = 
 
 const UUID_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-/** StashFlow's home counts: Scenes the viewer can see, and StashDB's directory sizes. */
-export async function stats(host: Host, db: StashDB) {
+/** The directory's sizes on StashFlow's home screen. */
+export interface DirectorySizes {
+  performers: number;
+  studios: number;
+  tags: number;
+}
+
+/** StashDB's directory sizes. */
+export async function stashDbSizes(db: StashDB): Promise<DirectorySizes> {
   const one = { page: 1, per_page: 1, sort: "NAME", direction: "ASC" } as const;
+  const [performers, studios, tags] = await Promise.all([db.performers(one), db.studios(one), db.tags(one)]);
+  return { performers: performers.count, studios: studios.count, tags: tags.count };
+}
+
+/** StashFlow's home counts: Scenes the viewer can see, and the directory's sizes (StashDB's, or with ThePornDB alone `thePornDBSizes`). */
+export async function stats(host: Host, sizes: DirectorySizes | Promise<DirectorySizes>) {
   const browse = host.kinds?.browse;
-  const [scenes, performers, studios, tags] = await Promise.all([
+  const [scenes, { performers, studios, tags }] = await Promise.all([
     // "exact": no facets, so Ether's tally (free); unasked, v0.3.18 may leave it out (ether#682).
     browse ? browse.call(host.kinds, KIND, { limit: 1, total: "exact" }) : { items: [] },
-    db.performers(one),
-    db.studios(one),
-    db.tags(one),
+    sizes,
   ]);
   return {
     __typename: "StatsResultType",
@@ -1291,9 +1316,9 @@ export async function stats(host: Host, db: StashDB) {
     images_size: 0,
     gallery_count: 0,
     group_count: 0,
-    performer_count: performers.count,
-    studio_count: studios.count,
-    tag_count: tags.count,
+    performer_count: performers,
+    studio_count: studios,
+    tag_count: tags,
     total_o_count: 0,
     total_play_count: 0,
     total_play_duration: 0,

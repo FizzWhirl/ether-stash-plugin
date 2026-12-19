@@ -67,7 +67,7 @@ describe("the steps the manifest declares", () => {
     const scope = (schema.groups as Array<{ id: string; fields: Array<{ key: string }> }>).find((g) => g.id === "scope")!;
     assert.deepEqual(
       steps.find((s) => s.key === "import")!.fields,
-      scope.fields.map((f) => f.key).filter((k) => k !== "stashdbApiKey"),
+      scope.fields.map((f) => f.key).filter((k) => k !== "stashdbApiKey" && k !== "theporndbApiKey"),
     );
   });
 
@@ -109,7 +109,7 @@ describe("the steps the manifest declares", () => {
   });
 });
 
-describe("1. Connect to StashDB", () => {
+describe("1. Connect a Catalogue source: StashDB's card test", () => {
   it("says StashDB accepted the key", async () => {
     const h = new MemoryHost();
     h.secrets.set("stashdbApiKey", "key");
@@ -130,7 +130,7 @@ describe("3. Build the Catalogue", () => {
   });
 
   it("waits once the build is asked for, until it is running", async () => {
-    assert.deepEqual(await call(withRecord({ buildStarted: 1 }), "/ether/v1/setup/build"), { ok: false, detail: "The build starts within a few minutes. This step finishes when it is running." });
+    assert.deepEqual(await call(withRecord({ buildStarted: 1 }), "/ether/v1/setup/build"), { ok: false, detail: "The StashDB build starts within a few minutes." });
   });
 
   it("passes once the build is running, with how far it has got", async () => {
@@ -143,11 +143,22 @@ describe("3. Build the Catalogue", () => {
     assert.deepEqual(await call(withRecord({ buildStarted: 1, buildFinished: 2 }), "/ether/v1/setup/build"), { ok: true, detail: "The Catalogue is built. It syncs every hour from now on." });
   });
 
-  it("the button needs the key first, in a sentence the wizard shows as an error", async () => {
+  it("says once that the first build starts: the action and the waiting test answer the same sentence, which Ether shows once", async () => {
+    const h = new MemoryHost();
+    h.secrets.set("stashdbApiKey", "key");
+    (h as unknown as { http: unknown }).http = stashdb(true);
+    (h as unknown as { settings: unknown }).settings = { get: () => ({ stashdbScope: "whole" }) };
+    const action = await call(h, "/ether/action/setup-build", {});
+    assert.deepEqual(action, { ok: true, detail: "The StashDB build starts within a few minutes." });
+    assert.deepEqual(await call(h, "/ether/v1/setup/build"), { ok: false, detail: action.detail }, "waiting for it to run");
+    assert.ok(!steps.find((s) => s.key === "build")!.body.includes(action.detail), "the step's body does not say it too");
+  });
+
+  it("the button needs a key first, naming both sources, in a sentence the wizard shows as an error", async () => {
     const res = await handle({ method: "POST", path: "/ether/action/setup-build", body: "{}" }, new MemoryHost());
     const answer = res.body as unknown as { ok: boolean; detail: string };
     assert.equal(answer.ok, false);
-    assert.match(answer.detail, /^Add your StashDB API key on .+ first\.$/);
+    assert.equal(answer.detail, "Connect a Catalogue source first: a StashDB API key on StashDB's card on Ether's Integrations page, or a ThePornDB API token on ThePornDB's card on Ether's Integrations page.");
   });
 });
 

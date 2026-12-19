@@ -14,6 +14,7 @@ const ether = manifest.ether;
 // The kinds' shape at v1's fresh install (fields and search fields; docs/v1/spec.md). Ether
 // re-indexes every item when this differs, compared with only each field's `rules` blanked
 // (v0.3.28, indexShapeChanged), so a change here is a rewrite night the Owner schedules.
+// Since: `sceneType` (#12, ThePornDB's JAV titles and movies).
 const installedShape = JSON.parse(await readFile(new URL("./fixtures/kind-shape-v1.json", import.meta.url), "utf8"));
 
 type Field = { key: string; rules?: boolean };

@@ -7,9 +7,9 @@
 //
 // | Step | The wizard does | Passes when |
 // |---|---|---|
-// | stashdb | the key field, then **Check the key** (`TEST_ROUTE`, shared with StashDB's card) | StashDB accepts the key |
+// | stashdb | Connect a Catalogue source: StashDB's key and ThePornDB's token, then **Check the keys** (`SETUP_SOURCE_TEST`) | a key is saved and each saved one is accepted |
 // | import | the What to import fields; optional | the Owner continues |
-// | build | **Build the Catalogue** (`SETUP_BUILD_ACTION`), then checks every 4 s | the first build is running |
+// | build | **Build the Catalogue** (`SETUP_BUILD_ACTION`), then checks every 4 s | the first build is running; ThePornDB alone: Build was pressed, or a new Scene kept |
 // | sources | a link to Ether's Sources, then checks every 4 s | Ether lists an enabled indexer |
 // | folders | Ether's folder picker; optional | the Owner continues |
 // | stashflow | a link to Ether's Apps, where the Owner turns the adapter on, and an app sign-in for a Viewer; then checks every 4 s | an app's request (StashFlow or Kodi) was served |
@@ -21,16 +21,35 @@
 // only a change is written again.
 //
 // `stashdb` is the one required step: Ether keeps the add-on's Scenes hidden and their sync stopped
-// until it passes or the Owner skips it (`SetupBlockers`), and without a key nothing can be built.
+// until it passes or the Owner skips it (`SetupBlockers`), and without a key there is no Catalogue.
+// It keeps the key it had when it took StashDB's key alone: Ether stores a step's result by its key
+// (`plugins_setup`, `internal/plugins/setup.go`), so a new one would hide every installed
+// add-on's Scenes again until the step passed. Its test asks each saved key's source and names, in
+// `fields`, the one that refused (Ether shows it beside that field, `SetupWizard.tsx`).
+//
+// With a ThePornDB token alone the build is ThePornDB's Recent days (`theporndb/widening.ts`):
+// the action runs that walk now and says what comes after it, the test passes once it was pressed
+// (or a Scene kept) and gives its progress, and the step's body says what it imports.
+//
+// **Said once**: Ether shows the step's body, then the action's `detail`, then the test's when it
+// differs from the action's (`SetupWizard.tsx`, v0.4.1). So the first build's action and its waiting
+// test answer the same sentence (`FIRST_BUILD_STARTS`), and no detail repeats the body.
 
 import type { Host } from "../host.ts";
-import { readState } from "../catalogue/job.ts";
 import { n } from "../numbers.ts";
-import { syncNowAction } from "../catalogue/sync-now.ts";
+import { FIRST_BUILD_STARTS, NO_NEW_DAYS, newScenesAction, syncNowAction, thePornDBOnlyInstall } from "../catalogue/sync-now.ts";
 import { listedIndexers } from "../playback/indexers.ts";
 import { buildingNow } from "./page.ts";
-import { APP_SERVED, readSetup } from "./setup.ts";
+import { APP_SERVED, noteKeyAnswer, readSetup } from "./setup.ts";
+import { readState } from "../catalogue/job.ts";
+import { readApiKey, stashdbFor } from "../stashdb/key.ts";
+import { StashDBError } from "../stashdb/client.ts";
+import { checkThePornDBKey, readThePornDBKey, THEPORNDB_KEY_PLACE } from "../theporndb/key.ts";
+import { KEY_PLACE } from "../catalogue/integration.ts";
+import { windowProgress } from "../theporndb/widening.ts";
+import { SCOPE_UNCHOSEN_TEXT, stashDbScopeUnchosen } from "../catalogue/scope.ts";
 
+export const SETUP_SOURCE_TEST = "/ether/v1/setup/catalogue";
 export const SETUP_BUILD_ACTION = "setup-build";
 export const SETUP_BUILD_TEST = "/ether/v1/setup/build";
 export const SETUP_SOURCES_TEST = "/ether/v1/setup/sources";
@@ -44,6 +63,8 @@ export const SETUP_PLAY_TEST = "/ether/v1/setup/play";
 export interface SetupReply {
   ok: boolean;
   detail: string;
+  /** A settings field's key to what is wrong with it, shown beside the field. */
+  fields?: Record<string, string>;
 }
 
 /** An action's answer may also name a job for Ether to start, as Run now's does (`runTaskAnswer`). */
@@ -53,8 +74,57 @@ export interface SetupActionReply extends SetupReply {
 
 const CARRIES_ON = "A full build takes hours and carries on after you close this.";
 
+/**
+ * Connect a Catalogue source: each saved key asked of its source (and noted for the checklist),
+ * passing when at least one is saved and every saved one is accepted.
+ */
+export async function sourceTest(host: Host): Promise<SetupReply> {
+  const [stashdbKey, thePornDBKey] = await Promise.all([readApiKey(host), readThePornDBKey(host)]);
+  if (!stashdbKey && !thePornDBKey) return { ok: false, detail: "Save a StashDB API key, a ThePornDB API token, or both, then press Check the keys." };
+  const said: string[] = [];
+  const fields: Record<string, string> = {};
+  let ok = true;
+  if (stashdbKey) {
+    try {
+      await stashdbFor(host, stashdbKey).check();
+      await noteKeyAnswer(host, true);
+      said.push("StashDB accepted the key.");
+    } catch (caught) {
+      ok = false;
+      if (caught instanceof StashDBError && caught.failure === "key_rejected") {
+        await noteKeyAnswer(host, false);
+        said.push("StashDB rejected the key.");
+        fields.stashdbApiKey = "StashDB rejected this key.";
+      } else said.push(`${(caught instanceof Error ? caught.message : String(caught)).replace(/\.+$/, "")}. The StashDB key was not checked.`);
+    }
+  }
+  const tpdb = thePornDBKey ? await checkThePornDBKey(host) : null;
+  if (tpdb?.answer === "accepted") said.push("ThePornDB accepted the API token.");
+  else if (tpdb?.answer === "rejected") {
+    ok = false;
+    said.push("ThePornDB rejected the API token.");
+    fields.theporndbApiKey = "ThePornDB rejected this token.";
+  } else if (tpdb) {
+    ok = false;
+    said.push(tpdb.why);
+  }
+  const detail = ok ? `${said.join(" ")} Continue to the next step.` : said.join(" ");
+  return Object.keys(fields).length ? { ok, detail, fields } : { ok, detail };
+}
+
+const AFTER_NEW_SCENES =
+  "The first Scenes are browsable within a minute, and each new day is added as it ends. Beside them, a Studio's whole history is imported when a Viewer makes it a Favourite, or when you add it to ThePornDB Studios to always import (What to import). Carry on with the next steps.";
+
 /** **Build the Catalogue**, as the Status page's button, in the words the wizard shows. */
 export async function setupBuildAction(host: Host, now = Date.now()): Promise<SetupActionReply> {
+  if (await thePornDBOnlyInstall(host)) {
+    const answer = await newScenesAction(host, now);
+    if (!("job" in answer) || !answer.job) return { ok: true, detail: `${answer.toast.text}.` };
+    return { ok: true, detail: AFTER_NEW_SCENES, job: answer.job };
+  }
+  if ((await readApiKey(host)) === null) {
+    return { ok: false, detail: `Connect a Catalogue source first: a StashDB API key on ${KEY_PLACE}, or a ThePornDB API token on ${THEPORNDB_KEY_PLACE}.` };
+  }
   const answer = await syncNowAction(host, now);
   return { ok: answer.toast.kind !== "error", detail: answer.toast.text.replace(/\.?$/, "."), ...("job" in answer && answer.job ? { job: answer.job } : {}) };
 }
@@ -64,11 +134,18 @@ export async function setupBuildAction(host: Host, now = Date.now()): Promise<Se
  * waits, checking every 4 s (background work takes the build within a minute or two).
  */
 export async function buildTest(host: Host): Promise<SetupReply> {
+  if (await thePornDBOnlyInstall(host)) {
+    const [progress, record] = await Promise.all([windowProgress(host, Date.now()), readSetup(host.kv)]);
+    if (progress === null) return { ok: true, detail: `${NO_NEW_DAYS}.` };
+    if (record.newScenesAsked === undefined && record.newScenesKept === undefined) return { ok: false, detail: "Press Build the Catalogue to start." };
+    return { ok: true, detail: `New ThePornDB Scenes: ${progress}.` };
+  }
+  if ((await readApiKey(host)) !== null && (await stashDbScopeUnchosen(host))) return { ok: false, detail: `${SCOPE_UNCHOSEN_TEXT}.` };
   const [record, state] = await Promise.all([readSetup(host.kv), readState(host).catch(() => null)]);
   if (record.buildFinished !== undefined) return { ok: true, detail: "The Catalogue is built. It syncs every hour from now on." };
   if (record.buildStarted === undefined) return { ok: false, detail: "Press Build the Catalogue to start." };
   const building = state ? buildingNow(state) : null;
-  return building ? { ok: true, detail: `Building: ${building} so far. ${CARRIES_ON}` } : { ok: false, detail: "The build starts within a few minutes. This step finishes when it is running." };
+  return building ? { ok: true, detail: `Building: ${building} so far. ${CARRIES_ON}` } : { ok: false, detail: `${FIRST_BUILD_STARTS}.` };
 }
 
 /** The sources step passes once Ether lists an enabled indexer. */

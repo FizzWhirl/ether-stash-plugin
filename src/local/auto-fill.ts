@@ -156,12 +156,13 @@ function partsOf(path: string): { parts: Part[]; dates: string[] } {
 
 /**
  * What a Local file's path says of its Scene: a date, and the Catalogue Studio and Performers it
- * names. Throws when StashDB cannot be asked (the file is tried again next scan).
+ * names. Throws when StashDB cannot be asked (the file is tried again next scan). With no StashDB
+ * key (`db` null), the date alone: ThePornDB has no lookup of a name's words.
  */
-export async function autoFill(db: StashDB, path: string): Promise<Filled> {
+export async function autoFill(db: StashDB | null, path: string): Promise<Filled> {
   const { parts, dates } = partsOf(path);
   const filled: Filled = { performers: [], ...(dates[0] ? { date: dates[0] } : {}) };
-  if (!db.phrases) return filled;
+  if (!db?.phrases) return filled;
   const runs = parts.map((p) => (p.whole ? (p.words.length > 0 ? [[{ at: 0, n: p.words.length, text: p.words.join(" "), several: p.words.length > 1 }]] : []) : runsOf(p.words)));
   // A folder of one squashed word (`BrazzersExxtra`) reads as its words too.
   parts.forEach((p, i) => {

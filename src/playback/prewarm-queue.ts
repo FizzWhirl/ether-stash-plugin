@@ -3,7 +3,9 @@
 // before anyone presses Play (`prewarm.ts` does the finding). Groups' Scenes join it too
 // (`queueItemsForPrewarm`).
 //
-// **Filled by the catalogue job** (`catalogue/job.ts`), which already holds each Scene it writes:
+// **Filled by the catalogue job** (`catalogue/job.ts`), and for ThePornDB by its keep when a sync,
+// ThePornDB's Recent days or the feed bring Scenes (`theporndb/keep.ts`, `newScenes`),
+// each of which already holds each Scene it writes:
 // its StashDB Performer and Studio ids, its release date and its Available flag. So queueing costs
 // one small read per sync call, plus the Viewers' favourites and saved filters only when a page
 // brings a new Scene released lately. Favourites' Scenes go first, then the filters', in the room

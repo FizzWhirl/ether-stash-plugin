@@ -3,7 +3,7 @@
   "name": "Adult scene apps (Stash)",
   "version": "1.0.0",
   "minEther": "0.4.1",
-  "description": "A StashDB Catalogue in Ether, served as a Stash server for StashFlow and Kodi. Plays Scenes through Ether's sources and from your own folders. Adults only (18+).",
+  "description": "A StashDB or ThePornDB Catalogue in Ether, served as a Stash server for StashFlow and Kodi. Plays Scenes through Ether's sources and from your own folders. Adults only (18+).",
   "ether": {
     "protocol": 1,
     "kind": "content",
@@ -44,12 +44,16 @@
     "permissions": {
       "network": [
         "stashdb.org",
+        "api.theporndb.net",
+        "cdn.theporndb.net",
+        "thumb.theporndb.net",
         "tpb-adult-addon.click",
         "ptube.ers.pw",
         "asa.00696900.xyz"
       ],
       "secrets": [
-        "stashdbApiKey"
+        "stashdbApiKey",
+        "theporndbApiKey"
       ],
       "sources": "search+check",
       "media": "probe",
@@ -120,7 +124,7 @@
         "localIgnoredFileHint": "A file's path, in its folder or in full, or a Scene id",
         "localRemoveSubmit": "Remove from the library",
         "localRestoreSubmit": "Restore to the library",
-        "localMatchedPanel": "Matched to StashDB",
+        "localMatchedPanel": "Files matched to Catalogue Scenes",
         "localMatchedBy": "Matched by",
         "localFoldsPanel": "Folds",
         "localFoldFrom": "Local Scene",
@@ -129,7 +133,7 @@
         "localAboutPanel": "Your own files",
         "localAboutWhat": "Videos from the folders you pick for this add-on in Ether.",
         "localAboutRead": "They are only ever read, never changed.",
-        "localAboutPlay": "A video that matches a StashDB Scene plays from disk first.",
+        "localAboutPlay": "A video that matches a Catalogue Scene plays from disk first.",
         "localAboutWhere": "Pick them below this add-on's settings in Ether: Folders this plugin can read.",
         "localAboutMissing": "Missing files wait until you pick a folder again, or until you remove them.",
         "localFilePanel": "Remove or restore a file",
@@ -140,7 +144,9 @@
     "contributes": {
       "events": {
         "subscribe": [
-          "plugin.folders.changed"
+          "plugin.folders.changed",
+          "viewer.watch.watched",
+          "viewer.watch.progress"
         ]
       },
       "pages": [
@@ -451,6 +457,16 @@
               "type": "int",
               "label": "Length (minutes)",
               "indexed": true
+            },
+            {
+              "key": "sceneType",
+              "type": "enum",
+              "label": "Scene type",
+              "indexed": true,
+              "enum": [
+                "JAV",
+                "Movie"
+              ]
             }
           ],
           "present": {
@@ -750,7 +766,7 @@
           "key": "stashdb",
           "role": "catalog",
           "label": "StashDB",
-          "description": "The Scenes, Performers and Studios this add-on lists, from stashdb.org. A free account's API key is enough.",
+          "description": "Scenes, Performers and Studios from stashdb.org, the Catalogue's record when ThePornDB is used too. An invited account's API key is enough.",
           "logo": "assets/stash.svg",
           "mediaKinds": [
             "scene"
@@ -759,44 +775,65 @@
             "stashdbApiKey"
           ],
           "testRoute": "/ether/v1/setup/stashdb"
+        },
+        {
+          "key": "theporndb",
+          "role": "catalog",
+          "label": "ThePornDB",
+          "description": "Scenes, Performers and Studios from theporndb.net, for a Catalogue without StashDB or beside it. A free account's API token is enough.",
+          "mediaKinds": [
+            "scene"
+          ],
+          "requiredFields": [
+            "theporndbApiKey"
+          ],
+          "testRoute": "/ether/v1/setup/theporndb"
         }
       ],
       "setup": {
-        "intro": "Set up the add-on in a few steps: connect StashDB, choose what to import, then connect StashFlow or Kodi. Have your StashDB API key ready. Steps marked optional can be skipped and finished later from the add-on's Status page.",
-        "closing": "That's everything for now. Ether is building your Catalogue in the background, newest Scenes first. They appear in StashFlow as it goes, and the whole build takes several hours. The add-on's Status page shows its progress and anything that needs attention.",
+        "intro": "Set up the add-on in a few steps: connect StashDB or ThePornDB, choose what to import, then connect StashFlow or Kodi. Have your StashDB API key or ThePornDB API token ready. Steps marked optional can be skipped and finished later from the add-on's Status page.",
+        "closing": "That's everything for now. Ether fills your Catalogue in the background: from StashDB newest Scenes first, over several hours; from ThePornDB alone Studio by Studio, as your sources find their Releases. The add-on's Status page shows its progress and anything that needs attention.",
         "steps": [
           {
             "key": "stashdb",
-            "title": "Connect to StashDB",
-            "body": "The add-on lists Scenes, Performers and Studios from StashDB. Make a free account at [stashdb.org](https://stashdb.org), copy the API key from your account page and paste it here. It is kept as a secret and sent only to StashDB.",
+            "title": "Connect a Catalogue source",
+            "body": "Scenes, Performers and Studios come from StashDB, ThePornDB or both. StashDB is invite-only: copy the key from your [stashdb.org](https://stashdb.org) account page. ThePornDB is open to anyone: copy the token from the API page of a free [theporndb.net](https://theporndb.net) account.",
             "fields": [
-              "stashdbApiKey"
+              "stashdbApiKey",
+              "theporndbApiKey"
             ],
             "fieldHelp": {
-              "stashdbApiKey": "The key on your StashDB account page. A free account's key is enough."
+              "stashdbApiKey": "The key on your StashDB account page. Sent only to stashdb.org. Leave it empty without an invite.",
+              "theporndbApiKey": "The token on the API page of your ThePornDB account. Sent only to theporndb.net."
             },
-            "test": "/ether/v1/setup/stashdb",
-            "testLabel": "Check the key",
+            "test": "/ether/v1/setup/catalogue",
+            "testLabel": "Check the keys",
             "required": true
           },
           {
             "key": "import",
             "title": "Choose what to import",
-            "body": "Leave these as they are to import all of StashDB, about a million Scenes, or narrow them to what you watch. Changing them later means checking every Scene again, so it is worth choosing now. You can change them later in the add-on's settings.",
+            "body": "Choose StashDB's Scope first, as the build waits for it: the whole of StashDB (about 1.1 million Scenes, hours, tens of gigabytes; PostgreSQL recommended), from a year on, or Recent days only (minutes). Changing these later checks every Scene again. With ThePornDB these say which Scenes are kept.",
             "fields": [
+              "stashdbScope",
+              "importFromYear",
+              "recentDays",
               "genderFemale",
               "genderMale",
               "genderTransFemale",
               "genderTransMale",
               "genderIntersex",
               "genderNonBinary",
-              "importFromYear",
               "showUpcoming",
               "excludeTags",
               "excludeStudios",
               "minMinutes",
               "minAge",
-              "maxAge"
+              "maxAge",
+              "creatorSites",
+              "jav",
+              "movies",
+              "alwaysImportStudios"
             ],
             "required": false,
             "optional": true
@@ -804,7 +841,7 @@
           {
             "key": "build",
             "title": "Build the Catalogue",
-            "body": "The build brings in the newest Scenes first, so you can browse within the first hour. A full build takes several hours and runs in the background: carry on with the next steps while it runs.",
+            "body": "With StashDB the build brings in the newest Scenes first: Recent days only in minutes, the whole of StashDB over several hours in the background. With ThePornDB alone it imports the days set in Days of recent Scenes (30 unless changed), the newest first, then each new day.",
             "action": "/ether/action/setup-build",
             "actionLabel": "Build the Catalogue",
             "test": "/ether/v1/setup/build",
@@ -824,7 +861,7 @@
           {
             "key": "folders",
             "title": "Add your own files",
-            "body": "If you already have files of Scenes, pick the folders that hold them. The add-on only reads them: it matches each file to its StashDB Scene and plays your copy first. Skip this step if you have none; you can pick folders later.",
+            "body": "If you already have files of Scenes, pick the folders that hold them. The add-on only reads them: it matches each file to its Scene and plays your copy first. Skip this step if you have none; you can pick folders later.",
             "grant": "folders",
             "required": false,
             "optional": true

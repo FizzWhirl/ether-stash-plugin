@@ -15,7 +15,9 @@
 import type { Host } from "../host.ts";
 import type { StashDB, StashScene } from "../stashdb/client.ts";
 import { ageAt, sceneDuration } from "./item.ts";
-import { readApiKey, stashdbFor } from "./job.ts";
+import { readApiKey, stashdbFor } from "../stashdb/key.ts";
+import { readThePornDBKey, thePornDBFor } from "../theporndb/key.ts";
+import { scopeIn } from "./scope.ts";
 
 /** StashDB's Performer genders, as the settings list them. */
 export const GENDER_VALUES = ["FEMALE", "MALE", "TRANSGENDER_FEMALE", "TRANSGENDER_MALE", "INTERSEX", "NON_BINARY"] as const;
@@ -41,6 +43,12 @@ export interface CatalogueFilters {
    */
   minAge?: number;
   maxAge?: number;
+  /**
+   * StashDB's Scope is Recent days only, this many days (`scope.ts`; 0: none). Its date rolls
+   * forward each day, so only the days join the `filterKey`; the date is asked of StashDB
+   * (`SceneScope.from`) and never removes a Scene through a walk: the removal task does (ADR-0009).
+   */
+  recentDays?: number;
 }
 
 export const NO_FILTERS: CatalogueFilters = { keep: [], drop: [], list: [] };
@@ -99,7 +107,10 @@ export async function readFilters(host: Host): Promise<CatalogueFilters> {
     const maxAge = whole(s[SCOPE_SETTINGS.maxAge]);
     if (minAge) out.minAge = minAge;
     if (maxAge) out.maxAge = maxAge;
-    const fromYear = whole(s[SCOPE_SETTINGS.fromYear]);
+    // The year applies only on the Scope "From a year on" (an unset Scope with a year reads as it, as v1 did).
+    const scope = scopeIn(s);
+    const fromYear = scope?.kind === "fromYear" ? scope.year : 0;
+    if (scope?.kind === "recent") out.recentDays = scope.days;
     const minMinutes = whole(s[SCOPE_SETTINGS.minMinutes]);
     const noTags = names(s[SCOPE_SETTINGS.noTags]);
     const noStudios = names(s[SCOPE_SETTINGS.noStudios]);
@@ -113,14 +124,26 @@ export async function readFilters(host: Host): Promise<CatalogueFilters> {
   }
 }
 
-/** Whether any of the year, Tag, Studio or length filters is set. */
-export const hasScope = (f: CatalogueFilters) => !!(f.fromYear || f.minMinutes || f.minAge || f.maxAge || f.noTags?.length || f.noStudios?.length);
+/**
+ * What to import without the Scope's date (the year or the Recent days): a lookup's, a Favourite's
+ * history's or a trending Scene, and an edit to any Scene held, are kept whatever their date.
+ */
+export function withoutScopeDate(f: CatalogueFilters): CatalogueFilters {
+  const out = { ...f };
+  delete out.fromYear;
+  delete out.recentDays;
+  return out;
+}
+
+/** Whether any of the year, Recent days, Tag, Studio or length filters is set. */
+export const hasScope = (f: CatalogueFilters) => !!(f.fromYear || f.recentDays !== undefined || f.minMinutes || f.minAge || f.maxAge || f.noTags?.length || f.noStudios?.length);
 
 /** What decides which Scenes are in the catalogue; a change means walking every Scene again. */
 export function filterKey(f: CatalogueFilters): string {
   const genders = f.keep.length === 0 && f.drop.length === 0 ? "" : `keep=${f.keep.join(",")};drop=${f.drop.join(",")}`;
   if (!hasScope(f)) return genders;
-  const scope = JSON.stringify({ y: f.fromYear ?? 0, m: f.minMinutes ?? 0, a: f.minAge ?? 0, b: f.maxAge ?? 0, t: f.noTags ?? [], s: f.noStudios ?? [] });
+  // The Recent days only when set, so every v1 key reads as it was written.
+  const scope = JSON.stringify({ y: f.fromYear ?? 0, m: f.minMinutes ?? 0, a: f.minAge ?? 0, b: f.maxAge ?? 0, t: f.noTags ?? [], s: f.noStudios ?? [], ...(f.recentDays !== undefined ? { r: f.recentDays } : {}) });
   return `${genders || "keep=;drop="};scope=${scope}`;
 }
 
@@ -140,8 +163,9 @@ export function filtersOfKey(key: string | undefined): CatalogueFilters {
   const out: CatalogueFilters = { keep: list(m[1]!), drop: list(m[2]!), list: [] };
   if (m[3]) {
     try {
-      const s = JSON.parse(m[3]) as { y?: number; m?: number; a?: number; b?: number; t?: string[]; s?: string[] };
+      const s = JSON.parse(m[3]) as { y?: number; m?: number; a?: number; b?: number; t?: string[]; s?: string[]; r?: number };
       if (s.y) out.fromYear = s.y;
+      if (typeof s.r === "number") out.recentDays = s.r;
       if (s.m) out.minMinutes = s.m;
       if (s.a) out.minAge = s.a;
       if (s.b) out.maxAge = s.b;
@@ -226,24 +250,58 @@ export function inScope(scene: StashScene, f: CatalogueFilters): boolean {
   return true;
 }
 
+/** At most this many names left out are asked of ThePornDB by Test: each is a request of its paced pool. */
+const THEPORNDB_NAMES_ASKED = 4;
+
 /**
- * The Tag and Studio names left out that StashDB does not know, for the Test button: they are
- * typed by hand (Ether's settings form has no search for a list), and an unknown one leaves
- * nothing out. Null when every name is known, or none is set, or StashDB has no key.
+ * The Tag and Studio names left out that the install's Catalogue sources do not know, for the Test
+ * button: an unknown one leaves nothing out. Each is asked of StashDB, with its key; a name it lacks,
+ * or every name on a ThePornDB-only install, is asked of ThePornDB when a token is saved (its exact
+ * name, at once, `getNow`, at most `THEPORNDB_NAMES_ASKED` of them) and named only when ThePornDB
+ * lacks it too; one ThePornDB could not be asked about is not named. Null when every name is known,
+ * or none is set, or neither source has a key.
  */
 export async function scopeNamesNote(host: Host, given?: StashDB): Promise<string | null> {
   const f = await readFilters(host);
   if (!f.noTags?.length && !f.noStudios?.length) return null;
   const key = given ? null : await readApiKey(host);
   const db = given ?? (key ? stashdbFor(host, key) : null);
-  if (!db) return null;
-  const missing = async (list: string[] | undefined, find: (n: string[]) => Promise<({ name: string } | null)[]>) =>
-    list?.length ? (await find(list)).flatMap((x, i) => (x ? [] : [list[i]!])) : [];
-  const tags = await missing(f.noTags, (n) => db.tagsNamed(n));
-  const studios = await missing(f.noStudios, (n) => db.studiosNamed(n));
+  let tags = [...(f.noTags ?? [])];
+  let studios = [...(f.noStudios ?? [])];
+  // Without StashDB, every name is left for ThePornDB to say.
+  if (db) {
+    const missing = async (list: string[], find: (n: string[]) => Promise<({ name: string } | null)[]>) =>
+      list.length ? (await find(list)).flatMap((x, i) => (x ? [] : [list[i]!])) : [];
+    tags = await missing(tags, (n) => db.tagsNamed(n));
+    studios = await missing(studios, (n) => db.studiosNamed(n));
+  }
+  const token = tags.length || studios.length ? await readThePornDBKey(host) : null;
+  if (!db && !token) return null;
+  if (token) {
+    const tpdb = thePornDBFor(host, token);
+    let asked = 0;
+    // Whether ThePornDB surely lacks the name: false when it holds it, or could not be asked.
+    const lacks = async (path: "/tags" | "/sites", name: string) => {
+      if (asked++ >= THEPORNDB_NAMES_ASKED) return false;
+      try {
+        const answer = await tpdb.getNow<{ data?: { name?: unknown }[] }>(path, { q: name, page: 1, per_page: 25 });
+        return !(answer?.data ?? []).some((x) => typeof x.name === "string" && x.name.trim().toLowerCase() === name.toLowerCase());
+      } catch {
+        return false;
+      }
+    };
+    const surelyLacked = async (path: "/tags" | "/sites", names: string[]) => {
+      const out: string[] = [];
+      for (const name of names) if (await lacks(path, name)) out.push(name);
+      return out;
+    };
+    tags = await surelyLacked("/tags", tags);
+    studios = await surelyLacked("/sites", studios);
+  }
+  const who = !db ? "ThePornDB does not know" : token ? "neither StashDB nor ThePornDB knows" : "StashDB does not know";
   const out: string[] = [];
-  if (tags.length) out.push(`Tags StashDB does not know: ${tags.join(", ")}.`);
-  if (studios.length) out.push(`Studios StashDB does not know: ${studios.join(", ")}.`);
+  if (tags.length) out.push(`Tags ${who}: ${tags.join(", ")}.`);
+  if (studios.length) out.push(`Studios ${who}: ${studios.join(", ")}.`);
   return out.length ? `What to import: ${out.join(" ")} Check the spelling.` : null;
 }
 

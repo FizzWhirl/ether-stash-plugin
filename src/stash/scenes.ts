@@ -16,12 +16,12 @@ import { ageValueCount, asksAge, type AgesAsked } from "./age-query.ts";
 import { COUNTRIES, countryName } from "../catalogue/countries.ts";
 import type { BrowseFacetAlt, Host, KindBrowseQuery, KindItemInput } from "../host.ts";
 import { asksNothing, dateRanges, idsOf, isSet, passes, rangesOf, UnsupportedFilter, withModifier, type DateCriterion, type IntCriterion, type StringCriterion } from "./criteria.ts";
-import type { Watched } from "./viewer-state.ts";
+import type { Watched, WatchedNumber } from "./viewer-state.ts";
 import { tagFamily, yearRange, type Understood } from "./understand.ts";
 import { LOCAL_FILE_FIELD, LOCAL_SCENE_FIELD } from "../local/scenes.ts";
-import { isLocalSceneId } from "../catalogue/scene-id.ts";
 import { MAX_FACET_VALUES } from "./paging.ts";
 import { STASHDB_URL } from "../stashdb/client.ts";
+import { idAtEndpoint } from "./stash-ids.ts";
 
 type Item = KindItemInput & { unavailable?: unknown };
 
@@ -64,6 +64,13 @@ export type NameLookup = (kind: "performer" | "studio" | "tag", ids: string[]) =
 /** What a Scene query needs besides the filter itself. */
 export interface SceneContext {
   names: NameLookup;
+  /**
+   * These Performer ids with those paired with them across sources (`theporndb/performer-pairs.ts`),
+   * so a Performer's Scenes are both sources'. Absent: the ids alone.
+   */
+  performerTwins?: (ids: string[]) => Promise<string[]>;
+  /** These Studio ids with each StashDB Studio's ThePornDB twins (`theporndb/stashdb-lists.ts`). */
+  studioTwins?: (ids: string[]) => Promise<string[]>;
   /** The Viewer's starred Performers, for `performer_favorite`. */
   favouritePerformers?: string[];
   /** The Viewer's history, read only when a criterion or sort needs it; absent without a Viewer. */
@@ -141,7 +148,7 @@ export interface ScenePlan {
  * Stash criteria answered from the Viewer's history: the record's field, with Stash's default for
  * a Scene never touched (no rating; 0 of the rest).
  */
-const PERSONAL: Record<string, { label: string; field: keyof Watched }> = {
+const PERSONAL: Record<string, { label: string; field: WatchedNumber }> = {
   rating100: { label: "your rating", field: "rating" },
   play_count: { label: "play count", field: "plays" },
   o_counter: { label: "O-count", field: "o" },
@@ -149,10 +156,10 @@ const PERSONAL: Record<string, { label: string; field: keyof Watched }> = {
   resume_time: { label: "resume point", field: "resume" },
 };
 
-const personalValue = (w: Watched | undefined, field: keyof Watched): number | null => w?.[field] ?? (field === "rating" ? null : 0);
+const personalValue = (w: Watched | undefined, field: WatchedNumber): number | null => w?.[field] ?? (field === "rating" ? null : 0);
 
 /** Stash sorts answered from the Viewer's history, by the record's field: only Scenes with a value, best first. */
-const PERSONAL_SORTS: Record<string, keyof Watched> = {
+const PERSONAL_SORTS: Record<string, WatchedNumber> = {
   last_played_at: "playedAt",
   play_count: "plays",
   o_counter: "o",
@@ -387,10 +394,13 @@ export async function sceneQuery(filter: FindFilter, sceneFilter: Record<string,
           }
           const ids = idsOf(c);
           const none = idsOf({ value: p.excludes });
+          // Any of them, or none of them, is any or none of each one's ids across sources; all of
+          // them is asked of the ids as given (a facet cannot ask "this one or their twin, and that one").
+          const twins = ctx.performerTwins ?? (async (given: string[]) => given);
           if (modifier === "EXCLUDES" || modifier === "NOT_EQUALS") none.push(...ids);
           else if (modifier === "INCLUDES_ALL" && ids.length > 1) add(allFacets, "performerIds", ids);
-          else add(facets, "performerIds", ids);
-          add(excludeFacets, "performerIds", [...new Set(none)]);
+          else add(facets, "performerIds", await twins(ids));
+          add(excludeFacets, "performerIds", none.length > 0 ? await twins([...new Set(none)]) : []);
           break;
         }
         const kind = key === "performers" ? "performer" : key === "studios" ? "studio" : "tag";
@@ -401,7 +411,14 @@ export async function sceneQuery(filter: FindFilter, sceneFilter: Record<string,
           blank[field] = nullModifier === "IS_NULL";
           break;
         }
-        const named = await nameFacet(c, kind, key, ctx.names);
+        // A StashDB Studio's list shows the Scenes kept from its ThePornDB twins too (any of them,
+        // or none of them; all of them as given), under ThePornDB's spelling of the name.
+        const studioModifier = (c as { modifier?: string }).modifier ?? "INCLUDES";
+        const withTwins = key === "studios" && ctx.studioTwins && !(studioModifier === "INCLUDES_ALL" && idsOf(c).length > 1);
+        const criterion = withTwins
+          ? { ...(c as object), value: await ctx.studioTwins!(idsOf(c)), excludes: await ctx.studioTwins!(idsOf({ value: (c as { excludes?: unknown }).excludes })) }
+          : c;
+        const named = await nameFacet(criterion, kind, key, ctx.names);
         // A Studio with its sub-studios (`depth` other than 0, 2026-11-25): a network's Scenes are
         // its sub-studios', which carry it as `network` (as the search box reads one), and its
         // own, which carry it as `studio`: one any-of across both fields (ether#807), beside any
@@ -456,7 +473,7 @@ export async function sceneQuery(filter: FindFilter, sceneFilter: Record<string,
           empty = true;
           break;
         }
-        if (ctx.performerIds) facets.performerIds = [...(facets.performerIds ?? []), ...ctx.favouritePerformers];
+        if (ctx.performerIds) facets.performerIds = [...(facets.performerIds ?? []), ...(ctx.performerTwins ? await ctx.performerTwins(ctx.favouritePerformers) : ctx.favouritePerformers)];
         else facets.performers = [...(facets.performers ?? []), ...(await ctx.names("performer", ctx.favouritePerformers))];
         break;
       case "title": {
@@ -538,7 +555,8 @@ export async function sceneQuery(filter: FindFilter, sceneFilter: Record<string,
         break;
       }
       // A StashDB Scene has one StashDB id, its own (the indexed `stashId`); a Local Scene has none
-      // (its `stashId` is its own `local-` id, never a StashDB one).
+      // (its `stashId` is its own `local-` id, never a StashDB one). An id asked at an endpoint is
+      // read as that source's (`idAtEndpoint`): a `tpdb-` id is never taken for StashDB's.
       case "stash_id_endpoint": {
         const s = c as { endpoint?: string | null; stash_id?: string | null; modifier?: string };
         const modifier = s.modifier ?? "EQUALS";
@@ -555,10 +573,13 @@ export async function sceneQuery(filter: FindFilter, sceneFilter: Record<string,
             if (yes && ours) add(excludeFacets, LOCAL_SCENE_FIELD, ["yes"]);
             else if (yes) empty = true;
             else if (ours) facets[LOCAL_SCENE_FIELD] = ["yes"];
-          } else if (!ours || isLocalSceneId(s.stash_id)) {
-            if (yes) empty = true;
-          } else if (yes) facets.stashId = [...(facets.stashId ?? []), s.stash_id];
-          else add(excludeFacets, "stashId", [s.stash_id]);
+          } else {
+            const id = idAtEndpoint(s.endpoint, s.stash_id);
+            if (id === null) {
+              if (yes) empty = true;
+            } else if (yes) facets.stashId = [...(facets.stashId ?? []), id];
+            else add(excludeFacets, "stashId", [id]);
+          }
         } else throw new UnsupportedFilter(`StashDB id (${modifier})`);
         break;
       }

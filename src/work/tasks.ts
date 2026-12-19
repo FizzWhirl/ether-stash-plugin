@@ -6,7 +6,14 @@ import { performersTask } from "../catalogue/performers-task.ts";
 import { localScanTask } from "../local/work-task.ts";
 import { packFavouritesTask, preparedAheadTask } from "../playback/queue-tasks.ts";
 import { feedTask, recheckTask } from "../playback/work-tasks.ts";
+import { stashDbHistoryTask } from "../stashdb/history.ts";
+import { thePornDBHistoryTask } from "../theporndb/history.ts";
+import { thePornDBMergeTask } from "../theporndb/merge.ts";
+import { thePornDBTask } from "../theporndb/on-demand.ts";
+import { stashDbLookupTask } from "../stashdb/lookups.ts";
+import { thePornDBSyncTask } from "../theporndb/sync.ts";
+import { thePornDBWideningTask } from "../theporndb/widening.ts";
 import { wordsTask } from "../words/work-task.ts";
 import type { Task } from "./task.ts";
 
-export const TASKS: readonly Task[] = [catalogueTask, feedTask, recheckTask, performersTask, localScanTask, preparedAheadTask, packFavouritesTask, wordsTask];
+export const TASKS: readonly Task[] = [catalogueTask, thePornDBSyncTask, thePornDBMergeTask, thePornDBTask, stashDbLookupTask, feedTask, recheckTask, performersTask, localScanTask, preparedAheadTask, packFavouritesTask, thePornDBWideningTask, thePornDBHistoryTask, stashDbHistoryTask, wordsTask];

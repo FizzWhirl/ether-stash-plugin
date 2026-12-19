@@ -14,18 +14,60 @@ _Avoid_: library, database, index
 
 **Catalogue source**:
 StashDB or ThePornDB, each used when the Owner has given its key. With both, StashDB is the
-record and ThePornDB adds only Scenes StashDB does not hold. ThePornDB is imported selectively:
-the Studios the recent-release feed finds playable, Favourites, and what Viewers open or search.
+record and ThePornDB adds only Scenes StashDB does not hold. Each is held as a Scope plus the Scenes
+Looked up (ADR-0009). ThePornDB's Scope: its Recent days, and the whole history of each Favourite
+Studio or Performer and each Studio the Owner always imports; it also keeps the Scenes the
+recent-release feed Matches. No Studio is imported from its Releases alone (the Owner's decision,
+2026-12-19).
 _Avoid_: provider, backend, metadata source
+
+**Scope**:
+The Scenes of a Catalogue source imported ahead of any Viewer asking. StashDB's is the Owner's
+choice: the whole of StashDB, from a year on, or Recent days only. ThePornDB's is its Recent days
+and the histories above. A Scene in the Scope is never removed for being untouched (Recent days
+Scenes aside, which leave with the Rolling window). Not What to import's filters (genders, Tags,
+Studios, length, ages), which apply inside and outside it.
+_Avoid_: import range, subset, window (alone), mode
+
+**Recent days**:
+The last N days ("Days of recent Scenes", 30 when left empty) whose Scenes are imported ahead: by
+StashDB on Recent days only, and by ThePornDB always. One number for both sources.
+_Avoid_: new releases (a Release is a file), backfill, new days
+
+**Looked up**:
+A Scene outside the Scope fetched from its Catalogue source because a Viewer searched, or opened a
+Studio, Performer or Tag, within that Viewer's request (or by Background work when the request ran
+out of time). Kept like any other Scene until the Rolling window passes with it untouched.
+_Avoid_: on demand (as a state), cached, lazy-loaded, fetched
+
+**Touched**:
+A Scene some Viewer has done something lasting with: played, rated, starred, put in a playlist, of
+a Favourite Studio or Performer, with a Local file, or with a Pack file Matched to it. A Touched
+Scene is never removed. Opening a Scene is not touching it: it only restarts its Rolling window.
+_Avoid_: used, active, engaged, watched (that is Watch history)
+
+**Rolling window**:
+How long a Scene stays untouched before it is removed ("Keep untouched Scenes for N days", the
+Recent days when left empty): counted from its date for a Recent days Scene, and from when it was
+last Looked up or opened for any other Scene outside the Scope. A removed Scene is Looked up again
+when a Viewer next reaches it.
+_Avoid_: TTL, expiry, cache lifetime, retention
 
 **Scene**:
 One piece of content: a single release by a studio, with its performers and date. The unit a
-person browses and plays. Either recorded by StashDB, or a Local Scene.
-_Avoid_: video, movie, item, torrent
+person browses and plays. Either recorded by a Catalogue source (StashDB or ThePornDB), or a Local Scene.
+_Avoid_: video, movie (but for the Scene type Movie), item, torrent
+
+**Scene type**:
+What a ThePornDB Scene is besides a Scene, from ThePornDB's own lists: a JAV title (its label the
+Studio, its product code the code) or a Movie (a whole film as one long Scene, not linked to the
+Scenes inside it). "Movie" names this type only, never a Scene in general. Kept only when the Owner
+switches that type on; a Scene has none.
+_Avoid_: format, category, film
 
 **Local Scene**:
-A Scene made from a Local file that StashDB does not know. It belongs to this add-on, plays and
-keeps Watch history like any other Scene, and is in the Unmatched Group until StashDB
+A Scene made from a Local file that no Catalogue source knows. It belongs to this add-on, plays and
+keeps Watch history like any other Scene, and is in the Unmatched Group until a Catalogue source
 recognises its file. Its Studio, Performers and Tags, when set, come from the Catalogue.
 _Avoid_: unknown scene, orphan, custom scene
 
@@ -45,7 +87,7 @@ The Group holding every Local Scene, whatever details it has been given.
 _Avoid_: unsorted, misc, other, an "Unmatched" Studio
 
 **Performer**:
-A person who appears in Scenes, as StashDB records them.
+A person who appears in Scenes, as a Catalogue source records them (StashDB's when both hold them).
 _Avoid_: actor, model, cast
 
 **Featured Performer**:
@@ -61,17 +103,20 @@ Scene, "under 30" in a search.
 _Avoid_: performer age, current age, age (alone, where it could be the Performer's age today)
 
 **Studio**:
-The producer or channel a Scene was released under, as StashDB records it.
+The producer or channel a Scene was released under, as its Catalogue source records it.
 _Avoid_: site, network, label
 
 **Tag**:
-A descriptive label StashDB attaches to a Scene or Performer.
+A descriptive label StashDB attaches to a Scene or Performer. A ThePornDB Tag StashDB holds by name
+or alias is shown as StashDB's; one StashDB lacks stays ThePornDB's own.
 _Avoid_: genre, category, keyword
 
 **Merge**:
 StashDB deciding that two Performers, Tags or Studios were one all along. The surviving id
 takes over the other's Favourites, and the Scenes that named the other are re-fetched (StashDB
-does not update them itself). StashDB allows Scene merges but has never applied one.
+does not update them itself). StashDB allows Scene merges but has never applied one. Also a
+ThePornDB Scene that a StashDB Scene Matches becoming that StashDB Scene, with what Viewers did
+with it, once the install has a StashDB key.
 _Avoid_: dedupe, combine, link
 
 ### People

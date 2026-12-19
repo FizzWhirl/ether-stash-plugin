@@ -7,23 +7,8 @@ import { describe, it } from "node:test";
 
 import { filterKey, filtersOfKey, keepScene, keepsAllOf, NO_FILTERS, type CatalogueFilters } from "../src/catalogue/filters.ts";
 import { fitSummary, ITEM_SHAPE, MAX_HINT_BYTES, MAX_SUMMARY_CHARS, utf8Length, performerPeople, releasedAt, sceneToItem } from "../src/catalogue/item.ts";
-import {
-  ADAPTER_ONLY,
-  API_KEY_SECRET,
-  asJobHost,
-  catalogueStep,
-  isItemRejection,
-  limitRaised,
-  MAX_RETRIES,
-  readState,
-  REQUEST_GAP_MS,
-  UPSERT_BATCH,
-  nextBatch,
-  WRITE_TARGET_MS,
-  STATE_KEY,
-  TALLY_FLUSH_CALLS,
-  type JobStep,
-} from "../src/catalogue/job.ts";
+import { ADAPTER_ONLY, asJobHost, catalogueStep, isItemRejection, limitRaised, MAX_RETRIES, readState, REQUEST_GAP_MS, UPSERT_BATCH, nextBatch, WRITE_TARGET_MS, STATE_KEY, TALLY_FLUSH_CALLS, type JobStep } from "../src/catalogue/job.ts";
+import { API_KEY_SECRET } from "../src/stashdb/key.ts";
 import { KIND } from "../src/catalogue/kind.ts";
 import { n } from "../src/numbers.ts";
 import { catalogueTask } from "../src/catalogue/work-task.ts";
@@ -48,7 +33,7 @@ const realScenes = JSON.parse(
 function hostWith(settings: Record<string, unknown> = {}): MemoryHost {
   const host = new MemoryHost();
   host.secrets.set(API_KEY_SECRET, "key");
-  (host as unknown as { settings: { get(): unknown } }).settings = { get: () => settings };
+  (host as unknown as { settings: { get(): unknown } }).settings = { get: () => ({ stashdbScope: "whole", ...settings }) };
   return host;
 }
 
@@ -752,7 +737,7 @@ describe("routes", () => {
     assert.equal(await catalogueTask.wanted(host, Date.now()), null, "a saved key alone builds nothing: What to import comes first");
     const asked = await handle({ method: "POST", path: START_PATH }, host);
     assert.equal(typeof asked.body, "object");
-    assert.deepEqual(asked.body, { toast: { text: "Catalogue sync starts within a few minutes", kind: "info" }, refresh: true }, "the build button starts no job: Background work's schedule takes the build");
+    assert.deepEqual(asked.body, { toast: { text: "The StashDB build starts within a few minutes", kind: "info" }, refresh: true }, "the build button starts no job: Background work's schedule takes the build");
     assert.notEqual(await catalogueTask.wanted(host, Date.now()), null, "and the schedule carries on from then");
   });
 
@@ -1135,5 +1120,21 @@ describe("job answer limit", () => {
       assert.equal([...cut.slice(0, -1)].every((ch) => ch === unit), true);
     }
     assert.deepEqual(fitJobReply({ progress: "ok", continueInMs: 1000 }), { progress: "ok", continueInMs: 1000 });
+  });
+});
+
+describe("removals over Ether's 1,000-item limit", () => {
+  it("are sent in batches Ether takes when a tighter filter leaves a whole page out", async () => {
+    const settings: Record<string, unknown> = {};
+    const host = hostWith(settings);
+    const db = fakeWith(2500);
+    db.scenes.forEach((s, i) => (s.performers = [{ as: null, performer: { id: `p${i}`, name: `P ${i}`, disambiguation: null, gender: "MALE", deleted: false, merged_into_id: null } }]));
+    const clock = { t: T0 };
+    await runJob(host, db, clock);
+    assert.equal(host.storedItems(KIND).length, 2500);
+    settings.genderMale = "excluded";
+    const steps = await runJob(host, db, clock);
+    assert.match(steps.at(-1)!.progress, /Synced StashDB/);
+    assert.equal(host.storedItems(KIND).length, 0);
   });
 });

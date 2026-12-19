@@ -28,6 +28,10 @@ No list of Studios to pick, and no Studio named in code (generic rules only):
 
 - **Automatic Studios.** A ThePornDB site whose Releases keep turning up in the recent-release feed
   (the Owner's indexers, and the Hint providers while they are on) has its whole history imported.
+  _Dropped, 2026-12-19 (the Owner's decision):_ the Owner's indexers carry Releases of most active
+  Studios, so this would import nearly everything; and the feed and the folder scan already look
+  each Release or file up on the sources and keep that one Scene, so Matching never needed it. A
+  Studio's whole history now comes only from a Favourite or the always-import list.
 - **Favourites.** A Favourite Studio or Performer has its whole history imported.
 - **On demand.** Opening a Studio or Performer, or searching, fetches those Scenes and keeps them.
 - **Creator sites are left out** by default, told apart by the site's network or parent platform
@@ -42,12 +46,15 @@ No list of Studios to pick, and no Studio named in code (generic rules only):
 ## Both keys
 
 - **ThePornDB fills gaps only.** A feed Release counts toward an automatic Studio only when it
-  Matches no StashDB Scene; a Favourite's ThePornDB Scenes are kept only where StashDB has none
+  Matches no StashDB Scene (automatic Studios dropped 2026-12-19, above); a Favourite's ThePornDB Scenes are kept only where StashDB has none
   (Studio, date and Performers); search drops a ThePornDB result that Matches a StashDB Scene.
 - **Studios** are the same when name and site address agree.
 - **Performers** are the same only on a name or alias match **and** one more fact: the same
   birthday, a shared link, or a Scene both sources hold. Otherwise they stay apart (a duplicate
-  is better than a wrong merge).
+  is better than a wrong merge). A ThePornDB Performer's own StashDB link
+  (`stashdb.org/performers/<uuid>` among their `links`, measured 2026-12-19) pairs on its own with
+  the Performer it names, unless StashDB has none or deleted them (decided 2026-12-19). Known
+  limit: a StashDB Favourite with no pairing yet is not looked for on ThePornDB.
 - **Tags** match StashDB's by name or alias, case and punctuation aside; an unmatched one stays
   ThePornDB's own.
 - **One "What to import" section** serves both sources; Tag and Studio picks show their source.
@@ -56,7 +63,11 @@ No list of Studios to pick, and no Studio named in code (generic rules only):
 
 - **StashDB added** to a ThePornDB install: a ThePornDB Scene that StashDB turns out to hold is a
   **Merge** into the StashDB Scene, its Favourites, Watch history, Releases and Local file links
-  moving with it.
+  moving with it. As built (#17): "Favourites" here are Ether's favourites of the Scene (the
+  add-on's Performer, Studio and Tag Favourites follow #16 and #15); only a strict twin is Merged
+  (one StashDB Scene, Performers on both sides, the same title, no other ThePornDB Scene for it),
+  as a Merge cannot be undone;
+  the ThePornDB Scene is kept hidden for good and its id redirected to the StashDB Scene.
 - **A key removed:** that source's Scenes stay, no longer synced, and the Status page says so.
   Nothing is deleted unless the Owner asks.
 

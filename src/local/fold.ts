@@ -38,7 +38,8 @@ import { etherStateOf, ViewerState, type EtherState, type Watched } from "../sta
 import { LocalSceneDetailsStore } from "./details.ts";
 import { addPendingMerge, dropPendingMerges, FOLD_MERGE_DAYS, mergedBy, mergeKey, noteMerged, pendingMerges, type PendingMerge } from "./fold-merges.ts";
 import { markHidden } from "./hidden.ts";
-import { hiddenLocalSceneItem, kindsOf, titleOf, writeSceneWithFile } from "./scenes.ts";
+import { hiddenLocalSceneItem, kindsOf, titleOf } from "./scenes.ts";
+import { writeSceneWithFile } from "./scene-with-file.ts";
 import { localSceneIdOf, LocalFileStore, matchedScene, type LocalFileRecord } from "./store.ts";
 
 const FOLDS_KEY = "local/folds";
@@ -105,7 +106,7 @@ const OWN_REPORT_MS = 60_000;
  * The add-on's record with Ether's plays and rating of the same item, as StashFlow shows them
  * (`merged`, viewer-state.ts): the higher play count, the later play, Ether's rating when none here.
  */
-function withEther(w: Watched, e: KindItemState | undefined): Watched {
+export function withEther(w: Watched, e: KindItemState | undefined): Watched {
   if (!e) return w;
   const out = { ...w };
   if (e.playCount > (w.plays ?? 0)) out.plays = e.playCount;
@@ -121,7 +122,7 @@ function withEther(w: Watched, e: KindItemState | undefined): Watched {
 }
 
 /** Every Viewer with any Watch history in the add-on (`watch/<viewer>/<hex>`). */
-async function viewers(kv: KvService): Promise<string[]> {
+export async function viewers(kv: KvService): Promise<string[]> {
   const out = new Set<string>();
   for (const key of (await kv.list("watch/")) ?? []) {
     const viewer = key.split("/")[1];

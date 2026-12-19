@@ -546,7 +546,7 @@ export async function localLibraryPage(host: Host, query: Record<string, string 
   data.matchedPaged = matched.total > TABLE_PAGE_ROWS;
   shown.matched = matched.total > 0;
   data.matchedNote =
-    `${n(matched.total)} ${matched.total === 1 ? "file" : "files"} Matched to StashDB Scenes, newest first. ` +
+    `${n(matched.total)} ${matched.total === 1 ? "file" : "files"} Matched to Catalogue Scenes, newest first. ` +
     "A Fingerprint match is StashDB's own record of the file. A name Match is read from the file and folder names: if one is wrong, remove the file below.";
 
   const foldList = await readFolds(host.kv);

@@ -5,10 +5,10 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { stashdbFor } from "../src/catalogue/job.ts";
+import { stashdbFor } from "../src/stashdb/key.ts";
 import type { HostFetchManyResult, HostFetchRequest, HostFetchResponse, HttpService } from "../src/host.ts";
 import { batchesOf, batchingFetch, fetchAll, originOf } from "../src/http-many.ts";
-import { findPerformers, findStudios, nameLookup, stats } from "../src/stash/directory.ts";
+import { findPerformers, findStudios, nameLookup, stashDbSizes, stats } from "../src/stash/directory.ts";
 import type { StashDB } from "../src/stashdb/client.ts";
 import { fakeWith, type FakeStashDB } from "../src/testing/fake-stashdb.ts";
 import { MemoryHost } from "../src/testing/memory-host.ts";
@@ -164,7 +164,7 @@ describe("StashDB reads made together", () => {
 
   it("answers the home counts' three StashDB queries in one host call", async () => {
     const many = await hostWith(true);
-    const counted = await stats(many.host, many.db);
+    const counted = await stats(many.host, stashDbSizes(many.db));
     assert.ok(counted);
     assert.deepEqual(many.calls, ["fetchMany×3"]);
   });

@@ -1,0 +1,183 @@
+// An in-memory ThePornDB answering its REST API over the host's `fetch`, as it was measured from
+// Ether on 2026-12-18 (ADR-0008): a Bearer token checked at `/auth/user`; lists of 25 a page at
+// most (more is a 422) that stop at 10,000 results (a page past them is empty); `/changes/{type}`
+// listing ids only, 100 a page; and Cloudflare's 429, with no Retry-After, once more than 25
+// requests arrive within a minute. Shared by the tests; the shapes follow the recorded answers.
+//
+// The Scene list's filters (`site_id` with `site_operation`, `performer_id`, `orderBy`) are
+// answered as ThePornDB answered them on 2026-12-18: an `orderBy` or `site_operation` outside its
+// enums is a 422, a plain `site_id` is that site alone, `Site/Parent/Network` adds the sites under
+// it, `former_created` is oldest created first, `recently_released` newest release date first, and
+// `date` is compared by `date_operation` (=, >, >=, <, <=) (`theporndb/source.ts`, `TPDB_QUERY`).
+// One item is found by its UUID or its number (`/scenes/<_id>`, as namer's `metadataapi.py` asks),
+// in its own list only: a JAV title's UUID under `/scenes` is a 404, under `/jav` a 200 (2026-12-19).
+
+import type { HostFetchRequest, HostFetchResponse } from "../host.ts";
+import type { TpdbPerformer, TpdbScene, TpdbSite, TpdbTag } from "../theporndb/client.ts";
+
+/** ThePornDB's `SearchOrderEnum` and `SearchSiteOperationEnum` (OpenAPI v3.25.19). */
+const ORDERS = new Set(["duration_asc", "duration_desc", "former_created", "former_released", "former_updated", "most_relevant", "recently_created", "recently_released", "recently_updated"]);
+const SITE_OPERATIONS = new Set(["Network", "Parent", "Site", "Site/Network", "Site/Parent", "Site/Parent/Network"]);
+/** How `date` is compared (`date_operation`); without one, the day itself. */
+const DATE_OPERATIONS: Record<string, (date: string, asked: string) => boolean> = {
+  "=": (d, a) => d === a,
+  ">": (d, a) => d > a,
+  ">=": (d, a) => d >= a,
+  "<": (d, a) => d < a,
+  "<=": (d, a) => d <= a,
+};
+
+/** A Scene id the fake makes from a number: a UUID, as ThePornDB's are. */
+export const tpdbUuid = (n: number, kind = 0): string => `00000000-0000-4000-8${kind.toString(16).padStart(3, "0")}-${n.toString(16).padStart(12, "0")}`;
+
+/** A ThePornDB Scene dated `date`, last changed at `updatedMs`. */
+export function tpdbScene(n: number, date: string, updatedMs = Date.UTC(2026, 11, 1)): TpdbScene {
+  const at = new Date(updatedMs).toISOString().replace(/\.\d{3}Z$/, ".000000Z");
+  return {
+    id: tpdbUuid(n), _id: n, title: `Scene ${n}`, type: "Scene", description: null, date, duration: null,
+    url: null, image: null, poster: null, created: at, last_updated: at, external_id: null, sku: null,
+    site: null, performers: [], tags: [], hashes: [], directors: [],
+  };
+}
+
+/** Every ThePornDB list stops at this many results. */
+const RESULT_CAP = 10_000;
+const MAX_PER_PAGE = 25;
+const BURST = 25;
+const BURST_WINDOW_MS = 60_000;
+const CHANGES_PER_PAGE = 100;
+
+export class FakeThePornDB {
+  static readonly TOKEN = "tpdb-token";
+  static readonly USER = "Owner";
+
+  scenes: TpdbScene[] = [];
+  jav: TpdbScene[] = [];
+  movies: TpdbScene[] = [];
+  performers: TpdbPerformer[] = [];
+  sites: TpdbSite[] = [];
+  tags: TpdbTag[] = [];
+  /** Every request answered or refused, in order, and when (the fake's clock). */
+  readonly received: HostFetchRequest[] = [];
+  readonly receivedAt: number[] = [];
+  /** Requests refused with a 429. */
+  tooMany = 0;
+  /** Refuse every request with a 429, as Cloudflare does for a while after a burst. */
+  refuseAll = false;
+  /** Throw this, as Ether's `fetch` does when ThePornDB does not answer. */
+  down: string | null = null;
+  /** How long ThePornDB takes to answer: a request whose `timeoutMs` is shorter throws, as Ether's `fetch` does. */
+  slowMs = 0;
+
+  private readonly now: () => number;
+  constructor(now: () => number = Date.now) {
+    this.now = now;
+  }
+
+  async fetch(request: HostFetchRequest): Promise<HostFetchResponse> {
+    if (this.down) throw new Error(this.down);
+    const at = this.now();
+    this.received.push(request);
+    this.receivedAt.push(at);
+    if (request.timeoutMs !== undefined && this.slowMs > request.timeoutMs) throw new Error("context deadline exceeded");
+    const recent = this.receivedAt.filter((t) => t > at - BURST_WINDOW_MS).length;
+    if (this.refuseAll || recent > BURST) {
+      this.tooMany++;
+      return { status: 429, headers: { "Content-Type": "text/html" }, body: "<html>Too Many Requests</html>" };
+    }
+    if (request.headers?.Authorization !== `Bearer ${FakeThePornDB.TOKEN}`) return answer(401, { message: "Unauthenticated." });
+
+    const url = new URL(request.url);
+    const q = url.searchParams;
+    const path = url.pathname;
+    if (path === "/auth/user") return answer(200, { data: { id: 1, name: FakeThePornDB.USER, roles: [], permissions: [] } });
+
+    // Each list its own changes: a JAV title is in `/changes/jav`, not `/changes/scenes` (measured 2026-12-19).
+    const changes = /^\/changes\/(scenes|jav|movies|performers)$/.exec(path);
+    if (changes) {
+      const from = Date.parse(q.get("from") ?? "");
+      const all = this.list(changes[1]!) as { id: string; _id: number; last_updated?: string }[];
+      const changed = all.filter((x) => !Number.isFinite(from) || Date.parse(x.last_updated ?? "") >= from);
+      return answer(200, paged(changed.map((x) => ({ id: x._id, uuid: x.id })), Number(q.get("page") ?? 1), CHANGES_PER_PAGE));
+    }
+
+    const hash = /^\/(scenes|jav|movies)\/hash\/([^/]+)$/.exec(path);
+    if (hash) {
+      const found = (this.list(hash[1]!) as TpdbScene[]).filter((s) => s.hashes.some((h) => h.hash === hash[2]));
+      return answer(200, { data: found });
+    }
+
+    const one = /^\/(scenes|jav|movies|performers|sites|tags)\/([^/]+)$/.exec(path);
+    if (one) {
+      const found = this.list(one[1]!).find((x) => String(x.id) === one[2] || ("uuid" in x && x.uuid === one[2]) || ("_id" in x && String(x._id) === one[2]));
+      return found ? answer(200, { data: found }) : answer(404, { message: "Not found" });
+    }
+
+    const list = /^\/(scenes|jav|movies|performers|sites|tags)$/.exec(path);
+    if (list) {
+      const perPage = Number(q.get("per_page") ?? 15);
+      if (perPage > MAX_PER_PAGE) {
+        return answer(422, { message: "The per page field must not be greater than 25.", errors: { per_page: ["The per page field must not be greater than 25."] } });
+      }
+      const words = q.get("q")?.toLowerCase();
+      const date = q.get("date");
+      const site = q.get("site_id");
+      const order = q.get("orderBy");
+      if (order !== null && !ORDERS.has(order)) return answer(422, { message: "The selected order by is invalid.", errors: { orderBy: ["The selected order by is invalid."] } });
+      const operation = q.get("site_operation");
+      if (operation !== null && !SITE_OPERATIONS.has(operation)) return answer(422, { message: "The selected site operation is invalid.", errors: { site_operation: ["The selected site operation is invalid."] } });
+      // A plain site_id (or "Site") is that site alone; "Site/Parent/Network" adds the sites under it.
+      const withChildren = operation === "Site/Parent/Network";
+      const dateOperation = q.get("date_operation");
+      if (dateOperation !== null && !DATE_OPERATIONS[dateOperation]) return answer(422, { message: "The selected date operation is invalid.", errors: { date_operation: ["The selected date operation is invalid."] } });
+      const onDate = DATE_OPERATIONS[dateOperation ?? "="]!;
+      const performer = q.get("performer_id");
+      // `tags[<n>]=<name>` (a deepObject): Scenes of any of them, or of all with `tag_and` on. Only the numbers count.
+      const tagNumbers = [...q.keys()].map((k) => /^tags\[(\d+)\]$/.exec(k)?.[1]).filter((n): n is string => n !== undefined);
+      const allTags = q.get("tag_and") === "1" || q.get("tag_and") === "true";
+      const all = this.list(list[1]!).filter((x) => {
+        if (date && "date" in x && (x.date === null || !onDate(x.date, date))) return false;
+        if (site && "site" in x) {
+          const s = (x as TpdbScene).site;
+          const ids = [s?.id, ...(withChildren ? [s?.parent_id, s?.network_id] : [])].map((n) => String(n ?? ""));
+          if (!ids.includes(site)) return false;
+        }
+        // The shared Performer's number (a Scene lists the site's own Performer, the shared one its `parent`).
+        if (performer && "performers" in x && !(x as TpdbScene).performers.some((p) => String(p.parent?._id ?? p._id) === performer)) return false;
+        if (tagNumbers.length > 0 && "tags" in x) {
+          const has = (x as TpdbScene).tags.map((t) => String(t.id));
+          if (!(allTags ? tagNumbers.every((n) => has.includes(n)) : tagNumbers.some((n) => has.includes(n)))) return false;
+        }
+        const names = "title" in x ? [x.title] : [(x as { name: string }).name, ...((x as { aliases?: string[] }).aliases ?? [])];
+        // A product code asked of `/jav` is fuzzy (measured 2026-12-19: `SAVR-1242` answered 29 rows,
+        // mostly the label's other titles): every title whose code starts with its first three letters.
+        const fuzzy = list[1] === "jav" && words ? /^([a-z]{3})[a-z]{0,3}-?\d+$/.exec(words)?.[1] : undefined;
+        if (fuzzy) return names.some((n) => n.toLowerCase().startsWith(fuzzy));
+        return !words || names.some((n) => n.toLowerCase().includes(words));
+      });
+      if (order === "former_created") all.sort((a, b) => Date.parse((a as TpdbScene).created) - Date.parse((b as TpdbScene).created));
+      // Newest release date first; a Scene with no date last.
+      if (order === "recently_released") all.sort((a, b) => ((b as TpdbScene).date ?? "").localeCompare((a as TpdbScene).date ?? ""));
+      return answer(200, paged(all, Number(q.get("page") ?? 1), perPage));
+    }
+    return answer(404, { message: "Not found" });
+  }
+
+  private list(kind: string): (TpdbScene | TpdbPerformer | TpdbSite | TpdbTag)[] {
+    return { scenes: this.scenes, jav: this.jav, movies: this.movies, performers: this.performers, sites: this.sites, tags: this.tags }[kind] ?? [];
+  }
+}
+
+const answer = (status: number, body: unknown): HostFetchResponse => ({ status, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+
+/** One page of a list as ThePornDB pages one (Laravel's `data`, `links`, `meta`), cut at 10,000 results. */
+function paged<T>(all: T[], page: number, perPage: number) {
+  const total = Math.min(all.length, RESULT_CAP);
+  const start = (page - 1) * perPage;
+  const data = all.slice(start, Math.min(start + perPage, total));
+  return {
+    data,
+    links: {},
+    meta: { current_page: page, from: data.length ? start + 1 : null, last_page: Math.max(1, Math.ceil(total / perPage)), per_page: perPage, to: data.length ? start + data.length : null, total },
+  };
+}

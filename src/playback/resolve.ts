@@ -42,8 +42,10 @@
 // Release alone. A choice no longer stored is "no source" with a reason; with nothing stored at
 // all, the prepare job runs as without a choice.
 
+import { keptThePornDBItem } from "../theporndb/keep.ts";
+import { redirected } from "../theporndb/merged.ts";
 import { awayCap, capFirst, ownerAwayCap } from "./away.ts";
-import { isLocalSceneId } from "../catalogue/scene-id.ts";
+import { isLocalSceneId, sourceOfId } from "../catalogue/scene-id.ts";
 import type { Host, KindItemInput } from "../host.ts";
 import { tpbAddonBase, tpbHints } from "../hints/tpb.ts";
 import { releaseDescription, releaseToken, sourceIdOf, tokenOfSource } from "./choice.ts";
@@ -259,13 +261,25 @@ export async function defaultRelease(host: Host, sceneId: string, away: boolean,
 }
 
 /** Ether's Play or menu pick of a Scene: the sources to open (`answer`). */
+/**
+ * A Play of a Merged ThePornDB Scene (`theporndb/merge.ts`; Ether's own apps may still hold its
+ * hidden item) plays its StashDB twin: its Local files and Releases are the twin's now.
+ */
+async function onMergedTwin(host: Host, request: ResolveRequest): Promise<ResolveRequest> {
+  const twin = await redirected(host.kv, request.item!.id);
+  if (twin === request.item!.id) return request;
+  const item = await keptThePornDBItem(host, twin).catch(() => null);
+  return item ? { ...request, item } : request;
+}
+
 export async function resolve(host: Host, request: ResolveRequest, now = Date.now()): Promise<unknown> {
   return answer(host, request, now);
 }
 
-async function answer(host: Host, request: ResolveRequest, now: number): Promise<unknown> {
-  const item = request.item;
-  if (!item?.id) return { sources: [], reasons: ["No Scene in the request."] };
+async function answer(host: Host, given: ResolveRequest, now: number): Promise<unknown> {
+  if (!given.item?.id) return { sources: [], reasons: ["No Scene in the request."] };
+  const request = await onMergedTwin(host, given);
+  const item = request.item!;
   const store = new ReleaseStore(host);
   let record = await store.get(item.id);
 
@@ -403,9 +417,11 @@ async function answer(host: Host, request: ResolveRequest, now: number): Promise
  * Ask the Hint provider, when the owner has set one up and it was not asked lately. Answers
  * Ether's sources when a hinted torrent Matches the Scene and a debrid service holds it; null
  * otherwise. `whole` (a Play of the whole Scene) records the hand-over in `servedAt`; the prewarm
- * job (`prewarm.ts`) hands nothing over and passes false.
+ * job (`prewarm.ts`) hands nothing over and passes false. The addon knows StashDB ids only, so a
+ * ThePornDB or Local Scene's id is never sent to it.
  */
 export async function fromHint(host: Host, item: KindItemInput, record: SceneReleases | null, now: number, whole: boolean): Promise<unknown | null> {
+  if (sourceOfId(item.id) !== "stashdb") return null;
   const base = await tpbAddonBase(host);
   if (!base) return null;
   if (record?.hintedAt !== undefined && now - record.hintedAt < HINT_RECHECK_MS) return null;

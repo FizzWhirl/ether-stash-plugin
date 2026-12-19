@@ -150,7 +150,7 @@ describe("the Status page", () => {
       const h = well();
       put(h, "catalogue/state", catalogueState({ lastError: { failure: "unreachable", message: "StashDB: timeout", at: "2026-11-20T10:00:00Z" } }));
       const { row } = await oneReason(h);
-      assert.equal(row.label, "Last sync failed");
+      assert.equal(row.label, "StashDB sync failed");
       assert.equal(row.value, "The last StashDB sync failed (2026-11-20T10:00:00Z): StashDB: timeout. It is tried again within the hour.");
     });
 
@@ -165,7 +165,7 @@ describe("the Status page", () => {
       const h = well();
       h.secrets.delete("stashdbApiKey");
       const { row } = await oneReason(h);
-      assert.deepEqual(row, { key: "key-missing", label: "StashDB API key", value: "Add your StashDB API key on StashDB's card on Ether's Integrations page.", tone: "warning" });
+      assert.deepEqual(row, { key: "key-missing", label: "Catalogue source", value: "Add a StashDB API key on StashDB's card on Ether's Integrations page, or a ThePornDB API token on ThePornDB's card on Ether's Integrations page.", tone: "warning" });
     });
 
     it("leaves a rejected key to the checklist's first step until set-up is finished, which health says too", async () => {
@@ -234,6 +234,71 @@ describe("the Status page", () => {
     const body = await page(well());
     assert.doesNotMatch(JSON.stringify(body.data), /prewarm/i);
     for (const key of JSON.stringify(body.spec).match(/\$t:\w+/g) ?? []) assert.doesNotMatch(en[key.slice(3)]!, /prewarm/i, key);
+  });
+
+  describe("Background work lists the tasks that can run on this install", () => {
+    const THEPORNDB_TASKS = ["ThePornDB sync", "ThePornDB Scenes into StashDB", "What Viewers look up on ThePornDB", "New Scenes from ThePornDB", "Whole histories from ThePornDB"];
+    const STASHDB_TASKS = ["StashDB sync", "ThePornDB Scenes into StashDB", "Performers update"];
+    const tasks = async (h: MemoryHost) => (await statusPage(h, NOW)).data.work.map((r) => r.label);
+
+    it("leaves ThePornDB's tasks out of a StashDB-only install", async () => {
+      const listed = await tasks(well());
+      for (const name of THEPORNDB_TASKS) assert.ok(!listed.includes(name), name);
+      for (const name of ["StashDB sync", "Performers update", "Favourites' Packs", "Prepared ahead", "New releases"]) assert.ok(listed.includes(name), name);
+    });
+
+    it("leaves StashDB's tasks out of a ThePornDB-only install", async () => {
+      const h = new MemoryHost();
+      h.secrets.set("theporndbApiKey", "t");
+      const listed = await tasks(h);
+      for (const name of STASHDB_TASKS) assert.ok(!listed.includes(name), name);
+      for (const name of THEPORNDB_TASKS.filter((t) => !STASHDB_TASKS.includes(t))) assert.ok(listed.includes(name), name);
+    });
+
+    it("lists every task with both keys", async () => {
+      const h = well();
+      h.secrets.set("theporndbApiKey", "t");
+      const listed = await tasks(h);
+      for (const name of [...STASHDB_TASKS, ...THEPORNDB_TASKS]) assert.ok(listed.includes(name), name);
+    });
+
+    it("keeps a task that has run, so its last run stays visible after its key is removed", async () => {
+      const h = well();
+      put(h, "work/state", { v: 1, tasks: { "theporndb-sync": { lastRanAt: NOW - HOUR } } });
+      const work = (await statusPage(h, NOW)).data.work;
+      assert.equal(value(work, "theporndb-sync"), "Last run 60 minutes ago");
+      assert.ok(!work.some((r) => r.label === "Whole histories from ThePornDB"));
+    });
+  });
+
+  describe("the summary of a finished set-up with nothing built", () => {
+    const finishedWithoutBuild = { indexerAnswered: 3, stashflowServed: 4, scenePlayed: 5, finished: 5 };
+
+    it("says nothing is built yet and offers the build, with a StashDB key", async () => {
+      const h = new MemoryHost();
+      h.secrets.set("stashdbApiKey", "k");
+      (h as { settings: unknown }).settings = { get: () => ({ stashdbScope: "whole" }) };
+      put(h, "setup/progress", { v: 1, key: "accepted", ...finishedWithoutBuild });
+      const body = await statusPage(h, NOW);
+      assert.equal(body.data.summary, "Nothing is built yet. Press Build the Catalogue on the Status page: a full build takes hours and carries on while the page is closed.");
+      assert.ok(JSON.stringify(body.spec).includes('"label":"$t:statusBuild","action":"catalogue"'), "the build button, in Catalogue");
+      assert.doesNotMatch(body.data.summary, /Working|being counted/);
+    });
+
+    it("says nothing is imported yet, and how Studios come in, with ThePornDB alone", async () => {
+      const h = new MemoryHost();
+      h.secrets.set("theporndbApiKey", "t");
+      put(h, "setup/progress", { v: 1, thePornDB: "accepted", ...finishedWithoutBuild });
+      const { summary } = (await statusPage(h, NOW)).data;
+      assert.match(summary, /^Nothing is imported from ThePornDB yet\. /);
+      assert.match(summary, /when a Viewer makes it a Favourite/);
+    });
+
+    it("points to Needs attention when something needs the Owner", async () => {
+      const h = new MemoryHost();
+      put(h, "setup/progress", { v: 1, key: "accepted", ...finishedWithoutBuild });
+      assert.equal((await statusPage(h, NOW)).data.summary, "Nothing is built yet. See Needs attention.");
+    });
   });
 
   it("formats times as relative words plus the server's clock", () => {

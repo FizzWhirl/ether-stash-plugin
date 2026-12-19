@@ -7,7 +7,9 @@
 //   over time every Scene it knows is looked at; and `xxx_recent` / `xxx_fhd_recent`, whose ids
 //   (`jstrm:<base64 JSON>`) carry the release name (`t`) and info hash (`h`) themselves.
 // - **Porn Tube**: `tpdb_catalog`, newest first; each new entry's `/stream` gives its torrents with
-//   full release names (`TheLifeErotic.26.11.22.Hitomi.Hairy.2.XXX.720p.HEVC.x265.PRT`).
+//   full release names (`TheLifeErotic.26.11.22.Hitomi.Hairy.2.XXX.720p.HEVC.x265.PRT`). The entry's
+//   id is its ThePornDB Scene's number (`porndb:11876860`), handed on with each release
+//   (`tpdbNumber`), so a ThePornDB Catalogue reads that Scene first.
 // - **Adult Stremio Addon**: `recent`; a `pornrips:` id is the release name as a slug
 //   (`evilangel-26-11-23-lacey-jayne-xxx-1080p-hevc-x265-prt`) and its `/stream` the info hash.
 //   Its `knaben:` entries carry no release name and are skipped.
@@ -29,9 +31,12 @@ export const STREAMS_PER_POLL = 24;
 /** TPB's `stashdb_cat` page size. */
 export const TPB_PAGE = 20;
 
+/** A Hint provider's release, with its ThePornDB Scene's number when the provider names one. */
+export type HintCandidate = Candidate & { tpdbNumber?: number };
+
 export interface HintPoll {
   /** Release names with info hashes, for the feed's queue. */
-  candidates: Candidate[];
+  candidates: HintCandidate[];
   /** StashDB Scene ids TPB holds torrents for. */
   stashIds: string[];
   /** Keys read for the first time this poll, to remember as seen. */
@@ -203,7 +208,11 @@ export async function pollHintCatalogues(host: Host, now: number, seen: Readonly
       const title = t.provider === "asa" ? slugName(t.id.slice("pornrips:".length)) : releaseLine(s);
       if (!title) continue;
       const size = Number(s.behaviorHints?.videoSize);
+      // Digits only: `Number` would read `0x1F` as 31.
+      const digits = t.provider === "porntube" ? t.id.slice("porndb:".length) : "";
+      const tpdbNumber = /^[0-9]{1,15}$/.test(digits) ? Number(digits) : 0;
       out.candidates.push({
+        ...(tpdbNumber > 0 ? { tpdbNumber } : {}),
         infoHash: s.infoHash.toLowerCase(),
         title,
         indexer: PROVIDERS[t.provider].label,

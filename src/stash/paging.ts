@@ -777,6 +777,19 @@ class LibraryChanged extends Error {
  */
 const END_CHECK_BELOW = 0.5;
 
+/** Requests that kept Scenes into the lists they read (`listsGrew`); the host object is per request. */
+const grown = new WeakSet<object>();
+
+/**
+ * Says whether this request kept Scenes into the lists it reads (a ThePornDB Studio's next page,
+ * fetched within the request, `lookups/lookups.ts`): a remembered end before the page asked
+ * is then read again, as is a remembered page. Without it, a page past a list's end asks nothing.
+ */
+export function listsGrew(host: Host, grew: boolean): void {
+  if (grew) grown.add(host);
+  else grown.delete(host);
+}
+
 /**
  * The page asked, from the nearest remembered position (this instance's, or another's in KV).
  * `holds` is asked before a count far below the estimate, or Ether's, is kept as exact, and when a
@@ -793,6 +806,14 @@ async function pageOf(host: Host, browse: Browse, list: string, stamp: string, p
   if (p.count !== undefined && r.est === undefined) r.est = p.count;
   const known = r.known;
   known[0] = p.start();
+  // The list grew in this request: the page that ended it is read again, and its count asked again.
+  const end = known.indexOf(null);
+  if (grown.has(host) && end > 0 && end < page) {
+    known.length = end;
+    r.pages = new Map();
+    r.exact = false;
+    r.ether = false;
+  }
   let changed = false;
   let result: Item[] | null = null;
   const seen = r.pages.get(page);
