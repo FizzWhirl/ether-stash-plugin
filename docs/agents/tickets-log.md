@@ -748,7 +748,8 @@ Performer, Studio or Tag take StashDB ids only. No kind item field or manifest p
 
 - **Built:** `src/scope/touched.ts` `touchedCheck(host)` → a check of a `HeldScene` (`heldSceneOf(item)`),
   `isTouched` for one: Watch history (play, O, resume, rating; any Viewer), `scope/played`,
-  `scope/ether/<viewer>`, Favourite Studio or Performer, `localFile` or the Local indexes
+  `scope/ether/<viewer>`, Favourite Studio or Performer, a StashDB history walk wanted
+  (#65's `stashDbHistoryWalks` / `ofWalkedHistory`), `localFile` or the Local indexes
   (`LocalFileStore.holdsAnyFor`), `pack-fav/files/` records. `src/scope/seen.ts` lookup records
   (`noteLookedUp`, `lookedUpOn`, `dayOf`, `hexOf`): FindScene, stream and screenshot routes,
   ThePornDB's `keepFetched`. `src/scope/ether-touches.ts`: watch events (`playEventsDelivered`,
@@ -764,7 +765,7 @@ Performer, Studio or Tag take StashDB ids only. No kind item field or manifest p
 - **Decisions:** no record for a StashDB Scene while the Scope is the whole (#60's `scopeIn`); a
   full record key drops its oldest; sweep's played/rated kept for good, stars and
   playlists replaced; a resume point counts as a play; a parent Studio's Favourite counts for its
-  own Scenes only (hints carry no parent id).
+  own Scenes only (hints carry no parent Studio id, so `ofWalkedHistory`'s parent test cannot fire).
 - **Manifest:** `contributes.events.subscribe` gains `viewer.watch.watched` and
   `viewer.watch.progress`. `KindsService.favorites` typed (`KindFavorite`). Keys `scope/seen`,
   `scope/played`, `scope/ether`, `scope/due`, `scope/state` in `storage.ts`; the budget test
