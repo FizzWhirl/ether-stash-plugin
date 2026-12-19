@@ -176,7 +176,10 @@ Scene. A key removed leaves its Scenes in place, no longer synced.
   notes `newScenesAsked` (step 2), the first Scene kept `newScenesKept` (step 3; either also by a
   Studio imported), the checklist's next step is no longer held back, and the Build button shows
   until one of them; the Status page's Catalogue panel has "Days of new ThePornDB Scenes", "3 of 7
-  days, 1,234 Scenes kept". The wizard: the body says what it imports, the action what comes after,
+  days, 1,234 Scenes kept". As built later (the Owner's decision, 2026-12-19): left empty it is 7
+  with StashDB's key too (only what StashDB lacks kept, `gap-fill.ts`), since StashDB lags on its
+  newest days, and a StashDB key added later no longer turns it to 0; with both keys the task is
+  always level 3, StashDB's build being the first build there. The wizard: the body says what it imports, the action what comes after,
   the test the progress; StashDB's first build answers "The StashDB build starts within a few
   minutes" from both the action and the waiting test, which Ether shows once (`SetupWizard.tsx`
   hides a test detail equal to the action's). **Creator sites in the request:** no way found.
@@ -429,7 +432,7 @@ Scene. A key removed leaves its Scenes in place, no longer synced.
   "Waits for a StashDB API key", as before.
 - **Settings** (`settings.schema.json`): secret `theporndbApiKey` beside `stashdbApiKey`. One "What
   to import" group for both sources, adding: creator sites, JAV, movies, Studios to always import,
-  days of new releases (0 = off; empty, 7 with ThePornDB alone, as built in #45). Exclude Tags and Studios search both sources, each option naming
+  days of new releases (0 = off; empty, 7, as built in #45 and after). Exclude Tags and Studios search both sources, each option naming
   its source. The Set up checklist (`src/status/setup.ts`) accepts either key.
   As built (#18): step 1 is "Connect a Catalogue source" (the wizard step keeps its key `stashdb`,
   since Ether stores a step's result by key; its test is `/ether/v1/setup/catalogue`, asking each

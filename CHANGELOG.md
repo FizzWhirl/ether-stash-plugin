@@ -12,11 +12,12 @@ Ether it needs when that changes.
   and Merges each that StashDB has since added, by the same strict rule (StashDB requests only).
   Before, only a Scene ThePornDB changed was looked at again, so many showed twice.
 - **A ThePornDB-only install has Scenes at once:** Days of new ThePornDB Scenes, left empty, is now 7
-  with ThePornDB alone (still 0 with StashDB), and Build the Catalogue imports that week straight
+  (with a StashDB key too, keeping only what StashDB lacks), and on a ThePornDB-only install Build the Catalogue imports that week straight
   away, the newest day first, so the first Scenes are browsable within a minute and the week is in
   within about an hour, ahead of other Background work; each new day is added as it ends. Set it to 0 to stop. The Status page shows how far it is (days done, Scenes
   kept), and set-up's Choose what to import and Build the Catalogue follow it, where they waited for
-  the first Studio. A StashDB key added stops it; what it kept stays.
+  the first Studio. With both keys it runs among the long queues, after StashDB's build, and fills
+  the newest days StashDB's users have not added yet; a StashDB key added later no longer stops it.
 - **Build the Catalogue says it once:** the first build's answer is "The StashDB build starts
   within a few minutes", and the set-up wizard no longer repeats it.
 - **Background work lists only what can run:** a StashDB-only install no longer lists ThePornDB's

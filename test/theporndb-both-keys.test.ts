@@ -91,7 +91,8 @@ async function bothKeys(settings: Record<string, unknown> = {}) {
   const h = new MemoryHost({ sources: {} });
   h.secrets.set(THEPORNDB_KEY_SECRET, FakeThePornDB.TOKEN);
   h.secrets.set(API_KEY_SECRET, "key");
-  (h as unknown as { settings: unknown }).settings = { get: () => ({ hintProviders: false, ...settings }) };
+  // Days of new ThePornDB Scenes off, so a test sees only what it drives (left empty, it is 7).
+  (h as unknown as { settings: unknown }).settings = { get: () => ({ hintProviders: false, newReleaseDays: 0, ...settings }) };
   const stashdb = stashdbFetch(db);
   /** StashDB not answering, as Ether's fetch reports a 503. */
   const stash = { down: false, rejected: false };

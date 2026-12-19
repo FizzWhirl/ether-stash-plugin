@@ -21312,7 +21312,7 @@ Answer with the JSON object only.` }
   var ALWAYS_KEY = "theporndb/always";
   var WINDOW_KEY = "theporndb/window";
   var MOST_DAYS = 365;
-  var THEPORNDB_ONLY_DAYS = 7;
+  var DEFAULT_NEW_RELEASE_DAYS = 7;
   var DAY_MS5 = 864e5;
   async function readSettings(host) {
     try {
@@ -21335,7 +21335,7 @@ Answer with the JSON object only.` }
   }
   async function readNewReleaseDays(host) {
     const set = (await readSettings(host))?.[NEW_RELEASE_DAYS_SETTING];
-    if (set === void 0 || set === null || set === "") return await thePornDBAlone(host) ? THEPORNDB_ONLY_DAYS : 0;
+    if (set === void 0 || set === null || set === "") return DEFAULT_NEW_RELEASE_DAYS;
     const days = Number(set);
     return Number.isFinite(days) && days >= 1 ? Math.min(Math.floor(days), MOST_DAYS) : 0;
   }
@@ -21441,7 +21441,7 @@ Answer with the JSON object only.` }
     if (!await readThePornDBKey(host) || await stashDbKeyRemoved(host)) return null;
     const { due, days } = await daysToWalk(host, now);
     if (due.length === 0) return null;
-    return due.includes(days.at(-1)) ? FIRST : QUEUE;
+    return due.includes(days.at(-1)) && await thePornDBAlone(host) ? FIRST : QUEUE;
   }
   var windowWanted = async (host, now) => await windowLevel(host, now) !== null;
   var thePornDBWideningTask = {
