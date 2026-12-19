@@ -11,7 +11,7 @@ import { handle } from "../src/plugin.ts";
 import { withLocalFile } from "../src/local/file-marks.ts";
 import { LocalFileStore } from "../src/local/store.ts";
 import { updatePackFileMatch } from "../src/playback/pack-match-record.ts";
-import { DUE_KEY } from "../src/scope/ether-touches.ts";
+import { DUE_PAGE, MOST_DUE_PAGES, readDueList, readDuePage, SWEEP_PAGES } from "../src/scope/due.ts";
 import { noteLookedUp } from "../src/scope/seen.ts";
 import { EtherStores } from "../src/testing/ether-stores.ts";
 import { tpdbScene, tpdbUuid } from "../src/testing/fake-theporndb.ts";
@@ -63,6 +63,8 @@ async function gql(w: Install, op: string, query: string, vars: Record<string, u
     w.ether.viewer = null;
   }
 }
+/** StashFlow's version check: a request that reads no Scene. */
+const version = (w: Install, viewer: string) => gql(w, "GetVersion", "query GetVersion { version { version } }", {}, viewer);
 const anyRequest = (w: Install, viewer: string) => gql(w, "FindScenes", "query FindScenes { findScenes { count } }", {}, viewer);
 /**
  * Background work on two days running: a Scene past its last day goes only once a due list named it
@@ -72,6 +74,13 @@ async function twoPasses(w: { h: MemoryHost }, calls = 400) {
   await runBackgroundWork(w, calls);
   days(1);
   await runBackgroundWork(w, calls);
+}
+/** Every Scene the published due list names. */
+async function dueIds(w: { h: MemoryHost }): Promise<string[]> {
+  const list = await readDueList(w.h.kv);
+  if (!list) return [];
+  const pages = await Promise.all(list.lasts.map((_, n) => readDuePage(w.h.kv, list.gen, n)));
+  return pages.flat().sort();
 }
 const event = (name: string, id: string) => ({ id: `e-${id}`, name, at: new Date().toISOString(), payload: { viewerId: 0, titleKey: "9005000000000001", state: "watched", itemRef: `pk:community.fizzwhirl.stash-apps:scene:${id}` } });
 
@@ -152,7 +161,7 @@ describe("The Rolling window", () => {
       await noteLookedUp(w.h, [ID(2), ID(3)]);
       days(9);
       await runBackgroundWork(w);
-      assert.deepEqual(JSON.parse((await w.h.kv.get(DUE_KEY))!), [ID(2), ID(3)], "both go the day after tomorrow");
+      assert.deepEqual(await dueIds(w), [ID(2), ID(3)].sort(), "both go the day after tomorrow");
       w.ether.set("40", ID(2), { rating: 8 });
       await anyRequest(w, "40");
       days(2);
@@ -324,23 +333,72 @@ describe("The Rolling window never removes a Touched Scene it cannot see (review
       assert.deepEqual(held(w), [ID(2)]);
     }),
   );
+});
+
+describe("The due list, paged (#68)", () => {
+  /** `count` more Scenes like Scene 2 (dated 2019, nobody touched them), written to Ether directly. */
+  async function writeMany(w: Install, count: number, from = 100_000) {
+    const base = item(w, ID(2));
+    const ids = Array.from({ length: count }, (_, k) => ID(from + k));
+    for (let i = 0; i < ids.length; i += 1_000) await w.h.kinds.upsert(KIND, ids.slice(i, i + 1_000).map((id) => ({ ...base, id })));
+    return ids;
+  }
 
   it(
-    "Scenes past the due list's 500 are not removed the day they age out: they wait a day for a sweep",
+    "more than 500 Scenes go in a day: 1,200 listed today are removed tomorrow",
     withClock(T0, async () => {
-      const many = Array.from({ length: 510 }, (_, k) => other(100 + k, "2019-01-01"));
-      const w = await install({ keepUntouchedDays: 10 }, many);
-      await noteLookedUp(w.h, many.map((t) => `tpdb-${t.id}`));
-      days(9);
+      const w = await install({ keepUntouchedDays: 10 }, [scene(2, "2019-05-01")]);
+      await writeMany(w, 1_199);
+      days(40);
       await runBackgroundWork(w, 400);
-      assert.equal(JSON.parse((await w.h.kv.get(DUE_KEY))!).length, 500);
-      days(2);
-      await runBackgroundWork(w, 400);
-      assert.equal(held(w).length, 10, "those swept as due go; the 10 left over wait");
-      assert.equal(JSON.parse((await w.h.kv.get(DUE_KEY))!).length, 10);
+      assert.equal((await dueIds(w)).length, 1_200);
       days(1);
       await runBackgroundWork(w, 400);
       assert.deepEqual(held(w), []);
+    }),
+  );
+
+  it(
+    `the list holds ${(MOST_DUE_PAGES * DUE_PAGE).toLocaleString("en")} Scenes a day; those past it wait a day for a sweep`,
+    withClock(T0, async () => {
+      const w = await install({ keepUntouchedDays: 10 }, [scene(2, "2019-05-01")]);
+      await writeMany(w, MOST_DUE_PAGES * DUE_PAGE + 9);
+      days(40);
+      await runBackgroundWork(w, 1_000);
+      assert.equal((await dueIds(w)).length, MOST_DUE_PAGES * DUE_PAGE);
+      days(1);
+      await runBackgroundWork(w, 1_000);
+      assert.equal(held(w).length, 10, "those listed go; the 10 left over wait");
+      assert.equal((await dueIds(w)).length, 10);
+      days(1);
+      await runBackgroundWork(w, 1_000);
+      assert.deepEqual(held(w), []);
+    }),
+  );
+
+  it(
+    `a Viewer's sweep reads at most ${SWEEP_PAGES} pages a request and pages through the list over their requests: a Scene rated in Ether on a later page is seen and kept`,
+    withClock(T0, async () => {
+      const w = await install({ keepUntouchedDays: 10 }, [scene(2, "2019-05-01")]);
+      const ids = await writeMany(w, SWEEP_PAGES * DUE_PAGE + 100);
+      days(40);
+      await runBackgroundWork(w, 400);
+      const rated = ids.at(-1)!;
+      w.ether.set("40", rated, { rating: 8 });
+      const calls: number[] = [];
+      const state = w.ether.state;
+      (w.h.kinds as unknown as Record<string, unknown>).state = (kind: string, asked: string[]) => (calls.push(asked.length), state(kind, asked));
+      await version(w, "40");
+      assert.deepEqual(calls, Array(SWEEP_PAGES).fill(DUE_PAGE), "the first request: its pages' worth");
+      calls.length = 0;
+      await version(w, "40");
+      assert.deepEqual(calls, [101], "the next request: the rest");
+      calls.length = 0;
+      await version(w, "40");
+      assert.deepEqual(calls, [], "read through: nothing more today");
+      days(1);
+      await runBackgroundWork(w, 400);
+      assert.deepEqual(held(w), [rated]);
     }),
   );
 });

@@ -18,7 +18,7 @@ import { keepThePornDBScenes } from "../src/theporndb/keep.ts";
 import { withLocalFile } from "../src/local/file-marks.ts";
 import { LocalFileStore } from "../src/local/store.ts";
 import { updatePackFileMatch } from "../src/playback/pack-match-record.ts";
-import { DUE_KEY } from "../src/scope/ether-touches.ts";
+import { addDue, newDraft, publishDue } from "../src/scope/due.ts";
 import { unwantStashDbHistory, wantStashDbHistory } from "../src/stashdb/history.ts";
 import { sceneFromThePornDB } from "../src/theporndb/source.ts";
 
@@ -185,7 +185,7 @@ describe("Touched in Ether's own apps", () => {
       w.ether.set("40", ID(1), { favorite: true });
       w.ether.addPlaylist("40", "Later", ["elsewhere:film", ID(2)]);
       w.ether.set("40", ID(3), { rating: 8 });
-      await w.h.kv.put(DUE_KEY, JSON.stringify([ID(3)]));
+      await publishDue(w.h.kv, await addDue(w.h.kv, newDraft(Date.now()), [ID(3)]), 0);
       await anyRequest(w, "40");
       assert.deepEqual([await touched(w, 1), await touched(w, 2), await touched(w, 3)], [true, true, true]);
     }),

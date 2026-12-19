@@ -37,7 +37,7 @@ import { withLocalFile } from "../local/scenes.ts";
 import { LocalFileStore } from "../local/store.ts";
 import { putMakingRoom, ReleaseStore } from "../playback/store.ts";
 import { PREWARM_PER_SYNC, queueForPrewarm } from "../playback/prewarm-queue.ts";
-import { filterKey, filtersOfKey, hasScope, keepScene, keepsAllOf, MIXED_FILTER_KEY, readFilters, scopeKeepsAllOf, withoutScopeDate, type CatalogueFilters } from "./filters.ts";
+import { filterKey, filtersOfKey, hasScope, keepScene, keepsAllOf, MIXED_FILTER_KEY, onlyScopeDateNarrowed, readFilters, scopeKeepsAllOf, withoutScopeDate, type CatalogueFilters } from "./filters.ts";
 import { heldSceneIds } from "./held-item.ts";
 import { ITEM_SHAPE, PERFORMER_IDS_SHAPE, sceneToItem } from "./item.ts";
 import { KIND } from "./kind.ts";
@@ -266,7 +266,7 @@ export const SYNC_DUE_MS = 55 * 60 * 1000;
  */
 export function syncDue(state: CatalogueState, filters: CatalogueFilters, now: number): boolean {
   if (state.run !== null || state.lastFinished === null) return true;
-  if ((state.itemShape ?? 1) < ITEM_SHAPE || (state.filterKey ?? "") !== filterKey(filters)) return true;
+  if ((state.itemShape ?? 1) < ITEM_SHAPE || filtersChanged(state.filterKey, filters)) return true;
   const finished = Date.parse(state.lastFinished);
   return !Number.isFinite(finished) || now - finished >= SYNC_DUE_MS;
 }
@@ -353,7 +353,17 @@ export function limitRaised(walkedWith: number | undefined, now: number): boolea
  * storage), walked whole once to count it.
  */
 function walksEveryScene(state: CatalogueState, filters: CatalogueFilters, limit: number, counted: boolean): boolean {
-  return (state.itemShape ?? 1) < ITEM_SHAPE || (state.filterKey ?? "") !== filterKey(filters) || limitRaised(state.importLimit, limit) || !counted;
+  return (state.itemShape ?? 1) < ITEM_SHAPE || filtersChanged(state.filterKey, filters) || limitRaised(state.importLimit, limit) || !counted;
+}
+
+/**
+ * Whether What to import changed since the Catalogue was written with `key` in a way a walk of
+ * every Scene must apply: any change but a narrower Scope date (`onlyScopeDateNarrowed`), which the
+ * removal task applies (#68). A widening walks, as any filter change does.
+ */
+function filtersChanged(key: string | undefined, filters: CatalogueFilters): boolean {
+  if ((key ?? "") === filterKey(filters)) return false;
+  return key === MIXED_FILTER_KEY || !onlyScopeDateNarrowed(filtersOfKey(key), filters);
 }
 
 function newRun(state: CatalogueState, now: string, filters: CatalogueFilters, limit: number, counted = true): Run {
@@ -532,16 +542,16 @@ async function apply({ host, run, changes, room, filters, prune, db, nowMs, upco
   // A Scope that is not whole (docs/stashdb-scopes/spec.md, "The sync when StashDB is not whole"):
   // a Scene dated outside the Scope's date is written only when the Catalogue holds it (a lookup's,
   // a Favourite's history's, a trending one, or one the Recent days left behind), and never removed
-  // for its date. Outside a walk of every Scene (a sync's changed Scenes, an edit's re-fetch) each
-  // such id is read from Ether (`held-item.ts`); a walk of every Scene asks StashDB with the date,
-  // so there only Recent days' re-fetches are outside it, and from a year on its year still
-  // decides (`keepScene`), as a narrowing's walk removes by it.
+  // for its date (#68: the removal task removes what a narrower Scope leaves out, keeping Touched
+  // Scenes). Outside a walk of every Scene (a sync's changed Scenes, an edit's re-fetch) each such id
+  // is read from Ether (`held-item.ts`); a walk of every Scene asks StashDB with the date, unless a
+  // Tag or Studio left out makes it ask without (`scopeSafe`), and skips a Scene outside the date
+  // unread: neither written nor removed.
   const inDate = scopeDateOf(filters, nowMs);
   const heldDecides = inDate !== null && !walkingAll;
   const outsideIds = inDate === null ? [] : split.write.filter((s) => !held.has(s.id) && !inDate(s)).map((s) => s.id);
   const inEther = heldDecides && outsideIds.length > 0 ? await heldSceneIds(host, outsideIds) : new Set<string>();
-  const byDate = inDate !== null && (heldDecides || filters.recentDays !== undefined);
-  const upserts = byDate ? split.write.filter((s) => held.has(s.id) || inEther.has(s.id) || inDate(s)) : split.write;
+  const upserts = inDate !== null ? split.write.filter((s) => held.has(s.id) || inEther.has(s.id) || inDate(s)) : split.write;
   const outside = split.write.length - upserts.length;
   if (outside > 0) run.counts.skipped = (run.counts.skipped ?? 0) + outside;
   spent.upserts = upserts;
@@ -779,7 +789,7 @@ export async function catalogueStep(given: Host, options: JobOptions = {}): Prom
   const run = state.run ?? newRun(state, now(), filters, setting, counted);
   if (!state.run) await publishStatus(host, "loading", state.lastFinished);
   state.run = run;
-  if (filterKey(filters) !== (run.writtenWith ?? state.filterKey ?? "")) run.mixed = true;
+  if (filtersChanged(run.writtenWith ?? state.filterKey, filters)) run.mixed = true;
   // Set-up progress is noted as this job reaches it (`status/setup.ts`): a build under way here,
   // StashDB's answer about the key below, a finished build in `finishAndSave`.
   await noteSetup(host, "buildStarted");

@@ -422,8 +422,7 @@ And what is looked up is kept for good, so a Catalogue that starts small grows w
   that day, it is due; past it, it is removed only when the due list written on an earlier day
   (`scope/state.dueDay`) named it, so a Viewer's sweep had a day to read it. One past the list's
   500, or never listed (a first pass, a dropped Favourite, a narrowing), is listed and waits a day:
-  removal is at most 500 Scenes a day (a narrowing of many, #68, will need more of the sweep or of
-  the list). `scope/due` is written at the pass's end, the most overdue first, at most 500 (deleted
+  removal is at most 500 Scenes a day (#68 pages the list: 50,000 a day, below). `scope/due` is written at the pass's end, the most overdue first, at most 500 (deleted
   when none). Wanted once a UTC day while a Scope is chosen that is not
   whole or ThePornDB holds Scenes (`theporndb/held`); unread settings remove nothing. Settings
   (`catalogue/scope.ts`): `KEEP_UNTOUCHED_SETTING`, `rollingWindowIn`, `keptByDateDays`. A read
@@ -476,6 +475,49 @@ And what is looked up is kept for good, so a Catalogue that starts small grows w
 - **Warned before saving:** the Scope's help and the wizard step say that a smaller Scope removes
   the Scenes it leaves out unless played, rated, starred, in a playlist, with a Local file or in a
   Pack, and that a removed Scene is found again by a search or a page.
+- **As built (#68):**
+  - **No walk for a narrower Scope date** (`catalogue/filters.ts` `onlyScopeDateNarrowed`, used by
+    `job.ts` `filtersChanged` for `syncDue`, `walksEveryScene` and a run's `mixed`): a `filterKey`
+    that differs from the Catalogue's only by a narrower Scope date (the whole to a year or Recent
+    days, a later year, a year to Recent days, fewer Recent days) walks nothing; the next ordinary
+    sync records the new key. Any other change walks as before; `MIXED_FILTER_KEY` always walks. The
+    year left `scopeKeepsAllOf` (so `keepsAllOf` and `mustPrune`): a later year is safe to ask
+    StashDB with, and prunes nothing. A walk of every Scene on a Scope that is not whole now skips a
+    Scene outside the date unread, neither written nor removed (it was removed from a year on when a
+    Tag or Studio left out made the walk ask without the year).
+  - **The pass at once** (`scope/removal.ts`): `scope/state.applied` is the Scope the last pass
+    started with (`pass.scope` while one runs, `pass.narrowing` when a narrowing started it); a Scope
+    narrower than it (`scopeNarrowed`) makes the task wanted whatever the day. No `applied` (a v1
+    install, or no pass yet) is not a narrowing. A narrowing during a pass is applied by the rest of
+    its walk (each step reads the settings), and the next pass starts as it ends.
+  - **Departure from the ticket's first box:** untouched Scenes outside the new Scope are *listed*
+    by the first pass and go in the next day's, as #67's due-list rule asks (a Viewer's sweep has a
+    day to read their Ether state of a Scene before it goes). Scenes opened before the narrowing
+    while the Scope was the whole have no lookup record (none is kept on the whole), so only those
+    opened after it are kept for it.
+  - **The due list, paged** (`src/scope/due.ts`; the #67 review: 500 a day was too slow): a pass
+    writes its list as it walks, in its order (`kinds.items` by id), in pages of 500 (one
+    `kinds.state` call each) at `scope/due/<gen>/<n>`, at most 100 pages (50,000 Scenes a day; a
+    million left out by a narrowing go over about 20 days, a ThePornDB day's 500 at once), and
+    publishes it at its end in `scope/due` (`{v: 2, gen, day, lasts}`: each page's last id). The
+    next day's pass reads the published pages in step with its walk (a page whose ids start before
+    the step's last item; ids compared as JavaScript strings, which may order a few unlike Ether's
+    database: a Scene then waits a day more, never goes unlisted) and deletes each once past it, so
+    storage holds about one list (~2 MB at most, twice while a pass writes). A page storage refuses
+    ends the list there. Listing is in id order, not most overdue first: an ordinary day lists far
+    fewer than 50,000.
+  - **The sweep pages over a Viewer's requests** (`sweepDuePages`): each StashFlow or Kodi request
+    reads the published list's pages from where that Viewer's last request stopped
+    (`scope/ether/<viewer>.due`: generation and pages read), at most 10 pages (10 `kinds.state`
+    calls) a request, for at most 1 second and before the answer's time, after the answer is built.
+    Stars and playlists are still read once a day. So a Viewer reads the whole of a 50,000-Scene list
+    within their first ten requests of the day; one with fewer reads part, and the guarantee stays
+    #67's: each due Scene was named a day before it goes. Every Viewer request now reads `scope/due`
+    (one small `kv.get`) beside their record.
+  - Tests: `test/scope-narrowing.test.ts` (the whole to Recent days; a year to Recent days after
+    the day's pass; the whole to a year walks nothing and keeps a played Scene; a later year with a
+    Tag left out walks for the Tag only; widening walks), `test/rolling-window.test.ts` "The due
+    list, paged" (1,200 go in a day; the 50,000 cap; a sweep's 10 pages a request).
 
 ### Favourites' histories on StashDB (Q8)
 
@@ -544,7 +586,7 @@ And what is looked up is kept for good, so a Catalogue that starts small grows w
 | `scope/seen/<2 hex>` (256) | Each looked-up or opened Scene's last day | ~50 bytes a Scene, at most 1,000 a key (~50 KB); a key full removes its oldest untouched Scene's record first |
 | `scope/played/<hex>` (16) | Scenes played in Ether's own apps (events), for good | ~40 bytes a Scene |
 | `scope/ether/<viewer>` | A Viewer's Ether favourites, playlist entries and due Scenes' plays and ratings, from the last sweep | ~40 bytes a Scene |
-| `scope/state`, `scope/due` | The removal task's pass, the narrowing note, the Scope last applied, the Status figures; the Scenes due (at most 500) | under 8 KB; ~20 KB |
+| `scope/state`, `scope/due`, `scope/due/<gen>/<n>` | The removal task's pass, the Scope last applied, the Status figures; the published due list and its pages (#68: at most 100 of 500) | under 8 KB; under 5 KB; ~20 KB a page, ~2 MB at most (twice while a pass writes) |
 | `stashdb/history/<studio or performer>/<uuid>` | A Favourite's StashDB walk | ~200 bytes, one a Favourite |
 
 That is 274 fixed keys, one a Viewer and one an ask or Favourite, beside the ~5,500 fixed now:

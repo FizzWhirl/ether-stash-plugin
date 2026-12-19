@@ -17,24 +17,31 @@
 //   them (the manifest declares it adapter-only); the removal runs whether or not they did, and the
 //   setting's help says so. Plays there are seen, by Ether's watch events.
 // - **The pass:** once a UTC day, level 3, the add-on's items walked by id (`kinds.items`, a page of
-//   1,000 a step). Untouched Scenes whose last day kept is tomorrow or earlier are written to
-//   `scope/due` at the pass's end, the most overdue first, at most `MAX_DUE`, so each Viewer's daily
-//   sweep reads their Ether state of them before they go (`ether-touches.ts`: Ether's state of a
-//   removed item never comes back). A Scene past its last day is removed only when the due list
-//   written on an earlier day named it; one past the list's 500, or never listed (a first pass, a
-//   dropped Favourite), is listed now and waits a day. Skipped while StashDB's Scenes are all kept
-//   (the whole, or no Scope chosen) and ThePornDB holds nothing. No Catalogue source is asked.
+//   1,000 a step). Untouched Scenes whose last day kept is tomorrow or earlier are written to the
+//   pass's due list as it walks (`due.ts`: pages of 500, at most 50,000 Scenes), published at its
+//   end, so each Viewer's sweeps read their Ether state of them before they go (`ether-touches.ts`:
+//   Ether's state of a removed item never comes back). A Scene past its last day is removed only
+//   when the list published on an earlier day named it; one past the list's most, or never listed
+//   (a first pass, a dropped Favourite, a narrowing), is listed now and waits a day. Skipped while
+//   StashDB's Scenes are all kept (the whole, or no Scope chosen) and ThePornDB holds nothing. No
+//   Catalogue source is asked.
+// - **Narrowing the Scope** (#68): a Scope narrower than the one the last pass started with
+//   (`scopeNarrowed`) makes the task wanted at once, whatever the day; the configure route starts no
+//   job, so the next schedule reads it. A pass under way reads the settings each step, so the rest
+//   of its walk applies the new Scope, and the next pass starts as it ends. The Scope's date removes
+//   nothing through the catalogue's walk any more (`filters.ts` `onlyScopeDateNarrowed`).
 // - **A read that fails removes nothing:** most readers answer a key they cannot read as empty, which
 //   would make a Touched Scene look untouched, so the pass watches its own reads (`watchedReads`)
 //   and a page with a failed read throws before anything is deleted; the step is tried again.
-// - **`scope/state`**: the pass under way (its cursor and tally) and the last pass's figures, for
-//   the Status page.
+// - **`scope/state`**: the pass under way (its cursor, tally, due list being written, the Scope it
+//   started with and whether a narrowing started it), the Scope the last pass started with, and the
+//   last pass's figures, for the Status page.
 
 import type { Host, KindItemInput, KvService } from "../host.ts";
 import { KIND } from "../catalogue/kind.ts";
 import { SCENE_LEVEL } from "../catalogue/item.ts";
 import { sourceOfId } from "../catalogue/scene-id.ts";
-import { keptByDateDays, readSettings, rollingWindowIn, scopeIn, stashDbAllKept } from "../catalogue/scope.ts";
+import { keptByDateDays, readSettings, rollingWindowIn, scopeIn, stashDbAllKept, type StashDbScope } from "../catalogue/scope.ts";
 import { n } from "../numbers.ts";
 import { ReleaseStore } from "../playback/store.ts";
 import { readJSON } from "../storage.ts";
@@ -43,7 +50,7 @@ import { mergedInto } from "../theporndb/merged.ts";
 import { alwaysImportedStudios } from "../theporndb/widening.ts";
 import { QUEUE } from "../work/chooser.ts";
 import { stopped, type Task, type TaskStep } from "../work/task.ts";
-import { DUE_KEY, MAX_DUE } from "./ether-touches.ts";
+import { addDue, dropDuePages, duePagesUpTo, newDraft, publishDue, readDueList, type DueDraft, type DueList } from "./due.ts";
 import { dayOf, lookupRecords } from "./seen.ts";
 import { heldSceneOf, touchedCheck } from "./touched.ts";
 
@@ -59,9 +66,15 @@ interface Pass {
   cursor: string;
   read: number;
   removed: number;
-  /** Scenes for the next due list: id and the last day kept (past for one waiting for a sweep). */
-  due: [string, number][];
+  /** The due list this pass writes (`due.ts`). */
+  due: DueDraft;
+  /** The first page of the published due list the walk is not yet past. */
+  duePage: number;
   startedAt: number;
+  /** StashDB's Scope as the pass found it at its start (`scopeIn`; null: none chosen). */
+  scope?: StashDbScope | null;
+  /** Started by a narrowing of the Scope rather than the day. */
+  narrowing?: true;
 }
 
 interface ScopeState {
@@ -69,11 +82,25 @@ interface ScopeState {
   pass?: Pass;
   /** The last pass ended: its UTC day, when, and its figures. */
   last?: { day: number; endedAt: number; read: number; removed: number };
-  /** The UTC day `scope/due` was last written. */
-  dueDay?: number;
+  /** StashDB's Scope the last pass started with: one narrower now starts a pass at once. */
+  applied?: StashDbScope | null;
 }
 
-const freshPass = (now: number): Pass => ({ cursor: "", read: 0, removed: 0, due: [], startedAt: now });
+const freshPass = (now: number, scope: StashDbScope | null, narrowing = false): Pass => ({ cursor: "", read: 0, removed: 0, due: newDraft(now), duePage: 0, startedAt: now, scope, ...(narrowing ? { narrowing: true as const } : {}) });
+
+/**
+ * Whether StashDB's Scope `now` leaves out Scenes `before` kept: the whole (or none chosen) to from
+ * a year or Recent days, a year to a later year or to Recent days, fewer Recent days.
+ */
+export function scopeNarrowed(before: StashDbScope | null, now: StashDbScope | null): boolean {
+  if (now === null || now.kind === "whole") return false;
+  if (before === null || before.kind === "whole") return true;
+  if (before.kind === "fromYear") return now.kind === "recent" || now.year > before.year;
+  return now.kind === "recent" && now.days < before.days;
+}
+
+/** Whether the Scope was narrowed since the last pass started. */
+const narrowedSince = (state: ScopeState, settings: Record<string, unknown>) => state.applied !== undefined && scopeNarrowed(state.applied, scopeIn(settings));
 const readScopeState = async (host: Host): Promise<ScopeState> => (await readJSON<ScopeState>(host.kv, STATE_KEY, (v) => v?.v === 1)) ?? { v: 1 };
 const saveScopeState = (host: Host, state: ScopeState) => host.kv.put(STATE_KEY, JSON.stringify(state));
 
@@ -124,16 +151,16 @@ function watchedReads(host: Host): { host: Host; failed: () => unknown } {
   return { host: Object.create(host, { kv: { value: watched } }) as Host, failed: () => failure };
 }
 
-/** What a page's reading decided: the Scenes to remove, and those for the next due list. */
+/** What a page's reading decided: the Scenes to remove, and those for the next due list, in the walk's order. */
 interface Verdicts {
   remove: string[];
-  due: [string, number][];
+  due: string[];
 }
 
 /**
- * The page's Scenes judged by the rule above. A Scene past its last day goes only when the last due
- * list named it on an earlier day, so a Viewer's sweep could read their Ether state of it first;
- * one it did not name (past the list's 500, or never due) is due now and waits.
+ * The page's Scenes judged by the rule above. A Scene past its last day goes only when the due list
+ * published on an earlier day named it, so a Viewer's sweep could read their Ether state of it first;
+ * one it did not name (past the list's most, or never due) is due now and waits.
  */
 async function judge(host: Host, items: KindItemInput[], settings: Record<string, unknown>, swept: ReadonlySet<string>, now: number): Promise<Verdicts> {
   const today = dayOf(now);
@@ -160,7 +187,7 @@ async function judge(host: Host, items: KindItemInput[], settings: Record<string
     if (lastDay > today + 1) continue;
     if (await touched(held)) continue;
     if (lastDay < today && swept.has(item.id)) out.remove.push(item.id);
-    else out.due.push([item.id, Math.max(lastDay, -1)]);
+    else out.due.push(item.id);
   }
   return out;
 }
@@ -172,15 +199,14 @@ async function removeScenes(host: Host, ids: string[]): Promise<void> {
 }
 
 const sceneCount = (k: number) => `${n(k)} Scene${k === 1 ? "" : "s"}`;
-const isList = (v: unknown): v is string[] => Array.isArray(v) && v.every((x) => typeof x === "string");
 
-/** The Scenes the last due list named, when it was written on an earlier day than today; else none. */
-async function sweptScenes(host: Host, state: ScopeState, now: number): Promise<Set<string>> {
-  if (state.dueDay === undefined || state.dueDay >= dayOf(now)) return new Set();
-  const raw = await host.kv.get(DUE_KEY);
-  const due = raw ? (JSON.parse(raw) as unknown) : [];
-  if (!isList(due)) throw new Error("the due list cannot be read");
-  return new Set(due);
+/**
+ * The Scenes the published due list names among a step's, when it was published on an earlier day
+ * than today (else none), and the first of its pages the walk is not yet past.
+ */
+async function sweptScenes(host: Host, list: DueList | null, pass: Pass, upTo: string | null, now: number): Promise<{ ids: Set<string>; next: number }> {
+  if (!list || list.day >= dayOf(now)) return { ids: new Set(), next: pass.duePage };
+  return duePagesUpTo(host.kv, list, pass.duePage, upTo);
 }
 
 /** One step of the pass: a page of items read, its untouched Scenes past the window removed. */
@@ -194,37 +220,47 @@ export async function removalStep(host: Host, now: number): Promise<TaskStep> {
     }
     return { done: true, progress: "No untouched Scenes to remove." };
   }
-  const pass = state.pass ?? freshPass(now);
+  const pass = state.pass ?? freshPass(now, scopeIn(settings), narrowedSince(state, settings));
   const page = await host.kinds.items(KIND, pass.cursor, PAGE);
+  const list = await readDueList(host.kv);
+  const swept = await sweptScenes(host, list, pass, page.nextCursor ? (page.items.at(-1)?.id ?? null) : null, now);
   const reads = watchedReads(host);
-  const verdicts = await judge(reads.host, page.items, settings, await sweptScenes(host, state, now), now);
+  const verdicts = await judge(reads.host, page.items, settings, swept.ids, now);
   // A read that failed may have missed a touch: nothing is removed, and the step is tried again.
   const failure = reads.failed();
   if (failure) throw failure instanceof Error ? failure : new Error(String(failure));
   if (verdicts.remove.length > 0) await removeScenes(host, verdicts.remove);
   const next: Pass = {
+    ...pass,
     cursor: page.items.at(-1)?.id ?? pass.cursor,
     read: pass.read + page.items.length,
     removed: pass.removed + verdicts.remove.length,
-    due: [...pass.due, ...verdicts.due].sort((a, b) => a[1] - b[1]).slice(0, MAX_DUE),
-    startedAt: pass.startedAt,
+    due: await addDue(host.kv, pass.due, verdicts.due),
+    duePage: swept.next,
   };
   if (page.nextCursor) {
     await saveScopeState(host, { ...state, pass: next });
+    // The published pages the walk is past: their Scenes are removed or listed again.
+    if (list && swept.next > pass.duePage) await dropDuePages(host.kv, list, pass.duePage, swept.next);
     return { done: false, progress: `Removing untouched Scenes: ${sceneCount(next.removed)} removed of ${n(next.read)} read.`, continueInMs: 0 };
   }
-  if (next.due.length > 0) await host.kv.put(DUE_KEY, JSON.stringify(next.due.map(([id]) => id)));
-  else await host.kv.delete(DUE_KEY);
+  await publishDue(host.kv, next.due, dayOf(now));
   const { pass: _done, ...rest } = state;
-  await saveScopeState(host, { ...rest, dueDay: dayOf(now), last: { day: dayOf(now), endedAt: now, read: next.read, removed: next.removed } });
+  await saveScopeState(host, { ...rest, applied: next.scope ?? null, last: { day: dayOf(now), endedAt: now, read: next.read, removed: next.removed } });
   return { done: true, progress: `Removed ${sceneCount(next.removed)} left untouched past the Rolling window, of ${n(next.read)} read.` };
 }
 
-/** Wanted while a pass is under way, or once a UTC day while one could remove anything. */
+/**
+ * Wanted while a pass is under way, once a UTC day while one could remove anything, and at once
+ * when the Scope was narrowed since the last pass started (the configure route starts no job, so
+ * the next schedule reads it).
+ */
 async function removalWanted(host: Host, now: number): Promise<boolean> {
   const state = await readScopeState(host);
   if (state.pass) return true;
-  if (state.last && state.last.day >= dayOf(now)) return false;
+  const settings = await readSettings(host);
+  const narrowed = settings !== null && narrowedSince(state, settings);
+  if (!narrowed && state.last && state.last.day >= dayOf(now)) return false;
   return passCouldRemove(host);
 }
 
@@ -242,7 +278,7 @@ export const removalTask: Task = {
   runNow: async (host, now) => {
     if (!(await passCouldRemove(host))) return false;
     const state = await readScopeState(host);
-    if (!state.pass) await saveScopeState(host, { ...state, pass: freshPass(now) });
+    if (!state.pass) await saveScopeState(host, { ...state, pass: freshPass(now, scopeIn((await readSettings(host)) ?? {})) });
     return true;
   },
 };
