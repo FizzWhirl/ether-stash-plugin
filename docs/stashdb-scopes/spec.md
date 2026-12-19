@@ -319,6 +319,18 @@ And what is looked up is kept for good, so a Catalogue that starts small grows w
   `stashdb/history/<studio|performer>/<uuid>`; one key per Favourite.
 - Those Scenes are Touched (a Favourite's) and never roll off; dropping the Favourite makes them
   ordinary (above).
+- **As built (#65):** `src/stashdb/history.ts`, task "Whole histories from StashDB" (id
+  `stashdb-history`, level 3). The task's own step does the Favourites' upkeep (wants every
+  Favourite StashDB Studio's and Performer's walk, unwants those no Viewer favours), so a Favourite
+  made on the whole or before the key is walked once the Scope is not whole; a star or unstar does
+  it at once (`stashDbFavouriteChanged`, which writes nothing on the whole). Pages are asked oldest
+  created first (the seam's order), one walk at a time, the longest wanted first; a finished walk
+  is kept while wanted, so favouring again walks nothing. The keep is its own copy of the
+  Catalogue's write (`keepScene` without the year or the Recent days; Local file marks, Available,
+  upcoming Scenes held back unless listed), since #61's keep was built beside it. For Touched:
+  `stashDbHistoryWalks(host)` and `ofWalkedHistory(scene, walks)` (its Studio, the Studio's parent,
+  or a Performer walked). A Scene StashDB adds later with an old date is not walked (the walk is
+  done); a new one dated within the Scope comes by the sync.
 
 ### Upgrade from v1 (Q2, Q10: real compatibility, v1 is released)
 

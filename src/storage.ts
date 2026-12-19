@@ -37,6 +37,7 @@
 // | `theporndb/merge/twins/<n>` (64), `theporndb/merge/into/<2 hex>` (256) | Twins proposed for Merging, by StashDB Scene; each Merged ThePornDB Scene's StashDB twin, never dropped (`merge.ts`, `merged.ts`) | ~80 bytes a Scene |
 // | `theporndb/pair/performer/<2 hex>` (256), `theporndb/pair/stashdb-performer/<2 hex>` (256) | Each ThePornDB Performer's pairing with a StashDB Performer (or none, asked again in a week); each StashDB Performer's paired ThePornDB ids and the StashDB merges followed (`theporndb/performer-pair-store.ts`) | ~100 bytes a Performer |
 // | `theporndb/pair/stashdb-studio/<2 hex>` (256), `theporndb/more/<2 hex>` (64) | Each StashDB Studio's ThePornDB twins (name and address agree); whether ThePornDB clearly has more Scenes of a twin than StashDB, kept 30 days and dropped after (`theporndb/stashdb-lists.ts`) | ~80 bytes a Studio; ~80 bytes a twin opened within the month |
+// | `stashdb/history/<studio or performer>/<uuid>` | A Favourite StashDB Studio's or Performer's whole StashDB history wanted, and how far its walk is (`stashdb/history.ts`) | ~150 bytes each; one per Favourite, written only on a StashDB Scope that is not whole |
 // | `catalogue/trending` | StashDB's 500 trending Scene ids, fetched daily (`catalogue/trending.ts`) | ~20 KB, skipped if storage is full |
 // | `words/misses`, `words/learned` | Searches waiting to be learned from, and learned words (`words/learned.ts`) | ~15 KB and ~30 KB, capped |
 // | `prewarm/filters-next` | Where the next sync page starts checking Viewers' saved filters (`playback/prewarm-filters.ts`) | a few bytes |
@@ -47,7 +48,7 @@
 // per-item keys are one a wanted history, one an ask for at most a week (1,000 asks at most), `merge/candidate` until
 // the task takes it and `merge/log/<n>` one a 200 Merges for 30 days. Beside the rest of the
 // add-on's (about 3,000 fixed), that leaves some 4,500 of the 10,000 keys for the per-item ones and
-// the Viewers'. `test/storage-budget.test.ts` fails when a `theporndb/` or `lookups/` key family is not listed.
+// the Viewers'. `test/storage-budget.test.ts` fails when a `theporndb/`, `lookups/` or `stashdb/` key family is not listed.
 //
 // Pack file lists are not in kv: each is a durable blob of its own (`PackStore` in
 // `playback/pack-store.ts`, `permissions.storage: "durable"`, 1 GiB and 10,000 blobs), the Packs used

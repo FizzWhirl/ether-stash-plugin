@@ -287,6 +287,11 @@ you choose:
 - **Recent days only**: the Scenes StashDB dates within **Days of recent Scenes** (30 unless you
   change it), built in minutes, the newest first; each hourly sync adds the new days' Scenes.
 
+On either of the last two, a StashDB Studio or Performer a Viewer favourites brings their whole
+StashDB history, whatever its dates, over the following minutes (Background work's "Whole
+histories from StashDB"); the other choices below still apply to it. Once no Viewer favours them,
+a walk under way stops and what it brought stays.
+
 Then narrow it to what you watch if you like: which genders to require or leave out, the shortest
 length, Performers' ages, and Tags and Studios to leave out. Each choice is explained under
 [Settings](#settings). Choose now: changing these after the first build means checking every Scene
@@ -994,7 +999,7 @@ The add-on has three pages in Ether. They show only what Ether's own pages don't
 shows the add-on's health, calls, stored Scene count, running jobs and permissions.
 
 Ether's **Background jobs** names each of the add-on's two jobs. **Background work** runs the
-StashDB sync, New releases, Recheck, the Performers update, the Folder scan,
+StashDB sync, Whole histories from StashDB (on a Scope that is not the whole), New releases, Recheck, the Performers update, the Folder scan,
 Prepared ahead, Favourites' Packs and Learned words, and with a ThePornDB token ThePornDB sync,
 What Viewers look up on ThePornDB, Whole histories from ThePornDB, New Scenes from ThePornDB and
 ThePornDB Scenes into StashDB, one step at a time, and its line says which
