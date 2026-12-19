@@ -15605,15 +15605,17 @@ Answer with the JSON object only.` }
     remember(host, "tag", t.id, t.name);
     return toStashTag(t, await sceneCount(host, "tag", t), mine.starred.includes(t.id));
   }
-  async function stats(host, db) {
+  async function stashDbSizes(db) {
     const one2 = { page: 1, per_page: 1, sort: "NAME", direction: "ASC" };
+    const [performers, studios, tags] = await Promise.all([db.performers(one2), db.studios(one2), db.tags(one2)]);
+    return { performers: performers.count, studios: studios.count, tags: tags.count };
+  }
+  async function stats(host, sizes) {
     const browse = host.kinds?.browse;
-    const [scenes2, performers, studios, tags] = await Promise.all([
+    const [scenes2, { performers, studios, tags }] = await Promise.all([
       // "exact": no facets, so Ether's tally (free); unasked, v0.3.18 may leave it out (ether#682).
       browse ? browse.call(host.kinds, KIND, { limit: 1, total: "exact" }) : { items: [] },
-      db.performers(one2),
-      db.studios(one2),
-      db.tags(one2)
+      sizes
     ]);
     return {
       __typename: "StatsResultType",
@@ -15625,9 +15627,9 @@ Answer with the JSON object only.` }
       images_size: 0,
       gallery_count: 0,
       group_count: 0,
-      performer_count: performers.count,
-      studio_count: studios.count,
-      tag_count: tags.count,
+      performer_count: performers,
+      studio_count: studios,
+      tag_count: tags,
       total_o_count: 0,
       total_play_count: 0,
       total_play_duration: 0
@@ -22920,6 +22922,11 @@ ${phrase}`);
     const { count: count5, rows: rows2 } = await rowsOf(host, "tag", filter, criteria, starred);
     return { __typename: "FindTagsResultType", count: count5, tags: rows2.map((t) => toTag(t, starred)) };
   }
+  async function thePornDBSizes(host) {
+    const kept2 = live3(host);
+    const size = async (kind) => (await kept2.kept(LIST_PATH[kind], { page: 1, per_page: TPDB_PAGE }).catch(() => void 0))?.total ?? 0;
+    return { performers: await size("performer"), studios: await size("studio"), tags: await size("tag") };
+  }
   async function openedRow(host, kind, id) {
     if (!await thePornDBAnswersDirectory(host)) {
       const name = (await thePornDBNames(host, kind, [id])).get(id);
@@ -24154,7 +24161,7 @@ ${phrase}`);
           if (sourceOfId(String(vars.id ?? "")) === "theporndb" && await alone()) return { data: { findTag: await thePornDBTag(host, String(vars.id), mine.tag.starred) } };
           return { data: { findTag: await findTag(host, await stashdbOf(host, options.stashdb), String(vars.id ?? ""), mine.tag) } };
         case "GetStats":
-          return { data: { stats: { ...await stats(host, await stashdbOf(host, options.stashdb)), group_count: (await listGroups(groups)).length } } };
+          return { data: { stats: { ...await stats(host, await alone() ? thePornDBSizes(host) : stashDbSizes(await stashdbOf(host, options.stashdb))), group_count: (await listGroups(groups)).length } } };
         // The add-on's own Groups (`groups.ts`); Kodi's add-on asks for none.
         case "FindGroups":
           return { data: { findGroups: await findGroups(groups, vars.filter ?? {}, runForGroups) } };
