@@ -408,6 +408,20 @@ Scene. A key removed leaves its Scenes in place, no longer synced.
   Merges are a log in 200-Merge keys with a position per Viewer, as tens of thousands may come at
   once. Not Merged: a held Scene when no ThePornDB token is saved (it is fetched again to be
   Matched); an Ignored file of a ThePornDB Scene stays its own.
+  As built (the Owner's decision, 2026-12-19): **the daily check.** With both keys StashDB lags on
+  the newest days (measured: one day's ThePornDB Scenes kept 263 where StashDB held 38), so once a
+  day, after the run, the same task reads the held ThePornDB Scenes released within the last 30
+  days back from the Catalogue (`kinds.items` and each item's hints: no ThePornDB request, no key a
+  Scene) and asks StashDB about them (`stashDbHolds`, the paired Studio's days only, the Studio's
+  pairing as remembered, as an item has no Studio address to pair it again by); each with a strict
+  twin is noted (`theporndb/merge/candidate/<id>`) and Merged as the sync's notes are, with the same
+  safeguards. An item keeps only Performers' names of two words or more, so any other StashDB Scene
+  of the paired Studio that day naming Performers counts as a Match too (it might be one through a
+  name the item lacks): two for one, neither. 30 days because StashDB's lag is on the newest days
+  and each day checked costs StashDB a read of its paired Studios' Scenes every day; an older Scene
+  StashDB adds is still noted when ThePornDB's sync fetches it again. A StashDB Scene StashDB's sync
+  brings in does not start a check sooner: that needs a StashDB Studio's ThePornDB pairings, kept
+  only the other way, and would read StashDB every hour; a Scene shows twice for a day at most.
 - **A key removed** stops that source's sync; its items stay and the Status page names the source
   as not synced. Nothing is deleted. As built (#11), for ThePornDB: the Status page's Catalogue panel (drawn
   whenever ThePornDB Scenes are held) has a ThePornDB row: when it last synced, or "Not synced"
