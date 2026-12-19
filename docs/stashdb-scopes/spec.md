@@ -418,12 +418,20 @@ And what is looked up is kept for good, so a Catalogue that starts small grows w
   or, from a year on, dated from 1 January of the year; a ThePornDB Scene kept when its Studio or the
   Studio's parent is on the always list (read from the settings, `alwaysImportedStudios`); else its
   last day kept is the later of its date plus `keptByDateDays` (the longer of the Rolling window and
-  the Recent days) and its lookup record plus the Rolling window; past it and not Touched, removed;
-  on it or the day before and not Touched, due. `scope/due` is written at the pass's end, soonest
-  first, at most 500 (deleted when none). Wanted once a UTC day while a Scope is chosen that is not
+  the Recent days) and its lookup record plus the Rolling window. Untouched and on, before or past
+  that day, it is due; past it, it is removed only when the due list written on an earlier day
+  (`scope/state.dueDay`) named it, so a Viewer's sweep had a day to read it. One past the list's
+  500, or never listed (a first pass, a dropped Favourite, a narrowing), is listed and waits a day:
+  removal is at most 500 Scenes a day (a narrowing of many, #68, will need more of the sweep or of
+  the list). `scope/due` is written at the pass's end, the most overdue first, at most 500 (deleted
+  when none). Wanted once a UTC day while a Scope is chosen that is not
   whole or ThePornDB holds Scenes (`theporndb/held`); unread settings remove nothing. Settings
-  (`catalogue/scope.ts`): `KEEP_UNTOUCHED_SETTING`, `rollingWindowIn`, `keptByDateDays`. Storage that
-  cannot be read stops the step, so nothing is removed for want of a record. Images' records
+  (`catalogue/scope.ts`): `KEEP_UNTOUCHED_SETTING`, `rollingWindowIn`, `keptByDateDays`. A read
+  that fails stops the step before anything is deleted: the pass's reads are watched
+  (`watchedReads`), since most readers (`readJSON`, `allFavourites`, `mergedInto`) answer a key they
+  cannot read as empty, which would make a Touched or Merged Scene look ordinary. `ReleaseStore.forget`
+  cannot guard against a concurrent write of the same key (no conditional write in Ether's KV);
+  either outcome, a lost record or a removed Scene's kept, is harmless (its comment says why). Images' records
   (`images/<2 hex>`) are not forgotten: they are keyed by image id, shared with Studios and
   Performers, and drop their oldest themselves. A Merged ThePornDB Scene's StashDB twin is an
   ordinary StashDB Scene (the Merge moved any history to it, which makes it Touched).
@@ -431,15 +439,20 @@ And what is looked up is kept for good, so a Catalogue that starts small grows w
     parent's id (StashDB's parent; ThePornDB's parent, else its network), written from now on with
     every Scene (not a kind field: no manifest change, no rewrite). `HeldScene.parent` reads it, so a
     Favourite parent Studio's sub-Studios' Scenes are Touched, and `ofWalkedHistory`'s parent test now
-    fires. An item written before has none until its source next writes it; on an upgraded v1
-    install those are in the Scope (from a year on), and a Favourite's history walk writes its
-    Scenes again.
+    fires. An item written before names its parent only by name (`network`): until it is written
+    again, such a Scene is Touched while any Studio is a Favourite or a Studio's walk is wanted
+    (`HeldScene.parentUnknown`); a Scene whose Studio has no parent (no `network`) is judged as any.
   - **Touched, widened (found building this):** a ThePornDB Scene names its Performers by ThePornDB
     id, while a Favourite of a paired ThePornDB Performer is kept as the StashDB one
     (`allFavourites`): each Scene's ThePornDB Performers are read through their pairing too
     (`asPairedPerformers`). And a ThePornDB history walk wanted for any reason (a Favourite's, a
     Favourite StashDB Studio's twin, the always list: `thePornDBHistoryWalks`) keeps its Scenes, as
-    #65's StashDB walks do; without it a Favourite StashDB Studio's ThePornDB extras would go.
+    #65's StashDB walks do; without it a Favourite StashDB Studio's ThePornDB extras would go. A
+    Favourite StashDB Studio's ThePornDB twins in the pair store (`studioTwins`) count as Favourites
+    too, with no walk wanted (no token, the twin's walk not started). A big compilation's hints hold
+    only its first Performers (`fitHints`): the `performerIds` field names them all, and a Scene
+    whose ids may be cut (the field at its 256 cap, or absent with fewer hinted than credited) is
+    Touched.
   - **A ThePornDB Scene the feed keeps for a Release** (`playback/feed.ts`, ThePornDB's part of the
     Catalogue) is noted looked up as it is kept, so its Rolling window starts then: an older one is
     not removed by the next pass before a Viewer can see it.
