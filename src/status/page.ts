@@ -5,7 +5,7 @@
 // has started, and Background work once it has run. Once all six are done the checklist is one line for good (`workingLine`; a key
 // later removed or rejected is a reason, not a step again) and the page is Needs attention
 // (only when something needs them; `attention.ts`, the health route's reasons), Catalogue (Scenes
-// in it, the last and next sync, Sync now, the days of new ThePornDB Scenes), Playing
+// in it, the last and next sync, Sync now, ThePornDB's Recent days), Playing
 // (Scenes Available, new Scenes waiting, Prepared ahead today, the daily limit) and Background work (each task's last run and its Run
 // now, `work/status.ts`). Every other number is on the Diagnostics page
 // (`diagnostics.ts`). A ViewSpec document built from what was read (`statusSpec`), so a panel with
@@ -27,6 +27,7 @@
 // buttons ask for the catalogue's build or sync, which Background work runs (`catalogue/sync-now.ts`);
 // Ether's library sync does not.
 
+import { stashDbScopeUnchosen } from "../catalogue/scope.ts";
 import type { Host } from "../host.ts";
 import { readState, SYNC_DUE_MS, type CatalogueState } from "../catalogue/job.ts";
 import { readApiKey } from "../stashdb/key.ts";
@@ -87,7 +88,7 @@ export interface StatusShape {
   buildStarted: boolean;
   /** A build has finished: the Catalogue panel carries Sync now (else, once set-up is finished, Build the Catalogue while `canBuild`). */
   buildFinished: boolean;
-  /** Days of new ThePornDB Scenes are on: the Catalogue panel shows how far they are. */
+  /** ThePornDB's Recent days are on: the Catalogue panel shows how far they are. */
   newScenes?: boolean;
   /** Background work has run: its panel is drawn before set-up is finished too. */
   workStarted: boolean;
@@ -210,6 +211,7 @@ export async function statusPage(host: Host, now = Date.now()): Promise<StatusPa
   // With ThePornDB alone, its sync's figures stand for StashDB's: there are no Scene counts.
   const alone: ThePornDBOnlyCounts = !counts && thePornDBKeySaved ? await thePornDBOnlyCounts(host).catch(() => ({})) : {};
   const catalogueState = state ?? { version: 1, scenesSince: null, editsSince: null, run: null, lastError: null, lastFinished: null };
+  const scopeUnchosen = keySaved ? await stashDbScopeUnchosen(host).catch(() => false) : false;
 
   const setupFacts = { keySaved, thePornDBKeySaved, record, building: buildingNow(catalogueState), newScenes };
   const progress = setupProgress(setupFacts);
@@ -217,7 +219,7 @@ export async function statusPage(host: Host, now = Date.now()): Promise<StatusPa
     row(s.key, `${s.number}. ${s.title}`, s.done ? "Done" : s === progress.next ? s.instruction : s.waiting, s.done ? "positive" : s === progress.next ? "default" : "muted"),
   );
 
-  const attention = besideChecklist(attentionReasons(attentionFacts({ keySaved, thePornDBKeySaved, record, state: catalogueState, thePornDBFailure, usage, scan, work, now })), progress.finished).map((r) => row(r.key, r.label, r.text, r.tone));
+  const attention = besideChecklist(attentionReasons(attentionFacts({ keySaved, thePornDBKeySaved, record, state: catalogueState, thePornDBFailure, usage, scan, work, now, scopeUnchosen })), progress.finished).map((r) => row(r.key, r.label, r.text, r.tone));
 
   // Ether's own count as the last finished sync left it (`countInEther`, `catalogue/job.ts`);
   // during the first build, before any sync has finished, the Scene counts' size.
@@ -231,7 +233,7 @@ export async function statusPage(host: Host, now = Date.now()): Promise<StatusPa
     // ThePornDB's sync, once the Catalogue holds its Scenes: synced, or why not (`theporndb/sync.ts`).
     ...(thePornDB ? [thePornDB] : []),
     ...thePornDBRows,
-    ...(newScenes ? [row("new-scenes", "Days of new ThePornDB Scenes", newScenes)] : []),
+    ...(newScenes ? [row("new-scenes", "Days of recent Scenes", newScenes)] : []),
   ];
 
   // The Scene being prepared ahead now is on Ether's Background jobs card.

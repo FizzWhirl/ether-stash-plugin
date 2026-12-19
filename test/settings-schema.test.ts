@@ -46,13 +46,16 @@ describe("the settings an Owner sees", () => {
 
   it("hold each tab's fields in order", () => {
     assert.deepEqual(labels("What to import"), [
+      // StashDB's Scope first, with no default (docs/stashdb-scopes), its year, and the Recent days both sources use.
+      "StashDB's Scope",
+      "Released from (year)",
+      "Days of recent Scenes",
       "Women",
       "Men",
       "Trans women",
       "Trans men",
       "Intersex people",
       "Non-binary people",
-      "Released from (year)",
       "List Scenes before their release date",
       "Leave out these Tags",
       "Leave out these Studios",
@@ -64,7 +67,6 @@ describe("the settings an Owner sees", () => {
       "ThePornDB's JAV titles",
       "ThePornDB's movies",
       "ThePornDB Studios to always import",
-      "Days of new ThePornDB Scenes",
       // Shown only on StashDB's and ThePornDB's cards on Ether's Integrations page: Ether prunes them from the drawer.
       "StashDB API key",
       "ThePornDB API token",
@@ -123,15 +125,15 @@ describe("the settings an Owner sees", () => {
     for (const key of ["tpbHints", "porntubeHints", "asaHints"]) assert.deepEqual([field(key).kind, field(key).default], ["bool", true]);
   });
 
-  it("say that What to import can be left as it is for StashDB, then what changing it later does to each source", () => {
+  it("say that StashDB's Scope comes first, then what changing it later does to each source", () => {
     const text = group("What to import").description!;
-    assert.match(text, /With StashDB, leave everything as it is to import all of it; changing these after the first build checks every StashDB Scene again\./);
+    assert.match(text, /With StashDB, choose its Scope first: nothing is built until you do\. Changing these after the first build checks every StashDB Scene again\./);
     assert.match(text, /A ThePornDB Scene is checked when it is kept, so one kept before a change stays\./);
   });
 
   // #19: Ether cannot hide a field by whether a secret is saved, so each says it.
   it("say on each ThePornDB setting that it needs ThePornDB's token, and name no source on the settings both use", () => {
-    for (const key of ["creatorSites", "jav", "movies", "alwaysImportStudios", "newReleaseDays"]) assert.match(field(key).description!, /Only with a ThePornDB API token\.$/, key);
+    for (const key of ["creatorSites", "jav", "movies", "alwaysImportStudios"]) assert.match(field(key).description!, /Only with a ThePornDB API token\.$/, key);
     for (const key of ["showUpcoming", "excludeTags", "excludeStudios", "minMinutes"]) assert.doesNotMatch(field(key).description!, /StashDB/, key);
     for (const key of ["prewarmPerDay", "packFavourites", "tpbHints"]) assert.match(field(key).description!, /StashDB/, `${key} works on StashDB's Scenes or Favourites alone`);
   });

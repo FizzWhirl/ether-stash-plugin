@@ -17,6 +17,7 @@ import type { StashDB, StashScene } from "../stashdb/client.ts";
 import { ageAt, sceneDuration } from "./item.ts";
 import { readApiKey, stashdbFor } from "../stashdb/key.ts";
 import { readThePornDBKey, thePornDBFor } from "../theporndb/key.ts";
+import { scopeIn } from "./scope.ts";
 
 /** StashDB's Performer genders, as the settings list them. */
 export const GENDER_VALUES = ["FEMALE", "MALE", "TRANSGENDER_FEMALE", "TRANSGENDER_MALE", "INTERSEX", "NON_BINARY"] as const;
@@ -42,6 +43,12 @@ export interface CatalogueFilters {
    */
   minAge?: number;
   maxAge?: number;
+  /**
+   * StashDB's Scope is Recent days only, this many days (`scope.ts`; 0: none). Its date rolls
+   * forward each day, so only the days join the `filterKey`; the date is asked of StashDB
+   * (`SceneScope.from`) and never removes a Scene through a walk: the removal task does (ADR-0009).
+   */
+  recentDays?: number;
 }
 
 export const NO_FILTERS: CatalogueFilters = { keep: [], drop: [], list: [] };
@@ -100,7 +107,10 @@ export async function readFilters(host: Host): Promise<CatalogueFilters> {
     const maxAge = whole(s[SCOPE_SETTINGS.maxAge]);
     if (minAge) out.minAge = minAge;
     if (maxAge) out.maxAge = maxAge;
-    const fromYear = whole(s[SCOPE_SETTINGS.fromYear]);
+    // The year applies only on the Scope "From a year on" (an unset Scope with a year reads as it, as v1 did).
+    const scope = scopeIn(s);
+    const fromYear = scope?.kind === "fromYear" ? scope.year : 0;
+    if (scope?.kind === "recent") out.recentDays = scope.days;
     const minMinutes = whole(s[SCOPE_SETTINGS.minMinutes]);
     const noTags = names(s[SCOPE_SETTINGS.noTags]);
     const noStudios = names(s[SCOPE_SETTINGS.noStudios]);
@@ -114,14 +124,15 @@ export async function readFilters(host: Host): Promise<CatalogueFilters> {
   }
 }
 
-/** Whether any of the year, Tag, Studio or length filters is set. */
-export const hasScope = (f: CatalogueFilters) => !!(f.fromYear || f.minMinutes || f.minAge || f.maxAge || f.noTags?.length || f.noStudios?.length);
+/** Whether any of the year, Recent days, Tag, Studio or length filters is set. */
+export const hasScope = (f: CatalogueFilters) => !!(f.fromYear || f.recentDays !== undefined || f.minMinutes || f.minAge || f.maxAge || f.noTags?.length || f.noStudios?.length);
 
 /** What decides which Scenes are in the catalogue; a change means walking every Scene again. */
 export function filterKey(f: CatalogueFilters): string {
   const genders = f.keep.length === 0 && f.drop.length === 0 ? "" : `keep=${f.keep.join(",")};drop=${f.drop.join(",")}`;
   if (!hasScope(f)) return genders;
-  const scope = JSON.stringify({ y: f.fromYear ?? 0, m: f.minMinutes ?? 0, a: f.minAge ?? 0, b: f.maxAge ?? 0, t: f.noTags ?? [], s: f.noStudios ?? [] });
+  // The Recent days only when set, so every v1 key reads as it was written.
+  const scope = JSON.stringify({ y: f.fromYear ?? 0, m: f.minMinutes ?? 0, a: f.minAge ?? 0, b: f.maxAge ?? 0, t: f.noTags ?? [], s: f.noStudios ?? [], ...(f.recentDays !== undefined ? { r: f.recentDays } : {}) });
   return `${genders || "keep=;drop="};scope=${scope}`;
 }
 
@@ -141,8 +152,9 @@ export function filtersOfKey(key: string | undefined): CatalogueFilters {
   const out: CatalogueFilters = { keep: list(m[1]!), drop: list(m[2]!), list: [] };
   if (m[3]) {
     try {
-      const s = JSON.parse(m[3]) as { y?: number; m?: number; a?: number; b?: number; t?: string[]; s?: string[] };
+      const s = JSON.parse(m[3]) as { y?: number; m?: number; a?: number; b?: number; t?: string[]; s?: string[]; r?: number };
       if (s.y) out.fromYear = s.y;
+      if (typeof s.r === "number") out.recentDays = s.r;
       if (s.m) out.minMinutes = s.m;
       if (s.a) out.minAge = s.a;
       if (s.b) out.maxAge = s.b;

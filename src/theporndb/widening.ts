@@ -6,8 +6,9 @@
 //   name). Each Studio on the list has its whole history walked (`history.ts`, wanted for
 //   `"always"`); one taken off is no longer wanted for it, and its kept Scenes stay. The list is read
 //   with the task's want, so a change is taken up at the next read of Background work's wants.
-// - **Days of new ThePornDB Scenes** (`newReleaseDays`, 0 = off): every Scene ThePornDB dates on each of
-//   the last N days is kept, creator sites' and what What to import leaves out aside
+// - **Days of recent Scenes** (`recentDays`, `catalogue/scope.ts`, one number for both Catalogue
+//   sources; 0 = off): ThePornDB's Recent days, whatever StashDB's Scope. Every Scene ThePornDB dates
+//   on each of the last N days is kept, creator sites' and what What to import leaves out aside
 //   (`keepThePornDBScenes`). A day is walked once it is over (UTC), the newest first, 25 a page, a
 //   request a step: the window runs up to yesterday and rolls forward a day each day. A day that
 //   leaves the window keeps what it kept; a day's JAV titles and movies are read after its Scenes
@@ -19,14 +20,15 @@
 //   is level 3, after every day of the window, newest first, about 155 requests each. A day first
 //   walked at 30 days old or more (the days raised) has no re-walk; one more than `LATE_DAYS` late
 //   is dropped.
-// - **Left empty, it is 7** (`DEFAULT_NEW_RELEASE_DAYS`), with StashDB's key too (the Owner's
-//   decisions, 2026-12-19, #45 and after): a fresh install has the last week to browse at once, and
-//   with both keys StashDB's lag on its newest days is filled from ThePornDB. The schema declares no
+// - **Left empty, it is 30** (`DEFAULT_RECENT_DAYS`), with StashDB's key too (the Owner's
+//   decisions, 2026-12-19, #45, and docs/stashdb-scopes Q3): a fresh install has the last month to
+//   browse, the newest first so the newest show at once (about 4,650 requests, 4 hours at the pace,
+//   on a ThePornDB-only install), and with both keys StashDB's lag on its newest days is filled from ThePornDB. The schema declares no
 //   default for it, since Ether stores declared defaults with the settings (`NonSecretSettings`,
 //   `internal/plugins/settings_public.go`, v0.4.1), which would hide an empty field; an Owner's 0
 //   stops it.
 // - **Build the Catalogue** on a ThePornDB-only install (`catalogue/sync-now.ts`) is Run now on
-//   this task, so the week's first Scenes are kept within a minute. Until the window is walked back
+//   this task, so the newest day's first Scenes are kept within a minute. Until the window is walked back
 //   to its oldest day the task is level 1, so Run now carries the press to its end and Background
 //   work puts it ahead of upkeep (`windowLevel`); a day added as it ends is level 3. With StashDB's
 //   key too it is always level 3: StashDB's build is the first build there.
@@ -43,6 +45,7 @@
 import { THEPORNDB_PREFIX } from "../catalogue/scene-id.ts";
 import { catalogueHoldsStashDbScenes } from "../catalogue/state-key.ts";
 import { readApiKey } from "../stashdb/key.ts";
+import { readRecentDays } from "../catalogue/scope.ts";
 import { noteSetup } from "../status/setup.ts";
 import { MAX_OPTIONS, ranked, type Option } from "../catalogue/scope-options.ts";
 import type { Host } from "../host.ts";
@@ -61,18 +64,12 @@ import { sceneFromThePornDB } from "./source.ts";
 
 /** The What to import setting listing ThePornDB Studios whose whole history is imported. */
 export const ALWAYS_IMPORT_SETTING = "alwaysImportStudios";
-/** The What to import setting: how many days of new releases to import (0: none). */
-export const NEW_RELEASE_DAYS_SETTING = "newReleaseDays";
 /** Why an always-imported Studio's whole history is wanted (`wantHistory`). */
 export const ALWAYS_REASON = "always";
 /** The Studios wanted for `"always"` so far, by `tpdb-` id: those taken off the list are unwanted. */
 export const ALWAYS_KEY = "theporndb/always";
 /** The window's walk: the days walked and the one under way. */
 export const WINDOW_KEY = "theporndb/window";
-/** At most this many days: a day is about 155 requests (ADR-0008: 3,860 Scenes on 2026-12-01). */
-export const MOST_DAYS = 365;
-/** The days of new ThePornDB Scenes while the Owner has left the setting empty. */
-export const DEFAULT_NEW_RELEASE_DAYS = 7;
 
 const DAY_MS = 86_400_000;
 
@@ -99,13 +96,6 @@ function pickedIds(v: unknown): string[] {
   return ids;
 }
 
-/** The days of new ThePornDB Scenes: the Owner's number, 0 when off; left empty, 7. */
-export async function readNewReleaseDays(host: Host): Promise<number> {
-  const set = (await readSettings(host))?.[NEW_RELEASE_DAYS_SETTING];
-  if (set === undefined || set === null || set === "") return DEFAULT_NEW_RELEASE_DAYS;
-  const days = Number(set);
-  return Number.isFinite(days) && days >= 1 ? Math.min(Math.floor(days), MOST_DAYS) : 0;
-}
 
 /** No StashDB key saved and none of StashDB's Scenes held: ThePornDB is the install's one source. */
 export async function thePornDBAlone(host: Host): Promise<boolean> {
@@ -206,7 +196,7 @@ function againKept(again: Window["again"], now: number): Record<string, Again> {
 
 /** The window's days not yet walked, and the days due a re-walk, each newest first; none while it is off. */
 async function daysToWalk(host: Host, now: number): Promise<{ due: string[]; dueAgain: string[]; days: string[]; state: Window }> {
-  const days = windowDays(await readNewReleaseDays(host), now);
+  const days = windowDays(await readRecentDays(host), now);
   const state = await readWindow(host);
   const due = days.filter((d) => !state.walked.includes(d));
   const again = againKept(state.again, now);

@@ -55,6 +55,7 @@ function withKey(options: ConstructorParameters<typeof MemoryHost>[0] = {}, acce
   const h = fresh(options);
   h.secrets.set("stashdbApiKey", "key");
   (h as unknown as { http: unknown }).http = stashdb(accepts);
+  (h as unknown as { settings: unknown }).settings = { get: () => ({ stashdbScope: "whole" }) };
   return h;
 }
 
@@ -102,7 +103,7 @@ describe("the set-up checklist", () => {
       const body = await page(h);
       assert.deepEqual(done(body), [true, false, false, false, false, false]);
       assert.equal(step(body, 1).tone, "positive");
-      assert.match(step(body, 2).value, /^Optional\. .* Changing it later checks every Scene again, so choose now, then press Build the Catalogue\.$/);
+      assert.match(step(body, 2).value, /^Choose StashDB's Scope first .* Changing it later checks every Scene again, so choose now, then press Build the Catalogue\.$/);
       assert.equal(step(body, 3).value, "Not done yet");
       assert.deepEqual(buttons(body), ["Build the Catalogue -> catalogue"]);
       assert.deepEqual(panelTitles(body.spec), ["$t:statusSetupPanel"]);

@@ -42,7 +42,7 @@ function world(settings: Record<string, unknown> = {}) {
   tpdb.scenes = [...harbours, ...meadows, ...creators];
   tpdb.sites = [network, harbour, meadow, clips, creatorA, creatorB];
   const w = thePornDBInstall(tpdb);
-  let saved: Record<string, unknown> = { hintProviders: false, newReleaseDays: 0, ...settings };
+  let saved: Record<string, unknown> = { hintProviders: false, recentDays: 0, ...settings };
   (w.h as unknown as { settings: unknown }).settings = { get: () => saved };
   const set = (more: Record<string, unknown>) => void (saved = { ...saved, ...more });
   return { w, set, harbours, meadows, creators };
@@ -97,7 +97,7 @@ describe("Studios to always import", () => {
 
 describe("A window of new releases", () => {
   it("imports the last N days but creator sites', and nothing older", withClock(T0, async () => {
-    const { w, harbours, meadows, creators } = world({ newReleaseDays: 3 });
+    const { w, harbours, meadows, creators } = world({ recentDays: 3 });
     await runBackgroundWork(w);
     const kept = keptIds(w);
     // Up to yesterday: the window's days are walked once they are over.
@@ -110,7 +110,7 @@ describe("A window of new releases", () => {
   }));
 
   it("rolls forward a day and drops nothing already kept", withClock(T0, async () => {
-    const { w, meadows } = world({ newReleaseDays: 2 });
+    const { w, meadows } = world({ recentDays: 2 });
     await runBackgroundWork(w);
     const before = keptIds(w);
     const asked = w.tpdb.received.length;

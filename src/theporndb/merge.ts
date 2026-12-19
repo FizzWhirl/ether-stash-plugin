@@ -55,7 +55,7 @@
 // asks StashDB about them (`stashDbHolds`, the paired Studio's days only). A Studio is taken as
 // paired only while its pairing is under a week old, as `stashDbStudiosOf` takes one; an older one
 // is not renewed (a Scene read back has no Studio address to pair it by), so that Studio's Scenes
-// wait until a keep pairs it again (the days of new ThePornDB Scenes walk every Studio releasing).
+// wait until a keep pairs it again (ThePornDB's Recent days walk every Studio releasing).
 // Each held Scene it reads is proposed for every StashDB Scene `strictTwin` could give it
 // (`proposedFor`: more proposers only stop Merges), each with a strict twin is noted, and at the
 // check's end its notes and the sync's from before it are Merged as above, every note proposed

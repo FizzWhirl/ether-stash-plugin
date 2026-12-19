@@ -1,4 +1,4 @@
-// Days of new ThePornDB Scenes walked again (the Owner's decision, 2026-12-19): ThePornDB fills a day
+// ThePornDB's Recent days walked again (the Owner's decision, 2026-12-19): ThePornDB fills a day
 // in over weeks (2026-12-18 listed 539 Scenes a day after it ended; 2026-11-18 listed 3,610 a month
 // on), so each day the window imports is walked again when it is 7 days old and again at 30 days,
 // keeping what was added since. A Scene already held is not written again; the same filters apply,
@@ -46,7 +46,7 @@ function world(settings: Record<string, unknown> = {}) {
   tpdb.scenes = Array.from({ length: 40 }, (_, i) => scene(meadow, dayOf(T0 - (i + 1) * DAY)));
   tpdb.sites = [meadow, clips, creatorA, creatorB];
   const w = thePornDBInstall(tpdb);
-  const saved: Record<string, unknown> = { hintProviders: false, newReleaseDays: 7, ...settings };
+  const saved: Record<string, unknown> = { hintProviders: false, recentDays: 7, ...settings };
   (w.h as unknown as { settings: unknown }).settings = { get: () => saved };
   const written: string[] = [];
   const upsert = w.h.kinds!.upsert.bind(w.h.kinds);
@@ -75,7 +75,7 @@ async function daily(w: Install, from: number, to: number): Promise<void> {
   }
 }
 
-describe("Days of new ThePornDB Scenes walked again", () => {
+describe("ThePornDB's Recent days walked again", () => {
   it("walks each day again at 7 and at 30 days old, keeping what ThePornDB added since, and no more", withClock(T0, async () => {
     const { w } = world();
     await runBackgroundWork(w);
@@ -129,7 +129,7 @@ describe("Days of new ThePornDB Scenes walked again", () => {
   }));
 
   it("walks the window's new day first, then the days due again, newest first", withClock(T0, async () => {
-    const { w } = world({ newReleaseDays: 14 });
+    const { w } = world({ recentDays: 14 });
     await runBackgroundWork(w);
     // Seven days on, the days first walked at 1 to 6 days old are due again, after the 7 days that
     // ended meanwhile; the day first walked at 7 days old waits for 30.
@@ -158,7 +158,7 @@ describe("Days of new ThePornDB Scenes walked again", () => {
   it("gives a day already older than 30 days when the days were raised only its first walk", withClock(T0, async () => {
     const { w, saved } = world();
     await runBackgroundWork(w);
-    saved.newReleaseDays = 40;
+    saved.recentDays = 40;
     await runBackgroundWork(w);
     const old = dayOf(T0 - 35 * DAY);
     const late = scene(meadow, old);
@@ -180,7 +180,7 @@ describe("Days of new ThePornDB Scenes walked again", () => {
   }));
 });
 
-describe("Days of new ThePornDB Scenes walked again with StashDB's key too", () => {
+describe("ThePornDB's Recent days walked again with StashDB's key too", () => {
   it("keeps what ThePornDB added since that StashDB lacks", withClock(T0, async () => {
     const { w } = world();
     const stashdb = stashdbFetch(new FakeStashDB());

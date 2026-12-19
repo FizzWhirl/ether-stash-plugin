@@ -277,6 +277,7 @@ describe("the Status page", () => {
     it("says nothing is built yet and offers the build, with a StashDB key", async () => {
       const h = new MemoryHost();
       h.secrets.set("stashdbApiKey", "k");
+      (h as { settings: unknown }).settings = { get: () => ({ stashdbScope: "whole" }) };
       put(h, "setup/progress", { v: 1, key: "accepted", ...finishedWithoutBuild });
       const body = await statusPage(h, NOW);
       assert.equal(body.data.summary, "Nothing is built yet. Press Build the Catalogue on the Status page: a full build takes hours and carries on while the page is closed.");

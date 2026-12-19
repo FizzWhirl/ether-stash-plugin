@@ -7,6 +7,17 @@ Ether it needs when that changes.
 
 ## [Unreleased]
 
+- **Choose StashDB's Scope at set-up:** What to import now starts with **StashDB's Scope**: the whole
+  of StashDB (about 1.1 million Scenes, hours to build and tens of gigabytes of disk; PostgreSQL is
+  recommended for it), from a year on (Released from (year)), or Recent days only (the Scenes StashDB
+  dates within Days of recent Scenes, built in minutes, newest first, each new day's added by the
+  hourly sync). None is chosen for you: with a StashDB key and no Scope, nothing is built, and Build
+  the Catalogue and Needs attention say to choose one. An install that has built keeps its Scope
+  (from a year on when Released from (year) is set, else the whole), with nothing to set and nothing
+  walked again. **Days of recent Scenes** (empty: 30, 0 for none) replaces Days of new ThePornDB
+  Scenes and sets ThePornDB's days too, so a ThePornDB-only install's first build now imports the
+  last 30 days, the newest first (about 4 hours at ThePornDB's pace). The year applies only on
+  From a year on.
 - **A StashDB Studio's or Performer's page adds ThePornDB's missing Scenes:** with both keys,
   opening a StashDB Studio or Performer in StashFlow fetches the same Studio's or Performer's newest
   Scenes from ThePornDB within the request, where ThePornDB clearly has more of them than StashDB (at
@@ -33,7 +44,7 @@ Ether it needs when that changes.
   minutes is not asked again; while ThePornDB is busy or refusing, a page comes back empty instead
   of an error. In ThePornDB's order, with 0 Scenes each (ThePornDB gives no count). StashFlow's home
   counts answer too (the lists' sizes ThePornDB last gave, else 0). With both keys, nothing changes.
-- **Days of new ThePornDB Scenes are walked again:** ThePornDB fills a day in over weeks, so each
+- **ThePornDB's Recent days are walked again:** ThePornDB fills a day in over weeks, so each
   day imported is walked again when it is 7 days old and when it is 30, keeping what was added since
   (about 150 ThePornDB requests each, two a day, after the new days). The Status page's row adds how
   many days were walked again.
@@ -41,10 +52,10 @@ Ether it needs when that changes.
   "ThePornDB Scenes into StashDB" looks again at the ThePornDB Scenes released in the last 30 days
   and Merges each that StashDB has since added, by the same strict rule (StashDB requests only).
   Before, only a Scene ThePornDB changed was looked at again, so many showed twice.
-- **A ThePornDB-only install has Scenes at once:** Days of new ThePornDB Scenes, left empty, is now 7
-  (with a StashDB key too, keeping only what StashDB lacks), and on a ThePornDB-only install Build the Catalogue imports that week straight
-  away, the newest day first, so the first Scenes are browsable within a minute and the week is in
-  within about an hour, ahead of other Background work; each new day is added as it ends. Set it to 0 to stop. The Status page shows how far it is (days done, Scenes
+- **A ThePornDB-only install has Scenes at once:** Days of recent Scenes, left empty, is 30
+  (with a StashDB key too, keeping only what StashDB lacks), and on a ThePornDB-only install Build the Catalogue imports those days straight
+  away, the newest day first, so the first Scenes are browsable within a minute and the days are in
+  within about 4 hours, ahead of other Background work; each new day is added as it ends. Set it to 0 to stop. The Status page shows how far it is (days done, Scenes
   kept), and set-up's Choose what to import and Build the Catalogue follow it, where they waited for
   the first Studio. With both keys it runs among the long queues, after StashDB's build, and fills
   the newest days StashDB's users have not added yet; a StashDB key added later no longer stops it.
@@ -105,9 +116,9 @@ Ether it needs when that changes.
   Releases found. Creator sites are left out unless you switch on **ThePornDB's creator sites**
   under What to import.
 - **Widening a ThePornDB-only install:** two settings under What to import. **ThePornDB Studios to always import** (search ThePornDB's Studios by name) brings each
-  one's whole history in; **Days of new ThePornDB Scenes** imports every Scene ThePornDB dates
+  one's whole history in; **Days of recent Scenes** imports every Scene ThePornDB dates
   on each of the last that many days (up to yesterday), creator sites aside unless kept, rolling
-  forward each day (Background work's "New Scenes from ThePornDB"; 7 unless set, see above). Taking a Studio off the list,
+  forward each day (Background work's "New Scenes from ThePornDB"; 30 unless set, see above). Taking a Studio off the list,
   or lowering the days, keeps what came.
 - **Set up with either Catalogue source:** the setup drawer's and Status page's first step is now
   **Connect a Catalogue source**: a StashDB API key, a ThePornDB API token, or both, each checked
@@ -136,7 +147,7 @@ Ether it needs when that changes.
   age** and **Oldest age** work on ThePornDB Scenes, and a ThePornDB Scene's page in StashFlow
   shows each Performer's age (a Performer the add-on pairs with StashDB's keeps StashDB's birth
   date). New Scenes of Favourite ThePornDB Studios and Performers, from
-  ThePornDB's hourly sync, the days of new ThePornDB Scenes or the recent-release feed, are
+  ThePornDB's hourly sync, ThePornDB's Recent days or the recent-release feed, are
   Prepared ahead; a Favourite's whole history is not. **Favourites' Packs** search ThePornDB
   Favourites' Packs by name too, under the same limits.
 - **Both keys: ThePornDB Tags shown as StashDB's.** A ThePornDB Scene's Tag StashDB holds by name or
@@ -155,7 +166,7 @@ Ether it needs when that changes.
 - **StashDB's key removed from an install with both:** ThePornDB then adds only what Viewers look
   up, and of that only the Scenes of Studios StashDB was found, while the key was there, not to
   hold; Favourites' histories, Studios to always
-  import and Days of new ThePornDB Scenes wait. Needs attention says "StashDB's key was removed:
+  import and Days of recent Scenes wait. Needs attention says "StashDB's key was removed:
   ThePornDB adds only what Viewers look up until it is back". Local files found on ThePornDB
   follow the same rule. Saving the key again resumes them, and what ThePornDB kept meanwhile is
   Merged into StashDB's Scenes where it surely is one.

@@ -40,6 +40,7 @@ import { thePornDBOnlyCounts, type ThePornDBOnlyCounts } from "../theporndb/cata
 import { noteKeyAnswer, nothingYet, readSetup, setupProgress, setupVerdict, sourceConnected } from "./setup.ts";
 import { readThePornDBSync, thePornDBSyncFailure } from "../theporndb/sync.ts";
 import { thePornDBTestNote } from "../theporndb/key.ts";
+import { stashDbScopeUnchosen } from "../catalogue/scope.ts";
 
 /**
  * The Integrations card's Test connection (`TEST_ROUTE`, POSTed with no body): StashDB asked with
@@ -91,7 +92,7 @@ export async function testVerdict(host: Host, now = Date.now()): Promise<TestAns
   // ThePornDB's token is asked before the record is read: its answer is noted there (`thePornDBFor`).
   const tpdb = await thePornDBTestNote(host);
 
-  const [state, record, usage, scan, counts, work, thePornDBSync, thePornDBFailure] = await Promise.all([
+  const [state, record, usage, scan, counts, work, thePornDBSync, thePornDBFailure, scopeUnchosen] = await Promise.all([
     key || tpdb ? readState(host) : null,
     readSetup(host.kv),
     kvUsage(host.kv),
@@ -100,11 +101,12 @@ export async function testVerdict(host: Host, now = Date.now()): Promise<TestAns
     readWorkFacts(host),
     readThePornDBSync(host).catch(() => null),
     thePornDBSyncFailure(host).catch(() => null),
+    key ? stashDbScopeUnchosen(host).catch(() => false) : false,
   ]);
   const saved = { keySaved: key !== null, thePornDBKeySaved: tpdb !== null };
   const setupFacts = { ...saved, record, building: state ? buildingNow(state) : null };
   const progress = setupProgress(setupFacts);
-  const facts = attentionFacts({ ...saved, record, state, thePornDBFailure, usage, scan, work, now });
+  const facts = attentionFacts({ ...saved, record, state, thePornDBFailure, usage, scan, work, now, scopeUnchosen });
   const reasons = besideChecklist(attentionReasons(facts), progress.finished);
   const problem = reasons[0];
   // ThePornDB's sentence, unless step 1 or a reason says its rejection already.
