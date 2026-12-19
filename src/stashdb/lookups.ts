@@ -20,7 +20,7 @@
 
 import type { CatalogueFilters } from "../catalogue/filters.ts";
 import { readFilters } from "../catalogue/filters.ts";
-import { keepStashDbScenes } from "../catalogue/keep-stashdb.ts";
+import { keepStashDbScenes, withoutScopeDate } from "../catalogue/keep-stashdb.ts";
 import { scopeIn } from "../catalogue/scope.ts";
 import { sourceOfId } from "../catalogue/scene-id.ts";
 import type { Host } from "../host.ts";
@@ -50,12 +50,8 @@ async function lookingUp(host: Host): Promise<string | null> {
   }
 }
 
-/** What to import's filters as a lookup keeps by them: the Scope's year left out. */
-async function lookupFilters(host: Host): Promise<CatalogueFilters> {
-  const filters = { ...(await readFilters(host)) };
-  delete filters.fromYear;
-  return filters;
-}
+/** What to import's filters as a lookup keeps by them: the Scope's date left out. */
+const lookupFilters = async (host: Host): Promise<CatalogueFilters> => withoutScopeDate(await readFilters(host));
 
 /** One page of an ask's list from StashDB. */
 function pageOf(db: StashDB, ask: Ask, page: number): Promise<ScenePage> {

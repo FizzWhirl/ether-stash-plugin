@@ -19,29 +19,20 @@
 //   oldest created first (an order an edit does not change), pages of 100, no pace: StashDB has no
 //   measured limit. One walk at a time, the one wanted longest first, as a task of Background work
 //   (level 3, a long queue). One key per walk (`stashdb/history/<studio|performer>/<uuid>`).
-// - **The keep** is the Catalogue's write of a StashDB Scene (`catalogue/job.ts`, `apply`): What to
-//   import's filters apply (`keepScene`) but not the Scope's date (the year or the Recent days); a
-//   Scene with a Local file is written with its mark whatever the filters; its Available state goes
-//   with it; a Scene dated after today waits unless the Owner lists those.
+// - **The keep** is the Catalogue's write of a StashDB Scene (`catalogue/keep-stashdb.ts`): What to
+//   import's filters apply but not the Scope's date (`withoutScopeDate`).
 // - **On the whole of StashDB** nothing is walked: the Catalogue holds every Scene already. No walk
 //   steps while the Scope is unchosen, the key is missing or StashDB's card is off.
 // - **Touched** (#66, #67): `stashDbHistoryWalks` and `ofWalkedHistory` say whether a Scene is a
 //   Favourite's walked history.
 
-import { isItemRejection, isTimeout } from "../catalogue/job.ts";
-import { keepScene, readFilters, type CatalogueFilters } from "../catalogue/filters.ts";
+import { readFilters } from "../catalogue/filters.ts";
+import { keepStashDbScenes, withoutScopeDate } from "../catalogue/keep-stashdb.ts";
 import { stashdbOn } from "../catalogue/integration.ts";
-import { sceneToItem } from "../catalogue/item.ts";
-import { KIND } from "../catalogue/kind.ts";
-import { noteScenePerformers } from "../catalogue/performer-presence.ts";
 import { isStashDbId } from "../catalogue/scene-id.ts";
 import { scopeIn, stashDbScopeUnchosen } from "../catalogue/scope.ts";
-import { isUpcoming, readShowUpcoming, todayOf } from "../catalogue/upcoming.ts";
-import type { Host, KindItemInput } from "../host.ts";
-import { withLocalFile } from "../local/file-marks.ts";
-import { LocalFileStore } from "../local/store.ts";
+import type { Host } from "../host.ts";
 import { n } from "../numbers.ts";
-import { ReleaseStore } from "../playback/store.ts";
 import { allFavourites } from "../stash/viewer-state.ts";
 import { QUEUE } from "../work/chooser.ts";
 import { QUEUE_PERIOD_MS, stopped, type Task, type TaskStep } from "../work/task.ts";
@@ -187,49 +178,6 @@ async function walksMayStep(host: Host): Promise<boolean> {
 
 const openWalks = async (host: Host) => (await allWalks(host)).filter((w) => w.walk.doneAt === undefined).sort((a, b) => a.walk.since - b.walk.since);
 
-/** What to import without the Scope's date: a Favourite's history is kept whatever its year. */
-const withoutScopeDate = (f: CatalogueFilters): CatalogueFilters => {
-  const out = { ...f };
-  delete out.fromYear;
-  delete out.recentDays;
-  return out;
-};
-
-/** Writes a page of a Favourite's history as the Catalogue writes a StashDB Scene; answers how many were written. */
-async function keepHistoryScenes(host: Host, scenes: StashScene[], nowMs: number): Promise<number> {
-  const kinds = host.kinds;
-  if (!kinds) throw new Error("kinds service missing: the manifest must declare the scene kind");
-  const filters = withoutScopeDate(await readFilters(host));
-  const showUpcoming = await readShowUpcoming(host);
-  const today = todayOf(nowMs);
-  const files = new LocalFileStore(host.kv);
-  const ids = scenes.map((s) => s.id);
-  const local = await files.scenesWithFiles(ids);
-  const held = new Set([...local, ...(await files.scenesWithMissing(ids))]);
-  const wanted = scenes.filter((s) => !s.deleted && (held.has(s.id) || (keepScene(s, filters) && (showUpcoming || !isUpcoming(s, today)))));
-  if (wanted.length === 0) return 0;
-  const available = await new ReleaseStore(host).availability(wanted.map((s) => s.id));
-  const items: KindItemInput[] = wanted.map((s) => (local.has(s.id) ? withLocalFile(sceneToItem(s, true, filters)) : sceneToItem(s, available.has(s.id), filters)));
-  let written = items.length;
-  try {
-    await kinds.upsert(KIND, items);
-  } catch (caught) {
-    // One item Ether refuses (or cannot write in time) fails the whole write: one by one, the rest kept.
-    if (!isItemRejection(caught) && !isTimeout(caught)) throw caught;
-    written = 0;
-    for (const item of items) {
-      try {
-        await kinds.upsert(KIND, [item]);
-        written++;
-      } catch (each) {
-        if (!isItemRejection(each) && !isTimeout(each)) throw each;
-      }
-    }
-  }
-  await noteScenePerformers(host, items).catch(() => undefined);
-  return written;
-}
-
 const count = (k: number, one: string) => `${n(k)} ${one}${k === 1 ? "" : "s"}`;
 
 /** One step: the Favourites' upkeep, then the longest-wanted walk's next page, its Scenes kept. */
@@ -257,7 +205,7 @@ export async function stashDbHistoryStep(host: Host, now: number): Promise<TaskS
   }
   // Unwanted while the page was asked for: nothing written, so it stays forgotten.
   if (!(await readWalk(host, head.key))) return { done: walks.length <= 1, progress: `Stopped walking ${whose} history on StashDB.` };
-  const written = await keepHistoryScenes(host, page.scenes, now);
+  const written = (await keepStashDbScenes(host, page.scenes, withoutScopeDate(await readFilters(host)), now)).length;
   const still = await readWalk(host, head.key);
   if (!still) return { done: walks.length <= 1, progress: `Stopped walking ${whose} history on StashDB.` };
   const next: Walk = { ...still, page: head.walk.page + 1, kept: still.kept + written };
