@@ -10,6 +10,7 @@ import { KIND } from "../src/catalogue/kind.ts";
 import type { KindItemInput } from "../src/host.ts";
 import { handle } from "../src/plugin.ts";
 import { heldSceneOf, isTouched, lookedUpOn } from "../src/scope/touched.ts";
+import { noteLookedUp } from "../src/scope/seen.ts";
 import { EtherStores } from "../src/testing/ether-stores.ts";
 import { tpdbScene, tpdbUuid } from "../src/testing/fake-theporndb.ts";
 import { stashGraphQL, thePornDBInstall, withClock } from "../src/testing/theporndb-install.ts";
@@ -232,7 +233,18 @@ describe("Touched in Ether's own apps", () => {
 
 describe("Looked up", () => {
   it(
-    "a Scene a search kept from ThePornDB has a lookup record of today, and its stream and screenshot routes note an opening",
+    "1,200 StashDB Scenes looked up the same day all keep their records, though StashDB's time-ordered ids share their first digits",
+    withClock(T0, async () => {
+      const w = await install();
+      // StashDB's ids are UUIDv7: every recent one begins `0193`.
+      const id = (i: number) => `0193${i.toString(16).padStart(4, "0")}-aaaa-7aaa-8aaa-aaaaaaaaaaaa`;
+      for (let p = 0; p < 12; p++) await noteLookedUp(w.h, Array.from({ length: 100 }, (_, k) => id(p * 100 + k)));
+      assert.deepEqual([await lookedUpOn(w.h, id(0)), await lookedUpOn(w.h, id(1199))], [today(), today()]);
+    }),
+  );
+
+  it(
+    "a Scene a search kept from ThePornDB has a lookup record of today, and its stream notes an opening; a list card's screenshot does not",
     withClock(T0, async () => {
       const w = await install();
       w.tpdb.scenes = [{ ...scene(9), title: "Lighthouse Keeper" }];
@@ -243,24 +255,30 @@ describe("Looked up", () => {
       mockDay(1);
       await handle({ method: "GET", path: `/ether/v1/frontend/stash/scene/${ID(1)}/screenshot`, headers: { "X-Ether-Viewer": "12" } }, w.h);
       await handle({ method: "GET", path: `/ether/v1/frontend/stash/scene/${ID(2)}/stream`, headers: { "X-Ether-Viewer": "12" } }, w.h);
-      assert.deepEqual([await lookedUpOn(w.h, ID(1)), await lookedUpOn(w.h, ID(2)), await lookedUpOn(w.h, ID(9))], [today(), today(), today() - 1]);
+      assert.deepEqual([await lookedUpOn(w.h, ID(1)), await lookedUpOn(w.h, ID(2)), await lookedUpOn(w.h, ID(9))], [null, today(), today() - 1]);
     }),
   );
 
   it(
-    "a StashDB Scene opened has a lookup record on every Scope, the whole too, so a narrowing keeps it (#68)",
+    "a StashDB Scene opened has a lookup record on every Scope, the whole too, so a narrowing keeps it (#68); its list card's screenshot is no opening",
     withClock(T0, async () => {
       const w = await install();
       const stashDb = "0193a6c2-6a4f-7c11-9e0a-3b2c1d4e5f60";
-      const open = (scope: string) => {
+      const route = (scope: string, what: string) => {
         (w.h as unknown as { settings: unknown }).settings = { get: () => ({ stashdbScope: scope, hintProviders: false }) };
-        return handle({ method: "GET", path: `/ether/v1/frontend/stash/scene/${stashDb}/screenshot`, headers: { "X-Ether-Viewer": "12" } }, w.h);
+        return handle({ method: "GET", path: `/ether/v1/frontend/stash/scene/${stashDb}/${what}`, headers: { "X-Ether-Viewer": "12" } }, w.h);
       };
-      await open("whole");
+      await route("whole", "screenshot");
+      assert.equal(await lookedUpOn(w.h, stashDb), null, "a list card, as a ThePornDB Scene's");
+      await route("whole", "stream");
       assert.equal(await lookedUpOn(w.h, stashDb), today(), "the whole of StashDB");
       mockDay(1);
-      await open("recent");
+      await route("recent", "stream");
       assert.equal(await lookedUpOn(w.h, stashDb), today(), "Recent days only");
+      mockDay(1);
+      await w.h.kinds.upsert(KIND, [{ ...held(w, 1), id: stashDb, fields: { ...held(w, 1).fields, stashId: stashDb } }]);
+      await gql(w, "FindScene", "query FindScene($id: ID) { findScene(id: $id) { id } }", { id: stashDb });
+      assert.equal(await lookedUpOn(w.h, stashDb), today(), "opened in StashFlow");
     }),
   );
 });
