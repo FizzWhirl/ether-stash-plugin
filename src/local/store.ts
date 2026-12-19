@@ -254,6 +254,18 @@ export class LocalFileStore {
     return [...(await this.forScene(sceneId)), ...(await this.indexedFiles(MISSING_SCENES, sceneId, sceneMissing))];
   }
 
+  /**
+   * Whether the Scene has a Local file or a Missing one still waiting, read from the two Scene
+   * indexes alone (no file record): the removal task's question for each Scene it reads (a Scene
+   * with a Local file is Touched, `scope/touched.ts`).
+   */
+  async holdsAnyFor(sceneId: string): Promise<boolean> {
+    for (const index of [SCENES, MISSING_SCENES]) {
+      if ((parse<SceneBucket>(await this.kv.get(sceneBucket(index, sceneId)))[sceneId] ?? []).length > 0) return true;
+    }
+    return false;
+  }
+
   private async indexedFiles(index: string, sceneId: string, of: (r: LocalFileRecord) => string | undefined): Promise<LocalFileRecord[]> {
     const refs = parse<SceneBucket>(await this.kv.get(sceneBucket(index, sceneId)))[sceneId] ?? [];
     const out: LocalFileRecord[] = [];

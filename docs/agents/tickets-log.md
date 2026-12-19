@@ -744,3 +744,28 @@ Performer, Studio or Tag take StashDB ids only. No kind item field or manifest p
 - Keys added: `stashdb/history/<studio|performer>/<uuid>` (in `storage.ts`; the budget test now
   checks `stashdb/` families too). No kind item field, settings key or manifest permission added.
   Matching unchanged.
+## #66 What counts as Touched, and how the add-on learns of it (2026-12-19, spec docs/stashdb-scopes)
+
+- **Built:** `src/scope/touched.ts` `touchedCheck(host)` → a check of a `HeldScene` (`heldSceneOf(item)`),
+  `isTouched` for one: Watch history (play, O, resume, rating; any Viewer), `scope/played`,
+  `scope/ether/<viewer>`, Favourite Studio or Performer, `localFile` or the Local indexes
+  (`LocalFileStore.holdsAnyFor`), `pack-fav/files/` records. `src/scope/seen.ts` lookup records
+  (`noteLookedUp`, `lookedUpOn`, `dayOf`, `hexOf`): FindScene, stream and screenshot routes,
+  ThePornDB's `keepFetched`. `src/scope/ether-touches.ts`: watch events (`playEventsDelivered`,
+  `/ether/event` acks an event only when both it and the folders handler took it), the Viewer's
+  daily sweep (`sweepEtherState`, in `stashRoute` after the answer), `DUE_KEY`/`MAX_DUE` for #67.
+- **Measured on a throwaway Ether (tw-f, removed after):** a deleted item's Ether state does not
+  come back with the same id (new `plugin_items.seq`, new rating key). Spec, ADR-0009 and the skill
+  say so; `EtherStores` forgets a deleted Scene's state (MemoryHost `onKindsDelete`) as Ether does.
+  The Scenes library is adapter-only as shipped: Ether's own apps show no Scene unless the Owner
+  publishes it.
+- **Seams to reuse:** #67's removal task: `touchedCheck` once a pass (or page), `lookedUpOn` /
+  the `scope/seen/<2 hex>` buckets, writes `DUE_KEY`. #61's StashDB keep calls `noteLookedUp`.
+- **Decisions:** records written on every Scope until #60's Scope can gate StashDB Scenes on the
+  whole; a full record key drops its oldest; sweep's played/rated kept for good, stars and
+  playlists replaced; a resume point counts as a play; a parent Studio's Favourite counts for its
+  own Scenes only (hints carry no parent id).
+- **Manifest:** `contributes.events.subscribe` gains `viewer.watch.watched` and
+  `viewer.watch.progress`. `KindsService.favorites` typed (`KindFavorite`). Keys `scope/seen`,
+  `scope/played`, `scope/ether`, `scope/due`, `scope/state` in `storage.ts`; the budget test
+  checks `scope/`. No kind item field or settings key. Matching unchanged. No CHANGELOG line.

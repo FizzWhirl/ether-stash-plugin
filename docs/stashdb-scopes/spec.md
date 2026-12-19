@@ -261,11 +261,48 @@ And what is looked up is kept for good, so a Catalogue that starts small grows w
 - **What Ether cannot tell an add-on** (flagged; an upstream issue may be asked for, under the
   `ether-plugins` skill's rules, the Owner saying yes): a Scene starred, rated or put in a playlist
   in Ether's own apps by a Viewer who never uses StashFlow or Kodi; and any Scene opened in Ether's
-  own apps. Such a Scene can be removed while untouched in the add-on's eyes. Also unchecked:
-  whether Ether's state of an item (plays, ratings, favourites, playlists) comes back when a
-  removed item's id is written again (`kinds.delete` leaves that state in Ether's stores, the skill's
-  `kinds.md`). The Touched ticket measures it on a throwaway Ether; if it comes back, the gap only
-  hides the Scene until its next lookup.
+  own apps. Such a Scene can be removed while untouched in the add-on's eyes.
+- **Measured (#66, 2026-12-19, a throwaway Ether v0.4.1, the add-on installed): a removed Scene's
+  Ether state does not come back when its id is written again.** As a Viewer in Vela, a Scene was
+  played, starred, given a thumbs-up (a rating of 10, which the add-on's `kinds.state` read back)
+  and put in a playlist; the add-on deleted it (`kinds.delete`) and wrote the same id again. After:
+  no play, no rating, not starred, and the playlist kept its entry in its length but showed it to no
+  app (`itemCount` 0). Why (Ether's source): every Viewer's state is keyed by the item's rating key,
+  `PluginKeyOffset` plus `plugin_items.seq`, and a sequence number is never reused
+  (`allocateSeqRangeTx`, `internal/pluginitems/store.go`): the re-written item got seq 2 for 1. The
+  old rows stay in Ether's tables (`state_watch`, `favorites_items`, `state_playlist_items`), keyed
+  by a number nothing reads. Updating an item without deleting it keeps its key and its state. So
+  what Ether's apps did with a Scene is lost for good with its removal, not only hidden until the
+  next lookup: the sweep of the due Scenes reads it first, and the gap above stays a real loss.
+- **Who can touch a Scene in Ether's own apps at all:** the add-on declares the Scenes library
+  adapter-only (manifest `present.adapterOnly`), so Vela, Plex and Jellyfin show no Scene unless the
+  Owner publishes the library to them (the library's apps in the console; live is adapter-only). On
+  an install as shipped, every touch passes through StashFlow or Kodi.
+- **What Ether tells an add-on, all of it** (read at v0.4.1, `internal/events/schemas_viewer.go`,
+  `internal/plugins/events.go`): the viewer events are `viewer.watch.scrobbled`, `.watched`,
+  `.unwatched` and `.progress` (with the add-on's `itemRef` for its own items), `viewer.rating.submitted`
+  (Ether's rating key only), and account, access, invite and report events. No event names a
+  favourite or a playlist entry, and no host route reads a Viewer's state outside their adapter
+  request (`viewerStateFor`, `internal/plugins/host_viewer_state.go`). Opened in Ether's apps: nothing.
+- **As built (#66):** `src/scope/touched.ts` `touchedCheck(host)` reads what all Scenes share once
+  (every Viewer's Watch history, Favourites, `scope/played`, `scope/ether`, the Packs' records) and
+  answers each `HeldScene` (`heldSceneOf(item)`: its id, `hints.stash` Studio and Performers, the
+  `localFile` field) with at most the two Local index keys (`LocalFileStore.holdsAnyFor`), each
+  read once; `isTouched` is one Scene's. A resume point counts as a play (Ether's `progress` event
+  does too). A Favourite parent Studio counts for its own Scenes only: the hints name no parent's id,
+  so its sub-Studios' Scenes are kept by the history walk's own rule (#65, #67). Lookup records:
+  `src/scope/seen.ts` `noteLookedUp` / `lookedUpOn`, written by FindScene, the stream and screenshot
+  routes (not the next Scene's warm-up) and ThePornDB's lookup keep (`keepFetched`: the Scenes it
+  wrote; StashDB's adapter, #61, calls `noteLookedUp` from its keep); a Scene noted today is not
+  written again; a full key drops its oldest record. They are written on every Scope for now: the
+  whole Scope's "none for StashDB Scenes" waits for #60's Scope (whichever of #60 and #67 lands
+  second adds it in `noteLookedUp`). The trending fetch writes none yet (its keep on a Scope that is
+  not whole is the sync ticket's). Events and the sweep: `src/scope/ether-touches.ts`; the sweep
+  runs in the Viewer's first adapter request of the UTC day once its answer is built and before it
+  is sent (three host calls), skipped when the answer's time has passed: Ether retires a hosted
+  instance whose call ends with promise jobs queued, so nothing can run after the reply. A sweep's
+  played or rated Scenes are kept for good (a play stays a play); its stars and playlists replace
+  the last sweep's. `scope/due` is the removal task's to write (#67).
 
 ### The Rolling window and removal
 
