@@ -302,7 +302,8 @@ And what is looked up is kept for good, so a Catalogue that starts small grows w
   when the touch is undone (unstarred, taken off a playlist, the Favourite dropped, the file gone).
 - **Opened or looked up** is not lasting: it restarts the Rolling window. A lookup record
   (`scope/seen/<2 hex>`) holds each Scene's last day looked up, opened (FindScene, its stream or
-  screenshot route) or found by the trending fetch. Written on every Scope but the whole, for both
+  screenshot route) or found by the trending fetch. Written on every Scope, the whole included
+  (#68: so a narrowing from the whole keeps what was opened within the Rolling window), for both
   sources. Bucketed by the uuid's first two hex digits, so the removal task's walk by id reads each
   bucket about twice a pass (StashDB's bare ids, then `tpdb-`).
 - **How the add-on learns of each touch.** What a Viewer does in StashFlow or Kodi passes through
@@ -482,19 +483,27 @@ And what is looked up is kept for good, so a Catalogue that starts small grows w
     days, a later year, a year to Recent days, fewer Recent days) walks nothing; the next ordinary
     sync records the new key. Any other change walks as before; `MIXED_FILTER_KEY` always walks. The
     year left `scopeKeepsAllOf` (so `keepsAllOf` and `mustPrune`): a later year is safe to ask
-    StashDB with, and prunes nothing. A walk of every Scene on a Scope that is not whole now skips a
-    Scene outside the date unread, neither written nor removed (it was removed from a year on when a
-    Tag or Studio left out made the walk ask without the year).
-  - **The pass at once** (`scope/removal.ts`): `scope/state.applied` is the Scope the last pass
-    started with (`pass.scope` while one runs, `pass.narrowing` when a narrowing started it); a Scope
-    narrower than it (`scopeNarrowed`) makes the task wanted whatever the day. No `applied` (a v1
+    StashDB with, and prunes nothing. A walk of every Scene on a Scope that is not whole never
+    removes a Scene for its date (it was removed from a year on when a Tag or Studio left out made
+    the walk ask without the year): one outside the date is written only when held (below, "Edits to
+    held Scenes").
+  - **The pass on the next schedule** (`scope/removal.ts`): `scope/state.applied` is the Scope the
+    last pass started with (`pass.scope` while one runs); a Scope narrower than it (`scopeNarrowed`,
+    `catalogue/scope.ts`, the one copy of the rule) makes the task wanted whatever the day. No `applied` (a v1
     install, or no pass yet) is not a narrowing. A narrowing during a pass is applied by the rest of
     its walk (each step reads the settings), and the next pass starts as it ends.
   - **Departure from the ticket's first box:** untouched Scenes outside the new Scope are *listed*
     by the first pass and go in the next day's, as #67's due-list rule asks (a Viewer's sweep has a
-    day to read their Ether state of a Scene before it goes). Scenes opened before the narrowing
-    while the Scope was the whole have no lookup record (none is kept on the whole), so only those
-    opened after it are kept for it.
+    day to read their Ether state of a Scene before it goes). The pass starts on the next schedule
+    after the save (the configure route starts no job), not at the save itself.
+  - **Lookup records on the whole (after review):** opening a Scene (FindScene, its stream or
+    screenshot route) notes it on the whole of StashDB too, so a narrowing keeps what was opened
+    within the Rolling window. Measured with `MemoryHost` (random UUIDs): about 45 bytes a Scene
+    opened (1,000 Scenes: 45 KB in 251 keys; 11,000: 495 KB in the 256), at most 256,000 records
+    (~11.5 MB) when every key holds its 1,000; a full key drops its oldest record. A Viewer opening
+    100 new Scenes a day adds about 1.6 MB a year. StashDB's newer ids are time-ordered (`01…`), so
+    their records crowd one key and drop sooner; that only shortens how long an opened Scene is
+    kept past a narrowing.
   - **The due list, paged** (`src/scope/due.ts`; the #67 review: 500 a day was too slow): a pass
     writes its list as it walks, in its order (`kinds.items` by id), in pages of 500 (one
     `kinds.state` call each) at `scope/due/<gen>/<n>`, at most 100 pages (50,000 Scenes a day; a
@@ -508,12 +517,25 @@ And what is looked up is kept for good, so a Catalogue that starts small grows w
     fewer than 50,000.
   - **The sweep pages over a Viewer's requests** (`sweepDuePages`): each StashFlow or Kodi request
     reads the published list's pages from where that Viewer's last request stopped
-    (`scope/ether/<viewer>.due`: generation and pages read), at most 10 pages (10 `kinds.state`
-    calls) a request, for at most 1 second and before the answer's time, after the answer is built.
-    Stars and playlists are still read once a day. So a Viewer reads the whole of a 50,000-Scene list
-    within their first ten requests of the day; one with fewer reads part, and the guarantee stays
-    #67's: each due Scene was named a day before it goes. Every Viewer request now reads `scope/due`
-    (one small `kv.get`) beside their record.
+    (`scope/ether/<viewer>.due`: generation, pages read and the list's pages), at most 10 pages (10
+    `kinds.state` calls) a request, within 1 second and before the answer's time, after the answer
+    is built; a call is started only while the time left is more than the slowest call so far took.
+    Stars and playlists are still read once a day. Once a Viewer has read the whole of the list they
+    found today, a request reads their record alone, as before the list was paged; a list published
+    later the same day is read by them the next day.
+  - **A page goes only once every recent Viewer has read it (after review):** the pass reads each
+    Viewer record (`pagesSweptByAll`, `ether-touches.ts`) and takes the pages, from the first, that
+    every Viewer whose sweep ran within the last 7 days (`ACTIVE_DAYS`, by the record's day) has
+    read of that list; a page past them names nothing to remove, so its Scenes are listed again and
+    wait a day. A Viewer with 5 requests a day reads 50 pages, so those go and the rest come first
+    in the next day's list. No active Viewer: every page counts as read. A record that cannot be
+    read stops the step (a watched read).
+  - **A due list that cannot be read** (or a storage failure reading it) removes nothing for that
+    step; the pass's end writes a new list over it.
+  - **Edits to held Scenes in a walk of every Scene (after review):** a walk asked without the date
+    (a Tag or Studio left out, `scopeSafe`) reads each Scene outside the date from Ether
+    (`heldSceneIds`) as a sync does (#62), so a held one is written with StashDB's edits and judged
+    without the date. That is one `kinds.items` read per such Scene on that rare walk.
   - **Measured on a throwaway Ether (2026-12-20, Ether v0.4.1 on SQLite, this branch's build;
     the Catalogue synthetic, not a copy of live's):** 210,000 StashDB Scenes written through
     Ether's `kinds.upsert` by a throwaway job (dates spread over 2005 to November 2026, 900
@@ -535,8 +557,10 @@ And what is looked up is kept for good, so a Catalogue that starts small grows w
     still to see.
   - Tests: `test/scope-narrowing.test.ts` (the whole to Recent days; a year to Recent days after
     the day's pass; the whole to a year walks nothing and keeps a played Scene; a later year with a
-    Tag left out walks for the Tag only; widening walks), `test/rolling-window.test.ts` "The due
-    list, paged" (1,200 go in a day; the 50,000 cap; a sweep's 10 pages a request).
+    Tag left out walks for the Tag only; widening walks; a walk without the date applies edits to a held
+    Scene), `test/rolling-window.test.ts` "The due list, paged" (1,200 go in a day; the 50,000 cap;
+    a sweep's 10 pages a request; a page a Viewer did not reach waits; no call without time left; one
+    read once read through; an unreadable list), `test/scope-touched.test.ts` (records on the whole).
 
 ### Favourites' histories on StashDB (Q8)
 

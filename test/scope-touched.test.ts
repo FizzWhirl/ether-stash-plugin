@@ -248,7 +248,7 @@ describe("Looked up", () => {
   );
 
   it(
-    "a StashDB Scene opened has a lookup record on every Scope but the whole",
+    "a StashDB Scene opened has a lookup record on every Scope, the whole too, so a narrowing keeps it (#68)",
     withClock(T0, async () => {
       const w = await install();
       const stashDb = "0193a6c2-6a4f-7c11-9e0a-3b2c1d4e5f60";
@@ -257,7 +257,8 @@ describe("Looked up", () => {
         return handle({ method: "GET", path: `/ether/v1/frontend/stash/scene/${stashDb}/screenshot`, headers: { "X-Ether-Viewer": "12" } }, w.h);
       };
       await open("whole");
-      assert.equal(await lookedUpOn(w.h, stashDb), null, "the whole of StashDB: none");
+      assert.equal(await lookedUpOn(w.h, stashDb), today(), "the whole of StashDB");
+      mockDay(1);
       await open("recent");
       assert.equal(await lookedUpOn(w.h, stashDb), today(), "Recent days only");
     }),

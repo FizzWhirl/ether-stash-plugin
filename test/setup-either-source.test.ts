@@ -208,7 +208,7 @@ describe("a StashDB-only install sees no change in its steps' meaning", () => {
     const { h } = install({ stashdb: "key" });
     const setup = await rows(h);
     assert.deepEqual(done(setup), [true, false, false, false, false, false]);
-    assert.match(setup[1]!.value, /^Choose StashDB's Scope first .* Widening it later checks every Scene again, and narrowing it removes the Scenes it leaves out unless played, rated, starred, in a playlist or with a file \(a search finds them again\), so choose now, then press Build the Catalogue\.$/);
+    assert.match(setup[1]!.value, /^Choose StashDB's Scope first .* Widening it later checks every Scene again, and narrowing it removes the Scenes it leaves out unless played, rated, starred, in a playlist, with a Local file or in a Pack \(a search or a page finds them again\), so choose now, then press Build the Catalogue\.$/);
     assert.match(JSON.stringify((await page(h)).spec), /"action":"catalogue"/);
   });
 });
