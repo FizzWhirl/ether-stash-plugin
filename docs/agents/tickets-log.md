@@ -702,3 +702,27 @@ Performer, Studio or Tag take StashDB ids only. No kind item field or manifest p
   there). `test/storage-budget.test.ts` now checks `lookups/` families too.
 - No kind item field, settings key or manifest permission added. Matching unchanged. No CHANGELOG
   line (nothing an Owner or Viewer sees changes).
+## Scopes 02: StashDB's Scope at set-up, and Days of recent Scenes (#60, 2026-12-19)
+
+- **Built:** `src/catalogue/scope.ts`: `scopeIn(settings)` (the whole, from a year on, Recent days
+  only; an unset choice read as v1: from a year when `importFromYear` is set, else the whole; null
+  for "From a year on" with no year), `stashDbScopeUnchosen(host)` (no choice and no build started,
+  or from a year with no year), `readRecentDays` / `recentDaysIn` (empty 30, 0 to 365), `recentFrom`
+  (the Scope's date), `SCOPE_UNCHOSEN_TEXT`. `CatalogueFilters.recentDays` (in `filterKey` as `r`,
+  only when set; never the date). The job asks `scope.from` on every Scene walk on Recent days only
+  (a sync's too) and skips, without removing, a re-fetched Scene dated before the days; 0 days walks
+  no Scenes. Gate: `catalogueWanted`, the catalogue task's Run now, `syncNowAction`, the wizard's
+  build test; Needs attention `stashdb-scope-unchosen` (`AttentionRead.scopeUnchosen`, said by
+  set-up step 2 before set-up finishes). ThePornDB's window reads `readRecentDays`
+  (`NEW_RELEASE_DAYS_SETTING`, `DEFAULT_NEW_RELEASE_DAYS`, `readNewReleaseDays`, `MOST_DAYS` gone).
+  Test: `test/stashdb-scope.test.ts`.
+- **Seams to reuse:** `scopeIn` / `readFilters` for "which Scope" (#61's "every Scope but the
+  whole": `filters.fromYear || filters.recentDays !== undefined`, or `scopeIn`);
+  `recentFrom` for the Recent days' date (#67's Rolling window).
+- **Decisions:** "started" also counts `catalogue/build` and set-up's `buildStarted`; the year
+  applies only on From a year on (ThePornDB's filters too); the Scope's help does not yet say "the
+  rest looked up" (#61 adds it when lookups exist); test fixtures with a StashDB key now set
+  `stashdbScope: "whole"`.
+- Settings keys added: `stashdbScope` (select, no default), `recentDays` (number, min 0, max 365);
+  `newReleaseDays` removed (unreleased). No kind item field or manifest permission added. Matching
+  unchanged.

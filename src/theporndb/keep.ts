@@ -17,7 +17,7 @@
 //   ThePornDB's are remembered here as their Scenes are kept (`thePornDBNames`), so a Viewer's list
 //   never waits on ThePornDB.
 // - **New Scenes of Favourites are Prepared ahead** when the fetch says it finds new Scenes
-//   (`newScenes`: the sync's reads of wanted histories, the days of new ThePornDB Scenes, the
+//   (`newScenes`: the sync's reads of wanted histories, ThePornDB's Recent days, the
 //   recent-release feed; never a history walk): a Scene ThePornDB added within
 //   `NEW_SCENE_WITHIN_MS` is new, and is queued as a StashDB Favourite's new Scene is
 //   (`queueForPrewarm`: released lately, not Available, a Favourite's Studio or Performer).
@@ -159,7 +159,7 @@ export async function holdsThePornDBScenes(host: Host): Promise<boolean> {
 
 /**
  * A ThePornDB Scene added within this long counts as new (`newScenes`): the sync reads a wanted
- * history's newest page every hour or so, and the days of new Scenes are walked once each is over.
+ * history's newest page every hour or so, and the Recent days are walked once each is over.
  */
 export const NEW_SCENE_WITHIN_MS = 2 * 24 * 60 * 60 * 1000;
 

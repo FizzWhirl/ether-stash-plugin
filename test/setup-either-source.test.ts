@@ -138,11 +138,11 @@ describe("a ThePornDB-only install", () => {
     const setup = await rows(h);
     assert.deepEqual(done(setup), [true, false, false, false, false, false]);
     // Choose what to import is next, naming the ways to widen what ThePornDB brings, then the press.
-    assert.match(setup[1]!.value, /To widen it, add ThePornDB Studios to always import, or days of new ThePornDB Scenes/);
+    assert.match(setup[1]!.value, /To widen it, add ThePornDB Studios to always import, or Days of recent Scenes/);
     assert.match(setup[1]!.value, /Then press Build the Catalogue\.$/);
     assert.equal(setup[2]!.value, "Not done yet");
     assert.deepEqual(await testButton(h), { ok: true, message: "Next is Choose what to import. The Status page says how. ThePornDB accepted the API token." });
-    assert.match(JSON.stringify((await page(h)).spec), /"action":"catalogue"/, "Build the Catalogue imports the days of new ThePornDB Scenes");
+    assert.match(JSON.stringify((await page(h)).spec), /"action":"catalogue"/, "Build the Catalogue imports ThePornDB's Recent days");
   });
 
   it("the wizard's build step waits for the press, then passes with the walk's progress", async () => {
@@ -153,7 +153,7 @@ describe("a ThePornDB-only install", () => {
     assert.match(action.detail, /^The first Scenes are browsable within a minute/);
     const test = await wizard(h, "/ether/v1/setup/build");
     assert.equal(test.ok, true);
-    assert.match(test.detail, /^New ThePornDB Scenes: \d of 7 days/);
+    assert.match(test.detail, /^New ThePornDB Scenes: \d of 30 days/);
   });
 
   it("reaches Play a Scene through the checklist, and is then Working", withClock(T0, async () => {
@@ -190,7 +190,7 @@ describe("the Status page's Catalogue panel names each source's sync (#19)", () 
     const { h } = install({ tpdb: FakeThePornDB.TOKEN });
     await h.kv.put("theporndb/held", "1");
     const rows = await catalogue(h);
-    assert.deepEqual(rows.map((r) => r.label), ["Scenes in Ether", "ThePornDB", "Days of new ThePornDB Scenes"]);
+    assert.deepEqual(rows.map((r) => r.label), ["Scenes in Ether", "ThePornDB", "Days of recent Scenes"]);
     assert.doesNotMatch(JSON.stringify(rows), /StashDB|first build/);
   });
 
@@ -199,7 +199,7 @@ describe("the Status page's Catalogue panel names each source's sync (#19)", () 
     await h.kv.put("theporndb/held", "1");
     await h.kv.put("setup/progress", JSON.stringify({ v: 1, buildStarted: 1 }));
     const rows = await catalogue(h);
-    assert.deepEqual(rows.map((r) => r.label), ["Scenes in Ether", "Last StashDB sync", "Next StashDB sync", "ThePornDB", "Days of new ThePornDB Scenes"]);
+    assert.deepEqual(rows.map((r) => r.label), ["Scenes in Ether", "Last StashDB sync", "Next StashDB sync", "ThePornDB", "Days of recent Scenes"]);
   });
 });
 
@@ -208,7 +208,7 @@ describe("a StashDB-only install sees no change in its steps' meaning", () => {
     const { h } = install({ stashdb: "key" });
     const setup = await rows(h);
     assert.deepEqual(done(setup), [true, false, false, false, false, false]);
-    assert.match(setup[1]!.value, /^Optional\. .* Changing it later checks every Scene again, so choose now, then press Build the Catalogue\.$/);
+    assert.match(setup[1]!.value, /^Choose StashDB's Scope first .* Changing it later checks every Scene again, so choose now, then press Build the Catalogue\.$/);
     assert.match(JSON.stringify((await page(h)).spec), /"action":"catalogue"/);
   });
 });

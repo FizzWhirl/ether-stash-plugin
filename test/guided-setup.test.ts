@@ -147,6 +147,7 @@ describe("3. Build the Catalogue", () => {
     const h = new MemoryHost();
     h.secrets.set("stashdbApiKey", "key");
     (h as unknown as { http: unknown }).http = stashdb(true);
+    (h as unknown as { settings: unknown }).settings = { get: () => ({ stashdbScope: "whole" }) };
     const action = await call(h, "/ether/action/setup-build", {});
     assert.deepEqual(action, { ok: true, detail: "The StashDB build starts within a few minutes." });
     assert.deepEqual(await call(h, "/ether/v1/setup/build"), { ok: false, detail: action.detail }, "waiting for it to run");

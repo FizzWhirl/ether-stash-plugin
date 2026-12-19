@@ -91,8 +91,8 @@ async function bothKeys(settings: Record<string, unknown> = {}) {
   const h = new MemoryHost({ sources: {} });
   h.secrets.set(THEPORNDB_KEY_SECRET, FakeThePornDB.TOKEN);
   h.secrets.set(API_KEY_SECRET, "key");
-  // Days of new ThePornDB Scenes off, so a test sees only what it drives (left empty, it is 7).
-  (h as unknown as { settings: unknown }).settings = { get: () => ({ hintProviders: false, newReleaseDays: 0, ...settings }) };
+  // Days of recent Scenes 0, so a test sees only what it drives (left empty, it is 30).
+  (h as unknown as { settings: unknown }).settings = { get: () => ({ hintProviders: false, recentDays: 0, ...settings }) };
   const stashdb = stashdbFetch(db);
   /** StashDB not answering, as Ether's fetch reports a 503. */
   const stash = { down: false, rejected: false };
@@ -230,7 +230,7 @@ describe("both keys: ThePornDB fills only what StashDB lacks", () => {
   }));
 
   it("the window of new releases keeps only the days' Scenes StashDB does not hold", withClock(T0, async () => {
-    const w = await bothKeys({ newReleaseDays: 7 });
+    const w = await bothKeys({ recentDays: 7 });
     await runBackgroundWork(w);
     assert.deepEqual(w.kept(), ["Behind The Booty", "Evening Light", "Late Checkout", "Morning Light", "Noon Light", "Pool Party"]);
     assert.ok(!ids(w).includes(`tpdb-${pool.id}`), "Pool Party is StashDB's alone");

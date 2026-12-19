@@ -27,7 +27,7 @@
 // add-on's Scenes again until the step passed. Its test asks each saved key's source and names, in
 // `fields`, the one that refused (Ether shows it beside that field, `SetupWizard.tsx`).
 //
-// With a ThePornDB token alone the build is the days of new ThePornDB Scenes (`theporndb/widening.ts`):
+// With a ThePornDB token alone the build is ThePornDB's Recent days (`theporndb/widening.ts`):
 // the action runs that walk now and says what comes after it, the test passes once it was pressed
 // (or a Scene kept) and gives its progress, and the step's body says what it imports.
 //
@@ -47,6 +47,7 @@ import { StashDBError } from "../stashdb/client.ts";
 import { checkThePornDBKey, readThePornDBKey, THEPORNDB_KEY_PLACE } from "../theporndb/key.ts";
 import { KEY_PLACE } from "../catalogue/integration.ts";
 import { windowProgress } from "../theporndb/widening.ts";
+import { SCOPE_UNCHOSEN_TEXT, stashDbScopeUnchosen } from "../catalogue/scope.ts";
 
 export const SETUP_SOURCE_TEST = "/ether/v1/setup/catalogue";
 export const SETUP_BUILD_ACTION = "setup-build";
@@ -139,6 +140,7 @@ export async function buildTest(host: Host): Promise<SetupReply> {
     if (record.newScenesAsked === undefined && record.newScenesKept === undefined) return { ok: false, detail: "Press Build the Catalogue to start." };
     return { ok: true, detail: `New ThePornDB Scenes: ${progress}.` };
   }
+  if ((await readApiKey(host)) !== null && (await stashDbScopeUnchosen(host))) return { ok: false, detail: `${SCOPE_UNCHOSEN_TEXT}.` };
   const [record, state] = await Promise.all([readSetup(host.kv), readState(host).catch(() => null)]);
   if (record.buildFinished !== undefined) return { ok: true, detail: "The Catalogue is built. It syncs every hour from now on." };
   if (record.buildStarted === undefined) return { ok: false, detail: "Press Build the Catalogue to start." };

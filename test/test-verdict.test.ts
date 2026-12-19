@@ -25,7 +25,7 @@ interface World {
 function install({ stashdb = "accepts", known = [], hintsDown = [], settings = {} }: World = {}): MemoryHost {
   const h = new MemoryHost();
   h.secrets.set("stashdbApiKey", "key");
-  (h as unknown as { settings: unknown }).settings = { get: () => settings };
+  (h as unknown as { settings: unknown }).settings = { get: () => ({ stashdbScope: "whole", ...settings }) };
   (h as unknown as { http: unknown }).http = httpOf((request: HostFetchRequest) => {
     if (request.url.endsWith("/manifest.json")) {
       if (hintsDown.some((part) => request.url.includes(part))) throw new Error("did not answer in time");
