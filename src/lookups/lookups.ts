@@ -3,7 +3,8 @@
 // request, so a Scene nobody imported yet can be found, opened and played. What is the same for
 // every source is here; what differs is its adapter (`LookupAdapter`): its list pages (a search, a
 // Studio's, a Performer's, newest first, with the source's total), its page size, its pace within
-// a request and its keep. ThePornDB's is `theporndb/on-demand.ts`.
+// a request and its keep. StashDB's is `stashdb/lookups.ts`, ThePornDB's `theporndb/on-demand.ts`;
+// a FindScenes asks both, StashDB first (`found-scenes.ts`).
 //
 // **Within the Viewer's own request** (the Owner's requirement of 2026-12-19, "No one will search
 // again"): a search, and a Studio's or Performer's Scene list, ask the source at once for the
@@ -121,7 +122,7 @@ export interface LookupConnection {
   laterLists?(): Promise<string[]>;
 }
 
-/** What differs between sources (ADR-0009): ThePornDB's is `theporndb/on-demand.ts`. */
+/** What differs between sources (ADR-0009): StashDB's is `stashdb/lookups.ts`, ThePornDB's `theporndb/on-demand.ts`. */
 export interface LookupAdapter {
   /** The source's name in its asks' keys. */
   source: string;
