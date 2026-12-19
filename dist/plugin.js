@@ -4821,21 +4821,44 @@
   });
 
   // src/catalogue/keep-stashdb.ts
+  function withoutScopeDate(f) {
+    const out = { ...f };
+    delete out.fromYear;
+    delete out.recentDays;
+    return out;
+  }
   async function keepStashDbScenes(host, given, filters, nowMs) {
     const kinds = host.kinds;
     if (!kinds) throw new Error("kinds service missing: the manifest must declare the scene kind");
     const scenes2 = [...new Map(given.filter((s) => !s.deleted).map((s) => [s.id, s])).values()];
     if (scenes2.length === 0) return [];
-    const local2 = await new LocalFileStore(host.kv).scenesWithFiles(scenes2.map((s) => s.id));
+    const files2 = new LocalFileStore(host.kv);
+    const ids = scenes2.map((s) => s.id);
+    const local2 = await files2.scenesWithFiles(ids);
+    const held2 = /* @__PURE__ */ new Set([...local2, ...await files2.scenesWithMissing(ids)]);
     const showUpcoming = await readShowUpcoming(host);
     const today = todayOf(nowMs);
-    const kept2 = scenes2.filter((s) => local2.has(s.id) || keepScene(s, filters) && (showUpcoming || !isUpcoming(s, today)));
+    const kept2 = scenes2.filter((s) => held2.has(s.id) || keepScene(s, filters) && (showUpcoming || !isUpcoming(s, today)));
     if (kept2.length === 0) return [];
     const available = await new ReleaseStore(host).availability(kept2.map((s) => s.id));
     const items = kept2.map((s) => local2.has(s.id) ? withLocalFile(sceneToItem(s, true, filters)) : sceneToItem(s, available.has(s.id), filters));
-    await kinds.upsert(KIND, items);
-    await noteScenePerformers(host, items).catch(() => void 0);
-    return kept2.map((s) => s.id);
+    let written = items;
+    try {
+      await kinds.upsert(KIND, items);
+    } catch (caught) {
+      if (!isItemRejection(caught) && !isTimeout(caught)) throw caught;
+      written = [];
+      for (const item of items) {
+        try {
+          await kinds.upsert(KIND, [item]);
+          written.push(item);
+        } catch (each) {
+          if (!isItemRejection(each) && !isTimeout(each)) throw each;
+        }
+      }
+    }
+    await noteScenePerformers(host, written).catch(() => void 0);
+    return written.map((i) => i.id);
   }
   var init_keep_stashdb = __esm({
     "src/catalogue/keep-stashdb.ts"() {
@@ -4845,6 +4868,7 @@
       init_store2();
       init_filters();
       init_item();
+      init_job();
       init_kind();
       init_performer_presence();
       init_upcoming();
@@ -21084,19 +21108,12 @@ Answer with the JSON object only.` }
   };
 
   // src/stashdb/history.ts
-  init_job();
   init_filters();
+  init_keep_stashdb();
   init_integration();
-  init_item();
-  init_kind();
-  init_performer_presence();
   init_scene_id();
   init_scope();
-  init_upcoming();
-  init_file_marks();
-  init_store();
   init_numbers();
-  init_store2();
   init_viewer_state();
   init_client();
   init_key();
@@ -21176,44 +21193,6 @@ Answer with the JSON object only.` }
     return scope !== null && scope.kind !== "whole";
   }
   var openWalks = async (host) => (await allWalks(host)).filter((w) => w.walk.doneAt === void 0).sort((a, b) => a.walk.since - b.walk.since);
-  var withoutScopeDate = (f) => {
-    const out = { ...f };
-    delete out.fromYear;
-    delete out.recentDays;
-    return out;
-  };
-  async function keepHistoryScenes(host, scenes2, nowMs) {
-    const kinds = host.kinds;
-    if (!kinds) throw new Error("kinds service missing: the manifest must declare the scene kind");
-    const filters = withoutScopeDate(await readFilters(host));
-    const showUpcoming = await readShowUpcoming(host);
-    const today = todayOf(nowMs);
-    const files2 = new LocalFileStore(host.kv);
-    const ids = scenes2.map((s) => s.id);
-    const local2 = await files2.scenesWithFiles(ids);
-    const held2 = /* @__PURE__ */ new Set([...local2, ...await files2.scenesWithMissing(ids)]);
-    const wanted2 = scenes2.filter((s) => !s.deleted && (held2.has(s.id) || keepScene(s, filters) && (showUpcoming || !isUpcoming(s, today))));
-    if (wanted2.length === 0) return 0;
-    const available = await new ReleaseStore(host).availability(wanted2.map((s) => s.id));
-    const items = wanted2.map((s) => local2.has(s.id) ? withLocalFile(sceneToItem(s, true, filters)) : sceneToItem(s, available.has(s.id), filters));
-    let written = items.length;
-    try {
-      await kinds.upsert(KIND, items);
-    } catch (caught) {
-      if (!isItemRejection(caught) && !isTimeout(caught)) throw caught;
-      written = 0;
-      for (const item of items) {
-        try {
-          await kinds.upsert(KIND, [item]);
-          written++;
-        } catch (each) {
-          if (!isItemRejection(each) && !isTimeout(each)) throw each;
-        }
-      }
-    }
-    await noteScenePerformers(host, items).catch(() => void 0);
-    return written;
-  }
   var count = (k, one2) => `${n(k)} ${one2}${k === 1 ? "" : "s"}`;
   async function stashDbHistoryStep(host, now) {
     const key = await readApiKey(host);
@@ -21238,7 +21217,7 @@ Answer with the JSON object only.` }
       throw caught;
     }
     if (!await readWalk(host, head.key)) return { done: walks.length <= 1, progress: `Stopped walking ${whose} history on StashDB.` };
-    const written = await keepHistoryScenes(host, page.scenes, now);
+    const written = (await keepStashDbScenes(host, page.scenes, withoutScopeDate(await readFilters(host)), now)).length;
     const still = await readWalk(host, head.key);
     if (!still) return { done: walks.length <= 1, progress: `Stopped walking ${whose} history on StashDB.` };
     const next = { ...still, page: head.walk.page + 1, kept: still.kept + written };
@@ -21949,11 +21928,7 @@ Answer with the JSON object only.` }
       return null;
     }
   }
-  async function lookupFilters(host) {
-    const filters = { ...await readFilters(host) };
-    delete filters.fromYear;
-    return filters;
-  }
+  var lookupFilters = async (host) => withoutScopeDate(await readFilters(host));
   function pageOf3(db, ask2, page) {
     if (ask2.kind === "search") {
       if (!db.searchScenePage) throw new StashDBError("bad_response", "This StashDB client cannot page a search");
