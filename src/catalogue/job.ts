@@ -49,6 +49,7 @@ import { n } from "../numbers.ts";
 import { readShowUpcoming, splitUpcoming, todayOf, type UpcomingRule } from "./upcoming.ts";
 
 import { STATE_KEY } from "./state-key.ts";
+import { recentFrom, stashDbScopeUnchosen } from "./scope.ts";
 
 export { STATE_KEY };
 
@@ -314,6 +315,8 @@ export async function catalogueWanted(host: Host, now: number): Promise<"sync" |
     return null;
   }
   if (!(await buildWanted(host, state))) return null;
+  // No Scope chosen (`scope.ts`): nothing is built or synced until the Owner chooses one.
+  if (await stashDbScopeUnchosen(host)) return null;
   const filters = await readFilters(host);
   if (!syncDue(state, filters, now) && (await host.kv.get(SYNC_ASKED_KEY)) === null) return null;
   if (state.lastFinished === null) return "first";
@@ -354,7 +357,9 @@ function walksEveryScene(state: CatalogueState, filters: CatalogueFilters, limit
 
 function newRun(state: CatalogueState, now: string, filters: CatalogueFilters, limit: number, counted = true): Run {
   const kind = state.scenesSince === null ? "import" : "sync";
-  const tasks: Task[] = kind === "import" ? [{ walk: "scenes" }] : [{ walk: "scenes" }, ...EDIT_STREAMS.map((walk) => ({ walk }))];
+  // Recent days only with 0 days (`scope.ts`): no Scene is walked; a sync still walks the edits, for the Scenes held.
+  const scenes: Task[] = filters.recentDays === 0 ? [] : [{ walk: "scenes" }];
+  const tasks: Task[] = kind === "import" ? scenes : [...scenes, ...EDIT_STREAMS.map((walk) => ({ walk }))];
   const full = kind === "sync" && walksEveryScene(state, filters, limit, counted);
   return {
     kind,
@@ -445,9 +450,10 @@ function cursorFor(task: Task, run: Run, state: CatalogueState): WalkCursor {
  * last day of the year before, and the Tags and Studios by id. A name StashDB does not know, or a
  * lookup that fails, is left to the check on each Scene (`keepScene`), as the length always is.
  */
-export async function scopeFor(db: StashDB, f: CatalogueFilters): Promise<SceneScope> {
+export async function scopeFor(db: StashDB, f: CatalogueFilters, nowMs = Date.now()): Promise<SceneScope> {
   const scope: SceneScope = {};
   if (f.fromYear) scope.from = `${f.fromYear - 1}-12-31`;
+  if (f.recentDays !== undefined) scope.from = recentFrom(f.recentDays, nowMs);
   const ids = (list: ({ id: string } | null)[]) => list.flatMap((x) => (x?.id ? [x.id] : []));
   if (f.noTags?.length) {
     const tags = ids(await db.tagsNamed(f.noTags).catch(() => []));
@@ -520,7 +526,12 @@ async function apply({ host, run, changes, room, filters, prune, db, nowMs, upco
   // done (`storeKept`).
   const split = await splitUpcoming(host.kv, changes.upserts, changes.deletes, held, { today: todayOf(nowMs), leftKept: run.leftKept ?? [], ...upcoming });
   if (split.keptBack.length > 0 && run.kind !== "import") await deleteScenes(kinds, split.keptBack);
-  const upserts = split.write;
+  // Recent days only: a Scene dated before the days (an edit's re-fetch asks StashDB without the
+  // Scope's date) is not written, nor removed: the date removes nothing through a walk (`scope.ts`).
+  const from = filters.recentDays !== undefined ? recentFrom(filters.recentDays, nowMs) : null;
+  const upserts = from === null ? split.write : split.write.filter((s) => held.has(s.id) || withinRecentDays(s, from, filters.recentDays!));
+  const outside = split.write.length - upserts.length;
+  if (outside > 0) run.counts.skipped = (run.counts.skipped ?? 0) + outside;
   spent.upserts = upserts;
   // The owner's filters: a Scene that fails is not written, and is removed if it was before.
   const wanted = upserts.filter((s) => held.has(s.id) || keepScene(s, filters));
@@ -596,6 +607,12 @@ async function apply({ host, run, changes, room, filters, prune, db, nowMs, upco
   // A kept Scene the import limit left no room for stays kept, as does one Ether did not take.
   const cut = wanted.slice(room).map((s) => s.id);
   return { ...spent, storeKept: () => split.store([...cut, ...notTaken]) };
+}
+
+/** Whether StashDB dates the Scene within the Recent days: after their date (`SceneScope.from`); none with 0 days. */
+function withinRecentDays(scene: StashScene, from: string, days: number): boolean {
+  const date = scene.release_date ?? scene.production_date;
+  return days > 0 && !!date && date > from;
 }
 
 /** Whether a host call failed by running out of time. */
@@ -759,7 +776,12 @@ export async function catalogueStep(given: Host, options: JobOptions = {}): Prom
     return finishAndSave(host, state, run, now(), filters, setting);
   }
   // The import scope StashDB filters: its Tag and Studio names as ids, once a run (`scopeSafe`).
-  if (!run.cursor && "walk" in head && head.walk === "scenes" && run.scope === undefined && hasScope(filters) && scopeSafe(state, run, filters)) run.scope = await scopeFor(db, filters);
+  // On Recent days only, every Scene walk asks with the Scope's date of the run's day (`recentFrom`), a sync's too:
+  // the date never removes a Scene through a walk, so it is always safe to ask with.
+  if (!run.cursor && "walk" in head && head.walk === "scenes" && run.scope === undefined) {
+    if (hasScope(filters) && scopeSafe(state, run, filters)) run.scope = await scopeFor(db, filters, Date.parse(now()));
+    else if (filters.recentDays !== undefined) run.scope = { from: recentFrom(filters.recentDays, Date.parse(now())) };
+  }
   const cursor = run.cursor ?? cursorFor(head, run, state);
 
   let step;

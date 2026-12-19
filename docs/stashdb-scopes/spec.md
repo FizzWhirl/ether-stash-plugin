@@ -183,6 +183,36 @@ And what is looked up is kept for good, so a Catalogue that starts small grows w
   through the walk (`keepsAllOf`, `MIXED_FILTER_KEY`) any more: the Scope's date leaves that
   removal, and the narrowing goes through the removal task, which keeps Touched Scenes (below). The
   other What to import filters remove as before.
+- **As built (#60):**
+  - `src/catalogue/scope.ts` reads the Scope (`scopeIn`, `stashDbScopeUnchosen`, `readRecentDays`,
+    `recentFrom`). The year (`importFromYear`) applies only on "From a year on", to both sources'
+    filters; an unset Scope with a year reads as from a year on, as v1 did, so `readFilters` needs
+    no state and the v1 `filterKey` is unchanged (a test holds the literal v1 keys).
+  - "Started" (an install not asked) is any of: `catalogue/state` with a finished or running run,
+    `catalogue/build` pressed, or set-up's `buildStarted`; all three are written only after a
+    Scope is chosen from now on, and by every v1 install that built.
+  - The gate is in `catalogueWanted` (the task's want), the catalogue task's Run now, Build the
+    Catalogue (`syncNowAction`, so the wizard's action too) and the wizard's build test;
+    `catalogueStep` itself is not gated. Needs attention's `stashdb-scope-unchosen` is said by
+    set-up step 2 while the checklist shows (as the keys' reasons are by step 1), and by health
+    always.
+  - `filterKey` adds `r` (the days) only on Recent days only. A sync's changed-Scenes walk on Recent
+    days only asks StashDB with the day's date (`scope.from`), and a Scene dated before the days
+    that an edit's re-fetch brings (asked without the date) is neither written nor removed: until
+    #62, an edit to a held Scene that has aged out of the days is not applied. Narrowing the days or
+    moving from a year to Recent days removes nothing through a walk (`keepsAllOf` ignores the
+    days); from the whole to a year still does until #68.
+  - 0 Recent days on Recent days only: the build and syncs walk no Scenes (the edit streams still
+    run).
+  - Settings order: StashDB's Scope, Released from (year), Days of recent Scenes, then the rest.
+- **Measured for #60 (estimated, 2026-12-19, no StashDB key used):** from the 2026-only build on
+  tw-c (Ether's `plugin_items.released` of 46,820 StashDB Scenes, built 2026-12-18): the 30 days to
+  2026-12-19 held 2,240 Scenes, the 30 days before that 3,034, then 3,340, and 3,837 four months
+  back (StashDB's users fill the newest days in over weeks: 2026's months fell from 4,944 in January
+  to 2,760 in November). So Recent days only is about 2,000 to 4,000 Scenes. That build wrote
+  46,587 Scenes in 27.7 minutes (32 calls; StashDB 4.6 min, items 3.6 min, Ether's writes 16.7
+  min), about 28 Scenes a second, so 30 days is about 2 minutes of building. Still to measure with
+  a real StashDB key on a test Ether: the build's time from a fresh install.
 
 ### The sync when StashDB is not whole (Q9)
 
@@ -369,5 +399,5 @@ about 4,200 of the 10,000 stay free. `test/storage-budget.test.ts` lists `lookup
   longer than 30 days; StashDB pages of 100; on a Studio's or Performer's page with both keys,
   ThePornDB's twin only on the "clearly more" verdict; trending Scenes kept on a Scope that is not
   whole; the feed unchanged; the Viewer's daily sweep for Ether-native state.
-- StashDB's Scenes a day are not measured here; the Recent days ticket measures the Recent days' size and
-  build time on a test Ether.
+- StashDB's Scenes a day: estimated by the Recent days ticket (#60) from held data (above, "Scopes",
+  "Measured for #60"); a run with a real StashDB key on a test Ether is still to do.

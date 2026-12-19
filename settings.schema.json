@@ -3,8 +3,43 @@
     {
       "id": "scope",
       "title": "What to import",
-      "description": "Which Scenes the Catalogue keeps, from either source. With StashDB, leave everything as it is to import all of it; changing these after the first build checks every StashDB Scene again. A ThePornDB Scene is checked when it is kept, so one kept before a change stays. Scenes left out are never stored. Ages come from the Performers' birth dates on StashDB or ThePornDB. For each gender: Required means a Scene needs at least one such Performer, Left out means it has none.",
+      "description": "Which Scenes the Catalogue keeps, from either source. With StashDB, choose its Scope first: nothing is built until you do. Changing these after the first build checks every StashDB Scene again. A ThePornDB Scene is checked when it is kept, so one kept before a change stays. Scenes left out are never stored. Ages come from the Performers' birth dates on StashDB or ThePornDB. For each gender: Required means a Scene needs at least one such Performer, Left out means it has none.",
       "fields": [
+        {
+          "key": "stashdbScope",
+          "kind": "select",
+          "label": "StashDB's Scope",
+          "description": "Which of StashDB's Scenes are imported; none is chosen for you. The whole of StashDB: about 1.1 million Scenes, hours to build and tens of gigabytes of disk; PostgreSQL is recommended for it. From a year on: every Scene from Released from (year) on. Recent days only: the Scenes of the last Days of recent Scenes, built in minutes. Only with a StashDB API key.",
+          "options": [
+            {
+              "value": "whole",
+              "label": "The whole of StashDB"
+            },
+            {
+              "value": "fromYear",
+              "label": "From a year on"
+            },
+            {
+              "value": "recent",
+              "label": "Recent days only"
+            }
+          ]
+        },
+        {
+          "key": "importFromYear",
+          "kind": "number",
+          "label": "Released from (year)",
+          "description": "With From a year on: Scenes released before this year are left out.",
+          "default": 0
+        },
+        {
+          "key": "recentDays",
+          "kind": "number",
+          "label": "Days of recent Scenes",
+          "min": 0,
+          "max": 365,
+          "description": "Both sources' Recent days, up to 365. StashDB on Recent days only imports the Scenes it dates within this many days, the newest first, then each new day's. ThePornDB imports every Scene it dates on each of these days, up to yesterday, the newest first, then each new day as it ends (with a StashDB key too, only the Scenes StashDB lacks); each day is walked again at 7 and at 30 days old for what ThePornDB has added since. A ThePornDB day is about 3,900 Scenes before the choices here (about 500 without creator sites) and 150 requests; Ether holds at most 2,000,000 items per add-on. Left empty: 30. 0: no recent Scenes from either."
+        },
         {
           "key": "genderFemale",
           "kind": "select",
@@ -126,13 +161,6 @@
           "default": "allowed"
         },
         {
-          "key": "importFromYear",
-          "kind": "number",
-          "label": "Released from (year)",
-          "description": "Leave out Scenes released before this year.",
-          "default": 0
-        },
-        {
           "key": "showUpcoming",
           "kind": "bool",
           "label": "List Scenes before their release date",
@@ -207,12 +235,6 @@
           "description": "Each one's whole history is imported, its own sites' too; one taken off keeps what it brought. The other choices here still apply. Only with a ThePornDB API token.",
           "default": [],
           "search": true
-        },
-        {
-          "key": "newReleaseDays",
-          "kind": "number",
-          "label": "Days of new ThePornDB Scenes",
-          "description": "Import the Scenes ThePornDB dates on each of the last this many days, up to yesterday, the newest first, then each new day as it ends; what they brought stays. Left empty: 7 (with a StashDB key too, only the Scenes StashDB lacks are kept). Each day is walked again at 7 and at 30 days old for what ThePornDB has added to it since. A day is about 3,900 Scenes before the choices here (about 500 without creator sites) and 150 requests, each walk again too; Ether holds at most 2,000,000 items per add-on. 0: off. Only with a ThePornDB API token."
         },
         {
           "key": "stashdbApiKey",

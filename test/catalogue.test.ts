@@ -33,7 +33,7 @@ const realScenes = JSON.parse(
 function hostWith(settings: Record<string, unknown> = {}): MemoryHost {
   const host = new MemoryHost();
   host.secrets.set(API_KEY_SECRET, "key");
-  (host as unknown as { settings: { get(): unknown } }).settings = { get: () => settings };
+  (host as unknown as { settings: { get(): unknown } }).settings = { get: () => ({ stashdbScope: "whole", ...settings }) };
   return host;
 }
 
