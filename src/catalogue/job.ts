@@ -501,8 +501,6 @@ interface ApplyContext {
   nowMs: number;
   /** Scenes dated after today (`upcoming.ts`). */
   upcoming: Omit<UpcomingRule, "today" | "leftKept">;
-  /** Whether this page is of a walk of every Scene (`onWalkOfEveryScene`). */
-  walkingAll: boolean;
 }
 
 /** What a step's write did: where its time went, what it wrote, and the kept list still to store. */
@@ -520,7 +518,7 @@ interface Applied {
   storeKept: () => Promise<string[]>;
 }
 
-async function apply({ host, run, changes, room, filters, prune, db, nowMs, upcoming, walkingAll }: ApplyContext): Promise<Applied> {
+async function apply({ host, run, changes, room, filters, prune, db, nowMs, upcoming }: ApplyContext): Promise<Applied> {
   const spent: Omit<Applied, "storeKept"> = { availabilityMs: 0, buildMs: 0, writeMs: 0, writes: 0, written: [], upserts: [] };
   const kinds = host.kinds;
   if (!kinds) throw new Error("kinds service missing: the manifest must declare the scene kind");
@@ -543,12 +541,12 @@ async function apply({ host, run, changes, room, filters, prune, db, nowMs, upco
   // a Scene dated outside the Scope's date is written only when the Catalogue holds it (a lookup's,
   // a Favourite's history's, a trending one, or one the Recent days left behind), and never removed
   // for its date (#68: the removal task removes what a narrower Scope leaves out, keeping Touched
-  // Scenes). Outside a walk of every Scene (a sync's changed Scenes, an edit's re-fetch) each such id
-  // is read from Ether (`held-item.ts`); a walk of every Scene asks StashDB with the date, unless a
-  // Tag or Studio left out makes it ask without (`scopeSafe`), and skips a Scene outside the date
-  // unread: neither written nor removed.
+  // Scenes). Each such id not held for a Local file is read from Ether (`held-item.ts`): a sync's
+  // changed Scenes, an edit's re-fetch, and a walk of every Scene a Tag or Studio left out makes ask
+  // without the date (`scopeSafe`); one held is written and judged without the date, one not held is
+  // neither written nor removed.
   const inDate = scopeDateOf(filters, nowMs);
-  const heldDecides = inDate !== null && !walkingAll;
+  const heldDecides = inDate !== null;
   const outsideIds = inDate === null ? [] : split.write.filter((s) => !held.has(s.id) && !inDate(s)).map((s) => s.id);
   const inEther = heldDecides && outsideIds.length > 0 ? await heldSceneIds(host, outsideIds) : new Set<string>();
   const upserts = inDate !== null ? split.write.filter((s) => held.has(s.id) || inEther.has(s.id) || inDate(s)) : split.write;
@@ -859,7 +857,7 @@ export async function catalogueStep(given: Host, options: JobOptions = {}): Prom
   const before = JSON.parse(JSON.stringify(run)) as Run;
   let applied;
   try {
-    applied = await apply({ host, run, changes: step.changes, room, filters, prune: mustPrune(state, run, filters), db, nowMs: Date.parse(now()), upcoming: { showAll: showUpcoming, releaseDue: isSceneWalk }, walkingAll });
+    applied = await apply({ host, run, changes: step.changes, room, filters, prune: mustPrune(state, run, filters), db, nowMs: Date.parse(now()), upcoming: { showAll: showUpcoming, releaseDue: isSceneWalk } });
   } catch (caught) {
     const message = caught instanceof Error ? caught.message : String(caught);
     // A write that ran out of Ether's 30 s for one host call is tried again smaller (a quarter,

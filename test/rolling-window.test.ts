@@ -11,7 +11,7 @@ import { handle } from "../src/plugin.ts";
 import { withLocalFile } from "../src/local/file-marks.ts";
 import { LocalFileStore } from "../src/local/store.ts";
 import { updatePackFileMatch } from "../src/playback/pack-match-record.ts";
-import { DUE_PAGE, MOST_DUE_PAGES, readDueList, readDuePage, SWEEP_PAGES } from "../src/scope/due.ts";
+import { DUE_PAGE, MOST_DUE_PAGES, readDueList, readDuePage, SWEEP_MS, SWEEP_PAGES } from "../src/scope/due.ts";
 import { noteLookedUp } from "../src/scope/seen.ts";
 import { EtherStores } from "../src/testing/ether-stores.ts";
 import { tpdbScene, tpdbUuid } from "../src/testing/fake-theporndb.ts";
@@ -70,8 +70,10 @@ const anyRequest = (w: Install, viewer: string) => gql(w, "FindScenes", "query F
  * Background work on two days running: a Scene past its last day goes only once a due list named it
  * a day before, for the Viewers' sweeps, so the first pass lists it and the second removes it.
  */
-async function twoPasses(w: { h: MemoryHost }, calls = 400) {
+async function twoPasses(w: { h: MemoryHost }, calls = 400, visit?: () => Promise<unknown>) {
   await runBackgroundWork(w, calls);
+  // A Viewer whose sweep ran within the week reads the list before its Scenes go.
+  await visit?.();
   days(1);
   await runBackgroundWork(w, calls);
 }
@@ -184,7 +186,7 @@ describe("The Rolling window", () => {
       await noteLookedUp(w.h, [ID(3)]);
       await star(false);
       days(1);
-      await twoPasses(w);
+      await twoPasses(w, 400, () => version(w, "12"));
       assert.deepEqual(held(w), [2, 3, 4].map(ID).sort(), "played, opened within the window, in the Scope");
     }),
   );
@@ -399,6 +401,72 @@ describe("The due list, paged (#68)", () => {
       days(1);
       await runBackgroundWork(w, 400);
       assert.deepEqual(held(w), [rated]);
+    }),
+  );
+
+  it(
+    "a page a Viewer's sweeps did not reach waits: 5 requests on a 100-page list read 50 pages, and only those go",
+    withClock(T0, async () => {
+      const w = await install({ keepUntouchedDays: 10 }, [scene(2, "2019-05-01")]);
+      await writeMany(w, MOST_DUE_PAGES * DUE_PAGE - 1);
+      days(40);
+      await runBackgroundWork(w, 1_000);
+      const listed = await dueIds(w);
+      assert.equal(listed.length, MOST_DUE_PAGES * DUE_PAGE);
+      for (let k = 0; k < 5; k++) await version(w, "40");
+      days(1);
+      await runBackgroundWork(w, 1_000);
+      assert.equal(held(w).length, MOST_DUE_PAGES * DUE_PAGE - 5 * SWEEP_PAGES * DUE_PAGE, "the 50 pages read went");
+      assert.ok(held(w).includes(listed[60 * DUE_PAGE]!), "a Scene on page 60 waits");
+    }),
+  );
+
+  it(
+    `a request starts no state call it has no time left for: calls of 400 ms fit twice in the sweep's ${SWEEP_MS} ms`,
+    withClock(T0, async () => {
+      const w = await install({ keepUntouchedDays: 10 }, [scene(2, "2019-05-01")]);
+      await writeMany(w, 4 * DUE_PAGE);
+      days(40);
+      await runBackgroundWork(w, 400);
+      let calls = 0;
+      const state = w.ether.state;
+      (w.h.kinds as unknown as Record<string, unknown>).state = (kind: string, asked: string[]) => (calls++, mock.timers.setTime(Date.now() + 400), state(kind, asked));
+      await version(w, "40");
+      assert.equal(calls, 2);
+    }),
+  );
+
+  it(
+    "once a Viewer has read the whole list, a request reads one small key and calls no state",
+    withClock(T0, async () => {
+      const w = await install({ keepUntouchedDays: 10 }, [scene(2, "2019-05-01")]);
+      await writeMany(w, 20);
+      days(40);
+      await runBackgroundWork(w, 400);
+      await version(w, "40");
+      const reads: string[] = [];
+      let states = 0;
+      const get = w.h.kv.get.bind(w.h.kv);
+      w.h.kv.get = (key: string) => (key.startsWith("scope/") && reads.push(key), get(key));
+      const state = w.ether.state;
+      (w.h.kinds as unknown as Record<string, unknown>).state = (kind: string, asked: string[]) => (states++, state(kind, asked));
+      await version(w, "40");
+      assert.deepEqual([reads, states], [["scope/ether/40"], 0]);
+    }),
+  );
+
+  it(
+    "a due list that cannot be read removes nothing, and the pass's end writes a new one",
+    withClock(T0, async () => {
+      const w = await install({ keepUntouchedDays: 10 }, [scene(2, "2019-05-01"), other(3, "2019-05-02")]);
+      days(40);
+      await w.h.kv.put("scope/due", "{not json");
+      await runBackgroundWork(w, 400);
+      assert.equal(held(w).length, 2);
+      assert.deepEqual(await dueIds(w), [ID(2), ID(3)].sort(), "written anew");
+      days(1);
+      await runBackgroundWork(w, 400);
+      assert.deepEqual(held(w), []);
     }),
   );
 });

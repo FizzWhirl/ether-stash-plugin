@@ -9,9 +9,11 @@ Ether it needs when that changes.
 
 - **A smaller StashDB Scope removes what it leaves out, gently:** the whole to From a year on or
   Recent days only, a later year, or fewer Days of recent Scenes no longer walks StashDB again.
-  Saving it starts "Removing untouched Scenes" at once; the Scenes the new Scope leaves out that
-  nobody touched go the next day, up to 50,000 a day, a page at a time. Played, rated, starred, in a
-  playlist, with a Local file or in a Pack, or opened within the Rolling window: kept. The Scope's
+  After saving, "Removing untouched Scenes" runs on Background work's next schedule instead of the
+  next day; the Scenes the new Scope leaves out that nobody touched go the day after, up to 50,000 a
+  day, a page at a time, once each Viewer active in the last week has read them as due. Played,
+  rated, starred, in a playlist, with a Local file or in a Pack, or opened within the Rolling window
+  (on the whole of StashDB too): kept. The Scope's
   help and set-up's step 2 say so before you save. A wider Scope walks StashDB again, as before.
 - **Upgrading from 1.0 keeps your Scope, and From a year on gains the rest:** an install that built
   on 1.0 keeps what it imports, with nothing to choose (StashDB's Scope stays empty: from a year on

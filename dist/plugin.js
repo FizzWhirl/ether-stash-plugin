@@ -986,7 +986,7 @@
         "import",
         "Choose what to import",
         record.buildStarted !== void 0,
-        "Choose StashDB's Scope first in the What to import tab of settings: the whole of StashDB, from a year on, or Recent days only. Narrow the rest there if you like. Widening it later checks every Scene again, and narrowing it removes the Scenes it leaves out unless played, rated, starred, in a playlist or with a file (a search finds them again), so choose now, then press Build the Catalogue."
+        "Choose StashDB's Scope first in the What to import tab of settings: the whole of StashDB, from a year on, or Recent days only. Narrow the rest there if you like. Widening it later checks every Scene again, and narrowing it removes the Scenes it leaves out unless played, rated, starred, in a playlist, with a Local file or in a Pack (a search or a page finds them again), so choose now, then press Build the Catalogue."
       ),
       thePornDBOnly ? step(
         3,
@@ -9827,18 +9827,10 @@ Answer with the JSON object only.` }
   function hexOf(id) {
     return id.toLowerCase().replace(THEPORNDB_PREFIX, "").replace(/[^0-9a-f]/g, "");
   }
-  async function stashDbWhole(host) {
-    try {
-      return scopeIn(await host.settings?.get() ?? {})?.kind === "whole";
-    } catch {
-      return false;
-    }
-  }
   async function noteLookedUp(host, ids, now = Date.now()) {
     const day = dayOf(now);
     const byKey = /* @__PURE__ */ new Map();
-    const stashDbToo = ids.some((id) => sourceOfId(id) === "stashdb") && !await stashDbWhole(host);
-    for (const id of ids) if (sourceOfId(id) === "theporndb" || stashDbToo && sourceOfId(id) === "stashdb") byKey.set(seenKey(id), [...byKey.get(seenKey(id)) ?? [], id]);
+    for (const id of ids) if (sourceOfId(id) === "theporndb" || sourceOfId(id) === "stashdb") byKey.set(seenKey(id), [...byKey.get(seenKey(id)) ?? [], id]);
     for (const [key, group] of byKey) {
       try {
         const seen = await readJSON(host.kv, key, (v) => typeof v === "object" && !Array.isArray(v)) ?? {};
@@ -9869,7 +9861,6 @@ Answer with the JSON object only.` }
     "src/scope/seen.ts"() {
       "use strict";
       init_scene_id();
-      init_scope();
       init_storage();
       DAY_MS3 = 864e5;
       SEEN_A_KEY = 1e3;
@@ -16511,7 +16502,7 @@ Answer with the JSON object only.` }
     const refetches = batchRefetches([...queued, ...found]).map((refetch) => ({ refetch }));
     run.tasks = [...head ? [head] : [], ...walks, ...refetches];
   }
-  async function apply({ host, run, changes, room, filters, prune, db, nowMs, upcoming, walkingAll }) {
+  async function apply({ host, run, changes, room, filters, prune, db, nowMs, upcoming }) {
     const spent = { availabilityMs: 0, buildMs: 0, writeMs: 0, writes: 0, written: [], upserts: [] };
     const kinds = host.kinds;
     if (!kinds) throw new Error("kinds service missing: the manifest must declare the scene kind");
@@ -16523,7 +16514,7 @@ Answer with the JSON object only.` }
     const split = await splitUpcoming(host.kv, changes.upserts, changes.deletes, held2, { today: todayOf(nowMs), leftKept: run.leftKept ?? [], ...upcoming });
     if (split.keptBack.length > 0 && run.kind !== "import") await deleteScenes(kinds, split.keptBack);
     const inDate = scopeDateOf(filters, nowMs);
-    const heldDecides = inDate !== null && !walkingAll;
+    const heldDecides = inDate !== null;
     const outsideIds = inDate === null ? [] : split.write.filter((s) => !held2.has(s.id) && !inDate(s)).map((s) => s.id);
     const inEther = heldDecides && outsideIds.length > 0 ? await heldSceneIds(host, outsideIds) : /* @__PURE__ */ new Set();
     const upserts = inDate !== null ? split.write.filter((s) => held2.has(s.id) || inEther.has(s.id) || inDate(s)) : split.write;
@@ -16750,7 +16741,7 @@ Answer with the JSON object only.` }
     const before = JSON.parse(JSON.stringify(run));
     let applied;
     try {
-      applied = await apply({ host, run, changes: step.changes, room, filters, prune: mustPrune(state, run, filters), db, nowMs: Date.parse(now()), upcoming: { showAll: showUpcoming, releaseDue: isSceneWalk }, walkingAll });
+      applied = await apply({ host, run, changes: step.changes, room, filters, prune: mustPrune(state, run, filters), db, nowMs: Date.parse(now()), upcoming: { showAll: showUpcoming, releaseDue: isSceneWalk } });
     } catch (caught) {
       const message = caught instanceof Error ? caught.message : String(caught);
       const timedOut = isTimeout(caught);
@@ -16914,6 +16905,12 @@ Answer with the JSON object only.` }
     if (kind === SCOPE_KINDS.fromYear) return from ? { kind: "fromYear", year: from } : null;
     return from ? { kind: "fromYear", year: from } : { kind: "whole" };
   }
+  function scopeNarrowed(before, now) {
+    if (now === null || now.kind === "whole") return false;
+    if (before === null || before.kind === "whole") return true;
+    if (before.kind === "fromYear") return now.kind === "recent" || now.year > before.year;
+    return now.kind === "recent" && now.days < before.days;
+  }
   async function readSettings(host) {
     try {
       return await host.settings?.get() ?? {};
@@ -17044,10 +17041,7 @@ Answer with the JSON object only.` }
     return (now.noTags ?? []).every((t) => (before.noTags ?? []).includes(t)) && (now.noStudios ?? []).every((t) => (before.noStudios ?? []).includes(t));
   }
   function onlyScopeDateNarrowed(before, now) {
-    if (filterKey(withoutScopeDate(before)) !== filterKey(withoutScopeDate(now))) return false;
-    if (before.recentDays !== void 0) return now.recentDays !== void 0 && now.recentDays < before.recentDays;
-    if (before.fromYear) return now.recentDays !== void 0 || (now.fromYear ?? 0) > before.fromYear;
-    return now.recentDays !== void 0 || !!now.fromYear;
+    return filterKey(withoutScopeDate(before)) === filterKey(withoutScopeDate(now)) && scopeNarrowed(scopeOfFilters(before), scopeOfFilters(now));
   }
   function keepsAllOf(before, now) {
     const scopeWider = scopeKeepsAllOf(before, now) && (now.minMinutes ?? 0) <= (before.minMinutes ?? 0) && (now.minAge ?? 0) <= (before.minAge ?? 0) && (!now.maxAge || !!before.maxAge && now.maxAge >= before.maxAge);
@@ -17132,7 +17126,7 @@ Answer with the JSON object only.` }
   function listsPerformer(gender, f) {
     return f.list.length === 0 || !!gender && f.list.includes(gender);
   }
-  var GENDER_VALUES, NO_FILTERS, SCOPE_SETTINGS, GENDER_SETTING, whole, GENDER_KEYS, LIST_GENDERS_SETTING, hasScope, MIXED_FILTER_KEY, THEPORNDB_NAMES_ASKED;
+  var GENDER_VALUES, NO_FILTERS, SCOPE_SETTINGS, GENDER_SETTING, whole, GENDER_KEYS, LIST_GENDERS_SETTING, hasScope, MIXED_FILTER_KEY, scopeOfFilters, THEPORNDB_NAMES_ASKED;
   var init_filters = __esm({
     "src/catalogue/filters.ts"() {
       "use strict";
@@ -17159,6 +17153,7 @@ Answer with the JSON object only.` }
       LIST_GENDERS_SETTING = "listGenders";
       hasScope = (f) => !!(f.fromYear || f.recentDays !== void 0 || f.minMinutes || f.minAge || f.maxAge || f.noTags?.length || f.noStudios?.length);
       MIXED_FILTER_KEY = "mixed";
+      scopeOfFilters = (f) => f.recentDays !== void 0 ? { kind: "recent", days: f.recentDays } : f.fromYear ? { kind: "fromYear", year: f.fromYear } : { kind: "whole" };
       THEPORNDB_NAMES_ASKED = 4;
     }
   });
@@ -21848,18 +21843,24 @@ Answer with the JSON object only.` }
     }
     return { ...draft, lasts, open };
   }
-  async function duePagesUpTo(kv, list, from, upTo) {
+  async function openDue(kv, page, today, swept) {
+    const list = await readDueList(kv).catch(() => null);
+    if (!list || list.day >= today) return null;
+    return { list, page, swept: Math.min(list.lasts.length, await swept(list)) };
+  }
+  async function dueIdsUpTo(kv, cursor, upTo) {
+    const { list } = cursor;
     const ids = /* @__PURE__ */ new Set();
-    let n2 = from;
+    let n2 = cursor.page;
     while (n2 < list.lasts.length && (n2 === 0 || upTo === null || list.lasts[n2 - 1] < upTo)) {
-      for (const id of await readDuePage(kv, list.gen, n2)) ids.add(id);
+      if (n2 < cursor.swept) for (const id of await readDuePage(kv, list.gen, n2)) ids.add(id);
       if (upTo !== null && list.lasts[n2] > upTo) break;
       n2++;
     }
-    return { ids, next: n2 };
+    return { ids, next: { ...cursor, page: n2 } };
   }
-  async function dropDuePages(kv, list, from, to) {
-    for (let n2 = from; n2 < to; n2++) await Promise.resolve(kv.delete(pageKey(list.gen, n2))).catch(() => void 0);
+  async function dropPassed(kv, from, to) {
+    for (let n2 = from.page; n2 < to.page; n2++) await Promise.resolve(kv.delete(pageKey(from.list.gen, n2))).catch(() => void 0);
   }
   async function publishDue(kv, draft, day) {
     if (draft.lasts.length > 0) await kv.put(DUE_KEY, JSON.stringify({ v: 2, gen: draft.gen, day, lasts: draft.lasts }));
@@ -21867,14 +21868,18 @@ Answer with the JSON object only.` }
     const keep5 = draft.lasts.length > 0 ? `scope/due/${draft.gen}/` : null;
     for (const key of await kv.list("scope/due/") ?? []) if (keep5 === null || !key.startsWith(keep5)) await kv.delete(key);
   }
+  var readThrough = (read8) => read8 !== void 0 && read8.pages >= read8.of;
   async function sweepDuePages(host, read8, answerBy, state) {
-    const list = await readDueList(host.kv).catch(() => null);
-    if (!list) return { read: read8, used: [] };
-    const started = Date.now();
+    const list = await readDueList(host.kv).catch(() => void 0);
+    if (list === void 0) return { read: read8, used: [] };
+    if (list === null) return { read: { gen: "", pages: 0, of: 0 }, used: [] };
+    const until2 = Math.min(answerBy, Date.now() + SWEEP_MS);
     let pages = read8?.gen === list.gen ? read8.pages : 0;
+    let slowest = 0;
     const used = [];
     for (let k = 0; k < SWEEP_PAGES && pages < list.lasts.length; k++) {
-      if (Date.now() >= answerBy || Date.now() - started >= SWEEP_MS) break;
+      if (until2 - Date.now() <= slowest) break;
+      const began = Date.now();
       try {
         const ids = await readDuePage(host.kv, list.gen, pages);
         const states = ids.length > 0 ? await state(ids) : [];
@@ -21882,9 +21887,113 @@ Answer with the JSON object only.` }
       } catch {
         break;
       }
+      slowest = Math.max(slowest, Date.now() - began);
       pages++;
     }
-    return { read: { gen: list.gen, pages }, used };
+    return { read: { gen: list.gen, pages, of: list.lasts.length }, used };
+  }
+
+  // src/scope/ether-touches.ts
+  init_kind();
+  init_stash_scene();
+  init_storage();
+  init_seen();
+  var playedKey = (id) => `scope/played/${hexOf(id)[0] ?? "0"}`;
+  var etherKey = (viewer) => `scope/ether/${viewer}`;
+  var SCENE_REF = `pk:${PLUGIN_ID}:${KIND}:`;
+  var PLAY_EVENTS = /* @__PURE__ */ new Set(["viewer.watch.watched", "viewer.watch.progress"]);
+  var isList2 = (v) => Array.isArray(v) && v.every((x) => typeof x === "string");
+  function playedInEvents(events) {
+    const ids = [];
+    let plays = false;
+    for (const e of events) {
+      if (typeof e?.name !== "string" || !PLAY_EVENTS.has(e.name)) continue;
+      plays = true;
+      let payload = e.payload;
+      if (typeof payload === "string") {
+        try {
+          payload = JSON.parse(payload);
+        } catch {
+          continue;
+        }
+      }
+      const ref = payload?.itemRef;
+      if (typeof ref === "string" && ref.startsWith(SCENE_REF) && ref.length > SCENE_REF.length) ids.push(ref.slice(SCENE_REF.length));
+    }
+    return { plays, ids };
+  }
+  async function notePlayedInEther(kv, ids) {
+    const byKey = /* @__PURE__ */ new Map();
+    for (const id of ids) byKey.set(playedKey(id), [...byKey.get(playedKey(id)) ?? [], id]);
+    for (const [key, group] of byKey) {
+      const had = await readJSON(kv, key, isList2) ?? [];
+      const all = /* @__PURE__ */ new Set([...had, ...group]);
+      if (all.size > had.length) await kv.put(key, JSON.stringify([...all]));
+    }
+  }
+  async function etherTouchedScenes(kv) {
+    const out = /* @__PURE__ */ new Set();
+    for (const key of [...await kv.list("scope/played/"), ...await kv.list("scope/ether/")]) {
+      const v = await readJSON(kv, key, (x) => typeof x === "object");
+      if (isList2(v)) for (const id of v) out.add(id);
+      else if (v) for (const id of [...v.starred ?? [], ...v.listed ?? [], ...v.used ?? []]) out.add(id);
+    }
+    return out;
+  }
+  var ACTIVE_DAYS = 7;
+  async function pagesSweptByAll(kv, list, today) {
+    let least = Infinity;
+    for (const key of await kv.list("scope/ether/") ?? []) {
+      const raw = await kv.get(key);
+      const rec = raw ? JSON.parse(raw) : null;
+      if (typeof rec?.day !== "number" || rec.day < today - ACTIVE_DAYS) continue;
+      least = Math.min(least, rec.due?.gen === list.gen ? rec.due.pages : 0);
+    }
+    return least;
+  }
+  async function sweepEtherState(host, viewer, answerBy, now = Date.now()) {
+    try {
+      const kinds = host.kinds;
+      if (!kinds?.favorites || !kinds.playlists || !kinds.state || Date.now() >= answerBy) return;
+      const day = dayOf(now);
+      const last = await readJSON(host.kv, etherKey(viewer), (v) => typeof v === "object" && typeof v.day === "number");
+      if (last?.day === day && readThrough(last.due)) return;
+      const read8 = async (call) => {
+        try {
+          return await call();
+        } catch {
+          return null;
+        }
+      };
+      const daily = last?.day !== day;
+      const favourites = daily ? await read8(() => kinds.favorites.call(kinds, KIND, { limit: 1e3 })) : null;
+      const lists = daily ? await read8(() => kinds.playlists.call(kinds, KIND)) : null;
+      const swept = await sweepDuePages(host, last?.due, answerBy, async (ids) => await kinds.state.call(kinds, KIND, ids));
+      const sameRead = swept.read?.gen === last?.due?.gen && swept.read?.pages === last?.due?.pages;
+      if (!daily && sameRead && swept.used.length === 0) return;
+      const next = {
+        day,
+        starred: favourites ? favourites.map((f) => f.id) : last?.starred ?? [],
+        listed: lists ? [...new Set(lists.flatMap((l) => l.items ?? []))] : last?.listed ?? [],
+        used: [.../* @__PURE__ */ new Set([...last?.used ?? [], ...swept.used])],
+        ...swept.read ? { due: swept.read } : {}
+      };
+      await host.kv.put(etherKey(viewer), JSON.stringify(next));
+    } catch {
+    }
+  }
+  async function playEventsDelivered(host, body) {
+    const events = Array.isArray(body.events) ? body.events : [];
+    const ids = events.map((e) => e?.id).filter((id) => typeof id === "string");
+    const played = playedInEvents(events);
+    if (played.ids.length > 0) {
+      try {
+        await notePlayedInEther(host.kv, played.ids);
+      } catch {
+        return { ack: [] };
+      }
+    }
+    return { ack: ids };
   }
 
   // src/scope/removal.ts
@@ -22045,99 +22154,6 @@ Answer with the JSON object only.` }
   init_storage();
   init_performer_pair_store();
   init_stashdb_lists();
-
-  // src/scope/ether-touches.ts
-  init_kind();
-  init_stash_scene();
-  init_storage();
-  init_seen();
-  var playedKey = (id) => `scope/played/${hexOf(id)[0] ?? "0"}`;
-  var etherKey = (viewer) => `scope/ether/${viewer}`;
-  var SCENE_REF = `pk:${PLUGIN_ID}:${KIND}:`;
-  var PLAY_EVENTS = /* @__PURE__ */ new Set(["viewer.watch.watched", "viewer.watch.progress"]);
-  var isList2 = (v) => Array.isArray(v) && v.every((x) => typeof x === "string");
-  function playedInEvents(events) {
-    const ids = [];
-    let plays = false;
-    for (const e of events) {
-      if (typeof e?.name !== "string" || !PLAY_EVENTS.has(e.name)) continue;
-      plays = true;
-      let payload = e.payload;
-      if (typeof payload === "string") {
-        try {
-          payload = JSON.parse(payload);
-        } catch {
-          continue;
-        }
-      }
-      const ref = payload?.itemRef;
-      if (typeof ref === "string" && ref.startsWith(SCENE_REF) && ref.length > SCENE_REF.length) ids.push(ref.slice(SCENE_REF.length));
-    }
-    return { plays, ids };
-  }
-  async function notePlayedInEther(kv, ids) {
-    const byKey = /* @__PURE__ */ new Map();
-    for (const id of ids) byKey.set(playedKey(id), [...byKey.get(playedKey(id)) ?? [], id]);
-    for (const [key, group] of byKey) {
-      const had = await readJSON(kv, key, isList2) ?? [];
-      const all = /* @__PURE__ */ new Set([...had, ...group]);
-      if (all.size > had.length) await kv.put(key, JSON.stringify([...all]));
-    }
-  }
-  async function etherTouchedScenes(kv) {
-    const out = /* @__PURE__ */ new Set();
-    for (const key of [...await kv.list("scope/played/"), ...await kv.list("scope/ether/")]) {
-      const v = await readJSON(kv, key, (x) => typeof x === "object");
-      if (isList2(v)) for (const id of v) out.add(id);
-      else if (v) for (const id of [...v.starred ?? [], ...v.listed ?? [], ...v.used ?? []]) out.add(id);
-    }
-    return out;
-  }
-  async function sweepEtherState(host, viewer, answerBy, now = Date.now()) {
-    try {
-      const kinds = host.kinds;
-      if (!kinds?.favorites || !kinds.playlists || !kinds.state || Date.now() >= answerBy) return;
-      const day = dayOf(now);
-      const last = await readJSON(host.kv, etherKey(viewer), (v) => typeof v === "object" && typeof v.day === "number");
-      const read8 = async (call) => {
-        try {
-          return await call();
-        } catch {
-          return null;
-        }
-      };
-      const daily = last?.day !== day;
-      const favourites = daily ? await read8(() => kinds.favorites.call(kinds, KIND, { limit: 1e3 })) : null;
-      const lists = daily ? await read8(() => kinds.playlists.call(kinds, KIND)) : null;
-      const swept = await sweepDuePages(host, last?.due, answerBy, async (ids) => await kinds.state.call(kinds, KIND, ids));
-      const sameRead = swept.read?.gen === last?.due?.gen && swept.read?.pages === last?.due?.pages;
-      if (!daily && sameRead && swept.used.length === 0) return;
-      const next = {
-        day,
-        starred: favourites ? favourites.map((f) => f.id) : last?.starred ?? [],
-        listed: lists ? [...new Set(lists.flatMap((l) => l.items ?? []))] : last?.listed ?? [],
-        used: [.../* @__PURE__ */ new Set([...last?.used ?? [], ...swept.used])],
-        ...swept.read ? { due: swept.read } : {}
-      };
-      await host.kv.put(etherKey(viewer), JSON.stringify(next));
-    } catch {
-    }
-  }
-  async function playEventsDelivered(host, body) {
-    const events = Array.isArray(body.events) ? body.events : [];
-    const ids = events.map((e) => e?.id).filter((id) => typeof id === "string");
-    const played = playedInEvents(events);
-    if (played.ids.length > 0) {
-      try {
-        await notePlayedInEther(host.kv, played.ids);
-      } catch {
-        return { ack: [] };
-      }
-    }
-    return { ack: ids };
-  }
-
-  // src/scope/touched.ts
   init_seen();
   function heldSceneOf2(item) {
     const stash = item.hints?.stash;
@@ -22205,13 +22221,7 @@ Answer with the JSON object only.` }
   var PAGE2 = 1e3;
   var DELETE_BATCH2 = 500;
   var DAY_MS8 = 864e5;
-  var freshPass = (now, scope, narrowing = false) => ({ cursor: "", read: 0, removed: 0, due: newDraft(now), duePage: 0, startedAt: now, scope, ...narrowing ? { narrowing: true } : {} });
-  function scopeNarrowed(before, now) {
-    if (now === null || now.kind === "whole") return false;
-    if (before === null || before.kind === "whole") return true;
-    if (before.kind === "fromYear") return now.kind === "recent" || now.year > before.year;
-    return now.kind === "recent" && now.days < before.days;
-  }
+  var freshPass = (now, scope) => ({ cursor: "", read: 0, removed: 0, due: newDraft(now), duePage: 0, startedAt: now, scope });
   var narrowedSince = (state, settings) => state.applied !== void 0 && scopeNarrowed(state.applied, scopeIn(settings));
   var readScopeState = async (host) => await readJSON(host.kv, STATE_KEY5, (v) => v?.v === 1) ?? { v: 1 };
   var saveScopeState = (host, state) => host.kv.put(STATE_KEY5, JSON.stringify(state));
@@ -22285,10 +22295,6 @@ Answer with the JSON object only.` }
     await new ReleaseStore(host).forget(ids);
   }
   var sceneCount2 = (k) => `${n(k)} Scene${k === 1 ? "" : "s"}`;
-  async function sweptScenes(host, list, pass, upTo, now) {
-    if (!list || list.day >= dayOf(now)) return { ids: /* @__PURE__ */ new Set(), next: pass.duePage };
-    return duePagesUpTo(host.kv, list, pass.duePage, upTo);
-  }
   async function removalStep(host, now) {
     const settings = await readSettings(host);
     const state = await readScopeState(host);
@@ -22299,12 +22305,12 @@ Answer with the JSON object only.` }
       }
       return { done: true, progress: "No untouched Scenes to remove." };
     }
-    const pass = state.pass ?? freshPass(now, scopeIn(settings), narrowedSince(state, settings));
+    const pass = state.pass ?? freshPass(now, scopeIn(settings));
     const page = await host.kinds.items(KIND, pass.cursor, PAGE2);
-    const list = await readDueList(host.kv);
-    const swept = await sweptScenes(host, list, pass, page.nextCursor ? page.items.at(-1)?.id ?? null : null, now);
     const reads = watchedReads(host);
-    const verdicts = await judge(reads.host, page.items, settings, swept.ids, now);
+    const cursor = await openDue(host.kv, pass.duePage, dayOf(now), (list) => pagesSweptByAll(reads.host.kv, list, dayOf(now)));
+    const swept = cursor ? await dueIdsUpTo(host.kv, cursor, page.nextCursor ? page.items.at(-1)?.id ?? null : null) : null;
+    const verdicts = await judge(reads.host, page.items, settings, swept?.ids ?? /* @__PURE__ */ new Set(), now);
     const failure = reads.failed();
     if (failure) throw failure instanceof Error ? failure : new Error(String(failure));
     if (verdicts.remove.length > 0) await removeScenes(host, verdicts.remove);
@@ -22314,11 +22320,11 @@ Answer with the JSON object only.` }
       read: pass.read + page.items.length,
       removed: pass.removed + verdicts.remove.length,
       due: await addDue(host.kv, pass.due, verdicts.due),
-      duePage: swept.next
+      duePage: swept?.next.page ?? pass.duePage
     };
     if (page.nextCursor) {
       await saveScopeState(host, { ...state, pass: next });
-      if (list && swept.next > pass.duePage) await dropDuePages(host.kv, list, pass.duePage, swept.next);
+      if (cursor && swept) await dropPassed(host.kv, cursor, swept.next);
       return { done: false, progress: `Removing untouched Scenes: ${sceneCount2(next.removed)} removed of ${n(next.read)} read.`, continueInMs: 0 };
     }
     await publishDue(host.kv, next.due, dayOf(now));

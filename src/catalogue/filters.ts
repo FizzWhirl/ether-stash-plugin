@@ -17,7 +17,7 @@ import type { StashDB, StashScene } from "../stashdb/client.ts";
 import { ageAt, sceneDuration } from "./item.ts";
 import { readApiKey, stashdbFor } from "../stashdb/key.ts";
 import { readThePornDBKey, thePornDBFor } from "../theporndb/key.ts";
-import { scopeIn } from "./scope.ts";
+import { scopeIn, scopeNarrowed, type StashDbScope } from "./scope.ts";
 
 /** StashDB's Performer genders, as the settings list them. */
 export const GENDER_VALUES = ["FEMALE", "MALE", "TRANSGENDER_FEMALE", "TRANSGENDER_MALE", "INTERSEX", "NON_BINARY"] as const;
@@ -200,11 +200,12 @@ export function scopeKeepsAllOf(before: CatalogueFilters, now: CatalogueFilters)
  * removes what the narrower Scope leaves out (`scope/removal.ts`, #68).
  */
 export function onlyScopeDateNarrowed(before: CatalogueFilters, now: CatalogueFilters): boolean {
-  if (filterKey(withoutScopeDate(before)) !== filterKey(withoutScopeDate(now))) return false;
-  if (before.recentDays !== undefined) return now.recentDays !== undefined && now.recentDays < before.recentDays;
-  if (before.fromYear) return now.recentDays !== undefined || (now.fromYear ?? 0) > before.fromYear;
-  return now.recentDays !== undefined || !!now.fromYear;
+  return filterKey(withoutScopeDate(before)) === filterKey(withoutScopeDate(now)) && scopeNarrowed(scopeOfFilters(before), scopeOfFilters(now));
 }
+
+/** The Scope a set of filters was made with, by its date. */
+const scopeOfFilters = (f: CatalogueFilters): StashDbScope =>
+  f.recentDays !== undefined ? { kind: "recent", days: f.recentDays } : f.fromYear ? { kind: "fromYear", year: f.fromYear } : { kind: "whole" };
 
 /**
  * Whether every Scene `before` kept is still kept by `now`, so a walk under `now` cannot find
