@@ -514,6 +514,25 @@ And what is looked up is kept for good, so a Catalogue that starts small grows w
     within their first ten requests of the day; one with fewer reads part, and the guarantee stays
     #67's: each due Scene was named a day before it goes. Every Viewer request now reads `scope/due`
     (one small `kv.get`) beside their record.
+  - **Measured on a throwaway Ether (2026-12-20, Ether v0.4.1 on SQLite, this branch's build;
+    the Catalogue synthetic, not a copy of live's):** 210,000 StashDB Scenes written through
+    Ether's `kinds.upsert` by a throwaway job (dates spread over 2005 to November 2026, 900
+    Studios, 20,000 Performers, 50 Tags; about 45 a second once past 50,000). The whole narrowed to
+    Recent days (30): the pass started about 2 minutes after the save (the next schedule) and read
+    the 210,000 in 5 minutes 10 seconds, listing 100 pages (50,000 Scenes). With the list's day
+    moved back by hand (no day passes on a throwaway), the next pass read 210,000 and removed
+    49,986 in about 27 minutes, and the one after read 160,014 and removed 49,974 in 16 minutes 23
+    seconds (the 14 and 26 left were dated 30 to 31 days back: due, not yet past their last day,
+    as the day had not really moved). Every 3 seconds through each pass a StashFlow list (25
+    Scenes by date), a title search, page 2,000 of a title sort, two owner pages (the add-on's and
+    its jobs) and a write (StashFlow's `sceneSaveActivity`, a Watch history write) were timed; none
+    failed. Idle: list 57 ms median, search 112 ms, page 49 ms, owner pages 2 ms. While listing:
+    53, 114, 47 and 2 ms medians (p95 69, 244, 57). While removing (the third pass): list 76 ms
+    median (p95 122, max 223), search 141 (p95 244), page 57 (p95 107, one 1.7 s), owner pages 2
+    (p95 3, max 329), the write 7 ms (p95 47, max 466). A Viewer's sweep of 10 pages added about
+    200 ms to each of their first ten requests after the list was published (about 20 ms a page:
+    the page's read and one `kinds.state` of 500). On PostgreSQL, and on live's real Catalogue,
+    still to see.
   - Tests: `test/scope-narrowing.test.ts` (the whole to Recent days; a year to Recent days after
     the day's pass; the whole to a year walks nothing and keeps a played Scene; a later year with a
     Tag left out walks for the Tag only; widening walks), `test/rolling-window.test.ts` "The due
