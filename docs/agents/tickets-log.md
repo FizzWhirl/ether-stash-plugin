@@ -904,3 +904,24 @@ Performer, Studio or Tag take StashDB ids only. No kind item field or manifest p
   whether the year keeps them. CHANGELOG line; the Scope's help says what an empty Scope reads as.
 - Settings help changed (`stashdbScope`). No kind item field, settings key or manifest permission.
   Matching unchanged.
+## #68 Narrowing the Scope (StashDB scopes 10)
+
+- **No walk for a narrower Scope date:** `catalogue/filters.ts` `onlyScopeDateNarrowed(before,
+  now)`; `job.ts` `filtersChanged(key, filters)` replaces the plain `filterKey` comparison in
+  `syncDue`, `walksEveryScene` and a run's `mixed`. The year left `scopeKeepsAllOf` (and so
+  `keepsAllOf`, `mustPrune`); `apply` skips a Scene outside the Scope's date on every Scope that is
+  not whole, a walk of every Scene too (neither written nor removed).
+- **The pass at once:** `scope/removal.ts` `scopeNarrowed(before, now)`; `scope/state.applied` (the
+  Scope the last pass started with), `pass.scope`, `pass.narrowing`. No `applied` is no narrowing.
+- **The due list, paged:** `src/scope/due.ts` (`DUE_KEY` and `MAX_DUE` moved there from
+  `ether-touches.ts`; `MAX_DUE` is now `MOST_DUE_PAGES` × `DUE_PAGE`, 100 × 500). `scope/due` is
+  `{v: 2, gen, day, lasts}`, pages `scope/due/<gen>/<n>`; `scope/state.dueDay` is gone (the list's
+  `day`), `pass.due` is a `DueDraft`, `pass.duePage` the published page the walk is at. Sweeps:
+  `sweepDuePages`, `scope/ether/<viewer>.due` `{gen, pages}`, 10 pages and 1 s a request at most.
+  Test helper to publish a list: `publishDue(kv, await addDue(kv, newDraft(now), ids), day)`.
+- **Docs:** the Scope's help, set-up step 2's body and the What to import group's description warn
+  of a smaller Scope; user guide "Untouched Scenes leave"; spec "As built (#68)" with the
+  throwaway's timings.
+- **Decisions:** listed by the first pass, removed the next day (#67's rule kept; the ticket said
+  the first pass); listing in id order, not most overdue first. No kind item field, manifest
+  permission or setting added. Matching unchanged.

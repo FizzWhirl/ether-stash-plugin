@@ -352,6 +352,14 @@ the Scenes library to Ether's own apps in Ether's console, and the removal runs 
 On the whole of StashDB with no ThePornDB Scenes nothing is removed, and the task does not run. An
 install that built from a year before StashDB's Scope existed removes nothing it held.
 
+**A smaller Scope** (the whole to From a year on or Recent days only, a later year, Recent days
+only from a year, fewer Days of recent Scenes) walks StashDB nothing again: saving it starts the
+task at once, which lists the Scenes the new Scope leaves out, and the next day's run removes those
+nobody touched (by the rules above; one opened within the Rolling window stays too). Up to 50,000
+go a day, so a Catalogue of the whole of StashDB narrowed to recent days empties over about three
+weeks, a page at a time, while Ether stays responsive. A wider Scope walks StashDB again, as any
+other change under What to import does.
+
 Then narrow it to what you watch if you like: which genders to require or leave out, the shortest
 length, Performers' ages, and Tags and Studios to leave out. Each choice is explained under
 [Settings](#settings). Choose now: changing these after the first build means checking every Scene

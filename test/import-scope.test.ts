@@ -81,7 +81,8 @@ describe("the import scope", () => {
     const scoped: CatalogueFilters = { ...none, fromYear: 2010, noTags: ["VR"] };
     assert.equal(keepsAllOf(none, scoped), false);
     assert.equal(keepsAllOf(scoped, none), true);
-    assert.equal(keepsAllOf(scoped, { ...none, fromYear: 2015, noTags: ["VR"] }), false);
+    assert.equal(keepsAllOf(scoped, { ...none, fromYear: 2015, noTags: ["VR"] }), true, "a later year removes nothing through a walk (#68: the removal task does)");
+    assert.equal(keepsAllOf(scoped, { ...none, fromYear: 2015, noTags: ["VR", "Solo"] }), false, "another Tag left out does");
     assert.equal(keepsAllOf(scoped, { ...none, fromYear: 2005 }), true);
   });
 
