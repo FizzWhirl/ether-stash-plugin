@@ -96,7 +96,7 @@ describe("The Status page names StashDB's Scope", () => {
       assert.equal(valueOf(rows, "scope"), "Recent days only: 30 days, 3 Scenes");
       assert.equal(valueOf(rows, "looked-up"), "1", "Scene 5, opened within the Rolling window");
       assert.equal(valueOf(rows, "removed"), "None (just now)");
-      assert.equal(valueOf(rows, "due"), "2 untouched Scenes, at the next pass");
+      assert.equal(valueOf(rows, "due"), "2 untouched Scenes at the next pass, after each recent Viewer's next visit");
       await visit(t.w);
       days(1);
       await runBackgroundWork(t.w, 400);
@@ -104,6 +104,19 @@ describe("The Status page names StashDB's Scope", () => {
       rows = await catalogue(t.w);
       assert.equal(valueOf(rows, "removed"), "2 Scenes (just now)");
       assert.equal(valueOf(rows, "due"), undefined, "none due");
+    }),
+  );
+
+  it(
+    "Due to leave counts only what the next pass removes: a Scene whose last day is tomorrow goes the pass after",
+    withClock(T0, async () => {
+      const t = await install({ stashdbScope: "whole" });
+      // Dated 29 days ago: within the 30 Recent days until tomorrow ends.
+      await t.w.h.kinds.upsert(KIND, [{ id: uuid(8), title: "Harbour 8", level: "scene", released: Math.floor((T0 - 29 * DAY) / 1000), hints: { date: dateOf(T0 - 29 * DAY) } }]);
+      await runBackgroundWork(t.w, 400);
+      t.save({ stashdbScope: "recent" });
+      await runBackgroundWork(t.w, 400);
+      assert.equal(valueOf(await catalogue(t.w), "due"), "4 untouched Scenes at the next pass, after each recent Viewer's next visit; 1 more later");
     }),
   );
 
@@ -121,6 +134,24 @@ describe("The Status page names StashDB's Scope", () => {
       const step = await removalTask.step(t.w.h, Date.now(), undefined);
       assert.equal(step.done, false);
       assert.equal(valueOf(await catalogue(t.w), "pass"), "Narrowing the Scope: 1,000 of about 1,506 read, none removed yet");
+    }),
+  );
+
+  it(
+    "the whole narrowed to Recent days, with no ThePornDB Scenes and so no pass before it, says Narrowing the Scope",
+    withClock(T0, async () => {
+      const t = await install({ stashdbScope: "whole" });
+      await t.w.h.kinds.upsert(
+        KIND,
+        Array.from({ length: 1500 }, (_, i) => ({ id: `5b0c2b1e-0000-4000-9000-${String(i).padStart(12, "0")}`, title: `Old ${i}`, level: "scene", released: Math.floor((T0 - 4000 * DAY) / 1000), hints: { date: "2015-12-01" } })),
+      );
+      await runBackgroundWork(t.w, 400);
+      // Ether delivers the new settings to `/ether/configure` and stores them only once it answered.
+      await handle({ method: "POST", path: "/ether/configure", body: { hintProviders: false, stashdbScope: "recent" } }, t.w.h);
+      t.save({ stashdbScope: "recent" });
+      const step = await removalTask.step(t.w.h, Date.now(), undefined);
+      assert.equal(step.done, false);
+      assert.match(valueOf(await catalogue(t.w), "pass") ?? "", /^Narrowing the Scope: 1,000 (of about [\d,]+ )?read, none removed yet$/);
     }),
   );
 
