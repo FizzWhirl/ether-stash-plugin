@@ -18,9 +18,9 @@ Ether it needs when that changes.
 - **ThePornDB's creator sites: Only when looked up, the new default:** creator sites' Scenes come
   in only when a search, a Studio's, Performer's or Tag's page, a Favourite's history or a Release
   found for one brings them, never through Days of recent Scenes; your indexers find about 1 in 70
-  of them. A creator's own site is now told apart too: a Studio named after a Performer of the
+  of them. A single creator's own Studio is now told apart too: a Studio named after a Performer of the
   Scene, or one with no parent or network that has one person in nearly all its newest Scenes (read
-  once a site, while importing the recent days). A Studio named `My Dirty Hobby: <creator>` under
+  once a Studio, while importing the recent days). A Studio named `My Dirty Hobby: <creator>` under
   `MyDirtyHobby` is a creator's page too. Off and On are as before, and a saved switch keeps its
   choice.
 - **Upgrading from 1.0 keeps your Scope, and From a year on gains the rest:** an install that built

@@ -178,16 +178,16 @@ history comes only from a Favourite or the always-import list below). With ThePo
 Status page's Scenes in Ether and the Scenes Available are as each hourly sync left them.
 **ThePornDB's creator sites** (What to import) decides where creator sites' Scenes are kept: a
 creator's own page on a clip platform (a Studio named like `ManyVids: <creator>`, or one under such
-a platform), or a creator's own site (a Studio named after a Performer of the Scene, or one with no
+a platform), or a single creator's own Studio (one named after a Performer of the Scene, or one with no
 parent or network that has one person in at least 80% of its newest 25 Scenes; the add-on reads a
-site's newest Scenes once, while importing the Days of recent Scenes, and again after about 90
+Studio's newest Scenes once, while importing the Days of recent Scenes, and again after about 90
 days). They are most of ThePornDB's new Scenes, and your indexers find few of them: measured in
 December 2026, about 1 in 70, against 2 in 5 of studios' Scenes. **Only when looked up**, as
 installed, keeps them when a search, a Studio's, Performer's or Tag's page, a Favourite's history or
 a Release found for one brings them, and never through Days of recent Scenes; once kept they leave
-with the Rolling window like any Scene nobody touched. A creator's own site is told apart once its
+with the Rolling window like any Scene nobody touched. A single creator's own Studio is told apart once its
 Scenes have been read, so its first Scenes the import meets are kept as a studio's. **Off** keeps
-none (a site found to be one creator's stays out of a search too); **On** keeps them like any
+none (a Studio found to be a single creator's stays out of a search too); **On** keeps them like any
 other. A switch saved before this choice existed stays Off or On.
 Two settings under What to import widen it:
 **ThePornDB Studios to always import** (type to search ThePornDB's Studios, empty at first) has each
@@ -383,7 +383,7 @@ With ThePornDB alone the add-on imports the Days of recent Scenes, the Scenes yo
 find Releases of, your Viewers' Favourite Studios and Performers, and what a Viewer opens or
 searches for, and these choices say which of their Scenes are kept. To widen it, add **ThePornDB Studios to always import**, or a
 different number of **Days of recent Scenes** (30 unless you change it; see above). **ThePornDB's creator sites** is Only when looked up: a creator's
-own page or site comes in only when a Viewer looks it up or a Favourite brings it (see above). These ThePornDB settings are together at the
+own page or Studio comes in only when a Viewer looks it up or a Favourite brings it (see above). These ThePornDB settings are together at the
 foot of the step; without a ThePornDB token they do nothing.
 
 ### 3. Build the Catalogue

@@ -125,6 +125,29 @@ describe("with only a ThePornDB key, a file whose pHash ThePornDB knows", () => 
     }),
   );
 
+  // #83: a fingerprint hit is a lookup, so on "Only when looked up" (the default) a creator site's Scene takes its file; on Off it does not.
+  it(
+    "is a creator site's Scene's Local file on Only when looked up, and a Local Scene on Off",
+    withClock(async () => {
+      const manyvids = { uuid: tpdbUuid(500, 1), id: 500, parent_id: null, network_id: null, name: "ManyVids", url: null };
+      const page = { uuid: tpdbUuid(501, 1), id: 501, parent_id: 500, network_id: 500, name: "ManyVids: sisirose", url: null, parent: manyvids, network: manyvids };
+      const clip = { ...onThePornDB(1, "Sisi Custom Clip", PHASH), site: page };
+      const id = thePornDbId(tpdbUuid(1));
+      const w = install({ "clip.mp4": video() });
+      w.tpdb.scenes = [clip];
+      await scan(w);
+      assert.deepEqual(await localFiles(w.host, id), ["clip.mp4"]);
+      assert.equal(isLocalScene(w.host), false);
+
+      const off = install({ "clip.mp4": video() });
+      (off.host as unknown as { settings: unknown }).settings = { get: () => ({ creatorSites: false }) };
+      off.tpdb.scenes = [clip];
+      await scan(off);
+      assert.equal(off.host.storedItems("scene").some((i) => i.id === id), false);
+      assert.equal(isLocalScene(off.host), true);
+    }),
+  );
+
   it(
     "is found for every such file, ThePornDB's pace waited for",
     withClock(async () => {
