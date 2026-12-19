@@ -7,6 +7,12 @@ Ether it needs when that changes.
 
 ## [Unreleased]
 
+- **Both sources within the search outside the whole of StashDB:** with both keys on From a year
+  on or Recent days only, a Viewer's search and a StashDB Studio's or Performer's page ask StashDB
+  first and ThePornDB in the time left, each Scene shown once (StashDB's where StashDB has it).
+  ThePornDB's missing Scenes of a StashDB Studio or Performer (where it clearly has more) add to the
+  page's count, so the Viewer scrolls on to them. When StashDB takes the time, ThePornDB's part is
+  fetched by Background work and shows next time.
 - **A Favourite brings in their whole StashDB history:** on any Scope but the whole of StashDB
   (from a year on, or Recent days only), favouriting a StashDB Studio or Performer in StashFlow
   brings in every Scene StashDB lists for them, whatever its date, as Background work ("Whole

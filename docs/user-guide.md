@@ -297,7 +297,11 @@ StashFlow, and a StashDB Studio's or Performer's page, ask StashDB within the re
 it finds (What to import's other choices still apply), so each Scene opens and plays. A Studio's or
 Performer's page counts all of StashDB's Scenes of them, and each next page is fetched as the Viewer
 scrolls. When StashDB is slow, the page shows what is held and Background work ("What Viewers look
-up on StashDB") fetches the rest. On the whole of StashDB nothing is looked up.
+up on StashDB") fetches the rest. On the whole of StashDB nothing is looked up. With a ThePornDB
+token too, StashDB is asked first and ThePornDB in the time left, each Scene shown once (StashDB's
+where StashDB has it); a StashDB Studio's or Performer's page counts StashDB's Scenes plus
+ThePornDB's extras kept (below). When StashDB takes the time, ThePornDB's part is left to
+Background work and shows next time.
 
 Then narrow it to what you watch if you like: which genders to require or leave out, the shortest
 length, Performers' ages, and Tags and Studios to leave out. Each choice is explained under
