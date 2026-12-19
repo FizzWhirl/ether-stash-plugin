@@ -7,6 +7,10 @@ Ether it needs when that changes.
 
 ## [Unreleased]
 
+- **Days of new ThePornDB Scenes are walked again:** ThePornDB fills a day in over weeks, so each
+  day imported is walked again when it is 7 days old and when it is 30, keeping what was added since
+  (about 150 ThePornDB requests each, two a day, after the new days). The Status page's row adds how
+  many days were walked again.
 - **With both keys, a Scene StashDB adds later shows once:** once a day, Background work's
   "ThePornDB Scenes into StashDB" looks again at the ThePornDB Scenes released in the last 30 days
   and Merges each that StashDB has since added, by the same strict rule (StashDB requests only).

@@ -175,14 +175,14 @@ describe("Build the Catalogue on a ThePornDB-only install", () => {
     assert.equal(await thePornDBWideningTask.wanted(w.h, T0 + DAY), QUEUE);
   }));
 
-  it("adds each new day as it ends, and asks no day twice", withClock(T0, async () => {
+  it("adds each new day as it ends, then walks again the day now 7 days old", withClock(T0, async () => {
     const { w, meadows } = world();
     await build(w);
     await runBackgroundWork(w);
     const asked = w.tpdb.received.length;
     mock.timers.setTime(T0 + DAY);
     await runBackgroundWork(w);
-    assert.deepEqual([...new Set(scenesAsked(w, asked))], [dayOf(T0)], "only the day that ended");
+    assert.deepEqual([...new Set(scenesAsked(w, asked))], [dayOf(T0), dayOf(T0 - 6 * DAY)], "the day that ended, then the day walked again (theporndb-rewalk.test.ts)");
     assert.ok(keptIds(w).has(idOf(meadows[0]!)));
   }));
 

@@ -527,3 +527,15 @@ Performer, Studio or Tag take StashDB ids only. No kind item field or manifest p
 - **Seams to reuse:** `stashDbHolds`' `FromCatalogue`; `heldSceneOf`; `standInTitle` (`item.ts`).
 - **Matching:** when a Scene is Merged changes (not how): reviewed before landing. No kind item
   field, settings key or manifest permission added.
+
+## Days of new ThePornDB Scenes walked again (2026-12-19)
+
+- **Built:** `windowStep` (`theporndb/widening.ts`) walks each day it walked again at 7 and 30 days
+  old (`AGAIN_AT`), after the window's own days, newest first, at level 3 (`windowLevel`). The window
+  state gains `again` (day → `{next?, times?}`, kept to 37 days old) and `rewalk` (the re-walk's own
+  place, so a day ending meanwhile does not restart it); `walked`, `day/list/page`, `kept` and `total`
+  (now counting re-walks' Scenes) as before. Same key, a few KB at most.
+- **Held Scenes are skipped** by `walkDayPage(…, skipHeld)`: the keep rewrote every Scene given, so a
+  re-walk checks each with `keptThePornDBItem` (an Ether keyset read, no ThePornDB request) first.
+- **Seams to reuse:** `walkDayPage`'s `skipHeld`; `AGAIN_AT`.
+- **Matching:** unchanged. No kind item field, settings key or manifest permission added.

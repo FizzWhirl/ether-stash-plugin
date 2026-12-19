@@ -21436,16 +21436,27 @@ Answer with the JSON object only.` }
       return [];
     }
   }
+  var AGAIN_AT = [7, 30];
+  var LATE_DAYS = 7;
+  var LAST_AGE = AGAIN_AT.at(-1);
   var readWindow = async (host) => await readJSON(host.kv, WINDOW_KEY, (v) => v?.v === 1 && Array.isArray(v.walked)) ?? { v: 1, walked: [], kept: 0 };
   function windowDays(days, now) {
     return Array.from({ length: days }, (_, i) => new Date(now - (i + 1) * DAY_MS5).toISOString().slice(0, 10));
   }
+  var ageOf3 = (day, now) => Math.floor((Date.parse(new Date(now).toISOString().slice(0, 10)) - Date.parse(day)) / DAY_MS5);
+  var nextAgain = (age2) => AGAIN_AT.find((a) => a > age2);
+  function againKept(again, now) {
+    return Object.fromEntries(Object.entries(again ?? {}).filter(([d]) => ageOf3(d, now) <= LAST_AGE + LATE_DAYS));
+  }
   async function daysToWalk(host, now) {
     const days = windowDays(await readNewReleaseDays(host), now);
     const state = await readWindow(host);
-    return { due: days.filter((d) => !state.walked.includes(d)), days, state };
+    const due = days.filter((d) => !state.walked.includes(d));
+    const again = againKept(state.again, now);
+    const dueAgain = days.length === 0 ? [] : Object.keys(again).filter((d) => again[d].next !== void 0 && ageOf3(d, now) >= again[d].next && !due.includes(d)).sort().reverse();
+    return { due, dueAgain, days, state };
   }
-  async function walkDayPage(host, token, day, at, lists, now, doing) {
+  async function walkDayPage(host, token, day, at, lists, now, doing, skipHeld = false) {
     let got;
     try {
       got = await thePornDBFor(host, token).scenesOn(at.list, day, at.page);
@@ -21454,9 +21465,15 @@ Answer with the JSON object only.` }
       if (later) return { refused: later };
       throw caught;
     }
+    let scenes2 = got.items.map(sceneFromThePornDB);
+    if (skipHeld) {
+      const held2 = /* @__PURE__ */ new Set();
+      for (const s of scenes2) if (await keptThePornDBItem(host, s.id.toLowerCase())) held2.add(s.id);
+      scenes2 = scenes2.filter((s) => !held2.has(s.id));
+    }
     let kept2;
     try {
-      kept2 = await keepThePornDBScenes(host, got.items.map(sceneFromThePornDB), now, { newScenes: true });
+      kept2 = scenes2.length === 0 ? { written: [] } : await keepThePornDBScenes(host, scenes2, now, { newScenes: true });
     } catch (caught) {
       const later = refused(caught, doing);
       if (later) return { refused: later };
@@ -21473,22 +21490,43 @@ Answer with the JSON object only.` }
   }
   async function windowStep(host, now) {
     const token = await readThePornDBKey(host);
-    const { due, days, state } = await daysToWalk(host, now);
-    if (!token || due.length === 0) return { done: true, progress: "No new releases to import from ThePornDB." };
+    const { due, dueAgain, days, state } = await daysToWalk(host, now);
+    if (!token || due.length + dueAgain.length === 0) return { done: true, progress: "No new releases to import from ThePornDB." };
     if (await stashDbKeyRemoved(host)) return { done: true, progress: `Importing ThePornDB's new releases waits: ${KEY_REMOVED_TEXT}.` };
     const lists = await listsKept(host);
-    const { day, at } = resumeAt(state, due, lists);
-    const walked = await walkDayPage(host, token, day, at, lists, now, `Importing ThePornDB's releases of ${day}`);
+    const first = due.length > 0;
+    const under = first ? state : state.rewalk ?? {};
+    const { day, at } = resumeAt(under, first ? due : dueAgain, lists);
+    const doing = first ? `Importing ThePornDB's releases of ${day}` : `Importing ThePornDB's releases of ${day} again`;
+    const walked = await walkDayPage(host, token, day, at, lists, now, doing, !first);
     if ("refused" in walked) return walked.refused;
     const total = (state.total ?? 0) + walked.kept;
-    const next = { v: 1, walked: state.walked.filter((d) => days.includes(d)), kept: (day === state.day ? state.kept : 0) + walked.kept, ...total ? { total } : {} };
+    const again = againKept(state.again, now);
+    const next = { v: 1, walked: state.walked.filter((d) => days.includes(d)), kept: state.kept, ...total ? { total } : {} };
+    if (first) {
+      next.kept = (day === state.day ? state.kept : 0) + walked.kept;
+      if (state.rewalk) next.rewalk = state.rewalk;
+    }
     const ended = walked.next === null;
-    if (ended) next.walked.push(day);
-    else Object.assign(next, { day, page: walked.next.page, ...walked.next.list !== "scenes" ? { list: walked.next.list } : {} });
+    const dayKept = first ? next.kept : (day === state.rewalk?.day ? state.rewalk.kept : 0) + walked.kept;
+    if (ended) {
+      const age2 = ageOf3(day, now);
+      const at2 = nextAgain(age2);
+      if (first) {
+        next.walked.push(day);
+        if (age2 < LAST_AGE) again[day] = { ...at2 !== void 0 ? { next: at2 } : {} };
+      } else {
+        const times = (again[day]?.times ?? 0) + 1;
+        again[day] = { ...at2 !== void 0 ? { next: at2 } : {}, times };
+        delete next.rewalk;
+      }
+    } else if (first) Object.assign(next, { day, page: walked.next.page, ...walked.next.list !== "scenes" ? { list: walked.next.list } : {} });
+    else next.rewalk = { day, page: walked.next.page, kept: dayKept, ...walked.next.list !== "scenes" ? { list: walked.next.list } : {} };
+    if (Object.keys(again).length > 0) next.again = again;
     await host.kv.put(WINDOW_KEY, JSON.stringify(next));
     if (total > 0) await noteSetup(host, "newScenesKept", now);
-    const said = `Kept ${n(next.kept)} of ThePornDB's releases of ${day}`;
-    const left = due.length - (ended ? 1 : 0);
+    const said = first ? `Kept ${n(dayKept)} of ThePornDB's releases of ${day}` : `Kept ${n(dayKept)} more of ThePornDB's releases of ${day}, walked again`;
+    const left = due.length + dueAgain.length - (ended ? 1 : 0);
     if (left === 0) return { done: true, progress: `${said}; done.` };
     return { done: false, progress: `${said}; ${n(left)} ${left === 1 ? "day" : "days"} to import.`, continueInMs: REQUEST_GAP_MS };
   }
@@ -21497,12 +21535,14 @@ Answer with the JSON object only.` }
     if (days.length === 0) return null;
     const walked = days.filter((d) => state.walked.includes(d)).length;
     const kept2 = state.total ?? 0;
-    return `${n(walked)} of ${n(days.length)} ${days.length === 1 ? "day" : "days"}, ${n(kept2)} ${kept2 === 1 ? "Scene" : "Scenes"} kept`;
+    const again = Object.entries(state.again ?? {}).filter(([d, a]) => (a.times ?? 0) > 0 && ageOf3(d, now) <= LAST_AGE).length;
+    const said = `${n(walked)} of ${n(days.length)} ${days.length === 1 ? "day" : "days"}, ${n(kept2)} ${kept2 === 1 ? "Scene" : "Scenes"} kept`;
+    return again > 0 ? `${said}, ${n(again)} ${again === 1 ? "day" : "days"} walked again` : said;
   }
   async function windowLevel(host, now) {
     if (!await readThePornDBKey(host) || await stashDbKeyRemoved(host)) return null;
-    const { due, days } = await daysToWalk(host, now);
-    if (due.length === 0) return null;
+    const { due, dueAgain, days } = await daysToWalk(host, now);
+    if (due.length === 0) return dueAgain.length > 0 ? QUEUE : null;
     return due.includes(days.at(-1)) && await thePornDBAlone(host) ? FIRST : QUEUE;
   }
   var windowWanted = async (host, now) => await windowLevel(host, now) !== null;
