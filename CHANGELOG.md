@@ -7,6 +7,14 @@ Ether it needs when that changes.
 
 ## [Unreleased]
 
+- **StashFlow's Studios, Performers and Tags tabs work with ThePornDB alone:** they failed ("The
+  server could not complete the request") without a StashDB key. Now they list ThePornDB's own
+  Studios, Performers and Tags, asked of ThePornDB while the Viewer waits (a few seconds at most,
+  never more than two requests ahead of Background work), with their search, Favourites only, a
+  Studio, Performer or Tag opened, Studio logos and Performer pictures. A page shown in the last 10
+  minutes is not asked again; while ThePornDB is busy or refusing, a page comes back empty instead
+  of an error. In ThePornDB's order, with 0 Scenes each (ThePornDB gives no count). With both keys,
+  nothing changes.
 - **Days of new ThePornDB Scenes are walked again:** ThePornDB fills a day in over weeks, so each
   day imported is walked again when it is 7 days old and when it is 30, keeping what was added since
   (about 150 ThePornDB requests each, two a day, after the new days). The Status page's row adds how
