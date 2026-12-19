@@ -1,11 +1,48 @@
-// A ThePornDB Studio or Performer a Viewer opens in StashFlow (#7): answered from what kept Scenes
-// name them (`theporndb/keep.ts`), never by asking ThePornDB while the Viewer waits, and their
-// ThePornDB Scenes asked for in Background work (`theporndb/on-demand.ts`). StashDB's own answer
-// these from StashDB (`directory.ts`).
+// ThePornDB's Studios, Performers and Tags in StashFlow.
+//
+// **With both keys** (or a StashDB key alone) StashDB's directory answers the lists
+// (`directory.ts`), and a ThePornDB Studio or Performer a Viewer opens is answered from what kept
+// Scenes name them (`theporndb/keep.ts`), never by asking ThePornDB while the Viewer waits (#7).
+// Opening one asks for its ThePornDB Scenes in Background work (`theporndb/on-demand.ts`).
+//
+// **With ThePornDB alone** (a token saved, no StashDB key; the Owner's decision of 2026-12-19) the
+// Studios, Performers and Tags tabs, their search (`q`), the single reads by a `tpdb-` id and
+// Favourites only are answered live from ThePornDB within the Viewer's request: `/sites`,
+// `/performers` and `/tags`, 25 a page, with `q` to search.
+//
+// - **The budget and the pace** are a search's (`on-demand.ts`): ThePornDB's answers within
+//   `VIEWER_WAIT_MS` (4 s, Ether's `timeoutMs`) from the request's first ask, each taking the pool's
+//   next turn at once (`getNow`), at most `VIEWER_AHEAD_MS` (two turns) ahead of Background work.
+// - **Kept briefly:** each answer, cut to what a row shows, is kept `LIVE_KEEP_MS` in one of
+//   `LIVE_BUCKETS` storage keys, so StashFlow asking the same page again (on any instance) asks
+//   ThePornDB nothing.
+// - **Never an error:** paced, cooling down, slow or failing, the Viewer gets what is known: a
+//   kept answer, the name kept Scenes gave (a single read, a Favourite), else an empty page.
+// - **Order:** ThePornDB's own, whatever the sort: which orders `/sites`, `/performers` and `/tags`
+//   take was never measured, and an unknown `orderBy` is a 422 on `/scenes`. Favourites only are
+//   sorted here by name when asked, else newest star first.
+// - **Counts:** ThePornDB's answers give a list's total (`meta.total`, a Performer list's capped at
+//   10,000) but no Scene count of a Studio, Performer or Tag (measured 2026-12-18), so a row's
+//   `scene_count` is 0.
+// - **Images:** a Studio's logo and a Performer's picture are ThePornDB's own addresses
+//   (`*.theporndb.net`), which the app loads itself, as StashDB's images are (`imageLink`); no
+//   kept item holds them for Ether's image proxy, which serves only an item's own art.
+// - **Criteria:** a name or alias is searched as `q`; anything else is refused by name, ThePornDB's
+//   lists being searched by name only.
+// - **A single read** remembers the name (`rememberThePornDBNames`), so its Scene list, which
+//   filters kept Scenes by name, finds its Scenes before any kept Scene named it.
 
+import { isThePornDbId, thePornDbId, thePornDBUuidOf } from "../catalogue/scene-id.ts";
 import type { Host } from "../host.ts";
-import { thePornDBNames } from "../theporndb/names.ts";
+import { readApiKey } from "../stashdb/key.ts";
+import { VIEWER_AHEAD_MS, type ThePornDB, type TpdbSite } from "../theporndb/client.ts";
+import { readThePornDBKey, thePornDBFor } from "../theporndb/key.ts";
+import { rememberThePornDBNames, thePornDBNames, type NameKind } from "../theporndb/names.ts";
 import { askThePornDB } from "../theporndb/on-demand.ts";
+import { birthDateOf, genderOf } from "../theporndb/source.ts";
+import { readJSON } from "../storage.ts";
+import { asksNothing, isSet, UnsupportedFilter, type StringCriterion } from "./criteria.ts";
+import type { FindFilter } from "./scenes.ts";
 
 /**
  * StashFlow fails on a null `created_at` or `updated_at` (`Time!` in Stash); ThePornDB's are not
@@ -13,16 +50,474 @@ import { askThePornDB } from "../theporndb/on-demand.ts";
  */
 const KEPT_AT = "2000-01-01T00:00:00Z";
 
-/** A ThePornDB Studio by its id, with its Scenes asked for; null when no kept Scene names it. */
-export async function thePornDBStudio(host: Host, id: string, starred: string[]) {
-  await askThePornDB(host, { kind: "studio", id });
-  const name = (await thePornDBNames(host, "studio", [id])).get(id);
-  return name ? { __typename: "Studio", id, name, created_at: KEPT_AT, updated_at: KEPT_AT, favorite: starred.includes(id) } : null;
+/** How long a Viewer's request waits on ThePornDB, from its first ask (as a search's, `on-demand.ts`). */
+export const VIEWER_WAIT_MS = 4_000;
+/** Less time left than this, nothing more is asked. */
+const LEAST_WAIT_MS = 1_000;
+/** How long an answer is kept for StashFlow asking again. */
+export const LIVE_KEEP_MS = 10 * 60_000;
+export const LIVE_PREFIX = "theporndb/lists/";
+const LIVE_BUCKETS = 16;
+const ANSWERS_PER_BUCKET = 6;
+/** ThePornDB serves no more a page. */
+const TPDB_PAGE = 25;
+/** The most one Stash page may hold. */
+const MOST_ROWS = 200;
+/** A Performer list stops here (`RESULT_CAP`); `/sites` and `/tags` were measured past it. */
+const LAST_TPDB_PAGE = 400;
+
+/** Whether ThePornDB answers the directory: a token saved and no StashDB key (both keys: StashDB's). */
+export async function thePornDBAnswersDirectory(host: Host): Promise<boolean> {
+  return (await readApiKey(host)) === null && (await readThePornDBKey(host)) !== null;
 }
 
-/** A ThePornDB Performer by its id, with its Scenes asked for; null when no kept Scene names them. */
+// ---------------------------------------------------------------------------------------------
+// Rows as kept: what a row shows, nothing else
+
+interface StudioRef {
+  id: string;
+  name: string;
+  logo: string | null;
+}
+interface StudioRow extends StudioRef {
+  url: string | null;
+  parent: StudioRef | null;
+}
+interface PerformerRow {
+  id: string;
+  name: string;
+  disambiguation: string | null;
+  aliases: string[];
+  image: string | null;
+  gender: string | null;
+  birthdate: string | null;
+  details: string | null;
+  country: string | null;
+  ethnicity: string | null;
+  hair: string | null;
+  eyes: string | null;
+  height: number | null;
+  measurements: string | null;
+  tattoos: string | null;
+  piercings: string | null;
+  careerStart: string | null;
+  careerEnd: string | null;
+}
+interface TagRow {
+  id: string;
+  name: string;
+}
+type Row = StudioRow | PerformerRow | TagRow;
+
+/** A page as kept: ThePornDB's total for the list, and the rows. */
+interface PageRows<R> {
+  total: number;
+  rows: R[];
+}
+
+const text = (v: unknown): string | null => (typeof v === "string" && v.trim() !== "" ? v.trim() : null);
+
+/** One of ThePornDB's own picture addresses (`cdn.`, `thumb.theporndb.net`); a site's own host is left out. */
+function picture(v: unknown): string | null {
+  const url = text(v);
+  return url && /^https:\/\/([a-z0-9-]+\.)*theporndb\.net\//i.test(url) ? url : null;
+}
+
+const uuid = (v: unknown): string | null => (typeof v === "string" && isThePornDbId(`tpdb-${v}`) ? v.toLowerCase() : null);
+
+function studioRef(s: Partial<TpdbSite> | null | undefined): StudioRef | null {
+  const id = uuid(s?.uuid);
+  const name = text(s?.name);
+  return id && name ? { id: thePornDbId(id), name, logo: picture(s?.logo) } : null;
+}
+
+function studioRow(s: Partial<TpdbSite>): StudioRow | null {
+  const ref = studioRef(s);
+  if (!ref) return null;
+  const above = [s.parent, s.network].map(studioRef).find((p) => p && p.id !== ref.id) ?? null;
+  const url = text(s.url);
+  return { ...ref, url: url && /^https?:\/\//i.test(url) ? url : null, parent: above };
+}
+
+/** A year (`2012`), from a number or a string starting with one. */
+function year(v: unknown): string | null {
+  const m = /^(\d{4})/.exec(String(v ?? ""));
+  return m && Number(m[1]) >= 1900 ? m[1]! : null;
+}
+
+function performerRow(p: Record<string, unknown>): PerformerRow | null {
+  const id = uuid(p.id);
+  const name = text(p.name);
+  if (!id || !name) return null;
+  const extras = (p.extras && typeof p.extras === "object" ? p.extras : {}) as Record<string, unknown>;
+  const height = Number(/^\s*(\d+(?:\.\d+)?)/.exec(String(extras.height ?? ""))?.[1]);
+  return {
+    id: thePornDbId(id),
+    name,
+    disambiguation: text(p.disambiguation),
+    aliases: Array.isArray(p.aliases) ? p.aliases.flatMap((a) => text(a) ?? []) : [],
+    image: picture(p.image) ?? picture(p.thumbnail),
+    gender: genderOf(extras.gender),
+    birthdate: birthDateOf(extras as never),
+    details: text(p.bio),
+    country: text(extras.nationality),
+    ethnicity: text(extras.ethnicity),
+    hair: text(extras.hair_colour),
+    eyes: text(extras.eye_colour),
+    height: Number.isFinite(height) && height > 0 ? Math.round(height) : null,
+    measurements: text(extras.measurements),
+    tattoos: text(extras.tattoos),
+    piercings: text(extras.piercings),
+    careerStart: year(extras.career_start_year),
+    careerEnd: year(extras.career_end_year),
+  };
+}
+
+function tagRow(t: Record<string, unknown>): TagRow | null {
+  const id = uuid(t.uuid);
+  const name = text(t.name);
+  return id && name ? { id: thePornDbId(id), name } : null;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Rows as StashFlow reads them; every other field it selects is filled empty (`selection.ts`)
+
+const stashStudioRef = (s: StudioRef) => ({ __typename: "Studio", id: s.id, name: s.name, image_path: s.logo });
+
+function toStudio(s: StudioRow, starred: string[]) {
+  return {
+    ...stashStudioRef(s),
+    created_at: KEPT_AT,
+    updated_at: KEPT_AT,
+    details: null,
+    url: s.url,
+    urls: s.url ? [s.url] : [],
+    aliases: [],
+    favorite: starred.includes(s.id),
+    rating100: null,
+    scene_count: 0,
+    image_count: 0,
+    gallery_count: 0,
+    parent_studio: s.parent ? stashStudioRef(s.parent) : null,
+    child_studios: [],
+  };
+}
+
+/** `"blonde"` as Stash's free text: `"Blonde"`. */
+const capital = (v: string | null) => (v ? v.charAt(0).toUpperCase() + v.slice(1) : null);
+
+function toPerformer(p: PerformerRow, starred: string[]) {
+  return {
+    __typename: "Performer",
+    id: p.id,
+    name: p.name,
+    created_at: KEPT_AT,
+    updated_at: KEPT_AT,
+    disambiguation: p.disambiguation,
+    alias_list: p.aliases,
+    gender: p.gender,
+    birthdate: p.birthdate,
+    death_date: null,
+    country: p.country,
+    ethnicity: capital(p.ethnicity),
+    eye_color: capital(p.eyes),
+    hair_color: capital(p.hair),
+    height_cm: p.height,
+    weight: null,
+    measurements: p.measurements,
+    fake_tits: null,
+    penis_length: null,
+    circumcised: null,
+    career_start: p.careerStart,
+    career_end: p.careerEnd,
+    tattoos: p.tattoos,
+    piercings: p.piercings,
+    details: p.details,
+    url: null,
+    urls: [],
+    image_path: p.image,
+    favorite: starred.includes(p.id),
+    rating100: null,
+    tags: [],
+    scene_count: 0,
+    image_count: 0,
+    gallery_count: 0,
+    group_count: 0,
+  };
+}
+
+function toTag(t: TagRow, starred: string[]) {
+  return {
+    __typename: "Tag",
+    id: t.id,
+    name: t.name,
+    aliases: [],
+    description: null,
+    created_at: KEPT_AT,
+    updated_at: KEPT_AT,
+    image_path: null,
+    favorite: starred.includes(t.id),
+    scene_count: 0,
+    performer_count: 0,
+    image_count: 0,
+    gallery_count: 0,
+  };
+}
+
+/** A row known only by the name a kept Scene gave it. */
+function namedRow(kind: NameKind, id: string, name: string): Row {
+  if (kind === "studio") return { id, name, logo: null, url: null, parent: null };
+  if (kind === "tag") return { id, name };
+  return {
+    id, name, disambiguation: null, aliases: [], image: null, gender: null, birthdate: null, details: null, country: null, ethnicity: null,
+    hair: null, eyes: null, height: null, measurements: null, tattoos: null, piercings: null, careerStart: null, careerEnd: null,
+  };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Asking ThePornDB within the Viewer's request, answers kept briefly
+
+interface LiveBucket {
+  v: 1;
+  /** By the request's path and query: when it was answered, and the rows kept (null: ThePornDB has none). */
+  e: Record<string, { at: number; a: unknown }>;
+}
+
+function bucketOf(key: string): string {
+  let h = 2166136261;
+  for (let i = 0; i < key.length; i++) h = Math.imul(h ^ key.charCodeAt(i), 16777619);
+  return LIVE_PREFIX + ((h >>> 0) % LIVE_BUCKETS);
+}
+
+const readBucket = async (host: Host, key: string): Promise<LiveBucket> =>
+  (await readJSON<LiveBucket>(host.kv, key, (v) => typeof v === "object" && v !== null && (v as LiveBucket).v === 1 && typeof (v as LiveBucket).e === "object").catch(() => null)) ?? { v: 1, e: {} };
+
+/** ThePornDB as one Viewer's request asks it: kept answers first, then live while the budget lasts. */
+interface Live {
+  /** The kept answer, else ThePornDB's shaped by `shape`, kept; null: ThePornDB has none; undefined: not known now. */
+  ask<V>(path: string, query: Record<string, string | number>, shape: (answer: unknown) => V | null): Promise<V | null | undefined>;
+  /** The kept answer only. */
+  kept<V>(path: string, query: Record<string, string | number>): Promise<V | null | undefined>;
+}
+
+function live(host: Host): Live {
+  const started = Date.now();
+  let client: Promise<ThePornDB | null> | undefined;
+  /** Once one request is refused (paced, cooling down, failing), the rest of this answer asks nothing. */
+  let stopped = false;
+  const keyOf = (path: string, query: Record<string, string | number>) =>
+    `${path}?${Object.keys(query).sort().map((k) => `${k}=${query[k]}`).join("&")}`;
+  async function kept<V>(path: string, query: Record<string, string | number>): Promise<V | null | undefined> {
+    const key = keyOf(path, query);
+    const entry = (await readBucket(host, bucketOf(key))).e[key];
+    return entry && Date.now() - entry.at < LIVE_KEEP_MS ? (entry.a as V | null) : undefined;
+  }
+  async function keep(key: string, a: unknown): Promise<void> {
+    try {
+      const bucket = bucketOf(key);
+      const now = Date.now();
+      const others = Object.entries((await readBucket(host, bucket)).e)
+        .filter(([k, e]) => k !== key && now - e.at < LIVE_KEEP_MS)
+        .sort((x, y) => y[1].at - x[1].at)
+        .slice(0, ANSWERS_PER_BUCKET - 1);
+      await host.kv.put(bucket, JSON.stringify({ v: 1, e: Object.fromEntries([...others, [key, { at: now, a }]]) } satisfies LiveBucket));
+    } catch {
+      // Storage full or busy: asked again next time.
+    }
+  }
+  return {
+    kept,
+    async ask(path, query, shape) {
+      const known = await kept<ReturnType<typeof shape>>(path, query);
+      if (known !== undefined) return known;
+      const timeoutMs = started + VIEWER_WAIT_MS - Date.now();
+      if (stopped || timeoutMs < LEAST_WAIT_MS) return undefined;
+      client ??= readThePornDBKey(host).then((token) => (token ? thePornDBFor(host, token) : null));
+      const tpdb = await client;
+      if (!tpdb) return undefined;
+      try {
+        const answer = await tpdb.getNow<unknown>(path, query, { aheadMs: VIEWER_AHEAD_MS, timeoutMs });
+        const shaped = answer === null ? null : shape(answer);
+        await keep(keyOf(path, query), shaped);
+        return shaped;
+      } catch {
+        stopped = true;
+        return undefined;
+      }
+    },
+  };
+}
+
+const LIST_PATH: Record<NameKind, string> = { studio: "/sites", performer: "/performers", tag: "/tags" };
+const ROW_OF: Record<NameKind, (x: Record<string, unknown>) => Row | null> = {
+  studio: (x) => studioRow(x as Partial<TpdbSite>),
+  performer: performerRow,
+  tag: tagRow,
+};
+
+/** A list's page as kept: its rows and ThePornDB's total. */
+function pageShape(kind: NameKind) {
+  return (answer: unknown): PageRows<Row> | null => {
+    const a = answer as { data?: unknown; meta?: { total?: unknown } };
+    if (!Array.isArray(a?.data)) return null;
+    const rows = a.data.flatMap((x) => (x && typeof x === "object" ? (ROW_OF[kind](x as Record<string, unknown>) ?? []) : []));
+    const total = Number(a.meta?.total);
+    return { total: Number.isFinite(total) ? total : rows.length, rows };
+  };
+}
+
+/** One item's record (`/sites/<uuid>`), as a row. */
+function itemShape(kind: NameKind) {
+  return (answer: unknown): Row | null => {
+    const data = (answer as { data?: unknown })?.data;
+    return data && typeof data === "object" ? ROW_OF[kind](data as Record<string, unknown>) : null;
+  };
+}
+
+// ---------------------------------------------------------------------------------------------
+// The lists
+
+const favouritesOnly = (criteria: Record<string, unknown>) => criteria.filter_favorites === true || criteria.favorite === true;
+
+/** Criteria that ask nothing of a list ThePornDB answers: Scene and marker counts are 0 here, auto-tag is not a thing. */
+const DROPPED = new Set(["filter_favorites", "favorite", "scene_count", "marker_count", "ignore_auto_tag"]);
+
+/** The words a list is searched for: `q`, else a name or alias criterion. Anything else is refused. */
+function searchOf(filter: FindFilter, criteria: Record<string, unknown>): string {
+  let words = filter.q?.trim() ?? "";
+  for (const [key, raw] of Object.entries(criteria)) {
+    if (DROPPED.has(key) || !isSet(raw) || raw === false || asksNothing(raw)) continue;
+    const c = raw as StringCriterion;
+    if ((key === "name" || key === "aliases") && (c.modifier ?? "EQUALS") !== "EXCLUDES" && (c.modifier ?? "EQUALS") !== "NOT_EQUALS" && text(c.value)) {
+      words ||= text(c.value)!;
+      continue;
+    }
+    throw new UnsupportedFilter(`${key.replace(/_/g, " ")} (ThePornDB's lists are searched by name only)`);
+  }
+  return words;
+}
+
+function pageOf(filter: FindFilter): { page: number; perPage: number } {
+  const asked = filter.per_page ?? TPDB_PAGE;
+  return { page: Math.max(1, filter.page ?? 1), perPage: asked < 0 ? MOST_ROWS : Math.max(1, Math.min(MOST_ROWS, asked || TPDB_PAGE)) };
+}
+
+/** A Stash page of ThePornDB's list, from its pages of 25 that hold it, as far as they come. */
+async function listPage(kind: NameKind, ask: Live, filter: FindFilter, words: string): Promise<{ count: number; rows: Row[] }> {
+  const { page, perPage } = pageOf(filter);
+  const from = (page - 1) * perPage;
+  const first = Math.floor(from / TPDB_PAGE) + 1;
+  const last = Math.min(LAST_TPDB_PAGE, Math.ceil((from + perPage) / TPDB_PAGE));
+  let count: number | null = null;
+  const rows: Row[] = [];
+  for (let n = first; n <= last; n++) {
+    const query: Record<string, string | number> = { ...(words ? { q: words } : {}), page: n, per_page: TPDB_PAGE };
+    const got = await ask.ask(LIST_PATH[kind], query, pageShape(kind));
+    if (!got) break;
+    count = got.total;
+    // Rows before the Stash page's start on its first ThePornDB page are left out.
+    rows.push(...got.rows.slice(n === first ? from - (first - 1) * TPDB_PAGE : 0));
+    if (got.rows.length < TPDB_PAGE) break;
+  }
+  return { count: count ?? rows.length, rows: rows.slice(0, perPage) };
+}
+
+/** One item: kept or live, else the name a kept Scene gave it, else null. */
+async function itemRow(host: Host, kind: NameKind, ask: Live, id: string, liveToo = true): Promise<Row | null> {
+  const path = `${LIST_PATH[kind]}/${thePornDBUuidOf(id)}`;
+  const got = liveToo ? await ask.ask(path, {}, itemShape(kind)) : await ask.kept<Row>(path, {});
+  if (got) return got;
+  const name = (await thePornDBNames(host, kind, [id])).get(id);
+  return name ? namedRow(kind, id.toLowerCase(), name) : null;
+}
+
+/**
+ * The Viewer's Favourites (newest star first, or by name when asked), each from a kept answer or
+ * the name kept Scenes gave; the page's rows are read from ThePornDB while the budget lasts.
+ */
+async function favouritesPage(host: Host, kind: NameKind, ask: Live, filter: FindFilter, words: string, starred: string[]): Promise<{ count: number; rows: Row[] }> {
+  const ids = starred.filter(isThePornDbId).reverse();
+  const { page, perPage } = pageOf(filter);
+  const slice = (list: string[]) => list.slice((page - 1) * perPage, page * perPage);
+  let chosen: string[];
+  let count = ids.length;
+  if (words || filter.sort === "name") {
+    const known = (await Promise.all(ids.map((id) => itemRow(host, kind, ask, id, false)))).flatMap((r) => r ?? []);
+    const q = words.toLowerCase();
+    const sign = filter.direction === "DESC" ? -1 : 1;
+    const hits = known
+      .filter((r) => !q || [r.name, ...((r as Partial<PerformerRow>).aliases ?? [])].some((n) => n.toLowerCase().includes(q)))
+      .sort((a, b) => (filter.sort === "name" ? sign * a.name.localeCompare(b.name, "en", { sensitivity: "base" }) : 0));
+    count = hits.length;
+    chosen = slice(hits.map((r) => r.id));
+  } else chosen = slice(ids);
+  const rows: Row[] = [];
+  for (const id of chosen) {
+    const row = await itemRow(host, kind, ask, id);
+    if (row) rows.push(row);
+  }
+  return { count, rows };
+}
+
+async function rowsOf(host: Host, kind: NameKind, filter: FindFilter, criteria: Record<string, unknown>, starred: string[]) {
+  const words = searchOf(filter, criteria);
+  const ask = live(host);
+  return favouritesOnly(criteria) ? favouritesPage(host, kind, ask, filter, words, starred) : listPage(kind, ask, filter, words);
+}
+
+/** StashFlow's Studios tab from ThePornDB's `/sites`. */
+export async function thePornDBStudios(host: Host, filter: FindFilter, criteria: Record<string, unknown>, starred: string[]) {
+  const { count, rows } = await rowsOf(host, "studio", filter, criteria, starred);
+  return { __typename: "FindStudiosResultType", count, studios: (rows as StudioRow[]).map((s) => toStudio(s, starred)) };
+}
+
+/**
+ * StashFlow's Performers tab from ThePornDB's `/performers`, limited to the genders the Performers
+ * screens list (`shown`, `readFilters`) on each page here, a Performer ThePornDB gives no gender
+ * kept; so a page can come back short, and the count is ThePornDB's.
+ */
+export async function thePornDBPerformers(host: Host, filter: FindFilter, criteria: Record<string, unknown>, starred: string[], shown: string[] = []) {
+  const { count, rows } = await rowsOf(host, "performer", filter, criteria, starred);
+  const listed = (rows as PerformerRow[]).filter((p) => favouritesOnly(criteria) || shown.length === 0 || !p.gender || shown.includes(p.gender));
+  return { __typename: "FindPerformersResultType", count, performers: listed.map((p) => toPerformer(p, starred)) };
+}
+
+/** StashFlow's Tags tab from ThePornDB's `/tags`. */
+export async function thePornDBTags(host: Host, filter: FindFilter, criteria: Record<string, unknown>, starred: string[]) {
+  const { count, rows } = await rowsOf(host, "tag", filter, criteria, starred);
+  return { __typename: "FindTagsResultType", count, tags: (rows as TagRow[]).map((t) => toTag(t, starred)) };
+}
+
+// ---------------------------------------------------------------------------------------------
+// One Studio, Performer or Tag a Viewer opens
+
+/** One item for a single read: live with ThePornDB alone, its name remembered; else the name kept Scenes gave. */
+async function openedRow(host: Host, kind: NameKind, id: string): Promise<Row | null> {
+  if (!(await thePornDBAnswersDirectory(host))) {
+    const name = (await thePornDBNames(host, kind, [id])).get(id);
+    return name ? namedRow(kind, id, name) : null;
+  }
+  const row = await itemRow(host, kind, live(host), id);
+  if (row && row.id === id.toLowerCase()) await rememberThePornDBNames(host, [[kind, id, row.name]]);
+  return row ? { ...row, id } : null;
+}
+
+/** A ThePornDB Studio by its id, with its Scenes asked for; null when nothing names it. */
+export async function thePornDBStudio(host: Host, id: string, starred: string[]) {
+  await askThePornDB(host, { kind: "studio", id });
+  const row = (await openedRow(host, "studio", id)) as StudioRow | null;
+  return row ? toStudio(row, starred) : null;
+}
+
+/** A ThePornDB Performer by their id, with their Scenes asked for; null when nothing names them. */
 export async function thePornDBPerformer(host: Host, id: string, starred: string[]) {
   await askThePornDB(host, { kind: "performer", id });
-  const name = (await thePornDBNames(host, "performer", [id])).get(id);
-  return name ? { __typename: "Performer", id, name, created_at: KEPT_AT, updated_at: KEPT_AT, favorite: starred.includes(id) } : null;
+  const row = (await openedRow(host, "performer", id)) as PerformerRow | null;
+  return row ? toPerformer(row, starred) : null;
+}
+
+/** A ThePornDB Tag by its id; null when nothing names it. */
+export async function thePornDBTag(host: Host, id: string, starred: string[]) {
+  const row = (await openedRow(host, "tag", id)) as TagRow | null;
+  return row ? toTag(row, starred) : null;
 }

@@ -564,3 +564,26 @@ Performer, Studio or Tag take StashDB ids only. No kind item field or manifest p
   and Needs attention always gives the time).
 - **Kept:** compatibility for what released v1.0.0 writes (bare StashDB ids, `scene-id.ts`).
 - **Seams:** none new. No kind item field, settings key or manifest permission added or changed.
+
+## StashFlow's lists with ThePornDB alone (2026-12-19, branch 3-theporndb-only-lists)
+
+- **Built:** `stash/theporndb-directory.ts` answers FindStudios, FindPerformers, FindTags and
+  FindStudio / FindPerformer / FindTag of a `tpdb-` id from ThePornDB's `/sites`, `/performers`,
+  `/tags` within the Viewer's request when a token is saved and no StashDB key
+  (`thePornDBAnswersDirectory`; `graphql.ts` `alone()`, skipped when a StashDB client is handed in).
+  A Stash page reads the ThePornDB pages of 25 that hold it; budget 4 s; a refused request stops
+  the answer's further asks. Answers cut to rows and kept 10 min (`theporndb/lists/<n>`, 16 keys,
+  6 answers each). Favourites only: kept answers and kept names, the page's rows read live.
+  Performers limited to the listed genders per page (no gender kept). Single reads remember the
+  name (`names.ts` `rememberThePornDBNames`).
+- **Pace helper (to reconcile with branch 3-theporndb-search-inline):** `client.ts` `getNow(path,
+  query, {aheadMs, timeoutMs})`, `Waiting` and `VIEWER_AHEAD_MS` as that branch first wrote them,
+  without its later `deadline` / `pause`; the 4 s budget is `VIEWER_WAIT_MS` here, kept apart from
+  `on-demand.ts`'s.
+- **Decisions:** ThePornDB's order for every sort (its list `orderBy` values unmeasured; a guessed
+  one would be a 422); `scene_count` 0 (no counts in its list answers); images straight from
+  `*.theporndb.net` (Ether's `art` reply needs a kept item); non-name criteria refused.
+- **Seams to reuse:** `source.ts` `genderOf`; `names.ts` `rememberThePornDBNames`.
+- **Not done:** GetStats still needs StashDB's key (StashFlow's home counts). No kind item field,
+  settings key or manifest permission added.
+

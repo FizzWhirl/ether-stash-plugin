@@ -74,6 +74,15 @@ export async function rememberNames(host: Host, scenes: StashScene[]): Promise<v
     for (const { performer } of s.performers) named.push(["performer", performer.id, performer.name]);
     for (const t of s.tags) named.push(["tag", t.id, t.name]);
   }
+  await rememberThePornDBNames(host, named);
+}
+
+/**
+ * Remember ThePornDB names by id (StashDB ids are skipped): a Studio, Performer or Tag a Viewer
+ * opened, read from ThePornDB (`stash/theporndb-directory.ts`), so its Scene list finds its Scenes
+ * by name before any kept Scene named it.
+ */
+export async function rememberThePornDBNames(host: Host, named: [NameKind, string, string][]): Promise<void> {
   const changed = new Map<string, Record<string, string>>();
   for (const [kind, id, name] of named) {
     if (!id.toLowerCase().startsWith(THEPORNDB_PREFIX)) continue;
