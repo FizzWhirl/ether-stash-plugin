@@ -415,10 +415,11 @@ Scene. A key removed leaves its Scenes in place, no longer synced.
   the newest days (measured: one day's ThePornDB Scenes kept 263 where StashDB held 38), so once a
   day, after the run, the same task reads the held ThePornDB Scenes released within the last 30
   days back from the Catalogue (`kinds.items` and each item's hints: no ThePornDB request, no key a
-  Scene) and asks StashDB about them (`stashDbHolds`, the paired Studio's days only, the Studio's
-  pairing as remembered, as an item has no Studio address to pair it again by); each with a strict
+  Scene) and asks StashDB about them (`stashDbHolds`, the paired Studio's days only; a Studio's
+  pairing only while under a week old, as for a keep, never renewed there since an item has no
+  Studio address to pair it by: its Scenes wait for a keep to pair it again); each with a strict
   twin is noted (`theporndb/merge/candidate/<id>`) and Merged as the sync's notes are, with the same
-  safeguards. An item keeps only Performers' names of two words or more, so any other StashDB Scene
+  safeguards: every note is proposed before any is Merged, so two notes for one twin give neither. An item keeps only Performers' names of two words or more, so any other StashDB Scene
   of the paired Studio that day naming Performers counts as a Match too (it might be one through a
   name the item lacks): two for one, neither. 30 days because StashDB's lag is on the newest days
   and each day checked costs StashDB a read of its paired Studios' Scenes every day; an older Scene

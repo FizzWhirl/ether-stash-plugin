@@ -101,6 +101,15 @@ export async function stashDbStudiosOf(host: Host, stashdb: Pick<CatalogueSource
 }
 
 /**
+ * The StashDB Studios a ThePornDB Studio was paired with within `PAIR_AGAIN_MS`, as fresh as
+ * `stashDbStudiosOf` takes a pairing; null when it never was or that is older. Asks StashDB nothing.
+ */
+export async function freshStashDbStudios(host: Host, tpdbStudioId: string, now: number): Promise<string[] | null> {
+  const known = (await readJSON<Record<string, Pair>>(host.kv, pairKey(tpdbStudioId), (v) => typeof v === "object" && !Array.isArray(v)))?.[thePornDBUuidOf(tpdbStudioId)];
+  return fitsPair(known) && now - known.at < PAIR_AGAIN_MS ? known.ids : null;
+}
+
+/**
  * The StashDB Studios a ThePornDB Studio was last paired with, however long ago (none: StashDB
  * holds no such Studio); null when it never was. Asks StashDB nothing (`key-removed.ts`).
  */
