@@ -48,7 +48,7 @@ interface EtherTouches {
   /** In one of their playlists. */
   listed: string[];
   /** Played or rated in Ether, of the Scenes due when they were swept. Never undone here: a play stays a play. */
-  used: string[];
+  touched: string[];
   /** How far their sweeps have read the due list. */
   due?: DueRead;
 }
@@ -94,7 +94,7 @@ export async function etherTouchedScenes(kv: KvService): Promise<Set<string>> {
   for (const key of [...(await kv.list("scope/played/")), ...(await kv.list("scope/ether/"))]) {
     const v = await readJSON<string[] | EtherTouches>(kv, key, (x) => typeof x === "object");
     if (isList(v)) for (const id of v) out.add(id);
-    else if (v) for (const id of [...(v.starred ?? []), ...(v.listed ?? []), ...(v.used ?? [])]) out.add(id);
+    else if (v) for (const id of [...(v.starred ?? []), ...(v.listed ?? []), ...(v.touched ?? [])]) out.add(id);
   }
   return out;
 }
@@ -146,12 +146,12 @@ export async function sweepEtherState(host: Host, viewer: string, answerBy: numb
     const lists = daily ? await read(() => kinds.playlists!.call(kinds, KIND)) : null;
     const swept = await sweepDuePages(host, last?.due, answerBy, async (ids) => await kinds.state!.call(kinds, KIND, ids));
     const sameRead = swept.read?.gen === last?.due?.gen && swept.read?.pages === last?.due?.pages;
-    if (!daily && sameRead && swept.used.length === 0) return;
+    if (!daily && sameRead && swept.touched.length === 0) return;
     const next: EtherTouches = {
       day,
       starred: favourites ? favourites.map((f) => f.id) : (last?.starred ?? []),
       listed: lists ? [...new Set(lists.flatMap((l) => l.items ?? []))] : (last?.listed ?? []),
-      used: [...new Set([...(last?.used ?? []), ...swept.used])],
+      touched: [...new Set([...(last?.touched ?? []), ...swept.touched])],
       ...(swept.read ? { due: swept.read } : {}),
     };
     await host.kv.put(etherKey(viewer), JSON.stringify(next));

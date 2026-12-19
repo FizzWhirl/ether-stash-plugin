@@ -30,13 +30,13 @@ import { readFilters } from "../catalogue/filters.ts";
 import { keepStashDbScenes, withoutScopeDate } from "../catalogue/keep-stashdb.ts";
 import { stashdbOn } from "../catalogue/integration.ts";
 import { isStashDbId } from "../catalogue/scene-id.ts";
-import { scopeIn, stashDbScopeUnchosen } from "../catalogue/scope.ts";
+import { readSettings, stashDbAllKept, stashDbScopeUnchosen } from "../catalogue/scope.ts";
 import type { Host } from "../host.ts";
-import { n } from "../numbers.ts";
+import { count, n } from "../numbers.ts";
 import { allFavourites } from "../stash/viewer-state.ts";
 import { QUEUE } from "../work/chooser.ts";
 import { QUEUE_PERIOD_MS, stopped, type Task, type TaskStep } from "../work/task.ts";
-import { StashDBError, type StashScene } from "./client.ts";
+import { StashDBError } from "./client.ts";
 import { readApiKey, stashdbFor } from "./key.ts";
 import { stashdbSource } from "./source.ts";
 
@@ -156,8 +156,14 @@ export async function stashDbHistoryWalks(host: Host): Promise<{ studios: Set<st
   return out;
 }
 
+/** What `ofWalkedHistory` reads of a Scene, a StashDB Scene's or a held Scene's: its ids alone. */
+export interface WalkedScene {
+  studio?: { id: string; parent?: { id: string } | null } | null;
+  performers: { performer: { id: string } }[];
+}
+
 /** Whether a Scene is of a walk wanted (`stashDbHistoryWalks`): its Studio, the Studio's parent, or one of its Performers. */
-export function ofWalkedHistory(scene: Pick<StashScene, "studio" | "performers">, walks: { studios: Set<string>; performers: Set<string> }): boolean {
+export function ofWalkedHistory(scene: WalkedScene, walks: { studios: Set<string>; performers: Set<string> }): boolean {
   const studios = [scene.studio?.id, scene.studio?.parent?.id].filter((id): id is string => !!id);
   if (studios.some((id) => walks.studios.has(id.toLowerCase()))) return true;
   return scene.performers.some(({ performer }) => walks.performers.has(performer.id.toLowerCase()));
@@ -166,19 +172,11 @@ export function ofWalkedHistory(scene: Pick<StashScene, "studio" | "performers">
 /** Whether walks may step: a StashDB key, its card on, and a Scope chosen that is not the whole. */
 async function walksMayStep(host: Host): Promise<boolean> {
   if ((await readApiKey(host)) === null || !(await stashdbOn(host)) || (await stashDbScopeUnchosen(host))) return false;
-  let settings: Record<string, unknown>;
-  try {
-    settings = ((await host.settings?.get()) ?? {}) as Record<string, unknown>;
-  } catch {
-    return false;
-  }
-  const scope = scopeIn(settings);
-  return scope !== null && scope.kind !== "whole";
+  const settings = await readSettings(host);
+  return settings !== null && !stashDbAllKept(settings);
 }
 
 const openWalks = async (host: Host) => (await allWalks(host)).filter((w) => w.walk.doneAt === undefined).sort((a, b) => a.walk.since - b.walk.since);
-
-const count = (k: number, one: string) => `${n(k)} ${one}${k === 1 ? "" : "s"}`;
 
 /** One step: the Favourites' upkeep, then the longest-wanted walk's next page, its Scenes kept. */
 export async function stashDbHistoryStep(host: Host, now: number): Promise<TaskStep> {

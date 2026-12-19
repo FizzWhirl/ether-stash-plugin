@@ -8,7 +8,7 @@ import { mock } from "node:test";
 
 import { KIND } from "../catalogue/kind.ts";
 import { handle } from "../plugin.ts";
-import { pause } from "../theporndb/client.ts";
+import { pause } from "../lookups/wait.ts";
 import { THEPORNDB_KEY_SECRET } from "../theporndb/key.ts";
 import { WORK_JOB } from "../work/job.ts";
 import { etherBrowse } from "./ether-browse.ts";

@@ -980,3 +980,27 @@ Performer, Studio or Tag take StashDB ids only. No kind item field or manifest p
 - **Decisions:** the creator-sites choice is not on the Status page (it shows no ThePornDB
   setting). No kind item field, manifest permission or setting added. Matching unchanged.
 
+## #58 final review fixes (2026-12-20, spec docs/stashdb-scopes)
+
+- **Behaviour:** `scope/seen/<2 hex>` and `scope/played/<hex>` are bucketed by FNV-1a of the whole
+  id (`fnvBucket`/`fnv1a`, `local/store.ts`), as `releases/` is: StashDB's UUIDv7 ids crowded every
+  record into `scope/seen/01`. The screenshot route notes no opening (list cards); FindScene and
+  the stream do, both sources. `/ether/configure` calls `noteScopeBeforeSave` (`scope/removal.ts`):
+  it writes `scope/state.applied` from the old settings while they kept every StashDB Scene, so a
+  narrowing from the whole says "Narrowing the Scope". "Due to leave" reads `last.next` (listed and
+  past its last day by the next pass), the rest "later". `keepUntouchedDays` help: by date, the
+  longer of it and the Days of recent Scenes.
+- **Renamed (stored):** `scope/ether/<viewer>`'s `used` is `touched` (also `sweepDuePages`' answer);
+  the task ids `stashdb-on-demand` and `theporndb-on-demand` are `stashdb-lookups` and
+  `theporndb-lookups` (v1.0.0 had neither). No migration: only unreleased builds wrote them.
+- **Seams to reuse:** `catalogue/scope.ts` `scopeHoldsAll(scope)` (the one "StashDB is not whole",
+  a type guard; `stashDbAllKept(settings)` over it) and `inScopeByDate(scope, day, today)` (the
+  build's date rule, `recentFrom`); `readSettings` everywhere in the feature; `numbers.ts`
+  `count(k, noun)`; `lookups/lookups.ts` `BACKGROUND_SCENES` (250, both sources' Background depth),
+  `askNamed`, `askStepEnd`; `lookups/wait.ts` (`pause`, `LEAST_FETCH_MS`, moved from
+  `theporndb/client.ts`); `stashdb/history.ts` `WalkedScene`; `thePornDBHistoryWalks(host, ignoring)`.
+- **Decisions:** an always-imported Studio's Scenes are ThePornDB's Scope, kept by the removal's
+  `judge` alone, not Touched (`touchedCheck` ignores walks wanted only for `"always"`), as CONTEXT
+  says. `touchedCheck` was already built once a step (a step is one page of 1,000); keeping it
+  across steps would need storage, so left. Removed: `ON_DEMAND_SCENES`, on-demand.ts's and
+  touched.ts's unused re-exports. No kind item field, manifest permission or setting added.
