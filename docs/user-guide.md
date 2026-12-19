@@ -219,7 +219,8 @@ ThePornDB Scene leaves every list for good, and an old link or a Play of it reac
 Scene. A favourite, rating or playlist entry given to it in Ether's own apps after its Viewer's
 history moved stays on it. Anything less sure is left as it is:
 a Scene shown twice is better than two Scenes made one, which cannot be undone. The hourly sync
-notes a ThePornDB Scene it fetches again that StashDB has come to hold, and the task Merges it. StashDB
+notes a ThePornDB Scene it fetches again that StashDB has come to hold, and the task Merges it after
+its next daily look (below), within a day, once no other ThePornDB Scene could be the same one. StashDB
 is filled by its users and lags on the newest days, so with both keys the task also looks again,
 once a day, for each ThePornDB Scene released in the last 30 days (StashDB requests only), and
 Merges those StashDB has added since, by the same rule; one whose day at that Studio has another
