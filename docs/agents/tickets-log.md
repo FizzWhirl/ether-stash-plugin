@@ -850,8 +850,9 @@ Performer, Studio or Tag take StashDB ids only. No kind item field or manifest p
   fakes answer `queryScenes` with `tags` (StashDB) and `tags[<n>]`/`tag_and` (ThePornDB).
 - **Decisions:** numbers by plain name, not UUID (one key finds both a StashDB Tag's ThePornDB
   pairs and a ThePornDB Tag's own); the name sent with `tags[<n>]` is the one asked by; StashDB's
-  `owns` is a UUID only; a ThePornDB Tag no kept Scene named asks nothing. **Left undone:** the
-  measurement from Ether of `/scenes?tags[<n>]=<name>` (the brief forbids calling ThePornDB).
+  `owns` is a UUID only; a ThePornDB Tag no kept Scene named asks nothing. **Left undone here:** the
+  measurement from Ether of `/scenes?tags[<n>]=<name>` (the brief forbids calling ThePornDB); done
+  2026-12-20 (3411271, the spec's Tags bullet): the query as built holds.
 - No kind item field, settings key or manifest permission added. Matching and Merging unchanged.
 ## #67 The Rolling window: untouched Scenes removed (2026-12-20, spec docs/stashdb-scopes)
 

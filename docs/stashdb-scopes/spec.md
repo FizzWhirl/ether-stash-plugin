@@ -189,9 +189,9 @@ And what is looked up is kept for good, so a Catalogue that starts small grows w
   is the one asked by (for a paired Tag, StashDB's). A ThePornDB Tag no kept Scene named asks
   nothing (no name to look it up by: ThePornDB's API has no `/tags/<uuid>`). Background work reads a
   Tag's list as a request does (`fetchOnFromRequest`, its newest 250), StashDB's its newest 3 pages.
-  **Not yet measured from Ether** (the ticket's first box, left for the session with ThePornDB's
-  token): that `/scenes?tags[<n>]=<name>` answers the Tag's Scenes newest first with `meta.total`,
-  whether the name sent matters, and that `tag_and=0` is any of them. Tests:
+  **Measured from Ether** (2026-12-20, 3411271; the Tags bullet above): the number alone filters
+  and the name sent is ignored, `orderBy=recently_released` lists newest first, `tag_and=0` is any
+  of the Tags, and `meta.total` stops at 10,000, so the query as built holds. Tests:
   `src/testing/lookup-cases.ts` (a Tag for both adapters), `test/both-keys-not-whole.test.ts`,
   `test/lookups.test.ts`.
 
