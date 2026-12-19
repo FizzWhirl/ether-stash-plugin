@@ -707,6 +707,20 @@ And what is looked up is kept for good, so a Catalogue that starts small grows w
   "From 2020 on"), Scenes looked up and kept, Scenes removed in the last pass, and the narrowing
   pass's progress while one runs. ThePornDB's row: "Days of recent Scenes" for its Recent days.
   Counted by the removal task into `scope/state`; the page reads that key only.
+- **As built (#70):** `src/scope/status.ts` `scopeRows`: "StashDB's Scope" (with a StashDB key:
+  "The whole of StashDB", "From 2020 on: 120,000 Scenes", "Recent days only: 30 days, 4,120
+  Scenes", "Not chosen: nothing is built until it is"; the count only while the Scope is the one the
+  last pass started with, `scope/state.applied`), and after a pass, from `scope/state.last`:
+  "Scenes looked up and kept", "Removed in the last pass" ("2 Scenes (1 hour ago)"), "Due to leave"
+  ("50,000 of 160,000 untouched Scenes at the next pass; the rest after, 50,000 a day"); while a
+  pass runs, "Removing untouched Scenes" ("Narrowing the Scope: 1,000 of about 1,506 read, none
+  removed yet", sized by the last pass's read, else Ether's count). The removal task counts per page
+  (`judge`): in the Scope, a StashDB Scene from the year on or dated within the Recent days; looked
+  up and kept, a Scene of either source outside its Scope (ThePornDB's: its always-imported Studios
+  and its Recent days by date) that stays and has a lookup record; due, every untouched Scene at or
+  past its last day (`due`), and of them those listed (`listed`, `due.ts` `dueListed`). One `kv.get`
+  more on the page (still at most 12). ThePornDB's "Days of recent Scenes" row was already there
+  (#60). The creator-sites choice is not shown: the page shows no ThePornDB setting.
 
 ### Storage within the KV budget
 

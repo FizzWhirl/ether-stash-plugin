@@ -7,6 +7,14 @@ Ether it needs when that changes.
 
 ## [Unreleased]
 
+- **The Status page shows StashDB's Scope at work:** the Catalogue panel names StashDB's Scope with
+  the Scenes in it ("Recent days only: 30 days, 4,120 Scenes", "From 2020 on"), and, once
+  "Removing untouched Scenes" has run, the Scenes looked up and kept, those removed in the last
+  pass, those due to leave next, and a pass's progress while it runs (a smaller Scope's
+  "Narrowing the Scope"). The settings' help, set-up and the user guide now describe the three
+  Scopes, lookups and the Rolling window throughout: Released from (year) no longer says older
+  Scenes are out of reach, and a Studio taken off ThePornDB Studios to always import no longer
+  says it keeps what it brought.
 - **A smaller StashDB Scope removes what it leaves out, gently:** the whole to From a year on or
   Recent days only, a later year, or fewer Days of recent Scenes no longer walks StashDB again.
   After saving, "Removing untouched Scenes" runs on Background work's next schedule instead of the
