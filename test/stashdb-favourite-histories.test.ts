@@ -114,7 +114,11 @@ describe("a Favourite's whole history on StashDB", () => {
     assert.equal(w.ids().size, 100, "the first page is in");
     await favourite(w, "Studio", HARBOUR, false);
     await runBackgroundWork(w);
-    assert.equal(w.ids().size, 0, "nothing more walked, and what came removed, untouched and outside the Scope");
+    assert.equal(w.ids().size, 100, "nothing more walked");
+    // Listed due by that day's pass, removed by the next day's (untouched, outside the Scope).
+    mock.timers.setTime(Date.now() + DAY);
+    await runBackgroundWork(w);
+    assert.equal(w.ids().size, 0, "what came is removed, untouched and outside the Scope");
     assert.equal(w.walked.length, 1);
   }));
 

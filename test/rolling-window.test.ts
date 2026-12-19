@@ -18,6 +18,7 @@ import { tpdbScene, tpdbUuid } from "../src/testing/fake-theporndb.ts";
 import { runBackgroundWork, stashGraphQL, thePornDBInstall, withClock } from "../src/testing/theporndb-install.ts";
 import { writePair } from "../src/theporndb/performer-pair-store.ts";
 import { noteMergedInto } from "../src/theporndb/merged.ts";
+import { noteStudioTwin } from "../src/theporndb/stashdb-lists.ts";
 import { localSceneId } from "../src/catalogue/scene-id.ts";
 import { catalogueStep } from "../src/catalogue/job.ts";
 import { removalTask, STATE_KEY } from "../src/scope/removal.ts";
@@ -63,6 +64,15 @@ async function gql(w: Install, op: string, query: string, vars: Record<string, u
   }
 }
 const anyRequest = (w: Install, viewer: string) => gql(w, "FindScenes", "query FindScenes { findScenes { count } }", {}, viewer);
+/**
+ * Background work on two days running: a Scene past its last day goes only once a due list named it
+ * a day before, for the Viewers' sweeps, so the first pass lists it and the second removes it.
+ */
+async function twoPasses(w: { h: MemoryHost }, calls = 400) {
+  await runBackgroundWork(w, calls);
+  days(1);
+  await runBackgroundWork(w, calls);
+}
 const event = (name: string, id: string) => ({ id: `e-${id}`, name, at: new Date().toISOString(), payload: { viewerId: 0, titleKey: "9005000000000001", state: "watched", itemRef: `pk:community.fizzwhirl.stash-apps:scene:${id}` } });
 
 describe("The Rolling window", () => {
@@ -76,9 +86,9 @@ describe("The Rolling window", () => {
       assert.deepEqual(held(w), [ID(1), ID(2)].sort(), "both within the window");
       days(5);
       await noteLookedUp(w.h, [ID(2)]);
-      await runBackgroundWork(w);
-      assert.deepEqual(held(w), [ID(2)], "Scene 1's date is past the window");
-      days(9);
+      await twoPasses(w);
+      assert.deepEqual(held(w), [ID(2)], "Scene 1's date is past the window: due, then removed");
+      days(8);
       await runBackgroundWork(w);
       assert.deepEqual(held(w), [ID(2)], "looked up 9 days ago");
       days(2);
@@ -126,10 +136,10 @@ describe("The Rolling window", () => {
         await touch(w);
         // At most 400 calls: a paired Performer's Favourite keeps Favourites' Packs asking for StashDB, which this install lacks.
         days(40);
-        await runBackgroundWork(w, 400);
+        await twoPasses(w);
         assert.deepEqual(held(w), [ID(2)]);
         days(400);
-        await runBackgroundWork(w, 400);
+        await twoPasses(w);
         assert.deepEqual(held(w), [ID(2)], "a year on");
       }),
     );
@@ -165,7 +175,7 @@ describe("The Rolling window", () => {
       await noteLookedUp(w.h, [ID(3)]);
       await star(false);
       days(1);
-      await runBackgroundWork(w);
+      await twoPasses(w);
       assert.deepEqual(held(w), [2, 3, 4].map(ID).sort(), "played, opened within the window, in the Scope");
     }),
   );
@@ -184,7 +194,7 @@ describe("The Rolling window", () => {
       assert.deepEqual(held(w), [ID(1), ID(2)].sort());
       list = [];
       days(1);
-      await runBackgroundWork(w);
+      await twoPasses(w);
       assert.deepEqual(held(w), []);
     }),
   );
@@ -197,24 +207,143 @@ describe("The Rolling window", () => {
       await w.h.kinds.upsert(KIND, [{ ...item(w, ID(2)), id: local }]);
       await noteMergedInto(w.h.kv, ID(1), "6a1f0c52-0000-4000-8000-00000000cc01");
       days(30);
-      await runBackgroundWork(w);
+      await twoPasses(w);
       assert.deepEqual(held(w), [ID(1), local].sort());
     }),
   );
 
   it(
-    "an undated Scene never looked up goes at the first pass; Recent days keep a Scene by its date as long as they are longer than the window",
+    "an undated Scene never looked up goes at the second pass; Recent days keep a Scene by its date as long as they are longer than the window",
     withClock(T0, async () => {
       const w = await install({ keepUntouchedDays: 5, recentDays: 20 }, [{ ...other(1, "2026-12-01"), date: null } as unknown as TpdbScene, other(2, "2026-12-05")]);
-      await runBackgroundWork(w);
-      assert.deepEqual(held(w), [ID(2)], "dated 14 days ago, within the 20 Recent days");
-      days(7);
-      await runBackgroundWork(w);
-      assert.deepEqual(held(w), [], "21 days old");
+      await twoPasses(w);
+      assert.deepEqual(held(w), [ID(2)], "dated 15 days ago, within the 20 Recent days");
+      days(6);
+      await twoPasses(w);
+      assert.deepEqual(held(w), [], "22 days old");
     }),
   );
 });
 
+
+describe("The Rolling window never removes a Touched Scene it cannot see (review of 8c4b1a9)", () => {
+  /** Every read of a key starting with `prefix` fails while `on()` is true. */
+  function failing(w: Install, prefix: string) {
+    let on = true;
+    const get = w.h.kv.get.bind(w.h.kv);
+    w.h.kv.get = (key: string) => {
+      if (on && key.startsWith(prefix)) throw new Error("plugins: storage busy");
+      return get(key);
+    };
+    return () => (on = false);
+  }
+
+  it(
+    "a Watch history read that fails stops the pass: a Scene played long ago stays",
+    withClock(T0, async () => {
+      const w = await install({ keepUntouchedDays: 10 }, [scene(2, "2019-05-01"), other(3, "2019-05-02")]);
+      await noteLookedUp(w.h, [ID(2), ID(3)]);
+      await gql(w, "SceneAddPlay", "mutation SceneAddPlay($id: ID!) { sceneAddPlay(id: $id) { count } }", { id: ID(2) });
+      days(40);
+      const stop = failing(w, "watch/");
+      await runBackgroundWork(w, 400);
+      assert.ok(held(w).includes(ID(2)), "kept while Watch history cannot be read");
+      stop();
+      days(1);
+      await runBackgroundWork(w, 400);
+      days(1);
+      await runBackgroundWork(w, 400);
+      assert.deepEqual(held(w), [ID(2)], "read again: played, kept; the other gone");
+    }),
+  );
+
+  it(
+    "a Merge record read that fails stops the pass: a Merged ThePornDB Scene stays",
+    withClock(T0, async () => {
+      const w = await install({ keepUntouchedDays: 10 }, [scene(1, "2019-01-01")]);
+      await noteMergedInto(w.h.kv, ID(1), "6a1f0c52-0000-4000-8000-00000000cc01");
+      days(40);
+      const stop = failing(w, "theporndb/merge/into/");
+      await runBackgroundWork(w, 400);
+      days(1);
+      await runBackgroundWork(w, 400);
+      stop();
+      assert.deepEqual(held(w), [ID(1)]);
+    }),
+  );
+
+  it(
+    "a compilation whose hints were cut to fit keeps a Favourite Performer from the cut half",
+    withClock(T0, async () => {
+      const cast = Array.from({ length: 105 }, (_, k) => ({ id: tpdbUuid(3000 + k, 3), _id: 3000 + k, name: `Performer With A Rather Long Stage Name And Another Long Surname And A Middle Name Number ${k}`, parent: { id: tpdbUuid(4000 + k, 2), _id: 4000 + k, name: `Performer With A Rather Long Stage Name And Another Long Surname And A Middle Name Number ${k}`, disambiguation: null, aliases: [], extras: { gender: "Female", birthday: null } } }));
+      const w = await install({ keepUntouchedDays: 10 }, [{ ...other(1, "2019-01-01"), performers: cast } as TpdbScene, other(2, "2019-01-02")]);
+      const hinted = ((item(w, ID(1)).hints as { stash: { performers: { id: string }[] } }).stash.performers).map((p) => p.id);
+      const favourite = `tpdb-${tpdbUuid(4100, 2)}`;
+      assert.ok(hinted.length < 105 && !hinted.includes(favourite), "the hints were cut, the Favourite with them");
+      await w.h.kv.put("favourites/12", JSON.stringify({ performer: [favourite], studio: [] }));
+      days(40);
+      await runBackgroundWork(w, 400);
+      days(1);
+      await runBackgroundWork(w, 400);
+      assert.deepEqual(held(w), [ID(1)]);
+    }),
+  );
+
+  it(
+    "a Scene written before its parent Studio's id was in the hints is kept while any Studio is a Favourite; one of a Studio with no parent is not",
+    withClock(T0, async () => {
+      const parent: TpdbSite = { uuid: tpdbUuid(41, 1), id: 41, parent_id: null, network_id: null, name: "Tests Network", url: null };
+      const sub: TpdbSite = { uuid: tpdbUuid(42, 1), id: 42, parent_id: 41, network_id: null, name: "Tests Sub", url: null, parent };
+      const w = await install({ keepUntouchedDays: 10 }, [{ ...other(1, "2019-01-01"), site: sub }, other(2, "2019-01-02")]);
+      // As written before #67: the Studio's parent named (`network`) but not its id.
+      const old = item(w, ID(1));
+      const stash = (old.hints as { stash: { studio: Record<string, unknown> } }).stash;
+      const { parent: _id, ...studio } = stash.studio;
+      assert.equal(old.fields?.network, "Tests Network");
+      await w.h.kinds.upsert(KIND, [{ ...old, hints: { ...(old.hints as object), stash: { ...stash, studio } } }]);
+      await w.h.kv.put("favourites/12", JSON.stringify({ performer: [], studio: [`tpdb-${tpdbUuid(41, 1)}`] }));
+      days(40);
+      await runBackgroundWork(w, 400);
+      days(1);
+      await runBackgroundWork(w, 400);
+      assert.deepEqual(held(w), [ID(1)]);
+    }),
+  );
+
+  it(
+    "a Favourite StashDB Studio keeps its ThePornDB twin's Scenes while no twin walk is wanted",
+    withClock(T0, async () => {
+      const w = await install({ keepUntouchedDays: 10 }, [scene(2, "2019-05-01"), other(3, "2019-05-02")]);
+      const stashStudio = "6a1f0c52-0000-4000-8000-00000000dd01";
+      await noteStudioTwin(w.h.kv, stashStudio, `tpdb-${tpdbUuid(40, 1)}`);
+      await w.h.kv.put("favourites/12", JSON.stringify({ performer: [], studio: [stashStudio] }));
+      days(40);
+      await runBackgroundWork(w, 400);
+      days(1);
+      await runBackgroundWork(w, 400);
+      assert.deepEqual(held(w), [ID(2)]);
+    }),
+  );
+
+  it(
+    "Scenes past the due list's 500 are not removed the day they age out: they wait a day for a sweep",
+    withClock(T0, async () => {
+      const many = Array.from({ length: 510 }, (_, k) => other(100 + k, "2019-01-01"));
+      const w = await install({ keepUntouchedDays: 10 }, many);
+      await noteLookedUp(w.h, many.map((t) => `tpdb-${t.id}`));
+      days(9);
+      await runBackgroundWork(w, 400);
+      assert.equal(JSON.parse((await w.h.kv.get(DUE_KEY))!).length, 500);
+      days(2);
+      await runBackgroundWork(w, 400);
+      assert.equal(held(w).length, 10, "those swept as due go; the 10 left over wait");
+      assert.equal(JSON.parse((await w.h.kv.get(DUE_KEY))!).length, 10);
+      days(1);
+      await runBackgroundWork(w, 400);
+      assert.deepEqual(held(w), []);
+    }),
+  );
+});
 
 // StashDB's side: the Catalogue built by its own job over the StashDB fake, as `stashdb-lookups.test.ts` does.
 const HARBOUR = "5b0c2b1e-0000-4000-8000-0000000000a1";
@@ -258,12 +387,12 @@ describe("The Rolling window on StashDB", () => {
       const t = await stashInstall({ stashdbScope: "recent" });
       assert.deepEqual(t.held(), [uuid(1), uuid(2), uuid(3)], "the 30 Recent days built");
       assert.deepEqual(await search(t.w, "Lighthouse Keepers"), [uuid(500)]);
-      days(20);
-      await runBackgroundWork(t.w, 400);
+      days(19);
+      await twoPasses(t.w);
       assert.deepEqual(t.held(), [uuid(1), uuid(2), uuid(500)], "Scene 3 is 32 days old; the search's within the window");
       days(11);
-      await runBackgroundWork(t.w, 400);
-      assert.deepEqual(t.held(), [], "31 days after the search, and the Recent days past");
+      await twoPasses(t.w);
+      assert.deepEqual(t.held(), [], "32 days after the search, and the Recent days past");
       assert.deepEqual(await search(t.w, "Lighthouse Keepers"), [uuid(500)], "found again");
       assert.deepEqual(t.held(), [uuid(500)]);
     }),
@@ -294,7 +423,7 @@ describe("The Rolling window on StashDB", () => {
       await runBackgroundWork(t.w, 400);
       assert.deepEqual(t.held(), [uuid(1), uuid(2), uuid(3), uuid(4), uuid(5), uuid(500)], "the first pass after the upgrade");
       days(400);
-      await runBackgroundWork(t.w, 400);
+      await twoPasses(t.w);
       assert.deepEqual(t.held(), [uuid(1), uuid(2), uuid(3), uuid(4), uuid(5)], "the year's Scenes never roll off");
     }),
   );
