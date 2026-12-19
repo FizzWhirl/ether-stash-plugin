@@ -513,6 +513,21 @@ And what is looked up is kept for good, so a Catalogue that starts small grows w
 - A whole install: nothing changes; nothing is looked up or removed.
 - CHANGELOG under Unreleased: the Scope choice, the lookups for "from a year" installs, the Rolling
   window; the Scope's help says the same.
+- **As built (#69):** no code: #60's `scopeIn`, #62's sync and #67's removal already held it; #69
+  adds the proof from v1.0.0's own data. `scripts/v1-fixtures.sh` builds a v1 install with the
+  v1.0.0 tree's code (`scripts/v1-fixtures.mts`: Ether's stored settings, every v1 default included;
+  a finished `catalogue/state`; Watch history, a rating, Favourites; a Local file, a Missing one, a
+  Local Scene) into `test/fixtures/v1-install-from-2024.json` and `v1-install-whole.json`, and
+  `test/v1-upgrade.test.ts` loads each into Ether as it stood at the upgrade. Read from v1.0.0's
+  code: it held a Scene from before its year only for a Local file, present or Missing (its job's
+  `held`; a Missing file's item has no `localFile` mark, only `local/missing-scenes/`). Its
+  trending was ids alone, its Favourites' Packs and the feed kept a Scene only within the year,
+  and a sync removed a Scene edited out of the year. So no v1 Scene is outside the Scope and
+  untouched. v1 items carry no `hints.stash.studio.parent`: a sub-Studio's Scene is Touched while
+  any Studio is a Favourite (#67's `parentUnknown`), so the fixture's Favourites are a Performer
+  and a Tag, leaving its in-year Scenes protected by the year alone, and the test fails if the year's
+  keep or the Missing file's keep is taken out. The Scope's help and the user guide say what an
+  empty Scope reads as after 1.0.
 
 ### Status page
 

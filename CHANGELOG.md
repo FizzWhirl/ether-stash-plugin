@@ -7,6 +7,14 @@ Ether it needs when that changes.
 
 ## [Unreleased]
 
+- **Upgrading from 1.0 keeps your Scope, and From a year on gains the rest:** an install that built
+  on 1.0 keeps what it imports, with nothing to choose (StashDB's Scope stays empty: from a year on
+  when Released from (year) is set, else the whole of StashDB). On from a year on, the Scenes from
+  before the year are no longer out of reach: a search or a Studio's, Performer's or Tag's page looks
+  them up, a Favourite brings in their whole history, and the Scenes looked up that nobody touches
+  leave with the Rolling window. Nothing held before the upgrade is removed: the year's Scenes are
+  the Scope and stay, and those from before it were held for a Local file. On the whole of StashDB
+  nothing changes: nothing is looked up or removed.
 - **Untouched Scenes leave after the Rolling window:** a new setting, **Keep untouched Scenes for
   (days)** (empty: the Days of recent Scenes, or 30), and a daily Background work task, "Removing
   untouched Scenes". Outside StashDB's Scope, a Scene nobody touched that was not looked up or
