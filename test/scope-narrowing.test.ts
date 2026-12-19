@@ -7,7 +7,6 @@ import assert from "node:assert/strict";
 import { describe, it, mock } from "node:test";
 import { KIND } from "../src/catalogue/kind.ts";
 import { catalogueStep, catalogueWanted } from "../src/catalogue/job.ts";
-import { noteLookedUp } from "../src/scope/seen.ts";
 import type { StashScene } from "../src/stashdb/client.ts";
 import { API_KEY_SECRET } from "../src/stashdb/key.ts";
 import { etherBrowse } from "../src/testing/ether-browse.ts";
@@ -56,21 +55,26 @@ async function wholeInstall(scope: Record<string, unknown> = { stashdbScope: "wh
   };
 }
 
+/** StashFlow opens a Scene's page (FindScene), as Viewer 12. */
+const open = (w: { h: MemoryHost }, id: string) => stashGraphQL(w, "FindScene", "query FindScene($id: ID) { findScene(id: $id) { id } }", { id }, "12");
+/** Viewer 12 comes back: a request that reads no Scene, after which their sweep runs. */
+const visit = (w: { h: MemoryHost }) => stashGraphQL(w, "GetVersion", "query GetVersion { version { version } }", {}, "12");
 const play = (w: { h: MemoryHost }, id: string) => stashGraphQL(w, "SceneAddPlay", "mutation SceneAddPlay($id: ID!) { sceneAddPlay(id: $id) { count } }", { id }, "12");
 
 describe("Narrowing StashDB's Scope", () => {
   it(
-    "the whole to Recent days: untouched Scenes outside the days are listed by the pass the save starts and go the next day; played and opened ones stay",
+    "the whole to Recent days: untouched Scenes outside the days are listed by the next pass and go the day after; played ones and one opened on the whole within the window stay",
     withClock(T0, async () => {
       const t = await wholeInstall();
       assert.equal(t.held().length, 7);
       await runBackgroundWork(t.w, 400);
       await play(t.w, uuid(4));
+      await open(t.w, uuid(5));
       t.save({ stashdbScope: "recent" });
-      // The same day: the pass starts at once, so the Scenes left out are due today.
+      // The same day: the next schedule starts the pass, so the Scenes left out are due today.
       await runBackgroundWork(t.w, 400);
-      await noteLookedUp(t.w.h, [uuid(5)]);
       assert.equal(t.held().length, 7, "nothing goes before a Viewer's sweep had a day");
+      await visit(t.w);
       days(1);
       await runBackgroundWork(t.w, 400);
       assert.deepEqual(t.held(), [uuid(1), uuid(2), uuid(3), uuid(4), uuid(5)], "played, opened within the window, and the 30 days stay");
@@ -146,6 +150,22 @@ describe("Narrowing StashDB's Scope", () => {
         r.save({ recentDays });
         assert.equal((await catalogueWanted(r.w.h, Date.now())) === "rebuild", walks, `${recentDays} Recent days`);
       }
+    }),
+  );
+
+  it(
+    "a walk of every Scene asked without the date applies StashDB's edits to a held Scene from before the year",
+    withClock(T0, async () => {
+      const t = await wholeInstall();
+      await runBackgroundWork(t.w, 400);
+      t.save({ stashdbScope: "fromYear", importFromYear: 2025 });
+      await play(t.w, uuid(7));
+      t.db.scenes = t.db.scenes.map((s) => (s.id === uuid(7) ? { ...s, title: "Harbour 7, renamed", updated: new Date(Date.now()).toISOString() } : s));
+      // A Tag left out walks every Scene without the year (`scopeSafe`).
+      t.save({ excludeTags: ["Left Out"] });
+      await runBackgroundWork(t.w, 400);
+      const seven = t.w.h.storedItems(KIND).find((i) => i.id === uuid(7));
+      assert.equal(seven?.title, "Harbour 7, renamed");
     }),
   );
 });

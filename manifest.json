@@ -813,7 +813,7 @@
           {
             "key": "import",
             "title": "Choose what to import",
-            "body": "Choose StashDB's Scope first: the whole (1.1M Scenes, hours; use PostgreSQL), from a year on, or Recent days. A smaller Scope later removes Scenes it leaves out unless played, rated, starred, in a playlist or with a file; a search finds them again. With ThePornDB these say which Scenes are kept.",
+            "body": "Choose StashDB's Scope first: the whole (1.1M Scenes, hours), from a year on, or Recent days. A smaller Scope later removes Scenes it leaves out unless played, rated, starred, in a playlist, with a Local file or in a Pack; a search or page finds them again. With ThePornDB these choose what is kept.",
             "fields": [
               "stashdbScope",
               "importFromYear",

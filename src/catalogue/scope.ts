@@ -65,6 +65,19 @@ export function scopeIn(settings: Record<string, unknown>): StashDbScope | null 
   return from ? { kind: "fromYear", year: from } : { kind: "whole" };
 }
 
+/**
+ * Whether StashDB's Scope `now` leaves out Scenes `before` kept, by its date: the whole (or none
+ * chosen) to from a year or Recent days, a year to a later year or to Recent days, fewer Recent days.
+ * The one copy of the rule: the removal task's pass at once (`scope/removal.ts`) and the walk a
+ * narrowing does not make (`filters.ts` `onlyScopeDateNarrowed`) read it.
+ */
+export function scopeNarrowed(before: StashDbScope | null, now: StashDbScope | null): boolean {
+  if (now === null || now.kind === "whole") return false;
+  if (before === null || before.kind === "whole") return true;
+  if (before.kind === "fromYear") return now.kind === "recent" || now.year > before.year;
+  return now.kind === "recent" && now.days < before.days;
+}
+
 /** Whether every StashDB Scene is in the Scope: the whole of StashDB, or no Scope chosen yet. */
 export const stashDbAllKept = (settings: Record<string, unknown>): boolean => {
   const scope = scopeIn(settings);
