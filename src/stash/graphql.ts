@@ -20,7 +20,7 @@ import { itemPerformer } from "./performer-catalogue.ts";
 import type { Host } from "../host.ts";
 import type { StashDB } from "../stashdb/client.ts";
 import { isLocalSceneId, isSceneId, isStashDbId, isThePornDbId, sourceOfId, THEPORNDB_PREFIX } from "../catalogue/scene-id.ts";
-import { askForFoundScenes } from "../theporndb/on-demand.ts";
+import { askForFoundScenes } from "../lookups/found-scenes.ts";
 import { listsGrew } from "./paging.ts";
 import { thePornDBAnswersDirectory, thePornDBSizes, thePornDBPerformer, thePornDBPerformers, thePornDBStudio, thePornDBStudios, thePornDBTag, thePornDBTags } from "./theporndb-directory.ts";
 import { editsDetails, localSceneUpdate, mayEditLocalScenes, OWNER_EDITS } from "../local/stashflow-edit.ts";
@@ -458,8 +458,8 @@ async function answerData(host: Host, request: GraphQLRequest, options: GraphQLO
       case "FindScenes": {
         const filter = (vars.filter ?? {}) as FindFilter;
         const page = filter.page ?? 1;
-        // A search, or a ThePornDB Studio's or Performer's Scenes: the ThePornDB pages this page
-        // reaches asked within this request and kept, else left for Background work; this answer
+        // A search, or a Studio's or Performer's Scenes: each looked-up source's pages this page
+        // reaches asked within this request and kept (StashDB's first), else left for Background work; this answer
         // is what is kept then (Lookups, `lookups/lookups.ts`). Kept into the list, a page that ended
         // it before is read again (`listsGrew`).
         const asked = await askForFoundScenes(host, filter, (vars.scene_filter ?? {}) as Record<string, unknown>, options.answerBy);
@@ -495,7 +495,7 @@ async function answerData(host: Host, request: GraphQLRequest, options: GraphQLO
         }
         listsGrew(host, false);
         const { items } = found;
-        // A ThePornDB Studio's or Performer's list alone counts ThePornDB's Scenes of them, so the
+        // A looked-up Studio's or Performer's list alone counts its source's Scenes of them, so the
         // app pages on before they are all kept.
         const count = asked.total !== null ? Math.max(found.count, asked.total) : found.count;
         const states = state ? await state.scenes(items.map((i) => i.id)) : new Map();

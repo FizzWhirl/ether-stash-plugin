@@ -9,7 +9,7 @@
           "key": "stashdbScope",
           "kind": "select",
           "label": "StashDB's Scope",
-          "description": "Which of StashDB's Scenes are imported; none is chosen for you. The whole of StashDB: about 1.1 million Scenes, hours to build and tens of gigabytes of disk; PostgreSQL is recommended for it. From a year on: every Scene from Released from (year) on. Recent days only: the Scenes of the last Days of recent Scenes, built in minutes. Only with a StashDB API key.",
+          "description": "Which of StashDB's Scenes are imported; none is chosen for you. The whole of StashDB: about 1.1 million Scenes, hours to build and tens of gigabytes of disk; PostgreSQL is recommended for it. From a year on: every Scene from Released from (year) on. Recent days only: the Scenes of the last Days of recent Scenes, built in minutes. On either of those two, a Viewer's search and a Studio's or Performer's page look the rest up on StashDB as they are opened. Only with a StashDB API key.",
           "options": [
             {
               "value": "whole",

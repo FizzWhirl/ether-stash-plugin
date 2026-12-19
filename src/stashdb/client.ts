@@ -316,6 +316,11 @@ const SEARCH_SCENES = `query SearchScenes($term: String!, $perPage: Int!) {
   searchScenes(term: $term, page: 1, per_page: $perPage) { scenes { ${SCENE_FIELDS} } }
 }`;
 
+/** The same search a page at a time, with StashDB's count of what it finds: a Viewer's search looked up (`stashdb/lookups.ts`). */
+const SEARCH_SCENE_PAGE = `query SearchScenePage($term: String!, $page: Int!, $perPage: Int!) {
+  searchScenes(term: $term, page: $page, per_page: $perPage) { count scenes { ${SCENE_FIELDS} } }
+}`;
+
 const TRENDING_SCENES = `query TrendingScenes($input: SceneQueryInput!) { queryScenes(input: $input) { scenes { id } } }`;
 
 const FIND_SCENE = `query FindScene($id: ID!) { findScene(id: $id) { ${SCENE_FIELDS} } }`;
@@ -424,9 +429,10 @@ export interface StashDB {
   /**
    * One page of non-deleted Scenes, newest released first (`sort: DATE`, ties by id; StashDB puts
    * the few undated first), within the owner's import scope: a first build's order, so the Scenes
-   * most likely wanted arrive first (`sync.ts`). Pages start at 1.
+   * most likely wanted arrive first (`sync.ts`). Pages start at 1. With `filter`, only a Studio's
+   * (its child Studios' too) or Performers' Scenes: their list as a Viewer scrolls it (`stashdb/lookups.ts`).
    */
-  scenesByDate(page: number, perPage: number, scope?: SceneScope): Promise<ScenePage>;
+  scenesByDate(page: number, perPage: number, scope?: SceneScope, filter?: SceneFilter): Promise<ScenePage>;
   /**
    * One page of non-deleted Scenes, oldest created first: an order an edit does not change, so a
    * walk whose pages are asked minutes apart reads every Scene once (a Scene created meanwhile comes
@@ -481,6 +487,8 @@ export interface StashDB {
    * (`local/identify.ts`). May include deleted Scenes.
    */
   searchScenes(term: string, perPage: number): Promise<StashScene[]>;
+  /** The same search's page `page` (from 1), with StashDB's count of the Scenes it finds. May include deleted Scenes. */
+  searchScenePage?(term: string, page: number, perPage: number): Promise<ScenePage>;
   /**
    * The Scenes holding any of each file's fingerprints (`findScenesBySceneFingerprints`): one list of
    * Scenes per file, in order, each Scene's fingerprints with their hash, algorithm and duration.
@@ -684,9 +692,9 @@ export function createStashDB(options: StashDBOptions): StashDB {
       await withSisters(data.queryScenes.scenes);
       return data.queryScenes;
     },
-    async scenesByDate(page, perPage, scope) {
+    async scenesByDate(page, perPage, scope, filter) {
       const data = await call<{ queryScenes: ScenePage }>(QUERY_SCENES, {
-        input: { ...scopeInput(scope, undefined), page, per_page: perPage, sort: "DATE", direction: "DESC" },
+        input: { ...scopeInput(scope, filter), ...filterInput(filter), page, per_page: perPage, sort: "DATE", direction: "DESC" },
       });
       await withSisters(data.queryScenes.scenes);
       return data.queryScenes;
@@ -777,6 +785,11 @@ export function createStashDB(options: StashDBOptions): StashDB {
     async searchScenes(term, perPage) {
       const data = await call<{ searchScenes: { scenes: StashScene[] } }>(SEARCH_SCENES, { term, perPage });
       return withSisters(data.searchScenes.scenes);
+    },
+    async searchScenePage(term, page, perPage) {
+      const data = await call<{ searchScenes: ScenePage }>(SEARCH_SCENE_PAGE, { term, page, perPage });
+      await withSisters(data.searchScenes.scenes);
+      return data.searchScenes;
     },
     async scenesByFingerprints(files) {
       const out: StashScene[][] = [];

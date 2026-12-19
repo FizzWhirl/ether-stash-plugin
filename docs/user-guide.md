@@ -292,6 +292,13 @@ StashDB history, whatever its dates, over the following minutes (Background work
 histories from StashDB"); the other choices below still apply to it. Once no Viewer favours them,
 a walk under way stops and what it brought stays.
 
+On From a year on and Recent days only, nothing outside them is out of reach: a Viewer's search in
+StashFlow, and a StashDB Studio's or Performer's page, ask StashDB within the request and keep what
+it finds (What to import's other choices still apply), so each Scene opens and plays. A Studio's or
+Performer's page counts all of StashDB's Scenes of them, and each next page is fetched as the Viewer
+scrolls. When StashDB is slow, the page shows what is held and Background work ("What Viewers look
+up on StashDB") fetches the rest. On the whole of StashDB nothing is looked up.
+
 Then narrow it to what you watch if you like: which genders to require or leave out, the shortest
 length, Performers' ages, and Tags and Studios to leave out. Each choice is explained under
 [Settings](#settings). Choose now: changing these after the first build means checking every Scene
