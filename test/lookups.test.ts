@@ -4,7 +4,14 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
+import { KIND } from "../src/catalogue/kind.ts";
+import type { HostFetchRequest } from "../src/host.ts";
 import { ASK_PREFIX, MAX_ASKS } from "../src/lookups/lookups.ts";
+import type { StashPerformerRef, StashScene } from "../src/stashdb/client.ts";
+import { API_KEY_SECRET } from "../src/stashdb/key.ts";
+import { etherBrowse } from "../src/testing/ether-browse.ts";
+import { FakeStashDB, stashdbFetch } from "../src/testing/fake-stashdb.ts";
+import { httpOf, MemoryHost } from "../src/testing/memory-host.ts";
 import { LOOKUP_T0, lookupCases, type LookupScene } from "../src/testing/lookup-cases.ts";
 import { tpdbScene, tpdbUuid } from "../src/testing/fake-theporndb.ts";
 import { runBackgroundWork, thePornDBInstall, withClock } from "../src/testing/theporndb-install.ts";
@@ -38,6 +45,50 @@ lookupCases("ThePornDB", (world) => {
     requests: () => w.tpdb.received.length,
     pagesAsked: () => w.tpdb.received.map((r) => new URL(r.url)).filter((u) => u.pathname === "/scenes" && !u.searchParams.has("q")).map((u) => Number(u.searchParams.get("page"))),
     slow: (on) => void (w.tpdb.slowMs = on ? 60_000 : 0),
+  };
+});
+
+const HARBOUR = "5b0c2b1e-0000-4000-8000-0000000000a1";
+const DAWN = "5b0c2b1e-0000-4000-8000-0000000000a2";
+const AVA = "5b0c2b1e-0000-4000-8000-0000000000a3";
+const ava: StashPerformerRef = { id: AVA, name: "Ava Lune", disambiguation: null, gender: "FEMALE", deleted: false, merged_into_id: null, aliases: [] };
+
+function stashOf(s: LookupScene): StashScene {
+  return {
+    ...FakeStashDB.scene(s.n, LOOKUP_T0 - 86_400_000),
+    id: `5b0c2b1e-0000-4000-8000-${String(s.n).padStart(12, "0")}`,
+    title: s.title,
+    release_date: s.date,
+    duration: 1800,
+    studio: s.studio === "harbour" ? { id: HARBOUR, name: "Harbour Pictures", parent: null } : { id: DAWN, name: "Dawn Studio", parent: null },
+    performers: s.withPerformer ? [{ as: null, performer: ava }] : [],
+  };
+}
+
+/** StashDB's Scope Recent days only (0 days, so a test sees only what it drives), over the StashDB fake. */
+lookupCases("StashDB", (world) => {
+  const db = new FakeStashDB();
+  db.scenes = world.map(stashOf);
+  const h = new MemoryHost({ sources: {} });
+  h.secrets.set(API_KEY_SECRET, "key");
+  (h as unknown as { settings: unknown }).settings = { get: () => ({ hintProviders: false, stashdbScope: "recent", recentDays: 0 }) };
+  const wire = stashdbFetch(db);
+  const scenesAsked: HostFetchRequest[] = [];
+  let slowMs = 0;
+  (h as unknown as { http: unknown }).http = httpOf(async (request: HostFetchRequest) => {
+    const body = request.body ?? "";
+    if (/searchScenes|queryScenes/.test(body)) scenesAsked.push(request);
+    if (slowMs > 0 && request.timeoutMs !== undefined && slowMs > request.timeoutMs) throw new Error("context deadline exceeded");
+    return wire(request);
+  });
+  (h.kinds as { browse?: unknown }).browse = (kind: string, q: never) => etherBrowse(h.storedItems(KIND)).browse(kind, q);
+  const lists = () => scenesAsked.map((r) => JSON.parse(r.body ?? "{}") as { query: string; variables: { input?: { page: number } } }).filter((b) => b.query.includes("queryScenes"));
+  return {
+    w: { h },
+    ids: { harbour: HARBOUR, dawn: DAWN, performer: AVA },
+    requests: () => scenesAsked.length,
+    pagesAsked: () => lists().map((b) => b.variables.input!.page),
+    slow: (on) => void (slowMs = on ? 60_000 : 0),
   };
 });
 

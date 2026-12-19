@@ -56,12 +56,12 @@ export class FakeStashDB implements StashDB {
    * StashDB breaks a tie by id; the fake keeps its own order (`sorted`) for one, so a test's
    * undated Scenes come as they did by `updated`.
    */
-  async scenesByDate(page: number, perPage: number, scope?: SceneScope) {
+  async scenesByDate(page: number, perPage: number, scope?: SceneScope, filter?: SceneFilter) {
     this.askedByDate.push([page, perPage]);
     if (scope) this.scopesAsked.push(scope);
     const date = (s: StashScene) => s.release_date ?? "\uffff";
     const byDate = this.sorted().sort((a, b) => (date(a) === date(b) ? 0 : date(a) < date(b) ? 1 : -1));
-    const all = byDate.filter((s) => this.inScope(s, undefined, scope));
+    const all = byDate.filter((s) => this.inScope(s, filter, scope));
     const scenes = this.slice(all, page, perPage);
     this.afterPage?.(page);
     return { count: all.length, scenes };
@@ -219,18 +219,22 @@ export class FakeStashDB implements StashDB {
    * query does not leave them out).
    */
   async searchScenes(term: string, perPage: number) {
+    return (await this.searchScenePage(term, 1, perPage)).scenes;
+  }
+  /** As `searchScenes`, page `page`, with the count of every Scene found. */
+  async searchScenePage(term: string, page: number, perPage: number) {
     this.searchesAsked.push(term);
     const wordsOf = (s: string | null | undefined) => (s ?? "").toLowerCase().split(/[^a-z0-9]+/).filter((w) => w !== "");
     const tokens = [...new Set(wordsOf(term))];
-    return this.scenes
+    const found = this.scenes
       .map((s) => {
         const fields = new Set([s.title, s.code, s.release_date, s.studio?.name, ...s.performers.map((p) => p.performer.name)].flatMap(wordsOf));
         return { s, score: tokens.filter((t) => fields.has(t)).length };
       })
       .filter((x) => x.score > 0)
       .sort((a, b) => b.score - a.score || (a.s.id < b.s.id ? -1 : a.s.id > b.s.id ? 1 : 0))
-      .slice(0, perPage)
       .map((x) => x.s);
+    return { count: found.length, scenes: found.slice((page - 1) * perPage, page * perPage) };
   }
 
   /** Every fingerprint lookup asked: one list of fingerprints per file. */
@@ -489,8 +493,14 @@ export function stashdbFetch(db: FakeStashDB): HttpService["fetch"] {
       data = { queryScenes: { count: 0, scenes: await db.studioScenesNear(date, variables.input.studios.value, variables.input.per_page) } };
     } else if (query.includes("queryScenes") && variables.input?.date && variables.input?.performers) {
       data = { queryScenes: { count: 0, scenes: await db.scenesOn(variables.input.date.value, variables.input.performers.value, variables.input.per_page) } };
+    } else if (query.startsWith("query SearchScenePage(")) {
+      data = { searchScenes: await db.searchScenePage(String(variables.term), Number(variables.page), Number(variables.perPage)) };
+    } else if (query.includes("queryScenes") && variables.input?.sort === "DATE" && (variables.input.parentStudio || variables.input.performers) && !variables.input.date) {
+      // A Studio's (its child Studios' too) or Performers' Scenes, newest released first.
+      const filter = variables.input.parentStudio ? { by: "parentStudio" as const, id: String(variables.input.parentStudio) } : { by: "performers" as const, ids: variables.input.performers.value as string[] };
+      data = { queryScenes: await db.scenesByDate(variables.input.page, variables.input.per_page, undefined, filter) };
     } else if (query.includes("queryScenes") && variables.input?.sort === "TRENDING") data = { queryScenes: { scenes: [] } };
-    else if (query.includes("queryScenes") && variables.input?.sort === "DATE" && !variables.input.performers && !variables.input.tags && !variables.input.studios && !variables.input.date) {
+    else if (query.includes("queryScenes") && variables.input?.sort === "DATE" && !variables.input.performers && !variables.input.parentStudio && !variables.input.tags && !variables.input.studios && !variables.input.date) {
       // The catalogue's walk of every Scene, newest released first, without an import scope.
       data = { queryScenes: await db.scenesByDate(variables.input.page, variables.input.per_page) };
     } else if (query.includes("queryScenes") && variables.input?.sort === "UPDATED_AT" && !variables.input.performers && !variables.input.tags && !variables.input.parentStudio && !variables.input.studios && !variables.input.date) {

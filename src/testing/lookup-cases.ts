@@ -125,8 +125,9 @@ export function lookupCases(name: string, setup: (world: LookupScene[]) => Looku
 
     it("keeps a list held-only when its first page could not reach the source, until it is opened again", withClock(LOOKUP_T0, async () => {
       const t = setup(LOOKUP_WORLD);
-      // The Performer's Scenes held first: a search keeps the oldest of them.
-      await findScenes(t, { q: "Harbour Nights 69", page: 1, per_page: 25 });
+      // One of the Studio's Scenes held first: a search for its number alone (StashDB's search finds
+      // a Scene by any one of the words) keeps the oldest but one.
+      await findScenes(t, { q: "69", page: 1, per_page: 25 });
       scroll();
       t.slow(true);
       const first = await studioPage(t, t.ids.harbour, 1);

@@ -26,6 +26,7 @@
 
 import { SCENE_TYPE_FIELD, sceneToItem } from "../catalogue/item.ts";
 import { KIND } from "../catalogue/kind.ts";
+import { keepStashDbScenes } from "../catalogue/keep-stashdb.ts";
 import { keepScene, readFilters, type CatalogueFilters } from "../catalogue/filters.ts";
 import { noteScenePerformers } from "../catalogue/performer-presence.ts";
 import { isUpcoming, readShowUpcoming, todayOf } from "../catalogue/upcoming.ts";
@@ -230,20 +231,14 @@ export async function keepThePornDBScenes(host: Host, given: StashScene[], nowMs
  * ThePornDB Scene's place, once. Answers how many the Catalogue holds now.
  */
 async function keepStashDbInPlace(host: Host, twins: StashScene[], filters: CatalogueFilters, nowMs: number): Promise<number> {
-  const kinds = host.kinds!;
   const unique = [...new Map(twins.map((t) => [t.id, t])).values()];
-  const showUpcoming = await readShowUpcoming(host);
   const missing: StashScene[] = [];
   let held = 0;
   for (const twin of unique) {
     if (await keptItem(host, twin.id)) held++;
-    else if (!twin.deleted && keepScene(twin, filters) && (showUpcoming || !isUpcoming(twin, todayOf(nowMs)))) missing.push(twin);
+    else missing.push(twin);
   }
-  if (missing.length === 0) return held;
-  const available = await new ReleaseStore(host).availability(missing.map((s) => s.id));
-  const local = await new LocalFileStore(host.kv).scenesWithFiles(missing.map((s) => s.id));
-  await kinds.upsert(KIND, missing.map((s) => (local.has(s.id) ? withLocalFile(sceneToItem(s, true, filters)) : sceneToItem(s, available.has(s.id), filters))));
-  return held + missing.length;
+  return held + (await keepStashDbScenes(host, missing, filters, nowMs)).length;
 }
 
 /**
