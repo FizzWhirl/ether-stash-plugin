@@ -7,7 +7,9 @@
 // - starred, in a playlist, or played or rated in Ether, as the Viewer's daily sweep found it
 //   (`scope/ether/<viewer>`, `ether-touches.ts`);
 // - its Studio, its Studio's parent or one of its Performers a Viewer's Favourite
-//   (`favourites/<viewer>`; a ThePornDB Performer paired with a StashDB Favourite too), or of a
+//   (`favourites/<viewer>`; a ThePornDB Performer paired with a StashDB Favourite, and a Favourite
+//   StashDB Studio's ThePornDB twin, too; an item that may name a Performer or parent Studio only in
+//   part, a compilation's cut hints or a parent written before its id was, counts as one), or of a
 //   history walk wanted on StashDB (`stashdb/history.ts`, `ofWalkedHistory`) or on ThePornDB (a
 //   Favourite's, a Favourite StashDB Studio's twin, an always-imported Studio's: `theporndb/history.ts`);
 // - a Local file, or a Missing one still waiting (the item's `localFile` field, `local/scenes/`);
@@ -27,13 +29,14 @@ import type { Host, KindItemInput, KvService } from "../host.ts";
 import { LOCAL_FILE_FIELD } from "../local/file-marks.ts";
 import { LocalFileStore } from "../local/store.ts";
 import type { PackFileMatch } from "../playback/pack-match-record.ts";
-import type { StashHints } from "../catalogue/item.ts";
+import { MAX_LIST_VALUES, type StashHints } from "../catalogue/item.ts";
 import { allFavourites, type Watched } from "../stash/viewer-state.ts";
 import type { StashScene } from "../stashdb/client.ts";
 import { ofWalkedHistory, stashDbHistoryWalks } from "../stashdb/history.ts";
 import { thePornDBHistoryWalks } from "../theporndb/history.ts";
 import { readJSON } from "../storage.ts";
 import { asPairedPerformers } from "../theporndb/performer-pair-store.ts";
+import { studioTwins } from "../theporndb/stashdb-lists.ts";
 import { etherTouchedScenes } from "./ether-touches.ts";
 
 export { lookedUpOn, noteLookedUp } from "./seen.ts";
@@ -43,9 +46,14 @@ export interface HeldScene {
   id: string;
   /** Its Studio's id, if it has one. */
   studio: string | null;
-  /** Its Studio's parent's id, as the hints carry it (items written from #67 on). */
+  /** Its Studio's parent's id: a Favourite parent Studio's sub-Studios' Scenes are its Favourite's. */
   parent: string | null;
+  /** The item names a parent Studio (`network`) without its id: an item written before the hints carried it. */
+  parentUnknown?: boolean;
+  /** Every credited Performer the item names (the hints may hold only the first ones, `fitHints`). */
   performers: string[];
+  /** The item credits more Performers than it names by id: one not named may be a Favourite. */
+  performersCut?: boolean;
   /** The item says it has a Local file. */
   localFile: boolean;
 }
@@ -53,12 +61,25 @@ export interface HeldScene {
 /** A held Scene as its item says it (`hints.stash`, the `localFile` field). */
 export function heldSceneOf(item: KindItemInput): HeldScene {
   const stash = (item.hints as { stash?: Partial<StashHints> } | undefined)?.stash;
+  const fields = item.fields ?? {};
+  // The hints' Performers are cut on a big compilation (`fitHints`); the `performerIds` field lists
+  // them all, up to `MAX_LIST_VALUES`, and `performerCount` says how many StashDB or ThePornDB credit.
+  const ids = Array.isArray(fields.performerIds) ? fields.performerIds.filter((p): p is string => typeof p === "string") : [];
+  const hinted = (stash?.performers ?? []).map((p) => p.id);
+  const performers = [...new Set([...hinted, ...ids])];
+  const credited = typeof fields.performerCount === "number" ? fields.performerCount : 0;
+  // Cut: the field at its cap, or (an item without the field) the hints holding fewer than credited.
+  const cut = ids.length >= MAX_LIST_VALUES || (ids.length === 0 && credited > hinted.length);
+  const studio = stash?.studio?.id ?? null;
+  const parent = stash?.studio?.parent ?? null;
   return {
     id: item.id,
-    studio: stash?.studio?.id ?? null,
-    parent: stash?.studio?.parent ?? null,
-    performers: (stash?.performers ?? []).map((p) => p.id),
-    localFile: item.fields?.[LOCAL_FILE_FIELD] === "yes",
+    studio,
+    parent,
+    parentUnknown: studio !== null && parent === null && typeof fields.network === "string" && fields.network !== "",
+    performers,
+    performersCut: cut,
+    localFile: fields[LOCAL_FILE_FIELD] === "yes",
   };
 }
 
@@ -101,6 +122,10 @@ export async function touchedCheck(host: Host): Promise<(scene: HeldScene) => Pr
   const walks = { studios: new Set([...stashDbWalks.studios, ...thePornDBWalks.studios]), performers: new Set([...stashDbWalks.performers, ...thePornDBWalks.performers]) };
   const once = readOnce(kv);
   const local = new LocalFileStore(once);
+  // A Favourite StashDB Studio's ThePornDB twins (`stashdb-lists.ts`, name and address agreeing) are
+  // its Favourite's too, whether or not a walk of the twin is wanted (no token, the twin not found yet).
+  const favouriteStudios = new Set((await studioTwins(once, [...favourites.studio])).map((id) => id.toLowerCase()));
+  const anyStudioFavoured = favouriteStudios.size > 0 || walks.studios.size > 0;
   // A Favourite Performer paired across the sources is kept as their StashDB id (`allFavourites`),
   // while a ThePornDB Scene names them by their ThePornDB id: each is read as its pair too.
   const favouredPerformer = async (ids: string[]) => {
@@ -112,7 +137,10 @@ export async function touchedCheck(host: Host): Promise<(scene: HeldScene) => Pr
     watched.has(scene.id) ||
     ether.has(scene.id) ||
     packs.has(scene.id) ||
-    [scene.studio, scene.parent].some((id) => id !== null && favourites.studio.has(id)) ||
+    [scene.studio, scene.parent].some((id) => id !== null && favouriteStudios.has(id.toLowerCase())) ||
+    // A parent Studio the item does not name by id may be a Favourite, or a walked one.
+    (scene.parentUnknown === true && anyStudioFavoured) ||
+    scene.performersCut === true ||
     (await favouredPerformer(scene.performers)) ||
     // A Favourite's history walked on StashDB (#65) or on ThePornDB (a Favourite's, a Favourite
     // StashDB Studio's twin, or an always-imported Studio's): the walk's own rule.

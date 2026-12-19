@@ -17,19 +17,24 @@
 //   them (the manifest declares it adapter-only); the removal runs whether or not they did, and the
 //   setting's help says so. Plays there are seen, by Ether's watch events.
 // - **The pass:** once a UTC day, level 3, the add-on's items walked by id (`kinds.items`, a page of
-//   1,000 a step). Scenes within a day of going (the last day they are kept is today or tomorrow) are
-//   written to `scope/due` at the pass's end, soonest first, at most `MAX_DUE`, so each Viewer's
-//   daily sweep reads their Ether state of them before they go (`ether-touches.ts`: Ether's state of
-//   a removed item never comes back). Skipped while StashDB's Scenes are all kept (the whole, or no
-//   Scope chosen) and ThePornDB holds nothing. No Catalogue source is asked.
+//   1,000 a step). Untouched Scenes whose last day kept is tomorrow or earlier are written to
+//   `scope/due` at the pass's end, the most overdue first, at most `MAX_DUE`, so each Viewer's daily
+//   sweep reads their Ether state of them before they go (`ether-touches.ts`: Ether's state of a
+//   removed item never comes back). A Scene past its last day is removed only when the due list
+//   written on an earlier day named it; one past the list's 500, or never listed (a first pass, a
+//   dropped Favourite), is listed now and waits a day. Skipped while StashDB's Scenes are all kept
+//   (the whole, or no Scope chosen) and ThePornDB holds nothing. No Catalogue source is asked.
+// - **A read that fails removes nothing:** most readers answer a key they cannot read as empty, which
+//   would make a Touched Scene look untouched, so the pass watches its own reads (`watchedReads`)
+//   and a page with a failed read throws before anything is deleted; the step is tried again.
 // - **`scope/state`**: the pass under way (its cursor and tally) and the last pass's figures, for
 //   the Status page.
 
-import type { Host, KindItemInput } from "../host.ts";
+import type { Host, KindItemInput, KvService } from "../host.ts";
 import { KIND } from "../catalogue/kind.ts";
 import { SCENE_LEVEL } from "../catalogue/item.ts";
 import { sourceOfId } from "../catalogue/scene-id.ts";
-import { keptByDateDays, rollingWindowIn, scopeIn } from "../catalogue/scope.ts";
+import { keptByDateDays, readSettings, rollingWindowIn, scopeIn, stashDbAllKept } from "../catalogue/scope.ts";
 import { n } from "../numbers.ts";
 import { ReleaseStore } from "../playback/store.ts";
 import { readJSON } from "../storage.ts";
@@ -54,7 +59,7 @@ interface Pass {
   cursor: string;
   read: number;
   removed: number;
-  /** Scenes within a day of going: id and the last day kept. */
+  /** Scenes for the next due list: id and the last day kept (past for one waiting for a sweep). */
   due: [string, number][];
   startedAt: number;
 }
@@ -64,25 +69,13 @@ interface ScopeState {
   pass?: Pass;
   /** The last pass ended: its UTC day, when, and its figures. */
   last?: { day: number; endedAt: number; read: number; removed: number };
-  [other: string]: unknown;
+  /** The UTC day `scope/due` was last written. */
+  dueDay?: number;
 }
 
+const freshPass = (now: number): Pass => ({ cursor: "", read: 0, removed: 0, due: [], startedAt: now });
 const readScopeState = async (host: Host): Promise<ScopeState> => (await readJSON<ScopeState>(host.kv, STATE_KEY, (v) => v?.v === 1)) ?? { v: 1 };
 const saveScopeState = (host: Host, state: ScopeState) => host.kv.put(STATE_KEY, JSON.stringify(state));
-
-async function readSettings(host: Host): Promise<Record<string, unknown> | null> {
-  try {
-    return ((await host.settings?.get()) ?? {}) as Record<string, unknown>;
-  } catch {
-    return null;
-  }
-}
-
-/** Whether every StashDB Scene is in the Scope: the whole of StashDB, or no Scope chosen yet. */
-const stashDbAllKept = (settings: Record<string, unknown>) => {
-  const scope = scopeIn(settings);
-  return scope === null || scope.kind === "whole";
-};
 
 /** Whether a pass has anything it could remove: unread settings, none. */
 async function passCouldRemove(host: Host): Promise<boolean> {
@@ -98,16 +91,53 @@ function dateDayOf(item: KindItemInput): number | null {
   return Number.isFinite(ms) ? dayOf(ms) : null;
 }
 
-/** What a page's reading decided: the Scenes to remove, and those within a day of going. */
+/**
+ * The host with its storage watched: a read that fails is remembered (and still thrown, which
+ * most readers swallow, answering as if the key were empty). `failed()` says whether one did, so the
+ * step removes nothing on a reading that may have missed a touch.
+ */
+function watchedReads(host: Host): { host: Host; failed: () => unknown } {
+  let failure: unknown = null;
+  const kv = host.kv;
+  const watched: KvService = {
+    ...kv,
+    get: async (key) => {
+      try {
+        return await kv.get(key);
+      } catch (caught) {
+        failure ??= caught;
+        throw caught;
+      }
+    },
+    list: async (prefix) => {
+      try {
+        return await kv.list(prefix);
+      } catch (caught) {
+        failure ??= caught;
+        throw caught;
+      }
+    },
+    put: (key, value) => kv.put(key, value),
+    delete: (key) => kv.delete(key),
+    usage: () => kv.usage(),
+  };
+  return { host: Object.create(host, { kv: { value: watched } }) as Host, failed: () => failure };
+}
+
+/** What a page's reading decided: the Scenes to remove, and those for the next due list. */
 interface Verdicts {
   remove: string[];
   due: [string, number][];
 }
 
-/** The page's Scenes judged by the rule above. */
-async function judge(host: Host, items: KindItemInput[], settings: Record<string, unknown>, now: number): Promise<Verdicts> {
+/**
+ * The page's Scenes judged by the rule above. A Scene past its last day goes only when the last due
+ * list named it on an earlier day, so a Viewer's sweep could read their Ether state of it first;
+ * one it did not name (past the list's 500, or never due) is due now and waits.
+ */
+async function judge(host: Host, items: KindItemInput[], settings: Record<string, unknown>, swept: ReadonlySet<string>, now: number): Promise<Verdicts> {
   const today = dayOf(now);
-  const window = rollingWindowIn(settings);
+  const windowDays = rollingWindowIn(settings);
   const byDate = keptByDateDays(settings);
   const scope = scopeIn(settings);
   const always = new Set(alwaysImportedStudios(settings));
@@ -126,11 +156,11 @@ async function judge(host: Host, items: KindItemInput[], settings: Record<string
     } else if ([held.studio, held.parent].some((id) => id !== null && always.has(id.toLowerCase()))) continue;
     const seen = await seenOn(item.id);
     // The last day it is kept, by its date and by its lookup record.
-    const lastDay = Math.max(dated === null ? -Infinity : dated + byDate, seen === null ? -Infinity : seen + window);
+    const lastDay = Math.max(dated === null ? -Infinity : dated + byDate, seen === null ? -Infinity : seen + windowDays);
     if (lastDay > today + 1) continue;
     if (await touched(held)) continue;
-    if (lastDay >= today) out.due.push([item.id, lastDay]);
-    else out.remove.push(item.id);
+    if (lastDay < today && swept.has(item.id)) out.remove.push(item.id);
+    else out.due.push([item.id, Math.max(lastDay, -1)]);
   }
   return out;
 }
@@ -141,7 +171,17 @@ async function removeScenes(host: Host, ids: string[]): Promise<void> {
   await new ReleaseStore(host).forget(ids);
 }
 
-const scenes = (k: number) => `${n(k)} Scene${k === 1 ? "" : "s"}`;
+const sceneCount = (k: number) => `${n(k)} Scene${k === 1 ? "" : "s"}`;
+const isList = (v: unknown): v is string[] => Array.isArray(v) && v.every((x) => typeof x === "string");
+
+/** The Scenes the last due list named, when it was written on an earlier day than today; else none. */
+async function sweptScenes(host: Host, state: ScopeState, now: number): Promise<Set<string>> {
+  if (state.dueDay === undefined || state.dueDay >= dayOf(now)) return new Set();
+  const raw = await host.kv.get(DUE_KEY);
+  const due = raw ? (JSON.parse(raw) as unknown) : [];
+  if (!isList(due)) throw new Error("the due list cannot be read");
+  return new Set(due);
+}
 
 /** One step of the pass: a page of items read, its untouched Scenes past the window removed. */
 export async function removalStep(host: Host, now: number): Promise<TaskStep> {
@@ -154,9 +194,13 @@ export async function removalStep(host: Host, now: number): Promise<TaskStep> {
     }
     return { done: true, progress: "No untouched Scenes to remove." };
   }
-  const pass: Pass = state.pass ?? { cursor: "", read: 0, removed: 0, due: [], startedAt: now };
+  const pass = state.pass ?? freshPass(now);
   const page = await host.kinds.items(KIND, pass.cursor, PAGE);
-  const verdicts = await judge(host, page.items, settings, now);
+  const reads = watchedReads(host);
+  const verdicts = await judge(reads.host, page.items, settings, await sweptScenes(host, state, now), now);
+  // A read that failed may have missed a touch: nothing is removed, and the step is tried again.
+  const failure = reads.failed();
+  if (failure) throw failure instanceof Error ? failure : new Error(String(failure));
   if (verdicts.remove.length > 0) await removeScenes(host, verdicts.remove);
   const next: Pass = {
     cursor: page.items.at(-1)?.id ?? pass.cursor,
@@ -167,13 +211,13 @@ export async function removalStep(host: Host, now: number): Promise<TaskStep> {
   };
   if (page.nextCursor) {
     await saveScopeState(host, { ...state, pass: next });
-    return { done: false, progress: `Removing untouched Scenes: ${scenes(next.removed)} removed of ${n(next.read)} read.`, continueInMs: 0 };
+    return { done: false, progress: `Removing untouched Scenes: ${sceneCount(next.removed)} removed of ${n(next.read)} read.`, continueInMs: 0 };
   }
   if (next.due.length > 0) await host.kv.put(DUE_KEY, JSON.stringify(next.due.map(([id]) => id)));
   else await host.kv.delete(DUE_KEY);
   const { pass: _done, ...rest } = state;
-  await saveScopeState(host, { ...rest, last: { day: dayOf(now), endedAt: now, read: next.read, removed: next.removed } });
-  return { done: true, progress: `Removed ${scenes(next.removed)} left untouched past the Rolling window, of ${n(next.read)} read.` };
+  await saveScopeState(host, { ...rest, dueDay: dayOf(now), last: { day: dayOf(now), endedAt: now, read: next.read, removed: next.removed } });
+  return { done: true, progress: `Removed ${sceneCount(next.removed)} left untouched past the Rolling window, of ${n(next.read)} read.` };
 }
 
 /** Wanted while a pass is under way, or once a UTC day while one could remove anything. */
@@ -198,7 +242,7 @@ export const removalTask: Task = {
   runNow: async (host, now) => {
     if (!(await passCouldRemove(host))) return false;
     const state = await readScopeState(host);
-    if (!state.pass) await saveScopeState(host, { ...state, pass: { cursor: "", read: 0, removed: 0, due: [], startedAt: now } });
+    if (!state.pass) await saveScopeState(host, { ...state, pass: freshPass(now) });
     return true;
   },
 };

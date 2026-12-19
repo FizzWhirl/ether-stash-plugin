@@ -65,10 +65,17 @@ export function scopeIn(settings: Record<string, unknown>): StashDbScope | null 
   return from ? { kind: "fromYear", year: from } : { kind: "whole" };
 }
 
+/** Whether every StashDB Scene is in the Scope: the whole of StashDB, or no Scope chosen yet. */
+export const stashDbAllKept = (settings: Record<string, unknown>): boolean => {
+  const scope = scopeIn(settings);
+  return scope === null || scope.kind === "whole";
+};
+
 /** Whether the Owner made a choice: a known `stashdbScope`. */
 const chosenIn = (settings: Record<string, unknown>) => Object.values(SCOPE_KINDS).includes(settings[SCOPE_SETTING] as never);
 
-async function readSettings(host: Host): Promise<Record<string, unknown> | null> {
+/** The add-on's settings, or null when Ether cannot read them. */
+export async function readSettings(host: Pick<Host, "settings">): Promise<Record<string, unknown> | null> {
   try {
     return ((await host.settings?.get()) ?? {}) as Record<string, unknown>;
   } catch {

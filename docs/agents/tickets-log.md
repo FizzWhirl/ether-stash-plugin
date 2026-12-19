@@ -870,6 +870,11 @@ Performer, Studio or Tag take StashDB ids only. No kind item field or manifest p
 - **Lookup records:** a ThePornDB Scene the feed keeps for a Release is noted looked up
   (`feed.ts`). Tests that held old untouched Scenes for other purposes note them looked up
   (`theporndb-merge.test.ts`) or set a longer window (`theporndb-widening.test.ts`).
+- **After review:** the pass's reads are watched (a failed one stops the step, nothing deleted);
+  a Scene goes only after a due list of an earlier day named it (`scope/state.dueDay`; at most 500
+  removed a day, which #68's narrowing must widen); `HeldScene` reads `performerIds` and marks cut
+  Performers and an unknown parent (`network` without the parent's id) as Touched; a Favourite
+  StashDB Studio's pair-store twins count. Tests: `twoPasses` in `test/rolling-window.test.ts`.
 - **Seams to reuse:** #68 (narrowing): `removalTask.runNow` starts a pass at once (writes
   `scope/state.pass`); keep `scope/state`'s other fields. #69 (Status): `scope/state.last`
   `{day, endedAt, read, removed}` and `pass` `{read, removed}`.
