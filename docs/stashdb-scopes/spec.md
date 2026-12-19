@@ -141,8 +141,7 @@ And what is looked up is kept for good, so a Catalogue that starts small grows w
   A list's `lastPage` is 1,000 (StashDB states no cap). ThePornDB's step does the same for a list a
   request fetched from (its newest 10 pages of 25, newest first), instead of walking it again. #65's
   history walk writes through the same `keepStashDbScenes`. Each Scene a StashDB lookup keeps, in the request or by
-  Background work, is noted in its lookup record (`noteLookedUp`, `keepLookedUp`). Not yet: a Tag's page (#64), the count's "plus the ThePornDB extras kept" and the both-keys order's
-  tests (#63), StashDB's ask on a Studio or Performer opened (FindStudio, FindPerformer).
+  Background work, is noted in its lookup record (`noteLookedUp`, `keepLookedUp`). Not yet: a Tag's page (#64), StashDB's ask on a Studio or Performer opened (FindStudio, FindPerformer).
 - **When it runs:** StashDB's adapter on every Scope but the whole (from a year on included), with a
   StashDB key; ThePornDB's as today, with a token. On the whole of StashDB nothing is looked up on
   StashDB.
@@ -155,6 +154,14 @@ And what is looked up is kept for good, so a Catalogue that starts small grows w
   StashDB's Scene (`keepStashDbInPlace`); on a Studio's or Performer's page ThePornDB's twin is asked
   only where the twin verdict says ThePornDB clearly has more (e94e115), so its pages add extras and
   not StashDB's Scenes again. Out of time after StashDB: ThePornDB's ask is left for Background work.
+- **As built (#63):** the order and the fall-back were #61's (`found-scenes.ts`, `answerInRequest`);
+  #63 adds the count: `lookUpFoundScenes` adds the beside ask's `kept` (the ThePornDB Scenes written
+  for the twin's ask, in requests and by Background work, since the ask was last renewed) to
+  StashDB's total, and only when StashDB's total is known (on the whole of StashDB the count stays
+  what is held, extras included). A beside ask out of time adds nothing (what is held still counts:
+  `Math.max` with the held count in FindScenes). A twin with no verdict yet and no time to ask one
+  leaves nothing for Background work (whether it is worth fetching is not known); the next page asks.
+  Tests: `test/both-keys-not-whole.test.ts`.
 - **Tags** (Q7): a Tag's page looks Scenes up within the request, newest first. A Tag paired across
   the sources (a ThePornDB Tag shown as StashDB's, `theporndb/tags.ts`) is asked of StashDB by its
   id, then of ThePornDB by every ThePornDB Tag paired with it; a Tag only one source has is asked of
