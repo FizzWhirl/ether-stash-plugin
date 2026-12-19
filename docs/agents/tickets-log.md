@@ -539,3 +539,18 @@ Performer, Studio or Tag take StashDB ids only. No kind item field or manifest p
   re-walk checks each with `keptThePornDBItem` (an Ether keyset read, no ThePornDB request) first.
 - **Seams to reuse:** `walkDayPage`'s `skipHeld`; `AGAIN_AT`.
 - **Matching:** unchanged. No kind item field, settings key or manifest permission added.
+## No automatic Studios (2026-12-19, the Owner's decision)
+
+- **Built:** automatic Studios removed: `theporndb/automatic.ts`, the feed's counting
+  (`playback/feed.ts` keeps each Matched ThePornDB Scene and nothing more), the Status page's
+  "Studios imported automatically" row and the "automatic" figure in "ThePornDB Studios imported"
+  (now "N Favourite, N always"), `StashDbHolds.notAutomatic` / `Kept.notAutomatic`, and every
+  Owner-facing text (wizard, set-up steps, settings help, user guide, README, CHANGELOG). A
+  Studio's whole history now comes only from a Favourite or Studios to always import.
+- **Earlier builds' data:** `history.ts` reads the `"automatic"` reason as absent
+  (`RETIRED_REASONS`), so those walks stop at once and their Scenes stay; the sync's upkeep
+  (`forgetAutomaticStudios`) deletes such walks (or rewrites one with other reasons) and the keys
+  `theporndb/automatic/counts` and `theporndb/automatic/imported`, one storage read a run after.
+- **Seams:** none new. Tests: `test/theporndb-feed.test.ts` (was `theporndb-automatic.test.ts`).
+- **Matching:** what the feed Matches is unchanged; only what follows a Match. No kind item field,
+  settings key or manifest permission added.

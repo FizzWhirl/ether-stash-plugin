@@ -182,7 +182,7 @@
           "key": "creatorSites",
           "kind": "bool",
           "label": "ThePornDB's creator sites",
-          "description": "Off: ThePornDB Scenes from a creator's own page on a clip platform (named like ManyVids: <creator>) are left out, and never imported automatically. Only with a ThePornDB API token.",
+          "description": "Off: ThePornDB Scenes from a creator's own page on a clip platform (named like ManyVids: <creator>) are left out. Only with a ThePornDB API token.",
           "default": false
         },
         {

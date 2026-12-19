@@ -34,7 +34,7 @@
 // - **Favourites' walks** (`upkeepFavouriteWalks`): each run has a Favourite ThePornDB Studio's
 //   history and a Favourite StashDB Studio's gaps walked (one made before the token was saved too),
 //   a Favourite StashDB Performer's ThePornDB twins walked, and a walk whose Favourite is gone
-//   stopped.
+//   stopped; and an earlier build's automatic Studios forgotten (`forgetAutomaticStudios`).
 // - **Paired Performers** (`performer-pairs.ts`): once a week, with a StashDB key,
 //   asks StashDB for every paired StashDB Performer, `PERFORMERS_BY_ID` a request, re-pointing the
 //   pairings of one it merged away to the survivor (`repointPairs`); the run keeps only its place
@@ -50,7 +50,7 @@ import { row, relative, type Row } from "../status/view.ts";
 import { FIRST } from "../work/chooser.ts";
 import { stopped, type Task, type TaskStep } from "../work/task.ts";
 import { PER_PAGE, REQUEST_GAP_MS, type ThePornDB, type TpdbPerformer } from "./client.ts";
-import { wantedHistories, type HistoryOf } from "./history.ts";
+import { forgetAutomaticStudios, wantedHistories, type HistoryOf } from "./history.ts";
 import { stashDbBeside } from "./gap-fill.ts";
 import { stashDbRefused, thePornDBKeyRejected, THEPORNDB_KEY_REJECTED, thePornDBWaiting } from "./refusals.ts";
 import { countThePornDBCatalogue } from "./catalogue-counts.ts";
@@ -279,6 +279,7 @@ async function advance(host: Host, tpdb: ThePornDB, source: CatalogueSource, run
   if (run.stream !== "performers" && after) return { ...run, stream: after, page: 1, more: true, pending: [] };
   // The Favourites' walks wanted (a Favourite made before the token, a pairing made since the star) and stopped.
   await upkeepFavouriteWalks(host, now);
+  await forgetAutomaticStudios(host);
   if (pairsDue && (await stashDbBeside(host))) return { ...run, stream: "pairs", more: false, pending: [], pairs: { bucket: 0, ids: [] }, pairsChecked: true };
   return wantedNext(host, run);
 }
