@@ -1,0 +1,153 @@
+// What Viewers do with Scenes in Ether's own apps, as far as Ether lets an add-on learn of it (spec
+// docs/stashdb-scopes/spec.md, "How the add-on learns of each touch"). Read at Ether v0.4.1:
+//
+// - **Plays and resume points: events.** `viewer.watch.watched` and `viewer.watch.progress` carry
+//   the item's `itemRef` (`pk:<add-on>:scene:<id>`) to the add-on that owns it, and to no other
+//   (`enrichViewerWatchEvent`, `internal/app/plugin_watch.go`; `fanOutEvent`,
+//   `internal/plugins/events.go`). Ether sends no add-on the events it produced itself
+//   (`r.ID == producer`), so StashFlow's plays come from Watch history alone. Kept for good in
+//   `scope/played/<hex>` (16 keys by the id's first hex digit, ~40 bytes a Scene).
+// - **Stars, playlist entries and ratings: no event an add-on can use.** No event names a favourite
+//   or a playlist; `viewer.rating.submitted` carries Ether's rating key, which no host call turns
+//   back into the add-on's item. Ether's viewer state is read only inside that Viewer's adapter
+//   request (`viewerStateFor`, `internal/plugins/host_viewer_state.go`). So once a day per Viewer,
+//   on their first StashFlow or Kodi request, after its answer is built: their Ether favourites
+//   (`kinds.favorites`) and playlists (`kinds.playlists`) of this kind, one call each, and their
+//   state of the Scenes the removal task holds as due (`scope/due`, at most 500: one `kinds.state`),
+//   kept in `scope/ether/<viewer>`. A call that fails leaves that part as the last sweep found it.
+//   The sweep cannot run after the reply instead: Ether retires a hosted instance whose call ends
+//   with promise jobs still queued (`finishJSCall`, `internal/plugins/wasm/js.go`).
+//
+// A deleted item's Ether state never comes back, even when the same id is written again: Ether keys
+// it by the item's rating key, a sequence number a re-written id never gets back
+// (`allocateSeqRangeTx`, `internal/pluginitems/store.go`; measured on a throwaway Ether 2026-12-19,
+// #66). So a Scene's Ether touches must be read before it is removed, which the sweep of the due
+// Scenes is for.
+
+import type { Host, KvService } from "../host.ts";
+import { KIND } from "../catalogue/kind.ts";
+import { PLUGIN_ID } from "../stash/stash-scene.ts";
+import { readJSON } from "../storage.ts";
+import { dayOf, hexOf } from "./seen.ts";
+
+/** The Scenes the removal task holds as about to go, for the Viewers' sweeps: at most `MAX_DUE`. */
+export const DUE_KEY = "scope/due";
+export const MAX_DUE = 500;
+const playedKey = (id: string) => `scope/played/${hexOf(id)[0] ?? "0"}`;
+const etherKey = (viewer: string) => `scope/ether/${viewer}`;
+const SCENE_REF = `pk:${PLUGIN_ID}:${KIND}:`;
+const PLAY_EVENTS = new Set(["viewer.watch.watched", "viewer.watch.progress"]);
+
+/** One Viewer's Ether touches, from their last sweep. */
+interface EtherTouches {
+  /** The UTC day of the sweep. */
+  day: number;
+  /** Starred in Ether. */
+  starred: string[];
+  /** In one of their playlists. */
+  listed: string[];
+  /** Played or rated in Ether, of the Scenes due when they were swept. Never undone here: a play stays a play. */
+  used: string[];
+}
+
+const isList = (v: unknown): v is string[] => Array.isArray(v) && v.every((x) => typeof x === "string");
+
+/** An event delivery's Scene ids played in Ether's apps, and whether the delivery held any play event. */
+export function playedInEvents(events: { name?: unknown; payload?: unknown }[]): { plays: boolean; ids: string[] } {
+  const ids: string[] = [];
+  let plays = false;
+  for (const e of events) {
+    if (typeof e?.name !== "string" || !PLAY_EVENTS.has(e.name)) continue;
+    plays = true;
+    let payload = e.payload;
+    if (typeof payload === "string") {
+      try {
+        payload = JSON.parse(payload) as unknown;
+      } catch {
+        continue;
+      }
+    }
+    const ref = (payload as { itemRef?: unknown } | null)?.itemRef;
+    // An event without the add-on's `itemRef` (a film, another add-on's item) is acked and ignored.
+    if (typeof ref === "string" && ref.startsWith(SCENE_REF) && ref.length > SCENE_REF.length) ids.push(ref.slice(SCENE_REF.length));
+  }
+  return { plays, ids };
+}
+
+/** Keeps these Scenes as played in Ether's apps, for good. Throws when storage refuses, so Ether delivers the events again. */
+export async function notePlayedInEther(kv: KvService, ids: string[]): Promise<void> {
+  const byKey = new Map<string, string[]>();
+  for (const id of ids) byKey.set(playedKey(id), [...(byKey.get(playedKey(id)) ?? []), id]);
+  for (const [key, group] of byKey) {
+    const had = (await readJSON<string[]>(kv, key, isList)) ?? [];
+    const all = new Set([...had, ...group]);
+    if (all.size > had.length) await kv.put(key, JSON.stringify([...all]));
+  }
+}
+
+/** Every Scene played in Ether's apps (events) or found touched by a Viewer's sweep. */
+export async function etherTouchedScenes(kv: KvService): Promise<Set<string>> {
+  const out = new Set<string>();
+  for (const key of [...(await kv.list("scope/played/")), ...(await kv.list("scope/ether/"))]) {
+    const v = await readJSON<string[] | EtherTouches>(kv, key, (x) => typeof x === "object");
+    if (isList(v)) for (const id of v) out.add(id);
+    else if (v) for (const id of [...(v.starred ?? []), ...(v.listed ?? []), ...(v.used ?? [])]) out.add(id);
+  }
+  return out;
+}
+
+/**
+ * This Viewer's sweep of their Ether state, once a UTC day, inside their adapter request (Ether's
+ * viewer state is read nowhere else). Skipped when the answer's time has passed, or Ether has no
+ * viewer-state calls. Never throws: a Viewer's answer never waits on it failing.
+ */
+export async function sweepEtherState(host: Host, viewer: string, answerBy: number, now = Date.now()): Promise<void> {
+  try {
+    const kinds = host.kinds;
+    if (!kinds?.favorites || !kinds.playlists || !kinds.state || Date.now() >= answerBy) return;
+    const day = dayOf(now);
+    const last = await readJSON<EtherTouches>(host.kv, etherKey(viewer), (v) => typeof v === "object" && typeof v.day === "number");
+    if (last?.day === day) return;
+    const read = async <T>(call: () => T | Promise<T>): Promise<T | null> => {
+      try {
+        return await call();
+      } catch {
+        return null;
+      }
+    };
+    const favourites = await read(() => kinds.favorites!.call(kinds, KIND, { limit: 1000 }));
+    const lists = await read(() => kinds.playlists!.call(kinds, KIND));
+    const due = ((await readJSON<string[]>(host.kv, DUE_KEY, isList)) ?? []).slice(0, MAX_DUE);
+    const states = due.length > 0 ? await read(() => kinds.state!.call(kinds, KIND, due)) : [];
+    const used = new Set(last?.used ?? []);
+    for (const st of states ?? []) if (st.playCount > 0 || (st.rating ?? 0) > 0 || st.favorite) used.add(st.id);
+    const next: EtherTouches = {
+      day,
+      starred: favourites ? favourites.map((f) => f.id) : (last?.starred ?? []),
+      listed: lists ? [...new Set(lists.flatMap((l) => l.items ?? []))] : (last?.listed ?? []),
+      used: [...used],
+    };
+    await host.kv.put(etherKey(viewer), JSON.stringify(next));
+  } catch {
+    // Storage full or failing: tomorrow's first request sweeps again.
+  }
+}
+
+/**
+ * Ether's watch events (`POST /ether/event`, `{events: [{id, name, payload}]}`): the Scenes played
+ * in Ether's apps are kept. Every event is acknowledged (`{ack}`), or none when they cannot be kept,
+ * so Ether delivers them again.
+ */
+export async function playEventsDelivered(host: Pick<Host, "kv">, body: Record<string, unknown>): Promise<{ ack: string[] }> {
+  const events = Array.isArray(body.events) ? (body.events as { id?: unknown; name?: unknown; payload?: unknown }[]) : [];
+  const ids = events.map((e) => e?.id).filter((id): id is string => typeof id === "string");
+  const played = playedInEvents(events);
+  if (played.ids.length > 0) {
+    try {
+      await notePlayedInEther(host.kv, played.ids);
+    } catch {
+      return { ack: [] };
+    }
+  }
+  return { ack: ids };
+}

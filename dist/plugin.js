@@ -2042,6 +2042,17 @@
         async inLibraryFor(sceneId) {
           return [...await this.forScene(sceneId), ...await this.indexedFiles(MISSING_SCENES, sceneId, sceneMissing)];
         }
+        /**
+         * Whether the Scene has a Local file or a Missing one still waiting, read from the two Scene
+         * indexes alone (no file record): the removal task's question for each Scene it reads (a Scene
+         * with a Local file is Touched, `scope/touched.ts`).
+         */
+        async holdsAnyFor(sceneId) {
+          for (const index of [SCENES, MISSING_SCENES]) {
+            if ((parse(await this.kv.get(sceneBucket(index, sceneId)))[sceneId] ?? []).length > 0) return true;
+          }
+          return false;
+        }
         async indexedFiles(index, sceneId, of) {
           const refs = parse(await this.kv.get(sceneBucket(index, sceneId)))[sceneId] ?? [];
           const out = [];
@@ -21672,6 +21683,34 @@ Answer with the JSON object only.` }
   init_key_removed();
   init_refusals();
   init_keep();
+
+  // src/scope/seen.ts
+  init_scene_id();
+  init_storage();
+  var DAY_MS6 = 864e5;
+  var SEEN_A_KEY = 1e3;
+  var dayOf = (ms) => Math.floor(ms / DAY_MS6);
+  function hexOf2(id) {
+    return id.toLowerCase().replace(THEPORNDB_PREFIX, "").replace(/[^0-9a-f]/g, "");
+  }
+  var seenKey = (id) => `scope/seen/${hexOf2(id).slice(0, 2).padEnd(2, "0")}`;
+  async function noteLookedUp(host, ids, now = Date.now()) {
+    const day = dayOf(now);
+    const byKey = /* @__PURE__ */ new Map();
+    for (const id of ids) if (!id.startsWith(LOCAL_SCENE_PREFIX)) byKey.set(seenKey(id), [...byKey.get(seenKey(id)) ?? [], id]);
+    for (const [key, group] of byKey) {
+      try {
+        const seen = await readJSON(host.kv, key, (v) => typeof v === "object" && !Array.isArray(v)) ?? {};
+        if (group.every((id) => seen[id] === day)) continue;
+        for (const id of group) seen[id] = day;
+        const kept2 = Object.entries(seen).sort((a, b) => b[1] - a[1]).slice(0, SEEN_A_KEY);
+        await host.kv.put(key, JSON.stringify(Object.fromEntries(kept2)));
+      } catch {
+      }
+    }
+  }
+
+  // src/theporndb/on-demand.ts
   init_stashdb_lists();
   init_jav_movies();
   init_source2();
@@ -21762,7 +21801,9 @@ Answer with the JSON object only.` }
   }
   async function keepFetched(host, scenes2, now) {
     const fits = await stashDbKeyRemoved(host) ? await mayBeStashDbs(host, scenes2) : /* @__PURE__ */ new Set();
-    return keepThePornDBScenes(host, fits.size > 0 ? scenes2.filter((s) => !fits.has(s.id)) : scenes2, now, { inPlace: true });
+    const kept2 = await keepThePornDBScenes(host, fits.size > 0 ? scenes2.filter((s) => !fits.has(s.id)) : scenes2, now, { inPlace: true });
+    await noteLookedUp(host, kept2.written.map((i) => i.id), now);
+    return kept2;
   }
   var count3 = (k, one2) => `${n(k)} ${one2}${k === 1 ? "" : "s"}`;
   var what = (ask2) => ask2.kind === "search" ? `the search \u201C${ask2.term}\u201D` : ask2.kind === "studio" ? "a Studio a Viewer opened" : "a Performer a Viewer opened";
@@ -22004,7 +22045,7 @@ Answer with the JSON object only.` }
   var ALWAYS_REASON = "always";
   var ALWAYS_KEY = "theporndb/always";
   var WINDOW_KEY = "theporndb/window";
-  var DAY_MS6 = 864e5;
+  var DAY_MS7 = 864e5;
   async function readSettings2(host) {
     try {
       return await host.settings?.get() ?? {};
@@ -22064,9 +22105,9 @@ Answer with the JSON object only.` }
   var LAST_AGE = AGAIN_AT.at(-1);
   var readWindow = async (host) => await readJSON(host.kv, WINDOW_KEY, (v) => v?.v === 1 && Array.isArray(v.walked)) ?? { v: 1, walked: [], kept: 0 };
   function windowDays(days, now) {
-    return Array.from({ length: days }, (_, i) => new Date(now - (i + 1) * DAY_MS6).toISOString().slice(0, 10));
+    return Array.from({ length: days }, (_, i) => new Date(now - (i + 1) * DAY_MS7).toISOString().slice(0, 10));
   }
-  var ageOf3 = (day, now) => Math.floor((Date.parse(new Date(now).toISOString().slice(0, 10)) - Date.parse(day)) / DAY_MS6);
+  var ageOf3 = (day, now) => Math.floor((Date.parse(new Date(now).toISOString().slice(0, 10)) - Date.parse(day)) / DAY_MS7);
   var nextAgain = (age2) => AGAIN_AT.find((a) => a > age2);
   function againKept(again, now) {
     return Object.fromEntries(Object.entries(again ?? {}).filter(([d]) => ageOf3(d, now) <= LAST_AGE + LATE_DAYS));
@@ -24846,6 +24887,7 @@ ${phrase}`);
         case "FindScene": {
           const item = await findScene(host, String(vars.id ?? ""));
           if (!item) return { data: { findScene: null } };
+          await noteLookedUp(host, [item.id]);
           const states = state ? await state.scenes([item.id]) : /* @__PURE__ */ new Map();
           const local2 = await localFileSources(host, item.id);
           if (local2.length > 0) await askForReleases(host, item);
@@ -24952,6 +24994,91 @@ ${phrase}`);
   init_scenes2();
   init_stash_scene();
   init_viewer_state();
+
+  // src/scope/ether-touches.ts
+  init_kind();
+  init_stash_scene();
+  init_storage();
+  var DUE_KEY = "scope/due";
+  var MAX_DUE = 500;
+  var playedKey = (id) => `scope/played/${hexOf2(id)[0] ?? "0"}`;
+  var etherKey = (viewer) => `scope/ether/${viewer}`;
+  var SCENE_REF = `pk:${PLUGIN_ID}:${KIND}:`;
+  var PLAY_EVENTS = /* @__PURE__ */ new Set(["viewer.watch.watched", "viewer.watch.progress"]);
+  var isList = (v) => Array.isArray(v) && v.every((x) => typeof x === "string");
+  function playedInEvents(events) {
+    const ids = [];
+    let plays = false;
+    for (const e of events) {
+      if (typeof e?.name !== "string" || !PLAY_EVENTS.has(e.name)) continue;
+      plays = true;
+      let payload = e.payload;
+      if (typeof payload === "string") {
+        try {
+          payload = JSON.parse(payload);
+        } catch {
+          continue;
+        }
+      }
+      const ref = payload?.itemRef;
+      if (typeof ref === "string" && ref.startsWith(SCENE_REF) && ref.length > SCENE_REF.length) ids.push(ref.slice(SCENE_REF.length));
+    }
+    return { plays, ids };
+  }
+  async function notePlayedInEther(kv, ids) {
+    const byKey = /* @__PURE__ */ new Map();
+    for (const id of ids) byKey.set(playedKey(id), [...byKey.get(playedKey(id)) ?? [], id]);
+    for (const [key, group] of byKey) {
+      const had = await readJSON(kv, key, isList) ?? [];
+      const all = /* @__PURE__ */ new Set([...had, ...group]);
+      if (all.size > had.length) await kv.put(key, JSON.stringify([...all]));
+    }
+  }
+  async function sweepEtherState(host, viewer, answerBy, now = Date.now()) {
+    try {
+      const kinds = host.kinds;
+      if (!kinds?.favorites || !kinds.playlists || !kinds.state || Date.now() >= answerBy) return;
+      const day = dayOf(now);
+      const last = await readJSON(host.kv, etherKey(viewer), (v) => typeof v === "object" && typeof v.day === "number");
+      if (last?.day === day) return;
+      const read8 = async (call) => {
+        try {
+          return await call();
+        } catch {
+          return null;
+        }
+      };
+      const favourites = await read8(() => kinds.favorites.call(kinds, KIND, { limit: 1e3 }));
+      const lists = await read8(() => kinds.playlists.call(kinds, KIND));
+      const due = (await readJSON(host.kv, DUE_KEY, isList) ?? []).slice(0, MAX_DUE);
+      const states = due.length > 0 ? await read8(() => kinds.state.call(kinds, KIND, due)) : [];
+      const used = new Set(last?.used ?? []);
+      for (const st of states ?? []) if (st.playCount > 0 || (st.rating ?? 0) > 0 || st.favorite) used.add(st.id);
+      const next = {
+        day,
+        starred: favourites ? favourites.map((f) => f.id) : last?.starred ?? [],
+        listed: lists ? [...new Set(lists.flatMap((l) => l.items ?? []))] : last?.listed ?? [],
+        used: [...used]
+      };
+      await host.kv.put(etherKey(viewer), JSON.stringify(next));
+    } catch {
+    }
+  }
+  async function playEventsDelivered(host, body) {
+    const events = Array.isArray(body.events) ? body.events : [];
+    const ids = events.map((e) => e?.id).filter((id) => typeof id === "string");
+    const played = playedInEvents(events);
+    if (played.ids.length > 0) {
+      try {
+        await notePlayedInEther(host.kv, played.ids);
+      } catch {
+        return { ack: [] };
+      }
+    }
+    return { ack: ids };
+  }
+
+  // src/stash/routes.ts
   init_prewarm_queue();
 
   // src/status/browse-probe.ts
@@ -25075,6 +25202,8 @@ ${phrase}`);
       const answerBy = viewerAnswerBy(headerOf(request.headers, "x-ether-deadline"), Date.now());
       const reply = await answer3(host, parseBody(request.body), { viewer: viewerOf(request.headers), away: isAway(originHeader(request.headers)), answerBy, ...options });
       await noteSetup(host, APP_SERVED);
+      const viewer = viewerOf(request.headers);
+      if (viewer) await sweepEtherState(host, viewer, answerBy);
       return graphqlReply(reply);
     }
     if (path === BROWSE_PROBE_PATH && method === "POST") {
@@ -25084,6 +25213,7 @@ ${phrase}`);
     if (scene && (method === "GET" || method === "HEAD")) {
       const id = await redirected(host.kv, decodeURIComponent(scene[1]));
       if (!isSceneId(id)) return notFound("scene");
+      if (!isNextSceneWarmUp(request.headers)) await noteLookedUp(host, [id]);
       if (scene[2] === "screenshot") {
         if (isLocalSceneId(id)) return localScreenshot(host, id);
         if (sourceOfId(id) === "theporndb") return { status: 200, body: "", art: { itemRef: `pk:${PLUGIN_ID}:scene:${id}`, role: "poster" } };
@@ -26571,7 +26701,12 @@ ${phrase}`);
     if (path === `/ether/action/${SETUP_BUILD_ACTION}` && method === "POST") {
       return json(200, await setupBuildAction(host()).catch(setupFailed));
     }
-    if (path === "/ether/event" && method === "POST") return json(200, await foldersChangedEvent(host(), bodyOf(body)));
+    if (path === "/ether/event" && method === "POST") {
+      const delivered = bodyOf(body);
+      const folders = await foldersChangedEvent(host(), delivered);
+      const plays = await playEventsDelivered(host(), delivered);
+      return json(200, { ack: folders.ack.filter((id) => plays.ack.includes(id)) });
+    }
     if (path === OPTIONS_PATH + SKIP_INDEXERS_SETTING && method === "GET") return json(200, await indexerOptions(host()));
     if (path.startsWith(OPTIONS_PATH) && method === "GET") {
       const q = query.q;

@@ -73,6 +73,7 @@ import { stashDbBeside } from "./gap-fill.ts";
 import { mayBeStashDbs, stashDbKeyRemoved } from "./key-removed.ts";
 import { refused } from "./refusals.ts";
 import { keepThePornDBScenes } from "./keep.ts";
+import { noteLookedUp } from "../scope/seen.ts";
 import { thePornDBTwinOf, twinVerdict } from "./stashdb-lists.ts";
 import { listsKept, type ThePornDBList } from "./jav-movies.ts";
 import { rememberThePornDBNumbers, thePornDBListsFor, thePornDBSourceFor, TPDB_QUERY } from "./source.ts";
@@ -218,7 +219,10 @@ async function keepInRequest(host: Host, scenes: StashScene[], now: number, unti
 /** Keeps fetched Scenes, StashDB's in place of those it holds; with StashDB's key removed, only those of a Studio StashDB was found not to hold (`key-removed.ts`). */
 async function keepFetched(host: Host, scenes: StashScene[], now: number) {
   const fits = (await stashDbKeyRemoved(host)) ? await mayBeStashDbs(host, scenes) : new Set<string>();
-  return keepThePornDBScenes(host, fits.size > 0 ? scenes.filter((s) => !fits.has(s.id)) : scenes, now, { inPlace: true });
+  const kept = await keepThePornDBScenes(host, fits.size > 0 ? scenes.filter((s) => !fits.has(s.id)) : scenes, now, { inPlace: true });
+  // Looked up: each kept Scene's lookup record restarts its Rolling window (`scope/seen.ts`).
+  await noteLookedUp(host, kept.written.map((i) => i.id), now);
+  return kept;
 }
 
 const count = (k: number, one: string) => `${n(k)} ${one}${k === 1 ? "" : "s"}`;

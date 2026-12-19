@@ -192,7 +192,7 @@ describe("the manifest and settings", () => {
   it("subscribe to Ether's picked-folders event and ask for no folder setting", async () => {
     const manifest = JSON.parse(await readFile(new URL("../manifest.json", import.meta.url), "utf8"));
     assert.ok(manifest.ether.capabilities.includes("events"));
-    assert.deepEqual(manifest.ether.contributes.events.subscribe, ["plugin.folders.changed"]);
+    assert.ok(manifest.ether.contributes.events.subscribe.includes("plugin.folders.changed"));
     const schema = JSON.parse(await readFile(new URL("../settings.schema.json", import.meta.url), "utf8"));
     const fields = schema.groups.flatMap((g: { fields: { key: string; kind: string }[] }) => g.fields);
     assert.deepEqual(fields.filter((f: { key: string; kind: string }) => f.kind === "folder" || /^localFolders?$/.test(f.key)), []);
