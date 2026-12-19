@@ -32,7 +32,7 @@ import { readSetup, sourceKeys, type SetupRecord, type SourceKeys } from "./setu
 import { readThePornDBKey, THEPORNDB_KEY_PLACE } from "../theporndb/key.ts";
 import { KEY_REMOVED_TEXT } from "../theporndb/key-removed.ts";
 import { THEPORNDB_KEY_REJECTED } from "../theporndb/refusals.ts";
-import { thePornDBSyncFailure, type SyncState } from "../theporndb/sync.ts";
+import { thePornDBSyncFailure } from "../theporndb/sync.ts";
 import { readWorkFacts, type WorkState } from "../work/job.ts";
 import { overdueTasks, type Overdue } from "../work/status.ts";
 
@@ -40,8 +40,8 @@ export interface AttentionFacts {
   /** Each Catalogue source's key: missing, rejected or ok. */
   keys: SourceKeys;
   lastError: CatalogueState["lastError"];
-  /** Why ThePornDB's last sync stopped, and when (ms; absent in an older state); null when it did not. */
-  thePornDBLastError: { message: string; at?: number } | null;
+  /** Why ThePornDB's last sync stopped, and when (ms); null when it did not. */
+  thePornDBLastError: { message: string; at: number } | null;
   usage: KvUsage | null;
   held: HeldLoss | undefined;
   /** Background work's tasks wanted more than twice their period without a step. */
@@ -57,7 +57,7 @@ export interface AttentionRead {
   record: SetupRecord;
   state: Pick<CatalogueState, "lastError" | "scenesSince" | "run"> | null;
   /** ThePornDB's last sync failure while its sync would run (`thePornDBSyncFailure`); null otherwise. */
-  thePornDBFailure: Pick<SyncState, "lastError" | "failedAt"> | null;
+  thePornDBFailure: { lastError: string; failedAt: number } | null;
   usage: KvUsage | null;
   scan: Pick<ScanState, "held">;
   work: WorkState;
@@ -68,7 +68,7 @@ export interface AttentionRead {
 export const attentionFacts = (read: AttentionRead): AttentionFacts => ({
   keys: sourceKeys(read),
   lastError: read.state?.lastError ?? null,
-  thePornDBLastError: read.thePornDBFailure?.lastError ? { message: read.thePornDBFailure.lastError, ...(read.thePornDBFailure.failedAt !== undefined ? { at: read.thePornDBFailure.failedAt } : {}) } : null,
+  thePornDBLastError: read.thePornDBFailure ? { message: read.thePornDBFailure.lastError, at: read.thePornDBFailure.failedAt } : null,
   usage: read.usage,
   held: read.scan.held,
   overdue: overdueTasks(read.work, read.now),
@@ -102,8 +102,7 @@ export function attentionReasons(facts: AttentionFacts): AttentionReason[] {
   // A rejected token says so in its own reason; a removed one is no failure (the Catalogue panel's ThePornDB row says it).
   const tpdbError = facts.thePornDBLastError;
   if (keys.thePornDB === "ok" && tpdbError && tpdbError.message !== THEPORNDB_KEY_REJECTED) {
-    const when = tpdbError.at !== undefined ? ` (${new Date(tpdbError.at).toISOString()})` : "";
-    reasons.push({ key: "theporndb-sync-failed", label: "ThePornDB sync failed", text: `The last ThePornDB sync failed${when}: ${tpdbError.message.replace(/\.+$/, "")}. It is tried again within the hour.`, tone: "negative" });
+    reasons.push({ key: "theporndb-sync-failed", label: "ThePornDB sync failed", text: `The last ThePornDB sync failed (${new Date(tpdbError.at).toISOString()}): ${tpdbError.message.replace(/\.+$/, "")}. It is tried again within the hour.`, tone: "negative" });
   }
   if (usage && fullness(usage) >= NEAR_FULL) {
     reasons.push({ key: "storage-full", label: "Storage", text: `Storage is ${Math.round(fullness(usage) * 100)}% full; old Releases are being dropped. ${describeUsage(usage)}`, tone: "warning" });
