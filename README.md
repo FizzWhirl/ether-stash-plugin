@@ -101,7 +101,8 @@ back: open the add-on on Ether's **Plugins** page and press **Open** beside **Co
 
 1. **Connect a Catalogue source:** paste your StashDB API key, your ThePornDB API token, or both.
 2. **Choose what to import**: StashDB's Scope (the whole of StashDB, from a year on, or Recent
-   days only), then narrow it if you like; with ThePornDB alone, which Scenes are kept.
+   days only), then narrow it if you like; with ThePornDB alone, which Scenes are kept. These are
+   the settings' first three tabs: **Catalogue**, **What to import** and **ThePornDB**.
 3. **Build the Catalogue:** with StashDB, minutes on Recent days only, several hours for the whole; with
    ThePornDB alone, it imports the Days of recent Scenes, and a Studio's whole history comes in
    when a Viewer favourites it.
@@ -110,6 +111,9 @@ back: open the add-on on Ether's **Plugins** page and press **Open** beside **Co
 6. **Connect an app:** turn **Stash** on in Ether's **Apps**, create a sign-in, and add the server
    in StashFlow or Kodi.
 7. **Play a Scene.**
+
+The add-on's settings, in Ether's Plugins page, are five tabs: **Catalogue**, **What to import**,
+**ThePornDB**, **Playing Scenes** and **Local files**.
 
 The [user guide](docs/user-guide.md) explains each step, every setting, Rules, Kodi, and the Status
 and Diagnostics pages.
@@ -121,7 +125,7 @@ give it a ThePornDB API token, and to nothing else unless the Hint providers are
 only TPB 4K Porn is sent anything about a Scene: a StashDB Scene's id (never a ThePornDB Scene's), at most once an
 hour, for a Scene that is played or Prepared ahead with nothing ready to play. Porn Tube and the
 Adult Stremio Addon are only asked for their own lists of newest releases. Turn any of them off in
-the add-on's settings.
+the add-on's settings, on the Playing Scenes tab.
 
 You are responsible for what you access through your sources, and for the law where you live.
 

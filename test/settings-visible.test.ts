@@ -103,9 +103,8 @@ describe("settings shown only when they apply", () => {
   });
 
   // The drawer drops the integration cards' keys from its values, so no field there can follow a
-  // key: ThePornDB's own stay in view, and say what they need (#19).
-  it("name no integration card's field as a condition, and keep ThePornDB's own in view saying they need its token", () => {
+  // key: ThePornDB's own stay in view, on a tab that says what they need (#19, #92).
+  it("name no integration card's field as a condition", () => {
     for (const f of fields) if (f.visibleWhen) assert.equal(integrationOwned.includes(f.visibleWhen.key), false, f.key);
-    for (const key of ["creatorSites", "jav", "movies"]) assert.match(fields.find((f) => f.key === key)!.description!, /Only with a ThePornDB API token\.$/, key);
   });
 });

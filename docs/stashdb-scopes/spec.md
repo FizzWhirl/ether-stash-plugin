@@ -199,14 +199,14 @@ And what is looked up is kept for good, so a Catalogue that starts small grows w
 
 ### Scopes
 
-- **The setting** `stashdbScope` (What to import, first): "The whole of StashDB", "From a year on",
+- **The setting** `stashdbScope` (the Catalogue tab, first; What to import's first before #92): "The whole of StashDB", "From a year on",
   "Recent days only". **No default**, and the schema declares none (Ether stores declared defaults,
   which would hide an unanswered choice). As built (#90): the schema declares `default: null`, so
   Ether serves an unset Scope as null (an absent one would hide every field naming it) and stores
   null on a save; null reads as unset. **Shown only when they apply** (#90, `visibleWhen`):
   Released from (year) shows on From a year on, or with no Scope (null or empty), since a v1
   install with no Scope still reads its year; a fresh install shows it beside the unanswered choice.
-  Everything else in What to import stays in view: Days of recent Scenes and Keep untouched Scenes
+  Everything else stays in view: Days of recent Scenes and Keep untouched Scenes
   for apply to ThePornDB whatever StashDB's Scope, and a condition names one field only; ThePornDB's
   creator sites, JAV and movies cannot follow its token, as the drawer drops the integration cards'
   fields from the values it decides by (`publicPluginSettings`). Tested in
@@ -261,7 +261,8 @@ And what is looked up is kept for good, so a Catalogue that starts small grows w
     days); from the whole to a year still does until #68.
   - 0 Recent days on Recent days only: the build and syncs walk no Scenes (the edit streams still
     run).
-  - Settings order: StashDB's Scope, Released from (year), Days of recent Scenes, then the rest.
+  - Settings order: StashDB's Scope, Released from (year), Days of recent Scenes, then the rest
+    (#92: the four make the Catalogue tab; see [The settings' layout](#the-settings-layout-92)).
   - As built (#88, the Owner testing as a new user): every field's help, group description, set-up
     step and checklist instruction is one or two plain sentences (a test bounds them: help 160
     characters, group description and step body 200), keeping three warnings: a smaller Scope
@@ -770,6 +771,59 @@ That is 274 fixed keys, one a Viewer and one an ask or Favourite, beside the ~5,
 about 4,200 of the 10,000 stay free. `test/storage-budget.test.ts` lists `lookups/`, `scope/` and
 `stashdb/history/` as it lists `theporndb/`. Reads in a pass are a bucket at a time in id order, as
 `kv.get` strings stay in the instance (the skill's `runtime.md`).
+
+### The settings' layout (#92)
+
+The Owner's feedback (2026-12-20): the settings laid out as a whole, ThePornDB's own on a tab of
+their own. Ether draws each ordinary group as a tab, in schema order, and every `advanced` group
+folded at the foot of *every* tab (`SchemaGroups`, `web/src/pages/settings/SchemaForm.tsx`, v0.4.1
+`ddf83ae46`); guided set-up draws no tab or group description at all, only a step's `fields` in
+the step's order with each field's help (`SetupWizard.tsx`). So: one tab per thing an Owner
+decides, in the order they decide it, no `advanced` group, and anything set-up must say goes in
+its step. Keys, kinds, defaults, options and bounds are v1.0.0's and those added since
+(`test/settings-schema.test.ts` holds them literally); group ids, order, descriptions and the
+step's field order are all that moved.
+
+As built:
+
+1. **Catalogue** (`catalogue`): StashDB's Scope, Released from (year), Days of recent Scenes, Keep
+   untouched Scenes for. *Why*: how much is imported ahead and how long the rest stays is the
+   first decision, and the one set-up step 2 asks first; Days of recent Scenes is part of it for
+   both sources, and the Rolling window defaults to it. The group also holds StashDB's key, which
+   the drawer prunes (the integration card owns it): set-up's step 1 lists it by key.
+2. **What to import** (`import`): the six genders, Youngest age, Oldest age, Leave out these Tags,
+   Leave out these Studios, Shortest length, List Scenes before their release date, Performers
+   screens list. *Why*: the filters both sources share. The ages say "Required genders, if any",
+   so they follow the genders (they were after the length before). Scenes before their release
+   date is a "which are listed" choice after the "which are kept" ones. **Performers screens
+   list** moves here from Fine tuning: left empty it follows the Required genders, so it is read
+   just after choosing them; it joins set-up's step 2 (placeholder "Automatic", so passing it
+   costs nothing).
+3. **ThePornDB** (`theporndb`): creator sites, JAV titles, movies (and the token, pruned in the
+   drawer). *Why*: none does anything without a ThePornDB token and the drawer cannot hide them
+   on it (it drops the integration card's key from the values `visibleWhen` reads), so the tab's
+   description says "Only with a ThePornDB API token." once instead of each help. Set-up shows no
+   tab description, so step 2's body says it ("creator sites, JAV titles and movies need a
+   ThePornDB API token"). The labels keep "ThePornDB's": set-up lists them among the shared filters.
+4. **Playing Scenes** (`playing`): Ask Hint providers, then TPB 4K Porn, Porn Tube and Adult Stremio
+   addon hints (each `visibleWhen` the switch, from Fine tuning), Leave out these indexers, Away
+   from home play first, New Scenes prepared a day, Read Favourites' Packs ahead of Play, then
+   Usenet Packs read a day, Packs per Favourite, Look again every (days) (each `visibleWhen` the
+   Packs switch; the last two from Fine tuning). *Why*: finding Releases, then playing, then
+   preparing ahead; a child under the switch it depends on, so with the switch off the tab is
+   six fields.
+5. **Local files** (`local`): Scan every, Largest loss without asking, Keep Missing files, Edit a
+   Local Scene in StashFlow, Viewer who may edit (`visibleWhen` the switch). *Why*: only an Owner
+   with folders needs it, so it comes last; the description points at Ether's folder picker below
+   the settings. Scan, the loss a scan may cause, and what a loss leaves (Missing) read as one
+   chain; editing from StashFlow is its own decision, last.
+
+**Fine tuning** is gone: folded under every tab it was read nowhere in particular, and each of its
+fields has a tab where an Owner looks for it. The `visibleWhen` rules of #88 and #90 are unchanged.
+Set-up's step 2 lists the first three tabs' fields in tab order (a test holds it); the checklist
+names the Catalogue tab for the Scope ("Choose StashDB's Scope in the Catalogue tab of settings")
+and, with ThePornDB alone, the three tabs; Days of recent Scenes at 0 and the unchosen Scope name
+the Catalogue tab; the Local editing refusal names Local files.
 
 ## Testing Decisions
 

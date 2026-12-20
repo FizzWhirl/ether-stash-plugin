@@ -49,7 +49,7 @@ import { stashDbPerformersOf, withStashDbPerformers } from "./performer-pairs.ts
 import { namedAfterItsPerformer, singleCreatorStudios } from "./single-creator.ts";
 import { withStashDbTags } from "./tags.ts";
 
-/** The What to import setting that decides where creator sites' Scenes are kept (`CreatorSites`). */
+/** The ThePornDB tab's setting that decides where creator sites' Scenes are kept (`CreatorSites`). */
 export const CREATOR_SITES_SETTING = "creatorSites";
 
 /**

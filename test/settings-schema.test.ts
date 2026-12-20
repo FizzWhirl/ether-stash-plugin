@@ -1,4 +1,4 @@
-// The settings an Owner sees: four tabs in the order they are needed and one folded group.
+// The settings an Owner sees: five tabs in the order an Owner decides (#92), and the keys v1.0.0 saved.
 
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
@@ -36,61 +36,142 @@ const shown = [
   ...fields.flatMap((f) => [f.label, f.description ?? "", f.placeholder ?? "", ...(f.options ?? []).map((o) => o.label)]),
 ];
 
+/**
+ * Every setting as v1.0.0 declared it (`git show v1.0.0:settings.schema.json`), then those added
+ * since: key, kind, default (absent: none declared), option values, bounds. An install keeps each
+ * saved value only while these hold (#92: the layout moves fields, never these).
+ */
+const ALLOWED = ["required", "allowed", "excluded"];
+const V1_SETTINGS: Record<string, Record<string, unknown>> = {
+  genderFemale: { kind: "select", default: "allowed", options: ALLOWED },
+  genderMale: { kind: "select", default: "allowed", options: ALLOWED },
+  genderTransFemale: { kind: "select", default: "allowed", options: ALLOWED },
+  genderTransMale: { kind: "select", default: "allowed", options: ALLOWED },
+  genderIntersex: { kind: "select", default: "allowed", options: ALLOWED },
+  genderNonBinary: { kind: "select", default: "allowed", options: ALLOWED },
+  importFromYear: { kind: "number", default: 0 },
+  showUpcoming: { kind: "bool", default: false },
+  excludeTags: { kind: "multiSelect", default: [] },
+  excludeStudios: { kind: "multiSelect", default: [] },
+  minMinutes: { kind: "number", default: 0 },
+  minAge: { kind: "number", default: 0 },
+  maxAge: { kind: "number", default: 0 },
+  stashdbApiKey: { kind: "secret" },
+  hintProviders: { kind: "bool", default: true },
+  skipIndexers: { kind: "multiSelect", default: [] },
+  awayMaxResolution: { kind: "select", default: "1080", options: ["1080", "720", "0"] },
+  prewarmPerDay: { kind: "number", default: 40 },
+  packFavourites: { kind: "bool", default: true },
+  packFavouritesNzbPerDay: { kind: "number", default: 40 },
+  listGenders: { kind: "multiSelect", default: [], options: ["FEMALE", "MALE", "TRANSGENDER_FEMALE", "TRANSGENDER_MALE", "INTERSEX", "NON_BINARY"] },
+  tpbHints: { kind: "bool", default: true },
+  porntubeHints: { kind: "bool", default: true },
+  asaHints: { kind: "bool", default: true },
+  packFavouritesPerFavourite: { kind: "number", default: 60 },
+  packFavouritesEveryDays: { kind: "number", default: 7 },
+  localScanMinutes: { kind: "number", default: 60 },
+  localLossPercent: { kind: "number", default: 10 },
+  localMissingDays: { kind: "number", default: 7 },
+  localEditInApp: { kind: "bool", default: false },
+  localEditViewer: { kind: "viewer" },
+};
+const ADDED_SINCE_V1: Record<string, Record<string, unknown>> = {
+  stashdbScope: { kind: "select", default: null, options: ["whole", "fromYear", "recent"] },
+  recentDays: { kind: "number", default: 30, min: 0, max: 365 },
+  keepUntouchedDays: { kind: "number", default: 30, min: 1, max: 365 },
+  creatorSites: { kind: "select", default: "lookups", options: ["lookups", "false", "true"] },
+  jav: { kind: "bool", default: false },
+  movies: { kind: "bool", default: false },
+  theporndbApiKey: { kind: "secret" },
+};
+
+describe("the settings' keys", () => {
+  it("keep every key, kind, default, option value and bound of v1.0.0 and of those added since", () => {
+    const declared = Object.fromEntries(
+      fields.map((f) => {
+        const { kind, options, min, max } = f as Field & { min?: number; max?: number };
+        return [
+          f.key,
+          {
+            kind,
+            ...(Object.hasOwn(f, "default") ? { default: f.default } : {}),
+            ...(options ? { options: options.map((o) => o.value) } : {}),
+            ...(min !== undefined ? { min } : {}),
+            ...(max !== undefined ? { max } : {}),
+          },
+        ];
+      }),
+    );
+    assert.equal(fields.length, Object.keys(declared).length, "each key once");
+    assert.deepEqual(declared, { ...V1_SETTINGS, ...ADDED_SINCE_V1 });
+  });
+});
+
 describe("the settings an Owner sees", () => {
-  it("are two tabs in the order they are needed, and Fine tuning folded at the foot", () => {
+  // #92: one tab per thing an Owner decides, in the order they decide it; nothing folded under
+  // every tab (Ether draws an `advanced` group at the foot of each one).
+  it("are five tabs in the order an Owner decides, none folded", () => {
     assert.deepEqual(
-      schema.groups.map((g) => [g.title, g.advanced === true]),
+      schema.groups.map((g) => [g.id, g.title, g.advanced === true]),
       [
-        ["What to import", false],
-        ["Playing Scenes", false],
-        ["Fine tuning", true],
+        ["catalogue", "Catalogue", false],
+        ["import", "What to import", false],
+        ["theporndb", "ThePornDB", false],
+        ["playing", "Playing Scenes", false],
+        ["local", "Local files", false],
       ],
     );
   });
 
   it("hold each tab's fields in order", () => {
-    assert.deepEqual(labels("What to import"), [
+    assert.deepEqual(labels("Catalogue"), [
       // StashDB's Scope first, with no default (docs/stashdb-scopes; declared null, #90), its year, and the Recent days both sources use.
       "StashDB's Scope",
       "Released from (year)",
       "Days of recent Scenes",
       // The Rolling window (#67), beside the Recent days it defaults to.
       "Keep untouched Scenes for (days)",
+      // Shown only on StashDB's card on Ether's Integrations page: Ether prunes it from the drawer.
+      "StashDB API key",
+    ]);
+    assert.deepEqual(labels("What to import"), [
       "Women",
       "Men",
       "Trans women",
       "Trans men",
       "Intersex people",
       "Non-binary people",
-      "List Scenes before their release date",
+      // The ages read "Required genders, if any": beside the genders.
+      "Youngest age",
+      "Oldest age",
       "Leave out these Tags",
       "Leave out these Studios",
       "Shortest length (minutes)",
-      "Youngest age",
-      "Oldest age",
-      // ThePornDB's own, together at the foot: they do nothing without its token (#19).
+      "List Scenes before their release date",
+      // Who is listed, beside the genders it follows when left empty.
+      "Performers screens list",
+    ]);
+    assert.deepEqual(labels("ThePornDB"), [
       "ThePornDB's creator sites",
       "ThePornDB's JAV titles",
       "ThePornDB's movies",
-      // Shown only on StashDB's and ThePornDB's cards on Ether's Integrations page: Ether prunes them from the drawer.
-      "StashDB API key",
+      // Shown only on ThePornDB's card on Ether's Integrations page.
       "ThePornDB API token",
     ]);
     assert.deepEqual(labels("Playing Scenes"), [
       "Ask Hint providers",
+      "TPB 4K Porn hints",
+      "Porn Tube hints",
+      "Adult Stremio addon hints",
       "Leave out these indexers",
       "Away from home, play first",
       "New Scenes prepared a day",
       "Read Favourites' Packs ahead of Play",
       "Usenet Packs read a day",
-    ]);
-    assert.deepEqual(labels("Fine tuning"), [
-      "Performers screens list",
-      "TPB 4K Porn hints",
-      "Porn Tube hints",
-      "Adult Stremio addon hints",
       "Packs per Favourite",
       "Look again every (days)",
+    ]);
+    assert.deepEqual(labels("Local files"), [
       "Scan every (minutes)",
       "Largest loss without asking (%)",
       "Keep Missing files (days)",
@@ -131,14 +212,18 @@ describe("the settings an Owner sees", () => {
   });
 
   it("say that StashDB's Scope comes first, and warn before saving that a smaller one removes untouched Scenes (#68)", () => {
-    assert.match(group("What to import").description!, /With StashDB, choose its Scope first: nothing is built until you do\./);
+    assert.match(group("Catalogue").description!, /With StashDB, choose its Scope first: nothing is built until you do\./);
     assert.match(field("stashdbScope").description!, /A smaller Scope later removes untouched Scenes\./);
   });
 
-  // #19, #90: the drawer drops the integration cards' keys from the values `visibleWhen` reads, so
-  // nothing can follow ThePornDB's token there, and each says it.
-  it("say on each ThePornDB setting that it needs ThePornDB's token, and name no source on the settings both use", () => {
-    for (const key of ["creatorSites", "jav", "movies"]) assert.match(field(key).description!, /Only with a ThePornDB API token\.$/, key);
+  // #19, #90, #92: the drawer drops the integration cards' keys from the values `visibleWhen` reads,
+  // so nothing can follow ThePornDB's token there. Its tab says it once; set-up, which draws no tab,
+  // says it in the step that asks them.
+  it("say once, on ThePornDB's tab and in set-up's step, that its settings need its token, and name no source on the settings both use", () => {
+    assert.match(group("ThePornDB").description!, /Only with a ThePornDB API token\./);
+    for (const key of ["creatorSites", "jav", "movies"]) assert.doesNotMatch(field(key).description!, /API token/, key);
+    const importStep = manifest.ether.contributes.setup.steps.find((s) => s.key === "import")!;
+    assert.match(importStep.body, /creator sites, JAV titles and movies need a ThePornDB API token\./);
     for (const key of ["showUpcoming", "excludeTags", "excludeStudios", "minMinutes"]) assert.doesNotMatch(field(key).description!, /StashDB/, key);
     for (const key of ["prewarmPerDay", "packFavourites", "tpbHints"]) assert.match(field(key).description!, /StashDB/, `${key} works on StashDB's Scenes or Favourites alone`);
   });
@@ -166,7 +251,6 @@ describe("the settings an Owner sees", () => {
   it("explain what a pack is where the Owner first meets the word, and use one word for each thing", () => {
     const first = fields.find((f) => /\bpacks?\b/i.test(`${f.label} ${f.description ?? ""}`))!;
     assert.match(first.description!, /A Pack is a Release that holds many Scenes/);
-    assert.equal(group("Fine tuning").fields.includes(first), false, "in plain view, not folded");
     for (const text of shown) assert.doesNotMatch(text, /prewarm|site rip|megapack|the owner\b/i);
     assert.match(field("prewarmPerDay").description!, /Prepared ahead/);
   });
