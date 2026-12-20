@@ -2,7 +2,7 @@
 // first build, and is then Run now for the catalogue (background-work spec, "Run now"). It answers
 // the Run now job, which Ether starts, or hands back when it runs; a first build or a rewrite
 // answers no job (no action answers Background work's, which yields to playback). On a ThePornDB-only
-// install it is Run now on ThePornDB's Recent days (`theporndb/widening.ts`, Days of recent Scenes,
+// install it is Run now on ThePornDB's Recent days (`theporndb/widening.ts`, ThePornDB's days of recent Scenes,
 // 30 unless the Owner set otherwise): Run now's job walks them at once (level 1 until they are
 // walked), the newest first, so the first Scenes are kept within a minute.
 

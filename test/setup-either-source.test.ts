@@ -190,7 +190,7 @@ describe("the Status page's Catalogue panel names each source's sync (#19)", () 
     const { h } = install({ tpdb: FakeThePornDB.TOKEN });
     await h.kv.put("theporndb/held", "1");
     const rows = await catalogue(h);
-    assert.deepEqual(rows.map((r) => r.label), ["Scenes in Ether", "ThePornDB", "Days of recent Scenes"]);
+    assert.deepEqual(rows.map((r) => r.label), ["Scenes in Ether", "ThePornDB", "ThePornDB's days of recent Scenes"]);
     assert.doesNotMatch(JSON.stringify(rows), /StashDB|first build/);
   });
 
@@ -199,7 +199,7 @@ describe("the Status page's Catalogue panel names each source's sync (#19)", () 
     await h.kv.put("theporndb/held", "1");
     await h.kv.put("setup/progress", JSON.stringify({ v: 1, buildStarted: 1 }));
     const rows = await catalogue(h);
-    assert.deepEqual(rows.map((r) => r.label), ["Scenes in Ether", "Last StashDB sync", "Next StashDB sync", "StashDB's Scope", "ThePornDB", "Days of recent Scenes"]);
+    assert.deepEqual(rows.map((r) => r.label), ["Scenes in Ether", "Last StashDB sync", "Next StashDB sync", "StashDB's Scope", "ThePornDB", "ThePornDB's days of recent Scenes"]);
   });
 });
 

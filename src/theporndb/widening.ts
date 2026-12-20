@@ -2,8 +2,8 @@
 // whole history comes from a Viewer's Favourite (`favourites.ts`, `history.ts`): there is no list of
 // Studios to always import (#88), since a Favourite does the same and its Scenes are Touched.
 //
-// - **Days of recent Scenes** (`recentDays`, `catalogue/scope.ts`, one number for both Catalogue
-//   sources; 0 = off): ThePornDB's Recent days, whatever StashDB's Scope. Every Scene ThePornDB dates
+// - **ThePornDB's days of recent Scenes** (`theporndbRecentDays`, `catalogue/scope.ts`; 0 = off):
+//   ThePornDB's Recent days, whatever StashDB's Scope. Every Scene ThePornDB dates
 //   on each of the last N days is kept, creator sites' and what What to import leaves out aside
 //   (`keepThePornDBScenes`). A day is walked once it is over (UTC), the newest first, 25 a page, a
 //   request a step: the window runs up to yesterday and rolls forward a day each day. A day that
@@ -16,7 +16,7 @@
 //   Scenes not held yet through the same keep (filters, gap-fill), writing none it holds again; it
 //   is level 3, after every day of the window, newest first, about 155 requests each. The re-walk at
 //   30 days runs only while an untouched Scene that old is still kept by its date (the Rolling window
-//   or the Recent days longer than 30 days, `keptByDateDays`), else the Rolling window's pass would
+//   or the Recent days longer than 30 days, `thePornDBKeptByDateDays`), else the Rolling window's pass would
 //   remove what it brought as it came (#67). A day first
 //   walked at 30 days old or more (the days raised) has no re-walk; one more than `LATE_DAYS` late
 //   is dropped.

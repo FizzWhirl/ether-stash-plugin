@@ -13,7 +13,9 @@ Ether it needs when that changes.
   **ThePornDB** adds **ThePornDB's days of recent Scenes** at the top; **Keep untouched Scenes for
   (days)** moves into **What to import** and applies to either source. Both days settings default to
   30 with 0 meaning none, and existing installs keep their saved value for both sources until
-  settings are next saved.
+  settings are next saved (saving any setting before adjusting **ThePornDB's days of recent Scenes**
+  switches it to 30). On From a year on or the whole of StashDB, untouched StashDB Scenes are kept
+  by date for **Keep untouched Scenes for** alone.
 - **Performer search and directory reach every source:** on a StashDB Scope that is not the whole of
   StashDB (From a year on or Recent days only), StashDB Performers with Scenes on StashDB are no
   longer hidden just because none of their Scenes is held yet, and Background work stops running the
