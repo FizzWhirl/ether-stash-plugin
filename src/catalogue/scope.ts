@@ -14,7 +14,8 @@
 //   an unset Scope the same way, so the `filterKey` of the inferred Scope equals the v1 one and
 //   nothing is walked again. Only a fresh install, or one that never built, is asked.
 // - **The Recent days** (`recentDays`, "Days of recent Scenes"): one number for both sources, 0 to
-//   365, empty means 30. StashDB on Recent days only builds the Scenes dated within them (the
+//   365, 30 as installed (the schema's default, since Ether's drawer cannot leave a number empty,
+//   and unset reads the same). StashDB on Recent days only builds the Scenes dated within them (the
 //   Scope's date, `recentFrom`, rolling forward a day each day); ThePornDB walks them always
 //   (`theporndb/widening.ts`). 0: no recent Scenes from either.
 
@@ -28,7 +29,7 @@ export const SCOPE_SETTING = "stashdbScope";
 export const SCOPE_KINDS = { whole: "whole", fromYear: "fromYear", recent: "recent" } as const;
 /** "Days of recent Scenes", for both Catalogue sources. */
 export const RECENT_DAYS_SETTING = "recentDays";
-/** The Recent days while the Owner has left the setting empty. */
+/** The Recent days while unset: the schema's default too (Ether's drawer cannot leave a number empty). */
 export const DEFAULT_RECENT_DAYS = 30;
 /** At most this many Recent days: a ThePornDB day is about 155 requests (ADR-0008: 3,860 Scenes on 2026-12-01). */
 export const MOST_RECENT_DAYS = 365;
@@ -44,7 +45,7 @@ const year = (v: unknown) => {
   return Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
 };
 
-/** The Recent days in settings: the Owner's number, 0 for none; left empty, 30. */
+/** The Recent days in settings: the Owner's number, 0 for none; unset, 30. */
 export function recentDaysIn(settings: Record<string, unknown>): number {
   const set = settings[RECENT_DAYS_SETTING];
   if (set === undefined || set === null || set === "") return DEFAULT_RECENT_DAYS;
@@ -143,12 +144,14 @@ export const KEEP_UNTOUCHED_SETTING = "keepUntouchedDays";
 /** At most this many days. */
 export const MOST_KEEP_DAYS = 365;
 
-/** The Rolling window in days: the Owner's number, else the Recent days, else 30. */
+/** The Rolling window while unset, or 0 (an earlier build's empty field, which Ether's drawer shows as 0). */
+export const DEFAULT_KEEP_DAYS = 30;
+
+/** The Rolling window in days: the Owner's number, 1 to 365; unset or 0, 30. */
 export function rollingWindowIn(settings: Record<string, unknown>): number {
   const set = settings[KEEP_UNTOUCHED_SETTING];
   const days = set === undefined || set === null || set === "" ? NaN : Number(set);
-  if (Number.isFinite(days) && days >= 1) return Math.min(Math.floor(days), MOST_KEEP_DAYS);
-  return recentDaysIn(settings) || DEFAULT_RECENT_DAYS;
+  return Number.isFinite(days) && days >= 1 ? Math.min(Math.floor(days), MOST_KEEP_DAYS) : DEFAULT_KEEP_DAYS;
 }
 
 /**

@@ -177,40 +177,20 @@ describe("The Rolling window", () => {
   );
 
   it(
-    "a dropped Favourite's Scenes go at the next pass unless Touched otherwise, opened within the window or in the Scope",
+    "a dropped Favourite's Scenes go at the next pass unless Touched otherwise or opened within the window",
     withClock(T0, async () => {
-      const always = JSON.stringify({ id: `tpdb-${tpdbUuid(50, 1)}`, name: "Other Tests" });
-      const w = await install({ keepUntouchedDays: 10, alwaysImportStudios: [always] }, [scene(1, "2019-01-01"), scene(2, "2019-01-02"), scene(3, "2019-01-03"), other(4, "2019-01-04")]);
+      const w = await install({ keepUntouchedDays: 10 }, [scene(1, "2019-01-01"), scene(2, "2019-01-02"), scene(3, "2019-01-03")]);
       const star = (on: boolean) => gql(w, "UpdateStudioFavorite", "mutation UpdateStudioFavorite($id: ID!, $favorite: Boolean!) { studioUpdate(input: { id: $id, favorite: $favorite }) { id } }", { id: `tpdb-${tpdbUuid(40, 1)}`, favorite: on });
       await star(true);
       await gql(w, "SceneAddPlay", "mutation SceneAddPlay($id: ID!) { sceneAddPlay(id: $id) { count } }", { id: ID(2) });
       days(30);
       await runBackgroundWork(w);
-      assert.deepEqual(held(w), [1, 2, 3, 4].map(ID).sort(), "a Favourite's, and an always-imported Studio's");
+      assert.deepEqual(held(w), [1, 2, 3].map(ID).sort(), "a Favourite's");
       await noteLookedUp(w.h, [ID(3)]);
       await star(false);
       days(1);
       await twoPasses(w, 400, () => version(w, "12"));
-      assert.deepEqual(held(w), [2, 3, 4].map(ID).sort(), "played, opened within the window, in the Scope");
-    }),
-  );
-
-  it(
-    "an always-imported Studio taken off the list makes its Scenes ordinary, its own sites' too",
-    withClock(T0, async () => {
-      const network: TpdbSite = { uuid: tpdbUuid(60, 1), id: 60, parent_id: null, network_id: null, name: "Big Network", url: null };
-      const child: TpdbSite = { uuid: tpdbUuid(61, 1), id: 61, parent_id: null, network_id: 60, name: "Child Site", url: null, network };
-      const always = JSON.stringify({ id: `tpdb-${tpdbUuid(60, 1)}`, name: "Big Network" });
-      let list = [always];
-      const w = await install({}, [{ ...other(1, "2019-01-01"), site: child }, { ...other(2, "2019-01-02"), site: network }]);
-      (w.h as unknown as { settings: unknown }).settings = { get: () => ({ hintProviders: false, recentDays: 0, keepUntouchedDays: 10, alwaysImportStudios: list }) };
-      days(30);
-      await runBackgroundWork(w);
-      assert.deepEqual(held(w), [ID(1), ID(2)].sort());
-      list = [];
-      days(1);
-      await twoPasses(w);
-      assert.deepEqual(held(w), []);
+      assert.deepEqual(held(w), [2, 3].map(ID).sort(), "played, opened within the window");
     }),
   );
 
@@ -226,6 +206,26 @@ describe("The Rolling window", () => {
       assert.deepEqual(held(w), [ID(1), local].sort());
     }),
   );
+
+  // #88: Ether's drawer cannot leave a number empty, so the setting has a real default, 30.
+  for (const [what, set] of [
+    ["unset", {}],
+    ["a 0 saved by an earlier build", { keepUntouchedDays: 0 }],
+  ] as const) {
+    it(
+      `Keep untouched Scenes for ${what} is 30 days, whatever the Recent days`,
+      withClock(T0, async () => {
+        const w = await install({ recentDays: 5, ...set }, [other(1, "2019-01-01")]);
+        await noteLookedUp(w.h, [ID(1)]);
+        days(20);
+        await twoPasses(w);
+        assert.deepEqual(held(w), [ID(1)], "looked up 21 days ago: within 30");
+        days(10);
+        await twoPasses(w);
+        assert.deepEqual(held(w), [], "past 30 days");
+      }),
+    );
+  }
 
   it(
     "an undated Scene never looked up goes at the second pass; Recent days keep a Scene by its date as long as they are longer than the window",

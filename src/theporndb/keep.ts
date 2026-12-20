@@ -1,5 +1,5 @@
 // Keeping ThePornDB Scenes in the Catalogue: what a fetch from ThePornDB brought (a search, a
-// Studio or Performer a Viewer opened; later Favourites, Studios to always import and the feed) written as `tpdb-`
+// Studio or Performer a Viewer opened; later Favourites and the feed) written as `tpdb-`
 // Scene items, the same items a StashDB Scene becomes (`catalogue/item.ts`), so StashFlow, the
 // search, rule (f) and Play read them alike.
 //
@@ -54,8 +54,8 @@ export const CREATOR_SITES_SETTING = "creatorSites";
 
 /**
  * Where creator sites' Scenes are kept: nowhere ("off"); everywhere but the Recent days' walk
- * ("lookups", "Only when looked up", the default: what a Viewer looks up, a Favourite's or
- * always-imported Studio's history, a Local file's Scene, a Release the feed Matched once its
+ * ("lookups", "Only when looked up", the default: what a Viewer looks up, a Favourite's
+ * history, a Local file's Scene, a Release the feed Matched once its
  * Release is stored); or everywhere ("on"). The schema's values are `"false"`, `"lookups"` and
  * `"true"`, so a switch saved by the builds before the third choice (`false`, `true`) reads as Off
  * or On, and shows so in Ether's drawer, which matches `String(value)` against the options

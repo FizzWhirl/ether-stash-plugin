@@ -37,7 +37,8 @@ From ThePornDB the add-on imports, without the Owner picking anything:
   "Import");
 - the whole history of each Favourite Studio and Performer;
 - whatever a Viewer opens or searches for;
-- and, if the Owner asks: Studios to always import, and the last N days of new releases.
+- and, if the Owner asks: Studios to always import, and the last N days of new releases (as built,
+  #88: the always list was removed, since a Viewer's Favourite does the same).
 
 Creator sites are left out unless the Owner includes them; JAV and movies each have a switch,
 off by default. A ThePornDB Scene that StashDB later turns out to hold is Merged into the StashDB
@@ -234,7 +235,8 @@ Scene. A key removed leaves its Scenes in place, no longer synced.
   As built (#10): `theporndb/widening.ts`. Studios to always import (`alwaysImportStudios`, a
   search picker over ThePornDB's `/sites?q=`, each value JSON `{id, name}`) are wanted for
   `"always"` from #8's walk, and unwanted when taken off (`theporndb/always` holds those wanted),
-  the list read with the task's want. The window (`newReleaseDays`, 0 = off, at most 365) is the
+  the list read with the task's want. Removed in #88 (a Viewer's Favourite brings the same history
+  and keeps it Touched), with its storage. The window (`newReleaseDays`, 0 = off, at most 365) is the
   N days up to yesterday (UTC): a day is walked once it is over, newest first, by `scenesOn`
   (every Scene of the day, 25 a page, about 155 requests a day), kept through
   `keepThePornDBScenes`, so creator sites and What to import decide; a day leaving the window
@@ -340,7 +342,7 @@ Scene. A key removed leaves its Scenes in place, no longer synced.
   ThePornDB Scene held (`theporndb/held`, set by the keep, so neither the want nor the Status page
   asks Ether); it writes ThePornDB's card status (`{lastSync, health}`). Wanted: `/changes` does
   not name a Scene's Studio, so each run ends by reading the newest page (25) of every wanted
-  history (`history.ts`, a Favourite's or an always imported Studio's) and keeping it, a request each,
+  history (`history.ts`, a Favourite's) and keeping it, a request each,
   while ThePornDB is the one source.
 - **The feed** (`src/playback/feed.ts`) matches a release name on ThePornDB as well as StashDB
   (step 3 is now per source) and keeps each ThePornDB Scene it Matches (as built, 2026-12-19: it
@@ -538,7 +540,7 @@ Scene. A key removed leaves its Scenes in place, no longer synced.
   saved one was rejected at its source's last answer (`SetupRecord.thePornDB` beside `key`; every
   ThePornDB request notes it, through `thePornDBFor`). With a StashDB key the steps mean what they
   did; with a ThePornDB token alone, steps 2 and 3 are done at the first Studio imported
-  (`studioImported`, written by `wantHistory` for a Studio: a Favourite or always imported), and the
+  (`studioImported`, written by `wantHistory` for a Studio: a Favourite), and the
   checklist's next step skips them while a later step is open; the wizard's build action and test
   pass at once, saying how Studios come in. Needs attention, health and Test name the rejected
   source (`theporndb-key-rejected`). The Working line's last sync is ThePornDB's when StashDB has none.

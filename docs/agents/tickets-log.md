@@ -1004,3 +1004,26 @@ Performer, Studio or Tag take StashDB ids only. No kind item field or manifest p
   says. `touchedCheck` was already built once a step (a step is one page of 1,000); keeping it
   across steps would need storage, so left. Removed: `ON_DEMAND_SCENES`, on-demand.ts's and
   touched.ts's unused re-exports. No kind item field, manifest permission or setting added.
+
+## #88 Settings that work in Ether's drawer, and short help texts (2026-12-20, spec docs/stashdb-scopes)
+
+- **Number defaults:** `recentDays` and `keepUntouchedDays` declare `default: 30` in the schema
+  (Ether's drawer draws an unset number as 0 and cannot save one empty). `rollingWindowIn` reads
+  unset or 0 as `DEFAULT_KEEP_DAYS` (30), no longer the Recent days. `recentDays` keeps 0 as "none"
+  (the Owner's off switch, `min: 0`); unset reads 30 as before. No help says what an empty number
+  means.
+- **Removed:** "ThePornDB Studios to always import" (`alwaysImportStudios`), with
+  `ALWAYS_IMPORT_SETTING`, `ALWAYS_REASON`, `ALWAYS_KEY` (`theporndb/always`), `followAlwaysImport`,
+  `alwaysImportOptions` and its picker route, the removal's always-list Scope, and the Status row's
+  "always" count (now "ThePornDB Favourite Studios imported", one number). `thePornDBHistoryWalks(host)`
+  lost its `ignoring` argument: every wanted ThePornDB walk is Touched. No migration (never shipped):
+  a walk an earlier build wanted for `"always"` stays wanted, and so Touched.
+  `test/theporndb-favourite-studio.test.ts` shows a Viewer's Favourite does the same on a
+  ThePornDB-only install and with both keys.
+- **Short texts:** every field help, group description, set-up step body (manifest), the wizard's
+  intro and closing, and the Status checklist's instructions rewritten to a sentence or two;
+  `test/settings-schema.test.ts` bounds them (help 160, group description and step body 200,
+  checklist 200, Markdown links counted by their words). Dropped details went to the user guide
+  (local scan settings now have their own lines there).
+- **Decisions:** no kind item field, manifest permission or setting added; one setting removed
+  (unreleased). Matching unchanged.

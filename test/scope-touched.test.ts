@@ -23,7 +23,6 @@ import { addDue, newDraft, publishDue } from "../src/scope/due.ts";
 import { unwantStashDbHistory, wantStashDbHistory } from "../src/stashdb/history.ts";
 import { sceneFromThePornDB } from "../src/theporndb/source.ts";
 import { wantHistory } from "../src/theporndb/history.ts";
-import { ALWAYS_REASON } from "../src/theporndb/widening.ts";
 
 const T0 = Date.parse("2026-12-19T10:00:00Z");
 const DAY = 86_400_000;
@@ -121,14 +120,13 @@ describe("Touched", () => {
   );
 
   it(
-    "a ThePornDB Scene of a Favourite's walked history is Touched; of an always-imported Studio's alone it is not, being in ThePornDB's Scope",
+    "a ThePornDB Scene of a Favourite's walked history is Touched",
     withClock(T0, async () => {
       const w = await install();
       const studio = { kind: "studio" as const, id: `tpdb-${tpdbUuid(40, 1)}` };
-      await wantHistory(w.h, studio, ALWAYS_REASON);
-      assert.equal(await touched(w, 1), false, "always imported");
+      assert.equal(await touched(w, 1), false);
       await wantHistory(w.h, studio, "favourite");
-      assert.equal(await touched(w, 1), true, "a Favourite's too");
+      assert.equal(await touched(w, 1), true);
     }),
   );
 

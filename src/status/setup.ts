@@ -4,7 +4,7 @@
 // StashDB key (alone or beside ThePornDB) they are StashDB's whole-Catalogue build; with a ThePornDB
 // token alone the build is ThePornDB's Recent days (`theporndb/widening.ts`, the last 30
 // unless the Owner set otherwise, rolling forward a day each day), beside which a Studio is imported
-// when a Viewer favourites it (`favourites.ts`) or the Owner always imports it (`widening.ts`); a Studio imported does both steps too (`studioImported`, written by
+// when a Viewer favourites it (`favourites.ts`); a Studio imported does both steps too (`studioImported`, written by
 // `wantHistory`). The
 // Status page draws its checklist from it, the health route takes the key's state from it
 // (`attention.ts`), and the Test button's verdict is `setupVerdict` (`test-button.ts`); none works a step out itself.
@@ -64,7 +64,7 @@ export interface SetupRecord {
   /** ThePornDB alone: Build pressed for ThePornDB's Recent days (step 2), and their first Scene kept (step 3). */
   newScenesAsked?: number;
   newScenesKept?: number;
-  /** The first ThePornDB Studio imported (a Favourite or always imported): steps 2 and 3 with ThePornDB alone too. */
+  /** The first ThePornDB Studio imported (a Favourite): steps 2 and 3 with ThePornDB alone too. */
   studioImported?: number;
   /** A search ran that no indexer answered: step 4 then says so, where before it is "not checked yet". */
   indexerSearched?: number;
@@ -178,11 +178,11 @@ export const sourceConnected = (keys: SourceKeys) => (keys.stashdb === "ok" || k
 /** What step 1 asks for while it is not done: the rejected key's fix, or which key to choose. */
 export function sourceInstruction(keys: SourceKeys): string {
   const fixes = [
-    ...(keys.stashdb === "rejected" ? [`StashDB rejected the API key. Check it on ${KEY_PLACE}, then press Test connection there.`] : []),
-    ...(keys.thePornDB === "rejected" ? [`ThePornDB rejected the API token. Check it on ${THEPORNDB_KEY_PLACE}, then press Test connection there.`] : []),
+    ...(keys.stashdb === "rejected" ? [`StashDB rejected the API key: check it on ${KEY_PLACE}.`] : []),
+    ...(keys.thePornDB === "rejected" ? [`ThePornDB rejected the API token: check it on ${THEPORNDB_KEY_PLACE}.`] : []),
   ];
   if (fixes.length) return fixes.join(" ");
-  return `Save a StashDB API key, a ThePornDB API token, or both. StashDB is invite-only: with an account at stashdb.org, copy the API key from your account page into ${KEY_PLACE}. ThePornDB is open to anyone: make a free account at theporndb.net and copy the API token from its API page into ${THEPORNDB_KEY_PLACE}.`;
+  return "Save a StashDB API key, a ThePornDB API token, or both, on their cards on Ether's Integrations page. StashDB is invite-only; ThePornDB's token comes with a free account.";
 }
 
 export interface SetupFacts {
@@ -227,8 +227,7 @@ export interface SetupProgress {
 }
 
 const HOURS = "A full build takes hours and carries on while this page is closed.";
-const NEW_SCENES =
-  "Press Build the Catalogue: it imports every Scene ThePornDB dates on the last days set in Days of recent Scenes (What to import, 30 unless you change it), the newest first, then each new day as it ends. A Studio's whole history also comes in when a Viewer makes it a Favourite.";
+const NEW_SCENES = "Press Build the Catalogue: it imports ThePornDB's Days of recent Scenes, the newest first, then each new day.";
 
 /** The six steps as these facts leave them. */
 export function setupProgress(facts: SetupFacts): SetupProgress {
@@ -251,14 +250,14 @@ export function setupProgress(facts: SetupFacts): SetupProgress {
           "import",
           "Choose what to import",
           asked || kept || imported,
-          "Optional. With ThePornDB alone, a Studio's whole history is imported when a Viewer makes it a Favourite. To widen it, add ThePornDB Studios to always import, or Days of recent Scenes, in the What to import tab of settings, which also says which Scenes are kept; creator sites come in only when looked up unless you change it there. Then press Build the Catalogue.",
+          "Optional. Choose which Scenes are kept in the What to import tab of settings. Then press Build the Catalogue.",
         )
       : step(
           2,
           "import",
           "Choose what to import",
           record.buildStarted !== undefined,
-          "Choose StashDB's Scope first in the What to import tab of settings: the whole of StashDB, from a year on, or Recent days only. Narrow the rest there if you like. Widening it later checks every Scene again, and narrowing it removes the Scenes it leaves out unless played, rated, starred, in a playlist, with a Local file or in a Pack (a search or a page finds them again), so choose now, then press Build the Catalogue.",
+          "Choose StashDB's Scope in the What to import tab of settings, then press Build the Catalogue. A smaller Scope later removes untouched Scenes.",
         ),
     thePornDBOnly
       ? step(
@@ -266,7 +265,7 @@ export function setupProgress(facts: SetupFacts): SetupProgress {
           "build",
           "Build the Catalogue",
           kept || imported,
-          asked ? `Importing new ThePornDB Scenes: ${facts.newScenes ?? "starting"} so far. This step is done when the first Scene is kept.` : NEW_SCENES,
+          asked ? `Importing new ThePornDB Scenes: ${facts.newScenes ?? "starting"} so far.` : NEW_SCENES,
           asked ? "Done when the first new Scene is kept" : "Not done yet",
         )
       : step(
@@ -281,7 +280,7 @@ export function setupProgress(facts: SetupFacts): SetupProgress {
       "sources",
       "Set up sources",
       record.indexerAnswered !== undefined,
-      `${unanswered}. In Ether's Sources, add an indexer that covers adult releases, and a debrid or Usenet service. This step is done when a search has had an answer from an indexer.`,
+      `${unanswered}. In Ether's Sources, add an indexer that covers adult releases, and a debrid or Usenet service.`,
       unanswered,
     ),
     step(
@@ -289,7 +288,7 @@ export function setupProgress(facts: SetupFacts): SetupProgress {
       "stashflow",
       "Connect an app",
       record[APP_SERVED] !== undefined,
-      "In Ether, turn Stash on in Apps, then open Connect apps, choose Stash and create a sign-in. In StashFlow, add a server: the Stash URL is the Server address Ether shows, the authentication method is Bearer Token, and the token is the Access token. For Kodi, the token goes in the server address: see Connecting Kodi in the user guide, github.com/FizzWhirl/ether-stash-plugin/blob/main/docs/user-guide.md#connecting-kodi",
+      "In Ether, turn Stash on in Apps and create a sign-in in Connect apps. Add it in StashFlow as a server: Server address, Bearer Token, Access token. Kodi: see the user guide.",
     ),
     step(6, "play", "Play a Scene", record.scenePlayed !== undefined, "Open a Scene in StashFlow and press Play."),
   ];
@@ -317,7 +316,7 @@ export function nothingYet(facts: SetupFacts): NothingYet {
       ? { fact: "Studios are being imported from ThePornDB, not synced yet.", next: "" }
       : {
           fact: "Nothing is imported from ThePornDB yet.",
-          next: "Press Build the Catalogue on the Status page: it imports the Days of recent Scenes (What to import, 30 unless you change it), the newest first. A Studio's whole history is imported too when a Viewer makes it a Favourite, or when you add it to ThePornDB Studios to always import.",
+          next: "Press Build the Catalogue on the Status page: it imports the Days of recent Scenes, the newest first.",
         };
   }
   if (!facts.keySaved) return { fact: "Nothing is built yet.", next: sourceInstruction(sourceKeys(facts)) };

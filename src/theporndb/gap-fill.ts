@@ -1,6 +1,5 @@
 // Both keys (ADR-0008, spec "Both keys"; grilling notes 4): StashDB is the record, and ThePornDB
-// fills only what StashDB lacks. Every keep of ThePornDB Scenes (`keep.ts`: a Favourite's or an
-// always imported Studio's walk, the recent-release feed, a Viewer's search or opened page, the sync)
+// fills only what StashDB lacks. Every keep of ThePornDB Scenes (`keep.ts`: a Favourite's walk, the recent-release feed, a Viewer's search or opened page, the sync)
 // asks here which of them StashDB holds, and leaves those out, so no Scene shows twice.
 //
 // - **The same Studio across sources** is `studio-pairs.ts`'s rule, asked once a week a Studio.
