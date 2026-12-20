@@ -197,9 +197,9 @@ describe("Build the Catalogue on a ThePornDB-only install", () => {
   }));
 
   it("stops at the Owner's 0, and the press says so", withClock(T0, async () => {
-    const { w } = world({ recentDays: 0 });
+    const { w } = world({ recentDays: 0, theporndbRecentDays: 0 });
     const pressed = await build(w);
-    assert.match(pressed.toast.text, /^Days of recent Scenes is 0 in the Catalogue tab:/);
+    assert.match(pressed.toast.text, /^ThePornDB's days of recent Scenes is 0 in the ThePornDB tab:/);
     await runBackgroundWork(w);
     assert.deepEqual(scenesAsked(w), []);
   }));
@@ -276,9 +276,39 @@ describe("Days of recent Scenes with StashDB's key too", () => {
   }));
 
   it("stops at the Owner's 0", withClock(T0, async () => {
-    const { w } = world({ recentDays: 0 });
+    const { w } = world({ recentDays: 0, theporndbRecentDays: 0 });
     addStashDB(w);
     await runBackgroundWork(w);
     assert.deepEqual(scenesAsked(w), []);
+  }));
+
+  it("falls back to recentDays before the Owner saves settings after splitting, then reads theporndbRecentDays independently", withClock(T0, async () => {
+    // Upgraded install: Ether overlaid the schema default (30) onto unsaved `theporndbRecentDays`.
+    const before = world({ recentDays: 5, theporndbRecentDays: 30 });
+    await build(before.w);
+    await runNowJob(before.w);
+    assert.deepEqual([...new Set(scenesAsked(before.w))].slice(0, 5), Array.from({ length: 5 }, (_, i) => dayOf(T0 - (i + 1) * DAY)));
+    assert.equal(new Set(scenesAsked(before.w)).size, 5, "copied recentDays: 5 before first save");
+
+    // Upgraded install with 0 saved: still 0 before first save.
+    const zero = world({ recentDays: 0, theporndbRecentDays: 30 });
+    await runBackgroundWork(zero.w);
+    assert.deepEqual(scenesAsked(zero.w), [], "copied recentDays: 0 before first save");
+
+    // After saving settings via `/ether/configure`, the two settings are independent.
+    const after = world({ recentDays: 0, theporndbRecentDays: 3 });
+    await handle({ method: "POST", path: "/ether/configure", body: JSON.stringify({ recentDays: 0, theporndbRecentDays: 3 }) }, after.w.h);
+    await build(after.w);
+    await runNowJob(after.w);
+    assert.deepEqual([...new Set(scenesAsked(after.w))].slice(0, 3), Array.from({ length: 3 }, (_, i) => dayOf(T0 - (i + 1) * DAY)));
+    assert.equal(new Set(scenesAsked(after.w)).size, 3, "independent theporndbRecentDays: 3 after save");
+  }));
+
+  it("after saving settings, respects recentDays: 7 with theporndbRecentDays: 30 independently", withClock(T0, async () => {
+    const after = world({ recentDays: 7, theporndbRecentDays: 30 });
+    await handle({ method: "POST", path: "/ether/configure", body: JSON.stringify({ recentDays: 7, theporndbRecentDays: 30 }) }, after.w.h);
+    await build(after.w);
+    await runNowJob(after.w);
+    assert.equal(new Set(scenesAsked(after.w)).size, 30, "uses theporndbRecentDays: 30 after save");
   }));
 });

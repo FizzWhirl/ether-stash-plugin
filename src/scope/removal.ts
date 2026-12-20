@@ -1,7 +1,7 @@
 // The Rolling window and removal (ADR-0009; spec docs/stashdb-scopes/spec.md, "The Rolling window
 // and removal"): Background work's daily pass "Removing untouched Scenes".
 //
-// - **The setting** "Keep untouched Scenes for (days)" (`keepUntouchedDays`, the Catalogue tab): 1 to
+// - **The setting** "Keep untouched Scenes for (days)" (`keepUntouchedDays`, the What to import tab): 1 to
 //   365, 30 as installed (unset or 0 reads as 30: Ether's drawer cannot leave a number empty).
 // - **What is kept**, of each held Scene: a Local Scene and a Merged ThePornDB Scene always; a
 //   Touched one (`touched.ts`); one in the Scope (StashDB's whole, or from its year on); one dated within the Rolling window or
@@ -40,7 +40,7 @@ import type { Host, KindItemInput, KvService } from "../host.ts";
 import { KIND } from "../catalogue/kind.ts";
 import { SCENE_LEVEL } from "../catalogue/item.ts";
 import { sourceOfId } from "../catalogue/scene-id.ts";
-import { inScopeByDate, keptByDateDays, readSettings, recentDaysIn, rollingWindowIn, scopeHoldsAll, scopeIn, scopeNarrowed, stashDbAllKept, type StashDbScope } from "../catalogue/scope.ts";
+import { inScopeByDate, readSettings, RECENT_SPLIT_KEY, rollingWindowIn, scopeHoldsAll, scopeIn, scopeNarrowed, stashDbAllKept, stashDbKeptByDateDays, thePornDBKeptByDateDays, thePornDBRecentDaysIn, type StashDbScope } from "../catalogue/scope.ts";
 import { count, n } from "../numbers.ts";
 import { ReleaseStore } from "../playback/store.ts";
 import { readJSON } from "../storage.ts";
@@ -192,13 +192,15 @@ interface Verdicts {
 async function judge(host: Host, items: KindItemInput[], settings: Record<string, unknown>, swept: ReadonlySet<string>, now: number): Promise<Verdicts> {
   const today = dayOf(now);
   const windowDays = rollingWindowIn(settings);
-  const byDate = keptByDateDays(settings);
+  const splitSaved = (await Promise.resolve(host.kv.get(RECENT_SPLIT_KEY)).catch(() => null)) !== null;
+  const stashByDate = stashDbKeptByDateDays(settings);
+  const tpdbRecentDays = thePornDBRecentDaysIn(settings, splitSaved);
+  const tpdbByDate = thePornDBKeptByDateDays(settings, splitSaved);
   const scope = scopeIn(settings);
   const scenes = items.filter((i) => (i.level ?? SCENE_LEVEL) === SCENE_LEVEL && sourceOfId(i.id) !== "local");
   const merged = await mergedInto(host.kv, scenes.filter((i) => sourceOfId(i.id) === "theporndb").map((i) => i.id));
   const seenOn = lookupRecords(host.kv);
   const touched = await touchedCheck(host);
-  const recentDays = recentDaysIn(settings);
   const out: Verdicts = { remove: [], due: [], dueNext: new Set(), inScope: 0, lookedUp: 0 };
   for (const item of scenes) {
     if (merged.has(item.id.toLowerCase())) continue;
@@ -206,14 +208,17 @@ async function judge(host: Host, items: KindItemInput[], settings: Record<string
     const dated = dateDayOf(item);
     // In the Scope by its date: StashDB's (from its year on, or its Recent days), or ThePornDB's Recent days.
     let byItsDate: boolean;
+    let byDate: number;
     if (sourceOfId(item.id) === "stashdb") {
       if (scopeHoldsAll(scope)) continue;
       const inScope = inScopeByDate(scope, dated, today);
       if (inScope) out.inScope++;
       if (inScope && scope.kind === "fromYear") continue;
       byItsDate = inScope;
+      byDate = stashByDate;
     } else {
-      byItsDate = dated !== null && dated >= today - recentDays;
+      byItsDate = dated !== null && dated >= today - tpdbRecentDays;
+      byDate = tpdbByDate;
     }
     const seen = await seenOn(item.id);
     // The last day it is kept, by its date and by its lookup record.

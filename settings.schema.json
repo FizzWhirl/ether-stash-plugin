@@ -1,9 +1,9 @@
 {
   "groups": [
     {
-      "id": "catalogue",
-      "title": "Catalogue",
-      "description": "How much of each source is imported ahead, and how long other Scenes stay. With StashDB, choose its Scope first: nothing is built until you do.",
+      "id": "stashdb",
+      "title": "StashDB",
+      "description": "Which StashDB Scenes are imported ahead. With a StashDB API key, choose its Scope first: nothing is built until you do.",
       "fields": [
         {
           "key": "stashdbScope",
@@ -30,7 +30,7 @@
           "key": "importFromYear",
           "kind": "number",
           "label": "Released from (year)",
-          "description": "With From a year on: Scenes released before this year are only looked up, not built.",
+          "description": "With From a year on: StashDB Scenes released before this year are only looked up, not built.",
           "default": 0,
           "visibleWhen": {
             "key": "stashdbScope",
@@ -47,17 +47,12 @@
           "label": "Days of recent Scenes",
           "min": 0,
           "max": 365,
-          "description": "Each source imports the Scenes of this many recent days, then each new day. 0: none.",
-          "default": 30
-        },
-        {
-          "key": "keepUntouchedDays",
-          "kind": "number",
-          "label": "Keep untouched Scenes for (days)",
-          "min": 1,
-          "max": 365,
-          "description": "Untouched Scenes outside the Scope are removed after this many days. Favourites, ratings and playlists in Ether's own apps aren't seen.",
-          "default": 30
+          "description": "On Recent days only: StashDB imports Scenes of this many recent days, then each new day. 0: none.",
+          "default": 30,
+          "visibleWhen": {
+            "key": "stashdbScope",
+            "equals": "recent"
+          }
         },
         {
           "key": "stashdbApiKey",
@@ -70,7 +65,7 @@
     {
       "id": "import",
       "title": "What to import",
-      "description": "Which Scenes the Catalogue keeps, from either source. Genders: Required needs one such Performer, Left out none.",
+      "description": "Which Scenes the Catalogue keeps, from either source, and how long untouched ones stay. Genders: Required needs one such Performer, Left out none.",
       "fields": [
         {
           "key": "genderFemale",
@@ -271,14 +266,32 @@
             }
           ],
           "default": []
+        },
+        {
+          "key": "keepUntouchedDays",
+          "kind": "number",
+          "label": "Keep untouched Scenes for (days)",
+          "min": 1,
+          "max": 365,
+          "description": "Untouched Scenes from either source outside its Scope leave after this many days. Favourites, ratings and playlists in Ether's own apps aren't seen.",
+          "default": 30
         }
       ]
     },
     {
       "id": "theporndb",
       "title": "ThePornDB",
-      "description": "Scenes only ThePornDB lists: clip creators' sites, JAV titles and movies. Only with a ThePornDB API token.",
+      "description": "Recent Scenes and lists only ThePornDB carries: clip creators' sites, JAV titles and movies. Only with a ThePornDB API token.",
       "fields": [
+        {
+          "key": "theporndbRecentDays",
+          "kind": "number",
+          "label": "ThePornDB's days of recent Scenes",
+          "min": 0,
+          "max": 365,
+          "description": "ThePornDB imports Scenes of this many recent days, then each new day. 0: none.",
+          "default": 30
+        },
         {
           "key": "creatorSites",
           "kind": "select",

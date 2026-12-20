@@ -813,12 +813,11 @@
           {
             "key": "import",
             "title": "Choose what to import",
-            "body": "With StashDB, choose its Scope first: a smaller one later removes untouched Scenes. The rest narrow what both sources keep; creator sites, JAV titles and movies need a ThePornDB API token.",
+            "body": "With StashDB, choose its Scope first: a smaller one later removes untouched Scenes. The rest narrow what both sources keep; ThePornDB's settings need a ThePornDB API token.",
             "fields": [
               "stashdbScope",
               "importFromYear",
               "recentDays",
-              "keepUntouchedDays",
               "genderFemale",
               "genderMale",
               "genderTransFemale",
@@ -832,6 +831,8 @@
               "minMinutes",
               "showUpcoming",
               "listGenders",
+              "keepUntouchedDays",
+              "theporndbRecentDays",
               "creatorSites",
               "jav",
               "movies"
