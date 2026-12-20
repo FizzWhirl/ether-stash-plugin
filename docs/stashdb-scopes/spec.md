@@ -45,13 +45,13 @@ And what is looked up is kept for good, so a Catalogue that starts small grows w
   **the whole of StashDB** (as today, with a size warning and PostgreSQL recommended), **from a
   year on** (as today's year setting), or **Recent days only**. Every Scope but the whole has its
   Scenes outside it looked up when a Viewer searches or opens a Studio, Performer or Tag.
-- One field, **Days of recent Scenes** (empty means 30), sets the Recent days for whichever source
+- One field, **Days of recent Scenes** (30 as installed; as built, #88: Ether's drawer cannot leave a number empty, so the schema declares 30), sets the Recent days for whichever source
   imports them: StashDB on Recent days only, and ThePornDB always. It replaces "Days of new
   ThePornDB Scenes".
 - On-demand lookups become one source-neutral module with a StashDB and a ThePornDB adapter: a
   search, a Studio's, Performer's or Tag's page ask the source within the Viewer's request, StashDB
   first when both keys are saved, and keep what came.
-- **The Rolling window** ("Keep untouched Scenes for N days", empty means the Recent days): a
+- **The Rolling window** ("Keep untouched Scenes for N days", 30 as installed: as built, #88): a
   Scene looked up and left alone that long, or a Recent days Scene that old, is removed as
   Background work, unless it is **Touched** (played, rated, a Favourite or a Favourite's, in a
   playlist, with a Local file or in a Pack) or was opened within the Rolling window. A removed Scene is
@@ -212,7 +212,7 @@ And what is looked up is kept for good, so a Catalogue that starts small grows w
   chosen the build does not start, the wizard's build action says to choose one, and Needs attention
   says the same (`stashdb-scope-unchosen`). "From a year on" with no year is the same: not chosen.
 - **Days of recent Scenes** (`recentDays`, replacing `newReleaseDays`, unreleased: no migration):
-  one field for both sources, 0 to 365, empty means 30 (Q3). StashDB on Recent days only imports
+  one field for both sources, 0 to 365, empty means 30 (Q3; as built, #88: the schema's default is 30, and unset reads the same). StashDB on Recent days only imports
   the Scenes dated within it; ThePornDB walks its Recent days whatever StashDB's Scope (with both keys
   only the Scenes StashDB lacks are kept, as now). 0 imports no recent Scenes from either: lookups
   and Favourites only. Consequence (Q3): ThePornDB's quick start grows from 7 to 30 days, about
@@ -253,6 +253,11 @@ And what is looked up is kept for good, so a Catalogue that starts small grows w
   - 0 Recent days on Recent days only: the build and syncs walk no Scenes (the edit streams still
     run).
   - Settings order: StashDB's Scope, Released from (year), Days of recent Scenes, then the rest.
+  - As built (#88, the Owner testing as a new user): every field's help, group description, set-up
+    step and checklist instruction is one or two plain sentences (a test bounds them: help 160
+    characters, group description and step body 200), keeping three warnings: a smaller Scope
+    removes untouched Scenes, the whole of StashDB is large (PostgreSQL recommended), and Ether's own
+    apps' favourites, ratings and playlists are not seen. The full account is the user guide's.
 - **Measured for #60 (estimated, 2026-12-19, no StashDB key used):** from the 2026-only build on
   tw-c (Ether's `plugin_items.released` of 46,820 StashDB Scenes, built 2026-12-18): the 30 days to
   2026-12-19 held 2,240 Scenes, the 30 days before that 3,034, then 3,340, and 3,837 four months
@@ -384,12 +389,14 @@ And what is looked up is kept for good, so a Catalogue that starts small grows w
 ### The Rolling window and removal
 
 - **The setting** `keepUntouchedDays`, "Keep untouched Scenes for (days)" (What to import), empty
-  means the Recent days (Q5), 1 to 365 (empty with 0 Recent days: 30). Both sources.
+  means the Recent days (Q5), 1 to 365 (empty with 0 Recent days: 30). Both sources. As built
+  (#88): 30 as installed, the schema's default, since Ether's drawer cannot leave a number empty;
+  unset or 0 reads as 30, whatever the Recent days.
 - **What is kept**, for each held Scene of a Catalogue source (Local Scenes and Merged ThePornDB
   Scenes are never removed):
   - a Touched Scene;
-  - a Scene in the Scope: StashDB's whole, or from its year on; ThePornDB's always-imported Studios'
-    (the Owner asked for them; taken off the list, they are ordinary);
+  - a Scene in the Scope: StashDB's whole, or from its year on (as built, #88: ThePornDB's Studios
+    to always import were removed; a Viewer's Favourite does the same, its Scenes Touched);
   - a Scene dated within the Rolling window or the Recent days, whichever is longer (a Rolling
     window shorter than the Recent days would remove what the next walk brings back);
   - a Scene with a lookup record within the Rolling window.
@@ -425,8 +432,8 @@ And what is looked up is kept for good, so a Catalogue that starts small grows w
   endedAt, read, removed}}`, other fields kept for #68 and #69), deletes 500 a `kinds.delete` and
   drops the removed Scenes' Release records (`ReleaseStore.forget`). The rule per Scene: `local-` and
   Merged ThePornDB ids skipped; a StashDB Scene kept on the whole, an unchosen Scope (`scopeIn` null)
-  or, from a year on, dated from 1 January of the year; a ThePornDB Scene kept when its Studio or the
-  Studio's parent is on the always list (read from the settings, `alwaysImportedStudios`); else its
+  or, from a year on, dated from 1 January of the year; (a ThePornDB Scene's always list
+  is gone, #88); else its
   last day kept is the later of its date plus `keptByDateDays` (the longer of the Rolling window and
   the Recent days) and its lookup record plus the Rolling window. Untouched and on, before or past
   that day, it is due; past it, it is removed only when the due list written on an earlier day
@@ -485,7 +492,7 @@ And what is looked up is kept for good, so a Catalogue that starts small grows w
   boolean stays as it is until the Owner picks a choice.
 - **Only when looked up:** a creator site's Scene is kept everywhere but the Recent days' walk and
   its re-walks: when a Viewer looks it up (a search, a Studio's, Performer's or Tag's page, in the
-  request or by Background work), when a Favourite's or always-imported Studio's history brings it
+  request or by Background work), when a Favourite's history brings it
   (and the sync's read of that history's newest page), when it is held and fetched again, when a
   Local file is found to be it, and when the feed Matched a Release for it, once that Release is
   stored (then it is noted looked up, as #67 does). Once kept it is an ordinary Scene under the
@@ -734,8 +741,7 @@ And what is looked up is kept for good, so a Catalogue that starts small grows w
   pass runs, "Removing untouched Scenes" ("Narrowing the Scope: 1,000 of about 1,506 read, none
   removed yet", sized by the last pass's read, else Ether's count). The removal task counts per page
   (`judge`): in the Scope, a StashDB Scene from the year on or dated within the Recent days; looked
-  up and kept, a Scene of either source outside its Scope (ThePornDB's: its always-imported Studios
-  and its Recent days by date) that stays and has a lookup record; due, every untouched Scene at or
+  up and kept, a Scene of either source outside its Scope (ThePornDB's: its Recent days by date) that stays and has a lookup record; due, every untouched Scene at or
   past its last day (`due`), and of them those listed (`listed`, `due.ts` `dueListed`). One `kv.get`
   more on the page (still at most 12). ThePornDB's "Days of recent Scenes" row was already there
   (#60). The creator-sites choice is not shown: the page shows no ThePornDB setting.
@@ -791,7 +797,7 @@ about 4,200 of the 10,000 stay free. `test/storage-budget.test.ts` lists `lookup
 - Decided while writing this spec, beyond the notes: the setting keys (`stashdbScope`,
   `recentDays`, `keepUntouchedDays`); 0 Recent days allowed (lookups and Favourites only); opened
   restarts the Rolling window but is not Touched (Q4 leaves it out of what a narrowing keeps, Q5 lists it);
-  ThePornDB's always-imported Studios are Scope; a dropped Favourite's Scenes are ordinary at once
+  (ThePornDB's always-imported Studios were Scope until #88 removed them); a dropped Favourite's Scenes are ordinary at once
   (removed at the next pass unless Touched, opened within the Rolling window or in the Scope);
   narrowing is the removal task's ordinary rule, its pass started at once; ThePornDB's 30-day re-walk only with a Rolling window
   longer than 30 days; StashDB pages of 100; on a Studio's or Performer's page with both keys,

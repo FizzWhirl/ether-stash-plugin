@@ -92,7 +92,7 @@ describe("the Test button, with a ThePornDB token saved", () => {
     const { h } = install("wrong");
     assert.deepEqual(await post(h, "/ether/test"), {
       ok: false,
-      message: "ThePornDB rejected the API token. Check it on ThePornDB's card on Ether's Integrations page, then press Test connection there.",
+      message: "ThePornDB rejected the API token: check it on ThePornDB's card on Ether's Integrations page.",
     });
   });
 

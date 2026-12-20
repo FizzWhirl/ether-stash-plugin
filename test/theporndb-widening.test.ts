@@ -1,7 +1,6 @@
-// Widening a ThePornDB-only install (#10): the Owner's Studios to always import have their whole
-// history imported, and a window of the last N days of new releases imports every Scene of those
-// days but creator sites', rolling forward daily without dropping what it kept. Both are off by
-// default. Driven through `handle`, ThePornDB's fake answering over the host's HTTP, the clock mocked.
+// ThePornDB's Recent days on a ThePornDB-only install (#10): a window of the last N days of new
+// releases imports every Scene of those days but creator sites', rolling forward daily without
+// dropping what it kept. Driven through `handle`, ThePornDB's fake answering over the host's HTTP, the clock mocked.
 
 import assert from "node:assert/strict";
 import { describe, it, mock } from "node:test";
@@ -58,41 +57,6 @@ async function options(w: ReturnType<typeof thePornDBInstall>, key: string, q: s
   assert.equal(r.status, 200);
   return (typeof r.body === "string" ? JSON.parse(r.body) : r.body) as { value: string; label: string; hint?: string }[];
 }
-
-describe("Studios to always import", () => {
-  it("imports a Studio on the list, its whole history", withClock(T0, async () => {
-    const { w, harbours, meadows } = world({ alwaysImportStudios: [picked(network)] });
-    await runBackgroundWork(w);
-    const kept = keptIds(w);
-    assert.ok(harbours.every((s) => kept.has(idOf(s))), "every Scene of the network's studio");
-    assert.ok(!meadows.some((s) => kept.has(idOf(s))), "no other Studio's");
-    assert.equal(w.tpdb.tooMany, 0);
-  }));
-
-  it("stops walking a Studio taken off the list (what it kept is ordinary then: the Rolling window's, #67)", withClock(T0, async () => {
-    const { w, set } = world({ alwaysImportStudios: [picked(network)] });
-    await runBackgroundWork(w, 3);
-    const before = keptIds(w);
-    assert.ok(before.size > 0 && before.size < 80, `part of the history first (${before.size})`);
-    set({ alwaysImportStudios: [] });
-    mock.timers.setTime(Date.now() + 60 * 60_000);
-    await runBackgroundWork(w);
-    const after = keptIds(w);
-    assert.ok([...after].every((id) => before.has(id)), `the walk stopped: nothing more kept (${after.size})`);
-  }));
-
-  it("offers ThePornDB's Studios by name as the Owner types, while ThePornDB is busy too", withClock(T0, async () => {
-    const { w } = world({ alwaysImportStudios: [picked(network)] });
-    await runBackgroundWork(w, 3);
-    // The Owner typing: each word asked at once, though the pool's turn was just taken.
-    assert.deepEqual((await options(w, "alwaysImportStudios", "meadow")).map((o) => o.label), ["Meadow Films"]);
-    const found = await options(w, "alwaysImportStudios", "harb");
-    assert.deepEqual(found.map((o) => o.label), ["Harbour Studio"]);
-    assert.deepEqual(JSON.parse(found[0]!.value), { id: `tpdb-${harbour.uuid}`, name: "Harbour Studio" });
-    assert.equal(found[0]!.hint, "Part of Blue Network");
-    assert.deepEqual(await options(w, "alwaysImportStudios", ""), []);
-  }));
-});
 
 describe("A window of new releases", () => {
   it("imports the last N days but creator sites', and nothing older", withClock(T0, async () => {

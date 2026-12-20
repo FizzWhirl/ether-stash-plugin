@@ -11,8 +11,7 @@
 //   StashDB Studio's ThePornDB twin, too; an item that may name a Performer or parent Studio only in
 //   part, a compilation's cut hints or a parent written before its id was, counts as one), or of a
 //   history walk wanted on StashDB (`stashdb/history.ts`, `ofWalkedHistory`) or on ThePornDB (a
-//   Favourite's, a Favourite StashDB Studio's twin: `theporndb/history.ts`; an always-imported
-//   Studio's is ThePornDB's Scope, which the removal task keeps, `removal.ts`);
+//   Favourite's, a Favourite StashDB Studio's twin: `theporndb/history.ts`);
 // - a Local file, or a Missing one still waiting (the item's `localFile` field, `local/scenes/`);
 // - a Pack file a Favourite's Match gave it (`pack-fav/files/<pack>`, `playback/pack-match-record.ts`).
 //
@@ -34,7 +33,6 @@ import { MAX_LIST_VALUES, type StashHints } from "../catalogue/item.ts";
 import { allFavourites, type Watched } from "../stash/viewer-state.ts";
 import { ofWalkedHistory, stashDbHistoryWalks, type WalkedScene } from "../stashdb/history.ts";
 import { thePornDBHistoryWalks } from "../theporndb/history.ts";
-import { ALWAYS_REASON } from "../theporndb/widening.ts";
 import { readJSON } from "../storage.ts";
 import { asPairedPerformers } from "../theporndb/performer-pair-store.ts";
 import { studioTwins } from "../theporndb/stashdb-lists.ts";
@@ -119,7 +117,7 @@ function readOnce(kv: KvService): KvService {
 /** The check of whether a held Scene is Touched, as storage is now. */
 export async function touchedCheck(host: Host): Promise<(scene: HeldScene) => Promise<boolean>> {
   const kv = host.kv;
-  const [watched, favourites, stashDbWalks, thePornDBWalks, ether, packs] = await Promise.all([watchedScenes(kv), allFavourites(kv), stashDbHistoryWalks(host), thePornDBHistoryWalks(host, ALWAYS_REASON), etherTouchedScenes(kv), packScenes(kv)]);
+  const [watched, favourites, stashDbWalks, thePornDBWalks, ether, packs] = await Promise.all([watchedScenes(kv), allFavourites(kv), stashDbHistoryWalks(host), thePornDBHistoryWalks(host), etherTouchedScenes(kv), packScenes(kv)]);
   const walks = { studios: new Set([...stashDbWalks.studios, ...thePornDBWalks.studios]), performers: new Set([...stashDbWalks.performers, ...thePornDBWalks.performers]) };
   const once = readOnce(kv);
   const local = new LocalFileStore(once);
