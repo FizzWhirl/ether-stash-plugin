@@ -238,6 +238,19 @@ describe("The Rolling window", () => {
       assert.deepEqual(held(w), [], "22 days old");
     }),
   );
+
+  it(
+    "uses StashDB's recentDays for StashDB Scenes and theporndbRecentDays for ThePornDB Scenes after saving settings",
+    withClock(T0, async () => {
+      const w = await install({ stashdbScope: "recent", keepUntouchedDays: 5, recentDays: 25, theporndbRecentDays: 5 }, [other(1, "2026-12-05")]);
+      w.h.secrets.set(API_KEY_SECRET, "stash-key");
+      await handle({ method: "POST", path: "/ether/configure", body: JSON.stringify({ stashdbScope: "recent", keepUntouchedDays: 5, recentDays: 25, theporndbRecentDays: 5 }) }, w.h);
+      const stashId = "6a1f0c52-0000-4000-8000-00000000aa01";
+      await w.h.kinds.upsert(KIND, [{ id: stashId, level: "scene", title: "Stash 14d", released: Date.parse("2026-12-05T00:00:00Z") / 1000, hints: { date: "2026-12-05", stash: { studio: null, performers: [] } } }]);
+      await twoPasses(w);
+      assert.deepEqual(held(w), [stashId], "StashDB Scene kept by recentDays: 25; ThePornDB Scene removed past theporndbRecentDays: 5");
+    }),
+  );
 });
 
 

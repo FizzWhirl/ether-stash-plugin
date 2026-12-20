@@ -1085,3 +1085,23 @@ Performer, Studio or Tag take StashDB ids only. No kind item field or manifest p
   a ThePornDB token is saved.
 - **Seams to reuse:** `thePornDBPerformerExtras`, `catalogueQuery(..., hideUnheld)`, `askStashDb`.
 - **Decisions:** no kind item field, manifest permission or setting added. Matching unchanged.
+
+## #95 Scopes 17: Per-source settings tabs and split Days of recent Scenes (2026-12-21, spec docs/stashdb-scopes)
+
+- **Built:** replaced `catalogue` with `stashdb` ("StashDB": Scope, Released from (year) visibleWhen
+  `["fromYear", null, ""]`, `recentDays` visibleWhen `"recent"`, StashDB API key). Moved
+  `keepUntouchedDays` to the end of `import` ("What to import", help says either source). Added
+  `theporndbRecentDays` ("ThePornDB's days of recent Scenes", 0..365, default 30, 0 = none) at the
+  top of `theporndb` ("ThePornDB", keeping `"Only with a ThePornDB API token."` once in the tab
+  description). **Playing Scenes** and **Local files** unchanged.
+- **Migration:** kept `recentDays` as StashDB's key (no orphan key in Ether's Advanced tab). Added KV
+  marker `scope/recent-split` (written on `POST /ether/configure`, listed in `src/storage.ts`).
+  Before settings are saved after the split, `thePornDBRecentDaysIn(settings, splitSaved)` falls
+  back to a saved `recentDays` when `theporndbRecentDays` is unset or at Ether's overlaid schema
+  default (30). `theporndb/widening.ts`, `catalogue/sync-now.ts` and `scope/removal.ts` read each
+  source's own Recent days and `keptByDateDays`.
+- **Strings and docs:** updated `SCOPE_UNCHOSEN_TEXT`, `NO_NEW_DAYS`, `status/setup.ts`,
+  `manifest.json` step 2 body/fields, `CONTEXT.md`, `README.md`, `docs/user-guide.md`,
+  `docs/stashdb-scopes/spec.md`, `CHANGELOG.md`.
+- **Decisions:** one setting key added (`theporndbRecentDays`); `recentDays` kept for StashDB;
+  no kind item field or manifest permission added. Matching unchanged.

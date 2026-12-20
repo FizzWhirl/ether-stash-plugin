@@ -982,13 +982,13 @@
         "import",
         "Choose what to import",
         asked2 || kept2 || imported2,
-        "Optional. Choose which Scenes are kept in the Catalogue, What to import and ThePornDB tabs of settings. Then press Build the Catalogue."
+        "Optional. Choose which Scenes are kept in the What to import and ThePornDB tabs of settings. Then press Build the Catalogue."
       ) : step(
         2,
         "import",
         "Choose what to import",
         record.buildStarted !== void 0,
-        "Choose StashDB's Scope in the Catalogue tab of settings, then press Build the Catalogue. A smaller Scope later removes untouched Scenes."
+        "Choose StashDB's Scope in the StashDB tab of settings, then press Build the Catalogue. A smaller Scope later removes untouched Scenes."
       ),
       thePornDBOnly ? step(
         3,
@@ -18226,6 +18226,21 @@ Answer with the JSON object only.` }
     const days = Number(set);
     return Number.isFinite(days) && days >= 1 ? Math.min(Math.floor(days), MOST_RECENT_DAYS) : 0;
   }
+  function thePornDBRecentDaysIn(settings, splitSaved = true) {
+    const set = settings[THEPORNDB_RECENT_DAYS_SETTING];
+    if (set === void 0 || set === null || set === "") return recentDaysIn(settings);
+    const days = Number(set);
+    const old = settings[RECENT_DAYS_SETTING];
+    const oldSet = old !== void 0 && old !== null && old !== "";
+    if (!splitSaved && days === DEFAULT_RECENT_DAYS && oldSet) return recentDaysIn(settings);
+    return Number.isFinite(days) && days >= 1 ? Math.min(Math.floor(days), MOST_RECENT_DAYS) : 0;
+  }
+  async function noteRecentDaysSplit(host) {
+    try {
+      await host.kv.put(RECENT_SPLIT_KEY, "1");
+    } catch {
+    }
+  }
   function scopeIn(settings) {
     const kind = settings[SCOPE_SETTING];
     if (kind === SCOPE_KINDS.whole) return { kind: "whole" };
@@ -18265,18 +18280,22 @@ Answer with the JSON object only.` }
     if (chosenIn(settings)) return scopeIn(settings) === null;
     return !await buildStarted(host).catch(() => true);
   }
-  async function readRecentDays(host) {
-    return recentDaysIn(await readSettings(host) ?? {});
+  async function readThePornDBRecentDays(host) {
+    const settings = await readSettings(host) ?? {};
+    const splitSaved = await Promise.resolve(host.kv.get(RECENT_SPLIT_KEY)).catch(() => null) !== null;
+    return thePornDBRecentDaysIn(settings, splitSaved);
   }
   function rollingWindowIn(settings) {
     const set = settings[KEEP_UNTOUCHED_SETTING];
     const days = set === void 0 || set === null || set === "" ? NaN : Number(set);
     return Number.isFinite(days) && days >= 1 ? Math.min(Math.floor(days), MOST_KEEP_DAYS) : DEFAULT_KEEP_DAYS;
   }
-  async function readKeptByDateDays(host) {
-    return keptByDateDays(await readSettings(host) ?? {});
+  async function readThePornDBKeptByDateDays(host) {
+    const settings = await readSettings(host) ?? {};
+    const splitSaved = await Promise.resolve(host.kv.get(RECENT_SPLIT_KEY)).catch(() => null) !== null;
+    return thePornDBKeptByDateDays(settings, splitSaved);
   }
-  var SCOPE_SETTING, SCOPE_KINDS, RECENT_DAYS_SETTING, DEFAULT_RECENT_DAYS, MOST_RECENT_DAYS, SCOPE_UNCHOSEN_TEXT, year2, scopeHoldsAll, stashDbAllKept, chosenIn, KEEP_UNTOUCHED_SETTING, MOST_KEEP_DAYS, DEFAULT_KEEP_DAYS, keptByDateDays, recentFrom;
+  var SCOPE_SETTING, SCOPE_KINDS, RECENT_DAYS_SETTING, THEPORNDB_RECENT_DAYS_SETTING, RECENT_SPLIT_KEY, DEFAULT_RECENT_DAYS, MOST_RECENT_DAYS, SCOPE_UNCHOSEN_TEXT, year2, scopeHoldsAll, stashDbAllKept, chosenIn, KEEP_UNTOUCHED_SETTING, MOST_KEEP_DAYS, DEFAULT_KEEP_DAYS, stashDbKeptByDateDays, thePornDBKeptByDateDays, recentFrom;
   var init_scope = __esm({
     "src/catalogue/scope.ts"() {
       "use strict";
@@ -18285,9 +18304,11 @@ Answer with the JSON object only.` }
       SCOPE_SETTING = "stashdbScope";
       SCOPE_KINDS = { whole: "whole", fromYear: "fromYear", recent: "recent" };
       RECENT_DAYS_SETTING = "recentDays";
+      THEPORNDB_RECENT_DAYS_SETTING = "theporndbRecentDays";
+      RECENT_SPLIT_KEY = "scope/recent-split";
       DEFAULT_RECENT_DAYS = 30;
       MOST_RECENT_DAYS = 365;
-      SCOPE_UNCHOSEN_TEXT = "Choose StashDB's Scope, first in the Catalogue tab (the whole of StashDB, from a year on with its year, or Recent days only), then press Build the Catalogue";
+      SCOPE_UNCHOSEN_TEXT = "Choose StashDB's Scope, first in the StashDB tab (the whole of StashDB, from a year on with its year, or Recent days only), then press Build the Catalogue";
       year2 = (v) => {
         const n2 = typeof v === "number" ? v : typeof v === "string" && v.trim() !== "" ? Number(v) : NaN;
         return Number.isFinite(n2) && n2 > 0 ? Math.floor(n2) : 0;
@@ -18298,7 +18319,11 @@ Answer with the JSON object only.` }
       KEEP_UNTOUCHED_SETTING = "keepUntouchedDays";
       MOST_KEEP_DAYS = 365;
       DEFAULT_KEEP_DAYS = 30;
-      keptByDateDays = (settings) => Math.max(rollingWindowIn(settings), recentDaysIn(settings));
+      stashDbKeptByDateDays = (settings) => {
+        const scope = scopeIn(settings);
+        return Math.max(rollingWindowIn(settings), scope?.kind === "recent" ? scope.days : 0);
+      };
+      thePornDBKeptByDateDays = (settings, splitSaved = true) => Math.max(rollingWindowIn(settings), thePornDBRecentDaysIn(settings, splitSaved));
       recentFrom = (days, nowMs) => new Date(nowMs - days * 864e5).toISOString().slice(0, 10);
     }
   });
@@ -23306,27 +23331,32 @@ Answer with the JSON object only.` }
   async function judge(host, items, settings, swept, now) {
     const today = dayOf(now);
     const windowDays2 = rollingWindowIn(settings);
-    const byDate = keptByDateDays(settings);
+    const splitSaved = await Promise.resolve(host.kv.get(RECENT_SPLIT_KEY)).catch(() => null) !== null;
+    const stashByDate = stashDbKeptByDateDays(settings);
+    const tpdbRecentDays = thePornDBRecentDaysIn(settings, splitSaved);
+    const tpdbByDate = thePornDBKeptByDateDays(settings, splitSaved);
     const scope = scopeIn(settings);
     const scenes3 = items.filter((i) => (i.level ?? SCENE_LEVEL) === SCENE_LEVEL && sourceOfId(i.id) !== "local");
     const merged2 = await mergedInto(host.kv, scenes3.filter((i) => sourceOfId(i.id) === "theporndb").map((i) => i.id));
     const seenOn = lookupRecords(host.kv);
     const touched = await touchedCheck(host);
-    const recentDays = recentDaysIn(settings);
     const out = { remove: [], due: [], dueNext: /* @__PURE__ */ new Set(), inScope: 0, lookedUp: 0 };
     for (const item of scenes3) {
       if (merged2.has(item.id.toLowerCase())) continue;
       const held2 = heldSceneOf2(item);
       const dated = dateDayOf(item);
       let byItsDate;
+      let byDate;
       if (sourceOfId(item.id) === "stashdb") {
         if (scopeHoldsAll(scope)) continue;
         const inScope2 = inScopeByDate(scope, dated, today);
         if (inScope2) out.inScope++;
         if (inScope2 && scope.kind === "fromYear") continue;
         byItsDate = inScope2;
+        byDate = stashByDate;
       } else {
-        byItsDate = dated !== null && dated >= today - recentDays;
+        byItsDate = dated !== null && dated >= today - tpdbRecentDays;
+        byDate = tpdbByDate;
       }
       const seen = await seenOn(item.id);
       const lastDay = Math.max(dated === null ? -Infinity : dated + byDate, seen === null ? -Infinity : seen + windowDays2);
@@ -23841,11 +23871,11 @@ Answer with the JSON object only.` }
     return Object.fromEntries(Object.entries(again ?? {}).filter(([d]) => ageOf3(d, now) <= LAST_AGE + LATE_DAYS));
   }
   async function daysToWalk(host, now) {
-    const days = windowDays(await readRecentDays(host), now);
+    const days = windowDays(await readThePornDBRecentDays(host), now);
     const state = await readWindow(host);
     const due = days.filter((d) => !state.walked.includes(d));
     const again = againKept(state.again, now);
-    const keptDays = await readKeptByDateDays(host);
+    const keptDays = await readThePornDBKeptByDateDays(host);
     const walksAt = (age2) => age2 === AGAIN_AT[0] || age2 < keptDays;
     const dueAgain = days.length === 0 ? [] : Object.keys(again).filter((d) => again[d].next !== void 0 && walksAt(again[d].next) && ageOf3(d, now) >= again[d].next && !due.includes(d)).sort().reverse();
     return { due, dueAgain, days, state };
@@ -24444,10 +24474,10 @@ ${phrase}`);
   init_key2();
   init_scope();
   var FIRST_BUILD_STARTS = "The StashDB build starts within a few minutes";
-  var NO_NEW_DAYS = "Days of recent Scenes is 0 in the Catalogue tab: set it to import ThePornDB's newest Scenes";
+  var NO_NEW_DAYS = "ThePornDB's days of recent Scenes is 0 in the ThePornDB tab: set it to import ThePornDB's newest Scenes";
   var thePornDBOnlyInstall = async (host) => await readThePornDBKey(host) !== null && await thePornDBAlone(host);
   async function newScenesAction(host, now = Date.now()) {
-    if (await readRecentDays(host) === 0) return { toast: { text: NO_NEW_DAYS, kind: "info" } };
+    if (await readThePornDBRecentDays(host) === 0) return { toast: { text: NO_NEW_DAYS, kind: "info" } };
     await noteSetup(host, "newScenesAsked", now);
     return runTaskAnswer(host, thePornDBWideningTask, now);
   }
@@ -27668,6 +27698,7 @@ ${phrase}`);
 
   // src/plugin.ts
   init_roots();
+  init_scope();
 
   // src/local/scan-now.ts
   async function scanNowAction(host, now = Date.now()) {
@@ -27817,7 +27848,10 @@ ${phrase}`);
     if (adapter) return stashRoute(host(), { method, path, query, headers, body });
     if (path === "/ether/health") return json(200, await health(host()));
     if (path === "/ether/configure" && (method === "POST" || method === "GET")) {
-      if (method === "POST") await noteScopeBeforeSave(host(), bodyOf(body));
+      if (method === "POST") {
+        await noteScopeBeforeSave(host(), bodyOf(body));
+        await noteRecentDaysSplit(host());
+      }
       return json(200, { errors: {} });
     }
     if (path === "/ether/test") return json(200, await testVerdict(host()));

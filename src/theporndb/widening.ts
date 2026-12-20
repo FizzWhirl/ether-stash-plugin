@@ -40,7 +40,7 @@
 
 import { catalogueHoldsStashDbScenes } from "../catalogue/state-key.ts";
 import { readApiKey } from "../stashdb/key.ts";
-import { readKeptByDateDays, readRecentDays } from "../catalogue/scope.ts";
+import { readThePornDBKeptByDateDays, readThePornDBRecentDays } from "../catalogue/scope.ts";
 import { noteSetup } from "../status/setup.ts";
 import type { Host } from "../host.ts";
 import { n } from "../numbers.ts";
@@ -120,13 +120,13 @@ function againKept(again: Window["again"], now: number): Record<string, Again> {
 
 /** The window's days not yet walked, and the days due a re-walk, each newest first; none while it is off. */
 async function daysToWalk(host: Host, now: number): Promise<{ due: string[]; dueAgain: string[]; days: string[]; state: Window }> {
-  const days = windowDays(await readRecentDays(host), now);
+  const days = windowDays(await readThePornDBRecentDays(host), now);
   const state = await readWindow(host);
   const due = days.filter((d) => !state.walked.includes(d));
   const again = againKept(state.again, now);
   // A later re-walk only while a Scene that old is still kept by its date (#67): else the Rolling
   // window's pass would remove what it brought as it came.
-  const keptDays = await readKeptByDateDays(host);
+  const keptDays = await readThePornDBKeptByDateDays(host);
   const walksAt = (age: number) => age === AGAIN_AT[0] || age < keptDays;
   const dueAgain = days.length === 0 ? [] : Object.keys(again).filter((d) => again[d]!.next !== undefined && walksAt(again[d]!.next!) && ageOf(d, now) >= again[d]!.next! && !due.includes(d)).sort().reverse();
   return { due, dueAgain, days, state };

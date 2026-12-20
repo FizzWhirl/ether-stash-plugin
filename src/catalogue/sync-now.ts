@@ -15,20 +15,20 @@ import { readApiKey } from "../stashdb/key.ts";
 import { catalogueTask } from "./work-task.ts";
 import { thePornDBAlone, thePornDBWideningTask } from "../theporndb/widening.ts";
 import { readThePornDBKey } from "../theporndb/key.ts";
-import { readRecentDays, SCOPE_UNCHOSEN_TEXT, stashDbScopeUnchosen } from "./scope.ts";
+import { readThePornDBRecentDays, SCOPE_UNCHOSEN_TEXT, stashDbScopeUnchosen } from "./scope.ts";
 
 /** What the first build's press answers, the wizard's waiting test too, so the wizard says it once. */
 export const FIRST_BUILD_STARTS = "The StashDB build starts within a few minutes";
 
-/** What the press says on a ThePornDB-only install whose Owner set Days of recent Scenes to 0. */
-export const NO_NEW_DAYS = "Days of recent Scenes is 0 in the Catalogue tab: set it to import ThePornDB's newest Scenes";
+/** What the press says on a ThePornDB-only install whose Owner set ThePornDB's days of recent Scenes to 0. */
+export const NO_NEW_DAYS = "ThePornDB's days of recent Scenes is 0 in the ThePornDB tab: set it to import ThePornDB's newest Scenes";
 
 /** A ThePornDB token saved, and ThePornDB the install's one source (`thePornDBAlone`). */
 export const thePornDBOnlyInstall = async (host: Host): Promise<boolean> => (await readThePornDBKey(host)) !== null && (await thePornDBAlone(host));
 
 /** Build the Catalogue on a ThePornDB-only install: Run now on ThePornDB's Recent days. */
 export async function newScenesAction(host: Host, now = Date.now()): Promise<RunNowAnswer> {
-  if ((await readRecentDays(host)) === 0) return { toast: { text: NO_NEW_DAYS, kind: "info" } };
+  if ((await readThePornDBRecentDays(host)) === 0) return { toast: { text: NO_NEW_DAYS, kind: "info" } };
   await noteSetup(host, "newScenesAsked", now);
   return runTaskAnswer(host, thePornDBWideningTask, now);
 }
