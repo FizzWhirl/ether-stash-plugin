@@ -26,7 +26,7 @@ import { readSettings, stashDbAllKept } from "../catalogue/scope.ts";
 import { isStashDbId } from "../catalogue/scene-id.ts";
 import type { Host } from "../host.ts";
 import { noteLookedUp } from "../scope/seen.ts";
-import { askNamed, askStepEnd, BACKGROUND_SCENES, boundedBy, openAsks, writeAsk, type Ask, type AskRecord, type LookupAdapter } from "../lookups/lookups.ts";
+import { askNamed, askStepEnd, BACKGROUND_SCENES, boundedBy, leaveForBackground, openAsks, writeAsk, type Ask, type AskRecord, type LookupAdapter } from "../lookups/lookups.ts";
 import { FIRST } from "../work/chooser.ts";
 import { stopped, type Task, type TaskStep } from "../work/task.ts";
 import { StashDBError, type SceneFilter, type ScenePage, type StashDB, type StashScene } from "./client.ts";
@@ -100,6 +100,12 @@ export const stashDbLookups: LookupAdapter = {
 function pagesWanted(record: AskRecord): number {
   const pages = record.ask.kind === "search" ? 1 : BACKGROUND_PAGES;
   return record.total === undefined ? pages : Math.min(pages, Math.ceil(record.total / STASHDB_LOOKUP_PAGE));
+}
+
+/** Leaves a StashDB lookup ask for Background work when a key is saved and the Scope is not the whole. */
+export async function askStashDb(host: Host, ask: Ask, now = Date.now()): Promise<boolean> {
+  if (!(await lookingUp(host))) return false;
+  return leaveForBackground(host, stashDbLookups, ask, now);
 }
 
 /** One step of StashDB's lookups as Background work: one ask's next page, its Scenes kept. */

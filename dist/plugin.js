@@ -13024,6 +13024,122 @@ Answer with the JSON object only.` }
     }
   });
 
+  // src/stashdb/lookups.ts
+  async function lookingUp(host) {
+    const key = await readApiKey(host);
+    if (!key) return null;
+    const settings = await readSettings(host);
+    return settings && !stashDbAllKept(settings) ? key : null;
+  }
+  async function keepLookedUp(host, scenes3, filters, now) {
+    const kept2 = await keepStashDbScenes(host, scenes3, filters, now);
+    await noteLookedUp(host, kept2, now);
+    return kept2;
+  }
+  function pageOf(db, ask2, page) {
+    if (ask2.kind === "search") {
+      if (!db.searchScenePage) throw new StashDBError("bad_response", "This StashDB client cannot page a search");
+      return db.searchScenePage(ask2.term, page, STASHDB_LOOKUP_PAGE);
+    }
+    const filter = ask2.kind === "studio" ? { by: "parentStudio", id: ask2.id } : { by: ask2.kind === "tag" ? "tags" : "performers", ids: [ask2.id] };
+    return db.scenesByDate(page, STASHDB_LOOKUP_PAGE, void 0, filter);
+  }
+  function pagesWanted(record) {
+    const pages = record.ask.kind === "search" ? 1 : BACKGROUND_PAGES;
+    return record.total === void 0 ? pages : Math.min(pages, Math.ceil(record.total / STASHDB_LOOKUP_PAGE));
+  }
+  async function askStashDb(host, ask2, now = Date.now()) {
+    if (!await lookingUp(host)) return false;
+    return leaveForBackground(host, stashDbLookups, ask2, now);
+  }
+  async function stashDbLookupStep(host, now) {
+    const key = await lookingUp(host);
+    const asks = key ? await openAsks(host, stashDbLookups, now) : [];
+    const head = asks[0];
+    if (!key || !head) return { done: true, progress: "Nothing asked of StashDB." };
+    const record = { ...head.record };
+    const fetched = record.fetched ?? 0;
+    if (fetched < pagesWanted(record)) {
+      try {
+        const got = await pageOf(stashdbFor(host, key), record.ask, fetched + 1);
+        const kept2 = await keepLookedUp(host, got.scenes, await lookupFilters(host), now);
+        Object.assign(record, { fetched: fetched + 1, covered: (record.covered ?? 0) + kept2.length, kept: (record.kept ?? 0) + kept2.length, total: got.count });
+        delete record.heldOnly;
+      } catch (caught) {
+        if (!(caught instanceof StashDBError)) throw caught;
+        const doing = `Fetching ${askNamed(record.ask)} from StashDB`;
+        if (caught.failure === "unreachable") return { done: false, progress: `${doing}: StashDB did not answer (${caught.message.slice(0, 200)}); trying again later.`, continueInMs: UNREACHABLE_RETRY_MS };
+        if (caught.failure === "key_rejected") return { done: true, failed: true, progress: `${doing} stopped: StashDB rejected the API key.` };
+        Object.assign(record, { failed: caught.message.slice(0, 200) });
+        host.log?.(`stashdb-lookups: ${doing} failed: ${record.failed}`);
+      }
+    }
+    if (record.failed || (record.fetched ?? 0) >= pagesWanted(record)) record.doneAt = now;
+    await writeAsk(host, head.key, record);
+    return askStepEnd("StashDB", record, asks.length - (record.doneAt === void 0 ? 0 : 1));
+  }
+  async function stashDbLookupWanted(host, now) {
+    if (!await lookingUp(host)) return null;
+    return (await openAsks(host, stashDbLookups, now)).length > 0 ? FIRST : null;
+  }
+  var STASHDB_LOOKUP_PAGE, BACKGROUND_PAGES, UNREACHABLE_RETRY_MS, lookupFilters, stashDbLookups, stashDbLookupTask;
+  var init_lookups2 = __esm({
+    "src/stashdb/lookups.ts"() {
+      "use strict";
+      init_filters();
+      init_keep_stashdb();
+      init_scope();
+      init_scene_id();
+      init_seen();
+      init_lookups();
+      init_chooser();
+      init_task();
+      init_client();
+      init_key();
+      STASHDB_LOOKUP_PAGE = 100;
+      BACKGROUND_PAGES = Math.ceil(BACKGROUND_SCENES / STASHDB_LOOKUP_PAGE);
+      UNREACHABLE_RETRY_MS = 5 * 6e4;
+      lookupFilters = async (host) => withoutScopeDate(await readFilters(host));
+      stashDbLookups = {
+        source: "stashdb",
+        perPage: STASHDB_LOOKUP_PAGE,
+        // StashDB states no result cap; this bounds a list at 100,000 Scenes.
+        lastPage: 1e3,
+        // A UUID: a Tag StashDB could not name has its name for an id (`stash/tag-ids.ts`), never asked.
+        owns: (id) => isStashDbId(id),
+        keyId: (id) => id.toLowerCase(),
+        async connect(host) {
+          const key = await lookingUp(host);
+          if (!key) return null;
+          return {
+            reader: (ask2, { fetchUntil, now }) => {
+              const db = stashdbFor(boundedBy(host, fetchUntil), key);
+              let filters;
+              return {
+                async page(page) {
+                  const got = await pageOf(db, ask2, page);
+                  const kept2 = await keepLookedUp(host, got.scenes, await (filters ??= lookupFilters(host)), now);
+                  return { count: got.count, scenes: got.scenes.length, written: kept2.length, shown: kept2.length, whole: true };
+                },
+                finish: async () => void 0
+              };
+            }
+          };
+        }
+      };
+      stashDbLookupTask = {
+        id: "stashdb-lookups",
+        name: "What Viewers look up on StashDB",
+        sources: ["stashdb"],
+        periodMs: 15 * 6e4,
+        wanted: stashDbLookupWanted,
+        step: (host, now) => stashDbLookupStep(host, now).catch(stopped("Fetching from StashDB")),
+        // Nothing to run without an ask: a Viewer's search or page leaves one.
+        runNow: async (host, now) => await stashDbLookupWanted(host, now) !== null
+      };
+    }
+  });
+
   // src/theporndb/on-demand.ts
   async function twinWorthFetching(host, list, answerBy, now) {
     try {
@@ -13115,7 +13231,7 @@ Answer with the JSON object only.` }
     await noteLookedUp(host, kept2.written.map((i) => i.id), now);
     return kept2;
   }
-  function pageOf(source, ask2, page) {
+  function pageOf2(source, ask2, page) {
     if (ask2.kind === "search") return source.search(ask2.term, PER_PAGE).then((scenes3) => ({ count: 0, scenes: scenes3 }));
     if (ask2.kind === "tag") return Promise.resolve({ count: 0, scenes: [] });
     return ask2.kind === "studio" ? source.studioScenes(ask2.id, page, PER_PAGE) : source.performerScenes(ask2.id, page, PER_PAGE);
@@ -13128,14 +13244,14 @@ Answer with the JSON object only.` }
     let scenes3;
     let pages = [];
     if (record.pages === void 0) {
-      const first = await pageOf(source, ask2, 1);
+      const first = await pageOf2(source, ask2, 1);
       scenes3 = first.scenes;
       if (ask2.kind !== "search") {
         for (let p = Math.ceil(first.count / PER_PAGE); p > 1 && (pages.length + 1) * PER_PAGE < BACKGROUND_SCENES; p--) pages.push(p);
       }
     } else {
       const [page, ...rest] = record.pages;
-      scenes3 = page === void 0 ? [] : (await pageOf(source, ask2, page)).scenes;
+      scenes3 = page === void 0 ? [] : (await pageOf2(source, ask2, page)).scenes;
       pages = rest;
     }
     return pages.length > 0 ? { scenes: scenes3, pages, lists: todo } : { scenes: scenes3, pages: void 0, lists: later };
@@ -13144,7 +13260,7 @@ Answer with the JSON object only.` }
     const record = { ...head.record };
     const fetched = record.fetched ?? 0;
     const doing = `Fetching ${askNamed(record.ask)} from ThePornDB`;
-    if (fetched < pagesWanted(record)) {
+    if (fetched < pagesWanted2(record)) {
       const reader = thePornDBReader(host, tpdb, record.ask, Date.now() + STEP_KEEP_MS, now);
       let got;
       try {
@@ -13160,7 +13276,7 @@ Answer with the JSON object only.` }
       Object.assign(record, { fetched: fetched + 1, covered: (record.covered ?? fetched * PER_PAGE) + got.shown, kept: (record.kept ?? 0) + got.written, total: got.count });
       delete record.heldOnly;
     }
-    if ((record.fetched ?? 0) >= pagesWanted(record)) record.doneAt = now;
+    if ((record.fetched ?? 0) >= pagesWanted2(record)) record.doneAt = now;
     await writeAsk(host, head.key, record);
     return askStepEnd("ThePornDB", record, open - (record.doneAt === void 0 ? 0 : 1), REQUEST_GAP_MS);
   }
@@ -13209,7 +13325,7 @@ Answer with the JSON object only.` }
     if (!await readThePornDBKey(host)) return null;
     return (await openAsks(host, thePornDBLookups, now)).length > 0 ? FIRST : null;
   }
-  var VIEWER_FETCH_MS, thePornDBLookups, askThePornDB, BACKGROUND_PAGES, STEP_KEEP_MS, pagesWanted, thePornDBTask;
+  var VIEWER_FETCH_MS, thePornDBLookups, askThePornDB, BACKGROUND_PAGES2, STEP_KEEP_MS, pagesWanted2, thePornDBTask;
   var init_on_demand = __esm({
     "src/theporndb/on-demand.ts"() {
       "use strict";
@@ -13257,9 +13373,9 @@ Answer with the JSON object only.` }
         }
       };
       askThePornDB = (host, ask2, now = Date.now()) => leaveForBackground(host, thePornDBLookups, ask2, now);
-      BACKGROUND_PAGES = Math.ceil(BACKGROUND_SCENES / PER_PAGE);
+      BACKGROUND_PAGES2 = Math.ceil(BACKGROUND_SCENES / PER_PAGE);
       STEP_KEEP_MS = 3e4;
-      pagesWanted = (record) => Math.min(BACKGROUND_PAGES, record.total === void 0 ? BACKGROUND_PAGES : Math.ceil(record.total / PER_PAGE));
+      pagesWanted2 = (record) => Math.min(BACKGROUND_PAGES2, record.total === void 0 ? BACKGROUND_PAGES2 : Math.ceil(record.total / PER_PAGE));
       thePornDBTask = {
         id: "theporndb-lookups",
         name: "What Viewers look up on ThePornDB",
@@ -13501,12 +13617,12 @@ Answer with the JSON object only.` }
     }
     return words7;
   }
-  function pageOf2(filter) {
+  function pageOf3(filter) {
     const asked2 = filter.per_page ?? TPDB_PAGE;
     return { page: Math.max(1, filter.page ?? 1), perPage: asked2 < 0 ? MOST_ROWS : Math.max(1, Math.min(MOST_ROWS, asked2 || TPDB_PAGE)) };
   }
   async function listPage(kind, ask2, filter, words7) {
-    const { page, perPage } = pageOf2(filter);
+    const { page, perPage } = pageOf3(filter);
     const from = (page - 1) * perPage;
     const first = Math.floor(from / TPDB_PAGE) + 1;
     const last = Math.min(LAST_TPDB_PAGE, Math.ceil((from + perPage) / TPDB_PAGE));
@@ -13531,7 +13647,7 @@ Answer with the JSON object only.` }
   }
   async function favouritesPage(host, kind, ask2, filter, words7, starred) {
     const ids = starred.filter(isThePornDbId).reverse();
-    const { page, perPage } = pageOf2(filter);
+    const { page, perPage } = pageOf3(filter);
     const slice = (list) => list.slice((page - 1) * perPage, page * perPage);
     let chosen;
     let count3 = ids.length;
@@ -13605,7 +13721,7 @@ Answer with the JSON object only.` }
   async function thePornDBPerformerExtras(host, q) {
     const words7 = performerExtraWords(q.filter, q.criteria);
     if (!words7) return { extraCount: 0, extras: [] };
-    const { page, perPage } = pageOf2(q.filter);
+    const { page, perPage } = pageOf3(q.filter);
     const from = (page - 1) * perPage;
     const stashRemaining = Math.max(0, perPage - q.stashPerformers.length);
     const extraOffset = Math.max(0, from - q.stashCount);
@@ -14340,7 +14456,7 @@ Answer with the JSON object only.` }
     if (grew) grown.add(host);
     else grown.delete(host);
   }
-  async function pageOf3(host, browse, list, stamp, p, page, limit, mode, holds2) {
+  async function pageOf4(host, browse, list, stamp, p, page, limit, mode, holds2) {
     const r = await recall(host, list, stamp, page) ?? { stamp, known: [], total: 0, pages: /* @__PURE__ */ new Map() };
     if (!stamp) r.pages = /* @__PURE__ */ new Map();
     if (r.mode !== "plain" || mode !== "walk") r.mode = mode;
@@ -14478,7 +14594,7 @@ Answer with the JSON object only.` }
     };
     const run = async (p, mode) => {
       try {
-        return { ...await pageOf3(host, browse, list, stamp, p, page, limit, mode, holds2), lib };
+        return { ...await pageOf4(host, browse, list, stamp, p, page, limit, mode, holds2), lib };
       } catch (caught) {
         if (caught instanceof LibraryChanged) {
           await forget(host, list, stamp);
@@ -16594,6 +16710,30 @@ Answer with the JSON object only.` }
     });
     return (row2) => tests.every((t) => t(row2));
   }
+  function canAskStashDbLive(filter, criteria) {
+    if (isSet(criteria.scene_count)) return false;
+    let hasName = Boolean(filter.q?.trim());
+    if (!hasName) {
+      for (const key of ["name", "aliases"]) {
+        const raw = criteria[key];
+        if (!isSet(raw) || asksNothing(raw)) continue;
+        const c = raw;
+        const m = c.modifier ?? "EQUALS";
+        if (m !== "EXCLUDES" && m !== "NOT_EQUALS" && c.value?.trim()) {
+          hasName = true;
+          break;
+        }
+      }
+    }
+    if (!hasName) return false;
+    try {
+      sortOf2("performer", filter);
+      const asked2 = directoryCriteria("performer", criteria);
+      return !IGNORED_BY_STASHDB.some(([k]) => k in asked2);
+    } catch {
+      return false;
+    }
+  }
   async function findPerformers(host, db, filter, criteria = {}, mine = NONE, shown = [], answerBy) {
     const limited = shown.length > 0 && !isSet(criteria.gender);
     const query = (input) => {
@@ -16609,11 +16749,25 @@ Answer with the JSON object only.` }
     const own = favouritesOnly2(criteria) || isSet(criteria.rating100);
     const fromCatalogue2 = !own && await performersReady(host).catch(() => false) ? catalogueQuery(filter, withoutMarkers(criteria), limited ? shown : [], allKept) : null;
     const perPage = Math.max(1, Math.min(MAX_DIRECTORY_PAGE, (filter.per_page ?? 25) < 0 ? MAX_DIRECTORY_PAGE : filter.per_page || 25));
-    const { count: count3, list } = fromCatalogue2 ? await cataloguePage(host, fromCatalogue2, Math.max(1, filter.page ?? 1), perPage).then((r) => ({ count: r.count, list: r.performers })) : await rows(host, "performer", filter, criteria, mine, (id) => db.performer(id), query);
+    const askLiveFirst = !allKept && !own && canAskStashDbLive(filter, criteria);
+    let usedCatalogue = Boolean(fromCatalogue2) && !askLiveFirst;
+    let result;
+    if (usedCatalogue) {
+      result = await cataloguePage(host, fromCatalogue2, Math.max(1, filter.page ?? 1), perPage).then((r) => ({ count: r.count, list: r.performers }));
+    } else {
+      try {
+        result = await rows(host, "performer", filter, criteria, mine, (id) => db.performer(id), query);
+      } catch (caught) {
+        if (!(caught instanceof StashDBError) || !fromCatalogue2) throw caught;
+        usedCatalogue = true;
+        result = await cataloguePage(host, fromCatalogue2, Math.max(1, filter.page ?? 1), perPage).then((r) => ({ count: r.count, list: r.performers }));
+      }
+    }
+    const { count: count3, list } = result;
     for (const p of list) remember(host, "performer", p.id, p.name);
-    const hidden = fromCatalogue2 || own || !allKept ? null : await readHidden(host).catch(() => null);
-    const shownList = hidden ? list.filter((p) => !hidden.has(p.id)) : !fromCatalogue2 && !own && !allKept && !isSet(criteria.scene_count) ? list.filter((p) => p.scene_count > 0) : list;
-    const page = await counted(host, "performer", shownList, fromCatalogue2 ? () => true : tests.keep);
+    const hidden = usedCatalogue || own || !allKept ? null : await readHidden(host).catch(() => null);
+    const shownList = hidden ? list.filter((p) => !hidden.has(p.id)) : !usedCatalogue && !own && !allKept && !isSet(criteria.scene_count) ? list.filter((p) => p.scene_count > 0) : list;
+    const page = await counted(host, "performer", shownList, usedCatalogue ? () => true : tests.keep);
     const performers = page.map(([p, n2]) => toStashPerformer(p, n2, mine.starred.includes(p.id), mine.ratings?.[p.id] ?? null));
     if (!own && tests.keep(0) && await readThePornDBKey(host) !== null) {
       const { extraCount, extras } = await thePornDBPerformerExtras(host, {
@@ -16663,11 +16817,13 @@ Answer with the JSON object only.` }
       () => byScenes(host, "tag", filter, (names3) => db.tagsNamed(names3))
     );
     for (const t of list) remember(host, "tag", t.id, t.name);
-    const page = await counted(host, "tag", list, tests.keep, true);
+    const allKept = stashDbAllKept(await readSettings(host) ?? {});
+    const page = await counted(host, "tag", list, tests.keep, allKept);
     return { __typename: "FindTagsResultType", count: count3, tags: page.map(([t, n2]) => toStashTag(t, n2, mine.starred.includes(t.id))) };
   }
   async function findPerformer(host, db, id, mine = NONE) {
     if (sourceOfId(id) !== "stashdb") return null;
+    await askStashDb(host, { kind: "performer", id });
     const p = await db.performer(id);
     if (!p) return null;
     remember(host, "performer", p.id, p.name);
@@ -16675,6 +16831,7 @@ Answer with the JSON object only.` }
   }
   async function findStudio(host, db, id, mine = NONE) {
     if (sourceOfId(id) !== "stashdb") return null;
+    await askStashDb(host, { kind: "studio", id });
     const s = await db.studio(id);
     if (!s) return null;
     remember(host, "studio", s.id, s.name);
@@ -16728,6 +16885,7 @@ Answer with the JSON object only.` }
       init_performer_catalogue();
       init_job();
       init_key();
+      init_lookups2();
       init_key2();
       init_theporndb_directory();
       init_kind();
@@ -16737,6 +16895,7 @@ Answer with the JSON object only.` }
       init_exact();
       init_scene_id();
       init_names();
+      init_client();
       init_criteria();
       init_images();
       init_scenes2();
@@ -23264,112 +23423,7 @@ Answer with the JSON object only.` }
 
   // src/work/tasks.ts
   init_on_demand();
-
-  // src/stashdb/lookups.ts
-  init_filters();
-  init_keep_stashdb();
-  init_scope();
-  init_scene_id();
-  init_seen();
-  init_lookups();
-  init_chooser();
-  init_task();
-  init_client();
-  init_key();
-  var STASHDB_LOOKUP_PAGE = 100;
-  var BACKGROUND_PAGES2 = Math.ceil(BACKGROUND_SCENES / STASHDB_LOOKUP_PAGE);
-  var UNREACHABLE_RETRY_MS = 5 * 6e4;
-  async function lookingUp(host) {
-    const key = await readApiKey(host);
-    if (!key) return null;
-    const settings = await readSettings(host);
-    return settings && !stashDbAllKept(settings) ? key : null;
-  }
-  var lookupFilters = async (host) => withoutScopeDate(await readFilters(host));
-  async function keepLookedUp(host, scenes3, filters, now) {
-    const kept2 = await keepStashDbScenes(host, scenes3, filters, now);
-    await noteLookedUp(host, kept2, now);
-    return kept2;
-  }
-  function pageOf4(db, ask2, page) {
-    if (ask2.kind === "search") {
-      if (!db.searchScenePage) throw new StashDBError("bad_response", "This StashDB client cannot page a search");
-      return db.searchScenePage(ask2.term, page, STASHDB_LOOKUP_PAGE);
-    }
-    const filter = ask2.kind === "studio" ? { by: "parentStudio", id: ask2.id } : { by: ask2.kind === "tag" ? "tags" : "performers", ids: [ask2.id] };
-    return db.scenesByDate(page, STASHDB_LOOKUP_PAGE, void 0, filter);
-  }
-  var stashDbLookups = {
-    source: "stashdb",
-    perPage: STASHDB_LOOKUP_PAGE,
-    // StashDB states no result cap; this bounds a list at 100,000 Scenes.
-    lastPage: 1e3,
-    // A UUID: a Tag StashDB could not name has its name for an id (`stash/tag-ids.ts`), never asked.
-    owns: (id) => isStashDbId(id),
-    keyId: (id) => id.toLowerCase(),
-    async connect(host) {
-      const key = await lookingUp(host);
-      if (!key) return null;
-      return {
-        reader: (ask2, { fetchUntil, now }) => {
-          const db = stashdbFor(boundedBy(host, fetchUntil), key);
-          let filters;
-          return {
-            async page(page) {
-              const got = await pageOf4(db, ask2, page);
-              const kept2 = await keepLookedUp(host, got.scenes, await (filters ??= lookupFilters(host)), now);
-              return { count: got.count, scenes: got.scenes.length, written: kept2.length, shown: kept2.length, whole: true };
-            },
-            finish: async () => void 0
-          };
-        }
-      };
-    }
-  };
-  function pagesWanted2(record) {
-    const pages = record.ask.kind === "search" ? 1 : BACKGROUND_PAGES2;
-    return record.total === void 0 ? pages : Math.min(pages, Math.ceil(record.total / STASHDB_LOOKUP_PAGE));
-  }
-  async function stashDbLookupStep(host, now) {
-    const key = await lookingUp(host);
-    const asks = key ? await openAsks(host, stashDbLookups, now) : [];
-    const head = asks[0];
-    if (!key || !head) return { done: true, progress: "Nothing asked of StashDB." };
-    const record = { ...head.record };
-    const fetched = record.fetched ?? 0;
-    if (fetched < pagesWanted2(record)) {
-      try {
-        const got = await pageOf4(stashdbFor(host, key), record.ask, fetched + 1);
-        const kept2 = await keepLookedUp(host, got.scenes, await lookupFilters(host), now);
-        Object.assign(record, { fetched: fetched + 1, covered: (record.covered ?? 0) + kept2.length, kept: (record.kept ?? 0) + kept2.length, total: got.count });
-        delete record.heldOnly;
-      } catch (caught) {
-        if (!(caught instanceof StashDBError)) throw caught;
-        const doing = `Fetching ${askNamed(record.ask)} from StashDB`;
-        if (caught.failure === "unreachable") return { done: false, progress: `${doing}: StashDB did not answer (${caught.message.slice(0, 200)}); trying again later.`, continueInMs: UNREACHABLE_RETRY_MS };
-        if (caught.failure === "key_rejected") return { done: true, failed: true, progress: `${doing} stopped: StashDB rejected the API key.` };
-        Object.assign(record, { failed: caught.message.slice(0, 200) });
-        host.log?.(`stashdb-lookups: ${doing} failed: ${record.failed}`);
-      }
-    }
-    if (record.failed || (record.fetched ?? 0) >= pagesWanted2(record)) record.doneAt = now;
-    await writeAsk(host, head.key, record);
-    return askStepEnd("StashDB", record, asks.length - (record.doneAt === void 0 ? 0 : 1));
-  }
-  async function stashDbLookupWanted(host, now) {
-    if (!await lookingUp(host)) return null;
-    return (await openAsks(host, stashDbLookups, now)).length > 0 ? FIRST : null;
-  }
-  var stashDbLookupTask = {
-    id: "stashdb-lookups",
-    name: "What Viewers look up on StashDB",
-    sources: ["stashdb"],
-    periodMs: 15 * 6e4,
-    wanted: stashDbLookupWanted,
-    step: (host, now) => stashDbLookupStep(host, now).catch(stopped("Fetching from StashDB")),
-    // Nothing to run without an ask: a Viewer's search or page leaves one.
-    runNow: async (host, now) => await stashDbLookupWanted(host, now) !== null
-  };
+  init_lookups2();
 
   // src/theporndb/sync.ts
   init_kind();
@@ -24820,6 +24874,7 @@ ${phrase}`);
 
   // src/lookups/found-scenes.ts
   init_lookups();
+  init_lookups2();
   init_on_demand();
   function askForFoundScenes(host, filter, criteria, answerBy = viewerAnswerBy(void 0, Date.now()), now = Date.now()) {
     return lookUpFoundScenes(host, [stashDbLookups, thePornDBLookups], filter, criteria, answerBy, now);
