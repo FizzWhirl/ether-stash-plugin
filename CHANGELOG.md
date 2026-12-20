@@ -7,6 +7,11 @@ Ether it needs when that changes.
 
 ## [Unreleased]
 
+- **The settings in five tabs, in the order you decide them:** **Catalogue** (StashDB's Scope, its
+  year, Days of recent Scenes, Keep untouched Scenes for), **What to import**, **ThePornDB** (creator
+  sites, JAV titles, movies), **Playing Scenes** (each Hint provider's switch under Ask Hint
+  providers, the Packs' numbers under their switch) and **Local files**. Fine tuning, folded under
+  every tab, is gone; every saved setting keeps its value.
 - **Released from (year) shows only when it applies:** in the settings and set-up it is shown with
   StashDB's Scope on From a year on, or while no Scope is chosen (so an install from before the
   Scopes still sees its year), and hidden on the whole of StashDB and on Recent days only.

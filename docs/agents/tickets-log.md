@@ -1044,3 +1044,20 @@ Performer, Studio or Tag take StashDB ids only. No kind item field or manifest p
   `ether-plugins` skill, pages-and-ai.md.
 - **Decisions:** no kind item field or manifest permission added; one setting default declared (null).
   Matching unchanged.
+
+## #92 Scopes 15: the settings laid out as a whole, ThePornDB on its own tab
+
+- **Built:** five tabs, no `advanced` group: Catalogue (`catalogue`), What to import (`import`),
+  ThePornDB (`theporndb`), Playing Scenes (`playing`), Local files (`local`). Fine tuning's fields
+  went where they belong (hint switches and Packs' numbers under their switches, Performers screens
+  list after the genders, Local files' own tab). "Only with a ThePornDB API token" is the ThePornDB
+  tab's description and set-up step 2's body, no longer each help. Reasoning per field: spec,
+  "The settings' layout (#92)".
+- **Seam:** `test/settings-schema.test.ts` holds every key's kind, default, options and bounds
+  literally (v1.0.0's and those added since) and each tab's labels in order;
+  `test/guided-setup.test.ts` holds step 2 as the first three tabs' fields in tab order.
+- **Strings that name a tab:** the checklist's step 2 (`status/setup.ts`), `SCOPE_UNCHOSEN_TEXT`
+  (`catalogue/scope.ts`), `NO_NEW_DAYS` (`catalogue/sync-now.ts`), the Local editing refusal
+  (`local/stashflow-edit.ts`).
+- **Decisions:** no setting key, kind, default or value meaning changed; group ids changed (Ether
+  keeps nothing by them). No kind item field or manifest permission added. Matching unchanged.

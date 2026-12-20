@@ -1,5 +1,5 @@
 // JAV titles and movies from ThePornDB (#12, ADR-0008): ThePornDB keeps them in lists of their own
-// (`/jav`, `/movies`) beside its Scenes, each with a What to import switch, off by default. On, they
+// (`/jav`, `/movies`) beside its Scenes, each with a switch on the settings' ThePornDB tab, off by default. On, they
 // come into the same Scenes through the same rules as ThePornDB's Scenes (on demand, Favourites,
 // the feed); off, none is kept, whatever fetched it (`keepThePornDBScenes`).
 //
@@ -15,7 +15,7 @@ import { hasDate } from "../matching/rule-f.ts";
 import { normalCode, releaseCodeParts } from "../matching/product-code.ts";
 import type { SceneType, StashScene } from "../stashdb/client.ts";
 
-/** The What to import switches. */
+/** The ThePornDB tab's switches. */
 export const JAV_SETTING = "jav";
 export const MOVIES_SETTING = "movies";
 

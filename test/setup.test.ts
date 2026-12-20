@@ -103,7 +103,7 @@ describe("the set-up checklist", () => {
       const body = await page(h);
       assert.deepEqual(done(body), [true, false, false, false, false, false]);
       assert.equal(step(body, 1).tone, "positive");
-      assert.match(step(body, 2).value, /^Choose StashDB's Scope in the What to import tab of settings, then press Build the Catalogue\. A smaller Scope later removes untouched Scenes\.$/);
+      assert.match(step(body, 2).value, /^Choose StashDB's Scope in the Catalogue tab of settings, then press Build the Catalogue\. A smaller Scope later removes untouched Scenes\.$/);
       assert.equal(step(body, 3).value, "Not done yet");
       assert.deepEqual(buttons(body), ["Build the Catalogue -> catalogue"]);
       assert.deepEqual(panelTitles(body.spec), ["$t:statusSetupPanel"]);

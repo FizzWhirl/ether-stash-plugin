@@ -1,9 +1,9 @@
 {
   "groups": [
     {
-      "id": "scope",
-      "title": "What to import",
-      "description": "Which Scenes the Catalogue keeps, from either source. With StashDB, choose its Scope first: nothing is built until you do. Genders: Required needs one such Performer, Left out none.",
+      "id": "catalogue",
+      "title": "Catalogue",
+      "description": "How much of each source is imported ahead, and how long other Scenes stay. With StashDB, choose its Scope first: nothing is built until you do.",
       "fields": [
         {
           "key": "stashdbScope",
@@ -59,6 +59,19 @@
           "description": "Untouched Scenes outside the Scope are removed after this many days. Favourites, ratings and playlists in Ether's own apps aren't seen.",
           "default": 30
         },
+        {
+          "key": "stashdbApiKey",
+          "kind": "secret",
+          "label": "StashDB API key",
+          "description": "From your StashDB account page. Sent only to stashdb.org."
+        }
+      ]
+    },
+    {
+      "id": "import",
+      "title": "What to import",
+      "description": "Which Scenes the Catalogue keeps, from either source. Genders: Required needs one such Performer, Left out none.",
+      "fields": [
         {
           "key": "genderFemale",
           "kind": "select",
@@ -180,11 +193,18 @@
           "default": "allowed"
         },
         {
-          "key": "showUpcoming",
-          "kind": "bool",
-          "label": "List Scenes before their release date",
-          "description": "Off: a Scene dated after today is listed on its release date.",
-          "default": false
+          "key": "minAge",
+          "kind": "number",
+          "label": "Youngest age",
+          "description": "Leave out a Scene with a Performer under this age on its date (Required genders, if any).",
+          "default": 0
+        },
+        {
+          "key": "maxAge",
+          "kind": "number",
+          "label": "Oldest age",
+          "description": "Leave out a Scene with a Performer over this age on its date (Required genders, if any).",
+          "default": 0
         },
         {
           "key": "excludeTags",
@@ -212,24 +232,58 @@
           "default": 0
         },
         {
-          "key": "minAge",
-          "kind": "number",
-          "label": "Youngest age",
-          "description": "Leave out a Scene with a Performer under this age on its date (Required genders, if any).",
-          "default": 0
+          "key": "showUpcoming",
+          "kind": "bool",
+          "label": "List Scenes before their release date",
+          "description": "Off: a Scene dated after today is listed on its release date.",
+          "default": false
         },
         {
-          "key": "maxAge",
-          "kind": "number",
-          "label": "Oldest age",
-          "description": "Leave out a Scene with a Performer over this age on its date (Required genders, if any).",
-          "default": 0
-        },
+          "key": "listGenders",
+          "kind": "multiSelect",
+          "label": "Performers screens list",
+          "placeholder": "Automatic: the Required genders, or everyone",
+          "description": "Who the Performers screens list. Left empty: the Required genders, or everyone.",
+          "options": [
+            {
+              "value": "FEMALE",
+              "label": "Women"
+            },
+            {
+              "value": "MALE",
+              "label": "Men"
+            },
+            {
+              "value": "TRANSGENDER_FEMALE",
+              "label": "Trans women"
+            },
+            {
+              "value": "TRANSGENDER_MALE",
+              "label": "Trans men"
+            },
+            {
+              "value": "INTERSEX",
+              "label": "Intersex people"
+            },
+            {
+              "value": "NON_BINARY",
+              "label": "Non-binary people"
+            }
+          ],
+          "default": []
+        }
+      ]
+    },
+    {
+      "id": "theporndb",
+      "title": "ThePornDB",
+      "description": "Scenes only ThePornDB lists: clip creators' sites, JAV titles and movies. Only with a ThePornDB API token.",
+      "fields": [
         {
           "key": "creatorSites",
           "kind": "select",
           "label": "ThePornDB's creator sites",
-          "description": "Clip creators' own Scenes: indexers find few of them. Only when looked up: kept from a search, a page or a Favourite. Only with a ThePornDB API token.",
+          "description": "Clip creators' own Scenes: indexers find few of them. Only when looked up: kept from a search, a page or a Favourite.",
           "options": [
             {
               "value": "lookups",
@@ -250,21 +304,15 @@
           "key": "jav",
           "kind": "bool",
           "label": "ThePornDB's JAV titles",
-          "description": "On: Japanese titles from ThePornDB's JAV list are kept as Scenes. Only with a ThePornDB API token.",
+          "description": "On: Japanese titles from ThePornDB's JAV list are kept as Scenes.",
           "default": false
         },
         {
           "key": "movies",
           "kind": "bool",
           "label": "ThePornDB's movies",
-          "description": "On: whole movies from ThePornDB are kept, each as one long Scene. Only with a ThePornDB API token.",
+          "description": "On: whole movies from ThePornDB are kept, each as one long Scene.",
           "default": false
-        },
-        {
-          "key": "stashdbApiKey",
-          "kind": "secret",
-          "label": "StashDB API key",
-          "description": "From your StashDB account page. Sent only to stashdb.org."
         },
         {
           "key": "theporndbApiKey",
@@ -285,6 +333,39 @@
           "label": "Ask Hint providers",
           "description": "Ask three Stremio addons (TPB 4K Porn, Porn Tube, Adult Stremio Addon) for a Scene's torrents, so Play can start sooner.",
           "default": true
+        },
+        {
+          "key": "tpbHints",
+          "kind": "bool",
+          "label": "TPB 4K Porn hints",
+          "description": "Ask TPB 4K Porn for a StashDB Scene's torrents. Sent to tpb-adult-addon.click.",
+          "default": true,
+          "visibleWhen": {
+            "key": "hintProviders",
+            "equals": true
+          }
+        },
+        {
+          "key": "porntubeHints",
+          "kind": "bool",
+          "label": "Porn Tube hints",
+          "default": true,
+          "description": "Match Porn Tube's newest releases to Scenes. Sent to ptube.ers.pw.",
+          "visibleWhen": {
+            "key": "hintProviders",
+            "equals": true
+          }
+        },
+        {
+          "key": "asaHints",
+          "kind": "bool",
+          "label": "Adult Stremio addon hints",
+          "default": true,
+          "description": "Match the Adult Stremio Addon's newest releases to Scenes. Sent to asa.00696900.xyz.",
+          "visibleWhen": {
+            "key": "hintProviders",
+            "equals": true
+          }
         },
         {
           "key": "skipIndexers",
@@ -339,81 +420,6 @@
             "key": "packFavourites",
             "equals": true
           }
-        }
-      ]
-    },
-    {
-      "id": "tuning",
-      "title": "Fine tuning",
-      "description": "Numbers and switches that are right for most set-ups as they are.",
-      "advanced": true,
-      "fields": [
-        {
-          "key": "listGenders",
-          "kind": "multiSelect",
-          "label": "Performers screens list",
-          "placeholder": "Automatic: the Required genders, or everyone",
-          "description": "Who the Performers screens list. Left empty: the Required genders, or everyone.",
-          "options": [
-            {
-              "value": "FEMALE",
-              "label": "Women"
-            },
-            {
-              "value": "MALE",
-              "label": "Men"
-            },
-            {
-              "value": "TRANSGENDER_FEMALE",
-              "label": "Trans women"
-            },
-            {
-              "value": "TRANSGENDER_MALE",
-              "label": "Trans men"
-            },
-            {
-              "value": "INTERSEX",
-              "label": "Intersex people"
-            },
-            {
-              "value": "NON_BINARY",
-              "label": "Non-binary people"
-            }
-          ],
-          "default": []
-        },
-        {
-          "key": "tpbHints",
-          "kind": "bool",
-          "label": "TPB 4K Porn hints",
-          "description": "Ask TPB 4K Porn for a StashDB Scene's torrents. Sent to tpb-adult-addon.click.",
-          "default": true,
-          "visibleWhen": {
-            "key": "hintProviders",
-            "equals": true
-          }
-        },
-        {
-          "key": "porntubeHints",
-          "kind": "bool",
-          "label": "Porn Tube hints",
-          "default": true,
-          "description": "Match Porn Tube's newest releases to Scenes. Sent to ptube.ers.pw.",
-          "visibleWhen": {
-            "key": "hintProviders",
-            "equals": true
-          }
-        },
-        {
-          "key": "asaHints",
-          "kind": "bool",
-          "label": "Adult Stremio addon hints",
-          "default": true,
-          "description": "Match the Adult Stremio Addon's newest releases to Scenes. Sent to asa.00696900.xyz.",
-          "visibleWhen": {
-            "key": "hintProviders",
-            "equals": true
-          }
         },
         {
           "key": "packFavouritesPerFavourite",
@@ -436,7 +442,14 @@
             "key": "packFavourites",
             "equals": true
           }
-        },
+        }
+      ]
+    },
+    {
+      "id": "local",
+      "title": "Local files",
+      "description": "Your own files of Scenes, from the folders picked below these settings.",
+      "fields": [
         {
           "key": "localScanMinutes",
           "kind": "number",
