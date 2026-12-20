@@ -761,7 +761,13 @@ on StashDB: it is kept as recorded and passes no range.
 ### Sorting Performers, Studios and Tags
 
 - A sort holds under a search or a filter. A search of the Performers screen comes in the sort
-  you picked (its first 1,000 matches); with no sort picked, best match first.
+  you picked (its first 1,000 matches); with no sort picked, best match first. On a StashDB Scope
+  that is not the whole of StashDB, every StashDB Performer with Scenes on StashDB is listed and
+  searchable even when none of their Scenes is held yet; only Performers with no Scenes on StashDB
+  are hidden. With both keys saved, searching Performers by name also searches ThePornDB live
+  within the request's time, showing StashDB's Performers first and ThePornDB-only ones after
+  (skipping paired, StashDB-linked and same-name matches unless whole birthdays differ). Opening a
+  ThePornDB-only Performer resolves their details live when a ThePornDB token is saved.
 - **Favourites only**, or a filter by your rating, sorts your own Performers, Studios or Tags by
   name, date added or changed, number of scenes, your rating, and a Performer's birth date, death
   date or career start; another sort lists them newest star first.

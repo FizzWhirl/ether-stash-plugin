@@ -540,10 +540,10 @@ async function answerData(host: Host, request: GraphQLRequest, options: GraphQLO
         return { data: op === "SceneStreams" ? { findScene: findScene_ } : { findScene: findScene_, sceneStreams: streams } };
       }
       case "FindPerformers": {
-        // With ThePornDB alone, its own lists answer (`theporndb-directory.ts`); else StashDB's.
+        // With ThePornDB alone, its own lists answer (`theporndb-directory.ts`); else StashDB's (and ThePornDB's extras on a name search).
         if (await alone()) return { data: { findPerformers: await thePornDBPerformers(host, (vars.filter ?? {}) as FindFilter, (vars.performer_filter ?? {}) as Record<string, unknown>, mine.performer.starred, (await readFilters(host)).list, options.answerBy) } };
         const db = await stashdbOf(host, options.stashdb);
-        return { data: { findPerformers: await findPerformers(host, db, (vars.filter ?? {}) as FindFilter, (vars.performer_filter ?? {}) as Record<string, unknown>, mine.performer, (await readFilters(host)).list) } };
+        return { data: { findPerformers: await findPerformers(host, db, (vars.filter ?? {}) as FindFilter, (vars.performer_filter ?? {}) as Record<string, unknown>, mine.performer, (await readFilters(host)).list, options.answerBy) } };
       }
       case "FindPerformer":
       {
