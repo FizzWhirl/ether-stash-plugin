@@ -40,8 +40,10 @@ const SORTS: Record<string, { sort: string; needs?: [string, string] }> = {
 /**
  * The browse for a Performers request, or null when the catalogue cannot answer it (the screen
  * then asks StashDB). `shown`: the genders the owner's lists show, when the request names none.
+ * `hideMissing`: on the whole of StashDB, leave out Performers with no held Scene (`inLibrary: "no"`);
+ * on a non-whole Scope, leave out only those with no Scenes on StashDB (`sceneCount: 0`).
  */
-export function catalogueQuery(filter: { q?: string | null; sort?: string | null; direction?: string | null }, criteria: Record<string, unknown>, shown: string[]): KindBrowseQuery | null {
+export function catalogueQuery(filter: { q?: string | null; sort?: string | null; direction?: string | null }, criteria: Record<string, unknown>, shown: string[], hideMissing = true): KindBrowseQuery | null {
   const facets: Facets = {};
   const none: Facets = {};
   // Fields asked empty (true) or set (false) (ether#807, Ether v0.3.22).
@@ -191,8 +193,13 @@ export function catalogueQuery(filter: { q?: string | null; sort?: string | null
   const sorted = !q || !!filter.sort;
   if (sort.needs && sorted && !facets[sort.needs[0]] && blank[sort.needs[0]] === undefined) facets[sort.needs[0]] = [sort.needs[1]];
   const desc = filter.direction === "DESC";
-  // Performers with no Scene in the library are left out (`catalogue/performer-presence.ts`).
-  none.inLibrary = [...(none.inLibrary ?? []), "no"];
+  if (hideMissing) {
+    // Performers with no Scene in the library are left out (`catalogue/performer-presence.ts`).
+    none.inLibrary = [...(none.inLibrary ?? []), "no"];
+  } else if (!facets.sceneCount && !none.sceneCount && blank.sceneCount === undefined) {
+    // On a non-whole Scope, only Performers with no Scenes on StashDB are left out.
+    facets.sceneCount = ["1..1000000"];
+  }
   const query: KindBrowseQuery = {
     level: PERFORMER_KIND,
     ...(q ? { query: q } : {}),

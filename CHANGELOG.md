@@ -7,6 +7,14 @@ Ether it needs when that changes.
 
 ## [Unreleased]
 
+- **Performer search reaches every Performer from the sources:** on a StashDB Scope that is not the
+  whole of StashDB (From a year on or Recent days only), StashDB Performers with Scenes on StashDB
+  are no longer hidden just because none of their Scenes is held yet; Background work also stops
+  running the presence check that marked them hidden. With both StashDB and ThePornDB keys saved, a
+  name search on the Performers screen also asks ThePornDB live (StashDB first, then deduplicated
+  ThePornDB-only Performers within the request's time), and opening a ThePornDB-only Performer
+  loads their details live.
+
 - **The settings in five tabs, in the order you decide them:** **Catalogue** (StashDB's Scope, its
   year, Days of recent Scenes, Keep untouched Scenes for), **What to import**, **ThePornDB** (creator
   sites, JAV titles, movies), **Playing Scenes** (each Hint provider's switch under Ask Hint
