@@ -2,9 +2,11 @@
 // "Upgrade from v1").
 //
 // - **The Scope** (`stashdbScope`, What to import, first): the whole of StashDB, from a year on
-//   (`importFromYear`), or Recent days only. **No default**, and the schema declares none: Ether
-//   stores a declared default with the settings (`NonSecretSettings`,
-//   `internal/plugins/settings_public.go`, v0.4.1), which would hide an unanswered choice. With a
+//   (`importFromYear`), or Recent days only. **No default**: Ether stores a declared default with
+//   the settings (`NonSecretSettings`, `internal/plugins/settings_public.go`, v0.4.1), which would
+//   hide an unanswered choice. The schema declares `null` (#90): Ether then serves an unset Scope as
+//   null, which Released from (year)'s `visibleWhen` can name (an absent field hides it), and
+//   stores null on a save, read as unset. With a
 //   StashDB key and no Scope chosen, or "From a year on" with no year, nothing is built
 //   (`catalogueWanted`), Build the Catalogue says to choose, and Needs attention says the same
 //   (`stashdb-scope-unchosen`, `status/attention.ts`).

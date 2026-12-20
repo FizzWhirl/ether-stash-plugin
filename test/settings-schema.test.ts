@@ -50,7 +50,7 @@ describe("the settings an Owner sees", () => {
 
   it("hold each tab's fields in order", () => {
     assert.deepEqual(labels("What to import"), [
-      // StashDB's Scope first, with no default (docs/stashdb-scopes), its year, and the Recent days both sources use.
+      // StashDB's Scope first, with no default (docs/stashdb-scopes; declared null, #90), its year, and the Recent days both sources use.
       "StashDB's Scope",
       "Released from (year)",
       "Days of recent Scenes",
@@ -135,7 +135,8 @@ describe("the settings an Owner sees", () => {
     assert.match(field("stashdbScope").description!, /A smaller Scope later removes untouched Scenes\./);
   });
 
-  // #19: Ether cannot hide a field by whether a secret is saved, so each says it.
+  // #19, #90: the drawer drops the integration cards' keys from the values `visibleWhen` reads, so
+  // nothing can follow ThePornDB's token there, and each says it.
   it("say on each ThePornDB setting that it needs ThePornDB's token, and name no source on the settings both use", () => {
     for (const key of ["creatorSites", "jav", "movies"]) assert.match(field(key).description!, /Only with a ThePornDB API token\.$/, key);
     for (const key of ["showUpcoming", "excludeTags", "excludeStudios", "minMinutes"]) assert.doesNotMatch(field(key).description!, /StashDB/, key);
