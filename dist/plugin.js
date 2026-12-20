@@ -982,13 +982,13 @@
         "import",
         "Choose what to import",
         asked2 || kept2 || imported2,
-        "Optional. Choose which Scenes are kept in the What to import tab of settings. Then press Build the Catalogue."
+        "Optional. Choose which Scenes are kept in the Catalogue, What to import and ThePornDB tabs of settings. Then press Build the Catalogue."
       ) : step(
         2,
         "import",
         "Choose what to import",
         record.buildStarted !== void 0,
-        "Choose StashDB's Scope in the What to import tab of settings, then press Build the Catalogue. A smaller Scope later removes untouched Scenes."
+        "Choose StashDB's Scope in the Catalogue tab of settings, then press Build the Catalogue. A smaller Scope later removes untouched Scenes."
       ),
       thePornDBOnly ? step(
         3,
@@ -17076,7 +17076,7 @@ Answer with the JSON object only.` }
       RECENT_DAYS_SETTING = "recentDays";
       DEFAULT_RECENT_DAYS = 30;
       MOST_RECENT_DAYS = 365;
-      SCOPE_UNCHOSEN_TEXT = "Choose StashDB's Scope, first in What to import (the whole of StashDB, from a year on with its year, or Recent days only), then press Build the Catalogue";
+      SCOPE_UNCHOSEN_TEXT = "Choose StashDB's Scope, first in the Catalogue tab (the whole of StashDB, from a year on with its year, or Recent days only), then press Build the Catalogue";
       year = (v) => {
         const n2 = typeof v === "number" ? v : typeof v === "string" && v.trim() !== "" ? Number(v) : NaN;
         return Number.isFinite(n2) && n2 > 0 ? Math.floor(n2) : 0;
@@ -23849,7 +23849,7 @@ ${phrase}`);
   init_key2();
   init_scope();
   var FIRST_BUILD_STARTS = "The StashDB build starts within a few minutes";
-  var NO_NEW_DAYS = "Days of recent Scenes is 0 in What to import: set it to import ThePornDB's newest Scenes";
+  var NO_NEW_DAYS = "Days of recent Scenes is 0 in the Catalogue tab: set it to import ThePornDB's newest Scenes";
   var thePornDBOnlyInstall = async (host) => await readThePornDBKey(host) !== null && await thePornDBAlone(host);
   async function newScenesAction(host, now = Date.now()) {
     if (await readRecentDays(host) === 0) return { toast: { text: NO_NEW_DAYS, kind: "info" } };
@@ -24640,7 +24640,7 @@ ${phrase}`);
   init_numbers();
   var LOCAL_EDIT_SETTING = "localEditInApp";
   var LOCAL_EDIT_VIEWER_SETTING = "localEditViewer";
-  var OWNER_EDITS = "Nothing was saved. The Owner edits a Local Scene's details on the add-on's Local library page in Ether. The Owner can let one Viewer edit them here: Edit a Local Scene in StashFlow, under Fine tuning in the add-on's settings.";
+  var OWNER_EDITS = "Nothing was saved. The Owner edits a Local Scene's details on the add-on's Local library page in Ether. The Owner can let one Viewer edit them here: Edit a Local Scene in StashFlow, under Local files in the add-on's settings.";
   var TITLE_MAX = 200;
   var DETAILS_MAX = 5e3;
   async function mayEditLocalScenes(host, viewer) {

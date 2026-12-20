@@ -1,7 +1,7 @@
 // The Rolling window and removal (ADR-0009; spec docs/stashdb-scopes/spec.md, "The Rolling window
 // and removal"): Background work's daily pass "Removing untouched Scenes".
 //
-// - **The setting** "Keep untouched Scenes for (days)" (`keepUntouchedDays`, What to import): 1 to
+// - **The setting** "Keep untouched Scenes for (days)" (`keepUntouchedDays`, the Catalogue tab): 1 to
 //   365, 30 as installed (unset or 0 reads as 30: Ether's drawer cannot leave a number empty).
 // - **What is kept**, of each held Scene: a Local Scene and a Merged ThePornDB Scene always; a
 //   Touched one (`touched.ts`); one in the Scope (StashDB's whole, or from its year on); one dated within the Rolling window or
