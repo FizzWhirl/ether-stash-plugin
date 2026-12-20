@@ -14,8 +14,9 @@ import { describe, it } from "node:test";
 import { PERFORMER_KIND, PERFORMERS_STATE_KEY, performersStep, performersWanted, performerToItem, readPerformersState } from "../src/catalogue/performers.ts";
 import { HIDDEN_KEY } from "../src/catalogue/performer-presence.ts";
 import { handle } from "../src/plugin.ts";
+import { META_KEY, TALLY_VERSION } from "../src/stash/counts.ts";
 import { answer } from "../src/stash/graphql.ts";
-import type { DirectoryQuery, StashDB, StashPerformer } from "../src/stashdb/client.ts";
+import { StashDBError, type DirectoryQuery, type StashDB, type StashPerformer, type StashStudio, type StashTag } from "../src/stashdb/client.ts";
 import { API_KEY_SECRET } from "../src/stashdb/key.ts";
 import { PACE_KEY, type TpdbPerformer } from "../src/theporndb/client.ts";
 import { THEPORNDB_KEY_SECRET } from "../src/theporndb/key.ts";
@@ -76,22 +77,40 @@ function tpdbPerformer(n: number, name: string, extra: Partial<TpdbPerformer> = 
   };
 }
 
-function fakeStashDB(all: StashPerformer[]): StashDB & { asked: DirectoryQuery[] } {
+function fakeStashDB(
+  all: StashPerformer[],
+  opts: { studios?: StashStudio[]; tags?: StashTag[]; failPerformers?: StashDBError } = {},
+): StashDB & { asked: DirectoryQuery[]; performersList: StashPerformer[] } {
   const asked: DirectoryQuery[] = [];
+  const performersList = [...all];
   return {
     asked,
+    performersList,
     performers: async (input: DirectoryQuery) => {
       asked.push(input);
-      const q = typeof input.names === "string" ? input.names.toLowerCase() : "";
-      let list = all.filter((p) => (!input.gender || p.gender === input.gender) && (!q || [p.name, ...p.aliases].some((n) => n.toLowerCase().includes(q))));
+      if (opts.failPerformers) throw opts.failPerformers;
+      const byNames = typeof input.names === "string" ? input.names.toLowerCase() : "";
+      const byName = typeof input.name === "string" ? input.name.toLowerCase() : "";
+      let list = performersList.filter(
+        (p) =>
+          (!input.gender || p.gender === input.gender) &&
+          (!byNames || [p.name, ...p.aliases].some((n) => n.toLowerCase().includes(byNames))) &&
+          (!byName || p.name.toLowerCase().includes(byName)),
+      );
       if (input.sort === "NAME") list = [...list].sort((a, b) => a.name.localeCompare(b.name));
       if (input.direction === "DESC") list.reverse();
       const start = (input.page - 1) * input.per_page;
       return { count: list.length, performers: list.slice(start, start + input.per_page) };
     },
-    performer: async (id: string) => all.find((p) => p.id === id) ?? null,
+    performer: async (id: string) => performersList.find((p) => p.id === id) ?? null,
+    studio: async (id: string) => (opts.studios ?? []).find((s) => s.id === id) ?? null,
+    tags: async (input: DirectoryQuery) => {
+      const tags = opts.tags ?? [];
+      const start = (input.page - 1) * input.per_page;
+      return { count: tags.length, tags: tags.slice(start, start + input.per_page) };
+    },
     names: async () => [],
-  } as unknown as StashDB & { asked: DirectoryQuery[] };
+  } as unknown as StashDB & { asked: DirectoryQuery[]; performersList: StashPerformer[] };
 }
 
 async function setupHost(opts: {
@@ -116,6 +135,7 @@ async function setupHost(opts: {
     let step;
     do step = await performersStep(host, T0, db, 0);
     while (!step.done);
+    db.asked.length = 0;
     await host.kv.put(PERFORMERS_STATE_KEY, JSON.stringify({ ...(await readPerformersState(host))!, presenceAt: T0 }));
     if (opts.hiddenIds?.length) {
       const hidden = new Set(opts.hiddenIds);
@@ -148,6 +168,50 @@ const FIND_PERFORMER_Q = `query FindPerformer($id: ID!) {
   findPerformer(id: $id) { id name alias_list gender birthdate image_path favorite scene_count created_at }
 }`;
 
+const FIND_STUDIO_Q = `query FindStudio($id: ID!) {
+  findStudio(id: $id) { id name scene_count }
+}`;
+
+const FIND_TAGS_Q = `query FindTags($filter: FindFilterType) {
+  findTags(filter: $filter) { count tags { id name scene_count } }
+}`;
+
+function stashStudio(n: number, name: string): StashStudio {
+  return {
+    id: stashUuid(1000 + n),
+    name,
+    urls: [],
+    images: [],
+    performers: { count: 0 },
+    parent: null,
+    sub_studios: { studios: [] },
+    created: new Date(T0 - 1e9).toISOString(),
+    updated: new Date(T0 - 1e9).toISOString(),
+  };
+}
+
+function stashTag(n: number, name: string): StashTag {
+  return {
+    id: stashUuid(2000 + n),
+    name,
+    description: null,
+    aliases: [],
+    created: new Date(T0 - 1e9).toISOString(),
+    updated: new Date(T0 - 1e9).toISOString(),
+  };
+}
+
+async function seedTagCounts(host: MemoryHost, counts: Record<string, number>) {
+  await host.kv.put(
+    META_KEY,
+    JSON.stringify({
+      version: 1,
+      live: { scenes: 100, expected: 100, fromStart: true, at: new Date(T0).toISOString(), v: TALLY_VERSION, coverage: 1 },
+    }),
+  );
+  await host.kv.put("counts/live/tags", JSON.stringify(counts));
+}
+
 async function find(host: MemoryHost, db: StashDB, variables: Record<string, unknown>, answerBy?: number) {
   const res = (await answer(host, { operationName: "FindPerformers", query: FIND_PERFORMERS_Q, variables }, { stashdb: db, names: async () => [], ...(answerBy !== undefined ? { answerBy } : {}) })) as {
     data?: { findPerformers: { count: number; performers: Record<string, unknown>[] } };
@@ -176,23 +240,126 @@ describe("non-whole StashDB Scopes stop hiding Performers with no held Scene", (
       const browsed = await find(host, db, { filter: { page: 1, per_page: 25, sort: "name" } });
       assert.deepEqual(browsed.performers.map((p) => p.name), ["Alpha Held", "Beta Unheld"]);
       assert.equal(browsed.count, 2);
+      assert.equal(db.asked.length, 0);
 
+      const askedBefore = db.asked.length;
       const byQ = await find(host, db, { filter: { q: "beta", page: 1, per_page: 25 } });
       assert.deepEqual(byQ.performers.map((p) => p.name), ["Beta Unheld"]);
+      assert.equal(db.asked.length, askedBefore + 1);
 
       const byName = await find(host, db, { filter: { page: 1, per_page: 25 }, performer_filter: { name: { value: "beta", modifier: "INCLUDES" } } });
       assert.deepEqual(byName.performers.map((p) => p.name), ["Beta Unheld"]);
+      assert.equal(db.asked.length, askedBefore + 2);
 
       const byAlias = await find(host, db, { filter: { page: 1, per_page: 25 }, performer_filter: { aliases: { value: "betsey", modifier: "INCLUDES" } } });
-      // `etherBrowse` searches `title` only; verify the query reached Ether without `inLibrary: "no"`.
-      const lastBrowse = (host.kinds as unknown as { lastQuery?: Record<string, unknown> }).lastQuery;
-      assert.equal(lastBrowse?.query, "betsey");
-      assert.equal((lastBrowse?.excludeFacets as Record<string, unknown> | undefined)?.inLibrary, undefined);
-      assert.deepEqual(lastBrowse?.facets && (lastBrowse.facets as Record<string, unknown>).sceneCount, ["1..1000000"]);
-      assert.ok(Array.isArray(byAlias.performers));
+      assert.deepEqual(byAlias.performers.map((p) => p.name), ["Beta Unheld"]);
+      assert.equal(db.asked.length, askedBefore + 3);
 
       const askedZero = await find(host, db, { filter: { page: 1, per_page: 25 }, performer_filter: { scene_count: { value: 0, modifier: "EQUALS" } } });
       assert.deepEqual(askedZero.performers.map((p) => p.name), ["Gamma Empty"]);
+      assert.equal(db.asked.length, askedBefore + 3, "explicit scene_count stays on Performer catalogue");
+    });
+
+    it(`${label}: name searches query StashDB live first even when performersReady is true`, async () => {
+      const held = stashPerformer(1, { name: "Alpha Held", scene_count: 5 });
+      const { host, db } = await setupHost({
+        settings: { ...scope, listGenders: ["FEMALE"] },
+        stashPerformers: [held],
+        importCatalogue: true,
+      });
+      // Added to StashDB after the Performer catalogue import — not in Ether's performer kind.
+      const fresh = stashPerformer(99, { name: "Delta Fresh", scene_count: 7, aliases: ["Delfy"] });
+      db.performersList.push(fresh);
+
+      const byQ = await find(host, db, { filter: { q: "delta", page: 1, per_page: 25 } });
+      assert.deepEqual(byQ.performers.map((p) => p.name), ["Delta Fresh"]);
+      assert.equal(db.asked.length, 1);
+
+      const byName = await find(host, db, { filter: { page: 1, per_page: 25 }, performer_filter: { name: { value: "delta", modifier: "INCLUDES" } } });
+      assert.deepEqual(byName.performers.map((p) => p.name), ["Delta Fresh"]);
+      assert.equal(db.asked.length, 2);
+
+      const byAlias = await find(host, db, { filter: { page: 1, per_page: 25 }, performer_filter: { aliases: { value: "delfy", modifier: "INCLUDES" } } });
+      assert.deepEqual(byAlias.performers.map((p) => p.name), ["Delta Fresh"]);
+      assert.equal(db.asked.length, 3);
+    });
+
+    it(`${label}: StashDB-ignored filter or sort on a name search still uses Performer catalogue`, async () => {
+      const blonde = stashPerformer(1, { name: "Alpha Blonde", hair_color: "BLONDE", height: 165, scene_count: 5 });
+      const { host, db } = await setupHost({
+        settings: { ...scope, listGenders: ["FEMALE"] },
+        stashPerformers: [blonde],
+        importCatalogue: true,
+      });
+
+      await find(host, db, { filter: { q: "alpha", page: 1, per_page: 25 }, performer_filter: { hair_color: { value: "Blonde", modifier: "EQUALS" } } });
+      assert.equal(db.asked.length, 0);
+      let lastBrowse = (host.kinds as unknown as { lastQuery?: Record<string, unknown> }).lastQuery;
+      assert.equal((lastBrowse?.excludeFacets as Record<string, unknown> | undefined)?.inLibrary, undefined);
+      assert.deepEqual((lastBrowse?.facets as Record<string, unknown> | undefined)?.sceneCount, ["1..1000000"]);
+
+      await find(host, db, { filter: { q: "alpha", page: 1, per_page: 25, sort: "height" } });
+      assert.equal(db.asked.length, 0);
+      lastBrowse = (host.kinds as unknown as { lastQuery?: Record<string, unknown> }).lastQuery;
+      assert.equal((lastBrowse?.excludeFacets as Record<string, unknown> | undefined)?.inLibrary, undefined);
+      assert.deepEqual((lastBrowse?.facets as Record<string, unknown> | undefined)?.sceneCount, ["1..1000000"]);
+    });
+
+    it(`${label}: falls back to Performer catalogue when live StashDB throws StashDBError`, async () => {
+      const held = stashPerformer(1, { name: "Alpha Held", scene_count: 5 });
+      const { host } = await setupHost({
+        settings: { ...scope, listGenders: ["FEMALE"] },
+        stashPerformers: [held],
+        importCatalogue: true,
+      });
+      const failingDb = fakeStashDB([held], { failPerformers: new StashDBError("unreachable", "network down") });
+
+      const res = await find(host, failingDb, { filter: { q: "alpha", page: 1, per_page: 25 } });
+      assert.equal(failingDb.asked.length, 1);
+      assert.deepEqual(res.performers.map((p) => p.name), ["Alpha Held"]);
+    });
+
+    it(`${label}: FindPerformer and FindStudio leave StashDB lookup asks`, async () => {
+      const p = stashPerformer(10, { name: "Asked Performer" });
+      const s = stashStudio(1, "Asked Studio");
+      const { host } = await setupHost({
+        settings: { ...scope, listGenders: ["FEMALE"] },
+        stashPerformers: [p],
+      });
+      const db = fakeStashDB([p], { studios: [s] });
+
+      const perfRes = (await answer(host, { operationName: "FindPerformer", query: FIND_PERFORMER_Q, variables: { id: p.id } }, { stashdb: db, names: async () => [] })) as {
+        data: { findPerformer: { id: string; name: string } };
+      };
+      assert.equal(perfRes.data.findPerformer.id, p.id);
+
+      const studioRes = (await answer(host, { operationName: "FindStudio", query: FIND_STUDIO_Q, variables: { id: s.id } }, { stashdb: db, names: async () => [] })) as {
+        data: { findStudio: { id: string; name: string } };
+      };
+      assert.equal(studioRes.data.findStudio.id, s.id);
+
+      const asks = await host.kv.list("lookups/ask/stashdb/");
+      assert.ok(asks.includes(`lookups/ask/stashdb/performer/${p.id.toLowerCase()}`), `expected performer ask, got ${asks.join(", ")}`);
+      assert.ok(asks.includes(`lookups/ask/stashdb/studio/${s.id.toLowerCase()}`), `expected studio ask, got ${asks.join(", ")}`);
+    });
+
+    it(`${label}: FindTags does not hide Tags with 0 held Scenes`, async () => {
+      const heldTag = stashTag(1, "Held Tag");
+      const emptyTag = stashTag(2, "Empty Tag");
+      const { host } = await setupHost({
+        settings: { ...scope, listGenders: ["FEMALE"] },
+        stashPerformers: [],
+      });
+      await seedTagCounts(host, { "Held Tag": 5 });
+      const db = fakeStashDB([], { tags: [heldTag, emptyTag] });
+
+      const res = (await answer(host, { operationName: "FindTags", query: FIND_TAGS_Q, variables: { filter: { page: 1, per_page: 25 } } }, { stashdb: db, names: async () => [] })) as {
+        data: { findTags: { count: number; tags: { name: string; scene_count: number }[] } };
+      };
+      assert.deepEqual(res.data.findTags.tags.map((t) => [t.name, t.scene_count]), [
+        ["Held Tag", 5],
+        ["Empty Tag", 0],
+      ]);
     });
 
     it(`${label}: StashDB fallback path ignores performers/hidden and hides only scene_count === 0`, async () => {
@@ -214,17 +381,36 @@ describe("non-whole StashDB Scopes stop hiding Performers with no held Scene", (
     });
   }
 
-  it("whole Scope preserves inLibrary: 'no' / performers/hidden hiding unchanged", async () => {
+  it("whole Scope preserves inLibrary: 'no' / performers/hidden hiding, catalogue name search, no lookup asks, and hidden empty Tags", async () => {
     const held = stashPerformer(1, { name: "Alpha Held", scene_count: 5 });
     const unheld = stashPerformer(2, { name: "Beta Unheld", scene_count: 42 });
+    const studio = stashStudio(1, "Whole Studio");
+    const heldTag = stashTag(1, "Held Tag");
+    const emptyTag = stashTag(2, "Empty Tag");
     const { host, db } = await setupHost({
       settings: { stashdbScope: "whole", listGenders: ["FEMALE"] },
       stashPerformers: [held, unheld],
       hiddenIds: [unheld.id],
       importCatalogue: true,
     });
-    const browsed = await find(host, db, { filter: { page: 1, per_page: 25, sort: "name" } });
+    const wholeDb = fakeStashDB([held, unheld], { studios: [studio], tags: [heldTag, emptyTag] });
+    await seedTagCounts(host, { "Held Tag": 5 });
+
+    const browsed = await find(host, wholeDb, { filter: { page: 1, per_page: 25, sort: "name" } });
     assert.deepEqual(browsed.performers.map((p) => p.name), ["Alpha Held"]);
+
+    const searched = await find(host, wholeDb, { filter: { q: "alpha", page: 1, per_page: 25 } });
+    assert.deepEqual(searched.performers.map((p) => p.name), ["Alpha Held"]);
+    assert.equal(wholeDb.asked.length, 0, "whole Scope name search stays on Performer catalogue");
+
+    await answer(host, { operationName: "FindPerformer", query: FIND_PERFORMER_Q, variables: { id: held.id } }, { stashdb: wholeDb, names: async () => [] });
+    await answer(host, { operationName: "FindStudio", query: FIND_STUDIO_Q, variables: { id: studio.id } }, { stashdb: wholeDb, names: async () => [] });
+    assert.deepEqual(await host.kv.list("lookups/ask/stashdb/"), [], "whole Scope leaves no lookup asks");
+
+    const tagsRes = (await answer(host, { operationName: "FindTags", query: FIND_TAGS_Q, variables: { filter: { page: 1, per_page: 25 } } }, { stashdb: wholeDb, names: async () => [] })) as {
+      data: { findTags: { count: number; tags: { name: string }[] } };
+    };
+    assert.deepEqual(tagsRes.data.findTags.tags.map((t) => t.name), ["Held Tag"]);
 
     const fallback = await setupHost({
       settings: { stashdbScope: "whole", listGenders: ["FEMALE"] },
@@ -234,6 +420,7 @@ describe("non-whole StashDB Scopes stop hiding Performers with no held Scene", (
     });
     const res = await find(fallback.host, fallback.db, { filter: { page: 1, per_page: 25 } });
     assert.deepEqual(res.performers.map((p) => p.name), ["Alpha Held"]);
+    void db;
   });
 
   it("non-whole Scope does not run the full presence check that marks Performers hidden", async () => {
