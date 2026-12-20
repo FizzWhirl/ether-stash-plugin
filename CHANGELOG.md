@@ -14,8 +14,8 @@ Ether it needs when that changes.
   live first (falling back to the imported Performer list if StashDB does not answer), Tags with no
   held Scenes stay listed, and opening a StashDB Performer or Studio queues a StashDB lookup for
   their Scenes. With both StashDB and ThePornDB keys saved, a name search on the Performers screen
-  also asks ThePornDB live (StashDB first, then deduplicated ThePornDB-only Performers within the
-  request's time), and opening a ThePornDB-only Performer loads their details live.
+  also asks ThePornDB live (StashDB first, then ThePornDB-only Performers not already on StashDB
+  within the request's time), and opening a ThePornDB-only Performer loads their details live.
 
 - **The settings in five tabs, in the order you decide them:** **Catalogue** (StashDB's Scope, its
   year, Days of recent Scenes, Keep untouched Scenes for), **What to import**, **ThePornDB** (creator

@@ -1228,6 +1228,11 @@ function canAskStashDbLive(filter: FindFilter, criteria: Record<string, unknown>
  * unless the screen asks for a gender itself, and except for the Viewer's own (starred, rated)
  * rows. One gender is StashDB's own filter, exact; several are checked on each page here, so a
  * page can come back short and the count is StashDB's unfiltered one.
+ *
+ * On non-whole StashDB Scopes, plain name searches ask StashDB live first even when the Performer
+ * catalogue is ready (falling back to it only on `StashDBError`), and Performers with no held
+ * Scene stay visible as long as `scene_count > 0`. With both keys saved, name searches also ask
+ * ThePornDB live within `answerBy`, appending ThePornDB-only Performers after StashDB's.
  */
 export async function findPerformers(host: Host, db: StashDB, filter: FindFilter, criteria: Record<string, unknown> = {}, mine: Mine = NONE, shown: string[] = [], answerBy?: number) {
   const limited = shown.length > 0 && !isSet(criteria.gender);
@@ -1251,18 +1256,20 @@ export async function findPerformers(host: Host, db: StashDB, filter: FindFilter
     ? catalogueQuery(filter, withoutMarkers(criteria), limited ? shown : [], allKept)
     : null;
   const perPage = Math.max(1, Math.min(MAX_DIRECTORY_PAGE, (filter.per_page ?? 25) < 0 ? MAX_DIRECTORY_PAGE : filter.per_page || 25));
+  const readCatalogue = () =>
+    cataloguePage(host, fromCatalogue!, Math.max(1, filter.page ?? 1), perPage).then((r) => ({ count: r.count, list: r.performers }));
   const askLiveFirst = !allKept && !own && canAskStashDbLive(filter, criteria);
   let usedCatalogue = Boolean(fromCatalogue) && !askLiveFirst;
   let result: { count: number; list: StashPerformer[] };
   if (usedCatalogue) {
-    result = await cataloguePage(host, fromCatalogue!, Math.max(1, filter.page ?? 1), perPage).then((r) => ({ count: r.count, list: r.performers }));
+    result = await readCatalogue();
   } else {
     try {
       result = await rows(host, "performer", filter, criteria, mine, (id) => db.performer(id), query);
     } catch (caught) {
       if (!(caught instanceof StashDBError) || !fromCatalogue) throw caught;
       usedCatalogue = true;
-      result = await cataloguePage(host, fromCatalogue, Math.max(1, filter.page ?? 1), perPage).then((r) => ({ count: r.count, list: r.performers }));
+      result = await readCatalogue();
     }
   }
   const { count, list } = result;
@@ -1288,7 +1295,7 @@ export async function findPerformers(host: Host, db: StashDB, filter: FindFilter
       starred: mine.starred,
       shown,
       stashCount: count,
-      stashPerformers: shownList.map((p) => ({ name: p.name, aliases: p.aliases, birth_date: p.birth_date })),
+      stashPerformers: page.map(([p]) => ({ name: p.name, aliases: p.aliases, birth_date: p.birth_date })),
       answerBy,
     });
     if (extraCount > 0 || extras.length > 0) {
@@ -1324,18 +1331,18 @@ export async function findTags(host: Host, db: StashDB, filter: FindFilter, crit
 
 export async function findPerformer(host: Host, db: StashDB, id: string, mine: Mine = NONE) {
   if (sourceOfId(id) !== "stashdb") return null;
-  await askStashDb(host, { kind: "performer", id });
   const p = await db.performer(id);
   if (!p) return null;
+  await askStashDb(host, { kind: "performer", id });
   remember(host, "performer", p.id, p.name);
   return toStashPerformer(p, await sceneCount(host, "performer", p), mine.starred.includes(p.id), mine.ratings?.[p.id] ?? null);
 }
 
 export async function findStudio(host: Host, db: StashDB, id: string, mine: Mine = NONE) {
   if (sourceOfId(id) !== "stashdb") return null;
-  await askStashDb(host, { kind: "studio", id });
   const s = await db.studio(id);
   if (!s) return null;
+  await askStashDb(host, { kind: "studio", id });
   remember(host, "studio", s.id, s.name);
   const logos = await chooseLogos(host, withRelatives([s]));
   return toStashStudio(s, await sceneCount(host, "studio", s), mine.starred.includes(s.id), mine.ratings?.[s.id] ?? null, logos);
