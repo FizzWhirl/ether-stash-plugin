@@ -138,7 +138,7 @@ describe("a ThePornDB-only install", () => {
     const setup = await rows(h);
     assert.deepEqual(done(setup), [true, false, false, false, false, false]);
     // Choose what to import is next, then the press.
-    assert.match(setup[1]!.value, /What to import/);
+    assert.match(setup[1]!.value, /^Optional\. Choose which Scenes are kept in the Catalogue, What to import and ThePornDB tabs of settings\./);
     assert.match(setup[1]!.value, /Then press Build the Catalogue\.$/);
     assert.equal(setup[2]!.value, "Not done yet");
     assert.deepEqual(await testButton(h), { ok: true, message: "Next is Choose what to import. The Status page says how. ThePornDB accepted the API token." });
@@ -208,7 +208,7 @@ describe("a StashDB-only install sees no change in its steps' meaning", () => {
     const { h } = install({ stashdb: "key" });
     const setup = await rows(h);
     assert.deepEqual(done(setup), [true, false, false, false, false, false]);
-    assert.match(setup[1]!.value, /^Choose StashDB's Scope in the What to import tab of settings, then press Build the Catalogue\. A smaller Scope later removes untouched Scenes\.$/);
+    assert.match(setup[1]!.value, /^Choose StashDB's Scope in the Catalogue tab of settings, then press Build the Catalogue\. A smaller Scope later removes untouched Scenes\.$/);
     assert.match(JSON.stringify((await page(h)).spec), /"action":"catalogue"/);
   });
 });

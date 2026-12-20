@@ -1,7 +1,7 @@
 // StashDB's Scope and the Recent days (ADR-0009; docs/stashdb-scopes/spec.md, "Scopes" and
 // "Upgrade from v1").
 //
-// - **The Scope** (`stashdbScope`, What to import, first): the whole of StashDB, from a year on
+// - **The Scope** (`stashdbScope`, the Catalogue tab, first): the whole of StashDB, from a year on
 //   (`importFromYear`), or Recent days only. **No default**: Ether stores a declared default with
 //   the settings (`NonSecretSettings`, `internal/plugins/settings_public.go`, v0.4.1), which would
 //   hide an unanswered choice. The schema declares `null` (#90): Ether then serves an unset Scope as
@@ -40,7 +40,7 @@ export type StashDbScope = { kind: "whole" } | { kind: "fromYear"; year: number 
 
 /** What Build the Catalogue, the wizard and Needs attention say while no Scope is chosen. */
 export const SCOPE_UNCHOSEN_TEXT =
-  "Choose StashDB's Scope, first in What to import (the whole of StashDB, from a year on with its year, or Recent days only), then press Build the Catalogue";
+  "Choose StashDB's Scope, first in the Catalogue tab (the whole of StashDB, from a year on with its year, or Recent days only), then press Build the Catalogue";
 
 const year = (v: unknown) => {
   const n = typeof v === "number" ? v : typeof v === "string" && v.trim() !== "" ? Number(v) : NaN;

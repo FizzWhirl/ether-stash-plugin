@@ -67,7 +67,7 @@ const refusedAsOwnersOnly = (r: Reply) => {
   assert.equal(
     r.errors![0]!.message,
     "Nothing was saved. The Owner edits a Local Scene's details on the add-on's Local library page in Ether. " +
-      "The Owner can let one Viewer edit them here: Edit a Local Scene in StashFlow, under Fine tuning in the add-on's settings.",
+      "The Owner can let one Viewer edit them here: Edit a Local Scene in StashFlow, under Local files in the add-on's settings.",
   );
 };
 

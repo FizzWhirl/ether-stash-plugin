@@ -1,4 +1,4 @@
-// JAV titles and movies from ThePornDB (#12): two What to import switches, off by default. Off,
+// JAV titles and movies from ThePornDB (#12): two switches on the ThePornDB tab, off by default. Off,
 // nothing from ThePornDB's `/jav` and `/movies` is kept, even what a Viewer searches for. On, they
 // come into the same Scenes through the same rules (on demand, Favourites): a
 // JAV title's label is its Studio and its product code the Scene's code, by which the feed Matches
@@ -38,7 +38,7 @@ const javTitle = entry(1, "JAV", "SAVR-01242: Adult Breast Sucking In Class", km
 const movie = entry(2, "Movie", "Perfect Chemistry 3", bellesa, "2026-12-15", "3193360");
 const plain = entry(3, "Scene", "Chemistry Class", bellesa, "2026-12-14", "chemistry-class");
 
-/** A ThePornDB-only install with these What to import settings and the indexers' recent releases. */
+/** A ThePornDB-only install with these settings and the indexers' recent releases. */
 function install(settings: Record<string, unknown> = {}) {
   const tpdb = new FakeThePornDB(() => Date.now());
   tpdb.scenes = [plain];
