@@ -32,6 +32,8 @@ const health = async (h: MemoryHost) => JSON.parse((await handle({ method: "GET"
 describe("a StashDB key with no Scope chosen", () => {
   for (const [what, settings] of [
     ["no Scope", {}],
+    // The schema declares the Scope's default as null (#90), which Ether stores on a save.
+    ["no Scope, as Ether stores it once saved", { stashdbScope: null }],
     ["From a year on with no year", { stashdbScope: "fromYear" }],
   ] as const) {
     it(`builds nothing, and the wizard and Needs attention say to choose: ${what}`, async () => {
@@ -120,12 +122,12 @@ describe("a v1 install, upgraded", () => {
   // What v1.0.0 stored for its catalogue's What to import (`filterKey`): the year alone, or nothing.
   const V1_KEYS = { 2020: 'keep=;drop=;scope={"y":2020,"m":0,"a":0,"b":0,"t":[],"s":[]}', 0: "" } as const;
 
-  for (const year of [2020, 0] as const) {
-    it(`reads its Scope from its settings and walks nothing again: ${year ? "from a year on" : "the whole"}`, async () => {
+  for (const [year, stored] of [[2020, undefined], [0, undefined], [2020, null]] as const) {
+    it(`reads its Scope from its settings and walks nothing again: ${year ? "from a year on" : "the whole"}${stored === null ? ", its Scope saved as null" : ""}`, async () => {
       const db = new FakeStashDB();
       db.scenes = [dated(1, 1), dated(2, 900), dated(3, 3000)];
       // v1's settings: no Scope, the year as Ether stored it (its declared default 0).
-      const { host } = install({ importFromYear: year });
+      const { host } = install(stored === null ? { importFromYear: year, stashdbScope: null } : { importFromYear: year });
       // v1 built without a Scope: its build is under way or done.
       await host.kv.put("catalogue/build", "yes");
       assert.notEqual(await catalogueWanted(host, T0), null, "a v1 install that pressed Build is not asked to choose");

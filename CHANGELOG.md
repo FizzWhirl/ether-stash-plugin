@@ -7,6 +7,9 @@ Ether it needs when that changes.
 
 ## [Unreleased]
 
+- **Released from (year) shows only when it applies:** in the settings and set-up it is shown with
+  StashDB's Scope on From a year on, or while no Scope is chosen (so an install from before the
+  Scopes still sees its year), and hidden on the whole of StashDB and on Recent days only.
 - **Short, plain settings and set-up texts:** every setting's help, each group's description, each
   set-up step and the Status page's checklist now say what to do in a sentence or two; the user
   guide keeps the full account. **Days of recent Scenes** and **Keep untouched Scenes for** show

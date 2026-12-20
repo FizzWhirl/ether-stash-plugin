@@ -517,7 +517,8 @@ before downloads all of StashDB once for that rewrite, to find the Scenes to rem
 - **StashDB's Scope**: the whole of StashDB, from a year on, or Recent days only (see
   [Choose what to import](#2-choose-what-to-import-optional)). No default.
 - **Released from (year)**: with From a year on, the Scenes before that year are left out of the
-  build and looked up instead (2010 leaves out about 12%).
+  build and looked up instead (2010 leaves out about 12%). Shown on From a year on, and while no
+  Scope is chosen; hidden on the whole of StashDB and on Recent days only.
 - **Days of recent Scenes** (30, up to 365): StashDB's days on Recent days only, and
   ThePornDB's days always. 0: no recent Scenes from either.
 - **Keep untouched Scenes for (days)** (30, 1 to 365; a 0 saved by an earlier build reads as 30): the Rolling window, after which a Scene nobody touched leaves (see
