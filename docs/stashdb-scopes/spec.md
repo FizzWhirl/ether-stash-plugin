@@ -142,6 +142,16 @@ And what is looked up is kept for good, so a Catalogue that starts small grows w
   request fetched from (its newest 10 pages of 25, newest first), instead of walking it again. #65's
   history walk writes through the same `keepStashDbScenes`. Each Scene a StashDB lookup keeps, in the request or by
   Background work, is noted in its lookup record (`noteLookedUp`, `keepLookedUp`). A Tag's page: #64 (below, "Tags"). Not yet: StashDB's ask on a Studio or Performer opened (FindStudio, FindPerformer).
+- **As built (Performer search across sources, 2026-12-21):** on any Scope that is not the whole of
+  StashDB, Performers with no held Scene (`inLibrary: "no"` / `performers/hidden`) are no longer
+  hidden from `FindPerformers` (neither via the Performer catalogue nor via the StashDB fallback);
+  only Performers with `scene_count === 0` are hidden (unless `scene_count` is asked explicitly), and
+  `presenceDue` skips the full check on non-whole Scopes. With both keys saved, a name search on
+  `FindPerformers` (`q`, `name`, or `aliases`, with no StashDB-only filters or random sort) also
+  asks ThePornDB live (`thePornDBPerformerExtras`, within `answerBy`, paced and cached 10 minutes),
+  appending deduplicated ThePornDB-only Performers after StashDB's and remembering their names and
+  numeric ids. `FindPerformer` resolves an unpaired `tpdb-` Performer live whenever a ThePornDB token
+  is saved.
 - **When it runs:** StashDB's adapter on every Scope but the whole (from a year on included), with a
   StashDB key; ThePornDB's as today, with a token. On the whole of StashDB nothing is looked up on
   StashDB.

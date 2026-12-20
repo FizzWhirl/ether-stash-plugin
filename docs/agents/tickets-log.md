@@ -1061,3 +1061,22 @@ Performer, Studio or Tag take StashDB ids only. No kind item field or manifest p
   (`local/stashflow-edit.ts`).
 - **Decisions:** no setting key, kind, default or value meaning changed; group ids changed (Ether
   keeps nothing by them). No kind item field or manifest permission added. Matching unchanged.
+
+## Scopes 16: Performer search across sources (2026-12-21, spec docs/stashdb-scopes)
+
+- **Diagnosis:** on non-whole StashDB Scopes (`recent`, `fromYear`), `catalogueQuery` always excluded
+  `inLibrary: "no"` and `findPerformers` filtered out `performers/hidden` (`performer-presence.ts`),
+  hiding every StashDB Performer without a held Scene even though opening their page looks up their
+  Scenes. With both keys saved, `FindPerformers` never asked ThePornDB and `FindPerformer` skipped
+  live lookup for unpaired `tpdb-` Performers.
+- **Built:** `catalogueQuery` takes `hideMissing = true` (when `false`, drops `inLibrary: "no"` and
+  filters `sceneCount: ["1..1000000"]` unless `scene_count` is asked). `findPerformers` reads
+  `stashDbAllKept(settings)`, skips `performers/hidden` on non-whole Scopes (filtering only
+  `scene_count > 0` unless `scene_count` is set), and accepts `answerBy`. `presenceDue` returns
+  `false` on non-whole Scopes. With both keys saved, `thePornDBPerformerExtras` (`src/stash/theporndb-directory.ts`)
+  appends deduplicated ThePornDB-only Performers on name searches (`q`, `name`, `aliases`) without
+  StashDB-only filters or random sort, respecting gender filtering, pace, cooldown, cache and
+  `answerBy`, and remembers their names and numeric ids. `openedRow` allows live reads for
+  `kind === "performer"` whenever a ThePornDB token is saved (remembering name and numeric id).
+- **Seams to reuse:** `thePornDBPerformerExtras`, `catalogueQuery(..., hideMissing)`.
+- **Decisions:** no kind item field, manifest permission or setting added. Matching unchanged.
