@@ -768,9 +768,9 @@ on StashDB: it is kept as recorded and passes no range.
   list if StashDB does not answer), Tags with no held Scenes stay listed, and opening a StashDB
   Performer or Studio queues a StashDB lookup for their Scenes. With both keys saved, searching
   Performers by name also searches ThePornDB live within the request's time, showing StashDB's
-  Performers first and ThePornDB-only ones after (skipping paired, StashDB-linked and same-name
-  matches unless whole birthdays differ). Opening a ThePornDB-only Performer resolves their details
-  live when a ThePornDB token is saved.
+  Performers first and ThePornDB-only ones after (skipping paired Performers, those with a StashDB
+  link, and same-name matches unless whole birthdays differ). Opening a ThePornDB-only Performer
+  resolves their details live when a ThePornDB token is saved.
 - **Favourites only**, or a filter by your rating, sorts your own Performers, Studios or Tags by
   name, date added or changed, number of scenes, your rating, and a Performer's birth date, death
   date or career start; another sort lists them newest star first.

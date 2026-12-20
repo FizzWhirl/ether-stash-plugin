@@ -12450,7 +12450,7 @@ Answer with the JSON object only.` }
   });
 
   // src/stash/performer-catalogue.ts
-  function catalogueQuery(filter, criteria, shown, hideMissing = true) {
+  function catalogueQuery(filter, criteria, shown, hideUnheld = true) {
     const facets = {};
     const none2 = {};
     const blank = {};
@@ -12617,7 +12617,7 @@ Answer with the JSON object only.` }
     const sorted = !q || !!filter.sort;
     if (sort.needs && sorted && !facets[sort.needs[0]] && blank[sort.needs[0]] === void 0) facets[sort.needs[0]] = [sort.needs[1]];
     const desc = filter.direction === "DESC";
-    if (hideMissing) {
+    if (hideUnheld) {
       none2.inLibrary = [...none2.inLibrary ?? [], "no"];
     } else if (!facets.sceneCount && !none2.sceneCount && blank.sceneCount === void 0) {
       facets.sceneCount = ["1..1000000"];
@@ -13712,6 +13712,10 @@ Answer with the JSON object only.` }
       return !(tpdbDay && stashDay && tpdbDay !== stashDay);
     });
   }
+  function rememberPerformerNumber(host, id, numericId) {
+    if (numericId === void 0) return Promise.resolve();
+    return rememberThePornDBNumbers(host, [[`performers/${thePornDBUuidOf(id)}`, numericId]]).catch(() => void 0);
+  }
   async function rememberPerformerRows(host, rows2) {
     if (rows2.length === 0) return;
     await rememberThePornDBNames(host, rows2.map((r) => ["performer", r.id, r.name])).catch(() => void 0);
@@ -13723,17 +13727,15 @@ Answer with the JSON object only.` }
     if (!words7) return { extraCount: 0, extras: [] };
     const { page, perPage } = pageOf3(q.filter);
     const from = (page - 1) * perPage;
-    const stashRemaining = Math.max(0, perPage - q.stashPerformers.length);
+    const stashRemaining = Math.max(0, perPage - Math.max(0, q.stashCount - from));
     const extraOffset = Math.max(0, from - q.stashCount);
-    const startPage = Math.floor(extraOffset / TPDB_PAGE) + 1;
-    const skip = extraOffset - (startPage - 1) * TPDB_PAGE;
-    const want = stashRemaining > 0 ? skip + stashRemaining : 0;
+    const want = stashRemaining > 0 ? extraOffset + stashRemaining : 0;
     const ask2 = live2(host, q.answerBy);
     const allowed = genderAllowed(q.criteria, q.shown);
     let rawTotal = null;
     let dropped = 0;
     const kept2 = [];
-    for (let n2 = startPage; n2 <= LAST_TPDB_PAGE; n2++) {
+    for (let n2 = 1; n2 <= LAST_TPDB_PAGE; n2++) {
       const got = await ask2.ask("/performers", { q: words7, page: n2, per_page: TPDB_PAGE }, pageShape("performer"));
       if (!got) break;
       rawTotal ??= got.total;
@@ -13751,7 +13753,7 @@ Answer with the JSON object only.` }
       if (want === 0 || kept2.length >= want || got.rows.length < TPDB_PAGE) break;
     }
     const extraCount = rawTotal === null ? 0 : Math.max(0, rawTotal - dropped);
-    const picked = stashRemaining > 0 ? kept2.slice(skip, skip + stashRemaining) : [];
+    const picked = stashRemaining > 0 ? kept2.slice(extraOffset, extraOffset + stashRemaining) : [];
     await rememberPerformerRows(host, picked);
     return { extraCount, extras: picked.map((r) => toPerformer(r, q.starred)) };
   }
@@ -13778,10 +13780,7 @@ Answer with the JSON object only.` }
     const row2 = await itemRow(host, kind, live2(host, answerBy), id);
     if (row2 && row2.id === id.toLowerCase()) {
       await rememberThePornDBNames(host, [[kind, id, row2.name]]);
-      if (kind === "performer") {
-        const num = row2.numericId;
-        if (num !== void 0) await rememberThePornDBNumbers(host, [[`performers/${thePornDBUuidOf(id)}`, num]]).catch(() => void 0);
-      }
+      if (kind === "performer") await rememberPerformerNumber(host, id, row2.numericId);
     }
     return row2 ? { ...row2, id } : null;
   }
@@ -16749,18 +16748,19 @@ Answer with the JSON object only.` }
     const own = favouritesOnly2(criteria) || isSet(criteria.rating100);
     const fromCatalogue2 = !own && await performersReady(host).catch(() => false) ? catalogueQuery(filter, withoutMarkers(criteria), limited ? shown : [], allKept) : null;
     const perPage = Math.max(1, Math.min(MAX_DIRECTORY_PAGE, (filter.per_page ?? 25) < 0 ? MAX_DIRECTORY_PAGE : filter.per_page || 25));
+    const readCatalogue = () => cataloguePage(host, fromCatalogue2, Math.max(1, filter.page ?? 1), perPage).then((r) => ({ count: r.count, list: r.performers }));
     const askLiveFirst = !allKept && !own && canAskStashDbLive(filter, criteria);
     let usedCatalogue = Boolean(fromCatalogue2) && !askLiveFirst;
     let result;
     if (usedCatalogue) {
-      result = await cataloguePage(host, fromCatalogue2, Math.max(1, filter.page ?? 1), perPage).then((r) => ({ count: r.count, list: r.performers }));
+      result = await readCatalogue();
     } else {
       try {
         result = await rows(host, "performer", filter, criteria, mine, (id) => db.performer(id), query);
       } catch (caught) {
         if (!(caught instanceof StashDBError) || !fromCatalogue2) throw caught;
         usedCatalogue = true;
-        result = await cataloguePage(host, fromCatalogue2, Math.max(1, filter.page ?? 1), perPage).then((r) => ({ count: r.count, list: r.performers }));
+        result = await readCatalogue();
       }
     }
     const { count: count3, list } = result;
@@ -16776,7 +16776,7 @@ Answer with the JSON object only.` }
         starred: mine.starred,
         shown,
         stashCount: count3,
-        stashPerformers: shownList.map((p) => ({ name: p.name, aliases: p.aliases, birth_date: p.birth_date })),
+        stashPerformers: page.map(([p]) => ({ name: p.name, aliases: p.aliases, birth_date: p.birth_date })),
         answerBy
       });
       if (extraCount > 0 || extras.length > 0) {
@@ -16823,17 +16823,17 @@ Answer with the JSON object only.` }
   }
   async function findPerformer(host, db, id, mine = NONE) {
     if (sourceOfId(id) !== "stashdb") return null;
-    await askStashDb(host, { kind: "performer", id });
     const p = await db.performer(id);
     if (!p) return null;
+    await askStashDb(host, { kind: "performer", id });
     remember(host, "performer", p.id, p.name);
     return toStashPerformer(p, await sceneCount(host, "performer", p), mine.starred.includes(p.id), mine.ratings?.[p.id] ?? null);
   }
   async function findStudio(host, db, id, mine = NONE) {
     if (sourceOfId(id) !== "stashdb") return null;
-    await askStashDb(host, { kind: "studio", id });
     const s = await db.studio(id);
     if (!s) return null;
+    await askStashDb(host, { kind: "studio", id });
     remember(host, "studio", s.id, s.name);
     const logos = await chooseLogos(host, withRelatives([s]));
     return toStashStudio(s, await sceneCount(host, "studio", s), mine.starred.includes(s.id), mine.ratings?.[s.id] ?? null, logos);

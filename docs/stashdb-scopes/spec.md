@@ -154,9 +154,11 @@ And what is looked up is kept for good, so a Catalogue that starts small grows w
   `lookups/ask/stashdb/<kind>/<id>`) on non-whole Scopes, and `FindTags` stops hiding Tags with 0
   held Scenes. With both keys saved, a name search on `FindPerformers` (`q`, `name`, or `aliases`,
   with no StashDB-only filters or random sort) also asks ThePornDB live (`thePornDBPerformerExtras`,
-  within `answerBy`, paced and cached 10 minutes), appending deduplicated ThePornDB-only Performers
-  after StashDB's and remembering their names and numeric ids. `FindPerformer` resolves an unpaired
-  `tpdb-` Performer live whenever a ThePornDB token is saved.
+  within `answerBy`, paced and kept 10 minutes), appending ThePornDB-only Performers not already
+  on StashDB after StashDB's and remembering their names and numeric ids. `FindPerformer` resolves
+  an unpaired `tpdb-` Performer live whenever a ThePornDB token is saved. Known limits:
+  cross-page name comparison sees only the current page's StashDB rows, and `FindTags` sorted by
+  `scenes_count` without a filter still reads the local tally shortcut.
 - **When it runs:** StashDB's adapter on every Scope but the whole (from a year on included), with a
   StashDB key; ThePornDB's as today, with a token. On the whole of StashDB nothing is looked up on
   StashDB.
