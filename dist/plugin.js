@@ -1031,7 +1031,7 @@
       if (facts.record.newScenesKept !== void 0) return { fact: "New Scenes are being imported from ThePornDB, not synced yet.", next: "" };
       return facts.record.studioImported !== void 0 ? { fact: "Studios are being imported from ThePornDB, not synced yet.", next: "" } : {
         fact: "Nothing is imported from ThePornDB yet.",
-        next: "Press Build the Catalogue on the Status page: it imports the Days of recent Scenes, the newest first."
+        next: "Press Build the Catalogue on the Status page: it imports ThePornDB's days of recent Scenes, the newest first."
       };
     }
     if (!facts.keySaved) return { fact: "Nothing is built yet.", next: sourceInstruction(sourceKeys(facts)) };
@@ -1068,7 +1068,7 @@
       });
       sourceConnected = (keys) => (keys.stashdb === "ok" || keys.thePornDB === "ok") && keys.stashdb !== "rejected" && keys.thePornDB !== "rejected";
       HOURS = "A full build takes hours and carries on while this page is closed.";
-      NEW_SCENES = "Press Build the Catalogue: it imports ThePornDB's Days of recent Scenes, the newest first, then each new day.";
+      NEW_SCENES = "Press Build the Catalogue: it imports ThePornDB's days of recent Scenes, the newest first, then each new day.";
     }
   });
 
@@ -18223,17 +18223,19 @@ Answer with the JSON object only.` }
   function recentDaysIn(settings) {
     const set = settings[RECENT_DAYS_SETTING];
     if (set === void 0 || set === null || set === "") return DEFAULT_RECENT_DAYS;
-    const days = Number(set);
-    return Number.isFinite(days) && days >= 1 ? Math.min(Math.floor(days), MOST_RECENT_DAYS) : 0;
+    return clampRecentDays(Number(set));
   }
   function thePornDBRecentDaysIn(settings, splitSaved = true) {
     const set = settings[THEPORNDB_RECENT_DAYS_SETTING];
-    if (set === void 0 || set === null || set === "") return recentDaysIn(settings);
+    if (set === void 0 || set === null || set === "") return splitSaved ? DEFAULT_RECENT_DAYS : recentDaysIn(settings);
     const days = Number(set);
     const old = settings[RECENT_DAYS_SETTING];
     const oldSet = old !== void 0 && old !== null && old !== "";
     if (!splitSaved && days === DEFAULT_RECENT_DAYS && oldSet) return recentDaysIn(settings);
-    return Number.isFinite(days) && days >= 1 ? Math.min(Math.floor(days), MOST_RECENT_DAYS) : 0;
+    return clampRecentDays(days);
+  }
+  async function readRecentSplitSaved(kv) {
+    return await Promise.resolve(kv.get(RECENT_SPLIT_KEY)).catch(() => null) !== null;
   }
   async function noteRecentDaysSplit(host) {
     try {
@@ -18282,8 +18284,7 @@ Answer with the JSON object only.` }
   }
   async function readThePornDBRecentDays(host) {
     const settings = await readSettings(host) ?? {};
-    const splitSaved = await Promise.resolve(host.kv.get(RECENT_SPLIT_KEY)).catch(() => null) !== null;
-    return thePornDBRecentDaysIn(settings, splitSaved);
+    return thePornDBRecentDaysIn(settings, await readRecentSplitSaved(host.kv));
   }
   function rollingWindowIn(settings) {
     const set = settings[KEEP_UNTOUCHED_SETTING];
@@ -18292,10 +18293,9 @@ Answer with the JSON object only.` }
   }
   async function readThePornDBKeptByDateDays(host) {
     const settings = await readSettings(host) ?? {};
-    const splitSaved = await Promise.resolve(host.kv.get(RECENT_SPLIT_KEY)).catch(() => null) !== null;
-    return thePornDBKeptByDateDays(settings, splitSaved);
+    return thePornDBKeptByDateDays(settings, await readRecentSplitSaved(host.kv));
   }
-  var SCOPE_SETTING, SCOPE_KINDS, RECENT_DAYS_SETTING, THEPORNDB_RECENT_DAYS_SETTING, RECENT_SPLIT_KEY, DEFAULT_RECENT_DAYS, MOST_RECENT_DAYS, SCOPE_UNCHOSEN_TEXT, year2, scopeHoldsAll, stashDbAllKept, chosenIn, KEEP_UNTOUCHED_SETTING, MOST_KEEP_DAYS, DEFAULT_KEEP_DAYS, stashDbKeptByDateDays, thePornDBKeptByDateDays, recentFrom;
+  var SCOPE_SETTING, SCOPE_KINDS, RECENT_DAYS_SETTING, THEPORNDB_RECENT_DAYS_SETTING, RECENT_SPLIT_KEY, DEFAULT_RECENT_DAYS, MOST_RECENT_DAYS, SCOPE_UNCHOSEN_TEXT, year2, clampRecentDays, scopeHoldsAll, stashDbAllKept, chosenIn, KEEP_UNTOUCHED_SETTING, MOST_KEEP_DAYS, DEFAULT_KEEP_DAYS, stashDbKeptByDateDays, thePornDBKeptByDateDays, recentFrom;
   var init_scope = __esm({
     "src/catalogue/scope.ts"() {
       "use strict";
@@ -18313,6 +18313,7 @@ Answer with the JSON object only.` }
         const n2 = typeof v === "number" ? v : typeof v === "string" && v.trim() !== "" ? Number(v) : NaN;
         return Number.isFinite(n2) && n2 > 0 ? Math.floor(n2) : 0;
       };
+      clampRecentDays = (days) => Number.isFinite(days) && days >= 1 ? Math.min(Math.floor(days), MOST_RECENT_DAYS) : 0;
       scopeHoldsAll = (scope) => scope === null || scope.kind === "whole";
       stashDbAllKept = (settings) => scopeHoldsAll(scopeIn(settings));
       chosenIn = (settings) => Object.values(SCOPE_KINDS).includes(settings[SCOPE_SETTING]);
@@ -23331,7 +23332,7 @@ Answer with the JSON object only.` }
   async function judge(host, items, settings, swept, now) {
     const today = dayOf(now);
     const windowDays2 = rollingWindowIn(settings);
-    const splitSaved = await Promise.resolve(host.kv.get(RECENT_SPLIT_KEY)).catch(() => null) !== null;
+    const splitSaved = await readRecentSplitSaved(host.kv);
     const stashByDate = stashDbKeptByDateDays(settings);
     const tpdbRecentDays = thePornDBRecentDaysIn(settings, splitSaved);
     const tpdbByDate = thePornDBKeptByDateDays(settings, splitSaved);
@@ -26594,7 +26595,7 @@ ${phrase}`);
       // ThePornDB's sync, once the Catalogue holds its Scenes: synced, or why not (`theporndb/sync.ts`).
       ...thePornDB ? [thePornDB] : [],
       ...thePornDBRows,
-      ...newScenes ? [row("new-scenes", "Days of recent Scenes", newScenes)] : [],
+      ...newScenes ? [row("new-scenes", "ThePornDB's days of recent Scenes", newScenes)] : [],
       ...scope.removal
     ];
     const today = prewarm.today?.day === utcDay(now) ? prewarm.today.started : 0;

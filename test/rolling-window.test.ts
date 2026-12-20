@@ -251,6 +251,15 @@ describe("The Rolling window", () => {
       assert.deepEqual(held(w), [stashId], "StashDB Scene kept by recentDays: 25; ThePornDB Scene removed past theporndbRecentDays: 5");
     }),
   );
+
+  it(
+    "falls back from an overlaid theporndbRecentDays (30) to recentDays (5) in removal before the first save after splitting",
+    withClock(T0, async () => {
+      const w = await install({ keepUntouchedDays: 5, recentDays: 5, theporndbRecentDays: 30 }, [other(1, "2026-12-05")]);
+      await twoPasses(w);
+      assert.deepEqual(held(w), [], "15-day-old ThePornDB Scene removed using fallback recentDays: 5 before scope/recent-split is written");
+    }),
+  );
 });
 
 
