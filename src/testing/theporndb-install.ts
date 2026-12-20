@@ -23,7 +23,7 @@ export function thePornDBInstall(tpdb = new FakeThePornDB(() => Date.now())) {
   const h = new MemoryHost({ sources: {} });
   h.secrets.set(THEPORNDB_KEY_SECRET, FakeThePornDB.TOKEN);
   // Days of recent Scenes 0, so a test sees only what it drives (left empty, it is 30).
-  (h as unknown as { settings: unknown }).settings = { get: () => ({ hintProviders: false, recentDays: 0 }) };
+  (h as unknown as { settings: unknown }).settings = { get: () => ({ hintProviders: false, recentDays: 0, theporndbRecentDays: 0 }) };
   (h as unknown as { http: unknown }).http = httpOf((request) => {
     if (request.url.startsWith("https://api.theporndb.net/")) return tpdb.fetch(request);
     return { status: 404, headers: {}, body: "" };

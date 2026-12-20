@@ -52,7 +52,7 @@ describe("the steps the manifest declares", () => {
     assert.deepEqual(steps.filter((s) => s.optional).map((s) => s.key), ["import", "folders"]);
   });
 
-  it("collects only settings the schema has, and the Catalogue, What to import and ThePornDB tabs entire, in order", () => {
+  it("collects only settings the schema has, and the StashDB, What to import and ThePornDB tabs entire, in order", () => {
     const keys = new Set<string>();
     const walk = (v: unknown): void => {
       if (Array.isArray(v)) v.forEach(walk);
@@ -64,7 +64,7 @@ describe("the steps the manifest declares", () => {
     };
     walk(schema);
     for (const s of steps) for (const f of s.fields ?? []) assert.ok(keys.has(f), `${s.key}: ${f}`);
-    const tabs = (schema.groups as Array<{ id: string; fields: Array<{ key: string }> }>).filter((g) => ["catalogue", "import", "theporndb"].includes(g.id));
+    const tabs = (schema.groups as Array<{ id: string; fields: Array<{ key: string }> }>).filter((g) => ["stashdb", "import", "theporndb"].includes(g.id));
     assert.equal(tabs.length, 3);
     assert.deepEqual(
       steps.find((s) => s.key === "import")!.fields,

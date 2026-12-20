@@ -78,6 +78,7 @@ const V1_SETTINGS: Record<string, Record<string, unknown>> = {
 const ADDED_SINCE_V1: Record<string, Record<string, unknown>> = {
   stashdbScope: { kind: "select", default: null, options: ["whole", "fromYear", "recent"] },
   recentDays: { kind: "number", default: 30, min: 0, max: 365 },
+  theporndbRecentDays: { kind: "number", default: 30, min: 0, max: 365 },
   keepUntouchedDays: { kind: "number", default: 30, min: 1, max: 365 },
   creatorSites: { kind: "select", default: "lookups", options: ["lookups", "false", "true"] },
   jav: { kind: "bool", default: false },
@@ -108,13 +109,13 @@ describe("the settings' keys", () => {
 });
 
 describe("the settings an Owner sees", () => {
-  // #92: one tab per thing an Owner decides, in the order they decide it; nothing folded under
-  // every tab (Ether draws an `advanced` group at the foot of each one).
+  // Each Catalogue source has its own tab; nothing folded under every tab (Ether draws an
+  // `advanced` group at the foot of each one).
   it("are five tabs in the order an Owner decides, none folded", () => {
     assert.deepEqual(
       schema.groups.map((g) => [g.id, g.title, g.advanced === true]),
       [
-        ["catalogue", "Catalogue", false],
+        ["stashdb", "StashDB", false],
         ["import", "What to import", false],
         ["theporndb", "ThePornDB", false],
         ["playing", "Playing Scenes", false],
@@ -124,13 +125,11 @@ describe("the settings an Owner sees", () => {
   });
 
   it("hold each tab's fields in order", () => {
-    assert.deepEqual(labels("Catalogue"), [
-      // StashDB's Scope first, with no default (docs/stashdb-scopes; declared null, #90), its year, and the Recent days both sources use.
+    assert.deepEqual(labels("StashDB"), [
+      // StashDB's Scope first, with no default (docs/stashdb-scopes; declared null, #90), its year, and its Recent days.
       "StashDB's Scope",
       "Released from (year)",
       "Days of recent Scenes",
-      // The Rolling window (#67), beside the Recent days it defaults to.
-      "Keep untouched Scenes for (days)",
       // Shown only on StashDB's card on Ether's Integrations page: Ether prunes it from the drawer.
       "StashDB API key",
     ]);
@@ -150,8 +149,11 @@ describe("the settings an Owner sees", () => {
       "List Scenes before their release date",
       // Who is listed, beside the genders it follows when left empty.
       "Performers screens list",
+      // The Rolling window (#67), shared by both sources.
+      "Keep untouched Scenes for (days)",
     ]);
     assert.deepEqual(labels("ThePornDB"), [
+      "ThePornDB's days of recent Scenes",
       "ThePornDB's creator sites",
       "ThePornDB's JAV titles",
       "ThePornDB's movies",
@@ -212,8 +214,15 @@ describe("the settings an Owner sees", () => {
   });
 
   it("say that StashDB's Scope comes first, and warn before saving that a smaller one removes untouched Scenes (#68)", () => {
-    assert.match(group("Catalogue").description!, /With StashDB, choose its Scope first: nothing is built until you do\./);
+    assert.match(group("StashDB").description!, /With a StashDB API key, choose its Scope first: nothing is built until you do\./);
     assert.match(field("stashdbScope").description!, /A smaller Scope later removes untouched Scenes\./);
+    assert.match(field("importFromYear").description!, /StashDB/);
+    assert.doesNotMatch(field("importFromYear").description!, /ThePornDB/);
+    assert.match(field("recentDays").description!, /StashDB/);
+    assert.doesNotMatch(field("recentDays").description!, /ThePornDB/);
+    assert.match(field("theporndbRecentDays").description!, /ThePornDB/);
+    assert.doesNotMatch(field("theporndbRecentDays").description!, /StashDB/);
+    assert.match(field("keepUntouchedDays").description!, /either source/);
   });
 
   // #19, #90, #92: the drawer drops the integration cards' keys from the values `visibleWhen` reads,
@@ -221,9 +230,9 @@ describe("the settings an Owner sees", () => {
   // says it in the step that asks them.
   it("say once, on ThePornDB's tab and in set-up's step, that its settings need its token, and name no source on the settings both use", () => {
     assert.match(group("ThePornDB").description!, /Only with a ThePornDB API token\./);
-    for (const key of ["creatorSites", "jav", "movies"]) assert.doesNotMatch(field(key).description!, /API token/, key);
+    for (const key of ["theporndbRecentDays", "creatorSites", "jav", "movies"]) assert.doesNotMatch(field(key).description!, /API token/, key);
     const importStep = manifest.ether.contributes.setup.steps.find((s) => s.key === "import")!;
-    assert.match(importStep.body, /creator sites, JAV titles and movies need a ThePornDB API token\./);
+    assert.match(importStep.body, /ThePornDB's settings need a ThePornDB API token\./);
     for (const key of ["showUpcoming", "excludeTags", "excludeStudios", "minMinutes"]) assert.doesNotMatch(field(key).description!, /StashDB/, key);
     for (const key of ["prewarmPerDay", "packFavourites", "tpbHints"]) assert.match(field(key).description!, /StashDB/, `${key} works on StashDB's Scenes or Favourites alone`);
   });
@@ -296,7 +305,7 @@ describe("the settings' and set-up's texts", () => {
       assert.equal(typeof f.default, "number", f.key);
       assert.doesNotMatch(f.description ?? "", /empty/i, f.key);
     }
-    assert.deepEqual([field("recentDays").default, field("keepUntouchedDays").default], [30, 30]);
+    assert.deepEqual([field("recentDays").default, field("theporndbRecentDays").default, field("keepUntouchedDays").default], [30, 30, 30]);
   });
 
   it("keep each warning, in one short sentence", () => {

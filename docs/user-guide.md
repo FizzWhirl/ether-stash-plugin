@@ -193,15 +193,15 @@ Scenes have been read, so its first Scenes the import meets are kept as a studio
 none (a Studio found to be a single creator's stays out of a search too); **On** keeps them like any
 other. A switch saved before this choice existed stays Off or On.
 A Studio's whole history, its own sites' too, comes from a Viewer's Favourite: favourite it in
-StashFlow, and its Scenes are imported and kept for as long as it is a Favourite. **Days of recent
-Scenes** (in the Catalogue tab) keeps every Scene ThePornDB dates on each of the last that many days, up to yesterday, and
+StashFlow, and its Scenes are imported and kept for as long as it is a Favourite. **ThePornDB's days of recent
+Scenes** (in the ThePornDB tab) keeps every Scene ThePornDB dates on each of the last that many days, up to yesterday, and
 rolls forward a day each day (Background work's "New Scenes from ThePornDB"). It is 30 as installed,
 so a new install has the last month to browse (with a StashDB key too, where it fills the newest days
 StashDB's users have not added yet); set 0 to stop it. A day is about 3,900 Scenes before the other choices (about 500 once creator sites are
 left out) and 150 requests. ThePornDB fills a day in over weeks (a month on, a day lists about 40%
 more studio Scenes than the day after it ended), so each day is walked again when it is 7 days old
 and again at 30 days, keeping only what was added since: about 150 more requests each time, two such
-walks a day, after the new days. The walk at 30 days runs only while Days of recent Scenes or **Keep
+walks a day, after the new days. The walk at 30 days runs only while ThePornDB's days of recent Scenes or **Keep
 untouched Scenes for** is more than 30, as otherwise what it brought would be removed as it came
 (see [Untouched Scenes leave](#untouched-scenes-leave)). A day already more than 30 days old when you raise the days gets
 its first walk only. So a long window takes hours at first (with ThePornDB alone its days go ahead of the rest of
@@ -292,7 +292,7 @@ panel says they are no longer synced. Nothing is deleted.
 
 ### 2. Choose what to import (optional)
 
-This step asks the settings of three tabs, later found in the add-on's settings: **Catalogue**,
+This step asks the settings of three tabs, later found in the add-on's settings: **StashDB**,
 **What to import** and **ThePornDB** (see [Settings](#settings)). With StashDB, choose **StashDB's Scope** first; none is chosen for you, and nothing is built until
 you choose:
 
@@ -340,10 +340,10 @@ fetches it as it is then. StashDB's 500 trending Scenes, fetched once a day, are
 #### Untouched Scenes leave
 
 What is looked up does not stay for good, or the Catalogue would grow without end. **Keep untouched
-Scenes for (days)** (in the Catalogue tab; 30 as installed, 1 to 365) is the Rolling window: once a day Background work ("Removing untouched Scenes") removes each Scene
+Scenes for (days)** (in the What to import tab; 30 as installed, 1 to 365) is the Rolling window: once a day Background work ("Removing untouched Scenes") removes each Scene
 outside its source's Scope that nobody touched and that was not looked up or opened within that many
-days. A Recent days Scene is counted from its date (by the longer of the Rolling window and the Days
-of recent Scenes), so the recent days roll on, ThePornDB's too. A removed Scene is found again by the
+days. A Recent days Scene is counted from its date (by the longer of the Rolling window and that source's
+Recent days), so the recent days roll on, ThePornDB's too. A removed Scene is found again by the
 next search or page that reaches it. Never removed:
 
 - a Scene played, rated, starred or put in a playlist in StashFlow or Kodi, by any Viewer;
@@ -384,10 +384,10 @@ length, Performers' ages, and Tags and Studios to leave out. Each choice is expl
 [Settings](#settings). Choose now: changing these after the first build means checking every
 StashDB Scene again (a smaller Scope aside, above).
 
-With ThePornDB alone the add-on imports the Days of recent Scenes, the Scenes your sources
+With ThePornDB alone the add-on imports **ThePornDB's days of recent Scenes**, the Scenes your sources
 find Releases of, your Viewers' Favourite Studios and Performers, and what a Viewer opens or
 searches for, and these choices say which of their Scenes are kept. To widen it, set a
-different number of **Days of recent Scenes** (30 as installed; see above), or favourite a Studio in StashFlow. **ThePornDB's creator sites** is Only when looked up: a creator's
+different number of **ThePornDB's days of recent Scenes** (30 as installed; see above), or favourite a Studio in StashFlow. **ThePornDB's creator sites** is Only when looked up: a creator's
 own page or Studio comes in only when a Viewer looks it up or a Favourite brings it (see above). These ThePornDB settings are together at the
 foot of the step; without a ThePornDB token they do nothing.
 
@@ -502,21 +502,18 @@ synced, and has a switch: turned off, the Catalogue stops syncing (the Status pa
 so) and keeps what it holds; Play and your own files still look names up on
 StashDB. Turn it on again to sync. Delete on the card removes the key and turns it off.
 
-**Catalogue** is how much of each source is imported ahead, and how long the other Scenes stay.
-With StashDB, choose its Scope first.
+**StashDB** is how much of StashDB is imported ahead. With a StashDB API key, choose its Scope first.
 
 - **StashDB's Scope**: the whole of StashDB, from a year on, or Recent days only (see
   [Choose what to import](#2-choose-what-to-import-optional)). No default.
-- **Released from (year)**: with From a year on, the Scenes before that year are left out of the
-  build and looked up instead (2010 leaves out about 12%). Shown on From a year on, and while no
+- **Released from (year)**: with From a year on, StashDB Scenes before that year are left out of
+  the build and looked up instead (2010 leaves out about 12%). Shown on From a year on, and while no
   Scope is chosen; hidden on the whole of StashDB and on Recent days only.
-- **Days of recent Scenes** (30, up to 365): StashDB's days on Recent days only, and
-  ThePornDB's days always. 0: no recent Scenes from either.
-- **Keep untouched Scenes for (days)** (30, 1 to 365; a 0 saved by an earlier build reads as 30): the Rolling window, after which a Scene nobody touched leaves (see
-  [Untouched Scenes leave](#untouched-scenes-leave), and its warning on Ether's own apps).
+- **Days of recent Scenes** (30, up to 365): on Recent days only, StashDB imports the Scenes of this
+  many recent days, then each new day. Shown only on Recent days only. 0: none.
 
-**What to import** says which Scenes the Catalogue keeps, from either source. Scenes left out are
-not stored. A walk of every Scene (the build, or a rewrite) asks StashDB
+**What to import** says which Scenes the Catalogue keeps, from either source, and how long untouched
+ones stay. Scenes left out are not stored. A walk of every Scene (the build, or a rewrite) asks StashDB
 without those left out by Tag or Studio, or outside the Scope's dates, so they are not even
 downloaded and the walk is shorter; an hourly sync's changed Scenes are downloaded and then left
 out.
@@ -549,11 +546,18 @@ before downloads all of StashDB once for that rewrite, to find the Scenes to rem
 - **Performers screens list**: who the Performers screens list. Left empty, they list the genders
   you set to Required, or everyone when none is. Pick genders here to list exactly those instead.
   Everyone still shows on their own Scenes and in search.
+- **Keep untouched Scenes for (days)** (30, 1 to 365; a 0 saved by an earlier build reads as 30):
+  the Rolling window, after which an untouched Scene from either source outside its Scope leaves (see
+  [Untouched Scenes leave](#untouched-scenes-leave), and its warning on Ether's own apps).
 
 0 means no limit for every other number here (Ether's settings cannot leave a number empty).
 
-**ThePornDB** holds the Scenes only ThePornDB lists. They do nothing without a ThePornDB token.
+**ThePornDB** holds ThePornDB's Recent days and the Scenes only ThePornDB lists. They do nothing
+without a ThePornDB token.
 
+- **ThePornDB's days of recent Scenes** (30, up to 365): ThePornDB imports the Scenes of this many
+  recent days, then each new day. 0: none. Upgraded installs keep their earlier Days of recent Scenes
+  value for both sources until settings are next saved.
 - **ThePornDB's creator sites** (Only when looked up), **ThePornDB's JAV titles**, **ThePornDB's movies** (both off): see
   [Connect a Catalogue source](#1-connect-a-catalogue-source-required).
 
