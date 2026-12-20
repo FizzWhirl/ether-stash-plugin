@@ -84,7 +84,7 @@ describe("ThePornDB's sync's reads of wanted histories", () => {
     const sites = Array.from({ length: WANTED_READS + 10 }, (_, i) => site(100 + i, `Studio ${i}`));
     tpdb.sites = sites;
     const w = thePornDBInstall(tpdb);
-    for (const s of sites) await wantHistory(w.h, { kind: "studio", id: `tpdb-${s.uuid}` }, "always");
+    for (const s of sites) await favourite(w, `tpdb-${s.uuid}`);
     // Every walk done: only the sync reads them.
     for (const key of await w.h.kv.list(HISTORY_PREFIX)) {
       const walk = JSON.parse((await w.h.kv.get(key))!) as Record<string, unknown>;
@@ -126,19 +126,19 @@ describe("a Favourite made before ThePornDB's token was saved", () => {
 });
 
 describe("the Status page's ThePornDB figures", () => {
-  it("count the Studios imported by reason and the Scenes held, and say when ThePornDB asked to wait", withClock(T0, async () => {
+  it("count the Favourite Studios imported and the Scenes held, and say when ThePornDB asked to wait", withClock(T0, async () => {
     const tpdb = new FakeThePornDB(() => Date.now());
     const meadow = site(12, "Meadow Films");
     tpdb.scenes = [scene(1, harbour, "Harbour Lights", 3), scene(2, harbour, "Harbour Nights", 4), scene(3, meadow, "Meadow Morning", 5)];
     tpdb.sites = [harbour, meadow];
     const w = thePornDBInstall(tpdb);
     await favourite(w, `tpdb-${harbour.uuid}`);
-    await wantHistory(w.h, { kind: "studio", id: `tpdb-${meadow.uuid}` }, "always");
+    await favourite(w, `tpdb-${meadow.uuid}`);
     await runBackgroundWork(w);
     mock.timers.setTime(Date.now() + 2 * HOUR);
     await runBackgroundWork(w);
     const value = async (key: string) => (await statusPage(w.h)).data.catalogue.find((r) => r.key === key)?.value;
-    assert.equal(await value("theporndb-studios"), "1 Favourite, 1 always");
+    assert.equal(await value("theporndb-studios"), "2");
     assert.match(String(await value("theporndb-scenes")), /^3 \(counted /);
     assert.equal(await value("theporndb-cooldown"), undefined);
     await w.h.kv.put(PACE_KEY, JSON.stringify({ v: 1, next: 0, until: Date.now() + 5 * 60_000, cooldownMs: 300_000 }));

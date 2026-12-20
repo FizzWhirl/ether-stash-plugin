@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { describe, it } from "node:test";
+import { nothingYet, setupProgress, type SetupFacts } from "../src/status/setup.ts";
 
 interface Field {
   key: string;
@@ -22,6 +23,9 @@ interface Group {
 }
 
 const schema = JSON.parse(await readFile(new URL("../settings.schema.json", import.meta.url), "utf8")) as { groups: Group[] };
+const manifest = JSON.parse(await readFile(new URL("../manifest.json", import.meta.url), "utf8")) as {
+  ether: { contributes: { setup: { intro: string; closing: string; steps: { key: string; body: string; fieldHelp?: Record<string, string> }[] } } };
+};
 const group = (title: string) => schema.groups.find((g) => g.title === title)!;
 const fields = schema.groups.flatMap((g) => g.fields);
 const field = (key: string) => fields.find((f) => f.key === key)!;
@@ -68,7 +72,6 @@ describe("the settings an Owner sees", () => {
       "ThePornDB's creator sites",
       "ThePornDB's JAV titles",
       "ThePornDB's movies",
-      "ThePornDB Studios to always import",
       // Shown only on StashDB's and ThePornDB's cards on Ether's Integrations page: Ether prunes them from the drawer.
       "StashDB API key",
       "ThePornDB API token",
@@ -127,16 +130,14 @@ describe("the settings an Owner sees", () => {
     for (const key of ["tpbHints", "porntubeHints", "asaHints"]) assert.deepEqual([field(key).kind, field(key).default], ["bool", true]);
   });
 
-  it("say that StashDB's Scope comes first, then what changing it later does to each source", () => {
-    const text = group("What to import").description!;
-    assert.match(text, /With StashDB, choose its Scope first: nothing is built until you do\. Changing these after the first build checks every StashDB Scene again, but for a smaller Scope, which removes the Scenes it leaves out that nobody touched\./);
-    assert.match(field("stashdbScope").description!, /A smaller Scope later .* removes the Scenes it leaves out unless played, rated, starred, in a playlist, or with a Local file or a Pack file Matched to it, .*a removed Scene is found again by a search or a page\./, "warned before saving (#68)");
-    assert.match(text, /A ThePornDB Scene is checked when it is kept, so one kept before a change stays\./);
+  it("say that StashDB's Scope comes first, and warn before saving that a smaller one removes untouched Scenes (#68)", () => {
+    assert.match(group("What to import").description!, /With StashDB, choose its Scope first: nothing is built until you do\./);
+    assert.match(field("stashdbScope").description!, /A smaller Scope later removes untouched Scenes\./);
   });
 
   // #19: Ether cannot hide a field by whether a secret is saved, so each says it.
   it("say on each ThePornDB setting that it needs ThePornDB's token, and name no source on the settings both use", () => {
-    for (const key of ["creatorSites", "jav", "movies", "alwaysImportStudios"]) assert.match(field(key).description!, /Only with a ThePornDB API token\.$/, key);
+    for (const key of ["creatorSites", "jav", "movies"]) assert.match(field(key).description!, /Only with a ThePornDB API token\.$/, key);
     for (const key of ["showUpcoming", "excludeTags", "excludeStudios", "minMinutes"]) assert.doesNotMatch(field(key).description!, /StashDB/, key);
     for (const key of ["prewarmPerDay", "packFavourites", "tpbHints"]) assert.match(field(key).description!, /StashDB/, `${key} works on StashDB's Scenes or Favourites alone`);
   });
@@ -167,5 +168,55 @@ describe("the settings an Owner sees", () => {
     assert.equal(group("Fine tuning").fields.includes(first), false, "in plain view, not folded");
     for (const text of shown) assert.doesNotMatch(text, /prewarm|site rip|megapack|the owner\b/i);
     assert.match(field("prewarmPerDay").description!, /Prepared ahead/);
+  });
+});
+
+// #88, the Owner testing as a new user: "All the set up descriptions are ridiculously long and
+// verbose. They should be kept very simple and easy to follow." The user guide keeps the full account.
+describe("the settings' and set-up's texts", () => {
+  const setup = manifest.ether.contributes.setup;
+  /** What the Owner reads: a Markdown link as its words. */
+  const read = (text: string) => text.replace(/\[([^\]]+)\]\([^)]+\)/g, "$1");
+  const within = (text: string, most: number, what: string) => assert.ok(read(text).length <= most, `${what}: ${read(text).length} characters, at most ${most}: ${text}`);
+
+  it("are short: a field's help at most 160 characters, a group's description and a set-up step's body at most 200", () => {
+    for (const f of fields) if (f.description) within(f.description, 160, f.key);
+    for (const g of schema.groups) if (g.description) within(g.description, 200, g.id);
+    for (const s of setup.steps) {
+      within(s.body, 200, s.key);
+      for (const [key, help] of Object.entries(s.fieldHelp ?? {})) within(help, 160, `${s.key}: ${key}`);
+    }
+    within(setup.intro, 200, "intro");
+    within(setup.closing, 200, "closing");
+  });
+
+  it("are short on the Status page's set-up checklist too: each step's instruction at most 200 characters", () => {
+    const sets: SetupFacts[] = [
+      { keySaved: false, thePornDBKeySaved: false, record: { v: 1 } },
+      { keySaved: true, thePornDBKeySaved: true, record: { v: 1, key: "rejected", thePornDB: "rejected" } },
+      { keySaved: true, record: { v: 1 } },
+      { keySaved: true, record: { v: 1, buildStarted: 1 }, building: "12,345 of 1,100,000 Scenes" },
+      { keySaved: false, thePornDBKeySaved: true, record: { v: 1 } },
+      { keySaved: false, thePornDBKeySaved: true, record: { v: 1, newScenesAsked: 1 }, newScenes: "3 of 30 days, 1,234 Scenes kept" },
+    ];
+    for (const facts of sets) {
+      for (const step of setupProgress(facts).steps) within(step.instruction, 200, `step ${step.number}`);
+      const empty = nothingYet(facts);
+      within(`${empty.fact} ${empty.next}`, 200, "nothing yet");
+    }
+  });
+
+  it("give every number field a default the add-on uses, and no help says what an empty field means", () => {
+    for (const f of fields.filter((f) => f.kind === "number")) {
+      assert.equal(typeof f.default, "number", f.key);
+      assert.doesNotMatch(f.description ?? "", /empty/i, f.key);
+    }
+    assert.deepEqual([field("recentDays").default, field("keepUntouchedDays").default], [30, 30]);
+  });
+
+  it("keep each warning, in one short sentence", () => {
+    assert.match(field("stashdbScope").description!, /smaller Scope later removes untouched Scenes/);
+    assert.match(field("stashdbScope").description!, /PostgreSQL/);
+    assert.match(field("keepUntouchedDays").description!, /Ether's own apps/);
   });
 });

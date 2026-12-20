@@ -1,7 +1,7 @@
 // JAV titles and movies from ThePornDB (#12, ADR-0008): ThePornDB keeps them in lists of their own
 // (`/jav`, `/movies`) beside its Scenes, each with a What to import switch, off by default. On, they
 // come into the same Scenes through the same rules as ThePornDB's Scenes (on demand, Favourites,
-// Studios to always import, the feed); off, none is kept, whatever fetched it (`keepThePornDBScenes`).
+// the feed); off, none is kept, whatever fetched it (`keepThePornDBScenes`).
 //
 // - **A JAV title** is a Scene whose Studio is its label (ThePornDB's site) and whose code is its
 //   product code (`matching/product-code.ts`); the feed finds it by a release's code

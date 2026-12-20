@@ -3,13 +3,13 @@
     {
       "id": "scope",
       "title": "What to import",
-      "description": "Which Scenes the Catalogue keeps, from either source. With StashDB, choose its Scope first: nothing is built until you do. Changing these after the first build checks every StashDB Scene again, but for a smaller Scope, which removes the Scenes it leaves out that nobody touched. A ThePornDB Scene is checked when it is kept, so one kept before a change stays. Scenes left out are never stored. Ages come from the Performers' birth dates on StashDB or ThePornDB. For each gender: Required means a Scene needs at least one such Performer, Left out means it has none.",
+      "description": "Which Scenes the Catalogue keeps, from either source. With StashDB, choose its Scope first: nothing is built until you do. Genders: Required needs one such Performer, Left out none.",
       "fields": [
         {
           "key": "stashdbScope",
           "kind": "select",
           "label": "StashDB's Scope",
-          "description": "Which of StashDB's Scenes are imported; none is chosen for you. The whole of StashDB: about 1.1 million Scenes, hours to build and tens of gigabytes of disk; PostgreSQL is recommended for it. From a year on: every Scene from Released from (year) on. Recent days only: the Scenes of the last Days of recent Scenes, built in minutes. On either of those two, a Viewer's search and a Studio's, Performer's or Tag's page look the rest up on StashDB as they are opened, and a Favourite Studio or Performer brings its whole history. Left empty on an install that built on 1.0: From a year on when Released from (year) is set, else the whole; on From a year on it now looks up the Scenes before the year too, and removes nothing it held. A smaller Scope later (the whole to a year or Recent days, a later year, fewer days) removes the Scenes it leaves out unless played, rated, starred, in a playlist, or with a Local file or a Pack file Matched to it, a little at a time in the background; a removed Scene is found again by a search or a page. A Pack is a Release that holds many Scenes. Only with a StashDB API key.",
+          "description": "Which StashDB Scenes are imported. The whole of StashDB is large: PostgreSQL recommended. A smaller Scope later removes untouched Scenes.",
           "options": [
             {
               "value": "whole",
@@ -29,7 +29,7 @@
           "key": "importFromYear",
           "kind": "number",
           "label": "Released from (year)",
-          "description": "With From a year on: Scenes released before this year are not built, only looked up.",
+          "description": "With From a year on: Scenes released before this year are only looked up, not built.",
           "default": 0
         },
         {
@@ -38,7 +38,8 @@
           "label": "Days of recent Scenes",
           "min": 0,
           "max": 365,
-          "description": "Both sources' Recent days, up to 365. StashDB on Recent days only imports the Scenes it dates within this many days, the newest first, then each new day's. ThePornDB imports every Scene it dates on each of these days, up to yesterday, the newest first, then each new day as it ends (with a StashDB key too, only the Scenes StashDB lacks); each day is walked again at 7 days old for what ThePornDB has added since, and at 30 while this or Keep untouched Scenes for is over 30. A ThePornDB day is about 3,900 Scenes before the choices here (about 500 without creator sites) and 150 requests; Ether holds at most 2,000,000 items per add-on. Left empty: 30. 0: no recent Scenes from either."
+          "description": "Each source imports the Scenes of this many recent days, then each new day. 0: none.",
+          "default": 30
         },
         {
           "key": "keepUntouchedDays",
@@ -46,7 +47,8 @@
           "label": "Keep untouched Scenes for (days)",
           "min": 1,
           "max": 365,
-          "description": "Both sources. A Scene outside its source's Scope that nobody touched is removed once this many days have passed since it was last looked up or opened (a search, a Studio's, Performer's or Tag's page, or its own page) and, since its date, this many or the Days of recent Scenes, whichever is longer; the next search or page that reaches it finds it again. Never removed: a Scene played, rated, starred or put in a playlist in StashFlow or Kodi, played in any app, with a Local file or a Pack file Matched to it, or of a Favourite Studio or Performer. Warning: favourites, ratings and playlist entries made in Ether's own apps (not StashFlow or Kodi) are not seen, so such a Scene can be removed, and they are lost with it for good. Left empty: the Days of recent Scenes, or 30 with none."
+          "description": "Untouched Scenes outside the Scope are removed after this many days. Favourites, ratings and playlists in Ether's own apps aren't seen.",
+          "default": 30
         },
         {
           "key": "genderFemale",
@@ -172,7 +174,7 @@
           "key": "showUpcoming",
           "kind": "bool",
           "label": "List Scenes before their release date",
-          "description": "Off: a Scene its Catalogue source dates after today is kept back and listed on its release date, as nothing can play it yet.",
+          "description": "Off: a Scene dated after today is listed on its release date.",
           "default": false
         },
         {
@@ -197,7 +199,7 @@
           "key": "minMinutes",
           "kind": "number",
           "label": "Shortest length (minutes)",
-          "description": "Leave out shorter Scenes, when their Catalogue source knows the length.",
+          "description": "Leave out shorter Scenes, when their length is known.",
           "default": 0
         },
         {
@@ -218,7 +220,7 @@
           "key": "creatorSites",
           "kind": "select",
           "label": "ThePornDB's creator sites",
-          "description": "ThePornDB Scenes from a creator's own page on a clip platform (named like ManyVids: <creator>) or a single creator's own Studio (named after them, or one person in nearly every Scene). Your indexers find few of them (about 1 in 70, against 2 in 5 of studios' Scenes), and they are most of ThePornDB's new Scenes. Only when looked up: kept when a search, a Studio's, Performer's or Tag's page or a Favourite brings them, or a Release found for one; never by Days of recent Scenes. Off: never kept. On: kept like any other. Only with a ThePornDB API token.",
+          "description": "Clip creators' own Scenes: indexers find few of them. Only when looked up: kept from a search, a page or a Favourite. Only with a ThePornDB API token.",
           "options": [
             {
               "value": "lookups",
@@ -239,24 +241,15 @@
           "key": "jav",
           "kind": "bool",
           "label": "ThePornDB's JAV titles",
-          "description": "On: Japanese titles from ThePornDB's JAV list are kept as Scenes, their label as the Studio and their product code as the code, and a Release named by its product code is Matched to them. Only with a ThePornDB API token.",
+          "description": "On: Japanese titles from ThePornDB's JAV list are kept as Scenes. Only with a ThePornDB API token.",
           "default": false
         },
         {
           "key": "movies",
           "kind": "bool",
           "label": "ThePornDB's movies",
-          "description": "On: whole movies from ThePornDB's movie list are kept, each as one long Scene, not linked to the Scenes inside it. Only with a ThePornDB API token.",
+          "description": "On: whole movies from ThePornDB are kept, each as one long Scene. Only with a ThePornDB API token.",
           "default": false
-        },
-        {
-          "key": "alwaysImportStudios",
-          "kind": "multiSelect",
-          "label": "ThePornDB Studios to always import",
-          "placeholder": "Search ThePornDB Studios",
-          "description": "Each one's whole history is imported, its own sites' too, and kept; once taken off, what it brought leaves with Keep untouched Scenes for unless touched. The other choices here still apply. Only with a ThePornDB API token.",
-          "default": [],
-          "search": true
         },
         {
           "key": "stashdbApiKey",
@@ -281,7 +274,7 @@
           "key": "hintProviders",
           "kind": "bool",
           "label": "Ask Hint providers",
-          "description": "Three third-party Stremio addons (TPB 4K Porn, Porn Tube, Adult Stremio Addon) are asked which torrents they have for a Scene, so Play can start without a search. They only suggest: each torrent must still Match the Scene and plays through your debrid account.",
+          "description": "Ask three Stremio addons (TPB 4K Porn, Porn Tube, Adult Stremio Addon) for a Scene's torrents, so Play can start sooner.",
           "default": true
         },
         {
@@ -296,7 +289,7 @@
           "key": "awayMaxResolution",
           "kind": "select",
           "label": "Away from home, play first",
-          "description": "Outside your home network, try Releases up to this resolution first; higher ones still follow if those fail. At home, the best Release plays first.",
+          "description": "Outside your home network, try Releases up to this resolution first.",
           "options": [
             {
               "value": "1080",
@@ -317,14 +310,14 @@
           "key": "prewarmPerDay",
           "kind": "number",
           "label": "New Scenes prepared a day",
-          "description": "New Scenes of Favourite Performers and Studios, StashDB's or ThePornDB's, are Prepared ahead as each sync brings them: looked for before anyone plays them, so Play starts at once. Each takes 6 to 20 indexer searches.",
+          "description": "How many new Scenes of Favourites, StashDB's or ThePornDB's, are Prepared ahead each day, so Play starts at once.",
           "default": 40
         },
         {
           "key": "packFavourites",
           "kind": "bool",
           "label": "Read Favourites' Packs ahead of Play",
-          "description": "A Pack is a Release that holds many Scenes in one torrent or Usenet post, such as everything a Studio released. Reading the file lists of your Favourites' Packs ahead (StashDB's and ThePornDB's) lets Play find the file at once. Off: only when a Scene is played.",
+          "description": "A Pack is a Release that holds many Scenes. Reading your Favourites' Packs ahead, StashDB's and ThePornDB's, lets Play find the file at once.",
           "default": true
         },
         {
@@ -351,7 +344,7 @@
           "kind": "multiSelect",
           "label": "Performers screens list",
           "placeholder": "Automatic: the Required genders, or everyone",
-          "description": "Who the Performers screens list. Left empty, they list the genders you set to Required, or everyone when none is. Everyone still shows on their own Scenes and in search.",
+          "description": "Who the Performers screens list. Left empty: the Required genders, or everyone.",
           "options": [
             {
               "value": "FEMALE",
@@ -384,7 +377,7 @@
           "key": "tpbHints",
           "kind": "bool",
           "label": "TPB 4K Porn hints",
-          "description": "Ask the TPB 4K Porn addon which torrents it has for a StashDB Scene, by its StashDB id. Sent to tpb-adult-addon.click.",
+          "description": "Ask TPB 4K Porn for a StashDB Scene's torrents. Sent to tpb-adult-addon.click.",
           "default": true,
           "visibleWhen": {
             "key": "hintProviders",
@@ -396,7 +389,7 @@
           "kind": "bool",
           "label": "Porn Tube hints",
           "default": true,
-          "description": "Match the Porn Tube addon's newest releases to Scenes ahead of time. Sent to ptube.ers.pw.",
+          "description": "Match Porn Tube's newest releases to Scenes. Sent to ptube.ers.pw.",
           "visibleWhen": {
             "key": "hintProviders",
             "equals": true
@@ -407,7 +400,7 @@
           "kind": "bool",
           "label": "Adult Stremio addon hints",
           "default": true,
-          "description": "Match the Adult Stremio Addon's newest releases to Scenes ahead of time. Sent to asa.00696900.xyz.",
+          "description": "Match the Adult Stremio Addon's newest releases to Scenes. Sent to asa.00696900.xyz.",
           "visibleWhen": {
             "key": "hintProviders",
             "equals": true
@@ -417,7 +410,7 @@
           "key": "packFavouritesPerFavourite",
           "kind": "number",
           "label": "Packs per Favourite",
-          "description": "At most this many read for one Favourite at a time; the rest wait for its next turn.",
+          "description": "At most this many Packs read for one Favourite at a time.",
           "default": 60,
           "visibleWhen": {
             "key": "packFavourites",
@@ -439,35 +432,35 @@
           "key": "localScanMinutes",
           "kind": "number",
           "label": "Scan every (minutes)",
-          "description": "How often the folders you picked for this add-on in Ether are read. At least 15. The Local library page also has Scan now.",
+          "description": "How often your folders are read, at least 15. The Local library page has Scan now.",
           "default": 60
         },
         {
           "key": "localLossPercent",
           "kind": "number",
           "label": "Largest loss without asking (%)",
-          "description": "A scan that would lose more than this share of a folder's files, or a whole subfolder of 3 or more, waits for you to confirm it.",
+          "description": "A scan that would lose more than this share of a folder's files waits for you to confirm it.",
           "default": 10
         },
         {
           "key": "localMissingDays",
           "kind": "number",
           "label": "Keep Missing files (days)",
-          "description": "Days of healthy scans before a Missing file is removed. Its Scene is hidden meanwhile, not deleted.",
+          "description": "Days before a Missing file is removed. Its Scene is hidden meanwhile.",
           "default": 7
         },
         {
           "key": "localEditInApp",
           "kind": "bool",
           "label": "Edit a Local Scene in StashFlow",
-          "description": "Let one Viewer change a Local Scene's details from StashFlow's edit screen. Off, they are changed only on the Local library page.",
+          "description": "Let one Viewer change a Local Scene's details in StashFlow. Off: only on the Local library page.",
           "default": false
         },
         {
           "key": "localEditViewer",
           "kind": "viewer",
           "label": "Viewer who may edit",
-          "description": "The one Viewer whose StashFlow may save a Local Scene's details: usually you. Everyone else can still rate it.",
+          "description": "The Viewer whose StashFlow may save a Local Scene's details. Everyone can still rate it.",
           "visibleWhen": {
             "key": "localEditInApp",
             "equals": true

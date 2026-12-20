@@ -19,8 +19,8 @@
 //    Porn Tube entry names its ThePornDB Scene (`porndb:<number>`), which is read by that number
 //    first, kept when the release Matches it by the same rule. A ThePornDB Scene Matched is kept in
 //    the Catalogue (`keepThePornDBScenes`: with both keys, only when no StashDB Scene Matches it),
-//    that Scene alone: a Studio's whole history comes only from a Favourite or the Owner's
-//    Studios to always import (the Owner's decision, 2026-12-19). ThePornDB is paced (`theporndb/client.ts`): a release whose
+//    that Scene alone: a Studio's whole history comes only from a Favourite (the Owner's
+//    decision, 2026-12-19). ThePornDB is paced (`theporndb/client.ts`): a release whose
 //    request has to wait goes back to the head of the queue, and the step comes back then;
 // 4. stores the release for that Scene when it has nothing that plays now, so a Play needs no
 //    search. A debrid-cached torrent marks the Scene Available at once (`debrid_check` may run in a
