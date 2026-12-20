@@ -90,7 +90,7 @@ describe("settings shown only when they apply", () => {
 
     it(`${surface}: never hides what an install needs, for any keys and Scope`, () => {
       for (const [, secrets] of [["none", []] as [string, string[]], ...KEYS])
-        for (const stashdbScope of [undefined, null, "whole", "fromYear", "recent"]) {
+        for (const stashdbScope of [undefined, null, "", "whole", "fromYear", "recent"]) {
           const shut = hidden(surface, stashdbScope === undefined ? {} : { stashdbScope }, secrets);
           for (const key of ALWAYS) assert.equal(shut.includes(key), false, `${String(stashdbScope)}: ${key}`);
         }

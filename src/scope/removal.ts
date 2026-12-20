@@ -40,7 +40,7 @@ import type { Host, KindItemInput, KvService } from "../host.ts";
 import { KIND } from "../catalogue/kind.ts";
 import { SCENE_LEVEL } from "../catalogue/item.ts";
 import { sourceOfId } from "../catalogue/scene-id.ts";
-import { inScopeByDate, readSettings, RECENT_SPLIT_KEY, rollingWindowIn, scopeHoldsAll, scopeIn, scopeNarrowed, stashDbAllKept, stashDbKeptByDateDays, thePornDBKeptByDateDays, thePornDBRecentDaysIn, type StashDbScope } from "../catalogue/scope.ts";
+import { inScopeByDate, readRecentSplitSaved, readSettings, rollingWindowIn, scopeHoldsAll, scopeIn, scopeNarrowed, stashDbAllKept, stashDbKeptByDateDays, thePornDBKeptByDateDays, thePornDBRecentDaysIn, type StashDbScope } from "../catalogue/scope.ts";
 import { count, n } from "../numbers.ts";
 import { ReleaseStore } from "../playback/store.ts";
 import { readJSON } from "../storage.ts";
@@ -192,7 +192,7 @@ interface Verdicts {
 async function judge(host: Host, items: KindItemInput[], settings: Record<string, unknown>, swept: ReadonlySet<string>, now: number): Promise<Verdicts> {
   const today = dayOf(now);
   const windowDays = rollingWindowIn(settings);
-  const splitSaved = (await Promise.resolve(host.kv.get(RECENT_SPLIT_KEY)).catch(() => null)) !== null;
+  const splitSaved = await readRecentSplitSaved(host.kv);
   const stashByDate = stashDbKeptByDateDays(settings);
   const tpdbRecentDays = thePornDBRecentDaysIn(settings, splitSaved);
   const tpdbByDate = thePornDBKeptByDateDays(settings, splitSaved);
