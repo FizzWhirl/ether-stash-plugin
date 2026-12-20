@@ -7,6 +7,13 @@ Ether it needs when that changes.
 
 ## [Unreleased]
 
+- **Separate StashDB and ThePornDB settings tabs, with separate Days of recent Scenes:** the
+  **Catalogue** tab is now **StashDB** (StashDB's Scope, Released from (year) shown only on From a
+  year on or an unset Scope, and **Days of recent Scenes** shown only on Recent days only);
+  **ThePornDB** adds **ThePornDB's days of recent Scenes** at the top; **Keep untouched Scenes for
+  (days)** moves into **What to import** and applies to either source. Both days settings default to
+  30 with 0 meaning none, and existing installs keep their saved value for both sources until
+  settings are next saved.
 - **Performer search and directory reach every source:** on a StashDB Scope that is not the whole of
   StashDB (From a year on or Recent days only), StashDB Performers with Scenes on StashDB are no
   longer hidden just because none of their Scenes is held yet, and Background work stops running the

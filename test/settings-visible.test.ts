@@ -59,7 +59,7 @@ const THEPORNDB = "theporndbApiKey";
 /** Hidden as installed before #90 too: the Local editor's Viewer while its switch is off. */
 const OFF_AS_INSTALLED = ["localEditViewer"];
 /** What every install needs to read or change, whatever its keys and Scope. */
-const ALWAYS = ["stashdbScope", "recentDays", "keepUntouchedDays", "genderFemale", "showUpcoming", "excludeTags", "excludeStudios", "minMinutes", "minAge", "maxAge", "creatorSites", "jav", "movies", "hintProviders", "packFavourites"];
+const ALWAYS = ["stashdbScope", "theporndbRecentDays", "keepUntouchedDays", "genderFemale", "showUpcoming", "excludeTags", "excludeStudios", "minMinutes", "minAge", "maxAge", "creatorSites", "jav", "movies", "hintProviders", "packFavourites"];
 
 const KEYS: [string, string[]][] = [
   ["StashDB alone", [STASHDB]],
@@ -70,22 +70,22 @@ const KEYS: [string, string[]][] = [
 describe("settings shown only when they apply", () => {
   for (const surface of SURFACES)
     for (const [what, secrets] of KEYS) {
-      it(`${surface}, ${what}: Released from (year) only on From a year on`, () => {
-        assert.deepEqual(hidden(surface, { stashdbScope: "whole" }, secrets), ["importFromYear", ...OFF_AS_INSTALLED]);
-        assert.deepEqual(hidden(surface, { stashdbScope: "fromYear", importFromYear: 2020 }, secrets), OFF_AS_INSTALLED);
+      it(`${surface}, ${what}: Released from (year) only on From a year on, and StashDB's Days of recent Scenes only on Recent days only`, () => {
+        assert.deepEqual(hidden(surface, { stashdbScope: "whole" }, secrets), ["importFromYear", "recentDays", ...OFF_AS_INSTALLED]);
+        assert.deepEqual(hidden(surface, { stashdbScope: "fromYear", importFromYear: 2020 }, secrets), ["recentDays", ...OFF_AS_INSTALLED]);
         assert.deepEqual(hidden(surface, { stashdbScope: "recent" }, secrets), ["importFromYear", ...OFF_AS_INSTALLED]);
       });
     }
 
   for (const surface of SURFACES) {
     it(`${surface}: a v1 install, with no Scope stored, still sees its Released from (year), as the add-on still reads it`, () => {
-      assert.deepEqual(hidden(surface, { importFromYear: 2020 }, [STASHDB]), OFF_AS_INSTALLED);
+      assert.deepEqual(hidden(surface, { importFromYear: 2020 }, [STASHDB]), ["recentDays", ...OFF_AS_INSTALLED]);
       // Saved once in the drawer, Ether stores the Scope's declared null: still unchosen, still shown.
-      assert.deepEqual(hidden(surface, { importFromYear: 2020, stashdbScope: null }, [STASHDB]), OFF_AS_INSTALLED);
+      assert.deepEqual(hidden(surface, { importFromYear: 2020, stashdbScope: null }, [STASHDB]), ["recentDays", ...OFF_AS_INSTALLED]);
     });
 
-    it(`${surface}: a fresh install with no Scope chosen shows the year beside the choice`, () => {
-      assert.deepEqual(hidden(surface, {}, []), OFF_AS_INSTALLED);
+    it(`${surface}: a fresh install with no Scope chosen shows the year beside the choice and hides StashDB's days`, () => {
+      assert.deepEqual(hidden(surface, {}, []), ["recentDays", ...OFF_AS_INSTALLED]);
     });
 
     it(`${surface}: never hides what an install needs, for any keys and Scope`, () => {
@@ -104,7 +104,12 @@ describe("settings shown only when they apply", () => {
 
   // The drawer drops the integration cards' keys from its values, so no field there can follow a
   // key: ThePornDB's own stay in view, on a tab that says what they need (#19, #92).
-  it("name no integration card's field as a condition", () => {
-    for (const f of fields) if (f.visibleWhen) assert.equal(integrationOwned.includes(f.visibleWhen.key), false, f.key);
+  it("name no integration card's field as a condition, and use a single condition per field", () => {
+    for (const f of fields) {
+      if (!f.visibleWhen) continue;
+      assert.equal(integrationOwned.includes(f.visibleWhen.key), false, f.key);
+      assert.equal(Object.hasOwn(f.visibleWhen, "equals") !== Object.hasOwn(f.visibleWhen, "in"), true, f.key);
+      assert.deepEqual(Object.keys(f.visibleWhen).sort(), [Object.hasOwn(f.visibleWhen, "equals") ? "equals" : "in", "key"], f.key);
+    }
   });
 });

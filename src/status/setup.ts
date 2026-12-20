@@ -250,14 +250,14 @@ export function setupProgress(facts: SetupFacts): SetupProgress {
           "import",
           "Choose what to import",
           asked || kept || imported,
-          "Optional. Choose which Scenes are kept in the Catalogue, What to import and ThePornDB tabs of settings. Then press Build the Catalogue.",
+          "Optional. Choose which Scenes are kept in the What to import and ThePornDB tabs of settings. Then press Build the Catalogue.",
         )
       : step(
           2,
           "import",
           "Choose what to import",
           record.buildStarted !== undefined,
-          "Choose StashDB's Scope in the Catalogue tab of settings, then press Build the Catalogue. A smaller Scope later removes untouched Scenes.",
+          "Choose StashDB's Scope in the StashDB tab of settings, then press Build the Catalogue. A smaller Scope later removes untouched Scenes.",
         ),
     thePornDBOnly
       ? step(

@@ -37,6 +37,7 @@ import { AI_EVAL_PATH, aiEvalStep } from "./eval/ai-tiebreak.ts";
 import { foldersChangedEvent } from "./local/roots.ts";
 import { playEventsDelivered } from "./scope/ether-touches.ts";
 import { noteScopeBeforeSave } from "./scope/removal.ts";
+import { noteRecentDaysSplit } from "./catalogue/scope.ts";
 import { LOCAL_SCAN_ACTION } from "./local/scan.ts";
 import { scanNowAction } from "./local/scan-now.ts";
 import { LOCAL_LIBRARY_PAGE, localLibraryPage } from "./local/page.ts";
@@ -137,7 +138,10 @@ async function route(
   if (path === "/ether/health") return json(200, await health(host()));
   if (path === "/ether/configure" && (method === "POST" || method === "GET")) {
     // Ether stores the values only after this answer, so the settings still read the old ones.
-    if (method === "POST") await noteScopeBeforeSave(host(), bodyOf(body));
+    if (method === "POST") {
+      await noteScopeBeforeSave(host(), bodyOf(body));
+      await noteRecentDaysSplit(host());
+    }
     return json(200, { errors: {} });
   }
   if (path === "/ether/test") return json(200, await testVerdict(host()));

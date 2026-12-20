@@ -842,6 +842,19 @@ names the Catalogue tab for the Scope ("Choose StashDB's Scope in the Catalogue 
 and, with ThePornDB alone, the three tabs; Days of recent Scenes at 0 and the unchosen Scope name
 the Catalogue tab; the Local editing refusal names Local files.
 
+**As built (per-source tabs and split Recent days, 2026-12-21):** the Catalogue tab is replaced by
+**StashDB** (`stashdb`: Scope, Released from (year) shown only on `["fromYear", null, ""]`, and
+StashDB's `recentDays` shown only on `"recent"`). **What to import** (`import`) gains
+`keepUntouchedDays` at the end, with help saying it applies to untouched Scenes from either source.
+**ThePornDB** (`theporndb`) gains `theporndbRecentDays` ("ThePornDB's days of recent Scenes",
+default 30, 0..365, 0 = none) at the top, above creator sites, JAV and movies, keeping `"Only with a
+ThePornDB API token."` once in the tab's description. **Playing Scenes** and **Local files** are
+unchanged. `recentDays` stays StashDB's key so Ether's Advanced tab holds no orphan key; before
+settings are next saved (`scope/recent-split`), `thePornDBRecentDaysIn` falls back to a saved
+`recentDays` when `theporndbRecentDays` is unset or at Ether's overlaid schema default (30). Each
+source's `keptByDateDays` uses its own Recent days (StashDB's only on Recent days only). Set-up step
+2, the checklist, `SCOPE_UNCHOSEN_TEXT`, and `NO_NEW_DAYS` name the new tabs.
+
 ## Testing Decisions
 
 - External behaviour at the `handle` seam with `MemoryHost`, the StashDB fake and the ThePornDB
