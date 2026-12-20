@@ -1027,3 +1027,20 @@ Performer, Studio or Tag take StashDB ids only. No kind item field or manifest p
   (local scan settings now have their own lines there).
 - **Decisions:** no kind item field, manifest permission or setting added; one setting removed
   (unreleased). Matching unchanged.
+
+## #90 Settings shown only when they apply (2026-12-20, spec docs/stashdb-scopes)
+
+- **Built:** Released from (year) has `visibleWhen: {key: "stashdbScope", in: ["fromYear", null, ""]}`;
+  `stashdbScope` declares `default: null` so Ether serves an unset Scope as null (an absent field
+  hides every field naming it). Ether stores that null on a save; `scopeIn`/`chosenIn` read it as
+  unset (tests added in `test/stashdb-scope.test.ts`).
+- **Not hidden, and why:** Days of recent Scenes and Keep untouched Scenes for apply to ThePornDB
+  whatever StashDB's Scope, and a condition names one field; ThePornDB's creator sites, JAV and movies
+  cannot follow its token, as the drawer drops integration-owned fields (the two keys) from the
+  values it decides by (`publicPluginSettings`). Hint providers', Packs' and the Local editor's
+  children as before.
+- **Seam:** `test/settings-visible.test.ts` evaluates the schema as Ether does, on the drawer's and
+  set-up's values, for each key set, Scope, and a v1 install with no Scope. Ether facts in the
+  `ether-plugins` skill, pages-and-ai.md.
+- **Decisions:** no kind item field or manifest permission added; one setting default declared (null).
+  Matching unchanged.

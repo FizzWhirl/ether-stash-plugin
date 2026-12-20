@@ -201,7 +201,16 @@ And what is looked up is kept for good, so a Catalogue that starts small grows w
 
 - **The setting** `stashdbScope` (What to import, first): "The whole of StashDB", "From a year on",
   "Recent days only". **No default**, and the schema declares none (Ether stores declared defaults,
-  which would hide an unanswered choice). No choice is marked recommended; each says its costs:
+  which would hide an unanswered choice). As built (#90): the schema declares `default: null`, so
+  Ether serves an unset Scope as null (an absent one would hide every field naming it) and stores
+  null on a save; null reads as unset. **Shown only when they apply** (#90, `visibleWhen`):
+  Released from (year) shows on From a year on, or with no Scope (null or empty), since a v1
+  install with no Scope still reads its year; a fresh install shows it beside the unanswered choice.
+  Everything else in What to import stays in view: Days of recent Scenes and Keep untouched Scenes
+  for apply to ThePornDB whatever StashDB's Scope, and a condition names one field only; ThePornDB's
+  creator sites, JAV and movies cannot follow its token, as the drawer drops the integration cards'
+  fields from the values it decides by (`publicPluginSettings`). Tested in
+  `test/settings-visible.test.ts`, both in the drawer and in set-up. No choice is marked recommended; each says its costs:
   - the whole: about 1.1M Scenes, hours to build and tens of gigabytes of disk; PostgreSQL is
     recommended for it; nothing is looked up;
   - from a year on: every Scene from that year (`importFromYear`, "Released from (year)", as today),

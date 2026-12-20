@@ -23,14 +23,23 @@
               "value": "recent",
               "label": "Recent days only"
             }
-          ]
+          ],
+          "default": null
         },
         {
           "key": "importFromYear",
           "kind": "number",
           "label": "Released from (year)",
           "description": "With From a year on: Scenes released before this year are only looked up, not built.",
-          "default": 0
+          "default": 0,
+          "visibleWhen": {
+            "key": "stashdbScope",
+            "in": [
+              "fromYear",
+              null,
+              ""
+            ]
+          }
         },
         {
           "key": "recentDays",
