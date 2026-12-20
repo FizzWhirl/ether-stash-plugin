@@ -104,7 +104,7 @@ back: open the add-on on Ether's **Plugins** page and press **Open** beside **Co
    days only), then narrow it if you like; with ThePornDB alone, which Scenes are kept. These are
    the settings' first three tabs: **StashDB**, **What to import** and **ThePornDB**.
 3. **Build the Catalogue:** with StashDB, minutes on Recent days only, several hours for the whole; with
-   ThePornDB alone, it imports the Days of recent Scenes, and a Studio's whole history comes in
+   ThePornDB alone, it imports ThePornDB's days of recent Scenes, and a Studio's whole history comes in
    when a Viewer favourites it.
 4. **Set up sources** in Ether: an indexer, and a debrid service or Usenet provider.
 5. **Add your own files** (optional): pick the folders that hold them.

@@ -27,7 +27,7 @@ import type { Host } from "../host.ts";
 import { BUILD_KEY, readState } from "./job.ts";
 import { readSetup } from "../status/setup.ts";
 
-/** The What to import setting choosing StashDB's Scope. */
+/** The StashDB tab setting choosing StashDB's Scope. */
 export const SCOPE_SETTING = "stashdbScope";
 /** The setting's values. */
 export const SCOPE_KINDS = { whole: "whole", fromYear: "fromYear", recent: "recent" } as const;
@@ -53,27 +53,34 @@ const year = (v: unknown) => {
   return Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
 };
 
+const clampRecentDays = (days: number) => (Number.isFinite(days) && days >= 1 ? Math.min(Math.floor(days), MOST_RECENT_DAYS) : 0);
+
 /** The Recent days in settings for StashDB: the Owner's number, 0 for none; unset, 30. */
 export function recentDaysIn(settings: Record<string, unknown>): number {
   const set = settings[RECENT_DAYS_SETTING];
   if (set === undefined || set === null || set === "") return DEFAULT_RECENT_DAYS;
-  const days = Number(set);
-  return Number.isFinite(days) && days >= 1 ? Math.min(Math.floor(days), MOST_RECENT_DAYS) : 0;
+  return clampRecentDays(Number(set));
 }
 
 /**
- * The Recent days in settings for ThePornDB: the Owner's number, 0 for none; unset, `recentDays`.
- * Before the Owner saves settings after splitting (`splitSaved` false), Ether overlays the schema
- * default (30) onto an unsaved `theporndbRecentDays`, so fall back to a saved `recentDays`.
+ * The Recent days in settings for ThePornDB: the Owner's number, 0 for none; unset, `recentDays`
+ * before the first save after splitting, else 30. Before the Owner saves settings after splitting
+ * (`splitSaved` false), Ether overlays the schema default (30) onto an unsaved `theporndbRecentDays`
+ * (`NonSecretSettings`, `internal/plugins/settings_public.go`), so fall back to a saved `recentDays`.
  */
 export function thePornDBRecentDaysIn(settings: Record<string, unknown>, splitSaved = true): number {
   const set = settings[THEPORNDB_RECENT_DAYS_SETTING];
-  if (set === undefined || set === null || set === "") return recentDaysIn(settings);
+  if (set === undefined || set === null || set === "") return splitSaved ? DEFAULT_RECENT_DAYS : recentDaysIn(settings);
   const days = Number(set);
   const old = settings[RECENT_DAYS_SETTING];
   const oldSet = old !== undefined && old !== null && old !== "";
   if (!splitSaved && days === DEFAULT_RECENT_DAYS && oldSet) return recentDaysIn(settings);
-  return Number.isFinite(days) && days >= 1 ? Math.min(Math.floor(days), MOST_RECENT_DAYS) : 0;
+  return clampRecentDays(days);
+}
+
+/** Whether settings have been saved since `recentDays` was split into two fields. Never throws. */
+export async function readRecentSplitSaved(kv: Pick<Host["kv"], "get">): Promise<boolean> {
+  return (await Promise.resolve(kv.get(RECENT_SPLIT_KEY)).catch(() => null)) !== null;
 }
 
 /** Record that the Owner saved settings after `recentDays` was split into two fields. Never throws. */
@@ -166,16 +173,10 @@ export async function stashDbScopeUnchosen(host: Host): Promise<boolean> {
   return !(await buildStarted(host).catch(() => true));
 }
 
-/** StashDB's Recent days, as the Owner set them (`recentDaysIn`); unread settings: the default. */
-export async function readRecentDays(host: Host): Promise<number> {
-  return recentDaysIn((await readSettings(host)) ?? {});
-}
-
 /** ThePornDB's Recent days, as the Owner set them (`thePornDBRecentDaysIn`); unread settings: the default. */
 export async function readThePornDBRecentDays(host: Host): Promise<number> {
   const settings = (await readSettings(host)) ?? {};
-  const splitSaved = (await Promise.resolve(host.kv.get(RECENT_SPLIT_KEY)).catch(() => null)) !== null;
-  return thePornDBRecentDaysIn(settings, splitSaved);
+  return thePornDBRecentDaysIn(settings, await readRecentSplitSaved(host.kv));
 }
 
 /** "Keep untouched Scenes for (days)": the Rolling window (`scope/removal.ts`). */
@@ -193,12 +194,6 @@ export function rollingWindowIn(settings: Record<string, unknown>): number {
   return Number.isFinite(days) && days >= 1 ? Math.min(Math.floor(days), MOST_KEEP_DAYS) : DEFAULT_KEEP_DAYS;
 }
 
-/**
- * How many days old an untouched Scene's date may be and still keep it: the longer of the Rolling
- * window and the source's Recent days (a shorter window would remove what the next walk brings back).
- */
-export const keptByDateDays = (settings: Record<string, unknown>): number => Math.max(rollingWindowIn(settings), recentDaysIn(settings));
-
 /** How many days old an untouched StashDB Scene's date may be: the Rolling window, or StashDB's Recent days on Recent days only. */
 export const stashDbKeptByDateDays = (settings: Record<string, unknown>): number => {
   const scope = scopeIn(settings);
@@ -209,16 +204,10 @@ export const stashDbKeptByDateDays = (settings: Record<string, unknown>): number
 export const thePornDBKeptByDateDays = (settings: Record<string, unknown>, splitSaved = true): number =>
   Math.max(rollingWindowIn(settings), thePornDBRecentDaysIn(settings, splitSaved));
 
-/** `keptByDateDays` as the Owner set it; unread settings: the defaults. */
-export async function readKeptByDateDays(host: Host): Promise<number> {
-  return keptByDateDays((await readSettings(host)) ?? {});
-}
-
 /** `thePornDBKeptByDateDays` as the Owner set it; unread settings: the defaults. */
 export async function readThePornDBKeptByDateDays(host: Host): Promise<number> {
   const settings = (await readSettings(host)) ?? {};
-  const splitSaved = (await Promise.resolve(host.kv.get(RECENT_SPLIT_KEY)).catch(() => null)) !== null;
-  return thePornDBKeptByDateDays(settings, splitSaved);
+  return thePornDBKeptByDateDays(settings, await readRecentSplitSaved(host.kv));
 }
 
 /** The Scope's date on Recent days only: Scenes dated after it are within the days (`SceneScope.from`). */
