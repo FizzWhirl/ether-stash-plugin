@@ -35,6 +35,7 @@ import { readFilters, type CatalogueFilters } from "./filters.ts";
 import { BREAST_TYPES, readable, releasedAt } from "./item.ts";
 import { readState, REQUEST_GAP_MS } from "./job.ts";
 import { readApiKey, stashdbFor } from "../stashdb/key.ts";
+import { readSettings, stashDbAllKept } from "./scope.ts";
 import { n } from "../numbers.ts";
 import { errorText, fullCheckDue, noteHidden, PRESENCE_FIELD, presenceOf, presenceStep, ranOutOfTime, readHidden, UNHIDE_TRIES, unhideStep, unhideWaiting, type PresenceState } from "./performer-presence.ts";
 import { addCall, type BuildTiming } from "./build-timing.ts";
@@ -202,9 +203,12 @@ export async function runPerformersNow(host: Host): Promise<boolean> {
   return true;
 }
 
-/** The full check against the library is due (`fullCheckDue`), once an import and its fill have finished. */
+/** The full check against the library is due (`fullCheckDue`), once an import and its fill have finished, on the whole of StashDB only. */
 async function presenceDue(host: Host, s: PerformersState, now: number): Promise<boolean> {
   if (!s.importedAt || !s.filledAt || s.syncPage) return false;
+  // On a non-whole Scope most Performers have no held Scene yet; hiding them would hide StashDB's directory.
+  const settings = await readSettings(host);
+  if (settings && !stashDbAllKept(settings)) return false;
   const catalogue = await readState(host).catch(() => null);
   return fullCheckDue(s.presence, s.presenceAt, catalogue?.fullFinished, now);
 }

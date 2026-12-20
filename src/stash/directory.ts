@@ -33,9 +33,12 @@
 
 import { readHidden } from "../catalogue/performer-presence.ts";
 import { performersReady } from "../catalogue/performers.ts";
+import { readSettings, stashDbAllKept } from "../catalogue/scope.ts";
 import { catalogueQuery, cataloguePage } from "./performer-catalogue.ts";
 import { readState } from "../catalogue/job.ts";
 import { readApiKey, stashdbFor } from "../stashdb/key.ts";
+import { readThePornDBKey } from "../theporndb/key.ts";
+import { thePornDBPerformerExtras } from "./theporndb-directory.ts";
 import { KIND } from "../catalogue/kind.ts";
 import { ITEM_SHAPE, stashImageId } from "../catalogue/item.ts";
 import { COUNTED_FIELDS, readCounts, SURE_COVERAGE } from "./counts.ts";
@@ -1199,7 +1202,7 @@ export function localMatch(input: Record<string, unknown>): (row: StashPerformer
  * rows. One gender is StashDB's own filter, exact; several are checked on each page here, so a
  * page can come back short and the count is StashDB's unfiltered one.
  */
-export async function findPerformers(host: Host, db: StashDB, filter: FindFilter, criteria: Record<string, unknown> = {}, mine: Mine = NONE, shown: string[] = []) {
+export async function findPerformers(host: Host, db: StashDB, filter: FindFilter, criteria: Record<string, unknown> = {}, mine: Mine = NONE, shown: string[] = [], answerBy?: number) {
   const limited = shown.length > 0 && !isSet(criteria.gender);
   const query = (input: DirectoryQuery) => {
     if (limited && shown.length === 1) input.gender = shown[0];
@@ -1210,26 +1213,48 @@ export async function findPerformers(host: Host, db: StashDB, filter: FindFilter
   };
   const tests = countTests(criteria);
   if (tests.none) return { __typename: "FindPerformersResultType", count: 0, performers: [] };
+  const allKept = stashDbAllKept((await readSettings(host)) ?? {});
+  const own = favouritesOnly(criteria) || isSet(criteria.rating100);
   // From this server's Performer catalogue when it is imported and can answer the request
   // (`performer-catalogue.ts`): every criterion and sort StashDB ignores or lacks. Favourites and
   // ratings, Studios, Tags and random orders still go to StashDB.
-  const fromCatalogue = !favouritesOnly(criteria) && !isSet(criteria.rating100) && (await performersReady(host).catch(() => false))
-    ? catalogueQuery(filter, withoutMarkers(criteria), limited ? shown : [])
+  const fromCatalogue = !own && (await performersReady(host).catch(() => false))
+    ? catalogueQuery(filter, withoutMarkers(criteria), limited ? shown : [], allKept)
     : null;
+  const perPage = Math.max(1, Math.min(MAX_DIRECTORY_PAGE, (filter.per_page ?? 25) < 0 ? MAX_DIRECTORY_PAGE : filter.per_page || 25));
   const { count, list } = fromCatalogue
-    ? await cataloguePage(host, fromCatalogue, Math.max(1, filter.page ?? 1), Math.max(1, Math.min(MAX_DIRECTORY_PAGE, (filter.per_page ?? 25) < 0 ? MAX_DIRECTORY_PAGE : filter.per_page || 25))).then((r) => ({ count: r.count, list: r.performers }))
+    ? await cataloguePage(host, fromCatalogue, Math.max(1, filter.page ?? 1), perPage).then((r) => ({ count: r.count, list: r.performers }))
     : await rows(host, "performer", filter, criteria, mine, (id) => db.performer(id), query);
   for (const p of list) remember(host, "performer", p.id, p.name);
-  // Performers with no Scene in the library: the catalogue's browse leaves them out itself; a
-  // StashDB page (a Studio, a Tag, a co-star, a random order) leaves them out here, so it can come
-  // back short. A Viewer's own starred or rated ones stay (`performer-presence.ts`).
-  const own = favouritesOnly(criteria) || isSet(criteria.rating100);
-  const hidden = fromCatalogue || own ? null : await readHidden(host).catch(() => null);
-  const shownList = hidden ? list.filter((p) => !hidden.has(p.id)) : list;
+  // Performers with no Scene in the library: on the whole Scope the catalogue's browse leaves them
+  // out itself and a StashDB page leaves them out here (`performer-presence.ts`). On a non-whole
+  // Scope only Performers with no Scenes on StashDB are hidden. A Viewer's own starred or rated ones stay.
+  const hidden = fromCatalogue || own || !allKept ? null : await readHidden(host).catch(() => null);
+  const shownList = hidden
+    ? list.filter((p) => !hidden.has(p.id))
+    : !fromCatalogue && !own && !allKept && !isSet(criteria.scene_count)
+      ? list.filter((p) => p.scene_count > 0)
+      : list;
   // The catalogue filtered by Scene count itself (`sceneCount`), so its count is exact; StashDB's
   // pages are tested here.
   const page = await counted(host, "performer", shownList, fromCatalogue ? () => true : tests.keep);
-  return { __typename: "FindPerformersResultType", count, performers: page.map(([p, n]) => toStashPerformer(p, n, mine.starred.includes(p.id), mine.ratings?.[p.id] ?? null)) };
+  const performers = page.map(([p, n]) => toStashPerformer(p, n, mine.starred.includes(p.id), mine.ratings?.[p.id] ?? null));
+  // With both keys saved, a name search appends ThePornDB-only Performers after StashDB's.
+  if (!own && tests.keep(0) && (await readThePornDBKey(host)) !== null) {
+    const { extraCount, extras } = await thePornDBPerformerExtras(host, {
+      filter: { ...filter, per_page: perPage },
+      criteria,
+      starred: mine.starred,
+      shown,
+      stashCount: count,
+      stashPerformers: shownList.map((p) => ({ name: p.name, aliases: p.aliases, birth_date: p.birth_date })),
+      answerBy,
+    });
+    if (extraCount > 0 || extras.length > 0) {
+      return { __typename: "FindPerformersResultType", count: count + extraCount, performers: [...performers, ...extras] };
+    }
+  }
+  return { __typename: "FindPerformersResultType", count, performers };
 }
 
 export async function findStudios(host: Host, db: StashDB, filter: FindFilter, criteria: Record<string, unknown> = {}, mine: Mine = NONE) {

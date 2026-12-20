@@ -38,13 +38,15 @@
 
 import { isThePornDbId, thePornDbId, thePornDBUuidOf } from "../catalogue/scene-id.ts";
 import type { Host } from "../host.ts";
+import { personName } from "../matching/fold-name.ts";
 import { readApiKey } from "../stashdb/key.ts";
 import { type ThePornDB, type TpdbSite } from "../theporndb/client.ts";
 import { readThePornDBKey, thePornDBFor } from "../theporndb/key.ts";
 import { rememberThePornDBNames, thePornDBNames, type NameKind } from "../theporndb/names.ts";
+import { stashDbPerformerOf } from "../theporndb/performer-pair-store.ts";
 import { viewerAnswerBy } from "../lookups/lookups.ts";
 import { askThePornDB, viewerThePornDB } from "../theporndb/on-demand.ts";
-import { birthDateOf, genderOf } from "../theporndb/source.ts";
+import { birthDateOf, genderOf, performerIdentity, rememberThePornDBNumbers } from "../theporndb/source.ts";
 import { readJSON } from "../storage.ts";
 import { asksNothing, isSet, UnsupportedFilter, type StringCriterion } from "./criteria.ts";
 import type { FindFilter } from "./scenes.ts";
@@ -103,6 +105,8 @@ interface PerformerRow {
   piercings: string | null;
   careerStart: string | null;
   careerEnd: string | null;
+  stashdbId?: string | null;
+  numericId?: number;
 }
 interface TagRow {
   id: string;
@@ -171,6 +175,8 @@ function performerRow(p: Record<string, unknown>): PerformerRow | null {
     piercings: text(extras.piercings),
     careerStart: year(extras.career_start_year),
     careerEnd: year(extras.career_end_year),
+    stashdbId: performerIdentity(extras as never).stashdb,
+    ...(typeof p._id === "number" && Number.isSafeInteger(p._id) ? { numericId: p._id } : {}),
   };
 }
 
@@ -471,6 +477,109 @@ export async function thePornDBStudios(host: Host, filter: FindFilter, criteria:
   return { __typename: "FindStudiosResultType", count, studios: (rows as StudioRow[]).map((s) => toStudio(s, starred)) };
 }
 
+/** A name search eligible for ThePornDB extras alongside StashDB: non-empty words, no StashDB-only criteria, no random sort. */
+function performerExtraWords(filter: FindFilter, criteria: Record<string, unknown>): string | null {
+  if ((filter.sort ?? "").startsWith("random")) return null;
+  let words = filter.q?.trim() ?? "";
+  for (const [key, raw] of Object.entries(criteria)) {
+    if (key === "scene_count" || key === "marker_count" || key === "ignore_auto_tag" || key === "gender") continue;
+    if (!isSet(raw) || raw === false || asksNothing(raw)) continue;
+    const c = raw as StringCriterion;
+    const m = c.modifier ?? "EQUALS";
+    if ((key === "name" || key === "aliases") && m !== "EXCLUDES" && m !== "NOT_EQUALS" && text(c.value)) {
+      words ||= text(c.value)!;
+      continue;
+    }
+    return null;
+  }
+  return words || null;
+}
+
+function genderAllowed(criteria: Record<string, unknown>, shown: string[]): (p: PerformerRow) => boolean {
+  const g = criteria.gender as { value?: unknown; value_list?: unknown[]; modifier?: string } | undefined;
+  if (!isSet(g)) return (p) => shown.length === 0 || !p.gender || shown.includes(p.gender);
+  const m = g?.modifier ?? "EQUALS";
+  if (m === "IS_NULL") return (p) => !p.gender;
+  if (m === "NOT_NULL") return (p) => !!p.gender;
+  const list = (g?.value_list ?? (typeof g?.value === "string" ? [g.value] : [])).map((v) => String(v));
+  if (list.length === 0) return () => true;
+  if (m === "EXCLUDES" || m === "NOT_EQUALS") return (p) => !p.gender || !list.includes(p.gender);
+  return (p) => !!p.gender && list.includes(p.gender);
+}
+
+const wholeDay = (d: string | null | undefined) => (d && /^\d{4}-\d{2}-\d{2}$/.test(d) ? d : null);
+
+function matchesStashPerformer(tpdb: PerformerRow, stash: { name: string; aliases: string[]; birth_date: string | null }[]): boolean {
+  const names = new Set([tpdb.name, ...tpdb.aliases].map(personName).filter(Boolean));
+  if (names.size === 0) return false;
+  const tpdbDay = wholeDay(tpdb.birthdate);
+  return stash.some((s) => {
+    if (![s.name, ...(s.aliases ?? [])].some((n) => names.has(personName(n)))) return false;
+    const stashDay = wholeDay(s.birth_date);
+    return !(tpdbDay && stashDay && tpdbDay !== stashDay);
+  });
+}
+
+async function rememberPerformerRows(host: Host, rows: PerformerRow[]): Promise<void> {
+  if (rows.length === 0) return;
+  await rememberThePornDBNames(host, rows.map((r) => ["performer", r.id, r.name])).catch(() => undefined);
+  const nums: [string, number][] = rows.flatMap((r) => (r.numericId !== undefined ? [[`performers/${thePornDBUuidOf(r.id)}`, r.numericId]] : []));
+  if (nums.length > 0) await rememberThePornDBNumbers(host, nums).catch(() => undefined);
+}
+
+export interface PerformerExtrasQuery {
+  filter: FindFilter;
+  criteria: Record<string, unknown>;
+  starred: string[];
+  shown: string[];
+  stashCount: number;
+  stashPerformers: { name: string; aliases: string[]; birth_date: string | null }[];
+  answerBy?: number;
+}
+
+/**
+ * ThePornDB-only Performers appended after StashDB's results on a name search when both keys are
+ * saved. Respects ThePornDB's pace, cooldown, 10-minute cache and the Viewer's answer deadline;
+ * never throws.
+ */
+export async function thePornDBPerformerExtras(host: Host, q: PerformerExtrasQuery): Promise<{ extraCount: number; extras: ReturnType<typeof toPerformer>[] }> {
+  const words = performerExtraWords(q.filter, q.criteria);
+  if (!words) return { extraCount: 0, extras: [] };
+  const { page, perPage } = pageOf(q.filter);
+  const from = (page - 1) * perPage;
+  const stashRemaining = Math.max(0, perPage - q.stashPerformers.length);
+  const extraOffset = Math.max(0, from - q.stashCount);
+  const startPage = Math.floor(extraOffset / TPDB_PAGE) + 1;
+  const skip = extraOffset - (startPage - 1) * TPDB_PAGE;
+  const want = stashRemaining > 0 ? skip + stashRemaining : 0;
+  const ask = live(host, q.answerBy);
+  const allowed = genderAllowed(q.criteria, q.shown);
+  let rawTotal: number | null = null;
+  let dropped = 0;
+  const kept: PerformerRow[] = [];
+  for (let n = startPage; n <= LAST_TPDB_PAGE; n++) {
+    const got = await ask.ask("/performers", { q: words, page: n, per_page: TPDB_PAGE }, pageShape("performer"));
+    if (!got) break;
+    rawTotal ??= got.total;
+    for (const row of got.rows as PerformerRow[]) {
+      if (row.stashdbId || !allowed(row) || matchesStashPerformer(row, q.stashPerformers)) {
+        dropped++;
+        continue;
+      }
+      if (await stashDbPerformerOf(host.kv, row.id).catch(() => null)) {
+        dropped++;
+        continue;
+      }
+      kept.push(row);
+    }
+    if (want === 0 || kept.length >= want || got.rows.length < TPDB_PAGE) break;
+  }
+  const extraCount = rawTotal === null ? 0 : Math.max(0, rawTotal - dropped);
+  const picked = stashRemaining > 0 ? kept.slice(skip, skip + stashRemaining) : [];
+  await rememberPerformerRows(host, picked);
+  return { extraCount, extras: picked.map((r) => toPerformer(r, q.starred)) };
+}
+
 /**
  * StashFlow's Performers tab from ThePornDB's `/performers`, limited to the genders the Performers
  * screens list (`shown`, `readFilters`) on each page here, a Performer ThePornDB gives no gender
@@ -501,14 +610,21 @@ export async function thePornDBSizes(host: Host): Promise<{ performers: number; 
 // ---------------------------------------------------------------------------------------------
 // One Studio, Performer or Tag a Viewer opens
 
-/** One item for a single read: live with ThePornDB alone, its name remembered; else the name kept Scenes gave. */
+/** One item for a single read: live with ThePornDB alone (or for a Performer whenever a token is saved), its name remembered; else the name kept Scenes gave. */
 async function openedRow(host: Host, kind: NameKind, id: string, answerBy?: number): Promise<Row | null> {
-  if (!(await thePornDBAnswersDirectory(host))) {
+  const canAskLive = kind === "performer" ? (await readThePornDBKey(host)) !== null : await thePornDBAnswersDirectory(host);
+  if (!canAskLive) {
     const name = (await thePornDBNames(host, kind, [id])).get(id);
     return name ? namedRow(kind, id, name) : null;
   }
   const row = await itemRow(host, kind, live(host, answerBy), id);
-  if (row && row.id === id.toLowerCase()) await rememberThePornDBNames(host, [[kind, id, row.name]]);
+  if (row && row.id === id.toLowerCase()) {
+    await rememberThePornDBNames(host, [[kind, id, row.name]]);
+    if (kind === "performer") {
+      const num = (row as PerformerRow).numericId;
+      if (num !== undefined) await rememberThePornDBNumbers(host, [[`performers/${thePornDBUuidOf(id)}`, num]]).catch(() => undefined);
+    }
+  }
   return row ? { ...row, id } : null;
 }
 
