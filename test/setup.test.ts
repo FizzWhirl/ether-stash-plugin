@@ -87,7 +87,7 @@ describe("the set-up checklist", () => {
       "5. Connect an app",
       "6. Play a Scene",
     ]);
-    assert.equal(step(body, 1).value, "Save a StashDB API key, a ThePornDB API token, or both. StashDB is invite-only: with an account at stashdb.org, copy the API key from your account page into StashDB's card on Ether's Integrations page. ThePornDB is open to anyone: make a free account at theporndb.net and copy the API token from its API page into ThePornDB's card on Ether's Integrations page.");
+    assert.equal(step(body, 1).value, "Save a StashDB API key, a ThePornDB API token, or both, on their cards on Ether's Integrations page. StashDB is invite-only; ThePornDB's token comes with a free account.");
     // Only the first step not done shows its instruction.
     assert.deepEqual(body.data.setup.slice(1).map((r) => r.value), ["Not done yet", "Not done yet", "Not checked yet", "Not done yet", "Not done yet"]);
     assert.deepEqual(body.data.setup.slice(1).map((r) => r.tone), ["muted", "muted", "muted", "muted", "muted"]);
@@ -103,7 +103,7 @@ describe("the set-up checklist", () => {
       const body = await page(h);
       assert.deepEqual(done(body), [true, false, false, false, false, false]);
       assert.equal(step(body, 1).tone, "positive");
-      assert.match(step(body, 2).value, /^Choose StashDB's Scope first .* Widening it later checks every Scene again, and narrowing it removes the Scenes it leaves out unless played, rated, starred, in a playlist, with a Local file or in a Pack \(a search or a page finds them again\), so choose now, then press Build the Catalogue\.$/);
+      assert.match(step(body, 2).value, /^Choose StashDB's Scope in the What to import tab of settings, then press Build the Catalogue\. A smaller Scope later removes untouched Scenes\.$/);
       assert.equal(step(body, 3).value, "Not done yet");
       assert.deepEqual(buttons(body), ["Build the Catalogue -> catalogue"]);
       assert.deepEqual(panelTitles(body.spec), ["$t:statusSetupPanel"]);
@@ -121,7 +121,7 @@ describe("the set-up checklist", () => {
       await test(h);
       const body = await page(h);
       assert.deepEqual(done(body), [false, false, false, false, false, false]);
-      assert.equal(step(body, 1).value, "StashDB rejected the API key. Check it on StashDB's card on Ether's Integrations page, then press Test connection there.");
+      assert.equal(step(body, 1).value, "StashDB rejected the API key: check it on StashDB's card on Ether's Integrations page.");
       assert.deepEqual(buttons(body), [], "no build with a rejected key");
       assert.deepEqual(body.data.attention, [], "the checklist says it; Needs attention does not repeat it");
       assert.deepEqual(await health(h), { status: "attention", reason: "StashDB rejected the API key; check it on StashDB's card on Ether's Integrations page." });
@@ -137,7 +137,7 @@ describe("the set-up checklist", () => {
       await build(h);
       await runBuild(h);
       const body = await page(h);
-      assert.equal(step(body, 1).value, "StashDB rejected the API key. Check it on StashDB's card on Ether's Integrations page, then press Test connection there.");
+      assert.equal(step(body, 1).value, "StashDB rejected the API key: check it on StashDB's card on Ether's Integrations page.");
       assert.equal(step(body, 2).value, "Done");
       assert.equal((await health(h)).reason, "StashDB rejected the API key; check it on StashDB's card on Ether's Integrations page.");
     });
@@ -186,7 +186,7 @@ describe("the set-up checklist", () => {
       assert.deepEqual(done(body), [true, true, true, false, false, false]);
       assert.equal(
         step(body, 4).value,
-        "Not checked yet. In Ether's Sources, add an indexer that covers adult releases, and a debrid or Usenet service. This step is done when a search has had an answer from an indexer.",
+        "Not checked yet. In Ether's Sources, add an indexer that covers adult releases, and a debrid or Usenet service.",
       );
     });
 
@@ -200,7 +200,7 @@ describe("the set-up checklist", () => {
       assert.deepEqual(done(body), [true, true, true, false, false, false]);
       assert.equal(
         step(body, 4).value,
-        "No indexer answered the last search. In Ether's Sources, add an indexer that covers adult releases, and a debrid or Usenet service. This step is done when a search has had an answer from an indexer.",
+        "No indexer answered the last search. In Ether's Sources, add an indexer that covers adult releases, and a debrid or Usenet service.",
       );
     });
 
@@ -243,7 +243,7 @@ describe("the set-up checklist", () => {
       assert.deepEqual(done(body), [true, true, true, true, false, false]);
       assert.equal(
         step(body, 5).value,
-        "In Ether, turn Stash on in Apps, then open Connect apps, choose Stash and create a sign-in. In StashFlow, add a server: the Stash URL is the Server address Ether shows, the authentication method is Bearer Token, and the token is the Access token. For Kodi, the token goes in the server address: see Connecting Kodi in the user guide, github.com/FizzWhirl/ether-stash-plugin/blob/main/docs/user-guide.md#connecting-kodi",
+        "In Ether, turn Stash on in Apps and create a sign-in in Connect apps. Add it in StashFlow as a server: Server address, Bearer Token, Access token. Kodi: see the user guide.",
       );
       assert.equal(step(body, 6).value, "Not done yet");
     });

@@ -791,20 +791,20 @@
         }
       ],
       "setup": {
-        "intro": "Set up the add-on in a few steps: connect StashDB or ThePornDB, choose what to import, then connect StashFlow or Kodi. Have your StashDB API key or ThePornDB API token ready. Steps marked optional can be skipped and finished later from the add-on's Status page.",
-        "closing": "That's everything for now. Ether fills your Catalogue in the background, newest Scenes first: from StashDB in minutes on Recent days only, hours for the whole; from ThePornDB its Recent days and Favourites' histories. The add-on's Status page shows its progress and anything that needs attention.",
+        "intro": "Connect StashDB or ThePornDB, choose what to import, then connect StashFlow or Kodi. Have your StashDB API key or ThePornDB API token ready.",
+        "closing": "That's everything. The Catalogue fills in the background, newest Scenes first. The Status page shows its progress and anything that needs attention.",
         "steps": [
           {
             "key": "stashdb",
             "title": "Connect a Catalogue source",
-            "body": "Scenes, Performers and Studios come from StashDB, ThePornDB or both. StashDB is invite-only: copy the key from your [stashdb.org](https://stashdb.org) account page. ThePornDB is open to anyone: copy the token from the API page of a free [theporndb.net](https://theporndb.net) account.",
+            "body": "Connect StashDB, ThePornDB or both. StashDB is invite-only: its key is on your [stashdb.org](https://stashdb.org) account page. ThePornDB's token comes with a free [theporndb.net](https://theporndb.net) account.",
             "fields": [
               "stashdbApiKey",
               "theporndbApiKey"
             ],
             "fieldHelp": {
-              "stashdbApiKey": "The key on your StashDB account page. Sent only to stashdb.org. Leave it empty without an invite.",
-              "theporndbApiKey": "The token on the API page of your ThePornDB account. Sent only to theporndb.net."
+              "stashdbApiKey": "From your StashDB account page. Leave it empty without an invite.",
+              "theporndbApiKey": "From the API page of your ThePornDB account."
             },
             "test": "/ether/v1/setup/catalogue",
             "testLabel": "Check the keys",
@@ -813,7 +813,7 @@
           {
             "key": "import",
             "title": "Choose what to import",
-            "body": "Choose StashDB's Scope first: the whole (1.1M Scenes, hours), from a year on, or Recent days. A smaller Scope later removes Scenes it leaves out unless played, rated, starred, in a playlist, with a Local file or in a Pack; a search or page finds them again. With ThePornDB these choose what is kept.",
+            "body": "With StashDB, choose its Scope first. The rest narrow what both sources keep. A smaller Scope later removes untouched Scenes.",
             "fields": [
               "stashdbScope",
               "importFromYear",
@@ -833,8 +833,7 @@
               "maxAge",
               "creatorSites",
               "jav",
-              "movies",
-              "alwaysImportStudios"
+              "movies"
             ],
             "required": false,
             "optional": true
@@ -842,7 +841,7 @@
           {
             "key": "build",
             "title": "Build the Catalogue",
-            "body": "With StashDB the build brings in the newest Scenes first: Recent days only in minutes, the whole of StashDB over several hours in the background. With ThePornDB alone it imports the days set in Days of recent Scenes (30 unless changed), the newest first, then each new day.",
+            "body": "The build brings in the newest Scenes first and carries on in the background.",
             "action": "/ether/action/setup-build",
             "actionLabel": "Build the Catalogue",
             "test": "/ether/v1/setup/build",
@@ -852,7 +851,7 @@
           {
             "key": "sources",
             "title": "Set up sources",
-            "body": "To play a Scene, Ether needs an indexer that covers adult releases, and a debrid service or a Usenet provider to fetch them. Add them in Ether's Sources, then come back here. Without them you can browse Scenes but not play them.",
+            "body": "To play Scenes, add an indexer that covers adult releases and a debrid or Usenet service in Ether's Sources.",
             "link": "/sources/indexers",
             "linkLabel": "Open Sources",
             "test": "/ether/v1/setup/sources",
@@ -862,7 +861,7 @@
           {
             "key": "folders",
             "title": "Add your own files",
-            "body": "If you already have files of Scenes, pick the folders that hold them. The add-on only reads them: it matches each file to its Scene and plays your copy first. Skip this step if you have none; you can pick folders later.",
+            "body": "Have files of Scenes? Pick their folders: the add-on only reads them, and plays your copy first.",
             "grant": "folders",
             "required": false,
             "optional": true
@@ -870,7 +869,7 @@
           {
             "key": "stashflow",
             "title": "Connect an app",
-            "body": "Turn Stash on in Apps, once for everyone: apps reach the add-on through it. Create a sign-in and add a server in StashFlow: Server address as Stash URL, Bearer Token, Access token. Kodi: [Connecting Kodi](https://github.com/FizzWhirl/ether-stash-plugin/blob/main/docs/user-guide.md#connecting-kodi).",
+            "body": "Turn Stash on in Apps, create a sign-in, and add it as a server in StashFlow: Server address, Bearer Token, Access token. Kodi: [Connecting Kodi](https://github.com/FizzWhirl/ether-stash-plugin/blob/main/docs/user-guide.md#connecting-kodi).",
             "link": "/apps",
             "linkLabel": "Open Apps",
             "appToken": "stash",
@@ -881,7 +880,7 @@
           {
             "key": "play",
             "title": "Play a Scene",
-            "body": "Open any Scene in StashFlow and press Play. A Scene's first play can take a little longer while Ether finds a good copy. Kodi does not report plays: skip this step there.",
+            "body": "Open a Scene in StashFlow and press Play. Kodi does not report plays: skip this step there.",
             "test": "/ether/v1/setup/play",
             "waitFor": true,
             "required": false

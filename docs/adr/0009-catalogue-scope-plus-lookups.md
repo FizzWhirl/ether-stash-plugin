@@ -24,7 +24,7 @@ a Scene nobody imported can still be found. Two things changed:
 **So, for both sources, the Catalogue is a Scope imported ahead plus Scenes looked up as Viewers
 ask.** StashDB's Scope is the Owner's choice of three, made at set-up with no default: the whole
 (ADR-0003, unchanged for those who choose it), from a year on, or Recent days only. ThePornDB's is
-its recent days, Favourites' and always-imported Studios' histories. Outside the Scope, a search or
+its recent days and Favourites' histories (and, until #88 removed the list, always-imported Studios'). Outside the Scope, a search or
 a Studio's, Performer's or Tag's page looks Scenes up within the Viewer's request, through one
 source-neutral module with an adapter a source. What is looked up and left untouched leaves after
 the Rolling window, so a small Catalogue stays small; whatever a Viewer touched stays for good.

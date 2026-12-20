@@ -14,10 +14,8 @@ import type { StashDB } from "../src/stashdb/client.ts";
 import { FakeStashDB, fakeWith, iso, MIN, T0 } from "../src/testing/fake-stashdb.ts";
 import { MemoryHost } from "../src/testing/memory-host.ts";
 import { FakeThePornDB, tpdbScene, tpdbUuid } from "../src/testing/fake-theporndb.ts";
-import { runBackgroundWork, thePornDBInstall, withClock } from "../src/testing/theporndb-install.ts";
+import { runBackgroundWork, stashGraphQL, thePornDBInstall, withClock } from "../src/testing/theporndb-install.ts";
 import type { TpdbSite } from "../src/theporndb/client.ts";
-import { wantHistory } from "../src/theporndb/history.ts";
-import { ALWAYS_REASON } from "../src/theporndb/widening.ts";
 import { value } from "./status-helpers.ts";
 
 function hostWith(): MemoryHost {
@@ -104,7 +102,7 @@ describe("Scenes in Ether and Scenes Available, on a ThePornDB-only install", ()
     tpdb.sites = [site];
     tpdb.scenes = Array.from({ length: 30 }, (_, i) => sceneOf(i + 1));
     const w = thePornDBInstall(tpdb);
-    await wantHistory(w.h, { kind: "studio", id: `tpdb-${site.uuid}` }, ALWAYS_REASON);
+    await stashGraphQL(w, "UpdateStudioFavorite", "mutation UpdateStudioFavorite($id: ID!, $favorite: Boolean!) { studioUpdate(input: { id: $id, favorite: $favorite }) { id favorite } }", { id: `tpdb-${site.uuid}`, favorite: true });
     await runBackgroundWork(w);
     assert.equal(w.kept().length, 30);
 

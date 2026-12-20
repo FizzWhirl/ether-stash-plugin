@@ -32,7 +32,6 @@ import { COUNT_ACTION, countAction, DIAGNOSTICS_PAGE, diagnosticsPage } from "./
 import { attentionReasons, readAttentionFacts } from "./status/attention.ts";
 import { keyTest, testVerdict } from "./status/test-button.ts";
 import { THEPORNDB_TEST_ROUTE, thePornDBCardTest } from "./theporndb/key.ts";
-import { alwaysImportOptions } from "./theporndb/widening.ts";
 import { buildTest, playTest, SETUP_BUILD_ACTION, SETUP_BUILD_TEST, SETUP_PLAY_TEST, SETUP_SOURCE_TEST, SETUP_SOURCES_TEST, SETUP_CONNECTED_TEST, setupBuildAction, sourceTest, sourcesTest, connectedTest } from "./status/guided-setup.ts";
 import { AI_EVAL_PATH, aiEvalStep } from "./eval/ai-tiebreak.ts";
 import { foldersChangedEvent } from "./local/roots.ts";
@@ -165,14 +164,13 @@ async function route(
   }
   // Choices for the Tag and Studio pickers in settings, as the owner types (ether#771), the
   // indexers to leave out, listed whole when the settings open (`playback/indexers.ts`), and the
-  // Local library editor's pickers (`local/pickers.ts`), and ThePornDB's Studios to always import
-  // (`theporndb/widening.ts`).
+  // Local library editor's pickers (`local/pickers.ts`).
   if (path === OPTIONS_PATH + SKIP_INDEXERS_SETTING && method === "GET") return json(200, await indexerOptions(host()));
   if (path.startsWith(OPTIONS_PATH) && method === "GET") {
     const q = query.q;
     const key = decodeURIComponent(path.slice(OPTIONS_PATH.length));
     const words = (Array.isArray(q) ? q[0] : q) ?? "";
-    const options = (await editorOptions(host(), key, words)) ?? (await alwaysImportOptions(host(), key, words)) ?? (await scopeOptions(host(), key, words));
+    const options = (await editorOptions(host(), key, words)) ?? (await scopeOptions(host(), key, words));
     return options === null ? json(404, { error: "no options for this setting" }) : json(200, options);
   }
   // The catalogue button: it asks for the first build, then a sync, and answers the Run now job.

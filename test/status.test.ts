@@ -175,7 +175,7 @@ describe("the Status page", () => {
       const body = await page(h);
       assert.deepEqual(panelTitles(body.spec), ["$t:statusSetupPanel", "$t:statusCataloguePanel"]);
       assert.deepEqual(body.data.attention, []);
-      assert.match(body.data.setup[0]!.value, /^StashDB rejected the API key\./);
+      assert.match(body.data.setup[0]!.value, /^StashDB rejected the API key:/);
       assert.deepEqual(await health(h), { status: "attention", reason: "StashDB rejected the API key; check it on StashDB's card on Ether's Integrations page." });
     });
 
@@ -292,7 +292,7 @@ describe("the Status page", () => {
       put(h, "setup/progress", { v: 1, thePornDB: "accepted", ...finishedWithoutBuild });
       const { summary } = (await statusPage(h, NOW)).data;
       assert.match(summary, /^Nothing is imported from ThePornDB yet\. /);
-      assert.match(summary, /when a Viewer makes it a Favourite/);
+      assert.match(summary, /Press Build the Catalogue/);
     });
 
     it("points to Needs attention when something needs the Owner", async () => {

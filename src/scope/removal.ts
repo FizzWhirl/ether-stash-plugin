@@ -2,10 +2,9 @@
 // and removal"): Background work's daily pass "Removing untouched Scenes".
 //
 // - **The setting** "Keep untouched Scenes for (days)" (`keepUntouchedDays`, What to import): 1 to
-//   365; left empty, the Recent days, or 30 with none.
+//   365, 30 as installed (unset or 0 reads as 30: Ether's drawer cannot leave a number empty).
 // - **What is kept**, of each held Scene: a Local Scene and a Merged ThePornDB Scene always; a
-//   Touched one (`touched.ts`); one in the Scope (StashDB's whole, or from its year on; the Scenes of
-//   ThePornDB's always-imported Studios, their own sites' too); one dated within the Rolling window or
+//   Touched one (`touched.ts`); one in the Scope (StashDB's whole, or from its year on); one dated within the Rolling window or
 //   the Recent days, whichever is longer (a shorter window would remove what the next walk brings
 //   back); one with a lookup record within the Rolling window (`seen.ts`). An unchosen Scope keeps
 //   every StashDB Scene. The rest is removed (`kinds.delete`, with its Releases' records; images'
@@ -47,7 +46,6 @@ import { ReleaseStore } from "../playback/store.ts";
 import { readJSON } from "../storage.ts";
 import { holdsThePornDBScenes } from "../theporndb/keep.ts";
 import { mergedInto } from "../theporndb/merged.ts";
-import { alwaysImportedStudios } from "../theporndb/widening.ts";
 import { QUEUE } from "../work/chooser.ts";
 import { stopped, type Task, type TaskStep } from "../work/task.ts";
 import { addDue, dropPassed, dueListed, dueIdsUpTo, newDraft, openDue, publishDue, type DueDraft } from "./due.ts";
@@ -196,9 +194,6 @@ async function judge(host: Host, items: KindItemInput[], settings: Record<string
   const windowDays = rollingWindowIn(settings);
   const byDate = keptByDateDays(settings);
   const scope = scopeIn(settings);
-  // ThePornDB's Scope beside its Recent days: its always-imported Studios' Scenes, their own sites'
-  // too (a Favourite's history is Touched, `touched.ts`).
-  const always = new Set(alwaysImportedStudios(settings));
   const scenes = items.filter((i) => (i.level ?? SCENE_LEVEL) === SCENE_LEVEL && sourceOfId(i.id) !== "local");
   const merged = await mergedInto(host.kv, scenes.filter((i) => sourceOfId(i.id) === "theporndb").map((i) => i.id));
   const seenOn = lookupRecords(host.kv);
@@ -218,7 +213,6 @@ async function judge(host: Host, items: KindItemInput[], settings: Record<string
       if (inScope && scope.kind === "fromYear") continue;
       byItsDate = inScope;
     } else {
-      if ([held.studio, held.parent].some((id) => id !== null && always.has(id.toLowerCase()))) continue;
       byItsDate = dated !== null && dated >= today - recentDays;
     }
     const seen = await seenOn(item.id);

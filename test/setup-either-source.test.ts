@@ -56,7 +56,7 @@ describe("1. Connect a Catalogue source", () => {
     assert.equal(setup[0]!.label, "1. Connect a Catalogue source");
     assert.equal(
       setup[0]!.value,
-      `Save a StashDB API key, a ThePornDB API token, or both. StashDB is invite-only: with an account at stashdb.org, copy the API key from your account page into ${STASHDB_PLACE}. ThePornDB is open to anyone: make a free account at theporndb.net and copy the API token from its API page into ${TPDB_PLACE}.`,
+      "Save a StashDB API key, a ThePornDB API token, or both, on their cards on Ether's Integrations page. StashDB is invite-only; ThePornDB's token comes with a free account.",
     );
     assert.deepEqual(await health(h), { status: "attention", reason: `Add a StashDB API key on ${STASHDB_PLACE}, or a ThePornDB API token on ${TPDB_PLACE}.` });
   });
@@ -71,7 +71,7 @@ describe("1. Connect a Catalogue source", () => {
     const { h } = install({ tpdb: "wrong" });
     const test = await testButton(h);
     assert.equal(test.ok, false);
-    assert.equal(test.message, `ThePornDB rejected the API token. Check it on ${TPDB_PLACE}, then press Test connection there.`);
+    assert.equal(test.message, `ThePornDB rejected the API token: check it on ${TPDB_PLACE}.`);
     const setup = await rows(h);
     assert.equal(setup[0]!.value, test.message);
     assert.deepEqual(await health(h), { status: "attention", reason: `ThePornDB rejected the API token; check it on ${TPDB_PLACE}.` });
@@ -85,7 +85,7 @@ describe("1. Connect a Catalogue source", () => {
     const { h } = install({ stashdb: "key", tpdb: "wrong" });
     const test = await testButton(h);
     assert.equal(test.ok, false);
-    assert.equal(test.message, `ThePornDB rejected the API token. Check it on ${TPDB_PLACE}, then press Test connection there.`);
+    assert.equal(test.message, `ThePornDB rejected the API token: check it on ${TPDB_PLACE}.`);
     assert.equal(done(await rows(h))[0], false);
     later();
     const answer = await wizard(h, sourceStep.test);
@@ -108,7 +108,7 @@ describe("1. Connect a Catalogue source", () => {
     const { h } = install({ stashdb: "bad", tpdb: FakeThePornDB.TOKEN });
     const test = await testButton(h);
     assert.equal(test.ok, false);
-    assert.equal(test.message, `StashDB rejected the API key. Check it on ${STASHDB_PLACE}, then press Test connection there. ThePornDB accepted the API token.`);
+    assert.equal(test.message, `StashDB rejected the API key: check it on ${STASHDB_PLACE}. ThePornDB accepted the API token.`);
     later();
     const answer = await wizard(h, sourceStep.test);
     assert.deepEqual(answer.fields, { stashdbApiKey: "StashDB rejected this key." });
@@ -137,8 +137,8 @@ describe("a ThePornDB-only install", () => {
     const { h } = install({ tpdb: FakeThePornDB.TOKEN });
     const setup = await rows(h);
     assert.deepEqual(done(setup), [true, false, false, false, false, false]);
-    // Choose what to import is next, naming the ways to widen what ThePornDB brings, then the press.
-    assert.match(setup[1]!.value, /To widen it, add ThePornDB Studios to always import, or Days of recent Scenes/);
+    // Choose what to import is next, then the press.
+    assert.match(setup[1]!.value, /What to import/);
     assert.match(setup[1]!.value, /Then press Build the Catalogue\.$/);
     assert.equal(setup[2]!.value, "Not done yet");
     assert.deepEqual(await testButton(h), { ok: true, message: "Next is Choose what to import. The Status page says how. ThePornDB accepted the API token." });
@@ -150,7 +150,7 @@ describe("a ThePornDB-only install", () => {
     assert.deepEqual(await wizard(h, "/ether/v1/setup/build"), { ok: false, detail: "Press Build the Catalogue to start." });
     const action = (await handle({ method: "POST", path: "/ether/action/setup-build" }, h)).body as unknown as { ok: boolean; detail: string };
     assert.equal(action.ok, true);
-    assert.match(action.detail, /^The first Scenes are browsable within a minute/);
+    assert.match(action.detail, /^The first Scenes show within a minute/);
     const test = await wizard(h, "/ether/v1/setup/build");
     assert.equal(test.ok, true);
     assert.match(test.detail, /^New ThePornDB Scenes: \d of 30 days/);
@@ -208,7 +208,7 @@ describe("a StashDB-only install sees no change in its steps' meaning", () => {
     const { h } = install({ stashdb: "key" });
     const setup = await rows(h);
     assert.deepEqual(done(setup), [true, false, false, false, false, false]);
-    assert.match(setup[1]!.value, /^Choose StashDB's Scope first .* Widening it later checks every Scene again, and narrowing it removes the Scenes it leaves out unless played, rated, starred, in a playlist, with a Local file or in a Pack \(a search or a page finds them again\), so choose now, then press Build the Catalogue\.$/);
+    assert.match(setup[1]!.value, /^Choose StashDB's Scope in the What to import tab of settings, then press Build the Catalogue\. A smaller Scope later removes untouched Scenes\.$/);
     assert.match(JSON.stringify((await page(h)).spec), /"action":"catalogue"/);
   });
 });

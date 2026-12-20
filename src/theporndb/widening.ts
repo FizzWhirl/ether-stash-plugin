@@ -1,12 +1,7 @@
-// Widening the ThePornDB Catalogue when the Owner asks (ADR-0008, "Optional, off by default"; spec
-// user story 5): two settings in What to import, empty and off until the Owner sets them.
+// ThePornDB's Recent days (ADR-0008, "Optional, off by default"; spec user story 5). A Studio's
+// whole history comes from a Viewer's Favourite (`favourites.ts`, `history.ts`): there is no list of
+// Studios to always import (#88), since a Favourite does the same and its Scenes are Touched.
 //
-// - **Studios to always import** (`alwaysImportStudios`): a search picker over ThePornDB's sites
-//   (`alwaysImportOptions`, each value the picker's JSON `{id, name}`, which Ether shows by the
-//   name). Each Studio on the list has its whole history walked (`history.ts`, wanted for
-//   `"always"`); one taken off is no longer wanted for it, and its kept Scenes are ordinary: those
-//   untouched leave with the Rolling window (`scope/removal.ts`). The list is read
-//   with the task's want, so a change is taken up at the next read of Background work's wants.
 // - **Days of recent Scenes** (`recentDays`, `catalogue/scope.ts`, one number for both Catalogue
 //   sources; 0 = off): ThePornDB's Recent days, whatever StashDB's Scope. Every Scene ThePornDB dates
 //   on each of the last N days is kept, creator sites' and what What to import leaves out aside
@@ -25,13 +20,11 @@
 //   remove what it brought as it came (#67). A day first
 //   walked at 30 days old or more (the days raised) has no re-walk; one more than `LATE_DAYS` late
 //   is dropped.
-// - **Left empty, it is 30** (`DEFAULT_RECENT_DAYS`), with StashDB's key too (the Owner's
-//   decisions, 2026-12-19, #45, and docs/stashdb-scopes Q3): a fresh install has the last month to
-//   browse, the newest first so the newest show at once (about 4,650 requests, 4 hours at the pace,
-//   on a ThePornDB-only install), and with both keys StashDB's lag on its newest days is filled from ThePornDB. The schema declares no
-//   default for it, since Ether stores declared defaults with the settings (`NonSecretSettings`,
-//   `internal/plugins/settings_public.go`, v0.4.1), which would hide an empty field; an Owner's 0
-//   stops it.
+// - **30 as installed** (`DEFAULT_RECENT_DAYS`, the schema's default too), with StashDB's key too
+//   (the Owner's decisions, 2026-12-19, #45, and docs/stashdb-scopes Q3): a fresh install has the
+//   last month to browse, the newest first so the newest show at once (about 4,650 requests, 4 hours
+//   at the pace, on a ThePornDB-only install), and with both keys StashDB's lag on its newest days is
+//   filled from ThePornDB. An Owner's 0 stops it.
 // - **Build the Catalogue** on a ThePornDB-only install (`catalogue/sync-now.ts`) is Run now on
 //   this task, so the newest day's first Scenes are kept within a minute. Until the window is walked back
 //   to its oldest day the task is level 1, so Run now carries the press to its end and Background
@@ -44,22 +37,17 @@
 // - **With a StashDB key too,** only the Scenes StashDB holds no Match for are kept
 //   (`gap-fill.ts`, through the keep), as the other ThePornDB imports; with StashDB's key removed
 //   from such an install, no day is walked until it is back (`key-removed.ts`).
-// - **The picker asks ThePornDB at once** (`getNow`): the pool's next turn is taken, so the
-//   background work after it waits a gap longer.
 
-import { THEPORNDB_PREFIX } from "../catalogue/scene-id.ts";
 import { catalogueHoldsStashDbScenes } from "../catalogue/state-key.ts";
 import { readApiKey } from "../stashdb/key.ts";
-import { readKeptByDateDays, readRecentDays, readSettings } from "../catalogue/scope.ts";
+import { readKeptByDateDays, readRecentDays } from "../catalogue/scope.ts";
 import { noteSetup } from "../status/setup.ts";
-import { MAX_OPTIONS, ranked, type Option } from "../catalogue/scope-options.ts";
 import type { Host } from "../host.ts";
 import { n } from "../numbers.ts";
 import { readJSON } from "../storage.ts";
 import { FIRST, QUEUE, type Level } from "../work/chooser.ts";
 import { QUEUE_PERIOD_MS, stopped, type Task, type TaskStep } from "../work/task.ts";
-import { PER_PAGE, REQUEST_GAP_MS, type TpdbSite } from "./client.ts";
-import { unwantHistory, wantHistory } from "./history.ts";
+import { PER_PAGE, REQUEST_GAP_MS } from "./client.ts";
 import { KEY_REMOVED_TEXT, stashDbKeyRemoved } from "./key-removed.ts";
 import { refused, thePornDBRefused } from "./refusals.ts";
 import { keepThePornDBScenes, keptThePornDBItem, readCreatorSites, type CreatorSites } from "./keep.ts";
@@ -68,78 +56,14 @@ import { listsKept, type ThePornDBList } from "./jav-movies.ts";
 import { forgetStudioReads, queueStudioReads, readNextStudio } from "./single-creator.ts";
 import { sceneFromThePornDB } from "./source.ts";
 
-/** The What to import setting listing ThePornDB Studios whose whole history is imported. */
-export const ALWAYS_IMPORT_SETTING = "alwaysImportStudios";
-/** Why an always-imported Studio's whole history is wanted (`wantHistory`). */
-export const ALWAYS_REASON = "always";
-/** The Studios wanted for `"always"` so far, by `tpdb-` id: those taken off the list are unwanted. */
-export const ALWAYS_KEY = "theporndb/always";
 /** The window's walk: the days walked and the one under way. */
 export const WINDOW_KEY = "theporndb/window";
 
 const DAY_MS = 86_400_000;
 
-/** The `tpdb-` ids a picker's saved values name (JSON `{id, name}`); anything else is passed over. */
-function pickedIds(v: unknown): string[] {
-  if (!Array.isArray(v)) return [];
-  const ids: string[] = [];
-  for (const raw of v) {
-    try {
-      const id: unknown = typeof raw === "string" ? (JSON.parse(raw) as { id?: unknown })?.id : null;
-      if (typeof id === "string" && id.toLowerCase().startsWith(THEPORNDB_PREFIX) && !ids.includes(id.toLowerCase())) ids.push(id.toLowerCase());
-    } catch {
-      // Not a picker's value.
-    }
-  }
-  return ids;
-}
-
-/** The ThePornDB Studios on the Owner's always list, by `tpdb-` id: their Scenes are ThePornDB's Scope (`scope/removal.ts`). */
-export const alwaysImportedStudios = (settings: Record<string, unknown>): string[] => pickedIds(settings[ALWAYS_IMPORT_SETTING]);
-
 /** No StashDB key saved and none of StashDB's Scenes held: ThePornDB is the install's one source. */
 export async function thePornDBAlone(host: Host): Promise<boolean> {
   return (await readApiKey(host)) === null && !(await catalogueHoldsStashDbScenes(host.kv).catch(() => true));
-}
-
-/**
- * Brings the walks wanted for `"always"` in line with the list: a Studio added is wanted, one
- * taken off no longer. Unread settings change nothing.
- */
-export async function followAlwaysImport(host: Host, now: number): Promise<void> {
-  const settings = await readSettings(host);
-  if (!settings) return;
-  const listed = pickedIds(settings[ALWAYS_IMPORT_SETTING]);
-  const before = (await readJSON<string[]>(host.kv, ALWAYS_KEY, Array.isArray)) ?? [];
-  if (listed.length === before.length && listed.every((id) => before.includes(id))) return;
-  for (const id of listed.filter((id) => !before.includes(id))) await wantHistory(host, { kind: "studio", id }, ALWAYS_REASON, now);
-  for (const id of before.filter((id) => !listed.includes(id))) await unwantHistory(host, { kind: "studio", id }, ALWAYS_REASON);
-  if (listed.length === 0) await host.kv.delete(ALWAYS_KEY);
-  else await host.kv.put(ALWAYS_KEY, JSON.stringify(listed));
-}
-
-/** The choices for Studios to always import: ThePornDB's sites by name, or null for another field. */
-export async function alwaysImportOptions(host: Host, key: string, q: string): Promise<Option[] | null> {
-  if (key !== ALWAYS_IMPORT_SETTING) return null;
-  const text = q.trim();
-  if (!text) return [];
-  const token = await readThePornDBKey(host);
-  if (!token) return [];
-  try {
-    const answer = await thePornDBFor(host, token).getNow<{ data?: TpdbSite[] }>("/sites", { q: text, page: 1, per_page: MAX_OPTIONS });
-    const sites = (answer?.data ?? []).filter((s) => typeof s?.uuid === "string" && typeof s.name === "string");
-    return ranked(
-      text,
-      sites.map((s) => {
-        const above = [s.parent, s.network].find((p) => p?.uuid && p.uuid !== s.uuid);
-        const id = `${THEPORNDB_PREFIX}${s.uuid.toLowerCase()}`;
-        return { value: JSON.stringify({ id, name: s.name }), label: s.name, hint: above ? `Part of ${above.name}` : "Its own sites are imported too" };
-      }),
-    ).slice(0, MAX_OPTIONS);
-  } catch {
-    // ThePornDB busy, cooling down or unreachable: no choices this time (those picked stay).
-    return [];
-  }
 }
 
 interface Window {
@@ -358,17 +282,13 @@ const windowWanted = async (host: Host, now: number): Promise<boolean> => (await
  * The window as a task of Background work: with ThePornDB alone, level 1 until it is walked back to
  * its oldest day, so Run now carries the press to the week's end and upkeep waits for it; then, and
  * with StashDB's key too, a long queue (level 3).
- * Its want also takes up the Studios to always import, so it sits before the history walks in `TASKS`.
  */
 export const thePornDBWideningTask: Task = {
   id: "theporndb-new-releases",
   name: "New Scenes from ThePornDB",
   sources: ["theporndb"],
   periodMs: QUEUE_PERIOD_MS,
-  wanted: async (host, now) => {
-    await followAlwaysImport(host, now).catch(() => undefined);
-    return windowLevel(host, now);
-  },
+  wanted: windowLevel,
   step: (host, now) => windowStep(host, now).catch(stopped("Importing new Scenes from ThePornDB")),
   runNow: windowWanted,
 };

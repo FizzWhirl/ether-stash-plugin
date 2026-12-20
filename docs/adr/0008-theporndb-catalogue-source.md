@@ -31,14 +31,16 @@ No list of Studios to pick, and no Studio named in code (generic rules only):
   _Dropped, 2026-12-19 (the Owner's decision):_ the Owner's indexers carry Releases of most active
   Studios, so this would import nearly everything; and the feed and the folder scan already look
   each Release or file up on the sources and keep that one Scene, so Matching never needed it. A
-  Studio's whole history now comes only from a Favourite or the always-import list.
+  Studio's whole history now comes only from a Favourite or the always-import list (that list
+  was removed in #88, 2026-12-20: a Viewer's Favourite does the same).
 - **Favourites.** A Favourite Studio or Performer has its whole history imported.
 - **On demand.** Opening a Studio or Performer, or searching, fetches those Scenes and keeps them.
 - **Creator sites are left out** by default, told apart by the site's network or parent platform
   (`Manyvids: <creator>`, `Clips4Sale: …`), with a switch to include them. They were 87% of the
   3,860 Scenes dated 2026-12-01.
 - **Optional, off by default:** a list of Studios to always import, and a window of the last N
-  days of new releases.
+  days of new releases. _Amended 2026-12-20 (#88):_ the list is gone; a Viewer's Favourite brings a
+  Studio's whole history and keeps it.
 - **JAV and movies** are Scenes (a JAV label as the Studio, its product code as the code; a movie
   as one long Scene, not linked to the Scenes inside it), each with its own switch, **off** by
   default.

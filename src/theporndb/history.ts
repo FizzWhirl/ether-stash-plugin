@@ -2,11 +2,11 @@
 // every Scene ThePornDB lists for them, newest first, a request a step at ThePornDB's pace, each page
 // kept as it comes (`keepThePornDBScenes`). New days come later through `/changes` (#11).
 //
-// - **Who wants a walk:** each walk keeps the reasons it is wanted for (`"favourite"`, `"always"`,
-//   a StashDB Studio's twin). `wantHistory` adds one, `unwantHistory` takes one away, and a walk no
+// - **Who wants a walk:** each walk keeps the reasons it is wanted for (`"favourite"`, a StashDB
+//   Studio's twin). `wantHistory` adds one, `unwantHistory` takes one away, and a walk no
 //   reason wants is forgotten at once: its next step finds nothing and asks ThePornDB nothing. The
-//   Scenes it kept are never removed while a walk of theirs is wanted (a Favourite's are Touched,
-//   `thePornDBHistoryWalks`; an always-imported Studio's are ThePornDB's Scope); once none is they are ordinary, and those untouched leave with the Rolling window (`scope/removal.ts`). A finished walk is kept as finished while any reason wants it, so wanting
+//   Scenes it kept are never removed while a walk of theirs is wanted (they are Touched,
+//   `thePornDBHistoryWalks`); once none is they are ordinary, and those untouched leave with the Rolling window (`scope/removal.ts`). A finished walk is kept as finished while any reason wants it, so wanting
 //   it again does not walk it again. The first Studio wanted is set-up's first Studio imported
 //   (`studioImported`, `status/setup.ts`): a ThePornDB-only install's steps 2 and 3.
 // - **Newest first, past the 10,000-result cap:** the list is asked newest release date first
@@ -123,19 +123,17 @@ export async function walksWantedFor(host: Host, kind: HistoryOf["kind"], reason
 }
 
 /**
- * Every ThePornDB Studio and Performer whose history is wanted (a Favourite, the always list, a
- * Favourite StashDB Studio's twin), by `tpdb-` id lower-cased, but those wanted for `ignoring` alone:
- * Touched reads a Favourite's (`scope/touched.ts`, with `ofWalkedHistory`), while an always-imported
- * Studio's Scenes are ThePornDB's Scope (`scope/removal.ts`). Storage that cannot be read throws, so
- * nothing is removed for want of it.
+ * Every ThePornDB Studio and Performer whose history is wanted (a Favourite, a Favourite StashDB
+ * Studio's twin), by `tpdb-` id lower-cased: Touched reads them (`scope/touched.ts`, with
+ * `ofWalkedHistory`). Storage that cannot be read throws, so nothing is removed for want of it.
  */
-export async function thePornDBHistoryWalks(host: Host, ignoring?: string): Promise<{ studios: Set<string>; performers: Set<string> }> {
+export async function thePornDBHistoryWalks(host: Host): Promise<{ studios: Set<string>; performers: Set<string> }> {
   const out = { studios: new Set<string>(), performers: new Set<string>() };
   for (const key of await host.kv.list(HISTORY_PREFIX)) {
     const raw = await host.kv.get(key);
     const walk = raw ? (JSON.parse(raw) as Partial<Walk>) : null;
     if (walk?.v !== 1 || !walk.of || !Array.isArray(walk.for) || ofStashDB(walk.of)) continue;
-    if (!walk.for.some((reason) => reason !== ignoring)) continue;
+    if (walk.for.length === 0) continue;
     (walk.of.kind === "studio" ? out.studios : out.performers).add(walk.of.id.toLowerCase());
   }
   return out;
