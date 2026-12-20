@@ -1069,20 +1069,19 @@ Performer, Studio or Tag take StashDB ids only. No kind item field or manifest p
   hiding every StashDB Performer without a held Scene even though opening their page looks up their
   Scenes. With both keys saved, `FindPerformers` never asked ThePornDB and `FindPerformer` skipped
   live lookup for unpaired `tpdb-` Performers.
-- **Built:** `catalogueQuery` takes `hideMissing = true` (when `false`, drops `inLibrary: "no"` and
+- **Built:** `catalogueQuery` takes `hideUnheld = true` (when `false`, drops `inLibrary: "no"` and
   filters `sceneCount: ["1..1000000"]` unless `scene_count` is asked). `findPerformers` reads
   `stashDbAllKept(settings)`, skips `performers/hidden` on non-whole Scopes (filtering only
   `scene_count > 0` unless `scene_count` is set), and accepts `answerBy`. On non-whole Scopes, plain
   name searches (`canAskStashDbLive`: `q`, `name`, or `aliases`, no `scene_count`, supported sort,
   no `IGNORED_BY_STASHDB` filter) query StashDB live first even when `performersReady` is true,
   falling back to `cataloguePage` only on `StashDBError`. `askStashDb` (`src/stashdb/lookups.ts`)
-  queues StashDB lookup asks from `findPerformer` and `findStudio` on non-whole Scopes, and
+  queues StashDB lookup asks from `findPerformer` and `findStudio` on non-whole Scopes (once the row is found), and
   `findTags` passes `allKept` as `hideEmpty` so Tags with 0 held Scenes stay visible on non-whole
   Scopes. `presenceDue` returns `false` on non-whole Scopes. With both keys saved,
-  `thePornDBPerformerExtras` (`src/stash/theporndb-directory.ts`) appends deduplicated
-  ThePornDB-only Performers on name searches (`q`, `name`, `aliases`) without StashDB-only filters
-  or random sort, respecting gender filtering, pace, cooldown, cache and `answerBy`, and remembers
+  `thePornDBPerformerExtras` (`src/stash/theporndb-directory.ts`) appends ThePornDB-only Performers not already on StashDB on name searches (`q`, `name`, `aliases`) without StashDB-only filters
+  or random sort, respecting gender filtering, pace, cooldown, 10-minute kept answers and `answerBy`, scanning from page 1 so offsets match the kept stream, and remembers
   their names and numeric ids. `FindPerformer` resolves an unpaired `tpdb-` Performer live whenever
   a ThePornDB token is saved.
-- **Seams to reuse:** `thePornDBPerformerExtras`, `catalogueQuery(..., hideMissing)`, `askStashDb`.
+- **Seams to reuse:** `thePornDBPerformerExtras`, `catalogueQuery(..., hideUnheld)`, `askStashDb`.
 - **Decisions:** no kind item field, manifest permission or setting added. Matching unchanged.
