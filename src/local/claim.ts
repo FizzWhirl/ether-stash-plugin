@@ -146,7 +146,7 @@ const read: Step = async (ctx, file) => {
   }
   if (contentKey(file) === undefined) {
     // No oshash (a file under 64 KiB): its MD5 tells its contents apart.
-    const md5 = await md5Of(host, run, file);
+    const md5 = await md5Of(host, run, file, ctx.clock());
     if (md5 === "wait") return { wait: 2000 };
     if (!md5) {
       unread(run, file);
@@ -247,7 +247,7 @@ const identified: Step = async (ctx, file) => {
   const key = contentKey(file)!;
   // A Fingerprint match first (ticket 18): it beats any name. A file already found to be no
   // Catalogue Scene waits only for its MD5.
-  const verdict = file.local ? null : await fingerprintStage(host, run, file, ctx.sources);
+  const verdict = file.local ? null : await fingerprintStage(host, run, file, ctx.sources, ctx.clock());
   if (verdict === "wait") return { wait: 2000 };
   if (typeof verdict === "object" && verdict && "wait" in verdict) return verdict;
   if (verdict === "retry") {
@@ -273,7 +273,7 @@ const identified: Step = async (ctx, file) => {
   if (!file.md5 && was?.md5 && contentKey(was) === key) file.md5 = was.md5;
   if (!scene && !ofLocalScene && !file.md5) {
     file.local = true;
-    const md5 = await md5Of(host, run, file);
+    const md5 = await md5Of(host, run, file, ctx.clock());
     if (md5 === "wait") return { wait: 2000 };
     if (!md5) {
       unread(run, file);
@@ -376,32 +376,94 @@ function unread(run: ScanRun, file: Queued): void {
   run.unread = [...(run.unread ?? []), file.size];
 }
 
+/** Max wall time for a single Ether `phash` background job before cancelling it. */
+export const PHASH_TIMEOUT_MS = 5 * 60_000;
+/** Max time an Ether `md5` background job can stay at the same byte count before cancelling it. */
+export const MD5_STALL_MS = 5 * 60_000;
+/** Max total wall time for a single Ether `md5` background job even while bytes keep advancing. */
+export const MD5_MAX_MS = 30 * 60_000;
+/** Max time to wait on another plugin job occupying Ether's single folder-hash slot. */
+export const HASH_SLOT_WAIT_MS = 10 * 60_000;
+
+function trackHashProgress(run: ScanRun, job: FolderHashJob, now: number): void {
+  const bytes = job.bytes ?? 0;
+  const current = run.hashing;
+  if (!current || current.id !== job.id) {
+    run.hashing = { id: job.id, startedAt: now, lastBytes: bytes, lastProgressAt: now };
+    return;
+  }
+  const startedAt = current.startedAt ?? now;
+  const lastBytes = current.lastBytes ?? 0;
+  const lastProgressAt = current.lastProgressAt ?? startedAt;
+  run.hashing = bytes > lastBytes
+    ? { id: job.id, startedAt, lastBytes: bytes, lastProgressAt: now }
+    : { id: job.id, startedAt, lastBytes, lastProgressAt };
+}
+
+function hashTimedOut(kind: "phash" | "md5", hashing: NonNullable<ScanRun["hashing"]>, now: number): boolean {
+  const startedAt = hashing.startedAt ?? now;
+  if (kind === "phash") return now - startedAt >= PHASH_TIMEOUT_MS;
+  const lastProgressAt = hashing.lastProgressAt ?? startedAt;
+  return now - lastProgressAt >= MD5_STALL_MS || now - startedAt >= MD5_MAX_MS;
+}
+
 /**
  * Start, or poll, the background hash job of the file at the head of the queue (Ether runs one per
- * plugin). "wait": it still runs, or another job of the plugin does. Null when it failed.
+ * plugin). "wait": it still runs, or another job of the plugin does. Null when it failed or timed out.
  */
-async function hashJob(host: Host, run: ScanRun, start: () => Promise<FolderHashJob> | FolderHashJob): Promise<FolderHashJob | "wait" | null> {
+async function hashJob(
+  host: Host,
+  run: ScanRun,
+  kind: "phash" | "md5",
+  now: number,
+  start: () => Promise<FolderHashJob> | FolderHashJob,
+): Promise<FolderHashJob | "wait" | null> {
+  const folders = foldersOf(host);
+  const startedNow = !run.hashing;
   let job: FolderHashJob;
   try {
-    job = run.hashing ? await foldersOf(host).hashPoll(run.hashing.id) : await start();
+    job = run.hashing ? await folders.hashPoll(run.hashing.id) : await start();
+    if (startedNow) delete run.hashSlotWaitAt;
     if (job.state === "running") {
-      run.hashing = { id: job.id };
-      job = await foldersOf(host).hashPoll(job.id);
+      trackHashProgress(run, job, now);
+      if (startedNow) {
+        job = await folders.hashPoll(job.id);
+        if (job.state === "running") trackHashProgress(run, job, now);
+      }
     }
   } catch (caught) {
-    // Another job of this plugin still runs (Ether allows one): wait for it.
-    if (/already has a running job|global job limit/.test(caught instanceof Error ? caught.message : String(caught))) return "wait";
+    // Another job of this plugin still runs (Ether allows one): wait for it, up to HASH_SLOT_WAIT_MS.
+    if (/already has a running job|global job limit/.test(caught instanceof Error ? caught.message : String(caught))) {
+      if (run.hashSlotWaitAt === undefined) run.hashSlotWaitAt = now;
+      if (now - run.hashSlotWaitAt >= HASH_SLOT_WAIT_MS) {
+        delete run.hashSlotWaitAt;
+        return null;
+      }
+      return "wait";
+    }
     delete run.hashing;
+    delete run.hashSlotWaitAt;
     return null;
   }
-  if (job.state === "running") return "wait";
+  if (job.state === "running") {
+    if (hashTimedOut(kind, run.hashing!, now)) {
+      await Promise.resolve()
+        .then(() => folders.hashCancel?.(job.id))
+        .catch(() => undefined);
+      delete run.hashing;
+      delete run.hashSlotWaitAt;
+      return null;
+    }
+    return "wait";
+  }
   delete run.hashing;
+  delete run.hashSlotWaitAt;
   return job;
 }
 
 /** The file's MD5 from Ether's background job, asked for alone (#133). "wait": it still runs; null when it failed. */
-async function md5Of(host: Host, run: ScanRun, file: Queued): Promise<string | "wait" | null> {
-  const job = await hashJob(host, run, () => foldersOf(host).hashStart(file.root, file.path, { algorithms: ["md5"] }));
+async function md5Of(host: Host, run: ScanRun, file: Queued, now: number): Promise<string | "wait" | null> {
+  const job = await hashJob(host, run, "md5", now, () => foldersOf(host).hashStart(file.root, file.path, { algorithms: ["md5"] }));
   if (job === "wait") return "wait";
   return (job?.state === "done" ? job.result?.md5?.toLowerCase() : undefined) ?? null;
 }
@@ -413,7 +475,7 @@ async function md5Of(host: Host, run: ScanRun, file: Queued): Promise<string | "
  * `{ wait }`: ThePornDB's pace has not come round; "retry": a source failed (or ThePornDB is cooling
  * down after a 429), the file is tried again next scan.
  */
-async function fingerprintStage(host: Host, run: ScanRun, file: Queued, sources: CatalogueSources): Promise<FingerprintVerdict | "wait" | { wait: number } | "retry"> {
+async function fingerprintStage(host: Host, run: ScanRun, file: Queued, sources: CatalogueSources, now: number): Promise<FingerprintVerdict | "wait" | { wait: number } | "retry"> {
   const fp = (file.fingerprints ??= {});
   const durationSec = file.probe?.durationSec ?? 0;
   if (!file.oshashLookedUp) {
@@ -431,7 +493,7 @@ async function fingerprintStage(host: Host, run: ScanRun, file: Queued, sources:
   if (fp.phash === undefined) {
     if (!(durationSec > 0)) fp.phash = null;
     else {
-      const job = await hashJob(host, run, () => foldersOf(host).hashStart(file.root, file.path, { algorithms: ["phash"] }));
+      const job = await hashJob(host, run, "phash", now, () => foldersOf(host).hashStart(file.root, file.path, { algorithms: ["phash"] }));
       if (job === "wait") return "wait";
       fp.phash = job?.state === "done" ? usableHash("phash", job.result?.phash) : null;
     }

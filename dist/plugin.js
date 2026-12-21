@@ -7388,7 +7388,7 @@
     return frame ? `f-${cardStamp(frame[0])}` : void 0;
   }
   async function takeFrames(host, more, taken = async () => {
-  }) {
+  }, options) {
     const folders = foldersOf(host);
     const all = await new LocalFileStore(host.kv).all();
     const setAside = new Set(all.filter((r) => r.state === "set-aside").map(fileKey2));
@@ -7408,11 +7408,21 @@
       await host.kv.put(key, JSON.stringify(b));
     };
     let waited2 = await host.kv.get(WAITED) !== null;
-    for (const files2 of byScene.values()) {
+    let attempted = 0;
+    for (const sceneId of [...byScene.keys()].sort()) {
+      if (options?.after !== void 0 && sceneId <= options.after) continue;
+      const files2 = byScene.get(sceneId);
       const file = bestFirst(files2)[0];
-      if (await imageBeside(file, (root, path) => setAside.has(fileKey2({ root, path })))) continue;
-      if (current((await bucket(bucketOf5(file)))[fileKey2(file)], file)) continue;
-      if (!more()) return { wait: 0 };
+      if (await imageBeside(file, (root, path) => setAside.has(fileKey2({ root, path })))) {
+        options?.onCursor?.(sceneId);
+        continue;
+      }
+      if (current((await bucket(bucketOf5(file)))[fileKey2(file)], file)) {
+        options?.onCursor?.(sceneId);
+        continue;
+      }
+      if (attempted > 0 && !more()) return { wait: 0 };
+      attempted++;
       const stamp = { size: file.size, ...file.mtime !== void 0 ? { mtime: file.mtime } : {} };
       try {
         const frame = await folders.frame(file.root, file.path, { atSec: frameAt(file.probe?.durationSec ?? 0), width: FRAME_WIDTH, libraryKey: LIBRARY_KEY });
@@ -7420,6 +7430,7 @@
         await taken(file);
         if (waited2) await host.kv.delete(WAITED);
         waited2 = false;
+        options?.onCursor?.(sceneId);
       } catch (caught) {
         const code = faultCode(caught);
         if (code === "rate_limited") {
@@ -7430,9 +7441,13 @@
           await host.kv.put(WAITED, "1");
           return { wait: FRAME_WAIT_MS };
         }
-        if (code === "forbidden") continue;
+        if (code === "forbidden") {
+          options?.onCursor?.(sceneId);
+          continue;
+        }
         if (code === "unavailable" || code === "timeout") return null;
         await remember2(file, { ...stamp, failed: true });
+        options?.onCursor?.(sceneId);
       }
     }
     return null;
@@ -20262,9 +20277,11 @@ Answer with the JSON object only.` }
   var movable = (r) => !!r.sceneId && !!contentKey(r) && !!r.probe && r.state !== "set-aside" && r.state !== "ignored" && (r.state !== "missing" || !!r.was);
   async function probeForMoves(host, queue, origins, known2, inTime) {
     const sizes = new Set(origins.filter(movable).map((r) => r.size));
+    let probed = 0;
     for (const q of queue) {
       if (q.returned || q.probe || q.looked || known2.has(placeKey(q.root, q.path)) || !sizes.has(q.size)) continue;
-      if (!inTime()) return false;
+      if (probed > 0 && !inTime()) return false;
+      probed++;
       try {
         const p = await host.media.probe({ pattern: "file", path: absolutePath(q.root, q.path) });
         q.probe = { durationSec: p.durationSec ?? 0, ..."width" in p ? { width: p.width, height: p.height, container: p.container } : {} };
@@ -20547,7 +20564,7 @@ Answer with the JSON object only.` }
       file.fingerprints = { ...file.fingerprints, oshash };
     }
     if (contentKey(file) === void 0) {
-      const md5 = await md5Of(host, run, file);
+      const md5 = await md5Of(host, run, file, ctx.clock());
       if (md5 === "wait") return { wait: 2e3 };
       if (!md5) {
         unread(run, file);
@@ -20640,7 +20657,7 @@ Answer with the JSON object only.` }
     const { host, run, store, clock } = ctx;
     const { db, source } = ctx;
     const key = contentKey(file);
-    const verdict = file.local ? null : await fingerprintStage(host, run, file, ctx.sources);
+    const verdict = file.local ? null : await fingerprintStage(host, run, file, ctx.sources, ctx.clock());
     if (verdict === "wait") return { wait: 2e3 };
     if (typeof verdict === "object" && verdict && "wait" in verdict) return verdict;
     if (verdict === "retry") {
@@ -20659,7 +20676,7 @@ Answer with the JSON object only.` }
     if (!file.md5 && was?.md5 && contentKey(was) === key) file.md5 = was.md5;
     if (!scene && !ofLocalScene && !file.md5) {
       file.local = true;
-      const md52 = await md5Of(host, run, file);
+      const md52 = await md5Of(host, run, file, ctx.clock());
       if (md52 === "wait") return { wait: 2e3 };
       if (!md52) {
         unread(run, file);
@@ -20737,29 +20754,74 @@ Answer with the JSON object only.` }
     run.counts.retry++;
     run.unread = [...run.unread ?? [], file.size];
   }
-  async function hashJob(host, run, start) {
+  var PHASH_TIMEOUT_MS = 5 * 6e4;
+  var MD5_STALL_MS = 5 * 6e4;
+  var MD5_MAX_MS = 30 * 6e4;
+  var HASH_SLOT_WAIT_MS = 10 * 6e4;
+  function trackHashProgress(run, job, now) {
+    const bytes = job.bytes ?? 0;
+    const current2 = run.hashing;
+    if (!current2 || current2.id !== job.id) {
+      run.hashing = { id: job.id, startedAt: now, lastBytes: bytes, lastProgressAt: now };
+      return;
+    }
+    const startedAt = current2.startedAt ?? now;
+    const lastBytes = current2.lastBytes ?? 0;
+    const lastProgressAt = current2.lastProgressAt ?? startedAt;
+    run.hashing = bytes > lastBytes ? { id: job.id, startedAt, lastBytes: bytes, lastProgressAt: now } : { id: job.id, startedAt, lastBytes, lastProgressAt };
+  }
+  function hashTimedOut(kind, hashing, now) {
+    const startedAt = hashing.startedAt ?? now;
+    if (kind === "phash") return now - startedAt >= PHASH_TIMEOUT_MS;
+    const lastProgressAt = hashing.lastProgressAt ?? startedAt;
+    return now - lastProgressAt >= MD5_STALL_MS || now - startedAt >= MD5_MAX_MS;
+  }
+  async function hashJob(host, run, kind, now, start) {
+    const folders = foldersOf(host);
+    const startedNow = !run.hashing;
     let job;
     try {
-      job = run.hashing ? await foldersOf(host).hashPoll(run.hashing.id) : await start();
+      job = run.hashing ? await folders.hashPoll(run.hashing.id) : await start();
+      if (startedNow) delete run.hashSlotWaitAt;
       if (job.state === "running") {
-        run.hashing = { id: job.id };
-        job = await foldersOf(host).hashPoll(job.id);
+        trackHashProgress(run, job, now);
+        if (startedNow) {
+          job = await folders.hashPoll(job.id);
+          if (job.state === "running") trackHashProgress(run, job, now);
+        }
       }
     } catch (caught) {
-      if (/already has a running job|global job limit/.test(caught instanceof Error ? caught.message : String(caught))) return "wait";
+      if (/already has a running job|global job limit/.test(caught instanceof Error ? caught.message : String(caught))) {
+        if (run.hashSlotWaitAt === void 0) run.hashSlotWaitAt = now;
+        if (now - run.hashSlotWaitAt >= HASH_SLOT_WAIT_MS) {
+          delete run.hashSlotWaitAt;
+          return null;
+        }
+        return "wait";
+      }
       delete run.hashing;
+      delete run.hashSlotWaitAt;
       return null;
     }
-    if (job.state === "running") return "wait";
+    if (job.state === "running") {
+      if (hashTimedOut(kind, run.hashing, now)) {
+        await Promise.resolve().then(() => folders.hashCancel?.(job.id)).catch(() => void 0);
+        delete run.hashing;
+        delete run.hashSlotWaitAt;
+        return null;
+      }
+      return "wait";
+    }
     delete run.hashing;
+    delete run.hashSlotWaitAt;
     return job;
   }
-  async function md5Of(host, run, file) {
-    const job = await hashJob(host, run, () => foldersOf(host).hashStart(file.root, file.path, { algorithms: ["md5"] }));
+  async function md5Of(host, run, file, now) {
+    const job = await hashJob(host, run, "md5", now, () => foldersOf(host).hashStart(file.root, file.path, { algorithms: ["md5"] }));
     if (job === "wait") return "wait";
     return (job?.state === "done" ? job.result?.md5?.toLowerCase() : void 0) ?? null;
   }
-  async function fingerprintStage(host, run, file, sources) {
+  async function fingerprintStage(host, run, file, sources, now) {
     const fp = file.fingerprints ??= {};
     const durationSec = file.probe?.durationSec ?? 0;
     if (!file.oshashLookedUp) {
@@ -20777,7 +20839,7 @@ Answer with the JSON object only.` }
     if (fp.phash === void 0) {
       if (!(durationSec > 0)) fp.phash = null;
       else {
-        const job = await hashJob(host, run, () => foldersOf(host).hashStart(file.root, file.path, { algorithms: ["phash"] }));
+        const job = await hashJob(host, run, "phash", now, () => foldersOf(host).hashStart(file.root, file.path, { algorithms: ["phash"] }));
         if (job === "wait") return "wait";
         fp.phash = job?.state === "done" ? usableHash("phash", job.result?.phash) : null;
       }
@@ -20834,6 +20896,7 @@ Answer with the JSON object only.` }
   var LOCAL_SCENE_SHAPE = 1;
   var LOCAL_SCENE_SHAPE_KEY = "local/scene-shape";
   var PARTS_SPLIT_KEY = "local/parts-split";
+  var MAX_PROBE_RATE_WAITS = 3;
   var UNREADABLE_LISTED = 100;
   function noteUnreadable(records) {
     const files2 = records.filter((r) => r.state === "set-aside" && hasVideoName(r.path)).map((r) => ({ root: r.root, path: r.path })).sort((a, b) => a.root.localeCompare(b.root) || a.path.localeCompare(b.path));
@@ -21007,7 +21070,9 @@ Answer with the JSON object only.` }
     };
     if (run.folders.length > 0) {
       const known2 = new Known(await store.all());
-      while (run.folders.length > 0 && clock() - started < CALL_BUDGET_MS2) {
+      let listed2 = 0;
+      while (run.folders.length > 0 && (listed2 === 0 || clock() - started < CALL_BUDGET_MS2)) {
+        listed2++;
         const files2 = [];
         await listFolder(host, run.folders.shift(), known2, run, files2);
         if (run.warning) {
@@ -21065,7 +21130,9 @@ Answer with the JSON object only.` }
       run.counts.folded = (run.counts.folded ?? 0) + 1;
     };
     const ctx = { host, run, healthyMs: s.healthyMs ?? 0, store, db, sources, source, filters, performers, detailsStore, clock, record, fold: fold2, contents };
-    while (run.queue.length > 0 && clock() - started < CALL_BUDGET_MS2) {
+    let claimed = 0;
+    while (run.queue.length > 0 && (claimed === 0 || clock() - started < CALL_BUDGET_MS2)) {
+      claimed++;
       const claim = await claimFile(ctx, run.queue[0]);
       if (claim === "again") continue;
       if (claim !== "taken") return pause2(progressOf2(run, false), claim.wait);
@@ -21086,7 +21153,9 @@ Answer with the JSON object only.` }
           return pause2("Looking Local Scenes up again.", 0);
         }
       }
-      while (run.relook && clock() - started < CALL_BUDGET_MS2) {
+      let relooked = 0;
+      while (run.relook && (relooked === 0 || clock() - started < CALL_BUDGET_MS2)) {
+        relooked++;
         const ids = run.relook.slice(0, FINGERPRINT_FILES_PER_CALL);
         if (ids.length === 0) {
           delete run.relook;
@@ -21111,8 +21180,15 @@ Answer with the JSON object only.` }
           else if (!verdicts[i] && sources.theporndb && thePornDBQuery(asked2[i].fingerprints).length > 0) (run.relookOnThePornDB ??= []).push(files2[i][0]);
         }
         run.relook = run.relook.slice(ids.length);
+        if (run.relook.length === 0) {
+          delete run.relook;
+          if (!run.relookOnThePornDB) s.relookedAt = run.startedAt;
+          break;
+        }
       }
-      while (!run.relook && run.relookOnThePornDB && clock() - started < CALL_BUDGET_MS2) {
+      let relookedTpdb = 0;
+      while (!run.relook && run.relookOnThePornDB && (relookedTpdb === 0 || clock() - started < CALL_BUDGET_MS2)) {
+        relookedTpdb++;
         const [id] = run.relookOnThePornDB;
         if (id === void 0) {
           delete run.relookOnThePornDB;
@@ -21133,15 +21209,26 @@ Answer with the JSON object only.` }
           if (scene) await fold2(id, scene);
         }
         run.relookOnThePornDB = run.relookOnThePornDB.slice(1);
+        if (run.relookOnThePornDB.length === 0) {
+          delete run.relookOnThePornDB;
+          s.relookedAt = run.startedAt;
+          break;
+        }
       }
       if (run.relook || run.relookOnThePornDB) {
         return pause2("Looking Local Scenes up again.", 0);
       }
     }
-    const framing = await takeFrames(host, () => clock() - started < CALL_BUDGET_MS2, (file) => writeLocalScene(host, file));
+    const framing = await takeFrames(host, () => clock() - started < CALL_BUDGET_MS2, (file) => writeLocalScene(host, file), {
+      after: run.framesAfter,
+      onCursor: (id) => {
+        run.framesAfter = id;
+      }
+    });
     if (framing) {
       return pause2("Taking pictures from videos.", framing.wait);
     }
+    delete run.framesAfter;
     if (await reshape(host, store, run, !s.last, () => clock() - started < CALL_BUDGET_MS2)) {
       return pause2("Writing Local Scenes again.", 0);
     }
@@ -21195,7 +21282,9 @@ Answer with the JSON object only.` }
       if (Number(await host.kv.get(LOCAL_SCENE_SHAPE_KEY) ?? 0) >= LOCAL_SCENE_SHAPE) return false;
       run.reshaping = fresh4 ? [] : [...new Set((await store.all()).filter((r) => r.state === "unmatched" && r.sceneId).map((r) => r.sceneId))];
     }
-    while (run.reshaping.length > 0 && more()) {
+    let reshaped = 0;
+    while (run.reshaping.length > 0 && (reshaped === 0 || more())) {
+      reshaped++;
       const id = run.reshaping[0];
       const file = bestFirst((await store.forScene(id)).filter((f) => f.state === "unmatched"))[0];
       if (file) await writeLocalScene(host, file);
@@ -21212,7 +21301,9 @@ Answer with the JSON object only.` }
       for (const r of await ctx.store.all()) if (splittable(r) && r.sceneId && partNumber(r.path)) numbered.set(r.sceneId, (numbered.get(r.sceneId) ?? 0) + 1);
       run.splitting = [...numbered].filter(([, n2]) => n2 >= 2).map(([id]) => id);
     }
-    while (run.splitting.length > 0 && more()) {
+    let splitCount = 0;
+    while (run.splitting.length > 0 && (splitCount === 0 || more())) {
+      splitCount++;
       const scene = await source.scene(run.splitting[0]).catch(() => null);
       if (scene && !scene.deleted) await splitParts(ctx, scene);
       else if (!scene) run.splitRetry = true;
@@ -21251,7 +21342,14 @@ Answer with the JSON object only.` }
     const returning = new Set(run.queue.filter((q) => q.returned).map((q) => placeKey2(q.root, q.path)));
     const origins = [...unlisted, ...all.filter((r) => r.state === "missing" && !returning.has(placeKey2(r.root, r.path)))];
     const probed = await probeForMoves(host, run.queue, origins, known2, inTime);
-    if (probed !== true) return { wait: probed === "rate" ? 6e4 : 0 };
+    if (probed === "rate") {
+      run.moveProbeWaits = (run.moveProbeWaits ?? 0) + 1;
+      if (run.moveProbeWaits <= MAX_PROBE_RATE_WAITS) return { wait: 6e4 };
+      host.log?.(`local-scan: gave up waiting on move probe rate limit after ${MAX_PROBE_RATE_WAITS} waits`);
+    } else if (probed !== true) {
+      return { wait: 0 };
+    }
+    delete run.moveProbeWaits;
     const paired2 = pairMoves(run.queue, origins, known2, (id) => sources.forId(id) !== null);
     const lost = unlisted.filter((r) => !paired2.has(placeKey2(r.root, r.path)));
     if (lost.length > 0 && !(s.confirmed && lost.length <= s.confirmed.files)) {
@@ -24239,6 +24337,7 @@ ${phrase}`);
   var WANTS_READ_EVERY_MS = 6e4;
   var RAN_PAUSE_MS = 6e4;
   var FAILED_PAUSE_MS = 15 * 6e4;
+  var WORK_MAX_RUN_MS = 10 * 60 * 6e4;
   async function readWorkState(host) {
     return await readJSON(host.kv, WORK_STATE_KEY, (r) => r?.v === 1 && typeof r.tasks === "object" && r.tasks !== null) ?? { v: 1, tasks: {} };
   }
@@ -24293,7 +24392,8 @@ ${phrase}`);
   async function workStep(host, body, clock = Date.now, tasks = TASKS) {
     const now = clock();
     const carried = carriedOf(body);
-    const run = carried ?? { tallies: {} };
+    const run = carried ?? { tallies: {}, startedAt: now };
+    run.startedAt ??= now;
     const [s, rn] = await Promise.all([readWorkState(host), readRunNowState(host)]);
     const absorbed = absorbRunNow(s, rn);
     for (const id of absorbed) delete run.tallies[id];
@@ -24311,6 +24411,9 @@ ${phrase}`);
     if ("step" in choice && choice.yielded) s.tasks[choice.yielded].wantedSince = now;
     if (!("step" in choice)) {
       await writeWorkState(host, s);
+      if (now - (run.startedAt ?? now) >= WORK_MAX_RUN_MS) {
+        return { done: true, progress: run.last ?? "Paused to start a fresh run." };
+      }
       return answer2(choice, run, () => {
         const next2 = nextAfter(void 0, now) ?? fallsDueFirst(s);
         return next2 ? `Waiting ${Math.ceil(("waitMs" in choice ? choice.waitMs : 0) / 1e3)} s \xB7 next: ${nameOf4(next2)}` : run.last ?? "Nothing to do now.";
@@ -24348,6 +24451,9 @@ ${phrase}`);
     endOwnersSlice(s, later);
     const after2 = chooseNext(views(), s.inHand, later);
     await writeWorkState(host, s);
+    if (!("end" in after2) && later - (run.startedAt ?? later) >= WORK_MAX_RUN_MS) {
+      return { done: true, progress: progressLine(task.name, step.progress) };
+    }
     const next = nextAfter(task.id, later);
     return answer2(after2, run, () => progressLine(task.name, step.progress, next === void 0 ? void 0 : nameOf4(next)));
   }
@@ -24368,7 +24474,12 @@ ${phrase}`);
     if (!c || typeof c !== "object") return null;
     const tallies = c.tallies;
     const last = c.last;
-    return { tallies: tallies && typeof tallies === "object" ? { ...tallies } : {}, ...typeof last === "string" ? { last } : {} };
+    const startedAt = c.startedAt;
+    return {
+      tallies: tallies && typeof tallies === "object" ? { ...tallies } : {},
+      ...typeof last === "string" ? { last } : {},
+      ...typeof startedAt === "number" && Number.isFinite(startedAt) ? { startedAt } : {}
+    };
   }
   function absorbRunNow(s, rn) {
     const absorbed = [];
