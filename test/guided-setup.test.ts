@@ -194,10 +194,10 @@ describe("6. Connect an app and 7. Play a Scene", () => {
   // Ether starts the Stash app turned off and tells the add-on nothing of it; the only proof it is
   // on is an app's request, which is what Connect an app waits for. So turning it on is part of
   // that step, as its link, not a step whose only way on is the Owner's word.
-  it("sends the Owner to Apps to turn Stash on, in the step that makes the sign-in", () => {
+  it("sends the Owner to Stash in Apps to turn it on, in the step that makes the sign-in", () => {
     const connect = steps.find((s) => s.key === "stashflow")!;
-    assert.equal(connect.link, "/apps");
-    assert.equal(connect.linkLabel, "Open Apps");
+    assert.equal(connect.link, "/apps/plugin:community.fizzwhirl.stash-apps:stash");
+    assert.equal(connect.linkLabel, "Turn on Stash in Apps");
     assert.equal(connect.appToken, "stash");
     assert.match(connect.body, /^Turn Stash on in Apps/);
     assert.equal(steps.find((s) => s.key === "app"), undefined);
