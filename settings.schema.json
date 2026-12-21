@@ -21,7 +21,7 @@
             },
             {
               "value": "recent",
-              "label": "Recent days only"
+              "label": "Last N days (set below)"
             }
           ],
           "default": null
@@ -44,10 +44,10 @@
         {
           "key": "recentDays",
           "kind": "number",
-          "label": "Days of recent Scenes",
+          "label": "Days to import",
           "min": 0,
           "max": 365,
-          "description": "On Recent days only: StashDB imports Scenes of this many recent days, then each new day. 0: none.",
+          "description": "On Last N days: StashDB imports Scenes from the last this many days, then each new day. 0: none.",
           "default": 30,
           "visibleWhen": {
             "key": "stashdbScope",
@@ -59,6 +59,63 @@
           "kind": "secret",
           "label": "StashDB API key",
           "description": "From your StashDB account page. Sent only to stashdb.org."
+        }
+      ]
+    },
+    {
+      "id": "theporndb",
+      "title": "ThePornDB",
+      "description": "Recent Scenes and lists only ThePornDB carries: clip creators' sites, JAV titles and movies. Only with a ThePornDB API token.",
+      "fields": [
+        {
+          "key": "theporndbRecentDays",
+          "kind": "number",
+          "label": "ThePornDB's days to import",
+          "min": 0,
+          "max": 365,
+          "description": "ThePornDB imports Scenes from the last this many days, then each new day. 0: none.",
+          "default": 30
+        },
+        {
+          "key": "creatorSites",
+          "kind": "select",
+          "label": "ThePornDB's creator sites",
+          "description": "Clip creators' own Scenes: indexers find few of them. Only when looked up: kept from a search, a page or a Favourite.",
+          "options": [
+            {
+              "value": "lookups",
+              "label": "Only when looked up"
+            },
+            {
+              "value": "false",
+              "label": "Off"
+            },
+            {
+              "value": "true",
+              "label": "On"
+            }
+          ],
+          "default": "lookups"
+        },
+        {
+          "key": "jav",
+          "kind": "bool",
+          "label": "ThePornDB's JAV titles",
+          "description": "On: Japanese titles from ThePornDB's JAV list are kept as Scenes.",
+          "default": false
+        },
+        {
+          "key": "movies",
+          "kind": "bool",
+          "label": "ThePornDB's movies",
+          "description": "On: whole movies from ThePornDB are kept, each as one long Scene.",
+          "default": false
+        },
+        {
+          "key": "theporndbApiKey",
+          "kind": "secret",
+          "label": "ThePornDB API token",
+          "description": "From the API page of your ThePornDB account. Sent only to theporndb.net."
         }
       ]
     },
@@ -275,63 +332,6 @@
           "max": 365,
           "description": "Untouched Scenes from either source outside its Scope leave after this many days. Favourites, ratings and playlists in Ether's own apps aren't seen.",
           "default": 30
-        }
-      ]
-    },
-    {
-      "id": "theporndb",
-      "title": "ThePornDB",
-      "description": "Recent Scenes and lists only ThePornDB carries: clip creators' sites, JAV titles and movies. Only with a ThePornDB API token.",
-      "fields": [
-        {
-          "key": "theporndbRecentDays",
-          "kind": "number",
-          "label": "ThePornDB's days of recent Scenes",
-          "min": 0,
-          "max": 365,
-          "description": "ThePornDB imports Scenes of this many recent days, then each new day. 0: none.",
-          "default": 30
-        },
-        {
-          "key": "creatorSites",
-          "kind": "select",
-          "label": "ThePornDB's creator sites",
-          "description": "Clip creators' own Scenes: indexers find few of them. Only when looked up: kept from a search, a page or a Favourite.",
-          "options": [
-            {
-              "value": "lookups",
-              "label": "Only when looked up"
-            },
-            {
-              "value": "false",
-              "label": "Off"
-            },
-            {
-              "value": "true",
-              "label": "On"
-            }
-          ],
-          "default": "lookups"
-        },
-        {
-          "key": "jav",
-          "kind": "bool",
-          "label": "ThePornDB's JAV titles",
-          "description": "On: Japanese titles from ThePornDB's JAV list are kept as Scenes.",
-          "default": false
-        },
-        {
-          "key": "movies",
-          "kind": "bool",
-          "label": "ThePornDB's movies",
-          "description": "On: whole movies from ThePornDB are kept, each as one long Scene.",
-          "default": false
-        },
-        {
-          "key": "theporndbApiKey",
-          "kind": "secret",
-          "label": "ThePornDB API token",
-          "description": "From the API page of your ThePornDB account. Sent only to theporndb.net."
         }
       ]
     },

@@ -855,6 +855,13 @@ settings are next saved (`scope/recent-split`), `thePornDBRecentDaysIn` falls ba
 source's `keptByDateDays` uses its own Recent days (StashDB's only on Recent days only). Set-up step
 2, the checklist, `SCOPE_UNCHOSEN_TEXT`, and `NO_NEW_DAYS` name the new tabs.
 
+**As built (tab order and Last N days copy, 2026-12-21):** **ThePornDB** moves before **What to
+import** (`stashdb` → `theporndb` → `import` → `playing` → `local`), and set-up step 2's `fields`
+follow the same order. `stashdbScope`'s `"recent"` option reads `"Last N days (set below)"`,
+`recentDays` reads `"Days to import"`, `theporndbRecentDays` reads `"ThePornDB's days to import"`,
+and the Status page shows `"Last 30 days: 3 Scenes"` (or `"Last 0 days (none)"`) for StashDB's
+Scope and `"ThePornDB's days to import"` for ThePornDB's row.
+
 ## Testing Decisions
 
 - External behaviour at the `handle` seam with `MemoryHost`, the StashDB fake and the ThePornDB
