@@ -1125,3 +1125,17 @@ Performer, Studio or Tag take StashDB ids only. No kind item field or manifest p
   elapsed both while idle-waiting and after stepping a task while work remains.
 - **Tests:** added `test/local-scan-bounds.test.ts` covering all three classes of bounds.
 - **Decisions:** no setting key, kind item field, or manifest permission added. Matching unchanged.
+
+## #99 Scopes 18: Move What to import after ThePornDB and clarify Last N days wording (2026-12-21, spec docs/stashdb-scopes)
+
+- **Built:** moved `theporndb` before `import` in `settings.schema.json` and reordered set-up step 2
+  `fields` in `manifest.json` (`stashdb`, `theporndb`, `import`, `playing`, `local`). Relabelled
+  `stashdbScope`'s `"recent"` option to `"Last N days (set below)"`, `recentDays` to
+  `"Days to import"`, and `theporndbRecentDays` to `"ThePornDB's days to import"`, updating their
+  descriptions without changing any key, kind, default, min, max, option value, or `visibleWhen`.
+- **Status and set-up copy:** updated `src/scope/status.ts` (`"Last 30 days: 3 Scenes"` /
+  `"Last 0 days (none)"`), `src/catalogue/scope.ts` (`SCOPE_UNCHOSEN_TEXT`),
+  `src/catalogue/sync-now.ts` (`NO_NEW_DAYS`), `src/status/page.ts` (row `"new-scenes"`), and
+  `src/status/setup.ts` (`NEW_SCENES`, ThePornDB-only step 2, `nothingYet`). Updated `README.md`,
+  `docs/user-guide.md`, `docs/stashdb-scopes/spec.md`, and `CHANGELOG.md`.
+- **Decisions:** no setting key, default, kind item field, or manifest permission changed.

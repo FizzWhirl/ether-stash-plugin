@@ -46,7 +46,7 @@ export type StashDbScope = { kind: "whole" } | { kind: "fromYear"; year: number 
 
 /** What Build the Catalogue, the wizard and Needs attention say while no Scope is chosen. */
 export const SCOPE_UNCHOSEN_TEXT =
-  "Choose StashDB's Scope, first in the StashDB tab (the whole of StashDB, from a year on with its year, or Recent days only), then press Build the Catalogue";
+  "Choose StashDB's Scope, first in the StashDB tab (the whole of StashDB, from a year on with its year, or Last N days), then press Build the Catalogue";
 
 const year = (v: unknown) => {
   const n = typeof v === "number" ? v : typeof v === "string" && v.trim() !== "" ? Number(v) : NaN;

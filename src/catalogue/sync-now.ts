@@ -21,7 +21,7 @@ import { readThePornDBRecentDays, SCOPE_UNCHOSEN_TEXT, stashDbScopeUnchosen } fr
 export const FIRST_BUILD_STARTS = "The StashDB build starts within a few minutes";
 
 /** What the press says on a ThePornDB-only install whose Owner set ThePornDB's days of recent Scenes to 0. */
-export const NO_NEW_DAYS = "ThePornDB's days of recent Scenes is 0 in the ThePornDB tab: set it to import ThePornDB's newest Scenes";
+export const NO_NEW_DAYS = "ThePornDB's days to import is 0 in the ThePornDB tab: set it to import ThePornDB's newest Scenes";
 
 /** A ThePornDB token saved, and ThePornDB the install's one source (`thePornDBAlone`). */
 export const thePornDBOnlyInstall = async (host: Host): Promise<boolean> => (await readThePornDBKey(host)) !== null && (await thePornDBAlone(host));

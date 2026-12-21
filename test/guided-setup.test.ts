@@ -52,7 +52,7 @@ describe("the steps the manifest declares", () => {
     assert.deepEqual(steps.filter((s) => s.optional).map((s) => s.key), ["import", "folders"]);
   });
 
-  it("collects only settings the schema has, and the StashDB, What to import and ThePornDB tabs entire, in order", () => {
+  it("collects only settings the schema has, and the StashDB, ThePornDB and What to import tabs entire, in order", () => {
     const keys = new Set<string>();
     const walk = (v: unknown): void => {
       if (Array.isArray(v)) v.forEach(walk);

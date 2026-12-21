@@ -982,7 +982,7 @@
         "import",
         "Choose what to import",
         asked2 || kept2 || imported2,
-        "Optional. Choose which Scenes are kept in the What to import and ThePornDB tabs of settings. Then press Build the Catalogue."
+        "Optional. Choose which Scenes are kept in the ThePornDB and What to import tabs of settings. Then press Build the Catalogue."
       ) : step(
         2,
         "import",
@@ -1031,7 +1031,7 @@
       if (facts.record.newScenesKept !== void 0) return { fact: "New Scenes are being imported from ThePornDB, not synced yet.", next: "" };
       return facts.record.studioImported !== void 0 ? { fact: "Studios are being imported from ThePornDB, not synced yet.", next: "" } : {
         fact: "Nothing is imported from ThePornDB yet.",
-        next: "Press Build the Catalogue on the Status page: it imports ThePornDB's days of recent Scenes, the newest first."
+        next: "Press Build the Catalogue on the Status page: it imports ThePornDB's days to import, the newest first."
       };
     }
     if (!facts.keySaved) return { fact: "Nothing is built yet.", next: sourceInstruction(sourceKeys(facts)) };
@@ -1068,7 +1068,7 @@
       });
       sourceConnected = (keys) => (keys.stashdb === "ok" || keys.thePornDB === "ok") && keys.stashdb !== "rejected" && keys.thePornDB !== "rejected";
       HOURS = "A full build takes hours and carries on while this page is closed.";
-      NEW_SCENES = "Press Build the Catalogue: it imports ThePornDB's days of recent Scenes, the newest first, then each new day.";
+      NEW_SCENES = "Press Build the Catalogue: it imports ThePornDB's days to import, the newest first, then each new day.";
     }
   });
 
@@ -18323,7 +18323,7 @@ Answer with the JSON object only.` }
       RECENT_SPLIT_KEY = "scope/recent-split";
       DEFAULT_RECENT_DAYS = 30;
       MOST_RECENT_DAYS = 365;
-      SCOPE_UNCHOSEN_TEXT = "Choose StashDB's Scope, first in the StashDB tab (the whole of StashDB, from a year on with its year, or Recent days only), then press Build the Catalogue";
+      SCOPE_UNCHOSEN_TEXT = "Choose StashDB's Scope, first in the StashDB tab (the whole of StashDB, from a year on with its year, or Last N days), then press Build the Catalogue";
       year2 = (v) => {
         const n2 = typeof v === "number" ? v : typeof v === "string" && v.trim() !== "" ? Number(v) : NaN;
         return Number.isFinite(n2) && n2 > 0 ? Math.floor(n2) : 0;
@@ -24606,7 +24606,7 @@ ${phrase}`);
   init_key2();
   init_scope();
   var FIRST_BUILD_STARTS = "The StashDB build starts within a few minutes";
-  var NO_NEW_DAYS = "ThePornDB's days of recent Scenes is 0 in the ThePornDB tab: set it to import ThePornDB's newest Scenes";
+  var NO_NEW_DAYS = "ThePornDB's days to import is 0 in the ThePornDB tab: set it to import ThePornDB's newest Scenes";
   var thePornDBOnlyInstall = async (host) => await readThePornDBKey(host) !== null && await thePornDBAlone(host);
   async function newScenesAction(host, now = Date.now()) {
     if (await readThePornDBRecentDays(host) === 0) return { toast: { text: NO_NEW_DAYS, kind: "info" } };
@@ -26505,7 +26505,7 @@ ${phrase}`);
   function scopeName(scope) {
     if (scope.kind === "whole") return "The whole of StashDB";
     if (scope.kind === "fromYear") return `From ${scope.year} on`;
-    return `Recent days only: ${scope.days === 0 ? "none" : `${n(scope.days)} day${scope.days === 1 ? "" : "s"}`}`;
+    return scope.days === 0 ? "Last 0 days (none)" : `Last ${n(scope.days)} day${scope.days === 1 ? "" : "s"}`;
   }
   async function scopeRows(host, settings, opts, now) {
     const state = await readScopeState(host).catch(() => null);
@@ -26515,7 +26515,7 @@ ${phrase}`);
     if (opts.stashdb && settings) {
       if (opts.unchosen || scope === null) out.scope.push(row("scope", "StashDB's Scope", "Not chosen: nothing is built until it is", "warning"));
       else {
-        const counted3 = scope.kind !== "whole" && last?.inScope !== void 0 && sameScope(state?.applied, scope) ? `${scope.kind === "fromYear" ? ":" : ","} ${scenes2(last.inScope)}` : "";
+        const counted3 = scope.kind !== "whole" && last?.inScope !== void 0 && sameScope(state?.applied, scope) ? `: ${scenes2(last.inScope)}` : "";
         out.scope.push(row("scope", "StashDB's Scope", scopeName(scope) + counted3));
       }
     }
@@ -26726,7 +26726,7 @@ ${phrase}`);
       // ThePornDB's sync, once the Catalogue holds its Scenes: synced, or why not (`theporndb/sync.ts`).
       ...thePornDB ? [thePornDB] : [],
       ...thePornDBRows,
-      ...newScenes ? [row("new-scenes", "ThePornDB's days of recent Scenes", newScenes)] : [],
+      ...newScenes ? [row("new-scenes", "ThePornDB's days to import", newScenes)] : [],
       ...scope.removal
     ];
     const today = prewarm.today?.day === utcDay(now) ? prewarm.today.started : 0;

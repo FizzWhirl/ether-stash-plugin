@@ -238,7 +238,7 @@ export async function statusPage(host: Host, now = Date.now()): Promise<StatusPa
     // ThePornDB's sync, once the Catalogue holds its Scenes: synced, or why not (`theporndb/sync.ts`).
     ...(thePornDB ? [thePornDB] : []),
     ...thePornDBRows,
-    ...(newScenes ? [row("new-scenes", "ThePornDB's days of recent Scenes", newScenes)] : []),
+    ...(newScenes ? [row("new-scenes", "ThePornDB's days to import", newScenes)] : []),
     ...scope.removal,
   ];
 
