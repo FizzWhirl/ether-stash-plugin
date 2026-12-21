@@ -511,7 +511,7 @@ StashDB. Turn it on again to sync. Delete on the card removes the key and turns 
 - **StashDB's days to import** (30, up to 365): StashDB imports the Scenes from that many
   recent days, then each new day. Shown only on Last N days. 0: none.
 - **StashDB's Performers** (off): opt in to importing StashDB's Performers so StashFlow can filter
-  the Performers screen by hair, eyes, cup, height, age and tattoos (and sort by height). Off, the
+  the Performers screen by hair, eyes, cup, height and tattoos (and sort by height). Off, the
   Performers screen asks StashDB live and refuses filters StashDB's API ignores; turning it off keeps
   anything already imported so turning it back on resumes incrementally.
 

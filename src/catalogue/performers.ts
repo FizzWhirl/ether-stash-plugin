@@ -15,7 +15,8 @@
 // else the Required genders, else everyone), the same ones the screen lists. A change of that list
 // imports again from the start.
 //
-// **The task** (Performers update, a task of Background work, `performers-task.ts`): the import walks
+// **The task** (Performers update, a task of Background work, `performers-task.ts`): opt-in via
+// `importPerformers` (off by default). When on, the import walks
 // StashDB oldest first (`CREATED_AT`, so Performers added meanwhile come at the end, not between
 // pages), `PAGE` a call, one StashDB request a second (`continueInMs`: the guest has no timers), writing each page; afterwards each run
 // walks StashDB's most recently changed first (`UPDATED_AT`) back to the last one it saw, rewriting
@@ -181,8 +182,8 @@ export function compactPerformer(p: StashPerformer): StashPerformer {
 /** Whether a Performer of this gender is imported. */
 const imported = (f: CatalogueFilters) => (p: StashPerformer) => f.list.length === 0 || (!!p.gender && f.list.includes(p.gender));
 
-/** Whether Performers can be imported here: opt-in enabled, StashDB key saved, and kinds available. */
-const importable = async (host: Host) => !!host.kinds && (await readApiKey(host)) !== null && (await readImportPerformers(host));
+/** Whether Performers can be imported here: opt-in enabled, kinds available, and StashDB key saved. */
+const importable = async (host: Host) => !!host.kinds && (await readImportPerformers(host)) && (await readApiKey(host)) !== null;
 
 /** Wanted while an import or walk is under way, the full check or a showing again is due, or a sync is. */
 export async function performersWanted(host: Host, now = Date.now()): Promise<boolean> {
@@ -195,14 +196,14 @@ export async function performersWanted(host: Host, now = Date.now()): Promise<bo
   return now - s.lastRunAt >= SYNC_EVERY_MS;
 }
 
-/** When the next sync falls due; null before the import, or without the StashDB key. */
+/** When the next sync falls due; null when opt-in is off, before the import, or without the StashDB key. */
 export async function performersDueAt(host: Host): Promise<number | null> {
   if (!(await importable(host))) return null;
   const s = await readPerformersState(host);
   return s ? s.lastRunAt + SYNC_EVERY_MS : null;
 }
 
-/** Run now: the last sync forgotten, so one is due at once; false without the StashDB key. */
+/** Run now: the last sync forgotten, so one is due at once; false when opt-in is off or without the StashDB key. */
 export async function runPerformersNow(host: Host): Promise<boolean> {
   if (!(await importable(host))) return false;
   const s = await readPerformersState(host);
@@ -254,6 +255,7 @@ function startTimer() {
 
 /** One call of the import or sync; a write that runs out of time is tried again later (`STUCK_TRIES`). */
 export async function performersStep(host: Host, now = Date.now(), stashdb?: StashDB, gapMs = REQUEST_GAP_MS): Promise<PerformersStep> {
+  if (!(await readImportPerformers(host))) return { done: true, progress: "Importing StashDB's Performers is off in the StashDB tab." };
   try {
     const step = await performersPage(host, now, stashdb, gapMs);
     const s = await readPerformersState(host);
@@ -283,7 +285,6 @@ export async function performersStep(host: Host, now = Date.now(), stashdb?: Sta
 }
 
 async function performersPage(host: Host, now: number, stashdb: StashDB | undefined, gapMs: number): Promise<PerformersStep> {
-  if (!(await readImportPerformers(host))) return { done: true, progress: "Importing StashDB's Performers is off in the StashDB tab." };
   const key = stashdb ? null : await readApiKey(host);
   const db = stashdb ?? (key ? stashdbFor(host, key) : null);
   if (!db) return { done: true, progress: `Importing Performers needs the StashDB key on ${KEY_PLACE}.` };

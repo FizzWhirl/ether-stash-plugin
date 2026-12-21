@@ -58,7 +58,7 @@
           "key": "importPerformers",
           "kind": "bool",
           "label": "StashDB's Performers",
-          "description": "On: import StashDB's Performers so StashFlow can filter by hair, eyes, cup, height, age and tattoos. Off: asked of StashDB live.",
+          "description": "On: import StashDB's Performers so StashFlow can filter by hair, eyes, cup, height and tattoos. Off: asked of StashDB live.",
           "default": false
         },
         {
