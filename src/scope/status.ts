@@ -18,7 +18,7 @@ const sameScope = (a: StashDbScope | null | undefined, b: StashDbScope | null) =
 function scopeName(scope: StashDbScope): string {
   if (scope.kind === "whole") return "The whole of StashDB";
   if (scope.kind === "fromYear") return `From ${scope.year} on`;
-  return `Recent days only: ${scope.days === 0 ? "none" : `${n(scope.days)} day${scope.days === 1 ? "" : "s"}`}`;
+  return scope.days === 0 ? "Last 0 days (none)" : `Last ${n(scope.days)} day${scope.days === 1 ? "" : "s"}`;
 }
 
 /**
@@ -34,7 +34,7 @@ export async function scopeRows(host: Host, settings: Record<string, unknown> | 
     if (opts.unchosen || scope === null) out.scope.push(row("scope", "StashDB's Scope", "Not chosen: nothing is built until it is", "warning"));
     else {
       // The Scenes in it, as the last pass counted them, while the Scope is still the one it walked.
-      const counted = scope.kind !== "whole" && last?.inScope !== undefined && sameScope(state?.applied, scope) ? `${scope.kind === "fromYear" ? ":" : ","} ${scenes(last.inScope)}` : "";
+      const counted = scope.kind !== "whole" && last?.inScope !== undefined && sameScope(state?.applied, scope) ? `: ${scenes(last.inScope)}` : "";
       out.scope.push(row("scope", "StashDB's Scope", scopeName(scope) + counted));
     }
   }

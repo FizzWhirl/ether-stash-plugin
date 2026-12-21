@@ -93,7 +93,7 @@ describe("The Status page names StashDB's Scope", () => {
       t.save({ stashdbScope: "recent" });
       await runBackgroundWork(t.w, 400);
       let rows = await catalogue(t.w);
-      assert.equal(valueOf(rows, "scope"), "Recent days only: 30 days, 3 Scenes");
+      assert.equal(valueOf(rows, "scope"), "Last 30 days: 3 Scenes");
       assert.equal(valueOf(rows, "looked-up"), "1", "Scene 5, opened within the Rolling window");
       assert.equal(valueOf(rows, "removed"), "None (just now)");
       assert.equal(valueOf(rows, "due"), "2 untouched Scenes at the next pass, after each recent Viewer's next visit");
@@ -104,6 +104,15 @@ describe("The Status page names StashDB's Scope", () => {
       rows = await catalogue(t.w);
       assert.equal(valueOf(rows, "removed"), "2 Scenes (just now)");
       assert.equal(valueOf(rows, "due"), undefined, "none due");
+    }),
+  );
+
+  it(
+    "recent days set to 0: says Last 0 days (none)",
+    withClock(T0, async () => {
+      const t = await install({ stashdbScope: "recent", recentDays: 0 });
+      await runBackgroundWork(t.w, 400);
+      assert.equal(valueOf(await catalogue(t.w), "scope"), "Last 0 days (none): 0 Scenes");
     }),
   );
 

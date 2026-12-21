@@ -199,7 +199,7 @@ describe("Build the Catalogue on a ThePornDB-only install", () => {
   it("stops at the Owner's 0, and the press says so", withClock(T0, async () => {
     const { w } = world({ recentDays: 0, theporndbRecentDays: 0 });
     const pressed = await build(w);
-    assert.match(pressed.toast.text, /^ThePornDB's days of recent Scenes is 0 in the ThePornDB tab:/);
+    assert.match(pressed.toast.text, /^ThePornDB's days to import is 0 in the ThePornDB tab:/);
     await runBackgroundWork(w);
     assert.deepEqual(scenesAsked(w), []);
   }));
