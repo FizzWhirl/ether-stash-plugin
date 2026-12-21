@@ -1,14 +1,17 @@
 // Regression tests for Kodi and Vela compatibility fixes on feature/theporndb-catalogue.
 
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { describe, it } from "node:test";
 
 import { KIND } from "../src/catalogue/kind.ts";
 import { thePornDbId } from "../src/catalogue/scene-id.ts";
 import { sceneToItem } from "../src/catalogue/item.ts";
+import { addPendingMerge } from "../src/local/fold-merges.ts";
 import { localSceneItem } from "../src/local/scenes.ts";
 import { restartInstanceForTest } from "../src/instance-memory.ts";
-import { fromHint, lengthTolerance } from "../src/playback/resolve.ts";
+import { lookUpFoundScenes, openAsks, type LookupAdapter } from "../src/lookups/lookups.ts";
+import { fromHint, lengthTolerance, resolve } from "../src/playback/resolve.ts";
 import { sceneFinder } from "../src/stash/scene-finder.ts";
 import { answer } from "../src/stash/graphql.ts";
 import { forKodi } from "../src/stash/kodi.ts";
@@ -287,5 +290,79 @@ describe("Vela fixes", () => {
     assert.ok(res && res.sources.length === 1);
     assert.equal(res.sources[0]!.durationSec, 1800);
     assert.equal(res.sources[0]!.durationToleranceSec, lengthTolerance(1800));
+  });
+
+  it("hides Trending on StashDB in ThePornDB-only mode and keeps it with StashDB", withClock(T0, async () => {
+    const w = thePornDBInstall(new FakeThePornDB(() => Date.now()));
+    const query = `query FindSavedFiltersByMode($mode: FilterMode) { findSavedFilters(mode: $mode) { id name } }`;
+    const tpdbOnly = (await stashGraphQL(w, "FindSavedFiltersByMode", query, { mode: "SCENES" })).findSavedFilters as { id: string; name: string }[];
+    assert.equal(tpdbOnly.some((f) => f.id === "trending"), false);
+
+    const stashHost = new MemoryHost();
+    stashHost.secrets.set(API_KEY_SECRET, "stash-key");
+    const db = new FakeStashDB();
+    const withStash = (await answer(stashHost, { operationName: "FindSavedFiltersByMode", query, variables: { mode: "SCENES" } }, { stashdb: db })).data as {
+      findSavedFilters: { id: string }[];
+    };
+    assert.equal(withStash.findSavedFilters.some((f) => f.id === "trending"), true);
+  }));
+
+  it("queues background fetch when Kodi asks per_page: -1 and page 1 succeeds with more scenes", withClock(T0, async () => {
+    const host = new MemoryHost();
+    const adapter: LookupAdapter = {
+      source: "stashdb",
+      perPage: 100,
+      lastPage: 100,
+      owns: () => true,
+      keyId: (id) => id,
+      connect: async () => ({
+        reader: () => ({
+          page: async () => ({ count: 250, scenes: 100, written: 100, shown: 100, whole: true }),
+          finish: async () => {},
+        }),
+      }),
+    };
+
+    const studioId = "22222222-2222-4222-8222-222222222222";
+    const out = await lookUpFoundScenes(
+      host,
+      [adapter],
+      { page: 1, per_page: -1 },
+      { studios: { modifier: "INCLUDES_ALL", value: [studioId] } },
+      T0 + 10_000,
+      T0,
+    );
+    const open = await openAsks(host, adapter, T0);
+    assert.equal(out.total, 250);
+    assert.equal(open.length, 1);
+    assert.deepEqual(open[0]!.record.ask, { kind: "studio", id: studioId });
+    assert.equal(open[0]!.record.total, 250);
+    assert.equal(open[0]!.record.fetched, 1);
+  }));
+
+  it("exposes sceneType in Vela browse.facets", async () => {
+    const manifest = JSON.parse(await readFile(new URL("../manifest.json", import.meta.url), "utf8")) as {
+      ether: { contributes: { mediaKinds: { key: string; browse: { facets: string[] } }[] } };
+    };
+    const sceneKind = manifest.ether.contributes.mediaKinds.find((k) => k.key === "scene")!;
+    assert.equal(sceneKind.browse.facets.includes("sceneType"), true);
+  });
+
+  it("redirects a hidden folded Local Scene (localFile: no) to its target while playing un-folded files normally", async () => {
+    const host = new MemoryHost();
+    (host.kinds as { browse?: unknown }).browse = (kind: string, q: never) => etherBrowse(host.storedItems(KIND)).browse(kind, q);
+    const localId = "local-0123456789abcdef0123456789abcdef";
+    const targetId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+    await host.kinds!.upsert(KIND, [
+      { id: targetId, level: "scene", playable: true, title: "Target", fields: { stashId: targetId, duration: 1200 } },
+    ]);
+    await addPendingMerge(host.kv, { from: localId, to: targetId, at: T0 });
+
+    const out = (await resolve(host, { item: { id: localId, level: "scene", title: "Hidden Local", fields: { stashId: localId, localFile: "no" } } }, T0)) as {
+      pending?: boolean;
+      reasons?: string[];
+    };
+    assert.equal(out.reasons, undefined);
+    assert.equal(out.pending, true);
   });
 });

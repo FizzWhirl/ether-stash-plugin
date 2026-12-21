@@ -507,7 +507,8 @@
               "year",
               "ages",
               "hair",
-              "ethnicity"
+              "ethnicity",
+              "sceneType"
             ],
             "search": true,
             "searchFields": [

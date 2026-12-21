@@ -11,7 +11,7 @@ import { localSceneId, thePornDbId } from "../src/catalogue/scene-id.ts";
 import type { KindItemInput } from "../src/host.ts";
 import { editLocalScene } from "../src/local/edit.ts";
 import { localScanStep } from "../src/local/scan.ts";
-import { resolve } from "../src/playback/resolve.ts";
+import { localFileSources } from "../src/local/sources.ts";
 import { handle } from "../src/plugin.ts";
 import type { StashScene } from "../src/stashdb/client.ts";
 import type { FakeFile } from "../src/testing/fake-folders.ts";
@@ -87,11 +87,9 @@ async function scan(w: Install) {
   throw new Error("the scan did not finish");
 }
 
-/** The Local files Play would play for the Scene, as paths inside the picked folder. */
+/** The Local files belonging to the Scene itself, as paths inside the picked folder. */
 async function localFiles(host: MemoryHost, id: string): Promise<string[]> {
-  const item = (host.storedItems("scene").find((i) => i.id === id) ?? { id, title: "", level: "scene", playable: true, fields: { stashId: id } }) as KindItemInput;
-  const answered = (await resolve(host, { item })) as { sources?: { pattern: string; path?: string }[] };
-  return (answered.sources ?? []).filter((s) => s.pattern === "file").map((s) => s.path!.slice(ROOT.length + 1));
+  return (await localFileSources(host, id)).map((s) => s.path.slice(ROOT.length + 1));
 }
 
 const isLocalScene = (host: MemoryHost, md5 = MD5) => host.storedItems("scene").some((i) => i.id === localSceneId(md5));
