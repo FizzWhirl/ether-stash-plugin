@@ -42,6 +42,12 @@ import { addCall, type BuildTiming } from "./build-timing.ts";
 
 export const PERFORMER_KIND = "performer";
 export const PERFORMERS_STATE_KEY = "performers/state";
+/** Opt-in setting controlling whether StashDB's Performers are imported into the `performer` kind. */
+export const IMPORT_PERFORMERS_SETTING = "importPerformers";
+/** Whether `importPerformers` is enabled (off by default). */
+export const importPerformersIn = (settings: Record<string, unknown> | null): boolean => settings?.[IMPORT_PERFORMERS_SETTING] === true;
+/** Whether `importPerformers` is enabled on this host. */
+export const readImportPerformers = async (host: Host): Promise<boolean> => importPerformersIn(await readSettings(host));
 /** StashDB Performers a request. */
 export const PAGE = 100;
 /** A sync runs at most this often. */
@@ -103,8 +109,9 @@ export async function readPerformersState(host: Host): Promise<PerformersState |
   }
 }
 
-/** Whether the Performers screen can be answered from the catalogue: an import has finished for the genders shown. */
+/** Whether the Performers screen can be answered from the catalogue: opt-in is on and an import has finished for the genders shown. */
 export async function performersReady(host: Host): Promise<boolean> {
+  if (!(await readImportPerformers(host))) return false;
   const s = await readPerformersState(host);
   if (!s?.importedAt) return false;
   const f = await readFilters(host).catch(() => null);
@@ -174,8 +181,8 @@ export function compactPerformer(p: StashPerformer): StashPerformer {
 /** Whether a Performer of this gender is imported. */
 const imported = (f: CatalogueFilters) => (p: StashPerformer) => f.list.length === 0 || (!!p.gender && f.list.includes(p.gender));
 
-/** Whether Performers can be imported here: the StashDB key and the kinds. */
-const importable = async (host: Host) => !!host.kinds && (await readApiKey(host)) !== null;
+/** Whether Performers can be imported here: opt-in enabled, StashDB key saved, and kinds available. */
+const importable = async (host: Host) => !!host.kinds && (await readApiKey(host)) !== null && (await readImportPerformers(host));
 
 /** Wanted while an import or walk is under way, the full check or a showing again is due, or a sync is. */
 export async function performersWanted(host: Host, now = Date.now()): Promise<boolean> {
@@ -276,6 +283,7 @@ export async function performersStep(host: Host, now = Date.now(), stashdb?: Sta
 }
 
 async function performersPage(host: Host, now: number, stashdb: StashDB | undefined, gapMs: number): Promise<PerformersStep> {
+  if (!(await readImportPerformers(host))) return { done: true, progress: "Importing StashDB's Performers is off in the StashDB tab." };
   const key = stashdb ? null : await readApiKey(host);
   const db = stashdb ?? (key ? stashdbFor(host, key) : null);
   if (!db) return { done: true, progress: `Importing Performers needs the StashDB key on ${KEY_PLACE}.` };

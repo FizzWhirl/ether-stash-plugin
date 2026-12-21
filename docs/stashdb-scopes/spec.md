@@ -868,6 +868,13 @@ with `"Which <source> Scenes are imported ahead"` and state `"Only with a <sourc
 and redundant conditional prefixes (`"On Last N days: "`, `"With From a year on: "`) are dropped
 from `recentDays` and `importFromYear`.
 
+**As built (opt-in Performers database, 2026-12-21):** added `importPerformers`
+(`"StashDB's Performers"`, bool, default `false`) in the **StashDB** tab and set-up step 2. When
+off, `Performers update` is not wanted, due, or runnable, `performersReady` returns `false`,
+`findPerformers` queries StashDB live without reading stale `performers/hidden`, and
+`IGNORED_BY_STASHDB` errors point to turning on **StashDB's Performers** in settings. Existing
+`performer` items and `performers/state` are kept so toggling it back on resumes incrementally.
+
 ## Testing Decisions
 
 - External behaviour at the `handle` seam with `MemoryHost`, the StashDB fake and the ThePornDB

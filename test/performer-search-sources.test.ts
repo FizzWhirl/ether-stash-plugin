@@ -129,7 +129,8 @@ async function setupHost(opts: {
       return { status: 404, headers: {}, body: "" };
     });
   }
-  (host as unknown as { settings: unknown }).settings = { get: () => opts.settings };
+  const settings = opts.importCatalogue || opts.hiddenIds?.length ? { importPerformers: true, ...opts.settings } : opts.settings;
+  (host as unknown as { settings: unknown }).settings = { get: () => settings };
   const db = fakeStashDB(opts.stashPerformers);
   if (opts.importCatalogue) {
     let step;

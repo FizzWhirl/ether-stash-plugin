@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import { API_KEY_SECRET } from "../src/stashdb/key.ts";
-import { PAGE, PERFORMER_KIND, STUCK_TRIES, STUCK_WAIT_MS, WRITE_CHUNK, PERFORMERS_STATE_KEY, performersReady, performersStep, performersWanted, performerToItem, readPerformersState } from "../src/catalogue/performers.ts";
+import { PAGE, PERFORMER_KIND, STUCK_TRIES, STUCK_WAIT_MS, WRITE_CHUNK, PERFORMERS_STATE_KEY, performersDueAt, performersReady, performersStep, performersWanted, performerToItem, readPerformersState, runPerformersNow } from "../src/catalogue/performers.ts";
 import type { DirectoryQuery, StashDB, StashPerformer } from "../src/stashdb/client.ts";
 import { answer } from "../src/stash/graphql.ts";
 import { catalogueQuery } from "../src/stash/performer-catalogue.ts";
@@ -52,7 +52,7 @@ function stashdb(all: StashPerformer[]): StashDB & { asked: DirectoryQuery[] } {
 async function imported(all: StashPerformer[]) {
   const host = new MemoryHost();
   host.secrets.set(API_KEY_SECRET, "key");
-  (host as unknown as { settings: unknown }).settings = { get: () => ({ listGenders: ["FEMALE"] }) };
+  (host as unknown as { settings: unknown }).settings = { get: () => ({ listGenders: ["FEMALE"], importPerformers: true }) };
   const db = stashdb(all);
   let step;
   do step = await performersStep(host, NOW, db, 0);
@@ -159,14 +159,14 @@ describe("the import and sync", () => {
     }
     const host = new MemoryHost();
     host.secrets.set(API_KEY_SECRET, "key");
-    (host as unknown as { settings: unknown }).settings = { get: () => ({ listGenders: ["FEMALE"] }) };
+    (host as unknown as { settings: unknown }).settings = { get: () => ({ listGenders: ["FEMALE"], importPerformers: true }) };
     await performersStep(host, NOW, stashdb(Array.from({ length: PAGE + 1 }, () => performer())), 0);
     assert.equal(await performersWanted(host, NOW + 60_000), true, "the import goes on");
   });
 
   it("imports again from the start when the genders the lists show change", async () => {
     const { host } = await imported([performer()]);
-    (host as unknown as { settings: unknown }).settings = { get: () => ({ listGenders: ["FEMALE", "MALE"] }) };
+    (host as unknown as { settings: unknown }).settings = { get: () => ({ listGenders: ["FEMALE", "MALE"], importPerformers: true }) };
     assert.equal(await performersReady(host), false);
   });
 });
@@ -418,6 +418,7 @@ describe("Performers with no Scene in the library", () => {
     const shownP = performer();
     const hiddenP = performer();
     const host = new MemoryHost();
+    (host as unknown as { settings: unknown }).settings = { get: () => ({ importPerformers: true }) };
     await host.kv.put("performers/hidden", JSON.stringify([hiddenP.id]));
     const db = stashdb([shownP, hiddenP]);
     const random = await findPerformers(host, db, { page: 1, per_page: 25, sort: "random_7" });
@@ -460,5 +461,50 @@ describe("a search of the Performer catalogue with a sort (#155)", () => {
     assert.equal(asked.every((x) => x.query === "riley" && x.sort === undefined), true, JSON.stringify(asked));
     const relevance = catalogueQuery({ q: "riley" }, {}, [])!;
     assert.equal(relevance.sort, undefined, "no sort asked: Ether's order");
+  });
+});
+
+describe("opt-in Performers database (off by default)", () => {
+  it("does not want, schedule, run, or read the Performer database when importPerformers is unset or false", async () => {
+    for (const settings of [{}, { importPerformers: false }]) {
+      const host = new MemoryHost();
+      host.secrets.set(API_KEY_SECRET, "key");
+      (host as unknown as { settings: unknown }).settings = { get: () => settings };
+      const db = stashdb([performer()]);
+      assert.equal(await performersWanted(host, NOW), false);
+      assert.equal(await performersDueAt(host), null);
+      assert.equal(await runPerformersNow(host), false);
+      const step = await performersStep(host, NOW, db, 0);
+      assert.equal(step.done, true);
+      assert.match(step.progress, /off in the StashDB tab/i);
+      assert.equal(db.asked.length, 0);
+      assert.equal(await performersReady(host), false);
+    }
+  });
+
+  it("queries StashDB live, ignores stale performers/hidden, and points to StashDB's Performers when toggled off after an import", async () => {
+    const shownP = performer({ name: "Alpha Shown" });
+    const hiddenP = performer({ name: "Beta Hidden" });
+    const { host, db } = await imported([shownP, hiddenP]);
+    await host.kv.put("performers/hidden", JSON.stringify([hiddenP.id]));
+    const itemsBefore = host.storedItems(PERFORMER_KIND).length;
+    const stateBefore = await readPerformersState(host);
+
+    // Toggle off after import finished: stored items/state stay intact, but runtime uses live StashDB.
+    (host as unknown as { settings: unknown }).settings = { get: () => ({ stashdbScope: "whole", importPerformers: false, listGenders: ["FEMALE"] }) };
+    assert.equal(await performersWanted(host, NOW + 3_600_000), false);
+    assert.equal(await performersReady(host), false);
+    assert.equal(host.storedItems(PERFORMER_KIND).length, itemsBefore);
+    assert.equal((await readPerformersState(host))?.importedAt, stateBefore?.importedAt);
+
+    db.asked.length = 0;
+    const res = await findPerformers(host, db, { page: 1, per_page: 25, sort: "name" }, {}, undefined, ["FEMALE"]);
+    assert.ok(db.asked.length > 0, "queried StashDB live");
+    assert.deepEqual(res.performers.map((p: { id: string }) => p.id).sort(), [shownP.id, hiddenP.id].sort(), "stale performers/hidden ignored");
+
+    await assert.rejects(
+      () => findPerformers(host, db, { page: 1, per_page: 25 }, { hair_color: { value: "Blonde", modifier: "EQUALS" } }),
+      /StashDB's Performers/,
+    );
   });
 });
