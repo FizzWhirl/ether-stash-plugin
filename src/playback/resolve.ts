@@ -464,5 +464,5 @@ export async function fromHint(host: Host, item: KindItemInput, record: SceneRel
     })),
   );
   const cap = await awayCap(host, item.id, now).catch(() => 0);
-  return { sources: capFirst(releases, cap).map((c) => toSource(c)) };
+  return { sources: capFirst(releases, cap).map((c) => toSource(c, sceneSeconds(item))) };
 }

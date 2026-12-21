@@ -1030,10 +1030,14 @@ Scenes opens in about 9 seconds (a large Tag's in up to 18), and Play starts in 
 seeking included. The resume point and O-count are checked against that add-on's source only.
 Known limits:
 
-- The Performers, Studios and Tags screens show only StashDB's first 200 by name that have Scenes
-  here. Most Performers are easier to reach by a saved filter or in StashFlow.
-- Markers screens are empty, Tags have no images, and Studio logos StashDB has only as SVG are blank
-  (Kodi's artwork loader cannot sign in to fetch the converted ones).
+- With StashDB on the whole catalogue, the Performers, Studios and Tags screens show only
+  StashDB's first 200 by name that have Scenes here. On a smaller StashDB Scope, Studios and Tags
+  show StashDB's first 200 by name without filtering out rows with 0 Scenes here; Performers uses
+  StashDB's own count. With ThePornDB alone, those screens list ThePornDB's first 50 rows in its
+  own order. Most Performers are easier to reach by a saved filter or in StashFlow.
+- Markers screens are empty, Tags have no images, and Local Scene thumbnails and Studio logos
+  StashDB has only as SVG are blank (Kodi's artwork loader cannot sign in to fetch the converted
+  ones). ThePornDB Scene covers load directly from ThePornDB.
 - Kodi's Stash add-on's lower-resolution playback option does nothing: there is one stream.
 
 ## Other Ether apps
