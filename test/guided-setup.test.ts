@@ -196,8 +196,8 @@ describe("6. Connect an app and 7. Play a Scene", () => {
   // that step, as its link, not a step whose only way on is the Owner's word.
   it("sends the Owner to Stash in Apps to turn it on, in the step that makes the sign-in", () => {
     const connect = steps.find((s) => s.key === "stashflow")!;
-    assert.equal(connect.link, "/apps/plugin:community.fizzwhirl.stash-apps:stash");
-    assert.equal(connect.linkLabel, "Turn on Stash in Apps");
+    assert.equal(connect.link, undefined);
+    assert.equal(connect.linkLabel, undefined);
     assert.equal(connect.appToken, "stash");
     assert.match(connect.body, /^\[Turn Stash on in Apps\]\(\/ether\/apps\/plugin:community\.fizzwhirl\.stash-apps:stash\)/);
     assert.equal(steps.find((s) => s.key === "app"), undefined);
