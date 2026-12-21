@@ -1188,5 +1188,5 @@ Performer, Studio or Tag take StashDB ids only. No kind item field or manifest p
 - **Built:** updated the `stashflow` setup step in `manifest.json` so `link` is
   `/apps/plugin:community.fizzwhirl.stash-apps:stash` and `linkLabel` is `"Turn on Stash in Apps"`.
   Ether v0.4.1's `web/src/pages/apps/Apps.tsx` opens the matching app tab even while disabled.
-- **Tests and docs:** updated `test/guided-setup.test.ts` and `CHANGELOG.md`.
+- **Tests and docs:** updated `test/guided-setup.test.ts`, `docs/user-guide.md`, `upstream/contract.md`, and `CHANGELOG.md`.
 - **Decisions:** no setting key, default, kind item field, or manifest permission added.
