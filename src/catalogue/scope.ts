@@ -31,7 +31,7 @@ import { readSetup } from "../status/setup.ts";
 export const SCOPE_SETTING = "stashdbScope";
 /** The setting's values. */
 export const SCOPE_KINDS = { whole: "whole", fromYear: "fromYear", recent: "recent" } as const;
-/** "Days to import", for StashDB (and fallback for ThePornDB before settings are saved after splitting). */
+/** "StashDB's days to import", for StashDB (and fallback for ThePornDB before settings are saved after splitting). */
 export const RECENT_DAYS_SETTING = "recentDays";
 /** "ThePornDB's days to import", for ThePornDB. */
 export const THEPORNDB_RECENT_DAYS_SETTING = "theporndbRecentDays";

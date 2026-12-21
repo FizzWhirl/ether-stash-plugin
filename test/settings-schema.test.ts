@@ -129,7 +129,7 @@ describe("the settings an Owner sees", () => {
       // StashDB's Scope first, with no default (docs/stashdb-scopes; declared null, #90), its year, and its Recent days.
       "StashDB's Scope",
       "Released from (year)",
-      "Days to import",
+      "StashDB's days to import",
       // Shown only on StashDB's card on Ether's Integrations page: Ether prunes it from the drawer.
       "StashDB API key",
     ]);
@@ -218,12 +218,15 @@ describe("the settings an Owner sees", () => {
   });
 
   it("say that StashDB's Scope comes first, and warn before saving that a smaller one removes untouched Scenes (#68)", () => {
-    assert.match(group("StashDB").description!, /With a StashDB API key, choose its Scope first: nothing is built until you do\./);
+    assert.match(group("StashDB").description!, /Only with a StashDB API key: choose its Scope first; nothing is built until you do\./);
     assert.match(field("stashdbScope").description!, /A smaller Scope later removes untouched Scenes\./);
+    assert.equal(field("importFromYear").description, "StashDB Scenes released before this year are only looked up, not built.");
     assert.match(field("importFromYear").description!, /StashDB/);
     assert.doesNotMatch(field("importFromYear").description!, /ThePornDB/);
+    assert.equal(field("recentDays").description, "StashDB imports Scenes from that many recent days, then each new day. 0: none.");
     assert.match(field("recentDays").description!, /StashDB/);
     assert.doesNotMatch(field("recentDays").description!, /ThePornDB/);
+    assert.equal(field("theporndbRecentDays").description, "ThePornDB imports Scenes from that many recent days, then each new day. 0: none.");
     assert.match(field("theporndbRecentDays").description!, /ThePornDB/);
     assert.doesNotMatch(field("theporndbRecentDays").description!, /StashDB/);
     assert.match(field("keepUntouchedDays").description!, /either source/);
