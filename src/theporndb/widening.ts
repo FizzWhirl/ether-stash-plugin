@@ -2,7 +2,7 @@
 // whole history comes from a Viewer's Favourite (`favourites.ts`, `history.ts`): there is no list of
 // Studios to always import (#88), since a Favourite does the same and its Scenes are Touched.
 //
-// - **ThePornDB's days of recent Scenes** (`theporndbRecentDays`, `catalogue/scope.ts`; 0 = off):
+// - **ThePornDB's days to import** (`theporndbRecentDays`, `catalogue/scope.ts`; 0 = off):
 //   ThePornDB's Recent days, whatever StashDB's Scope. Every Scene ThePornDB dates
 //   on each of the last N days is kept, creator sites' and what What to import leaves out aside
 //   (`keepThePornDBScenes`). A day is walked once it is over (UTC), the newest first, 25 a page, a

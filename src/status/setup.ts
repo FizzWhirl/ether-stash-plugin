@@ -227,7 +227,7 @@ export interface SetupProgress {
 }
 
 const HOURS = "A full build takes hours and carries on while this page is closed.";
-const NEW_SCENES = "Press Build the Catalogue: it imports ThePornDB's days to import, the newest first, then each new day.";
+const NEW_SCENES = "Press Build the Catalogue: it imports the newest ThePornDB Scenes for the days set in ThePornDB's days to import, then each new day.";
 
 /** The six steps as these facts leave them. */
 export function setupProgress(facts: SetupFacts): SetupProgress {
@@ -316,7 +316,7 @@ export function nothingYet(facts: SetupFacts): NothingYet {
       ? { fact: "Studios are being imported from ThePornDB, not synced yet.", next: "" }
       : {
           fact: "Nothing is imported from ThePornDB yet.",
-          next: "Press Build the Catalogue on the Status page: it imports ThePornDB's days to import, the newest first.",
+          next: "Press Build the Catalogue on the Status page: it imports the newest ThePornDB Scenes for ThePornDB's days to import.",
         };
   }
   if (!facts.keySaved) return { fact: "Nothing is built yet.", next: sourceInstruction(sourceKeys(facts)) };
