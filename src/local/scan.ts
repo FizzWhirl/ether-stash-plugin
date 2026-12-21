@@ -212,6 +212,9 @@ export const LOCAL_SCENE_SHAPE_KEY = "local/scene-shape";
 /** Set once the parts identified before #176 were split off (`splitEarlierParts`); a new part is split as it is identified. */
 export const PARTS_SPLIT_KEY = "local/parts-split";
 
+/** How many times `settle` waits 60 s on `probeForMoves` `rate_limited` before continuing with moves already probed. */
+export const MAX_PROBE_RATE_WAITS = 3;
+
 export interface ScanRun {
   startedAt: number;
   lastCallAt: number;
@@ -220,7 +223,13 @@ export interface ScanRun {
   /** New or changed files waiting for their probe, hash and identification. */
   queue: Queued[];
   counts: ScanCounts;
-  hashing?: { id: string };
+  hashing?: { id: string; startedAt: number; lastBytes?: number; lastProgressAt?: number };
+  /** When the scan first waited for a busy Ether folder-hash slot (`claim.ts`). */
+  hashSlotWaitAt?: number;
+  /** How many times `settle` has waited on `probeForMoves` `rate_limited`. */
+  moveProbeWaits?: number;
+  /** Last Local Scene id checked by `takeFrames` in this run (`frames.ts`). */
+  framesAfter?: string;
   /** Recorded files a complete listing no longer shows: unlisted. */
   unlisted: Place[];
   /** Ignored files unlisted: dropped once the run's new files are hashed (one may be them moved). */
@@ -537,10 +546,12 @@ export async function localScanStep(host: Host, options: { stashdb?: StashDB; no
     return { done: false, progress, continueInMs };
   };
 
-  // The listings first, folder by folder, within the call's time.
+  // The listings first, folder by folder, within the call's time (always at least one).
   if (run.folders.length > 0) {
     const known = new Known(await store.all());
-    while (run.folders.length > 0 && clock() - started < CALL_BUDGET_MS) {
+    let listed = 0;
+    while (run.folders.length > 0 && (listed === 0 || clock() - started < CALL_BUDGET_MS)) {
+      listed++;
       const files: Queued[] = [];
       await listFolder(host, run.folders.shift()!, known, run, files);
       if (run.warning) {
@@ -607,7 +618,9 @@ export async function localScanStep(host: Host, options: { stashdb?: StashDB; no
   };
 
   const ctx: ClaimContext = { host, run, healthyMs: s.healthyMs ?? 0, store, db, sources, source, filters, performers, detailsStore, clock, record, fold, contents };
-  while (run.queue.length > 0 && clock() - started < CALL_BUDGET_MS) {
+  let claimed = 0;
+  while (run.queue.length > 0 && (claimed === 0 || clock() - started < CALL_BUDGET_MS)) {
+    claimed++;
     const claim = await claimFile(ctx, run.queue[0]!);
     if (claim === "again") continue;
     if (claim !== "taken") return pause(progressOf(run, false), claim.wait);
@@ -634,7 +647,9 @@ export async function localScanStep(host: Host, options: { stashdb?: StashDB; no
         return pause("Looking Local Scenes up again.", 0);
       }
     }
-    while (run.relook && clock() - started < CALL_BUDGET_MS) {
+    let relooked = 0;
+    while (run.relook && (relooked === 0 || clock() - started < CALL_BUDGET_MS)) {
+      relooked++;
       const ids = run.relook.slice(0, FINGERPRINT_FILES_PER_CALL);
       if (ids.length === 0) {
         delete run.relook;
@@ -660,8 +675,15 @@ export async function localScanStep(host: Host, options: { stashdb?: StashDB; no
         else if (!verdicts[i] && sources.theporndb && thePornDBQuery(asked[i]!.fingerprints).length > 0) (run.relookOnThePornDB ??= []).push(files[i]![0]);
       }
       run.relook = run.relook.slice(ids.length);
+      if (run.relook.length === 0) {
+        delete run.relook;
+        if (!run.relookOnThePornDB) s.relookedAt = run.startedAt;
+        break;
+      }
     }
-    while (!run.relook && run.relookOnThePornDB && clock() - started < CALL_BUDGET_MS) {
+    let relookedTpdb = 0;
+    while (!run.relook && run.relookOnThePornDB && (relookedTpdb === 0 || clock() - started < CALL_BUDGET_MS)) {
+      relookedTpdb++;
       const [id] = run.relookOnThePornDB;
       if (id === undefined) {
         delete run.relookOnThePornDB;
@@ -683,16 +705,27 @@ export async function localScanStep(host: Host, options: { stashdb?: StashDB; no
         if (scene) await fold(id, scene);
       }
       run.relookOnThePornDB = run.relookOnThePornDB.slice(1);
+      if (run.relookOnThePornDB.length === 0) {
+        delete run.relookOnThePornDB;
+        s.relookedAt = run.startedAt;
+        break;
+      }
     }
     if (run.relook || run.relookOnThePornDB) {
       return pause("Looking Local Scenes up again.", 0);
     }
   }
   // Frames as pictures for Local Scenes with no image beside their video (ticket 20, `frames.ts`).
-  const framing = await takeFrames(host, () => clock() - started < CALL_BUDGET_MS, (file) => writeLocalScene(host, file));
+  const framing = await takeFrames(host, () => clock() - started < CALL_BUDGET_MS, (file) => writeLocalScene(host, file), {
+    after: run.framesAfter,
+    onCursor: (id) => {
+      run.framesAfter = id;
+    },
+  });
   if (framing) {
     return pause("Taking pictures from videos.", framing.wait);
   }
+  delete run.framesAfter;
   if (await reshape(host, store, run, !s.last, () => clock() - started < CALL_BUDGET_MS)) {
     return pause("Writing Local Scenes again.", 0);
   }
@@ -767,7 +800,9 @@ async function reshape(host: Host, store: LocalFileStore, run: ScanRun, fresh: b
     if (Number((await host.kv.get(LOCAL_SCENE_SHAPE_KEY)) ?? 0) >= LOCAL_SCENE_SHAPE) return false;
     run.reshaping = fresh ? [] : [...new Set((await store.all()).filter((r) => r.state === "unmatched" && r.sceneId).map((r) => r.sceneId!))];
   }
-  while (run.reshaping.length > 0 && more()) {
+  let reshaped = 0;
+  while (run.reshaping.length > 0 && (reshaped === 0 || more())) {
+    reshaped++;
     const id = run.reshaping[0]!;
     const file = bestFirst((await store.forScene(id)).filter((f) => f.state === "unmatched"))[0];
     if (file) await writeLocalScene(host, file);
@@ -790,7 +825,9 @@ async function splitEarlierParts(ctx: SplitContext, source: CatalogueSource, run
     for (const r of await ctx.store.all()) if (splittable(r) && r.sceneId && partNumber(r.path)) numbered.set(r.sceneId, (numbered.get(r.sceneId) ?? 0) + 1);
     run.splitting = [...numbered].filter(([, n]) => n >= 2).map(([id]) => id);
   }
-  while (run.splitting.length > 0 && more()) {
+  let splitCount = 0;
+  while (run.splitting.length > 0 && (splitCount === 0 || more())) {
+    splitCount++;
     const scene = await source.scene(run.splitting[0]!).catch(() => null);
     if (scene && !scene.deleted) await splitParts(ctx, scene);
     else if (!scene) run.splitRetry = true;
@@ -853,7 +890,14 @@ async function settle(
   const returning = new Set(run.queue.filter((q) => q.returned).map((q) => placeKey(q.root, q.path)));
   const origins = [...unlisted, ...all.filter((r) => r.state === "missing" && !returning.has(placeKey(r.root, r.path)))];
   const probed = await probeForMoves(host, run.queue, origins, known, inTime);
-  if (probed !== true) return { wait: probed === "rate" ? 60_000 : 0 };
+  if (probed === "rate") {
+    run.moveProbeWaits = (run.moveProbeWaits ?? 0) + 1;
+    if (run.moveProbeWaits <= MAX_PROBE_RATE_WAITS) return { wait: 60_000 };
+    host.log?.(`local-scan: gave up waiting on move probe rate limit after ${MAX_PROBE_RATE_WAITS} waits`);
+  } else if (probed !== true) {
+    return { wait: 0 };
+  }
+  delete run.moveProbeWaits;
   const paired = pairMoves(run.queue, origins, known, (id) => sources.forId(id) !== null);
   const lost = unlisted.filter((r) => !paired.has(placeKey(r.root, r.path)));
 

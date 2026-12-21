@@ -67,10 +67,15 @@ export async function pictureStamp(host: Host, sceneId: string): Promise<string 
 }
 
 /**
- * Takes the frames Local Scenes still need, while `more()` allows. `null`: none left to take;
- * otherwise the job calls again after `wait` ms.
+ * Takes the frames Local Scenes still need, while `more()` allows (always attempting at least one).
+ * `null`: none left to take; otherwise the job calls again after `wait` ms.
  */
-export async function takeFrames(host: Host, more: () => boolean, taken: (file: LocalFileRecord) => Promise<void> = async () => {}): Promise<{ wait: number } | null> {
+export async function takeFrames(
+  host: Host,
+  more: () => boolean,
+  taken: (file: LocalFileRecord) => Promise<void> = async () => {},
+  options?: { after?: string; onCursor?: (sceneId: string) => void },
+): Promise<{ wait: number } | null> {
   const folders = foldersOf(host);
   const all = await new LocalFileStore(host.kv).all();
   const setAside = new Set(all.filter((r) => r.state === "set-aside").map(fileKey));
@@ -93,11 +98,21 @@ export async function takeFrames(host: Host, more: () => boolean, taken: (file: 
   };
 
   let waited = (await host.kv.get(WAITED)) !== null;
-  for (const files of byScene.values()) {
+  let attempted = 0;
+  for (const sceneId of [...byScene.keys()].sort()) {
+    if (options?.after !== undefined && sceneId <= options.after) continue;
+    const files = byScene.get(sceneId)!;
     const file = bestFirst(files)[0]!;
-    if (await imageBeside(file, (root, path) => setAside.has(fileKey({ root, path })))) continue;
-    if (current((await bucket(bucketOf(file)))[fileKey(file)], file)) continue;
-    if (!more()) return { wait: 0 };
+    if (await imageBeside(file, (root, path) => setAside.has(fileKey({ root, path })))) {
+      options?.onCursor?.(sceneId);
+      continue;
+    }
+    if (current((await bucket(bucketOf(file)))[fileKey(file)], file)) {
+      options?.onCursor?.(sceneId);
+      continue;
+    }
+    if (attempted > 0 && !more()) return { wait: 0 };
+    attempted++;
     const stamp = { size: file.size, ...(file.mtime !== undefined ? { mtime: file.mtime } : {}) };
     try {
       const frame = await folders.frame(file.root, file.path, { atSec: frameAt(file.probe?.durationSec ?? 0), width: FRAME_WIDTH, libraryKey: LIBRARY_KEY });
@@ -106,6 +121,7 @@ export async function takeFrames(host: Host, more: () => boolean, taken: (file: 
       await taken(file);
       if (waited) await host.kv.delete(WAITED);
       waited = false;
+      options?.onCursor?.(sceneId);
     } catch (caught) {
       const code = faultCode(caught);
       if (code === "rate_limited") {
@@ -117,10 +133,14 @@ export async function takeFrames(host: Host, more: () => boolean, taken: (file: 
         await host.kv.put(WAITED, "1");
         return { wait: FRAME_WAIT_MS };
       }
-      if (code === "forbidden") continue;
+      if (code === "forbidden") {
+        options?.onCursor?.(sceneId);
+        continue;
+      }
       // Ether could not take it now (no ffmpeg yet, or slow): the next scan asks again.
       if (code === "unavailable" || code === "timeout") return null;
       await remember(file, { ...stamp, failed: true });
+      options?.onCursor?.(sceneId);
     }
   }
   return null;

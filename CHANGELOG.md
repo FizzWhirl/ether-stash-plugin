@@ -7,6 +7,15 @@ Ether it needs when that changes.
 
 ## [Unreleased]
 
+- **Local file scan and Background work stop before Ether's 12 h limit:** each local scan step
+  (listing folders, probing moves, claiming files, taking frames, relooking, reshaping, splitting
+  parts) now makes at least one step of progress before honoring its 4 s call budget, and frame
+  capture keeps a cursor across calls so it does not restart from the first Local Scene each time.
+  Background `phash` jobs time out after 5 minutes, `md5` jobs after 5 minutes without progress or
+  30 minutes total (cancelling the job), waits for a busy folder-hash slot cap at 10 minutes, and
+  `rate_limited` move probes cap at 3 waits. Background work exits cleanly after 10 hours so it
+  does not hit Ether's 12 h hard limit.
+
 - **Separate StashDB and ThePornDB settings tabs, with separate Days of recent Scenes:** the
   **Catalogue** tab is now **StashDB** (StashDB's Scope, Released from (year) shown only on From a
   year on or an unset Scope, and **Days of recent Scenes** shown only on Recent days only);

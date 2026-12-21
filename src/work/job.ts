@@ -40,6 +40,8 @@ export const WANTS_READ_EVERY_MS = 60_000;
 export const RAN_PAUSE_MS = 60_000;
 /** A task's step failed: not stepped again before the schedule's next call would have tried it. */
 export const FAILED_PAUSE_MS = 15 * 60_000;
+/** End a Background work run cleanly before Ether's 12 h ActionJobTotal limit so the schedule starts a fresh run. */
+export const WORK_MAX_RUN_MS = 10 * 60 * 60_000;
 
 /** What the job keeps of one task. */
 export interface TaskRecord {
@@ -72,10 +74,11 @@ export interface WorkState {
   wantsReadAt?: number;
 }
 
-/** A run's continuation: each task's tally, and the last closing line. */
+/** A run's continuation: each task's tally, the last closing line, and when this run started. */
 export interface Carried {
   tallies: Record<string, unknown>;
   last?: string;
+  startedAt?: number;
 }
 
 export interface WorkStep {
@@ -157,7 +160,8 @@ export function progressLine(task: string, own: string, next?: string): string {
 export async function workStep(host: Host, body: unknown, clock: () => number = Date.now, tasks: readonly Task[] = TASKS): Promise<WorkStep> {
   const now = clock();
   const carried = carriedOf(body);
-  const run: Carried = carried ?? { tallies: {} };
+  const run: Carried = carried ?? { tallies: {}, startedAt: now };
+  run.startedAt ??= now;
   const [s, rn] = await Promise.all([readWorkState(host), readRunNowState(host)]);
   // What the Run now job did since: its tallies here are void, and what its want reads has changed.
   const absorbed = absorbRunNow(s, rn);
@@ -179,6 +183,9 @@ export async function workStep(host: Host, body: unknown, clock: () => number = 
   if ("step" in choice && choice.yielded) s.tasks[choice.yielded]!.wantedSince = now;
   if (!("step" in choice)) {
     await writeWorkState(host, s);
+    if (now - (run.startedAt ?? now) >= WORK_MAX_RUN_MS) {
+      return { done: true, progress: run.last ?? "Paused to start a fresh run." };
+    }
     return answer(choice, run, () => {
       const next = nextAfter(undefined, now) ?? fallsDueFirst(s);
       return next ? `Waiting ${Math.ceil(("waitMs" in choice ? choice.waitMs : 0) / 1000)} s · next: ${nameOf(next)}` : (run.last ?? "Nothing to do now.");
@@ -218,6 +225,9 @@ export async function workStep(host: Host, body: unknown, clock: () => number = 
   endOwnersSlice(s, later);
   const after = chooseNext(views(), s.inHand, later);
   await writeWorkState(host, s);
+  if (!("end" in after) && later - (run.startedAt ?? later) >= WORK_MAX_RUN_MS) {
+    return { done: true, progress: progressLine(task.name, step.progress) };
+  }
   const next = nextAfter(task.id, later);
   return answer(after, run, () => progressLine(task.name, step.progress, next === undefined ? undefined : nameOf(next)));
 }
@@ -247,7 +257,12 @@ export function carriedOf(body: unknown): Carried | null {
   if (!c || typeof c !== "object") return null;
   const tallies = (c as { tallies?: unknown }).tallies;
   const last = (c as { last?: unknown }).last;
-  return { tallies: tallies && typeof tallies === "object" ? { ...(tallies as Record<string, unknown>) } : {}, ...(typeof last === "string" ? { last } : {}) };
+  const startedAt = (c as { startedAt?: unknown }).startedAt;
+  return {
+    tallies: tallies && typeof tallies === "object" ? { ...(tallies as Record<string, unknown>) } : {},
+    ...(typeof last === "string" ? { last } : {}),
+    ...(typeof startedAt === "number" && Number.isFinite(startedAt) ? { startedAt } : {}),
+  };
 }
 
 /**
