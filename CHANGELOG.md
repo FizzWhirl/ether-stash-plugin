@@ -7,6 +7,10 @@ Ether it needs when that changes.
 
 ## [Unreleased]
 
+- **Direct link to Stash in guided set-up:** the **Connect an app** step now links directly to
+  `/apps/plugin:community.fizzwhirl.stash-apps:stash` (**Turn on Stash in Apps**) so you land on the
+  Stash tab in Apps even while it is turned off.
+
 - **StashDB's Performers is now opt-in (off by default, The whole of StashDB only):** added
   **StashDB's Performers** in the **StashDB** tab and set-up step 2, shown and active only on
   **The whole of StashDB**. Off by default (and always off on **From a year on** or **Last N days**),
