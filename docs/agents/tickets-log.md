@@ -1170,3 +1170,15 @@ Performer, Studio or Tag take StashDB ids only. No kind item field or manifest p
   `docs/user-guide.md`, `docs/stashdb-scopes/spec.md`, and `CHANGELOG.md`.
 - **Decisions:** one setting key added (`importPerformers`, default `false`); no kind item field or
   manifest permission added.
+
+## #106 Scopes 21: Show and run StashDB's Performers only on The whole of StashDB (2026-12-21, spec docs/stashdb-scopes)
+
+- **Built:** added `visibleWhen: { key: "stashdbScope", equals: "whole" }` to `importPerformers` in
+  `settings.schema.json`. Gated `importPerformersIn(settings)` on `stashDbAllKept(settings)` in
+  `src/catalogue/performers.ts` so non-whole Scopes never import, sync, or read the Performer
+  catalogue even if `importPerformers: true` was previously saved. Clarified the `performersStep`
+  early-return message and `IGNORED_BY_STASHDB` error in `src/stash/directory.ts`.
+- **Tests and docs:** updated `test/settings-visible.test.ts`, `test/performers.test.ts`,
+  `test/performer-search-sources.test.ts`, `docs/user-guide.md`, `docs/stashdb-scopes/spec.md`, and
+  `CHANGELOG.md`.
+- **Decisions:** no setting key, default, kind item field, or manifest permission added.

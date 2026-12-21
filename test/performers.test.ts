@@ -476,7 +476,7 @@ describe("opt-in Performer catalogue (off by default)", () => {
       assert.equal(await runPerformersNow(host), false);
       const step = await performersStep(host, NOW, db, 0);
       assert.equal(step.done, true);
-      assert.match(step.progress, /off in the StashDB tab/i);
+      assert.match(step.progress, /off \(available on The whole of StashDB\)/i);
       assert.equal(db.asked.length, 0);
       assert.equal(await performersReady(host), false);
     }
@@ -512,5 +512,26 @@ describe("opt-in Performer catalogue (off by default)", () => {
       () => findPerformers(host, db, { page: 1, per_page: 25 }, { hair_color: { value: "Blonde", modifier: "EQUALS" } }),
       /StashDB's Performers/,
     );
+  });
+
+  it("stays off on non-whole Scopes even when importPerformers is true", async () => {
+    for (const scope of [{ stashdbScope: "fromYear", importFromYear: 2025 }, { stashdbScope: "recent", recentDays: 30 }]) {
+      const p = performer({ name: "Alpha Live" });
+      const host = new MemoryHost();
+      host.secrets.set(API_KEY_SECRET, "key");
+      (host as unknown as { settings: unknown }).settings = { get: () => ({ ...scope, importPerformers: true, listGenders: ["FEMALE"] }) };
+      const db = stashdb([p]);
+      assert.equal(await performersWanted(host, NOW), false);
+      assert.equal(await performersDueAt(host), null);
+      assert.equal(await runPerformersNow(host), false);
+      assert.equal(await performersReady(host), false);
+      const step = await performersStep(host, NOW, db, 0);
+      assert.equal(step.done, true);
+      assert.match(step.progress, /whole of StashDB|off/i);
+      assert.equal(db.asked.length, 0);
+      const res = await findPerformers(host, db, { page: 1, per_page: 25, sort: "name" }, {}, undefined, ["FEMALE"]);
+      assert.ok(db.asked.length > 0, "queried StashDB live");
+      assert.deepEqual(res.performers.map((x: { id: string }) => x.id), [p.id]);
+    }
   });
 });
