@@ -24,7 +24,7 @@ the sources you have set up in Ether, checks it really is that Scene, and Ether 
 
 1. **The Catalogue.** The add-on imports a Scope of Scenes into Ether from its Catalogue sources
    and keeps it up to date every hour. From StashDB (invite-only) you choose the Scope: the whole of
-   StashDB (about 1.1M Scenes, hours, PostgreSQL recommended), from a year on, or Recent days only
+   StashDB (about 1.1M Scenes, hours, PostgreSQL recommended), from a year on, or Last N days
    (minutes). From ThePornDB (open to anyone) its Recent days, your Favourites' and the Studios you
    choose. A search or a Studio's, Performer's or Tag's page looks up the rest from either source as
    a Viewer opens it; what nobody plays, rates, stars or has a file of leaves again after the days
@@ -77,7 +77,7 @@ providers you set up in Ether.
 |---|---|
 | Ether | **v0.4.1** or later. |
 | A Catalogue source | A [StashDB](https://stashdb.org) API key (invite-only; the READ role is enough), a [ThePornDB](https://theporndb.net) API token (open to anyone), or both. |
-| Database | **PostgreSQL recommended** for the whole of StashDB: about a million Scenes (some 40 GB). SQLite works, but every write waits its turn, so a big sync can hold up the rest of Ether; Recent days only is a few thousand Scenes. |
+| Database | **PostgreSQL recommended** for the whole of StashDB: about a million Scenes (some 40 GB). SQLite works, but every write waits its turn, so a big sync can hold up the rest of Ether; Last N days is a few thousand Scenes. |
 | Sources in Ether | An indexer covering adult releases, and a debrid service or a Usenet provider. Without them Scenes browse but nothing plays. |
 | An app | [StashFlow](https://github.com/Alchemist-Aloha/StashFlow) (tested with 1.46.0) or [Kodi's Stash add-on](https://github.com/gitgiggety/plugin.video.stash) (tested with 0.0.10 in Kodi 21). |
 
@@ -104,7 +104,7 @@ back: open the add-on on Ether's **Plugins** page and press **Open** beside **Co
    days), then narrow it if you like; with ThePornDB alone, which Scenes are kept. These are
    the settings' first three tabs: **StashDB**, **ThePornDB** and **What to import**.
 3. **Build the Catalogue:** with StashDB, minutes on Last N days, several hours for the whole; with
-   ThePornDB alone, it imports ThePornDB's days to import, and a Studio's whole history comes in
+   ThePornDB alone, it imports the newest Scenes for ThePornDB's days to import, and a Studio's whole history comes in
    when a Viewer favourites it.
 4. **Set up sources** in Ether: an indexer, and a debrid service or Usenet provider.
 5. **Add your own files** (optional): pick the folders that hold them.

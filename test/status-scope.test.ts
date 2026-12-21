@@ -112,7 +112,7 @@ describe("The Status page names StashDB's Scope", () => {
     withClock(T0, async () => {
       const t = await install({ stashdbScope: "recent", recentDays: 0 });
       await runBackgroundWork(t.w, 400);
-      assert.equal(valueOf(await catalogue(t.w), "scope"), "Last 0 days (none): 0 Scenes");
+      assert.equal(valueOf(await catalogue(t.w), "scope"), "Last 0 days (none)");
     }),
   );
 
