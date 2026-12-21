@@ -160,8 +160,9 @@ export function progressLine(task: string, own: string, next?: string): string {
 export async function workStep(host: Host, body: unknown, clock: () => number = Date.now, tasks: readonly Task[] = TASKS): Promise<WorkStep> {
   const now = clock();
   const carried = carriedOf(body);
-  const run: Carried = carried ?? { tallies: {}, startedAt: now };
-  run.startedAt ??= now;
+  const startedAt = carried?.startedAt ?? now;
+  const run: Carried = carried ?? { tallies: {}, startedAt };
+  run.startedAt = startedAt;
   const [s, rn] = await Promise.all([readWorkState(host), readRunNowState(host)]);
   // What the Run now job did since: its tallies here are void, and what its want reads has changed.
   const absorbed = absorbRunNow(s, rn);
@@ -183,7 +184,7 @@ export async function workStep(host: Host, body: unknown, clock: () => number = 
   if ("step" in choice && choice.yielded) s.tasks[choice.yielded]!.wantedSince = now;
   if (!("step" in choice)) {
     await writeWorkState(host, s);
-    if (now - (run.startedAt ?? now) >= WORK_MAX_RUN_MS) {
+    if (!("end" in choice) && now - startedAt >= WORK_MAX_RUN_MS) {
       return { done: true, progress: run.last ?? "Paused to start a fresh run." };
     }
     return answer(choice, run, () => {
@@ -198,6 +199,9 @@ export async function workStep(host: Host, body: unknown, clock: () => number = 
   if (claimedBy(await readRunNowState(host), now).has(task.id)) {
     await clearStepping(host);
     await writeWorkState(host, s);
+    if (now - startedAt >= WORK_MAX_RUN_MS) {
+      return { done: true, progress: progressLine(task.name, "taken by Run now") };
+    }
     return answer({ waitMs: 0 }, run, () => progressLine(task.name, "taken by Run now"));
   }
   if (s.inHand?.task !== task.id) s.inHand = { task: task.id, since: now };
@@ -225,7 +229,7 @@ export async function workStep(host: Host, body: unknown, clock: () => number = 
   endOwnersSlice(s, later);
   const after = chooseNext(views(), s.inHand, later);
   await writeWorkState(host, s);
-  if (!("end" in after) && later - (run.startedAt ?? later) >= WORK_MAX_RUN_MS) {
+  if (!("end" in after) && later - startedAt >= WORK_MAX_RUN_MS) {
     return { done: true, progress: progressLine(task.name, step.progress) };
   }
   const next = nextAfter(task.id, later);
