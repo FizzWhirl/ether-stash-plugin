@@ -868,7 +868,7 @@ with `"Which <source> Scenes are imported ahead"` and state `"Only with a <sourc
 and redundant conditional prefixes (`"On Last N days: "`, `"With From a year on: "`) are dropped
 from `recentDays` and `importFromYear`.
 
-**As built (opt-in Performers database, 2026-12-21):** added `importPerformers`
+**As built (opt-in Performer catalogue, 2026-12-21):** added `importPerformers`
 (`"StashDB's Performers"`, bool, default `false`) in the **StashDB** tab and set-up step 2. When
 off, `Performers update` is not wanted, due, or runnable, `performersReady` returns `false`,
 `findPerformers` queries StashDB live without reading stale `performers/hidden`, and

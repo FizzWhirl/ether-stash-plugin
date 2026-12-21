@@ -464,8 +464,8 @@ describe("a search of the Performer catalogue with a sort (#155)", () => {
   });
 });
 
-describe("opt-in Performers database (off by default)", () => {
-  it("does not want, schedule, run, or read the Performer database when importPerformers is unset or false", async () => {
+describe("opt-in Performer catalogue (off by default)", () => {
+  it("does not want, schedule, run, or read the Performer catalogue when importPerformers is unset or false", async () => {
     for (const settings of [{}, { importPerformers: false }]) {
       const host = new MemoryHost();
       host.secrets.set(API_KEY_SECRET, "key");
@@ -482,20 +482,26 @@ describe("opt-in Performers database (off by default)", () => {
     }
   });
 
-  it("queries StashDB live, ignores stale performers/hidden, and points to StashDB's Performers when toggled off after an import", async () => {
+  it("queries StashDB live, ignores stale performers/hidden, leaves state untouched, and points to StashDB's Performers when toggled off after an import", async () => {
     const shownP = performer({ name: "Alpha Shown" });
     const hiddenP = performer({ name: "Beta Hidden" });
     const { host, db } = await imported([shownP, hiddenP]);
     await host.kv.put("performers/hidden", JSON.stringify([hiddenP.id]));
     const itemsBefore = host.storedItems(PERFORMER_KIND).length;
-    const stateBefore = await readPerformersState(host);
+    const stateBefore = { ...(await readPerformersState(host))!, stuck: 2 };
+    await host.kv.put(PERFORMERS_STATE_KEY, JSON.stringify(stateBefore));
 
     // Toggle off after import finished: stored items/state stay intact, but runtime uses live StashDB.
     (host as unknown as { settings: unknown }).settings = { get: () => ({ stashdbScope: "whole", importPerformers: false, listGenders: ["FEMALE"] }) };
     assert.equal(await performersWanted(host, NOW + 3_600_000), false);
+    assert.equal(await performersDueAt(host), null);
+    assert.equal(await runPerformersNow(host), false);
+    const step = await performersStep(host, NOW + 3_600_000, db, 0);
+    assert.equal(step.done, true);
+    assert.equal((await readPerformersState(host))?.stuck, 2, "performers/state untouched");
     assert.equal(await performersReady(host), false);
     assert.equal(host.storedItems(PERFORMER_KIND).length, itemsBefore);
-    assert.equal((await readPerformersState(host))?.importedAt, stateBefore?.importedAt);
+    assert.equal((await readPerformersState(host))?.importedAt, stateBefore.importedAt);
 
     db.asked.length = 0;
     const res = await findPerformers(host, db, { page: 1, per_page: 25, sort: "name" }, {}, undefined, ["FEMALE"]);
