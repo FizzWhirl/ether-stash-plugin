@@ -30,7 +30,7 @@ Studios, length, ages), which apply inside and outside it.
 _Avoid_: import range, subset, window (alone), mode
 
 **Recent days**:
-The last N days ("Days to import" for StashDB, "ThePornDB's days to import" for
+The last N days ("StashDB's days to import" for StashDB, "ThePornDB's days to import" for
 ThePornDB; each 30 as installed) whose Scenes are imported ahead: by StashDB on Last N days,
 and by ThePornDB always.
 _Avoid_: new releases (a Release is a file), backfill, new days
