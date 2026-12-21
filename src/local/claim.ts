@@ -400,6 +400,11 @@ function trackHashProgress(run: ScanRun, job: FolderHashJob, now: number): void 
     : { id: job.id, startedAt, lastBytes, lastProgressAt };
 }
 
+function clearHashState(run: ScanRun): void {
+  delete run.hashing;
+  delete run.hashSlotWaitAt;
+}
+
 function hashTimedOut(kind: "phash" | "md5", hashing: NonNullable<ScanRun["hashing"]>, now: number): boolean {
   const startedAt = hashing.startedAt ?? now;
   if (kind === "phash") return now - startedAt >= PHASH_TIMEOUT_MS;
@@ -409,7 +414,8 @@ function hashTimedOut(kind: "phash" | "md5", hashing: NonNullable<ScanRun["hashi
 
 /**
  * Start, or poll, the background hash job of the file at the head of the queue (Ether runs one per
- * plugin). "wait": it still runs, or another job of the plugin does. Null when it failed or timed out.
+ * plugin, `plugins/hash_jobs.go`). "wait": it still runs, or another job of the plugin does. Null
+ * when it failed or timed out.
  */
 async function hashJob(
   host: Host,
@@ -420,10 +426,14 @@ async function hashJob(
 ): Promise<FolderHashJob | "wait" | null> {
   const folders = foldersOf(host);
   const startedNow = !run.hashing;
+  let activeId = run.hashing?.id;
   let job: FolderHashJob;
   try {
     job = run.hashing ? await folders.hashPoll(run.hashing.id) : await start();
-    if (startedNow) delete run.hashSlotWaitAt;
+    if (startedNow) {
+      activeId = job.id;
+      delete run.hashSlotWaitAt;
+    }
     if (job.state === "running") {
       trackHashProgress(run, job, now);
       if (startedNow) {
@@ -441,23 +451,32 @@ async function hashJob(
       }
       return "wait";
     }
-    delete run.hashing;
-    delete run.hashSlotWaitAt;
+    // Best-effort cancel so a poll error does not leave an orphaned job holding the single hash slot.
+    if (activeId) {
+      try {
+        await folders.hashCancel(activeId);
+      } catch {
+        // Ignore cancel failure; we still drop the broken handle.
+      }
+    }
+    clearHashState(run);
     return null;
   }
   if (job.state === "running") {
     if (hashTimedOut(kind, run.hashing!, now)) {
-      await Promise.resolve()
-        .then(() => folders.hashCancel?.(job.id))
-        .catch(() => undefined);
-      delete run.hashing;
-      delete run.hashSlotWaitAt;
-      return null;
+      let cancelled: FolderHashJob | undefined;
+      try {
+        cancelled = await folders.hashCancel(job.id);
+      } catch {
+        cancelled = undefined;
+      }
+      clearHashState(run);
+      // If the job finished just before cancel reached Ether, keep its completed result.
+      return cancelled?.state === "done" ? cancelled : null;
     }
     return "wait";
   }
-  delete run.hashing;
-  delete run.hashSlotWaitAt;
+  clearHashState(run);
   return job;
 }
 

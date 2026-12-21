@@ -223,7 +223,7 @@ export interface ScanRun {
   /** New or changed files waiting for their probe, hash and identification. */
   queue: Queued[];
   counts: ScanCounts;
-  hashing?: { id: string; startedAt: number; lastBytes?: number; lastProgressAt?: number };
+  hashing?: { id: string; startedAt?: number; lastBytes?: number; lastProgressAt?: number };
   /** When the scan first waited for a busy Ether folder-hash slot (`claim.ts`). */
   hashSlotWaitAt?: number;
   /** How many times `settle` has waited on `probeForMoves` `rate_limited`. */
