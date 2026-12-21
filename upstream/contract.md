@@ -68,7 +68,7 @@ that moved, keeping what the oldest supported Ether needs.
 | A required step not passed or skipped hides the plugin's libraries and stops their sync. | `SetupBlockers`; `recordAllowsCatalogSync`, `plugins/adapters/kindcatalog.go` | only `stashdb` is required |
 | A `grant: "folders"` step picks the folders the add-on may read (needs `permissions.folders: "read"`) | `validateSetup` | the `folders` step |
 | An `appToken` step makes a Connect apps sign-in for a Viewer; its Server address is the adapter's path prefix (`/stash`), no `/graphql`. | `adapterServerURL`, `admin/connect_apps.go` | `POST /` answered as `/graphql`, `src/stash/routes.ts` |
-| A plugin's frontend adapter starts turned off: until the Owner turns it on in **Apps** (`PUT /api/frontends/{id}/enabled`), its path answers 404 and Connect apps cannot make a sign-in for it ("app unavailable"). | `frontendControl.Toggle`, `app/frontend_admin.go`; `admin/connect_apps.go` | the `stashflow` step links `/apps` |
+| A plugin's frontend adapter starts turned off: until the Owner turns it on in **Apps** (`PUT /api/frontends/{id}/enabled`), its path answers 404 and Connect apps cannot make a sign-in for it ("app unavailable"). | `frontendControl.Toggle`, `app/frontend_admin.go`; `admin/connect_apps.go` | the `stashflow` step links `/apps/plugin:community.fizzwhirl.stash-apps:stash` |
 | Settings: `multiSelect` with `search`, `advanced` groups, and `visibleWhen: {key, equals \| in}` (#1464, v0.4.1), linted at install | `lintSettingsVisibility`, `plugins/manifest.go` | `settings.schema.json` |
 
 ## Host calls
