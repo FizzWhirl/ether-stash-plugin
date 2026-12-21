@@ -1249,11 +1249,10 @@ export async function findPerformers(host: Host, db: StashDB, filter: FindFilter
   const allKept = stashDbAllKept(settings ?? {});
   const importPerformers = importPerformersIn(settings);
   const own = favouritesOnly(criteria) || isSet(criteria.rating100);
-  // From this server's Performer catalogue when `importPerformers` is on, imported and able to
-  // answer the request (`performer-catalogue.ts`): every criterion and sort StashDB ignores or lacks.
-  // On non-whole Scopes, plain name searches ask StashDB live first (falling back to the catalogue
-  // if StashDB errors), matching ThePornDB's live search. Favourites and ratings, Studios, Tags and
-  // random orders still go to StashDB.
+  // From this server's Performer catalogue when `importPerformers` is on (The whole of StashDB
+  // only), imported and able to answer the request (`performer-catalogue.ts`): every criterion and
+  // sort StashDB ignores or lacks. Non-whole Scopes always ask StashDB live. Favourites and
+  // ratings, Studios, Tags and random orders still go to StashDB.
   const fromCatalogue = !own && importPerformers && (await performersReady(host).catch(() => false))
     ? catalogueQuery(filter, withoutMarkers(criteria), limited ? shown : [], allKept)
     : null;

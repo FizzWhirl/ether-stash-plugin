@@ -36,7 +36,7 @@ import { readFilters, type CatalogueFilters } from "./filters.ts";
 import { BREAST_TYPES, readable, releasedAt } from "./item.ts";
 import { readState, REQUEST_GAP_MS } from "./job.ts";
 import { readApiKey, stashdbFor } from "../stashdb/key.ts";
-import { readSettings, stashDbAllKept } from "./scope.ts";
+import { readSettings, SCOPE_SETTING, stashDbAllKept } from "./scope.ts";
 import { n } from "../numbers.ts";
 import { errorText, fullCheckDue, noteHidden, PRESENCE_FIELD, presenceOf, presenceStep, ranOutOfTime, readHidden, UNHIDE_TRIES, unhideStep, unhideWaiting, type PresenceState } from "./performer-presence.ts";
 import { addCall, type BuildTiming } from "./build-timing.ts";
@@ -47,7 +47,7 @@ export const PERFORMERS_STATE_KEY = "performers/state";
 export const IMPORT_PERFORMERS_SETTING = "importPerformers";
 /** Whether `importPerformers` is enabled on this Scope (off by default, whole Scope only). */
 export const importPerformersIn = (settings: Record<string, unknown> | null): boolean =>
-  settings?.[IMPORT_PERFORMERS_SETTING] === true && stashDbAllKept(settings);
+  settings?.[IMPORT_PERFORMERS_SETTING] === true && settings[SCOPE_SETTING] !== "fromYear" && settings[SCOPE_SETTING] !== "recent" && stashDbAllKept(settings);
 /** Whether `importPerformers` is enabled on this host. */
 export const readImportPerformers = async (host: Host): Promise<boolean> => importPerformersIn(await readSettings(host));
 /** StashDB Performers a request. */

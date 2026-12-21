@@ -515,7 +515,7 @@ describe("opt-in Performer catalogue (off by default)", () => {
   });
 
   it("stays off on non-whole Scopes even when importPerformers is true", async () => {
-    for (const scope of [{ stashdbScope: "fromYear", importFromYear: 2025 }, { stashdbScope: "recent", recentDays: 30 }]) {
+    for (const scope of [{ stashdbScope: "fromYear" }, { stashdbScope: "fromYear", importFromYear: 2025 }, { stashdbScope: "recent", recentDays: 30 }]) {
       const p = performer({ name: "Alpha Live" });
       const host = new MemoryHost();
       host.secrets.set(API_KEY_SECRET, "key");
@@ -527,7 +527,7 @@ describe("opt-in Performer catalogue (off by default)", () => {
       assert.equal(await performersReady(host), false);
       const step = await performersStep(host, NOW, db, 0);
       assert.equal(step.done, true);
-      assert.match(step.progress, /whole of StashDB|off/i);
+      assert.match(step.progress, /The whole of StashDB/);
       assert.equal(db.asked.length, 0);
       const res = await findPerformers(host, db, { page: 1, per_page: 25, sort: "name" }, {}, undefined, ["FEMALE"]);
       assert.ok(db.asked.length > 0, "queried StashDB live");
