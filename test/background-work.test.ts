@@ -34,6 +34,7 @@ function world() {
   const db = new FakeStashDB();
   const h = new MemoryHost();
   h.secrets.set("stashdbApiKey", "k");
+  (h as unknown as { settings: unknown }).settings = { get: () => ({ importPerformers: true }) };
   const stashdb = stashdbFetch(db);
   const calls = { stashdb: 0 };
   (h as unknown as { http: unknown }).http = httpOf((request) => (calls.stashdb++, stashdb(request)));

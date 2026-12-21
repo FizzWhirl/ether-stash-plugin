@@ -59,7 +59,7 @@ const THEPORNDB = "theporndbApiKey";
 /** Hidden as installed before #90 too: the Local editor's Viewer while its switch is off. */
 const OFF_AS_INSTALLED = ["localEditViewer"];
 /** What every install needs to read or change, whatever its keys and Scope. */
-const ALWAYS = ["stashdbScope", "theporndbRecentDays", "keepUntouchedDays", "genderFemale", "showUpcoming", "excludeTags", "excludeStudios", "minMinutes", "minAge", "maxAge", "creatorSites", "jav", "movies", "hintProviders", "packFavourites"];
+const ALWAYS = ["stashdbScope", "importPerformers", "theporndbRecentDays", "keepUntouchedDays", "genderFemale", "showUpcoming", "excludeTags", "excludeStudios", "minMinutes", "minAge", "maxAge", "creatorSites", "jav", "movies", "hintProviders", "packFavourites"];
 
 const KEYS: [string, string[]][] = [
   ["StashDB alone", [STASHDB]],

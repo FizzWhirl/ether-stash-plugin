@@ -78,6 +78,7 @@ const V1_SETTINGS: Record<string, Record<string, unknown>> = {
 const ADDED_SINCE_V1: Record<string, Record<string, unknown>> = {
   stashdbScope: { kind: "select", default: null, options: ["whole", "fromYear", "recent"] },
   recentDays: { kind: "number", default: 30, min: 0, max: 365 },
+  importPerformers: { kind: "bool", default: false },
   theporndbRecentDays: { kind: "number", default: 30, min: 0, max: 365 },
   keepUntouchedDays: { kind: "number", default: 30, min: 1, max: 365 },
   creatorSites: { kind: "select", default: "lookups", options: ["lookups", "false", "true"] },
@@ -130,6 +131,7 @@ describe("the settings an Owner sees", () => {
       "StashDB's Scope",
       "Released from (year)",
       "StashDB's days to import",
+      "StashDB's Performers",
       // Shown only on StashDB's card on Ether's Integrations page: Ether prunes it from the drawer.
       "StashDB API key",
     ]);
