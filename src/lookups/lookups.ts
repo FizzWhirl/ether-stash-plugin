@@ -293,6 +293,7 @@ export async function lookUpFoundScenes(
 ): Promise<FoundScenesAsked> {
   const q = typeof filter.q === "string" ? filter.q.trim() : "";
   const page = Math.max(1, filter.page ?? 1);
+  const kodiAll = typeof filter.per_page === "number" && filter.per_page < 0;
   const sole = q === "" && onlyCriterion(criteria) ? soleList(criteria) : null;
   const out: FoundScenesAsked = { grew: false, total: null };
   for (const adapter of adapters) {
@@ -309,7 +310,9 @@ export async function lookUpFoundScenes(
       const answered = await answerInRequest(host, adapter, ask, { page, perPage }, answerBy, now);
       if (answered?.grew) out.grew = true;
       if (sole && ask.kind !== "search" && answered?.total !== undefined) out.total = answered.total;
-      if (!answered && (page === 1 || ask.kind !== "search")) await leaveForBackground(host, adapter, ask, now);
+      if ((!answered && (page === 1 || ask.kind !== "search")) || (kodiAll && ask.kind !== "search" && answered?.total !== undefined && answered.total > perPage)) {
+        await leaveForBackground(host, adapter, ask, now);
+      }
     }
     // Another source's Studio, Performer or Tag alone: this source's ask beside it, never its total;
     // the Scenes it kept add to the other's count (spec "Counts": "plus the ThePornDB extras kept").
@@ -318,7 +321,7 @@ export async function lookUpFoundScenes(
       const answered = await answerInRequest(host, adapter, beside, { page, perPage }, answerBy, now);
       if (answered?.grew) out.grew = true;
       if (answered && out.total !== null) out.total += answered.kept;
-      if (!answered) await leaveForBackground(host, adapter, beside, now);
+      if (!answered || (kodiAll && answered.total !== undefined && answered.total > perPage)) await leaveForBackground(host, adapter, beside, now);
     }
   }
   return out;

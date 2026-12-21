@@ -10,7 +10,7 @@ import type { KindBrowseQuery, KindItemInput } from "../src/host.ts";
 import { localScanStep } from "../src/local/scan.ts";
 import { LOCAL_LIBRARY_PAGE, localScanCountRows, type LocalLibraryPage } from "../src/local/page.ts";
 import { handle } from "../src/plugin.ts";
-import { resolve } from "../src/playback/resolve.ts";
+import { localFileSources } from "../src/local/sources.ts";
 import { UNMATCHED_GROUP } from "../src/stash/groups.ts";
 import { countLibrary } from "../src/stash/counts.ts";
 import { answer } from "../src/stash/graphql.ts";
@@ -120,11 +120,9 @@ async function listed(ctx: Ctx, id: string): Promise<boolean> {
   return (r.data!.findScenes.scenes as { id: string }[]).some((s) => s.id === id);
 }
 
-/** The Local files Play would play for the Scene. */
+/** The Local files belonging to the Scene itself. */
 async function localFiles(host: MemoryHost, id: string): Promise<string[]> {
-  const item = (host.storedItems("scene").find((i) => i.id === id) ?? { id, title: "", level: "scene", playable: true, fields: { stashId: id } }) as KindItemInput;
-  const answered = (await resolve(host, { item })) as { sources?: { pattern: string; path?: string }[] };
-  return (answered.sources ?? []).filter((s) => s.pattern === "file").map((s) => s.path!.slice(ROOT.length + 1));
+  return (await localFileSources(host, id)).map((s) => s.path.slice(ROOT.length + 1));
 }
 
 const exists = (host: MemoryHost, id: string) => host.storedItems("scene").some((i) => i.id === id);

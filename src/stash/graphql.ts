@@ -271,12 +271,13 @@ const isBuiltIn = (id: unknown) => BUILT_IN_PRESETS.some((p) => p.id === String(
  * StashFlow's presets (Stash's saved filters), kept per Viewer as sent, after the built-in ones.
  * Null when `op` is not one. Without a Viewer only the built-ins are listed and saving is refused.
  */
-async function answerPresets(op: string, vars: Record<string, unknown>, state: ViewerState | null): Promise<GraphQLResult | null> {
+async function answerPresets(op: string, vars: Record<string, unknown>, state: ViewerState | null, hideTrending = false): Promise<GraphQLResult | null> {
   switch (op) {
     case "FindSavedFiltersByMode":
     case "FindSceneSavedFilters": {
       const mode = op === "FindSceneSavedFilters" ? "SCENES" : typeof vars.mode === "string" ? vars.mode : null;
-      const list = [...BUILT_IN_PRESETS, ...(state ? await state.presets() : [])];
+      const builtIn = hideTrending ? BUILT_IN_PRESETS.filter((p) => p.id !== "trending") : BUILT_IN_PRESETS;
+      const list = [...builtIn, ...(state ? await state.presets() : [])];
       return { data: { findSavedFilters: list.filter((p) => !mode || p.mode === mode).map(toSavedFilter) } };
     }
     case "SaveSavedFilter":
@@ -428,7 +429,9 @@ async function answerData(host: Host, request: GraphQLRequest, options: GraphQLO
       if (reportsPlay(op, vars)) await noteSetup(host, "scenePlayed");
       return { data };
     }
-    const presets = await answerPresets(op, vars, state);
+    // ThePornDB answers the directory: a token saved, no StashDB key, none handed in (the tests').
+    const alone = async () => !options.stashdb && (await thePornDBAnswersDirectory(host));
+    const presets = await answerPresets(op, vars, state, op === "FindSavedFiltersByMode" || op === "FindSceneSavedFilters" ? await alone() : false);
     if (presets) return presets;
     const favourites = state ? await state.favourites() : NO_FAVOURITES;
     const ratings = state && /Performer|Studio/.test(op) ? await state.ratings() : { performer: {}, studio: {} };
@@ -449,8 +452,6 @@ async function answerData(host: Host, request: GraphQLRequest, options: GraphQLO
       groups,
     });
     const runScenes = finder.find;
-    // ThePornDB answers the directory: a token saved, no StashDB key, none handed in (the tests').
-    const alone = async () => !options.stashdb && (await thePornDBAnswersDirectory(host));
     const runForGroups: SceneRunner = (filter, sceneFilter, newest) => runScenes(filter, sceneFilter, newest);
     switch (op) {
       case "GetVersion":
