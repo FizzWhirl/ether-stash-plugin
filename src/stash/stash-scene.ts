@@ -59,9 +59,11 @@ export const localPictureLink = (id: string, title: string, picture?: string) =>
  * or a site's image host itself. The stamp follows the picture's address, so a changed picture
  * loads afresh. Null when ThePornDB has no picture of it.
  */
-export function artLink(item: Pick<Item, "id" | "art">): string | null {
+export function artLink(item: Pick<Item, "id" | "art">, kodi = false): string | null {
   const poster = item.art?.find((a) => a.role === "poster")?.url;
-  return poster ? `${MOUNT}/scene/${encodeURIComponent(item.id)}/screenshot?v=${cardStamp(poster)}` : null;
+  if (!poster) return null;
+  if (kodi) return /^https:\/\//i.test(poster) ? poster : null;
+  return `${MOUNT}/scene/${encodeURIComponent(item.id)}/screenshot?v=${cardStamp(poster)}`;
 }
 
 /**
@@ -140,7 +142,7 @@ function sceneTime(item: Item): string | null {
   return date ? `${date}T00:00:00Z` : null;
 }
 
-export function toStashScene(item: Item, state: SceneState = NO_STATE, stream?: string) {
+export function toStashScene(item: Item, state: SceneState = NO_STATE, stream?: string, kodi = false) {
   const h = hintsOf(item);
   const fields = (item.fields ?? {}) as { duration?: number; availability?: string; tags?: unknown };
   const duration = typeof fields.duration === "number" ? fields.duration : 0;
@@ -186,7 +188,7 @@ export function toStashScene(item: Item, state: SceneState = NO_STATE, stream?: 
     ],
     paths: {
       __typename: "ScenePathsType",
-      screenshot: isLocalSceneId(id) ? localPictureLink(id, item.title, (item.hints as { picture?: string } | undefined)?.picture) : sourceOfId(id) === "theporndb" ? artLink(item) : imageLink("scene", id, h.image),
+      screenshot: isLocalSceneId(id) ? localPictureLink(id, item.title, (item.hints as { picture?: string } | undefined)?.picture) : sourceOfId(id) === "theporndb" ? artLink(item, kodi) : imageLink("scene", id, h.image),
       preview: null,
       stream: stream ?? `${MOUNT}/scene/${encodeURIComponent(id)}/stream`,
       webp: null,

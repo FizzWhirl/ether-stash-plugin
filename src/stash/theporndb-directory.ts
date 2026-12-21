@@ -67,6 +67,8 @@ const ANSWERS_PER_BUCKET = 6;
 const TPDB_PAGE = 25;
 /** The most one Stash page may hold. */
 const MOST_ROWS = 200;
+/** Cap Kodi's `per_page: -1` to 2 ThePornDB pages so paced requests finish inside the deadline. */
+const KODI_TPDB_ROWS = TPDB_PAGE * 2;
 /** A Performer list stops here (`RESULT_CAP`); `/sites` and `/tags` were measured past it. */
 const LAST_TPDB_PAGE = 400;
 
@@ -86,6 +88,7 @@ interface StudioRef {
 interface StudioRow extends StudioRef {
   url: string | null;
   parent: StudioRef | null;
+  numericId?: number;
 }
 interface PerformerRow {
   id: string;
@@ -142,7 +145,12 @@ function studioRow(s: Partial<TpdbSite>): StudioRow | null {
   if (!ref) return null;
   const above = [s.parent, s.network].map(studioRef).find((p) => p && p.id !== ref.id) ?? null;
   const url = text(s.url);
-  return { ...ref, url: url && /^https?:\/\//i.test(url) ? url : null, parent: above };
+  return {
+    ...ref,
+    url: url && /^https?:\/\//i.test(url) ? url : null,
+    parent: above,
+    ...(typeof s.id === "number" && Number.isSafeInteger(s.id) ? { numericId: s.id } : {}),
+  };
 }
 
 /** A year (`2012`), from a number or a string starting with one. */
@@ -406,7 +414,7 @@ function searchOf(filter: FindFilter, criteria: Record<string, unknown>): string
 
 function pageOf(filter: FindFilter): { page: number; perPage: number } {
   const asked = filter.per_page ?? TPDB_PAGE;
-  return { page: Math.max(1, filter.page ?? 1), perPage: asked < 0 ? MOST_ROWS : Math.max(1, Math.min(MOST_ROWS, asked || TPDB_PAGE)) };
+  return { page: Math.max(1, filter.page ?? 1), perPage: asked < 0 ? KODI_TPDB_ROWS : Math.max(1, Math.min(MOST_ROWS, asked || TPDB_PAGE)) };
 }
 
 /** A Stash page of ThePornDB's list, from its pages of 25 that hold it, as far as they come. */
@@ -475,6 +483,7 @@ async function rowsOf(host: Host, kind: NameKind, filter: FindFilter, criteria: 
 /** StashFlow's Studios tab from ThePornDB's `/sites`. */
 export async function thePornDBStudios(host: Host, filter: FindFilter, criteria: Record<string, unknown>, starred: string[], answerBy?: number) {
   const { count, rows } = await rowsOf(host, "studio", filter, criteria, starred, answerBy);
+  await rememberDirectoryRows(host, "studio", rows);
   return { __typename: "FindStudiosResultType", count, studios: (rows as StudioRow[]).map((s) => toStudio(s, starred)) };
 }
 
@@ -528,11 +537,20 @@ function rememberPerformerNumber(host: Host, id: string, numericId: number | und
   return rememberThePornDBNumbers(host, [[`performers/${thePornDBUuidOf(id)}`, numericId]]).catch(() => undefined);
 }
 
-async function rememberPerformerRows(host: Host, rows: PerformerRow[]): Promise<void> {
+async function rememberDirectoryRows(host: Host, kind: NameKind, rows: Row[]): Promise<void> {
   if (rows.length === 0) return;
-  await rememberThePornDBNames(host, rows.map((r) => ["performer", r.id, r.name])).catch(() => undefined);
-  const nums: [string, number][] = rows.flatMap((r) => (r.numericId !== undefined ? [[`performers/${thePornDBUuidOf(r.id)}`, r.numericId]] : []));
-  if (nums.length > 0) await rememberThePornDBNumbers(host, nums).catch(() => undefined);
+  await rememberThePornDBNames(host, rows.map((r) => [kind, r.id, r.name])).catch(() => undefined);
+  if (kind === "performer" || kind === "studio") {
+    const prefix = kind === "performer" ? "performers" : "sites";
+    const nums: [string, number][] = (rows as (PerformerRow | StudioRow)[]).flatMap((r) =>
+      r.numericId !== undefined ? [[`${prefix}/${thePornDBUuidOf(r.id)}`, r.numericId]] : [],
+    );
+    if (nums.length > 0) await rememberThePornDBNumbers(host, nums).catch(() => undefined);
+  }
+}
+
+async function rememberPerformerRows(host: Host, rows: PerformerRow[]): Promise<void> {
+  return rememberDirectoryRows(host, "performer", rows);
 }
 
 export interface PerformerExtrasQuery {
@@ -596,12 +614,14 @@ export async function thePornDBPerformerExtras(host: Host, q: PerformerExtrasQue
 export async function thePornDBPerformers(host: Host, filter: FindFilter, criteria: Record<string, unknown>, starred: string[], shown: string[] = [], answerBy?: number) {
   const { count, rows } = await rowsOf(host, "performer", filter, criteria, starred, answerBy);
   const listed = (rows as PerformerRow[]).filter((p) => favouritesOnly(criteria) || shown.length === 0 || !p.gender || shown.includes(p.gender));
+  await rememberDirectoryRows(host, "performer", listed);
   return { __typename: "FindPerformersResultType", count, performers: listed.map((p) => toPerformer(p, starred)) };
 }
 
 /** StashFlow's Tags tab from ThePornDB's `/tags`. */
 export async function thePornDBTags(host: Host, filter: FindFilter, criteria: Record<string, unknown>, starred: string[], answerBy?: number) {
   const { count, rows } = await rowsOf(host, "tag", filter, criteria, starred, answerBy);
+  await rememberDirectoryRows(host, "tag", rows);
   return { __typename: "FindTagsResultType", count, tags: (rows as TagRow[]).map((t) => toTag(t, starred)) };
 }
 

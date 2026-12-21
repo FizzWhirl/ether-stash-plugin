@@ -1307,8 +1307,9 @@ export async function findPerformers(host: Host, db: StashDB, filter: FindFilter
   return { __typename: "FindPerformersResultType", count, performers };
 }
 
-export async function findStudios(host: Host, db: StashDB, filter: FindFilter, criteria: Record<string, unknown> = {}, mine: Mine = NONE) {
-  const tests = countTests(criteria);
+export async function findStudios(host: Host, db: StashDB, filter: FindFilter, criteria: Record<string, unknown> = {}, mine: Mine = NONE, kodi = false) {
+  const allKept = stashDbAllKept((await readSettings(host)) ?? {});
+  const tests = countTests(kodi && !allKept ? { ...criteria, scene_count: undefined } : criteria);
   if (tests.none) return { __typename: "FindStudiosResultType", count: 0, studios: [] };
   const { count, list } = await rows(host, "studio", filter, criteria, mine, (id) => db.studio(id), (input) => db.studios(input).then((r) => ({ count: r.count, list: r.studios })), () =>
     byScenes(host, "studio", filter, (names) => db.studiosNamed(names)),
@@ -1319,14 +1320,14 @@ export async function findStudios(host: Host, db: StashDB, filter: FindFilter, c
   return { __typename: "FindStudiosResultType", count, studios: page.map(([s, n]) => toStashStudio(s, n, mine.starred.includes(s.id), mine.ratings?.[s.id] ?? null, logos)) };
 }
 
-export async function findTags(host: Host, db: StashDB, filter: FindFilter, criteria: Record<string, unknown> = {}, mine: Mine = NONE) {
-  const tests = countTests(criteria);
+export async function findTags(host: Host, db: StashDB, filter: FindFilter, criteria: Record<string, unknown> = {}, mine: Mine = NONE, kodi = false) {
+  const allKept = stashDbAllKept((await readSettings(host)) ?? {});
+  const tests = countTests(kodi && !allKept ? { ...criteria, scene_count: undefined } : criteria);
   if (tests.none) return { __typename: "FindTagsResultType", count: 0, tags: [] };
   const { count, list } = await rows(host, "tag", filter, criteria, mine, (id) => db.tag(id), (input) => db.tags(input).then((r) => ({ count: r.count, list: r.tags })), () =>
     byScenes(host, "tag", filter, (names) => db.tagsNamed(names)),
   );
   for (const t of list) remember(host, "tag", t.id, t.name);
-  const allKept = stashDbAllKept((await readSettings(host)) ?? {});
   const page = await counted(host, "tag", list, tests.keep, allKept);
   return { __typename: "FindTagsResultType", count, tags: page.map(([t, n]) => toStashTag(t, n, mine.starred.includes(t.id))) };
 }
