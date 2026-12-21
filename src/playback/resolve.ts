@@ -58,6 +58,7 @@ import { sha256Hex } from "./sha256.ts";
 import { ReleaseStore, type SceneReleases } from "./store.ts";
 import { localFileSources } from "../local/sources.ts";
 import { isPictureSourceId, localPicture } from "../local/pictures.ts";
+import { pendingMerges } from "../local/fold-merges.ts";
 
 export { PACK_BUSY_MS, PACK_CONTINUE_MS, PACK_WAIT_MS, prepare, REPEAT_WINDOW_MS, type PrepareStep } from "./prepare.ts";
 
@@ -302,7 +303,20 @@ async function answer(host: Host, given: ResolveRequest, now: number): Promise<u
     }
   }
   // A Local Scene has only its Local files: StashDB does not know it, so nothing searches for it.
-  if (isLocalSceneId(item.id)) return { sources: [], reasons: [LOCAL_FILE_MISSING] };
+  // A hidden folded Local Scene (`localFile: "no"`, kept 30 days for Viewer history) redirects to
+  // its target Scene so apps like Vela can still play it.
+  if (isLocalSceneId(item.id)) {
+    if ((item.fields as { localFile?: string } | undefined)?.localFile === "no") {
+      const fold = (await pendingMerges(host.kv).catch(() => []))
+        .filter((m) => m.from === item.id && !m.deleted)
+        .sort((a, b) => b.at - a.at)[0];
+      if (fold) {
+        const target = await keptThePornDBItem(host, fold.to).catch(() => null);
+        if (target) return answer(host, { ...request, item: target }, now);
+      }
+    }
+    return { sources: [], reasons: [LOCAL_FILE_MISSING] };
+  }
   // Asked for from away from home lately: the owner's cap first (`away.ts`).
   const cap = await awayCap(host, item.id, now).catch(() => 0);
 

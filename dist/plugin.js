@@ -9603,7 +9603,16 @@ Answer with the JSON object only.` }
         return { sources: [...local2, ...releases] };
       }
     }
-    if (isLocalSceneId(item.id)) return { sources: [], reasons: [LOCAL_FILE_MISSING] };
+    if (isLocalSceneId(item.id)) {
+      if (item.fields?.localFile === "no") {
+        const fold2 = (await pendingMerges(host.kv).catch(() => [])).filter((m) => m.from === item.id && !m.deleted).sort((a, b) => b.at - a.at)[0];
+        if (fold2) {
+          const target2 = await keptThePornDBItem(host, fold2.to).catch(() => null);
+          if (target2) return answer(host, { ...request, item: target2 }, now);
+        }
+      }
+      return { sources: [], reasons: [LOCAL_FILE_MISSING] };
+    }
     const cap = await awayCap(host, item.id, now).catch(() => 0);
     const failedNamed = failedReleases(request, record?.releases ?? []);
     const failed = failedNamed.map(releaseKey);
@@ -9740,6 +9749,7 @@ Answer with the JSON object only.` }
       init_store2();
       init_sources2();
       init_pictures();
+      init_fold_merges();
       init_prepare();
       PREPARE_JOB = "/ether/job/prepare";
       RESOLUTION_MEMORY_MS = 15 * 60 * 1e3;
@@ -12785,6 +12795,7 @@ Answer with the JSON object only.` }
   async function lookUpFoundScenes(host, adapters, filter, criteria, answerBy = viewerAnswerBy(void 0, Date.now()), now = Date.now()) {
     const q = typeof filter.q === "string" ? filter.q.trim() : "";
     const page = Math.max(1, filter.page ?? 1);
+    const kodiAll = typeof filter.per_page === "number" && filter.per_page < 0;
     const sole = q === "" && onlyCriterion(criteria) ? soleList(criteria) : null;
     const out = { grew: false, total: null };
     for (const adapter of adapters) {
@@ -12801,14 +12812,16 @@ Answer with the JSON object only.` }
         const answered = await answerInRequest(host, adapter, ask2, { page, perPage }, answerBy, now);
         if (answered?.grew) out.grew = true;
         if (sole && ask2.kind !== "search" && answered?.total !== void 0) out.total = answered.total;
-        if (!answered && (page === 1 || ask2.kind !== "search")) await leaveForBackground(host, adapter, ask2, now);
+        if (!answered && (page === 1 || ask2.kind !== "search") || kodiAll && ask2.kind !== "search" && answered?.total !== void 0 && answered.total > perPage) {
+          await leaveForBackground(host, adapter, ask2, now);
+        }
       }
       const beside = sole && asks.length === 0 && adapter.besideList ? await adapter.besideList(host, sole, answerBy, now).catch(() => null) : null;
       if (beside) {
         const answered = await answerInRequest(host, adapter, beside, { page, perPage }, answerBy, now);
         if (answered?.grew) out.grew = true;
         if (answered && out.total !== null) out.total += answered.kept;
-        if (!answered) await leaveForBackground(host, adapter, beside, now);
+        if (!answered || kodiAll && answered.total !== void 0 && answered.total > perPage) await leaveForBackground(host, adapter, beside, now);
       }
     }
     return out;
@@ -26063,12 +26076,13 @@ ${phrase}`);
     }
   ];
   var isBuiltIn = (id) => BUILT_IN_PRESETS.some((p) => p.id === String(id ?? ""));
-  async function answerPresets(op, vars, state) {
+  async function answerPresets(op, vars, state, hideTrending = false) {
     switch (op) {
       case "FindSavedFiltersByMode":
       case "FindSceneSavedFilters": {
         const mode = op === "FindSceneSavedFilters" ? "SCENES" : typeof vars.mode === "string" ? vars.mode : null;
-        const list = [...BUILT_IN_PRESETS, ...state ? await state.presets() : []];
+        const builtIn = hideTrending ? BUILT_IN_PRESETS.filter((p) => p.id !== "trending") : BUILT_IN_PRESETS;
+        const list = [...builtIn, ...state ? await state.presets() : []];
         return { data: { findSavedFilters: list.filter((p) => !mode || p.mode === mode).map(toSavedFilter) } };
       }
       case "SaveSavedFilter":
@@ -26181,7 +26195,8 @@ ${phrase}`);
         if (reportsPlay(op, vars)) await noteSetup(host, "scenePlayed");
         return { data };
       }
-      const presets = await answerPresets(op, vars, state);
+      const alone = async () => !options.stashdb && await thePornDBAnswersDirectory(host);
+      const presets = await answerPresets(op, vars, state, op === "FindSavedFiltersByMode" || op === "FindSceneSavedFilters" ? await alone() : false);
       if (presets) return presets;
       const favourites = state ? await state.favourites() : NO_FAVOURITES;
       const ratings = state && /Performer|Studio/.test(op) ? await state.ratings() : { performer: {}, studio: {} };
@@ -26201,7 +26216,6 @@ ${phrase}`);
         groups
       });
       const runScenes = finder.find;
-      const alone = async () => !options.stashdb && await thePornDBAnswersDirectory(host);
       const runForGroups = (filter, sceneFilter, newest2) => runScenes(filter, sceneFilter, newest2);
       switch (op) {
         case "GetVersion":
