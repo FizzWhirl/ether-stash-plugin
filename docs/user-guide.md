@@ -432,7 +432,7 @@ this step if you have none; you can pick folders at any time in the add-on's set
 ### 6. Connect an app (StashFlow or Kodi)
 
 StashFlow and Kodi reach the add-on through Ether's **Stash** app, which starts turned off. First
-press **Open Apps**, turn **Stash** on (once, for everyone), then come back to setup. Ether does not
+press **Turn on Stash in Apps**, turn **Stash** on (once, for everyone), then come back to setup. Ether does not
 tell the add-on about the switch: if creating the sign-in below says "app unavailable", Stash is
 still off.
 
