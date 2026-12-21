@@ -116,8 +116,8 @@ describe("the settings an Owner sees", () => {
       schema.groups.map((g) => [g.id, g.title, g.advanced === true]),
       [
         ["stashdb", "StashDB", false],
-        ["import", "What to import", false],
         ["theporndb", "ThePornDB", false],
+        ["import", "What to import", false],
         ["playing", "Playing Scenes", false],
         ["local", "Local files", false],
       ],
@@ -129,10 +129,14 @@ describe("the settings an Owner sees", () => {
       // StashDB's Scope first, with no default (docs/stashdb-scopes; declared null, #90), its year, and its Recent days.
       "StashDB's Scope",
       "Released from (year)",
-      "Days of recent Scenes",
+      "Days to import",
       // Shown only on StashDB's card on Ether's Integrations page: Ether prunes it from the drawer.
       "StashDB API key",
     ]);
+    assert.deepEqual(
+      field("stashdbScope").options!.find((o) => o.value === "recent"),
+      { value: "recent", label: "Last N days (set below)" },
+    );
     assert.deepEqual(labels("What to import"), [
       "Women",
       "Men",
@@ -153,7 +157,7 @@ describe("the settings an Owner sees", () => {
       "Keep untouched Scenes for (days)",
     ]);
     assert.deepEqual(labels("ThePornDB"), [
-      "ThePornDB's days of recent Scenes",
+      "ThePornDB's days to import",
       "ThePornDB's creator sites",
       "ThePornDB's JAV titles",
       "ThePornDB's movies",

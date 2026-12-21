@@ -100,11 +100,11 @@ Ether's setup drawer walks you through seven steps and saves each as you go. You
 back: open the add-on on Ether's **Plugins** page and press **Open** beside **Continue setup**.
 
 1. **Connect a Catalogue source:** paste your StashDB API key, your ThePornDB API token, or both.
-2. **Choose what to import**: StashDB's Scope (the whole of StashDB, from a year on, or Recent
-   days only), then narrow it if you like; with ThePornDB alone, which Scenes are kept. These are
-   the settings' first three tabs: **StashDB**, **What to import** and **ThePornDB**.
-3. **Build the Catalogue:** with StashDB, minutes on Recent days only, several hours for the whole; with
-   ThePornDB alone, it imports ThePornDB's days of recent Scenes, and a Studio's whole history comes in
+2. **Choose what to import**: StashDB's Scope (the whole of StashDB, from a year on, or Last N
+   days), then narrow it if you like; with ThePornDB alone, which Scenes are kept. These are
+   the settings' first three tabs: **StashDB**, **ThePornDB** and **What to import**.
+3. **Build the Catalogue:** with StashDB, minutes on Last N days, several hours for the whole; with
+   ThePornDB alone, it imports ThePornDB's days to import, and a Studio's whole history comes in
    when a Viewer favourites it.
 4. **Set up sources** in Ether: an indexer, and a debrid service or Usenet provider.
 5. **Add your own files** (optional): pick the folders that hold them.
@@ -112,8 +112,8 @@ back: open the add-on on Ether's **Plugins** page and press **Open** beside **Co
    in StashFlow or Kodi.
 7. **Play a Scene.**
 
-The add-on's settings, in Ether's Plugins page, are five tabs: **StashDB**, **What to import**,
-**ThePornDB**, **Playing Scenes** and **Local files**.
+The add-on's settings, in Ether's Plugins page, are five tabs: **StashDB**, **ThePornDB**,
+**What to import**, **Playing Scenes** and **Local files**.
 
 The [user guide](docs/user-guide.md) explains each step, every setting, Rules, Kodi, and the Status
 and Diagnostics pages.

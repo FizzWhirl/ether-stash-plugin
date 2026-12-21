@@ -7,6 +7,12 @@ Ether it needs when that changes.
 
 ## [Unreleased]
 
+- **ThePornDB before What to import, and clearer days wording:** in settings and set-up step 2,
+  **ThePornDB** now sits right after **StashDB** and before **What to import**. StashDB's Scope
+  option reads **Last N days (set below)**, the number fields read **Days to import** and
+  **ThePornDB's days to import**, and the Status page shows **Last 30 days: 3 Scenes** (or
+  **Last 0 days (none)**) and **ThePornDB's days to import**. No setting key or default changes.
+
 - **Local file scan and Background work stop before Ether's 12 h limit:** each local scan step
   (listing folders, probing moves, claiming files, taking frames, relooking, reshaping, splitting
   parts) now makes at least one step of progress before honoring its 4 s call budget, and frame
