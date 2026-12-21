@@ -7,11 +7,13 @@ Ether it needs when that changes.
 
 ## [Unreleased]
 
-- **StashDB's Performers is now opt-in (off by default):** added **StashDB's Performers** in the
-  **StashDB** tab and set-up step 2. Off by default, the Performers update task does not run and
-  StashFlow's Performers screen queries StashDB live (turning it on restores filtering by hair, eyes,
-  cup, height and tattoos, and sorting by height). Existing imported Performers and progress are
-  kept if you turn it off, so turning it back on resumes without starting over.
+- **StashDB's Performers is now opt-in (off by default, The whole of StashDB only):** added
+  **StashDB's Performers** in the **StashDB** tab and set-up step 2, shown and active only on
+  **The whole of StashDB**. Off by default (and always off on **From a year on** or **Last N days**),
+  the Performers update task does not run and StashFlow's Performers screen queries StashDB live
+  (turning it on restores filtering by hair, eyes, cup, height and tattoos, and sorting by height).
+  Existing imported Performers and progress are kept if you turn it off or switch Scope, so turning
+  it back on resumes without starting over.
 
 - **Aligned StashDB and ThePornDB settings wording:** **Days to import** is now **StashDB's days to
   import** to match **ThePornDB's days to import**, both tab descriptions share the same structure,

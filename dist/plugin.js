@@ -12014,7 +12014,7 @@ Answer with the JSON object only.` }
     };
   }
   async function performersStep(host, now = Date.now(), stashdb, gapMs = REQUEST_GAP_MS2) {
-    if (!await readImportPerformers(host)) return { done: true, progress: "Importing StashDB's Performers is off in the StashDB tab." };
+    if (!await readImportPerformers(host)) return { done: true, progress: "Importing StashDB's Performers is off (available on The whole of StashDB)." };
     try {
       const step = await performersPage(host, now, stashdb, gapMs);
       const s = await readPerformersState(host);
@@ -12152,7 +12152,7 @@ Answer with the JSON object only.` }
       PERFORMER_KIND = "performer";
       PERFORMERS_STATE_KEY = "performers/state";
       IMPORT_PERFORMERS_SETTING = "importPerformers";
-      importPerformersIn = (settings) => settings?.[IMPORT_PERFORMERS_SETTING] === true;
+      importPerformersIn = (settings) => settings?.[IMPORT_PERFORMERS_SETTING] === true && stashDbAllKept(settings);
       readImportPerformers = async (host) => importPerformersIn(await readSettings(host));
       PAGE = 100;
       SYNC_EVERY_MS = 50 * 6e4;
@@ -16550,7 +16550,7 @@ Answer with the JSON object only.` }
     if (!own && kind === "performer") {
       const asked2 = directoryCriteria(kind, criteria);
       for (const [k, what] of IGNORED_BY_STASHDB) {
-        if (k in asked2) throw new UnsupportedFilter(`${what} (StashDB does not filter its Performers by it; turn on StashDB's Performers in settings, or filter your favourites)`);
+        if (k in asked2) throw new UnsupportedFilter(`${what} (StashDB does not filter its Performers by it; available with StashDB's Performers on The whole of StashDB, or on your favourites)`);
       }
     }
     page = notAValue(page);
