@@ -59,9 +59,11 @@ const movable = (r: LocalFileRecord) => !!r.sceneId && !!contentKey(r) && !!r.pr
  */
 export async function probeForMoves(host: Host, queue: MoveCandidate[], origins: LocalFileRecord[], known: Set<string>, inTime: () => boolean): Promise<true | false | "rate"> {
   const sizes = new Set(origins.filter(movable).map((r) => r.size));
+  let probed = 0;
   for (const q of queue) {
     if (q.returned || q.probe || q.looked || known.has(placeKey(q.root, q.path)) || !sizes.has(q.size)) continue;
-    if (!inTime()) return false;
+    if (probed > 0 && !inTime()) return false;
+    probed++;
     try {
       const p = await host.media!.probe({ pattern: "file", path: absolutePath(q.root, q.path) });
       q.probe = { durationSec: p.durationSec ?? 0, ...("width" in p ? { width: p.width, height: p.height, container: p.container } : {}) };

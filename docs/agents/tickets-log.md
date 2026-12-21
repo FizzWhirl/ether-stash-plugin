@@ -1105,3 +1105,23 @@ Performer, Studio or Tag take StashDB ids only. No kind item field or manifest p
   `docs/stashdb-scopes/spec.md`, `CHANGELOG.md`.
 - **Decisions:** one setting key added (`theporndbRecentDays`); `recentDays` kept for StashDB;
   no kind item field or manifest permission added. Matching unchanged.
+
+## #98 Fix local file scan infinite loops and Background work 12h timeout (2026-12-21)
+
+- **Zero-progress budget loops:** in `src/local/scan.ts` (`run.folders`, `run.queue`, `run.relook`,
+  `run.relookOnThePornDB`, `reshape`, `splitEarlierParts`), `src/local/moves.ts` (`probeForMoves`),
+  and `src/local/frames.ts` (`takeFrames`), ensured each loop processes at least one item before
+  checking the 4 s `CALL_BUDGET_MS` deadline. Added `framesAfter` cursor to `ScanRun` and
+  `{ after, onCursor }` to `takeFrames` so frame capture resumes past already-checked Local Scenes
+  (not advancing past `rate_limited`).
+- **Hash and probe wait caps:** exported `PHASH_TIMEOUT_MS` (5 min), `MD5_STALL_MS` (5 min),
+  `MD5_MAX_MS` (30 min), and `HASH_SLOT_WAIT_MS` (10 min) in `src/local/claim.ts`; `hashJob` tracks
+  `{ id, startedAt, lastBytes, lastProgressAt }` on `ScanRun.hashing`, calls `folders.hashCancel`
+  when timed out, and bounds busy-slot waits via `ScanRun.hashSlotWaitAt`. Added
+  `MAX_PROBE_RATE_WAITS = 3` (`ScanRun.moveProbeWaits`) for `probeForMoves` `rate_limited` waits in
+  `src/local/scan.ts`.
+- **Clean Background work exit:** exported `WORK_MAX_RUN_MS = 10 * 60 * 60_000` in
+  `src/work/job.ts`, tracked `startedAt` on `Carried`, and returned `done: true` cleanly once
+  elapsed both while idle-waiting and after stepping a task while work remains.
+- **Tests:** added `test/local-scan-bounds.test.ts` covering all three classes of bounds.
+- **Decisions:** no setting key, kind item field, or manifest permission added. Matching unchanged.
