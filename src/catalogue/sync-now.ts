@@ -2,7 +2,7 @@
 // first build, and is then Run now for the catalogue (background-work spec, "Run now"). It answers
 // the Run now job, which Ether starts, or hands back when it runs; a first build or a rewrite
 // answers no job (no action answers Background work's, which yields to playback). On a ThePornDB-only
-// install it is Run now on ThePornDB's Recent days (`theporndb/widening.ts`, ThePornDB's days of recent Scenes,
+// install it is Run now on ThePornDB's Recent days (`theporndb/widening.ts`, "ThePornDB's days to import",
 // 30 unless the Owner set otherwise): Run now's job walks them at once (level 1 until they are
 // walked), the newest first, so the first Scenes are kept within a minute.
 
@@ -20,7 +20,7 @@ import { readThePornDBRecentDays, SCOPE_UNCHOSEN_TEXT, stashDbScopeUnchosen } fr
 /** What the first build's press answers, the wizard's waiting test too, so the wizard says it once. */
 export const FIRST_BUILD_STARTS = "The StashDB build starts within a few minutes";
 
-/** What the press says on a ThePornDB-only install whose Owner set ThePornDB's days of recent Scenes to 0. */
+/** What the press says on a ThePornDB-only install whose Owner set "ThePornDB's days to import" to 0. */
 export const NO_NEW_DAYS = "ThePornDB's days to import is 0 in the ThePornDB tab: set it to import ThePornDB's newest Scenes";
 
 /** A ThePornDB token saved, and ThePornDB the install's one source (`thePornDBAlone`). */

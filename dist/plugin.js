@@ -1031,7 +1031,7 @@
       if (facts.record.newScenesKept !== void 0) return { fact: "New Scenes are being imported from ThePornDB, not synced yet.", next: "" };
       return facts.record.studioImported !== void 0 ? { fact: "Studios are being imported from ThePornDB, not synced yet.", next: "" } : {
         fact: "Nothing is imported from ThePornDB yet.",
-        next: "Press Build the Catalogue on the Status page: it imports ThePornDB's days to import, the newest first."
+        next: "Press Build the Catalogue on the Status page: it imports the newest ThePornDB Scenes for ThePornDB's days to import."
       };
     }
     if (!facts.keySaved) return { fact: "Nothing is built yet.", next: sourceInstruction(sourceKeys(facts)) };
@@ -1068,7 +1068,7 @@
       });
       sourceConnected = (keys) => (keys.stashdb === "ok" || keys.thePornDB === "ok") && keys.stashdb !== "rejected" && keys.thePornDB !== "rejected";
       HOURS = "A full build takes hours and carries on while this page is closed.";
-      NEW_SCENES = "Press Build the Catalogue: it imports ThePornDB's days to import, the newest first, then each new day.";
+      NEW_SCENES = "Press Build the Catalogue: it imports the newest ThePornDB Scenes for the days set in ThePornDB's days to import, then each new day.";
     }
   });
 
@@ -26515,7 +26515,7 @@ ${phrase}`);
     if (opts.stashdb && settings) {
       if (opts.unchosen || scope === null) out.scope.push(row("scope", "StashDB's Scope", "Not chosen: nothing is built until it is", "warning"));
       else {
-        const counted3 = scope.kind !== "whole" && last?.inScope !== void 0 && sameScope(state?.applied, scope) ? `: ${scenes2(last.inScope)}` : "";
+        const counted3 = (scope.kind === "fromYear" || scope.kind === "recent" && scope.days > 0) && last?.inScope !== void 0 && sameScope(state?.applied, scope) ? `: ${scenes2(last.inScope)}` : "";
         out.scope.push(row("scope", "StashDB's Scope", scopeName(scope) + counted3));
       }
     }

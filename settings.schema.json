@@ -47,7 +47,7 @@
           "label": "Days to import",
           "min": 0,
           "max": 365,
-          "description": "On Last N days: StashDB imports Scenes from the last this many days, then each new day. 0: none.",
+          "description": "On Last N days: StashDB imports Scenes from that many recent days, then each new day. 0: none.",
           "default": 30,
           "visibleWhen": {
             "key": "stashdbScope",
@@ -73,7 +73,7 @@
           "label": "ThePornDB's days to import",
           "min": 0,
           "max": 365,
-          "description": "ThePornDB imports Scenes from the last this many days, then each new day. 0: none.",
+          "description": "ThePornDB imports Scenes from that many recent days, then each new day. 0: none.",
           "default": 30
         },
         {
