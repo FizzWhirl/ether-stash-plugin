@@ -12014,6 +12014,7 @@ Answer with the JSON object only.` }
     };
   }
   async function performersStep(host, now = Date.now(), stashdb, gapMs = REQUEST_GAP_MS2) {
+    if (!await readImportPerformers(host)) return { done: true, progress: "Importing StashDB's Performers is off in the StashDB tab." };
     try {
       const step = await performersPage(host, now, stashdb, gapMs);
       const s = await readPerformersState(host);
@@ -12039,7 +12040,6 @@ Answer with the JSON object only.` }
     }
   }
   async function performersPage(host, now, stashdb, gapMs) {
-    if (!await readImportPerformers(host)) return { done: true, progress: "Importing StashDB's Performers is off in the StashDB tab." };
     const key = stashdb ? null : await readApiKey(host);
     const db = stashdb ?? (key ? stashdbFor(host, key) : null);
     if (!db) return { done: true, progress: `Importing Performers needs the StashDB key on ${KEY_PLACE}.` };
@@ -12161,7 +12161,7 @@ Answer with the JSON object only.` }
       isoMs2 = (v) => v ? Date.parse(v) || 0 : 0;
       words4 = (list) => [...new Set((list ?? []).map((m) => m.location.trim().toLowerCase()).filter(Boolean))];
       imported = (f) => (p) => f.list.length === 0 || !!p.gender && f.list.includes(p.gender);
-      importable = async (host) => !!host.kinds && await readApiKey(host) !== null && await readImportPerformers(host);
+      importable = async (host) => !!host.kinds && await readImportPerformers(host) && await readApiKey(host) !== null;
       WRITE_CHUNK = 10;
       STUCK_TRIES = 5;
       STUCK_WAIT_MS = 3e4;
@@ -16764,9 +16764,11 @@ Answer with the JSON object only.` }
     };
     const tests = countTests(criteria);
     if (tests.none) return { __typename: "FindPerformersResultType", count: 0, performers: [] };
-    const allKept = stashDbAllKept(await readSettings(host) ?? {});
+    const settings = await readSettings(host);
+    const allKept = stashDbAllKept(settings ?? {});
+    const importPerformers = importPerformersIn(settings);
     const own = favouritesOnly2(criteria) || isSet(criteria.rating100);
-    const fromCatalogue2 = !own && await performersReady(host).catch(() => false) ? catalogueQuery(filter, withoutMarkers(criteria), limited ? shown : [], allKept) : null;
+    const fromCatalogue2 = !own && importPerformers && await performersReady(host).catch(() => false) ? catalogueQuery(filter, withoutMarkers(criteria), limited ? shown : [], allKept) : null;
     const perPage = Math.max(1, Math.min(MAX_DIRECTORY_PAGE, (filter.per_page ?? 25) < 0 ? MAX_DIRECTORY_PAGE : filter.per_page || 25));
     const readCatalogue = () => cataloguePage(host, fromCatalogue2, Math.max(1, filter.page ?? 1), perPage).then((r) => ({ count: r.count, list: r.performers }));
     const askLiveFirst = !allKept && !own && canAskStashDbLive(filter, criteria);
@@ -16785,7 +16787,7 @@ Answer with the JSON object only.` }
     }
     const { count: count3, list } = result;
     for (const p of list) remember(host, "performer", p.id, p.name);
-    const hidden = usedCatalogue || own || !allKept || !await readImportPerformers(host) ? null : await readHidden(host).catch(() => null);
+    const hidden = usedCatalogue || own || !allKept || !importPerformers ? null : await readHidden(host).catch(() => null);
     const shownList = hidden ? list.filter((p) => !hidden.has(p.id)) : !usedCatalogue && !own && !allKept && !isSet(criteria.scene_count) ? list.filter((p) => p.scene_count > 0) : list;
     const page = await counted(host, "performer", shownList, usedCatalogue ? () => true : tests.keep);
     const performers = page.map(([p, n2]) => toStashPerformer(p, n2, mine.starred.includes(p.id), mine.ratings?.[p.id] ?? null));
