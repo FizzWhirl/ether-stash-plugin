@@ -32,7 +32,7 @@
 // and groups.
 
 import { readHidden } from "../catalogue/performer-presence.ts";
-import { performersReady } from "../catalogue/performers.ts";
+import { performersReady, readImportPerformers } from "../catalogue/performers.ts";
 import { readSettings, stashDbAllKept } from "../catalogue/scope.ts";
 import { catalogueQuery, cataloguePage } from "./performer-catalogue.ts";
 import { readState } from "../catalogue/job.ts";
@@ -980,7 +980,7 @@ async function rows<T extends SortableRow>(
   if (!own && kind === "performer") {
     const asked = directoryCriteria(kind, criteria);
     for (const [k, what] of IGNORED_BY_STASHDB) {
-      if (k in asked) throw new UnsupportedFilter(`${what} (StashDB does not filter its Performers by it; your favourites can be)`);
+      if (k in asked) throw new UnsupportedFilter(`${what} (StashDB does not filter its Performers by it; turn on StashDB's Performers in settings, or filter your favourites)`);
     }
   }
   page = notAValue(page);
@@ -1277,7 +1277,7 @@ export async function findPerformers(host: Host, db: StashDB, filter: FindFilter
   // Performers with no Scene in the library: on the whole Scope the catalogue's browse leaves them
   // out itself and a StashDB page leaves them out here (`performer-presence.ts`). On a non-whole
   // Scope only Performers with no Scenes on StashDB are hidden. A Viewer's own starred or rated ones stay.
-  const hidden = usedCatalogue || own || !allKept ? null : await readHidden(host).catch(() => null);
+  const hidden = usedCatalogue || own || !allKept || !(await readImportPerformers(host)) ? null : await readHidden(host).catch(() => null);
   const shownList = hidden
     ? list.filter((p) => !hidden.has(p.id))
     : !usedCatalogue && !own && !allKept && !isSet(criteria.scene_count)

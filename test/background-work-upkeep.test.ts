@@ -41,7 +41,7 @@ function world(favourites = 0, settings: Record<string, unknown> = {}) {
   const performers = Array.from({ length: favourites }, (_, i) => `Star Number${i}`);
   performers.forEach((p, i) => db.scenes.push(scene(`s${i}`, "2026-11-03", p)));
   const h = new MemoryHost({ folders: { [ROOT]: { "cover.jpg": { size: 40_000, mtime: 7 } } }, sources: {} });
-  (h as unknown as { settings: unknown }).settings = { get: () => ({ ...settings }) };
+  (h as unknown as { settings: unknown }).settings = { get: () => ({ importPerformers: true, ...settings }) };
   h.secrets.set("stashdbApiKey", "k");
   const stashdb = stashdbFetch(db);
   (h as unknown as { http: unknown }).http = httpOf((request) => stashdb(request));
