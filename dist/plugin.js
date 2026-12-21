@@ -12152,7 +12152,7 @@ Answer with the JSON object only.` }
       PERFORMER_KIND = "performer";
       PERFORMERS_STATE_KEY = "performers/state";
       IMPORT_PERFORMERS_SETTING = "importPerformers";
-      importPerformersIn = (settings) => settings?.[IMPORT_PERFORMERS_SETTING] === true && stashDbAllKept(settings);
+      importPerformersIn = (settings) => settings?.[IMPORT_PERFORMERS_SETTING] === true && settings[SCOPE_SETTING] !== "fromYear" && settings[SCOPE_SETTING] !== "recent" && stashDbAllKept(settings);
       readImportPerformers = async (host) => importPerformersIn(await readSettings(host));
       PAGE = 100;
       SYNC_EVERY_MS = 50 * 6e4;
