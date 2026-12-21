@@ -369,7 +369,7 @@ On the whole of StashDB with no ThePornDB Scenes nothing is removed, and the tas
 install that built from a year before StashDB's Scope existed removes nothing it held.
 
 **A smaller Scope** (the whole to From a year on or Last N days, a later year, Last N days
-from a year, fewer StashDB's days to import) walks StashDB nothing again. After you save it, the
+from a year, fewer days in **StashDB's days to import**) walks StashDB nothing again. After you save it, the
 task runs on Background work's next schedule (within minutes) rather than waiting for the next day,
 and lists the Scenes the new Scope leaves out; the next day's run removes those nobody touched (by
 the rules above; one opened within the Rolling window stays too, the whole of StashDB included).
@@ -511,8 +511,8 @@ StashDB. Turn it on again to sync. Delete on the card removes the key and turns 
 - **StashDB's days to import** (30, up to 365): StashDB imports the Scenes from that many
   recent days, then each new day. Shown only on Last N days. 0: none.
 
-**ThePornDB** holds ThePornDB's Recent days and the Scenes only ThePornDB lists. They do nothing
-without a ThePornDB token.
+**ThePornDB** is how much of ThePornDB is imported ahead (recent days and the Scenes only ThePornDB
+lists). Only with a ThePornDB API token.
 
 - **ThePornDB's days to import** (30, up to 365): ThePornDB imports the Scenes from that many
   recent days, then each new day. 0: none. Upgraded installs keep their earlier saved days
