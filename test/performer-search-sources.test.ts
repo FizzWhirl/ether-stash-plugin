@@ -264,6 +264,7 @@ describe("non-whole StashDB Scopes stop hiding Performers with no held Scene", (
 
       const askedZero = await find(host, db, { filter: { page: 1, per_page: 25 }, performer_filter: { scene_count: { value: 0, modifier: "EQUALS" } } });
       assert.deepEqual(askedZero.performers.map((p) => p.name), ["Gamma Empty"]);
+      assert.equal(db.asked.length, 5, "explicit scene_count also queries StashDB live");
     });
 
     it(`${label}: StashDB-ignored filter refuses and points to StashDB's Performers on The whole of StashDB`, async () => {
@@ -277,7 +278,7 @@ describe("non-whole StashDB Scopes stop hiding Performers with no held Scene", (
       const res = await answer(host, {
         operationName: "FindPerformers",
         variables: { filter: { q: "alpha", page: 1, per_page: 25 }, performer_filter: { hair_color: { value: "Blonde", modifier: "EQUALS" } } },
-      }, db) as { errors?: { message: string }[] };
+      }, { stashdb: db, names: async () => [] }) as { errors?: { message: string }[] };
       assert.match(res.errors?.[0]?.message ?? "", /StashDB's Performers on The whole of StashDB/);
     });
 
@@ -427,8 +428,8 @@ describe("Performer search with both StashDB and ThePornDB keys saved", () => {
     const refused = (await answer(host, {
       operationName: "FindPerformers",
       variables: { filter: { q: "zara", page: 1, per_page: 25 }, performer_filter: { hair_color: { value: "Blonde", modifier: "EQUALS" } } },
-    }, db)) as { errors?: { message: string }[] };
-    assert.match(refused.errors?.[0]?.message ?? "", /UNSUPPORTED|StashDB's Performers on The whole of StashDB/);
+    }, { stashdb: db, names: async () => [] })) as { errors?: { message: string }[] };
+    assert.match(refused.errors?.[0]?.message ?? "", /StashDB's Performers on The whole of StashDB/);
     await find(host, db, { filter: { q: "zara", page: 1, per_page: 25 }, performer_filter: { country: { value: "US", modifier: "EQUALS" } } });
     assert.equal(tpdb.received.length, 0);
 
