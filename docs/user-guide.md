@@ -301,7 +301,7 @@ you choose:
   Scene is there at once, even while StashDB is down, nothing is looked up and nothing is removed.
 - **From a year on**: every Scene from **Released from (year)** on; older ones are looked up.
   Smaller and quicker to build, by how recent the year is.
-- **Last N days (set below)**: the Scenes StashDB dates within **Days to import** (30 unless you
+- **Last N days (set below)**: the Scenes StashDB dates within **StashDB's days to import** (30 unless you
   change it, a few thousand Scenes), built in minutes, the newest first; each hourly sync adds the
   new days' Scenes. The smallest: everything older is looked up, a few seconds the first time a
   search or page reaches it, and leaves again with the Rolling window once nobody touches it.
@@ -369,7 +369,7 @@ On the whole of StashDB with no ThePornDB Scenes nothing is removed, and the tas
 install that built from a year before StashDB's Scope existed removes nothing it held.
 
 **A smaller Scope** (the whole to From a year on or Last N days, a later year, Last N days
-from a year, fewer Days to import) walks StashDB nothing again. After you save it, the
+from a year, fewer StashDB's days to import) walks StashDB nothing again. After you save it, the
 task runs on Background work's next schedule (within minutes) rather than waiting for the next day,
 and lists the Scenes the new Scope leaves out; the next day's run removes those nobody touched (by
 the rules above; one opened within the Rolling window stays too, the whole of StashDB included).
@@ -501,14 +501,14 @@ synced, and has a switch: turned off, the Catalogue stops syncing (the Status pa
 so) and keeps what it holds; Play and your own files still look names up on
 StashDB. Turn it on again to sync. Delete on the card removes the key and turns it off.
 
-**StashDB** is how much of StashDB is imported ahead. With a StashDB API key, choose its Scope first.
+**StashDB** is how much of StashDB is imported ahead. Only with a StashDB API key: choose its Scope first.
 
 - **StashDB's Scope**: the whole of StashDB, from a year on, or Last N days (set below) (see
   [Choose what to import](#2-choose-what-to-import-optional)). No default.
 - **Released from (year)**: with From a year on, StashDB Scenes before that year are left out of
   the build and looked up instead (2010 leaves out about 12%). Shown on From a year on, and while no
   Scope is chosen; hidden on the whole of StashDB and on Last N days.
-- **Days to import** (30, up to 365): on Last N days, StashDB imports the Scenes from that many
+- **StashDB's days to import** (30, up to 365): StashDB imports the Scenes from that many
   recent days, then each new day. Shown only on Last N days. 0: none.
 
 **ThePornDB** holds ThePornDB's Recent days and the Scenes only ThePornDB lists. They do nothing

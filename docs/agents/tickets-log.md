@@ -1139,3 +1139,16 @@ Performer, Studio or Tag take StashDB ids only. No kind item field or manifest p
   `src/status/setup.ts` (`NEW_SCENES`, ThePornDB-only step 2, `nothingYet`). Updated `README.md`,
   `docs/user-guide.md`, `docs/stashdb-scopes/spec.md`, and `CHANGELOG.md`.
 - **Decisions:** no setting key, default, kind item field, or manifest permission changed.
+
+## #102 Scopes 19: Align StashDB and ThePornDB settings wording (2026-12-21, spec docs/stashdb-scopes)
+
+- **Built:** updated `settings.schema.json` to align the `stashdb` and `theporndb` tab descriptions
+  (`"Which <source> Scenes are imported ahead..."` / `"Only with a <source> API key/token..."`),
+  relabelled `recentDays` to `"StashDB's days to import"`, and removed redundant `"On Last N days: "`
+  and `"With From a year on: "` prefixes from `recentDays` and `importFromYear`. Kept `"On:"` on
+  off-by-default bool switches (`jav`, `movies`), and kept every key, kind, default, min/max, option
+  value, and `visibleWhen` unchanged.
+- **Docs and tests:** updated `src/catalogue/scope.ts`, `CONTEXT.md`, `docs/user-guide.md`,
+  `docs/stashdb-scopes/spec.md`, `CHANGELOG.md`, `test/settings-schema.test.ts`, and
+  `test/settings-visible.test.ts`.
+- **Decisions:** no setting key, default, kind item field, or manifest permission changed.
