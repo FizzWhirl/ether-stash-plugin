@@ -101,6 +101,7 @@ export function localSceneItem(file: LocalFileRecord, details: LocalSceneDetails
     etag: new Date(file.seenAt).toISOString(),
   };
   if (details.details?.trim()) item.summary = fitSummary(details.details.trim());
+  if (duration > 0) item.index = duration;
   const released = releasedAt(details.date ?? null);
   if (released !== undefined) {
     item.released = released;

@@ -499,7 +499,7 @@ async function answerData(host: Host, request: GraphQLRequest, options: GraphQLO
         // app pages on before they are all kept.
         const count = asked.total !== null ? Math.max(found.count, asked.total) : found.count;
         const states = state ? await state.scenes(items.map((i) => i.id)) : new Map();
-        const scenes = await filledIn(host, options.stashdb, items.map((i) => toStashScene(i, states.get(i.id))));
+        const scenes = await filledIn(host, options.stashdb, items.map((i) => toStashScene(i, states.get(i.id), undefined, options.kodi)));
         return { data: { findScenes: { __typename: "FindScenesResultType", count, scenes } } };
       }
       case "FindScene": {
@@ -522,7 +522,7 @@ async function answerData(host: Host, request: GraphQLRequest, options: GraphQLO
         // A Local file plays first, unless the Viewer chose a Release: then its probed details show.
         const localFirst = chosen && !isLocalSourceId(chosen) ? undefined : (local.find((l) => l.id === chosen) ?? local[0]);
         const first = options.kodi || localFirst ? null : await defaultRelease(host, item.id, options.away === true);
-        const shown = toStashScene(item, states.get(item.id), ticket);
+        const shown = toStashScene(item, states.get(item.id), ticket, options.kodi);
         const scene = (await filledIn(host, options.stashdb, [localFirst ? withLocalFileDetails(shown, localFirst) : withReleaseFile(shown, first)]))[0]!;
         // Birth dates, so StashFlow shows each Performer's age on the Scene's date (`births.ts`).
         const db = await stashdbOf(host, options.stashdb).catch(() => null);
@@ -556,7 +556,7 @@ async function answerData(host: Host, request: GraphQLRequest, options: GraphQLO
       case "FindStudios": {
         if (await alone()) return { data: { findStudios: await thePornDBStudios(host, (vars.filter ?? {}) as FindFilter, (vars.studio_filter ?? {}) as Record<string, unknown>, mine.studio.starred, options.answerBy) } };
         const db = await stashdbOf(host, options.stashdb);
-        return { data: { findStudios: await findStudios(host, db, (vars.filter ?? {}) as FindFilter, (vars.studio_filter ?? {}) as Record<string, unknown>, mine.studio) } };
+        return { data: { findStudios: await findStudios(host, db, (vars.filter ?? {}) as FindFilter, (vars.studio_filter ?? {}) as Record<string, unknown>, mine.studio, options.kodi) } };
       }
       case "FindStudio":
         if (sourceOfId(String(vars.id ?? "")) === "theporndb") return { data: { findStudio: await thePornDBStudio(host, String(vars.id), mine.studio.starred, options.answerBy) } };
@@ -565,7 +565,7 @@ async function answerData(host: Host, request: GraphQLRequest, options: GraphQLO
       case "FindTags":
       case "FindMarkerPrimaryTag":
         if (await alone()) return { data: { findTags: await thePornDBTags(host, (vars.filter ?? {}) as FindFilter, (vars.tag_filter ?? {}) as Record<string, unknown>, mine.tag.starred, options.answerBy) } };
-        return { data: { findTags: await findTags(host, await stashdbOf(host, options.stashdb), (vars.filter ?? {}) as FindFilter, (vars.tag_filter ?? {}) as Record<string, unknown>, mine.tag) } };
+        return { data: { findTags: await findTags(host, await stashdbOf(host, options.stashdb), (vars.filter ?? {}) as FindFilter, (vars.tag_filter ?? {}) as Record<string, unknown>, mine.tag, options.kodi) } };
       case "FindTag":
         if (sourceOfId(String(vars.id ?? "")) === "theporndb" && (await alone())) return { data: { findTag: await thePornDBTag(host, String(vars.id), mine.tag.starred, options.answerBy) } };
         return { data: { findTag: await findTag(host, await stashdbOf(host, options.stashdb), String(vars.id ?? ""), mine.tag) } };
@@ -605,7 +605,7 @@ const filledIn = async (host: Host, db: StashDB | undefined, scenes: ReturnType<
 
 /** Scenes with their Studio's logo (`studioLogos`); unchanged when StashDB cannot be asked. */
 async function withStudioLogos<T extends { studio: { id: string; image_path: string | null } | null }>(host: Host, given: StashDB | undefined, scenes: T[]): Promise<T[]> {
-  const ids = scenes.flatMap((s) => (s.studio ? [s.studio.id] : []));
+  const ids = scenes.flatMap((s) => (s.studio && sourceOfId(s.studio.id) === "stashdb" ? [s.studio.id] : []));
   if (ids.length === 0) return scenes;
   const logos = await stashdbOf(host, given)
     .then((db) => studioLogos(host, db, ids))

@@ -15,6 +15,7 @@ import { instanceMemory } from "../instance-memory.ts";
 import { hidingStamp } from "../local/hidden.ts";
 import { queueItemsForPrewarm } from "../playback/prewarm-queue.ts";
 import { performerTwins } from "../theporndb/performer-pair-store.ts";
+import { readThePornDBKey } from "../theporndb/key.ts";
 import { studioTwins } from "../theporndb/stashdb-lists.ts";
 import { agesCounted } from "./age-query.ts";
 import { queryMatches } from "./browse-match.ts";
@@ -166,7 +167,13 @@ const idsKnown = instanceMemory(() => ({ at: 0, yes: false }));
 async function catalogueHasPerformerIds(host: Host): Promise<boolean> {
   const held = idsKnown(host);
   if (held.at && Date.now() - held.at < 60_000) return held.yes;
-  held.yes = await readState(host).then((s) => (s.itemShape ?? 1) >= PERFORMER_IDS_SHAPE).catch(() => false);
+  held.yes = await readState(host)
+    .then(async (s) =>
+      s.itemShape === undefined && s.scenesSince === null && s.lastFinished === null && s.run === null
+        ? (await readThePornDBKey(host)) !== null
+        : (s.itemShape ?? 1) >= PERFORMER_IDS_SHAPE,
+    )
+    .catch(() => false);
   held.at = Date.now();
   return held.yes;
 }
