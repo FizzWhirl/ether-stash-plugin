@@ -20770,6 +20770,10 @@ Answer with the JSON object only.` }
     const lastProgressAt = current2.lastProgressAt ?? startedAt;
     run.hashing = bytes > lastBytes ? { id: job.id, startedAt, lastBytes: bytes, lastProgressAt: now } : { id: job.id, startedAt, lastBytes, lastProgressAt };
   }
+  function clearHashState(run) {
+    delete run.hashing;
+    delete run.hashSlotWaitAt;
+  }
   function hashTimedOut(kind, hashing, now) {
     const startedAt = hashing.startedAt ?? now;
     if (kind === "phash") return now - startedAt >= PHASH_TIMEOUT_MS;
@@ -20779,10 +20783,14 @@ Answer with the JSON object only.` }
   async function hashJob(host, run, kind, now, start) {
     const folders = foldersOf(host);
     const startedNow = !run.hashing;
+    let activeId = run.hashing?.id;
     let job;
     try {
       job = run.hashing ? await folders.hashPoll(run.hashing.id) : await start();
-      if (startedNow) delete run.hashSlotWaitAt;
+      if (startedNow) {
+        activeId = job.id;
+        delete run.hashSlotWaitAt;
+      }
       if (job.state === "running") {
         trackHashProgress(run, job, now);
         if (startedNow) {
@@ -20799,21 +20807,29 @@ Answer with the JSON object only.` }
         }
         return "wait";
       }
-      delete run.hashing;
-      delete run.hashSlotWaitAt;
+      if (activeId) {
+        try {
+          await folders.hashCancel(activeId);
+        } catch {
+        }
+      }
+      clearHashState(run);
       return null;
     }
     if (job.state === "running") {
       if (hashTimedOut(kind, run.hashing, now)) {
-        await Promise.resolve().then(() => folders.hashCancel?.(job.id)).catch(() => void 0);
-        delete run.hashing;
-        delete run.hashSlotWaitAt;
-        return null;
+        let cancelled;
+        try {
+          cancelled = await folders.hashCancel(job.id);
+        } catch {
+          cancelled = void 0;
+        }
+        clearHashState(run);
+        return cancelled?.state === "done" ? cancelled : null;
       }
       return "wait";
     }
-    delete run.hashing;
-    delete run.hashSlotWaitAt;
+    clearHashState(run);
     return job;
   }
   async function md5Of(host, run, file, now) {
@@ -24392,8 +24408,9 @@ ${phrase}`);
   async function workStep(host, body, clock = Date.now, tasks = TASKS) {
     const now = clock();
     const carried = carriedOf(body);
-    const run = carried ?? { tallies: {}, startedAt: now };
-    run.startedAt ??= now;
+    const startedAt = carried?.startedAt ?? now;
+    const run = carried ?? { tallies: {}, startedAt };
+    run.startedAt = startedAt;
     const [s, rn] = await Promise.all([readWorkState(host), readRunNowState(host)]);
     const absorbed = absorbRunNow(s, rn);
     for (const id of absorbed) delete run.tallies[id];
@@ -24411,7 +24428,7 @@ ${phrase}`);
     if ("step" in choice && choice.yielded) s.tasks[choice.yielded].wantedSince = now;
     if (!("step" in choice)) {
       await writeWorkState(host, s);
-      if (now - (run.startedAt ?? now) >= WORK_MAX_RUN_MS) {
+      if (!("end" in choice) && now - startedAt >= WORK_MAX_RUN_MS) {
         return { done: true, progress: run.last ?? "Paused to start a fresh run." };
       }
       return answer2(choice, run, () => {
@@ -24424,6 +24441,9 @@ ${phrase}`);
     if (claimedBy(await readRunNowState(host), now).has(task.id)) {
       await clearStepping(host);
       await writeWorkState(host, s);
+      if (now - startedAt >= WORK_MAX_RUN_MS) {
+        return { done: true, progress: progressLine(task.name, "taken by Run now") };
+      }
       return answer2({ waitMs: 0 }, run, () => progressLine(task.name, "taken by Run now"));
     }
     if (s.inHand?.task !== task.id) s.inHand = { task: task.id, since: now };
@@ -24451,7 +24471,7 @@ ${phrase}`);
     endOwnersSlice(s, later);
     const after2 = chooseNext(views(), s.inHand, later);
     await writeWorkState(host, s);
-    if (!("end" in after2) && later - (run.startedAt ?? later) >= WORK_MAX_RUN_MS) {
+    if (!("end" in after2) && later - startedAt >= WORK_MAX_RUN_MS) {
       return { done: true, progress: progressLine(task.name, step.progress) };
     }
     const next = nextAfter(task.id, later);

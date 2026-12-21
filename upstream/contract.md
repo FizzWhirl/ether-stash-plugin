@@ -97,7 +97,7 @@ that moved, keeping what the oldest supported Ether needs.
 | `ai.complete` | The Owner's language model (`permissions.ai`), 20 a minute per plugin, 30 s; on adapter search paths see above | `plugins/host_ai.go` (`DefaultAICompletePerMin`, `DefaultAITimeout`) | `src/matching/tiebreak.ts`, `src/playback/pack-ai.ts`, `src/words/model.ts`, `src/model-ledger.ts` |
 | `folders.roots()` and the `plugin.folders.changed` event | The folders the Owner picked for the add-on (#883) | `FoldersRoots`, `plugins/folder_list.go`; `EventPluginFoldersChanged`, `plugins/contract.go` | `src/local/roots.ts` |
 | `folders.list`, `folders.stat` | Name-sorted pages `{entries, nextCursor, truncated}`; one entry's size and time | `FoldersList`, `plugins/folder_list.go`; `FoldersStat`, `plugins/host.go` | `src/local/scan.ts`, `src/local/claim.ts` |
-| `folders.hashStart`, `folders.hashPoll` | A file's `md5` or Stash-compatible `phash` as a job polled across calls | `FoldersHashStart`, `FoldersHashPoll`, `plugins/hash_jobs.go` | `src/local/claim.ts` |
+| `folders.hashStart`, `folders.hashPoll`, `folders.hashCancel` | A file's `md5` or Stash-compatible `phash` as a job polled across calls and cancelled on timeout | `FoldersHashStart`, `FoldersHashPoll`, `FoldersHashCancel`, `plugins/hash_jobs.go` | `src/local/claim.ts` |
 | `folders.frame` | A frame of a Local file as a PNG blob ref | `FoldersFrame`, `plugins/folder_video.go` | `src/local/frames.ts` |
 
 ## Open upstream requests that change this contract
