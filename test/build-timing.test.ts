@@ -92,7 +92,7 @@ describe("the Catalogue's last full build", () => {
 
 describe("the last Performers import", () => {
   it("is kept once the walk by name after the import ends, and shows on Diagnostics", async () => {
-    const host = hostWith({ listGenders: ["FEMALE"] });
+    const host = hostWith({ listGenders: ["FEMALE"], importPerformers: true });
     const all = Array.from({ length: PAGE + 5 }, (_, i) => ({ id: `p${i}`, name: `Performer ${i}`, gender: "FEMALE", aliases: [], urls: [], images: [], scene_count: 1, created: new Date(T0 + i).toISOString(), updated: new Date(T0 + i).toISOString() }) as unknown as StashPerformer);
     const db = {
       performers: async (q: { page: number; per_page: number }) => ({ count: all.length, performers: all.slice((q.page - 1) * q.per_page, q.page * q.per_page) }),

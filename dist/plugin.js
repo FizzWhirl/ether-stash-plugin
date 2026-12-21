@@ -11918,6 +11918,7 @@ Answer with the JSON object only.` }
     }
   }
   async function performersReady(host) {
+    if (!await readImportPerformers(host)) return false;
     const s = await readPerformersState(host);
     if (!s?.importedAt) return false;
     const f = await readFilters(host).catch(() => null);
@@ -12038,6 +12039,7 @@ Answer with the JSON object only.` }
     }
   }
   async function performersPage(host, now, stashdb, gapMs) {
+    if (!await readImportPerformers(host)) return { done: true, progress: "Importing StashDB's Performers is off in the StashDB tab." };
     const key = stashdb ? null : await readApiKey(host);
     const db = stashdb ?? (key ? stashdbFor(host, key) : null);
     if (!db) return { done: true, progress: `Importing Performers needs the StashDB key on ${KEY_PLACE}.` };
@@ -12131,7 +12133,7 @@ Answer with the JSON object only.` }
     await save();
     return end(countsSentence([[written, `${plural(written, "Performer", "Performers")} updated from StashDB`]]), `Performers up to date: ${written} changed on StashDB since the last run.`);
   }
-  var PERFORMER_KIND, PERFORMERS_STATE_KEY, PAGE, SYNC_EVERY_MS, listKeyOf, fresh3, isoMs2, words4, imported, importable, WRITE_CHUNK, STUCK_TRIES, STUCK_WAIT_MS;
+  var PERFORMER_KIND, PERFORMERS_STATE_KEY, IMPORT_PERFORMERS_SETTING, importPerformersIn, readImportPerformers, PAGE, SYNC_EVERY_MS, listKeyOf, fresh3, isoMs2, words4, imported, importable, WRITE_CHUNK, STUCK_TRIES, STUCK_WAIT_MS;
   var init_performers = __esm({
     "src/catalogue/performers.ts"() {
       "use strict";
@@ -12149,6 +12151,9 @@ Answer with the JSON object only.` }
       init_build_timing();
       PERFORMER_KIND = "performer";
       PERFORMERS_STATE_KEY = "performers/state";
+      IMPORT_PERFORMERS_SETTING = "importPerformers";
+      importPerformersIn = (settings) => settings?.[IMPORT_PERFORMERS_SETTING] === true;
+      readImportPerformers = async (host) => importPerformersIn(await readSettings(host));
       PAGE = 100;
       SYNC_EVERY_MS = 50 * 6e4;
       listKeyOf = (f) => [...f.list].sort().join(",");
@@ -12156,7 +12161,7 @@ Answer with the JSON object only.` }
       isoMs2 = (v) => v ? Date.parse(v) || 0 : 0;
       words4 = (list) => [...new Set((list ?? []).map((m) => m.location.trim().toLowerCase()).filter(Boolean))];
       imported = (f) => (p) => f.list.length === 0 || !!p.gender && f.list.includes(p.gender);
-      importable = async (host) => !!host.kinds && await readApiKey(host) !== null;
+      importable = async (host) => !!host.kinds && await readApiKey(host) !== null && await readImportPerformers(host);
       WRITE_CHUNK = 10;
       STUCK_TRIES = 5;
       STUCK_WAIT_MS = 3e4;
@@ -16545,7 +16550,7 @@ Answer with the JSON object only.` }
     if (!own && kind === "performer") {
       const asked2 = directoryCriteria(kind, criteria);
       for (const [k, what] of IGNORED_BY_STASHDB) {
-        if (k in asked2) throw new UnsupportedFilter(`${what} (StashDB does not filter its Performers by it; your favourites can be)`);
+        if (k in asked2) throw new UnsupportedFilter(`${what} (StashDB does not filter its Performers by it; turn on StashDB's Performers in settings, or filter your favourites)`);
       }
     }
     page = notAValue(page);
@@ -16780,7 +16785,7 @@ Answer with the JSON object only.` }
     }
     const { count: count3, list } = result;
     for (const p of list) remember(host, "performer", p.id, p.name);
-    const hidden = usedCatalogue || own || !allKept ? null : await readHidden(host).catch(() => null);
+    const hidden = usedCatalogue || own || !allKept || !await readImportPerformers(host) ? null : await readHidden(host).catch(() => null);
     const shownList = hidden ? list.filter((p) => !hidden.has(p.id)) : !usedCatalogue && !own && !allKept && !isSet(criteria.scene_count) ? list.filter((p) => p.scene_count > 0) : list;
     const page = await counted(host, "performer", shownList, usedCatalogue ? () => true : tests.keep);
     const performers = page.map(([p, n2]) => toStashPerformer(p, n2, mine.starred.includes(p.id), mine.ratings?.[p.id] ?? null));

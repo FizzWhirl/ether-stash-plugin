@@ -37,7 +37,7 @@ async function world(options: { built?: number; scenes?: number; extra?: Record<
   for (let i = 0; i < (options.scenes ?? 3); i++) db.scenes.push(FakeStashDB.scene(i + 1, T0 - 10 * HOUR + i * MIN));
   const h = new MemoryHost();
   h.secrets.set(API_KEY_SECRET, "key");
-  (h as unknown as { settings: unknown }).settings = { get: () => ({ stashdbScope: "whole" }) };
+  (h as unknown as { settings: unknown }).settings = { get: () => ({ stashdbScope: "whole", importPerformers: true }) };
   const stashdb = stashdbFetch(db);
   (h as unknown as { http: unknown }).http = httpOf(stashdb);
   // Today's trending list already fetched: a sync's calls import (`trending.ts` spends one a day).

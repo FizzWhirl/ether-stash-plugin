@@ -1152,3 +1152,21 @@ Performer, Studio or Tag take StashDB ids only. No kind item field or manifest p
   `docs/stashdb-scopes/spec.md`, `CHANGELOG.md`, `test/settings-schema.test.ts`, and
   `test/settings-visible.test.ts`.
 - **Decisions:** no setting key, default, kind item field, or manifest permission changed.
+
+## #104 Scopes 20: Make StashDB's Performers database opt-in (off by default) (2026-12-21, spec docs/stashdb-scopes)
+
+- **Built:** added `importPerformers` (`"StashDB's Performers"`, bool, default `false`) to the
+  `stashdb` group in `settings.schema.json` and set-up step 2 `fields` in `manifest.json`. Exported
+  `IMPORT_PERFORMERS_SETTING`, `importPerformersIn`, and `readImportPerformers` in
+  `src/catalogue/performers.ts`; gated `importable`, `performersReady`, and `performersPage` on
+  it. In `src/stash/directory.ts`, gated `readHidden` on `readImportPerformers` so stale
+  `performers/hidden` does not hide live results when toggled off, and updated the
+  `IGNORED_BY_STASHDB` error message to mention turning on **StashDB's Performers** in settings.
+  Kept existing `performer` items and `performers/state` intact on toggle-off.
+- **Tests and docs:** added opt-in tests in `test/performers.test.ts`; updated
+  `test/settings-schema.test.ts`, `test/settings-visible.test.ts`, `test/build-timing.test.ts`,
+  `test/performer-search-sources.test.ts`, `test/background-work.test.ts`,
+  `test/background-work-upkeep.test.ts`, `test/background-work-catalogue.test.ts`,
+  `docs/user-guide.md`, `docs/stashdb-scopes/spec.md`, and `CHANGELOG.md`.
+- **Decisions:** one setting key added (`importPerformers`, default `false`); no kind item field or
+  manifest permission added.
