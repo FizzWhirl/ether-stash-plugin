@@ -872,7 +872,7 @@
           {
             "key": "stashflow",
             "title": "Connect an app",
-            "body": "Turn Stash on in Apps, create a sign-in, and add it as a server in StashFlow: Server address, Bearer Token, Access token. Kodi: [Connecting Kodi](https://github.com/FizzWhirl/ether-stash-plugin/blob/main/docs/user-guide.md#connecting-kodi).",
+            "body": "[Turn Stash on in Apps](/ether/apps/plugin:community.fizzwhirl.stash-apps:stash), create a sign-in, and add it as a server in StashFlow: Server address, Bearer Token, Access token. Kodi: [Connecting Kodi](https://github.com/FizzWhirl/ether-stash-plugin/blob/main/docs/user-guide.md#connecting-kodi).",
             "link": "/apps/plugin:community.fizzwhirl.stash-apps:stash",
             "linkLabel": "Turn on Stash in Apps",
             "appToken": "stash",
