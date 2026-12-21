@@ -10,7 +10,7 @@ Ether it needs when that changes.
 - **Aligned StashDB and ThePornDB settings wording:** **Days to import** is now **StashDB's days to
   import** to match **ThePornDB's days to import**, both tab descriptions share the same structure,
   and redundant leading **On Last N days:** / **With From a year on:** prefixes are removed from
-  always-active fields when shown. No setting key or default changes.
+  those fields. No setting key or default changes.
 
 - **ThePornDB before What to import, and clearer days wording:** in settings and set-up step 2,
   **ThePornDB** now sits right after **StashDB** and before **What to import**. StashDB's Scope
