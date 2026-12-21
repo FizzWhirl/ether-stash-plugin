@@ -34,7 +34,7 @@ export async function scopeRows(host: Host, settings: Record<string, unknown> | 
     if (opts.unchosen || scope === null) out.scope.push(row("scope", "StashDB's Scope", "Not chosen: nothing is built until it is", "warning"));
     else {
       // The Scenes in it, as the last pass counted them, while the Scope is still the one it walked.
-      const counted = scope.kind !== "whole" && last?.inScope !== undefined && sameScope(state?.applied, scope) ? `: ${scenes(last.inScope)}` : "";
+      const counted = (scope.kind === "fromYear" || (scope.kind === "recent" && scope.days > 0)) && last?.inScope !== undefined && sameScope(state?.applied, scope) ? `: ${scenes(last.inScope)}` : "";
       out.scope.push(row("scope", "StashDB's Scope", scopeName(scope) + counted));
     }
   }

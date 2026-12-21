@@ -2,7 +2,7 @@
 // "Upgrade from v1").
 //
 // - **The Scope** (`stashdbScope`, the StashDB tab, first): the whole of StashDB, from a year on
-//   (`importFromYear`), or Recent days only. **No default**: Ether stores a declared default with
+//   (`importFromYear`), or Last N days. **No default**: Ether stores a declared default with
 //   the settings (`NonSecretSettings`, `internal/plugins/settings_public.go`, v0.4.1), which would
 //   hide an unanswered choice. The schema declares `null` (#90): Ether then serves an unset Scope as
 //   null, which Released from (year)'s `visibleWhen` can name (an absent field hides it), and
@@ -17,7 +17,7 @@
 //   nothing is walked again. Only a fresh install, or one that never built, is asked.
 // - **The Recent days** (`recentDays` for StashDB, `theporndbRecentDays` for ThePornDB): 0 to 365,
 //   30 as installed (the schema's default, since Ether's drawer cannot leave a number empty, and
-//   unset reads the same). StashDB on Recent days only builds the Scenes dated within `recentDays`
+//   unset reads the same). StashDB on Last N days builds the Scenes dated within `recentDays`
 //   (the Scope's date, `recentFrom`, rolling forward a day each day); ThePornDB walks
 //   `theporndbRecentDays` always (`theporndb/widening.ts`). Until the Owner saves settings after the
 //   split (`RECENT_SPLIT_KEY`), ThePornDB falls back to `recentDays` when its key is unset or at
@@ -31,9 +31,9 @@ import { readSetup } from "../status/setup.ts";
 export const SCOPE_SETTING = "stashdbScope";
 /** The setting's values. */
 export const SCOPE_KINDS = { whole: "whole", fromYear: "fromYear", recent: "recent" } as const;
-/** "Days of recent Scenes", for StashDB (and fallback for ThePornDB before settings are saved after splitting). */
+/** "Days to import", for StashDB (and fallback for ThePornDB before settings are saved after splitting). */
 export const RECENT_DAYS_SETTING = "recentDays";
-/** "ThePornDB's days of recent Scenes", for ThePornDB. */
+/** "ThePornDB's days to import", for ThePornDB. */
 export const THEPORNDB_RECENT_DAYS_SETTING = "theporndbRecentDays";
 /** Marks that settings have been saved since `recentDays` was split into two settings. */
 export const RECENT_SPLIT_KEY = "scope/recent-split";
@@ -127,7 +127,7 @@ export const stashDbAllKept = (settings: Record<string, unknown>): boolean => sc
 /**
  * Whether a StashDB Scene dated on UTC day `dated` (null: undated) is in the Scope by its date on
  * UTC day `today`, as the build reads the Scope's date (`recentFrom`, `catalogue/job.ts`): from a
- * year on, dated from its first day; Recent days only, dated after `recentFrom` (none on 0 days).
+ * year on, dated from its first day; Last N days, dated after `recentFrom` (none on 0 days).
  * A Scope that holds every Scene holds it whatever its date.
  */
 export function inScopeByDate(scope: StashDbScope | null, dated: number | null, today: number): boolean {
@@ -194,7 +194,7 @@ export function rollingWindowIn(settings: Record<string, unknown>): number {
   return Number.isFinite(days) && days >= 1 ? Math.min(Math.floor(days), MOST_KEEP_DAYS) : DEFAULT_KEEP_DAYS;
 }
 
-/** How many days old an untouched StashDB Scene's date may be: the Rolling window, or StashDB's Recent days on Recent days only. */
+/** How many days old an untouched StashDB Scene's date may be: the Rolling window, or StashDB's Recent days on Last N days. */
 export const stashDbKeptByDateDays = (settings: Record<string, unknown>): number => {
   const scope = scopeIn(settings);
   return Math.max(rollingWindowIn(settings), scope?.kind === "recent" ? scope.days : 0);
@@ -210,5 +210,5 @@ export async function readThePornDBKeptByDateDays(host: Host): Promise<number> {
   return thePornDBKeptByDateDays(settings, await readRecentSplitSaved(host.kv));
 }
 
-/** The Scope's date on Recent days only: Scenes dated after it are within the days (`SceneScope.from`). */
+/** The Scope's date on Last N days: Scenes dated after it are within the days (`SceneScope.from`). */
 export const recentFrom = (days: number, nowMs: number): string => new Date(nowMs - days * 86_400_000).toISOString().slice(0, 10);

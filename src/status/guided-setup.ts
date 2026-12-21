@@ -8,7 +8,7 @@
 // | Step | The wizard does | Passes when |
 // |---|---|---|
 // | stashdb | Connect a Catalogue source: StashDB's key and ThePornDB's token, then **Check the keys** (`SETUP_SOURCE_TEST`) | a key is saved and each saved one is accepted |
-// | import | the Catalogue, What to import and ThePornDB tabs' fields; optional | the Owner continues |
+// | import | the StashDB, ThePornDB and What to import tabs' fields; optional | the Owner continues |
 // | build | **Build the Catalogue** (`SETUP_BUILD_ACTION`), then checks every 4 s | the first build is running; ThePornDB alone: Build was pressed, or a new Scene kept |
 // | sources | a link to Ether's Sources, then checks every 4 s | Ether lists an enabled indexer |
 // | folders | Ether's folder picker; optional | the Owner continues |
