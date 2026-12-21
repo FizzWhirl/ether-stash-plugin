@@ -70,7 +70,7 @@ const KEYS: [string, string[]][] = [
 describe("settings shown only when they apply", () => {
   for (const surface of SURFACES)
     for (const [what, secrets] of KEYS) {
-      it(`${surface}, ${what}: Released from (year) only on From a year on, and StashDB's Days to import only on Last N days`, () => {
+      it(`${surface}, ${what}: Released from (year) only on From a year on, and StashDB's days to import only on Last N days`, () => {
         assert.deepEqual(hidden(surface, { stashdbScope: "whole" }, secrets), ["importFromYear", "recentDays", ...OFF_AS_INSTALLED]);
         assert.deepEqual(hidden(surface, { stashdbScope: "fromYear", importFromYear: 2020 }, secrets), ["recentDays", ...OFF_AS_INSTALLED]);
         assert.deepEqual(hidden(surface, { stashdbScope: "recent" }, secrets), ["importFromYear", ...OFF_AS_INSTALLED]);

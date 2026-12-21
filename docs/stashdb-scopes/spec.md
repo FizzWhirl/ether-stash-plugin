@@ -862,6 +862,12 @@ follow the same order. `stashdbScope`'s `"recent"` option reads `"Last N days (s
 and the Status page shows `"Last 30 days: 3 Scenes"` (or `"Last 0 days (none)"`) for StashDB's
 Scope and `"ThePornDB's days to import"` for ThePornDB's row.
 
+**As built (aligned StashDB and ThePornDB wording, 2026-12-21):** `recentDays` reads
+`"StashDB's days to import"` to match `"ThePornDB's days to import"`, both tab descriptions follow
+`"Which <source> Scenes are imported ahead..."` ending in `"Only with a <source> API key/token..."`,
+and redundant conditional prefixes (`"On Last N days: "`, `"With From a year on: "`) are dropped
+from `recentDays` and `importFromYear`.
+
 ## Testing Decisions
 
 - External behaviour at the `handle` seam with `MemoryHost`, the StashDB fake and the ThePornDB

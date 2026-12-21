@@ -3,7 +3,7 @@
     {
       "id": "stashdb",
       "title": "StashDB",
-      "description": "Which StashDB Scenes are imported ahead. With a StashDB API key, choose its Scope first: nothing is built until you do.",
+      "description": "Which StashDB Scenes are imported ahead. Only with a StashDB API key: choose its Scope first; nothing is built until you do.",
       "fields": [
         {
           "key": "stashdbScope",
@@ -30,7 +30,7 @@
           "key": "importFromYear",
           "kind": "number",
           "label": "Released from (year)",
-          "description": "With From a year on: StashDB Scenes released before this year are only looked up, not built.",
+          "description": "StashDB Scenes released before this year are only looked up, not built.",
           "default": 0,
           "visibleWhen": {
             "key": "stashdbScope",
@@ -44,10 +44,10 @@
         {
           "key": "recentDays",
           "kind": "number",
-          "label": "Days to import",
+          "label": "StashDB's days to import",
           "min": 0,
           "max": 365,
-          "description": "On Last N days: StashDB imports Scenes from that many recent days, then each new day. 0: none.",
+          "description": "StashDB imports Scenes from that many recent days, then each new day. 0: none.",
           "default": 30,
           "visibleWhen": {
             "key": "stashdbScope",
@@ -65,7 +65,7 @@
     {
       "id": "theporndb",
       "title": "ThePornDB",
-      "description": "Recent Scenes and lists only ThePornDB carries: clip creators' sites, JAV titles and movies. Only with a ThePornDB API token.",
+      "description": "Which ThePornDB Scenes are imported ahead: recent days, creator sites, JAV titles and movies. Only with a ThePornDB API token.",
       "fields": [
         {
           "key": "theporndbRecentDays",
