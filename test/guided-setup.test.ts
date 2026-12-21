@@ -199,7 +199,7 @@ describe("6. Connect an app and 7. Play a Scene", () => {
     assert.equal(connect.link, "/apps/plugin:community.fizzwhirl.stash-apps:stash");
     assert.equal(connect.linkLabel, "Turn on Stash in Apps");
     assert.equal(connect.appToken, "stash");
-    assert.match(connect.body, /^Turn Stash on in Apps/);
+    assert.match(connect.body, /^\[Turn Stash on in Apps\]\(\/ether\/apps\/plugin:community\.fizzwhirl\.stash-apps:stash\)/);
     assert.equal(steps.find((s) => s.key === "app"), undefined);
   });
 
