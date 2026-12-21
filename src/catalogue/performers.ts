@@ -16,7 +16,7 @@
 // imports again from the start.
 //
 // **The task** (Performers update, a task of Background work, `performers-task.ts`): opt-in via
-// `importPerformers` (off by default). When on, the import walks
+// `importPerformers` (off by default, available only on The whole of StashDB). When on, the import walks
 // StashDB oldest first (`CREATED_AT`, so Performers added meanwhile come at the end, not between
 // pages), `PAGE` a call, one StashDB request a second (`continueInMs`: the guest has no timers), writing each page; afterwards each run
 // walks StashDB's most recently changed first (`UPDATED_AT`) back to the last one it saw, rewriting
@@ -45,8 +45,9 @@ export const PERFORMER_KIND = "performer";
 export const PERFORMERS_STATE_KEY = "performers/state";
 /** Opt-in setting controlling whether StashDB's Performers are imported into the `performer` kind. */
 export const IMPORT_PERFORMERS_SETTING = "importPerformers";
-/** Whether `importPerformers` is enabled (off by default). */
-export const importPerformersIn = (settings: Record<string, unknown> | null): boolean => settings?.[IMPORT_PERFORMERS_SETTING] === true;
+/** Whether `importPerformers` is enabled on this Scope (off by default, whole Scope only). */
+export const importPerformersIn = (settings: Record<string, unknown> | null): boolean =>
+  settings?.[IMPORT_PERFORMERS_SETTING] === true && stashDbAllKept(settings);
 /** Whether `importPerformers` is enabled on this host. */
 export const readImportPerformers = async (host: Host): Promise<boolean> => importPerformersIn(await readSettings(host));
 /** StashDB Performers a request. */
@@ -255,7 +256,7 @@ function startTimer() {
 
 /** One call of the import or sync; a write that runs out of time is tried again later (`STUCK_TRIES`). */
 export async function performersStep(host: Host, now = Date.now(), stashdb?: StashDB, gapMs = REQUEST_GAP_MS): Promise<PerformersStep> {
-  if (!(await readImportPerformers(host))) return { done: true, progress: "Importing StashDB's Performers is off in the StashDB tab." };
+  if (!(await readImportPerformers(host))) return { done: true, progress: "Importing StashDB's Performers is off (available on The whole of StashDB)." };
   try {
     const step = await performersPage(host, now, stashdb, gapMs);
     const s = await readPerformersState(host);

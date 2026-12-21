@@ -875,6 +875,12 @@ off, `Performers update` is not wanted, due, or runnable, `performersReady` retu
 `IGNORED_BY_STASHDB` errors point to turning on **StashDB's Performers** in settings. Existing
 `performer` items and `performers/state` are kept so toggling it back on resumes incrementally.
 
+**As built (whole-Scope only for StashDB's Performers, 2026-12-21):** added
+`visibleWhen: { key: "stashdbScope", equals: "whole" }` to `importPerformers` in
+`settings.schema.json`, and gated `importPerformersIn(settings)` on `stashDbAllKept(settings)` so
+non-whole Scopes never import, sync, or read the Performer catalogue even if `importPerformers: true`
+was previously saved.
+
 ## Testing Decisions
 
 - External behaviour at the `handle` seam with `MemoryHost`, the StashDB fake and the ThePornDB

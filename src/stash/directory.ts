@@ -980,7 +980,7 @@ async function rows<T extends SortableRow>(
   if (!own && kind === "performer") {
     const asked = directoryCriteria(kind, criteria);
     for (const [k, what] of IGNORED_BY_STASHDB) {
-      if (k in asked) throw new UnsupportedFilter(`${what} (StashDB does not filter its Performers by it; turn on StashDB's Performers in settings, or filter your favourites)`);
+      if (k in asked) throw new UnsupportedFilter(`${what} (StashDB does not filter its Performers by it; available with StashDB's Performers on The whole of StashDB, or on your favourites)`);
     }
   }
   page = notAValue(page);
