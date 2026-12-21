@@ -510,10 +510,11 @@ StashDB. Turn it on again to sync. Delete on the card removes the key and turns 
   Scope is chosen; hidden on the whole of StashDB and on Last N days.
 - **StashDB's days to import** (30, up to 365): StashDB imports the Scenes from that many
   recent days, then each new day. Shown only on Last N days. 0: none.
-- **StashDB's Performers** (off): opt in to importing StashDB's Performers so StashFlow can filter
-  the Performers screen by hair, eyes, cup, height and tattoos (and sort by height). Off, the
-  Performers screen asks StashDB live and refuses filters StashDB's API ignores; turning it off keeps
-  anything already imported so turning it back on resumes incrementally.
+- **StashDB's Performers** (off; shown and active only on **The whole of StashDB**): opt in to
+  importing StashDB's Performers so StashFlow can filter the Performers screen by hair, eyes, cup,
+  height and tattoos (and sort by height). Off, the Performers screen asks StashDB live and refuses
+  filters StashDB's API ignores; turning it off (or switching to a smaller Scope) keeps anything
+  already imported so turning it back on resumes incrementally.
 
 **ThePornDB** is how much of ThePornDB is imported ahead (recent days and the Scenes only ThePornDB
 lists). Only with a ThePornDB API token.
@@ -771,8 +772,8 @@ on StashDB: it is kept as recorded and passes no range.
   you picked (its first 1,000 matches); with no sort picked, best match first. On a StashDB Scope
   that is not the whole of StashDB, every StashDB Performer with Scenes on StashDB is listed and
   searchable even when none of their Scenes is held yet; only Performers with no Scenes on StashDB
-  are hidden. Plain name searches ask StashDB live first (falling back to the imported Performer
-  list if StashDB does not answer and **StashDB's Performers** is on), Tags with no held Scenes stay listed, and opening a StashDB
+  are hidden. Plain name searches ask StashDB live (non-whole Scopes never use the imported
+  Performer catalogue), Tags with no held Scenes stay listed, and opening a StashDB
   Performer or Studio queues a StashDB lookup for their Scenes. With both keys saved, searching
   Performers by name also searches ThePornDB live within the request's time, showing StashDB's
   Performers first and ThePornDB-only ones after (skipping paired Performers, those with a StashDB

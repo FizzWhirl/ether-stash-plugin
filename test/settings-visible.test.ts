@@ -59,7 +59,7 @@ const THEPORNDB = "theporndbApiKey";
 /** Hidden as installed before #90 too: the Local editor's Viewer while its switch is off. */
 const OFF_AS_INSTALLED = ["localEditViewer"];
 /** What every install needs to read or change, whatever its keys and Scope. */
-const ALWAYS = ["stashdbScope", "importPerformers", "theporndbRecentDays", "keepUntouchedDays", "genderFemale", "showUpcoming", "excludeTags", "excludeStudios", "minMinutes", "minAge", "maxAge", "creatorSites", "jav", "movies", "hintProviders", "packFavourites"];
+const ALWAYS = ["stashdbScope", "theporndbRecentDays", "keepUntouchedDays", "genderFemale", "showUpcoming", "excludeTags", "excludeStudios", "minMinutes", "minAge", "maxAge", "creatorSites", "jav", "movies", "hintProviders", "packFavourites"];
 
 const KEYS: [string, string[]][] = [
   ["StashDB alone", [STASHDB]],
@@ -70,22 +70,22 @@ const KEYS: [string, string[]][] = [
 describe("settings shown only when they apply", () => {
   for (const surface of SURFACES)
     for (const [what, secrets] of KEYS) {
-      it(`${surface}, ${what}: Released from (year) only on From a year on, and StashDB's days to import only on Last N days`, () => {
+      it(`${surface}, ${what}: Released from (year) only on From a year on, StashDB's days to import only on Last N days, and StashDB's Performers only on The whole of StashDB`, () => {
         assert.deepEqual(hidden(surface, { stashdbScope: "whole" }, secrets), ["importFromYear", "recentDays", ...OFF_AS_INSTALLED]);
-        assert.deepEqual(hidden(surface, { stashdbScope: "fromYear", importFromYear: 2020 }, secrets), ["recentDays", ...OFF_AS_INSTALLED]);
-        assert.deepEqual(hidden(surface, { stashdbScope: "recent" }, secrets), ["importFromYear", ...OFF_AS_INSTALLED]);
+        assert.deepEqual(hidden(surface, { stashdbScope: "fromYear", importFromYear: 2020 }, secrets), ["recentDays", "importPerformers", ...OFF_AS_INSTALLED]);
+        assert.deepEqual(hidden(surface, { stashdbScope: "recent" }, secrets), ["importFromYear", "importPerformers", ...OFF_AS_INSTALLED]);
       });
     }
 
   for (const surface of SURFACES) {
     it(`${surface}: a v1 install, with no Scope stored, still sees its Released from (year), as the add-on still reads it`, () => {
-      assert.deepEqual(hidden(surface, { importFromYear: 2020 }, [STASHDB]), ["recentDays", ...OFF_AS_INSTALLED]);
+      assert.deepEqual(hidden(surface, { importFromYear: 2020 }, [STASHDB]), ["recentDays", "importPerformers", ...OFF_AS_INSTALLED]);
       // Saved once in the drawer, Ether stores the Scope's declared null: still unchosen, still shown.
-      assert.deepEqual(hidden(surface, { importFromYear: 2020, stashdbScope: null }, [STASHDB]), ["recentDays", ...OFF_AS_INSTALLED]);
+      assert.deepEqual(hidden(surface, { importFromYear: 2020, stashdbScope: null }, [STASHDB]), ["recentDays", "importPerformers", ...OFF_AS_INSTALLED]);
     });
 
-    it(`${surface}: a fresh install with no Scope chosen shows the year beside the choice and hides StashDB's days`, () => {
-      assert.deepEqual(hidden(surface, {}, []), ["recentDays", ...OFF_AS_INSTALLED]);
+    it(`${surface}: a fresh install with no Scope chosen shows the year beside the choice and hides StashDB's days and Performers`, () => {
+      assert.deepEqual(hidden(surface, {}, []), ["recentDays", "importPerformers", ...OFF_AS_INSTALLED]);
     });
 
     it(`${surface}: never hides what an install needs, for any keys and Scope`, () => {
