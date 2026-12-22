@@ -45,7 +45,6 @@ function world(favourites = 0) {
   performers.forEach((p, i) => db.scenes.push(scene(`s${i}`, "2026-11-03", p)));
   const h = new MemoryHost({ folders: { [ROOT]: { "cover.jpg": { size: 40_000, mtime: 7 } } }, sources: {} });
   h.secrets.set("stashdbApiKey", "k");
-  (h as unknown as { settings: unknown }).settings = { get: () => ({ importPerformers: true }) };
   const stashdb = stashdbFetch(db);
   (h as unknown as { http: unknown }).http = httpOf((request) => stashdb(request));
   const star = () => h.kv.put("favourites/12", JSON.stringify({ performer: performers.map((p) => `p-${p}`), studio: [], tag: [] }));
@@ -138,7 +137,7 @@ describe("the queues inside Background work", () => {
     // starts the next, as the schedules did before.
     const queuesEnd = Math.max(...[...linesOf(w, "Favourites' Packs"), ...linesOf(w, "Prepared ahead")].map((l) => l.at));
     assert.ok(queuesEnd >= T0 + 10 * MIN, `the queues kept the job going for 10 minutes and more, not ${(queuesEnd - T0) / MIN}`);
-    const upkeep = [["Recent releases", 30], ["Recheck", 15], ["Local scan", 60], ["Performers", 50]] as const;
+    const upkeep = [["Recent releases", 30], ["Recheck", 15], ["Local scan", 60]] as const;
     for (const [name, period] of upkeep) {
       const times = linesOf(w, name).map((l) => l.at);
       everyAtMost(times.filter((t) => t <= queuesEnd), T0, period * MIN + SLICE_MS, `${name}, beside the queues`);

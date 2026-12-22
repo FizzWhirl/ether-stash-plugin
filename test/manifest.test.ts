@@ -22,7 +22,6 @@ type Field = { key: string; rules?: boolean };
 // Hidden from new Rules conditions and facet pickers (Ether v0.3.28, #976): internal.
 const HIDDEN_FROM_RULES: Record<string, string[]> = {
   scene: ["duration", "stashId", "performerIds"],
-  performer: ["pStashId", "inLibrary"],
 };
 
 describe("manifest", () => {
@@ -88,8 +87,8 @@ describe("manifest", () => {
     assert.equal(adapter.key, ADAPTER_KEY);
     // ADR-0002: each person signs in with an Ether token (v0.3.15, #579).
     assert.equal(adapter.auth, "ether_token");
-    // The Performer catalogue (2026-11-25) is the adapter's too: its Performers screen browses it.
-    assert.deepEqual(adapter.libraries, [KIND_KEY, "performer"]);
+    // Only the Scene kind is the adapter's; Performers are queried live.
+    assert.deepEqual(adapter.libraries, [KIND_KEY]);
   });
 
   it("only facets on indexed or people fields, or Ether's envelope keys (validateMediaKind, v0.3.16)", () => {

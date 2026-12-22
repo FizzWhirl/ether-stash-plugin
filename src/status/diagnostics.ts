@@ -23,7 +23,6 @@ import type { Host, KvUsage } from "../host.ts";
 import { readState, type CatalogueState } from "../catalogue/job.ts";
 import { n } from "../numbers.ts";
 import { timingLine } from "../catalogue/build-timing.ts";
-import { readPerformersState, type PerformersState } from "../catalogue/performers.ts";
 import { readMeta, recountCursor, recountGaveUp, type CountsMeta } from "../stash/counts.ts";
 import { dueRetries, readPrewarmState } from "../playback/prewarm-queue.ts";
 import { ModelLedger, SEARCH_CALLER, WORDS_CALLER } from "../model-ledger.ts";
@@ -169,7 +168,7 @@ export async function countPlayback(host: Host, now = Date.now()): Promise<Playb
 // ---- Sections -----------------------------------------------------------------------------------
 
 /** The catalogue job's last error, how far it has synced, and the Scene counts (the facet numbers). */
-function catalogueRows(state: CatalogueState, meta: CountsMeta | null, performers: PerformersState | null, now: number): Row[] {
+function catalogueRows(state: CatalogueState, meta: CountsMeta | null, now: number): Row[] {
   const rows: Row[] = [];
   if (state.lastError) {
     const at = whenIso(state.lastError.at, now);
@@ -189,8 +188,6 @@ function catalogueRows(state: CatalogueState, meta: CountsMeta | null, performer
   // Where the last whole build's time went: what building it elsewhere could save (`build-timing.ts`).
   const build = state.lastBuild;
   if (build?.finishedAt) rows.push(row("build", "Last full build", `${timingLine(build, "Scenes")}; finished ${when(build.finishedAt, now)}`));
-  const imported = performers?.lastImport;
-  if (imported?.finishedAt) rows.push(row("performerImport", "Last Performers import", `${timingLine(imported, "Performers")}; finished ${when(imported.finishedAt, now)}`));
   return rows;
 }
 
@@ -326,7 +323,7 @@ function storageRows(usage: KvUsage | null, keys: string[], playback: PlaybackSu
 /** The page: about a dozen small reads, no network. */
 export async function diagnosticsPage(host: Host, now = Date.now()): Promise<DiagnosticsPage> {
   const kv = host.kv;
-  const [state, meta, prewarm, minute, tried, playback, usage, keys, feed, learned, misses, packChecks, performers] = await Promise.all([
+  const [state, meta, prewarm, minute, tried, playback, usage, keys, feed, learned, misses, packChecks] = await Promise.all([
     readState(host).catch(() => null),
     readMeta(kv).catch(() => null),
     readPrewarmState(kv),
@@ -339,10 +336,9 @@ export async function diagnosticsPage(host: Host, now = Date.now()): Promise<Dia
     readLearnedEntries(kv, now).catch(() => []),
     readMisses(kv).catch(() => null),
     packChecksOutlook(host, now),
-    readPerformersState(host),
   ]);
 
-  const catalogue = catalogueRows(state ?? { version: 1, scenesSince: null, editsSince: null, run: null, lastError: null, lastFinished: null }, meta, performers, now);
+  const catalogue = catalogueRows(state ?? { version: 1, scenesSince: null, editsSince: null, run: null, lastError: null, lastFinished: null }, meta, now);
 
   // Playback.
   const summary = playback && typeof playback.at === "number" && playback.packs && typeof playback.fromPacks === "number" ? playback : null;

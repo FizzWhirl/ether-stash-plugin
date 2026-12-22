@@ -18,7 +18,6 @@ import { keepScene, type CatalogueFilters } from "./filters.ts";
 import { sceneToItem } from "./item.ts";
 import { isItemRejection, isTimeout } from "./job.ts";
 import { KIND } from "./kind.ts";
-import { noteScenePerformers } from "./performer-presence.ts";
 import { isUpcoming, readShowUpcoming, todayOf } from "./upcoming.ts";
 
 export { withoutScopeDate } from "./filters.ts";
@@ -54,7 +53,5 @@ export async function keepStashDbScenes(host: Host, given: StashScene[], filters
       }
     }
   }
-  // Hidden Performers named by these Scenes are shown again (`performer-presence.ts`).
-  await noteScenePerformers(host, written).catch(() => undefined);
   return written.map((i) => i.id);
 }

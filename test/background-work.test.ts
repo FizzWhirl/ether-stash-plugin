@@ -7,12 +7,14 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { describe, it, mock } from "node:test";
 
+import { ITEM_SHAPE } from "../src/catalogue/item.ts";
+import { STATE_KEY } from "../src/catalogue/job.ts";
 import { handle } from "../src/plugin.ts";
 import { FakeStashDB, stashdbFetch } from "../src/testing/fake-stashdb.ts";
 import { JOB_TEXT_MAX_BYTES } from "../src/job-reply.ts";
 import { backgroundJob, httpOf, MemoryHost } from "../src/testing/memory-host.ts";
 import { workIdle } from "../src/testing/work.ts";
-import { progressLine, runTaskNow, WORK_JOB, WORK_SCHEDULE, workStep } from "../src/work/job.ts";
+import { progressLine, runTaskNow, WORK_JOB, WORK_SCHEDULE, WORK_STATE_KEY, workStep } from "../src/work/job.ts";
 import { RUN_NOW_JOB } from "../src/work/routes.ts";
 import { runNowStep } from "../src/work/run-now.ts";
 import { RUN_NOW_GRACE_MS } from "../src/work/claim.ts";
@@ -32,9 +34,8 @@ const T0 = Date.parse("2026-12-06T00:00:00Z");
 /** StashDB set up (the upkeep tasks' work), with its calls counted. */
 function world() {
   const db = new FakeStashDB();
-  const h = new MemoryHost();
+  const h = new MemoryHost({ sources: {} });
   h.secrets.set("stashdbApiKey", "k");
-  (h as unknown as { settings: unknown }).settings = { get: () => ({ importPerformers: true }) };
   const stashdb = stashdbFetch(db);
   const calls = { stashdb: 0 };
   (h as unknown as { http: unknown }).http = httpOf((request) => (calls.stashdb++, stashdb(request)));
@@ -87,7 +88,7 @@ describe("one schedule starts one job", () => {
     const w = world();
     assert.deepEqual(backgroundJob(await post(w, WORK_SCHEDULE)), { path: WORK_JOB, title: "Background work" });
     await runJob(w);
-    assert.ok(w.log.some((l) => l.line.startsWith("info: Performers: ")), "the Performers update ran");
+    assert.ok(w.log.some((l) => l.line.startsWith("info: Recent releases: ")), "New releases ran");
     at(T0 + 10 * MIN);
     assert.deepEqual(await post(w, WORK_SCHEDULE), {}, "nothing due 10 minutes on");
     const off = world();
@@ -127,22 +128,32 @@ describe("a run whose queues are empty", () => {
 
 describe("a task whose step fails", () => {
   it("is not called again at once while its work is still wanted: it is tried again later", withClock(async () => {
-    // StashDB fails: the Performers update stays wanted.
-    const w = world();
-    (w.h as unknown as { http: unknown }).http = httpOf(() => {
-      w.calls.stashdb++;
-      throw new Error("socket closed");
-    });
-    await runJob(w);
-    assert.ok(w.replies.some((r) => /^Performers update: /.test(String(r.progress))));
-    const tried = w.calls.stashdb;
+    // A task whose step fails stays wanted, and is held back before it is tried again.
+    const h = new MemoryHost();
+    let calls = 0;
+    const failing: Task = {
+      id: "failing", name: "Failing", periodMs: 30 * MIN, runNow: async () => true,
+      wanted: async () => UPKEEP,
+      step: async () => (calls++, { done: true, failed: true, progress: "Failing stopped: socket closed" }),
+    };
+    const runAll = async () => {
+      let carried: unknown;
+      for (let i = 0; i < 20; i++) {
+        const r = await workStep(h, carried === undefined ? {} : { continuation: carried }, Date.now, [failing]);
+        if (r.done) break;
+        carried = r.continuation;
+        at(Date.now() + Math.max(100, r.continueInMs ?? 0));
+      }
+    };
+    await runAll();
+    const tried = calls;
     assert.ok(tried > 0 && tried < 10, `a try or two, not a call every 100 ms: ${tried}`);
     at(T0 + 5 * MIN);
-    await runJob(w);
-    assert.equal(w.calls.stashdb, tried, "not tried again within 15 minutes");
+    await runAll();
+    assert.equal(calls, tried, "not tried again within 15 minutes");
     at(T0 + 16 * MIN);
-    await runJob(w);
-    assert.ok(w.calls.stashdb > tried, "tried again after");
+    await runAll();
+    assert.ok(calls > tried, "tried again after");
   }));
 });
 
@@ -189,23 +200,20 @@ describe("the Status page's Background work", () => {
 
   it("says how long a wanted task has waited, and names one wanted for more than twice its period under Needs attention, until it runs", withClock(async () => {
     const w = world();
-    const http = (w.h as unknown as { http: unknown }).http;
-    (w.h as unknown as { http: unknown }).http = httpOf(() => {
-      throw new Error("socket closed");
-    });
-    await runJob(w); // fails: the Performers update stays wanted, held back 15 minutes
+    // Recent releases wanted since the start of the run, and never stepped: seeded, as a failing run leaves it.
+    const wanted = { level: 2, wantedSince: T0, underWay: true, steppedAt: T0 };
+    await w.h.kv.put(WORK_STATE_KEY, JSON.stringify({ v: 1, tasks: { feed: wanted } }));
     at(T0 + 5 * MIN);
-    assert.match(workRow(await statusOf(w), "performers")!.value, /; waiting 5 minutes$/);
-    at(T0 + HOUR);
-    assert.equal((await statusOf(w)).data.attention.filter((r) => /Performers update/.test(r.value)).length, 0, "not yet twice its period");
-    at(T0 + 2 * HOUR + MIN);
-    const reasons = (await statusOf(w)).data.attention.filter((r) => /Performers update/.test(r.value));
+    assert.match(workRow(await statusOf(w), "feed")!.value, /; waiting 5 minutes$/);
+    at(T0 + 30 * MIN);
+    assert.equal((await statusOf(w)).data.attention.filter((r) => /Recent releases|New releases/.test(r.value)).length, 0, "not yet twice its period");
+    at(T0 + HOUR + MIN);
+    const reasons = (await statusOf(w)).data.attention.filter((r) => /Recent releases|New releases/.test(r.value));
     assert.equal(reasons.length, 1);
     assert.equal(reasons[0]!.label, "Background work");
-    assert.match(reasons[0]!.value, /^Performers update has waited 2 hours to run/);
-    (w.h as unknown as { http: unknown }).http = http;
-    await runJob(w);
-    assert.deepEqual((await statusOf(w)).data.attention.filter((r) => /Performers update/.test(r.value)), [], "the reason goes once it runs");
+    assert.match(reasons[0]!.value, /has waited 61 minutes to run/);
+    await w.h.kv.put(WORK_STATE_KEY, JSON.stringify({ v: 1, tasks: { feed: { lastRanAt: T0 + HOUR } } }));
+    assert.deepEqual((await statusOf(w)).data.attention.filter((r) => /Recent releases|New releases/.test(r.value)), [], "the reason goes once it runs");
   }));
 });
 
@@ -216,11 +224,11 @@ describe("Run now on the Status page", () => {
     at(T0 + 10 * MIN);
     assert.deepEqual(await post(w, WORK_SCHEDULE), {}, "not due");
     const calls = w.calls.stashdb;
-    const reply = await runTask(w, "performers");
+    const reply = await runTask(w, "feed");
     assert.deepEqual(backgroundJob(reply), { path: RUN_NOW_JOB, title: "Run now" });
-    assert.deepEqual(reply.toast, { text: "Performers update runs next", kind: "info" });
-    assert.match(String((await post(w, RUN_NOW_JOB)).progress), /^Performers update: /);
-    assert.ok(w.calls.stashdb > calls, "StashDB asked");
+    assert.deepEqual(reply.toast, { text: "New releases runs next", kind: "info" });
+    assert.match(String((await post(w, RUN_NOW_JOB)).progress), /^New releases: /);
+    assert.ok(w.log.some((l) => l.line.startsWith("info: Recent releases: ")), "New releases ran");
   }));
 
   it("says nothing to do for a queue with nothing waiting, and starts nothing; refuses an unknown task", withClock(async () => {

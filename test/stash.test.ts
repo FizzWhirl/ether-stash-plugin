@@ -1139,7 +1139,7 @@ describe("filters", () => {
     const r = (await run(host, "7", "FindPerformers", { filter: { sort: "rating", direction: "DESC", per_page: 6 } })).data!.findPerformers;
     const ids = r.performers.map((p: { id: string }) => p.id);
     assert.deepEqual(ids.slice(0, 2), [high.id, low.id]);
-    assert.deepEqual(ids.slice(2), usual.slice(0, 4).filter((id: string) => id !== high.id && id !== low.id), "then the page's run of the usual order, without the rated");
+    assert.deepEqual(ids.slice(2), usual.filter((id: string) => id !== high.id && id !== low.id).slice(0, 4), "then the page's run of the usual order, without the rated");
     assert.deepEqual(r.performers.slice(0, 2).map((p: { rating100: number }) => p.rating100), [100, 40]);
     const s = a.studio!;
     await run(host, "7", "StudioUpdate", { input: { id: s.id, rating100: 60 } });
@@ -1157,7 +1157,8 @@ describe("filters", () => {
     const shown = [...(await page(1)), ...(await page(2)), ...(await page(3))];
     assert.deepEqual(shown, usual, "the rated one, then the usual order: none twice, none missed");
     const first = (await run(host, "7", "FindPerformers", { filter: { sort: "rating", direction: "DESC", per_page: 3, page: 1 } })).data!.findPerformers;
-    assert.equal(first.count, usual.length + 1, "the count reaches the last place: StashDB's rows and the rated one's place");
+    assert.equal(first.performers.length, 3, "page 1 comes back full with no empty slot");
+    assert.equal(first.count, usual.length, "the count matches the deduplicated stream");
   });
 
   it("keeps the pages' runs when a rated Performer is one StashDB no longer answers for", async () => {
