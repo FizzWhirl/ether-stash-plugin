@@ -37,7 +37,7 @@ async function world(options: { built?: number; scenes?: number; extra?: Record<
   for (let i = 0; i < (options.scenes ?? 3); i++) db.scenes.push(FakeStashDB.scene(i + 1, T0 - 10 * HOUR + i * MIN));
   const h = new MemoryHost();
   h.secrets.set(API_KEY_SECRET, "key");
-  (h as unknown as { settings: unknown }).settings = { get: () => ({ stashdbScope: "whole", importPerformers: true }) };
+  (h as unknown as { settings: unknown }).settings = { get: () => ({ stashdbScope: "whole" }) };
   const stashdb = stashdbFetch(db);
   (h as unknown as { http: unknown }).http = httpOf(stashdb);
   // Today's trending list already fetched: a sync's calls import (`trending.ts` spends one a day).
@@ -130,15 +130,12 @@ describe("the catalogue inside Background work", () => {
   }));
 
   it("gives a due sync the next step within one slice", withClock(async () => {
-    // The Performers update in hand first; the sync falls due at 5 minutes.
+    // Upkeep runs first; the sync falls due at 5 minutes.
     const w = await world({ built: 50 });
-    const performers = Array.from({ length: 150 }, (_, i) => `p-${i}`);
-    for (const [i, id] of performers.entries()) w.db.scenes.push({ ...FakeStashDB.scene(100 + i, T0 - 30 * HOUR), performers: [{ as: null, performer: { id, name: `Star Number${i}`, disambiguation: null, gender: "FEMALE", deleted: false, merged_into_id: null, aliases: [] } }] } as StashScene);
     await runJob(w, T0 + 15 * MIN);
-    assert.ok(w.lines.some((l) => l.at < T0 + 5 * MIN && l.line.startsWith("Performers update: ")), "the Performers update in hand before the sync fell due");
     const sync = stepsOf(w, "StashDB sync")[0];
     assert.ok(sync, "the sync stepped");
-    assert.ok(sync.at <= T0 + 5 * MIN + SLICE_MS + WANTS_READ_EVERY_MS, `the sync stepped at ${(sync.at - T0) / MIN} min, within a slice and the wants' minute of 5`);
+    assert.ok(sync.at >= T0 + 5 * MIN && sync.at <= T0 + 5 * MIN + SLICE_MS + WANTS_READ_EVERY_MS, `the sync stepped at ${(sync.at - T0) / MIN} min, within a slice and the wants' minute of 5`);
   }));
 
   it("never ends its run or starts nothing for a mark: none is left", withClock(async () => {
@@ -282,8 +279,8 @@ describe("Needs attention while the first build runs", () => {
   it("names no task overdue for waiting behind it, and names one again once it is done", () => {
     const now = T0 + 5 * HOUR;
     const waiting = { level: 2 as const, wantedSince: T0, underWay: true as const, steppedAt: T0 };
-    const state = (catalogue: Record<string, unknown>) => ({ v: 1 as const, tasks: { catalogue, feed: { ...waiting }, performers: { ...waiting } } }) ;
+    const state = (catalogue: Record<string, unknown>) => ({ v: 1 as const, tasks: { catalogue, feed: { ...waiting }, recheck: { ...waiting } } });
     assert.deepEqual(overdueTasks(state({ level: 1, wantedSince: T0, underWay: true, steppedAt: now - MIN }), now), [], "the first build in hand");
-    assert.deepEqual(overdueTasks(state({ lastRanAt: now - MIN }), now).map((o) => o.id), ["feed", "performers"], "built: waiting hours is overdue again");
+    assert.deepEqual(overdueTasks(state({ lastRanAt: now - MIN }), now).map((o) => o.id), ["feed", "recheck"], "built: waiting hours is overdue again");
   });
 });

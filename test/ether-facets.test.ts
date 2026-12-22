@@ -136,10 +136,9 @@ describe("the browse double reads a facet as Ether does, by the field's declared
     assert.deepEqual(listed({ facets: { nosuch: ["x"] } }), []);
     assert.deepEqual(listed({ facets: { nosuch: ["1..2"] } }), []);
     assert.deepEqual(listed({ excludeFacets: { nosuch: ["x"] } }), EVERY);
-    // `aliases` (a Performer's) and `featured` are declared without `indexed`.
-    const performer = item("p", { aliases: ["RR"], featured: [{ id: "p1", name: "Riley Reid" }] });
-    assert.equal(facetFilter({ facets: { aliases: ["RR"] } }, values)(performer), true);
-    assert.equal(facetFilter({ facets: { featured: ["riley reid"] } }, values)(performer), true);
+    // `featured` is declared on `scene` without `indexed`.
+    const scene = item("p", { featured: [{ id: "p1", name: "Riley Reid" }] });
+    assert.equal(facetFilter({ facets: { featured: ["riley reid"] } }, values)(scene), true);
   });
 
   it("fails past Ether's bounds: 256 values and 32 groups a browse", () => {

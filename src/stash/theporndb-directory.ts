@@ -454,8 +454,6 @@ async function favouritesPage(host: Host, kind: NameKind, ask: Live, filter: Fin
   const ids = starred.filter(isThePornDbId).reverse();
   const { page, perPage } = pageOf(filter);
   const slice = (list: string[]) => list.slice((page - 1) * perPage, page * perPage);
-  let chosen: string[];
-  let count = ids.length;
   if (words || filter.sort === "name") {
     const known = (await Promise.all(ids.map((id) => itemRow(host, kind, ask, id, false)))).flatMap((r) => r ?? []);
     const q = words.toLowerCase();
@@ -463,15 +461,23 @@ async function favouritesPage(host: Host, kind: NameKind, ask: Live, filter: Fin
     const hits = known
       .filter((r) => !q || [r.name, ...((r as Partial<PerformerRow>).aliases ?? [])].some((n) => n.toLowerCase().includes(q)))
       .sort((a, b) => (filter.sort === "name" ? sign * a.name.localeCompare(b.name, "en", { sensitivity: "base" }) : 0));
-    count = hits.length;
-    chosen = slice(hits.map((r) => r.id));
-  } else chosen = slice(ids);
-  const rows: Row[] = [];
-  for (const id of chosen) {
-    const row = await itemRow(host, kind, ask, id);
-    if (row) rows.push(row);
+    const chosen = slice(hits.map((r) => r.id));
+    const rows: Row[] = [];
+    for (const id of chosen) {
+      const row = await itemRow(host, kind, ask, id);
+      if (row) rows.push(row);
+    }
+    return { count: hits.length, rows };
   }
-  return { count, rows };
+  const rows: Row[] = [];
+  let cursor = (page - 1) * perPage;
+  let missing = 0;
+  while (rows.length < perPage && cursor < ids.length) {
+    const row = await itemRow(host, kind, ask, ids[cursor++]!);
+    if (row) rows.push(row);
+    else missing++;
+  }
+  return { count: Math.max(rows.length, ids.length - missing), rows };
 }
 
 async function rowsOf(host: Host, kind: NameKind, filter: FindFilter, criteria: Record<string, unknown>, starred: string[], answerBy?: number) {
@@ -608,14 +614,41 @@ export async function thePornDBPerformerExtras(host: Host, q: PerformerExtrasQue
 
 /**
  * StashFlow's Performers tab from ThePornDB's `/performers`, limited to the genders the Performers
- * screens list (`shown`, `readFilters`) on each page here, a Performer ThePornDB gives no gender
- * kept; so a page can come back short, and the count is ThePornDB's.
+ * screens list (`shown`, `readFilters`), scanning pages as needed so filtered pages come back full
+ * (reusing the 10-minute kept answers). A Performer ThePornDB gives no gender is kept.
  */
 export async function thePornDBPerformers(host: Host, filter: FindFilter, criteria: Record<string, unknown>, starred: string[], shown: string[] = [], answerBy?: number) {
-  const { count, rows } = await rowsOf(host, "performer", filter, criteria, starred, answerBy);
-  const listed = (rows as PerformerRow[]).filter((p) => favouritesOnly(criteria) || shown.length === 0 || !p.gender || shown.includes(p.gender));
-  await rememberDirectoryRows(host, "performer", listed);
-  return { __typename: "FindPerformersResultType", count, performers: listed.map((p) => toPerformer(p, starred)) };
+  if (favouritesOnly(criteria) || shown.length === 0) {
+    const { count, rows } = await rowsOf(host, "performer", filter, criteria, starred, answerBy);
+    const listed = rows as PerformerRow[];
+    await rememberDirectoryRows(host, "performer", listed);
+    return { __typename: "FindPerformersResultType", count, performers: listed.map((p) => toPerformer(p, starred)) };
+  }
+  const words = searchOf(filter, criteria);
+  const ask = live(host, answerBy);
+  const { page, perPage } = pageOf(filter);
+  const from = (page - 1) * perPage;
+  const need = from + perPage;
+  const kept: PerformerRow[] = [];
+  let rawTotal: number | null = null;
+  let dropped = 0;
+  let exhausted = false;
+  for (let n = 1; n <= LAST_TPDB_PAGE; n++) {
+    const query: Record<string, string | number> = { ...(words ? { q: words } : {}), page: n, per_page: TPDB_PAGE };
+    const got = await ask.ask("/performers", query, pageShape("performer"));
+    if (!got) break;
+    rawTotal ??= got.total;
+    for (const p of got.rows as PerformerRow[]) {
+      if (!p.gender || shown.includes(p.gender)) kept.push(p);
+      else dropped++;
+    }
+    exhausted = got.rows.length < TPDB_PAGE;
+    if (kept.length >= need || exhausted) break;
+  }
+  const picked = kept.slice(from, need);
+  const count = exhausted ? kept.length : rawTotal === null ? kept.length : Math.max(kept.length, rawTotal - dropped);
+  await rememberDirectoryRows(host, "performer", picked);
+  return { __typename: "FindPerformersResultType", count, performers: picked.map((p) => toPerformer(p, starred)) };
 }
 
 /** StashFlow's Tags tab from ThePornDB's `/tags`. */

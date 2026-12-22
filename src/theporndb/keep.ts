@@ -31,7 +31,6 @@ import { KIND } from "../catalogue/kind.ts";
 import { keepStashDbScenes } from "../catalogue/keep-stashdb.ts";
 import { keepScene, readFilters, type CatalogueFilters } from "../catalogue/filters.ts";
 import { readSettings } from "../catalogue/scope.ts";
-import { noteScenePerformers } from "../catalogue/performer-presence.ts";
 import { isUpcoming, readShowUpcoming, todayOf } from "../catalogue/upcoming.ts";
 import type { Host, KindItemInput } from "../host.ts";
 import { withLocalFile } from "../local/file-marks.ts";
@@ -242,8 +241,6 @@ export async function keepThePornDBScenes(host: Host, given: StashScene[], nowMs
   }
   await Promise.resolve(host.kv.put(HELD_KEY, "1")).catch(() => undefined);
   await rememberNames(host, wanted);
-  // Hidden Performers named by these Scenes are shown again (`performer-presence.ts`).
-  await noteScenePerformers(host, items).catch(() => undefined);
   return { written: items, leftOut: given.length - wanted.length, inPlace, creatorSites };
 }
 
