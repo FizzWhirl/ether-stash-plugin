@@ -14,9 +14,6 @@
 // (`viewer-state.ts`), saved filters, and the add-on's own Groups (`groups.ts`).
 
 import { noteSetup } from "../status/setup.ts";
-import { stashImageId } from "../catalogue/item.ts";
-import { PERFORMER_KIND } from "../catalogue/performers.ts";
-import { itemPerformer } from "./performer-catalogue.ts";
 import type { Host } from "../host.ts";
 import type { StashDB } from "../stashdb/client.ts";
 import { isLocalSceneId, isSceneId, isStashDbId, isThePornDbId, sourceOfId, THEPORNDB_PREFIX } from "../catalogue/scene-id.ts";
@@ -30,9 +27,8 @@ import { withTagIds } from "./tag-ids.ts";
 import { stashIdOf } from "./stash-ids.ts";
 import { setExactViewer } from "./exact.ts";
 import { etherStateOf, PresetRefused, ViewerState, type FavouriteKind, type Favourites, type Preset } from "./viewer-state.ts";
-import { MAX_FACET_VALUES } from "./paging.ts";
 import { findScene, sceneQuery, type FindFilter, type NameLookup } from "./scenes.ts";
-import { imageLink, sceneStreams, sharedTicketURL, storedReleases, ticketURL, toStashScene, withLocalFileDetails, withReleaseFile } from "./stash-scene.ts";
+import { sceneStreams, sharedTicketURL, storedReleases, ticketURL, toStashScene, withLocalFileDetails, withReleaseFile } from "./stash-scene.ts";
 
 import { UnsupportedFilter } from "./criteria.ts";
 import { readFilters } from "../catalogue/filters.ts";
@@ -600,9 +596,9 @@ async function withTags<T extends { tags: { id: string; name: string }[] }>(host
   return withTagIds(host, db, scenes);
 }
 
-/** Scenes as FindScenes and FindScene answer them: Studio logos, Performer photos, Tag ids. */
+/** Scenes as FindScenes and FindScene answer them: Studio logos and Tag ids. */
 const filledIn = async (host: Host, db: StashDB | undefined, scenes: ReturnType<typeof toStashScene>[]) =>
-  withTags(host, db, await withPerformerImages(host, await withStudioLogos(host, db, scenes)));
+  withTags(host, db, await withStudioLogos(host, db, scenes));
 
 /** Scenes with their Studio's logo (`studioLogos`); unchanged when StashDB cannot be asked. */
 async function withStudioLogos<T extends { studio: { id: string; image_path: string | null } | null }>(host: Host, given: StashDB | undefined, scenes: T[]): Promise<T[]> {
@@ -612,30 +608,6 @@ async function withStudioLogos<T extends { studio: { id: string; image_path: str
     .then((db) => studioLogos(host, db, ids))
     .catch(() => new Map<string, string | null>());
   return scenes.map((s) => (s.studio && logos.get(s.studio.id) ? { ...s, studio: { ...s.studio, image_path: logos.get(s.studio.id)! } } : s));
-}
-
-/**
- * Scenes with a photo for each Performer that has none, from the Catalogue's Performer (the
- * `performer` kind, by `pStashId`, one browse). A Local Scene's Performers are chosen by id and
- * name only, so they had none (live trial 2026-11-27); a StashDB Scene's carry theirs, and a page
- * without Local Scenes asks nothing. Unchanged when the browse fails.
- */
-async function withPerformerImages<T extends { id: string; performers: { id: string; image_path: string | null }[] }>(host: Host, scenes: T[]): Promise<T[]> {
-  const ids = [...new Set(scenes.filter((s) => isLocalSceneId(s.id)).flatMap((s) => s.performers.filter((p) => !p.image_path).map((p) => p.id)))].slice(0, MAX_FACET_VALUES);
-  if (ids.length === 0 || !host.kinds?.browse) return scenes;
-  const images = new Map<string, string>();
-  try {
-    const page = await host.kinds.browse.call(host.kinds, PERFORMER_KIND, { facets: { pStashId: ids }, limit: ids.length, total: "none" });
-    for (const item of page.items) {
-      const p = itemPerformer(item);
-      const link = p ? imageLink("performer", p.id, stashImageId(p.images?.[0]?.url)) : null;
-      if (p && link) images.set(p.id, link);
-    }
-  } catch {
-    return scenes;
-  }
-  if (images.size === 0) return scenes;
-  return scenes.map((s) => ({ ...s, performers: s.performers.map((p) => (!p.image_path && images.has(p.id) ? { ...p, image_path: images.get(p.id)! } : p)) }));
 }
 
 

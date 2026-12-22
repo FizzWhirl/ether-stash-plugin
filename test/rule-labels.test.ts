@@ -11,7 +11,6 @@ import { existsSync, readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 
 import { sceneToItem } from "../src/catalogue/item.ts";
-import { performerToItem } from "../src/catalogue/performers.ts";
 import { localSceneItem } from "../src/local/scenes.ts";
 import type { LocalFileRecord } from "../src/local/store.ts";
 import type { StashPerformer } from "../src/stashdb/client.ts";
@@ -60,7 +59,6 @@ function written(): Record<string, Set<string>> {
   const keys = (...items: { fields?: Record<string, unknown> }[]) => new Set(items.flatMap((i) => Object.keys(i.fields ?? {})));
   return {
     scene: keys(sceneToItem(scene, true), sceneToItem(scene, false), local),
-    performer: keys(performerToItem(full, new Set([full.id])), performerToItem({ ...full, scene_count: 3 })),
   };
 }
 
@@ -86,7 +84,6 @@ describe("the Rule conditions' labels", () => {
   // undeclared; the list excuses nothing in the comparison with `main` below.
   const DROPPED: Record<string, string[]> = {
     scene: ["sites", "categories", "aliasText", "tagAliases", "available", "hinted", "debut", "agesAll", "ageKnown"],
-    performer: ["stashId", "country", "ethnicity", "hair", "eyes", "breasts"],
   };
 
   it("declares none of the fields dropped at v1, and no condition labelled Not used or old", () => {
@@ -95,17 +92,6 @@ describe("the Rule conditions' labels", () => {
       for (const gone of DROPPED[k.key] ?? []) assert.ok(!keys.has(gone), `${k.key}.${gone} is declared`);
       for (const f of conditions(k)) assert.ok(!/^Not used: |\(old\)/.test(f.label), f.label);
     }
-  });
-
-  it("offers a Performer's birth year as Born (year)", () => {
-    assert.equal(labels("performer").birthYear, "Born (year)");
-  });
-
-  it("labels the Performer looks plainly, and marks the add-on's own Internal", () => {
-    const l = labels("performer");
-    assert.deepEqual([l.pCountry, l.pEthnicity, l.pHair, l.pEyes, l.pBreasts], ["Country", "Ethnicity", "Hair colour", "Eye colour", "Breasts"]);
-    assert.deepEqual([l.pStashId, l.inLibrary], ["Internal: StashDB id", "Internal: In the library"]);
-    assert.deepEqual(marked("performer", "Internal: "), ["inLibrary", "pStashId"]);
   });
 
   it("gives no two conditions of one library the same label", () => {
@@ -141,6 +127,8 @@ describe("the Rule conditions' labels", () => {
     assert.ok(main, "neither `main` nor `origin/main` is in this checkout: fetch main (in a workflow, `fetch-depth: 0` on the checkout)");
     const before = kindsOf(main);
     for (const old of before) {
+      // `performer` was intentionally removed (Ether handles removed kinds by replacing the library on upgrade).
+      if (old.key === "performer") continue;
       const now = new Map(kind(old.key).fields.map((f) => [f.key, f]));
       for (const was of old.fields) {
         const is = now.get(was.key);

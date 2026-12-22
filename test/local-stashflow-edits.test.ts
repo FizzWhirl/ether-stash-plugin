@@ -8,7 +8,6 @@
 
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { performerToItem, PERFORMER_KIND } from "../src/catalogue/performers.ts";
 import { localScanStep } from "../src/local/scan.ts";
 import { answer } from "../src/stash/graphql.ts";
 import type { StashScene } from "../src/stashdb/client.ts";
@@ -188,21 +187,6 @@ describe("StashFlow's Save on a Local Scene", () => {
     const r = await save(ctx, { id: LOCAL, organized: true, title: "x", date: "15.03.2024", performer_ids: [], tag_ids: [] });
     assert.match(r.errors![0]!.message, /not a date/);
     assert.deepEqual(await shown(ctx), before);
-  });
-});
-
-describe("a Local Scene's Performers", () => {
-  it("show their Catalogue photo, as on a StashDB Scene", async () => {
-    // Live trial 2026-11-27: a Local Scene's Performer had no image_path.
-    const ctx = await setup();
-    const nomi = { id: "p-nomi", name: "Nomi Carter", aliases: [], urls: [], images: [{ url: "https://stashdb.org/images/aaaaaaaa-0000-4000-8000-000000000001", width: 600, height: 900 }] };
-    await ctx.host.kinds.upsert(PERFORMER_KIND, [performerToItem(nomi as unknown as Parameters<typeof performerToItem>[0])]);
-    await save(ctx, { id: LOCAL, organized: true, performer_ids: ["p-nomi", "p-kira"], tag_ids: [] });
-    const r = (await answer(ctx.host, { operationName: "FindScene", query: `query FindScene($id: ID) { findScene(id: $id) { performers { id image_path } } }`, variables: { id: LOCAL } }, { stashdb: ctx.db, viewer: "7", names: async () => [] })) as { data: { findScene: { performers: { id: string; image_path: string | null }[] } } };
-    assert.deepEqual(r.data.findScene.performers.map(({ id, image_path }) => ({ id, image_path })), [
-      { id: "p-nomi", image_path: "https://stashdb.org/images/aaaaaaaa-0000-4000-8000-000000000001?size=600" },
-      { id: "p-kira", image_path: null },
-    ]);
   });
 });
 

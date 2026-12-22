@@ -41,7 +41,7 @@ function world(favourites = 0, settings: Record<string, unknown> = {}) {
   const performers = Array.from({ length: favourites }, (_, i) => `Star Number${i}`);
   performers.forEach((p, i) => db.scenes.push(scene(`s${i}`, "2026-11-03", p)));
   const h = new MemoryHost({ folders: { [ROOT]: { "cover.jpg": { size: 40_000, mtime: 7 } } }, sources: {} });
-  (h as unknown as { settings: unknown }).settings = { get: () => ({ importPerformers: true, ...settings }) };
+  (h as unknown as { settings: unknown }).settings = { get: () => ({ ...settings }) };
   h.secrets.set("stashdbApiKey", "k");
   const stashdb = stashdbFetch(db);
   (h as unknown as { http: unknown }).http = httpOf((request) => stashdb(request));
@@ -124,7 +124,6 @@ describe("upkeep inside Background work", () => {
     everyAtMost(linesOf(w, "Recent releases"), T0, 30 * MIN + slack, "New releases");
     everyAtMost(linesOf(w, "Recheck"), T0, 15 * MIN + slack, "Recheck");
     everyAtMost(linesOf(w, "Local scan"), T0, 60 * MIN + slack, "The folder scan");
-    everyAtMost(linesOf(w, "Performers"), T0, 50 * MIN + slack, "The Performers update");
     assert.ok(linesOf(w, "Recent releases").length >= 4, "New releases every 30 minutes");
     assert.ok(linesOf(w, "Local scan").length >= 2, "the scan hourly");
   }));
@@ -202,7 +201,7 @@ describe("the folder scan's period", () => {
 });
 
 describe("Run now on an upkeep task", () => {
-  for (const [id, line] of [["feed", "Recent releases"], ["recheck", "Recheck"], ["performers", "Performers"], ["local-scan", "Local scan"]] as const) {
+  for (const [id, line] of [["feed", "Recent releases"], ["recheck", "Recheck"], ["local-scan", "Local scan"]] as const) {
     it(`makes ${id} wanted at once and runs it at the job's next run`, withClock(async () => {
       const w = world();
       await runJob(w);
@@ -219,6 +218,6 @@ describe("Run now on an upkeep task", () => {
   it("says there is nothing to do without the StashDB key", withClock(async () => {
     const w = world();
     w.h.secrets.delete("stashdbApiKey");
-    for (const id of ["feed", "recheck", "performers"]) assert.equal(await runTaskNow(w.h, id, Date.now()), false, id);
+    for (const id of ["feed", "recheck"]) assert.equal(await runTaskNow(w.h, id, Date.now()), false, id);
   }));
 });

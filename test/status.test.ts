@@ -239,13 +239,13 @@ describe("the Status page", () => {
 
   describe("Background work lists the tasks that can run on this install", () => {
     const THEPORNDB_TASKS = ["ThePornDB sync", "ThePornDB Scenes into StashDB", "What Viewers look up on ThePornDB", "New Scenes from ThePornDB", "Whole histories from ThePornDB"];
-    const STASHDB_TASKS = ["StashDB sync", "ThePornDB Scenes into StashDB", "Performers update"];
+    const STASHDB_TASKS = ["StashDB sync", "ThePornDB Scenes into StashDB"];
     const tasks = async (h: MemoryHost) => (await statusPage(h, NOW)).data.work.map((r) => r.label);
 
     it("leaves ThePornDB's tasks out of a StashDB-only install", async () => {
       const listed = await tasks(well());
       for (const name of THEPORNDB_TASKS) assert.ok(!listed.includes(name), name);
-      for (const name of ["StashDB sync", "Performers update", "Favourites' Packs", "Prepared ahead", "New releases"]) assert.ok(listed.includes(name), name);
+      for (const name of ["StashDB sync", "Favourites' Packs", "Prepared ahead", "New releases"]) assert.ok(listed.includes(name), name);
     });
 
     it("leaves StashDB's tasks out of a ThePornDB-only install", async () => {

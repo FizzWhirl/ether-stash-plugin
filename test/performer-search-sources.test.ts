@@ -1,9 +1,7 @@
-// Job A (docs/stashdb-scopes): Performer search across sources.
+// Performer search across sources (live StashDB directory + ThePornDB extras).
 // - On non-whole StashDB Scopes (recent, fromYear), StashDB Performers with scene_count > 0 are
-//   shown and searchable even when no Scene of theirs is held yet (marked inLibrary: "no" / in
-//   performers/hidden); only scene_count === 0 is hidden (unless scene_count is asked explicitly).
-// - On the whole Scope, existing inLibrary: "no" / performers/hidden hiding stays unchanged.
-// - On non-whole Scopes, Background work does not run the full presence check that hides Performers.
+//   shown and searchable; only scene_count === 0 is hidden (unless scene_count is asked explicitly).
+// - On the whole Scope, all StashDB Performers are queried live too (no Performer catalogue).
 // - With both StashDB and ThePornDB keys saved, a name search returns StashDB Performers first,
 //   then deduplicated ThePornDB-only Performers within the viewer request deadline, and opening
 //   one via FindPerformer resolves their details and remembers their name and numeric id.
@@ -11,8 +9,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { PERFORMER_KIND, PERFORMERS_STATE_KEY, performersReady, performersStep, performersWanted, performerToItem, readPerformersState } from "../src/catalogue/performers.ts";
-import { HIDDEN_KEY } from "../src/catalogue/performer-presence.ts";
 import { handle } from "../src/plugin.ts";
 import { META_KEY, TALLY_VERSION } from "../src/stash/counts.ts";
 import { answer } from "../src/stash/graphql.ts";
@@ -23,7 +19,6 @@ import { THEPORNDB_KEY_SECRET } from "../src/theporndb/key.ts";
 import { thePornDBNames } from "../src/theporndb/names.ts";
 import { writePair } from "../src/theporndb/performer-pair-store.ts";
 import { kvIds } from "../src/theporndb/source.ts";
-import { etherBrowse } from "../src/testing/ether-browse.ts";
 import { FakeThePornDB, tpdbUuid } from "../src/testing/fake-theporndb.ts";
 import { httpOf, MemoryHost } from "../src/testing/memory-host.ts";
 import { STASH_GRAPHQL, withClock } from "../src/testing/theporndb-install.ts";
@@ -116,8 +111,6 @@ function fakeStashDB(
 async function setupHost(opts: {
   settings: Record<string, unknown>;
   stashPerformers: StashPerformer[];
-  hiddenIds?: string[];
-  importCatalogue?: boolean;
   tpdb?: FakeThePornDB;
 }) {
   const host = new MemoryHost();
@@ -129,36 +122,8 @@ async function setupHost(opts: {
       return { status: 404, headers: {}, body: "" };
     });
   }
-  const settings = opts.importCatalogue || opts.hiddenIds?.length ? { importPerformers: true, ...opts.settings } : opts.settings;
-  (host as unknown as { settings: unknown }).settings = { get: () => settings };
+  (host as unknown as { settings: unknown }).settings = { get: () => opts.settings };
   const db = fakeStashDB(opts.stashPerformers);
-  if (opts.importCatalogue) {
-    // Seed the Performer catalogue as if previously imported on whole Scope, then switch settings to opts.settings.
-    const prevSettings = opts.settings;
-    (host as unknown as { settings: unknown }).settings = { get: () => ({ stashdbScope: "whole", importPerformers: true, listGenders: prevSettings.listGenders ?? ["FEMALE"] }) };
-    let step;
-    do step = await performersStep(host, T0, db, 0);
-    while (!step.done);
-    db.asked.length = 0;
-    await host.kv.put(PERFORMERS_STATE_KEY, JSON.stringify({ ...(await readPerformersState(host))!, presenceAt: T0 }));
-    if (opts.hiddenIds?.length) {
-      const hidden = new Set(opts.hiddenIds);
-      host.kinds!.upsert(PERFORMER_KIND, opts.stashPerformers.map((p) => performerToItem(p, hidden)));
-      await host.kv.put(HIDDEN_KEY, JSON.stringify(opts.hiddenIds));
-    }
-    (host as unknown as { settings: unknown }).settings = { get: () => settings };
-    const eb = etherBrowse(host.storedItems(PERFORMER_KIND));
-    const kinds = host.kinds!;
-    (host as unknown as Record<string, unknown>).kinds = {
-      ...kinds,
-      browse: (kind: string, q: Record<string, unknown>) => {
-        (host.kinds as unknown as { lastQuery?: Record<string, unknown> }).lastQuery = q;
-        return eb.browse(kind, q as never);
-      },
-    };
-  } else if (opts.hiddenIds?.length) {
-    await host.kv.put(HIDDEN_KEY, JSON.stringify(opts.hiddenIds));
-  }
   return { host, db };
 }
 
@@ -226,28 +191,23 @@ async function find(host: MemoryHost, db: StashDB, variables: Record<string, unk
   return res.data!.findPerformers;
 }
 
-describe("non-whole StashDB Scopes stop hiding Performers with no held Scene", () => {
+describe("non-whole StashDB Scopes query Performers live", () => {
   for (const [label, scope] of [
     ["recent", { stashdbScope: "recent", recentDays: 30 }],
     ["fromYear", { stashdbScope: "fromYear", importFromYear: 2025 }],
   ] as const) {
-    it(`${label}: stays off even with importPerformers true and stale Performer catalogue, querying StashDB live`, async () => {
+    it(`${label}: hides only scene_count === 0 unless asked explicitly, querying StashDB live`, async () => {
       const held = stashPerformer(1, { name: "Alpha Held", scene_count: 5 });
       const unheld = stashPerformer(2, { name: "Beta Unheld", scene_count: 42, aliases: ["Betsey"] });
       const empty = stashPerformer(3, { name: "Gamma Empty", scene_count: 0 });
       const { host, db } = await setupHost({
-        settings: { ...scope, importPerformers: true, listGenders: ["FEMALE"] },
+        settings: { ...scope, listGenders: ["FEMALE"] },
         stashPerformers: [held, unheld, empty],
-        hiddenIds: [unheld.id, empty.id],
-        importCatalogue: true,
       });
-
-      assert.equal(await performersWanted(host, T0 + 1000), false);
-      assert.equal(await performersReady(host), false);
 
       const browsed = await find(host, db, { filter: { page: 1, per_page: 25, sort: "name" } });
       assert.deepEqual(browsed.performers.map((p) => p.name), ["Alpha Held", "Beta Unheld"]);
-      assert.equal(browsed.count, 3);
+      assert.equal(browsed.count, 2);
       assert.equal(db.asked.length, 1, "queries StashDB live");
 
       const byQ = await find(host, db, { filter: { q: "beta", page: 1, per_page: 25 } });
@@ -267,19 +227,18 @@ describe("non-whole StashDB Scopes stop hiding Performers with no held Scene", (
       assert.equal(db.asked.length, 5, "explicit scene_count also queries StashDB live");
     });
 
-    it(`${label}: StashDB-ignored filter refuses and points to StashDB's Performers on The whole of StashDB`, async () => {
+    it(`${label}: StashDB-ignored filter refuses and points to favourites`, async () => {
       const blonde = stashPerformer(1, { name: "Alpha Blonde", hair_color: "BLONDE", height: 165, scene_count: 5 });
       const { host, db } = await setupHost({
-        settings: { ...scope, importPerformers: true, listGenders: ["FEMALE"] },
+        settings: { ...scope, listGenders: ["FEMALE"] },
         stashPerformers: [blonde],
-        importCatalogue: true,
       });
 
       const res = await answer(host, {
         operationName: "FindPerformers",
         variables: { filter: { q: "alpha", page: 1, per_page: 25 }, performer_filter: { hair_color: { value: "Blonde", modifier: "EQUALS" } } },
       }, { stashdb: db, names: async () => [] }) as { errors?: { message: string }[] };
-      assert.match(res.errors?.[0]?.message ?? "", /StashDB's Performers on The whole of StashDB/);
+      assert.match(res.errors?.[0]?.message ?? "", /available on your favourites/);
     });
 
     it(`${label}: FindPerformer and FindStudio leave StashDB lookup asks`, async () => {
@@ -328,27 +287,9 @@ describe("non-whole StashDB Scopes stop hiding Performers with no held Scene", (
         ["Empty Tag", 0],
       ]);
     });
-
-    it(`${label}: StashDB fallback path ignores performers/hidden and hides only scene_count === 0`, async () => {
-      const held = stashPerformer(1, { name: "Alpha Held", scene_count: 5 });
-      const unheld = stashPerformer(2, { name: "Beta Unheld", scene_count: 42 });
-      const empty = stashPerformer(3, { name: "Gamma Empty", scene_count: 0 });
-      const { host, db } = await setupHost({
-        settings: { ...scope, listGenders: ["FEMALE"] },
-        stashPerformers: [held, unheld, empty],
-        hiddenIds: [unheld.id, empty.id],
-        importCatalogue: false,
-      });
-
-      const res = await find(host, db, { filter: { q: "a", sort: "name", page: 1, per_page: 25 } });
-      assert.deepEqual(res.performers.map((p) => p.name), ["Alpha Held", "Beta Unheld"]);
-
-      const askedZero = await find(host, db, { filter: { page: 1, per_page: 25 }, performer_filter: { scene_count: { value: 0, modifier: "EQUALS" } } });
-      assert.deepEqual(askedZero.performers.map((p) => p.name), ["Gamma Empty"]);
-    });
   }
 
-  it("whole Scope preserves inLibrary: 'no' / performers/hidden hiding, catalogue name search, no lookup asks, and hidden empty Tags", async () => {
+  it("whole Scope queries Performers live, leaves no lookup asks, and hides empty Tags", async () => {
     const held = stashPerformer(1, { name: "Alpha Held", scene_count: 5 });
     const unheld = stashPerformer(2, { name: "Beta Unheld", scene_count: 42 });
     const studio = stashStudio(1, "Whole Studio");
@@ -357,18 +298,16 @@ describe("non-whole StashDB Scopes stop hiding Performers with no held Scene", (
     const { host } = await setupHost({
       settings: { stashdbScope: "whole", listGenders: ["FEMALE"] },
       stashPerformers: [held, unheld],
-      hiddenIds: [unheld.id],
-      importCatalogue: true,
     });
     const wholeDb = fakeStashDB([held, unheld], { studios: [studio], tags: [heldTag, emptyTag] });
     await seedTagCounts(host, { "Held Tag": 5 });
 
     const browsed = await find(host, wholeDb, { filter: { page: 1, per_page: 25, sort: "name" } });
-    assert.deepEqual(browsed.performers.map((p) => p.name), ["Alpha Held"]);
+    assert.deepEqual(browsed.performers.map((p) => p.name), ["Alpha Held", "Beta Unheld"]);
 
     const searched = await find(host, wholeDb, { filter: { q: "alpha", page: 1, per_page: 25 } });
     assert.deepEqual(searched.performers.map((p) => p.name), ["Alpha Held"]);
-    assert.equal(wholeDb.asked.length, 0, "whole Scope name search stays on Performer catalogue");
+    assert.equal(wholeDb.asked.length, 2, "whole Scope queries StashDB live");
 
     await answer(host, { operationName: "FindPerformer", query: FIND_PERFORMER_Q, variables: { id: held.id } }, { stashdb: wholeDb, names: async () => [] });
     await answer(host, { operationName: "FindStudio", query: FIND_STUDIO_Q, variables: { id: studio.id } }, { stashdb: wholeDb, names: async () => [] });
@@ -378,31 +317,6 @@ describe("non-whole StashDB Scopes stop hiding Performers with no held Scene", (
       data: { findTags: { count: number; tags: { name: string }[] } };
     };
     assert.deepEqual(tagsRes.data.findTags.tags.map((t) => t.name), ["Held Tag"]);
-
-    const fallback = await setupHost({
-      settings: { stashdbScope: "whole", listGenders: ["FEMALE"] },
-      stashPerformers: [held, unheld],
-      hiddenIds: [unheld.id],
-      importCatalogue: false,
-    });
-    const res = await find(fallback.host, fallback.db, { filter: { page: 1, per_page: 25 } });
-    assert.deepEqual(res.performers.map((p) => p.name), ["Alpha Held"]);
-  });
-
-  it("non-whole Scope does not run Performers update at all even when importPerformers is true", async () => {
-    const p = stashPerformer(1, { name: "Alpha", scene_count: 5 });
-    const { host, db } = await setupHost({
-      settings: { stashdbScope: "recent", recentDays: 30, importPerformers: true, listGenders: ["FEMALE"] },
-      stashPerformers: [p],
-      importCatalogue: true,
-    });
-    // Mark presenceAt absent (would normally make the full check due immediately on whole Scope).
-    await host.kv.put(PERFORMERS_STATE_KEY, JSON.stringify({ ...(await readPerformersState(host))!, presenceAt: undefined }));
-    assert.equal(await performersWanted(host, T0 + 1000), false);
-    const step = await performersStep(host, T0 + 1000, db, 0);
-    assert.equal(step.done, true);
-    assert.match(step.progress, /The whole of StashDB/);
-    assert.equal((await readPerformersState(host))!.presence, undefined, "presence check did not start");
   });
 });
 
@@ -415,7 +329,6 @@ describe("Performer search with both StashDB and ThePornDB keys saved", () => {
     const { host, db } = await setupHost({
       settings: { stashdbScope: "recent", recentDays: 30, listGenders: ["FEMALE"] },
       stashPerformers: [onStash],
-      importCatalogue: false,
       tpdb,
     });
 
@@ -424,12 +337,12 @@ describe("Performer search with both StashDB and ThePornDB keys saved", () => {
     assert.equal(browsed.performers.length, 1);
     assert.equal(tpdb.received.length, 0);
 
-    // StashDB-only filter does NOT call ThePornDB (hair_color is refused without whole Scope; country runs on StashDB only).
+    // StashDB-only filter does NOT call ThePornDB (hair_color is refused; country runs on StashDB only).
     const refused = (await answer(host, {
       operationName: "FindPerformers",
       variables: { filter: { q: "zara", page: 1, per_page: 25 }, performer_filter: { hair_color: { value: "Blonde", modifier: "EQUALS" } } },
     }, { stashdb: db, names: async () => [] })) as { errors?: { message: string }[] };
-    assert.match(refused.errors?.[0]?.message ?? "", /StashDB's Performers on The whole of StashDB/);
+    assert.match(refused.errors?.[0]?.message ?? "", /available on your favourites/);
     await find(host, db, { filter: { q: "zara", page: 1, per_page: 25 }, performer_filter: { country: { value: "US", modifier: "EQUALS" } } });
     assert.equal(tpdb.received.length, 0);
 
@@ -463,7 +376,6 @@ describe("Performer search with both StashDB and ThePornDB keys saved", () => {
     const { host, db } = await setupHost({
       settings: { stashdbScope: "recent", recentDays: 30, listGenders: ["FEMALE"] },
       stashPerformers: [sMaya, sLexi],
-      importCatalogue: false,
       tpdb,
     });
     await writePair(host.kv, `tpdb-${paired.id}`, { id: stashUuid(50), name: "Paired Star", disambiguation: null, gender: "FEMALE", deleted: false, merged_into_id: null }, T0);
@@ -490,7 +402,6 @@ describe("Performer search with both StashDB and ThePornDB keys saved", () => {
     const { host, db } = await setupHost({
       settings: { stashdbScope: "recent", recentDays: 30, listGenders: ["FEMALE"] },
       stashPerformers: [],
-      importCatalogue: false,
       tpdb,
     });
 
@@ -516,7 +427,6 @@ describe("Performer search with both StashDB and ThePornDB keys saved", () => {
     const { host, db } = await setupHost({
       settings: { stashdbScope: "recent", recentDays: 30, listGenders: ["FEMALE"] },
       stashPerformers: stash,
-      importCatalogue: false,
       tpdb,
     });
 
@@ -545,7 +455,6 @@ describe("Performer search with both StashDB and ThePornDB keys saved", () => {
     const { host, db } = await setupHost({
       settings: { stashdbScope: "recent", recentDays: 30, listGenders: ["FEMALE"] },
       stashPerformers: [],
-      importCatalogue: false,
       tpdb,
     });
 
@@ -559,7 +468,7 @@ describe("Performer search with both StashDB and ThePornDB keys saved", () => {
     assert.deepEqual(ids2, [], "no duplicates spilled onto page 2");
   }));
 
-  it("does not insert ThePornDB extras into short filtered StashDB pages", withClock(T0, async () => {
+  it("fills filtered StashDB pages before appending ThePornDB extras", withClock(T0, async () => {
     const tpdb = new FakeThePornDB(() => Date.now());
     tpdb.performers = [tpdbPerformer(1, "Mix Extra")];
     const stash = [
@@ -570,14 +479,14 @@ describe("Performer search with both StashDB and ThePornDB keys saved", () => {
     const { host, db } = await setupHost({
       settings: { stashdbScope: "recent", recentDays: 30, listGenders: ["FEMALE"] },
       stashPerformers: stash,
-      importCatalogue: false,
       tpdb,
     });
 
     const p1 = await find(host, db, { filter: { q: "mix", page: 1, per_page: 2, sort: "name" } });
-    assert.deepEqual(p1.performers.map((p) => p.name), ["Mix Held 1"], "short StashDB page stays StashDB-only");
+    assert.deepEqual(p1.performers.map((p) => p.name), ["Mix Held 1", "Mix Held 2"], "page 1 is full after skipping scene_count === 0");
+    assert.equal(p1.count, 3);
     const p2 = await find(host, db, { filter: { q: "mix", page: 2, per_page: 2, sort: "name" } });
-    assert.deepEqual(p2.performers.map((p) => p.name), ["Mix Held 2", "Mix Extra"]);
+    assert.deepEqual(p2.performers.map((p) => p.name), ["Mix Extra"], "ThePornDB extra fills page 2");
   }));
 
   it("never errors when ThePornDB is paced, cooling down, unreachable, or past deadline", withClock(T0, async () => {
@@ -587,7 +496,6 @@ describe("Performer search with both StashDB and ThePornDB keys saved", () => {
     const { host, db } = await setupHost({
       settings: { stashdbScope: "recent", recentDays: 30, listGenders: ["FEMALE"] },
       stashPerformers: [s],
-      importCatalogue: false,
       tpdb,
     });
 

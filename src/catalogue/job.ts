@@ -41,7 +41,6 @@ import { filterKey, filtersOfKey, hasScope, keepScene, keepsAllOf, MIXED_FILTER_
 import { heldSceneIds } from "./held-item.ts";
 import { ITEM_SHAPE, PERFORMER_IDS_SHAPE, sceneToItem } from "./item.ts";
 import { KIND } from "./kind.ts";
-import { noteScenePerformers } from "./performer-presence.ts";
 import { refreshTrending } from "./trending.ts";
 import { noteKeyAnswer, noteSetup } from "../status/setup.ts";
 import { dropOrphanTally, emptyTally, flushRecounted, flushTally, promoteTally, readMeta, recountCursor, recountDue, recountStep, startTally, tallyItems, type RecountResult, type Tally } from "../stash/counts.ts";
@@ -610,8 +609,6 @@ async function apply({ host, run, changes, room, filters, prune, db, nowMs, upco
     }
   }
   run.counts.upserted += items.length;
-  // Hidden Performers named by these Scenes are shown again (`performer-presence.ts`).
-  await noteScenePerformers(host, items).catch(() => undefined);
   spent.written = items;
   // A Scene StashDB destroys with a Local file (or a Missing one) is not kept for it: its files
   // become Local Scenes with its details, and its Viewers' history moves to them (`local/deleted.ts`).
