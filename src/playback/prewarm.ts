@@ -2,11 +2,13 @@
 // presses Play, so the Play answers at once from stored Releases.
 //
 // "Prepared" means exactly what a Play's preparation leaves (`prepare.ts`): the Hint provider asked,
-// the owner's indexers searched (packs too, as Play looks in them), every NZB to be kept checked on
+// the results Ether saved searched (packs too, as Play looks in them), every NZB to be kept checked on
 // Usenet, torrents checked against the debrid cache, the ranked Releases stored and the Scene marked
 // Available. Nothing is downloaded or started ahead: Ether only checks the debrid cache and never
 // leaves a torrent downloading for a plugin. **No language-model questions**: the prepare machinery
 // runs on a host without `ai`, so the pack tie-breaker is never asked (a Play may still ask later).
+// **No indexer is asked** (`SearchState.savedOnly`): Ether answers Background work's searches from the
+// results it saved, so a Scene with nothing found is not one searched, and a Play searches it at once.
 //
 // **Queue** (`prewarm-queue.ts`): the catalogue job queues new Scenes as it syncs them.
 // **A task of Background work** (`queue-tasks.ts`, `work/job.ts`): wanted when any Scene waits or a
@@ -326,7 +328,7 @@ export async function prewarmStep(given: Host, now = Date.now(), clock: () => nu
     return finish("skipped", `Gave up on ${title} after ${PREWARM_SCENE_MAX_MS / 60_000} minutes.`);
   }
 
-  const step = await prepareCall(host, { item }, now, clock);
+  const step = await prepareCall(host, { item }, now, clock, true);
   if (!step.done) {
     return reply({ done: false, progress: `${describe(state, left.length, now)} ${title}: ${step.progress}`, continueInMs: Math.max(PREWARM_STEP_MS, step.continueInMs ?? 0) });
   }

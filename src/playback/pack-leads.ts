@@ -481,6 +481,8 @@ export interface PackSearchState {
   tried: string[];
   /** Pack searches made. */
   searches: number;
+  /** Made from Background work (`SearchState.savedOnly`). */
+  savedOnly?: boolean;
   stats: PackStats;
   /** Whole releases the last performers' title searches found that do not play now (stored with the rest). */
   found?: Candidate[];
@@ -586,8 +588,10 @@ export async function startPackSearch(
   budget?: CallClock,
   /** The language model's tie-breaker (`pack-ai.ts`), in the prepare job when Ether has a model. */
   asker?: PackTieBreaker,
+  /** Made from Background work (`SearchState.savedOnly`). */
+  savedOnly = false,
 ): Promise<{ found: Candidate | null; state: PackSearchState }> {
-  const state: PackSearchState = { leads: [], queries: host.sources ? packQueries(facts) : [], tried: [], searches: 0, stats: emptyStats() };
+  const state: PackSearchState = { leads: [], queries: host.sources ? packQueries(facts) : [], tried: [], searches: 0, stats: emptyStats(), ...(savedOnly ? { savedOnly } : {}) };
   if (base && host.sources) {
     const found = await take(host, facts, aside, state, await tpbPackLeads(host, base, facts, now), asker);
     if (found) return { found, state };
@@ -651,7 +655,7 @@ export async function searchPacks(
     state.searches += wave.length;
     // A pack search is any Scene's of that performer or Studio, so its answer is kept for a day
     // (`pack-search-cache.ts`).
-    const answers = await Promise.all(wave.map((query) => packSearch(host, query)));
+    const answers = await Promise.all(wave.map((query) => packSearch(host, query, Date.now(), { savedOnly: state.savedOnly })));
     const leads = wave.flatMap((_, i) => packLeadsOf(facts, answers[i]));
     const found = await take(host, facts, aside, state, leads, asker);
     if (found) return found;

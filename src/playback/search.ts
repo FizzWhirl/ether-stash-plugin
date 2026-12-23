@@ -352,6 +352,12 @@ export interface SearchState {
    * `"<why>: <name>"`, for `MissNote`.
    */
   near?: string[];
+  /**
+   * Searches made from Background work: Ether answers them from results it already saved and asks no
+   * indexer (since v0.4.1; `UnattendedIndexerSearch`, `internal/core/indexer_purpose.go` at
+   * v0.4.2-beta.10), so finding nothing says nothing about the indexers.
+   */
+  savedOnly?: boolean;
   /** Each wave's time: the searches, then Ether's debrid check, in seconds (the job's progress). */
   timings?: string[];
 }
@@ -378,12 +384,12 @@ const looksClose = (title: string, words: string[]) => {
 };
 
 /** The searches to make for a Scene: `first` (a hint's exact names), then its own, at most `MAX_SEARCHES`. */
-export function startSearch(facts: SceneFacts, first: string[] = [], alongside: string[] = []): SearchState {
+export function startSearch(facts: SceneFacts, first: string[] = [], alongside: string[] = [], savedOnly = false): SearchState {
   const queries = [...new Set([...first, ...searchQueries(facts)])].slice(0, MAX_SEARCHES);
   // The pack searches ride in the last wave as many as before the short first wave (what a wave
   // of six left over), never in the short first wave itself.
   const spare = queries.length <= FIRST_WAVE ? 0 : (SEARCH_WAVE - (queries.length % SEARCH_WAVE)) % SEARCH_WAVE;
-  return { queries, extra: alongside.slice(0, spare), found: [], searches: 0 };
+  return { queries, extra: alongside.slice(0, spare), found: [], searches: 0, ...(savedOnly ? { savedOnly } : {}) };
 }
 
 /**
@@ -425,7 +431,7 @@ export async function searchWave(host: Host, facts: SceneFacts, state: SearchSta
   const skip = await skippedIndexers(host);
   const replies = await Promise.all(
     asked.map((query, i) =>
-      i >= wave.length ? packSearch(host, query) : sources.resolve({ kind: "indexer_search", query, category: "adult", ...(facts.movie ? MOVIE_RESULTS : FIRST_RESULTS), ...(skip.length > 0 ? { skipIndexers: skip } : {}) }),
+      i >= wave.length ? packSearch(host, query, Date.now(), { savedOnly: state.savedOnly }) : sources.resolve({ kind: "indexer_search", query, category: "adult", ...(facts.movie ? MOVIE_RESULTS : FIRST_RESULTS), ...(skip.length > 0 ? { skipIndexers: skip } : {}) }),
     ),
   );
   const searched = Date.now();
@@ -433,7 +439,7 @@ export async function searchWave(host: Host, facts: SceneFacts, state: SearchSta
   // as when Ether throws (#7). The search is made again from the start; the last wave's pack
   // searches are dropped here, but `packSearch` kept those an indexer answered.
   if (wave.length > 0 && state.found.length === 0 && replies.slice(0, wave.length).every(noIndexerAnswered)) {
-    for (let i = 0; i < wave.length; i++) await noteIndexerAnswer(host, replies[i]);
+    if (!state.savedOnly) for (let i = 0; i < wave.length; i++) await noteIndexerAnswer(host, replies[i]);
     throw new Error(NO_INDEXER_ANSWERED);
   }
   state.queries = state.queries.slice(wave.length);
@@ -469,7 +475,7 @@ export async function searchWave(host: Host, facts: SceneFacts, state: SearchSta
   state.found = [...state.found, ...fresh];
   // Set-up step 4: an indexer answered one of the Scene's own searches (`status/setup.ts`; a pack
   // search notes its own, `packSearch`).
-  for (let i = 0; i < wave.length; i++) await noteIndexerAnswer(host, replies[i]);
+  if (!state.savedOnly) for (let i = 0; i < wave.length; i++) await noteIndexerAnswer(host, replies[i]);
   return answers;
 }
 

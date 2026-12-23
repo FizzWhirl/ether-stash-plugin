@@ -39,9 +39,9 @@ export const PREWARM_PER_SYNC = 30;
 /** At most this many Scenes waiting; past it the oldest are dropped. */
 export const PREWARM_QUEUE_MAX = 200;
 /**
- * Scenes the prewarm job starts on in one UTC day. Each costs about 6–20 indexer searches, so 40
- * keeps prewarm to roughly 250–800 a day on the owner's indexers, whatever a busy day brings. The
- * rest wait for the next day.
+ * Scenes the prewarm job starts on in one UTC day. Its searches ask no indexer
+ * (`prewarm.ts`); each may spend Usenet and debrid checks, which 40 keeps to a share of the day's,
+ * whatever a busy day brings. The rest wait for the next day.
  */
 export const PREWARM_PER_DAY = 40;
 
