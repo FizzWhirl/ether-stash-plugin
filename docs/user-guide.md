@@ -233,7 +233,10 @@ Release in the feed named by that code is Matched to it, as Play finds Releases 
 lists some JAV titles a second time among its movies: those copies, told by the product code their
 title starts with, are left out. With ThePornDB alone a search shows its JAV titles and movies
 with its Scenes; when several searches follow each other quickly, they may come a little later. A movie is
-one long Scene, not linked to the Scenes inside it. Rules can tell them apart by **Scene type**
+one long Scene, not linked to the Scenes inside it. Its Releases are Matched by its title and volume with
+its Studio or year (the running time decides when a volume's Release names neither), never by a Performer: a
+Release cut into the film's scenes ("Split Scenes") is not taken, since no one file of it is the movie, and
+Packs are not searched for it. Rules can tell them apart by **Scene type**
 (JAV or Movie; a Scene has none).
 
 With a StashDB key as well, StashDB is the record and ThePornDB fills only what it lacks. All of

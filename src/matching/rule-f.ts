@@ -18,6 +18,7 @@
 // (docs/research/release-matching.md: `matchesRefined` 2026-11-21, here `refinedVerdict`; how a Studio's name is read,
 // and compilations, 2026-11-28): measure a change on those fixtures before keeping it.
 
+import { movieVerdict } from "./movie.ts";
 import { titleCode } from "./product-code.ts";
 
 /** What rule (f) needs to know about a Scene. */
@@ -53,6 +54,11 @@ export interface SceneFacts {
    * Not used by rule (f) itself.
    */
   credited?: string[];
+  /**
+   * A movie (Scene type Movie): its releases are named by title, volume and Studio, and read by
+   * `movie.ts`, not rule (f). `timed`: its running time is known, so Play tells another film by it.
+   */
+  movie?: { timed: boolean };
 }
 
 /** Lowercase, letters and digits only: `Nubiles.net` → `nubilesnet`. */
@@ -330,7 +336,7 @@ export function codeMatches(scene: SceneFacts, release: string): boolean {
  * Why the Match rule refused a Release: the first step that refused it. Short words, for the
  * Scene's miss note and the Play's log line.
  */
-export type Why = "pack" | "extra" | "image set" | "no performer" | "date off" | "no studio or title" | "title";
+export type Why = "pack" | "extra" | "image set" | "no performer" | "date off" | "no studio or title" | "title" | "part of a film";
 
 /** Results the Match rule refused, counted by `Why` (a Scene's miss note, a search's state). */
 export type WhyCounts = Partial<Record<Why, number>>;
@@ -342,11 +348,12 @@ const MATCH: Verdict = { match: true };
 const refused = (why: Why): Verdict => ({ match: false, why });
 
 /**
- * The Match rule with its reason: never an image set, then the scene-code shortcut, then rule (f)
+ * The Match rule with its reason: never an image set; a movie by its own rule (`movie.ts`); else the scene-code shortcut, then rule (f)
  * as refined on 2026-11-21 (`refinedVerdict`; docs/research/release-matching.md, "Many more names").
  */
 export function releaseVerdict(scene: SceneFacts, release: string): Verdict {
   if (isImageSet(release)) return refused("image set");
+  if (scene.movie) return movieVerdict(scene, release);
   if (codeMatches(scene, release)) return MATCH;
   return refinedVerdict(scene, release);
 }
@@ -399,6 +406,8 @@ const IMAGE_SET_WORD = /(?:^|[^a-z0-9])(?:image|img|pic|photo)[ ._-]*sets?(?:[^a
 export const isImageSet = (release: string): boolean => IMAGE_SET_WORD.test(release);
 /** An extra of a Scene, never the Scene itself, and the other way round. */
 const EXTRA_WORD = /\b(?:bts|behind the scenes|featurettes?|interviews?)\b/i;
+/** Whether a title or a release name says it is an extra. */
+export const isExtra = (name: string): boolean => EXTRA_WORD.test(name.replace(/[._-]/g, " "));
 /** Where a release name's tech tail starts: `XXX`, a resolution, a codec, a container. */
 const TECH_TAIL = /(?:^|[ ._[(-])(?:xxx|(?:2160|1080|720|480|360)p|xvid|4k|webrip|mp4|hevc|x26[45])(?:[ ._\])-]|$)/i;
 /** Title words that say what kind of video it is, not which: alone they identify nothing. */
@@ -692,7 +701,7 @@ function compilationMatches(scene: SceneFacts, release: string): boolean {
 function refinedVerdict(scene: SceneFacts, raw: string): Verdict {
   if (PACK_WORD.test(raw)) return refused("pack");
   const release = raw.replace(UPLOAD_DATE, "");
-  if (EXTRA_WORD.test(scene.title.replace(/[._-]/g, " ")) !== EXTRA_WORD.test(release.replace(/[._-]/g, " "))) return refused("extra");
+  if (isExtra(scene.title) !== isExtra(release)) return refused("extra");
   if (compilationMatches(scene, release)) return MATCH;
   const dated = hasDate(release);
   const performer = performerMatches(scene, release);

@@ -143,6 +143,7 @@ const compact = (f: SceneFacts): SceneFacts => ({
   performers: f.performers,
   ...(f.studioAliases?.length ? { studioAliases: f.studioAliases } : {}),
   ...(f.code ? { code: f.code } : {}),
+  ...(f.movie ? { movie: f.movie } : {}),
 });
 
 /** Read one more page of the Favourite's Scenes into the pass's chunks; `held` is updated in place. */

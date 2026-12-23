@@ -45,6 +45,7 @@
 // plan §5.4 has the numbers).
 
 import { codeMatches, dateNear, datesIn, studioMatches, studioNamedWhole, titleMatches, type SceneFacts } from "./rule-f.ts";
+import { movieVerdict } from "./movie.ts";
 import { titleCode } from "./product-code.ts";
 
 const words = (s: string) => s.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w !== "");
@@ -292,6 +293,9 @@ function dayAloneScore(facts: SceneFacts, path: string): number | null {
   return 8 + agree;
 }
 
+/** A movie's file in a Pack: named whole (`movie.ts`), so as strong as a file of the exact day. */
+const MOVIE_SCORE = 8;
+
 /**
  * `packFileScore` for one Scene over many files (a pack holds up to 1,500): a file with none of the
  * title's words, no date within a day and no whole title cannot Match, and is passed over cheaply.
@@ -300,6 +304,8 @@ function dayAloneScore(facts: SceneFacts, path: string): number | null {
  * only file of the Scene's day (`onlyFileOfTheDay`).
  */
 export function packMatcher(facts: SceneFacts, pack?: PackSeen): (path: string) => number | null {
+  // A film's own file is named as its releases are; a scene of it, by Performer or day, is not it.
+  if (facts.movie) return (path) => (movieVerdict(facts, basename(path).replace(/\.[a-z0-9]{2,4}$/i, "")).match ? MOVIE_SCORE : null);
   const onlyOfDay = onlyFileOfTheDay(facts, pack);
   const folder = pack ? sharedFolder(pack.videos) : "";
   const telling = new Set(tellingWords(facts, facts.title));

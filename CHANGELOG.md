@@ -56,6 +56,10 @@ libraries, are not touched.
   they came some minutes later, and a search for a product code first showed nothing.
   Words searched before a switch was turned on are looked up again at once.
 
+- **ThePornDB's movies are found to play:** a movie's Releases carry its title, volume and Studio but no
+  Performer, so nearly all were refused. They are now Matched by those. A Release of the film cut into
+  its scenes is not taken, nor another Studio's film of the same name.
+
 - **Trending on StashDB** is no longer listed without a StashDB key: neither the Group nor, with
   ThePornDB alone, the saved filter.
 

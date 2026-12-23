@@ -732,3 +732,24 @@ rule either: the `LTP…` names with a date or a resolution after the code stay 
 none of the 25,431 fixture names either, neither change can be shown to help. Not measured: the
 add-on's other searches for these Scenes, and indexers the Owner has not set up (JAV is posted
 mostly on trackers neither indexer covers: 35 of the 40 JAV Scenes found nothing).
+
+## Movies (2026-12-23)
+
+ThePornDB's movies (#134, `matching/movie.ts`). A movie's Release carries no Performer, which rule (f) asks
+for first. 47 movies' titles were searched once each on a throwaway Ether with the Owner's indexers: 11
+volumes of well-known series, which the rule was written on, then 36 picked at random from what 20 one-word
+searches brought in (generic titles from small Studios), which it was not. Every name taken was read by
+hand. The harvests are not kept in the repository.
+
+| | Movies | Named by some result | Rule (f) | The movie rule | Wrong |
+|---|---|---|---|---|---|
+| Series volumes | 11 | 11 | 3 | 8 | 0 |
+| Random | 36 | 2, and 3 with no Studio or year | 0 | 2 | 0 |
+
+- One of rule (f)'s three was wrong: `<Performer> - <Title> 13`, one scene of the film.
+- The three volumes not found: one is out in split scenes alone, one had only other volumes, and one's
+  Release names neither Studio nor year while another Studio has a volume 5 of that title (`Young &
+  Beautiful`) and ThePornDB gives no running time to tell them apart.
+- About half the names of a film are `Split Scenes`: refused, as no one file is the film.
+- ThePornDB's date is up to two years off the Release's year, and more for a later sale (2024 for a film
+  of 2004): a volume with the Studio named is taken at any year.

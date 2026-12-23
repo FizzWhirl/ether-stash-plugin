@@ -1324,3 +1324,15 @@ Performer, Studio or Tag take StashDB ids only. No kind item field or manifest p
   before, `SSIS-196` answered nothing until Background work ran, up to 15 minutes later. It waits for the pace only while
   nothing is found, or for a product code's JAV titles; waiting always made a third search in a row take 9 s. A search's ask is keyed by the lists it reads too (`searchLists`):
   words searched before a switch was on stayed "done" for a day.
+
+## #134 Movies Matched by title, volume and Studio (2026-12-23)
+
+- **`matching/movie.ts`** answers for a Scene whose facts say `movie` (Scene type Movie), before the code shortcut and rule
+  (f), and for a file's own name in a Favourite's Pack. Play itself opens no Pack for a movie (`isPackFor`). Measured in `docs/research/release-matching.md`, "Movies".
+- **A volume whose Release names neither Studio nor year** is taken only when the movie has a running time (`timed`):
+  Play's length check then tells two Studios' films of one title apart.
+- **Not done:** the recent-release feed looks no movie up, so a movie becomes Available by a Play or by being prepared ahead.
+  Two of ThePornDB's listings of one movie both Match a Local file, which is then identified as neither.
+- **A movie's one wave of searches waits up to 8 s** for every indexer: at 3 s a throwaway's Play missed Releases the harvest had.
+- **Kleverig's two Japanese sections** (30 and 31) were read on a throwaway: 17 Threads in 400 days, all in 31, all films, no
+  product code. They bring no JAV title a Release.

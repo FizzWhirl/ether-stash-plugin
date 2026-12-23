@@ -74,5 +74,6 @@ export function sceneFacts(scene: StashScene): SceneFacts {
     studioAliases: studioAliases(scene),
     code: scene.code,
     creditedAs: creditedAs(scene),
+    ...(scene.sceneType === "Movie" ? { movie: { timed: !!scene.duration } } : {}),
   };
 }
