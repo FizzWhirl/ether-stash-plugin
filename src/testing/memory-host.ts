@@ -151,6 +151,8 @@ export interface MemoryHostOptions {
   folders?: FakeTree;
   /** Polls a background hash job takes before it is done (default 1). */
   hashPolls?: number;
+  /** Ether v0.4.2: `frontend.artURL`, and artwork by `blobRef`, which an older Ether refuses (default). */
+  storedArt?: boolean;
   /** A fake network: URL to bytes, with an optional declared content type. */
   network?: Record<string, NetworkResource>;
   /**
@@ -337,6 +339,15 @@ export class MemoryHost implements Host {
         // `absolute`: Ether prefixes the address the app used (`X-Ether-Origin`, ether#772).
         return { url: opts.absolute && this.origin ? this.origin + path : path };
       },
+      // Ether v0.4.2's, for a stored image alone (`adapterArtURL`, internal/app/frontend_adapter_art.go):
+      // one that is not stored is not found.
+      ...(options.storedArt && {
+        artURL: ({ blobRef, absolute }) => {
+          if (!this.blobs.has(blobRef)) throw new Error("not found");
+          const path = `/stash/.ether-art/${encodeURIComponent(blobRef)}`;
+          return { url: absolute && this.origin ? this.origin + path : path };
+        },
+      }),
     };
 
     this.http = {
@@ -463,6 +474,8 @@ export class MemoryHost implements Host {
           store = new Map();
           this.itemsByKind.set(kind, store);
         }
+        // As Ether v0.4.1's `validateKindItem` (host_kinds.go): one bad item refuses the whole write.
+        if (!this.frontend.artURL && items.some((i) => i.art?.some((a) => !a.url))) throw new Error("each art entry needs a distinct role and a url");
         for (const item of items) store.set(item.id, item);
         return items.length;
       },

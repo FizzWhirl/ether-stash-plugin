@@ -34,6 +34,7 @@ import { sceneStreams, sharedTicketURL, storedReleases, ticketURL, toStashScene,
 import { UnsupportedFilter } from "./criteria.ts";
 import { readFilters } from "../catalogue/filters.ts";
 import { forKodi, KODI_OPERATIONS } from "./kodi.ts";
+import { kodiPictures } from "./kodi-pictures.ts";
 import { leftoverWords, type Understood } from "./understand.ts";
 import { recordMiss } from "../words/learned.ts";
 import { isTitleOf, type AnsweredBy, type Item } from "./title-search.ts";
@@ -342,7 +343,7 @@ export async function answer(host: Host, request: GraphQLRequest, options: Graph
   const result = await answerData(host, kodi ? { ...request, operationName: kodi } : request, { ...options, kodi: Boolean(kodi) });
   // Before Kodi's reshaping, so a filled-in null image becomes the empty string Kodi needs.
   if (result.data) result.data = fillSelection(result.data, request.query, request.operationName, derived);
-  if (kodi && result.data) result.data = forKodi(result.data);
+  if (kodi && result.data) result.data = forKodi(result.data, await kodiPictures(host, result.data, options.answerBy));
   if (result.data && typeof result.data === "object") {
     const root = /^\s*mutation\b/.test(request.query ?? "") ? "Mutation" : "Query";
     result.data = { __typename: root, ...(result.data as object) };

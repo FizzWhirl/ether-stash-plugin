@@ -1048,9 +1048,10 @@ Known limits:
   show StashDB's first 200 by name without filtering out rows with 0 Scenes here; Performers uses
   StashDB's own count. With ThePornDB alone, those screens list ThePornDB's first 50 rows in its
   own order. Most Performers are easier to reach by a saved filter or in StashFlow.
-- Markers screens are empty, Tags have no images, and Local Scene thumbnails and Studio logos
-  StashDB has only as SVG are blank (Kodi's artwork loader cannot sign in to fetch the converted
-  ones). ThePornDB Scene covers load directly from ThePornDB.
+- Markers screens are empty and Tags have no images. Local Scene thumbnails and Studio logos StashDB
+  has only as SVG need Ether 0.4.2, and are blank before it. A Local Scene with an image beside its
+  video shows a card with its title instead, and in a very long list the last of these pictures can
+  be blank. ThePornDB Scene covers load directly from ThePornDB.
 - Kodi's Stash add-on's lower-resolution playback option does nothing: there is one stream.
 
 ## Other Ether apps
@@ -1102,7 +1103,7 @@ In StashFlow, and in Kodi where it offers the same screen:
   order Play tries them: those that start at once first, then Usenet Releases not checked yet,
   then torrents to download. A Usenet Release Ether finds broken (articles missing, or it failed
   to play) is dropped from the menu and from Direct. Direct picks automatically and tries the
-  next Release if one fails (for a VR Scene it names the first one, so a 3D Release still plays); a Release you choose plays alone, and if it fails you are told so. Ether's own apps list the same versions.
+  next Release if one fails (for a VR Scene it names the first one, so a 3D Release still plays; with Ether 0.4.2 every 3D Release of it can); a Release you choose plays alone, and if it fails you are told so. Ether's own apps list the same versions.
   Kodi still has one stream.
 - **Images load straight from StashDB.** The phone contacts stashdb.org, and images are missing
   while StashDB cannot be reached from it.

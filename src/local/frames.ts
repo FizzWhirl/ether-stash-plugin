@@ -57,13 +57,13 @@ export async function localFrame(host: Host, sceneId: string): Promise<Cached | 
 /**
  * What a Local Scene's picture is now, for its link (`localPictureLink`): an image beside its video,
  * else its frame, else none (the card). StashFlow keeps a picture by its link, so the link must
- * change when a frame is taken or an image appears (#125).
+ * change when a frame is taken or an image appears (#125). `frame`: the frame's ref, when it is one.
  */
-export async function pictureStamp(host: Host, sceneId: string): Promise<string | undefined> {
+export async function pictureStamp(host: Host, sceneId: string): Promise<{ stamp: string; frame?: string } | undefined> {
   const picture = await localPicture(host, sceneId).catch(() => null);
-  if (picture) return picture.id;
+  if (picture) return { stamp: picture.id };
   const frame = await localFrame(host, sceneId).catch(() => undefined);
-  return frame ? `f-${cardStamp(frame[0])}` : undefined;
+  return frame && { stamp: `f-${cardStamp(frame[0])}`, frame: frame[0] };
 }
 
 /**

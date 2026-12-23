@@ -9,16 +9,17 @@ export const LOCAL_FILE_FIELD = "localFile";
 /** "yes" on a Local Scene: the Unmatched Group, and the console's filter. */
 export const LOCAL_SCENE_FIELD = "localScene";
 
-/** The item with its Local-file marks: Available, and "has a Local file". */
-export function withLocalFile(item: KindItemInput): KindItemInput {
+/** The item with its Local-file marks: Available, "has a Local file", and listed. */
+export function withLocalFile({ hidden: _, ...item }: KindItemInput): KindItemInput {
   return { ...item, fields: { ...(item.fields ?? {}), availability: "yes", [LOCAL_FILE_FIELD]: "yes" } };
 }
 
 /**
- * The item kept, with its id and Ether's state of it, but hidden from StashFlow's lists: not
- * Available, and `localFile` "no", which the adapter leaves out of every list while hiding is on
+ * The item kept, with its id and Ether's state of it, but hidden from every list: `hidden` for
+ * Ether's own library (v0.4.2), and for StashFlow's lists, which Ether still hands it to, not
+ * Available and `localFile` "no", which the adapter leaves out of every list while hiding is on
  * (`sceneQuery`'s `hideMissing`, `hidden.ts`).
  */
 export function hiddenFromLists(item: KindItemInput): KindItemInput {
-  return { ...item, fields: { ...(item.fields ?? {}), availability: "no", [LOCAL_FILE_FIELD]: "no" } };
+  return { ...item, hidden: true, fields: { ...(item.fields ?? {}), availability: "no", [LOCAL_FILE_FIELD]: "no" } };
 }

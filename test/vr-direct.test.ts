@@ -12,6 +12,7 @@ import type { KindItemInput } from "../src/host.ts";
 import { localScanStep } from "../src/local/scan.ts";
 import { releaseToken } from "../src/playback/choice.ts";
 import type { Candidate } from "../src/playback/search.ts";
+import { resolve } from "../src/playback/resolve.ts";
 import { ReleaseStore } from "../src/playback/store.ts";
 import { answer } from "../src/stash/graphql.ts";
 import { stashRoute } from "../src/stash/routes.ts";
@@ -91,6 +92,18 @@ describe("Direct on a VR Scene", () => {
     assert.equal(found.sceneStreams[0]!.url, found.paths.stream);
     const streams = await sceneStreams(host);
     assert.match(streams[0]!.url, new RegExp(`source=r-${releaseToken(SBS)}&fallback=1`));
+  });
+});
+
+describe("Play of a VR Scene", () => {
+  it("lets Ether open its 3D Releases unasked (`allowStereo`), and says nothing of another Scene's", async () => {
+    for (const [tags, allowed] of [[["Virtual Reality"], true], [["Blowjob"], undefined]] as const) {
+      const { host, ready } = hostWith([...tags], [SBS, LOWER]);
+      await ready;
+      const reply = (await resolve(host, { item: sceneToItem(scene([...tags]), true) })) as { sources: unknown[]; allowStereo?: boolean };
+      assert.equal(reply.sources.length, 2);
+      assert.equal(reply.allowStereo, allowed);
+    }
   });
 });
 

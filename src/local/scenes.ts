@@ -19,7 +19,7 @@ import type { CatalogueFilters } from "../catalogue/filters.ts";
 import { fitSummary, ITEM_SHAPE, LENGTH_MINUTES_FIELD, PERFORMER_IDS_SHAPE, releasedAt, SCENE_LEVEL, sceneToItem } from "../catalogue/item.ts";
 import { KIND } from "../catalogue/kind.ts";
 import { isThePornDbId, localSceneId } from "../catalogue/scene-id.ts";
-import type { Host, KindItemInput, KindsService } from "../host.ts";
+import { servesStoredArt, type Host, type KindItemInput, type KindsService } from "../host.ts";
 import type { StashScene } from "../stashdb/client.ts";
 import type { Filled } from "./auto-fill.ts";
 import { GUESS_LABEL, GUESSED_FIELD, LocalSceneDetailsStore, type Guess, type LocalSceneDetails } from "./details.ts";
@@ -57,7 +57,7 @@ export function guessedDetails(path: string, filled: Filled): LocalSceneDetails 
 }
 
 /** A Local Scene's item, from its first Local file and its details. */
-export function localSceneItem(file: LocalFileRecord, details: LocalSceneDetails = guessedDetails(file.path, { performers: [] }), picture?: string): KindItemInput {
+export function localSceneItem(file: LocalFileRecord, details: LocalSceneDetails = guessedDetails(file.path, { performers: [] }), picture?: { stamp: string; frame?: string }): KindItemInput {
   const id = file.sceneId ?? localSceneIdOf(file) ?? localSceneId("");
   const fields: Record<string, unknown> = { stashId: id, [LOCAL_SCENE_FIELD]: "yes" };
   const duration = Math.round(file.probe?.durationSec ?? 0);
@@ -88,7 +88,7 @@ export function localSceneItem(file: LocalFileRecord, details: LocalSceneDetails
     hints: {
       ...(details.date ? { date: details.date } : {}),
       // What its picture is (`pictureStamp`): its link in StashFlow changes with it.
-      ...(picture ? { picture } : {}),
+      ...(picture ? { picture: picture.stamp } : {}),
       stash: {
         studio: details.studio ?? null,
         performers: details.performers,
@@ -100,6 +100,8 @@ export function localSceneItem(file: LocalFileRecord, details: LocalSceneDetails
     // When it came: StashFlow's `created_at` (`sceneTime`, `stash/scenes.ts`), which it needs set.
     etag: new Date(file.seenAt).toISOString(),
   };
+  // Its frame, for Ether's own library.
+  if (picture?.frame) item.art = [{ role: "thumb", blobRef: picture.frame }];
   if (details.details?.trim()) item.summary = fitSummary(details.details.trim());
   if (duration > 0) item.index = duration;
   const released = releasedAt(details.date ?? null);
@@ -123,5 +125,7 @@ export function kindsOf(host: Host): KindsService {
 export async function writeLocalScene(host: Host, file: LocalFileRecord, options: { details?: LocalSceneDetails; hidden?: boolean } = {}): Promise<void> {
   const id = file.sceneId ?? localSceneIdOf(file) ?? localSceneId("");
   const details = options.details ?? (await new LocalSceneDetailsStore(host.kv).get(id)) ?? undefined;
-  await kindsOf(host).upsert(KIND, [options.hidden ? hiddenLocalSceneItem(file, details) : localSceneItem(file, details, await pictureStamp(host, id))]);
+  const picture = options.hidden ? undefined : await pictureStamp(host, id);
+  if (picture && !servesStoredArt(host)) delete picture.frame;
+  await kindsOf(host).upsert(KIND, [options.hidden ? hiddenLocalSceneItem(file, details) : localSceneItem(file, details, picture)]);
 }

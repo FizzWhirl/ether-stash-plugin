@@ -2,7 +2,8 @@
 
 **Read at Ether v0.4.1** (tag `v0.4.1`, commit `ddf83ae46`, 2026-12-15), the oldest supported
 (`.github/ether-release`, the manifest's `minEther`) and the newest checked (`.github/ether-latest`);
-`.github/ether-release.sha256` holds their builds.
+`.github/ether-release.sha256` holds their builds. "Used where Ether has it" below was read at
+v0.4.2-beta.10 (commit `0e9887a2e`, 2026-12-23).
 
 Each line names where the behaviour is in Ether's source (paths under `internal/` at that tag,
 with the symbol), or where it was measured, and where the add-on depends on it. For each new
@@ -100,10 +101,23 @@ that moved, keeping what the oldest supported Ether needs.
 | `folders.hashStart`, `folders.hashPoll`, `folders.hashCancel` | A file's `md5` or Stash-compatible `phash` as a job polled across calls and cancelled on timeout | `FoldersHashStart`, `FoldersHashPoll`, `FoldersHashCancel`, `plugins/hash_jobs.go` | `src/local/claim.ts` |
 | `folders.frame` | A frame of a Local file as a PNG blob ref | `FoldersFrame`, `plugins/folder_video.go` | `src/local/frames.ts` |
 
-## Open upstream requests that change this contract
+## Used where Ether has it (v0.4.2)
 
-- ether#1446 (open): guided setup cannot pair a device inside a step, so the app step hands out a
-  sign-in to paste and links to Connect apps.
-- ether#1505 (closed 2026-12-15, after v0.4.1; in the v0.4.2 betas): adapter plays count as started,
+The oldest supported Ether has none of these; each is told apart or ignored there.
+
+| Behaviour | Source | On v0.4.1 | Add-on |
+|---|---|---|---|
+| `hidden: true` on an upserted item leaves it out of Ether's own browse, search and shelves. `kinds.items`, the adapter's `kinds.browse` and direct reads still have it, so the adapter keeps its own filter. A write without it lists the item again (ether#1801). | `docs/plugin-kinds.md`; checked on a test Ether | Ignored | `src/local/file-marks.ts` |
+| `allowStereo: true` on a resolve reply lets an automatic Play open its sources read as 3D (ether#1803) | `ResolveAllowStereo`, `plugins/adapters/kindresolver.go` | Ignored | `resolve` in `src/playback/resolve.ts` |
+| `art[].blobRef` in place of `url`: a stored image as an item's artwork (ether#1802) | `validateKindItem`, `plugins/host_kinds.go` | The whole upsert refused | `servesStoredArt` in `src/host.ts`; `src/local/scenes.ts` |
+| `frontend.artURL({blobRef, absolute})`: a link to a stored image that needs no sign-in, for 20 minutes, minted only while answering an adapter request. Any query on it answers 404. | `adapterDirectoryArtwork`, `ServeAdapterArtwork`, `app/frontend_adapter_art.go` | Absent | `src/stash/kodi-pictures.ts` |
+
+## Upstream changes not used yet
+
+- ether#1807 (v0.4.2): `visibleWhen` can test whether an integration's key is saved. On v0.4.1 such a
+  field never shows, so it waits for `minEther` 0.4.2 (#126).
+- ether#1446 (v0.4.2): a set-up step can pair an app (`pairing: {adapter}`). StashFlow cannot pair, so
+  the app step hands out a sign-in to paste.
+- ether#1505 (v0.4.2): adapter plays count as started,
   and watched time, resume and completion need `frontend.streamURL(item, {deviceName})` and
   `frontend.reportPlayback`. Adopting it adds a row under Host calls.
