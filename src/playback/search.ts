@@ -239,7 +239,7 @@ export const NO_INDEXER_ANSWERED = "no indexer answered (each was busy, failing 
  * refused (`host_busy`, an error), timed out or was paused after repeated failures (`skipped` with
  * `reason: "paused_backoff"`). Ether answers that with no error (`resolveIndexerSearch`,
  * `internal/plugins/adapters/kindresolver.go` at v0.3.33: "for a plugin that is simply 'no
- * releases'"), and from v0.3.33 it is routine for Background work's searches: the pacer turns one
+ * releases'"), and from v0.3.33 the pacer turns a background request (New releases' poll)
  * away after 8 s while a Play keeps the indexer busy (`maxBackgroundPaceWait`,
  * `internal/newznab/pacer.go`). Such an answer is a failed search, not "nothing found" (#7).
  * Not unanswered: an indexer still answering (`pending`: a Play's search stops waiting at 3 s,

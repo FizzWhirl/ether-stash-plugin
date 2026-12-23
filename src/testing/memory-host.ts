@@ -696,6 +696,15 @@ export const textKept = (excludeQuery: string | undefined) => {
 
 /** What a fake `sources.resolve` knows: search results, the debrid cache, and releases' files. */
 export interface FakeSourcesOptions {
+  /**
+   * While it answers true, `indexer_search` is a scheduled job's: no indexer is asked, and Ether
+   * answers from the results it saved (`saved`), else lists each indexer `skipped`
+   * (`UnattendedIndexerSearch`, `internal/core/indexer_purpose.go`; `IndexerSkipReasonCacheOnly`,
+   * `internal/core/kinditem.go`, at v0.4.2-beta.10; on live 2026-12-23).
+   */
+  background?: () => boolean;
+  /** The results Ether saved, as a `background` search finds them. */
+  saved?: Array<Record<string, unknown>>;
   /** `indexer_search` results for a query (candidates as Ether returns them). */
   search?: (query: string) => Array<Record<string, unknown>>;
   /** Info hashes a debrid service holds. */
@@ -789,6 +798,11 @@ export function fakeSources(options: FakeSourcesOptions): NonNullable<Host["sour
       switch (q.kind) {
         case "indexer_search":
         {
+          if (options.background?.()) {
+            const saved = options.saved ?? [];
+            const row = { indexerId: "1", indexer: "Fake indexer", ms: 0 };
+            return { candidates: saved, indexers: [saved.length > 0 ? { ...row, status: "answered" as const, results: saved.length } : { ...row, status: "skipped" as const, reason: "This search only uses saved results." }] };
+          }
           const candidates = options.search?.(q.query ?? "") ?? [];
           const indexers = options.indexers ?? (options.search ? [{ indexerId: "1", indexer: "Fake indexer", status: "answered" as const, results: candidates.length, ms: 1 }] : []);
           return { candidates, indexers };

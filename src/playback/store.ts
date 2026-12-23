@@ -44,8 +44,9 @@ export interface SceneReleases {
   checkedAt: number;
   /**
    * When a search last ran for the Scene (ms; play-tiers decision 29): only the prepare job's search
-   * sets it. The two "searched lately" checks read it (Prepared ahead, opening a Scene). Absent:
-   * never searched.
+   * sets it, and only for a Play's (`SearchState.savedOnly`). What asks whether the Scene was searched
+   * reads it: Prepared ahead, opening a Scene, a Play's "nothing found" and the prepare job's repeat.
+   * Absent: never searched.
    */
   searchedAt?: number;
   /** When the add-on last handed these Releases to Ether (ms), for the 15-minute rule. */

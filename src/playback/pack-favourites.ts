@@ -9,8 +9,8 @@
 // hold many of their Scenes, but a Play can list only a few packs before it must answer
 // (`PACK_WINDOW_MS`): an NZB listing is a grab through the indexer, 15–20 s. So for every Viewer's
 // favourite Studio and performer, this task of Background work (`queue-tasks.ts`) searches their packs the way a Play would
-// (`<Studio> siterip`, `<Studio> megapack`, `<name> megapack`, `<name> pack`, answers kept a day in
-// `pack-search-cache.ts`) and lists them one at a time, leaving each pack's file list
+// (`<Studio> siterip`, `<Studio> megapack`, `<name> megapack`, `<name> pack`, answered from the
+// results Ether saved, `SearchState.savedOnly`) and lists them one at a time, leaving each pack's file list
 // (`PackStore`, a durable blob, matched for free by the next Play) and its days (`pack-index.ts`, which tell a
 // Play which part of a series holds its Scene). A favourite newly starred goes first; each is
 // looked at again every `RESCAN_MS` for new packs, and packs listed before are not listed again.
@@ -28,10 +28,9 @@
 // (`dropUnstarredChecks`). Starred again, its next pass, when due, Matches only what is new.
 //
 // **Costs, and the owner's indexers:** one search or one listing a call, calls `STEP_MS` apart, and
-// at most so many NZB listings a UTC day (indexers count grabs) and packs per favourite a pass. The
-// owner sets both, how often a favourite is looked at again, and whether the job runs at all
-// (settings `packFavourites*`, `limitsOf`; defaults `GRABS_PER_DAY`, `LISTINGS_PER_FAVOURITE`,
-// `RESCAN_MS`). A debrid-cached torrent's listing (about a second) is not a grab. While a
+// at most so many NZB listings a UTC day (indexers count grabs) and packs per favourite a pass
+// (`LISTINGS_PER_FAVOURITE`). The owner sets the first (`GRABS_PER_DAY` unless set) and whether the
+// job runs at all (settings `packFavourites*`, `limitsOf`). A debrid-cached torrent's listing (about a second) is not a grab. While a
 // Play's preparation is going the job waits (`YIELD_MS`), as prewarming does. Nothing is
 // downloaded: a listing reads a torrent's file list from the debrid service or an NZB's from the
 // NZB itself.

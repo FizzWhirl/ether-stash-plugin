@@ -7434,9 +7434,9 @@
     const written = wanted2.map((each) => withStashDbPerformers(each, twins2));
     const items = written.map((s) => local2.has(s.id) ? withLocalFile(sceneToItem(s, true, filters)) : sceneToItem(s, available.has(s.id), filters));
     await kinds.upsert(KIND, items);
-    if (options.newScenes && await preparesAhead(host)) {
+    if (options.newScenes) {
       const isNew = (s) => nowMs - Date.parse(s.created) <= NEW_SCENE_WITHIN_MS;
-      await queueForPrewarm(host.kv, written.map((scene, i) => ({ scene, item: items[i], isNew: isNew(scene) })), PREWARM_PER_SYNC, nowMs);
+      await queueForPrewarm(host.kv, written.map((scene, i) => ({ scene, item: items[i], isNew: isNew(scene) })), await preparesAhead(host) ? PREWARM_PER_SYNC : 0, nowMs);
     }
     await Promise.resolve(host.kv.put(HELD_KEY, "1")).catch(() => void 0);
     await rememberNames(host, wanted2);
@@ -21990,12 +21990,22 @@ Answer with the JSON object only.` }
     const on = await preparesAhead(host);
     if (on) await queueTrending(host, now, stashdb).catch(() => 0);
     const state = await readPrewarmState(host.kv);
+    if (!on) await dropUnasked(host, state);
     if (state.current?.asked || (await askedScenes(host)).length > 0) return "opened";
     if (!on) return null;
     const queue = await readQueue(host.kv);
     if (waiting(queue, state).length === 0 && dueRetries(state, now).length === 0) return null;
     if (dayIsFull(state, now)) return null;
     return "waiting";
+  }
+  async function dropUnasked(host, state) {
+    const dropped = [state.current, state.aside].filter((s) => s !== void 0 && !s.asked);
+    if (dropped.length === 0) return;
+    if (!state.current?.asked) delete state.current;
+    delete state.aside;
+    const runs = new PackRunStore(host);
+    for (const { id } of dropped) if ((await runs.get(id))?.savedOnly) await runs.delete(id);
+    await host.kv.put(STATE_KEY, JSON.stringify(state));
   }
   var TRENDING_PREWARM = 10;
   var TRENDING_DAY_KEY = "prewarm/trending-day";
@@ -22066,10 +22076,11 @@ Answer with the JSON object only.` }
     const kv = host.kv;
     const state = await readPrewarmState(kv).catch(() => emptyPrewarmState());
     const on = await preparesAhead(given);
+    if (!on) await dropUnasked(host, state);
     const left = on ? waiting(await readQueue(kv), state) : [];
     const due = on ? dueRetries(state, now).map((r) => r.id).filter((id2) => !left.includes(id2)) : [];
     const retryOf = (id2) => (state.retries ?? []).find((r) => r.id === id2);
-    let inHand = state.current && (state.current.asked || left.includes(state.current.id) || on && retryOf(state.current.id)) ? state.current.id : void 0;
+    let inHand = state.current && (state.current.asked || left.includes(state.current.id) || retryOf(state.current.id)) ? state.current.id : void 0;
     const asked2 = inHand === void 0 || !state.current?.asked ? (await askedScenes(host))[0] : void 0;
     if (asked2) {
       if (inHand !== void 0 && state.current) {
