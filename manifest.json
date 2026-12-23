@@ -546,7 +546,7 @@
           "key": "stashdb",
           "role": "catalog",
           "label": "StashDB",
-          "description": "Scenes, Performers and Studios from stashdb.org, the Catalogue's record when ThePornDB is used too. An invited account's API key is enough.",
+          "description": "Scenes, Performers and Studios from stashdb.org.",
           "logo": "assets/stash.svg",
           "mediaKinds": [
             "scene"
@@ -560,7 +560,7 @@
           "key": "theporndb",
           "role": "catalog",
           "label": "ThePornDB",
-          "description": "Scenes, Performers and Studios from theporndb.net, for a Catalogue without StashDB or beside it. A free account's API token is enough.",
+          "description": "Scenes, Performers and Studios from theporndb.net.",
           "mediaKinds": [
             "scene"
           ],
