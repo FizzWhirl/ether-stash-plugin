@@ -349,6 +349,8 @@ libraries, are not touched.
   choices now say their source first ("StashDB · Part of Big Network"); StashDB's card on Ether's Integrations page reads "the
   Catalogue's record when ThePornDB is used too" and asks for an invited account's key; the
   folder scan's progress line, while Local Scenes are looked up again, no longer names StashDB.
+- **A first scan of a large local library writes far less to the drive:** the add-on saved its whole list of waiting
+  files every 2 seconds while it read each one, which came to many GB for thousands of files. It now saves only the next few.
 - **A search ThePornDB will not answer** (an error other than its pace) now fails alone, noted in
   the add-on's log, and the searches after it go on; before, it held up every other one.
 - **Both keys: one Performer when surely the same person.** A ThePornDB Performer is shown as the
