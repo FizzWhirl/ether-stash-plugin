@@ -10871,7 +10871,7 @@ Answer with the JSON object only.` }
     let wait = null;
     while (sources.list.some((source) => source.scenesOn) && s.queue.length > 0 && looked < MAX_PER_CALL && clock() - started < CALL_BUDGET_MS) {
       const queued = s.queue.shift();
-      const { tpdbNumber: _number, numbered: _numbered, codeFormsTried: _tried, notOnStashDB: _asked, ...c } = queued;
+      const { tpdbNumber: _number, numbered: _numbered, codeFormsTried: _tried, days: _days, notOnStashDB: _asked, ...c } = queued;
       looked++;
       const hint = HINT_PROVIDER.get(c.indexer ?? "") ?? null;
       let scene = null;
@@ -10945,13 +10945,19 @@ Answer with the JSON object only.` }
     await writeState(host, s);
     return endJobRun(host, "Recent releases", sentenceOf2(run), progressOf(run, 0));
   }
-  async function sceneOfRelease(source, title, now, maxAgeDays, ids) {
+  async function sceneOfRelease(source, title, now, maxAgeDays, ids, days) {
     const name = sceneName(title, now, maxAgeDays);
     if (!name || !source.scenesOn) return null;
     const performerIds = await performersNamed(source, leadNames(name.words), ids);
     if (performerIds.length === 0) return null;
-    const scenes3 = await source.scenesOn(name.date, performerIds, SCENES_ON_A_DATE);
-    return scenesItNames(scenes3.filter((sc) => !sc.deleted && releaseMatchesScene(sceneFacts(sc), title)), sceneFacts, title)[0] ?? null;
+    return scenesItNames(await daysMatches(source, title, name.date, performerIds, days), sceneFacts, title)[0] ?? null;
+  }
+  async function daysMatches(source, title, date, performerIds, days) {
+    const matching2 = async (ids) => (await source.scenesOn(date, ids, SCENES_ON_A_DATE)).filter((sc) => !sc.deleted && releaseMatchesScene(sceneFacts(sc), title));
+    if (source.name !== "theporndb") return matching2(performerIds);
+    const found = /* @__PURE__ */ new Map();
+    for (const id of new Set(performerIds)) for (const sc of days[id] ??= await matching2([id])) found.set(sc.id, sc);
+    return [...found.values()];
   }
   async function javTitleOfRelease(javTitles, queued) {
     const title = queued.title ?? "";
@@ -10974,8 +10980,8 @@ Answer with the JSON object only.` }
         if (queued.numbered === void 0) queued.numbered = await source.sceneByNumber(queued.tpdbNumber);
         const numbered = queued.numbered;
         if (numbered && !numbered.deleted) {
-          const day = await source.scenesOn(name.date, numbered.performers.map((p) => p.performer.id), SCENES_ON_A_DATE);
-          const tried2 = [numbered, ...day.filter((d) => d.id !== numbered.id)].filter((sc) => !sc.deleted && releaseMatchesScene(sceneFacts(sc), title));
+          const day = await daysMatches(source, title, name.date, numbered.performers.map((p) => p.performer.id), queued.days ??= {});
+          const tried2 = [...[numbered].filter((sc) => releaseMatchesScene(sceneFacts(sc), title)), ...day.filter((d) => d.id !== numbered.id)];
           const found = scenesItNames(tried2, sceneFacts, title)[0];
           if (found) return found;
         }
@@ -10983,7 +10989,7 @@ Answer with the JSON object only.` }
       delete queued.tpdbNumber;
       delete queued.numbered;
     }
-    return sceneOfRelease(source, title, now, maxAgeDays, ids);
+    return sceneOfRelease(source, title, now, maxAgeDays, ids, queued.days ??= {});
   }
   async function performersNamed(source, names3, cache) {
     const out = [];

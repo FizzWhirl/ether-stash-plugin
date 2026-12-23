@@ -183,6 +183,31 @@ describe("the feed on a ThePornDB-only install", () => {
     assert.ok(!page.spec.body.some((b) => (b as { title?: string }).title === "$t:statusCataloguePanel"), "nothing to list");
   }));
 
+  it("Matches a release whose Performer's name two Performers share, though the pace lets one request through at a time", withClock(async () => {
+    const w = install();
+    // Another Sisi Rose, listed first, with a Scene of the same day.
+    const namesake = { ...sisi, id: tpdbUuid(8, 2), _id: 8 };
+    const theirs = { ...scene("Garden Walk", bbc[0]!.date!, garden), performers: [{ id: tpdbUuid(900, 3), _id: 900, name: "Sisi Rose", parent: namesake }] };
+    w.tpdb.performers = [namesake, sisi];
+    w.tpdb.scenes.push(theirs);
+    w.indexed.push(release("OnlyBBC", bbc[0]!, 1), release("SoloLounge", soloScenes[0]!, 2));
+    await backgroundWork(w);
+    assert.deepEqual(w.kept(), ["Behind The Booty", "Morning Light"], "it, and the release behind it");
+  }));
+
+  it("Matches a Porn Tube entry whose Scene has two Performers", withClock(async () => {
+    const tube = PROVIDERS.porntube.base;
+    const both = { ...bbc[0]!, performers: [...bbc[0]!.performers, { id: tpdbUuid(901, 3), _id: 901, name: "Tessa Lane", parent: { ...sisi, id: tpdbUuid(9, 2), _id: 9, name: "Tessa Lane", aliases: [] } }] };
+    const r = release("OnlyBBC", both, 1);
+    const w = install({ hintProviders: true }, {
+      [`${tube}/catalog/movie/tpdb_catalog.json`]: JSON.stringify({ metas: [{ id: `porndb:${both._id}` }] }),
+      [`${tube}/stream/movie/porndb%3A${both._id}.json`]: JSON.stringify({ streams: [{ title: `720p\n${r.title}`, infoHash: r.infoHash }] }),
+    });
+    w.tpdb.scenes = w.tpdb.scenes.map((s) => (s.id === both.id ? both : s));
+    await backgroundWork(w);
+    assert.deepEqual(w.kept(), ["Behind The Booty"]);
+  }));
+
   it("reads a Porn Tube entry's ThePornDB Scene by its number", withClock(async () => {
     const tube = PROVIDERS.porntube.base;
     const pages: Record<string, string> = {

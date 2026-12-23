@@ -99,11 +99,14 @@ export const CALL_BUDGET_MS = 4000;
 /**
  * A release waiting to be Matched; a Porn Tube one with its ThePornDB Scene once read
  * (`sceneOfQueued`); one named by a product code with the code's forms already looked up
- * (`javTitleOfRelease`), so a lookup thrown back by ThePornDB's pace goes on from the next form.
+ * (`javTitleOfRelease`); one whose Performers' days are asked one by one (`daysMatches`): so a
+ * lookup thrown back by ThePornDB's pace goes on from the next request, never from the first again.
  */
 export type QueuedRelease = HintCandidate & {
   numbered?: StashScene | null;
   codeFormsTried?: number;
+  /** ThePornDB's Scenes of its date that it Matches, by the Performer asked about (`daysMatches`). */
+  days?: Record<string, StashScene[]>;
   /** With both keys: StashDB was asked and has no Scene for it, so ThePornDB is asked next. */
   notOnStashDB?: true;
 };
@@ -287,7 +290,7 @@ export async function feedStep(host: Host, now = Date.now(), clock: () => number
   let wait: Pick<FeedStep, "continueInMs" | "refused"> | null = null;
   while (sources.list.some((source) => source.scenesOn) && s.queue.length > 0 && looked < MAX_PER_CALL && clock() - started < CALL_BUDGET_MS) {
     const queued = s.queue.shift()!;
-    const { tpdbNumber: _number, numbered: _numbered, codeFormsTried: _tried, notOnStashDB: _asked, ...c } = queued;
+    const { tpdbNumber: _number, numbered: _numbered, codeFormsTried: _tried, days: _days, notOnStashDB: _asked, ...c } = queued;
     looked++;
     const hint = HINT_PROVIDER.get(c.indexer ?? "") ?? null;
     let scene: StashScene | null = null;
@@ -382,13 +385,26 @@ export async function feedStep(host: Host, now = Date.now(), clock: () => number
  * (f), the first it is not another Scene's of (`scenesItNames`). Null when the name is not a scene
  * release's (`sceneName`, within `maxAgeDays`) or Matches none.
  */
-export async function sceneOfRelease(source: Pick<CatalogueSource, "performersNamed" | "scenesOn"> & { name?: CatalogueSource["name"] }, title: string, now: number, maxAgeDays: number, ids: Map<string, string[]>): Promise<StashScene | null> {
+export async function sceneOfRelease(source: Pick<CatalogueSource, "performersNamed" | "scenesOn"> & { name?: CatalogueSource["name"] }, title: string, now: number, maxAgeDays: number, ids: Map<string, string[]>, days: Record<string, StashScene[]>): Promise<StashScene | null> {
   const name = sceneName(title, now, maxAgeDays);
   if (!name || !source.scenesOn) return null;
   const performerIds = await performersNamed(source, leadNames(name.words), ids);
   if (performerIds.length === 0) return null;
-  const scenes = await source.scenesOn(name.date, performerIds, SCENES_ON_A_DATE);
-  return scenesItNames(scenes.filter((sc) => !sc.deleted && releaseMatchesScene(sceneFacts(sc), title)), sceneFacts, title)[0] ?? null;
+  return scenesItNames(await daysMatches(source, title, name.date, performerIds, days), sceneFacts, title)[0] ?? null;
+}
+
+/**
+ * The Scenes of `date` with any of these Performers that a release's name Matches. StashDB answers
+ * them all at once; ThePornDB a Performer a request, so each Performer's are kept in `days` as they
+ * come: a name two Performers share (seen on live, 2026-12-23) needs two turns of ThePornDB's pace,
+ * and a call has one.
+ */
+async function daysMatches(source: Pick<CatalogueSource, "scenesOn"> & { name?: CatalogueSource["name"] }, title: string, date: string, performerIds: string[], days: Record<string, StashScene[]>): Promise<StashScene[]> {
+  const matching = async (ids: string[]) => (await source.scenesOn!(date, ids, SCENES_ON_A_DATE)).filter((sc) => !sc.deleted && releaseMatchesScene(sceneFacts(sc), title));
+  if (source.name !== "theporndb") return matching(performerIds);
+  const found = new Map<string, StashScene>();
+  for (const id of new Set(performerIds)) for (const sc of (days[id] ??= await matching([id]))) found.set(sc.id, sc);
+  return [...found.values()];
 }
 
 /**
@@ -429,8 +445,8 @@ async function sceneOfQueued(source: CatalogueSource, queued: QueuedRelease, now
       if (queued.numbered === undefined) queued.numbered = await source.sceneByNumber(queued.tpdbNumber);
       const numbered = queued.numbered;
       if (numbered && !numbered.deleted) {
-        const day = await source.scenesOn(name.date, numbered.performers.map((p) => p.performer.id), SCENES_ON_A_DATE);
-        const tried = [numbered, ...day.filter((d) => d.id !== numbered.id)].filter((sc) => !sc.deleted && releaseMatchesScene(sceneFacts(sc), title));
+        const day = await daysMatches(source, title, name.date, numbered.performers.map((p) => p.performer.id), (queued.days ??= {}));
+        const tried = [...[numbered].filter((sc) => releaseMatchesScene(sceneFacts(sc), title)), ...day.filter((d) => d.id !== numbered.id)];
         const found = scenesItNames(tried, sceneFacts, title)[0];
         if (found) return found;
       }
@@ -438,7 +454,7 @@ async function sceneOfQueued(source: CatalogueSource, queued: QueuedRelease, now
     delete queued.tpdbNumber;
     delete queued.numbered;
   }
-  return sceneOfRelease(source, title, now, maxAgeDays, ids);
+  return sceneOfRelease(source, title, now, maxAgeDays, ids, (queued.days ??= {}));
 }
 
 /**
