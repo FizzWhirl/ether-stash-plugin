@@ -9949,7 +9949,7 @@ Answer with the JSON object only.` }
     if (run && savedOnly && !run.savedOnly) return { done: false, progress: "A Play is being prepared for this Scene.", continueInMs: PACK_WAIT_MS };
     if (run?.savedOnly && !savedOnly) run = null;
     if (!run) {
-      if (before && before.checkedAt > 0 && now - before.checkedAt < REPEAT_WINDOW_MS) {
+      if (before && before.checkedAt > 0 && before.searchedAt !== void 0 && now - before.searchedAt < REPEAT_WINDOW_MS) {
         return { done: true, progress: sentenceOf(item, before.releases.filter(playsNow).length, false), detail: "Searched just now." };
       } else {
         const exact3 = (before?.hintNames ?? []).slice(0, 1).map(exactNameQuery);
@@ -10132,11 +10132,14 @@ Answer with the JSON object only.` }
     const left = releases.filter((c) => !gone.has(c));
     return [...left.filter(playsNow).slice(0, MAX_RELEASES), ...left.filter(waitsForDownload).slice(0, MAX_DOWNLOADABLE)];
   }
+  function besideKept(found, latest) {
+    return rank([...found, ...(latest?.releases ?? []).filter((c) => !found.some((f) => sameFile(f, c)))]);
+  }
   async function handOver(host, item, store, found, now, hintsRanked, savedOnly = false) {
     const { record: written } = await writeReleases(host, item.id, { cause: "search", scene: { item }, onceStarting: true }, () => store.searched(item.id, (latest) => {
       if (latest && !latest.provisional && latest.releases.some(playsNow)) return null;
       const putAside = leftOut(latest, now);
-      const releases = keptOf2(found, putAside, now);
+      const releases = keptOf2(savedOnly ? besideKept(found, latest) : found, putAside, now);
       if (releases.length === 0) return null;
       if (latest?.provisional && saying(latest.releases) === saying(releases) && (latest.putAside ?? PutAside.none).sameAs(putAside)) return null;
       return {
@@ -10155,7 +10158,7 @@ Answer with the JSON object only.` }
     const putAside = leftOut(latest, now);
     const gone = putAside.at(now);
     const releases = latest.releases.filter((c) => !gone.has(c));
-    const emptied = releases.length === 0 && (latest.releases.length > 0 || latest.provisional === true);
+    const emptied = releases.length === 0 && !latest.miss && !latest.failed;
     return { ...latest, releases, putAside, provisional: void 0, ...emptied ? { checkedAt: 0, searchedAt: void 0 } : {} };
   }
   async function finish(host, item, store, runs, before, check, now, hintsRanked, timing = "", savedOnly = false) {
@@ -10171,6 +10174,7 @@ Answer with the JSON object only.` }
         const stored2 = leftOut(latest, now);
         const passed = keptOf2(check.releases, stored2, now);
         kept2 = check.unavailable ? passed : passed.map((c) => afterPass(c, now));
+        if (savedOnly) kept2 = keptOf2(besideKept(kept2, latest), stored2, now);
         return {
           releases: kept2,
           checkedAt: now,
@@ -10595,9 +10599,9 @@ Answer with the JSON object only.` }
     if (await new PackRunStore(host).active(item.id, now)) return { pending: true, retryInMs: 1e3, job: PREPARE_JOB };
     const hinted = await fromHint(host, item, record, now, whole3);
     if (hinted) return hinted;
-    if (record && record.checkedAt > 0) {
+    if (record && record.checkedAt > 0 && record.searchedAt !== void 0) {
       const ttl = record.failed ? SEARCH_FAILED_TTL_MS : NOTHING_FOUND_TTL_MS;
-      if (now - record.checkedAt < ttl) {
+      if (now - record.searchedAt < ttl) {
         return {
           sources: [],
           reasons: [record.failed ? "The indexers could not be searched just now." : "No release matching this Scene that can play now was found."]
@@ -21931,6 +21935,7 @@ Answer with the JSON object only.` }
   init_scene_id();
   init_store();
   init_resolve();
+  init_prewarm_queue();
   init_readiness();
   init_store2();
   var ASKED_PREFIX = "prewarm/asked/";
@@ -21948,6 +21953,8 @@ Answer with the JSON object only.` }
       if (!isStashDbId(id)) return false;
       if ((await new LocalFileStore(host.kv).forScene(id)).length === 0) return false;
       if (await host.kv.get(ASKED_PREFIX + id) !== null) return false;
+      const nothingAt = (await readPrewarmState(host.kv)).askedNothing?.[id];
+      if (nothingAt !== void 0 && now - nothingAt < NOTHING_FOUND_TTL_MS) return false;
       const record = await new ReleaseStore(host).get(id);
       return !(record && (record.releases.some(startsAtOnce) || record.searchedAt !== void 0 && now - record.searchedAt < NOTHING_FOUND_TTL_MS));
     } catch {
@@ -22104,6 +22111,10 @@ Answer with the JSON object only.` }
       }
       delete state.aside;
       let again;
+      if (isAsked && outcome === "nothing") {
+        const lately = Object.entries(state.askedNothing ?? {}).filter(([, at]) => now - at < NOTHING_FOUND_TTL_MS);
+        state.askedNothing = { ...Object.fromEntries(lately), [id]: now };
+      }
       if (retryNumber === void 0) {
         state[outcome]++;
         state.done = [...state.done.filter((d) => d !== id), id].slice(-PREWARM_DONE_MAX);

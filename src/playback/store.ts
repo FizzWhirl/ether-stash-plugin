@@ -39,7 +39,7 @@ export interface SceneReleases {
   /**
    * When this record's Releases were last refreshed (ms): a search, the recent-release feed's new
    * Release, a Pack Match. Recheck's due date, `trim`'s order, resolve's revisit and the prepare
-   * job's 60 s gate read it. 0: searched again when next played.
+   * job's gate read it. 0: searched again when next played.
    */
   checkedAt: number;
   /**

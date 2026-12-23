@@ -260,6 +260,10 @@ export async function prewarmStep(given: Host, now = Date.now(), clock: () => nu
     }
     delete state.aside;
     let again: number | undefined;
+    if (isAsked && outcome === "nothing") {
+      const lately = Object.entries(state.askedNothing ?? {}).filter(([, at]) => now - at < NOTHING_FOUND_TTL_MS);
+      state.askedNothing = { ...Object.fromEntries(lately), [id]: now };
+    }
     if (retryNumber === undefined) {
       state[outcome]++;
       state.done = [...state.done.filter((d) => d !== id), id].slice(-PREWARM_DONE_MAX);
