@@ -233,9 +233,9 @@ export async function keepThePornDBScenes(host: Host, given: StashScene[], nowMs
   const written = wanted.map((each) => withStashDbPerformers(each, twins));
   const items = written.map((s) => (local.has(s.id) ? withLocalFile(sceneToItem(s, true, filters)) : sceneToItem(s, available.has(s.id), filters)));
   await kinds.upsert(KIND, items);
-  if (options.newScenes && (await preparesAhead(host))) {
+  if (options.newScenes) {
     const isNew = (s: StashScene) => nowMs - Date.parse(s.created) <= NEW_SCENE_WITHIN_MS;
-    await queueForPrewarm(host.kv, written.map((scene, i) => ({ scene, item: items[i]!, isNew: isNew(scene) })), PREWARM_PER_SYNC, nowMs);
+    await queueForPrewarm(host.kv, written.map((scene, i) => ({ scene, item: items[i]!, isNew: isNew(scene) })), (await preparesAhead(host)) ? PREWARM_PER_SYNC : 0, nowMs);
   }
   await Promise.resolve(host.kv.put(HELD_KEY, "1")).catch(() => undefined);
   await rememberNames(host, wanted);

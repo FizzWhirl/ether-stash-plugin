@@ -617,7 +617,9 @@ searches), checks Usenet and debrid, and stores what it finds, so pressing Play 
 asks your indexers nothing: Ether keeps their searches for Plays. So many Scenes have nothing found
 this way, and pressing Play on one searches your indexers then, as for any other Scene. It queues at
 most 30 new Scenes per sync and prepares them one at a time, waiting while someone's Play is being
-prepared. A Scene with nothing to play yet is looked for again 12 hours, 1 day and 3 days later.
+prepared. A Scene with nothing to play yet is looked for again 12 hours, 1 day and 3 days later. When a Play's
+own search reaches no indexer (each failing, or paused by Ether after failures), Play says the
+indexers could not be searched, and a Play two minutes later searches again.
 The job starts at most 40 in a day, retries included. Reaching the limit is normal: more Scenes are
 prepared ahead the next day. **Prepare new Scenes ahead**, switched off, stops all of this, the
 trending and Group Scenes below included; a Scene with a Local file is still looked for when opened. A Scene is

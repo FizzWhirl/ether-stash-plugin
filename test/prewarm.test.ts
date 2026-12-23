@@ -274,6 +274,25 @@ describe("Prepare new Scenes ahead, switched off", () => {
     assert.ok(queries.some((q) => /Vixen/.test(q)));
     assert.ok(!queries.some((q) => /Brazzers/.test(q)));
   });
+
+  it("lets a Scene in hand go, so an opened one waits for nothing, and prepares it once switched on again", async () => {
+    const calls: Array<Record<string, unknown>> = [];
+    const host = libraryHost({ calls, search: () => [] });
+    await favourites(host);
+    const { now } = await importThenSync(host, (at) => [sceneA(at)]);
+    let on = true;
+    (host as unknown as { settings: unknown }).settings = { get: () => ({ prepareAhead: on }) };
+    await prewarmStep(host, now, ticking(now));
+    assert.equal((await readPrewarmState(host.kv)).current?.id, sceneA(0).id, "A is in hand");
+    on = false;
+    await host.kv.put(`${ASKED_PREFIX}${sceneB(0).id}`, JSON.stringify({ askedAt: now, item: sceneToItem(sceneB(now), false) }));
+    const off = await runPrewarm(host, calls, now + 5000);
+    assert.ok(off.every(({ step }) => !/Waiting while a Play/.test(step.progress)));
+    on = true;
+    const later = await runPrewarm(host, calls, now + DAY);
+    assert.ok(later.flatMap((s) => s.queries).some((q) => /Brazzers/.test(q)), "A is looked for");
+    assert.doesNotMatch(later.map((s) => s.step.progress).join(), /Gave up/);
+  });
 });
 
 describe("the prewarm job", () => {

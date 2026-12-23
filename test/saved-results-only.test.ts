@@ -33,18 +33,12 @@ const item = sceneToItem({
 
 /** An Ether whose indexer holds the Scene's Release, with `saved` of it kept; `world.play` is whether a Play asks. */
 function ether(saved: Candidate[] = [], sources: FakeSourcesOptions = {}) {
-  const host = new MemoryHost({ sources: { cached: [HASH], ...sources } });
   const world = { play: false, asked: [] as string[] };
-  const others = host.sources!;
-  (host as unknown as { sources: unknown }).sources = {
-    resolve: (q: { kind: string; query?: string }) => {
-      if (q.kind !== "indexer_search") return others.resolve(q as never);
-      const row = { indexerId: "1", indexer: "Indexer 1", ms: 0 };
-      if (!world.play) return { candidates: saved, indexers: [saved.length > 0 ? { ...row, status: "answered" } : { ...row, status: "skipped", reason: "This search only uses saved results." }] };
-      world.asked.push(q.query ?? "");
-      return { candidates: [{ title: RIGHT, infoHash: HASH, seeders: 20, indexer: "Indexer 1" }], indexers: [{ ...row, status: "answered" }] };
-    },
+  const search = (query: string) => {
+    world.asked.push(query);
+    return [{ title: RIGHT, infoHash: HASH, seeders: 20, indexer: "Indexer 1" }];
   };
+  const host = new MemoryHost({ sources: { cached: [HASH], background: () => !world.play, saved: saved.map((c) => ({ ...c })), search, ...sources } });
   host.kinds!.upsert(KIND, [item]);
   return { host, world, store: new ReleaseStore(host) };
 }

@@ -75,8 +75,8 @@ export async function packSearch(host: Host, query: string, now = Date.now(), op
   const key = packSearchKey(q);
   const kept = (await read(host, key))[q];
   if (fresh(kept, now)) return { candidates: kept.c };
-  // A Play's search answers with the fastest indexers (`FIRST_RESULTS`); the favourites' job waits
-  // for every indexer (`complete`).
+  // A Play's search answers with the fastest indexers (`FIRST_RESULTS`); nobody waits on
+  // the favourites' job, which takes the whole answer (`complete`).
   const answer = await host.sources!.resolve({ kind: "indexer_search", query, category: "adult", ...(options.complete ? {} : FIRST_RESULTS), ...(skip.length > 0 ? { skipIndexers: skip } : {}) });
   const candidates = candidatesOf(answer);
   if (options.savedOnly) return { candidates };

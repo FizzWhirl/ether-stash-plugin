@@ -21,10 +21,10 @@
 // **One Scene at a time, one slow step per call.** Each call drives `prepareCall()` once for the Scene
 // in hand, with the request a Play's job would get (`{item}`); `prepareCall()` already takes at most
 // one slow step per call (a wave of searches, a pack listing, a round of Usenet checks) and keeps
-// its run in `pack-runs/<scene id>`, so a Play of the same Scene meanwhile carries the same run on.
+// its run in `pack-runs/<scene id>`, which a Play of the same Scene meanwhile replaces with its own.
 // Calls are spaced (`PREWARM_STEP_MS`, and `PREWARM_SCENE_GAP_MS` between Scenes), and while any
-// Play's preparation is going the task waits (`PREWARM_YIELD_MS`): the indexers and Ether's 20
-// Usenet checks a minute are the owner's, shared with every Play. Each wait is time Background
+// Play's preparation is going the task waits (`PREWARM_YIELD_MS`): Ether's 20
+// Usenet checks a minute and the indexers' NZB downloads are the owner's, shared with every Play. Each wait is time Background
 // work gives its other tasks.
 // **A Scene a Viewer opened** goes ahead of the Scene in hand, which is set aside (`aside`) and
 // taken up again where it was once the opened one is done.
@@ -60,6 +60,7 @@ import {
   queueItemsForPrewarm,
   utcDay,
   waiting,
+  type PreparedCurrent,
   type PrewarmState,
 } from "./prewarm-queue.ts";
 import { fromHint, NOTHING_FOUND_TTL_MS } from "./resolve.ts";
@@ -94,6 +95,7 @@ export async function preparedAheadWanted(host: Host, now = Date.now(), stashdb?
   const on = await preparesAhead(host);
   if (on) await queueTrending(host, now, stashdb).catch(() => 0);
   const state = await readPrewarmState(host.kv);
+  if (!on) await dropUnasked(host, state);
   // A Viewer opened or played a Scene with a Local file (`asked.ts`).
   if (state.current?.asked || (await askedScenes(host)).length > 0) return "opened";
   if (!on) return null;
@@ -101,6 +103,20 @@ export async function preparedAheadWanted(host: Host, now = Date.now(), stashdb?
   if (waiting(queue, state).length === 0 && dueRetries(state, now).length === 0) return null;
   if (dayIsFull(state, now)) return null;
   return "waiting";
+}
+
+/**
+ * Preparing ahead was switched off part-way through a Scene no Viewer opened: it is let go, still
+ * queued for when it is switched on, and its run with it, which others would take for a Play's.
+ */
+async function dropUnasked(host: Host, state: PrewarmState): Promise<void> {
+  const dropped = [state.current, state.aside].filter((s) => s !== undefined && !s.asked) as PreparedCurrent[];
+  if (dropped.length === 0) return;
+  if (!state.current?.asked) delete state.current;
+  delete state.aside;
+  const runs = new PackRunStore(host);
+  for (const { id } of dropped) if ((await runs.get(id))?.savedOnly) await runs.delete(id);
+  await host.kv.put(STATE_KEY, JSON.stringify(state));
 }
 
 /** The top of StashDB's trending list queued for prewarming once a UTC day: the Trending Group's head. */
@@ -202,10 +218,11 @@ export async function prewarmStep(given: Host, now = Date.now(), clock: () => nu
   const state = await readPrewarmState(kv).catch(() => emptyPrewarmState());
   // Switched off: only Scenes a Viewer opened are worked on (`preparesAhead`).
   const on = await preparesAhead(given);
+  if (!on) await dropUnasked(host, state);
   const left = on ? waiting(await readQueue(kv), state) : [];
   const due = on ? dueRetries(state, now).map((r) => r.id).filter((id) => !left.includes(id)) : [];
   const retryOf = (id: string) => (state.retries ?? []).find((r) => r.id === id);
-  let inHand = state.current && (state.current.asked || left.includes(state.current.id) || (on && retryOf(state.current.id))) ? state.current.id : undefined;
+  let inHand = state.current && (state.current.asked || left.includes(state.current.id) || retryOf(state.current.id)) ? state.current.id : undefined;
   // Scenes a Viewer opened or played go first (`asked.ts`): someone is looking at them now. A Scene
   // in hand that no Viewer opened is set aside, its run kept, and taken up again after.
   const asked = inHand === undefined || !state.current?.asked ? (await askedScenes(host))[0] : undefined;
