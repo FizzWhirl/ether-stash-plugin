@@ -69,7 +69,8 @@ libraries, are not touched.
 - **Needs Ether v0.4.2-beta.10 or later.** An older Ether refuses the install. With it:
   - Set-up and Settings show only the settings of the sources whose key is saved.
   - Kodi shows pictures for Local Scenes, and the Studio logos StashDB has only as SVG.
-  - A VR Scene's 3D Releases play automatically, in Ether's own apps too.
+  - A VR Scene's 3D Releases play automatically, in Ether's own apps too, unless your quality
+    profile plays 3D only when picked.
   - Ether's own library shows a Local Scene's frame, and leaves out Scenes the add-on keeps but
     hides, such as one whose file goes Missing.
 

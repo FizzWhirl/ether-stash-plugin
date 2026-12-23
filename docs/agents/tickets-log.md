@@ -1297,6 +1297,8 @@ Performer, Studio or Tag take StashDB ids only. No kind item field or manifest p
   before it merges into main.
 - **Dropped with v0.4.1:** `servesStoredArt`, `STORED_ART_SHAPE` (now `LOCAL_SCENE_SHAPE` 2) and `directVersion`: a VR
   Scene's Direct names nothing, and the resolver's `allowStereo` lets its 3D Releases play, the fallbacks too.
+  As for any Scene, Ether first reopens what last played (15 minutes, or while its NZB is kept), so a Local file added
+  since waits for that. A reply Ether cached before the update lacks `allowStereo` for up to 15 minutes.
 - **One gap:** a field takes one condition, so with the StashDB key removed later, the saved Scope still shows its year or
   its days.
 - **`ether-watch` follows stable releases only:** run on main, it reads main's own pins.

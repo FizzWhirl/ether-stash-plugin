@@ -1,6 +1,7 @@
 // A VR Scene's Play (ether-0330 spec, ticket 01): Ether leaves a Release it reads as 3D out of an
 // automatic Play, so the resolver's reply for a Scene carrying one of StashDB's VR Tags allows it
-// (`allowStereo`, ether#1803), and Direct names nothing. Driven through the resolver and the
+// (`allowStereo`, ether#1803), and Direct names only a Viewer's
+// remembered pick. Driven through the resolver and the
 // adapter as StashFlow and Kodi ask (MemoryHost).
 
 import assert from "node:assert/strict";

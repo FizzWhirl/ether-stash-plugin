@@ -556,6 +556,7 @@ Scene. A key removed leaves its Scenes in place, no longer synced.
   `/sites`, `q=`); a choice's value stays the name, so a name both hold is one choice whose hint
   says "StashDB and ThePornDB" (then StashDB's detail); while ThePornDB is paced, the ThePornDB
   names kept so far are offered (`keptThePornDBNamesHolding`).
+  As built since #126 (Ether v0.4.2): ThePornDB's settings show only once its token is saved.
   As built (#19, the final review): Ether cannot hide a field by whether a secret is saved (the
   drawer's values leave out integration-owned fields, `publicPluginSettings`), so the five ThePornDB
   settings sit together at the foot of What to import, each ending "Only with a ThePornDB API

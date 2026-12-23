@@ -25021,7 +25021,6 @@ ${phrase}`);
   }
 
   // src/stash/kodi-pictures.ts
-  init_host();
   init_frames();
   init_pictures();
   init_images();

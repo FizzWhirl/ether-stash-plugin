@@ -74,6 +74,12 @@ describe("settings shown only when they apply", () => {
     assert.deepEqual(hidden({}, [THEPORNDB]), ["stashdbScope", "importFromYear", "recentDays", ...OFF_AS_INSTALLED]);
   });
 
+  // A field takes one condition, so the Scope's own fields cannot follow the key too.
+  it("StashDB's key deleted later: its Scope goes, and the year or days it had chosen stays", () => {
+    assert.equal(hidden({ stashdbScope: "fromYear" }, [THEPORNDB]).includes("importFromYear"), false);
+    assert.ok(hidden({ stashdbScope: "fromYear" }, [THEPORNDB]).includes("stashdbScope"));
+  });
+
   it("no key saved: neither source's settings", () => {
     assert.deepEqual(hidden({}, []), ["stashdbScope", "importFromYear", "recentDays", ...THEPORNDBS, ...OFF_AS_INSTALLED]);
   });

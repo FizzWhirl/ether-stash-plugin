@@ -298,7 +298,7 @@ export interface KindItemInput {
   art?: Array<{ role: string; url: string; blobRef?: never; width?: number; height?: number } | { role: string; blobRef: string; url?: never; width?: number; height?: number }>;
   /**
    * Left out of Ether's own browse, search and shelves, and still in `kinds.items` and the adapter's
-   * reads (Ether v0.4.2, ether#1801; ignored before). A write without it lists the item again.
+   * reads (Ether v0.4.2, ether#1801). A write without it lists the item again.
    */
   hidden?: boolean;
   hints?: unknown;

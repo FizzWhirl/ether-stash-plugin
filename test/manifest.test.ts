@@ -60,9 +60,9 @@ describe("manifest", () => {
   // checked; ether-watch moves the newest one, and minEther rises only when the add-on needs it.
   it("checks a newest Ether no older than the oldest supported", async () => {
     const latest = (await readFile(new URL("../.github/ether-latest", import.meta.url), "utf8")).trim();
-    // A beta only on a feature branch, before the stable release it leads to.
+    // A beta only on a feature branch: `scripts/land-branch.sh` keeps one out of main.
     const release = /^v?(\d+)\.(\d+)\.(\d+)(?:-beta\.(\d+))?$/;
-    const parts = (v: string) => release.exec(v)!.slice(1).map((n) => (n === undefined ? Infinity : Number(n)));
+    const parts = (v: string) => (release.exec(v) ?? assert.fail(`${v} is a release or a beta`)).slice(1).map((n) => (n === undefined ? Infinity : Number(n)));
     const [a, b] = [parts(latest), parts(manifest.minEther)];
     const order = a.map((n, i) => (n === b[i] ? 0 : n - b[i]!)).find((d) => d !== 0) ?? 0;
     assert.ok(order >= 0, `.github/ether-latest ${latest} is not older than minEther ${manifest.minEther}`);

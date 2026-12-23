@@ -54,7 +54,7 @@ that runs the check.
 
 `.github/ether-release` names the oldest Ether release the add-on supports (the manifest's
 `minEther`; a test keeps them equal), `.github/ether-latest` the newest stable release it is checked
-against. CI and releases run each one's own install check (`scripts/ether-check.sh <tag> <package>`, on Linux or macOS). It
+against. A feature branch may name a beta in both; `scripts/land-branch.sh` keeps one out of main. CI and releases run each one's own install check (`scripts/ether-check.sh <tag> <package>`, on Linux or macOS). It
 downloads the release's build and runs it only when its SHA-256 is the one written in
 `.github/ether-release.sha256`: a release's own `checksums.txt` sits under the same tag as its
 builds, so it cannot show that a build was swapped. `scripts/ether-check.sh --pin <tag>` adds a
