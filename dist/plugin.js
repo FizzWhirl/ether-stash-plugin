@@ -1178,7 +1178,13 @@
       throw coolingDown(cooldownMs);
     }
     async function call(path, query = {}, borrow = 0, waiting2 = {}) {
-      await takeTurn2(borrow, waiting2.deadline);
+      try {
+        await takeTurn2(borrow, waiting2.deadline);
+      } catch (caught) {
+        if (caught instanceof ThePornDBError) turns.refused++;
+        throw caught;
+      }
+      turns.taken++;
       const left = waiting2.deadline !== void 0 ? Math.max(1, waiting2.deadline - now()) : void 0;
       const timeoutMs = left !== void 0 && waiting2.timeoutMs !== void 0 ? Math.min(left, waiting2.timeoutMs) : left ?? waiting2.timeoutMs;
       const search2 = Object.entries(query).map(([k, v]) => `${encodeComponent(k)}=${encodeComponent(String(v))}`).join("&");
@@ -1236,7 +1242,7 @@
       getNow: (path, query, waiting2 = {}) => call(path, query, waiting2.aheadMs ?? MOST_BORROWED_MS, waiting2)
     };
   }
-  var THEPORNDB_API, USER_AGENT, PER_PAGE, RESULT_CAP, LAST_PAGE, REQUEST_GAP_MS, FIRST_COOLDOWN_MS, LONGEST_COOLDOWN_MS, MOST_BORROWED_MS, VIEWER_AHEAD_MS, PACE_KEY, VIEWER_WAIT_KEY, CHANGES_PER_PAGE, ThePornDBError, NO_PACE, token, coolingDown, paced, writePace, ONE_DAY;
+  var THEPORNDB_API, USER_AGENT, PER_PAGE, RESULT_CAP, LAST_PAGE, REQUEST_GAP_MS, FIRST_COOLDOWN_MS, LONGEST_COOLDOWN_MS, MOST_BORROWED_MS, VIEWER_AHEAD_MS, PACE_KEY, VIEWER_WAIT_KEY, CHANGES_PER_PAGE, ThePornDBError, NO_PACE, token, coolingDown, paced, turns, paceTurns, writePace, ONE_DAY;
   var init_client2 = __esm({
     "src/theporndb/client.ts"() {
       "use strict";
@@ -1268,6 +1274,8 @@
       token = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
       coolingDown = (ms) => new ThePornDBError("cooling_down", "ThePornDB refused too many requests; waiting before asking again", 429, ms);
       paced = (ms, why = "ThePornDB's pace: the next request is not due yet") => new ThePornDBError("paced", why, void 0, ms);
+      turns = { taken: 0, refused: 0 };
+      paceTurns = () => ({ ...turns });
       writePace = (kv, pace) => kv.put(PACE_KEY, JSON.stringify(pace));
       ONE_DAY = /^\d{4}-\d{2}-\d{2}$/;
     }
@@ -1281,7 +1289,7 @@
   }
   function thePornDBRefused(caught, doing) {
     const waiting2 = thePornDBWaiting(caught);
-    if (waiting2) return { done: false, progress: `${doing}: ${waiting2.words}.`, continueInMs: Math.max(REQUEST_GAP_MS, waiting2.retryInMs) };
+    if (waiting2) return { done: false, progress: `${doing}: ${waiting2.words}.`, continueInMs: waiting2.retryInMs };
     if (thePornDBKeyRejected(caught)) return { done: true, failed: true, progress: `${doing} stopped: ${THEPORNDB_KEY_REJECTED}.` };
     return null;
   }
@@ -2341,7 +2349,7 @@
     const waiting2 = others.filter((t) => !isReady(t, now)).sort((a, b) => (a.notBefore ?? 0) - (b.notBefore ?? 0) || byTurn(now)(a, b));
     return [...ranked(others, now), ...waiting2].map((t) => t.id);
   }
-  var FIRST, UPKEEP, QUEUE, SLICE_MS, PROMOTE_AFTER_PERIODS, WAIT_LIMIT_MS, DUE_WAIT_MS, IDLE_CALL_MS, waited, overdue, isReady, byTurn, ranked;
+  var FIRST, UPKEEP, QUEUE, SLICE_MS, PROMOTE_AFTER_PERIODS, WAIT_LIMIT_MS, DUE_WAIT_MS, IDLE_CALL_MS, waited, overdue, byRefusal, isReady, byTurn, ranked;
   var init_chooser = __esm({
     "src/work/chooser.ts"() {
       "use strict";
@@ -2355,8 +2363,9 @@
       IDLE_CALL_MS = 3e4;
       waited = (t, now) => Math.max(0, now - (t.wantedSince ?? now));
       overdue = (t, now) => waited(t, now) / t.periodMs;
+      byRefusal = (a, b) => Number(b.refusedSince !== void 0) - Number(a.refusedSince !== void 0) || (a.refusedSince ?? 0) - (b.refusedSince ?? 0);
       isReady = (t, now) => t.level !== null && now >= (t.notBefore ?? -Infinity);
-      byTurn = (now, last) => (a, b) => Number(b.ownerRun === true) - Number(a.ownerRun === true) || levelOf(a, now) - levelOf(b, now) || Number(a.id === last) - Number(b.id === last) || overdue(b, now) - overdue(a, now);
+      byTurn = (now, last) => (a, b) => Number(b.ownerRun === true) - Number(a.ownerRun === true) || levelOf(a, now) - levelOf(b, now) || Number(a.id === last) - Number(b.id === last) || byRefusal(a, b) || overdue(b, now) - overdue(a, now);
       ranked = (tasks, now, last) => tasks.filter((t) => isReady(t, now)).sort(byTurn(now, last));
     }
   });
@@ -10886,7 +10895,7 @@ Answer with the JSON object only.` }
         const paced2 = caught instanceof ThePornDBError && (caught.failure === "paced" || caught.failure === "cooling_down") ? caught : null;
         if (!paced2 && !(caught instanceof StashDBError && caught.failure === "unreachable" && queued.notOnStashDB)) throw caught;
         s.queue.unshift(queued);
-        pacedMs = paced2 ? Math.max(REQUEST_GAP_MS, paced2.retryInMs) : FEED_RETRY_MS;
+        pacedMs = paced2 ? paced2.retryInMs : FEED_RETRY_MS;
         break;
       }
       if (!scene) continue;
@@ -18299,6 +18308,7 @@ Answer with the JSON object only.` }
   init_job_reply();
   init_storage();
   init_chooser();
+  init_client2();
 
   // src/catalogue/work-task.ts
   init_job_reply();
@@ -20783,7 +20793,6 @@ Answer with the JSON object only.` }
   init_scene_id();
   init_key2();
   init_sources();
-  init_client2();
   init_names();
   init_refusals();
   init_key();
@@ -21617,7 +21626,7 @@ Answer with the JSON object only.` }
       const waiting2 = thePornDBWaiting(caught);
       if (!waiting2) throw caught;
       await write2(job, s);
-      return again(`Favourites' Packs: ${waiting2.words}.`, Math.max(REQUEST_GAP_MS, waiting2.retryInMs));
+      return again(`Favourites' Packs: ${waiting2.words}.`, waiting2.retryInMs);
     }
   }
   async function nextPhase({ job, s, keys, readable: readable2, limits, now }) {
@@ -23221,7 +23230,7 @@ Answer with the JSON object only.` }
       const waiting2 = thePornDBWaiting(caught);
       if (waiting2) {
         await writeState4(host, { ...state, run });
-        return { done: false, progress: `Syncing ThePornDB: ${waiting2.words}.`, continueInMs: Math.max(REQUEST_GAP_MS, waiting2.retryInMs) };
+        return { done: false, progress: `Syncing ThePornDB: ${waiting2.words}.`, continueInMs: waiting2.retryInMs };
       }
       const later = stashDbRefused(caught, "Syncing ThePornDB");
       if (later) {
@@ -23707,6 +23716,7 @@ ${phrase}`);
         delete rec.level;
         delete rec.wantedSince;
         delete rec.notBefore;
+        delete rec.refusedSince;
         const due = task.nextDueAt ? await task.nextDueAt(host, now).catch(() => null) : null;
         if (due !== null && due > now) rec.dueAt = due;
       } else {
@@ -23724,6 +23734,7 @@ ${phrase}`);
       periodMs: periodOf(t, rec),
       ...rec.wantedSince !== void 0 ? { wantedSince: rec.wantedSince } : {},
       ...rec.notBefore !== void 0 ? { notBefore: rec.notBefore } : {},
+      ...rec.refusedSince !== void 0 ? { refusedSince: rec.refusedSince } : {},
       ...rec.ownerRun ? { ownerRun: true } : {},
       ...rec.dueAt !== void 0 ? { dueAt: rec.dueAt } : {}
     };
@@ -23757,7 +23768,10 @@ ${phrase}`);
     const nextAfter = (id, at) => queueOrder(views(), at, id)[0];
     endOwnersSlice(s, now);
     const choice = chooseNext(views(), s.inHand, now);
-    if ("step" in choice && choice.yielded) s.tasks[choice.yielded].wantedSince = now;
+    if ("step" in choice && choice.yielded) {
+      s.tasks[choice.yielded].wantedSince = now;
+      delete s.inHand;
+    }
     if (!("step" in choice)) {
       await writeWorkState(host, s);
       if (!("end" in choice) && now - startedAt >= WORK_MAX_RUN_MS) {
@@ -23778,11 +23792,20 @@ ${phrase}`);
       }
       return answer2({ waitMs: 0 }, run, () => progressLine(task.name, "taken by Run now"));
     }
-    if (s.inHand?.task !== task.id) s.inHand = { task: task.id, since: now };
     const rec = s.tasks[task.id] ??= {};
+    const before = paceTurns();
     const step = await task.step(host, now, run.tallies[task.id]).finally(() => clearStepping(host));
     const later = clock();
     rec.steppedAt = later;
+    const turns2 = paceTurns();
+    if (!step.done && turns2.refused > before.refused) {
+      if (turns2.taken > before.taken) rec.refusedSince = later;
+      else rec.refusedSince ??= now;
+      if (s.inHand?.task === task.id) delete s.inHand;
+    } else {
+      delete rec.refusedSince;
+      if (s.inHand?.task !== task.id) s.inHand = { task: task.id, since: now };
+    }
     if (step.done) {
       rec.lastRanAt = later;
       rec.notBefore = later + (step.failed ? FAILED_PAUSE_MS : RAN_PAUSE_MS);
@@ -23840,6 +23863,7 @@ ${phrase}`);
       if (r.steppedAt <= (rec.steppedAt ?? -Infinity)) continue;
       absorbed.push(id);
       rec.steppedAt = r.steppedAt;
+      delete rec.refusedSince;
       delete rec.ownerRun;
       delete rec.ownerSince;
       if (r.underWay) {
@@ -23895,7 +23919,7 @@ ${phrase}`);
       const rec = s.tasks[t.id] ?? {};
       const since = wantedSince(rec);
       if (since === void 0) return [];
-      const waited2 = now - Math.max(since, rec.steppedAt ?? -Infinity);
+      const waited2 = now - Math.max(since, rec.refusedSince ?? rec.steppedAt ?? -Infinity);
       return waited2 > OVERDUE_AFTER_PERIODS * periodOf(t, rec) ? [{ id: t.id, name: t.name, waited: span(waited2) }] : [];
     });
   }

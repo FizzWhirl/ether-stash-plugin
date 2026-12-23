@@ -158,12 +158,12 @@ describe("Build the Catalogue on a ThePornDB-only install", () => {
     assert.equal(keptIds(w).size, 37 + 7 * 150);
   }));
 
-  it("Background work walks the week ahead of upkeep that asks ThePornDB too", withClock(T0, async () => {
+  it("Background work walks the week ahead of upkeep that asks ThePornDB too, whenever both are ready at a turn of its pace", withClock(T0, async () => {
     const { w } = busyWeek();
     const tasks = [...TASKS, upkeepAskingThePornDB];
     let continuation: unknown;
     while (new Set(scenesAsked(w)).size < lastWeek.length || keptIds(w).size < 37 + 7 * 150) {
-      assert.ok(Date.now() - T0 < 5 * 60_000, `the week is walked at ThePornDB's pace, not shared: ${new Set(scenesAsked(w)).size} days in 5 minutes`);
+      assert.ok(Date.now() - T0 < 5 * 60_000, `the week is walked at ThePornDB's pace: ${new Set(scenesAsked(w)).size} days in 5 minutes`);
       const reply = await workStep(w.h, continuation === undefined ? {} : { continuation }, Date.now, tasks);
       continuation = reply.continuation;
       mock.timers.setTime(Date.now() + Math.max(100, Number(reply.continueInMs ?? 0)));

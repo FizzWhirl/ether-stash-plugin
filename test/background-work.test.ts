@@ -214,6 +214,9 @@ describe("the Status page's Background work", () => {
     assert.match(reasons[0]!.value, /has waited 61 minutes to run/);
     await w.h.kv.put(WORK_STATE_KEY, JSON.stringify({ v: 1, tasks: { feed: { lastRanAt: T0 + HOUR } } }));
     assert.deepEqual((await statusOf(w)).data.attention.filter((r) => /Recent releases|New releases/.test(r.value)), [], "the reason goes once it runs");
+    // Stepped all along, ThePornDB's pace refusing each step: it waits all the same.
+    await w.h.kv.put(WORK_STATE_KEY, JSON.stringify({ v: 1, tasks: { feed: { ...wanted, steppedAt: Date.now(), refusedSince: T0 } } }));
+    assert.equal((await statusOf(w)).data.attention.filter((r) => /has waited 61 minutes to run/.test(r.value)).length, 1);
   }));
 });
 

@@ -145,6 +145,11 @@ and the Status page shows no job's last run except the catalogue sync's.
   once that time passes: once the queues are empty, an upkeep task runs within a slice of its due
   time, not up to 15 minutes later at the schedule's next call. With the recheck due every 15
   minutes, a run with the StashDB key saved seldom ends.
+  *As built (#116):* tasks asking ThePornDB share its one pace, a request each 3 s. A step the pace
+  refused comes back when the turn comes, ahead of the task that took the last one (ready a gap
+  after its request ended); it does not make or keep its task the one in hand; and within a level
+  the task refused longest ago goes first. So a level-1 task's requests alternate with those of a
+  lower level: New releases and the sync run during a first import that takes hours.
 - **Wants are read** on a run's first call and then at most once a minute, not on every call: some
   `…Schedule` bodies read several keys or queue work.
   *As built:* also when a task's step answers done, since what its want reads has just changed

@@ -17,6 +17,9 @@
 //   (`runNowKey`), which only Run now writes and the job reads at each call, taking a press newer
 //   than the last it took. One key per task, so two presses at once do not overwrite each other. The `continuation` holds only each task's per-run tally under its id;
 //   a dropped run loses the tallies, never the work, which each task keeps in its own keys.
+// - **A step ThePornDB's pace refused** does not make or keep its task the one in hand, and marks
+//   it `refusedSince` until a step ends without a refusal, so the tasks asking ThePornDB take turns
+//   of its one pace (`chooser.ts`, rule 3).
 // - **Closing lines**: a task's step writes its own when it answers done.
 // - **After a run of a task ends** it is not stepped again for `RAN_PAUSE_MS`, or
 //   `FAILED_PAUSE_MS` when its step failed: a task still wanted after its step ended (its work
@@ -27,6 +30,7 @@ import type { Host } from "../host.ts";
 import { clipBytes, JOB_TEXT_MAX_BYTES } from "../job-reply.ts";
 import { readJSON } from "../storage.ts";
 import { chooseNext, QUEUE, queueOrder, SLICE_MS, type Choice, type InHand, type Level, type TaskView } from "./chooser.ts";
+import { paceTurns } from "../theporndb/client.ts";
 import type { Task } from "./task.ts";
 import { TASKS } from "./tasks.ts";
 import { claimedBy, clearStepping, markStepping, readRunNowState, RUN_NOW_GRACE_MS, runNowAlive, type RunNowState } from "./claim.ts";
@@ -59,6 +63,8 @@ export interface TaskRecord {
   /** The last Run now press the job took (`runNowKey`). */
   pressedAt?: number;
   notBefore?: number;
+  /** Since when it has waited for ThePornDB's pace: its first refusal since a request of its was answered. */
+  refusedSince?: number;
   /** Run now pressed, and its step has not answered done since. */
   ownerRun?: true;
   /** When the job took the press: a level-3 want's Owner's run lasts one slice from then. */
@@ -119,6 +125,7 @@ async function readWants(host: Host, s: WorkState, tasks: readonly Task[], now: 
       delete rec.level;
       delete rec.wantedSince;
       delete rec.notBefore;
+      delete rec.refusedSince;
       const due = task.nextDueAt ? await task.nextDueAt(host, now).catch(() => null) : null;
       if (due !== null && due > now) rec.dueAt = due;
     } else {
@@ -138,6 +145,7 @@ const viewsOf = (s: WorkState, tasks: readonly Task[]): TaskView[] =>
       periodMs: periodOf(t, rec),
       ...(rec.wantedSince !== undefined ? { wantedSince: rec.wantedSince } : {}),
       ...(rec.notBefore !== undefined ? { notBefore: rec.notBefore } : {}),
+      ...(rec.refusedSince !== undefined ? { refusedSince: rec.refusedSince } : {}),
       ...(rec.ownerRun ? { ownerRun: true } : {}),
       ...(rec.dueAt !== undefined ? { dueAt: rec.dueAt } : {}),
     };
@@ -181,7 +189,10 @@ export async function workStep(host: Host, body: unknown, clock: () => number = 
   endOwnersSlice(s, now);
   const choice = chooseNext(views(), s.inHand, now);
   // Rule 4: the task in hand passed over waits again from now.
-  if ("step" in choice && choice.yielded) s.tasks[choice.yielded]!.wantedSince = now;
+  if ("step" in choice && choice.yielded) {
+    s.tasks[choice.yielded]!.wantedSince = now;
+    delete s.inHand;
+  }
   if (!("step" in choice)) {
     await writeWorkState(host, s);
     if (!("end" in choice) && now - startedAt >= WORK_MAX_RUN_MS) {
@@ -204,11 +215,21 @@ export async function workStep(host: Host, body: unknown, clock: () => number = 
     }
     return answer({ waitMs: 0 }, run, () => progressLine(task.name, "taken by Run now"));
   }
-  if (s.inHand?.task !== task.id) s.inHand = { task: task.id, since: now };
   const rec = (s.tasks[task.id] ??= {});
+  const before = paceTurns();
   const step = await task.step(host, now, run.tallies[task.id]).finally(() => clearStepping(host));
   const later = clock();
   rec.steppedAt = later;
+  const turns = paceTurns();
+  if (!step.done && turns.refused > before.refused) {
+    // Refused after an answer (a step of several requests): it had its turn, and waits afresh.
+    if (turns.taken > before.taken) rec.refusedSince = later;
+    else rec.refusedSince ??= now;
+    if (s.inHand?.task === task.id) delete s.inHand;
+  } else {
+    delete rec.refusedSince;
+    if (s.inHand?.task !== task.id) s.inHand = { task: task.id, since: now };
+  }
   if (step.done) {
     rec.lastRanAt = later;
     rec.notBefore = later + (step.failed ? FAILED_PAUSE_MS : RAN_PAUSE_MS);
@@ -281,6 +302,7 @@ export function absorbRunNow(s: WorkState, rn: RunNowState): string[] {
     if (r.steppedAt <= (rec.steppedAt ?? -Infinity)) continue;
     absorbed.push(id);
     rec.steppedAt = r.steppedAt;
+    delete rec.refusedSince;
     // The Owner's press is the Run now job's.
     delete rec.ownerRun;
     delete rec.ownerSince;

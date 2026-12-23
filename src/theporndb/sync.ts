@@ -337,7 +337,7 @@ async function syncStep(host: Host, now: number): Promise<TaskStep> {
     const waiting = thePornDBWaiting(caught);
     if (waiting) {
       await writeState(host, { ...state, run });
-      return { done: false, progress: `Syncing ThePornDB: ${waiting.words}.`, continueInMs: Math.max(REQUEST_GAP_MS, waiting.retryInMs) };
+      return { done: false, progress: `Syncing ThePornDB: ${waiting.words}.`, continueInMs: waiting.retryInMs };
     }
     // StashDB could not say which Scenes it holds: the run is kept, resumed later or after the failure is fixed.
     const later = stashDbRefused(caught, "Syncing ThePornDB");

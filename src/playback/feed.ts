@@ -63,7 +63,7 @@ import { ReleaseStore } from "./store.ts";
 import { checkForScene } from "./usenet.ts";
 import { applyVerdict } from "./verdict.ts";
 import { noteIndexerAnswer } from "../status/setup.ts";
-import { PER_PAGE, REQUEST_GAP_MS, ThePornDBError } from "../theporndb/client.ts";
+import { PER_PAGE, ThePornDBError } from "../theporndb/client.ts";
 import { noteLookedUp } from "../scope/seen.ts";
 import { creatorSiteLeftOut, keepThePornDBScenes, readCreatorSites } from "../theporndb/keep.ts";
 import { stashDbKeyRemoved } from "../theporndb/key-removed.ts";
@@ -324,7 +324,7 @@ export async function feedStep(host: Host, now = Date.now(), clock: () => number
       // StashDB unreachable while asked whether it holds a ThePornDB Scene: tried again later.
       if (!paced && !(caught instanceof StashDBError && caught.failure === "unreachable" && queued.notOnStashDB)) throw caught;
       s.queue.unshift(queued);
-      pacedMs = paced ? Math.max(REQUEST_GAP_MS, paced.retryInMs) : FEED_RETRY_MS;
+      pacedMs = paced ? paced.retryInMs : FEED_RETRY_MS;
       break;
     }
     if (!scene) continue;

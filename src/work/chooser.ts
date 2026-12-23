@@ -6,7 +6,9 @@
 // 1. Ready: wanted, and past its `notBefore` (the wait its last step answered).
 // 2. Lowest level first; a level-3 task wanted for more than `PROMOTE_AFTER_PERIODS` of its periods
 //    counts as level 2, so a long queue is never starved by upkeep.
-// 3. Within a level, the most overdue first: time since `wantedSince` over its period.
+// 3. Within a level, a task a source's pace refused (`refusedSince`) first, the one refused longest
+//    ago before the others, so the tasks that ask one source take turns of its pace; then the most
+//    overdue: time since `wantedSince` over its period.
 // 4. The task in hand keeps the job until its slice (`SLICE_MS` since it was picked) is spent while
 //    another ready task waits at its level or above; then it goes behind the others at its level,
 //    and its wait starts again (`yielded`: the job restarts its `wantedSince`), so a promoted queue
@@ -36,6 +38,8 @@ export interface TaskView {
   wantedSince?: number;
   /** It is not stepped before this (ms). */
   notBefore?: number;
+  /** Since when it has waited for its turn of a source's pace (ms). */
+  refusedSince?: number;
   /** The Owner asked for it (Run now) and its step has not answered done since. */
   ownerRun?: boolean;
   /** Not wanted: when it next falls due (ms), if it knows. */
@@ -76,6 +80,10 @@ function levelOf(t: TaskView, now: number): number {
 /** Rule 3: how overdue, in periods. */
 const overdue = (t: TaskView, now: number) => waited(t, now) / t.periodMs;
 
+/** Rule 3: refused by a source's pace before not, the longest ago first. */
+const byRefusal = (a: TaskView, b: TaskView) =>
+  Number(b.refusedSince !== undefined) - Number(a.refusedSince !== undefined) || (a.refusedSince ?? 0) - (b.refusedSince ?? 0);
+
 const isReady = (t: TaskView, now: number) => t.level !== null && now >= (t.notBefore ?? -Infinity);
 
 /** Rules 2-3, the Owner's first; `last` goes behind the others at its level (rule 4). */
@@ -83,6 +91,7 @@ const byTurn = (now: number, last?: string) => (a: TaskView, b: TaskView) =>
   Number(b.ownerRun === true) - Number(a.ownerRun === true) ||
   levelOf(a, now) - levelOf(b, now) ||
   Number(a.id === last) - Number(b.id === last) ||
+  byRefusal(a, b) ||
   overdue(b, now) - overdue(a, now);
 
 /** The ready tasks, the one to step first first. */
