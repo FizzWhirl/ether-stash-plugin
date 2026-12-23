@@ -63,7 +63,9 @@ import { ReleaseStore } from "./store.ts";
 import { checkForScene } from "./usenet.ts";
 import { applyVerdict } from "./verdict.ts";
 import { noteIndexerAnswer } from "../status/setup.ts";
-import { PER_PAGE, ThePornDBError } from "../theporndb/client.ts";
+import { PER_PAGE } from "../theporndb/client.ts";
+import { thePornDBWaiting } from "../theporndb/refusals.ts";
+import type { TaskStep } from "../work/task.ts";
 import { noteLookedUp } from "../scope/seen.ts";
 import { creatorSiteLeftOut, keepThePornDBScenes, readCreatorSites } from "../theporndb/keep.ts";
 import { stashDbKeyRemoved } from "../theporndb/key-removed.ts";
@@ -219,11 +221,7 @@ export async function runFeedNow(host: Host): Promise<boolean> {
   return true;
 }
 
-export interface FeedStep {
-  done: boolean;
-  progress: string;
-  continueInMs?: number;
-}
+export type FeedStep = Pick<TaskStep, "done" | "progress" | "continueInMs" | "refused">;
 
 /** One step of New releases. */
 export async function feedStep(host: Host, now = Date.now(), clock: () => number = Date.now, stashdb?: StashDB): Promise<FeedStep> {
@@ -285,8 +283,8 @@ export async function feedStep(host: Host, now = Date.now(), clock: () => number
   let looked = 0;
   // Once Ether says the day's background checks are spent (or it cannot check), none is asked this call.
   const checks = { spent: false };
-  // How long ThePornDB asked to wait, when a request had to.
-  let pacedMs: number | null = null;
+  // What a request put off answers: when to come back, and whether ThePornDB's pace refused it.
+  let wait: Pick<FeedStep, "continueInMs" | "refused"> | null = null;
   while (sources.list.some((source) => source.scenesOn) && s.queue.length > 0 && looked < MAX_PER_CALL && clock() - started < CALL_BUDGET_MS) {
     const queued = s.queue.shift()!;
     const { tpdbNumber: _number, numbered: _numbered, codeFormsTried: _tried, notOnStashDB: _asked, ...c } = queued;
@@ -320,11 +318,11 @@ export async function feedStep(host: Host, now = Date.now(), clock: () => number
         if (source.name === "stashdb") queued.notOnStashDB = true;
       }
     } catch (caught) {
-      const paced = caught instanceof ThePornDBError && (caught.failure === "paced" || caught.failure === "cooling_down") ? caught : null;
+      const paced = thePornDBWaiting(caught);
       // StashDB unreachable while asked whether it holds a ThePornDB Scene: tried again later.
       if (!paced && !(caught instanceof StashDBError && caught.failure === "unreachable" && queued.notOnStashDB)) throw caught;
       s.queue.unshift(queued);
-      pacedMs = paced ? paced.retryInMs : FEED_RETRY_MS;
+      wait = paced?.wait ?? { continueInMs: FEED_RETRY_MS };
       break;
     }
     if (!scene) continue;
@@ -369,7 +367,7 @@ export async function feedStep(host: Host, now = Date.now(), clock: () => number
   s.performerIds = Object.fromEntries([...ids].slice(-500));
   if (s.queue.length > 0 || (s.stashIds?.length ?? 0) > 0) {
     await writeState(host, s);
-    return { done: false, progress: progressOf(run, s.queue.length + (s.stashIds?.length ?? 0)), continueInMs: pacedMs ?? 1000 };
+    return { done: false, progress: progressOf(run, s.queue.length + (s.stashIds?.length ?? 0)), continueInMs: 1000, ...wait };
   }
   s.last = { ...run, at: now };
   delete s.run;

@@ -84,6 +84,7 @@ import { ByContent, movedRecord, pairMoves, probeForMoves, type MoveCandidate } 
 import { claimFile, type ClaimContext } from "./claim.ts";
 import { contentKey, LocalFileStore, sceneOfRecord, type LocalFileRecord } from "./store.ts";
 import { hasVideoName } from "./sources.ts";
+import type { TaskStep } from "../work/task.ts";
 
 /** Scan now: the Local library page's button (`/ether/action/local-scan`). */
 export const LOCAL_SCAN_ACTION = "local-scan";
@@ -494,11 +495,7 @@ async function listFolder(host: Host, folder: Folder, known: Known, run: ScanRun
   for (const d of known.dirsIn(root, path)) if (!seen.has(d)) for (const p of known.filesUnder(root, d)) run.unlisted.push({ root, path: p });
 }
 
-export interface ScanStep {
-  done: boolean;
-  progress: string;
-  continueInMs?: number;
-}
+export type ScanStep = Pick<TaskStep, "done" | "progress" | "continueInMs" | "refused">;
 
 /** The Owner's sentence for a finished scan: its counts that are not 0, or "Nothing new." */
 function sentenceOf(c: ScanCounts): string {
@@ -541,9 +538,9 @@ export async function localScanStep(host: Host, options: { stashdb?: StashDB; no
   const run = s.run;
   run.lastCallAt = started;
   /** Hand back, the run saved: the job calls again after `continueInMs`. */
-  const pause = async (progress: string, continueInMs: number): Promise<ScanStep> => {
+  const pause = async (progress: string, continueInMs: number, refused?: ScanStep["refused"]): Promise<ScanStep> => {
     await writeState(host, s);
-    return { done: false, progress, continueInMs };
+    return { done: false, progress, continueInMs, ...(refused ? { refused } : {}) };
   };
 
   // The listings first, folder by folder, within the call's time (always at least one).
@@ -623,7 +620,7 @@ export async function localScanStep(host: Host, options: { stashdb?: StashDB; no
     claimed++;
     const claim = await claimFile(ctx, run.queue[0]!);
     if (claim === "again") continue;
-    if (claim !== "taken") return pause(progressOf(run, false), claim.wait);
+    if (claim !== "taken") return pause(progressOf(run, false), claim.wait, claim.refused);
     run.queue.shift();
   }
 
@@ -696,7 +693,7 @@ export async function localScanStep(host: Host, options: { stashdb?: StashDB; no
         try {
           verdict = await lookUpOnThePornDB(sources, { fingerprints: file[1].fingerprints ?? {}, durationSec: file[1].probe?.durationSec ?? 0 }, host);
         } catch (caught) {
-          if (caught instanceof ThePornDBError && caught.failure === "paced") return pause("Looking Local Scenes up again on ThePornDB.", Math.max(caught.retryInMs, 1));
+          if (caught instanceof ThePornDBError && caught.failure === "paced") return pause("Looking Local Scenes up again on ThePornDB.", caught.retryInMs, { hadTurn: caught.hadTurn });
           // ThePornDB failed or is cooling down after a 429: the next scan tries again.
           delete run.relookOnThePornDB;
           break;

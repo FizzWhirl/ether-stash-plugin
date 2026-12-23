@@ -38,7 +38,9 @@
 // proposed by exactly one, then clears `HELD_KEY` when no ThePornDB Scene is left shown, which stops
 // ThePornDB's sync. ThePornDB's hourly sync notes a held Scene it fetches that now has a strict twin
 // (`noteStrictTwin`, a key of that Scene's own, with its twin, its day and when); the task Merges it
-// after the next daily check (below), so a noted Scene waits up to a day.
+// after the next daily check (below), so a noted Scene waits up to a day. The run starts by itself
+// only once ThePornDB's days to import are walked (`daysLeftToImport`): StashDB is asked about each
+// Scene as the walk keeps it, so a request for each again meanwhile would only halve the walk's pace.
 //
 // **A note is a hint, never a decision.** It is Merged only once every held ThePornDB Scene that
 // could share its twin has been proposed after it was written: by the run (a note from before it
@@ -115,6 +117,7 @@ import { readThePornDBKey, thePornDBFor, thePornDBOn } from "./key.ts";
 import { KEY_GONE_KEY } from "./key-removed.ts";
 import { mergedInto, noteMergedInto } from "./merged.ts";
 import { thePornDBSceneIn } from "./source.ts";
+import { daysLeftToImport } from "./widening.ts";
 import { endTurn, takeTurn, TURN_WAIT_MS } from "./turns.ts";
 
 const DAY_MS = 86_400_000;
@@ -476,6 +479,7 @@ async function bothKeysHolding(host: Host): Promise<{ key: string; stashdb: Cata
 }
 
 const scenes = (k: number) => `${n(k)} ThePornDB Scene${k === 1 ? "" : "s"}`;
+const startedPass = (now: number): Pass => ({ v: 1, phase: "propose", merged: 0, startedAt: now });
 const savePass = (host: Host, pass: Pass) => host.kv.put(PASS_KEY, JSON.stringify(pass));
 
 /** What the next read of held items found: the end, a held ThePornDB Scene not Merged, or only Merged ones so far. */
@@ -733,7 +737,7 @@ async function mergeTaskStep(host: Host, now: number): Promise<TaskStep> {
   }
   await afreshIfKeyCameBack(host);
   const keys = await bothKeysHolding(host);
-  const pass: Pass = (await readPass(host)) ?? { v: 1, phase: "propose", merged: 0, startedAt: now };
+  const pass: Pass = (await readPass(host)) ?? startedPass(now);
   if (!keys) return { done: true, progress: "Nothing to Merge into StashDB's Scenes." };
   try {
     if (pass.done && checkDue(pass, now)) return await dailyCheckStep(host, now, pass, keys);
@@ -766,6 +770,7 @@ async function wanted(host: Host, now: number) {
   }
   if (!(await bothKeysHolding(host))) return null;
   const pass = await readPass(host);
+  if (!pass && (await daysLeftToImport(host, now))) return null;
   if (!pass?.done || checkDue(pass, now)) return UPKEEP;
   return (await readNotes(host.kv)).some((n) => covered(n.note, pass)) ? UPKEEP : null;
 }
@@ -784,7 +789,10 @@ export const thePornDBMergeTask: Task = {
   },
   step: (host, now) => thePornDBMergeStep(host, now).catch(stopped("Merging ThePornDB Scenes into StashDB")),
   runNow: async (host, now) => {
-    if (await bothKeysHolding(host)) await resetPass(host);
+    if (await bothKeysHolding(host)) {
+      await resetPass(host);
+      await savePass(host, startedPass(now));
+    }
     return (await wanted(host, now)) !== null;
   },
 };

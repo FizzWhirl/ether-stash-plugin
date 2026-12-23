@@ -43,9 +43,10 @@ import type { Queued, ScanRun } from "./scan.ts";
 import { guessedDetails, writeLocalScene } from "./scenes.ts";
 import { writeSceneWithFile } from "./scene-with-file.ts";
 import { contentKey, matchedScene, type LocalFileRecord, type LocalFileStore } from "./store.ts";
+import type { TaskStep } from "../work/task.ts";
 
 /** What a step answers for the file at the head of the queue. */
-export type Claim = null | "taken" | "again" | { wait: number };
+export type Claim = null | "taken" | "again" | { wait: number; refused?: TaskStep["refused"] };
 
 /** What the steps work with: the run, the stores, the Catalogue sources, and the scan's own writes. */
 export interface ClaimContext {
@@ -494,7 +495,7 @@ async function md5Of(host: Host, run: ScanRun, file: Queued, now: number): Promi
  * `{ wait }`: ThePornDB's pace has not come round; "retry": a source failed (or ThePornDB is cooling
  * down after a 429), the file is tried again next scan.
  */
-async function fingerprintStage(host: Host, run: ScanRun, file: Queued, sources: CatalogueSources, now: number): Promise<FingerprintVerdict | "wait" | { wait: number } | "retry"> {
+async function fingerprintStage(host: Host, run: ScanRun, file: Queued, sources: CatalogueSources, now: number): Promise<FingerprintVerdict | "wait" | Exclude<Claim, string | null> | "retry"> {
   const fp = (file.fingerprints ??= {});
   const durationSec = file.probe?.durationSec ?? 0;
   if (!file.oshashLookedUp) {
@@ -521,7 +522,7 @@ async function fingerprintStage(host: Host, run: ScanRun, file: Queued, sources:
   try {
     return await lookUpFingerprintInTurn(sources, { fingerprints: fp, durationSec }, host);
   } catch (caught) {
-    if (caught instanceof ThePornDBError && caught.failure === "paced") return { wait: Math.max(caught.retryInMs, 1) };
+    if (caught instanceof ThePornDBError && caught.failure === "paced") return { wait: caught.retryInMs, refused: { hadTurn: caught.hadTurn } };
     return "retry";
   }
 }

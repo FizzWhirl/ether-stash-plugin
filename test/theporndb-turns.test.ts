@@ -106,4 +106,37 @@ describe("Background work's tasks sharing ThePornDB's pace", () => {
     await run(w, [asking("import", FIRST, answered), asking("feed", UPKEEP, answered), asking("histories", QUEUE, answered)], 3 * 60 * MIN);
     assert.ok((answered.get("histories") ?? 0) >= 100, `the queue, promoted after two periods, is not left out: ${shares(answered)}`);
   }));
+
+  it("lower levels get turns while two level-1 tasks take turns between them", withClock(T0, async () => {
+    const w = slowInstall();
+    const answered = new Map<string, number>();
+    await run(w, [asking("import", FIRST, answered), asking("lookups", FIRST, answered), asking("feed", UPKEEP, answered), asking("histories", QUEUE, answered)], 60 * MIN);
+    for (const id of ["feed", "histories"]) assert.ok((answered.get(id) ?? 0) >= 20, `${id} had a turn every few minutes: ${shares(answered)}`);
+    for (const id of ["import", "lookups"]) assert.ok((answered.get(id) ?? 0) >= 400, `${id} still has most turns: ${shares(answered)}`);
+  }));
+
+  it("with StashDB too: its first build keeps its speed, and ThePornDB's tasks each get turns between its requests", withClock(T0, async () => {
+    const w = slowInstall();
+    const answered = new Map<string, number>();
+    let built = 0;
+    // The first build as Background work steps it: a page of StashDB's each second, level 1.
+    const build: Task = {
+      id: "catalogue", name: "StashDB sync", periodMs: 60 * MIN, wanted: async () => FIRST, runNow: async () => true,
+      step: async () => (built++, mock.timers.setTime(Date.now() + 400), { done: false, progress: "a page kept", continueInMs: 1000 }),
+    };
+    await run(w, [build, asking("sync", FIRST, answered), asking("feed", UPKEEP, answered), asking("new-scenes", QUEUE, answered)], 60 * MIN);
+    for (const id of ["sync", "feed", "new-scenes"]) assert.ok((answered.get(id) ?? 0) >= 20, `${id} had turns: ${shares(answered)}`);
+    assert.ok(built >= 1_900, `the build is held up by a request a turn at most, of about 2,570 pages an hour alone: ${built}`);
+  }));
+
+  it("a task that never pauses does not keep the feed from its turns", withClock(T0, async () => {
+    const w = slowInstall();
+    const answered = new Map<string, number>();
+    const busy: Task = {
+      id: "words", name: "words", periodMs: 15 * MIN, wanted: async () => QUEUE, runNow: async () => true,
+      step: async () => (mock.timers.setTime(Date.now() + 5000), { done: false, progress: "counted", continueInMs: 0 }),
+    };
+    await run(w, [busy, asking("import", FIRST, answered), asking("feed", UPKEEP, answered)], 60 * MIN);
+    assert.ok((answered.get("feed") ?? 0) >= 8, `the feed had turns: ${shares(answered)}`);
+  }));
 });

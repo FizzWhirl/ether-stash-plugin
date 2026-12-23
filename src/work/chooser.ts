@@ -5,7 +5,9 @@
 // The rules, in order:
 // 1. Ready: wanted, and past its `notBefore` (the wait its last step answered).
 // 2. Lowest level first; a level-3 task wanted for more than `PROMOTE_AFTER_PERIODS` of its periods
-//    counts as level 2, so a long queue is never starved by upkeep.
+//    counts as level 2, so a long queue is never starved by upkeep. A task that has waited longer than
+//    `SLICE_MS` for its turn of a source's pace (`refusedSince`) counts as level 1, so two level-1
+//    tasks taking every turn between them do not starve the rest.
 // 3. Within a level, a task a source's pace refused (`refusedSince`) first, the one refused longest
 //    ago before the others, so the tasks that ask one source take turns of its pace; then the most
 //    overdue: time since `wantedSince` over its period.
@@ -46,7 +48,7 @@ export interface TaskView {
   dueAt?: number;
 }
 
-/** The task last stepped, and when it was picked. */
+/** The task that holds the job, and when it was picked: the last one stepped that its source's pace did not refuse. */
 export interface InHand {
   task: string;
   since: number;
@@ -73,6 +75,7 @@ const waited = (t: TaskView, now: number) => Math.max(0, now - (t.wantedSince ??
 
 /** Rule 2: its level now, after promotion. */
 function levelOf(t: TaskView, now: number): number {
+  if (t.level !== null && t.refusedSince !== undefined && now - t.refusedSince > SLICE_MS) return FIRST;
   const level = t.level ?? Infinity;
   return level === QUEUE && waited(t, now) > PROMOTE_AFTER_PERIODS * t.periodMs ? UPKEEP : level;
 }

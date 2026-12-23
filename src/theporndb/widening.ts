@@ -133,6 +133,9 @@ async function daysToWalk(host: Host, now: number): Promise<{ due: string[]; due
   return { due, dueAgain, days, state };
 }
 
+/** Whether a day of ThePornDB's days to import is not walked yet. */
+export const daysLeftToImport = async (host: Host, now: number): Promise<boolean> => (await daysToWalk(host, now)).due.length > 0;
+
 /** Where a day's walk is: the list under way (`/scenes`, then JAV titles and movies while kept) and its page. */
 export interface DayPlace {
   list: ThePornDBList;
