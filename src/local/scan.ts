@@ -205,12 +205,15 @@ export interface Place {
  * What a Local Scene's item carries, raised whenever `writeLocalScene` writes something new: at
  * the end of the next scan every Local Scene is written again once, as the Catalogue's Scenes are
  * at a new `ITEM_SHAPE`. 1 (1.0.0-rc.16, #148): the picture in its link (#125) and its Performer
- * and Tag counts (#141). 2: its frame as the item's artwork, only on an Ether that takes it, so a
- * library scanned before the Owner updates Ether is written again after.
+ * and Tag counts (#141).
  */
 export const LOCAL_SCENE_SHAPE = 1;
-export const STORED_ART_SHAPE = 2;
-/** The `LOCAL_SCENE_SHAPE` every Local Scene was last written in. */
+/**
+ * The same with its frame as the item's artwork, on an Ether that takes it (`servesStoredArt`): one
+ * more, so a library scanned before the Owner updates Ether is written again after.
+ */
+export const STORED_ART_SHAPE = LOCAL_SCENE_SHAPE + 1;
+/** The shape every Local Scene was last written in: `LOCAL_SCENE_SHAPE` or `STORED_ART_SHAPE`. */
 export const LOCAL_SCENE_SHAPE_KEY = "local/scene-shape";
 /** Set once the parts identified before #176 were split off (`splitEarlierParts`); a new part is split as it is identified. */
 export const PARTS_SPLIT_KEY = "local/parts-split";
@@ -221,6 +224,8 @@ export const MAX_PROBE_RATE_WAITS = 3;
 export interface ScanRun {
   startedAt: number;
   lastCallAt: number;
+  /** Ether took stored artwork when the run began (`servesStoredArt`): one updated during it is caught by the next scan (`reshape`). */
+  storedArt?: true;
   /** Folders still to list; the files wait until every folder is listed. */
   folders: Folder[];
   /** New or changed files waiting for their probe, hash and identification. */
@@ -249,7 +254,7 @@ export interface ScanRun {
   relook?: string[];
   /** The slow relook's Local Scenes StashDB had nothing for, still to look up on ThePornDB by pHash (#13). */
   relookOnThePornDB?: string[];
-  /** Local Scenes still to write again in the current `LOCAL_SCENE_SHAPE`. Absent until the scan's end gets there. */
+  /** Local Scenes still to write again in the current shape (`reshape`). Absent until the scan's end gets there. */
   reshaping?: string[];
   /** StashDB Scenes whose numbered parts, identified before #176, are still to split off (`PARTS_SPLIT_KEY`). */
   splitting?: string[];
@@ -533,7 +538,7 @@ export async function localScanStep(host: Host, options: { stashdb?: StashDB; no
   if (!s.run) {
     const roots = await rootsForScanStart(host);
     if (roots.length === 0 && !(await store.anyInLibrary())) return { done: true, progress: "No folder picked for the local library." };
-    s.run = { startedAt: started, lastCallAt: started, folders: roots.map((root) => ({ root, path: "", depth: 0 })), queue: [], counts: emptyCounts(), unlisted: [] };
+    s.run = { startedAt: started, lastCallAt: started, folders: roots.map((root) => ({ root, path: "", depth: 0 })), queue: [], counts: emptyCounts(), unlisted: [], ...(servesStoredArt(host) ? { storedArt: true as const } : {}) };
     delete s.asked;
     delete s.settleAt;
   }
@@ -790,12 +795,12 @@ async function relookFiles(store: LocalFileStore, ids: string[]): Promise<[strin
 
 /**
  * Every Local Scene written again, from its best present file, when the add-on writes Local Scenes
- * in a newer `LOCAL_SCENE_SHAPE` than they were written in, while `more()` allows. True while some
+ * in a newer shape than they were written in (`LOCAL_SCENE_SHAPE_KEY`), while `more()` allows. True while some
  * are left for the next call. A library never scanned to the end (`fresh`) wrote its Local Scenes
  * in this shape already.
  */
 async function reshape(host: Host, store: LocalFileStore, run: ScanRun, fresh: boolean, more: () => boolean): Promise<boolean> {
-  const shape = servesStoredArt(host) ? STORED_ART_SHAPE : LOCAL_SCENE_SHAPE;
+  const shape = run.storedArt ? STORED_ART_SHAPE : LOCAL_SCENE_SHAPE;
   if (!run.reshaping) {
     if (Number((await host.kv.get(LOCAL_SCENE_SHAPE_KEY)) ?? 0) >= shape) return false;
     run.reshaping = fresh ? [] : [...new Set((await store.all()).filter((r) => r.state === "unmatched" && r.sceneId).map((r) => r.sceneId!))];

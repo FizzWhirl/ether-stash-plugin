@@ -54,12 +54,18 @@ export async function localFrame(host: Host, sceneId: string): Promise<Cached | 
   return current(entry, file) && entry!.ref ? [entry!.ref, "image/png"] : undefined;
 }
 
+/** What a Local Scene's picture is: `stamp` changes with it; `frame` is the frame's blob ref, when it is one. */
+export interface ScenePicture {
+  stamp: string;
+  frame?: string;
+}
+
 /**
  * What a Local Scene's picture is now, for its link (`localPictureLink`): an image beside its video,
  * else its frame, else none (the card). StashFlow keeps a picture by its link, so the link must
- * change when a frame is taken or an image appears (#125). `frame`: the frame's ref, when it is one.
+ * change when a frame is taken or an image appears (#125).
  */
-export async function pictureStamp(host: Host, sceneId: string): Promise<{ stamp: string; frame?: string } | undefined> {
+export async function scenePicture(host: Host, sceneId: string): Promise<ScenePicture | undefined> {
   const picture = await localPicture(host, sceneId).catch(() => null);
   if (picture) return { stamp: picture.id };
   const frame = await localFrame(host, sceneId).catch(() => undefined);
@@ -117,7 +123,7 @@ export async function takeFrames(
     try {
       const frame = await folders.frame(file.root, file.path, { atSec: frameAt(file.probe?.durationSec ?? 0), width: FRAME_WIDTH, libraryKey: LIBRARY_KEY });
       await remember(file, { ...stamp, ref: frame.ref });
-      // Its Local Scene's picture link changes with it (`pictureStamp`).
+      // Its Local Scene's picture link changes with it (`scenePicture`).
       await taken(file);
       if (waited) await host.kv.delete(WAITED);
       waited = false;

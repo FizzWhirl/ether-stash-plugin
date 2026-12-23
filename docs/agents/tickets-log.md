@@ -1279,7 +1279,7 @@ Performer, Studio or Tag take StashDB ids only. No kind item field or manifest p
 - **Code search:** with JAV and movies both on, `/movies` is searched after `/jav` found nothing
   (`codeSearchesDone` counts the answered searches of both). A search is noted only when it found nothing.
 - **Tests:** the Local file tests ask Play again (`resolve`); Play on a folded Local Scene answers the Scene it became.
-## #125 Ether v0.4.2's hidden items, 3D copies and artwork links (2026-12-23)
+## #125 Ether v0.4.2's hidden items, 3D Releases and artwork links (2026-12-23)
 
 - **`minEther` stays 0.4.1:** each is told apart by `frontend.artURL` (`servesStoredArt`) or ignored by the older
   Ether. #126 holds what cannot be (set-up fields by source) and drops `directVersion`'s VR branch with it.

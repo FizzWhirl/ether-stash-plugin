@@ -1,7 +1,7 @@
 // The adapter's own pictures as links Kodi can load: a Local Scene's frame or card, and a Studio
 // logo Ether converted from SVG. Kodi's artwork loader sends no token, so a route of the adapter
 // answers it 401; Ether v0.4.2 mints a link to a stored image that needs none (`frontend.artURL`,
-// ether#1802). On an older Ether there is none, and Kodi shows no picture, as before.
+// ether#1802). On an older Ether there is none, and Kodi shows no picture.
 //
 // An image beside a video is a file, not a stored image, so its Local Scene shows the card. A
 // ThePornDB Scene's cover needs nothing here: Kodi loads it from its own address (`artLink`).
@@ -11,12 +11,10 @@ import { localFrame } from "../local/frames.ts";
 import { localResolution, placeholderPicture } from "../local/pictures.ts";
 import { IMAGE_TIMEOUT_MS, logoState, svgLogo, type Cached } from "./images.ts";
 import { isAdapterPicture } from "./kodi.ts";
+import { localPictureOf, logoOf } from "./stash-scene.ts";
 
-/** How long one answer's pictures may take: Kodi asks for up to 1,000 Scenes at once. The rest come blank. */
+/** How long an answer goes on starting pictures: Kodi asks for up to 1,000 Scenes at once. The rest come blank. */
 export const KODI_PICTURES_MS = 3000;
-
-const LOCAL_PICTURE = /^\/stash\/scene\/(local-[^/?]+)\/screenshot\?/;
-const LOGO = /^\/stash\/studio\/[^/]+\/logo\?i=([^&]+)/;
 
 /** The adapter's pictures in an answer, each with the title of the Scene it is under. */
 function picturesIn(value: unknown, title = "", found = new Map<string, string>()): Map<string, string> {
@@ -49,14 +47,13 @@ export async function kodiPictures(host: Host, data: unknown, answerBy = Infinit
   return links;
 }
 
-/** Where the picture behind one of the adapter's links is stored, as its route would answer it (`routes.ts`). */
+/** Where the picture behind one of the adapter's links is stored, taken or converted first when it is not yet. */
 async function storedPicture(host: Host, link: string, title: string, answerBy: number): Promise<Cached | undefined> {
-  const local = LOCAL_PICTURE.exec(link)?.[1];
-  if (local) {
-    const id = decodeURIComponent(local);
+  const id = localPictureOf(link);
+  if (id) {
     return (await localFrame(host, id)) ?? (await placeholderPicture(host, id, title, await localResolution(host, id)));
   }
-  const svg = LOGO.exec(link)?.[1];
+  const svg = logoOf(link);
   if (!svg) return undefined;
   // One not converted yet is read from StashDB first, when the answer can wait for it.
   if ((await logoState(host, svg)) !== "ready" && Date.now() + IMAGE_TIMEOUT_MS >= answerBy) return undefined;

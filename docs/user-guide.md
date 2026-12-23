@@ -1063,11 +1063,14 @@ StashFlow's search, filters or saved filters. An app that browses Ether's own li
 filters, such as Vela, has a few of the add-on's, among them **Scene type** (JAV or Movie).
 
 To try it, open the **Scenes** library's settings in Ether and turn off the setting that keeps it to
-the Stash app, then choose which apps show it. Keep the **Performers** library to the Stash app: it
-holds people, not videos. Check first what each app lets in: an app with no sign-in, such as DLNA,
+the Stash app, then choose which apps show it. Check first what each app lets in: an app with no sign-in, such as DLNA,
 shows the Scenes to anyone on your network who can reach it. A Viewer's Rules apply as in any Ether
 app. Untouched Scenes are still removed then, and what a Viewer stars, rates or puts in a
 playlist only in those apps is not seen (see [Untouched Scenes leave](#untouched-scenes-leave)).
+
+With Ether 0.4.2, a Local Scene shows its frame there, and Scenes the add-on keeps but hides, such as
+one whose file goes Missing, are left out. One hidden before you update Ether stays listed until it is
+written again. With Ether 0.4.1 both kinds are listed, and a Local Scene has no picture.
 
 Each Scene also carries a second StashDB image as its backdrop (a link, as the poster is), for
 Ether's own apps. Tag aliases are not stored: StashFlow's search reads them from StashDB itself.
