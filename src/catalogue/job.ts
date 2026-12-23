@@ -270,9 +270,9 @@ export function syncDue(state: CatalogueState, filters: CatalogueFilters, now: n
   return !Number.isFinite(finished) || now - finished >= SYNC_DUE_MS;
 }
 
-/** When the next sync falls due; null without the key, before the first build is asked for, or before it finished. */
+/** When the next sync falls due; null without the key or a Scope, before the first build is asked for, or before it finished. */
 export async function syncDueAt(host: Host): Promise<number | null> {
-  if ((await readApiKey(host)) === null) return null;
+  if ((await readApiKey(host)) === null || (await stashDbScopeUnchosen(host))) return null;
   const state = await readState(host);
   if (!(await buildWanted(host, state)) || state.lastFinished === null) return null;
   const finished = Date.parse(state.lastFinished);
@@ -304,7 +304,7 @@ async function forgetAskedSync(host: Host): Promise<void> {
  * a sync's run to carry on), the first build ("first": no build has finished yet, so nothing else
  * has a Catalogue to work on; issue #76), a walk of every Scene ("rebuild": a rewrite of a built
  * Catalogue, or such a run to carry on), or nothing (no key, StashDB's card turned off, the first build not asked for,
- * synced within the hour). While the card is off it also settles a status left at "loading"
+ * synced within the hour). While the card is off or no Scope is chosen it also settles a status left at "loading"
  * (`settleWhileOff`): nothing else runs then to write it.
  */
 export async function catalogueWanted(host: Host, now: number): Promise<"sync" | "first" | "rebuild" | null> {
@@ -316,7 +316,10 @@ export async function catalogueWanted(host: Host, now: number): Promise<"sync" |
   }
   if (!(await buildWanted(host, state))) return null;
   // No Scope chosen (`scope.ts`): nothing is built or synced until the Owner chooses one.
-  if (await stashDbScopeUnchosen(host)) return null;
+  if (await stashDbScopeUnchosen(host)) {
+    await settleWhileOff(host, state.lastFinished);
+    return null;
+  }
   const filters = await readFilters(host);
   if (!syncDue(state, filters, now) && (await host.kv.get(SYNC_ASKED_KEY)) === null) return null;
   if (state.lastFinished === null) return "first";

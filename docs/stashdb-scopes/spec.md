@@ -59,7 +59,7 @@ And what is looked up is kept for good, so a Catalogue that starts small grows w
 - A Favourite Studio or Performer has its whole StashDB history walked on any Scope but the whole,
   as ThePornDB's are; those Scenes are Touched while it stays a Favourite.
 - Narrowing the Scope removes the untouched Scenes it leaves out, gently, after a warning.
-- An install upgraded from v1 keeps its Scope. One that imports from a year gets the lookups and
+- (Superseded, #110: moving from 1.0 is a reinstall.) An install upgraded from v1 keeps its Scope. One that imports from a year gets the lookups and
   the Rolling window at once, and nothing it held before the upgrade is removed.
 
 ## User Stories
@@ -86,7 +86,7 @@ And what is looked up is kept for good, so a Catalogue that starts small grows w
     Pack of, never removed, so that nothing of mine disappears.
 11. As an Owner moving from the whole of StashDB to a smaller Scope, I want to be warned what goes
     and have it go gently, so that Ether stays responsive and nothing touched is lost.
-12. As an Owner upgrading from v1, I want my Scope kept, and with "from a year" the lookups to
+12. (Superseded, #110.) As an Owner upgrading from v1, I want my Scope kept, and with "from a year" the lookups to
     start without anything I hold being removed, so that the upgrade costs me nothing.
 13. As an Owner on ThePornDB, I want its recent days and the Rolling window to work as StashDB's
     do, so that both sources behave alike.
@@ -219,10 +219,10 @@ And what is looked up is kept for good, so a Catalogue that starts small grows w
 - **The setting** `stashdbScope` (the Catalogue tab, first; What to import's first before #92): "The whole of StashDB", "From a year on",
   "Recent days only". **No default**, and the schema declares none (Ether stores declared defaults,
   which would hide an unanswered choice). As built (#90): the schema declares `default: null`, so
-  Ether serves an unset Scope as null (an absent one would hide every field naming it) and stores
-  null on a save; null reads as unset. **Shown only when they apply** (#90, `visibleWhen`):
-  Released from (year) shows on From a year on, or with no Scope (null or empty), since a v1
-  install with no Scope still reads its year; a fresh install shows it beside the unanswered choice.
+  Ether serves an unset Scope as null and stores
+  null on a save; null reads as unset. (Kept in #113: with the Scope absent, Ether's jump to a hidden
+  Released from (year) would find no pointer to the Scope: `SettingFocus.tsx`, v0.4.1.) **Shown only when they apply** (#90, `visibleWhen`):
+  Released from (year) shows only on From a year on (#113).
   Everything else stays in view: Days of recent Scenes and Keep untouched Scenes
   for apply to ThePornDB whatever StashDB's Scope, and a condition names one field only; ThePornDB's
   creator sites, JAV and movies cannot follow its token, as the drawer drops the integration cards'
@@ -258,13 +258,13 @@ And what is looked up is kept for good, so a Catalogue that starts small grows w
   removal, and the narrowing goes through the removal task, which keeps Touched Scenes (below). The
   other What to import filters remove as before.
 - **As built (#60):**
-  - `src/catalogue/scope.ts` reads the Scope (`scopeIn`, `stashDbScopeUnchosen`, `readRecentDays`,
+  - `src/catalogue/scope.ts` reads the Scope (`scopeIn`, `stashDbScopeUnchosen`, `readThePornDBRecentDays`,
     `recentFrom`). The year (`importFromYear`) applies only on "From a year on", to both sources'
-    filters; an unset Scope with a year reads as from a year on, as v1 did, so `readFilters` needs
-    no state and the v1 `filterKey` is unchanged (a test holds the literal v1 keys).
-  - "Started" (an install not asked) is any of: `catalogue/state` with a finished or running run,
-    `catalogue/build` pressed, or set-up's `buildStarted`; all three are written only after a
-    Scope is chosen from now on, and by every v1 install that built.
+    filters. As built (#113): an unset or unknown Scope is no choice (`scopeIn` null), whatever the
+    year says and whether or not a build has started.
+  - A Scope cleared after a build (#113) is the same as none chosen before one: no sync, no StashDB
+    lookup or history walk, every StashDB Scene held kept; the Status page's next sync "Waits for
+    StashDB's Scope", and StashDB's card leaves "loading". Choosing again carries on.
   - The gate is in `catalogueWanted` (the task's want), the catalogue task's Run now, Build the
     Catalogue (`syncNowAction`, so the wizard's action too) and the wizard's build test;
     `catalogueStep` itself is not gated. Needs attention's `stashdb-scope-unchosen` is said by
@@ -319,7 +319,7 @@ And what is looked up is kept for good, so a Catalogue that starts small grows w
     and each Scene is checked (`keepScene`), so a held Scene edited into one is removed; StashDB
     filters them only on a walk of every Scene (`scopeSafe`).
   - The sync's `scenes` stream on Recent days only asks without the date (only a walk of every Scene
-    asks with it); the whole of StashDB is unchanged, and a v1 "from a year" install's sync applies
+    asks with it); the whole of StashDB is unchanged, and a "from a year" install's sync applies
     edits to the Scenes it holds from before the year (its Local files' and, from now on, lookups').
   - Trending (`catalogue/trending.ts`): on a Scope that is not whole, `trendingScenes` (the whole
     Scenes, one request, `sort: TRENDING`) replaces the ids; the Scenes not held are kept through
@@ -505,18 +505,16 @@ And what is looked up is kept for good, so a Catalogue that starts small grows w
     `LATE_DAYS` after, so raising the window walks it a day late.
   - Tests: `test/rolling-window.test.ts` (each touch kept a year on; the due sweep; a dropped
     Favourite; the always list; Local and Merged; Recent days only and a search again; the whole
-    with no ThePornDB runs no pass; a v1 From a year install removes nothing it held),
+    with no ThePornDB runs no pass; from a year on, the year's Scenes never roll off; both keys and
+    no Scope, StashDB's Scenes stay),
     `test/theporndb-rewalk.test.ts`.
 
 ### Creator sites: only when looked up (#83)
 
 - **The setting** `creatorSites`, "ThePornDB's creator sites" (What to import), gains a third choice,
   **Only when looked up**, the default; Off and On are as before. Its values are `"lookups"`,
-  `"false"` and `"true"`, so a switch saved by the builds before (`false`, `true`) reads as Off or On,
-  and shows so in Ether's drawer, which matches `String(value)` against the options (`SelectRow`,
-  `web/src/pages/settings/SchemaForm.tsx`, v0.4.1); nothing is rewritten. Ether does not check a
-  `select`'s value on save (`normalizeSetting`, `internal/plugins/settings_values.go`), so a saved
-  boolean stays as it is until the Owner picks a choice.
+  `"false"` and `"true"`; anything else reads as the default. A boolean, which only unreleased builds
+  saved, is not read (#113).
 - **Only when looked up:** a creator site's Scene is kept everywhere but the Recent days' walk and
   its re-walks: when a Viewer looks it up (a search, a Studio's, Performer's or Tag's page, in the
   request or by Background work), when a Favourite's history brings it
@@ -619,8 +617,8 @@ And what is looked up is kept for good, so a Catalogue that starts small grows w
     held Scenes").
   - **The pass on the next schedule** (`scope/removal.ts`): `scope/state.applied` is the Scope the
     last pass started with (`pass.scope` while one runs); a Scope narrower than it (`scopeNarrowed`,
-    `catalogue/scope.ts`, the one copy of the rule) makes the task wanted whatever the day. No `applied` (a v1
-    install, or no pass yet) is not a narrowing. A narrowing during a pass is applied by the rest of
+    `catalogue/scope.ts`, the one copy of the rule) makes the task wanted whatever the day. No `applied` (no
+    pass yet) is not a narrowing. A narrowing during a pass is applied by the rest of
     its walk (each step reads the settings), and the next pass starts as it ends.
   - **As built (final review, #58):** no pass runs on the whole with no ThePornDB Scenes, so none
     wrote `applied`. The configure route (Ether delivers the new values to `/ether/configure` and
@@ -719,41 +717,18 @@ And what is looked up is kept for good, so a Catalogue that starts small grows w
   or a Performer walked). A Scene StashDB adds later with an old date is not walked (the walk is
   done); a new one dated within the Scope comes by the sync.
 
-### Upgrade from v1 (Q2, Q10: real compatibility, v1 is released)
+### Upgrade from v1 (Q2, Q10)
 
-**Superseded (#110, the Owner, 2026-12-23):** the Performers library was removed (e7f8ed9), and Ether
-refuses an update that removes a kind (measured on v0.4.1: HTTP 400 "kind was removed", with
-`replaceLibraries` too; `canRebuildChangedKinds`, `internal/plugins/install.go`). So no v1.0.0 data
-reaches this version: an Owner uninstalls 1.0 and sets up afresh, and the release is a major one. What
-follows describes the path as built before that.
+**An update from 1.0 is a reinstall (#110, the Owner, 2026-12-23):** the Performers library was removed
+(e7f8ed9), and Ether refuses an update that removes a kind (measured on v0.4.1: HTTP 400 "kind was
+removed", with `replaceLibraries` too; `canRebuildChangedKinds`, `internal/plugins/install.go`). So no
+v1.0.0 data reaches this version: an Owner uninstalls 1.0 and sets up afresh, and the release is a
+major one. From the next release on, an update reads what the release before it wrote
+(`CONTRIBUTING.md`, "Compatibility").
 
-- An install with no `stashdbScope` whose StashDB build has started (`catalogue/state` holds a
-  run) reads as **from a year on** when `importFromYear` is set, else **the whole of StashDB**, with
-  no setting written and nothing walked again (the `filterKey` of the inferred Scope equals the old
-  one). Only a fresh install, or one that never built, is asked.
-- A "from a year" install gets the lookups and the Rolling window at once. Its Scenes from the year
-  on are its Scope and never roll off. Nothing held before the upgrade is outside its Scope (the
-  year filter kept them out) but its Local files', which are Touched; so nothing it held is removed,
-  and no early pass runs (the Scope did not change). A test holds this: the first pass after the
-  upgrade of a v1 "from a year" install's data removes nothing.
-- A whole install: nothing changes; nothing is looked up or removed.
-- CHANGELOG under Unreleased: the Scope choice, the lookups for "from a year" installs, the Rolling
-  window; the Scope's help says the same.
-- **As built (#69):** no code: #60's `scopeIn`, #62's sync and #67's removal already held it; #69
-  adds the proof from v1.0.0's own data. `scripts/v1-fixtures.sh` builds a v1 install with the
-  v1.0.0 tree's code (`scripts/v1-fixtures.mts`: Ether's stored settings, every v1 default included;
-  a finished `catalogue/state`; Watch history, a rating, Favourites; a Local file, a Missing one, a
-  Local Scene) into `test/fixtures/v1-install-from-2024.json` and `v1-install-whole.json`, and
-  `test/v1-upgrade.test.ts` loads each into Ether as it stood at the upgrade. Read from v1.0.0's
-  code: it held a Scene from before its year only for a Local file, present or Missing (its job's
-  `held`; a Missing file's item has no `localFile` mark, only `local/missing-scenes/`). Its
-  trending was ids alone, its Favourites' Packs and the feed kept a Scene only within the year,
-  and a sync removed a Scene edited out of the year. So no v1 Scene is outside the Scope and
-  untouched. v1 items carry no `hints.stash.studio.parent`: a sub-Studio's Scene is Touched while
-  any Studio is a Favourite (#67's `parentUnknown`), so the fixture's Favourites are a Performer
-  and a Tag, leaving its in-year Scenes protected by the year alone, and the test fails if the year's
-  keep or the Missing file's keep is taken out. The Scope's help and the user guide say what an
-  empty Scope reads as after 1.0.
+**As built (#113):** the code, tests and fixtures that read v1.0.0's data (#60, #69), and those that
+read what unreleased builds saved (one days setting for both sources, `creatorSites` as a switch), are
+gone.
 
 ### Status page
 
@@ -849,15 +824,13 @@ and, with ThePornDB alone, the three tabs; Days of recent Scenes at 0 and the un
 the Catalogue tab; the Local editing refusal names Local files.
 
 **As built (per-source tabs and split Recent days, 2026-12-21):** the Catalogue tab is replaced by
-**StashDB** (`stashdb`: Scope, Released from (year) shown only on `["fromYear", null, ""]`, and
+**StashDB** (`stashdb`: Scope, Released from (year) shown only on `"fromYear"` (#113), and
 StashDB's `recentDays` shown only on `"recent"`). **What to import** (`import`) gains
 `keepUntouchedDays` at the end, with help saying it applies to untouched Scenes from either source.
 **ThePornDB** (`theporndb`) gains `theporndbRecentDays` ("ThePornDB's days of recent Scenes",
 default 30, 0..365, 0 = none) at the top, above creator sites, JAV and movies, keeping `"Only with a
 ThePornDB API token."` once in the tab's description. **Playing Scenes** and **Local files** are
-unchanged. `recentDays` stays StashDB's key so Ether's Advanced tab holds no orphan key; before
-settings are next saved (`scope/recent-split`), `thePornDBRecentDaysIn` falls back to a saved
-`recentDays` when `theporndbRecentDays` is unset or at Ether's overlaid schema default (30). Each
+unchanged. `recentDays` stays StashDB's key; each source reads its own alone (#113). Each
 source's `keptByDateDays` uses its own Recent days (StashDB's only on Recent days only). Set-up step
 2, the checklist, `SCOPE_UNCHOSEN_TEXT`, and `NO_NEW_DAYS` name the new tabs.
 
@@ -905,9 +878,6 @@ each page after their filters.
 - Removal: a looked-up Scene past the Rolling window goes; the same Scene played, rated, starred,
   in a playlist, with a Local file, in a Pack, or of a Favourite stays; opened within the Rolling window
   stays; a narrowing removes untouched Scenes at its first pass and keeps Touched ones.
-- Upgrade: a v1 "from a year" install's data (settings with `importFromYear`, a finished
-  `catalogue/state`, no `stashdbScope`) reads as from a year on, looks up, and removes nothing it
-  held; a v1 whole install looks nothing up.
 - Events: a `viewer.watch.watched` event with the add-on's `itemRef` makes its Scene Touched.
 - On a test Ether (never live first): Recent days only with a real StashDB key; a narrowing from
   the whole on a copy of live's Catalogue, watching Ether's responsiveness while it deletes.

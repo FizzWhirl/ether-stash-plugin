@@ -138,7 +138,7 @@ describe("with only a ThePornDB key, a file whose pHash ThePornDB knows", () => 
       assert.equal(isLocalScene(w.host), false);
 
       const off = install({ "clip.mp4": video() });
-      (off.host as unknown as { settings: unknown }).settings = { get: () => ({ creatorSites: false }) };
+      (off.host as unknown as { settings: unknown }).settings = { get: () => ({ creatorSites: "false" }) };
       off.tpdb.scenes = [clip];
       await scan(off);
       assert.equal(off.host.storedItems("scene").some((i) => i.id === id), false);

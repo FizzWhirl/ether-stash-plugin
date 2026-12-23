@@ -44,7 +44,7 @@ function world() {
   tpdb.performers = [ada, bea];
   const w = thePornDBInstall(tpdb);
   // The walk's requests alone: a Favourite's Packs (#39) would take ThePornDB's turns as well.
-  (w.h as unknown as { settings: unknown }).settings = { get: () => ({ hintProviders: false, recentDays: 0, packFavourites: false }) };
+  (w.h as unknown as { settings: unknown }).settings = { get: () => ({ hintProviders: false, theporndbRecentDays: 0, packFavourites: false }) };
   return { w, harbours, meadows };
 }
 

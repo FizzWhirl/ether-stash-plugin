@@ -1,42 +1,32 @@
-// StashDB's Scope and the Recent days (ADR-0009; docs/stashdb-scopes/spec.md, "Scopes" and
-// "Upgrade from v1").
+// StashDB's Scope and the Recent days (ADR-0009; docs/stashdb-scopes/spec.md, "Scopes").
 //
 // - **The Scope** (`stashdbScope`, the StashDB tab, first): the whole of StashDB, from a year on
 //   (`importFromYear`), or Last N days. **No default**: Ether stores a declared default with
 //   the settings (`NonSecretSettings`, `internal/plugins/settings_public.go`, v0.4.1), which would
 //   hide an unanswered choice. The schema declares `null` (#90): Ether then serves an unset Scope as
-//   null, which Released from (year)'s `visibleWhen` can name (an absent field hides it), and
-//   stores null on a save, read as unset. With a
+//   null, and stores null on a save, read as unset. The null keeps Ether's jump to a hidden setting
+//   working: a field whose `visibleWhen` names an absent one leaves no pointer to it (`SchemaField`,
+//   `web/src/pages/settings/SchemaForm.tsx`; `SettingFocus.tsx`, v0.4.1). With a
 //   StashDB key and no Scope chosen, or "From a year on" with no year, nothing is built
 //   (`catalogueWanted`), Build the Catalogue says to choose, and Needs attention says the same
-//   (`stashdb-scope-unchosen`, `status/attention.ts`).
-// - **A v1 install** has no `stashdbScope`. One whose StashDB build has started (`catalogue/state`
-//   holds a finished or a running run, the Owner pressed Build, or set-up noted a build started) reads as from a year on when
-//   `importFromYear` is set, else the whole of StashDB, with nothing written. `readFilters` reads
-//   an unset Scope the same way, so the `filterKey` of the inferred Scope equals the v1 one and
-//   nothing is walked again. Only a fresh install, or one that never built, is asked.
+//   (`stashdb-scope-unchosen`, `status/attention.ts`). A Scope cleared after a build is the same: the
+//   sync stops, and the removal task keeps every StashDB Scene held.
 // - **The Recent days** (`recentDays` for StashDB, `theporndbRecentDays` for ThePornDB): 0 to 365,
 //   30 as installed (the schema's default, since Ether's drawer cannot leave a number empty, and
 //   unset reads the same). StashDB on Last N days builds the Scenes dated within `recentDays`
 //   (the Scope's date, `recentFrom`, rolling forward a day each day); ThePornDB walks
-//   `theporndbRecentDays` always (`theporndb/widening.ts`). Until the Owner saves settings after the
-//   split (`RECENT_SPLIT_KEY`), ThePornDB falls back to `recentDays` when its key is unset or at
-//   Ether's overlaid default (30). 0: no recent Scenes from that source.
+//   `theporndbRecentDays` always (`theporndb/widening.ts`). 0: no recent Scenes from that source.
 
 import type { Host } from "../host.ts";
-import { BUILD_KEY, readState } from "./job.ts";
-import { readSetup } from "../status/setup.ts";
 
 /** The StashDB tab setting choosing StashDB's Scope. */
 export const SCOPE_SETTING = "stashdbScope";
 /** The setting's values. */
 export const SCOPE_KINDS = { whole: "whole", fromYear: "fromYear", recent: "recent" } as const;
-/** "StashDB's days to import", for StashDB (and fallback for ThePornDB before settings are saved after splitting). */
+/** "StashDB's days to import", for StashDB. */
 export const RECENT_DAYS_SETTING = "recentDays";
 /** "ThePornDB's days to import", for ThePornDB. */
 export const THEPORNDB_RECENT_DAYS_SETTING = "theporndbRecentDays";
-/** Marks that settings have been saved since `recentDays` was split into two settings. */
-export const RECENT_SPLIT_KEY = "scope/recent-split";
 /** The Recent days while unset: the schema's default too (Ether's drawer cannot leave a number empty). */
 export const DEFAULT_RECENT_DAYS = 30;
 /** At most this many Recent days: a ThePornDB day is about 155 requests (ADR-0008: 3,860 Scenes on 2026-12-01). */
@@ -55,54 +45,21 @@ const year = (v: unknown) => {
 
 const clampRecentDays = (days: number) => (Number.isFinite(days) && days >= 1 ? Math.min(Math.floor(days), MOST_RECENT_DAYS) : 0);
 
+const recentDaysOf = (set: unknown): number => (set === undefined || set === null || set === "" ? DEFAULT_RECENT_DAYS : clampRecentDays(Number(set)));
+
 /** The Recent days in settings for StashDB: the Owner's number, 0 for none; unset, 30. */
-export function recentDaysIn(settings: Record<string, unknown>): number {
-  const set = settings[RECENT_DAYS_SETTING];
-  if (set === undefined || set === null || set === "") return DEFAULT_RECENT_DAYS;
-  return clampRecentDays(Number(set));
-}
+export const recentDaysIn = (settings: Record<string, unknown>): number => recentDaysOf(settings[RECENT_DAYS_SETTING]);
 
-/**
- * The Recent days in settings for ThePornDB: the Owner's number, 0 for none; unset, `recentDays`
- * before the first save after splitting, else 30. Before the Owner saves settings after splitting
- * (`splitSaved` false), Ether overlays the schema default (30) onto an unsaved `theporndbRecentDays`
- * (`NonSecretSettings`, `internal/plugins/settings_public.go`), so fall back to a saved `recentDays`.
- */
-export function thePornDBRecentDaysIn(settings: Record<string, unknown>, splitSaved = true): number {
-  const set = settings[THEPORNDB_RECENT_DAYS_SETTING];
-  if (set === undefined || set === null || set === "") return splitSaved ? DEFAULT_RECENT_DAYS : recentDaysIn(settings);
-  const days = Number(set);
-  const old = settings[RECENT_DAYS_SETTING];
-  const oldSet = old !== undefined && old !== null && old !== "";
-  if (!splitSaved && days === DEFAULT_RECENT_DAYS && oldSet) return recentDaysIn(settings);
-  return clampRecentDays(days);
-}
+/** The Recent days in settings for ThePornDB: the Owner's number, 0 for none; unset, 30. */
+export const thePornDBRecentDaysIn = (settings: Record<string, unknown>): number => recentDaysOf(settings[THEPORNDB_RECENT_DAYS_SETTING]);
 
-/** Whether settings have been saved since `recentDays` was split into two fields. Never throws. */
-export async function readRecentSplitSaved(kv: Pick<Host["kv"], "get">): Promise<boolean> {
-  return (await Promise.resolve(kv.get(RECENT_SPLIT_KEY)).catch(() => null)) !== null;
-}
-
-/** Record that the Owner saved settings after `recentDays` was split into two fields. Never throws. */
-export async function noteRecentDaysSplit(host: Pick<Host, "kv">): Promise<void> {
-  try {
-    await host.kv.put(RECENT_SPLIT_KEY, "1");
-  } catch {
-    // Storage failing: fallback continues until the next save.
-  }
-}
-
-/**
- * The Scope the settings choose; an unset (or unknown) choice read as v1 read it: from a year on
- * when a year is set, else the whole. Null for "From a year on" with no year.
- */
+/** The Scope the settings choose; null while none is chosen: unset, unknown, or "From a year on" with no year. */
 export function scopeIn(settings: Record<string, unknown>): StashDbScope | null {
   const kind = settings[SCOPE_SETTING];
   if (kind === SCOPE_KINDS.whole) return { kind: "whole" };
   if (kind === SCOPE_KINDS.recent) return { kind: "recent", days: recentDaysIn(settings) };
-  const from = year(settings.importFromYear);
-  if (kind === SCOPE_KINDS.fromYear) return from ? { kind: "fromYear", year: from } : null;
-  return from ? { kind: "fromYear", year: from } : { kind: "whole" };
+  const from = kind === SCOPE_KINDS.fromYear ? year(settings.importFromYear) : 0;
+  return from ? { kind: "fromYear", year: from } : null;
 }
 
 /**
@@ -137,9 +94,6 @@ export function inScopeByDate(scope: StashDbScope | null, dated: number | null, 
   return scope.days > 0 && dated > today - scope.days;
 }
 
-/** Whether the Owner made a choice: a known `stashdbScope`. */
-const chosenIn = (settings: Record<string, unknown>) => Object.values(SCOPE_KINDS).includes(settings[SCOPE_SETTING] as never);
-
 /** The add-on's settings, or null when Ether cannot read them. */
 export async function readSettings(host: Pick<Host, "settings">): Promise<Record<string, unknown> | null> {
   try {
@@ -149,34 +103,15 @@ export async function readSettings(host: Pick<Host, "settings">): Promise<Record
   }
 }
 
-/**
- * Whether StashDB's build has started on this install: a run finished or under way, Build pressed,
- * or set-up's record of a build started (`status/setup.ts`), each written only once a Scope is chosen
- * from now on, and by every v1 install that built.
- */
-async function buildStarted(host: Host): Promise<boolean> {
-  const state = await readState(host);
-  if (state.lastFinished !== null || state.run !== null) return true;
-  if ((await host.kv.get(BUILD_KEY)) === "yes") return true;
-  return (await readSetup(host.kv)).buildStarted !== undefined;
-}
-
-/**
- * Whether StashDB's Scope waits for the Owner: no choice on an install whose build never started,
- * or "From a year on" with no year. Unread settings wait for nothing (the Scope then reads as the
- * filters read it).
- */
-export async function stashDbScopeUnchosen(host: Host): Promise<boolean> {
+/** Whether StashDB's Scope waits for the Owner: none chosen (`scopeIn`). Unread settings wait for nothing. */
+export async function stashDbScopeUnchosen(host: Pick<Host, "settings">): Promise<boolean> {
   const settings = await readSettings(host);
-  if (!settings) return false;
-  if (chosenIn(settings)) return scopeIn(settings) === null;
-  return !(await buildStarted(host).catch(() => true));
+  return settings !== null && scopeIn(settings) === null;
 }
 
 /** ThePornDB's Recent days, as the Owner set them (`thePornDBRecentDaysIn`); unread settings: the default. */
 export async function readThePornDBRecentDays(host: Host): Promise<number> {
-  const settings = (await readSettings(host)) ?? {};
-  return thePornDBRecentDaysIn(settings, await readRecentSplitSaved(host.kv));
+  return thePornDBRecentDaysIn((await readSettings(host)) ?? {});
 }
 
 /** "Keep untouched Scenes for (days)": the Rolling window (`scope/removal.ts`). */
@@ -201,13 +136,11 @@ export const stashDbKeptByDateDays = (settings: Record<string, unknown>): number
 };
 
 /** How many days old an untouched ThePornDB Scene's date may be: the longer of the Rolling window and ThePornDB's Recent days. */
-export const thePornDBKeptByDateDays = (settings: Record<string, unknown>, splitSaved = true): number =>
-  Math.max(rollingWindowIn(settings), thePornDBRecentDaysIn(settings, splitSaved));
+export const thePornDBKeptByDateDays = (settings: Record<string, unknown>): number => Math.max(rollingWindowIn(settings), thePornDBRecentDaysIn(settings));
 
 /** `thePornDBKeptByDateDays` as the Owner set it; unread settings: the defaults. */
 export async function readThePornDBKeptByDateDays(host: Host): Promise<number> {
-  const settings = (await readSettings(host)) ?? {};
-  return thePornDBKeptByDateDays(settings, await readRecentSplitSaved(host.kv));
+  return thePornDBKeptByDateDays((await readSettings(host)) ?? {});
 }
 
 /** The Scope's date on Last N days: Scenes dated after it are within the days (`SceneScope.from`). */

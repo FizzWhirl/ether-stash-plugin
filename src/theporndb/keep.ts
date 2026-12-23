@@ -56,16 +56,14 @@ export const CREATOR_SITES_SETTING = "creatorSites";
  * ("lookups", "Only when looked up", the default: what a Viewer looks up, a Favourite's
  * history, a Local file's Scene, a Release the feed Matched once its
  * Release is stored); or everywhere ("on"). The schema's values are `"false"`, `"lookups"` and
- * `"true"`, so a switch saved by the builds before the third choice (`false`, `true`) reads as Off
- * or On, and shows so in Ether's drawer, which matches `String(value)` against the options
- * (`SelectRow`, `web/src/pages/settings/SchemaForm.tsx`, Ether v0.4.1).
+ * `"true"`.
  */
 export type CreatorSites = "off" | "lookups" | "on";
 
 /** Where the Owner keeps creator sites' Scenes; unread settings: the default. */
 export async function readCreatorSites(host: Host): Promise<CreatorSites> {
   const v = (await readSettings(host))?.[CREATOR_SITES_SETTING];
-  return v === true || v === "true" ? "on" : v === false || v === "false" ? "off" : "lookups";
+  return v === "true" ? "on" : v === "false" ? "off" : "lookups";
 }
 
 /** The ThePornDB Studios above a Studio: its parent and its network. */

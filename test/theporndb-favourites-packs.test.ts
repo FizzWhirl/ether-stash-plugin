@@ -53,7 +53,7 @@ describe("Favourites' Packs for ThePornDB Favourites", () => {
     tpdb.scenes = [morning, noon, own];
     const w = thePornDBInstall(tpdb);
     // Creator sites Off: a Favourite's history keeps her own page's Scenes otherwise (#83).
-    (w.h as unknown as { settings: unknown }).settings = { get: () => ({ hintProviders: false, recentDays: 0, creatorSites: false }) };
+    (w.h as unknown as { settings: unknown }).settings = { get: () => ({ hintProviders: false, theporndbRecentDays: 0, creatorSites: "false" }) };
     const searches: string[] = [];
     const pack = { title: "Ada.Lane.2026.XXX.1080p.MegaPACK", infoHash: HASH, seeders: 9, indexer: "x" };
     w.h.sources = fakeSources({

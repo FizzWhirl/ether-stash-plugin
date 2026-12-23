@@ -21,7 +21,7 @@ const MIN = 60_000;
 async function builtHost(): Promise<MemoryHost> {
   const host = new MemoryHost();
   host.secrets.set(API_KEY_SECRET, "key");
-  (host as unknown as { settings: { get(): unknown } }).settings = { get: () => ({}) };
+  (host as unknown as { settings: { get(): unknown } }).settings = { get: () => ({ stashdbScope: "whole" }) };
   await host.kv.put(
     STATE_KEY,
     JSON.stringify({ version: 1, scenesSince: "2026-11-20T00:00:00Z", editsSince: "2026-11-20T00:00:00Z", run: null, lastError: null, lastFinished: new Date(Date.now() - 70 * MIN).toISOString(), itemShape: ITEM_SHAPE, filterKey: filterKey(await readFilters(host)) }),

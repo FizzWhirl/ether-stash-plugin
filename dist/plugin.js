@@ -1379,6 +1379,1055 @@
     }
   });
 
+  // src/catalogue/scope.ts
+  function scopeIn(settings) {
+    const kind = settings[SCOPE_SETTING];
+    if (kind === SCOPE_KINDS.whole) return { kind: "whole" };
+    if (kind === SCOPE_KINDS.recent) return { kind: "recent", days: recentDaysIn(settings) };
+    const from = kind === SCOPE_KINDS.fromYear ? year(settings.importFromYear) : 0;
+    return from ? { kind: "fromYear", year: from } : null;
+  }
+  function scopeNarrowed(before, now) {
+    if (now === null || now.kind === "whole") return false;
+    if (before === null || before.kind === "whole") return true;
+    if (before.kind === "fromYear") return now.kind === "recent" || now.year > before.year;
+    return now.kind === "recent" && now.days < before.days;
+  }
+  function inScopeByDate(scope, dated, today) {
+    if (scopeHoldsAll(scope)) return true;
+    if (dated === null) return false;
+    if (scope.kind === "fromYear") return dated >= Date.UTC(scope.year, 0, 1) / 864e5;
+    return scope.days > 0 && dated > today - scope.days;
+  }
+  async function readSettings(host) {
+    try {
+      return await host.settings?.get() ?? {};
+    } catch {
+      return null;
+    }
+  }
+  async function stashDbScopeUnchosen(host) {
+    const settings = await readSettings(host);
+    return settings !== null && scopeIn(settings) === null;
+  }
+  async function readThePornDBRecentDays(host) {
+    return thePornDBRecentDaysIn(await readSettings(host) ?? {});
+  }
+  function rollingWindowIn(settings) {
+    const set = settings[KEEP_UNTOUCHED_SETTING];
+    const days = set === void 0 || set === null || set === "" ? NaN : Number(set);
+    return Number.isFinite(days) && days >= 1 ? Math.min(Math.floor(days), MOST_KEEP_DAYS) : DEFAULT_KEEP_DAYS;
+  }
+  async function readThePornDBKeptByDateDays(host) {
+    return thePornDBKeptByDateDays(await readSettings(host) ?? {});
+  }
+  var SCOPE_SETTING, SCOPE_KINDS, RECENT_DAYS_SETTING, THEPORNDB_RECENT_DAYS_SETTING, DEFAULT_RECENT_DAYS, MOST_RECENT_DAYS, SCOPE_UNCHOSEN_TEXT, year, clampRecentDays, recentDaysOf, recentDaysIn, thePornDBRecentDaysIn, scopeHoldsAll, stashDbAllKept, KEEP_UNTOUCHED_SETTING, MOST_KEEP_DAYS, DEFAULT_KEEP_DAYS, stashDbKeptByDateDays, thePornDBKeptByDateDays, recentFrom;
+  var init_scope = __esm({
+    "src/catalogue/scope.ts"() {
+      "use strict";
+      SCOPE_SETTING = "stashdbScope";
+      SCOPE_KINDS = { whole: "whole", fromYear: "fromYear", recent: "recent" };
+      RECENT_DAYS_SETTING = "recentDays";
+      THEPORNDB_RECENT_DAYS_SETTING = "theporndbRecentDays";
+      DEFAULT_RECENT_DAYS = 30;
+      MOST_RECENT_DAYS = 365;
+      SCOPE_UNCHOSEN_TEXT = "Choose StashDB's Scope, first in the StashDB tab (the whole of StashDB, from a year on with its year, or Last N days), then press Build the Catalogue";
+      year = (v) => {
+        const n2 = typeof v === "number" ? v : typeof v === "string" && v.trim() !== "" ? Number(v) : NaN;
+        return Number.isFinite(n2) && n2 > 0 ? Math.floor(n2) : 0;
+      };
+      clampRecentDays = (days) => Number.isFinite(days) && days >= 1 ? Math.min(Math.floor(days), MOST_RECENT_DAYS) : 0;
+      recentDaysOf = (set) => set === void 0 || set === null || set === "" ? DEFAULT_RECENT_DAYS : clampRecentDays(Number(set));
+      recentDaysIn = (settings) => recentDaysOf(settings[RECENT_DAYS_SETTING]);
+      thePornDBRecentDaysIn = (settings) => recentDaysOf(settings[THEPORNDB_RECENT_DAYS_SETTING]);
+      scopeHoldsAll = (scope) => scope === null || scope.kind === "whole";
+      stashDbAllKept = (settings) => scopeHoldsAll(scopeIn(settings));
+      KEEP_UNTOUCHED_SETTING = "keepUntouchedDays";
+      MOST_KEEP_DAYS = 365;
+      DEFAULT_KEEP_DAYS = 30;
+      stashDbKeptByDateDays = (settings) => {
+        const scope = scopeIn(settings);
+        return Math.max(rollingWindowIn(settings), scope?.kind === "recent" ? scope.days : 0);
+      };
+      thePornDBKeptByDateDays = (settings) => Math.max(rollingWindowIn(settings), thePornDBRecentDaysIn(settings));
+      recentFrom = (days, nowMs) => new Date(nowMs - days * 864e5).toISOString().slice(0, 10);
+    }
+  });
+
+  // src/catalogue/filters.ts
+  function names(v) {
+    const raw = Array.isArray(v) ? v : typeof v === "string" ? v.split(",") : [];
+    return [...new Set(raw.filter((x) => typeof x === "string" && x.trim() !== "").map((x) => x.trim()))].sort();
+  }
+  function listedGenders(picked, required) {
+    const chosen = names(picked);
+    const list = GENDER_VALUES.filter((g) => chosen.includes(g));
+    return list.length > 0 ? list : required;
+  }
+  async function readFilters(host) {
+    try {
+      const s = await host.settings?.get() ?? {};
+      const chosen = (value) => GENDER_VALUES.filter((g) => s[GENDER_SETTING(g)] === value);
+      const keep5 = chosen("required");
+      const out = { keep: keep5, drop: chosen("excluded"), list: listedGenders(s[LIST_GENDERS_SETTING], keep5) };
+      const minAge = whole(s[SCOPE_SETTINGS.minAge]);
+      const maxAge = whole(s[SCOPE_SETTINGS.maxAge]);
+      if (minAge) out.minAge = minAge;
+      if (maxAge) out.maxAge = maxAge;
+      const scope = scopeIn(s);
+      const fromYear = scope?.kind === "fromYear" ? scope.year : 0;
+      if (scope?.kind === "recent") out.recentDays = scope.days;
+      const minMinutes = whole(s[SCOPE_SETTINGS.minMinutes]);
+      const noTags = names(s[SCOPE_SETTINGS.noTags]);
+      const noStudios = names(s[SCOPE_SETTINGS.noStudios]);
+      if (fromYear) out.fromYear = fromYear;
+      if (minMinutes) out.minMinutes = minMinutes;
+      if (noTags.length) out.noTags = noTags;
+      if (noStudios.length) out.noStudios = noStudios;
+      return out;
+    } catch {
+      return NO_FILTERS;
+    }
+  }
+  function withoutScopeDate(f) {
+    const out = { ...f };
+    delete out.fromYear;
+    delete out.recentDays;
+    return out;
+  }
+  function filterKey(f) {
+    const genders = f.keep.length === 0 && f.drop.length === 0 ? "" : `keep=${f.keep.join(",")};drop=${f.drop.join(",")}`;
+    if (!hasScope(f)) return genders;
+    const scope = JSON.stringify({ y: f.fromYear ?? 0, m: f.minMinutes ?? 0, a: f.minAge ?? 0, b: f.maxAge ?? 0, t: f.noTags ?? [], s: f.noStudios ?? [], ...f.recentDays !== void 0 ? { r: f.recentDays } : {} });
+    return `${genders || "keep=;drop="};scope=${scope}`;
+  }
+  function filtersOfKey(key) {
+    const m = key ? /^keep=([^;]*);drop=([^;]*)(?:;scope=(.*))?$/.exec(key) : null;
+    if (!m) return NO_FILTERS;
+    const list = (s) => s.split(",").filter((v) => v !== "");
+    const out = { keep: list(m[1]), drop: list(m[2]), list: [] };
+    if (m[3]) {
+      try {
+        const s = JSON.parse(m[3]);
+        if (s.y) out.fromYear = s.y;
+        if (typeof s.r === "number") out.recentDays = s.r;
+        if (s.m) out.minMinutes = s.m;
+        if (s.a) out.minAge = s.a;
+        if (s.b) out.maxAge = s.b;
+        if (s.t?.length) out.noTags = s.t;
+        if (s.s?.length) out.noStudios = s.s;
+      } catch {
+      }
+    }
+    return out;
+  }
+  function scopeKeepsAllOf(before, now) {
+    return (now.noTags ?? []).every((t) => (before.noTags ?? []).includes(t)) && (now.noStudios ?? []).every((t) => (before.noStudios ?? []).includes(t));
+  }
+  function onlyScopeDateNarrowed(before, now) {
+    return filterKey(withoutScopeDate(before)) === filterKey(withoutScopeDate(now)) && scopeNarrowed(scopeOfFilters(before), scopeOfFilters(now));
+  }
+  function keepsAllOf(before, now) {
+    const scopeWider = scopeKeepsAllOf(before, now) && (now.minMinutes ?? 0) <= (before.minMinutes ?? 0) && (now.minAge ?? 0) <= (before.minAge ?? 0) && (!now.maxAge || !!before.maxAge && now.maxAge >= before.maxAge);
+    if (!scopeWider) return false;
+    const none2 = (f) => f.keep.length === 0 && f.drop.length === 0;
+    if (none2(now)) return true;
+    if (none2(before)) return false;
+    const dropsNoMore = now.drop.every((g) => before.drop.includes(g));
+    const keepsWider = now.keep.length === 0 || before.keep.length > 0 && before.keep.every((g) => now.keep.includes(g));
+    return dropsNoMore && keepsWider;
+  }
+  function keepScene(scene, f) {
+    if (hasScope(f) && !inScope(scene, f)) return false;
+    if (f.keep.length === 0 && f.drop.length === 0) return true;
+    const present2 = new Set(scene.performers.flatMap(({ performer }) => performer.gender ? [performer.gender] : []));
+    if (present2.size === 0) return false;
+    if (f.keep.length > 0 && !f.keep.some((g) => present2.has(g))) return false;
+    return !f.drop.some((g) => present2.has(g));
+  }
+  function inScope(scene, f) {
+    if (f.fromYear) {
+      const year3 = Number((scene.release_date ?? scene.production_date ?? "").slice(0, 4));
+      if (!year3 || year3 < f.fromYear) return false;
+    }
+    if (f.noTags?.length && scene.tags.some((t) => f.noTags.includes(t.name))) return false;
+    if (f.noStudios?.length && scene.studio && (f.noStudios.includes(scene.studio.name) || scene.studio.parent && f.noStudios.includes(scene.studio.parent.name))) return false;
+    if (f.minMinutes) {
+      const seconds = sceneDuration(scene);
+      if (seconds !== null && seconds < f.minMinutes * 60) return false;
+    }
+    if (f.minAge || f.maxAge) {
+      const date = scene.release_date ?? scene.production_date;
+      for (const { performer: p } of scene.performers) {
+        if (!date || !p.birth_date || f.keep.length > 0 && !(p.gender && f.keep.includes(p.gender))) continue;
+        const age2 = ageAt(p.birth_date, date);
+        if (age2 === null) continue;
+        if (f.minAge && age2 < f.minAge || f.maxAge && age2 > f.maxAge) return false;
+      }
+    }
+    return true;
+  }
+  async function scopeNamesNote(host, given) {
+    const f = await readFilters(host);
+    if (!f.noTags?.length && !f.noStudios?.length) return null;
+    const key = given ? null : await readApiKey(host);
+    const db = given ?? (key ? stashdbFor(host, key) : null);
+    let tags = [...f.noTags ?? []];
+    let studios = [...f.noStudios ?? []];
+    if (db) {
+      const missing = async (list, find) => list.length ? (await find(list)).flatMap((x, i) => x ? [] : [list[i]]) : [];
+      tags = await missing(tags, (n2) => db.tagsNamed(n2));
+      studios = await missing(studios, (n2) => db.studiosNamed(n2));
+    }
+    const token2 = tags.length || studios.length ? await readThePornDBKey(host) : null;
+    if (!db && !token2) return null;
+    if (token2) {
+      const tpdb = thePornDBFor(host, token2);
+      let asked2 = 0;
+      const lacks = async (path, name) => {
+        if (asked2++ >= THEPORNDB_NAMES_ASKED) return false;
+        try {
+          const answer4 = await tpdb.getNow(path, { q: name, page: 1, per_page: 25 });
+          return !(answer4?.data ?? []).some((x) => typeof x.name === "string" && x.name.trim().toLowerCase() === name.toLowerCase());
+        } catch {
+          return false;
+        }
+      };
+      const surelyLacked = async (path, names3) => {
+        const out2 = [];
+        for (const name of names3) if (await lacks(path, name)) out2.push(name);
+        return out2;
+      };
+      tags = await surelyLacked("/tags", tags);
+      studios = await surelyLacked("/sites", studios);
+    }
+    const who = !db ? "ThePornDB does not know" : token2 ? "neither StashDB nor ThePornDB knows" : "StashDB does not know";
+    const out = [];
+    if (tags.length) out.push(`Tags ${who}: ${tags.join(", ")}.`);
+    if (studios.length) out.push(`Studios ${who}: ${studios.join(", ")}.`);
+    return out.length ? `What to import: ${out.join(" ")} Check the spelling.` : null;
+  }
+  function listsPerformer(gender, f) {
+    return f.list.length === 0 || !!gender && f.list.includes(gender);
+  }
+  var GENDER_VALUES, NO_FILTERS, SCOPE_SETTINGS, GENDER_SETTING, whole, GENDER_KEYS, LIST_GENDERS_SETTING, hasScope, MIXED_FILTER_KEY, scopeOfFilters, THEPORNDB_NAMES_ASKED;
+  var init_filters = __esm({
+    "src/catalogue/filters.ts"() {
+      "use strict";
+      init_item();
+      init_key();
+      init_key2();
+      init_scope();
+      GENDER_VALUES = ["FEMALE", "MALE", "TRANSGENDER_FEMALE", "TRANSGENDER_MALE", "INTERSEX", "NON_BINARY"];
+      NO_FILTERS = { keep: [], drop: [], list: [] };
+      SCOPE_SETTINGS = { fromYear: "importFromYear", noTags: "excludeTags", noStudios: "excludeStudios", minMinutes: "minMinutes", minAge: "minAge", maxAge: "maxAge" };
+      GENDER_SETTING = (g) => `gender${GENDER_KEYS[g]}`;
+      whole = (v) => {
+        const n2 = typeof v === "number" ? v : typeof v === "string" && v.trim() !== "" ? Number(v) : NaN;
+        return Number.isFinite(n2) && n2 > 0 ? Math.floor(n2) : 0;
+      };
+      GENDER_KEYS = {
+        FEMALE: "Female",
+        MALE: "Male",
+        TRANSGENDER_FEMALE: "TransFemale",
+        TRANSGENDER_MALE: "TransMale",
+        INTERSEX: "Intersex",
+        NON_BINARY: "NonBinary"
+      };
+      LIST_GENDERS_SETTING = "listGenders";
+      hasScope = (f) => !!(f.fromYear || f.recentDays !== void 0 || f.minMinutes || f.minAge || f.maxAge || f.noTags?.length || f.noStudios?.length);
+      MIXED_FILTER_KEY = "mixed";
+      scopeOfFilters = (f) => f.recentDays !== void 0 ? { kind: "recent", days: f.recentDays } : f.fromYear ? { kind: "fromYear", year: f.fromYear } : { kind: "whole" };
+      THEPORNDB_NAMES_ASKED = 4;
+    }
+  });
+
+  // src/matching/facts.ts
+  function studioAliases(scene) {
+    const studio = scene.studio;
+    if (!studio) return [];
+    const names3 = [...studio.aliases ?? []];
+    if (studio.parent) names3.push(studio.parent.name, ...studio.parent.aliases ?? [], ...studio.parent.sisters ?? []);
+    return [...new Set(names3.filter((n2) => n2.trim() !== "" && n2 !== studio.name))];
+  }
+  function performerNames(scene) {
+    const names3 = [];
+    for (const { as, performer } of scene.performers) {
+      names3.push(performer.name);
+      if (as) names3.push(as);
+      for (const alias of performer.aliases ?? []) if (TWO_WORDS.test(alias)) names3.push(alias);
+    }
+    const seen = /* @__PURE__ */ new Set();
+    return names3.filter((name) => {
+      const key = name.trim().toLowerCase();
+      if (key === "" || seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+  }
+  function creditedAs(scene) {
+    const out = [];
+    for (const { as, performer } of scene.performers) {
+      const credited = as?.trim();
+      if (credited && credited.toLowerCase() !== performer.name.trim().toLowerCase() && !out.some(([n2]) => n2 === performer.name)) out.push([performer.name, credited]);
+    }
+    return out;
+  }
+  function sceneFacts(scene) {
+    return {
+      title: scene.title ?? "",
+      studio: scene.studio?.name ?? null,
+      date: scene.release_date ?? scene.production_date,
+      performers: performerNames(scene),
+      credited: [...new Set(scene.performers.map(({ performer }) => performer.name.trim()).filter((n2) => n2 !== ""))],
+      studioAliases: studioAliases(scene),
+      code: scene.code,
+      creditedAs: creditedAs(scene)
+    };
+  }
+  var TWO_WORDS;
+  var init_facts = __esm({
+    "src/matching/facts.ts"() {
+      "use strict";
+      TWO_WORDS = /\S\s+\S/;
+    }
+  });
+
+  // src/catalogue/countries.ts
+  var COUNTRIES, countryName;
+  var init_countries = __esm({
+    "src/catalogue/countries.ts"() {
+      "use strict";
+      COUNTRIES = {
+        AC: "Ascension Island",
+        AD: "Andorra",
+        AE: "United Arab Emirates",
+        AF: "Afghanistan",
+        AG: "Antigua & Barbuda",
+        AI: "Anguilla",
+        AL: "Albania",
+        AM: "Armenia",
+        AN: "Cura\xE7ao",
+        AO: "Angola",
+        AQ: "Antarctica",
+        AR: "Argentina",
+        AS: "American Samoa",
+        AT: "Austria",
+        AU: "Australia",
+        AW: "Aruba",
+        AX: "\xC5land Islands",
+        AZ: "Azerbaijan",
+        BA: "Bosnia & Herzegovina",
+        BB: "Barbados",
+        BD: "Bangladesh",
+        BE: "Belgium",
+        BF: "Burkina Faso",
+        BG: "Bulgaria",
+        BH: "Bahrain",
+        BI: "Burundi",
+        BJ: "Benin",
+        BL: "St. Barth\xE9lemy",
+        BM: "Bermuda",
+        BN: "Brunei",
+        BO: "Bolivia",
+        BQ: "Caribbean Netherlands",
+        BR: "Brazil",
+        BS: "Bahamas",
+        BT: "Bhutan",
+        BU: "Myanmar (Burma)",
+        BV: "Bouvet Island",
+        BW: "Botswana",
+        BY: "Belarus",
+        BZ: "Belize",
+        CA: "Canada",
+        CC: "Cocos (Keeling) Islands",
+        CD: "Congo - Kinshasa",
+        CF: "Central African Republic",
+        CG: "Congo - Brazzaville",
+        CH: "Switzerland",
+        CI: "C\xF4te d\u2019Ivoire",
+        CK: "Cook Islands",
+        CL: "Chile",
+        CM: "Cameroon",
+        CN: "China",
+        CO: "Colombia",
+        CP: "Clipperton Island",
+        CQ: "Sark",
+        CR: "Costa Rica",
+        CS: "Serbia",
+        CU: "Cuba",
+        CV: "Cape Verde",
+        CW: "Cura\xE7ao",
+        CX: "Christmas Island",
+        CY: "Cyprus",
+        CZ: "Czechia",
+        DD: "Germany",
+        DE: "Germany",
+        DG: "Diego Garcia",
+        DJ: "Djibouti",
+        DK: "Denmark",
+        DM: "Dominica",
+        DO: "Dominican Republic",
+        DY: "Benin",
+        DZ: "Algeria",
+        EA: "Ceuta & Melilla",
+        EC: "Ecuador",
+        EE: "Estonia",
+        EG: "Egypt",
+        EH: "Western Sahara",
+        ER: "Eritrea",
+        ES: "Spain",
+        ET: "Ethiopia",
+        FI: "Finland",
+        FJ: "Fiji",
+        FK: "Falkland Islands",
+        FM: "Micronesia",
+        FO: "Faroe Islands",
+        FR: "France",
+        FX: "France",
+        GA: "Gabon",
+        GB: "United Kingdom",
+        GD: "Grenada",
+        GE: "Georgia",
+        GF: "French Guiana",
+        GG: "Guernsey",
+        GH: "Ghana",
+        GI: "Gibraltar",
+        GL: "Greenland",
+        GM: "Gambia",
+        GN: "Guinea",
+        GP: "Guadeloupe",
+        GQ: "Equatorial Guinea",
+        GR: "Greece",
+        GS: "South Georgia & South Sandwich Islands",
+        GT: "Guatemala",
+        GU: "Guam",
+        GW: "Guinea-Bissau",
+        GY: "Guyana",
+        HK: "Hong Kong SAR China",
+        HM: "Heard & McDonald Islands",
+        HN: "Honduras",
+        HR: "Croatia",
+        HT: "Haiti",
+        HU: "Hungary",
+        HV: "Burkina Faso",
+        IC: "Canary Islands",
+        ID: "Indonesia",
+        IE: "Ireland",
+        IL: "Israel",
+        IM: "Isle of Man",
+        IN: "India",
+        IO: "British Indian Ocean Territory",
+        IQ: "Iraq",
+        IR: "Iran",
+        IS: "Iceland",
+        IT: "Italy",
+        JE: "Jersey",
+        JM: "Jamaica",
+        JO: "Jordan",
+        JP: "Japan",
+        KE: "Kenya",
+        KG: "Kyrgyzstan",
+        KH: "Cambodia",
+        KI: "Kiribati",
+        KM: "Comoros",
+        KN: "St. Kitts & Nevis",
+        KP: "North Korea",
+        KR: "South Korea",
+        KW: "Kuwait",
+        KY: "Cayman Islands",
+        KZ: "Kazakhstan",
+        LA: "Laos",
+        LB: "Lebanon",
+        LC: "St. Lucia",
+        LI: "Liechtenstein",
+        LK: "Sri Lanka",
+        LR: "Liberia",
+        LS: "Lesotho",
+        LT: "Lithuania",
+        LU: "Luxembourg",
+        LV: "Latvia",
+        LY: "Libya",
+        MA: "Morocco",
+        MC: "Monaco",
+        MD: "Moldova",
+        ME: "Montenegro",
+        MF: "St. Martin",
+        MG: "Madagascar",
+        MH: "Marshall Islands",
+        MK: "North Macedonia",
+        ML: "Mali",
+        MM: "Myanmar (Burma)",
+        MN: "Mongolia",
+        MO: "Macao SAR China",
+        MP: "Northern Mariana Islands",
+        MQ: "Martinique",
+        MR: "Mauritania",
+        MS: "Montserrat",
+        MT: "Malta",
+        MU: "Mauritius",
+        MV: "Maldives",
+        MW: "Malawi",
+        MX: "Mexico",
+        MY: "Malaysia",
+        MZ: "Mozambique",
+        NA: "Namibia",
+        NC: "New Caledonia",
+        NE: "Niger",
+        NF: "Norfolk Island",
+        NG: "Nigeria",
+        NH: "Vanuatu",
+        NI: "Nicaragua",
+        NL: "Netherlands",
+        NO: "Norway",
+        NP: "Nepal",
+        NR: "Nauru",
+        NU: "Niue",
+        NZ: "New Zealand",
+        OM: "Oman",
+        PA: "Panama",
+        PE: "Peru",
+        PF: "French Polynesia",
+        PG: "Papua New Guinea",
+        PH: "Philippines",
+        PK: "Pakistan",
+        PL: "Poland",
+        PM: "St. Pierre & Miquelon",
+        PN: "Pitcairn Islands",
+        PR: "Puerto Rico",
+        PS: "Palestinian Territories",
+        PT: "Portugal",
+        PW: "Palau",
+        PY: "Paraguay",
+        QA: "Qatar",
+        RE: "R\xE9union",
+        RH: "Zimbabwe",
+        RO: "Romania",
+        RS: "Serbia",
+        RU: "Russia",
+        RW: "Rwanda",
+        SA: "Saudi Arabia",
+        SB: "Solomon Islands",
+        SC: "Seychelles",
+        SD: "Sudan",
+        SE: "Sweden",
+        SG: "Singapore",
+        SH: "St. Helena",
+        SI: "Slovenia",
+        SJ: "Svalbard & Jan Mayen",
+        SK: "Slovakia",
+        SL: "Sierra Leone",
+        SM: "San Marino",
+        SN: "Senegal",
+        SO: "Somalia",
+        SR: "Suriname",
+        SS: "South Sudan",
+        ST: "S\xE3o Tom\xE9 & Pr\xEDncipe",
+        SU: "Russia",
+        SV: "El Salvador",
+        SX: "Sint Maarten",
+        SY: "Syria",
+        SZ: "Eswatini",
+        TA: "Tristan da Cunha",
+        TC: "Turks & Caicos Islands",
+        TD: "Chad",
+        TF: "French Southern Territories",
+        TG: "Togo",
+        TH: "Thailand",
+        TJ: "Tajikistan",
+        TK: "Tokelau",
+        TL: "Timor-Leste",
+        TM: "Turkmenistan",
+        TN: "Tunisia",
+        TO: "Tonga",
+        TP: "Timor-Leste",
+        TR: "T\xFCrkiye",
+        TT: "Trinidad & Tobago",
+        TV: "Tuvalu",
+        TW: "Taiwan",
+        TZ: "Tanzania",
+        UA: "Ukraine",
+        UG: "Uganda",
+        UK: "United Kingdom",
+        UM: "U.S. Outlying Islands",
+        US: "United States",
+        UY: "Uruguay",
+        UZ: "Uzbekistan",
+        VA: "Vatican City",
+        VC: "St. Vincent & Grenadines",
+        VD: "Vietnam",
+        VE: "Venezuela",
+        VG: "British Virgin Islands",
+        VI: "U.S. Virgin Islands",
+        VN: "Vietnam",
+        VU: "Vanuatu",
+        WF: "Wallis & Futuna",
+        WS: "Samoa",
+        XK: "Kosovo",
+        YD: "Yemen",
+        YE: "Yemen",
+        YT: "Mayotte",
+        YU: "Serbia",
+        ZA: "South Africa",
+        ZM: "Zambia",
+        ZR: "Congo - Kinshasa",
+        ZW: "Zimbabwe"
+      };
+      countryName = (code) => COUNTRIES[code.toUpperCase()] ?? code;
+    }
+  });
+
+  // src/catalogue/item.ts
+  function releasedAt(date) {
+    const m = date ? /^(\d{4})(?:-(\d{2}))?(?:-(\d{2}))?$/.exec(date) : null;
+    if (!m) return void 0;
+    return Date.UTC(+m[1], m[2] ? +m[2] - 1 : 0, m[3] ? +m[3] : 1) / 1e3;
+  }
+  function poster(scene) {
+    const landscape = scene.images.filter((i) => i.width >= i.height);
+    const pool = landscape.length > 0 ? landscape : scene.images;
+    let best = pool[0];
+    for (const image2 of pool) if (best && image2.width > best.width) best = image2;
+    return best;
+  }
+  function performerPeople(scene, include = () => true) {
+    const byName = /* @__PURE__ */ new Map();
+    for (const { performer } of scene.performers) {
+      if (!include(performer.gender)) continue;
+      const name = performer.name.trim();
+      if (name === "") continue;
+      const entry = byName.get(name) ?? { name };
+      const thumb = performer.images?.[0]?.url;
+      if (!entry.thumb && thumb && /^https?:\/\//i.test(thumb)) entry.thumb = thumb;
+      byName.set(name, entry);
+    }
+    return [...byName.values()];
+  }
+  function stashImageId(url) {
+    const m = url ? /^https:\/\/stashdb\.org\/images\/([0-9a-f-]{36})$/i.exec(url) : null;
+    return m ? m[1].toLowerCase() : void 0;
+  }
+  function stashHints(scene) {
+    const seen = /* @__PURE__ */ new Set();
+    const performers = [];
+    for (const { performer } of scene.performers) {
+      if (seen.has(performer.id)) continue;
+      seen.add(performer.id);
+      const image3 = stashImageId(performer.images?.[0]?.url);
+      performers.push({ id: performer.id, name: performer.name, ...image3 ? { image: image3 } : {} });
+    }
+    const image2 = stashImageId(poster(scene)?.url);
+    return {
+      studio: scene.studio ? { id: scene.studio.id, name: scene.studio.name, ...scene.studio.parent?.id ? { parent: scene.studio.parent.id } : {} } : null,
+      performers,
+      urls: scene.urls.map((u) => u.url),
+      director: scene.director,
+      ...image2 ? { image: image2 } : {}
+    };
+  }
+  function withoutControls(scene) {
+    const dirty = (v) => typeof v === "string" && CONTROL.test(v);
+    const named3 = (n2) => !!n2 && (dirty(n2.name) || (n2.aliases ?? []).some(dirty));
+    const clean = !dirty(scene.title) && !dirty(scene.details) && !dirty(scene.code) && !dirty(scene.director) && !named3(scene.studio) && !named3(scene.studio?.parent) && !scene.tags.some((t) => dirty(t.name)) && !scene.performers.some((p) => dirty(p.as) || named3(p.performer)) && !scene.urls.some((u) => dirty(u.url));
+    if (clean) return scene;
+    return JSON.parse(JSON.stringify(scene), (_k, v) => typeof v === "string" && CONTROL.test(v) ? v.replace(CONTROLS, "") : v);
+  }
+  function unique(values) {
+    return [...new Set(values.filter((v) => v.trim() !== ""))];
+  }
+  function utf8Length(s) {
+    if (ASCII.test(s)) return s.length;
+    try {
+      const encoded = encodeURIComponent(s);
+      return encoded.length - 2 * (encoded.length - encoded.replace(/%/g, "").length);
+    } catch {
+      let n2 = 0;
+      for (const ch of s) {
+        const c = ch.codePointAt(0);
+        n2 += c < 128 ? 1 : c < 2048 ? 2 : c < 65536 ? 3 : 4;
+      }
+      return n2;
+    }
+  }
+  function fitHints(hints) {
+    const first = JSON.stringify(hints);
+    if (first.length * 3 <= MAX_HINT_BYTES) return hints;
+    const size = () => utf8Length(JSON.stringify(hints));
+    while (size() > MAX_HINT_BYTES && hints.performerNames.length > 0) {
+      hints.performerNames = hints.performerNames.slice(0, Math.floor(hints.performerNames.length / 2));
+    }
+    while (size() > MAX_HINT_BYTES && hints.stash.performers.length > 1) {
+      hints.stash.performers = hints.stash.performers.slice(0, Math.ceil(hints.stash.performers.length / 2));
+    }
+    return hints;
+  }
+  function fitSummary(text3) {
+    if (text3.length <= MAX_SUMMARY_CHARS) return text3;
+    const chars = [...text3];
+    if (chars.length <= MAX_SUMMARY_CHARS) return text3;
+    const cut = chars.slice(0, MAX_SUMMARY_CHARS - 1).join("");
+    const space = cut.lastIndexOf(" ");
+    return `${(space > MAX_SUMMARY_CHARS - 500 ? cut.slice(0, space) : cut).trimEnd()}\u2026`;
+  }
+  function ageAt(birth, date) {
+    const b = DATE.exec(birth);
+    const d = DATE.exec(date);
+    if (!b || !d) return null;
+    const [by, bm, bd] = [+b[1], +(b[2] ?? 1), +(b[3] ?? 1)];
+    const [dy, dm, dd] = [+d[1], +(d[2] ?? 1), +(d[3] ?? 1)];
+    return dy - by - (dm < bm || dm === bm && dd < bd ? 1 : 0);
+  }
+  function ageInScene(birth, date) {
+    if (!birth || !date) return null;
+    const age2 = ageAt(birth, date);
+    return age2 !== null && age2 >= 0 ? age2 : null;
+  }
+  function performerLooks(scene, date, filters) {
+    const ages = /* @__PURE__ */ new Set();
+    const hair = /* @__PURE__ */ new Set();
+    const eyes = /* @__PURE__ */ new Set();
+    const ethnicity = /* @__PURE__ */ new Set();
+    const country = /* @__PURE__ */ new Set();
+    const breasts = /* @__PURE__ */ new Set();
+    let debut = false;
+    const year3 = date ? +date.slice(0, 4) : NaN;
+    for (const { performer: p } of scene.performers) {
+      if (!listsPerformer(p.gender, filters)) continue;
+      const age2 = ageInScene(p.birth_date, date);
+      if (age2 !== null) ages.add(String(age2));
+      if (p.hair_color) hair.add(readable(p.hair_color));
+      if (p.eye_color) eyes.add(readable(p.eye_color));
+      if (p.ethnicity) ethnicity.add(readable(p.ethnicity));
+      if (p.country?.trim()) country.add(countryName(p.country.trim()));
+      if (p.breast_type && BREAST_TYPES[p.breast_type]) breasts.add(BREAST_TYPES[p.breast_type]);
+      if (p.career_start_year && year3 <= p.career_start_year) debut = true;
+    }
+    const out = {};
+    const put = (key, set) => {
+      if (set.size > 0) out[key] = [...set].slice(0, MAX_LIST_VALUES);
+    };
+    put("ages", ages);
+    put("hair", hair);
+    put("eyes", eyes);
+    put("ethnicity", ethnicity);
+    put("country", country);
+    put("breasts", breasts);
+    out.debuts = debut ? "yes" : "no";
+    return out;
+  }
+  function agesByGender(scene, date) {
+    const numbers2 = {};
+    const unknown = /* @__PURE__ */ new Set();
+    for (const { performer: p } of scene.performers) {
+      const keys = p.gender ? AGE_FIELDS[p.gender] : void 0;
+      if (!keys) continue;
+      const age2 = ageInScene(p.birth_date, date);
+      if (age2 === null) {
+        unknown.add(GENDERS[p.gender]);
+        continue;
+      }
+      const youngest = numbers2[keys.youngest];
+      const oldest = numbers2[keys.oldest];
+      if (youngest === void 0 || age2 < youngest) numbers2[keys.youngest] = age2;
+      if (oldest === void 0 || age2 > oldest) numbers2[keys.oldest] = age2;
+    }
+    return { numbers: numbers2, unknown: [...unknown] };
+  }
+  function sceneDuration(scene) {
+    if (scene.duration != null && scene.duration > 0) return Math.round(scene.duration);
+    const votes = [];
+    for (const f of scene.fingerprints ?? []) {
+      const weight = (f?.submissions ?? 0) - (f?.reports ?? 0);
+      if (typeof f?.duration === "number" && f.duration > 0 && weight > 0) votes.push([f.duration, weight]);
+    }
+    if (votes.length === 0) return null;
+    votes.sort((a, b) => a[0] - b[0]);
+    const total = votes.reduce((sum, [, w]) => sum + w, 0);
+    let seen = 0;
+    for (const [duration2, weight] of votes) {
+      seen += weight;
+      if (seen * 2 >= total) return Math.round(duration2);
+    }
+    return Math.round(votes[votes.length - 1][0]);
+  }
+  function sceneToItem(given, available, filters = NO_FILTERS) {
+    const scene = withoutControls(given);
+    const date = scene.release_date ?? scene.production_date;
+    const released = releasedAt(date);
+    const image2 = poster(scene);
+    const fields = {
+      performers: performerPeople(scene),
+      // Ether's Performers tab lists this field: only the genders the owner's lists show
+      // (the `list…` toggles). `performers` keeps everyone, for filters, search and Rules.
+      featured: performerPeople(scene, (g) => listsPerformer(g, filters)),
+      tags: fitList(unique(scene.tags.map((t) => t.name))),
+      ...ITEM_SHAPE >= PERFORMER_IDS_SHAPE ? { performerIds: unique(scene.performers.map(({ performer }) => performer.id)) } : {}
+    };
+    if (scene.studio) fields.studio = scene.studio.name;
+    fields.stashId = scene.id;
+    const duration2 = sceneDuration(scene);
+    if (duration2 !== null) {
+      fields.duration = duration2;
+      fields[LENGTH_MINUTES_FIELD] = Math.floor(duration2 / 60);
+    }
+    fields.performerCount = scene.performers.length;
+    fields.tagCount = unique(scene.tags.map((t) => t.name)).length;
+    if (available !== void 0) fields.availability = available ? "yes" : "no";
+    const production = releasedAt(scene.production_date);
+    if (production !== void 0) fields.production = production;
+    const genders = unique(scene.performers.flatMap(({ performer }) => performer.gender ? [GENDERS[performer.gender] ?? performer.gender] : []));
+    if (genders.length > 0) fields.genders = genders;
+    if (scene.studio?.parent?.name) fields.network = scene.studio.parent.name;
+    if (scene.sceneType) fields[SCENE_TYPE_FIELD] = scene.sceneType;
+    const ages = agesByGender(scene, date);
+    Object.assign(fields, performerLooks(scene, date, filters), ages.numbers);
+    if (ages.unknown.length > 0) fields[UNKNOWN_AGE_GENDERS_FIELD] = ages.unknown;
+    const item = {
+      id: scene.id,
+      level: SCENE_LEVEL,
+      playable: true,
+      title: scene.title?.trim() || scene.code?.trim() || UNTITLED_SCENE,
+      fields,
+      // Opaque to Ether and echoed to the resolver: what rule (f) needs that fields don't carry.
+      hints: fitHints({
+        date,
+        code: scene.code,
+        studioAliases: studioAliases(scene),
+        performerNames: performerNames(scene),
+        creditedAs: creditedAs(scene),
+        stash: stashHints(scene)
+      }),
+      etag: scene.updated
+    };
+    if (duration2 !== null) item.index = duration2;
+    if (scene.details?.trim()) item.summary = fitSummary(scene.details.trim());
+    if (released !== void 0) {
+      item.released = released;
+      item.year = new Date(released * 1e3).getUTCFullYear();
+    }
+    if (image2) {
+      const art = { url: image2.url, width: image2.width, height: image2.height };
+      item.art = [{ role: "poster", ...art }, { role: "thumb", ...art }];
+      const other = scene.images.find((i) => i.url !== image2.url);
+      if (other) item.art.push({ role: "backdrop", url: other.url, width: other.width, height: other.height });
+    }
+    return item;
+  }
+  var SCENE_LEVEL, CONTROL, CONTROLS, ITEM_SHAPE, PERFORMER_IDS_SHAPE, MAX_HINT_BYTES, ASCII, MAX_SUMMARY_CHARS, GENDERS, DATE, MIN_AGE, MAX_AGE, EVERY_AGE, readable, BREAST_TYPES, AGE_FIELDS, UNKNOWN_AGE_GENDERS_FIELD, SCENE_TYPE_FIELD, LENGTH_MINUTES_FIELD, MAX_LIST_VALUES, UNTITLED_SCENE, standInTitle, fitList;
+  var init_item = __esm({
+    "src/catalogue/item.ts"() {
+      "use strict";
+      init_filters();
+      init_facts();
+      init_countries();
+      SCENE_LEVEL = "scene";
+      CONTROL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/;
+      CONTROLS = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g;
+      ITEM_SHAPE = 13;
+      PERFORMER_IDS_SHAPE = 10;
+      MAX_HINT_BYTES = 15 * 1024;
+      ASCII = /^[\x00-\x7f]*$/;
+      MAX_SUMMARY_CHARS = 2e4;
+      GENDERS = {
+        FEMALE: "Female",
+        MALE: "Male",
+        TRANSGENDER_FEMALE: "Trans woman",
+        TRANSGENDER_MALE: "Trans man",
+        INTERSEX: "Intersex",
+        NON_BINARY: "Non-binary"
+      };
+      DATE = /^(\d{4})(?:-(\d{2}))?(?:-(\d{2}))?$/;
+      MIN_AGE = 18;
+      MAX_AGE = 120;
+      EVERY_AGE = Array.from({ length: MAX_AGE + 1 }, (_, i) => String(i));
+      readable = (v) => v.charAt(0) + v.slice(1).toLowerCase().replace(/_/g, " ");
+      BREAST_TYPES = { NATURAL: "Natural", FAKE: "Augmented" };
+      AGE_FIELDS = {
+        FEMALE: { youngest: "youngestFemale", oldest: "oldestFemale" },
+        MALE: { youngest: "youngestMale", oldest: "oldestMale" },
+        TRANSGENDER_FEMALE: { youngest: "youngestTransFemale", oldest: "oldestTransFemale" },
+        TRANSGENDER_MALE: { youngest: "youngestTransMale", oldest: "oldestTransMale" },
+        INTERSEX: { youngest: "youngestIntersex", oldest: "oldestIntersex" },
+        NON_BINARY: { youngest: "youngestNonBinary", oldest: "oldestNonBinary" }
+      };
+      UNKNOWN_AGE_GENDERS_FIELD = "unknownAgeGenders";
+      SCENE_TYPE_FIELD = "sceneType";
+      LENGTH_MINUTES_FIELD = "lengthMinutes";
+      MAX_LIST_VALUES = 256;
+      UNTITLED_SCENE = "Untitled scene";
+      standInTitle = (title, code) => title === UNTITLED_SCENE || !!code?.trim() && title === code.trim();
+      fitList = (values) => values.length > MAX_LIST_VALUES ? values.slice(0, MAX_LIST_VALUES) : values;
+    }
+  });
+
+  // src/job-reply.ts
+  function clipBytes(text3, max = JOB_TEXT_MAX_BYTES) {
+    if (utf8Length(text3) <= max) return text3;
+    const room = max - 3;
+    let used = 0;
+    let out = "";
+    for (const ch of text3) {
+      const size = utf8Length(ch);
+      if (used + size > room) break;
+      used += size;
+      out += ch;
+    }
+    return `${out}\u2026`;
+  }
+  function fitJobReply(reply) {
+    const out = { ...reply };
+    if (typeof out.progress === "string") out.progress = clipBytes(out.progress);
+    if (typeof out.failed === "string") out.failed = clipBytes(out.failed);
+    return out;
+  }
+  function countsSentence(parts) {
+    const said = parts.filter(([count3]) => count3 > 0).map(([, words6]) => words6);
+    return said.length > 0 ? `${said.join(", ")}.` : NOTHING_NEW;
+  }
+  function titleInLine(title) {
+    const clean = typeof title === "string" ? title.replace(/\s+/g, " ").trim() : "";
+    if (clean === "") return "A Scene";
+    const chars = [...clean];
+    return chars.length <= TITLE_MAX_CHARS ? clean : `${chars.slice(0, TITLE_MAX_CHARS - 1).join("").trimEnd()}\u2026`;
+  }
+  function prepareJobLabel(title) {
+    return clipBytes(`Finding Releases: ${titleInLine(title)}`, JOB_LABEL_MAX_BYTES);
+  }
+  function logJobRun(host, job, detail) {
+    try {
+      host.log?.(`${job}: ${detail}`.slice(0, LOG_MAX_CHARS));
+    } catch {
+    }
+  }
+  function endJobRun(host, job, sentence, detail) {
+    logJobRun(host, job, detail);
+    return { done: true, progress: clipBytes(sentence) };
+  }
+  var JOB_TEXT_MAX_BYTES, JOB_LABEL_MAX_BYTES, NOTHING_NEW, TITLE_MAX_CHARS, LOG_MAX_CHARS;
+  var init_job_reply = __esm({
+    "src/job-reply.ts"() {
+      "use strict";
+      init_item();
+      JOB_TEXT_MAX_BYTES = 1024;
+      JOB_LABEL_MAX_BYTES = 1024;
+      NOTHING_NEW = "Nothing new.";
+      TITLE_MAX_CHARS = 60;
+      LOG_MAX_CHARS = 2e3;
+    }
+  });
+
+  // src/work/chooser.ts
+  function levelOf(t, now) {
+    const level = t.level ?? Infinity;
+    return level === QUEUE && waited(t, now) > PROMOTE_AFTER_PERIODS * t.periodMs ? UPKEEP : level;
+  }
+  function chooseNext(tasks, inHand, now) {
+    const ready = ranked(tasks, now);
+    const held2 = inHand ? ready.find((t) => t.id === inHand.task) : void 0;
+    if (held2 && inHand && !ready[0]?.ownerRun) {
+      const rivals = ready.some((t) => t !== held2 && levelOf(t, now) <= levelOf(held2, now));
+      if (now - inHand.since < SLICE_MS || !rivals) return { step: held2.id };
+      return { step: ranked(tasks, now, held2.id)[0].id, yielded: held2.id };
+    }
+    if (ready[0]) return { step: ready[0].id };
+    const soonest = Math.min(...tasks.filter((t) => t.level !== null && t.notBefore !== void 0).map((t) => t.notBefore));
+    if (soonest - now <= WAIT_LIMIT_MS) return { waitMs: Math.min(soonest - now, IDLE_CALL_MS) };
+    const due = Math.min(...tasks.filter((t) => t.level === null && t.dueAt !== void 0 && t.dueAt > now).map((t) => t.dueAt));
+    if (due - now <= DUE_WAIT_MS) return { waitMs: Math.min(due - now, IDLE_CALL_MS) };
+    return { end: true };
+  }
+  function queueOrder(tasks, now, current2) {
+    const others = tasks.filter((t) => t.id !== current2 && t.level !== null);
+    const waiting2 = others.filter((t) => !isReady(t, now)).sort((a, b) => (a.notBefore ?? 0) - (b.notBefore ?? 0) || byTurn(now)(a, b));
+    return [...ranked(others, now), ...waiting2].map((t) => t.id);
+  }
+  var FIRST, UPKEEP, QUEUE, SLICE_MS, PROMOTE_AFTER_PERIODS, WAIT_LIMIT_MS, DUE_WAIT_MS, IDLE_CALL_MS, waited, overdue, isReady, byTurn, ranked;
+  var init_chooser = __esm({
+    "src/work/chooser.ts"() {
+      "use strict";
+      FIRST = 1;
+      UPKEEP = 2;
+      QUEUE = 3;
+      SLICE_MS = 2 * 6e4;
+      PROMOTE_AFTER_PERIODS = 2;
+      WAIT_LIMIT_MS = 5 * 6e4;
+      DUE_WAIT_MS = 15 * 6e4;
+      IDLE_CALL_MS = 3e4;
+      waited = (t, now) => Math.max(0, now - (t.wantedSince ?? now));
+      overdue = (t, now) => waited(t, now) / t.periodMs;
+      isReady = (t, now) => t.level !== null && now >= (t.notBefore ?? -Infinity);
+      byTurn = (now, last) => (a, b) => Number(b.ownerRun === true) - Number(a.ownerRun === true) || levelOf(a, now) - levelOf(b, now) || Number(a.id === last) - Number(b.id === last) || overdue(b, now) - overdue(a, now);
+      ranked = (tasks, now, last) => tasks.filter((t) => isReady(t, now)).sort(byTurn(now, last));
+    }
+  });
+
+  // src/storage.ts
+  function isQuotaError(caught) {
+    const message = caught instanceof Error ? caught.message : String(caught);
+    return /quota exceeded/i.test(message);
+  }
+  async function kvUsage(kv) {
+    try {
+      const usage = await kv.usage();
+      return usage && typeof usage.bytes === "number" && usage.quotaBytes > 0 ? usage : null;
+    } catch {
+      return null;
+    }
+  }
+  function fullness(usage) {
+    return Math.max(usage.bytes / usage.quotaBytes, usage.quotaKeys > 0 ? usage.keys / usage.quotaKeys : 0);
+  }
+  function describeUsage(usage) {
+    return `Storage: ${mib2(usage.bytes)} of ${mib2(usage.quotaBytes)} MiB, ${thousands(usage.keys)} of ${thousands(usage.quotaKeys)} keys.`;
+  }
+  async function readJSON(kv, key, fits = () => true) {
+    try {
+      const raw = await kv.get(key);
+      const parsed = raw ? JSON.parse(raw) : null;
+      return parsed !== null && fits(parsed) ? parsed : null;
+    } catch {
+      return null;
+    }
+  }
+  var RELEASE_BUCKET_BYTES, IMAGE_BUCKET_BYTES, NEAR_FULL, StorageFull, thousands, mib2;
+  var init_storage = __esm({
+    "src/storage.ts"() {
+      "use strict";
+      RELEASE_BUCKET_BYTES = 128 * 1024;
+      IMAGE_BUCKET_BYTES = 32 * 1024;
+      NEAR_FULL = 0.9;
+      StorageFull = class extends Error {
+        constructor() {
+          super("This server's storage is full, so the change was not saved. Ask the owner to check the add-on in Ether.");
+          this.name = "StorageFull";
+        }
+      };
+      thousands = (value) => String(Math.trunc(value)).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+      mib2 = (bytes) => (bytes / (1024 * 1024)).toFixed(1);
+    }
+  });
+
+  // src/work/task.ts
+  function fromJobStep(step) {
+    const done = step.done === true;
+    return {
+      done,
+      progress: step.progress ?? "",
+      ...step.failed !== void 0 && step.failed !== false ? { failed: true } : {},
+      ...step.continueInMs !== void 0 ? { continueInMs: step.continueInMs } : {},
+      ...!done && step.continuation !== void 0 ? { carry: step.continuation } : {}
+    };
+  }
+  var wantedAs, QUEUE_PERIOD_MS, stopped;
+  var init_task = __esm({
+    "src/work/task.ts"() {
+      "use strict";
+      wantedAs = (level, want) => async (host, now) => await want(host, now) ? level : null;
+      QUEUE_PERIOD_MS = 15 * 6e4;
+      stopped = (what) => (caught) => ({ done: true, failed: true, progress: `${what} stopped: ${caught instanceof Error ? caught.message : String(caught)}` });
+    }
+  });
+
   // src/catalogue/scene-id.ts
   function localSceneId(md5) {
     if (!MD5.test(md5)) throw new Error(`not an MD5: ${md5}`);
@@ -1809,52 +2858,6 @@
           return out;
         }
       };
-    }
-  });
-
-  // src/storage.ts
-  function isQuotaError(caught) {
-    const message = caught instanceof Error ? caught.message : String(caught);
-    return /quota exceeded/i.test(message);
-  }
-  async function kvUsage(kv) {
-    try {
-      const usage = await kv.usage();
-      return usage && typeof usage.bytes === "number" && usage.quotaBytes > 0 ? usage : null;
-    } catch {
-      return null;
-    }
-  }
-  function fullness(usage) {
-    return Math.max(usage.bytes / usage.quotaBytes, usage.quotaKeys > 0 ? usage.keys / usage.quotaKeys : 0);
-  }
-  function describeUsage(usage) {
-    return `Storage: ${mib(usage.bytes)} of ${mib(usage.quotaBytes)} MiB, ${thousands(usage.keys)} of ${thousands(usage.quotaKeys)} keys.`;
-  }
-  async function readJSON(kv, key, fits = () => true) {
-    try {
-      const raw = await kv.get(key);
-      const parsed = raw ? JSON.parse(raw) : null;
-      return parsed !== null && fits(parsed) ? parsed : null;
-    } catch {
-      return null;
-    }
-  }
-  var RELEASE_BUCKET_BYTES, IMAGE_BUCKET_BYTES, NEAR_FULL, StorageFull, thousands, mib;
-  var init_storage = __esm({
-    "src/storage.ts"() {
-      "use strict";
-      RELEASE_BUCKET_BYTES = 128 * 1024;
-      IMAGE_BUCKET_BYTES = 32 * 1024;
-      NEAR_FULL = 0.9;
-      StorageFull = class extends Error {
-        constructor() {
-          super("This server's storage is full, so the change was not saved. Ask the owner to check the add-on in Ether.");
-          this.name = "StorageFull";
-        }
-      };
-      thousands = (value) => String(Math.trunc(value)).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
-      mib = (bytes) => (bytes / (1024 * 1024)).toFixed(1);
     }
   });
 
@@ -5689,8 +6692,8 @@
   function stashDbSceneMatches(tpdb, stash, stashStudioId) {
     if (stash.deleted || stash.studio?.id !== stashStudioId) return false;
     if (!tpdb.release_date || tpdb.release_date !== stash.release_date) return false;
-    const ours = performerNames(tpdb);
-    const theirs = performerNames(stash);
+    const ours = performerNames2(tpdb);
+    const theirs = performerNames2(stash);
     if (ours.size > 0 && theirs.size > 0) return [...ours].some((n2) => theirs.has(n2));
     return sameTitle(tpdb.title, stash.title);
   }
@@ -5753,7 +6756,7 @@
     if (!twin || scene.performers.length === 0 || twin.performers.length === 0) return null;
     return sameTitle(scene.title, twin.title) ? twin : null;
   }
-  var STASHDB_PAGE, performerNames, heldNone;
+  var STASHDB_PAGE, performerNames2, heldNone;
   var init_gap_fill = __esm({
     "src/theporndb/gap-fill.ts"() {
       "use strict";
@@ -5763,7 +6766,7 @@
       init_source();
       init_studio_pairs();
       STASHDB_PAGE = 25;
-      performerNames = (s) => new Set(s.performers.flatMap(({ as, performer }) => [performer.name, ...performer.aliases ?? [], ...as ? [as] : []]).map(plain).filter((n2) => n2 !== ""));
+      performerNames2 = (s) => new Set(s.performers.flatMap(({ as, performer }) => [performer.name, ...performer.aliases ?? [], ...as ? [as] : []]).map(plain).filter((n2) => n2 !== ""));
       heldNone = () => ({ scenes: /* @__PURE__ */ new Set(), matches: /* @__PURE__ */ new Map(), studios: /* @__PURE__ */ new Map() });
     }
   });
@@ -6214,7 +7217,7 @@
   // src/theporndb/keep.ts
   async function readCreatorSites(host) {
     const v = (await readSettings(host))?.[CREATOR_SITES_SETTING];
-    return v === true || v === "true" ? "on" : v === false || v === "false" ? "off" : "lookups";
+    return v === "true" ? "on" : v === "false" ? "off" : "lookups";
   }
   function platformNamedIn(studio) {
     const colon = studio.name.indexOf(":");
@@ -7226,57 +8229,6 @@
       bucketOf5 = (r) => FRAMES + fnvBucket(fileKey2(r));
       current = (entry, file) => !!entry && entry.size === file.size && (entry.mtime ?? 0) === (file.mtime ?? 0);
       frameAt = (durationSec) => Math.max(0, Math.floor(durationSec / 3));
-    }
-  });
-
-  // src/matching/facts.ts
-  function studioAliases(scene) {
-    const studio = scene.studio;
-    if (!studio) return [];
-    const names3 = [...studio.aliases ?? []];
-    if (studio.parent) names3.push(studio.parent.name, ...studio.parent.aliases ?? [], ...studio.parent.sisters ?? []);
-    return [...new Set(names3.filter((n2) => n2.trim() !== "" && n2 !== studio.name))];
-  }
-  function performerNames2(scene) {
-    const names3 = [];
-    for (const { as, performer } of scene.performers) {
-      names3.push(performer.name);
-      if (as) names3.push(as);
-      for (const alias of performer.aliases ?? []) if (TWO_WORDS.test(alias)) names3.push(alias);
-    }
-    const seen = /* @__PURE__ */ new Set();
-    return names3.filter((name) => {
-      const key = name.trim().toLowerCase();
-      if (key === "" || seen.has(key)) return false;
-      seen.add(key);
-      return true;
-    });
-  }
-  function creditedAs(scene) {
-    const out = [];
-    for (const { as, performer } of scene.performers) {
-      const credited = as?.trim();
-      if (credited && credited.toLowerCase() !== performer.name.trim().toLowerCase() && !out.some(([n2]) => n2 === performer.name)) out.push([performer.name, credited]);
-    }
-    return out;
-  }
-  function sceneFacts(scene) {
-    return {
-      title: scene.title ?? "",
-      studio: scene.studio?.name ?? null,
-      date: scene.release_date ?? scene.production_date,
-      performers: performerNames2(scene),
-      credited: [...new Set(scene.performers.map(({ performer }) => performer.name.trim()).filter((n2) => n2 !== ""))],
-      studioAliases: studioAliases(scene),
-      code: scene.code,
-      creditedAs: creditedAs(scene)
-    };
-  }
-  var TWO_WORDS;
-  var init_facts = __esm({
-    "src/matching/facts.ts"() {
-      "use strict";
-      TWO_WORDS = /\S\s+\S/;
     }
   });
 
@@ -11027,7 +11979,7 @@ Answer with the JSON object only.` }
     return dot > 0 ? base2.slice(0, dot) : base2;
   }
   function dateIn(text3) {
-    const m = DATE.exec(text3);
+    const m = DATE2.exec(text3);
     if (!m) return null;
     const [, y, mm, dd] = m;
     const date = `${y.length === 2 ? `20${y}` : y}-${mm}-${dd}`;
@@ -11120,7 +12072,7 @@ Answer with the JSON object only.` }
     }
     return null;
   }
-  var DURATION_AGREES, DATE, SEARCHED_SCENES, STUDIO_SCENES_NEAR, STUDIO_WORDS_MAX, STUDIOS_NAMED_MAX;
+  var DURATION_AGREES, DATE2, SEARCHED_SCENES, STUDIO_SCENES_NEAR, STUDIO_WORDS_MAX, STUDIOS_NAMED_MAX;
   var init_identify = __esm({
     "src/local/identify.ts"() {
       "use strict";
@@ -11131,7 +12083,7 @@ Answer with the JSON object only.` }
       init_studio_word();
       init_client();
       DURATION_AGREES = 0.05;
-      DATE = /(?:^|[ ._-])((?:20)?\d{2})[ ._-](0[1-9]|1[0-2])[ ._-](0[1-9]|[12]\d|3[01])(?=$|[ ._-])/;
+      DATE2 = /(?:^|[ ._-])((?:20)?\d{2})[ ._-](0[1-9]|1[0-2])[ ._-](0[1-9]|[12]\d|3[01])(?=$|[ ._-])/;
       SEARCHED_SCENES = 25;
       STUDIO_SCENES_NEAR = 25;
       STUDIO_WORDS_MAX = 4;
@@ -11769,72 +12721,6 @@ Answer with the JSON object only.` }
     }
   });
 
-  // src/work/chooser.ts
-  function levelOf(t, now) {
-    const level = t.level ?? Infinity;
-    return level === QUEUE && waited(t, now) > PROMOTE_AFTER_PERIODS * t.periodMs ? UPKEEP : level;
-  }
-  function chooseNext(tasks, inHand, now) {
-    const ready = ranked(tasks, now);
-    const held2 = inHand ? ready.find((t) => t.id === inHand.task) : void 0;
-    if (held2 && inHand && !ready[0]?.ownerRun) {
-      const rivals = ready.some((t) => t !== held2 && levelOf(t, now) <= levelOf(held2, now));
-      if (now - inHand.since < SLICE_MS || !rivals) return { step: held2.id };
-      return { step: ranked(tasks, now, held2.id)[0].id, yielded: held2.id };
-    }
-    if (ready[0]) return { step: ready[0].id };
-    const soonest = Math.min(...tasks.filter((t) => t.level !== null && t.notBefore !== void 0).map((t) => t.notBefore));
-    if (soonest - now <= WAIT_LIMIT_MS) return { waitMs: Math.min(soonest - now, IDLE_CALL_MS) };
-    const due = Math.min(...tasks.filter((t) => t.level === null && t.dueAt !== void 0 && t.dueAt > now).map((t) => t.dueAt));
-    if (due - now <= DUE_WAIT_MS) return { waitMs: Math.min(due - now, IDLE_CALL_MS) };
-    return { end: true };
-  }
-  function queueOrder(tasks, now, current2) {
-    const others = tasks.filter((t) => t.id !== current2 && t.level !== null);
-    const waiting2 = others.filter((t) => !isReady(t, now)).sort((a, b) => (a.notBefore ?? 0) - (b.notBefore ?? 0) || byTurn(now)(a, b));
-    return [...ranked(others, now), ...waiting2].map((t) => t.id);
-  }
-  var FIRST, UPKEEP, QUEUE, SLICE_MS, PROMOTE_AFTER_PERIODS, WAIT_LIMIT_MS, DUE_WAIT_MS, IDLE_CALL_MS, waited, overdue, isReady, byTurn, ranked;
-  var init_chooser = __esm({
-    "src/work/chooser.ts"() {
-      "use strict";
-      FIRST = 1;
-      UPKEEP = 2;
-      QUEUE = 3;
-      SLICE_MS = 2 * 6e4;
-      PROMOTE_AFTER_PERIODS = 2;
-      WAIT_LIMIT_MS = 5 * 6e4;
-      DUE_WAIT_MS = 15 * 6e4;
-      IDLE_CALL_MS = 3e4;
-      waited = (t, now) => Math.max(0, now - (t.wantedSince ?? now));
-      overdue = (t, now) => waited(t, now) / t.periodMs;
-      isReady = (t, now) => t.level !== null && now >= (t.notBefore ?? -Infinity);
-      byTurn = (now, last) => (a, b) => Number(b.ownerRun === true) - Number(a.ownerRun === true) || levelOf(a, now) - levelOf(b, now) || Number(a.id === last) - Number(b.id === last) || overdue(b, now) - overdue(a, now);
-      ranked = (tasks, now, last) => tasks.filter((t) => isReady(t, now)).sort(byTurn(now, last));
-    }
-  });
-
-  // src/work/task.ts
-  function fromJobStep(step) {
-    const done = step.done === true;
-    return {
-      done,
-      progress: step.progress ?? "",
-      ...step.failed !== void 0 && step.failed !== false ? { failed: true } : {},
-      ...step.continueInMs !== void 0 ? { continueInMs: step.continueInMs } : {},
-      ...!done && step.continuation !== void 0 ? { carry: step.continuation } : {}
-    };
-  }
-  var wantedAs, QUEUE_PERIOD_MS, stopped;
-  var init_task = __esm({
-    "src/work/task.ts"() {
-      "use strict";
-      wantedAs = (level, want) => async (host, now) => await want(host, now) ? level : null;
-      QUEUE_PERIOD_MS = 15 * 6e4;
-      stopped = (what) => (caught) => ({ done: true, failed: true, progress: `${what} stopped: ${caught instanceof Error ? caught.message : String(caught)}` });
-    }
-  });
-
   // src/stashdb/lookups.ts
   async function lookingUp(host) {
     const key = await readApiKey(host);
@@ -12225,7 +13111,7 @@ Answer with the JSON object only.` }
       ...typeof s.id === "number" && Number.isSafeInteger(s.id) ? { numericId: s.id } : {}
     };
   }
-  function year(v) {
+  function year2(v) {
     const m = /^(\d{4})/.exec(String(v ?? ""));
     return m && Number(m[1]) >= 1900 ? m[1] : null;
   }
@@ -12252,8 +13138,8 @@ Answer with the JSON object only.` }
       measurements: text(extras.measurements),
       tattoos: text(extras.tattoos),
       piercings: text(extras.piercings),
-      careerStart: year(extras.career_start_year),
-      careerEnd: year(extras.career_end_year),
+      careerStart: year2(extras.career_start_year),
+      careerEnd: year2(extras.career_end_year),
       stashdbId: performerIdentity(extras).stashdb,
       ...typeof p._id === "number" && Number.isSafeInteger(p._id) ? { numericId: p._id } : {}
     };
@@ -13938,290 +14824,6 @@ Answer with the JSON object only.` }
       "use strict";
       init_field_sort();
       FIELDS = { performer_count: "performerCount", tag_count: "tagCount" };
-    }
-  });
-
-  // src/catalogue/countries.ts
-  var COUNTRIES, countryName;
-  var init_countries = __esm({
-    "src/catalogue/countries.ts"() {
-      "use strict";
-      COUNTRIES = {
-        AC: "Ascension Island",
-        AD: "Andorra",
-        AE: "United Arab Emirates",
-        AF: "Afghanistan",
-        AG: "Antigua & Barbuda",
-        AI: "Anguilla",
-        AL: "Albania",
-        AM: "Armenia",
-        AN: "Cura\xE7ao",
-        AO: "Angola",
-        AQ: "Antarctica",
-        AR: "Argentina",
-        AS: "American Samoa",
-        AT: "Austria",
-        AU: "Australia",
-        AW: "Aruba",
-        AX: "\xC5land Islands",
-        AZ: "Azerbaijan",
-        BA: "Bosnia & Herzegovina",
-        BB: "Barbados",
-        BD: "Bangladesh",
-        BE: "Belgium",
-        BF: "Burkina Faso",
-        BG: "Bulgaria",
-        BH: "Bahrain",
-        BI: "Burundi",
-        BJ: "Benin",
-        BL: "St. Barth\xE9lemy",
-        BM: "Bermuda",
-        BN: "Brunei",
-        BO: "Bolivia",
-        BQ: "Caribbean Netherlands",
-        BR: "Brazil",
-        BS: "Bahamas",
-        BT: "Bhutan",
-        BU: "Myanmar (Burma)",
-        BV: "Bouvet Island",
-        BW: "Botswana",
-        BY: "Belarus",
-        BZ: "Belize",
-        CA: "Canada",
-        CC: "Cocos (Keeling) Islands",
-        CD: "Congo - Kinshasa",
-        CF: "Central African Republic",
-        CG: "Congo - Brazzaville",
-        CH: "Switzerland",
-        CI: "C\xF4te d\u2019Ivoire",
-        CK: "Cook Islands",
-        CL: "Chile",
-        CM: "Cameroon",
-        CN: "China",
-        CO: "Colombia",
-        CP: "Clipperton Island",
-        CQ: "Sark",
-        CR: "Costa Rica",
-        CS: "Serbia",
-        CU: "Cuba",
-        CV: "Cape Verde",
-        CW: "Cura\xE7ao",
-        CX: "Christmas Island",
-        CY: "Cyprus",
-        CZ: "Czechia",
-        DD: "Germany",
-        DE: "Germany",
-        DG: "Diego Garcia",
-        DJ: "Djibouti",
-        DK: "Denmark",
-        DM: "Dominica",
-        DO: "Dominican Republic",
-        DY: "Benin",
-        DZ: "Algeria",
-        EA: "Ceuta & Melilla",
-        EC: "Ecuador",
-        EE: "Estonia",
-        EG: "Egypt",
-        EH: "Western Sahara",
-        ER: "Eritrea",
-        ES: "Spain",
-        ET: "Ethiopia",
-        FI: "Finland",
-        FJ: "Fiji",
-        FK: "Falkland Islands",
-        FM: "Micronesia",
-        FO: "Faroe Islands",
-        FR: "France",
-        FX: "France",
-        GA: "Gabon",
-        GB: "United Kingdom",
-        GD: "Grenada",
-        GE: "Georgia",
-        GF: "French Guiana",
-        GG: "Guernsey",
-        GH: "Ghana",
-        GI: "Gibraltar",
-        GL: "Greenland",
-        GM: "Gambia",
-        GN: "Guinea",
-        GP: "Guadeloupe",
-        GQ: "Equatorial Guinea",
-        GR: "Greece",
-        GS: "South Georgia & South Sandwich Islands",
-        GT: "Guatemala",
-        GU: "Guam",
-        GW: "Guinea-Bissau",
-        GY: "Guyana",
-        HK: "Hong Kong SAR China",
-        HM: "Heard & McDonald Islands",
-        HN: "Honduras",
-        HR: "Croatia",
-        HT: "Haiti",
-        HU: "Hungary",
-        HV: "Burkina Faso",
-        IC: "Canary Islands",
-        ID: "Indonesia",
-        IE: "Ireland",
-        IL: "Israel",
-        IM: "Isle of Man",
-        IN: "India",
-        IO: "British Indian Ocean Territory",
-        IQ: "Iraq",
-        IR: "Iran",
-        IS: "Iceland",
-        IT: "Italy",
-        JE: "Jersey",
-        JM: "Jamaica",
-        JO: "Jordan",
-        JP: "Japan",
-        KE: "Kenya",
-        KG: "Kyrgyzstan",
-        KH: "Cambodia",
-        KI: "Kiribati",
-        KM: "Comoros",
-        KN: "St. Kitts & Nevis",
-        KP: "North Korea",
-        KR: "South Korea",
-        KW: "Kuwait",
-        KY: "Cayman Islands",
-        KZ: "Kazakhstan",
-        LA: "Laos",
-        LB: "Lebanon",
-        LC: "St. Lucia",
-        LI: "Liechtenstein",
-        LK: "Sri Lanka",
-        LR: "Liberia",
-        LS: "Lesotho",
-        LT: "Lithuania",
-        LU: "Luxembourg",
-        LV: "Latvia",
-        LY: "Libya",
-        MA: "Morocco",
-        MC: "Monaco",
-        MD: "Moldova",
-        ME: "Montenegro",
-        MF: "St. Martin",
-        MG: "Madagascar",
-        MH: "Marshall Islands",
-        MK: "North Macedonia",
-        ML: "Mali",
-        MM: "Myanmar (Burma)",
-        MN: "Mongolia",
-        MO: "Macao SAR China",
-        MP: "Northern Mariana Islands",
-        MQ: "Martinique",
-        MR: "Mauritania",
-        MS: "Montserrat",
-        MT: "Malta",
-        MU: "Mauritius",
-        MV: "Maldives",
-        MW: "Malawi",
-        MX: "Mexico",
-        MY: "Malaysia",
-        MZ: "Mozambique",
-        NA: "Namibia",
-        NC: "New Caledonia",
-        NE: "Niger",
-        NF: "Norfolk Island",
-        NG: "Nigeria",
-        NH: "Vanuatu",
-        NI: "Nicaragua",
-        NL: "Netherlands",
-        NO: "Norway",
-        NP: "Nepal",
-        NR: "Nauru",
-        NU: "Niue",
-        NZ: "New Zealand",
-        OM: "Oman",
-        PA: "Panama",
-        PE: "Peru",
-        PF: "French Polynesia",
-        PG: "Papua New Guinea",
-        PH: "Philippines",
-        PK: "Pakistan",
-        PL: "Poland",
-        PM: "St. Pierre & Miquelon",
-        PN: "Pitcairn Islands",
-        PR: "Puerto Rico",
-        PS: "Palestinian Territories",
-        PT: "Portugal",
-        PW: "Palau",
-        PY: "Paraguay",
-        QA: "Qatar",
-        RE: "R\xE9union",
-        RH: "Zimbabwe",
-        RO: "Romania",
-        RS: "Serbia",
-        RU: "Russia",
-        RW: "Rwanda",
-        SA: "Saudi Arabia",
-        SB: "Solomon Islands",
-        SC: "Seychelles",
-        SD: "Sudan",
-        SE: "Sweden",
-        SG: "Singapore",
-        SH: "St. Helena",
-        SI: "Slovenia",
-        SJ: "Svalbard & Jan Mayen",
-        SK: "Slovakia",
-        SL: "Sierra Leone",
-        SM: "San Marino",
-        SN: "Senegal",
-        SO: "Somalia",
-        SR: "Suriname",
-        SS: "South Sudan",
-        ST: "S\xE3o Tom\xE9 & Pr\xEDncipe",
-        SU: "Russia",
-        SV: "El Salvador",
-        SX: "Sint Maarten",
-        SY: "Syria",
-        SZ: "Eswatini",
-        TA: "Tristan da Cunha",
-        TC: "Turks & Caicos Islands",
-        TD: "Chad",
-        TF: "French Southern Territories",
-        TG: "Togo",
-        TH: "Thailand",
-        TJ: "Tajikistan",
-        TK: "Tokelau",
-        TL: "Timor-Leste",
-        TM: "Turkmenistan",
-        TN: "Tunisia",
-        TO: "Tonga",
-        TP: "Timor-Leste",
-        TR: "T\xFCrkiye",
-        TT: "Trinidad & Tobago",
-        TV: "Tuvalu",
-        TW: "Taiwan",
-        TZ: "Tanzania",
-        UA: "Ukraine",
-        UG: "Uganda",
-        UK: "United Kingdom",
-        UM: "U.S. Outlying Islands",
-        US: "United States",
-        UY: "Uruguay",
-        UZ: "Uzbekistan",
-        VA: "Vatican City",
-        VC: "St. Vincent & Grenadines",
-        VD: "Vietnam",
-        VE: "Venezuela",
-        VG: "British Virgin Islands",
-        VI: "U.S. Virgin Islands",
-        VN: "Vietnam",
-        VU: "Vanuatu",
-        WF: "Wallis & Futuna",
-        WS: "Samoa",
-        XK: "Kosovo",
-        YD: "Yemen",
-        YE: "Yemen",
-        YT: "Mayotte",
-        YU: "Serbia",
-        ZA: "South Africa",
-        ZM: "Zambia",
-        ZR: "Congo - Kinshasa",
-        ZW: "Zimbabwe"
-      };
-      countryName = (code) => COUNTRIES[code.toUpperCase()] ?? code;
     }
   });
 
@@ -17096,7 +17698,7 @@ Answer with the JSON object only.` }
     return !Number.isFinite(finished) || now - finished >= SYNC_DUE_MS;
   }
   async function syncDueAt(host) {
-    if (await readApiKey(host) === null) return null;
+    if (await readApiKey(host) === null || await stashDbScopeUnchosen(host)) return null;
     const state = await readState(host);
     if (!await buildWanted(host, state) || state.lastFinished === null) return null;
     const finished = Date.parse(state.lastFinished);
@@ -17122,7 +17724,10 @@ Answer with the JSON object only.` }
       return null;
     }
     if (!await buildWanted(host, state)) return null;
-    if (await stashDbScopeUnchosen(host)) return null;
+    if (await stashDbScopeUnchosen(host)) {
+      await settleWhileOff(host, state.lastFinished);
+      return null;
+    }
     const filters = await readFilters(host);
     if (!syncDue(state, filters, now) && await host.kv.get(SYNC_ASKED_KEY) === null) return null;
     if (state.lastFinished === null) return "first";
@@ -17614,643 +18219,6 @@ Answer with the JSON object only.` }
     }
   });
 
-  // src/catalogue/scope.ts
-  function recentDaysIn(settings) {
-    const set = settings[RECENT_DAYS_SETTING];
-    if (set === void 0 || set === null || set === "") return DEFAULT_RECENT_DAYS;
-    return clampRecentDays(Number(set));
-  }
-  function thePornDBRecentDaysIn(settings, splitSaved = true) {
-    const set = settings[THEPORNDB_RECENT_DAYS_SETTING];
-    if (set === void 0 || set === null || set === "") return splitSaved ? DEFAULT_RECENT_DAYS : recentDaysIn(settings);
-    const days = Number(set);
-    const old = settings[RECENT_DAYS_SETTING];
-    const oldSet = old !== void 0 && old !== null && old !== "";
-    if (!splitSaved && days === DEFAULT_RECENT_DAYS && oldSet) return recentDaysIn(settings);
-    return clampRecentDays(days);
-  }
-  async function readRecentSplitSaved(kv) {
-    return await Promise.resolve(kv.get(RECENT_SPLIT_KEY)).catch(() => null) !== null;
-  }
-  async function noteRecentDaysSplit(host) {
-    try {
-      await host.kv.put(RECENT_SPLIT_KEY, "1");
-    } catch {
-    }
-  }
-  function scopeIn(settings) {
-    const kind = settings[SCOPE_SETTING];
-    if (kind === SCOPE_KINDS.whole) return { kind: "whole" };
-    if (kind === SCOPE_KINDS.recent) return { kind: "recent", days: recentDaysIn(settings) };
-    const from = year2(settings.importFromYear);
-    if (kind === SCOPE_KINDS.fromYear) return from ? { kind: "fromYear", year: from } : null;
-    return from ? { kind: "fromYear", year: from } : { kind: "whole" };
-  }
-  function scopeNarrowed(before, now) {
-    if (now === null || now.kind === "whole") return false;
-    if (before === null || before.kind === "whole") return true;
-    if (before.kind === "fromYear") return now.kind === "recent" || now.year > before.year;
-    return now.kind === "recent" && now.days < before.days;
-  }
-  function inScopeByDate(scope, dated, today) {
-    if (scopeHoldsAll(scope)) return true;
-    if (dated === null) return false;
-    if (scope.kind === "fromYear") return dated >= Date.UTC(scope.year, 0, 1) / 864e5;
-    return scope.days > 0 && dated > today - scope.days;
-  }
-  async function readSettings(host) {
-    try {
-      return await host.settings?.get() ?? {};
-    } catch {
-      return null;
-    }
-  }
-  async function buildStarted(host) {
-    const state = await readState(host);
-    if (state.lastFinished !== null || state.run !== null) return true;
-    if (await host.kv.get(BUILD_KEY) === "yes") return true;
-    return (await readSetup(host.kv)).buildStarted !== void 0;
-  }
-  async function stashDbScopeUnchosen(host) {
-    const settings = await readSettings(host);
-    if (!settings) return false;
-    if (chosenIn(settings)) return scopeIn(settings) === null;
-    return !await buildStarted(host).catch(() => true);
-  }
-  async function readThePornDBRecentDays(host) {
-    const settings = await readSettings(host) ?? {};
-    return thePornDBRecentDaysIn(settings, await readRecentSplitSaved(host.kv));
-  }
-  function rollingWindowIn(settings) {
-    const set = settings[KEEP_UNTOUCHED_SETTING];
-    const days = set === void 0 || set === null || set === "" ? NaN : Number(set);
-    return Number.isFinite(days) && days >= 1 ? Math.min(Math.floor(days), MOST_KEEP_DAYS) : DEFAULT_KEEP_DAYS;
-  }
-  async function readThePornDBKeptByDateDays(host) {
-    const settings = await readSettings(host) ?? {};
-    return thePornDBKeptByDateDays(settings, await readRecentSplitSaved(host.kv));
-  }
-  var SCOPE_SETTING, SCOPE_KINDS, RECENT_DAYS_SETTING, THEPORNDB_RECENT_DAYS_SETTING, RECENT_SPLIT_KEY, DEFAULT_RECENT_DAYS, MOST_RECENT_DAYS, SCOPE_UNCHOSEN_TEXT, year2, clampRecentDays, scopeHoldsAll, stashDbAllKept, chosenIn, KEEP_UNTOUCHED_SETTING, MOST_KEEP_DAYS, DEFAULT_KEEP_DAYS, stashDbKeptByDateDays, thePornDBKeptByDateDays, recentFrom;
-  var init_scope = __esm({
-    "src/catalogue/scope.ts"() {
-      "use strict";
-      init_job();
-      init_setup();
-      SCOPE_SETTING = "stashdbScope";
-      SCOPE_KINDS = { whole: "whole", fromYear: "fromYear", recent: "recent" };
-      RECENT_DAYS_SETTING = "recentDays";
-      THEPORNDB_RECENT_DAYS_SETTING = "theporndbRecentDays";
-      RECENT_SPLIT_KEY = "scope/recent-split";
-      DEFAULT_RECENT_DAYS = 30;
-      MOST_RECENT_DAYS = 365;
-      SCOPE_UNCHOSEN_TEXT = "Choose StashDB's Scope, first in the StashDB tab (the whole of StashDB, from a year on with its year, or Last N days), then press Build the Catalogue";
-      year2 = (v) => {
-        const n2 = typeof v === "number" ? v : typeof v === "string" && v.trim() !== "" ? Number(v) : NaN;
-        return Number.isFinite(n2) && n2 > 0 ? Math.floor(n2) : 0;
-      };
-      clampRecentDays = (days) => Number.isFinite(days) && days >= 1 ? Math.min(Math.floor(days), MOST_RECENT_DAYS) : 0;
-      scopeHoldsAll = (scope) => scope === null || scope.kind === "whole";
-      stashDbAllKept = (settings) => scopeHoldsAll(scopeIn(settings));
-      chosenIn = (settings) => Object.values(SCOPE_KINDS).includes(settings[SCOPE_SETTING]);
-      KEEP_UNTOUCHED_SETTING = "keepUntouchedDays";
-      MOST_KEEP_DAYS = 365;
-      DEFAULT_KEEP_DAYS = 30;
-      stashDbKeptByDateDays = (settings) => {
-        const scope = scopeIn(settings);
-        return Math.max(rollingWindowIn(settings), scope?.kind === "recent" ? scope.days : 0);
-      };
-      thePornDBKeptByDateDays = (settings, splitSaved = true) => Math.max(rollingWindowIn(settings), thePornDBRecentDaysIn(settings, splitSaved));
-      recentFrom = (days, nowMs) => new Date(nowMs - days * 864e5).toISOString().slice(0, 10);
-    }
-  });
-
-  // src/catalogue/filters.ts
-  function names(v) {
-    const raw = Array.isArray(v) ? v : typeof v === "string" ? v.split(",") : [];
-    return [...new Set(raw.filter((x) => typeof x === "string" && x.trim() !== "").map((x) => x.trim()))].sort();
-  }
-  function listedGenders(picked, required) {
-    const chosen = names(picked);
-    const list = GENDER_VALUES.filter((g) => chosen.includes(g));
-    return list.length > 0 ? list : required;
-  }
-  async function readFilters(host) {
-    try {
-      const s = await host.settings?.get() ?? {};
-      const chosen = (value) => GENDER_VALUES.filter((g) => s[GENDER_SETTING(g)] === value);
-      const keep5 = chosen("required");
-      const out = { keep: keep5, drop: chosen("excluded"), list: listedGenders(s[LIST_GENDERS_SETTING], keep5) };
-      const minAge = whole(s[SCOPE_SETTINGS.minAge]);
-      const maxAge = whole(s[SCOPE_SETTINGS.maxAge]);
-      if (minAge) out.minAge = minAge;
-      if (maxAge) out.maxAge = maxAge;
-      const scope = scopeIn(s);
-      const fromYear = scope?.kind === "fromYear" ? scope.year : 0;
-      if (scope?.kind === "recent") out.recentDays = scope.days;
-      const minMinutes = whole(s[SCOPE_SETTINGS.minMinutes]);
-      const noTags = names(s[SCOPE_SETTINGS.noTags]);
-      const noStudios = names(s[SCOPE_SETTINGS.noStudios]);
-      if (fromYear) out.fromYear = fromYear;
-      if (minMinutes) out.minMinutes = minMinutes;
-      if (noTags.length) out.noTags = noTags;
-      if (noStudios.length) out.noStudios = noStudios;
-      return out;
-    } catch {
-      return NO_FILTERS;
-    }
-  }
-  function withoutScopeDate(f) {
-    const out = { ...f };
-    delete out.fromYear;
-    delete out.recentDays;
-    return out;
-  }
-  function filterKey(f) {
-    const genders = f.keep.length === 0 && f.drop.length === 0 ? "" : `keep=${f.keep.join(",")};drop=${f.drop.join(",")}`;
-    if (!hasScope(f)) return genders;
-    const scope = JSON.stringify({ y: f.fromYear ?? 0, m: f.minMinutes ?? 0, a: f.minAge ?? 0, b: f.maxAge ?? 0, t: f.noTags ?? [], s: f.noStudios ?? [], ...f.recentDays !== void 0 ? { r: f.recentDays } : {} });
-    return `${genders || "keep=;drop="};scope=${scope}`;
-  }
-  function filtersOfKey(key) {
-    const m = key ? /^keep=([^;]*);drop=([^;]*)(?:;scope=(.*))?$/.exec(key) : null;
-    if (!m) return NO_FILTERS;
-    const list = (s) => s.split(",").filter((v) => v !== "");
-    const out = { keep: list(m[1]), drop: list(m[2]), list: [] };
-    if (m[3]) {
-      try {
-        const s = JSON.parse(m[3]);
-        if (s.y) out.fromYear = s.y;
-        if (typeof s.r === "number") out.recentDays = s.r;
-        if (s.m) out.minMinutes = s.m;
-        if (s.a) out.minAge = s.a;
-        if (s.b) out.maxAge = s.b;
-        if (s.t?.length) out.noTags = s.t;
-        if (s.s?.length) out.noStudios = s.s;
-      } catch {
-      }
-    }
-    return out;
-  }
-  function scopeKeepsAllOf(before, now) {
-    return (now.noTags ?? []).every((t) => (before.noTags ?? []).includes(t)) && (now.noStudios ?? []).every((t) => (before.noStudios ?? []).includes(t));
-  }
-  function onlyScopeDateNarrowed(before, now) {
-    return filterKey(withoutScopeDate(before)) === filterKey(withoutScopeDate(now)) && scopeNarrowed(scopeOfFilters(before), scopeOfFilters(now));
-  }
-  function keepsAllOf(before, now) {
-    const scopeWider = scopeKeepsAllOf(before, now) && (now.minMinutes ?? 0) <= (before.minMinutes ?? 0) && (now.minAge ?? 0) <= (before.minAge ?? 0) && (!now.maxAge || !!before.maxAge && now.maxAge >= before.maxAge);
-    if (!scopeWider) return false;
-    const none2 = (f) => f.keep.length === 0 && f.drop.length === 0;
-    if (none2(now)) return true;
-    if (none2(before)) return false;
-    const dropsNoMore = now.drop.every((g) => before.drop.includes(g));
-    const keepsWider = now.keep.length === 0 || before.keep.length > 0 && before.keep.every((g) => now.keep.includes(g));
-    return dropsNoMore && keepsWider;
-  }
-  function keepScene(scene, f) {
-    if (hasScope(f) && !inScope(scene, f)) return false;
-    if (f.keep.length === 0 && f.drop.length === 0) return true;
-    const present2 = new Set(scene.performers.flatMap(({ performer }) => performer.gender ? [performer.gender] : []));
-    if (present2.size === 0) return false;
-    if (f.keep.length > 0 && !f.keep.some((g) => present2.has(g))) return false;
-    return !f.drop.some((g) => present2.has(g));
-  }
-  function inScope(scene, f) {
-    if (f.fromYear) {
-      const year3 = Number((scene.release_date ?? scene.production_date ?? "").slice(0, 4));
-      if (!year3 || year3 < f.fromYear) return false;
-    }
-    if (f.noTags?.length && scene.tags.some((t) => f.noTags.includes(t.name))) return false;
-    if (f.noStudios?.length && scene.studio && (f.noStudios.includes(scene.studio.name) || scene.studio.parent && f.noStudios.includes(scene.studio.parent.name))) return false;
-    if (f.minMinutes) {
-      const seconds = sceneDuration(scene);
-      if (seconds !== null && seconds < f.minMinutes * 60) return false;
-    }
-    if (f.minAge || f.maxAge) {
-      const date = scene.release_date ?? scene.production_date;
-      for (const { performer: p } of scene.performers) {
-        if (!date || !p.birth_date || f.keep.length > 0 && !(p.gender && f.keep.includes(p.gender))) continue;
-        const age2 = ageAt(p.birth_date, date);
-        if (age2 === null) continue;
-        if (f.minAge && age2 < f.minAge || f.maxAge && age2 > f.maxAge) return false;
-      }
-    }
-    return true;
-  }
-  async function scopeNamesNote(host, given) {
-    const f = await readFilters(host);
-    if (!f.noTags?.length && !f.noStudios?.length) return null;
-    const key = given ? null : await readApiKey(host);
-    const db = given ?? (key ? stashdbFor(host, key) : null);
-    let tags = [...f.noTags ?? []];
-    let studios = [...f.noStudios ?? []];
-    if (db) {
-      const missing = async (list, find) => list.length ? (await find(list)).flatMap((x, i) => x ? [] : [list[i]]) : [];
-      tags = await missing(tags, (n2) => db.tagsNamed(n2));
-      studios = await missing(studios, (n2) => db.studiosNamed(n2));
-    }
-    const token2 = tags.length || studios.length ? await readThePornDBKey(host) : null;
-    if (!db && !token2) return null;
-    if (token2) {
-      const tpdb = thePornDBFor(host, token2);
-      let asked2 = 0;
-      const lacks = async (path, name) => {
-        if (asked2++ >= THEPORNDB_NAMES_ASKED) return false;
-        try {
-          const answer4 = await tpdb.getNow(path, { q: name, page: 1, per_page: 25 });
-          return !(answer4?.data ?? []).some((x) => typeof x.name === "string" && x.name.trim().toLowerCase() === name.toLowerCase());
-        } catch {
-          return false;
-        }
-      };
-      const surelyLacked = async (path, names3) => {
-        const out2 = [];
-        for (const name of names3) if (await lacks(path, name)) out2.push(name);
-        return out2;
-      };
-      tags = await surelyLacked("/tags", tags);
-      studios = await surelyLacked("/sites", studios);
-    }
-    const who = !db ? "ThePornDB does not know" : token2 ? "neither StashDB nor ThePornDB knows" : "StashDB does not know";
-    const out = [];
-    if (tags.length) out.push(`Tags ${who}: ${tags.join(", ")}.`);
-    if (studios.length) out.push(`Studios ${who}: ${studios.join(", ")}.`);
-    return out.length ? `What to import: ${out.join(" ")} Check the spelling.` : null;
-  }
-  function listsPerformer(gender, f) {
-    return f.list.length === 0 || !!gender && f.list.includes(gender);
-  }
-  var GENDER_VALUES, NO_FILTERS, SCOPE_SETTINGS, GENDER_SETTING, whole, GENDER_KEYS, LIST_GENDERS_SETTING, hasScope, MIXED_FILTER_KEY, scopeOfFilters, THEPORNDB_NAMES_ASKED;
-  var init_filters = __esm({
-    "src/catalogue/filters.ts"() {
-      "use strict";
-      init_item();
-      init_key();
-      init_key2();
-      init_scope();
-      GENDER_VALUES = ["FEMALE", "MALE", "TRANSGENDER_FEMALE", "TRANSGENDER_MALE", "INTERSEX", "NON_BINARY"];
-      NO_FILTERS = { keep: [], drop: [], list: [] };
-      SCOPE_SETTINGS = { fromYear: "importFromYear", noTags: "excludeTags", noStudios: "excludeStudios", minMinutes: "minMinutes", minAge: "minAge", maxAge: "maxAge" };
-      GENDER_SETTING = (g) => `gender${GENDER_KEYS[g]}`;
-      whole = (v) => {
-        const n2 = typeof v === "number" ? v : typeof v === "string" && v.trim() !== "" ? Number(v) : NaN;
-        return Number.isFinite(n2) && n2 > 0 ? Math.floor(n2) : 0;
-      };
-      GENDER_KEYS = {
-        FEMALE: "Female",
-        MALE: "Male",
-        TRANSGENDER_FEMALE: "TransFemale",
-        TRANSGENDER_MALE: "TransMale",
-        INTERSEX: "Intersex",
-        NON_BINARY: "NonBinary"
-      };
-      LIST_GENDERS_SETTING = "listGenders";
-      hasScope = (f) => !!(f.fromYear || f.recentDays !== void 0 || f.minMinutes || f.minAge || f.maxAge || f.noTags?.length || f.noStudios?.length);
-      MIXED_FILTER_KEY = "mixed";
-      scopeOfFilters = (f) => f.recentDays !== void 0 ? { kind: "recent", days: f.recentDays } : f.fromYear ? { kind: "fromYear", year: f.fromYear } : { kind: "whole" };
-      THEPORNDB_NAMES_ASKED = 4;
-    }
-  });
-
-  // src/catalogue/item.ts
-  function releasedAt(date) {
-    const m = date ? /^(\d{4})(?:-(\d{2}))?(?:-(\d{2}))?$/.exec(date) : null;
-    if (!m) return void 0;
-    return Date.UTC(+m[1], m[2] ? +m[2] - 1 : 0, m[3] ? +m[3] : 1) / 1e3;
-  }
-  function poster(scene) {
-    const landscape = scene.images.filter((i) => i.width >= i.height);
-    const pool = landscape.length > 0 ? landscape : scene.images;
-    let best = pool[0];
-    for (const image2 of pool) if (best && image2.width > best.width) best = image2;
-    return best;
-  }
-  function performerPeople(scene, include = () => true) {
-    const byName = /* @__PURE__ */ new Map();
-    for (const { performer } of scene.performers) {
-      if (!include(performer.gender)) continue;
-      const name = performer.name.trim();
-      if (name === "") continue;
-      const entry = byName.get(name) ?? { name };
-      const thumb = performer.images?.[0]?.url;
-      if (!entry.thumb && thumb && /^https?:\/\//i.test(thumb)) entry.thumb = thumb;
-      byName.set(name, entry);
-    }
-    return [...byName.values()];
-  }
-  function stashImageId(url) {
-    const m = url ? /^https:\/\/stashdb\.org\/images\/([0-9a-f-]{36})$/i.exec(url) : null;
-    return m ? m[1].toLowerCase() : void 0;
-  }
-  function stashHints(scene) {
-    const seen = /* @__PURE__ */ new Set();
-    const performers = [];
-    for (const { performer } of scene.performers) {
-      if (seen.has(performer.id)) continue;
-      seen.add(performer.id);
-      const image3 = stashImageId(performer.images?.[0]?.url);
-      performers.push({ id: performer.id, name: performer.name, ...image3 ? { image: image3 } : {} });
-    }
-    const image2 = stashImageId(poster(scene)?.url);
-    return {
-      studio: scene.studio ? { id: scene.studio.id, name: scene.studio.name, ...scene.studio.parent?.id ? { parent: scene.studio.parent.id } : {} } : null,
-      performers,
-      urls: scene.urls.map((u) => u.url),
-      director: scene.director,
-      ...image2 ? { image: image2 } : {}
-    };
-  }
-  function withoutControls(scene) {
-    const dirty = (v) => typeof v === "string" && CONTROL.test(v);
-    const named3 = (n2) => !!n2 && (dirty(n2.name) || (n2.aliases ?? []).some(dirty));
-    const clean = !dirty(scene.title) && !dirty(scene.details) && !dirty(scene.code) && !dirty(scene.director) && !named3(scene.studio) && !named3(scene.studio?.parent) && !scene.tags.some((t) => dirty(t.name)) && !scene.performers.some((p) => dirty(p.as) || named3(p.performer)) && !scene.urls.some((u) => dirty(u.url));
-    if (clean) return scene;
-    return JSON.parse(JSON.stringify(scene), (_k, v) => typeof v === "string" && CONTROL.test(v) ? v.replace(CONTROLS, "") : v);
-  }
-  function unique(values) {
-    return [...new Set(values.filter((v) => v.trim() !== ""))];
-  }
-  function utf8Length(s) {
-    if (ASCII.test(s)) return s.length;
-    try {
-      const encoded = encodeURIComponent(s);
-      return encoded.length - 2 * (encoded.length - encoded.replace(/%/g, "").length);
-    } catch {
-      let n2 = 0;
-      for (const ch of s) {
-        const c = ch.codePointAt(0);
-        n2 += c < 128 ? 1 : c < 2048 ? 2 : c < 65536 ? 3 : 4;
-      }
-      return n2;
-    }
-  }
-  function fitHints(hints) {
-    const first = JSON.stringify(hints);
-    if (first.length * 3 <= MAX_HINT_BYTES) return hints;
-    const size = () => utf8Length(JSON.stringify(hints));
-    while (size() > MAX_HINT_BYTES && hints.performerNames.length > 0) {
-      hints.performerNames = hints.performerNames.slice(0, Math.floor(hints.performerNames.length / 2));
-    }
-    while (size() > MAX_HINT_BYTES && hints.stash.performers.length > 1) {
-      hints.stash.performers = hints.stash.performers.slice(0, Math.ceil(hints.stash.performers.length / 2));
-    }
-    return hints;
-  }
-  function fitSummary(text3) {
-    if (text3.length <= MAX_SUMMARY_CHARS) return text3;
-    const chars = [...text3];
-    if (chars.length <= MAX_SUMMARY_CHARS) return text3;
-    const cut = chars.slice(0, MAX_SUMMARY_CHARS - 1).join("");
-    const space = cut.lastIndexOf(" ");
-    return `${(space > MAX_SUMMARY_CHARS - 500 ? cut.slice(0, space) : cut).trimEnd()}\u2026`;
-  }
-  function ageAt(birth, date) {
-    const b = DATE2.exec(birth);
-    const d = DATE2.exec(date);
-    if (!b || !d) return null;
-    const [by, bm, bd] = [+b[1], +(b[2] ?? 1), +(b[3] ?? 1)];
-    const [dy, dm, dd] = [+d[1], +(d[2] ?? 1), +(d[3] ?? 1)];
-    return dy - by - (dm < bm || dm === bm && dd < bd ? 1 : 0);
-  }
-  function ageInScene(birth, date) {
-    if (!birth || !date) return null;
-    const age2 = ageAt(birth, date);
-    return age2 !== null && age2 >= 0 ? age2 : null;
-  }
-  function performerLooks(scene, date, filters) {
-    const ages = /* @__PURE__ */ new Set();
-    const hair = /* @__PURE__ */ new Set();
-    const eyes = /* @__PURE__ */ new Set();
-    const ethnicity = /* @__PURE__ */ new Set();
-    const country = /* @__PURE__ */ new Set();
-    const breasts = /* @__PURE__ */ new Set();
-    let debut = false;
-    const year3 = date ? +date.slice(0, 4) : NaN;
-    for (const { performer: p } of scene.performers) {
-      if (!listsPerformer(p.gender, filters)) continue;
-      const age2 = ageInScene(p.birth_date, date);
-      if (age2 !== null) ages.add(String(age2));
-      if (p.hair_color) hair.add(readable(p.hair_color));
-      if (p.eye_color) eyes.add(readable(p.eye_color));
-      if (p.ethnicity) ethnicity.add(readable(p.ethnicity));
-      if (p.country?.trim()) country.add(countryName(p.country.trim()));
-      if (p.breast_type && BREAST_TYPES[p.breast_type]) breasts.add(BREAST_TYPES[p.breast_type]);
-      if (p.career_start_year && year3 <= p.career_start_year) debut = true;
-    }
-    const out = {};
-    const put = (key, set) => {
-      if (set.size > 0) out[key] = [...set].slice(0, MAX_LIST_VALUES);
-    };
-    put("ages", ages);
-    put("hair", hair);
-    put("eyes", eyes);
-    put("ethnicity", ethnicity);
-    put("country", country);
-    put("breasts", breasts);
-    out.debuts = debut ? "yes" : "no";
-    return out;
-  }
-  function agesByGender(scene, date) {
-    const numbers2 = {};
-    const unknown = /* @__PURE__ */ new Set();
-    for (const { performer: p } of scene.performers) {
-      const keys = p.gender ? AGE_FIELDS[p.gender] : void 0;
-      if (!keys) continue;
-      const age2 = ageInScene(p.birth_date, date);
-      if (age2 === null) {
-        unknown.add(GENDERS[p.gender]);
-        continue;
-      }
-      const youngest = numbers2[keys.youngest];
-      const oldest = numbers2[keys.oldest];
-      if (youngest === void 0 || age2 < youngest) numbers2[keys.youngest] = age2;
-      if (oldest === void 0 || age2 > oldest) numbers2[keys.oldest] = age2;
-    }
-    return { numbers: numbers2, unknown: [...unknown] };
-  }
-  function sceneDuration(scene) {
-    if (scene.duration != null && scene.duration > 0) return Math.round(scene.duration);
-    const votes = [];
-    for (const f of scene.fingerprints ?? []) {
-      const weight = (f?.submissions ?? 0) - (f?.reports ?? 0);
-      if (typeof f?.duration === "number" && f.duration > 0 && weight > 0) votes.push([f.duration, weight]);
-    }
-    if (votes.length === 0) return null;
-    votes.sort((a, b) => a[0] - b[0]);
-    const total = votes.reduce((sum, [, w]) => sum + w, 0);
-    let seen = 0;
-    for (const [duration2, weight] of votes) {
-      seen += weight;
-      if (seen * 2 >= total) return Math.round(duration2);
-    }
-    return Math.round(votes[votes.length - 1][0]);
-  }
-  function sceneToItem(given, available, filters = NO_FILTERS) {
-    const scene = withoutControls(given);
-    const date = scene.release_date ?? scene.production_date;
-    const released = releasedAt(date);
-    const image2 = poster(scene);
-    const fields = {
-      performers: performerPeople(scene),
-      // Ether's Performers tab lists this field: only the genders the owner's lists show
-      // (the `list…` toggles). `performers` keeps everyone, for filters, search and Rules.
-      featured: performerPeople(scene, (g) => listsPerformer(g, filters)),
-      tags: fitList(unique(scene.tags.map((t) => t.name))),
-      ...ITEM_SHAPE >= PERFORMER_IDS_SHAPE ? { performerIds: unique(scene.performers.map(({ performer }) => performer.id)) } : {}
-    };
-    if (scene.studio) fields.studio = scene.studio.name;
-    fields.stashId = scene.id;
-    const duration2 = sceneDuration(scene);
-    if (duration2 !== null) {
-      fields.duration = duration2;
-      fields[LENGTH_MINUTES_FIELD] = Math.floor(duration2 / 60);
-    }
-    fields.performerCount = scene.performers.length;
-    fields.tagCount = unique(scene.tags.map((t) => t.name)).length;
-    if (available !== void 0) fields.availability = available ? "yes" : "no";
-    const production = releasedAt(scene.production_date);
-    if (production !== void 0) fields.production = production;
-    const genders = unique(scene.performers.flatMap(({ performer }) => performer.gender ? [GENDERS[performer.gender] ?? performer.gender] : []));
-    if (genders.length > 0) fields.genders = genders;
-    if (scene.studio?.parent?.name) fields.network = scene.studio.parent.name;
-    if (scene.sceneType) fields[SCENE_TYPE_FIELD] = scene.sceneType;
-    const ages = agesByGender(scene, date);
-    Object.assign(fields, performerLooks(scene, date, filters), ages.numbers);
-    if (ages.unknown.length > 0) fields[UNKNOWN_AGE_GENDERS_FIELD] = ages.unknown;
-    const item = {
-      id: scene.id,
-      level: SCENE_LEVEL,
-      playable: true,
-      title: scene.title?.trim() || scene.code?.trim() || UNTITLED_SCENE,
-      fields,
-      // Opaque to Ether and echoed to the resolver: what rule (f) needs that fields don't carry.
-      hints: fitHints({
-        date,
-        code: scene.code,
-        studioAliases: studioAliases(scene),
-        performerNames: performerNames2(scene),
-        creditedAs: creditedAs(scene),
-        stash: stashHints(scene)
-      }),
-      etag: scene.updated
-    };
-    if (duration2 !== null) item.index = duration2;
-    if (scene.details?.trim()) item.summary = fitSummary(scene.details.trim());
-    if (released !== void 0) {
-      item.released = released;
-      item.year = new Date(released * 1e3).getUTCFullYear();
-    }
-    if (image2) {
-      const art = { url: image2.url, width: image2.width, height: image2.height };
-      item.art = [{ role: "poster", ...art }, { role: "thumb", ...art }];
-      const other = scene.images.find((i) => i.url !== image2.url);
-      if (other) item.art.push({ role: "backdrop", url: other.url, width: other.width, height: other.height });
-    }
-    return item;
-  }
-  var SCENE_LEVEL, CONTROL, CONTROLS, ITEM_SHAPE, PERFORMER_IDS_SHAPE, MAX_HINT_BYTES, ASCII, MAX_SUMMARY_CHARS, GENDERS, DATE2, MIN_AGE, MAX_AGE, EVERY_AGE, readable, BREAST_TYPES, AGE_FIELDS, UNKNOWN_AGE_GENDERS_FIELD, SCENE_TYPE_FIELD, LENGTH_MINUTES_FIELD, MAX_LIST_VALUES, UNTITLED_SCENE, standInTitle, fitList;
-  var init_item = __esm({
-    "src/catalogue/item.ts"() {
-      "use strict";
-      init_filters();
-      init_facts();
-      init_countries();
-      SCENE_LEVEL = "scene";
-      CONTROL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/;
-      CONTROLS = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g;
-      ITEM_SHAPE = 13;
-      PERFORMER_IDS_SHAPE = 10;
-      MAX_HINT_BYTES = 15 * 1024;
-      ASCII = /^[\x00-\x7f]*$/;
-      MAX_SUMMARY_CHARS = 2e4;
-      GENDERS = {
-        FEMALE: "Female",
-        MALE: "Male",
-        TRANSGENDER_FEMALE: "Trans woman",
-        TRANSGENDER_MALE: "Trans man",
-        INTERSEX: "Intersex",
-        NON_BINARY: "Non-binary"
-      };
-      DATE2 = /^(\d{4})(?:-(\d{2}))?(?:-(\d{2}))?$/;
-      MIN_AGE = 18;
-      MAX_AGE = 120;
-      EVERY_AGE = Array.from({ length: MAX_AGE + 1 }, (_, i) => String(i));
-      readable = (v) => v.charAt(0) + v.slice(1).toLowerCase().replace(/_/g, " ");
-      BREAST_TYPES = { NATURAL: "Natural", FAKE: "Augmented" };
-      AGE_FIELDS = {
-        FEMALE: { youngest: "youngestFemale", oldest: "oldestFemale" },
-        MALE: { youngest: "youngestMale", oldest: "oldestMale" },
-        TRANSGENDER_FEMALE: { youngest: "youngestTransFemale", oldest: "oldestTransFemale" },
-        TRANSGENDER_MALE: { youngest: "youngestTransMale", oldest: "oldestTransMale" },
-        INTERSEX: { youngest: "youngestIntersex", oldest: "oldestIntersex" },
-        NON_BINARY: { youngest: "youngestNonBinary", oldest: "oldestNonBinary" }
-      };
-      UNKNOWN_AGE_GENDERS_FIELD = "unknownAgeGenders";
-      SCENE_TYPE_FIELD = "sceneType";
-      LENGTH_MINUTES_FIELD = "lengthMinutes";
-      MAX_LIST_VALUES = 256;
-      UNTITLED_SCENE = "Untitled scene";
-      standInTitle = (title, code) => title === UNTITLED_SCENE || !!code?.trim() && title === code.trim();
-      fitList = (values) => values.length > MAX_LIST_VALUES ? values.slice(0, MAX_LIST_VALUES) : values;
-    }
-  });
-
-  // src/job-reply.ts
-  function clipBytes(text3, max = JOB_TEXT_MAX_BYTES) {
-    if (utf8Length(text3) <= max) return text3;
-    const room = max - 3;
-    let used = 0;
-    let out = "";
-    for (const ch of text3) {
-      const size = utf8Length(ch);
-      if (used + size > room) break;
-      used += size;
-      out += ch;
-    }
-    return `${out}\u2026`;
-  }
-  function fitJobReply(reply) {
-    const out = { ...reply };
-    if (typeof out.progress === "string") out.progress = clipBytes(out.progress);
-    if (typeof out.failed === "string") out.failed = clipBytes(out.failed);
-    return out;
-  }
-  function countsSentence(parts) {
-    const said = parts.filter(([count3]) => count3 > 0).map(([, words6]) => words6);
-    return said.length > 0 ? `${said.join(", ")}.` : NOTHING_NEW;
-  }
-  function titleInLine(title) {
-    const clean = typeof title === "string" ? title.replace(/\s+/g, " ").trim() : "";
-    if (clean === "") return "A Scene";
-    const chars = [...clean];
-    return chars.length <= TITLE_MAX_CHARS ? clean : `${chars.slice(0, TITLE_MAX_CHARS - 1).join("").trimEnd()}\u2026`;
-  }
-  function prepareJobLabel(title) {
-    return clipBytes(`Finding Releases: ${titleInLine(title)}`, JOB_LABEL_MAX_BYTES);
-  }
-  function logJobRun(host, job, detail) {
-    try {
-      host.log?.(`${job}: ${detail}`.slice(0, LOG_MAX_CHARS));
-    } catch {
-    }
-  }
-  function endJobRun(host, job, sentence, detail) {
-    logJobRun(host, job, detail);
-    return { done: true, progress: clipBytes(sentence) };
-  }
-  var JOB_TEXT_MAX_BYTES, JOB_LABEL_MAX_BYTES, NOTHING_NEW, TITLE_MAX_CHARS, LOG_MAX_CHARS;
-  var init_job_reply = __esm({
-    "src/job-reply.ts"() {
-      "use strict";
-      init_item();
-      JOB_TEXT_MAX_BYTES = 1024;
-      JOB_LABEL_MAX_BYTES = 1024;
-      NOTHING_NEW = "Nothing new.";
-      TITLE_MAX_CHARS = 60;
-      LOG_MAX_CHARS = 2e3;
-    }
-  });
-
   // src/plugin.ts
   init_integration();
   init_job_reply();
@@ -18274,8 +18242,8 @@ Answer with the JSON object only.` }
   });
   var button = (label, action) => ({ kind: "widget", widget: "ether.actionButton", props: { label, action, variant: "outline" } });
   var row = (key, label, value, tone = "default") => ({ key, label, value, tone });
-  var mib2 = (bytes) => `${(bytes / (1024 * 1024)).toFixed(1)} MiB`;
-  var kib = (bytes) => bytes >= 1024 * 1024 ? mib2(bytes) : `${Math.max(1, Math.round(bytes / 1024))} KiB`;
+  var mib = (bytes) => `${(bytes / (1024 * 1024)).toFixed(1)} MiB`;
+  var kib = (bytes) => bytes >= 1024 * 1024 ? mib(bytes) : `${Math.max(1, Math.round(bytes / 1024))} KiB`;
   var pct = (part, whole3) => whole3 > 0 ? `${Math.round(part / whole3 * 100)}%` : "0%";
   function span(ms) {
     const abs = Math.abs(ms);
@@ -22417,7 +22385,7 @@ Answer with the JSON object only.` }
     return scene.performers.some(({ performer }) => walks.performers.has(performer.id.toLowerCase()));
   }
   async function walksMayStep(host) {
-    if (await readApiKey(host) === null || !await stashdbOn(host) || await stashDbScopeUnchosen(host)) return false;
+    if (await readApiKey(host) === null || !await stashdbOn(host)) return false;
     const settings = await readSettings(host);
     return settings !== null && !stashDbAllKept(settings);
   }
@@ -22811,10 +22779,9 @@ Answer with the JSON object only.` }
   async function judge(host, items, settings, swept, now) {
     const today = dayOf(now);
     const windowDays2 = rollingWindowIn(settings);
-    const splitSaved = await readRecentSplitSaved(host.kv);
     const stashByDate = stashDbKeptByDateDays(settings);
-    const tpdbRecentDays = thePornDBRecentDaysIn(settings, splitSaved);
-    const tpdbByDate = thePornDBKeptByDateDays(settings, splitSaved);
+    const tpdbRecentDays = thePornDBRecentDaysIn(settings);
+    const tpdbByDate = thePornDBKeptByDateDays(settings);
     const scope = scopeIn(settings);
     const scenes3 = items.filter((i) => (i.level ?? SCENE_LEVEL) === SCENE_LEVEL && sourceOfId(i.id) !== "local");
     const merged2 = await mergedInto(host.kv, scenes3.filter((i) => sourceOfId(i.id) === "theporndb").map((i) => i.id));
@@ -25858,7 +25825,7 @@ ${phrase}`);
     const last = state?.last;
     const out = { scope: [], removal: [] };
     if (opts.stashdb && settings) {
-      if (opts.unchosen || scope === null) out.scope.push(row("scope", "StashDB's Scope", "Not chosen: nothing is built until it is", "warning"));
+      if (scope === null) out.scope.push(row("scope", "StashDB's Scope", "Not chosen: nothing is built until it is", "warning"));
       else {
         const counted3 = (scope.kind === "fromYear" || scope.kind === "recent" && scope.days > 0) && last?.inScope !== void 0 && sameScope(state?.applied, scope) ? `: ${scenes2(last.inScope)}` : "";
         out.scope.push(row("scope", "StashDB's Scope", scopeName(scope) + counted3));
@@ -26008,18 +25975,19 @@ ${phrase}`);
       ]
     };
   }
-  function syncRows(state, keySaved, on, wanted2, now, named3 = false) {
+  function syncRows(state, keySaved, on, wanted2, scopeUnchosen, now, named3 = false) {
     const finished = whenIso(state.lastFinished, now);
     const last = row("last", named3 ? "Last StashDB sync" : "Last sync", finished ?? (state.scenesSince ? "Unknown" : "The first build has not finished"), finished ? "default" : "muted");
     const finishedAt = state.lastFinished ? Date.parse(state.lastFinished) : NaN;
     let next;
     if (!keySaved) next = "Waits for a StashDB API key";
     else if (!on) next = `Off: StashDB is turned off on ${KEY_PLACE}`;
+    else if (scopeUnchosen) next = "Waits for StashDB's Scope";
     else if (wanted2 || Number.isFinite(finishedAt) && finishedAt + SYNC_DUE_MS <= now) next = "Due now; it syncs every hour";
     else if (Number.isFinite(finishedAt)) next = `Due ${when(finishedAt + SYNC_DUE_MS, now)}; it syncs every hour`;
     else next = "Within the hour; it syncs every hour";
-    if (state.run !== null && keySaved && on) next += ". The run in progress continues first";
-    return [last, row("next", named3 ? "Next StashDB sync" : "Next sync", next, keySaved && on ? "default" : "warning")];
+    if (state.run !== null && keySaved && on && !scopeUnchosen) next += ". The run in progress continues first";
+    return [last, row("next", named3 ? "Next StashDB sync" : "Next sync", next, keySaved && on && !scopeUnchosen ? "default" : "warning")];
   }
   function buildingNow(state) {
     const run = state.run;
@@ -26062,11 +26030,11 @@ ${phrase}`);
     );
     const attention = besideChecklist(attentionReasons(attentionFacts({ keySaved, thePornDBKeySaved, record, state: catalogueState, thePornDBFailure, usage, scan, work, now, scopeUnchosen })), progress.finished).map((r) => row(r.key, r.label, r.text, r.tone));
     const inEther = catalogueState.scenesInEther ?? (counts2 ? void 0 : alone.inEther);
-    const scope = await scopeRows(host, await readSettings(host), { stashdb: keySaved, unchosen: scopeUnchosen, inEther }, now).catch(() => ({ scope: [], removal: [] }));
+    const scope = await scopeRows(host, await readSettings(host), { stashdb: keySaved, inEther }, now).catch(() => ({ scope: [], removal: [] }));
     const catalogue = [
       row("scenes", "Scenes in Ether", inEther !== void 0 ? n(inEther) : counts2 ? counted2(counts2, counts2.scenes) : "None yet", inEther !== void 0 || counts2 ? "default" : "muted"),
       // StashDB's sync, unless the install never had StashDB (a ThePornDB-only one: no build, no key to wait for).
-      ...keySaved || record.buildStarted !== void 0 || catalogueState.lastFinished !== null || !thePornDBKeySaved ? syncRows(catalogueState, keySaved, on, isWanted(work.tasks[catalogueTask.id]), now, thePornDB !== null) : [],
+      ...keySaved || record.buildStarted !== void 0 || catalogueState.lastFinished !== null || !thePornDBKeySaved ? syncRows(catalogueState, keySaved, on, isWanted(work.tasks[catalogueTask.id]), scopeUnchosen, now, thePornDB !== null) : [],
       ...scope.scope,
       // ThePornDB's sync, once the Catalogue holds its Scenes: synced, or why not (`theporndb/sync.ts`).
       ...thePornDB ? [thePornDB] : [],
@@ -26627,14 +26595,14 @@ ${phrase}`);
     if (!summary3) return checks.waiting > 0 ? row("favPacks", "Favourites' Packs", `Not counted yet; ${waiting2}${hint}`, tone) : null;
     const kept2 = summary3.packs.usenet + summary3.packs.torrent;
     const fromPacks = `${plural(summary3.fromPacks, "Scene", "Scenes")} Available from Packs`;
-    return row("favPacks", "Favourites' Packs", `${plural(kept2, "Pack", "Packs")} kept (${mib2(summary3.packBytes)}), ${fromPacks}, ${waiting2}${hint}`, tone);
+    return row("favPacks", "Favourites' Packs", `${plural(kept2, "Pack", "Packs")} kept (${mib(summary3.packBytes)}), ${fromPacks}, ${waiting2}${hint}`, tone);
   }
   function releaseStoreRow(summary3) {
     const whole3 = RELEASE_BUCKETS * RELEASE_BUCKET_BYTES;
     const bytes = summary3.bytes["releases/"] ?? 0;
     const near = summary3.releasesFullest >= RELEASE_KEY_NEAR_FULL * RELEASE_BUCKET_BYTES;
     const fullest = `its fullest key ${pct(summary3.releasesFullest, RELEASE_BUCKET_BYTES)} of ${kib(RELEASE_BUCKET_BYTES)}`;
-    const value = `About ${kib(bytes)} of ${mib2(whole3)} (${pct(bytes, whole3)}); ${fullest}${near ? ": a full key drops its Scenes used longest ago" : ""}`;
+    const value = `About ${kib(bytes)} of ${mib(whole3)} (${pct(bytes, whole3)}); ${fullest}${near ? ": a full key drops its Scenes used longest ago" : ""}`;
     return row("releaseStore", "Release store", value, near ? "warning" : "default");
   }
   function playbackRows(summary3, checks, now) {
@@ -26688,7 +26656,7 @@ ${phrase}`);
     const rows2 = [];
     if (usage) {
       const full = fullness(usage);
-      rows2.push(row("bytes", "Stored", `${mib2(usage.bytes)} of ${mib2(usage.quotaBytes)} (${pct(usage.bytes, usage.quotaBytes)})`, full >= NEAR_FULL ? "warning" : "default"));
+      rows2.push(row("bytes", "Stored", `${mib(usage.bytes)} of ${mib(usage.quotaBytes)} (${pct(usage.bytes, usage.quotaBytes)})`, full >= NEAR_FULL ? "warning" : "default"));
       rows2.push(row("keys", "Keys", `${n(usage.keys)} of ${n(usage.quotaKeys)} (${pct(usage.keys, usage.quotaKeys)})`, full >= NEAR_FULL ? "warning" : "default"));
       if (full >= NEAR_FULL) rows2.push(row("full", "Note", "Nearly full: old Releases are being dropped to make room", "warning"));
     } else {
@@ -26705,8 +26673,8 @@ ${phrase}`);
     const size = (prefix, keyCount) => {
       const bytes = measured[prefix];
       const budget = BUDGETS[prefix];
-      if (bytes !== void 0) return `About ${kib(bytes + keyCount * 256)}${budget ? ` of ${mib2(budget)}` : ""}`;
-      return budget ? `Up to ${mib2(budget)}` : "Small";
+      if (bytes !== void 0) return `About ${kib(bytes + keyCount * 256)}${budget ? ` of ${mib(budget)}` : ""}`;
+      return budget ? `Up to ${mib(budget)}` : "Small";
     };
     const prefixes = [...byPrefix].sort((a, b) => (measured[b[0]] ?? 0) - (measured[a[0]] ?? 0) || b[1] - a[1]).slice(0, 10).map(([prefix, keyCount]) => ({ key: prefix, label: PREFIXES[prefix] ? `${prefix} (${PREFIXES[prefix]})` : prefix, keys: n(keyCount), size: size(prefix, keyCount) }));
     return { rows: rows2, prefixes, full: usage ? fullness(usage) : null };
@@ -27171,7 +27139,6 @@ ${phrase}`);
 
   // src/plugin.ts
   init_roots();
-  init_scope();
 
   // src/local/scan-now.ts
   async function scanNowAction(host, now = Date.now()) {
@@ -27321,10 +27288,7 @@ ${phrase}`);
     if (adapter) return stashRoute(host(), { method, path, query, headers, body });
     if (path === "/ether/health") return json(200, await health(host()));
     if (path === "/ether/configure" && (method === "POST" || method === "GET")) {
-      if (method === "POST") {
-        await noteScopeBeforeSave(host(), bodyOf(body));
-        await noteRecentDaysSplit(host());
-      }
+      if (method === "POST") await noteScopeBeforeSave(host(), bodyOf(body));
       return json(200, { errors: {} });
     }
     if (path === "/ether/test") return json(200, await testVerdict(host()));

@@ -89,7 +89,8 @@ reviews and merges it either way.
 ## Compatibility
 
 Before 1.0 the add-on kept no code for older Ethers or for data an older add-on wrote. From 1.0 on,
-compatibility matters:
+compatibility matters. One update is excepted: Ether refuses this version over 1.0 (#110), so moving from
+1.0 is a reinstall, and no code reads 1.0's data. From the next release on:
 
 - **Stored data:** an update must read what the version before it wrote (settings, stored data, the
   Catalogue's items), or move it on, without the Owner reinstalling or losing anything. A change to

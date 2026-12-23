@@ -374,8 +374,8 @@ removed, and Ether's state of it is lost for good: it does not come back when th
 again. As shipped, the Scenes are shown to StashFlow and Kodi alone; this matters once you publish
 the Scenes library to Ether's own apps in Ether's console, and the removal runs then too.
 
-On the whole of StashDB with no ThePornDB Scenes nothing is removed, and the task does not run. An
-install that built from a year before StashDB's Scope existed removes nothing it held.
+On the whole of StashDB with no ThePornDB Scenes nothing is removed, and the task does not run. With no
+Scope chosen, no StashDB Scene is removed.
 
 **A smaller Scope** (the whole to From a year on or Last N days, a later year, Last N days
 from a year, fewer days in **StashDB's days to import**) walks StashDB nothing again. After you save it, the
@@ -515,8 +515,7 @@ StashDB. Turn it on again to sync. Delete on the card removes the key and turns 
 - **StashDB's Scope**: the whole of StashDB, from a year on, or Last N days (set below) (see
   [Choose what to import](#2-choose-what-to-import-optional)). No default.
 - **Released from (year)**: with From a year on, StashDB Scenes before that year are left out of
-  the build and looked up instead (2010 leaves out about 12%). Shown on From a year on, and while no
-  Scope is chosen; hidden on the whole of StashDB and on Last N days.
+  the build and looked up instead (2010 leaves out about 12%). Shown only on From a year on.
 - **StashDB's days to import** (30, up to 365): StashDB imports the Scenes from that many
   recent days, then each new day. Shown only on Last N days. 0: none.
 

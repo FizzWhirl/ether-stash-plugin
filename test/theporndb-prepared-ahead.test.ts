@@ -71,7 +71,7 @@ describe("Prepared ahead for ThePornDB Favourites", () => {
   }));
 
   it("a Favourite Studio's new Scene among ThePornDB's Recent days is prepared ahead; another Studio's is not", withClock(T0, async () => {
-    const { w, tpdb, searched } = install({ recentDays: 2 });
+    const { w, tpdb, searched } = install({ theporndbRecentDays: 2 });
     tpdb.scenes = [scene("Fresh Start", solo, bea, 1, 0), scene("Elsewhere", meadow, bea, 1, 0)];
     await favourite(w, "Studio", `tpdb-${solo.uuid}`);
     await runBackgroundWork(w);

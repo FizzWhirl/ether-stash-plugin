@@ -65,7 +65,7 @@ export async function publishStatus(host: Host, health: IntegrationHealth, lastS
 }
 
 /**
- * The card turned off while a run was under way: its "loading" becomes "ok" (what the Catalogue
+ * The card turned off, or the Scope cleared, while a run was under way: its "loading" becomes "ok" (what the Catalogue
  * holds, as last synced). Read where the catalogue's want is, at most once a minute; writes only
  * then.
  */

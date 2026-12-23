@@ -45,7 +45,7 @@ const days = (k: number) => mock.timers.setTime(Date.now() + k * DAY);
 
 async function install(settings: Record<string, unknown> = {}, scenes: TpdbScene[] = [scene(1, "2026-12-10"), scene(2, "2019-05-01")]) {
   const w = thePornDBInstall();
-  (w.h as unknown as { settings: unknown }).settings = { get: () => ({ hintProviders: false, recentDays: 0, ...settings }) };
+  (w.h as unknown as { settings: unknown }).settings = { get: () => ({ hintProviders: false, theporndbRecentDays: 0, ...settings }) };
   const ether = new EtherStores(w.h);
   Object.assign(w.h.kinds as unknown as Record<string, unknown>, { state: ether.state, played: ether.played, rate: ether.rate, favorite: ether.favorite, favorites: ether.favorites, playlists: ether.playlists, playlist: ether.playlist, playlistUpdate: ether.playlistUpdate });
   await keepThePornDBScenes(w.h, scenes.map(sceneFromThePornDB), Date.now());
@@ -215,7 +215,7 @@ describe("The Rolling window", () => {
     it(
       `Keep untouched Scenes for ${what} is 30 days, whatever the Recent days`,
       withClock(T0, async () => {
-        const w = await install({ recentDays: 5, ...set }, [other(1, "2019-01-01")]);
+        const w = await install({ theporndbRecentDays: 5, ...set }, [other(1, "2019-01-01")]);
         await noteLookedUp(w.h, [ID(1)]);
         days(20);
         await twoPasses(w);
@@ -230,7 +230,7 @@ describe("The Rolling window", () => {
   it(
     "an undated Scene never looked up goes at the second pass; Recent days keep a Scene by its date as long as they are longer than the window",
     withClock(T0, async () => {
-      const w = await install({ keepUntouchedDays: 5, recentDays: 20 }, [{ ...other(1, "2026-12-01"), date: null } as unknown as TpdbScene, other(2, "2026-12-05")]);
+      const w = await install({ keepUntouchedDays: 5, theporndbRecentDays: 20 }, [{ ...other(1, "2026-12-01"), date: null } as unknown as TpdbScene, other(2, "2026-12-05")]);
       await twoPasses(w);
       assert.deepEqual(held(w), [ID(2)], "dated 15 days ago, within the 20 Recent days");
       days(6);
@@ -240,24 +240,14 @@ describe("The Rolling window", () => {
   );
 
   it(
-    "uses StashDB's recentDays for StashDB Scenes and theporndbRecentDays for ThePornDB Scenes after saving settings",
+    "uses StashDB's recentDays for StashDB Scenes and theporndbRecentDays for ThePornDB Scenes",
     withClock(T0, async () => {
       const w = await install({ stashdbScope: "recent", keepUntouchedDays: 5, recentDays: 25, theporndbRecentDays: 5 }, [other(1, "2026-12-05")]);
       w.h.secrets.set(API_KEY_SECRET, "stash-key");
-      await handle({ method: "POST", path: "/ether/configure", body: JSON.stringify({ stashdbScope: "recent", keepUntouchedDays: 5, recentDays: 25, theporndbRecentDays: 5 }) }, w.h);
       const stashId = "6a1f0c52-0000-4000-8000-00000000aa01";
       await w.h.kinds.upsert(KIND, [{ id: stashId, level: "scene", title: "Stash 14d", released: Date.parse("2026-12-05T00:00:00Z") / 1000, hints: { date: "2026-12-05", stash: { studio: null, performers: [] } } }]);
       await twoPasses(w);
       assert.deepEqual(held(w), [stashId], "StashDB Scene kept by recentDays: 25; ThePornDB Scene removed past theporndbRecentDays: 5");
-    }),
-  );
-
-  it(
-    "falls back from an overlaid theporndbRecentDays (30) to recentDays (5) in removal before the first save after splitting",
-    withClock(T0, async () => {
-      const w = await install({ keepUntouchedDays: 5, recentDays: 5, theporndbRecentDays: 30 }, [other(1, "2026-12-05")]);
-      await twoPasses(w);
-      assert.deepEqual(held(w), [], "15-day-old ThePornDB Scene removed using fallback recentDays: 5 before scope/recent-split is written");
     }),
   );
 });
@@ -551,6 +541,17 @@ describe("The Rolling window on StashDB", () => {
   );
 
   it(
+    "with both keys and no Scope chosen, removes an untouched ThePornDB Scene and keeps every StashDB one",
+    withClock(T0, async () => {
+      const w = await install({ keepUntouchedDays: 10, stashdbScope: null }, [other(1, "2019-01-01")]);
+      w.h.secrets.set(API_KEY_SECRET, "stash-key");
+      await w.h.kinds.upsert(KIND, [{ id: uuid(1), level: "scene", title: "StashDB, 2015", released: Date.parse("2015-01-01T00:00:00Z") / 1000, hints: { date: "2015-01-01", stash: { studio: null, performers: [] } } }]);
+      await twoPasses(w);
+      assert.deepEqual(held(w), [uuid(1)]);
+    }),
+  );
+
+  it(
     "the whole of StashDB, with no ThePornDB Scenes, runs no pass",
     withClock(T0, async () => {
       const t = await stashInstall({ stashdbScope: "whole" });
@@ -565,15 +566,14 @@ describe("The Rolling window on StashDB", () => {
   );
 
   it(
-    "a v1 From a year install, upgraded, removes nothing it held; a Scene looked up from before the year goes after the window",
+    "From a year on: the year's Scenes never roll off; a Scene looked up from before the year goes after the window",
     withClock(T0, async () => {
-      // v1's settings: no Scope, the year.
-      const t = await stashInstall({ importFromYear: 2024 });
+      const t = await stashInstall({ stashdbScope: "fromYear", importFromYear: 2024 });
       assert.deepEqual(t.held(), [uuid(1), uuid(2), uuid(3), uuid(4), uuid(5)]);
       assert.deepEqual(await search(t.w, "Lighthouse Keepers"), [uuid(500)]);
       days(1);
       await runBackgroundWork(t.w, 400);
-      assert.deepEqual(t.held(), [uuid(1), uuid(2), uuid(3), uuid(4), uuid(5), uuid(500)], "the first pass after the upgrade");
+      assert.deepEqual(t.held(), [uuid(1), uuid(2), uuid(3), uuid(4), uuid(5), uuid(500)], "the first pass");
       days(400);
       await twoPasses(t.w);
       assert.deepEqual(t.held(), [uuid(1), uuid(2), uuid(3), uuid(4), uuid(5)], "the year's Scenes never roll off");

@@ -25,13 +25,13 @@ function scopeName(scope: StashDbScope): string {
  * StashDB's Scope as a row (`stashdb`: the install has StashDB's key), then the removal task's
  * figures from its last pass and the pass under way. `inEther`, Ether's count, sizes a first pass.
  */
-export async function scopeRows(host: Host, settings: Record<string, unknown> | null, opts: { stashdb: boolean; unchosen: boolean; inEther?: number }, now: number): Promise<{ scope: Row[]; removal: Row[] }> {
+export async function scopeRows(host: Host, settings: Record<string, unknown> | null, opts: { stashdb: boolean; inEther?: number }, now: number): Promise<{ scope: Row[]; removal: Row[] }> {
   const state = await readScopeState(host).catch(() => null);
   const scope = settings ? scopeIn(settings) : null;
   const last = state?.last;
   const out: { scope: Row[]; removal: Row[] } = { scope: [], removal: [] };
   if (opts.stashdb && settings) {
-    if (opts.unchosen || scope === null) out.scope.push(row("scope", "StashDB's Scope", "Not chosen: nothing is built until it is", "warning"));
+    if (scope === null) out.scope.push(row("scope", "StashDB's Scope", "Not chosen: nothing is built until it is", "warning"));
     else {
       // The Scenes in it, as the last pass counted them, while the Scope is still the one it walked.
       const counted = (scope.kind === "fromYear" || (scope.kind === "recent" && scope.days > 0)) && last?.inScope !== undefined && sameScope(state?.applied, scope) ? `: ${scenes(last.inScope)}` : "";

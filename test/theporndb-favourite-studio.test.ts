@@ -36,7 +36,7 @@ function install(withStashDb: boolean) {
   tpdb.scenes = [...history, ...others];
   tpdb.sites = [network, child, other];
   const w = thePornDBInstall(tpdb);
-  (w.h as unknown as { settings: unknown }).settings = { get: () => ({ hintProviders: false, recentDays: 0, keepUntouchedDays: 10 }) };
+  (w.h as unknown as { settings: unknown }).settings = { get: () => ({ hintProviders: false, theporndbRecentDays: 0, keepUntouchedDays: 10 }) };
   if (withStashDb) {
     // StashDB holds none of these Studios' Scenes: every one is a gap ThePornDB fills.
     w.h.secrets.set(API_KEY_SECRET, "key");
