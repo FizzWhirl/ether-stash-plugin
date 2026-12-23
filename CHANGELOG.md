@@ -35,6 +35,10 @@ libraries, are not touched.
   turns with it. The import takes longer while they have work. With StashDB too, **ThePornDB Scenes
   into StashDB** first runs once the import is done, unless you press its Run now.
 
+- **New releases no longer stops at one release:** with ThePornDB, a release whose Performer shares a
+  name with another, or a Hint provider's whose Scene has several Performers, held up every release
+  behind it.
+
 - **Direct link to Stash in guided set-up:** the **Connect an app** step now links directly to
   `/apps/plugin:community.fizzwhirl.stash-apps:stash` (**Turn on Stash in Apps**) so you land on the
   Stash tab in Apps even while it is turned off.

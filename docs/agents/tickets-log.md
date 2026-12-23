@@ -1233,3 +1233,12 @@ Performer, Studio or Tag take StashDB ids only. No kind item field or manifest p
 - **Both keys:** ThePornDB Scenes into StashDB (a request for each held Scene) would take half the import's
   turns, so its run starts by itself once the days to import are walked; Run now still starts it.
 - **Tests:** `test/theporndb-turns.test.ts` gives a request 700 ms; with instant requests the fault does not show.
+
+## #119 New releases: a name two ThePornDB Performers share (2026-12-23)
+
+- **Seen on live:** "130 left to match" for hours, though the feed had its turns: `scenesOn` asks
+  ThePornDB once a Performer, and a call has one turn, so the first was asked again for ever
+  (a Hint provider's numbered Scene with several Performers too).
+- **Built:** `daysMatches` (`playback/feed.ts`) keeps each Performer's Matching Scenes on the queued
+  release (`days`). StashDB still answers all in one request.
+- **Rule for the next lookup:** a step needing several paced requests keeps what each one answered.
