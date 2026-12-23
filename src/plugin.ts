@@ -202,7 +202,7 @@ async function route(
   // The page's form that removes a Local file from the library or restores one (`local/ignored.ts`).
   if (path === `/ether/action/${LOCAL_FILE_ACTION}` && method === "POST") return json(200, await localFileAction(host(), bodyOf(body)).catch(actionFailed));
   // Background work (`work/job.ts`): one job stepping the tasks in `work/tasks.ts` (the catalogue,
-  // New releases, recheck, the Performers update, the folder scan, Prepared ahead, Favourites'
+  // New releases, recheck, the folder scan, Prepared ahead, Favourites'
   // Packs and Learned words), started by one schedule while any task is wanted. A failure starts nothing, quietly (a failed job counts against the plugin).
   if (path === WORK_SCHEDULE) return json(200, await workSchedule(host()).catch(() => ({})));
   if (path === WORK_JOB && method === "POST") return json(200, await jobCall("Background work", workStep(host(), bodyOf(body))));
