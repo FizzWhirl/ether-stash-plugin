@@ -17,6 +17,8 @@ import type { TpdbPerformer, TpdbScene, TpdbSite, TpdbTag } from "../theporndb/c
 
 /** ThePornDB's `SearchOrderEnum` and `SearchSiteOperationEnum` (OpenAPI v3.25.19). */
 const ORDERS = new Set(["duration_asc", "duration_desc", "former_created", "former_released", "former_updated", "most_relevant", "recently_created", "recently_released", "recently_updated"]);
+/** `/performers`' own orders (measured 2026-12-23; by birth date it answers 422). */
+const PERFORMER_ORDERS = new Set(["asc_name", "desc_name", "most_relevant", "recently_created", "recently_updated", "reverse_created", "reverse_updated"]);
 const SITE_OPERATIONS = new Set(["Network", "Parent", "Site", "Site/Network", "Site/Parent", "Site/Parent/Network"]);
 /** How `date` is compared (`date_operation`); without one, the day itself. */
 const DATE_OPERATIONS: Record<string, (date: string, asked: string) => boolean> = {
@@ -123,7 +125,7 @@ export class FakeThePornDB {
       const date = q.get("date");
       const site = q.get("site_id");
       const order = q.get("orderBy");
-      if (order !== null && !ORDERS.has(order)) return answer(422, { message: "The selected order by is invalid.", errors: { orderBy: ["The selected order by is invalid."] } });
+      if (order !== null && !(list[1] === "performers" ? PERFORMER_ORDERS : ORDERS).has(order)) return answer(422, { message: "The selected order by is invalid.", errors: { orderBy: ["The selected order by is invalid."] } });
       const operation = q.get("site_operation");
       if (operation !== null && !SITE_OPERATIONS.has(operation)) return answer(422, { message: "The selected site operation is invalid.", errors: { site_operation: ["The selected site operation is invalid."] } });
       // A plain site_id (or "Site") is that site alone; "Site/Parent/Network" adds the sites under it.
@@ -158,6 +160,9 @@ export class FakeThePornDB {
       if (order === "former_created") all.sort((a, b) => Date.parse((a as TpdbScene).created) - Date.parse((b as TpdbScene).created));
       // Newest release date first; a Scene with no date last.
       if (order === "recently_released") all.sort((a, b) => ((b as TpdbScene).date ?? "").localeCompare((a as TpdbScene).date ?? ""));
+      if (order === "asc_name" || order === "desc_name") all.sort((a, b) => (order === "asc_name" ? 1 : -1) * (a as TpdbPerformer).name.localeCompare((b as TpdbPerformer).name));
+      // The fake's Performers are in the order they were added.
+      if (order === "recently_created" && list[1] === "performers") all.reverse();
       return answer(200, paged(all, Number(q.get("page") ?? 1), perPage));
     }
     return answer(404, { message: "Not found" });

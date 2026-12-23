@@ -174,4 +174,128 @@ describe("full-page directory pagination", () => {
     const seen = [...p1.performers, ...p2.performers].map((p) => p.id);
     assert.equal(new Set(seen).size, 17);
   }));
+
+  it("goes on past the most StashDB pages one answer reads, each page full and no row twice", async () => {
+    // Every fourth Performer is shown: 1,500 of 6,000, page 60 of 25 the last.
+    const all = Array.from({ length: 6000 }, (_, i) => performer(i + 1, { gender: ["FEMALE", "MALE", "MALE", "MALE"][i % 4]! }));
+    const host = hostWith({ stashdbScope: "whole" });
+    const db = fakeDb(all);
+    const seen = new Set<string>();
+    for (let page = 1; page <= 60; page++) {
+      const got = await findPerformers(host, db, { page, per_page: 25 }, {}, { starred: [] }, ["FEMALE", "TRANSGENDER_FEMALE"]);
+      assert.equal(got.performers.length, 25, `page ${page}`);
+      for (const p of got.performers) seen.add(p.id);
+    }
+    assert.equal(seen.size, 1500);
+    const past = await findPerformers(host, db, { page: 61, per_page: 25 }, {}, { starred: [] }, ["FEMALE", "TRANSGENDER_FEMALE"]);
+    assert.deepEqual([past.performers.length, past.count], [0, 1500]);
+  });
+
+  it("reads only the StashDB pages a deep page shows, and answers a jump far down the list", async () => {
+    const all = Array.from({ length: 20_000 }, (_, i) => performer(i + 1, { gender: i % 2 ? "MALE" : "FEMALE" }));
+    const host = hostWith({ stashdbScope: "whole" });
+    const db = fakeDb(all);
+    let asked = 0;
+    const real = db.performers.bind(db);
+    db.performers = (input) => (asked++, real(input));
+    const shown = ["FEMALE", "TRANSGENDER_FEMALE"];
+    const jump = await findPerformers(host, db, { page: 300, per_page: 25 }, {}, { starred: [] }, shown);
+    assert.equal(jump.performers.length, 25);
+    assert.ok(asked <= 3, `the jump asked ${asked}`);
+    asked = 0;
+    const next = await findPerformers(host, db, { page: 301, per_page: 25 }, {}, { starred: [] }, shown);
+    assert.equal(next.performers.length, 25);
+    assert.ok(asked <= 2, `the page after it asked ${asked}`);
+    assert.equal(next.performers.filter((p) => jump.performers.some((j) => j.id === p.id)).length, 0);
+  });
+
+  it("shows no Favourite twice when one before it is gone from StashDB", async () => {
+    const all = Array.from({ length: 9 }, (_, i) => performer(i + 1));
+    const db = fakeDb(all.filter((_, i) => i !== 1));
+    const host = hostWith({ stashdbScope: "whole" });
+    const mine = { starred: all.map((p) => p.id).reverse() };
+    const pages: string[] = [];
+    for (let page = 1; page <= 3; page++) pages.push(...(await findPerformers(host, db, { page, per_page: 3 }, { filter_favorites: true }, mine)).performers.map((p) => p.name));
+    assert.deepEqual(pages, all.filter((_, i) => i !== 1).map((p) => p.name));
+  });
+
+  it("fills a random page, and gives each row once", async () => {
+    const all = Array.from({ length: 200 }, (_, i) => performer(i + 1, { gender: i % 2 ? "MALE" : "FEMALE" }));
+    const host = hostWith({ stashdbScope: "whole" });
+    const shown = ["FEMALE", "TRANSGENDER_FEMALE"];
+    const seen: string[] = [];
+    for (let page = 1; page <= 4; page++) {
+      const got = await findPerformers(host, fakeDb(all), { page, per_page: 25, sort: "random_77" }, {}, { starred: [] }, shown);
+      assert.equal(got.performers.length, 25, `page ${page}`);
+      seen.push(...got.performers.map((p) => p.id));
+    }
+    assert.equal(new Set(seen).size, 100);
+    const one = await findPerformers(host, fakeDb(all), { page: 1, per_page: 1, sort: "random_5" }, {}, { starred: [] }, shown);
+    assert.equal(one.performers.length, 1, "StashFlow's random button");
+  });
+
+  it("holds the rated rows to the asked Scene count, and lists every page after them", async () => {
+    const all = Array.from({ length: 60 }, (_, i) => performer(i + 1, { scene_count: i % 2 ? 0 : 4 }));
+    const host = hostWith({ stashdbScope: "whole" });
+    const ratings = { [all[1]!.id]: 100, [all[2]!.id]: 80, [all[40]!.id]: 60 };
+    const seen: string[] = [];
+    for (let page = 1; page <= 3; page++) {
+      const got = await findPerformers(host, fakeDb(all), { page, per_page: 10, sort: "rating", direction: "DESC" }, { scene_count: { value: 0, modifier: "GREATER_THAN" } }, { starred: [], ratings });
+      assert.equal(got.performers.length, 10);
+      assert.equal(got.count, 30);
+      seen.push(...got.performers.map((p) => p.id));
+    }
+    assert.deepEqual(seen.slice(0, 2), [all[2]!.id, all[40]!.id], "the best rated has no Scenes, so it is left out");
+    assert.equal(new Set(seen).size, 30);
+  });
+
+  it("finds where the Performers with Scenes begin when those without come first", async () => {
+    const db = fakeDb(Array.from({ length: 9000 }, (_, i) => performer(i + 1, { scene_count: i < 8100 ? 0 : 3 })));
+    const host = hostWith({ stashdbScope: "recent", recentDays: 30 });
+    const seen = new Set<string>();
+    for (let page = 1; page <= 36; page++) {
+      const got = await findPerformers(host, db, { page, per_page: 25, sort: "scenes_count", direction: "ASC" }, {}, { starred: [] }, ["FEMALE"]);
+      assert.equal(got.performers.length, 25, `page ${page}`);
+      for (const p of got.performers) seen.add(p.id);
+    }
+    assert.equal(seen.size, 900);
+  });
+
+  it("puts a random list's part page last, whatever the seed", async () => {
+    const db = fakeDb(Array.from({ length: 110 }, (_, i) => performer(i + 1)));
+    for (let seed = 1; seed <= 8; seed++) {
+      const lengths: number[] = [];
+      for (let page = 1; page <= 6; page++) lengths.push((await findPerformers(hostWith({ stashdbScope: "whole" }), db, { page, per_page: 25, sort: `random_${seed}` }, {}, { starred: [] }, ["FEMALE"])).performers.length);
+      assert.deepEqual(lengths, [25, 25, 25, 25, 10, 0], `seed ${seed}`);
+    }
+  });
+
+  it("fills Tags by Scene count under a Scene count filter, and Favourite Tags with empty ones hidden", async () => {
+    const tags = Array.from({ length: 60 }, (_, i) => tag(i + 1, `Tag ${i + 1}`));
+    const db = { ...fakeDb([], tags), tag: async (id: string) => tags.find((t) => t.id === id) ?? null, tagsNamed: async (names: string[]) => names.map((n) => tags.find((t) => t.name === n) ?? null) } as unknown as StashDB;
+    const counted = async (scope: string, counts: Record<string, number>) => {
+      const host = hostWith({ stashdbScope: scope });
+      await host.kv.put(META_KEY, JSON.stringify({ version: 1, live: { scenes: 50, expected: 50, fromStart: true, at: new Date(T0).toISOString(), v: TALLY_VERSION, coverage: 1 } }));
+      await host.kv.put("counts/live/tags", JSON.stringify(counts));
+      return host;
+    };
+    const some = await counted("recent", Object.fromEntries(tags.map((t, i) => [t.name, i < 30 ? 50 : 2])));
+    const whole = await counted("whole", Object.fromEntries(tags.slice(0, 30).map((t) => [t.name, 3])));
+    for (const [page, length] of [[1, 25], [2, 5]] as const) {
+      const few = await findTags(some, db, { page, per_page: 25, sort: "scenes_count", direction: "DESC" }, { scene_count: { value: 5, modifier: "LESS_THAN" } });
+      assert.equal(few.tags.length, length);
+      const mine = await findTags(whole, db, { page, per_page: 25 }, { favorite: true }, { starred: tags.map((t) => t.id) });
+      assert.deepEqual([mine.tags.length, mine.count], [length, 30]);
+    }
+  });
+
+  it("lists every rated Performer under a filter, past the most it reads by id", async () => {
+    const all = Array.from({ length: 600 }, (_, i) => performer(i + 1));
+    const host = hostWith({ stashdbScope: "whole" });
+    const mine = { starred: [], ratings: Object.fromEntries(all.map((p) => [p.id, 50])) };
+    const seen = new Set<string>();
+    for (let page = 1; page <= 6; page++)
+      for (const p of (await findPerformers(host, fakeDb(all), { page, per_page: 100, sort: "rating", direction: "DESC" }, { scene_count: { value: 0, modifier: "GREATER_THAN" } }, mine)).performers) seen.add(p.id);
+    assert.equal(seen.size, 600);
+  });
 });

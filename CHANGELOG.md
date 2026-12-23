@@ -28,7 +28,12 @@ libraries, are not touched.
   still work on your own Favourites and rated Performers. Scenes still filter by their Performers' looks. Rules on the
   Performers library go with it.
 - **Performers, Studios and Tags screens fill each page,** so StashFlow no longer stops scrolling
-  early when some rows of a page were left out.
+  early when some rows of a page were left out, however far down the list. Random pages are full too,
+  and a list sorted by your rating keeps to the number of Scenes you filter by.
+
+- **Performers sort with ThePornDB alone:** those with the most Scenes in your Catalogue come first,
+  with their number of Scenes, then ThePornDB's others. Name, date added, date changed and random
+  work too; a sort ThePornDB does not have says so.
 
 - **ThePornDB sync and New releases run during a long import:** **New Scenes from ThePornDB** took
   every request ThePornDB allows, so neither ran until the import ended, hours later. They now take
