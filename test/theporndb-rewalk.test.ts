@@ -46,7 +46,7 @@ function world(settings: Record<string, unknown> = {}) {
   tpdb.scenes = Array.from({ length: 40 }, (_, i) => scene(meadow, dayOf(T0 - (i + 1) * DAY)));
   tpdb.sites = [meadow, clips, creatorA, creatorB];
   const w = thePornDBInstall(tpdb);
-  const saved: Record<string, unknown> = { hintProviders: false, recentDays: 7, ...settings };
+  const saved: Record<string, unknown> = { hintProviders: false, theporndbRecentDays: 7, ...settings };
   (w.h as unknown as { settings: unknown }).settings = { get: () => saved };
   const written: string[] = [];
   const upsert = w.h.kinds!.upsert.bind(w.h.kinds);
@@ -146,7 +146,7 @@ describe("ThePornDB's Recent days walked again", () => {
   }));
 
   it("walks the window's new day first, then the days due again, newest first", withClock(T0, async () => {
-    const { w } = world({ recentDays: 14 });
+    const { w } = world({ theporndbRecentDays: 14 });
     await runBackgroundWork(w);
     // Seven days on, the days first walked at 1 to 6 days old are due again, after the 7 days that
     // ended meanwhile; the day first walked at 7 days old waits for 30.
@@ -175,7 +175,7 @@ describe("ThePornDB's Recent days walked again", () => {
   it("gives a day already older than 30 days when the days were raised only its first walk", withClock(T0, async () => {
     const { w, saved } = world();
     await runBackgroundWork(w);
-    saved.recentDays = 40;
+    saved.theporndbRecentDays = 40;
     await runBackgroundWork(w);
     const old = dayOf(T0 - 35 * DAY);
     const late = scene(meadow, old);

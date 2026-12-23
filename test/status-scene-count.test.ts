@@ -21,7 +21,7 @@ import { value } from "./status-helpers.ts";
 function hostWith(): MemoryHost {
   const host = new MemoryHost();
   host.secrets.set(API_KEY_SECRET, "key");
-  (host as unknown as { settings: { get(): unknown } }).settings = { get: () => ({}) };
+  (host as unknown as { settings: { get(): unknown } }).settings = { get: () => ({ stashdbScope: "whole" }) };
   return host;
 }
 

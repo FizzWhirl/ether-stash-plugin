@@ -34,11 +34,7 @@
           "default": 0,
           "visibleWhen": {
             "key": "stashdbScope",
-            "in": [
-              "fromYear",
-              null,
-              ""
-            ]
+            "equals": "fromYear"
           }
         },
         {

@@ -76,7 +76,7 @@ function stashScene(n: number, title: string, date: string): StashScene {
 }
 
 /**
- * An install with both keys: StashDB's fake and ThePornDB's answering over the host's HTTP, and
+ * An install with both keys, on the whole of StashDB: StashDB's fake and ThePornDB's answering over the host's HTTP, and
  * StashDB's Scenes in the Catalogue already, as its own sync imports them.
  */
 async function bothKeys(settings: Record<string, unknown> = {}) {
@@ -92,7 +92,7 @@ async function bothKeys(settings: Record<string, unknown> = {}) {
   h.secrets.set(THEPORNDB_KEY_SECRET, FakeThePornDB.TOKEN);
   h.secrets.set(API_KEY_SECRET, "key");
   // Days of recent Scenes 0, so a test sees only what it drives (left empty, it is 30).
-  (h as unknown as { settings: unknown }).settings = { get: () => ({ hintProviders: false, recentDays: 0, ...settings }) };
+  (h as unknown as { settings: unknown }).settings = { get: () => ({ hintProviders: false, stashdbScope: "whole", theporndbRecentDays: 0, ...settings }) };
   const stashdb = stashdbFetch(db);
   /** StashDB not answering, as Ether's fetch reports a 503. */
   const stash = { down: false, rejected: false };
@@ -230,7 +230,7 @@ describe("both keys: ThePornDB fills only what StashDB lacks", () => {
   }));
 
   it("the window of new releases keeps only the days' Scenes StashDB does not hold", withClock(T0, async () => {
-    const w = await bothKeys({ recentDays: 7 });
+    const w = await bothKeys({ theporndbRecentDays: 7 });
     // Solo Lounge's earlier Scenes have others in them: a studio, not one creator's own site (#83, rule B).
     w.tpdb.scenes.push(...Array.from({ length: 10 }, (_, i) => ({ ...scene(`Solo Earlier ${i}`, `2025-0${1 + (i % 9)}-10`, solo), performers: [] })));
     await runBackgroundWork(w);

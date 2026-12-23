@@ -30,7 +30,7 @@ import { readFilters } from "../catalogue/filters.ts";
 import { keepStashDbScenes, withoutScopeDate } from "../catalogue/keep-stashdb.ts";
 import { stashdbOn } from "../catalogue/integration.ts";
 import { isStashDbId } from "../catalogue/scene-id.ts";
-import { readSettings, stashDbAllKept, stashDbScopeUnchosen } from "../catalogue/scope.ts";
+import { readSettings, stashDbAllKept } from "../catalogue/scope.ts";
 import type { Host } from "../host.ts";
 import { count, n } from "../numbers.ts";
 import { allFavourites } from "../stash/viewer-state.ts";
@@ -171,7 +171,7 @@ export function ofWalkedHistory(scene: WalkedScene, walks: { studios: Set<string
 
 /** Whether walks may step: a StashDB key, its card on, and a Scope chosen that is not the whole. */
 async function walksMayStep(host: Host): Promise<boolean> {
-  if ((await readApiKey(host)) === null || !(await stashdbOn(host)) || (await stashDbScopeUnchosen(host))) return false;
+  if ((await readApiKey(host)) === null || !(await stashdbOn(host))) return false;
   const settings = await readSettings(host);
   return settings !== null && !stashDbAllKept(settings);
 }

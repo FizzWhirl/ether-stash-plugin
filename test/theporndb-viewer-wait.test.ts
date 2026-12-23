@@ -49,7 +49,7 @@ function install(): ThePornDBInstall {
   w.tpdb.sites = [pervyPass, onlyBBC, manyvids, creator];
   w.tpdb.performers = [sisi];
   // Creator sites Off, so the creator site's Scene a search finds is left out (#83: by default a search keeps it).
-  (w.h as unknown as { settings: unknown }).settings = { get: () => ({ hintProviders: false, recentDays: 0, creatorSites: false }) };
+  (w.h as unknown as { settings: unknown }).settings = { get: () => ({ hintProviders: false, theporndbRecentDays: 0, creatorSites: "false" }) };
   return w;
 }
 

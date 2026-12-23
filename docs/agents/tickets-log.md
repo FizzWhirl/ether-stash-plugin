@@ -1202,3 +1202,21 @@ Performer, Studio or Tag take StashDB ids only. No kind item field or manifest p
   over keeping an unused `performer` kind. The next release is a major version (2.0.0).
 - **Left:** the code and tests that read a v1.0.0 install's data (`scopeIn`'s unset Scope with a year,
   `test/v1-upgrade.test.ts`, `scripts/v1-fixtures.*`) no longer have an install to serve.
+
+## #113 Scopes 23: Remove the code that only read v1.0.0's data (2026-12-23, spec docs/stashdb-scopes)
+
+- **Removed:** the unset Scope read as v1 read it (`chosenIn`, `buildStarted`; `scopeIn` is now null for
+  unset, unknown, or a year missing, and `stashDbScopeUnchosen` is that alone); ThePornDB's fallback to
+  `recentDays` (`scope/recent-split`, `splitSaved`, `noteRecentDaysSplit`); a boolean `creatorSites`;
+  `test/v1-upgrade.test.ts`, its fixtures, `scripts/v1-fixtures.*`. Released from (year) shows only on
+  From a year on.
+- **No Scope, by install:** ThePornDB alone: as before, and nothing names the Scope. Both keys: ThePornDB's
+  days are walked, nothing of StashDB is built. A Scope cleared after a build: before, it read as the whole
+  and kept syncing; now it stops, keeps every StashDB Scene, and the Owner is told to choose.
+- **Built for that last case:** the Status page's next sync reads "Waits for StashDB's Scope", and
+  `catalogueWanted` settles StashDB's card from "loading" (`settleWhileOff`), as when the card is off.
+- **Kept:** `"default": null` on `stashdbScope` (Ether's jump to a setting it hides follows
+  `data-setting-controller`, drawn only while the named value is present: `SchemaForm.tsx`,
+  `SettingFocus.tsx`, v0.4.1); `keepUntouchedDays` 0 read as 30; `ITEM_SHAPE` rewrites; `filterKey`'s form.
+- **Tests:** a test whose install has StashDB built sets `stashdbScope`; ThePornDB's days in tests are
+  `theporndbRecentDays`. No kind item field or manifest permission added.

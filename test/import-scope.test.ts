@@ -60,7 +60,7 @@ async function run(host: MemoryHost, db: FakeStashDB) {
   throw new Error("did not finish");
 }
 
-const SCOPED = { importFromYear: 2010, excludeTags: ["Virtual Reality"], excludeStudios: ["Big Network"], minMinutes: 5 };
+const SCOPED = { stashdbScope: "fromYear", importFromYear: 2010, excludeTags: ["Virtual Reality"], excludeStudios: ["Big Network"], minMinutes: 5 };
 
 describe("the import scope", () => {
   it("reads the year, Tags, Studios and length from the settings, and keeps them in the filter key", async () => {

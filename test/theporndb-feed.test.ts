@@ -82,7 +82,7 @@ function install(settings: Record<string, unknown> = {}, hintPages: Record<strin
   const indexed: Candidate[] = [];
   const h = new MemoryHost({ sources: {} });
   h.secrets.set(THEPORNDB_KEY_SECRET, FakeThePornDB.TOKEN);
-  (h as unknown as { settings: unknown }).settings = { get: () => ({ hintProviders: false, recentDays: 0, ...settings }) };
+  (h as unknown as { settings: unknown }).settings = { get: () => ({ hintProviders: false, theporndbRecentDays: 0, ...settings }) };
   (h as unknown as { http: unknown }).http = httpOf((request: HostFetchRequest) => {
     if (request.url.startsWith("https://api.theporndb.net/")) return tpdb.fetch(request);
     const body = hintPages[request.url];
@@ -130,13 +130,13 @@ describe("the feed on a ThePornDB-only install", () => {
   }));
 
   it("keeps no creator site's Scene on Off; a Studio inside a network is kept", withClock(async () => {
-    const w = install({ creatorSites: false });
+    const w = install({ creatorSites: "false" });
     // Two Studios named `ManyVids: <creator>` make ManyVids a platform, so its plainly named page is a creator's too.
     w.indexed.push(...creator2Scenes.map((s, k) => release("Manyvids", s, k + 30)), ...creatorScenes.map((s, k) => release("Manyvids", s, k + 1)), ...plainScenes.map((s, k) => release("SisisKinkyClips", s, k + 10)), ...bbc.map((s, k) => release("OnlyBBC", s, k + 20)));
     await backgroundWork(w);
     assert.deepEqual(w.kept(), ["Behind The Booty", "Late Checkout", "Pool Party"], "Only BBC's, and no creator site's");
 
-    const keeps = install({ creatorSites: true });
+    const keeps = install({ creatorSites: "true" });
     keeps.indexed.push(...creatorScenes.map((s, k) => release("Manyvids", s, k + 1)));
     await backgroundWork(keeps);
     assert.deepEqual(keeps.kept(), ["Custom Clip One", "Custom Clip Three", "Custom Clip Two"], "with the setting on, a creator site's are kept too");

@@ -31,10 +31,11 @@ async function health(h: MemoryHost): Promise<{ status: string; reason: string }
   return JSON.parse((await handle({ method: "GET", path: "/ether/health" }, h)).body as string) as { status: string; reason: string };
 }
 
-/** An install with a key, set-up finished and nothing wrong. */
+/** An install with a key and a Scope, set-up finished and nothing wrong. */
 function well(): MemoryHost {
   const h = new MemoryHost();
   h.secrets.set("stashdbApiKey", "k");
+  (h as { settings: unknown }).settings = { get: () => ({ stashdbScope: "whole" }) };
   put(h, "setup/progress", { v: 1, key: "accepted", buildStarted: 1, buildFinished: 2, indexerAnswered: 3, stashflowServed: 4, scenePlayed: 5, finished: 5 });
   return h;
 }
@@ -69,7 +70,7 @@ describe("the Status page", () => {
 
   it("shows a set-up Owner Catalogue, Playing and Background work, and nothing else", async () => {
     const { h, reads } = counted(well());
-    (h as { settings: unknown }).settings = { get: () => ({ prewarmPerDay: 10 }) };
+    (h as { settings: unknown }).settings = { get: () => ({ stashdbScope: "whole", prewarmPerDay: 10 }) };
     put(h, "catalogue/state", catalogueState());
     put(h, "counts/meta", { version: 1, live: { scenes: 12_345, expected: 12_345, fromStart: true, at: new Date(NOW - 3 * HOUR).toISOString(), coverage: 1 } });
     put(h, "counts/live/availability", { yes: 4321, no: 8024 });
@@ -210,7 +211,7 @@ describe("the Status page", () => {
 
   it("shows the daily limit reached as a plain row in Playing, never in Needs attention", async () => {
     const h = well();
-    (h as { settings: unknown }).settings = { get: () => ({ prewarmPerDay: 3 }) };
+    (h as { settings: unknown }).settings = { get: () => ({ stashdbScope: "whole", prewarmPerDay: 3 }) };
     put(h, "prewarm/state", { version: 1, done: [], prewarmed: 3, nothing: 0, skipped: 0, retries: [], today: { day: "2026-11-22", started: 3 } });
     const body = await statusPage(h, NOW);
     assert.equal(value(body.data.playing, "today"), "3");

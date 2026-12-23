@@ -1,14 +1,17 @@
-// StashDB's Scope (docs/stashdb-scopes/spec.md, "Scopes" and "Upgrade from v1"; ticket #60): the
-// Owner chooses the whole of StashDB, from a year on, or Recent days only at set-up, with no
-// default. With a StashDB key and no Scope chosen nothing is built, and the Owner is told so. A v1
-// install that built keeps its Scope, read from its settings, and walks nothing again.
+// StashDB's Scope (docs/stashdb-scopes/spec.md, "Scopes"; tickets #60, #113): the Owner chooses the
+// whole of StashDB, from a year on, or Recent days only at set-up, with no default. With a StashDB
+// key and no Scope chosen, before a build or after one, nothing is built or synced, and the Owner is
+// told so.
 
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import { handle } from "../src/plugin.ts";
 import { catalogueStep, catalogueWanted, STATE_KEY } from "../src/catalogue/job.ts";
+import { STATUS_KEY } from "../src/catalogue/integration.ts";
 import { KIND } from "../src/catalogue/kind.ts";
+import { removalTask } from "../src/scope/removal.ts";
+import { STATUS_PAGE, type StatusPage } from "../src/status/page.ts";
 import { API_KEY_SECRET } from "../src/stashdb/key.ts";
 import type { StashScene } from "../src/stashdb/client.ts";
 import { FakeStashDB, iso, T0 } from "../src/testing/fake-stashdb.ts";
@@ -34,6 +37,7 @@ describe("a StashDB key with no Scope chosen", () => {
     ["no Scope", {}],
     // The schema declares the Scope's default as null (#90), which Ether stores on a save.
     ["no Scope, as Ether stores it once saved", { stashdbScope: null }],
+    ["no Scope, a year saved", { importFromYear: 2020 }],
     ["From a year on with no year", { stashdbScope: "fromYear" }],
   ] as const) {
     it(`builds nothing, and the wizard and Needs attention say to choose: ${what}`, async () => {
@@ -118,30 +122,70 @@ describe("Recent days only", () => {
   });
 });
 
-describe("a v1 install, upgraded", () => {
-  // What v1.0.0 stored for its catalogue's What to import (`filterKey`): the year alone, or nothing.
-  const V1_KEYS = { 2020: 'keep=;drop=;scope={"y":2020,"m":0,"a":0,"b":0,"t":[],"s":[]}', 0: "" } as const;
-
-  for (const [year, stored] of [[2020, undefined], [0, undefined], [2020, null]] as const) {
-    it(`reads its Scope from its settings and walks nothing again: ${year ? "from a year on" : "the whole"}${stored === null ? ", its Scope saved as null" : ""}`, async () => {
+describe("the Catalogue's key for each Scope", () => {
+  // What `catalogue/state` holds of What to import (`filterKey`): an equal key is what keeps a sync from walking every Scene.
+  for (const [what, settings, key, held] of [
+    ["from a year on", { stashdbScope: "fromYear", importFromYear: 2020 }, 'keep=;drop=;scope={"y":2020,"m":0,"a":0,"b":0,"t":[],"s":[]}', ["s1", "s2"]],
+    ["the whole", { stashdbScope: "whole", importFromYear: 2020 }, "", ["s1", "s2", "s3"]],
+  ] as const) {
+    it(`${what}: builds its Scenes, then syncs changes and walks nothing again`, async () => {
       const db = new FakeStashDB();
       db.scenes = [dated(1, 1), dated(2, 900), dated(3, 3000)];
-      // v1's settings: no Scope, the year as Ether stored it (its declared default 0).
-      const { host } = install(stored === null ? { importFromYear: year, stashdbScope: null } : { importFromYear: year });
-      // v1 built without a Scope: its build is under way or done.
-      await host.kv.put("catalogue/build", "yes");
-      assert.notEqual(await catalogueWanted(host, T0), null, "a v1 install that pressed Build is not asked to choose");
+      const { host } = install(settings);
       await runAll(host, db, T0);
       const state = JSON.parse((await host.kv.get(STATE_KEY))!) as { filterKey?: string };
-      assert.equal(state.filterKey ?? "", V1_KEYS[year], "the key v1 wrote");
-      assert.deepEqual(host.storedItems(KIND).map((i) => i.id).sort(), year ? ["s1", "s2"] : ["s1", "s2", "s3"]);
+      assert.equal(state.filterKey ?? "", key);
+      assert.deepEqual(host.storedItems(KIND).map((i) => i.id).sort(), held);
       assert.equal(await catalogueWanted(host, T0 + 2 * 3_600_000), "sync", "a sync of changes, not a walk of every Scene");
       assert.equal((await health(host)).status, "ok");
     });
   }
+});
 
-  it("is asked when its build never started", async () => {
-    const { host } = install({ importFromYear: 2020 });
+describe("a Scope cleared after a build", () => {
+  const catalogueRow = async (h: MemoryHost, key: string) => ((await handle({ method: "GET", path: STATUS_PAGE }, h)).body as unknown as StatusPage).data.catalogue.find((r) => r.key === key)?.value;
+
+  for (const [what, cleared] of [
+    ["cleared", { stashdbScope: null }],
+    ["cleared with a year still saved", { stashdbScope: null, importFromYear: 2020 }],
+    ["unknown", { stashdbScope: "all" }],
+  ] as const) {
+    it(`${what}: syncs, looks up and removes nothing, and the Owner is told to choose`, async () => {
+      const db = new FakeStashDB();
+      db.scenes = [dated(1, 1), dated(2, 900)];
+      const { host, set } = install({ stashdbScope: "whole" });
+      await runAll(host, db, T0);
+      const later = T0 + 2 * 3_600_000;
+      assert.equal(await catalogueWanted(host, later), "sync");
+
+      set(cleared);
+      assert.equal(await catalogueWanted(host, later), null, "no sync");
+      assert.equal((await post(host, "/ether/action/setup-build")).ok, false);
+      assert.equal(await removalTask.runNow(host, later), false, "no removal pass");
+      assert.deepEqual(host.storedItems(KIND).map((i) => i.id).sort(), ["s1", "s2"]);
+      const page = await health(host);
+      assert.deepEqual([page.status, /Choose StashDB's Scope/.test(page.reason)], ["attention", true]);
+      assert.equal(await catalogueRow(host, "scope"), "Not chosen: nothing is built until it is");
+      assert.equal(await catalogueRow(host, "next"), "Waits for StashDB's Scope");
+
+      set({ stashdbScope: "whole" });
+      assert.equal(await catalogueWanted(host, later), "sync", "chosen again, it goes on where it was");
+    });
+  }
+
+  it("in the middle of a build: the build waits, StashDB's card stops saying it is loading, and choosing again carries on", async () => {
+    const db = new FakeStashDB();
+    db.scenes = [dated(1, 1), dated(2, 2), dated(3, 3)];
+    db.cap = 1; // a page a Scene, so the build takes several steps
+    const { host, set } = install({ stashdbScope: "whole" });
+    await host.kv.put("catalogue/build", "yes");
+    await catalogueStep(host, { stashdb: db, now: () => iso(T0) });
+    const card = async () => (JSON.parse((await host.kv.get(STATUS_KEY))!) as { health: string }).health;
+    assert.equal(await card(), "loading");
+    set({ stashdbScope: null });
     assert.equal(await catalogueWanted(host, T0), null);
+    assert.equal(await card(), "ok");
+    set({ stashdbScope: "whole" });
+    assert.equal(await catalogueWanted(host, T0), "first");
   });
 });

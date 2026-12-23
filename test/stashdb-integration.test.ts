@@ -27,7 +27,7 @@ const schema = JSON.parse(await readFile(new URL("settings.schema.json", root), 
 function hostWith(settings: Record<string, unknown> = {}, key: string | null = "key"): MemoryHost {
   const host = new MemoryHost();
   if (key) host.secrets.set(API_KEY_SECRET, key);
-  (host as unknown as { settings: { get(): unknown } }).settings = { get: () => settings };
+  (host as unknown as { settings: { get(): unknown } }).settings = { get: () => ({ stashdbScope: "whole", ...settings }) };
   return host;
 }
 

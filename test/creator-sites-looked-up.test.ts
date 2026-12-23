@@ -86,7 +86,7 @@ function world(settings: Record<string, unknown> = {}) {
   tpdb.sites = [manyvids, sisisPage, adultPrime, hardcoreHoliday, reflectiveDesire, leluLove, vna, vnaGirls, saraJaySite, grandeRicardo, princessNikki, mdh, schnuggiesPage];
   tpdb.performers = [sisi, jasonLove, vespa, chuck, lelu, saraJay, ricardo, nikky, schnuggie, ...partners];
   const w = thePornDBInstall(tpdb);
-  let saved: Record<string, unknown> = { hintProviders: false, recentDays: 0, ...settings };
+  let saved: Record<string, unknown> = { hintProviders: false, theporndbRecentDays: 0, ...settings };
   (w.h as unknown as { settings: unknown }).settings = { get: () => saved };
   return { w, tpdb, set: (s: Record<string, unknown>) => void (saved = { ...saved, ...s }) };
 }
@@ -106,7 +106,7 @@ const siteReads = (tpdb: FakeThePornDB, s: TpdbSite) =>
 
 describe("creator-site Scenes only when looked up", () => {
   it("is the default: a search keeps a creator site's Scene and it opens, while the Recent days walk of the same day keeps none", withClock(T0, async () => {
-    const { w, tpdb } = world({ recentDays: 1 });
+    const { w, tpdb } = world({ theporndbRecentDays: 1 });
     const clip = scene(sisisPage, YESTERDAY, [sisi], "Sisi Custom Clip");
     const studio = scene(hardcoreHoliday, YESTERDAY, [jasonLove, partners[0]!], "Holiday Romance");
     tpdb.scenes = [clip, studio];
@@ -121,7 +121,7 @@ describe("creator-site Scenes only when looked up", () => {
   }));
 
   it("tells single-creator sites apart by rules A and B (parentless), reading each site once at ThePornDB's pace", withClock(T0, async () => {
-    const { w, tpdb } = world({ recentDays: 2 });
+    const { w, tpdb } = world({ theporndbRecentDays: 2 });
     const twoDays = (date: string) => [
       scene(leluLove, date, [lelu], `Lelu ${date}`),
       scene(saraJaySite, date, [saraJay, partners[1]!], `Sara ${date}`),
@@ -165,7 +165,7 @@ describe("creator-site Scenes only when looked up", () => {
   }));
 
   it("never reads a Studio whose row names its parent by number alone", withClock(T0, async () => {
-    const { w, tpdb } = world({ recentDays: 2 });
+    const { w, tpdb } = world({ theporndbRecentDays: 2 });
     // Hardcore Holiday as a row may come: `parent_id` and `network_id` set, the parent's own row left out.
     const bare: TpdbSite = { uuid: hardcoreHoliday.uuid, id: hardcoreHoliday.id, parent_id: adultPrime.id, network_id: adultPrime.id, name: hardcoreHoliday.name, url: null };
     tpdb.scenes = [scene(bare, YESTERDAY, [jasonLove], "Holiday One"), scene(bare, DAY_BEFORE, [jasonLove], "Holiday Two"), ...history(bare, jasonLove, 23)];
@@ -176,7 +176,7 @@ describe("creator-site Scenes only when looked up", () => {
   }));
 
   it("goes on walking when ThePornDB cannot answer for one Studio, which is read again when the walk meets it next", withClock(T0, async () => {
-    const { w, tpdb } = world({ recentDays: 2 });
+    const { w, tpdb } = world({ theporndbRecentDays: 2 });
     tpdb.scenes = [YESTERDAY, DAY_BEFORE].flatMap((d) => [scene(grandeRicardo, d, [ricardo], `Ricardo ${d}`), scene(reflectiveDesire, d, [vespa, chuck], `Reflective ${d}`)]);
     // Grande Ricardo's newest Scenes answer with a page ThePornDB's client cannot read, every time.
     let tries = 0;
@@ -208,20 +208,20 @@ describe("creator-site Scenes only when looked up", () => {
     assert.deepEqual(keptTitles(w), ["Sisi Newer Clip", "Sisi Older Clip"]);
   }));
 
-  it("leaves Off and On as they were, a saved true or false reading as On or Off", withClock(T0, async () => {
-    for (const off of [false, "false"]) {
-      const { w, tpdb } = world({ creatorSites: off });
+  it("keeps none on Off, and every one on On", withClock(T0, async () => {
+    {
+      const { w, tpdb } = world({ creatorSites: "false" });
       tpdb.scenes = [scene(sisisPage, YESTERDAY, [sisi], "Sisi Custom Clip"), scene(leluLove, YESTERDAY, [lelu], "Lelu Custom Clip")];
-      assert.deepEqual(await search(w, "Custom Clip"), [], `${JSON.stringify(off)}: a search keeps no creator site's Scene`);
+      assert.deepEqual(await search(w, "Custom Clip"), [], "Off: a search keeps no creator site's Scene");
     }
-    for (const on of [true, "true"]) {
-      const { w, tpdb } = world({ creatorSites: on, recentDays: 1 });
+    {
+      const { w, tpdb } = world({ creatorSites: "true", theporndbRecentDays: 1 });
       tpdb.scenes = [scene(sisisPage, YESTERDAY, [sisi], "Sisi Custom Clip"), scene(leluLove, YESTERDAY, [lelu], "Lelu Custom Clip"), scene(grandeRicardo, YESTERDAY, [ricardo], "Ricardo Clip"), ...history(grandeRicardo, ricardo, 23)];
       // A Studio left waiting from before the switch.
       await w.h.kv.put(STUDIO_READS_KEY, JSON.stringify([[`tpdb-${reflectiveDesire.uuid}`, reflectiveDesire.id]]));
       await build(w);
       await runBackgroundWork(w);
-      assert.deepEqual(keptTitles(w), ["Lelu Custom Clip", "Ricardo Clip", "Sisi Custom Clip"], `${JSON.stringify(on)}: the walk keeps them`);
+      assert.deepEqual(keptTitles(w), ["Lelu Custom Clip", "Ricardo Clip", "Sisi Custom Clip"], "On: the walk keeps them");
       assert.deepEqual([siteReads(tpdb, grandeRicardo), siteReads(tpdb, reflectiveDesire)], [0, 0], "no Studio is read while every creator site is kept");
       assert.equal(await w.h.kv.get(STUDIO_READS_KEY), null, "and none is left waiting");
     }

@@ -91,7 +91,7 @@ async function install(scenes: TpdbScene[]) {
   // A picked folder, empty: a test puts a file in it to be scanned.
   const h = new MemoryHost({ sources: {}, folders: { [ROOT]: {} } });
   h.secrets.set(THEPORNDB_KEY_SECRET, FakeThePornDB.TOKEN);
-  (h as unknown as { settings: unknown }).settings = { get: () => ({ hintProviders: false }) };
+  (h as unknown as { settings: unknown }).settings = { get: () => ({ hintProviders: false, stashdbScope: "whole" }) };
   const stashdb = stashdbFetch(db);
   (h as unknown as { http: unknown }).http = httpOf((request: HostFetchRequest) => (request.url.startsWith("https://api.theporndb.net/") ? tpdb.fetch(request) : stashdb(request)));
   const ether = new EtherStores(h);
@@ -455,7 +455,7 @@ describe("a StashDB twin the Owner's What to import leaves out", () => {
   it("is not Merged into: the ThePornDB Scene stays as it is, with its history", withClock(T0, async () => {
     const w = await install([booty]);
     w.db.scenes = [{ ...stashBooty(), tags: [{ id: "t-out", name: "Left Out", aliases: [] }] }];
-    (w.h as unknown as { settings: unknown }).settings = { get: () => ({ hintProviders: false, excludeTags: ["Left Out"] }) };
+    (w.h as unknown as { settings: unknown }).settings = { get: () => ({ hintProviders: false, stashdbScope: "whole", excludeTags: ["Left Out"] }) };
     await watch(w, BOOTY);
     w.addStashDB();
     await runBackgroundWork(w);

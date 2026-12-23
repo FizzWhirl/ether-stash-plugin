@@ -107,7 +107,7 @@ export async function readFilters(host: Host): Promise<CatalogueFilters> {
     const maxAge = whole(s[SCOPE_SETTINGS.maxAge]);
     if (minAge) out.minAge = minAge;
     if (maxAge) out.maxAge = maxAge;
-    // The year applies only on the Scope "From a year on" (an unset Scope with a year reads as it, as v1 did).
+    // The year applies only on the Scope "From a year on".
     const scope = scopeIn(s);
     const fromYear = scope?.kind === "fromYear" ? scope.year : 0;
     if (scope?.kind === "recent") out.recentDays = scope.days;
@@ -142,7 +142,7 @@ export const hasScope = (f: CatalogueFilters) => !!(f.fromYear || f.recentDays !
 export function filterKey(f: CatalogueFilters): string {
   const genders = f.keep.length === 0 && f.drop.length === 0 ? "" : `keep=${f.keep.join(",")};drop=${f.drop.join(",")}`;
   if (!hasScope(f)) return genders;
-  // The Recent days only when set, so every v1 key reads as it was written.
+  // The Recent days only when set: the key of any other Scope does not name them.
   const scope = JSON.stringify({ y: f.fromYear ?? 0, m: f.minMinutes ?? 0, a: f.minAge ?? 0, b: f.maxAge ?? 0, t: f.noTags ?? [], s: f.noStudios ?? [], ...(f.recentDays !== undefined ? { r: f.recentDays } : {}) });
   return `${genders || "keep=;drop="};scope=${scope}`;
 }

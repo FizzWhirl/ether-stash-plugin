@@ -48,7 +48,7 @@ function install(settings: Record<string, unknown> = {}) {
   tpdb.performers = [hana];
   const w = thePornDBInstall(tpdb);
   const indexed: Candidate[] = [];
-  (w.h as unknown as { settings: unknown }).settings = { get: () => ({ hintProviders: false, recentDays: 0, ...settings }) };
+  (w.h as unknown as { settings: unknown }).settings = { get: () => ({ hintProviders: false, theporndbRecentDays: 0, ...settings }) };
   (w.h as unknown as { sources: unknown }).sources = { resolve: (q: { kind: string }) => ({ candidates: q.kind === "indexer_search" ? indexed : [] }) };
   return { ...w, indexed };
 }
@@ -216,12 +216,12 @@ describe("JAV titles and movies from ThePornDB", () => {
   }));
 
   it("brings the JAV titles and movies of the days of new releases, when switched on", withClock(T0, async () => {
-    const off = install({ recentDays: 3 });
+    const off = install({ theporndbRecentDays: 3 });
     await runBackgroundWork(off);
     assert.deepEqual(keptTitles(off), []);
     assert.equal(asked(off, "/jav") + asked(off, "/movies"), 0);
 
-    const w = install({ recentDays: 3, jav: true, movies: true });
+    const w = install({ theporndbRecentDays: 3, jav: true, movies: true });
     await runBackgroundWork(w);
     assert.deepEqual(keptTitles(w), ["Perfect Chemistry 3", javTitle.title], "dated within the last 3 days; the Scene of 4 days ago is not");
   }));

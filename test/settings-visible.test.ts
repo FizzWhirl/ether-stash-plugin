@@ -78,14 +78,15 @@ describe("settings shown only when they apply", () => {
     }
 
   for (const surface of SURFACES) {
-    it(`${surface}: a v1 install, with no Scope stored, still sees its Released from (year), as the add-on still reads it`, () => {
-      assert.deepEqual(hidden(surface, { importFromYear: 2020 }, [STASHDB]), ["recentDays", ...OFF_AS_INSTALLED]);
-      // Saved once in the drawer, Ether stores the Scope's declared null: still unchosen, still shown.
-      assert.deepEqual(hidden(surface, { importFromYear: 2020, stashdbScope: null }, [STASHDB]), ["recentDays", ...OFF_AS_INSTALLED]);
+    it(`${surface}: with no Scope chosen, hides both the year and StashDB's days`, () => {
+      // Never saved, then saved once in the drawer: Ether stores the Scope's declared null.
+      for (const stored of [{}, { stashdbScope: null }, { importFromYear: 2020, stashdbScope: null }]) assert.deepEqual(hidden(surface, stored, [STASHDB]), ["importFromYear", "recentDays", ...OFF_AS_INSTALLED]);
     });
 
-    it(`${surface}: a fresh install with no Scope chosen shows the year beside the choice and hides StashDB's days`, () => {
-      assert.deepEqual(hidden(surface, {}, []), ["recentDays", ...OFF_AS_INSTALLED]);
+    // An absent value leaves no pointer from a hidden field to the one that shows it (`SchemaField`), so
+    // Ether's jump to Released from (year) would go nowhere instead of to the Scope (`SettingFocus.tsx`).
+    it(`${surface}: serves the Scope a value while none is chosen, so a jump to a field it hides lands on it`, () => {
+      assert.equal(servedValues(surface, {}, []).stashdbScope, null);
     });
 
     it(`${surface}: never hides what an install needs, for any keys and Scope`, () => {

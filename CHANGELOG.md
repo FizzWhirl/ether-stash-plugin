@@ -56,7 +56,7 @@ libraries, are not touched.
 
 - **Separate StashDB and ThePornDB settings tabs, with separate Days of recent Scenes:** the
   **Catalogue** tab is now **StashDB** (StashDB's Scope, Released from (year) shown only on From a
-  year on or an unset Scope, and **Days of recent Scenes** shown only on Recent days only);
+  year on, and **Days of recent Scenes** shown only on Recent days only);
   **ThePornDB** adds **ThePornDB's days of recent Scenes** at the top; **Keep untouched Scenes for
   (days)** moves into **What to import** and applies to either source. Both days settings default to
   30, with 0 meaning none. On From a year on or the whole of StashDB, untouched StashDB Scenes are kept
@@ -76,7 +76,7 @@ libraries, are not touched.
   providers, the Packs' numbers under their switch) and **Local files**. Fine tuning, folded under
   every tab, is gone; every saved setting keeps its value.
 - **Released from (year) shows only when it applies:** in the settings and set-up it is shown with
-  StashDB's Scope on From a year on, or while no Scope is chosen, and hidden on the whole of StashDB and on Recent days only.
+  StashDB's Scope on From a year on, and hidden otherwise.
 - **Short, plain settings and set-up texts:** every setting's help, each group's description, each
   set-up step and the Status page's checklist now say what to do in a sentence or two; the user
   guide keeps the full account. **Days of recent Scenes** and **Keep untouched Scenes for** show
@@ -102,8 +102,7 @@ libraries, are not touched.
   of them. A single creator's own Studio is now told apart too: a Studio named after a Performer of the
   Scene, or one with no parent or network that has one person in nearly all its newest Scenes (read
   once a Studio, while importing the recent days). A Studio named `My Dirty Hobby: <creator>` under
-  `MyDirtyHobby` is a creator's page too. Off and On are as before, and a saved switch keeps its
-  choice.
+  `MyDirtyHobby` is a creator's page too. Off and On are as before.
 - **Untouched Scenes leave after the Rolling window:** a new setting, **Keep untouched Scenes for
   (days)** (30), and a daily Background work task, "Removing
   untouched Scenes". Outside StashDB's Scope, a Scene nobody touched that was not looked up or
@@ -146,7 +145,8 @@ libraries, are not touched.
   recommended for it), from a year on (Released from (year)), or Recent days only (the Scenes StashDB
   dates within Days of recent Scenes, built in minutes, newest first, each new day's added by the
   hourly sync). None is chosen for you: with a StashDB key and no Scope, nothing is built, and Build
-  the Catalogue and Needs attention say to choose one. **Days of recent Scenes** (30, 0 for none) replaces Days of new ThePornDB
+  the Catalogue and Needs attention say to choose one (a Scope cleared later stops the sync the
+  same way). **Days of recent Scenes** (30, 0 for none) replaces Days of new ThePornDB
   Scenes and sets ThePornDB's days too, so a ThePornDB-only install's first build now imports the
   last 30 days, the newest first (about 4 hours at ThePornDB's pace). The year applies only on
   From a year on.

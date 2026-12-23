@@ -67,6 +67,7 @@ describe("the Diagnostics page", () => {
   it("holds every number that left Status, from small keys only, never the Release buckets", async () => {
     const { h, reads } = counted();
     h.secrets.set("stashdbApiKey", "k");
+    (h as { settings: unknown }).settings = { get: () => ({ stashdbScope: "whole" }) };
     h.ai = new FakeAI();
     (h as { http: unknown }).http = { ...h.http, fetchMany: () => [] };
     put(h, "catalogue/state", {

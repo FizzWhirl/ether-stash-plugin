@@ -1,5 +1,5 @@
 // Build the Catalogue on a ThePornDB-only install (#45, decided rolling by the Owner 2026-12-19):
-// Days of recent Scenes (`recentDays`, one number for both sources), left empty, is 30, with
+// ThePornDB's days to import (`theporndbRecentDays`), left empty, is 30, with
 // StashDB's key too (the Owner, 2026-12-19, docs/stashdb-scopes Q3); these tests set 7. The
 // press walks those days at once, the newest day first, each page kept as it arrives, and each new day
 // is added as it ends. With both keys it is a long queue (StashDB's build is the first build), and
@@ -63,7 +63,7 @@ function world(settings: Record<string, unknown> = {}) {
   tpdb.sites = [network, harbour, meadow, clips, creatorA, creatorB];
   const w = thePornDBInstall(tpdb);
   // A week, so each test walks few days; left empty it is 30 (the test that says so).
-  let saved: Record<string, unknown> = { hintProviders: false, recentDays: 7, ...settings };
+  let saved: Record<string, unknown> = { hintProviders: false, theporndbRecentDays: 7, ...settings };
   (w.h as unknown as { settings: unknown }).settings = { get: () => saved };
   return { w, meadows, harbours, creators };
 }
@@ -189,7 +189,7 @@ describe("Build the Catalogue on a ThePornDB-only install", () => {
   }));
 
   it("left empty, walks the last 30 days, the newest first", withClock(T0, async () => {
-    const { w } = world({ recentDays: undefined });
+    const { w } = world({ theporndbRecentDays: undefined });
     await build(w);
     await runNowJob(w);
     const days = Array.from({ length: 30 }, (_, i) => dayOf(T0 - (i + 1) * DAY));
@@ -197,7 +197,7 @@ describe("Build the Catalogue on a ThePornDB-only install", () => {
   }));
 
   it("stops at the Owner's 0, and the press says so", withClock(T0, async () => {
-    const { w } = world({ recentDays: 0, theporndbRecentDays: 0 });
+    const { w } = world({ theporndbRecentDays: 0 });
     const pressed = await build(w);
     assert.match(pressed.toast.text, /^ThePornDB's days to import is 0 in the ThePornDB tab:/);
     await runBackgroundWork(w);
@@ -222,6 +222,19 @@ describe("Build the Catalogue on a ThePornDB-only install", () => {
     await runBackgroundWork(w);
     const after = ((await statusPage(w)).data.catalogue as Row[]).find((r) => r.key === "new-scenes");
     assert.equal(after!.value, "7 of 7 days, 37 Scenes kept");
+  }));
+
+  it("has no StashDB Scope to choose, and nothing says to, a year saved or not", withClock(T0, async () => {
+    for (const settings of [{}, { stashdbScope: null, importFromYear: 2027 }]) {
+      const { w, meadows, harbours } = world(settings);
+      await build(w);
+      await runBackgroundWork(w);
+      assert.deepEqual([...keptIds(w)].sort(), [...meadows, ...harbours].filter(inWeek).map(idOf).sort());
+      const page = await statusPage(w);
+      assert.equal((page.data.catalogue as Row[]).find((r) => r.key === "scope"), undefined);
+      assert.doesNotMatch(JSON.stringify(page.data), /StashDB's Scope/);
+      assert.deepEqual(JSON.parse((await handle({ method: "GET", path: "/ether/health" }, w.h)).body as string).status, "ok");
+    }
   }));
 
   it("the wizard's build step passes once pressed, saying each thing once", withClock(T0, async () => {
@@ -257,6 +270,20 @@ describe("Days of recent Scenes with StashDB's key too", () => {
     assert.deepEqual([...keptIds(w)].sort(), [...meadows, ...harbours].filter(inWeek).map(idOf).sort());
   }));
 
+  it("with no StashDB Scope chosen: the days are walked, nothing of StashDB is built, and the Owner is told to choose", withClock(T0, async () => {
+    const { w, meadows, harbours } = world();
+    const db = new FakeStashDB();
+    db.scenes = [FakeStashDB.scene(1, T0 - DAY), FakeStashDB.scene(2, T0 - 2 * DAY)];
+    addStashDB(w, db);
+    const pressed = await build(w);
+    assert.match(pressed.toast.text, /^Choose StashDB's Scope/);
+    await runBackgroundWork(w);
+    assert.deepEqual([...keptIds(w)].sort(), [...meadows, ...harbours].filter(inWeek).map(idOf).sort(), "ThePornDB's Scenes alone");
+    const { data } = await statusPage(w);
+    assert.equal((data.catalogue as Row[]).find((r) => r.key === "scope")?.value, "Not chosen: nothing is built until it is");
+    assert.match(JSON.stringify((await handle({ method: "GET", path: "/ether/health" }, w.h)).body), /Choose StashDB's Scope/);
+  }));
+
   it("takes its turn among the long queues: StashDB's build is the first build", withClock(T0, async () => {
     const { w } = world();
     addStashDB(w);
@@ -276,39 +303,18 @@ describe("Days of recent Scenes with StashDB's key too", () => {
   }));
 
   it("stops at the Owner's 0", withClock(T0, async () => {
-    const { w } = world({ recentDays: 0, theporndbRecentDays: 0 });
+    const { w } = world({ theporndbRecentDays: 0 });
     addStashDB(w);
     await runBackgroundWork(w);
     assert.deepEqual(scenesAsked(w), []);
   }));
 
-  it("falls back to recentDays before the Owner saves settings after splitting, then reads theporndbRecentDays independently", withClock(T0, async () => {
-    // Upgraded install: Ether overlaid the schema default (30) onto unsaved `theporndbRecentDays`.
-    const before = world({ recentDays: 5, theporndbRecentDays: 30 });
-    await build(before.w);
-    await runNowJob(before.w);
-    assert.deepEqual([...new Set(scenesAsked(before.w))].slice(0, 5), Array.from({ length: 5 }, (_, i) => dayOf(T0 - (i + 1) * DAY)));
-    assert.equal(new Set(scenesAsked(before.w)).size, 5, "copied recentDays: 5 before first save");
-
-    // Upgraded install with 0 saved: still 0 before first save.
-    const zero = world({ recentDays: 0, theporndbRecentDays: 30 });
-    await runBackgroundWork(zero.w);
-    assert.deepEqual(scenesAsked(zero.w), [], "copied recentDays: 0 before first save");
-
-    // After saving settings via `/ether/configure`, the two settings are independent.
-    const after = world({ recentDays: 0, theporndbRecentDays: 3 });
-    await handle({ method: "POST", path: "/ether/configure", body: JSON.stringify({ recentDays: 0, theporndbRecentDays: 3 }) }, after.w.h);
-    await build(after.w);
-    await runNowJob(after.w);
-    assert.deepEqual([...new Set(scenesAsked(after.w))].slice(0, 3), Array.from({ length: 3 }, (_, i) => dayOf(T0 - (i + 1) * DAY)));
-    assert.equal(new Set(scenesAsked(after.w)).size, 3, "independent theporndbRecentDays: 3 after save");
-  }));
-
-  it("after saving settings, respects recentDays: 7 with theporndbRecentDays: 30 independently", withClock(T0, async () => {
-    const after = world({ recentDays: 7, theporndbRecentDays: 30 });
-    await handle({ method: "POST", path: "/ether/configure", body: JSON.stringify({ recentDays: 7, theporndbRecentDays: 30 }) }, after.w.h);
-    await build(after.w);
-    await runNowJob(after.w);
-    assert.equal(new Set(scenesAsked(after.w)).size, 30, "uses theporndbRecentDays: 30 after save");
+  it("reads ThePornDB's days alone, whatever StashDB's", withClock(T0, async () => {
+    for (const [recentDays, theporndbRecentDays] of [[0, 3], [5, 30]] as const) {
+      const { w } = world({ recentDays, theporndbRecentDays });
+      await build(w);
+      await runNowJob(w);
+      assert.deepEqual([...new Set(scenesAsked(w))], Array.from({ length: theporndbRecentDays }, (_, i) => dayOf(T0 - (i + 1) * DAY)), `${recentDays} for StashDB`);
+    }
   }));
 });
