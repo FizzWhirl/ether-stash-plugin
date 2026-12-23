@@ -22,20 +22,16 @@ files under `.scratch/<feature>/issues/`; those files stay as the record of fini
   and the landing session comments on the issue.
 - Ether's own issues are filed upstream, under the rules in the `ether-plugins` skill; never here.
 
-## Conventions (`gh` 2.88 here: no `--blocked-by` or `--add-sub-issue` flags yet)
+## Conventions
 
-- **Create an issue**: `gh issue create --title "..." --label ready-for-agent --body-file <file>`.
-- **Read an issue**: `gh issue view <number> --json number,title,body,labels,comments`.
-- **List issues**: `gh issue list --state open --json number,title,labels --jq '.[] | "#\(.number) \(.title) \([.labels[].name])"'`,
-  with `--label` and `--state` filters.
-- **Database id** (for the two calls below): `gh api repos/FizzWhirl/ether-stash-plugin/issues/<n> --jq .id`.
-- **Make a sub-issue**: `gh api --method POST repos/FizzWhirl/ether-stash-plugin/issues/<parent>/sub_issues -F sub_issue_id=<child-db-id>`.
-- **Blocking**: `gh api --method POST repos/FizzWhirl/ether-stash-plugin/issues/<child>/dependencies/blocked_by -F issue_id=<blocker-db-id>`.
-  A ticket is startable when it has no open blocker:
-  `gh api repos/FizzWhirl/ether-stash-plugin/issues/<n> --jq .issue_dependencies_summary.blocked_by` is 0.
-- **Comment**: `gh issue comment <number> --body "..."`.
-- **Labels**: `gh issue edit <number> --add-label "..."` / `--remove-label "..."`.
-- **Close without a PR** (a decision, a duplicate): comment the reason, then `gh issue close <number>`.
+- **Create a ticket**: `gh issue create --title "..." --label ready-for-agent --body-file <file> --parent <spec issue>`,
+  with `--blocked-by <n>,<n>` for its blockers. On an issue that exists: `gh issue edit <n> --parent <n>`
+  and `--add-blocked-by <n>`.
+- **Read an issue**: `gh issue view <n> --json number,title,body,labels,comments,parent,blockedBy`.
+  A ticket is startable when every issue in `blockedBy` is closed.
+- **List issues**: `gh issue list --state open --json number,title,labels`, with `--label` and
+  `--state` filters.
+- **Close without a PR** (a decision, a duplicate): comment the reason, then `gh issue close <n>`.
 
 ## Pull requests as a triage surface
 
@@ -49,11 +45,8 @@ Create a GitHub issue as above (a spec: the file and its parent issue).
 
 Read it as in **Read an issue** above, and the spec file its parent issue links.
 
-## Going public
+## Issue numbers from before the public cut
 
-The public repository is made from a fresh history (`docs/v1/spec.md`, "The public cut"): the
-private repository is renamed `FizzWhirl/ether-stash-plugin-history` and keeps every issue and PR
-made before the cut, and a new public `FizzWhirl/ether-stash-plugin` starts with none. GitHub does
-not transfer an issue from a private repository to a public one, so at the cut each open issue is
-recreated on the public repository (its text copied, a line linking the old one), and the old one
-closed. An issue number written before the cut (`#86`) names the old repository's issue.
+The public repository began on 2026-12-16 with no history. An issue number written before then may
+name an issue of the private `FizzWhirl/ether-stash-plugin-history`, which keeps the earlier issues
+and pull requests (`docs/v1/cut-day.md`).

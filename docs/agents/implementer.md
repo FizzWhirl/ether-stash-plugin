@@ -7,8 +7,8 @@ feature's spec and grilling notes are `docs/<feature>/spec.md` and `docs/<featur
 releases keep working (`CONTRIBUTING.md`, "Compatibility").
 
 1. Confirm your worktree is based on the integration branch tip
-   (`git merge-base --is-ancestor <integration> HEAD`, nothing else ahead); if not,
-   `git reset --hard <integration>`. Work on the branch name you were given.
+   (`git merge-base --is-ancestor <integration> HEAD`, nothing else ahead); if it is only
+   behind, `git merge --ff-only <integration>`; if it holds commits that are not yours, stop and say so. Work on the branch name you were given.
 2. Read your ticket, the feature's spec, `CONTEXT.md`, the feature's grilling notes (their
    "Live checks" or "Verified Ether facts" are checked against Ether), and
    `docs/agents/tickets-log.md` (what earlier tickets built, and the
@@ -23,12 +23,11 @@ releases keep working (`CONTRIBUTING.md`, "Compatibility").
    (a new facet, range, exclusion or sort in `kinds.browse`): `~/.ether-test/bin/live-browse`
    runs one browse there and prints its time. Ask the session that started you to run it if you
    cannot. The test doubles answer in microseconds whatever the shape.
-4. `npm run typecheck` and single test files as you go. `npm run check:fresh` rebuilds
-   `dist/plugin.js` and runs `npm run check`, which must pass at the end. A test written with a
+4. `npm run typecheck` and single test files as you go, then `npm run build` for `dist/plugin.js`.
+   The full `npm run check` runs once, in the pre-commit hook, and must pass; it includes Ether's
+   install check, with `$ETHER_BIN`, else `~/.ether-test/bin/ether`, else `ether` on the PATH. A test written with a
    fix is shown red without it: `scripts/red-on.sh <commit before the fix> <test-file>`. A test
-   that fails now and then is named in `.scratch/test-failures.log`; `scripts/flaky.sh` tallies. It runs Ether's
-   install check, with `$ETHER_BIN`, else `~/.ether-test/bin/ether`, else `ether` on the
-   PATH. Every commit runs it again through the pre-commit hook.
+   that fails now and then is named in `.scratch/test-failures.log`; `scripts/flaky.sh` tallies.
 5. Don't touch the issue or GitHub: the pull request that lands your branch closes the issue. Name
    in your report each of the issue's boxes you did. Where what you built departs from the spec, amend the spec in the same commit ("as built: …"): the spec is
    what a later review reads the code against. Append a short
@@ -37,8 +36,9 @@ releases keep working (`CONTRIBUTING.md`, "Compatibility").
    once installed). Stage by path, the files this ticket changed (`git add src/x.ts test/x.test.ts`):
    the checkout may hold the Owner's own untracked notes. Commit, ending the message with the
    attribution line you were given.
-6. Merge the current integration tip into your branch, resolve conflicts, rebuild dist, rerun
-   `npm run check`, commit.
+6. If the integration branch moved on, `git rebase <integration>` (not a merge: the landing rebases,
+   and drops a merge commit), settling conflicts in each commit. Then rebuild dist, run
+   `npm run check` (a rebase does not run the hook) and commit what changed.
 
 Before you report, `git status` shows nothing uncommitted or untracked: every new file is
 committed (`scripts/land-branch.sh` refuses a worktree with work left in it).

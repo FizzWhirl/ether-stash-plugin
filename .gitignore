@@ -8,3 +8,5 @@ node_modules
 etherpkg/
 .scratch/test-failures.log
 .tmp/
+.claude/worktrees/
+.claude/settings.local.json
