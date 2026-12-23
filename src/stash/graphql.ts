@@ -48,7 +48,7 @@ import { mergeThePornDBFor } from "../theporndb/merge.ts";
 import { noteLookedUp } from "../scope/seen.ts";
 import { mergedInto } from "../theporndb/merged.ts";
 import { isLocalSourceId, localFileSources } from "../local/sources.ts";
-import { directVersion } from "./versions.ts";
+import { chosenVersion } from "./versions.ts";
 import { defaultRelease } from "../playback/resolve.ts";
 import { birthDates } from "./births.ts";
 import { favouriteHistoryChanged } from "../theporndb/favourites.ts";
@@ -512,7 +512,7 @@ async function answerData(host: Host, request: GraphQLRequest, options: GraphQLO
         // background (`asked.ts`), so the menu can offer them next time.
         const local = await localFileSources(host, item.id);
         if (local.length > 0) await askForReleases(host, item);
-        const chosen = await directVersion(host, item, options);
+        const chosen = options.kodi ? undefined : await chosenVersion(host, options.viewer, item.id);
         const ticket = await directTicket(host, item.id, chosen, options);
         // Kodi's add-on selects the streams on the Scene itself; it gets Direct alone, as before
         // (it plays `paths.stream`, or a stream labelled DASH).
@@ -533,7 +533,7 @@ async function answerData(host: Host, request: GraphQLRequest, options: GraphQLO
       case "SceneStreamsForPlayer": {
         const id = String(vars.id ?? "");
         const item = await findScene(host, id);
-        const chosen = item ? await directVersion(host, item, options) : undefined;
+        const chosen = item && !options.kodi ? await chosenVersion(host, options.viewer, id) : undefined;
         const streams = item ? sceneStreams(id, await directTicket(host, id, chosen, options), await storedReleases(host, id), options.kodi ? [] : await localFileSources(host, id)) : [];
         const findScene_ = item ? { __typename: "Scene", id, sceneStreams: streams } : null;
         return { data: op === "SceneStreams" ? { findScene: findScene_ } : { findScene: findScene_, sceneStreams: streams } };

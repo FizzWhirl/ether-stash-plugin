@@ -218,7 +218,7 @@ describe("the settings an Owner sees", () => {
   });
 
   it("say that StashDB's Scope comes first, and warn before saving that a smaller one removes untouched Scenes (#68)", () => {
-    assert.match(group("StashDB").description!, /Only with a StashDB API key: choose its Scope first; nothing is built until you do\./);
+    assert.match(group("StashDB").description!, /Choose its Scope first: nothing is built until you do\./);
     assert.match(field("stashdbScope").description!, /A smaller Scope later removes untouched Scenes\./);
     assert.equal(field("importFromYear").description, "StashDB Scenes released before this year are only looked up, not built.");
     assert.match(field("importFromYear").description!, /StashDB/);
@@ -232,14 +232,10 @@ describe("the settings an Owner sees", () => {
     assert.match(field("keepUntouchedDays").description!, /either source/);
   });
 
-  // #19, #90, #92: the drawer drops the integration cards' keys from the values `visibleWhen` reads,
-  // so nothing can follow ThePornDB's token there. Its tab says it once; set-up, which draws no tab,
-  // says it in the step that asks them.
-  it("say once, on ThePornDB's tab and in set-up's step, that its settings need its token, and name no source on the settings both use", () => {
-    assert.match(group("ThePornDB").description!, /Only with a ThePornDB API token\./);
+  it("say on each source's tab, empty until its key is saved, when its settings show, and name no source on the settings both use", () => {
+    assert.match(group("StashDB").description!, /Shown once a StashDB API key is saved\./);
+    assert.match(group("ThePornDB").description!, /Shown once a ThePornDB API token is saved\./);
     for (const key of ["theporndbRecentDays", "creatorSites", "jav", "movies"]) assert.doesNotMatch(field(key).description!, /API token/, key);
-    const importStep = manifest.ether.contributes.setup.steps.find((s) => s.key === "import")!;
-    assert.match(importStep.body, /ThePornDB's settings need a ThePornDB API token\./);
     for (const key of ["showUpcoming", "excludeTags", "excludeStudios", "minMinutes"]) assert.doesNotMatch(field(key).description!, /StashDB/, key);
     for (const key of ["prewarmPerDay", "packFavourites", "tpbHints"]) assert.match(field(key).description!, /StashDB/, `${key} works on StashDB's Scenes or Favourites alone`);
   });

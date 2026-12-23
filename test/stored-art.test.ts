@@ -1,5 +1,4 @@
-// What the add-on uses of Ether v0.4.2 where Ether has it, and v0.4.1 beside it, which `minEther`
-// still allows: a Local Scene's frame as its item's artwork (ether#1802), links Kodi can load for
+// What Ether v0.4.2 brought: a Local Scene's frame as its item's artwork (ether#1802), links Kodi can load for
 // the adapter's own pictures, and hidden items left out of Ether's own library (ether#1801).
 // Driven through the plugin as Ether, StashFlow and Kodi see it.
 
@@ -8,7 +7,7 @@ import { readFile } from "node:fs/promises";
 import { describe, it } from "node:test";
 
 import { hiddenFromLists, withLocalFile } from "../src/local/file-marks.ts";
-import { localScanStep } from "../src/local/scan.ts";
+import { LOCAL_SCENE_SHAPE_KEY, localScanStep } from "../src/local/scan.ts";
 import { answer } from "../src/stash/graphql.ts";
 import type { StashDB } from "../src/stashdb/client.ts";
 import { etherBrowse } from "../src/testing/ether-browse.ts";
@@ -27,8 +26,8 @@ const kodiQuery = (name: string) => kodiFixture.operations.find((o) => o.name ==
 const video = (): FakeFile => ({ size: 700_000_000, mtime: 1_732_000_000, md5: LOCAL.slice("local-".length), video: { durationSec: 1260, width: 1280, height: 720 } });
 const jpeg = (): FakeFile => ({ size: 80_000, mtime: 1_732_000_000 });
 
-function setup(files: Record<string, FakeFile>, storedArt: boolean) {
-  const host = new MemoryHost({ folders: { [ROOT]: files }, storedArt });
+function setup(files: Record<string, FakeFile>) {
+  const host = new MemoryHost({ folders: { [ROOT]: files } });
   host.origin = ORIGIN;
   const h = host as unknown as Record<string, unknown>;
   h.settings = { get: () => ({}) };
@@ -61,61 +60,48 @@ function opened(ctx: Ctx, link: string): string {
 
 describe("a Local Scene's frame as its item's artwork", () => {
   it("is on its item, for Ether's own library", async () => {
-    const ctx = setup({ [CLIP]: video() }, true);
+    const ctx = setup({ [CLIP]: video() });
     await scan(ctx);
     const art = item(ctx).art!;
     assert.deepEqual(art.map((a) => a.role), ["thumb"]);
     assert.match(new TextDecoder().decode(ctx.host.blob(art[0]!.blobRef!)!), /Holiday at the Lake\.mp4@420w640$/);
   });
 
-  it("is left out on Ether v0.4.1, which refuses it, and written by the next scan once Ether takes it", async () => {
-    const ctx = setup({ [CLIP]: video() }, false);
+  it("is written by the next scan when its item was written without it", async () => {
+    const ctx = setup({ [CLIP]: video() });
     await scan(ctx);
-    assert.equal(item(ctx).art, undefined);
-    (ctx.host.frontend as { artURL?: unknown }).artURL = () => ({ url: "" });
+    const { art: _, ...bare } = item(ctx);
+    await ctx.host.kinds!.upsert("scene", [bare]);
+    await ctx.host.kv.put(LOCAL_SCENE_SHAPE_KEY, "1");
     await scan(ctx);
     assert.equal(item(ctx).art?.[0]?.role, "thumb");
     assert.equal(ctx.host.fakeFolders.frames.length, 1, "the frame it had");
-  });
-
-  it("is written by the next scan when Ether is updated while a scan waits for its frames", async () => {
-    const files = Object.fromEntries(Array.from({ length: 30 }, (_, i) => [`holidays/Clip ${i}.mp4`, { ...video(), size: 700_000_000 + i, md5: i.toString(16).padStart(32, "0") }]));
-    const ctx = setup(files, false);
-    // Ether refuses the 21st frame in a minute: the scan waits, its Local Scenes already written.
-    while (ctx.host.fakeFolders.frames.length <= 20) assert.equal((await localScanStep(ctx.host, { stashdb: ctx.db })).done, false);
-    (ctx.host.frontend as { artURL?: unknown }).artURL = () => ({ url: "" });
-    await scan(ctx);
-    await scan(ctx);
-    assert.ok(ctx.host.storedItems("scene").filter((i) => i.art).length >= 20, "every one with a frame");
   });
 });
 
 describe("the adapter's pictures in Kodi", () => {
   it("open a Local Scene's frame with no sign-in", async () => {
-    const ctx = setup({ [CLIP]: video() }, true);
+    const ctx = setup({ [CLIP]: video() });
     await scan(ctx);
     assert.match(opened(ctx, await kodiThumb(ctx)), /Holiday at the Lake\.mp4@420w640$/);
   });
 
   it("open its card when its picture is an image beside the video, which is a file", async () => {
-    const ctx = setup({ [CLIP]: video(), "holidays/poster.jpg": jpeg() }, true);
+    const ctx = setup({ [CLIP]: video(), "holidays/poster.jpg": jpeg() });
     await scan(ctx);
     opened(ctx, await kodiThumb(ctx));
     assert.ok(ctx.host.rasterized.some((r) => r.name.startsWith("card-")));
   });
 
-  it("are blank on Ether v0.4.1, and once the answer is due", async () => {
-    const old = setup({ [CLIP]: video() }, false);
-    await scan(old);
-    assert.equal(await kodiThumb(old), "");
-    const late = setup({ [CLIP]: video() }, true);
-    await scan(late);
-    assert.equal(await kodiThumb(late, Date.now() - 1), "");
+  it("are blank once the answer is due", async () => {
+    const ctx = setup({ [CLIP]: video() });
+    await scan(ctx);
+    assert.equal(await kodiThumb(ctx, Date.now() - 1), "");
   });
 
   it("open a Studio logo StashDB has only as SVG, converted", async () => {
     const svg = "00005001-0000-4000-8000-000000005001";
-    const host = new MemoryHost({ storedArt: true, network: { [`https://stashdb.org/images/${svg}`]: { bytes: new TextEncoder().encode(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 4 1"><rect width="4" height="1"/></svg>`) } } });
+    const host = new MemoryHost({ network: { [`https://stashdb.org/images/${svg}`]: { bytes: new TextEncoder().encode(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 4 1"><rect width="4" height="1"/></svg>`) } } });
     host.origin = ORIGIN;
     (host.kinds as { browse?: unknown }).browse = etherBrowse([]).browse;
     const studio = { id: "00000001-0000-4000-8000-000000000001", name: "Studio 1", urls: [], images: [{ url: `https://stashdb.org/images/${svg}`, width: -1 }], parent: null, performers: { count: 0 } };
@@ -133,7 +119,7 @@ describe("the adapter's pictures in Kodi", () => {
 describe("an item kept but hidden", () => {
   it("is hidden from Ether's own library too, until its file is back", async () => {
     const others = Object.fromEntries(Array.from({ length: 20 }, (_, i) => [`clips/Clip ${i}.mp4`, { ...video(), md5: `${i}`.padStart(32, "a") }]));
-    const ctx = setup({ [CLIP]: video(), ...others }, true);
+    const ctx = setup({ [CLIP]: video(), ...others });
     await scan(ctx);
     assert.equal(item(ctx).hidden, undefined);
     const file = ctx.files[CLIP]!;

@@ -56,15 +56,15 @@ describe("manifest", () => {
       for (const platform of ["linux_amd64", "darwin_universal"]) assert.ok(builds.includes(`ether_${version}_${platform}.tar.gz`), `Ether ${version} for ${platform}`);
   });
 
-  // CI checks the package on the oldest supported Ether (minEther) and on the newest stable release
+  // CI checks the package on the oldest supported Ether (minEther) and on the newest release
   // checked; ether-watch moves the newest one, and minEther rises only when the add-on needs it.
-  it("checks a newest Ether no older than the oldest supported, both stable releases", async () => {
+  it("checks a newest Ether no older than the oldest supported", async () => {
     const latest = (await readFile(new URL("../.github/ether-latest", import.meta.url), "utf8")).trim();
-    assert.match(latest, /^v\d+\.\d+\.\d+$/, "a stable release");
-    assert.match(manifest.minEther, /^\d+\.\d+\.\d+$/, "a stable release");
-    const parts = (v: string) => v.replace(/^v/, "").split(".").map(Number);
+    // A beta only on a feature branch, before the stable release it leads to.
+    const release = /^v?(\d+)\.(\d+)\.(\d+)(?:-beta\.(\d+))?$/;
+    const parts = (v: string) => release.exec(v)!.slice(1).map((n) => (n === undefined ? Infinity : Number(n)));
     const [a, b] = [parts(latest), parts(manifest.minEther)];
-    const order = a[0]! - b[0]! || a[1]! - b[1]! || a[2]! - b[2]!;
+    const order = a.map((n, i) => (n === b[i] ? 0 : n - b[i]!)).find((d) => d !== 0) ?? 0;
     assert.ok(order >= 0, `.github/ether-latest ${latest} is not older than minEther ${manifest.minEther}`);
   });
 

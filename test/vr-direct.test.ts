@@ -1,7 +1,7 @@
-// A VR Scene's Direct (ether-0330 spec, ticket 01): Ether v0.3.30 leaves a Release it reads as 3D
-// out of every automatic Play, so for a Scene carrying one of StashDB's VR Tags, Direct's ticket
-// names what Play would try first, with `fallback: true`: a named source plays whatever Ether
-// reads it as. Driven through the adapter as StashFlow and Kodi ask (MemoryHost).
+// A VR Scene's Play (ether-0330 spec, ticket 01): Ether leaves a Release it reads as 3D out of an
+// automatic Play, so the resolver's reply for a Scene carrying one of StashDB's VR Tags allows it
+// (`allowStereo`, ether#1803), and Direct names nothing. Driven through the resolver and the
+// adapter as StashFlow and Kodi ask (MemoryHost).
 
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
@@ -9,7 +9,6 @@ import { describe, it } from "node:test";
 
 import { sceneToItem } from "../src/catalogue/item.ts";
 import type { KindItemInput } from "../src/host.ts";
-import { localScanStep } from "../src/local/scan.ts";
 import { releaseToken } from "../src/playback/choice.ts";
 import type { Candidate } from "../src/playback/search.ts";
 import { resolve } from "../src/playback/resolve.ts";
@@ -17,8 +16,6 @@ import { ReleaseStore } from "../src/playback/store.ts";
 import { answer } from "../src/stash/graphql.ts";
 import { stashRoute } from "../src/stash/routes.ts";
 import type { StashScene } from "../src/stashdb/client.ts";
-import type { FakeFile } from "../src/testing/fake-folders.ts";
-import { FakeStashDB } from "../src/testing/fake-stashdb.ts";
 import { etherBrowse } from "../src/testing/ether-browse.ts";
 import { MemoryHost } from "../src/testing/memory-host.ts";
 
@@ -77,117 +74,46 @@ async function findScene(host: MemoryHost, viewer?: string): Promise<Found> {
   const r = (await answer(host, { operationName: "FindScene", variables: { id: SCENE_ID } }, viewer ? { viewer } : {})) as { data: { findScene: Found } };
   return r.data.findScene;
 }
-async function sceneStreams(host: MemoryHost): Promise<Stream[]> {
-  const r = (await answer(host, { operationName: "SceneStreams", variables: { id: SCENE_ID } })) as { data: { findScene: { sceneStreams: Stream[] } } };
-  return r.data.findScene.sceneStreams;
-}
 
-describe("Direct on a VR Scene", () => {
-  it("names the first Release in Play's order and lets Ether fall back to the others", async () => {
-    const { host, minted, ready } = hostWith(["Virtual Reality"], [SBS, LOWER]);
-    await ready;
-    const found = await findScene(host);
-    assert.deepEqual(minted, [{ source: `r-${releaseToken(SBS)}`, fallback: true }]);
-    assert.match(found.paths.stream, new RegExp(`source=r-${releaseToken(SBS)}&fallback=1`));
-    assert.equal(found.sceneStreams[0]!.url, found.paths.stream);
-    const streams = await sceneStreams(host);
-    assert.match(streams[0]!.url, new RegExp(`source=r-${releaseToken(SBS)}&fallback=1`));
-  });
-});
+const play = async (tags: string[]) => {
+  const { host, ready } = hostWith(tags, [SBS, LOWER]);
+  await ready;
+  return (await resolve(host, { item: sceneToItem(scene(tags), true) })) as { sources: { id: string }[]; allowStereo?: boolean };
+};
 
 describe("Play of a VR Scene", () => {
-  it("lets Ether open its 3D Releases unasked (`allowStereo`), and says nothing of another Scene's", async () => {
-    for (const [tags, allowed] of [[["Virtual Reality"], true], [["Blowjob"], undefined]] as const) {
-      const { host, ready } = hostWith([...tags], [SBS, LOWER]);
-      await ready;
-      const reply = (await resolve(host, { item: sceneToItem(scene([...tags]), true) })) as { sources: unknown[]; allowStereo?: boolean };
-      assert.equal(reply.sources.length, 2);
-      assert.equal(reply.allowStereo, allowed);
-    }
+  it("lets Ether open its 3D Releases unasked, for each of StashDB's VR Tags and no other", async () => {
+    for (const tag of ["Virtual Reality", "180°", "190°", "200°", "220°", "360°", "Fisheye", "3D Available", "Augmented Reality"]) assert.equal((await play(["Blowjob", tag])).allowStereo, true, tag);
+    for (const tag of ["Blowjob", "Reality Porn", "Virtual Sex", "Virtual Date", "Side-by-Side", "Spatial Audio"]) assert.equal((await play([tag])).allowStereo, undefined, tag);
+  });
+
+  it("hands over every Release in Play's order, the 3D one first", async () => {
+    assert.deepEqual((await play(["Virtual Reality"])).sources.map((s) => s.id), [`r-${releaseToken(SBS)}`, `r-${releaseToken(LOWER)}`]);
   });
 });
 
-describe("Direct on a VR Scene, more", () => {
-  it("shows the named Release's file in the file details", async () => {
+describe("Direct on a VR Scene", () => {
+  it("names nothing in StashFlow or Kodi: Ether chooses, as for any Scene", async () => {
+    const { host, minted, ready } = hostWith(["Virtual Reality"], [SBS, LOWER]);
+    await ready;
+    await findScene(host);
+    await answer(host, { operationName: "SceneStreams", variables: { id: SCENE_ID } });
+    const query = kodiFixture.operations.find((o) => o.name === "findScene")!.query;
+    await answer(host, { query, variables: { id: SCENE_ID } }, { viewer: "7", kodi: true });
+    assert.deepEqual(minted, [undefined, undefined, { absolute: true }]);
+  });
+
+  it("shows the file of the Release Play tries first", async () => {
     const { host, ready } = hostWith(["180°"], [SBS, LOWER]);
     await ready;
     assert.equal((await findScene(host)).files[0]!.path, "somestudio_grand_chateau_4k_180_sbs.mp4");
   });
 
-  it("plays the Viewer's remembered pick first, as before", async () => {
+  it("plays the Viewer's remembered pick, and Ether falls back to the others", async () => {
     const { host, minted, ready } = hostWith(["Virtual Reality"], [SBS, LOWER]);
     await ready;
     await stashRoute(host, { method: "GET", path: `/scene/${SCENE_ID}/stream.m3u8`, query: { resolution: releaseToken(LOWER) }, headers: { "X-Ether-Viewer": "1" } });
     await findScene(host, "1");
     assert.deepEqual(minted.at(-1), { source: `r-${releaseToken(LOWER)}`, fallback: true });
-  });
-
-  it("is unscoped when nothing is stored, so the first Play searches", async () => {
-    const { host, minted } = hostWith(["Virtual Reality"]);
-    assert.doesNotMatch((await findScene(host)).paths.stream, /source=/);
-    assert.deepEqual(minted, [undefined]);
-  });
-
-  it("names it in Kodi's absolute link too", async () => {
-    const { host, minted, ready } = hostWith(["360°"], [SBS, LOWER]);
-    await ready;
-    const query = kodiFixture.operations.find((o) => o.name === "findScene")!.query;
-    await answer(host, { query, variables: { id: SCENE_ID } }, { viewer: "7", kodi: true });
-    assert.deepEqual(minted, [{ absolute: true, source: `r-${releaseToken(SBS)}`, fallback: true }]);
-  });
-
-  it("is made by each of StashDB's VR Tags, and by no other", async () => {
-    for (const tag of ["Virtual Reality", "180°", "190°", "200°", "220°", "360°", "Fisheye", "3D Available", "Augmented Reality"]) {
-      const { host, ready } = hostWith(["Blowjob", tag], [SBS]);
-      await ready;
-      assert.match((await findScene(host)).paths.stream, /source=r-/, tag);
-    }
-    for (const tag of ["Reality Porn", "Virtual Sex", "Virtual Date", "Side-by-Side", "Spatial Audio"]) {
-      const { host, ready } = hostWith([tag], [SBS]);
-      await ready;
-      assert.doesNotMatch((await findScene(host)).paths.stream, /source=/, tag);
-    }
-  });
-});
-
-describe("Direct on a Scene that is not VR", () => {
-  it("names nothing: Ether chooses, as before", async () => {
-    const { host, minted, ready } = hostWith(["Blowjob"], [SBS, LOWER]);
-    await ready;
-    await findScene(host);
-    await sceneStreams(host);
-    assert.deepEqual(minted, [undefined, undefined]);
-  });
-});
-
-describe("Direct on a VR Scene with a Local file", () => {
-  // As local-versions.test.ts's Scene, which a scan Matches by its file names, with a VR Tag.
-  const LOCAL_ID = "0193a6c2-6a4f-7c11-9e0a-3b2c1d4e5f60";
-  const NAME = "BrazzersExxtra.24.03.15.Nomi.Carter.Corrupting.Abstinence.XXX";
-  const LOCAL_SCENE = {
-    ...scene(["Virtual Reality"]),
-    id: LOCAL_ID,
-    title: "Corrupting Abstinence",
-    release_date: "2024-03-15",
-    duration: 1800,
-    studio: { id: "st1", name: "Brazzers Exxtra", parent: null },
-    performers: [{ as: null, performer: { id: "p-nomi", name: "Nomi Carter", disambiguation: null, gender: "FEMALE", deleted: false, merged_into_id: null } }],
-  } as unknown as StashScene;
-
-  it("names the best Local file, so your own copy still comes first", async () => {
-    const ROOT = "/Volumes/media/vr";
-    const file = (height: number, size: number, md5: string): FakeFile => ({ size, mtime: 1_732_000_000, md5, video: { durationSec: 1795, width: height * 2, height } });
-    const host = new MemoryHost({ folders: { [ROOT]: { [`${NAME}.1080p.mp4`]: file(1080, 4 * GB, "9e107d9d372bb6826bd81d3542a419d6"), [`uhd/${NAME}.2160p.mp4`]: file(2160, 9 * GB, "e4d909c290d0fb1ca068ffaddf22cbd0") } } });
-    const h = host as unknown as Record<string, unknown>;
-    h.settings = { get: () => ({}) };
-    const db = new FakeStashDB();
-    db.scenes = [LOCAL_SCENE];
-    for (let i = 0; i < 50 && !(await localScanStep(host, { stashdb: db })).done; i++);
-    h.kinds = { ...host.kinds, browse: etherBrowse(host.storedItems("scene") as KindItemInput[]).browse };
-    const r = (await answer(host, { operationName: "FindScene", variables: { id: LOCAL_ID } }, { stashdb: db })) as { data: { findScene: Found } };
-    const best = r.data.findScene.sceneStreams.find((s) => s.label.includes("2160p"))!;
-    const named = (await stashRoute(host, { method: "GET", path: best.url.replace(/^\/stash/, "").split("?")[0]!, query: Object.fromEntries(new URLSearchParams(best.url.split("?")[1])) })).media?.source;
-    assert.ok(named?.startsWith("l-"), String(named));
-    assert.match(r.data.findScene.paths.stream, new RegExp(`source=${named}&fallback=1`));
   });
 });

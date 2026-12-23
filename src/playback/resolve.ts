@@ -276,8 +276,7 @@ async function onMergedTwin(host: Host, request: ResolveRequest): Promise<Resolv
 
 /**
  * Ether's Play or menu pick of a Scene: the sources to open (`answer`). A VR Scene's carry
- * `allowStereo` (Ether v0.4.2, ether#1803; ignored before): without it Ether leaves a source it
- * reads as 3D out of an automatic Play, the ones after a named first choice (`directVersion`) too.
+ * `allowStereo` (ether#1803): without it Ether leaves a source it reads as 3D out of an automatic Play.
  */
 export async function resolve(host: Host, given: ResolveRequest, now = Date.now()): Promise<object> {
   if (!given.item?.id) return { sources: [], reasons: ["No Scene in the request."] };

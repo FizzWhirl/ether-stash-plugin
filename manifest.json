@@ -2,7 +2,7 @@
   "id": "community.fizzwhirl.stash-apps",
   "name": "Adult scene apps (Stash)",
   "version": "1.0.0",
-  "minEther": "0.4.1",
+  "minEther": "0.4.2-beta.10",
   "description": "A StashDB or ThePornDB Catalogue in Ether, served as a Stash server for StashFlow and Kodi. Plays Scenes through Ether's sources and from your own folders. Adults only (18+).",
   "ether": {
     "protocol": 1,
@@ -593,7 +593,7 @@
           {
             "key": "import",
             "title": "Choose what to import",
-            "body": "With StashDB, choose its Scope first: a smaller one later removes untouched Scenes. ThePornDB's settings need a ThePornDB API token. The rest narrow what both sources keep.",
+            "body": "With StashDB, choose its Scope first: a smaller one later removes untouched Scenes. Each source's settings show once it is connected. The rest narrow what both sources keep.",
             "fields": [
               "stashdbScope",
               "importFromYear",

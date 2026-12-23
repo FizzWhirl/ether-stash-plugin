@@ -1,8 +1,6 @@
 // A Viewer's chosen version of a Scene (local library ticket 11, grilling decision 16): the Local
 // file or Release a Viewer last picked in StashFlow's versions menu plays for that Viewer next
-// time, and nobody else's Play changes. A VR Scene's Direct names a first choice for every Viewer,
-// Kodi included (`directVersion`): Ether v0.4.1 leaves a Release it reads as 3D out of a Play that
-// names none.
+// time, and nobody else's Play changes.
 //
 // **Where the choice is seen:** a menu link (`stream.m3u8?resolution=…`) comes through the adapter's
 // stream route, which knows the Viewer (`X-Ether-Viewer`); the resolver does not. So the route
@@ -22,9 +20,7 @@
 // `CHOICES_PER_KEY` Scenes (the oldest dropped), inside Ether's 10,000-key allowance.
 
 import type { KvService, Host } from "../host.ts";
-import { isVrScene } from "../catalogue/vr.ts";
-import { isToken, releaseToken, sourceIdOf, sourceOfToken, tokenOfSource } from "../playback/choice.ts";
-import { defaultRelease } from "../playback/resolve.ts";
+import { isToken, releaseToken, sourceOfToken, tokenOfSource } from "../playback/choice.ts";
 import { isLocalSourceId, localFileSources } from "../local/sources.ts";
 import { fnv1a } from "../local/store.ts";
 import { storedReleases } from "./stash-scene.ts";
@@ -102,22 +98,6 @@ export async function forgetDeletedSceneVersion(kv: KvService, viewer: string, s
   } catch {
     // Storage unreadable: a choice no longer offered is ignored anyway (`chosenVersion`).
   }
-}
-
-/**
- * The Local file or Release Direct's ticket names (with `fallback: true`) for a Viewer: their remembered pick
- * (`chosenVersion`, not for Kodi, which plays Direct alone); else, for a VR Scene (`isVrScene`), what
- * Play would try first, the best Local file or the first Release in Play's order, so a Release
- * Ether reads as 3D still plays (Ether v0.4.1 leaves those out of an unnamed Play; ether-0330
- * spec); else none: Ether chooses.
- */
-export async function directVersion(host: Host, item: { id: string; fields?: Record<string, unknown> | null }, options: { viewer?: string | null; kodi?: boolean; away?: boolean }): Promise<string | undefined> {
-  const chosen = options.kodi ? undefined : await chosenVersion(host, options.viewer, item.id);
-  if (chosen || !isVrScene(item)) return chosen;
-  const local = await localFileSources(host, item.id);
-  if (local[0]) return local[0].id;
-  const first = await defaultRelease(host, item.id, options.away === true);
-  return first ? sourceIdOf(first) : undefined;
 }
 
 /** The Viewer's remembered version of the Scene, when it is still offered; undefined otherwise. */
