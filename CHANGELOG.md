@@ -364,8 +364,7 @@ libraries, are not touched.
   Studios imported for a Favourite, ThePornDB's Scenes (counted about
   once a day by its sync), and says when ThePornDB has asked the add-on to wait, and until when.
 - **On a StashDB-only install too:** **Leave out these Tags** and **Leave out these Studios**
-  choices now say their source first ("StashDB · Part of Big Network"); StashDB's card on Ether's Integrations page reads "the
-  Catalogue's record when ThePornDB is used too" and asks for an invited account's key; the
+  choices now say their source first ("StashDB · Part of Big Network"); the
   folder scan's progress line, while Local Scenes are looked up again, no longer names StashDB.
 - **A first scan of a large local library writes far less to the drive:** the add-on saved its whole list of waiting
   files every 2 seconds while it read each one, which came to many GB for thousands of files. It now saves only the next few.
