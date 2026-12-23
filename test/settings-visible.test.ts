@@ -114,7 +114,7 @@ describe("settings shown only when they apply", () => {
 
   it("hide the Hint providers' and Packs' children while their switch is off", () => {
     const off = hidden({ hintProviders: false, packFavourites: false }, [STASHDB]);
-    for (const key of ["tpbHints", "porntubeHints", "asaHints", "packFavouritesNzbPerDay", "packFavouritesPerFavourite", "packFavouritesEveryDays"]) assert.ok(off.includes(key), key);
+    for (const key of ["tpbHints", "porntubeHints", "asaHints", "packFavouritesNzbPerDay"]) assert.ok(off.includes(key), key);
   });
 
   it("use a single condition per field, and test a key only for being saved", () => {

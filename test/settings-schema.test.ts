@@ -60,15 +60,13 @@ const V1_SETTINGS: Record<string, Record<string, unknown>> = {
   hintProviders: { kind: "bool", default: true },
   skipIndexers: { kind: "multiSelect", default: [] },
   awayMaxResolution: { kind: "select", default: "1080", options: ["1080", "720", "0"] },
-  prewarmPerDay: { kind: "number", default: 40 },
+  prepareAhead: { kind: "bool", default: true },
   packFavourites: { kind: "bool", default: true },
   packFavouritesNzbPerDay: { kind: "number", default: 40 },
   listGenders: { kind: "multiSelect", default: [], options: ["FEMALE", "MALE", "TRANSGENDER_FEMALE", "TRANSGENDER_MALE", "INTERSEX", "NON_BINARY"] },
   tpbHints: { kind: "bool", default: true },
   porntubeHints: { kind: "bool", default: true },
   asaHints: { kind: "bool", default: true },
-  packFavouritesPerFavourite: { kind: "number", default: 60 },
-  packFavouritesEveryDays: { kind: "number", default: 7 },
   localScanMinutes: { kind: "number", default: 60 },
   localLossPercent: { kind: "number", default: 10 },
   localMissingDays: { kind: "number", default: 7 },
@@ -176,11 +174,9 @@ describe("the settings an Owner sees", () => {
       "Adult Stremio addon hints",
       "Leave out these indexers",
       "Away from home, play first",
-      "New Scenes prepared a day",
+      "Prepare new Scenes ahead",
       "Read Favourites' Packs ahead of Play",
       "Usenet Packs read a day",
-      "Packs per Favourite",
-      "Look again every (days)",
     ]);
     assert.deepEqual(labels("Local files"), [
       "Scan every (minutes)",
@@ -241,7 +237,7 @@ describe("the settings an Owner sees", () => {
     for (const key of ["stashdbNotConnected", "theporndbNotConnected"]) assert.match(field(key).description!, /Settings › Integrations\. Its settings then show here\.$/, key);
     for (const key of ["theporndbRecentDays", "creatorSites", "jav", "movies"]) assert.doesNotMatch(field(key).description!, /API token/, key);
     for (const key of ["showUpcoming", "excludeTags", "excludeStudios", "minMinutes"]) assert.doesNotMatch(field(key).description!, /StashDB/, key);
-    for (const key of ["prewarmPerDay", "packFavourites", "tpbHints"]) assert.match(field(key).description!, /StashDB/, `${key} works on StashDB's Scenes or Favourites alone`);
+    for (const key of ["prepareAhead", "packFavourites", "tpbHints"]) assert.match(field(key).description!, /StashDB/, `${key} works on StashDB's Scenes or Favourites alone`);
   });
 
   // #83: a third choice, the default; a switch saved before it (true, false) shows and reads as On or Off.
@@ -268,7 +264,7 @@ describe("the settings an Owner sees", () => {
     const first = fields.find((f) => /\bpacks?\b/i.test(`${f.label} ${f.description ?? ""}`))!;
     assert.match(first.description!, /A Pack is a Release that holds many Scenes/);
     for (const text of shown) assert.doesNotMatch(text, /prewarm|site rip|megapack|the owner\b/i);
-    assert.match(field("prewarmPerDay").description!, /Prepared ahead/);
+    assert.match(field("prepareAhead").description!, /Prepared ahead/);
   });
 });
 

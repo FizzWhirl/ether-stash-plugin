@@ -1356,3 +1356,9 @@ Performer, Studio or Tag take StashDB ids only. No kind item field or manifest p
 - **Pack searches made that way are never kept** (`packSearch`), even with results: kept a day, they stood in for a Play's.
 - **On live, 2026-12-23:** of 43 Scenes Prepared ahead, 5 ended with a Release that plays; the recent-release feed alone had
   given 75 Scenes theirs.
+
+## #140 Fewer settings for preparing ahead (2026-12-24)
+
+- **`prepareAhead`** (a switch, `preparesAhead` in `prewarm-queue.ts`) took the place of `prewarmPerDay`; `PREWARM_PER_DAY`,
+  `LISTINGS_PER_FAVOURITE` and `RESCAN_MS` are fixed. The limits guarded indexer searches Background work no longer makes (#138).
+- **Off** stops queueing at every caller and the work itself; Scenes a Viewer opened (`asked.ts`) go on.

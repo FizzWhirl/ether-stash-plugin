@@ -241,7 +241,7 @@ background Usenet checks".
   Usenet check), kept short by its `t:` key, asked of debrid again through `release_files`
   (`checkDescriptors`) before a gained Scenes' Match and by Recheck.
 - **New Packs and new Scenes.** Each Favourite's Packs are searched again every
-  `packFavouritesEveryDays` (default 7), as now. On each pass the Scenes the Favourite gained on
+  `RESCAN_MS` (7 days; as built: the setting `packFavouritesEveryDays` until #140). On each pass the Scenes the Favourite gained on
   StashDB since its last pass are Matched against all its kept Packs. No Pack is listed again for
   them.
   *As built (ticket 05):* the record of Matched Packs also keeps the Scenes Matched for the

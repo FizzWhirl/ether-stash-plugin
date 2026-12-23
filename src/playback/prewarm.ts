@@ -51,7 +51,8 @@ import {
   PREWARM_DONE_MAX,
   PREWARM_RETRIES_MAX,
   PREWARM_RETRY_AFTER_MS,
-  prewarmPerDay,
+  PREWARM_PER_DAY,
+  preparesAhead,
   readPrewarmState,
   readQueue,
   readQueued,
@@ -90,13 +91,15 @@ export interface PrewarmStep {
  * room, else null. Queues the day's trending Scenes first.
  */
 export async function preparedAheadWanted(host: Host, now = Date.now(), stashdb?: StashDB): Promise<"opened" | "waiting" | null> {
-  await queueTrending(host, now, stashdb).catch(() => 0);
+  const on = await preparesAhead(host);
+  if (on) await queueTrending(host, now, stashdb).catch(() => 0);
   const state = await readPrewarmState(host.kv);
   // A Viewer opened or played a Scene with a Local file (`asked.ts`).
   if (state.current?.asked || (await askedScenes(host)).length > 0) return "opened";
+  if (!on) return null;
   const queue = await readQueue(host.kv);
   if (waiting(queue, state).length === 0 && dueRetries(state, now).length === 0) return null;
-  if (dayIsFull(state, now, await prewarmPerDay(host))) return null;
+  if (dayIsFull(state, now)) return null;
   return "waiting";
 }
 
@@ -197,10 +200,12 @@ export async function prewarmStep(given: Host, now = Date.now(), clock: () => nu
   const host = withoutModel(given);
   const kv = host.kv;
   const state = await readPrewarmState(kv).catch(() => emptyPrewarmState());
-  const left = waiting(await readQueue(kv), state);
-  const due = dueRetries(state, now).map((r) => r.id).filter((id) => !left.includes(id));
+  // Switched off: only Scenes a Viewer opened are worked on (`preparesAhead`).
+  const on = await preparesAhead(given);
+  const left = on ? waiting(await readQueue(kv), state) : [];
+  const due = on ? dueRetries(state, now).map((r) => r.id).filter((id) => !left.includes(id)) : [];
   const retryOf = (id: string) => (state.retries ?? []).find((r) => r.id === id);
-  let inHand = state.current && (state.current.asked || left.includes(state.current.id) || retryOf(state.current.id)) ? state.current.id : undefined;
+  let inHand = state.current && (state.current.asked || left.includes(state.current.id) || (on && retryOf(state.current.id))) ? state.current.id : undefined;
   // Scenes a Viewer opened or played go first (`asked.ts`): someone is looking at them now. A Scene
   // in hand that no Viewer opened is set aside, its run kept, and taken up again after.
   const asked = inHand === undefined || !state.current?.asked ? (await askedScenes(host))[0] : undefined;
@@ -233,13 +238,12 @@ export async function prewarmStep(given: Host, now = Date.now(), clock: () => nu
     return end(sentenceOf(state, 0), describe(state, 0, now));
   }
   /** Scenes still to try in this run after the one in hand: new ones and due retries. */
-  const rest = () => left.filter((x) => x !== id).length + dueRetries(state, now).filter((r) => r.id !== id && !left.includes(r.id)).length;
+  const rest = () => left.filter((x) => x !== id).length + due.filter((x) => x !== id).length;
   const retry = retryOf(id);
   const retryNumber = !isAsked && retry && !left.includes(id) ? retry.retried + 1 : undefined;
   // A new Scene or retry would pass today's limit: the rest wait for tomorrow (its want is gone too).
-  const perDay = await prewarmPerDay(given);
-  if (!isAsked && inHand !== id && dayIsFull(state, now, perDay)) {
-    return end(`${sentenceOf(state, left.length)} Today's limit of ${perDay} is reached.`, `${describe(state, left.length, now)} Today's limit of ${perDay} Scenes is reached; the rest wait for tomorrow.`);
+  if (!isAsked && inHand !== id && dayIsFull(state, now)) {
+    return end(`${sentenceOf(state, left.length)} Today's limit of ${PREWARM_PER_DAY} is reached.`, `${describe(state, left.length, now)} Today's limit of ${PREWARM_PER_DAY} Scenes is reached; the rest wait for tomorrow.`);
   }
   if (await playBeingPrepared(host, [id, ...(state.aside ? [state.aside.id] : [])], now)) {
     return reply({ done: false, progress: `${describe(state, left.length, now)} Waiting while a Play is prepared.`, continueInMs: PREWARM_YIELD_MS });

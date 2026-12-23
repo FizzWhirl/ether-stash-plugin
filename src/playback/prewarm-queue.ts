@@ -48,23 +48,25 @@ export const PREWARM_PER_DAY = 40;
 /** The UTC day of `now`, `YYYY-MM-DD`. */
 export const utcDay = (now: number) => new Date(now).toISOString().slice(0, 10);
 
-/** The owner's setting for Scenes a day (`prewarmPerDay`), `PREWARM_PER_DAY` when unset; 0 means no limit. */
-export const PREWARM_DAY_SETTING = "prewarmPerDay";
+/** The Owner's switch "Prepare new Scenes ahead" (on unless switched off). */
+export const PREPARE_AHEAD_SETTING = "prepareAhead";
 
-export async function prewarmPerDay(host: { settings?: { get(): Record<string, unknown> | Promise<Record<string, unknown>> } }): Promise<number> {
-  let raw: unknown;
+/**
+ * Whether new, trending and Group Scenes are Prepared ahead. Off, none is queued and none queued
+ * before is worked on; a Scene with a Local file that a Viewer opens is still looked for (`asked.ts`).
+ */
+export async function preparesAhead(host: { settings?: { get(): Record<string, unknown> | Promise<Record<string, unknown>> } }): Promise<boolean> {
   try {
-    raw = (await host.settings?.get())?.[PREWARM_DAY_SETTING];
+    const on = (await host.settings?.get())?.[PREPARE_AHEAD_SETTING];
+    return on !== false && on !== "false";
   } catch {
-    raw = undefined;
+    return true;
   }
-  const value = typeof raw === "number" ? raw : typeof raw === "string" && raw.trim() !== "" ? Number(raw) : NaN;
-  return Number.isFinite(value) && value >= 0 ? Math.floor(value) : PREWARM_PER_DAY;
 }
 
-/** Whether today's Scenes (`limit` a day; 0 means no limit) have been started. */
-export function dayIsFull(state: PrewarmState, now: number, limit: number = PREWARM_PER_DAY): boolean {
-  return limit > 0 && state.today?.day === utcDay(now) && state.today.started >= limit;
+/** Whether today's Scenes (`PREWARM_PER_DAY`) have been started. */
+export function dayIsFull(state: PrewarmState, now: number): boolean {
+  return state.today?.day === utcDay(now) && state.today.started >= PREWARM_PER_DAY;
 }
 /** A Scene with nothing to play yet is tried again this long after its first try (each once), then dropped. */
 export const PREWARM_RETRY_AFTER_MS: readonly number[] = [12, 24, 72].map((h) => h * 60 * 60 * 1000);

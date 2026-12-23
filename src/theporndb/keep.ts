@@ -36,7 +36,7 @@ import type { Host, KindItemInput } from "../host.ts";
 import { withLocalFile } from "../local/file-marks.ts";
 import { LocalFileStore } from "../local/store.ts";
 import { ReleaseStore } from "../playback/store.ts";
-import { PREWARM_PER_SYNC, queueForPrewarm } from "../playback/prewarm-queue.ts";
+import { preparesAhead, PREWARM_PER_SYNC, queueForPrewarm } from "../playback/prewarm-queue.ts";
 import type { StashScene } from "../stashdb/client.ts";
 import { plain } from "../matching/fold-name.ts";
 import { readJSON } from "../storage.ts";
@@ -233,7 +233,7 @@ export async function keepThePornDBScenes(host: Host, given: StashScene[], nowMs
   const written = wanted.map((each) => withStashDbPerformers(each, twins));
   const items = written.map((s) => (local.has(s.id) ? withLocalFile(sceneToItem(s, true, filters)) : sceneToItem(s, available.has(s.id), filters)));
   await kinds.upsert(KIND, items);
-  if (options.newScenes) {
+  if (options.newScenes && (await preparesAhead(host))) {
     const isNew = (s: StashScene) => nowMs - Date.parse(s.created) <= NEW_SCENE_WITHIN_MS;
     await queueForPrewarm(host.kv, written.map((scene, i) => ({ scene, item: items[i]!, isNew: isNew(scene) })), PREWARM_PER_SYNC, nowMs);
   }

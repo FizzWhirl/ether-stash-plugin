@@ -13,7 +13,7 @@ import { readTrending } from "../catalogue/trending.ts";
 import type { Host, KindBrowseQuery, KindItemInput } from "../host.ts";
 import { instanceMemory } from "../instance-memory.ts";
 import { hidingStamp } from "../local/hidden.ts";
-import { queueItemsForPrewarm } from "../playback/prewarm-queue.ts";
+import { preparesAhead, queueItemsForPrewarm } from "../playback/prewarm-queue.ts";
 import { performerTwins } from "../theporndb/performer-pair-store.ts";
 import { readThePornDBKey } from "../theporndb/key.ts";
 import { studioTwins } from "../theporndb/stashdb-lists.ts";
@@ -137,7 +137,7 @@ export function sceneFinder(host: Host, viewer: FinderViewer, known: FinderKnown
         hiding,
       });
       // A Group's Scenes, listed or counted: queue the ones not ready for prewarming (2026-11-23).
-      if (groupId !== null) await queueItemsForPrewarm(host.kv, found.items, Date.now());
+      if (groupId !== null && (await preparesAhead(host))) await queueItemsForPrewarm(host.kv, found.items, Date.now());
       return found;
     },
 

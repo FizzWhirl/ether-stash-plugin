@@ -70,7 +70,7 @@ describe("the Status page", () => {
 
   it("shows a set-up Owner Catalogue, Playing and Background work, and nothing else", async () => {
     const { h, reads } = counted(well());
-    (h as { settings: unknown }).settings = { get: () => ({ stashdbScope: "whole", prewarmPerDay: 10 }) };
+    (h as { settings: unknown }).settings = { get: () => ({ stashdbScope: "whole" }) };
     put(h, "catalogue/state", catalogueState());
     put(h, "counts/meta", { version: 1, live: { scenes: 12_345, expected: 12_345, fromStart: true, at: new Date(NOW - 3 * HOUR).toISOString(), coverage: 1 } });
     put(h, "counts/live/availability", { yes: 4321, no: 8024 });
@@ -102,7 +102,7 @@ describe("the Status page", () => {
     assert.equal(value(d.playing, "available"), "4,321");
     assert.equal(value(d.playing, "waiting"), "2");
     assert.equal(value(d.playing, "today"), "3");
-    assert.equal(value(d.playing, "limit"), "10 a day");
+    assert.equal(value(d.playing, "limit"), "40 a day");
     for (const r of [...d.catalogue, ...d.playing]) {
       assert.equal(typeof r.value, "string");
       assert.ok(["default", "negative", "positive", "warning", "muted"].includes(r.tone));
@@ -211,16 +211,25 @@ describe("the Status page", () => {
 
   it("shows the daily limit reached as a plain row in Playing, never in Needs attention", async () => {
     const h = well();
-    (h as { settings: unknown }).settings = { get: () => ({ stashdbScope: "whole", prewarmPerDay: 3 }) };
-    put(h, "prewarm/state", { version: 1, done: [], prewarmed: 3, nothing: 0, skipped: 0, retries: [], today: { day: "2026-11-22", started: 3 } });
+    (h as { settings: unknown }).settings = { get: () => ({ stashdbScope: "whole" }) };
+    put(h, "prewarm/state", { version: 1, done: [], prewarmed: 3, nothing: 0, skipped: 0, retries: [], today: { day: "2026-11-22", started: 40 } });
     const body = await statusPage(h, NOW);
-    assert.equal(value(body.data.playing, "today"), "3");
+    assert.equal(value(body.data.playing, "today"), "40");
     const limit = body.data.playing.find((r) => r.key === "limit")!;
-    assert.equal(limit.value, "3 a day, reached: more Scenes are prepared ahead tomorrow");
+    assert.equal(limit.value, "40 a day, reached: more Scenes are prepared ahead tomorrow");
     assert.equal(limit.tone, "default");
     assert.deepEqual(body.data.attention, []);
     assert.ok(!panelTitles(body.spec).includes("$t:statusAttentionPanel"));
     assert.equal((await health(h)).status, "ok");
+  });
+
+  it("says preparing ahead is switched off", async () => {
+    const h = well();
+    (h as { settings: unknown }).settings = { get: () => ({ stashdbScope: "whole", prepareAhead: false }) };
+    put(h, "prewarm/queue", { version: 1, ids: ["a"] });
+    const body = await statusPage(h, NOW);
+    assert.equal(value(body.data.playing, "limit"), "Preparing new Scenes ahead is switched off");
+    assert.equal(value(body.data.playing, "waiting"), "0");
   });
 
   it("keeps literal user-visible text out of the page, with or without Needs attention", async () => {
