@@ -44,6 +44,28 @@ libraries, are not touched.
   name with another, or a Hint provider's whose Scene has several Performers, held up every release
   behind it.
 
+  A release ThePornDB keeps answering with an error no longer holds them up either: it is
+  tried again after 5 minutes, then about once an hour, and given up only when it still fails more
+  than a day after the first error. With StashDB too, a JAV title found while StashDB was unreachable is kept once it answers.
+
+- **JAV titles no longer come in as movies:** ThePornDB lists some JAV titles among its movies. One
+  whose title starts with its product code is now a JAV title: Scene type JAV, its code kept, and
+  kept only with **ThePornDB's JAV titles** switched on as well as **ThePornDB's movies**.
+  The recent-release feed Matches a Release named by such a title's code too.
+
+- **Trending on StashDB** is no longer listed without a StashDB key: neither the Group nor, with
+  ThePornDB alone, the saved filter.
+
+- **A Local Scene's Performers have their photos again,** from StashDB.
+
+- **A Local Scene folded into another Scene still plays** in an app that kept its link: Play opens the
+  Scene it became.
+
+- **Scene type is a filter in apps that browse Ether's own library,** such as Vela: JAV or Movie.
+
+- **Kodi:** a Studio, Performer or Tag opened there shows the Scenes that arrive in time, and Background
+  work fetches the rest of a long list. ThePornDB's Scene covers now show in Kodi.
+
 - **Direct link to Stash in guided set-up:** the **Connect an app** step now links directly to
   `/apps/plugin:community.fizzwhirl.stash-apps:stash` (**Turn on Stash in Apps**) so you land on the
   Stash tab in Apps even while it is turned off.

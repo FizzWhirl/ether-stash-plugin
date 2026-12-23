@@ -126,6 +126,8 @@ export interface StashScene {
    * (`theporndb/jav-movies.ts`); absent for a Scene. StashDB has none.
    */
   sceneType?: SceneType;
+  /** ThePornDB only: a JAV title it lists among its movies, so it is read by id from `/movies`. */
+  listedAmongMovies?: true;
 }
 
 /** What a ThePornDB Scene is besides a Scene, as the `sceneType` field spells it (the manifest declares the values). */
@@ -490,9 +492,9 @@ export interface StashDB {
   performersByName?(name: string): Promise<NamedPerformer[]>;
   /**
    * Performers by id, in order, as `performersByName` answers them (a deleted or merged one says
-   * so); an unknown id is null. One request for at most `PERFORMERS_BY_ID`.
+   * so); an unknown id is null. One request for at most `PERFORMERS_BY_ID`. Gives up after `timeoutMs`.
    */
-  performersById?(ids: string[]): Promise<(NamedPerformer | null)[]>;
+  performersById?(ids: string[], timeoutMs?: number): Promise<(NamedPerformer | null)[]>;
   /**
    * StashDB's scene search for `term` (`searchScenes`), best first, at most `perPage`: any word may
    * match the title, Performers, Studio, date or code. For Local files named without a date
@@ -792,12 +794,12 @@ export function createStashDB(options: StashDBOptions): StashDB {
       const q = `query PerformersByName($s: String!) { searchPerformer(term: $s, limit: ${NAMED_PERFORMERS}) { ${NAMED_PERFORMER_FIELDS} } }`;
       return (await call<{ searchPerformer: NamedPerformer[] | null }>(q, { s: name.trim() })).searchPerformer ?? [];
     },
-    async performersById(ids) {
+    async performersById(ids, timeoutMs) {
       const list = ids.slice(0, PERFORMERS_BY_ID);
       if (list.length === 0) return [];
       // p0: findPerformer(id: $i0) { … } …, one id each.
       const q = `query PerformersById(${list.map((_, i) => `$i${i}: ID!`).join(", ")}) { ${list.map((_, i) => `p${i}: findPerformer(id: $i${i}) { ${NAMED_PERFORMER_FIELDS} }`).join(" ")} }`;
-      const data = await call<Record<string, NamedPerformer | null>>(q, Object.fromEntries(list.map((id, i) => [`i${i}`, id])));
+      const data = await call<Record<string, NamedPerformer | null>>(q, Object.fromEntries(list.map((id, i) => [`i${i}`, id])), timeoutMs);
       return list.map((_, i) => data[`p${i}`] ?? null);
     },
     async searchScenes(term, perPage) {

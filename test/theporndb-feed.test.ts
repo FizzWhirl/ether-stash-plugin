@@ -12,6 +12,7 @@ import { KIND } from "../src/catalogue/kind.ts";
 import { PROVIDERS } from "../src/hints/providers.ts";
 import type { HostFetchRequest } from "../src/host.ts";
 import { handle } from "../src/plugin.ts";
+import { feedStep, readFeedState } from "../src/playback/feed.ts";
 import type { Candidate } from "../src/playback/search.ts";
 import { ReleaseStore } from "../src/playback/store.ts";
 import { dayOf, lookedUpOn } from "../src/scope/seen.ts";
@@ -108,6 +109,15 @@ async function backgroundWork(w: Install): Promise<void> {
   throw new Error("Background work never ended");
 }
 
+/** The feed's own steps for this many minutes, the clock moving as each asks (half an hour once it is done). */
+async function feedFor(w: Install, minutes: number): Promise<void> {
+  const until = Date.now() + minutes * 60_000;
+  while (Date.now() < until) {
+    const step = await feedStep(w.h, Date.now());
+    mock.timers.setTime(Math.min(until, Date.now() + (step.done ? 30 * 60_000 : Math.max(100, step.continueInMs ?? 0))));
+  }
+}
+
 function withClock(test: () => Promise<void>): () => Promise<void> {
   return async () => {
     mock.timers.enable({ apis: ["Date"], now: T0 });
@@ -193,6 +203,78 @@ describe("the feed on a ThePornDB-only install", () => {
     w.indexed.push(release("OnlyBBC", bbc[0]!, 1), release("SoloLounge", soloScenes[0]!, 2));
     await backgroundWork(w);
     assert.deepEqual(w.kept(), ["Behind The Booty", "Morning Light"], "it, and the release behind it");
+  }));
+
+  /** The releases the feed still has to Match, waiting for a retry or not. */
+  const waiting = async (w: Install) => {
+    const s = await readFeedState(w.h);
+    return [...s.queue, ...(s.putBack ?? [])].map((q) => q.title);
+  };
+  const badRelease = (n: string): Candidate => ({ title: `OnlyBBC 26 12 10 Broken ${n} Some Title XXX 1080p MP4-WRB`, infoHash: n.length.toString(16).repeat(40), seeders: 10, indexer: "x", cached: true });
+  const HOUR = 60;
+
+  it("does not let a release ThePornDB keeps answering badly hold the others or the run, and gives it up after a day", withClock(async () => {
+    for (const status of [500, 422]) {
+      const w = install();
+      // ThePornDB fails for one Performer's name; the release naming them is first in the queue.
+      w.tpdb.broken = (url) => (url.pathname === "/performers" && url.searchParams.get("q")?.startsWith("Broken") ? status : null);
+      const bad = badRelease("Name");
+      w.indexed.push(bad, ...bbc.map((s, k) => release("OnlyBBC", s, k + 1)));
+      await feedFor(w, 2);
+      assert.deepEqual(w.kept(), ["Behind The Booty", "Late Checkout", "Pool Party"], `the releases behind it (HTTP ${status})`);
+      const s = await readFeedState(w.h);
+      assert.deepEqual([s.queue.length, s.last?.matched, s.run], [0, 3, undefined], "the run has finished");
+
+      const before = w.tpdb.received.length;
+      await feedFor(w, 23 * HOUR);
+      assert.deepEqual(await waiting(w), [bad.title], "still tried within the day");
+      const retries = w.tpdb.received.length - before;
+      assert.ok(retries >= 20 && retries <= 26, `${retries} retries in 23 hours: about one an hour`);
+      assert.equal((await readFeedState(w.h)).last?.at !== undefined, true);
+      w.indexed.push(release("SoloLounge", soloScenes[0]!, 9));
+      await feedFor(w, 40);
+      assert.ok(w.kept().includes("Morning Light"), "a later read's release is Matched meanwhile");
+      await feedFor(w, 2 * HOUR);
+      assert.deepEqual(await waiting(w), [], "given up");
+    }
+  }));
+
+  it("loses no release while ThePornDB answers nobody for most of a day, and asks it little", withClock(async () => {
+    for (const down of ["a 503", "no answer"]) {
+      const w = install();
+      w.indexed.push(...bbc.map((s, k) => release("OnlyBBC", s, k + 1)), ...["A", "Bb", "Ccc"].map((n) => badRelease(`N${n}`)));
+      if (down === "a 503") w.tpdb.broken = () => 503;
+      let failed = 0;
+      if (down === "no answer") {
+        const fetch = w.tpdb.fetch.bind(w.tpdb);
+        w.tpdb.fetch = async (r) => { if (w.tpdb.down) failed++; return fetch(r); };
+        w.tpdb.down = "context deadline exceeded";
+      }
+      await feedFor(w, 20 * HOUR);
+      assert.deepEqual(w.kept(), []);
+      assert.equal((await waiting(w)).length, 6);
+      const asked = w.tpdb.received.length + failed;
+      assert.ok(asked <= 25, `asked ${asked} times in 20 hours`);
+      w.tpdb.broken = null;
+      w.tpdb.down = null;
+      await feedFor(w, 65);
+      assert.deepEqual(w.kept(), ["Behind The Booty", "Late Checkout", "Pool Party"], down);
+    }
+  }));
+
+  it("loses no release while ThePornDB answers Performers but no Scenes", withClock(async () => {
+    const w = install();
+    w.indexed.push(...bbc.map((s, k) => release("OnlyBBC", s, k + 1)));
+    w.tpdb.broken = (url) => (url.pathname.startsWith("/scenes") ? 500 : null);
+    for (let h = 0; h < 20; h++) {
+      // Each hour brings a release of a new Performer, whose name ThePornDB answers.
+      w.indexed.push({ title: `OnlyBBC 26 12 11 Other Person${"abcdefghijklmnopqrst"[h]} Some Title XXX 1080p MP4-WRB`, infoHash: (h + 100).toString(16).padStart(40, "0"), seeders: 1, indexer: "x", cached: true });
+      await feedFor(w, HOUR);
+    }
+    assert.deepEqual(w.kept(), []);
+    w.tpdb.broken = null;
+    await feedFor(w, 65);
+    assert.deepEqual(w.kept(), ["Behind The Booty", "Late Checkout", "Pool Party"]);
   }));
 
   it("Matches a Porn Tube entry whose Scene has two Performers", withClock(async () => {

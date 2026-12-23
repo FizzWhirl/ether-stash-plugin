@@ -10,7 +10,6 @@ import type { KindBrowseQuery, KindItemInput } from "../src/host.ts";
 import { localScanStep } from "../src/local/scan.ts";
 import { LOCAL_LIBRARY_PAGE, localScanCountRows, type LocalLibraryPage } from "../src/local/page.ts";
 import { handle } from "../src/plugin.ts";
-import { localFileSources } from "../src/local/sources.ts";
 import { UNMATCHED_GROUP } from "../src/stash/groups.ts";
 import { countLibrary } from "../src/stash/counts.ts";
 import { answer } from "../src/stash/graphql.ts";
@@ -18,6 +17,7 @@ import type { StashScene } from "../src/stashdb/client.ts";
 import type { FakeFile } from "../src/testing/fake-folders.ts";
 import { EtherStores, REPORT_TRIP_MS } from "../src/testing/ether-stores.ts";
 import { FakeStashDB } from "../src/testing/fake-stashdb.ts";
+import { localFilesPlayed } from "../src/testing/local-play.ts";
 import { facetFilter, MemoryHost } from "../src/testing/memory-host.ts";
 import { restartInstanceForTest } from "../src/instance-memory.ts";
 
@@ -120,10 +120,8 @@ async function listed(ctx: Ctx, id: string): Promise<boolean> {
   return (r.data!.findScenes.scenes as { id: string }[]).some((s) => s.id === id);
 }
 
-/** The Local files belonging to the Scene itself. */
-async function localFiles(host: MemoryHost, id: string): Promise<string[]> {
-  return (await localFileSources(host, id)).map((s) => s.path.slice(ROOT.length + 1));
-}
+/** The Local files Play would play for the Scene. */
+const localFiles = (host: MemoryHost, id: string) => localFilesPlayed(host, ROOT, id);
 
 const exists = (host: MemoryHost, id: string) => host.storedItems("scene").some((i) => i.id === id);
 
@@ -157,7 +155,7 @@ describe("a Local Scene whose file StashDB now fingerprints", () => {
     assert.equal(exists(ctx.host, LOCAL), true, "an hour later it is not looked up again yet");
     await scan(ctx, T + 8 * DAY);
     assert.deepEqual(await localFiles(ctx.host, ABSTINENCE), [FILE]);
-    assert.deepEqual([await localFiles(ctx.host, LOCAL), await listed(ctx, LOCAL)], [[], false], "the Local Scene goes from every list");
+    assert.deepEqual([await localFiles(ctx.host, LOCAL), await listed(ctx, LOCAL)], [[FILE], false], "the Local Scene goes from every list, and an app that still asks for it plays the StashDB Scene");
   });
 
   it("is kept out of sight while Viewers' history is merged, then goes after 30 days", async () => {
@@ -226,7 +224,7 @@ describe("a Local Scene whose file StashDB now fingerprints", () => {
     stashdbLearns(ctx);
     await scan(ctx, T + 8 * DAY);
     assert.deepEqual((await localFiles(ctx.host, ABSTINENCE)).sort(), ["copy/again.mp4", FILE].sort());
-    assert.deepEqual(await localFiles(ctx.host, LOCAL), []);
+    assert.deepEqual((await localFiles(ctx.host, LOCAL)).sort(), ["copy/again.mp4", FILE].sort(), "asked for still, it plays the StashDB Scene");
   });
 });
 
@@ -298,7 +296,7 @@ describe("a fold while a move is still unconfirmed", () => {
     tree[FILE] = video();
     await scan(ctx, T + 8 * DAY + 2 * 60 * 60_000);
     assert.ok((await localFiles(ctx.host, ABSTINENCE)).includes(FILE));
-    assert.deepEqual(await localFiles(ctx.host, LOCAL), []);
+    assert.deepEqual(await localFiles(ctx.host, LOCAL), await localFiles(ctx.host, ABSTINENCE), "asked for still, it plays the StashDB Scene");
   });
 });
 

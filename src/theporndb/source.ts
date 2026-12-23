@@ -23,7 +23,7 @@ import { readJSON } from "../storage.ts";
 import type { ScenePage, StashImage, StashScene } from "../stashdb/client.ts";
 import { productCode } from "../matching/product-code.ts";
 import { plain } from "../matching/fold-name.ts";
-import { sceneTypeOf, type ThePornDBList } from "./jav-movies.ts";
+import { sceneKindOf, type ThePornDBList } from "./jav-movies.ts";
 import { CHANGES_PER_PAGE, PER_PAGE, RESULT_CAP, type ThePornDB, type TpdbPerformer, type TpdbScene, type TpdbSite } from "./client.ts";
 
 /**
@@ -262,7 +262,7 @@ const known = (identity: PerformerIdentity) => (identity.birthday || identity.st
  * too, with its `sceneType`; a JAV title's code is its product code (`jav-movies.ts`).
  */
 export function sceneFromThePornDB(s: TpdbScene): StashScene {
-  const sceneType = sceneTypeOf(s.type);
+  const kind = sceneKindOf(s);
   const seen = new Set<string>();
   const performers: StashScene["performers"] = [];
   for (const p of s.performers ?? []) {
@@ -296,7 +296,7 @@ export function sceneFromThePornDB(s: TpdbScene): StashScene {
     production_date: null,
     duration: s.duration ?? null,
     fingerprints: (s.hashes ?? []).map((h) => ({ hash: h.hash, algorithm: h.type.toUpperCase(), duration: h.duration ?? 0, submissions: 1, reports: 0 })),
-    code: sceneType === "JAV" ? productCode(s.external_id, s.title) : null,
+    code: kind.sceneType === "JAV" ? productCode(s.external_id, s.title) : null,
     director: s.directors?.[0]?.name ?? null,
     deleted: false,
     created: s.created,
@@ -306,7 +306,7 @@ export function sceneFromThePornDB(s: TpdbScene): StashScene {
     performers,
     tags: (s.tags ?? []).filter((t) => t.uuid && t.name).map((t) => ({ id: thePornDbId(t.uuid), name: t.name })),
     images: images(s),
-    ...(sceneType ? { sceneType } : {}),
+    ...kind,
   };
   return scene;
 }
@@ -379,7 +379,7 @@ export interface ThePornDBSourceOptions {
   /**
    * The list a Scene is on, by its id: ThePornDB answers a JAV title or movie by id only on its own
    * list (`/scenes/<uuid>` is a 404, measured 2026-12-19). Default: `/scenes`. The install's sources
-   * read it from the kept item's Scene type (`keptListOf`).
+   * read it from the kept item (`keptListOf`).
    */
   listOf?: (id: string) => Promise<ThePornDBList>;
 }

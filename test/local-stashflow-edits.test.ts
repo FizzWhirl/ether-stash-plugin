@@ -190,6 +190,53 @@ describe("StashFlow's Save on a Local Scene", () => {
   });
 });
 
+describe("a Local Scene's Performers", () => {
+  const photo = "https://stashdb.org/images/aaaaaaaa-0000-4000-8000-000000000001";
+  const photos = async (ctx: Ctx) => {
+    const r = (await answer(ctx.host, { operationName: "FindScene", query: `query FindScene($id: ID) { findScene(id: $id) { performers { id image_path } } }`, variables: { id: LOCAL } }, { stashdb: ctx.db, viewer: "7", names: async () => [] })) as { data: { findScene: { performers: { id: string; image_path: string | null }[] } } };
+    return r.data.findScene.performers.map(({ id, image_path }) => ({ id, image_path }));
+  };
+
+  it("show StashDB's photo, as on a StashDB Scene, asked of StashDB once", async () => {
+    // Live trial 2026-11-27: a Local Scene's Performer had no image_path.
+    const ctx = await setup();
+    ctx.db.details.performer = (p) => (p.id === "p-nomi" ? { images: [{ url: photo, width: 600 }] } : {});
+    await save(ctx, { id: LOCAL, organized: true, performer_ids: ["p-nomi", "p-kira"], tag_ids: [] });
+    const want = [
+      { id: "p-nomi", image_path: `${photo}?size=600` },
+      { id: "p-kira", image_path: null },
+    ];
+    ctx.db.performersByIdAsked = [];
+    assert.deepEqual(await photos(ctx), want);
+    assert.deepEqual(await photos(ctx), want);
+    assert.deepEqual(ctx.db.performersByIdAsked, [["p-nomi", "p-kira"]]);
+  });
+
+  it("show without a photo while StashDB does not answer, asked for only briefly and not again for some minutes", async () => {
+    const ctx = await setup();
+    ctx.db.details.performer = () => ({ images: [{ url: photo, width: 600 }] });
+    await save(ctx, { id: LOCAL, organized: true, performer_ids: ["p-nomi"], tag_ids: [] });
+    const answers = ctx.db.performersById.bind(ctx.db);
+    const timeouts: (number | undefined)[] = [];
+    ctx.db.performersById = async (_ids, timeoutMs) => {
+      timeouts.push(timeoutMs);
+      throw new Error("StashDB unreachable: context deadline exceeded");
+    };
+    const realNow = Date.now;
+    try {
+      assert.deepEqual(await photos(ctx), [{ id: "p-nomi", image_path: null }]);
+      assert.deepEqual(await photos(ctx), [{ id: "p-nomi", image_path: null }]);
+      assert.deepEqual(timeouts, [2_000]);
+      ctx.db.performersById = answers;
+      const at = realNow() + 6 * 60_000;
+      Date.now = () => at;
+      assert.deepEqual(await photos(ctx), [{ id: "p-nomi", image_path: `${photo}?size=600` }]);
+    } finally {
+      Date.now = realNow;
+    }
+  });
+});
+
 describe("Catalogue ids only", () => {
   it("refuses a Studio, Performer or Tag id the Catalogue does not have, and saves nothing", async () => {
     const ctx = await setup();

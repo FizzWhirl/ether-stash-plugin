@@ -21,7 +21,8 @@
 //    the Catalogue (`keepThePornDBScenes`: with both keys, only when no StashDB Scene Matches it),
 //    that Scene alone: a Studio's whole history comes only from a Favourite (the Owner's
 //    decision, 2026-12-19). ThePornDB is paced (`theporndb/client.ts`): a release whose
-//    request has to wait goes back to the head of the queue, and the step comes back then;
+//    request has to wait goes back to the head of the queue, and the step comes back then; one it
+//    answers badly for is put back for a later retry (`putBack`);
 // 4. stores the release for that Scene when it has nothing that plays now, so a Play needs no
 //    search. A debrid-cached torrent marks the Scene Available at once (`debrid_check` may run in a
 //    job). An NZB is checked on Usenet at once while the day's background checks last (Ether
@@ -63,8 +64,8 @@ import { ReleaseStore } from "./store.ts";
 import { checkForScene } from "./usenet.ts";
 import { applyVerdict } from "./verdict.ts";
 import { noteIndexerAnswer } from "../status/setup.ts";
-import { PER_PAGE } from "../theporndb/client.ts";
-import { thePornDBWaiting } from "../theporndb/refusals.ts";
+import { PER_PAGE, type ThePornDB } from "../theporndb/client.ts";
+import { thePornDBKeyRejected, thePornDBWaiting } from "../theporndb/refusals.ts";
 import type { TaskStep } from "../work/task.ts";
 import { noteLookedUp } from "../scope/seen.ts";
 import { creatorSiteLeftOut, keepThePornDBScenes, readCreatorSites } from "../theporndb/keep.ts";
@@ -98,18 +99,34 @@ export const CALL_BUDGET_MS = 4000;
 
 /**
  * A release waiting to be Matched; a Porn Tube one with its ThePornDB Scene once read
- * (`sceneOfQueued`); one named by a product code with the code's forms already looked up
+ * (`sceneOfQueued`); one named by a product code with how many of its searches were answered
  * (`javTitleOfRelease`); one whose Performers' days are asked one by one (`daysMatches`): so a
  * lookup thrown back by ThePornDB's pace goes on from the next request, never from the first again.
  */
 export type QueuedRelease = HintCandidate & {
   numbered?: StashScene | null;
-  codeFormsTried?: number;
+  codeSearchesDone?: number;
   /** ThePornDB's Scenes of its date that it Matches, by the Performer asked about (`daysMatches`). */
   days?: Record<string, StashScene[]>;
   /** With both keys: StashDB was asked and has no Scene for it, so ThePornDB is asked next. */
   notOnStashDB?: true;
+  /** Its bad answers from ThePornDB, and when the first came (ms). */
+  badAnswers?: { count: number; first: number };
+  /** Put back: when it is asked about again (ms). */
+  retryAt?: number;
 };
+
+/**
+ * Bad answers from ThePornDB (an error status, no answer, an answer that cannot be read) that give a
+ * queued release up, once the first is also `GIVE_UP_AFTER_MS` old: part of ThePornDB can fail for
+ * hours while the rest answers, and a release waiting then is as good as any. An outage longer than
+ * that can still cost the releases asked about in it.
+ */
+export const MAX_BAD_ANSWERS = 3;
+export const GIVE_UP_AFTER_MS = 24 * 60 * 60 * 1000;
+/** The wait before ThePornDB is asked again after its first bad answer is `FEED_RETRY_MS`; after a later one, this. */
+const LATER_RETRY_MS = 60 * 60 * 1000;
+const retryWait = (badAnswers: number) => (badAnswers <= 1 ? FEED_RETRY_MS : LATER_RETRY_MS);
 
 export interface FeedState {
   v: 1;
@@ -129,6 +146,14 @@ export interface FeedState {
   stashIds?: string[];
   /** The next deeper page of TPB's `stashdb_cat`. */
   tpbSkip?: number;
+  /** Releases waiting for their `retryAt`, apart from the queue so that neither it nor the run waits for them. */
+  putBack?: QueuedRelease[];
+  /**
+   * Set by a bad answer from ThePornDB, removed by a good one: the release it was for, and, once two
+   * different releases in a row had one, until when nothing is asked of ThePornDB (it may be down
+   * for everyone) and how often that wait was set.
+   */
+  bad?: { release: string; until?: number; waits: number };
   /** What failed on the last poll (an indexer read, a Hint provider). */
   errors?: string[];
   /** The last finished run, for the Diagnostics page. */
@@ -196,21 +221,33 @@ export const leadNames = (words: string[]) => [words.slice(0, 2).join(" "), ...(
 /** Whether the feed can be read here: Ether's indexers, the kinds and a Catalogue source's key. */
 const feedReadable = async (host: Host) => !!host.sources && !!host.kinds && ((await readApiKey(host)) !== null || (await readThePornDBKey(host)) !== null);
 
-/** Wanted when the feed is due or releases wait to be matched. */
+/** Wanted when the feed is due, or releases wait to be Matched or for a retry that is due. */
 export async function feedWanted(host: Host, now = Date.now()): Promise<boolean> {
   if (!(await feedReadable(host))) return false;
   const s = await readFeedState(host);
-  const due = readDueAt(s);
+  const due = dueAt(s);
   return due === null || now >= due || s.queue.length > 0 || (s.stashIds?.length ?? 0) > 0;
 }
 
-/** Due a minute short of `FEED_EVERY_MS` after the last read, so a want read just early still reads it; null: never read, due now. */
-const readDueAt = (s: FeedState): number | null => (s.polledAt === undefined ? null : s.polledAt + FEED_EVERY_MS - 60_000);
+/** Whether as many releases wait as are held: the indexers are not read, since what they gave would be lost. */
+const full = (s: FeedState) => s.queue.length + (s.putBack?.length ?? 0) >= MAX_QUEUE;
+
+/**
+ * When the indexers are next read: a minute short of `FEED_EVERY_MS` after the last read, so a want
+ * read just early still reads it; null: never read, due now.
+ */
+const readDueAt = (s: FeedState): number | null => (full(s) ? Infinity : s.polledAt === undefined ? null : s.polledAt + FEED_EVERY_MS - 60_000);
+
+/** When the feed next has work with an empty queue: its next read or its next retry, whichever is first. */
+function dueAt(s: FeedState): number | null {
+  const read = readDueAt(s);
+  return read === null ? null : Math.min(read, ...(s.putBack ?? []).map((q) => q.retryAt ?? 0));
+}
 
 /** When the feed next falls due; null when it cannot be read here or has never been read (due now). */
 export async function feedDueAt(host: Host): Promise<number | null> {
   if (!(await feedReadable(host))) return null;
-  return readDueAt(await readFeedState(host));
+  return dueAt(await readFeedState(host));
 }
 
 /** Run now: the feed due at once (its last read forgotten); false when it cannot be read here. */
@@ -234,14 +271,17 @@ export async function feedStep(host: Host, now = Date.now(), clock: () => number
   const db = stashdb ?? (apiKey ? stashdbFor(host, apiKey) : null);
   const tpdbKey = await readThePornDBKey(host);
   // StashDB's key removed from a both-keys install: ThePornDB adds only what Viewers look up (`key-removed.ts`).
-  const tpdb = tpdbKey && !(await stashDbKeyRemoved(host)) ? thePornDBFor(host, tpdbKey) : null;
+  const tpdb = tpdbKey && !(await stashDbKeyRemoved(host)) ? notingAnswers(thePornDBFor(host, tpdbKey), s) : null;
   // StashDB with its key first, the record; then ThePornDB with its token.
   const sources = catalogueSources({ stashdb: db, theporndb: tpdb, ids: kvIds(host.kv) });
-  // ThePornDB's JAV titles, while the Owner keeps them: a release named by its product code is looked up there.
-  const javTitles = tpdb && (await listsKept(host)).includes("jav") ? thePornDBSourceFor(host, tpdb, { list: "jav" }) : null;
-  const named = (title: string, maxAgeDays?: number) => !!sceneName(title, now, maxAgeDays) || (!!javTitles && releaseProductCode(title) !== null);
+  // Where a release named by a product code is looked up, while the Owner keeps JAV titles: ThePornDB's
+  // JAV list, then its movies, among which it lists some JAV titles (`theporndb/jav-movies.ts`).
+  const lists = tpdb ? await listsKept(host) : [];
+  const codeLists = tpdb && lists.includes("jav") ? (["jav", "movies"] as const).filter((list) => lists.includes(list)).map((list) => thePornDBSourceFor(host, tpdb, { list })) : [];
+  const named = (title: string, maxAgeDays?: number) => !!sceneName(title, now, maxAgeDays) || (codeLists.length > 0 && releaseProductCode(title) !== null);
   const run = (s.run ??= emptyRun());
-  if (s.queue.length === 0 && (s.stashIds?.length ?? 0) === 0 && (s.polledAt === undefined || now - s.polledAt >= FEED_EVERY_MS - 60_000)) {
+  takeRetriesDue(s, now);
+  if (s.queue.length === 0 && (s.stashIds?.length ?? 0) === 0 && now >= (readDueAt(s) ?? now)) {
     s.polledAt = now;
     s.errors = [];
     let answer: unknown = null;
@@ -265,7 +305,7 @@ export async function feedStep(host: Host, now = Date.now(), clock: () => number
       run.fresh++;
       if (!named(c.title)) continue;
       run.named++;
-      if (s.queue.length < MAX_QUEUE) s.queue.push(c);
+      if (!full(s)) s.queue.push(c);
     }
     if (s.seen.length > MAX_SEEN) s.seen = s.seen.slice(-MAX_SEEN);
     const hints = await pollHintCatalogues(host, now, new Set(s.hintSeen ?? []), s.tpbSkip ?? 0);
@@ -276,7 +316,7 @@ export async function feedStep(host: Host, now = Date.now(), clock: () => number
     for (const c of hints.candidates) {
       if (!named(c.title ?? "", Infinity)) continue;
       run.named++;
-      if (s.queue.length < MAX_QUEUE) s.queue.push(c);
+      if (!full(s)) s.queue.push(c);
     }
     // TPB's StashDB ids are asked about only with a StashDB key.
     if (sources.stashdb) s.stashIds = [...(s.stashIds ?? []), ...hints.stashIds].slice(0, MAX_STASH_IDS);
@@ -290,7 +330,7 @@ export async function feedStep(host: Host, now = Date.now(), clock: () => number
   let wait: Pick<FeedStep, "continueInMs" | "refused"> | null = null;
   while (sources.list.some((source) => source.scenesOn) && s.queue.length > 0 && looked < MAX_PER_CALL && clock() - started < CALL_BUDGET_MS) {
     const queued = s.queue.shift()!;
-    const { tpdbNumber: _number, numbered: _numbered, codeFormsTried: _tried, days: _days, notOnStashDB: _asked, ...c } = queued;
+    const { tpdbNumber: _number, numbered: _numbered, codeSearchesDone: _tried, days: _days, notOnStashDB: _asked, badAnswers: _bad, retryAt: _retry, ...c } = queued;
     looked++;
     const hint = HINT_PROVIDER.get(c.indexer ?? "") ?? null;
     let scene: StashScene | null = null;
@@ -298,12 +338,19 @@ export async function feedStep(host: Host, now = Date.now(), clock: () => number
     // A creator site's Scene on "Only when looked up": its Match alone brings it, so it is kept only
     // once its Release is stored (#83).
     let byReleaseOnly = false;
+    // Whether ThePornDB is being asked for this release's Scene: what fails then is its answer.
+    let askingThePornDB = false;
     try {
       for (const source of sources.list) {
         if (source.name === "stashdb" && queued.notOnStashDB) continue;
+        if (source.name === "theporndb" && (s.bad?.until ?? 0) > now) {
+          (s.putBack ??= []).push({ ...queued, retryAt: s.bad!.until! });
+          break;
+        }
+        askingThePornDB = source.name === "theporndb";
         scene = await sceneOfQueued(source, queued, now, hint ? Infinity : MAX_AGE_DAYS, ids);
-        // A release named by a JAV title's product code: looked up among ThePornDB's JAV titles.
-        if (!scene && source.name === "theporndb" && javTitles) scene = await javTitleOfRelease(javTitles, queued);
+        if (!scene && source.name === "theporndb") scene = await javTitleOfRelease(codeLists, queued);
+        askingThePornDB = false;
         if (scene) {
           // A ThePornDB Scene is in the Catalogue only once kept; one left out (What to import, a
           // creator site, a Scene StashDB holds) stores nothing.
@@ -322,6 +369,10 @@ export async function feedStep(host: Host, now = Date.now(), clock: () => number
       }
     } catch (caught) {
       const paced = thePornDBWaiting(caught);
+      if (!paced && askingThePornDB && !thePornDBKeyRejected(caught)) {
+        if (!putBack(s, queued, now)) host.log?.(`feed: gave up a release ThePornDB answered badly for a day: ${errorMessage(caught)}`);
+        continue;
+      }
       // StashDB unreachable while asked whether it holds a ThePornDB Scene: tried again later.
       if (!paced && !(caught instanceof StashDBError && caught.failure === "unreachable" && queued.notOnStashDB)) throw caught;
       s.queue.unshift(queued);
@@ -379,6 +430,43 @@ export async function feedStep(host: Host, now = Date.now(), clock: () => number
   return endJobRun(host, "Recent releases", sentenceOf(run), progressOf(run, 0));
 }
 
+/** ThePornDB's client; an answer from it ends what its bad ones said of the whole (`FeedState.bad`). */
+function notingAnswers(tpdb: ThePornDB, s: FeedState): ThePornDB {
+  return {
+    ...tpdb,
+    get: async <T>(path: string, query?: Record<string, string | number>) => {
+      const answer = await tpdb.get<T>(path, query);
+      delete s.bad;
+      return answer;
+    },
+  };
+}
+
+/** Releases put back whose retry is due join the queue, those with the fewest bad answers first. */
+function takeRetriesDue(s: FeedState, now: number): void {
+  const due = (s.putBack ?? []).filter((q) => (q.retryAt ?? 0) <= now);
+  if (due.length === 0) return;
+  s.putBack = s.putBack!.filter((q) => !due.includes(q));
+  s.queue.push(...due.sort((a, b) => (a.badAnswers?.count ?? 0) - (b.badAnswers?.count ?? 0)));
+}
+
+/**
+ * Puts a release ThePornDB answered badly for aside until its retry, so those behind it go on; false
+ * when it is given up instead (`MAX_BAD_ANSWERS`).
+ */
+function putBack(s: FeedState, queued: QueuedRelease, now: number): boolean {
+  const release = queued.title ?? "";
+  const waits = s.bad?.waits ?? 0;
+  // The same release again says nothing of ThePornDB as a whole.
+  if (!s.bad || s.bad.release === release) s.bad = { release, waits };
+  else s.bad = { release, waits: waits + 1, until: now + retryWait(waits + 1) };
+  const { count, first } = queued.badAnswers ?? { count: 0, first: now };
+  const badAnswers = { count: count + 1, first };
+  if (badAnswers.count >= MAX_BAD_ANSWERS && now - first > GIVE_UP_AFTER_MS) return false;
+  (s.putBack ??= []).push({ ...queued, badAnswers, retryAt: now + retryWait(badAnswers.count) });
+  return true;
+}
+
 /**
  * The Scene a release name Matches, found on a Catalogue source without a search (steps 2 and 3 above): the
  * Scenes of the name's date with the performer it starts with, kept when the name Matches by rule
@@ -410,21 +498,24 @@ async function daysMatches(source: Pick<CatalogueSource, "scenesOn"> & { name?: 
 /**
  * The JAV title a release name starting with a product code is of (`SAVR-242 …`), found on
  * ThePornDB's JAV list (`theporndb/jav-movies.ts`) by the code as the release writes it, then as
- * ThePornDB pads it (`SAVR-00242`), a request each. ThePornDB's search is fuzzy (`SAVR-1242`
- * answered 29 rows, mostly the label's other titles, 2026-12-19), so a row is taken only when its
+ * ThePornDB pads it (`SAVR-00242`), then the same among its movies when `lists` has them, a request
+ * each. ThePornDB's search is fuzzy (`SAVR-1242` answered 29 rows, mostly the label's other titles, 2026-12-19), so a row is taken only when its
  * code is the release's code (`sameProductCode`): never on its Performers, title or Studio alone,
- * as rule (f)'s other steps would. Null when the name starts with no code or none has it.
+ * as rule (f)'s other steps would. Null when the name starts with no code or none has it. A search
+ * that found it is not counted as done: when the find cannot be kept yet (StashDB unreachable), it
+ * is found again.
  */
-async function javTitleOfRelease(javTitles: CatalogueSource, queued: QueuedRelease): Promise<StashScene | null> {
+async function javTitleOfRelease(lists: CatalogueSource[], queued: QueuedRelease): Promise<StashScene | null> {
   const title = queued.title ?? "";
   const code = releaseProductCode(title);
   if (!code) return null;
-  const searches = codeSearches(code);
-  for (let i = queued.codeFormsTried ?? 0; i < searches.length; i++) {
-    const found = (await javTitles.search(searches[i]!, PER_PAGE)).filter((sc) => !sc.deleted && sameProductCode(sc.code, code));
-    queued.codeFormsTried = i + 1;
+  const searches = lists.flatMap((list) => codeSearches(code).map((words) => ({ list, words })));
+  for (let i = queued.codeSearchesDone ?? 0; i < searches.length; i++) {
+    const { list, words } = searches[i]!;
+    const found = (await list.search(words, PER_PAGE)).filter((sc) => !sc.deleted && sameProductCode(sc.code, code));
     const best = scenesItNames(found, sceneFacts, title)[0] ?? found[0];
     if (best) return best;
+    queued.codeSearchesDone = i + 1;
   }
   return null;
 }

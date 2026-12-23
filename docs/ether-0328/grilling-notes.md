@@ -66,7 +66,8 @@ or on live that day.
 - Count sorts most first are read in buckets, one per count (`count-sort.ts`); fewest first is
   newest first. The age sort is read in buckets, one per age (`age-sort.ts`). Both are newest
   first beside an age asked of the Performers' numbers.
-- Performer sorts use item columns (`performer-catalogue.ts`): no change needed.
+- Performer sorts use item columns (`performer-catalogue.ts`): no change needed. (Gone since, with the
+  Performers library, 627df45: StashDB sorts Performers.)
 - The check of a Release's running time before Play probes the Scene's first ready torrent only
   (`length-check.ts`).
 - Job replies carry no label; nine job routes, the prepare job started from `resolve`.

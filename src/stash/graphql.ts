@@ -28,6 +28,7 @@ import { stashIdOf } from "./stash-ids.ts";
 import { setExactViewer } from "./exact.ts";
 import { etherStateOf, PresetRefused, ViewerState, type FavouriteKind, type Favourites, type Preset } from "./viewer-state.ts";
 import { findScene, sceneQuery, type FindFilter, type NameLookup } from "./scenes.ts";
+import { withPerformerPhotos } from "./performer-photos.ts";
 import { sceneStreams, sharedTicketURL, storedReleases, ticketURL, toStashScene, withLocalFileDetails, withReleaseFile } from "./stash-scene.ts";
 
 import { UnsupportedFilter } from "./criteria.ts";
@@ -437,7 +438,7 @@ async function answerData(host: Host, request: GraphQLRequest, options: GraphQLO
       tag: { starred: favourites.tag },
     };
     const names = options.names ?? nameLookup(host, options.stashdb);
-    const groups: GroupContext = { host, viewer: options.viewer ?? null, favourites, names };
+    const groups: GroupContext = { host, viewer: options.viewer ?? null, favourites, names, stashdb: options.stashdb !== undefined };
     // StashFlow's search box is read for names; Kodi's add-on searches as before.
     const reader = options.kodi ? null : searchReader(host, options.stashdb);
     const finder = sceneFinder(host, {
@@ -596,15 +597,20 @@ async function withTags<T extends { tags: { id: string; name: string }[] }>(host
   return withTagIds(host, db, scenes);
 }
 
-/** Scenes as FindScenes and FindScene answer them: Studio logos and Tag ids. */
-const filledIn = async (host: Host, db: StashDB | undefined, scenes: ReturnType<typeof toStashScene>[]) =>
-  withTags(host, db, await withStudioLogos(host, db, scenes));
+/** Scenes as FindScenes and FindScene answer them: Studio logos, a Local Scene's Performers' photos, Tag ids. */
+async function filledIn(host: Host, given: StashDB | undefined, scenes: ReturnType<typeof toStashScene>[]) {
+  // One client for both, so their requests go to Ether as one call (`stashdbFor`).
+  let client: Promise<StashDB> | undefined;
+  const connect = () => (client ??= stashdbOf(host, given));
+  const [logos, photos] = await Promise.all([withStudioLogos(host, connect, scenes), withPerformerPhotos(host, connect, scenes)]);
+  return withTags(host, given, logos.map((s, i) => ({ ...s, performers: photos[i]!.performers })));
+}
 
 /** Scenes with their Studio's logo (`studioLogos`); unchanged when StashDB cannot be asked. */
-async function withStudioLogos<T extends { studio: { id: string; image_path: string | null } | null }>(host: Host, given: StashDB | undefined, scenes: T[]): Promise<T[]> {
+async function withStudioLogos<T extends { studio: { id: string; image_path: string | null } | null }>(host: Host, connect: () => Promise<StashDB>, scenes: T[]): Promise<T[]> {
   const ids = scenes.flatMap((s) => (s.studio && sourceOfId(s.studio.id) === "stashdb" ? [s.studio.id] : []));
   if (ids.length === 0) return scenes;
-  const logos = await stashdbOf(host, given)
+  const logos = await connect()
     .then((db) => studioLogos(host, db, ids))
     .catch(() => new Map<string, string | null>());
   return scenes.map((s) => (s.studio && logos.get(s.studio.id) ? { ...s, studio: { ...s.studio, image_path: logos.get(s.studio.id)! } } : s));

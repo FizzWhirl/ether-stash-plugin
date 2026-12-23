@@ -1259,3 +1259,23 @@ Performer, Studio or Tag take StashDB ids only. No kind item field or manifest p
   would cost 3 s each.
 - **Left:** a page that needs more ThePornDB requests than a Viewer's time allows (only a rare gender
   shown, about four requests an answer) still comes short; birth date was asked for and is refused, as above.
+## #122 Scopes 26: JAV among movies, Trending without StashDB, Local Scenes' photos, New releases' last faults (2026-12-23)
+
+- **JAV among movies:** `sceneKindOf` (`theporndb/jav-movies.ts`) reads a movie whose title starts with its
+  `external_id`'s product code as a JAV title. New item hint `listedAmongMovies` (no kind item field), read by
+  `listOfItem`, the one place that says which list answers a kept Scene by id. `/movies` is walked only with
+  movies on; such a title is kept only with JAV on too. No released version wrote one as a Movie, so no
+  migration: one a test install holds becomes JAV when next kept, else stays as it is.
+- **Trending:** `listGroups` leaves it out without a StashDB key (`GroupContext.stashdb` stands for one in tests).
+- **Photos:** `stash/performer-photos.ts` asks StashDB for a page's Local Scene Performers (`performersById`,
+  two requests of 50 at most, remembered a day an instance), so Local Scenes saved before have them too. Asked beside the Studio logos,
+  with 2 seconds to answer; a failure is remembered 5 minutes.
+- **Feed:** a release ThePornDB answers badly for goes to `FeedState.putBack` with a `retryAt` (5 minutes, then
+  hourly), so neither the queue nor the run waits for it; it is given up at a third bad answer or later, more than
+  24 hours after the first. Two different releases in a row stop all asking of ThePornDB for as long (`bad.until`), and
+  what needs it meanwhile is put back uncounted; StashDB is still asked. The review found why a count alone will
+  not do: with `/scenes` failing and `/performers` answering, good releases were gone within the hour. An outage of
+  over a day can still cost the releases asked about in it. With `MAX_QUEUE` waiting the indexers are not read.
+- **Code search:** with JAV and movies both on, `/movies` is searched after `/jav` found nothing
+  (`codeSearchesDone` counts the answered searches of both). A search is noted only when it found nothing.
+- **Tests:** the Local file tests ask Play again (`resolve`); Play on a folded Local Scene answers the Scene it became.

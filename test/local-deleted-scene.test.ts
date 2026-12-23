@@ -12,7 +12,6 @@ import type { KindBrowseQuery, KindItemInput } from "../src/host.ts";
 import { LocalSceneDetailsStore } from "../src/local/details.ts";
 import { localRemoveAction, localRestoreAction } from "../src/local/ignored.ts";
 import { LOCAL_SCAN_MINUTES_SETTING, localScanStep } from "../src/local/scan.ts";
-import { localFileSources } from "../src/local/sources.ts";
 import { UNMATCHED_GROUP } from "../src/stash/groups.ts";
 import { answer } from "../src/stash/graphql.ts";
 import { chosenVersion, rememberVersion } from "../src/stash/versions.ts";
@@ -20,6 +19,7 @@ import type { StashScene } from "../src/stashdb/client.ts";
 import type { FakeFile } from "../src/testing/fake-folders.ts";
 import { EtherStores } from "../src/testing/ether-stores.ts";
 import { FakeStashDB } from "../src/testing/fake-stashdb.ts";
+import { localFilesPlayed } from "../src/testing/local-play.ts";
 import { facetFilter, MemoryHost } from "../src/testing/memory-host.ts";
 import { restartInstanceForTest } from "../src/instance-memory.ts";
 
@@ -147,10 +147,8 @@ async function details(ctx: Ctx, id: string) {
   return s && { title: s.title, date: s.date, details: s.details, studio: s.studio?.name ?? null, performers: s.performers.map((p: { name: string }) => p.name), tags: s.tags.map((t: { name: string }) => t.name) };
 }
 
-/** The Local files belonging to the Scene itself. */
-async function localFiles(host: MemoryHost, id: string): Promise<string[]> {
-  return (await localFileSources(host, id)).map((s) => s.path.slice(ROOT.length + 1));
-}
+/** The Local files Play would play for the Scene. */
+const localFiles = (host: MemoryHost, id: string) => localFilesPlayed(host, ROOT, id);
 
 const guessed = (host: MemoryHost, id: string) => (host.storedItems("scene").find((i) => i.id === id)?.fields ?? {}).guessed;
 

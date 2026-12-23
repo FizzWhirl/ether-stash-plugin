@@ -192,7 +192,9 @@ other; their pictures come through Ether.
 The recent-release feed fills it too: your indexers' newest Releases, and the Hint providers'
 while they are on, are Matched to ThePornDB Scenes, and a Matched Scene is kept: that Scene alone,
 never its Studio's whole history, however many of the Studio's Releases turn up (a Studio's whole
-history comes only from a Viewer's Favourite). With ThePornDB alone, the
+history comes only from a Viewer's Favourite). A Release ThePornDB answers with an error holds
+up no other: it is tried again after 5 minutes, then about once an hour, and given up only when it
+still fails more than a day after the first error. With ThePornDB alone, the
 Status page's Scenes in Ether and the Scenes Available are as each hourly sync left them.
 **ThePornDB's creator sites** (the ThePornDB tab) decides where creator sites' Scenes are kept: a
 creator's own page on a clip platform (a Studio named like `ManyVids: <creator>`, or one under such
@@ -227,7 +229,11 @@ they brought ordinary: what nobody touched leaves with the Rolling window.
 ThePornDB's JAV titles and its movies are kept only when **ThePornDB's JAV titles** and
 **ThePornDB's movies** are switched on in the ThePornDB tab (both off at first); then they come
 in the same ways. A JAV title's label is its Studio and its product code (`SAVR-242`) its code: a
-Release in the feed named by that code is Matched to it, as Play finds Releases by it. A movie is
+Release in the feed named by that code is Matched to it, as Play finds Releases by it. ThePornDB
+lists some JAV titles among its movies: one whose title starts with its product code is a JAV title
+here too, so it is kept only with both switched on, and a Release named by its code is then looked
+for among the movies when the JAV titles have none. With JAV switched on after a Favourite's history or a
+day was imported with movies, those already passed over are not fetched again by that import. A movie is
 one long Scene, not linked to the Scenes inside it. Rules can tell them apart by **Scene type**
 (JAV or Movie; a Scene has none).
 
@@ -921,13 +927,14 @@ own. When the hourly sync brings new Scenes released lately that someone's saved
 list, they are prepared ahead of time, as new Scenes from Favourites are. Every Viewer also has
 three built-in saved filters, listed before their own, which can be loaded but not changed or
 deleted: **Available to play** (Scenes with something ready to play), **Everything** (no filter)
-and **Trending on StashDB**. StashFlow's **Organized** filter means Available: on, it lists
+and **Trending on StashDB** (not with ThePornDB alone). StashFlow's **Organized** filter means Available: on, it lists
 Available Scenes; off, the rest.
 
 **Groups.** StashFlow hides its Groups tab by default: turn it on under Settings › Interface ›
 Customize Tabs. The add-on fills it with lists of its own (StashFlow cannot make or change Groups):
 
-- **Trending on StashDB:** StashDB's trending Scenes, most trending first (refreshed daily).
+- **Trending on StashDB:** StashDB's trending Scenes, most trending first (refreshed daily). Shown
+  only with a StashDB key.
 - **Newly prepared:** Scenes made ready to play lately, by someone pressing Play or ahead of time,
   newest first (up to 200, Available ones only).
 - **Your favourites' newest:** the newest 200 Scenes with your Favourite Performers or Studios
@@ -1051,7 +1058,8 @@ Known limits:
 StashFlow and Kodi are the supported apps. Ether's other apps (such as Jellyfin, Emby, Plex or
 DLNA) can show the Scenes too, but this is **not tested or supported**, and what works there is
 limited: those apps know nothing of Studios, Performers or Tags as StashFlow shows them, and none of
-StashFlow's search, filters or saved filters.
+StashFlow's search, filters or saved filters. An app that browses Ether's own library with its
+filters, such as Vela, has a few of the add-on's, among them **Scene type** (JAV or Movie).
 
 To try it, open the **Scenes** library's settings in Ether and turn off the setting that keeps it to
 the Stash app, then choose which apps show it. Keep the **Performers** library to the Stash app: it
@@ -1195,7 +1203,12 @@ it does not know. Check one in another player, then replace it or convert it to 
 read again when its file changes. Pictures, subtitles and other files in your folders are passed
 over and listed nowhere. **Folds** lists the Local Scenes StashDB later recognised: when a scan
 finds a Local Scene's file by its fingerprint on StashDB, the Local Scene is folded into that
-StashDB Scene, which takes its files and everyone's Watch history.
+StashDB Scene, which takes its files and everyone's Watch history. An app that still has the Local
+Scene's own link plays the StashDB Scene's file for the 30 days it is kept.
+
+**Performer photos on a Local Scene** come from StashDB, so they need a StashDB key and a Performer
+StashDB knows. When StashDB does not answer within 2 seconds the Scene is shown without them, and
+they are asked for again after about 5 minutes.
 
 **Editing a Local Scene from StashFlow.** As installed, a Local Scene's details are changed on
 this page only, and StashFlow's edit screen is refused for everyone. To use that screen too, open

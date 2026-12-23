@@ -127,7 +127,7 @@ describe("the Rule conditions' labels", () => {
     assert.ok(main, "neither `main` nor `origin/main` is in this checkout: fetch main (in a workflow, `fetch-depth: 0` on the checkout)");
     const before = kindsOf(main);
     for (const old of before) {
-      // `performer` was intentionally removed (Ether handles removed kinds by replacing the library on upgrade).
+      // `performer` was removed on purpose: Ether refuses that as an update ("kind was removed"), so moving from 1.0 is a reinstall (#110).
       if (old.key === "performer") continue;
       const now = new Map(kind(old.key).fields.map((f) => [f.key, f]));
       for (const was of old.fields) {

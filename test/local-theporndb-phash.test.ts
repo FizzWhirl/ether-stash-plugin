@@ -8,15 +8,14 @@ import assert from "node:assert/strict";
 import { describe, it, mock } from "node:test";
 
 import { localSceneId, thePornDbId } from "../src/catalogue/scene-id.ts";
-import type { KindItemInput } from "../src/host.ts";
 import { editLocalScene } from "../src/local/edit.ts";
 import { localScanStep } from "../src/local/scan.ts";
-import { localFileSources } from "../src/local/sources.ts";
 import { handle } from "../src/plugin.ts";
 import type { StashScene } from "../src/stashdb/client.ts";
 import type { FakeFile } from "../src/testing/fake-folders.ts";
 import { FakeStashDB, stashdbFetch } from "../src/testing/fake-stashdb.ts";
 import { FakeThePornDB, tpdbScene, tpdbUuid } from "../src/testing/fake-theporndb.ts";
+import { localFilesPlayed } from "../src/testing/local-play.ts";
 import { httpOf, MemoryHost } from "../src/testing/memory-host.ts";
 import type { TpdbScene } from "../src/theporndb/client.ts";
 import { HELD_KEY } from "../src/theporndb/keep.ts";
@@ -87,10 +86,8 @@ async function scan(w: Install) {
   throw new Error("the scan did not finish");
 }
 
-/** The Local files belonging to the Scene itself, as paths inside the picked folder. */
-async function localFiles(host: MemoryHost, id: string): Promise<string[]> {
-  return (await localFileSources(host, id)).map((s) => s.path.slice(ROOT.length + 1));
-}
+/** The Local files Play would play for the Scene. */
+const localFiles = (host: MemoryHost, id: string) => localFilesPlayed(host, ROOT, id);
 
 const isLocalScene = (host: MemoryHost, md5 = MD5) => host.storedItems("scene").some((i) => i.id === localSceneId(md5));
 const hashLookups = (tpdb: FakeThePornDB) => tpdb.received.filter((r) => r.url.includes("/scenes/hash/")).map((r) => new URL(r.url));
@@ -203,7 +200,7 @@ describe("with only a ThePornDB key, a file ThePornDB does not know", () => {
       mock.timers.setTime(Date.now() + 8 * DAY);
       await scan(w);
       assert.deepEqual(await localFiles(w.host, thePornDbId(tpdbUuid(1))), ["clip.mp4"]);
-      assert.deepEqual(await localFiles(w.host, localSceneId(MD5)), []);
+      assert.deepEqual(await localFiles(w.host, localSceneId(MD5)), ["clip.mp4"], "asked for still, the Local Scene plays ThePornDB's");
     }),
   );
 });

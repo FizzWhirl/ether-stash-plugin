@@ -86,7 +86,7 @@
 // storage: nothing here is kept in memory, and a Merge moved twice is moved once (`mergedFrom`).
 
 import { keepScene, readFilters } from "../catalogue/filters.ts";
-import { SCENE_TYPE_FIELD, sceneToItem, standInTitle } from "../catalogue/item.ts";
+import { sceneToItem, standInTitle } from "../catalogue/item.ts";
 import { readApiKey } from "../stashdb/key.ts";
 import { KIND } from "../catalogue/kind.ts";
 import { THEPORNDB_PREFIX, thePornDBUuidOf } from "../catalogue/scene-id.ts";
@@ -111,7 +111,7 @@ import { REQUEST_GAP_MS } from "./client.ts";
 import { stashDbBeside, stashDbHolds, stashDbSceneMatches, strictTwin, type StashDbHolds } from "./gap-fill.ts";
 import { sameTitle } from "../matching/fold-name.ts";
 import { refused } from "./refusals.ts";
-import { LIST_OF_TYPE, type ThePornDBList } from "./jav-movies.ts";
+import { listOfItem } from "./jav-movies.ts";
 import { HELD_KEY, holdsThePornDBScenes, keptThePornDBItem } from "./keep.ts";
 import { readThePornDBKey, thePornDBFor, thePornDBOn } from "./key.ts";
 import { KEY_GONE_KEY } from "./key-removed.ts";
@@ -510,9 +510,7 @@ async function proposeStep(host: Host, now: number, pass: Pass, keys: { key: str
     return { done: false, progress: "Merging ThePornDB Scenes StashDB holds: reading the held Scenes." };
   }
   const { item, cursor } = shown;
-  const type = item.fields?.[SCENE_TYPE_FIELD];
-  const list: ThePornDBList = typeof type === "string" && type in LIST_OF_TYPE ? LIST_OF_TYPE[type as keyof typeof LIST_OF_TYPE] : "scenes";
-  const scene = await thePornDBSceneIn(thePornDBFor(host, keys.key), list, thePornDBUuidOf(item.id));
+  const scene = await thePornDBSceneIn(thePornDBFor(host, keys.key), listOfItem(item), thePornDBUuidOf(item.id));
   const twin = scene ? strictTwin(scene, (await stashDbHolds(host, [scene], now, keys.stashdb)).matches.get(scene.id)) : null;
   if (twin) await propose(host.kv, item.id, twin.id);
   await savePass(host, { ...pass, cursor });

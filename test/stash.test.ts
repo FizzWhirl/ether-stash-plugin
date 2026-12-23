@@ -1816,7 +1816,7 @@ describe("every field a client selects", () => {
       assert.equal(r.errors, undefined, name);
       check(name, query, r.data);
     }
-    const one = (await answer(host, { operationName: "FindGroup", query: docs[1]![1], variables: { id: "trending" } }, { names: async () => [] })) as { data: any };
+    const one = (await answer(host, { operationName: "FindGroup", query: docs[1]![1], variables: { id: "trending" } }, { names: async () => [], stashdb: db })) as { data: any };
     assert.equal(one.data.findGroup.scene_count, items.length);
     assert.match(one.data.findGroup.front_image_path, /^https:\/\/stashdb\.org\/images\//, "the newest Scene's cover");
   });

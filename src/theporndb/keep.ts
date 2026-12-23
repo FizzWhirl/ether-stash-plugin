@@ -25,7 +25,7 @@
 //   Background work steps one task at a time, so this and the catalogue sync never write the
 //   queue at once.
 
-import { SCENE_TYPE_FIELD, sceneToItem } from "../catalogue/item.ts";
+import { sceneToItem } from "../catalogue/item.ts";
 import { heldSceneItem } from "../catalogue/held-item.ts";
 import { KIND } from "../catalogue/kind.ts";
 import { keepStashDbScenes } from "../catalogue/keep-stashdb.ts";
@@ -40,7 +40,7 @@ import { PREWARM_PER_SYNC, queueForPrewarm } from "../playback/prewarm-queue.ts"
 import type { StashScene } from "../stashdb/client.ts";
 import { plain } from "../matching/fold-name.ts";
 import { readJSON } from "../storage.ts";
-import { keptKind, LIST_OF_TYPE, listsKept, type ThePornDBList } from "./jav-movies.ts";
+import { keptKind, listOfItem, listsKept, type ThePornDBList } from "./jav-movies.ts";
 import { stashDbBeside, stashDbHolds } from "./gap-fill.ts";
 import { mergedInto } from "./merged.ts";
 import { rememberNames } from "./names.ts";
@@ -285,10 +285,7 @@ export const keptThePornDBItem = (host: Host, id: string) => keptItem(host, id);
 const keptItem = (host: Host, id: string): Promise<KindItemInput | null> => heldSceneItem(host, id);
 
 /**
- * The list a kept ThePornDB Scene is read from by id: its Scene type's (`/jav`, `/movies`), else
- * `/scenes`. ThePornDB answers a JAV title or movie by id only on its own list (2026-12-19).
+ * The list a kept ThePornDB Scene is read from by id (`listOfItem`). ThePornDB answers a JAV title
+ * or movie by id only on its own list (2026-12-19).
  */
-export async function keptListOf(host: Host, id: string): Promise<ThePornDBList> {
-  const type = (await keptThePornDBItem(host, id.toLowerCase()).catch(() => null))?.fields?.[SCENE_TYPE_FIELD];
-  return typeof type === "string" && type in LIST_OF_TYPE ? LIST_OF_TYPE[type as keyof typeof LIST_OF_TYPE] : "scenes";
-}
+export const keptListOf = async (host: Host, id: string): Promise<ThePornDBList> => listOfItem(await keptThePornDBItem(host, id.toLowerCase()).catch(() => null));

@@ -42,6 +42,7 @@
 // Release alone. A choice no longer stored is "no source" with a reason; with nothing stored at
 // all, the prepare job runs as without a choice.
 
+import { heldSceneItem } from "../catalogue/held-item.ts";
 import { keptThePornDBItem } from "../theporndb/keep.ts";
 import { redirected } from "../theporndb/merged.ts";
 import { awayCap, capFirst, ownerAwayCap } from "./away.ts";
@@ -311,7 +312,7 @@ async function answer(host: Host, given: ResolveRequest, now: number): Promise<u
         .filter((m) => m.from === item.id && !m.deleted)
         .sort((a, b) => b.at - a.at)[0];
       if (fold) {
-        const target = await keptThePornDBItem(host, fold.to).catch(() => null);
+        const target = await heldSceneItem(host, fold.to).catch(() => null);
         if (target) return answer(host, { ...request, item: target }, now);
       }
     }
