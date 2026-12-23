@@ -14,7 +14,7 @@
 //   run finished (`kinds.items`' total, one read a run), and its Scenes Available is counted with the
 //   held Scenes, over every Scene of the add-on (its Local Scenes too, read from the first id), again
 //   at each run's end. A throwaway install holding 112 Scenes said "None yet" and "Scenes are being
-//   counted" (2026-12-19).
+//   counted" (2026-12-19). The Performers with most Scenes are counted with them (`popular.ts`).
 
 import { KIND } from "../catalogue/kind.ts";
 import { THEPORNDB_PREFIX } from "../catalogue/scene-id.ts";
@@ -27,6 +27,7 @@ import { readJSON } from "../storage.ts";
 import { PACE_KEY } from "./client.ts";
 import { FAVOURITE } from "./favourites.ts";
 import { walksWantedFor } from "./history.ts";
+import { popularCount } from "./popular.ts";
 
 export const CATALOGUE_KEY = "theporndb/catalogue";
 const PAGE = 1000;
@@ -86,15 +87,18 @@ export async function countThePornDBCatalogue(host: Host, now: number): Promise<
     let sofar = out.sofar ?? 0;
     let available = out.availableSofar ?? 0;
     let end = false;
+    const popular = alone ? await popularCount(host, out.cursor !== undefined) : null;
     for (let p = 0; p < PAGES_A_RUN && !end; p++) {
       const page = await host.kinds!.items(KIND, cursor, PAGE);
       const shown = page.items.filter((i) => i.fields?.[LOCAL_FILE_FIELD] !== "no");
       const ours = page.items.filter((i) => i.id.startsWith(THEPORNDB_PREFIX));
       sofar += shown.filter((i) => i.id.startsWith(THEPORNDB_PREFIX)).length;
+      popular?.add(shown);
       available += shown.filter((i) => i.fields?.availability === "yes").length;
       end = (!alone && ours.length < page.items.length) || page.items.length < PAGE || !page.nextCursor;
       if (!end) cursor = page.nextCursor!;
     }
+    await popular?.keep(end);
     if (end) {
       out.scenes = sofar;
       out.countedAt = now;

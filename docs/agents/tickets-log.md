@@ -1242,3 +1242,20 @@ Performer, Studio or Tag take StashDB ids only. No kind item field or manifest p
 - **Built:** `daysMatches` (`playback/feed.ts`) keeps each Performer's Matching Scenes on the queued
   release (`days`). StashDB still answers all in one request.
 - **Rule for the next lookup:** a step needing several paced requests keeps what each one answered.
+
+## #121 Performer, Studio and Tag lists to their end; Performer sorts with ThePornDB alone (2026-12-23)
+
+- **Found in review:** a list with rows left out was read from the source's first page each time, 20
+  pages at most, so it ended early (page 81 of 6,000 Performers); Favourites, rated rows and Scene
+  count lists repeated rows after one that was gone; random pages were short; rated rows ignored the
+  Scene count filter; a both-keys Performer search repeated ThePornDB rows from page 2.
+- **Built:** `stash/list-places.ts`, one fill loop for all of them: each batch read notes how many rows
+  came before it, so a page goes on from there. A jump far past the known places starts at an estimate.
+- **ThePornDB's `/performers` orders, measured:** `asc_name`, `desc_name`, `recently_created`,
+  `reverse_created`, `recently_updated`, `reverse_updated`, `most_relevant` answer; `recently_birthed`
+  and `reverse_birthed` are in its spec and answer 422. None is by popularity.
+- **Decided:** most popular is by Scenes in the Catalogue (`theporndb/popular.ts`), counted with the
+  held Scenes at each sync's end, with names and pictures from the items: a row asked of ThePornDB
+  would cost 3 s each.
+- **Left:** a page that needs more ThePornDB requests than a Viewer's time allows (only a rare gender
+  shown, about four requests an answer) still comes short; birth date was asked for and is refused, as above.

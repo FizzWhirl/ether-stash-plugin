@@ -22,12 +22,17 @@
 //   ThePornDB nothing.
 // - **Never an error:** paced, cooling down, slow or failing, the Viewer gets what is known: a
 //   kept answer, the name kept Scenes gave (a single read, a Favourite), else an empty page.
-// - **Order:** ThePornDB's own, whatever the sort: which orders `/sites`, `/performers` and `/tags`
-//   take was never measured, and an unknown `orderBy` is a 422 on `/scenes`. Favourites only are
-//   sorted here by name when asked, else newest star first.
+// - **Order:** Performers come with the most Scenes in the Catalogue first (`theporndb/popular.ts`),
+//   then ThePornDB's others in its own order: ThePornDB has none by popularity. By name, date added
+//   and date changed are ThePornDB's own (`PERFORMER_ORDERS`, measured 2026-12-23; by birth date it
+//   answers 422), random shuffles the most popular, and another sort is refused by name. Studios and
+//   Tags come in ThePornDB's order whatever the sort. Favourites only are sorted here by name when
+//   asked, else newest star first.
 // - **Counts:** ThePornDB's answers give a list's total (`meta.total`, a Performer list's capped at
 //   10,000) but no Scene count of a Studio, Performer or Tag (measured 2026-12-18), so a row's
-//   `scene_count` is 0.
+//   `scene_count` is 0, but for the Performers counted in the Catalogue.
+// - **Rows left out** (a gender not shown, a Performer listed already, a Favourite that is gone)
+//   leave no short page: `list-places.ts`.
 // - **Images:** a Studio's logo and a Performer's picture are ThePornDB's own addresses
 //   (`*.theporndb.net`), which the app loads itself, as StashDB's images are (`imageLink`); no
 //   kept item holds them for Ether's image proxy, which serves only an item's own art.
@@ -45,12 +50,16 @@ import { type ThePornDB, type TpdbSite } from "../theporndb/client.ts";
 import { readThePornDBKey, thePornDBFor } from "../theporndb/key.ts";
 import { rememberThePornDBNames, thePornDBNames, type NameKind } from "../theporndb/names.ts";
 import { stashDbPerformerOf } from "../theporndb/performer-pair-store.ts";
+import { popularPerformers, type PopularPerformer } from "../theporndb/popular.ts";
 import { viewerAnswerBy } from "../lookups/lookups.ts";
 import { askThePornDB, viewerThePornDB } from "../theporndb/on-demand.ts";
 import { birthDateOf, genderOf, performerIdentity, rememberThePornDBNumbers } from "../theporndb/source.ts";
 import { readJSON } from "../storage.ts";
 import { asksNothing, isSet, UnsupportedFilter, type StringCriterion } from "./criteria.ts";
+import { rowsFrom, type ListSource } from "./list-places.ts";
+import { randomBatch, randomSeed } from "./random-order.ts";
 import type { FindFilter } from "./scenes.ts";
+import { sortInWords } from "./sort-words.ts";
 
 /**
  * StashFlow fails on a null `created_at` or `updated_at` (`Time!` in Stash); ThePornDB's are not
@@ -71,6 +80,8 @@ const MOST_ROWS = 200;
 const KODI_TPDB_ROWS = TPDB_PAGE * 2;
 /** A Performer list stops here (`RESULT_CAP`); `/sites` and `/tags` were measured past it. */
 const LAST_TPDB_PAGE = 400;
+/** The most ThePornDB pages one answer reads to fill a page; its time (`answerBy`) allows fewer when none is kept. */
+const MOST_TPDB_PAGES = 20;
 
 /** Whether ThePornDB answers the directory: a token saved and no StashDB key (both keys: StashDB's). */
 export async function thePornDBAnswersDirectory(host: Host): Promise<boolean> {
@@ -222,7 +233,7 @@ function toStudio(s: StudioRow, starred: string[]) {
 /** `"blonde"` as Stash's free text: `"Blonde"`. */
 const capital = (v: string | null) => (v ? v.charAt(0).toUpperCase() + v.slice(1) : null);
 
-function toPerformer(p: PerformerRow, starred: string[]) {
+function toPerformer(p: PerformerRow, starred: string[], scenes = 0) {
   return {
     __typename: "Performer",
     id: p.id,
@@ -255,7 +266,7 @@ function toPerformer(p: PerformerRow, starred: string[]) {
     favorite: starred.includes(p.id),
     rating100: null,
     tags: [],
-    scene_count: 0,
+    scene_count: scenes,
     image_count: 0,
     gallery_count: 0,
     group_count: 0,
@@ -432,9 +443,24 @@ async function listPage(kind: NameKind, ask: Live, filter: FindFilter, words: st
     count = got.total;
     // Rows before the Stash page's start on its first ThePornDB page are left out.
     rows.push(...got.rows.slice(n === first ? from - (first - 1) * TPDB_PAGE : 0));
-    if (got.rows.length < TPDB_PAGE) break;
+    if (n * TPDB_PAGE >= got.total) break;
   }
   return { count: count ?? rows.length, rows: rows.slice(0, perPage) };
+}
+
+/** ThePornDB's list a page at a time, less the rows `keep` leaves out. */
+function tpdbBatches<R extends Row>(kind: NameKind, ask: Live, query: Record<string, string | number>, keep: (rows: R[]) => R[] | Promise<R[]>): ListSource<R, R> {
+  return {
+    size: TPDB_PAGE,
+    read: async (page) => {
+      const got = page > LAST_TPDB_PAGE ? null : await ask.ask(LIST_PATH[kind], { ...query, page, per_page: TPDB_PAGE }, pageShape(kind));
+      return got ? { rows: got.rows as R[], total: Math.min(got.total, LAST_TPDB_PAGE * TPDB_PAGE) } : null;
+    },
+    keep,
+    most: MOST_TPDB_PAGES,
+    // `ask` stops at the Viewer's time itself.
+    deadlineMs: Infinity,
+  };
 }
 
 /** One item: kept or live, else the name a kept Scene gave it, else null. */
@@ -469,15 +495,19 @@ async function favouritesPage(host: Host, kind: NameKind, ask: Live, filter: Fin
     }
     return { count: hits.length, rows };
   }
-  const rows: Row[] = [];
-  let cursor = (page - 1) * perPage;
-  let missing = 0;
-  while (rows.length < perPage && cursor < ids.length) {
-    const row = await itemRow(host, kind, ask, ids[cursor++]!);
-    if (row) rows.push(row);
-    else missing++;
-  }
-  return { count: Math.max(rows.length, ids.length - missing), rows };
+  const source: ListSource<Row | null, Row> = {
+    size: perPage,
+    read: async (n) => {
+      const rows: (Row | null)[] = [];
+      for (const id of ids.slice((n - 1) * perPage, n * perPage)) rows.push(await itemRow(host, kind, ask, id));
+      return { rows, total: ids.length };
+    },
+    keep: (rows) => rows.flatMap((r) => r ?? []),
+    most: MOST_TPDB_PAGES,
+    deadlineMs: Infinity,
+  };
+  const { count, list } = await rowsFrom(host, JSON.stringify(["tpdb own", kind, ids, perPage]), source, (page - 1) * perPage, perPage);
+  return { count, rows: list };
 }
 
 async function rowsOf(host: Host, kind: NameKind, filter: FindFilter, criteria: Record<string, unknown>, starred: string[], answerBy?: number) {
@@ -555,17 +585,14 @@ async function rememberDirectoryRows(host: Host, kind: NameKind, rows: Row[]): P
   }
 }
 
-async function rememberPerformerRows(host: Host, rows: PerformerRow[]): Promise<void> {
-  return rememberDirectoryRows(host, "performer", rows);
-}
-
 export interface PerformerExtrasQuery {
   filter: FindFilter;
   criteria: Record<string, unknown>;
   starred: string[];
   shown: string[];
   stashCount: number;
-  stashPerformers: StashPerformerSummary[];
+  /** StashDB's Performers for the search, the same on each of its pages. */
+  stashPerformers: () => Promise<StashPerformerSummary[]>;
   answerBy?: number;
 }
 
@@ -581,74 +608,75 @@ export async function thePornDBPerformerExtras(host: Host, q: PerformerExtrasQue
   const from = (page - 1) * perPage;
   const stashRemaining = Math.max(0, perPage - Math.max(0, q.stashCount - from));
   const extraOffset = Math.max(0, from - q.stashCount);
-  const want = stashRemaining > 0 ? extraOffset + stashRemaining : 0;
-  const ask = live(host, q.answerBy);
   const allowed = genderAllowed(q.criteria, q.shown);
-  let rawTotal: number | null = null;
-  let dropped = 0;
-  const kept: PerformerRow[] = [];
-  // Scan from page 1 so offsets index into the kept stream rather than raw ThePornDB pages;
-  // page answers are kept for 10 minutes so paging across them avoids extra requests.
-  for (let n = 1; n <= LAST_TPDB_PAGE; n++) {
-    const got = await ask.ask("/performers", { q: words, page: n, per_page: TPDB_PAGE }, pageShape("performer"));
-    if (!got) break;
-    rawTotal ??= got.total;
-    for (const row of got.rows as PerformerRow[]) {
-      if (row.stashdbId || !allowed(row) || matchesStashPerformer(row, q.stashPerformers)) {
-        dropped++;
-        continue;
-      }
-      if (await stashDbPerformerOf(host.kv, row.id).catch(() => null)) {
-        dropped++;
-        continue;
-      }
-      kept.push(row);
+  const known = await q.stashPerformers();
+  const lacking = async (rows: PerformerRow[]) => {
+    const out: PerformerRow[] = [];
+    for (const row of rows) {
+      if (row.stashdbId || !allowed(row) || matchesStashPerformer(row, known)) continue;
+      if (await stashDbPerformerOf(host.kv, row.id).catch(() => null)) continue;
+      out.push(row);
     }
-    if (want === 0 || kept.length >= want || got.rows.length < TPDB_PAGE) break;
-  }
-  const extraCount = rawTotal === null ? 0 : Math.max(0, rawTotal - dropped);
-  const picked = stashRemaining > 0 ? kept.slice(extraOffset, extraOffset + stashRemaining) : [];
-  await rememberPerformerRows(host, picked);
-  return { extraCount, extras: picked.map((r) => toPerformer(r, q.starred)) };
+    return out;
+  };
+  const source = tpdbBatches<PerformerRow>("performer", live(host, q.answerBy), { q: words }, lacking);
+  const list = JSON.stringify(["tpdb extras", words, q.criteria.gender ?? null, q.shown]);
+  const { count: extraCount, list: extras } = await rowsFrom(host, list, source, extraOffset, stashRemaining);
+  return { extraCount, extras: extras.map((r) => toPerformer(r, q.starred)) };
 }
+
+/** Stash's Performer sorts ThePornDB has, as its `orderBy`: ascending, then descending. */
+const PERFORMER_ORDERS: Record<string, [string, string]> = {
+  name: ["asc_name", "desc_name"],
+  created_at: ["reverse_created", "recently_created"],
+  updated_at: ["reverse_updated", "recently_updated"],
+};
+/** Sorts answered with the most popular first, as no sort is: ThePornDB's Performers have no rating of the Viewer's. */
+const MOST_POPULAR_FIRST = new Set(["", "popularity", "scenes_count", "rating", "rating100"]);
+
+/** The Catalogue's most popular Performer as a row, from what its Scenes hold. */
+const popularRow = (p: PopularPerformer, shown: string[]): PerformerRow => ({
+  ...(namedRow("performer", p.id, p.name) as PerformerRow),
+  image: picture(p.picture),
+  gender: shown.length === 1 ? shown[0]! : null,
+});
 
 /**
  * StashFlow's Performers tab from ThePornDB's `/performers`, limited to the genders the Performers
- * screens list (`shown`, `readFilters`), scanning pages as needed so filtered pages come back full
- * (reusing the 10-minute kept answers). A Performer ThePornDB gives no gender is kept.
+ * screens list (`shown`, `readFilters`); a Performer ThePornDB gives no gender is kept. The sorts
+ * are the header's "Order"; a search with no sort comes in ThePornDB's own order, best match first.
  */
 export async function thePornDBPerformers(host: Host, filter: FindFilter, criteria: Record<string, unknown>, starred: string[], shown: string[] = [], answerBy?: number) {
-  if (favouritesOnly(criteria) || shown.length === 0) {
-    const { count, rows } = await rowsOf(host, "performer", filter, criteria, starred, answerBy);
-    const listed = rows as PerformerRow[];
-    await rememberDirectoryRows(host, "performer", listed);
-    return { __typename: "FindPerformersResultType", count, performers: listed.map((p) => toPerformer(p, starred)) };
-  }
+  const popular = await popularPerformers(host);
+  const scenes = new Map(popular.map((p) => [p.id, p.scenes]));
+  const answer = async (count: number, rows: PerformerRow[]) => {
+    await rememberDirectoryRows(host, "performer", rows);
+    return { __typename: "FindPerformersResultType", count, performers: rows.map((p) => toPerformer(p, starred, scenes.get(p.id))) };
+  };
   const words = searchOf(filter, criteria);
-  const ask = live(host, answerBy);
+  const sort = filter.sort ?? "";
+  const random = sort.startsWith("random");
+  const order = PERFORMER_ORDERS[sort]?.[filter.direction === "DESC" ? 1 : 0];
+  if (!order && !random && !MOST_POPULAR_FIRST.has(sort)) throw new UnsupportedFilter(`sort Performers by ${sortInWords(sort)} (ThePornDB has no such sort)`, true);
+  if (favouritesOnly(criteria)) {
+    const { count, rows } = await rowsOf(host, "performer", filter, criteria, starred, answerBy);
+    return answer(count, rows as PerformerRow[]);
+  }
+  let firsts: PopularPerformer[] = [];
+  if (!order && !(words && sort === "")) {
+    firsts = popular.filter((p) => p.name.toLowerCase().includes(words.toLowerCase()));
+    if (random) firsts = randomBatch(randomSeed(sort), 1, 1).shuffle(firsts);
+  }
   const { page, perPage } = pageOf(filter);
   const from = (page - 1) * perPage;
-  const need = from + perPage;
-  const kept: PerformerRow[] = [];
-  let rawTotal: number | null = null;
-  let dropped = 0;
-  let exhausted = false;
-  for (let n = 1; n <= LAST_TPDB_PAGE; n++) {
-    const query: Record<string, string | number> = { ...(words ? { q: words } : {}), page: n, per_page: TPDB_PAGE };
-    const got = await ask.ask("/performers", query, pageShape("performer"));
-    if (!got) break;
-    rawTotal ??= got.total;
-    for (const p of got.rows as PerformerRow[]) {
-      if (!p.gender || shown.includes(p.gender)) kept.push(p);
-      else dropped++;
-    }
-    exhausted = got.rows.length < TPDB_PAGE;
-    if (kept.length >= need || exhausted) break;
-  }
-  const picked = kept.slice(from, need);
-  const count = exhausted ? kept.length : rawTotal === null ? kept.length : Math.max(kept.length, rawTotal - dropped);
-  await rememberDirectoryRows(host, "performer", picked);
-  return { __typename: "FindPerformersResultType", count, performers: picked.map((p) => toPerformer(p, starred)) };
+  const top = firsts.slice(from, from + perPage).map((p) => popularRow(p, shown));
+  const listed = new Set(firsts.map((p) => p.id));
+  const source = tpdbBatches<PerformerRow>("performer", live(host, answerBy), { ...(words ? { q: words } : {}), ...(order ? { orderBy: order } : {}) }, (rows) =>
+    rows.filter((p) => (shown.length === 0 || !p.gender || shown.includes(p.gender)) && !listed.has(p.id)),
+  );
+  const list = JSON.stringify(["tpdb performers", words, order ?? null, shown, [...listed].sort()]);
+  const rest = await rowsFrom(host, list, source, Math.max(0, from - firsts.length), perPage - top.length);
+  return answer(firsts.length + rest.count, [...top, ...rest.list]);
 }
 
 /** StashFlow's Tags tab from ThePornDB's `/tags`. */
@@ -664,7 +692,13 @@ export async function thePornDBTags(host: Host, filter: FindFilter, criteria: Re
  */
 export async function thePornDBSizes(host: Host): Promise<{ performers: number; studios: number; tags: number }> {
   const kept = live(host);
-  const size = async (kind: NameKind) => (await kept.kept<PageRows<Row>>(LIST_PATH[kind], { page: 1, per_page: TPDB_PAGE }).catch(() => undefined))?.total ?? 0;
+  const size = async (kind: NameKind) => {
+    for (const orderBy of [undefined, ...(kind === "performer" ? Object.values(PERFORMER_ORDERS).flat() : [])]) {
+      const first = await kept.kept<PageRows<Row>>(LIST_PATH[kind], { page: 1, per_page: TPDB_PAGE, ...(orderBy ? { orderBy } : {}) }).catch(() => undefined);
+      if (first) return first.total;
+    }
+    return 0;
+  };
   return { performers: await size("performer"), studios: await size("studio"), tags: await size("tag") };
 }
 

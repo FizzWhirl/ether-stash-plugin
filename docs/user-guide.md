@@ -772,7 +772,7 @@ on StashDB: it is kept as recorded and passes no range.
 ### Sorting Performers, Studios and Tags
 
 - A sort holds under a search or a filter. A search of the Performers screen comes in the sort
-  you picked (its first 1,000 matches); with no sort picked, best match first. On a StashDB Scope
+  you picked, or StashDB's most popular first with none picked. On a StashDB Scope
   that is not the whole of StashDB, every StashDB Performer with Scenes on StashDB is listed and
   searchable even when none of their Scenes is held yet; only Performers with no Scenes on StashDB
   are hidden. Plain name searches ask StashDB live, Tags with no held Scenes stay listed, and opening a StashDB
@@ -804,10 +804,21 @@ on StashDB: it is kept as recorded and passes no range.
 **With ThePornDB alone** (a ThePornDB token, no StashDB key), the Studios, Performers and Tags
 tabs list ThePornDB's own Studios, Performers and Tags, asked of ThePornDB while you wait (a few
 seconds, sharing ThePornDB's pace with searches), and so do their search box and a Studio, Performer or Tag you open. A page
-shown in the last 10 minutes is shown again without asking. They come in ThePornDB's order
-whatever the sort; a search matches names only, and another filter is refused with a message.
-Studio logos and Performer pictures load from ThePornDB. ThePornDB gives no number of Scenes for
-these, so each shows 0. **Favourites only** lists yours, newest star first (or by name). While
+shown in the last 10 minutes is shown again without asking. A search matches
+names only, and another filter is refused with a message. Studio logos and Performer pictures load
+from ThePornDB.
+
+- **Performers** come with the most Scenes in your Catalogue first (up to 600 of them, counted when a
+  ThePornDB sync ends), then ThePornDB's others in its own order: ThePornDB has no order by
+  popularity. Sort by number of scenes or your rating and you get the same, whichever direction.
+  Name, date added and date changed sort as ThePornDB does, and random shuffles the most popular. A
+  search with no sort picked comes best match first. Another sort, such as birth date, is refused
+  with a message.
+- **Studios and Tags** come in ThePornDB's order whatever the sort.
+- **Number of scenes:** ThePornDB gives none, so each shows 0, except the Performers counted in your
+  Catalogue.
+
+**Favourites only** lists yours, newest star first (or by name). While
 ThePornDB is busy with the add-on's other requests, or refuses requests for a while, a page not
 shown recently comes back empty rather than failing: scroll or look again shortly. The home
 screen's counts are the Scenes you can see and the sizes ThePornDB's lists gave when last shown
