@@ -26,6 +26,9 @@ Ether v0.3.30 changes two things the add-on relies on, and live will run it soon
 
 ## Solution
 
+As built since #126 (Ether v0.4.2): Direct names no first choice for a VR Scene; the resolver's reply
+allows 3D sources (`allowStereo`), so an unnamed Play opens them.
+
 - **Direct names the Scene's first choice for a VR Scene.** For a Scene StashDB tags as VR
   (Virtual Reality, a field of view such as 180° or 360°, Fisheye, 3D Available, Augmented
   Reality), Direct's link names what Play would try first (the best Local file, else the first

@@ -53,6 +53,10 @@ git rev-parse --verify --quiet "refs/heads/$B" >/dev/null || { echo "no branch $
 # 2026-12-03: another session had switched this checkout to its own branch; clean, it would have
 # taken the landing, and `checked-head` would have named that branch's commit for `live-install`.
 [ "$(git branch --show-current)" = "$TARGET" ] || { echo "this checkout is on $(git branch --show-current), not $TARGET: run it from the checkout of the branch it lands on (main unless --into names a feature branch)" >&2; exit 1; }
+# A feature branch may ask for an Ether beta; main asks for a stable release (2026-12-23, #126).
+if [ "$TARGET" = main ] && git show "$B:.github/ether-release" "$B:.github/ether-latest" | grep -q -- -; then
+  echo "$B asks for an Ether beta (.github/ether-release, .github/ether-latest): pin the stable release before it lands on main" >&2; exit 1
+fi
 dirty=$(git status --porcelain --untracked-files=no)
 [ -z "$dirty" ] || { echo "this checkout has uncommitted changes; commit them first, or set aside someone else's with git stash push -- <file> and pop it after:" >&2; echo "$dirty" >&2; exit 1; }
 

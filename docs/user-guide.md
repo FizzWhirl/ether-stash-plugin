@@ -517,7 +517,8 @@ synced, and has a switch: turned off, the Catalogue stops syncing (the Status pa
 so) and keeps what it holds; Play and your own files still look names up on
 StashDB. Turn it on again to sync. Delete on the card removes the key and turns it off.
 
-**StashDB** is how much of StashDB is imported ahead. Its settings show once a StashDB API key is saved.
+**StashDB** is how much of StashDB is imported ahead. Its settings show once a StashDB API key
+is saved (with the key deleted later, the year or days of the Scope you had chosen stays in view).
 
 - **StashDB's Scope**: the whole of StashDB, from a year on, or Last N days (set below) (see
   [Choose what to import](#2-choose-what-to-import-optional)). No default.
@@ -1104,7 +1105,7 @@ In StashFlow, and in Kodi where it offers the same screen:
   order Play tries them: those that start at once first, then Usenet Releases not checked yet,
   then torrents to download. A Usenet Release Ether finds broken (articles missing, or it failed
   to play) is dropped from the menu and from Direct. Direct picks automatically and tries the
-  next Release if one fails (a VR Scene's 3D Releases too); a Release you choose plays alone, and if it fails you are told so. Ether's own apps list the same versions.
+  next Release if one fails (a VR Scene's 3D Releases too, unless your quality profile in Ether plays 3D only when picked); a Release you choose plays alone, and if it fails you are told so. Ether's own apps list the same versions.
   Kodi still has one stream.
 - **Images load straight from StashDB.** The phone contacts stashdb.org, and images are missing
   while StashDB cannot be reached from it.

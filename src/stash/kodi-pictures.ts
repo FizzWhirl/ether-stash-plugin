@@ -6,7 +6,7 @@
 // An image beside a video is a file, not a stored image, so its Local Scene shows the card. A
 // ThePornDB Scene's cover needs nothing here: Kodi loads it from its own address (`artLink`).
 
-import { type Host } from "../host.ts";
+import type { Host } from "../host.ts";
 import { localFrame } from "../local/frames.ts";
 import { localResolution, placeholderPicture } from "../local/pictures.ts";
 import { IMAGE_TIMEOUT_MS, logoState, svgLogo, type Cached } from "./images.ts";

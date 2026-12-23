@@ -803,6 +803,7 @@ As built:
    description says "Only with a ThePornDB API token." once instead of each help. Set-up shows no
    tab description, so step 2's body says it ("creator sites, JAV titles and movies need a
    ThePornDB API token"). The labels keep "ThePornDB's": set-up lists them among the shared filters.
+   As built since #126 (Ether v0.4.2): both hide a source's settings until its key is saved.
 4. **Playing Scenes** (`playing`): Ask Hint providers, then TPB 4K Porn, Porn Tube and Adult Stremio
    addon hints (each `visibleWhen` the switch, from Fine tuning), Leave out these indexers, Away
    from home play first, New Scenes prepared a day, Read Favourites' Packs ahead of Play, then

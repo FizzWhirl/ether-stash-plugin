@@ -470,7 +470,6 @@ export class MemoryHost implements Host {
           store = new Map();
           this.itemsByKind.set(kind, store);
         }
-        // As Ether v0.4.1's `validateKindItem` (host_kinds.go): one bad item refuses the whole write.
         for (const item of items) store.set(item.id, item);
         return items.length;
       },
