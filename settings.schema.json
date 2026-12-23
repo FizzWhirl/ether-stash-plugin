@@ -3,8 +3,16 @@
     {
       "id": "stashdb",
       "title": "StashDB",
-      "description": "Which StashDB Scenes are imported ahead. Shown once a StashDB API key is saved. Choose its Scope first: nothing is built until you do.",
+      "description": "Which StashDB Scenes are imported ahead. Choose its Scope first: nothing is built until you do.",
       "fields": [
+        {
+          "key": "stashdbNotConnected",
+          "kind": "readonly",
+          "label": "StashDB is not connected",
+          "description": "To use it, save your API key in Ether's Settings › Integrations. Its settings then show here.",
+          "default": "No API key",
+          "visibleWhen": { "key": "stashdbApiKey", "equals": false }
+        },
         {
           "key": "stashdbScope",
           "kind": "select",
@@ -65,8 +73,16 @@
     {
       "id": "theporndb",
       "title": "ThePornDB",
-      "description": "Which ThePornDB Scenes are imported ahead: recent days, creator sites, JAV titles and movies. Shown once a ThePornDB API token is saved.",
+      "description": "Which ThePornDB Scenes are imported ahead: recent days, creator sites, JAV titles and movies.",
       "fields": [
+        {
+          "key": "theporndbNotConnected",
+          "kind": "readonly",
+          "label": "ThePornDB is not connected",
+          "description": "To use it, save your API token in Ether's Settings › Integrations. Its settings then show here.",
+          "default": "No API token",
+          "visibleWhen": { "key": "theporndbApiKey", "equals": false }
+        },
         {
           "key": "theporndbRecentDays",
           "kind": "number",
@@ -429,7 +445,7 @@
           "key": "prewarmPerDay",
           "kind": "number",
           "label": "New Scenes prepared a day",
-          "description": "How many new Scenes of Favourites, StashDB's or ThePornDB's, are Prepared ahead each day, so Play starts at once.",
+          "description": "How many new Scenes from Favourites, saved filters and Groups, StashDB's or ThePornDB's, are Prepared ahead each day.",
           "default": 40
         },
         {

@@ -336,7 +336,7 @@ export function codeMatches(scene: SceneFacts, release: string): boolean {
  * Why the Match rule refused a Release: the first step that refused it. Short words, for the
  * Scene's miss note and the Play's log line.
  */
-export type Why = "pack" | "extra" | "image set" | "no performer" | "date off" | "no studio or title" | "title" | "part of a film";
+export type Why = "pack" | "extra" | "image set" | "no performer" | "date off" | "no studio or title" | "title" | "part of a movie";
 
 /** Results the Match rule refused, counted by `Why` (a Scene's miss note, a search's state). */
 export type WhyCounts = Partial<Record<Why, number>>;

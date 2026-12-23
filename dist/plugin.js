@@ -3518,7 +3518,7 @@
 
   // src/matching/movie.ts
   function afterTitle(title, scene, name) {
-    const found = [...name.matchAll(/[\p{L}\p{N}'’]+/gu)].flatMap((m) => filmWords(m[0]).map((w) => ({ w, from: m.index, end: m.index + m[0].length })));
+    const found = [...name.matchAll(/[\p{L}\p{N}'’]+/gu)].flatMap((m) => titleWords(m[0]).map((w) => ({ w, from: m.index, end: m.index + m[0].length })));
     const studios = [scene.studio, ...scene.studioAliases ?? []].flatMap((n2) => n2 ? [squash(n2)] : []);
     for (let at = 0; at + title.length <= found.length; at++) {
       const front = name.slice(0, found[at].from);
@@ -3531,47 +3531,56 @@
   }
   function movieVerdict(scene, release) {
     const refused4 = (why) => ({ match: false, why });
-    const title = filmWords(scene.title);
+    const title = titleWords(scene.title);
     if (title.length === 0) return refused4("title");
     if (isExtra(release) !== isExtra(scene.title)) return refused4("extra");
-    const studioWords = new Set([scene.studio, ...scene.studioAliases ?? []].flatMap((n2) => n2 ? filmWords(n2) : []));
+    const studioWords = new Set([scene.studio, ...scene.studioAliases ?? []].flatMap((n2) => n2 ? titleWords(n2) : []));
     const names3 = (text3) => studioNamedWhole(scene, text3);
+    const performers = scene.performers.map((p) => titleWords(p).join(" ")).filter((p) => p !== "");
+    const ofStudio = (bracket) => {
+      const said = titleWords(bracket);
+      const text3 = ` ${said.join(" ")} `;
+      return names3(bracket) && said.every((w) => !isNumber(w) || isYear(w) || studioWords.has(w)) && !performers.some((p) => text3.includes(` ${p} `));
+    };
     const lead = /^(?:\s*\[[^\]]*\])*/.exec(release)[0];
+    if (PART_OF_MOVIE.test(lead)) return refused4("part of a movie");
+    if (MANY_MOVIES.test(lead)) return refused4("pack");
+    if (!(lead.match(/\[[^\]]*\]/g) ?? []).every((b) => POSTER_TAG.test(b) || ofStudio(b))) return refused4("title");
     const after2 = afterTitle(title, scene, release.slice(lead.length));
     if (after2 === null) return refused4("title");
     const { rest } = after2;
     const spaced = rest.replace(/[._]/g, " ");
-    if (PART_OF_FILM.test(spaced)) return refused4("part of a film");
-    if (MANY_FILMS.test(spaced)) return refused4("pack");
+    if (PART_OF_MOVIE.test(spaced)) return refused4("part of a movie");
+    if (MANY_MOVIES.test(spaced)) return refused4("pack");
     let inTail = false;
     const parts = [...rest.matchAll(/[([][^)\]]*[)\]]?|[^([]+/g)].map(([part]) => part);
     for (const part of parts) {
       const bracket = /^[([]/.test(part);
-      if (bracket && (names3(part) || inTail && POSTER_TAG.test(part))) continue;
-      const own = filmWords(part);
+      if (bracket && (ofStudio(part) || inTail && POSTER_TAG.test(part))) continue;
+      const own = titleWords(part);
       const tech = own.some((w) => TECH_WORD.test(w));
-      const said = tech ? filmWords(part.replace(GROUP, "")) : own;
+      const said = tech ? titleWords(part.replace(GROUP, "")) : own;
       if (!said.every((w) => isYear(w) || TECH_WORD.test(w) || TAGS.has(w) || studioWords.has(w))) return refused4("title");
       inTail ||= tech;
     }
-    const years = filmWords(rest).filter(isYear).map(Number);
+    const years = titleWords(rest).filter(isYear).map(Number);
     const year3 = scene.date ? +scene.date.slice(0, 4) : null;
     const yearNear = year3 !== null && years.some((y) => Math.abs(y - year3) <= YEARS_APART);
-    const volume = title.some(isNumber);
+    const volume = isNumber(title.at(-1)) && title.length > 1;
     const studio = after2.studio || names3(lead) || names3(rest);
     if (studio && volume) return { match: true };
     if (years.length > 0 && year3 !== null && !yearNear) return refused4("date off");
     if (studio) return { match: true };
     return title.filter((w) => !isNumber(w)).length >= 2 && (yearNear || volume && scene.movie?.timed) ? { match: true } : refused4("no studio or title");
   }
-  var PART_OF_FILM, MANY_FILMS, TECH_WORD, TAGS, GROUP, POSTER_TAG, ROMAN, UNWRITTEN, YEARS_APART, filmWords, isNumber, isYear, movieTitle, squash;
+  var PART_OF_MOVIE, MANY_MOVIES, TECH_WORD, TAGS, GROUP, POSTER_TAG, ROMAN, UNWRITTEN, YEARS_APART, titleWords, isNumber, isYear, movieTitle, squash;
   var init_movie = __esm({
     "src/matching/movie.ts"() {
       "use strict";
       init_rule_f();
-      PART_OF_FILM = /\b(?:split(?: ?scenes?)?|trailers?|samples?|(?:scenes?|sc|episode|ep|s|cd|dis[ck]|part)[ -]*\d{1,2}|dvd[ -]*[1-4])\b/i;
-      MANY_FILMS = /\b(?:mega\s*packs?|packs?|site\s*rips?|collections?)\b/i;
-      TECH_WORD = /^(?:xxx|\d{3,4}p|\d+bit|\d+fps|4k|[uf]hd|fullhd|ultrahd|hdr|web|dl|webdl|webrip|hdrip|vod|dvd[r59]?|dvdrip|bdrip|brrip|blu|ray|bluray|rip|xvid|divx|hevc|avc|[xh]26[45]|[xh]|26[45]|aac|ac3|mp[34]|m4v|mkv|avi|wmv|mov)$/;
+      PART_OF_MOVIE = /\b(?:split(?: ?scenes?)?|trailers?|samples?|(?:scenes?|sc|episode|ep|s|cd|dis[ck]|part)[ -]*\d{1,2}|dvd[ -]*[1-4])\b/i;
+      MANY_MOVIES = /\b(?:mega\s*packs?|packs?|site\s*rips?|collections?)\b/i;
+      TECH_WORD = /^(?:xxx|\d{3,4}p|\d+bit|\d+fps|4k|[uf]hd|fullhd|ultrahd|hdr|web|dl|webdl|webrip|hdrip|vod|dvd[r59]?|dvdrip|bdrip|brrip|blu|ray|bluray|rip|xvid|divx|hevc|avc|[xh]26[45]|aac|ac3|mp[34]|m4v|mkv|avi|wmv|mov)$/;
       TAGS = /* @__PURE__ */ new Set([
         "hd",
         "sd",
@@ -3598,14 +3607,14 @@
         "dubbed"
       ]);
       GROUP = /(?<=[a-z0-9])-(?!dl\b|ray\b|rip\b)[a-z0-9][^\s-]*(?:-[^\s-]+)*\s*$/i;
-      POSTER_TAG = /^[[(]\w{1,6}[\])]$/;
+      POSTER_TAG = /^\[[A-Z]{2,4}\]$/;
       ROMAN = { ii: "2", iii: "3", iv: "4", vi: "6", vii: "7", viii: "8", ix: "9" };
       UNWRITTEN = /* @__PURE__ */ new Set(["vol", "volume", "and"]);
       YEARS_APART = 2;
-      filmWords = (text3) => text3.normalize("NFD").replace(/[\u0300-\u036f'’]/g, "").toLowerCase().split(/[^a-z0-9]+/).filter((w) => w !== "" && !UNWRITTEN.has(w)).map((w) => ROMAN[w] ?? (isNumber(w) ? w.replace(/^0+(?=\d)/, "") : w));
+      titleWords = (text3) => text3.normalize("NFD").replace(/[\u0300-\u036f'’]/g, "").toLowerCase().replace(/\b([xh])[ .]?(26[45])\b/g, "$1$2").split(/[^a-z0-9]+/).filter((w) => w !== "" && !UNWRITTEN.has(w)).map((w) => ROMAN[w] ?? (isNumber(w) ? w.replace(/^0+(?=\d)/, "") : w));
       isNumber = (w) => /^\d+$/.test(w);
       isYear = (w) => /^(?:19|20)\d{2}$/.test(w);
-      movieTitle = (scene) => filmWords(scene.title).join(" ");
+      movieTitle = (scene) => titleWords(scene.title).join(" ");
       squash = (text3) => text3.toLowerCase().replace(/[^a-z0-9]/g, "");
     }
   });
@@ -4225,8 +4234,8 @@
     };
   }
   function namesOtherPerformer(facts, path) {
-    const titleWords = words2(facts.title);
-    const title = ` ${titleWords.join(" ")} `;
+    const titleWords2 = words2(facts.title);
+    const title = ` ${titleWords2.join(" ")} `;
     const named3 = facts.performers.some((p) => {
       const w = words2(p).join(" ");
       return w.length > 0 && title.includes(` ${w} `);
@@ -4242,14 +4251,14 @@
     });
     if (hasPerformer) return false;
     const performerWords = new Set(facts.performers.flatMap(words2));
-    const rest = new Set(titleWords.filter((w) => !performerWords.has(w) && w.length >= 3 && w !== "pov"));
+    const rest = new Set(titleWords2.filter((w) => !performerWords.has(w) && w.length >= 3 && w !== "pov"));
     const at = own.findIndex((w) => rest.has(w));
     if (at < 2) return false;
     const studioWords = new Set([facts.studio ?? "", ...facts.studioAliases ?? []].flatMap(words2));
     let run = 0;
     for (let k = at - 1; k >= 0; k--) {
       const w = own[k];
-      if (!/^[a-z]{2,}$/.test(w) || titleWords.includes(w) || studioWords.has(w) || FILLER.has(w)) break;
+      if (!/^[a-z]{2,}$/.test(w) || titleWords2.includes(w) || studioWords.has(w) || FILLER.has(w)) break;
       run++;
     }
     return run >= 2;

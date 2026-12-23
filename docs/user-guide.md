@@ -235,7 +235,7 @@ title starts with, are left out. With ThePornDB alone a search shows its JAV tit
 with its Scenes; when several searches follow each other quickly, they may come a little later. A movie is
 one long Scene, not linked to the Scenes inside it. Its Releases are Matched by its title and volume with
 its Studio or year (the running time decides when a volume's Release names neither), never by a Performer: a
-Release cut into the film's scenes ("Split Scenes") is not taken, since no one file of it is the movie, and
+Release cut into the movie's scenes ("Split Scenes") is not taken, since no one file of it is the movie, and
 Packs are not searched for it. Rules can tell them apart by **Scene type**
 (JAV or Movie; a Scene has none).
 
@@ -519,7 +519,8 @@ synced, and has a switch: turned off, the Catalogue stops syncing (the Status pa
 so) and keeps what it holds; Play and your own files still look names up on
 StashDB. Turn it on again to sync. Delete on the card removes the key and turns it off.
 
-**StashDB** is how much of StashDB is imported ahead. Its settings show once a StashDB API key
+**StashDB** is how much of StashDB is imported ahead. With no StashDB API key saved the tab says
+StashDB is not connected and where the key goes; its settings show once one
 is saved (with the key deleted later, the year or days of the Scope you had chosen stays in view).
 
 - **StashDB's Scope**: the whole of StashDB, from a year on, or Last N days (set below) (see

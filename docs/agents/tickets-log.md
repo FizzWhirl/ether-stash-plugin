@@ -1336,3 +1336,10 @@ Performer, Studio or Tag take StashDB ids only. No kind item field or manifest p
 - **A movie's one wave of searches waits up to 8 s** for every indexer: at 3 s a throwaway's Play missed Releases the harvest had.
 - **Kleverig's two Japanese sections** (30 and 31) were read on a throwaway: 17 Threads in 400 days, all in 31, all films, no
   product code. They bring no JAV title a Release.
+
+## #136 A source's tab says it is not connected; stricter movie Matching (2026-12-23)
+
+- **A tab cannot be hidden** (Ether v0.4.2-beta.10: a group takes no `visibleWhen`), so each source's tab starts with a
+  `readonly` field drawn only while its key is not saved (`visibleWhen … equals: false`; Ether serves false for a missing key).
+- **Movie Matching** reads every bracket, before the title too: a tag in capitals, or the Studio's with no Performer of the
+  movie and no number. `X` alone is no tech word; only a number at a title's end is its volume.
