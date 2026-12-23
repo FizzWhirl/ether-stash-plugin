@@ -32,8 +32,9 @@ the Rolling window, so a small Catalogue stays small; whatever a Viewer touched 
 ## What stays as it is
 
 - An install that chose the whole of StashDB: every Scene in Ether, nothing looked up or removed.
-- Every v1 install's Scope, read from its settings without a walk (v1 compatibility); a "from a
-  year" install gains the lookups and removes nothing it held.
+- (Superseded 2026-12-23, #110: v1.0.0 cannot be updated to this version, since the Performers library
+  was removed.) Every v1 install's Scope, read from its settings without a walk; a "from a year"
+  install gains the lookups and removes nothing it held.
 - Matching, Play, Local files and Releases: a looked-up Scene is an ordinary Scene.
 
 ## Consequences

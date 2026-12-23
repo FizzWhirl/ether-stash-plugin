@@ -91,6 +91,10 @@ providers you set up in Ether.
 
 To update, install the newer package over the old one: settings and stored data are kept.
 
+**Moving from 1.0 is the exception:** Ether refuses the update, so uninstall 1.0 first and set the
+add-on up again. Its settings, keys, Catalogue, Watch history, Favourites and ratings are lost; your
+video files are not touched. See [Moving from 1.0](docs/user-guide.md#moving-from-10).
+
 To check a download: `sha256sum -c stash-apps-<version>.etherpkg.sha256`, or
 `gh attestation verify stash-apps-<version>.etherpkg -R FizzWhirl/ether-stash-plugin`.
 

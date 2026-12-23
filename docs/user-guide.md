@@ -9,7 +9,7 @@ desktop) and [Kodi's Stash add-on](https://github.com/gitgiggety/plugin.video.st
 (plugin.video.stash). StashFlow does the most; Kodi's differences are under
 [Connecting Kodi](#connecting-kodi).
 
-Contents: [What it does](#what-it-does) · [What you need](#what-you-need) · [Setup](#setup) ·
+Contents: [What it does](#what-it-does) · [What you need](#what-you-need) · [Moving from 1.0](#moving-from-10) · [Setup](#setup) ·
 [Connecting StashFlow](#connecting-stashflow) · [Rules](#rules) · [Connecting Kodi](#connecting-kodi) ·
 [Other Ether apps](#other-ether-apps) ·
 [Known limits](#known-limits) · [Health](#health) · [Storage](#storage)
@@ -117,6 +117,21 @@ Contents: [What it does](#what-it-does) · [What you need](#what-you-need) · [S
   language model** (jobs and your own actions) and **Uses your language model while a viewer
   searches** (a few seconds inside a poor StashFlow search, below). You can revoke the second
   alone; searches then leave the words to the background job.
+
+## Moving from 1.0
+
+Ether refuses this version as an update over 1.0 ("kind was removed"), because the Performers
+library 1.0 kept in Ether is gone. 1.0 stays installed and working until you reinstall:
+
+1. Note your settings: they start again at their defaults, and your keys and folders are asked for
+   again.
+2. In Ether, open **Plugins**, open the add-on and press **Remove**.
+3. Install the new package and press **Run setup**.
+
+A reinstall loses the add-on's settings, keys and chosen folders; every Viewer's Watch history,
+Favourites, ratings and playlist entries for these Scenes; Local Scenes' edited details; and the
+Catalogue, which is built again. Your video files, and Ether's own sources, users and other
+libraries, are not touched.
 
 ## Setup
 
@@ -306,12 +321,6 @@ you choose:
   new days' Scenes. The smallest: everything older is looked up, a few seconds the first time a
   search or page reaches it, and leaves again with the Rolling window once nobody touches it.
 
-An install that built on 1.0 keeps what it imported and is not asked: StashDB's Scope stays empty
-and reads as From a year on when **Released from (year)** is set, else the whole of StashDB. Nothing
-is walked again. On From a year on, the upgrade adds what the next paragraphs describe (lookups,
-Favourites' histories, the Rolling window) and removes nothing that was held: the year's Scenes are
-the Scope, and 1.0 held a Scene from before the year only for its Local file, which keeps it.
-
 On either of the last two, a StashDB Studio or Performer a Viewer favourites brings their whole
 StashDB history, whatever its dates, over the following minutes (Background work's "Whole
 histories from StashDB"); the other choices below still apply to it. Once no Viewer favours them,
@@ -407,7 +416,7 @@ it is running, showing how far it has got (for example "Building: 12,345 of 1,10
 far"); the Status page follows it from there. The newest Scenes come first. Last N days is
 built in minutes; the whole of StashDB takes several hours, browsable within the first hour, and
 carries on when you close the drawer, so carry on with the next steps while it runs. Until it finishes, the add-on's
-other background work (New releases, the Performers update and the rest) waits. After the first
+other background work (New releases and the rest) waits. After the first
 build the Catalogue syncs every hour by itself.
 
 ### 4. Set up sources
@@ -510,18 +519,12 @@ StashDB. Turn it on again to sync. Delete on the card removes the key and turns 
   Scope is chosen; hidden on the whole of StashDB and on Last N days.
 - **StashDB's days to import** (30, up to 365): StashDB imports the Scenes from that many
   recent days, then each new day. Shown only on Last N days. 0: none.
-- **StashDB's Performers** (off; shown and active only on **The whole of StashDB**): opt in to
-  importing StashDB's Performers so StashFlow can filter the Performers screen by hair, eyes, cup,
-  height and tattoos (and sort by height). Off, the Performers screen asks StashDB live and refuses
-  filters StashDB's API ignores; turning it off (or switching to a smaller Scope) keeps anything
-  already imported so turning it back on resumes incrementally.
 
 **ThePornDB** is how much of ThePornDB is imported ahead (recent days and the Scenes only ThePornDB
 lists). Only with a ThePornDB API token.
 
 - **ThePornDB's days to import** (30, up to 365): ThePornDB imports the Scenes from that many
-  recent days, then each new day. 0: none. Upgraded installs keep their earlier saved days
-  value for both sources until settings are next saved.
+  recent days, then each new day. 0: none.
 - **ThePornDB's creator sites** (Only when looked up), **ThePornDB's JAV titles**, **ThePornDB's movies** (both off): see
   [Connect a Catalogue source](#1-connect-a-catalogue-source-required).
 
@@ -772,8 +775,7 @@ on StashDB: it is kept as recorded and passes no range.
   you picked (its first 1,000 matches); with no sort picked, best match first. On a StashDB Scope
   that is not the whole of StashDB, every StashDB Performer with Scenes on StashDB is listed and
   searchable even when none of their Scenes is held yet; only Performers with no Scenes on StashDB
-  are hidden. Plain name searches ask StashDB live (non-whole Scopes never use the imported
-  Performer catalogue), Tags with no held Scenes stay listed, and opening a StashDB
+  are hidden. Plain name searches ask StashDB live, Tags with no held Scenes stay listed, and opening a StashDB
   Performer or Studio queues a StashDB lookup for their Scenes. With both keys saved, searching
   Performers by name also searches ThePornDB live within the request's time, showing StashDB's
   Performers first and ThePornDB-only ones after (skipping paired Performers, those with a StashDB
@@ -791,6 +793,10 @@ on StashDB: it is kept as recorded and passes no range.
   ascending), then the rest in StashDB's usual order (Performers most popular first, Studios and
   Tags by name). Under a filter or search, only your rated ones it finds come first. With nothing
   rated it is StashDB's usual order.
+- **Hair or eye colour, height, breast type, cup, band, waist or hip size, career start or end,
+  tattoos and piercings** filter only your own Performers (Favourites only, or a filter by your
+  rating): StashDB cannot filter by them, so elsewhere the screen says so. It has no sort by height
+  either.
 - **Number of scenes** for Studios and Tags under a filter: StashDB has no such sort, so up to
   500 matches are sorted here. More than 500 is refused with a message saying so; narrow the
   filter first.
@@ -939,17 +945,14 @@ second); the answer is remembered for a day.
 ## Rules
 
 A Rule is a show or hide condition you set on a library in Ether, for everyone or for one Viewer.
-You write Rules in Ether's Rules editor, on the Scenes library or the Performers library. They
+You write Rules in Ether's Rules editor, on the Scenes library. They
 apply in StashFlow and Kodi too, because their Scene lists come from Ether as each Viewer sees them.
 
 **What a Viewer under Rules still sees.** A Rule on the Scenes library hides Scenes and nothing
 else. That Viewer's Performers, Studios and Tags screens still list every Performer, Studio and
 Tag, with its name, picture and details, also one whose every Scene is hidden from them. The Scene
 count beside a row is counted over the whole library, not over what that Viewer may open: the row's
-own Scene list then holds only the Scenes their Rules leave, perhaps none. A Rule on the Performers
-library narrows the Performers screen where Ether answers it, but not the lists the add-on asks
-StashDB for (the Performers of one Studio or Tag, Favourites, a random order) nor the Performers
-named on a Scene. So a Rule keeps Scenes from a Viewer; it does not keep them from learning that
+own Scene list then holds only the Scenes their Rules leave, perhaps none. So a Rule keeps Scenes from a Viewer; it does not keep them from learning that
 a Performer, Studio or Tag is in the library, or how many Scenes it has.
 
 The editor offers Ether's own year, rating and release date, and the conditions below. A number or
@@ -976,16 +979,8 @@ of them, all of them, none of them.
   Performers only.
 - **Available**, **Has a Local file**, **It is a Local Scene**, **Has Guessed details**.
 
-**Useful conditions on Performers:** **Gender**, **Country**, **Ethnicity**, **Hair colour**,
-**Eye colour**, **Breasts**, **Height (cm)**, **Cup size**, **Band size**, **Waist**, **Hips**,
-**Career start**, **Career end**, **Born (year)**, **Birth date**, **Death date**, **Tattooed**,
-**Tattoos**, **Pierced**, **Piercings** and **Scenes on StashDB**. A Performer's age today is not
-stored, because it changes every day. Ask for it as the year they were born: "Born (year) is less
-than 1990".
-
 **Conditions the editor leaves out.** The add-on's own workings ("Internal: Length in seconds",
-"Internal: StashDB id", "Internal: Performer ids" on Scenes; "Internal: StashDB id", "Internal: In
-the library" on Performers) are not offered for a new Rule, nor in the library's filter pickers.
+"Internal: StashDB id", "Internal: Performer ids") are not offered for a new Rule, nor in the library's filter pickers.
 
 ### Three Rules, worked
 
@@ -1127,14 +1122,14 @@ Ether checks the add-on often. It asks for attention, with a reason, when:
 - the add-on's storage is 90% full;
 - a scan of your own folders is held back until you confirm it;
 - a kind of background work has waited more than twice its usual wait to run (twice your interval
-  for the Folder scan): "Performers update has waited 2 hours to run".
+  for the Folder scan): "New releases has waited 2 hours to run".
 
 The add-on has three pages in Ether. They show only what Ether's own pages don't: Ether already
 shows the add-on's health, calls, stored Scene count, running jobs and permissions.
 
 Ether's **Background jobs** names each of the add-on's two jobs. **Background work** runs the
 StashDB sync, What Viewers look up on StashDB and Whole histories from StashDB (on a Scope that is
-not the whole), New releases, Recheck, the Performers update, the Folder scan,
+not the whole), New releases, Recheck, the Folder scan,
 Prepared ahead, Favourites' Packs and Learned words, and with a ThePornDB token ThePornDB sync,
 What Viewers look up on ThePornDB, Whole histories from ThePornDB, New Scenes from ThePornDB and
 ThePornDB Scenes into StashDB, and Removing untouched Scenes (outside the whole of StashDB, or with
@@ -1206,7 +1201,7 @@ next time. Scenes from StashDB cannot be edited by anyone.
 there to read out when you ask for help.
 
 - **Catalogue:** why the last sync failed, how far the Catalogue is synced, whether the Scene
-  counts are current, and where the last full build and the last Performers import spent their
+  counts are current, and where the last full build spent its
   time (asking StashDB, making items, Ether's writes, and waiting between calls).
 - **Playback:** Scenes searched for Releases and how many are Available, how full the Release
   store is (of its 32 MiB, and its fullest key, which drops Scenes used longest ago once full),
