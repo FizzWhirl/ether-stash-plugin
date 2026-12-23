@@ -163,6 +163,12 @@ export class FakeStashDB implements StashDB {
     this.performersByNameAsked.push(name);
     return this.client().performersByName!(name);
   }
+  /** Every `performersById` asked. */
+  performersByIdAsked: string[][] = [];
+  async performersById(ids: string[], timeoutMs?: number) {
+    this.performersByIdAsked.push(ids);
+    return this.client().performersById!(ids, timeoutMs);
+  }
   /**
    * As StashDB's `searchPerformer(term:, limit:)`, a full-text search of names and aliases: those
    * whose name and aliases hold every word of the term (any case), a name or alias that is the

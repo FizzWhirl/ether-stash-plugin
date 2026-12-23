@@ -238,6 +238,19 @@ describe("both keys: ThePornDB fills only what StashDB lacks", () => {
     assert.ok(!ids(w).includes(`tpdb-${pool.id}`), "Pool Party is StashDB's alone");
   }));
 
+  it("the feed keeps a JAV title it found while StashDB was unreachable, once StashDB answers", withClock(T0, async () => {
+    const w = await bothKeys({ jav: true });
+    // A code of five digits is searched in one form only.
+    w.tpdb.jav = [{ ...scene("SAVR-12420: Hot Spring Night", "2026-12-16", solo), type: "JAV", external_id: "savr-12420" }];
+    w.indexed.push({ title: "SAVR-12420 1080p", infoHash: "c".repeat(40), seeders: 10, indexer: "x", cached: true });
+    w.stash.down = true;
+    await runBackgroundWork(w, 40);
+    assert.ok(!w.kept().includes("SAVR-12420: Hot Spring Night"), "StashDB could not say whether it holds it");
+    w.stash.down = false;
+    await runBackgroundWork(w);
+    assert.ok(w.kept().includes("SAVR-12420: Hot Spring Night"));
+  }));
+
   it("the feed looks up a Release named by a JAV title's code on ThePornDB, and keeps only the titles StashDB does not hold", withClock(T0, async () => {
     const w = await bothKeys({ jav: true });
     const kmp = site(9506, "KMPVR", "https://www.kmpvr.example");

@@ -68,6 +68,8 @@ export class FakeThePornDB {
   refuseAll = false;
   /** Throw this, as Ether's `fetch` does when ThePornDB does not answer. */
   down: string | null = null;
+  /** The status a request is refused with (a 500 for one search, say); null answers it as usual. */
+  broken: ((url: URL) => number | null) | null = null;
   /** How long ThePornDB takes to answer: a request whose `timeoutMs` is shorter throws, as Ether's `fetch` does. */
   slowMs = 0;
 
@@ -92,6 +94,8 @@ export class FakeThePornDB {
     const url = new URL(request.url);
     const q = url.searchParams;
     const path = url.pathname;
+    const refusal = this.broken?.(url) ?? null;
+    if (refusal !== null) return answer(refusal, { message: "Server Error" });
     if (path === "/auth/user") return answer(200, { data: { id: 1, name: FakeThePornDB.USER, roles: [], permissions: [] } });
 
     // Each list its own changes: a JAV title is in `/changes/jav`, not `/changes/scenes` (measured 2026-12-19).

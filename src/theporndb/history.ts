@@ -1,6 +1,6 @@
 // A ThePornDB Studio's or Performer's whole history walked into the Catalogue (ADR-0008, "Import"):
 // every Scene ThePornDB lists for them, newest first, a request a step at ThePornDB's pace, each page
-// kept as it comes (`keepThePornDBScenes`). Later days come later through `/changes` (#11).
+// kept as it comes (`keepThePornDBScenes`). Scenes added since come through `/changes` (#11).
 //
 // - **Who wants a walk:** each walk keeps the reasons it is wanted for (`"favourite"`, a StashDB
 //   Studio's twin). `wantHistory` adds one, `unwantHistory` takes one away, and a walk no

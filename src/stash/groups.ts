@@ -9,7 +9,7 @@
 //
 // | Id | Group | Scenes, in this order |
 // |---|---|---|
-// | `trending` | Trending on StashDB | StashDB's trending list (`catalogue/trending.ts`), most trending first |
+// | `trending` | Trending on StashDB | StashDB's trending list (`catalogue/trending.ts`), most trending first; listed only with a StashDB key |
 // | `prepared` | Newly prepared | Scenes lately made Available (`playback/prepared.ts`, then the prewarm job's finished ids), newest first, Available only |
 // | `fav-newest` | Your favourites' newest | the newest Scenes with the Viewer's favourite Performers or Studios (a Studio alone, not its sub-studios), newest first; listed only to a Viewer with favourites |
 // | `unmatched` | Unmatched: every Local Scene (`local/scenes.ts`), newest first; listed once a folder is picked for the local library |
@@ -35,6 +35,7 @@ import { knownLocalRoots } from "../local/roots.ts";
 import { LocalFileStore } from "../local/store.ts";
 import { readPrepared } from "../playback/prepared.ts";
 import { readPrewarmState } from "../playback/prewarm-queue.ts";
+import { readApiKey } from "../stashdb/key.ts";
 import { idsOf, isSet, UnsupportedFilter } from "./criteria.ts";
 import { MAX_FACET_VALUES } from "./paging.ts";
 import { type FindFilter, type NameLookup } from "./scenes.ts";
@@ -87,28 +88,34 @@ export interface GroupContext {
   viewer: string | null;
   favourites: Favourites;
   names: NameLookup;
+  /** A StashDB client was handed in (the tests'), which stands for a saved key. */
+  stashdb?: boolean;
 }
 
 const hasFavourites = (f: Favourites) => f.performer.length > 0 || f.studio.length > 0;
 
-/** Every Group this Viewer has, in the default order: Trending, Newly prepared, favourites' newest, Unmatched, Matched files. */
+/**
+ * Every Group this Viewer has, in the default order: Trending (with a StashDB key only: the list is
+ * StashDB's), Newly prepared, favourites' newest, Unmatched, Matched files.
+ */
 export async function listGroups(ctx: GroupContext): Promise<Group[]> {
   const { kv } = ctx.host;
-  const groups: Group[] = [
-    {
+  const groups: Group[] = [];
+  if (ctx.stashdb || (await readApiKey(ctx.host)) !== null) {
+    groups.push({
       id: TRENDING_GROUP,
       name: "Trending on StashDB",
       synopsis: "What is trending on StashDB this week, most trending first. Refreshed daily.",
       list: async () => (await readTrending(kv)).ids.slice(0, GROUP_SCENES_MAX),
-    },
-    {
-      id: PREPARED_GROUP,
-      name: "Newly prepared",
-      synopsis: "Scenes made ready to play lately, by a Play or ahead of time, newest first.",
-      available: true,
-      list: () => preparedIds(ctx.host),
-    },
-  ];
+    });
+  }
+  groups.push({
+    id: PREPARED_GROUP,
+    name: "Newly prepared",
+    synopsis: "Scenes made ready to play lately, by a Play or ahead of time, newest first.",
+    available: true,
+    list: () => preparedIds(ctx.host),
+  });
   if (hasFavourites(ctx.favourites)) {
     groups.push({
       id: FAVOURITES_GROUP,

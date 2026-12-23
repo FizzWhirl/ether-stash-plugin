@@ -6,6 +6,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
+import { API_KEY_SECRET } from "../src/stashdb/key.ts";
 import { sceneToItem } from "../src/catalogue/item.ts";
 import { TRENDING_KEY } from "../src/catalogue/trending.ts";
 import { PREPARED_KEY } from "../src/playback/prepared.ts";
@@ -75,6 +76,7 @@ describe("Groups left out, in none or in any", () => {
     const scenes: StashScene[] = Array.from({ length: 12 }, (_, n) => FakeStashDB.scene(n, Date.UTC(2026, 0, 1)));
     const items = scenes.map((s, n) => sceneToItem(s, n % 2 === 0));
     const host = new MemoryHost();
+    host.secrets.set(API_KEY_SECRET, "key");
     (host as unknown as Record<string, unknown>).kinds = { ...host.kinds, browse: etherBrowse(items).browse };
     for (const [k, v] of countRecords(items)) await host.kv.put(k, v);
     await host.kv.put(TRENDING_KEY, JSON.stringify({ at: 1, tried: 1, ids: ["s1", "s2", "s3"] }));

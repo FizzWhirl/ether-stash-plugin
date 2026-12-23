@@ -4,6 +4,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
+import { API_KEY_SECRET } from "../src/stashdb/key.ts";
 import { sceneToItem } from "../src/catalogue/item.ts";
 import { TRENDING_KEY } from "../src/catalogue/trending.ts";
 import type { KindItemInput } from "../src/host.ts";
@@ -48,6 +49,7 @@ const names = async (_kind: string, ids: string[]) => ids.flatMap((id) => (NAMES
 async function setUp() {
   const items = library();
   const host = new MemoryHost();
+  host.secrets.set(API_KEY_SECRET, "key");
   const ether = etherBrowse(items);
   (host as unknown as Record<string, unknown>).kinds = { ...host.kinds, browse: ether.browse };
   await host.kv.put(TRENDING_KEY, JSON.stringify({ at: 1, tried: 1, ids: ["s7", "gone", "s3", "s40", "s12", "s9", "s21", "s30", "s2", "s55"] }));
@@ -106,6 +108,16 @@ describe("StashFlow's Groups", () => {
       assert.equal(g.sub_group_count, 0);
       assert.ok(g.synopsis.length > 0);
     }
+  });
+
+  it("has no Trending on StashDB without a StashDB key, in the list, by id or for its Scenes", async () => {
+    const { host } = await setUp();
+    host.secrets.delete(API_KEY_SECRET);
+    const r = await ask(host, "FindGroups", { filter: {} });
+    assert.deepEqual(r.data!.findGroups.groups.map((g: { id: string }) => g.id), ["prepared"]);
+    assert.equal(r.data!.findGroups.count, 1);
+    assert.equal((await ask(host, "FindGroup", { id: "trending" })).data!.findGroup, null);
+    assert.equal((await ask(host, "FindScenes", { filter: {}, scene_filter: inGroup("trending") })).data!.findScenes.count, 0);
   });
 
   it("finds one Group by id, with its count and newest date; an unknown id is null", async () => {

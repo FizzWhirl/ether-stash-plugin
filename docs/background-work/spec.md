@@ -255,7 +255,7 @@ and the Status page shows no job's last run except the catalogue sync's.
   minutes later, as before. (From review: the run now waits for the pass's due time instead, and
   starts it within a slice of it; rule 5.)
 - *As built (ticket 02), upkeep's four tasks:* New releases (`feed`, 30 min), recheck (15),
-  Performers update (`performers`, 50) and folder scan (`local-scan`), each level 2, in
+  Performers update (`performers`, 50; gone since, with the Performers library, 627df45) and folder scan (`local-scan`), each level 2, in
   `playback/work-tasks.ts`, `catalogue/performers-task.ts` and `local/work-task.ts`. Each
   `…Schedule` became a `…Wanted` answering yes or no; the Performers' "still going" check went (one
   job never starts a second copy). The folder scan's period is the Owner's interval (from review:

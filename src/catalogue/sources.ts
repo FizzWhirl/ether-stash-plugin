@@ -58,7 +58,7 @@ export async function installSources(host: Host, given: { stashdb?: StashDB | nu
     stashdb: given.stashdb ?? (stashKey ? stashdbFor(host, stashKey) : null),
     theporndb: tpdbKey ? thePornDBFor(host, tpdbKey) : null,
     ids: kvIds(host.kv),
-    // A kept JAV title or movie is read by id from its own list (its item's Scene type).
+    // A kept JAV title or movie is read by id from its own list (`listOfItem`).
     listOf: (id) => keptListOf(host, id),
   });
 }

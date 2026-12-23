@@ -331,6 +331,13 @@ Scene. A key removed leaves its Scenes in place, no longer synced.
   type names (`keptListOf`, the install's sources), and the hourly sync reads `/changes/jav` and
   `/changes/movies` after `/changes/scenes` while each is switched on, fetching from that list
   (`thePornDBSceneIn`).
+  As built (#122): `/movies` holds JAV titles too, typed "Movie" (2026-12-23: `/movies?q=SSIS`
+  answered 15, titled `Ssis-196 - …`, `external_id` `ssis-196`). A movie whose title starts with the
+  product code its `external_id` is becomes a JAV title (`sceneKindOf`): Scene type JAV, its code
+  kept, read by id and for changes from `/movies` (the item's hint `listedAmongMovies`, `listOfItem`).
+  The switches: `/movies` is asked for only with `movies` on, and such a title is kept only with `jav`
+  on too. With `jav` switched on later, a history or day whose movies were walked is not walked again
+  for them. The feed looks a release's product code up on `/jav`, then with `movies` on too on `/movies`.
 - **Sync** reads `/changes/{scenes,performers}?from=` (ids, 100 a page), refetching only items the
   Catalogue holds or wants.
   As built (#11): `theporndb/sync.ts`, the Background work task "ThePornDB sync" (`theporndb-sync`,

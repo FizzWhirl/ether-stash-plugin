@@ -1,4 +1,6 @@
-// Regression tests for Kodi and Vela compatibility fixes on feature/theporndb-catalogue.
+// What Kodi's Stash add-on and Vela need of the adapter and of Ether's own items: pictures they can
+// load, lists read whole (`per_page: -1`), a Local Scene's length, a hint's running time, the Scene
+// type facet, and Play on a Local Scene folded away.
 
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";

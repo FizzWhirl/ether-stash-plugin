@@ -7,13 +7,21 @@
 //   product code (`matching/product-code.ts`); the feed finds it by a release's code
 //   (`releaseProductCode`) and takes it only when the two codes are the same code.
 // - **A movie** is one long Scene, not linked to the Scenes inside it.
+// - **A JAV title among the movies:** `/movies` holds JAV titles too, typed "Movie" (measured
+//   2026-12-23: `/movies?q=SSIS` answered 15, titled `Ssis-196 - …`, `external_id` `ssis-196`). One
+//   whose title starts with the product code its `external_id` is (`javAmongMovies`) is a JAV title
+//   in every way but where it is read: ThePornDB answers it by id, and lists its changes, under
+//   `/movies` alone. So it comes with both switches on: `/movies` is asked for only with movies on,
+//   and it is kept only with JAV on. A movie's shop number is no code.
 // - The item's `sceneType` field says which ("JAV", "Movie"; a Scene has none), for the Owner's Rules.
 
 import { readSettings } from "../catalogue/scope.ts";
-import type { Host } from "../host.ts";
+import type { Host, KindItemInput } from "../host.ts";
 import { hasDate } from "../matching/rule-f.ts";
-import { normalCode, releaseCodeParts } from "../matching/product-code.ts";
+import { SCENE_TYPE_FIELD } from "../catalogue/item.ts";
+import { normalCode, releaseCodeParts, sameProductCode, titleCode } from "../matching/product-code.ts";
 import type { SceneType, StashScene } from "../stashdb/client.ts";
+import type { TpdbScene } from "./client.ts";
 
 /** The ThePornDB tab's switches. */
 export const JAV_SETTING = "jav";
@@ -32,18 +40,33 @@ export async function listsKept(host: Host): Promise<ThePornDBList[]> {
 /** Each Scene type's list on ThePornDB: where it is listed, searched and read by id (`/jav/<uuid>`; `/scenes/<uuid>` is a 404, measured 2026-12-19). */
 export const LIST_OF_TYPE: Record<SceneType, ThePornDBList> = { JAV: "jav", Movie: "movies" };
 
-/** The list a Scene is on: a JAV title's or a movie's own, else `/scenes`. */
-export const listOfScene = (scene: Pick<StashScene, "sceneType">): ThePornDBList => (scene.sceneType ? LIST_OF_TYPE[scene.sceneType] : "scenes");
-
-/** Whether the Owner keeps this Scene's kind: a Scene always, a JAV title or a movie only switched on. */
-export function keptKind(scene: StashScene, lists: readonly ThePornDBList[]): boolean {
-  return lists.includes(listOfScene(scene));
+/**
+ * The list a kept Scene is read from by id: `/movies` for a JAV title listed there (the item's
+ * hints say so), else its Scene type's own, else `/scenes`.
+ */
+export function listOfItem(item: Pick<KindItemInput, "fields" | "hints"> | null): ThePornDBList {
+  if ((item?.hints as { listedAmongMovies?: unknown } | undefined)?.listedAmongMovies === true) return "movies";
+  const type = item?.fields?.[SCENE_TYPE_FIELD];
+  return typeof type === "string" && type in LIST_OF_TYPE ? LIST_OF_TYPE[type as SceneType] : "scenes";
 }
 
-/** ThePornDB's `type` as the `sceneType` field spells it; undefined for a Scene (or a type not known). */
-export function sceneTypeOf(type: string | null | undefined): SceneType | undefined {
-  const t = (type ?? "").trim().toLowerCase();
-  return (Object.keys(LIST_OF_TYPE) as SceneType[]).find((k) => k.toLowerCase() === t);
+/** Whether the Owner keeps this Scene's kind: a Scene always, a JAV title (wherever listed) or a movie only switched on. */
+export function keptKind(scene: StashScene, lists: readonly ThePornDBList[]): boolean {
+  return !scene.sceneType || lists.includes(LIST_OF_TYPE[scene.sceneType]);
+}
+
+/** Whether a movie of ThePornDB's is a JAV title: its title starts with the product code its `external_id` is. */
+const javAmongMovies = (s: Pick<TpdbScene, "title" | "external_id">): boolean => sameProductCode(titleCode(s.title ?? ""), s.external_id);
+
+/**
+ * What a ThePornDB Scene is besides a Scene, by its `type`: nothing for a Scene (or a type not
+ * known), and `listedAmongMovies` for a JAV title typed "Movie" (`javAmongMovies`).
+ */
+export function sceneKindOf(s: Pick<TpdbScene, "type" | "title" | "external_id">): Pick<StashScene, "sceneType" | "listedAmongMovies"> {
+  const t = (s.type ?? "").trim().toLowerCase();
+  const sceneType = (Object.keys(LIST_OF_TYPE) as SceneType[]).find((k) => k.toLowerCase() === t);
+  if (sceneType === "Movie" && javAmongMovies(s)) return { sceneType: "JAV", listedAmongMovies: true };
+  return sceneType ? { sceneType } : {};
 }
 
 /** A four-digit number that reads as a year (`Tushy-2023 01 10 …`). */
