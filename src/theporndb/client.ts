@@ -235,6 +235,14 @@ async function readPace(kv: KvService): Promise<Pace> {
   }
 }
 
+/**
+ * The turns this instance of the add-on took of the pace, and the requests it refused for the pace
+ * or a cooldown, since it started. Background work reads them before and after a step, to tell a
+ * task that had a turn from one still waiting for it (`work/job.ts`).
+ */
+const turns = { taken: 0, refused: 0 };
+export const paceTurns = (): Readonly<typeof turns> => ({ ...turns });
+
 const writePace = (kv: KvService, pace: Pace) => kv.put(PACE_KEY, JSON.stringify(pace));
 
 const ONE_DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -309,7 +317,13 @@ export function createThePornDB(options: ThePornDBOptions): ThePornDB {
   }
 
   async function call<T>(path: string, query: Record<string, string | number> = {}, borrow = 0, waiting: Waiting = {}): Promise<T | null> {
-    await takeTurn(borrow, waiting.deadline);
+    try {
+      await takeTurn(borrow, waiting.deadline);
+    } catch (caught) {
+      if (caught instanceof ThePornDBError) turns.refused++;
+      throw caught;
+    }
+    turns.taken++;
     const left = waiting.deadline !== undefined ? Math.max(1, waiting.deadline - now()) : undefined;
     const timeoutMs = left !== undefined && waiting.timeoutMs !== undefined ? Math.min(left, waiting.timeoutMs) : (left ?? waiting.timeoutMs);
     const search = Object.entries(query).map(([k, v]) => `${encodeComponent(k)}=${encodeComponent(String(v))}`).join("&");

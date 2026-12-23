@@ -28,7 +28,8 @@
 // - **Build the Catalogue** on a ThePornDB-only install (`catalogue/sync-now.ts`) is Run now on
 //   this task, so the newest day's first Scenes are kept within a minute. Until the window is walked back
 //   to its oldest day the task is level 1, so Run now carries the press to its end and Background
-//   work puts it ahead of upkeep (`windowLevel`); a day added as it ends is level 3. With StashDB's
+//   work puts it ahead of upkeep (`windowLevel`), though upkeep that asks ThePornDB too alternates
+//   with it at the pace (`work/job.ts`); a day added as it ends is level 3. With StashDB's
 //   key too it is always level 3: StashDB's build is the first build there.
 //   ThePornDB's `/scenes` cannot leave creator sites out in the request (`site_operation` only
 //   includes: Network, Parent, Site and their joins), so they are left out after the fetch.
@@ -280,7 +281,7 @@ const windowWanted = async (host: Host, now: number): Promise<boolean> => (await
 
 /**
  * The window as a task of Background work: with ThePornDB alone, level 1 until it is walked back to
- * its oldest day, so Run now carries the press to the week's end and upkeep waits for it; then, and
+ * its oldest day, so Run now carries the press to the week's end and it goes ahead of upkeep; then, and
  * with StashDB's key too, a long queue (level 3).
  */
 export const thePornDBWideningTask: Task = {

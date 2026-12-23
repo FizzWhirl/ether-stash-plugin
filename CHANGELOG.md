@@ -30,6 +30,10 @@ libraries, are not touched.
 - **Performers, Studios and Tags screens fill each page,** so StashFlow no longer stops scrolling
   early when some rows of a page were left out.
 
+- **ThePornDB sync and New releases run during a long import:** **New Scenes from ThePornDB** took
+  every request ThePornDB allows, so neither ran until the import ended, hours later. They now take
+  turns with it. The import takes longer while they have work.
+
 - **Direct link to Stash in guided set-up:** the **Connect an app** step now links directly to
   `/apps/plugin:community.fizzwhirl.stash-apps:stash` (**Turn on Stash in Apps**) so you land on the
   Stash tab in Apps even while it is turned off.

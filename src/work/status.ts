@@ -37,7 +37,8 @@ export const isWanted = (rec: TaskRecord | undefined): boolean => rec?.level !==
 
 /**
  * The tasks wanted more than `OVERDUE_AFTER_PERIODS` of their periods without a step, counted from
- * the later of its want and its last step, so a long queue that keeps stepping is not overdue.
+ * the later of its want and its last step, so a long queue that keeps stepping is not overdue; one
+ * whose every step ThePornDB's pace refuses is, counted from the first refused.
  * None while a level-1 run is under way: a task waiting behind one waits by design (the first
  * Catalogue build keeps the job for hours, issue #76).
  */
@@ -47,7 +48,7 @@ export function overdueTasks(s: WorkState, now: number, tasks: readonly Task[] =
     const rec = s.tasks[t.id] ?? {};
     const since = wantedSince(rec);
     if (since === undefined) return [];
-    const waited = now - Math.max(since, rec.steppedAt ?? -Infinity);
+    const waited = now - Math.max(since, rec.refusedSince ?? rec.steppedAt ?? -Infinity);
     return waited > OVERDUE_AFTER_PERIODS * periodOf(t, rec) ? [{ id: t.id, name: t.name, waited: span(waited) }] : [];
   });
 }

@@ -255,7 +255,8 @@ Scene. A key removed leaves its Scenes in place, no longer synced.
   page's button and the wizard's `setup-build`) is Run now on "New Scenes from ThePornDB", the first
   page within seconds. The task is level 1 while the window is not walked back to its oldest day
   (the first week, or days the Owner added), so Run now carries the press to the window's end and
-  Background work puts it ahead of upkeep, as the first StashDB build; a day added as it ends is
+  Background work puts it ahead of upkeep, as the first StashDB build, though upkeep that asks
+  ThePornDB alternates with it (#116); a day added as it ends is
   level 3 (measured on a throwaway before: Run now dropped it after its 2-minute slice, and at
   level 3 it waited for the schedule, then behind New releases at level 2, for 16 minutes and more
   between days). Today is not read (the window

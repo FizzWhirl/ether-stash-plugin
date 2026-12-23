@@ -46,7 +46,6 @@ import { allFavourites } from "../stash/viewer-state.ts";
 import { sourceOfId } from "../catalogue/scene-id.ts";
 import { readThePornDBKey, thePornDBFor } from "../theporndb/key.ts";
 import { installSources, type CatalogueSources } from "../catalogue/sources.ts";
-import { REQUEST_GAP_MS } from "../theporndb/client.ts";
 import { askThePornDBName, thePornDBNames } from "../theporndb/names.ts";
 import { thePornDBWaiting } from "../theporndb/refusals.ts";
 import { readApiKey, stashdbFor } from "../stashdb/key.ts";
@@ -413,7 +412,7 @@ export async function packFavouritesStep(host: Host, now = Date.now(), stashdb?:
     const waiting = thePornDBWaiting(caught);
     if (!waiting) throw caught;
     await write(job, s);
-    return again(`Favourites' Packs: ${waiting.words}.`, Math.max(REQUEST_GAP_MS, waiting.retryInMs));
+    return again(`Favourites' Packs: ${waiting.words}.`, waiting.retryInMs);
   }
 }
 

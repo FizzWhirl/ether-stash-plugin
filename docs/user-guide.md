@@ -221,7 +221,7 @@ untouched Scenes for** is more than 30, as otherwise what it brought would be re
 (see [Untouched Scenes leave](#untouched-scenes-leave)). A day already more than 30 days old when you raise the days gets
 its first walk only. So a long window takes hours at first (with ThePornDB alone its days go ahead of the rest of
 Background work until they are all imported, raised days too; with StashDB too they take their turn
-with the other long work, StashDB's build first) and the Catalogue grows by every day it adds: Ether holds at most 2,000,000 items for the add-on. The other What to import choices,
+with the other long work, StashDB's build first, taking turns with New releases and the sync) and the Catalogue grows by every day it adds: Ether holds at most 2,000,000 items for the add-on. The other What to import choices,
 creator sites included, still apply. Taking a Studio off the list, or lowering the days, makes what
 they brought ordinary: what nobody touched leaves with the Rolling window.
 ThePornDB's JAV titles and its movies are kept only when **ThePornDB's JAV titles** and
@@ -405,7 +405,8 @@ With ThePornDB alone, **Build the Catalogue** imports the newest Scenes for TheP
 Scene ThePornDB dates on the last 30 days up to yesterday (or as many as you set), the newest day
 first, so the first Scenes are browsable within a minute. The step passes once pressed and shows how
 far it has got ("New ThePornDB Scenes: 2 of 30 days, 812 Scenes kept"). The press carries on to the
-last of the days, about 4 hours at ThePornDB's pace, ahead of the rest of Background work; each new day is
+last of the days, about 4 hours at ThePornDB's pace (longer while New releases or the sync take turns with it),
+ahead of the rest of Background work; each new day is
 then added once it ends, taking its turn with the other long work. Beside it, a Studio's whole history is imported when a
 Viewer makes it a Favourite, so carry on with the next steps. Set the days to 0 and Build says there is nothing to
 import.

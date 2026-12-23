@@ -6,12 +6,17 @@
 import { KEY_PLACE, THEPORNDB_KEY_PLACE } from "../catalogue/integration.ts";
 import { StashDBError } from "../stashdb/client.ts";
 import type { TaskStep } from "../work/task.ts";
-import { REQUEST_GAP_MS, ThePornDBError } from "./client.ts";
+import { ThePornDBError } from "./client.ts";
 
 /** How long a step that needed StashDB waits before asking again. */
 export const STASHDB_RETRY_MS = 5 * 60_000;
 
-/** ThePornDB's pace or cooldown, in words, and how long until it may be asked; null for any other error. */
+/**
+ * ThePornDB's pace or cooldown, in words, and how long until it may be asked; null for any other
+ * error. A job comes back after exactly `retryInMs`, when the turn comes: the task that took the
+ * last turn is ready a gap after its request ended, so one refused meanwhile that waited a whole
+ * gap would come after it at every turn.
+ */
 export function thePornDBWaiting(caught: unknown): { words: string; retryInMs: number } | null {
   if (!(caught instanceof ThePornDBError) || (caught.failure !== "paced" && caught.failure !== "cooling_down")) return null;
   const words = caught.failure === "cooling_down" ? "ThePornDB refused too many requests; waiting before asking again" : "waiting for ThePornDB's pace";
@@ -30,7 +35,7 @@ export const THEPORNDB_KEY_REJECTED = `ThePornDB rejected the API token; check i
  */
 export function thePornDBRefused(caught: unknown, doing: string): TaskStep | null {
   const waiting = thePornDBWaiting(caught);
-  if (waiting) return { done: false, progress: `${doing}: ${waiting.words}.`, continueInMs: Math.max(REQUEST_GAP_MS, waiting.retryInMs) };
+  if (waiting) return { done: false, progress: `${doing}: ${waiting.words}.`, continueInMs: waiting.retryInMs };
   if (thePornDBKeyRejected(caught)) return { done: true, failed: true, progress: `${doing} stopped: ${THEPORNDB_KEY_REJECTED}.` };
   return null;
 }
