@@ -60,6 +60,10 @@ libraries, are not touched.
   Performer, so nearly all were refused. They are now Matched by those. A Release of the movie
   cut into its scenes is not taken, nor another Studio's movie of the same name.
 
+- **Fewer settings for preparing ahead:** **New Scenes prepared a day** is now a switch, **Prepare new
+  Scenes ahead**, on by default, with at most 40 a day built in. **Packs per Favourite** (60) and
+  **Look again every (days)** (7) are gone, and those values are built in. A number you had set for
+  one of the three is no longer read.
 - **Play always searches a Scene that was prepared ahead without a find:** Ether answers Background
   work from the results it already saved and asks no indexer, yet a Scene with nothing found that way
   counted as searched, and a Play within the hour said no release was found. Play now searches your

@@ -6179,18 +6179,16 @@
   });
 
   // src/playback/prewarm-queue.ts
-  async function prewarmPerDay(host) {
-    let raw;
+  async function preparesAhead(host) {
     try {
-      raw = (await host.settings?.get())?.[PREWARM_DAY_SETTING];
+      const on = (await host.settings?.get())?.[PREPARE_AHEAD_SETTING];
+      return on !== false && on !== "false";
     } catch {
-      raw = void 0;
+      return true;
     }
-    const value = typeof raw === "number" ? raw : typeof raw === "string" && raw.trim() !== "" ? Number(raw) : NaN;
-    return Number.isFinite(value) && value >= 0 ? Math.floor(value) : PREWARM_PER_DAY;
   }
-  function dayIsFull(state, now, limit = PREWARM_PER_DAY) {
-    return limit > 0 && state.today?.day === utcDay(now) && state.today.started >= limit;
+  function dayIsFull(state, now) {
+    return state.today?.day === utcDay(now) && state.today.started >= PREWARM_PER_DAY;
   }
   async function readJSON3(kv, key) {
     try {
@@ -6282,7 +6280,7 @@
       return 0;
     }
   }
-  var PREWARM_RELEASED_WITHIN_MS, RELEASE_DATE_SLACK_MS, PREWARM_PER_SYNC, PREWARM_QUEUE_MAX, PREWARM_PER_DAY, utcDay, PREWARM_DAY_SETTING, PREWARM_RETRY_AFTER_MS, PREWARM_RETRIES_MAX, PREWARM_DONE_MAX, QUEUE_KEY, STATE_KEY, ITEM_PREFIX, PREWARM_PER_GROUP_PAGE;
+  var PREWARM_RELEASED_WITHIN_MS, RELEASE_DATE_SLACK_MS, PREWARM_PER_SYNC, PREWARM_QUEUE_MAX, PREWARM_PER_DAY, utcDay, PREPARE_AHEAD_SETTING, PREWARM_RETRY_AFTER_MS, PREWARM_RETRIES_MAX, PREWARM_DONE_MAX, QUEUE_KEY, STATE_KEY, ITEM_PREFIX, PREWARM_PER_GROUP_PAGE;
   var init_prewarm_queue = __esm({
     "src/playback/prewarm-queue.ts"() {
       "use strict";
@@ -6293,7 +6291,7 @@
       PREWARM_QUEUE_MAX = 200;
       PREWARM_PER_DAY = 40;
       utcDay = (now) => new Date(now).toISOString().slice(0, 10);
-      PREWARM_DAY_SETTING = "prewarmPerDay";
+      PREPARE_AHEAD_SETTING = "prepareAhead";
       PREWARM_RETRY_AFTER_MS = [12, 24, 72].map((h) => h * 60 * 60 * 1e3);
       PREWARM_RETRIES_MAX = 200;
       PREWARM_DONE_MAX = 2 * PREWARM_QUEUE_MAX;
@@ -7436,7 +7434,7 @@
     const written = wanted2.map((each) => withStashDbPerformers(each, twins2));
     const items = written.map((s) => local2.has(s.id) ? withLocalFile(sceneToItem(s, true, filters)) : sceneToItem(s, available.has(s.id), filters));
     await kinds.upsert(KIND, items);
-    if (options.newScenes) {
+    if (options.newScenes && await preparesAhead(host)) {
       const isNew = (s) => nowMs - Date.parse(s.created) <= NEW_SCENE_WITHIN_MS;
       await queueForPrewarm(host.kv, written.map((scene, i) => ({ scene, item: items[i], isNew: isNew(scene) })), PREWARM_PER_SYNC, nowMs);
     }
@@ -18009,7 +18007,7 @@ Answer with the JSON object only.` }
           localScenes: () => hasLocalScenes(host),
           hiding
         });
-        if (groupId !== null) await queueItemsForPrewarm(host.kv, found.items, Date.now());
+        if (groupId !== null && await preparesAhead(host)) await queueItemsForPrewarm(host.kv, found.items, Date.now());
         return found;
       },
       async lists(filter, criteria, items) {
@@ -18593,7 +18591,7 @@ Answer with the JSON object only.` }
       });
       const { savedFilterCheck: savedFilterCheck2 } = await Promise.resolve().then(() => (init_prewarm_filters(), prewarm_filters_exports));
       const savedFilters = savedFilterCheck2(host, db, { performerIds: ITEM_SHAPE >= PERFORMER_IDS_SHAPE, featured: filters.list });
-      const queued = await queueForPrewarm(host.kv, scenes3, PREWARM_PER_SYNC - (run.counts.queued ?? 0), Date.parse(now()), savedFilters);
+      const queued = await queueForPrewarm(host.kv, scenes3, await preparesAhead(host) ? PREWARM_PER_SYNC - (run.counts.queued ?? 0) : 0, Date.parse(now()), savedFilters);
       if (queued > 0) run.counts.queued = (run.counts.queued ?? 0) + queued;
     }
     if (walkingAll) {
@@ -21989,12 +21987,14 @@ Answer with the JSON object only.` }
   var PREWARM_SCENE_MAX_MS = 15 * 60 * 1e3;
   var PLAY_RUNS_READ = 8;
   async function preparedAheadWanted(host, now = Date.now(), stashdb) {
-    await queueTrending(host, now, stashdb).catch(() => 0);
+    const on = await preparesAhead(host);
+    if (on) await queueTrending(host, now, stashdb).catch(() => 0);
     const state = await readPrewarmState(host.kv);
     if (state.current?.asked || (await askedScenes(host)).length > 0) return "opened";
+    if (!on) return null;
     const queue = await readQueue(host.kv);
     if (waiting(queue, state).length === 0 && dueRetries(state, now).length === 0) return null;
-    if (dayIsFull(state, now, await prewarmPerDay(host))) return null;
+    if (dayIsFull(state, now)) return null;
     return "waiting";
   }
   var TRENDING_PREWARM = 10;
@@ -22065,10 +22065,11 @@ Answer with the JSON object only.` }
     const host = withoutModel(given);
     const kv = host.kv;
     const state = await readPrewarmState(kv).catch(() => emptyPrewarmState());
-    const left = waiting(await readQueue(kv), state);
-    const due = dueRetries(state, now).map((r) => r.id).filter((id2) => !left.includes(id2));
+    const on = await preparesAhead(given);
+    const left = on ? waiting(await readQueue(kv), state) : [];
+    const due = on ? dueRetries(state, now).map((r) => r.id).filter((id2) => !left.includes(id2)) : [];
     const retryOf = (id2) => (state.retries ?? []).find((r) => r.id === id2);
-    let inHand = state.current && (state.current.asked || left.includes(state.current.id) || retryOf(state.current.id)) ? state.current.id : void 0;
+    let inHand = state.current && (state.current.asked || left.includes(state.current.id) || on && retryOf(state.current.id)) ? state.current.id : void 0;
     const asked2 = inHand === void 0 || !state.current?.asked ? (await askedScenes(host))[0] : void 0;
     if (asked2) {
       if (inHand !== void 0 && state.current) {
@@ -22092,12 +22093,11 @@ Answer with the JSON object only.` }
       }
       return end(sentenceOf4(state, 0), describe2(state, 0, now));
     }
-    const rest = () => left.filter((x) => x !== id).length + dueRetries(state, now).filter((r) => r.id !== id && !left.includes(r.id)).length;
+    const rest = () => left.filter((x) => x !== id).length + due.filter((x) => x !== id).length;
     const retry = retryOf(id);
     const retryNumber = !isAsked && retry && !left.includes(id) ? retry.retried + 1 : void 0;
-    const perDay = await prewarmPerDay(given);
-    if (!isAsked && inHand !== id && dayIsFull(state, now, perDay)) {
-      return end(`${sentenceOf4(state, left.length)} Today's limit of ${perDay} is reached.`, `${describe2(state, left.length, now)} Today's limit of ${perDay} Scenes is reached; the rest wait for tomorrow.`);
+    if (!isAsked && inHand !== id && dayIsFull(state, now)) {
+      return end(`${sentenceOf4(state, left.length)} Today's limit of ${PREWARM_PER_DAY} is reached.`, `${describe2(state, left.length, now)} Today's limit of ${PREWARM_PER_DAY} Scenes is reached; the rest wait for tomorrow.`);
     }
     if (await playBeingPrepared(host, [id, ...state.aside ? [state.aside.id] : []], now)) {
       return reply({ done: false, progress: `${describe2(state, left.length, now)} Waiting while a Play is prepared.`, continueInMs: PREWARM_YIELD_MS });
@@ -22192,9 +22192,7 @@ Answer with the JSON object only.` }
   var GRABS_PER_DAY = 40;
   var SETTINGS = {
     on: "packFavourites",
-    grabsPerDay: "packFavouritesNzbPerDay",
-    perFavourite: "packFavouritesPerFavourite",
-    everyDays: "packFavouritesEveryDays"
+    grabsPerDay: "packFavouritesNzbPerDay"
   };
   async function limitsOf2(host) {
     let raw = {};
@@ -22211,9 +22209,7 @@ Answer with the JSON object only.` }
     const on = raw[SETTINGS.on];
     return {
       on: on === void 0 || on === null ? true : on === true || on === "true",
-      grabsPerDay: num(SETTINGS.grabsPerDay, GRABS_PER_DAY, 0),
-      perFavourite: num(SETTINGS.perFavourite, LISTINGS_PER_FAVOURITE, 1),
-      rescanMs: num(SETTINGS.everyDays, RESCAN_MS / 864e5, 1) * 864e5
+      grabsPerDay: num(SETTINGS.grabsPerDay, GRABS_PER_DAY, 0)
     };
   }
   var LISTINGS_PER_FAVOURITE = 60;
@@ -22291,7 +22287,7 @@ Answer with the JSON object only.` }
     await dropUnstarredChecks(host, new Set(keys));
     if (await packCheckDue(host, now)) return true;
     if (limits.grabsPerDay > 0 && s.grabs >= limits.grabsPerDay) return false;
-    return nextFavourite(callable(keys, await installSources(host, { stashdb: null })), s, now, limits.rescanMs) !== null;
+    return nextFavourite(callable(keys, await installSources(host, { stashdb: null })), s, now, RESCAN_MS) !== null;
   }
   var LOG_NAME3 = "Favourites' Packs";
   async function packFavouritesStep(host, now = Date.now(), stashdb, body = {}) {
@@ -22343,7 +22339,7 @@ Answer with the JSON object only.` }
     if (readable2 && pass.toWrite?.length) return "write";
     if (readable2 && (pass.matching || pass.toMatch?.length || pass.fresh?.length)) return pass.scenes?.done ? "match" : "hold";
     const lead = pass.leads[0];
-    if (!lead || pass.listed >= limits.perFavourite || isUsenet(lead) && s.grabs >= limits.grabsPerDay) return "finish";
+    if (!lead || pass.listed >= LISTINGS_PER_FAVOURITE || isUsenet(lead) && s.grabs >= limits.grabsPerDay) return "finish";
     return "list";
   }
   var PHASES = {
@@ -22375,8 +22371,8 @@ Answer with the JSON object only.` }
     return again(checked.progress, checked.waitMs ?? CHECK_STEP_MS);
   }
   async function startPass({ job, s, keys, sources, stashdb, limits, now, again, end }) {
-    const next = nextFavourite(askable(keys, sources), s, now, limits.rescanMs);
-    const waitsOnStashDB = !next && nextFavourite(callable(keys, sources), s, now, limits.rescanMs) !== null;
+    const next = nextFavourite(askable(keys, sources), s, now, RESCAN_MS);
+    const waitsOnStashDB = !next && nextFavourite(callable(keys, sources), s, now, RESCAN_MS) !== null;
     if (waitsOnStashDB) return { done: true, progress: "Favourites' Packs: StashDB is not set up." };
     if (!next) return end(summary(s, "Favourites' Packs: every favourite is up to date."));
     if (limits.grabsPerDay > 0 && s.grabs >= limits.grabsPerDay) return end(summary(s, `Favourites' Packs: today's ${limits.grabsPerDay} NZB listings are used; the rest wait for tomorrow.`));
@@ -22436,7 +22432,7 @@ Answer with the JSON object only.` }
   }
   async function finishPass({ job, s, limits, run, now, again, end }) {
     const pass = s.current;
-    const finished = pass.leads.length === 0 || pass.listed >= limits.perFavourite;
+    const finished = pass.leads.length === 0 || pass.listed >= LISTINGS_PER_FAVOURITE;
     if (finished) s.done[pass.key] = now;
     s.last = { name: pass.name, listed: pass.listed, found: pass.found, at: now, available: pass.available ?? 0, versions: pass.versions ?? 0 };
     run.favourites++;
@@ -26397,7 +26393,7 @@ ${phrase}`);
       if (!isNextSceneWarmUp(request.headers)) await noteLookedUp(host, [id]);
       if (scene[2] === "stream" && !isLocalSceneId(id) && isNextSceneWarmUp(request.headers)) {
         const item = await findScene(host, id).catch(() => null);
-        if (item) await queueItemsForPrewarm(host.kv, [item], Date.now(), 1);
+        if (item && await preparesAhead(host)) await queueItemsForPrewarm(host.kv, [item], Date.now(), 1);
         return { status: 200, headers: { "Content-Type": "video/mp4" }, body: "" };
       }
       const token2 = scene[2] === "stream.m3u8" ? queryValue(request.query, "resolution") : void 0;
@@ -26625,7 +26621,7 @@ ${phrase}`);
   }
   async function statusPage(host, now = Date.now()) {
     const kv = host.kv;
-    const [state, keySaved, thePornDBKeySaved, thePornDBSync, thePornDBFailure, on, queue, prewarm, perDay, usage, scan, counts2, record, work, thePornDB] = await Promise.all([
+    const [state, keySaved, thePornDBKeySaved, thePornDBSync, thePornDBFailure, on, queue, prewarm, aheadOn, usage, scan, counts2, record, work, thePornDB] = await Promise.all([
       readState(host).catch(() => null),
       readApiKey(host).then((k) => k !== null),
       readThePornDBKey(host).then((k) => k !== null),
@@ -26634,7 +26630,7 @@ ${phrase}`);
       stashdbOn(host),
       readQueue(kv),
       readPrewarmState(kv),
-      prewarmPerDay(host),
+      preparesAhead(host),
       kvUsage(kv),
       readScanState(host),
       readCounts(host, ["availability"]).catch(() => null),
@@ -26666,11 +26662,11 @@ ${phrase}`);
       ...scope.removal
     ];
     const today = prewarm.today?.day === utcDay(now) ? prewarm.today.started : 0;
-    const limit = perDay <= 0 ? "None" : today >= perDay ? `${n(perDay)} a day, reached: more Scenes are prepared ahead tomorrow` : `${n(perDay)} a day`;
+    const limit = !aheadOn ? "Preparing new Scenes ahead is switched off" : today >= PREWARM_PER_DAY ? `${n(PREWARM_PER_DAY)} a day, reached: more Scenes are prepared ahead tomorrow` : `${n(PREWARM_PER_DAY)} a day`;
     const { available, synced } = availableAndSynced(catalogueState, counts2, now, thePornDBSync?.lastFinished, alone.available);
     const playing = [
       row("available", "Scenes Available", available ?? "None yet", available !== null ? "default" : "muted"),
-      row("waiting", "New Scenes waiting", n(waiting(queue, prewarm).length)),
+      row("waiting", "New Scenes waiting", n(aheadOn ? waiting(queue, prewarm).length : 0)),
       row("today", "Prepared ahead today", n(today)),
       // Reaching it is an everyday event, so it is never a warning.
       row("limit", "Daily limit", limit)

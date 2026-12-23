@@ -442,11 +442,11 @@
           "default": "1080"
         },
         {
-          "key": "prewarmPerDay",
-          "kind": "number",
-          "label": "New Scenes prepared a day",
-          "description": "How many new StashDB and ThePornDB Scenes from Favourites, saved filters and Groups are Prepared ahead a day, from results Ether already saved.",
-          "default": 40
+          "key": "prepareAhead",
+          "kind": "bool",
+          "label": "Prepare new Scenes ahead",
+          "description": "New StashDB and ThePornDB Scenes from Favourites, saved filters and Groups are Prepared ahead, from results Ether already saved: up to 40 a day.",
+          "default": true
         },
         {
           "key": "packFavourites",
@@ -461,28 +461,6 @@
           "label": "Usenet Packs read a day",
           "description": "Each one downloads an NZB from your indexer. Keep this under your daily download limit.",
           "default": 40,
-          "visibleWhen": {
-            "key": "packFavourites",
-            "equals": true
-          }
-        },
-        {
-          "key": "packFavouritesPerFavourite",
-          "kind": "number",
-          "label": "Packs per Favourite",
-          "description": "At most this many Packs read for one Favourite at a time.",
-          "default": 60,
-          "visibleWhen": {
-            "key": "packFavourites",
-            "equals": true
-          }
-        },
-        {
-          "key": "packFavouritesEveryDays",
-          "kind": "number",
-          "label": "Look again every (days)",
-          "description": "How often each Favourite is searched for new Packs. New Favourites go first.",
-          "default": 7,
           "visibleWhen": {
             "key": "packFavourites",
             "equals": true

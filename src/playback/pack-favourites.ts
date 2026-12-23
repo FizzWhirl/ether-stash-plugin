@@ -88,16 +88,12 @@ export const GRABS_PER_DAY = 40;
 export const SETTINGS = {
   on: "packFavourites",
   grabsPerDay: "packFavouritesNzbPerDay",
-  perFavourite: "packFavouritesPerFavourite",
-  everyDays: "packFavouritesEveryDays",
 } as const;
 
 /** The owner's limits (settings), each falling back to its default when unset or not a number. */
 export interface PackFavouritesLimits {
   on: boolean;
   grabsPerDay: number;
-  perFavourite: number;
-  rescanMs: number;
 }
 
 export async function limitsOf(host: Host): Promise<PackFavouritesLimits> {
@@ -116,8 +112,6 @@ export async function limitsOf(host: Host): Promise<PackFavouritesLimits> {
   return {
     on: on === undefined || on === null ? true : on === true || on === "true",
     grabsPerDay: num(SETTINGS.grabsPerDay, GRABS_PER_DAY, 0),
-    perFavourite: num(SETTINGS.perFavourite, LISTINGS_PER_FAVOURITE, 1),
-    rescanMs: num(SETTINGS.everyDays, RESCAN_MS / 86_400_000, 1) * 86_400_000,
   };
 }
 /** Packs listed for one favourite in one pass (the rest wait for the next pass). */
@@ -314,7 +308,7 @@ export async function packFavouritesWanted(host: Host, now = Date.now()): Promis
   // With no NZB listings left today, a pass may still read debrid-cached torrents; it starts tomorrow
   // unless the owner reads torrents only (0 a day).
   if (limits.grabsPerDay > 0 && s.grabs >= limits.grabsPerDay) return false;
-  return nextFavourite(callable(keys, await installSources(host, { stashdb: null })), s, now, limits.rescanMs) !== null;
+  return nextFavourite(callable(keys, await installSources(host, { stashdb: null })), s, now, RESCAN_MS) !== null;
 }
 
 /** The job's name in the add-on's log. */
@@ -443,7 +437,7 @@ async function nextPhase({ job, s, keys, readable, limits, now }: Call): Promise
   if (readable && (pass.matching || pass.toMatch?.length || pass.fresh?.length)) return pass.scenes?.done ? "match" : "hold";
   // One listing a call, within the favourite's share and, for an NZB, the day's grabs.
   const lead = pass.leads[0];
-  if (!lead || pass.listed >= limits.perFavourite || (isUsenet(lead) && s.grabs >= limits.grabsPerDay)) return "finish";
+  if (!lead || pass.listed >= LISTINGS_PER_FAVOURITE || (isUsenet(lead) && s.grabs >= limits.grabsPerDay)) return "finish";
   return "list";
 }
 
@@ -482,9 +476,9 @@ async function checkPackFile({ job, sources, run, now, again }: Call): Promise<P
 }
 
 async function startPass({ job, s, keys, sources, stashdb, limits, now, again, end }: Call): Promise<PackFavouritesStep> {
-  const next = nextFavourite(askable(keys, sources), s, now, limits.rescanMs);
+  const next = nextFavourite(askable(keys, sources), s, now, RESCAN_MS);
   // None the install can ask is due, but a StashDB favourite is, and StashDB has no key.
-  const waitsOnStashDB = !next && nextFavourite(callable(keys, sources), s, now, limits.rescanMs) !== null;
+  const waitsOnStashDB = !next && nextFavourite(callable(keys, sources), s, now, RESCAN_MS) !== null;
   if (waitsOnStashDB) return { done: true, progress: "Favourites' Packs: StashDB is not set up." };
   if (!next) return end(summary(s, "Favourites' Packs: every favourite is up to date."));
   if (limits.grabsPerDay > 0 && s.grabs >= limits.grabsPerDay) return end(summary(s, `Favourites' Packs: today's ${limits.grabsPerDay} NZB listings are used; the rest wait for tomorrow.`));
@@ -560,7 +554,7 @@ async function listPack({ job, s, now, again }: Call): Promise<PackFavouritesSte
 /** The pass ends: done when every lead or its share is listed; else the day's NZB listings are used and the run ends. */
 async function finishPass({ job, s, limits, run, now, again, end }: Call): Promise<PackFavouritesStep> {
   const pass = s.current!;
-  const finished = pass.leads.length === 0 || pass.listed >= limits.perFavourite;
+  const finished = pass.leads.length === 0 || pass.listed >= LISTINGS_PER_FAVOURITE;
   if (finished) s.done[pass.key] = now;
   s.last = { name: pass.name, listed: pass.listed, found: pass.found, at: now, available: pass.available ?? 0, versions: pass.versions ?? 0 };
   run.favourites++;

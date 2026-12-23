@@ -36,7 +36,7 @@ import { deletedScenesLeave } from "../local/deleted.ts";
 import { withLocalFile } from "../local/scenes.ts";
 import { LocalFileStore } from "../local/store.ts";
 import { putMakingRoom, ReleaseStore } from "../playback/store.ts";
-import { PREWARM_PER_SYNC, queueForPrewarm } from "../playback/prewarm-queue.ts";
+import { preparesAhead, PREWARM_PER_SYNC, queueForPrewarm } from "../playback/prewarm-queue.ts";
 import { filterKey, filtersOfKey, hasScope, keepScene, keepsAllOf, MIXED_FILTER_KEY, onlyScopeDateNarrowed, readFilters, scopeKeepsAllOf, withoutScopeDate, type CatalogueFilters } from "./filters.ts";
 import { heldSceneIds } from "./held-item.ts";
 import { ITEM_SHAPE, PERFORMER_IDS_SHAPE, sceneToItem } from "./item.ts";
@@ -899,7 +899,7 @@ export async function catalogueStep(given: Host, options: JobOptions = {}): Prom
     // queries (`stash/`), whose modules import this one.
     const { savedFilterCheck } = await import("../playback/prewarm-filters.ts");
     const savedFilters = savedFilterCheck(host, db, { performerIds: ITEM_SHAPE >= PERFORMER_IDS_SHAPE, featured: filters.list });
-    const queued = await queueForPrewarm(host.kv, scenes, PREWARM_PER_SYNC - (run.counts.queued ?? 0), Date.parse(now()), savedFilters);
+    const queued = await queueForPrewarm(host.kv, scenes, (await preparesAhead(host)) ? PREWARM_PER_SYNC - (run.counts.queued ?? 0) : 0, Date.parse(now()), savedFilters);
     if (queued > 0) run.counts.queued = (run.counts.queued ?? 0) + queued;
   }
   if (walkingAll) {

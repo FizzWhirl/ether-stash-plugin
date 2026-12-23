@@ -564,7 +564,7 @@ Scene. A key removed leaves its Scenes in place, no longer synced.
   all checked again; a ThePornDB Scene is checked when kept, so one kept before stays). The
   wizard's import step lists the tab's fields in the same order. `newReleaseDays`' label is "Days
   of new ThePornDB Scenes" (a Release is a file). Settings that act on StashDB alone say so
-  (`prewarmPerDay`, `packFavourites`, `tpbHints`), and TPB 4K Porn is asked about StashDB Scenes
+  (`prepareAhead`, as built: `prewarmPerDay` until #140, `packFavourites`, `tpbHints`), and TPB 4K Porn is asked about StashDB Scenes
   only (`fromHint`). Test's left-out names, with a ThePornDB token too, ask ThePornDB (`getNow`,
   at most 4) for a name StashDB lacks and name only one neither knows. The Status page leaves out
   StashDB's sync rows on an install that never had a StashDB key or build, and names them

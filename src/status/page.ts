@@ -37,7 +37,7 @@ import { n } from "../numbers.ts";
 import { catalogueTask } from "../catalogue/work-task.ts";
 import { KEY_PLACE, stashdbOn } from "../catalogue/integration.ts";
 import { readCounts, type SceneCounts } from "../stash/counts.ts";
-import { prewarmPerDay, readPrewarmState, readQueue, utcDay, waiting } from "../playback/prewarm-queue.ts";
+import { PREWARM_PER_DAY, preparesAhead, readPrewarmState, readQueue, utcDay, waiting } from "../playback/prewarm-queue.ts";
 import { readScanState } from "../local/scan.ts";
 import { kvUsage } from "../storage.ts";
 import { thePornDBCatalogueRows, thePornDBOnlyCounts, type ThePornDBOnlyCounts } from "../theporndb/catalogue-counts.ts";
@@ -190,7 +190,7 @@ export function availableAndSynced(state: CatalogueState | null, counts: SceneCo
 /** The page: under a dozen small reads, no network. */
 export async function statusPage(host: Host, now = Date.now()): Promise<StatusPage> {
   const kv = host.kv;
-  const [state, keySaved, thePornDBKeySaved, thePornDBSync, thePornDBFailure, on, queue, prewarm, perDay, usage, scan, counts, record, work, thePornDB] = await Promise.all([
+  const [state, keySaved, thePornDBKeySaved, thePornDBSync, thePornDBFailure, on, queue, prewarm, aheadOn, usage, scan, counts, record, work, thePornDB] = await Promise.all([
     readState(host).catch(() => null),
     readApiKey(host).then((k) => k !== null),
     readThePornDBKey(host).then((k) => k !== null),
@@ -199,7 +199,7 @@ export async function statusPage(host: Host, now = Date.now()): Promise<StatusPa
     stashdbOn(host),
     readQueue(kv),
     readPrewarmState(kv),
-    prewarmPerDay(host),
+    preparesAhead(host),
     kvUsage(kv),
     readScanState(host),
     readCounts(host, ["availability"]).catch(() => null),
@@ -245,11 +245,11 @@ export async function statusPage(host: Host, now = Date.now()): Promise<StatusPa
 
   // The Scene being prepared ahead now is on Ether's Background jobs card.
   const today = prewarm.today?.day === utcDay(now) ? prewarm.today.started : 0;
-  const limit = perDay <= 0 ? "None" : today >= perDay ? `${n(perDay)} a day, reached: more Scenes are prepared ahead tomorrow` : `${n(perDay)} a day`;
+  const limit = !aheadOn ? "Preparing new Scenes ahead is switched off" : today >= PREWARM_PER_DAY ? `${n(PREWARM_PER_DAY)} a day, reached: more Scenes are prepared ahead tomorrow` : `${n(PREWARM_PER_DAY)} a day`;
   const { available, synced } = availableAndSynced(catalogueState, counts, now, thePornDBSync?.lastFinished, alone.available);
   const playing = [
     row("available", "Scenes Available", available ?? "None yet", available !== null ? "default" : "muted"),
-    row("waiting", "New Scenes waiting", n(waiting(queue, prewarm).length)),
+    row("waiting", "New Scenes waiting", n(aheadOn ? waiting(queue, prewarm).length : 0)),
     row("today", "Prepared ahead today", n(today)),
     // Reaching it is an everyday event, so it is never a warning.
     row("limit", "Daily limit", limit),

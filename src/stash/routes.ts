@@ -14,7 +14,7 @@ import { viewerOf } from "./viewer-state.ts";
 import { sweepEtherState } from "../scope/ether-touches.ts";
 import { noteLookedUp } from "../scope/seen.ts";
 import { askForReleases, wouldAsk } from "../playback/asked.ts";
-import { queueItemsForPrewarm } from "../playback/prewarm-queue.ts";
+import { preparesAhead, queueItemsForPrewarm } from "../playback/prewarm-queue.ts";
 import { chosenVersion, rememberVersion, sourceOfLink } from "./versions.ts";
 import { BROWSE_PROBE_PATH, browseProbe } from "../status/browse-probe.ts";
 import { APP_SERVED, noteSetup } from "../status/setup.ts";
@@ -202,7 +202,7 @@ export async function stashRoute(host: Host, request: AdapterRequest, options: G
     // and a StashDB Scene not ready yet joins Prepared ahead, so it is ready when the queue gets there.
     if (scene[2] === "stream" && !isLocalSceneId(id) && isNextSceneWarmUp(request.headers)) {
       const item = await findScene(host, id).catch(() => null);
-      if (item) await queueItemsForPrewarm(host.kv, [item], Date.now(), 1);
+      if (item && (await preparesAhead(host))) await queueItemsForPrewarm(host.kv, [item], Date.now(), 1);
       return { status: 200, headers: { "Content-Type": "video/mp4" }, body: "" };
     }
     const token = scene[2] === "stream.m3u8" ? queryValue(request.query, "resolution") : undefined;

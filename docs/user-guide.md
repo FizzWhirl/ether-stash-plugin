@@ -590,11 +590,8 @@ before downloads all of StashDB once for that rewrite, to find the Scenes to rem
   searches still use them.
 - **Away from home, play first** (up to 1080p): outside your home network, Releases up to this
   resolution are tried first; higher ones still follow if those fail.
-- **New Scenes prepared a day** (default 40; 0 means no limit): see below. StashDB's and ThePornDB's new Scenes.
+- **Prepare new Scenes ahead** (on): see below. StashDB's and ThePornDB's new Scenes.
 - **Read Favourites' Packs ahead of Play** (on; StashDB's and ThePornDB's Favourites) and **Usenet Packs read a day** (default 40): see below.
-
-- **Packs per Favourite** and **Look again every (days)**: under the Packs switch while it is on;
-  see below.
 
 **Local files** is how your own files are read (the folders themselves are picked below the
 add-on's settings: see [Your own files](#your-own-files)).
@@ -621,8 +618,9 @@ asks your indexers nothing: Ether keeps their searches for Plays. So many Scenes
 this way, and pressing Play on one searches your indexers then, as for any other Scene. It queues at
 most 30 new Scenes per sync and prepares them one at a time, waiting while someone's Play is being
 prepared. A Scene with nothing to play yet is looked for again 12 hours, 1 day and 3 days later.
-**New Scenes prepared a day** caps how many the job starts in a day, retries included. Reaching the
-limit is normal: more Scenes are prepared ahead the next day. A Scene is
+The job starts at most 40 in a day, retries included. Reaching the limit is normal: more Scenes are
+prepared ahead the next day. **Prepare new Scenes ahead**, switched off, stops all of this, the
+trending and Group Scenes below included; a Scene with a Local file is still looked for when opened. A Scene is
 left out only when it already has a Release that starts at once; one holding only Usenet Releases
 never checked, or torrents no debrid service holds, is prepared ahead (and the recent-release feed
 and the Hint providers still bring it new Releases), so it can become Available.
@@ -664,10 +662,9 @@ checked ahead: its Scenes are checked when played. Its settings:
   fetches its NZB from your indexer, which counts it against your daily download limit. 0 reads
   torrents only: those your debrid service holds, and those a torrent site names without an info
   hash, whose torrent file is fetched from the site to ask your debrid service about it.
-- **Packs per Favourite** (Playing Scenes; default 60): at most this many read for one Favourite
-  each time it is looked at; the rest wait for the next time.
-- **Look again every (days)** (Playing Scenes; default 7): how often each Favourite is searched again
-  for new Packs.
+
+Each Favourite is looked at again every 7 days for new Packs, at most 60 of them each time; the rest
+wait for the next time.
 
 ### Your own files
 
