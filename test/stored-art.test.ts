@@ -77,6 +77,17 @@ describe("a Local Scene's frame as its item's artwork", () => {
     assert.equal(item(ctx).art?.[0]?.role, "thumb");
     assert.equal(ctx.host.fakeFolders.frames.length, 1, "the frame it had");
   });
+
+  it("is written by the next scan when Ether is updated while a scan waits for its frames", async () => {
+    const files = Object.fromEntries(Array.from({ length: 30 }, (_, i) => [`holidays/Clip ${i}.mp4`, { ...video(), size: 700_000_000 + i, md5: i.toString(16).padStart(32, "0") }]));
+    const ctx = setup(files, false);
+    // Ether refuses the 21st frame in a minute: the scan waits, its Local Scenes already written.
+    while (ctx.host.fakeFolders.frames.length <= 20) assert.equal((await localScanStep(ctx.host, { stashdb: ctx.db })).done, false);
+    (ctx.host.frontend as { artURL?: unknown }).artURL = () => ({ url: "" });
+    await scan(ctx);
+    await scan(ctx);
+    assert.ok(ctx.host.storedItems("scene").filter((i) => i.art).length >= 20, "every one with a frame");
+  });
 });
 
 describe("the adapter's pictures in Kodi", () => {

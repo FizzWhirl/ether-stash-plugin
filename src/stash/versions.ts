@@ -1,7 +1,7 @@
 // A Viewer's chosen version of a Scene (local library ticket 11, grilling decision 16): the Local
 // file or Release a Viewer last picked in StashFlow's versions menu plays for that Viewer next
 // time, and nobody else's Play changes. A VR Scene's Direct names a first choice for every Viewer,
-// Kodi included (`directVersion`): Ether v0.3.30 leaves a Release it reads as 3D out of a Play that
+// Kodi included (`directVersion`): Ether v0.4.1 leaves a Release it reads as 3D out of a Play that
 // names none.
 //
 // **Where the choice is seen:** a menu link (`stream.m3u8?resolution=…`) comes through the adapter's
@@ -108,7 +108,7 @@ export async function forgetDeletedSceneVersion(kv: KvService, viewer: string, s
  * The Local file or Release Direct's ticket names (with `fallback: true`) for a Viewer: their remembered pick
  * (`chosenVersion`, not for Kodi, which plays Direct alone); else, for a VR Scene (`isVrScene`), what
  * Play would try first, the best Local file or the first Release in Play's order, so a Release
- * Ether reads as 3D still plays (Ether v0.3.30 leaves those out of an unnamed Play; ether-0330
+ * Ether reads as 3D still plays (Ether v0.4.1 leaves those out of an unnamed Play; ether-0330
  * spec); else none: Ether chooses.
  */
 export async function directVersion(host: Host, item: { id: string; fields?: Record<string, unknown> | null }, options: { viewer?: string | null; kodi?: boolean; away?: boolean }): Promise<string | undefined> {

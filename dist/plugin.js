@@ -8200,7 +8200,7 @@
     const entry = parse(await Promise.resolve(host.kv.get(bucketOf5(file))).catch(() => null))[fileKey2(file)];
     return current(entry, file) && entry.ref ? [entry.ref, "image/png"] : void 0;
   }
-  async function pictureStamp(host, sceneId) {
+  async function scenePicture(host, sceneId) {
     const picture2 = await localPicture(host, sceneId).catch(() => null);
     if (picture2) return { stamp: picture2.id };
     const frame = await localFrame(host, sceneId).catch(() => void 0);
@@ -10390,7 +10390,7 @@ Answer with the JSON object only.` }
         const fold2 = (await pendingMerges(host.kv).catch(() => [])).filter((m) => m.from === item.id && !m.deleted).sort((a, b) => b.at - a.at)[0];
         if (fold2) {
           const target2 = await heldSceneItem(host, fold2.to).catch(() => null);
-          if (target2) return await resolve(host, { ...request, item: target2 }, now);
+          if (target2) return resolve(host, { ...request, item: target2 }, now);
         }
       }
       return { sources: [], reasons: [LOCAL_FILE_MISSING] };
@@ -12273,7 +12273,7 @@ Answer with the JSON object only.` }
       // StashFlow's Studio and Performers, by their StashDB ids (`toStashScene`).
       hints: {
         ...details.date ? { date: details.date } : {},
-        // What its picture is (`pictureStamp`): its link in StashFlow changes with it.
+        // What its picture is (`scenePicture`): its link in StashFlow changes with it.
         ...picture2 ? { picture: picture2.stamp } : {},
         stash: {
           studio: details.studio ?? null,
@@ -12303,9 +12303,8 @@ Answer with the JSON object only.` }
   async function writeLocalScene(host, file, options = {}) {
     const id = file.sceneId ?? localSceneIdOf(file) ?? localSceneId("");
     const details = options.details ?? await new LocalSceneDetailsStore(host.kv).get(id) ?? void 0;
-    const picture2 = options.hidden ? void 0 : await pictureStamp(host, id);
-    if (picture2 && !servesStoredArt(host)) delete picture2.frame;
-    await kindsOf(host).upsert(KIND, [options.hidden ? hiddenLocalSceneItem(file, details) : localSceneItem(file, details, picture2)]);
+    const picture2 = options.hidden ? void 0 : await scenePicture(host, id);
+    await kindsOf(host).upsert(KIND, [options.hidden ? hiddenLocalSceneItem(file, details) : localSceneItem(file, details, servesStoredArt(host) || !picture2 ? picture2 : { stamp: picture2.stamp })]);
   }
   var init_scenes = __esm({
     "src/local/scenes.ts"() {
@@ -15829,6 +15828,10 @@ Answer with the JSON object only.` }
   });
 
   // src/stash/stash-scene.ts
+  function localPictureOf(link) {
+    const id = /^\/stash\/scene\/([^/?]+)\/screenshot\?/.exec(link)?.[1];
+    return id && isLocalSceneId(decodeURIComponent(id)) ? decodeURIComponent(id) : void 0;
+  }
   function artLink(item, kodi = false) {
     const poster2 = item.art?.find((a) => a.role === "poster")?.url;
     if (!poster2) return null;
@@ -16019,7 +16022,7 @@ Answer with the JSON object only.` }
     }
     return url;
   }
-  var MOUNT, imageLink, IMAGE_SIZE, localPictureLink, logoLink, isoDate, NO_STATE, PLUGIN_ID, TICKET_REUSE_MS, sharedTicketsKey;
+  var MOUNT, imageLink, IMAGE_SIZE, localPictureLink, logoLink, logoOf, isoDate, NO_STATE, PLUGIN_ID, TICKET_REUSE_MS, sharedTicketsKey;
   var init_stash_scene = __esm({
     "src/stash/stash-scene.ts"() {
       "use strict";
@@ -16037,6 +16040,7 @@ Answer with the JSON object only.` }
       IMAGE_SIZE = 600;
       localPictureLink = (id, title, picture2) => `${MOUNT}/scene/${encodeURIComponent(id)}/screenshot?v=${cardStamp(picture2 ? `${title}\0${picture2}` : title)}`;
       logoLink = (studioId, svgImage) => `${MOUNT}/studio/${encodeURIComponent(studioId)}/logo?i=${svgImage}&v=${SVG_CLEANER_VERSION}`;
+      logoOf = (link) => /^\/stash\/studio\/[^/]+\/logo\?i=([^&]+)/.exec(link)?.[1];
       isoDate = (seconds) => seconds ? new Date(seconds * 1e3).toISOString().slice(0, 10) : null;
       NO_STATE = { rating100: null, o_counter: 0, play_count: 0, play_duration: 0, resume_time: null, last_played_at: null };
       PLUGIN_ID = "community.fizzwhirl.stash-apps";
@@ -20722,7 +20726,7 @@ Answer with the JSON object only.` }
     return `${w.root} could not be read`;
   }
   var LOCAL_SCENE_SHAPE = 1;
-  var STORED_ART_SHAPE = 2;
+  var STORED_ART_SHAPE = LOCAL_SCENE_SHAPE + 1;
   var LOCAL_SCENE_SHAPE_KEY = "local/scene-shape";
   var PARTS_SPLIT_KEY = "local/parts-split";
   var MAX_PROBE_RATE_WAITS = 3;
@@ -20887,7 +20891,7 @@ Answer with the JSON object only.` }
     if (!s.run) {
       const roots = await rootsForScanStart(host);
       if (roots.length === 0 && !await store.anyInLibrary()) return { done: true, progress: "No folder picked for the local library." };
-      s.run = { startedAt: started, lastCallAt: started, folders: roots.map((root) => ({ root, path: "", depth: 0 })), queue: [], counts: emptyCounts(), unlisted: [] };
+      s.run = { startedAt: started, lastCallAt: started, folders: roots.map((root) => ({ root, path: "", depth: 0 })), queue: [], counts: emptyCounts(), unlisted: [], ...servesStoredArt(host) ? { storedArt: true } : {} };
       delete s.asked;
       delete s.settleAt;
     }
@@ -21107,7 +21111,7 @@ Answer with the JSON object only.` }
     return out;
   }
   async function reshape(host, store, run, fresh3, more) {
-    const shape = servesStoredArt(host) ? STORED_ART_SHAPE : LOCAL_SCENE_SHAPE;
+    const shape = run.storedArt ? STORED_ART_SHAPE : LOCAL_SCENE_SHAPE;
     if (!run.reshaping) {
       if (Number(await host.kv.get(LOCAL_SCENE_SHAPE_KEY) ?? 0) >= shape) return false;
       run.reshaping = fresh3 ? [] : [...new Set((await store.all()).filter((r) => r.state === "unmatched" && r.sceneId).map((r) => r.sceneId))];
@@ -25034,9 +25038,8 @@ ${phrase}`);
   init_frames();
   init_pictures();
   init_images();
+  init_stash_scene();
   var KODI_PICTURES_MS = 3e3;
-  var LOCAL_PICTURE = /^\/stash\/scene\/(local-[^/?]+)\/screenshot\?/;
-  var LOGO = /^\/stash\/studio\/[^/]+\/logo\?i=([^&]+)/;
   function picturesIn(value, title = "", found = /* @__PURE__ */ new Map()) {
     if (Array.isArray(value)) for (const v of value) picturesIn(v, title, found);
     else if (value && typeof value === "object") {
@@ -25064,12 +25067,11 @@ ${phrase}`);
     return links;
   }
   async function storedPicture(host, link, title, answerBy) {
-    const local2 = LOCAL_PICTURE.exec(link)?.[1];
-    if (local2) {
-      const id = decodeURIComponent(local2);
+    const id = localPictureOf(link);
+    if (id) {
       return await localFrame(host, id) ?? await placeholderPicture(host, id, title, await localResolution(host, id));
     }
-    const svg = LOGO.exec(link)?.[1];
+    const svg = logoOf(link);
     if (!svg) return void 0;
     if (await logoState(host, svg) !== "ready" && Date.now() + IMAGE_TIMEOUT_MS >= answerBy) return void 0;
     const png = await svgLogo(host, svg);

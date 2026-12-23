@@ -47,11 +47,17 @@ export const IMAGE_SIZE = 600;
 /**
  * A Local Scene's picture: the adapter's screenshot route (an image beside its video, else a
  * placeholder card, `local/pictures.ts`). Relative, as `logoLink`; the stamp changes with the
- * title and with what the picture is (`pictureStamp`), so StashFlow loads it afresh after a rename
+ * title and with what the picture is (`scenePicture`), so StashFlow loads it afresh after a rename
  * or once a frame is taken.
  */
 export const localPictureLink = (id: string, title: string, picture?: string) =>
   `${MOUNT}/scene/${encodeURIComponent(id)}/screenshot?v=${cardStamp(picture ? `${title}\u0000${picture}` : title)}`;
+
+/** The Local Scene a `localPictureLink` is of. */
+export function localPictureOf(link: string): string | undefined {
+  const id = /^\/stash\/scene\/([^/?]+)\/screenshot\?/.exec(link)?.[1];
+  return id && isLocalSceneId(decodeURIComponent(id)) ? decodeURIComponent(id) : undefined;
+}
 
 /**
  * A ThePornDB Scene's picture: the adapter's screenshot route, which Ether answers with the kept
@@ -73,6 +79,9 @@ export function artLink(item: Pick<Item, "id" | "art">, kodi = false): string | 
  */
 /** `v`: the SVG cleaner's version, so an app that kept an older conversion loads the new one. */
 export const logoLink = (studioId: string, svgImage: string) => `${MOUNT}/studio/${encodeURIComponent(studioId)}/logo?i=${svgImage}&v=${SVG_CLEANER_VERSION}`;
+
+/** The SVG image a `logoLink` is of. */
+export const logoOf = (link: string): string | undefined => /^\/stash\/studio\/[^/]+\/logo\?i=([^&]+)/.exec(link)?.[1];
 
 /** StashDB's code for the Scene (`MIDA-139`), which `sceneToItem` keeps in the hints for rule (f). */
 function codeOf(item: Item): string | null {

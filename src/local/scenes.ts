@@ -23,7 +23,7 @@ import { servesStoredArt, type Host, type KindItemInput, type KindsService } fro
 import type { StashScene } from "../stashdb/client.ts";
 import type { Filled } from "./auto-fill.ts";
 import { GUESS_LABEL, GUESSED_FIELD, LocalSceneDetailsStore, type Guess, type LocalSceneDetails } from "./details.ts";
-import { pictureStamp } from "./frames.ts";
+import { scenePicture, type ScenePicture } from "./frames.ts";
 import { nameOf } from "./identify.ts";
 import { hiddenFromLists, LOCAL_SCENE_FIELD, withLocalFile } from "./file-marks.ts";
 import { localSceneIdOf, type LocalFileRecord } from "./store.ts";
@@ -57,7 +57,7 @@ export function guessedDetails(path: string, filled: Filled): LocalSceneDetails 
 }
 
 /** A Local Scene's item, from its first Local file and its details. */
-export function localSceneItem(file: LocalFileRecord, details: LocalSceneDetails = guessedDetails(file.path, { performers: [] }), picture?: { stamp: string; frame?: string }): KindItemInput {
+export function localSceneItem(file: LocalFileRecord, details: LocalSceneDetails = guessedDetails(file.path, { performers: [] }), picture?: ScenePicture): KindItemInput {
   const id = file.sceneId ?? localSceneIdOf(file) ?? localSceneId("");
   const fields: Record<string, unknown> = { stashId: id, [LOCAL_SCENE_FIELD]: "yes" };
   const duration = Math.round(file.probe?.durationSec ?? 0);
@@ -87,7 +87,7 @@ export function localSceneItem(file: LocalFileRecord, details: LocalSceneDetails
     // StashFlow's Studio and Performers, by their StashDB ids (`toStashScene`).
     hints: {
       ...(details.date ? { date: details.date } : {}),
-      // What its picture is (`pictureStamp`): its link in StashFlow changes with it.
+      // What its picture is (`scenePicture`): its link in StashFlow changes with it.
       ...(picture ? { picture: picture.stamp } : {}),
       stash: {
         studio: details.studio ?? null,
@@ -125,7 +125,6 @@ export function kindsOf(host: Host): KindsService {
 export async function writeLocalScene(host: Host, file: LocalFileRecord, options: { details?: LocalSceneDetails; hidden?: boolean } = {}): Promise<void> {
   const id = file.sceneId ?? localSceneIdOf(file) ?? localSceneId("");
   const details = options.details ?? (await new LocalSceneDetailsStore(host.kv).get(id)) ?? undefined;
-  const picture = options.hidden ? undefined : await pictureStamp(host, id);
-  if (picture && !servesStoredArt(host)) delete picture.frame;
-  await kindsOf(host).upsert(KIND, [options.hidden ? hiddenLocalSceneItem(file, details) : localSceneItem(file, details, picture)]);
+  const picture = options.hidden ? undefined : await scenePicture(host, id);
+  await kindsOf(host).upsert(KIND, [options.hidden ? hiddenLocalSceneItem(file, details) : localSceneItem(file, details, servesStoredArt(host) || !picture ? picture : { stamp: picture.stamp })]);
 }

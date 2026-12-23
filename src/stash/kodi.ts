@@ -4,11 +4,12 @@
 // The add-on sends nine fixed documents (`test/fixtures/kodi-stash-addon-f2cfe6b.json`) with no
 // `operationName`, named in camelCase (`query findScenes(…)`), where StashFlow names its own in
 // PascalCase. So a Kodi request is known by its operation's name, and answered as the StashFlow
-// operation that asks the same thing, with two changes Kodi needs:
+// operation that asks the same thing, with three changes Kodi needs:
 //
 // - **No null images.** The add-on hands `image_path` and `screenshot` straight to Kodi's artwork
 //   (`setArt`) and appends `?apikey=` to them as strings; real Stash always sends a link there.
 //   An empty string is what the add-on itself skips (`if image_path != ''`).
+// - **Picture links that need no sign-in** for the adapter's own pictures (`kodi-pictures.ts`), or none.
 // - **Absolute stream links.** Kodi plays `paths.stream` as given, so its Scenes carry absolute
 //   ticket links: `frontend.streamURL(…, {absolute: true})` prefixes the address Kodi used
 //   (ether#772). Until 2026-11-25 the owner typed that address in a setting.
