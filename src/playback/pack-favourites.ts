@@ -78,6 +78,7 @@ import { playBeingPrepared } from "./prewarm.ts";
 import { candidatesOf, checkDescriptors, debridTorrent, descriptorOnly, keptKeyOf, markCached, releaseKey, studioWord, type Candidate } from "./search.ts";
 import { isUsenet, playsNow } from "./readiness.ts";
 import { utcDay } from "./prewarm-queue.ts";
+import type { TaskStep } from "../work/task.ts";
 
 export const STATE_KEY = "pack-fav/state";
 /** A favourite's packs are searched again this long after its last pass, for new ones. */
@@ -323,6 +324,7 @@ export interface PackFavouritesStep {
   done: boolean;
   progress: string;
   continueInMs?: number;
+  refused?: TaskStep["refused"];
   continuation?: RunCounts;
 }
 
@@ -412,7 +414,7 @@ export async function packFavouritesStep(host: Host, now = Date.now(), stashdb?:
     const waiting = thePornDBWaiting(caught);
     if (!waiting) throw caught;
     await write(job, s);
-    return again(`Favourites' Packs: ${waiting.words}.`, waiting.retryInMs);
+    return { ...again(`Favourites' Packs: ${waiting.words}.`, waiting.retryInMs), ...waiting.wait };
   }
 }
 

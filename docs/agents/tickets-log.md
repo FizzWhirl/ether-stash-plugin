@@ -1225,9 +1225,11 @@ Performer, Studio or Tag take StashDB ids only. No kind item field or manifest p
 
 - **Seen on live:** New Scenes from ThePornDB had every turn, ThePornDB sync and New releases none for
   hours. A refused step came back a whole gap (3 s) after its refusal, always just after the winner.
-- **Built:** a refused step comes back after `retryInMs`; `paceTurns` (`theporndb/client.ts`) counts the
-  instance's turns, and the job marks `refusedSince` from it, so no step has to say it was refused.
-  Within a level the longest refused goes first (`chooser.ts`, rule 3). Overdue counts from `refusedSince`.
+- **Built:** a refused step comes back after `retryInMs` and says so (`TaskStep.refused`, from
+  `thePornDBWaiting(…).wait`); the job marks `refusedSince` from it. Within a level the longest refused
+  goes first, and one refused for over two minutes counts as level 1 (`chooser.ts`, rules 2 and 3). Overdue counts from `refusedSince`.
 - **Decided:** upkeep alternates with the level-1 first import (it waited for it by design, #45), so
   the import is slower while they have work.
+- **Both keys:** ThePornDB Scenes into StashDB (a request for each held Scene) would take half the import's
+  turns, so its run starts by itself once the days to import are walked; Run now still starts it.
 - **Tests:** `test/theporndb-turns.test.ts` gives a request 700 ms; with instant requests the fault does not show.

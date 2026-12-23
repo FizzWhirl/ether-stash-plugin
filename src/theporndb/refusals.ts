@@ -11,16 +11,19 @@ import { ThePornDBError } from "./client.ts";
 /** How long a step that needed StashDB waits before asking again. */
 export const STASHDB_RETRY_MS = 5 * 60_000;
 
+/** What a step ThePornDB's pace put off answers: when to come back, and that it was refused (`TaskStep.refused`). */
+export type PaceWait = Required<Pick<TaskStep, "continueInMs" | "refused">>;
+
 /**
- * ThePornDB's pace or cooldown, in words, and how long until it may be asked; null for any other
- * error. A job comes back after exactly `retryInMs`, when the turn comes: the task that took the
+ * ThePornDB's pace or cooldown, in words, and how long until it may be asked, with what a job's
+ * step answers then (`wait`); null for any other error. A job comes back after exactly `retryInMs`, when the turn comes: the task that took the
  * last turn is ready a gap after its request ended, so one refused meanwhile that waited a whole
  * gap would come after it at every turn.
  */
-export function thePornDBWaiting(caught: unknown): { words: string; retryInMs: number } | null {
+export function thePornDBWaiting(caught: unknown): { words: string; retryInMs: number; wait: PaceWait } | null {
   if (!(caught instanceof ThePornDBError) || (caught.failure !== "paced" && caught.failure !== "cooling_down")) return null;
   const words = caught.failure === "cooling_down" ? "ThePornDB refused too many requests; waiting before asking again" : "waiting for ThePornDB's pace";
-  return { words, retryInMs: caught.retryInMs };
+  return { words, retryInMs: caught.retryInMs, wait: { continueInMs: caught.retryInMs, refused: { hadTurn: caught.hadTurn } } };
 }
 
 /** Whether ThePornDB rejected the saved token. */
@@ -35,7 +38,7 @@ export const THEPORNDB_KEY_REJECTED = `ThePornDB rejected the API token; check i
  */
 export function thePornDBRefused(caught: unknown, doing: string): TaskStep | null {
   const waiting = thePornDBWaiting(caught);
-  if (waiting) return { done: false, progress: `${doing}: ${waiting.words}.`, continueInMs: waiting.retryInMs };
+  if (waiting) return { done: false, progress: `${doing}: ${waiting.words}.`, ...waiting.wait };
   if (thePornDBKeyRejected(caught)) return { done: true, failed: true, progress: `${doing} stopped: ${THEPORNDB_KEY_REJECTED}.` };
   return null;
 }

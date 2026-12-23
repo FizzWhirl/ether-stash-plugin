@@ -32,7 +32,8 @@ libraries, are not touched.
 
 - **ThePornDB sync and New releases run during a long import:** **New Scenes from ThePornDB** took
   every request ThePornDB allows, so neither ran until the import ended, hours later. They now take
-  turns with it. The import takes longer while they have work.
+  turns with it. The import takes longer while they have work. With StashDB too, **ThePornDB Scenes
+  into StashDB** first runs once the import is done, unless you press its Run now.
 
 - **Direct link to Stash in guided set-up:** the **Connect an app** step now links directly to
   `/apps/plugin:community.fizzwhirl.stash-apps:stash` (**Turn on Stash in Apps**) so you land on the

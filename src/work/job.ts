@@ -17,7 +17,7 @@
 //   (`runNowKey`), which only Run now writes and the job reads at each call, taking a press newer
 //   than the last it took. One key per task, so two presses at once do not overwrite each other. The `continuation` holds only each task's per-run tally under its id;
 //   a dropped run loses the tallies, never the work, which each task keeps in its own keys.
-// - **A step ThePornDB's pace refused** does not make or keep its task the one in hand, and marks
+// - **A step ThePornDB's pace refused** (`TaskStep.refused`) does not make or keep its task the one in hand, and marks
 //   it `refusedSince` until a step ends without a refusal, so the tasks asking ThePornDB take turns
 //   of its one pace (`chooser.ts`, rule 3).
 // - **Closing lines**: a task's step writes its own when it answers done.
@@ -30,7 +30,6 @@ import type { Host } from "../host.ts";
 import { clipBytes, JOB_TEXT_MAX_BYTES } from "../job-reply.ts";
 import { readJSON } from "../storage.ts";
 import { chooseNext, QUEUE, queueOrder, SLICE_MS, type Choice, type InHand, type Level, type TaskView } from "./chooser.ts";
-import { paceTurns } from "../theporndb/client.ts";
 import type { Task } from "./task.ts";
 import { TASKS } from "./tasks.ts";
 import { claimedBy, clearStepping, markStepping, readRunNowState, RUN_NOW_GRACE_MS, runNowAlive, type RunNowState } from "./claim.ts";
@@ -216,14 +215,12 @@ export async function workStep(host: Host, body: unknown, clock: () => number = 
     return answer({ waitMs: 0 }, run, () => progressLine(task.name, "taken by Run now"));
   }
   const rec = (s.tasks[task.id] ??= {});
-  const before = paceTurns();
   const step = await task.step(host, now, run.tallies[task.id]).finally(() => clearStepping(host));
   const later = clock();
   rec.steppedAt = later;
-  const turns = paceTurns();
-  if (!step.done && turns.refused > before.refused) {
+  if (!step.done && step.refused) {
     // Refused after an answer (a step of several requests): it had its turn, and waits afresh.
-    if (turns.taken > before.taken) rec.refusedSince = later;
+    if (step.refused.hadTurn) rec.refusedSince = later;
     else rec.refusedSince ??= now;
     if (s.inHand?.task === task.id) delete s.inHand;
   } else {

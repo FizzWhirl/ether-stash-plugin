@@ -13,6 +13,11 @@ export interface TaskStep {
   progress: string;
   /** How long until a call can usefully step it again. */
   continueInMs?: number;
+  /**
+   * ThePornDB's pace put its next request off: it waits for its turn (`theporndb/refusals.ts`).
+   * `hadTurn`: a request before that one was answered.
+   */
+  refused?: { hadTurn: boolean };
   /** Its per-run tally, handed back to its next step until it answers done. */
   carry?: unknown;
   /** Done because the step failed: it is not tried again for a while. */
@@ -63,6 +68,7 @@ export interface JobShapedStep {
   done?: boolean;
   progress?: string;
   continueInMs?: number;
+  refused?: TaskStep["refused"];
   continuation?: unknown;
   failed?: unknown;
 }
@@ -75,6 +81,7 @@ export function fromJobStep(step: JobShapedStep): TaskStep {
     progress: step.progress ?? "",
     ...(step.failed !== undefined && step.failed !== false ? { failed: true } : {}),
     ...(step.continueInMs !== undefined ? { continueInMs: step.continueInMs } : {}),
+    ...(step.refused ? { refused: step.refused } : {}),
     ...(!done && step.continuation !== undefined ? { carry: step.continuation } : {}),
   };
 }

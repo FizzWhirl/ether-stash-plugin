@@ -151,6 +151,8 @@ export class ThePornDBError extends Error {
   readonly status: number | undefined;
   /** For "paced" and "cooling_down": how long until a request may go. */
   readonly retryInMs: number;
+  /** For the same two: the client took a turn of the pace before this refusal (a step of several requests). */
+  hadTurn = false;
   constructor(failure: ThePornDBFailure, message: string, status?: number, retryInMs = 0) {
     super(message);
     this.name = "ThePornDBError";
@@ -235,14 +237,6 @@ async function readPace(kv: KvService): Promise<Pace> {
   }
 }
 
-/**
- * The turns this instance of the add-on took of the pace, and the requests it refused for the pace
- * or a cooldown, since it started. Background work reads them before and after a step, to tell a
- * task that had a turn from one still waiting for it (`work/job.ts`).
- */
-const turns = { taken: 0, refused: 0 };
-export const paceTurns = (): Readonly<typeof turns> => ({ ...turns });
-
 const writePace = (kv: KvService, pace: Pace) => kv.put(PACE_KEY, JSON.stringify(pace));
 
 const ONE_DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -251,6 +245,8 @@ export function createThePornDB(options: ThePornDBOptions): ThePornDB {
   const now = options.now ?? Date.now;
   const wait = options.wait ?? ((ms: number) => pause.until(now() + ms));
   const { kv } = options;
+  /** Whether this client took a turn of the pace already. */
+  let hadTurn = false;
 
   /**
    * Takes the pool's next turn, or throws how long until there is one. `borrow`: takes it now if
@@ -320,10 +316,10 @@ export function createThePornDB(options: ThePornDBOptions): ThePornDB {
     try {
       await takeTurn(borrow, waiting.deadline);
     } catch (caught) {
-      if (caught instanceof ThePornDBError) turns.refused++;
+      if (caught instanceof ThePornDBError) caught.hadTurn = hadTurn;
       throw caught;
     }
-    turns.taken++;
+    hadTurn = true;
     const left = waiting.deadline !== undefined ? Math.max(1, waiting.deadline - now()) : undefined;
     const timeoutMs = left !== undefined && waiting.timeoutMs !== undefined ? Math.min(left, waiting.timeoutMs) : (left ?? waiting.timeoutMs);
     const search = Object.entries(query).map(([k, v]) => `${encodeComponent(k)}=${encodeComponent(String(v))}`).join("&");

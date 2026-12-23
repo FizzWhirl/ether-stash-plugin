@@ -30,7 +30,8 @@ import type { TpdbPerformer, TpdbScene, TpdbSite } from "../src/theporndb/client
 import { holdsThePornDBScenes, keepThePornDBScenes } from "../src/theporndb/keep.ts";
 import { THEPORNDB_KEY_SECRET } from "../src/theporndb/key.ts";
 import { sceneFromThePornDB } from "../src/theporndb/source.ts";
-import { thePornDBMergeStep } from "../src/theporndb/merge.ts";
+import { thePornDBMergeStep, thePornDBMergeTask } from "../src/theporndb/merge.ts";
+import { UPKEEP } from "../src/work/chooser.ts";
 import { endTurn, takeTurn } from "../src/theporndb/turns.ts";
 import { thePornDBSyncStep } from "../src/theporndb/sync.ts";
 import { toMergedTwins } from "../src/stash/graphql.ts";
@@ -144,6 +145,19 @@ async function watch(w: Install, id: string, viewer = "12") {
 const item = (w: Install, id: string) => w.h.storedItems(KIND).find((i) => i.id === id);
 
 describe("a StashDB key added later: ThePornDB Scenes StashDB holds are Merged", () => {
+  it("starts by itself once ThePornDB's days to import are walked, or at once by Run now", withClock(T0, async () => {
+    const w = await install([booty]);
+    w.addStashDB();
+    assert.equal(await thePornDBMergeTask.wanted(w.h, T0), null, "30 days wait to be imported");
+    assert.equal(await thePornDBMergeTask.runNow(w.h, T0), true);
+    assert.equal(await thePornDBMergeTask.wanted(w.h, T0), UPKEEP, "the Owner's run goes on");
+
+    const walked = await install([booty]);
+    walked.addStashDB();
+    await runBackgroundWork(walked);
+    assert.ok(!(await listed(walked)).includes(`tpdb-${booty.id}`), "Merged once the days were walked");
+  }));
+
   it("moves a Viewer's Watch history and rating to the StashDB Scene, and the ThePornDB Scene leaves the lists", withClock(T0, async () => {
     const w = await install([booty, late]);
     await watch(w, BOOTY);

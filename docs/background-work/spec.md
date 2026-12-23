@@ -148,7 +148,8 @@ and the Status page shows no job's last run except the catalogue sync's.
   *As built (#116):* tasks asking ThePornDB share its one pace, a request each 3 s. A step the pace
   refused comes back when the turn comes, ahead of the task that took the last one (ready a gap
   after its request ended); it does not make or keep its task the one in hand; and within a level
-  the task refused longest ago goes first. So a level-1 task's requests alternate with those of a
+  the task refused longest ago goes first; one that has waited over two minutes counts as level 1, so
+  two level-1 tasks do not take every turn between them. So a level-1 task's requests alternate with those of a
   lower level: New releases and the sync run during a first import that takes hours.
 - **Wants are read** on a run's first call and then at most once a minute, not on every call: some
   `…Schedule` bodies read several keys or queue work.

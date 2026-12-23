@@ -39,6 +39,10 @@ describe("choosing the next step", () => {
     assert.deepEqual(chooseNext([overdue, lately, longest], undefined, NOW), { step: "longest" });
     assert.deepEqual(chooseNext([overdue, lately], undefined, NOW), { step: "lately" });
     assert.deepEqual(chooseNext([longest, task("sync", { level: 1 })], undefined, NOW), { step: "sync" }, "a lower level still first");
+    const starved = task("starved", { level: 3, refusedSince: NOW - SLICE_MS - S });
+    assert.deepEqual(chooseNext([starved, task("sync", { level: 1 })], undefined, NOW), { step: "starved" }, "but not past two minutes' wait");
+    assert.deepEqual(chooseNext([starved, task("owners", { level: 3, ownerRun: true })], undefined, NOW), { step: "owners" }, "the Owner's before it");
+    assert.deepEqual(chooseNext([longest, task("held")], { task: "held", since: NOW - S }, NOW), { step: "held" }, "and the task in hand keeps its slice");
   });
 
   it("4. keeps the task in hand for its slice, then puts it behind the others at its level", () => {
