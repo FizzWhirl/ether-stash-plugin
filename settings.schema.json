@@ -445,14 +445,14 @@
           "key": "prewarmPerDay",
           "kind": "number",
           "label": "New Scenes prepared a day",
-          "description": "How many new Scenes from Favourites, saved filters and Groups, StashDB's or ThePornDB's, are Prepared ahead each day.",
+          "description": "How many new StashDB and ThePornDB Scenes from Favourites, saved filters and Groups are Prepared ahead a day, from results Ether already saved.",
           "default": 40
         },
         {
           "key": "packFavourites",
           "kind": "bool",
           "label": "Read Favourites' Packs ahead of Play",
-          "description": "A Pack is a Release that holds many Scenes. Reading your Favourites' Packs ahead, StashDB's and ThePornDB's, lets Play find the file at once.",
+          "description": "A Pack is a Release that holds many Scenes. Your StashDB and ThePornDB Favourites' Packs are found ahead in results Ether already saved, so Play is quicker.",
           "default": true
         },
         {

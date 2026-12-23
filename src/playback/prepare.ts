@@ -136,8 +136,10 @@ export async function prepare(host: Host, request: PrepareRequest, now = Date.no
 
 /**
  * `prepare` without the log line: the prepared-ahead job calls it and logs its own run (`prewarm.ts`).
+ * That job's searches ask no indexer (`savedOnly`, `SearchState.savedOnly`): a Play starts such a run
+ * again with its own searches, and one that finds nothing is not stored as a search.
  */
-export async function prepareCall(host: Host, request: PrepareRequest, now = Date.now(), clock: () => number = Date.now): Promise<PrepareOutcome> {
+export async function prepareCall(host: Host, request: PrepareRequest, now = Date.now(), clock: () => number = Date.now, savedOnly = false): Promise<PrepareOutcome> {
   const item = request.item;
   if (!item?.id) return { done: true, progress: "No Scene in the request." };
   const store = new ReleaseStore(host);
@@ -151,6 +153,9 @@ export async function prepareCall(host: Host, request: PrepareRequest, now = Dat
   if (run?.busyUntil !== undefined && run.busyUntil > now) {
     return { done: false, progress: "Another call is working on this Scene.", continueInMs: PACK_WAIT_MS };
   }
+  // A Play's run is its own: Background work leaves it to end.
+  if (run && savedOnly && !run.savedOnly) return { done: false, progress: "A Play is being prepared for this Scene.", continueInMs: PACK_WAIT_MS };
+  if (run?.savedOnly && !savedOnly) run = null;
   if (!run) {
     if (before && before.checkedAt > 0 && now - before.checkedAt < REPEAT_WINDOW_MS) {
       return { done: true, progress: sentenceOf(item, before.releases.filter(playsNow).length, false), detail: "Searched just now." };
@@ -159,7 +164,7 @@ export async function prepareCall(host: Host, request: PrepareRequest, now = Dat
       // pack searches ride in the last wave's spare places (`SEARCH_WAVE`).
       const exact = (before?.hintNames ?? []).slice(0, 1).map(exactNameQuery);
       // Packs read before go first (`knownPacks`); the Scene's own searches follow.
-      run = { ...newRun(now, "known"), search: startSearch(facts, exact, packQueries(facts)) };
+      run = { ...newRun(now, "known"), search: startSearch(facts, exact, packQueries(facts), savedOnly), ...(savedOnly ? { savedOnly } : {}) };
     }
   }
   const current: PackRun = run;
@@ -263,13 +268,13 @@ export async function prepareCall(host: Host, request: PrepareRequest, now = Dat
         if (search.found.some(playsNow) && !search.found.some(startsAtOnce)) {
           const { playNow, toDownload } = keepable((await foundSoFar(search.found)).releases);
           if (playNow.length > 0) {
-            await handOver(host, item, store, [...playNow, ...toDownload], now, false);
+            await handOver(host, item, store, [...playNow, ...toDownload], now, false, savedOnly);
           }
         }
       }
     } catch (caught) {
       // The Hint provider's torrents wait for a search that ranks them (play-tiers decision 31).
-      await store.searched(item.id, { releases: [], checkedAt: now, searchedAt: now, failed: true });
+      if (!savedOnly) await store.searched(item.id, { releases: [], checkedAt: now, searchedAt: now, failed: true });
       await runs.delete(item.id);
       const message = caught instanceof Error ? caught.message : String(caught);
       return { done: true, progress: `${titleInLine(item.title)}: the indexers could not be searched. A Play a few minutes from now tries again.`, detail: `Could not search the indexers: ${message}` };
@@ -293,7 +298,7 @@ export async function prepareCall(host: Host, request: PrepareRequest, now = Dat
       toCheck(releases, searches, "", false);
     } else {
       try {
-        const start = await startPackSearch(host, facts, aside, now, await tpbAddonBase(host), alongside, budget, asker);
+        const start = await startPackSearch(host, facts, aside, now, await tpbAddonBase(host), alongside, budget, asker, savedOnly);
         if (start.found) {
           toCheck([start.found, ...releases, ...(start.state.found ?? [])], searches + start.state.searches, packNoteOf(start.state.stats, 0) + askNoteOf(current.ai), true);
         } else {
@@ -351,7 +356,7 @@ export async function prepareCall(host: Host, request: PrepareRequest, now = Dat
   // A Pack read before, with no search, ranked none of the Hint provider's torrents: they are kept
   // for the search that does (play-tiers decision 31).
   const ranked = !current.beforeSearch;
-  const early = async () => void (await handOver(host, item, store, check.releases, now, ranked));
+  const early = async () => void (await handOver(host, item, store, check.releases, now, ranked, savedOnly));
   await early();
   const write = (change: (record: SceneReleases) => Promise<SceneReleases>) => writeVerdicts(host, item, store, change, now);
   const round = await checkRound(host, check, now, budget, { afterRound: early, sceneSec: sceneSeconds(item), facts, sceneId: item.id, write });
@@ -373,7 +378,7 @@ export async function prepareCall(host: Host, request: PrepareRequest, now = Dat
   // How long the job ran and from when, and its search waves: what a Play's time is pieced together from.
   const waves = current.waves?.length ? ` Each round of searches took ${current.waves.join(", ")}.` : "";
   const ran = ` Ran ${Math.round((now - current.startedAt) / 1000)} s from ${new Date(current.startedAt).toISOString().slice(11, 19)}Z.`;
-  return finish(host, item, store, runs, before, check, now, ranked, waves + ran);
+  return finish(host, item, store, runs, before, check, now, ranked, waves + ran, savedOnly);
 }
 
 /**
@@ -422,6 +427,7 @@ export async function handOver(
   now: number,
   /** Whether a search ranked the Hint provider's torrents with these: only then are they used up. */
   hintsRanked: boolean,
+  savedOnly = false,
 ): Promise<boolean> {
   const { record: written } = await writeReleases(host, item.id, { cause: "search", scene: { item }, onceStarting: true }, () => store.searched(item.id, (latest) => {
     if (latest && !latest.provisional && latest.releases.some(playsNow)) return null;
@@ -432,7 +438,7 @@ export async function handOver(
     return {
       releases,
       checkedAt: now,
-      searchedAt: now,
+      searchedAt: savedOnly ? latest?.searchedAt : now,
       provisional: true,
       putAside,
       hintsRanked,
@@ -440,6 +446,18 @@ export async function handOver(
     };
   }));
   return written !== null;
+}
+
+/**
+ * A Scene's record after Ether's saved results held nothing for it: as it was, a real search's
+ * Releases and time with it, less what is put aside. Left with none by that, it is searched when next played.
+ */
+function nothingSaved(latest: SceneReleases, now: number): SceneReleases {
+  const putAside = leftOut(latest, now);
+  const gone = putAside.at(now);
+  const releases = latest.releases.filter((c) => !gone.has(c));
+  const emptied = releases.length === 0 && (latest.releases.length > 0 || latest.provisional === true);
+  return { ...latest, releases, putAside, provisional: undefined, ...(emptied ? { checkedAt: 0, searchedAt: undefined } : {}) };
 }
 
 /** End the job: store what is kept, best first, and say what was found. */
@@ -455,45 +473,52 @@ async function finish(
   hintsRanked: boolean,
   /** The job's time, for its last line (search waves, how long it ran and from when). */
   timing = "",
+  savedOnly = false,
 ): Promise<PrepareOutcome> {
   const { incomplete, wrongLength } = check.leftOut;
   let kept: Candidate[] = [];
   // The pass's end: Available settled either way.
-  await writeReleases(host, item.id, { cause: "search", scene: { item } }, () => store.searched(item.id, (found) => {
-    const latest = found ?? before;
-    // What the record puts aside: the check's verdicts were written there as they landed.
-    const stored = leftOut(latest, now);
-    // An NZB kept that the pass did not find good is *couldn't be checked* from now (`afterPass`),
-    // unless Ether could not check at all (`CheckState.unavailable`): then each
-    // stays as it was, and a never-checked one does not make the Scene Available (decision 33).
-    const passed = keptOf(check.releases, stored, now);
-    kept = check.unavailable ? passed : passed.map((c) => afterPass(c, now));
-    return {
-      releases: kept,
-      checkedAt: now,
-      searchedAt: now,
-      putAside: stored,
-      hintedAt: latest?.hintedAt,
-      hintNames: latest?.hintNames,
-      hintsRanked,
-      // Handed over already (`handOver`): when it was handed over still counts.
-      ...(latest?.provisional && latest?.servedAt !== undefined ? { servedAt: latest.servedAt } : {}),
-      ...(kept.some(playsNow)
-        ? {}
-        : {
-            miss: {
-              searches: check.searches,
-              unmatched: check.seen?.unmatched ?? 0,
-              matched: check.seen?.matched ?? 0,
-              playable: check.seen?.playable ?? 0,
-              bad: incomplete,
-              ...(wrongLength > 0 ? { wrongLength } : {}),
-              ...whyAndNear(check.seen),
-              ...(check.note.trim() ? { packs: check.note.trim().slice(0, 300) } : {}),
-            },
-          }),
-    };
-  }));
+  const settling = { cause: "search", scene: { item } } as const;
+  const record = savedOnly ? await store.get(item.id) : null;
+  if (savedOnly && keptOf(check.releases, leftOut(record, now), now).length === 0) {
+    if (record) await writeReleases(host, item.id, settling, () => store.update(item.id, (latest) => nothingSaved(latest, now)));
+  } else {
+    await writeReleases(host, item.id, settling, () => store.searched(item.id, (found) => {
+      const latest = found ?? before;
+      // What the record puts aside: the check's verdicts were written there as they landed.
+      const stored = leftOut(latest, now);
+      // An NZB kept that the pass did not find good is *couldn't be checked* from now (`afterPass`),
+      // unless Ether could not check at all (`CheckState.unavailable`): then each
+      // stays as it was, and a never-checked one does not make the Scene Available (decision 33).
+      const passed = keptOf(check.releases, stored, now);
+      kept = check.unavailable ? passed : passed.map((c) => afterPass(c, now));
+      return {
+        releases: kept,
+        checkedAt: now,
+        searchedAt: savedOnly ? latest?.searchedAt : now,
+        putAside: stored,
+        hintedAt: latest?.hintedAt,
+        hintNames: latest?.hintNames,
+        hintsRanked,
+        // Handed over already (`handOver`): when it was handed over still counts.
+        ...(latest?.provisional && latest?.servedAt !== undefined ? { servedAt: latest.servedAt } : {}),
+        ...(kept.some(playsNow)
+          ? {}
+          : {
+              miss: {
+                searches: check.searches,
+                unmatched: check.seen?.unmatched ?? 0,
+                matched: check.seen?.matched ?? 0,
+                playable: check.seen?.playable ?? 0,
+                bad: incomplete,
+                ...(wrongLength > 0 ? { wrongLength } : {}),
+                ...whyAndNear(check.seen),
+                ...(check.note.trim() ? { packs: check.note.trim().slice(0, 300) } : {}),
+              },
+            }),
+      };
+    }));
+  }
   // Kept but not playing now can only be a torrent nobody holds: every NZB kept plays now, a
   // never-checked one included (`playsNow`), so the miss line below counts them as torrents.
   const ready = kept.filter(playsNow);
@@ -505,7 +530,7 @@ async function finish(
   const searched = searchesOf(check.searches);
   return {
     done: true,
-    progress: sentenceOf(item, ready.length),
+    progress: sentenceOf(item, ready.length, !savedOnly),
     detail: ready.length > 0
       ? `Found ${ready.length} matching release${ready.length === 1 ? "" : "s"}${where} in ${searched}.${bad}${unchecked}${check.note}${timing}`
       : `No matching release that plays now in ${searched}${kept.length > 0 ? `; ${kept.length} torrent${kept.length === 1 ? "" : "s"} a debrid service could download` : ""}.${unmatchedNote(check.seen)}${bad}${unchecked}${check.note}${timing}`,

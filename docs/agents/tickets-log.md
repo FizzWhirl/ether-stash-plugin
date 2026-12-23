@@ -1343,3 +1343,13 @@ Performer, Studio or Tag take StashDB ids only. No kind item field or manifest p
   `readonly` field drawn only while its key is not saved (`visibleWhen … equals: false`; Ether serves false for a missing key).
 - **Movie Matching** reads every bracket, before the title too: a tag in capitals, or the Studio's with no Performer of the
   movie and no number. `X` alone is no tech word; only a number at a title's end is its volume.
+
+## #138 Prepared ahead never stands in for a real search (2026-12-24)
+
+- **`savedOnly`** on a prepare run (`PackRun`, `SearchState`, `PackSearchState`) marks Background work's searches, which Ether
+  answers from saved results since v0.4.1. The caller says so (`prepareCall`'s last argument), not Ether's skip reasons, which
+  are display sentences. Such a run that finds nothing leaves the Scene's record as it was (`nothingSaved`), one that finds
+  something sets no `searchedAt`, and a Play starts a run of its own in its place.
+- **Pack searches made that way are never kept** (`packSearch`), even with results: kept a day, they stood in for a Play's.
+- **On live, 2026-12-23:** of 43 Scenes Prepared ahead, 5 ended with a Release that plays; the recent-release feed alone had
+  given 75 Scenes theirs.

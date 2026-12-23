@@ -60,6 +60,10 @@ libraries, are not touched.
   Performer, so nearly all were refused. They are now Matched by those. A Release of the movie
   cut into its scenes is not taken, nor another Studio's movie of the same name.
 
+- **Play always searches a Scene that was prepared ahead without a find:** Ether answers Background
+  work from the results it already saved and asks no indexer, yet a Scene with nothing found that way
+  counted as searched, and a Play within the hour said no release was found. Play now searches your
+  indexers at once, and the settings and user guide say what preparing ahead reads.
 - **A source's settings tab says when it is not connected:** with no StashDB API key or ThePornDB token
   saved, its tab was a title with nothing under it. It now says so, and where to save the key.
 

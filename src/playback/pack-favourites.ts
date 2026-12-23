@@ -511,8 +511,8 @@ async function search({ job, s, limits, now, again }: Call): Promise<PackFavouri
   const query = pass.queries.shift()!;
   const facts = factsOf(pass.kind, pass.name);
   const index = new PackIndex(job);
-  // Nobody waits on this job: every indexer answers (`complete`), and the answer is kept a day.
-  const answer = await packSearch(job, query, now, { complete: true }).catch(() => ({ candidates: [] as Candidate[] }));
+  // Nobody waits on this job (`complete`), and Ether answers it from the results it saved, so none is kept (`savedOnly`).
+  const answer = await packSearch(job, query, now, { complete: true, savedOnly: true }).catch(() => ({ candidates: [] as Candidate[] }));
   const packs = candidatesOf(answer).filter((c) => typeof c.title === "string" && isPackFor(facts, c.title) && releaseKey(c));
   await markCached(job, packs);
   const seen = new Set(pass.leads.map(keptKeyOf));

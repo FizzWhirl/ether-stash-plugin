@@ -615,14 +615,14 @@ After each sync, new Scenes (released in the last 90 days) from anyone's Favouri
 Studios are **prepared ahead**. A ThePornDB Scene is new when ThePornDB added it in the last two
 days and its hourly sync, ThePornDB's Recent days or the recent-release feed brings it;
 the Scenes a Favourite's whole history brings are not new. For each, Background work (see Health)
-searches your indexers, checks Usenet and debrid, and stores what it finds, so pressing Play answers at once. It queues at most
-30 new Scenes per sync and prepares them one at a time, waiting while someone's Play is being
-prepared. A Scene with nothing to play yet (Releases often reach indexers days after StashDB adds
-a Scene) is searched again 12 hours, 1 day and 3 days later. A search that no indexer could answer
-(each busy with someone's Play, failing, or paused by Ether after failures) is not "nothing to play":
-pressing Play on that Scene says the indexers could not be searched and searches again two minutes later. Each Scene costs about 6–20 searches
-on your indexers, so **New Scenes prepared a day** caps how many the job starts in a day, retries
-included. Reaching the limit is normal: more Scenes are prepared ahead the next day. A Scene is
+looks through the results Ether already saved (from its checks for new releases and from earlier
+searches), checks Usenet and debrid, and stores what it finds, so pressing Play answers at once. It
+asks your indexers nothing: Ether keeps their searches for Plays. So many Scenes have nothing found
+this way, and pressing Play on one searches your indexers then, as for any other Scene. It queues at
+most 30 new Scenes per sync and prepares them one at a time, waiting while someone's Play is being
+prepared. A Scene with nothing to play yet is looked for again 12 hours, 1 day and 3 days later.
+**New Scenes prepared a day** caps how many the job starts in a day, retries included. Reaching the
+limit is normal: more Scenes are prepared ahead the next day. A Scene is
 left out only when it already has a Release that starts at once; one holding only Usenet Releases
 never checked, or torrents no debrid service holds, is prepared ahead (and the recent-release feed
 and the Hint providers still bring it new Releases), so it can become Available.
@@ -630,7 +630,7 @@ and the Hint providers still bring it new Releases), so it can become Available.
 Besides new Scenes, Background work prepares ahead the day's top 10 trending Scenes on StashDB
 (once a day) and, when StashFlow lists a Group page, up to 10 of its Scenes not yet Available.
 
-**Favourites' Packs** are read ahead too. Background work searches for the Packs of
+**Favourites' Packs** are read ahead too. Background work looks in the same saved results for the Packs of
 anyone's Favourite Studios and Performers, StashDB's and ThePornDB's alike (by name, under the
 same limits), a newly starred one first, and reads the file lists of
 those that can play now: debrid-cached torrents, torrents named without an info hash (read if
