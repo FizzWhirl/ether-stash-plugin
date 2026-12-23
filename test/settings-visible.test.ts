@@ -1,13 +1,12 @@
-// #90: settings shown only when they apply (`visibleWhen`, Ether v0.4.1), read as Ether reads them.
+// #90, #126: settings shown only when they apply (`visibleWhen`), read as Ether reads them.
 //
-// Ether draws each field from the settings it serves (read at v0.4.1 `ddf83ae46`): each non-secret
-// field's declared `default` overlaid with the stored settings (`NonSecretSettings`,
-// `internal/plugins/settings_public.go`), a saved secret as "Saved" (`GetSettings`,
-// `internal/plugins/install.go`). The drawer's copy then drops every field an integration card owns,
-// the two keys among them (`publicPluginSettings`, `internal/plugins/content_integrations.go`); guided
-// set-up's keeps them (`internal/app/libraries_console.go`). A field with `visibleWhen` is drawn only
-// while the named value is present and equals the condition (`SchemaField`,
-// `web/src/pages/settings/SchemaForm.tsx`): absent hides it, whatever `equals` or `in` says.
+// Ether draws each field from the settings it serves (read at v0.4.2-beta.10 `0e9887a2e`): each
+// non-secret field's declared `default` overlaid with the stored settings (`NonSecretSettings`,
+// `internal/plugins/settings_public.go`), and beside them whether each field an integration card owns
+// is saved (`IntegrationSettingPresence`, `internal/plugins/content_integrations.go`), in the drawer
+// and in guided set-up alike. A field with `visibleWhen` is drawn only while the named value is
+// present and equals the condition (`SchemaField`, `web/src/pages/settings/SchemaForm.tsx`): absent
+// hides it, whatever `equals` or `in` says.
 
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
@@ -27,16 +26,12 @@ const manifest = JSON.parse(await readFile(new URL("../manifest.json", import.me
 const fields = schema.groups.flatMap((g) => g.fields);
 const integrationOwned = manifest.ether.contributes.integrations.flatMap((i) => [`integration.${i.key}.enabled`, ...i.requiredFields]);
 
-type Surface = "drawer" | "set-up";
-const SURFACES: Surface[] = ["drawer", "set-up"];
-
-/** The values Ether holds for stored settings and saved secrets on one surface. */
-function servedValues(surface: Surface, stored: Record<string, unknown>, savedSecrets: string[]): Record<string, unknown> {
+/** The values Ether draws the form from, for stored settings and saved keys. */
+function servedValues(stored: Record<string, unknown>, savedKeys: string[]): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   for (const f of fields) if (f.kind !== "secret" && Object.hasOwn(f, "default")) out[f.key] = f.default;
   Object.assign(out, stored);
-  for (const key of savedSecrets) out[key] = "Saved";
-  if (surface === "drawer") for (const key of integrationOwned) delete out[key];
+  for (const key of integrationOwned) out[key] = savedKeys.includes(key);
   return out;
 }
 
@@ -48,68 +43,69 @@ function drawn(f: Field, values: Record<string, unknown>): boolean {
   return c.in ? c.in.some((v) => v === values[c.key]) : values[c.key] === c.equals;
 }
 
-/** The fields hidden on a surface, in schema order. */
-const hidden = (surface: Surface, stored: Record<string, unknown>, secrets: string[]) => {
-  const values = servedValues(surface, stored, secrets);
+/** The fields hidden, in schema order. */
+const hidden = (stored: Record<string, unknown>, keys: string[]) => {
+  const values = servedValues(stored, keys);
   return fields.filter((f) => !drawn(f, values)).map((f) => f.key);
 };
 
 const STASHDB = "stashdbApiKey";
 const THEPORNDB = "theporndbApiKey";
-/** Hidden as installed before #90 too: the Local editor's Viewer while its switch is off. */
+const THEPORNDBS = ["theporndbRecentDays", "creatorSites", "jav", "movies"];
+/** The Local editor's Viewer, while its switch is off. */
 const OFF_AS_INSTALLED = ["localEditViewer"];
 /** What every install needs to read or change, whatever its keys and Scope. */
-const ALWAYS = ["stashdbScope", "theporndbRecentDays", "keepUntouchedDays", "genderFemale", "showUpcoming", "excludeTags", "excludeStudios", "minMinutes", "minAge", "maxAge", "creatorSites", "jav", "movies", "hintProviders", "packFavourites"];
+const ALWAYS = ["keepUntouchedDays", "genderFemale", "showUpcoming", "excludeTags", "excludeStudios", "minMinutes", "minAge", "maxAge", "hintProviders", "packFavourites"];
 
-const KEYS: [string, string[]][] = [
-  ["StashDB alone", [STASHDB]],
-  ["ThePornDB alone", [THEPORNDB]],
-  ["both", [STASHDB, THEPORNDB]],
+const KEYS: [string, string[], string[]][] = [
+  ["StashDB alone", [STASHDB], THEPORNDBS],
+  ["both", [STASHDB, THEPORNDB], []],
 ];
 
 describe("settings shown only when they apply", () => {
-  for (const surface of SURFACES)
-    for (const [what, secrets] of KEYS) {
-      it(`${surface}, ${what}: Released from (year) only on From a year on, and StashDB's days to import only on Last N days`, () => {
-        assert.deepEqual(hidden(surface, { stashdbScope: "whole" }, secrets), ["importFromYear", "recentDays", ...OFF_AS_INSTALLED]);
-        assert.deepEqual(hidden(surface, { stashdbScope: "fromYear", importFromYear: 2020 }, secrets), ["recentDays", ...OFF_AS_INSTALLED]);
-        assert.deepEqual(hidden(surface, { stashdbScope: "recent" }, secrets), ["importFromYear", ...OFF_AS_INSTALLED]);
-      });
-    }
-
-  for (const surface of SURFACES) {
-    it(`${surface}: with no Scope chosen, hides both the year and StashDB's days`, () => {
-      // Never saved, then saved once in the drawer: Ether stores the Scope's declared null.
-      for (const stored of [{}, { stashdbScope: null }, { importFromYear: 2020, stashdbScope: null }]) assert.deepEqual(hidden(surface, stored, [STASHDB]), ["importFromYear", "recentDays", ...OFF_AS_INSTALLED]);
+  for (const [what, keys, others] of KEYS)
+    it(`${what}: Released from (year) only on From a year on, and StashDB's days to import only on Last N days`, () => {
+      assert.deepEqual(hidden({ stashdbScope: "whole" }, keys), ["importFromYear", "recentDays", ...others, ...OFF_AS_INSTALLED]);
+      assert.deepEqual(hidden({ stashdbScope: "fromYear", importFromYear: 2020 }, keys), ["recentDays", ...others, ...OFF_AS_INSTALLED]);
+      assert.deepEqual(hidden({ stashdbScope: "recent" }, keys), ["importFromYear", ...others, ...OFF_AS_INSTALLED]);
     });
 
-    // An absent value leaves no pointer from a hidden field to the one that shows it (`SchemaField`), so
-    // Ether's jump to Released from (year) would go nowhere instead of to the Scope (`SettingFocus.tsx`).
-    it(`${surface}: serves the Scope a value while none is chosen, so a jump to a field it hides lands on it`, () => {
-      assert.equal(servedValues(surface, {}, []).stashdbScope, null);
-    });
+  it("ThePornDB alone: its settings, and none of StashDB's", () => {
+    assert.deepEqual(hidden({}, [THEPORNDB]), ["stashdbScope", "importFromYear", "recentDays", ...OFF_AS_INSTALLED]);
+  });
 
-    it(`${surface}: never hides what an install needs, for any keys and Scope`, () => {
-      for (const [, secrets] of [["none", []] as [string, string[]], ...KEYS])
-        for (const stashdbScope of [undefined, null, "", "whole", "fromYear", "recent"]) {
-          const shut = hidden(surface, stashdbScope === undefined ? {} : { stashdbScope }, secrets);
-          for (const key of ALWAYS) assert.equal(shut.includes(key), false, `${String(stashdbScope)}: ${key}`);
-        }
-    });
-  }
+  it("no key saved: neither source's settings", () => {
+    assert.deepEqual(hidden({}, []), ["stashdbScope", "importFromYear", "recentDays", ...THEPORNDBS, ...OFF_AS_INSTALLED]);
+  });
 
-  it("hide the Hint providers' and Packs' children while their switch is off, as before", () => {
-    const off = hidden("drawer", { hintProviders: false, packFavourites: false }, [STASHDB]);
+  it("with no Scope chosen, hides both the year and StashDB's days", () => {
+    // Never saved, then saved once in the drawer: Ether stores the Scope's declared null.
+    for (const stored of [{}, { stashdbScope: null }, { importFromYear: 2020, stashdbScope: null }]) assert.deepEqual(hidden(stored, [STASHDB, THEPORNDB]), ["importFromYear", "recentDays", ...OFF_AS_INSTALLED]);
+  });
+
+  // An absent value leaves no pointer from a hidden field to the one that shows it (`SchemaField`), so
+  // Ether's jump to Released from (year) would go nowhere instead of to the Scope (`SettingFocus.tsx`).
+  it("serves the Scope a value while none is chosen, so a jump to a field it hides lands on it", () => {
+    assert.equal(servedValues({}, []).stashdbScope, null);
+  });
+
+  it("never hides what an install needs, for any keys and Scope", () => {
+    for (const keys of [[], [STASHDB], [THEPORNDB], [STASHDB, THEPORNDB]])
+      for (const stashdbScope of [undefined, null, "", "whole", "fromYear", "recent"]) {
+        const shut = hidden(stashdbScope === undefined ? {} : { stashdbScope }, keys);
+        for (const key of ALWAYS) assert.equal(shut.includes(key), false, `${String(stashdbScope)}: ${key}`);
+      }
+  });
+
+  it("hide the Hint providers' and Packs' children while their switch is off", () => {
+    const off = hidden({ hintProviders: false, packFavourites: false }, [STASHDB]);
     for (const key of ["tpbHints", "porntubeHints", "asaHints", "packFavouritesNzbPerDay", "packFavouritesPerFavourite", "packFavouritesEveryDays"]) assert.ok(off.includes(key), key);
   });
 
-  // The drawer drops the integration cards' keys from its values, so no field there can follow a
-  // key: ThePornDB's own stay in view, on a tab that says what they need (#19, #92).
-  it("name no integration card's field as a condition, and use a single condition per field", () => {
+  it("use a single condition per field, and test a key only for being saved", () => {
     for (const f of fields) {
       if (!f.visibleWhen) continue;
-      assert.equal(integrationOwned.includes(f.visibleWhen.key), false, f.key);
-      assert.equal(Object.hasOwn(f.visibleWhen, "equals") !== Object.hasOwn(f.visibleWhen, "in"), true, f.key);
+      if (integrationOwned.includes(f.visibleWhen.key)) assert.equal(f.visibleWhen.equals, true, f.key);
       assert.deepEqual(Object.keys(f.visibleWhen).sort(), [Object.hasOwn(f.visibleWhen, "equals") ? "equals" : "in", "key"], f.key);
     }
   });

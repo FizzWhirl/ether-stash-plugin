@@ -1290,3 +1290,13 @@ Performer, Studio or Tag take StashDB ids only. No kind item field or manifest p
   counts the same one (`kinds.played`), so a play would count twice.
 - **Checked on a throwaway v0.4.2-beta.10** with a stand-in for StashDB: the frame in Ether's library, Kodi's two kinds
   of picture opened with no sign-in, a Missing file's Scene unlisted and back, and #126's conditions. Not checked: a 3D Play.
+
+## #126 Ether v0.4.2 required, and settings shown by source (2026-12-23)
+
+- **The Owner's decision:** the feature branch asks for v0.4.2-beta.10 (`minEther`, both pins); stable v0.4.2 is pinned
+  before it merges into main.
+- **Dropped with v0.4.1:** `servesStoredArt`, `STORED_ART_SHAPE` (now `LOCAL_SCENE_SHAPE` 2) and `directVersion`: a VR
+  Scene's Direct names nothing, and the resolver's `allowStereo` lets its 3D Releases play, the fallbacks too.
+- **One gap:** a field takes one condition, so with the StashDB key removed later, the saved Scope still shows its year or
+  its days.
+- **`ether-watch` follows stable releases only:** run on main, it reads main's own pins.

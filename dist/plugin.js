@@ -7979,11 +7979,10 @@
     }
     return fixed;
   }
-  var servesStoredArt, fixedKinds;
+  var fixedKinds;
   var init_host = __esm({
     "src/host.ts"() {
       "use strict";
-      servesStoredArt = (host) => typeof host.frontend?.artURL === "function";
       fixedKinds = /* @__PURE__ */ new WeakMap();
     }
   });
@@ -12304,7 +12303,7 @@ Answer with the JSON object only.` }
     const id = file.sceneId ?? localSceneIdOf(file) ?? localSceneId("");
     const details = options.details ?? await new LocalSceneDetailsStore(host.kv).get(id) ?? void 0;
     const picture2 = options.hidden ? void 0 : await scenePicture(host, id);
-    await kindsOf(host).upsert(KIND, [options.hidden ? hiddenLocalSceneItem(file, details) : localSceneItem(file, details, servesStoredArt(host) || !picture2 ? picture2 : { stamp: picture2.stamp })]);
+    await kindsOf(host).upsert(KIND, [options.hidden ? hiddenLocalSceneItem(file, details) : localSceneItem(file, details, picture2)]);
   }
   var init_scenes = __esm({
     "src/local/scenes.ts"() {
@@ -18951,9 +18950,7 @@ Answer with the JSON object only.` }
   init_store2();
 
   // src/stash/versions.ts
-  init_vr();
   init_choice();
-  init_resolve();
   init_sources2();
   init_store();
   init_stash_scene();
@@ -19009,14 +19006,6 @@ Answer with the JSON object only.` }
       await dropChoice(kv, key, bucket, sceneId);
     } catch {
     }
-  }
-  async function directVersion(host, item, options) {
-    const chosen = options.kodi ? void 0 : await chosenVersion(host, options.viewer, item.id);
-    if (chosen || !isVrScene(item)) return chosen;
-    const local2 = await localFileSources(host, item.id);
-    if (local2[0]) return local2[0].id;
-    const first = await defaultRelease(host, item.id, options.away === true);
-    return first ? sourceIdOf(first) : void 0;
   }
   async function chosenVersion(host, viewer, sceneId) {
     if (!viewer) return void 0;
@@ -20725,8 +20714,7 @@ Answer with the JSON object only.` }
     if (w.reason === "not-picked") return `${w.root} could not be read: Ether says it is not a folder picked for this add-on`;
     return `${w.root} could not be read`;
   }
-  var LOCAL_SCENE_SHAPE = 1;
-  var STORED_ART_SHAPE = LOCAL_SCENE_SHAPE + 1;
+  var LOCAL_SCENE_SHAPE = 2;
   var LOCAL_SCENE_SHAPE_KEY = "local/scene-shape";
   var PARTS_SPLIT_KEY = "local/parts-split";
   var MAX_PROBE_RATE_WAITS = 3;
@@ -20891,7 +20879,7 @@ Answer with the JSON object only.` }
     if (!s.run) {
       const roots = await rootsForScanStart(host);
       if (roots.length === 0 && !await store.anyInLibrary()) return { done: true, progress: "No folder picked for the local library." };
-      s.run = { startedAt: started, lastCallAt: started, folders: roots.map((root) => ({ root, path: "", depth: 0 })), queue: [], counts: emptyCounts(), unlisted: [], ...servesStoredArt(host) ? { storedArt: true } : {} };
+      s.run = { startedAt: started, lastCallAt: started, folders: roots.map((root) => ({ root, path: "", depth: 0 })), queue: [], counts: emptyCounts(), unlisted: [] };
       delete s.asked;
       delete s.settleAt;
     }
@@ -21111,9 +21099,8 @@ Answer with the JSON object only.` }
     return out;
   }
   async function reshape(host, store, run, fresh3, more) {
-    const shape = run.storedArt ? STORED_ART_SHAPE : LOCAL_SCENE_SHAPE;
     if (!run.reshaping) {
-      if (Number(await host.kv.get(LOCAL_SCENE_SHAPE_KEY) ?? 0) >= shape) return false;
+      if (Number(await host.kv.get(LOCAL_SCENE_SHAPE_KEY) ?? 0) >= LOCAL_SCENE_SHAPE) return false;
       run.reshaping = fresh3 ? [] : [...new Set((await store.all()).filter((r) => r.state === "unmatched" && r.sceneId).map((r) => r.sceneId))];
     }
     let reshaped = 0;
@@ -21125,7 +21112,7 @@ Answer with the JSON object only.` }
       run.reshaping = run.reshaping.slice(1);
     }
     if (run.reshaping.length > 0) return true;
-    await host.kv.put(LOCAL_SCENE_SHAPE_KEY, String(shape));
+    await host.kv.put(LOCAL_SCENE_SHAPE_KEY, String(LOCAL_SCENE_SHAPE));
     return false;
   }
   async function splitEarlierParts(ctx, source, run, more) {
@@ -25054,7 +25041,6 @@ ${phrase}`);
   }
   async function kodiPictures(host, data, answerBy = Infinity) {
     const links = /* @__PURE__ */ new Map();
-    if (!servesStoredArt(host)) return links;
     const until2 = Math.min(Date.now() + KODI_PICTURES_MS, answerBy);
     for (const [link, title] of picturesIn(data)) {
       if (Date.now() >= until2) break;
@@ -25939,7 +25925,7 @@ ${phrase}`);
           const states = state ? await state.scenes([item.id]) : /* @__PURE__ */ new Map();
           const local2 = await localFileSources(host, item.id);
           if (local2.length > 0) await askForReleases(host, item);
-          const chosen = await directVersion(host, item, options);
+          const chosen = options.kodi ? void 0 : await chosenVersion(host, options.viewer, item.id);
           const ticket = await directTicket(host, item.id, chosen, options);
           const releases = options.kodi ? [] : await storedReleases(host, item.id);
           const localFirst = chosen && !isLocalSourceId(chosen) ? void 0 : local2.find((l) => l.id === chosen) ?? local2[0];
@@ -25955,7 +25941,7 @@ ${phrase}`);
         case "SceneStreamsForPlayer": {
           const id = String(vars.id ?? "");
           const item = await findScene(host, id);
-          const chosen = item ? await directVersion(host, item, options) : void 0;
+          const chosen = item && !options.kodi ? await chosenVersion(host, options.viewer, id) : void 0;
           const streams = item ? sceneStreams(id, await directTicket(host, id, chosen, options), await storedReleases(host, id), options.kodi ? [] : await localFileSources(host, id)) : [];
           const findScene_ = item ? { __typename: "Scene", id, sceneStreams: streams } : null;
           return { data: op === "SceneStreams" ? { findScene: findScene_ } : { findScene: findScene_, sceneStreams: streams } };

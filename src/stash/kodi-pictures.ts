@@ -1,12 +1,12 @@
 // The adapter's own pictures as links Kodi can load: a Local Scene's frame or card, and a Studio
 // logo Ether converted from SVG. Kodi's artwork loader sends no token, so a route of the adapter
 // answers it 401; Ether v0.4.2 mints a link to a stored image that needs none (`frontend.artURL`,
-// ether#1802). On an older Ether there is none, and Kodi shows no picture.
+// ether#1802).
 //
 // An image beside a video is a file, not a stored image, so its Local Scene shows the card. A
 // ThePornDB Scene's cover needs nothing here: Kodi loads it from its own address (`artLink`).
 
-import { servesStoredArt, type Host } from "../host.ts";
+import { type Host } from "../host.ts";
 import { localFrame } from "../local/frames.ts";
 import { localResolution, placeholderPicture } from "../local/pictures.ts";
 import { IMAGE_TIMEOUT_MS, logoState, svgLogo, type Cached } from "./images.ts";
@@ -33,13 +33,12 @@ function picturesIn(value: unknown, title = "", found = new Map<string, string>(
 /** Each of the answer's adapter pictures as a link Kodi can load; one that has none, or no time left, is not in it. */
 export async function kodiPictures(host: Host, data: unknown, answerBy = Infinity): Promise<Map<string, string>> {
   const links = new Map<string, string>();
-  if (!servesStoredArt(host)) return links;
   const until = Math.min(Date.now() + KODI_PICTURES_MS, answerBy);
   for (const [link, title] of picturesIn(data)) {
     if (Date.now() >= until) break;
     try {
       const stored = await storedPicture(host, link, title, answerBy);
-      if (stored) links.set(link, (await host.frontend.artURL!({ blobRef: stored[0], absolute: true })).url);
+      if (stored) links.set(link, (await host.frontend.artURL({ blobRef: stored[0], absolute: true })).url);
     } catch {
       // Gone from the cache, or not for this Viewer: no picture.
     }

@@ -1,7 +1,6 @@
 // A VR Scene (ether-0330 spec, "A VR Scene"): one carrying any of StashDB's VR Tags. Ether
 // leaves a Release it reads as 3D out of an automatic Play unless the resolve reply allows it
-// (`allowStereo`, `playback/resolve.ts`), which Ether v0.4.1 ignores: so Direct also names a VR
-// Scene's first choice (`directVersion`, `stash/versions.ts`).
+// (`allowStereo`, `playback/resolve.ts`).
 //
 // The Tags, confirmed by the Owner on 2026-12-06 after a count of live's Catalogue (995,987 Scenes):
 // Virtual Reality is on 37,584 Scenes; the others add 1,913 more, nearly all from VR Studios. Share

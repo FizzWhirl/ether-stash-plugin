@@ -101,7 +101,7 @@ Contents: [What it does](#what-it-does) · [What you need](#what-you-need) · [M
 
 ## What you need
 
-- **Ether v0.4.1 or later** (Ether's Stable channel has it: Maintenance › Updates › Channel). Ether refuses to install the add-on on an older one. Its
+- **Ether v0.4.2-beta.10 or later** (on Ether's beta channel: Maintenance › Updates › Channel). Ether refuses to install the add-on on an older one. Its
   setup steps need Ether 0.4's Plugin setup.
 - **A Catalogue source:** a StashDB account and its API key (StashDB is invite-only; the free READ
   role is enough), a free ThePornDB account and its API token (open to anyone), or both.
@@ -314,7 +314,7 @@ panel says they are no longer synced. Nothing is deleted.
 ### 2. Choose what to import (optional)
 
 This step asks the settings of three tabs, later found in the add-on's settings: **StashDB**,
-**ThePornDB** and **What to import** (see [Settings](#settings)). With StashDB, choose **StashDB's Scope** first; none is chosen for you, and nothing is built until
+**ThePornDB** and **What to import** (see [Settings](#settings)). A source's settings show only once it is connected. With StashDB, choose **StashDB's Scope** first; none is chosen for you, and nothing is built until
 you choose:
 
 - **The whole of StashDB**: about 1.1 million Scenes, hours to build and tens of gigabytes of disk.
@@ -517,7 +517,7 @@ synced, and has a switch: turned off, the Catalogue stops syncing (the Status pa
 so) and keeps what it holds; Play and your own files still look names up on
 StashDB. Turn it on again to sync. Delete on the card removes the key and turns it off.
 
-**StashDB** is how much of StashDB is imported ahead. Only with a StashDB API key: choose its Scope first.
+**StashDB** is how much of StashDB is imported ahead. Its settings show once a StashDB API key is saved.
 
 - **StashDB's Scope**: the whole of StashDB, from a year on, or Last N days (set below) (see
   [Choose what to import](#2-choose-what-to-import-optional)). No default.
@@ -527,7 +527,7 @@ StashDB. Turn it on again to sync. Delete on the card removes the key and turns 
   recent days, then each new day. Shown only on Last N days. 0: none.
 
 **ThePornDB** is how much of ThePornDB is imported ahead (recent days and the Scenes only ThePornDB
-lists). Only with a ThePornDB API token.
+lists). Its settings show once a ThePornDB API token is saved.
 
 - **ThePornDB's days to import** (30, up to 365): ThePornDB imports the Scenes from that many
   recent days, then each new day. 0: none.
@@ -1048,8 +1048,7 @@ Known limits:
   show StashDB's first 200 by name without filtering out rows with 0 Scenes here; Performers uses
   StashDB's own count. With ThePornDB alone, those screens list ThePornDB's first 50 rows in its
   own order. Most Performers are easier to reach by a saved filter or in StashFlow.
-- Markers screens are empty and Tags have no images. Local Scene thumbnails and Studio logos StashDB
-  has only as SVG need Ether 0.4.2, and are blank before it. A Local Scene with an image beside its
+- Markers screens are empty and Tags have no images. A Local Scene with an image beside its
   video shows a card with its title instead, and in a very long list the last of these pictures can
   be blank. ThePornDB Scene covers load directly from ThePornDB.
 - Kodi's Stash add-on's lower-resolution playback option does nothing: there is one stream.
@@ -1068,9 +1067,8 @@ shows the Scenes to anyone on your network who can reach it. A Viewer's Rules ap
 app. Untouched Scenes are still removed then, and what a Viewer stars, rates or puts in a
 playlist only in those apps is not seen (see [Untouched Scenes leave](#untouched-scenes-leave)).
 
-With Ether 0.4.2, a Local Scene shows its frame there, and Scenes the add-on keeps but hides, such as
-one whose file goes Missing, are left out. One hidden before you update Ether stays listed until it is
-written again. With Ether 0.4.1 both kinds are listed, and a Local Scene has no picture.
+A Local Scene shows its frame there, and Scenes the add-on keeps but hides, such as one whose file
+goes Missing, are left out.
 
 Each Scene also carries a second StashDB image as its backdrop (a link, as the poster is), for
 Ether's own apps. Tag aliases are not stored: StashFlow's search reads them from StashDB itself.
@@ -1106,7 +1104,7 @@ In StashFlow, and in Kodi where it offers the same screen:
   order Play tries them: those that start at once first, then Usenet Releases not checked yet,
   then torrents to download. A Usenet Release Ether finds broken (articles missing, or it failed
   to play) is dropped from the menu and from Direct. Direct picks automatically and tries the
-  next Release if one fails (for a VR Scene it names the first one, so a 3D Release still plays; with Ether 0.4.2 every 3D Release of it can); a Release you choose plays alone, and if it fails you are told so. Ether's own apps list the same versions.
+  next Release if one fails (a VR Scene's 3D Releases too); a Release you choose plays alone, and if it fails you are told so. Ether's own apps list the same versions.
   Kodi still has one stream.
 - **Images load straight from StashDB.** The phone contacts stashdb.org, and images are missing
   while StashDB cannot be reached from it.

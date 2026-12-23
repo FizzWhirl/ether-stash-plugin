@@ -66,11 +66,12 @@ libraries, are not touched.
 - **Kodi:** a Studio, Performer or Tag opened there shows the Scenes that arrive in time, and Background
   work fetches the rest of a long list. ThePornDB's Scene covers now show in Kodi.
 
-- **With Ether 0.4.2** (Ether 0.4.1 still works, without these):
+- **Needs Ether v0.4.2-beta.10 or later.** An older Ether refuses the install. With it:
+  - Set-up and Settings show only the settings of the sources whose key is saved.
   - Kodi shows pictures for Local Scenes, and the Studio logos StashDB has only as SVG.
   - A VR Scene's 3D Releases play automatically, in Ether's own apps too.
   - Ether's own library shows a Local Scene's frame, and leaves out Scenes the add-on keeps but
-    hides, such as one whose file goes Missing. One hidden before you update Ether stays listed.
+    hides, such as one whose file goes Missing.
 
 - **Direct link to Stash in guided set-up:** the **Connect an app** step now links directly to
   `/apps/plugin:community.fizzwhirl.stash-apps:stash` (**Turn on Stash in Apps**) so you land on the

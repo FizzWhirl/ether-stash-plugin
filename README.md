@@ -5,7 +5,7 @@
 [![ci](https://github.com/FizzWhirl/ether-stash-plugin/actions/workflows/ci.yml/badge.svg)](https://github.com/FizzWhirl/ether-stash-plugin/actions/workflows/ci.yml)
 [![release](https://img.shields.io/github/v/release/FizzWhirl/ether-stash-plugin?include_prereleases&sort=semver)](https://github.com/FizzWhirl/ether-stash-plugin/releases)
 [![licence: MIT](https://img.shields.io/badge/licence-MIT-blue.svg)](LICENSE)
-[![Ether](https://img.shields.io/badge/Ether-v0.4.1-6e40c9)](https://github.com/braedonsaunders/ether)
+[![Ether](https://img.shields.io/badge/Ether-v0.4.2--beta.10-6e40c9)](https://github.com/braedonsaunders/ether)
 
 > **Adults only (18+, or the age of majority where you live).** This add-on catalogues adult content.
 
@@ -75,7 +75,7 @@ providers you set up in Ether.
 
 | | |
 |---|---|
-| Ether | **v0.4.1** or later. |
+| Ether | **v0.4.2-beta.10** or later. |
 | A Catalogue source | A [StashDB](https://stashdb.org) API key (invite-only; the READ role is enough), a [ThePornDB](https://theporndb.net) API token (open to anyone), or both. |
 | Database | **PostgreSQL recommended** for the whole of StashDB: about a million Scenes (some 40 GB). SQLite works, but every write waits its turn, so a big sync can hold up the rest of Ether; Last N days is a few thousand Scenes. |
 | Sources in Ether | An indexer covering adult releases, and a debrid service or a Usenet provider. Without them Scenes browse but nothing plays. |
