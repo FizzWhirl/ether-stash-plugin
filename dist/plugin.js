@@ -2677,11 +2677,11 @@
   });
 
   // src/local/file-marks.ts
-  function withLocalFile(item) {
+  function withLocalFile({ hidden: _, ...item }) {
     return { ...item, fields: { ...item.fields ?? {}, availability: "yes", [LOCAL_FILE_FIELD]: "yes" } };
   }
   function hiddenFromLists(item) {
-    return { ...item, fields: { ...item.fields ?? {}, availability: "no", [LOCAL_FILE_FIELD]: "no" } };
+    return { ...item, hidden: true, fields: { ...item.fields ?? {}, availability: "no", [LOCAL_FILE_FIELD]: "no" } };
   }
   var LOCAL_FILE_FIELD, LOCAL_SCENE_FIELD;
   var init_file_marks = __esm({
@@ -7948,6 +7948,46 @@
     }
   });
 
+  // src/host.ts
+  function etherHost() {
+    const raw = globalThis.ether;
+    if (!raw) {
+      throw new Error(
+        "no host: this module is running outside Ether. Use MemoryHost for tests and the dev server."
+      );
+    }
+    return withEtherNullsFixed(raw);
+  }
+  function withEtherNullsFixed(host) {
+    const { kv, kinds } = host;
+    return {
+      ...host,
+      ...kv ? { kv: { ...kv, list: async (prefix) => await kv.list(prefix) ?? [] } } : {},
+      ...kinds ? { kinds: kindsFixed(kinds) } : {}
+    };
+  }
+  function kindsFixed(kinds) {
+    let fixed = fixedKinds.get(kinds);
+    if (!fixed) {
+      fixed = Object.assign(Object.create(kinds), {
+        items: async (kind, cursor, limit) => {
+          const page = await kinds.items(kind, cursor, limit);
+          return { ...page, items: page?.items ?? [] };
+        }
+      });
+      fixedKinds.set(kinds, fixed);
+    }
+    return fixed;
+  }
+  var servesStoredArt, fixedKinds;
+  var init_host = __esm({
+    "src/host.ts"() {
+      "use strict";
+      servesStoredArt = (host) => typeof host.frontend?.artURL === "function";
+      fixedKinds = /* @__PURE__ */ new WeakMap();
+    }
+  });
+
   // src/model-ledger.ts
   function modelFailureCode(caught) {
     const code = caught?.code;
@@ -8162,9 +8202,9 @@
   }
   async function pictureStamp(host, sceneId) {
     const picture2 = await localPicture(host, sceneId).catch(() => null);
-    if (picture2) return picture2.id;
+    if (picture2) return { stamp: picture2.id };
     const frame = await localFrame(host, sceneId).catch(() => void 0);
-    return frame ? `f-${cardStamp(frame[0])}` : void 0;
+    return frame && { stamp: `f-${cardStamp(frame[0])}`, frame: frame[0] };
   }
   async function takeFrames(host, more, taken = async () => {
   }, options) {
@@ -10100,6 +10140,19 @@ Answer with the JSON object only.` }
     }
   });
 
+  // src/catalogue/vr.ts
+  function isVrScene(item) {
+    const tags = item.fields?.tags;
+    return Array.isArray(tags) && tags.some((t) => typeof t === "string" && VR_TAGS.has(t));
+  }
+  var VR_TAGS;
+  var init_vr = __esm({
+    "src/catalogue/vr.ts"() {
+      "use strict";
+      VR_TAGS = /* @__PURE__ */ new Set(["Virtual Reality", "180\xB0", "190\xB0", "200\xB0", "220\xB0", "360\xB0", "Fisheye", "3D Available", "Augmented Reality"]);
+    }
+  });
+
   // src/playback/sha256.ts
   function utf8(text3) {
     const out = [];
@@ -10309,13 +10362,14 @@ Answer with the JSON object only.` }
     const item = await keptThePornDBItem(host, twin).catch(() => null);
     return item ? { ...request, item } : request;
   }
-  async function resolve(host, request, now = Date.now()) {
-    return answer(host, request, now);
-  }
-  async function answer(host, given, now) {
+  async function resolve(host, given, now = Date.now()) {
     if (!given.item?.id) return { sources: [], reasons: ["No Scene in the request."] };
     const request = await onMergedTwin(host, given);
     const item = request.item;
+    const reply = await answer(host, request, item, now);
+    return isVrScene(item) ? { ...reply, allowStereo: true } : reply;
+  }
+  async function answer(host, request, item, now) {
     const store = new ReleaseStore(host);
     let record = await store.get(item.id);
     if (isPictureSourceId(request.source)) {
@@ -10336,7 +10390,7 @@ Answer with the JSON object only.` }
         const fold2 = (await pendingMerges(host.kv).catch(() => [])).filter((m) => m.from === item.id && !m.deleted).sort((a, b) => b.at - a.at)[0];
         if (fold2) {
           const target2 = await heldSceneItem(host, fold2.to).catch(() => null);
-          if (target2) return answer(host, { ...request, item: target2 }, now);
+          if (target2) return await resolve(host, { ...request, item: target2 }, now);
         }
       }
       return { sources: [], reasons: [LOCAL_FILE_MISSING] };
@@ -10474,6 +10528,7 @@ Answer with the JSON object only.` }
       init_put_aside();
       init_search();
       init_readiness();
+      init_vr();
       init_sha256();
       init_store2();
       init_sources2();
@@ -12219,7 +12274,7 @@ Answer with the JSON object only.` }
       hints: {
         ...details.date ? { date: details.date } : {},
         // What its picture is (`pictureStamp`): its link in StashFlow changes with it.
-        ...picture2 ? { picture: picture2 } : {},
+        ...picture2 ? { picture: picture2.stamp } : {},
         stash: {
           studio: details.studio ?? null,
           performers: details.performers,
@@ -12231,6 +12286,7 @@ Answer with the JSON object only.` }
       // When it came: StashFlow's `created_at` (`sceneTime`, `stash/scenes.ts`), which it needs set.
       etag: new Date(file.seenAt).toISOString()
     };
+    if (picture2?.frame) item.art = [{ role: "thumb", blobRef: picture2.frame }];
     if (details.details?.trim()) item.summary = fitSummary(details.details.trim());
     if (duration2 > 0) item.index = duration2;
     const released = releasedAt(details.date ?? null);
@@ -12247,7 +12303,9 @@ Answer with the JSON object only.` }
   async function writeLocalScene(host, file, options = {}) {
     const id = file.sceneId ?? localSceneIdOf(file) ?? localSceneId("");
     const details = options.details ?? await new LocalSceneDetailsStore(host.kv).get(id) ?? void 0;
-    await kindsOf(host).upsert(KIND, [options.hidden ? hiddenLocalSceneItem(file, details) : localSceneItem(file, details, await pictureStamp(host, id))]);
+    const picture2 = options.hidden ? void 0 : await pictureStamp(host, id);
+    if (picture2 && !servesStoredArt(host)) delete picture2.frame;
+    await kindsOf(host).upsert(KIND, [options.hidden ? hiddenLocalSceneItem(file, details) : localSceneItem(file, details, picture2)]);
   }
   var init_scenes = __esm({
     "src/local/scenes.ts"() {
@@ -12255,6 +12313,7 @@ Answer with the JSON object only.` }
       init_item();
       init_kind();
       init_scene_id();
+      init_host();
       init_details();
       init_frames();
       init_identify();
@@ -18695,6 +18754,7 @@ Answer with the JSON object only.` }
   // src/local/scan.ts
   init_filters();
   init_key();
+  init_host();
 
   // src/local/fingerprint.ts
   init_item();
@@ -18886,14 +18946,8 @@ Answer with the JSON object only.` }
   init_scene_id();
   init_store2();
 
-  // src/catalogue/vr.ts
-  var VR_TAGS = /* @__PURE__ */ new Set(["Virtual Reality", "180\xB0", "190\xB0", "200\xB0", "220\xB0", "360\xB0", "Fisheye", "3D Available", "Augmented Reality"]);
-  function isVrScene(item) {
-    const tags = item.fields?.tags;
-    return Array.isArray(tags) && tags.some((t) => typeof t === "string" && VR_TAGS.has(t));
-  }
-
   // src/stash/versions.ts
+  init_vr();
   init_choice();
   init_resolve();
   init_sources2();
@@ -20668,6 +20722,7 @@ Answer with the JSON object only.` }
     return `${w.root} could not be read`;
   }
   var LOCAL_SCENE_SHAPE = 1;
+  var STORED_ART_SHAPE = 2;
   var LOCAL_SCENE_SHAPE_KEY = "local/scene-shape";
   var PARTS_SPLIT_KEY = "local/parts-split";
   var MAX_PROBE_RATE_WAITS = 3;
@@ -21052,8 +21107,9 @@ Answer with the JSON object only.` }
     return out;
   }
   async function reshape(host, store, run, fresh3, more) {
+    const shape = servesStoredArt(host) ? STORED_ART_SHAPE : LOCAL_SCENE_SHAPE;
     if (!run.reshaping) {
-      if (Number(await host.kv.get(LOCAL_SCENE_SHAPE_KEY) ?? 0) >= LOCAL_SCENE_SHAPE) return false;
+      if (Number(await host.kv.get(LOCAL_SCENE_SHAPE_KEY) ?? 0) >= shape) return false;
       run.reshaping = fresh3 ? [] : [...new Set((await store.all()).filter((r) => r.state === "unmatched" && r.sceneId).map((r) => r.sceneId))];
     }
     let reshaped = 0;
@@ -21065,7 +21121,7 @@ Answer with the JSON object only.` }
       run.reshaping = run.reshaping.slice(1);
     }
     if (run.reshaping.length > 0) return true;
-    await host.kv.put(LOCAL_SCENE_SHAPE_KEY, String(LOCAL_SCENE_SHAPE));
+    await host.kv.put(LOCAL_SCENE_SHAPE_KEY, String(shape));
     return false;
   }
   async function splitEarlierParts(ctx, source, run, more) {
@@ -24240,38 +24296,8 @@ ${phrase}`);
     return runTaskAnswer(host, catalogueTask, now);
   }
 
-  // src/host.ts
-  function etherHost() {
-    const raw = globalThis.ether;
-    if (!raw) {
-      throw new Error(
-        "no host: this module is running outside Ether. Use MemoryHost for tests and the dev server."
-      );
-    }
-    return withEtherNullsFixed(raw);
-  }
-  function withEtherNullsFixed(host) {
-    const { kv, kinds } = host;
-    return {
-      ...host,
-      ...kv ? { kv: { ...kv, list: async (prefix) => await kv.list(prefix) ?? [] } } : {},
-      ...kinds ? { kinds: kindsFixed(kinds) } : {}
-    };
-  }
-  var fixedKinds = /* @__PURE__ */ new WeakMap();
-  function kindsFixed(kinds) {
-    let fixed = fixedKinds.get(kinds);
-    if (!fixed) {
-      fixed = Object.assign(Object.create(kinds), {
-        items: async (kind, cursor, limit) => {
-          const page = await kinds.items(kind, cursor, limit);
-          return { ...page, items: page?.items ?? [] };
-        }
-      });
-      fixedKinds.set(kinds, fixed);
-    }
-    return fixed;
-  }
+  // src/plugin.ts
+  init_host();
 
   // src/http.ts
   var JSON_HEADERS = { "Content-Type": "application/json" };
@@ -24989,15 +25015,65 @@ ${phrase}`);
     findDefaultFilter: "FindDefaultFilter",
     sceneIncrementO: "SceneIncrementO"
   };
-  function forKodi(value) {
-    if (Array.isArray(value)) return value.map((v) => forKodi(v));
+  var PICTURE_FIELDS = /* @__PURE__ */ new Set(["image_path", "screenshot"]);
+  var isAdapterPicture = (key, v) => PICTURE_FIELDS.has(key) && typeof v === "string" && v.startsWith("/");
+  function forKodi(value, pictures = /* @__PURE__ */ new Map()) {
+    if (Array.isArray(value)) return value.map((v) => forKodi(v, pictures));
     if (!value || typeof value !== "object") return value;
     const out = {};
     for (const [key, v] of Object.entries(value)) {
-      if ((key === "image_path" || key === "screenshot") && (v === null || typeof v === "string" && v.startsWith("/"))) out[key] = "";
-      else out[key] = forKodi(v);
+      if (isAdapterPicture(key, v)) out[key] = pictures.get(v) ?? "";
+      else if (PICTURE_FIELDS.has(key) && v === null) out[key] = "";
+      else out[key] = forKodi(v, pictures);
     }
     return out;
+  }
+
+  // src/stash/kodi-pictures.ts
+  init_host();
+  init_frames();
+  init_pictures();
+  init_images();
+  var KODI_PICTURES_MS = 3e3;
+  var LOCAL_PICTURE = /^\/stash\/scene\/(local-[^/?]+)\/screenshot\?/;
+  var LOGO = /^\/stash\/studio\/[^/]+\/logo\?i=([^&]+)/;
+  function picturesIn(value, title = "", found = /* @__PURE__ */ new Map()) {
+    if (Array.isArray(value)) for (const v of value) picturesIn(v, title, found);
+    else if (value && typeof value === "object") {
+      const own = value.title;
+      const under = typeof own === "string" ? own : title;
+      for (const [key, v] of Object.entries(value)) {
+        if (isAdapterPicture(key, v)) found.set(v, under);
+        else picturesIn(v, under, found);
+      }
+    }
+    return found;
+  }
+  async function kodiPictures(host, data, answerBy = Infinity) {
+    const links = /* @__PURE__ */ new Map();
+    if (!servesStoredArt(host)) return links;
+    const until2 = Math.min(Date.now() + KODI_PICTURES_MS, answerBy);
+    for (const [link, title] of picturesIn(data)) {
+      if (Date.now() >= until2) break;
+      try {
+        const stored2 = await storedPicture(host, link, title, answerBy);
+        if (stored2) links.set(link, (await host.frontend.artURL({ blobRef: stored2[0], absolute: true })).url);
+      } catch {
+      }
+    }
+    return links;
+  }
+  async function storedPicture(host, link, title, answerBy) {
+    const local2 = LOCAL_PICTURE.exec(link)?.[1];
+    if (local2) {
+      const id = decodeURIComponent(local2);
+      return await localFrame(host, id) ?? await placeholderPicture(host, id, title, await localResolution(host, id));
+    }
+    const svg = LOGO.exec(link)?.[1];
+    if (!svg) return void 0;
+    if (await logoState(host, svg) !== "ready" && Date.now() + IMAGE_TIMEOUT_MS >= answerBy) return void 0;
+    const png = await svgLogo(host, svg);
+    return png === "none" ? void 0 : png;
   }
 
   // src/stash/graphql.ts
@@ -25732,7 +25808,7 @@ ${phrase}`);
     const kodi = name ? KODI_OPERATIONS[name] : void 0;
     const result = await answerData(host, kodi ? { ...request, operationName: kodi } : request, { ...options, kodi: Boolean(kodi) });
     if (result.data) result.data = fillSelection(result.data, request.query, request.operationName, derived);
-    if (kodi && result.data) result.data = forKodi(result.data);
+    if (kodi && result.data) result.data = forKodi(result.data, await kodiPictures(host, result.data, options.answerBy));
     if (result.data && typeof result.data === "object") {
       const root = /^\s*mutation\b/.test(request.query ?? "") ? "Mutation" : "Query";
       result.data = { __typename: root, ...result.data };

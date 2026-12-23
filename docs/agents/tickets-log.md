@@ -1279,3 +1279,14 @@ Performer, Studio or Tag take StashDB ids only. No kind item field or manifest p
 - **Code search:** with JAV and movies both on, `/movies` is searched after `/jav` found nothing
   (`codeSearchesDone` counts the answered searches of both). A search is noted only when it found nothing.
 - **Tests:** the Local file tests ask Play again (`resolve`); Play on a folded Local Scene answers the Scene it became.
+## #125 Ether v0.4.2's hidden items, 3D copies and artwork links (2026-12-23)
+
+- **`minEther` stays 0.4.1:** each is told apart by `frontend.artURL` (`servesStoredArt`) or ignored by the older
+  Ether. #126 holds what cannot be (set-up fields by source) and drops `directVersion`'s VR branch with it.
+- **`allowStereo` on the resolve reply, not the item:** the item flag would need every VR Scene written again.
+- **Local Scenes written on v0.4.1** get their frame as artwork at the first scan's end after Ether is updated
+  (`STORED_ART_SHAPE`). Items already hidden then are not written again: Ether's own library lists them until they are.
+- **Watched time not adopted** (`frontend.reportPlayback`): Ether counts a play on it, and StashFlow's `SceneAddPlay`
+  counts the same one (`kinds.played`), so a play would count twice.
+- **Checked on a throwaway v0.4.2-beta.10** with a stand-in for StashDB: the frame in Ether's library, Kodi's two kinds
+  of picture opened with no sign-in, a Missing file's Scene unlisted and back, and #126's conditions. Not checked: a 3D Play.

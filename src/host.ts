@@ -291,8 +291,17 @@ export interface KindItemInput {
    * `core.KindItem.Art` is what the store writes (`internal/pluginitems/store.go`), and a role
    * must be one Ether knows: `poster`, `backdrop`, `thumb` and `logo` are built in, anything else
    * has to be declared in the manifest's `mediaKinds[].art`.
+   *
+   * `blobRef` in place of `url` names an image in the item's library cache or the plugin's durable
+   * storage (Ether v0.4.2, ether#1802). An older Ether refuses the whole upsert ("each art entry
+   * needs a distinct role and a url"), so it is written only where `servesStoredArt` says so.
    */
-  art?: Array<{ role: string; url: string; width?: number; height?: number }>;
+  art?: Array<{ role: string; url: string; blobRef?: never; width?: number; height?: number } | { role: string; blobRef: string; url?: never; width?: number; height?: number }>;
+  /**
+   * Left out of Ether's own browse, search and shelves, and still in `kinds.items` and the adapter's
+   * reads (Ether v0.4.2, ether#1801; ignored before). A write without it lists the item again.
+   */
+  hidden?: boolean;
   hints?: unknown;
   fields?: Record<string, unknown>;
 }
@@ -572,7 +581,16 @@ export interface StreamUrlOptions {
  */
 export interface FrontendService {
   streamURL(itemRef: string, options?: StreamUrlOptions): { url: string } | Promise<{ url: string }>;
+  /**
+   * A link to an image in the plugin's storage that needs no sign-in, for the adapter request's
+   * Viewer, good for 20 minutes (Ether v0.4.2, ether#1802; absent before). Only while answering an
+   * adapter request. A link with any query added answers 404.
+   */
+  artURL?(options: { blobRef: string; absolute?: boolean }): { url: string } | Promise<{ url: string }>;
 }
+
+/** Whether this Ether takes and serves artwork by `blobRef` (v0.4.2): it came with `frontend.artURL`. */
+export const servesStoredArt = (host: Pick<Host, "frontend">): boolean => typeof host.frontend?.artURL === "function";
 
 /** One entry of `folders.list` or `folders.stat`; `path` is relative to the picked folder. */
 export interface FolderEntry {

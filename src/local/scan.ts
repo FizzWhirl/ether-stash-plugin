@@ -62,7 +62,7 @@ import { countsSentence, endJobRun } from "../job-reply.ts";
 import { pressRunNow } from "../work/routes.ts";
 import { readFilters } from "../catalogue/filters.ts";
 import { readApiKey, stashdbFor } from "../stashdb/key.ts";
-import type { FolderEntry, Host } from "../host.ts";
+import { servesStoredArt, type FolderEntry, type Host } from "../host.ts";
 import { fingerprintQuery, lookUpFingerprints, lookUpOnThePornDB, sceneOf, thePornDBQuery, type FingerprintFile, type Fingerprints, type FingerprintVerdict } from "./fingerprint.ts";
 import { ThePornDBError } from "../theporndb/client.ts";
 import { faultCode } from "../words/model.ts";
@@ -205,9 +205,11 @@ export interface Place {
  * What a Local Scene's item carries, raised whenever `writeLocalScene` writes something new: at
  * the end of the next scan every Local Scene is written again once, as the Catalogue's Scenes are
  * at a new `ITEM_SHAPE`. 1 (1.0.0-rc.16, #148): the picture in its link (#125) and its Performer
- * and Tag counts (#141).
+ * and Tag counts (#141). 2: its frame as the item's artwork, only on an Ether that takes it, so a
+ * library scanned before the Owner updates Ether is written again after.
  */
 export const LOCAL_SCENE_SHAPE = 1;
+export const STORED_ART_SHAPE = 2;
 /** The `LOCAL_SCENE_SHAPE` every Local Scene was last written in. */
 export const LOCAL_SCENE_SHAPE_KEY = "local/scene-shape";
 /** Set once the parts identified before #176 were split off (`splitEarlierParts`); a new part is split as it is identified. */
@@ -793,8 +795,9 @@ async function relookFiles(store: LocalFileStore, ids: string[]): Promise<[strin
  * in this shape already.
  */
 async function reshape(host: Host, store: LocalFileStore, run: ScanRun, fresh: boolean, more: () => boolean): Promise<boolean> {
+  const shape = servesStoredArt(host) ? STORED_ART_SHAPE : LOCAL_SCENE_SHAPE;
   if (!run.reshaping) {
-    if (Number((await host.kv.get(LOCAL_SCENE_SHAPE_KEY)) ?? 0) >= LOCAL_SCENE_SHAPE) return false;
+    if (Number((await host.kv.get(LOCAL_SCENE_SHAPE_KEY)) ?? 0) >= shape) return false;
     run.reshaping = fresh ? [] : [...new Set((await store.all()).filter((r) => r.state === "unmatched" && r.sceneId).map((r) => r.sceneId!))];
   }
   let reshaped = 0;
@@ -806,7 +809,7 @@ async function reshape(host: Host, store: LocalFileStore, run: ScanRun, fresh: b
     run.reshaping = run.reshaping.slice(1);
   }
   if (run.reshaping.length > 0) return true;
-  await host.kv.put(LOCAL_SCENE_SHAPE_KEY, String(LOCAL_SCENE_SHAPE));
+  await host.kv.put(LOCAL_SCENE_SHAPE_KEY, String(shape));
   return false;
 }
 

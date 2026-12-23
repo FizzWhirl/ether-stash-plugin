@@ -55,6 +55,7 @@ import { writeReleases } from "./availability.ts";
 import { PutAside } from "./put-aside.ts";
 import { factsFromItem, markCached, rank, refreshCached, releaseKey, sceneSeconds, type Candidate } from "./search.ts";
 import { handTier, inTiers, type Tiered, withoutState } from "./readiness.ts";
+import { isVrScene } from "../catalogue/vr.ts";
 import { sha256Hex } from "./sha256.ts";
 import { ReleaseStore, type SceneReleases } from "./store.ts";
 import { localFileSources } from "../local/sources.ts";
@@ -262,7 +263,6 @@ export async function defaultRelease(host: Host, sceneId: string, away: boolean,
   return handOrder(record, now, cap)[0]?.release ?? null;
 }
 
-/** Ether's Play or menu pick of a Scene: the sources to open (`answer`). */
 /**
  * A Play of a Merged ThePornDB Scene (`theporndb/merge.ts`; Ether's own apps may still hold its
  * hidden item) plays its StashDB twin: its Local files and Releases are the twin's now.
@@ -274,14 +274,20 @@ async function onMergedTwin(host: Host, request: ResolveRequest): Promise<Resolv
   return item ? { ...request, item } : request;
 }
 
-export async function resolve(host: Host, request: ResolveRequest, now = Date.now()): Promise<unknown> {
-  return answer(host, request, now);
-}
-
-async function answer(host: Host, given: ResolveRequest, now: number): Promise<unknown> {
+/**
+ * Ether's Play or menu pick of a Scene: the sources to open (`answer`). A VR Scene's carry
+ * `allowStereo` (Ether v0.4.2, ether#1803; ignored before): without it Ether leaves a source it
+ * reads as 3D out of an automatic Play, the ones after a named first choice (`directVersion`) too.
+ */
+export async function resolve(host: Host, given: ResolveRequest, now = Date.now()): Promise<unknown> {
   if (!given.item?.id) return { sources: [], reasons: ["No Scene in the request."] };
   const request = await onMergedTwin(host, given);
   const item = request.item!;
+  const reply = await answer(host, request, item, now);
+  return isVrScene(item) ? { ...reply, allowStereo: true } : reply;
+}
+
+async function answer(host: Host, request: ResolveRequest, item: KindItemInput & { unavailable?: unknown }, now: number): Promise<object> {
   const store = new ReleaseStore(host);
   let record = await store.get(item.id);
 
@@ -313,7 +319,7 @@ async function answer(host: Host, given: ResolveRequest, now: number): Promise<u
         .sort((a, b) => b.at - a.at)[0];
       if (fold) {
         const target = await heldSceneItem(host, fold.to).catch(() => null);
-        if (target) return answer(host, { ...request, item: target }, now);
+        if (target) return (await resolve(host, { ...request, item: target }, now)) as object;
       }
     }
     return { sources: [], reasons: [LOCAL_FILE_MISSING] };

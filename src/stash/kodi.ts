@@ -33,16 +33,21 @@ export const KODI_OPERATIONS: Readonly<Record<string, string>> = {
   sceneIncrementO: "SceneIncrementO",
 };
 
-/** An answer reshaped for the add-on (see above). */
-export function forKodi(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map((v) => forKodi(v));
+/** The fields Kodi's add-on hands to Kodi's artwork. */
+const PICTURE_FIELDS: ReadonlySet<string> = new Set(["image_path", "screenshot"]);
+
+/** Whether a field is a picture the adapter serves, which needs the token Kodi's artwork loader does not send. */
+export const isAdapterPicture = (key: string, v: unknown): v is string => PICTURE_FIELDS.has(key) && typeof v === "string" && v.startsWith("/");
+
+/** An answer reshaped for the add-on (see above). `pictures`: the links Kodi can load for the adapter's own (`kodi-pictures.ts`). */
+export function forKodi(value: unknown, pictures: ReadonlyMap<string, string> = new Map()): unknown {
+  if (Array.isArray(value)) return value.map((v) => forKodi(v, pictures));
   if (!value || typeof value !== "object") return value;
   const out: Record<string, unknown> = {};
   for (const [key, v] of Object.entries(value)) {
-    // An adapter-served image (a converted SVG logo) needs the token, which Kodi's artwork loader
-    // does not send: none, as for StashDB's own SVG.
-    if ((key === "image_path" || key === "screenshot") && (v === null || (typeof v === "string" && v.startsWith("/")))) out[key] = "";
-    else out[key] = forKodi(v);
+    if (isAdapterPicture(key, v)) out[key] = pictures.get(v) ?? "";
+    else if (PICTURE_FIELDS.has(key) && v === null) out[key] = "";
+    else out[key] = forKodi(v, pictures);
   }
   return out;
 }

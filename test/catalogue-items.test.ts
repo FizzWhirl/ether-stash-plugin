@@ -172,7 +172,7 @@ describe("shape 5 fields", () => {
     assert.equal(f.tagAliases, undefined);
     assert.equal(f.availability, "yes");
     const backdrop = item.art!.find((a) => a.role === "backdrop")!;
-    assert.ok(backdrop.url.startsWith("https://stashdb.org/images/"), "StashDB's link");
+    assert.ok(backdrop.url?.startsWith("https://stashdb.org/images/"), "StashDB's link");
     assert.notEqual(backdrop.url, item.art!.find((a) => a.role === "poster")!.url);
   });
 });
