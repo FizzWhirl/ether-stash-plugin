@@ -45,7 +45,7 @@ committed (`scripts/land-branch.sh` refuses a worktree with work left in it).
 
 Rules: never push, open a PR or write to GitHub; never install on a live Ether.
 
-**A change to what Matches a release to a Scene is reviewed before it lands** (`/code-review`
+**A change to what Matches a release to a Scene is reviewed before it lands** (`/mattpocock-skills:code-review`
 against the branch's base), not after: on 2026-11-29 such a change landed with an install
 scheduled, and the review that followed found three faults in it.
 

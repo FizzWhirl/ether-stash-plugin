@@ -1,6 +1,7 @@
 # Domain docs
 
-One context: `CONTEXT.md` at the root is the glossary, and `docs/adr/` holds the decisions.
+One context: `CONTEXT.md` at the root is the glossary (where a skill says `GLOSSARY.md`, use it;
+never start a second one), and `docs/adr/` holds the decisions.
 
 - Before working in an area, read `CONTEXT.md` and the ADRs that touch it.
 - Name a domain concept (an issue title, a proposal, a test name) by its glossary term, never by a
