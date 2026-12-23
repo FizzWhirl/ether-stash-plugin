@@ -23,9 +23,9 @@ export const isVideoFile = (f: ReleaseFile) => VIDEO_FILE.test(f.path) && !SAMPL
 /** A name that says it holds many Scenes: a pack word, and no image-set word. */
 export const isPackName = (name: string): boolean => PACK_NAME.test(name) && !isImageSet(name);
 
-/** A pack that may hold this Scene: a pack name (`isPackName`), and one of its performers or its Studio. */
+/** A pack that may hold this Scene: a pack name (`isPackName`), and one of its performers or its Studio. Never a movie's: such packs hold Scenes. */
 export function isPackFor(facts: SceneFacts, name: string): boolean {
-  return isPackName(name) && (performerMatches(facts, name) || studioMatches(facts, name));
+  return !facts.movie && isPackName(name) && (performerMatches(facts, name) || studioMatches(facts, name));
 }
 
 /**

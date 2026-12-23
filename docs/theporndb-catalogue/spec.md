@@ -335,6 +335,9 @@ Scene. A key removed leaves its Scenes in place, no longer synced.
   titled `Ssis-196 - …`, `external_id` `ssis-196`; 23 of 23 had a `/jav` twin of the same code). A
   movie whose title starts with the product code its `external_id` is, is such a copy and never
   kept. With ThePornDB alone a Viewer's search reads `/jav` and `/movies` in its own request, after `/scenes`.
+  As built (#134): a movie's Releases are Matched by `matching/movie.ts`, not rule (f): title and volume
+  whole, then its Studio or year, every other word accounted for. Its searches are the title, and the
+  title with the Studio; no Pack is searched for it. The recent-release feed does not look movies up.
 - **Sync** reads `/changes/{scenes,performers}?from=` (ids, 100 a page), refetching only items the
   Catalogue holds or wants.
   As built (#11): `theporndb/sync.ts`, the Background work task "ThePornDB sync" (`theporndb-sync`,

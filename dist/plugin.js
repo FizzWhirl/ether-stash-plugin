@@ -1691,7 +1691,8 @@
       credited: [...new Set(scene.performers.map(({ performer }) => performer.name.trim()).filter((n2) => n2 !== ""))],
       studioAliases: studioAliases(scene),
       code: scene.code,
-      creditedAs: creditedAs(scene)
+      creditedAs: creditedAs(scene),
+      ...scene.sceneType === "Movie" ? { movie: { timed: !!scene.duration } } : {}
     };
   }
   var TWO_WORDS;
@@ -3515,6 +3516,100 @@
     }
   });
 
+  // src/matching/movie.ts
+  function afterTitle(title, scene, name) {
+    const found = [...name.matchAll(/[\p{L}\p{N}'’]+/gu)].flatMap((m) => filmWords(m[0]).map((w) => ({ w, from: m.index, end: m.index + m[0].length })));
+    const studios = [scene.studio, ...scene.studioAliases ?? []].flatMap((n2) => n2 ? [squash(n2)] : []);
+    for (let at = 0; at + title.length <= found.length; at++) {
+      const front = name.slice(0, found[at].from);
+      if (at > 0 && !studios.some((s) => s.startsWith(squash(front)))) return null;
+      if (!title.every((w, i) => found[at + i].w === w)) continue;
+      if (at > 0 && !studioNamedWhole(scene, front)) return null;
+      return { rest: name.slice(found[at + title.length - 1].end), studio: at > 0 };
+    }
+    return null;
+  }
+  function movieVerdict(scene, release) {
+    const refused4 = (why) => ({ match: false, why });
+    const title = filmWords(scene.title);
+    if (title.length === 0) return refused4("title");
+    if (isExtra(release) !== isExtra(scene.title)) return refused4("extra");
+    const studioWords = new Set([scene.studio, ...scene.studioAliases ?? []].flatMap((n2) => n2 ? filmWords(n2) : []));
+    const names3 = (text3) => studioNamedWhole(scene, text3);
+    const lead = /^(?:\s*\[[^\]]*\])*/.exec(release)[0];
+    const after2 = afterTitle(title, scene, release.slice(lead.length));
+    if (after2 === null) return refused4("title");
+    const { rest } = after2;
+    const spaced = rest.replace(/[._]/g, " ");
+    if (PART_OF_FILM.test(spaced)) return refused4("part of a film");
+    if (MANY_FILMS.test(spaced)) return refused4("pack");
+    let inTail = false;
+    const parts = [...rest.matchAll(/[([][^)\]]*[)\]]?|[^([]+/g)].map(([part]) => part);
+    for (const part of parts) {
+      const bracket = /^[([]/.test(part);
+      if (bracket && (names3(part) || inTail && POSTER_TAG.test(part))) continue;
+      const own = filmWords(part);
+      const tech = own.some((w) => TECH_WORD.test(w));
+      const said = tech ? filmWords(part.replace(GROUP, "")) : own;
+      if (!said.every((w) => isYear(w) || TECH_WORD.test(w) || TAGS.has(w) || studioWords.has(w))) return refused4("title");
+      inTail ||= tech;
+    }
+    const years = filmWords(rest).filter(isYear).map(Number);
+    const year3 = scene.date ? +scene.date.slice(0, 4) : null;
+    const yearNear = year3 !== null && years.some((y) => Math.abs(y - year3) <= YEARS_APART);
+    const volume = title.some(isNumber);
+    const studio = after2.studio || names3(lead) || names3(rest);
+    if (studio && volume) return { match: true };
+    if (years.length > 0 && year3 !== null && !yearNear) return refused4("date off");
+    if (studio) return { match: true };
+    return title.filter((w) => !isNumber(w)).length >= 2 && (yearNear || volume && scene.movie?.timed) ? { match: true } : refused4("no studio or title");
+  }
+  var PART_OF_FILM, MANY_FILMS, TECH_WORD, TAGS, GROUP, POSTER_TAG, ROMAN, UNWRITTEN, YEARS_APART, filmWords, isNumber, isYear, movieTitle, squash;
+  var init_movie = __esm({
+    "src/matching/movie.ts"() {
+      "use strict";
+      init_rule_f();
+      PART_OF_FILM = /\b(?:split(?: ?scenes?)?|trailers?|samples?|(?:scenes?|sc|episode|ep|s|cd|dis[ck]|part)[ -]*\d{1,2}|dvd[ -]*[1-4])\b/i;
+      MANY_FILMS = /\b(?:mega\s*packs?|packs?|site\s*rips?|collections?)\b/i;
+      TECH_WORD = /^(?:xxx|\d{3,4}p|\d+bit|\d+fps|4k|[uf]hd|fullhd|ultrahd|hdr|web|dl|webdl|webrip|hdrip|vod|dvd[r59]?|dvdrip|bdrip|brrip|blu|ray|bluray|rip|xvid|divx|hevc|avc|[xh]26[45]|[xh]|26[45]|aac|ac3|mp[34]|m4v|mkv|avi|wmv|mov)$/;
+      TAGS = /* @__PURE__ */ new Set([
+        "hd",
+        "sd",
+        "full",
+        "movie",
+        "film",
+        "new",
+        "internal",
+        "repack",
+        "proper",
+        "remastered",
+        "uncut",
+        "english",
+        "german",
+        "french",
+        "italian",
+        "spanish",
+        "dutch",
+        "portuguese",
+        "russian",
+        "czech",
+        "japanese",
+        "subbed",
+        "dubbed"
+      ]);
+      GROUP = /(?<=[a-z0-9])-(?!dl\b|ray\b|rip\b)[a-z0-9][^\s-]*(?:-[^\s-]+)*\s*$/i;
+      POSTER_TAG = /^[[(]\w{1,6}[\])]$/;
+      ROMAN = { ii: "2", iii: "3", iv: "4", vi: "6", vii: "7", viii: "8", ix: "9" };
+      UNWRITTEN = /* @__PURE__ */ new Set(["vol", "volume", "and"]);
+      YEARS_APART = 2;
+      filmWords = (text3) => text3.normalize("NFD").replace(/[\u0300-\u036f'’]/g, "").toLowerCase().split(/[^a-z0-9]+/).filter((w) => w !== "" && !UNWRITTEN.has(w)).map((w) => ROMAN[w] ?? (isNumber(w) ? w.replace(/^0+(?=\d)/, "") : w));
+      isNumber = (w) => /^\d+$/.test(w);
+      isYear = (w) => /^(?:19|20)\d{2}$/.test(w);
+      movieTitle = (scene) => filmWords(scene.title).join(" ");
+      squash = (text3) => text3.toLowerCase().replace(/[^a-z0-9]/g, "");
+    }
+  });
+
   // src/matching/product-code.ts
   function titleCode(title) {
     return TITLE_CODE.exec(title.trim())?.[0] ?? null;
@@ -3603,11 +3698,11 @@
     return false;
   }
   function studioKey(name) {
-    const s = squash(releasedAs(name)).replace(/(net|com|x)$/, "");
+    const s = squash2(releasedAs(name)).replace(/(net|com|x)$/, "");
     return s.slice(0, Math.min(s.length, 10));
   }
   function studioMatches(scene, release) {
-    const text3 = squash(release);
+    const text3 = squash2(release);
     return studioNames(scene).some((name) => {
       const key = studioKey(name);
       return key !== "" && text3.includes(key);
@@ -3615,12 +3710,12 @@
   }
   function wholeForms(name) {
     const led = releasedAs(name);
-    const s = squash(led);
+    const s = squash2(led);
     const parts = words(led);
     const cut = parts.at(-1) === "x" ? s.slice(0, -1) : s.replace(/(net|com)$/, "");
     if (cut === "") return [];
     const out = /* @__PURE__ */ new Set([s, cut]);
-    if (led.includes("+")) out.add(squash(led.replace(/\+/g, " plus ")));
+    if (led.includes("+")) out.add(squash2(led.replace(/\+/g, " plus ")));
     for (let k = 1; k < parts.length; k++) {
       const lead = parts.slice(0, k).join("");
       if (lead.length >= 10) out.add(lead);
@@ -3671,7 +3766,7 @@
   }
   function trustedCode(code) {
     if (!code) return null;
-    const joined2 = squash(code);
+    const joined2 = squash2(code);
     if (joined2.length < MIN_CODE_LENGTH || !/[a-z]/.test(joined2) || !/\d/.test(joined2)) return null;
     return words(code);
   }
@@ -3690,6 +3785,7 @@
   }
   function releaseVerdict(scene, release) {
     if (isImageSet(release)) return refused3("image set");
+    if (scene.movie) return movieVerdict(scene, release);
     if (codeMatches(scene, release)) return MATCH;
     return refinedVerdict(scene, release);
   }
@@ -3751,8 +3847,8 @@
   function ownOtherTitle(scene, release) {
     const title = new Set(words(scene.title));
     const own = ownWords(scene, release);
-    const whole3 = squash(scene.title);
-    return own.length >= 2 && !own.some((w) => title.has(w)) && !(whole3.length >= 5 && squash(release).includes(whole3));
+    const whole3 = squash2(scene.title);
+    return own.length >= 2 && !own.some((w) => title.has(w)) && !(whole3.length >= 5 && squash2(release).includes(whole3));
   }
   function titleShare(scene, release, besides) {
     const performer = new Set(scene.performers.flatMap(words));
@@ -3812,7 +3908,7 @@
     return false;
   }
   function leadsWith(lead, studio) {
-    const name = squash(releasedAs(studio));
+    const name = squash2(releasedAs(studio));
     if (name === "" || !lead.toLowerCase().startsWith(name)) return false;
     return lead.length === name.length || /[A-Z0-9]/.test(lead[name.length]);
   }
@@ -3827,13 +3923,13 @@
     const tail = TECH_TAIL.exec(rest);
     const ownWords2 = (tail ? rest.slice(0, tail.index) : rest).replace(/[._-]+/g, " ");
     if (/^\s*compilation\s*$/i.test(ownWords2)) return true;
-    if (onlyCompilations && squash(lead) === squash(withoutTail(scene.studio))) return true;
+    if (onlyCompilations && squash2(lead) === squash2(withoutTail(scene.studio))) return true;
     return COMPILATION_TITLE.test(ownWords2) && titleMatches(scene, ownWords2);
   }
   function refinedVerdict(scene, raw) {
     if (PACK_WORD.test(raw)) return refused3("pack");
     const release = raw.replace(UPLOAD_DATE, "");
-    if (EXTRA_WORD.test(scene.title.replace(/[._-]/g, " ")) !== EXTRA_WORD.test(release.replace(/[._-]/g, " "))) return refused3("extra");
+    if (isExtra(scene.title) !== isExtra(release)) return refused3("extra");
     if (compilationMatches(scene, release)) return MATCH;
     const dated = hasDate(release);
     const performer = performerMatches(scene, release);
@@ -3850,12 +3946,13 @@
     if (!dateIsNear) return refused3("date off");
     return refused3(studio ? "title" : "no studio or title");
   }
-  var squash, words, DATE_IN, pad, FIRST_YEAR, FIRST_SHORT_YEAR, lastReadYear, MIN_BARE_STUDIO, without, withoutTail, releasedAs, studioNames, MIN_CODE_LENGTH, MATCH, refused3, DATE_DMY, DATE_MDY, UPLOAD_DATE, PACK_WORD, IMAGE_SET_WORD, isImageSet, EXTRA_WORD, TECH_TAIL, FORMAT_WORDS, COMMON_WORDS, TAG_WORDS, OTHER_TITLE_SHARE, STUDIO_DAY, COMPILATION_STUDIO, COMPILATION_TITLE;
+  var squash2, words, DATE_IN, pad, FIRST_YEAR, FIRST_SHORT_YEAR, lastReadYear, MIN_BARE_STUDIO, without, withoutTail, releasedAs, studioNames, MIN_CODE_LENGTH, MATCH, refused3, DATE_DMY, DATE_MDY, UPLOAD_DATE, PACK_WORD, IMAGE_SET_WORD, isImageSet, EXTRA_WORD, isExtra, TECH_TAIL, FORMAT_WORDS, COMMON_WORDS, TAG_WORDS, OTHER_TITLE_SHARE, STUDIO_DAY, COMPILATION_STUDIO, COMPILATION_TITLE;
   var init_rule_f = __esm({
     "src/matching/rule-f.ts"() {
       "use strict";
+      init_movie();
       init_product_code();
-      squash = (s) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
+      squash2 = (s) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
       words = (s) => s.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w !== "");
       DATE_IN = /\b(\d{2}|(?:19|20)\d{2})[ ._-](0[1-9]|1[0-2])[ ._-](0[1-9]|[12]\d|3[01])\b/;
       pad = (n2) => String(n2).padStart(2, "0");
@@ -3865,7 +3962,7 @@
       MIN_BARE_STUDIO = 4;
       without = (name, cut) => {
         const shorter = name.replace(cut, "");
-        return squash(shorter).length >= MIN_BARE_STUDIO ? shorter : name;
+        return squash2(shorter).length >= MIN_BARE_STUDIO ? shorter : name;
       };
       withoutTail = (name) => without(without(name, /\s*\([^()]*\)\s*$/), /:.*$/);
       releasedAs = (name) => without(withoutTail(name), /\s*-?\s*\bcompilations\s*$/i);
@@ -3880,6 +3977,7 @@
       IMAGE_SET_WORD = /(?:^|[^a-z0-9])(?:image|img|pic|photo)[ ._-]*sets?(?:[^a-z0-9]|$)/i;
       isImageSet = (release) => IMAGE_SET_WORD.test(release);
       EXTRA_WORD = /\b(?:bts|behind the scenes|featurettes?|interviews?)\b/i;
+      isExtra = (name) => EXTRA_WORD.test(name.replace(/[._-]/g, " "));
       TECH_TAIL = /(?:^|[ ._[(-])(?:xxx|(?:2160|1080|720|480|360)p|xvid|4k|webrip|mp4|hevc|x26[45])(?:[ ._\])-]|$)/i;
       FORMAT_WORDS = /* @__PURE__ */ new Set([
         "part",
@@ -4031,7 +4129,7 @@
     if (found > 0 && found + Math.min(agree, 1) >= 2 && found / wanted2 >= 0.6) return true;
     const performer = new Set(facts.performers.flatMap(words2));
     const own = words2(facts.title).filter((w) => !performer.has(w));
-    return own.length >= 4 && squash2(path).includes(own.join(""));
+    return own.length >= 4 && squash3(path).includes(own.join(""));
   }
   function titleWhole(facts, path) {
     const present2 = new Set(words2(path));
@@ -4051,9 +4149,9 @@
   }
   function squashedNameMatches(facts, path, keys = squashedTitles(facts)) {
     if (keys.length === 0) return false;
-    const stem = squash2(withoutExtension(basename(path)));
+    const stem = squash3(withoutExtension(basename(path)));
     return facts.performers.some((name) => {
-      const performer = squash2(name);
+      const performer = squash3(name);
       if (performer.length < 6 || !stem.startsWith(performer)) return false;
       const rest = stem.slice(performer.length);
       return keys.some((key) => rest === key || !/\d$/.test(key) && rest === `${key}1`);
@@ -4062,10 +4160,10 @@
   function squashedNumberAgrees(facts, path, keys = squashedTitles(facts)) {
     if (keys.length === 0) return 0;
     const bases = [...new Set(keys.map((k) => k.replace(/\d+$/, "")))].filter((b) => b.length > 0);
-    const stem = squash2(withoutExtension(basename(path)));
+    const stem = squash3(withoutExtension(basename(path)));
     let verdict = 0;
     for (const name of facts.performers) {
-      const performer = squash2(name);
+      const performer = squash3(name);
       if (performer.length < 6 || !stem.startsWith(performer)) continue;
       const rest = stem.slice(performer.length);
       for (const base2 of bases) {
@@ -4099,6 +4197,7 @@
     return 8 + agree;
   }
   function packMatcher(facts, pack) {
+    if (facts.movie) return (path) => movieVerdict(facts, basename(path).replace(/\.[a-z0-9]{2,4}$/i, "")).match ? MOVIE_SCORE : null;
     const onlyOfDay = onlyFileOfTheDay(facts, pack);
     const folder = pack ? sharedFolder(pack.videos) : "";
     const telling = new Set(tellingWords(facts, facts.title));
@@ -4118,7 +4217,7 @@
       const path = folder !== "" && fullPath.startsWith(folder) ? fullPath.slice(folder.length) : fullPath;
       const own = words2(path);
       const text3 = ` ${own.join(" ")} `;
-      const possible = mayHaveCode || own.some((w) => telling.has(w)) || whole3.length > 0 && squash2(path).includes(whole3) || squashed.some((key) => squash2(path).includes(key)) || forms.some((form) => text3.includes(form));
+      const possible = mayHaveCode || own.some((w) => telling.has(w)) || whole3.length > 0 && squash3(path).includes(whole3) || squashed.some((key) => squash3(path).includes(key)) || forms.some((form) => text3.includes(form));
       const score = possible ? packFileScore(facts, path) : null;
       if (onlyOfDay === null || basename(path).toLowerCase() !== onlyOfDay) return score;
       const alone = dayAloneScore(facts, path);
@@ -4135,10 +4234,10 @@
     if (!named3) return false;
     const own = words2(basename(path).replace(/\.[a-z0-9]{2,4}$/i, ""));
     const file = ` ${own.join(" ")} `;
-    const fileSquashed = squash2(basename(path));
+    const fileSquashed = squash3(basename(path));
     const hasPerformer = facts.performers.some((p) => {
       const w = words2(p).join(" ");
-      const s = squash2(p);
+      const s = squash3(p);
       return w.length > 0 && file.includes(` ${w} `) || s.length >= 6 && fileSquashed.includes(s);
     });
     if (hasPerformer) return false;
@@ -4183,14 +4282,15 @@
     const cover = titleCover(facts, path);
     return studio || cover >= 0.5 && (year3 !== null || titleWhole(facts, path)) ? score : null;
   }
-  var words2, squash2, DAY, basename, withoutExtension, GENERIC, DVD_GAP_DAYS, EXTRA, NUMBER_WORDS, numberWordsAsDigits, FILLER;
+  var words2, squash3, DAY, basename, withoutExtension, GENERIC, DVD_GAP_DAYS, EXTRA, NUMBER_WORDS, numberWordsAsDigits, MOVIE_SCORE, FILLER;
   var init_in_pack = __esm({
     "src/matching/in-pack.ts"() {
       "use strict";
       init_rule_f();
+      init_movie();
       init_product_code();
       words2 = (s) => s.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w !== "");
-      squash2 = (s) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
+      squash3 = (s) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
       DAY = 864e5;
       basename = (path) => path.split(/[\\/]/).pop() ?? path;
       withoutExtension = (name) => name.replace(/\.[a-z0-9]{2,4}$/i, "");
@@ -4274,6 +4374,7 @@
         /\b(part|chapter|vol(?:ume)?|episode)([\s._-]+)(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b/gi,
         (_m, word, space, n2) => `${word}${space}${NUMBER_WORDS[n2.toLowerCase()]}`
       );
+      MOVIE_SCORE = 8;
       FILLER = /* @__PURE__ */ new Set(["pov", "xxx", "hd", "uhd", "sd", "scene", "vol", "part", "the", "and", "with", "web", "dl", "rip", "mp", "full", "new", "hot"]);
     }
   });
@@ -4671,7 +4772,13 @@
     const lead = new Set(leadPerformers(facts));
     return searchedNames(facts).filter((n2) => !lead.has(n2));
   }
+  function movieQueries(facts) {
+    const title = movieTitle(facts);
+    if (title === "") return [];
+    return facts.studio ? [title, `${title} ${facts.studio.replace(/\.(?:com|net)$/i, "")}`] : [title];
+  }
   function searchQueries(facts) {
+    if (facts.movie) return movieQueries(facts);
     const out = [];
     const code = facts.code?.trim() || titleCode(facts.title);
     if (code && /[a-z]/i.test(code) && /\d/.test(code) && code.replace(/[^a-z0-9]/gi, "").length >= 5) out.push(code);
@@ -4770,7 +4877,7 @@
     const skip = await skippedIndexers(host);
     const replies = await Promise.all(
       asked2.map(
-        (query, i) => i >= wave.length ? packSearch(host, query) : sources.resolve({ kind: "indexer_search", query, category: "adult", ...FIRST_RESULTS, ...skip.length > 0 ? { skipIndexers: skip } : {} })
+        (query, i) => i >= wave.length ? packSearch(host, query) : sources.resolve({ kind: "indexer_search", query, category: "adult", ...facts.movie ? MOVIE_RESULTS : FIRST_RESULTS, ...skip.length > 0 ? { skipIndexers: skip } : {} })
       )
     );
     const searched = Date.now();
@@ -4904,10 +5011,11 @@
       code: typeof hints.code === "string" ? hints.code : null,
       featured: peopleNames(fields.featured),
       ...credited.length > 0 ? { credited } : {},
+      ...fields[SCENE_TYPE_FIELD] === "Movie" ? { movie: { timed: sceneSeconds(item) !== void 0 } } : {},
       ...Array.isArray(hints.creditedAs) ? { creditedAs: hints.creditedAs.filter((p) => Array.isArray(p) && typeof p[0] === "string" && typeof p[1] === "string") } : {}
     };
   }
-  var MAX_SEARCHES, SEARCH_WAVE, FIRST_WAVE, MAX_RELEASES, studioWord, searchKey, escapeRegExp, NO_INDEXER_ANSWERED, releaseKey, descriptorOnly, debridTorrent, KEY_PARAM, keptKeyOf, sameFile, NEAR_MAX, NEAR_CHARS, looksClose, searchDone, FIRST_RESULTS, cachedOnlyOf, MAX_DESCRIPTOR_CHECKS;
+  var MAX_SEARCHES, SEARCH_WAVE, FIRST_WAVE, MAX_RELEASES, studioWord, searchKey, escapeRegExp, NO_INDEXER_ANSWERED, releaseKey, descriptorOnly, debridTorrent, KEY_PARAM, keptKeyOf, sameFile, NEAR_MAX, NEAR_CHARS, looksClose, searchDone, FIRST_RESULTS, MOVIE_RESULTS, cachedOnlyOf, MAX_DESCRIPTOR_CHECKS;
   var init_search = __esm({
     "src/playback/search.ts"() {
       "use strict";
@@ -4917,6 +5025,8 @@
       init_put_aside();
       init_readiness();
       init_setup();
+      init_item();
+      init_movie();
       init_product_code();
       MAX_SEARCHES = 12;
       SEARCH_WAVE = 6;
@@ -4940,6 +5050,7 @@
       };
       searchDone = (state) => state.queries.length === 0 || state.found.some(startsAtOnce);
       FIRST_RESULTS = { firstResults: true, settleMs: 1e3, timeoutMs: 3e3 };
+      MOVIE_RESULTS = { timeoutMs: 8e3 };
       cachedOnlyOf = (answer4) => answer4?.cachedOnly === true;
       MAX_DESCRIPTOR_CHECKS = 2;
     }
@@ -5080,7 +5191,7 @@
 
   // src/playback/pack-rule.ts
   function isPackFor(facts, name) {
-    return isPackName(name) && (performerMatches(facts, name) || studioMatches(facts, name));
+    return !facts.movie && isPackName(name) && (performerMatches(facts, name) || studioMatches(facts, name));
   }
   function matchFile(facts, files2, pointed, packName) {
     return ruleChoice(facts, files2, pointed, packName).best;
@@ -8745,6 +8856,7 @@
 
   // src/playback/pack-leads.ts
   function packQueries(facts) {
+    if (facts.movie) return [];
     const [main, ...restLead] = leadPerformers(facts);
     const out = [];
     const packsOf = (name) => out.push(`${name} megapack`, `${name} pack`);
@@ -8797,6 +8909,7 @@
     return [studio, released, video.title].filter((s) => s !== "").join(" ");
   }
   async function tpbPackLeads(host, base2, facts, now) {
+    if (facts.movie) return [];
     const packs = (await tpbPackList(host, base2, now)).filter(([, name]) => performerMatches(facts, name) || studioMatches(facts, name)).slice(0, MAX_TPB_PACKS);
     const metas = await fetchAll(host.http, packs.map(([id]) => packRequest(`${base2}/meta/Porn/${encodeURIComponent(id)}.json`)));
     const found = [];
@@ -9373,10 +9486,10 @@
   // src/matching/tiebreak.ts
   function signal(facts, path, ruled) {
     if (ruled) return 100;
-    const stem = squash3(stemOf(path));
+    const stem = squash4(stemOf(path));
     let s = 0;
-    if (facts.performers.some((n2) => squash3(n2).length >= 6 && stem.includes(squash3(n2)))) s += 4;
-    else if (facts.performers.some((n2) => squash3(words3(n2)[0] ?? "").length >= 4 && stem.includes(squash3(words3(n2)[0])))) s += 1;
+    if (facts.performers.some((n2) => squash4(n2).length >= 6 && stem.includes(squash4(n2)))) s += 4;
+    else if (facts.performers.some((n2) => squash4(words3(n2)[0] ?? "").length >= 4 && stem.includes(squash4(words3(n2)[0])))) s += 1;
     s += 2 * titleFound(facts, path).found;
     const gap = dayGap(facts, path);
     if (gap !== null && gap <= 31) s += 3;
@@ -9485,11 +9598,11 @@ Answer with the JSON object only.` }
     return { answer: readAnswer(reply, list), calls: 2, retried: true };
   }
   function sharedRun(facts, path) {
-    const stem = squash3(stemOf(path));
+    const stem = squash4(stemOf(path));
     const performer = new Set(facts.performers.flatMap(words3).filter((w) => w.length >= 3));
     const title = words3(facts.title).filter((w) => !performer.has(w)).join("");
     let best = 0;
-    for (const s of [title, squash3(facts.code ?? "")]) {
+    for (const s of [title, squash4(facts.code ?? "")]) {
       for (let i = 0; i < s.length; i++) {
         for (let len = best + 1; i + len <= s.length && stem.includes(s.slice(i, i + len)); len++) best = len;
       }
@@ -9497,12 +9610,12 @@ Answer with the JSON object only.` }
     return best;
   }
   function performerInName(facts, path) {
-    const stem = squash3(stemOf(path));
+    const stem = squash4(stemOf(path));
     let other = false;
     for (const name of facts.performers) {
       const parts = words3(name);
       if (parts.length === 0) continue;
-      if (squash3(name).length >= 6 && stem.includes(squash3(name))) return "named";
+      if (squash4(name).length >= 6 && stem.includes(squash4(name))) return "named";
       const first = parts[0];
       const rest = parts.slice(1).join("");
       if (first.length < 4 || rest === "") continue;
@@ -9541,7 +9654,7 @@ Answer with the JSON object only.` }
     if (!anchored) return { ok: false, why: "nothing of this Scene beyond its performer" };
     return { ok: true };
   }
-  var TIEBREAK_MAX_FILES, TIEBREAK_MAX_LIST_BYTES, TIEBREAK_TIMEOUT_MS, PACK_NAME_MAX, REASON_MAX, words3, squash3, basename3, stemOf, TIEBREAK_VERSION, ANSWER_EXAMPLE, TIEBREAK_SYSTEM, TIEBREAK_MAX_TOKENS, isInvalidOutput, isCutName;
+  var TIEBREAK_MAX_FILES, TIEBREAK_MAX_LIST_BYTES, TIEBREAK_TIMEOUT_MS, PACK_NAME_MAX, REASON_MAX, words3, squash4, basename3, stemOf, TIEBREAK_VERSION, ANSWER_EXAMPLE, TIEBREAK_SYSTEM, TIEBREAK_MAX_TOKENS, isInvalidOutput, isCutName;
   var init_tiebreak = __esm({
     "src/matching/tiebreak.ts"() {
       "use strict";
@@ -9555,7 +9668,7 @@ Answer with the JSON object only.` }
       PACK_NAME_MAX = 300;
       REASON_MAX = 200;
       words3 = (s) => s.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w !== "");
-      squash3 = (s) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
+      squash4 = (s) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
       basename3 = (path) => path.split(/[\\/]/).pop() ?? path;
       stemOf = (path) => basename3(path).replace(/\.[a-z0-9]{2,4}$/i, "");
       TIEBREAK_VERSION = "3";
@@ -21554,7 +21667,8 @@ Answer with the JSON object only.` }
     date: f.date,
     performers: f.performers,
     ...f.studioAliases?.length ? { studioAliases: f.studioAliases } : {},
-    ...f.code ? { code: f.code } : {}
+    ...f.code ? { code: f.code } : {},
+    ...f.movie ? { movie: f.movie } : {}
   });
   async function holdScenesPage(host, sources, kind, id, held2, matchedBefore = /* @__PURE__ */ new Set()) {
     let got;

@@ -8,6 +8,8 @@ import { packSearch } from "./pack-search-cache.ts";
 import { NOTHING_ASIDE, type Aside } from "./put-aside.ts";
 import { startsAtOnce } from "./readiness.ts";
 import { noteIndexerAnswer } from "../status/setup.ts";
+import { SCENE_TYPE_FIELD } from "../catalogue/item.ts";
+import { movieTitle } from "../matching/movie.ts";
 import { titleCode } from "../matching/product-code.ts";
 
 /** One search result, as Ether's `sources.resolve` returns it (`core.SourceCandidate`). */
@@ -133,6 +135,13 @@ export const searchKey = (query: string) =>
     .filter((w) => w.length > 1 || /\d/.test(w))
     .join(" ");
 
+/** A movie's searches: its title, which every release of it carries (`matching/movie.ts`), and the title with the Studio, for a title many names hold. */
+function movieQueries(facts: SceneFacts): string[] {
+  const title = movieTitle(facts);
+  if (title === "") return [];
+  return facts.studio ? [title, `${title} ${facts.studio.replace(/\.(?:com|net)$/i, "")}`] : [title];
+}
+
 /**
  * The Scene's own searches, in order (replayed over 430 Scenes, docs/research/release-matching.md):
  *
@@ -157,6 +166,7 @@ export const searchKey = (query: string) =>
  * At most `MAX_SEARCHES`, made `SEARCH_WAVE` at a time.
  */
 export function searchQueries(facts: SceneFacts): string[] {
+  if (facts.movie) return movieQueries(facts);
   const out: string[] = [];
   // A code StashDB keeps as the title instead (`MIDA-139`, `MIDE-709: …`), as rule (f) reads it.
   const code = facts.code?.trim() || titleCode(facts.title);
@@ -391,6 +401,11 @@ export const searchDone = (state: SearchState) => state.queries.length === 0 || 
  * every wave to it, 2026-11-23).
  */
 export const FIRST_RESULTS = { firstResults: true, settleMs: 1000, timeoutMs: 3000 } as const;
+/**
+ * A movie's searches are one wave (`movieQueries`): no later wave finds what a slower indexer
+ * brought after it, so this one waits for them (the slowest took about 7 s, 2026-11-26).
+ */
+export const MOVIE_RESULTS = { timeoutMs: 8000 } as const;
 
 /**
  * Make the next wave of searches (`SEARCH_WAVE` at once), keep what Matches the Scene by rule (f),
@@ -410,7 +425,7 @@ export async function searchWave(host: Host, facts: SceneFacts, state: SearchSta
   const skip = await skippedIndexers(host);
   const replies = await Promise.all(
     asked.map((query, i) =>
-      i >= wave.length ? packSearch(host, query) : sources.resolve({ kind: "indexer_search", query, category: "adult", ...FIRST_RESULTS, ...(skip.length > 0 ? { skipIndexers: skip } : {}) }),
+      i >= wave.length ? packSearch(host, query) : sources.resolve({ kind: "indexer_search", query, category: "adult", ...(facts.movie ? MOVIE_RESULTS : FIRST_RESULTS), ...(skip.length > 0 ? { skipIndexers: skip } : {}) }),
     ),
   );
   const searched = Date.now();
@@ -600,7 +615,7 @@ export function sceneSeconds(item: KindItemInput | undefined): number | undefine
 
 /** Rule (f)'s input from the item Ether hands the resolver (`sceneToItem` wrote it). */
 export function factsFromItem(item: KindItemInput): SceneFacts {
-  const fields = (item.fields ?? {}) as { studio?: unknown; performers?: unknown; featured?: unknown };
+  const fields = (item.fields ?? {}) as { studio?: unknown; performers?: unknown; featured?: unknown; [SCENE_TYPE_FIELD]?: unknown };
   const hints = (item.hints ?? {}) as { date?: unknown; code?: unknown; studioAliases?: unknown; performerNames?: unknown; creditedAs?: unknown };
   // `performers` is a people field: names, or `{name, thumb}` objects.
   const peopleNames = (v: unknown) =>
@@ -617,6 +632,7 @@ export function factsFromItem(item: KindItemInput): SceneFacts {
     code: typeof hints.code === "string" ? hints.code : null,
     featured: peopleNames(fields.featured),
     ...(credited.length > 0 ? { credited } : {}),
+    ...(fields[SCENE_TYPE_FIELD] === "Movie" ? { movie: { timed: sceneSeconds(item) !== undefined } } : {}),
     ...(Array.isArray(hints.creditedAs) ? { creditedAs: hints.creditedAs.filter((p): p is [string, string] => Array.isArray(p) && typeof p[0] === "string" && typeof p[1] === "string") } : {}),
   };
 }
