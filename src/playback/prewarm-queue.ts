@@ -100,6 +100,8 @@ export interface PrewarmState {
   aside?: PreparedCurrent;
   /** Scenes with nothing to play yet, to be tried again (`PREWARM_RETRY_AFTER_MS`), at most `PREWARM_RETRIES_MAX`. */
   retries?: PrewarmRetry[];
+  /** Scenes a Viewer opened (`asked.ts`) with nothing found, and when (ms): not looked for again within the hour. */
+  askedNothing?: Record<string, number>;
   /** Scenes started today (UTC day `YYYY-MM-DD`), against `PREWARM_PER_DAY`. */
   today?: { day: string; started: number };
 }

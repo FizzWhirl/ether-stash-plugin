@@ -38,7 +38,7 @@ import { endJobRun, titleInLine } from "../job-reply.ts";
 import { emptyStats, knownPacks, listPacks, MAX_LEADS, MAX_PACK_LISTINGS, PACK_WINDOW_MS, packQueries, MAX_DOWNLOADABLE, searchPacks, startPackSearch, type ListingBudget, type PackSearchState, type PackStats } from "./pack-leads.ts";
 import { maySlowStep, tookSlowStep } from "./call-clock.ts";
 import { PutAside } from "./put-aside.ts";
-import { factsFromItem, MAX_RELEASES, rank, releaseKey, sceneSeconds, searchDone, searchWave, startSearch, type Candidate, type SearchState } from "./search.ts";
+import { factsFromItem, MAX_RELEASES, rank, releaseKey, sameFile, sceneSeconds, searchDone, searchWave, startSearch, type Candidate, type SearchState } from "./search.ts";
 import { afterPass, checkedGood, playsNow, startsAtOnce, stateOf, waitsForDownload } from "./readiness.ts";
 import { ReleaseStore, type SceneReleases } from "./store.ts";
 import { withoutTheDaysOtherScenes } from "./days-scenes.ts";
@@ -157,7 +157,7 @@ export async function prepareCall(host: Host, request: PrepareRequest, now = Dat
   if (run && savedOnly && !run.savedOnly) return { done: false, progress: "A Play is being prepared for this Scene.", continueInMs: PACK_WAIT_MS };
   if (run?.savedOnly && !savedOnly) run = null;
   if (!run) {
-    if (before && before.checkedAt > 0 && now - before.checkedAt < REPEAT_WINDOW_MS) {
+    if (before && before.checkedAt > 0 && before.searchedAt !== undefined && now - before.searchedAt < REPEAT_WINDOW_MS) {
       return { done: true, progress: sentenceOf(item, before.releases.filter(playsNow).length, false), detail: "Searched just now." };
     } else {
       // One exact-name search at most, so the Scene's own terms still get their turn. The first
@@ -407,6 +407,14 @@ function keptOf(releases: Candidate[], putAside: PutAside, now: number): Candida
   return [...left.filter(playsNow).slice(0, MAX_RELEASES), ...left.filter(waitsForDownload).slice(0, MAX_DOWNLOADABLE)];
 }
 
+/**
+ * What Background work's saved results brought (`savedOnly`), with the Releases the Scene's record holds
+ * beside them: a few saved results do not stand in for what a real search found.
+ */
+function besideKept(found: Candidate[], latest: SceneReleases | null | undefined): Candidate[] {
+  return rank([...found, ...(latest?.releases ?? []).filter((c) => !found.some((f) => sameFile(f, c)))]);
+}
+
 /** What a provisional record says of its Releases, to tell whether a round changed it: each Release and its state. */
 const saying = (releases: Candidate[]) => JSON.stringify(releases.map((c) => [releaseKey(c), c.file ?? "", stateOf(c).is]));
 
@@ -432,7 +440,7 @@ export async function handOver(
   const { record: written } = await writeReleases(host, item.id, { cause: "search", scene: { item }, onceStarting: true }, () => store.searched(item.id, (latest) => {
     if (latest && !latest.provisional && latest.releases.some(playsNow)) return null;
     const putAside = leftOut(latest, now);
-    const releases = keptOf(found, putAside, now);
+    const releases = keptOf(savedOnly ? besideKept(found, latest) : found, putAside, now);
     if (releases.length === 0) return null;
     if (latest?.provisional && saying(latest.releases) === saying(releases) && (latest.putAside ?? PutAside.none).sameAs(putAside)) return null;
     return {
@@ -456,7 +464,8 @@ function nothingSaved(latest: SceneReleases, now: number): SceneReleases {
   const putAside = leftOut(latest, now);
   const gone = putAside.at(now);
   const releases = latest.releases.filter((c) => !gone.has(c));
-  const emptied = releases.length === 0 && (latest.releases.length > 0 || latest.provisional === true);
+  // A search that kept nothing says so (`miss`) or failed: any other empty record was emptied since.
+  const emptied = releases.length === 0 && !latest.miss && !latest.failed;
   return { ...latest, releases, putAside, provisional: undefined, ...(emptied ? { checkedAt: 0, searchedAt: undefined } : {}) };
 }
 
@@ -492,6 +501,7 @@ async function finish(
       // stays as it was, and a never-checked one does not make the Scene Available (decision 33).
       const passed = keptOf(check.releases, stored, now);
       kept = check.unavailable ? passed : passed.map((c) => afterPass(c, now));
+      if (savedOnly) kept = keptOf(besideKept(kept, latest), stored, now);
       return {
         releases: kept,
         checkedAt: now,

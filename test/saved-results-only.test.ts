@@ -7,6 +7,8 @@ import { describe, it } from "node:test";
 
 import { sceneToItem } from "../src/catalogue/item.ts";
 import { KIND } from "../src/catalogue/kind.ts";
+import { LocalFileStore } from "../src/local/store.ts";
+import { askForReleases, wouldAsk } from "../src/playback/asked.ts";
 import { packSearch } from "../src/playback/pack-search-cache.ts";
 import { prewarmStep } from "../src/playback/prewarm.ts";
 import { queueItemsForPrewarm } from "../src/playback/prewarm-queue.ts";
@@ -15,7 +17,7 @@ import type { Candidate } from "../src/playback/search.ts";
 import { ReleaseStore } from "../src/playback/store.ts";
 import { readSetup } from "../src/status/setup.ts";
 import { FakeStashDB } from "../src/testing/fake-stashdb.ts";
-import { MemoryHost } from "../src/testing/memory-host.ts";
+import { MemoryHost, type FakeSourcesOptions } from "../src/testing/memory-host.ts";
 
 const T = Date.parse("2026-12-23T10:00:00Z");
 const HASH = "a1".repeat(20);
@@ -30,8 +32,8 @@ const item = sceneToItem({
 }, false);
 
 /** An Ether whose indexer holds the Scene's Release, with `saved` of it kept; `world.play` is whether a Play asks. */
-function ether(saved: Candidate[] = []) {
-  const host = new MemoryHost({ sources: { cached: [HASH] } });
+function ether(saved: Candidate[] = [], sources: FakeSourcesOptions = {}) {
+  const host = new MemoryHost({ sources: { cached: [HASH], ...sources } });
   const world = { play: false, asked: [] as string[] };
   const others = host.sources!;
   (host as unknown as { sources: unknown }).sources = {
@@ -51,8 +53,8 @@ function ether(saved: Candidate[] = []) {
 const ticking = () => { let t = T; return () => (t += 4000); };
 
 /** Prepared ahead for the Scene, to its end or for `calls` calls; answers the time after. */
-async function prepareAhead(host: MemoryHost, calls = 100): Promise<number> {
-  assert.equal(await queueItemsForPrewarm(host.kv, [item], T), 1);
+async function prepareAhead(host: MemoryHost, calls = 100, scene = item): Promise<number> {
+  assert.equal(await queueItemsForPrewarm(host.kv, [scene], T), 1);
   let now = T;
   for (let i = 0; i < calls; i++) {
     const step = await prewarmStep(host, now, ticking());
@@ -118,6 +120,72 @@ describe("a Scene Prepared ahead found a Release for in Ether's saved results", 
     world.play = true;
     assert.equal((await play(host, now)).length, 1);
     assert.deepEqual(world.asked, []);
+  });
+});
+
+describe("a Scene Prepared ahead found only a torrent nobody holds for", () => {
+  it("is searched on the indexers by a Play moments later", async () => {
+    const { host, world } = ether([{ title: RIGHT, infoHash: "d4".repeat(20), seeders: 1, indexer: "Indexer 1" }]);
+    const now = await prepareAhead(host);
+    world.play = true;
+    assert.equal(((await resolve(host, { item }, now)) as { pending?: boolean }).pending, true, "Ether searches when the torrent is refused");
+    await prepare(host, { item }, now, ticking());
+    assert.ok(world.asked.length > 0);
+  });
+});
+
+describe("a Scene whose only Release Prepared ahead puts aside", () => {
+  const NZB = { title: RIGHT, nzbRef: "https://indexer.example/getnzb/bad", indexer: "Indexer 1" };
+
+  it("is searched by a Play at once when an NZB is incomplete, whether the feed or an earlier search found it", async () => {
+    for (const searchedAt of [undefined, T - NOTHING_FOUND_TTL_MS - 1000]) {
+      const { host, world, store } = ether([NZB], { usenet: { bad: [NZB.nzbRef] } });
+      await store.searched(item.id, { releases: [NZB], checkedAt: T - 60_000, searchedAt });
+      const now = await prepareAhead(host);
+      assert.deepEqual((await store.get(item.id))?.releases, [], "put aside");
+      world.play = true;
+      assert.equal((await play(host, now)).length, 1, `searchedAt ${searchedAt}`);
+      assert.ok(world.asked.length > 0);
+    }
+  });
+
+  it("is searched by a Play at once when a saved torrent is another length", async () => {
+    const other = "e5".repeat(20);
+    const { host, world, store } = ether([{ title: RIGHT, infoHash: other, seeders: 2, indexer: "Indexer 1" }], { cached: [HASH, other] });
+    (host as unknown as { media: unknown }).media = { probe: async () => ({ durationSec: 60 }) };
+    const long = { ...item, fields: { ...item.fields, duration: 1800 } };
+    const now = await prepareAhead(host, 100, long);
+    assert.deepEqual((await store.get(item.id))?.releases, [], "put aside");
+    world.play = true;
+    assert.equal(((await resolve(host, { item: long }, now)) as { pending?: boolean }).pending, true);
+  });
+});
+
+describe("a Scene with a Local file a Viewer opened, with nothing found", () => {
+  it("is not looked for again within the hour", async () => {
+    const { host } = ether();
+    await new LocalFileStore(host.kv).put({ root: "/media", path: "a.mp4", size: 1, state: "identified", sceneId: item.id, seenAt: 1 });
+    assert.equal(await askForReleases(host, item, T), true);
+    let now = T;
+    for (let i = 0; i < 100; i++) {
+      const step = await prewarmStep(host, now, ticking());
+      now += step.continueInMs ?? 1000;
+      if (step.done) break;
+    }
+    assert.equal(await wouldAsk(host, item.id, now), false);
+    assert.equal(await wouldAsk(host, item.id, now + NOTHING_FOUND_TTL_MS), true);
+  });
+});
+
+describe("a Scene a real search found a Release for", () => {
+  it("keeps it beside a lesser one from Ether's saved results", async () => {
+    const { host, store } = ether([{ title: RIGHT, infoHash: "d4".repeat(20), seeders: 1, indexer: "Indexer 1" }]);
+    const at = T - 2 * NOTHING_FOUND_TTL_MS;
+    await store.searched(item.id, { releases: [{ title: RIGHT, nzbRef: "https://indexer.example/getnzb/kept", indexer: "Indexer 1" }], checkedAt: at, searchedAt: at });
+    await prepareAhead(host);
+    const record = await store.get(item.id);
+    assert.ok(record?.releases.some((c) => c.nzbRef), "the NZB");
+    assert.ok(record?.releases.some((c) => c.infoHash), "and the torrent");
   });
 });
 

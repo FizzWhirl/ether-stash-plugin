@@ -421,9 +421,11 @@ async function answer(host: Host, request: ResolveRequest, item: KindItemInput &
   if (await new PackRunStore(host).active(item.id, now)) return { pending: true, retryInMs: 1000, job: PREPARE_JOB };
   const hinted = await fromHint(host, item, record, now, whole);
   if (hinted) return hinted;
-  if (record && record.checkedAt > 0) {
+  // Only a search says nothing was found (`searchedAt`): not the feed's Release or a saved result
+  // (`SearchState.savedOnly`) that a check has since put aside.
+  if (record && record.checkedAt > 0 && record.searchedAt !== undefined) {
     const ttl = record.failed ? SEARCH_FAILED_TTL_MS : NOTHING_FOUND_TTL_MS;
-    if (now - record.checkedAt < ttl) {
+    if (now - record.searchedAt < ttl) {
       return {
         sources: [],
         reasons: [record.failed ? "The indexers could not be searched just now." : "No release matching this Scene that can play now was found."],

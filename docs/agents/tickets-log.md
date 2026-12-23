@@ -1350,6 +1350,9 @@ Performer, Studio or Tag take StashDB ids only. No kind item field or manifest p
   answers from saved results since v0.4.1. The caller says so (`prepareCall`'s last argument), not Ether's skip reasons, which
   are display sentences. Such a run that finds nothing leaves the Scene's record as it was (`nothingSaved`), one that finds
   something sets no `searchedAt`, and a Play starts a run of its own in its place.
+- **"Nothing found" at Play needs a search** (`resolve` reads `searchedAt`, not `checkedAt`): a feed or saved Release that a
+  check put aside left the Scene unsearchable for an hour. Saved results join a record's Releases (`besideKept`), never replace them.
+- **A Local-file Scene a Viewer opened with nothing found** waits an hour in `prewarm/state` (`askedNothing`).
 - **Pack searches made that way are never kept** (`packSearch`), even with results: kept a day, they stood in for a Play's.
 - **On live, 2026-12-23:** of 43 Scenes Prepared ahead, 5 ended with a Release that plays; the recent-release feed alone had
   given 75 Scenes theirs.
