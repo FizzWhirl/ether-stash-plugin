@@ -79,7 +79,7 @@ providers you set up in Ether.
 | A Catalogue source | A [StashDB](https://stashdb.org) API key (invite-only; the READ role is enough), a [ThePornDB](https://theporndb.net) API token (open to anyone), or both. |
 | Database | **PostgreSQL recommended** for the whole of StashDB: about a million Scenes (some 40 GB). SQLite works, but every write waits its turn, so a big sync can hold up the rest of Ether; Last N days is a few thousand Scenes. |
 | Sources in Ether | An indexer covering adult releases, and a debrid service or a Usenet provider. Without them Scenes browse but nothing plays. |
-| An app | [StashFlow](https://github.com/Alchemist-Aloha/StashFlow) (tested with 1.46.0) or [Kodi's Stash add-on](https://github.com/gitgiggety/plugin.video.stash) (tested with 0.0.10 in Kodi 21). |
+| An app | [StashFlow](https://github.com/Alchemist-Aloha/StashFlow) (tested with 1.47.0) or [Kodi's Stash add-on](https://github.com/gitgiggety/plugin.video.stash) (tested with 0.0.10 in Kodi 21). |
 
 ## Install
 

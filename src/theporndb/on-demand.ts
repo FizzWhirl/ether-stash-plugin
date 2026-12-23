@@ -29,13 +29,18 @@
 // among StashDB's Scenes in date order, and the count stays what is held.
 //
 // Background work fetches the rest (task "What Viewers look up on ThePornDB", level 1, as a Scene a
-// Viewer opened): a Studio's or Performer's newest 250 Scenes, a search's JAV titles and movies, and
+// Viewer opened): a Studio's or Performer's newest 250 Scenes, a search's JAV titles and
+// movies its request could not read, and
 // an opened Studio or Performer (FindStudio, FindPerformer). Its asks are
 // `lookups/ask/theporndb/<kind>/<id or the search's hash>`, written by any adapter call on any
 // instance and stepped by the one job.
 //
 // - **A search** is one request a list: ThePornDB's best 25 for the words, among its Scenes, and its
-//   JAV titles and movies when the Owner keeps those (`jav-movies.ts`).
+//   JAV titles and movies when the Owner keeps those (`jav-movies.ts`). With ThePornDB alone the
+//   Viewer's request reads those too after its Scenes, so a product code or a film's title is
+//   answered at once: waiting for a turn only while the search has found nothing, or to ask the JAV
+//   titles for a product code (`/scenes` answers `MIDE-700` with Scenes that are not it), else only
+//   when one is free. With StashDB's key StashDB, which has both, answers first.
 // - **A Studio or Performer** is read newest first, up to `BACKGROUND_SCENES`: its first page says
 //   how many there are, and the walk then goes from the last page back (the list is oldest created
 //   first, `CatalogueSource.studioScenes`), from each list kept. Its whole history is the Favourites' (#8).
@@ -85,7 +90,7 @@ import { refused, STASHDB_RETRY_MS } from "./refusals.ts";
 import { keepThePornDBScenes } from "./keep.ts";
 import { noteLookedUp } from "../scope/seen.ts";
 import { thePornDBTwinOf, twinVerdict } from "./stashdb-lists.ts";
-import { listsKept, type ThePornDBList } from "./jav-movies.ts";
+import { listsKept, releaseProductCode, type ThePornDBList } from "./jav-movies.ts";
 import { rememberThePornDBNumbers, thePornDBListsFor, thePornDBSourceFor, TPDB_QUERY, type ThePornDBLists } from "./source.ts";
 
 /** How long one ThePornDB request a Viewer waits on may take. */
@@ -100,13 +105,18 @@ export const thePornDBLookups: LookupAdapter = {
   // A StashDB Tag's page asks ThePornDB's Tags paired with it, beside StashDB's ask (`besideList`).
   asksTag: (id) => id.toLowerCase().startsWith(THEPORNDB_PREFIX) || isStashDbId(id),
   keyId: (id) => (isThePornDbId(id) ? thePornDBUuidOf(id) : id.toLowerCase()),
+  searchLists: async (host) => (await listsKept(host)).filter((l) => l !== "scenes"),
   async connect(host) {
     const token = await readThePornDBKey(host);
     if (!token) return null;
+    // A search's JAV titles and movies the request could not read are Background work's.
+    const read = new Set<ThePornDBList>(["scenes"]);
     return {
-      reader: (ask, { fetchUntil, answerBy, now }) => thePornDBReader(host, viewerThePornDB(thePornDBFor(host, token), fetchUntil), ask, answerBy, now),
-      // A search's JAV titles and movies, when kept, are Background work's.
-      laterLists: async () => (await listsKept(host)).filter((l) => l !== "scenes"),
+      reader: (ask, { fetchUntil, answerBy, now }) => {
+        const tpdb = thePornDBFor(host, token);
+        return thePornDBReader(host, viewerThePornDB(tpdb, fetchUntil), ask, answerBy, now, { read, atOnce: viewerThePornDB(tpdb, fetchUntil, false) });
+      },
+      laterLists: async () => (await listsKept(host)).filter((l) => !read.has(l)),
     };
   },
   besideList: (host, list, answerBy, now) => {
@@ -177,9 +187,12 @@ async function tagQuery(host: Host, lists: ThePornDBLists, id: string, now: numb
 /**
  * An ask's ThePornDB pages of 25 as a Viewer's request reads them (a search's on `/scenes`, a
  * Studio's or Performer's newest first), each kept as it comes (`keepInRequest`); a Studio or
- * Performer ThePornDB does not have is an empty list. The numbers its Scenes name are stored after.
+ * Performer ThePornDB does not have is an empty list. A Viewer's search with ThePornDB alone (`others`
+ * given: the lists read so far, and ThePornDB asked only when a turn is free) reads the JAV titles and
+ * movies the Owner keeps with its first page.
+ * The numbers its Scenes name are stored after.
  */
-function thePornDBReader(host: Host, tpdb: ThePornDB, ask: Ask, answerBy: number, now: number) {
+function thePornDBReader(host: Host, tpdb: ThePornDB, ask: Ask, answerBy: number, now: number, others?: { read: Set<ThePornDBList>; atOnce: ThePornDB }) {
   const lists = thePornDBListsFor(host, tpdb);
   const numbers: [string, number][] = [];
   let query: Promise<Record<string, string | number> | null> | undefined;
@@ -189,6 +202,27 @@ function thePornDBReader(host: Host, tpdb: ThePornDB, ask: Ask, answerBy: number
     const number = await lists.numberOf(ask.kind === "studio" ? "sites" : "performers", ask.id);
     return number === null ? null : { ...(ask.kind === "studio" ? TPDB_QUERY.site(number) : TPDB_QUERY.performer(number)), ...TPDB_QUERY.newestReleased };
   };
+  /** A search's JAV titles and movies, each list's best page kept; a list that cannot be read in time, and those after it, are left unread. */
+  const otherLists = async (found: number): Promise<number> => {
+    let written = 0;
+    let shown = found;
+    if (!others || ask.kind !== "search" || (await stashDbBeside(host))) return written;
+    try {
+      for (const list of (await listsKept(host)).filter((l) => !others.read.has(l))) {
+        const worthWaiting = shown === 0 || (list === "jav" && releaseProductCode(ask.term) !== null);
+        const from = worthWaiting ? lists : thePornDBListsFor(host, others.atOnce);
+        const got = await from.scenes({ q: ask.term }, 1, PER_PAGE, list);
+        const kept = await keepInRequest(host, got.scenes, now, answerBy);
+        numbers.push(...got.numbers);
+        others.read.add(list);
+        written += kept.written;
+        shown += kept.shown;
+      }
+    } catch {
+      // Paced, slow or failing: Background work reads them.
+    }
+    return written;
+  };
   return {
     async page(page: number) {
       const asked = await (query ??= queryOf());
@@ -197,7 +231,9 @@ function thePornDBReader(host: Host, tpdb: ThePornDB, ask: Ask, answerBy: number
       const got = await lists.scenes(asked, page, PER_PAGE);
       numbers.push(...got.numbers);
       const kept = await keepInRequest(host, got.scenes, now, answerBy);
-      return { count: got.count, scenes: got.scenes.length, ...kept };
+      const more = page === 1 ? await otherLists(kept.shown) : 0;
+      // `shown` is of the Scenes' own list alone: later pages follow it, and the other lists answer rows without the words too.
+      return { count: got.count, scenes: got.scenes.length, ...kept, written: kept.written + more };
     },
     finish: () => rememberThePornDBNumbers(host, numbers),
   };
@@ -209,12 +245,12 @@ function thePornDBReader(host: Host, tpdb: ThePornDB, ask: Ask, answerBy: number
  * request goes at once when the turns are at most `VIEWER_AHEAD_MS` ahead, else takes a later turn
  * and waits for it when it comes in time and no other Viewer's request is waiting on the pace
  * (`client.ts`, `VIEWER_WAIT_KEY`; each turn read back), each `VIEWER_FETCH_MS` at most, none sent
- * with less than `LEAST_FETCH_MS` left before `until`.
+ * with less than `LEAST_FETCH_MS` left before `until`. `waits` false: a later turn is refused, not waited for.
  */
-export function viewerThePornDB(tpdb: ThePornDB, until: number): ThePornDB {
+export function viewerThePornDB(tpdb: ThePornDB, until: number, waits = true): ThePornDB {
   const get = <T>(path: string, query?: Record<string, string | number>): Promise<T | null> => {
     if (until - Date.now() < LEAST_FETCH_MS) return Promise.reject(new ThePornDBError("unreachable", "The Viewer's time for ThePornDB ran out"));
-    return tpdb.getNow<T>(path, query, { aheadMs: VIEWER_AHEAD_MS, deadline: until, timeoutMs: VIEWER_FETCH_MS });
+    return tpdb.getNow<T>(path, query, { aheadMs: VIEWER_AHEAD_MS, ...(waits ? { deadline: until } : {}), timeoutMs: Math.max(1, Math.min(VIEWER_FETCH_MS, until - Date.now())) });
   };
   return { ...tpdb, get, getNow: get };
 }

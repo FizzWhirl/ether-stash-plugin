@@ -274,11 +274,9 @@ export async function feedStep(host: Host, now = Date.now(), clock: () => number
   const tpdb = tpdbKey && !(await stashDbKeyRemoved(host)) ? notingAnswers(thePornDBFor(host, tpdbKey), s) : null;
   // StashDB with its key first, the record; then ThePornDB with its token.
   const sources = catalogueSources({ stashdb: db, theporndb: tpdb, ids: kvIds(host.kv) });
-  // Where a release named by a product code is looked up, while the Owner keeps JAV titles: ThePornDB's
-  // JAV list, then its movies, among which it lists some JAV titles (`theporndb/jav-movies.ts`).
-  const lists = tpdb ? await listsKept(host) : [];
-  const codeLists = tpdb && lists.includes("jav") ? (["jav", "movies"] as const).filter((list) => lists.includes(list)).map((list) => thePornDBSourceFor(host, tpdb, { list })) : [];
-  const named = (title: string, maxAgeDays?: number) => !!sceneName(title, now, maxAgeDays) || (codeLists.length > 0 && releaseProductCode(title) !== null);
+  // Where a release named by a product code is looked up, while the Owner keeps JAV titles: ThePornDB's JAV list.
+  const javList = tpdb && (await listsKept(host)).includes("jav") ? thePornDBSourceFor(host, tpdb, { list: "jav" }) : null;
+  const named = (title: string, maxAgeDays?: number) => !!sceneName(title, now, maxAgeDays) || (javList !== null && releaseProductCode(title) !== null);
   const run = (s.run ??= emptyRun());
   takeRetriesDue(s, now);
   if (s.queue.length === 0 && (s.stashIds?.length ?? 0) === 0 && now >= (readDueAt(s) ?? now)) {
@@ -349,7 +347,7 @@ export async function feedStep(host: Host, now = Date.now(), clock: () => number
         }
         askingThePornDB = source.name === "theporndb";
         scene = await sceneOfQueued(source, queued, now, hint ? Infinity : MAX_AGE_DAYS, ids);
-        if (!scene && source.name === "theporndb") scene = await javTitleOfRelease(codeLists, queued);
+        if (!scene && source.name === "theporndb" && javList) scene = await javTitleOfRelease(javList, queued);
         askingThePornDB = false;
         if (scene) {
           // A ThePornDB Scene is in the Catalogue only once kept; one left out (What to import, a
@@ -498,21 +496,19 @@ async function daysMatches(source: Pick<CatalogueSource, "scenesOn"> & { name?: 
 /**
  * The JAV title a release name starting with a product code is of (`SAVR-242 …`), found on
  * ThePornDB's JAV list (`theporndb/jav-movies.ts`) by the code as the release writes it, then as
- * ThePornDB pads it (`SAVR-00242`), then the same among its movies when `lists` has them, a request
- * each. ThePornDB's search is fuzzy (`SAVR-1242` answered 29 rows, mostly the label's other titles, 2026-12-19), so a row is taken only when its
+ * ThePornDB pads it (`SAVR-00242`), a request each. ThePornDB's search is fuzzy (`SAVR-1242` answered 29 rows, mostly the label's other titles, 2026-12-19), so a row is taken only when its
  * code is the release's code (`sameProductCode`): never on its Performers, title or Studio alone,
  * as rule (f)'s other steps would. Null when the name starts with no code or none has it. A search
  * that found it is not counted as done: when the find cannot be kept yet (StashDB unreachable), it
  * is found again.
  */
-async function javTitleOfRelease(lists: CatalogueSource[], queued: QueuedRelease): Promise<StashScene | null> {
+async function javTitleOfRelease(jav: CatalogueSource, queued: QueuedRelease): Promise<StashScene | null> {
   const title = queued.title ?? "";
   const code = releaseProductCode(title);
   if (!code) return null;
-  const searches = lists.flatMap((list) => codeSearches(code).map((words) => ({ list, words })));
+  const searches = codeSearches(code);
   for (let i = queued.codeSearchesDone ?? 0; i < searches.length; i++) {
-    const { list, words } = searches[i]!;
-    const found = (await list.search(words, PER_PAGE)).filter((sc) => !sc.deleted && sameProductCode(sc.code, code));
+    const found = (await jav.search(searches[i]!, PER_PAGE)).filter((sc) => !sc.deleted && sameProductCode(sc.code, code));
     const best = scenesItNames(found, sceneFacts, title)[0] ?? found[0];
     if (best) return best;
     queued.codeSearchesDone = i + 1;

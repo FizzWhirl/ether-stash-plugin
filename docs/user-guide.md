@@ -230,10 +230,9 @@ ThePornDB's JAV titles and its movies are kept only when **ThePornDB's JAV title
 **ThePornDB's movies** are switched on in the ThePornDB tab (both off at first); then they come
 in the same ways. A JAV title's label is its Studio and its product code (`SAVR-242`) its code: a
 Release in the feed named by that code is Matched to it, as Play finds Releases by it. ThePornDB
-lists some JAV titles among its movies: one whose title starts with its product code is a JAV title
-here too, so it is kept only with both switched on, and a Release named by its code is then looked
-for among the movies when the JAV titles have none. With JAV switched on after a Favourite's history or a
-day was imported with movies, those already passed over are not fetched again by that import. A movie is
+lists some JAV titles a second time among its movies: those copies, told by the product code their
+title starts with, are left out. With ThePornDB alone a search shows its JAV titles and movies
+with its Scenes; when several searches follow each other quickly, they may come a little later. A movie is
 one long Scene, not linked to the Scenes inside it. Rules can tell them apart by **Scene type**
 (JAV or Movie; a Scene has none).
 
