@@ -205,6 +205,31 @@ describe("with only a ThePornDB key, a file ThePornDB does not know", () => {
   );
 });
 
+// #130: the relook asks one Local Scene a request, and saves only the next ones each time.
+it(
+  "the slow relook asks ThePornDB of every Local Scene, saving no long list at each request",
+  withClock(async () => {
+    const files = 130;
+    const hex = (n: number) => (0xabc000 + n).toString(16);
+    const tree = Object.fromEntries(Array.from({ length: files }, (_, i) => [`clip-${i}.mp4`, video({ size: 1_500_000_000 + i, md5: hex(i).padStart(32, "1"), oshash: hex(i).padStart(16, "2"), phash: hex(i).padStart(16, "3") })]));
+    const w = install(tree);
+    await scan(w);
+    const before = hashLookups(w.tpdb).length;
+    mock.timers.setTime(Date.now() + 8 * DAY);
+    let longest = 0;
+    const put = w.host.kv.put.bind(w.host.kv);
+    w.host.kv.put = (key, value) => {
+      const run = key === "local/scan" ? (JSON.parse(value) as { run?: { relook?: string[]; relookOnThePornDB?: string[] } }).run : undefined;
+      if (run && !run.relook) longest = Math.max(longest, run.relookOnThePornDB?.length ?? 0);
+      return put(key, value);
+    };
+    await scan(w);
+    const asked = hashLookups(w.tpdb).slice(before).map((u) => u.pathname);
+    assert.equal(new Set(asked).size, files);
+    assert.ok(longest > 0 && longest <= 50, `${longest} saved at once`);
+  }),
+);
+
 describe("with both keys", () => {
   it(
     "StashDB is asked first: a file it knows is never looked up on ThePornDB",

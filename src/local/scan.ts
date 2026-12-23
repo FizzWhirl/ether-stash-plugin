@@ -80,6 +80,7 @@ import { LocalSceneDetailsStore } from "./details.ts";
 import { writeLocalScene } from "./scenes.ts";
 import { noteIgnored } from "./ignored.ts";
 import { expireFolds, foldLocalScene } from "./fold.ts";
+import { clearParked, FRONT, park, takeParked, type Parked } from "./parked.ts";
 import { ByContent, movedRecord, pairMoves, probeForMoves, type MoveCandidate } from "./moves.ts";
 import { claimFile, type ClaimContext } from "./claim.ts";
 import { contentKey, LocalFileStore, sceneOfRecord, type LocalFileRecord } from "./store.ts";
@@ -221,8 +222,10 @@ export interface ScanRun {
   lastCallAt: number;
   /** Folders still to list; the files wait until every folder is listed. */
   folders: Folder[];
-  /** New or changed files waiting for their probe, hash and identification. */
+  /** New or changed files waiting for their probe, hash and identification: the next ones, once the rest are parked. */
   queue: Queued[];
+  /** The files waiting after `queue`, in their own keys (`parked.ts`); `filesWaiting` counts both. */
+  queueParked?: Parked;
   counts: ScanCounts;
   hashing?: { id: string; startedAt?: number; lastBytes?: number; lastProgressAt?: number };
   /** When the scan first waited for a busy Ether folder-hash slot (`claim.ts`). */
@@ -247,6 +250,8 @@ export interface ScanRun {
   relook?: string[];
   /** The slow relook's Local Scenes StashDB had nothing for, still to look up on ThePornDB by pHash (#13). */
   relookOnThePornDB?: string[];
+  /** Those after `relookOnThePornDB`, in their own keys (`parked.ts`). */
+  relookParked?: Parked;
   /** Local Scenes still to write again in the current `LOCAL_SCENE_SHAPE`. Absent until the scan's end gets there. */
   reshaping?: string[];
   /** StashDB Scenes whose numbered parts, identified before #176, are still to split off (`PARTS_SPLIT_KEY`). */
@@ -495,6 +500,9 @@ async function listFolder(host: Host, folder: Folder, known: Known, run: ScanRun
   for (const d of known.dirsIn(root, path)) if (!seen.has(d)) for (const p of known.filesUnder(root, d)) run.unlisted.push({ root, path: p });
 }
 
+/** How many files of the run wait to be read, those parked included. */
+export const filesWaiting = (run: ScanRun): number => run.queue.length + (run.queueParked?.entries ?? 0);
+
 export type ScanStep = Pick<TaskStep, "done" | "progress" | "continueInMs" | "refused">;
 
 /** The Owner's sentence for a finished scan: its counts that are not 0, or "Nothing new." */
@@ -514,7 +522,7 @@ function sentenceOf(c: ScanCounts): string {
 /** A scan so far, in detail: a running job's line, and the finished scan's line in the add-on's log. */
 function progressOf(run: ScanRun | ScanCounts, listing: boolean): string {
   const c = "counts" in run ? run.counts : run;
-  const left = "queue" in run ? run.queue.length : 0;
+  const left = "queue" in run ? filesWaiting(run) : 0;
   const head = `Listed ${c.listed} ${c.listed === 1 ? "file" : "files"}${listing ? " so far" : ""}, ${c.changed} new or changed`;
   const body = `; ${c.identified} identified as Scenes, ${c.unmatched} made Local Scenes, ${c.setAside} passed over (not videos, or unreadable)`;
   const retry = c.retry > 0 ? `, ${c.retry} to try again next scan` : "";
@@ -531,6 +539,7 @@ export async function localScanStep(host: Host, options: { stashdb?: StashDB; no
   if (!s.run) {
     const roots = await rootsForScanStart(host);
     if (roots.length === 0 && !(await store.anyInLibrary())) return { done: true, progress: "No folder picked for the local library." };
+    await clearParked(host.kv);
     s.run = { startedAt: started, lastCallAt: started, folders: roots.map((root) => ({ root, path: "", depth: 0 })), queue: [], counts: emptyCounts(), unlisted: [] };
     delete s.asked;
     delete s.settleAt;
@@ -615,6 +624,23 @@ export async function localScanStep(host: Host, options: { stashdb?: StashDB; no
   };
 
   const ctx: ClaimContext = { host, run, healthyMs: s.healthyMs ?? 0, store, db, sources, source, filters, performers, detailsStore, clock, record, fold, contents };
+  // The listings are judged: only the next files stay in the state (also a run an earlier version began, and the relook's).
+  if (run.queue.length > FRONT) {
+    const { front, parked } = await park(host.kv, "files", run.queue);
+    run.queue = front;
+    run.queueParked = parked;
+    await writeState(host, s);
+  }
+  const nextFiles = async (): Promise<void> => {
+    while (run.queue.length === 0 && run.queueParked) {
+      const { front, parked } = await takeParked<Queued>(host.kv, "files", run.queueParked);
+      run.queue = front;
+      if (parked) run.queueParked = parked;
+      else delete run.queueParked;
+      await writeState(host, s);
+    }
+  };
+  await nextFiles();
   let claimed = 0;
   while (run.queue.length > 0 && (claimed === 0 || clock() - started < CALL_BUDGET_MS)) {
     claimed++;
@@ -622,6 +648,7 @@ export async function localScanStep(host: Host, options: { stashdb?: StashDB; no
     if (claim === "again") continue;
     if (claim !== "taken") return pause(progressOf(run, false), claim.wait, claim.refused);
     run.queue.shift();
+    await nextFiles();
   }
 
   if (run.queue.length > 0) {
@@ -678,10 +705,24 @@ export async function localScanStep(host: Host, options: { stashdb?: StashDB; no
         break;
       }
     }
+    if (!run.relook && (run.relookOnThePornDB?.length ?? 0) > FRONT) {
+      const { front, parked } = await park(host.kv, "relook", run.relookOnThePornDB!);
+      run.relookOnThePornDB = front;
+      run.relookParked = parked;
+      await writeState(host, s);
+    }
     let relookedTpdb = 0;
     while (!run.relook && run.relookOnThePornDB && (relookedTpdb === 0 || clock() - started < CALL_BUDGET_MS)) {
       relookedTpdb++;
       const [id] = run.relookOnThePornDB;
+      if (id === undefined && run.relookParked) {
+        const { front, parked } = await takeParked<string>(host.kv, "relook", run.relookParked);
+        run.relookOnThePornDB = front;
+        if (parked) run.relookParked = parked;
+        else delete run.relookParked;
+        await writeState(host, s);
+        continue;
+      }
       if (id === undefined) {
         delete run.relookOnThePornDB;
         s.relookedAt = run.startedAt;
@@ -696,13 +737,14 @@ export async function localScanStep(host: Host, options: { stashdb?: StashDB; no
           if (caught instanceof ThePornDBError && caught.failure === "paced") return pause("Looking Local Scenes up again on ThePornDB.", caught.retryInMs, { hadTurn: caught.hadTurn });
           // ThePornDB failed or is cooling down after a 429: the next scan tries again.
           delete run.relookOnThePornDB;
+          delete run.relookParked;
           break;
         }
         const scene = sceneOf(verdict);
         if (scene) await fold(id, scene);
       }
       run.relookOnThePornDB = run.relookOnThePornDB.slice(1);
-      if (run.relookOnThePornDB.length === 0) {
+      if (run.relookOnThePornDB.length === 0 && !run.relookParked) {
         delete run.relookOnThePornDB;
         s.relookedAt = run.startedAt;
         break;

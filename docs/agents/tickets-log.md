@@ -1302,3 +1302,13 @@ Performer, Studio or Tag take StashDB ids only. No kind item field or manifest p
 - **One gap:** a field takes one condition, so with the StashDB key removed later, the saved Scope still shows its year or
   its days.
 - **`ether-watch` follows stable releases only:** run on main, it reads main's own pins.
+
+## #130 A scan saves only its next files (2026-12-23)
+
+- **`local/parked.ts`:** a long list of `ScanRun` keeps its next 50 entries in `local/scan`, the rest 50 a key, each
+  written once: the waiting files (`queueParked`, counted by `filesWaiting`) and the relook's Local Scenes for ThePornDB
+  (`relookParked`). A new list worked through a request or a hash job at a time goes the same way.
+- **Order:** keys, then the state naming them. Keys stay until the next scan starts: the page's buttons write back a state
+  read a moment before, which may name a key taken since. A key whose read fails is tried again, never passed over.
+- **Measured in the tests** (4 polls a hash job): about 25 KB saved a file at 100 and at 400 files; before, 45 KB and 169 KB.
+- **Not changed:** the listing's own calls and the move probes still save the whole list, a few calls a scan.

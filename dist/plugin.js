@@ -6244,18 +6244,18 @@
 
   // src/theporndb/source.ts
   function kvIds(kv) {
-    const keyOf9 = (k) => `${IDS_PREFIX}${fnvBucket(k.toLowerCase())}`;
+    const keyOf10 = (k) => `${IDS_PREFIX}${fnvBucket(k.toLowerCase())}`;
     return {
       async get(k) {
         try {
-          const n2 = (await readNumbers(kv, keyOf9(k)))[k.toLowerCase()];
+          const n2 = (await readNumbers(kv, keyOf10(k)))[k.toLowerCase()];
           return typeof n2 === "number" && Number.isFinite(n2) ? n2 : void 0;
         } catch {
           return void 0;
         }
       },
       async put(k, n2) {
-        await writeNumbers(kv, keyOf9(k), [[k.toLowerCase(), n2]]);
+        await writeNumbers(kv, keyOf10(k), [[k.toLowerCase(), n2]]);
       }
     };
   }
@@ -13605,9 +13605,9 @@ Answer with the JSON object only.` }
   function live2(host, answerBy = viewerAnswerBy(void 0, Date.now())) {
     let client;
     let stopped2 = false;
-    const keyOf9 = (path, query) => `${path}?${Object.keys(query).sort().map((k) => `${k}=${query[k]}`).join("&")}`;
+    const keyOf10 = (path, query) => `${path}?${Object.keys(query).sort().map((k) => `${k}=${query[k]}`).join("&")}`;
     async function kept2(path, query) {
-      const key = keyOf9(path, query);
+      const key = keyOf10(path, query);
       const entry = (await readBucket2(host, bucketOf7(key))).e[key];
       return entry && Date.now() - entry.at < LIVE_KEEP_MS ? entry.a : void 0;
     }
@@ -13632,7 +13632,7 @@ Answer with the JSON object only.` }
         try {
           const answer4 = await tpdb.getNow(path, query);
           const shaped = answer4 === null ? null : shape(answer4);
-          await keep5(keyOf9(path, query), shaped);
+          await keep5(keyOf10(path, query), shaped);
           return shaped;
         } catch {
           stopped2 = true;
@@ -20071,6 +20071,35 @@ Answer with the JSON object only.` }
     return fail("Choose whether to remove the file or restore it.");
   }
 
+  // src/local/parked.ts
+  var FRONT = 50;
+  var PREFIX6 = "local/scan-parked/";
+  var keyOf6 = (list, n2) => `${PREFIX6}${list}/${n2}`;
+  async function park(kv, list, all) {
+    let end = 0;
+    for (let i = FRONT; i < all.length; i += FRONT) await kv.put(keyOf6(list, end++), JSON.stringify(all.slice(i, i + FRONT)));
+    return { front: all.slice(0, FRONT), parked: { next: 0, end, entries: all.length - FRONT } };
+  }
+  async function takeParked(kv, list, parked) {
+    const raw = await kv.get(keyOf6(list, parked.next));
+    const next = parked.next + 1;
+    return {
+      front: entriesOf(raw),
+      ...next < parked.end ? { parked: { next, end: parked.end, entries: Math.max(0, parked.entries - FRONT) } } : {}
+    };
+  }
+  function entriesOf(raw) {
+    try {
+      const list = raw ? JSON.parse(raw) : null;
+      return Array.isArray(list) ? list : [];
+    } catch {
+      return [];
+    }
+  }
+  async function clearParked(kv) {
+    for (const key of await kv.list(PREFIX6) ?? []) await kv.delete(key);
+  }
+
   // src/local/moves.ts
   init_scene_id();
   init_model();
@@ -20851,6 +20880,7 @@ Answer with the JSON object only.` }
     for (const p of known2.filesIn(root, path)) if (!seen.has(p)) run.unlisted.push({ root, path: p });
     for (const d of known2.dirsIn(root, path)) if (!seen.has(d)) for (const p of known2.filesUnder(root, d)) run.unlisted.push({ root, path: p });
   }
+  var filesWaiting = (run) => run.queue.length + (run.queueParked?.entries ?? 0);
   function sentenceOf3(c) {
     const removed = c.removed ?? 0;
     return countsSentence([
@@ -20865,7 +20895,7 @@ Answer with the JSON object only.` }
   }
   function progressOf2(run, listing) {
     const c = "counts" in run ? run.counts : run;
-    const left = "queue" in run ? run.queue.length : 0;
+    const left = "queue" in run ? filesWaiting(run) : 0;
     const head = `Listed ${c.listed} ${c.listed === 1 ? "file" : "files"}${listing ? " so far" : ""}, ${c.changed} new or changed`;
     const body = `; ${c.identified} identified as Scenes, ${c.unmatched} made Local Scenes, ${c.setAside} passed over (not videos, or unreadable)`;
     const retry = c.retry > 0 ? `, ${c.retry} to try again next scan` : "";
@@ -20879,6 +20909,7 @@ Answer with the JSON object only.` }
     if (!s.run) {
       const roots = await rootsForScanStart(host);
       if (roots.length === 0 && !await store.anyInLibrary()) return { done: true, progress: "No folder picked for the local library." };
+      await clearParked(host.kv);
       s.run = { startedAt: started, lastCallAt: started, folders: roots.map((root) => ({ root, path: "", depth: 0 })), queue: [], counts: emptyCounts(), unlisted: [] };
       delete s.asked;
       delete s.settleAt;
@@ -20951,6 +20982,22 @@ Answer with the JSON object only.` }
       run.counts.folded = (run.counts.folded ?? 0) + 1;
     };
     const ctx = { host, run, healthyMs: s.healthyMs ?? 0, store, db, sources, source, filters, performers, detailsStore, clock, record, fold: fold2, contents };
+    if (run.queue.length > FRONT) {
+      const { front, parked } = await park(host.kv, "files", run.queue);
+      run.queue = front;
+      run.queueParked = parked;
+      await writeState3(host, s);
+    }
+    const nextFiles = async () => {
+      while (run.queue.length === 0 && run.queueParked) {
+        const { front, parked } = await takeParked(host.kv, "files", run.queueParked);
+        run.queue = front;
+        if (parked) run.queueParked = parked;
+        else delete run.queueParked;
+        await writeState3(host, s);
+      }
+    };
+    await nextFiles();
     let claimed = 0;
     while (run.queue.length > 0 && (claimed === 0 || clock() - started < CALL_BUDGET_MS2)) {
       claimed++;
@@ -20958,6 +21005,7 @@ Answer with the JSON object only.` }
       if (claim === "again") continue;
       if (claim !== "taken") return pause2(progressOf2(run, false), claim.wait, claim.refused);
       run.queue.shift();
+      await nextFiles();
     }
     if (run.queue.length > 0) {
       return pause2(progressOf2(run, false), 0);
@@ -21007,10 +21055,24 @@ Answer with the JSON object only.` }
           break;
         }
       }
+      if (!run.relook && (run.relookOnThePornDB?.length ?? 0) > FRONT) {
+        const { front, parked } = await park(host.kv, "relook", run.relookOnThePornDB);
+        run.relookOnThePornDB = front;
+        run.relookParked = parked;
+        await writeState3(host, s);
+      }
       let relookedTpdb = 0;
       while (!run.relook && run.relookOnThePornDB && (relookedTpdb === 0 || clock() - started < CALL_BUDGET_MS2)) {
         relookedTpdb++;
         const [id] = run.relookOnThePornDB;
+        if (id === void 0 && run.relookParked) {
+          const { front, parked } = await takeParked(host.kv, "relook", run.relookParked);
+          run.relookOnThePornDB = front;
+          if (parked) run.relookParked = parked;
+          else delete run.relookParked;
+          await writeState3(host, s);
+          continue;
+        }
         if (id === void 0) {
           delete run.relookOnThePornDB;
           s.relookedAt = run.startedAt;
@@ -21024,13 +21086,14 @@ Answer with the JSON object only.` }
           } catch (caught) {
             if (caught instanceof ThePornDBError && caught.failure === "paced") return pause2("Looking Local Scenes up again on ThePornDB.", caught.retryInMs, { hadTurn: caught.hadTurn });
             delete run.relookOnThePornDB;
+            delete run.relookParked;
             break;
           }
           const scene = sceneOf(verdict);
           if (scene) await fold2(id, scene);
         }
         run.relookOnThePornDB = run.relookOnThePornDB.slice(1);
-        if (run.relookOnThePornDB.length === 0) {
+        if (run.relookOnThePornDB.length === 0 && !run.relookParked) {
           delete run.relookOnThePornDB;
           s.relookedAt = run.startedAt;
           break;
@@ -22786,7 +22849,7 @@ Answer with the JSON object only.` }
   var FAVOURITE = "favourite";
   var HISTORY_PER_PAGE = 100;
   var RETRY_MS = 5 * 6e4;
-  var keyOf6 = (of) => `${STASHDB_HISTORY_PREFIX}${of.kind}/${of.id.toLowerCase()}`;
+  var keyOf7 = (of) => `${STASHDB_HISTORY_PREFIX}${of.kind}/${of.id.toLowerCase()}`;
   async function readWalk(host, key) {
     try {
       const raw = await host.kv.get(key);
@@ -22812,14 +22875,14 @@ Answer with the JSON object only.` }
   }
   async function wantStashDbHistory(host, of, reason, now = Date.now()) {
     if (!isStashDbId(of.id)) return;
-    const key = keyOf6(of);
+    const key = keyOf7(of);
     const known2 = await readWalk(host, key);
     if (known2?.for.includes(reason)) return;
     const walk2 = known2 ? { ...known2, for: [...known2.for, reason] } : { v: 1, of: { kind: of.kind, id: of.id.toLowerCase() }, for: [reason], since: now, page: 1, kept: 0 };
     await host.kv.put(key, JSON.stringify(walk2));
   }
   async function unwantStashDbHistory(host, of, reason) {
-    const key = keyOf6(of);
+    const key = keyOf7(of);
     const known2 = await readWalk(host, key);
     if (!known2?.for.includes(reason)) return;
     const rest = known2.for.filter((r) => r !== reason);
@@ -22935,7 +22998,7 @@ Answer with the JSON object only.` }
     return kept2.find((l) => !walked.includes(l)) ?? null;
   }
   var ofStashDB = (of) => of.kind === "studio" && sourceOfId(of.id) === "stashdb";
-  var keyOf7 = (of) => `${HISTORY_PREFIX}${of.kind}/${ofStashDB(of) ? `stashdb-${of.id.toLowerCase()}` : thePornDBUuidOf(of.id)}`;
+  var keyOf8 = (of) => `${HISTORY_PREFIX}${of.kind}/${ofStashDB(of) ? `stashdb-${of.id.toLowerCase()}` : thePornDBUuidOf(of.id)}`;
   var twinReason = (stashId) => `stashdb:${stashId.toLowerCase()}`;
   async function readWalk2(host, key) {
     try {
@@ -22968,7 +23031,7 @@ Answer with the JSON object only.` }
   async function wantHistory(host, of, reason, now = Date.now()) {
     if (!of.id.toLowerCase().startsWith(THEPORNDB_PREFIX) && !ofStashDB(of)) return;
     if (!await readThePornDBKey(host)) return;
-    const key = keyOf7(of);
+    const key = keyOf8(of);
     const known2 = await readWalk2(host, key);
     if (known2?.for.includes(reason)) return;
     const walk2 = known2 ? { ...known2, for: [...known2.for, reason] } : { v: 1, of: { kind: of.kind, id: of.id.toLowerCase() }, for: [reason], since: now, page: 1, kept: 0 };
@@ -22976,7 +23039,7 @@ Answer with the JSON object only.` }
     if (of.kind === "studio" && !ofStashDB(of)) await noteSetup(host, "studioImported", now);
   }
   async function unwantHistory(host, of, reason) {
-    const key = keyOf7(of);
+    const key = keyOf8(of);
     const known2 = await readWalk2(host, key);
     if (!known2?.for.includes(reason)) return;
     const rest = known2.for.filter((r) => r !== reason);
@@ -23832,7 +23895,7 @@ Answer with the JSON object only.` }
     return { messages: [{ role: "system", content: LEARN_SYSTEM }, { role: "user", content: JSON.stringify(user) }], schema: learnSchema() };
   }
   var KEY_ALIASES = { tags: "tag", performers: "performer", studios: "studio", network: "studio", hair_color: "hair", haircolor: "hair", eye: "eyes", eye_color: "eyes", eyecolor: "eyes", nationality: "country", ages: "age" };
-  var keyOf8 = (k) => {
+  var keyOf9 = (k) => {
     const key = k.trim().toLowerCase();
     return KEY_ALIASES[key] ?? key;
   };
@@ -23848,7 +23911,7 @@ Answer with the JSON object only.` }
     }
     if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
     const m = {};
-    for (const [k, v] of Object.entries(raw)) m[keyOf8(k)] ??= v;
+    for (const [k, v] of Object.entries(raw)) m[keyOf9(k)] ??= v;
     const has = (field, value) => reader.has(field, value).catch(() => false);
     const named3 = (key) => Array.isArray(m[key]) && m[key].length === 1 ? m[key][0] : m[key];
     if (truthy(m.unknown)) return "unknown";
@@ -26774,7 +26837,7 @@ ${phrase}`);
   }
   async function localScanCountRows(host) {
     const s = await readScanState(host);
-    if (s.run) return countRows(s.run.counts, s.run.queue.length);
+    if (s.run) return countRows(s.run.counts, filesWaiting(s.run));
     return s.last ? countRows(s.last, 0) : [];
   }
   async function localLibraryPage(host, query = {}, now = Date.now()) {

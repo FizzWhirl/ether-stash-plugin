@@ -21,7 +21,7 @@ import { n } from "../numbers.ts";
 import type { Host } from "../host.ts";
 import { button, row, table, when, type Row } from "../status/view.ts";
 import { LOCAL_CONFIRM_LOSS_ACTION, LOCAL_REMOVE_MISSING_ACTION, missingWaitMs } from "./missing.ts";
-import { LOCAL_SCAN_ACTION, nextScanAt, RELOOK_DAYS, readScanState, scanRunning, warningText, type ScanCounts, type ScanState } from "./scan.ts";
+import { filesWaiting, LOCAL_SCAN_ACTION, nextScanAt, RELOOK_DAYS, readScanState, scanRunning, warningText, type ScanCounts, type ScanState } from "./scan.ts";
 import { knownLocalRoots, picksChanged } from "./roots.ts";
 import { GUESS_LABEL, LocalSceneDetailsStore, type LocalSceneDetails } from "./details.ts";
 import { editingScene, editorValues, LOCAL_CONFIRM_ACTION, LOCAL_EDIT_ACTION, LOCAL_EDIT_CLOSE_ACTION, LOCAL_EDIT_PICK_ACTION } from "./edit.ts";
@@ -490,7 +490,7 @@ function countRows(c: ScanCounts, waiting: number): Row[] {
  */
 export async function localScanCountRows(host: Host): Promise<LocalScanCountRow[]> {
   const s = await readScanState(host);
-  if (s.run) return countRows(s.run.counts, s.run.queue.length);
+  if (s.run) return countRows(s.run.counts, filesWaiting(s.run));
   return s.last ? countRows(s.last, 0) : [];
 }
 
