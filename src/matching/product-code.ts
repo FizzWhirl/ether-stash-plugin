@@ -1,7 +1,7 @@
 // Product codes (`MIDE-709`, `SAVR-01242`): a label's letters, a dash, its number. One reading for
 // every place that reads one: rule (f)'s code shortcut and Play's search (a code at a title's
 // start), and ThePornDB's JAV titles (`theporndb/jav-movies.ts`: the code in `external_id`, a JAV
-// title among its movies, and a release named by one).
+// title's copy among its movies, and a release named by one).
 //
 // The same code is written with more or fewer leading zeros (`SAVR-242`, `SAVR-0242`, `SAVR-00242`
 // a catalogue pads to five digits), so two codes are compared as `normalCode` writes them.

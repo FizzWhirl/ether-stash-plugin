@@ -104,10 +104,10 @@ describe("JAV titles and movies from ThePornDB", () => {
     assert.deepEqual(keptTitles(w), ["Chemistry Class"]);
   }));
 
-  it("reads a JAV title ThePornDB lists among its movies as a JAV title: kept only with both switched on", withClock(T0, async () => {
-    // As `/movies?q=SSIS` answered on 2026-12-23: typed `Movie`, the code in the title and `external_id`.
-    const listed = entry(20, "Movie", "Ssis-196 - Chemistry After Work", kmp, "2026-12-13", "ssis-196");
-    const padded = entry(21, "Movie", "SAVR-01300: Chemistry At Night", kmp, "2026-12-13", "savr1300");
+  it("leaves out ThePornDB's second copy of a JAV title among its movies, and shows the title once", withClock(T0, async () => {
+    // As `/movies?q=SSIS` answered on 2026-12-23: typed `Movie`, the code in the title and `external_id`; its `/jav` twin dated four days later.
+    const twin = entry(19, "JAV", "SSIS-196: Chemistry After Work", kmp, "2026-12-17", "ssis-196");
+    const copies = [entry(20, "Movie", "Ssis-196 - Chemistry After Work", kmp, "2026-12-13", "ssis-196"), entry(21, "Movie", "SAVR-01300: Chemistry At Night", kmp, "2026-12-13", "savr1300")];
     // Movies: a shop's number, a title with no code, and a code that is not the title's.
     const films = [
       entry(22, "Movie", "Japanese Chemistry", kmp, "2026-12-12", "dvd57059"),
@@ -118,33 +118,95 @@ describe("JAV titles and movies from ThePornDB", () => {
     const filmTitles = [movie.title, ...films.map((f) => f.title)];
     const run = async (settings: Record<string, unknown>) => {
       const w = install(settings);
-      w.tpdb.movies.push(listed, padded, ...films);
+      w.tpdb.jav.push(twin);
+      w.tpdb.movies.push(...copies, ...films);
       await findScenes(w, { q: "Chemistry" });
       await runBackgroundWork(w);
       return w;
     };
-    assert.deepEqual(keptTitles(await run({ movies: true })), [plain.title, ...filmTitles].sort(), "not kept while JAV is off");
+    assert.deepEqual(keptTitles(await run({ movies: true })), [plain.title, ...filmTitles].sort());
     const javOnly = await run({ jav: true });
-    assert.deepEqual(keptTitles(javOnly), [plain.title], "movies off: ThePornDB's movies are not read");
-    assert.equal(asked(javOnly, "/movies"), 0);
+    assert.deepEqual([keptTitles(javOnly), asked(javOnly, "/movies")], [[plain.title, twin.title].sort(), 0]);
+    assert.deepEqual(keptTitles(await run({ jav: true, movies: true })), [plain.title, ...filmTitles, twin.title].sort());
+  }));
 
-    const w = await run({ jav: true, movies: true });
-    assert.deepEqual(keptTitles(w), [plain.title, ...filmTitles, listed.title, padded.title].sort());
-    const typeOf = (title: string) => w.kept().find((i) => i.title === title)?.fields?.sceneType;
-    assert.deepEqual([typeOf(listed.title), typeOf(padded.title), ...filmTitles.map(typeOf)], ["JAV", "JAV", ...filmTitles.map(() => "Movie")]);
-    const shown = (await findScenes(w, { q: "Chemistry" })).scenes;
-    const codeOf = (title: string) => shown.find((s) => s.title === title)?.code;
-    assert.deepEqual([codeOf(listed.title), codeOf(padded.title), ...filmTitles.map(codeOf)], ["SSIS-196", "SAVR-1300", ...filmTitles.map(() => null)]);
-
-    // Its changes and its record are read from /movies, the only list that answers its id.
-    const stamp = new Date(Date.now() + 30 * 60_000).toISOString();
-    w.tpdb.movies = w.tpdb.movies.map((m) => (m.id === listed.id ? { ...m, title: "Ssis-196 - Renamed", last_updated: stamp } : m));
-    mock.timers.setTime(Date.now() + 2 * 3_600_000);
+  it("answers a search with its JAV titles and movies at once, and leaves those ThePornDB's pace holds back to Background work", withClock(T0, async () => {
+    const w = install({ jav: true, movies: true });
+    const titles = async (q: string) => (await findScenes(w, { q })).scenes.map((s) => s.title);
+    assert.deepEqual(await titles("SAVR-01242"), [javTitle.title]);
+    const searches = () => w.tpdb.received.map((r) => new URL(r.url)).filter((u) => u.searchParams.has("q")).map((u) => u.pathname);
+    assert.deepEqual(searches(), ["/scenes", "/jav", "/movies"]);
     await runBackgroundWork(w);
-    assert.ok(keptTitles(w).includes("Ssis-196 - Renamed"));
-    const sources = await installSources(w.h, { stashdb: null });
-    assert.equal((await sources.scene(`tpdb-${listed.id}`))?.title, "Ssis-196 - Renamed");
-    assert.equal(asked(w, `/jav/${listed.id}`) + asked(w, `/scenes/${listed.id}`), 0);
+    assert.equal(searches().length, 3, "nothing is asked twice");
+
+    // ThePornDB's next three turns taken: a search that found a Scene waits for none more, one that found nothing does.
+    const busy = async (q: string, ...scenes: TpdbScene[]) => {
+      const b = install({ jav: true, movies: true });
+      b.tpdb.scenes.push(...scenes);
+      await findScenes(b, { q: "Nothing Of The Name" });
+      b.tpdb.received.length = 0;
+      await findScenes(b, { q });
+      return b.tpdb.received.map((r) => new URL(r.url).pathname);
+    };
+    assert.deepEqual(await busy("Chemistry"), ["/scenes"]);
+    assert.deepEqual((await busy("SAVR-01242")).slice(0, 2), ["/scenes", "/jav"]);
+    assert.deepEqual(await busy("SAVR-01242", entry(8, "Scene", "SAVR-01242 Fan Edit", bellesa, "2026-12-14", "x")), ["/scenes", "/jav"], "a product code is worth waiting for");
+
+    const paced = install({ jav: true, movies: true });
+    const fetch = paced.h.http.fetch.bind(paced.h.http);
+    let refuse = true;
+    (paced.h.http as { fetch: typeof fetch }).fetch = ((r: Parameters<typeof fetch>[0]) => {
+      if (refuse && new URL(r.url).pathname === "/movies") throw new Error("timed out");
+      return fetch(r);
+    }) as typeof fetch;
+    assert.deepEqual((await findScenes(paced, { q: "Chemistry" })).scenes.map((s) => s.title), [plain.title]);
+    refuse = false;
+    await runBackgroundWork(paced);
+    assert.deepEqual(keptTitles(paced), [plain.title, movie.title].sort());
+    assert.equal(paced.tpdb.received.filter((r) => new URL(r.url).pathname === "/jav" && new URL(r.url).searchParams.has("q")).length, 1, "the list read already is not read again");
+  }));
+
+  it("reads page 2 of a search from ThePornDB however many JAV titles page 1 brought", withClock(T0, async () => {
+    const w = install({ jav: true });
+    w.tpdb.scenes = Array.from({ length: 60 }, (_, i) => entry(200 + i, "Scene", `Chemistry Lesson ${i}`, bellesa, "2026-12-14", null));
+    w.tpdb.jav = Array.from({ length: 25 }, (_, i) => entry(300 + i, "JAV", `SAVR-0${2000 + i}: Chemistry`, kmp, "2026-12-16", `savr-0${2000 + i}`));
+    await findScenes(w, { q: "Chemistry", page: 1, per_page: 25 });
+    await findScenes(w, { q: "Chemistry", page: 2, per_page: 25 });
+    assert.ok(w.tpdb.received.some((r) => new URL(r.url).pathname === "/scenes" && new URL(r.url).searchParams.get("page") === "2"));
+  }));
+
+  it("leaves a list it could not read to Background work when the same words are asked again after a day too", withClock(T0, async () => {
+    const w = install({ jav: true, movies: true });
+    await findScenes(w, { q: "Chemistry" });
+    await runBackgroundWork(w);
+    const later = entry(26, "Movie", "Perfect Chemistry 9", bellesa, "2026-12-17", "3200009");
+    w.tpdb.movies.push(later);
+    mock.timers.setTime(Date.now() + 25 * 3_600_000);
+    const fetch = w.h.http.fetch.bind(w.h.http);
+    let refuse = true;
+    (w.h.http as { fetch: typeof fetch }).fetch = ((r: Parameters<typeof fetch>[0]) => {
+      if (refuse && new URL(r.url).pathname === "/movies") throw new Error("timed out");
+      return fetch(r);
+    }) as typeof fetch;
+    await findScenes(w, { q: "Chemistry" });
+    assert.ok(!keptTitles(w).includes(later.title));
+    refuse = false;
+    await runBackgroundWork(w);
+    assert.ok(keptTitles(w).includes(later.title));
+  }));
+
+  it("asks the same words again once a switch is turned on, not a day later", withClock(T0, async () => {
+    const settings: Record<string, unknown> = {};
+    const w = install(settings);
+    const titles = async () => (await findScenes(w, { q: "SAVR-01242" })).scenes.map((s) => s.title);
+    assert.deepEqual(await titles(), []);
+    settings.jav = true;
+    assert.deepEqual(await titles(), [javTitle.title]);
+    settings.movies = true;
+    await titles();
+    const before = w.tpdb.received.length;
+    await titles();
+    assert.equal(w.tpdb.received.length, before, "nothing changed: not asked again within the day");
   }));
 
   it("keeps only the kinds switched on", withClock(T0, async () => {
@@ -194,30 +256,6 @@ describe("JAV titles and movies from ThePornDB", () => {
     await runBackgroundWork(w);
     assert.deepEqual(keptTitles(w), [javTitle.title]);
     assert.equal(w.kept()[0]!.fields?.availability, "yes", "its Release is stored: it plays now");
-  }));
-
-  it("Matches a Release to a JAV title listed among the movies, asked for only when /jav has none", withClock(T0, async () => {
-    const listed = entry(20, "Movie", "Ssis-196 - After Work", kmp, "2026-12-13", "ssis-196");
-    const release = (title: string, k: number): Candidate => ({ title, infoHash: k.toString(16).padStart(40, "0"), seeders: 10, indexer: "x", cached: true });
-    const run = async (settings: Record<string, unknown>, title: string) => {
-      const w = install(settings);
-      // A movie the search answers too, whose own code is not the release's.
-      w.tpdb.movies.unshift(entry(24, "Movie", "SSIS-196 Remembered", kmp, "2026-12-12", "ssis-198"));
-      w.tpdb.movies.push(listed);
-      w.indexed.push(release(title, 1));
-      await runBackgroundWork(w);
-      return w;
-    };
-    const w = await run({ jav: true, movies: true }, "SSIS-196 1080p");
-    assert.deepEqual(keptTitles(w), [listed.title]);
-    assert.equal(w.kept()[0]!.fields?.availability, "yes");
-    const paths = w.tpdb.received.map((r) => new URL(r.url)).filter((u) => u.searchParams.has("q")).map((u) => `${u.pathname} ${u.searchParams.get("q")}`);
-    assert.deepEqual(paths, ["/jav SSIS-196", "/jav SSIS-00196", "/movies SSIS-196"], "each asked once");
-    assert.deepEqual(keptTitles(await run({ jav: true, movies: true }, "SSIS-197 1080p")), []);
-    const javOnly = await run({ jav: true }, "SSIS-196 1080p");
-    assert.deepEqual([keptTitles(javOnly), asked(javOnly, "/movies")], [[], 0]);
-    const found = await run({ jav: true, movies: true }, "SAVR-1242 1080p");
-    assert.deepEqual([keptTitles(found), asked(found, "/movies")], [[javTitle.title], 0]);
   }));
 
   it("takes a JAV title only when its product code is the release's, whatever else the release names", withClock(T0, async () => {

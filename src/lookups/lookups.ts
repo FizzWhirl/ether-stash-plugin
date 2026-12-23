@@ -159,6 +159,8 @@ export interface LookupAdapter {
   asksTag?(id: string): boolean;
   /** A Studio's, Performer's or Tag's id as its ask's key names it. */
   keyId(id: string): string;
+  /** The lists a search reads beside the source's Scenes, as the Owner has them switched on (ThePornDB's JAV titles and movies). */
+  searchLists?(host: Host): Promise<string[]>;
   /** The source within a request; null when it cannot be asked (no key saved). */
   connect(host: Host): Promise<LookupConnection | null>;
   /**
@@ -168,8 +170,12 @@ export interface LookupAdapter {
   besideList?(host: Host, list: { kind: ListKind; id: string }, answerBy: number, now: number): Promise<Ask | null>;
 }
 
-const keyOf = (adapter: LookupAdapter, ask: Ask) =>
-  `${ASK_PREFIX}${adapter.source}/${ask.kind === "search" ? `search/${sha256Hex(ask.term.toLowerCase()).slice(0, 32)}` : `${ask.kind}/${adapter.keyId(ask.id)}`}`;
+/** An ask's key. A search's holds the source's lists read for it too: with one more switched on, the same words are asked again at once. */
+async function keyOf(host: Host, adapter: LookupAdapter, ask: Ask): Promise<string> {
+  if (ask.kind !== "search") return `${ASK_PREFIX}${adapter.source}/${ask.kind}/${adapter.keyId(ask.id)}`;
+  const lists = (await adapter.searchLists?.(host)) ?? [];
+  return `${ASK_PREFIX}${adapter.source}/search/${sha256Hex([ask.term.toLowerCase(), ...lists].join("\n")).slice(0, 32)}`;
+}
 
 async function readAsk(host: Host, key: string): Promise<AskRecord | null> {
   try {
@@ -200,7 +206,7 @@ export async function leaveForBackground(host: Host, adapter: LookupAdapter, giv
     const ask = normalised(adapter, given);
     if (!ask) return false;
     if (!(await adapter.connect(host))) return false;
-    const key = keyOf(adapter, ask);
+    const key = await keyOf(host, adapter, ask);
     const known = await readAsk(host, key);
     if (known && (known.doneAt === undefined || now - known.doneAt < ASK_AGAIN_MS)) return false;
     await writeAsk(host, key, { v: 1, ask, askedAt: now });
@@ -439,10 +445,12 @@ export async function answerInRequest(
     const ask = normalised(adapter, given);
     const source = ask ? await adapter.connect(host) : null;
     if (!ask || !source) return null;
-    const key = keyOf(adapter, ask);
+    const key = await keyOf(host, adapter, ask);
     const me = claimToken();
     const known = await readAsk(host, key);
     let base: AskRecord = known && (known.doneAt === undefined || now - known.doneAt < ASK_AGAIN_MS) ? known : { v: 1, ask, askedAt: now };
+    // Asked again after a day: the record starts afresh, or its old `doneAt` would hide what this request leaves unread.
+    if (known && base !== known) await writeAsk(host, key, base);
     const list = ask.kind !== "search";
     const first = list && asked.page === 1;
     const target = asked.page * asked.perPage;

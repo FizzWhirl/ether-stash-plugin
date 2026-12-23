@@ -7,12 +7,11 @@
 //   product code (`matching/product-code.ts`); the feed finds it by a release's code
 //   (`releaseProductCode`) and takes it only when the two codes are the same code.
 // - **A movie** is one long Scene, not linked to the Scenes inside it.
-// - **A JAV title among the movies:** `/movies` holds JAV titles too, typed "Movie" (measured
-//   2026-12-23: `/movies?q=SSIS` answered 15, titled `Ssis-196 - …`, `external_id` `ssis-196`). One
-//   whose title starts with the product code its `external_id` is (`javAmongMovies`) is a JAV title
-//   in every way but where it is read: ThePornDB answers it by id, and lists its changes, under
-//   `/movies` alone. So it comes with both switches on: `/movies` is asked for only with movies on,
-//   and it is kept only with JAV on. A movie's shop number is no code.
+// - **A JAV title among the movies** is never kept: `/movies` holds some JAV titles too, typed
+//   "Movie" (`Ssis-196 - …`, `external_id` `ssis-196`), each a second copy of one on `/jav`
+//   (measured 2026-12-23: 23 of 23 found, over 11 labels' searches; all 23 had their `/jav` twin,
+//   by code, often dated four days later). It is told by its title starting with the product code
+//   its `external_id` is (`javAmongMovies`); a movie's shop number is no code.
 // - The item's `sceneType` field says which ("JAV", "Movie"; a Scene has none), for the Owner's Rules.
 
 import { readSettings } from "../catalogue/scope.ts";
@@ -40,18 +39,15 @@ export async function listsKept(host: Host): Promise<ThePornDBList[]> {
 /** Each Scene type's list on ThePornDB: where it is listed, searched and read by id (`/jav/<uuid>`; `/scenes/<uuid>` is a 404, measured 2026-12-19). */
 export const LIST_OF_TYPE: Record<SceneType, ThePornDBList> = { JAV: "jav", Movie: "movies" };
 
-/**
- * The list a kept Scene is read from by id: `/movies` for a JAV title listed there (the item's
- * hints say so), else its Scene type's own, else `/scenes`.
- */
-export function listOfItem(item: Pick<KindItemInput, "fields" | "hints"> | null): ThePornDBList {
-  if ((item?.hints as { listedAmongMovies?: unknown } | undefined)?.listedAmongMovies === true) return "movies";
+/** The list a kept Scene is read from by id: its Scene type's own, else `/scenes`. */
+export function listOfItem(item: Pick<KindItemInput, "fields"> | null): ThePornDBList {
   const type = item?.fields?.[SCENE_TYPE_FIELD];
   return typeof type === "string" && type in LIST_OF_TYPE ? LIST_OF_TYPE[type as SceneType] : "scenes";
 }
 
-/** Whether the Owner keeps this Scene's kind: a Scene always, a JAV title (wherever listed) or a movie only switched on. */
+/** Whether the Owner keeps this Scene's kind: a Scene always, a JAV title or a movie only switched on, a JAV title's copy among the movies never. */
 export function keptKind(scene: StashScene, lists: readonly ThePornDBList[]): boolean {
+  if (scene.listedAmongMovies) return false;
   return !scene.sceneType || lists.includes(LIST_OF_TYPE[scene.sceneType]);
 }
 

@@ -479,8 +479,6 @@ export function sceneToItem(given: StashScene, available?: boolean, filters: Cat
       performerNames: performerNames(scene),
       creditedAs: creditedAs(scene),
       stash: stashHints(scene),
-      // Where ThePornDB answers it by id (`theporndb/jav-movies.ts`, `listOfItem`).
-      ...(scene.listedAmongMovies ? { listedAmongMovies: true } : {}),
     }),
     etag: scene.updated,
   };

@@ -126,7 +126,7 @@ export interface StashScene {
    * (`theporndb/jav-movies.ts`); absent for a Scene. StashDB has none.
    */
   sceneType?: SceneType;
-  /** ThePornDB only: a JAV title it lists among its movies, so it is read by id from `/movies`. */
+  /** ThePornDB only: a JAV title's second copy among its movies, never kept (`keptKind`). */
   listedAmongMovies?: true;
 }
 

@@ -1312,3 +1312,15 @@ Performer, Studio or Tag take StashDB ids only. No kind item field or manifest p
   read a moment before, which may name a key taken since. A key whose read fails is tried again, never passed over.
 - **Measured in the tests** (4 polls a hash job): about 25 KB saved a file at 100 and at 400 files; before, 45 KB and 169 KB.
 - **Not changed:** the listing's own calls and the move probes still save the whole list, a few calls a scan.
+
+## #132 StashFlow v1.47.0, and JAV and movies tried on a real install (2026-12-23)
+
+- **StashFlow v1.47.0:** its new calls (`FindPerformerLegacy`, `FindSceneLegacy`, `PerformerIdentity`, `SceneAssociations`,
+  the scrapers' legacy ones) are for Stash before v0.31 or its tagger, which saves nothing here. Its new image rows on a
+  Performer's, Studio's and Tag's page ask `findImages`, answered empty, and are then not drawn.
+- **A JAV title's copy among ThePornDB's movies is never kept** (`keptKind`; before, kept with both switches on): 23 of 23
+  found on a throwaway install had their `/jav` twin, so each showed twice.
+- **A search reads `/jav` and `/movies` in the Viewer's request** with ThePornDB alone (`on-demand.ts`, `otherLists`):
+  before, `SSIS-196` answered nothing until Background work ran, up to 15 minutes later. It waits for the pace only while
+  nothing is found, or for a product code's JAV titles; waiting always made a third search in a row take 9 s. A search's ask is keyed by the lists it reads too (`searchLists`):
+  words searched before a switch was on stayed "done" for a day.

@@ -48,10 +48,13 @@ libraries, are not touched.
   tried again after 5 minutes, then about once an hour, and given up only when it still fails more
   than a day after the first error. With StashDB too, a JAV title found while StashDB was unreachable is kept once it answers.
 
-- **JAV titles no longer come in as movies:** ThePornDB lists some JAV titles among its movies. One
-  whose title starts with its product code is now a JAV title: Scene type JAV, its code kept, and
-  kept only with **ThePornDB's JAV titles** switched on as well as **ThePornDB's movies**.
-  The recent-release feed Matches a Release named by such a title's code too.
+- **JAV titles no longer come in as movies:** ThePornDB lists some JAV titles a second time among its
+  movies. Those copies are left out, so with **ThePornDB's JAV titles** and **ThePornDB's movies**
+  both on each title shows once, and with movies alone none does.
+
+- **A search finds JAV titles and movies at once** with ThePornDB alone and their switches on: before,
+  they came some minutes later, and a search for a product code first showed nothing.
+  Words searched before a switch was turned on are looked up again at once.
 
 - **Trending on StashDB** is no longer listed without a StashDB key: neither the Group nor, with
   ThePornDB alone, the saved filter.
