@@ -43,10 +43,10 @@ function drawn(f: Field, values: Record<string, unknown>): boolean {
   return c.in ? c.in.some((v) => v === values[c.key]) : values[c.key] === c.equals;
 }
 
-/** The fields hidden, in schema order. */
+/** The fields hidden, in schema order, without the lines that say a source is not connected (their own test, below). */
 const hidden = (stored: Record<string, unknown>, keys: string[]) => {
   const values = servedValues(stored, keys);
-  return fields.filter((f) => !drawn(f, values)).map((f) => f.key);
+  return fields.filter((f) => !drawn(f, values) && f.kind !== "readonly").map((f) => f.key);
 };
 
 const STASHDB = "stashdbApiKey";
@@ -80,6 +80,15 @@ describe("settings shown only when they apply", () => {
     assert.ok(hidden({ stashdbScope: "fromYear" }, [THEPORNDB]).includes("stashdbScope"));
   });
 
+  // Ether draws a tab whatever its fields do, so without this a source's tab is empty (#136).
+  it("says a source is not connected while its key is not saved, and only then", () => {
+    const said = (keys: string[]) => fields.filter((f) => f.kind === "readonly" && drawn(f, servedValues({}, keys))).map((f) => f.key);
+    assert.deepEqual(said([]), ["stashdbNotConnected", "theporndbNotConnected"]);
+    assert.deepEqual(said([THEPORNDB]), ["stashdbNotConnected"]);
+    assert.deepEqual(said([STASHDB]), ["theporndbNotConnected"]);
+    assert.deepEqual(said([STASHDB, THEPORNDB]), []);
+  });
+
   it("no key saved: neither source's settings", () => {
     assert.deepEqual(hidden({}, []), ["stashdbScope", "importFromYear", "recentDays", ...THEPORNDBS, ...OFF_AS_INSTALLED]);
   });
@@ -111,7 +120,7 @@ describe("settings shown only when they apply", () => {
   it("use a single condition per field, and test a key only for being saved", () => {
     for (const f of fields) {
       if (!f.visibleWhen) continue;
-      if (integrationOwned.includes(f.visibleWhen.key)) assert.equal(f.visibleWhen.equals, true, f.key);
+      if (integrationOwned.includes(f.visibleWhen.key)) assert.equal(f.visibleWhen.equals, f.kind !== "readonly", f.key);
       assert.deepEqual(Object.keys(f.visibleWhen).sort(), [Object.hasOwn(f.visibleWhen, "equals") ? "equals" : "in", "key"], f.key);
     }
   });
