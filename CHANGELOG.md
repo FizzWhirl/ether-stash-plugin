@@ -7,17 +7,32 @@ Ether it needs when that changes.
 
 ## [Unreleased]
 
+**Moving from 1.0 needs a reinstall.** Ether refuses this version as an update over 1.0 ("kind was
+removed"), because the Performers library 1.0 kept in Ether is gone. Until you reinstall, 1.0 stays
+installed and working.
+
+1. Note your settings: they start again at their defaults, and your keys and folders are asked for
+   again.
+2. In Ether, open **Plugins**, open the add-on and press **Remove**.
+3. Install the new package and press **Run setup**.
+
+**What a reinstall loses:** the add-on's settings, keys and chosen folders; every Viewer's Watch
+history, Favourites, ratings and playlist entries for these Scenes; Local Scenes' edited details; and
+the Catalogue, which is built again. Your video files, and Ether's own sources, users and other
+libraries, are not touched.
+
+- **The Performers library is gone:** StashFlow's Performers screen now always asks the Catalogue
+  source as you browse, and nothing about Performers is imported ahead. The screen no longer filters
+  all Performers by hair or eye colour, height, breast type, cup, band, waist or hip size, career
+  start or end, tattoos or piercings, nor sorts them by height, because StashDB cannot; those filters
+  still work on your own Favourites and rated Performers. Scenes still filter by their Performers' looks. Rules on the
+  Performers library go with it.
+- **Performers, Studios and Tags screens fill each page,** so StashFlow no longer stops scrolling
+  early when some rows of a page were left out.
+
 - **Direct link to Stash in guided set-up:** the **Connect an app** step now links directly to
   `/apps/plugin:community.fizzwhirl.stash-apps:stash` (**Turn on Stash in Apps**) so you land on the
   Stash tab in Apps even while it is turned off.
-
-- **StashDB's Performers is now opt-in (off by default, The whole of StashDB only):** added
-  **StashDB's Performers** in the **StashDB** tab and set-up step 2, shown and active only on
-  **The whole of StashDB**. Off by default (and always off on **From a year on** or **Last N days**),
-  the Performers update task does not run and StashFlow's Performers screen queries StashDB live
-  (turning it on restores filtering by hair, eyes, cup, height and tattoos, and sorting by height).
-  Existing imported Performers and progress are kept if you turn it off or switch Scope, so turning
-  it back on resumes without starting over.
 
 - **Aligned StashDB and ThePornDB settings wording:** **Days to import** is now **StashDB's days to
   import** to match **ThePornDB's days to import**, both tab descriptions share the same structure,
@@ -44,15 +59,12 @@ Ether it needs when that changes.
   year on or an unset Scope, and **Days of recent Scenes** shown only on Recent days only);
   **ThePornDB** adds **ThePornDB's days of recent Scenes** at the top; **Keep untouched Scenes for
   (days)** moves into **What to import** and applies to either source. Both days settings default to
-  30 with 0 meaning none, and existing installs keep their saved value for both sources until
-  settings are next saved (saving any setting before adjusting **ThePornDB's days of recent Scenes**
-  switches it to 30). On From a year on or the whole of StashDB, untouched StashDB Scenes are kept
+  30, with 0 meaning none. On From a year on or the whole of StashDB, untouched StashDB Scenes are kept
   by date for **Keep untouched Scenes for** alone.
 - **Performer search and directory reach every source:** on a StashDB Scope that is not the whole of
   StashDB (From a year on or Recent days only), StashDB Performers with Scenes on StashDB are no
-  longer hidden just because none of their Scenes is held yet, and Background work stops running the
-  presence check that marked them hidden. Plain name searches on the Performers screen ask StashDB
-  live first (falling back to the imported Performer list if StashDB does not answer), Tags with no
+  longer hidden just because none of their Scenes is held yet, and name searches on the Performers screen
+  ask StashDB live. Tags with no
   held Scenes stay listed, and opening a StashDB Performer or Studio queues a StashDB lookup for
   their Scenes. With both StashDB and ThePornDB keys saved, a name search on the Performers screen
   also asks ThePornDB live (StashDB first, then ThePornDB-only Performers not already on StashDB
@@ -64,8 +76,7 @@ Ether it needs when that changes.
   providers, the Packs' numbers under their switch) and **Local files**. Fine tuning, folded under
   every tab, is gone; every saved setting keeps its value.
 - **Released from (year) shows only when it applies:** in the settings and set-up it is shown with
-  StashDB's Scope on From a year on, or while no Scope is chosen (so an install from before the
-  Scopes still sees its year), and hidden on the whole of StashDB and on Recent days only.
+  StashDB's Scope on From a year on, or while no Scope is chosen, and hidden on the whole of StashDB and on Recent days only.
 - **Short, plain settings and set-up texts:** every setting's help, each group's description, each
   set-up step and the Status page's checklist now say what to do in a sentence or two; the user
   guide keeps the full account. **Days of recent Scenes** and **Keep untouched Scenes for** show
@@ -93,14 +104,6 @@ Ether it needs when that changes.
   once a Studio, while importing the recent days). A Studio named `My Dirty Hobby: <creator>` under
   `MyDirtyHobby` is a creator's page too. Off and On are as before, and a saved switch keeps its
   choice.
-- **Upgrading from 1.0 keeps your Scope, and From a year on gains the rest:** an install that built
-  on 1.0 keeps what it imports, with nothing to choose (StashDB's Scope stays empty: from a year on
-  when Released from (year) is set, else the whole of StashDB). On from a year on, the Scenes from
-  before the year are no longer out of reach: a search or a Studio's, Performer's or Tag's page looks
-  them up, a Favourite brings in their whole history, and the Scenes looked up that nobody touches
-  leave with the Rolling window. Nothing held before the upgrade is removed: the year's Scenes are
-  the Scope and stay, and those from before it were held for a Local file. On the whole of StashDB
-  nothing changes: nothing is looked up or removed.
 - **Untouched Scenes leave after the Rolling window:** a new setting, **Keep untouched Scenes for
   (days)** (30), and a daily Background work task, "Removing
   untouched Scenes". Outside StashDB's Scope, a Scene nobody touched that was not looked up or
@@ -143,9 +146,7 @@ Ether it needs when that changes.
   recommended for it), from a year on (Released from (year)), or Recent days only (the Scenes StashDB
   dates within Days of recent Scenes, built in minutes, newest first, each new day's added by the
   hourly sync). None is chosen for you: with a StashDB key and no Scope, nothing is built, and Build
-  the Catalogue and Needs attention say to choose one. An install that has built keeps its Scope
-  (from a year on when Released from (year) is set, else the whole), with nothing to set and nothing
-  walked again. **Days of recent Scenes** (30, 0 for none) replaces Days of new ThePornDB
+  the Catalogue and Needs attention say to choose one. **Days of recent Scenes** (30, 0 for none) replaces Days of new ThePornDB
   Scenes and sets ThePornDB's days too, so a ThePornDB-only install's first build now imports the
   last 30 days, the newest first (about 4 hours at ThePornDB's pace). The year applies only on
   From a year on.
@@ -193,7 +194,7 @@ Ether it needs when that changes.
 - **Build the Catalogue says it once:** the first build's answer is "The StashDB build starts
   within a few minutes", and the set-up wizard no longer repeats it.
 - **Background work lists only what can run:** a StashDB-only install no longer lists ThePornDB's
-  tasks as "Not run yet", nor a ThePornDB-only one StashDB's sync and Performers update. A task
+  tasks as "Not run yet", nor a ThePornDB-only one StashDB's sync. A task
   that has run keeps its row.
 - **A finished set-up with nothing built** no longer says "Working: Scenes are being counted": the
   Status page (and Test) say nothing is built yet and what to do, and the Catalogue panel carries

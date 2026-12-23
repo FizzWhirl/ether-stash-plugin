@@ -721,6 +721,12 @@ And what is looked up is kept for good, so a Catalogue that starts small grows w
 
 ### Upgrade from v1 (Q2, Q10: real compatibility, v1 is released)
 
+**Superseded (#110, the Owner, 2026-12-23):** the Performers library was removed (e7f8ed9), and Ether
+refuses an update that removes a kind (measured on v0.4.1: HTTP 400 "kind was removed", with
+`replaceLibraries` too; `canRebuildChangedKinds`, `internal/plugins/install.go`). So no v1.0.0 data
+reaches this version: an Owner uninstalls 1.0 and sets up afresh, and the release is a major one. What
+follows describes the path as built before that.
+
 - An install with no `stashdbScope` whose StashDB build has started (`catalogue/state` holds a
   run) reads as **from a year on** when `importFromYear` is set, else **the whole of StashDB**, with
   no setting written and nothing walked again (the `filterKey` of the inferred Scope equals the old
@@ -880,6 +886,11 @@ off, `Performers update` is not wanted, due, or runnable, `performersReady` retu
 `settings.schema.json`, and gated `importPerformersIn(settings)` on `stashDbAllKept(settings)` so
 non-whole Scopes never import, sync, or read the Performer catalogue even if `importPerformers: true`
 was previously saved.
+
+**As built (no Performer catalogue, 2026-12-22, e7f8ed9):** the two paragraphs above no longer hold:
+the `performer` kind, `importPerformers` and the Performers update are removed. `findPerformers` always
+asks the Catalogue source live, refusing the criteria StashDB ignores, and the directory lists fill
+each page after their filters.
 
 ## Testing Decisions
 

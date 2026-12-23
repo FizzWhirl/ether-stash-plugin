@@ -1190,3 +1190,15 @@ Performer, Studio or Tag take StashDB ids only. No kind item field or manifest p
   Ether v0.4.1's `web/src/pages/apps/Apps.tsx` opens the matching app tab even while disabled.
 - **Tests and docs:** updated `test/guided-setup.test.ts`, `docs/user-guide.md`, `upstream/contract.md`, and `CHANGELOG.md`.
 - **Decisions:** no setting key, default, kind item field, or manifest permission added.
+
+## #110 Scopes 22: Moving from 1.0 needs a reinstall (2026-12-23, spec docs/stashdb-scopes)
+
+- **Also logged here:** e7f8ed9 (2026-12-22, no ticket) removed the `performer` kind, `importPerformers`
+  and the Performers update, and made the directory lists fill each page after their filters.
+- **Measured:** on a throwaway Ether v0.4.1, updating 1.0.0 to the build without that kind answers HTTP
+  400 "kind was removed", with `replaceLibraries: true` too; 1.0.0 stays installed. Uninstall then
+  install works, with settings at their defaults.
+- **Built:** docs only (CHANGELOG, README, user guide, spec, ADR-0009). The Owner chose the reinstall
+  over keeping an unused `performer` kind. The next release is a major version (2.0.0).
+- **Left:** the code and tests that read a v1.0.0 install's data (`scopeIn`'s unset Scope with a year,
+  `test/v1-upgrade.test.ts`, `scripts/v1-fixtures.*`) no longer have an install to serve.
