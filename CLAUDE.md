@@ -28,7 +28,8 @@ the release before it wrote (`CONTRIBUTING.md`, "Compatibility").
 - Release: `scripts/release.sh <version>` from the main checkout (`--dry-run` shows each step;
   `CONTRIBUTING.md`, "Versions and releases"). A pushed tag cannot be moved.
 - Before an install on live, review against what live runs:
-  `/code-review $(~/.ether-test/bin/live-commit)`.
+  `/mattpocock-skills:code-review $(~/.ether-test/bin/live-commit)`. The bare `/code-review` is Claude
+  Code's own review, which does not check the spec.
 - New Ether, Stash and StashFlow releases arrive as pull requests from the `ether-watch` and `compat`
   workflows: `CONTRIBUTING.md`, "Ether version", and `compat/README.md`.
 
