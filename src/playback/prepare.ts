@@ -30,6 +30,7 @@
 // one, #708). The job's end writes what it keeps in place of the search's part (`finish`,
 // `ReleaseStore.searched`).
 
+import { onSceneItIsNow } from "./now-of.ts";
 import { writeReleases } from "./availability.ts";
 import { exactNameQuery, tpbAddonBase } from "../hints/tpb.ts";
 import type { Host, KindItemInput } from "../host.ts";
@@ -125,9 +126,11 @@ function newRun(now: number, phase: PackRun["phase"]): PackRun {
  * One call of the prepare job for the Scene in the original request. Works on the Scene's run
  * (`PackRun`) for about one slow step and answers `done: false` while there is more, so Ether
  * calls again; the Scene's record is written once the search is in, after each round of checks, and
- * whole when the job ends. `now` is the call's time; `clock` times the call itself.
+ * whole when the job ends. A Scene that became another (Merged, or folded) is prepared as
+ * that one, whose record the waiting Play reads (`now-of.ts`). `now` is the call's time; `clock` times the call itself.
  */
-export async function prepare(host: Host, request: PrepareRequest, now = Date.now(), clock: () => number = Date.now): Promise<PrepareStep> {
+export async function prepare(host: Host, given: PrepareRequest, now = Date.now(), clock: () => number = Date.now): Promise<PrepareStep> {
+  const request = await onSceneItIsNow(host, given);
   const { detail, ...step } = await prepareCall(host, request, now, clock);
   if (!step.done || detail === undefined) return step;
   // The Scene by title and id; the Viewer who pressed Play is never named.

@@ -16,6 +16,7 @@ import { localScanStep } from "../src/local/scan.ts";
 import { LocalFileStore } from "../src/local/store.ts";
 import { sourceIdOf } from "../src/playback/choice.ts";
 import { resolve } from "../src/playback/resolve.ts";
+import { prepare } from "../src/testing/job-clock.ts";
 import { ReleaseStore } from "../src/playback/store.ts";
 import type { StashScene } from "../src/stashdb/client.ts";
 import { chosenVersion, rememberVersion } from "../src/stash/versions.ts";
@@ -261,6 +262,21 @@ describe("a StashDB key added later: ThePornDB Scenes StashDB holds are Merged",
     assert.deepEqual(await history(w, S1), [2, 0, 300, 80], "the plays on the old id are the StashDB Scene's");
     const played = (await resolve(w.h, { item: item(w, BOOTY) as KindItemInput })) as { sources?: { infoHash?: string }[] };
     assert.ok((played.sources ?? []).length > 0, "Play of the hidden item plays the StashDB Scene's Releases");
+  }));
+
+  // Vela's Play of the hidden item waited for good: the job wrote its record where Play never read it.
+  it("prepares the StashDB Scene when Ether's own app plays the hidden item with nothing stored", withClock(T0, async () => {
+    const w = await install([booty]);
+    w.addStashDB();
+    await runBackgroundWork(w);
+    const old = item(w, BOOTY) as KindItemInput;
+    const waits = async () => "pending" in (await resolve(w.h, { item: old }));
+    assert.ok(await waits(), "nothing stored: Play waits for the prepare job");
+    await prepare(w.h, { item: old }, Date.now());
+    const store = new ReleaseStore(w.h);
+    assert.ok(await store.get(S1), "the record is the StashDB Scene's");
+    assert.equal(await store.get(BOOTY), null);
+    assert.ok(!(await waits()), "Play has its answer");
   }));
 
   it("keeps the hidden ThePornDB Scene for good; after 30 days a Viewer who never came back has their history moved", withClock(T0, async () => {

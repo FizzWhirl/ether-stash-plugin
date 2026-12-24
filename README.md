@@ -17,7 +17,7 @@ This add-on turns Ether into a [Stash](https://github.com/stashapp/stash) server
 [StashFlow](https://github.com/Alchemist-Aloha/StashFlow) or
 [Kodi's Stash add-on](https://github.com/gitgiggety/plugin.video.stash) at it, and you get the
 Catalogue (Scenes, Performers, Studios, Tags and Groups) to browse, search and filter
-as if it were your own Stash library. Press Play on any Scene and the add-on finds a copy through
+as if it were your own Stash library. Ether's own app, Vela, can show the Scenes too. Press Play on any Scene and the add-on finds a copy through
 the sources you have set up in Ether, checks it really is that Scene, and Ether plays it.
 
 ## How it works
@@ -32,7 +32,8 @@ the sources you have set up in Ether, checks it really is that Scene, and Ether 
    Tag, Studio, length and age narrow both. With both, StashDB is the record and ThePornDB adds only
    what it lacks.
 2. **The apps.** StashFlow (Android, iOS, desktop) or Kodi signs in to Ether with a token of its
-   own and talks to it as it would to Stash.
+   own and talks to it as it would to Stash. Vela, Ether's own app, shows the Scenes from Ether's
+   library once you turn that on.
 3. **Play.** The add-on searches Ether's indexers for that Scene, keeps only the Releases that
    Match it, and hands them to Ether best first. If one fails, the next is tried.
 
@@ -79,7 +80,7 @@ providers you set up in Ether.
 | A Catalogue source | A [StashDB](https://stashdb.org) API key (invite-only; the READ role is enough), a [ThePornDB](https://theporndb.net) API token (open to anyone), or both. |
 | Database | **PostgreSQL recommended** for the whole of StashDB: about a million Scenes (some 40 GB). SQLite works, but every write waits its turn, so a big sync can hold up the rest of Ether; Last N days is a few thousand Scenes. |
 | Sources in Ether | An indexer covering adult releases, and a debrid service or a Usenet provider. Without them Scenes browse but nothing plays. |
-| An app | [StashFlow](https://github.com/Alchemist-Aloha/StashFlow) (tested with 1.47.0) or [Kodi's Stash add-on](https://github.com/gitgiggety/plugin.video.stash) (tested with 0.0.10 in Kodi 21). |
+| An app | [StashFlow](https://github.com/Alchemist-Aloha/StashFlow) (tested with 1.47.0) or [Kodi's Stash add-on](https://github.com/gitgiggety/plugin.video.stash) (tested with 0.0.10 in Kodi 21), or Vela, Ether's own app (tested with 0.2.25; 0.3.0 or later names a Scene's Studio on its page). |
 
 ## Install
 
@@ -119,7 +120,7 @@ back: open the add-on on Ether's **Plugins** page and press **Open** beside **Co
 The add-on's settings, in Ether's Plugins page, are five tabs: **StashDB**, **ThePornDB**,
 **What to import**, **Playing Scenes** and **Local files**.
 
-The [user guide](docs/user-guide.md) explains each step, every setting, Rules, Kodi, and the Status
+The [user guide](docs/user-guide.md) explains each step, every setting, Rules, Kodi, Vela, and the Status
 and Diagnostics pages.
 
 ## Privacy

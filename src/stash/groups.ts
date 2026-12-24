@@ -418,13 +418,21 @@ export function toStashGroup(group: Group, stats: GroupStats) {
 
 const NO_STATS: GroupStats = { count: 0, date: null, cover: null };
 
+/** Whether a criterion by ids asks for what has one of them, not for what lacks them. */
+function asksForOnesWith(criterion: unknown): boolean {
+  const { modifier = "INCLUDES" } = (criterion ?? {}) as { modifier?: string };
+  return idsOf(criterion).length > 0 && ["INCLUDES", "INCLUDES_ALL"].includes(modifier);
+}
+
 /**
  * `FindGroups`: the Groups whose name holds `filter.q`, by name when sorted so, else in the default
- * order, one page of them. `group_filter` is not read (StashFlow sends none of its own).
+ * order, one page of them. `criteria` (`group_filter`): the add-on's Groups have no Tags, Performers or
+ * Studio of their own, so asked for those of one (StashFlow's Tag, Performer and Studio pages) there are
+ * none. Its other criteria are not read.
  */
-export async function findGroups(ctx: GroupContext, filter: FindFilter, run: SceneRunner) {
+export async function findGroups(ctx: GroupContext, filter: FindFilter, run: SceneRunner, criteria: Record<string, unknown> = {}) {
   const statsCache = statsCacheOf(ctx.host);
-  let groups = await listGroups(ctx);
+  let groups = ["tags", "performers", "studios"].some((key) => asksForOnesWith(criteria[key])) ? [] : await listGroups(ctx);
   const q = filter.q?.trim().toLowerCase();
   if (q) groups = groups.filter((g) => g.name.toLowerCase().includes(q));
   const sign = filter.direction === "DESC" ? -1 : 1;

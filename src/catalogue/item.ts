@@ -352,7 +352,7 @@ export const UNKNOWN_AGE_GENDERS_FIELD = "unknownAgeGenders";
 /** A ThePornDB JAV title's or movie's kind ("JAV", "Movie"), an `enum` field the manifest declares; a Scene has none. */
 export const SCENE_TYPE_FIELD = "sceneType";
 
-/** The length in whole minutes, for an Owner's Rules; the sorts and the length filter read `duration`. */
+/** The length in whole minutes, for an Owner's Rules and Vela's length sort; StashFlow's sort reads the item's `index` and its length filter `duration`. */
 export const LENGTH_MINUTES_FIELD = "lengthMinutes";
 
 /** A Scene's Ages in the Scene by gender, as `agesByGender` works them out. */
@@ -482,7 +482,7 @@ export function sceneToItem(given: StashScene, available?: boolean, filters: Cat
     }),
     etag: scene.updated,
   };
-  // The length again, where Ether can sort by it (`index` is one of the kind's sorts).
+  // The length again, where Ether can sort by it for StashFlow's length sort (`index`, not declared: Vela would list it with no name).
   if (duration !== null) item.index = duration;
   if (scene.details?.trim()) item.summary = fitSummary(scene.details.trim());
   if (released !== undefined) {
@@ -492,8 +492,9 @@ export function sceneToItem(given: StashScene, available?: boolean, filters: Cat
   if (image) {
     const art = { url: image.url, width: image.width, height: image.height };
     item.art = [{ role: "poster", ...art }, { role: "thumb", ...art }];
-    // Another of StashDB's images as the backdrop, linked as the poster is (shape 5).
-    const other = scene.images.find((i) => i.url !== image.url);
+    // Another of the Scene's images as the backdrop, linked as the poster is (shape 5): never a
+    // portrait, which Vela would cut to a strip across the page.
+    const other = scene.images.find((i) => i.url !== image.url && i.width >= i.height);
     if (other) item.art.push({ role: "backdrop", url: other.url, width: other.width, height: other.height });
   }
   return item;

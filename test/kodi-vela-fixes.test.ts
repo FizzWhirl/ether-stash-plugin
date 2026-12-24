@@ -27,6 +27,7 @@ import { FakeStashDB } from "../src/testing/fake-stashdb.ts";
 import { FakeThePornDB, tpdbUuid } from "../src/testing/fake-theporndb.ts";
 import { etherBrowse } from "../src/testing/ether-browse.ts";
 import { httpOf, MemoryHost } from "../src/testing/memory-host.ts";
+import { prepare } from "../src/testing/job-clock.ts";
 import { stashGraphQL, thePornDBInstall, withClock } from "../src/testing/theporndb-install.ts";
 import { API_KEY_SECRET } from "../src/stashdb/key.ts";
 import type { StashScene } from "../src/stashdb/client.ts";
@@ -366,5 +367,10 @@ describe("Vela fixes", () => {
     };
     assert.equal(out.reasons, undefined);
     assert.equal(out.pending, true);
+
+    // The job Play waits for writes where Play reads: it waited for good (#151).
+    const hidden = { item: { id: localId, level: "scene", title: "Hidden Local", fields: { stashId: localId, localFile: "no" } } };
+    await prepare(host, hidden, T0);
+    assert.ok(!("pending" in (await resolve(host, hidden, T0))), "Play has its answer");
   });
 });

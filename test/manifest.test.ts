@@ -14,14 +14,14 @@ const ether = manifest.ether;
 // The kinds' shape at v1's fresh install (fields and search fields; docs/v1/spec.md). Ether
 // re-indexes every item when this differs, compared with only each field's `rules` blanked
 // (v0.3.28, indexShapeChanged), so a change here is a rewrite night the Owner schedules.
-// Since: `sceneType` (#12, ThePornDB's JAV titles and movies).
+// Since: `sceneType` (#12, ThePornDB's JAV titles and movies); the Studio as a search field (#151).
 const installedShape = JSON.parse(await readFile(new URL("./fixtures/kind-shape-v1.json", import.meta.url), "utf8"));
 
 type Field = { key: string; rules?: boolean };
 
 // Hidden from new Rules conditions and facet pickers (Ether v0.3.28, #976): internal.
 const HIDDEN_FROM_RULES: Record<string, string[]> = {
-  scene: ["duration", "stashId", "performerIds"],
+  scene: ["duration", "stashId", "performerIds", "featured"],
 };
 
 describe("manifest", () => {
@@ -135,15 +135,35 @@ describe("manifest", () => {
   });
 });
 
+describe("the Scenes library in Vela", () => {
+  const scene = ether.contributes.mediaKinds.find((k: { key: string }) => k.key === KIND_KEY);
+
+  it("names a Scene's Studio and Scene type on its page", () => {
+    const facts = scene.levels[0].presentation.detailFacts as { field: string; label: string }[];
+    assert.deepEqual(facts.map((f) => f.field), ["studio", "sceneType"]);
+    for (const { field } of facts) assert.ok(scene.fields.some((f: Field) => f.key === field), field);
+  });
+
+  // No Scene has a rating of its own (Viewers' are personal): Vela's Top Rated row was the titles from A.
+  it("offers no sort by rating, nor the length under Ether's unnamed index", () => {
+    assert.ok(!scene.browse.sorts.includes("rating"));
+    assert.ok(!scene.browse.sorts.includes("index"));
+  });
+
+  it("finds Scenes by their Studio's name", () => {
+    assert.ok(scene.browse.searchFields.includes("studio"));
+  });
+});
+
 describe("the Scene kind's field sorts (ether#948, v0.3.28)", () => {
   const scene = ether.contributes.mediaKinds.find((k: { key: string }) => k.key === KIND_KEY);
   const fieldSorts = (scene.browse.sorts as string[]).filter((s) => s.startsWith("field:"));
 
-  it("declares the two counts and the youngest and oldest age of each gender", () => {
+  it("declares the length, the two counts and the youngest and oldest age of each gender", () => {
     const genders = ["Female", "Male", "TransFemale", "TransMale", "Intersex", "NonBinary"];
     assert.deepEqual(
       [...fieldSorts].sort(),
-      ["field:performerCount", "field:tagCount", ...genders.flatMap((g) => [`field:youngest${g}`, `field:oldest${g}`])].sort(),
+      ["field:lengthMinutes", "field:performerCount", "field:tagCount", ...genders.flatMap((g) => [`field:youngest${g}`, `field:oldest${g}`])].sort(),
     );
   });
 

@@ -1362,3 +1362,12 @@ Performer, Studio or Tag take StashDB ids only. No kind item field or manifest p
 - **`prepareAhead`** (a switch, `preparesAhead` in `prewarm-queue.ts`) took the place of `prewarmPerDay`; `PREWARM_PER_DAY`,
   `LISTINGS_PER_FAVOURITE` and `RESCAN_MS` are fixed. The limits guarded indexer searches Background work no longer makes (#138).
 - **Off** stops queueing at every caller and the work itself; Scenes a Viewer opened (`asked.ts`) go on.
+
+## #151 Vela is a supported app (2026-12-24)
+
+- **`onSceneItIsNow`** (`playback/now-of.ts`: a Merged Scene's twin, a folded Local Scene's target) stands in front of both `resolve` and `prepare`: the job must write its record
+  under the id Play reads.
+- **`browse.sorts` are what Vela lists, not what the add-on may ask:** `index` and `rating` are gone from them, and StashFlow's
+  length sort still asks `index` (Ether v0.4.2-beta.10 checks only `field:` sorts, `host_kinds.go:648`).
+- **The Studio is a search field**, so a Title filter's text reads it too, as it did Tags and Performers.
+- **Not found:** why Ether shows no Continue row for a part-watched Scene, though its page resumes it.
