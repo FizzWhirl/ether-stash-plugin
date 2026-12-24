@@ -31,7 +31,7 @@
 import { sourceOfId } from "../catalogue/scene-id.ts";
 import type { CatalogueSource } from "../catalogue/source.ts";
 import type { Host } from "../host.ts";
-import { askTogether } from "../http-many.ts";
+import { askTogether, inGroups } from "../http-many.ts";
 import { httpParts } from "../qs.ts";
 import { StashDBError, type NamedPerformer, type StashPerformerRef, type StashScene } from "../stashdb/client.ts";
 import { personName } from "../matching/fold-name.ts";
@@ -39,6 +39,8 @@ import { ensureTwin, readPair, writePair, type PerformerPair } from "./performer
 
 /** A ThePornDB Performer nothing paired is asked again after a week: StashDB may have added them. */
 export const PERFORMER_ASK_AGAIN_MS = 7 * 24 * 60 * 60_000;
+/** Performers asked of StashDB a request, by their link's id or by name. */
+const PERFORMERS_A_REQUEST = 6;
 
 /** What a ThePornDB Performer is known by, and the facts that can show who they are. */
 export interface ThePornDBPerformerFacts {
@@ -52,6 +54,8 @@ export interface ThePornDBPerformerFacts {
 /** A StashDB Performer as the rule reads one. */
 export type StashDbPerformerFacts = Pick<NamedPerformer, "id" | "name" | "disambiguation" | "aliases" | "birth_date" | "urls" | "deleted">;
 
+
+const lower = (id: string) => id.toLowerCase();
 
 /** A whole date (`YYYY-MM-DD`); StashDB's year or month alone is null. */
 const wholeDay = (date: string | null | undefined) => (date && /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : null);
@@ -129,7 +133,7 @@ export async function aliveStashDbPerformer(stashdb: Pick<CatalogueSource, "perf
  * The StashDB Performer each ThePornDB Performer of these Scenes surely is, by `tpdb-` id.
  * `held` is the StashDB Scene each of the Scenes kept with them surely is (one of
  * `StashDbHolds.matches`): each pairs the Performers both name. Asks StashDB for a Performer not paired yet who has a birthday or a web
- * address, once a week, several at once (`askTogether`); when StashDB cannot be asked, the rest wait for a later keep.
+ * address, once a week, `PERFORMERS_A_REQUEST` a request and several requests at once (`askTogether`); when StashDB cannot be asked, the rest wait for a later keep.
  */
 export async function stashDbPerformersOf(host: Host, stashdb: Pick<CatalogueSource, "performersByName" | "performersById">, scenes: StashScene[], held: Map<string, StashScene>, now: number): Promise<Map<string, StashPerformerRef>> {
   const out = new Map<string, StashPerformerRef>();
@@ -173,18 +177,29 @@ export async function stashDbPerformersOf(host: Host, stashdb: Pick<CatalogueSou
       toAsk.push(performer);
     }
   }
-  const ask = async (performer: StashPerformerRef): Promise<StashPerformerRef | null> => {
-    const linked = performer.identity?.stashdb ? await aliveStashDbPerformer(stashdb, performer.identity.stashdb) : null;
-    if (linked) return refOf(linked);
-    if (!stashdb.performersByName) return null;
-    const same = samePerformerAcrossSources(factsOf(performer), await stashdb.performersByName(performer.name));
-    return same ? refOf(same) : null;
+  const byLink = async (group: StashPerformerRef[]) => {
+    const found = (await stashdb.performersById?.(group.map((p) => p.identity!.stashdb!))) ?? [];
+    return Promise.all(group.map(async (p) => {
+      const id = p.identity!.stashdb!;
+      const named = found.find((f) => f && lower(f.id) === lower(id));
+      // Deleted or merged: whom StashDB merged them into, else by name.
+      const linked = named && !named.deleted ? named : named ? await aliveStashDbPerformer(stashdb, id) : null;
+      return linked ? refOf(linked) : ((await byName([p]))[0] ?? null);
+    }));
   };
-  const { failed } = await askTogether(toAsk, ask, async (performer, found) => {
-    // Another keep may have paired them meanwhile: "none" never takes its place.
-    const ref = found ?? (await readPair(host.kv, performer.id).catch(() => null))?.stashdb ?? null;
-    await pair(performer.id, ref);
-    if (ref) out.set(performer.id, ref);
+  const byName = async (group: StashPerformerRef[]) => {
+    const found = (await stashdb.performersByName?.(group.map((p) => p.name))) ?? [];
+    return group.map((p, i) => samePerformerAcrossSources(factsOf(p), found[i] ?? [])).map((same) => (same ? refOf(same) : null));
+  };
+  const [linked, named] = [toAsk.filter((p) => p.identity?.stashdb), toAsk.filter((p) => !p.identity?.stashdb)];
+  const ask = async (group: StashPerformerRef[]) => (group[0]!.identity?.stashdb ? byLink(group) : byName(group));
+  const { failed } = await askTogether([...inGroups(linked, PERFORMERS_A_REQUEST), ...inGroups(named, PERFORMERS_A_REQUEST)], ask, async (group, found) => {
+    for (const [i, performer] of group.entries()) {
+      // Another keep may have paired them meanwhile: "none" never takes its place.
+      const ref = found[i] ?? (await readPair(host.kv, performer.id).catch(() => null))?.stashdb ?? null;
+      await pair(performer.id, ref);
+      if (ref) out.set(performer.id, ref);
+    }
   });
   if (failed && !(failed.reason instanceof StashDBError)) throw failed.reason;
   return out;

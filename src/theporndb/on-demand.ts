@@ -15,8 +15,9 @@
 //   most. While ThePornDB cools down nothing is sent (`viewerThePornDB`).
 // - **Its keep:** `keepThePornDBScenes`, StashDB's Scene shown in place of one StashDB holds; with
 //   StashDB's key the keep asks StashDB which Scenes it holds, `STUDIOS_A_KEEP` Studios a keep and
-//   6 requests at once (one by one a new search took 10 to 14 s on live, 2026-12-24, #156), every
-//   request ending by the answer's time (`boundedBy`).
+//   6 requests at once (one by one a new search took 10 to 14 s on live, 2026-12-24, #156), at most
+//   `CHECKS_AN_ANSWER` requests, each ending by the answer's time (`boundedBy`); a search's sooner
+//   (`SEARCH_EARLIER_MS`). What is not checked by then is held back (`AskRecord.underWay`).
 // - **Numbers:** the site and Performer numbers of the Scenes fetched are stored
 //   (`rememberThePornDBNumbers`), so a Studio or Performer they name opens with no look-up.
 //
@@ -31,7 +32,7 @@
 //
 // Background work fetches the rest (task "What Viewers look up on ThePornDB", level 1, as a Scene a
 // Viewer opened): a Studio's or Performer's newest 250 Scenes, a search's JAV titles and
-// movies its request could not read, and
+// movies its request could not read, a search's pages not all checked with StashDB in time, and
 // an opened Studio or Performer (FindStudio, FindPerformer). Its asks are
 // `lookups/ask/theporndb/<kind>/<id or the search's hash>`, written by any adapter call on any
 // instance and stepped by the one job.
@@ -70,13 +71,17 @@ import {
   askStepEnd,
   BACKGROUND_SCENES,
   boundedBy,
+  changeAsk,
   KEEP_MS,
   leaveForBackground,
   openAsks,
+  settledOf,
+  withPage,
   writeAsk,
   type Ask,
   type AskRecord,
   type LookupAdapter,
+  type PageKept,
 } from "../lookups/lookups.ts";
 import type { ScenePage, StashScene } from "../stashdb/client.ts";
 import { count } from "../numbers.ts";
@@ -96,6 +101,21 @@ import { rememberThePornDBNumbers, thePornDBListsFor, thePornDBSourceFor, TPDB_Q
 
 /** How long one ThePornDB request a Viewer waits on may take. */
 export const VIEWER_FETCH_MS = 4_000;
+/**
+ * With StashDB's key, ThePornDB's part of a search ends this much before the answer is due
+ * (`viewerAnswerBy`: 13 s after Ether took it), so the search answers within 8 s with what is
+ * checked: a page of new Studios and Performers took 12 to 15 s (2026-12-25, #176).
+ */
+const SEARCH_EARLIER_MS = 6_500;
+/**
+ * StashDB requests one answer's checks may send: six rounds (`FETCH_PER_ORIGIN`), about a page of 25
+ * Scenes whose Studios and Performers are all new. The rest are held back for the next ask, or
+ * Background work, which has no such limit.
+ */
+export const CHECKS_AN_ANSWER = 36;
+
+/** The lists a search reads beside ThePornDB's Scenes: the JAV titles and movies the Owner keeps. */
+const otherListsKept = async (host: Host): Promise<ThePornDBList[]> => (await listsKept(host)).filter((l) => l !== "scenes");
 
 /** ThePornDB as Lookups asks it within a Viewer's request. */
 export const thePornDBLookups: LookupAdapter = {
@@ -106,7 +126,8 @@ export const thePornDBLookups: LookupAdapter = {
   // A StashDB Tag's page asks ThePornDB's Tags paired with it, beside StashDB's ask (`besideList`).
   asksTag: (id) => id.toLowerCase().startsWith(THEPORNDB_PREFIX) || isStashDbId(id),
   keyId: (id) => (isThePornDbId(id) ? thePornDBUuidOf(id) : id.toLowerCase()),
-  searchLists: async (host) => (await listsKept(host)).filter((l) => l !== "scenes"),
+  searchLists: (host) => otherListsKept(host),
+  searchBy: async (host, answerBy) => ((await readApiKey(host)) ? answerBy - SEARCH_EARLIER_MS : answerBy),
   async connect(host) {
     const token = await readThePornDBKey(host);
     if (!token) return null;
@@ -115,9 +136,9 @@ export const thePornDBLookups: LookupAdapter = {
     return {
       reader: (ask, { fetchUntil, answerBy, now }) => {
         const tpdb = thePornDBFor(host, token);
-        return thePornDBReader(host, viewerThePornDB(tpdb, fetchUntil), ask, answerBy, now, { read, atOnce: viewerThePornDB(tpdb, fetchUntil, false) });
+        return thePornDBReader(host, viewerThePornDB(tpdb, fetchUntil), ask, answerBy, now, CHECKS_AN_ANSWER, { read, atOnce: viewerThePornDB(tpdb, fetchUntil, false) });
       },
-      laterLists: async () => (await listsKept(host)).filter((l) => !read.has(l)),
+      laterLists: async () => (await otherListsKept(host)).filter((l) => !read.has(l)),
     };
   },
   besideList: (host, list, answerBy, now) => {
@@ -191,10 +212,12 @@ async function tagQuery(host: Host, lists: ThePornDBLists, id: string, now: numb
  * Performer ThePornDB does not have is an empty list. A Viewer's search with ThePornDB alone (`others`
  * given: the lists read so far, and ThePornDB asked only when a turn is free) reads the JAV titles and
  * movies the Owner keeps with its first page.
- * The numbers its Scenes name are stored after.
+ * At most `checks` requests ask StashDB which of the Scenes it holds. The numbers its Scenes name
+ * are stored after.
  */
-function thePornDBReader(host: Host, tpdb: ThePornDB, ask: Ask, answerBy: number, now: number, others?: { read: Set<ThePornDBList>; atOnce: ThePornDB }) {
+function thePornDBReader(host: Host, tpdb: ThePornDB, ask: Ask, answerBy: number, now: number, checks: number, others?: { read: Set<ThePornDBList>; atOnce: ThePornDB }) {
   const lists = thePornDBListsFor(host, tpdb);
+  const checking = boundedBy(host, answerBy, checks);
   const numbers: [string, number][] = [];
   let query: Promise<Record<string, string | number> | null> | undefined;
   const queryOf = async (): Promise<Record<string, string | number> | null> => {
@@ -213,7 +236,7 @@ function thePornDBReader(host: Host, tpdb: ThePornDB, ask: Ask, answerBy: number
         const worthWaiting = shown === 0 || (list === "jav" && releaseProductCode(ask.term) !== null);
         const from = worthWaiting ? lists : thePornDBListsFor(host, others.atOnce);
         const got = await from.scenes({ q: ask.term }, 1, PER_PAGE, list);
-        const kept = await keepInRequest(host, got.scenes, now, answerBy);
+        const kept = await keepInRequest(checking, got.scenes, now, answerBy);
         numbers.push(...got.numbers);
         others.read.add(list);
         written += kept.written;
@@ -225,13 +248,13 @@ function thePornDBReader(host: Host, tpdb: ThePornDB, ask: Ask, answerBy: number
     return written;
   };
   return {
-    async page(page: number) {
+    async page(page: number, settled: ReadonlySet<string> = new Set()) {
       const asked = await (query ??= queryOf());
       // No such Studio or Performer on ThePornDB: its list is empty.
       if (asked === null) return { count: 0, scenes: 0, written: 0, shown: 0, whole: true };
       const got = await lists.scenes(asked, page, PER_PAGE);
       numbers.push(...got.numbers);
-      const kept = await keepInRequest(host, got.scenes, now, answerBy);
+      const kept = await keepInRequest(checking, got.scenes.filter((s) => !settled.has(s.id)), now, answerBy);
       const more = page === 1 ? await otherLists(kept.shown) : 0;
       // `shown` is of the Scenes' own list alone: later pages follow it, and the other lists answer rows without the words too.
       const through = got.scenes.at(-1)?.release_date;
@@ -268,29 +291,29 @@ const STUDIOS_A_KEEP = 12;
  * Keeps a page a Viewer's request fetched, as Background work would (`keepFetched`), StashDB's Scene
  * shown in place of one StashDB holds. With StashDB's key, the Scenes of `STUDIOS_A_KEEP` Studios are
  * kept at a time (of those StashDB fails on, the Studios it answered for are kept: `partly`), every StashDB request ending
- * by `until` (`boundedBy`); `whole` false when some could not be.
+ * by `until` (`host` is `boundedBy` it); `whole` false when some could not be, `settled` the ones that were and `failure` why.
  */
-async function keepInRequest(host: Host, scenes: StashScene[], now: number, until: number): Promise<{ written: number; shown: number; whole: boolean }> {
-  const out = { written: 0, shown: 0, whole: true };
+async function keepInRequest(host: Host, scenes: StashScene[], now: number, until: number): Promise<{ written: number; shown: number; whole: boolean; settled: string[]; failure?: unknown }> {
+  const out = { written: 0, shown: 0, whole: true, settled: [] as string[] };
   if (!(await stashDbBeside(host))) {
     const kept = await keepFetched(host, scenes, now);
-    return { written: kept.written.length, shown: kept.written.length + kept.inPlace.length, whole: true };
+    return { written: kept.written.length, shown: kept.written.length + kept.inPlace.length, whole: true, settled: [] };
   }
-  const bounded = boundedBy(host, until);
   const byStudio = new Map<string, StashScene[]>();
   for (const s of scenes) byStudio.set(s.studio?.id ?? "", [...(byStudio.get(s.studio?.id ?? "") ?? []), s]);
   const studios = [...byStudio.values()];
   for (let i = 0; i < studios.length; i += STUDIOS_A_KEEP) {
     try {
       if (Date.now() >= until) throw new Error("The Viewer's time ran out");
-      const kept = await keepFetched(bounded, studios.slice(i, i + STUDIOS_A_KEEP).flat(), now, true);
+      const part = studios.slice(i, i + STUDIOS_A_KEEP).flat();
+      const kept = await keepFetched(host, part, now, true);
       out.written += kept.written.length;
       out.shown += kept.written.length + kept.inPlace.length;
-      // StashDB slow or failing: the rest are Background work's.
-      if (kept.unchecked > 0) return { ...out, whole: false };
-    } catch {
-      // StashDB slow or failing: the rest are Background work's.
-      return { ...out, whole: false };
+      out.settled.push(...part.map((s) => s.id).filter((id) => !kept.unchecked.has(id)));
+      // StashDB slow or failing, or the answer's requests spent: the rest are held back.
+      if (kept.unchecked.size > 0) return { ...out, whole: false, failure: kept.failure };
+    } catch (failure) {
+      return { ...out, whole: false, failure };
     }
   }
   return out;
@@ -345,23 +368,31 @@ const BACKGROUND_PAGES = Math.ceil(BACKGROUND_SCENES / PER_PAGE);
 /** A step's time for keeping a page, StashDB asked which Scenes it holds (`keepInRequest`). */
 const STEP_KEEP_MS = 30_000;
 
-/** The newest pages of a list Background work wants kept: `BACKGROUND_PAGES`, to the list's end. */
-const pagesWanted = (record: AskRecord) => Math.min(BACKGROUND_PAGES, record.total === undefined ? BACKGROUND_PAGES : Math.ceil(record.total / PER_PAGE));
+/** The pages of a list Background work wants kept, to the list's end: a search's as far as a Viewer asked, the newest `BACKGROUND_PAGES` of the others. */
+function pagesWanted(record: AskRecord): number {
+  const pages = record.ask.kind === "search" ? Math.min(LAST_PAGE, record.triedNeed ?? 1) : BACKGROUND_PAGES;
+  return record.total === undefined ? pages : Math.min(pages, Math.ceil(record.total / PER_PAGE));
+}
+
+/** Whether Background work goes on with the ask's list as a Viewer's request read of it; a search's until its pages are kept and its other lists are next. */
+const goesOnFromRequest = (record: AskRecord) =>
+  (record.fetched !== undefined || record.underWay !== undefined) && (record.ask.kind !== "search" || record.lists === undefined || (record.fetched ?? 0) < pagesWanted(record));
 
 /**
- * A Studio's or Performer's list a Viewer's request fetched from: Background work goes on from the
- * pages it kept, newest first as the request reads them, to `BACKGROUND_PAGES`, a page a step, and
- * the ask is then done (asked again a day later), so nothing the request kept is fetched again.
+ * A list a Viewer's request fetched from: Background work goes on from the pages it kept, and from
+ * the Scenes it settled of the next (`AskRecord.underWay`), in the order the request reads them, to
+ * `pagesWanted`, a page a step, with no limit on StashDB's requests. A search's other lists come
+ * then; the ask is done after (asked again a day later), so nothing the request kept is fetched again.
  */
 async function fetchOnFromRequest(host: Host, tpdb: ThePornDB, head: { key: string; record: AskRecord }, open: number, now: number): Promise<TaskStep> {
-  const record: AskRecord = { ...head.record };
+  let record = head.record;
   const fetched = record.fetched ?? 0;
   const doing = `Fetching ${askNamed(record.ask)} from ThePornDB`;
   if (fetched < pagesWanted(record)) {
-    const reader = thePornDBReader(host, tpdb, record.ask, Date.now() + STEP_KEEP_MS, now);
-    let got;
+    const reader = thePornDBReader(host, tpdb, record.ask, Date.now() + STEP_KEEP_MS, now, Infinity);
+    let got: PageKept;
     try {
-      got = await reader.page(fetched + 1);
+      got = await reader.page(fetched + 1, new Set(settledOf(record, fetched + 1).settled));
       await reader.finish();
     } catch (caught) {
       const later = refused(caught, doing);
@@ -369,12 +400,17 @@ async function fetchOnFromRequest(host: Host, tpdb: ThePornDB, head: { key: stri
       if (caught instanceof ThePornDBError && caught.failure === "bad_response") return failAsk(host, head, open, caught.message, now);
       throw caught;
     }
+    record = await changeAsk(host, head.key, record, (latest) => withPage(thePornDBLookups, latest, fetched + 1, got));
+    const stoppedBy = got.whole ? null : refused(got.failure, doing);
+    if (stoppedBy) return stoppedBy;
     if (!got.whole) return { done: false, progress: `${doing}: StashDB could not say which of these Scenes it holds; trying again later.`, continueInMs: STASHDB_RETRY_MS };
-    Object.assign(record, { fetched: fetched + 1, covered: (record.covered ?? fetched * PER_PAGE) + got.shown, kept: (record.kept ?? 0) + got.written, total: got.count });
-    delete record.heldOnly;
   }
-  if ((record.fetched ?? 0) >= pagesWanted(record)) record.doneAt = now;
-  await writeAsk(host, head.key, record);
+  const lists = record.ask.kind === "search" ? (record.lists ?? (await otherListsKept(host))) : [];
+  record = await changeAsk(host, head.key, record, (latest) => {
+    const { heldOnly: _held, ...out } = latest;
+    if ((out.fetched ?? 0) < pagesWanted(out)) return out;
+    return lists.length > 0 ? { ...out, lists } : { ...out, doneAt: now };
+  });
   return askStepEnd("ThePornDB", record, open - (record.doneAt === undefined ? 0 : 1), REQUEST_GAP_MS);
 }
 
@@ -385,8 +421,8 @@ export async function thePornDBStep(host: Host, now: number): Promise<TaskStep> 
   const head = asks[0];
   if (!key || !head) return { done: true, progress: "Nothing asked of ThePornDB." };
   const tpdb = thePornDBFor(host, key);
-  // A Tag's list, and a list a Viewer's request fetched from, go on newest first as a request reads them.
-  if (head.record.ask.kind === "tag" || (head.record.ask.kind !== "search" && head.record.fetched !== undefined)) return fetchOnFromRequest(host, tpdb, head, asks.length, now);
+  // A Tag's list, and a list a Viewer's request fetched from, go on as a request reads them.
+  if (head.record.ask.kind === "tag" || goesOnFromRequest(head.record)) return fetchOnFromRequest(host, tpdb, head, asks.length, now);
   let fetched;
   try {
     fetched = await fetchOnce((list) => thePornDBSourceFor(host, tpdb, { list }), head.record, await listsKept(host));

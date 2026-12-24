@@ -37,15 +37,11 @@ export function stashdbSource(db: StashDB): CatalogueSource {
       return ids.length > 0 ? db.scenesOn!(date, ids, perPage) : Promise.resolve([]);
     };
   }
-  if (db.studioScenesFrom) {
-    source.studioScenesFrom = (date, studioIds, page, perPage) => {
-      const ids = studioIds.filter(owns);
-      return ids.length > 0 ? db.studioScenesFrom!(date, ids, page, perPage) : Promise.resolve({ count: 0, scenes: [] });
-    };
-  }
+  // Each Studio is one a pairing with StashDB named (`theporndb/studio-pairs.ts`), so StashDB's.
+  if (db.studioScenesOn) source.studioScenesOn = (days) => db.studioScenesOn!(days);
   if (db.studiosByWord) source.studiosByWord = (text) => db.studiosByWord!(text);
   if (db.studiosLike) source.studiosLike = (name, url, fits) => db.studiosLike!(name, url, fits);
-  if (db.performersByName) source.performersByName = (name) => db.performersByName!(name);
+  if (db.performersByName) source.performersByName = (names) => db.performersByName!(names);
   if (db.performersById) source.performersById = (ids) => db.performersById!(ids.filter(owns));
   if (db.studioScenesNear) {
     source.studioScenesNear = (date, studioIds, perPage) => {

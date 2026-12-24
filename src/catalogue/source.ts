@@ -10,7 +10,7 @@
 // **An id names its source** (`sourceOfId`): an adapter answers only its own ids, so a ThePornDB id
 // is never asked of StashDB, nor a StashDB one of ThePornDB.
 
-import type { FingerprintQuery, NamedPerformer, ScenePage, SceneScope, StashScene, WordStudio } from "../stashdb/client.ts";
+import type { FingerprintQuery, NamedPerformer, ScenePage, SceneScope, StashScene, StudioDay, WordStudio } from "../stashdb/client.ts";
 
 export type CatalogueSourceName = "stashdb" | "theporndb";
 
@@ -57,12 +57,12 @@ export interface CatalogueSource {
   studiosByWord?(text: string): Promise<WordStudio[]>;
   /** Studios that may be the one another source names `name` at `url` (StashDB's `studiosLike`): ThePornDB's Studios paired. */
   studiosLike?(name: string, url?: string | null, fits?: (s: WordStudio) => boolean): Promise<WordStudio[]>;
-  /** Performers whose name or an alias holds `name`, with their birthday and web addresses: who a ThePornDB Performer may be. */
-  performersByName?(name: string): Promise<NamedPerformer[]>;
+  /** For each name, in order, the Performers whose name or an alias holds it, with their birthday and web addresses: who a ThePornDB Performer may be. */
+  performersByName?(names: string[]): Promise<NamedPerformer[][]>;
   /** Performers by id, in order, saying whether deleted or merged (null: unknown): whom a ThePornDB Performer's StashDB link names, and a pairing's upkeep. */
   performersById?(ids: string[]): Promise<(NamedPerformer | null)[]>;
   /** These Studios' Scenes dated from two days before `date` on, oldest first, at most `perPage`. */
   studioScenesNear?(date: string, studioIds: string[], perPage: number): Promise<StashScene[]>;
-  /** One page of these Studios' Scenes dated `date` or later, oldest first; pages start at 1. */
-  studioScenesFrom?(date: string, studioIds: string[], page: number, perPage: number): Promise<ScenePage>;
+  /** Every Scene each of these Studios released on that day, a list for each in order. */
+  studioScenesOn?(days: StudioDay[]): Promise<StashScene[][]>;
 }

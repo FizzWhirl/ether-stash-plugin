@@ -19,6 +19,7 @@ import type { Host } from "../host.ts";
 import type { StashDB } from "../stashdb/client.ts";
 import { isLocalSceneId, isSceneId, isSourceId, sourceOfId, THEPORNDB_PREFIX } from "../catalogue/scene-id.ts";
 import { askForFoundScenes } from "../lookups/found-scenes.ts";
+import { boundedBy } from "../lookups/lookups.ts";
 import { listsGrew } from "./paging.ts";
 import { thePornDBAnswersDirectory, thePornDBSizes, thePornDBPerformer, thePornDBPerformers, thePornDBStudio, thePornDBStudios, thePornDBTag, thePornDBTags } from "./theporndb-directory.ts";
 import { editsDetails, localSceneUpdate, mayEditLocalScenes, OWNER_EDITS } from "../local/stashflow-edit.ts";
@@ -60,6 +61,12 @@ import { stashDbPerformerOf } from "../theporndb/performer-pair-store.ts";
 
 /** The Stash version StashFlow's contract was validated against (Phase 0). */
 export const STASH_VERSION = "v0.32.1";
+/**
+ * What a list's Scenes are filled in with (Studio logos, photos, Tag ids) is asked of StashDB for this
+ * long at most: the Scenes answer without it. One logo request took 15.7 s, and the search with it 29 s
+ * (2026-12-25, #176).
+ */
+const DETAILS_MS = 2_000;
 
 export interface GraphQLRequest {
   operationName?: string | null;
@@ -517,7 +524,7 @@ async function answerData(host: Host, request: GraphQLRequest, options: GraphQLO
         // app pages on before they are all kept.
         const count = asked.total !== null ? Math.max(found.count, asked.total) : found.count;
         const states = state ? await state.scenes(items.map((i) => i.id)) : new Map();
-        const scenes = await filledIn(host, options.stashdb, items.map((i) => toStashScene(i, states.get(i.id), undefined, options.kodi)));
+        const scenes = await filledIn(boundedBy(host, Date.now() + DETAILS_MS), options.stashdb, items.map((i) => toStashScene(i, states.get(i.id), undefined, options.kodi)));
         return { data: { findScenes: { __typename: "FindScenesResultType", count, scenes } } };
       }
       case "FindScene": {

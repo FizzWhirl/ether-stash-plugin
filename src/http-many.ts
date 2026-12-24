@@ -122,6 +122,9 @@ export async function fetchAll(http: HttpService, requests: HostFetchRequest[]):
   return out;
 }
 
+/** The items in groups of `size`, in order: what each request asks about. */
+export const inGroups = <T>(items: T[], size: number): T[][] => Array.from({ length: Math.ceil(items.length / size) }, (_, i) => items.slice(i * size, (i + 1) * size));
+
 /**
  * One question about each item, all to one site, `FETCH_PER_ORIGIN` at a time: more would wait
  * behind each other for Ether's slots, and many large answers would pass a `fetchMany` call's 10
@@ -130,8 +133,7 @@ export async function fetchAll(http: HttpService, requests: HostFetchRequest[]):
  * The group a failure is in is finished, and it is the last: answers that failure, if any.
  */
 export async function askTogether<T, R>(items: T[], ask: (item: T) => Promise<R>, use: (item: T, answer: R) => void | Promise<void>): Promise<{ failed?: { reason: unknown } }> {
-  for (let i = 0; i < items.length; i += FETCH_PER_ORIGIN) {
-    const group = items.slice(i, i + FETCH_PER_ORIGIN);
+  for (const group of inGroups(items, FETCH_PER_ORIGIN)) {
     const settled = await Promise.allSettled(group.map(ask));
     for (const [k, s] of settled.entries()) if (s.status === "fulfilled") await use(group[k]!, s.value);
     const failure = settled.find((s) => s.status === "rejected");
