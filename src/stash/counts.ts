@@ -42,12 +42,21 @@
 // fails is retried later with a wait, says why in the job's progress and in health, and stops
 // after `RECOUNT_TRIES` failures (the tally stays an estimate until the next full walk).
 //
+// **Scenes no StashDB walk writes** (#147): ThePornDB's, those looked up and Local Scenes are in Ether
+// too, and a walk's tally has none of them. Live (2026-12-24) a first build counted 1,862 Scenes, 1 of
+// them Available, beside 8,990 in Ether, 125 Available: every Studio and Tag only the others carry
+// was left out of the lists as having none. So a tally far from Ether's own count (`RECOUNT_DRIFT`) is
+// recounted: a walk's as soon as it is in use, a recounted one at most hourly, after the sync. A
+// library of at most `RECOUNT_SMALL` Scenes is recounted hourly in any case, which keeps Scenes
+// Available current.
+//
 // **Storage:** one key per field and generation (`counts/live/tags`, `counts/next/studio`…),
 // about 0.9 MB in all for 1.1M Scenes (21,000 Studios, 5,700 Tags), and `counts/meta`. Each
 // instance keeps what it read for ten minutes.
 
 import type { Host, KindItemInput, KvService } from "../host.ts";
 import { instanceMemory } from "../instance-memory.ts";
+import { LOCAL_FILE_FIELD } from "../local/file-marks.ts";
 
 /** The fields counted: every one a Scene filter or a directory list asks for by value. */
 export const COUNTED_FIELDS = ["tags", "studio", "network", "availability", "hair", "eyes", "ethnicity", "country", "breasts", "debuts", "ages", "agespan", "year", "length"] as const;
@@ -148,6 +157,8 @@ interface GenMeta {
   at: string;
   /** `TALLY_VERSION` it was counted with (absent: 1). */
   v?: number;
+  /** Ether's own count of the add-on's Scenes when a recount from it finished; absent on a walk's tally. */
+  inEther?: number;
   /** A recount from Ether (`recountStep`). */
   recount?: Recount;
 }
@@ -243,8 +254,9 @@ export async function flushTally(host: Host, gen: Gen, delta: Tally, expected?: 
 /**
  * The walk finished: `next` becomes `live`. A tally begun partway is scaled up to the Scenes the
  * walk wrote (`written`), and its coverage kept, so readers know its counts are estimates.
+ * `inEther`: a recount finished, with Ether's count of the Scenes it read.
  */
-export async function promoteTally(host: Host, written: number, now: string): Promise<void> {
+export async function promoteTally(host: Host, written: number, now: string, inEther?: number): Promise<void> {
   const kv = host.kv;
   const meta = await readMeta(kv);
   const next = meta?.next;
@@ -257,7 +269,7 @@ export async function promoteTally(host: Host, written: number, now: string): Pr
     await kv.put(fieldKey("live", field), JSON.stringify(counts));
     await kv.delete(fieldKey("next", field));
   }
-  meta.live = { scenes: next.scenes, expected: written, fromStart: next.fromStart, at: now, coverage, ...(next.v ? { v: next.v } : {}) };
+  meta.live = { scenes: next.scenes, expected: written, fromStart: next.fromStart, at: now, coverage, ...(next.v ? { v: next.v } : {}), ...(inEther !== undefined ? { inEther } : {}) };
   delete meta.next;
   await kv.put(META_KEY, JSON.stringify(meta));
   forgetCounts(host);
@@ -290,21 +302,36 @@ export const RECOUNT_RETRY_MS = 15 * 60_000;
 
 /**
  * Whether the tally in use should be counted again from Ether: it is an estimate (begun partway
- * through a walk) or counts less than this version does. Not while a walk counts a new one, nor
- * once a recount has failed `RECOUNT_TRIES` times.
+ * through a walk), counts less than this version does, or does not stand for the library any more
+ * (`outgrown`; `inEther`: Ether's count of the add-on's Scenes, when known). Not while a walk counts a
+ * new one, nor once a recount has failed `RECOUNT_TRIES` times. One under way is carried on.
  */
-export function needsRecount(meta: CountsMeta | null): boolean {
+export function needsRecount(meta: CountsMeta | null, nowMs: number, inEther?: number): boolean {
   const live = meta?.live;
   if (!meta || !live) return false;
   const r = meta.next?.recount;
   if (meta.next && !r) return false;
   if (r?.method === RECOUNT_METHOD && (r.failures ?? 0) >= RECOUNT_TRIES) return false;
-  return live.coverage < 1 || !live.fromStart || (live.v ?? 1) < TALLY_VERSION;
+  if (r?.method === RECOUNT_METHOD) return true;
+  return live.coverage < 1 || !live.fromStart || (live.v ?? 1) < TALLY_VERSION || (inEther !== undefined && outgrown(live, nowMs, inEther));
+}
+
+/** The share of Ether's Scenes a tally may be out by before it is counted again. */
+export const RECOUNT_DRIFT = 0.01;
+/** A library this small (ten pages) is counted again every `RECOUNT_EVERY_MS`. */
+export const RECOUNT_SMALL = 10_000;
+/** A recounted tally is left this long: a little under the hour, so it is due after each hourly sync. */
+export const RECOUNT_EVERY_MS = 55 * 60_000;
+
+function outgrown(live: GenMeta, nowMs: number, inEther: number): boolean {
+  const drifted = Math.abs(inEther - (live.inEther ?? live.scenes)) > inEther * RECOUNT_DRIFT;
+  if (live.inEther === undefined && drifted) return true;
+  return (drifted || inEther <= RECOUNT_SMALL) && nowMs - Date.parse(live.at) >= RECOUNT_EVERY_MS;
 }
 
 /** …and is due now: not waiting after a failure. */
-export function recountDue(meta: CountsMeta | null, nowMs: number): boolean {
-  if (!needsRecount(meta)) return false;
+export function recountDue(meta: CountsMeta | null, nowMs: number, inEther?: number): boolean {
+  if (!needsRecount(meta, nowMs, inEther)) return false;
   const r = meta!.next?.recount;
   return !(r?.method === RECOUNT_METHOD && r.retryAt && Date.parse(r.retryAt) > nowMs);
 }
@@ -363,10 +390,11 @@ export async function recountStep(
   now: string,
   clock: () => number = Date.now,
   budgetMs = RECOUNT_BUDGET_MS,
+  inEther?: number,
 ): Promise<RecountResult | null> {
   const kv = host.kv;
   let meta = await readMeta(kv);
-  if (!meta || !recountDue(meta, Date.parse(now))) return null;
+  if (!meta || !recountDue(meta, Date.parse(now), inEther)) return null;
   if (meta.next?.recount?.method !== RECOUNT_METHOD) {
     // None yet, or one recorded by an earlier way of recounting (whose cursor means nothing here).
     await startTally(kv, true, null, now);
@@ -385,7 +413,8 @@ export async function recountStep(
     do {
       const page = await list(cursor, RECOUNT_BATCH);
       if (typeof page.total === "number") total = page.total;
-      tallyItems(page.items.filter((i) => (i.level ?? "scene") === "scene"), delta);
+      // One Merged into StashDB's is hidden from every list, so it counts for none.
+      tallyItems(page.items.filter((i) => (i.level ?? "scene") === "scene" && i.fields?.[LOCAL_FILE_FIELD] !== "no"), delta);
       const last = page.items.at(-1)?.id;
       if (!page.nextCursor || !last) done = true;
       else cursor = page.nextCursor;
@@ -416,7 +445,7 @@ export async function recountStep(
   // A walk began counting afresh meanwhile: its tally wins.
   if (!kept || !after?.next?.recount) return { counted: delta.scenes, total, done: false };
   const counted = after.next.scenes;
-  if (done) await promoteTally(host, counted, now);
+  if (done) await promoteTally(host, counted, now, total ?? counted);
   return { counted, total, done, ...(failure ? { error: failure, retryInMs } : {}) };
 }
 

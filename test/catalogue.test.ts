@@ -7,7 +7,7 @@ import { describe, it } from "node:test";
 
 import { filterKey, filtersOfKey, keepScene, keepsAllOf, NO_FILTERS, type CatalogueFilters } from "../src/catalogue/filters.ts";
 import { fitSummary, ITEM_SHAPE, MAX_HINT_BYTES, MAX_SUMMARY_CHARS, utf8Length, performerPeople, releasedAt, sceneToItem } from "../src/catalogue/item.ts";
-import { ADAPTER_ONLY, asJobHost, catalogueStep, isItemRejection, limitRaised, MAX_RETRIES, readState, REQUEST_GAP_MS, UPSERT_BATCH, nextBatch, WRITE_TARGET_MS, STATE_KEY, TALLY_FLUSH_CALLS, type JobStep } from "../src/catalogue/job.ts";
+import { ADAPTER_ONLY, asJobHost, catalogueStep, isItemRejection, limitRaised, MAX_RETRIES, readState, REQUEST_GAP_MS, UPSERT_BATCH, nextBatch, WRITE_TARGET_MS, STATE_KEY, TALLY_FLUSH_CALLS, BUILD_KEY, catalogueWanted, type JobStep } from "../src/catalogue/job.ts";
 import { API_KEY_SECRET } from "../src/stashdb/key.ts";
 import { KIND } from "../src/catalogue/kind.ts";
 import { n } from "../src/numbers.ts";
@@ -23,6 +23,7 @@ import { clipBytes, fitJobReply, JOB_TEXT_MAX_BYTES } from "../src/job-reply.ts"
 import { StashDBError, type StashDB, type StashScene } from "../src/stashdb/client.ts";
 import { FakeStashDB, fakeWith, iso, MIN, T0 } from "../src/testing/fake-stashdb.ts";
 import { MemoryHost, httpOf } from "../src/testing/memory-host.ts";
+import { hiddenFromLists } from "../src/local/file-marks.ts";
 import { restartInstanceForTest } from "../src/instance-memory.ts";
 
 const manifest = JSON.parse(await readFile(new URL("../manifest.json", import.meta.url), "utf8"));
@@ -1034,7 +1035,7 @@ describe("Scene counts kept by the catalogue job (src/stash/counts.ts)", () => {
     assert.equal(said.filter((p) => /Recounting the Catalogue's Scenes from Ether failed/.test(p)).length, RECOUNT_TRIES);
     assert.match(said.at(-1)!, /giving up; the counts stay estimates until the next full walk/);
     const meta = await readMeta(host.kv);
-    assert.equal(needsRecount(meta), false);
+    assert.equal(needsRecount(meta, T0), false);
     assert.equal(recountGaveUp(meta), "kinds.items: unavailable");
     // Not something the Owner can fix, so a row on Diagnostics and never a reason for attention.
     const counts = (await diagnosticsPage(host)).data.catalogue.find((r) => r.key === "counts")!;
@@ -1059,6 +1060,56 @@ describe("Scene counts kept by the catalogue job (src/stash/counts.ts)", () => {
   });
 });
 
+// Live, 2026-12-24 (#147): 1 Scenes Available said beside 125 in Ether, and every Studio only ThePornDB has left out.
+describe("the Scene counts beside Scenes no StashDB walk writes", () => {
+  const theirs = (i: number): KindItemInput =>
+    ({ level: "scene", id: `tpdb-${String(i).padStart(4, "0")}`, title: `Theirs ${i}`, fields: { studio: "Meadow Films", availability: i < 7 ? "yes" : "no" } });
+
+  async function built(theirsHeld: number) {
+    const host = hostWith();
+    const db = new FakeStashDB();
+    db.scenes = Array.from({ length: 50 }, (_, i) => FakeStashDB.scene(i, T0 - i * MIN));
+    await host.kinds.upsert(KIND, Array.from({ length: theirsHeld }, (_, i) => theirs(i)));
+    await host.kv.put(BUILD_KEY, "yes");
+    const clock = { t: T0 };
+    await runJob(host, db, clock);
+    return { host, db, clock };
+  }
+
+  it("count them as soon as a build ends, without a sync, and say so once", async () => {
+    const { host, db, clock } = await built(20);
+    assert.equal((await readCounts(host))!.of("studio", "Meadow Films"), 0, "the walk alone");
+    assert.equal(await catalogueWanted(host, clock.t), "recount");
+    const recount = await catalogueStep(host, { stashdb: db, now: () => iso((clock.t += 1000)) });
+    assert.match(recount.progress, /Counted the Catalogue's 70 Scenes again from Ether/);
+    assert.equal(recount.done, true);
+    assert.equal((await readState(host)).run, null, "no sync began");
+    const counts = (await readCounts(host))!;
+    assert.deepEqual([counts.scenes, counts.of("studio", "Meadow Films"), counts.of("availability", "yes")], [70, 20, 7]);
+    assert.equal(await catalogueWanted(host, clock.t), null, "nothing owed until the hour");
+  });
+
+  it("leave out one Merged into StashDB's, which is not a difference to recount for", async () => {
+    const { host, db, clock } = await built(20);
+    await host.kinds.upsert(KIND, [hiddenFromLists(theirs(0))]);
+    await catalogueStep(host, { stashdb: db, now: () => iso((clock.t += 1000)) });
+    const counts = (await readCounts(host))!;
+    assert.deepEqual([counts.scenes, counts.of("availability", "yes")], [69, 6]);
+    assert.equal(needsRecount(await readMeta(host.kv), clock.t, 70), false);
+  });
+
+  it("are recounted hourly in a small library, and in a large one only once it has changed by over 1%", () => {
+    const meta = (inEther: number | undefined, scenes = inEther!) => ({ version: 1 as const, live: { scenes, expected: scenes, fromStart: true, at: iso(T0), coverage: 1, v: TALLY_VERSION, ...(inEther !== undefined ? { inEther } : {}) } });
+    const hour = T0 + 60 * MIN;
+    assert.equal(needsRecount(meta(9_000), T0 + MIN, 9_500), false, "within the hour");
+    assert.equal(needsRecount(meta(9_000), hour, 9_000), true);
+    assert.equal(needsRecount(meta(1_000_000), hour, 1_009_000), false);
+    assert.equal(needsRecount(meta(1_000_000), hour, 1_011_000), true);
+    assert.equal(needsRecount(meta(undefined, 1_000_000), T0 + MIN, 1_005_000), false, "a walk's tally that stands for nearly all");
+    assert.equal(needsRecount(meta(undefined, 1_000_000), T0 + MIN, 1_050_000), true, "a walk's far from it, at once");
+  });
+});
+
 describe("recounting the Scene counts from Ether (src/stash/counts.ts)", () => {
   const items: KindItemInput[] = Array.from({ length: 2500 }, (_, i) => ({
     id: `s${String(i).padStart(4, "0")}`,
@@ -1077,7 +1128,7 @@ describe("recounting the Scene counts from Ether (src/stash/counts.ts)", () => {
     const { host, list } = listing();
     // A tally in use counted before `agespan`, from the start: still recounted (TALLY_VERSION).
     await host.kv.put("counts/meta", JSON.stringify({ version: 1, live: { scenes: 10, expected: 10, fromStart: true, at: "x", coverage: 1 } }));
-    assert.equal(needsRecount(await readMeta(host.kv)), true);
+    assert.equal(needsRecount(await readMeta(host.kv), T0), true);
     const calls = [];
     for (let i = 0; i < 5; i++) {
       const r = await recountStep(host, list, "2026-11-22T00:00:00Z", Date.now, 0);
@@ -1092,7 +1143,7 @@ describe("recounting the Scene counts from Ether (src/stash/counts.ts)", () => {
     const counts = (await readCounts(host, ["tags", "ages"]))!;
     assert.equal(counts.of("tags", "Even"), 1250);
     assert.equal(counts.of("agespan", "20-41"), 500);
-    assert.equal(needsRecount(meta), false);
+    assert.equal(needsRecount(meta, T0), false);
     assert.equal(await recountStep(host, list, "later"), null);
   });
 
@@ -1101,7 +1152,7 @@ describe("recounting the Scene counts from Ether (src/stash/counts.ts)", () => {
     await host.kv.put("counts/meta", JSON.stringify({ version: 1, live: { scenes: 10, expected: 20, fromStart: false, at: "x", coverage: 0.5 } }));
     await recountStep(host, list, "2026-11-22T00:00:00Z", Date.now, 0);
     await startTally(host.kv, true, 3000, "t2");
-    assert.equal(needsRecount(await readMeta(host.kv)), false, "the walk's tally will replace the estimate");
+    assert.equal(needsRecount(await readMeta(host.kv), T0), false, "the walk's tally will replace the estimate");
     assert.equal(await recountStep(host, list, "2026-11-22T00:01:00Z", Date.now, 0), null);
     assert.equal((await readMeta(host.kv))!.next!.expected, 3000);
   });

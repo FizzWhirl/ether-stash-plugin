@@ -43,7 +43,7 @@ import { ITEM_SHAPE, PERFORMER_IDS_SHAPE, sceneToItem } from "./item.ts";
 import { KIND } from "./kind.ts";
 import { refreshTrending } from "./trending.ts";
 import { noteKeyAnswer, noteSetup } from "../status/setup.ts";
-import { dropOrphanTally, emptyTally, flushRecounted, flushTally, promoteTally, readMeta, recountCursor, recountDue, recountStep, startTally, tallyItems, type RecountResult, type Tally } from "../stash/counts.ts";
+import { dropOrphanTally, emptyTally, flushRecounted, flushTally, promoteTally, readMeta, recountCursor, recountDue, recountStep, RECOUNT_BUDGET_MS, startTally, tallyItems, type RecountResult, type Tally } from "../stash/counts.ts";
 import { addCall, type BuildTiming } from "./build-timing.ts";
 import { n } from "../numbers.ts";
 import { readShowUpcoming, splitUpcoming, todayOf, type UpcomingRule } from "./upcoming.ts";
@@ -203,6 +203,8 @@ export interface CatalogueState {
   lastFinished: string | null;
   /** When the last walk of every Scene (an import or a full sync) finished: the Performers' check runs again after one. */
   fullFinished?: string;
+  /** The `filterKey` it was written with: the Status page shows its Scenes as the Scope's while that stands. */
+  fullFilterKey?: string;
   /** Where the last walk of every Scene spent its time (Diagnostics). */
   lastBuild?: BuildTiming;
   /** Ether's own count of the add-on's Scenes when the last run finished (`countInEther`): the Status page's. */
@@ -291,6 +293,10 @@ export async function askForSync(host: Host, now: number): Promise<void> {
   await host.kv.put(SYNC_ASKED_KEY, JSON.stringify({ at: now }));
 }
 
+/** A sync is due, or the Owner asked for one. */
+const syncOwed = async (host: Host, state: CatalogueState, filters: CatalogueFilters, now: number): Promise<boolean> =>
+  syncDue(state, filters, now) || (await host.kv.get(SYNC_ASKED_KEY)) !== null;
+
 async function forgetAskedSync(host: Host): Promise<void> {
   try {
     await host.kv.delete(SYNC_ASKED_KEY);
@@ -303,11 +309,12 @@ async function forgetAskedSync(host: Host): Promise<void> {
  * What the catalogue has to do now (background-work spec, "A task"): a sync ("sync": due, owed, or
  * a sync's run to carry on), the first build ("first": no build has finished yet, so nothing else
  * has a Catalogue to work on; issue #76), a walk of every Scene ("rebuild": a rewrite of a built
- * Catalogue, or such a run to carry on), or nothing (no key, StashDB's card turned off, the first build not asked for,
+ * Catalogue, or such a run to carry on), the Scene counts to count again with no sync owed ("recount",
+ * `stash/counts.ts`), or nothing (no key, StashDB's card turned off, the first build not asked for,
  * synced within the hour). While the card is off or no Scope is chosen it also settles a status left at "loading"
  * (`settleWhileOff`): nothing else runs then to write it.
  */
-export async function catalogueWanted(host: Host, now: number): Promise<"sync" | "first" | "rebuild" | null> {
+export async function catalogueWanted(host: Host, now: number): Promise<"sync" | "first" | "rebuild" | "recount" | null> {
   if ((await readApiKey(host)) === null) return null;
   const state = await readState(host);
   if (!(await stashdbOn(host))) {
@@ -321,7 +328,10 @@ export async function catalogueWanted(host: Host, now: number): Promise<"sync" |
     return null;
   }
   const filters = await readFilters(host);
-  if (!syncDue(state, filters, now) && (await host.kv.get(SYNC_ASKED_KEY)) === null) return null;
+  if (!(await syncOwed(host, state, filters, now))) {
+    // No sync due, but the Scene counts are: `catalogueStep` recounts them and no more.
+    return recountDue(await readMeta(host.kv).catch(() => null), now, state.scenesInEther) ? "recount" : null;
+  }
   if (state.lastFinished === null) return "first";
   if (state.run) return state.run.kind === "import" || state.run.full === true ? "rebuild" : "sync";
   if (state.scenesSince === null) return "rebuild";
@@ -671,7 +681,10 @@ function finish(state: CatalogueState, run: Run, now: string, filters: Catalogue
   state.filterKey = run.mixed ? MIXED_FILTER_KEY : filterKey(filters);
   if (isFullRun(run) || state.importLimit === undefined) state.importLimit = setting;
   state.lastFinished = now;
-  if (isFullRun(run)) state.fullFinished = now;
+  if (isFullRun(run)) {
+    state.fullFinished = now;
+    state.fullFilterKey = state.filterKey;
+  }
   if (isFullRun(run) && run.spent) state.lastBuild = { ...run.spent, finishedAt: Date.now() };
   state.lastError = null;
   state.run = null;
@@ -771,17 +784,22 @@ export async function catalogueStep(given: Host, options: JobOptions = {}): Prom
   if (!state.run) await dropOrphanTally(host).catch(() => false);
   const countsMeta = await readMeta(host.kv).catch(() => null);
   const counted = Boolean(countsMeta?.live || countsMeta?.next);
-  // Between runs, a Scene-count tally that is only an estimate is counted again from the plugin's
-  // own items in Ether (`counts.ts`, "A recount from Ether"), unless the run due is a walk of every
-  // Scene (which counts afresh anyway). The sync waits for it (about half an hour on a million
-  // Scenes) except while it waits to retry after a failure.
-  if (!state.run && recountDue(countsMeta, Date.parse(now()))) {
+  // Between runs, a Scene-count tally that is only an estimate, or no longer stands for every Scene
+  // in Ether, is counted again from the plugin's own items there (`counts.ts`, "A recount from
+  // Ether"), unless the run due is a walk of every Scene (which counts afresh anyway). The sync owed
+  // waits for an estimate's recount (about half an hour on a million Scenes) except while that waits
+  // to retry after a failure; the other kind waits for the sync. With no sync owed the task ends here.
+  const owed = await syncOwed(host, state, filters, Date.parse(now()));
+  const inEther = owed ? undefined : state.scenesInEther;
+  if (!state.run && recountDue(countsMeta, Date.parse(now()), inEther)) {
     const due = newRun(state, now(), filters, setting, counted);
     if (due.kind === "sync" && !due.full) {
       const kinds = host.kinds!;
       const list = async (cursor: string, limit: number) => kinds.items(KIND, cursor, limit);
-      const recount = await recountStep(host, list, now()).catch((caught) => ({ counted: 0, total: null, done: false, error: String(caught), retryInMs: null }));
-      if (recount) return { progress: recountProgress(recount), continueInMs: REQUEST_GAP_MS };
+      const recount = await recountStep(host, list, now(), Date.now, RECOUNT_BUDGET_MS, inEther).catch((caught) => ({ counted: 0, total: null, done: false, error: String(caught), retryInMs: null }));
+      if (recount) {
+        return !owed && (recount.done || recount.error !== undefined) ? { progress: recountProgress(recount), done: true } : { progress: recountProgress(recount), continueInMs: REQUEST_GAP_MS };
+      }
     }
   }
   const run = state.run ?? newRun(state, now(), filters, setting, counted);

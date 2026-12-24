@@ -78,7 +78,8 @@ async function runJob(w: World, until = Infinity, path = WORK_JOB): Promise<Reco
 }
 
 const stepsOf = (w: World, name: string) => w.lines.filter((l) => l.line.startsWith(`${name}: `));
-const catalogueLines = (w: World) => w.log.filter((l) => l.line.startsWith("info: Catalogue: "));
+/** The syncs' closing lines; a recount of the Scenes in Ether (`stash/counts.ts`) writes its own. */
+const catalogueLines = (w: World) => w.log.filter((l) => l.line.startsWith("info: Catalogue: ") && !l.line.includes("Counted the Catalogue"));
 
 function withClock(test: () => Promise<void>): () => Promise<void> {
   return async () => {

@@ -21,11 +21,18 @@ function scopeName(scope: StashDbScope): string {
   return scope.days === 0 ? "Last 0 days (none)" : `Last ${n(scope.days)} day${scope.days === 1 ? "" : "s"}`;
 }
 
+/** The last walk of every StashDB Scene in the Scope: when it finished, and the Scenes it wrote. */
+export interface Built {
+  at: number;
+  scenes: number;
+}
+
 /**
  * StashDB's Scope as a row (`stashdb`: the install has StashDB's key), then the removal task's
- * figures from its last pass and the pass under way. `inEther`, Ether's count, sizes a first pass.
+ * figures from its last pass and the pass under way. `inEther`, Ether's count, sizes a first pass;
+ * `built` stands for the Scenes in the Scope until a pass has counted them since.
  */
-export async function scopeRows(host: Host, settings: Record<string, unknown> | null, opts: { stashdb: boolean; inEther?: number }, now: number): Promise<{ scope: Row[]; removal: Row[] }> {
+export async function scopeRows(host: Host, settings: Record<string, unknown> | null, opts: { stashdb: boolean; inEther?: number; built?: Built }, now: number): Promise<{ scope: Row[]; removal: Row[] }> {
   const state = await readScopeState(host).catch(() => null);
   const scope = settings ? scopeIn(settings) : null;
   const last = state?.last;
@@ -33,8 +40,11 @@ export async function scopeRows(host: Host, settings: Record<string, unknown> | 
   if (opts.stashdb && settings) {
     if (scope === null) out.scope.push(row("scope", "StashDB's Scope", "Not chosen: nothing is built until it is", "warning"));
     else {
-      // The Scenes in it, as the last pass counted them, while the Scope is still the one it walked.
-      const counted = (scope.kind === "fromYear" || (scope.kind === "recent" && scope.days > 0)) && last?.inScope !== undefined && sameScope(state?.applied, scope) ? `: ${scenes(last.inScope)}` : "";
+      // The Scenes in it, as the last pass counted them, while the Scope is still the one it walked; a
+      // build finished since says it better.
+      const byPass = last?.inScope !== undefined && sameScope(state?.applied, scope) ? last.inScope : undefined;
+      const inScope = opts.built && opts.built.at > (last?.endedAt ?? 0) ? opts.built.scenes : byPass;
+      const counted = (scope.kind === "fromYear" || (scope.kind === "recent" && scope.days > 0)) && inScope !== undefined ? `: ${scenes(inScope)}` : "";
       out.scope.push(row("scope", "StashDB's Scope", scopeName(scope) + counted));
     }
   }

@@ -1177,7 +1177,7 @@ After that it shows:
   reasons above).
 - **Catalogue:** **Scenes in Ether**, when StashDB's last sync finished and when the next is
   due (named StashDB's when ThePornDB's is there too; left out on an install that never had a
-  StashDB key), **StashDB's Scope** with the Scenes in it as the last daily pass counted them
+  StashDB key), **StashDB's Scope** with the Scenes in it as the last build or daily pass counted them
   ("Last 30 days: 4,120 Scenes", "From 2020 on: 120,000 Scenes", "The whole of
   StashDB", or "Not chosen"), ThePornDB's sync once ThePornDB Scenes are kept, and, with a ThePornDB token, the
   ThePornDB Favourite Studios imported, ThePornDB's
@@ -1191,7 +1191,8 @@ After that it shows:
   (your Local Scenes are among them), so it matches the count Ether shows as of the last sync.
   **Sync now** asks for a sync, which Background work runs next (**Build the Catalogue** while
   nothing is built yet).
-- **Playing:** Scenes Available, new Scenes waiting to be prepared ahead, how many were prepared
+- **Playing:** Scenes Available (from both sources, counted again after each hourly sync in a
+  Catalogue of up to 10,000 Scenes, and in a larger one once over 1% of it has changed), new Scenes waiting to be prepared ahead, how many were prepared
   ahead today, and the daily limit.
 - **Background work:** each kind of background work that can run on your install with its last
   run ("Last run 10 minutes ago") and, while it waits to run, for how long. Work for a source with
