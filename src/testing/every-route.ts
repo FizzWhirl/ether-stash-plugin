@@ -2,11 +2,11 @@
 // `FindScenes`, and one check that a filter lists the same Scenes whichever way its list is paged.
 //
 // `paging.ts` answers a list in several ways: Ether's own browse, a walk of the library with the
-// filter applied here, random dates, a read-once shuffle. A filter tested on one of them can be
+// filter applied here, random places, a read-once shuffle. A filter tested on one of them can be
 // wrong on another: on 2026-11-30 a list with an Age in the Scene counted the whole library in
 // random order and listed nothing, after seven reviews, because its one random test ran on eight
 // Scenes (the read-once shuffle). And a fix that passed on 61 Scenes still listed nothing on
-// 3,000: a few rows read at random dates only miss a filter that is rare.
+// 3,000: a few rows read at random places only miss a filter that is rare.
 
 import assert from "node:assert/strict";
 
@@ -30,7 +30,7 @@ let n = 0;
 /**
  * A Scene whose cast is given as gender and Age in the Scene (none: an unknown age). Each Scene
  * made is of another month of the years 2000 to 2024, as a library's are spread, so a random order
- * reads at random dates; the birth dates are worked back from it.
+ * reads at random places; the birth dates are worked back from it.
  */
 export function castScene(title: string, ...cast: [gender: string | null, age?: number][]): StashScene {
   const s = FakeStashDB.scene(++n, T0 - n * 60_000);
@@ -124,7 +124,7 @@ export async function sceneLibrary(list: string[], scenes: StashScene[], history
   return { find, listed, asked: () => ether.asked.map((a) => a.query as EtherBrowseQuery) };
 }
 
-/** Enough Scenes that a filter few of them pass is rare: rows read at random dates miss it. */
+/** Enough Scenes that a filter few of them pass is rare: rows read at random places miss it. */
 const SPARSE_FROM = 1000;
 /** A Tag on every Scene: beside it, the filter is one a walk applies itself. */
 const EVERY = "On every Scene";
