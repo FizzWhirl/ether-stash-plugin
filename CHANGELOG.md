@@ -29,7 +29,8 @@ libraries, are not touched.
   Performers library go with it.
 - **Performers, Studios and Tags screens fill each page,** so StashFlow no longer stops scrolling
   early when some rows of a page were left out, however far down the list. Random pages are full too,
-  and a list sorted by your rating keeps to the number of Scenes you filter by.
+  and a list sorted by your rating keeps to the number of Scenes you filter by. When StashDB is too
+  slow for a page to be found in time, the screen says so, and trying again goes on from there.
 
 - **New searches are faster with StashDB and ThePornDB:** the add-on checks ThePornDB's results with
   StashDB several at a time, not one by one, so a search nobody made before answers in about half the

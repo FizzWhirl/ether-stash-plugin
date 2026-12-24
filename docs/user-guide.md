@@ -814,6 +814,9 @@ on StashDB: it is kept as recorded and passes no range.
   Performers first and ThePornDB-only ones after (skipping paired Performers, those with a StashDB
   link, and same-name matches unless whole birthdays differ). Opening a ThePornDB-only Performer
   resolves their details live when a ThePornDB token is saved.
+- With few rows to show among many left out (Performers by fewest Scenes, Studios or Tags filtered
+  by a number of Scenes), a page can take longer to find than StashFlow waits. The screen then says
+  "This page took too long to find": try again, and the search goes on from where it stopped.
 - **Favourites only**, or a filter by your rating, sorts your own Performers, Studios or Tags by
   name, date added or changed, number of scenes, your rating, and a Performer's birth date, death
   date or career start; another sort lists them newest star first.

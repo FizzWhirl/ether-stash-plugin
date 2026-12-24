@@ -33,6 +33,7 @@ import { withPerformerPhotos } from "./performer-photos.ts";
 import { isoDate, sceneStreams, sharedTicketURL, storedReleases, ticketURL, toStashScene, withLocalFileDetails, withReleaseFile } from "./stash-scene.ts";
 
 import { UnsupportedFilter } from "./criteria.ts";
+import { PageNotFoundYet } from "./list-places.ts";
 import { listedForViewer } from "../catalogue/filters.ts";
 import { forKodi, KODI_OPERATIONS } from "./kodi.ts";
 import { kodiPictures } from "./kodi-pictures.ts";
@@ -614,6 +615,7 @@ async function answerData(host: Host, request: GraphQLRequest, options: GraphQLO
     }
   } catch (caught) {
     if (caught instanceof UnsupportedFilter) return error(caught.message, caught.code);
+    if (caught instanceof PageNotFoundYet) return error(caught.message, "PAGE_NOT_FOUND_YET");
     if (caught instanceof NoCatalogueSource) return error(caught.message, "NO_CATALOGUE_SOURCE");
     return error(viewerWords(host, op, caught), "INTERNAL");
   }

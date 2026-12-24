@@ -1,10 +1,11 @@
 // Full-page pagination tests for directory queries when post-fetch filters drop rows.
 
 import assert from "node:assert/strict";
-import { describe, it } from "node:test";
+import { describe, it, mock } from "node:test";
 
 import { META_KEY, TALLY_VERSION } from "../src/stash/counts.ts";
 import { findPerformers, findTags } from "../src/stash/directory.ts";
+import { answer } from "../src/stash/graphql.ts";
 import { thePornDBPerformers } from "../src/stash/theporndb-directory.ts";
 import type { DirectoryQuery, StashDB, StashPerformer, StashTag } from "../src/stashdb/client.ts";
 import { THEPORNDB_KEY_SECRET } from "../src/theporndb/key.ts";
@@ -259,6 +260,106 @@ describe("full-page directory pagination", () => {
       for (const p of got.performers) seen.add(p.id);
     }
     assert.equal(seen.size, 900);
+  });
+
+  /** 102,200 Performers fewest Scenes first, those with a Scene from `begin` on; StashDB takes `ms` an answer. */
+  const slowFewest = (ms: number, begin: number) => {
+    const db = fakeDb([]);
+    const state = { asked: 0, begin, failFrom: Infinity };
+    db.performers = async (input) => {
+      state.asked++;
+      mock.timers.tick(ms);
+      if (state.asked >= state.failFrom) throw new Error("no answer");
+      const first = (input.page - 1) * input.per_page;
+      const n = Math.max(0, Math.min(input.per_page, 102_200 - first));
+      return {
+        count: 102_200,
+        performers: Array.from({ length: n }, (_, i) => first + i).map((at) =>
+          performer(at + 1, { scene_count: at < state.begin ? 0 : 1 + Math.floor((at - state.begin) / 1000), gender: (input.gender as string | undefined) ?? (at % 3 ? "FEMALE" : "MALE") }),
+        ),
+      };
+    };
+    const host = hostWith({ stashdbScope: "recent", recentDays: 30 });
+    /** The names of a page, or what the Viewer is told; and what it asked of StashDB. */
+    const page = async (n: number, shown = ["FEMALE"]) => {
+      state.asked = 0;
+      const got = await findPerformers(host, db, { page: n, per_page: 25, sort: "scenes_count", direction: "ASC" }, {}, { starred: [] }, shown).then(
+        (r) => r.performers.map((p) => p.name),
+        (e: Error) => e.message,
+      );
+      return { got, asked: state.asked };
+    };
+    return { page, state, host, db };
+  };
+  const named = (from: number, step = 1) => Array.from({ length: 25 }, (_, i) => performer(from + i * step + 1).name);
+
+  it("says a page took too long, and goes on from there when it is asked again", withClock(T0, async () => {
+    const { page } = slowFewest(1000, 71_350);
+    const first = await page(1);
+    assert.match(String(first.got), /took too long to find\. Try again/);
+    const again = await page(1);
+    assert.deepEqual(again.got, named(71_350));
+    assert.ok(first.asked + again.asked <= 13, `asked ${first.asked}, then ${again.asked}`);
+    assert.deepEqual((await page(2)).got, named(71_375));
+  }));
+
+  it("says so to the app too", withClock(T0, async () => {
+    const { host, db } = slowFewest(1000, 71_350);
+    const query = "query FindPerformers($filter: FindFilterType) { findPerformers(filter: $filter) { count performers { id } } }";
+    const res = await answer(host, { operationName: "FindPerformers", query, variables: { filter: { page: 1, per_page: 25, sort: "scenes_count", direction: "ASC" } } }, { stashdb: db });
+    assert.deepEqual(res.errors?.map((e) => e.message), ["This page took too long to find. Try again: the search goes on from where it stopped."]);
+  }));
+
+  it("keeps what it worked out when StashDB stops answering", withClock(T0, async () => {
+    const { page, state } = slowFewest(100, 71_350);
+    state.failFrom = 9;
+    assert.equal((await page(1)).got, "no answer");
+    state.failFrom = Infinity;
+    const again = await page(1);
+    assert.deepEqual(again.got, named(71_350));
+    assert.ok(again.asked <= 5, `asked ${again.asked}`);
+  }));
+
+  it("looks first where the Performers with Scenes began last time", withClock(T0, async () => {
+    const { page, state } = slowFewest(100, 71_350);
+    await page(1);
+    mock.timers.tick(11 * 60_000);
+    const later = await page(1);
+    assert.deepEqual(later.got, named(71_350));
+    assert.ok(later.asked <= 3, `asked ${later.asked}`);
+    for (const begin of [71_480, 71_220]) {
+      state.begin = begin;
+      mock.timers.tick(11 * 60_000);
+      const moved = await page(1);
+      assert.deepEqual(moved.got, named(begin));
+      assert.ok(moved.asked <= 6, `asked ${moved.asked}`);
+    }
+  }));
+
+  it("finds where they begin with several genders listed too", withClock(T0, async () => {
+    const { page } = slowFewest(100, 71_350);
+    const { got, asked } = await page(1, ["FEMALE", "TRANSGENDER_FEMALE"]);
+    const women = Array.from({ length: 60 }, (_, i) => 71_350 + i).filter((at) => at % 3).slice(0, 25);
+    assert.deepEqual(got, women.map((at) => performer(at + 1).name));
+    assert.ok(asked <= 13, `asked ${asked}`);
+  }));
+
+  it("answers an empty list, not an error, when none has a Scene", withClock(T0, async () => {
+    const { page } = slowFewest(100, 102_200);
+    assert.deepEqual((await page(1)).got, []);
+    assert.deepEqual((await page(1)).got, []);
+  }));
+
+  it("says a Studio or Tag page took too long, and lists it in the end", async () => {
+    const tags = Array.from({ length: 2500 }, (_, i) => tag(i + 1, `Tag ${i + 1}`));
+    const host = hostWith({ stashdbScope: "recent", recentDays: 30 });
+    await host.kv.put(META_KEY, JSON.stringify({ version: 1, live: { scenes: 50, expected: 50, fromStart: true, at: new Date(T0).toISOString(), v: TALLY_VERSION, coverage: 1 } }));
+    await host.kv.put("counts/live/tags", JSON.stringify({ "Tag 2450": 9 }));
+    const ask = () => findTags(host, fakeDb([], tags), { page: 1, per_page: 25, sort: "name" }, { scene_count: { value: 5, modifier: "GREATER_THAN" } });
+    await assert.rejects(ask, /took too long to find/);
+    await assert.rejects(ask, /took too long to find/);
+    const got = await ask();
+    assert.deepEqual([got.tags.map((t) => t.name), got.count], [["Tag 2450"], 1]);
   });
 
   it("puts a random list's part page last, whatever the seed", async () => {

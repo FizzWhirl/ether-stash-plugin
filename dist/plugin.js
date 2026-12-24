@@ -13428,6 +13428,10 @@ Answer with the JSON object only.` }
   });
 
   // src/stash/list-places.ts
+  function answeredPage(page) {
+    if (page.unfinished && page.list.length === 0) throw new PageNotFoundYet();
+    return page;
+  }
   async function readPlaces(host, list) {
     const key = keyOf3(list);
     const p = (await readBucket(host, key))[key];
@@ -13447,17 +13451,22 @@ Answer with the JSON object only.` }
     return p ? countOf(p, size) : all;
   }
   async function rowsFrom(host, list, source, from, want) {
-    const { size } = source;
+    const { size, leftOutFirst } = source;
     const now = Date.now();
     const known2 = await readPlaces(host, list);
-    const places = known2 && !(from === 0 && now - known2.at > PLACES_AGAIN_MS) ? known2 : { at: now, used: now, total: 0, start: { first: 1, kept: [0] } };
+    const again = known2 !== null && from === 0 && now - known2.at > PLACES_AGAIN_MS;
+    const places = known2 && !again ? known2 : { at: now, used: now, total: 0, start: { first: 1, kept: [0] } };
     const out = [];
     let reads = 0;
     const more = () => reads === 0 || reads < source.most && Date.now() < source.deadlineMs;
+    let found;
     async function batch(s, i) {
       const n2 = s.first + i;
-      reads++;
-      const got = await source.read(n2);
+      let got = found?.n === n2 ? found.got : null;
+      if (!got) {
+        reads++;
+        got = await source.read(n2);
+      }
       if (!got) return null;
       places.total = got.total;
       const kept2 = await source.keep(got.rows);
@@ -13467,43 +13476,67 @@ Answer with the JSON object only.` }
       }
       return kept2;
     }
-    let first;
-    if (nextBatch(places.start) === 1) first = await batch(places.start, 0);
-    if (source.leftOutFirst && first?.length === 0 && !places.start.end) {
-      let none2 = 1;
-      let some = Math.ceil(places.total / size) + 1;
-      while (some - none2 > 1 && more()) {
-        const middle = Math.floor((none2 + some) / 2);
+    async function findStart(leftOut3) {
+      let none2 = nextBatch(places.start) - 1;
+      let some = places.some ?? Math.ceil(places.total / size) + 1;
+      const last = again ? known2.start.first : 0;
+      const near = last > 1 ? [last, last + 1, last - 1, last + 4, last - 4, known2.some ?? 0] : [];
+      while (some - none2 > 1) {
+        if (!more()) return false;
+        const middle = near.find((n2) => n2 > none2 && n2 < some) ?? Math.floor((none2 + some) / 2);
         reads++;
         const got = await source.read(middle);
-        if (!got) break;
-        if ((await source.keep(got.rows)).length > 0) some = middle;
-        else none2 = middle;
+        if (!got) return false;
+        if (got.rows.length > 0 && got.rows.every(leftOut3)) {
+          none2 = middle;
+          places.start = { first: none2, kept: [0, 0] };
+          delete places.jump;
+        } else {
+          some = places.some = middle;
+          found = { n: middle, got };
+        }
       }
-      places.start = { first: none2, kept: [0, 0] };
-      first = void 0;
+      return true;
     }
-    const stretch = first === null ? null : stretchFor(places, from, size, source.most);
-    if (stretch) {
-      let i = 0;
-      while (i + 1 < stretch.kept.length && stretch.kept[i + 1] <= from) i++;
-      let skip = from - stretch.kept[i];
-      if (first && stretch === places.start && i === 0) {
-        out.push(...first.slice(skip));
-        skip = Math.max(0, skip - first.length);
-        i++;
+    let stretch = null;
+    let unfinished = false;
+    try {
+      let first;
+      if (nextBatch(places.start) === 1) first = await batch(places.start, 0);
+      if (first !== null) {
+        if (leftOutFirst && reached(places.start) === 0 && !places.start.end) unfinished = !await findStart(leftOutFirst);
+        if (!unfinished) stretch = stretchFor(places, from, size, source.most);
       }
-      for (; out.length < want && more(); i++) {
-        if (i === stretch.kept.length - 1 && stretch.end) break;
-        const kept2 = await batch(stretch, i);
-        if (!kept2) break;
-        out.push(...kept2.slice(skip));
-        skip = Math.max(0, skip - kept2.length);
+      if (stretch) {
+        let i = 0;
+        while (i + 1 < stretch.kept.length && stretch.kept[i + 1] <= from) i++;
+        let skip = from - stretch.kept[i];
+        if (first && stretch === places.start && stretch.first === 1 && i === 0) {
+          out.push(...first.slice(skip));
+          skip = Math.max(0, skip - first.length);
+          i++;
+        }
+        for (; out.length < want; i++) {
+          if (i === stretch.kept.length - 1 && stretch.end) break;
+          if (found?.n !== stretch.first + i && !more()) {
+            unfinished = true;
+            break;
+          }
+          const kept2 = await batch(stretch, i);
+          if (!kept2) break;
+          out.push(...kept2.slice(skip));
+          skip = Math.max(0, skip - kept2.length);
+        }
       }
+    } finally {
+      if (nextBatch(places.start) > 1) await keepPlaces(host, list, places);
     }
-    if (nextBatch(places.start) > 1) await keepPlaces(host, list, places);
     const rows2 = out.slice(0, want);
-    return { count: Math.max(countOf(places, size), rows2.length > 0 ? from + rows2.length : 0), list: rows2 };
+    return {
+      count: Math.max(countOf(places, size), rows2.length > 0 ? from + rows2.length : 0),
+      list: rows2,
+      ...unfinished && rows2.length === 0 ? { unfinished: true } : {}
+    };
   }
   function stretchFor(places, from, size, most) {
     const { start, jump } = places;
@@ -13518,7 +13551,7 @@ Answer with the JSON object only.` }
     places.jump = { first: batch, kept: [from] };
     return places.jump;
   }
-  var PLACES_PREFIX, LISTS_A_KEY, PLACES_KEEP_MS, PLACES_AGAIN_MS, keyOf3, bucketOf6, readBucket, reached, nextBatch, covers, leftOut2, countOf;
+  var PLACES_PREFIX, LISTS_A_KEY, PLACES_KEEP_MS, PLACES_AGAIN_MS, PageNotFoundYet, keyOf3, bucketOf6, readBucket, reached, nextBatch, covers, leftOut2, countOf;
   var init_list_places = __esm({
     "src/stash/list-places.ts"() {
       "use strict";
@@ -13529,6 +13562,12 @@ Answer with the JSON object only.` }
       LISTS_A_KEY = 4;
       PLACES_KEEP_MS = 24 * 36e5;
       PLACES_AGAIN_MS = 10 * 6e4;
+      PageNotFoundYet = class extends Error {
+        constructor() {
+          super("This page took too long to find. Try again: the search goes on from where it stopped.");
+          this.name = "PageNotFoundYet";
+        }
+      };
       keyOf3 = (list) => sha256Hex(list).slice(0, 32);
       bucketOf6 = (key) => `${PLACES_PREFIX}${fnvBucket(key)[0]}`;
       readBucket = async (host, key) => await readJSON(host.kv, bucketOf6(key), (v) => typeof v === "object" && !Array.isArray(v)).catch(() => null) ?? {};
@@ -17371,7 +17410,7 @@ Answer with the JSON object only.` }
       },
       keep: keep5,
       ...limitsOf(fill),
-      ...fill?.leftOutFirst ? { leftOutFirst: true } : {}
+      ...fill?.leftOutFirst ? { leftOutFirst: fill.leftOutFirst } : {}
     };
   }
   function namedBatches(names3, size, read9, shows = (rows2) => rows2) {
@@ -17445,7 +17484,7 @@ Answer with the JSON object only.` }
     const skip = new Set(first);
     const notRated = async (rows2) => (fill ? await fill.batch(rows2) : rows2).filter((r) => !skip.has(r.id));
     const rest = await rowsFrom(host, JSON.stringify(["after rated", kind, query, asked2, fill?.keyParts, [...first].sort()]), stashDbBatches(usual, page, notRated, fill), Math.max(0, start - ratedCount), limit - firsts.length);
-    return { count: ratedCount + rest.count, list: [...firsts, ...rest.list] };
+    return { ...rest, count: ratedCount + rest.count, list: [...firsts, ...rest.list] };
   }
   async function byScenes(host, kind, filter, named3, keep5, fill) {
     const field = FACET[kind];
@@ -17674,11 +17713,12 @@ Answer with the JSON object only.` }
     const fill = postFilter || hasCountTest ? {
       batch: (batch) => batch.filter(keepPerformer),
       ...hasCountTest ? { asked: (batch) => batch.filter((p) => tests.keep(p.scene_count)) } : {},
-      ...filter.sort === "scenes_count" && filter.direction !== "DESC" && !multiGender && (hideZero || criteria.scene_count.modifier === "GREATER_THAN") ? { leftOutFirst: true } : {},
+      // By Scenes alone: a gender not shown is left out all through the list.
+      ...filter.sort === "scenes_count" && filter.direction !== "DESC" && (hideZero || hasCountTest && criteria.scene_count.modifier === "GREATER_THAN") ? { leftOutFirst: (p) => hideZero ? p.scene_count === 0 : !tests.keep(p.scene_count) } : {},
       keyParts: [limited ? shown : null, hideZero, criteria.scene_count ?? null],
       deadlineMs
     } : void 0;
-    const { count: count3, list } = await rows(host, "performer", filter, criteria, mine, (id) => ownRow(host, "performer", id, (own2) => db.performer(own2), performerOf), query, void 0, fill, fixed);
+    const { count: count3, list } = answeredPage(await rows(host, "performer", filter, criteria, mine, (id) => ownRow(host, "performer", id, (own2) => db.performer(own2), performerOf), query, void 0, fill, fixed));
     for (const p of list) remember(host, "performer", p.id, p.name);
     const page = postFilter ? list.map((p) => [p, p.scene_count]) : await counted(host, "performer", list, tests.keep);
     const performers = page.map(([p, n2]) => toStashPerformer(p, n2, mine.starred.includes(p.id), mine.ratings?.[p.id] ?? null));
@@ -17712,7 +17752,7 @@ Answer with the JSON object only.` }
       return kept2.map(([s]) => s);
     };
     const fill = postFilter ? { batch: withScenes, asked: withScenes, keyParts: [effectiveCriteria.scene_count], maxBatches: 10 } : void 0;
-    const { count: count3, list } = await rows(
+    const { count: count3, list } = answeredPage(await rows(
       host,
       "studio",
       filter,
@@ -17722,7 +17762,7 @@ Answer with the JSON object only.` }
       (input) => db.studios(input).then((r) => ({ count: r.count, list: r.studios })),
       () => byScenes(host, "studio", filter, (names3) => db.studiosNamed(names3), tests.keep, fill),
       fill
-    );
+    ));
     for (const s of list) remember(host, "studio", s.id, s.name);
     const page = postFilter && list.every((s) => keptCounts.has(s.id)) ? list.map((s) => [s, keptCounts.get(s.id)]) : await counted(host, "studio", list, tests.keep);
     const logos = await chooseLogos(host, withRelatives(page.map(([s]) => s)));
@@ -17741,7 +17781,7 @@ Answer with the JSON object only.` }
       return kept2.map(([t]) => t);
     };
     const fill = postFilter ? { batch: withScenes, asked: withScenes, keyParts: [allKept, effectiveCriteria.scene_count ?? null], maxBatches: 10 } : void 0;
-    const { count: count3, list } = await rows(
+    const { count: count3, list } = answeredPage(await rows(
       host,
       "tag",
       filter,
@@ -17751,7 +17791,7 @@ Answer with the JSON object only.` }
       (input) => db.tags(input).then((r) => ({ count: r.count, list: r.tags })),
       () => byScenes(host, "tag", filter, (names3) => db.tagsNamed(names3), tests.keep, fill),
       fill
-    );
+    ));
     for (const t of list) remember(host, "tag", t.id, t.name);
     const page = postFilter && list.every((t) => keptCounts.has(t.id)) ? list.map((t) => [t, keptCounts.get(t.id)]) : await counted(host, "tag", list, tests.keep, allKept);
     return { __typename: "FindTagsResultType", count: count3, tags: page.map(([t, n2]) => toStashTag(t, n2, mine.starred.includes(t.id))) };
@@ -25756,6 +25796,7 @@ ${phrase}`);
   // src/stash/graphql.ts
   init_stash_scene();
   init_criteria();
+  init_list_places();
   init_filters();
 
   // src/stash/kodi.ts
@@ -26774,6 +26815,7 @@ ${phrase}`);
       }
     } catch (caught) {
       if (caught instanceof UnsupportedFilter) return error(caught.message, caught.code);
+      if (caught instanceof PageNotFoundYet) return error(caught.message, "PAGE_NOT_FOUND_YET");
       if (caught instanceof NoCatalogueSource) return error(caught.message, "NO_CATALOGUE_SOURCE");
       return error(viewerWords(host, op, caught), "INTERNAL");
     }
