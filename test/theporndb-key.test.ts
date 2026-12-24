@@ -83,12 +83,24 @@ describe("Test connection on ThePornDB's card", () => {
 });
 
 describe("the Test button, with a ThePornDB token saved", () => {
-  it("is ok while the add-on's own requests have ThePornDB's next turns, saying the token was not checked", async () => {
-    const { h } = install();
-    await h.kv.put("theporndb/pace", JSON.stringify({ v: 1, next: Date.now() + 60_000, until: 0, cooldownMs: 0 }));
-    const answer = await post(h, "/ether/test");
-    assert.equal(answer.ok, true);
-    assert.match(answer.message, /ThePornDB is busy with the add-on's other requests\. The token was not checked/);
+  const nextTurnIn = (h: MemoryHost, ms: number) => h.kv.put("theporndb/pace", JSON.stringify({ v: 1, next: Date.now() + ms, until: 0, cooldownMs: 0 }));
+
+  it("is checked ahead of the add-on's own requests, on the card and in guided set-up too", async () => {
+    const { h, tpdb } = install();
+    for (const [path, said] of [["/ether/test", "message"], [THEPORNDB_TEST_ROUTE, "message"], ["/ether/v1/setup/catalogue", "detail"]] as const) {
+      await nextTurnIn(h, 3_000);
+      const answer = (await post(h, path)) as unknown as Record<string, unknown>;
+      assert.equal(answer.ok, true, path);
+      assert.match(String(answer[said]), /ThePornDB accepted the API token\./, path);
+    }
+    assert.equal(tpdb.received.length, 3);
+  });
+
+  it("is ok and says nothing of the token while the add-on's own requests are a minute ahead", async () => {
+    const { h, tpdb } = install();
+    await nextTurnIn(h, 60_000);
+    assert.deepEqual(await post(h, "/ether/test"), { ok: true, message: "Next is Choose what to import. The Status page says how." });
+    assert.equal(tpdb.received.length, 0);
   });
 
   it("says ThePornDB accepted it, after the set-up verdict", async () => {

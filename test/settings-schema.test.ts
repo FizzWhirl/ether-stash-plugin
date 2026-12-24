@@ -83,6 +83,7 @@ const ADDED_SINCE_V1: Record<string, Record<string, unknown>> = {
   movies: { kind: "bool", default: false },
   theporndbApiKey: { kind: "secret" },
   stashdbNotConnected: { kind: "readonly", default: "No API key" },
+  stashdbStartImport: { kind: "readonly", default: "In Plugin setup" },
   theporndbNotConnected: { kind: "readonly", default: "No API token" },
 };
 
@@ -132,6 +133,8 @@ describe("the settings an Owner sees", () => {
       "StashDB's Scope",
       "Released from (year)",
       "StashDB's days to import",
+      // Where the import is started (#145): settings have no button of their own.
+      "Start StashDB's import",
       // Shown only on StashDB's card on Ether's Integrations page: Ether prunes it from the drawer.
       "StashDB API key",
     ]);

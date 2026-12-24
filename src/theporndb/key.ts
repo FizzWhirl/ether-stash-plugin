@@ -13,7 +13,7 @@ import { duration } from "../catalogue/build-timing.ts";
 import { THEPORNDB_KEY_PLACE } from "../catalogue/integration.ts";
 import type { Host } from "../host.ts";
 import { noteKeyAnswer } from "../status/setup.ts";
-import { createThePornDB, ThePornDBError, type ThePornDB } from "./client.ts";
+import { createThePornDB, MOST_BORROWED_MS, ThePornDBError, type ThePornDB } from "./client.ts";
 import { thePornDBWaiting } from "./refusals.ts";
 
 /** The secret's name is the settings field's key (Ether derives it), and is declared. */
@@ -59,12 +59,15 @@ export { THEPORNDB_KEY_PLACE };
 
 export type ThePornDBKeyAnswer = "accepted" | "rejected" | "not checked";
 
-/** ThePornDB asked whether it accepts the saved token (`/auth/user`); null when none is saved. */
+/**
+ * ThePornDB asked whether it accepts the saved token (`/auth/user`); null when none is saved. The Owner
+ * waits on it, so it goes ahead of the add-on's own requests: `busy` only when they are far ahead already.
+ */
 export async function checkThePornDBKey(host: Host): Promise<{ answer: ThePornDBKeyAnswer; why: string; busy?: true } | null> {
   const key = await readThePornDBKey(host);
   if (!key) return null;
   try {
-    await thePornDBFor(host, key).check();
+    await thePornDBFor(host, key).check(MOST_BORROWED_MS);
     return { answer: "accepted", why: "" };
   } catch (caught) {
     if (caught instanceof ThePornDBError && caught.failure === "key_rejected") return { answer: "rejected", why: "" };
@@ -88,12 +91,12 @@ export async function thePornDBCardTest(host: Host): Promise<{ ok: boolean; mess
   return { ok: false, message: checked.why };
 }
 
-/** The Test button's sentence on the token; null when none is saved. */
-export async function thePornDBTestNote(host: Host): Promise<{ ok: boolean; text: string } | null> {
+/** The Test button's sentence on the token (none while only its pace is taken); null when none is saved. */
+export async function thePornDBTestNote(host: Host): Promise<{ ok: boolean; text: string | null } | null> {
   const checked = await checkThePornDBKey(host);
   if (!checked) return null;
   if (checked.answer === "accepted") return { ok: true, text: "ThePornDB accepted the API token." };
   if (checked.answer === "rejected") return { ok: false, text: `ThePornDB rejected the API token; check it on ${THEPORNDB_KEY_PLACE}.` };
-  // Its pace taken by the add-on's own work (for hours while Scenes are imported or Merged) is no fault.
-  return { ok: checked.busy === true, text: checked.why };
+  // Its pace taken by the add-on's own work is no fault, and nothing for the Owner to act on.
+  return checked.busy ? { ok: true, text: null } : { ok: false, text: checked.why };
 }

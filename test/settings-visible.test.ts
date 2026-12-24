@@ -89,6 +89,13 @@ describe("settings shown only when they apply", () => {
     assert.deepEqual(said([STASHDB, THEPORNDB]), []);
   });
 
+  // The import waits for the Owner's press, which no setting can be (#145).
+  it("says where StashDB's import is started once its Scope is chosen", () => {
+    const start = fields.find((f) => f.key === "stashdbStartImport")!;
+    assert.equal(drawn(start, servedValues({}, [STASHDB])), false);
+    for (const stashdbScope of ["whole", "fromYear", "recent"]) assert.ok(drawn(start, servedValues({ stashdbScope }, [STASHDB])), stashdbScope);
+  });
+
   it("no key saved: neither source's settings", () => {
     assert.deepEqual(hidden({}, []), ["stashdbScope", "importFromYear", "recentDays", ...THEPORNDBS, ...OFF_AS_INSTALLED]);
   });

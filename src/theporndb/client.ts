@@ -174,7 +174,8 @@ export interface ThePornDBOptions {
 
 export interface ThePornDB {
   /** Test: the token's account, or `key_rejected`. */
-  check(): Promise<{ name: string }>;
+  /** The token's account. `aheadMs`: how far ahead of the pool's turns it may go, as `getNow`'s (an Owner waits on it). */
+  check(aheadMs?: number): Promise<{ name: string }>;
   /** One page of the Scenes, JAV titles or movies dated `date` (YYYY-MM-DD). */
   scenesOn(kind: "scenes" | "jav" | "movies", date: string, page: number): Promise<TpdbPage<TpdbScene>>;
   /** One page of the ids (UUIDs) of the Scenes, JAV titles, movies or Performers changed since `from` (RFC 3339). */
@@ -364,8 +365,8 @@ export function createThePornDB(options: ThePornDBOptions): ThePornDB {
   }
 
   return {
-    async check() {
-      const answer = await call<{ data?: { name?: unknown } }>("/auth/user");
+    async check(aheadMs = 0) {
+      const answer = await call<{ data?: { name?: unknown } }>("/auth/user", {}, aheadMs);
       const name = answer?.data?.name;
       if (typeof name !== "string") throw new ThePornDBError("bad_response", "ThePornDB answered /auth/user without an account");
       return { name };

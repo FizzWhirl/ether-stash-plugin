@@ -291,7 +291,7 @@ describe("the Status page", () => {
       (h as { settings: unknown }).settings = { get: () => ({ stashdbScope: "whole" }) };
       put(h, "setup/progress", { v: 1, key: "accepted", ...finishedWithoutBuild });
       const body = await statusPage(h, NOW);
-      assert.equal(body.data.summary, "Nothing is built yet. Press Build the Catalogue on the Status page: a full build takes hours and carries on while the page is closed.");
+      assert.equal(body.data.summary, "Nothing is built yet. Press Build the Catalogue in Plugin setup, on the add-on's Overview tab: a full build takes hours and carries on after you close it.");
       assert.ok(JSON.stringify(body.spec).includes('"label":"$t:statusBuild","action":"catalogue"'), "the build button, in Catalogue");
       assert.doesNotMatch(body.data.summary, /Working|being counted/);
     });

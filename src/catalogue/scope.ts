@@ -38,6 +38,12 @@ export type StashDbScope = { kind: "whole" } | { kind: "fromYear"; year: number 
 export const SCOPE_UNCHOSEN_TEXT =
   "Choose StashDB's Scope in the StashDB tab of settings, then press Build the Catalogue";
 
+/**
+ * Where Test and the messages send the Owner to press Build the Catalogue: Ether's guided set-up, which
+ * can be opened again at any time. Ether lists no plugin page in its menu, so not the Status page.
+ */
+export const BUILD_PLACE = "in Plugin setup, on the add-on's Overview tab";
+
 const year = (v: unknown) => {
   const n = typeof v === "number" ? v : typeof v === "string" && v.trim() !== "" ? Number(v) : NaN;
   return Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;

@@ -911,6 +911,82 @@
     }
   });
 
+  // src/catalogue/scope.ts
+  function scopeIn(settings) {
+    const kind = settings[SCOPE_SETTING];
+    if (kind === SCOPE_KINDS.whole) return { kind: "whole" };
+    if (kind === SCOPE_KINDS.recent) return { kind: "recent", days: recentDaysIn(settings) };
+    const from = kind === SCOPE_KINDS.fromYear ? year(settings.importFromYear) : 0;
+    return from ? { kind: "fromYear", year: from } : null;
+  }
+  function scopeNarrowed(before, now) {
+    if (now === null || now.kind === "whole") return false;
+    if (before === null || before.kind === "whole") return true;
+    if (before.kind === "fromYear") return now.kind === "recent" || now.year > before.year;
+    return now.kind === "recent" && now.days < before.days;
+  }
+  function inScopeByDate(scope, dated, today) {
+    if (scopeHoldsAll(scope)) return true;
+    if (dated === null) return false;
+    if (scope.kind === "fromYear") return dated >= Date.UTC(scope.year, 0, 1) / 864e5;
+    return scope.days > 0 && dated > today - scope.days;
+  }
+  async function readSettings(host) {
+    try {
+      return await host.settings?.get() ?? {};
+    } catch {
+      return null;
+    }
+  }
+  async function stashDbScopeUnchosen(host) {
+    const settings = await readSettings(host);
+    return settings !== null && scopeIn(settings) === null;
+  }
+  async function readThePornDBRecentDays(host) {
+    return thePornDBRecentDaysIn(await readSettings(host) ?? {});
+  }
+  function rollingWindowIn(settings) {
+    const set = settings[KEEP_UNTOUCHED_SETTING];
+    const days = set === void 0 || set === null || set === "" ? NaN : Number(set);
+    return Number.isFinite(days) && days >= 1 ? Math.min(Math.floor(days), MOST_KEEP_DAYS) : DEFAULT_KEEP_DAYS;
+  }
+  async function readThePornDBKeptByDateDays(host) {
+    return thePornDBKeptByDateDays(await readSettings(host) ?? {});
+  }
+  var SCOPE_SETTING, SCOPE_KINDS, RECENT_DAYS_SETTING, THEPORNDB_RECENT_DAYS_SETTING, DEFAULT_RECENT_DAYS, MOST_RECENT_DAYS, SCOPE_UNCHOSEN_TEXT, BUILD_PLACE, year, clampRecentDays, recentDaysOf, recentDaysIn, thePornDBRecentDaysIn, scopeHoldsAll, stashDbAllKept, KEEP_UNTOUCHED_SETTING, MOST_KEEP_DAYS, DEFAULT_KEEP_DAYS, stashDbKeptByDateDays, thePornDBKeptByDateDays, recentFrom;
+  var init_scope = __esm({
+    "src/catalogue/scope.ts"() {
+      "use strict";
+      SCOPE_SETTING = "stashdbScope";
+      SCOPE_KINDS = { whole: "whole", fromYear: "fromYear", recent: "recent" };
+      RECENT_DAYS_SETTING = "recentDays";
+      THEPORNDB_RECENT_DAYS_SETTING = "theporndbRecentDays";
+      DEFAULT_RECENT_DAYS = 30;
+      MOST_RECENT_DAYS = 365;
+      SCOPE_UNCHOSEN_TEXT = "Choose StashDB's Scope in the StashDB tab of settings, then press Build the Catalogue";
+      BUILD_PLACE = "in Plugin setup, on the add-on's Overview tab";
+      year = (v) => {
+        const n2 = typeof v === "number" ? v : typeof v === "string" && v.trim() !== "" ? Number(v) : NaN;
+        return Number.isFinite(n2) && n2 > 0 ? Math.floor(n2) : 0;
+      };
+      clampRecentDays = (days) => Number.isFinite(days) && days >= 1 ? Math.min(Math.floor(days), MOST_RECENT_DAYS) : 0;
+      recentDaysOf = (set) => set === void 0 || set === null || set === "" ? DEFAULT_RECENT_DAYS : clampRecentDays(Number(set));
+      recentDaysIn = (settings) => recentDaysOf(settings[RECENT_DAYS_SETTING]);
+      thePornDBRecentDaysIn = (settings) => recentDaysOf(settings[THEPORNDB_RECENT_DAYS_SETTING]);
+      scopeHoldsAll = (scope) => scope === null || scope.kind === "whole";
+      stashDbAllKept = (settings) => scopeHoldsAll(scopeIn(settings));
+      KEEP_UNTOUCHED_SETTING = "keepUntouchedDays";
+      MOST_KEEP_DAYS = 365;
+      DEFAULT_KEEP_DAYS = 30;
+      stashDbKeptByDateDays = (settings) => {
+        const scope = scopeIn(settings);
+        return Math.max(rollingWindowIn(settings), scope?.kind === "recent" ? scope.days : 0);
+      };
+      thePornDBKeptByDateDays = (settings) => Math.max(rollingWindowIn(settings), thePornDBRecentDaysIn(settings));
+      recentFrom = (days, nowMs) => new Date(nowMs - days * 864e5).toISOString().slice(0, 10);
+    }
+  });
+
   // src/status/setup.ts
   function withFinished(record, now) {
     if (record.finished !== void 0 || LATER_EVENTS.some((e) => record[e] === void 0)) return record;
@@ -1031,13 +1107,13 @@
       if (facts.record.newScenesKept !== void 0) return { fact: "New Scenes are being imported from ThePornDB, not synced yet.", next: "" };
       return facts.record.studioImported !== void 0 ? { fact: "Studios are being imported from ThePornDB, not synced yet.", next: "" } : {
         fact: "Nothing is imported from ThePornDB yet.",
-        next: "Press Build the Catalogue on the Status page: it imports the newest ThePornDB Scenes for ThePornDB's days to import."
+        next: `Press Build the Catalogue ${BUILD_PLACE}: it imports the newest ThePornDB Scenes for ThePornDB's days to import.`
       };
     }
     if (!facts.keySaved) return { fact: "Nothing is built yet.", next: sourceInstruction(sourceKeys(facts)) };
     return {
       fact: "Nothing is built yet.",
-      next: facts.record.buildFinished !== void 0 ? "Press Sync now on the Status page to build it again." : "Press Build the Catalogue on the Status page: a full build takes hours and carries on while the page is closed."
+      next: facts.record.buildFinished !== void 0 ? `Press Build the Catalogue ${BUILD_PLACE}, to build it again.` : `Press Build the Catalogue ${BUILD_PLACE}: a full build takes hours and carries on after you close it.`
     };
   }
   function workingLine(available, synced, attention = false, empty2) {
@@ -1057,6 +1133,7 @@
     "src/status/setup.ts"() {
       "use strict";
       init_integration();
+      init_scope();
       SETUP_KEY = "setup/progress";
       APP_SERVED = "stashflowServed";
       LATER_EVENTS = ["indexerAnswered", APP_SERVED, "scenePlayed"];
@@ -1224,8 +1301,8 @@
       return { items: answer4.data, more: page < lastPage && answer4.data.length > 0, capped: Number(answer4.meta?.total) >= RESULT_CAP };
     }
     return {
-      async check() {
-        const answer4 = await call("/auth/user");
+      async check(aheadMs = 0) {
+        const answer4 = await call("/auth/user", {}, aheadMs);
         const name = answer4?.data?.name;
         if (typeof name !== "string") throw new ThePornDBError("bad_response", "ThePornDB answered /auth/user without an account");
         return { name };
@@ -1345,7 +1422,7 @@
     const key = await readThePornDBKey(host);
     if (!key) return null;
     try {
-      await thePornDBFor(host, key).check();
+      await thePornDBFor(host, key).check(MOST_BORROWED_MS);
       return { answer: "accepted", why: "" };
     } catch (caught) {
       if (caught instanceof ThePornDBError && caught.failure === "key_rejected") return { answer: "rejected", why: "" };
@@ -1371,7 +1448,7 @@
     if (!checked) return null;
     if (checked.answer === "accepted") return { ok: true, text: "ThePornDB accepted the API token." };
     if (checked.answer === "rejected") return { ok: false, text: `ThePornDB rejected the API token; check it on ${THEPORNDB_KEY_PLACE}.` };
-    return { ok: checked.busy === true, text: checked.why };
+    return checked.busy ? { ok: true, text: null } : { ok: false, text: checked.why };
   }
   var THEPORNDB_KEY_SECRET, THEPORNDB_INTEGRATION_KEY, THEPORNDB_ENABLED_SETTING, THEPORNDB_TEST_ROUTE;
   var init_key2 = __esm({
@@ -1386,81 +1463,6 @@
       THEPORNDB_INTEGRATION_KEY = "theporndb";
       THEPORNDB_ENABLED_SETTING = `integration.${THEPORNDB_INTEGRATION_KEY}.enabled`;
       THEPORNDB_TEST_ROUTE = `/ether/v1/setup/${THEPORNDB_INTEGRATION_KEY}`;
-    }
-  });
-
-  // src/catalogue/scope.ts
-  function scopeIn(settings) {
-    const kind = settings[SCOPE_SETTING];
-    if (kind === SCOPE_KINDS.whole) return { kind: "whole" };
-    if (kind === SCOPE_KINDS.recent) return { kind: "recent", days: recentDaysIn(settings) };
-    const from = kind === SCOPE_KINDS.fromYear ? year(settings.importFromYear) : 0;
-    return from ? { kind: "fromYear", year: from } : null;
-  }
-  function scopeNarrowed(before, now) {
-    if (now === null || now.kind === "whole") return false;
-    if (before === null || before.kind === "whole") return true;
-    if (before.kind === "fromYear") return now.kind === "recent" || now.year > before.year;
-    return now.kind === "recent" && now.days < before.days;
-  }
-  function inScopeByDate(scope, dated, today) {
-    if (scopeHoldsAll(scope)) return true;
-    if (dated === null) return false;
-    if (scope.kind === "fromYear") return dated >= Date.UTC(scope.year, 0, 1) / 864e5;
-    return scope.days > 0 && dated > today - scope.days;
-  }
-  async function readSettings(host) {
-    try {
-      return await host.settings?.get() ?? {};
-    } catch {
-      return null;
-    }
-  }
-  async function stashDbScopeUnchosen(host) {
-    const settings = await readSettings(host);
-    return settings !== null && scopeIn(settings) === null;
-  }
-  async function readThePornDBRecentDays(host) {
-    return thePornDBRecentDaysIn(await readSettings(host) ?? {});
-  }
-  function rollingWindowIn(settings) {
-    const set = settings[KEEP_UNTOUCHED_SETTING];
-    const days = set === void 0 || set === null || set === "" ? NaN : Number(set);
-    return Number.isFinite(days) && days >= 1 ? Math.min(Math.floor(days), MOST_KEEP_DAYS) : DEFAULT_KEEP_DAYS;
-  }
-  async function readThePornDBKeptByDateDays(host) {
-    return thePornDBKeptByDateDays(await readSettings(host) ?? {});
-  }
-  var SCOPE_SETTING, SCOPE_KINDS, RECENT_DAYS_SETTING, THEPORNDB_RECENT_DAYS_SETTING, DEFAULT_RECENT_DAYS, MOST_RECENT_DAYS, SCOPE_UNCHOSEN_TEXT, year, clampRecentDays, recentDaysOf, recentDaysIn, thePornDBRecentDaysIn, scopeHoldsAll, stashDbAllKept, KEEP_UNTOUCHED_SETTING, MOST_KEEP_DAYS, DEFAULT_KEEP_DAYS, stashDbKeptByDateDays, thePornDBKeptByDateDays, recentFrom;
-  var init_scope = __esm({
-    "src/catalogue/scope.ts"() {
-      "use strict";
-      SCOPE_SETTING = "stashdbScope";
-      SCOPE_KINDS = { whole: "whole", fromYear: "fromYear", recent: "recent" };
-      RECENT_DAYS_SETTING = "recentDays";
-      THEPORNDB_RECENT_DAYS_SETTING = "theporndbRecentDays";
-      DEFAULT_RECENT_DAYS = 30;
-      MOST_RECENT_DAYS = 365;
-      SCOPE_UNCHOSEN_TEXT = "Choose StashDB's Scope in the StashDB tab of settings, then press Build the Catalogue";
-      year = (v) => {
-        const n2 = typeof v === "number" ? v : typeof v === "string" && v.trim() !== "" ? Number(v) : NaN;
-        return Number.isFinite(n2) && n2 > 0 ? Math.floor(n2) : 0;
-      };
-      clampRecentDays = (days) => Number.isFinite(days) && days >= 1 ? Math.min(Math.floor(days), MOST_RECENT_DAYS) : 0;
-      recentDaysOf = (set) => set === void 0 || set === null || set === "" ? DEFAULT_RECENT_DAYS : clampRecentDays(Number(set));
-      recentDaysIn = (settings) => recentDaysOf(settings[RECENT_DAYS_SETTING]);
-      thePornDBRecentDaysIn = (settings) => recentDaysOf(settings[THEPORNDB_RECENT_DAYS_SETTING]);
-      scopeHoldsAll = (scope) => scope === null || scope.kind === "whole";
-      stashDbAllKept = (settings) => scopeHoldsAll(scopeIn(settings));
-      KEEP_UNTOUCHED_SETTING = "keepUntouchedDays";
-      MOST_KEEP_DAYS = 365;
-      DEFAULT_KEEP_DAYS = 30;
-      stashDbKeptByDateDays = (settings) => {
-        const scope = scopeIn(settings);
-        return Math.max(rollingWindowIn(settings), scope?.kind === "recent" ? scope.days : 0);
-      };
-      thePornDBKeptByDateDays = (settings) => Math.max(rollingWindowIn(settings), thePornDBRecentDaysIn(settings));
-      recentFrom = (days, nowMs) => new Date(nowMs - days * 864e5).toISOString().slice(0, 10);
     }
   });
 
@@ -26524,8 +26526,8 @@ ${phrase}`);
     if (keys.stashdb === "rejected") reasons.push({ key: "key-rejected", label: "StashDB API key", text: `StashDB rejected the API key; check it on ${KEY_PLACE}.`, tone: "negative" });
     if (keys.thePornDB === "rejected") reasons.push({ key: "theporndb-key-rejected", label: "ThePornDB API token", text: `ThePornDB rejected the API token; check it on ${THEPORNDB_KEY_PLACE}.`, tone: "negative" });
     if (facts.stashDbKeyRemoved) reasons.push({ key: "stashdb-key-removed", label: "StashDB API key", text: `${KEY_REMOVED_TEXT}. Add it again on ${KEY_PLACE}.`, tone: "warning" });
-    if (facts.stashDbScopeUnchosen && keys.stashdb !== "rejected") reasons.push({ key: "stashdb-scope-unchosen", label: "StashDB's Scope", text: `${SCOPE_UNCHOSEN_TEXT} on the Status page.`, tone: "warning" });
-    if (facts.stashDbUnbuilt) reasons.push({ key: "stashdb-unbuilt", label: "StashDB", text: "StashDB's Scenes are not imported yet. Press Build the Catalogue on the Status page.", tone: "warning" });
+    if (facts.stashDbScopeUnchosen && keys.stashdb !== "rejected") reasons.push({ key: "stashdb-scope-unchosen", label: "StashDB's Scope", text: `${SCOPE_UNCHOSEN_TEXT} ${BUILD_PLACE}.`, tone: "warning" });
+    if (facts.stashDbUnbuilt) reasons.push({ key: "stashdb-unbuilt", label: "StashDB", text: `StashDB's Scenes are not imported yet. Press Build the Catalogue ${BUILD_PLACE}.`, tone: "warning" });
     if (keys.stashdb === "ok" && lastError) {
       const why = lastError.message.replace(/\.+$/, "");
       reasons.push({ key: "sync-failed", label: "StashDB sync failed", text: `The last StashDB sync failed (${lastError.at}): ${why}. It is tried again within the hour.`, tone: "negative" });
@@ -27437,7 +27439,7 @@ ${phrase}`);
     const facts = attentionFacts({ ...saved, record, state, thePornDBFailure, usage, scan, work, now, scopeUnchosen, stashDbOn });
     const reasons = besideChecklist(attentionReasons(facts), progress.finished);
     const problem = reasons[0];
-    const tpdbNote = tpdb && facts.keys.thePornDB !== "rejected" ? tpdb : null;
+    const tpdbNote = tpdb?.text && facts.keys.thePornDB !== "rejected" ? { ok: tpdb.ok, text: tpdb.text } : null;
     if (!sourceConnected(facts.keys)) {
       const message = setupVerdict(progress, { problem: problem?.text, available: null, synced: null });
       return { ok: false, message: tpdbNote ? `${message} ${tpdbNote.text}` : message };
