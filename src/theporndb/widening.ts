@@ -64,7 +64,7 @@ const DAY_MS = 86_400_000;
 
 /** No StashDB key saved and none of StashDB's Scenes held: ThePornDB is the install's one source. */
 export async function thePornDBAlone(host: Host): Promise<boolean> {
-  return (await readApiKey(host)) === null && !(await catalogueHoldsStashDbScenes(host.kv).catch(() => true));
+  return (await readApiKey(host)) === null && !(await catalogueHoldsStashDbScenes(host.kv));
 }
 
 interface Window {
@@ -245,7 +245,7 @@ export async function windowStep(host: Host, now: number): Promise<TaskStep> {
   } else if (first) Object.assign(next, { day, page: walked.next!.page, ...(walked.next!.list !== "scenes" ? { list: walked.next!.list } : {}) });
   else next.rewalk = { day, page: walked.next!.page, kept: dayKept, ...(walked.next!.list !== "scenes" ? { list: walked.next!.list } : {}) };
   if (Object.keys(again).length > 0) next.again = again;
-  await windowKept.change(host.kv, WINDOW_KEY, () => next);
+  await host.kv.put(WINDOW_KEY, JSON.stringify(next));
   if (total > 0) await noteSetup(host, "newScenesKept", now);
   const said = first ? `Kept ${n(dayKept)} of ThePornDB's releases of ${day}` : `Kept ${n(dayKept)} more of ThePornDB's releases of ${day}, walked again`;
   const left = due.length + dueAgain.length - (ended ? 1 : 0);

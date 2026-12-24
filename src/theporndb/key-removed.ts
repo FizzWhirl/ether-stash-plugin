@@ -34,10 +34,10 @@ export const KEY_REMOVED_TEXT = "StashDB's key was removed: ThePornDB adds only 
  */
 export const KEY_GONE_KEY = "theporndb/merge/key-gone";
 
-/** Whether StashDB's key was removed while the Catalogue holds StashDB's Scenes; noted, when it is (`KEY_GONE_KEY`). */
+/** Whether StashDB's key was removed while the Catalogue holds StashDB's Scenes; noted, when it is (`KEY_GONE_KEY`). Throws when either cannot be read. */
 export async function stashDbKeyRemoved(host: Host): Promise<boolean> {
   if (await readApiKey(host)) return false;
-  if (!(await catalogueHoldsStashDbScenes(host.kv).catch(() => false))) return false;
+  if (!(await catalogueHoldsStashDbScenes(host.kv))) return false;
   if ((await Promise.resolve(host.kv.get(KEY_GONE_KEY)).catch(() => "1")) === null) await Promise.resolve(host.kv.put(KEY_GONE_KEY, "1")).catch(() => undefined);
   return true;
 }

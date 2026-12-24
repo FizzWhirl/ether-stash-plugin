@@ -99,7 +99,7 @@ export async function readWorkState(host: Host): Promise<WorkState> {
 
 const writeWorkState = (host: Host, s: WorkState) => host.kv.put(WORK_STATE_KEY, JSON.stringify(s));
 
-/** A task's want; a failure to read it is no want (it is read again within a minute). */
+/** A task's want; a failure to read it is no want (it is read again within a minute). The Owner reads a lasting one's reason under Needs attention (`readUnread`, `status/attention.ts`). */
 export const wantOf = (host: Host, task: Task, now: number): Promise<Level | null> => task.wanted(host, now).catch(() => null);
 
 /** The schedule: the job while any task is wanted, else nothing. */

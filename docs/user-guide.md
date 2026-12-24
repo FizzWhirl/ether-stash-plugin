@@ -1194,6 +1194,8 @@ Ether checks the add-on often. It asks for attention, with a reason, when:
   (a removed ThePornDB token, or ThePornDB's card turned off, is no failure: the Catalogue's
   ThePornDB row says its Scenes are no longer synced);
 - StashDB's key was removed from an install with both (see Connect a Catalogue source);
+- Ether cannot read a saved key or the add-on's settings: the reason gives Ether's own words, and
+  Background work that needs them waits until it can;
 - the add-on's storage is 90% full;
 - a scan of your own folders is held back until you confirm it;
 - a kind of background work has waited more than twice its usual wait to run (twice your interval

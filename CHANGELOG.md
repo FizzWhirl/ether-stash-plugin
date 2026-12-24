@@ -48,8 +48,8 @@ libraries, are not touched.
   into StashDB** first runs once the import is done, unless you press its Run now.
 
 - **When Ether cannot read its storage or settings for a moment, the add-on waits and tries again:** it no
-  longer goes on as if there were no filters, no saved key or nothing done yet. **Test** then says the
-  key could not be read, not that none is saved.
+  longer goes on as if there were no filters, no saved key or nothing done yet. **Test** and
+  **Needs attention** then say what could not be read, not that no key is saved.
 
 - **Recheck covers ThePornDB's Scenes:** a Scene from ThePornDB whose Releases no longer start is no
   longer left Available, and Recheck now runs with a ThePornDB token alone.

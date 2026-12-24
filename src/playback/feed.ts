@@ -44,6 +44,7 @@ import { plural } from "../actions.ts";
 import { countsSentence, endJobRun } from "../job-reply.ts";
 import { readFilters, keepScene } from "../catalogue/filters.ts";
 import { sceneToItem } from "../catalogue/item.ts";
+import { kvRecords } from "../kv-records.ts";
 import { readApiKey, stashdbFor } from "../stashdb/key.ts";
 import type { Host, KindItemInput } from "../host.ts";
 import { sceneFacts } from "../matching/facts.ts";
@@ -173,16 +174,9 @@ export interface FeedRun {
 
 const emptyRun = (): FeedRun => ({ read: 0, fresh: 0, named: 0, matched: 0, stored: 0, ready: 0, hints: 0 });
 
-export async function readFeedState(host: Host): Promise<FeedState> {
-  try {
-    const raw = await host.kv.get(FEED_STATE_KEY);
-    const s = raw ? (JSON.parse(raw) as FeedState) : null;
-    if (s && s.v === 1 && Array.isArray(s.seen) && Array.isArray(s.queue)) return s;
-  } catch {
-    // Unreadable: start again.
-  }
-  return { v: 1, seen: [], queue: [] };
-}
+const states = kvRecords<FeedState>((s) => s.v === 1 && Array.isArray(s.seen) && Array.isArray(s.queue), () => ({ v: 1, seen: [], queue: [] }));
+/** Where the feed is. Throws when storage fails: begun again, the releases waiting would be lost and those seen read again. */
+export const readFeedState = (host: Host): Promise<FeedState> => states.read(host.kv, FEED_STATE_KEY);
 
 const writeState = (host: Host, s: FeedState) => host.kv.put(FEED_STATE_KEY, JSON.stringify(s));
 

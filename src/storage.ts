@@ -48,7 +48,7 @@
 // | `stashdb/history/<studio or performer>/<uuid>` | A Favourite StashDB Studio's or Performer's whole StashDB history wanted, and how far its walk is (`stashdb/history.ts`) | ~150 bytes each; one per Favourite, written only on a StashDB Scope that is not whole |
 // | `catalogue/trending` | StashDB's 500 trending Scene ids, fetched daily (`catalogue/trending.ts`) | ~20 KB, skipped if storage is full |
 // | `words/misses`, `words/learned` | Searches waiting to be learned from, and learned words (`words/learned.ts`) | ~15 KB and ~30 KB, capped |
-// | `damaged/<key>` | What a record's key held when it was no JSON or not of the record's shape, kept as the record is written afresh (`kv-records.ts`) | none on a sound install; one a damaged key, the size of its value |
+// | `damaged/<key>` | What a record's key held when it was no JSON or not of the record's shape, kept as the record is changed or dropped; a task's position keeps none (`kv-records.ts`) | none on a sound install; one a damaged key, the size of its value |
 // | `prewarm/filters-next` | Where the next sync page starts checking Viewers' saved filters (`playback/prewarm-filters.ts`) | a few bytes |
 //
 // With a ThePornDB token, ThePornDB's fixed keys are 2,500 (`names` 768, `n` 256, the four
@@ -141,8 +141,7 @@ export function describeUsage(usage: KvUsage): string {
  * A kv value read as JSON; null when absent, unreadable, or not of the shape `fits` asks for. The
  * callers' "else the default" is theirs (`?? { entries: [] }`). For caches, hints, queues that fill
  * again and what a page shows, whose loss costs a request or a row. What is kept for good, a
- * position or anything written back over what was read goes through `kvRecords` (`kv-records.ts`),
- * which never takes a failed read for nothing.
+ * position is read through `kvRecords` (`kv-records.ts`), which never takes a failed read for nothing.
  */
 export async function readJSON<T>(kv: Pick<KvService, "get">, key: string, fits: (v: T) => boolean = () => true): Promise<T | null> {
   try {

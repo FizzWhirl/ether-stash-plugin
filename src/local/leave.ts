@@ -98,7 +98,7 @@ export async function removeLocalFile(host: Host, root: string, path: string, op
 export async function retryLeaving(host: Host, options: LeaveOptions = {}): Promise<void> {
   const leaving = await leavingKept.read(host.kv, LEAVING_KEY);
   if (leaving.length === 0) return;
-  const still: string[] = [];
-  for (const id of leaving) if (!(await reapply(host, id, options))) still.push(id);
-  await leavingKept.change(host.kv, LEAVING_KEY, () => still);
+  const done = new Set<string>();
+  for (const id of leaving) if (await reapply(host, id, options)) done.add(id);
+  if (done.size > 0) await leavingKept.change(host.kv, LEAVING_KEY, (now) => now.filter((id) => !done.has(id)));
 }

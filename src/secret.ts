@@ -17,7 +17,7 @@ export async function readSecret(host: Pick<Host, "secret">, name: string): Prom
     value = await host.secret?.get(name);
   } catch (caught) {
     if (/\bis not saved\b/.test(reasonOf(caught))) return null;
-    throw new Error(`Ether could not read the saved key (${reasonOf(caught)}). Try again in a minute.`);
+    throw new Error(`Ether could not read the saved key (${reasonOf(caught)}). Try again in a minute.`, { cause: caught });
   }
   return typeof value === "string" && value.trim() !== "" ? value.trim() : null;
 }

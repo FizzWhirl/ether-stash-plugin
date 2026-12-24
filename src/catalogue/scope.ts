@@ -18,6 +18,7 @@
 //   `theporndbRecentDays` always (`theporndb/widening.ts`). 0: no recent Scenes from that source.
 
 import type { Host } from "../host.ts";
+import { instanceMemory } from "../instance-memory.ts";
 import { reasonOf } from "../secret.ts";
 
 /** The StashDB tab setting choosing StashDB's Scope. */
@@ -111,11 +112,16 @@ export function inScopeByDate(scope: StashDbScope | null, dated: number | null, 
  */
 export async function readSettings(host: { settings?: { get(): Record<string, unknown> | Promise<Record<string, unknown>> } }): Promise<Record<string, unknown>> {
   try {
-    return (await host.settings?.get()) ?? {};
+    return (lastRead(host as Host).settings = (await host.settings?.get()) ?? {});
   } catch (caught) {
-    throw new Error(`Ether could not read the add-on's settings (${reasonOf(caught)}). Try again in a minute.`);
+    throw new Error(`Ether could not read the add-on's settings (${reasonOf(caught)}). Try again in a minute.`, { cause: caught });
   }
 }
+
+const lastRead = instanceMemory((): { settings: Record<string, unknown> | null } => ({ settings: null }));
+
+/** The settings a Viewer's list goes by, which answers whatever else fails: while Ether cannot read them, those this instance read last; null when it never has. */
+export const settingsForViewer = (host: Host): Promise<Record<string, unknown> | null> => readSettings(host).catch(() => lastRead(host).settings);
 
 /** Whether StashDB's Scope waits for the Owner: none chosen (`scopeIn`). */
 export async function stashDbScopeUnchosen(host: Pick<Host, "settings">): Promise<boolean> {
