@@ -104,6 +104,9 @@ export async function sourceTest(host: Host): Promise<SetupReply> {
     ok = false;
     said.push("ThePornDB rejected the API token.");
     fields.theporndbApiKey = "ThePornDB rejected this token.";
+  } else if (tpdb?.busy) {
+    // No fault, and a failed required step would hide the libraries: the next request notes ThePornDB's answer.
+    said.push("The ThePornDB API token is saved.");
   } else if (tpdb) {
     ok = false;
     said.push(tpdb.why);

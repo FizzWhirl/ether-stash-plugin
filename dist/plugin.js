@@ -953,7 +953,7 @@
   async function readThePornDBKeptByDateDays(host) {
     return thePornDBKeptByDateDays(await readSettings(host) ?? {});
   }
-  var SCOPE_SETTING, SCOPE_KINDS, RECENT_DAYS_SETTING, THEPORNDB_RECENT_DAYS_SETTING, DEFAULT_RECENT_DAYS, MOST_RECENT_DAYS, SCOPE_UNCHOSEN_TEXT, BUILD_PLACE, year, clampRecentDays, recentDaysOf, recentDaysIn, thePornDBRecentDaysIn, scopeHoldsAll, stashDbAllKept, KEEP_UNTOUCHED_SETTING, MOST_KEEP_DAYS, DEFAULT_KEEP_DAYS, stashDbKeptByDateDays, thePornDBKeptByDateDays, recentFrom;
+  var SCOPE_SETTING, SCOPE_KINDS, RECENT_DAYS_SETTING, THEPORNDB_RECENT_DAYS_SETTING, DEFAULT_RECENT_DAYS, MOST_RECENT_DAYS, SCOPE_UNCHOSEN_TEXT, SETUP_PLACE, year, clampRecentDays, recentDaysOf, recentDaysIn, thePornDBRecentDaysIn, scopeHoldsAll, stashDbAllKept, KEEP_UNTOUCHED_SETTING, MOST_KEEP_DAYS, DEFAULT_KEEP_DAYS, stashDbKeptByDateDays, thePornDBKeptByDateDays, recentFrom;
   var init_scope = __esm({
     "src/catalogue/scope.ts"() {
       "use strict";
@@ -964,7 +964,7 @@
       DEFAULT_RECENT_DAYS = 30;
       MOST_RECENT_DAYS = 365;
       SCOPE_UNCHOSEN_TEXT = "Choose StashDB's Scope in the StashDB tab of settings, then press Build the Catalogue";
-      BUILD_PLACE = "in Plugin setup, on the add-on's Overview tab";
+      SETUP_PLACE = "in the add-on's setup, on its Overview tab";
       year = (v) => {
         const n2 = typeof v === "number" ? v : typeof v === "string" && v.trim() !== "" ? Number(v) : NaN;
         return Number.isFinite(n2) && n2 > 0 ? Math.floor(n2) : 0;
@@ -1107,13 +1107,13 @@
       if (facts.record.newScenesKept !== void 0) return { fact: "New Scenes are being imported from ThePornDB, not synced yet.", next: "" };
       return facts.record.studioImported !== void 0 ? { fact: "Studios are being imported from ThePornDB, not synced yet.", next: "" } : {
         fact: "Nothing is imported from ThePornDB yet.",
-        next: `Press Build the Catalogue ${BUILD_PLACE}: it imports the newest ThePornDB Scenes for ThePornDB's days to import.`
+        next: `Press Build the Catalogue ${SETUP_PLACE}: it imports the newest ThePornDB Scenes for ThePornDB's days to import.`
       };
     }
     if (!facts.keySaved) return { fact: "Nothing is built yet.", next: sourceInstruction(sourceKeys(facts)) };
     return {
       fact: "Nothing is built yet.",
-      next: facts.record.buildFinished !== void 0 ? `Press Build the Catalogue ${BUILD_PLACE}, to build it again.` : `Press Build the Catalogue ${BUILD_PLACE}: a full build takes hours and carries on after you close it.`
+      next: facts.record.buildFinished !== void 0 ? `Press Build the Catalogue ${SETUP_PLACE}, to build it again.` : `Press Build the Catalogue ${SETUP_PLACE}: a full build takes hours and carries on after you close it.`
     };
   }
   function workingLine(available, synced, attention = false, empty2) {
@@ -1125,7 +1125,7 @@
     const { next } = progress;
     if (next?.key === "stashdb") return next.instruction;
     if (facts.problem) return facts.problem;
-    if (next) return `Next is ${next.title}. The Status page says how.`;
+    if (next) return `Next is ${next.title}, ${SETUP_PLACE}.`;
     return workingLine(facts.available, facts.synced, false, facts.empty);
   }
   var SETUP_KEY, APP_SERVED, LATER_EVENTS, recorded, keyState, sourceKeys, sourceConnected, HOURS, NEW_SCENES;
@@ -26526,8 +26526,8 @@ ${phrase}`);
     if (keys.stashdb === "rejected") reasons.push({ key: "key-rejected", label: "StashDB API key", text: `StashDB rejected the API key; check it on ${KEY_PLACE}.`, tone: "negative" });
     if (keys.thePornDB === "rejected") reasons.push({ key: "theporndb-key-rejected", label: "ThePornDB API token", text: `ThePornDB rejected the API token; check it on ${THEPORNDB_KEY_PLACE}.`, tone: "negative" });
     if (facts.stashDbKeyRemoved) reasons.push({ key: "stashdb-key-removed", label: "StashDB API key", text: `${KEY_REMOVED_TEXT}. Add it again on ${KEY_PLACE}.`, tone: "warning" });
-    if (facts.stashDbScopeUnchosen && keys.stashdb !== "rejected") reasons.push({ key: "stashdb-scope-unchosen", label: "StashDB's Scope", text: `${SCOPE_UNCHOSEN_TEXT} ${BUILD_PLACE}.`, tone: "warning" });
-    if (facts.stashDbUnbuilt) reasons.push({ key: "stashdb-unbuilt", label: "StashDB", text: `StashDB's Scenes are not imported yet. Press Build the Catalogue ${BUILD_PLACE}.`, tone: "warning" });
+    if (facts.stashDbScopeUnchosen && keys.stashdb !== "rejected") reasons.push({ key: "stashdb-scope-unchosen", label: "StashDB's Scope", text: `${SCOPE_UNCHOSEN_TEXT} ${SETUP_PLACE}.`, tone: "warning" });
+    if (facts.stashDbUnbuilt) reasons.push({ key: "stashdb-unbuilt", label: "StashDB", text: `StashDB's Scenes are not imported yet. Press Build the Catalogue ${SETUP_PLACE}.`, tone: "warning" });
     if (keys.stashdb === "ok" && lastError) {
       const why = lastError.message.replace(/\.+$/, "");
       reasons.push({ key: "sync-failed", label: "StashDB sync failed", text: `The last StashDB sync failed (${lastError.at}): ${why}. It is tried again within the hour.`, tone: "negative" });
@@ -27523,6 +27523,8 @@ ${phrase}`);
       ok = false;
       said.push("ThePornDB rejected the API token.");
       fields.theporndbApiKey = "ThePornDB rejected this token.";
+    } else if (tpdb?.busy) {
+      said.push("The ThePornDB API token is saved.");
     } else if (tpdb) {
       ok = false;
       said.push(tpdb.why);

@@ -492,8 +492,9 @@ then ", 2 days walked again" for those of the last 30 days walked again). Then i
 one line such as "Working: 4,321 Scenes Available, synced 12 minutes ago." Setup then stays
 finished: a key you later remove (leaving no Catalogue source), or one its source rejects, shows
 under **Needs attention** with its fix, naming StashDB or ThePornDB, not as a step again. While Needs attention holds anything, the line leaves out "Working" and
-ends "See Needs attention." A StashDB key added after setup starts no import by itself: open **Plugin setup** on
-the add-on's **Overview** tab again, choose its Scope and press **Build the Catalogue** (the button
+ends "See Needs attention." A StashDB key added after setup starts no import by itself: open **Plugin setup** (**Continue
+setup** while a step is left) on the add-on's **Overview** tab again, choose its Scope, press **Save and
+continue**, then **Build the Catalogue** (the button
 is on this page too). Needs attention, Test and the StashDB tab say so. Ether's own **Sync now**, in the add-on's settings, does not
 start it. While nothing is counted or synced yet, the line says so and what to
 do next instead: "Nothing is built yet. Press Build the Catalogue…", or with ThePornDB alone
@@ -533,8 +534,8 @@ is saved (with the key deleted later, the year or days of the Scope you had chos
   the build and looked up instead (2010 leaves out about 12%). Shown only on From a year on.
 - **StashDB's days to import** (30, up to 365): StashDB imports the Scenes from that many
   recent days, then each new day. Shown only on Last N days. 0: none.
-- **Start StashDB's import**: where to start it once the Scope is chosen: **Build the Catalogue** in
-  **Plugin setup**, on the add-on's Overview tab. Choosing a Scope starts nothing by itself.
+- **Start StashDB's import**: where to start the first import once the Scope is chosen: **Build the
+  Catalogue** in **Plugin setup**, on the add-on's Overview tab. Until then choosing a Scope starts nothing.
 
 **ThePornDB** is how much of ThePornDB is imported ahead (recent days and the Scenes only ThePornDB
 lists). Its settings show once a ThePornDB API token is saved.

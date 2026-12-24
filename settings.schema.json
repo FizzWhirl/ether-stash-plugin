@@ -66,8 +66,8 @@
           "key": "stashdbStartImport",
           "kind": "readonly",
           "label": "Start StashDB's import",
-          "description": "Save, then press Build the Catalogue in Plugin setup, on the Overview tab. After that StashDB syncs every hour by itself.",
-          "default": "In Plugin setup",
+          "description": "The first import waits for you: save, then press Build the Catalogue in the add-on's setup, on its Overview tab.",
+          "default": "In setup",
           "visibleWhen": { "key": "stashdbScope", "in": ["whole", "fromYear", "recent"] }
         },
         {

@@ -26,7 +26,7 @@
 import { KEY_PLACE, stashdbOn } from "../catalogue/integration.ts";
 import { readState, type CatalogueState } from "../catalogue/job.ts";
 import { readApiKey } from "../stashdb/key.ts";
-import { BUILD_PLACE, SCOPE_UNCHOSEN_TEXT, stashDbScopeUnchosen } from "../catalogue/scope.ts";
+import { SETUP_PLACE, SCOPE_UNCHOSEN_TEXT, stashDbScopeUnchosen } from "../catalogue/scope.ts";
 import { n } from "../numbers.ts";
 import type { Host, KvUsage } from "../host.ts";
 import { readScanState, type HeldLoss, type ScanState } from "../local/scan.ts";
@@ -111,8 +111,8 @@ export function attentionReasons(facts: AttentionFacts): AttentionReason[] {
   if (keys.stashdb === "rejected") reasons.push({ key: "key-rejected", label: "StashDB API key", text: `StashDB rejected the API key; check it on ${KEY_PLACE}.`, tone: "negative" });
   if (keys.thePornDB === "rejected") reasons.push({ key: "theporndb-key-rejected", label: "ThePornDB API token", text: `ThePornDB rejected the API token; check it on ${THEPORNDB_KEY_PLACE}.`, tone: "negative" });
   if (facts.stashDbKeyRemoved) reasons.push({ key: "stashdb-key-removed", label: "StashDB API key", text: `${KEY_REMOVED_TEXT}. Add it again on ${KEY_PLACE}.`, tone: "warning" });
-  if (facts.stashDbScopeUnchosen && keys.stashdb !== "rejected") reasons.push({ key: "stashdb-scope-unchosen", label: "StashDB's Scope", text: `${SCOPE_UNCHOSEN_TEXT} ${BUILD_PLACE}.`, tone: "warning" });
-  if (facts.stashDbUnbuilt) reasons.push({ key: "stashdb-unbuilt", label: "StashDB", text: `StashDB's Scenes are not imported yet. Press Build the Catalogue ${BUILD_PLACE}.`, tone: "warning" });
+  if (facts.stashDbScopeUnchosen && keys.stashdb !== "rejected") reasons.push({ key: "stashdb-scope-unchosen", label: "StashDB's Scope", text: `${SCOPE_UNCHOSEN_TEXT} ${SETUP_PLACE}.`, tone: "warning" });
+  if (facts.stashDbUnbuilt) reasons.push({ key: "stashdb-unbuilt", label: "StashDB", text: `StashDB's Scenes are not imported yet. Press Build the Catalogue ${SETUP_PLACE}.`, tone: "warning" });
   if (keys.stashdb === "ok" && lastError) {
     const why = lastError.message.replace(/\.+$/, "");
     reasons.push({ key: "sync-failed", label: "StashDB sync failed", text: `The last StashDB sync failed (${lastError.at}): ${why}. It is tried again within the hour.`, tone: "negative" });

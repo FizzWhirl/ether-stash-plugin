@@ -39,10 +39,13 @@ export const SCOPE_UNCHOSEN_TEXT =
   "Choose StashDB's Scope in the StashDB tab of settings, then press Build the Catalogue";
 
 /**
- * Where Test and the messages send the Owner to press Build the Catalogue: Ether's guided set-up, which
- * can be opened again at any time. Ether lists no plugin page in its menu, so not the Status page.
+ * Where Test and the messages send the Owner, to press Build the Catalogue above all: Ether's guided
+ * set-up, which can be opened again at any time (`InstalledPluginDrawer.tsx`; its row reads Plugin
+ * setup, or Continue setup while a step is open). Not the Status page:
+ * Ether keeps plugin pages out of its menu (`upstream/contract.md`, "Plugin setup"). The StashDB tab
+ * names it too (`stashdbStartImport`, `settings.schema.json`).
  */
-export const BUILD_PLACE = "in Plugin setup, on the add-on's Overview tab";
+export const SETUP_PLACE = "in the add-on's setup, on its Overview tab";
 
 const year = (v: unknown) => {
   const n = typeof v === "number" ? v : typeof v === "string" && v.trim() !== "" ? Number(v) : NaN;

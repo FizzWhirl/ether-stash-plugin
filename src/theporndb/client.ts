@@ -45,7 +45,7 @@ export const LAST_PAGE = RESULT_CAP / PER_PAGE;
 export const REQUEST_GAP_MS = 3_000;
 export const FIRST_COOLDOWN_MS = 60_000;
 export const LONGEST_COOLDOWN_MS = 60 * 60_000;
-/** How far ahead an Owner's request (`getNow`) may push the pool's turns: four requests' gaps. */
+/** How far ahead an Owner's request (`getNow`, `check`) may push the pool's turns: four requests' gaps. */
 export const MOST_BORROWED_MS = 4 * REQUEST_GAP_MS;
 /**
  * How far ahead a Viewer's request (`getNow` with `aheadMs`) may push them: two gaps, so with the
@@ -173,8 +173,7 @@ export interface ThePornDBOptions {
 }
 
 export interface ThePornDB {
-  /** Test: the token's account, or `key_rejected`. */
-  /** The token's account. `aheadMs`: how far ahead of the pool's turns it may go, as `getNow`'s (an Owner waits on it). */
+  /** Test: the token's account, or `key_rejected`. `aheadMs`: how far ahead of the pool's turns it may go, as `getNow`'s. */
   check(aheadMs?: number): Promise<{ name: string }>;
   /** One page of the Scenes, JAV titles or movies dated `date` (YYYY-MM-DD). */
   scenesOn(kind: "scenes" | "jav" | "movies", date: string, page: number): Promise<TpdbPage<TpdbScene>>;

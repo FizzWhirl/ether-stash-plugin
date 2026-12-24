@@ -40,7 +40,7 @@
 // writes it again.
 
 import { KEY_PLACE, THEPORNDB_KEY_PLACE } from "../catalogue/integration.ts";
-import { BUILD_PLACE } from "../catalogue/scope.ts";
+import { SETUP_PLACE } from "../catalogue/scope.ts";
 import type { Host, KvService } from "../host.ts";
 
 export const SETUP_KEY = "setup/progress";
@@ -317,13 +317,13 @@ export function nothingYet(facts: SetupFacts): NothingYet {
       ? { fact: "Studios are being imported from ThePornDB, not synced yet.", next: "" }
       : {
           fact: "Nothing is imported from ThePornDB yet.",
-          next: `Press Build the Catalogue ${BUILD_PLACE}: it imports the newest ThePornDB Scenes for ThePornDB's days to import.`,
+          next: `Press Build the Catalogue ${SETUP_PLACE}: it imports the newest ThePornDB Scenes for ThePornDB's days to import.`,
         };
   }
   if (!facts.keySaved) return { fact: "Nothing is built yet.", next: sourceInstruction(sourceKeys(facts)) };
   return {
     fact: "Nothing is built yet.",
-    next: facts.record.buildFinished !== undefined ? `Press Build the Catalogue ${BUILD_PLACE}, to build it again.` : `Press Build the Catalogue ${BUILD_PLACE}: a full build takes hours and carries on after you close it.`,
+    next: facts.record.buildFinished !== undefined ? `Press Build the Catalogue ${SETUP_PLACE}, to build it again.` : `Press Build the Catalogue ${SETUP_PLACE}: a full build takes hours and carries on after you close it.`,
   };
 }
 
@@ -349,6 +349,6 @@ export function setupVerdict(progress: SetupProgress, facts: { problem?: string 
   // No key, or a rejected one, is step 1's own instruction, which says which and where to fix it.
   if (next?.key === "stashdb") return next.instruction;
   if (facts.problem) return facts.problem;
-  if (next) return `Next is ${next.title}. The Status page says how.`;
+  if (next) return `Next is ${next.title}, ${SETUP_PLACE}.`;
   return workingLine(facts.available, facts.synced, false, facts.empty);
 }

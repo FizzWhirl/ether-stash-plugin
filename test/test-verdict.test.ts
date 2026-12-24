@@ -97,12 +97,12 @@ describe("the Test button", () => {
 
   it("mid set-up with a working key, is ok and names the step the Status page says is next", async () => {
     const h = install();
-    assert.deepEqual(await test(h), { ok: true, message: "Next is Choose what to import. The Status page says how." });
+    assert.deepEqual(await test(h), { ok: true, message: "Next is Choose what to import, in the add-on's setup, on its Overview tab." });
     const next = async () => (await page(h)).data.setup.find((r) => r.value !== "Done")!.label;
     assert.equal(await next(), "2. Choose what to import");
 
     put(h, "setup/progress", { v: 1, key: "accepted", buildStarted: 1, buildFinished: 2, indexerAnswered: 3 });
-    assert.deepEqual(await test(h), { ok: true, message: "Next is Connect an app. The Status page says how." });
+    assert.deepEqual(await test(h), { ok: true, message: "Next is Connect an app, in the add-on's setup, on its Overview tab." });
     assert.equal(await next(), "5. Connect an app");
   });
 
@@ -121,7 +121,7 @@ describe("the Test button", () => {
     const h = install();
     put(h, "setup/progress", { v: 1, key: "accepted", indexerAnswered: 3, stashflowServed: 4, scenePlayed: 5, finished: 5 });
     const answer = await test(h);
-    assert.match(answer.message, /^Nothing is built yet\. Press Build the Catalogue in Plugin setup, on the add-on's Overview tab/);
+    assert.match(answer.message, /^Nothing is built yet\. Press Build the Catalogue in the add-on's setup, on its Overview tab/);
     assert.equal(answer.message, (await page(h)).data.summary);
   });
 
@@ -184,7 +184,7 @@ describe("the Test button", () => {
     const tag = await test(setUp({ ...world, settings: { excludeTags: ["Virtual Reality", "Virtul Realty"] } }));
     assert.deepEqual(tag, { ok: false, message: `${WORKING} What to import: Tags StashDB does not know: Virtul Realty. Check the spelling.` });
     const studio = await test(install({ ...world, settings: { excludeStudios: ["Vixn"] } }));
-    assert.deepEqual(studio, { ok: false, message: "Next is Choose what to import. The Status page says how. What to import: Studios StashDB does not know: Vixn. Check the spelling." });
+    assert.deepEqual(studio, { ok: false, message: "Next is Choose what to import, in the add-on's setup, on its Overview tab. What to import: Studios StashDB does not know: Vixn. Check the spelling." });
   });
 
   it("names no button or page that has moved", async () => {

@@ -83,7 +83,7 @@ const ADDED_SINCE_V1: Record<string, Record<string, unknown>> = {
   movies: { kind: "bool", default: false },
   theporndbApiKey: { kind: "secret" },
   stashdbNotConnected: { kind: "readonly", default: "No API key" },
-  stashdbStartImport: { kind: "readonly", default: "In Plugin setup" },
+  stashdbStartImport: { kind: "readonly", default: "In setup" },
   theporndbNotConnected: { kind: "readonly", default: "No API token" },
 };
 

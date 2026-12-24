@@ -11,6 +11,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { describe, it } from "node:test";
+import { SETUP_PLACE } from "../src/catalogue/scope.ts";
 
 interface Field {
   key: string;
@@ -94,6 +95,7 @@ describe("settings shown only when they apply", () => {
     const start = fields.find((f) => f.key === "stashdbStartImport")!;
     assert.equal(drawn(start, servedValues({}, [STASHDB])), false);
     for (const stashdbScope of ["whole", "fromYear", "recent"]) assert.ok(drawn(start, servedValues({ stashdbScope }, [STASHDB])), stashdbScope);
+    assert.ok(start.description!.includes(SETUP_PLACE), "the place Test names");
   });
 
   it("no key saved: neither source's settings", () => {
