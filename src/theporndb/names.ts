@@ -75,6 +75,15 @@ async function rememberTagIds(host: Host, given: Map<string, Record<string, stri
   if (ids.size > 0) await changeTagIds(host, ids, renamed);
 }
 
+/**
+ * Keeps one Tag's id by its name, asked of ThePornDB because it was in neither. The names kept by id
+ * may have it already: KV has no compare-and-set, so of two writes at once one can lose the other's
+ * ids by name, and a name that did not change writes none.
+ */
+export async function rememberThePornDBTagId(host: Host, name: string, id: string): Promise<void> {
+  await changeTagIds(host, new Map([[name, id.toLowerCase()]])).catch(() => undefined);
+}
+
 /** Fills the Tag ids by name from the names kept by id, once an install: names kept before there were any. */
 async function fillTagIds(host: Host): Promise<void> {
   if (tagIdsHeld(host).has(TAG_IDS) || (await host.kv.get(TAG_IDS))) return;

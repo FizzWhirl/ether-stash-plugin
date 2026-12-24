@@ -29,7 +29,9 @@
 
 import { n } from "../numbers.ts";
 import type { Host } from "../host.ts";
+import { isSourceId } from "../catalogue/scene-id.ts";
 import type { Named } from "./auto-fill.ts";
+import { LocalSceneDetailsStore } from "./details.ts";
 import { editLocalScene, looksLikeId, type LocalSceneEdit } from "./edit.ts";
 
 /** The switch that lets one Viewer save a Local Scene's details from StashFlow, and who that is. */
@@ -74,11 +76,20 @@ export type SceneUpdateOutcome = { ok: true } | { ok: false; reason: string; cod
 
 const LABEL = { performer: "Performer", studio: "Studio", tag: "Tag" } as const;
 
-/** Each id with its Catalogue name, or the first id the Catalogue does not have. */
-async function named(names: CatalogueNames, kind: keyof typeof LABEL, ids: unknown): Promise<{ ok: true; value: Named[] } | { ok: false; reason: string }> {
+/**
+ * Each id with its Catalogue name, or the first id the Catalogue does not have. A Tag no source gives
+ * an id has its name for one in StashFlow (`stash/tag-ids.ts`): one of the Scene's own (`stored`) is
+ * kept as it is.
+ */
+async function named(names: CatalogueNames, kind: keyof typeof LABEL, ids: unknown, stored: Named[] = []): Promise<{ ok: true; value: Named[] } | { ok: false; reason: string }> {
   const list = Array.isArray(ids) ? ids.map(String) : ids === undefined || ids === null ? [] : [String(ids)];
   const out: Named[] = [];
   for (const id of list) {
+    const own = isSourceId(id) ? undefined : stored.find((t) => t.name === id);
+    if (own) {
+      out.push(own);
+      continue;
+    }
     const [name] = looksLikeId(id) ? await names(kind, [id]) : [];
     if (!name) return { ok: false, reason: `No ${LABEL[kind]} in the Catalogue has the id ${id}.` };
     out.push({ id, name });
@@ -110,7 +121,8 @@ export async function localSceneUpdate(host: Host, sceneId: string, input: Recor
   }
   for (const [key, kind] of [["performer_ids", "performer"], ["tag_ids", "tag"]] as const) {
     if (!given(key)) continue;
-    const r = await named(names, kind, input[key]);
+    const stored = kind === "tag" ? (await new LocalSceneDetailsStore(host.kv).get(sceneId))?.tags : undefined;
+    const r = await named(names, kind, input[key], stored);
     if (!r.ok) return { ok: false, reason: `Nothing was saved. ${r.reason}`, code: "NOT_FOUND" };
     if (kind === "performer") edit.performers = r.value;
     else edit.tags = r.value;

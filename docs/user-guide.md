@@ -853,7 +853,8 @@ screen's counts are the Scenes you can see and the sizes ThePornDB's lists gave 
 (0 before a tab is opened). With a StashDB key too, these tabs are StashDB's, as above.
 
 A Tag on a Scene that no source has under that name any more (renamed since the Scene was imported)
-still opens and lists the Scenes held that carry it. It cannot be starred, and its page says so.
+still opens and lists the Scenes held that carry it. It cannot be starred, and its page says so. A
+Tag StashDB renamed lists those Scenes on its own page too.
 
 ### What the Scene search understands
 

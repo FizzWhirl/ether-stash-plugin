@@ -7,6 +7,8 @@
 // - **StashDB's** from one map, `stash/tag-ids` in KV: names StashFlow shows that the map lacks are
 //   asked of StashDB in one request (`tagsNamed`, at most `ASK_AT_ONCE`) and kept. A Tag StashDB no
 //   longer knows by that name (renamed since the Scene was written) is remembered as unknown for a day.
+//   A Tag whose page shows it renamed lets go of its old names (`letGoOfOldNames`), which stay noted
+//   as once its own, so its list has the held Scenes that still carry them (`otherNamesOf`).
 // - **ThePornDB's** (`tpdb-`), for a name StashDB lacks, from the names kept Scenes gave them
 //   (`theporndb/names.ts`). Without a StashDB key every Tag is ThePornDB's, one the map has too:
 //   StashDB's page of it could not open, and the Tags tab lists ThePornDB's.
@@ -33,8 +35,8 @@ export const MAX_NAMES = 6000;
 /** How long an instance trusts the map it read. */
 const HELD_MS = 5 * 60 * 1000;
 
-/** id, or null with when it was found unknown. */
-type Entry = string | [null, number];
+/** id, or null with when it was found unknown, and the id it was the name of before StashDB renamed that Tag. */
+type Entry = string | [null, number] | [null, number, string];
 const heldOf = instanceMemory(() => ({ map: null as { at: number; ids: Record<string, Entry> } | null }));
 
 async function read(host: Host, now: number): Promise<Record<string, Entry>> {
@@ -80,19 +82,44 @@ async function askStashDb(host: Host, db: StashDB, names: string[], now: number)
     const tag = found[i];
     // The map holds StashDB's ids only: an answer in another source's (`tpdb-`) counts as none.
     const id = tag?.id && sourceOfId(tag.id) === "stashdb" ? tag.id : null;
-    latest[name] = id ?? [null, now];
+    const was = latest[name];
+    latest[name] = id ?? (Array.isArray(was) && was[2] ? [null, now, was[2]] : [null, now]);
     if (id) out.ids.set(name, id);
     else out.lacks.add(name);
   });
   const keys = Object.keys(latest);
   if (keys.length > MAX_NAMES) for (const k of keys.slice(0, keys.length - MAX_NAMES)) delete latest[k];
-  heldOf(host).map = { at: now, ids: latest };
+  await write(host, latest, now);
+  return out;
+}
+
+async function write(host: Host, ids: Record<string, Entry>, now: number): Promise<void> {
+  heldOf(host).map = { at: now, ids };
   try {
-    await host.kv.put(TAG_IDS_KEY, JSON.stringify(latest));
+    await host.kv.put(TAG_IDS_KEY, JSON.stringify(ids));
   } catch (caught) {
     if (!isQuotaError(caught)) throw caught;
   }
-  return out;
+}
+
+/** Names that are this StashDB Tag's but for case are its own. */
+const sameName = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+
+/** StashDB calls this Tag `name` now: any other name the map had for it is noted as unknown, once its own. */
+export async function letGoOfOldNames(host: Host, id: string, name: string, now = Date.now()): Promise<void> {
+  const isOld = ([n, e]: [string, Entry]) => e === id && !sameName(n, name);
+  if (!Object.entries(await read(host, now)).some(isOld)) return;
+  // Read again before writing: another instance may have added names meanwhile.
+  heldOf(host).map = null;
+  const latest = { ...(await read(host, now)) };
+  for (const entry of Object.entries(latest)) if (isOld(entry)) latest[entry[0]] = [null, now, id];
+  await write(host, latest, now);
+}
+
+/** Every name the map has, or had, for this StashDB Tag: held Scenes may still carry an old one. */
+export async function otherNamesOf(host: Host, id: string, now = Date.now()): Promise<string[]> {
+  if (sourceOfId(id) !== "stashdb") return [];
+  return Object.entries(await read(host, now)).flatMap(([name, e]) => (e === id || (Array.isArray(e) && e[2] === id) ? [name] : []));
 }
 
 /**

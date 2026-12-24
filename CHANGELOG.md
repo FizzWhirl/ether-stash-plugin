@@ -110,8 +110,8 @@ libraries, are not touched.
 
 - **StashFlow's Tag, Performer and Studio pages** no longer list every Group under Groups.
 
-- **Every Tag on a Scene opens:** a Tag your sources no longer have under that name opened as nothing, and
-  its Scene list showed an error. It now lists the Scenes held that carry it, and says that it cannot
+- **Every Tag on a Scene opens:** a Tag your sources no longer have under that name opened as nothing, or
+  under its new name with no Scenes. It now lists the Scenes held that carry it, and says when it cannot
   be starred. A Tag only ThePornDB has opens, lists its Scenes and can be starred.
 
 - **Kodi:** a Studio, Performer or Tag opened there shows the Scenes that arrive in time, and Background

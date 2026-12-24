@@ -39,6 +39,7 @@ import { readThePornDBKey } from "../theporndb/key.ts";
 import { knownCount, rowsFrom, type ListSource } from "./list-places.ts";
 import { randomBatch, randomSeed } from "./random-order.ts";
 import { sortInWords } from "./sort-words.ts";
+import { letGoOfOldNames } from "./tag-ids.ts";
 import { KEPT_AT, thePornDBPerformerExtras } from "./theporndb-directory.ts";
 import { KIND } from "../catalogue/kind.ts";
 import { ITEM_SHAPE, stashImageId } from "../catalogue/item.ts";
@@ -1296,7 +1297,7 @@ export async function findPerformers(host: Host, db: StashDB, filter: FindFilter
         deadlineMs,
       }
     : undefined;
-  const { count, list } = await rows(host, "performer", filter, criteria, mine, (id) => db.performer(id), query, undefined, fill, fixed);
+  const { count, list } = await rows(host, "performer", filter, criteria, mine, (id) => ownRow(host, "performer", id, (own) => db.performer(own), performerOf), query, undefined, fill, fixed);
   for (const p of list) remember(host, "performer", p.id, p.name);
   const page: [StashPerformer, number][] = postFilter ? list.map((p) => [p, p.scene_count]) : await counted(host, "performer", list, tests.keep);
   const performers = page.map(([p, n]) => toStashPerformer(p, n, mine.starred.includes(p.id), mine.ratings?.[p.id] ?? null));
@@ -1334,7 +1335,7 @@ export async function findStudios(host: Host, db: StashDB, filter: FindFilter, c
   const fill: Fill<StashStudio> | undefined = postFilter
     ? { batch: withScenes, asked: withScenes, keyParts: [effectiveCriteria.scene_count], maxBatches: 10 }
     : undefined;
-  const { count, list } = await rows(host, "studio", filter, criteria, mine, (id) => db.studio(id), (input) => db.studios(input).then((r) => ({ count: r.count, list: r.studios })), () =>
+  const { count, list } = await rows(host, "studio", filter, criteria, mine, (id) => ownRow(host, "studio", id, (own) => db.studio(own), studioOf), (input) => db.studios(input).then((r) => ({ count: r.count, list: r.studios })), () =>
     byScenes(host, "studio", filter, (names) => db.studiosNamed(names), tests.keep, fill),
     fill,
   );
@@ -1361,7 +1362,7 @@ export async function findTags(host: Host, db: StashDB, filter: FindFilter, crit
   const fill: Fill<StashTag> | undefined = postFilter
     ? { batch: withScenes, asked: withScenes, keyParts: [allKept, effectiveCriteria.scene_count ?? null], maxBatches: 10 }
     : undefined;
-  const { count, list } = await rows(host, "tag", filter, criteria, mine, (id) => ownTag(host, db, id), (input) => db.tags(input).then((r) => ({ count: r.count, list: r.tags })), () =>
+  const { count, list } = await rows(host, "tag", filter, criteria, mine, (id) => ownRow(host, "tag", id, (own) => db.tag(own), tagOf), (input) => db.tags(input).then((r) => ({ count: r.count, list: r.tags })), () =>
     byScenes(host, "tag", filter, (names) => db.tagsNamed(names), tests.keep, fill),
     fill,
   );
@@ -1372,15 +1373,21 @@ export async function findTags(host: Host, db: StashDB, filter: FindFilter, crit
   return { __typename: "FindTagsResultType", count, tags: page.map(([t, n]) => toStashTag(t, n, mine.starred.includes(t.id))) };
 }
 
-/** One of the Viewer's own Tags: StashDB's, or ThePornDB's by the name kept for it. */
-async function ownTag(host: Host, db: StashDB, id: string): Promise<StashTag | null> {
-  if (sourceOfId(id) !== "theporndb") return db.tag(id);
-  const name = (await thePornDBNames(host, "tag", [id])).get(id);
-  return name ? tagOf(id, name) : null;
+/** One of the Viewer's own rows: read from StashDB, or ThePornDB's by the name kept for it (`make`). */
+async function ownRow<T>(host: Host, kind: Kind, id: string, read: (id: string) => Promise<T | null>, make: (id: string, name: string) => T): Promise<T | null> {
+  if (sourceOfId(id) !== "theporndb") return read(id);
+  const name = (await thePornDBNames(host, kind, [id])).get(id);
+  return name ? make(id, name) : null;
 }
 
-/** A Tag of which only its id and name are known. */
-const tagOf = (id: string, name: string, description: string | null = null): StashTag => ({ id, name, description, created: KEPT_AT, updated: KEPT_AT }) as StashTag;
+/** A Performer, Studio or Tag of which only the id and name are known. */
+const performerOf = (id: string, name: string): StashPerformer => ({
+  id, name, created: KEPT_AT, updated: KEPT_AT, disambiguation: null, aliases: [], gender: null, urls: [], birth_date: null, death_date: null,
+  ethnicity: null, country: null, eye_color: null, hair_color: null, height: null, cup_size: null, band_size: null, waist_size: null, hip_size: null,
+  breast_type: null, tattoos: null, piercings: null, images: [], scene_count: 0,
+});
+const studioOf = (id: string, name: string): StashStudio => ({ id, name, created: KEPT_AT, updated: KEPT_AT, aliases: [], urls: [], images: [], parent: null, performers: { count: 0 } });
+const tagOf = (id: string, name: string, description: string | null = null): StashTag => ({ id, name, description, created: KEPT_AT, updated: KEPT_AT, aliases: [] });
 
 export async function findPerformer(host: Host, db: StashDB, id: string, mine: Mine = NONE) {
   if (sourceOfId(id) !== "stashdb") return null;
@@ -1405,6 +1412,7 @@ export async function findTag(host: Host, db: StashDB, id: string, mine: Mine = 
   if (sourceOfId(id) !== "stashdb") return null;
   const t = await db.tag(id);
   if (!t) return null;
+  await letGoOfOldNames(host, t.id, t.name);
   remember(host, "tag", t.id, t.name);
   return toStashTag(t, await sceneCount(host, "tag", t), mine.starred.includes(t.id));
 }

@@ -1447,6 +1447,13 @@ Performer, Studio or Tag take StashDB ids only. No kind item field or manifest p
   the wrong one). Without a StashDB key the StashDB map is not read: its ids could not open.
 - **`tagNamed`** resolves a bare name for `FindTag` and the star, asking ThePornDB's `/tags` for exactly that name last; `heldTag` is the page of
   one no source has, its reason in the description, which StashFlow asks for. `nameFacet` filters by the name itself.
+- **A renamed StashDB Tag** (`letGoOfOldNames`, from `findTag`): the map's old name becomes `[null, when, id]`, unknown but once that Tag's, and
+  `otherNamesOf` adds such names to its Scene filter (any of, none of; not "all of" several Tags, which a facet cannot ask).
+- **Ids by name can lose a name** to two writes at once (KV has no compare-and-set); `thePornDBTagNamed` writes it again when it had to ask.
+- **Two ThePornDB Tags of one name are left as they are:** the name gives the one kept last, and when that one is renamed the
+  name has no id until it is asked for. Both list the same Scenes, items holding names only.
+- **Favourites only with both keys** lists ThePornDB's Performers and Studios too, by the names kept (`ownRow`).
+- **StashFlow's Save** sends a bare name back for such a Tag: the Local Scene's own stored Tag of that name is kept.
 - **The StashDB client** answers null for a Performer, Studio or Tag id that is no UUID, without asking. Test doubles behind HTTP need
   UUIDs for those three.
 - No kind item field or manifest permission added.
