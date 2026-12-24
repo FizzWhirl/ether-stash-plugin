@@ -60,7 +60,7 @@ export { THEPORNDB_KEY_PLACE };
 export type ThePornDBKeyAnswer = "accepted" | "rejected" | "not checked";
 
 /** ThePornDB asked whether it accepts the saved token (`/auth/user`); null when none is saved. */
-export async function checkThePornDBKey(host: Host): Promise<{ answer: ThePornDBKeyAnswer; why: string } | null> {
+export async function checkThePornDBKey(host: Host): Promise<{ answer: ThePornDBKeyAnswer; why: string; busy?: true } | null> {
   const key = await readThePornDBKey(host);
   if (!key) return null;
   try {
@@ -70,8 +70,9 @@ export async function checkThePornDBKey(host: Host): Promise<{ answer: ThePornDB
     if (caught instanceof ThePornDBError && caught.failure === "key_rejected") return { answer: "rejected", why: "" };
     const waiting = thePornDBWaiting(caught);
     if (waiting) {
-      const what = caught instanceof ThePornDBError && caught.failure === "cooling_down" ? "ThePornDB refused too many requests" : "ThePornDB is busy with the add-on's other requests";
-      return { answer: "not checked", why: `${what}. The token was not checked; press Test again in ${duration(Math.max(1000, waiting.retryInMs))}.` };
+      const refusing = caught instanceof ThePornDBError && caught.failure === "cooling_down";
+      const what = refusing ? "ThePornDB refused too many requests" : "ThePornDB is busy with the add-on's other requests";
+      return { answer: "not checked", ...(refusing ? {} : { busy: true as const }), why: `${what}. The token was not checked; press Test again in ${duration(Math.max(1000, waiting.retryInMs))}.` };
     }
     const message = (caught instanceof Error ? caught.message : String(caught)).replace(/\.+$/, "");
     return { answer: "not checked", why: `${message}. The token was not checked; press Test again in a few minutes.` };
@@ -93,5 +94,6 @@ export async function thePornDBTestNote(host: Host): Promise<{ ok: boolean; text
   if (!checked) return null;
   if (checked.answer === "accepted") return { ok: true, text: "ThePornDB accepted the API token." };
   if (checked.answer === "rejected") return { ok: false, text: `ThePornDB rejected the API token; check it on ${THEPORNDB_KEY_PLACE}.` };
-  return { ok: false, text: checked.why };
+  // Its pace taken by the add-on's own work (for hours while Scenes are imported or Merged) is no fault.
+  return { ok: checked.busy === true, text: checked.why };
 }

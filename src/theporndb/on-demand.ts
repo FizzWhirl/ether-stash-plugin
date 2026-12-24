@@ -264,7 +264,7 @@ async function keepInRequest(host: Host, scenes: StashScene[], now: number, unti
   const out = { written: 0, shown: 0, whole: true };
   if (!(await stashDbBeside(host))) {
     const kept = await keepFetched(host, scenes, now);
-    return { written: kept.written.length, shown: kept.written.length + kept.inPlace, whole: true };
+    return { written: kept.written.length, shown: kept.written.length + kept.inPlace.length, whole: true };
   }
   const bounded = boundedBy(host, until);
   const byStudio = new Map<string, StashScene[]>();
@@ -274,7 +274,7 @@ async function keepInRequest(host: Host, scenes: StashScene[], now: number, unti
       if (Date.now() >= until) throw new Error("The Viewer's time ran out");
       const kept = await keepFetched(bounded, group, now);
       out.written += kept.written.length;
-      out.shown += kept.written.length + kept.inPlace;
+      out.shown += kept.written.length + kept.inPlace.length;
     } catch {
       // StashDB slow or failing: the rest are Background work's.
       return { ...out, whole: false };
@@ -287,8 +287,9 @@ async function keepInRequest(host: Host, scenes: StashScene[], now: number, unti
 async function keepFetched(host: Host, scenes: StashScene[], now: number) {
   const fits = (await stashDbKeyRemoved(host)) ? await mayBeStashDbs(host, scenes) : new Set<string>();
   const kept = await keepThePornDBScenes(host, fits.size > 0 ? scenes.filter((s) => !fits.has(s.id)) : scenes, now, { inPlace: true });
-  // Looked up: each kept Scene's lookup record restarts its Rolling window (`scope/seen.ts`).
-  await noteLookedUp(host, kept.written.map((i) => i.id), now);
+  // Looked up: each kept Scene's lookup record restarts its Rolling window (`scope/seen.ts`), a
+  // StashDB Scene's shown in place of ThePornDB's too: outside the Scope nothing else keeps it.
+  await noteLookedUp(host, [...kept.written.map((i) => i.id), ...kept.inPlace], now);
   return kept;
 }
 

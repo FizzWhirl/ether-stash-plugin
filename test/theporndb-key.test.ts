@@ -83,6 +83,14 @@ describe("Test connection on ThePornDB's card", () => {
 });
 
 describe("the Test button, with a ThePornDB token saved", () => {
+  it("is ok while the add-on's own requests have ThePornDB's next turns, saying the token was not checked", async () => {
+    const { h } = install();
+    await h.kv.put("theporndb/pace", JSON.stringify({ v: 1, next: Date.now() + 60_000, until: 0, cooldownMs: 0 }));
+    const answer = await post(h, "/ether/test");
+    assert.equal(answer.ok, true);
+    assert.match(answer.message, /ThePornDB is busy with the add-on's other requests\. The token was not checked/);
+  });
+
   it("says ThePornDB accepted it, after the set-up verdict", async () => {
     const { h } = install();
     assert.deepEqual(await post(h, "/ether/test"), { ok: true, message: "Next is Choose what to import. The Status page says how. ThePornDB accepted the API token." });

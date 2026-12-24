@@ -286,6 +286,7 @@ describe("Days of recent Scenes with StashDB's key too", () => {
     // Chosen, and the build not asked for: said until it is.
     (w.h as unknown as { settings: unknown }).settings = { get: () => ({ stashdbScope: "whole" }) };
     const said = async () => JSON.stringify((await handle({ method: "GET", path: "/ether/health" }, w.h)).body);
+    assert.equal(((await statusPage(w)).data.catalogue as Row[]).find((r) => r.key === "next")?.value, "Waits for Build the Catalogue");
     assert.match(await said(), /StashDB's Scenes are not imported yet\. Press Build the Catalogue on the Status page\./);
     await build(w);
     assert.doesNotMatch(await said(), /not imported yet/);
