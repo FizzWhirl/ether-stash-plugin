@@ -26512,7 +26512,7 @@ ${phrase}`);
     overdue: overdueTasks(read9.work, read9.now),
     stashDbKeyRemoved: !read9.keySaved && read9.thePornDBKeySaved && !!read9.state && (read9.state.scenesSince !== null || read9.state.run !== null),
     stashDbScopeUnchosen: read9.keySaved && read9.scopeUnchosen,
-    stashDbUnbuilt: read9.keySaved && read9.thePornDBKeySaved && !read9.scopeUnchosen && read9.record.buildStarted === void 0 && read9.state !== null && read9.state.scenesSince === null && read9.state.run === null
+    stashDbUnbuilt: sourceKeys(read9).stashdb === "ok" && read9.stashDbOn && (read9.thePornDBKeySaved || read9.record.newScenesKept !== void 0 || read9.record.studioImported !== void 0) && !read9.scopeUnchosen && read9.record.buildStarted === void 0 && read9.state !== null && read9.state.scenesSince === null && read9.state.run === null
   });
   function attentionReasons(facts) {
     const reasons = [];
@@ -26525,7 +26525,7 @@ ${phrase}`);
     if (keys.thePornDB === "rejected") reasons.push({ key: "theporndb-key-rejected", label: "ThePornDB API token", text: `ThePornDB rejected the API token; check it on ${THEPORNDB_KEY_PLACE}.`, tone: "negative" });
     if (facts.stashDbKeyRemoved) reasons.push({ key: "stashdb-key-removed", label: "StashDB API key", text: `${KEY_REMOVED_TEXT}. Add it again on ${KEY_PLACE}.`, tone: "warning" });
     if (facts.stashDbScopeUnchosen && keys.stashdb !== "rejected") reasons.push({ key: "stashdb-scope-unchosen", label: "StashDB's Scope", text: `${SCOPE_UNCHOSEN_TEXT} on the Status page.`, tone: "warning" });
-    if (facts.stashDbUnbuilt && keys.stashdb !== "rejected") reasons.push({ key: "stashdb-unbuilt", label: "StashDB", text: "StashDB's Scenes are not imported yet. Press Build the Catalogue on the Status page.", tone: "warning" });
+    if (facts.stashDbUnbuilt) reasons.push({ key: "stashdb-unbuilt", label: "StashDB", text: "StashDB's Scenes are not imported yet. Press Build the Catalogue on the Status page.", tone: "warning" });
     if (keys.stashdb === "ok" && lastError) {
       const why = lastError.message.replace(/\.+$/, "");
       reasons.push({ key: "sync-failed", label: "StashDB sync failed", text: `The last StashDB sync failed (${lastError.at}): ${why}. It is tried again within the hour.`, tone: "negative" });
@@ -26544,22 +26544,23 @@ ${phrase}`);
     for (const task of facts.overdue) {
       reasons.push({ key: `work-overdue-${task.id}`, label: "Background work", text: `${task.name} has waited ${task.waited} to run, more than twice its usual wait. Press its Run now under Background work.`, tone: "warning" });
     }
-    return reasons;
+    return [...reasons.filter((r) => r.tone === "negative"), ...reasons.filter((r) => r.tone !== "negative")];
   }
   var ownChecklist = (reason) => reason.key === "key-missing" || reason.key === "key-rejected" || reason.key === "theporndb-key-rejected" || reason.key === "stashdb-scope-unchosen" || reason.key === "stashdb-unbuilt";
   var besideChecklist = (reasons, finished) => finished ? reasons : reasons.filter((r) => !ownChecklist(r));
   async function readAttentionFacts(host, now = Date.now()) {
     const [keySaved, thePornDBKeySaved] = await Promise.all([readApiKey(host).then((k) => k !== null), readThePornDBKey(host).then((k) => k !== null)]);
-    const [state, thePornDBFailure, usage, scan, record, work, scopeUnchosen] = await Promise.all([
+    const [state, thePornDBFailure, usage, scan, record, work, scopeUnchosen, stashDbOn] = await Promise.all([
       keySaved || thePornDBKeySaved ? readState(host) : null,
       thePornDBKeySaved ? thePornDBSyncFailure(host) : null,
       kvUsage(host.kv),
       readScanState(host),
       readSetup(host.kv),
       readWorkFacts(host),
-      keySaved ? stashDbScopeUnchosen(host).catch(() => false) : false
+      keySaved ? stashDbScopeUnchosen(host).catch(() => false) : false,
+      stashdbOn(host)
     ]);
-    return attentionFacts({ keySaved, thePornDBKeySaved, record, state, thePornDBFailure, usage, scan, work, now, scopeUnchosen });
+    return attentionFacts({ keySaved, thePornDBKeySaved, record, state, thePornDBFailure, usage, scan, work, now, scopeUnchosen, stashDbOn });
   }
 
   // src/status/page.ts
@@ -26662,7 +26663,7 @@ ${phrase}`);
     const setup = progress.steps.map(
       (s) => row(s.key, `${s.number}. ${s.title}`, s.done ? "Done" : s === progress.next ? s.instruction : s.waiting, s.done ? "positive" : s === progress.next ? "default" : "muted")
     );
-    const facts = attentionFacts({ keySaved, thePornDBKeySaved, record, state: catalogueState, thePornDBFailure, usage, scan, work, now, scopeUnchosen });
+    const facts = attentionFacts({ keySaved, thePornDBKeySaved, record, state: catalogueState, thePornDBFailure, usage, scan, work, now, scopeUnchosen, stashDbOn: on });
     const attention = besideChecklist(attentionReasons(facts), progress.finished).map((r) => row(r.key, r.label, r.text, r.tone));
     const inEther = catalogueState.scenesInEther ?? (counts2 ? void 0 : alone.inEther);
     const scope = await scopeRows(host, await readSettings(host), { stashdb: keySaved, inEther }, now).catch(() => ({ scope: [], removal: [] }));
@@ -27387,6 +27388,7 @@ ${phrase}`);
   init_storage();
   init_setup();
   init_key2();
+  init_integration();
   init_scope();
   async function integrationTest(host) {
     const key = await readApiKey(host);
@@ -27417,7 +27419,7 @@ ${phrase}`);
       }
     }
     const tpdb = await thePornDBTestNote(host);
-    const [state, record, usage, scan, counts2, work, thePornDBSync, thePornDBFailure, scopeUnchosen] = await Promise.all([
+    const [state, record, usage, scan, counts2, work, thePornDBSync, thePornDBFailure, scopeUnchosen, stashDbOn] = await Promise.all([
       key || tpdb ? readState(host) : null,
       readSetup(host.kv),
       kvUsage(host.kv),
@@ -27426,12 +27428,13 @@ ${phrase}`);
       readWorkFacts(host),
       readThePornDBSync(host).catch(() => null),
       thePornDBSyncFailure(host).catch(() => null),
-      key ? stashDbScopeUnchosen(host).catch(() => false) : false
+      key ? stashDbScopeUnchosen(host).catch(() => false) : false,
+      stashdbOn(host)
     ]);
     const saved = { keySaved: key !== null, thePornDBKeySaved: tpdb !== null };
     const setupFacts = { ...saved, record, building: state ? buildingNow(state) : null };
     const progress = setupProgress(setupFacts);
-    const facts = attentionFacts({ ...saved, record, state, thePornDBFailure, usage, scan, work, now, scopeUnchosen });
+    const facts = attentionFacts({ ...saved, record, state, thePornDBFailure, usage, scan, work, now, scopeUnchosen, stashDbOn });
     const reasons = besideChecklist(attentionReasons(facts), progress.finished);
     const problem = reasons[0];
     const tpdbNote = tpdb && facts.keys.thePornDB !== "rejected" ? tpdb : null;

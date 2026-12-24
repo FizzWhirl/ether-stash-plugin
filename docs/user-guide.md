@@ -504,7 +504,8 @@ problem and how to fix it; or, when nothing is wrong, the next step; or, when yo
 of the Hint providers that are switched on did not answer, storage when it is nearly full, and any
 Tag or Studio you left out that StashDB no longer knows (with a ThePornDB token too, that neither
 knows; with ThePornDB alone, that ThePornDB does not know). It asks ThePornDB about 4 names at most,
-and leaves out a name ThePornDB did not answer about.
+and leaves out a name ThePornDB did not answer about. While the add-on's own requests are using
+ThePornDB's pace, Test says the token was not checked, and does not fail for it.
 
 ### Settings
 
