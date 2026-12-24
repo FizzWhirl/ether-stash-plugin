@@ -5,9 +5,11 @@
 // imports. Kept by the UUID's first two hex digits (`theporndb/merge/into/3e`), never dropped: a
 // Merge is not undone, and the hidden item and Ether's state of it stay.
 
+import { heldSceneItem } from "../catalogue/held-item.ts";
 import { THEPORNDB_PREFIX, thePornDBUuidOf } from "../catalogue/scene-id.ts";
-import type { KvService } from "../host.ts";
+import type { Host, KvService } from "../host.ts";
 import { isKeyed, kvRecords } from "../kv-records.ts";
+import { isHiddenFromLists } from "../local/file-marks.ts";
 
 const INTO_PREFIX = "theporndb/merge/into/";
 const intoKey = (id: string) => `${INTO_PREFIX}${thePornDBUuidOf(id).slice(0, 2)}`;
@@ -69,16 +71,48 @@ export function mergedIntoScene(kv: Pick<KvService, "get" | "list">): (id: strin
       if (held === "damaged") damaged.add(key);
       for (const [from, to] of Object.entries(value)) add(from, to);
     }
-    for (let k = 0; damaged.size > 0 && k < TWIN_KEYS; k++) {
-      for (const [to, froms] of Object.entries(await twinsKept.read(kv, twinKey(k)))) for (const from of froms) if (damaged.has(intoKey(from))) add(from, to);
-    }
+    if (damaged.size > 0) for (const [from, to] of await proposedIn(kv, damaged)) add(from, to);
     return out;
   };
   return async (id) => (await (all ??= readAll())).get(id.toLowerCase()) ?? [];
 }
 
-/** Note that `from` was Merged into `to`. Throws when the key's other redirects cannot be read: written back without them, they would be lost for good. */
-export async function noteMergedInto(kv: KvService, from: string, to: string): Promise<void> {
+/**
+ * Note that `from` was Merged into `to`. Throws when the key's other redirects cannot be read:
+ * written back without them, they would be lost for good. A damaged key is mended first, for the same reason.
+ */
+export async function noteMergedInto(host: Pick<Host, "kv" | "kinds">, from: string, to: string): Promise<void> {
   const id = from.toLowerCase();
-  await redirects.change(kv, intoKey(id), (had) => ({ ...had, [id]: to }));
+  await mendRedirects(host, [intoKey(id)]);
+  await redirects.change(host.kv, intoKey(id), (had) => ({ ...had, [id]: to }));
+}
+
+/**
+ * Write the damaged ones of these keys (every key, when none is named) again from the twins proposed.
+ * Not every proposal was Merged, and a redirect of a Scene still listed would take its Viewers'
+ * plays: only a Scene whose item is hidden was. One Merged and not hidden yet is Merged again by the run.
+ */
+export async function mendRedirects(host: Pick<Host, "kv" | "kinds">, keys?: string[]): Promise<void> {
+  const damaged = new Map<string, Record<string, string>>();
+  for (const key of keys ?? (await host.kv.list(INTO_PREFIX)) ?? []) if ((await redirects.look(host.kv, key)).held === "damaged") damaged.set(key, {});
+  if (damaged.size === 0) return;
+  for (const [from, to] of await proposedIn(host.kv, damaged)) {
+    const mended = damaged.get(intoKey(from))!;
+    if (mended[from]) continue;
+    const item = await heldSceneItem(host, from);
+    if (item && isHiddenFromLists(item)) mended[from] = to;
+  }
+  for (const [key, mended] of damaged) await redirects.change(host.kv, key, (had) => ({ ...mended, ...had }));
+}
+
+/** Each proposal of a ThePornDB Scene whose redirect these keys hold; a StashDB Scene's one proposer first, as only such a one is Merged. */
+async function proposedIn(kv: Pick<KvService, "get">, keys: { has(key: string): boolean }): Promise<[from: string, to: string][]> {
+  const sole: [string, string][] = [];
+  const others: [string, string][] = [];
+  for (let k = 0; k < TWIN_KEYS; k++) {
+    for (const [to, froms] of Object.entries(await twinsKept.read(kv, twinKey(k)))) {
+      for (const from of froms) if (keys.has(intoKey(from))) (froms.length === 1 ? sole : others).push([from, to]);
+    }
+  }
+  return [...sole, ...others];
 }

@@ -42,6 +42,7 @@
 
 import { plural } from "../actions.ts";
 import { countsSentence, endJobRun } from "../job-reply.ts";
+import { kvRecords } from "../kv-records.ts";
 import { readApiKey } from "../stashdb/key.ts";
 import { readThePornDBKey } from "../theporndb/key.ts";
 import { heldSceneItem } from "../catalogue/held-item.ts";
@@ -136,14 +137,11 @@ export function dueAt(id: string, r: SceneReleases, since: number): number {
   return since + Math.round(spreadOf(id) * RECHECK_EVERY_MS);
 }
 
+const states = kvRecords<RecheckState | null>((s) => s?.v === 1, () => null);
+/** Where Recheck is. Throws when storage fails: begun again, the Scenes to unmark and the place in the week would be lost. */
 export async function readRecheck(host: Host, now = Date.now()): Promise<RecheckState> {
-  try {
-    const raw = await host.kv.get(RECHECK_KEY);
-    const s = raw ? (JSON.parse(raw) as RecheckState) : null;
-    return s && s.v === 1 ? { ...s, since: s.since ?? now } : startState(now);
-  } catch {
-    return startState(now);
-  }
+  const s = await states.read(host.kv, RECHECK_KEY);
+  return s ? { ...s, since: s.since ?? now } : startState(now);
 }
 
 /** Whether either source's key is saved: with neither, Ether hides the add-on's Scenes, and there is nothing to recheck for. */

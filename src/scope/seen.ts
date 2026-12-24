@@ -34,6 +34,8 @@ const seenKey = (id: string) => `scope/seen/${fnvBucket(id.toLowerCase())}`;
 
 type Seen = Record<string, number>;
 const seenKept = kvRecords<Seen>(isKeyed, () => ({}));
+/** The same, as a Viewer's lookup writes them. */
+const lookedUp = kvRecords<Seen>(isKeyed, () => ({}), { takesNoRoom: true });
 
 /** A key's records, its oldest dropped past `SEEN_A_KEY`. */
 const newestOf = (seen: Seen): Seen => Object.fromEntries(Object.entries(seen).sort((a, b) => b[1] - a[1]).slice(0, SEEN_A_KEY));
@@ -45,13 +47,10 @@ export async function noteLookedUp(host: Pick<Host, "kv" | "settings">, ids: str
   for (const id of ids) if (sourceOfId(id) === "theporndb" || sourceOfId(id) === "stashdb") byKey.set(seenKey(id), [...(byKey.get(seenKey(id)) ?? []), id]);
   for (const [key, group] of byKey) {
     try {
-      const seen = await seenKept.read(host.kv, key);
-      if (group.every((id) => seen[id] === day)) continue;
-      for (const id of group) seen[id] = day;
-      await host.kv.put(key, JSON.stringify(newestOf(seen)));
+      await lookedUp.change(host.kv, key, (seen) => (group.every((id) => seen[id] === day) ? null : newestOf({ ...seen, ...Object.fromEntries(group.map((id) => [id, day])) })));
     } catch {
       // Storage full or failing: the Scene keeps its older record, or none, and the key's others
-      // theirs. Never room made for it at the Releases' cost (`putMakingRoom`).
+      // theirs. Never room made for it at the Releases' cost (`takesNoRoom`).
     }
   }
 }

@@ -7,8 +7,11 @@
 //   empty, the caller would write its own change back over everything the key held. A task's step
 //   that throws is tried again; a Viewer's request decides what it can answer without the record.
 // - **Damaged** (not JSON, or not of the record's shape): it reads as empty, because it will be no
-//   better the next time and a task must not stop on it for good. The first change over it keeps
-//   what was there under `damaged/<key>`, one copy a key, so that nothing is lost unseen.
+//   better the next time and a task must not stop on it for good. `change` and `drop` keep what was
+//   there under `damaged/<key>`, one copy a key, so that nothing is lost unseen.
+//
+// A task's position (the syncs', the scan's, Recheck's) is read here too, and written whole with a
+// plain `put`: a damaged one keeps no copy, as the task begins again and nothing in it is wanted back.
 //
 // `readJSON` (`storage.ts`) is the lenient one, for caches and hints alone.
 
@@ -28,10 +31,12 @@ export interface KvRecords<T> {
    * it is (`dropEmpty`: an empty one's key is deleted). Throws, with nothing written, when the read fails.
    */
   change(kv: KvService, key: string, to: (had: T) => T | null): Promise<void>;
+  /** Delete a record whose time is over. Throws when the read fails, the key still there. */
+  drop(kv: KvService, key: string): Promise<void>;
 }
 
-/** Records of one shape: `fits` tells a damaged one, `empty` is what an absent one reads as; `dropEmpty`: a list or group with nothing in it keeps no key. */
-export function kvRecords<T>(fits: (v: T) => boolean, empty: () => T, options: { dropEmpty?: true } = {}): KvRecords<T> {
+/** Records of one shape: `fits` tells a damaged one, `empty` is what an absent one reads as. `dropEmpty`: a list or group with nothing in it keeps no key; `takesNoRoom`: full storage fails the change, where others drop old Releases for it. */
+export function kvRecords<T>(fits: (v: T) => boolean, empty: () => T, options: { dropEmpty?: true; takesNoRoom?: true } = {}): KvRecords<T> {
   const open = async (kv: Reads, key: string) => {
     const raw = (await kv.get(key)) || null;
     if (raw === null) return { value: empty(), held: "nothing" as const, raw };
@@ -55,7 +60,13 @@ export function kvRecords<T>(fits: (v: T) => boolean, empty: () => T, options: {
       if (next === null) return;
       if (had.held === "damaged") await keepDamaged(kv, key, had.raw);
       if (options.dropEmpty && Object.keys(next as object).length === 0) await kv.delete(key);
+      else if (options.takesNoRoom) await kv.put(key, JSON.stringify(next));
       else await putMakingRoom(kv, key, JSON.stringify(next));
+    },
+    async drop(kv, key) {
+      const had = await open(kv, key);
+      if (had.held === "damaged") await keepDamaged(kv, key, had.raw);
+      await kv.delete(key);
     },
   };
 }

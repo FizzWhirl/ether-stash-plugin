@@ -40,8 +40,8 @@
 //   pairings of one it merged away to the survivor (`repointPairs`); the run keeps only its place
 //   among the pairings' 256 keys and that key's Performers left to ask.
 // - **Paced:** one request a step; `paced` / `cooling_down` come back after `retryInMs`.
-import { KIND } from "../catalogue/kind.ts";
 
+import { KIND } from "../catalogue/kind.ts";
 import { thePornDbId, thePornDBUuidOf } from "../catalogue/scene-id.ts";
 import type { CatalogueSource } from "../catalogue/source.ts";
 import type { Host } from "../host.ts";

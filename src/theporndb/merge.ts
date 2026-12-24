@@ -118,7 +118,7 @@ import { listOfItem } from "./jav-movies.ts";
 import { HELD_KEY, holdsThePornDBScenes, keptThePornDBItem } from "./keep.ts";
 import { readThePornDBKey, thePornDBFor, thePornDBOn } from "./key.ts";
 import { KEY_GONE_KEY } from "./key-removed.ts";
-import { mergedInto, noteMergedInto, TWIN_KEYS, twinKey, twinsKept } from "./merged.ts";
+import { mendRedirects, mergedInto, noteMergedInto, TWIN_KEYS, twinKey, twinsKept } from "./merged.ts";
 import { thePornDBSceneIn } from "./source.ts";
 import { daysLeftToImport } from "./widening.ts";
 import { endTurn, takeTurn, TURN_WAIT_MS } from "./turns.ts";
@@ -219,7 +219,10 @@ const passes = kvRecords<Pass | null>((v) => v?.v === 1 && typeof v.phase === "s
 
 async function readLog(kv: Pick<KvService, "get" | "list">): Promise<Log> {
   const [log, first] = await Promise.all([logs.look(kv, LOG_KEY), kv.get(FIRST_KEY)]);
-  return { ...(log.held === "damaged" ? await logFromItsKeys(kv) : log.value), first: Number(first ?? 0) || 0 };
+  const from = Number(first ?? 0) || 0;
+  const kept = log.held === "damaged" ? await logFromItsKeys(kv) : log.value;
+  // Never short of the first kept: with every log key gone, one put together again would begin at 0.
+  return { ...kept, next: Math.max(kept.next, from), first: from };
 }
 
 /** A damaged log, from the keys that hold its Merges: begun again at 0, every Viewer would be past the next Merges. */
@@ -227,8 +230,9 @@ async function logFromItsKeys(kv: Pick<KvService, "get" | "list">): Promise<LogK
   const log: LogKept = { v: 1, next: 0, newest: {} };
   for (const key of await kv.list(`${LOG_KEY}/`)) {
     const k = Number(key.slice(LOG_KEY.length + 1));
-    const merges = await logKeys.read(kv, key);
-    log.next = Math.max(log.next, k * LOG_KEY_HOLDS + merges.length);
+    const { value: merges, held } = await logKeys.look(kv, key);
+    // A damaged key's Merges cannot be counted: it is taken as full, so no number is given twice.
+    log.next = Math.max(log.next, k * LOG_KEY_HOLDS + (held === "damaged" ? LOG_KEY_HOLDS : merges.length));
     log.newest[k] = merges.at(-1)?.at ?? 0;
   }
   return log;
@@ -272,20 +276,24 @@ export async function mergedThePornDBHidden(kv: KvService): Promise<string[]> {
 
 /** Propose `to` as `from`'s twin; answers every held ThePornDB Scene proposed for `to`. */
 async function propose(kv: KvService, from: string, to: string): Promise<string[]> {
-  const k = twinKeyOf(to);
-  const twins = await readTwins(kv, k);
-  const froms = twins[to] ?? [];
-  if (froms.includes(from)) return froms;
-  const next = [...froms, from];
-  await twinsKept.change(kv, twinKey(k), (had) => ({ ...had, [to]: next }));
-  return next;
+  let froms: string[] = [];
+  await twinsKept.change(kv, twinKey(twinKeyOf(to)), (twins) => {
+    froms = twins[to] ?? [];
+    if (froms.includes(from)) return null;
+    froms = [...froms, from];
+    return { ...twins, [to]: froms };
+  });
+  return froms;
 }
 
 /**
  * A run's first step: every proposal from before it goes but those of ThePornDB Scenes already
- * Merged, which keep a second one from being Merged into the same StashDB Scene.
+ * Merged, which keep a second one from being Merged into the same StashDB Scene. Damaged redirects
+ * are mended from the proposals before any goes.
  */
-async function dropOldProposals(kv: KvService): Promise<void> {
+async function dropOldProposals(host: Host): Promise<void> {
+  const { kv } = host;
+  await mendRedirects(host);
   const kept = await Promise.all(Array.from({ length: TWIN_KEYS }, (_, k) => readTwins(kv, k)));
   const merged = await mergedInto(kv, kept.flatMap((twins) => Object.values(twins).flat()));
   for (const [k, twins] of kept.entries()) {
@@ -339,7 +347,7 @@ export async function mergeIntoStashDB(host: Host, from: string, to: StashScene,
     await carryLookedUp(host.kv, from, to.id);
     // Logged before it is noted (a Merge noted is not Merged again), and both before the item is hidden.
     await appendMerge(host.kv, { from, to: to.id, at: now });
-    await noteMergedInto(host.kv, from, to.id);
+    await noteMergedInto(host, from, to.id);
   }
   await hideMerged(host, held);
   return true;
@@ -500,7 +508,7 @@ async function expireOldest(host: Host, log: Log): Promise<number> {
   }
   // Its own key only: the log is the Merges' (a log key still being filled stays: the next Merge is added to it).
   await putMakingRoom(host.kv, FIRST_KEY, String(end));
-  if (end === (k + 1) * LOG_KEY_HOLDS) await host.kv.delete(logKey(k));
+  if (end === (k + 1) * LOG_KEY_HOLDS) await logKeys.drop(host.kv, logKey(k));
   return merges.length;
 }
 
@@ -534,7 +542,7 @@ async function nextShown(host: Host, cursor: string | undefined): Promise<Shown>
 
 /** Propose: one held Scene fetched again from ThePornDB, and its strict twin proposed. */
 async function proposeStep(host: Host, now: number, pass: Pass, keys: { key: string; stashdb: CatalogueSource }): Promise<TaskStep> {
-  if (pass.cursor === undefined) await dropOldProposals(host.kv);
+  if (pass.cursor === undefined) await dropOldProposals(host);
   const shown = await nextShown(host, pass.cursor);
   if ("end" in shown) {
     await savePass(host, { ...pass, phase: "merge", cursor: undefined, twins: 0 });
@@ -701,6 +709,7 @@ const proposedFor = (scene: StashScene, holds: StashDbHolds): StashScene[] =>
 async function dailyCheckStep(host: Host, now: number, pass: Pass, keys: { stashdb: CatalogueSource }): Promise<TaskStep> {
   let checking = pass.checking;
   if (!checking) {
+    await mendRedirects(host);
     const days = [...new Set((await readNotes(host.kv)).flatMap((n) => (n.note.at < now ? [n.note.day] : [])))];
     checking = { startedAt: now, cursor: THEPORNDB_PREFIX, days };
   }

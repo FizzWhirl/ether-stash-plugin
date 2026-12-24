@@ -150,14 +150,13 @@ export async function sweepEtherState(host: Host, viewer: string, answerBy: numb
     const swept = await sweepDuePages(host, last?.due, answerBy, async (ids) => await kinds.state!.call(kinds, KIND, ids));
     const sameRead = swept.read?.gen === last?.due?.gen && swept.read?.pages === last?.due?.pages;
     if (!daily && sameRead && swept.touched.length === 0) return;
-    const next: EtherTouches = {
+    await sweepsKept.change(host.kv, etherKey(viewer), (had) => ({
       day,
-      starred: favourites ? favourites.map((f) => f.id) : (last?.starred ?? []),
-      listed: lists ? [...new Set(lists.flatMap((l) => l.items ?? []))] : (last?.listed ?? []),
-      touched: [...new Set([...(last?.touched ?? []), ...swept.touched])],
+      starred: favourites ? favourites.map((f) => f.id) : (had?.starred ?? []),
+      listed: lists ? [...new Set(lists.flatMap((l) => l.items ?? []))] : (had?.listed ?? []),
+      touched: [...new Set([...(had?.touched ?? []), ...swept.touched])],
       ...(swept.read ? { due: swept.read } : {}),
-    };
-    await sweepsKept.change(host.kv, etherKey(viewer), () => next);
+    }));
   } catch {
     // Storage full or failing: the next request sweeps again.
   }

@@ -384,8 +384,9 @@ async function answerData(host: Host, request: GraphQLRequest, options: GraphQLO
   const given = withArguments(request.query, op, request.variables);
   const twins = await toMergedTwins(host, given).catch(() => null);
   // Which Scene the id is of now cannot be read: a list or a look goes by the id given, but a change
-  // is refused, since on a Merged Scene's id it would be kept where no list shows it.
-  if (!twins && op !== null && (PERSONAL[op] || op === "SceneUpdate")) return error("Nothing was saved: the add-on's storage is busy. Try again in a minute.", "INTERNAL");
+  // to a Scene is refused, since on a Merged Scene's id it would be kept where no list shows it.
+  // Performers and Studios are never Merged.
+  if (!twins && op !== null && (SCENE_PERSONAL.has(op) || op === "SceneUpdate")) return error("Nothing was saved: the add-on's storage is busy. Try again in a minute.", "INTERNAL");
   const vars = twins ?? given;
   if (!op) return error("The request names no operation.", "BAD_REQUEST");
   if (READ_ONLY.has(op)) return error("This server is read-only: it shows the StashDB Catalogue and cannot change it.", "READ_ONLY");

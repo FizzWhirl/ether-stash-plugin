@@ -200,7 +200,7 @@ describe("The Rolling window", () => {
       const w = await install({ keepUntouchedDays: 10 }, [scene(1, "2019-01-01"), other(2, "2019-01-02")]);
       const local = localSceneId("0123456789abcdef0123456789abcdef");
       await w.h.kinds.upsert(KIND, [{ ...item(w, ID(2)), id: local }]);
-      await noteMergedInto(w.h.kv, ID(1), "6a1f0c52-0000-4000-8000-00000000cc01");
+      await noteMergedInto(w.h, ID(1), "6a1f0c52-0000-4000-8000-00000000cc01");
       days(30);
       await twoPasses(w);
       assert.deepEqual(held(w), [ID(1), local].sort());
@@ -288,7 +288,7 @@ describe("The Rolling window never removes a Touched Scene it cannot see (review
     "a Merge record read that fails stops the pass: a Merged ThePornDB Scene stays",
     withClock(T0, async () => {
       const w = await install({ keepUntouchedDays: 10 }, [scene(1, "2019-01-01")]);
-      await noteMergedInto(w.h.kv, ID(1), "6a1f0c52-0000-4000-8000-00000000cc01");
+      await noteMergedInto(w.h, ID(1), "6a1f0c52-0000-4000-8000-00000000cc01");
       days(40);
       const stop = failing(w, "theporndb/merge/into/");
       await runBackgroundWork(w, 400);

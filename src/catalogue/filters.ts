@@ -17,7 +17,7 @@ import type { StashDB, StashScene } from "../stashdb/client.ts";
 import { ageAt, sceneDuration } from "./item.ts";
 import { readApiKey, stashdbFor } from "../stashdb/key.ts";
 import { readThePornDBKey, thePornDBFor } from "../theporndb/key.ts";
-import { readSettings, scopeIn, scopeNarrowed, type StashDbScope } from "./scope.ts";
+import { readSettings, scopeIn, scopeNarrowed, settingsForViewer, type StashDbScope } from "./scope.ts";
 
 /** StashDB's Performer genders, as the settings list them. */
 export const GENDER_VALUES = ["FEMALE", "MALE", "TRANSGENDER_FEMALE", "TRANSGENDER_MALE", "INTERSEX", "NON_BINARY"] as const;
@@ -98,8 +98,9 @@ function listedGenders(picked: unknown, required: string[]): string[] {
 }
 
 /** What to import, as the Owner set it. Throws when the settings cannot be read (`readSettings`). */
-export async function readFilters(host: Host): Promise<CatalogueFilters> {
-  const s = await readSettings(host);
+export const readFilters = async (host: Host): Promise<CatalogueFilters> => filtersIn(await readSettings(host));
+
+function filtersIn(s: Record<string, unknown>): CatalogueFilters {
   const chosen = (value: string) => GENDER_VALUES.filter((g) => s[GENDER_SETTING(g)] === value);
   const keep = chosen("required");
   const out: CatalogueFilters = { keep, drop: chosen("excluded"), list: listedGenders(s[LIST_GENDERS_SETTING], keep) };
@@ -121,8 +122,11 @@ export async function readFilters(host: Host): Promise<CatalogueFilters> {
   return out;
 }
 
-/** The genders a Viewer's Performers screens list; everyone while the settings cannot be read, as a list answers whatever else fails. */
-export const listedForViewer = (host: Host): Promise<string[]> => readFilters(host).then((f) => f.list, () => []);
+/** The genders a Viewer's Performers screens list; everyone when the settings were never read (`settingsForViewer`). */
+export const listedForViewer = async (host: Host): Promise<string[]> => {
+  const settings = await settingsForViewer(host);
+  return settings ? filtersIn(settings).list : [];
+};
 
 /**
  * What to import without the Scope's date (the year or the Recent days): a lookup's, a Favourite's

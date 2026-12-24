@@ -25,7 +25,7 @@ import { runBackgroundWork, stashGraphQL, withClock } from "../src/testing/thepo
 import type { TpdbScene, TpdbSite } from "../src/theporndb/client.ts";
 import { keepThePornDBScenes } from "../src/theporndb/keep.ts";
 import { THEPORNDB_KEY_SECRET } from "../src/theporndb/key.ts";
-import { thePornDBMergeStep } from "../src/theporndb/merge.ts";
+import { mergeIntoStashDB, thePornDBMergeStep, thePornDBMergeTask } from "../src/theporndb/merge.ts";
 import { mergedInto, noteMergedInto } from "../src/theporndb/merged.ts";
 import { sceneFromThePornDB } from "../src/theporndb/source.ts";
 import { endTurn, takeTurn } from "../src/theporndb/turns.ts";
@@ -97,7 +97,7 @@ async function mergedByAnEarlierBuild(w: Install) {
   for (const n of [1, 2]) {
     const item = w.h.storedItems(KIND).find((i) => i.id === FROM(n))!;
     await w.h.kinds.upsert(KIND, [{ id: TO(n), level: "scene", title: `Harbour ${n}`, released: Date.parse(DATE(n)) / 1000, hints: { date: DATE(n), stash: { studio: { id: STUDIO, name: "Only Tests" }, performers: [{ id: "sp-ada", name: "Ada Test" }] } } } as KindItemInput]);
-    await noteMergedInto(w.h.kv, FROM(n), TO(n));
+    await noteMergedInto(w.h, FROM(n), TO(n));
     await w.h.kinds.upsert(KIND, [hiddenFromLists(item)]);
   }
 }
@@ -229,6 +229,34 @@ describe("The Rolling window after a Merge", () => {
     assert.deepEqual(heldStash(w), [TO(1)], "the looked-up one kept, the other removed");
   }));
 
+  it("damaged redirects are mended by the next Merge in their key, with what was Merged and nothing else", withClock(T0, async () => {
+    const w = await install();
+    await noteLookedUp(w.h, [FROM(1)], T0);
+    w.addStashDB();
+    await mergedByAnEarlierBuild(w);
+    await keepThePornDBScenes(w.h, [scene(3), scene(4)].map(sceneFromThePornDB), Date.now());
+    // 4 was proposed and never Merged: its item is not hidden.
+    await w.h.kv.put("theporndb/merge/twins/0", JSON.stringify({ [TO(1)]: [FROM(1)], [TO(2)]: [FROM(2)], [TO(4)]: [FROM(4)] }));
+    const keys = await w.h.kv.list("theporndb/merge/into/");
+    for (const key of keys) await w.h.kv.put(key, "[1");
+    assert.equal(await mergeIntoStashDB(w.h, FROM(3), stashScene(3, "2026-12-10"), Date.now()), true);
+    assert.deepEqual(await w.h.kv.list("theporndb/merge/into/"), keys, "one key holds them all");
+    assert.deepEqual(await mergedInto(w.h.kv, [1, 2, 3, 4].map(FROM)), new Map([1, 2, 3].map((n) => [FROM(n), TO(n)])));
+    assert.equal(await w.h.kv.get(`damaged/${keys[0]}`), "[1");
+  }));
+
+  it("Run now over damaged redirects keeps the proposals of what was Merged", withClock(T0, async () => {
+    const w = await install();
+    w.addStashDB();
+    await mergedByAnEarlierBuild(w);
+    await w.h.kv.put("theporndb/merge/twins/0", JSON.stringify({ [TO(1)]: [FROM(1)], [TO(2)]: [FROM(2)] }));
+    for (const key of await w.h.kv.list("theporndb/merge/into/")) await w.h.kv.put(key, "[1");
+    await thePornDBMergeTask.runNow!(w.h, Date.now());
+    await thePornDBMergeStep(w.h, Date.now());
+    assert.deepEqual(JSON.parse((await w.h.kv.get("theporndb/merge/twins/0"))!), { [TO(1)]: [FROM(1)], [TO(2)]: [FROM(2)] });
+    assert.equal((await mergedInto(w.h.kv, [FROM(1), FROM(2)])).size, 2);
+  }));
+
   it("the removal and a Merge never step beside each other", withClock(T0, async () => {
     const w = await install();
     w.addStashDB();
@@ -303,10 +331,10 @@ describe("noting a Merge", () => {
   it("never writes a key back without the redirects it could not read", async () => {
     const h = new MemoryHost();
     const [a, b] = ["tpdb-3e000000-0000-4000-8000-000000000001", "tpdb-3e000000-0000-4000-8000-000000000002"];
-    await noteMergedInto(h.kv, a, TO(1));
+    await noteMergedInto(h, a, TO(1));
     const get = h.kv.get.bind(h.kv);
     h.kv.get = () => { throw new Error("plugins: storage busy"); };
-    await assert.rejects(noteMergedInto(h.kv, b, TO(2)));
+    await assert.rejects(noteMergedInto(h, b, TO(2)));
     h.kv.get = get;
     assert.deepEqual([...(await mergedInto(h.kv, [a, b]))], [[a, TO(1)]]);
   });

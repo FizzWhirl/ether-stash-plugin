@@ -1424,12 +1424,16 @@ Performer, Studio or Tag take StashDB ids only. No kind item field or manifest p
 ## #165 A failed storage or settings read never counts as empty (2026-12-25)
 
 - **`kvRecords(fits, empty)`** (`kv-records.ts`): `read`, `look` (says `damaged` apart from `nothing`) and `change`, which throws and writes
-  nothing when its read failed. Every record kept for good and every position goes through it; `readJSON` is for caches, hints and pages.
-- **A damaged value never jams a task:** it reads as empty, and the first change over it keeps a copy at `damaged/<key>`. The Merge log is put
+  nothing when its read failed. Records kept for good are read and changed through it. The tasks' positions are read through it and written whole
+  with a plain `put`, so a damaged one keeps no copy. `readJSON` is for caches, hints, queues that fill again and pages.
+- **A damaged value never jams a task:** it reads as empty, and `change` or `drop` keeps a copy at `damaged/<key>`. The Merge log is put
   together again from its keys; the Merges of a damaged log key are passed over, so a Viewer's history of those stays on the old id. Damaged
-  redirects are taken from the proposed twins (`mergedIntoScene`), so the removal keeps their StashDB Scenes.
+  redirects are read from the proposed twins by the removal (`mergedIntoScene`), and written again (`mendRedirects`) by the next Merge in their
+  key, the daily check and a run's start, before it drops proposals. Only a twin whose item is hidden is written: not every proposal was Merged.
 - **`readSettings` and `readSecret`** (`secret.ts`) throw. Only Ether's "is not saved" means no key. A step or `wanted` that throws is tried
-  again by the Background work; pages and Viewers' lists catch it (`listedForViewer`, `allKeptForViewer`, `isSaved`, `scanStateForPage`).
-- **A Viewer's change** (play, rating, star) is refused while the redirects cannot be read: on a Merged Scene's old id no list would show it.
+  again by the Background work; pages catch it (`isSaved`, `scanStateForPage`), and Viewers' lists go by the settings the instance
+  read last (`settingsForViewer`). A task that cannot read its key is not wanted, so nothing would say why: Needs attention tries the keys and
+  settings itself (`readUnread`).
+- **A Viewer's change to a Scene** (play, rating) is refused while the redirects cannot be read: on a Merged Scene's old id no list would show it.
   Their lists and look-ups go by the id given.
 - Keys and formats are as they were. No kind item field or manifest permission added.

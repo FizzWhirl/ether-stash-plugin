@@ -123,7 +123,18 @@ export async function readPlatforms(host: Host): Promise<Set<string>> {
  * cannot say which are: their Scenes would be let in.
  */
 export async function learnPlatforms(host: Host, scenes: StashScene[]): Promise<Set<string>> {
-  const known = await readPlatformState(host);
+  let known: Platforms | undefined;
+  try {
+    await platformsKept.change(host.kv, PLATFORMS_KEY, (had) => (learnt((known = had), scenes) ? had : null));
+  } catch (caught) {
+    // Not read: thrown on. Read and not written (storage full or busy): learnt again from the next Scenes.
+    if (!known) throw caught;
+  }
+  return new Set(Object.keys(known!.platforms));
+}
+
+/** Adds what these Scenes show to `known`; whether that was anything new. */
+function learnt(known: Platforms, scenes: StashScene[]): boolean {
   let changed = false;
   for (const s of scenes) {
     const platform = s.studio ? platformNamedIn(s.studio) : null;
@@ -137,14 +148,7 @@ export async function learnPlatforms(host: Host, scenes: StashScene[]): Promise<
       delete known.named[platform.id];
     } else if (known.named[platform.id] || Object.keys(known.named).length < MAX_WATCHED) known.named[platform.id] = named;
   }
-  if (changed) {
-    try {
-      await platformsKept.change(host.kv, PLATFORMS_KEY, () => known);
-    } catch {
-      // Storage full or busy: learnt again from the next Scenes.
-    }
-  }
-  return new Set(Object.keys(known.platforms));
+  return changed;
 }
 
 /**

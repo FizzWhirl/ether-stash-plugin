@@ -31,7 +31,7 @@
 // What StashDB does not have is answered empty: ratings, Tag images, Performer Tags, galleries
 // and groups.
 
-import { readSettings, stashDbAllKept } from "../catalogue/scope.ts";
+import { readSettings, settingsForViewer, stashDbAllKept } from "../catalogue/scope.ts";
 import { readState } from "../catalogue/job.ts";
 import { readApiKey, stashdbFor } from "../stashdb/key.ts";
 import { askStashDb } from "../stashdb/lookups.ts";
@@ -226,8 +226,11 @@ export function sharedPhrases(host: Host, clock: () => number = Date.now): Share
   };
 }
 
-/** Whether every StashDB Scene is kept, so rows of no Scenes show too; so taken while the settings cannot be read, as a list answers whatever else fails. */
-const allKeptForViewer = (host: Host): Promise<boolean> => readSettings(host).then(stashDbAllKept, () => true);
+/** Whether every StashDB Scene is kept, so rows of no Scenes show too; so taken when the settings were never read (`settingsForViewer`). */
+const allKeptForViewer = async (host: Host): Promise<boolean> => {
+  const settings = await settingsForViewer(host);
+  return !settings || stashDbAllKept(settings);
+};
 
 /** The StashDB to read, from the saved key; tests hand one in. */
 export async function stashdbOf(host: Host, given?: StashDB): Promise<StashDB> {

@@ -43,7 +43,7 @@ import { PREWARM_PER_DAY, preparesAhead, readPrewarmState, readQueue, utcDay, wa
 import { scanStateForPage } from "../local/scan.ts";
 import { kvUsage } from "../storage.ts";
 import { thePornDBCatalogueRows, thePornDBOnlyCounts, type ThePornDBOnlyCounts } from "../theporndb/catalogue-counts.ts";
-import { attentionFacts, attentionReasons, besideChecklist } from "./attention.ts";
+import { attentionFacts, attentionReasons, besideChecklist, readUnread } from "./attention.ts";
 import { nothingYet, readSetup, setupProgress, workingLine } from "./setup.ts";
 import { button, relative, row, table, when, whenIso, type Row } from "./view.ts";
 import { readWorkFacts } from "../work/job.ts";
@@ -226,7 +226,7 @@ export async function statusPage(host: Host, now = Date.now()): Promise<StatusPa
     row(s.key, `${s.number}. ${s.title}`, s.done ? "Done" : s === progress.next ? s.instruction : s.waiting, s.done ? "positive" : s === progress.next ? "default" : "muted"),
   );
 
-  const facts = attentionFacts({ keySaved, thePornDBKeySaved, record, state: catalogueState, thePornDBFailure, usage, scan, work, now, scopeUnchosen, stashDbOn: on });
+  const facts = attentionFacts({ unread: await readUnread(host), keySaved, thePornDBKeySaved, record, state: catalogueState, thePornDBFailure, usage, scan, work, now, scopeUnchosen, stashDbOn: on });
   const attention = besideChecklist(attentionReasons(facts), progress.finished).map((r) => row(r.key, r.label, r.text, r.tone));
 
   // Ether's own count as the last finished sync left it (`countInEther`, `catalogue/job.ts`);

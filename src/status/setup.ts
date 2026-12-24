@@ -107,12 +107,11 @@ export async function noteSetup(host: Host, event: SetupEvent, now = Date.now())
     let seen = recorded.get(instance);
     if (!seen) recorded.set(instance, (seen = new Set()));
     if (seen.has(event)) return;
-    const record = await setupKept.read(host.kv, SETUP_KEY);
-    if (record[event] !== undefined) {
+    await setupKept.change(host.kv, SETUP_KEY, (record) => {
+      if (record[event] === undefined) return withFinished({ ...record, [event]: now }, now);
       seen.add(event);
-      return;
-    }
-    await host.kv.put(SETUP_KEY, JSON.stringify(withFinished({ ...record, [event]: now }, now)));
+      return null;
+    });
   } catch {
     // A note only: the step turns done the next time the event happens.
   }
@@ -128,9 +127,10 @@ export async function noteKeyAnswer(host: Host, accepted: boolean, now = Date.no
   try {
     const answer = accepted ? "accepted" : "rejected";
     const field = source === "stashdb" ? "key" : "thePornDB";
-    const record = await setupKept.read(host.kv, SETUP_KEY);
-    const next = withFinished({ ...record, [field]: answer }, now);
-    if (record[field] !== answer || next.finished !== record.finished) await host.kv.put(SETUP_KEY, JSON.stringify(next));
+    await setupKept.change(host.kv, SETUP_KEY, (record) => {
+      const next = withFinished({ ...record, [field]: answer }, now);
+      return record[field] !== answer || next.finished !== record.finished ? next : null;
+    });
   } catch {
     // A note only.
   }

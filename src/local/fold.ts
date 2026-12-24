@@ -31,6 +31,7 @@ import type { CatalogueFilters } from "../catalogue/filters.ts";
 import { KIND } from "../catalogue/kind.ts";
 import { localSceneId } from "../catalogue/scene-id.ts";
 import type { Host, KindItemState, KvService } from "../host.ts";
+import { kvRecords } from "../kv-records.ts";
 import { putMakingRoom } from "../playback/store.ts";
 import type { StashScene } from "../stashdb/client.ts";
 import { forgetDeletedSceneVersion, moveVersion } from "../stash/versions.ts";
@@ -63,23 +64,13 @@ export interface FoldList {
   folds: Fold[];
 }
 
-export async function readFolds(kv: KvService): Promise<FoldList> {
-  try {
-    const raw = await kv.get(FOLDS_KEY);
-    const value = raw ? (JSON.parse(raw) as FoldList) : null;
-    if (value && Array.isArray(value.folds)) return { count: value.count, folds: value.folds };
-  } catch {
-    // Unreadable: no folds listed.
-  }
-  return { count: 0, folds: [] };
-}
+const foldsKept = kvRecords<FoldList>((v) => Array.isArray(v.folds), () => ({ count: 0, folds: [] }));
+/** The folds as the page lists them: none while they cannot be read. */
+export const readFolds = (kv: KvService): Promise<FoldList> => foldsKept.read(kv, FOLDS_KEY).catch(() => ({ count: 0, folds: [] }));
 
-/** Lists a fold on the page. A list that cannot be read leaves it out: the fold is made, and folding again would delete the item its Viewers' history is still on. */
+/** Lists a fold on the page. A list that cannot be read or written leaves it out: the fold is made, and folding again would delete the item its Viewers' history is still on. */
 async function noteFold(kv: KvService, fold: Fold): Promise<void> {
-  const readable = await Promise.resolve(kv.get(FOLDS_KEY)).then(() => true, () => false);
-  if (!readable) return;
-  const list = await readFolds(kv);
-  await putMakingRoom(kv, FOLDS_KEY, JSON.stringify({ count: list.count + 1, folds: [fold, ...list.folds].slice(0, FOLDS_KEPT) }));
+  await foldsKept.change(kv, FOLDS_KEY, (list) => ({ count: list.count + 1, folds: [fold, ...list.folds].slice(0, FOLDS_KEPT) })).catch(() => undefined);
 }
 
 /** Two records of one Viewer's history of one Scene as one (decision 17); `kept` is the StashDB Scene's. */

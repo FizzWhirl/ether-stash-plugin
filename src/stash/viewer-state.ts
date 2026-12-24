@@ -283,27 +283,30 @@ export class ViewerState {
 
   /** Save a new preset, or replace the one with the same id; returns what was stored. `PresetRefused` for one too large, or one past the 200th. */
   async savePreset(input: Omit<Preset, "id"> & { id?: string | null }): Promise<Preset> {
-    const list = await this.presets();
-    const id = input.id && list.some((p) => p.id === input.id)
-      ? input.id
-      : String(list.reduce((max, p) => Math.max(max, Number(p.id) || 0), 0) + 1);
-    const preset: Preset = { id, mode: input.mode, name: input.name, find_filter: input.find_filter ?? null, object_filter: input.object_filter ?? null, ui_options: input.ui_options ?? null };
-    if ([...preset.name].length > MAX_PRESET_NAME) throw new PresetRefused(`A saved filter's name can be at most ${MAX_PRESET_NAME} characters.`);
-    if (utf8Length(JSON.stringify(preset)) > MAX_PRESET_BYTES) {
-      throw new PresetRefused(`This saved filter is too large to keep (over ${MAX_PRESET_BYTES / 1024} KB). Save it with fewer conditions.`);
-    }
-    const rest = list.filter((p) => p.id !== id);
-    if (rest.length >= MAX_PRESETS) throw new PresetRefused(`At most ${MAX_PRESETS} saved filters can be kept. Delete one to save another.`);
-    await presetsKept.change(this.kv, presetsKey(this.viewer), () => [...rest, preset]);
-    return preset;
+    let preset: Preset | undefined;
+    await presetsKept.change(this.kv, presetsKey(this.viewer), (list) => {
+      const id = input.id && list.some((p) => p.id === input.id)
+        ? input.id
+        : String(list.reduce((max, p) => Math.max(max, Number(p.id) || 0), 0) + 1);
+      preset = { id, mode: input.mode, name: input.name, find_filter: input.find_filter ?? null, object_filter: input.object_filter ?? null, ui_options: input.ui_options ?? null };
+      if ([...preset.name].length > MAX_PRESET_NAME) throw new PresetRefused(`A saved filter's name can be at most ${MAX_PRESET_NAME} characters.`);
+      if (utf8Length(JSON.stringify(preset)) > MAX_PRESET_BYTES) {
+        throw new PresetRefused(`This saved filter is too large to keep (over ${MAX_PRESET_BYTES / 1024} KB). Save it with fewer conditions.`);
+      }
+      const rest = list.filter((p) => p.id !== id);
+      if (rest.length >= MAX_PRESETS) throw new PresetRefused(`At most ${MAX_PRESETS} saved filters can be kept. Delete one to save another.`);
+      return [...rest, preset];
+    });
+    return preset!;
   }
 
   async deletePreset(id: string): Promise<boolean> {
-    const list = await this.presets();
-    const rest = list.filter((p) => p.id !== id);
-    if (rest.length === list.length) return false;
-    await presetsKept.change(this.kv, presetsKey(this.viewer), () => rest);
-    return true;
+    let found = false;
+    await presetsKept.change(this.kv, presetsKey(this.viewer), (list) => {
+      found = list.some((p) => p.id === id);
+      return found ? list.filter((p) => p.id !== id) : null;
+    });
+    return found;
   }
 }
 

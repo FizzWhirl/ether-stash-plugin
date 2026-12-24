@@ -4,13 +4,18 @@
 import assert from "node:assert/strict";
 import { describe, it, mock } from "node:test";
 
+import { listedForViewer, readFilters } from "../src/catalogue/filters.ts";
 import { KIND } from "../src/catalogue/kind.ts";
 import { catalogueStep, catalogueWanted } from "../src/catalogue/job.ts";
 import { splitUpcoming, UPCOMING_KEY } from "../src/catalogue/upcoming.ts";
 import type { Host, KvService } from "../src/host.ts";
 import { providerOn } from "../src/hints/providers.ts";
 import { addPendingMerge } from "../src/local/fold-merges.ts";
+import { foldLocalScene } from "../src/local/fold.ts";
 import { openAsks } from "../src/lookups/lookups.ts";
+import { feedStep, runFeedNow } from "../src/playback/feed.ts";
+import { queuePackRecheck, readPackQueue } from "../src/playback/prepared.ts";
+import { recheckStep, runRecheckNow } from "../src/playback/recheck.ts";
 import { handle } from "../src/plugin.ts";
 import { onSceneItIsNow } from "../src/playback/now-of.ts";
 import { notePlayedInEther, pagesSweptByAll } from "../src/scope/ether-touches.ts";
@@ -21,6 +26,7 @@ import { ViewerState } from "../src/stash/viewer-state.ts";
 import type { StashScene } from "../src/stashdb/client.ts";
 import { API_KEY_SECRET, readApiKey } from "../src/stashdb/key.ts";
 import { wantStashDbHistory } from "../src/stashdb/history.ts";
+import { statusPage } from "../src/status/page.ts";
 import { FakeStashDB, iso } from "../src/testing/fake-stashdb.ts";
 import { MemoryHost } from "../src/testing/memory-host.ts";
 import { STASH_GRAPHQL, stashGraphQL, thePornDBInstall, withClock } from "../src/testing/theporndb-install.ts";
@@ -28,13 +34,14 @@ import { wantHistory } from "../src/theporndb/history.ts";
 import { learnPlatforms } from "../src/theporndb/keep.ts";
 import { THEPORNDB_KEY_SECRET } from "../src/theporndb/key.ts";
 import { KEY_GONE_KEY, stashDbKeyRemoved } from "../src/theporndb/key-removed.ts";
+import { mergedThePornDBHidden, thePornDBMergeStep } from "../src/theporndb/merge.ts";
 import { mergedInto, noteMergedInto } from "../src/theporndb/merged.ts";
 import { rememberThePornDBNames, thePornDBNames } from "../src/theporndb/names.ts";
 import { writePair } from "../src/theporndb/performer-pair-store.ts";
 import { noteStudioTwin } from "../src/theporndb/stashdb-lists.ts";
 import { STUDIO_PAIR_PREFIX, stashDbStudiosOf } from "../src/theporndb/studio-pairs.ts";
 import { thePornDBSyncStep } from "../src/theporndb/sync.ts";
-import { WINDOW_KEY, thePornDBWideningTask } from "../src/theporndb/widening.ts";
+import { thePornDBAlone, thePornDBWideningTask, WINDOW_KEY } from "../src/theporndb/widening.ts";
 
 const T0 = Date.parse("2026-12-19T10:00:00Z");
 const TPDB = (n: number) => `tpdb-aa000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -58,7 +65,7 @@ const stored = async (kv: KvService, prefix: string) => Object.fromEntries(await
 
 describe("a change after a failed read writes nothing, whatever the record", () => {
   const records: [string, string, (h: MemoryHost, n: number) => unknown][] = [
-    ["a Merge's redirect", "theporndb/merge/into/", (h, n) => noteMergedInto(h.kv, TPDB(n), STASH(n))],
+    ["a Merge's redirect", "theporndb/merge/into/", (h, n) => noteMergedInto(h, TPDB(n), STASH(n))],
     ["a play in Ether's apps", "scope/played/", (h, n) => notePlayedInEther(h.kv, Array.from({ length: 40 }, (_, k) => STASH(n * 100 + k)))],
     ["a lookup record", "scope/seen/", (h, n) => noteLookedUp(h, Array.from({ length: 600 }, (_, k) => STASH(n * 1000 + k)), T0)],
     ["a Performer's pairing", "theporndb/pair/", (h, n) => writePair(h.kv, TPDB(1), { id: STASH(n), name: "A", disambiguation: null, gender: "FEMALE", deleted: false, merged_into_id: null }, n)],
@@ -127,16 +134,85 @@ describe("damaged records stop no task for ever", () => {
   });
 
   it("garbled redirects read as none, and the next Merge keeps a copy of them", async () => {
-    const { kv } = new MemoryHost();
+    const h = new MemoryHost();
+    const { kv } = h;
     await kv.put("theporndb/merge/into/aa", "[1");
     assert.equal((await mergedInto(kv, [TPDB(1)])).size, 0);
-    await noteMergedInto(kv, TPDB(2), STASH(2));
+    await noteMergedInto(h, TPDB(2), STASH(2));
     assert.deepEqual([...(await mergedInto(kv, [TPDB(2)]))], [[TPDB(2), STASH(2)]]);
     assert.equal(await kv.get("damaged/theporndb/merge/into/aa"), "[1");
   });
 });
 
+describe("damaged records are copied before they are written again", () => {
+  it("a lookup record", async () => {
+    const h = new MemoryHost();
+    await noteLookedUp(h, [TPDB(1)], T0);
+    const [key] = await h.kv.list("scope/seen/");
+    await h.kv.put(key!, "{broken");
+    await noteLookedUp(h, [TPDB(1)], T0);
+    assert.equal(await h.kv.get(`damaged/${key}`), "{broken");
+    assert.notEqual(await h.kv.get(key!), "{broken");
+  });
+
+  it("a Merge log key that expires", withClock(T0, async () => {
+    const w = thePornDBInstall();
+    await w.h.kv.put("theporndb/merge/log", JSON.stringify({ v: 1, next: 201, newest: { 0: T0 - 31 * 86_400_000, 1: T0 } }));
+    await w.h.kv.put("theporndb/merge/log/0", "[{");
+    await thePornDBMergeStep(w.h, Date.now());
+    assert.equal(await w.h.kv.get("theporndb/merge/log/0"), null);
+    assert.equal(await w.h.kv.get("damaged/theporndb/merge/log/0"), "[{");
+  }));
+
+  it("the Merge log itself, never begun again below the Merges that expired", async () => {
+    const { kv } = new MemoryHost();
+    await kv.put("theporndb/merge/first", "200");
+    await kv.put("theporndb/merge/log", "{");
+    assert.deepEqual(await mergedThePornDBHidden(kv), ["tpdb-merged:200"]);
+  });
+});
+
 describe("a position moves on only past what was read", () => {
+  it("New releases' and Recheck's places are not begun again", withClock(T0, async () => {
+    const w = thePornDBInstall();
+    for (const [key, state, run] of [
+      ["feed/state", { v: 1, seen: ["a"], queue: [], polledAt: T0 }, [() => runFeedNow(w.h), () => feedStep(w.h, T0)]],
+      ["recheck/state", { v: 1, since: 1, next: 9, freshSeen: 5, unmark: [STASH(1)], lastAt: 1, cycle: {} }, [() => runRecheckNow(w.h, T0), () => recheckStep(w.h, T0)]],
+    ] as const) {
+      await w.h.kv.put(key, JSON.stringify(state));
+      for (const go of run) {
+        const mend = failing(w.h.kv, (k) => k === key);
+        await assert.rejects(async () => go(), /busy/, key);
+        mend();
+        assert.deepEqual(JSON.parse((await w.h.kv.get(key))!), state);
+      }
+    }
+  }));
+
+  it("Packs' Scenes queued for Recheck are numbered past what it has read, though the queue was lost", async () => {
+    const h = new MemoryHost();
+    await h.kv.put("recheck/state", JSON.stringify({ v: 1, packSeen: 500 }));
+    await queuePackRecheck(h, [STASH(1)]);
+    assert.deepEqual((await readPackQueue(h)).entries, [{ id: STASH(1), n: 501 }]);
+    const mend = failing(h.kv, (k) => k === "recheck/packs");
+    await assert.rejects(queuePackRecheck(h, [STASH(2)]), /busy/);
+    mend();
+    assert.equal((await readPackQueue(h)).entries.length, 1);
+  });
+
+  it("a fold is listed beside the earlier ones, or not at all", async () => {
+    const h = new MemoryHost();
+    const list = JSON.stringify({ count: 1, folds: [{ from: "a", fromTitle: "A", to: STASH(9), toTitle: "Z", at: 1 }] });
+    await h.kv.put("local/folds", list);
+    let reads = 0;
+    const get = h.kv.get;
+    h.kv.get = (k: string) => (k === "local/folds" && ++reads > 1 ? busy() : get.call(h.kv, k));
+    await foldLocalScene(h, "local-1", { ...FakeStashDB.scene(1, T0), id: STASH(1) } as StashScene, await readFilters(h), T0);
+    h.kv.get = get;
+    const after = JSON.parse((await h.kv.get("local/folds"))!) as { count: number; folds: { from: string }[] };
+    assert.ok(after.folds.some((f) => f.from === "a"), "the earlier fold is still listed");
+  });
+
   it("ThePornDB's sync does not begin again at nothing", withClock(T0, async () => {
     const w = thePornDBInstall();
     await w.h.kv.put("theporndb/held", "1");
@@ -223,6 +299,28 @@ describe("settings and keys that cannot be read", () => {
     assert.equal(await h.kv.get(KEY_GONE_KEY), null, "no Merge run starts again for it");
   });
 
+  it("a StashDB key removed is not taken for one never saved while storage fails", async () => {
+    const { h } = await recentInstall();
+    h.secrets.delete(API_KEY_SECRET);
+    await h.kv.put("catalogue/state", JSON.stringify({ version: 1, scenesSince: "2026-12-18T00:00:00Z", run: null }));
+    const mend = failing(h.kv, (k) => k === "catalogue/state");
+    await assert.rejects(stashDbKeyRemoved(h), /busy/);
+    await assert.rejects(thePornDBAlone(h), /busy/);
+    mend();
+    assert.equal(await stashDbKeyRemoved(h), true);
+  });
+
+  it("the Owner reads why, in health and under Needs attention, when they stay unreadable", withClock(T0, async () => {
+    const { h } = await recentInstall();
+    (h as unknown as { secret: unknown }).secret = { get: () => { throw new Error("cipher: message authentication failed"); } };
+    const said = async () => [JSON.stringify((await handle({ method: "GET", path: "/ether/health" }, h)).body), JSON.stringify(await statusPage(h, T0))];
+    for (const text of await said()) {
+      assert.match(text, /could not read the saved StashDB API key \(cipher: message authentication failed\)/);
+    }
+    settingsOf(h, busy);
+    assert.match((await said())[1]!, /could not read the add-on's settings \(database is locked\)/);
+  }));
+
   it("Test says the key could not be read, never to add one, and health does not ask for one", async () => {
     const { h } = await recentInstall();
     (h as unknown as { secret: unknown }).secret = { get: busy };
@@ -240,11 +338,28 @@ describe("settings and keys that cannot be read", () => {
 });
 
 describe("a Viewer's request still answers", () => {
+  it("goes by the settings read last, or shows everyone when there are none", async () => {
+    const h = new MemoryHost();
+    settingsOf(h, busy);
+    assert.deepEqual(await listedForViewer(h), []);
+    settingsOf(h, () => ({ listGenders: ["FEMALE"] }));
+    await readFilters(h);
+    settingsOf(h, busy);
+    assert.deepEqual(await listedForViewer(h), ["FEMALE"]);
+  });
+
+  it("stars a ThePornDB Studio while the redirects cannot be read: only Scenes are Merged", withClock(T0, async () => {
+    const w = thePornDBInstall();
+    failing(w.h.kv, (k) => k.startsWith("theporndb/merge/into/"));
+    await stashGraphQL(w, "UpdateStudioFavorite", "mutation UpdateStudioFavorite($id: ID!, $favorite: Boolean) { studioUpdate(input: { id: $id, favorite: $favorite }) { id } }", { id: TPDB(1), favorite: true });
+    assert.deepEqual((await new ViewerState(w.h.kv, "12").favourites()).studio, [TPDB(1)]);
+  }));
+
   const ADD = "mutation SceneAddPlay($id: ID!) { sceneAddPlay(id: $id) { count } }";
 
   it("lists, looks and plays go by the id given while the redirects cannot be read; a change is refused, not lost", withClock(T0, async () => {
     const w = thePornDBInstall();
-    await noteMergedInto(w.h.kv, TPDB(1), STASH(1));
+    await noteMergedInto(w.h, TPDB(1), STASH(1));
     assert.deepEqual(await toMergedTwins(w.h, { id: TPDB(1) }), { id: STASH(1) });
     const mend = failing(w.h.kv, (k) => k.startsWith("theporndb/merge/into/"));
     const found = await stashGraphQL(w, "FindScene", "query FindScene($id: ID) { findScene(id: $id) { id } }", { id: TPDB(1) });

@@ -33,7 +33,7 @@ import { scanStateForPage } from "../local/scan.ts";
 import { readCounts } from "../stash/counts.ts";
 import { StashDBError } from "../stashdb/client.ts";
 import { kvUsage } from "../storage.ts";
-import { attentionFacts, attentionReasons, besideChecklist } from "./attention.ts";
+import { attentionFacts, attentionReasons, besideChecklist, readUnread } from "./attention.ts";
 import { readWorkFacts } from "../work/job.ts";
 import { availableAndSynced, buildingNow } from "./page.ts";
 import { thePornDBOnlyCounts, type ThePornDBOnlyCounts } from "../theporndb/catalogue-counts.ts";
@@ -108,7 +108,7 @@ export async function testVerdict(host: Host, now = Date.now()): Promise<TestAns
   const saved = { keySaved: key !== null, thePornDBKeySaved: tpdb !== null };
   const setupFacts = { ...saved, record, building: state ? buildingNow(state) : null };
   const progress = setupProgress(setupFacts);
-  const facts = attentionFacts({ ...saved, record, state, thePornDBFailure, usage, scan, work, now, scopeUnchosen, stashDbOn });
+  const facts = attentionFacts({ unread: await readUnread(host), ...saved, record, state, thePornDBFailure, usage, scan, work, now, scopeUnchosen, stashDbOn });
   const reasons = besideChecklist(attentionReasons(facts), progress.finished);
   const problem = reasons[0];
   // ThePornDB's sentence, unless step 1 or a reason says its rejection already.

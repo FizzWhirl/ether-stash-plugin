@@ -293,7 +293,7 @@ describe("Days of recent Scenes with StashDB's key too", () => {
     (w.h as unknown as { settings: unknown }).settings = { get: () => ({ stashdbScope: "whole", [ENABLED_SETTING]: false }) };
     assert.doesNotMatch(await said(), /not imported yet/, "StashDB's card off: a build would not start");
     (w.h as unknown as { settings: unknown }).settings = { get: () => ({ stashdbScope: "whole" }) };
-    const unbuilt = attentionFacts({ keySaved: true, thePornDBKeySaved: true, record: { v: 1 }, state: { lastError: null, scenesSince: null, run: null }, thePornDBFailure: { lastError: "down", failedAt: T0 }, usage: null, scan: {}, work: { v: 1, tasks: {} }, now: T0, scopeUnchosen: false, stashDbOn: true });
+    const unbuilt = attentionFacts({ unread: {}, keySaved: true, thePornDBKeySaved: true, record: { v: 1 }, state: { lastError: null, scenesSince: null, run: null }, thePornDBFailure: { lastError: "down", failedAt: T0 }, usage: null, scan: {}, work: { v: 1, tasks: {} }, now: T0, scopeUnchosen: false, stashDbOn: true });
     assert.deepEqual(attentionReasons(unbuilt).map((r) => r.key), ["theporndb-sync-failed", "stashdb-unbuilt"], "a failed sync is never hidden behind it");
     await build(w);
     assert.doesNotMatch(await said(), /not imported yet/);
