@@ -9,7 +9,8 @@ import { FIRST } from "./chooser.ts";
 import type { Toast } from "../actions.ts";
 import type { CatalogueSourceName } from "../catalogue/source.ts";
 import type { Host } from "../host.ts";
-import { relative, row, span, type Row } from "../status/view.ts";
+import { span } from "../numbers.ts";
+import { relative, row, type Row } from "../status/view.ts";
 import { readRunNowState, runNowAlive } from "./claim.ts";
 import { periodOf, readWorkFacts, runTaskNow, type TaskRecord, type WorkState } from "./job.ts";
 import { pressRunNow, RUN_NOW_JOB } from "./routes.ts";
@@ -53,12 +54,17 @@ export function overdueTasks(s: WorkState, now: number, tasks: readonly Task[] =
   });
 }
 
+export interface WorkRow extends Row {
+  /** `Task.does`. */
+  does: string;
+}
+
 /**
  * One row per task that can run on this install, keyed by its id (the Run now button's `task`). A
  * task needing a source whose key is not `saved` is left out until it has run, so a StashDB-only
  * install lists no ThePornDB task, and a task that ran keeps its last run on the page.
  */
-export function workRows(s: WorkState, now: number, saved: Record<CatalogueSourceName, boolean>, tasks: readonly Task[] = TASKS): Row[] {
+export function workRows(s: WorkState, now: number, saved: Record<CatalogueSourceName, boolean>, tasks: readonly Task[] = TASKS): WorkRow[] {
   const late = new Set(overdueTasks(s, now, tasks).map((o) => o.id));
   const listed = tasks.filter((t) => s.tasks[t.id]?.lastRanAt !== undefined || (t.sources ?? []).every((source) => saved[source]));
   return listed.map((t) => {
@@ -66,7 +72,7 @@ export function workRows(s: WorkState, now: number, saved: Record<CatalogueSourc
     const last = rec.lastRanAt === undefined ? "Not run yet" : `Last run ${relative(rec.lastRanAt, now)}`;
     const since = wantedSince(rec);
     const wanted = since === undefined ? "" : `; waiting ${span(now - since)}`;
-    return row(t.id, t.name, `${last}${wanted}`, late.has(t.id) ? "warning" : "default");
+    return { ...row(t.id, t.name, `${last}${wanted}`, late.has(t.id) ? "warning" : "default"), does: t.does };
   });
 }
 
@@ -83,14 +89,14 @@ export interface RunNowAnswer {
 /**
  * Run now on a task, answering the Run now job (`run-now.ts`; Ether starts it, or hands back the
  * one running, which takes the press at its next call: `startResolverJob`,
- * `internal/plugins/action_jobs.go:479-481`, v0.3.29): "<task> runs next"; "<task> is running"
+ * `internal/plugins/action_jobs.go:479-481`, v0.3.29): "<task> runs next"; "<task> is already running"
  * while the Run now job has it in hand, or while its run is under way in Background work (pressed
  * without the task's own Run now, which would owe a second run: the Run now job carries this one
- * on, between two of Background work's steps); "<task>: nothing to do", starting nothing, when it
+ * on, between two of Background work's steps); "<task> has nothing to do now", starting nothing, when it
  * has no work. The Status page's button, and the catalogue button once it has asked for the build.
  */
 export async function runTaskAnswer(host: Host, task: Task, now = Date.now(), tasks: readonly Task[] = TASKS): Promise<RunNowAnswer> {
-  const running = { job: RUN_NOW_JOB, toast: { text: `${task.name} is running`, kind: "info" as const } };
+  const running = { job: RUN_NOW_JOB, toast: { text: `${task.name} is already running`, kind: "info" as const } };
   const next = { job: RUN_NOW_JOB, toast: { text: `${task.name} runs next`, kind: "info" as const }, refresh: true as const };
   const rn = await readRunNowState(host);
   const queued = runNowAlive(rn, now) ? rn.queue.find((q) => q.id === task.id) : undefined;
@@ -99,7 +105,7 @@ export async function runTaskAnswer(host: Host, task: Task, now = Date.now(), ta
     await pressRunNow(host, task.id, now);
     return running;
   }
-  if (!(await runTaskNow(host, task.id, now, tasks))) return { toast: { text: `${task.name}: nothing to do`, kind: "info" } };
+  if (!(await runTaskNow(host, task.id, now, tasks))) return { toast: { text: `${task.name} has nothing to do now`, kind: "info" } };
   return next;
 }
 

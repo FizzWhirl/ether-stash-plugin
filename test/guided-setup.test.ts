@@ -131,7 +131,7 @@ describe("3. Build the Catalogue", () => {
   });
 
   it("waits once the build is asked for, until it is running", async () => {
-    assert.deepEqual(await call(withRecord({ buildStarted: 1 }), "/ether/v1/setup/build"), { ok: false, detail: "The StashDB build starts within a few minutes." });
+    assert.deepEqual(await call(withRecord({ buildStarted: 1 }), "/ether/v1/setup/build"), { ok: false, detail: "The StashDB build starts within 15 minutes." });
   });
 
   it("passes once the build is running, with how far it has got", async () => {
@@ -150,7 +150,7 @@ describe("3. Build the Catalogue", () => {
     (h as unknown as { http: unknown }).http = stashdb(true);
     (h as unknown as { settings: unknown }).settings = { get: () => ({ stashdbScope: "whole" }) };
     const action = await call(h, "/ether/action/setup-build", {});
-    assert.deepEqual(action, { ok: true, detail: "The StashDB build starts within a few minutes." });
+    assert.deepEqual(action, { ok: true, detail: "The StashDB build starts within 15 minutes." });
     assert.deepEqual(await call(h, "/ether/v1/setup/build"), { ok: false, detail: action.detail }, "waiting for it to run");
     assert.ok(!steps.find((s) => s.key === "build")!.body.includes(action.detail), "the step's body does not say it too");
   });
@@ -199,7 +199,7 @@ describe("6. Connect an app and 7. Play a Scene", () => {
     assert.equal(connect.link, undefined);
     assert.equal(connect.linkLabel, undefined);
     assert.equal(connect.appToken, "stash");
-    assert.match(connect.body, /^\[Turn Stash on in Apps\]\(\/ether\/apps\/plugin:community\.fizzwhirl\.stash-apps:stash\)/);
+    assert.match(connect.body, /\[Turn Stash on\]\(\/ether\/apps\/plugin:community\.fizzwhirl\.stash-apps:stash\)/);
     assert.equal(steps.find((s) => s.key === "app"), undefined);
   });
 

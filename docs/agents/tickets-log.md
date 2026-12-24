@@ -1457,3 +1457,28 @@ Performer, Studio or Tag take StashDB ids only. No kind item field or manifest p
 - **The StashDB client** answers null for a Performer, Studio or Tag id that is no UUID, without asking. Test doubles behind HTTP need
   UUIDs for those three.
 - No kind item field or manifest permission added.
+## #163 Set-up finishes for each app, and Status in plain words (2026-12-25)
+
+- **Steps 5 and 6** (`status/setup.ts`): Vela's Play comes from Ether's watch events; Kodi reports none, so its Play is the Scene its
+  FindScene asked for (`kodiAsked`) that `resolve` then gave sources for (`kodiHanded`). No new permission or kind field.
+- **Plain failures** (`plain-failure.ts`): the one place an error becomes words, for the Owner (`plainFailure`, `plainCaught`) and for a Viewer
+  (`viewerWords`). The error in full is on Diagnostics (a sync's) or in the add-on's log.
+- **Health says no age:** Ether stores a changed reason again, and it asks each minute; the Status page says how long ago.
+- **`importFromYear` has no `minimum`:** Ether checks bounds on every save, a hidden field's too, so a stored 0 would block saving anything
+  else. The lowest year is refused in `/ether/configure`, and a stored 0 is told, not changed.
+- **Links** (`status/view.ts`, `PLACES`): a table's link cell, as a page of Ether's has no other link; each page ends with the other two.
+- **The Merge run's counters** (`Pass.read`, `found`) are optional: a run begun without them carries on and gives no number.
+- **Run timings** left the Background work line for Diagnostics ("Last call of the run under way").
+- **Kept:** the Background tasks' names, which the guide and Ether's jobs card use; each has `does` beside it instead.
+- **From a real install** (a second commit): a refused key stops the build step until its source accepts one (`buildRefused`); how long a
+  build takes goes by the Scope (`buildTime`); Scenes in Ether with ThePornDB alone is Ether's own tally, as its sync counts hourly; a
+  `key_rejected` sync error is no reason once the key is accepted.
+- **The sources step asks Ether's listing** on Status, in Test and in the wizard alike (`indexersListed`), only until set-up is finished. An
+  indexer listed that has answered nothing yet is said in the wizard, and does not hold the step.
+- **A sync a refused key stopped** (`status/stopped-sync.ts`): a test that turns the answer to accepted writes Run now's press for it, so it does
+  not wait out the 15 minutes. A test cannot start a job (only an action answers one), so Background work takes the press at its next
+  call, 2 minutes after it at the earliest, or at its next schedule call. ThePornDB's days keep no error of their own: a failed pause while the token was refused stands for it.
+- **`finished` is also written by the Status page and Test** (`noteFinished`): the record alone does not hold Ether's listing, nor a refused key's removal.
+- **ThePornDB alone with its days at 0:** step 3 is open in the wizard too, until a Studio is imported.
+- **`progressLine` drops the task's name** from the start of the task's own words.
+- **Seams:** the add-on's routes through `handle`; `test/setup-agrees`, `setup-any-app`, `plain-words`, `page-links`, `theporndb-merge`.

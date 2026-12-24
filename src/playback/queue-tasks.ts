@@ -10,6 +10,7 @@ import { prewarmStep, preparedAheadWanted } from "./prewarm.ts";
 export const preparedAheadTask: Task = {
   id: "prepared-ahead",
   name: "Prepared ahead",
+  does: "Looks for Releases of new Scenes before anyone plays them",
   periodMs: QUEUE_PERIOD_MS,
   wanted: async (host, now) => {
     const want = await preparedAheadWanted(host, now);
@@ -22,6 +23,7 @@ export const preparedAheadTask: Task = {
 export const packFavouritesTask: Task = {
   id: "pack-favourites",
   name: "Favourites' Packs",
+  does: "Reads the Packs of Favourite Studios and Performers",
   periodMs: QUEUE_PERIOD_MS,
   wanted: wantedAs(QUEUE, packFavouritesWanted),
   step: async (host, now, carried) => {

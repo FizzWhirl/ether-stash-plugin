@@ -1,6 +1,7 @@
 // Shared by the Status and Diagnostics page tests: a host that counts its stored reads, and
 // readers of a page's panels and rows.
 
+import { PAGES_PANEL } from "../src/status/view.ts";
 import { MemoryHost } from "../src/testing/memory-host.ts";
 
 export const NOW = Date.parse("2026-11-22T12:00:00Z");
@@ -35,5 +36,5 @@ export const put = (h: MemoryHost, key: string, v: unknown) => h.kv.put(key, typ
 
 export const value = (rows: { key: string; value: string }[], key: string) => rows.find((r) => r.key === key)?.value ?? "";
 
-/** The titles of a page's panels, in order. */
-export const panelTitles = (spec: { body: readonly unknown[] }) => (spec.body as { kind: string; title?: string }[]).filter((b) => b.kind === "panel").map((b) => b.title);
+/** The titles of a page's panels, in order, but the one at the foot of every page (`PAGES_PANEL`). */
+export const panelTitles = (spec: { body: readonly unknown[] }) => (spec.body as { kind: string; title?: string }[]).filter((b) => b.kind === "panel" && b.title !== PAGES_PANEL.title).map((b) => b.title);

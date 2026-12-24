@@ -19,8 +19,9 @@
 // `ai.search` grants are Ether's (Settings, More options). Ether's Settings drawer holds no
 // buttons, so the two repair actions are buttons here.
 
+import { thePornDBSyncFailure } from "../theporndb/sync.ts";
 import type { Host, KvUsage } from "../host.ts";
-import { readState, type CatalogueState } from "../catalogue/job.ts";
+import { lastCallTiming, readState, type CatalogueState } from "../catalogue/job.ts";
 import { n } from "../numbers.ts";
 import { timingLine } from "../catalogue/build-timing.ts";
 import { readMeta, recountCursor, recountGaveUp, type CountsMeta } from "../stash/counts.ts";
@@ -35,7 +36,7 @@ import { DAILY_BUDGET_HINT, packChecksOutlook, type PackChecksOutlook } from "..
 import { startsNow } from "../playback/store.ts";
 import { localScanCountRows } from "../local/page.ts";
 import { readJSON } from "../storage.ts";
-import { button, kib, mib, pct, row, table, when, whenIso, type Row } from "./view.ts";
+import { button, kib, mib, otherPages, PAGES_PANEL, pct, row, table, when, whenIso, type PageRow, type Row } from "./view.ts";
 
 export const DIAGNOSTICS_PAGE = "/ether/view/diagnostics";
 /** Counts stored Releases, packs and tie-breaker answers (`countPlayback`). */
@@ -71,6 +72,7 @@ export const DIAGNOSTICS_SPEC = {
         },
       ],
     },
+    PAGES_PANEL,
   ],
 } as const;
 
@@ -167,13 +169,16 @@ export async function countPlayback(host: Host, now = Date.now()): Promise<Playb
 
 // ---- Sections -----------------------------------------------------------------------------------
 
-/** The catalogue job's last error, how far it has synced, and the Scene counts (the facet numbers). */
-function catalogueRows(state: CatalogueState, meta: CountsMeta | null, now: number): Row[] {
+type ThePornDBError = NonNullable<Awaited<ReturnType<typeof thePornDBSyncFailure>>>;
+
+/** Each source's last sync error in full, how far it has synced, and the Scene counts (the facet numbers). */
+function catalogueRows(state: CatalogueState, thePornDB: ThePornDBError | null, meta: CountsMeta | null, now: number): Row[] {
   const rows: Row[] = [];
   if (state.lastError) {
     const at = whenIso(state.lastError.at, now);
-    rows.push(row("error", "Last sync error", `${at ? `${at}: ` : ""}${state.lastError.message}`, "negative"));
-  } else rows.push(row("error", "Last sync error", "None since the last finished sync", "positive"));
+    rows.push(row("error", "Last StashDB sync error", `${at ? `${at}: ` : ""}${state.lastError.message}`, "negative"));
+  } else rows.push(row("error", "Last StashDB sync error", "None since the last finished sync", "positive"));
+  if (thePornDB) rows.push(row("theporndb-error", "Last ThePornDB sync error", `${when(thePornDB.failedAt, now)}: ${thePornDB.lastError}`, "negative"));
   const since = whenIso(state.scenesSince, now);
   if (since) rows.push(row("since", "Synced up to", since));
   // Recounted from Ether when a walk could not count them.
@@ -185,6 +190,8 @@ function catalogueRows(state: CatalogueState, meta: CountsMeta | null, now: numb
     const cover = meta.live.coverage < 1 ? `, from ${pct(meta.live.coverage, 1)} of the library` : "";
     rows.push(row("counts", "Scene counts", `Counted ${at ?? "earlier"}${cover}`));
   } else rows.push(row("counts", "Scene counts", meta?.next ? "Being counted by the import" : "Not counted yet", "muted"));
+  const call = lastCallTiming(state);
+  if (call) rows.push(row("call", "Last call of the run under way", call));
   // Where the last whole build's time went: what building it elsewhere could save (`build-timing.ts`).
   const build = state.lastBuild;
   if (build?.finishedAt) rows.push(row("build", "Last full build", `${timingLine(build, "Scenes")}; finished ${when(build.finishedAt, now)}`));
@@ -261,6 +268,8 @@ export interface DiagnosticsPage {
     scan: Row[];
     storage: Row[];
     prefixes: { key: string; label: string; keys: string; size: string }[];
+    /** The add-on's other pages. */
+    pages: PageRow[];
   };
 }
 
@@ -323,7 +332,7 @@ function storageRows(usage: KvUsage | null, keys: string[], playback: PlaybackSu
 /** The page: about a dozen small reads, no network. */
 export async function diagnosticsPage(host: Host, now = Date.now()): Promise<DiagnosticsPage> {
   const kv = host.kv;
-  const [state, meta, prewarm, minute, tried, playback, usage, keys, feed, learned, misses, packChecks] = await Promise.all([
+  const [state, meta, prewarm, minute, tried, playback, usage, keys, feed, learned, misses, packChecks, thePornDBFailure] = await Promise.all([
     readState(host).catch(() => null),
     readMeta(kv).catch(() => null),
     readPrewarmState(kv),
@@ -336,9 +345,10 @@ export async function diagnosticsPage(host: Host, now = Date.now()): Promise<Dia
     readLearnedEntries(kv, now).catch(() => []),
     readMisses(kv).catch(() => null),
     packChecksOutlook(host, now),
+    thePornDBSyncFailure(host).catch(() => null),
   ]);
 
-  const catalogue = catalogueRows(state ?? { version: 1, scenesSince: null, editsSince: null, run: null, lastError: null, lastFinished: null }, meta, now);
+  const catalogue = catalogueRows(state ?? { version: 1, scenesSince: null, editsSince: null, run: null, lastError: null, lastFinished: null }, thePornDBFailure, meta, now);
 
   // Playback.
   const summary = playback && typeof playback.at === "number" && playback.packs && typeof playback.fromPacks === "number" ? playback : null;
@@ -386,7 +396,7 @@ export async function diagnosticsPage(host: Host, now = Date.now()): Promise<Dia
 
   return {
     spec: DIAGNOSTICS_SPEC,
-    data: { catalogue, playback: playbackTable, prepared, model: modelTable, scan, storage: storage.rows, prefixes: storage.prefixes },
+    data: { catalogue, playback: playbackTable, prepared, model: modelTable, scan, storage: storage.rows, prefixes: storage.prefixes, pages: otherPages("diagnostics") },
   };
 }
 

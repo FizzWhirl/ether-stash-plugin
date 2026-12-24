@@ -302,7 +302,7 @@ describe("a new item shape while a rewrite is under way", () => {
     db.asked = [];
     const steps = await runJob(host, db, clock);
     assert.deepEqual(db.asked.slice(0, 3).map(([page]) => page), [1, 2, 3], "from page 1, not page 3");
-    assert.match(steps[0]!.progress, /Rewriting every Scene with new fields: 1,500 of 4,500/);
+    assert.match(steps[0]!.progress, /Checking every StashDB Scene again: 1,500 of 4,500/);
     assert.equal(written.size, 4500, "every Scene written with the new shape");
     assert.equal(JSON.parse((await host.kv.get(STATE_KEY))!).itemShape, ITEM_SHAPE);
     db.asked = [];
@@ -738,7 +738,7 @@ describe("routes", () => {
     assert.equal(await catalogueTask.wanted(host, Date.now()), null, "a saved key alone builds nothing: What to import comes first");
     const asked = await handle({ method: "POST", path: START_PATH }, host);
     assert.equal(typeof asked.body, "object");
-    assert.deepEqual(asked.body, { toast: { text: "The StashDB build starts within a few minutes", kind: "info" }, refresh: true }, "the build button starts no job: Background work's schedule takes the build");
+    assert.deepEqual(asked.body, { toast: { text: "The StashDB build starts within 15 minutes", kind: "info" }, refresh: true }, "the build button starts no job: Background work's schedule takes the build");
     assert.notEqual(await catalogueTask.wanted(host, Date.now()), null, "and the schedule carries on from then");
   });
 

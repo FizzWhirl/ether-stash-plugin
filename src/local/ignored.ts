@@ -28,6 +28,7 @@ import { actionValues, type Toast } from "../actions.ts";
 import { localFileLeft, removeLocalFile, scenesWithMissing } from "./leave.ts";
 import { noteMissing } from "./missing.ts";
 import { absolutePath } from "./roots.ts";
+import { n } from "../numbers.ts";
 import { LOCAL_SCAN_TASK_NAME, readScanState, runScanNow, writeScanState } from "./scan.ts";
 import { RUN_NOW_JOB } from "../work/routes.ts";
 import { writeLocalScene } from "./scenes.ts";
@@ -189,10 +190,14 @@ export async function localRestoreAction(host: Host, body: unknown, options: Opt
   for (const r of hits) if (!(await unignore(host, r, sources))) later++;
   await noteAll(host);
   if (later === 0) return { toast: { text: `Restored ${files(hits.length)} to the library.`, kind: "success" }, refresh: true };
-  // Files whose Scene could not be written now are found anew by a scan, asked for here as Run now asks.
-  if (await runScanNow(host, options.now ?? Date.now())) return { job: RUN_NOW_JOB, toast: { text: `${LOCAL_SCAN_TASK_NAME} runs next`, kind: "info" }, refresh: true };
   const restored = hits.length - later;
-  const text = [restored > 0 ? `Restored ${files(restored)} to the library.` : "", `${files(later)} will be read again by a folder scan once a folder is picked.`].filter(Boolean).join(" ");
+  const said = restored > 0 ? `Restored ${files(restored)} to the library. ` : "";
+  // Files whose Scene could not be written now are found anew by a scan, asked for here as Run now asks.
+  if (await runScanNow(host, options.now ?? Date.now())) {
+    const rest = `${n(later)} ${restored > 0 ? "more " : later === 1 ? "file " : "files "}${later === 1 ? "returns" : "return"}`;
+    return { job: RUN_NOW_JOB, toast: { text: `${said}${rest} with the ${LOCAL_SCAN_TASK_NAME.toLowerCase()}, which runs next.`, kind: "info" }, refresh: true };
+  }
+  const text = `${said}${files(later)} will be read again by a folder scan once a folder is picked.`;
   return { toast: { text, kind: "info" }, refresh: true };
 }
 

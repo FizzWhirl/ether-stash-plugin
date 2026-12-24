@@ -82,7 +82,7 @@ describe("the Status page", () => {
     const body = await page(h);
     assert.deepEqual(validatePluginSpec(JSON.parse(JSON.stringify(body.spec))), []);
     assert.deepEqual(panelTitles(body.spec), ["$t:statusCataloguePanel", "$t:statusPlayingPanel", "$t:statusWorkPanel"]);
-    assert.deepEqual(Object.keys(body.data).sort(), ["attention", "catalogue", "playing", "setup", "summary", "work"]);
+    assert.deepEqual(Object.keys(body.data).sort(), ["attention", "catalogue", "pages", "playing", "setup", "summary", "work"]);
     assert.deepEqual(body.data.attention, []);
     assert.deepEqual(body.spec.body[0], { kind: "text", content: { $: "summary" } }, "the checklist is one line");
     assert.ok(JSON.stringify(body.spec).includes('"label":"$t:statusSyncNow","action":"catalogue"'), "the sync button");
@@ -98,7 +98,7 @@ describe("the Status page", () => {
     assert.equal(value(d.catalogue, "scenes"), "12,345");
     assert.match(value(d.catalogue, "last"), /^12 minutes ago \(\d{4}-\d\d-\d\d \d\d:\d\d (UTC|[+-]\d\d:\d\d)\)$/);
     assert.match(value(d.catalogue, "next"), /^Due in 43 minutes/);
-    assert.deepEqual(d.playing.map((r) => r.label), ["Scenes Available", "New Scenes waiting", "Prepared ahead today", "Daily limit"]);
+    assert.deepEqual(d.playing.map((r) => r.label), ["Scenes Available", "Waiting to be prepared ahead", "Prepared ahead today", "Daily limit"]);
     assert.equal(value(d.playing, "available"), "4,321");
     assert.equal(value(d.playing, "waiting"), "2");
     assert.equal(value(d.playing, "today"), "3");
@@ -134,7 +134,7 @@ describe("the Status page", () => {
     const d = (await page(h)).data;
     assert.equal(value(d.catalogue, "scenes"), "None yet");
     assert.equal(value(d.catalogue, "last"), "The first build has not finished");
-    assert.equal(value(d.catalogue, "next"), "Waits for a StashDB API key");
+    assert.equal(value(d.catalogue, "next"), "Waits for a StashDB API key or a ThePornDB API token");
     assert.equal(value(d.playing, "available"), "None yet");
     assert.equal(value(d.playing, "limit"), "40 a day");
   });
@@ -151,23 +151,26 @@ describe("the Status page", () => {
     it("says the last sync failed, with why", async () => {
       const h = well();
       put(h, "catalogue/state", catalogueState({ lastError: { failure: "unreachable", message: "StashDB: timeout", at: "2026-11-20T10:00:00Z" } }));
-      const { row } = await oneReason(h);
-      assert.equal(row.label, "StashDB sync failed");
-      assert.equal(row.value, "The last StashDB sync failed (2026-11-20T10:00:00Z): StashDB: timeout. It is tried again within the hour.");
+      const { data } = await page(h);
+      assert.equal(data.attention.length, 1);
+      assert.equal(data.attention[0]!.label, "StashDB sync failed");
+      assert.match(data.attention[0]!.value, /^StashDB did not answer \d+ (hours|days) ago\. Nothing to do: the sync is tried again within the hour/);
+      // The same reason without its age, which Ether would store anew at each check.
+      assert.match((await health(h)).reason, /^StashDB did not answer at its last sync\. Nothing to do: the sync is tried again within the hour/);
     });
 
     it("says StashDB rejected the key, once set-up is finished", async () => {
       const h = well();
       put(h, "setup/progress", { v: 1, key: "rejected", buildStarted: 1, buildFinished: 2, indexerAnswered: 3, stashflowServed: 4, scenePlayed: 5, finished: 5 });
       const { row } = await oneReason(h);
-      assert.deepEqual(row, { key: "key-rejected", label: "StashDB API key", value: "StashDB rejected the API key; check it on StashDB's card on Ether's Integrations page.", tone: "negative" });
+      assert.deepEqual(row, { key: "key-rejected", label: "StashDB API key", value: "StashDB rejected the API key; check it on StashDB's card on Ether's Integrations page.", tone: "negative", link: "Integrations", href: "/ether/services" });
     });
 
     it("says the key is gone, once set-up is finished", async () => {
       const h = well();
       h.secrets.delete("stashdbApiKey");
       const { row } = await oneReason(h);
-      assert.deepEqual(row, { key: "key-missing", label: "Catalogue source", value: "Add a StashDB API key on StashDB's card on Ether's Integrations page, or a ThePornDB API token on ThePornDB's card on Ether's Integrations page.", tone: "warning" });
+      assert.deepEqual(row, { key: "key-missing", label: "Catalogue source", value: "Add a StashDB API key on StashDB's card on Ether's Integrations page, or a ThePornDB API token on ThePornDB's card on Ether's Integrations page.", tone: "warning", link: "Integrations", href: "/ether/services" });
     });
 
     it("leaves a rejected key to the checklist's first step until set-up is finished, which health says too", async () => {
@@ -186,7 +189,7 @@ describe("the Status page", () => {
       await h.kv.put("x", "x".repeat(9000));
       const { row } = await oneReason(h);
       assert.equal(row.label, "Storage");
-      assert.match(row.value, /^Storage is 9\d% full; old Releases are being dropped\. Storage: /);
+      assert.match(row.value, /^This add-on's storage is 9\d% full\. Once it is full, its oldest Releases are dropped, and found again when played\. Storage: /);
     });
 
     it("says a scan of the Owner's folders is held back, and where to confirm it", async () => {
@@ -194,7 +197,7 @@ describe("the Status page", () => {
       put(h, "local/scan", { v: 2, held: { at: NOW, files: 12, reasons: ["12 of 20 files are gone"], sample: ["a.mp4"] } });
       const { row } = await oneReason(h);
       assert.equal(row.label, "Local library scan");
-      assert.equal(row.value, "A scan of your folders is held back: 12 files would be marked Missing. Confirm the loss on the Local library page.");
+      assert.equal(row.value, "A folder scan is held back: 12 files are gone from your folders. If a disk is not connected, connect it; if you removed them, press Mark these files Missing on the Local library page.");
     });
 
     it("gives one row per reason when several hold", async () => {
@@ -203,8 +206,10 @@ describe("the Status page", () => {
       put(h, "local/scan", { v: 2, held: { at: NOW, files: 1, reasons: ["gone"], sample: ["a.mp4"] } });
       const body = await page(h);
       assert.deepEqual(body.data.attention.map((r) => r.key), ["sync-failed", "scan-held"]);
-      assert.match(body.data.attention[1]!.value, /1 file would be marked Missing/);
-      assert.equal((await health(h)).reason, body.data.attention.map((r) => r.value).join(" "));
+      assert.match(body.data.attention[1]!.value, /1 file is gone from your folders/);
+      const { reason } = await health(h);
+      assert.match(reason, /^StashDB did not answer at its last sync\./);
+      assert.ok(reason.endsWith(` ${body.data.attention[1]!.value}`), reason);
       assert.deepEqual(validatePluginSpec(JSON.parse(JSON.stringify(body.spec))), []);
     });
   });
@@ -216,7 +221,7 @@ describe("the Status page", () => {
     const body = await statusPage(h, NOW);
     assert.equal(value(body.data.playing, "today"), "40");
     const limit = body.data.playing.find((r) => r.key === "limit")!;
-    assert.equal(limit.value, "40 a day, reached: more Scenes are prepared ahead tomorrow");
+    assert.equal(limit.value, "40 a day, reached; the rest wait for tomorrow");
     assert.equal(limit.tone, "default");
     assert.deepEqual(body.data.attention, []);
     assert.ok(!panelTitles(body.spec).includes("$t:statusAttentionPanel"));
@@ -291,7 +296,7 @@ describe("the Status page", () => {
       (h as { settings: unknown }).settings = { get: () => ({ stashdbScope: "whole" }) };
       put(h, "setup/progress", { v: 1, key: "accepted", ...finishedWithoutBuild });
       const body = await statusPage(h, NOW);
-      assert.equal(body.data.summary, "Nothing is built yet. Press Build the Catalogue in the add-on's setup, on its Overview tab: a full build takes hours and carries on after you close it.");
+      assert.equal(body.data.summary, "Nothing is built yet. Press Build the Catalogue in the add-on's setup, on its Overview tab. A full build takes hours and carries on after you close it.");
       assert.ok(JSON.stringify(body.spec).includes('"label":"$t:statusBuild","action":"catalogue"'), "the build button, in Catalogue");
       assert.doesNotMatch(body.data.summary, /Working|being counted/);
     });

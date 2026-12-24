@@ -22,7 +22,7 @@ export type PaceWait = Required<Pick<TaskStep, "continueInMs" | "refused">>;
  */
 export function thePornDBWaiting(caught: unknown): { words: string; retryInMs: number; wait: PaceWait } | null {
   if (!(caught instanceof ThePornDBError) || (caught.failure !== "paced" && caught.failure !== "cooling_down")) return null;
-  const words = caught.failure === "cooling_down" ? "ThePornDB refused too many requests; waiting before asking again" : "waiting for ThePornDB's pace";
+  const words = caught.failure === "cooling_down" ? "ThePornDB refused too many requests; waiting before asking again" : "waiting for ThePornDB, which allows a request every 3 seconds";
   return { words, retryInMs: caught.retryInMs, wait: { continueInMs: caught.retryInMs, refused: { hadTurn: caught.hadTurn } } };
 }
 

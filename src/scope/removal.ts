@@ -319,7 +319,7 @@ async function passStep(host: Host, now: number): Promise<TaskStep> {
   const { pass: _done, ...rest } = state;
   const last = { day: dayOf(now), endedAt: now, read: next.read, removed: next.removed, inScope: next.inScope ?? 0, lookedUp: next.lookedUp ?? 0, due: next.dueCount ?? 0, listed: dueListed(next.due), next: next.nextCount ?? 0 };
   await saveScopeState(host, { ...rest, applied: next.scope ?? null, last });
-  return { done: true, progress: `Removed ${count(next.removed, "Scene")} left untouched past the Rolling window, of ${n(next.read)} read.` };
+  return { done: true, progress: next.removed > 0 ? `Removed ${count(next.removed, "Scene")} left untouched past the Rolling window, of ${n(next.read)} read.` : `No untouched Scenes to remove (${n(next.read)} checked).` };
 }
 
 /**
@@ -340,6 +340,7 @@ async function removalWanted(host: Host, now: number): Promise<boolean> {
 export const removalTask: Task = {
   id: "scope-removal",
   name: "Removing untouched Scenes",
+  does: "Removes Scenes outside the Scope nobody touched for the days you set",
   periodMs: DAY_MS,
   wanted: async (host, now) => ((await removalWanted(host, now)) ? QUEUE : null),
   nextDueAt: async (host) => {

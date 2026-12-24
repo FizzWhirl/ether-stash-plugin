@@ -38,7 +38,6 @@ describe("a StashDB key with no Scope chosen", () => {
     // The schema declares the Scope's default as null (#90), which Ether stores on a save.
     ["no Scope, as Ether stores it once saved", { stashdbScope: null }],
     ["no Scope, a year saved", { importFromYear: 2020 }],
-    ["From a year on with no year", { stashdbScope: "fromYear" }],
   ] as const) {
     it(`builds nothing, and the wizard and Needs attention say to choose: ${what}`, async () => {
       const { host } = install(settings);
@@ -52,6 +51,55 @@ describe("a StashDB key with no Scope chosen", () => {
       assert.match(said.reason, /Choose StashDB's Scope/);
     });
   }
+
+  // The year's default was 0 before it was 2020, and Ether stored it with any save.
+  it("says the year is what is missing when \"From a year on\" is chosen and the stored year is 0", async () => {
+    const YEAR = "Set Released from (year) in the StashDB tab of settings, then press Build the Catalogue";
+    const { host, set } = install({ stashdbScope: "fromYear", importFromYear: 0 });
+    assert.equal((await post(host, "/ether/action/setup-build")).detail, `${YEAR}.`);
+    assert.equal((await post(host, "/ether/v1/setup/build")).detail, `${YEAR}.`);
+    assert.equal(await catalogueWanted(host, T0), null, "the build is not wanted");
+    assert.match((await health(host)).reason, /Set Released from \(year\) in the StashDB tab/);
+    assert.doesNotMatch((await health(host)).reason, /Choose StashDB's Scope/);
+    const page = (await handle({ method: "GET", path: STATUS_PAGE }, host)).body as unknown as StatusPage;
+    assert.equal(page.data.setup.find((r) => r.key === "import")?.value, `${YEAR}. A smaller Scope later removes untouched Scenes.`);
+    set({ importFromYear: 2024 });
+    assert.equal((await post(host, "/ether/action/setup-build")).ok, true);
+    assert.equal(await catalogueWanted(host, T0), "first");
+  });
+
+  it("shows a finished install whose year is 0 what its Scope waits for", async () => {
+    const { host } = install({ stashdbScope: "fromYear", importFromYear: 0 }, { version: 1, scenesSince: "2026-11-22T10:00:00Z", editsSince: null, run: null, lastFinished: "2026-11-22T10:00:00Z", lastError: null });
+    await host.kv.put("setup/progress", JSON.stringify({ v: 1, buildStarted: 1, buildFinished: 1 }));
+    const page = (await handle({ method: "GET", path: STATUS_PAGE }, host)).body as unknown as StatusPage;
+    assert.equal(page.data.catalogue.find((r) => r.key === "scope")?.value, "From a year on, with no year set: nothing is built until it is");
+  });
+
+  it("builds from 2020 when \"From a year on\" is chosen and no year was ever saved, as the settings show it", async () => {
+    const { host } = install({ stashdbScope: "fromYear" });
+    assert.equal((await post(host, "/ether/action/setup-build")).ok, true);
+    assert.equal(await catalogueWanted(host, T0), "first");
+  });
+
+  describe("a save", () => {
+    const save = async (host: MemoryHost, values: Record<string, unknown>) =>
+      ((await handle({ method: "POST", path: "/ether/configure", body: values }, host)).body as unknown as { errors: Record<string, string> }).errors;
+    const REFUSED = { importFromYear: "Set a year from 1900 to 2100." };
+
+    it("choosing \"From a year on\" is refused with a year no Scene has, at the year", async () => {
+      const { host } = install({ stashdbScope: "whole", importFromYear: 0 });
+      assert.deepEqual(await save(host, { stashdbScope: "fromYear", importFromYear: 0 }), REFUSED);
+      assert.deepEqual(await save(host, { stashdbScope: "fromYear", importFromYear: 20 }), REFUSED);
+      assert.deepEqual(await save(host, { stashdbScope: "fromYear", importFromYear: 1999 }), {});
+    });
+
+    it("of anything else goes through with the 0 an earlier build stored, so the other settings can still be changed", async () => {
+      const { host } = install({ stashdbScope: "fromYear", importFromYear: 0, minMinutes: 0 });
+      assert.deepEqual(await save(host, { stashdbScope: "fromYear", importFromYear: 0, minMinutes: 5 }), {});
+      assert.deepEqual(await save(host, { stashdbScope: "whole", importFromYear: 0 }), {});
+      assert.deepEqual(await save(host, { stashdbScope: "fromYear", importFromYear: 12 }), REFUSED);
+    });
+  });
 
   it("builds once a Scope is chosen", async () => {
     const { host, set } = install({});

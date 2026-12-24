@@ -165,7 +165,8 @@ describe("starting a scan", () => {
     const { host } = setup({ "a.mp4": video() });
     (host as unknown as Record<string, unknown>).folders = undefined;
     const started = (await handle({ method: "POST", path: `/ether/action/${LOCAL_SCAN_ACTION}`, body: {} }, host)).body as unknown as { toast?: { text: string } };
-    assert.match(started.toast?.text ?? "", /folders service missing/);
+    assert.equal(started.toast?.text, "Could not start: something went wrong in the add-on.");
+    assert.ok(host.logs.some((l) => l.includes("folders service missing")), "the log has the whole error");
     const step = await localScanStep(host).catch((caught: Error) => ({ done: true, progress: caught.message }));
     assert.equal(step.done, true);
     assert.match(step.progress, /folders service missing/);

@@ -29,6 +29,8 @@ export interface Task {
   id: string;
   /** As the Owner reads it: the progress line, the Status page, its closing log line. */
   name: string;
+  /** What it does, in one short line beside its name on the Status page. */
+  does: string;
   /** How often it is meant to run. */
   periodMs: number;
   /**

@@ -428,16 +428,17 @@ far it has got ("New ThePornDB Scenes: 2 of 30 days, 812 Scenes kept"). The pres
 last of the days, about 4 hours at ThePornDB's pace (longer while New releases or the sync take turns with it),
 ahead of the rest of Background work; each new day is
 then added once it ends, taking its turn with the other long work. Beside it, a Studio's whole history is imported when a
-Viewer makes it a Favourite, so carry on with the next steps. Set the days to 0 and Build says there is nothing to
-import.
+Viewer makes it a Favourite, so carry on with the next steps. With the days at 0 there is nothing to import:
+the step says so, and finishes once a Favourite Studio is imported.
 
 With StashDB, press **Build the Catalogue** once StashDB's Scope is chosen (until then the step
-says to choose it). The StashDB build starts within a few minutes, and the step finishes once
+says to choose it). The StashDB build starts within 15 minutes, and the step finishes once
 it is running, showing how far it has got (for example "Building: 12,345 of 1,100,000 Scenes so
 far"); the Status page follows it from there. The newest Scenes come first. Last N days is
 built in minutes; the whole of StashDB takes several hours, browsable within the first hour, and
 carries on when you close the drawer, so carry on with the next steps while it runs. Until it finishes, the add-on's
-other background work (New releases and the rest) waits. After the first
+other background work (New releases and the rest) waits. If StashDB refuses the key meanwhile, correct it and
+press **Check the keys** or **Test**: the build carries on within 15 minutes. After the first
 build the Catalogue syncs every hour by itself.
 
 ### 4. Set up sources
@@ -459,10 +460,11 @@ matches each file to its Scene and plays your copy before looking anywhere else.
 this step if you have none; you can pick folders at any time in the add-on's settings, under
 **Folders this plugin can read**. More under [Your own files](#your-own-files).
 
-### 6. Connect an app (StashFlow or Kodi)
+### 6. Connect an app (StashFlow, Kodi or Vela)
 
 StashFlow and Kodi reach the add-on through Ether's **Stash** app, which starts turned off. First
-press **Turn on Stash in Apps**, turn **Stash** on (once, for everyone), then come back to setup. Ether does not
+press **turn Stash on** in the step, switch **Stash** on (once, for everyone), then come back to setup. Vela needs
+neither Stash nor a sign-in here: turn it on in the Scenes library's **Show in apps**. Ether does not
 tell the add-on about the switch: if creating the sign-in below says "app unavailable", Stash is
 still off.
 
@@ -482,26 +484,27 @@ Each person who watches is a Viewer in Ether and needs their own sign-in. In the
 For Kodi, use the same sign-in, but the token goes in the add-on's server address: see
 [Connecting Kodi](#connecting-kodi).
 
-The step checks every few seconds and finishes when StashFlow or Kodi first connects. The access token is
+The step checks every few seconds and finishes when StashFlow or Kodi first connects, or when a
+Scene plays in Vela. The access token is
 shown only once: if you lose it, make another sign-in (Ether's **Connect apps** page lists them
 and can remove one). To connect someone else later, see [Connecting StashFlow](#connecting-stashflow).
 
 ### 7. Play a Scene
 
-Open any Scene in StashFlow and press **Play**. A Scene's first play can take a little longer
-while Ether finds a good copy. The step finishes when the play is reported, and setup is complete.
-Kodi does not report plays: if you use only Kodi, skip this step once a Scene plays there.
+Open any Scene in StashFlow, Kodi or Vela and press **Play**. A Scene's first play can take a little longer
+while Ether finds a good copy. The step finishes when the app reports the play, and setup is complete.
+Kodi reports none, so there it finishes when Ether has a copy to give it.
 
 ### After setup
 
 The add-on's **Status** page shows six of these steps as a checklist (all but Add your own files)
 until a Scene has played; there, Build the Catalogue is done when the first build finishes, and Set up
-sources when an indexer has answered a search. With ThePornDB alone, Choose what to import is done
+sources when Ether lists an indexer, as in setup. With ThePornDB alone, Choose what to import is done
 when Build the Catalogue is pressed, and Build the Catalogue when the first new ThePornDB Scene is
 kept (both also when a Viewer's Favourite Studio is imported); the
 Catalogue panel shows **ThePornDB's days to import** so far ("3 of 30 days, 1,234 Scenes kept",
-then ", 2 days walked again" for those of the last 30 days walked again). Then it shows
-one line such as "Working: 4,321 Scenes Available, synced 12 minutes ago." Setup then stays
+then "; 2 days checked again" for those of the last 30 days walked again). Then it shows
+one line such as "Working: 4,321 of 12,345 Scenes Available, synced 12 minutes ago." Setup then stays
 finished: a key you later remove (leaving no Catalogue source), or one its source rejects, shows
 under **Needs attention** with its fix, naming StashDB or ThePornDB, not as a step again. While Needs attention holds anything, the line leaves out "Working" and
 ends "See Needs attention." A StashDB key added after setup starts no import by itself: open **Plugin setup** (**Continue
@@ -515,7 +518,7 @@ do next instead: "Nothing is built yet. Press Build the Catalogue…", or with T
 **Test**, in the add-on's settings, gives the same verdict in a sentence or two. It checks the
 StashDB key and the ThePornDB token (naming the one its source rejected), the Tags and Studios you left out, and the Hint providers. Then it says the one
 problem and how to fix it; or, when nothing is wrong, the next step; or, when you are set up,
-"Working" with the number of Scenes Available and the last sync. It adds, only when true, how many
+"Working" with how many of your Scenes are Available and the last sync. It adds, only when true, how many
 of the Hint providers that are switched on did not answer, storage when it is nearly full, and any
 Tag or Studio you left out that StashDB no longer knows (with a ThePornDB token too, that neither
 knows; with ThePornDB alone, that ThePornDB does not know). It asks ThePornDB about 4 names at most,
@@ -543,7 +546,9 @@ is saved (with the key deleted later, the year or days of the Scope you had chos
 - **StashDB's Scope**: the whole of StashDB, from a year on, or Last N days (set below) (see
   [Choose what to import](#2-choose-what-to-import-optional)). No default.
 - **Released from (year)**: with From a year on, StashDB Scenes before that year are left out of
-  the build and looked up instead (2010 leaves out about 12%). Shown only on From a year on.
+  the build and looked up instead (2010 leaves out about 12%). 2020 as installed, from 1900 to 2100.
+  With no year (a 0 an earlier build saved), nothing is built and Needs attention asks for the year.
+  Shown only on From a year on.
 - **StashDB's days to import** (30, up to 365): StashDB imports the Scenes from that many
   recent days, then each new day. Shown only on Last N days. 0: none.
 - **Start StashDB's import**: where to start the first import once the Scope is chosen: **Build the
@@ -595,7 +600,7 @@ before downloads all of StashDB once for that rewrite, to find the Scenes to rem
   the Rolling window, after which an untouched Scene from either source outside its Scope leaves (see
   [Untouched Scenes leave](#untouched-scenes-leave), and its warning on Ether's own apps).
 
-0 means no limit for every other number here (Ether's settings cannot leave a number empty).
+For the ages and the shortest length, 0 means no limit (Ether's settings cannot leave a number empty).
 
 **Playing Scenes** is how Scenes are found and made ready to play. All of it is optional.
 
@@ -1201,13 +1206,18 @@ Ether checks the add-on often. It asks for attention, with a reason, when:
 - StashDB's key was removed from an install with both (see Connect a Catalogue source);
 - Ether cannot read a saved key or the add-on's settings: the reason gives Ether's own words, and
   Background work that needs them waits until it can;
+- From a year on is chosen with no year set;
 - the add-on's storage is 90% full;
 - a scan of your own folders is held back until you confirm it;
 - a kind of background work has waited more than twice its usual wait to run (twice your interval
-  for the Folder scan): "New releases has waited 2 hours to run".
+  for the Folder scan): "New releases has been due for 2 hours".
+
+A reason says in plain words what happened and what you do next. A source that did not answer needs
+nothing from you: the sync is tried again within the hour. The error in full is on **Diagnostics**.
 
 The add-on has three pages in Ether. They show only what Ether's own pages don't: Ether already
-shows the add-on's health, calls, stored Scene count, running jobs and permissions.
+shows the add-on's health, calls, stored Scene count, running jobs and permissions. Each page ends
+with links to the other two.
 
 Ether's **Background jobs** names each of the add-on's two jobs. **Background work** runs the
 StashDB sync, What Viewers look up on StashDB and Whole histories from StashDB (on a Scope that is
@@ -1216,7 +1226,8 @@ Prepared ahead, Favourites' Packs and Learned words, and with a ThePornDB token 
 What Viewers look up on ThePornDB, Whole histories from ThePornDB, New Scenes from ThePornDB and
 ThePornDB Scenes into StashDB, and Removing untouched Scenes (outside the whole of StashDB, or with
 ThePornDB Scenes held), one step at a time, and its line says which
-it is on and which comes next. A Play's job names its Scene: "Finding Releases: <the Scene's
+it is on and which comes next. ThePornDB Scenes into StashDB also says how far it has got ("3,120 of
+about 6,485 ThePornDB Scenes checked, 41 found on StashDB"). A Play's job names its Scene: "Finding Releases: <the Scene's
 title>".
 
 **Status** is what you act on. Until setup is finished it leads with the checklist (see Setup).
@@ -1225,7 +1236,7 @@ After that it shows:
 - **One line** saying it is working, with the Scenes Available and the last sync; with something
   under Needs attention it gives the two numbers and points there.
 - **Needs attention**, only when something needs you: what is wrong and what to do about it (the
-  reasons above).
+  reasons above), with a link to where you put it right.
 - **Catalogue:** **Scenes in Ether**, when StashDB's last sync finished and when the next is
   due (named StashDB's when ThePornDB's is there too; left out on an install that never had a
   StashDB key), **StashDB's Scope** with the Scenes in it as the last build or daily pass counted them
@@ -1234,23 +1245,24 @@ After that it shows:
   ThePornDB Favourite Studios imported, ThePornDB's
   Scenes (counted by its sync about once a day), the cooldown while ThePornDB has asked the add-on
   to wait, and **ThePornDB's days to import** so far ("3 of 30 days, 1,234 Scenes kept"). Once
-  "Removing untouched Scenes" has run: **Scenes looked up and kept** (outside their Scope, either
+  "Removing untouched Scenes" has run: **Looked up by Viewers** (outside their Scope, either
   source), **Removed in the last pass**, and **Due to leave** (untouched Scenes the next pass
-  removes, "50,000 of 160,000" while a smaller Scope empties a little each day); while a pass runs,
+  removes, and how many more later while a smaller Scope empties a little each day); while a pass runs,
   how far it has read ("Narrowing the Scope: 40,000 of about 210,000 read, 12,000 Scenes removed").
   Scenes in Ether is Ether's own count of the add-on's Scenes, taken each time a sync finishes
   (your Local Scenes are among them), so it matches the count Ether shows as of the last sync.
   **Sync now** asks for a sync, which Background work runs next (**Build the Catalogue** while
   nothing is built yet).
 - **Playing:** Scenes Available (from both sources, counted again after each hourly sync in a
-  Catalogue of up to 10,000 Scenes, and in a larger one weekly or once its size has changed by 1%), new Scenes waiting to be prepared ahead, how many were prepared
+  Catalogue of up to 10,000 Scenes, and in a larger one weekly or once its size has changed by 1%), how many wait to be prepared ahead, how many were prepared
   ahead today, and the daily limit.
-- **Background work:** each kind of background work that can run on your install with its last
+- **Background work:** each kind of background work that can run on your install, what it does, its last
   run ("Last run 10 minutes ago") and, while it waits to run, for how long. Work for a source with
   no key (StashDB's sync on a ThePornDB-only install, ThePornDB's on a StashDB-only one) is left out
   until it has run once. New releases and Recheck run with either key. Its **Run now** button runs it next, ahead of
   everything (a long queue, such as a rewrite of the Catalogue, for one slice of about 2 minutes,
-  then in its turn); the toast says it runs next, is already running, or has nothing to do.
+  then in its turn); the toast says it runs next, is already running, has nothing to do now, or
+  could not start and why.
 
 **Local library** is for your own files. With no folder picked it is one panel that says what the
 feature does and where to pick folders. With folders it shows the scans (and **Scan now**), your
@@ -1288,9 +1300,10 @@ next time. Scenes from StashDB cannot be edited by anyone.
 **Diagnostics** holds the numbers for tracking down a problem. You never need to open it; it is
 there to read out when you ask for help.
 
-- **Catalogue:** why the last sync failed, how far the Catalogue is synced, whether the Scene
+- **Catalogue:** why the last sync of each source failed, how far the Catalogue is synced, whether the Scene
   counts are current, and where the last full build spent its
-  time (asking StashDB, making items, Ether's writes, and waiting between calls).
+  time (asking StashDB, making items, Ether's writes, and waiting between calls), and the last call of
+  a run under way.
 - **Playback:** Scenes searched for Releases and how many are Available, how full the Release
   store is (of its 32 MiB, and its fullest key, which drops Scenes used longest ago once full),
   Packs listed (Usenet and torrent), **Favourites' Packs** (Packs kept and the space they use,

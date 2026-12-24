@@ -77,7 +77,7 @@ describe("Test connection on ThePornDB's card", () => {
     await post(h, THEPORNDB_TEST_ROUTE);
     const answer = await post(h, THEPORNDB_TEST_ROUTE);
     assert.equal(answer.ok, false);
-    assert.match(answer.message, /^ThePornDB refused too many requests\. The token was not checked; press Test again in 1 min\.$/);
+    assert.match(answer.message, /^ThePornDB refused too many requests\. The token was not checked; try again in 1 min\.$/);
     assert.equal(tpdb.received.length, 1);
   });
 });

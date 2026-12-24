@@ -365,6 +365,7 @@ describe("Background work exits cleanly before Ether's 12h job limit", () => {
       {
         id: "recheck",
         name: "Recheck",
+        does: "",
         periodMs: 15 * MIN,
         runNow: async () => true,
         wanted: async () => null,
@@ -388,6 +389,7 @@ describe("Background work exits cleanly before Ether's 12h job limit", () => {
       {
         id: "queue",
         name: "Long queue",
+        does: "",
         periodMs: 15 * MIN,
         runNow: async () => true,
         wanted: async () => (remaining > 0 ? QUEUE : null),

@@ -47,6 +47,8 @@ import type { CatalogueSource } from "../catalogue/source.ts";
 import type { Host } from "../host.ts";
 import { kvRecords } from "../kv-records.ts";
 import { count, n } from "../numbers.ts";
+import { plainFailure } from "../plain-failure.ts";
+import { readSetup } from "../status/setup.ts";
 import { row, relative, type Row } from "../status/view.ts";
 import { FIRST } from "../work/chooser.ts";
 import { stopped, type Task, type TaskStep } from "../work/task.ts";
@@ -372,6 +374,7 @@ async function thePornDBSyncWanted(host: Host, now: number) {
 export const thePornDBSyncTask: Task = {
   id: "theporndb-sync",
   name: "ThePornDB sync",
+  does: "Brings in changes to ThePornDB's Scenes, and Favourites' newest",
   sources: ["theporndb"],
   periodMs: THEPORNDB_SYNC_PERIOD_MS,
   wanted: thePornDBSyncWanted,
@@ -391,16 +394,19 @@ export const thePornDBSyncTask: Task = {
 
 /**
  * The Status page's line on ThePornDB's sync, once the Catalogue holds a ThePornDB Scene: when it
- * last synced, or that it no longer syncs and why. Null when nothing is held. Two KV reads at most,
+ * last synced, or that it no longer syncs and why. Null when nothing is held. Three KV reads at most,
  * the token's presence and the settings; never Ether's items.
  */
 export async function thePornDBSyncRow(host: Host, now: number): Promise<Row | null> {
   if (!(await holdsThePornDBScenes(host))) return null;
+  const label = "Last ThePornDB sync";
   const stays = "Its Scenes stay in the Catalogue as last synced.";
-  if (!(await readThePornDBKey(host))) return row("theporndb", "ThePornDB", `Not synced: no ThePornDB API token is saved. ${stays} Save one on ${THEPORNDB_KEY_PLACE} to sync them again.`, "warning");
-  if (!(await thePornDBOn(host))) return row("theporndb", "ThePornDB", `Not synced: ThePornDB is turned off on ${THEPORNDB_KEY_PLACE}. ${stays}`, "warning");
+  if (!(await readThePornDBKey(host))) return row("theporndb", label, `Not synced: no ThePornDB API token is saved. ${stays} Save one on ${THEPORNDB_KEY_PLACE} to sync them again.`, "warning");
+  if (!(await thePornDBOn(host))) return row("theporndb", label, `Not synced: ThePornDB is turned off on ${THEPORNDB_KEY_PLACE}. ${stays}`, "warning");
   const state = await readThePornDBSync(host);
-  if (state.lastError) return row("theporndb", "ThePornDB", `The last sync stopped: ${state.lastError}. It is tried again within the hour.`, "warning");
-  if (state.lastFinished === undefined) return row("theporndb", "ThePornDB", "The first sync runs within the hour; it syncs every hour", "muted");
-  return row("theporndb", "ThePornDB", `Synced ${relative(state.lastFinished, now)}; it syncs every hour`);
+  // A refusal is over once the token is accepted, though the sync has not run again.
+  const refused = state.lastError === THEPORNDB_KEY_REJECTED && (await readSetup(host.kv)).thePornDB === "accepted";
+  if (state.lastError && !refused) return row("theporndb", label, `The last sync failed: ${plainFailure({ message: state.lastError }).words}. It is tried again within the hour.`, "warning");
+  if (state.lastFinished === undefined) return row("theporndb", label, "The first sync runs within the hour; it syncs every hour", "muted");
+  return row("theporndb", label, `Synced ${relative(state.lastFinished, now)}; it syncs every hour`);
 }

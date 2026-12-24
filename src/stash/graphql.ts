@@ -13,7 +13,8 @@
 // (galleries, images, markers, jobs), plus each Viewer's watch history and favourites
 // (`viewer-state.ts`), saved filters, and the add-on's own Groups (`groups.ts`).
 
-import { noteSetup } from "../status/setup.ts";
+import { viewerWords } from "../plain-failure.ts";
+import { kodiAsked, noteSetup } from "../status/setup.ts";
 import type { Host } from "../host.ts";
 import type { StashDB } from "../stashdb/client.ts";
 import { isLocalSceneId, isSceneId, isSourceId, sourceOfId, THEPORNDB_PREFIX } from "../catalogue/scene-id.ts";
@@ -22,7 +23,7 @@ import { listsGrew } from "./paging.ts";
 import { thePornDBAnswersDirectory, thePornDBSizes, thePornDBPerformer, thePornDBPerformers, thePornDBStudio, thePornDBStudios, thePornDBTag, thePornDBTags } from "./theporndb-directory.ts";
 import { editsDetails, localSceneUpdate, mayEditLocalScenes, OWNER_EDITS } from "../local/stashflow-edit.ts";
 import { withArguments } from "./arguments.ts";
-import { findPerformer, findPerformers, findStudio, findStudios, findTag, findTags, heldTag, nameLookup, searchReader, stashDbSizes, stashdbOf, stats, studioLogos } from "./directory.ts";
+import { NoCatalogueSource, findPerformer, findPerformers, findStudio, findStudios, findTag, findTags, heldTag, nameLookup, searchReader, stashDbSizes, stashdbOf, stats, studioLogos } from "./directory.ts";
 import { isTagName, tagNamed, withTagIds } from "./tag-ids.ts";
 import { stashIdOf } from "./stash-ids.ts";
 import { setExactViewer } from "./exact.ts";
@@ -389,7 +390,7 @@ async function answerData(host: Host, request: GraphQLRequest, options: GraphQLO
   if (!twins && op !== null && (SCENE_PERSONAL.has(op) || op === "SceneUpdate")) return error("Nothing was saved: the add-on's storage is busy. Try again in a minute.", "INTERNAL");
   const vars = twins ?? given;
   if (!op) return error("The request names no operation.", "BAD_REQUEST");
-  if (READ_ONLY.has(op)) return error("This server is read-only: it shows the StashDB Catalogue and cannot change it.", "READ_ONLY");
+  if (READ_ONLY.has(op)) return error("This server is read-only: the Catalogue cannot be changed from an app.", "READ_ONLY");
   if (op in EMPTY) return { data: EMPTY[op] };
   // Ether counts what this viewer may see: remembered counts are kept per viewer (`exact.ts`).
   setExactViewer(host, options.viewer);
@@ -523,6 +524,8 @@ async function answerData(host: Host, request: GraphQLRequest, options: GraphQLO
         if (!item) return { data: { findScene: null } };
         // Opened: its lookup record restarts its Rolling window (`scope/seen.ts`).
         await noteLookedUp(host, [item.id]);
+        // Kodi asks for one Scene only to play it, and reports no play (`status/setup.ts`).
+        if (options.kodi) await kodiAsked(host, item.id);
         const states = state ? await state.scenes([item.id]) : new Map();
         // The Scene's Local files, best first; the Viewer's remembered version plays as Direct
         // (`versions.ts`). Opening a Scene with a Local file has its Releases searched in the
@@ -592,8 +595,8 @@ async function answerData(host: Host, request: GraphQLRequest, options: GraphQLO
         return { data: { findTag: await findTag(host, await stashdbOf(host, options.stashdb), tag.id, mine.tag) } };
       }
       case "GetStats":
-        // With ThePornDB alone, the sizes its lists last gave, else 0: the home screen asks it nothing.
-        return { data: { stats: { ...(await stats(host, (await alone()) ? thePornDBSizes(host) : stashDbSizes(await stashdbOf(host, options.stashdb)))), group_count: (await listGroups(groups)).length } } };
+        // With ThePornDB alone, the sizes its lists last gave, else 0: the home screen asks it nothing. With no key to ask by, 0.
+        return { data: { stats: { ...(await stats(host, (await alone()) ? thePornDBSizes(host) : stashdbOf(host, options.stashdb).then(stashDbSizes, noSizes))), group_count: (await listGroups(groups)).length } } };
       // The add-on's own Groups (`groups.ts`); Kodi's add-on asks for none.
       case "FindGroups":
         return { data: { findGroups: await findGroups(groups, (vars.filter ?? {}) as FindFilter, runForGroups, (vars.group_filter ?? {}) as Record<string, unknown>) } };
@@ -607,12 +610,19 @@ async function answerData(host: Host, request: GraphQLRequest, options: GraphQLO
       case "FindImage":
         return { data: NO_GALLERIES[op] };
       default:
-        return error(`${op} is not answered yet by this server.`, "NOT_IMPLEMENTED");
+        return error(`This server does not support ${op}.`, "NOT_IMPLEMENTED");
     }
   } catch (caught) {
     if (caught instanceof UnsupportedFilter) return error(caught.message, caught.code);
-    return error(caught instanceof Error ? caught.message : String(caught), "INTERNAL");
+    if (caught instanceof NoCatalogueSource) return error(caught.message, "NO_CATALOGUE_SOURCE");
+    return error(viewerWords(host, op, caught), "INTERNAL");
   }
+}
+
+/** The home screen's sizes where there is no source to ask, so its Scenes are still counted. */
+function noSizes(caught: unknown) {
+  if (caught instanceof NoCatalogueSource) return { performers: 0, studios: 0, tags: 0 };
+  throw caught;
 }
 
 /** The Tag a Viewer means by its bare name (`tag-ids.ts`). */

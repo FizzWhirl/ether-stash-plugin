@@ -233,11 +233,19 @@ const allKeptForViewer = async (host: Host): Promise<boolean> => {
   return !settings || stashDbAllKept(settings);
 };
 
+/** No StashDB key is saved to list from: words an app may show. `thePornDB`: its token is, beside StashDB's Scenes whose key was removed. */
+export class NoCatalogueSource extends Error {
+  constructor(thePornDB: boolean) {
+    super(`Performers, Studios and Tags cannot be listed: this server has no StashDB key${thePornDB ? " any more" : " and no ThePornDB token"}. Ask the person who runs it to add ${thePornDB ? "it again" : "one"}.`);
+    this.name = "NoCatalogueSource";
+  }
+}
+
 /** The StashDB to read, from the saved key; tests hand one in. */
 export async function stashdbOf(host: Host, given?: StashDB): Promise<StashDB> {
   if (given) return given;
   const key = await readApiKey(host);
-  if (!key) throw new Error("No StashDB API key is saved, so Performers, Studios and Tags cannot be listed.");
+  if (!key) throw new NoCatalogueSource((await readThePornDBKey(host)) !== null);
   return stashdbFor(host, key);
 }
 

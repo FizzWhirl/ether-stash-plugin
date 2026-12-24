@@ -174,6 +174,10 @@ Set-up progress
   finished. From then on a key that is removed or rejected is a Needs attention row with its fix,
   the summary line and the Catalogue and Playing panels stay, and the checklist does not come
   back. Before then the key is step 1's business. Step 2 is done when step 3 has started.
+- **Any app does steps 5 and 6 (#163):** Kodi's sign-in and Plays, and Vela's Plays, count as
+  StashFlow's do. A failure is said in plain words with what happens next, the error in full on
+  Diagnostics; health leaves out its age. Step 4 is done when Ether lists an indexer, as the
+  wizard's own test says, and by an answered search only where Ether gives no listing. Needs attention rows link to where each is put right.
 
 Pages
 
@@ -182,9 +186,9 @@ Pages
   back), and the Catalogue panel once a build has started. After: a one-line summary, Needs
   attention when non-empty, Catalogue, Playing. The sync button's label is "Build the Catalogue"
   until the first build has finished and "Sync now" after.
-- **The summary line** is "Working: 4,321 Scenes Available, synced 12 minutes ago." It never says
+- **The summary line** is "Working: 4,321 of 12,345 Scenes Available, synced 12 minutes ago." It never says
   "Working" while Needs attention holds something: it then gives the same facts without the
-  verdict ("4,321 Scenes Available, synced 12 minutes ago. See Needs attention."), so Status and
+  verdict ("4,321 of 12,345 Scenes Available, synced 12 minutes ago. See Needs attention."), so Status and
   Test cannot give two answers.
 - **Needs attention** and the health route take their reasons from one function, so they cannot
   disagree. It holds only what the Owner can fix: no key or a rejected key (on the page, only once

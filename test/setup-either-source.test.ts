@@ -172,7 +172,7 @@ describe("a ThePornDB-only install", () => {
     await runBackgroundWork(w);
     setup = await rows(w.h);
     assert.deepEqual(done(setup), [true, true, true, true, true, false]);
-    assert.equal(setup[5]!.value, "Open a Scene in StashFlow and press Play.");
+    assert.equal(setup[5]!.value, "Open a Scene in your app and press Play. In Vela, this is done once you pause it or it ends.");
 
     const played = w.kept()[0]!.id;
     await stashGraphQL(w, "SceneAddPlay", "mutation SceneAddPlay($id: ID!) { sceneAddPlay(id: $id) { count } }", { id: played });
@@ -190,7 +190,7 @@ describe("the Status page's Catalogue panel names each source's sync (#19)", () 
     const { h } = install({ tpdb: FakeThePornDB.TOKEN });
     await h.kv.put("theporndb/held", "1");
     const rows = await catalogue(h);
-    assert.deepEqual(rows.map((r) => r.label), ["Scenes in Ether", "ThePornDB", "ThePornDB's days to import"]);
+    assert.deepEqual(rows.map((r) => r.label), ["Scenes in Ether", "Last ThePornDB sync", "ThePornDB's days to import"]);
     assert.doesNotMatch(JSON.stringify(rows), /StashDB|first build/);
   });
 
@@ -199,7 +199,7 @@ describe("the Status page's Catalogue panel names each source's sync (#19)", () 
     await h.kv.put("theporndb/held", "1");
     await h.kv.put("setup/progress", JSON.stringify({ v: 1, buildStarted: 1 }));
     const rows = await catalogue(h);
-    assert.deepEqual(rows.map((r) => r.label), ["Scenes in Ether", "Last StashDB sync", "Next StashDB sync", "StashDB's Scope", "ThePornDB", "ThePornDB's days to import"]);
+    assert.deepEqual(rows.map((r) => r.label), ["Scenes in Ether", "Last StashDB sync", "Next StashDB sync", "StashDB's Scope", "Last ThePornDB sync", "ThePornDB's days to import"]);
   });
 });
 

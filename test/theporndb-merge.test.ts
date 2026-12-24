@@ -159,6 +159,36 @@ describe("a StashDB key added later: ThePornDB Scenes StashDB holds are Merged",
     assert.ok(!(await listed(walked)).includes(`tpdb-${booty.id}`), "Merged once the days were walked");
   }));
 
+  it("says how many Scenes it has checked, of about how many, and how many it found on StashDB", withClock(T0, async () => {
+    const w = await install([booty, late]);
+    w.addStashDB();
+    await thePornDBMergeTask.runNow(w.h, Date.now());
+    const next = async () => {
+      mock.timers.setTime(Date.now() + 4000);
+      return (await thePornDBMergeStep(w.h, Date.now())).progress;
+    };
+    // ThePornDB's sync has not counted the held Scenes yet.
+    const first = await next();
+    await w.h.kv.put("theporndb/catalogue", JSON.stringify({ v: 1, favourite: 0, scenes: 2, countedAt: T0 }));
+    const second = await next();
+    // Read in the order of their ids, which are ThePornDB's own.
+    const found = BOOTY < LATE ? 1 : 0;
+    assert.deepEqual([first, second], [`1 ThePornDB Scene checked, ${found} found on StashDB.`, "2 of about 2 ThePornDB Scenes checked, 1 found on StashDB."]);
+  }));
+
+  it("carries on a run begun before its Scenes were counted, from where it was, giving no number", withClock(T0, async () => {
+    const w = await install([booty, late]);
+    w.addStashDB();
+    const [before, after] = [BOOTY, LATE].sort() as [string, string];
+    await w.h.kv.put("theporndb/merge/pass", JSON.stringify({ v: 1, phase: "propose", merged: 0, startedAt: T0, cursor: before }));
+    const asked: string[] = [];
+    const fetch = w.tpdb.fetch.bind(w.tpdb);
+    w.tpdb.fetch = (request) => (asked.push(request.url), fetch(request));
+    assert.equal((await thePornDBMergeStep(w.h, Date.now())).progress, "Checking ThePornDB's Scenes against StashDB.");
+    const about = (id: string) => asked.some((url) => url.includes(id.slice("tpdb-".length)));
+    assert.deepEqual([about(before), about(after)], [false, true], asked.join(" "));
+  }));
+
   it("moves a Viewer's Watch history and rating to the StashDB Scene, and the ThePornDB Scene leaves the lists", withClock(T0, async () => {
     const w = await install([booty, late]);
     await watch(w, BOOTY);

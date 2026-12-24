@@ -193,7 +193,7 @@ describe("ThePornDB's Recent days walked again", () => {
     // The days 6 and 5 days old are 7 days old over the next two days.
     w.tpdb.scenes.push(scene(meadow, dayOf(T0 - 6 * DAY)));
     await daily(w, 1, 2);
-    assert.equal(await newScenesRow(w), "7 of 7 days, 8 Scenes kept, 2 days walked again");
+    assert.equal(await newScenesRow(w), "7 of 7 days, 8 Scenes kept; 2 days checked again");
   }));
 });
 

@@ -141,7 +141,7 @@ export async function confirmLossAction(host: Host, now = Date.now()): Promise<{
   delete next.held;
   await writeScanState(host, next);
   if (!(await runScanNow(host, now))) return { toast: { text: "No folder picked. Pick folders for this add-on in Ether.", kind: "error" } };
-  return { job: RUN_NOW_JOB, toast: { text: `${LOCAL_SCAN_TASK_NAME} runs next`, kind: "info" } };
+  return { job: RUN_NOW_JOB, toast: { text: `Confirmed. ${LOCAL_SCAN_TASK_NAME} runs next and marks these files Missing.`, kind: "info" } };
 }
 
 /** Remove every Missing file now, without the wait. `stashdb` is the test seam. */

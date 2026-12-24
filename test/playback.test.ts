@@ -434,7 +434,7 @@ describe("pressing Play", () => {
     await prepare(host, { item }, T);
     const soon = (await resolve(host, { item }, T + 1000)) as { sources: unknown[]; reasons: string[] };
     assert.deepEqual(soon.sources, []);
-    assert.match(soon.reasons[0]!, /No release matching/);
+    assert.match(soon.reasons[0]!, /^Nothing to play for this Scene yet: .* Try again in 60 minutes\.$/);
     assert.deepEqual(await resolve(host, { item }, T + NOTHING_FOUND_TTL_MS + 1), { pending: true, retryInMs: 1000, job: PREPARE_JOB });
   });
 

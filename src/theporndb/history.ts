@@ -314,6 +314,7 @@ async function historyWanted(host: Host): Promise<boolean> {
 export const thePornDBHistoryTask: Task = {
   id: "theporndb-history",
   name: "Whole histories from ThePornDB",
+  does: "Brings in every Scene of each Favourite Studio and Performer",
   sources: ["theporndb"],
   periodMs: QUEUE_PERIOD_MS,
   wanted: async (host) => ((await historyWanted(host)) ? QUEUE : null),

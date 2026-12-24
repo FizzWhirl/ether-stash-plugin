@@ -91,7 +91,7 @@ describe("the Test button", () => {
 
   it("when StashDB does not answer, is not ok, says so, and leaves the key's step as it was", async () => {
     const h = setUp({ stashdb: "down" });
-    assert.deepEqual(await test(h), { ok: false, message: "StashDB unreachable: timeout. The key was not checked; press Test again in a few minutes." });
+    assert.deepEqual(await test(h), { ok: false, message: "StashDB did not answer, so the key was not checked. Press Test again in a few minutes." });
     assert.equal((await page(h)).data.summary, WORKING, "set-up is still finished");
   });
 
@@ -144,7 +144,7 @@ describe("the Test button", () => {
     await h.kv.put("x", "x".repeat(92_000));
     const answer = await test(h);
     assert.equal(answer.ok, true, "a warning, not a failure");
-    assert.match(answer.message, /^Storage is 9\d% full; old Releases are being dropped\. Storage: /);
+    assert.match(answer.message, /^This add-on's storage is 9\d% full\. Once it is full, its oldest Releases are dropped, and found again when played\. Storage: /);
     const status = await page(h);
     assert.equal(answer.message, status.data.attention[0]!.value);
     assert.equal(status.data.summary, "4,321 Scenes Available, synced 12 minutes ago. See Needs attention.");
@@ -154,7 +154,8 @@ describe("the Test button", () => {
     const h = setUp();
     put(h, "catalogue/state", { version: 1, scenesSince: null, editsSince: null, run: null, lastFinished: null, lastError: { failure: "unreachable", message: "StashDB: timeout", at: "2026-11-20T10:00:00Z" } });
     const answer = await test(h);
-    assert.deepEqual(answer, { ok: false, message: "The last StashDB sync failed (2026-11-20T10:00:00Z): StashDB: timeout. It is tried again within the hour." });
+    assert.equal(answer.ok, false);
+    assert.match(answer.message, /^StashDB did not answer \d+ days ago\. Nothing to do: the sync is tried again within the hour, and your Scenes still browse and play\.$/);
     const status = await page(h);
     assert.equal(answer.message, status.data.attention[0]!.value);
     // The page's one line gives the same facts without a verdict, so the two never give two answers.
@@ -169,7 +170,7 @@ describe("the Test button", () => {
     put(h, "catalogue/state", { version: 1, scenesSince: null, editsSince: null, run: null, lastFinished: null, lastError: { failure: "unreachable", message: "StashDB: timeout", at: "2026-11-20T10:00:00Z" } });
     const answer = await test(h);
     assert.equal(answer.ok, false);
-    assert.match(answer.message, /^The last StashDB sync failed \(2026-11-20T10:00:00Z\): StashDB: timeout\. It is tried again within the hour\. Storage is 9\d% full; old Releases are being dropped\. Storage: .+ keys\.$/);
+    assert.match(answer.message, /^StashDB did not answer .+ This add-on's storage is 9\d% full\. .+ keys\.$/);
     const rows = (await page(h)).data.attention.map((r) => r.value);
     assert.equal(answer.message, rows.join(" "), "the Status page's two rows");
     // A scan held back is the page's row and health's reason, not Test's: only storage is appended.

@@ -220,7 +220,7 @@ describe("Run now on a queue", () => {
     const w = world();
     await runJob(w);
     at(T0 + 5 * MIN);
-    assert.deepEqual((await runNow(w, "prepared-ahead")).toast, { text: "Prepared ahead: nothing to do", kind: "info" });
+    assert.deepEqual((await runNow(w, "prepared-ahead")).toast, { text: "Prepared ahead has nothing to do now", kind: "info" });
     await queueScenes(w, 1);
     const pressed = await runNow(w, "prepared-ahead");
     assert.deepEqual(pressed.toast, { text: "Prepared ahead runs next", kind: "info" });
@@ -231,7 +231,7 @@ describe("Run now on a queue", () => {
 
   it("Favourites' Packs: runs next while a Favourite is due, else nothing to do", withClock(async () => {
     const w = world(2);
-    assert.deepEqual((await runNow(w, "pack-favourites")).toast, { text: "Favourites' Packs: nothing to do", kind: "info" });
+    assert.deepEqual((await runNow(w, "pack-favourites")).toast, { text: "Favourites' Packs has nothing to do now", kind: "info" });
     await w.star();
     const pressed = await runNow(w, "pack-favourites");
     assert.deepEqual(pressed.toast, { text: "Favourites' Packs runs next", kind: "info" });
@@ -243,7 +243,7 @@ describe("Run now on a queue", () => {
   it("Learned words: runs next while searches wait for the language model, else nothing to do", withClock(async () => {
     const w = world();
     w.h.ai = new FakeAI([{ json: { answers: [] } }]);
-    assert.deepEqual((await runNow(w, "words")).toast, { text: "Learned words: nothing to do", kind: "info" });
+    assert.deepEqual((await runNow(w, "words")).toast, { text: "Learned words has nothing to do now", kind: "info" });
     await recordMiss(w.h, "vixen stokings", ["stokings"], 0);
     const pressed = await runNow(w, "words");
     assert.deepEqual(pressed.toast, { text: "Learned words runs next", kind: "info" });

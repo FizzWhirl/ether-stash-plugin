@@ -3,7 +3,7 @@
   "name": "Adult scene apps (Stash)",
   "version": "1.0.0",
   "minEther": "0.4.2-beta.10",
-  "description": "A StashDB or ThePornDB Catalogue in Ether, served as a Stash server for StashFlow and Kodi. Plays Scenes through Ether's sources and from your own folders. Adults only (18+).",
+  "description": "A StashDB or ThePornDB Catalogue in Ether, for StashFlow, Kodi and Vela. Plays Scenes through Ether's sources and from your own folders. Adults only (18+).",
   "ether": {
     "protocol": 1,
     "kind": "content",
@@ -79,6 +79,11 @@
         "statusRunNow": "Run now",
         "statusRunNowHeader": "Run now",
         "statusNow": "Now",
+        "statusWhere": "Where",
+        "statusDoes": "What it does",
+        "pagesPanel": "Other pages",
+        "pagesPage": "Page",
+        "pagesHolds": "What is there",
         "statusPrefix": "Kind of data",
         "statusKeys": "Keys",
         "statusSize": "Size",
@@ -113,7 +118,7 @@
         "localEditSubmit": "Save changes",
         "localConfirmSubmit": "Confirm Guessed details",
         "localHeldPanel": "Held-back scans",
-        "localConfirmLoss": "Confirm the loss",
+        "localConfirmLoss": "Mark these files Missing",
         "localMissingPanel": "Missing files",
         "localRemoveMissing": "Remove Missing files now",
         "localUnreadablePanel": "Unreadable videos",
@@ -579,13 +584,13 @@
         }
       ],
       "setup": {
-        "intro": "Connect StashDB or ThePornDB, choose what to import, then connect StashFlow or Kodi. Have your StashDB API key or ThePornDB API token ready.",
+        "intro": "Connect StashDB or ThePornDB, choose what to import, then connect StashFlow, Kodi or Vela. Have your StashDB API key or ThePornDB API token ready.",
         "closing": "That's everything. The Catalogue fills in the background, newest Scenes first. The [Status page](/ether/p/community.fizzwhirl.stash-apps/status) shows its progress and what needs attention.",
         "steps": [
           {
             "key": "stashdb",
             "title": "Connect a Catalogue source",
-            "body": "Connect StashDB, ThePornDB or both. StashDB is invite-only: its key is on your [stashdb.org](https://stashdb.org) account page. ThePornDB's token comes with a free [theporndb.net](https://theporndb.net) account.",
+            "body": "Connect one or both. StashDB is invite-only: its key is on your [stashdb.org](https://stashdb.org) account page. ThePornDB's token comes with a free [theporndb.net](https://theporndb.net) account.",
             "fields": [
               "stashdbApiKey",
               "theporndbApiKey"
@@ -631,7 +636,7 @@
           {
             "key": "build",
             "title": "Build the Catalogue",
-            "body": "The build brings in the newest Scenes first and carries on in the background.",
+            "body": "It takes minutes for Last N days, hours for the whole of StashDB or for ThePornDB's days. The newest Scenes come first, and it carries on when you close this.",
             "action": "/ether/action/setup-build",
             "actionLabel": "Build the Catalogue",
             "test": "/ether/v1/setup/build",
@@ -659,7 +664,7 @@
           {
             "key": "stashflow",
             "title": "Connect an app",
-            "body": "[Turn Stash on in Apps](/ether/apps/plugin:community.fizzwhirl.stash-apps:stash), create a sign-in, and add it as a server in StashFlow: Server address, Bearer Token, Access token. Kodi: [Connecting Kodi](https://github.com/FizzWhirl/ether-stash-plugin/blob/main/docs/user-guide.md#connecting-kodi).",
+            "body": "[Turn Stash on](/ether/apps/plugin:community.fizzwhirl.stash-apps:stash) and create a sign-in. StashFlow: add it as a server. Kodi: see [Connecting Kodi](https://github.com/FizzWhirl/ether-stash-plugin/blob/main/docs/user-guide.md#connecting-kodi). Vela needs only the Scenes library's Show in apps.",
             "appToken": "stash",
             "test": "/ether/v1/setup/connected",
             "waitFor": true,
@@ -668,7 +673,7 @@
           {
             "key": "play",
             "title": "Play a Scene",
-            "body": "Open a Scene in StashFlow and press Play. Kodi does not report plays: skip this step there.",
+            "body": "Open a Scene in your app and press Play. In Vela, this step finishes once you pause the Scene or it ends.",
             "test": "/ether/v1/setup/play",
             "waitFor": true,
             "required": false

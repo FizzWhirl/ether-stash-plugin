@@ -17,9 +17,9 @@
 // | 1 Connect a Catalogue source | a key or token is saved, and no saved one was rejected at its source's last answer | the catalogue job, any ThePornDB request, Test |
 // | 2 Choose what to import | the first build has started; ThePornDB alone: Build is pressed, or a new Scene or a Studio imported | the build button, the catalogue job; `wantHistory` |
 // | 3 Build the Catalogue | a build has finished; ThePornDB alone: the Recent days kept their first, or a Studio imported | the catalogue job; the window's walk, `wantHistory` |
-// | 4 Set up sources in Ether | a search had an answer from an indexer (it also notes a search that had none) | every `indexer_search` |
-// | 5 Connect an app | an app's request was served | the Stash adapter's GraphQL route |
-// | 6 Play a Scene | a Viewer's app reported a play | the play and activity mutations |
+// | 4 Set up sources in Ether | Ether lists an enabled indexer; where it did not answer, a search once had an answer from one (a search that had none is noted too) | asked while the step is open (`indexersListed`), as the wizard asks; every `indexer_search` |
+// | 5 Connect an app | an app's request was served, or a Scene played in Vela | the Stash adapter's GraphQL route; Ether's watch events |
+// | 6 Play a Scene | StashFlow reported a play; Ether reported one in its own apps, Vela's; or Ether was handed what Kodi asked to play | the play and activity mutations; Ether's watch events (`scope/ether-touches.ts`); `kodiAsked`, then `kodiHanded` from `resolve` |
 //
 // Each is written once and never cleared, except the keys', each following the last answer its
 // source gave.
@@ -40,7 +40,8 @@
 // writes it again.
 
 import { KEY_PLACE, THEPORNDB_KEY_PLACE } from "../catalogue/integration.ts";
-import { SETUP_PLACE } from "../catalogue/scope.ts";
+import { buildTime, FIRST_BUILD_STARTS, NEW_SCENES_START, NO_NEW_DAYS, SETUP_PLACE, type StashDbScope } from "../catalogue/scope.ts";
+import { listedIndexers } from "../playback/indexers.ts";
 import type { Host, KvService } from "../host.ts";
 import { kvRecords } from "../kv-records.ts";
 
@@ -53,7 +54,7 @@ export const SETUP_KEY = "setup/progress";
 export const APP_SERVED = "stashflowServed";
 
 /** The events written once, each with when it first happened (ms). */
-export type SetupEvent = "buildStarted" | "buildFinished" | "newScenesAsked" | "newScenesKept" | "studioImported" | "indexerSearched" | "indexerAnswered" | typeof APP_SERVED | "scenePlayed";
+export type SetupEvent = "buildStarted" | "buildFinished" | "newScenesAsked" | "newScenesKept" | "studioImported" | "indexerSearched" | "indexerAnswered" | "indexerListed" | typeof APP_SERVED | "scenePlayed";
 
 export interface SetupRecord {
   v: 1;
@@ -71,18 +72,29 @@ export interface SetupRecord {
   /** A search ran that no indexer answered: step 4 then says so, where before it is "not checked yet". */
   indexerSearched?: number;
   indexerAnswered?: number;
+  /** The wizard's sources step passed: Ether listed an enabled indexer. */
+  indexerListed?: number;
   /** `APP_SERVED`: any app, StashFlow or not. */
   stashflowServed?: number;
   scenePlayed?: number;
+  /** The Scene Kodi last asked to play, until a Play is recorded (`kodiAsked`). */
+  kodiScene?: string;
   /** When all six steps were first done together. */
   finished?: number;
 }
 
-const LATER_EVENTS = ["indexerAnswered", APP_SERVED, "scenePlayed"] as const;
+const LATER_EVENTS = [APP_SERVED, "scenePlayed"] as const;
 
-/** The record about to be written, with `finished` once it leaves all six steps done. */
+/** Step 4 as the record alone has it: an indexer answered a search, or the wizard found one listed. */
+const indexerNoted = (record: SetupRecord) => record.indexerAnswered !== undefined || record.indexerListed !== undefined;
+
+/**
+ * The record about to be written, with `finished` once it leaves all six steps done. It goes by the
+ * record alone, which holds neither Ether's listing of indexers nor that a refused key was removed:
+ * `noteFinished` is for those.
+ */
 function withFinished(record: SetupRecord, now: number): SetupRecord {
-  if (record.finished !== undefined || LATER_EVENTS.some((e) => record[e] === undefined)) return record;
+  if (record.finished !== undefined || LATER_EVENTS.some((e) => record[e] === undefined) || !indexerNoted(record)) return record;
   if (record.key === "rejected" || record.thePornDB === "rejected") return record;
   const stashdb = record.key === "accepted" && record.buildStarted !== undefined && record.buildFinished !== undefined;
   const thePornDB = record.thePornDB === "accepted" && (record.newScenesKept !== undefined || record.studioImported !== undefined);
@@ -94,18 +106,37 @@ const setupKept = kvRecords<SetupRecord>((v) => v.v === 1, () => ({ v: 1 }));
 export const readSetup = (kv: KvService): Promise<SetupRecord> => setupKept.read(kv, SETUP_KEY).catch(() => ({ v: 1 }));
 
 /**
+ * All six steps seen done together, by the Status page or Test, which ask Ether for its indexers and
+ * read which keys are saved: recorded once, so a listing that fails later does not bring the checklist back.
+ */
+export async function noteFinished(host: Host, seen: SetupRecord, progress: SetupProgress, now: number): Promise<void> {
+  if (!progress.finished || seen.finished !== undefined) return;
+  try {
+    const record = await readSetup(host.kv);
+    if (record.finished === undefined) await host.kv.put(SETUP_KEY, JSON.stringify({ ...record, finished: now }));
+  } catch {
+    // Recorded the next time either sees it.
+  }
+}
+
+/**
  * What an instance has read as recorded, per Ether `secret` service: the same object for every
  * request an instance answers (the host object is made per request, `etherHost`) and for a job's
  * host (`asJobHost`), and one per test host.
  */
 const recorded = new WeakMap<object, Set<SetupEvent>>();
 
+function seenBy(host: Host): Set<SetupEvent> {
+  const instance: object = host.secret ?? host.kinds ?? host;
+  let seen = recorded.get(instance);
+  if (!seen) recorded.set(instance, (seen = new Set()));
+  return seen;
+}
+
 /** The event happened: recorded the first time, free from then on. Never fails its caller. */
 export async function noteSetup(host: Host, event: SetupEvent, now = Date.now()): Promise<void> {
   try {
-    const instance: object = host.secret ?? host.kinds ?? host;
-    let seen = recorded.get(instance);
-    if (!seen) recorded.set(instance, (seen = new Set()));
+    const seen = seenBy(host);
     if (seen.has(event)) return;
     await setupKept.change(host.kv, SETUP_KEY, (record) => {
       if (record[event] === undefined) return withFinished({ ...record, [event]: now }, now);
@@ -114,6 +145,38 @@ export async function noteSetup(host: Host, event: SetupEvent, now = Date.now())
     });
   } catch {
     // A note only: the step turns done the next time the event happens.
+  }
+}
+
+/**
+ * Kodi's add-on reports no play, and plays a link of Ether's own, which the add-on never sees
+ * opened. It asks for a single Scene only to play it (`play()`, plugin.video.stash `plugin.py`; its
+ * other use lists a Scene's markers, of which there are none here), and Ether then asks `resolve` for
+ * that Scene's sources: the two together are its Play. The first half: the Scene it asked for.
+ */
+export async function kodiAsked(host: Host, id: string): Promise<void> {
+  await untilPlayed(host, async (record) => {
+    if (record.kodiScene !== id) await host.kv.put(SETUP_KEY, JSON.stringify({ ...record, kodiScene: id }));
+  });
+}
+
+/** The second half: Ether was handed sources for this Scene. */
+export async function kodiHanded(host: Host, id: string | undefined): Promise<void> {
+  await untilPlayed(host, async (record) => {
+    if (id !== undefined && record.kodiScene === id) await noteSetup(host, "scenePlayed");
+  });
+}
+
+/** `act` on the record while no Play is recorded; free once one was read as recorded, as `noteSetup` is. */
+async function untilPlayed(host: Host, act: (record: SetupRecord) => Promise<void>): Promise<void> {
+  try {
+    const seen = seenBy(host);
+    if (seen.has("scenePlayed")) return;
+    const record = await readSetup(host.kv);
+    if (record.scenePlayed !== undefined) seen.add("scenePlayed");
+    else await act(record);
+  } catch {
+    // A note only.
   }
 }
 
@@ -189,8 +252,27 @@ export interface SetupFacts {
   record: SetupRecord;
   /** The build under way, as "12,345 of 1,100,000 Scenes"; null when none is running. */
   building?: string | null;
-  /** ThePornDB alone: ThePornDB's Recent days so far, as "3 of 30 days, 1,234 Scenes kept"; null while off. */
+  /** ThePornDB alone: ThePornDB's Recent days so far, as "3 of 30 days, 1,234 Scenes kept"; null while they are 0; absent when not read. */
   newScenes?: string | null;
+  /** The build, or with ThePornDB alone the import, was stopped and has not moved since (`stopped-sync.ts`). */
+  stopped?: boolean;
+  /** With a StashDB key: what its Scope waits for the Owner to choose (`scopeMissing`, `catalogue/scope.ts`); null once one is chosen. */
+  scopeMissing?: string | null;
+  /** With a StashDB key: the Scope chosen, for how long its build takes. */
+  scope?: StashDbScope | null;
+  /** Whether Ether lists an enabled indexer (`indexersListed`); absent when it did not say, or was not asked. */
+  indexers?: "listed" | "none";
+}
+
+/**
+ * Whether Ether lists an enabled indexer, the wizard's own question (`sourcesTest`), so its step and
+ * the checklist's agree while Ether answers; when it does not, the checklist goes by the record. A listing from Ether's memory, no network (`resolveIndexersList`,
+ * `internal/plugins/adapters/kindresolver.go`, v0.4.2-beta.10); not asked once set-up is finished.
+ */
+export async function indexersListed(host: Host, record: SetupRecord): Promise<{ indexers?: "listed" | "none" }> {
+  if (record.finished !== undefined) return {};
+  const listed = await listedIndexers(host);
+  return listed === null ? {} : { indexers: listed.length > 0 ? "listed" : "none" };
 }
 
 /** `stashdb` is step 1, Connect a Catalogue source: the name is the wizard step's (`guided-setup.ts`). */
@@ -222,7 +304,7 @@ export interface SetupProgress {
   canBuild: boolean;
 }
 
-const HOURS = "A full build takes hours and carries on while this page is closed.";
+const carriesOn = (scope: StashDbScope | null | undefined) => `${buildTime(scope ?? null)} and carries on while this page is closed.`;
 const NEW_SCENES = "Press Build the Catalogue: it imports the newest ThePornDB Scenes for the days set in ThePornDB's days to import, then each new day.";
 
 /** The six steps as these facts leave them. */
@@ -233,11 +315,12 @@ export function setupProgress(facts: SetupFacts): SetupProgress {
   // token alone, ThePornDB's Recent days, and Studios one by one.
   const thePornDBOnly = facts.keySaved === false && facts.thePornDBKeySaved === true;
   const step = (number: number, stepKey: StepKey, title: string, done: boolean, instruction: string, waiting = "Not done yet"): SetupStep => ({ key: stepKey, number, title, done, instruction, waiting });
-  // No search has been answered while this step is not done, so the last one was not either.
-  const unanswered = record.indexerSearched !== undefined ? "No indexer answered the last search" : "Not checked yet";
+  // Where Ether did not list its indexers, this step is open only while no search has been answered.
+  const unanswered = facts.indexers === "none" ? "No indexer is set up in Ether yet" : record.indexerSearched !== undefined ? "No indexer answered the last search" : "Not checked yet";
   const imported = record.studioImported !== undefined;
   const asked = record.newScenesAsked !== undefined;
   const kept = record.newScenesKept !== undefined;
+  const noDays = facts.newScenes === null;
   const steps = [
     step(1, "stashdb", "Connect a Catalogue source", sourceConnected(keys), sourceInstruction(keys)),
     thePornDBOnly
@@ -246,14 +329,14 @@ export function setupProgress(facts: SetupFacts): SetupProgress {
           "import",
           "Choose what to import",
           asked || kept || imported,
-          "Optional. Choose which Scenes are kept in the ThePornDB and What to import tabs of settings. Then press Build the Catalogue.",
+          noDays ? `${NO_NEW_DAYS}, then press Build the Catalogue.` : "Optional. Choose which Scenes are kept in the ThePornDB and What to import tabs of settings. Then press Build the Catalogue.",
         )
       : step(
           2,
           "import",
           "Choose what to import",
           record.buildStarted !== undefined,
-          "Choose StashDB's Scope in the StashDB tab of settings, then press Build the Catalogue. A smaller Scope later removes untouched Scenes.",
+          `${facts.scopeMissing ?? "Press Build the Catalogue"}. A smaller Scope later removes untouched Scenes.`,
         ),
     thePornDBOnly
       ? step(
@@ -261,7 +344,7 @@ export function setupProgress(facts: SetupFacts): SetupProgress {
           "build",
           "Build the Catalogue",
           kept || imported,
-          asked ? `Importing new ThePornDB Scenes: ${facts.newScenes ?? "starting"} so far.` : NEW_SCENES,
+          noDays ? `${NO_NEW_DAYS}.` : facts.stopped ? `${NEW_SCENES_START}.` : asked ? `Importing new ThePornDB Scenes: ${facts.newScenes ?? "starting"} so far.` : NEW_SCENES,
           asked ? "Done when the first new Scene is kept" : "Not done yet",
         )
       : step(
@@ -269,13 +352,13 @@ export function setupProgress(facts: SetupFacts): SetupProgress {
           "build",
           "Build the Catalogue",
           record.buildFinished !== undefined,
-          facts.building ? `Building: ${facts.building} so far. ${HOURS}` : `The build starts within a few minutes. ${HOURS} Press Build the Catalogue if it has stopped.`,
+          facts.building ? `Building: ${facts.building} so far. ${carriesOn(facts.scope)}` : `The build starts within 15 minutes. ${carriesOn(facts.scope)} Press Build the Catalogue if it has stopped.`,
         ),
     step(
       4,
       "sources",
       "Set up sources",
-      record.indexerAnswered !== undefined,
+      facts.indexers === undefined ? indexerNoted(record) : facts.indexers === "listed",
       `${unanswered}. In Ether's Sources, add an indexer that covers adult releases, and a debrid or Usenet service.`,
       unanswered,
     ),
@@ -284,9 +367,9 @@ export function setupProgress(facts: SetupFacts): SetupProgress {
       "stashflow",
       "Connect an app",
       record[APP_SERVED] !== undefined,
-      "In Ether, turn Stash on in Apps and create a sign-in in Connect apps. Add it in StashFlow as a server: Server address, Bearer Token, Access token. Kodi: see the user guide.",
+      "Turn Stash on in Ether's Apps, create a sign-in in Connect apps, and add it in StashFlow or Kodi. For Vela, turn it on in the Scenes library's Show in apps.",
     ),
-    step(6, "play", "Play a Scene", record.scenePlayed !== undefined, "Open a Scene in StashFlow and press Play."),
+    step(6, "play", "Play a Scene", record.scenePlayed !== undefined, "Open a Scene in your app and press Play. In Vela, this is done once you pause it or it ends."),
   ];
   const next = record.finished !== undefined ? null : (steps.find((s) => !s.done) ?? null);
   const newScenesToPress = thePornDBOnly && keys.thePornDB === "ok" && !asked && !kept && record.buildStarted === undefined;
@@ -305,26 +388,31 @@ export interface NothingYet {
  * alone, how Studios come in; with a StashDB key, the button that builds it.
  */
 export function nothingYet(facts: SetupFacts): NothingYet {
-  if (facts.building) return { fact: `Building the Catalogue: ${facts.building} so far, not synced yet.`, next: HOURS };
+  const refused = facts.keySaved && facts.record.key === "rejected";
+  // A build whose key was refused stands still: the key is what is wrong, and Needs attention says it.
+  if (facts.building && !refused) return { fact: `Building the Catalogue: ${facts.building} so far, not synced yet.`, next: carriesOn(facts.scope) };
+  if (facts.stopped && sourceConnected(sourceKeys(facts))) return { fact: `${facts.keySaved ? FIRST_BUILD_STARTS : NEW_SCENES_START}.`, next: "" };
   if (!facts.keySaved && facts.thePornDBKeySaved) {
     if (facts.record.newScenesKept !== undefined) return { fact: "New Scenes are being imported from ThePornDB, not synced yet.", next: "" };
     return facts.record.studioImported !== undefined
       ? { fact: "Studios are being imported from ThePornDB, not synced yet.", next: "" }
       : {
           fact: "Nothing is imported from ThePornDB yet.",
-          next: `Press Build the Catalogue ${SETUP_PLACE}: it imports the newest ThePornDB Scenes for ThePornDB's days to import.`,
+          next: facts.newScenes === null ? `${NO_NEW_DAYS}.` : `Press Build the Catalogue ${SETUP_PLACE}: it imports the newest ThePornDB Scenes for ThePornDB's days to import.`,
         };
   }
   if (!facts.keySaved) return { fact: "Nothing is built yet.", next: sourceInstruction(sourceKeys(facts)) };
+  const { newScenesKept, studioImported } = facts.record;
   return {
-    fact: "Nothing is built yet.",
-    next: facts.record.buildFinished !== undefined ? `Press Build the Catalogue ${SETUP_PLACE}, to build it again.` : `Press Build the Catalogue ${SETUP_PLACE}: a full build takes hours and carries on after you close it.`,
+    fact: newScenesKept !== undefined || studioImported !== undefined ? "ThePornDB's Scenes are in the Catalogue; StashDB's are not built yet." : "Nothing is built yet.",
+    // Beside a refused key Needs attention says what to do.
+    next: refused ? "" : facts.record.buildFinished !== undefined ? `Press Build the Catalogue ${SETUP_PLACE}, to build it again.` : `Press Build the Catalogue ${SETUP_PLACE}. ${buildTime(facts.scope ?? null)} and carries on after you close it.`,
   };
 }
 
 /**
- * The checklist once all six are done, as one line: "Working: 4,321 Scenes Available, synced 12
- * minutes ago." With `attention` (a reason in Needs attention) it gives the facts without the
+ * The checklist once all six are done, as one line: "Working: 4,321 of 12,345 Scenes Available,
+ * synced 12 minutes ago." With `attention` (a reason in Needs attention) it gives the facts without the
  * verdict and points there, so the line never says "Working" while Test says what is wrong. With
  * nothing counted and no sync finished, `empty` says so instead (`nothingYet`).
  */

@@ -156,11 +156,18 @@ function fallsDueFirst(s: WorkState): string | undefined {
   return due.sort(([, a], [, b]) => a.dueAt! - b.dueAt!)[0]?.[0];
 }
 
+/** A task's own words without its name at their start, which the line gives already: "Stopped: disk full". */
+function withoutName(task: string, own: string): string {
+  if (!own.startsWith(task)) return own;
+  const rest = /^(?:: | (?=stopped))(.+)$/s.exec(own.slice(task.length))?.[1];
+  return rest ? rest[0]!.toUpperCase() + rest.slice(1) : own;
+}
+
 /** "<task>: <its progress> · next: <task>", the task's own words cut first so both names fit in Ether's 1,024 bytes. */
 export function progressLine(task: string, own: string, next?: string): string {
   const head = `${task}: `;
   const tail = next ? ` · next: ${next}` : "";
-  return clipBytes(`${head}${clipBytes(own, Math.max(16, JOB_TEXT_MAX_BYTES - utf8Length(head) - utf8Length(tail)))}${tail}`);
+  return clipBytes(`${head}${clipBytes(withoutName(task, own), Math.max(16, JOB_TEXT_MAX_BYTES - utf8Length(head) - utf8Length(tail)))}${tail}`);
 }
 
 /** One call of the job. `clock` is read again after the step, which takes time. */

@@ -20,6 +20,7 @@ export const catalogueTask: Task = {
   // Schedules and last runs are kept by the id, so it stays as the name changes.
   id: "catalogue",
   name: "StashDB sync",
+  does: "Brings in StashDB's new and changed Scenes",
   sources: ["stashdb"],
   periodMs: CATALOGUE_PERIOD_MS,
   wanted: async (host, now) => {

@@ -37,11 +37,14 @@ import { attentionFacts, attentionReasons, besideChecklist, readUnread } from ".
 import { readWorkFacts } from "../work/job.ts";
 import { availableAndSynced, buildingNow } from "./page.ts";
 import { thePornDBOnlyCounts, type ThePornDBOnlyCounts } from "../theporndb/catalogue-counts.ts";
-import { noteKeyAnswer, nothingYet, readSetup, setupProgress, setupVerdict, sourceConnected } from "./setup.ts";
+import { indexersListed, noteFinished, noteKeyAnswer, nothingYet, readSetup, setupProgress, setupVerdict, sourceConnected } from "./setup.ts";
 import { readThePornDBSync, thePornDBSyncFailure } from "../theporndb/sync.ts";
 import { thePornDBTestNote } from "../theporndb/key.ts";
+import { windowProgress } from "../theporndb/widening.ts";
+import { newScenesStopped, stashDbStopped } from "./stopped-sync.ts";
 import { stashdbOn } from "../catalogue/integration.ts";
-import { stashDbScopeUnchosen } from "../catalogue/scope.ts";
+import { plainCaught } from "../plain-failure.ts";
+import { readStashDbScope, stashDbScopeMissing } from "../catalogue/scope.ts";
 
 /**
  * The Integrations card's Test connection (`TEST_ROUTE`, POSTed with no body): StashDB asked with
@@ -56,8 +59,11 @@ export async function integrationTest(host: Host): Promise<TestAnswer> {
     await noteKeyAnswer(host, true);
     return { ok: true, message: "StashDB accepted the key." };
   } catch (caught) {
-    if (caught instanceof StashDBError && caught.failure === "key_rejected") await noteKeyAnswer(host, false);
-    return { ok: false, message: caught instanceof Error ? caught.message : String(caught) };
+    if (caught instanceof StashDBError && caught.failure === "key_rejected") {
+      await noteKeyAnswer(host, false);
+      return { ok: false, message: "StashDB rejected the API key." };
+    }
+    return { ok: false, message: `${plainCaught(host, "StashDB's Test connection", caught).words}, so the key was not checked. Try again in a few minutes.` };
   }
 }
 
@@ -85,15 +91,16 @@ export async function testVerdict(host: Host, now = Date.now()): Promise<TestAns
       await noteKeyAnswer(host, true);
     } catch (caught) {
       // A StashDB problem is a failed test, never a plugin error (plan §4.1).
-      if (!(caught instanceof StashDBError)) return { ok: false, message: String(caught) };
-      if (caught.failure !== "key_rejected") return { ok: false, message: `${caught.message.replace(/\.+$/, "")}. The key was not checked; press Test again in a few minutes.` };
+      if (!(caught instanceof StashDBError) || caught.failure !== "key_rejected") {
+        return { ok: false, message: `${plainCaught(host, "Test", caught).words}, so the key was not checked. Press Test again in a few minutes.` };
+      }
       await noteKeyAnswer(host, false);
     }
   }
   // ThePornDB's token is asked before the record is read: its answer is noted there (`thePornDBFor`).
   const tpdb = await thePornDBTestNote(host);
 
-  const [state, record, usage, scan, counts, work, thePornDBSync, thePornDBFailure, scopeUnchosen, stashDbOn] = await Promise.all([
+  const [state, record, usage, scan, counts, work, thePornDBSync, thePornDBFailure, scopeMissing, stashDbOn] = await Promise.all([
     key || tpdb ? readState(host) : null,
     readSetup(host.kv),
     kvUsage(host.kv),
@@ -102,13 +109,16 @@ export async function testVerdict(host: Host, now = Date.now()): Promise<TestAns
     readWorkFacts(host),
     readThePornDBSync(host).catch(() => null),
     thePornDBSyncFailure(host).catch(() => null),
-    key ? stashDbScopeUnchosen(host).catch(() => false) : false,
+    key ? stashDbScopeMissing(host).catch(() => null) : null,
     stashdbOn(host).catch(() => true),
   ]);
   const saved = { keySaved: key !== null, thePornDBKeySaved: tpdb !== null };
-  const setupFacts = { ...saved, record, building: state ? buildingNow(state) : null };
+  // Only with ThePornDB alone does a step or the verdict go by its days.
+  const newScenes = !key && tpdb ? await windowProgress(host, now).catch(() => undefined) : undefined;
+  const setupFacts = { ...saved, record, building: state ? buildingNow(state) : null, scopeMissing, scope: await readStashDbScope(host), newScenes, stopped: key ? stashDbStopped(state) : newScenesStopped(work, record), ...(await indexersListed(host, record)) };
   const progress = setupProgress(setupFacts);
-  const facts = attentionFacts({ unread: await readUnread(host), ...saved, record, state, thePornDBFailure, usage, scan, work, now, scopeUnchosen, stashDbOn });
+  await noteFinished(host, record, progress, now);
+  const facts = attentionFacts({ unread: await readUnread(host), ...saved, record, state, thePornDBFailure, usage, scan, work, now, scopeMissing, stashDbOn });
   const reasons = besideChecklist(attentionReasons(facts), progress.finished);
   const problem = reasons[0];
   // ThePornDB's sentence, unless step 1 or a reason says its rejection already.
@@ -122,7 +132,8 @@ export async function testVerdict(host: Host, now = Date.now()): Promise<TestAns
 
   // With ThePornDB alone, its sync's count of Scenes Available stands for the Scene counts (`catalogue-counts.ts`).
   const alone = !counts && tpdb !== null ? await thePornDBOnlyCounts(host).catch(() => ({}) as ThePornDBOnlyCounts) : {};
-  const parts = [setupVerdict(progress, { problem: problem?.text, ...availableAndSynced(state, counts, now, thePornDBSync?.lastFinished, alone.available), empty: nothingYet(setupFacts) })];
+  const { share, synced } = availableAndSynced(state, counts, now, thePornDBSync?.lastFinished, alone);
+  const parts = [setupVerdict(progress, { problem: problem?.text, available: share, synced, empty: nothingYet(setupFacts) })];
   let ok = problem?.tone !== "negative";
   // Storage nearly full is said whatever else is: it explains Releases going missing.
   const storage = reasons.find((r) => r.key === "storage-full");

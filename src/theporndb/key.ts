@@ -9,6 +9,7 @@
 // the token rejected, any success it accepted, so the checklist and Needs attention follow what
 // Background work hears as well as what Test asks.
 
+import { plainCaught } from "../plain-failure.ts";
 import { duration } from "../catalogue/build-timing.ts";
 import { THEPORNDB_KEY_PLACE } from "../catalogue/integration.ts";
 import { readSettings } from "../catalogue/scope.ts";
@@ -66,10 +67,9 @@ export async function checkThePornDBKey(host: Host): Promise<{ answer: ThePornDB
     if (waiting) {
       const refusing = caught instanceof ThePornDBError && caught.failure === "cooling_down";
       const what = refusing ? "ThePornDB refused too many requests" : "ThePornDB is busy with the add-on's other requests";
-      return { answer: "not checked", ...(refusing ? {} : { busy: true as const }), why: `${what}. The token was not checked; press Test again in ${duration(Math.max(1000, waiting.retryInMs))}.` };
+      return { answer: "not checked", ...(refusing ? {} : { busy: true as const }), why: `${what}. The token was not checked; try again in ${duration(Math.max(1000, waiting.retryInMs))}.` };
     }
-    const message = (caught instanceof Error ? caught.message : String(caught)).replace(/\.+$/, "");
-    return { answer: "not checked", why: `${message}. The token was not checked; press Test again in a few minutes.` };
+    return { answer: "not checked", why: `${plainCaught(host, "ThePornDB's Test connection", caught).words}, so the token was not checked. Try again in a few minutes.` };
   }
 }
 
