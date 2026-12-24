@@ -173,18 +173,19 @@ export async function stashDbPerformersOf(host: Host, stashdb: Pick<CatalogueSou
       toAsk.push(performer);
     }
   }
-  const { answers, failed } = await askTogether(toAsk, async (performer): Promise<StashPerformerRef | null> => {
+  const ask = async (performer: StashPerformerRef): Promise<StashPerformerRef | null> => {
     const linked = performer.identity?.stashdb ? await aliveStashDbPerformer(stashdb, performer.identity.stashdb) : null;
     if (linked) return refOf(linked);
     if (!stashdb.performersByName) return null;
     const same = samePerformerAcrossSources(factsOf(performer), await stashdb.performersByName(performer.name));
     return same ? refOf(same) : null;
-  });
-  // One after another: two pairings may share a key.
-  for (const { item: performer, answer: ref } of answers) {
+  };
+  const { failed } = await askTogether(toAsk, ask, async (performer, found) => {
+    // Another keep may have paired them meanwhile: "none" never takes its place.
+    const ref = found ?? (await readPair(host.kv, performer.id).catch(() => null))?.stashdb ?? null;
     await pair(performer.id, ref);
     if (ref) out.set(performer.id, ref);
-  }
+  });
   if (failed && !(failed.reason instanceof StashDBError)) throw failed.reason;
   return out;
 }

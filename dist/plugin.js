@@ -443,17 +443,15 @@
     }
     return out;
   }
-  async function askTogether(items, ask2) {
-    const out = { answers: [] };
-    for (let i = 0; i < items.length && !out.failed; i += FETCH_PER_ORIGIN) {
+  async function askTogether(items, ask2, use) {
+    for (let i = 0; i < items.length; i += FETCH_PER_ORIGIN) {
       const group = items.slice(i, i + FETCH_PER_ORIGIN);
       const settled = await Promise.allSettled(group.map(ask2));
-      settled.forEach((s, k) => {
-        if (s.status === "fulfilled") out.answers.push({ item: group[k], answer: s.value });
-        else out.failed ??= { reason: s.reason };
-      });
+      for (const [k, s] of settled.entries()) if (s.status === "fulfilled") await use(group[k], s.value);
+      const failure = settled.find((s) => s.status === "rejected");
+      if (failure) return { failed: { reason: failure.reason } };
     }
-    return out;
+    return {};
   }
   function batchingFetch(http2) {
     let waiting2 = [];
@@ -6817,16 +6815,19 @@
     return studio ? thePornDbId(studio.uuid) : null;
   }
   async function stashDbStudiosOf(host, stashdb, studios, now) {
-    const out = /* @__PURE__ */ new Map();
+    const pairings = /* @__PURE__ */ new Map();
     const toAsk2 = [];
-    for (const studio of new Map(studios.map((s) => [s.id, s])).values()) {
+    const seen = /* @__PURE__ */ new Set();
+    for (const studio of studios) {
+      if (seen.has(studio.id)) continue;
+      seen.add(studio.id);
       if (sourceOfId(studio.id) !== "theporndb" || !stashdb.studiosLike) continue;
       const known2 = await freshStashDbStudios(host, studio.id, now);
-      if (known2) out.set(studio.id, known2);
+      if (known2) pairings.set(studio.id, known2);
       else toAsk2.push(studio);
     }
-    const { answers, failed } = await askTogether(toAsk2, (studio) => stashdb.studiosLike(studio.name, studio.url ?? null, (s) => sameStudioAcrossSources(studio, s)));
-    for (const { item: studio, answer: found } of answers) {
+    const ask2 = (studio) => stashdb.studiosLike(studio.name, studio.url ?? null, (s) => sameStudioAcrossSources(studio, s));
+    const { failed } = await askTogether(toAsk2, ask2, async (studio, found) => {
       const same2 = found.filter((s) => sameStudioAcrossSources(studio, s));
       const named3 = same2.length > 0 ? [] : found.filter((s) => sameStudioName(studio, s));
       const pairing = { ids: [...same2, ...named3].map((s) => s.id), nameOnly: named3.length > 0 };
@@ -6835,10 +6836,9 @@
       const group = await readJSON(host.kv, key, (v) => typeof v === "object" && !Array.isArray(v)) ?? {};
       group[thePornDBUuidOf(studio.id)] = { ...pairing, at: now };
       await Promise.resolve(host.kv.put(key, JSON.stringify(group))).catch(() => void 0);
-      out.set(studio.id, pairing);
-    }
-    if (failed) throw failed.reason;
-    return out;
+      pairings.set(studio.id, pairing);
+    });
+    return { pairings, ...failed ? { failed } : {} };
   }
   async function freshStashDbStudios(host, tpdbStudioId, now) {
     const known2 = (await readJSON(host.kv, pairKey(tpdbStudioId), (v) => typeof v === "object" && !Array.isArray(v)))?.[thePornDBUuidOf(tpdbStudioId)];
@@ -6880,15 +6880,23 @@
     const key = await readApiKey(host);
     return key ? stashdbSource(stashdbFor(host, key)) : null;
   }
-  async function matchesOf(studioScenesFrom, id, ours, matches) {
+  async function freshPairings(host, scenes3, now) {
     const out = /* @__PURE__ */ new Map();
-    const days = [...new Set(ours.map((s) => s.release_date))].sort();
+    for (const id of new Set(scenes3.map((s) => s.studio.id))) {
+      const fresh3 = await freshStashDbStudios(host, id, now);
+      if (fresh3) out.set(id, fresh3);
+    }
+    return out;
+  }
+  async function matchesOf(studioScenesFrom, stashStudioId, asked2, matches) {
+    const out = /* @__PURE__ */ new Map();
+    const days = [...new Set(asked2.map((s) => s.release_date))].sort();
     let from = days[0];
     while (from !== void 0) {
       const read9 = [];
       let readTo = null;
       for (let page = 1; ; page++) {
-        const got = await studioScenesFrom(from, [id], page, STASHDB_PAGE);
+        const got = await studioScenesFrom(from, [stashStudioId], page, STASHDB_PAGE);
         read9.push(...got.scenes);
         const last = got.scenes.at(-1)?.release_date ?? null;
         if (got.scenes.length < STASHDB_PAGE || page * STASHDB_PAGE >= got.count) break;
@@ -6899,8 +6907,8 @@
       }
       const start = from;
       const whole3 = (d) => d >= start && (readTo === null || d < readTo);
-      for (const s of ours) {
-        const found = whole3(s.release_date) ? read9.filter((t) => matches(s, t, id)) : [];
+      for (const s of asked2) {
+        const found = whole3(s.release_date) ? read9.filter((t) => matches(s, t, stashStudioId)) : [];
         if (found.length > 0) out.set(s.id, found);
       }
       from = readTo === null ? void 0 : days.find((d) => d >= readTo);
@@ -6913,27 +6921,30 @@
     const source = stashdb === void 0 ? await stashDbBeside(host) : stashdb;
     if (!source?.studioScenesFrom || scenes3.length === 0) return out;
     const ours = scenes3.filter((s) => s.studio && sourceOfId(s.studio.id) === "theporndb");
-    const pairings = asked2.freshPairingsOnly ? /* @__PURE__ */ new Map() : await stashDbStudiosOf(host, source, ours.map((s) => s.studio), now);
-    if (asked2.freshPairingsOnly) {
-      for (const id of new Set(ours.map((s) => s.studio.id))) {
-        const fresh3 = await freshStashDbStudios(host, id, now);
-        if (fresh3) pairings.set(id, fresh3);
-      }
-    }
+    const { pairings, failed: unpaired } = asked2.freshPairingsOnly ? { pairings: await freshPairings(host, ours, now), failed: void 0 } : await stashDbStudiosOf(host, source, ours.map((s) => s.studio), now);
     const byStudio = /* @__PURE__ */ new Map();
     for (const s of ours) {
-      const ids = pairings.get(s.studio.id)?.ids ?? [];
+      const pairing = pairings.get(s.studio.id);
+      if (!pairing && unpaired) out.unchecked.add(s.id);
+      const ids = pairing?.ids ?? [];
       if (ids.length > 0) out.studios.set(s.studio.id, ids);
       if (s.release_date) for (const id of ids) byStudio.set(id, [...byStudio.get(id) ?? [], s]);
     }
-    const { answers, failed } = await askTogether([...byStudio], ([id, theirs]) => matchesOf(source.studioScenesFrom, id, theirs, matches));
-    if (failed) throw failed.reason;
-    for (const { answer: answer4 } of answers) {
-      for (const [id, found] of answer4) {
+    const unread2 = new Map(byStudio);
+    const { failed } = await askTogether([...byStudio], ([stashStudioId, theirs]) => matchesOf(source.studioScenesFrom, stashStudioId, theirs, matches), ([stashStudioId], matched) => {
+      unread2.delete(stashStudioId);
+      for (const [id, found] of matched) {
         out.scenes.add(id);
         const known2 = out.matches.get(id) ?? [];
         out.matches.set(id, [...known2, ...found.filter((t) => !known2.some((k) => k.id === t.id))]);
       }
+    });
+    const failure = unpaired ?? failed;
+    if (failure && !asked2.partly) throw failure.reason;
+    for (const s of [...unread2.values()].flat()) out.unchecked.add(s.id);
+    for (const id of out.unchecked) {
+      out.scenes.delete(id);
+      out.matches.delete(id);
     }
     if (!asked2.countsAsMatch) {
       for (const [id, found] of [...out.matches]) {
@@ -6963,7 +6974,7 @@
       STASHDB_PAGE = 25;
       performerNames2 = (s) => new Set(s.performers.flatMap(({ as, performer }) => [performer.name, ...performer.aliases ?? [], ...as ? [as] : []]).map(plain).filter((n2) => n2 !== ""));
       surelySame = (tpdb, match) => tpdb.performers.length > 0 && match.performers.length > 0 && sameTitle(tpdb.title, match.title);
-      heldNone = () => ({ scenes: /* @__PURE__ */ new Set(), matches: /* @__PURE__ */ new Map(), studios: /* @__PURE__ */ new Map() });
+      heldNone = () => ({ scenes: /* @__PURE__ */ new Set(), matches: /* @__PURE__ */ new Map(), studios: /* @__PURE__ */ new Map(), unchecked: /* @__PURE__ */ new Set() });
     }
   });
 
@@ -7155,17 +7166,18 @@
         toAsk2.push(performer);
       }
     }
-    const { answers, failed } = await askTogether(toAsk2, async (performer) => {
+    const ask2 = async (performer) => {
       const linked = performer.identity?.stashdb ? await aliveStashDbPerformer(stashdb, performer.identity.stashdb) : null;
       if (linked) return refOf2(linked);
       if (!stashdb.performersByName) return null;
       const same2 = samePerformerAcrossSources(factsOf(performer), await stashdb.performersByName(performer.name));
       return same2 ? refOf2(same2) : null;
-    });
-    for (const { item: performer, answer: ref } of answers) {
+    };
+    const { failed } = await askTogether(toAsk2, ask2, async (performer, found) => {
+      const ref = found ?? (await readPair(host.kv, performer.id).catch(() => null))?.stashdb ?? null;
       await pair(performer.id, ref);
       if (ref) out.set(performer.id, ref);
-    }
+    });
     if (failed && !(failed.reason instanceof StashDBError)) throw failed.reason;
     return out;
   }
@@ -7482,12 +7494,13 @@
     const fits = (s) => keptKind(s, lists) && !creatorSites.has(s.id) && keepScene(s, filters) && (showUpcoming || !isUpcoming(s, today));
     const beside = await stashDbBeside(host);
     const asked2 = scenes3.filter((s) => !s.deleted && !local2.has(s.id) && fits(s));
-    const stashdb = await stashDbHolds(host, asked2, nowMs, beside);
-    const wanted2 = scenes3.filter((s) => !s.deleted && (local2.has(s.id) || fits(s) && !stashdb.scenes.has(s.id)));
+    const stashdb = await stashDbHolds(host, asked2, nowMs, beside, options.partly ? { partly: true } : {});
+    const wanted2 = scenes3.filter((s) => !s.deleted && (local2.has(s.id) || fits(s) && !stashdb.scenes.has(s.id) && !stashdb.unchecked.has(s.id)));
+    const unchecked = stashdb.unchecked.size;
     const held2 = new Map([...stashdb.matches].filter(([, found]) => found.length === 1).map(([id, found]) => [id, found[0]]));
     const twins2 = beside && wanted2.length + held2.size > 0 ? await stashDbPerformersOf(host, beside, [...wanted2, ...asked2.filter((s) => held2.has(s.id))], held2, nowMs) : /* @__PURE__ */ new Map();
     const inPlace = options.inPlace && held2.size > 0 ? await keepStashDbInPlace(host, [...held2.values()], filters, nowMs) : [];
-    if (wanted2.length === 0) return { written: [], leftOut: given.length, inPlace, creatorSites };
+    if (wanted2.length === 0) return { written: [], leftOut: given.length, inPlace, creatorSites, unchecked };
     const available = await new ReleaseStore(host).availability(wanted2.map((s) => s.id));
     const written = wanted2.map((each) => withStashDbPerformers(each, twins2));
     const items = written.map((s) => local2.has(s.id) ? withLocalFile(sceneToItem(s, true, filters)) : sceneToItem(s, available.has(s.id), filters));
@@ -7498,7 +7511,7 @@
     }
     await Promise.resolve(host.kv.put(HELD_KEY, "1")).catch(() => void 0);
     await rememberNames(host, wanted2);
-    return { written: items, leftOut: given.length - wanted2.length, inPlace, creatorSites };
+    return { written: items, leftOut: given.length - wanted2.length, inPlace, creatorSites, unchecked };
   }
   async function keepStashDbInPlace(host, twins2, filters, nowMs) {
     const unique3 = [...new Map(twins2.map((t) => [t.id, t])).values()];
@@ -13501,18 +13514,19 @@ Answer with the JSON object only.` }
     for (let i = 0; i < studios.length; i += STUDIOS_A_KEEP) {
       try {
         if (Date.now() >= until2) throw new Error("The Viewer's time ran out");
-        const kept2 = await keepFetched(bounded, studios.slice(i, i + STUDIOS_A_KEEP).flat(), now);
+        const kept2 = await keepFetched(bounded, studios.slice(i, i + STUDIOS_A_KEEP).flat(), now, true);
         out.written += kept2.written.length;
         out.shown += kept2.written.length + kept2.inPlace.length;
+        if (kept2.unchecked > 0) return { ...out, whole: false };
       } catch {
         return { ...out, whole: false };
       }
     }
     return out;
   }
-  async function keepFetched(host, scenes3, now) {
+  async function keepFetched(host, scenes3, now, partly = false) {
     const fits = await stashDbKeyRemoved(host) ? await mayBeStashDbs(host, scenes3) : /* @__PURE__ */ new Set();
-    const kept2 = await keepThePornDBScenes(host, fits.size > 0 ? scenes3.filter((s) => !fits.has(s.id)) : scenes3, now, { inPlace: true });
+    const kept2 = await keepThePornDBScenes(host, fits.size > 0 ? scenes3.filter((s) => !fits.has(s.id)) : scenes3, now, { inPlace: true, ...partly ? { partly: true } : {} });
     await noteLookedUp(host, [...kept2.written.map((i) => i.id), ...kept2.inPlace], now);
     return kept2;
   }
