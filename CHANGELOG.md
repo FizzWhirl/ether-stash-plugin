@@ -31,6 +31,10 @@ libraries, are not touched.
   early when some rows of a page were left out, however far down the list. Random pages are full too,
   and a list sorted by your rating keeps to the number of Scenes you filter by.
 
+- **Fewer Scenes shown twice with StashDB and ThePornDB:** a Studio with the same name on both but a
+  different web site on each was taken for two Studios. A Scene of it with the same title, day and a
+  Performer in common now counts as the same Scene. To Merge those already in your Catalogue, press
+  **Run now** on **ThePornDB Scenes into StashDB** (hours for a large Catalogue).
 - **Performers sort with ThePornDB alone:** those with the most Scenes in your Catalogue come first,
   with their number of Scenes, then ThePornDB's others. Name, date added, date changed and random
   work too; a sort ThePornDB does not have says so.

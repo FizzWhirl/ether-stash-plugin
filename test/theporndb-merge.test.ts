@@ -373,6 +373,28 @@ describe("a StashDB key added later: ThePornDB Scenes StashDB holds are Merged",
     assert.deepEqual(await history(w, `tpdb-${part2.id}`), [2, 0, 300, 80]);
   }));
 
+  it("Merges a Scene whose Studio ThePornDB puts at its network's address, by the name; another title stays", withClock(T0, async () => {
+    const network = { ...onlyBBC, url: "https://pervypass.com" };
+    const w = await install([{ ...booty, site: network }, { ...late, site: network }]);
+    w.tpdb.sites = [network];
+    w.addStashDB();
+    w.db.scenes.push({ ...stashBooty(), id: "s2", title: "Checked Out", release_date: "2026-12-14" });
+    await runBackgroundWork(w);
+    const shown = await listed(w);
+    assert.ok(shown.includes(S1) && !shown.includes(BOOTY), "Merged");
+    assert.ok(shown.includes(LATE), "the same day and Performer at a Studio of that name, with another title: left as it is");
+  }));
+
+  it("does not Merge by the Studio's name alone when another StashDB Scene of it that day has the Performer too", withClock(T0, async () => {
+    const network = { ...onlyBBC, url: "https://pervypass.com" };
+    const w = await install([{ ...booty, site: network }]);
+    w.tpdb.sites = [network];
+    w.db.scenes.push({ ...stashBooty(), id: "s2", title: "Behind The Booty BTS" });
+    w.addStashDB();
+    await runBackgroundWork(w);
+    assert.ok((await listed(w)).includes(BOOTY));
+  }));
+
   it("does not Merge two held ThePornDB Scenes into one StashDB Scene", withClock(T0, async () => {
     const again = { ...scene(6, "Behind The Booty", "2026-12-10"), site: { ...onlyBBC } };
     const w = await install([booty, again]);

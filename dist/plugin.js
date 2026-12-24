@@ -6789,10 +6789,12 @@
     const host = httpParts(/^[a-z][a-z0-9+.-]*:\/\//i.test(text3) ? text3 : `https://${text3}`)?.hostname ?? "";
     return host.replace(/^www\./, "") || null;
   }
-  function sameStudioAcrossSources(tpdb, stash, addressNeeded = false) {
-    if (stash.deleted) return false;
+  function sameStudioName(tpdb, stash) {
     const name = plain(tpdb.name);
-    if (!name || ![stash.name, ...stash.aliases ?? []].some((n2) => plain(n2) === name)) return false;
+    return !stash.deleted && name !== "" && [stash.name, ...stash.aliases ?? []].some((n2) => plain(n2) === name);
+  }
+  function sameStudioAcrossSources(tpdb, stash, addressNeeded = false) {
+    if (!sameStudioName(tpdb, stash)) return false;
     const host = siteOf(tpdb.url);
     if (host === null) return !addressNeeded;
     return (stash.urls ?? []).some((u) => siteOf(u.url) === host);
@@ -6803,22 +6805,24 @@
     return studio ? thePornDbId(studio.uuid) : null;
   }
   async function stashDbStudiosOf(host, stashdb, studio, now) {
-    if (sourceOfId(studio.id) !== "theporndb" || !stashdb.studiosLike) return [];
+    if (sourceOfId(studio.id) !== "theporndb" || !stashdb.studiosLike) return { ids: [], nameOnly: false };
     const key = pairKey(studio.id);
     const uuid2 = thePornDBUuidOf(studio.id);
     const known2 = (await readJSON(host.kv, key, (v) => typeof v === "object" && !Array.isArray(v)))?.[uuid2];
-    if (fitsPair(known2) && now - known2.at < PAIR_AGAIN_MS) return known2.ids;
+    if (fitsPair(known2) && now - known2.at < PAIR_AGAIN_MS) return known2;
     const found = await stashdb.studiosLike(studio.name, studio.url ?? null, (s) => sameStudioAcrossSources(studio, s));
-    const ids = found.filter((s) => sameStudioAcrossSources(studio, s)).map((s) => s.id);
+    const same2 = found.filter((s) => sameStudioAcrossSources(studio, s));
+    const named3 = same2.length > 0 ? [] : found.filter((s) => sameStudioName(studio, s));
+    const pairing = { ids: [...same2, ...named3].map((s) => s.id), nameOnly: named3.length > 0 };
     for (const s of found) if (sameStudioAcrossSources(studio, s, true)) await noteStudioTwin(host.kv, s.id, studio.id);
     const group = await readJSON(host.kv, key, (v) => typeof v === "object" && !Array.isArray(v)) ?? {};
-    group[uuid2] = { ids, at: now };
+    group[uuid2] = { ...pairing, at: now };
     await Promise.resolve(host.kv.put(key, JSON.stringify(group))).catch(() => void 0);
-    return ids;
+    return pairing;
   }
   async function freshStashDbStudios(host, tpdbStudioId, now) {
     const known2 = (await readJSON(host.kv, pairKey(tpdbStudioId), (v) => typeof v === "object" && !Array.isArray(v)))?.[thePornDBUuidOf(tpdbStudioId)];
-    return fitsPair(known2) && now - known2.at < PAIR_AGAIN_MS ? known2.ids : null;
+    return fitsPair(known2) && now - known2.at < PAIR_AGAIN_MS ? known2 : null;
   }
   async function rememberedStashDbStudios(host, tpdbStudioId) {
     const known2 = (await readJSON(host.kv, pairKey(tpdbStudioId), (v) => typeof v === "object" && !Array.isArray(v)))?.[thePornDBUuidOf(tpdbStudioId)];
@@ -6838,7 +6842,7 @@
       PAIR_AGAIN_MS = 7 * 24 * 60 * 6e4;
       STUDIO_PAIR_PREFIX = "theporndb/pair/studio/";
       pairKey = (tpdbStudioId) => STUDIO_PAIR_PREFIX + fnvBucket(thePornDBUuidOf(tpdbStudioId));
-      fitsPair = (p) => !!p && Array.isArray(p.ids) && typeof p.at === "number";
+      fitsPair = (p) => !!p && Array.isArray(p.ids) && typeof p.nameOnly === "boolean" && typeof p.at === "number";
     }
   });
 
@@ -6862,15 +6866,17 @@
     if (!source?.studioScenesFrom || scenes3.length === 0) return out;
     const byStudio = /* @__PURE__ */ new Map();
     const unpaired = /* @__PURE__ */ new Set();
+    const byNameOnly = /* @__PURE__ */ new Set();
     for (const s of scenes3) {
       if (!s.studio || sourceOfId(s.studio.id) !== "theporndb" || unpaired.has(s.studio.id)) continue;
       if (!out.studios.has(s.studio.id)) {
-        const paired2 = asked2.freshPairingsOnly ? await freshStashDbStudios(host, s.studio.id, now) ?? [] : await stashDbStudiosOf(host, source, s.studio, now);
-        if (paired2.length === 0) {
+        const paired2 = asked2.freshPairingsOnly ? await freshStashDbStudios(host, s.studio.id, now) : await stashDbStudiosOf(host, source, s.studio, now);
+        if (!paired2 || paired2.ids.length === 0) {
           unpaired.add(s.studio.id);
           continue;
         }
-        out.studios.set(s.studio.id, paired2);
+        out.studios.set(s.studio.id, paired2.ids);
+        if (paired2.nameOnly) byNameOnly.add(s.studio.id);
       }
       if (s.release_date) for (const id of out.studios.get(s.studio.id)) byStudio.set(id, [...byStudio.get(id) ?? [], s]);
     }
@@ -6895,6 +6901,7 @@
         for (const s of ours) {
           const found = whole3(s.release_date) ? read9.filter((t) => matches(s, t, id)) : [];
           if (found.length === 0) continue;
+          if (byNameOnly.has(s.studio.id) && !asked2.countsAsMatch && !found.some((t) => sameByTitleToo(s, t))) continue;
           out.scenes.add(s.id);
           const known2 = out.matches.get(s.id) ?? [];
           out.matches.set(s.id, [...known2, ...found.filter((t) => !known2.some((k) => k.id === t.id))]);
@@ -6907,10 +6914,9 @@
   function strictTwin(scene, matches) {
     const twins2 = [...new Map((matches ?? []).map((t) => [t.id, t])).values()];
     const twin = twins2.length === 1 ? twins2[0] : null;
-    if (!twin || scene.performers.length === 0 || twin.performers.length === 0) return null;
-    return sameTitle(scene.title, twin.title) ? twin : null;
+    return twin && sameByTitleToo(scene, twin) ? twin : null;
   }
-  var STASHDB_PAGE, performerNames2, heldNone;
+  var STASHDB_PAGE, performerNames2, sameByTitleToo, heldNone;
   var init_gap_fill = __esm({
     "src/theporndb/gap-fill.ts"() {
       "use strict";
@@ -6921,6 +6927,7 @@
       init_studio_pairs();
       STASHDB_PAGE = 25;
       performerNames2 = (s) => new Set(s.performers.flatMap(({ as, performer }) => [performer.name, ...performer.aliases ?? [], ...as ? [as] : []]).map(plain).filter((n2) => n2 !== ""));
+      sameByTitleToo = (tpdb, match) => tpdb.performers.length > 0 && match.performers.length > 0 && sameTitle(tpdb.title, match.title);
       heldNone = () => ({ scenes: /* @__PURE__ */ new Set(), matches: /* @__PURE__ */ new Map(), studios: /* @__PURE__ */ new Map() });
     }
   });
