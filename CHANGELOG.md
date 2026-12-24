@@ -206,6 +206,10 @@ libraries, are not touched.
   Tags lists counted only the Scenes that build wrote, leaving out ThePornDB's and those Viewers looked
   up. The counts now cover every Scene in Ether, and in a Catalogue of up to 10,000 Scenes are taken
   again every hour. StashDB's Scope on the Status page shows a build's Scenes as soon as it ends.
+- **Tag, Studio and Performer lists open sooner with both sources:** the add-on read ThePornDB page
+  after page for Scenes StashDB lacks, so a Tag's list could take over 15 seconds and fail in StashFlow.
+  It now reads only as far back as the page shown reaches, and stops sooner when ThePornDB is slow:
+  the Scenes still missing then show on a later visit.
 - **StashDB added to a ThePornDB install:** Needs attention and Test say when StashDB's Scenes are not
   imported yet, and to press Build the Catalogue in **Plugin setup**, on the add-on's Overview tab; the
   StashDB tab of settings says so too. The ThePornDB token is checked ahead of the add-on's own requests, so

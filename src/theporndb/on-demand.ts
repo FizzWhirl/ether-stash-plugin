@@ -23,8 +23,8 @@
 // shown as it (`pairedTag`, `tagQuery`), always, beside StashDB's ask.
 //
 // **A StashDB Studio's or Performer's list** (both keys, the Owner's decision of 2026-12-19,
-// "Cheaper") asks its ThePornDB twin's list the same way (`besideList`), the same ask, deadline,
-// pace, coverage and held-only rule, but only where ThePornDB clearly has more Scenes of it than
+// "Cheaper") asks its ThePornDB twin's list the same way (`besideList`), the same ask, pace
+// and held-only rule, read no further by date than the page shown (`lookups.ts`, `HeldDay`), but only where ThePornDB clearly has more Scenes of it than
 // StashDB (`stashdb-lists.ts`: the pairings kept, a verdict asked once a month). What is kept shows
 // among StashDB's Scenes in date order, and the count stays what is held.
 //
@@ -233,7 +233,8 @@ function thePornDBReader(host: Host, tpdb: ThePornDB, ask: Ask, answerBy: number
       const kept = await keepInRequest(host, got.scenes, now, answerBy);
       const more = page === 1 ? await otherLists(kept.shown) : 0;
       // `shown` is of the Scenes' own list alone: later pages follow it, and the other lists answer rows without the words too.
-      return { count: got.count, scenes: got.scenes.length, ...kept, written: kept.written + more };
+      const through = got.scenes.at(-1)?.release_date;
+      return { count: got.count, scenes: got.scenes.length, ...(through && ask.kind !== "search" ? { through } : {}), ...kept, written: kept.written + more };
     },
     finish: () => rememberThePornDBNumbers(host, numbers),
   };

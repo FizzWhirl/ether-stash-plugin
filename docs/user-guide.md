@@ -253,7 +253,8 @@ missing Scenes too. Opening a StashDB Studio's or Performer's page in StashFlow 
 the same Studio's or Performer's Scenes from ThePornDB while the Viewer waits, newest first, as a
 ThePornDB Studio's page does, but only where ThePornDB clearly has more of them: at least 20 Scenes
 more than StashDB, and at least a tenth more. The Scenes StashDB lacks then show among StashDB's in
-date order, and the page counts StashDB's Scenes plus those kept. Whether ThePornDB has more is
+date order, and the page counts StashDB's Scenes plus those kept. ThePornDB is read only as far back
+as the page shown reaches; when it is slow, what is still missing shows on a later visit. Whether ThePornDB has more is
 asked once a month a Studio or Performer (one ThePornDB request and one StashDB request); a Studio
 with 10,000 Scenes or more on ThePornDB (its count stops there) is left as StashDB's. A Studio is
 taken as the same here only when its name and web site agree, and a Performer only once paired. The feed asks StashDB first, and ThePornDB only for a Release StashDB has no
