@@ -245,6 +245,36 @@ describe("The Rolling window after a Merge", () => {
     assert.equal(await w.h.kv.get(`damaged/${keys[0]}`), "[1");
   }));
 
+  it("damaged redirects cost no Merged ThePornDB Scene its hidden item, with no StashDB key to Merge again", withClock(T0, async () => {
+    const w = await install();
+    await mergedByAnEarlierBuild(w);
+    const twins = JSON.stringify({ [TO(1)]: [FROM(1)], [TO(2)]: [FROM(2)] });
+    await w.h.kv.put("theporndb/merge/twins/0", twins);
+    const damage = async () => {
+      for (const key of await w.h.kv.list("theporndb/merge/into/")) await w.h.kv.put(key, "[1");
+    };
+    const hidden = () => w.h.storedItems(KIND).filter(isHiddenFromLists).map((i) => i.id).sort();
+    await damage();
+    await passes(w, 4);
+    assert.deepEqual(hidden(), [FROM(1), FROM(2)].sort());
+    assert.deepEqual(await mergedInto(w.h.kv, [FROM(1), FROM(2)]), new Map([[FROM(1), TO(1)], [FROM(2), TO(2)]]), "mended as a pass starts");
+    // Nor when nothing can say what was Merged.
+    await damage();
+    await w.h.kv.delete("theporndb/merge/twins/0");
+    days(1);
+    await passes(w, 4);
+    assert.deepEqual(hidden(), [FROM(1), FROM(2)].sort());
+  }));
+
+  it("a hidden StashDB Scene is judged as any other: only a Merge hides a Scene for good", withClock(T0, async () => {
+    const w = await install();
+    await mergedByAnEarlierBuild(w);
+    const item = w.h.storedItems(KIND).find((i) => i.id === TO(1))!;
+    await w.h.kinds.upsert(KIND, [hiddenFromLists(item)]);
+    await passes(w, 4);
+    assert.deepEqual(heldStash(w), [], "removed with the untouched one that is shown");
+  }));
+
   it("Run now over damaged redirects keeps the proposals of what was Merged", withClock(T0, async () => {
     const w = await install();
     w.addStashDB();
@@ -277,7 +307,7 @@ describe("The Rolling window after a Merge", () => {
     assert.deepEqual(heldStash(w), []);
   }));
 
-  it("where nothing was ever Merged, a pass reads no redirect: one listing, however many Scenes", withClock(T0, async () => {
+  it("where nothing was ever Merged, a pass reads no redirect: two listings, however many Scenes", withClock(T0, async () => {
     const w = await install();
     w.addStashDB();
     await w.h.kinds.upsert(KIND, Array.from({ length: 300 }, (_, k) => ({ id: TO(1000 + k), level: "scene", title: `Old ${k}`, released: Date.parse("2026-09-10") / 1000, hints: { date: "2026-09-10", stash: { studio: null, performers: [] } } }) as KindItemInput));
@@ -288,7 +318,7 @@ describe("The Rolling window after a Merge", () => {
     w.h.kv.list = (prefix?: string) => (prefix === "theporndb/merge/into/" && lists++, list(prefix));
     w.h.kv.get = (key: string) => (reads++, get(key));
     while (!(await removalTask.step(w.h, Date.now(), undefined)).done);
-    assert.equal(lists, 1);
+    assert.equal(lists, 2, "one to mend damaged keys as the pass starts, one to judge by");
     // The lookup records' 256 keys and the Local index's are read whatever was Merged.
     assert.ok(reads < 900, `${reads} reads`);
   }));
