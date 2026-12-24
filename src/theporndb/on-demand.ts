@@ -259,8 +259,8 @@ export function viewerThePornDB(tpdb: ThePornDB, until: number, waits = true): T
 
 /**
  * Studios whose Scenes one keep of a Viewer's page takes: two full groups of StashDB's requests
- * (`askTogether`) for the Studios and two for their Scenes, so a page of 25 is kept in two or
- * three parts, and the first shows though the time runs out in a later one.
+ * (`askTogether`) for the Studios and two for their Scenes, so a page of more Studios is
+ * kept in parts, and the first shows though the time runs out in a later one.
  */
 const STUDIOS_A_KEEP = 12;
 

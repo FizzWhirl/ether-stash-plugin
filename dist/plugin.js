@@ -19727,6 +19727,17 @@ Answer with the JSON object only.` }
     await putMakingRoom(kv, twinKey(k), JSON.stringify({ ...twins2, [to]: next }));
     return next;
   }
+  async function dropOldProposals(kv) {
+    const kept2 = await Promise.all(Array.from({ length: TWIN_KEYS }, (_, k) => readTwins2(kv, k)));
+    const merged2 = await mergedInto(kv, kept2.flatMap((twins2) => Object.values(twins2).flat()));
+    for (const [k, twins2] of kept2.entries()) {
+      const still = Object.entries(twins2).flatMap(([to, froms]) => {
+        const done = froms.filter((from) => merged2.has(from));
+        return done.length > 0 ? [[to, done]] : [];
+      });
+      if (JSON.stringify(Object.fromEntries(still)) !== JSON.stringify(twins2)) await kv.put(twinKey(k), JSON.stringify(Object.fromEntries(still)));
+    }
+  }
   function joined(kept2, moved2) {
     const key = (c) => c.infoHash?.toLowerCase() ?? c.nzbRef ?? c.torrentRef ?? c.magnet ?? c.title;
     const seen = new Set(kept2.map(key));
@@ -19890,6 +19901,7 @@ Answer with the JSON object only.` }
     return { cursor: at };
   }
   async function proposeStep(host, now, pass, keys) {
+    if (pass.cursor === void 0) await dropOldProposals(host.kv);
     const shown = await nextShown(host, pass.cursor);
     if ("end" in shown) {
       await savePass(host, { ...pass, phase: "merge", cursor: void 0, twins: 0 });
