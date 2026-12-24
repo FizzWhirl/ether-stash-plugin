@@ -26,7 +26,7 @@ import type { TpdbScene, TpdbSite } from "../src/theporndb/client.ts";
 import { keepThePornDBScenes } from "../src/theporndb/keep.ts";
 import { THEPORNDB_KEY_SECRET } from "../src/theporndb/key.ts";
 import { thePornDBMergeStep } from "../src/theporndb/merge.ts";
-import { noteMergedInto } from "../src/theporndb/merged.ts";
+import { mergedInto, noteMergedInto } from "../src/theporndb/merged.ts";
 import { sceneFromThePornDB } from "../src/theporndb/source.ts";
 import { endTurn, takeTurn } from "../src/theporndb/turns.ts";
 
@@ -286,4 +286,17 @@ describe("A StashDB Scene from before the Scope's year whose last Local file goe
     await remove(1);
     assert.deepEqual(heldStash(w), [TO(2)]);
   }));
+});
+
+describe("noting a Merge", () => {
+  it("never writes a key back without the redirects it could not read", async () => {
+    const h = new MemoryHost();
+    const [a, b] = ["tpdb-3e000000-0000-4000-8000-000000000001", "tpdb-3e000000-0000-4000-8000-000000000002"];
+    await noteMergedInto(h.kv, a, TO(1));
+    const get = h.kv.get.bind(h.kv);
+    h.kv.get = () => { throw new Error("plugins: storage busy"); };
+    await assert.rejects(noteMergedInto(h.kv, b, TO(2)));
+    h.kv.get = get;
+    assert.deepEqual([...(await mergedInto(h.kv, [a, b]))], [[a, TO(1)]]);
+  });
 });

@@ -29,7 +29,7 @@
 // `touchedCheck` reads what every Scene shares once (the Viewers' histories, Favourites, the Ether
 // touches, the Packs' records), then answers each Scene with at most the two Local indexes' keys,
 // each read once however many Scenes share it: the removal task asks it for a page of 1,000. The Merged
-// ids are read only for a StashDB Scene nothing else Touched (`mergedIntoScene`), and only one Merged
+// ids (`mergedIntoScene`) are asked for only when nothing else Touched a StashDB Scene, and only one Merged
 // into has its hidden ThePornDB Scenes read back, one item each.
 
 import { heldSceneItem } from "../catalogue/held-item.ts";
@@ -125,10 +125,10 @@ function readOnce(kv: KvService): KvService {
 }
 
 /**
- * The check of whether a held Scene is Touched, as storage is now. `mergedInto`: the ThePornDB Scenes
+ * The check of whether a held Scene is Touched, as storage is now. `mergedFrom`: the ThePornDB Scenes
  * Merged into a StashDB Scene, when the caller reads them too.
  */
-export async function touchedCheck(host: Host, mergedInto = mergedIntoScene(host.kv)): Promise<(scene: HeldScene) => Promise<boolean>> {
+export async function touchedCheck(host: Host, mergedFrom = mergedIntoScene(host.kv)): Promise<(scene: HeldScene) => Promise<boolean>> {
   const kv = host.kv;
   const [watched, favourites, stashDbWalks, thePornDBWalks, ether, packs] = await Promise.all([watchedScenes(kv), allFavourites(kv), stashDbHistoryWalks(host), thePornDBHistoryWalks(host), etherTouchedScenes(kv), packScenes(kv)]);
   const walks = { studios: new Set([...stashDbWalks.studios, ...thePornDBWalks.studios]), performers: new Set([...stashDbWalks.performers, ...thePornDBWalks.performers]) };
@@ -162,7 +162,7 @@ export async function touchedCheck(host: Host, mergedInto = mergedIntoScene(host
   return async (scene) => {
     if (await touchedItself(scene)) return true;
     if (sourceOfId(scene.id) !== "stashdb") return false;
-    for (const id of await mergedInto(scene.id)) {
+    for (const id of await mergedFrom(scene.id)) {
       const item = await heldSceneItem(host, id);
       const merged: HeldScene = item ? heldSceneOf(item) : { id, studio: null, parent: null, performers: [], localFile: false };
       // Its Local files became the StashDB Scene's; the hidden item's mark of them is never taken off.

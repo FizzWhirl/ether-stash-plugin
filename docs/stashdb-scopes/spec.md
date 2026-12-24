@@ -483,7 +483,7 @@ And what is looked up is kept for good, so a Catalogue that starts small grows w
   the later of their lookup records counts. A Merge carries the lookup record; for one an earlier build
   made there is no repair pass: the removal reads the ThePornDB Scene's record through the redirect
   each time, which needs no run of its own before the pass and misses no Merge made meanwhile. The
-  redirects are read once a step, only when a StashDB Scene is about to be listed or removed, and one
+  redirects are read once a step, only when a StashDB Scene is past the last day its own date and record keep it, and one
   that cannot be read stops the step. The removal and the Merge task take turns (`theporndb/turns.ts`).
   - **The parent Studio in the hints (decided here):** `hints.stash.studio.parent`, the Studio's
     parent's id (StashDB's parent; ThePornDB's parent, else its network), written from now on with

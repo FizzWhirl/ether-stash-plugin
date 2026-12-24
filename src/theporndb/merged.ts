@@ -23,6 +23,14 @@ async function readGroup(kv: KvService, key: string): Promise<Record<string, str
   }
 }
 
+/** A key's redirects, throwing when they cannot be read. */
+async function readWhole(kv: Pick<KvService, "get">, key: string): Promise<Record<string, string>> {
+  const raw = await kv.get(key);
+  const group = raw ? (JSON.parse(raw) as unknown) : {};
+  if (!group || typeof group !== "object" || Array.isArray(group)) throw new Error("the Merged Scenes' record cannot be read");
+  return group as Record<string, string>;
+}
+
 /** The StashDB Scene each of these ids was Merged into, for those that were (ids lower-cased). */
 export async function mergedInto(kv: KvService, ids: string[]): Promise<Map<string, string>> {
   const out = new Map<string, string>();
@@ -56,19 +64,16 @@ export function mergedIntoScene(kv: Pick<KvService, "get" | "list">): (id: strin
   const readAll = async () => {
     const out = new Map<string, string[]>();
     for (const key of (await kv.list(INTO_PREFIX)) ?? []) {
-      const raw = await kv.get(key);
-      const group = raw ? (JSON.parse(raw) as unknown) : {};
-      if (!group || typeof group !== "object" || Array.isArray(group)) throw new Error("the Merged Scenes' record cannot be read");
-      for (const [from, to] of Object.entries(group as Record<string, string>)) out.set(to.toLowerCase(), [...(out.get(to.toLowerCase()) ?? []), from]);
+      for (const [from, to] of Object.entries(await readWhole(kv, key))) out.set(to.toLowerCase(), [...(out.get(to.toLowerCase()) ?? []), from]);
     }
     return out;
   };
   return async (id) => (await (all ??= readAll())).get(id.toLowerCase()) ?? [];
 }
 
-/** Note that `from` was Merged into `to`. */
+/** Note that `from` was Merged into `to`. Throws when the key's other redirects cannot be read: written back without them, they would be lost for good. */
 export async function noteMergedInto(kv: KvService, from: string, to: string): Promise<void> {
   const id = from.toLowerCase();
   const key = intoKey(id);
-  await putMakingRoom(kv, key, JSON.stringify({ ...(await readGroup(kv, key)), [id]: to }));
+  await putMakingRoom(kv, key, JSON.stringify({ ...(await readWhole(kv, key)), [id]: to }));
 }
