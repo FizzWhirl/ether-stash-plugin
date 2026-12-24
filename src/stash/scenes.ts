@@ -483,7 +483,7 @@ export async function sceneQuery(filter: FindFilter, sceneFilter: Record<string,
         if (c === true) facets[LOCAL_SCENE_FIELD] = ["yes"];
         else add(excludeFacets, LOCAL_SCENE_FIELD, ["yes"]);
         break;
-      // The add-on's own criterion: the Matched files Group (`groups.ts`), StashDB Scenes with a
+      // The add-on's own criterion: the Matched files Group (`groups.ts`), a source's Scenes with a
       // Local file. Outside it is "no Local file, or a Local Scene", which facets cannot say.
       case "local_matched":
         if (c !== true) throw new UnsupportedFilter("leaving out Matched files");

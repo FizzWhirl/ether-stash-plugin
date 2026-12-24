@@ -13,7 +13,7 @@
 // | `prepared` | Newly prepared | Scenes lately made Available (`playback/prepared.ts`, then the prewarm job's finished ids), newest first, Available only |
 // | `fav-newest` | Your favourites' newest | the newest Scenes with the Viewer's favourite Performers or Studios (a Studio alone, not its sub-studios), newest first; listed only to a Viewer with favourites |
 // | `unmatched` | Unmatched: every Local Scene (`local/scenes.ts`), newest first; listed once a folder is picked for the local library |
-// | `matched` | Matched files: every StashDB Scene with a Local file, newest first; listed as Unmatched is |
+// | `matched` | Matched files: every Scene of a Catalogue source with a Local file, newest first; listed as Unmatched is |
 //
 // The first three are **listed** Groups: at most `GROUP_SCENES_MAX` Scene ids, answered as the
 // trending search is (`ScenePlan.order`: one browse by id, in the list's order), so the count is
@@ -51,7 +51,7 @@ export const PREPARED_GROUP = "prepared";
 export const FAVOURITES_GROUP = "fav-newest";
 /** Every Local Scene (local library, ticket 05; grilling decision 20). */
 export const UNMATCHED_GROUP = "unmatched";
-/** Every StashDB Scene with a Local file (#123): the add-on's `local_matched` criterion. */
+/** Every Scene of a Catalogue source with a Local file (#123): the add-on's `local_matched` criterion. */
 export const MATCHED_GROUP = "matched";
 /** A listed Group holds at most this many Scenes (Ether's bound on one browse's ids is 256). */
 export const GROUP_SCENES_MAX = 200;
@@ -129,13 +129,13 @@ export async function listGroups(ctx: GroupContext): Promise<Group[]> {
     groups.push({
       id: UNMATCHED_GROUP,
       name: "Unmatched",
-      synopsis: "Your own files that StashDB does not know, as Local Scenes, newest first.",
+      synopsis: "Your own files that no Catalogue source knows, as Local Scenes, newest first.",
       criteria: { within: { local_scene: true }, outside: { local_scene: false } },
     });
     groups.push({
       id: MATCHED_GROUP,
       name: "Matched files",
-      synopsis: "StashDB Scenes you have a file of in your own folders, newest first.",
+      synopsis: "Scenes from a Catalogue source that you have a file of in your own folders, newest first.",
       criteria: { within: { local_matched: true }, outside: { local_matched: false } },
     });
   }
