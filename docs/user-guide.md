@@ -1192,7 +1192,7 @@ After that it shows:
   **Sync now** asks for a sync, which Background work runs next (**Build the Catalogue** while
   nothing is built yet).
 - **Playing:** Scenes Available (from both sources, counted again after each hourly sync in a
-  Catalogue of up to 10,000 Scenes, and in a larger one once over 1% of it has changed), new Scenes waiting to be prepared ahead, how many were prepared
+  Catalogue of up to 10,000 Scenes, and in a larger one weekly or once its size has changed by 1%), new Scenes waiting to be prepared ahead, how many were prepared
   ahead today, and the daily limit.
 - **Background work:** each kind of background work that can run on your install with its last
   run ("Last run 10 minutes ago") and, while it waits to run, for how long. Work for a source with

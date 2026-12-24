@@ -44,12 +44,13 @@
   function hiddenFromLists(item) {
     return { ...item, hidden: true, fields: { ...item.fields ?? {}, availability: "no", [LOCAL_FILE_FIELD]: "no" } };
   }
-  var LOCAL_FILE_FIELD, LOCAL_SCENE_FIELD;
+  var LOCAL_FILE_FIELD, LOCAL_SCENE_FIELD, isHiddenFromLists;
   var init_file_marks = __esm({
     "src/local/file-marks.ts"() {
       "use strict";
       LOCAL_FILE_FIELD = "localFile";
       LOCAL_SCENE_FIELD = "localScene";
+      isHiddenFromLists = (item) => item.fields?.[LOCAL_FILE_FIELD] === "no";
     }
   });
 
@@ -146,14 +147,13 @@
     if (!meta || !live4) return false;
     const r = meta.next?.recount;
     if (meta.next && !r) return false;
-    if (r?.method === RECOUNT_METHOD && (r.failures ?? 0) >= RECOUNT_TRIES) return false;
-    if (r?.method === RECOUNT_METHOD) return true;
-    return live4.coverage < 1 || !live4.fromStart || (live4.v ?? 1) < TALLY_VERSION || inEther !== void 0 && outgrown(live4, nowMs, inEther);
+    if (r?.method === RECOUNT_METHOD) return !gaveUp(r) || r.retryAt !== void 0 && nowMs >= Date.parse(r.retryAt);
+    return live4.coverage < 1 || !live4.fromStart || (live4.v ?? 1) < TALLY_VERSION || inEther !== void 0 && stale(live4, nowMs, inEther);
   }
-  function outgrown(live4, nowMs, inEther) {
+  function stale(live4, nowMs, inEther) {
+    if (live4.inEther === void 0 && inEther !== live4.scenes) return true;
     const drifted = Math.abs(inEther - (live4.inEther ?? live4.scenes)) > inEther * RECOUNT_DRIFT;
-    if (live4.inEther === void 0 && drifted) return true;
-    return (drifted || inEther <= RECOUNT_SMALL) && nowMs - Date.parse(live4.at) >= RECOUNT_EVERY_MS;
+    return nowMs - Date.parse(live4.at) >= (drifted || inEther <= RECOUNT_SMALL ? RECOUNT_EVERY_MS : RECOUNT_LARGE_MS);
   }
   function recountDue(meta, nowMs, inEther) {
     if (!needsRecount(meta, nowMs, inEther)) return false;
@@ -162,7 +162,7 @@
   }
   function recountGaveUp(meta) {
     const r = meta?.next?.recount;
-    return meta?.live && r?.method === RECOUNT_METHOD && (r.failures ?? 0) >= RECOUNT_TRIES ? r.error ?? "unknown error" : null;
+    return meta?.live && r?.method === RECOUNT_METHOD && gaveUp(r) ? r.error ?? "unknown error" : null;
   }
   function recountCursor(meta) {
     const r = meta?.next?.recount;
@@ -174,11 +174,11 @@
     if (meta?.next?.recount?.method !== RECOUNT_METHOD) return;
     await flushTally(host, "next", delta);
   }
-  async function recountStep(host, list, now, clock = Date.now, budgetMs = RECOUNT_BUDGET_MS, inEther) {
+  async function recountStep(host, list, now, { clock = Date.now, budgetMs = RECOUNT_BUDGET_MS, inEther } = {}) {
     const kv = host.kv;
     let meta = await readMeta(kv);
     if (!meta || !recountDue(meta, Date.parse(now), inEther)) return null;
-    if (meta.next?.recount?.method !== RECOUNT_METHOD) {
+    if (meta.next?.recount?.method !== RECOUNT_METHOD || gaveUp(meta.next.recount)) {
       await startTally(kv, true, null, now);
       meta = await readMeta(kv);
       meta.next.recount = { method: RECOUNT_METHOD, cursor: "" };
@@ -195,7 +195,7 @@
       do {
         const page = await list(cursor, RECOUNT_BATCH);
         if (typeof page.total === "number") total = page.total;
-        tallyItems(page.items.filter((i) => (i.level ?? "scene") === "scene" && i.fields?.[LOCAL_FILE_FIELD] !== "no"), delta);
+        tallyItems(page.items.filter((i) => (i.level ?? "scene") === "scene" && !isHiddenFromLists(i)), delta);
         const last = page.items.at(-1)?.id;
         if (!page.nextCursor || !last) done = true;
         else cursor = page.nextCursor;
@@ -213,8 +213,7 @@
         const failures = r.failures = (r.failures ?? 0) + 1;
         r.error = failure;
         retryInMs = failures < RECOUNT_TRIES ? RECOUNT_RETRY_MS * 2 ** (failures - 1) : null;
-        if (retryInMs !== null) r.retryAt = new Date(Date.parse(now) + retryInMs).toISOString();
-        else delete r.retryAt;
+        r.retryAt = new Date(Date.parse(now) + (retryInMs ?? RECOUNT_GIVE_UP_MS)).toISOString();
       } else {
         delete r.failures;
         delete r.error;
@@ -277,7 +276,7 @@
       keys: (field) => Object.keys(held2.fields.get(field) ?? {})
     };
   }
-  var COUNTED_FIELDS, LENGTH_STEP, LENGTH_MAX, TALLY_VERSION, LOOK_FIELDS, ageSpan, emptyTally, valuesOf, META_KEY, fieldKey, RECOUNT_METHOD, RECOUNT_TRIES, RECOUNT_RETRY_MS, RECOUNT_DRIFT, RECOUNT_SMALL, RECOUNT_EVERY_MS, RECOUNT_BATCH, RECOUNT_BUDGET_MS, TTL_MS, cacheOf, SURE_COVERAGE;
+  var COUNTED_FIELDS, LENGTH_STEP, LENGTH_MAX, TALLY_VERSION, LOOK_FIELDS, ageSpan, emptyTally, valuesOf, META_KEY, fieldKey, RECOUNT_METHOD, RECOUNT_TRIES, RECOUNT_RETRY_MS, RECOUNT_GIVE_UP_MS, gaveUp, RECOUNT_DRIFT, RECOUNT_SMALL, RECOUNT_EVERY_MS, RECOUNT_LARGE_MS, RECOUNT_BATCH, RECOUNT_BUDGET_MS, TTL_MS, cacheOf, SURE_COVERAGE;
   var init_counts = __esm({
     "src/stash/counts.ts"() {
       "use strict";
@@ -309,9 +308,12 @@
       RECOUNT_METHOD = "items";
       RECOUNT_TRIES = 4;
       RECOUNT_RETRY_MS = 15 * 6e4;
+      RECOUNT_GIVE_UP_MS = 24 * 60 * 6e4;
+      gaveUp = (r) => (r.failures ?? 0) >= RECOUNT_TRIES;
       RECOUNT_DRIFT = 0.01;
       RECOUNT_SMALL = 1e4;
       RECOUNT_EVERY_MS = 55 * 6e4;
+      RECOUNT_LARGE_MS = 7 * 24 * 60 * 6e4;
       RECOUNT_BATCH = 1e3;
       RECOUNT_BUDGET_MS = 12e3;
       TTL_MS = 10 * 6e4;
@@ -8898,13 +8900,13 @@
     return jsonOf((await fetchAll(host.http, [packRequest(url)]))[0]);
   }
   async function tpbPackList(host, base2, now) {
-    let stale = [];
+    let stale2 = [];
     try {
       const raw = await host.kv.get(TPB_CATALOGUE_KEY);
       const kept2 = raw ? JSON.parse(raw) : null;
       if (kept2 && Array.isArray(kept2.packs)) {
         if (typeof kept2.at === "number" && now - kept2.at < TPB_CATALOGUE_TTL_MS) return kept2.packs;
-        stale = kept2.packs;
+        stale2 = kept2.packs;
       }
     } catch {
     }
@@ -8919,7 +8921,7 @@
       }
       return packs;
     } catch {
-      return stale;
+      return stale2;
     }
   }
   function packVideoName(video) {
@@ -18518,8 +18520,9 @@ Answer with the JSON object only.` }
       if (due.kind === "sync" && !due.full) {
         const kinds = host.kinds;
         const list = async (cursor2, limit2) => kinds.items(KIND, cursor2, limit2);
-        const recount = await recountStep(host, list, now(), Date.now, RECOUNT_BUDGET_MS, inEther).catch((caught) => ({ counted: 0, total: null, done: false, error: String(caught), retryInMs: null }));
+        const recount = await recountStep(host, list, now(), { inEther }).catch((caught) => ({ counted: 0, total: null, done: false, error: String(caught), retryInMs: null }));
         if (recount) {
+          if (recount.done) await publishStatus(host, "ok", state.lastFinished);
           return !owed && (recount.done || recount.error !== void 0) ? { progress: recountProgress(recount), done: true } : { progress: recountProgress(recount), continueInMs: REQUEST_GAP_MS2 };
         }
       }
@@ -18670,7 +18673,7 @@ Answer with the JSON object only.` }
   function recountProgress(r) {
     const of = r.total !== null ? ` of ${n(r.total)}` : "";
     if (r.error) {
-      const next = r.retryInMs ? `trying again in ${Math.round(r.retryInMs / 6e4)} min` : "giving up; the counts stay estimates until the next full walk";
+      const next = r.retryInMs ? `trying again in ${Math.round(r.retryInMs / 6e4)} min` : "trying again in a day; the counts stay as they are until then";
       return `Recounting the Catalogue's Scenes from Ether failed at ${n(r.counted)}${of}: ${r.error}; ${next}`;
     }
     return r.done ? `Counted the Catalogue's ${n(r.counted)} Scenes again from Ether` : `Counting the Catalogue's Scenes again from Ether: ${n(r.counted)}${of}`;
@@ -19679,7 +19682,7 @@ Answer with the JSON object only.` }
     return true;
   }
   async function hideMerged(host, held2) {
-    if (held2.fields?.[LOCAL_FILE_FIELD] === "no") return;
+    if (isHiddenFromLists(held2)) return;
     await kindsOf(host).upsert(KIND, [hiddenFromLists(held2)]);
     await markHidden(host.kv, held2.id);
   }
@@ -23749,7 +23752,7 @@ Answer with the JSON object only.` }
       const popular = alone ? await popularCount(host, out.cursor !== void 0) : null;
       for (let p = 0; p < PAGES_A_RUN && !end; p++) {
         const page = await host.kinds.items(KIND, cursor, PAGE2);
-        const shown = page.items.filter((i) => i.fields?.[LOCAL_FILE_FIELD] !== "no");
+        const shown = page.items.filter((i) => !isHiddenFromLists(i));
         const ours = page.items.filter((i) => i.id.startsWith(THEPORNDB_PREFIX));
         sofar += shown.filter((i) => i.id.startsWith(THEPORNDB_PREFIX)).length;
         popular?.add(shown);
@@ -24332,9 +24335,9 @@ ${phrase}`);
     const absorbed = absorbRunNow(s, rn);
     for (const id of absorbed) delete run.tallies[id];
     if (s.inHand && absorbed.includes(s.inHand.task)) delete s.inHand;
-    const stale = s.wantsReadAt === void 0 || now - s.wantsReadAt >= WANTS_READ_EVERY_MS || now < s.wantsReadAt;
+    const stale2 = s.wantsReadAt === void 0 || now - s.wantsReadAt >= WANTS_READ_EVERY_MS || now < s.wantsReadAt;
     const fellDue = Object.values(s.tasks).some((r) => r.dueAt !== void 0 && r.dueAt <= now);
-    if (carried === null || stale || fellDue || absorbed.length > 0) await readWants(host, s, tasks, now);
+    if (carried === null || stale2 || fellDue || absorbed.length > 0) await readWants(host, s, tasks, now);
     await takePresses(host, s, tasks, now, rn);
     const held2 = claimedBy(rn, now);
     const views = () => viewsOf(s, tasks).map((v) => held2.has(v.id) ? { ...v, level: null } : v);
@@ -26591,6 +26594,7 @@ ${phrase}`);
   // src/status/page.ts
   init_setup();
   init_key2();
+  init_chooser();
   var STATUS_PAGE = "/ether/view/status";
   var SYNC_ACTION = "catalogue";
   var steps = () => ({
@@ -26694,10 +26698,11 @@ ${phrase}`);
     const { fullFinished, fullFilterKey, lastBuild } = catalogueState;
     const built = fullFinished && lastBuild && fullFilterKey === filterKey(await readFilters(host)) ? { built: { at: Date.parse(fullFinished), scenes: lastBuild.items } } : {};
     const scope = await scopeRows(host, await readSettings(host), { stashdb: keySaved, inEther, ...built }, now).catch(() => ({ scope: [], removal: [] }));
+    const syncTask = work.tasks[catalogueTask.id];
     const catalogue = [
       row("scenes", "Scenes in Ether", inEther !== void 0 ? n(inEther) : counts2 ? counted2(counts2, counts2.scenes) : "None yet", inEther !== void 0 || counts2 ? "default" : "muted"),
       // StashDB's sync, unless the install never had StashDB (a ThePornDB-only one: no build, no key to wait for).
-      ...keySaved || record.buildStarted !== void 0 || catalogueState.lastFinished !== null || !thePornDBKeySaved ? syncRows(catalogueState, keySaved, on, isWanted(work.tasks[catalogueTask.id]), scopeUnchosen, facts.stashDbUnbuilt, now, thePornDB !== null) : [],
+      ...keySaved || record.buildStarted !== void 0 || catalogueState.lastFinished !== null || !thePornDBKeySaved ? syncRows(catalogueState, keySaved, on, isWanted(syncTask) && syncTask?.level !== UPKEEP, scopeUnchosen, facts.stashDbUnbuilt, now, thePornDB !== null) : [],
       ...scope.scope,
       // ThePornDB's sync, once the Catalogue holds its Scenes: synced, or why not (`theporndb/sync.ts`).
       ...thePornDB ? [thePornDB] : [],
@@ -27237,8 +27242,8 @@ ${phrase}`);
     } else rows2.push(row("error", "Last sync error", "None since the last finished sync", "positive"));
     const since = whenIso(state.scenesSince, now);
     if (since) rows2.push(row("since", "Synced up to", since));
-    const gaveUp = recountGaveUp(meta);
-    if (gaveUp) rows2.push(row("counts", "Scene counts", `Estimates: recounting from Ether failed (${gaveUp})`, "warning"));
+    const gaveUp2 = recountGaveUp(meta);
+    if (gaveUp2) rows2.push(row("counts", "Scene counts", `Recounting from Ether failed; trying again within a day (${gaveUp2})`, "warning"));
     else if (recountCursor(meta)) rows2.push(row("counts", "Scene counts", "Being recounted from Ether", "default"));
     else if (meta?.live) {
       const at = whenIso(meta.live.at, now);

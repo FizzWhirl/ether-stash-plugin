@@ -20,7 +20,7 @@ import { KIND } from "../catalogue/kind.ts";
 import { THEPORNDB_PREFIX } from "../catalogue/scene-id.ts";
 import { catalogueHoldsStashDbScenes } from "../catalogue/state-key.ts";
 import type { Host } from "../host.ts";
-import { LOCAL_FILE_FIELD } from "../local/file-marks.ts";
+import { isHiddenFromLists } from "../local/file-marks.ts";
 import { n } from "../numbers.ts";
 import { relative, row, type Row } from "../status/view.ts";
 import { readJSON } from "../storage.ts";
@@ -90,7 +90,7 @@ export async function countThePornDBCatalogue(host: Host, now: number): Promise<
     const popular = alone ? await popularCount(host, out.cursor !== undefined) : null;
     for (let p = 0; p < PAGES_A_RUN && !end; p++) {
       const page = await host.kinds!.items(KIND, cursor, PAGE);
-      const shown = page.items.filter((i) => i.fields?.[LOCAL_FILE_FIELD] !== "no");
+      const shown = page.items.filter((i) => !isHiddenFromLists(i));
       const ours = page.items.filter((i) => i.id.startsWith(THEPORNDB_PREFIX));
       sofar += shown.filter((i) => i.id.startsWith(THEPORNDB_PREFIX)).length;
       popular?.add(shown);

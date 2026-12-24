@@ -95,7 +95,7 @@ import type { Host, KindItemInput, KindItemState, KvService } from "../host.ts";
 import { FOLD_MERGE_DAYS } from "../local/fold-merges.ts";
 import { mergeWatched, viewers, withEther } from "../local/fold.ts";
 import { markHidden } from "../local/hidden.ts";
-import { hiddenFromLists, LOCAL_FILE_FIELD, withLocalFile } from "../local/file-marks.ts";
+import { hiddenFromLists, isHiddenFromLists, withLocalFile } from "../local/file-marks.ts";
 import { kindsOf } from "../local/scenes.ts";
 import { fnv1a, LocalFileStore, matchedScene, type LocalFileRecord } from "../local/store.ts";
 import { n } from "../numbers.ts";
@@ -314,7 +314,7 @@ export async function mergeIntoStashDB(host: Host, from: string, to: StashScene,
 
 /** A Merged ThePornDB Scene's item hidden, if it is not yet (a failure after its Merge was noted). */
 async function hideMerged(host: Host, held: KindItemInput): Promise<void> {
-  if (held.fields?.[LOCAL_FILE_FIELD] === "no") return;
+  if (isHiddenFromLists(held)) return;
   await kindsOf(host).upsert(KIND, [hiddenFromLists(held)]);
   await markHidden(host.kv, held.id);
 }

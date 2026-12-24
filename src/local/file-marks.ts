@@ -14,6 +14,9 @@ export function withLocalFile({ hidden: _, ...item }: KindItemInput): KindItemIn
   return { ...item, fields: { ...(item.fields ?? {}), availability: "yes", [LOCAL_FILE_FIELD]: "yes" } };
 }
 
+/** Whether the item is hidden from every list (`hiddenFromLists`). */
+export const isHiddenFromLists = (item: { fields?: Record<string, unknown> }): boolean => item.fields?.[LOCAL_FILE_FIELD] === "no";
+
 /**
  * The item kept, with its id and Ether's state of it, but hidden from every list: `hidden` for
  * Ether's own library (v0.4.2), and for StashFlow's lists, which Ether still hands it to, not

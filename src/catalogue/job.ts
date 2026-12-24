@@ -43,7 +43,7 @@ import { ITEM_SHAPE, PERFORMER_IDS_SHAPE, sceneToItem } from "./item.ts";
 import { KIND } from "./kind.ts";
 import { refreshTrending } from "./trending.ts";
 import { noteKeyAnswer, noteSetup } from "../status/setup.ts";
-import { dropOrphanTally, emptyTally, flushRecounted, flushTally, promoteTally, readMeta, recountCursor, recountDue, recountStep, RECOUNT_BUDGET_MS, startTally, tallyItems, type RecountResult, type Tally } from "../stash/counts.ts";
+import { dropOrphanTally, emptyTally, flushRecounted, flushTally, promoteTally, readMeta, recountCursor, recountDue, recountStep, startTally, tallyItems, type RecountResult, type Tally } from "../stash/counts.ts";
 import { addCall, type BuildTiming } from "./build-timing.ts";
 import { n } from "../numbers.ts";
 import { readShowUpcoming, splitUpcoming, todayOf, type UpcomingRule } from "./upcoming.ts";
@@ -702,7 +702,7 @@ function finish(state: CatalogueState, run: Run, now: string, filters: Catalogue
  *
  * The Scene counts cannot give this number (`stash/counts.ts`): a sync adds its new Scenes to them,
  * but the size they report stays the last walk's, and a Scene removed, or made by the folder scan,
- * is not followed until the next walk of every Scene. On live 2026-12-16 the Status page read
+ * is not followed until the next walk of every Scene or recount. On live 2026-12-16 the Status page read
  * 41,577, counted 16 hours before, beside Ether's 41,675.
  */
 async function countInEther(host: Host): Promise<number | null> {
@@ -788,7 +788,7 @@ export async function catalogueStep(given: Host, options: JobOptions = {}): Prom
   // in Ether, is counted again from the plugin's own items there (`counts.ts`, "A recount from
   // Ether"), unless the run due is a walk of every Scene (which counts afresh anyway). The sync owed
   // waits for an estimate's recount (about half an hour on a million Scenes) except while that waits
-  // to retry after a failure; the other kind waits for the sync. With no sync owed the task ends here.
+  // to retry after a failure; the other kind begins after the sync. With no sync owed the task ends here.
   const owed = await syncOwed(host, state, filters, Date.parse(now()));
   const inEther = owed ? undefined : state.scenesInEther;
   if (!state.run && recountDue(countsMeta, Date.parse(now()), inEther)) {
@@ -796,8 +796,10 @@ export async function catalogueStep(given: Host, options: JobOptions = {}): Prom
     if (due.kind === "sync" && !due.full) {
       const kinds = host.kinds!;
       const list = async (cursor: string, limit: number) => kinds.items(KIND, cursor, limit);
-      const recount = await recountStep(host, list, now(), Date.now, RECOUNT_BUDGET_MS, inEther).catch((caught) => ({ counted: 0, total: null, done: false, error: String(caught), retryInMs: null }));
+      const recount = await recountStep(host, list, now(), { inEther }).catch((caught) => ({ counted: 0, total: null, done: false, error: String(caught), retryInMs: null }));
       if (recount) {
+        // The integration card shows the counts' size.
+        if (recount.done) await publishStatus(host, "ok", state.lastFinished);
         return !owed && (recount.done || recount.error !== undefined) ? { progress: recountProgress(recount), done: true } : { progress: recountProgress(recount), continueInMs: REQUEST_GAP_MS };
       }
     }
@@ -1006,7 +1008,7 @@ async function countScenes(
 function recountProgress(r: RecountResult): string {
   const of = r.total !== null ? ` of ${n(r.total)}` : "";
   if (r.error) {
-    const next = r.retryInMs ? `trying again in ${Math.round(r.retryInMs / 60_000)} min` : "giving up; the counts stay estimates until the next full walk";
+    const next = r.retryInMs ? `trying again in ${Math.round(r.retryInMs / 60_000)} min` : "trying again in a day; the counts stay as they are until then";
     return `Recounting the Catalogue's Scenes from Ether failed at ${n(r.counted)}${of}: ${r.error}; ${next}`;
   }
   return r.done ? `Counted the Catalogue's ${n(r.counted)} Scenes again from Ether` : `Counting the Catalogue's Scenes again from Ether: ${n(r.counted)}${of}`;
