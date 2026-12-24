@@ -760,7 +760,7 @@ describe("routes", () => {
     const body = res.body as unknown as { ok: boolean; message: string };
     assert.equal(body.ok, true);
     // The message is the set-up checklist's verdict (test/test-verdict.test.ts).
-    assert.match(body.message, /^Next is Choose what to import\. The Status page says how\./);
+    assert.match(body.message, /^Next is Choose what to import, in the add-on's setup, on its Overview tab\./);
     assert.equal(sent[0]!.ApiKey, "key");
   });
 

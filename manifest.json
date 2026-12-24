@@ -572,7 +572,7 @@
       ],
       "setup": {
         "intro": "Connect StashDB or ThePornDB, choose what to import, then connect StashFlow or Kodi. Have your StashDB API key or ThePornDB API token ready.",
-        "closing": "That's everything. The Catalogue fills in the background, newest Scenes first. The Status page shows its progress and anything that needs attention.",
+        "closing": "That's everything. The Catalogue fills in the background, newest Scenes first. The [Status page](/ether/p/community.fizzwhirl.stash-apps/status) shows its progress and what needs attention.",
         "steps": [
           {
             "key": "stashdb",
@@ -593,7 +593,7 @@
           {
             "key": "import",
             "title": "Choose what to import",
-            "body": "With StashDB, choose its Scope first: a smaller one later removes untouched Scenes. Each source's settings show once it is connected. The rest narrow what both sources keep.",
+            "body": "With StashDB, choose its Scope first: a smaller one later removes untouched Scenes. The rest narrow what both sources keep. Press Save and continue to keep a change.",
             "fields": [
               "stashdbScope",
               "importFromYear",
