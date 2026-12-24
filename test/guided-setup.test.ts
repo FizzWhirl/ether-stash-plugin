@@ -68,7 +68,7 @@ describe("the steps the manifest declares", () => {
     assert.equal(tabs.length, 3);
     assert.deepEqual(
       steps.find((s) => s.key === "import")!.fields,
-      tabs.flatMap((g) => g.fields.map((f) => f.key)).filter((k) => !/ApiKey$|NotConnected$/.test(k)),
+      tabs.flatMap((g) => g.fields.map((f) => f.key)).filter((k) => !/ApiKey$|NotConnected$|StartImport$/.test(k)),
     );
   });
 

@@ -12,7 +12,7 @@
 //   or with both keys those neither knows; `scopeNamesNote`) are named and fail Test, since an
 //   unknown name leaves nothing out.
 // - **The ThePornDB token**, when one is saved: accepted or not is said either way, and a token
-//   ThePornDB rejects or could not check fails Test.
+//   ThePornDB rejects or could not check fails Test. Nothing is said when only its pace is taken.
 // - **The Hint providers** that are on. One that is down is counted in a few words and does not
 //   fail Test: Play and the jobs carry on without it.
 //
@@ -112,7 +112,7 @@ export async function testVerdict(host: Host, now = Date.now()): Promise<TestAns
   const reasons = besideChecklist(attentionReasons(facts), progress.finished);
   const problem = reasons[0];
   // ThePornDB's sentence, unless step 1 or a reason says its rejection already.
-  const tpdbNote = tpdb && facts.keys.thePornDB !== "rejected" ? tpdb : null;
+  const tpdbNote = tpdb?.text && facts.keys.thePornDB !== "rejected" ? { ok: tpdb.ok, text: tpdb.text } : null;
   // No key, or a rejected one, is the whole message, since nothing else can be checked: step 1's
   // instruction while the checklist is drawn, the key's reason once set-up is finished.
   if (!sourceConnected(facts.keys)) {

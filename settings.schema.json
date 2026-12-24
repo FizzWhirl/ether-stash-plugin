@@ -63,6 +63,14 @@
           }
         },
         {
+          "key": "stashdbStartImport",
+          "kind": "readonly",
+          "label": "Start StashDB's import",
+          "description": "Save, then press Build the Catalogue in Plugin setup, on the Overview tab. After that StashDB syncs every hour by itself.",
+          "default": "In Plugin setup",
+          "visibleWhen": { "key": "stashdbScope", "in": ["whole", "fromYear", "recent"] }
+        },
+        {
           "key": "stashdbApiKey",
           "kind": "secret",
           "label": "StashDB API key",

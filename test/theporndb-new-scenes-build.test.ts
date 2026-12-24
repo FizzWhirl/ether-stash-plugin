@@ -283,13 +283,13 @@ describe("Days of recent Scenes with StashDB's key too", () => {
     assert.deepEqual([...keptIds(w)].sort(), [...meadows, ...harbours].filter(inWeek).map(idOf).sort(), "ThePornDB's Scenes alone");
     const { data } = await statusPage(w);
     assert.equal((data.catalogue as Row[]).find((r) => r.key === "scope")?.value, "Not chosen: nothing is built until it is");
-    assert.match(JSON.stringify((await handle({ method: "GET", path: "/ether/health" }, w.h)).body), /Choose StashDB's Scope in the StashDB tab of settings, then press Build the Catalogue on the Status page\./);
+    assert.match(JSON.stringify((await handle({ method: "GET", path: "/ether/health" }, w.h)).body), /Choose StashDB's Scope in the StashDB tab of settings, then press Build the Catalogue in Plugin setup, on the add-on's Overview tab\./);
 
     // Chosen, and the build not asked for: said until it is.
     (w.h as unknown as { settings: unknown }).settings = { get: () => ({ stashdbScope: "whole" }) };
     const said = async () => JSON.stringify((await handle({ method: "GET", path: "/ether/health" }, w.h)).body);
     assert.equal(((await statusPage(w)).data.catalogue as Row[]).find((r) => r.key === "next")?.value, "Waits for Build the Catalogue");
-    assert.match(await said(), /StashDB's Scenes are not imported yet\. Press Build the Catalogue on the Status page\./);
+    assert.match(await said(), /StashDB's Scenes are not imported yet\. Press Build the Catalogue in Plugin setup, on the add-on's Overview tab\./);
     (w.h as unknown as { settings: unknown }).settings = { get: () => ({ stashdbScope: "whole", [ENABLED_SETTING]: false }) };
     assert.doesNotMatch(await said(), /not imported yet/, "StashDB's card off: a build would not start");
     (w.h as unknown as { settings: unknown }).settings = { get: () => ({ stashdbScope: "whole" }) };

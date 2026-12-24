@@ -121,7 +121,7 @@ describe("the Test button", () => {
     const h = install();
     put(h, "setup/progress", { v: 1, key: "accepted", indexerAnswered: 3, stashflowServed: 4, scenePlayed: 5, finished: 5 });
     const answer = await test(h);
-    assert.match(answer.message, /^Nothing is built yet\. Press Build the Catalogue on the Status page/);
+    assert.match(answer.message, /^Nothing is built yet\. Press Build the Catalogue in Plugin setup, on the add-on's Overview tab/);
     assert.equal(answer.message, (await page(h)).data.summary);
   });
 

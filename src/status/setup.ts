@@ -40,6 +40,7 @@
 // writes it again.
 
 import { KEY_PLACE, THEPORNDB_KEY_PLACE } from "../catalogue/integration.ts";
+import { BUILD_PLACE } from "../catalogue/scope.ts";
 import type { Host, KvService } from "../host.ts";
 
 export const SETUP_KEY = "setup/progress";
@@ -316,13 +317,13 @@ export function nothingYet(facts: SetupFacts): NothingYet {
       ? { fact: "Studios are being imported from ThePornDB, not synced yet.", next: "" }
       : {
           fact: "Nothing is imported from ThePornDB yet.",
-          next: "Press Build the Catalogue on the Status page: it imports the newest ThePornDB Scenes for ThePornDB's days to import.",
+          next: `Press Build the Catalogue ${BUILD_PLACE}: it imports the newest ThePornDB Scenes for ThePornDB's days to import.`,
         };
   }
   if (!facts.keySaved) return { fact: "Nothing is built yet.", next: sourceInstruction(sourceKeys(facts)) };
   return {
     fact: "Nothing is built yet.",
-    next: facts.record.buildFinished !== undefined ? "Press Sync now on the Status page to build it again." : "Press Build the Catalogue on the Status page: a full build takes hours and carries on while the page is closed.",
+    next: facts.record.buildFinished !== undefined ? `Press Build the Catalogue ${BUILD_PLACE}, to build it again.` : `Press Build the Catalogue ${BUILD_PLACE}: a full build takes hours and carries on after you close it.`,
   };
 }
 
