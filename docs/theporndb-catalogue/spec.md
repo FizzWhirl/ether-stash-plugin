@@ -412,10 +412,12 @@ Scene. A key removed leaves its Scenes in place, no longer synced.
   StashDB client's `studioScenesOn`, ten Studios' days a request, six requests at once. StashDB
   failing: the keep throws and keeps nothing; in a Viewer's request it keeps what StashDB answered
   for (#156). As built (#176): a search's ThePornDB part ends 6.5 s after Ether took the request, so
-  the search answers within 8 s, and one answer's checks send StashDB at most 36 requests
-  (`CHECKS_AN_ANSWER`). The Scenes not checked by then are held back, listed nowhere; the ask keeps
+  the search answers within 8 s, and one answer's checks, its search's and those of every Studio and
+  Performer its filter names together, send StashDB at most 36 requests (`CHECKS_AN_ANSWER`). The Scenes not checked by then are held back, listed nowhere; the ask keeps
   which of the page are settled (`AskRecord.underWay`), and the next ask (10 s later or more) or
-  Background work, with no limit, checks the others.
+  Background work, with no limit, checks the others. A Scene checked whose Performers StashDB was not
+  asked about in time is kept and listed; the next ask or Background
+  work asks about them and keeps it again.
   On demand, the walks, the new-release window and the sync (`stashDbRefused`) come back in 5
   minutes when StashDB was unreachable (no answer, a 5xx, a 429), and fail with the reason when
   the failure lasts (the key rejected, naming where to check it; a page too large; an answer it

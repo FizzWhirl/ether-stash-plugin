@@ -387,9 +387,24 @@ describe("both keys, within the Viewer's request", () => {
     const ref = { id: "sp-twin", name: "Nobody 0", disambiguation: null, gender: null, deleted: false, merged_into_id: null, aliases: [] };
     const stashdb = { performersByName: async (names: string[]) => (names.includes("Nobody 3") && (await writePair(w.h.kv, people[0]!.id, ref, T0)), names.map(() => [])) };
     const scenes = [{ ...stashScene(900, "Seven", "2026-12-10"), performers: people.map((performer) => ({ as: null, performer })) }] as never;
-    const twins = await stashDbPerformersOf(w.h, stashdb as never, scenes, new Map(), T0);
+    const { twins } = await stashDbPerformersOf(w.h, stashdb as never, scenes, new Map(), T0);
     assert.equal((await readPair(w.h.kv, people[0]!.id))?.stashdb?.id, "sp-twin");
     assert.equal(twins.get(people[0]!.id)?.id, "sp-twin");
+  }));
+
+  it("asks for each linked Performer once, and for those StashDB merged them into together", withClock(T0, async () => {
+    const h = new MemoryHost();
+    const who = (i: number) => ({ id: `tpdb-${tpdbUuid(7000 + i, 2)}`, name: `Nobody ${i}`, disambiguation: null, gender: null, deleted: false, merged_into_id: null, aliases: [], identity: { birthday: null, links: ["https://nobody.example"], stashdb: `old-${i}` } });
+    const people = [who(0), who(1)];
+    const asked: string[][] = [];
+    const performersById = async (ids: string[]) => {
+      asked.push(ids);
+      return ids.map((id) => ({ id, name: id, deleted: id.startsWith("old"), merged_into_id: id.startsWith("old") ? id.replace("old", "new") : null }));
+    };
+    const scenes = [{ ...stashScene(900, "Two", "2026-12-10"), performers: people.map((performer) => ({ as: null, performer })) }] as never;
+    const { twins } = await stashDbPerformersOf(h, { performersById } as never, scenes, new Map(), T0);
+    assert.deepEqual(people.map((p) => twins.get(p.id)?.id), ["new-0", "new-1"]);
+    assert.deepEqual(asked, [["old-0", "old-1"], ["new-0", "new-1"]]);
   }));
 });
 

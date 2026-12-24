@@ -312,6 +312,7 @@ describe("Vela fixes", () => {
 
   it("queues background fetch when Kodi asks per_page: -1 and page 1 succeeds with more scenes", withClock(T0, async () => {
     const host = new MemoryHost();
+    const hundred = Array.from({ length: 100 }, (_, i) => `scene-${i}`);
     const adapter: LookupAdapter = {
       source: "stashdb",
       perPage: 100,
@@ -320,7 +321,7 @@ describe("Vela fixes", () => {
       keyId: (id) => id,
       connect: async () => ({
         reader: () => ({
-          page: async () => ({ count: 250, scenes: 100, written: 100, shown: 100, whole: true }),
+          page: async () => ({ count: 250, scenes: 100, written: hundred, shown: hundred, whole: true }),
           finish: async () => {},
         }),
       }),

@@ -1472,6 +1472,11 @@ Performer, Studio or Tag take StashDB ids only. No kind item field or manifest p
 - **StashDB's Tag list** (30 pages) is read six pages at once, and a Viewer's keep takes one of any age rather than wait.
 - **Simulated** at 450 ms a round (`SEARCH_TIMES=1 node --test test/theporndb-search-time.test.ts` prints each search): 50 new Studios 13.9 s and 136
   requests before, 6.8 s and 38 after; one Studio's 50 days 13.9 s with 30 rows, now 4.5 s with 40.
+- **After a review of the first build:** Background work and a Viewer on one search counted Scenes twice (37 for a page of 25), so
+  `underWay.shown` holds ids and `withPage` joins them. The limit was for each ask, 40 checks for a search with 20 Studios named; it is one count
+  handed to every reader. Performers not asked about in time stayed unpaired for good (the build before did it too): `stashDbPerformersOf` says
+  who, and their Scenes stay unsettled. A list's page past the ten Background work fetches is finished by it too. Tag ids are asked in the
+  logos' own `fetchMany` call: Ether's calls block the guest, so one started a tick later would wait for the logos all the same.
 - No kind item field or manifest permission added.
 ## #163 Set-up finishes for each app, and Status in plain words (2026-12-25)
 

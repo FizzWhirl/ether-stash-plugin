@@ -25,7 +25,7 @@ import { thePornDBAnswersDirectory, thePornDBSizes, thePornDBPerformer, thePornD
 import { editsDetails, localSceneUpdate, mayEditLocalScenes, OWNER_EDITS } from "../local/stashflow-edit.ts";
 import { withArguments } from "./arguments.ts";
 import { NoCatalogueSource, findPerformer, findPerformers, findStudio, findStudios, findTag, findTags, heldTag, nameLookup, searchReader, stashDbSizes, stashdbOf, stats, studioLogos } from "./directory.ts";
-import { isTagName, tagNamed, withTagIds } from "./tag-ids.ts";
+import { isTagName, readTagIds, tagNamed, withTagIds } from "./tag-ids.ts";
 import { stashIdOf } from "./stash-ids.ts";
 import { setExactViewer } from "./exact.ts";
 import { etherStateOf, PresetRefused, ViewerState, type FavouriteKind, type Favourites, type Preset } from "./viewer-state.ts";
@@ -637,19 +637,22 @@ function noSizes(caught: unknown) {
 /** The Tag a Viewer means by its bare name (`tag-ids.ts`). */
 const namedTag = async (host: Host, name: string, options: GraphQLOptions) => tagNamed(host, await stashdbOf(host, options.stashdb).catch(() => null), name, options.answerBy);
 
-/** Scenes with their Tags' ids at their source (`tag-ids.ts`); a Tag's name stands in while none is known. */
-async function withTags<T extends { tags: { id: string; name: string }[] }>(host: Host, given: StashDB | undefined, scenes: T[]): Promise<T[]> {
-  const db = await stashdbOf(host, given).catch(() => null);
-  return withTagIds(host, db, scenes);
-}
-
-/** Scenes as FindScenes and FindScene answer them: Studio logos, a Local Scene's Performers' photos, Tag ids. */
+/**
+ * Scenes as FindScenes and FindScene answer them: Studio logos, a Local Scene's Performers' photos,
+ * Tag ids (`tag-ids.ts`; a Tag's name stands in while none is known). Asked beside each other, so a
+ * slow answer for a logo leaves no Tag without its id.
+ */
 async function filledIn(host: Host, given: StashDB | undefined, scenes: ReturnType<typeof toStashScene>[]) {
-  // One client for both, so their requests go to Ether as one call (`stashdbFor`).
+  await readTagIds(host);
+  // One client for all, so their requests go to Ether as one call (`stashdbFor`).
   let client: Promise<StashDB> | undefined;
   const connect = () => (client ??= stashdbOf(host, given));
-  const [logos, photos] = await Promise.all([withStudioLogos(host, connect, scenes), withPerformerPhotos(host, connect, scenes)]);
-  return withTags(host, given, logos.map((s, i) => ({ ...s, performers: photos[i]!.performers })));
+  const [tagged, logos, photos] = await Promise.all([
+    connect().then((db) => withTagIds(host, db, scenes), () => withTagIds(host, null, scenes)),
+    withStudioLogos(host, connect, scenes),
+    withPerformerPhotos(host, connect, scenes),
+  ]);
+  return tagged.map((s, i) => ({ ...s, studio: logos[i]!.studio, performers: photos[i]!.performers }));
 }
 
 /** Scenes with their Studio's logo (`studioLogos`); unchanged when StashDB cannot be asked. */
