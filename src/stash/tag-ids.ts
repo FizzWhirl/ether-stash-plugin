@@ -1,17 +1,26 @@
-// StashDB's Tag ids by name, kept once for the library instead of on every Scene (2026-11-24).
+// A Tag's id by its name, kept once for the library instead of on every Scene (2026-11-24).
 //
-// StashFlow links a Scene's Tag to its page by the Tag's StashDB id. Items carried every Tag's id
-// and name in their hints: 58% of the hints, about 1 KB a Scene. A Scene's Tag names are in its
-// `tags` field already, so the ids come from one map, `stash/tag-ids` in KV: names StashFlow shows
-// that the map lacks are asked of StashDB in one request (`tagsNamed`, at most `ASK_AT_ONCE`) and
-// kept. A Tag StashDB no longer knows by that name (renamed since the Scene was written) is
-// remembered as unknown for a day. When StashDB cannot be asked, a Tag's id is its name, and
-// `FindTag` reads a name too (`directory.ts`), so the link still opens the Tag.
+// StashFlow links a Scene's Tag to its page by the Tag's id. Items carried every Tag's id and name
+// in their hints: 58% of the hints, about 1 KB a Scene. A Scene's Tag names are in its `tags` field
+// already, so the ids come from here.
+//
+// - **StashDB's** from one map, `stash/tag-ids` in KV: names StashFlow shows that the map lacks are
+//   asked of StashDB in one request (`tagsNamed`, at most `ASK_AT_ONCE`) and kept. A Tag StashDB no
+//   longer knows by that name (renamed since the Scene was written) is remembered as unknown for a day.
+// - **ThePornDB's** (`tpdb-`), for a name StashDB lacks, from the names kept Scenes gave them
+//   (`theporndb/names.ts`). Without a StashDB key every Tag is ThePornDB's, one the map has too:
+//   StashDB's page of it could not open, and the Tags tab lists ThePornDB's.
+// - **None known:** a Tag's id is its name (`isTagName`). It is never sent to a source as an id. The
+//   Tag's page and its star ask the sources by that name (`tagNamed`), its Scene list filters by it
+//   (`nameFacet`, `scenes.ts`), and one no source has shows its held Scenes alone (`heldTag`).
 
 import type { Host } from "../host.ts";
-import { sourceOfId } from "../catalogue/scene-id.ts";
+import { isSourceId, sourceOfId } from "../catalogue/scene-id.ts";
 import type { StashDB } from "../stashdb/client.ts";
 import { isQuotaError } from "../storage.ts";
+import { readThePornDBKey } from "../theporndb/key.ts";
+import { thePornDBTagIds } from "../theporndb/names.ts";
+import { thePornDBTagNamed } from "./theporndb-directory.ts";
 import { instanceMemory } from "../instance-memory.ts";
 
 export const TAG_IDS_KEY = "stash/tag-ids";
@@ -43,20 +52,24 @@ async function read(host: Host, now: number): Promise<Record<string, Entry>> {
   return ids;
 }
 
-/**
- * Ids for these Tag names: from the map, else StashDB (one request), else none. Never throws:
- * a name without an id is left out.
- */
-export async function tagIds(host: Host, db: StashDB | null, names: string[], now = Date.now()): Promise<Map<string, string>> {
+/** What StashDB says of these Tag names: the ids of those it has, and the names it has no Tag of. One in neither could not be asked. */
+interface StashDbSays {
+  ids: Map<string, string>;
+  lacks: Set<string>;
+}
+
+/** StashDB's Tags of these names: from the map, else asked (one request). Never throws. */
+async function askStashDb(host: Host, db: StashDB, names: string[], now: number): Promise<StashDbSays> {
   const ids = await read(host, now);
-  const out = new Map<string, string>();
+  const out: StashDbSays = { ids: new Map(), lacks: new Set() };
   const missing: string[] = [];
   for (const name of new Set(names)) {
     const e = ids[name];
-    if (typeof e === "string") out.set(name, e);
+    if (typeof e === "string") out.ids.set(name, e);
     else if (!e || now - e[1] >= UNKNOWN_TTL_MS) missing.push(name);
+    else out.lacks.add(name);
   }
-  if (missing.length === 0 || !db) return out;
+  if (missing.length === 0) return out;
   const ask = missing.slice(0, ASK_AT_ONCE);
   const found = await db.tagsNamed(ask).catch(() => null);
   if (!found) return out;
@@ -68,7 +81,8 @@ export async function tagIds(host: Host, db: StashDB | null, names: string[], no
     // The map holds StashDB's ids only: an answer in another source's (`tpdb-`) counts as none.
     const id = tag?.id && sourceOfId(tag.id) === "stashdb" ? tag.id : null;
     latest[name] = id ?? [null, now];
-    if (id) out.set(name, id);
+    if (id) out.ids.set(name, id);
+    else out.lacks.add(name);
   });
   const keys = Object.keys(latest);
   if (keys.length > MAX_NAMES) for (const k of keys.slice(0, keys.length - MAX_NAMES)) delete latest[k];
@@ -81,7 +95,42 @@ export async function tagIds(host: Host, db: StashDB | null, names: string[], no
   return out;
 }
 
-/** Scenes with their Tags' StashDB ids (a Tag's id is its name until one is known). */
+/**
+ * Ids for these Tag names: StashDB's, and ThePornDB's for those StashDB lacks (`db` null, no key
+ * saved: for them all). Never asks ThePornDB. A name without an id is left out.
+ */
+export async function tagIds(host: Host, db: StashDB | null, names: string[], now = Date.now()): Promise<Map<string, string>> {
+  const { ids, lacks } = db ? await askStashDb(host, db, names, now) : { ids: new Map<string, string>(), lacks: new Set(names) };
+  return new Map([...(await thePornDBTagIds(host, [...lacks], now)), ...ids]);
+}
+
+/** Whether a Tag's id is its name, no source's id being known for it. */
+export const isTagName = (id: string): boolean => id !== "" && !isSourceId(id);
+
+/** What a bare Tag name is: a source's Tag, or none, with why it cannot be starred when each source saved was asked. */
+export type NamedTag = { id: string } | { id: null; why: string | null };
+
+/**
+ * The Tag a Viewer means by its bare name: StashDB's, else ThePornDB's, by the names kept Scenes
+ * gave it, else asked of ThePornDB by name until `answerBy`.
+ */
+export async function tagNamed(host: Host, db: StashDB | null, name: string, answerBy?: number, now = Date.now()): Promise<NamedTag> {
+  const stashDb = db ? await askStashDb(host, db, [name], now) : null;
+  const known = stashDb?.ids.get(name);
+  if (known) return { id: known };
+  // StashDB may have it: its Tag is not taken for ThePornDB's meanwhile.
+  if (stashDb && !stashDb.lacks.has(name)) return { id: null, why: null };
+  const kept = (await thePornDBTagIds(host, [name], now)).get(name);
+  if (kept) return { id: kept };
+  const asked = (await readThePornDBKey(host)) !== null;
+  const found = asked ? await thePornDBTagNamed(host, name, answerBy) : null;
+  if (found) return { id: found };
+  if (found === undefined) return { id: null, why: null };
+  const lacked = db && asked ? "neither StashDB nor ThePornDB has a Tag" : `${db ? "StashDB" : asked ? "ThePornDB" : "the Catalogue source"} has no Tag`;
+  return { id: null, why: `This Tag cannot be starred: ${lacked} of this name.` };
+}
+
+/** Scenes with their Tags' ids at their source (a Tag's id is its name until one is known). */
 export async function withTagIds<T extends { tags: { id: string; name: string }[] }>(host: Host, db: StashDB | null, scenes: T[], now = Date.now()): Promise<T[]> {
   const names = scenes.flatMap((s) => s.tags.map((t) => t.name));
   if (names.length === 0) return scenes;

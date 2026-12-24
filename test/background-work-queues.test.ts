@@ -29,12 +29,15 @@ const HOUR = 60 * MIN;
 const T0 = Date.parse("2026-12-06T00:00:00Z");
 const ROOT = "/Volumes/media/scenes";
 
+/** A Performer's StashDB id, by their name. */
+const performerId = (name: string) => `5b0c2b1e-0000-4000-8000-${Buffer.from(name.slice(-6)).toString("hex").padStart(12, "0")}`;
+
 const scene = (id: string, date: string, performer: string, title = `Scene ${id}`): StashScene =>
   ({
     id, title, release_date: date, production_date: null, duration: 1800, code: null, director: null, details: null, deleted: false,
     created: "2026-11-01T00:00:00Z", updated: "2026-11-01T00:00:00Z", urls: [],
     studio: { id: "st-1", name: "Brazzers Exxtra", parent: null },
-    performers: [{ as: null, performer: { id: `p-${performer}`, name: performer, disambiguation: null, gender: "FEMALE", deleted: false, merged_into_id: null, aliases: [] } }],
+    performers: [{ as: null, performer: { id: performerId(performer), name: performer, disambiguation: null, gender: "FEMALE", deleted: false, merged_into_id: null, aliases: [] } }],
     tags: [], images: [],
   }) as unknown as StashScene;
 
@@ -47,7 +50,7 @@ function world(favourites = 0) {
   h.secrets.set("stashdbApiKey", "k");
   const stashdb = stashdbFetch(db);
   (h as unknown as { http: unknown }).http = httpOf((request) => stashdb(request));
-  const star = () => h.kv.put("favourites/12", JSON.stringify({ performer: performers.map((p) => `p-${p}`), studio: [], tag: [] }));
+  const star = () => h.kv.put("favourites/12", JSON.stringify({ performer: performers.map(performerId), studio: [], tag: [] }));
   return { db, h, star, log: [] as { at: number; line: string }[], replies: [] as { at: number; progress: string }[] };
 }
 type World = ReturnType<typeof world>;

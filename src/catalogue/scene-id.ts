@@ -41,6 +41,9 @@ export const thePornDBUuidOf = (id: string): string => id.slice(THEPORNDB_PREFIX
 /** The add-on's id for ThePornDB's own UUID. */
 export const thePornDbId = (uuid: string): string => THEPORNDB_PREFIX + uuid.toLowerCase();
 
+/** A Performer's, Studio's or Tag's id at a source. A bare name, which a Tag carries while no id is known for it, is none. */
+export const isSourceId = (id: string): boolean => isStashDbId(id) || isThePornDbId(id);
+
 /**
  * Which source an id is from, by its prefix alone: `local-` a Local Scene, `tpdb-` ThePornDB, and
  * anything else StashDB's (the test doubles' StashDB ids are not UUIDs, so no shape is asked of it).

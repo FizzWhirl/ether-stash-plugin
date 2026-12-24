@@ -15,6 +15,7 @@
 //   v0.3.15), and a Scene is ~2.2–2.6 KB, so a page tops out near 4,000 Scenes.
 // - There is no `findScenes(ids)` on v0.10.3, only `findScene(id)`.
 
+import { isStashDbId } from "../catalogue/scene-id.ts";
 import type { HttpService } from "../host.ts";
 import type { Phrase, PhraseAnswer } from "../stash/understand.ts";
 
@@ -527,7 +528,11 @@ export interface StashDB {
    */
   studiosNamed(names: string[]): Promise<(StashStudio | null)[]>;
   tagsNamed(names: string[]): Promise<(StashTag | null)[]>;
-  /** One by id; null when unknown. A Studio comes with its child Studios. */
+  /**
+   * One by id; null when unknown. A Studio comes with its child Studios. Here and in `names`, what is
+   * no id of StashDB's (a bare name, another source's id) is unknown without asking: StashDB answers
+   * one with an error, which would fail everything asked beside it.
+   */
   performer(id: string): Promise<StashPerformer | null>;
   studio(id: string): Promise<StashStudio | null>;
   tag(id: string): Promise<StashTag | null>;
@@ -838,7 +843,8 @@ export function createStashDB(options: StashDBOptions): StashDB {
       const data = await call<Record<string, { id: string; images: { url: string; width: number }[] } | null>>(`query StudioImages(${vars}) { ${fields} }`, variables);
       return ids.map((_, i) => data[`s${i}`] ?? null);
     },
-    async names(kind, ids) {
+    async names(kind, given) {
+      const ids = given.filter(isStashDbId);
       if (ids.length === 0) return [];
       // One request for all of them, by aliases: n0: findPerformer(id: $i0) { name } …
       const vars = ids.map((_, i) => `$i${i}: ID!`).join(", ");
@@ -860,11 +866,13 @@ export function createStashDB(options: StashDBOptions): StashDB {
       return (await call<{ queryTags: { count: number; tags: StashTag[] } }>(q, { input })).queryTags;
     },
     async performer(id) {
+      if (!isStashDbId(id)) return null;
       // One Performer's page also lists the Studios they worked for (`studios`), which lists do not read.
       const q = `query Performer($id: ID!) { findPerformer(id: $id) { ${PERFORMER_FIELDS} studios { studio { id name } scene_count } } }`;
       return (await call<{ findPerformer: StashPerformer | null }>(q, { id })).findPerformer;
     },
     async studio(id) {
+      if (!isStashDbId(id)) return null;
       const q = `query Studio($id: ID!) { findStudio(id: $id) { ${STUDIO_FIELDS}
         sub_studios(input: { page: 1, per_page: 100, sort: NAME, direction: ASC }) { studios { id name images { url width } } } } }`;
       return (await call<{ findStudio: StashStudio | null }>(q, { id })).findStudio;
@@ -876,6 +884,7 @@ export function createStashDB(options: StashDBOptions): StashDB {
       return named<StashTag>("findTag", TAG_FIELDS, names);
     },
     async tag(id) {
+      if (!isStashDbId(id)) return null;
       const q = `query Tag($id: ID!) { findTag(id: $id) { ${TAG_FIELDS} } }`;
       return (await call<{ findTag: StashTag | null }>(q, { id })).findTag;
     },

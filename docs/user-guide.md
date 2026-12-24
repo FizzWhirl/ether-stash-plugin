@@ -267,7 +267,8 @@ Scene for. **ThePornDB's days to import** keeps
 only what StashDB lacks too. A ThePornDB Scene's Tags that StashDB holds by name or alias (case
 and punctuation aside: `big-tits` is StashDB's `Big Tits`) show as StashDB's, so a Tag filter in
 StashFlow, and **Leave out these Tags**, cover both sources' Scenes; a Tag StashDB lacks stays as
-ThePornDB names it. StashDB's Tag list is read for this once a week (about 30 requests); while
+ThePornDB names it, and opens, lists its Scenes and is starred as ThePornDB's (the Tags screen lists
+it under **Favourites only**). StashDB's Tag list is read for this once a week (about 30 requests); while
 StashDB cannot be asked and it has never been read, ThePornDB Scenes wait in Background work.
 
 A StashDB key saved on an install that already holds ThePornDB Scenes has each of them fetched
@@ -850,6 +851,9 @@ ThePornDB is busy with the add-on's other requests, or refuses requests for a wh
 shown recently comes back empty rather than failing: scroll or look again shortly. The home
 screen's counts are the Scenes you can see and the sizes ThePornDB's lists gave when last shown
 (0 before a tab is opened). With a StashDB key too, these tabs are StashDB's, as above.
+
+A Tag on a Scene that no source has under that name any more (renamed since the Scene was imported)
+still opens and lists the Scenes held that carry it. It cannot be starred, and its page says so.
 
 ### What the Scene search understands
 
