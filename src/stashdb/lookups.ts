@@ -87,7 +87,7 @@ export const stashDbLookups: LookupAdapter = {
           async page(page: number) {
             const got = await pageOf(db, ask, page);
             const kept = await keepLookedUp(host, got.scenes, await (filters ??= lookupFilters(host)), now);
-            return { count: got.count, scenes: got.scenes.length, written: kept.length, shown: kept.length, whole: true };
+            return { count: got.count, scenes: got.scenes.length, written: kept, shown: kept, whole: true };
           },
           finish: async () => undefined,
         };

@@ -39,9 +39,15 @@ const HELD_MS = 5 * 60 * 1000;
 type Entry = string | [null, number] | [null, number, string];
 const heldOf = instanceMemory(() => ({ map: null as { at: number; ids: Record<string, Entry> } | null }));
 
-async function read(host: Host, now: number): Promise<Record<string, Entry>> {
+/** The map the instance trusts still, or null. */
+function heldIds(host: Host, now: number): Record<string, Entry> | null {
   const held = heldOf(host).map;
-  if (held && now - held.at < HELD_MS) return held.ids;
+  return held && now - held.at < HELD_MS ? held.ids : null;
+}
+
+async function read(host: Host, now: number): Promise<Record<string, Entry>> {
+  const held = heldIds(host, now);
+  if (held) return held;
   let ids: Record<string, Entry> = {};
   try {
     const raw = await host.kv.get(TAG_IDS_KEY);
@@ -60,9 +66,15 @@ interface StashDbSays {
   lacks: Set<string>;
 }
 
+/**
+ * Reads the map, so that `withTagIds` then starts its request before it awaits anything: started
+ * together with others of one client, it goes to Ether in their call (`batchingFetch`).
+ */
+export const readTagIds = async (host: Host, now = Date.now()): Promise<void> => void (await read(host, now));
+
 /** StashDB's Tags of these names: from the map, else asked (one request). Never throws. */
 async function askStashDb(host: Host, db: StashDB, names: string[], now: number): Promise<StashDbSays> {
-  const ids = await read(host, now);
+  const ids = heldIds(host, now) ?? (await read(host, now));
   const out: StashDbSays = { ids: new Map(), lacks: new Set() };
   const missing: string[] = [];
   for (const name of new Set(names)) {

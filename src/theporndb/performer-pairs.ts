@@ -133,9 +133,11 @@ export async function aliveStashDbPerformer(stashdb: Pick<CatalogueSource, "perf
  * The StashDB Performer each ThePornDB Performer of these Scenes surely is, by `tpdb-` id.
  * `held` is the StashDB Scene each of the Scenes kept with them surely is (one of
  * `StashDbHolds.matches`): each pairs the Performers both name. Asks StashDB for a Performer not paired yet who has a birthday or a web
- * address, once a week, `PERFORMERS_A_REQUEST` a request and several requests at once (`askTogether`); when StashDB cannot be asked, the rest wait for a later keep.
+ * address, once a week, `PERFORMERS_A_REQUEST` a request and several requests at once (`askTogether`).
+ * When StashDB is out of reach on the way, `unasked` names the Performers left for a later keep, and
+ * `failure` says why; one it answers with an error that lasts is not named, as asking again would not help.
  */
-export async function stashDbPerformersOf(host: Host, stashdb: Pick<CatalogueSource, "performersByName" | "performersById">, scenes: StashScene[], held: Map<string, StashScene>, now: number): Promise<Map<string, StashPerformerRef>> {
+export async function stashDbPerformersOf(host: Host, stashdb: Pick<CatalogueSource, "performersByName" | "performersById">, scenes: StashScene[], held: Map<string, StashScene>, now: number): Promise<{ twins: Map<string, StashPerformerRef>; unasked: Set<string>; failure?: unknown }> {
   const out = new Map<string, StashPerformerRef>();
   const decided = new Map<string, PerformerPair | null>();
   const pairOf = async (id: string) => {
@@ -178,13 +180,16 @@ export async function stashDbPerformersOf(host: Host, stashdb: Pick<CatalogueSou
     }
   }
   const byLink = async (group: StashPerformerRef[]) => {
-    const found = (await stashdb.performersById?.(group.map((p) => p.identity!.stashdb!))) ?? [];
+    const read = async (ids: string[]) => new Map(((await stashdb.performersById?.(ids)) ?? []).flatMap((p) => (p ? [[lower(p.id), p] as const] : [])));
+    const found = await read(group.map((p) => p.identity!.stashdb!));
+    // Whom StashDB merged the merged ones into, asked together.
+    const into = [...found.values()].flatMap((p) => (p.deleted && p.merged_into_id ? [p.merged_into_id] : []));
+    const survivors = into.length > 0 ? await read(into) : new Map<string, NamedPerformer>();
     return Promise.all(group.map(async (p) => {
-      const id = p.identity!.stashdb!;
-      const named = found.find((f) => f && lower(f.id) === lower(id));
+      const named = found.get(lower(p.identity!.stashdb!));
       // Deleted or merged: whom StashDB merged them into, else by name.
-      const linked = named && !named.deleted ? named : named ? await aliveStashDbPerformer(stashdb, id) : null;
-      return linked ? refOf(linked) : ((await byName([p]))[0] ?? null);
+      const linked = named?.deleted ? survivors.get(lower(named.merged_into_id ?? "")) : named;
+      return linked && !linked.deleted ? refOf(linked) : ((await byName([p]))[0] ?? null);
     }));
   };
   const byName = async (group: StashPerformerRef[]) => {
@@ -193,8 +198,10 @@ export async function stashDbPerformersOf(host: Host, stashdb: Pick<CatalogueSou
   };
   const [linked, named] = [toAsk.filter((p) => p.identity?.stashdb), toAsk.filter((p) => !p.identity?.stashdb)];
   const ask = async (group: StashPerformerRef[]) => (group[0]!.identity?.stashdb ? byLink(group) : byName(group));
+  const unasked = new Set(toAsk.map((p) => p.id));
   const { failed } = await askTogether([...inGroups(linked, PERFORMERS_A_REQUEST), ...inGroups(named, PERFORMERS_A_REQUEST)], ask, async (group, found) => {
     for (const [i, performer] of group.entries()) {
+      unasked.delete(performer.id);
       // Another keep may have paired them meanwhile: "none" never takes its place.
       const ref = found[i] ?? (await readPair(host.kv, performer.id).catch(() => null))?.stashdb ?? null;
       await pair(performer.id, ref);
@@ -202,7 +209,8 @@ export async function stashDbPerformersOf(host: Host, stashdb: Pick<CatalogueSou
     }
   });
   if (failed && !(failed.reason instanceof StashDBError)) throw failed.reason;
-  return out;
+  const outOfReach = failed?.reason instanceof StashDBError && failed.reason.failure === "unreachable";
+  return outOfReach ? { twins: out, unasked, failure: failed.reason } : { twins: out, unasked: new Set() };
 }
 
 /** The Scene naming StashDB's Performer for each ThePornDB Performer paired with one (`stashDbPerformersOf`), credited as ThePornDB names them. */
