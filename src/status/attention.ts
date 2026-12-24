@@ -52,6 +52,11 @@ export interface AttentionFacts {
   stashDbKeyRemoved: boolean;
   /** StashDB's key saved and no Scope chosen (`catalogue/scope.ts`): nothing is built. */
   stashDbScopeUnchosen: boolean;
+  /**
+   * StashDB's key saved and its Scope chosen, and the first build not asked for: none of its Scenes are imported
+   * (`buildWanted`). Only with a ThePornDB token too: its Scenes make all look well; without, set-up itself says it (`nothingYet`).
+   */
+  stashDbUnbuilt: boolean;
 }
 
 /** What a route has read; the catalogue job's state may be left unread (null) when neither key is saved. */
@@ -80,10 +85,11 @@ export const attentionFacts = (read: AttentionRead): AttentionFacts => ({
   overdue: overdueTasks(read.work, read.now),
   stashDbKeyRemoved: !read.keySaved && read.thePornDBKeySaved && !!read.state && (read.state.scenesSince !== null || read.state.run !== null),
   stashDbScopeUnchosen: read.keySaved && read.scopeUnchosen,
+  stashDbUnbuilt: read.keySaved && read.thePornDBKeySaved && !read.scopeUnchosen && read.record.buildStarted === undefined && read.state !== null && read.state.scenesSince === null && read.state.run === null,
 });
 
 export interface AttentionReason {
-  key: "key-missing" | "key-rejected" | "theporndb-key-rejected" | "stashdb-key-removed" | "stashdb-scope-unchosen" | "sync-failed" | "theporndb-sync-failed" | "storage-full" | "scan-held" | `work-overdue-${string}`;
+  key: "key-missing" | "key-rejected" | "theporndb-key-rejected" | "stashdb-key-removed" | "stashdb-scope-unchosen" | "stashdb-unbuilt" | "sync-failed" | "theporndb-sync-failed" | "storage-full" | "scan-held" | `work-overdue-${string}`;
   /** What it is about, in a few words. */
   label: string;
   /** What is wrong and what to do, as sentences. */
@@ -102,7 +108,8 @@ export function attentionReasons(facts: AttentionFacts): AttentionReason[] {
   if (keys.stashdb === "rejected") reasons.push({ key: "key-rejected", label: "StashDB API key", text: `StashDB rejected the API key; check it on ${KEY_PLACE}.`, tone: "negative" });
   if (keys.thePornDB === "rejected") reasons.push({ key: "theporndb-key-rejected", label: "ThePornDB API token", text: `ThePornDB rejected the API token; check it on ${THEPORNDB_KEY_PLACE}.`, tone: "negative" });
   if (facts.stashDbKeyRemoved) reasons.push({ key: "stashdb-key-removed", label: "StashDB API key", text: `${KEY_REMOVED_TEXT}. Add it again on ${KEY_PLACE}.`, tone: "warning" });
-  if (facts.stashDbScopeUnchosen && keys.stashdb !== "rejected") reasons.push({ key: "stashdb-scope-unchosen", label: "StashDB's Scope", text: `${SCOPE_UNCHOSEN_TEXT}.`, tone: "warning" });
+  if (facts.stashDbScopeUnchosen && keys.stashdb !== "rejected") reasons.push({ key: "stashdb-scope-unchosen", label: "StashDB's Scope", text: `${SCOPE_UNCHOSEN_TEXT} on the Status page.`, tone: "warning" });
+  if (facts.stashDbUnbuilt && keys.stashdb !== "rejected") reasons.push({ key: "stashdb-unbuilt", label: "StashDB", text: "StashDB's Scenes are not imported yet. Press Build the Catalogue on the Status page.", tone: "warning" });
   if (keys.stashdb === "ok" && lastError) {
     const why = lastError.message.replace(/\.+$/, "");
     reasons.push({ key: "sync-failed", label: "StashDB sync failed", text: `The last StashDB sync failed (${lastError.at}): ${why}. It is tried again within the hour.`, tone: "negative" });
@@ -125,8 +132,8 @@ export function attentionReasons(facts: AttentionFacts): AttentionReason[] {
   return reasons;
 }
 
-/** The reasons the set-up checklist says itself: its first step the keys', its second the Scope. */
-const ownChecklist = (reason: AttentionReason) => reason.key === "key-missing" || reason.key === "key-rejected" || reason.key === "theporndb-key-rejected" || reason.key === "stashdb-scope-unchosen";
+/** The reasons the set-up checklist says itself: its first step the keys', its second the Scope and the build. */
+const ownChecklist = (reason: AttentionReason) => reason.key === "key-missing" || reason.key === "key-rejected" || reason.key === "theporndb-key-rejected" || reason.key === "stashdb-scope-unchosen" || reason.key === "stashdb-unbuilt";
 
 /**
  * The reasons shown beside set-up progress, on the Status page and by Test: all of them once

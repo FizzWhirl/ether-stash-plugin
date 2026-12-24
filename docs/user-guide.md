@@ -492,7 +492,8 @@ then ", 2 days walked again" for those of the last 30 days walked again). Then i
 one line such as "Working: 4,321 Scenes Available, synced 12 minutes ago." Setup then stays
 finished: a key you later remove (leaving no Catalogue source), or one its source rejects, shows
 under **Needs attention** with its fix, naming StashDB or ThePornDB, not as a step again. While Needs attention holds anything, the line leaves out "Working" and
-ends "See Needs attention." While nothing is counted or synced yet, the line says so and what to
+ends "See Needs attention." A StashDB key added after setup needs its Scope chosen and **Build the
+Catalogue** pressed on this page; Needs attention says so until both are done. While nothing is counted or synced yet, the line says so and what to
 do next instead: "Nothing is built yet. Press Build the Catalogue…", or with ThePornDB alone
 "Nothing is imported from ThePornDB yet. Press Build the Catalogue…".
 

@@ -202,6 +202,8 @@ libraries, are not touched.
   a Scene outside the Scope opens and plays. A Studio's or Performer's page counts all of StashDB's
   Scenes of them, newest first, each next page fetched as the Viewer scrolls; when StashDB is slow
   the page shows what is held, and Background work ("What Viewers look up on StashDB") fetches it.
+- **StashDB added to a ThePornDB install:** Needs attention and Test say when StashDB's Scenes are not
+  imported yet, and that Build the Catalogue is on the Status page.
 - **Choose StashDB's Scope at set-up:** What to import now starts with **StashDB's Scope**: the whole
   of StashDB (about 1.1 million Scenes, hours to build and tens of gigabytes of disk; PostgreSQL is
   recommended for it), from a year on (Released from (year)), or Recent days only (the Scenes StashDB

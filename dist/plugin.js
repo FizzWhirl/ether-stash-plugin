@@ -1440,7 +1440,7 @@
       THEPORNDB_RECENT_DAYS_SETTING = "theporndbRecentDays";
       DEFAULT_RECENT_DAYS = 30;
       MOST_RECENT_DAYS = 365;
-      SCOPE_UNCHOSEN_TEXT = "Choose StashDB's Scope, first in the StashDB tab (the whole of StashDB, from a year on with its year, or Last N days), then press Build the Catalogue";
+      SCOPE_UNCHOSEN_TEXT = "Choose StashDB's Scope in the StashDB tab of settings, then press Build the Catalogue";
       year = (v) => {
         const n2 = typeof v === "number" ? v : typeof v === "string" && v.trim() !== "" ? Number(v) : NaN;
         return Number.isFinite(n2) && n2 > 0 ? Math.floor(n2) : 0;
@@ -26510,7 +26510,8 @@ ${phrase}`);
     held: read9.scan.held,
     overdue: overdueTasks(read9.work, read9.now),
     stashDbKeyRemoved: !read9.keySaved && read9.thePornDBKeySaved && !!read9.state && (read9.state.scenesSince !== null || read9.state.run !== null),
-    stashDbScopeUnchosen: read9.keySaved && read9.scopeUnchosen
+    stashDbScopeUnchosen: read9.keySaved && read9.scopeUnchosen,
+    stashDbUnbuilt: read9.keySaved && read9.thePornDBKeySaved && !read9.scopeUnchosen && read9.record.buildStarted === void 0 && read9.state !== null && read9.state.scenesSince === null && read9.state.run === null
   });
   function attentionReasons(facts) {
     const reasons = [];
@@ -26522,7 +26523,8 @@ ${phrase}`);
     if (keys.stashdb === "rejected") reasons.push({ key: "key-rejected", label: "StashDB API key", text: `StashDB rejected the API key; check it on ${KEY_PLACE}.`, tone: "negative" });
     if (keys.thePornDB === "rejected") reasons.push({ key: "theporndb-key-rejected", label: "ThePornDB API token", text: `ThePornDB rejected the API token; check it on ${THEPORNDB_KEY_PLACE}.`, tone: "negative" });
     if (facts.stashDbKeyRemoved) reasons.push({ key: "stashdb-key-removed", label: "StashDB API key", text: `${KEY_REMOVED_TEXT}. Add it again on ${KEY_PLACE}.`, tone: "warning" });
-    if (facts.stashDbScopeUnchosen && keys.stashdb !== "rejected") reasons.push({ key: "stashdb-scope-unchosen", label: "StashDB's Scope", text: `${SCOPE_UNCHOSEN_TEXT}.`, tone: "warning" });
+    if (facts.stashDbScopeUnchosen && keys.stashdb !== "rejected") reasons.push({ key: "stashdb-scope-unchosen", label: "StashDB's Scope", text: `${SCOPE_UNCHOSEN_TEXT} on the Status page.`, tone: "warning" });
+    if (facts.stashDbUnbuilt && keys.stashdb !== "rejected") reasons.push({ key: "stashdb-unbuilt", label: "StashDB", text: "StashDB's Scenes are not imported yet. Press Build the Catalogue on the Status page.", tone: "warning" });
     if (keys.stashdb === "ok" && lastError) {
       const why = lastError.message.replace(/\.+$/, "");
       reasons.push({ key: "sync-failed", label: "StashDB sync failed", text: `The last StashDB sync failed (${lastError.at}): ${why}. It is tried again within the hour.`, tone: "negative" });
@@ -26543,7 +26545,7 @@ ${phrase}`);
     }
     return reasons;
   }
-  var ownChecklist = (reason) => reason.key === "key-missing" || reason.key === "key-rejected" || reason.key === "theporndb-key-rejected" || reason.key === "stashdb-scope-unchosen";
+  var ownChecklist = (reason) => reason.key === "key-missing" || reason.key === "key-rejected" || reason.key === "theporndb-key-rejected" || reason.key === "stashdb-scope-unchosen" || reason.key === "stashdb-unbuilt";
   var besideChecklist = (reasons, finished) => finished ? reasons : reasons.filter((r) => !ownChecklist(r));
   async function readAttentionFacts(host, now = Date.now()) {
     const [keySaved, thePornDBKeySaved] = await Promise.all([readApiKey(host).then((k) => k !== null), readThePornDBKey(host).then((k) => k !== null)]);
