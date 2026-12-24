@@ -37,6 +37,22 @@
     }
   });
 
+  // src/local/file-marks.ts
+  function withLocalFile({ hidden: _, ...item }) {
+    return { ...item, fields: { ...item.fields ?? {}, availability: "yes", [LOCAL_FILE_FIELD]: "yes" } };
+  }
+  function hiddenFromLists(item) {
+    return { ...item, hidden: true, fields: { ...item.fields ?? {}, availability: "no", [LOCAL_FILE_FIELD]: "no" } };
+  }
+  var LOCAL_FILE_FIELD, LOCAL_SCENE_FIELD;
+  var init_file_marks = __esm({
+    "src/local/file-marks.ts"() {
+      "use strict";
+      LOCAL_FILE_FIELD = "localFile";
+      LOCAL_SCENE_FIELD = "localScene";
+    }
+  });
+
   // src/stash/counts.ts
   function parseSpan(v) {
     const m = /^(\d+)-(\d+)$/.exec(v);
@@ -107,7 +123,7 @@
     forgetCounts(host);
     return true;
   }
-  async function promoteTally(host, written, now) {
+  async function promoteTally(host, written, now, inEther) {
     const kv = host.kv;
     const meta = await readMeta(kv);
     const next = meta?.next;
@@ -120,21 +136,27 @@
       await kv.put(fieldKey("live", field), JSON.stringify(counts2));
       await kv.delete(fieldKey("next", field));
     }
-    meta.live = { scenes: next.scenes, expected: written, fromStart: next.fromStart, at: now, coverage, ...next.v ? { v: next.v } : {} };
+    meta.live = { scenes: next.scenes, expected: written, fromStart: next.fromStart, at: now, coverage, ...next.v ? { v: next.v } : {}, ...inEther !== void 0 ? { inEther } : {} };
     delete meta.next;
     await kv.put(META_KEY, JSON.stringify(meta));
     forgetCounts(host);
   }
-  function needsRecount(meta) {
+  function needsRecount(meta, nowMs, inEther) {
     const live4 = meta?.live;
     if (!meta || !live4) return false;
     const r = meta.next?.recount;
     if (meta.next && !r) return false;
     if (r?.method === RECOUNT_METHOD && (r.failures ?? 0) >= RECOUNT_TRIES) return false;
-    return live4.coverage < 1 || !live4.fromStart || (live4.v ?? 1) < TALLY_VERSION;
+    if (r?.method === RECOUNT_METHOD) return true;
+    return live4.coverage < 1 || !live4.fromStart || (live4.v ?? 1) < TALLY_VERSION || inEther !== void 0 && outgrown(live4, nowMs, inEther);
   }
-  function recountDue(meta, nowMs) {
-    if (!needsRecount(meta)) return false;
+  function outgrown(live4, nowMs, inEther) {
+    const drifted = Math.abs(inEther - (live4.inEther ?? live4.scenes)) > inEther * RECOUNT_DRIFT;
+    if (live4.inEther === void 0 && drifted) return true;
+    return (drifted || inEther <= RECOUNT_SMALL) && nowMs - Date.parse(live4.at) >= RECOUNT_EVERY_MS;
+  }
+  function recountDue(meta, nowMs, inEther) {
+    if (!needsRecount(meta, nowMs, inEther)) return false;
     const r = meta.next?.recount;
     return !(r?.method === RECOUNT_METHOD && r.retryAt && Date.parse(r.retryAt) > nowMs);
   }
@@ -152,10 +174,10 @@
     if (meta?.next?.recount?.method !== RECOUNT_METHOD) return;
     await flushTally(host, "next", delta);
   }
-  async function recountStep(host, list, now, clock = Date.now, budgetMs = RECOUNT_BUDGET_MS) {
+  async function recountStep(host, list, now, clock = Date.now, budgetMs = RECOUNT_BUDGET_MS, inEther) {
     const kv = host.kv;
     let meta = await readMeta(kv);
-    if (!meta || !recountDue(meta, Date.parse(now))) return null;
+    if (!meta || !recountDue(meta, Date.parse(now), inEther)) return null;
     if (meta.next?.recount?.method !== RECOUNT_METHOD) {
       await startTally(kv, true, null, now);
       meta = await readMeta(kv);
@@ -173,7 +195,7 @@
       do {
         const page = await list(cursor, RECOUNT_BATCH);
         if (typeof page.total === "number") total = page.total;
-        tallyItems(page.items.filter((i) => (i.level ?? "scene") === "scene"), delta);
+        tallyItems(page.items.filter((i) => (i.level ?? "scene") === "scene" && i.fields?.[LOCAL_FILE_FIELD] !== "no"), delta);
         const last = page.items.at(-1)?.id;
         if (!page.nextCursor || !last) done = true;
         else cursor = page.nextCursor;
@@ -202,7 +224,7 @@
     const after2 = await readMeta(kv);
     if (!kept2 || !after2?.next?.recount) return { counted: delta.scenes, total, done: false };
     const counted3 = after2.next.scenes;
-    if (done) await promoteTally(host, counted3, now);
+    if (done) await promoteTally(host, counted3, now, total ?? counted3);
     return { counted: counted3, total, done, ...failure ? { error: failure, retryInMs } : {} };
   }
   function forgetCounts(host) {
@@ -255,11 +277,12 @@
       keys: (field) => Object.keys(held2.fields.get(field) ?? {})
     };
   }
-  var COUNTED_FIELDS, LENGTH_STEP, LENGTH_MAX, TALLY_VERSION, LOOK_FIELDS, ageSpan, emptyTally, valuesOf, META_KEY, fieldKey, RECOUNT_METHOD, RECOUNT_TRIES, RECOUNT_RETRY_MS, RECOUNT_BATCH, RECOUNT_BUDGET_MS, TTL_MS, cacheOf, SURE_COVERAGE;
+  var COUNTED_FIELDS, LENGTH_STEP, LENGTH_MAX, TALLY_VERSION, LOOK_FIELDS, ageSpan, emptyTally, valuesOf, META_KEY, fieldKey, RECOUNT_METHOD, RECOUNT_TRIES, RECOUNT_RETRY_MS, RECOUNT_DRIFT, RECOUNT_SMALL, RECOUNT_EVERY_MS, RECOUNT_BATCH, RECOUNT_BUDGET_MS, TTL_MS, cacheOf, SURE_COVERAGE;
   var init_counts = __esm({
     "src/stash/counts.ts"() {
       "use strict";
       init_instance_memory();
+      init_file_marks();
       COUNTED_FIELDS = ["tags", "studio", "network", "availability", "hair", "eyes", "ethnicity", "country", "breasts", "debuts", "ages", "agespan", "year", "length"];
       LENGTH_STEP = 300;
       LENGTH_MAX = 6 * 3600;
@@ -286,6 +309,9 @@
       RECOUNT_METHOD = "items";
       RECOUNT_TRIES = 4;
       RECOUNT_RETRY_MS = 15 * 6e4;
+      RECOUNT_DRIFT = 0.01;
+      RECOUNT_SMALL = 1e4;
+      RECOUNT_EVERY_MS = 55 * 6e4;
       RECOUNT_BATCH = 1e3;
       RECOUNT_BUDGET_MS = 12e3;
       TTL_MS = 10 * 6e4;
@@ -2675,22 +2701,6 @@
       "use strict";
       init_kind();
       MOST_STEPS = 16;
-    }
-  });
-
-  // src/local/file-marks.ts
-  function withLocalFile({ hidden: _, ...item }) {
-    return { ...item, fields: { ...item.fields ?? {}, availability: "yes", [LOCAL_FILE_FIELD]: "yes" } };
-  }
-  function hiddenFromLists(item) {
-    return { ...item, hidden: true, fields: { ...item.fields ?? {}, availability: "no", [LOCAL_FILE_FIELD]: "no" } };
-  }
-  var LOCAL_FILE_FIELD, LOCAL_SCENE_FIELD;
-  var init_file_marks = __esm({
-    "src/local/file-marks.ts"() {
-      "use strict";
-      LOCAL_FILE_FIELD = "localFile";
-      LOCAL_SCENE_FIELD = "localScene";
     }
   });
 
@@ -18220,7 +18230,9 @@ Answer with the JSON object only.` }
       return null;
     }
     const filters = await readFilters(host);
-    if (!syncDue(state, filters, now) && await host.kv.get(SYNC_ASKED_KEY) === null) return null;
+    if (!await syncOwed(host, state, filters, now)) {
+      return recountDue(await readMeta(host.kv).catch(() => null), now, state.scenesInEther) ? "recount" : null;
+    }
     if (state.lastFinished === null) return "first";
     if (state.run) return state.run.kind === "import" || state.run.full === true ? "rebuild" : "sync";
     if (state.scenesSince === null) return "rebuild";
@@ -18435,7 +18447,10 @@ Answer with the JSON object only.` }
     state.filterKey = run.mixed ? MIXED_FILTER_KEY : filterKey(filters);
     if (isFullRun(run) || state.importLimit === void 0) state.importLimit = setting;
     state.lastFinished = now;
-    if (isFullRun(run)) state.fullFinished = now;
+    if (isFullRun(run)) {
+      state.fullFinished = now;
+      state.fullFilterKey = state.filterKey;
+    }
     if (isFullRun(run) && run.spent) state.lastBuild = { ...run.spent, finishedAt: Date.now() };
     state.lastError = null;
     state.run = null;
@@ -18496,13 +18511,17 @@ Answer with the JSON object only.` }
     if (!state.run) await dropOrphanTally(host).catch(() => false);
     const countsMeta = await readMeta(host.kv).catch(() => null);
     const counted3 = Boolean(countsMeta?.live || countsMeta?.next);
-    if (!state.run && recountDue(countsMeta, Date.parse(now()))) {
+    const owed = await syncOwed(host, state, filters, Date.parse(now()));
+    const inEther = owed ? void 0 : state.scenesInEther;
+    if (!state.run && recountDue(countsMeta, Date.parse(now()), inEther)) {
       const due = newRun2(state, now(), filters, setting, counted3);
       if (due.kind === "sync" && !due.full) {
         const kinds = host.kinds;
         const list = async (cursor2, limit2) => kinds.items(KIND, cursor2, limit2);
-        const recount = await recountStep(host, list, now()).catch((caught) => ({ counted: 0, total: null, done: false, error: String(caught), retryInMs: null }));
-        if (recount) return { progress: recountProgress(recount), continueInMs: REQUEST_GAP_MS2 };
+        const recount = await recountStep(host, list, now(), Date.now, RECOUNT_BUDGET_MS, inEther).catch((caught) => ({ counted: 0, total: null, done: false, error: String(caught), retryInMs: null }));
+        if (recount) {
+          return !owed && (recount.done || recount.error !== void 0) ? { progress: recountProgress(recount), done: true } : { progress: recountProgress(recount), continueInMs: REQUEST_GAP_MS2 };
+        }
       }
     }
     const run = state.run ?? newRun2(state, now(), filters, setting, counted3);
@@ -18662,7 +18681,7 @@ Answer with the JSON object only.` }
     const s = (ms) => `${(ms / 1e3).toFixed(1)} s`;
     return ` (StashDB ${s(t.fetchMs)}, availability ${s(t.availabilityMs)}, items ${s(t.buildMs)}, writes ${s(t.writeMs)} in ${t.writes})`;
   }
-  var REQUEST_GAP_MS2, UPSERT_BATCH, DELETE_BATCH, WRITE_TARGET_MS, MAX_RETRIES, EDIT_STREAMS, BUILD_KEY, SYNC_DUE_MS, SYNC_ASKED_KEY, isFullRun, ADAPTER_ONLY, TALLY_FLUSH_CALLS;
+  var REQUEST_GAP_MS2, UPSERT_BATCH, DELETE_BATCH, WRITE_TARGET_MS, MAX_RETRIES, EDIT_STREAMS, BUILD_KEY, SYNC_DUE_MS, SYNC_ASKED_KEY, syncOwed, isFullRun, ADAPTER_ONLY, TALLY_FLUSH_CALLS;
   var init_job = __esm({
     "src/catalogue/job.ts"() {
       "use strict";
@@ -18704,6 +18723,7 @@ Answer with the JSON object only.` }
       BUILD_KEY = "catalogue/build";
       SYNC_DUE_MS = 55 * 60 * 1e3;
       SYNC_ASKED_KEY = "catalogue/sync-asked";
+      syncOwed = async (host, state, filters, now) => syncDue(state, filters, now) || await host.kv.get(SYNC_ASKED_KEY) !== null;
       isFullRun = (run) => run.kind === "import" || run.full === true;
       ADAPTER_ONLY = "requires an authenticated frontend adapter viewer";
       TALLY_FLUSH_CALLS = 10;
@@ -18808,7 +18828,7 @@ Answer with the JSON object only.` }
     periodMs: CATALOGUE_PERIOD_MS,
     wanted: async (host, now) => {
       const want = await catalogueWanted(host, now);
-      return want === "sync" || want === "first" ? FIRST : want === "rebuild" ? QUEUE : null;
+      return want === "sync" || want === "first" ? FIRST : want === "recount" ? UPKEEP : want === "rebuild" ? QUEUE : null;
     },
     nextDueAt: syncDueAt,
     step: async (host) => {
@@ -26460,7 +26480,9 @@ ${phrase}`);
     if (opts.stashdb && settings) {
       if (scope === null) out.scope.push(row("scope", "StashDB's Scope", "Not chosen: nothing is built until it is", "warning"));
       else {
-        const counted3 = (scope.kind === "fromYear" || scope.kind === "recent" && scope.days > 0) && last?.inScope !== void 0 && sameScope(state?.applied, scope) ? `: ${scenes2(last.inScope)}` : "";
+        const byPass = last?.inScope !== void 0 && sameScope(state?.applied, scope) ? last.inScope : void 0;
+        const inScope2 = opts.built && opts.built.at > (last?.endedAt ?? 0) ? opts.built.scenes : byPass;
+        const counted3 = (scope.kind === "fromYear" || scope.kind === "recent" && scope.days > 0) && inScope2 !== void 0 ? `: ${scenes2(inScope2)}` : "";
         out.scope.push(row("scope", "StashDB's Scope", scopeName(scope) + counted3));
       }
     }
@@ -26487,6 +26509,7 @@ ${phrase}`);
 
   // src/status/page.ts
   init_job();
+  init_filters();
   init_key();
   init_numbers();
   init_integration();
@@ -26668,7 +26691,9 @@ ${phrase}`);
     const facts = attentionFacts({ keySaved, thePornDBKeySaved, record, state: catalogueState, thePornDBFailure, usage, scan, work, now, scopeUnchosen, stashDbOn: on });
     const attention = besideChecklist(attentionReasons(facts), progress.finished).map((r) => row(r.key, r.label, r.text, r.tone));
     const inEther = catalogueState.scenesInEther ?? (counts2 ? void 0 : alone.inEther);
-    const scope = await scopeRows(host, await readSettings(host), { stashdb: keySaved, inEther }, now).catch(() => ({ scope: [], removal: [] }));
+    const { fullFinished, fullFilterKey, lastBuild } = catalogueState;
+    const built = fullFinished && lastBuild && fullFilterKey === filterKey(await readFilters(host)) ? { built: { at: Date.parse(fullFinished), scenes: lastBuild.items } } : {};
+    const scope = await scopeRows(host, await readSettings(host), { stashdb: keySaved, inEther, ...built }, now).catch(() => ({ scope: [], removal: [] }));
     const catalogue = [
       row("scenes", "Scenes in Ether", inEther !== void 0 ? n(inEther) : counts2 ? counted2(counts2, counts2.scenes) : "None yet", inEther !== void 0 || counts2 ? "default" : "muted"),
       // StashDB's sync, unless the install never had StashDB (a ThePornDB-only one: no build, no key to wait for).

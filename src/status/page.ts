@@ -32,6 +32,7 @@ import { readSettings, stashDbScopeUnchosen } from "../catalogue/scope.ts";
 import { scopeRows } from "../scope/status.ts";
 import type { Host } from "../host.ts";
 import { readState, SYNC_DUE_MS, type CatalogueState } from "../catalogue/job.ts";
+import { filterKey, readFilters } from "../catalogue/filters.ts";
 import { readApiKey } from "../stashdb/key.ts";
 import { n } from "../numbers.ts";
 import { catalogueTask } from "../catalogue/work-task.ts";
@@ -230,7 +231,10 @@ export async function statusPage(host: Host, now = Date.now()): Promise<StatusPa
   // during the first build, before any sync has finished, the Scene counts' size.
   const inEther = catalogueState.scenesInEther ?? (counts ? undefined : alone.inEther);
   // StashDB's Scope, and the removal task's figures: one read (`scope/status.ts`).
-  const scope = await scopeRows(host, await readSettings(host), { stashdb: keySaved, inEther }, now).catch(() => ({ scope: [], removal: [] }));
+  // What a finished build wrote stands for the Scenes in the Scope while What to import is still what it built.
+  const { fullFinished, fullFilterKey, lastBuild } = catalogueState;
+  const built = fullFinished && lastBuild && fullFilterKey === filterKey(await readFilters(host)) ? { built: { at: Date.parse(fullFinished), scenes: lastBuild.items } } : {};
+  const scope = await scopeRows(host, await readSettings(host), { stashdb: keySaved, inEther, ...built }, now).catch(() => ({ scope: [], removal: [] }));
   const catalogue = [
     row("scenes", "Scenes in Ether", inEther !== undefined ? n(inEther) : counts ? counted(counts, counts.scenes) : "None yet", inEther !== undefined || counts ? "default" : "muted"),
     // StashDB's sync, unless the install never had StashDB (a ThePornDB-only one: no build, no key to wait for).

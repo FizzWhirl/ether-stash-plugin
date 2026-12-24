@@ -1,11 +1,12 @@
 // The catalogue (`job.ts`) as a task of the Background work job (`work/job.ts`): level 1 for a
 // sync (due hourly, owed, or under way) and for the first build, so they go first (nothing else
 // has a Catalogue to work on before the first build: as a long queue it got about 10 minutes in 12
-// hours beside upkeep that never ran out, issue #76); level 3 for a rewrite of every Scene of a
-// built Catalogue, which runs for hours and gives way to upkeep at each slice.
+// hours beside upkeep that never ran out, issue #76); level 2 for a recount of the Scenes in Ether
+// (`stash/counts.ts`); level 3 for a rewrite of every Scene of a built Catalogue, which runs for
+// hours and gives way to upkeep at each slice.
 
 import { logJobRun } from "../job-reply.ts";
-import { FIRST, QUEUE } from "../work/chooser.ts";
+import { FIRST, QUEUE, UPKEEP } from "../work/chooser.ts";
 import { fromJobStep, stopped, type Task } from "../work/task.ts";
 import { publishStatus, stashdbOn } from "./integration.ts";
 import { askForSync, buildWanted, catalogueStep, catalogueWanted, readState, syncDueAt } from "./job.ts";
@@ -23,7 +24,7 @@ export const catalogueTask: Task = {
   periodMs: CATALOGUE_PERIOD_MS,
   wanted: async (host, now) => {
     const want = await catalogueWanted(host, now);
-    return want === "sync" || want === "first" ? FIRST : want === "rebuild" ? QUEUE : null;
+    return want === "sync" || want === "first" ? FIRST : want === "recount" ? UPKEEP : want === "rebuild" ? QUEUE : null;
   },
   nextDueAt: syncDueAt,
   step: async (host) => {
