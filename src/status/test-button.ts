@@ -22,7 +22,7 @@
 // too. All being well, storage, waiting Scenes, retries and learned words are not mentioned: they
 // are rows on the Status and Diagnostics pages.
 
-import { readState } from "../catalogue/job.ts";
+import { readState } from "../catalogue/state.ts";
 import { readApiKey, stashdbFor } from "../stashdb/key.ts";
 import { scopeNamesNote } from "../catalogue/filters.ts";
 import { parseAddonJson, PROVIDERS, providerOn, type HintProvider } from "../hints/providers.ts";

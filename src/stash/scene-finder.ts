@@ -8,7 +8,7 @@
 
 import { PERFORMER_IDS_SHAPE } from "../catalogue/item.ts";
 import { listedForViewer } from "../catalogue/filters.ts";
-import { readState } from "../catalogue/job.ts";
+import { readState } from "../catalogue/state.ts";
 import { readTrending } from "../catalogue/trending.ts";
 import type { Host, KindBrowseQuery, KindItemInput } from "../host.ts";
 import { instanceMemory } from "../instance-memory.ts";

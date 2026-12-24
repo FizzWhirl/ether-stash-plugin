@@ -9,7 +9,8 @@ import { logJobRun } from "../job-reply.ts";
 import { FIRST, QUEUE, UPKEEP } from "../work/chooser.ts";
 import { fromJobStep, stopped, type Task } from "../work/task.ts";
 import { publishStatus, stashdbOn } from "./integration.ts";
-import { askForSync, buildWanted, catalogueStep, catalogueWanted, readState, syncDueAt } from "./job.ts";
+import { askForSync, buildWanted, catalogueStep, catalogueWanted, syncDueAt } from "./job.ts";
+import { readState } from "./state.ts";
 import { readApiKey } from "../stashdb/key.ts";
 import { stashDbScopeUnchosen } from "./scope.ts";
 

@@ -31,7 +31,8 @@
 import { readSettings, scopeIn, scopeMissing } from "../catalogue/scope.ts";
 import { scopeRows } from "../scope/status.ts";
 import type { Host } from "../host.ts";
-import { readState, SYNC_DUE_MS, type CatalogueState } from "../catalogue/job.ts";
+import { SYNC_DUE_MS } from "../catalogue/job.ts";
+import { readState, type CatalogueState } from "../catalogue/state.ts";
 import { filterKey, readFilters } from "../catalogue/filters.ts";
 import { isSaved } from "../secret.ts";
 import { readApiKey } from "../stashdb/key.ts";

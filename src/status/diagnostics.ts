@@ -22,7 +22,8 @@
 import { readThePornDBSync, thePornDBSyncFailure } from "../theporndb/sync.ts";
 import { everythingLeftOut, type LeftOut } from "../theporndb/left-out.ts";
 import type { Host, KvUsage } from "../host.ts";
-import { lastCallTiming, readState, type CatalogueState } from "../catalogue/job.ts";
+import { lastCallTiming } from "../catalogue/job.ts";
+import { readState, type CatalogueState } from "../catalogue/state.ts";
 import { n } from "../numbers.ts";
 import { timingLine } from "../catalogue/build-timing.ts";
 import { readMeta, recountCursor, recountGaveUp, type CountsMeta } from "../stash/counts.ts";

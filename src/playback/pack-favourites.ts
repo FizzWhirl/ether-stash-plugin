@@ -38,7 +38,7 @@
 import { plural } from "../actions.ts";
 import { readSettings } from "../catalogue/scope.ts";
 import { countsSentence, endJobRun } from "../job-reply.ts";
-import { asJobHost } from "../catalogue/job.ts";
+import { asJobHost } from "../job-host.ts";
 import type { Host } from "../host.ts";
 import { isKeyed, kvRecords } from "../kv-records.ts";
 import type { SceneFacts } from "../matching/rule-f.ts";

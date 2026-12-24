@@ -29,7 +29,7 @@
 // the plugin stops writing them and pages as Ether does.
 
 import { ITEM_SHAPE } from "../catalogue/item.ts";
-import { readState } from "../catalogue/job.ts";
+import { readState } from "../catalogue/state.ts";
 import { KIND } from "../catalogue/kind.ts";
 import type { BrowseTotal, EtherBrowseQuery, Host, KindBrowseQuery, KindItemInput, KindPage } from "../host.ts";
 import { forEther, matcher, valuesSent } from "./browse-match.ts";

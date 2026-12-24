@@ -32,7 +32,7 @@
 // and groups.
 
 import { readSettings, settingsForViewer, stashDbAllKept } from "../catalogue/scope.ts";
-import { readState } from "../catalogue/job.ts";
+import { readState } from "../catalogue/state.ts";
 import { readApiKey, stashdbFor } from "../stashdb/key.ts";
 import { askStashDb } from "../stashdb/lookups.ts";
 import { readThePornDBKey } from "../theporndb/key.ts";

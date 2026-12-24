@@ -24,7 +24,7 @@
 // finished run clears; ThePornDB's only while its sync would run (`thePornDBSyncFailure`).
 
 import { KEY_PLACE, stashdbOn } from "../catalogue/integration.ts";
-import { readState, type CatalogueState } from "../catalogue/job.ts";
+import { readState, type CatalogueState } from "../catalogue/state.ts";
 import { isSaved, reasonOf } from "../secret.ts";
 import { readApiKey } from "../stashdb/key.ts";
 import { readSettings, SETUP_PLACE, stashDbScopeMissing } from "../catalogue/scope.ts";

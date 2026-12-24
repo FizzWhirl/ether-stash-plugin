@@ -6,7 +6,8 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { catalogueStep, readState, type JobStep } from "../src/catalogue/job.ts";
+import { catalogueStep, type JobStep } from "../src/catalogue/job.ts";
+import { readState } from "../src/catalogue/state.ts";
 import { API_KEY_SECRET } from "../src/stashdb/key.ts";
 import { KIND } from "../src/catalogue/kind.ts";
 import { isUpcoming, SHOW_UPCOMING_SETTING, UPCOMING_KEY } from "../src/catalogue/upcoming.ts";

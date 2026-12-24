@@ -3,7 +3,7 @@
 // sync is pressed as Run now presses it; until it has moved, the set-up step and the Status page say
 // that it is about to start, not that it is building.
 
-import { readState, type CatalogueState } from "../catalogue/job.ts";
+import { readState, type CatalogueState } from "../catalogue/state.ts";
 import { catalogueTask } from "../catalogue/work-task.ts";
 import type { Host } from "../host.ts";
 import { THEPORNDB_KEY_REJECTED } from "../theporndb/refusals.ts";

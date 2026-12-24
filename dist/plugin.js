@@ -13421,6 +13421,46 @@ Answer with the JSON object only.` }
     }
   });
 
+  // src/job-host.ts
+  function asJobHost(host) {
+    const kinds = host.kinds;
+    if (!kinds || !kinds.browse && !kinds.visible) return host;
+    const refuse = (what) => () => {
+      throw new Error(`${what} ${ADAPTER_ONLY}`);
+    };
+    const job = Object.create(host);
+    Object.defineProperty(job, "kinds", { value: Object.assign(Object.create(kinds), { browse: refuse("kinds.browse"), visible: refuse("kinds.visible") }) });
+    return job;
+  }
+  var ADAPTER_ONLY;
+  var init_job_host = __esm({
+    "src/job-host.ts"() {
+      "use strict";
+      ADAPTER_ONLY = "requires an authenticated frontend adapter viewer";
+    }
+  });
+
+  // src/catalogue/state.ts
+  function emptyState() {
+    return { version: 1, scenesSince: null, editsSince: null, run: null, lastError: null, lastFinished: null };
+  }
+  async function readState(host) {
+    const raw = await host.kv.get(STATE_KEY);
+    if (!raw) return emptyState();
+    try {
+      const parsed = JSON.parse(raw);
+      return parsed.version === 1 ? parsed : emptyState();
+    } catch {
+      return emptyState();
+    }
+  }
+  var init_state = __esm({
+    "src/catalogue/state.ts"() {
+      "use strict";
+      init_state_key();
+    }
+  });
+
   // src/stash/criteria.ts
   function inTime(answerBy, scenes3, of) {
     if (answerBy !== void 0 && Date.now() > answerBy - REPLY_MS) throw new ListTooLong(scenes3, of);
@@ -16473,7 +16513,7 @@ Answer with the JSON object only.` }
     "src/stash/paging.ts"() {
       "use strict";
       init_item();
-      init_job();
+      init_state();
       init_kind();
       init_browse_match();
       init_instance_memory();
@@ -18565,7 +18605,7 @@ Answer with the JSON object only.` }
     "src/stash/directory.ts"() {
       "use strict";
       init_scope();
-      init_job();
+      init_state();
       init_key();
       init_lookups2();
       init_key2();
@@ -19362,7 +19402,7 @@ Answer with the JSON object only.` }
       "use strict";
       init_item();
       init_filters();
-      init_job();
+      init_state();
       init_trending();
       init_instance_memory();
       init_hidden();
@@ -19482,19 +19522,6 @@ Answer with the JSON object only.` }
   function isItemRejection(caught) {
     const message = caught instanceof Error ? caught.message : String(caught);
     return /kind item \\?"[^"\\]*\\?":/.test(message);
-  }
-  function emptyState() {
-    return { version: 1, scenesSince: null, editsSince: null, run: null, lastError: null, lastFinished: null };
-  }
-  async function readState(host) {
-    const raw = await host.kv.get(STATE_KEY);
-    if (!raw) return emptyState();
-    try {
-      const parsed = JSON.parse(raw);
-      return parsed.version === 1 ? parsed : emptyState();
-    } catch {
-      return emptyState();
-    }
   }
   async function writeState2(host, state) {
     await putMakingRoom(host.kv, STATE_KEY, JSON.stringify(state));
@@ -19789,16 +19816,6 @@ Answer with the JSON object only.` }
     await publishStatus(host, "ok", now);
     return step;
   }
-  function asJobHost(host) {
-    const kinds = host.kinds;
-    if (!kinds || !kinds.browse && !kinds.visible) return host;
-    const refuse = (what) => () => {
-      throw new Error(`${what} ${ADAPTER_ONLY}`);
-    };
-    const job = Object.create(host);
-    Object.defineProperty(job, "kinds", { value: Object.assign(Object.create(kinds), { browse: refuse("kinds.browse"), visible: refuse("kinds.visible") }) });
-    return job;
-  }
   async function catalogueStep(given, options = {}) {
     const host = asJobHost(given);
     const now = options.now ?? (() => (/* @__PURE__ */ new Date()).toISOString());
@@ -19995,7 +20012,7 @@ Answer with the JSON object only.` }
     const s = (ms) => `${(ms / 1e3).toFixed(1)} s`;
     return `StashDB ${s(t.fetchMs)}, availability ${s(t.availabilityMs)}, items ${s(t.buildMs)}, writes ${s(t.writeMs)} in ${t.writes}`;
   }
-  var REQUEST_GAP_MS2, UPSERT_BATCH, DELETE_BATCH, WRITE_TARGET_MS, MAX_RETRIES, EDIT_STREAMS, BUILD_KEY, SYNC_DUE_MS, SYNC_ASKED_KEY, syncOwed, isFullRun, ADAPTER_ONLY, TALLY_FLUSH_CALLS;
+  var REQUEST_GAP_MS2, UPSERT_BATCH, DELETE_BATCH, WRITE_TARGET_MS, MAX_RETRIES, EDIT_STREAMS, BUILD_KEY, SYNC_DUE_MS, SYNC_ASKED_KEY, syncOwed, isFullRun, TALLY_FLUSH_CALLS;
   var init_job = __esm({
     "src/catalogue/job.ts"() {
       "use strict";
@@ -20018,7 +20035,9 @@ Answer with the JSON object only.` }
       init_build_timing();
       init_numbers();
       init_upcoming();
+      init_job_host();
       init_state_key();
+      init_state();
       init_scope();
       REQUEST_GAP_MS2 = 1e3;
       UPSERT_BATCH = 100;
@@ -20039,7 +20058,6 @@ Answer with the JSON object only.` }
       SYNC_ASKED_KEY = "catalogue/sync-asked";
       syncOwed = async (host, state, filters, now) => syncDue(state, filters, now) || await host.kv.get(SYNC_ASKED_KEY) !== null;
       isFullRun = (run) => run.kind === "import" || run.full === true;
-      ADAPTER_ONLY = "requires an authenticated frontend adapter viewer";
       TALLY_FLUSH_CALLS = 10;
     }
   });
@@ -20164,6 +20182,7 @@ Answer with the JSON object only.` }
   init_task();
   init_integration();
   init_job();
+  init_state();
   init_key();
   init_scope();
   var CATALOGUE_PERIOD_MS = 60 * 6e4;
@@ -23687,7 +23706,7 @@ Answer with the JSON object only.` }
   init_actions();
   init_scope();
   init_job_reply();
-  init_job();
+  init_job_host();
   init_kv_records();
   init_viewer_state();
   init_scene_id();
@@ -24126,7 +24145,7 @@ Answer with the JSON object only.` }
 
   // src/playback/prewarm.ts
   init_readiness();
-  init_job();
+  init_job_host();
   init_key();
   init_numbers();
   init_filters();
@@ -28304,6 +28323,7 @@ ${phrase}`);
 
   // src/status/page.ts
   init_job();
+  init_state();
   init_filters();
   init_secret();
   init_key();
@@ -28315,7 +28335,7 @@ ${phrase}`);
 
   // src/status/attention.ts
   init_integration();
-  init_job();
+  init_state();
   init_secret();
   init_key();
   init_scope();
@@ -28404,7 +28424,7 @@ ${phrase}`);
   init_setup();
 
   // src/status/stopped-sync.ts
-  init_job();
+  init_state();
   init_refusals();
   init_setup();
   var stashDbStopped = (state) => !!state?.run && state.lastError?.failure === "key_rejected";
@@ -28586,6 +28606,7 @@ ${phrase}`);
 
   // src/status/diagnostics.ts
   init_job();
+  init_state();
   init_numbers();
   init_build_timing();
   init_counts();
@@ -29272,7 +29293,7 @@ ${phrase}`);
   }
 
   // src/status/test-button.ts
-  init_job();
+  init_state();
   init_key();
   init_filters();
   init_providers();
@@ -29386,7 +29407,7 @@ ${phrase}`);
   init_plain_failure();
   init_indexers();
   init_setup();
-  init_job();
+  init_state();
   init_key();
   init_client();
   init_key2();

@@ -30,7 +30,7 @@
 // taken up again where it was once the opened one is done.
 
 import { playsNow, startsAtOnce } from "./readiness.ts";
-import { asJobHost } from "../catalogue/job.ts";
+import { asJobHost } from "../job-host.ts";
 import { readApiKey, stashdbFor } from "../stashdb/key.ts";
 import { n } from "../numbers.ts";
 import { keepScene, readFilters } from "../catalogue/filters.ts";

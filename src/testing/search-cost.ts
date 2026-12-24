@@ -4,7 +4,8 @@
 // requests and KV reads is what a search's time follows. Node-only; never bundled.
 
 import { ITEM_SHAPE, sceneToItem } from "../catalogue/item.ts";
-import { emptyState, STATE_KEY } from "../catalogue/job.ts";
+import { STATE_KEY } from "../catalogue/job.ts";
+import { emptyState } from "../catalogue/state.ts";
 import { countLibrary } from "../stash/counts.ts";
 import type { Host, KindBrowseQuery, KindItemInput, KindPage } from "../host.ts";
 import type { StashScene } from "../stashdb/client.ts";
