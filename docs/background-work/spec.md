@@ -319,6 +319,7 @@ and the Status page shows no job's last run except the catalogue sync's.
   for. The Status page's next sync: "Due now" while the task is wanted or once `SYNC_DUE_MS` has
   passed since the last finished, else that time. Left as it was: a recount of the Scene counts
   between runs (about half an hour, rare) steps at the sync's level 1.
+  Since #147 one with no sync owed is wanted as "recount", level 2 (`stash/counts.ts`).
 - **The Status page** gets a "Background work" section: each task with its last run (relative,
   as the catalogue's last sync is shown today) and, when wanted, since when. A task wanted for more
   than twice its period without a step is a Needs attention reason naming it. The catalogue's

@@ -991,7 +991,7 @@ describe("Scene counts kept by the catalogue job (src/stash/counts.ts)", () => {
       },
     };
     // One page counted, in one call (a budget of one page).
-    const first = await recountStep(host, async (c, l) => host.kinds.items!(KIND, c, l), iso((clock.t += 60 * MIN)), Date.now, 0);
+    const first = await recountStep(host, async (c, l) => host.kinds.items!(KIND, c, l), iso((clock.t += 60 * MIN)), { budgetMs: 0 });
     assert.deepEqual([first!.counted, first!.done], [1000, false]);
     const cursor = recountCursor(await readMeta(host.kv))!;
 
@@ -1033,17 +1033,20 @@ describe("Scene counts kept by the catalogue job (src/stash/counts.ts)", () => {
       await runJob(host, db, clock);
     }
     assert.equal(said.filter((p) => /Recounting the Catalogue's Scenes from Ether failed/.test(p)).length, RECOUNT_TRIES);
-    assert.match(said.at(-1)!, /giving up; the counts stay estimates until the next full walk/);
+    assert.match(said.at(-1)!, /trying again in a day; the counts stay as they are until then/);
     const meta = await readMeta(host.kv);
     assert.equal(needsRecount(meta, T0), false);
     assert.equal(recountGaveUp(meta), "kinds.items: unavailable");
     // Not something the Owner can fix, so a row on Diagnostics and never a reason for attention.
     const counts = (await diagnosticsPage(host)).data.catalogue.find((r) => r.key === "counts")!;
-    assert.equal(counts.value, "Estimates: recounting from Ether failed (kinds.items: unavailable)");
+    assert.equal(counts.value, "Recounting from Ether failed; trying again within a day (kinds.items: unavailable)");
     assert.equal(counts.tone, "warning");
     assert.equal((await health(host)).status, "ok");
-    clock.t += 24 * 60 * MIN;
+    clock.t += 12 * 60 * MIN;
     assert.doesNotMatch((await step(host, db, clock)).progress, /Recount/);
+    await runJob(host, db, clock);
+    clock.t += 24 * 60 * MIN;
+    assert.match((await step(host, db, clock)).progress, /failed .*trying again in 15 min/, "begun again a day on");
   });
 
   it("leaves a catalogue due a walk of every Scene to that walk's own count", async () => {
@@ -1105,8 +1108,9 @@ describe("the Scene counts beside Scenes no StashDB walk writes", () => {
     assert.equal(needsRecount(meta(9_000), hour, 9_000), true);
     assert.equal(needsRecount(meta(1_000_000), hour, 1_009_000), false);
     assert.equal(needsRecount(meta(1_000_000), hour, 1_011_000), true);
-    assert.equal(needsRecount(meta(undefined, 1_000_000), T0 + MIN, 1_005_000), false, "a walk's tally that stands for nearly all");
-    assert.equal(needsRecount(meta(undefined, 1_000_000), T0 + MIN, 1_050_000), true, "a walk's far from it, at once");
+    assert.equal(needsRecount(meta(undefined, 1_000_000), T0 + MIN, 1_000_000), false, "a walk's tally of every Scene");
+    assert.equal(needsRecount(meta(undefined, 1_000_000), T0 + MIN, 1_000_150), true, "a walk's that missed some, at once");
+    assert.equal(needsRecount(meta(1_000_000), T0 + 8 * 24 * 60 * MIN, 1_000_000), true, "weekly: as many came as went");
   });
 });
 
@@ -1131,7 +1135,7 @@ describe("recounting the Scene counts from Ether (src/stash/counts.ts)", () => {
     assert.equal(needsRecount(await readMeta(host.kv), T0), true);
     const calls = [];
     for (let i = 0; i < 5; i++) {
-      const r = await recountStep(host, list, "2026-11-22T00:00:00Z", Date.now, 0);
+      const r = await recountStep(host, list, "2026-11-22T00:00:00Z", { budgetMs: 0 });
       calls.push(r);
       if (r?.done) break;
     }
@@ -1150,10 +1154,10 @@ describe("recounting the Scene counts from Ether (src/stash/counts.ts)", () => {
   it("gives way to a walk that starts counting afresh", async () => {
     const { host, list } = listing();
     await host.kv.put("counts/meta", JSON.stringify({ version: 1, live: { scenes: 10, expected: 20, fromStart: false, at: "x", coverage: 0.5 } }));
-    await recountStep(host, list, "2026-11-22T00:00:00Z", Date.now, 0);
+    await recountStep(host, list, "2026-11-22T00:00:00Z", { budgetMs: 0 });
     await startTally(host.kv, true, 3000, "t2");
     assert.equal(needsRecount(await readMeta(host.kv), T0), false, "the walk's tally will replace the estimate");
-    assert.equal(await recountStep(host, list, "2026-11-22T00:01:00Z", Date.now, 0), null);
+    assert.equal(await recountStep(host, list, "2026-11-22T00:01:00Z", { budgetMs: 0 }), null);
     assert.equal((await readMeta(host.kv))!.next!.expected, 3000);
   });
 });

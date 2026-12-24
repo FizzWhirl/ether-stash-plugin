@@ -178,7 +178,7 @@ function catalogueRows(state: CatalogueState, meta: CountsMeta | null, now: numb
   if (since) rows.push(row("since", "Synced up to", since));
   // Recounted from Ether when a walk could not count them.
   const gaveUp = recountGaveUp(meta);
-  if (gaveUp) rows.push(row("counts", "Scene counts", `Estimates: recounting from Ether failed (${gaveUp})`, "warning"));
+  if (gaveUp) rows.push(row("counts", "Scene counts", `Recounting from Ether failed; trying again within a day (${gaveUp})`, "warning"));
   else if (recountCursor(meta)) rows.push(row("counts", "Scene counts", "Being recounted from Ether", "default"));
   else if (meta?.live) {
     const at = whenIso(meta.live.at, now);

@@ -49,6 +49,7 @@ import { readWorkFacts } from "../work/job.ts";
 import { readThePornDBSync, thePornDBSyncFailure, thePornDBSyncRow } from "../theporndb/sync.ts";
 import { readThePornDBKey } from "../theporndb/key.ts";
 import { windowProgress } from "../theporndb/widening.ts";
+import { UPKEEP } from "../work/chooser.ts";
 import { isWanted, RUN_TASK_ACTION, workRows } from "../work/status.ts";
 
 export const STATUS_PAGE = "/ether/view/status";
@@ -230,16 +231,18 @@ export async function statusPage(host: Host, now = Date.now()): Promise<StatusPa
   // Ether's own count as the last finished sync left it (`countInEther`, `catalogue/job.ts`);
   // during the first build, before any sync has finished, the Scene counts' size.
   const inEther = catalogueState.scenesInEther ?? (counts ? undefined : alone.inEther);
-  // StashDB's Scope, and the removal task's figures: one read (`scope/status.ts`).
   // What a finished build wrote stands for the Scenes in the Scope while What to import is still what it built.
   const { fullFinished, fullFilterKey, lastBuild } = catalogueState;
   const built = fullFinished && lastBuild && fullFilterKey === filterKey(await readFilters(host)) ? { built: { at: Date.parse(fullFinished), scenes: lastBuild.items } } : {};
+  // StashDB's Scope, and the removal task's figures: one read (`scope/status.ts`).
   const scope = await scopeRows(host, await readSettings(host), { stashdb: keySaved, inEther, ...built }, now).catch(() => ({ scope: [], removal: [] }));
+  // Wanted at upkeep's level it is only a recount of the Scenes in Ether, not a sync due.
+  const syncTask = work.tasks[catalogueTask.id];
   const catalogue = [
     row("scenes", "Scenes in Ether", inEther !== undefined ? n(inEther) : counts ? counted(counts, counts.scenes) : "None yet", inEther !== undefined || counts ? "default" : "muted"),
     // StashDB's sync, unless the install never had StashDB (a ThePornDB-only one: no build, no key to wait for).
     ...(keySaved || record.buildStarted !== undefined || catalogueState.lastFinished !== null || !thePornDBKeySaved
-      ? syncRows(catalogueState, keySaved, on, isWanted(work.tasks[catalogueTask.id]), scopeUnchosen, facts.stashDbUnbuilt, now, thePornDB !== null)
+      ? syncRows(catalogueState, keySaved, on, isWanted(syncTask) && syncTask?.level !== UPKEEP, scopeUnchosen, facts.stashDbUnbuilt, now, thePornDB !== null)
       : []),
     ...scope.scope,
     // ThePornDB's sync, once the Catalogue holds its Scenes: synced, or why not (`theporndb/sync.ts`).
