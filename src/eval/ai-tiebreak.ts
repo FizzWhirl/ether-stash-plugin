@@ -1,5 +1,5 @@
 // The owner's evaluation of the language-model tie-breaker (`matching/tiebreak.ts`): an action,
-// never on Play's path, that asks `host.ai` about each case of a fixed set built from real pack
+// never on Play's path and in the research build alone (`scripts/research/entry.ts`), that asks `host.ai` about each case of a fixed set built from real pack
 // listings (`ai-tiebreak-cases.ts`) and reports how often the model, and the model behind the
 // safety checks, would have played the right file, the wrong one, or nothing.
 //

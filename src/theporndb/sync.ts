@@ -62,7 +62,7 @@ import { readSetup } from "../status/setup.ts";
 import { row, relative, type Row } from "../status/view.ts";
 import { FIRST } from "../work/chooser.ts";
 import { stopped, type Task, type TaskStep } from "../work/task.ts";
-import { CHANGES_PER_PAGE, PER_PAGE, REQUEST_GAP_MS, RESULT_CAP, type ThePornDB, type TpdbPerformer } from "./client.ts";
+import { CHANGES_PER_PAGE, PER_PAGE, RESULT_CAP, untilNextTurn, type ThePornDB, type TpdbPerformer } from "./client.ts";
 import { wantedHistories, type HistoryOf } from "./history.ts";
 import { stashDbBeside } from "./gap-fill.ts";
 import { stashDbRefused, thePornDBKeyRejected, THEPORNDB_KEY_REJECTED, thePornDBWaiting } from "./refusals.ts";
@@ -75,6 +75,7 @@ import { PERFORMERS_BY_ID, StashDBError } from "../stashdb/client.ts";
 import { answersAnother, answersList, besides, leaveOut, leaveOutPage, leftOut, LEFT_OUT_PREFIX, noLongerLeftOut } from "./left-out.ts";
 import { listsKept, type ThePornDBList } from "./jav-movies.ts";
 import { noteStrictTwin, titleAndDay } from "./merge.ts";
+import { noteOutdated } from "./outdated.ts";
 import { holdsThePornDBScenes, keepThePornDBScenes, keptThePornDBItem } from "./keep.ts";
 import { thePornDBNames } from "./names.ts";
 import { walkDaysAgain } from "./widening.ts";
@@ -336,7 +337,9 @@ async function advance(host: Host, tpdb: ThePornDB, source: CatalogueSource, run
     }
     await noLongerLeftOut(host.kv, "sync", (x) => x === whose || x === `${whose}/${page}`);
     const held = new Set(await heldThePornDBScenes(host, got.scenes.map((s) => thePornDBUuidOf(s.id))));
-    const kept = await keepThePornDBScenes(host, got.scenes.filter((s) => held.has(thePornDBUuidOf(s.id))), now);
+    const theirs = got.scenes.filter((s) => held.has(thePornDBUuidOf(s.id)));
+    const kept = await keepThePornDBScenes(host, theirs, now);
+    await noteOutdated(host, theirs, kept.written);
     const more = !only && got.scenes.length > 0 && page * PER_PAGE < got.count;
     return { ...run, refreshed: run.refreshed + kept.written.length, renamed: more ? { id, page: page + 1 } : undefined };
   }
@@ -354,6 +357,8 @@ async function advance(host: Host, tpdb: ThePornDB, source: CatalogueSource, run
       // One surely StashDB's is noted for the task to Merge (`merge.ts`); one Merged is left as it is.
       if (scene && (await noteStrictTwin(host, scene, now))) return { ...run, pending: rest };
       const kept = scene ? await keepThePornDBScenes(host, [scene], now) : { written: [] };
+      // Left out (StashDB holds it, say): its item stays as it was.
+      if (scene) await noteOutdated(host, [scene], kept.written);
       return { ...run, pending: rest, refreshed: run.refreshed + kept.written.length };
     }
     const id = thePornDbId(next);
@@ -406,6 +411,7 @@ async function advance(host: Host, tpdb: ThePornDB, source: CatalogueSource, run
     await noLongerLeftOut(host.kv, "sync", id);
     // The newest page: a Favourite's new Scene is Prepared ahead.
     const kept = await keepThePornDBScenes(host, got.scenes, now, { newScenes: true });
+    await noteOutdated(host, [], kept.written);
     return { ...run, wanted: left, refreshed: run.refreshed + kept.written.length };
   }
   const kept = await listsKept(host);
@@ -512,7 +518,7 @@ async function syncStep(host: Host, now: number): Promise<TaskStep> {
   if (next) {
     run = next;
     await writeState(host, { ...state, run });
-    return { done: false, progress: `Syncing ThePornDB: ${run.stream === "wanted" ? `newest Scenes of wanted histories, ${n(run.wanted?.length ?? 0)} to read` : `${STREAM_WORDS[run.stream]} changed, page ${n(Math.max(1, run.page - 1))}`}; ${count(run.refreshed, "Scene")} kept again.`, continueInMs: REQUEST_GAP_MS };
+    return { done: false, progress: `Syncing ThePornDB: ${run.stream === "wanted" ? `newest Scenes of wanted histories, ${n(run.wanted?.length ?? 0)} to read` : `${STREAM_WORDS[run.stream]} changed, page ${n(Math.max(1, run.page - 1))}`}; ${count(run.refreshed, "Scene")} kept again.`, continueInMs: await untilNextTurn(host.kv) };
   }
   const pairsCheckedAt = run.pairsChecked ? run.startedAt : state.pairsCheckedAt;
   const wantedAfter = run.wantedAfter ?? state.wantedAfter;

@@ -34,7 +34,6 @@ import { carryOnOnceAccepted } from "./status/stopped-sync.ts";
 import { keyTest, testVerdict } from "./status/test-button.ts";
 import { THEPORNDB_TEST_ROUTE, thePornDBCardTest } from "./theporndb/key.ts";
 import { buildTest, playTest, SETUP_BUILD_ACTION, SETUP_BUILD_TEST, SETUP_PLAY_TEST, SETUP_SOURCE_TEST, SETUP_SOURCES_TEST, SETUP_CONNECTED_TEST, setupBuildAction, sourceTest, sourcesTest, connectedTest } from "./status/guided-setup.ts";
-import { AI_EVAL_PATH, aiEvalStep } from "./eval/ai-tiebreak.ts";
 import { foldersChangedEvent } from "./local/roots.ts";
 import { plainCaught, viewerWords } from "./plain-failure.ts";
 import { yearRefused } from "./catalogue/scope.ts";
@@ -220,11 +219,6 @@ async function route(
   if (path === `/ether/action/${RUN_TASK_ACTION}` && method === "POST") return acted(host(), path, (h) => runTaskAction(h, bodyOf(body)));
   // The job a pending resolve names. Ether sends it the original resolve request.
   if (path === PREPARE_JOB && method === "POST") return json(200, fitJobReply(await prepare(host(), bodyOf(body) as ResolveRequest)));
-  // The owner's evaluation of a language-model tie-breaker for packs; never on Play's path.
-  if (path === AI_EVAL_PATH && method === "POST") {
-    const { status, body: answer } = await aiEvalStep(host(), bodyOf(body));
-    return json(status, answer);
-  }
   if (path.startsWith("/ether/")) {
     return pluginError(404, "no_route", `no route for ${method} ${path}`);
   }

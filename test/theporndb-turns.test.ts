@@ -6,10 +6,10 @@
 import assert from "node:assert/strict";
 import { describe, it, mock } from "node:test";
 
-import { FakeThePornDB } from "../src/testing/fake-theporndb.ts";
+import { FakeThePornDB, tpdbScene } from "../src/testing/fake-theporndb.ts";
 import { httpOf } from "../src/testing/memory-host.ts";
-import { thePornDBInstall, withClock } from "../src/testing/theporndb-install.ts";
-import { REQUEST_GAP_MS } from "../src/theporndb/client.ts";
+import { runBackgroundWork, thePornDBInstall, withClock } from "../src/testing/theporndb-install.ts";
+import { untilNextTurn } from "../src/theporndb/client.ts";
 import { thePornDBFor } from "../src/theporndb/key.ts";
 import { refused } from "../src/theporndb/refusals.ts";
 import { FIRST, QUEUE, UPKEEP, type Level } from "../src/work/chooser.ts";
@@ -33,9 +33,10 @@ function slowInstall() {
 
 /**
  * A task always wanted that asks ThePornDB `requests` things a step, its answers counted in
- * `answered`; `nextInMs`: how soon it asks to be stepped again after one.
+ * `answered`; `nextInMs`: how soon it asks to be stepped again after one,
+ * the pace's next turn (`untilNextTurn`) as the walks do when not given; `thenMs`: what its step does after them.
  */
-function asking(id: string, level: Level, answered: Map<string, number>, { requests = 1, nextInMs = REQUEST_GAP_MS } = {}): Task {
+function asking(id: string, level: Level, answered: Map<string, number>, { requests = 1, nextInMs, thenMs = 0 }: { requests?: number; nextInMs?: number; thenMs?: number } = {}): Task {
   return {
     id,
     name: id,
@@ -55,7 +56,8 @@ function asking(id: string, level: Level, answered: Map<string, number>, { reque
         if (later) return later;
         throw caught;
       }
-      return { done: false, progress: "asked", continueInMs: nextInMs };
+      mock.timers.setTime(Date.now() + thenMs);
+      return { done: false, progress: "asked", continueInMs: nextInMs ?? (await untilNextTurn(host.kv)) };
     },
   };
 }
@@ -71,6 +73,21 @@ async function run(w: ReturnType<typeof slowInstall>, tasks: Task[], ms: number)
 }
 
 const shares = (answered: Map<string, number>) => JSON.stringify(Object.fromEntries(answered));
+
+describe("a walk alone with ThePornDB's pace", () => {
+  it("asks at every turn it is allowed, 20 a minute and never more, however long its requests take", withClock(T0, async () => {
+    const w = slowInstall();
+    (w.h as unknown as { settings: unknown }).settings = { get: () => ({ hintProviders: false, recentDays: 0, theporndbRecentDays: 2 }) };
+    w.tpdb.scenes = [1, 2].flatMap((back) => Array.from({ length: 1000 }, (_, i) => tpdbScene(back * 10_000 + i, new Date(T0 - back * 86_400_000).toISOString().slice(0, 10))));
+    await runBackgroundWork(w);
+    const at = w.tpdb.receivedAt;
+    assert.ok(at.length >= 80, `every page read: ${at.length}`);
+    const gaps = at.slice(1, 60).map((t, i) => t - at[i]!);
+    assert.ok(gaps.every((g) => g >= 3_000), `no turn before its time: ${gaps.join(" ")}`);
+    const minutes = (at[59]! - at[0]!) / MIN;
+    assert.ok(minutes <= 3.1, `60 requests in ${minutes.toFixed(2)} minutes`);
+  }));
+});
 
 describe("Background work's tasks sharing ThePornDB's pace", () => {
   it("gives the sync and New releases turns while a long first import runs", withClock(T0, async () => {
@@ -128,6 +145,23 @@ describe("Background work's tasks sharing ThePornDB's pace", () => {
     await run(w, [build, asking("sync", FIRST, answered), asking("feed", UPKEEP, answered), asking("new-scenes", QUEUE, answered)], 60 * MIN);
     for (const id of ["sync", "feed", "new-scenes"]) assert.ok((answered.get(id) ?? 0) >= 20, `${id} had turns: ${shares(answered)}`);
     assert.ok(built >= 1_900, `the build is held up by a request a turn at most, of about 2,570 pages an hour alone: ${built}`);
+  }));
+
+  it("a walk whose steps take longer than a gap leaves a long queue that asks ThePornDB nothing its steps", withClock(T0, async () => {
+    for (const level of [FIRST, UPKEEP, QUEUE] as const) {
+      const w = slowInstall();
+      const start = Date.now();
+      const answered = new Map<string, number>();
+      const slow = asking("walk", level, answered, { thenMs: 2_800 });
+      let counted = 0;
+      const queue: Task = {
+        id: "words", name: "words", does: "", periodMs: 15 * MIN, wanted: async () => QUEUE, runNow: async () => true,
+        step: async () => (counted++, mock.timers.setTime(Date.now() + 500), { done: false, progress: "counted", continueInMs: 1000 }),
+      };
+      await run(w, [slow, queue], start - T0 + 30 * MIN);
+      assert.ok(counted >= 300, `level ${level}: the queue stepped ${counted} times in 30 minutes`);
+      assert.ok((answered.get("walk") ?? 0) >= 300, `level ${level}: the walk goes on: ${shares(answered)}`);
+    }
   }));
 
   it("a task that never pauses does not keep the feed from its turns", withClock(T0, async () => {

@@ -56,7 +56,7 @@ libraries, are not touched.
 - **Fewer Scenes shown twice with StashDB and ThePornDB:** a Studio with the same name on both but a
   different web site on each was taken for two Studios. A Scene of it with the same title, day and a
   Performer in common now counts as the same Scene. To Merge those already in your Catalogue, press
-  **Run now** on **ThePornDB Scenes into StashDB** (hours for a large Catalogue).
+  **Run now** on **ThePornDB Scenes into StashDB** (an hour or two for a large Catalogue).
 - **Set-up finishes for Kodi and Vela too:** its last two steps waited for StashFlow, so an install
   without it never finished. Kodi's sign-in and Plays count now, and Vela's Plays.
 - **Set-up says what a refused key stops:** the build step no longer reads "Building: 0 Scenes so far",

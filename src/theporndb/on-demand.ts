@@ -91,7 +91,7 @@ import { StashDBError, type ScenePage, type StashScene } from "../stashdb/client
 import { count } from "../numbers.ts";
 import { FIRST } from "../work/chooser.ts";
 import { stopped, type Task, type TaskStep } from "../work/task.ts";
-import { LAST_PAGE, PER_PAGE, REQUEST_GAP_MS, ThePornDBError, VIEWER_AHEAD_MS, type ThePornDB } from "./client.ts";
+import { LAST_PAGE, PER_PAGE, untilNextTurn, ThePornDBError, VIEWER_AHEAD_MS, type ThePornDB } from "./client.ts";
 import { LEAST_FETCH_MS } from "../lookups/wait.ts";
 import { readThePornDBKey, thePornDBFor } from "./key.ts";
 import { stashDbBeside } from "./gap-fill.ts";
@@ -424,7 +424,7 @@ async function fetchOnFromRequest(host: Host, tpdb: ThePornDB, head: { key: stri
     if ((out.fetched ?? 0) < pagesWanted(out)) return out;
     return lists.length > 0 ? { ...out, lists } : { ...out, doneAt: now };
   });
-  return askStepEnd("ThePornDB", record, open - (isOpen(record) ? 0 : 1), REQUEST_GAP_MS);
+  return askStepEnd("ThePornDB", record, open - (isOpen(record) ? 0 : 1), await untilNextTurn(host.kv));
 }
 
 const fetchingOf = (record: AskRecord) => `Fetching ${askNamed(record.ask)} from ThePornDB`;
@@ -478,7 +478,7 @@ async function pairOnce(host: Host, tpdb: ThePornDB, head: { key: string; record
     return { ...out, ...(pages.length > 0 ? { unpaired: pages } : {}), ...(left.size > 0 ? { putOffAt: now } : {}) };
   });
   const openNow = open - (isOpen(record) ? 0 : 1);
-  if (left.size === 0 || openNow === 0) return askStepEnd("ThePornDB", record, openNow, REQUEST_GAP_MS);
+  if (left.size === 0 || openNow === 0) return askStepEnd("ThePornDB", record, openNow, await untilNextTurn(host.kv));
   return { done: false, progress: `${fetchingOf(record)}: StashDB could not be asked about some of the Performers; trying again later.`, continueInMs: STASHDB_RETRY_MS };
 }
 
@@ -511,7 +511,7 @@ export async function thePornDBStep(host: Host, now: number): Promise<TaskStep> 
   if (fetched.pages === undefined) delete record.pages;
   if (fetched.lists.length === 0) record.doneAt = now;
   await writeAsk(host, head.key, record);
-  return askStepEnd("ThePornDB", record, asks.length - (isOpen(record) ? 0 : 1), REQUEST_GAP_MS);
+  return askStepEnd("ThePornDB", record, asks.length - (isOpen(record) ? 0 : 1), await untilNextTurn(host.kv));
 }
 
 /** An ask that failed for good: noted as done with the reason, logged, and the queue goes on. */
@@ -525,7 +525,7 @@ async function failAsk(host: Host, head: { key: string; record: AskRecord }, ope
   host.log?.(`theporndb-lookups: ${said}`);
   const left = open - 1;
   if (left === 0) return { done: true, progress: `${said}.` };
-  return { done: false, progress: `${said}; ${count(left, "lookup")} left.`, continueInMs: REQUEST_GAP_MS };
+  return { done: false, progress: `${said}; ${count(left, "lookup")} left.`, continueInMs: await untilNextTurn(host.kv) };
 }
 
 async function thePornDBWanted(host: Host, now: number) {

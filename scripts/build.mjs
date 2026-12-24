@@ -109,6 +109,10 @@ async function bundle() {
     if (/(^|\/)src\/testing\//.test(name)) {
       problems.push(`bundle pulls in ${name}; src/testing/ is for tests and the dev server only`);
     }
+    // The evaluation and its cases (127 KB, read by every new instance) are the research build's.
+    if (ENTRY === resolve(ROOT, "src/entry.ts") && /(^|\/)src\/eval\//.test(name)) {
+      problems.push(`bundle pulls in ${name}; src/eval/ is for the research build (scripts/research/entry.ts)`);
+    }
   }
 
   const code = result.outputFiles?.[0]?.text ?? "";

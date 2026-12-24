@@ -2,6 +2,7 @@
 // must pass (`src/matching/tiebreak.ts`), with a scripted model in place of Ether's.
 
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { describe, it } from "node:test";
 
 import type { AIService, Host, ReleaseFile } from "../src/host.ts";
@@ -200,10 +201,17 @@ function scriptedHost(script: Script, calls: string[] = []): Host {
 }
 
 describe("the evaluation action", () => {
-  it("refuses cleanly without a model, through the route", async () => {
+  it("refuses cleanly without a model", async () => {
+    const answer = await aiEvalStep(new MemoryHost());
+    assert.equal(answer.status, 503);
+    assert.equal((answer.body as { error: { code: string } }).error.code, "ai_unavailable");
+  });
+
+  it("is not in the add-on: no route, and none of its cases in the bundle", async () => {
     const response = await handle({ method: "POST", path: AI_EVAL_PATH, body: {} }, new MemoryHost());
-    assert.equal(response.status, 503);
-    assert.equal((response.body as unknown as { error: { code: string } }).error.code, "ai_unavailable");
+    assert.equal(response.status, 404);
+    const bundle = await readFile(new URL("../dist/plugin.js", import.meta.url), "utf8");
+    assert.ok(!bundle.includes(EVAL_SET.cases[0]!.id));
   });
 
   it("refuses cleanly when the owner has not configured one, and keeps nothing", async () => {

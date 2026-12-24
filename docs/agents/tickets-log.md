@@ -1561,4 +1561,27 @@ Performer, Studio or Tag take StashDB ids only. No kind item field or manifest p
 - **Box 3 is the removal's** (`judge`, `hasNameLeftOut`), not a walk of the whole of StashDB: the due list gives each Viewer's sweep its day, and
   its pages mark who is listed for a name left out and since when: an earlier day's list alone had named a Scene for its age.
   Touched keeps a Scene as in any pass. The catalogue's own walk, within the days or from a year on, still removes a played one, as before.
+
+## #168 Walks at the pace allowed, and a Merge run that asks about few (2026-12-25)
+
+- **`untilNextTurn`** (`theporndb/client.ts`) is what a step that asked ThePornDB something answers as `continueInMs`, in every walk. It was
+  a whole gap from the step's end, which left a turn in four unused but also let the tasks refused meanwhile go first. Ready at the same moment, the task
+  in hand took every turn, so it now comes a second after its turn while the pace refused anyone in the last two gaps (`theporndb/pace-refused`).
+  It is never under a second: with steps of 3 s or more a walk was always ready, and a level-3 task that asks ThePornDB nothing got no step.
+- **The Merge run** (`whomToAsk`, `merge.ts`): `Pass.page` holds the Scenes of the page read back still to be asked about, and those waiting for their
+  Studio's pairing; absent in a run begun before, which carries on from its `cursor`. A Scene is left out only by Studio and day.
+- **`theporndb/merge/outdated`:** a held Scene StashDB holds is not kept again when ThePornDB changes it, so its item can have an old Studio or day, and the
+  run would miss a twin's second proposer. The sync notes it (`outdated.ts`); the note goes when a fetch finds them agreeing, the sync keeps the
+  Scene again, or it is removed or Merged. The value is the run that asked last, so one noted mid-run is still asked about.
+- **The look** (`Pass.phase` `look`, `lookStep`), before the merge phase: every noted Scene not asked about in this run, then every held Scene
+  with the title of a twin found (`theporndb/merge/titles/<n>`, gone at its end), read again until a reading finds no new twin. With edits nothing
+  noted, no Merge the old code refused was made: over eight Catalogues of 500, 123 wrong Merges without the look, none with it, for 123 requests
+  more (2,349, the old code 4,000). 130 of the old code's 1,028 were not made: an un-noted Scene alone with its twin is found by nobody and stays
+  shown twice. One whose title changed un-noted as well as its Studio or day is not counted against another's Merge.
+- **With #167's left-out Scenes:** one ThePornDB fails on, as the run asks or as it looks, leaves `Pass.page` and goes into `Pass.look.asked`, and
+  holds back what #167's `mayBeTwin` says. The look also asks about those an earlier run or the sync left out (`unreadScenes`): their items are old and nothing
+  noted them, and the run no longer asks about every Scene. The waits #167 added are `untilNextTurn`'s; its minute between tries stays.
+- **Proof:** `src/testing/held-catalogue.ts` generates near-misses of each kind. `test/theporndb-merge-whom.test.ts` compares the Merges with the strict
+  rule over every Scene; old code and new Merged the same: 728 of 4,000 (4,000 requests, now 1,771) and 1,071 of 6,000 (6,000, now 2,888).
+- **The tie-breaker's evaluation** (`src/eval/`) is routed in the research build alone; `build.mjs` refuses it in the add-on's bundle (127 KB of cases).
 - No kind item field or manifest permission added.

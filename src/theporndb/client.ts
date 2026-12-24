@@ -26,7 +26,7 @@
 //
 // Otherwise the client never waits: a request whose turn has not come throws a
 // `ThePornDBError` ("paced" or "cooling_down") saying how long to wait, and a job comes back then
-// (`continueInMs`).
+// (`continueInMs`), and one that had its turn comes back at the next (`untilNextTurn`).
 
 import type { HttpService, KvService } from "../host.ts";
 import { encodeComponent } from "../qs.ts";
@@ -56,6 +56,10 @@ export const VIEWER_AHEAD_MS = 2 * REQUEST_GAP_MS;
 export const PACE_KEY = "theporndb/pace";
 /** The Viewer's request now waiting on the pace, if any (`takeTurn`): one at a time, so waits never fill the pool's lanes. */
 export const VIEWER_WAIT_KEY = "theporndb/viewer-wait";
+/** When the pace last refused a request (ms): another than the one that has the turn is waiting (`untilNextTurn`). */
+export const REFUSED_KEY = "theporndb/pace-refused";
+/** What a task leaves the others: after its turn while the pace refuses them, and after its step. More than a call of the job takes to start. */
+const YIELD_MS = 1_000;
 /** Ids `/changes/{type}` lists a page. */
 export const CHANGES_PER_PAGE = 100;
 
@@ -237,6 +241,22 @@ async function readPace(kv: KvService): Promise<Pace> {
   }
 }
 
+/**
+ * How long a step that asked ThePornDB something waits before its next: until the turn after its own,
+ * which its request booked as it began. A whole gap from the step's end would leave a turn in four
+ * unused (about 15 requests a minute, not 20, over 161 steps on live, 2026-12-25). While the pace refuses
+ * others (`REFUSED_KEY`) it comes `YIELD_MS` after the turn: they come back as it starts, and at the same
+ * moment the task in hand would take every one (`work/chooser.ts`, rule 4). Never sooner than `YIELD_MS`
+ * from now: with steps longer than a gap the turn is always there, and a task always ready leaves
+ * those of a lower level no step at all.
+ */
+export async function untilNextTurn(kv: KvService): Promise<number> {
+  const [{ next, until }, refused] = await Promise.all([readPace(kv), Promise.resolve(kv.get(REFUSED_KEY)).catch(() => null)]);
+  const at = Date.now();
+  const contested = at - (Number(refused) || 0) < 2 * REQUEST_GAP_MS;
+  return Math.max(YIELD_MS, Math.max(next, until) - at + (contested ? YIELD_MS : 0));
+}
+
 const writePace = (kv: KvService, pace: Pace) => kv.put(PACE_KEY, JSON.stringify(pace));
 
 const ONE_DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -316,7 +336,10 @@ export function createThePornDB(options: ThePornDBOptions): ThePornDB {
     try {
       await takeTurn(borrow, waiting.deadline);
     } catch (caught) {
-      if (caught instanceof ThePornDBError) caught.hadTurn = hadTurn;
+      if (caught instanceof ThePornDBError) {
+        caught.hadTurn = hadTurn;
+        if (caught.failure === "paced") await Promise.resolve(kv.put(REFUSED_KEY, String(now()))).catch(() => undefined);
+      }
       throw caught;
     }
     hadTurn = true;

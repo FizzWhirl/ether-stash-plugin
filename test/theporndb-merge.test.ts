@@ -167,13 +167,13 @@ describe("a StashDB key added later: ThePornDB Scenes StashDB holds are Merged",
       mock.timers.setTime(Date.now() + 4000);
       return (await thePornDBMergeStep(w.h, Date.now())).progress;
     };
-    // ThePornDB's sync has not counted the held Scenes yet.
-    const first = await next();
+    // ThePornDB's sync has not counted the held Scenes yet: read back, then the first asked about.
+    const [read, first] = [await next(), await next()];
     await w.h.kv.put("theporndb/catalogue", JSON.stringify({ v: 1, favourite: 0, scenes: 2, countedAt: T0 }));
     const second = await next();
     // Read in the order of their ids, which are ThePornDB's own.
-    const found = BOOTY < LATE ? 1 : 0;
-    assert.deepEqual([first, second], [`1 ThePornDB Scene checked, ${found} found on StashDB.`, "2 of about 2 ThePornDB Scenes checked, 1 found on StashDB."]);
+    assert.ok(BOOTY < LATE);
+    assert.deepEqual([read, first, second], ["0 ThePornDB Scenes checked, 0 found on StashDB.", "1 ThePornDB Scene checked, 1 found on StashDB.", "2 of about 2 ThePornDB Scenes checked, 1 found on StashDB."]);
   }));
 
   it("carries on a run begun before its Scenes were counted, from where it was, giving no number", withClock(T0, async () => {
@@ -184,7 +184,8 @@ describe("a StashDB key added later: ThePornDB Scenes StashDB holds are Merged",
     const asked: string[] = [];
     const fetch = w.tpdb.fetch.bind(w.tpdb);
     w.tpdb.fetch = (request) => (asked.push(request.url), fetch(request));
-    assert.equal((await thePornDBMergeStep(w.h, Date.now())).progress, "Checking ThePornDB's Scenes against StashDB.");
+    // Read back, then asked about.
+    for (let i = 0; i < 2; i++) assert.equal((await thePornDBMergeStep(w.h, Date.now())).progress, "Checking ThePornDB's Scenes against StashDB.");
     const about = (id: string) => asked.some((url) => url.includes(id.slice("tpdb-".length)));
     assert.deepEqual([about(before), about(after)], [false, true], asked.join(" "));
   }));

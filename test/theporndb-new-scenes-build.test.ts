@@ -20,7 +20,7 @@ import { FakeThePornDB, tpdbScene, tpdbUuid } from "../src/testing/fake-thepornd
 import { runBackgroundWork, thePornDBInstall, withClock } from "../src/testing/theporndb-install.ts";
 import type { TpdbScene, TpdbSite } from "../src/theporndb/client.ts";
 import { thePornDBWideningTask } from "../src/theporndb/widening.ts";
-import { REQUEST_GAP_MS } from "../src/theporndb/client.ts";
+import { untilNextTurn } from "../src/theporndb/client.ts";
 import { thePornDBFor } from "../src/theporndb/key.ts";
 import { attentionFacts, attentionReasons } from "../src/status/attention.ts";
 import { ENABLED_SETTING } from "../src/catalogue/integration.ts";
@@ -106,7 +106,7 @@ const upkeepAskingThePornDB: Task = {
       if (later) return later;
       throw caught;
     }
-    return { done: false, progress: "Asked ThePornDB", continueInMs: REQUEST_GAP_MS };
+    return { done: false, progress: "Asked ThePornDB", continueInMs: await untilNextTurn(host.kv) };
   },
 };
 

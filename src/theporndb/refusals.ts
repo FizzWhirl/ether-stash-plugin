@@ -17,8 +17,8 @@ export type PaceWait = Required<Pick<TaskStep, "continueInMs" | "refused">>;
 /**
  * ThePornDB's pace or cooldown, in words, and how long until it may be asked, with what a job's
  * step answers then (`wait`); null for any other error. A job comes back after exactly `retryInMs`, when the turn comes: the task that took the
- * last turn is ready a gap after its request ended, so one refused meanwhile that waited a whole
- * gap would come after it at every turn.
+ * last turn comes back a second after the next one while others are refused (`untilNextTurn`), so one
+ * refused that waited any longer would come after it at every turn.
  */
 export function thePornDBWaiting(caught: unknown): { words: string; retryInMs: number; wait: PaceWait } | null {
   if (!(caught instanceof ThePornDBError) || (caught.failure !== "paced" && caught.failure !== "cooling_down")) return null;
