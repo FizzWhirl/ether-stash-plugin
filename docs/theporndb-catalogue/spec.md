@@ -416,8 +416,9 @@ Scene. A key removed leaves its Scenes in place, no longer synced.
   Performer its filter names together, send StashDB at most 36 requests (`CHECKS_AN_ANSWER`). The Scenes not checked by then are held back, listed nowhere; the ask keeps
   which of the page are settled (`AskRecord.underWay`), and the next ask (10 s later or more) or
   Background work, with no limit, checks the others. A Scene checked whose Performers StashDB was not
-  asked about in time is kept and listed; the next ask or Background
-  work asks about them and keeps it again.
+  asked about, in time or at all, is kept, listed and counted, and its page goes on; Background work
+  keeps it again to pair them (`AskRecord.unpaired`), three tries at most, after which they stay
+  ThePornDB's until the Scene is looked up again. An ask StashDB's failure stops goes behind the others.
   On demand, the walks, the new-release window and the sync (`stashDbRefused`) come back in 5
   minutes when StashDB was unreachable (no answer, a 5xx, a 429), and fail with the reason when
   the failure lasts (the key rejected, naming where to check it; a page too large; an answer it
