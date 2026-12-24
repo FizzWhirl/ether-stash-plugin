@@ -25,12 +25,18 @@ import type { Host } from "../host.ts";
 import { viewerScope } from "./exact.ts";
 import { instanceMemory } from "../instance-memory.ts";
 
-/** Where a page starts: an Ether cursor ("" for the first), and how many matches of that batch came before. */
+/**
+ * Where a page starts: an Ether cursor ("" for the first), and how many matches of that batch came
+ * before. Of a random order (`spreadPage`, `paging.ts`): how many lots of stretches were read, as
+ * text, and how many Scenes of the next lot came before.
+ */
 export interface Position {
   cursor: string;
   skip: number;
   /** Oldest first: 1 while dated Scenes are listed, 2 for the undated ones after them. */
   phase: 1 | 2;
+  /** A random order's page asked before those above it: about where it starts, not where the page above ends. */
+  about?: true;
 }
 
 /** How a list is paged: walked (filtered here), or answered by Ether (its facets, or a text search). */
@@ -40,7 +46,7 @@ export type Mode = "walk" | "plain" | "undated-last" | "text";
 export interface Remembered {
   stamp: string;
   mode?: Mode;
-  /** A walked list's estimated count (`walkCount`), so a later page need not estimate again. */
+  /** A walked list's estimated count (`walkCount`), so a later page need not estimate again; a random order's, by which `total` stands. */
   est?: number;
   /** `known[p - 1]` is where page p starts; null past the end; undefined not known. */
   known: (Position | null | undefined)[];
@@ -49,7 +55,9 @@ export interface Remembered {
   exact?: boolean;
   /** Ether gave the list's total (`total` is Ether's count of the query, not a walk's). */
   ether?: boolean;
-  /** The Scene ids of recent pages, by page. */
+  /** The share of the library's Scenes a list keeps, as found by trying some of them (`triedShare`, `paging.ts`). */
+  share?: number;
+  /** The Scene ids of recent pages, by page. Of a random order: those its lot of stretches still held where the page starts. */
   pages: Map<number, string[]>;
 }
 
@@ -67,8 +75,10 @@ type Stored = {
   at: number;
   m?: Mode;
   e?: number;
-  /** Page → [cursor, skip, phase], or 0 past the end. */
-  p: Record<string, [string, number, 1 | 2] | 0>;
+  /** Page → [cursor, skip, phase, about], or 0 past the end. */
+  p: Record<string, [string, number, 1 | 2, 1?] | 0>;
+  /** `share`. */
+  s?: number;
   t: number;
   x?: 1;
   r?: 1;
@@ -94,10 +104,10 @@ const fullKey = (host: Host, list: string) => `${viewerScope(host)}|${list}`;
 
 function fromStored(s: Stored): Remembered {
   const known: (Position | null | undefined)[] = [];
-  for (const [page, v] of Object.entries(s.p ?? {})) known[Number(page) - 1] = v === 0 ? null : { cursor: v[0], skip: v[1], phase: v[2] };
+  for (const [page, v] of Object.entries(s.p ?? {})) known[Number(page) - 1] = v === 0 ? null : { cursor: v[0], skip: v[1], phase: v[2], ...(v[3] ? { about: true } : {}) };
   const pages = new Map<number, string[]>();
   for (const [page, ids] of Object.entries(s.i ?? {})) pages.set(Number(page), ids);
-  return { stamp: s.st, ...(s.m ? { mode: s.m } : {}), ...(s.e !== undefined ? { est: s.e } : {}), known, total: s.t, ...(s.x ? { exact: true } : {}), ...(s.r ? { ether: true } : {}), pages };
+  return { stamp: s.st, ...(s.m ? { mode: s.m } : {}), ...(s.e !== undefined ? { est: s.e } : {}), known, total: s.t, ...(s.x ? { exact: true } : {}), ...(s.r ? { ether: true } : {}), ...(s.s !== undefined ? { share: s.s } : {}), pages };
 }
 
 function toStored(k: string, r: Remembered): Stored {
@@ -105,11 +115,11 @@ function toStored(k: string, r: Remembered): Stored {
   const at = r.known.flatMap((v, i) => (v === undefined || i === 0 ? [] : [i]));
   for (const i of at.slice(-KEEP_PAGES)) {
     const v = r.known[i]!;
-    p[String(i + 1)] = v === null ? 0 : [v.cursor, v.skip, v.phase];
+    p[String(i + 1)] = v === null ? 0 : v.about ? [v.cursor, v.skip, v.phase, 1] : [v.cursor, v.skip, v.phase];
   }
   const i: Record<string, string[]> = {};
   for (const page of [...r.pages.keys()].sort((a, b) => a - b).slice(-KEEP_IDS)) i[String(page)] = r.pages.get(page)!;
-  return { k, st: r.stamp, at: Date.now(), ...(r.mode ? { m: r.mode } : {}), ...(r.est !== undefined ? { e: r.est } : {}), p, t: r.total, ...(r.exact ? { x: 1 as const } : {}), ...(r.ether ? { r: 1 as const } : {}), ...(Object.keys(i).length ? { i } : {}) };
+  return { k, st: r.stamp, at: Date.now(), ...(r.mode ? { m: r.mode } : {}), ...(r.est !== undefined ? { e: r.est } : {}), p, t: r.total, ...(r.exact ? { x: 1 as const } : {}), ...(r.ether ? { r: 1 as const } : {}), ...(r.share !== undefined ? { s: r.share } : {}), ...(Object.keys(i).length ? { i } : {}) };
 }
 
 async function readBucket(host: Host, bucket: string): Promise<Stored[]> {

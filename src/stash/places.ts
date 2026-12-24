@@ -23,13 +23,20 @@ export interface Place {
   id: string;
 }
 
-/** Places as stored: every Scene seen whose `rank` is below `below`. */
+/** Places as stored: every Scene counted whose `rank` is below `below`. */
 export interface Places {
   below: number;
   at: string[];
 }
 
-export const noPlaces = (): Places => ({ below: 1, at: [] });
+/** The rate that keeps the places of this many Scenes few enough; 1 while the number is not known. */
+export function rateFor(scenes: number | null | undefined): number {
+  let below = 1;
+  while ((scenes ?? 0) * below > PLACES_MOST) below /= 2;
+  return below;
+}
+
+export const noPlaces = (below = 1): Places => ({ below, at: [] });
 
 function written(item: KindItemInput): string {
   const day = Math.floor((item.released ?? 0) / DAY);
@@ -51,16 +58,21 @@ function rank(text: string): number {
   return ((h ^ (h >>> 16)) >>> 0) / 2 ** 32;
 }
 
-/** Adds places to others: every one below the lower of their two rates, halved until they fit. */
-export function addPlaces(into: Places, more: Places): Places {
-  let below = Math.min(into.below, more.below);
-  const under = (p: Places) => (p.below === below ? p.at : p.at.filter((t) => rank(t) < below));
-  let at = [...new Set([...under(into), ...under(more)])];
-  while (at.length > PLACES_MOST) {
-    below /= 2;
-    at = at.filter((t) => rank(t) < below);
+const thin = (at: string[], below: number) => at.filter((t) => rank(t) < below);
+
+/** Adds the Scenes' places, in no order. */
+export function takePlaces(into: Places, items: KindItemInput[]): void {
+  for (const item of items) {
+    const at = written(item);
+    if (into.below === 1 || rank(at) < into.below) into.at.push(at);
   }
-  return { below, at: at.sort() };
+  while (into.at.length > 2 * PLACES_MOST) into.at = thin(into.at, (into.below /= 2));
 }
 
-export const placesOf = (items: KindItemInput[]): Places => ({ below: 1, at: items.map(written) });
+/** Lots of places as one: every one below the lowest of their rates, halved until they fit; each once, in the list's order. */
+export function joinPlaces(lots: Places[]): Places {
+  let below = Math.min(1, ...lots.map((p) => p.below));
+  let at = [...new Set(lots.flatMap((p) => (p.below === below ? p.at : thin(p.at, below))))];
+  while (at.length > PLACES_MOST) at = thin(at, (below /= 2));
+  return { below, at: at.sort() };
+}
