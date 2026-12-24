@@ -175,6 +175,16 @@ describe("shape 5 fields", () => {
     assert.ok(backdrop.url?.startsWith("https://stashdb.org/images/"), "StashDB's link");
     assert.notEqual(backdrop.url, item.art!.find((a) => a.role === "poster")!.url);
   });
+
+  // Vela draws the backdrop across the page: a portrait one showed as a strip of its middle.
+  it("take a wide image as the backdrop, and none when the others are portraits", () => {
+    const wide = { url: "https://stashdb.org/images/aaaa", width: 1280, height: 720 };
+    const portrait = { url: "https://stashdb.org/images/bbbb", width: 800, height: 1200 };
+    const second = { url: "https://stashdb.org/images/cccc", width: 1920, height: 1080 };
+    const backdrop = (images: StashScene["images"]) => sceneToItem({ ...scenes[0]!, images }, true).art!.find((a) => a.role === "backdrop")?.url;
+    assert.equal(backdrop([second, portrait, wide]), wide.url, "past the portrait");
+    assert.equal(backdrop([wide, portrait]), undefined);
+  });
 });
 
 describe("recorded data, kept as recorded", () => {

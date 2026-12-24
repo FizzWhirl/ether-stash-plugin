@@ -42,9 +42,7 @@
 // Release alone. A choice no longer stored is "no source" with a reason; with nothing stored at
 // all, the prepare job runs as without a choice.
 
-import { heldSceneItem } from "../catalogue/held-item.ts";
-import { keptThePornDBItem } from "../theporndb/keep.ts";
-import { redirected } from "../theporndb/merged.ts";
+import { onSceneItIsNow } from "./now-of.ts";
 import { awayCap, capFirst, ownerAwayCap } from "./away.ts";
 import { isLocalSceneId, sourceOfId } from "../catalogue/scene-id.ts";
 import type { Host, KindItemInput } from "../host.ts";
@@ -60,7 +58,6 @@ import { sha256Hex } from "./sha256.ts";
 import { ReleaseStore, type SceneReleases } from "./store.ts";
 import { localFileSources } from "../local/sources.ts";
 import { isPictureSourceId, localPicture } from "../local/pictures.ts";
-import { pendingMerges } from "../local/fold-merges.ts";
 
 export { PACK_BUSY_MS, PACK_CONTINUE_MS, PACK_WAIT_MS, prepare, REPEAT_WINDOW_MS, type PrepareStep } from "./prepare.ts";
 
@@ -264,23 +261,13 @@ export async function defaultRelease(host: Host, sceneId: string, away: boolean,
 }
 
 /**
- * A Play of a Merged ThePornDB Scene (`theporndb/merge.ts`; Ether's own apps may still hold its
- * hidden item) plays its StashDB twin: its Local files and Releases are the twin's now.
- */
-async function onMergedTwin(host: Host, request: ResolveRequest): Promise<ResolveRequest> {
-  const twin = await redirected(host.kv, request.item!.id);
-  if (twin === request.item!.id) return request;
-  const item = await keptThePornDBItem(host, twin).catch(() => null);
-  return item ? { ...request, item } : request;
-}
-
-/**
  * Ether's Play or menu pick of a Scene: the sources to open (`answer`). A VR Scene's carry
  * `allowStereo` (ether#1803): without it Ether leaves a source it reads as 3D out of an automatic Play.
  */
 export async function resolve(host: Host, given: ResolveRequest, now = Date.now()): Promise<object> {
   if (!given.item?.id) return { sources: [], reasons: ["No Scene in the request."] };
-  const request = await onMergedTwin(host, given);
+  // A picture is the item's own, even once its Scene became another.
+  const request = isPictureSourceId(given.source) ? given : await onSceneItIsNow(host, given);
   const item = request.item!;
   const reply = await answer(host, request, item, now);
   return isVrScene(item) ? { ...reply, allowStereo: true } : reply;
@@ -309,20 +296,7 @@ async function answer(host: Host, request: ResolveRequest, item: KindItemInput &
     }
   }
   // A Local Scene has only its Local files: StashDB does not know it, so nothing searches for it.
-  // A hidden folded Local Scene (`localFile: "no"`, kept 30 days for Viewer history) redirects to
-  // its target Scene so apps like Vela can still play it.
-  if (isLocalSceneId(item.id)) {
-    if ((item.fields as { localFile?: string } | undefined)?.localFile === "no") {
-      const fold = (await pendingMerges(host.kv).catch(() => []))
-        .filter((m) => m.from === item.id && !m.deleted)
-        .sort((a, b) => b.at - a.at)[0];
-      if (fold) {
-        const target = await heldSceneItem(host, fold.to).catch(() => null);
-        if (target) return resolve(host, { ...request, item: target }, now);
-      }
-    }
-    return { sources: [], reasons: [LOCAL_FILE_MISSING] };
-  }
+  if (isLocalSceneId(item.id)) return { sources: [], reasons: [LOCAL_FILE_MISSING] };
   // Asked for from away from home lately: the owner's cap first (`away.ts`).
   const cap = await awayCap(host, item.id, now).catch(() => 0);
 

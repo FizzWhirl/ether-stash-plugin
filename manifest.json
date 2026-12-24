@@ -173,6 +173,7 @@
           "library": {
             "name": "Scenes",
             "card": "landscape",
+            "dateDisplay": "date",
             "tabs": [
               {
                 "key": "recommended",
@@ -214,7 +215,13 @@
             {
               "key": "scene",
               "label": "Scene",
-              "playable": true
+              "playable": true,
+              "presentation": {
+                "detailFacts": [
+                  { "field": "studio", "label": "Studio" },
+                  { "field": "sceneType", "label": "Scene type" }
+                ]
+              }
             }
           ],
           "fields": [
@@ -233,7 +240,8 @@
             {
               "key": "featured",
               "type": "people",
-              "label": "Featured performers"
+              "label": "Featured performers",
+              "rules": false
             },
             {
               "key": "tags",
@@ -478,8 +486,7 @@
               "released",
               "added",
               "year",
-              "rating",
-              "index",
+              "field:lengthMinutes",
               "field:performerCount",
               "field:tagCount",
               "field:youngestFemale",
@@ -512,7 +519,8 @@
             ],
             "search": true,
             "searchFields": [
-              "tags"
+              "tags",
+              "studio"
             ]
           },
           "sync": {

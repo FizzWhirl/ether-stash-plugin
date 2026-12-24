@@ -110,6 +110,18 @@ describe("StashFlow's Groups", () => {
     }
   });
 
+  // StashFlow's Tag, Performer and Studio pages have a Groups tab each: it listed every Group.
+  it("lists none for a Tag's, Performer's or Studio's page: the add-on's Groups have none of their own", async () => {
+    const { host } = await setUp();
+    for (const field of ["tags", "performers", "studios"]) {
+      const r = await ask(host, "FindGroups", { filter: {}, group_filter: { [field]: { value: ["x"], modifier: "INCLUDES", depth: 0 } } });
+      assert.deepEqual(r.data!.findGroups.groups, [], field);
+      assert.equal(r.data!.findGroups.count, 0, field);
+    }
+    const all = await ask(host, "FindGroups", { filter: {}, group_filter: { tags: { value: [], modifier: "INCLUDES" } } });
+    assert.ok(all.data!.findGroups.count > 0, "an empty criterion asks for nothing");
+  });
+
   it("has no Trending on StashDB without a StashDB key, in the list, by id or for its Scenes", async () => {
     const { host } = await setUp();
     host.secrets.delete(API_KEY_SECRET);

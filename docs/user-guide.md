@@ -4,14 +4,14 @@ How Adult scene apps (Stash) works and how to set it up. The [README](../README.
 
 > **Adults only (18+, or the age of majority where you live).** This add-on catalogues adult content.
 
-Two apps are supported: [StashFlow](https://github.com/Alchemist-Aloha/StashFlow) (Android, iOS,
-desktop) and [Kodi's Stash add-on](https://github.com/gitgiggety/plugin.video.stash)
-(plugin.video.stash). StashFlow does the most; Kodi's differences are under
-[Connecting Kodi](#connecting-kodi).
+Three apps are supported: [StashFlow](https://github.com/Alchemist-Aloha/StashFlow) (Android, iOS,
+desktop), [Kodi's Stash add-on](https://github.com/gitgiggety/plugin.video.stash)
+(plugin.video.stash) and Vela, Ether's own app. StashFlow does the most; the others' differences are
+under [Connecting Kodi](#connecting-kodi) and [Watching in Vela](#watching-in-vela).
 
 Contents: [What it does](#what-it-does) · [What you need](#what-you-need) · [Moving from 1.0](#moving-from-10) · [Setup](#setup) ·
 [Connecting StashFlow](#connecting-stashflow) · [Rules](#rules) · [Connecting Kodi](#connecting-kodi) ·
-[Other Ether apps](#other-ether-apps) ·
+[Watching in Vela](#watching-in-vela) · [Other Ether apps](#other-ether-apps) ·
 [Known limits](#known-limits) · [Health](#health) · [Storage](#storage)
 
 ## What it does
@@ -900,7 +900,7 @@ both Lesbian and Threesome.
   newest-first order.
 - Words such as `and`, `with`, `featuring`, `scenes`, `porn` and `girls` are ignored once
   something is recognised.
-  **Anything else stays a text search** of titles and Performer names, alongside the names
+  **Anything else stays a text search** of titles, Studio, Performer and Tag names, alongside the names
   (`Ava Stone pool party`).
 
 **Full titles** are found as typed: a search that reads like a Scene's title
@@ -1064,25 +1064,58 @@ Known limits:
   be blank. ThePornDB Scene covers load directly from ThePornDB.
 - Kodi's Stash add-on's lower-resolution playback option does nothing: there is one stream.
 
-## Other Ether apps
+## Watching in Vela
 
-StashFlow and Kodi are the supported apps. Ether's other apps (such as Jellyfin, Emby, Plex or
-DLNA) can show the Scenes too, but this is **not tested or supported**, and what works there is
-limited: those apps know nothing of Studios, Performers or Tags as StashFlow shows them, and none of
-StashFlow's search, filters or saved filters. An app that browses Ether's own library with its
-filters, such as Vela, has a few of the add-on's, among them **Scene type** (JAV or Movie).
+Vela, Ether's own app, plays the Scenes from Ether's library itself. A new install keeps the library
+out of it, because Vela is often shared with people the Scenes are not for.
 
-To try it, open the **Scenes** library's settings in Ether and turn off the setting that keeps it to
-the Stash app, then choose which apps show it. Check first what each app lets in: an app with no sign-in, such as DLNA,
-shows the Scenes to anyone on your network who can reach it. A Viewer's Rules apply as in any Ether
-app. Untouched Scenes are still removed then, and what a Viewer stars, rates or puts in a
-playlist only in those apps is not seen (see [Untouched Scenes leave](#untouched-scenes-leave)).
+To turn it on, in Ether:
+
+1. Open the **Scenes** library's settings and find **Show in apps**.
+2. Turn off **Only in its own app**.
+3. Turn on **Vela**, and turn off any other app you do not want the Scenes in.
+
+Choose which Viewers see the library first: everyone who does also finds Scenes in Vela's search and
+on its Home. Rules apply in Vela as they do in StashFlow.
+
+You get **Recommended**, the whole **Library**, **Studios**, **Performers** and **Tags**; search by
+title, Studio, Performer or Tag; filters by Studio, Performer, Tag, year, Scene type (JAV or Movie),
+Ages in the Scene, looks, Available and your own files; and sorts by title, date, length, date added,
+number of Performers or Tags, and Performers' ages. A Scene's page names its Studio, and whether it is a JAV title or a movie, in Vela
+0.3.0 and later: on an older Vela use the Studio filter.
+
+What StashFlow does and Vela does not:
+
+- **It shows only what the Catalogue holds.** A search, Studio or Performer in Vela looks nothing up
+  on StashDB or ThePornDB. Look a Scene up in StashFlow and Vela has it too.
+- **No Groups, saved filters or O-count,** and none of StashFlow's readings of a search, such as
+  Studio nicknames.
+- **Stars, ratings and playlists made only in Vela do not keep a Scene:** one outside the Scope can
+  leave the library with them. See the warning under
+  [Untouched Scenes leave](#untouched-scenes-leave). A Scene you play is kept.
+- **Upcoming Scenes** are listed among the others, by their date.
+
+Known limits in Ether's own code: a Scene you are part-way through may have no Continue Watching row,
+though its page resumes it; a Scene that cannot play says so without the reason StashFlow gives; the
+numbers beside filters ignore a Viewer's Rules; and a Scene that has left the lists can still show
+its picture on a playlist that holds it.
 
 A Local Scene shows its frame there, and Scenes the add-on keeps but hides, such as one whose file
 goes Missing, are left out.
 
-Each Scene also carries a second StashDB image as its backdrop (a link, as the poster is), for
-Ether's own apps. Tag aliases are not stored: StashFlow's search reads them from StashDB itself.
+## Other Ether apps
+
+Ether's other apps (such as Jellyfin, Emby, Plex or DLNA) can show the Scenes too, turned on in the
+same place, but this is **not tested or supported**, and what works there is limited: those apps know
+nothing of Studios, Performers or Tags as StashFlow shows them, and none of StashFlow's search,
+filters or saved filters.
+
+Check first what each app lets in: an app with no sign-in, such as DLNA, shows the Scenes to anyone on
+your network who can reach it. A Viewer's Rules apply as in any Ether app. Untouched Scenes are still
+removed then, and what a Viewer stars, rates or puts in a playlist only in those apps is not seen (see
+[Untouched Scenes leave](#untouched-scenes-leave)).
+
+Tag aliases are not stored: StashFlow's search reads them from StashDB itself.
 
 ## Known limits
 

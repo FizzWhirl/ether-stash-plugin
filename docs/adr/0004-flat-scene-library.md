@@ -42,6 +42,14 @@ value. StashFlow is unaffected: the adapter draws its own screens.
 Changing a field's type later needs an uninstall (Ether exposes no way to agree to replace a
 library's contents on upgrade), so the type was changed before any real install.
 
+## Vela is a supported app (2026-12-24)
+
+The Owner decided that Vela, Ether's own app, is supported beside StashFlow and Kodi (#151). The
+library stays off in it until the owner opts in, for the reason above. The kind's declarations are
+now judged by Vela's screens too: each Scene page's facts (Studio, Scene type), sorts with names, no
+sort by a rating no Scene has, and one Performer filter (`featured` feeds the Performers tab and is
+hidden from filters and new Rules).
+
 ## Rules and StashFlow
 
 Ether's library Rules filter what Ether's console and other apps show. Up to v0.3.15 they do not

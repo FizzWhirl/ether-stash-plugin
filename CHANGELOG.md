@@ -79,7 +79,22 @@ libraries, are not touched.
 - **A Local Scene folded into another Scene still plays** in an app that kept its link: Play opens the
   Scene it became.
 
-- **Scene type is a filter in apps that browse Ether's own library,** such as Vela: JAV or Movie.
+- **Vela, Ether's own app, is supported.** It stays off until you turn it on in the Scenes library's
+  **Show in apps** (the user guide, "Watching in Vela"). There:
+  - A Scene's page names its Studio, and whether it is a JAV title or a movie (Vela 0.3.0 or later).
+  - Search finds Scenes by their Studio's name. This reaches StashFlow and Kodi too: a plain word in a
+    search also finds the Studios it names, and a **Title** filter reads them as it does Tags and
+    Performers ("Excludes" leaves their Scenes out).
+  - **Scene type** (JAV or Movie) is a filter, and length is a sort.
+  - Cards show the whole release date, not only the year.
+  - Recommended no longer has a Top Rated row, which was only the titles from A.
+  - The filters list Performers once, not twice.
+  - A page's backdrop is never a second, portrait image cut to a strip. A Scene imported before this
+    version changes when it is next updated.
+  - Play works on a ThePornDB Scene that was Merged into StashDB's, and on a Local Scene folded into
+    another, where it waited for good when nothing had been searched yet.
+
+- **StashFlow's Tag, Performer and Studio pages** no longer list every Group under Groups.
 
 - **Kodi:** a Studio, Performer or Tag opened there shows the Scenes that arrive in time, and Background
   work fetches the rest of a long list. ThePornDB's Scene covers now show in Kodi.

@@ -2249,7 +2249,7 @@
     if (image2) {
       const art = { url: image2.url, width: image2.width, height: image2.height };
       item.art = [{ role: "poster", ...art }, { role: "thumb", ...art }];
-      const other = scene.images.find((i) => i.url !== image2.url);
+      const other = scene.images.find((i) => i.url !== image2.url && i.width >= i.height);
       if (other) item.art.push({ role: "backdrop", url: other.url, width: other.width, height: other.height });
     }
     return item;
@@ -8864,6 +8864,31 @@
     }
   });
 
+  // src/playback/now-of.ts
+  async function onSceneItIsNow(host, request) {
+    if (!request.item?.id) return request;
+    let id = request.item.id;
+    if (isLocalSceneId(id)) id = await foldedInto(host, request.item) ?? id;
+    id = await redirected(host.kv, id);
+    if (id === request.item.id) return request;
+    const item = await heldSceneItem(host, id).catch(() => null);
+    return item ? { ...request, item } : request;
+  }
+  async function foldedInto(host, item) {
+    if (item.fields?.localFile !== "no") return void 0;
+    const folds = await pendingMerges(host.kv).catch(() => []);
+    return folds.filter((m) => m.from === item.id && !m.deleted).sort((a, b) => b.at - a.at)[0]?.to;
+  }
+  var init_now_of = __esm({
+    "src/playback/now-of.ts"() {
+      "use strict";
+      init_held_item();
+      init_scene_id();
+      init_fold_merges();
+      init_merged();
+    }
+  });
+
   // src/playback/call-clock.ts
   var SLOW_STEP_BEFORE_MS, maySlowStep, tookSlowStep;
   var init_call_clock = __esm({
@@ -9941,7 +9966,8 @@ Answer with the JSON object only.` }
   function newRun(now, phase) {
     return { leads: [], queries: [], tried: [], searches: 0, stats: emptyStats(), startedAt: now, touchedAt: now, releases: [], ownSearches: 0, phase };
   }
-  async function prepare(host, request, now = Date.now(), clock = Date.now) {
+  async function prepare(host, given, now = Date.now(), clock = Date.now) {
+    const request = await onSceneItIsNow(host, given);
     const { detail, ...step } = await prepareCall(host, request, now, clock);
     if (!step.done || detail === void 0) return step;
     return { ...step, ...endJobRun(host, LOG_NAME, step.progress, `${titleInLine(request.item?.title)} (${request.item?.id}): ${detail}`) };
@@ -10235,6 +10261,7 @@ Answer with the JSON object only.` }
   var init_prepare = __esm({
     "src/playback/prepare.ts"() {
       "use strict";
+      init_now_of();
       init_availability();
       init_tpb();
       init_actions();
@@ -10508,15 +10535,9 @@ Answer with the JSON object only.` }
     const cap = away ? await ownerAwayCap(host).catch(() => 0) : 0;
     return handOrder(record, now, cap)[0]?.release ?? null;
   }
-  async function onMergedTwin(host, request) {
-    const twin = await redirected(host.kv, request.item.id);
-    if (twin === request.item.id) return request;
-    const item = await keptThePornDBItem(host, twin).catch(() => null);
-    return item ? { ...request, item } : request;
-  }
   async function resolve(host, given, now = Date.now()) {
     if (!given.item?.id) return { sources: [], reasons: ["No Scene in the request."] };
-    const request = await onMergedTwin(host, given);
+    const request = isPictureSourceId(given.source) ? given : await onSceneItIsNow(host, given);
     const item = request.item;
     const reply = await answer(host, request, item, now);
     return isVrScene(item) ? { ...reply, allowStereo: true } : reply;
@@ -10537,16 +10558,7 @@ Answer with the JSON object only.` }
         return { sources: [...local2, ...releases] };
       }
     }
-    if (isLocalSceneId(item.id)) {
-      if (item.fields?.localFile === "no") {
-        const fold2 = (await pendingMerges(host.kv).catch(() => [])).filter((m) => m.from === item.id && !m.deleted).sort((a, b) => b.at - a.at)[0];
-        if (fold2) {
-          const target2 = await heldSceneItem(host, fold2.to).catch(() => null);
-          if (target2) return resolve(host, { ...request, item: target2 }, now);
-        }
-      }
-      return { sources: [], reasons: [LOCAL_FILE_MISSING] };
-    }
+    if (isLocalSceneId(item.id)) return { sources: [], reasons: [LOCAL_FILE_MISSING] };
     const cap = await awayCap(host, item.id, now).catch(() => 0);
     const failedNamed = failedReleases(request, record?.releases ?? []);
     const failed = failedNamed.map(releaseKey);
@@ -10668,9 +10680,7 @@ Answer with the JSON object only.` }
   var init_resolve = __esm({
     "src/playback/resolve.ts"() {
       "use strict";
-      init_held_item();
-      init_keep();
-      init_merged();
+      init_now_of();
       init_away();
       init_scene_id();
       init_tpb();
@@ -10685,7 +10695,6 @@ Answer with the JSON object only.` }
       init_store2();
       init_sources2();
       init_pictures();
-      init_fold_merges();
       init_prepare();
       PREPARE_JOB = "/ether/job/prepare";
       RESOLUTION_MEMORY_MS = 15 * 60 * 1e3;
@@ -17723,9 +17732,13 @@ Answer with the JSON object only.` }
       sub_groups: []
     };
   }
-  async function findGroups(ctx, filter, run) {
+  function asksForOnesWith(criterion) {
+    const { modifier = "INCLUDES" } = criterion ?? {};
+    return idsOf2(criterion).length > 0 && ["INCLUDES", "INCLUDES_ALL"].includes(modifier);
+  }
+  async function findGroups(ctx, filter, run, criteria = {}) {
     const statsCache = statsCacheOf(ctx.host);
-    let groups = await listGroups(ctx);
+    let groups = ["tags", "performers", "studios"].some((key) => asksForOnesWith(criteria[key])) ? [] : await listGroups(ctx);
     const q = filter.q?.trim().toLowerCase();
     if (q) groups = groups.filter((g) => g.name.toLowerCase().includes(q));
     const sign = filter.direction === "DESC" ? -1 : 1;
@@ -26260,7 +26273,7 @@ ${phrase}`);
           return { data: { stats: { ...await stats(host, await alone() ? thePornDBSizes(host) : stashDbSizes(await stashdbOf(host, options.stashdb))), group_count: (await listGroups(groups)).length } } };
         // The add-on's own Groups (`groups.ts`); Kodi's add-on asks for none.
         case "FindGroups":
-          return { data: { findGroups: await findGroups(groups, vars.filter ?? {}, runForGroups) } };
+          return { data: { findGroups: await findGroups(groups, vars.filter ?? {}, runForGroups, vars.group_filter ?? {}) } };
         case "FindGroup":
           return { data: { findGroup: await findGroup(groups, String(vars.id ?? ""), runForGroups) } };
         // No Galleries or images (removed 2026-11-25: a Scene's StashDB images as one Gallery added

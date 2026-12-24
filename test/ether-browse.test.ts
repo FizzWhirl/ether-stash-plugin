@@ -50,7 +50,7 @@ describe("a field sort in the browse double", () => {
   });
 
   it("refuses a field sort the kind does not declare, with Ether's validation message", () => {
-    assert.throws(() => etherBrowse(library).browse("scene", { sort: "field:lengthMinutes" }), /must name a field sort declared in browse\.sorts/);
+    assert.throws(() => etherBrowse(library).browse("scene", { sort: "field:production" }), /must name a field sort declared in browse\.sorts/);
     assert.throws(() => etherBrowse(library).browse("scene", { sort: "field:nothing:desc" }), /must name a field sort declared in browse\.sorts/);
   });
 

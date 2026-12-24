@@ -250,7 +250,8 @@
       }
     ],
     "searchFields": [
-      "tags"
+      "tags",
+      "studio"
     ]
   }
 }

@@ -578,7 +578,7 @@ async function answerData(host: Host, request: GraphQLRequest, options: GraphQLO
         return { data: { stats: { ...(await stats(host, (await alone()) ? thePornDBSizes(host) : stashDbSizes(await stashdbOf(host, options.stashdb)))), group_count: (await listGroups(groups)).length } } };
       // The add-on's own Groups (`groups.ts`); Kodi's add-on asks for none.
       case "FindGroups":
-        return { data: { findGroups: await findGroups(groups, (vars.filter ?? {}) as FindFilter, runForGroups) } };
+        return { data: { findGroups: await findGroups(groups, (vars.filter ?? {}) as FindFilter, runForGroups, (vars.group_filter ?? {}) as Record<string, unknown>) } };
       case "FindGroup":
         return { data: { findGroup: await findGroup(groups, String(vars.id ?? ""), runForGroups) } };
       // No Galleries or images (removed 2026-11-25: a Scene's StashDB images as one Gallery added
