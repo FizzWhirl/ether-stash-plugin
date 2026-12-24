@@ -142,8 +142,8 @@ describe("settling whether a Scene is Available", () => {
     await new ReleaseStore(host).update(scene.id, () => ({ releases: [{ ...NEVER_CHECKED }, { ...NOT_HELD }], checkedAt: NOW - RECHECK_EVERY_MS }));
     await host.kv.put(RECHECK_KEY, JSON.stringify({ v: 1, since: NOW - RECHECK_EVERY_MS, next: 0, freshSeen: NOW - 2000, unmark: [], lastAt: 0, cycle: { checked: 0, dropped: 0, probed: 0, wrong: 0, unmarked: 0, startedAt: NOW } }));
     await notePrepared(host.kv, scene.id, NOW - 1000);
-    await recheckStep(host, NOW, db);
+    await recheckStep(host, NOW);
     assert.equal(fieldsOf(host, scene.id)?.availability, "no");
-    assert.equal(host.storedItems(KIND)[0]!.title, scene.title, "the whole item, rebuilt from StashDB");
+    assert.equal(host.storedItems(KIND)[0]!.title, scene.title, "the whole item");
   });
 });

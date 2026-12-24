@@ -35,6 +35,9 @@ Contents: [What it does](#what-it-does) · [What you need](#what-you-need) · [M
   has only torrents no debrid service holds and you allow cached torrents only: then it searches
   again. A Scene left with nothing that starts at once is no longer Available, whatever left it
   so (a failed Play, a torrent the debrid service dropped, the running-time check).
+- **Recheck.** Once a week, Background work asks your debrid service again about each Available
+  Scene's torrents, and checks the first one's running time if it was not checked yet. It covers
+  StashDB's and ThePornDB's Scenes alike, with either key or both, and asks neither source anything.
 - **Usenet checks.** Usenet Releases a Play's search finds are handed over at once and checked
   with Ether straight after, their articles and their video's running time together. One found
   complete moves up and makes the Scene Available. One with missing articles, or whose video is
@@ -1233,7 +1236,7 @@ After that it shows:
 - **Background work:** each kind of background work that can run on your install with its last
   run ("Last run 10 minutes ago") and, while it waits to run, for how long. Work for a source with
   no key (StashDB's sync on a ThePornDB-only install, ThePornDB's on a StashDB-only one) is left out
-  until it has run once. Its **Run now** button runs it next, ahead of
+  until it has run once. New releases and Recheck run with either key. Its **Run now** button runs it next, ahead of
   everything (a long queue, such as a rewrite of the Catalogue, for one slice of about 2 minutes,
   then in its turn); the toast says it runs next, is already running, or has nothing to do.
 

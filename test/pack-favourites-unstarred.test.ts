@@ -112,7 +112,7 @@ describe("an un-starred Favourite keeps what is done and gets no new work", () =
 
     // Recheck treats it as any Available Scene: probed, of the right length, still Available.
     (host as unknown as { media: unknown }).media = { probe: async () => ({ durationSec: 1800 }) };
-    await recheckStep(host, clock.now, db);
+    await recheckStep(host, clock.now);
     assert.equal(availability(host, a.id), "yes");
     assert.equal((await releasesOf(host, a.id))[0]?.infoHash, HASH);
   });

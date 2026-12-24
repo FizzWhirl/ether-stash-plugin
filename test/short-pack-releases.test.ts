@@ -151,7 +151,7 @@ describe("a Pack Release stored as a short reference", () => {
     host.kinds!.upsert(KIND, [sceneToItem(scene, true)]);
     const key = parseInt(bucketOf(item.id).slice("releases/".length), 16);
     await host.kv.put(RECHECK_KEY, JSON.stringify({ v: 1, since: T - RECHECK_EVERY_MS, next: key, freshSeen: T, unmark: [], lastAt: 0, cycle: { checked: 0, dropped: 0, probed: 0, wrong: 0, unmarked: 0, startedAt: T } }));
-    await recheckStep(host, T + 1000, db);
+    await recheckStep(host, T + 1000);
     const [kept] = await rawReleases(host, item.id);
     assert.equal(kept!.infoHash, undefined, `kept short: ${JSON.stringify(kept)}`);
     const release = (await new ReleaseStore(host).get(item.id))!.releases[0]!;

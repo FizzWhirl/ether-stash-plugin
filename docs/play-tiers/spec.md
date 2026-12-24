@@ -252,6 +252,8 @@ and `update` own what a write keeps; `packs.ts` is split along the modules it ho
   stamped only on Scenes that started then) that no longer do, settles them, and drops their
   `recheckedAt` so each is settled once. A Scene marked Available that Recheck never saw start and
   whose record no longer exists (dropped by `trim`) is not reached.
+  *As built (#161):* Recheck settles with Ether's own item, read by id (`heldSceneItem`), not one
+  built from StashDB, so ThePornDB's Scenes are settled alike and no Catalogue source is asked.
   *Known gap, left as it is (Owner, 2026-12-03):* the prepare job settles with the item its Play's
   request brought, which can be stale by the job's end. If another job changed the Scene meanwhile,
   `settle` may skip a write it should make (Recheck or the next Play corrects it), and a write puts

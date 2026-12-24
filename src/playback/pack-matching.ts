@@ -406,7 +406,7 @@ export async function withdrawAssigned(host: Host, sources: CatalogueSources, qu
     }
     try {
       // Not Available once nothing starts at once (a Local file keeps it): the item rebuilt from
-      // its Catalogue source, as Recheck writes it.
+      // its Catalogue source.
       if ((await settle(host, id, "packMatch", { stash: () => sources.scene(id), shown: true })) === "no") unmarked++;
     } catch (caught) {
       // ThePornDB's pace: written again by a later call, its tries not counted.
