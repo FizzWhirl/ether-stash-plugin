@@ -41,9 +41,9 @@ export async function scopeOptions(host: Host, key: string, q: string, stashdb?:
   if (!kind) return null;
   const text = q.trim();
   if (!text) return [];
-  const apiKey = stashdb ? null : await readApiKey(host);
+  const apiKey = stashdb ? null : await readApiKey(host).catch(() => null);
   const db = stashdb ?? (apiKey ? stashdbFor(host, apiKey) : null);
-  const tpdbKey = theporndb !== undefined ? null : await readThePornDBKey(host);
+  const tpdbKey = theporndb !== undefined ? null : await readThePornDBKey(host).catch(() => null);
   const tpdb = theporndb !== undefined ? theporndb : tpdbKey ? thePornDBFor(host, tpdbKey) : null;
   const found = new Map<string, Found>();
   const add = (name: string, source: "StashDB" | "ThePornDB", detail?: string) => {

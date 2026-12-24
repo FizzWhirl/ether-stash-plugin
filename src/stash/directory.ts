@@ -226,6 +226,9 @@ export function sharedPhrases(host: Host, clock: () => number = Date.now): Share
   };
 }
 
+/** Whether every StashDB Scene is kept, so rows of no Scenes show too; so taken while the settings cannot be read, as a list answers whatever else fails. */
+const allKeptForViewer = (host: Host): Promise<boolean> => readSettings(host).then(stashDbAllKept, () => true);
+
 /** The StashDB to read, from the saved key; tests hand one in. */
 export async function stashdbOf(host: Host, given?: StashDB): Promise<StashDB> {
   if (given) return given;
@@ -1266,8 +1269,7 @@ export async function findPerformers(host: Host, db: StashDB, filter: FindFilter
   const limited = shown.length > 0 && !isSet(criteria.gender);
   const tests = countTests(criteria);
   if (tests.none) return { __typename: "FindPerformersResultType", count: 0, performers: [] };
-  const settings = await readSettings(host);
-  const allKept = stashDbAllKept(settings ?? {});
+  const allKept = await allKeptForViewer(host);
   const own = favouritesOnly(criteria) || isSet(criteria.rating100);
   const perPage = Math.max(1, Math.min(MAX_DIRECTORY_PAGE, (filter.per_page ?? 25) < 0 ? MAX_DIRECTORY_PAGE : filter.per_page || 25));
   const multiGender = limited && shown.length > 1;
@@ -1295,7 +1297,7 @@ export async function findPerformers(host: Host, db: StashDB, filter: FindFilter
   const page: [StashPerformer, number][] = postFilter ? list.map((p) => [p, p.scene_count]) : await counted(host, "performer", list, tests.keep);
   const performers = page.map(([p, n]) => toStashPerformer(p, n, mine.starred.includes(p.id), mine.ratings?.[p.id] ?? null));
   // With both keys saved, a name search appends ThePornDB-only Performers after StashDB's.
-  if (!own && tests.keep(0) && (await readThePornDBKey(host)) !== null) {
+  if (!own && tests.keep(0) && (await readThePornDBKey(host).catch(() => null)) !== null) {
     const { extraCount, extras } = await thePornDBPerformerExtras(host, {
       filter: { ...filter, per_page: perPage },
       criteria,
@@ -1314,7 +1316,7 @@ export async function findPerformers(host: Host, db: StashDB, filter: FindFilter
 }
 
 export async function findStudios(host: Host, db: StashDB, filter: FindFilter, criteria: Record<string, unknown> = {}, mine: Mine = NONE, kodi = false) {
-  const allKept = stashDbAllKept((await readSettings(host)) ?? {});
+  const allKept = await allKeptForViewer(host);
   const effectiveCriteria = kodi && !allKept ? { ...criteria, scene_count: undefined } : criteria;
   const tests = countTests(effectiveCriteria);
   if (tests.none) return { __typename: "FindStudiosResultType", count: 0, studios: [] };
@@ -1341,7 +1343,7 @@ export async function findStudios(host: Host, db: StashDB, filter: FindFilter, c
 }
 
 export async function findTags(host: Host, db: StashDB, filter: FindFilter, criteria: Record<string, unknown> = {}, mine: Mine = NONE, kodi = false) {
-  const allKept = stashDbAllKept((await readSettings(host)) ?? {});
+  const allKept = await allKeptForViewer(host);
   const effectiveCriteria = kodi && !allKept ? { ...criteria, scene_count: undefined } : criteria;
   const tests = countTests(effectiveCriteria);
   if (tests.none) return { __typename: "FindTagsResultType", count: 0, tags: [] };

@@ -195,28 +195,39 @@ describe("The Rolling window after a Merge", () => {
     assert.deepEqual(heldStash(w), [TO(1)]);
   }));
 
-  for (const [what, broken] of [
-    ["fails", () => { throw new Error("plugins: storage busy"); }],
-    ["is garbled", () => "[1"],
-  ] as [string, () => string][]) {
-    it(`a pass whose read of the redirects ${what} removes nothing`, withClock(T0, async () => {
-      const w = await install();
-      await noteLookedUp(w.h, [FROM(1)], T0);
-      w.addStashDB();
-      await mergedByAnEarlierBuild(w);
-      await runBackgroundWork(w, 400);
-      const get = w.h.kv.get.bind(w.h.kv);
-      let failing = true;
-      w.h.kv.get = (key: string) => (failing && key.startsWith("theporndb/merge/into/") ? broken() : get(key));
-      days(1);
-      await runBackgroundWork(w, 60);
-      assert.deepEqual(heldStash(w), [TO(1), TO(2)]);
-      failing = false;
-      days(1);
-      await passes(w, 3);
-      assert.deepEqual(heldStash(w), [TO(1)], "read again");
-    }));
-  }
+  it("a pass whose read of the redirects fails removes nothing", withClock(T0, async () => {
+    const w = await install();
+    await noteLookedUp(w.h, [FROM(1)], T0);
+    w.addStashDB();
+    await mergedByAnEarlierBuild(w);
+    await runBackgroundWork(w, 400);
+    const get = w.h.kv.get.bind(w.h.kv);
+    let failing = true;
+    w.h.kv.get = (key: string) => {
+      if (failing && key.startsWith("theporndb/merge/into/")) throw new Error("plugins: storage busy");
+      return get(key);
+    };
+    days(1);
+    await runBackgroundWork(w, 60);
+    assert.deepEqual(heldStash(w), [TO(1), TO(2)]);
+    failing = false;
+    days(1);
+    await passes(w, 3);
+    assert.deepEqual(heldStash(w), [TO(1)], "read again");
+  }));
+
+  it("damaged redirects stop no pass: the twins proposed say what was Merged", withClock(T0, async () => {
+    const w = await install();
+    await noteLookedUp(w.h, [FROM(1)], T0);
+    w.addStashDB();
+    await mergedByAnEarlierBuild(w);
+    await w.h.kv.put("theporndb/merge/twins/0", JSON.stringify({ [TO(1)]: [FROM(1)], [TO(2)]: [FROM(2)] }));
+    for (const key of await w.h.kv.list("theporndb/merge/into/")) await w.h.kv.put(key, "[1");
+    await runBackgroundWork(w, 400);
+    days(1);
+    await passes(w, 3);
+    assert.deepEqual(heldStash(w), [TO(1)], "the looked-up one kept, the other removed");
+  }));
 
   it("the removal and a Merge never step beside each other", withClock(T0, async () => {
     const w = await install();

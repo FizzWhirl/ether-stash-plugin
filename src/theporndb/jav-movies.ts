@@ -31,8 +31,7 @@ export type ThePornDBList = "scenes" | "jav" | "movies";
 
 /** The lists the Owner keeps: ThePornDB's Scenes always, then JAV titles and movies when switched on. */
 export async function listsKept(host: Host): Promise<ThePornDBList[]> {
-  // Settings unreadable: ThePornDB's Scenes alone, the default.
-  const s = (await readSettings(host)) ?? {};
+  const s = await readSettings(host);
   return ["scenes", ...(s[JAV_SETTING] === true ? (["jav"] as const) : []), ...(s[MOVIES_SETTING] === true ? (["movies"] as const) : [])];
 }
 

@@ -25,6 +25,7 @@
 // The schedule lives in `prewarm/state` (`retries`), and the Scene's `prewarm/items/<id>` is kept
 // until its last try, since a try writes the whole item back to Ether.
 
+import { readSettings } from "../catalogue/scope.ts";
 import type { KindItemInput, KvService } from "../host.ts";
 import type { StashScene } from "../stashdb/client.ts";
 import { allFavourites } from "../stash/viewer-state.ts";
@@ -56,12 +57,8 @@ export const PREPARE_AHEAD_SETTING = "prepareAhead";
  * before is worked on; a Scene with a Local file that a Viewer opens is still looked for (`asked.ts`).
  */
 export async function preparesAhead(host: { settings?: { get(): Record<string, unknown> | Promise<Record<string, unknown>> } }): Promise<boolean> {
-  try {
-    const on = (await host.settings?.get())?.[PREPARE_AHEAD_SETTING];
-    return on !== false && on !== "false";
-  } catch {
-    return true;
-  }
+  const on = (await readSettings(host))[PREPARE_AHEAD_SETTING];
+  return on !== false && on !== "false";
 }
 
 /** Whether today's Scenes (`PREWARM_PER_DAY`) have been started. */

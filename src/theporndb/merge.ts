@@ -100,6 +100,7 @@ import { markHidden } from "../local/hidden.ts";
 import { hiddenFromLists, isHiddenFromLists, withLocalFile } from "../local/file-marks.ts";
 import { kindsOf } from "../local/scenes.ts";
 import { fnv1a, LocalFileStore, matchedScene, type LocalFileRecord } from "../local/store.ts";
+import { isKeyed, kvRecords } from "../kv-records.ts";
 import { n } from "../numbers.ts";
 import type { Candidate } from "../playback/search.ts";
 import { ReleaseStore, putMakingRoom } from "../playback/store.ts";
@@ -107,7 +108,6 @@ import { carryLookedUp } from "../scope/seen.ts";
 import type { StashScene } from "../stashdb/client.ts";
 import { moveVersion } from "../stash/versions.ts";
 import { etherStateOf, ViewerState, type Watched } from "../stash/viewer-state.ts";
-import { readJSON } from "../storage.ts";
 import { UPKEEP } from "../work/chooser.ts";
 import { stopped, type Task, type TaskStep } from "../work/task.ts";
 import { REQUEST_GAP_MS } from "./client.ts";
@@ -118,7 +118,7 @@ import { listOfItem } from "./jav-movies.ts";
 import { HELD_KEY, holdsThePornDBScenes, keptThePornDBItem } from "./keep.ts";
 import { readThePornDBKey, thePornDBFor, thePornDBOn } from "./key.ts";
 import { KEY_GONE_KEY } from "./key-removed.ts";
-import { mergedInto, noteMergedInto } from "./merged.ts";
+import { mergedInto, noteMergedInto, TWIN_KEYS, twinKey, twinsKept } from "./merged.ts";
 import { thePornDBSceneIn } from "./source.ts";
 import { daysLeftToImport } from "./widening.ts";
 import { endTurn, takeTurn, TURN_WAIT_MS } from "./turns.ts";
@@ -132,9 +132,6 @@ const FIRST_KEY = "theporndb/merge/first";
 const CANDIDATE_PREFIX = "theporndb/merge/candidate/";
 const logKey = (k: number) => `${LOG_KEY}/${k}`;
 const viewerKey = (viewer: string) => `theporndb/merge/viewer/${viewer}`;
-/** Proposed twins, in `TWIN_KEYS` keys by the StashDB Scene's id. */
-const TWIN_KEYS = 64;
-const twinKey = (k: number) => `theporndb/merge/twins/${k}`;
 const twinKeyOf = (to: string) => fnv1a(to) % TWIN_KEYS;
 /** Merges a log key holds (~120 bytes each). */
 export const LOG_KEY_HOLDS = 200;
@@ -193,11 +190,12 @@ interface Note {
   day: string;
 }
 
+const noteKept = kvRecords<Note | null>((v) => typeof v?.to === "string" && typeof v.at === "number", () => null);
 const writeNote = (kv: KvService, from: string, note: Note) => kv.put(`${CANDIDATE_PREFIX}${from}`, JSON.stringify(note));
 async function readNotes(kv: KvService): Promise<{ key: string; from: string; note: Note }[]> {
   const out = [];
   for (const key of await kv.list(CANDIDATE_PREFIX)) {
-    const note = await readJSON<Note>(kv, key);
+    const note = await noteKept.read(kv, key);
     if (note) out.push({ key, from: key.slice(CANDIDATE_PREFIX.length), note });
   }
   return out;
@@ -211,30 +209,44 @@ async function resetPass(host: Host): Promise<void> {
   for (const key of await host.kv.list(CANDIDATE_PREFIX)) await host.kv.delete(key);
 }
 
-const emptyLog = (): Log => ({ v: 1, first: 0, next: 0, newest: {} });
-async function readLog(kv: KvService): Promise<Log> {
-  const [log, first] = await Promise.all([readJSON<Log>(kv, LOG_KEY, (v) => v?.v === 1 && typeof v.next === "number"), kv.get(FIRST_KEY)]);
-  return { ...(log ?? emptyLog()), first: Number(first ?? 0) || 0 };
-}
-const readLogKey = async (kv: KvService, k: number): Promise<Merge[]> => (await readJSON<Merge[]>(kv, logKey(k), Array.isArray)) ?? [];
-const readPass = async (host: Host): Promise<Pass | null> => readJSON<Pass>(host.kv, PASS_KEY, (v) => v?.v === 1 && typeof v.phase === "string");
-const readTwins = async (kv: KvService, k: number): Promise<Record<string, string[]>> => (await readJSON<Record<string, string[]>>(kv, twinKey(k), (v) => typeof v === "object" && !Array.isArray(v))) ?? {};
+// All of the Merge's own records are strict (`kv-records.ts`): what cannot be read stops the step, or
+// leaves a Viewer where they are, and is tried again.
+type LogKept = Omit<Log, "first">;
+const logs = kvRecords<LogKept>((v) => v.v === 1 && typeof v.next === "number" && isKeyed(v.newest), () => ({ v: 1, next: 0, newest: {} }));
+/** A log key's Merges, each at its number's place; null where a damaged key lost one. */
+const logKeys = kvRecords<(Merge | null)[]>(Array.isArray, () => []);
+const passes = kvRecords<Pass | null>((v) => v?.v === 1 && typeof v.phase === "string", () => null);
 
-async function readViewer(kv: KvService, viewer: string): Promise<number> {
-  try {
-    return Number((await kv.get(viewerKey(viewer))) ?? 0) || 0;
-  } catch {
-    return 0;
+async function readLog(kv: Pick<KvService, "get" | "list">): Promise<Log> {
+  const [log, first] = await Promise.all([logs.look(kv, LOG_KEY), kv.get(FIRST_KEY)]);
+  return { ...(log.held === "damaged" ? await logFromItsKeys(kv) : log.value), first: Number(first ?? 0) || 0 };
+}
+
+/** A damaged log, from the keys that hold its Merges: begun again at 0, every Viewer would be past the next Merges. */
+async function logFromItsKeys(kv: Pick<KvService, "get" | "list">): Promise<LogKept> {
+  const log: LogKept = { v: 1, next: 0, newest: {} };
+  for (const key of await kv.list(`${LOG_KEY}/`)) {
+    const k = Number(key.slice(LOG_KEY.length + 1));
+    const merges = await logKeys.read(kv, key);
+    log.next = Math.max(log.next, k * LOG_KEY_HOLDS + merges.length);
+    log.newest[k] = merges.at(-1)?.at ?? 0;
   }
+  return log;
 }
 
-/** The Merges numbered from `from` up to `to` (not included). */
+const readPass = (host: Host): Promise<Pass | null> => passes.read(host.kv, PASS_KEY);
+const readTwins = (kv: KvService, k: number): Promise<Record<string, string[]>> => twinsKept.read(kv, twinKey(k));
+
+/** How many Merges this Viewer's history has moved past; not a number, none (a Merge moved twice is moved once). */
+const readViewer = async (kv: KvService, viewer: string): Promise<number> => Number((await kv.get(viewerKey(viewer))) ?? 0) || 0;
+
+/** The Merges numbered from `from` up to `to` (not included), but those a damaged log key lost. */
 async function mergesBetween(kv: KvService, from: number, to: number): Promise<Merge[]> {
   const out: Merge[] = [];
   for (let k = Math.floor(from / LOG_KEY_HOLDS); k * LOG_KEY_HOLDS < to; k++) {
-    (await readLogKey(kv, k)).forEach((m, i) => {
+    (await logKeys.read(kv, logKey(k))).forEach((m, i) => {
       const seq = k * LOG_KEY_HOLDS + i;
-      if (seq >= from && seq < to) out.push(m);
+      if (m && seq >= from && seq < to) out.push(m);
     });
   }
   return out;
@@ -243,10 +255,10 @@ async function mergesBetween(kv: KvService, from: number, to: number): Promise<M
 async function appendMerge(kv: KvService, merge: Merge): Promise<void> {
   const log = await readLog(kv);
   const k = Math.floor(log.next / LOG_KEY_HOLDS);
-  const held = log.next % LOG_KEY_HOLDS === 0 ? [] : await readLogKey(kv, k);
-  await putMakingRoom(kv, logKey(k), JSON.stringify([...held, merge]));
-  const { first: _expiry, ...mine } = log;
-  await putMakingRoom(kv, LOG_KEY, JSON.stringify({ ...mine, next: log.next + 1, newest: { ...log.newest, [k]: merge.at } }));
+  // At its number's place, whatever the key holds: one short of it (damaged), or past it (its Merge
+  // written, the log's own key not, and the Merge made again).
+  await logKeys.change(kv, logKey(k), (had) => [...Array.from({ length: log.next % LOG_KEY_HOLDS }, (_, i) => had[i] ?? null), merge]);
+  await logs.change(kv, LOG_KEY, () => ({ v: 1, next: log.next + 1, newest: { ...log.newest, [k]: merge.at } }));
 }
 
 /**
@@ -265,7 +277,7 @@ async function propose(kv: KvService, from: string, to: string): Promise<string[
   const froms = twins[to] ?? [];
   if (froms.includes(from)) return froms;
   const next = [...froms, from];
-  await putMakingRoom(kv, twinKey(k), JSON.stringify({ ...twins, [to]: next }));
+  await twinsKept.change(kv, twinKey(k), (had) => ({ ...had, [to]: next }));
   return next;
 }
 
@@ -478,11 +490,12 @@ function expiryAt(log: Log): number | null {
 async function expireOldest(host: Host, log: Log): Promise<number> {
   const k = Math.floor(log.first / LOG_KEY_HOLDS);
   const end = Math.min((k + 1) * LOG_KEY_HOLDS, log.next);
+  // Read before any Viewer is moved past them: a read that fails leaves the key for the next step.
   const merges = await mergesBetween(host.kv, log.first, end);
   for (const viewer of await viewers(host.kv)) {
     const at = Math.max(await readViewer(host.kv, viewer), log.first);
     if (at >= end) continue;
-    await moveFor(host, viewer, merges.slice(at - log.first), false);
+    await moveFor(host, viewer, at === log.first ? merges : await mergesBetween(host.kv, at, end), false);
     await putMakingRoom(host.kv, viewerKey(viewer), String(end));
   }
   // Its own key only: the log is the Merges' (a log key still being filled stays: the next Merge is added to it).
@@ -570,17 +583,18 @@ async function proposeEvery(kv: KvService, notes: { from: string; to: string }[]
   for (const note of notes) byKey.set(twinKeyOf(note.to), [...(byKey.get(twinKeyOf(note.to)) ?? []), note]);
   const out = new Map<string, string[]>();
   for (const [k, here] of byKey) {
-    const twins = await readTwins(kv, k);
-    let changed = false;
-    for (const { from, to } of here) {
-      const froms = twins[to] ?? [];
-      if (!froms.includes(from)) {
-        twins[to] = [...froms, from];
-        changed = true;
+    await twinsKept.change(kv, twinKey(k), (twins) => {
+      let changed = false;
+      for (const { from, to } of here) {
+        const froms = twins[to] ?? [];
+        if (!froms.includes(from)) {
+          twins[to] = [...froms, from];
+          changed = true;
+        }
       }
-    }
-    if (changed) await putMakingRoom(kv, twinKey(k), JSON.stringify(twins));
-    for (const { to } of here) out.set(to, twins[to]!);
+      for (const { to } of here) out.set(to, twins[to]!);
+      return changed ? twins : null;
+    });
   }
   return out;
 }

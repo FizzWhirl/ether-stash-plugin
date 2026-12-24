@@ -29,7 +29,7 @@ import { parseAddonJson, PROVIDERS, providerOn, type HintProvider } from "../hin
 import { HINT_TIMEOUT_MS } from "../hints/tpb.ts";
 import type { Host } from "../host.ts";
 import { fetchAll } from "../http-many.ts";
-import { readScanState } from "../local/scan.ts";
+import { scanStateForPage } from "../local/scan.ts";
 import { readCounts } from "../stash/counts.ts";
 import { StashDBError } from "../stashdb/client.ts";
 import { kvUsage } from "../storage.ts";
@@ -49,9 +49,9 @@ import { stashDbScopeUnchosen } from "../catalogue/scope.ts";
  * message is the add-on's own (a provider's could carry credentials, so Ether drops it).
  */
 export async function integrationTest(host: Host): Promise<TestAnswer> {
-  const key = await readApiKey(host);
-  if (!key) return { ok: false, message: "No StashDB API key is saved." };
   try {
+    const key = await readApiKey(host);
+    if (!key) return { ok: false, message: "No StashDB API key is saved." };
     await stashdbFor(host, key).check();
     await noteKeyAnswer(host, true);
     return { ok: true, message: "StashDB accepted the key." };
@@ -97,13 +97,13 @@ export async function testVerdict(host: Host, now = Date.now()): Promise<TestAns
     key || tpdb ? readState(host) : null,
     readSetup(host.kv),
     kvUsage(host.kv),
-    readScanState(host),
+    scanStateForPage(host),
     readCounts(host, ["availability"]).catch(() => null),
     readWorkFacts(host),
     readThePornDBSync(host).catch(() => null),
     thePornDBSyncFailure(host).catch(() => null),
     key ? stashDbScopeUnchosen(host).catch(() => false) : false,
-    stashdbOn(host),
+    stashdbOn(host).catch(() => true),
   ]);
   const saved = { keySaved: key !== null, thePornDBKeySaved: tpdb !== null };
   const setupFacts = { ...saved, record, building: state ? buildingNow(state) : null };

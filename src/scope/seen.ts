@@ -19,9 +19,8 @@
 
 import type { Host } from "../host.ts";
 import { sourceOfId } from "../catalogue/scene-id.ts";
+import { isKeyed, kvRecords } from "../kv-records.ts";
 import { fnvBucket } from "../local/store.ts";
-import { putMakingRoom } from "../playback/store.ts";
-import { readJSON } from "../storage.ts";
 
 const DAY_MS = 86_400_000;
 /** Records one key holds at most. */
@@ -34,6 +33,7 @@ export const dayOf = (ms: number): number => Math.floor(ms / DAY_MS);
 const seenKey = (id: string) => `scope/seen/${fnvBucket(id.toLowerCase())}`;
 
 type Seen = Record<string, number>;
+const seenKept = kvRecords<Seen>(isKeyed, () => ({}));
 
 /** A key's records, its oldest dropped past `SEEN_A_KEY`. */
 const newestOf = (seen: Seen): Seen => Object.fromEntries(Object.entries(seen).sort((a, b) => b[1] - a[1]).slice(0, SEEN_A_KEY));
@@ -45,13 +45,13 @@ export async function noteLookedUp(host: Pick<Host, "kv" | "settings">, ids: str
   for (const id of ids) if (sourceOfId(id) === "theporndb" || sourceOfId(id) === "stashdb") byKey.set(seenKey(id), [...(byKey.get(seenKey(id)) ?? []), id]);
   for (const [key, group] of byKey) {
     try {
-      const seen = (await readJSON<Seen>(host.kv, key, (v) => typeof v === "object" && !Array.isArray(v))) ?? {};
+      const seen = await seenKept.read(host.kv, key);
       if (group.every((id) => seen[id] === day)) continue;
       for (const id of group) seen[id] = day;
       await host.kv.put(key, JSON.stringify(newestOf(seen)));
     } catch {
-      // Storage full or failing: the Scene keeps its older record, or none. Never room made for it
-      // at the Releases' cost (`putMakingRoom`).
+      // Storage full or failing: the Scene keeps its older record, or none, and the key's others
+      // theirs. Never room made for it at the Releases' cost (`putMakingRoom`).
     }
   }
 }
@@ -65,14 +65,12 @@ export async function carryLookedUp(kv: Host["kv"], from: string, to: string): P
   const seenOn = lookupRecords(kv);
   const [had, has] = [await seenOn(from), await seenOn(to)];
   if (had === null || (has !== null && has >= had)) return;
-  const raw = await kv.get(seenKey(to));
-  await putMakingRoom(kv, seenKey(to), JSON.stringify(newestOf({ ...(raw ? (JSON.parse(raw) as Seen) : {}), [to]: had })));
+  await seenKept.change(kv, seenKey(to), (seen) => newestOf({ ...seen, [to]: had }));
 }
 
-/** The day this Scene was last looked up or opened, or null. */
+/** The day this Scene was last looked up or opened, or null. Throws when storage fails. */
 export async function lookedUpOn(host: Pick<Host, "kv">, id: string): Promise<number | null> {
-  const seen = await readJSON<Seen>(host.kv, seenKey(id), (v) => typeof v === "object" && !Array.isArray(v));
-  return seen?.[id] ?? null;
+  return (await seenKept.read(host.kv, seenKey(id)))[id] ?? null;
 }
 
 /**
@@ -82,14 +80,9 @@ export async function lookedUpOn(host: Pick<Host, "kv">, id: string): Promise<nu
  */
 export function lookupRecords(kv: Pick<Host["kv"], "get">): (id: string) => Promise<number | null> {
   const keys = new Map<string, Promise<Seen>>();
-  const read = async (key: string): Promise<Seen> => {
-    const raw = await kv.get(key);
-    const parsed = raw ? (JSON.parse(raw) as unknown) : null;
-    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? (parsed as Seen) : {};
-  };
   return async (id) => {
     const key = seenKey(id);
-    if (!keys.has(key)) keys.set(key, read(key));
+    if (!keys.has(key)) keys.set(key, seenKept.read(kv, key));
     const day = (await keys.get(key)!)[id];
     return typeof day === "number" ? day : null;
   };

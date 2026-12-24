@@ -26,6 +26,7 @@ import { sceneToItem } from "../catalogue/item.ts";
 import { isLocalSceneId } from "../catalogue/scene-id.ts";
 import { KIND } from "../catalogue/kind.ts";
 import type { Host } from "../host.ts";
+import { kvRecords } from "../kv-records.ts";
 import { ReleaseStore } from "../playback/store.ts";
 import type { CatalogueSources } from "../catalogue/sources.ts";
 import { kindsOf } from "./scenes.ts";
@@ -53,20 +54,7 @@ async function heldByMissing(host: Host, sceneId: string, options: LeaveOptions)
   return (await new LocalFileStore(host.kv).scenesWithMissing([sceneId])).has(sceneId);
 }
 
-async function readLeaving(host: Host): Promise<string[]> {
-  try {
-    const raw = await host.kv.get(LEAVING_KEY);
-    const ids = raw ? (JSON.parse(raw) as unknown) : [];
-    return Array.isArray(ids) ? ids.filter((id): id is string => typeof id === "string") : [];
-  } catch {
-    return [];
-  }
-}
-
-async function writeLeaving(host: Host, ids: string[]): Promise<void> {
-  if (ids.length > 0) await host.kv.put(LEAVING_KEY, JSON.stringify(ids));
-  else await host.kv.delete(LEAVING_KEY);
-}
+const leavingKept = kvRecords<string[]>((v) => Array.isArray(v) && v.every((id) => typeof id === "string"), () => [], { dropEmpty: true });
 
 /** Bring one Scene back under the import's rules; false when its Catalogue source could not be asked. */
 async function reapply(host: Host, sceneId: string, options: LeaveOptions): Promise<boolean> {
@@ -97,8 +85,7 @@ export async function localFileLeft(host: Host, sceneId: string, options: LeaveO
     return;
   }
   if (await reapply(host, sceneId, options)) return;
-  const leaving = await readLeaving(host);
-  if (!leaving.includes(sceneId)) await writeLeaving(host, [...leaving, sceneId]);
+  await leavingKept.change(host.kv, LEAVING_KEY, (leaving) => (leaving.includes(sceneId) ? null : [...leaving, sceneId]));
 }
 
 /** Remove a file from the library: its record goes, and its Scene follows the rules above. */
@@ -109,9 +96,9 @@ export async function removeLocalFile(host: Host, root: string, path: string, op
 
 /** Try again the Scenes whose Catalogue fetch failed when their last Local file went. */
 export async function retryLeaving(host: Host, options: LeaveOptions = {}): Promise<void> {
-  const leaving = await readLeaving(host);
+  const leaving = await leavingKept.read(host.kv, LEAVING_KEY);
   if (leaving.length === 0) return;
   const still: string[] = [];
   for (const id of leaving) if (!(await reapply(host, id, options))) still.push(id);
-  await writeLeaving(host, still);
+  await leavingKept.change(host.kv, LEAVING_KEY, () => still);
 }

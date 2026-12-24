@@ -32,7 +32,7 @@ import { withPerformerPhotos } from "./performer-photos.ts";
 import { isoDate, sceneStreams, sharedTicketURL, storedReleases, ticketURL, toStashScene, withLocalFileDetails, withReleaseFile } from "./stash-scene.ts";
 
 import { UnsupportedFilter } from "./criteria.ts";
-import { readFilters } from "../catalogue/filters.ts";
+import { listedForViewer } from "../catalogue/filters.ts";
 import { forKodi, KODI_OPERATIONS } from "./kodi.ts";
 import { kodiPictures } from "./kodi-pictures.ts";
 import { leftoverWords, type Understood } from "./understand.ts";
@@ -354,7 +354,7 @@ export async function answer(host: Host, request: GraphQLRequest, options: Graph
 /**
  * The request's Scene ids as the StashDB Scenes they were Merged into, when one is a Merged
  * ThePornDB Scene's (`theporndb/merge.ts`): a play, resume point, rating, O-count or look-up
- * of the old id acts on its twin.
+ * of the old id acts on its twin. Throws when storage cannot say which were Merged.
  */
 export async function toMergedTwins(host: Host, vars: Record<string, unknown>): Promise<Record<string, unknown>> {
   // Wherever a Scene id is (`id`, `input.id`, `ids`, `scene_ids`, a filter's `id` criterion): any
@@ -381,7 +381,12 @@ export async function toMergedTwins(host: Host, vars: Record<string, unknown>): 
 async function answerData(host: Host, request: GraphQLRequest, options: GraphQLOptions): Promise<GraphQLResult> {
   const op = operationOf(request);
   // Each root argument under its own name, however the client named its variables (`arguments.ts`).
-  const vars = await toMergedTwins(host, withArguments(request.query, op, request.variables));
+  const given = withArguments(request.query, op, request.variables);
+  const twins = await toMergedTwins(host, given).catch(() => null);
+  // Which Scene the id is of now cannot be read: a list or a look goes by the id given, but a change
+  // is refused, since on a Merged Scene's id it would be kept where no list shows it.
+  if (!twins && op !== null && (PERSONAL[op] || op === "SceneUpdate")) return error("Nothing was saved: the add-on's storage is busy. Try again in a minute.", "INTERNAL");
+  const vars = twins ?? given;
   if (!op) return error("The request names no operation.", "BAD_REQUEST");
   if (READ_ONLY.has(op)) return error("This server is read-only: it shows the StashDB Catalogue and cannot change it.", "READ_ONLY");
   if (op in EMPTY) return { data: EMPTY[op] };
@@ -421,8 +426,9 @@ async function answerData(host: Host, request: GraphQLRequest, options: GraphQLO
       // (`theporndb/favourites.ts`), and StashDB's on a Scope that is not whole (`stashdb/history.ts`).
       const starred = FAVOURITE_KIND[op];
       if (starred) {
-        await favouriteHistoryChanged(host, starred, id, now);
-        await stashDbFavouriteChanged(host, starred, id, now);
+        // The star is saved either way: a history not noted now is wanted by the walks' daily upkeep.
+        await favouriteHistoryChanged(host, starred, id, now).catch(() => undefined);
+        await stashDbFavouriteChanged(host, starred, id, now).catch(() => undefined);
       }
       if (reportsPlay(op, vars)) await noteSetup(host, "scenePlayed");
       return { data };
@@ -545,15 +551,15 @@ async function answerData(host: Host, request: GraphQLRequest, options: GraphQLO
       }
       case "FindPerformers": {
         // With ThePornDB alone, its own lists answer (`theporndb-directory.ts`); else StashDB's (and ThePornDB's extras on a name search).
-        if (await alone()) return { data: { findPerformers: await thePornDBPerformers(host, (vars.filter ?? {}) as FindFilter, (vars.performer_filter ?? {}) as Record<string, unknown>, mine.performer.starred, (await readFilters(host)).list, options.answerBy) } };
+        if (await alone()) return { data: { findPerformers: await thePornDBPerformers(host, (vars.filter ?? {}) as FindFilter, (vars.performer_filter ?? {}) as Record<string, unknown>, mine.performer.starred, await listedForViewer(host), options.answerBy) } };
         const db = await stashdbOf(host, options.stashdb);
-        return { data: { findPerformers: await findPerformers(host, db, (vars.filter ?? {}) as FindFilter, (vars.performer_filter ?? {}) as Record<string, unknown>, mine.performer, (await readFilters(host)).list, options.answerBy) } };
+        return { data: { findPerformers: await findPerformers(host, db, (vars.filter ?? {}) as FindFilter, (vars.performer_filter ?? {}) as Record<string, unknown>, mine.performer, await listedForViewer(host), options.answerBy) } };
       }
       case "FindPerformer":
       {
         // A ThePornDB Performer paired with StashDB's is StashDB's (`theporndb/performer-pairs.ts`), while a StashDB key is saved.
         const id = String(vars.id ?? "");
-        const twin = sourceOfId(id) === "theporndb" && (await readApiKey(host)) ? await stashDbPerformerOf(host.kv, id).catch(() => null) : null;
+        const twin = sourceOfId(id) === "theporndb" && (await readApiKey(host).catch(() => null)) ? await stashDbPerformerOf(host.kv, id).catch(() => null) : null;
         if (sourceOfId(id) === "theporndb" && !twin) return { data: { findPerformer: await thePornDBPerformer(host, id, mine.performer.starred, options.answerBy) } };
         return { data: { findPerformer: await findPerformer(host, await stashdbOf(host, options.stashdb), twin ?? id, mine.performer) } };
       }

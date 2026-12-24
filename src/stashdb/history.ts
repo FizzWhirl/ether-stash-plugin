@@ -32,6 +32,7 @@ import { stashdbOn } from "../catalogue/integration.ts";
 import { isStashDbId } from "../catalogue/scene-id.ts";
 import { readSettings, stashDbAllKept } from "../catalogue/scope.ts";
 import type { Host } from "../host.ts";
+import { isKeyed, kvRecords } from "../kv-records.ts";
 import { count, n } from "../numbers.ts";
 import { allFavourites } from "../stash/viewer-state.ts";
 import { QUEUE } from "../work/chooser.ts";
@@ -70,23 +71,12 @@ interface Walk {
 
 const keyOf = (of: StashDbHistoryOf) => `${STASHDB_HISTORY_PREFIX}${of.kind}/${of.id.toLowerCase()}`;
 
-async function readWalk(host: Host, key: string): Promise<Walk | null> {
-  try {
-    const raw = await host.kv.get(key);
-    const parsed = raw ? (JSON.parse(raw) as Walk) : null;
-    return parsed?.v === 1 && parsed.of && Array.isArray(parsed.for) ? parsed : null;
-  } catch {
-    return null;
-  }
-}
+/** Strict: a walk that could not be read is not one never wanted, which would begin again at its first page. */
+const walks = kvRecords<Walk | null>((v) => v?.v === 1 && isKeyed(v.of) && Array.isArray(v.for), () => null);
+const readWalk = (host: Host, key: string): Promise<Walk | null> => walks.read(host.kv, key);
 
 async function allWalks(host: Host): Promise<{ key: string; walk: Walk }[]> {
-  let keys: string[];
-  try {
-    keys = await host.kv.list(STASHDB_HISTORY_PREFIX);
-  } catch {
-    return [];
-  }
+  const keys = await host.kv.list(STASHDB_HISTORY_PREFIX);
   const out: { key: string; walk: Walk }[] = [];
   for (const key of keys) {
     const walk = await readWalk(host, key);
@@ -98,11 +88,10 @@ async function allWalks(host: Host): Promise<{ key: string; walk: Walk }[]> {
 /** Wants this StashDB Studio's or Performer's whole history walked for `reason`. */
 export async function wantStashDbHistory(host: Host, of: StashDbHistoryOf, reason: string, now = Date.now()): Promise<void> {
   if (!isStashDbId(of.id)) return;
-  const key = keyOf(of);
-  const known = await readWalk(host, key);
-  if (known?.for.includes(reason)) return;
-  const walk: Walk = known ? { ...known, for: [...known.for, reason] } : { v: 1, of: { kind: of.kind, id: of.id.toLowerCase() }, for: [reason], since: now, page: 1, kept: 0 };
-  await host.kv.put(key, JSON.stringify(walk));
+  await walks.change(host.kv, keyOf(of), (known) => {
+    if (known) return known.for.includes(reason) ? null : { ...known, for: [...known.for, reason] };
+    return { v: 1, of: { kind: of.kind, id: of.id.toLowerCase() }, for: [reason], since: now, page: 1, kept: 0 };
+  });
 }
 
 /** No longer wants it walked for `reason`; with no reason left, the walk stops and is forgotten (its Scenes stay). */
@@ -173,7 +162,7 @@ export function ofWalkedHistory(scene: WalkedScene, walks: { studios: Set<string
 async function walksMayStep(host: Host): Promise<boolean> {
   if ((await readApiKey(host)) === null || !(await stashdbOn(host))) return false;
   const settings = await readSettings(host);
-  return settings !== null && !stashDbAllKept(settings);
+  return !stashDbAllKept(settings);
 }
 
 const openWalks = async (host: Host) => (await allWalks(host)).filter((w) => w.walk.doneAt === undefined).sort((a, b) => a.walk.since - b.walk.since);

@@ -202,7 +202,7 @@ export async function stashRoute(host: Host, request: AdapterRequest, options: G
     // and a StashDB Scene not ready yet joins Prepared ahead, so it is ready when the queue gets there.
     if (scene[2] === "stream" && !isLocalSceneId(id) && isNextSceneWarmUp(request.headers)) {
       const item = await findScene(host, id).catch(() => null);
-      if (item && (await preparesAhead(host))) await queueItemsForPrewarm(host.kv, [item], Date.now(), 1);
+      if (item && (await preparesAhead(host).catch(() => false))) await queueItemsForPrewarm(host.kv, [item], Date.now(), 1);
       return { status: 200, headers: { "Content-Type": "video/mp4" }, body: "" };
     }
     const token = scene[2] === "stream.m3u8" ? queryValue(request.query, "resolution") : undefined;

@@ -17,10 +17,10 @@
 //   such a Studio out of a lookup too once it is read.
 
 import type { Host } from "../host.ts";
+import { isKeyed, kvRecords } from "../kv-records.ts";
 import { fnvBucket } from "../local/store.ts";
 import { plain } from "../matching/fold-name.ts";
 import type { StashScene } from "../stashdb/client.ts";
-import { readJSON } from "../storage.ts";
 import { PER_PAGE, type ThePornDB, type TpdbScene, type TpdbSite } from "./client.ts";
 
 /** Rule A: the Scene's Studio is named after one of its Performers. */
@@ -63,7 +63,9 @@ type Waiting = [string, number];
 
 const DAY_MS = 86_400_000;
 const keyOf = (id: string) => `${VERDICTS_PREFIX}${fnvBucket(id.toLowerCase())[0]}`;
-const readVerdicts = async (host: Host, key: string): Promise<Verdicts> => (await readJSON<Verdicts>(host.kv, key, (v) => typeof v === "object" && !Array.isArray(v))) ?? {};
+/** Strict: a verdict that could not be read would let in the Scenes of a creator the Owner leaves out. */
+const verdictsKept = kvRecords<Verdicts>(isKeyed, () => ({}));
+const readVerdicts = (host: Host, key: string): Promise<Verdicts> => verdictsKept.read(host.kv, key);
 const fresh = (v: Verdict | undefined, now: number): v is Verdict => !!v && now - Date.parse(v.d) < (v.n < FEWEST_SCENES ? FEW_SCENES_DAYS : VERDICT_DAYS) * DAY_MS;
 
 /** Verdicts of these Scenes' parentless Studios still kept, by `tpdb-` id: true for a single creator's own. */
@@ -111,14 +113,13 @@ export async function queueStudioReads(host: Host, scenes: StashScene[], rows: T
   }
 }
 
+const waitingKept = kvRecords<Waiting[]>(Array.isArray, () => [], { dropEmpty: true });
 const readWaiting = async (host: Host): Promise<Waiting[]> =>
-  ((await readJSON<Waiting[]>(host.kv, STUDIO_READS_KEY, Array.isArray)) ?? []).filter((w) => Array.isArray(w) && typeof w[0] === "string" && Number.isSafeInteger(w[1]));
+  (await waitingKept.read(host.kv, STUDIO_READS_KEY)).filter((w) => Array.isArray(w) && typeof w[0] === "string" && Number.isSafeInteger(w[1]));
 
 /** Takes a Studio off the waiting list. */
 async function unqueue(host: Host, id: string): Promise<void> {
-  const left = (await readWaiting(host)).filter(([w]) => w !== id);
-  if (left.length === 0) await host.kv.delete(STUDIO_READS_KEY);
-  else await host.kv.put(STUDIO_READS_KEY, JSON.stringify(left));
+  await waitingKept.change(host.kv, STUDIO_READS_KEY, (had) => had.filter((w) => w?.[0] !== id));
 }
 
 /** Empties the waiting list (creator sites kept everywhere: no Studio needs a verdict). */
@@ -159,7 +160,7 @@ export async function readNextStudio(host: Host, tpdb: ThePornDB, now: number, m
   held[id] = { c: oneCreatorIn(scenes), d: new Date(now).toISOString().slice(0, 10), n: scenes.length };
   // The oldest read dropped first past the key's bound.
   const kept = Object.entries(held).sort(([, a], [, b]) => a.d.localeCompare(b.d)).slice(-VERDICTS_A_KEY);
-  await host.kv.put(key, JSON.stringify(Object.fromEntries(kept)));
+  await verdictsKept.change(host.kv, key, () => Object.fromEntries(kept));
   await unqueue(host, id);
   return id;
 }

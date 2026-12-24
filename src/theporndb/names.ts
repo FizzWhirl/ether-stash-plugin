@@ -6,18 +6,18 @@
 
 import { THEPORNDB_PREFIX, thePornDBUuidOf } from "../catalogue/scene-id.ts";
 import type { Host } from "../host.ts";
+import { isKeyed, kvRecords } from "../kv-records.ts";
 import type { StashScene } from "../stashdb/client.ts";
 import type { ThePornDB } from "./client.ts";
-import { readJSON } from "../storage.ts";
 
 export type NameKind = "studio" | "performer" | "tag";
 
 /** ThePornDB names grouped by the UUID's first two hex digits, one key a group (`theporndb/names/studio/3e`). */
 const namesKey = (kind: NameKind, id: string) => `theporndb/names/${kind}/${thePornDBUuidOf(id).slice(0, 2)}`;
 
-async function readGroup(host: Host, key: string): Promise<Record<string, string>> {
-  return (await readJSON<Record<string, string>>(host.kv, key, (v) => typeof v === "object" && !Array.isArray(v))) ?? {};
-}
+const namesKept = kvRecords<Record<string, string>>(isKeyed, () => ({}));
+/** A key's names for a list, which answers with those it can read. */
+const readGroup = (host: Host, key: string): Promise<Record<string, string>> => namesKept.read(host.kv, key).catch(() => ({}));
 
 /** The names of these ThePornDB ids that kept Scenes named, in order; an unknown id is left out. */
 export async function thePornDBNames(host: Host, kind: NameKind, ids: string[]): Promise<Map<string, string>> {
@@ -83,20 +83,17 @@ export async function rememberNames(host: Host, scenes: StashScene[]): Promise<v
  * by name before any kept Scene named it.
  */
 export async function rememberThePornDBNames(host: Host, named: [NameKind, string, string][]): Promise<void> {
-  const changed = new Map<string, Record<string, string>>();
+  const given = new Map<string, Record<string, string>>();
   for (const [kind, id, name] of named) {
     if (!id.toLowerCase().startsWith(THEPORNDB_PREFIX)) continue;
     const key = namesKey(kind, id);
-    const group = changed.get(key) ?? (await readGroup(host, key));
-    if (group[id.toLowerCase()] === name) continue;
-    group[id.toLowerCase()] = name;
-    changed.set(key, group);
+    given.set(key, { ...given.get(key), [id.toLowerCase()]: name });
   }
-  for (const [key, group] of changed) {
+  for (const [key, names] of given) {
     try {
-      await host.kv.put(key, JSON.stringify(group));
+      await namesKept.change(host.kv, key, (had) => (Object.entries(names).every(([id, name]) => had[id] === name) ? null : { ...had, ...names }));
     } catch {
-      // Storage full or busy: the names come again with the next keep.
+      // Storage full or busy: nothing written, and the names come again with the next keep.
     }
   }
 }

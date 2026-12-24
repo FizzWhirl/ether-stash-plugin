@@ -27,8 +27,8 @@
 
 import type { Host, KvService } from "../host.ts";
 import { KIND } from "../catalogue/kind.ts";
+import { isKeyed, kvRecords } from "../kv-records.ts";
 import { PLUGIN_ID } from "../stash/stash-scene.ts";
-import { readJSON } from "../storage.ts";
 import { readThrough, sweepDuePages, type DueList, type DueRead } from "./due.ts";
 import { fnv1a } from "../local/store.ts";
 import { dayOf } from "./seen.ts";
@@ -54,6 +54,9 @@ interface EtherTouches {
 }
 
 const isList = (v: unknown): v is string[] => Array.isArray(v) && v.every((x) => typeof x === "string");
+const playedKept = kvRecords<string[]>(isList, () => []);
+/** A Viewer's touches; null for one never swept. A damaged record is swept afresh on their next request. */
+const sweepsKept = kvRecords<EtherTouches | null>((v) => isKeyed(v) && typeof v?.day === "number", () => null);
 
 /** An event delivery's Scene ids played in Ether's apps, and whether the delivery held any play event. */
 export function playedInEvents(events: { name?: unknown; payload?: unknown }[]): { plays: boolean; ids: string[] } {
@@ -82,19 +85,20 @@ export async function notePlayedInEther(kv: KvService, ids: string[]): Promise<v
   const byKey = new Map<string, string[]>();
   for (const id of ids) byKey.set(playedKey(id), [...(byKey.get(playedKey(id)) ?? []), id]);
   for (const [key, group] of byKey) {
-    const had = (await readJSON<string[]>(kv, key, isList)) ?? [];
-    const all = new Set([...had, ...group]);
-    if (all.size > had.length) await kv.put(key, JSON.stringify([...all]));
+    await playedKept.change(kv, key, (had) => {
+      const all = new Set([...had, ...group]);
+      return all.size > had.length ? [...all] : null;
+    });
   }
 }
 
-/** Every Scene played in Ether's apps (events) or found touched by a Viewer's sweep. */
+/** Every Scene played in Ether's apps (events) or found touched by a Viewer's sweep. Throws when storage fails, so nothing is removed for want of a touch. */
 export async function etherTouchedScenes(kv: KvService): Promise<Set<string>> {
   const out = new Set<string>();
-  for (const key of [...(await kv.list("scope/played/")), ...(await kv.list("scope/ether/"))]) {
-    const v = await readJSON<string[] | EtherTouches>(kv, key, (x) => typeof x === "object");
-    if (isList(v)) for (const id of v) out.add(id);
-    else if (v) for (const id of [...(v.starred ?? []), ...(v.listed ?? []), ...(v.touched ?? [])]) out.add(id);
+  for (const key of await kv.list("scope/played/")) for (const id of await playedKept.read(kv, key)) out.add(id);
+  for (const key of await kv.list("scope/ether/")) {
+    const v = await sweepsKept.read(kv, key);
+    for (const id of [...(v?.starred ?? []), ...(v?.listed ?? []), ...(v?.touched ?? [])]) out.add(id);
   }
   return out;
 }
@@ -105,14 +109,13 @@ export const ACTIVE_DAYS = 7;
 /**
  * How many of the list's pages, from the first, every Viewer whose sweep ran within `ACTIVE_DAYS`
  * has read (`Infinity` with none): a page past them waits, so no Scene goes before each recent
- * Viewer's state of it was read. A record that cannot be read throws.
+ * Viewer's state of it was read. Storage failing throws.
  */
 export async function pagesSweptByAll(kv: Pick<KvService, "get" | "list">, list: DueList, today: number): Promise<number> {
   let least = Infinity;
   for (const key of (await kv.list("scope/ether/")) ?? []) {
-    const raw = await kv.get(key);
-    const rec = raw ? (JSON.parse(raw) as Partial<EtherTouches>) : null;
-    if (typeof rec?.day !== "number" || rec.day < today - ACTIVE_DAYS) continue;
+    const rec = await sweepsKept.read(kv, key);
+    if (!rec || rec.day < today - ACTIVE_DAYS) continue;
     least = Math.min(least, rec.due?.gen === list.gen ? rec.due.pages : 0);
   }
   return least;
@@ -130,7 +133,7 @@ export async function sweepEtherState(host: Host, viewer: string, answerBy: numb
     const kinds = host.kinds;
     if (!kinds?.favorites || !kinds.playlists || !kinds.state || Date.now() >= answerBy) return;
     const day = dayOf(now);
-    const last = await readJSON<EtherTouches>(host.kv, etherKey(viewer), (v) => typeof v === "object" && typeof v.day === "number");
+    const last = await sweepsKept.read(host.kv, etherKey(viewer));
     // Swept today and read through: one read, as a request cost before the list was paged. A list
     // published later today is read tomorrow; its pages wait for it (`pagesSweptByAll`).
     if (last?.day === day && readThrough(last.due)) return;
@@ -154,7 +157,7 @@ export async function sweepEtherState(host: Host, viewer: string, answerBy: numb
       touched: [...new Set([...(last?.touched ?? []), ...swept.touched])],
       ...(swept.read ? { due: swept.read } : {}),
     };
-    await host.kv.put(etherKey(viewer), JSON.stringify(next));
+    await sweepsKept.change(host.kv, etherKey(viewer), () => next);
   } catch {
     // Storage full or failing: the next request sweeps again.
   }

@@ -20,6 +20,7 @@
 // `CHOICES_PER_KEY` Scenes (the oldest dropped), inside Ether's 10,000-key allowance.
 
 import type { KvService, Host } from "../host.ts";
+import { isKeyed, kvRecords } from "../kv-records.ts";
 import { isToken, releaseToken, sourceOfToken, tokenOfSource } from "../playback/choice.ts";
 import { isLocalSourceId, localFileSources } from "../local/sources.ts";
 import { fnv1a } from "../local/store.ts";
@@ -41,15 +42,9 @@ async function dropChoice(kv: KvService, key: string, bucket: Bucket, sceneId: s
   else await kv.delete(key);
 }
 
-async function read(kv: KvService, key: string): Promise<Bucket> {
-  try {
-    const raw = await kv.get(key);
-    const value = raw ? (JSON.parse(raw) as unknown) : null;
-    return value && typeof value === "object" ? (value as Bucket) : {};
-  } catch {
-    return {};
-  }
-}
+const buckets = kvRecords<Bucket>(isKeyed, () => ({}));
+/** Throws when storage fails, so a pick noted then never drops the key's others. */
+const read = (kv: KvService, key: string): Promise<Bucket> => buckets.read(kv, key);
 
 /** The source a menu link's `resolution` parameter names: `r-<token>` for a Release, the `l-` id of a Local file. */
 export function sourceOfLink(resolution: string): string | null {
@@ -100,10 +95,10 @@ export async function forgetDeletedSceneVersion(kv: KvService, viewer: string, s
   }
 }
 
-/** The Viewer's remembered version of the Scene, when it is still offered; undefined otherwise. */
+/** The Viewer's remembered version of the Scene, when it is still offered; undefined otherwise, or when it cannot be read (a Play is then automatic). */
 export async function chosenVersion(host: Host, viewer: string | null | undefined, sceneId: string): Promise<string | undefined> {
   if (!viewer) return undefined;
-  const source = (await read(host.kv, keyOf(viewer, sceneId)))[sceneId]?.source;
+  const source = (await read(host.kv, keyOf(viewer, sceneId)).catch((): Bucket => ({})))[sceneId]?.source;
   if (!source) return undefined;
   if (isLocalSourceId(source)) return (await localFileSources(host, sceneId)).some((s) => s.id === source) ? source : undefined;
   const token = tokenOfSource(source);

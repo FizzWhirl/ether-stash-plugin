@@ -25,11 +25,11 @@ import { sourceOfId, thePornDbId, thePornDBUuidOf } from "../catalogue/scene-id.
 import type { CatalogueSource } from "../catalogue/source.ts";
 import type { Host } from "../host.ts";
 import { askTogether } from "../http-many.ts";
+import { isKeyed, kvRecords } from "../kv-records.ts";
 import { fnvBucket } from "../local/store.ts";
 import { plain } from "../matching/fold-name.ts";
 import { httpParts } from "../qs.ts";
 import type { StashStudioRef, WordStudio } from "../stashdb/client.ts";
-import { readJSON } from "../storage.ts";
 import { PER_PAGE, type ThePornDB, type TpdbSite } from "./client.ts";
 import { noteStudioTwin } from "./stashdb-lists.ts";
 
@@ -89,6 +89,7 @@ interface Pair extends StudioPairing {
 /** The pairings' keys: `theporndb/pair/studio/<hh>`. */
 export const STUDIO_PAIR_PREFIX = "theporndb/pair/studio/";
 const pairKey = (tpdbStudioId: string) => STUDIO_PAIR_PREFIX + fnvBucket(thePornDBUuidOf(tpdbStudioId));
+const pairsKept = kvRecords<Record<string, Pair>>(isKeyed, () => ({}));
 const fitsPair = (p: Pair | undefined): p is Pair => !!p && Array.isArray(p.ids) && typeof p.nameOnly === "boolean" && typeof p.at === "number";
 
 /**
@@ -118,11 +119,8 @@ export async function stashDbStudiosOf(host: Host, stashdb: Pick<CatalogueSource
     // Surely the same (the address agrees too): a StashDB Studio's list may fetch it (`stashdb-lists.ts`).
     for (const s of found) if (sameStudioAcrossSources(studio, s, true)) await noteStudioTwin(host.kv, s.id, studio.id);
     // Read again just before the write: another Studio of this key may have been paired meanwhile.
-    const key = pairKey(studio.id);
-    const group = (await readJSON<Record<string, Pair>>(host.kv, key, (v) => typeof v === "object" && !Array.isArray(v))) ?? {};
-    group[thePornDBUuidOf(studio.id)] = { ...pairing, at: now };
-    // Storage full or busy: asked again next time.
-    await Promise.resolve(host.kv.put(key, JSON.stringify(group))).catch(() => undefined);
+    // Storage full or busy: nothing written, and StashDB is asked again next time.
+    await pairsKept.change(host.kv, pairKey(studio.id), (had) => ({ ...had, [thePornDBUuidOf(studio.id)]: { ...pairing, at: now } })).catch(() => undefined);
     pairings.set(studio.id, pairing);
   });
   return { pairings, ...(failed ? { failed } : {}) };
@@ -131,9 +129,10 @@ export async function stashDbStudiosOf(host: Host, stashdb: Pick<CatalogueSource
 /**
  * The StashDB Studios a ThePornDB Studio was paired with within `PAIR_AGAIN_MS`, as fresh as
  * `stashDbStudiosOf` takes a pairing; null when it never was or that is older. Asks StashDB nothing.
+ * Throws when storage fails: a Merge must not go by the other pairings alone.
  */
 export async function freshStashDbStudios(host: Host, tpdbStudioId: string, now: number): Promise<StudioPairing | null> {
-  const known = (await readJSON<Record<string, Pair>>(host.kv, pairKey(tpdbStudioId), (v) => typeof v === "object" && !Array.isArray(v)))?.[thePornDBUuidOf(tpdbStudioId)];
+  const known = (await pairsKept.read(host.kv, pairKey(tpdbStudioId)))[thePornDBUuidOf(tpdbStudioId)];
   return fitsPair(known) && now - known.at < PAIR_AGAIN_MS ? known : null;
 }
 
@@ -142,6 +141,6 @@ export async function freshStashDbStudios(host: Host, tpdbStudioId: string, now:
  * holds no such Studio); null when it never was. Asks StashDB nothing (`key-removed.ts`).
  */
 export async function rememberedStashDbStudios(host: Host, tpdbStudioId: string): Promise<string[] | null> {
-  const known = (await readJSON<Record<string, Pair>>(host.kv, pairKey(tpdbStudioId), (v) => typeof v === "object" && !Array.isArray(v)))?.[thePornDBUuidOf(tpdbStudioId)];
+  const known = (await pairsKept.read(host.kv, pairKey(tpdbStudioId)))[thePornDBUuidOf(tpdbStudioId)];
   return fitsPair(known) ? known.ids : null;
 }

@@ -18,6 +18,7 @@
 
 import type { Host } from "../host.ts";
 import { readMeta } from "../stash/counts.ts";
+import { readSettings } from "./scope.ts";
 
 export const INTEGRATION_KEY = "stashdb";
 export const ENABLED_SETTING = `integration.${INTEGRATION_KEY}.enabled`;
@@ -37,11 +38,7 @@ export type IntegrationHealth = "loading" | "ok" | "error";
 
 /** Whether the card is on. Ether always sends the setting; a host without it (a test's) is on. */
 export async function stashdbOn(host: Host): Promise<boolean> {
-  try {
-    return (await host.settings?.get())?.[ENABLED_SETTING] !== false;
-  } catch {
-    return true;
-  }
+  return (await readSettings(host))[ENABLED_SETTING] !== false;
 }
 
 /**

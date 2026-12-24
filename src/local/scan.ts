@@ -56,6 +56,7 @@
 // file at the head of the queue to `claimFile` and pauses when a step waits on an Ether job. Folds
 // happen in its copy and identify steps, and in the slow relook, outside this loop.
 
+import { kvRecords } from "../kv-records.ts";
 import { partNumber, splitParts, splittable, type SplitContext } from "./parts.ts";
 import { plural } from "../actions.ts";
 import { countsSentence, endJobRun } from "../job-reply.ts";
@@ -305,21 +306,16 @@ function noteUnreadable(records: LocalFileRecord[]): UnreadableSummary {
 
 const emptyCounts = (): ScanCounts => ({ listed: 0, changed: 0, setAside: 0, identified: 0, unmatched: 0, retry: 0 });
 
-export async function readScanState(host: Host): Promise<ScanState> {
-  try {
-    const raw = await host.kv.get(STATE_KEY);
-    const s = raw ? (JSON.parse(raw) as ScanState) : null;
-    if (s?.v === 2) return s;
-  } catch {
-    // Unreadable: start again.
-  }
-  return { v: 2 };
-}
+const states = kvRecords<ScanState>((v) => v.v === 2, () => ({ v: 2 }));
+/** Where the scan is. Throws when storage fails: begun again, the Missing files' wait would lose its healthy time. */
+export const readScanState = (host: Host): Promise<ScanState> => states.read(host.kv, STATE_KEY);
+/** The same for a page, which draws without it what it can. */
+export const scanStateForPage = (host: Host): Promise<ScanState> => readScanState(host).catch(() => ({ v: 2 }));
 
 export const writeScanState = (host: Host, s: ScanState) => host.kv.put(STATE_KEY, JSON.stringify(s));
 const writeState = writeScanState;
 
-/** The owner's interval in minutes: hourly when unset, never under Ether's 15. */
+/** The owner's interval in minutes: hourly when unset, never under Ether's 15. Hourly too while the settings cannot be read: it only says when the next look is. */
 export async function scanMinutes(host: Host): Promise<number> {
   let raw: unknown;
   try {

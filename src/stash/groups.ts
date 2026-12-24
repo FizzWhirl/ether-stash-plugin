@@ -35,6 +35,7 @@ import { knownLocalRoots } from "../local/roots.ts";
 import { LocalFileStore } from "../local/store.ts";
 import { readPrepared } from "../playback/prepared.ts";
 import { readPrewarmState } from "../playback/prewarm-queue.ts";
+import { isSaved } from "../secret.ts";
 import { readApiKey } from "../stashdb/key.ts";
 import { idsOf, isSet, UnsupportedFilter } from "./criteria.ts";
 import { MAX_FACET_VALUES } from "./paging.ts";
@@ -101,7 +102,7 @@ const hasFavourites = (f: Favourites) => f.performer.length > 0 || f.studio.leng
 export async function listGroups(ctx: GroupContext): Promise<Group[]> {
   const { kv } = ctx.host;
   const groups: Group[] = [];
-  if (ctx.stashdb || (await readApiKey(ctx.host)) !== null) {
+  if (ctx.stashdb || (await isSaved(readApiKey(ctx.host)))) {
     groups.push({
       id: TRENDING_GROUP,
       name: "Trending on StashDB",

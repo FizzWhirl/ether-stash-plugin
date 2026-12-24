@@ -33,13 +33,14 @@ import { scopeRows } from "../scope/status.ts";
 import type { Host } from "../host.ts";
 import { readState, SYNC_DUE_MS, type CatalogueState } from "../catalogue/job.ts";
 import { filterKey, readFilters } from "../catalogue/filters.ts";
+import { isSaved } from "../secret.ts";
 import { readApiKey } from "../stashdb/key.ts";
 import { n } from "../numbers.ts";
 import { catalogueTask } from "../catalogue/work-task.ts";
 import { KEY_PLACE, stashdbOn } from "../catalogue/integration.ts";
 import { readCounts, type SceneCounts } from "../stash/counts.ts";
 import { PREWARM_PER_DAY, preparesAhead, readPrewarmState, readQueue, utcDay, waiting } from "../playback/prewarm-queue.ts";
-import { readScanState } from "../local/scan.ts";
+import { scanStateForPage } from "../local/scan.ts";
 import { kvUsage } from "../storage.ts";
 import { thePornDBCatalogueRows, thePornDBOnlyCounts, type ThePornDBOnlyCounts } from "../theporndb/catalogue-counts.ts";
 import { attentionFacts, attentionReasons, besideChecklist } from "./attention.ts";
@@ -195,16 +196,16 @@ export async function statusPage(host: Host, now = Date.now()): Promise<StatusPa
   const kv = host.kv;
   const [state, keySaved, thePornDBKeySaved, thePornDBSync, thePornDBFailure, on, queue, prewarm, aheadOn, usage, scan, counts, record, work, thePornDB] = await Promise.all([
     readState(host).catch(() => null),
-    readApiKey(host).then((k) => k !== null),
-    readThePornDBKey(host).then((k) => k !== null),
+    isSaved(readApiKey(host)),
+    isSaved(readThePornDBKey(host)),
     readThePornDBSync(host).catch(() => null),
     thePornDBSyncFailure(host).catch(() => null),
-    stashdbOn(host),
+    stashdbOn(host).catch(() => true),
     readQueue(kv),
     readPrewarmState(kv),
-    preparesAhead(host),
+    preparesAhead(host).catch(() => true),
     kvUsage(kv),
-    readScanState(host),
+    scanStateForPage(host),
     readCounts(host, ["availability"]).catch(() => null),
     readSetup(kv),
     readWorkFacts(host),
@@ -233,9 +234,9 @@ export async function statusPage(host: Host, now = Date.now()): Promise<StatusPa
   const inEther = catalogueState.scenesInEther ?? (counts ? undefined : alone.inEther);
   // What a finished build wrote stands for the Scenes in the Scope while What to import is still what it built.
   const { fullFinished, fullFilterKey, lastBuild } = catalogueState;
-  const built = fullFinished && lastBuild && fullFilterKey === filterKey(await readFilters(host)) ? { built: { at: Date.parse(fullFinished), scenes: lastBuild.items } } : {};
+  const built = fullFinished && lastBuild && fullFilterKey === (await readFilters(host).then(filterKey, () => null)) ? { built: { at: Date.parse(fullFinished), scenes: lastBuild.items } } : {};
   // StashDB's Scope, and the removal task's figures: one read (`scope/status.ts`).
-  const scope = await scopeRows(host, await readSettings(host), { stashdb: keySaved, inEther, ...built }, now).catch(() => ({ scope: [], removal: [] }));
+  const scope = await scopeRows(host, await readSettings(host).catch(() => null), { stashdb: keySaved, inEther, ...built }, now).catch(() => ({ scope: [], removal: [] }));
   // Wanted at upkeep's level it is only a recount of the Scenes in Ether, not a sync due.
   const syncTask = work.tasks[catalogueTask.id];
   const catalogue = [

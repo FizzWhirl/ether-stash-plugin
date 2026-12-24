@@ -23,7 +23,7 @@
 //   read through, a request reads only the Viewer's own record until the next day.
 
 import type { Host, KvService } from "../host.ts";
-import { readJSON } from "../storage.ts";
+import { kvRecords } from "../kv-records.ts";
 
 /** The published list: its generation, the UTC day its pass ended, and each page's last id. */
 export const DUE_KEY = "scope/due";
@@ -64,7 +64,7 @@ export const dueListed = (draft: DueDraft): number => (draft.lasts.length === 0 
 
 export const newDraft = (startedAt: number): DueDraft => ({ gen: startedAt.toString(36), lasts: [], open: DUE_PAGE });
 
-/** The published list, or null; one that cannot be read throws (the pass removes nothing on it). */
+/** The published list, or null; one that cannot be read, or is damaged, throws (the pass removes nothing on it). */
 export async function readDueList(kv: Pick<KvService, "get">): Promise<DueList | null> {
   const raw = await kv.get(DUE_KEY);
   if (!raw) return null;
@@ -73,12 +73,14 @@ export async function readDueList(kv: Pick<KvService, "get">): Promise<DueList |
   return v;
 }
 
-/** One page of a list; a page gone (deleted by a pass under way) is empty. */
+const pagesKept = kvRecords<string[]>(isList, () => []);
+
+/**
+ * One page of a list; a page gone (deleted by a pass under way) is empty. So is a damaged one: its
+ * Scenes are not named, so none of them is removed, and they are listed again by the next pass.
+ */
 export async function readDuePage(kv: Pick<KvService, "get">, gen: string, n: number): Promise<string[]> {
-  const raw = await kv.get(pageKey(gen, n));
-  const v = raw ? (JSON.parse(raw) as unknown) : [];
-  if (!isList(v)) throw new Error("a due page cannot be read");
-  return v;
+  return pagesKept.read(kv, pageKey(gen, n));
 }
 
 /**

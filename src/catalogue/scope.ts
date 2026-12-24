@@ -18,6 +18,7 @@
 //   `theporndbRecentDays` always (`theporndb/widening.ts`). 0: no recent Scenes from that source.
 
 import type { Host } from "../host.ts";
+import { reasonOf } from "../secret.ts";
 
 /** The StashDB tab setting choosing StashDB's Scope. */
 export const SCOPE_SETTING = "stashdbScope";
@@ -103,24 +104,27 @@ export function inScopeByDate(scope: StashDbScope | null, dated: number | null, 
   return scope.days > 0 && dated > today - scope.days;
 }
 
-/** The add-on's settings, or null when Ether cannot read them. */
-export async function readSettings(host: Pick<Host, "settings">): Promise<Record<string, unknown> | null> {
+/**
+ * The add-on's settings. Throws when Ether cannot read them: taken as unset, a busy moment would
+ * import what the Owner leaves out and drop what they keep. A step is tried again; what answers a
+ * Viewer or draws a page says at its call what it goes by meanwhile.
+ */
+export async function readSettings(host: { settings?: { get(): Record<string, unknown> | Promise<Record<string, unknown>> } }): Promise<Record<string, unknown>> {
   try {
-    return ((await host.settings?.get()) ?? {}) as Record<string, unknown>;
-  } catch {
-    return null;
+    return (await host.settings?.get()) ?? {};
+  } catch (caught) {
+    throw new Error(`Ether could not read the add-on's settings (${reasonOf(caught)}). Try again in a minute.`);
   }
 }
 
-/** Whether StashDB's Scope waits for the Owner: none chosen (`scopeIn`). Unread settings wait for nothing. */
+/** Whether StashDB's Scope waits for the Owner: none chosen (`scopeIn`). */
 export async function stashDbScopeUnchosen(host: Pick<Host, "settings">): Promise<boolean> {
-  const settings = await readSettings(host);
-  return settings !== null && scopeIn(settings) === null;
+  return scopeIn(await readSettings(host)) === null;
 }
 
-/** ThePornDB's Recent days, as the Owner set them (`thePornDBRecentDaysIn`); unread settings: the default. */
+/** ThePornDB's Recent days, as the Owner set them (`thePornDBRecentDaysIn`). */
 export async function readThePornDBRecentDays(host: Host): Promise<number> {
-  return thePornDBRecentDaysIn((await readSettings(host)) ?? {});
+  return thePornDBRecentDaysIn(await readSettings(host));
 }
 
 /** "Keep untouched Scenes for (days)": the Rolling window (`scope/removal.ts`). */
@@ -147,9 +151,9 @@ export const stashDbKeptByDateDays = (settings: Record<string, unknown>): number
 /** How many days old an untouched ThePornDB Scene's date may be: the longer of the Rolling window and ThePornDB's Recent days. */
 export const thePornDBKeptByDateDays = (settings: Record<string, unknown>): number => Math.max(rollingWindowIn(settings), thePornDBRecentDaysIn(settings));
 
-/** `thePornDBKeptByDateDays` as the Owner set it; unread settings: the defaults. */
+/** `thePornDBKeptByDateDays` as the Owner set it. */
 export async function readThePornDBKeptByDateDays(host: Host): Promise<number> {
-  return thePornDBKeptByDateDays((await readSettings(host)) ?? {});
+  return thePornDBKeptByDateDays(await readSettings(host));
 }
 
 /** The Scope's date on Last N days: Scenes dated after it are within the days (`SceneScope.from`). */

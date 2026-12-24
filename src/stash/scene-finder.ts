@@ -7,7 +7,7 @@
 // `paging.ts`).
 
 import { PERFORMER_IDS_SHAPE } from "../catalogue/item.ts";
-import { readFilters } from "../catalogue/filters.ts";
+import { listedForViewer } from "../catalogue/filters.ts";
 import { readState } from "../catalogue/job.ts";
 import { readTrending } from "../catalogue/trending.ts";
 import type { Host, KindBrowseQuery, KindItemInput } from "../host.ts";
@@ -62,7 +62,7 @@ export interface SceneFinder {
 }
 
 export function sceneFinder(host: Host, viewer: FinderViewer, known: FinderKnown = {}): SceneFinder {
-  const featuredOf = async () => featuredGenders({ featured: known.featured ?? (await readFilters(host)).list });
+  const featuredOf = async () => featuredGenders({ featured: known.featured ?? (await listedForViewer(host)) });
   const contextOf = async (featured: string[], extra: Pick<SceneContext, "listed" | "unlisted" | "hideMissing" | "understand">): Promise<SceneContext> => ({
     names: viewer.names,
     performerTwins: (ids: string[]) => performerTwins(host.kv, ids),
@@ -137,7 +137,7 @@ export function sceneFinder(host: Host, viewer: FinderViewer, known: FinderKnown
         hiding,
       });
       // A Group's Scenes, listed or counted: queue the ones not ready for prewarming (2026-11-23).
-      if (groupId !== null && (await preparesAhead(host))) await queueItemsForPrewarm(host.kv, found.items, Date.now());
+      if (groupId !== null && (await preparesAhead(host).catch(() => false))) await queueItemsForPrewarm(host.kv, found.items, Date.now());
       return found;
     },
 

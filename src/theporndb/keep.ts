@@ -33,13 +33,13 @@ import { keepScene, readFilters, type CatalogueFilters } from "../catalogue/filt
 import { readSettings } from "../catalogue/scope.ts";
 import { isUpcoming, readShowUpcoming, todayOf } from "../catalogue/upcoming.ts";
 import type { Host, KindItemInput } from "../host.ts";
+import { kvRecords } from "../kv-records.ts";
 import { withLocalFile } from "../local/file-marks.ts";
 import { LocalFileStore } from "../local/store.ts";
 import { ReleaseStore } from "../playback/store.ts";
 import { preparesAhead, PREWARM_PER_SYNC, queueForPrewarm } from "../playback/prewarm-queue.ts";
 import type { StashScene } from "../stashdb/client.ts";
 import { plain } from "../matching/fold-name.ts";
-import { readJSON } from "../storage.ts";
 import { keptKind, listOfItem, listsKept, type ThePornDBList } from "./jav-movies.ts";
 import { stashDbBeside, stashDbHolds } from "./gap-fill.ts";
 import { mergedInto } from "./merged.ts";
@@ -60,9 +60,9 @@ export const CREATOR_SITES_SETTING = "creatorSites";
  */
 export type CreatorSites = "off" | "lookups" | "on";
 
-/** Where the Owner keeps creator sites' Scenes; unread settings: the default. */
+/** Where the Owner keeps creator sites' Scenes. */
 export async function readCreatorSites(host: Host): Promise<CreatorSites> {
-  const v = (await readSettings(host))?.[CREATOR_SITES_SETTING];
+  const v = (await readSettings(host))[CREATOR_SITES_SETTING];
   return v === "true" ? "on" : v === "false" ? "off" : "lookups";
 }
 
@@ -109,7 +109,8 @@ interface Platforms {
 }
 
 const fitsPlatforms = (v: Platforms) => v?.v === 1 && typeof v.platforms === "object" && typeof v.named === "object";
-const readPlatformState = async (host: Host): Promise<Platforms> => (await readJSON<Platforms>(host.kv, PLATFORMS_KEY, fitsPlatforms)) ?? { v: 1, platforms: {}, named: {} };
+const platformsKept = kvRecords<Platforms>(fitsPlatforms, () => ({ v: 1, platforms: {}, named: {} }));
+const readPlatformState = (host: Host): Promise<Platforms> => platformsKept.read(host.kv, PLATFORMS_KEY);
 
 /** The clip platforms learnt so far. */
 export async function readPlatforms(host: Host): Promise<Set<string>> {
@@ -118,7 +119,8 @@ export async function readPlatforms(host: Host): Promise<Set<string>> {
 
 /**
  * Learns the platforms these Scenes show: a parent or network with `PLATFORM_SITES` Studios named
- * after it with a colon is one. Answers every platform known. Never throws.
+ * after it with a colon is one. Answers every platform known. Throws when storage
+ * cannot say which are: their Scenes would be let in.
  */
 export async function learnPlatforms(host: Host, scenes: StashScene[]): Promise<Set<string>> {
   const known = await readPlatformState(host);
@@ -137,7 +139,7 @@ export async function learnPlatforms(host: Host, scenes: StashScene[]): Promise<
   }
   if (changed) {
     try {
-      await host.kv.put(PLATFORMS_KEY, JSON.stringify(known));
+      await platformsKept.change(host.kv, PLATFORMS_KEY, () => known);
     } catch {
       // Storage full or busy: learnt again from the next Scenes.
     }
@@ -169,11 +171,7 @@ export const HELD_KEY = "theporndb/held";
 
 /** Whether the Catalogue has held ThePornDB Scenes (`HELD_KEY`). */
 export async function holdsThePornDBScenes(host: Host): Promise<boolean> {
-  try {
-    return (await host.kv.get(HELD_KEY)) !== null;
-  } catch {
-    return false;
-  }
+  return (await host.kv.get(HELD_KEY)) !== null;
 }
 
 /**
@@ -215,6 +213,8 @@ export async function keepThePornDBScenes(host: Host, given: StashScene[], nowMs
   const scenes = await withStashDbTags(host, unmerged, nowMs);
   const filters = await readFilters(host);
   const showUpcoming = await readShowUpcoming(host);
+  // Read with the rest, before anything is written.
+  const ahead = options.newScenes === true && (await preparesAhead(host));
   const today = todayOf(nowMs);
   const files = new LocalFileStore(host.kv);
   const local = new Set([...(await files.scenesWithFiles(scenes.map((s) => s.id))), ...(options.localFiles ?? [])]);
@@ -240,7 +240,7 @@ export async function keepThePornDBScenes(host: Host, given: StashScene[], nowMs
   await kinds.upsert(KIND, items);
   if (options.newScenes) {
     const isNew = (s: StashScene) => nowMs - Date.parse(s.created) <= NEW_SCENE_WITHIN_MS;
-    await queueForPrewarm(host.kv, written.map((scene, i) => ({ scene, item: items[i]!, isNew: isNew(scene) })), (await preparesAhead(host)) ? PREWARM_PER_SYNC : 0, nowMs);
+    await queueForPrewarm(host.kv, written.map((scene, i) => ({ scene, item: items[i]!, isNew: isNew(scene) })), ahead ? PREWARM_PER_SYNC : 0, nowMs);
   }
   await Promise.resolve(host.kv.put(HELD_KEY, "1")).catch(() => undefined);
   await rememberNames(host, wanted);

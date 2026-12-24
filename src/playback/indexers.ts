@@ -9,6 +9,7 @@
 // makes (Play's, the pack search's, the recent-release feed's) leaves the chosen ones out; Ether's
 // own searches for its movies and series are unaffected.
 
+import { readSettings } from "../catalogue/scope.ts";
 import type { Host } from "../host.ts";
 import type { Option } from "../catalogue/scope-options.ts";
 
@@ -16,14 +17,9 @@ export const SKIP_INDEXERS_SETTING = "skipIndexers";
 /** Ether's limit on `skipIndexers` entries (`MaxSourceIndexerFilters`). */
 export const MAX_SKIPPED = 256;
 
-/** The indexers the owner left out, as saved (an array, or one comma-separated string). */
+/** The indexers the owner left out, as saved (an array, or one comma-separated string). Throws when they cannot be read: the search is tried again, never sent to one left out. */
 export async function skippedIndexers(host: Host): Promise<string[]> {
-  let raw: unknown;
-  try {
-    raw = (await host.settings?.get())?.[SKIP_INDEXERS_SETTING];
-  } catch {
-    return [];
-  }
+  const raw = (await readSettings(host))[SKIP_INDEXERS_SETTING];
   const list = Array.isArray(raw) ? raw : typeof raw === "string" ? raw.split(",") : [];
   return [...new Set(list.map((v) => String(v).trim()).filter(Boolean))].slice(0, MAX_SKIPPED);
 }
@@ -60,7 +56,7 @@ export async function indexerOptions(host: Host): Promise<Option[]> {
     .filter((i) => i.indexerId)
     .map((i) => ({ value: i.indexerId!, label: i.indexer || i.indexerId!, ...(i.kind ? { hint: KIND_NAMES[i.kind] ?? i.kind } : {}) }));
   const known = new Set(options.map((o) => o.value));
-  for (const id of await skippedIndexers(host)) {
+  for (const id of await skippedIndexers(host).catch(() => [])) {
     if (!known.has(id)) options.push({ value: id, label: id, hint: "Not among Ether's enabled indexers now" });
   }
   return options;

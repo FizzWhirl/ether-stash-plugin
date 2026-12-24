@@ -20,6 +20,7 @@
 //   (`leave.ts`): its Local Scene goes, and a StashDB Scene the import excludes leaves too.
 
 import type { Toast } from "../actions.ts";
+import { readSettings } from "../catalogue/scope.ts";
 import { installSources, type CatalogueSources } from "../catalogue/sources.ts";
 import { isLocalSceneId } from "../catalogue/scene-id.ts";
 import type { Host, KvService } from "../host.ts";
@@ -48,12 +49,7 @@ const DAY_MS = 24 * 3_600_000;
 const LISTED = 50;
 
 async function numberSetting(host: Host, key: string, fallback: number, min: number): Promise<number> {
-  let raw: unknown;
-  try {
-    raw = (await host.settings?.get())?.[key];
-  } catch {
-    raw = undefined;
-  }
+  const raw = (await readSettings(host))[key];
   const value = typeof raw === "number" ? raw : typeof raw === "string" && raw.trim() !== "" ? Number(raw) : NaN;
   return Number.isFinite(value) && value >= min ? value : fallback;
 }

@@ -51,6 +51,7 @@
 
 import type { Host } from "../host.ts";
 import { keepScene, readFilters, type CatalogueFilters } from "../catalogue/filters.ts";
+import { isKeyed, kvRecords } from "../kv-records.ts";
 import { sceneFacts } from "../matching/facts.ts";
 import type { SceneFacts } from "../matching/rule-f.ts";
 import type { StashScene } from "../stashdb/client.ts";
@@ -64,7 +65,6 @@ import { catalogueScene, queuePackChecks, type PackCheck } from "./pack-checks.t
 import { settle, writeReleases } from "./availability.ts";
 import { utcDay } from "./prewarm-queue.ts";
 import { debridTorrent, hashText, MAX_RELEASES, rank, sameFile } from "./search.ts";
-import { readJSON } from "../storage.ts";
 import { ReleaseStore, startsNow } from "./store.ts";
 
 /** Scenes asked of the Favourite's source a page (a call); ThePornDB answers 25 of them. */
@@ -181,7 +181,8 @@ export async function dropHeldScenes(host: Host, held: HeldScenes | undefined): 
   for (let n = 0; n < (held?.chunks ?? 0); n++) await Promise.resolve(host.kv.delete(`${SCENES_PREFIX}${n}`)).catch(() => undefined);
 }
 
-const readChunk = async (host: Host, n: number): Promise<HeldScene[]> => (await readJSON<HeldScene[]>(host.kv, `${SCENES_PREFIX}${n}`, Array.isArray)) ?? [];
+const chunks = kvRecords<HeldScene[]>(Array.isArray, () => []);
+const readChunk = (host: Host, n: number): Promise<HeldScene[]> => chunks.read(host.kv, `${SCENES_PREFIX}${n}`);
 
 /**
  * Score the next Scenes against the Pack's files, `MATCH_PAIRS_PER_CALL` pairs at most; answers
@@ -431,11 +432,13 @@ interface MatchedRecord {
   scenes?: string;
 }
 
+/** Strict: only the job reads it, and what it could not read it would list and Match again. */
+const matchedKept = kvRecords<{ packs?: unknown; scenes?: unknown }>(isKeyed, () => ({}));
 async function readMatched(host: Host, favourite: string): Promise<MatchedRecord> {
-  const record = await readJSON<{ packs?: unknown; scenes?: unknown }>(host.kv, `${MATCHED_PREFIX}${favourite}`);
+  const record = await matchedKept.read(host.kv, `${MATCHED_PREFIX}${favourite}`);
   return {
-    packs: Array.isArray(record?.packs) ? record.packs.filter((k): k is string => typeof k === "string") : [],
-    ...(typeof record?.scenes === "string" ? { scenes: record.scenes } : {}),
+    packs: Array.isArray(record.packs) ? record.packs.filter((k): k is string => typeof k === "string") : [],
+    ...(typeof record.scenes === "string" ? { scenes: record.scenes } : {}),
   };
 }
 
