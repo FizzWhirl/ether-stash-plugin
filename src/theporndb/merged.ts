@@ -9,7 +9,8 @@ import { THEPORNDB_PREFIX, thePornDBUuidOf } from "../catalogue/scene-id.ts";
 import type { KvService } from "../host.ts";
 import { putMakingRoom } from "../playback/store.ts";
 
-const intoKey = (id: string) => `theporndb/merge/into/${thePornDBUuidOf(id).slice(0, 2)}`;
+const INTO_PREFIX = "theporndb/merge/into/";
+const intoKey = (id: string) => `${INTO_PREFIX}${thePornDBUuidOf(id).slice(0, 2)}`;
 const isThePornDB = (id: string) => id.startsWith(THEPORNDB_PREFIX);
 
 async function readGroup(kv: KvService, key: string): Promise<Record<string, string>> {
@@ -41,6 +42,28 @@ export async function mergedInto(kv: KvService, ids: string[]): Promise<Map<stri
 export async function redirected(kv: KvService, id: string): Promise<string> {
   if (!isThePornDB(id.toLowerCase())) return id;
   return (await mergedInto(kv, [id])).get(id.toLowerCase()) ?? id;
+}
+
+/**
+ * The redirects the other way: the ThePornDB Scenes Merged into a StashDB Scene (ids lower-cased),
+ * which the removal task reads to judge the StashDB Scene (`scope/touched.ts`). Every redirect is
+ * read, once, when the first Scene is asked about: one listing where nothing was ever Merged, at most
+ * 256 keys where something was. A redirect that cannot be read throws, each time it is asked:
+ * answered as none, it would have a Touched Scene removed.
+ */
+export function mergedIntoScene(kv: Pick<KvService, "get" | "list">): (id: string) => Promise<string[]> {
+  let all: Promise<Map<string, string[]>> | undefined;
+  const readAll = async () => {
+    const out = new Map<string, string[]>();
+    for (const key of (await kv.list(INTO_PREFIX)) ?? []) {
+      const raw = await kv.get(key);
+      const group = raw ? (JSON.parse(raw) as unknown) : {};
+      if (!group || typeof group !== "object" || Array.isArray(group)) throw new Error("the Merged Scenes' record cannot be read");
+      for (const [from, to] of Object.entries(group as Record<string, string>)) out.set(to.toLowerCase(), [...(out.get(to.toLowerCase()) ?? []), from]);
+    }
+    return out;
+  };
+  return async (id) => (await (all ??= readAll())).get(id.toLowerCase()) ?? [];
 }
 
 /** Note that `from` was Merged into `to`. */

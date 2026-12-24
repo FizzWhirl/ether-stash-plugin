@@ -4,9 +4,9 @@
 // - **The setting** "Keep untouched Scenes for (days)" (`keepUntouchedDays`, the What to import tab): 1 to
 //   365, 30 as installed (unset or 0 reads as 30: Ether's drawer cannot leave a number empty).
 // - **What is kept**, of each held Scene: a Local Scene and a Merged ThePornDB Scene always; a
-//   Touched one (`touched.ts`); one in the Scope (StashDB's whole, or from its year on); one dated within the Rolling window or
+//   Touched one (`touched.ts`: by what Touched a ThePornDB Scene Merged into it, too); one in the Scope (StashDB's whole, or from its year on); one dated within the Rolling window or
 //   the Recent days, whichever is longer (a shorter window would remove what the next walk brings
-//   back); one with a lookup record within the Rolling window (`seen.ts`). An unchosen Scope keeps
+//   back); one with a lookup record, or a Merged ThePornDB Scene's, within the Rolling window (`seen.ts`). An unchosen Scope keeps
 //   every StashDB Scene. The rest is removed (`kinds.delete`, with its Releases' records; images'
 //   records are keyed by image id, shared with Studios and Performers, and drop their oldest
 //   themselves).
@@ -45,7 +45,8 @@ import { count, n } from "../numbers.ts";
 import { ReleaseStore } from "../playback/store.ts";
 import { readJSON } from "../storage.ts";
 import { holdsThePornDBScenes } from "../theporndb/keep.ts";
-import { mergedInto } from "../theporndb/merged.ts";
+import { mergedInto, mergedIntoScene } from "../theporndb/merged.ts";
+import { endTurn, takeTurn, TURN_WAIT_MS } from "../theporndb/turns.ts";
 import { QUEUE } from "../work/chooser.ts";
 import { stopped, type Task, type TaskStep } from "../work/task.ts";
 import { addDue, dropPassed, dueListed, dueIdsUpTo, newDraft, openDue, publishDue, type DueDraft } from "./due.ts";
@@ -199,7 +200,8 @@ async function judge(host: Host, items: KindItemInput[], settings: Record<string
   const scenes = items.filter((i) => (i.level ?? SCENE_LEVEL) === SCENE_LEVEL && sourceOfId(i.id) !== "local");
   const merged = await mergedInto(host.kv, scenes.filter((i) => sourceOfId(i.id) === "theporndb").map((i) => i.id));
   const seenOn = lookupRecords(host.kv);
-  const touched = await touchedCheck(host);
+  const mergedFrom = mergedIntoScene(host.kv);
+  const touched = await touchedCheck(host, mergedFrom);
   const out: Verdicts = { remove: [], due: [], dueNext: new Set(), inScope: 0, lookedUp: 0 };
   for (const item of scenes) {
     if (merged.has(item.id.toLowerCase())) continue;
@@ -219,9 +221,18 @@ async function judge(host: Host, items: KindItemInput[], settings: Record<string
       byItsDate = dated !== null && dated >= today - tpdbRecentDays;
       byDate = tpdbByDate;
     }
-    const seen = await seenOn(item.id);
+    let seen = await seenOn(item.id);
     // The last day it is kept, by its date and by its lookup record.
-    const lastDay = Math.max(dated === null ? -Infinity : dated + byDate, seen === null ? -Infinity : seen + windowDays);
+    const lastDayKept = () => Math.max(dated === null ? -Infinity : dated + byDate, seen === null ? -Infinity : seen + windowDays);
+    // The lookup records of the ThePornDB Scenes Merged into it are its own too, however it was
+    // Merged: read here, no Merge made before the records were carried needs a repair.
+    if (sourceOfId(item.id) === "stashdb" && lastDayKept() <= today + 1) {
+      for (const from of await mergedFrom(item.id)) {
+        const day = await seenOn(from);
+        if (day !== null && (seen === null || day > seen)) seen = day;
+      }
+    }
+    const lastDay = lastDayKept();
     const keptLookedUp = !byItsDate && seen !== null;
     if (lastDay > today + 1) {
       if (keptLookedUp) out.lookedUp++;
@@ -246,8 +257,18 @@ async function removeScenes(host: Host, ids: string[]): Promise<void> {
   await new ReleaseStore(host).forget(ids);
 }
 
-/** One step of the pass: a page of items read, its untouched Scenes past the window removed. */
+/** One step of the pass, never beside a step of the Merge task (`turns.ts`): a Scene judged untouched could be Merged into before it is removed. */
 export async function removalStep(host: Host, now: number): Promise<TaskStep> {
+  if (!(await takeTurn(host, "removal", now))) return { done: false, progress: "Removing untouched Scenes: waiting for ThePornDB Scenes to be Merged into StashDB's.", continueInMs: TURN_WAIT_MS };
+  try {
+    return await passStep(host, now);
+  } finally {
+    await endTurn(host, "removal");
+  }
+}
+
+/** A page of items read, its untouched Scenes past the window removed. */
+async function passStep(host: Host, now: number): Promise<TaskStep> {
   const settings = await readSettings(host);
   const state = await readScopeState(host);
   if (!settings || !host.kinds || !(await passCouldRemove(host))) {

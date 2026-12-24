@@ -15,6 +15,11 @@
 // - a Local file, or a Missing one still waiting (the item's `localFile` field, `local/scenes/`);
 // - a Pack file a Favourite's Match gave it (`pack-fav/files/<pack>`, `playback/pack-match-record.ts`).
 //
+// A StashDB Scene is Touched by what Touched a ThePornDB Scene Merged into it too (`theporndb/merge.ts`):
+// a Viewer's history moves only on their next request, and what is kept by the ThePornDB id (plays in
+// Ether, a Pack's file, a Favourite known by its ThePornDB id alone) may never move, while the ThePornDB
+// Scene is hidden for good: the StashDB Scene removed, neither would be listed.
+//
 // Opened or looked up is not Touched (`seen.ts`). What is not seen at all: a Scene starred, rated or
 // put in a playlist in Ether's own apps by a Viewer who never uses StashFlow or Kodi (only their
 // adapter requests can read their Ether state), and one opened in Ether's apps (no event). Ether
@@ -23,8 +28,12 @@
 //
 // `touchedCheck` reads what every Scene shares once (the Viewers' histories, Favourites, the Ether
 // touches, the Packs' records), then answers each Scene with at most the two Local indexes' keys,
-// each read once however many Scenes share it: the removal task asks it for a page of 1,000.
+// each read once however many Scenes share it: the removal task asks it for a page of 1,000. The Merged
+// ids are read only for a StashDB Scene nothing else Touched (`mergedIntoScene`), and only one Merged
+// into has its hidden ThePornDB Scenes read back, one item each.
 
+import { heldSceneItem } from "../catalogue/held-item.ts";
+import { sourceOfId } from "../catalogue/scene-id.ts";
 import type { Host, KindItemInput, KvService } from "../host.ts";
 import { LOCAL_FILE_FIELD } from "../local/file-marks.ts";
 import { LocalFileStore } from "../local/store.ts";
@@ -34,6 +43,7 @@ import { allFavourites, type Watched } from "../stash/viewer-state.ts";
 import { ofWalkedHistory, stashDbHistoryWalks, type WalkedScene } from "../stashdb/history.ts";
 import { thePornDBHistoryWalks } from "../theporndb/history.ts";
 import { readJSON } from "../storage.ts";
+import { mergedIntoScene } from "../theporndb/merged.ts";
 import { asPairedPerformers } from "../theporndb/performer-pair-store.ts";
 import { studioTwins } from "../theporndb/stashdb-lists.ts";
 import { etherTouchedScenes } from "./ether-touches.ts";
@@ -114,8 +124,11 @@ function readOnce(kv: KvService): KvService {
   return { ...kv, get: (key: string) => got.get(key) ?? (got.set(key, Promise.resolve(kv.get(key))), got.get(key)!) } as KvService;
 }
 
-/** The check of whether a held Scene is Touched, as storage is now. */
-export async function touchedCheck(host: Host): Promise<(scene: HeldScene) => Promise<boolean>> {
+/**
+ * The check of whether a held Scene is Touched, as storage is now. `mergedInto`: the ThePornDB Scenes
+ * Merged into a StashDB Scene, when the caller reads them too.
+ */
+export async function touchedCheck(host: Host, mergedInto = mergedIntoScene(host.kv)): Promise<(scene: HeldScene) => Promise<boolean>> {
   const kv = host.kv;
   const [watched, favourites, stashDbWalks, thePornDBWalks, ether, packs] = await Promise.all([watchedScenes(kv), allFavourites(kv), stashDbHistoryWalks(host), thePornDBHistoryWalks(host), etherTouchedScenes(kv), packScenes(kv)]);
   const walks = { studios: new Set([...stashDbWalks.studios, ...thePornDBWalks.studios]), performers: new Set([...stashDbWalks.performers, ...thePornDBWalks.performers]) };
@@ -132,7 +145,7 @@ export async function touchedCheck(host: Host): Promise<(scene: HeldScene) => Pr
     const paired = await asPairedPerformers(once, ids);
     return [...paired.values()].some((p) => favourites.performer.has(p));
   };
-  return async (scene) =>
+  const touchedItself = async (scene: HeldScene) =>
     watched.has(scene.id) ||
     ether.has(scene.id) ||
     packs.has(scene.id) ||
@@ -146,6 +159,17 @@ export async function touchedCheck(host: Host): Promise<(scene: HeldScene) => Pr
     ofWalkedHistory(walkedShape(scene), walks) ||
     scene.localFile ||
     (await local.holdsAnyFor(scene.id));
+  return async (scene) => {
+    if (await touchedItself(scene)) return true;
+    if (sourceOfId(scene.id) !== "stashdb") return false;
+    for (const id of await mergedInto(scene.id)) {
+      const item = await heldSceneItem(host, id);
+      const merged: HeldScene = item ? heldSceneOf(item) : { id, studio: null, parent: null, performers: [], localFile: false };
+      // Its Local files became the StashDB Scene's; the hidden item's mark of them is never taken off.
+      if (await touchedItself({ ...merged, localFile: false })) return true;
+    }
+    return false;
+  };
 }
 
 /** Whether one held Scene is Touched. */

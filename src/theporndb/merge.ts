@@ -10,7 +10,7 @@
 //   that same twin (`theporndb/merge/twins/<n>`, every pairing proposed; two for one: neither).
 // - **At once** (`mergeIntoStashDB`): its Local files (and Missing ones still waiting) become the
 //   StashDB Scene's; its stored Releases join the StashDB Scene's; the StashDB Scene is written to
-//   the Catalogue; the Merge is logged and the redirect noted (`merged.ts`); and only then is the
+//   the Catalogue, its lookup record the later of the two (`scope/seen.ts`); the Merge is logged and the redirect noted (`merged.ts`); and only then is the
 //   ThePornDB Scene's item hidden from every list (`hiddenFromLists`), so a failure on the way never
 //   leaves an item hidden with no Merge to account for it. A StashDB Scene the Owner's What to
 //   import leaves out (`keepScene`) is never Merged into: the ThePornDB Scene stays as it is. The
@@ -78,7 +78,8 @@
 //
 // **One writer.** Only the task writes the twins, the log and the redirects; the sync writes only
 // its notes. Run now can step a task beside Background work (`work/claim.ts`), so the task and the
-// sync also take turns (`turns.ts`): neither steps while the other's step is under way.
+// sync also take turns (`turns.ts`), as do the task and the removal of untouched Scenes: neither steps
+// while the other's step is under way.
 //
 // **Scale.** A ThePornDB-only Catalogue may hold tens of thousands of Scenes StashDB holds too, so
 // the log is kept in keys of `LOG_KEY_HOLDS` Merges (`theporndb/merge/log/<n>`), each Viewer keeps
@@ -102,6 +103,7 @@ import { fnv1a, LocalFileStore, matchedScene, type LocalFileRecord } from "../lo
 import { n } from "../numbers.ts";
 import type { Candidate } from "../playback/search.ts";
 import { ReleaseStore, putMakingRoom } from "../playback/store.ts";
+import { carryLookedUp } from "../scope/seen.ts";
 import type { StashScene } from "../stashdb/client.ts";
 import { moveVersion } from "../stash/versions.ts";
 import { etherStateOf, ViewerState, type Watched } from "../stash/viewer-state.ts";
@@ -321,6 +323,8 @@ export async function mergeIntoStashDB(host: Host, from: string, to: StashScene,
     const withFile = (await files.scenesWithFiles([to.id])).size > 0;
     const item = sceneToItem(to, withFile || (await releases.availability([to.id])).has(to.id), filters);
     await kindsOf(host).upsert(KIND, [withFile ? withLocalFile(item) : item]);
+    // What kept the ThePornDB Scene in the Catalogue keeps the StashDB Scene.
+    await carryLookedUp(host.kv, from, to.id);
     // Logged before it is noted (a Merge noted is not Merged again), and both before the item is hidden.
     await appendMerge(host.kv, { from, to: to.id, at: now });
     await noteMergedInto(host.kv, from, to.id);
@@ -733,9 +737,9 @@ async function heldStep(host: Host, pass: Pass, now: number): Promise<TaskStep> 
   return { done: true, progress: `Merged ${scenes(pass.merged)} into StashDB's.` };
 }
 
-/** One step of the task, never beside a step of ThePornDB's sync (`turns.ts`). */
+/** One step of the task, never beside a step of ThePornDB's sync or of the removal of untouched Scenes (`turns.ts`). */
 export async function thePornDBMergeStep(host: Host, now: number): Promise<TaskStep> {
-  if (!(await takeTurn(host, "merge", now))) return { done: false, progress: "Merging ThePornDB Scenes StashDB holds: waiting for ThePornDB's sync.", continueInMs: TURN_WAIT_MS };
+  if (!(await takeTurn(host, "merge", now))) return { done: false, progress: "Merging ThePornDB Scenes StashDB holds: waiting for ThePornDB's sync or the removal of untouched Scenes.", continueInMs: TURN_WAIT_MS };
   try {
     return await mergeTaskStep(host, now);
   } finally {
