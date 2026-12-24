@@ -277,7 +277,7 @@ describe("a list whose newest Scenes are all played", () => {
           const { got, took } = await slowly(w, ms, () => w.gql("FindScenes", { filter, scene_filter: criteria }, { answerBy: Date.now() + left }));
           const what = `${JSON.stringify(filter)}, ${ms} ms a browse, ${left} ms left, walk from ${walkFrom}, took ${took}`;
           assert.ok(took <= left, what);
-          if (got.errors) assert.match(got.errors[0]!.message, /too many to list/, what);
+          if (got.errors) assert.match(got.errors[0]!.message, /too many to list|longer to read in random order/, what);
           else {
             const { count, scenes: listed } = got.data.findScenes;
             const page = "page" in filter ? filter.page : 1;

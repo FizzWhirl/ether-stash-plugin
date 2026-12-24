@@ -268,10 +268,15 @@
   });
 
   // src/stash/places.ts
+  function rateFor(scenes3) {
+    let below = 1;
+    while ((scenes3 ?? 0) * below > PLACES_MOST) below /= 2;
+    return below;
+  }
   function written(item) {
     const day = Math.floor((item.released ?? 0) / DAY);
-    const segment = day > 0 ? `0${String(DAYS - day).padStart(5, "0")}` : day < 0 ? `1${String(-day).padStart(6, "0")}` : "2";
-    return `${segment}:${item.id.slice(0, ID_CHARS)}`;
+    const segment2 = day > 0 ? `0${String(DAYS - day).padStart(5, "0")}` : day < 0 ? `1${String(-day).padStart(6, "0")}` : "2";
+    return `${segment2}:${item.id.slice(0, ID_CHARS)}`;
   }
   function readPlace(text3) {
     const colon = text3.indexOf(":");
@@ -284,17 +289,20 @@
     h = Math.imul(h ^ h >>> 13, 3266489909);
     return ((h ^ h >>> 16) >>> 0) / 2 ** 32;
   }
-  function addPlaces(into, more) {
-    let below = Math.min(into.below, more.below);
-    const under = (p) => p.below === below ? p.at : p.at.filter((t) => rank(t) < below);
-    let at = [.../* @__PURE__ */ new Set([...under(into), ...under(more)])];
-    while (at.length > PLACES_MOST) {
-      below /= 2;
-      at = at.filter((t) => rank(t) < below);
+  function takePlaces(into, items) {
+    for (const item of items) {
+      const at = written(item);
+      if (into.below === 1 || rank(at) < into.below) into.at.push(at);
     }
+    while (into.at.length > 2 * PLACES_MOST) into.at = thin(into.at, into.below /= 2);
+  }
+  function joinPlaces(lots) {
+    let below = Math.min(1, ...lots.map((p) => p.below));
+    let at = [...new Set(lots.flatMap((p) => p.below === below ? p.at : thin(p.at, below)))];
+    while (at.length > PLACES_MOST) at = thin(at, below /= 2);
     return { below, at: at.sort() };
   }
-  var PLACES_MOST, DAY, DAYS, ID_CHARS, noPlaces, placesOf;
+  var PLACES_MOST, DAY, DAYS, ID_CHARS, noPlaces, thin;
   var init_places = __esm({
     "src/stash/places.ts"() {
       "use strict";
@@ -303,8 +311,8 @@
       DAY = 86400;
       DAYS = 99999;
       ID_CHARS = 18;
-      noPlaces = () => ({ below: 1, at: [] });
-      placesOf = (items) => ({ below: 1, at: items.map(written) });
+      noPlaces = (below = 1) => ({ below, at: [] });
+      thin = (at, below) => at.filter((t) => rank(t) < below);
     }
   });
 
@@ -314,7 +322,7 @@
     return m ? [Number(m[1]), Number(m[2])] : null;
   }
   function tallyItems(items, into = emptyTally()) {
-    if (items.length > 0) into.places = addPlaces(into.places ?? noPlaces(), placesOf(items));
+    if (into.places) takePlaces(into.places, items);
     for (const item of items) {
       into.scenes++;
       for (const field of COUNTED_FIELDS) {
@@ -345,8 +353,8 @@
       return {};
     }
   }
-  async function storedPlaces(kv, gen) {
-    const raw = await kv.get(fieldKey(gen, PLACES));
+  async function placesAt(kv, key) {
+    const raw = await kv.get(key);
     if (!raw) return null;
     try {
       return JSON.parse(raw);
@@ -354,8 +362,27 @@
       return null;
     }
   }
+  async function joinNext(kv, stored2, last) {
+    const lots = [await placesAt(kv, fieldKey("next", PLACES)), last ?? null];
+    for (let n2 = 0; n2 < (stored2?.lots ?? 0); n2++) lots.push(await placesAt(kv, lotKey(n2)));
+    return joinPlaces(lots.filter((p) => p !== null));
+  }
+  async function storePlaces(kv, target2, lot, nowMs) {
+    const stored2 = target2.places ??= { at: new Date(nowMs).toISOString(), joined: 0, beside: 0, lots: 0 };
+    if (stored2.joined > 0 && (stored2.beside + lot.at.length < stored2.joined * PLACES_GREW || nowMs - Date.parse(stored2.at) < PLACES_EVERY_MS)) {
+      await kv.put(lotKey(stored2.lots), JSON.stringify(lot));
+      stored2.lots++;
+      stored2.beside += lot.at.length;
+      return;
+    }
+    const all = await joinNext(kv, stored2, lot);
+    await kv.put(fieldKey("next", PLACES), JSON.stringify(all));
+    for (let n2 = 0; n2 < stored2.lots; n2++) await kv.delete(lotKey(n2));
+    target2.places = { at: new Date(nowMs).toISOString(), joined: all.at.length, beside: 0, lots: 0 };
+  }
   async function dropNext(kv) {
-    for (const field of [...COUNTED_FIELDS, PLACES]) await kv.delete(fieldKey("next", field));
+    for (const field of COUNTED_FIELDS) await kv.delete(fieldKey("next", field));
+    for (const key of await kv.list(fieldKey("next", PLACES))) await kv.delete(key);
   }
   async function dropOrphanTally(host) {
     const kv = host.kv;
@@ -373,7 +400,7 @@
     meta.next = { scenes: 0, expected, fromStart, at: now, v: TALLY_VERSION };
     await kv.put(META_KEY, JSON.stringify(meta));
   }
-  async function flushTally(host, gen, delta, expected, patch) {
+  async function flushTally(host, gen, delta, expected, patch, nowMs = Date.now()) {
     const kv = host.kv;
     if (delta.scenes === 0 && !patch) return true;
     const meta = await readMeta(kv);
@@ -384,10 +411,7 @@
       for (const [value, n2] of Object.entries(counts2)) stored2[value] = (stored2[value] ?? 0) + n2;
       await kv.put(fieldKey(gen, field), JSON.stringify(stored2));
     }
-    if (delta.places) {
-      const have = target2.scenes === 0 ? noPlaces() : await storedPlaces(kv, gen);
-      if (have) await kv.put(fieldKey(gen, PLACES), JSON.stringify(addPlaces(have, delta.places)));
-    }
+    if (gen === "next" && delta.places && delta.places.at.length > 0) await storePlaces(kv, target2, delta.places, nowMs);
     target2.scenes += delta.scenes;
     if (expected !== void 0) target2.expected = expected;
     patch?.(target2);
@@ -395,7 +419,7 @@
     forgetCounts(host);
     return true;
   }
-  async function promoteTally(host, written2, now, inEther) {
+  async function promoteTally(host, written2, now, inEther, last) {
     const kv = host.kv;
     const meta = await readMeta(kv);
     const next = meta?.next;
@@ -408,11 +432,12 @@
       await kv.put(fieldKey("live", field), JSON.stringify(counts2));
       await kv.delete(fieldKey("next", field));
     }
-    const places = await kv.get(fieldKey("next", PLACES));
-    if (places) await kv.put(fieldKey("live", PLACES), places);
-    else await kv.delete(fieldKey("live", PLACES));
-    await kv.delete(fieldKey("next", PLACES));
-    meta.live = { scenes: next.scenes, expected: written2, fromStart: next.fromStart, at: now, coverage, ...next.v ? { v: next.v } : {}, ...inEther !== void 0 ? { inEther } : {} };
+    const all = JSON.stringify(await joinNext(kv, next.places, last?.places));
+    const same2 = meta.live?.places !== void 0 && all === await kv.get(fieldKey("live", PLACES));
+    if (!same2) await kv.put(fieldKey("live", PLACES), all);
+    for (const key of await kv.list(fieldKey("next", PLACES))) await kv.delete(key);
+    const places = same2 ? meta.live.places : { at: now, joined: 0, beside: 0, lots: 0 };
+    meta.live = { scenes: next.scenes, expected: written2, fromStart: next.fromStart, at: now, coverage, places, ...next.v ? { v: next.v } : {}, ...inEther !== void 0 ? { inEther } : {} };
     delete meta.next;
     await kv.put(META_KEY, JSON.stringify(meta));
     forgetCounts(host);
@@ -462,7 +487,7 @@
     const at = meta.next.recount;
     let cursor = at.cursor;
     let total = meta.next.expected;
-    const delta = emptyTally();
+    const delta = emptyTally(total);
     const t0 = clock();
     let done = false;
     let failure = null;
@@ -480,7 +505,7 @@
       done = false;
     }
     let retryInMs = null;
-    const kept4 = await flushTally(host, "next", delta, total, (next) => {
+    const kept4 = await flushTally(host, "next", done ? { ...delta, places: noPlaces() } : delta, total, (next) => {
       const r = next.recount;
       if (!r) return;
       r.cursor = cursor;
@@ -494,27 +519,28 @@
         delete r.error;
         delete r.retryAt;
       }
-    });
+    }, Date.parse(now));
     const after2 = await readMeta(kv);
     if (!kept4 || !after2?.next?.recount) return { counted: delta.scenes, total, done: false };
     const counted3 = after2.next.scenes;
-    if (done) await promoteTally(host, counted3, now, total ?? counted3);
+    if (done) await promoteTally(host, counted3, now, total ?? counted3, delta);
     return { counted: counted3, total, done, ...failure ? { error: failure, retryInMs } : {} };
   }
   function forgetCounts(host) {
     cacheOf(host).held = null;
   }
   async function readPlaces(host) {
-    if (!await readCounts(host, [])) return null;
-    const held2 = cacheOf(host).held;
-    if (held2.places === void 0) {
-      const meta = JSON.parse(held2.meta);
-      const gen = meta.live ? "live" : "next";
-      const { scenes: scenes3, at } = meta[gen];
-      const stored2 = await storedPlaces(host.kv, gen);
-      held2.places = stored2 && stored2.at.length > 0 ? { places: stored2.at, apart: scenes3 / stored2.at.length, stamp: `${gen}:${at}:${scenes3}` } : null;
+    const meta = await readMeta(host.kv);
+    const gen = meta?.live ? "live" : "next";
+    const at = meta?.[gen]?.places?.at;
+    if (at === void 0) return null;
+    const memory = placesHeld(host);
+    const stamp = `${gen}:${at}`;
+    if (memory.held?.stamp !== stamp) {
+      const stored2 = await placesAt(host.kv, fieldKey(gen, PLACES));
+      memory.held = stored2 && stored2.at.length > 0 ? { places: stored2.at, stamp } : null;
     }
-    return held2.places;
+    return memory.held;
   }
   async function readCounts(host, fields = COUNTED_FIELDS, clock = Date.now) {
     const kv = host.kv;
@@ -563,7 +589,7 @@
       keys: (field) => Object.keys(held2.fields.get(field) ?? {})
     };
   }
-  var COUNTED_FIELDS, LENGTH_STEP, LENGTH_MAX, TALLY_VERSION, LOOK_FIELDS, ageSpan, emptyTally, valuesOf, META_KEY, fieldKey, PLACES, RECOUNT_METHOD, RECOUNT_TRIES, RECOUNT_RETRY_MS, RECOUNT_GIVE_UP_MS, gaveUp, RECOUNT_DRIFT, RECOUNT_SMALL, RECOUNT_EVERY_MS, RECOUNT_LARGE_MS, RECOUNT_BATCH, RECOUNT_BUDGET_MS, TTL_MS, cacheOf, SURE_COVERAGE;
+  var COUNTED_FIELDS, LENGTH_STEP, LENGTH_MAX, TALLY_VERSION, LOOK_FIELDS, ageSpan, emptyTally, valuesOf, META_KEY, fieldKey, PLACES, lotKey, PLACES_GREW, PLACES_EVERY_MS, RECOUNT_METHOD, RECOUNT_TRIES, RECOUNT_RETRY_MS, RECOUNT_GIVE_UP_MS, gaveUp, RECOUNT_DRIFT, RECOUNT_SMALL, RECOUNT_EVERY_MS, RECOUNT_LARGE_MS, RECOUNT_BATCH, RECOUNT_BUDGET_MS, TTL_MS, cacheOf, placesHeld, SURE_COVERAGE;
   var init_counts = __esm({
     "src/stash/counts.ts"() {
       "use strict";
@@ -576,7 +602,7 @@
       TALLY_VERSION = 5;
       LOOK_FIELDS = /* @__PURE__ */ new Set(["hair", "eyes", "ethnicity", "country", "breasts", "debuts", "ages", "agespan"]);
       ageSpan = (lo, hi) => `${lo}-${hi}`;
-      emptyTally = () => ({ scenes: 0, values: {} });
+      emptyTally = (expected) => ({ scenes: 0, values: {}, ...expected !== void 0 ? { places: noPlaces(rateFor(expected)) } : {} });
       valuesOf = (item, field) => {
         if (field === "year") return item.year ? [String(item.year)] : [];
         if (field === "length") {
@@ -594,6 +620,9 @@
       META_KEY = "counts/meta";
       fieldKey = (gen, field) => `counts/${gen}/${field}`;
       PLACES = "places";
+      lotKey = (n2) => `${fieldKey("next", PLACES)}/${n2}`;
+      PLACES_GREW = 0.5;
+      PLACES_EVERY_MS = 10 * 6e4;
       RECOUNT_METHOD = "items";
       RECOUNT_TRIES = 4;
       RECOUNT_RETRY_MS = 15 * 6e4;
@@ -607,6 +636,7 @@
       RECOUNT_BUDGET_MS = 12e3;
       TTL_MS = 10 * 6e4;
       cacheOf = instanceMemory(() => ({ held: null }));
+      placesHeld = instanceMemory(() => ({ held: null }));
       SURE_COVERAGE = 0.9;
     }
   });
@@ -9517,7 +9547,7 @@
     let negatedUpTo = null;
     let last = -1;
     const neighbours = [];
-    const reached2 = /* @__PURE__ */ new Set();
+    const reached3 = /* @__PURE__ */ new Set();
     for (const { genders, run } of pairs) {
       const head = Math.min(genders.from, run?.from ?? genders.from);
       const tail = Math.max(genders.to, run?.to ?? genders.to);
@@ -9536,7 +9566,7 @@
         const between = Array.from({ length: start - last - 1 }, (_, k) => last + 1 + k);
         if (!between.some(isOr) || between.some((i) => !passedOver(i) || isAnd(i))) return null;
         for (const i of between) {
-          reached2.add(i);
+          reached3.add(i);
           if (NEGATION_REACHES_ACROSS.has(key(i))) taken.add(i);
         }
         not = true;
@@ -9566,7 +9596,7 @@
     const within = (a, b) => a.gender === b.gender && a.lo >= b.lo && a.hi <= b.hi;
     if (whose.some((a) => a.lo > a.hi || !a.not && whose.some((b) => b.not && within(a, b)))) return null;
     if (words6.some((_, i) => free(i) && (NEGATORS.has(key(i)) || UNLISTED_NEGATIONS.has(key(i))))) return null;
-    const beside = neighbours.filter((i) => free(i) && !isQuiet(words6[i]) && !isModifier(words6[i]) && !reached2.has(i));
+    const beside = neighbours.filter((i) => free(i) && !isQuiet(words6[i]) && !isModifier(words6[i]) && !reached3.has(i));
     return { whose, unbound: phrases.filter((p) => !p.says), taken, genderWords, negated, beside };
   }
   function namedBy(tag, run) {
@@ -13600,7 +13630,7 @@ Answer with the JSON object only.` }
       ListTooLong = class extends Error {
         constructor(scenes3, of = "history") {
           super(
-            of === "history" ? `This list reads your history of ${scenes3} Scenes, too many to list before the app stops waiting. Narrow it by rating, play count or last played.` : `This list has more than ${scenes3} Scenes of the names picked, too many to list before the app stops waiting. Pick fewer names.`
+            of === "random" ? "This list takes longer to read in random order than the app waits. Sort it another way, or narrow its filter." : of === "history" ? `This list reads your history of ${scenes3} Scenes, too many to list before the app stops waiting. Narrow it by rating, play count or last played.` : `This list has more than ${scenes3} Scenes of the names picked, too many to list before the app stops waiting. Pick fewer names.`
           );
           this.code = "LIST_TOO_LONG";
           this.name = "ListTooLong";
@@ -13820,14 +13850,14 @@ Answer with the JSON object only.` }
       const done = await changeAsk(host, key, base2, (latest) => {
         const out = { ...latest };
         if (out.fetching?.by === me) delete out.fetching;
-        const reached2 = reachedBy(out);
-        if (!reached2) out.triedAt = Date.now();
+        const reached3 = reachedBy(out);
+        if (!reached3) out.triedAt = Date.now();
         if (out.underWay && out.doneAt !== void 0) {
           delete out.doneAt;
           out.lists = [];
         }
-        if (first && !reached2 && !fetchingByOther(out, me)) out.heldOnly = true;
-        else if (reached2) delete out.heldOnly;
+        if (first && !reached3 && !fetchingByOther(out, me)) out.heldOnly = true;
+        else if (reached3) delete out.heldOnly;
         return out;
       });
       if (!list && got.pages > fetched && reachedBy(done) && done.doneAt === void 0 && done.lists === void 0) {
@@ -15614,6 +15644,62 @@ Answer with the JSON object only.` }
     }
   });
 
+  // src/stash/stretches.ts
+  function reached2(item, place) {
+    const at = item.released ?? 0;
+    const by = segment(at) - segment(place.released) || place.released - at;
+    return by !== 0 ? by > 0 : item.id > place.id;
+  }
+  function placesWithin(places, [lo, hi]) {
+    return places.filter((text3) => {
+      const { released } = readPlace(text3);
+      return released !== 0 && released >= lo && released <= hi;
+    });
+  }
+  function stretchesOf({ places, step, batch, dates, cursor, browse }) {
+    const count3 = Math.max(1, Math.ceil(places.length / step));
+    const cut = (n2) => n2 > 0 && n2 < count3 ? readPlace(places[n2 * step]) : null;
+    const empty2 = [];
+    const read9 = async (n2) => {
+      if (empty2.some(([from2, to]) => n2 >= from2 && n2 < to)) return [];
+      const start = cut(n2);
+      const end = cut(n2 + 1);
+      const over = (item) => end ? reached2(item, end) : dates !== void 0 && (item.released ?? 0) < dates[0];
+      const out = [];
+      let from = start ? cursor(start.released, start.id) : dates ? cursor(dates[1]) : void 0;
+      for (; ; ) {
+        const got = await browse({ sort: "released:desc", limit: batch, ...from ? { cursor: from } : {}, total: "none" });
+        const stop = got.items.findIndex(over);
+        out.push(...stop < 0 ? got.items : got.items.slice(0, stop));
+        if (stop >= 0 || !got.nextCursor) {
+          if (out.length === 0) empty2.push([n2, firstWith(got.items[0], n2)]);
+          return out;
+        }
+        from = got.nextCursor;
+      }
+    };
+    const firstWith = (item, n2) => {
+      if (!item) return count3;
+      let lo = n2 + 1;
+      let hi = count3;
+      while (hi - lo > 1) {
+        const mid = lo + hi >> 1;
+        if (reached2(item, cut(mid))) lo = mid;
+        else hi = mid;
+      }
+      return lo;
+    };
+    return { count: count3, read: read9 };
+  }
+  var segment;
+  var init_stretches = __esm({
+    "src/stash/stretches.ts"() {
+      "use strict";
+      init_places();
+      segment = (released) => released > 0 ? 0 : released < 0 ? 1 : 2;
+    }
+  });
+
   // src/stash/positions.ts
   function bucketOf8(key) {
     let h = 2166136261;
@@ -15625,21 +15711,21 @@ Answer with the JSON object only.` }
   }
   function fromStored(s) {
     const known2 = [];
-    for (const [page, v] of Object.entries(s.p ?? {})) known2[Number(page) - 1] = v === 0 ? null : { cursor: v[0], skip: v[1], phase: v[2] };
+    for (const [page, v] of Object.entries(s.p ?? {})) known2[Number(page) - 1] = v === 0 ? null : { cursor: v[0], skip: v[1], phase: v[2], ...v[3] ? { about: true } : {} };
     const pages = /* @__PURE__ */ new Map();
     for (const [page, ids] of Object.entries(s.i ?? {})) pages.set(Number(page), ids);
-    return { stamp: s.st, ...s.m ? { mode: s.m } : {}, ...s.e !== void 0 ? { est: s.e } : {}, known: known2, total: s.t, ...s.x ? { exact: true } : {}, ...s.r ? { ether: true } : {}, pages };
+    return { stamp: s.st, ...s.m ? { mode: s.m } : {}, ...s.e !== void 0 ? { est: s.e } : {}, known: known2, total: s.t, ...s.x ? { exact: true } : {}, ...s.r ? { ether: true } : {}, ...s.s !== void 0 ? { share: s.s } : {}, pages };
   }
   function toStored(k, r) {
     const p = {};
     const at = r.known.flatMap((v, i2) => v === void 0 || i2 === 0 ? [] : [i2]);
     for (const i2 of at.slice(-KEEP_PAGES)) {
       const v = r.known[i2];
-      p[String(i2 + 1)] = v === null ? 0 : [v.cursor, v.skip, v.phase];
+      p[String(i2 + 1)] = v === null ? 0 : v.about ? [v.cursor, v.skip, v.phase, 1] : [v.cursor, v.skip, v.phase];
     }
     const i = {};
     for (const page of [...r.pages.keys()].sort((a, b) => a - b).slice(-KEEP_IDS)) i[String(page)] = r.pages.get(page);
-    return { k, st: r.stamp, at: Date.now(), ...r.mode ? { m: r.mode } : {}, ...r.est !== void 0 ? { e: r.est } : {}, p, t: r.total, ...r.exact ? { x: 1 } : {}, ...r.ether ? { r: 1 } : {}, ...Object.keys(i).length ? { i } : {} };
+    return { k, st: r.stamp, at: Date.now(), ...r.mode ? { m: r.mode } : {}, ...r.est !== void 0 ? { e: r.est } : {}, p, t: r.total, ...r.exact ? { x: 1 } : {}, ...r.ether ? { r: 1 } : {}, ...r.share !== void 0 ? { s: r.share } : {}, ...Object.keys(i).length ? { i } : {} };
   }
   async function readBucket3(host, bucket) {
     let mine = read4.get(host);
@@ -16438,7 +16524,8 @@ Answer with the JSON object only.` }
     const each = SHUFFLE_ALL_UPTO / DRAWS;
     try {
       for (let i = 0; i < DRAWS; i++) {
-        const stretch = await rest(spread.cursor(readPlace(spread.places[Math.floor(random() * spread.places.length)])), each);
+        const at = readPlace(spread.places[Math.floor(random() * spread.places.length)]);
+        const stretch = await rest(spread.cursor(at.released, at.id), each);
         if (stretch.length < each) stretch.push(...first.items.slice(0, each - stretch.length));
         for (const item of stretch) found.set(item.id, item);
       }
@@ -16476,61 +16563,82 @@ Answer with the JSON object only.` }
     }
     const prefix = known2.refPrefix;
     if (prefix === null) return null;
-    const segment = (released) => released > 0 ? 0 : released < 0 ? 1 : 2;
-    const reached2 = (item, p) => {
-      const at = item.released ?? 0;
-      const by = segment(at) - segment(p.released) || p.released - at;
-      return by !== 0 ? by > 0 : item.id > p.id;
-    };
-    return { ...held2, cursor: (p) => seekCursor(true, p.released, prefix + p.id), reached: reached2 };
+    return { ...held2, cursor: (released, id) => seekCursor(true, released, id === void 0 ? " " : prefix + id) };
   }
-  async function spreadPage(host, browse, spread, { list, stamp, page, limit, seed, share, keep: listed2, count: count3, leftOut: leftOut4, answerBy }) {
-    const { places, apart } = spread;
+  async function triedShare(host, browse, spread, places, list, stamp, passes3) {
+    const r = await recall(host, list, stamp, 1) ?? { stamp, known: [], total: 0, pages: /* @__PURE__ */ new Map() };
+    if (r.share !== void 0) return r.share;
+    let read9 = 0;
+    let kept4 = 0;
+    for (let i = 0; i < TRIES; i++) {
+      const at = readPlace(places[Math.floor((i + 0.5) * places.length / TRIES)]);
+      const { items } = await browse({ sort: "released:desc", limit: TRY_ROWS, cursor: spread.cursor(at.released, at.id), total: "none" });
+      read9 += items.length;
+      kept4 += items.filter(passes3).length;
+    }
+    r.share = read9 > 0 ? kept4 / read9 : 0;
+    await keep4(host, list, r, true);
+    return r.share;
+  }
+  function orderOf(host, seed, count3) {
+    const held2 = orders(host);
+    const key = `${seed}|${count3}`;
+    const order2 = held2.get(key) ?? shuffle(Array.from({ length: count3 }, (_, i) => i), seeded(seed));
+    held2.delete(key);
+    if (held2.size >= ORDERS) held2.delete(held2.keys().next().value);
+    held2.set(key, order2);
+    return order2;
+  }
+  async function spreadPage(host, browse, spread, of, page, limit, seed, answerBy) {
+    const { places, dates, apart, share, keeps, count: count3, key, stamp } = of;
     const step = Math.max(1, Math.round(Math.max(STRETCH_LEAST, limit * STRETCH_FOR / STRETCHES / share) / apart));
-    const order2 = shuffle(Array.from({ length: Math.ceil(places.length / step) }, (_, i) => i), seeded(seed));
-    const cut = (n2) => n2 > 0 && n2 < order2.length ? readPlace(places[n2 * step]) : null;
-    const varies = Math.sqrt(step * apart * Math.max(0, apart - 1));
-    const batch = Math.min(MAX_BROWSE, Math.ceil(step * apart + varies) + 2);
-    const until2 = Date.now() + WALK_BUDGET_MS;
-    const stretch = async (n2) => {
-      const start = cut(n2);
-      const end = cut(n2 + 1);
-      const out = [];
-      let cursor = start ? spread.cursor(start) : void 0;
-      for (; ; ) {
-        if (leftOut4) inTime(answerBy, leftOut4.ids.size);
-        const got = await browse({ sort: "released:desc", limit: batch, ...cursor ? { cursor } : {}, total: "none" });
-        const mine = end ? got.items.filter((i) => !spread.reached(i, end)) : got.items;
-        out.push(...mine.filter(listed2));
-        if (mine.length < got.items.length || !got.nextCursor) return out;
-        cursor = got.nextCursor;
-      }
+    const batch = Math.min(MAX_BROWSE, Math.ceil(step * apart + Math.sqrt(step * apart * Math.abs(apart - 1))) + 2);
+    const inTimeBrowse = (q) => {
+      inTime(answerBy, count3, "random");
+      return browse(q);
     };
-    const r = await recall(host, list, stamp, page) ?? { stamp, known: [], total: count3, pages: /* @__PURE__ */ new Map() };
+    const stretches = stretchesOf({ places, dates, step, batch, cursor: spread.cursor, browse: inTimeBrowse });
+    const order2 = orderOf(host, seed, stretches.count);
+    const lots = Math.ceil(order2.length / STRETCHES);
+    const lot = async (n2) => {
+      const together = [];
+      for (const s of order2.slice(n2 * STRETCHES, (n2 + 1) * STRETCHES)) together.push(...(await stretches.read(s)).filter(keeps));
+      return shuffle(together, seeded((seed ^ Math.imul(n2 + 1, 2654435761)) >>> 0));
+    };
+    const r = await recall(host, key, stamp, page) ?? { stamp, known: [], total: count3, pages: /* @__PURE__ */ new Map() };
     const { known: known2 } = r;
+    if (r.est !== count3) {
+      r.est = count3;
+      r.exact = false;
+      while (known2.at(-1) === null) known2.pop();
+    }
     known2[0] = { cursor: "0", skip: 0, phase: 1 };
+    const total = () => r.exact ? r.total : count3;
     let from = page;
     while (known2[from - 1] === void 0) from--;
     let at = known2[from - 1] ?? null;
-    if (at && page - from > READ_THROUGH) {
-      const alike = STRETCHES * step * apart * share;
-      const ahead = Number(at.cursor) * alike + at.skip + (page - from) * limit;
-      at = { cursor: String(Math.floor(ahead / alike)), skip: Math.floor(ahead % alike), phase: 2 };
-      from = page;
-    }
     let items = [];
+    if (at && page - from > READ_THROUGH) {
+      const start = (page - 1) * limit;
+      if (start >= total()) return { count: total(), items: [] };
+      const down = start / total() * lots;
+      const n2 = Math.floor(down);
+      const scenes3 = await lot(n2);
+      const skip = Math.floor(scenes3.length * (down - n2));
+      at = { cursor: String(n2), skip, phase: 1, about: true };
+      from = page;
+      r.pages.set(page, scenes3.slice(skip).map((i) => i.id));
+    }
     for (; at && from <= page; from++) {
       items = [];
+      const start = at;
       let read9 = Number(at.cursor);
       let { skip } = at;
-      const { phase } = at;
-      while (items.length < limit && read9 * STRETCHES < order2.length) {
+      while (items.length < limit && read9 < lots) {
         let ids = items.length === 0 && skip > 0 ? r.pages.get(from) : void 0;
-        let taken = ids ? await byIds(browse, ids.slice(0, limit), "released:desc") : null;
+        let taken = ids ? await byIds(inTimeBrowse, ids.slice(0, limit), "released:desc") : null;
         if (!ids || !taken) {
-          const together = [];
-          for (const n2 of order2.slice(read9 * STRETCHES, (read9 + 1) * STRETCHES)) together.push(...await stretch(n2));
-          const rest = shuffle(together, seeded((seed ^ Math.imul(read9 + 1, 2654435761)) >>> 0)).slice(skip);
+          const rest = (await lot(read9)).slice(skip);
           taken = rest.slice(0, limit - items.length);
           ids = rest.map((i) => i.id);
         }
@@ -16542,18 +16650,24 @@ Answer with the JSON object only.` }
           read9++;
           skip = 0;
         }
-        if (Date.now() > until2) break;
       }
-      const ended = read9 * STRETCHES >= order2.length;
-      at = ended ? null : { cursor: String(read9), skip, phase };
-      known2[from] = at;
-      if (ended && phase === 1) {
+      if (start.about) {
+        const want = Math.min(limit, Math.max(0, total() - (from - 1) * limit));
+        for (let n2 = Number(start.cursor); read9 >= lots && n2 >= 0 && items.length < want; n2--) {
+          const scenes3 = await lot(n2);
+          items.unshift(...(n2 === Number(start.cursor) ? scenes3.slice(0, start.skip) : scenes3).slice(-(want - items.length)));
+        }
+        items = items.slice(0, want);
+      }
+      at = read9 < lots ? { cursor: String(read9), skip, phase: 1, ...start.about ? { about: true } : {} } : null;
+      if (at || !start.about) known2[from] = at;
+      if (!at && !start.about) {
         r.total = (from - 1) * limit + items.length;
         r.exact = true;
       }
     }
     if (from <= page) items = [];
-    await keep4(host, list, r, true);
+    await keep4(host, key, r, true);
     const shown = (page - 1) * limit + items.length;
     return { count: r.exact ? r.total : Math.max(count3, items.length > 0 ? shown + (at ? 1 : 0) : 0), items };
   }
@@ -16563,40 +16677,44 @@ Answer with the JSON object only.` }
     const aged = asksAge(query);
     const counted3 = agesCounted(query, featured);
     const tallied = !aged || countsKnowAge(query, featured);
-    const est = lib && tallied ? estimateScenes(counted3, counts2, lib) : null;
-    const library = lib?.scenes ?? 0;
     const filtered = aged || Object.keys(query.anyGroups ?? {}).length > 0 || !onlyLeavesOut(query);
-    const walkable = !etherOnly(query) && (!filtered || est !== null && library > 0 && est > Math.min(walkFrom, SHUFFLE_ALL_UPTO) && est / library >= WALK_MIN_SHARE);
-    if (aged && !walkable && lib && positiveTerms(query).length > 0 && (estimateScenes(agesCounted(query), counts2, lib) ?? 0) > walkFrom) return null;
-    const visible = walkable && !filtered ? await visibleScenes(host) : 0;
-    const whole3 = filtered ? library : visible;
-    const without3 = (leftOut4?.hits ?? 0) + (query.excludeFacets?.stashId?.length ?? 0);
-    const share = whole3 > 0 ? Math.min(1, ((filtered ? est : visible) - without3) / whole3) : 0;
+    const least = Math.min(walkFrom, SHUFFLE_ALL_UPTO);
     const stamp = `${lib?.stamp ?? ""}|${hiding ?? ""}`;
-    const spread = walkable && share >= WALK_MIN_SHARE ? await placesToRead(host, browse) : null;
-    if (!spread) return shuffledPage(host, browse, base2, page, limit, seed, aged, stamp, options);
-    const passes3 = matcher(query);
-    const listed2 = listsWith(leftOut4);
-    const all = filtered && counts2 && lib ? await walkCount(counted3, counts2, lib, (q) => exactCount(host, q), walkFrom) : visible;
-    const count3 = lessLeftOut(Math.max(0, all - await excludedHits(browse, query)), leftOut4);
-    try {
-      return await spreadPage(host, browse, spread, {
-        list: JSON.stringify({ random: seed, query, limit, ...leftOut4 ? { leftOut: leftOut4.key } : {} }),
-        stamp: `${stamp}|${spread.stamp}`,
-        page,
-        limit,
-        seed,
-        share,
-        keep: (item) => listed2(item) && passes3(item),
-        count: count3,
-        ...leftOut4 ? { leftOut: leftOut4 } : {},
-        ...answerBy !== void 0 ? { answerBy } : {}
-      });
-    } catch (caught) {
-      if (!refusedCursor(caught)) throw caught;
-      cursors(host).seeking = false;
-      return shuffledPage(host, browse, base2, page, limit, seed, aged, stamp, options);
+    const upper = lib && tallied ? estimateScenes({ ...counted3, facets: { ...counted3.facets, released: [] } }, counts2, lib) : null;
+    const few = filtered && upper !== null && (upper <= least || upper / lib.scenes < WALK_MIN_SHARE);
+    const spread = etherOnly(query) || few || filtered && !lib ? null : await placesToRead(host, browse);
+    if (spread) {
+      const visible = filtered ? lib.scenes : await visibleScenes(host);
+      const ranges = releasedRanges(query);
+      const dates = ranges ? [Math.min(...ranges.map((r) => r[0])), Math.max(...ranges.map((r) => r[1]))] : void 0;
+      const places = dates ? placesWithin(spread.places, dates) : spread.places;
+      const apart = visible / spread.places.length;
+      const among = places.length * apart;
+      const passes3 = matcher(query);
+      const near = `${hiding ?? ""}|${spread.stamp}`;
+      let all = visible;
+      if (filtered && among > 0) {
+        const known2 = upper !== null && !ranges;
+        const guess = known2 ? upper : among * await triedShare(host, browse, spread, places, JSON.stringify({ tried: query }), near, passes3);
+        if (guess <= least) all = 0;
+        else if (known2) all = await walkCount(counted3, counts2, lib, (q) => exactCount(host, q), walkFrom);
+        else all = (aged || guess > walkFrom ? null : await exactCount(host, query)) ?? Math.round(guess);
+      }
+      const count3 = lessLeftOut(Math.max(0, all - await excludedHits(browse, query)), leftOut4);
+      const share = among > 0 ? Math.min(1, count3 / among) : 0;
+      if (all > 0 && share >= WALK_MIN_SHARE) {
+        const listed2 = listsWith(leftOut4);
+        const of = { places, dates, apart, share, keeps: (item) => listed2(item) && passes3(item), count: count3, key: JSON.stringify({ random: seed, query, limit, ...leftOut4 ? { leftOut: leftOut4.key } : {} }), stamp: near };
+        try {
+          return await spreadPage(host, browse, spread, of, page, limit, seed, answerBy);
+        } catch (caught) {
+          if (!refusedCursor(caught)) throw caught;
+          cursors(host).seeking = false;
+        }
+      }
     }
+    if (aged && lib && positiveTerms(query).length > 0 && (estimateScenes(agesCounted(query), counts2, lib) ?? 0) > walkFrom) return null;
+    return shuffledPage(host, browse, base2, page, limit, seed, aged, stamp, options);
   }
   async function findScenesInOrder(host, query, order2, page, perPage) {
     const browse = browser(host);
@@ -16607,7 +16725,7 @@ Answer with the JSON object only.` }
     const start = (Math.max(1, page) - 1) * limit;
     return { count: all.length, items: all.slice(start, start + limit) };
   }
-  var MAX_PER_PAGE, MAX_FACET_VALUES, MAX_BROWSE, WALK_FROM, WALK_MIN_SHARE, PERFORMER_SCENES, B642, cursors, refusedCursor, RANGE2, uncounted, etherOnly, LIBRARY_TTL_MS, heldLibraries, countsLibrary, YEAR_S, positiveTerms, MAX_EXACT_OVERLAPS, BINARY, lessLeftOut, listsWith, leftOutOf2, MAX_WALK_ROWS, WALK_BUDGET_MS, WALK_READ_MS, ETHER_BASE_MS, ETHER_MATCH_MS, etherMs, testWalkFrom, B64_INDEX2, LibraryChanged, END_CHECK_BELOW, grown, textRoom, SHUFFLE_ALL_UPTO, DRAWS, SHUFFLES, SHUFFLE_TTL_MS, shuffles, onlyLeavesOut, STRETCHES, STRETCH_LEAST, STRETCH_FOR, READ_THROUGH;
+  var MAX_PER_PAGE, MAX_FACET_VALUES, MAX_BROWSE, WALK_FROM, WALK_MIN_SHARE, PERFORMER_SCENES, B642, cursors, refusedCursor, RANGE2, uncounted, etherOnly, LIBRARY_TTL_MS, heldLibraries, countsLibrary, YEAR_S, positiveTerms, MAX_EXACT_OVERLAPS, BINARY, lessLeftOut, listsWith, leftOutOf2, MAX_WALK_ROWS, WALK_BUDGET_MS, WALK_READ_MS, ETHER_BASE_MS, ETHER_MATCH_MS, etherMs, testWalkFrom, B64_INDEX2, LibraryChanged, END_CHECK_BELOW, grown, textRoom, SHUFFLE_ALL_UPTO, DRAWS, SHUFFLES, SHUFFLE_TTL_MS, shuffles, onlyLeavesOut, TRIES, TRY_ROWS, STRETCHES, STRETCH_LEAST, STRETCH_FOR, READ_THROUGH, ORDERS, orders;
   var init_paging = __esm({
     "src/stash/paging.ts"() {
       "use strict";
@@ -16625,6 +16743,7 @@ Answer with the JSON object only.` }
       init_exact();
       init_field_sort();
       init_places();
+      init_stretches();
       init_positions();
       MAX_PER_PAGE = 1e3;
       MAX_FACET_VALUES = 256;
@@ -16673,10 +16792,14 @@ Answer with the JSON object only.` }
       SHUFFLE_TTL_MS = 5 * 6e4;
       shuffles = instanceMemory(() => /* @__PURE__ */ new Map());
       onlyLeavesOut = (q) => Object.entries(q.excludeFacets ?? {}).every(([field, values]) => field === "stashId" || field === LOCAL_FILE_FIELD && values.join() === "no") && Object.keys(q.facets ?? {}).length + Object.keys(q.allFacets ?? {}).length === 0;
+      TRIES = 8;
+      TRY_ROWS = 10;
       STRETCHES = 4;
       STRETCH_LEAST = 10;
       STRETCH_FOR = 1.1;
       READ_THROUGH = 3;
+      ORDERS = 4;
+      orders = instanceMemory(() => /* @__PURE__ */ new Map());
     }
   });
 
@@ -16736,7 +16859,7 @@ Answer with the JSON object only.` }
     for (const part of parts) count3 += (await read9(part, 0)).count;
     return count3;
   }
-  function orderOf(sort, byAge) {
+  function orderOf2(sort, byAge) {
     if (byAge) {
       const age2 = (item) => {
         const ages2 = itemValues(item, "ages").map(Number).filter(Number.isFinite);
@@ -16782,7 +16905,7 @@ Answer with the JSON object only.` }
       }
       return { count: count3, items: found };
     }
-    const compare = orderOf(sort, byAge);
+    const compare = orderOf2(sort, byAge);
     const whole3 = Boolean(query.query) || byAge !== void 0 || sort === "index:asc";
     for (const part of parts) {
       const got = await read9(part, whole3 ? part.length : Math.min(part.length, end));
@@ -19312,10 +19435,10 @@ Answer with the JSON object only.` }
         const all = leftOutOf2(ids, items2.length);
         for (const q of [plan.query, ...buckets2]) leftOut4.set(JSON.stringify(q), Promise.resolve({ ...all, hits: items2.filter(matcher(q)).length }));
       }
-      let reached2 = false;
+      let reached3 = false;
       const fits = (q) => {
-        reached2 ||= tooMany(q);
-        return !reached2;
+        reached3 ||= tooMany(q);
+        return !reached3;
       };
       const [count3, items] = await Promise.all([
         countOf2(plan),
@@ -19332,7 +19455,7 @@ Answer with the JSON object only.` }
           async (q, offset, need) => fits(q) ? windowOf(run({ query: q, empty: false, ...plan.without ? { without: plan.without } : {} }), offset, need, limit) : { count: 0, items: [] }
         )
       ]);
-      if (reached2) return byNames();
+      if (reached3) return byNames();
       return { count: count3, items, answeredBy: "read" };
     }
     if (!plain2 || plan.order) {
@@ -19990,7 +20113,7 @@ Answer with the JSON object only.` }
     if (restarted) delete run.spent;
     if (walkingAll && (restarted || run.tally?.gen !== "next" || !countsMeta?.next)) {
       await startTally(host.kv, run.cursor === null && run.counts.upserted === 0, expectedScenes(run, limit), now()).catch(() => void 0);
-      run.tally = { gen: "next", delta: emptyTally(), calls: 0 };
+      run.tally = { gen: "next", delta: emptyTally(expectedScenes(run, limit)), calls: 0 };
     }
     const head = run.tasks[0];
     if (!head) {
@@ -20102,21 +20225,22 @@ Answer with the JSON object only.` }
         const fresh3 = new Set(scenes3.filter((s) => since !== null && s.created > since).map((s) => s.id));
         items = written2.filter((i) => fresh3.has(i.id));
         if (run.tally?.gen !== "live") run.tally = { gen: "live", delta: emptyTally(), calls: 0 };
-        if (behindCursor !== null) tallyItems(items.filter((i) => i.id <= behindCursor), run.tally.behind ??= emptyTally());
+        if (behindCursor !== null) tallyItems(items.filter((i) => i.id <= behindCursor), run.tally.behind ??= emptyTally(null));
       }
       const tally = run.tally;
       if (!tally) return;
-      tallyItems(items, tally.delta);
+      const last = tallyItems(items, tally.delta);
       tally.calls++;
       if (tally.calls >= TALLY_FLUSH_CALLS || walkEnds) {
-        await flushTally(host, tally.gen, tally.delta, tally.gen === "next" ? expected : void 0);
-        tally.delta = emptyTally();
+        const { places: _, ...counts2 } = tally.delta;
+        await flushTally(host, tally.gen, walkingAll && walkEnds ? counts2 : tally.delta, tally.gen === "next" ? expected : void 0, void 0, Date.parse(now));
+        tally.delta = tally.gen === "next" ? emptyTally(expected) : emptyTally();
         if (tally.behind) await flushRecounted(host, tally.behind);
         delete tally.behind;
         tally.calls = 0;
       }
       if (walkingAll && walkEnds) {
-        await promoteTally(host, run.counts.upserted, now);
+        await promoteTally(host, run.counts.upserted, now, void 0, last);
         delete run.tally;
       }
     } catch {
@@ -20882,7 +21006,7 @@ Answer with the JSON object only.` }
   init_client2();
   init_refusals();
   var LEFT_OUT_PREFIX = "theporndb/left-out/";
-  var TRIES = 3;
+  var TRIES2 = 3;
   var RETRY_MS = 6e4;
   var MOST = 100;
   var DAY_MS6 = 864e5;
@@ -20924,7 +21048,7 @@ Answer with the JSON object only.` }
       const had = Object.fromEntries(Object.entries(all).filter(([, e]) => e.out || now - e.at < DAY_MS6));
       const before = had[asked2.id];
       const tries2 = (before?.tries ?? 0) + 1;
-      const out = before?.out === true || tries2 >= TRIES;
+      const out = before?.out === true || tries2 >= TRIES2;
       if (out && !before?.out && Object.values(had).filter((e) => e.out).length >= MOST) return null;
       const why = caught.message.slice(0, 200);
       answer4 = out ? "out" : { done: false, progress: `ThePornDB failed on ${asked2.what}; trying it again.`, continueInMs: RETRY_MS };

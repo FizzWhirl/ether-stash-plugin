@@ -671,7 +671,7 @@ export async function catalogueStep(given: Host, options: JobOptions = {}): Prom
   if (walkingAll && (restarted || run.tally?.gen !== "next" || !countsMeta?.next)) {
     // Count this walk's Scenes afresh; from partway when the add-on was updated during it.
     await startTally(host.kv, run.cursor === null && run.counts.upserted === 0, expectedScenes(run, limit), now()).catch(() => undefined);
-    run.tally = { gen: "next", delta: emptyTally(), calls: 0 };
+    run.tally = { gen: "next", delta: emptyTally(expectedScenes(run, limit)), calls: 0 };
   }
 
   const head = run.tasks[0];
@@ -834,21 +834,23 @@ async function countScenes(
       items = written.filter((i) => fresh.has(i.id));
       if (run.tally?.gen !== "live") run.tally = { gen: "live", delta: emptyTally(), calls: 0 };
       // A recount between runs has read past these ids: it would miss them (`counts.ts`).
-      if (behindCursor !== null) tallyItems(items.filter((i) => i.id <= behindCursor), (run.tally.behind ??= emptyTally()));
+      if (behindCursor !== null) tallyItems(items.filter((i) => i.id <= behindCursor), (run.tally.behind ??= emptyTally(null)));
     }
     const tally = run.tally;
     if (!tally) return;
-    tallyItems(items, tally.delta);
+    const last = tallyItems(items, tally.delta);
     tally.calls++;
     if (tally.calls >= TALLY_FLUSH_CALLS || walkEnds) {
-      await flushTally(host, tally.gen, tally.delta, tally.gen === "next" ? expected : undefined);
-      tally.delta = emptyTally();
+      // A walk's last lot of places goes in with all the others, below.
+      const { places: _, ...counts } = tally.delta;
+      await flushTally(host, tally.gen, walkingAll && walkEnds ? counts : tally.delta, tally.gen === "next" ? expected : undefined, undefined, Date.parse(now));
+      tally.delta = tally.gen === "next" ? emptyTally(expected) : emptyTally();
       if (tally.behind) await flushRecounted(host, tally.behind);
       delete tally.behind;
       tally.calls = 0;
     }
     if (walkingAll && walkEnds) {
-      await promoteTally(host, run.counts.upserted, now);
+      await promoteTally(host, run.counts.upserted, now, undefined, last);
       delete run.tally;
     }
   } catch {

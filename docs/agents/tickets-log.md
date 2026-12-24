@@ -1608,11 +1608,16 @@ Performer, Studio or Tag take StashDB ids only. No kind item field or manifest p
 ## #174 Random order reaches every Scene (2026-12-25)
 
 - **`places.ts`:** the Scene counts keep up to 32,768 Scenes as places in date order, taken by a hash of the id, so at one rate whatever the date.
-  KV `counts/live/places`, 0.45 MB for 16,000 Scenes, 0.9 MB at most. `TALLY_VERSION` 5: a tally in use is recounted once; until then a random order holds 3,000 Scenes at most.
-- **`spreadPage`** (`paging.ts`) cuts the library at them into stretches, read whole in seeded order: each Scene once, by construction, even when
-  Scenes came or went since the count. It replaces the jumps to random dates, weighted by year: on live's 16,237 Scenes those reached 5,712.
-- **Same way for a filtered list** that keeps `WALK_MIN_SHARE` of the library and is over 3,000, and beside a Viewer's plays: "never played" with no filter
-  repeated Scenes too (2,330 of 3,000 reached), at any size.
+  KV `counts/live/places`, 0.45 MB for 16,000 Scenes, 0.9 MB at most. `TALLY_VERSION` 5: a tally in use is recounted once; until then a random order
+  of more than 3,000 Scenes holds the newest 3,000.
+- **`stretches.ts`** cuts the library, or the dates a list asks, at them; **`spreadPage`** (`paging.ts`) reads the stretches whole in seeded order: each
+  Scene once, by construction, even when Scenes came or went since the count. It replaces the jumps to random dates, weighted by year: on live's
+  16,237 Scenes those reached 5,712, and beside "never played" 2,330 of 3,000.
+- **Which lists:** the library, and any of more than 3,000 Scenes that keeps `WALK_MIN_SHARE` (one in 50) of the library or of its dates. A range of
+  dates is sized by the places in it, not by the years' counts; a filter the counts say nothing of by trying 80 Scenes (`triedShare`), once a list.
+- **A Rule** is allowed for by the Scenes the Viewer sees from one place to the next. An empty stretch says which after it are empty too.
+- **Written:** a lot of places once as it is counted, all joined when they have grown by half, and at the end; none when a recount finds the same. An
+  import of 500,000 Scenes writes 7.8 MB for them, the job's state included, where a list kept whole at every store wrote 396 MB. A sync writes none.
 - **Cost of a first page of 40, in Ether:** 0.06 s on 16,000 Scenes, as before; on 500,000 0.11 s, before 0.06 (modelled from live's times a browse).
 - **Left:** a page asked with none above it remembered starts about where it would, so beside plays or a filter it can share Scenes with its
-  neighbours; a sync that adds Scenes begins the order anew. Reading the places was not timed in Ether's own JavaScript engine.
+  neighbours; a Scene played while scrolling can bring a few up again.

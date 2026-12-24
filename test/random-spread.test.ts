@@ -7,9 +7,9 @@ import { describe, it } from "node:test";
 import { sceneToItem } from "../src/catalogue/item.ts";
 import type { KindItemInput } from "../src/host.ts";
 import { restartInstanceForTest } from "../src/instance-memory.ts";
-import { countLibrary, emptyTally, flushTally, promoteTally, readPlaces, startTally, tallyItems } from "../src/stash/counts.ts";
+import { countLibrary, emptyTally, flushTally, promoteTally, readCounts, readPlaces, startTally, tallyItems } from "../src/stash/counts.ts";
 import { answer } from "../src/stash/graphql.ts";
-import { walkFromForTest } from "../src/stash/paging.ts";
+import { findScenes, walkFromForTest } from "../src/stash/paging.ts";
 import { PLACES_MOST, readPlace } from "../src/stash/places.ts";
 import type { StashScene } from "../src/stashdb/client.ts";
 import { etherBrowse, type EtherBrowse } from "../src/testing/ether-browse.ts";
@@ -18,6 +18,7 @@ import { FakeStashDB } from "../src/testing/fake-stashdb.ts";
 import { MemoryHost } from "../src/testing/memory-host.ts";
 
 const DAY = 86_400;
+const T0 = Date.UTC(2026, 11, 25);
 const NEWEST = Date.UTC(2026, 11, 20) / 1000;
 const uuid = (i: number) => `${((i * 2654435761) >>> 0).toString(16).padStart(8, "0")}-0000-4000-8000-${String(i).padStart(12, "0")}`;
 const upTo = (n: number) => Array.from({ length: n }, (_, i) => i);
@@ -38,10 +39,11 @@ interface World {
 }
 
 /** The library Ether holds now, and the one the Scene counts were taken from. */
-async function world(items: KindItemInput[], counted = items): Promise<World> {
+async function world(items: KindItemInput[], counted = items, rule?: (item: KindItemInput) => boolean): Promise<World> {
   const host = new MemoryHost();
   await countLibrary(host, counted);
   const ether = etherBrowse(items);
+  if (rule) ether.rule = rule;
   (host as unknown as Record<string, unknown>).kinds = { ...host.kinds, browse: ether.browse };
   const db = new FakeStashDB();
   db.scenes = [tagged(castScene("Tagged", ["FEMALE", 25]), "Every", "Third")];
@@ -125,6 +127,49 @@ describe("a random order paged to its end", () => {
   });
 });
 
+describe("a random order of a list the Scene counts cannot size", () => {
+  const number = (i: KindItemInput) => Number(i.title.slice(6));
+  it("holds every Scene of a range of dates, and of a number of Performers", async () => {
+    const items = bunched(5000);
+    const w = await world(items);
+    const from = Date.UTC(2026, 10, 28) / 1000;
+    const lists: [string, Record<string, unknown>, (i: KindItemInput) => boolean][] = [
+      ["dates", { date: { value: "2026-11-28", modifier: "GREATER_THAN" } }, (i) => (i.released ?? 0) > from],
+      ["dates of a Tag", { date: { value: "2026-11-21", modifier: "GREATER_THAN" }, ...TAG("Every") }, (i) => (i.released ?? 0) > from - 7 * DAY],
+      ["Performers", { performer_count: { value: 1, modifier: "EQUALS" } }, () => true],
+    ];
+    for (const [what, criteria, passes] of lists) {
+      const want = items.filter(passes);
+      assert.ok(want.length > 3000, `${what}: ${want.length}`);
+      const got = await w.all("random_9", 200, criteria);
+      eachOnce(got.titles, want, what);
+      assert.equal(got.counts.at(-1), want.length, what);
+    }
+  });
+
+  it("holds every Scene a Rule leaves, in few browses", async () => {
+    const items = bunched(12_000);
+    const rules: [string, (i: KindItemInput) => boolean][] = [
+      ["one in 40", (i) => number(i) % 40 === 0],
+      ["the oldest", (i) => (i.released ?? 0) > 0 && (i.released ?? 0) < NEWEST - 3000 * DAY],
+      ["two days", (i) => [NEWEST - 3 * DAY, NEWEST - 20 * DAY].includes(i.released ?? 0)],
+    ];
+    for (const [what, rule] of rules) {
+      const w = await world(items, items, rule);
+      w.ether.asked.length = 0;
+      await w.page("random_4", 1, 40);
+      assert.ok(w.ether.asked.length <= 25, `${what}: ${w.ether.asked.length} browses for a page`);
+      eachOnce((await w.all("random_4", 40)).titles, items.filter(rule), what);
+    }
+  });
+
+  it("is refused, never cut short, when it cannot be read in time", async () => {
+    const w = await world(bunched(4000));
+    const counts = await readCounts(w.host);
+    await assert.rejects(findScenes(w.host, { sort: "released:desc" }, 1, 40, { counts, seed: 1, answerBy: Date.now() }), /random order/);
+  });
+});
+
 describe("a random page", () => {
   it("is as likely to hold a Scene of any date", async () => {
     const items = bunched(6000);
@@ -145,6 +190,18 @@ describe("a random page", () => {
     }
   });
 
+  it("is there when asked first, down to the last", async () => {
+    const items = bunched(4010);
+    const w = await world(items);
+    for (let seed = 1; seed <= 12; seed++) {
+      for (const [n, size] of [[100, 40], [101, 10], [102, 0]] as const) {
+        restartInstanceForTest(w.host);
+        const got = await w.page(`random_${seed}`, n, 40);
+        assert.deepEqual([got.count, got.titles.length], [4010, size], `seed ${seed}, page ${n}`);
+      }
+    }
+  });
+
   it("reads about its own rows, a page far down too", async () => {
     const w = await world(bunched(6000));
     for (const n of [1, 2, 90]) {
@@ -162,13 +219,28 @@ describe("the places a random order starts from", () => {
     const host = new MemoryHost();
     const n = 150_000;
     const item = (i: number): KindItemInput => ({ id: uuid(i), level: "scene", title: `${i}`, released: NEWEST - (i % 600) * DAY, fields: {} }) as KindItemInput;
+    const puts: [string, string][] = [];
+    const put = host.kv.put.bind(host.kv);
+    host.kv.put = async (key, value) => {
+      if (key.includes("places")) puts.push([key, value]);
+      return put(key, value);
+    };
     await startTally(host.kv, true, n, "2026-12-25T00:00:00Z");
-    for (let at = 0; at < n; at += 5000) await flushTally(host, "next", tallyItems(upTo(5000).map((i) => item(at + i)), emptyTally()));
+    // A walk of 300 stores of its counts, two minutes apart.
+    for (let at = 0; at < n; at += 500) await flushTally(host, "next", tallyItems(upTo(500).map((i) => item(at + i)), emptyTally(n)), n, undefined, T0 + (at / 500) * 120_000);
     await promoteTally(host, n, "2026-12-25T00:00:00Z");
     const places = (await readPlaces(host))!.places.map(readPlace);
     assert.ok(places.length <= PLACES_MOST && places.length > PLACES_MOST / 3, `${places.length}`);
     const recent = places.filter((p) => p.released > NEWEST - 60 * DAY).length / places.length;
     assert.ok(Math.abs(recent - 0.1) < 0.02, `a tenth of the Scenes: ${recent}`);
+    const written = puts.reduce((sum, [, v]) => sum + v.length, 0);
+    const kept = (await host.kv.get("counts/live/places"))!.length;
+    assert.ok(written < 5 * kept, `written ${written} bytes to keep ${kept}`);
+    assert.deepEqual(await host.kv.list("counts/next/"), []);
+    puts.length = 0;
+    await startTally(host.kv, true, n, "2026-12-25T01:00:00Z");
+    await promoteTally(host, n, "2026-12-25T01:00:00Z", n, tallyItems(upTo(n).map(item), emptyTally(n)));
+    assert.deepEqual(puts, [], "the same places are not written again");
     assert.deepEqual(places, [...places].sort((a, b) => b.released - a.released || (a.id < b.id ? -1 : 1)), "newest first");
   });
 });

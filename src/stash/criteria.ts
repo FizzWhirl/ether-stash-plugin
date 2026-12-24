@@ -30,12 +30,17 @@ export class UnsupportedFilter extends Error {
   }
 }
 
+/** What makes a list too long: a Viewer's history, the names picked, or a random order. */
+type TooLongOf = "history" | "names" | "random";
+
 /** A list over more Scenes than can be read before the app stops waiting (`by-ids.ts`, `LeftOut` in `paging.ts`): refused, never answered short. */
 export class ListTooLong extends Error {
   readonly code = "LIST_TOO_LONG";
-  constructor(scenes: number, of: "history" | "names" = "history") {
+  constructor(scenes: number, of: TooLongOf = "history") {
     super(
-      of === "history"
+      of === "random"
+        ? "This list takes longer to read in random order than the app waits. Sort it another way, or narrow its filter."
+        : of === "history"
         ? `This list reads your history of ${scenes} Scenes, too many to list before the app stops waiting. Narrow it by rating, play count or last played.`
         : `This list has more than ${scenes} Scenes of the names picked, too many to list before the app stops waiting. Pick fewer names.`,
     );
@@ -47,7 +52,7 @@ export class ListTooLong extends Error {
 const REPLY_MS = 1_000;
 
 /** Refuses a list that `answerBy` leaves no time to read on; asked before each browse of one. */
-export function inTime(answerBy: number | undefined, scenes: number, of?: "history" | "names"): void {
+export function inTime(answerBy: number | undefined, scenes: number, of?: TooLongOf): void {
   if (answerBy !== undefined && Date.now() > answerBy - REPLY_MS) throw new ListTooLong(scenes, of);
 }
 
