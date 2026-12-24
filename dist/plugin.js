@@ -4533,7 +4533,8 @@
     const parts = httpParts(origin);
     if (!parts) return false;
     const host = parts.hostname.startsWith("[") ? parts.hostname.slice(1, parts.hostname.indexOf("]")) : parts.hostname;
-    if (host === "localhost" || host.endsWith(".local") || host === "::1" || /^fe80:|^f[cd]/.test(host)) return false;
+    if (host === "localhost" || host.endsWith(".local") || host === "::1") return false;
+    if (/^(?:fe[89ab]|f[cd][0-9a-f])[0-9a-f]:/.test(host)) return false;
     const v4 = /^(\d+)\.(\d+)\.(\d+)\.(\d+)$/.exec(host);
     if (v4) {
       const [a, b] = [Number(v4[1]), Number(v4[2])];
@@ -25823,24 +25824,23 @@ ${phrase}`);
     if (out) return out;
     const fields = OBJECT_TYPES[concrete] ?? OBJECT_TYPES[declared];
     const byKey = /* @__PURE__ */ new Map();
-    const walk2 = (list, depth) => {
-      if (depth > 32) return;
-      for (const s of list) {
-        if (s.kind === "fragment") {
-          if (applies(s.typeCondition, concrete, declared)) walk2(s.selections, depth + 1);
-          continue;
-        }
-        const had = byKey.get(s.key);
-        if (had) {
-          if (s.selections) had.selections = had.selections ? [...had.selections, ...s.selections] : s.selections;
-        } else {
-          const spelled = fields?.[s.name];
-          byKey.set(s.key, { key: s.key, name: s.name, type: spelled ? parseType(spelled) : void 0, selections: s.selections });
-        }
+    const spread = /* @__PURE__ */ new Set();
+    const left = [...selections].reverse();
+    for (let s = left.pop(); s; s = left.pop()) {
+      if (s.kind === "fragment") {
+        if (spread.has(s.selections) || !applies(s.typeCondition, concrete, declared)) continue;
+        spread.add(s.selections);
+        for (let i = s.selections.length - 1; i >= 0; i--) left.push(s.selections[i]);
+        continue;
       }
-    };
-    walk2(selections, 0);
-    out = [...byKey.values()];
+      let field = byKey.get(s.key);
+      if (!field) byKey.set(s.key, field = { name: s.name, parts: [] });
+      if (s.selections) field.parts.push(s.selections);
+    }
+    out = [...byKey].map(([key, { name, parts }]) => {
+      const spelled = fields?.[name];
+      return { key, name, type: spelled ? parseType(spelled) : void 0, selections: parts.length > 1 ? parts.flat() : parts[0] ?? null };
+    });
     byType.set(cacheKey, out);
     return out;
   }

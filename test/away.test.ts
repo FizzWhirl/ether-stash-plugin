@@ -45,8 +45,8 @@ const order = async (host: MemoryHost, item: unknown, now = NOW) =>
 
 describe("away from home", () => {
   it("tells home addresses from away ones", () => {
-    for (const home of ["http://192.168.1.10:32720", "http://10.0.0.2", "http://172.20.1.1", "http://127.0.0.1:32720", "http://mac.local:32720", "http://[::1]:32720"]) assert.equal(isAway(home), false, home);
-    for (const away of ["http://media.tail0000.ts.net:32720", "http://100.64.0.10:32720", "https://media.example.com"]) assert.equal(isAway(away), true, away);
+    for (const home of ["http://192.168.1.10:32720", "http://10.0.0.2", "http://172.20.1.1", "http://127.0.0.1:32720", "http://mac.local:32720", "http://[::1]:32720", "http://[fd12:3456::1]:32720", "http://[fc00::1]", "http://[fe80::1]:32720"]) assert.equal(isAway(home), false, home);
+    for (const away of ["http://media.tail0000.ts.net:32720", "http://100.64.0.10:32720", "https://media.example.com", "https://fdroid.example.com", "https://fcmedia.example.com:32720", "http://[2001:db8::1]:32720", "http://[fd::1]"]) assert.equal(isAway(away), true, away);
     assert.equal(isAway(null), false, "no address: as at home");
   });
 

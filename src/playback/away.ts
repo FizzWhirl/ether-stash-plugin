@@ -55,7 +55,10 @@ export function isAway(origin: string | null | undefined): boolean {
   const parts = httpParts(origin);
   if (!parts) return false;
   const host = parts.hostname.startsWith("[") ? parts.hostname.slice(1, parts.hostname.indexOf("]")) : parts.hostname;
-  if (host === "localhost" || host.endsWith(".local") || host === "::1" || /^fe80:|^f[cd]/.test(host)) return false;
+  if (host === "localhost" || host.endsWith(".local") || host === "::1") return false;
+  // IPv6's link-local (fe80::/10) and private (fc00::/7) addresses, by their whole first group and
+  // its colon: `fdroid.example.com` is a name.
+  if (/^(?:fe[89ab]|f[cd][0-9a-f])[0-9a-f]:/.test(host)) return false;
   const v4 = /^(\d+)\.(\d+)\.(\d+)\.(\d+)$/.exec(host);
   if (v4) {
     const [a, b] = [Number(v4[1]), Number(v4[2])];

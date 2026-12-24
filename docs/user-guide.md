@@ -224,7 +224,7 @@ untouched Scenes for** is more than 30, as otherwise what it brought would be re
 its first walk only. So a long window takes hours at first (with ThePornDB alone its days go ahead of the rest of
 Background work until they are all imported, raised days too; with StashDB too they take their turn
 with the other long work, StashDB's build first; either way New releases and the sync take turns with them) and the Catalogue grows by every day it adds: Ether holds at most 2,000,000 items for the add-on. The other What to import choices,
-creator sites included, still apply. Taking a Studio off the list, or lowering the days, makes what
+creator sites included, still apply. Unstarring a Favourite, or lowering the days, makes what
 they brought ordinary: what nobody touched leaves with the Rolling window.
 ThePornDB's JAV titles and its movies are kept only when **ThePornDB's JAV titles** and
 **ThePornDB's movies** are switched on in the ThePornDB tab (both off at first); then they come
