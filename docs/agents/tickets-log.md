@@ -1482,3 +1482,15 @@ Performer, Studio or Tag take StashDB ids only. No kind item field or manifest p
 - **ThePornDB alone with its days at 0:** step 3 is open in the wizard too, until a Studio is imported.
 - **`progressLine` drops the task's name** from the start of the task's own words.
 - **Seams:** the add-on's routes through `handle`; `test/setup-agrees`, `setup-any-app`, `plain-words`, `page-links`, `theporndb-merge`.
+## #175 Performers by fewest Scenes opens empty (2026-12-25)
+
+- **Found:** the search by halves for the first Performer with a Scene needs about 12 StashDB requests; when 8 s ran out it kept
+  only its lower bound and answered no rows, and the next pages read on from there one StashDB page at a time. With several genders
+  listed there was no search at all, so every page read 40 StashDB pages of Performers with no Scene.
+- **Built** (`stash/list-places.ts`): both bounds are kept (`Places.some`), also when a request fails, and the next request goes on by halves,
+  from places kept before this too. Begun again after 10 minutes it looks first where the start was (3 requests, not 12).
+  `leftOutFirst` is now a test on a row, so genders left out all through the list do not matter.
+- **Seam:** `rowsFrom` answers `unfinished` when time or batches ran out before the page's first row; `answeredPage` turns that into
+  `PageNotFoundYet`, a GraphQL error (`PAGE_NOT_FOUND_YET`). Performers, Studios and Tags from StashDB use it.
+- **Decided:** ThePornDB's lists do not: they never answer an error (`theporndb-directory.ts`, "Never an error").
+- **Left:** the first ask on a slow StashDB still takes its 8 s and then says so. No kind item field or manifest permission added.

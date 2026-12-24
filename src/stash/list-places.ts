@@ -12,6 +12,13 @@
 // kept so far puts it, and the pages after it go on from there: right to within a few rows.
 // Places are kept `PLACES_KEEP_MS`; page 1 begins them again after `PLACES_AGAIN_MS`, as the
 // source's own order moves on. They are numbers alone, under a hash of the list asked for.
+//
+// **Fewest Scenes first**, the thousand StashDB pages of Performers with none come before the first
+// one shown (`leftOutFirst`). Where they end is looked for by halves, about ten requests, which a
+// slow StashDB does not answer in one page's time: how far the search got is kept like the places,
+// also when a request fails, and the next page asked goes on from there. Begun again, it looks first
+// where they ended last time. **A page the time ran out on before its first row is `unfinished`**,
+// for the caller to say (`answeredPage`): an empty page would tell the app that the list has ended.
 
 import type { Host } from "../host.ts";
 import { fnvBucket } from "../local/store.ts";
@@ -32,8 +39,8 @@ export interface ListSource<R, T> {
   read: (batch: number) => Promise<{ rows: R[]; total: number } | null>;
   /** The rows of a batch the list shows, in order. */
   keep: (rows: R[]) => T[] | Promise<T[]>;
-  /** The rows left out all come before the first kept: that one is looked for by halves. */
-  leftOutFirst?: boolean;
+  /** Whether a row is one of those left out that all come first: where they end is looked for by halves. */
+  leftOutFirst?: (row: R) => boolean;
   /** The most batches one answer reads. */
   most: number;
   /** When an answer stops reading more (ms). */
@@ -57,6 +64,30 @@ interface Places {
   start: Stretch;
   /** After a jump past `start`. */
   jump?: Stretch;
+  /** The first batch known to hold more than the rows left out first (`leftOutFirst`), or to be past the last. */
+  some?: number;
+}
+
+/** A page of a list, and the list's count. */
+export interface ListPage<T> {
+  count: number;
+  list: T[];
+  /** The time or the batches ran out before the page's first row was found. */
+  unfinished?: true;
+}
+
+/** A page that was not found in one answer's time, said to the Viewer; asked again, it goes on. */
+export class PageNotFoundYet extends Error {
+  constructor() {
+    super("This page took too long to find. Try again: the search goes on from where it stopped.");
+    this.name = "PageNotFoundYet";
+  }
+}
+
+/** The page, unless its time ran out before its first row. */
+export function answeredPage<T>(page: ListPage<T>): ListPage<T> {
+  if (page.unfinished && page.list.length === 0) throw new PageNotFoundYet();
+  return page;
 }
 
 type Bucket = Record<string, Places>;
@@ -106,20 +137,26 @@ export async function knownCount(host: Host, list: string, all: number, size: nu
  * `want` rows of a list from its row `from` (0 the first), and its count. `list` names the list:
  * everything its rows and their order depend on, less the page.
  */
-export async function rowsFrom<R, T>(host: Host, list: string, source: ListSource<R, T>, from: number, want: number): Promise<{ count: number; list: T[] }> {
-  const { size } = source;
+export async function rowsFrom<R, T>(host: Host, list: string, source: ListSource<R, T>, from: number, want: number): Promise<ListPage<T>> {
+  const { size, leftOutFirst } = source;
   const now = Date.now();
   const known = await readPlaces(host, list);
-  const places: Places = known && !(from === 0 && now - known.at > PLACES_AGAIN_MS) ? known : { at: now, used: now, total: 0, start: { first: 1, kept: [0] } };
+  const again = known !== null && from === 0 && now - known.at > PLACES_AGAIN_MS;
+  const places: Places = known && !again ? known : { at: now, used: now, total: 0, start: { first: 1, kept: [0] } };
   const out: T[] = [];
   let reads = 0;
   const more = () => reads === 0 || (reads < source.most && Date.now() < source.deadlineMs);
+  /** The last batch the search for the first rows found some in, which the page then starts with. */
+  let found: { n: number; got: { rows: R[]; total: number } } | undefined;
 
   /** Reads one batch of a stretch, noting the place after it; null when it cannot be read now. */
   async function batch(s: Stretch, i: number): Promise<T[] | null> {
     const n = s.first + i;
-    reads++;
-    const got = await source.read(n);
+    let got = found?.n === n ? found.got : null;
+    if (!got) {
+      reads++;
+      got = await source.read(n);
+    }
     if (!got) return null;
     places.total = got.total;
     const kept = await source.keep(got.rows);
@@ -130,45 +167,76 @@ export async function rowsFrom<R, T>(host: Host, list: string, source: ListSourc
     return kept;
   }
 
-  // The first batch says what share is kept, for a page past the places known.
-  let first: T[] | null | undefined;
-  if (nextBatch(places.start) === 1) first = await batch(places.start, 0);
-  if (source.leftOutFirst && first?.length === 0 && !places.start.end) {
-    // Every batch up to `none` keeps nothing; `some` keeps rows, or is past the last.
-    let none = 1;
-    let some = Math.ceil(places.total / size) + 1;
-    while (some - none > 1 && more()) {
-      const middle = Math.floor((none + some) / 2);
+  /**
+   * Moves the start to the last batch of nothing but rows left out first, as far as the time goes:
+   * whether it was found.
+   */
+  async function findStart(leftOut: (row: R) => boolean): Promise<boolean> {
+    // Every batch up to `none` holds only rows left out first; `some` holds others, or is past the last.
+    let none = nextBatch(places.start) - 1;
+    let some = places.some ?? Math.ceil(places.total / size) + 1;
+    // Where they ended last time, then a little to either side.
+    const last = again ? known!.start.first : 0;
+    const near = last > 1 ? [last, last + 1, last - 1, last + 4, last - 4, known!.some ?? 0] : [];
+    while (some - none > 1) {
+      if (!more()) return false;
+      const middle = near.find((n) => n > none && n < some) ?? Math.floor((none + some) / 2);
       reads++;
       const got = await source.read(middle);
-      if (!got) break;
-      if ((await source.keep(got.rows)).length > 0) some = middle;
-      else none = middle;
+      if (!got) return false;
+      if (got.rows.length > 0 && got.rows.every(leftOut)) {
+        none = middle;
+        places.start = { first: none, kept: [0, 0] };
+        delete places.jump;
+      } else {
+        some = places.some = middle;
+        found = { n: middle, got };
+      }
     }
-    places.start = { first: none, kept: [0, 0] };
-    first = undefined;
+    return true;
   }
-  const stretch = first === null ? null : stretchFor(places, from, size, source.most);
-  if (stretch) {
-    let i = 0;
-    while (i + 1 < stretch.kept.length && stretch.kept[i + 1]! <= from) i++;
-    let skip = from - stretch.kept[i]!;
-    if (first && stretch === places.start && i === 0) {
-      out.push(...first.slice(skip));
-      skip = Math.max(0, skip - first.length);
-      i++;
+
+  let stretch: Stretch | null = null;
+  let unfinished = false;
+  try {
+    // The first batch says what share is kept, for a page past the places known.
+    let first: T[] | null | undefined;
+    if (nextBatch(places.start) === 1) first = await batch(places.start, 0);
+    if (first !== null) {
+      if (leftOutFirst && reached(places.start) === 0 && !places.start.end) unfinished = !(await findStart(leftOutFirst));
+      if (!unfinished) stretch = stretchFor(places, from, size, source.most);
     }
-    for (; out.length < want && more(); i++) {
-      if (i === stretch.kept.length - 1 && stretch.end) break;
-      const kept = await batch(stretch, i);
-      if (!kept) break;
-      out.push(...kept.slice(skip));
-      skip = Math.max(0, skip - kept.length);
+    if (stretch) {
+      let i = 0;
+      while (i + 1 < stretch.kept.length && stretch.kept[i + 1]! <= from) i++;
+      let skip = from - stretch.kept[i]!;
+      if (first && stretch === places.start && stretch.first === 1 && i === 0) {
+        out.push(...first.slice(skip));
+        skip = Math.max(0, skip - first.length);
+        i++;
+      }
+      for (; out.length < want; i++) {
+        if (i === stretch.kept.length - 1 && stretch.end) break;
+        if (found?.n !== stretch.first + i && !more()) {
+          unfinished = true;
+          break;
+        }
+        const kept = await batch(stretch, i);
+        if (!kept) break;
+        out.push(...kept.slice(skip));
+        skip = Math.max(0, skip - kept.length);
+      }
     }
+  } finally {
+    // Also when StashDB fails midway: what was read so far is not asked again.
+    if (nextBatch(places.start) > 1) await keepPlaces(host, list, places);
   }
-  if (nextBatch(places.start) > 1) await keepPlaces(host, list, places);
   const rows = out.slice(0, want);
-  return { count: Math.max(countOf(places, size), rows.length > 0 ? from + rows.length : 0), list: rows };
+  return {
+    count: Math.max(countOf(places, size), rows.length > 0 ? from + rows.length : 0),
+    list: rows,
+    ...(unfinished && rows.length === 0 ? { unfinished: true as const } : {}),
+  };
 }
 
 /** The stretch a page is read from: one that holds its first row, or can be read on to it, else a new jump; null past the list's end. */
