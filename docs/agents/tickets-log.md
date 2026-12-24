@@ -1429,7 +1429,8 @@ Performer, Studio or Tag take StashDB ids only. No kind item field or manifest p
 - **A damaged value never jams a task:** it reads as empty, and `change` or `drop` keeps a copy at `damaged/<key>`. The Merge log is put
   together again from its keys; the Merges of a damaged log key are passed over, so a Viewer's history of those stays on the old id. Damaged
   redirects are read from the proposed twins by the removal (`mergedIntoScene`), and written again (`mendRedirects`) by the next Merge in their
-  key, the daily check and a run's start, before it drops proposals. Only a twin whose item is hidden is written: not every proposal was Merged.
+  key, the daily check, a run's start before it drops proposals, and a removal pass's start (without a StashDB key too). The removal also skips
+  every hidden `tpdb-` item: only a Merge hides one. A hidden StashDB Scene (`local/deleted.ts`) is judged as any other. Only a twin whose item is hidden is written: not every proposal was Merged.
 - **`readSettings` and `readSecret`** (`secret.ts`) throw. Only Ether's "is not saved" means no key. A step or `wanted` that throws is tried
   again by the Background work; pages catch it (`isSaved`, `scanStateForPage`), and Viewers' lists go by the settings the instance
   read last (`settingsForViewer`). A task that cannot read its key is not wanted, so nothing would say why: Needs attention tries the keys and

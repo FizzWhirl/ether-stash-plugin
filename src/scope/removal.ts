@@ -42,10 +42,11 @@ import { SCENE_LEVEL } from "../catalogue/item.ts";
 import { sourceOfId } from "../catalogue/scene-id.ts";
 import { inScopeByDate, readSettings, rollingWindowIn, scopeHoldsAll, scopeIn, scopeNarrowed, stashDbAllKept, stashDbKeptByDateDays, thePornDBKeptByDateDays, thePornDBRecentDaysIn, type StashDbScope } from "../catalogue/scope.ts";
 import { kvRecords } from "../kv-records.ts";
+import { isHiddenFromLists } from "../local/file-marks.ts";
 import { count, n } from "../numbers.ts";
 import { ReleaseStore } from "../playback/store.ts";
 import { holdsThePornDBScenes } from "../theporndb/keep.ts";
-import { mergedInto, mergedIntoScene } from "../theporndb/merged.ts";
+import { mendRedirects, mergedInto, mergedIntoScene } from "../theporndb/merged.ts";
 import { endTurn, takeTurn, TURN_WAIT_MS } from "../theporndb/turns.ts";
 import { QUEUE } from "../work/chooser.ts";
 import { stopped, type Task, type TaskStep } from "../work/task.ts";
@@ -204,7 +205,9 @@ async function judge(host: Host, items: KindItemInput[], settings: Record<string
   const touched = await touchedCheck(host, mergedFrom);
   const out: Verdicts = { remove: [], due: [], dueNext: new Set(), inScope: 0, lookedUp: 0 };
   for (const item of scenes) {
-    if (merged.has(item.id.toLowerCase())) continue;
+    // A Merged ThePornDB Scene, by its redirect or, that lost to a damaged key, by its hidden item,
+    // which only a Merge hides. A StashDB Scene is hidden only while its history moves (`local/deleted.ts`).
+    if (merged.has(item.id.toLowerCase()) || (sourceOfId(item.id) === "theporndb" && isHiddenFromLists(item))) continue;
     const held = heldSceneOf(item);
     const dated = dateDayOf(item);
     // In the Scope by its date: StashDB's (from its year on, or its Recent days), or ThePornDB's Recent days.
@@ -279,6 +282,8 @@ async function passStep(host: Host, now: number): Promise<TaskStep> {
     return { done: true, progress: "No untouched Scenes to remove." };
   }
   const pass = state.pass ?? freshPass(now, scopeIn(settings));
+  // As a pass starts, with a StashDB key or none: the Merge task, which mends them too, needs one.
+  if (pass.cursor === "") await mendRedirects(host);
   const page = await host.kinds.items(KIND, pass.cursor, PAGE);
   const reads = watchedReads(host);
   // The published due list, read in step with the walk; its pages a recent Viewer has not swept name nothing.

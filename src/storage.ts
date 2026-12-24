@@ -140,8 +140,9 @@ export function describeUsage(usage: KvUsage): string {
 /**
  * A kv value read as JSON; null when absent, unreadable, or not of the shape `fits` asks for. The
  * callers' "else the default" is theirs (`?? { entries: [] }`). For caches, hints, queues that fill
- * again and what a page shows, whose loss costs a request or a row. What is kept for good, a
- * position is read through `kvRecords` (`kv-records.ts`), which never takes a failed read for nothing.
+ * again and what a page shows, whose loss costs a request or a row. Records
+ * kept for good and tasks' positions are read through `kvRecords` (`kv-records.ts`), which never
+ * takes a failed read for nothing.
  */
 export async function readJSON<T>(kv: Pick<KvService, "get">, key: string, fits: (v: T) => boolean = () => true): Promise<T | null> {
   try {

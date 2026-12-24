@@ -22925,6 +22925,7 @@ Answer with the JSON object only.` }
   init_scene_id();
   init_scope();
   init_kv_records();
+  init_file_marks();
   init_numbers();
   init_store();
   init_keep();
@@ -23616,7 +23617,7 @@ Answer with the JSON object only.` }
     const touched = await touchedCheck(host, mergedFrom);
     const out = { remove: [], due: [], dueNext: /* @__PURE__ */ new Set(), inScope: 0, lookedUp: 0 };
     for (const item of scenes3) {
-      if (merged2.has(item.id.toLowerCase())) continue;
+      if (merged2.has(item.id.toLowerCase()) || sourceOfId(item.id) === "theporndb" && isHiddenFromLists(item)) continue;
       const held2 = heldSceneOf2(item);
       const dated = dateDayOf(item);
       let byItsDate;
@@ -23681,6 +23682,7 @@ Answer with the JSON object only.` }
       return { done: true, progress: "No untouched Scenes to remove." };
     }
     const pass = state.pass ?? freshPass(now, scopeIn(settings));
+    if (pass.cursor === "") await mendRedirects(host);
     const page = await host.kinds.items(KIND, pass.cursor, PAGE);
     const reads = watchedReads(host);
     const cursor = await openDue(host.kv, pass.duePage, dayOf(now), (list) => pagesSweptByAll(reads.host.kv, list, dayOf(now)));
