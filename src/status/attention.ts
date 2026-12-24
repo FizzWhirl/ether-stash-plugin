@@ -27,12 +27,14 @@ import { KEY_PLACE, stashdbOn } from "../catalogue/integration.ts";
 import { readState, type CatalogueState } from "../catalogue/job.ts";
 import { isSaved, reasonOf } from "../secret.ts";
 import { readApiKey } from "../stashdb/key.ts";
-import { readSettings, SCOPE_UNCHOSEN_TEXT, SETUP_PLACE, stashDbScopeUnchosen } from "../catalogue/scope.ts";
+import { readSettings, SETUP_PLACE, stashDbScopeMissing } from "../catalogue/scope.ts";
 import { n } from "../numbers.ts";
+import { plainFailure } from "../plain-failure.ts";
 import type { Host, KvUsage } from "../host.ts";
 import { type HeldLoss, type ScanState, scanStateForPage } from "../local/scan.ts";
 import { describeUsage, fullness, kvUsage, NEAR_FULL } from "../storage.ts";
 import { readSetup, sourceKeys, type SetupRecord, type SourceKeys } from "./setup.ts";
+import { relative, type Place } from "./view.ts";
 import { readThePornDBKey, THEPORNDB_KEY_PLACE } from "../theporndb/key.ts";
 import { KEY_REMOVED_TEXT } from "../theporndb/key-removed.ts";
 import { THEPORNDB_KEY_REJECTED } from "../theporndb/refusals.ts";
@@ -66,12 +68,14 @@ export interface AttentionFacts {
   thePornDBLastError: { message: string; at: number } | null;
   usage: KvUsage | null;
   held: HeldLoss | undefined;
+  /** The time a page is drawn, for how long ago; absent for health, whose reason Ether stores again whenever it changes. */
+  now?: number;
   /** Background work's tasks wanted more than twice their period without a step. */
   overdue: Overdue[];
   /** StashDB's key removed while the Catalogue holds StashDB's Scenes and a ThePornDB token is saved (`key-removed.ts`). */
   stashDbKeyRemoved: boolean;
-  /** StashDB's key saved and no Scope chosen (`catalogue/scope.ts`): nothing is built. */
-  stashDbScopeUnchosen: boolean;
+  /** StashDB's key saved and no Scope chosen, so nothing is built: what to choose (`scopeMissing`, `catalogue/scope.ts`); null otherwise. */
+  stashDbScopeMissing: string | null;
   /**
    * StashDB's key saved and not rejected, its card on and its Scope chosen, and the first build not asked for: none of its Scenes are imported
    * (as `buildWanted`, `catalogue/job.ts`, from the set-up record). Only with ThePornDB's token saved, or once its Scenes were kept: they make all look well; without, set-up itself says it (`nothingYet`).
@@ -94,8 +98,8 @@ export interface AttentionRead {
   unread: Unread;
   /** Whether StashDB's card is on (`stashdbOn`). */
   stashDbOn: boolean;
-  /** Whether StashDB's Scope waits for the Owner (`stashDbScopeUnchosen`); read only with StashDB's key saved. */
-  scopeUnchosen: boolean;
+  /** What StashDB's Scope waits for the Owner to choose (`stashDbScopeMissing`), or null; read only with StashDB's key saved. */
+  scopeMissing: string | null;
 }
 
 /** The facts in what was read. */
@@ -107,9 +111,10 @@ export const attentionFacts = (read: AttentionRead): AttentionFacts => ({
   usage: read.usage,
   held: read.scan.held,
   overdue: overdueTasks(read.work, read.now),
+  now: read.now,
   stashDbKeyRemoved: !read.keySaved && read.thePornDBKeySaved && !!read.state && (read.state.scenesSince !== null || read.state.run !== null),
-  stashDbScopeUnchosen: read.keySaved && read.scopeUnchosen,
-  stashDbUnbuilt: sourceKeys(read).stashdb === "ok" && read.stashDbOn && (read.thePornDBKeySaved || read.record.newScenesKept !== undefined || read.record.studioImported !== undefined) && !read.scopeUnchosen && read.record.buildStarted === undefined && read.state !== null && read.state.scenesSince === null && read.state.run === null,
+  stashDbScopeMissing: read.keySaved ? read.scopeMissing : null,
+  stashDbUnbuilt: sourceKeys(read).stashdb === "ok" && read.stashDbOn && (read.thePornDBKeySaved || read.record.newScenesKept !== undefined || read.record.studioImported !== undefined) && read.scopeMissing === null && read.record.buildStarted === undefined && read.state !== null && read.state.scenesSince === null && read.state.run === null,
 });
 
 export interface AttentionReason {
@@ -119,6 +124,16 @@ export interface AttentionReason {
   /** What is wrong and what to do, as sentences. */
   text: string;
   tone: "negative" | "warning";
+  /** The page it is put right on, or read more of; null when that is the Status page itself. */
+  place: Place | null;
+}
+
+/** A failed sync in plain words, with how long ago when `now` is given, and what happens next. */
+function syncFailed(source: "StashDB" | "ThePornDB", error: { message: string; failure?: string }, at: number, now: number | undefined): string {
+  const { words, noAnswer } = plainFailure(error);
+  const ago = now !== undefined && Number.isFinite(at) ? relative(at, now) : null;
+  if (noAnswer) return `${words} ${ago ?? "at its last sync"}. Nothing to do: the sync is tried again within the hour, and your Scenes still browse and play.`;
+  return `The last ${source} sync failed${ago ? ` ${ago}` : ""}: ${words}. It is tried again within the hour; Diagnostics has the whole error.`;
 }
 
 /** The reasons these facts give, in the order the Owner should read them: faults before warnings, since Test says the first alone. */
@@ -126,35 +141,33 @@ export function attentionReasons(facts: AttentionFacts): AttentionReason[] {
   const reasons: AttentionReason[] = [];
   const { lastError, usage, held } = facts;
   const { keys, unread } = facts;
-  if (unread.stashdb !== undefined) reasons.push({ key: "key-unread", label: "StashDB API key", text: `Ether could not read the saved StashDB API key (${unread.stashdb}). Background work that needs it waits until it can. If this stays, save the key again on ${KEY_PLACE}.`, tone: "negative" });
-  if (unread.thePornDB !== undefined) reasons.push({ key: "theporndb-key-unread", label: "ThePornDB API token", text: `Ether could not read the saved ThePornDB API token (${unread.thePornDB}). Background work that needs it waits until it can. If this stays, save the token again on ${THEPORNDB_KEY_PLACE}.`, tone: "negative" });
-  if (unread.settings !== undefined) reasons.push({ key: "settings-unread", label: "Settings", text: `Ether could not read the add-on's settings (${unread.settings}). Background work that needs them waits until it can.`, tone: "negative" });
+  if (unread.stashdb !== undefined) reasons.push({ key: "key-unread", label: "StashDB API key", text: `Ether could not read the saved StashDB API key (${unread.stashdb}). Background work that needs it waits until it can. If this stays, save the key again on ${KEY_PLACE}.`, tone: "negative", place: "integrations" });
+  if (unread.thePornDB !== undefined) reasons.push({ key: "theporndb-key-unread", label: "ThePornDB API token", text: `Ether could not read the saved ThePornDB API token (${unread.thePornDB}). Background work that needs it waits until it can. If this stays, save the token again on ${THEPORNDB_KEY_PLACE}.`, tone: "negative", place: "integrations" });
+  if (unread.settings !== undefined) reasons.push({ key: "settings-unread", label: "Settings", text: `Ether could not read the add-on's settings (${unread.settings}). Background work that needs them waits until it can.`, tone: "negative", place: null });
   if (keys.stashdb === "missing" && keys.thePornDB === "missing") {
-    reasons.push({ key: "key-missing", label: "Catalogue source", text: `Add a StashDB API key on ${KEY_PLACE}, or a ThePornDB API token on ${THEPORNDB_KEY_PLACE}.`, tone: "warning" });
+    reasons.push({ key: "key-missing", label: "Catalogue source", text: `Add a StashDB API key on ${KEY_PLACE}, or a ThePornDB API token on ${THEPORNDB_KEY_PLACE}.`, tone: "warning", place: "integrations" });
   }
-  if (keys.stashdb === "rejected") reasons.push({ key: "key-rejected", label: "StashDB API key", text: `StashDB rejected the API key; check it on ${KEY_PLACE}.`, tone: "negative" });
-  if (keys.thePornDB === "rejected") reasons.push({ key: "theporndb-key-rejected", label: "ThePornDB API token", text: `ThePornDB rejected the API token; check it on ${THEPORNDB_KEY_PLACE}.`, tone: "negative" });
-  if (facts.stashDbKeyRemoved) reasons.push({ key: "stashdb-key-removed", label: "StashDB API key", text: `${KEY_REMOVED_TEXT}. Add it again on ${KEY_PLACE}.`, tone: "warning" });
-  if (facts.stashDbScopeUnchosen && keys.stashdb !== "rejected") reasons.push({ key: "stashdb-scope-unchosen", label: "StashDB's Scope", text: `${SCOPE_UNCHOSEN_TEXT} ${SETUP_PLACE}.`, tone: "warning" });
-  if (facts.stashDbUnbuilt) reasons.push({ key: "stashdb-unbuilt", label: "StashDB", text: `StashDB's Scenes are not imported yet. Press Build the Catalogue ${SETUP_PLACE}.`, tone: "warning" });
-  if (keys.stashdb === "ok" && lastError) {
-    const why = lastError.message.replace(/\.+$/, "");
-    reasons.push({ key: "sync-failed", label: "StashDB sync failed", text: `The last StashDB sync failed (${lastError.at}): ${why}. It is tried again within the hour.`, tone: "negative" });
-  }
+  if (keys.stashdb === "rejected") reasons.push({ key: "key-rejected", label: "StashDB API key", text: `StashDB rejected the API key; check it on ${KEY_PLACE}.`, tone: "negative", place: "integrations" });
+  if (keys.thePornDB === "rejected") reasons.push({ key: "theporndb-key-rejected", label: "ThePornDB API token", text: `ThePornDB rejected the API token; check it on ${THEPORNDB_KEY_PLACE}.`, tone: "negative", place: "integrations" });
+  if (facts.stashDbKeyRemoved) reasons.push({ key: "stashdb-key-removed", label: "StashDB API key", text: `${KEY_REMOVED_TEXT}. Add it again on ${KEY_PLACE}.`, tone: "warning", place: "integrations" });
+  if (facts.stashDbScopeMissing !== null && keys.stashdb !== "rejected") reasons.push({ key: "stashdb-scope-unchosen", label: "StashDB's Scope", text: `${facts.stashDbScopeMissing} ${SETUP_PLACE}.`, tone: "warning", place: "setup" });
+  if (facts.stashDbUnbuilt) reasons.push({ key: "stashdb-unbuilt", label: "StashDB", text: `StashDB's Scenes are not imported yet. Press Build the Catalogue ${SETUP_PLACE}.`, tone: "warning", place: "setup" });
+  // A refused key accepted since, by Test or in set-up, is put right, though the sync has not run again.
+  if (keys.stashdb === "ok" && lastError && lastError.failure !== "key_rejected") reasons.push({ key: "sync-failed", label: "StashDB sync failed", text: syncFailed("StashDB", lastError, Date.parse(lastError.at), facts.now), tone: "negative", place: "diagnostics" });
   // A rejected token says so in its own reason; a removed one is no failure (the Catalogue panel's ThePornDB row says it).
   const tpdbError = facts.thePornDBLastError;
   if (keys.thePornDB === "ok" && tpdbError && tpdbError.message !== THEPORNDB_KEY_REJECTED) {
-    reasons.push({ key: "theporndb-sync-failed", label: "ThePornDB sync failed", text: `The last ThePornDB sync failed (${new Date(tpdbError.at).toISOString()}): ${tpdbError.message.replace(/\.+$/, "")}. It is tried again within the hour.`, tone: "negative" });
+    reasons.push({ key: "theporndb-sync-failed", label: "ThePornDB sync failed", text: syncFailed("ThePornDB", tpdbError, tpdbError.at, facts.now), tone: "negative", place: "diagnostics" });
   }
   if (usage && fullness(usage) >= NEAR_FULL) {
-    reasons.push({ key: "storage-full", label: "Storage", text: `Storage is ${Math.round(fullness(usage) * 100)}% full; old Releases are being dropped. ${describeUsage(usage)}`, tone: "warning" });
+    reasons.push({ key: "storage-full", label: "Storage", text: `This add-on's storage is ${Math.round(fullness(usage) * 100)}% full. Once it is full, its oldest Releases are dropped, and found again when played. ${describeUsage(usage)}`, tone: "warning", place: "diagnostics" });
   }
   if (held) {
-    const files = `${n(held.files)} ${held.files === 1 ? "file" : "files"}`;
-    reasons.push({ key: "scan-held", label: "Local library scan", text: `A scan of your folders is held back: ${files} would be marked Missing. Confirm the loss on the Local library page.`, tone: "warning" });
+    const files = held.files === 1 ? "1 file is" : `${n(held.files)} files are`;
+    reasons.push({ key: "scan-held", label: "Local library scan", text: `A folder scan is held back: ${files} gone from your folders. If a disk is not connected, connect it; if you removed them, press Mark these files Missing on the Local library page.`, tone: "warning", place: "local" });
   }
   for (const task of facts.overdue) {
-    reasons.push({ key: `work-overdue-${task.id}`, label: "Background work", text: `${task.name} has waited ${task.waited} to run, more than twice its usual wait. Press its Run now under Background work.`, tone: "warning" });
+    reasons.push({ key: `work-overdue-${task.id}`, label: "Background work", text: `${task.name} has been due for ${task.waited}, more than twice its usual wait. Press its Run now under Background work.`, tone: "warning", place: null });
   }
   return [...reasons.filter((r) => r.tone === "negative"), ...reasons.filter((r) => r.tone !== "negative")];
 }
@@ -171,16 +184,16 @@ export const besideChecklist = (reasons: AttentionReason[], finished: boolean) =
 /** The facts, read for the health route. The catalogue job's state is not read without either key. */
 export async function readAttentionFacts(host: Host, now = Date.now()): Promise<AttentionFacts> {
   const [keySaved, thePornDBKeySaved] = await Promise.all([isSaved(readApiKey(host)), isSaved(readThePornDBKey(host))]);
-  const [state, thePornDBFailure, usage, scan, record, work, scopeUnchosen, stashDbOn, unread] = await Promise.all([
+  const [state, thePornDBFailure, usage, scan, record, work, scopeMissing, stashDbOn, unread] = await Promise.all([
     keySaved || thePornDBKeySaved ? readState(host) : null,
     thePornDBKeySaved ? thePornDBSyncFailure(host).catch(() => null) : null,
     kvUsage(host.kv),
     scanStateForPage(host),
     readSetup(host.kv),
     readWorkFacts(host),
-    keySaved ? stashDbScopeUnchosen(host).catch(() => false) : false,
+    keySaved ? stashDbScopeMissing(host).catch(() => null) : null,
     stashdbOn(host).catch(() => true),
     readUnread(host),
   ]);
-  return attentionFacts({ unread, keySaved, thePornDBKeySaved, record, state, thePornDBFailure, usage, scan, work, now, scopeUnchosen, stashDbOn });
+  return attentionFacts({ unread, keySaved, thePornDBKeySaved, record, state, thePornDBFailure, usage, scan, work, now, scopeMissing, stashDbOn });
 }

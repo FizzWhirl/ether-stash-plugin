@@ -255,7 +255,7 @@ export async function windowStep(host: Host, now: number): Promise<TaskStep> {
 
 /**
  * The window's progress as the Status page and the set-up wizard show it, "3 of 7 days, 1,234
- * Scenes kept", and ", 2 days walked again" once any day of the last `LAST_AGE` was; null while it
+ * Scenes kept", and "; 2 days checked again" once any day of the last `LAST_AGE` was; null while it
  * is off. The days counted are those in the window now.
  */
 export async function windowProgress(host: Host, now: number): Promise<string | null> {
@@ -265,7 +265,7 @@ export async function windowProgress(host: Host, now: number): Promise<string | 
   const kept = state.total ?? 0;
   const again = Object.entries(state.again ?? {}).filter(([d, a]) => (a.times ?? 0) > 0 && ageOf(d, now) <= LAST_AGE).length;
   const said = `${n(walked)} of ${n(days.length)} ${days.length === 1 ? "day" : "days"}, ${n(kept)} ${kept === 1 ? "Scene" : "Scenes"} kept`;
-  return again > 0 ? `${said}, ${n(again)} ${again === 1 ? "day" : "days"} walked again` : said;
+  return again > 0 ? `${said}; ${n(again)} ${again === 1 ? "day" : "days"} checked again` : said;
 }
 
 /**
@@ -291,6 +291,7 @@ const windowWanted = async (host: Host, now: number): Promise<boolean> => (await
 export const thePornDBWideningTask: Task = {
   id: "theporndb-new-releases",
   name: "New Scenes from ThePornDB",
+  does: "Imports ThePornDB's days to import, then each new day",
   sources: ["theporndb"],
   periodMs: QUEUE_PERIOD_MS,
   wanted: windowLevel,

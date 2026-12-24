@@ -20,6 +20,7 @@ import { FakeStashDB } from "../src/testing/fake-stashdb.ts";
 import { localFilesPlayed } from "../src/testing/local-play.ts";
 import { facetFilter, MemoryHost } from "../src/testing/memory-host.ts";
 import { restartInstanceForTest } from "../src/instance-memory.ts";
+import { panelTitles } from "./status-helpers.ts";
 
 const ROOT = "/Volumes/media/own";
 const MD5 = "9e107d9d372bb6826bd81d3542a419d6";
@@ -133,7 +134,7 @@ async function unmatched(ctx: Ctx): Promise<string[]> {
 /** The page's panels, each by its title's string key. */
 async function panelKeys(host: MemoryHost): Promise<string[]> {
   const { spec } = (await handle({ method: "GET", path: LOCAL_LIBRARY_PAGE }, host)).body as unknown as LocalLibraryPage;
-  return (spec.body as readonly { title: string }[]).map((b) => b.title.slice(3));
+  return panelTitles(spec).map((t) => t!.slice(3));
 }
 
 async function page(host: MemoryHost): Promise<LocalLibraryPage["data"]> {

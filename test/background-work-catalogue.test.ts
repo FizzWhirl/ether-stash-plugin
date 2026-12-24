@@ -153,7 +153,7 @@ describe("the catalogue button", () => {
     const w = await world();
     const pressed = await post(w, "/ether/action/catalogue");
     assert.equal(backgroundJob(pressed), null, "no job runs a build through playback");
-    assert.deepEqual(pressed.toast, { text: "The StashDB build starts within a few minutes", kind: "info" });
+    assert.deepEqual(pressed.toast, { text: "The StashDB build starts within 15 minutes", kind: "info" });
     assert.equal((await post(w, WORK_SCHEDULE)).job, WORK_JOB);
     await runJob(w);
     assert.match(w.lines[0]!.line, /^StashDB sync: /, "the first build before upkeep: nothing else works without it");
@@ -217,7 +217,7 @@ describe("the catalogue button", () => {
     assert.match(String(first.progress), /^StashDB sync: StashDB unreachable/);
     assert.equal(first.done, false);
     const pressed = await post(w, "/ether/action/catalogue");
-    assert.deepEqual(pressed.toast, { text: "StashDB sync is running", kind: "info" });
+    assert.deepEqual(pressed.toast, { text: "StashDB sync is already running", kind: "info" });
     assert.equal(pressed.job, RUN_NOW_JOB, "the Run now job carries the run on");
   }));
 
@@ -255,7 +255,7 @@ describe("Run now on the catalogue", () => {
   it("has nothing to do before the first build is asked for", withClock(async () => {
     const w = await world();
     const pressed = await post(w, "/ether/action/run-task", { params: { task: "catalogue" } });
-    assert.deepEqual(pressed.toast, { text: "StashDB sync: nothing to do", kind: "info" });
+    assert.deepEqual(pressed.toast, { text: "StashDB sync has nothing to do now", kind: "info" });
     assert.equal(pressed.job, undefined);
   }));
 });

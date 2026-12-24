@@ -104,11 +104,11 @@ describe("a run whose queues are empty", () => {
     let polled = T0 - 20 * MIN;
     let left = 5;
     const tasks: Task[] = [
-      { id: "feed", name: "New releases", periodMs: 30 * MIN, runNow: async () => true,
+      { id: "feed", name: "New releases", does: "", periodMs: 30 * MIN, runNow: async () => true,
         wanted: async (_host, now) => (now - polled >= 30 * MIN ? UPKEEP : null),
         nextDueAt: async () => polled + 30 * MIN,
         step: async (_host, now) => ((polled = now), fed.push(now), { done: true, progress: "read" }) },
-      { id: "queue", name: "Queue", periodMs: 15 * MIN, runNow: async () => true,
+      { id: "queue", name: "Queue", does: "", periodMs: 15 * MIN, runNow: async () => true,
         wanted: async () => (left > 0 ? QUEUE : null),
         step: async () => (at(Date.now() + 10 * S), left--, { done: left === 0, progress: `${left} left` }) },
     ];
@@ -132,7 +132,7 @@ describe("a task whose step fails", () => {
     const h = new MemoryHost();
     let calls = 0;
     const failing: Task = {
-      id: "failing", name: "Failing", periodMs: 30 * MIN, runNow: async () => true,
+      id: "failing", name: "Failing", does: "", periodMs: 30 * MIN, runNow: async () => true,
       wanted: async () => UPKEEP,
       step: async () => (calls++, { done: true, failed: true, progress: "Failing stopped: socket closed" }),
     };
@@ -211,12 +211,12 @@ describe("the Status page's Background work", () => {
     const reasons = (await statusOf(w)).data.attention.filter((r) => /Recent releases|New releases/.test(r.value));
     assert.equal(reasons.length, 1);
     assert.equal(reasons[0]!.label, "Background work");
-    assert.match(reasons[0]!.value, /has waited 61 minutes to run/);
+    assert.match(reasons[0]!.value, /has been due for 61 minutes/);
     await w.h.kv.put(WORK_STATE_KEY, JSON.stringify({ v: 1, tasks: { feed: { lastRanAt: T0 + HOUR } } }));
     assert.deepEqual((await statusOf(w)).data.attention.filter((r) => /Recent releases|New releases/.test(r.value)), [], "the reason goes once it runs");
     // Stepped all along, ThePornDB's pace refusing each step: it waits all the same.
     await w.h.kv.put(WORK_STATE_KEY, JSON.stringify({ v: 1, tasks: { feed: { ...wanted, steppedAt: Date.now(), refusedSince: T0 } } }));
-    assert.equal((await statusOf(w)).data.attention.filter((r) => /has waited 61 minutes to run/.test(r.value)).length, 1);
+    assert.equal((await statusOf(w)).data.attention.filter((r) => /has been due for 61 minutes/.test(r.value)).length, 1);
   }));
 });
 
@@ -239,7 +239,7 @@ describe("Run now on the Status page", () => {
     await runJob(w);
     at(T0 + 10 * MIN);
     const none = await runTask(w, "prepared-ahead");
-    assert.deepEqual(none, { toast: { text: "Prepared ahead: nothing to do", kind: "info" } });
+    assert.deepEqual(none, { toast: { text: "Prepared ahead has nothing to do now", kind: "info" } });
     assert.equal(await runTaskNow(w.h, "no-such-task", Date.now()), false);
     const unknown = await runTask(w, "no-such-task");
     assert.equal(unknown.job, undefined);
@@ -251,13 +251,13 @@ describe("Run now on the Status page", () => {
     const h = new MemoryHost();
     const stepped: string[] = [];
     const tasks: Task[] = [
-      { id: "long", name: "Long", periodMs: HOUR, wanted: async () => UPKEEP, runNow: async () => true,
+      { id: "long", name: "Long", does: "", periodMs: HOUR, wanted: async () => UPKEEP, runNow: async () => true,
         step: async (host, now) => {
           stepped.push("long");
           if (stepped.length === 1) await runTaskNow(host, "queue", now, tasks);
           return { done: false, progress: "working" };
         } },
-      { id: "queue", name: "Queue", periodMs: HOUR, wanted: async () => QUEUE, runNow: async () => true,
+      { id: "queue", name: "Queue", does: "", periodMs: HOUR, wanted: async () => QUEUE, runNow: async () => true,
         step: async () => (stepped.push("queue"), { done: true, progress: "done" }) },
     ];
     await workStep(h, {}, Date.now, tasks);
@@ -268,7 +268,7 @@ describe("Run now on the Status page", () => {
   it("keeps two presses at once: the Run now job steps each pressed task", withClock(async () => {
     const h = new MemoryHost();
     const stepped: string[] = [];
-    const task = (id: string): Task => ({ id, name: id, periodMs: HOUR, wanted: async () => QUEUE, runNow: async () => true, step: async () => (stepped.push(id), { done: true, progress: "done" }) });
+    const task = (id: string): Task => ({ id, name: id, does: "", periodMs: HOUR, wanted: async () => QUEUE, runNow: async () => true, step: async () => (stepped.push(id), { done: true, progress: "done" }) });
     const tasks = [task("a"), task("b"), { ...task("upkeep"), wanted: async () => UPKEEP }];
     await Promise.all([runTaskNow(h, "a", Date.now(), tasks), runTaskNow(h, "b", Date.now(), tasks)]);
     let carried: unknown;
@@ -281,11 +281,11 @@ describe("Run now on the Status page", () => {
     const fed: number[] = [];
     let polled: number | undefined;
     const tasks: Task[] = [
-      { id: "feed", name: "New releases", periodMs: 30 * MIN, runNow: async () => true,
+      { id: "feed", name: "New releases", does: "", periodMs: 30 * MIN, runNow: async () => true,
         wanted: async (_host, now) => (polled === undefined || now - polled >= 30 * MIN ? UPKEEP : null),
         step: async (_host, now) => ((polled = now), fed.push(now), { done: true, progress: "read" }) },
       // A rewrite of every Scene: hours of steps, each 10 s of work, none pausing.
-      { id: "catalogue", name: "Catalogue sync", periodMs: HOUR, wanted: async () => QUEUE, runNow: async () => true,
+      { id: "catalogue", name: "Catalogue sync", does: "", periodMs: HOUR, wanted: async () => QUEUE, runNow: async () => true,
         step: async () => (at(Date.now() + 10 * S), { done: false, progress: "rewriting" }) },
     ];
     let carried: unknown;
@@ -307,10 +307,10 @@ describe("Run now on the Status page", () => {
     const searched: number[] = [];
     const tasks: Task[] = [
       // Searches 20 s apart, as the Favourites searches pace themselves.
-      { id: "searches", name: "Favourites searches", periodMs: 15 * MIN, wanted: async () => QUEUE, runNow: async () => true,
+      { id: "searches", name: "Favourites searches", does: "", periodMs: 15 * MIN, wanted: async () => QUEUE, runNow: async () => true,
         step: async (_host, now) => (searched.push(now), at(Date.now() + 5 * S), { done: false, progress: "searching", continueInMs: 20 * S }) },
       // Upkeep that never pauses: it takes the job whenever the searches wait.
-      { id: "upkeep", name: "Upkeep", periodMs: HOUR, wanted: async () => UPKEEP, runNow: async () => true,
+      { id: "upkeep", name: "Upkeep", does: "", periodMs: HOUR, wanted: async () => UPKEEP, runNow: async () => true,
         step: async () => (at(Date.now() + 5 * S), { done: false, progress: "working" }) },
     ];
     await runTaskNow(h, "searches", Date.now(), tasks);
@@ -331,8 +331,8 @@ describe("Run now on the Status page", () => {
     const stepped: string[] = [];
     let wanted = false;
     const tasks: Task[] = [
-      { id: "late", name: "Late", periodMs: HOUR, wanted: async () => (wanted ? QUEUE : null), runNow: async () => true, step: async () => (stepped.push("late"), { done: true, progress: "done" }) },
-      { id: "upkeep", name: "Upkeep", periodMs: HOUR, wanted: async () => UPKEEP, runNow: async () => true, step: async () => (stepped.push("upkeep"), { done: true, progress: "done" }) },
+      { id: "late", name: "Late", does: "", periodMs: HOUR, wanted: async () => (wanted ? QUEUE : null), runNow: async () => true, step: async () => (stepped.push("late"), { done: true, progress: "done" }) },
+      { id: "upkeep", name: "Upkeep", does: "", periodMs: HOUR, wanted: async () => UPKEEP, runNow: async () => true, step: async () => (stepped.push("upkeep"), { done: true, progress: "done" }) },
     ];
     await runTaskNow(h, "late", Date.now(), tasks);
     await runNowStep(h, {}, Date.now, tasks);

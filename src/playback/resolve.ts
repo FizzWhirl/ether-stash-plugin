@@ -58,6 +58,7 @@ import { sha256Hex } from "./sha256.ts";
 import { ReleaseStore, type SceneReleases } from "./store.ts";
 import { localFileSources } from "../local/sources.ts";
 import { isPictureSourceId, localPicture } from "../local/pictures.ts";
+import { span } from "../numbers.ts";
 
 export { PACK_BUSY_MS, PACK_CONTINUE_MS, PACK_WAIT_MS, prepare, REPEAT_WINDOW_MS, type PrepareStep } from "./prepare.ts";
 
@@ -399,11 +400,11 @@ async function answer(host: Host, request: ResolveRequest, item: KindItemInput &
   // (`SearchState.savedOnly`) that a check has since put aside.
   if (record && record.checkedAt > 0 && record.searchedAt !== undefined) {
     const ttl = record.failed ? SEARCH_FAILED_TTL_MS : NOTHING_FOUND_TTL_MS;
-    if (now - record.searchedAt < ttl) {
-      return {
-        sources: [],
-        reasons: [record.failed ? "The indexers could not be searched just now." : "No release matching this Scene that can play now was found."],
-      };
+    const left = record.searchedAt + ttl - now;
+    if (left > 0) {
+      // Rounded up: a Play at the time it names is searched for.
+      const again = `Try again in ${span(Math.ceil(left / 60_000) * 60_000)}.`;
+      return { sources: [], reasons: [record.failed ? `The indexers could not be searched. ${again}` : `Nothing to play for this Scene yet: no matching Release that plays was found. ${again}`] };
     }
   }
   return { pending: true, retryInMs: 1000, job: PREPARE_JOB };

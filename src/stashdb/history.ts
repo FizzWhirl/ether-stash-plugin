@@ -213,6 +213,7 @@ async function historyWanted(host: Host): Promise<boolean> {
 export const stashDbHistoryTask: Task = {
   id: "stashdb-history",
   name: "Whole histories from StashDB",
+  does: "Brings in every Scene of each Favourite Studio and Performer",
   sources: ["stashdb"],
   periodMs: QUEUE_PERIOD_MS,
   wanted: async (host) => ((await historyWanted(host)) ? QUEUE : null),

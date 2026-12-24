@@ -1,11 +1,11 @@
 // The Status page's rows on StashDB's Scope and the removal task (#70, spec
-// docs/stashdb-scopes/spec.md, "Status page"): the Scope with the Scenes in it, the Scenes looked up
-// and kept, those removed in the last pass, those due to leave (what the next pass removes, and how
+// docs/stashdb-scopes/spec.md, "Status page"): the Scope with the Scenes in it, the Scenes
+// Viewers looked up, those removed in the last pass, those due to leave (what the next pass removes, and how
 // many more go later), and a pass's progress while one
 // runs. The removal task counts them as it walks (`removal.ts`); the page reads `scope/state` alone
 // (one small key) and the settings.
 
-import { scopeIn, scopeNarrowed, type StashDbScope } from "../catalogue/scope.ts";
+import { scopeIn, scopeNarrowed, yearMissing, type StashDbScope } from "../catalogue/scope.ts";
 import type { Host } from "../host.ts";
 import { count, n } from "../numbers.ts";
 import { relative, row, type Row } from "../status/view.ts";
@@ -38,7 +38,7 @@ export async function scopeRows(host: Host, settings: Record<string, unknown> | 
   const last = state?.last;
   const out: { scope: Row[]; removal: Row[] } = { scope: [], removal: [] };
   if (opts.stashdb && settings) {
-    if (scope === null) out.scope.push(row("scope", "StashDB's Scope", "Not chosen: nothing is built until it is", "warning"));
+    if (scope === null) out.scope.push(row("scope", "StashDB's Scope", yearMissing(settings) ? "From a year on, with no year set: nothing is built until it is" : "Not chosen: nothing is built until it is", "warning"));
     else {
       // The Scenes in it, as the last pass counted them, while the Scope is still the one it walked; a
       // build finished since says it better.
@@ -56,7 +56,7 @@ export async function scopeRows(host: Host, settings: Record<string, unknown> | 
     out.removal.push(row("pass", "Removing untouched Scenes", `${narrowing ? "Narrowing the Scope" : "Under way"}: ${read}, ${pass.removed > 0 ? `${scenes(pass.removed)} removed` : "none removed yet"}`));
   }
   if (last) {
-    if (last.lookedUp !== undefined) out.removal.push(row("looked-up", "Scenes looked up and kept", n(last.lookedUp)));
+    if (last.lookedUp !== undefined) out.removal.push(row("looked-up", "Looked up by Viewers", n(last.lookedUp)));
     out.removal.push(row("removed", "Removed in the last pass", `${last.removed > 0 ? scenes(last.removed) : "None"} (${relative(last.endedAt, now)})`));
     const due = last.due ?? 0;
     // What the next pass removes: listed and past its last day by then; it waits for each Viewer

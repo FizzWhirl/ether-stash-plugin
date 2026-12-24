@@ -39,6 +39,7 @@ function asking(id: string, level: Level, answered: Map<string, number>, { reque
   return {
     id,
     name: id,
+    does: "",
     periodMs: 30 * MIN,
     wanted: async () => level,
     runNow: async () => true,
@@ -121,7 +122,7 @@ describe("Background work's tasks sharing ThePornDB's pace", () => {
     let built = 0;
     // The first build as Background work steps it: a page of StashDB's each second, level 1.
     const build: Task = {
-      id: "catalogue", name: "StashDB sync", periodMs: 60 * MIN, wanted: async () => FIRST, runNow: async () => true,
+      id: "catalogue", name: "StashDB sync", does: "", periodMs: 60 * MIN, wanted: async () => FIRST, runNow: async () => true,
       step: async () => (built++, mock.timers.setTime(Date.now() + 400), { done: false, progress: "a page kept", continueInMs: 1000 }),
     };
     await run(w, [build, asking("sync", FIRST, answered), asking("feed", UPKEEP, answered), asking("new-scenes", QUEUE, answered)], 60 * MIN);
@@ -133,7 +134,7 @@ describe("Background work's tasks sharing ThePornDB's pace", () => {
     const w = slowInstall();
     const answered = new Map<string, number>();
     const busy: Task = {
-      id: "words", name: "words", periodMs: 15 * MIN, wanted: async () => QUEUE, runNow: async () => true,
+      id: "words", name: "words", does: "", periodMs: 15 * MIN, wanted: async () => QUEUE, runNow: async () => true,
       step: async () => (mock.timers.setTime(Date.now() + 5000), { done: false, progress: "counted", continueInMs: 0 }),
     };
     await run(w, [busy, asking("import", FIRST, answered), asking("feed", UPKEEP, answered)], 60 * MIN);

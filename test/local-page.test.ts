@@ -2,6 +2,7 @@
 // "Pages", stories 41-46; grilling note 9). Driven through the plugin as Ether sees it (MemoryHost,
 // FakeStashDB, the folders fake), asserting the panels and rows the Owner is shown.
 
+import { PAGES_PANEL } from "../src/status/view.ts";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { describe, it } from "node:test";
@@ -54,9 +55,11 @@ async function page({ host }: Ctx, query: Record<string, string> = {}): Promise<
   return p;
 }
 
+/** The page's blocks, but the panel at the foot of every page (`PAGES_PANEL`). */
+const body = (p: LocalLibraryPage) => (p.spec.body as unknown as readonly Block[]).filter((b) => b.title !== PAGES_PANEL.title);
 /** The page's panels in order, each by its title as the Owner reads it. */
-const panels = (p: LocalLibraryPage) => (p.spec.body as readonly Block[]).map((b) => en[b.title!.slice(3)]);
-const panel = (p: LocalLibraryPage, title: string) => (p.spec.body as readonly Block[]).find((b) => en[b.title!.slice(3)] === title)!;
+const panels = (p: LocalLibraryPage) => body(p).map((b) => en[b.title!.slice(3)]);
+const panel = (p: LocalLibraryPage, title: string) => body(p).find((b) => en[b.title!.slice(3)] === title)!;
 /** The words of a panel's fixed text blocks. */
 const words = (b: Block) => (b.blocks ?? []).filter((x) => x.kind === "text" && typeof x.content === "string").map((x) => en[x.content!.slice(3)]).join(" ");
 
@@ -352,7 +355,7 @@ describe("the page's text", () => {
   it("is never a literal: every panel a library can show uses manifest strings that pass Ether's copy check", () => {
     assert.deepEqual(validatePluginSpec(JSON.parse(JSON.stringify(LOCAL_LIBRARY_SPEC))), []);
     assert.deepEqual(checkSpecStrings(LOCAL_LIBRARY_SPEC, en), []);
-    assert.equal(LOCAL_LIBRARY_SPEC.body.length, 10);
+    assert.equal(LOCAL_LIBRARY_SPEC.body.length, 11);
   });
 
   it("is never a literal with no folder picked either", async () => {

@@ -19,6 +19,7 @@ import { handle } from "../src/plugin.ts";
 import { foldersChanged, type FakeFile } from "../src/testing/fake-folders.ts";
 import { FakeStashDB } from "../src/testing/fake-stashdb.ts";
 import { MemoryHost } from "../src/testing/memory-host.ts";
+import { panelTitles } from "./status-helpers.ts";
 
 const DISK = "/Volumes/media/scenes";
 const SHARE = "/mnt/nas/videos";
@@ -55,7 +56,7 @@ async function page(host: MemoryHost): Promise<LocalLibraryPage> {
 const scanRow = async (host: MemoryHost, key: string) => (await page(host)).data.scan.find((r) => r.key === key)?.value ?? "";
 const heldRow = async (host: MemoryHost) => (await page(host)).data.held[0]!;
 /** The page's panels, each by its title's string key. */
-const panelKeys = async (host: MemoryHost) => ((await page(host)).spec.body as readonly { title: string }[]).map((b) => b.title.slice(3));
+const panelKeys = async (host: MemoryHost) => panelTitles((await page(host)).spec).map((t) => t!.slice(3));
 const localScenes = (host: MemoryHost) => host.storedItems("scene").filter((i) => i.fields?.localFile === "yes").length;
 
 /** Ether's delivery of the add-on's picks after the owner changed them; answers the reply. */

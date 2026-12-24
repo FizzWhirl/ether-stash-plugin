@@ -29,6 +29,7 @@ import type { Host, KvService } from "../host.ts";
 import { KIND } from "../catalogue/kind.ts";
 import { isKeyed, kvRecords } from "../kv-records.ts";
 import { PLUGIN_ID } from "../stash/stash-scene.ts";
+import { APP_SERVED, noteSetup } from "../status/setup.ts";
 import { readThrough, sweepDuePages, type DueList, type DueRead } from "./due.ts";
 import { fnv1a } from "../local/store.ts";
 import { dayOf } from "./seen.ts";
@@ -58,13 +59,15 @@ const playedKept = kvRecords<string[]>(isList, () => []);
 /** A Viewer's touches; null for one never swept. A damaged record is swept afresh on their next request. */
 const sweepsKept = kvRecords<EtherTouches | null>((v) => isKeyed(v) && typeof v?.day === "number", () => null);
 
-/** An event delivery's Scene ids played in Ether's apps, and whether the delivery held any play event. */
-export function playedInEvents(events: { name?: unknown; payload?: unknown }[]): { plays: boolean; ids: string[] } {
+/**
+ * An event delivery's Scene ids played or marked watched in Ether's apps; `playback`: one was a Play,
+ * not a mark, an import or another add-on's (`source`, `internal/app/plugin_watch.go`, v0.4.2-beta.10).
+ */
+function playedInEvents(events: { name?: unknown; payload?: unknown }[]): { playback: boolean; ids: string[] } {
   const ids: string[] = [];
-  let plays = false;
+  let playback = false;
   for (const e of events) {
     if (typeof e?.name !== "string" || !PLAY_EVENTS.has(e.name)) continue;
-    plays = true;
     let payload = e.payload;
     if (typeof payload === "string") {
       try {
@@ -73,11 +76,14 @@ export function playedInEvents(events: { name?: unknown; payload?: unknown }[]):
         continue;
       }
     }
-    const ref = (payload as { itemRef?: unknown } | null)?.itemRef;
+    const { itemRef: ref, source } = (payload ?? {}) as { itemRef?: unknown; source?: unknown };
     // An event without the add-on's `itemRef` (a film, another add-on's item) is acked and ignored.
-    if (typeof ref === "string" && ref.startsWith(SCENE_REF) && ref.length > SCENE_REF.length) ids.push(ref.slice(SCENE_REF.length));
+    if (typeof ref === "string" && ref.startsWith(SCENE_REF) && ref.length > SCENE_REF.length) {
+      ids.push(ref.slice(SCENE_REF.length));
+      playback ||= source === "playback";
+    }
   }
-  return { plays, ids };
+  return { playback, ids };
 }
 
 /** Keeps these Scenes as played in Ether's apps, for good. Throws when storage refuses, so Ether delivers the events again. */
@@ -164,10 +170,11 @@ export async function sweepEtherState(host: Host, viewer: string, answerBy: numb
 
 /**
  * Ether's watch events (`POST /ether/event`, `{events: [{id, name, payload}]}`): the Scenes played
- * in Ether's apps are kept. Every event is acknowledged (`{ack}`), or none when they cannot be kept,
+ * in Ether's apps are kept, and a Play there does set-up's last two steps: Vela signs in to Ether,
+ * never to the add-on, so its first Play is also the first the add-on hears of it. Every event is acknowledged (`{ack}`), or none when they cannot be kept,
  * so Ether delivers them again.
  */
-export async function playEventsDelivered(host: Pick<Host, "kv">, body: Record<string, unknown>): Promise<{ ack: string[] }> {
+export async function playEventsDelivered(host: Host, body: Record<string, unknown>): Promise<{ ack: string[] }> {
   const events = Array.isArray(body.events) ? (body.events as { id?: unknown; name?: unknown; payload?: unknown }[]) : [];
   const ids = events.map((e) => e?.id).filter((id): id is string => typeof id === "string");
   const played = playedInEvents(events);
@@ -177,6 +184,10 @@ export async function playEventsDelivered(host: Pick<Host, "kv">, body: Record<s
     } catch {
       return { ack: [] };
     }
+  }
+  if (played.playback) {
+    await noteSetup(host, APP_SERVED);
+    await noteSetup(host, "scenePlayed");
   }
   return { ack: ids };
 }

@@ -38,6 +38,18 @@ libraries, are not touched.
   different web site on each was taken for two Studios. A Scene of it with the same title, day and a
   Performer in common now counts as the same Scene. To Merge those already in your Catalogue, press
   **Run now** on **ThePornDB Scenes into StashDB** (hours for a large Catalogue).
+- **Set-up finishes for Kodi and Vela too:** its last two steps waited for StashFlow, so an install
+  without it never finished. Kodi's sign-in and Plays count now, and Vela's Plays.
+- **Set-up says what a refused key stops:** the build step no longer reads "Building: 0 Scenes so far",
+  and a corrected key leaves Needs attention once Test passes. How long a build takes goes by the
+  Scope, and the sources step reads the same in setup and on the Status page.
+- **The Status page says things plainly:** an error reads as what happened, how long ago and what
+  you do next, with the error in full on Diagnostics; a Play that finds nothing says when to try
+  again. Each row under Needs attention links to where you put it right, each kind of background work
+  says what it does, and the add-on's three pages link to each other.
+- **From a year on asks for its year:** with none set, Needs attention and setup now say that the year
+  is what is missing. A new install starts at 2020.
+
 - **Performers sort with ThePornDB alone:** those with the most Scenes in your Catalogue come first,
   with their number of Scenes, then ThePornDB's others. Name, date added, date changed and random
   work too; a sort ThePornDB does not have says so.

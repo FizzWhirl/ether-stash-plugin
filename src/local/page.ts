@@ -19,7 +19,7 @@
 
 import { n } from "../numbers.ts";
 import type { Host } from "../host.ts";
-import { button, row, table, when, type Row } from "../status/view.ts";
+import { button, otherPages, PAGES_PANEL, row, table, when, type PageRow, type Row } from "../status/view.ts";
 import { LOCAL_CONFIRM_LOSS_ACTION, LOCAL_MISSING_DAYS, LOCAL_REMOVE_MISSING_ACTION, missingWaitMs } from "./missing.ts";
 import { filesWaiting, LOCAL_SCAN_ACTION, nextScanAt, RELOOK_DAYS, type ScanCounts, scanRunning, type ScanState, scanStateForPage, warningText } from "./scan.ts";
 import { knownLocalRoots, picksChanged } from "./roots.ts";
@@ -326,12 +326,13 @@ const FILE_PANEL = {
 
 type Panel = { readonly kind: "panel"; readonly title: string; readonly blocks: readonly unknown[] };
 
+/** The page's document: these panels, then the add-on's other pages. */
 const specOf = (body: readonly Panel[]) =>
   ({
     specVersion: 1,
     layout: "detail",
     header: [{ kind: "page-header", title: "$t:localTitle", description: "$t:localDescription" }],
-    body,
+    body: [...body, PAGES_PANEL],
   }) as const;
 
 /** What decides the page's panels. */
@@ -389,6 +390,8 @@ export interface LocalLibraryPage {
     editNote: string;
     /** The picked Local Scene's form, or none before one is picked. */
     editing: EditingRow[];
+    /** The add-on's other pages. */
+    pages: PageRow[];
     fileNote: string;
   };
 }
@@ -520,7 +523,7 @@ export async function localLibraryPage(host: Host, query: Record<string, string 
     if (more > 0) missing.push(row("more", "And more", `${n(more)} more Missing files`, "warning"));
   }
 
-  const data: LocalLibraryPage["data"] = { scan: [], held, missing, unreadable: [], unreadableNote: "", ignored: [], ignoredNote: "", matched: [], matchedNote: "", matchedTotal: 0, matchedPage: 1, matchedPaged: false, folds: [], foldsNote: "", scenes: [], scenesNote: "", scenesTotal: 0, scenesPage: 1, scenesPaged: false, perPage: TABLE_PAGE_ROWS, editNote: "", editing: [], fileNote: FILE_NOTE };
+  const data: LocalLibraryPage["data"] = { scan: [], held, missing, unreadable: [], unreadableNote: "", ignored: [], ignoredNote: "", matched: [], matchedNote: "", matchedTotal: 0, matchedPage: 1, matchedPaged: false, folds: [], foldsNote: "", scenes: [], scenesNote: "", scenesTotal: 0, scenesPage: 1, scenesPaged: false, perPage: TABLE_PAGE_ROWS, editNote: "", editing: [], fileNote: FILE_NOTE, pages: otherPages("local") };
   const shown: Shown = { picked, held: held.length > 0, missing: missing.length > 0, editing: false, matched: false, unreadable: false, ignored: false, folds: false };
   if (!picked) return { spec: specFor(shown), data };
 

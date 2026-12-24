@@ -8,6 +8,7 @@ import { askForScan, LOCAL_SCAN_MINUTES, LOCAL_SCAN_TASK_ID, LOCAL_SCAN_TASK_NAM
 export const localScanTask: Task = {
   id: LOCAL_SCAN_TASK_ID,
   name: LOCAL_SCAN_TASK_NAME,
+  does: "Reads your folders for new and missing files",
   periodMs: LOCAL_SCAN_MINUTES * 60_000,
   ownerPeriodMs: async (host) => (await scanMinutes(host)) * 60_000,
   wanted: wantedAs(UPKEEP, localScanWanted),

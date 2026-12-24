@@ -38,7 +38,7 @@ function counted(id: string, level: typeof UPKEEP | typeof QUEUE, steps: number,
   let left = steps;
   let wanted = wantedAtFirst;
   const task = {
-    id, name: id.toUpperCase(), periodMs: 15 * MIN, runs: 0,
+    id, name: id.toUpperCase(), does: "", periodMs: 15 * MIN, runs: 0,
     wanted: async () => (wanted ? level : null),
     runNow: async () => ((wanted = true), (left = left || steps), true),
     step: async (host: { log: (l: string) => void }): Promise<TaskStep> => {
@@ -140,7 +140,7 @@ describe("one claim between the two jobs", () => {
     const stepped: string[] = [];
     let inside: unknown;
     const tasks: Task[] = [
-      { id: "x", name: "X", periodMs: 15 * MIN, wanted: async () => UPKEEP, runNow: async () => true,
+      { id: "x", name: "X", does: "", periodMs: 15 * MIN, wanted: async () => UPKEEP, runNow: async () => true,
         step: async (host) => {
           stepped.push("x");
           // Mid-step, the Owner presses Run now and the Run now job is called.
@@ -188,7 +188,7 @@ describe("one claim between the two jobs", () => {
     const quick = counted("quick", UPKEEP, 1, stepped, 0, false);
     const tasks: Task[] = [
       quick,
-      { id: "slow", name: "SLOW", periodMs: 15 * MIN, wanted: async () => UPKEEP, runNow: async () => true,
+      { id: "slow", name: "SLOW", does: "", periodMs: 15 * MIN, wanted: async () => UPKEEP, runNow: async () => true,
         step: async (host) => {
           // While Background work steps this, the Run now job runs `quick` to its end.
           await runTaskNow(host, "quick", Date.now(), tasks);
@@ -209,7 +209,7 @@ describe("the claim through a long step", () => {
     const stepped: string[] = [];
     let during: string[] | undefined;
     const tasks: Task[] = [
-      { id: "x", name: "X", periodMs: 15 * MIN, wanted: async () => UPKEEP, runNow: async () => true,
+      { id: "x", name: "X", does: "", periodMs: 15 * MIN, wanted: async () => UPKEEP, runNow: async () => true,
         step: async (host) => {
           stepped.push("x");
           if (during === undefined) {
@@ -270,7 +270,7 @@ describe("an Ether restart drops the Run now job", () => {
     const stepped: string[] = [];
     let wanted = true;
     const tasks: Task[] = [
-      { id: "x", name: "X", periodMs: 15 * MIN, wanted: async () => (wanted ? UPKEEP : null), runNow: async () => true,
+      { id: "x", name: "X", does: "", periodMs: 15 * MIN, wanted: async () => (wanted ? UPKEEP : null), runNow: async () => true,
         step: async () => (stepped.push("x"), { done: true, progress: "done" }) },
     ];
     // Background work had seen it wanted.

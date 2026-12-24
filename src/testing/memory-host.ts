@@ -732,7 +732,7 @@ export interface FakeSourcesOptions {
    * The owner's enabled indexers, as `sources.resolve({kind: "indexers"})` lists them: id, name,
    * kind, and the latency and last error Ether timed, never a URL or key (`resolveIndexersList`,
    * `internal/plugins/adapters/kindresolver_stream.go`; `EnabledIndexers`,
-   * `internal/newznab/search_options.go`, read at b6a22ac22). Absent: none listed.
+   * `internal/newznab/search_options.go`, read at b6a22ac22). Absent: those `indexers` or `search` say there are.
    */
   listed?: Array<{ indexerId: string; indexer: string; kind?: string; medianMs?: number; lastMs?: number; lastError?: string }>;
   /** The owner's debrid service is on, as `sources.resolve({kind: "debrid"})` answers `enabled`. */
@@ -808,7 +808,7 @@ export function fakeSources(options: FakeSourcesOptions): NonNullable<Host["sour
           return { candidates, indexers };
         }
         case "indexers":
-          return { candidates: [], indexers: options.listed ?? [] };
+          return { candidates: [], indexers: options.listed ?? (options.indexers ?? (options.search ? [{ indexerId: "1", indexer: "Indexer 1" }] : [])).map(({ indexerId, indexer }) => ({ indexerId, indexer })) };
         case "debrid":
           return { candidates: [], enabled: options.debridEnabled === true };
         case "debrid_check": {

@@ -74,6 +74,10 @@ export function validatePluginSpec(spec: unknown): string[] {
       case "number":
         strict(c, path, ["tone"], ["kind", "field"]);
         return ref(c.field, `${path}.field`);
+      case "link":
+        strict(c, path, ["className"], ["kind", "field", "href"]);
+        ref(c.field, `${path}.field`);
+        return ref(c.href, `${path}.href`);
       case "widget":
         // `cells.go`: a widget in a cell, its props resolved against the row (`web/src/viewspec/cells.tsx`).
         strict(c, path, ["props"], ["kind", "widget"]);

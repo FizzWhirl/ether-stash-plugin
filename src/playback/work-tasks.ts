@@ -9,6 +9,7 @@ import { RECHECK_PERIOD_MS, recheckDueAt, recheckStep, recheckWanted, runRecheck
 export const feedTask: Task = {
   id: "feed",
   name: "New releases",
+  does: "Matches the newest Releases to Scenes",
   periodMs: FEED_EVERY_MS,
   wanted: wantedAs(UPKEEP, feedWanted),
   nextDueAt: feedDueAt,
@@ -19,6 +20,7 @@ export const feedTask: Task = {
 export const recheckTask: Task = {
   id: "recheck",
   name: "Recheck",
+  does: "Checks that Available Scenes can still play",
   periodMs: RECHECK_PERIOD_MS,
   wanted: wantedAs(UPKEEP, recheckWanted),
   nextDueAt: recheckDueAt,

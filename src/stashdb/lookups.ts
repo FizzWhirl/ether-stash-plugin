@@ -146,6 +146,7 @@ async function stashDbLookupWanted(host: Host, now: number) {
 export const stashDbLookupTask: Task = {
   id: "stashdb-lookups",
   name: "What Viewers look up on StashDB",
+  does: "Fetches the rest of what a Viewer searched for or opened",
   sources: ["stashdb"],
   periodMs: 15 * 60_000,
   wanted: stashDbLookupWanted,

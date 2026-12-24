@@ -37,17 +37,20 @@
 
 import type { Host } from "../host.ts";
 import { n } from "../numbers.ts";
-import { FIRST_BUILD_STARTS, NO_NEW_DAYS, newScenesAction, syncNowAction, thePornDBOnlyInstall } from "../catalogue/sync-now.ts";
+import { newScenesAction, syncNowAction, thePornDBOnlyInstall } from "../catalogue/sync-now.ts";
+import { plainCaught } from "../plain-failure.ts";
 import { listedIndexers } from "../playback/indexers.ts";
 import { buildingNow } from "./page.ts";
-import { APP_SERVED, noteKeyAnswer, readSetup } from "./setup.ts";
+import { APP_SERVED, noteKeyAnswer, noteSetup, readSetup } from "./setup.ts";
+import { carryOnOnceAccepted, newScenesStopped } from "./stopped-sync.ts";
+import { readWorkFacts } from "../work/job.ts";
 import { readState } from "../catalogue/job.ts";
 import { readApiKey, stashdbFor } from "../stashdb/key.ts";
 import { StashDBError } from "../stashdb/client.ts";
 import { checkThePornDBKey, readThePornDBKey, THEPORNDB_KEY_PLACE } from "../theporndb/key.ts";
 import { KEY_PLACE } from "../catalogue/integration.ts";
 import { windowProgress } from "../theporndb/widening.ts";
-import { SCOPE_UNCHOSEN_TEXT, stashDbScopeUnchosen } from "../catalogue/scope.ts";
+import { buildTime, FIRST_BUILD_STARTS, NEW_SCENES_START, NO_NEW_DAYS, readStashDbScope, stashDbScopeMissing } from "../catalogue/scope.ts";
 
 export const SETUP_SOURCE_TEST = "/ether/v1/setup/catalogue";
 export const SETUP_BUILD_ACTION = "setup-build";
@@ -72,8 +75,6 @@ export interface SetupActionReply extends SetupReply {
   job?: string;
 }
 
-const CARRIES_ON = "A full build takes hours and carries on after you close this.";
-
 /**
  * Connect a Catalogue source: each saved key asked of its source (and noted for the checklist),
  * passing when at least one is saved and every saved one is accepted.
@@ -95,7 +96,7 @@ export async function sourceTest(host: Host): Promise<SetupReply> {
         await noteKeyAnswer(host, false);
         said.push("StashDB rejected the key.");
         fields.stashdbApiKey = "StashDB rejected this key.";
-      } else said.push(`${(caught instanceof Error ? caught.message : String(caught)).replace(/\.+$/, "")}. The StashDB key was not checked.`);
+      } else said.push(`${plainCaught(host, "Check the keys", caught).words}, so its key was not checked. Check the keys again in a few minutes.`);
     }
   }
   const tpdb = thePornDBKey ? await checkThePornDBKey(host) : null;
@@ -117,8 +118,22 @@ export async function sourceTest(host: Host): Promise<SetupReply> {
 
 const AFTER_NEW_SCENES = "The first Scenes show within a minute, and each new day is added as it ends. Carry on with the next steps.";
 
+/** Why the build stands still: its source's last answer refused the saved key; null when it did not. With both keys, ThePornDB's Scenes still come in. */
+async function buildRefused(host: Host): Promise<string | null> {
+  const record = await readSetup(host.kv);
+  const alone = await thePornDBOnlyInstall(host);
+  if (alone ? record.thePornDB !== "rejected" : record.key !== "rejected" || (await readApiKey(host)) === null) return null;
+  return `${alone ? "ThePornDB rejected the API token" : "StashDB rejected the API key"}, so its Scenes are not being imported. Correct it in the first step, then press Build the Catalogue.`;
+}
+
 /** **Build the Catalogue**, as the Status page's button, in the words the wizard shows. */
 export async function setupBuildAction(host: Host, now = Date.now()): Promise<SetupActionReply> {
+  // A refused key may have been corrected since: its source is asked again.
+  if ((await buildRefused(host)) !== null) {
+    await carryOnOnceAccepted(host, () => sourceTest(host), now);
+    const refused = await buildRefused(host);
+    if (refused !== null) return { ok: false, detail: refused };
+  }
   if (await thePornDBOnlyInstall(host)) {
     const answer = await newScenesAction(host, now);
     if (!("job" in answer) || !answer.job) return { ok: true, detail: `${answer.toast.text}.` };
@@ -136,18 +151,23 @@ export async function setupBuildAction(host: Host, now = Date.now()): Promise<Se
  * waits, checking every 4 s (background work takes the build within a minute or two).
  */
 export async function buildTest(host: Host): Promise<SetupReply> {
+  const refused = await buildRefused(host);
+  if (refused !== null) return { ok: false, detail: refused };
   if (await thePornDBOnlyInstall(host)) {
-    const [progress, record] = await Promise.all([windowProgress(host, Date.now()), readSetup(host.kv)]);
-    if (progress === null) return { ok: true, detail: `${NO_NEW_DAYS}.` };
-    if (record.newScenesAsked === undefined && record.newScenesKept === undefined) return { ok: false, detail: "Press Build the Catalogue to start." };
+    const [progress, record, work] = await Promise.all([windowProgress(host, Date.now()), readSetup(host.kv), readWorkFacts(host)]);
+    const imported = record.newScenesKept !== undefined || record.studioImported !== undefined;
+    if (progress === null) return { ok: imported, detail: `${NO_NEW_DAYS}.` };
+    if (!imported && newScenesStopped(work, record)) return { ok: false, detail: `${NEW_SCENES_START}.` };
+    if (record.newScenesAsked === undefined && !imported) return { ok: false, detail: "Press Build the Catalogue to start." };
     return { ok: true, detail: `New ThePornDB Scenes: ${progress}.` };
   }
-  if ((await readApiKey(host)) !== null && (await stashDbScopeUnchosen(host))) return { ok: false, detail: `${SCOPE_UNCHOSEN_TEXT}.` };
+  const scopeMissing = (await readApiKey(host)) !== null ? await stashDbScopeMissing(host) : null;
+  if (scopeMissing !== null) return { ok: false, detail: `${scopeMissing}.` };
   const [record, state] = await Promise.all([readSetup(host.kv), readState(host).catch(() => null)]);
   if (record.buildFinished !== undefined) return { ok: true, detail: "The Catalogue is built. It syncs every hour from now on." };
   if (record.buildStarted === undefined) return { ok: false, detail: "Press Build the Catalogue to start." };
   const building = state ? buildingNow(state) : null;
-  return building ? { ok: true, detail: `Building: ${building} so far. ${CARRIES_ON}` } : { ok: false, detail: `${FIRST_BUILD_STARTS}.` };
+  return building ? { ok: true, detail: `Building: ${building} so far. ${buildTime(await readStashDbScope(host))} and carries on after you close this.` } : { ok: false, detail: `${FIRST_BUILD_STARTS}.` };
 }
 
 /** The sources step passes once Ether lists an enabled indexer. */
@@ -156,15 +176,18 @@ export async function sourcesTest(host: Host): Promise<SetupReply> {
   // Null when Ether's listing failed: the step checks again in a few seconds.
   if (indexers === null) return { ok: false, detail: "Ether did not list its indexers. Checking again." };
   if (indexers.length === 0) return { ok: false, detail: "No indexer is set up in Ether yet. Add one in Sources, then come back here." };
+  await noteSetup(host, "indexerListed");
+  const { indexerSearched, indexerAnswered } = await readSetup(host.kv);
+  const unanswered = indexerSearched !== undefined && indexerAnswered === undefined ? " None has answered a search yet." : "";
   const names = indexers.map((i) => i.indexer ?? i.indexerId ?? "unnamed");
   const shown = names.length > 3 ? `${names.slice(0, 3).join(", ")} and ${n(names.length - 3)} more` : names.join(", ");
   const listed = `Ether has ${n(indexers.length)} ${indexers.length === 1 ? "indexer" : "indexers"}: ${shown}`;
-  if (await debridOn(host)) return { ok: true, detail: `${listed}, and a debrid service.` };
+  if (await debridOn(host)) return { ok: true, detail: `${listed}, and a debrid service.${unanswered}` };
   // Ether tells a plugin whether debrid is on, not whether a Usenet provider is set up.
   const usenet = indexers.some((i) => i.kind === "newznab");
   return {
     ok: true,
-    detail: usenet ? `${listed}. Usenet releases play through your Usenet provider; add a debrid service in Sources to play torrents too.` : `${listed}. Add a debrid service in Sources: torrents play through it.`,
+    detail: `${listed}. ${usenet ? "Usenet releases play through your Usenet provider; add a debrid service in Sources to play torrents too." : "Add a debrid service in Sources: torrents play through it."}${unanswered}`,
   };
 }
 
@@ -179,8 +202,8 @@ async function debridOn(host: Host): Promise<boolean> {
 }
 
 /**
- * The connect step passes once an app (StashFlow or Kodi) has reached the add-on. That is also the
- * only proof the Stash app is on in Ether's Apps: Ether starts a plugin's adapter turned off and
+ * The connect step passes once StashFlow or Kodi has reached the add-on, or a Scene has played in
+ * Vela. The first is also the only proof the Stash app is on in Ether's Apps: Ether starts a plugin's adapter turned off and
  * tells the plugin nothing of the switch, and while it is off the step's sign-in fails with "app
  * unavailable" (ether#1358, reported there on v0.4.0).
  */
@@ -188,7 +211,7 @@ export async function connectedTest(host: Host): Promise<SetupReply> {
   const record = await readSetup(host.kv);
   return record[APP_SERVED] !== undefined
     ? { ok: true, detail: "An app has connected." }
-    : { ok: false, detail: "Waiting for an app. This step finishes when StashFlow or Kodi first connects. If the sign-in says app unavailable, Stash is still off in Apps." };
+    : { ok: false, detail: "Waiting for StashFlow, Kodi or Vela. In StashFlow, add a server with the sign-in's Server address and Access token (Bearer Token). If the sign-in says app unavailable, Stash is still off in Apps. In Vela, play a Scene." };
 }
 
 /** The last step passes once a Scene has played. */

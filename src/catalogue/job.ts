@@ -661,7 +661,7 @@ function describe(run: Run, limit: number): string {
   const c = run.counts;
   if (run.kind === "import" || (run.full && "walk" in (run.tasks[0] ?? {}) && (run.tasks[0] as { walk: string }).walk === "scenes")) {
     const of = limit > 0 ? Math.min(limit, run.sceneTotal ?? limit) : run.sceneTotal;
-    const verb = run.kind === "import" ? "Importing StashDB" : "Rewriting every Scene with new fields";
+    const verb = run.kind === "import" ? "Importing StashDB" : "Checking every StashDB Scene again";
     const slow = c.tooSlow ? ` (${n(c.tooSlow)} Ether could not write in time, kept as they were)` : "";
     return `${verb}: ${n(c.upserted)}${of !== null ? ` of ${n(of)}` : ""} Scenes${slow}`;
   }
@@ -942,7 +942,7 @@ export async function catalogueStep(given: Host, options: JobOptions = {}): Prom
     return finishAndSave(host, state, run, now(), filters, setting);
   }
   await writeState(host, state);
-  return { progress: `${describe(run, limit)}${timingNote(run)}`, continueInMs: REQUEST_GAP_MS };
+  return { progress: describe(run, limit), continueInMs: REQUEST_GAP_MS };
 }
 
 /** Calls between stores of the Scene counts' pending delta (`Run.tally`). */
@@ -1012,10 +1012,10 @@ function recountProgress(r: RecountResult): string {
   return r.done ? `Counted the Catalogue's ${n(r.counted)} Scenes again from Ether` : `Counting the Catalogue's Scenes again from Ether: ${n(r.counted)}${of}`;
 }
 
-/** ` (StashDB 8.1 s, availability 0.4 s, items 1.2 s, writes 17.3 s in 14)`: the last call's phases. */
-function timingNote(run: Run): string {
-  const t = run.timing;
-  if (!t) return "";
+/** "StashDB 8.1 s, availability 0.4 s, items 1.2 s, writes 17.3 s in 14": the phases of the run's last call, for Diagnostics; null before one. */
+export function lastCallTiming({ run }: Pick<CatalogueState, "run">): string | null {
+  const t = run?.timing;
+  if (!t) return null;
   const s = (ms: number) => `${(ms / 1000).toFixed(1)} s`;
-  return ` (StashDB ${s(t.fetchMs)}, availability ${s(t.availabilityMs)}, items ${s(t.buildMs)}, writes ${s(t.writeMs)} in ${t.writes})`;
+  return `StashDB ${s(t.fetchMs)}, availability ${s(t.availabilityMs)}, items ${s(t.buildMs)}, writes ${s(t.writeMs)} in ${t.writes}`;
 }

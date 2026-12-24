@@ -14,14 +14,8 @@ import { askForBuild, catalogueWanted } from "./job.ts";
 import { readApiKey } from "../stashdb/key.ts";
 import { catalogueTask } from "./work-task.ts";
 import { thePornDBAlone, thePornDBWideningTask } from "../theporndb/widening.ts";
-import { readThePornDBKey } from "../theporndb/key.ts";
-import { readThePornDBRecentDays, SCOPE_UNCHOSEN_TEXT, stashDbScopeUnchosen } from "./scope.ts";
-
-/** What the first build's press answers, the wizard's waiting test too, so the wizard says it once. */
-export const FIRST_BUILD_STARTS = "The StashDB build starts within a few minutes";
-
-/** What the press says on a ThePornDB-only install whose Owner set "ThePornDB's days to import" to 0. */
-export const NO_NEW_DAYS = "ThePornDB's days to import is 0 in the ThePornDB tab: set it to import ThePornDB's newest Scenes";
+import { readThePornDBKey, THEPORNDB_KEY_PLACE } from "../theporndb/key.ts";
+import { FIRST_BUILD_STARTS, NO_NEW_DAYS, readThePornDBRecentDays, stashDbScopeMissing } from "./scope.ts";
 
 /** A ThePornDB token saved, and ThePornDB the install's one source (`thePornDBAlone`). */
 export const thePornDBOnlyInstall = async (host: Host): Promise<boolean> => (await readThePornDBKey(host)) !== null && (await thePornDBAlone(host));
@@ -35,9 +29,13 @@ export async function newScenesAction(host: Host, now = Date.now()): Promise<Run
 
 export async function syncNowAction(host: Host, now = Date.now()): Promise<RunNowAnswer> {
   if (await thePornDBOnlyInstall(host)) return newScenesAction(host, now);
-  if ((await readApiKey(host)) === null) return { toast: { text: `Add your StashDB API key on ${KEY_PLACE} first.`, kind: "error" } };
+  if ((await readApiKey(host)) === null) {
+    const needs = (await readThePornDBKey(host)) !== null ? `your StashDB API key on ${KEY_PLACE}` : `a StashDB API key on ${KEY_PLACE}, or a ThePornDB API token on ${THEPORNDB_KEY_PLACE},`;
+    return { toast: { text: `Add ${needs} first.`, kind: "error" } };
+  }
   if (!(await stashdbOn(host))) return { toast: { text: OFF_TEXT, kind: "info" } };
-  if (await stashDbScopeUnchosen(host)) return { toast: { text: SCOPE_UNCHOSEN_TEXT, kind: "error" } };
+  const scopeMissing = await stashDbScopeMissing(host);
+  if (scopeMissing !== null) return { toast: { text: scopeMissing, kind: "error" } };
   await askForBuild(host);
   // Set-up step 2 is done once the first build is asked for (`status/setup.ts`).
   await noteSetup(host, "buildStarted");
@@ -49,7 +47,7 @@ export async function syncNowAction(host: Host, now = Date.now()): Promise<RunNo
   // run is under way, Run now's answer says "is running" instead.
   const want = await catalogueWanted(host, now);
   if ((want === "first" || want === "rebuild") && !(await taskUnderWay(host, catalogueTask.id))) {
-    return { toast: { text: want === "first" ? FIRST_BUILD_STARTS : `${catalogueTask.name} starts within a few minutes`, kind: "info" }, refresh: true };
+    return { toast: { text: want === "first" ? FIRST_BUILD_STARTS : `${catalogueTask.name} starts within 15 minutes`, kind: "info" }, refresh: true };
   }
   return runTaskAnswer(host, catalogueTask, now);
 }

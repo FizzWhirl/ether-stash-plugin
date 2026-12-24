@@ -102,6 +102,7 @@ import { kindsOf } from "../local/scenes.ts";
 import { fnv1a, LocalFileStore, matchedScene, type LocalFileRecord } from "../local/store.ts";
 import { isKeyed, kvRecords } from "../kv-records.ts";
 import { n } from "../numbers.ts";
+import { heldThePornDBScenes } from "./catalogue-counts.ts";
 import type { Candidate } from "../playback/search.ts";
 import { ReleaseStore, putMakingRoom } from "../playback/store.ts";
 import { carryLookedUp } from "../scope/seen.ts";
@@ -171,6 +172,9 @@ interface Pass {
   /** The last held item read (propose, held), or the twin key and last StashDB Scene id done (merge). */
   cursor?: string;
   twins?: number;
+  /** Propose: the held Scenes checked and those found on StashDB so far; absent in a run begun before they were counted. */
+  read?: number;
+  found?: number;
   merged: number;
   done?: true;
   /** When the run started: a note written before it is covered by it (`coveredTo`). */
@@ -540,24 +544,35 @@ async function nextShown(host: Host, cursor: string | undefined): Promise<Shown>
   return { cursor: at };
 }
 
+/** How far the proposing is, "3,120 of about 6,485 ThePornDB Scenes checked, 41 found on StashDB."; without the numbers in a run that did not count them from its start. */
+async function proposed(host: Host, { read, found }: Pick<Pass, "read" | "found">): Promise<string> {
+  if (read === undefined) return "Checking ThePornDB's Scenes against StashDB.";
+  const total = await heldThePornDBScenes(host).catch(() => undefined);
+  const checked = total !== undefined && total >= read ? `${n(read)} of about ${scenes(total)}` : scenes(read);
+  return `${checked} checked, ${n(found ?? 0)} found on StashDB.`;
+}
+
 /** Propose: one held Scene fetched again from ThePornDB, and its strict twin proposed. */
 async function proposeStep(host: Host, now: number, pass: Pass, keys: { key: string; stashdb: CatalogueSource }): Promise<TaskStep> {
   if (pass.cursor === undefined) await dropOldProposals(host);
+  // Counted from the run's first Scene, or not at all.
+  const so = pass.cursor === undefined ? { read: 0, found: 0 } : { read: pass.read, found: pass.found };
   const shown = await nextShown(host, pass.cursor);
   if ("end" in shown) {
-    await savePass(host, { ...pass, phase: "merge", cursor: undefined, twins: 0 });
-    return { done: false, progress: "Merging ThePornDB Scenes StashDB holds: every held Scene read." };
+    await savePass(host, { ...pass, phase: "merge", cursor: undefined, twins: 0, read: undefined, found: undefined });
+    return { done: false, progress: "Every ThePornDB Scene checked. Merging those found on StashDB next." };
   }
   if (!("item" in shown)) {
-    await savePass(host, { ...pass, cursor: shown.cursor });
-    return { done: false, progress: "Merging ThePornDB Scenes StashDB holds: reading the held Scenes." };
+    await savePass(host, { ...pass, ...so, cursor: shown.cursor });
+    return { done: false, progress: await proposed(host, so) };
   }
   const { item, cursor } = shown;
   const scene = await thePornDBSceneIn(thePornDBFor(host, keys.key), listOfItem(item), thePornDBUuidOf(item.id));
   const twin = scene ? strictTwin(scene, (await stashDbHolds(host, [scene], now, keys.stashdb)).matches.get(scene.id)) : null;
   if (twin) await propose(host.kv, item.id, twin.id);
-  await savePass(host, { ...pass, cursor });
-  return { done: false, progress: "Merging ThePornDB Scenes StashDB holds: reading the held Scenes.", continueInMs: REQUEST_GAP_MS };
+  const counted = so.read === undefined ? so : { read: so.read + 1, found: (so.found ?? 0) + (twin ? 1 : 0) };
+  await savePass(host, { ...pass, ...counted, cursor });
+  return { done: false, progress: await proposed(host, counted), continueInMs: REQUEST_GAP_MS };
 }
 
 /** Merge: the StashDB Scenes proposed by exactly one held Scene, a few a step. */
@@ -822,6 +837,7 @@ async function wanted(host: Host, now: number) {
 export const thePornDBMergeTask: Task = {
   id: "theporndb-merge",
   name: "ThePornDB Scenes into StashDB",
+  does: "Finds the ThePornDB Scenes StashDB holds too, and shows each once",
   sources: ["stashdb", "theporndb"],
   periodMs: DAY_MS,
   wanted,

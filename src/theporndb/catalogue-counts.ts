@@ -59,6 +59,15 @@ export interface ThePornDBOnlyCounts {
 
 const read = (host: Host) => readJSON<CatalogueCounts>(host.kv, CATALOGUE_KEY, (v) => v?.v === 1);
 
+/** The add-on's Scenes by Ether's tally; undefined where it gave none. */
+async function heldInEther(host: Host): Promise<number | undefined> {
+  const total = (await host.kinds?.items(KIND, "", 1))?.total;
+  return typeof total === "number" ? total : undefined;
+}
+
+/** The ThePornDB Scenes the Catalogue shows, as the sync last counted them (about once a day); undefined before it has. */
+export const heldThePornDBScenes = async (host: Host): Promise<number | undefined> => (await read(host))?.scenes;
+
 /** The sync's count at the end of a run: the Favourite Studios imported, and a few pages of the held Scenes. */
 export async function countThePornDBCatalogue(host: Host, now: number): Promise<void> {
   const known = await read(host);
@@ -69,8 +78,8 @@ export async function countThePornDBCatalogue(host: Host, now: number): Promise<
   // With ThePornDB alone every Scene is counted, from the first id, at each run's end.
   const alone = !(await catalogueHoldsStashDbScenes(host.kv));
   if (alone) {
-    const total = (await host.kinds!.items(KIND, "", 1)).total;
-    if (typeof total === "number") out.inEther = total;
+    const total = await heldInEther(host);
+    if (total !== undefined) out.inEther = total;
   } else {
     delete out.inEther;
     delete out.available;
@@ -119,10 +128,16 @@ export async function countThePornDBCatalogue(host: Host, now: number): Promise<
   await host.kv.put(CATALOGUE_KEY, JSON.stringify(out));
 }
 
-/** With ThePornDB alone, the page's Scenes in Ether and Scenes Available as the last run left them: one storage read. */
+/**
+ * With ThePornDB alone, the page's Scenes in Ether, by Ether's own tally (`countKindItems`, no
+ * network), and Scenes Available as the last run counted them: absent before one, and after one
+ * that ended before the first Scene was kept.
+ */
 export async function thePornDBOnlyCounts(host: Host): Promise<ThePornDBOnlyCounts> {
-  const counts = await read(host);
-  return { ...(counts?.inEther !== undefined ? { inEther: counts.inEther } : {}), ...(counts?.available !== undefined ? { available: counts.available } : {}) };
+  const [counts, total] = await Promise.all([read(host), heldInEther(host).catch(() => undefined)]);
+  const inEther = total ?? counts?.inEther;
+  const early = counts?.inEther === 0 && inEther !== 0;
+  return { ...(inEther !== undefined ? { inEther } : {}), ...(counts?.available !== undefined && !early ? { available: counts.available } : {}) };
 }
 
 /**

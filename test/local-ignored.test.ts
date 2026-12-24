@@ -271,7 +271,7 @@ describe("restoring from the Ignored list", () => {
     await scan(ctx);
     await remove(ctx, MATCHED);
     const r = await localRestoreAction(ctx.host, form(MATCHED), { stashdb: null });
-    assert.deepEqual(r, { job: "/ether/job/run-now", toast: { text: "Folder scan runs next", kind: "info" }, refresh: true });
+    assert.deepEqual(r, { job: "/ether/job/run-now", toast: { text: "1 file returns with the folder scan, which runs next.", kind: "info" }, refresh: true });
     assert.equal(await localScanWanted(ctx.host, T0 + 1), true, "the scan asked for");
     assert.deepEqual(await ignoredOnPage(ctx), []);
     await scan(ctx, T0 + HOUR);

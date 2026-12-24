@@ -42,8 +42,9 @@
           "key": "importFromYear",
           "kind": "number",
           "label": "Released from (year)",
-          "description": "StashDB Scenes released before this year are only looked up, not built.",
-          "default": 0,
+          "description": "StashDB Scenes from this year on are imported ahead; older ones are looked up when a Viewer reaches them.",
+          "max": 2100,
+          "default": 2020,
           "visibleWhen": {
             "key": "stashdbScope",
             "equals": "fromYear"
@@ -162,7 +163,7 @@
     {
       "id": "import",
       "title": "What to import",
-      "description": "Which Scenes the Catalogue keeps, from either source, and how long untouched ones stay. Genders: Required needs one such Performer, Left out none.",
+      "description": "Which Scenes the Catalogue keeps, from either source, and for how long. Required: at least one Performer of that gender. Left out: none of that gender.",
       "fields": [
         {
           "key": "genderFemale",
@@ -288,14 +289,14 @@
           "key": "minAge",
           "kind": "number",
           "label": "Youngest age",
-          "description": "Leave out a Scene with a Performer under this age on its date (Required genders, if any).",
+          "description": "Leave out a Scene with a Performer under this age on its date (Required genders, if any). 0: no limit.",
           "default": 0
         },
         {
           "key": "maxAge",
           "kind": "number",
           "label": "Oldest age",
-          "description": "Leave out a Scene with a Performer over this age on its date (Required genders, if any).",
+          "description": "Leave out a Scene with a Performer over this age on its date (Required genders, if any). 0: no limit.",
           "default": 0
         },
         {
@@ -320,7 +321,7 @@
           "key": "minMinutes",
           "kind": "number",
           "label": "Shortest length (minutes)",
-          "description": "Leave out shorter Scenes, when their length is known.",
+          "description": "Leave out shorter Scenes, when their length is known. 0: no limit.",
           "default": 0
         },
         {
@@ -370,7 +371,7 @@
           "label": "Keep untouched Scenes for (days)",
           "min": 1,
           "max": 365,
-          "description": "Untouched Scenes from either source outside its Scope leave after this many days. Favourites, ratings and playlists in Ether's own apps aren't seen.",
+          "description": "Scenes outside either source's Scope leave after this many days unless played, rated or starred. Stars, ratings and playlists in Ether's own apps are not seen.",
           "default": 30
         }
       ]
@@ -467,7 +468,7 @@
           "key": "packFavouritesNzbPerDay",
           "kind": "number",
           "label": "Usenet Packs read a day",
-          "description": "Each one downloads an NZB from your indexer. Keep this under your daily download limit.",
+          "description": "Each downloads an NZB from your indexer: keep this under its daily limit. 0: torrent Packs only.",
           "default": 40,
           "visibleWhen": {
             "key": "packFavourites",

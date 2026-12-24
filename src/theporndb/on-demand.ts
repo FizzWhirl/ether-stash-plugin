@@ -423,7 +423,7 @@ async function failAsk(host: Host, head: { key: string; record: AskRecord }, ope
   host.log?.(`theporndb-lookups: ${said}`);
   const left = open - 1;
   if (left === 0) return { done: true, progress: `${said}.` };
-  return { done: false, progress: `${said}; ${count(left, "ask")} to fetch.`, continueInMs: REQUEST_GAP_MS };
+  return { done: false, progress: `${said}; ${count(left, "lookup")} left.`, continueInMs: REQUEST_GAP_MS };
 }
 
 async function thePornDBWanted(host: Host, now: number) {
@@ -435,6 +435,7 @@ async function thePornDBWanted(host: Host, now: number) {
 export const thePornDBTask: Task = {
   id: "theporndb-lookups",
   name: "What Viewers look up on ThePornDB",
+  does: "Fetches the rest of what a Viewer searched for or opened",
   sources: ["theporndb"],
   periodMs: 15 * 60_000,
   wanted: thePornDBWanted,

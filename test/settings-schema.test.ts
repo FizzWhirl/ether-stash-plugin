@@ -49,7 +49,9 @@ const V1_SETTINGS: Record<string, Record<string, unknown>> = {
   genderTransMale: { kind: "select", default: "allowed", options: ALLOWED },
   genderIntersex: { kind: "select", default: "allowed", options: ALLOWED },
   genderNonBinary: { kind: "select", default: "allowed", options: ALLOWED },
-  importFromYear: { kind: "number", default: 0 },
+  // Its 0 read as no year chosen, so its default moved (#163). No lowest year here: Ether checks it on
+  // every save, hidden or not, and would refuse each one of an install that stored the 0.
+  importFromYear: { kind: "number", default: 2020, max: 2100 },
   showUpcoming: { kind: "bool", default: false },
   excludeTags: { kind: "multiSelect", default: [] },
   excludeStudios: { kind: "multiSelect", default: [] },
@@ -224,7 +226,7 @@ describe("the settings an Owner sees", () => {
   it("say that StashDB's Scope comes first, and warn before saving that a smaller one removes untouched Scenes (#68)", () => {
     assert.match(group("StashDB").description!, /Choose its Scope first: nothing is built until you do\./);
     assert.match(field("stashdbScope").description!, /A smaller Scope later removes untouched Scenes\./);
-    assert.equal(field("importFromYear").description, "StashDB Scenes released before this year are only looked up, not built.");
+    assert.equal(field("importFromYear").description, "StashDB Scenes from this year on are imported ahead; older ones are looked up when a Viewer reaches them.");
     assert.match(field("importFromYear").description!, /StashDB/);
     assert.doesNotMatch(field("importFromYear").description!, /ThePornDB/);
     assert.equal(field("recentDays").description, "StashDB imports Scenes from that many recent days, then each new day. 0: none.");
@@ -257,7 +259,7 @@ describe("the settings an Owner sees", () => {
 
   it("keep each age description to one short sentence", () => {
     for (const key of ["minAge", "maxAge"]) {
-      const text = field(key).description!;
+      const text = field(key).description!.replace(/ 0: no limit\.$/, "");
       assert.equal(text.match(/[.!?](\s|$)/g)?.length, 1, text);
       assert.ok(text.length <= 90, `${key}: ${text.length} characters`);
     }
@@ -311,6 +313,9 @@ describe("the settings' and set-up's texts", () => {
       assert.equal(typeof f.default, "number", f.key);
       assert.doesNotMatch(f.description ?? "", /empty/i, f.key);
     }
+    // 0 turns a limit off, which its number does not say.
+    for (const key of ["minAge", "maxAge", "minMinutes"]) assert.match(field(key).description!, / 0: no limit\.$/, key);
+    assert.match(field("packFavouritesNzbPerDay").description!, / 0: /);
     assert.deepEqual([field("recentDays").default, field("theporndbRecentDays").default, field("keepUntouchedDays").default], [30, 30, 30]);
   });
 

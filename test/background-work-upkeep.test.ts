@@ -169,7 +169,7 @@ describe("starting the folder scan", () => {
     assert.equal(scans(), 1, "the run ended");
     await writeScanState(w.h, { ...(await readScanState(w.h)), held: { at: Date.now(), files: 2, reasons: ["2 of 9 files"], sample: [] } });
     const confirmed = await post(w, `/ether/action/${LOCAL_CONFIRM_LOSS_ACTION}`);
-    assert.deepEqual(confirmed.toast, { text: "Folder scan runs next", kind: "info" });
+    assert.deepEqual(confirmed.toast, { text: "Confirmed. Folder scan runs next and marks these files Missing.", kind: "info" });
     assert.equal(confirmed.job, RUN_NOW_JOB);
     at(Date.now() + 100);
     assert.match(String((await post(w, RUN_NOW_JOB, {})).progress), /^Folder scan: /, "the pause after its run lifted, as Run now lifts it");
@@ -196,7 +196,7 @@ describe("the folder scan's period", () => {
     const page = (await handle({ method: "GET", path: STATUS_PAGE }, w.h)).body as unknown as StatusPage;
     const reasons = page.data.attention.filter((r) => /Folder scan/.test(r.value));
     assert.equal(reasons.length, 1, JSON.stringify(page.data.attention));
-    assert.match(reasons[0]!.value, /^Folder scan has waited 31 minutes to run/);
+    assert.match(reasons[0]!.value, /^Folder scan has been due for 31 minutes/);
   }));
 });
 

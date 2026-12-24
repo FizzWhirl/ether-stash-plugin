@@ -87,7 +87,7 @@ export const askNamed = (ask: Ask): string => (ask.kind === "search" ? `the sear
 export function askStepEnd(source: string, record: AskRecord, left: number, continueInMs?: number): TaskStep {
   const said = `Kept ${count(record.kept ?? 0, "Scene")} from ${source} for ${askNamed(record.ask)}`;
   if (left === 0) return { done: true, progress: `${said}.` };
-  return { done: false, progress: `${said}; ${count(left, "ask")} to fetch.`, ...(continueInMs !== undefined ? { continueInMs } : {}) };
+  return { done: false, progress: `${said}; ${count(left, "lookup")} left.`, ...(continueInMs !== undefined ? { continueInMs } : {}) };
 }
 /** A list of one Studio's, Performer's or Tag's Scenes. */
 export type ListKind = "studio" | "performer" | "tag";
