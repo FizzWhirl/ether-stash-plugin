@@ -41,7 +41,7 @@
 // | `scope/ether/<viewer>` | A Viewer's Ether stars, playlist entries and the due Scenes they played or rated, from their last daily sweep (`scope/ether-touches.ts`) | ~40 bytes a Scene, one key a Viewer |
 // | `scope/state`, `scope/due`, `scope/due/<gen>/<n>` | The removal task's pass and figures; the due list published (each page's last id) and its pages, the Scenes about to go for the Viewers' sweeps (`scope/due.ts`), a pass writing the next list as the walk deletes the last one's pages behind it | under 8 KB; under 5 KB; at most 100 pages of 500 (~20 KB each, ~2 MB), up to twice that while a pass writes the next list |
 // | `theporndb/merge/pass`, `theporndb/merge/log`, `theporndb/merge/log/<n>`, `theporndb/merge/first`, `theporndb/merge/key-gone`, `theporndb/merge/viewer/<viewer>`, `theporndb/merge/moving/<viewer>` | ThePornDB Scenes Merged into StashDB's: the task's run, the log (200 a key, kept 30 days; the expiry's own first kept number; StashDB's key seen removed, so the run starts again when it is back), how far each Viewer's history has moved and a request's short claim on moving it (`theporndb/merge.ts`) | ~25 KB a 200 Merges, a few bytes a Viewer |
-// | `theporndb/merge/candidate/<tpdb- id>`, `theporndb/turn/<sync or merge>` | A held Scene ThePornDB's sync or the daily check found a strict twin for (its twin, day and time), until the task takes it or the run starts afresh; the sync's and the task's turns, so neither steps beside the other (`merge.ts`, `turns.ts`) | ~60 bytes each |
+// | `theporndb/merge/candidate/<tpdb- id>`, `theporndb/turn/<sync, merge or removal>` | A held Scene ThePornDB's sync or the daily check found a strict twin for (its twin, day and time), until the task takes it or the run starts afresh; the sync's, the task's and the removal's turns, so the task steps beside neither (`merge.ts`, `turns.ts`) | ~60 bytes each |
 // | `theporndb/merge/twins/<n>` (64), `theporndb/merge/into/<2 hex>` (256) | Twins proposed for Merging, by StashDB Scene; each Merged ThePornDB Scene's StashDB twin, never dropped (`merge.ts`, `merged.ts`) | ~80 bytes a Scene |
 // | `theporndb/pair/performer/<2 hex>` (256), `theporndb/pair/stashdb-performer/<2 hex>` (256) | Each ThePornDB Performer's pairing with a StashDB Performer (or none, asked again in a week); each StashDB Performer's paired ThePornDB ids and the StashDB merges followed (`theporndb/performer-pair-store.ts`) | ~100 bytes a Performer |
 // | `theporndb/pair/stashdb-studio/<2 hex>` (256), `theporndb/more/<2 hex>` (64) | Each StashDB Studio's ThePornDB twins (name and address agree); whether ThePornDB clearly has more Scenes of a twin than StashDB, kept 30 days and dropped after (`theporndb/stashdb-lists.ts`) | ~80 bytes a Studio; ~80 bytes a twin opened within the month |
@@ -50,8 +50,8 @@
 // | `words/misses`, `words/learned` | Searches waiting to be learned from, and learned words (`words/learned.ts`) | ~15 KB and ~30 KB, capped |
 // | `prewarm/filters-next` | Where the next sync page starts checking Viewers' saved filters (`playback/prewarm-filters.ts`) | a few bytes |
 //
-// With a ThePornDB token, ThePornDB's fixed keys are 2,499 (`names` 768, `n` 256, the four
-// pairings 1,024, `more` 64, `merge/into` 256 and `merge/twins` 64, `pair/tags` 17, `lists` 16, `solo` 16, 18 singletons) and two a
+// With a ThePornDB token, ThePornDB's fixed keys are 2,500 (`names` 768, `n` 256, the four
+// pairings 1,024, `more` 64, `merge/into` 256 and `merge/twins` 64, `pair/tags` 17, `lists` 16, `solo` 16, 19 singletons) and two a
 // Viewer (`merge/viewer`, `merge/moving`); an install of StashDB alone writes none of them. The
 // `scope/` keys, written on any install, are 274 fixed (`seen` 256, `played` 16, `state`, `due`), one
 // a Viewer (`ether`) and at most 100 due pages (200 while a pass writes the next list). The per-item
@@ -59,7 +59,7 @@
 // at most), one a wanted history (`theporndb/history`, `stashdb/history`: a Favourite),
 // ThePornDB's `merge/candidate` until the task takes it and `merge/log/<n>`
 // one a 200 Merges for 30 days. With the rest of the add-on's (about 3,000 fixed), the fixed keys
-// and the due pages come to about 5,970 (2,499 + 274 + 3,000 + 200), which leaves some 4,000 of the
+// and the due pages come to about 5,970 (2,500 + 274 + 3,000 + 200), which leaves some 4,000 of the
 // 10,000 keys for the per-item ones (the asks up to 1,000 of them) and the Viewers' (about 20 each).
 // `test/storage-budget.test.ts` fails when a `theporndb/`, `lookups/`, `stashdb/` or `scope/` key family is not listed.
 //

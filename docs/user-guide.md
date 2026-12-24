@@ -378,6 +378,11 @@ next search or page that reaches it. Never removed:
 - a Scene in StashDB's Scope (every one on the whole of StashDB; from the year on, on From a year on);
 - a Local Scene, and a ThePornDB Scene Merged into StashDB's.
 
+A StashDB Scene that a ThePornDB Scene was Merged into stays for whatever kept either: what a Viewer
+did with the ThePornDB Scene counts for it, before that Viewer comes back too, and so does the day it
+was last looked up or opened. A Scene from before StashDB's year whose last Local file goes stays by
+these rules as well.
+
 **Warning: favourites, ratings and playlist entries made in Ether's own apps (Vela, Plex,
 Jellyfin; not StashFlow or Kodi) are not seen.** Ether tells an add-on nothing of them, nor of a
 Scene opened there (so that does not restart its Rolling window), and lets it

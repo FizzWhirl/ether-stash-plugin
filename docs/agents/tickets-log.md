@@ -1410,3 +1410,13 @@ Performer, Studio or Tag take StashDB ids only. No kind item field or manifest p
 - **A read or write that fails** keeps its Scene for the next call, behind the others (`unmark`, `probe`). `UNMARK_PER_CALL` counts Scenes looked at.
 - `recheckStep` no longer takes a StashDB client. The task has no `sources` line: that names keys all needed, and Recheck needs either.
 - No kind item field or manifest permission added.
+## #160 What kept a Merged ThePornDB Scene keeps its StashDB Scene (2026-12-25)
+
+- **The fault:** the removal judged the StashDB Scene by its own id. On live, up to 486 of 1,477 Merged were to go from 2026-12-26.
+- **`mergedIntoScene`** (`merged.ts`) reads the redirects the other way, strictly, once a step and only when asked; `touchedCheck`
+  and `judge` use it. One listing on an install that never Merged. The hidden item is read back for its Favourites, but its
+  `localFile` mark is not counted: its files are the StashDB Scene's.
+- **No repair pass:** `judge` reads the Merged ids' lookup records through the redirects, so Merges by any build are covered, and
+  no write races a Viewer's. `carryLookedUp` (`seen.ts`) is a new Merge's.
+- **Turns:** `turns.ts` knows a third, `removal`, which never steps beside `merge`.
+- **`local/leave.ts`** leaves the Scope's date to the removal (`withoutScopeDate`), as every walk does.

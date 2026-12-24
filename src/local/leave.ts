@@ -3,7 +3,9 @@
 // Tag and Studio exclusions say (`catalogue/job.ts` `apply` never removes it), and Available. When
 // its last Local file goes (removed, Ignored, or Missing past the wait) the import's rules apply
 // again: a Scene they leave out is removed from Ether, and one they keep is written again with its
-// Releases' Available state alone.
+// Releases' Available state alone. The Scope's date (the year) is no such rule here, as in every walk
+// of the Catalogue: the Scene stays, and the removal task judges it (`scope/removal.ts`), which keeps
+// one a Viewer played whatever its date.
 //
 // Every way a file stops being a Scene's Local file ends here: `removeLocalFile` for a file
 // removed from the library (by hand, or Missing past the wait: ticket 08), and `localFileLeft` for
@@ -19,7 +21,7 @@
 // last file is removed, with none Missing, goes from Ether; its Watch history stays in the add-on's
 // store, so the same file found again (same contents, same id) brings it back.
 
-import { keepScene, readFilters } from "../catalogue/filters.ts";
+import { keepScene, readFilters, withoutScopeDate } from "../catalogue/filters.ts";
 import { sceneToItem } from "../catalogue/item.ts";
 import { isLocalSceneId } from "../catalogue/scene-id.ts";
 import { KIND } from "../catalogue/kind.ts";
@@ -78,7 +80,7 @@ async function reapply(host: Host, sceneId: string, options: LeaveOptions): Prom
     return false;
   }
   const filters = await readFilters(host);
-  if (!scene || scene.deleted || (!keepScene(scene, filters) && !(await heldByMissing(host, sceneId, options)))) {
+  if (!scene || scene.deleted || (!keepScene(scene, withoutScopeDate(filters)) && !(await heldByMissing(host, sceneId, options)))) {
     await kindsOf(host).delete(KIND, [sceneId]);
     return true;
   }

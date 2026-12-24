@@ -7006,18 +7006,33 @@
     if (!isThePornDB(id.toLowerCase())) return id;
     return (await mergedInto(kv, [id])).get(id.toLowerCase()) ?? id;
   }
+  function mergedIntoScene(kv) {
+    let all;
+    const readAll = async () => {
+      const out = /* @__PURE__ */ new Map();
+      for (const key of await kv.list(INTO_PREFIX) ?? []) {
+        const raw = await kv.get(key);
+        const group = raw ? JSON.parse(raw) : {};
+        if (!group || typeof group !== "object" || Array.isArray(group)) throw new Error("the Merged Scenes' record cannot be read");
+        for (const [from, to] of Object.entries(group)) out.set(to.toLowerCase(), [...out.get(to.toLowerCase()) ?? [], from]);
+      }
+      return out;
+    };
+    return async (id) => (await (all ??= readAll())).get(id.toLowerCase()) ?? [];
+  }
   async function noteMergedInto(kv, from, to) {
     const id = from.toLowerCase();
     const key = intoKey(id);
     await putMakingRoom(kv, key, JSON.stringify({ ...await readGroup(kv, key), [id]: to }));
   }
-  var intoKey, isThePornDB;
+  var INTO_PREFIX, intoKey, isThePornDB;
   var init_merged = __esm({
     "src/theporndb/merged.ts"() {
       "use strict";
       init_scene_id();
       init_store2();
-      intoKey = (id) => `theporndb/merge/into/${thePornDBUuidOf(id).slice(0, 2)}`;
+      INTO_PREFIX = "theporndb/merge/into/";
+      intoKey = (id) => `${INTO_PREFIX}${thePornDBUuidOf(id).slice(0, 2)}`;
       isThePornDB = (id) => id.startsWith(THEPORNDB_PREFIX);
     }
   });
@@ -10970,11 +10985,17 @@ Answer with the JSON object only.` }
         const seen = await readJSON(host.kv, key, (v) => typeof v === "object" && !Array.isArray(v)) ?? {};
         if (group.every((id) => seen[id] === day)) continue;
         for (const id of group) seen[id] = day;
-        const kept2 = Object.entries(seen).sort((a, b) => b[1] - a[1]).slice(0, SEEN_A_KEY);
-        await host.kv.put(key, JSON.stringify(Object.fromEntries(kept2)));
+        await host.kv.put(key, JSON.stringify(newestOf(seen)));
       } catch {
       }
     }
+  }
+  async function carryLookedUp(kv, from, to) {
+    const seenOn = lookupRecords(kv);
+    const [had, has] = [await seenOn(from), await seenOn(to)];
+    if (had === null || has !== null && has >= had) return;
+    const raw = await kv.get(seenKey(to));
+    await putMakingRoom(kv, seenKey(to), JSON.stringify(newestOf({ ...raw ? JSON.parse(raw) : {}, [to]: had })));
   }
   function lookupRecords(kv) {
     const keys = /* @__PURE__ */ new Map();
@@ -10990,17 +11011,19 @@ Answer with the JSON object only.` }
       return typeof day === "number" ? day : null;
     };
   }
-  var DAY_MS4, SEEN_A_KEY, dayOf, seenKey;
+  var DAY_MS4, SEEN_A_KEY, dayOf, seenKey, newestOf;
   var init_seen = __esm({
     "src/scope/seen.ts"() {
       "use strict";
       init_scene_id();
       init_store();
+      init_store2();
       init_storage();
       DAY_MS4 = 864e5;
       SEEN_A_KEY = 1e3;
       dayOf = (ms) => Math.floor(ms / DAY_MS4);
       seenKey = (id) => `scope/seen/${fnvBucket(id.toLowerCase())}`;
+      newestOf = (seen) => Object.fromEntries(Object.entries(seen).sort((a, b) => b[1] - a[1]).slice(0, SEEN_A_KEY));
     }
   });
 
@@ -19174,7 +19197,7 @@ Answer with the JSON object only.` }
       return false;
     }
     const filters = await readFilters(host);
-    if (!scene || scene.deleted || !keepScene(scene, filters) && !await heldByMissing(host, sceneId, options)) {
+    if (!scene || scene.deleted || !keepScene(scene, withoutScopeDate(filters)) && !await heldByMissing(host, sceneId, options)) {
       await kindsOf(host).delete(KIND, [sceneId]);
       return true;
     }
@@ -19458,6 +19481,7 @@ Answer with the JSON object only.` }
   init_store();
   init_numbers();
   init_store2();
+  init_seen();
   init_viewer_state();
   init_storage();
   init_chooser();
@@ -19635,12 +19659,13 @@ Answer with the JSON object only.` }
   };
 
   // src/theporndb/turns.ts
+  var BESIDE = { sync: ["merge"], merge: ["sync", "removal"], removal: ["merge"] };
   var turnKey = (who) => `theporndb/turn/${who}`;
   var TURN_WAIT_MS = 1e4;
   async function takeTurn(host, who, now) {
     await host.kv.put(turnKey(who), String(now + STEP_STALE_MS));
-    const other = Number(await host.kv.get(turnKey(who === "sync" ? "merge" : "sync")) ?? 0);
-    if (other > now) {
+    for (const other of BESIDE[who]) {
+      if (Number(await host.kv.get(turnKey(other)) ?? 0) <= now) continue;
       await host.kv.delete(turnKey(who));
       return false;
     }
@@ -19767,6 +19792,7 @@ Answer with the JSON object only.` }
       const withFile2 = (await files2.scenesWithFiles([to.id])).size > 0;
       const item = sceneToItem(to, withFile2 || (await releases.availability([to.id])).has(to.id), filters);
       await kindsOf(host).upsert(KIND, [withFile2 ? withLocalFile(item) : item]);
+      await carryLookedUp(host.kv, from, to.id);
       await appendMerge(host.kv, { from, to: to.id, at: now });
       await noteMergedInto(host.kv, from, to.id);
     }
@@ -20072,7 +20098,7 @@ Answer with the JSON object only.` }
     return { done: true, progress: `Merged ${scenes(pass.merged)} into StashDB's.` };
   }
   async function thePornDBMergeStep(host, now) {
-    if (!await takeTurn(host, "merge", now)) return { done: false, progress: "Merging ThePornDB Scenes StashDB holds: waiting for ThePornDB's sync.", continueInMs: TURN_WAIT_MS };
+    if (!await takeTurn(host, "merge", now)) return { done: false, progress: "Merging ThePornDB Scenes StashDB holds: waiting for ThePornDB's sync or the removal of untouched Scenes.", continueInMs: TURN_WAIT_MS };
     try {
       return await mergeTaskStep(host, now);
     } finally {
@@ -23130,6 +23156,8 @@ Answer with the JSON object only.` }
   init_seen();
 
   // src/scope/touched.ts
+  init_held_item();
+  init_scene_id();
   init_file_marks();
   init_store();
   init_item();
@@ -23491,6 +23519,7 @@ Answer with the JSON object only.` }
 
   // src/scope/touched.ts
   init_storage();
+  init_merged();
   init_performer_pair_store();
   init_stashdb_lists();
   function heldSceneOf2(item) {
@@ -23538,7 +23567,7 @@ Answer with the JSON object only.` }
     const got = /* @__PURE__ */ new Map();
     return { ...kv, get: (key) => got.get(key) ?? (got.set(key, Promise.resolve(kv.get(key))), got.get(key)) };
   }
-  async function touchedCheck(host) {
+  async function touchedCheck(host, mergedInto2 = mergedIntoScene(host.kv)) {
     const kv = host.kv;
     const [watched, favourites, stashDbWalks, thePornDBWalks, ether, packs] = await Promise.all([watchedScenes(kv), allFavourites(kv), stashDbHistoryWalks(host), thePornDBHistoryWalks(host), etherTouchedScenes(kv), packScenes(kv)]);
     const walks = { studios: /* @__PURE__ */ new Set([...stashDbWalks.studios, ...thePornDBWalks.studios]), performers: /* @__PURE__ */ new Set([...stashDbWalks.performers, ...thePornDBWalks.performers]) };
@@ -23551,10 +23580,20 @@ Answer with the JSON object only.` }
       const paired2 = await asPairedPerformers(once2, ids);
       return [...paired2.values()].some((p) => favourites.performer.has(p));
     };
-    return async (scene) => watched.has(scene.id) || ether.has(scene.id) || packs.has(scene.id) || [scene.studio, scene.parent].some((id) => id !== null && favouriteStudios.has(id.toLowerCase())) || // A parent Studio the item does not name by id may be a Favourite, or a walked one.
+    const touchedItself = async (scene) => watched.has(scene.id) || ether.has(scene.id) || packs.has(scene.id) || [scene.studio, scene.parent].some((id) => id !== null && favouriteStudios.has(id.toLowerCase())) || // A parent Studio the item does not name by id may be a Favourite, or a walked one.
     scene.parentUnknown === true && anyStudioFavoured || scene.performersCut === true || await favouredPerformer(scene.performers) || // A Favourite's history walked on StashDB (#65) or on ThePornDB (a Favourite's, or a Favourite
     // StashDB Studio's twin): the walk's own rule.
     ofWalkedHistory(walkedShape(scene), walks) || scene.localFile || await local2.holdsAnyFor(scene.id);
+    return async (scene) => {
+      if (await touchedItself(scene)) return true;
+      if (sourceOfId(scene.id) !== "stashdb") return false;
+      for (const id of await mergedInto2(scene.id)) {
+        const item = await heldSceneItem(host, id);
+        const merged2 = item ? heldSceneOf2(item) : { id, studio: null, parent: null, performers: [], localFile: false };
+        if (await touchedItself({ ...merged2, localFile: false })) return true;
+      }
+      return false;
+    };
   }
 
   // src/scope/removal.ts
@@ -23623,7 +23662,8 @@ Answer with the JSON object only.` }
     const scenes3 = items.filter((i) => (i.level ?? SCENE_LEVEL) === SCENE_LEVEL && sourceOfId(i.id) !== "local");
     const merged2 = await mergedInto(host.kv, scenes3.filter((i) => sourceOfId(i.id) === "theporndb").map((i) => i.id));
     const seenOn = lookupRecords(host.kv);
-    const touched = await touchedCheck(host);
+    const mergedFrom = mergedIntoScene(host.kv);
+    const touched = await touchedCheck(host, mergedFrom);
     const out = { remove: [], due: [], dueNext: /* @__PURE__ */ new Set(), inScope: 0, lookedUp: 0 };
     for (const item of scenes3) {
       if (merged2.has(item.id.toLowerCase())) continue;
@@ -23642,8 +23682,15 @@ Answer with the JSON object only.` }
         byItsDate = dated !== null && dated >= today - tpdbRecentDays;
         byDate = tpdbByDate;
       }
-      const seen = await seenOn(item.id);
-      const lastDay = Math.max(dated === null ? -Infinity : dated + byDate, seen === null ? -Infinity : seen + windowDays2);
+      let seen = await seenOn(item.id);
+      const lastDayKept = () => Math.max(dated === null ? -Infinity : dated + byDate, seen === null ? -Infinity : seen + windowDays2);
+      if (sourceOfId(item.id) === "stashdb" && lastDayKept() <= today + 1) {
+        for (const from of await mergedFrom(item.id)) {
+          const day = await seenOn(from);
+          if (day !== null && (seen === null || day > seen)) seen = day;
+        }
+      }
+      const lastDay = lastDayKept();
       const keptLookedUp = !byItsDate && seen !== null;
       if (lastDay > today + 1) {
         if (keptLookedUp) out.lookedUp++;
@@ -23666,6 +23713,14 @@ Answer with the JSON object only.` }
     await new ReleaseStore(host).forget(ids);
   }
   async function removalStep(host, now) {
+    if (!await takeTurn(host, "removal", now)) return { done: false, progress: "Removing untouched Scenes: waiting for ThePornDB Scenes to be Merged into StashDB's.", continueInMs: TURN_WAIT_MS };
+    try {
+      return await passStep(host, now);
+    } finally {
+      await endTurn(host, "removal");
+    }
+  }
+  async function passStep(host, now) {
     const settings = await readSettings(host);
     const state = await readScopeState(host);
     if (!settings || !host.kinds || !await passCouldRemove(host)) {

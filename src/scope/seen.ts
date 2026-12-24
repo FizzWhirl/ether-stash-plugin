@@ -20,6 +20,7 @@
 import type { Host } from "../host.ts";
 import { sourceOfId } from "../catalogue/scene-id.ts";
 import { fnvBucket } from "../local/store.ts";
+import { putMakingRoom } from "../playback/store.ts";
 import { readJSON } from "../storage.ts";
 
 const DAY_MS = 86_400_000;
@@ -34,6 +35,9 @@ const seenKey = (id: string) => `scope/seen/${fnvBucket(id.toLowerCase())}`;
 
 type Seen = Record<string, number>;
 
+/** A key's records, its oldest dropped past `SEEN_A_KEY`. */
+const newestOf = (seen: Seen): Seen => Object.fromEntries(Object.entries(seen).sort((a, b) => b[1] - a[1]).slice(0, SEEN_A_KEY));
+
 /** Notes these Scenes looked up or opened on the day of `now`. A storage failure is skipped: a record is a hint, never a Viewer's answer. */
 export async function noteLookedUp(host: Pick<Host, "kv" | "settings">, ids: string[], now = Date.now()): Promise<void> {
   const day = dayOf(now);
@@ -44,13 +48,25 @@ export async function noteLookedUp(host: Pick<Host, "kv" | "settings">, ids: str
       const seen = (await readJSON<Seen>(host.kv, key, (v) => typeof v === "object" && !Array.isArray(v))) ?? {};
       if (group.every((id) => seen[id] === day)) continue;
       for (const id of group) seen[id] = day;
-      const kept = Object.entries(seen).sort((a, b) => b[1] - a[1]).slice(0, SEEN_A_KEY);
-      await host.kv.put(key, JSON.stringify(Object.fromEntries(kept)));
+      await host.kv.put(key, JSON.stringify(newestOf(seen)));
     } catch {
       // Storage full or failing: the Scene keeps its older record, or none. Never room made for it
       // at the Releases' cost (`putMakingRoom`).
     }
   }
+}
+
+/**
+ * A ThePornDB Scene Merged into a StashDB Scene (`theporndb/merge.ts`): the StashDB Scene's lookup
+ * record becomes the later of the two. Throws when storage fails, unlike `noteLookedUp`, so the Merge
+ * stops before the ThePornDB Scene is hidden and is tried again. The ThePornDB Scene's own record stays.
+ */
+export async function carryLookedUp(kv: Host["kv"], from: string, to: string): Promise<void> {
+  const seenOn = lookupRecords(kv);
+  const [had, has] = [await seenOn(from), await seenOn(to)];
+  if (had === null || (has !== null && has >= had)) return;
+  const raw = await kv.get(seenKey(to));
+  await putMakingRoom(kv, seenKey(to), JSON.stringify(newestOf({ ...(raw ? (JSON.parse(raw) as Seen) : {}), [to]: had })));
 }
 
 /** The day this Scene was last looked up or opened, or null. */

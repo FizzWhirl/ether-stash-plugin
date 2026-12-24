@@ -477,7 +477,14 @@ And what is looked up is kept for good, so a Catalogue that starts small grows w
   either outcome, a lost record or a removed Scene's kept, is harmless (its comment says why). Images' records
   (`images/<2 hex>`) are not forgotten: they are keyed by image id, shared with Studios and
   Performers, and drop their oldest themselves. A Merged ThePornDB Scene's StashDB twin is an
-  ordinary StashDB Scene (the Merge moved any history to it, which makes it Touched).
+  ordinary StashDB Scene, judged by the ids Merged into it too (as built, #160): a Viewer's history
+  moves only on their next request, so what Touched the ThePornDB Scene (its Watch records, plays and
+  stars in Ether, Packs, and the Favourites its hidden item names) makes the StashDB Scene Touched, and
+  the later of their lookup records counts. A Merge carries the lookup record; for one an earlier build
+  made there is no repair pass: the removal reads the ThePornDB Scene's record through the redirect
+  each time, which needs no run of its own before the pass and misses no Merge made meanwhile. The
+  redirects are read once a step, only when a StashDB Scene is about to be listed or removed, and one
+  that cannot be read stops the step. The removal and the Merge task take turns (`theporndb/turns.ts`).
   - **The parent Studio in the hints (decided here):** `hints.stash.studio.parent`, the Studio's
     parent's id (StashDB's parent; ThePornDB's parent, else its network), written from now on with
     every Scene (not a kind field: no manifest change, no rewrite). `HeldScene.parent` reads it, so a
