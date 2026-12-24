@@ -58,6 +58,7 @@ import { errorMessage, tpbAddonBase, tpbHints } from "../hints/tpb.ts";
 import { MAX_PACK_FILES_TRIED } from "./verdict.ts";
 import { withSkipped } from "./indexers.ts";
 import { writeReleases } from "./availability.ts";
+import { notePrepared } from "./prepared.ts";
 import { PutAside } from "./put-aside.ts";
 import { candidatesOf, checkDescriptors, noIndexerAnswered, NO_INDEXER_ANSWERED, debridTorrent, factsFromItem, markCached, MAX_RELEASES, rank, releaseKey, sameFile, sceneSeconds, type Candidate } from "./search.ts";
 import { isUsenet, playsNow, startsAtOnce, waitsForDownload } from "./readiness.ts";
@@ -374,13 +375,14 @@ export async function feedStep(host: Host, now = Date.now(), clock: () => number
     if (!scene) continue;
     run.matched++;
     if (kept && kept.written.length === 0) continue;
-    const stored = await keep(host, store, scene, c, now, checks);
+    const stored = await keep(host, store, scene, c, now, checks, byReleaseOnly ? "notYetKept" : kept?.written[0]);
     if (byReleaseOnly) {
       if (!stored) continue;
       // Its Release stored: the Scene now, Available as the record says, and noted looked up.
       const after = await keepThePornDBScenes(host, [scene], now, { newScenes: true });
       await noteLookedUp(host, after.written.map((i) => i.id), now);
       if (after.written.length === 0) continue;
+      if (stored === "ready") await notePrepared(host.kv, scene.id, now);
     }
     if (stored) run.stored++;
     if (stored === "ready") run.ready++;
@@ -559,9 +561,11 @@ export async function performersNamed(source: Pick<CatalogueSource, "performersN
 /**
  * Store `c` for the Scene unless it already has something that plays now. Answers `"ready"` when
  * it can start now (and the Scene is marked Available), `"kept"` when stored to be checked or
- * downloaded at Play, or `null` when nothing was written.
+ * downloaded at Play, or `null` when nothing was written. `held` is a ThePornDB Scene's item as its
+ * keep just wrote it; one `notYetKept` is written by the caller once its Release is stored, as
+ * Available as the record then says.
  */
-async function keep(host: Host, store: ReleaseStore, stashScene: StashScene, c: Candidate, now: number, checks: { spent: boolean }): Promise<"ready" | "kept" | null> {
+async function keep(host: Host, store: ReleaseStore, stashScene: StashScene, c: Candidate, now: number, checks: { spent: boolean }, held?: KindItemInput | "notYetKept"): Promise<"ready" | "kept" | null> {
   // Only a Scene the library holds: the owner's filters (Performers' genders) decide, as at import.
   const filters = await readFilters(host);
   if (!keepScene(stashScene, filters)) return null;
@@ -615,7 +619,8 @@ async function keep(host: Host, store: ReleaseStore, stashScene: StashScene, c: 
   // record kept it (play-tiers decision 30: five stored Releases that score higher can rank it out).
   const starts = (debridTorrent(candidate) && playsNow(candidate)) || nzbGood;
   const found = candidate;
-  const { available } = await writeReleases(host, scene.id, starts ? { cause: "feed", scene: { stash: stashScene, filters, shown: false }, onceStarting: true } : null, () =>
+  const settling = starts && held !== "notYetKept" ? ({ cause: "feed", scene: { stash: stashScene, held, filters, shown: false }, onceStarting: true } as const) : null;
+  const { available, record } = await writeReleases(host, scene.id, settling, () =>
     store.update(scene.id, (latest) => ({
       ...latest,
       putAside,
@@ -625,7 +630,8 @@ async function keep(host: Host, store: ReleaseStore, stashScene: StashScene, c: 
       failed: undefined,
     })),
   );
-  return available === "yes" ? "ready" : "kept";
+  const ready = held === "notYetKept" ? (record?.releases.some(startsAtOnce) ?? false) : available === "yes";
+  return ready ? "ready" : "kept";
 }
 
 /** The Owner's sentence for a run: its counts that are not 0, or "Nothing new." */

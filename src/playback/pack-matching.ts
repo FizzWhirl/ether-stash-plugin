@@ -50,11 +50,11 @@
 //   (the set's files share one index).
 
 import type { Host } from "../host.ts";
+import { withTagsOf } from "../catalogue/write-scenes.ts";
 import { keepScene, readFilters, type CatalogueFilters } from "../catalogue/filters.ts";
 import { isKeyed, kvRecords } from "../kv-records.ts";
 import { sceneFacts } from "../matching/facts.ts";
 import type { SceneFacts } from "../matching/rule-f.ts";
-import type { StashScene } from "../stashdb/client.ts";
 import type { CatalogueSources } from "../catalogue/sources.ts";
 import { thePornDBWaiting } from "../theporndb/refusals.ts";
 import { byScoreThenSize, fileScores } from "./pack-rule.ts";
@@ -311,9 +311,9 @@ export async function writeAssigned(host: Host, sources: CatalogueSources, queue
     if (others.some((r) => sameFile(r, candidate))) continue;
     const releases = rank([candidate, ...others]).slice(0, MAX_RELEASES);
     if (!releases.some((r) => sameFile(r, candidate))) continue;
-    let stash: StashScene | null;
+    let scene: Awaited<ReturnType<typeof catalogueScene>>;
     try {
-      stash = await catalogueScene(host, sources, id);
+      scene = await catalogueScene(host, sources, id);
     } catch (caught) {
       // ThePornDB's pace: this one and the rest wait, and the checks of those written go now.
       queue.unshift(...slice.slice(at));
@@ -321,13 +321,13 @@ export async function writeAssigned(host: Host, sources: CatalogueSources, queue
       return { ...out, waiting: caught };
     }
     filters ??= await readFilters(host);
-    if (!stash || stash.deleted || !keepScene(stash, filters)) continue;
+    if (!scene || scene.stash.deleted || !keepScene(scene.held ? withTagsOf(scene.held, scene.stash) : scene.stash, filters)) continue;
     const wasAvailable = startsNow(before);
     // Made Available by the Match: a held torrent on a Scene not Available before. Queued for
     // Recheck and not "Newly prepared" (`settle`'s `packMatch`). An NZB waits for its check
     // (`pack-checks.ts`), a torrent no debrid service holds for Play.
     const makes = !nzb && !uncached && !wasAvailable;
-    await writeReleases(host, id, makes ? { cause: "packMatch", scene: { stash, filters, shown: false } } : null, () => store.update(id, (latest) =>
+    await writeReleases(host, id, makes ? { cause: "packMatch", scene: { ...scene, filters, shown: false } } : null, () => store.update(id, (latest) =>
       nzb || uncached
         ? {
           // What a search found stays as it was: an incomplete file or a Pack put aside leaves the
@@ -348,7 +348,7 @@ export async function writeAssigned(host: Host, sources: CatalogueSources, queue
     // name it (`probedQuery`), so its check could not make the Scene Available. Play decides.
     if (nzb && !file.insideArchive) {
       // An Available Scene's file is held, never checked, until the Scene leaves Available (`pack-checks.ts`).
-      checks.push({ s: id, p: key, f: fileId, d: stash.release_date ?? "", x: wasAvailable ? 1 : 0, a: utcDay(now), k: favourite });
+      checks.push({ s: id, p: key, f: fileId, d: scene.stash.release_date ?? "", x: wasAvailable ? 1 : 0, a: utcDay(now), k: favourite });
     }
     // A torrent no debrid service holds: kept for Play, which may queue its download.
     if (uncached) continue;
@@ -407,7 +407,7 @@ export async function withdrawAssigned(host: Host, sources: CatalogueSources, qu
     }
     try {
       // Not Available once nothing starts at once (a Local file keeps it): the item rebuilt from
-      // its Catalogue source.
+      // its Catalogue source, a ThePornDB Scene's from the one Ether holds.
       if ((await settle(host, id, "packMatch", { stash: () => sources.scene(id), shown: true })) === "no") unmarked++;
     } catch (caught) {
       // ThePornDB's pace: written again by a later call, its tries not counted.

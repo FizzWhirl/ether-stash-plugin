@@ -11,8 +11,9 @@
 //   leaves out (`keepScene`), and Scenes dated after today unless the Owner lists those
 //   (`readShowUpcoming`): a later fetch of the same Scene keeps it once its day has come.
 // - **A Performer StashDB holds too** is written as StashDB's (`performer-pairs.ts`), with a StashDB key.
-// - **Each write states the whole item** (Ether replaces every field), with its Available state
-//   and its Local file mark, as the catalogue's own writes do (`catalogue/job.ts`, `apply`).
+// - **This is where a ThePornDB Scene's item is built** (`catalogue/write-scenes.ts` writes it); every
+//   other write of one starts from the item Ether holds, so it keeps the Performers and Tags named here.
+//   One Ether refuses is left out alone (`Kept.refused`).
 // - **Names by id.** StashFlow asks for a Scene list by a Studio's or Performer's id and the
 //   adapter filters Scenes by name (`stash/scenes.ts`); StashDB answers its own ids' names, and
 //   ThePornDB's are remembered here as their Scenes are kept (`thePornDBNames`), so a Viewer's list
@@ -25,18 +26,15 @@
 //   Background work steps one task at a time, so this and the catalogue sync never write the
 //   queue at once.
 
-import { sceneToItem } from "../catalogue/item.ts";
 import { heldSceneItem } from "../catalogue/held-item.ts";
-import { KIND } from "../catalogue/kind.ts";
 import { keepStashDbScenes } from "../catalogue/keep-stashdb.ts";
 import { keepScene, readFilters, type CatalogueFilters } from "../catalogue/filters.ts";
 import { readSettings } from "../catalogue/scope.ts";
 import { isUpcoming, readShowUpcoming, todayOf } from "../catalogue/upcoming.ts";
+import { writeScenes } from "../catalogue/write-scenes.ts";
 import type { Host, KindItemInput } from "../host.ts";
 import { kvRecords } from "../kv-records.ts";
-import { withLocalFile } from "../local/file-marks.ts";
 import { LocalFileStore } from "../local/store.ts";
-import { ReleaseStore } from "../playback/store.ts";
 import { preparesAhead, PREWARM_PER_SYNC, queueForPrewarm } from "../playback/prewarm-queue.ts";
 import type { StashScene } from "../stashdb/client.ts";
 import { plain } from "../matching/fold-name.ts";
@@ -188,6 +186,8 @@ export const NEW_SCENE_WITHIN_MS = 2 * 24 * 60 * 60 * 1000;
 export interface Kept {
   written: KindItemInput[];
   leftOut: number;
+  /** The ids of the Scenes Ether did not take, the rest of their page written. */
+  refused: string[];
   /** With `inPlace`: the ids of StashDB's Scenes standing in for the Scenes left out because StashDB holds them, that the Catalogue holds now (`keepStashDbInPlace`). */
   inPlace: string[];
   /** The ids of the Scenes on creator sites the Owner does not keep (`isCreatorSite`), kept for a Local file or not. */
@@ -212,8 +212,6 @@ export interface Kept {
  * named (`Kept.unchecked`), rather than none kept and the failure thrown.
  */
 export async function keepThePornDBScenes(host: Host, given: StashScene[], nowMs: number, options: { localFiles?: string[]; newScenes?: boolean; inPlace?: boolean; recentDaysWalk?: boolean; creatorSites?: CreatorSites; partly?: true } = {}): Promise<Kept> {
-  const kinds = host.kinds;
-  if (!kinds) throw new Error("kinds service missing: the manifest must declare the scene kind");
   // A Scene Merged into StashDB's is never written again, with a StashDB key or without (`merge.ts`).
   const merged = await mergedInto(host.kv, given.map((s) => s.id));
   const unmerged = merged.size === 0 ? given : given.filter((s) => !merged.has(s.id.toLowerCase()));
@@ -243,18 +241,17 @@ export async function keepThePornDBScenes(host: Host, given: StashScene[], nowMs
   const unpaired = new Set(wanted.filter((s) => s.performers.some(({ performer }) => performers.unasked.has(performer.id))).map((s) => s.id));
   const failure = stashdb.failure ?? performers.failure;
   const inPlace = options.inPlace && held.size > 0 ? await keepStashDbInPlace(host, [...held.values()], filters, nowMs) : [];
-  if (wanted.length === 0) return { written: [], leftOut: given.length, inPlace, creatorSites, unchecked, unpaired, failure };
-  const available = await new ReleaseStore(host).availability(wanted.map((s) => s.id));
-  const written = wanted.map((each) => withStashDbPerformers(each, performers.twins));
-  const items = written.map((s) => (local.has(s.id) ? withLocalFile(sceneToItem(s, true, filters)) : sceneToItem(s, available.has(s.id), filters)));
-  await kinds.upsert(KIND, items);
+  if (wanted.length === 0) return { written: [], leftOut: given.length, refused: [], inPlace, creatorSites, unchecked, unpaired, failure };
+  const named = wanted.map((each) => withStashDbPerformers(each, performers.twins));
+  const items = new Map((await writeScenes(host, named, { filters, local })).map((item) => [item.id, item]));
+  const refused = wanted.filter((s) => !items.has(s.id)).map((s) => s.id);
   if (options.newScenes) {
     const isNew = (s: StashScene) => nowMs - Date.parse(s.created) <= NEW_SCENE_WITHIN_MS;
-    await queueForPrewarm(host.kv, written.map((scene, i) => ({ scene, item: items[i]!, isNew: isNew(scene) })), ahead ? PREWARM_PER_SYNC : 0, nowMs);
+    await queueForPrewarm(host.kv, named.filter((s) => items.has(s.id)).map((scene) => ({ scene, item: items.get(scene.id)!, isNew: isNew(scene) })), ahead ? PREWARM_PER_SYNC : 0, nowMs);
   }
-  await Promise.resolve(host.kv.put(HELD_KEY, "1")).catch(() => undefined);
-  await rememberNames(host, wanted);
-  return { written: items, leftOut: given.length - wanted.length, inPlace, creatorSites, unchecked, unpaired, failure };
+  if (items.size > 0) await Promise.resolve(host.kv.put(HELD_KEY, "1")).catch(() => undefined);
+  await rememberNames(host, wanted.filter((s) => items.has(s.id)));
+  return { written: [...items.values()], leftOut: given.length - wanted.length, refused, inPlace, creatorSites, unchecked, unpaired, failure };
 }
 
 /**

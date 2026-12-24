@@ -29,6 +29,7 @@
 
 import type { CatalogueFilters } from "../catalogue/filters.ts";
 import { KIND } from "../catalogue/kind.ts";
+import { writeItem } from "../catalogue/write-scenes.ts";
 import { localSceneId } from "../catalogue/scene-id.ts";
 import type { Host, KindItemState, KvService } from "../host.ts";
 import { kvRecords } from "../kv-records.ts";
@@ -242,7 +243,7 @@ export async function foldLocalScene(host: Host, localId: string, scene: StashSc
   const first = own.find((r) => localSceneIdOf(r) === localId) ?? own[0];
   if (first) {
     const item = hiddenLocalSceneItem(first, details ?? undefined);
-    await kindsOf(host).upsert(KIND, [{ ...item, id: localId, fields: { ...item.fields, stashId: localId } }]);
+    await writeItem(host, { ...item, id: localId, fields: { ...item.fields, stashId: localId } });
     await addPendingMerge(host.kv, { from: localId, to: scene.id, at: now });
     await markHidden(host.kv, localId);
   } else await kindsOf(host).delete(KIND, [localId]);

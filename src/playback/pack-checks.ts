@@ -42,7 +42,7 @@
 // release date first. Once Ether says the day's are spent, the rest wait in kv (`pack-fav/checks`)
 // for the next UTC day, in the same order.
 
-import type { Host } from "../host.ts";
+import type { Host, KindItemInput } from "../host.ts";
 import { sceneFacts } from "../matching/facts.ts";
 import type { StashScene } from "../stashdb/client.ts";
 import type { CatalogueSources } from "../catalogue/sources.ts";
@@ -198,14 +198,17 @@ async function refreshSides(store: ReleaseStore, q: PackChecks, today: string): 
 }
 
 /**
- * A Scene of the Catalogue from its own source; null when unknown, or a ThePornDB Scene the
+ * A Scene of the Catalogue from its own source, with a ThePornDB Scene's item as Ether holds it
+ * (what a write of its Available starts from); null when unknown, or a ThePornDB Scene the
  * Catalogue does not keep (no request then). Throws ThePornDB's pace (`thePornDBWaiting`); any
  * other failure answers null, as a Scene not found.
  */
-export async function catalogueScene(host: Host, sources: CatalogueSources, id: string): Promise<StashScene | null> {
+export async function catalogueScene(host: Host, sources: CatalogueSources, id: string): Promise<{ stash: StashScene; held?: KindItemInput } | null> {
   try {
-    if (sourceOfId(id) === "theporndb" && !(await keptThePornDBItem(host, id))) return null;
-    return await sources.scene(id);
+    const held = sourceOfId(id) === "theporndb" ? await keptThePornDBItem(host, id) : undefined;
+    if (held === null) return null;
+    const stash = await sources.scene(id);
+    return stash && { stash, ...(held ? { held } : {}) };
   } catch (caught) {
     if (thePornDBWaiting(caught)) throw caught;
     return null;
@@ -245,11 +248,12 @@ export async function checkNextPackFile(host: Host, sources: CatalogueSources, n
     return { progress: "Favourites' Packs: a Pack file waiting for its check was dropped or checked since.", available: 0 };
   }
   // ThePornDB's pace is thrown, the check left waiting (`pack-favourites.ts` comes back later).
-  const stash = await catalogueScene(host, sources, picked.s);
-  if (!stash || stash.deleted) {
+  const found = await catalogueScene(host, sources, picked.s);
+  if (!found || found.stash.deleted) {
     await done();
     return { progress: "Favourites' Packs: a Scene waiting for its Pack file's check is gone from its Catalogue source.", available: 0 };
   }
+  const { stash } = found;
   const sceneSec = typeof stash.duration === "number" && stash.duration > 0 ? stash.duration : undefined;
   const result = await checkForScene(host, c, sceneSec);
   const name = c.file ?? c.title ?? "a Pack file";
@@ -271,7 +275,7 @@ export async function checkNextPackFile(host: Host, sources: CatalogueSources, n
     }
     // The check cannot be made: the file is *couldn't be checked*, which starts at once (tier 1).
     // Available, queued for Recheck and not "Newly prepared"; a Scene the Owner's settings leave out is not.
-    const { available } = await writeReleases(host, picked.s, { cause: "packCheck", scene: { stash, shown: false } }, () =>
+    const { available } = await writeReleases(host, picked.s, { cause: "packCheck", scene: { ...found, shown: false } }, () =>
       store.update(picked.s, (latest) => ({ ...latest, releases: latest.releases.map((r) => (sameFile(r, c) ? afterPass(r, now) : r)) })),
     );
     await done();
@@ -304,7 +308,7 @@ export async function checkNextPackFile(host: Host, sources: CatalogueSources, n
     await done();
     return { progress: `Favourites' Packs: ${name}'s running time could not be held to the Scene's; Play checks it.`, available: 0 };
   }
-  const { available } = await writeReleases(host, picked.s, { cause: "packCheck", scene: { stash, shown: false } }, () =>
+  const { available } = await writeReleases(host, picked.s, { cause: "packCheck", scene: { ...found, shown: false } }, () =>
     store.update(picked.s, async (latest) => {
       const checked = (await verdict(latest)).record;
       return { ...checked, releases: rank(checked.releases) };
