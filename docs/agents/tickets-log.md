@@ -1386,3 +1386,8 @@ Performer, Studio or Tag take StashDB ids only. No kind item field or manifest p
 - **`partly`:** a keep in a Viewer's request leaves out only the Studios StashDB failed on. Asking 12 Studios at a time, one failure lost them all.
 - **Simulated** at 450 ms a request, a page of 25 with every Studio and Performer new: 6.8 s and 25 kept, from 14 s and 14 kept.
 - **Left as it is (the Owner's choice):** a search still reads ThePornDB's pages after StashDB's Scenes fill the page.
+
+## #158 A Merge run starts with no old proposal (2026-12-25)
+
+- Found by the review before an install: the daily check's loose proposals were still there when Run now started the run again, and the run
+  Merges on one proposer alone. Its first step now drops all but those of Scenes already Merged.

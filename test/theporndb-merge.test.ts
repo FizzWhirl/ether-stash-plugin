@@ -737,6 +737,39 @@ describe("both keys: a held ThePornDB Scene StashDB adds later (the daily check)
     assert.ok(shown.includes(`tpdb-${old.id}`) && shown.includes(`tpdb-${oldAgain.id}`), "two for one: neither");
   }));
 
+  for (const [what, added] of [
+    ["one with another Performer", () => [{ ...stashBooty(), id: "s-other", performers: [{ as: null, performer: { ...stashBooty().performers[0]!.performer, id: "sp-x", name: "Wholly Different" } }] }]],
+    ["two that Match", () => [stashBooty(), { ...stashBooty(), id: "s-two" }]],
+  ] as const) {
+    it(`does not Merge by Run now what a daily check only proposed: ${what}`, withClock(T0, async () => {
+      const { w, other } = await keptWhileStashDBLacksThem([booty]);
+      w.db.scenes = [other, ...added()];
+      mock.timers.setTime(Date.now() + DAY);
+      await runBackgroundWork(w);
+      assert.ok((await listed(w)).includes(BOOTY), "the daily check leaves it");
+      assert.equal(await thePornDBMergeTask.runNow!(w.h, Date.now()), true);
+      await runBackgroundWork(w);
+      assert.ok((await listed(w)).includes(BOOTY), "and so does the run");
+    }));
+  }
+
+  it("does not Merge a second ThePornDB Scene into the same twin when the run starts again", withClock(T0, async () => {
+    const { w, other } = await keptWhileStashDBLacksThem([booty]);
+    w.db.scenes = [other, stashBooty()];
+    mock.timers.setTime(Date.now() + DAY);
+    await runBackgroundWork(w);
+    assert.ok(!(await listed(w)).includes(BOOTY), "Merged");
+    // ThePornDB lists it again under another id, held before StashDB is asked.
+    const again = scene(6, "Behind The Booty", "2026-12-10");
+    w.tpdb.scenes.push(again);
+    w.removeStashDB();
+    await keepThePornDBScenes(w.h, [sceneFromThePornDB(again)], Date.now());
+    w.addStashDB();
+    assert.equal(await thePornDBMergeTask.runNow!(w.h, Date.now()), true);
+    await runBackgroundWork(w);
+    assert.ok((await listed(w)).includes(`tpdb-${again.id}`), "two for one: the second stays");
+  }));
+
   it("Merges a Scene the sync notes after the next daily check, a day later at most", withClock(T0, async () => {
     const { w, other } = await keptWhileStashDBLacksThem([booty]);
     w.db.scenes = [other, stashBooty()];

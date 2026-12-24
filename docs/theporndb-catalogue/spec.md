@@ -410,7 +410,8 @@ Scene. A key removed leaves its Scenes in place, no longer synced.
   with a Performer in common by name, alias or credited name; with no Performers on either, the
   same title. The paired Studio's Scenes are read with the StashDB client's `studioScenesFrom`
   (dated from a day on, oldest first, by page), 25 a request, from the oldest day asked about
-  until every day asked about is read whole. StashDB failing: the keep throws and keeps nothing.
+  until every day asked about is read whole. StashDB failing: the keep throws and keeps nothing;
+  in a Viewer's request it keeps what StashDB answered for (#156).
   On demand, the walks, the new-release window and the sync (`stashDbRefused`) come back in 5
   minutes when StashDB was unreachable (no answer, a 5xx, a 429), and fail with the reason when
   the failure lasts (the key rejected, naming where to check it; a page too large; an answer it

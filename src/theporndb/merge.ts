@@ -47,7 +47,8 @@
 // started) or by a daily check that started after it, which reads every held Scene on its day,
 // however old (`covered`); and only when StashDB, asked again just before, still says it is surely
 // that twin (`twinNow`) and it is the twin's one proposer. Every note goes when the run starts afresh
-// (`resetPass`: StashDB's key removed, back, or Run now).
+// (`resetPass`: StashDB's key removed, back, or Run now), and every proposal but those of Scenes already
+// Merged: the daily check proposes loosely (`proposedFor`), and the run Merges on one proposer alone.
 //
 // **The daily check** (the Owner's decision, 2026-12-19): with both keys, StashDB (community-filled)
 // lags on recent days, so a ThePornDB Scene kept because StashDB lacked it may be added to StashDB
@@ -264,6 +265,22 @@ async function propose(kv: KvService, from: string, to: string): Promise<string[
   const next = [...froms, from];
   await putMakingRoom(kv, twinKey(k), JSON.stringify({ ...twins, [to]: next }));
   return next;
+}
+
+/**
+ * A run's first step: every proposal from before it goes but those of ThePornDB Scenes already
+ * Merged, which keep a second one from being Merged into the same StashDB Scene.
+ */
+async function dropOldProposals(kv: KvService): Promise<void> {
+  const kept = await Promise.all(Array.from({ length: TWIN_KEYS }, (_, k) => readTwins(kv, k)));
+  const merged = await mergedInto(kv, kept.flatMap((twins) => Object.values(twins).flat()));
+  for (const [k, twins] of kept.entries()) {
+    const still = Object.entries(twins).flatMap(([to, froms]) => {
+      const done = froms.filter((from) => merged.has(from));
+      return done.length > 0 ? [[to, done] as const] : [];
+    });
+    if (JSON.stringify(Object.fromEntries(still)) !== JSON.stringify(twins)) await kv.put(twinKey(k), JSON.stringify(Object.fromEntries(still)));
+  }
 }
 
 /** Two Release lists as one, the StashDB Scene's first, each Release once. */
@@ -500,6 +517,7 @@ async function nextShown(host: Host, cursor: string | undefined): Promise<Shown>
 
 /** Propose: one held Scene fetched again from ThePornDB, and its strict twin proposed. */
 async function proposeStep(host: Host, now: number, pass: Pass, keys: { key: string; stashdb: CatalogueSource }): Promise<TaskStep> {
+  if (pass.cursor === undefined) await dropOldProposals(host.kv);
   const shown = await nextShown(host, pass.cursor);
   if ("end" in shown) {
     await savePass(host, { ...pass, phase: "merge", cursor: undefined, twins: 0 });
