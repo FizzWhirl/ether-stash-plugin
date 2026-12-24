@@ -248,7 +248,9 @@ Viewer's request too, Studio by Studio while there is time (the answer always co
 StashFlow's 15 seconds); what is not checked by then is left to Background work and shows on the
 next search. A result StashDB holds shows as StashDB's Scene in its place, added to the Catalogue
 if it did not hold it yet. A Studio is the same on both when its name and its web site agree (its
-name alone when ThePornDB has no web site for it); favouriting either one brings the other's
+name alone when ThePornDB has no web site for it). Where the names agree but the web sites do not
+(ThePornDB often gives the network's), a Scene counts as StashDB's only when its title is the same
+too, with a Performer in common. Favouriting either one brings the other's
 missing Scenes too. Opening a StashDB Studio's or Performer's page in StashFlow also fetches
 the same Studio's or Performer's Scenes from ThePornDB while the Viewer waits, newest first, as a
 ThePornDB Studio's page does, but only where ThePornDB clearly has more of them: at least 20 Scenes
@@ -268,7 +270,7 @@ StashDB cannot be asked and it has never been read, ThePornDB Scenes wait in Bac
 A StashDB key saved on an install that already holds ThePornDB Scenes has each of them fetched
 again and looked for on StashDB, in Background work ("ThePornDB Scenes into StashDB", a ThePornDB
 request each, so hours for a large Catalogue). One that is surely a StashDB Scene (exactly one
-StashDB Scene of the same Studio on the same day, both naming Performers with one in common, with the same title,
+StashDB Scene of the same Studio, or of one of the same name at another web site, on the same day, both naming Performers with one in common, with the same title,
 and no other ThePornDB Scene for it) is **Merged** into it: its Local files and Releases become the
 StashDB Scene's, and each Viewer's plays, resume point, O-count, rating, chosen version, Ether
 favourite and playlist entries follow on their next StashFlow request (a playlist gets the StashDB

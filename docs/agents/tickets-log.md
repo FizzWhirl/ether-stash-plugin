@@ -1371,3 +1371,10 @@ Performer, Studio or Tag take StashDB ids only. No kind item field or manifest p
   length sort still asks `index` (Ether v0.4.2-beta.10 checks only `field:` sorts, `host_kinds.go:648`).
 - **The Studio is a search field**, so a Title filter's text reads it too, as it did Tags and Performers.
 - **Not found:** why Ether shows no Continue row for a part-watched Scene, though its page resumes it.
+
+## #154 Studios of one name at two addresses (2026-12-24)
+
+- **After the first full Merge on live** (1,477 Merged, 7,082 held) 455 Scenes still showed twice; 255 were of a Studio of the
+  same name whose addresses differ, 125 of Studios named differently (`Nubiles` and `Nubiles.net`, a network for its site), most of the rest listed twice by ThePornDB.
+- **`nameOnly`** is kept with the pairing, so one kept without it is asked again. Used only when no Studio agrees on name and address.
+- **Two StashDB Scenes that Match still refuse the Merge**, though only one has the title: as for a Studio paired by its address.

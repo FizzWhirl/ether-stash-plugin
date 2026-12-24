@@ -368,7 +368,7 @@ Scene. A key removed leaves its Scenes in place, no longer synced.
 - **Both keys.**
   - StashDB Scenes are imported as today.
   - A ThePornDB Scene is kept only when no StashDB Scene Matches it (Studio, date, Performers).
-  - Studios pair on name plus site address.
+  - Studios pair on name plus site address; on the name alone at another address, for surely the same Scenes only (#154).
   - Performers pair on name or alias plus one of: the same birthday, a shared link, or a Scene both
     sources hold.
   - Tags pair on name or alias, case and punctuation aside.
@@ -402,7 +402,10 @@ Scene. A key removed leaves its Scenes in place, no longer synced.
   carries its site address (`url`). A ThePornDB Studio with no address pairs on the name or alias
   alone (the Owner's decision, 2026-12-19), with every StashDB Studio of that name (a Scene any of
   them holds is left out), but only to leave Scenes out: a Favourite StashDB Studio's twin to walk
-  needs the name and the address (`sameStudioAcrossSources(…, true)`). A StashDB
+  needs the name and the address (`sameStudioAcrossSources(…, true)`). As built (#154, the Owner's
+  decision, 2026-12-24): when no StashDB Studio agrees on both, those of the name at another address
+  pair `nameOnly`, and StashDB then holds only a Scene that Matches with the same title and
+  Performers named on both sides (`sameByTitleToo`, `gap-fill.ts`); the Merge's rule is unchanged. A StashDB
   Scene Matches (`stashDbSceneMatches`) when it is the paired Studio's, on the same release date,
   with a Performer in common by name, alias or credited name; with no Performers on either, the
   same title. The paired Studio's Scenes are read with the StashDB client's `studioScenesFrom`

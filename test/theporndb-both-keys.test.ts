@@ -505,10 +505,41 @@ describe("StashDB's Studio search, and a ThePornDB Studio paired through it (sta
     assert.deepEqual([...held.scenes], [`tpdb-${booty.id}`]);
   });
 
-  it("still refuses a Studio of the same name at another address, and asks StashDB once a week", async () => {
-    const w = await pairedAs("Only BBC", "https://onlybbc.net", "OnlyBBC", [], "https://www.onlybbc.com/");
-    assert.deepEqual(w.held, []);
+  it("pairs a Studio of the same name at another address, for the same Scene, and asks StashDB once a week", async () => {
+    const w = await pairedAs("Only BBC", "https://pervypass.com", "OnlyBBC", [], "https://www.onlybbc.com/");
+    assert.deepEqual(w.held, [`tpdb-${booty.id}`]);
     assert.deepEqual(w.asked, ["Only BBC"]);
+    assert.deepEqual((await pairedAs("Only BBC", "https://pervypass.com", "OnlyBBC", [], null)).held, [`tpdb-${booty.id}`], "StashDB keeps no address");
+  });
+
+  it("refuses at another address what is not surely the same Scene, or the same name", async () => {
+    /** What StashDB holds of `asked` (the Studio at its network's address), its own Scenes `stash`. */
+    const heldOf = async (asked: TpdbScene, stash: StashScene[]) => {
+      const db = new FakeStashDB();
+      db.scenes = stash;
+      db.details.studio = (s) => (s.id === BBC ? { urls: [{ url: "https://onlybbc.com/" }] } : {});
+      const held = await stashDbHolds(new MemoryHost(), [sceneFromThePornDB({ ...asked, site: site(30247, asked.site!.name, "https://pervypass.com") })], T0, stashdbSource(db));
+      return [...held.scenes];
+    };
+    const same = stashScene(1, "Behind The Booty", "2026-12-10");
+    assert.deepEqual(await heldOf(booty, [same]), [`tpdb-${booty.id}`]);
+    assert.deepEqual(await heldOf({ ...booty, title: "Behind The Booty 2" }, [same]), [], "another title");
+    assert.deepEqual(await heldOf({ ...booty, date: "2026-12-11" }, [same]), [], "the next day");
+    assert.deepEqual(await heldOf({ ...booty, performers: [] }, [same]), [], "no Performers on ThePornDB");
+    assert.deepEqual(await heldOf(booty, [{ ...same, performers: [] }]), [], "no Performers on StashDB");
+    assert.deepEqual(await heldOf(booty, [{ ...same, performers: [{ as: null, performer: { ...same.performers[0]!.performer, id: "other", name: "Another One", aliases: [] } }] }]), [], "another Performer");
+    assert.deepEqual(await heldOf({ ...booty, site: site(30247, "Only BBC Selects", null) }, [same]), [], "a Studio whose name starts the same");
+    assert.deepEqual(await heldOf({ ...booty, site: site(30247, "PervyPass", null) }, [same]), [], "the network's own name");
+  });
+
+  it("uses the Studio whose address agrees alone, when another has the same name", async () => {
+    const db = new FakeStashDB();
+    const other = "7a0c2b1e-0000-4000-8000-0000000000b8";
+    db.scenes = [stashScene(2, "Elsewhere", "2026-12-01"), { ...stashScene(1, "Behind The Booty", "2026-12-10"), studio: studio(other, "Only BBC") }];
+    db.details.studio = (s) => ({ urls: [{ url: s.id === BBC ? "https://onlybbc.com/" : "https://elsewhere.example/" }] });
+    const held = await stashDbHolds(new MemoryHost(), [sceneFromThePornDB(booty)], T0, stashdbSource(db));
+    assert.deepEqual([...held.scenes], []);
+    assert.deepEqual([...held.studios.values()], [[BBC]]);
   });
 });
 

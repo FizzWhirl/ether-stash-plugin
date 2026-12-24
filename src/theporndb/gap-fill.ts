@@ -8,6 +8,9 @@
 //   lists no Performers, by the same title instead. Only the paired Studio's Scenes are read
 //   (`studioScenesFrom`), page by page from the oldest day not read yet until every day asked is
 //   read whole, so a ThePornDB Studio StashDB does not hold costs no Scene request at all.
+// - **A Studio of the same name at another address** (`nameOnly`, #154) may be another Studio, so
+//   only a Scene surely the same counts: Performers named on both sides, one in common, and the
+//   title the same too (`sameByTitleToo`). Its other Scenes are kept.
 // - **Favouriting either covers both:** a Favourite ThePornDB Studio's walk keeps its gaps, and a
 //   Favourite StashDB Studio has the same Studio found on ThePornDB (`thePornDBStudioOf`) and its
 //   gaps walked too (`history.ts`).
@@ -46,6 +49,9 @@ export function stashDbSceneMatches(tpdb: StashScene, stash: StashScene, stashSt
   if (ours.size > 0 && theirs.size > 0) return [...ours].some((n) => theirs.has(n));
   return sameTitle(tpdb.title, stash.title);
 }
+
+/** A Match that also has the same title, with Performers named on both sides: the same Scene even when only the Studios' names agree. */
+const sameByTitleToo = (tpdb: StashScene, match: StashScene): boolean => tpdb.performers.length > 0 && match.performers.length > 0 && sameTitle(tpdb.title, match.title);
 
 /** What StashDB holds of some ThePornDB Scenes. */
 export interface StashDbHolds {
@@ -90,15 +96,18 @@ export async function stashDbHolds(host: Host, scenes: StashScene[], now: number
   if (!source?.studioScenesFrom || scenes.length === 0) return out;
   const byStudio = new Map<string, StashScene[]>();
   const unpaired = new Set<string>();
+  // The ThePornDB Studios paired on the name alone, at another address.
+  const byNameOnly = new Set<string>();
   for (const s of scenes) {
     if (!s.studio || sourceOfId(s.studio.id) !== "theporndb" || unpaired.has(s.studio.id)) continue;
     if (!out.studios.has(s.studio.id)) {
-      const paired = asked.freshPairingsOnly ? ((await freshStashDbStudios(host, s.studio.id, now)) ?? []) : await stashDbStudiosOf(host, source, s.studio, now);
-      if (paired.length === 0) {
+      const paired = asked.freshPairingsOnly ? await freshStashDbStudios(host, s.studio.id, now) : await stashDbStudiosOf(host, source, s.studio, now);
+      if (!paired || paired.ids.length === 0) {
         unpaired.add(s.studio.id);
         continue;
       }
-      out.studios.set(s.studio.id, paired);
+      out.studios.set(s.studio.id, paired.ids);
+      if (paired.nameOnly) byNameOnly.add(s.studio.id);
     }
     // Asked of each StashDB Studio it pairs with: any that holds it is enough.
     if (s.release_date) for (const id of out.studios.get(s.studio.id)!) byStudio.set(id, [...(byStudio.get(id) ?? []), s]);
@@ -125,6 +134,8 @@ export async function stashDbHolds(host: Host, scenes: StashScene[], now: number
       for (const s of ours) {
         const found = whole(s.release_date!) ? read.filter((t) => matches(s, t, id)) : [];
         if (found.length === 0) continue;
+        // `countsAsMatch` counts more than Matches, and its caller asks for the title itself.
+        if (byNameOnly.has(s.studio!.id) && !asked.countsAsMatch && !found.some((t) => sameByTitleToo(s, t))) continue;
         out.scenes.add(s.id);
         const known = out.matches.get(s.id) ?? [];
         out.matches.set(s.id, [...known, ...found.filter((t) => !known.some((k) => k.id === t.id))]);
@@ -142,6 +153,5 @@ export async function stashDbHolds(host: Host, scenes: StashScene[], now: number
 export function strictTwin(scene: StashScene, matches: StashScene[] | undefined): StashScene | null {
   const twins = [...new Map((matches ?? []).map((t) => [t.id, t])).values()];
   const twin = twins.length === 1 ? twins[0]! : null;
-  if (!twin || scene.performers.length === 0 || twin.performers.length === 0) return null;
-  return sameTitle(scene.title, twin.title) ? twin : null;
+  return twin && sameByTitleToo(scene, twin) ? twin : null;
 }
