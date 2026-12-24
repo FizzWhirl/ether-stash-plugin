@@ -12,14 +12,14 @@
 // `localFile` "yes" on every Scene with a Local file, a StashDB Scene or a Local Scene, and
 // `localScene` "yes" on Local Scenes. Each is left out, not "no", on every other Scene: Ether keeps a
 // row per field value, and a million StashDB Scenes would each pay one for nothing. Ether replaces
-// every field on a write, so whoever writes a Scene with a Local file passes it through
-// `withLocalFile`.
+// every field on a write, so each write of a Scene puts the mark on again (`withLocalFile`, by
+// `catalogue/write-scenes.ts` for a Catalogue Scene).
 
 import type { CatalogueFilters } from "../catalogue/filters.ts";
 import { fitSummary, ITEM_SHAPE, LENGTH_MINUTES_FIELD, PERFORMER_IDS_SHAPE, releasedAt, SCENE_LEVEL, sceneToItem } from "../catalogue/item.ts";
-import { KIND } from "../catalogue/kind.ts";
+import { writeItem } from "../catalogue/write-scenes.ts";
 import { isThePornDbId, localSceneId } from "../catalogue/scene-id.ts";
-import { type Host, type KindItemInput, type KindsService } from "../host.ts";
+import type { Host, KindItemInput } from "../host.ts";
 import type { StashScene } from "../stashdb/client.ts";
 import type { Filled } from "./auto-fill.ts";
 import { GUESS_LABEL, GUESSED_FIELD, LocalSceneDetailsStore, type Guess, type LocalSceneDetails } from "./details.ts";
@@ -28,6 +28,7 @@ import { nameOf } from "./identify.ts";
 import { hiddenFromLists, LOCAL_SCENE_FIELD, withLocalFile } from "./file-marks.ts";
 import { localSceneIdOf, type LocalFileRecord } from "./store.ts";
 
+export { kindsOf } from "../catalogue/kind.ts";
 export { hiddenFromLists, LOCAL_FILE_FIELD, LOCAL_SCENE_FIELD, withLocalFile } from "./file-marks.ts";
 
 /** A Local Scene whose only file is Missing (ticket 08): kept, with its id, history and details, but hidden (`hiddenFromLists`). */
@@ -112,12 +113,6 @@ export function localSceneItem(file: LocalFileRecord, details: LocalSceneDetails
   return withLocalFile(item);
 }
 
-/** Ether's kinds service, which the manifest's `scene` kind brings: missing, it fails loudly (`host.ts`). */
-export function kindsOf(host: Host): KindsService {
-  if (!host.kinds) throw new Error("kinds service missing: the manifest must declare the scene kind");
-  return host.kinds;
-}
-
 /**
  * Write a Local Scene from its first Local file and its details (read from the store when not
  * given); `hidden` when that file is Missing (ticket 08).
@@ -126,5 +121,5 @@ export async function writeLocalScene(host: Host, file: LocalFileRecord, options
   const id = file.sceneId ?? localSceneIdOf(file) ?? localSceneId("");
   const details = options.details ?? (await new LocalSceneDetailsStore(host.kv).get(id)) ?? undefined;
   const picture = options.hidden ? undefined : await scenePicture(host, id);
-  await kindsOf(host).upsert(KIND, [options.hidden ? hiddenLocalSceneItem(file, details) : localSceneItem(file, details, picture)]);
+  await writeItem(host, options.hidden ? hiddenLocalSceneItem(file, details) : localSceneItem(file, details, picture));
 }

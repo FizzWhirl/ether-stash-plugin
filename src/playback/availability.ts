@@ -17,16 +17,19 @@
 // the one Recheck reads by id (`catalogue/held-item.ts`). A job with the Scene of its Catalogue
 // source in hand builds the item from that, and says what it takes Ether to hold (`shown`).
 //
-// The catalogue import and the Local library write whole items with the same rule
-// (`ReleaseStore.availability`, `withLocalFile`); they are not changes of Available.
+// The item itself is made and written by `catalogue/write-scenes.ts`, as every Scene's is: a ThePornDB
+// Scene's from the one Ether holds, which names StashDB's Performers and Tags, and a hidden one
+// never. The catalogue import and the Local library write whole items there with the same rule; they
+// are not changes of Available.
 
 import { keepScene, readFilters, type CatalogueFilters } from "../catalogue/filters.ts";
-import { sceneToItem } from "../catalogue/item.ts";
-import { KIND } from "../catalogue/kind.ts";
+import { heldSceneItem } from "../catalogue/held-item.ts";
+import { sourceOfId } from "../catalogue/scene-id.ts";
+import { rewritten, sceneItem, withTagsOf, writeItem } from "../catalogue/write-scenes.ts";
 import type { Host, KindItemInput } from "../host.ts";
-import { withLocalFile } from "../local/scenes.ts";
 import { LocalFileStore } from "../local/store.ts";
 import type { StashScene } from "../stashdb/client.ts";
+import { mergedInto } from "../theporndb/merged.ts";
 import { notePrepared, queuePackRecheck } from "./prepared.ts";
 import { startsAtOnce } from "./readiness.ts";
 import { ReleaseStore, type SceneReleases } from "./store.ts";
@@ -45,12 +48,15 @@ const PACK_CAUSES: ReadonlySet<Cause> = new Set(["packMatch", "packCheck"]);
 
 /**
  * The Scene's item to write, and what Ether holds now: Ether's own (`item`, its `availability`
- * says), or one built from StashDB (`stash`, a Scene or how to read it: null, deleted or left out by
- * the Owner's settings leaves it alone) with what Ether is taken to hold (`shown`).
+ * says; `justRead` when it was read in this step, so no Merge can have hidden it since), or the
+ * Scene of its Catalogue source (`stash`, a Scene or how to read it: null, deleted or left out by the
+ * Owner's settings leaves it alone) with what Ether is taken to hold (`shown`). A ThePornDB Scene is
+ * written from the item Ether holds, not from `stash`: `held`, when the caller read it in this step,
+ * else read here, and then a `stash` still to be read is not.
  */
 export type SceneItem =
-  | { item: KindItemInput & { unavailable?: unknown } }
-  | { stash: StashScene | (() => Promise<StashScene | null>); filters?: CatalogueFilters; shown: boolean };
+  | { item: KindItemInput & { unavailable?: unknown }; justRead?: true }
+  | { stash: StashScene | (() => Promise<StashScene | null>); held?: KindItemInput; filters?: CatalogueFilters; shown: boolean };
 
 /**
  * Settle whether the Scene is Available, for `cause`: answers "yes" or "no" when the item was
@@ -63,13 +69,16 @@ export async function settle(host: Host, sceneId: string, cause: Cause, scene: S
   const held = "item" in scene ? (scene.item.fields as Record<string, unknown> | undefined)?.availability : scene.shown ? "yes" : "no";
   if (held === value) return null;
   // A Scene with a Local file stays Available (ADR 0005), and keeps its "has a Local file" mark. Not
-  // read, a file is taken as absent on the way to yes; on the way to no, nothing is written.
+  // read, the mark is left as it is on the way to yes; on the way to no, nothing is written.
   const files = new LocalFileStore(host.kv).scenesWithFiles([sceneId]);
-  const local = (await (starts ? files.catch(() => new Set<string>()) : files)).size > 0;
+  const local = await files.then((found) => found.size > 0, (caught) => {
+    if (starts) return undefined;
+    throw caught;
+  });
   if (!starts && local) return null;
-  const item = await itemOf(host, scene, starts);
+  const item = await itemOf(host, sceneId, scene, { available: starts, local });
   if (!item) return null;
-  await host.kinds?.upsert(KIND, [local ? withLocalFile(item) : item]);
+  await writeItem(host, item);
   if (starts) {
     if (PACK_CAUSES.has(cause)) await queuePackRecheck(host, [sceneId]).catch(() => undefined);
     else await notePrepared(host.kv, sceneId, Date.now());
@@ -108,14 +117,24 @@ export async function writeReleases(
   return { record, available: await settle(host, sceneId, why.cause, why.scene) };
 }
 
-/** The item as it is written: Ether's, everything it sent kept; or built from StashDB as the catalogue writes it. */
-async function itemOf(host: Host, scene: SceneItem, available: boolean): Promise<KindItemInput | null> {
+/** The item as it is written (`write-scenes.ts`), or null to leave the Scene as it is. */
+async function itemOf(host: Host, sceneId: string, scene: SceneItem, state: { available: boolean; local?: boolean }): Promise<KindItemInput | null> {
+  const ofThePornDB = sourceOfId(sceneId) === "theporndb";
   if ("item" in scene) {
-    const { unavailable: _unavailable, ...rest } = scene.item;
-    return { ...rest, fields: { ...(scene.item.fields ?? {}), availability: available ? "yes" : "no" } };
+    // An item a job or a Play has had in hand for a while is from before a Merge since, which hid it.
+    if (ofThePornDB && !scene.justRead && (await mergedInto(host.kv, [sceneId])).size > 0) return null;
+    return rewritten(scene.item, state);
+  }
+  if (ofThePornDB) {
+    const held = scene.held ?? (await heldSceneItem(host, sceneId));
+    if (!held) return null;
+    if (typeof scene.stash === "object" && (scene.stash.deleted || !keepScene(withTagsOf(held, scene.stash), scene.filters ?? (await readFilters(host))))) return null;
+    return rewritten(held, state);
   }
   const stash = typeof scene.stash === "function" ? await scene.stash() : scene.stash;
-  if (!stash || stash.deleted) return null;
+  if (!stash) return null;
   const filters = scene.filters ?? (await readFilters(host));
-  return keepScene(stash, filters) ? sceneToItem(stash, available, filters) : null;
+  if (stash.deleted || !keepScene(stash, filters)) return null;
+  const only = new Set([sceneId]);
+  return sceneItem(stash, { available: state.available ? only : new Set(), local: state.local ? only : new Set() }, filters);
 }

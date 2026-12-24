@@ -1585,3 +1585,21 @@ Performer, Studio or Tag take StashDB ids only. No kind item field or manifest p
   rule over every Scene; old code and new Merged the same: 728 of 4,000 (4,000 requests, now 1,771) and 1,071 of 6,000 (6,000, now 2,888).
 - **The tie-breaker's evaluation** (`src/eval/`) is routed in the research build alone; `build.mjs` refuses it in the add-on's bundle (127 KB of cases).
 - No kind item field or manifest permission added.
+
+## #166 One module writes Scene items (2026-12-25)
+
+- **Built:** `catalogue/write-scenes.ts`. `writeScenes` (a page, one by one after a refusal) and `writeScene` (one, a refusal thrown) build items from a
+  Catalogue source's answer; `rewritten` starts from the item Ether holds; `writeItem` writes one as it is. `sceneItem` is what the catalogue's walk (`job.ts`,
+  `apply`) builds with: its batching stays its own.
+- **Decided:** a ThePornDB Scene is built from ThePornDB's answer by its keep alone. Every later write (`settle`, `local/leave.ts`) starts from the item Ether
+  holds, so StashDB's Performers and Tags stay with no read of the pairings: reading them again would cost a KV read a Performer. `settle` takes the item as
+  `held` where the caller has it (the feed, `catalogueScene`).
+- **A hidden item is never shown again by `settle` or a Local file leaving.** An item a job had in hand from before a Merge is caught by `mergedInto`:
+  one KV read more, for a ThePornDB Scene's write from a Play or the prepare job only.
+- **The feed's creator-site Scene** was written raw before its keep, twice in all, and stayed when the keep then left it out. It is now written once, by the keep.
+- **A page none of which Ether writes in time is thrown**, by StashDB's keep too: skipping it lost the page while Ether was down.
+- **Recheck was right already:** it writes the item read by id. A test holds it there.
+- **Moved:** `CatalogueState`, `readState`, `emptyState`, `Run`, `Task` to `catalogue/state.ts`; `asJobHost`, `ADAPTER_ONLY` to `job-host.ts`; `kindsOf` to `catalogue/kind.ts`.
+- **Reads and writes, before and after** (one Scene each, `MemoryHost`): feed 2 item writes, now 2 (creator site 2, now 1), KV reads 49 (creator site 49, now 46);
+  scan finding a file 1 write, KV 39, now 38; file gone 3 writes, KV 83, both the same, `kinds.items` 1, now 2; Recheck 1 write, KV 11, both the same.
+- No kind item field or manifest permission added.

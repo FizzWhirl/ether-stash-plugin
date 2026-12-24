@@ -112,16 +112,17 @@
 // storage: nothing here is kept in memory, and a Merge moved twice is moved once (`mergedFrom`).
 
 import { keepScene, readFilters } from "../catalogue/filters.ts";
-import { sceneToItem, standInTitle } from "../catalogue/item.ts";
+import { standInTitle } from "../catalogue/item.ts";
 import { readApiKey } from "../stashdb/key.ts";
 import { KIND } from "../catalogue/kind.ts";
 import { sourceOfId, THEPORNDB_PREFIX, thePornDbId, thePornDBUuidOf } from "../catalogue/scene-id.ts";
 import type { CatalogueSource } from "../catalogue/source.ts";
+import { writeItem, writeScene } from "../catalogue/write-scenes.ts";
 import type { Host, KindItemInput, KindItemState, KvService } from "../host.ts";
 import { FOLD_MERGE_DAYS } from "../local/fold-merges.ts";
 import { mergeWatched, viewers, withEther } from "../local/fold.ts";
 import { markHidden } from "../local/hidden.ts";
-import { hiddenFromLists, isHiddenFromLists, withLocalFile } from "../local/file-marks.ts";
+import { hiddenFromLists, isHiddenFromLists } from "../local/file-marks.ts";
 import { kindsOf } from "../local/scenes.ts";
 import { fnv1a, LocalFileStore, matchedScene, type LocalFileRecord } from "../local/store.ts";
 import { askTogether } from "../http-many.ts";
@@ -383,9 +384,7 @@ export async function mergeIntoStashDB(host: Host, from: string, to: StashScene,
     if (moving && moving.releases.length > 0) {
       await releases.update(to.id, (kept) => (kept.releases.length === 0 ? moving : { ...kept, releases: joined(kept.releases, moving.releases) }));
     }
-    const withFile = (await files.scenesWithFiles([to.id])).size > 0;
-    const item = sceneToItem(to, withFile || (await releases.availability([to.id])).has(to.id), filters);
-    await kindsOf(host).upsert(KIND, [withFile ? withLocalFile(item) : item]);
+    await writeScene(host, to, { filters });
     // What kept the ThePornDB Scene in the Catalogue keeps the StashDB Scene.
     await carryLookedUp(host.kv, from, to.id);
     // Logged before it is noted (a Merge noted is not Merged again), and both before the item is hidden.
@@ -399,7 +398,7 @@ export async function mergeIntoStashDB(host: Host, from: string, to: StashScene,
 /** A Merged ThePornDB Scene's item hidden, if it is not yet (a failure after its Merge was noted). */
 async function hideMerged(host: Host, held: KindItemInput): Promise<void> {
   if (isHiddenFromLists(held)) return;
-  await kindsOf(host).upsert(KIND, [hiddenFromLists(held)]);
+  await writeItem(host, hiddenFromLists(held));
   await markHidden(host.kv, held.id);
 }
 

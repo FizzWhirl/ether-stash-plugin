@@ -5,14 +5,11 @@
 // own, so the Local library's writes (`scenes.ts`) need none of ThePornDB's imports.
 
 import type { CatalogueFilters } from "../catalogue/filters.ts";
-import { sceneToItem } from "../catalogue/item.ts";
-import { KIND } from "../catalogue/kind.ts";
 import { isThePornDbId } from "../catalogue/scene-id.ts";
+import { writeScene } from "../catalogue/write-scenes.ts";
 import type { Host } from "../host.ts";
 import type { StashScene } from "../stashdb/client.ts";
 import { keepThePornDBScenes } from "../theporndb/keep.ts";
-import { withLocalFile } from "./file-marks.ts";
-import { kindsOf } from "./scenes.ts";
 
 /**
  * Write a Catalogue Scene with its Local file. A ThePornDB Scene is written by the keep alone, never
@@ -22,8 +19,9 @@ import { kindsOf } from "./scenes.ts";
  */
 export async function writeSceneWithFile(host: Host, scene: StashScene, filters: CatalogueFilters, now = Date.now()): Promise<void> {
   if (isThePornDbId(scene.id)) {
-    if ((await keepThePornDBScenes(host, [scene], now, { localFiles: [scene.id] })).written.length > 0) return;
-    throw new Error(`ThePornDB's Scene ${scene.id} was not kept: it was Merged or deleted meanwhile`);
+    const kept = await keepThePornDBScenes(host, [scene], now, { localFiles: [scene.id] });
+    if (kept.written.length > 0) return;
+    throw new Error(`ThePornDB's Scene ${scene.id} was not kept: ${kept.refused.length > 0 ? "Ether did not take it" : "it was Merged or deleted meanwhile"}`);
   }
-  await kindsOf(host).upsert(KIND, [withLocalFile(sceneToItem(scene, true, filters))]);
+  await writeScene(host, scene, { filters, local: new Set([scene.id]) });
 }

@@ -33,14 +33,14 @@ import {
   type WalkCursor,
 } from "../stashdb/sync.ts";
 import { deletedScenesLeave } from "../local/deleted.ts";
-import { withLocalFile } from "../local/scenes.ts";
 import { LocalFileStore } from "../local/store.ts";
 import { putMakingRoom, ReleaseStore } from "../playback/store.ts";
 import { preparesAhead, PREWARM_PER_SYNC, queueForPrewarm } from "../playback/prewarm-queue.ts";
 import { filterKey, filtersOfKey, hasScope, keepScene, keepsAllOf, MIXED_FILTER_KEY, onlyScopeDateNarrowed, readFilters, scopeKeepsAllOf, withoutScopeDate, type CatalogueFilters } from "./filters.ts";
 import { heldSceneIds } from "./held-item.ts";
-import { ITEM_SHAPE, PERFORMER_IDS_SHAPE, sceneToItem } from "./item.ts";
-import { KIND } from "./kind.ts";
+import { ITEM_SHAPE, PERFORMER_IDS_SHAPE } from "./item.ts";
+import { KIND, kindsOf } from "./kind.ts";
+import { isItemRejection, isTimeout, sceneItem } from "./write-scenes.ts";
 import { refreshTrending } from "./trending.ts";
 import { noteKeyAnswer, noteSetup } from "../status/setup.ts";
 import { dropOrphanTally, emptyTally, flushRecounted, flushTally, promoteTally, readMeta, recountCursor, recountDue, recountStep, startTally, tallyItems, type RecountResult } from "../stash/counts.ts";
@@ -92,14 +92,6 @@ export function nextBatch(size: number, ms: number): number {
   return size;
 }
 
-/** Ether refused an item's content ("plugins: kind item \"<id>\": …"), not a host failure. */
-export function isItemRejection(caught: unknown): boolean {
-  const message = caught instanceof Error ? caught.message : String(caught);
-  // Ether's fault arrives wrapped as JSON (`__ETHER_FAULT__{"message":"… kind item \\"id\\": …"}`),
-  // so the quotes may be escaped (seen 2026-11-21, a summary over 20,000 characters). Since #768
-  // Ether names the item for a database error too (`pluginitems: kind item "<id>": …`).
-  return /kind item \\?"[^"\\]*\\?":/.test(message);
-}
 /**
  * Retries for an unreachable StashDB, or one that answered badly (a page that is not JSON, seen
  * once in 273,000 Scenes on 2026-11-21), within one job, before leaving it to the schedule.
@@ -418,8 +410,7 @@ interface Applied {
 
 async function apply({ host, run, changes, room, filters, prune, db, nowMs, upcoming }: ApplyContext): Promise<Applied> {
   const spent: Omit<Applied, "storeKept"> = { availabilityMs: 0, buildMs: 0, writeMs: 0, writes: 0, written: [], upserts: [] };
-  const kinds = host.kinds;
-  if (!kinds) throw new Error("kinds service missing: the manifest must declare the scene kind");
+  const kinds = kindsOf(host);
   let at = Date.now();
   // A Scene with a Local file is in the library whatever the owner's filters (it leaves when its
   // last Local file goes, `local/leave.ts`, or when StashDB deletes it, `local/deleted.ts`), and is
@@ -464,8 +455,7 @@ async function apply({ host, run, changes, room, filters, prune, db, nowMs, upco
   const available = await new ReleaseStore(host).availability(scenes.map((s) => s.id));
   spent.availabilityMs = Date.now() - at;
   at = Date.now();
-  // ... and carries the "has a Local file" mark (ticket 05), which Ether would drop with the write.
-  const items: KindItemInput[] = scenes.map((s) => (local.has(s.id) ? withLocalFile(sceneToItem(s, true, filters)) : sceneToItem(s, available.has(s.id), filters)));
+  const items: KindItemInput[] = scenes.map((s) => sceneItem(s, { available, local }, filters));
   spent.buildMs = Date.now() - at;
   let size = Math.max(1, Math.min(UPSERT_BATCH, run.batch ?? UPSERT_BATCH));
   // The Scenes Ether does not take, for the kept list: one kept back among them stays kept.
@@ -540,11 +530,6 @@ function scopeDateOf(filters: CatalogueFilters, nowMs: number): ((scene: StashSc
   const year = filters.fromYear;
   if (year) return (scene) => Number((dateOf(scene) ?? "").slice(0, 4)) >= year;
   return null;
-}
-
-/** Whether a host call failed by running out of time. */
-export function isTimeout(caught: unknown): boolean {
-  return /deadline|timeout|timed out/i.test(caught instanceof Error ? caught.message : String(caught));
 }
 
 function describe(run: Run, limit: number): string {
