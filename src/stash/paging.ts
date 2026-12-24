@@ -25,7 +25,7 @@
 // plugin writes one itself to start a walk at a date (a year's Scenes, newest first, without
 // walking the years after it), to put undated Scenes last when sorting oldest first and Scenes of
 // unknown length last when sorting shortest first (Ether sorts both as 0), and to start a random
-// page at a random date. If Ether ever refuses such a cursor,
+// page at places of the library (`places.ts`). If Ether ever refuses such a cursor,
 // the plugin stops writing them and pages as Ether does.
 
 import { ITEM_SHAPE } from "../catalogue/item.ts";
@@ -35,13 +35,14 @@ import type { BrowseTotal, EtherBrowseQuery, Host, KindBrowseQuery, KindItemInpu
 import { forEther, matcher, valuesSent } from "./browse-match.ts";
 import { instanceMemory } from "../instance-memory.ts";
 import { agesCounted, asksAge, countsKnowAge, rangesAsExclusions, writeAges } from "./age-query.ts";
-import { COUNTED_FIELDS, LENGTH_MAX, LENGTH_STEP, LOOK_FIELDS, parseSpan, readCounts, type SceneCounts } from "./counts.ts";
+import { COUNTED_FIELDS, LENGTH_MAX, LENGTH_STEP, LOOK_FIELDS, parseSpan, readCounts, readPlaces, type LibraryPlaces, type SceneCounts } from "./counts.ts";
 import { fnv1a } from "../local/store.ts";
 import { LOCAL_FILE_FIELD } from "../local/file-marks.ts";
 import { asksOfHidden, hidingStamp } from "../local/hidden.ts";
 import { inTime } from "./criteria.ts";
 import { exactKey, knownCount, rememberCount, saveExact, viewerScope } from "./exact.ts";
 import { fieldSortColumn, parseFieldSort } from "./field-sort.ts";
+import { readPlace, type Place } from "./places.ts";
 import { forget, keep, recall, type Mode, type Position, type Remembered } from "./positions.ts";
 
 type Item = KindItemInput & { unavailable?: unknown };
@@ -446,7 +447,7 @@ export function estimateScenes(asked: KindBrowseQuery, counts: SceneCounts | nul
   }
   // Ages left out bound the list beside any other term, by the Scenes certain to have one: the
   // age filter's "is empty" leaves out every age, and beside a Tag every Scene has it must still
-  // be the few Scenes it is, or a random order walks the whole library at random dates and misses
+  // be the few Scenes it is, or a random order reads the whole library for
   // them. Not by the ages' own counts added up: a Scene of two ages is in two of them (live,
   // 2026-12-09: the sum passed the library, and "is empty" was estimated as none).
   const noAges = (q.excludeFacets?.ages ?? []).filter((v) => v.trim() !== "");
@@ -1274,55 +1275,8 @@ export function randomSeed(sort: string | null | undefined, page: { page: number
  * an instance (`shuffles`).
  */
 export const SHUFFLE_ALL_UPTO = 3000;
-/** The stretches of a larger list those Scenes are drawn from, each from a random date. */
+/** The stretches of a larger list those Scenes are drawn from, each from a random place. */
 const DRAWS = 4;
-
-/** Dates a random page samples from, and the most it tries while the page is short. */
-const JUMPS = 4;
-const MAX_JUMPS = 16;
-
-/**
- * A random second for a random page to seek to, in proportion to the Scenes each year has
- * (2026-11-23): spread evenly between the oldest and newest dates, most jumps landed in sparse
- * decades and found the same few Scenes, and pages of 40 came back with 31 or 10. Without a year
- * tally, evenly between the dates.
- */
-export function jumpDate(bounds: { lo: number; hi: number }, years: [number, number][], random: () => number): number {
-  const even = () => Math.floor(bounds.lo + random() * (bounds.hi - bounds.lo));
-  const total = years.reduce((n, [, c]) => n + c, 0);
-  if (total <= 0) return even();
-  let pick = random() * total;
-  let year = years[years.length - 1]![0];
-  for (const [y, c] of years) {
-    if ((pick -= c) < 0) {
-      year = y;
-      break;
-    }
-  }
-  const start = Date.UTC(year, 0, 1) / 1000;
-  const end = Date.UTC(year + 1, 0, 1) / 1000;
-  const lo = Math.max(start, bounds.lo);
-  const hi = Math.min(end, bounds.hi + 1);
-  return hi > lo ? Math.floor(lo + random() * (hi - lo)) : even();
-}
-
-/** The library's oldest and newest release dates, for random pages (per instance, an hour). */
-const spans = instanceMemory(() => ({ span: null as { lo: number; hi: number; at: number } | null }));
-
-async function dateSpan(host: Host, browse: Browse): Promise<{ lo: number; hi: number } | null> {
-  const held = spans(host);
-  if (held.span && Date.now() - held.span.at < 3_600_000) return held.span;
-  const [newest, oldest] = await Promise.all([
-    browse({ sort: "released:desc", limit: 1, total: "none" }),
-    // Undated Scenes come last (v0.4.1-beta.4).
-    browse({ sort: "released:asc", limit: 1, total: "none" }),
-  ]);
-  const hi = newest.items[0]?.released;
-  const lo = oldest.items[0]?.released;
-  if (!hi || !lo || hi <= lo) return null;
-  held.span = { lo, hi, at: Date.now() };
-  return held.span;
-}
 
 /** The Scenes a random order shuffles, by id, as an instance read them: the whole list, or (`seed`) those drawn for one order. */
 interface Shuffled {
@@ -1335,18 +1289,10 @@ const SHUFFLES = 8;
 const SHUFFLE_TTL_MS = 5 * 60_000;
 const shuffles = instanceMemory(() => new Map<string, Shuffled>());
 
-/** The Scene counts' years with their Scenes, for `jumpDate`. */
-async function yearsCounted(host: Host): Promise<[number, number][]> {
-  const yearly = await readCounts(host, ["year"]).catch(() => null);
-  return (yearly?.keys("year") ?? [])
-    .map((y) => [Number(y), yearly!.of("year", y)] as [number, number])
-    .filter(([y, c]) => Number.isInteger(y) && c > 0)
-    .sort((a, b) => a[0] - b[0]);
-}
-
 /**
  * The Scenes a random order of this list shuffles: all of them up to `SHUFFLE_ALL_UPTO`, else that
- * many drawn from `DRAWS` random dates of the list. Of a text search those of the first 1,000, which is all
+ * many drawn from `DRAWS` places of the library (`places.ts`), each stretch going on from the newest
+ * when it meets the list's end, so that no date is left to chance less than another. Of a text search those of the first 1,000, which is all
  * Ether gives (`textPage`); of a list with an age the newest 1,000, as Ether is asked no total of one.
  * Scenes left out here are read past, not counted among them.
  */
@@ -1372,15 +1318,17 @@ async function toShuffle(host: Host, browse: Browse, base: KindBrowseQuery, seed
   if (base.query || !first.nextCursor) return { items: first.items, drawn: false };
   if (aged) return newest(MAX_BROWSE);
   if ((lessLeftOut(first.total, leftOut) ?? 0) <= SHUFFLE_ALL_UPTO || !cursors(host).seeking) return newest(SHUFFLE_ALL_UPTO);
-  const hi = first.items[0]?.released;
-  const lo = (await browse({ ...base, sort: "released:asc", limit: 1, total: "none" })).items[0]?.released;
-  if (!hi || !lo || hi <= lo) return newest(SHUFFLE_ALL_UPTO);
-  const yearOf = (s: number) => new Date(s * 1000).getUTCFullYear();
-  const years = (await yearsCounted(host)).filter(([y]) => y >= yearOf(lo) && y <= yearOf(hi));
+  const spread = await placesToRead(host, browse);
+  if (!spread) return newest(SHUFFLE_ALL_UPTO);
   const random = seeded(seed);
   const found = new Map<string, Item>();
+  const each = SHUFFLE_ALL_UPTO / DRAWS;
   try {
-    for (let i = 0; i < DRAWS; i++) for (const item of await rest(seekCursor(true, jumpDate({ lo, hi }, years, random)), SHUFFLE_ALL_UPTO / DRAWS)) found.set(item.id, item);
+    for (let i = 0; i < DRAWS; i++) {
+      const stretch = await rest(spread.cursor(readPlace(spread.places[Math.floor(random() * spread.places.length)]!)), each);
+      if (stretch.length < each) stretch.push(...first.items.slice(0, each - stretch.length));
+      for (const item of stretch) found.set(item.id, item);
+    }
   } catch (caught) {
     if (!refusedCursor(caught)) throw caught;
     cursors(host).seeking = false;
@@ -1417,13 +1365,136 @@ const onlyLeavesOut = (q: KindBrowseQuery): boolean =>
   Object.entries(q.excludeFacets ?? {}).every(([field, values]) => field === "stashId" || (field === LOCAL_FILE_FIELD && values.join() === "no")) &&
   Object.keys(q.facets ?? {}).length + Object.keys(q.allFacets ?? {}).length === 0;
 
+/** The library's places with what Ether's cursors need to start at one; null when it has none, or takes no cursor written here. */
+async function placesToRead(host: Host, browse: Browse): Promise<(LibraryPlaces & { cursor: (p: Place) => string; reached: (item: Item, p: Place) => boolean }) | null> {
+  const known = cursors(host);
+  if (!known.seeking) return null;
+  const held = await readPlaces(host).catch(() => null);
+  if (!held) return null;
+  if (known.refPrefix === null) {
+    const one = await browse({ sort: "released:desc", limit: 1, total: "none" });
+    learnRefPrefix(host, one.nextCursor, one.items.at(-1));
+  }
+  const prefix = known.refPrefix;
+  if (prefix === null) return null;
+  // Ether's order: dated after 1970, before it, then undated; newest first, then by id.
+  const segment = (released: number) => (released > 0 ? 0 : released < 0 ? 1 : 2);
+  const reached = (item: Item, p: Place) => {
+    const at = item.released ?? 0;
+    const by = segment(at) - segment(p.released) || p.released - at;
+    return by !== 0 ? by > 0 : item.id > p.id;
+  };
+  return { ...held, cursor: (p) => seekCursor(true, p.released, prefix + p.id), reached };
+}
+
+/** The stretches shuffled together, and the fewest Scenes one is made of. */
+const STRETCHES = 4;
+const STRETCH_LEAST = 10;
+/** Stretches are cut for this much of a page: with a few Scenes of them left out, most pages still need no more than one lot. */
+const STRETCH_FOR = 1.1;
+/** A page this many past the last one remembered is read from about where it starts, not through those between. */
+const READ_THROUGH = 3;
+
 /**
- * A page in random order, the same for the same seed and page. The library, and a filtered list
- * large enough to walk, take each page from `JUMPS` random dates (a seek each, years weighted by
- * their Scenes: `jumpDate`), topped up by more jumps, up to `MAX_JUMPS`, while the page is short; a
- * Scene can come again on a later page. Any other list is read once and shuffled (`shuffledPage`), so
- * its pages never repeat a Scene. Null for a list with an age that neither way answers in time, which
- * the caller pages newest first.
+ * A page of a random order of the library, or of a list that keeps a good `share` of it. The
+ * library in date order is cut at its places into stretches, about as long as gives a page from
+ * `STRETCHES` of them. The seed puts the stretches in order; they are read whole, `STRETCHES` at a
+ * time, and those shuffled together. So every Scene comes once, and a page reads about its own rows
+ * whatever the library's size. Where a page ends is remembered (`positions.ts`: `cursor` the
+ * stretches read, `skip` the Scenes taken of the next; `pages` the ids it has left), since what is left out, or came since the
+ * places were taken, makes some stretches shorter or longer than others. A page asked before those
+ * above it starts where it would if they were all alike (`phase` 2 from there on).
+ * `count` is the list's as estimated; one read to its end is counted by that.
+ */
+async function spreadPage(
+  host: Host,
+  browse: Browse,
+  spread: NonNullable<Awaited<ReturnType<typeof placesToRead>>>,
+  { list, stamp, page, limit, seed, share, keep: listed, count, leftOut, answerBy }: { list: string; stamp: string; page: number; limit: number; seed: number; share: number; keep: (item: Item) => boolean; count: number } & Pick<PageOptions, "leftOut" | "answerBy">,
+): Promise<{ count: number; items: Item[] }> {
+  const { places, apart } = spread;
+  const step = Math.max(1, Math.round(Math.max(STRETCH_LEAST, (limit * STRETCH_FOR) / STRETCHES / share) / apart));
+  const order = shuffle(Array.from({ length: Math.ceil(places.length / step) }, (_, i) => i), seeded(seed));
+  /** Where stretch `n` starts; the first from the top, the last to the list's end. */
+  const cut = (n: number): Place | null => (n > 0 && n < order.length ? readPlace(places[n * step]!) : null);
+  // A stretch's length and how much that varies: not at all where every Scene is a place.
+  const varies = Math.sqrt(step * apart * Math.max(0, apart - 1));
+  const batch = Math.min(MAX_BROWSE, Math.ceil(step * apart + varies) + 2);
+  const until = Date.now() + WALK_BUDGET_MS;
+
+  const stretch = async (n: number): Promise<Item[]> => {
+    const start = cut(n);
+    const end = cut(n + 1);
+    const out: Item[] = [];
+    let cursor = start ? spread.cursor(start) : undefined;
+    for (;;) {
+      if (leftOut) inTime(answerBy, leftOut.ids.size);
+      const got = await browse({ sort: "released:desc", limit: batch, ...(cursor ? { cursor } : {}), total: "none" });
+      const mine = end ? got.items.filter((i) => !spread.reached(i, end)) : got.items;
+      out.push(...mine.filter(listed));
+      if (mine.length < got.items.length || !got.nextCursor) return out;
+      cursor = got.nextCursor;
+    }
+  };
+
+  const r: Remembered = (await recall(host, list, stamp, page)) ?? { stamp, known: [], total: count, pages: new Map() };
+  const { known } = r;
+  known[0] = { cursor: "0", skip: 0, phase: 1 };
+  let from = page;
+  while (known[from - 1] === undefined) from--;
+  let at = known[from - 1] ?? null;
+  if (at && page - from > READ_THROUGH) {
+    const alike = STRETCHES * step * apart * share;
+    const ahead = Number(at.cursor) * alike + at.skip + (page - from) * limit;
+    at = { cursor: String(Math.floor(ahead / alike)), skip: Math.floor(ahead % alike), phase: 2 };
+    from = page;
+  }
+  let items: Item[] = [];
+  for (; at && from <= page; from++) {
+    items = [];
+    let read = Number(at.cursor);
+    let { skip } = at;
+    const { phase }: Position = at;
+    while (items.length < limit && read * STRETCHES < order.length) {
+      // What the page above left of these stretches, by id; read again when one is gone.
+      let ids: string[] | undefined = items.length === 0 && skip > 0 ? r.pages.get(from) : undefined;
+      let taken = ids ? await byIds(browse, ids.slice(0, limit), "released:desc") : null;
+      if (!ids || !taken) {
+        const together: Item[] = [];
+        for (const n of order.slice(read * STRETCHES, (read + 1) * STRETCHES)) together.push(...(await stretch(n)));
+        const rest = shuffle(together, seeded((seed ^ Math.imul(read + 1, 0x9e3779b1)) >>> 0)).slice(skip);
+        taken = rest.slice(0, limit - items.length);
+        ids = rest.map((i) => i.id);
+      }
+      items.push(...taken);
+      if (taken.length < ids.length) {
+        skip += taken.length;
+        r.pages.set(from + 1, ids.slice(taken.length));
+      } else {
+        read++;
+        skip = 0;
+      }
+      if (Date.now() > until) break;
+    }
+    const ended = read * STRETCHES >= order.length;
+    at = ended ? null : { cursor: String(read), skip, phase };
+    known[from] = at;
+    if (ended && phase === 1) {
+      r.total = (from - 1) * limit + items.length;
+      r.exact = true;
+    }
+  }
+  if (from <= page) items = [];
+  await keep(host, list, r, true);
+  const shown = (page - 1) * limit + items.length;
+  return { count: r.exact ? r.total : Math.max(count, items.length > 0 ? shown + (at ? 1 : 0) : 0), items };
+}
+
+/**
+ * A page in random order, the same for the same seed and page. The library, and a list that keeps
+ * a good share of it, by `spreadPage`; any other is read once and shuffled (`shuffledPage`).
+ * Neither repeats a Scene on a later page. Null for a list with an age that neither way answers in
+ * time, which the caller pages newest first.
  */
 async function randomPage(
   host: Host,
@@ -1437,46 +1508,49 @@ async function randomPage(
   walkFrom: number,
   options: PageOptions,
 ): Promise<{ count: number; items: Item[] } | null> {
-  const { featured, hiding, leftOut } = options;
+  const { answerBy, featured, hiding, leftOut } = options;
   const base: KindBrowseQuery = { ...query, sort: "released:desc" };
   const aged = asksAge(query);
   // The query as the Scene counts know it: an age that is the Featured Performers' is estimated
-  // and counted from the tally, as any facet is; another's narrows no estimate, so it is no jump's.
+  // and counted from the tally, as any facet is; another's narrows no estimate, so its share is not known.
   const counted = agesCounted(query, featured);
   const tallied = !aged || countsKnowAge(query, featured);
   const est = lib && tallied ? estimateScenes(counted, counts, lib) : null;
   const library = lib?.scenes ?? 0;
   const filtered = aged || Object.keys(query.anyGroups ?? {}).length > 0 || !onlyLeavesOut(query);
-  const walkable = !etherOnly(query) && (!filtered || (est !== null && library > 0 && est > walkFrom && est / library >= WALK_MIN_SHARE));
+  const walkable = !etherOnly(query) && (!filtered || (est !== null && library > 0 && est > Math.min(walkFrom, SHUFFLE_ALL_UPTO) && est / library >= WALK_MIN_SHARE));
   // An age beside a Tag, Performer or Studio of many Scenes is one Ether does not list in time
-  // (`sceneList`), and jumps too sparse to meet it would come back empty: the list's own page.
+  // (`sceneList`), and which keeps too little of the library to be read so: the list's own page.
   if (aged && !walkable && lib && positiveTerms(query).length > 0 && (estimateScenes(agesCounted(query), counts, lib) ?? 0) > walkFrom) return null;
-  // A list most of which is left out here would have jumps land on nothing it lists.
   const visible = walkable && !filtered ? await visibleScenes(host) : 0;
+  const whole = filtered ? library : visible;
   const without = (leftOut?.hits ?? 0) + (query.excludeFacets?.stashId?.length ?? 0);
-  const sparse = walkable && without * 2 > (filtered ? est! : visible);
-  const shuffled = () => shuffledPage(host, browse, base, page, limit, seed, aged, `${lib?.stamp ?? ""}|${hiding ?? ""}`, options);
-  const bounds = walkable && !sparse && cursors(host).seeking ? await dateSpan(host, browse).catch(() => null) : null;
-  if (!bounds) return shuffled();
-  const random = seeded((seed ^ Math.imul(page, 0x9e3779b1)) >>> 0);
+  const share = whole > 0 ? Math.min(1, ((filtered ? est! : visible) - without) / whole) : 0;
+  const stamp = `${lib?.stamp ?? ""}|${hiding ?? ""}`;
+  const spread = walkable && share >= WALK_MIN_SHARE ? await placesToRead(host, browse) : null;
+  if (!spread) return shuffledPage(host, browse, base, page, limit, seed, aged, stamp, options);
   const passes = matcher(query);
   const listed = listsWith(leftOut);
-  const keep = (item: Item) => listed(item) && passes(item);
-  const share = filtered && est !== null ? est / library : 1;
-  const per = Math.ceil(limit / JUMPS);
-  const batch = Math.min(MAX_BROWSE, Math.max(per, Math.ceil((per / share) * 1.25)));
-  const found = new Map<string, Item>();
-  const years = await yearsCounted(host);
-  for (let j = 0; j < MAX_JUMPS && found.size < limit; j++) {
-    const at = jumpDate(bounds, years, random);
-    const got = await browse({ sort: "released:desc", limit: batch, cursor: seekCursor(true, at), total: "none" });
-    // Past the first `JUMPS`, a jump only tops the page up.
-    for (const item of got.items.filter(keep).filter((i) => !found.has(i.id)).slice(0, j < JUMPS ? per : limit - found.size)) found.set(item.id, item);
+  const all = filtered && counts && lib ? await walkCount(counted, counts, lib, (q) => exactCount(host, q), walkFrom) : visible;
+  const count = lessLeftOut(Math.max(0, all - (await excludedHits(browse, query))), leftOut);
+  try {
+    return await spreadPage(host, browse, spread, {
+      list: JSON.stringify({ random: seed, query, limit, ...(leftOut ? { leftOut: leftOut.key } : {}) }),
+      stamp: `${stamp}|${spread.stamp}`,
+      page,
+      limit,
+      seed,
+      share,
+      keep: (item) => listed(item) && passes(item),
+      count,
+      ...(leftOut ? { leftOut } : {}),
+      ...(answerBy !== undefined ? { answerBy } : {}),
+    });
+  } catch (caught) {
+    if (!refusedCursor(caught)) throw caught;
+    cursors(host).seeking = false;
+    return shuffledPage(host, browse, base, page, limit, seed, aged, stamp, options);
   }
-  const items = shuffle([...found.values()], random).slice(0, limit);
-  if (without > 0 && items.length < limit) return shuffled();
-  const count = filtered && counts && lib ? await walkCount(counted, counts, lib, (q) => exactCount(host, q), walkFrom) : visible;
-  return { count: lessLeftOut(Math.max(0, count - (await excludedHits(browse, query))), leftOut), items };
 }
 
 /**

@@ -52,13 +52,16 @@
 // of at most `RECOUNT_SMALL` Scenes, which keeps Scenes Available current, and weekly in a larger one,
 // where Scenes added and removed can leave the count as it was.
 //
+// **Places** (`places.ts`): beside the counts, a few thousand Scenes in date order, for a random order.
+//
 // **Storage:** one key per field and generation (`counts/live/tags`, `counts/next/studio`…),
-// about 0.9 MB in all for 1.1M Scenes (21,000 Studios, 5,700 Tags), and `counts/meta`. Each
+// about 1.3 MB in all for 1.1M Scenes (21,000 Studios, 5,700 Tags), and `counts/meta`. Each
 // instance keeps what it read for ten minutes.
 
 import type { Host, KindItemInput, KvService } from "../host.ts";
 import { instanceMemory } from "../instance-memory.ts";
 import { isHiddenFromLists } from "../local/file-marks.ts";
+import { addPlaces, noPlaces, placesOf, type Places } from "./places.ts";
 
 /** The fields counted: every one a Scene filter or a directory list asks for by value. */
 export const COUNTED_FIELDS = ["tags", "studio", "network", "availability", "hair", "eyes", "ethnicity", "country", "breasts", "debuts", "ages", "agespan", "year", "length"] as const;
@@ -74,10 +77,10 @@ export const LENGTH_MAX = 6 * 3600;
 
 /**
  * What a tally counts: 2 added `agespan`; 3 (item shape 5) counts `availability` and `debuts`; 4
- * counts `length`. A tally in use of an older version is
+ * counts `length`; 5 keeps `places`. A tally in use of an older version is
  * recounted from Ether (`needsRecount`).
  */
-export const TALLY_VERSION = 4;
+export const TALLY_VERSION = 5;
 
 /**
  * Fields only items of shape 4 carry (the featured Performers' looks and ages). While a rewrite to
@@ -99,6 +102,8 @@ export function parseSpan(v: string): [number, number] | null {
 export interface Tally {
   scenes: number;
   values: Record<string, Record<string, number>>;
+  /** Places among them for a random order to read from (`places.ts`); absent in a delta the job kept before version 5. */
+  places?: Places;
 }
 
 export const emptyTally = (): Tally => ({ scenes: 0, values: {} });
@@ -120,6 +125,7 @@ const valuesOf = (item: KindItemInput, field: string): string[] => {
 
 /** Adds items to a tally (a new one when none is given). */
 export function tallyItems(items: KindItemInput[], into: Tally = emptyTally()): Tally {
+  if (items.length > 0) into.places = addPlaces(into.places ?? noPlaces(), placesOf(items));
   for (const item of items) {
     into.scenes++;
     for (const field of COUNTED_FIELDS) {
@@ -135,6 +141,7 @@ export function tallyItems(items: KindItemInput[], into: Tally = emptyTally()): 
 /** Adds `delta` to `into`. */
 export function addTally(into: Tally, delta: Tally): Tally {
   into.scenes += delta.scenes;
+  if (delta.places) into.places = addPlaces(into.places ?? noPlaces(), delta.places);
   for (const [field, counts] of Object.entries(delta.values)) {
     const to = (into.values[field] ??= {});
     for (const [value, n] of Object.entries(counts)) to[value] = (to[value] ?? 0) + n;
@@ -148,6 +155,7 @@ export function addTally(into: Tally, delta: Tally): Tally {
 export const META_KEY = "counts/meta";
 type Gen = "live" | "next";
 const fieldKey = (gen: Gen, field: string) => `counts/${gen}/${field}`;
+const PLACES = "places";
 
 interface GenMeta {
   /** Scenes counted. */
@@ -206,6 +214,21 @@ async function readField(kv: KvService, gen: Gen, field: string): Promise<Record
   }
 }
 
+async function storedPlaces(kv: KvService, gen: Gen): Promise<Places | null> {
+  const raw = await kv.get(fieldKey(gen, PLACES));
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw) as Places;
+  } catch {
+    return null;
+  }
+}
+
+/** Every key of a tally being counted. */
+async function dropNext(kv: KvService): Promise<void> {
+  for (const field of [...COUNTED_FIELDS, PLACES]) await kv.delete(fieldKey("next", field));
+}
+
 /**
  * Drops a `next` tally left without its walk (2026-11-23): one is begun with a walk of every Scene
  * and promoted when it ends, so a `next` with no run going (the run was removed or replaced) is
@@ -215,7 +238,7 @@ export async function dropOrphanTally(host: Host): Promise<boolean> {
   const kv = host.kv;
   const meta = await readMeta(kv);
   if (!meta?.next || meta.next.recount) return false;
-  for (const field of COUNTED_FIELDS) await kv.delete(fieldKey("next", field));
+  await dropNext(kv);
   delete meta.next;
   await kv.put(META_KEY, JSON.stringify(meta));
   forgetCounts(host);
@@ -225,7 +248,7 @@ export async function dropOrphanTally(host: Host): Promise<boolean> {
 /** Begins a fresh `next` tally for a walk of every Scene; `fromStart` when the walk has written nothing yet. */
 export async function startTally(kv: KvService, fromStart: boolean, expected: number | null, now: string): Promise<void> {
   const meta = (await readMeta(kv)) ?? { version: 1 };
-  for (const field of COUNTED_FIELDS) await kv.delete(fieldKey("next", field));
+  await dropNext(kv);
   meta.next = { scenes: 0, expected, fromStart, at: now, v: TALLY_VERSION };
   await kv.put(META_KEY, JSON.stringify(meta));
 }
@@ -244,6 +267,11 @@ export async function flushTally(host: Host, gen: Gen, delta: Tally, expected?: 
     const stored = await readField(kv, gen, field);
     for (const [value, n] of Object.entries(counts)) stored[value] = (stored[value] ?? 0) + n;
     await kv.put(fieldKey(gen, field), JSON.stringify(stored));
+  }
+  if (delta.places) {
+    // A tally in use from before version 5 has none of its earlier Scenes' places: it gets them all when recounted.
+    const have = target.scenes === 0 ? noPlaces() : await storedPlaces(kv, gen);
+    if (have) await kv.put(fieldKey(gen, PLACES), JSON.stringify(addPlaces(have, delta.places)));
   }
   target.scenes += delta.scenes;
   if (expected !== undefined) target.expected = expected;
@@ -271,6 +299,10 @@ export async function promoteTally(host: Host, written: number, now: string, inE
     await kv.put(fieldKey("live", field), JSON.stringify(counts));
     await kv.delete(fieldKey("next", field));
   }
+  const places = await kv.get(fieldKey("next", PLACES));
+  if (places) await kv.put(fieldKey("live", PLACES), places);
+  else await kv.delete(fieldKey("live", PLACES));
+  await kv.delete(fieldKey("next", PLACES));
   meta.live = { scenes: next.scenes, expected: written, fromStart: next.fromStart, at: now, coverage, ...(next.v ? { v: next.v } : {}), ...(inEther !== undefined ? { inEther } : {}) };
   delete meta.next;
   await kv.put(META_KEY, JSON.stringify(meta));
@@ -281,7 +313,7 @@ export async function promoteTally(host: Host, written: number, now: string, inE
 export function countRecords(items: KindItemInput[], now = "2026-11-21T00:00:00Z"): [string, string][] {
   const tally = tallyItems(items);
   const meta: CountsMeta = { version: 1, live: { scenes: tally.scenes, expected: tally.scenes, fromStart: true, at: now, coverage: 1, v: TALLY_VERSION } };
-  return [[META_KEY, JSON.stringify(meta)], ...COUNTED_FIELDS.map((f) => [fieldKey("live", f), JSON.stringify(tally.values[f] ?? {})] as [string, string])];
+  return [[META_KEY, JSON.stringify(meta)], ...COUNTED_FIELDS.map((f) => [fieldKey("live", f), JSON.stringify(tally.values[f] ?? {})] as [string, string]), [fieldKey("live", PLACES), JSON.stringify(tally.places ?? noPlaces())]];
 }
 
 /** Counts a whole library at once (tests, benches). */
@@ -478,11 +510,35 @@ export interface SceneCounts {
 }
 
 const TTL_MS = 10 * 60_000;
-const cacheOf = instanceMemory(() => ({ held: null as { at: number; meta: string; fields: Map<string, Record<string, number>> } | null }));
+const cacheOf = instanceMemory(() => ({ held: null as { at: number; meta: string; fields: Map<string, Record<string, number>>; places?: LibraryPlaces | null } | null }));
 
 /** Forgets what this instance read (after a write here, and in tests that write the counts themselves). */
 export function forgetCounts(host: Host) {
   cacheOf(host).held = null;
+}
+
+/** The places of the tally in use as stored (`readPlace`), in the list's order, newest first. */
+export interface LibraryPlaces {
+  places: string[];
+  /** Scenes from one place to the next, on average. */
+  apart: number;
+  /** Names these places: another after they change. */
+  stamp: string;
+}
+
+/** The places a random order reads from; null when the tally in use has none. */
+export async function readPlaces(host: Host): Promise<LibraryPlaces | null> {
+  // Its `held` is of the tally as it is now.
+  if (!(await readCounts(host, []))) return null;
+  const held = cacheOf(host).held!;
+  if (held.places === undefined) {
+    const meta = JSON.parse(held.meta) as CountsMeta;
+    const gen: Gen = meta.live ? "live" : "next";
+    const { scenes, at } = meta[gen]!;
+    const stored = await storedPlaces(host.kv, gen);
+    held.places = stored && stored.at.length > 0 ? { places: stored.at, apart: scenes / stored.at.length, stamp: `${gen}:${at}:${scenes}` } : null;
+  }
+  return held.places;
 }
 
 /**

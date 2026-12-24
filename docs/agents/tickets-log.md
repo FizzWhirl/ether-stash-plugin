@@ -1605,3 +1605,14 @@ Performer, Studio or Tag take StashDB ids only. No kind item field or manifest p
   failed after its Release was stored is kept by the next try, which finds the Release and no item.
 - **Moved:** `CatalogueState`, `readState`, `emptyState`, `Run`, `Task` to `catalogue/state.ts`; `asJobHost`, `ADAPTER_ONLY` to `job-host.ts`; `kindsOf` to `catalogue/kind.ts`.
 - No kind item field or manifest permission added.
+## #174 Random order reaches every Scene (2026-12-25)
+
+- **`places.ts`:** the Scene counts keep up to 32,768 Scenes as places in date order, taken by a hash of the id, so at one rate whatever the date.
+  KV `counts/live/places`, 0.45 MB for 16,000 Scenes, 0.9 MB at most. `TALLY_VERSION` 5: a tally in use is recounted once; until then a random order holds 3,000 Scenes at most.
+- **`spreadPage`** (`paging.ts`) cuts the library at them into stretches, read whole in seeded order: each Scene once, by construction, even when
+  Scenes came or went since the count. It replaces the jumps to random dates, weighted by year: on live's 16,237 Scenes those reached 5,712.
+- **Same way for a filtered list** that keeps `WALK_MIN_SHARE` of the library and is over 3,000, and beside a Viewer's plays: "never played" with no filter
+  repeated Scenes too (2,330 of 3,000 reached), at any size.
+- **Cost of a first page of 40, in Ether:** 0.06 s on 16,000 Scenes, as before; on 500,000 0.11 s, before 0.06 (modelled from live's times a browse).
+- **Left:** a page asked with none above it remembered starts about where it would, so beside plays or a filter it can share Scenes with its
+  neighbours; a sync that adds Scenes begins the order anew. Reading the places was not timed in Ether's own JavaScript engine.
