@@ -14,7 +14,8 @@
 //   answer at once with what is held. Each request `VIEWER_FETCH_MS` (4 s, Ether's `timeoutMs`) at
 //   most. While ThePornDB cools down nothing is sent (`viewerThePornDB`).
 // - **Its keep:** `keepThePornDBScenes`, StashDB's Scene shown in place of one StashDB holds; with
-//   StashDB's key the keep asks StashDB which Scenes it holds, Studio by Studio, every StashDB
+//   StashDB's key the keep asks StashDB which Scenes it holds, `STUDIOS_A_KEEP` Studios a keep and
+//   6 requests at once (one by one a new search took 10 to 14 s on live, 2026-12-24, #156), every
 //   request ending by the answer's time (`boundedBy`).
 // - **Numbers:** the site and Performer numbers of the Scenes fetched are stored
 //   (`rememberThePornDBNumbers`), so a Studio or Performer they name opens with no look-up.
@@ -257,9 +258,16 @@ export function viewerThePornDB(tpdb: ThePornDB, until: number, waits = true): T
 }
 
 /**
+ * Studios whose Scenes one keep of a Viewer's page takes: two groups of StashDB's requests
+ * (`askTogether`) for the Studios, two for their Scenes and about two for the Performers.
+ */
+const STUDIOS_A_KEEP = 12;
+
+/**
  * Keeps a page a Viewer's request fetched, as Background work would (`keepFetched`), StashDB's Scene
- * shown in place of one StashDB holds. With StashDB's key, each Studio's Scenes are kept in turn,
- * every StashDB request ending by `until` (`boundedBy`); `whole` false when some could not be.
+ * shown in place of one StashDB holds. With StashDB's key, the Scenes of `STUDIOS_A_KEEP` Studios are
+ * kept at a time (those done in time stay kept when the rest are not), every StashDB request ending
+ * by `until` (`boundedBy`); `whole` false when some could not be.
  */
 async function keepInRequest(host: Host, scenes: StashScene[], now: number, until: number): Promise<{ written: number; shown: number; whole: boolean }> {
   const out = { written: 0, shown: 0, whole: true };
@@ -270,10 +278,11 @@ async function keepInRequest(host: Host, scenes: StashScene[], now: number, unti
   const bounded = boundedBy(host, until);
   const byStudio = new Map<string, StashScene[]>();
   for (const s of scenes) byStudio.set(s.studio?.id ?? "", [...(byStudio.get(s.studio?.id ?? "") ?? []), s]);
-  for (const group of byStudio.values()) {
+  const studios = [...byStudio.values()];
+  for (let i = 0; i < studios.length; i += STUDIOS_A_KEEP) {
     try {
       if (Date.now() >= until) throw new Error("The Viewer's time ran out");
-      const kept = await keepFetched(bounded, group, now);
+      const kept = await keepFetched(bounded, studios.slice(i, i + STUDIOS_A_KEEP).flat(), now);
       out.written += kept.written.length;
       out.shown += kept.written.length + kept.inPlace.length;
     } catch {

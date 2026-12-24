@@ -23,11 +23,12 @@
 import { sourceOfId } from "../catalogue/scene-id.ts";
 import type { CatalogueSource } from "../catalogue/source.ts";
 import type { Host } from "../host.ts";
+import { askTogether } from "../http-many.ts";
 import { plain, sameTitle } from "../matching/fold-name.ts";
 import type { StashScene } from "../stashdb/client.ts";
 import { readApiKey, stashdbFor } from "../stashdb/key.ts";
 import { stashdbSource } from "../stashdb/source.ts";
-import { freshStashDbStudios, stashDbStudiosOf } from "./studio-pairs.ts";
+import { freshStashDbStudios, stashDbStudiosOf, type StudioPairing } from "./studio-pairs.ts";
 
 /** StashDB Scenes read a request when looking for the ones some ThePornDB Scenes Match. */
 const STASHDB_PAGE = 25;
@@ -82,9 +83,39 @@ export interface FromCatalogue {
   countsAsMatch?: (tpdb: StashScene, stash: StashScene, stashStudioId: string) => boolean;
 }
 
+/** The StashDB Scenes of the Studio `id` that Match each of these ThePornDB Scenes, by the ThePornDB Scene's id (`stashDbHolds` says how the days are read). */
+async function matchesOf(studioScenesFrom: NonNullable<CatalogueSource["studioScenesFrom"]>, id: string, ours: StashScene[], matches: typeof stashDbSceneMatches): Promise<Map<string, StashScene[]>> {
+  const out = new Map<string, StashScene[]>();
+  const days = [...new Set(ours.map((s) => s.release_date!))].sort();
+  let from = days[0];
+  while (from !== undefined) {
+    const read: StashScene[] = [];
+    // The days before this one are read whole; null: every day from `from` on is.
+    let readTo: string | null = null;
+    for (let page = 1; ; page++) {
+      const got = await studioScenesFrom(from, [id], page, STASHDB_PAGE);
+      read.push(...got.scenes);
+      const last = got.scenes.at(-1)?.release_date ?? null;
+      if (got.scenes.length < STASHDB_PAGE || page * STASHDB_PAGE >= got.count) break;
+      if (last !== null && last > from) {
+        readTo = last;
+        break;
+      }
+    }
+    const start = from;
+    const whole = (d: string) => d >= start && (readTo === null || d < readTo);
+    for (const s of ours) {
+      const found = whole(s.release_date!) ? read.filter((t) => matches(s, t, id)) : [];
+      if (found.length > 0) out.set(s.id, found);
+    }
+    from = readTo === null ? undefined : days.find((d) => d >= readTo!);
+  }
+  return out;
+}
+
 /**
  * Which of these ThePornDB Scenes StashDB holds, and which of their Studios: nothing without a
- * StashDB key. A paired Studio's StashDB Scenes are read in pages of `STASHDB_PAGE`, oldest first,
+ * StashDB key. The Studios are asked several at once (`askTogether`), then their Scenes. A paired Studio's StashDB Scenes are read in pages of `STASHDB_PAGE`, oldest first,
  * from the oldest day asked about not yet read: a pass ends once a page reaches past its first day
  * (that day, and every day before the last one read, are then whole) or the list ends, and the
  * next pass starts at the next day asked about not read whole. Throws when StashDB cannot be asked.
@@ -94,58 +125,35 @@ export async function stashDbHolds(host: Host, scenes: StashScene[], now: number
   const out = heldNone();
   const source = stashdb === undefined ? await stashDbBeside(host) : stashdb;
   if (!source?.studioScenesFrom || scenes.length === 0) return out;
-  const byStudio = new Map<string, StashScene[]>();
-  const unpaired = new Set<string>();
-  // The ThePornDB Studios paired on the name alone, at another address.
-  const byNameOnly = new Set<string>();
-  for (const s of scenes) {
-    if (!s.studio || sourceOfId(s.studio.id) !== "theporndb" || unpaired.has(s.studio.id)) continue;
-    if (!out.studios.has(s.studio.id)) {
-      const paired = asked.freshPairingsOnly ? await freshStashDbStudios(host, s.studio.id, now) : await stashDbStudiosOf(host, source, s.studio, now);
-      if (!paired || paired.ids.length === 0) {
-        unpaired.add(s.studio.id);
-        continue;
-      }
-      out.studios.set(s.studio.id, paired.ids);
-      if (paired.nameOnly) byNameOnly.add(s.studio.id);
+  const ours = scenes.filter((s) => s.studio && sourceOfId(s.studio.id) === "theporndb");
+  const pairings = asked.freshPairingsOnly ? new Map<string, StudioPairing>() : await stashDbStudiosOf(host, source, ours.map((s) => s.studio!), now);
+  if (asked.freshPairingsOnly) {
+    for (const id of new Set(ours.map((s) => s.studio!.id))) {
+      const fresh = await freshStashDbStudios(host, id, now);
+      if (fresh) pairings.set(id, fresh);
     }
-    // Asked of each StashDB Studio it pairs with: any that holds it is enough.
-    if (s.release_date) for (const id of out.studios.get(s.studio.id)!) byStudio.set(id, [...(byStudio.get(id) ?? []), s]);
   }
-  for (const [id, ours] of byStudio) {
-    const days = [...new Set(ours.map((s) => s.release_date!))].sort();
-    let from = days[0];
-    while (from !== undefined) {
-      const read: StashScene[] = [];
-      // The days before this one are read whole; null: every day from `from` on is.
-      let readTo: string | null = null;
-      for (let page = 1; ; page++) {
-        const got = await source.studioScenesFrom(from, [id], page, STASHDB_PAGE);
-        read.push(...got.scenes);
-        const last = got.scenes.at(-1)?.release_date ?? null;
-        if (got.scenes.length < STASHDB_PAGE || page * STASHDB_PAGE >= got.count) break;
-        if (last !== null && last > from) {
-          readTo = last;
-          break;
-        }
-      }
-      const start = from;
-      const whole = (d: string) => d >= start && (readTo === null || d < readTo);
-      for (const s of ours) {
-        const found = whole(s.release_date!) ? read.filter((t) => matches(s, t, id)) : [];
-        if (found.length === 0) continue;
-        out.scenes.add(s.id);
-        const known = out.matches.get(s.id) ?? [];
-        out.matches.set(s.id, [...known, ...found.filter((t) => !known.some((k) => k.id === t.id))]);
-      }
-      from = readTo === null ? undefined : days.find((d) => d >= readTo!);
+  // Asked of each StashDB Studio it pairs with: any that holds it is enough.
+  const byStudio = new Map<string, StashScene[]>();
+  for (const s of ours) {
+    const ids = pairings.get(s.studio!.id)?.ids ?? [];
+    if (ids.length > 0) out.studios.set(s.studio!.id, ids);
+    if (s.release_date) for (const id of ids) byStudio.set(id, [...(byStudio.get(id) ?? []), s]);
+  }
+  const { answers, failed } = await askTogether([...byStudio], ([id, theirs]) => matchesOf(source.studioScenesFrom!, id, theirs, matches));
+  if (failed) throw failed.reason;
+  for (const { answer } of answers) {
+    for (const [id, found] of answer) {
+      out.scenes.add(id);
+      const known = out.matches.get(id) ?? [];
+      out.matches.set(id, [...known, ...found.filter((t) => !known.some((k) => k.id === t.id))]);
     }
   }
   // Read of every Studio of the name first, so a Match in another of them still counts against a Merge.
   if (!asked.countsAsMatch) {
     for (const [id, found] of [...out.matches]) {
       const s = scenes.find((each) => each.id === id)!;
-      if (!byNameOnly.has(s.studio!.id) || found.some((t) => surelySame(s, t))) continue;
+      if (!pairings.get(s.studio!.id)?.nameOnly || found.some((t) => surelySame(s, t))) continue;
       out.scenes.delete(id);
       out.matches.delete(id);
     }

@@ -24,6 +24,7 @@
 import { sourceOfId, thePornDbId, thePornDBUuidOf } from "../catalogue/scene-id.ts";
 import type { CatalogueSource } from "../catalogue/source.ts";
 import type { Host } from "../host.ts";
+import { askTogether } from "../http-many.ts";
 import { fnvBucket } from "../local/store.ts";
 import { plain } from "../matching/fold-name.ts";
 import { httpParts } from "../qs.ts";
@@ -91,30 +92,39 @@ const pairKey = (tpdbStudioId: string) => STUDIO_PAIR_PREFIX + fnvBucket(thePorn
 const fitsPair = (p: Pair | undefined): p is Pair => !!p && Array.isArray(p.ids) && typeof p.nameOnly === "boolean" && typeof p.at === "number";
 
 /**
- * The StashDB Studios a ThePornDB Studio is the same as (`sameStudioAcrossSources`): one when the
- * address agrees, every one of the name when ThePornDB has no address. When none is, those of the
- * name at another address (`nameOnly`).
- * Remembered a week; asks StashDB once a week a Studio (`studiosLike`). Throws when StashDB cannot
- * be asked.
+ * The StashDB Studios each of these ThePornDB Studios is the same as (`sameStudioAcrossSources`),
+ * by its id: one when the address agrees, every one of the name when ThePornDB has no address.
+ * When none is, those of the name at another address (`nameOnly`). Remembered a week; asks StashDB
+ * once a week a Studio (`studiosLike`), several at once (`askTogether`), and keeps what it
+ * answered before it throws when StashDB cannot be asked.
  */
-export async function stashDbStudiosOf(host: Host, stashdb: Pick<CatalogueSource, "studiosLike">, studio: Pick<StashStudioRef, "id" | "name" | "url">, now: number): Promise<StudioPairing> {
-  if (sourceOfId(studio.id) !== "theporndb" || !stashdb.studiosLike) return { ids: [], nameOnly: false };
-  const key = pairKey(studio.id);
-  const uuid = thePornDBUuidOf(studio.id);
-  const known = (await readJSON<Record<string, Pair>>(host.kv, key, (v) => typeof v === "object" && !Array.isArray(v)))?.[uuid];
-  if (fitsPair(known) && now - known.at < PAIR_AGAIN_MS) return known;
-  const found = await stashdb.studiosLike(studio.name, studio.url ?? null, (s) => sameStudioAcrossSources(studio, s));
-  const same = found.filter((s) => sameStudioAcrossSources(studio, s));
-  const named = same.length > 0 ? [] : found.filter((s) => sameStudioName(studio, s));
-  const pairing: StudioPairing = { ids: [...same, ...named].map((s) => s.id), nameOnly: named.length > 0 };
-  // Surely the same (the address agrees too): a StashDB Studio's list may fetch it (`stashdb-lists.ts`).
-  for (const s of found) if (sameStudioAcrossSources(studio, s, true)) await noteStudioTwin(host.kv, s.id, studio.id);
-  // Read again just before the write: another Studio of this key may have been paired meanwhile.
-  const group = (await readJSON<Record<string, Pair>>(host.kv, key, (v) => typeof v === "object" && !Array.isArray(v))) ?? {};
-  group[uuid] = { ...pairing, at: now };
-  // Storage full or busy: asked again next time.
-  await Promise.resolve(host.kv.put(key, JSON.stringify(group))).catch(() => undefined);
-  return pairing;
+export async function stashDbStudiosOf(host: Host, stashdb: Pick<CatalogueSource, "studiosLike">, studios: Pick<StashStudioRef, "id" | "name" | "url">[], now: number): Promise<Map<string, StudioPairing>> {
+  const out = new Map<string, StudioPairing>();
+  const toAsk: typeof studios = [];
+  for (const studio of new Map(studios.map((s) => [s.id, s])).values()) {
+    if (sourceOfId(studio.id) !== "theporndb" || !stashdb.studiosLike) continue;
+    const known = await freshStashDbStudios(host, studio.id, now);
+    if (known) out.set(studio.id, known);
+    else toAsk.push(studio);
+  }
+  const { answers, failed } = await askTogether(toAsk, (studio) => stashdb.studiosLike!(studio.name, studio.url ?? null, (s) => sameStudioAcrossSources(studio, s)));
+  // One after another: two pairings may share a key.
+  for (const { item: studio, answer: found } of answers) {
+    const same = found.filter((s) => sameStudioAcrossSources(studio, s));
+    const named = same.length > 0 ? [] : found.filter((s) => sameStudioName(studio, s));
+    const pairing: StudioPairing = { ids: [...same, ...named].map((s) => s.id), nameOnly: named.length > 0 };
+    // Surely the same (the address agrees too): a StashDB Studio's list may fetch it (`stashdb-lists.ts`).
+    for (const s of found) if (sameStudioAcrossSources(studio, s, true)) await noteStudioTwin(host.kv, s.id, studio.id);
+    // Read again just before the write: another Studio of this key may have been paired meanwhile.
+    const key = pairKey(studio.id);
+    const group = (await readJSON<Record<string, Pair>>(host.kv, key, (v) => typeof v === "object" && !Array.isArray(v))) ?? {};
+    group[thePornDBUuidOf(studio.id)] = { ...pairing, at: now };
+    // Storage full or busy: asked again next time.
+    await Promise.resolve(host.kv.put(key, JSON.stringify(group))).catch(() => undefined);
+    out.set(studio.id, pairing);
+  }
+  if (failed) throw failed.reason;
+  return out;
 }
 
 /**

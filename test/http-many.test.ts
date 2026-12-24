@@ -7,7 +7,7 @@ import { describe, it } from "node:test";
 
 import { stashdbFor } from "../src/stashdb/key.ts";
 import type { HostFetchManyResult, HostFetchRequest, HostFetchResponse, HttpService } from "../src/host.ts";
-import { batchesOf, batchingFetch, fetchAll, originOf } from "../src/http-many.ts";
+import { askTogether, batchesOf, batchingFetch, fetchAll, originOf } from "../src/http-many.ts";
 import { findPerformers, findStudios, nameLookup, stashDbSizes, stats } from "../src/stash/directory.ts";
 import type { StashDB } from "../src/stashdb/client.ts";
 import { fakeWith, type FakeStashDB } from "../src/testing/fake-stashdb.ts";
@@ -58,6 +58,27 @@ const byUrl = (r: HostFetchRequest) =>
 
 const settled = (list: Awaited<ReturnType<typeof fetchAll>>) =>
   list.map((x) => (x.error ? { error: x.error.message, code: (x.error as { code?: string }).code } : { response: x.response }));
+
+describe("askTogether", () => {
+  const items = Array.from({ length: 14 }, (_, i) => i);
+
+  it("asks six at a time, each group in one host call, and answers in order", async () => {
+    const { http, calls } = recordingHttp(byUrl, true);
+    const fetch = batchingFetch(http);
+    const got = await askTogether(items, async (i) => (await fetch({ url: `https://x.example/${i}` })).body);
+    assert.deepEqual(calls, ["fetchMany×6", "fetchMany×6", "fetchMany×2"]);
+    assert.deepEqual(got, { answers: items.map((item) => ({ item, answer: `/${item}` })) });
+  });
+
+  it("keeps the answers of the group a failure is in, and asks no later one", async () => {
+    const { http, calls } = recordingHttp((r) => (r.url.endsWith("/7") ? fault("timeout", "host call timed out") : byUrl(r)), true);
+    const fetch = batchingFetch(http);
+    const got = await askTogether(items, async (i) => (await fetch({ url: `https://x.example/${i}` })).body);
+    assert.deepEqual(calls, ["fetchMany×6", "fetchMany×6"]);
+    assert.deepEqual(got.answers.map((a) => a.item), [0, 1, 2, 3, 4, 5, 6, 8, 9, 10, 11]);
+    assert.equal((got.failed!.reason as { code?: string }).code, "timeout");
+  });
+});
 
 describe("fetchAll", () => {
   const requests = ["a", "missing", "fail", "b"].map((p) => ({ url: `https://x.example/${p}`, timeoutMs: 5000 }));

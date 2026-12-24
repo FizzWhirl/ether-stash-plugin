@@ -443,6 +443,18 @@
     }
     return out;
   }
+  async function askTogether(items, ask2) {
+    const out = { answers: [] };
+    for (let i = 0; i < items.length && !out.failed; i += FETCH_PER_ORIGIN) {
+      const group = items.slice(i, i + FETCH_PER_ORIGIN);
+      const settled = await Promise.allSettled(group.map(ask2));
+      settled.forEach((s, k) => {
+        if (s.status === "fulfilled") out.answers.push({ item: group[k], answer: s.value });
+        else out.failed ??= { reason: s.reason };
+      });
+    }
+    return out;
+  }
   function batchingFetch(http2) {
     let waiting2 = [];
     const flush = async () => {
@@ -6804,21 +6816,29 @@
     const studio = (answer4?.data ?? []).find((s) => !!s.uuid && sameStudioAcrossSources({ name: s.name, url: s.url }, stash, true));
     return studio ? thePornDbId(studio.uuid) : null;
   }
-  async function stashDbStudiosOf(host, stashdb, studio, now) {
-    if (sourceOfId(studio.id) !== "theporndb" || !stashdb.studiosLike) return { ids: [], nameOnly: false };
-    const key = pairKey(studio.id);
-    const uuid2 = thePornDBUuidOf(studio.id);
-    const known2 = (await readJSON(host.kv, key, (v) => typeof v === "object" && !Array.isArray(v)))?.[uuid2];
-    if (fitsPair(known2) && now - known2.at < PAIR_AGAIN_MS) return known2;
-    const found = await stashdb.studiosLike(studio.name, studio.url ?? null, (s) => sameStudioAcrossSources(studio, s));
-    const same2 = found.filter((s) => sameStudioAcrossSources(studio, s));
-    const named3 = same2.length > 0 ? [] : found.filter((s) => sameStudioName(studio, s));
-    const pairing = { ids: [...same2, ...named3].map((s) => s.id), nameOnly: named3.length > 0 };
-    for (const s of found) if (sameStudioAcrossSources(studio, s, true)) await noteStudioTwin(host.kv, s.id, studio.id);
-    const group = await readJSON(host.kv, key, (v) => typeof v === "object" && !Array.isArray(v)) ?? {};
-    group[uuid2] = { ...pairing, at: now };
-    await Promise.resolve(host.kv.put(key, JSON.stringify(group))).catch(() => void 0);
-    return pairing;
+  async function stashDbStudiosOf(host, stashdb, studios, now) {
+    const out = /* @__PURE__ */ new Map();
+    const toAsk2 = [];
+    for (const studio of new Map(studios.map((s) => [s.id, s])).values()) {
+      if (sourceOfId(studio.id) !== "theporndb" || !stashdb.studiosLike) continue;
+      const known2 = await freshStashDbStudios(host, studio.id, now);
+      if (known2) out.set(studio.id, known2);
+      else toAsk2.push(studio);
+    }
+    const { answers, failed } = await askTogether(toAsk2, (studio) => stashdb.studiosLike(studio.name, studio.url ?? null, (s) => sameStudioAcrossSources(studio, s)));
+    for (const { item: studio, answer: found } of answers) {
+      const same2 = found.filter((s) => sameStudioAcrossSources(studio, s));
+      const named3 = same2.length > 0 ? [] : found.filter((s) => sameStudioName(studio, s));
+      const pairing = { ids: [...same2, ...named3].map((s) => s.id), nameOnly: named3.length > 0 };
+      for (const s of found) if (sameStudioAcrossSources(studio, s, true)) await noteStudioTwin(host.kv, s.id, studio.id);
+      const key = pairKey(studio.id);
+      const group = await readJSON(host.kv, key, (v) => typeof v === "object" && !Array.isArray(v)) ?? {};
+      group[thePornDBUuidOf(studio.id)] = { ...pairing, at: now };
+      await Promise.resolve(host.kv.put(key, JSON.stringify(group))).catch(() => void 0);
+      out.set(studio.id, pairing);
+    }
+    if (failed) throw failed.reason;
+    return out;
   }
   async function freshStashDbStudios(host, tpdbStudioId, now) {
     const known2 = (await readJSON(host.kv, pairKey(tpdbStudioId), (v) => typeof v === "object" && !Array.isArray(v)))?.[thePornDBUuidOf(tpdbStudioId)];
@@ -6833,6 +6853,7 @@
     "src/theporndb/studio-pairs.ts"() {
       "use strict";
       init_scene_id();
+      init_http_many();
       init_store();
       init_fold_name();
       init_qs();
@@ -6859,59 +6880,65 @@
     const key = await readApiKey(host);
     return key ? stashdbSource(stashdbFor(host, key)) : null;
   }
+  async function matchesOf(studioScenesFrom, id, ours, matches) {
+    const out = /* @__PURE__ */ new Map();
+    const days = [...new Set(ours.map((s) => s.release_date))].sort();
+    let from = days[0];
+    while (from !== void 0) {
+      const read9 = [];
+      let readTo = null;
+      for (let page = 1; ; page++) {
+        const got = await studioScenesFrom(from, [id], page, STASHDB_PAGE);
+        read9.push(...got.scenes);
+        const last = got.scenes.at(-1)?.release_date ?? null;
+        if (got.scenes.length < STASHDB_PAGE || page * STASHDB_PAGE >= got.count) break;
+        if (last !== null && last > from) {
+          readTo = last;
+          break;
+        }
+      }
+      const start = from;
+      const whole3 = (d) => d >= start && (readTo === null || d < readTo);
+      for (const s of ours) {
+        const found = whole3(s.release_date) ? read9.filter((t) => matches(s, t, id)) : [];
+        if (found.length > 0) out.set(s.id, found);
+      }
+      from = readTo === null ? void 0 : days.find((d) => d >= readTo);
+    }
+    return out;
+  }
   async function stashDbHolds(host, scenes3, now, stashdb, asked2 = {}) {
     const matches = asked2.countsAsMatch ?? stashDbSceneMatches;
     const out = heldNone();
     const source = stashdb === void 0 ? await stashDbBeside(host) : stashdb;
     if (!source?.studioScenesFrom || scenes3.length === 0) return out;
-    const byStudio = /* @__PURE__ */ new Map();
-    const unpaired = /* @__PURE__ */ new Set();
-    const byNameOnly = /* @__PURE__ */ new Set();
-    for (const s of scenes3) {
-      if (!s.studio || sourceOfId(s.studio.id) !== "theporndb" || unpaired.has(s.studio.id)) continue;
-      if (!out.studios.has(s.studio.id)) {
-        const paired2 = asked2.freshPairingsOnly ? await freshStashDbStudios(host, s.studio.id, now) : await stashDbStudiosOf(host, source, s.studio, now);
-        if (!paired2 || paired2.ids.length === 0) {
-          unpaired.add(s.studio.id);
-          continue;
-        }
-        out.studios.set(s.studio.id, paired2.ids);
-        if (paired2.nameOnly) byNameOnly.add(s.studio.id);
+    const ours = scenes3.filter((s) => s.studio && sourceOfId(s.studio.id) === "theporndb");
+    const pairings = asked2.freshPairingsOnly ? /* @__PURE__ */ new Map() : await stashDbStudiosOf(host, source, ours.map((s) => s.studio), now);
+    if (asked2.freshPairingsOnly) {
+      for (const id of new Set(ours.map((s) => s.studio.id))) {
+        const fresh3 = await freshStashDbStudios(host, id, now);
+        if (fresh3) pairings.set(id, fresh3);
       }
-      if (s.release_date) for (const id of out.studios.get(s.studio.id)) byStudio.set(id, [...byStudio.get(id) ?? [], s]);
     }
-    for (const [id, ours] of byStudio) {
-      const days = [...new Set(ours.map((s) => s.release_date))].sort();
-      let from = days[0];
-      while (from !== void 0) {
-        const read9 = [];
-        let readTo = null;
-        for (let page = 1; ; page++) {
-          const got = await source.studioScenesFrom(from, [id], page, STASHDB_PAGE);
-          read9.push(...got.scenes);
-          const last = got.scenes.at(-1)?.release_date ?? null;
-          if (got.scenes.length < STASHDB_PAGE || page * STASHDB_PAGE >= got.count) break;
-          if (last !== null && last > from) {
-            readTo = last;
-            break;
-          }
-        }
-        const start = from;
-        const whole3 = (d) => d >= start && (readTo === null || d < readTo);
-        for (const s of ours) {
-          const found = whole3(s.release_date) ? read9.filter((t) => matches(s, t, id)) : [];
-          if (found.length === 0) continue;
-          out.scenes.add(s.id);
-          const known2 = out.matches.get(s.id) ?? [];
-          out.matches.set(s.id, [...known2, ...found.filter((t) => !known2.some((k) => k.id === t.id))]);
-        }
-        from = readTo === null ? void 0 : days.find((d) => d >= readTo);
+    const byStudio = /* @__PURE__ */ new Map();
+    for (const s of ours) {
+      const ids = pairings.get(s.studio.id)?.ids ?? [];
+      if (ids.length > 0) out.studios.set(s.studio.id, ids);
+      if (s.release_date) for (const id of ids) byStudio.set(id, [...byStudio.get(id) ?? [], s]);
+    }
+    const { answers, failed } = await askTogether([...byStudio], ([id, theirs]) => matchesOf(source.studioScenesFrom, id, theirs, matches));
+    if (failed) throw failed.reason;
+    for (const { answer: answer4 } of answers) {
+      for (const [id, found] of answer4) {
+        out.scenes.add(id);
+        const known2 = out.matches.get(id) ?? [];
+        out.matches.set(id, [...known2, ...found.filter((t) => !known2.some((k) => k.id === t.id))]);
       }
     }
     if (!asked2.countsAsMatch) {
       for (const [id, found] of [...out.matches]) {
         const s = scenes3.find((each) => each.id === id);
-        if (!byNameOnly.has(s.studio.id) || found.some((t) => surelySame(s, t))) continue;
+        if (!pairings.get(s.studio.id)?.nameOnly || found.some((t) => surelySame(s, t))) continue;
         out.scenes.delete(id);
         out.matches.delete(id);
       }
@@ -6928,6 +6955,7 @@
     "src/theporndb/gap-fill.ts"() {
       "use strict";
       init_scene_id();
+      init_http_many();
       init_fold_name();
       init_key();
       init_source();
@@ -7111,6 +7139,7 @@
       }
     }
     const asked2 = /* @__PURE__ */ new Set();
+    const toAsk2 = [];
     for (const s of scenes3) {
       for (const { performer } of s.performers) {
         if (sourceOfId(performer.id) !== "theporndb" || asked2.has(performer.id)) continue;
@@ -7123,22 +7152,21 @@
         }
         const facts = factsOf(performer);
         if (earlier && now - earlier.at < PERFORMER_ASK_AGAIN_MS || !facts.birthday && facts.links.length === 0) continue;
-        let ref = null;
-        try {
-          const linked = performer.identity?.stashdb ? await aliveStashDbPerformer(stashdb, performer.identity.stashdb) : null;
-          if (linked) ref = refOf2(linked);
-          else if (stashdb.performersByName) {
-            const same2 = samePerformerAcrossSources(facts, await stashdb.performersByName(performer.name));
-            ref = same2 ? refOf2(same2) : null;
-          }
-        } catch (caught) {
-          if (caught instanceof StashDBError) return out;
-          throw caught;
-        }
-        await pair(performer.id, ref);
-        if (ref) out.set(performer.id, ref);
+        toAsk2.push(performer);
       }
     }
+    const { answers, failed } = await askTogether(toAsk2, async (performer) => {
+      const linked = performer.identity?.stashdb ? await aliveStashDbPerformer(stashdb, performer.identity.stashdb) : null;
+      if (linked) return refOf2(linked);
+      if (!stashdb.performersByName) return null;
+      const same2 = samePerformerAcrossSources(factsOf(performer), await stashdb.performersByName(performer.name));
+      return same2 ? refOf2(same2) : null;
+    });
+    for (const { item: performer, answer: ref } of answers) {
+      await pair(performer.id, ref);
+      if (ref) out.set(performer.id, ref);
+    }
+    if (failed && !(failed.reason instanceof StashDBError)) throw failed.reason;
     return out;
   }
   function withStashDbPerformers(scene, twins2) {
@@ -7158,6 +7186,7 @@
     "src/theporndb/performer-pairs.ts"() {
       "use strict";
       init_scene_id();
+      init_http_many();
       init_qs();
       init_client();
       init_fold_name();
@@ -13468,10 +13497,11 @@ Answer with the JSON object only.` }
     const bounded = boundedBy(host, until2);
     const byStudio = /* @__PURE__ */ new Map();
     for (const s of scenes3) byStudio.set(s.studio?.id ?? "", [...byStudio.get(s.studio?.id ?? "") ?? [], s]);
-    for (const group of byStudio.values()) {
+    const studios = [...byStudio.values()];
+    for (let i = 0; i < studios.length; i += STUDIOS_A_KEEP) {
       try {
         if (Date.now() >= until2) throw new Error("The Viewer's time ran out");
-        const kept2 = await keepFetched(bounded, group, now);
+        const kept2 = await keepFetched(bounded, studios.slice(i, i + STUDIOS_A_KEEP).flat(), now);
         out.written += kept2.written.length;
         out.shown += kept2.written.length + kept2.inPlace.length;
       } catch {
@@ -13580,7 +13610,7 @@ Answer with the JSON object only.` }
     if (!await readThePornDBKey(host)) return null;
     return (await openAsks(host, thePornDBLookups, now)).length > 0 ? FIRST : null;
   }
-  var VIEWER_FETCH_MS, thePornDBLookups, askThePornDB, BACKGROUND_PAGES2, STEP_KEEP_MS, pagesWanted2, thePornDBTask;
+  var VIEWER_FETCH_MS, thePornDBLookups, askThePornDB, STUDIOS_A_KEEP, BACKGROUND_PAGES2, STEP_KEEP_MS, pagesWanted2, thePornDBTask;
   var init_on_demand = __esm({
     "src/theporndb/on-demand.ts"() {
       "use strict";
@@ -13632,6 +13662,7 @@ Answer with the JSON object only.` }
         }
       };
       askThePornDB = (host, ask2, now = Date.now()) => leaveForBackground(host, thePornDBLookups, ask2, now);
+      STUDIOS_A_KEEP = 12;
       BACKGROUND_PAGES2 = Math.ceil(BACKGROUND_SCENES / PER_PAGE);
       STEP_KEEP_MS = 3e4;
       pagesWanted2 = (record) => Math.min(BACKGROUND_PAGES2, record.total === void 0 ? BACKGROUND_PAGES2 : Math.ceil(record.total / PER_PAGE));

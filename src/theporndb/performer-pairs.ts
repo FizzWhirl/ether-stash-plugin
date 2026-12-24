@@ -31,6 +31,7 @@
 import { sourceOfId } from "../catalogue/scene-id.ts";
 import type { CatalogueSource } from "../catalogue/source.ts";
 import type { Host } from "../host.ts";
+import { askTogether } from "../http-many.ts";
 import { httpParts } from "../qs.ts";
 import { StashDBError, type NamedPerformer, type StashPerformerRef, type StashScene } from "../stashdb/client.ts";
 import { personName } from "../matching/fold-name.ts";
@@ -128,7 +129,7 @@ export async function aliveStashDbPerformer(stashdb: Pick<CatalogueSource, "perf
  * The StashDB Performer each ThePornDB Performer of these Scenes surely is, by `tpdb-` id.
  * `held` is the StashDB Scene each of the Scenes kept with them surely is (one of
  * `StashDbHolds.matches`): each pairs the Performers both name. Asks StashDB for a Performer not paired yet who has a birthday or a web
- * address, once a week; when StashDB cannot be asked, the rest wait for a later keep.
+ * address, once a week, several at once (`askTogether`); when StashDB cannot be asked, the rest wait for a later keep.
  */
 export async function stashDbPerformersOf(host: Host, stashdb: Pick<CatalogueSource, "performersByName" | "performersById">, scenes: StashScene[], held: Map<string, StashScene>, now: number): Promise<Map<string, StashPerformerRef>> {
   const out = new Map<string, StashPerformerRef>();
@@ -155,6 +156,7 @@ export async function stashDbPerformersOf(host: Host, stashdb: Pick<CatalogueSou
   }
 
   const asked = new Set<string>();
+  const toAsk: StashPerformerRef[] = [];
   for (const s of scenes) {
     for (const { performer } of s.performers) {
       if (sourceOfId(performer.id) !== "theporndb" || asked.has(performer.id)) continue;
@@ -168,22 +170,22 @@ export async function stashDbPerformersOf(host: Host, stashdb: Pick<CatalogueSou
       }
       const facts = factsOf(performer);
       if ((earlier && now - earlier.at < PERFORMER_ASK_AGAIN_MS) || (!facts.birthday && facts.links.length === 0)) continue;
-      let ref: StashPerformerRef | null = null;
-      try {
-        const linked = performer.identity?.stashdb ? await aliveStashDbPerformer(stashdb, performer.identity.stashdb) : null;
-        if (linked) ref = refOf(linked);
-        else if (stashdb.performersByName) {
-          const same = samePerformerAcrossSources(facts, await stashdb.performersByName(performer.name));
-          ref = same ? refOf(same) : null;
-        }
-      } catch (caught) {
-        if (caught instanceof StashDBError) return out;
-        throw caught;
-      }
-      await pair(performer.id, ref);
-      if (ref) out.set(performer.id, ref);
+      toAsk.push(performer);
     }
   }
+  const { answers, failed } = await askTogether(toAsk, async (performer): Promise<StashPerformerRef | null> => {
+    const linked = performer.identity?.stashdb ? await aliveStashDbPerformer(stashdb, performer.identity.stashdb) : null;
+    if (linked) return refOf(linked);
+    if (!stashdb.performersByName) return null;
+    const same = samePerformerAcrossSources(factsOf(performer), await stashdb.performersByName(performer.name));
+    return same ? refOf(same) : null;
+  });
+  // One after another: two pairings may share a key.
+  for (const { item: performer, answer: ref } of answers) {
+    await pair(performer.id, ref);
+    if (ref) out.set(performer.id, ref);
+  }
+  if (failed && !(failed.reason instanceof StashDBError)) throw failed.reason;
   return out;
 }
 
