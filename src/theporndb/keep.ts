@@ -190,6 +190,8 @@ export interface Kept {
   inPlace: string[];
   /** The ids of the Scenes on creator sites the Owner does not keep (`isCreatorSite`), kept for a Local file or not. */
   creatorSites: Set<string>;
+  /** With `partly`: how many Scenes StashDB could not be asked about, which were not kept. */
+  unchecked: number;
 }
 
 /**
@@ -200,8 +202,10 @@ export interface Kept {
  * search or page, which shows StashDB's Scene where StashDB holds one (`keepStashDbInPlace`).
  * `recentDaysWalk`: the Recent days' walk and its re-walks, which leave creator sites' Scenes out
  * on "Only when looked up" too (`readCreatorSites`); `creatorSites`: that setting, read already.
+ * `partly`: when StashDB fails on the way, the Scenes it was asked about are kept and the rest
+ * counted (`Kept.unchecked`), rather than none kept and the failure thrown.
  */
-export async function keepThePornDBScenes(host: Host, given: StashScene[], nowMs: number, options: { localFiles?: string[]; newScenes?: boolean; inPlace?: boolean; recentDaysWalk?: boolean; creatorSites?: CreatorSites } = {}): Promise<Kept> {
+export async function keepThePornDBScenes(host: Host, given: StashScene[], nowMs: number, options: { localFiles?: string[]; newScenes?: boolean; inPlace?: boolean; recentDaysWalk?: boolean; creatorSites?: CreatorSites; partly?: true } = {}): Promise<Kept> {
   const kinds = host.kinds;
   if (!kinds) throw new Error("kinds service missing: the manifest must declare the scene kind");
   // A Scene Merged into StashDB's is never written again, with a StashDB key or without (`merge.ts`).
@@ -221,14 +225,15 @@ export async function keepThePornDBScenes(host: Host, given: StashScene[], nowMs
   // StashDB is asked only about the Scenes that would be kept otherwise.
   const beside = await stashDbBeside(host);
   const asked = scenes.filter((s) => !s.deleted && !local.has(s.id) && fits(s));
-  const stashdb = await stashDbHolds(host, asked, nowMs, beside);
-  const wanted = scenes.filter((s) => !s.deleted && (local.has(s.id) || (fits(s) && !stashdb.scenes.has(s.id))));
+  const stashdb = await stashDbHolds(host, asked, nowMs, beside, options.partly ? { partly: true } : {});
+  const wanted = scenes.filter((s) => !s.deleted && (local.has(s.id) || (fits(s) && !stashdb.scenes.has(s.id) && !stashdb.unchecked.has(s.id))));
+  const unchecked = stashdb.unchecked.size;
   // Their Performers that are StashDB's too are written as StashDB's (`performer-pairs.ts`); a
   // Scene StashDB surely holds (one Match) pairs the Performers both name.
   const held = new Map([...stashdb.matches].filter(([, found]) => found.length === 1).map(([id, found]) => [id, found[0]!] as const));
   const twins = beside && wanted.length + held.size > 0 ? await stashDbPerformersOf(host, beside, [...wanted, ...asked.filter((s) => held.has(s.id))], held, nowMs) : new Map();
   const inPlace = options.inPlace && held.size > 0 ? await keepStashDbInPlace(host, [...held.values()], filters, nowMs) : [];
-  if (wanted.length === 0) return { written: [], leftOut: given.length, inPlace, creatorSites };
+  if (wanted.length === 0) return { written: [], leftOut: given.length, inPlace, creatorSites, unchecked };
   const available = await new ReleaseStore(host).availability(wanted.map((s) => s.id));
   const written = wanted.map((each) => withStashDbPerformers(each, twins));
   const items = written.map((s) => (local.has(s.id) ? withLocalFile(sceneToItem(s, true, filters)) : sceneToItem(s, available.has(s.id), filters)));
@@ -239,7 +244,7 @@ export async function keepThePornDBScenes(host: Host, given: StashScene[], nowMs
   }
   await Promise.resolve(host.kv.put(HELD_KEY, "1")).catch(() => undefined);
   await rememberNames(host, wanted);
-  return { written: items, leftOut: given.length - wanted.length, inPlace, creatorSites };
+  return { written: items, leftOut: given.length - wanted.length, inPlace, creatorSites, unchecked };
 }
 
 /**

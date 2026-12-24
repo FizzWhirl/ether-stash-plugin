@@ -258,15 +258,16 @@ export function viewerThePornDB(tpdb: ThePornDB, until: number, waits = true): T
 }
 
 /**
- * Studios whose Scenes one keep of a Viewer's page takes: two groups of StashDB's requests
- * (`askTogether`) for the Studios, two for their Scenes and about two for the Performers.
+ * Studios whose Scenes one keep of a Viewer's page takes: two full groups of StashDB's requests
+ * (`askTogether`) for the Studios and two for their Scenes, so a page of 25 is kept in two or
+ * three parts, and the first shows though the time runs out in a later one.
  */
 const STUDIOS_A_KEEP = 12;
 
 /**
  * Keeps a page a Viewer's request fetched, as Background work would (`keepFetched`), StashDB's Scene
  * shown in place of one StashDB holds. With StashDB's key, the Scenes of `STUDIOS_A_KEEP` Studios are
- * kept at a time (those done in time stay kept when the rest are not), every StashDB request ending
+ * kept at a time (of those StashDB fails on, the Studios it answered for are kept: `partly`), every StashDB request ending
  * by `until` (`boundedBy`); `whole` false when some could not be.
  */
 async function keepInRequest(host: Host, scenes: StashScene[], now: number, until: number): Promise<{ written: number; shown: number; whole: boolean }> {
@@ -282,9 +283,11 @@ async function keepInRequest(host: Host, scenes: StashScene[], now: number, unti
   for (let i = 0; i < studios.length; i += STUDIOS_A_KEEP) {
     try {
       if (Date.now() >= until) throw new Error("The Viewer's time ran out");
-      const kept = await keepFetched(bounded, studios.slice(i, i + STUDIOS_A_KEEP).flat(), now);
+      const kept = await keepFetched(bounded, studios.slice(i, i + STUDIOS_A_KEEP).flat(), now, true);
       out.written += kept.written.length;
       out.shown += kept.written.length + kept.inPlace.length;
+      // StashDB slow or failing: the rest are Background work's.
+      if (kept.unchecked > 0) return { ...out, whole: false };
     } catch {
       // StashDB slow or failing: the rest are Background work's.
       return { ...out, whole: false };
@@ -294,9 +297,9 @@ async function keepInRequest(host: Host, scenes: StashScene[], now: number, unti
 }
 
 /** Keeps fetched Scenes, StashDB's in place of those it holds; with StashDB's key removed, only those of a Studio StashDB was found not to hold (`key-removed.ts`). */
-async function keepFetched(host: Host, scenes: StashScene[], now: number) {
+async function keepFetched(host: Host, scenes: StashScene[], now: number, partly = false) {
   const fits = (await stashDbKeyRemoved(host)) ? await mayBeStashDbs(host, scenes) : new Set<string>();
-  const kept = await keepThePornDBScenes(host, fits.size > 0 ? scenes.filter((s) => !fits.has(s.id)) : scenes, now, { inPlace: true });
+  const kept = await keepThePornDBScenes(host, fits.size > 0 ? scenes.filter((s) => !fits.has(s.id)) : scenes, now, { inPlace: true, ...(partly ? { partly: true } : {}) });
   // Looked up: each kept Scene's lookup record restarts its Rolling window (`scope/seen.ts`), a
   // StashDB Scene's shown in place of ThePornDB's too: outside the Scope nothing else keeps it.
   await noteLookedUp(host, [...kept.written.map((i) => i.id), ...kept.inPlace], now);

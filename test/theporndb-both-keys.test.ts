@@ -26,6 +26,8 @@ import { httpOf, MemoryHost } from "../src/testing/memory-host.ts";
 import { runBackgroundWork, stashGraphQL, withClock } from "../src/testing/theporndb-install.ts";
 import type { TpdbPerformer, TpdbScene, TpdbSite } from "../src/theporndb/client.ts";
 import { stashDbHolds, stashDbSceneMatches } from "../src/theporndb/gap-fill.ts";
+import { readPair, writePair } from "../src/theporndb/performer-pair-store.ts";
+import { stashDbPerformersOf } from "../src/theporndb/performer-pairs.ts";
 import { sameStudioAcrossSources } from "../src/theporndb/studio-pairs.ts";
 import { stashDbKeyRemoved } from "../src/theporndb/key-removed.ts";
 import { STATE_KEY } from "../src/catalogue/state-key.ts";
@@ -323,7 +325,7 @@ describe("both keys, within the Viewer's request", () => {
 
   /**
    * ThePornDB finds 25 Scenes for "Garden", of 20 Studios and with 25 Performers never looked up;
-   * StashDB holds every fifth. Each StashDB request takes 450 ms, six at once, as on live; `down`
+   * StashDB holds four of them. Each StashDB request takes 450 ms, six at once, as on live; `down`
    * says when it stops answering, by the StashDB requests sent so far.
    */
   async function garden(down: (sent: number) => boolean = () => false) {
@@ -367,7 +369,26 @@ describe("both keys, within the Viewer's request", () => {
 
   it("keeps the Studios checked before StashDB stopped answering", withClock(T0, async () => {
     const { plots } = await garden((sent) => sent > 45);
-    assert.ok(plots.length >= 12 && plots.length < 25, `${plots.length} kept`);
+    assert.equal(plots.length, 17, "the first 12 Studios' Scenes, five of them with two");
+  }));
+
+  it("loses only the Studio StashDB failed on, and those after it, when one request fails", withClock(T0, async () => {
+    // Requests 0 to 11 pair the first 12 Studios, 12 to 23 read their Scenes.
+    const { plots } = await garden((sent) => sent === 20);
+    assert.equal(plots.length, 16, "eleven Studios of the first 12, five with two Scenes");
+    assert.equal(plots.some((i) => i.title === "Garden 8"), false, "not known to be StashDB's or not: not kept");
+  }));
+
+  it("never writes that a Performer has no StashDB twin over a pairing another keep made meanwhile", withClock(T0, async () => {
+    const { w } = await garden();
+    const who = (i: number) => ({ id: `tpdb-${tpdbUuid(7000 + i, 2)}`, name: `Nobody ${i}`, disambiguation: null, gender: null, deleted: false, merged_into_id: null, aliases: [], identity: { birthday: "1990-01-01", links: [] } });
+    const people = Array.from({ length: 7 }, (_, i) => who(i));
+    const ref = { id: "sp-twin", name: "Nobody 0", disambiguation: null, gender: null, deleted: false, merged_into_id: null, aliases: [] };
+    const stashdb = { performersByName: async (name: string) => (name === "Nobody 3" ? (await writePair(w.h.kv, people[0]!.id, ref, T0), []) : []) };
+    const scenes = [{ ...stashScene(900, "Seven", "2026-12-10"), performers: people.map((performer) => ({ as: null, performer })) }] as never;
+    const twins = await stashDbPerformersOf(w.h, stashdb as never, scenes, new Map(), T0);
+    assert.equal((await readPair(w.h.kv, people[0]!.id))?.stashdb?.id, "sp-twin");
+    assert.equal(twins.get(people[0]!.id)?.id, "sp-twin");
   }));
 });
 

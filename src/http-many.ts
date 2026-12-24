@@ -122,30 +122,22 @@ export async function fetchAll(http: HttpService, requests: HostFetchRequest[]):
   return out;
 }
 
-/** What asking of many items came to: each answer with its item, in order, and the first failure if any (later groups are then not asked). */
-export interface AskedTogether<T, R> {
-  answers: { item: T; answer: R }[];
-  failed?: { reason: unknown };
-}
-
 /**
- * One question about each item, all to one site, `FETCH_PER_ORIGIN` at a time: as many as Ether
- * sends it at once, so a request never waits in Ether's queue past the time its `timeoutMs` counts
- * from, and few enough large answers for a `fetchMany` call's 10 MiB. `ask` must start its request
- * before it awaits anything, on a client over `batchingFetch`. The group a failure is in is
- * finished, and it is the last.
+ * One question about each item, all to one site, `FETCH_PER_ORIGIN` at a time: more would wait
+ * behind each other for Ether's slots, and many large answers would pass a `fetchMany` call's 10
+ * MiB. `ask` must start its request before it awaits anything, on a client over `batchingFetch`.
+ * After each group its answers go to `use`, one after another in order, so two may change one key.
+ * The group a failure is in is finished, and it is the last: answers that failure, if any.
  */
-export async function askTogether<T, R>(items: T[], ask: (item: T) => Promise<R>): Promise<AskedTogether<T, R>> {
-  const out: AskedTogether<T, R> = { answers: [] };
-  for (let i = 0; i < items.length && !out.failed; i += FETCH_PER_ORIGIN) {
+export async function askTogether<T, R>(items: T[], ask: (item: T) => Promise<R>, use: (item: T, answer: R) => void | Promise<void>): Promise<{ failed?: { reason: unknown } }> {
+  for (let i = 0; i < items.length; i += FETCH_PER_ORIGIN) {
     const group = items.slice(i, i + FETCH_PER_ORIGIN);
     const settled = await Promise.allSettled(group.map(ask));
-    settled.forEach((s, k) => {
-      if (s.status === "fulfilled") out.answers.push({ item: group[k]!, answer: s.value });
-      else out.failed ??= { reason: s.reason };
-    });
+    for (const [k, s] of settled.entries()) if (s.status === "fulfilled") await use(group[k]!, s.value);
+    const failure = settled.find((s) => s.status === "rejected");
+    if (failure) return { failed: { reason: failure.reason } };
   }
-  return out;
+  return {};
 }
 
 /**

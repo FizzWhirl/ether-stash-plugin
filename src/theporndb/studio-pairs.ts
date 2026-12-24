@@ -95,21 +95,23 @@ const fitsPair = (p: Pair | undefined): p is Pair => !!p && Array.isArray(p.ids)
  * The StashDB Studios each of these ThePornDB Studios is the same as (`sameStudioAcrossSources`),
  * by its id: one when the address agrees, every one of the name when ThePornDB has no address.
  * When none is, those of the name at another address (`nameOnly`). Remembered a week; asks StashDB
- * once a week a Studio (`studiosLike`), several at once (`askTogether`), and keeps what it
- * answered before it throws when StashDB cannot be asked.
+ * once a week a Studio (`studiosLike`), several at once (`askTogether`). When StashDB cannot be
+ * asked, `failed` says why, and the Studios not asked are not among the pairings.
  */
-export async function stashDbStudiosOf(host: Host, stashdb: Pick<CatalogueSource, "studiosLike">, studios: Pick<StashStudioRef, "id" | "name" | "url">[], now: number): Promise<Map<string, StudioPairing>> {
-  const out = new Map<string, StudioPairing>();
+export async function stashDbStudiosOf(host: Host, stashdb: Pick<CatalogueSource, "studiosLike">, studios: Pick<StashStudioRef, "id" | "name" | "url">[], now: number): Promise<{ pairings: Map<string, StudioPairing>; failed?: { reason: unknown } }> {
+  const pairings = new Map<string, StudioPairing>();
   const toAsk: typeof studios = [];
-  for (const studio of new Map(studios.map((s) => [s.id, s])).values()) {
+  const seen = new Set<string>();
+  for (const studio of studios) {
+    if (seen.has(studio.id)) continue;
+    seen.add(studio.id);
     if (sourceOfId(studio.id) !== "theporndb" || !stashdb.studiosLike) continue;
     const known = await freshStashDbStudios(host, studio.id, now);
-    if (known) out.set(studio.id, known);
+    if (known) pairings.set(studio.id, known);
     else toAsk.push(studio);
   }
-  const { answers, failed } = await askTogether(toAsk, (studio) => stashdb.studiosLike!(studio.name, studio.url ?? null, (s) => sameStudioAcrossSources(studio, s)));
-  // One after another: two pairings may share a key.
-  for (const { item: studio, answer: found } of answers) {
+  const ask = (studio: (typeof toAsk)[number]) => stashdb.studiosLike!(studio.name, studio.url ?? null, (s) => sameStudioAcrossSources(studio, s));
+  const { failed } = await askTogether(toAsk, ask, async (studio, found) => {
     const same = found.filter((s) => sameStudioAcrossSources(studio, s));
     const named = same.length > 0 ? [] : found.filter((s) => sameStudioName(studio, s));
     const pairing: StudioPairing = { ids: [...same, ...named].map((s) => s.id), nameOnly: named.length > 0 };
@@ -121,10 +123,9 @@ export async function stashDbStudiosOf(host: Host, stashdb: Pick<CatalogueSource
     group[thePornDBUuidOf(studio.id)] = { ...pairing, at: now };
     // Storage full or busy: asked again next time.
     await Promise.resolve(host.kv.put(key, JSON.stringify(group))).catch(() => undefined);
-    out.set(studio.id, pairing);
-  }
-  if (failed) throw failed.reason;
-  return out;
+    pairings.set(studio.id, pairing);
+  });
+  return { pairings, ...(failed ? { failed } : {}) };
 }
 
 /**

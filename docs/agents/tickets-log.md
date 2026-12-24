@@ -1382,6 +1382,7 @@ Performer, Studio or Tag take StashDB ids only. No kind item field or manifest p
 ## #156 A search's StashDB lookups together (2026-12-24)
 
 - **Measured on live:** a new search took 10 to 14 s; each looked up 13 to 49 new Performers and 1 to 7 new Studios on StashDB, one by one.
-- **`askTogether`** (`http-many.ts`) sends six at once, Ether's cap a site: more in one call would wait in Ether's queue, each with its
-  whole `timeoutMs` still ahead, and pass the answer's time. Pairings are written one after another: two may share a key.
+- **`askTogether`** (`http-many.ts`) sends six at once, Ether's cap a site, and each group's answers are written before the next is asked.
+- **`partly`:** a keep in a Viewer's request leaves out only the Studios StashDB failed on. Asking 12 Studios at a time, one failure lost them all.
+- **Simulated** at 450 ms a request, a page of 25 with every Studio and Performer new: 6.8 s and 25 kept, from 14 s and 14 kept.
 - **Left as it is (the Owner's choice):** a search still reads ThePornDB's pages after StashDB's Scenes fill the page.

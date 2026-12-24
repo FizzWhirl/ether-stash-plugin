@@ -65,17 +65,22 @@ describe("askTogether", () => {
   it("asks six at a time, each group in one host call, and answers in order", async () => {
     const { http, calls } = recordingHttp(byUrl, true);
     const fetch = batchingFetch(http);
-    const got = await askTogether(items, async (i) => (await fetch({ url: `https://x.example/${i}` })).body);
+    const used: string[] = [];
+    const got = await askTogether(items, async (i) => (await fetch({ url: `https://x.example/${i}` })).body, (i, body) => {
+      used.push(`${i}${body} after ${calls.length}`);
+    });
     assert.deepEqual(calls, ["fetchMany×6", "fetchMany×6", "fetchMany×2"]);
-    assert.deepEqual(got, { answers: items.map((item) => ({ item, answer: `/${item}` })) });
+    assert.deepEqual(got, {});
+    assert.deepEqual(used, items.map((i) => `${i}/${i} after ${Math.floor(i / 6) + 1}`), "each group's answers used before the next is asked");
   });
 
   it("keeps the answers of the group a failure is in, and asks no later one", async () => {
     const { http, calls } = recordingHttp((r) => (r.url.endsWith("/7") ? fault("timeout", "host call timed out") : byUrl(r)), true);
     const fetch = batchingFetch(http);
-    const got = await askTogether(items, async (i) => (await fetch({ url: `https://x.example/${i}` })).body);
+    const used: number[] = [];
+    const got = await askTogether(items, async (i) => (await fetch({ url: `https://x.example/${i}` })).body, (i) => void used.push(i));
     assert.deepEqual(calls, ["fetchMany×6", "fetchMany×6"]);
-    assert.deepEqual(got.answers.map((a) => a.item), [0, 1, 2, 3, 4, 5, 6, 8, 9, 10, 11]);
+    assert.deepEqual(used, [0, 1, 2, 3, 4, 5, 6, 8, 9, 10, 11]);
     assert.equal((got.failed!.reason as { code?: string }).code, "timeout");
   });
 });
