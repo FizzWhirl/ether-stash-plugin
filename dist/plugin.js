@@ -6989,6 +6989,12 @@
       return {};
     }
   }
+  async function readWhole(kv, key) {
+    const raw = await kv.get(key);
+    const group = raw ? JSON.parse(raw) : {};
+    if (!group || typeof group !== "object" || Array.isArray(group)) throw new Error("the Merged Scenes' record cannot be read");
+    return group;
+  }
   async function mergedInto(kv, ids) {
     const out = /* @__PURE__ */ new Map();
     const groups = /* @__PURE__ */ new Map();
@@ -7011,10 +7017,7 @@
     const readAll = async () => {
       const out = /* @__PURE__ */ new Map();
       for (const key of await kv.list(INTO_PREFIX) ?? []) {
-        const raw = await kv.get(key);
-        const group = raw ? JSON.parse(raw) : {};
-        if (!group || typeof group !== "object" || Array.isArray(group)) throw new Error("the Merged Scenes' record cannot be read");
-        for (const [from, to] of Object.entries(group)) out.set(to.toLowerCase(), [...out.get(to.toLowerCase()) ?? [], from]);
+        for (const [from, to] of Object.entries(await readWhole(kv, key))) out.set(to.toLowerCase(), [...out.get(to.toLowerCase()) ?? [], from]);
       }
       return out;
     };
@@ -7023,7 +7026,7 @@
   async function noteMergedInto(kv, from, to) {
     const id = from.toLowerCase();
     const key = intoKey(id);
-    await putMakingRoom(kv, key, JSON.stringify({ ...await readGroup(kv, key), [id]: to }));
+    await putMakingRoom(kv, key, JSON.stringify({ ...await readWhole(kv, key), [id]: to }));
   }
   var INTO_PREFIX, intoKey, isThePornDB;
   var init_merged = __esm({
@@ -23567,7 +23570,7 @@ Answer with the JSON object only.` }
     const got = /* @__PURE__ */ new Map();
     return { ...kv, get: (key) => got.get(key) ?? (got.set(key, Promise.resolve(kv.get(key))), got.get(key)) };
   }
-  async function touchedCheck(host, mergedInto2 = mergedIntoScene(host.kv)) {
+  async function touchedCheck(host, mergedFrom = mergedIntoScene(host.kv)) {
     const kv = host.kv;
     const [watched, favourites, stashDbWalks, thePornDBWalks, ether, packs] = await Promise.all([watchedScenes(kv), allFavourites(kv), stashDbHistoryWalks(host), thePornDBHistoryWalks(host), etherTouchedScenes(kv), packScenes(kv)]);
     const walks = { studios: /* @__PURE__ */ new Set([...stashDbWalks.studios, ...thePornDBWalks.studios]), performers: /* @__PURE__ */ new Set([...stashDbWalks.performers, ...thePornDBWalks.performers]) };
@@ -23587,7 +23590,7 @@ Answer with the JSON object only.` }
     return async (scene) => {
       if (await touchedItself(scene)) return true;
       if (sourceOfId(scene.id) !== "stashdb") return false;
-      for (const id of await mergedInto2(scene.id)) {
+      for (const id of await mergedFrom(scene.id)) {
         const item = await heldSceneItem(host, id);
         const merged2 = item ? heldSceneOf2(item) : { id, studio: null, parent: null, performers: [], localFile: false };
         if (await touchedItself({ ...merged2, localFile: false })) return true;

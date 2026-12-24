@@ -52,7 +52,7 @@
 //
 // With a ThePornDB token, ThePornDB's fixed keys are 2,500 (`names` 768, `n` 256, the four
 // pairings 1,024, `more` 64, `merge/into` 256 and `merge/twins` 64, `pair/tags` 17, `lists` 16, `solo` 16, 19 singletons) and two a
-// Viewer (`merge/viewer`, `merge/moving`); an install of StashDB alone writes none of them. The
+// Viewer (`merge/viewer`, `merge/moving`); an install of StashDB alone writes one of them, the removal's turn. The
 // `scope/` keys, written on any install, are 274 fixed (`seen` 256, `played` 16, `state`, `due`), one
 // a Viewer (`ether`) and at most 100 due pages (200 while a pass writes the next list). The per-item
 // keys of both sources: one an ask (`lookups/ask`, every source's together, for at most a week, 1,000
