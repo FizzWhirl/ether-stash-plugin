@@ -183,7 +183,7 @@ describe("favourites' packs Matched ahead of Play", () => {
     (host as unknown as { media: unknown }).media = {
       probe: async (s: { release?: { fileIndex?: number } }) => (probed.push(s), { durationSec: s.release?.fileIndex === first.fileIndex ? 300 : 1790 }),
     };
-    await recheckStep(host, T + 120_000, db);
+    await recheckStep(host, T + 120_000);
     assert.ok(probed.length >= 1, "probed soon after, not a week later");
     const after = await releasesOf(host, a.id);
     assert.equal(after[0]?.file, "WowGirls.23.05.01.Sunny.Smile.2160p.mp4", "the Pack's next Matching file");
@@ -255,7 +255,7 @@ describe("favourites' packs Matched ahead of Play", () => {
     (host as unknown as { media: unknown }).media = {
       probe: async (s: { release?: { fileIndex?: number } }) => ({ durationSec: s.release?.fileIndex === first.fileIndex ? 300 : 1790 }),
     };
-    await recheckStep(host, T + 120_000, db);
+    await recheckStep(host, T + 120_000);
     const after = await new ReleaseStore(host).get(a.id);
     assert.deepEqual(after!.releases.map((r) => r.file), [], "neither b's file nor the tied one");
     assert.ok(after!.putAside?.has(pack, T + 120_000), "the Pack put aside for the Scene");
@@ -278,7 +278,7 @@ describe("favourites' packs Matched ahead of Play", () => {
     (host as unknown as { media: unknown }).media = {
       probe: async (s: { release?: { fileIndex?: number } }) => ({ durationSec: s.release?.fileIndex === first.fileIndex ? 300 : 1790 }),
     };
-    await recheckStep(host, T + 120_000, db);
+    await recheckStep(host, T + 120_000);
     assert.deepEqual((await releasesOf(host, a.id)).map((r) => r.file), [], "not b's file");
     assert.equal(availability(host, a.id), "no");
   });
@@ -292,7 +292,7 @@ describe("favourites' packs Matched ahead of Play", () => {
     const { releaseKey } = await import("../src/playback/search.ts");
     const span = await new PackIndex(host).get(releaseKey(pack));
     await host.cache!.delete(span!.b!);
-    await recheckStep(host, T + 120_000, db);
+    await recheckStep(host, T + 120_000);
     assert.equal(availability(host, a.id), "no");
   });
 });
@@ -367,7 +367,7 @@ describe("favourites' packs Matched ahead of Play: a torrent known by Ether's de
       resolve: async (q: Parameters<typeof resolve>[0]) => (q.kind === "release_files" && q.candidate ? (calls.push(q), { candidates: [{ ...q.candidate, infoHash: READ }] }) : resolve(q)),
     } as typeof host.sources;
     const before = calls.filter((c) => c.kind === "release_files").length;
-    await recheckStep(host, T + 120_000, db);
+    await recheckStep(host, T + 120_000);
     assert.equal(calls.filter((c) => c.kind === "release_files").length, before + 1, "asked by its descriptor");
     assert.equal(availability(host, a.id), "no");
   });

@@ -22697,13 +22697,11 @@ Answer with the JSON object only.` }
   init_feed();
 
   // src/playback/recheck.ts
-  init_integration();
   init_actions();
   init_job_reply();
   init_key();
-  init_filters();
-  init_item();
-  init_sources();
+  init_key2();
+  init_held_item();
   init_availability();
   init_length_check();
   init_prepared();
@@ -22744,27 +22742,25 @@ Answer with the JSON object only.` }
       return startState(now);
     }
   }
+  var anyKey = async (host) => await readApiKey(host) !== null || await readThePornDBKey(host) !== null;
   async function recheckWanted(host, now = Date.now()) {
-    if (await readApiKey(host) === null) return false;
+    if (!await anyKey(host)) return false;
     const state = await readRecheck(host, now);
     return now - state.lastAt >= RECHECK_GAP_MS;
   }
   async function recheckDueAt(host, now = Date.now()) {
-    if (await readApiKey(host) === null) return null;
+    if (!await anyKey(host)) return null;
     return (await readRecheck(host, now)).lastAt + RECHECK_GAP_MS;
   }
   async function runRecheckNow(host, now = Date.now()) {
-    if (await readApiKey(host) === null) return false;
+    if (!await anyKey(host)) return false;
     const state = await readRecheck(host, now);
     await host.kv.put(RECHECK_KEY, JSON.stringify({ ...state, lastAt: 0 }));
     return true;
   }
-  async function recheckStep(host, now = Date.now(), stashdb) {
+  async function recheckStep(host, now = Date.now()) {
     const state = await readRecheck(host, now);
     const since = state.since ?? now;
-    const key = stashdb ? null : await readApiKey(host);
-    const db = stashdb ?? (key ? stashdbFor(host, key) : null);
-    if (!db) return { done: true, progress: `Rechecking Available Scenes needs the StashDB key on ${KEY_PLACE}.` };
     const store = new ReleaseStore(host);
     const counts2 = zero();
     const prepared = await readPrepared(host.kv).catch(() => ({ entries: [] }));
@@ -22811,7 +22807,6 @@ Answer with the JSON object only.` }
       }
       await store.updateMany(stamped);
     }
-    const filters = await readFilters(host);
     const unmark = new Set(state.unmark);
     const unprobed = (r) => {
       const first = r.releases.find((c) => playsNow(c) && debridTorrent(c));
@@ -22819,6 +22814,7 @@ Answer with the JSON object only.` }
     };
     const queue = [.../* @__PURE__ */ new Set([...newer.map((e) => e.id), ...packs.map((e) => e.id), ...state.probe ?? [], ...records.keys()])];
     const stillUnprobed = [];
+    const probeFailed = [];
     let probes = 0;
     for (const [id, r] of records) if (!startsNow(r)) unmark.add(id);
     for (const id of opened2) unmark.add(id);
@@ -22829,27 +22825,33 @@ Answer with the JSON object only.` }
         stillUnprobed.push(id);
         continue;
       }
-      const scene = await catalogueSources({ stashdb: db }).scene(id).catch(() => null);
-      if (!scene || scene.deleted || !keepScene(scene, filters)) continue;
       probes++;
-      const { verdict } = await checkLength(host, sceneToItem(scene, true, filters));
-      if (verdict !== "unknown") counts2.probed++;
-      if (verdict === "wrong") counts2.wrong++;
-      if (verdict === "wrong" && !startsNow(await store.get(id))) counts2.unmarked++;
+      try {
+        const item = await heldSceneItem(host, id);
+        if (!item) continue;
+        const { verdict } = await checkLength(host, item);
+        if (verdict !== "unknown") counts2.probed++;
+        if (verdict === "wrong") counts2.wrong++;
+        if (verdict === "wrong" && !startsNow(await store.get(id))) counts2.unmarked++;
+      } catch {
+        probeFailed.push(id);
+      }
     }
     const waiting2 = [];
-    let written = 0;
+    const failed = [];
+    let settled = 0;
     for (const id of unmark) {
-      if (written >= UNMARK_PER_CALL) {
+      if (settled >= UNMARK_PER_CALL) {
         waiting2.push(id);
         continue;
       }
-      const stash = () => (written++, catalogueSources({ stashdb: db }).scene(id));
+      settled++;
       try {
-        if (await settle(host, id, "recheck", { stash, filters, shown: true }) === "no") counts2.unmarked++;
+        const item = await heldSceneItem(host, id);
+        if (item && await settle(host, id, "recheck", { item }) === "no") counts2.unmarked++;
         await forgetRechecked(store, id);
       } catch {
-        waiting2.push(id);
+        failed.push(id);
       }
     }
     const next = (state.next + BUCKETS_PER_CALL) % 256;
@@ -22861,8 +22863,8 @@ Answer with the JSON object only.` }
       next,
       freshSeen: Math.max(state.freshSeen, ...newer.map((e) => e.at)),
       packSeen: Math.max(state.packSeen ?? 0, ...packs.map((e) => e.n)),
-      unmark: waiting2.slice(-UNMARK_MAX),
-      probe: stillUnprobed.slice(0, PROBE_QUEUE_MAX),
+      unmark: [...waiting2, ...failed].slice(0, UNMARK_MAX),
+      probe: [...stillUnprobed, ...probeFailed].slice(0, PROBE_QUEUE_MAX),
       lastAt: now,
       cycle: wrapped ? { ...zero(), startedAt: now } : cycle,
       ...wrapped ? { last: { ...cycle, endedAt: now } } : state.last ? { last: state.last } : {}

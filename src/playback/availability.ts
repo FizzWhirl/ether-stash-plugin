@@ -13,9 +13,9 @@
 // prepared", which a back catalogue would flood; any other joins "Newly prepared" (`prepared/recent`),
 // which Recheck also reads first.
 //
-// What Ether holds: a request's item (a Play, the prepare job, Prepared ahead) says it. A job cannot
-// read Ether's items (`kinds.get` answers adapter requests only), so a job builds the item from
-// StashDB as the catalogue writes it, and says what it takes Ether to hold (`shown`).
+// What Ether holds: a request's item (a Play, the prepare job, Prepared ahead) says it, and so does
+// the one Recheck reads by id (`catalogue/held-item.ts`). A job with the Scene of its Catalogue
+// source in hand builds the item from that, and says what it takes Ether to hold (`shown`).
 //
 // The catalogue import and the Local library write whole items with the same rule
 // (`ReleaseStore.availability`, `withLocalFile`); they are not changes of Available.

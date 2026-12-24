@@ -1401,3 +1401,12 @@ Performer, Studio or Tag take StashDB ids only. No kind item field or manifest p
 - **The Claude action at v1.0.298** puts its app token in origin's address before Claude runs (`git-config.ts`, `replaceCheckoutCredentials`). It clears
   checkout's token from `include.path` files only, and checkout v7 names its file by `includeIf.gitdir`, so that token stayed
   usable beside it. Its tag mode (`claude.yml`) fetches the pull request's head before that, so a private repository would need a token there.
+## #161 Recheck covers ThePornDB's Scenes (2026-12-25)
+
+- **Recheck asks no Catalogue source.** It asked StashDB alone for the Scene, so a ThePornDB Scene stayed Available for good and the task needed
+  the StashDB key. It now reads Ether's own item (`heldSceneItem`) and hands it to `checkLength` and `settle` (`{ item }`), for both sources alike.
+- **Why not `installSources`:** each ThePornDB Scene would cost a turn of the pace the sync and Viewers share, and `sceneToItem` of ThePornDB's
+  answer loses the StashDB Tags and Performers the keep paired, shows a Merged Scene's hidden item again, and brings back a removed Scene.
+- **A read or write that fails** keeps its Scene for the next call, behind the others (`unmark`, `probe`). `UNMARK_PER_CALL` counts Scenes looked at.
+- `recheckStep` no longer takes a StashDB client. The task has no `sources` line: that names keys all needed, and Recheck needs either.
+- No kind item field or manifest permission added.

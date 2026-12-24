@@ -101,12 +101,12 @@ describe("Recheck settles a Scene it has seen Available", () => {
     // Rechecked a week ago while it started at once; since left with only a never-checked NZB.
     await new ReleaseStore(host).update(scene.id, () => ({ releases: [{ ...NEVER_CHECKED }], checkedAt: NOW - 2 * RECHECK_EVERY_MS, recheckedAt: NOW - RECHECK_EVERY_MS - 1 }));
     await startAt(host, scene.id, NOW);
-    await recheckStep(host, NOW, db);
+    await recheckStep(host, NOW);
     assert.equal(availability(host, scene.id), "no");
     // A week on, it is not settled again: nothing of it is written.
     const writes = host.calls.upserts;
     await startAt(host, scene.id, NOW + RECHECK_EVERY_MS + 1);
-    await recheckStep(host, NOW + RECHECK_EVERY_MS + 1, db);
+    await recheckStep(host, NOW + RECHECK_EVERY_MS + 1);
     assert.equal(host.calls.upserts, writes);
   });
 });

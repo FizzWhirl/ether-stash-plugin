@@ -61,8 +61,8 @@ describe("Favourites in a ThePornDB-only install", () => {
     const { w, harbours, meadows } = world();
     assert.equal((await favourite(w, "Studio", `tpdb-${network.uuid}`)).favorite, true);
 
-    // One request in (after New releases' read of the indexers, #9), what is kept is the newest page.
-    await runBackgroundWork(w, 3);
+    // One request in (after New releases' read of the indexers, #9, and Recheck, #161), what is kept is the newest page.
+    await runBackgroundWork(w, 4);
     assert.deepEqual([...keptIds(w)].sort(), harbours.slice(0, 25).map(idOf).sort(), "the newest 25 first");
 
     await runBackgroundWork(w);
@@ -89,8 +89,8 @@ describe("Favourites in a ThePornDB-only install", () => {
   it("stops walking when unfavourited, and keeps what it kept", withClock(T0, async () => {
     const { w, harbours } = world();
     await favourite(w, "Studio", `tpdb-${network.uuid}`);
-    // New releases' read of the indexers (#9), then the walk's first page.
-    await runBackgroundWork(w, 3);
+    // New releases' read of the indexers (#9) and Recheck (#161), then the walk's first page.
+    await runBackgroundWork(w, 4);
     const before = keptIds(w);
     assert.equal(before.size, 25);
 
