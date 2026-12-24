@@ -1351,8 +1351,9 @@
       if (caught instanceof ThePornDBError && caught.failure === "key_rejected") return { answer: "rejected", why: "" };
       const waiting2 = thePornDBWaiting(caught);
       if (waiting2) {
-        const what = caught instanceof ThePornDBError && caught.failure === "cooling_down" ? "ThePornDB refused too many requests" : "ThePornDB is busy with the add-on's other requests";
-        return { answer: "not checked", why: `${what}. The token was not checked; press Test again in ${duration(Math.max(1e3, waiting2.retryInMs))}.` };
+        const refusing = caught instanceof ThePornDBError && caught.failure === "cooling_down";
+        const what = refusing ? "ThePornDB refused too many requests" : "ThePornDB is busy with the add-on's other requests";
+        return { answer: "not checked", ...refusing ? {} : { busy: true }, why: `${what}. The token was not checked; press Test again in ${duration(Math.max(1e3, waiting2.retryInMs))}.` };
       }
       const message = (caught instanceof Error ? caught.message : String(caught)).replace(/\.+$/, "");
       return { answer: "not checked", why: `${message}. The token was not checked; press Test again in a few minutes.` };
@@ -1370,7 +1371,7 @@
     if (!checked) return null;
     if (checked.answer === "accepted") return { ok: true, text: "ThePornDB accepted the API token." };
     if (checked.answer === "rejected") return { ok: false, text: `ThePornDB rejected the API token; check it on ${THEPORNDB_KEY_PLACE}.` };
-    return { ok: false, text: checked.why };
+    return { ok: checked.busy === true, text: checked.why };
   }
   var THEPORNDB_KEY_SECRET, THEPORNDB_INTEGRATION_KEY, THEPORNDB_ENABLED_SETTING, THEPORNDB_TEST_ROUTE;
   var init_key2 = __esm({
@@ -7428,7 +7429,7 @@
     const wanted2 = scenes3.filter((s) => !s.deleted && (local2.has(s.id) || fits(s) && !stashdb.scenes.has(s.id)));
     const held2 = new Map([...stashdb.matches].filter(([, found]) => found.length === 1).map(([id, found]) => [id, found[0]]));
     const twins2 = beside && wanted2.length + held2.size > 0 ? await stashDbPerformersOf(host, beside, [...wanted2, ...asked2.filter((s) => held2.has(s.id))], held2, nowMs) : /* @__PURE__ */ new Map();
-    const inPlace = options.inPlace && held2.size > 0 ? await keepStashDbInPlace(host, [...held2.values()], filters, nowMs) : 0;
+    const inPlace = options.inPlace && held2.size > 0 ? await keepStashDbInPlace(host, [...held2.values()], filters, nowMs) : [];
     if (wanted2.length === 0) return { written: [], leftOut: given.length, inPlace, creatorSites };
     const available = await new ReleaseStore(host).availability(wanted2.map((s) => s.id));
     const written = wanted2.map((each) => withStashDbPerformers(each, twins2));
@@ -7445,12 +7446,12 @@
   async function keepStashDbInPlace(host, twins2, filters, nowMs) {
     const unique3 = [...new Map(twins2.map((t) => [t.id, t])).values()];
     const missing = [];
-    let held2 = 0;
+    const held2 = [];
     for (const twin of unique3) {
-      if (await keptItem(host, twin.id)) held2++;
+      if (await keptItem(host, twin.id)) held2.push(twin.id);
       else missing.push(twin);
     }
-    return held2 + (await keepStashDbScenes(host, missing, filters, nowMs)).length;
+    return [...held2, ...await keepStashDbScenes(host, missing, filters, nowMs)];
   }
   async function keepsWithLocalFile(host, scene) {
     if (scene.deleted || (await mergedInto(host.kv, [scene.id])).size > 0) return false;
@@ -13416,7 +13417,7 @@ Answer with the JSON object only.` }
     const out = { written: 0, shown: 0, whole: true };
     if (!await stashDbBeside(host)) {
       const kept2 = await keepFetched(host, scenes3, now);
-      return { written: kept2.written.length, shown: kept2.written.length + kept2.inPlace, whole: true };
+      return { written: kept2.written.length, shown: kept2.written.length + kept2.inPlace.length, whole: true };
     }
     const bounded = boundedBy(host, until2);
     const byStudio = /* @__PURE__ */ new Map();
@@ -13426,7 +13427,7 @@ Answer with the JSON object only.` }
         if (Date.now() >= until2) throw new Error("The Viewer's time ran out");
         const kept2 = await keepFetched(bounded, group, now);
         out.written += kept2.written.length;
-        out.shown += kept2.written.length + kept2.inPlace;
+        out.shown += kept2.written.length + kept2.inPlace.length;
       } catch {
         return { ...out, whole: false };
       }
@@ -13436,7 +13437,7 @@ Answer with the JSON object only.` }
   async function keepFetched(host, scenes3, now) {
     const fits = await stashDbKeyRemoved(host) ? await mayBeStashDbs(host, scenes3) : /* @__PURE__ */ new Set();
     const kept2 = await keepThePornDBScenes(host, fits.size > 0 ? scenes3.filter((s) => !fits.has(s.id)) : scenes3, now, { inPlace: true });
-    await noteLookedUp(host, kept2.written.map((i) => i.id), now);
+    await noteLookedUp(host, [...kept2.written.map((i) => i.id), ...kept2.inPlace], now);
     return kept2;
   }
   function pageOf2(source, ask2, page) {
@@ -26607,7 +26608,7 @@ ${phrase}`);
       ]
     };
   }
-  function syncRows(state, keySaved, on, wanted2, scopeUnchosen, now, named3 = false) {
+  function syncRows(state, keySaved, on, wanted2, scopeUnchosen, unbuilt, now, named3 = false) {
     const finished = whenIso(state.lastFinished, now);
     const last = row("last", named3 ? "Last StashDB sync" : "Last sync", finished ?? (state.scenesSince ? "Unknown" : "The first build has not finished"), finished ? "default" : "muted");
     const finishedAt = state.lastFinished ? Date.parse(state.lastFinished) : NaN;
@@ -26615,11 +26616,12 @@ ${phrase}`);
     if (!keySaved) next = "Waits for a StashDB API key";
     else if (!on) next = `Off: StashDB is turned off on ${KEY_PLACE}`;
     else if (scopeUnchosen) next = "Waits for StashDB's Scope";
+    else if (unbuilt) next = "Waits for Build the Catalogue";
     else if (wanted2 || Number.isFinite(finishedAt) && finishedAt + SYNC_DUE_MS <= now) next = "Due now; it syncs every hour";
     else if (Number.isFinite(finishedAt)) next = `Due ${when(finishedAt + SYNC_DUE_MS, now)}; it syncs every hour`;
     else next = "Within the hour; it syncs every hour";
     if (state.run !== null && keySaved && on && !scopeUnchosen) next += ". The run in progress continues first";
-    return [last, row("next", named3 ? "Next StashDB sync" : "Next sync", next, keySaved && on && !scopeUnchosen ? "default" : "warning")];
+    return [last, row("next", named3 ? "Next StashDB sync" : "Next sync", next, keySaved && on && !scopeUnchosen && !unbuilt ? "default" : "warning")];
   }
   function buildingNow(state) {
     const run = state.run;
@@ -26660,13 +26662,14 @@ ${phrase}`);
     const setup = progress.steps.map(
       (s) => row(s.key, `${s.number}. ${s.title}`, s.done ? "Done" : s === progress.next ? s.instruction : s.waiting, s.done ? "positive" : s === progress.next ? "default" : "muted")
     );
-    const attention = besideChecklist(attentionReasons(attentionFacts({ keySaved, thePornDBKeySaved, record, state: catalogueState, thePornDBFailure, usage, scan, work, now, scopeUnchosen })), progress.finished).map((r) => row(r.key, r.label, r.text, r.tone));
+    const facts = attentionFacts({ keySaved, thePornDBKeySaved, record, state: catalogueState, thePornDBFailure, usage, scan, work, now, scopeUnchosen });
+    const attention = besideChecklist(attentionReasons(facts), progress.finished).map((r) => row(r.key, r.label, r.text, r.tone));
     const inEther = catalogueState.scenesInEther ?? (counts2 ? void 0 : alone.inEther);
     const scope = await scopeRows(host, await readSettings(host), { stashdb: keySaved, inEther }, now).catch(() => ({ scope: [], removal: [] }));
     const catalogue = [
       row("scenes", "Scenes in Ether", inEther !== void 0 ? n(inEther) : counts2 ? counted2(counts2, counts2.scenes) : "None yet", inEther !== void 0 || counts2 ? "default" : "muted"),
       // StashDB's sync, unless the install never had StashDB (a ThePornDB-only one: no build, no key to wait for).
-      ...keySaved || record.buildStarted !== void 0 || catalogueState.lastFinished !== null || !thePornDBKeySaved ? syncRows(catalogueState, keySaved, on, isWanted(work.tasks[catalogueTask.id]), scopeUnchosen, now, thePornDB !== null) : [],
+      ...keySaved || record.buildStarted !== void 0 || catalogueState.lastFinished !== null || !thePornDBKeySaved ? syncRows(catalogueState, keySaved, on, isWanted(work.tasks[catalogueTask.id]), scopeUnchosen, facts.stashDbUnbuilt, now, thePornDB !== null) : [],
       ...scope.scope,
       // ThePornDB's sync, once the Catalogue holds its Scenes: synced, or why not (`theporndb/sync.ts`).
       ...thePornDB ? [thePornDB] : [],

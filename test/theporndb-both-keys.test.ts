@@ -8,6 +8,7 @@
 import assert from "node:assert/strict";
 import { describe, it, mock } from "node:test";
 
+import { dayOf, lookedUpOn } from "../src/scope/seen.ts";
 import { NO_FILTERS } from "../src/catalogue/filters.ts";
 import { sceneToItem } from "../src/catalogue/item.ts";
 import { API_KEY_SECRET } from "../src/stashdb/key.ts";
@@ -296,6 +297,7 @@ describe("both keys, within the Viewer's request", () => {
     assert.deepEqual(found.map((s) => s.id), [w.db.scenes[1]!.id], "StashDB's Scene, once, and not ThePornDB's");
     assert.deepEqual(w.kept(), ["Behind The Booty", "Pool Party"]);
     assert.ok(!ids(w).includes(`tpdb-${pool.id}`));
+    assert.equal(await lookedUpOn(w.h, w.db.scenes[1]!.id), dayOf(T0), "looked up: kept for the Rolling window");
   }));
 
   it("answers within StashFlow's 15 s however slowly StashDB answers the gap fill, keeping only what StashDB was asked about", withClock(T0, async () => {

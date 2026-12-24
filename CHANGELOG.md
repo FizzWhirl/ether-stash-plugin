@@ -204,6 +204,8 @@ libraries, are not touched.
   the page shows what is held, and Background work ("What Viewers look up on StashDB") fetches it.
 - **StashDB added to a ThePornDB install:** Needs attention and Test say when StashDB's Scenes are not
   imported yet, and that Build the Catalogue is on the Status page.
+- **Both keys: a StashDB Scene a search shows in place of ThePornDB's** is now kept for as long as any
+  other looked-up Scene; before, the next day's removal could take it.
 - **Choose StashDB's Scope at set-up:** What to import now starts with **StashDB's Scope**: the whole
   of StashDB (about 1.1 million Scenes, hours to build and tens of gigabytes of disk; PostgreSQL is
   recommended for it), from a year on (Released from (year)), or Recent days only (the Scenes StashDB

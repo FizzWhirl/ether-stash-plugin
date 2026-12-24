@@ -186,8 +186,8 @@ export const NEW_SCENE_WITHIN_MS = 2 * 24 * 60 * 60 * 1000;
 export interface Kept {
   written: KindItemInput[];
   leftOut: number;
-  /** With `inPlace`: the Scenes left out because StashDB holds them whose StashDB Scene the Catalogue holds now (`keepStashDbInPlace`). */
-  inPlace: number;
+  /** With `inPlace`: the ids of StashDB's Scenes standing in for the Scenes left out because StashDB holds them, that the Catalogue holds now (`keepStashDbInPlace`). */
+  inPlace: string[];
   /** The ids of the Scenes on creator sites the Owner does not keep (`isCreatorSite`), kept for a Local file or not. */
   creatorSites: Set<string>;
 }
@@ -227,7 +227,7 @@ export async function keepThePornDBScenes(host: Host, given: StashScene[], nowMs
   // Scene StashDB surely holds (one Match) pairs the Performers both name.
   const held = new Map([...stashdb.matches].filter(([, found]) => found.length === 1).map(([id, found]) => [id, found[0]!] as const));
   const twins = beside && wanted.length + held.size > 0 ? await stashDbPerformersOf(host, beside, [...wanted, ...asked.filter((s) => held.has(s.id))], held, nowMs) : new Map();
-  const inPlace = options.inPlace && held.size > 0 ? await keepStashDbInPlace(host, [...held.values()], filters, nowMs) : 0;
+  const inPlace = options.inPlace && held.size > 0 ? await keepStashDbInPlace(host, [...held.values()], filters, nowMs) : [];
   if (wanted.length === 0) return { written: [], leftOut: given.length, inPlace, creatorSites };
   const available = await new ReleaseStore(host).availability(wanted.map((s) => s.id));
   const written = wanted.map((each) => withStashDbPerformers(each, twins));
@@ -246,17 +246,17 @@ export async function keepThePornDBScenes(host: Host, given: StashScene[], nowMs
  * StashDB's Scenes standing in for ThePornDB results a Viewer's search or page found that StashDB
  * holds (each the one StashDB Scene that Matches it): any the Catalogue lacks is written as the
  * catalogue sync writes a StashDB Scene, when What to import keeps it, so the Viewer sees it in the
- * ThePornDB Scene's place, once. Answers how many the Catalogue holds now.
+ * ThePornDB Scene's place, once. Answers the ids of those the Catalogue holds now.
  */
-async function keepStashDbInPlace(host: Host, twins: StashScene[], filters: CatalogueFilters, nowMs: number): Promise<number> {
+async function keepStashDbInPlace(host: Host, twins: StashScene[], filters: CatalogueFilters, nowMs: number): Promise<string[]> {
   const unique = [...new Map(twins.map((t) => [t.id, t])).values()];
   const missing: StashScene[] = [];
-  let held = 0;
+  const held: string[] = [];
   for (const twin of unique) {
-    if (await keptItem(host, twin.id)) held++;
+    if (await keptItem(host, twin.id)) held.push(twin.id);
     else missing.push(twin);
   }
-  return held + (await keepStashDbScenes(host, missing, filters, nowMs)).length;
+  return [...held, ...(await keepStashDbScenes(host, missing, filters, nowMs))];
 }
 
 /**
