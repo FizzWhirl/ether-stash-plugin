@@ -16934,7 +16934,7 @@ Answer with the JSON object only.` }
           if (c === true) facets[LOCAL_SCENE_FIELD] = ["yes"];
           else add(excludeFacets, LOCAL_SCENE_FIELD, ["yes"]);
           break;
-        // The add-on's own criterion: the Matched files Group (`groups.ts`), StashDB Scenes with a
+        // The add-on's own criterion: the Matched files Group (`groups.ts`), a source's Scenes with a
         // Local file. Outside it is "no Local file, or a Local Scene", which facets cannot say.
         case "local_matched":
           if (c !== true) throw new UnsupportedFilter("leaving out Matched files");
@@ -18759,13 +18759,13 @@ Answer with the JSON object only.` }
       groups.push({
         id: UNMATCHED_GROUP,
         name: "Unmatched",
-        synopsis: "Your own files that StashDB does not know, as Local Scenes, newest first.",
+        synopsis: "Your own files that no Catalogue source knows, as Local Scenes, newest first.",
         criteria: { within: { local_scene: true }, outside: { local_scene: false } }
       });
       groups.push({
         id: MATCHED_GROUP,
         name: "Matched files",
-        synopsis: "StashDB Scenes you have a file of in your own folders, newest first.",
+        synopsis: "Scenes from a Catalogue source that you have a file of in your own folders, newest first.",
         criteria: { within: { local_matched: true }, outside: { local_matched: false } }
       });
     }

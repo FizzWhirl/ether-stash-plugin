@@ -239,7 +239,7 @@ describe("the settings an Owner sees", () => {
   });
 
   it("say on each source's tab, while its key is not saved, where the key goes, and name no source on the settings both use", () => {
-    for (const key of ["stashdbNotConnected", "theporndbNotConnected"]) assert.match(field(key).description!, /Settings › Integrations\. Its settings then show here\.$/, key);
+    for (const key of ["stashdbNotConnected", "theporndbNotConnected"]) assert.match(field(key).description!, /on its card on Ether's Integrations page\. Its settings then show here\.$/, key);
     for (const key of ["theporndbRecentDays", "creatorSites", "jav", "movies"]) assert.doesNotMatch(field(key).description!, /API token/, key);
     for (const key of ["showUpcoming", "excludeTags", "excludeStudios", "minMinutes"]) assert.doesNotMatch(field(key).description!, /StashDB/, key);
     for (const key of ["prepareAhead", "packFavourites", "tpbHints"]) assert.match(field(key).description!, /StashDB/, `${key} works on StashDB's Scenes or Favourites alone`);

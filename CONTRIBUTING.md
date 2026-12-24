@@ -29,7 +29,7 @@ that runs the check.
 - Keep each pull request to one change, with tests for the behaviour it adds or fixes.
 - Use the words of [CONTEXT.md](CONTEXT.md), the project's glossary, and follow
   [CODING_STANDARDS.md](CODING_STANDARDS.md).
-- When a change alters what an Owner or Viewer sees, update [docs/user-guide.md](docs/user-guide.md)
+- When a change alters what an Owner or Viewer sees, update [docs/user-guide.md](docs/user-guide.md) (how it works underneath: [docs/upkeep.md](docs/upkeep.md))
   in the same pull request, and add a line under "Unreleased" in [CHANGELOG.md](CHANGELOG.md).
 - CI fails a pull request that changes `src/`, `manifest.json` or `settings.schema.json` and leaves
   CHANGELOG.md as it was. A change no Owner or Viewer sees (a refactor, a test helper) carries the
