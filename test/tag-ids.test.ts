@@ -1,11 +1,10 @@
 // StashDB's Tag ids kept once instead of on every Scene (`src/stash/tag-ids.ts`, item shape 9),
-// FindTag by a name when no id was known, and control characters left out of names.
+// and control characters left out of names. A Tag opened by its name is `tag-names.test.ts`.
 
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { readFile } from "node:fs/promises";
 import { sceneToItem, withoutControls } from "../src/catalogue/item.ts";
-import { findTag } from "../src/stash/directory.ts";
 import { toStashScene } from "../src/stash/stash-scene.ts";
 import { TAG_IDS_KEY, tagIds, UNKNOWN_TTL_MS, withTagIds } from "../src/stash/tag-ids.ts";
 import type { StashScene } from "../src/stashdb/client.ts";
@@ -54,13 +53,6 @@ describe("Tag ids kept once", () => {
     assert.equal(asked.length, 2);
     const [scene] = await withTagIds(host, null, [{ tags: [{ id: "Renamed", name: "Renamed" }] }], T0);
     assert.deepEqual(scene!.tags, [{ id: "Renamed", name: "Renamed" }], "without StashDB, the name stands in");
-  });
-
-  it("opens a Tag by its name when the Scene had no id for it", async () => {
-    const host = new MemoryHost();
-    const stash = db([]);
-    const tag = await findTag(host, stash, "Outdoors");
-    assert.equal(tag?.id, "t-2");
   });
 });
 

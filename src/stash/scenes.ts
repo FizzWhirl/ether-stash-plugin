@@ -16,6 +16,7 @@ import { ageValueCount, asksAge, type AgesAsked } from "./age-query.ts";
 import { COUNTRIES, countryName } from "../catalogue/countries.ts";
 import type { BrowseFacetAlt, Host, KindBrowseQuery, KindItemInput } from "../host.ts";
 import { asksNothing, dateRanges, idsOf, isSet, passes, rangesOf, UnsupportedFilter, withModifier, type DateCriterion, type IntCriterion, type StringCriterion } from "./criteria.ts";
+import { isTagName } from "./tag-ids.ts";
 import type { Watched, WatchedNumber } from "./viewer-state.ts";
 import { tagFamily, yearRange, type Understood } from "./understand.ts";
 import { LOCAL_FILE_FIELD, LOCAL_SCENE_FIELD } from "../local/scenes.ts";
@@ -213,7 +214,10 @@ interface NameFacets {
  * any of the ids, INCLUDES_ALL all of them, EXCLUDES and NOT_EQUALS none; `excludes` is none of
  * those too. "Has none" and "has any" (IS_NULL, NOT_NULL) cannot be asked and are refused.
  */
-async function nameFacet(c: unknown, kind: "performer" | "studio" | "tag", label: string, names: NameLookup): Promise<NameFacets> {
+async function nameFacet(c: unknown, kind: "performer" | "studio" | "tag", label: string, lookup: NameLookup): Promise<NameFacets> {
+  // A Tag no source gives an id has its name for one (`tag-ids.ts`), which the Scenes that carry it hold.
+  const names: NameLookup = async (of, ids) =>
+    of === "tag" && ids.some(isTagName) ? (await Promise.all(ids.map(async (id) => ((await lookup(of, [id]))[0] ?? (isTagName(id) ? id : []))))).flat() : lookup(of, ids);
   const criterion = c as { modifier?: string; excludes?: unknown };
   const modifier = criterion.modifier ?? "INCLUDES";
   if (modifier === "IS_NULL" || modifier === "NOT_NULL") throw new UnsupportedFilter(`${label} being empty or set`);

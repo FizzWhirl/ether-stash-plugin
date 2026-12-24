@@ -66,7 +66,7 @@ import { sortInWords } from "./sort-words.ts";
  * StashFlow fails on a null `created_at` or `updated_at` (`Time!` in Stash); ThePornDB's are not
  * kept, so a fixed time stands in, the same on every answer.
  */
-const KEPT_AT = "2000-01-01T00:00:00Z";
+export const KEPT_AT = "2000-01-01T00:00:00Z";
 
 /** How long an answer is kept for StashFlow asking again. */
 export const LIVE_KEEP_MS = 10 * 60_000;
@@ -733,6 +733,18 @@ export async function thePornDBPerformer(host: Host, id: string, starred: string
   await askThePornDB(host, { kind: "performer", id });
   const row = (await openedRow(host, "performer", id, answerBy)) as PerformerRow | null;
   return row ? toPerformer(row, starred) : null;
+}
+
+/**
+ * The id of ThePornDB's Tag with exactly this name (`stash/tag-ids.ts`), its name remembered; null
+ * when it has none, undefined when it could not be asked in time.
+ */
+export async function thePornDBTagNamed(host: Host, name: string, answerBy?: number): Promise<string | null | undefined> {
+  const page = await live(host, answerBy).ask(LIST_PATH.tag, { q: name, page: 1, per_page: TPDB_PAGE }, pageShape("tag"));
+  if (!page) return page;
+  const found = page.rows.find((r) => r.name === name);
+  if (found) await rememberDirectoryRows(host, "tag", [found]);
+  return found?.id ?? null;
 }
 
 /** A ThePornDB Tag by its id; null when nothing names it. */

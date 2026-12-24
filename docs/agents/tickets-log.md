@@ -1438,3 +1438,15 @@ Performer, Studio or Tag take StashDB ids only. No kind item field or manifest p
 - **A Viewer's change to a Scene** (play, rating) is refused while the redirects cannot be read: on a Merged Scene's old id no list would show it.
   Their lists and look-ups go by the id given.
 - Keys and formats are as they were. No kind item field or manifest permission added.
+## #173 Tags on ThePornDB's Scenes open, list and star (2026-12-25)
+
+- **The fault:** items hold Tag names only, and `tag-ids.ts` knew StashDB's ids alone, so every other Tag's id was its name.
+- **`thePornDBTagIds`** (`theporndb/names.ts`): ThePornDB's ids by name, written with the names kept by id and filled from them once,
+  so what earlier builds kept is read and no item is written again. New keys `theporndb/names/tag-ids` and 16 under it.
+- **`tagIds`:** StashDB's id first, ThePornDB's only for a name StashDB said it lacks (not while it cannot be asked, or a star could go to
+  the wrong one). Without a StashDB key the StashDB map is not read: its ids could not open.
+- **`tagNamed`** resolves a bare name for `FindTag` and the star, asking ThePornDB's `/tags` for exactly that name last; `heldTag` is the page of
+  one no source has, its reason in the description, which StashFlow asks for. `nameFacet` filters by the name itself.
+- **The StashDB client** answers null for a Performer, Studio or Tag id that is no UUID, without asking. Test doubles behind HTTP need
+  UUIDs for those three.
+- No kind item field or manifest permission added.

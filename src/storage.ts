@@ -28,6 +28,7 @@
 // | `theporndb/sync`, `theporndb/held` | ThePornDB's sync and its run's held ids; whether the Catalogue holds ThePornDB Scenes (`theporndb/sync.ts`, `keep.ts`) | under 8 KB |
 // | `theporndb/pace`, `theporndb/viewer-wait`, `theporndb/catalogue`, `theporndb/platforms`, `theporndb/window` | ThePornDB's pace and cooldown, and the one Viewer's request waiting on it (`client.ts`); the Status page's figures (`catalogue-counts.ts`); the clip platforms learnt (`keep.ts`); the window of new releases (`widening.ts`) | under 50 KB in all |
 // | `theporndb/names/<studio, performer or tag>/<2 hex>` (768), `theporndb/n/<2 hex>` (256) | The names of ThePornDB's Studios, Performers and Tags kept (`names.ts`); ThePornDB's numeric ids by uuid (`source.ts` `kvIds`: looked up, or stored by a Viewer's request; 200 a key at most, the oldest dropped) | ~60 bytes a name or id; the ids at most ~3 MB |
+// | `theporndb/names/tag-ids`, `theporndb/names/tag-ids/<hex>` (16) | ThePornDB's Tag ids by name, for the Tags of a Scene (`names.ts`), and the mark that every kept Tag name is in them | ~70 bytes a Tag |
 // | `theporndb/pair/studio/<2 hex>` (256), `theporndb/pair/tags`, `theporndb/pair/tags/<hex>` (16) | Each ThePornDB Studio's StashDB Studios, asked again in a week (`studio-pairs.ts`); StashDB's Tag list by plain name, read a week (`tags.ts`) | ~100 bytes a Studio; ~400 KB the Tags |
 // | `theporndb/solo/<hex>` (16), `theporndb/solo-reads` | Whether each parentless ThePornDB Studio the Recent days' walk kept is a single creator's own (rule B), kept 90 days (14 for one with under 4 Scenes); the Studios waiting to be read (`single-creator.ts`) | at most 300 Studios a key (~70 bytes each, ~340 KB in all), the oldest read dropped; at most 100 waiting (~5 KB) |
 // | `theporndb/history/<studio or performer>/<uuid>` | A whole history wanted (a Favourite) and how far its walk is (`history.ts`) | ~200 bytes each; one per Favourite Studio or Performer, written only while a ThePornDB token is saved |
@@ -51,7 +52,7 @@
 // | `damaged/<key>` | What a record's key held when it was no JSON or not of the record's shape, kept as the record is changed or dropped; a task's position keeps none (`kv-records.ts`) | none on a sound install; one a damaged key, the size of its value |
 // | `prewarm/filters-next` | Where the next sync page starts checking Viewers' saved filters (`playback/prewarm-filters.ts`) | a few bytes |
 //
-// With a ThePornDB token, ThePornDB's fixed keys are 2,500 (`names` 768, `n` 256, the four
+// With a ThePornDB token, ThePornDB's fixed keys are 2,517 (`names` 785, `n` 256, the four
 // pairings 1,024, `more` 64, `merge/into` 256 and `merge/twins` 64, `pair/tags` 17, `lists` 16, `solo` 16, 19 singletons) and two a
 // Viewer (`merge/viewer`, `merge/moving`); an install of StashDB alone writes one of them, the removal's turn. The
 // `scope/` keys, written on any install, are 274 fixed (`seen` 256, `played` 16, `state`, `due`), one
@@ -60,7 +61,7 @@
 // at most), one a wanted history (`theporndb/history`, `stashdb/history`: a Favourite),
 // ThePornDB's `merge/candidate` until the task takes it and `merge/log/<n>`
 // one a 200 Merges for 30 days. With the rest of the add-on's (about 3,000 fixed), the fixed keys
-// and the due pages come to about 5,970 (2,500 + 274 + 3,000 + 200), which leaves some 4,000 of the
+// and the due pages come to about 5,990 (2,517 + 274 + 3,000 + 200), which leaves some 4,000 of the
 // 10,000 keys for the per-item ones (the asks up to 1,000 of them) and the Viewers' (about 20 each).
 // `test/storage-budget.test.ts` fails when a `theporndb/`, `lookups/`, `stashdb/` or `scope/` key family is not listed.
 //

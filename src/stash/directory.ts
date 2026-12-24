@@ -39,14 +39,14 @@ import { readThePornDBKey } from "../theporndb/key.ts";
 import { knownCount, rowsFrom, type ListSource } from "./list-places.ts";
 import { randomBatch, randomSeed } from "./random-order.ts";
 import { sortInWords } from "./sort-words.ts";
-import { thePornDBPerformerExtras } from "./theporndb-directory.ts";
+import { KEPT_AT, thePornDBPerformerExtras } from "./theporndb-directory.ts";
 import { KIND } from "../catalogue/kind.ts";
 import { ITEM_SHAPE, stashImageId } from "../catalogue/item.ts";
 import { COUNTED_FIELDS, readCounts, SURE_COVERAGE } from "./counts.ts";
 import { exactCount, libraryOf, rememberedCount, valueEstimate, WALK_FROM } from "./paging.ts";
 import { saveExact } from "./exact.ts";
 import type { Host } from "../host.ts";
-import { sourceOfId } from "../catalogue/scene-id.ts";
+import { isStashDbId, sourceOfId } from "../catalogue/scene-id.ts";
 import { thePornDBNames } from "../theporndb/names.ts";
 import { type DirectoryQuery, type StashDB, type StashPerformer, type StashStudio, type StashTag } from "../stashdb/client.ts";
 import { asksNothing, idsOf, isSet, passes, UnsupportedFilter, withModifier, type DateCriterion, type IntCriterion, type StringCriterion } from "./criteria.ts";
@@ -250,7 +250,7 @@ function remember(host: Host, kind: Kind, id: string, name: string) {
   names.set(`${kind}:${id}`, name);
 }
 
-/** Names by id, from what lists already showed, else StashDB in one request. */
+/** Names by id, from what lists already showed, else StashDB in one request. An id of no source (a bare name) is left out. */
 export function nameLookup(host: Host, given?: StashDB): NameLookup {
   return async (kind, ids) => {
     const names = namesOf(host);
@@ -259,9 +259,10 @@ export function nameLookup(host: Host, given?: StashDB): NameLookup {
     if (tpdb.length > 0) for (const [id, name] of await thePornDBNames(host, kind, tpdb)) remember(host, kind, id, name);
     const missing = ids.filter((id) => !names.has(`${kind}:${id}`) && sourceOfId(id) === "stashdb");
     if (missing.length > 0) {
-      const db = await stashdbOf(host, given);
+      // No key is needed for bare names alone: the client leaves them out unasked.
+      const db = given ?? (missing.some(isStashDbId) ? await stashdbOf(host) : null);
       // `names` leaves unknown ids out, so ask one at a time to keep ids and names paired.
-      const found = await Promise.all(missing.map(async (id) => [id, (await db.names(kind, [id]))[0]] as const));
+      const found = await Promise.all(missing.map(async (id) => [id, (await db?.names(kind, [id]))?.[0]] as const));
       for (const [id, name] of found) if (name) remember(host, kind, id, name);
     }
     return ids.flatMap((id) => {
@@ -1360,7 +1361,7 @@ export async function findTags(host: Host, db: StashDB, filter: FindFilter, crit
   const fill: Fill<StashTag> | undefined = postFilter
     ? { batch: withScenes, asked: withScenes, keyParts: [allKept, effectiveCriteria.scene_count ?? null], maxBatches: 10 }
     : undefined;
-  const { count, list } = await rows(host, "tag", filter, criteria, mine, (id) => db.tag(id), (input) => db.tags(input).then((r) => ({ count: r.count, list: r.tags })), () =>
+  const { count, list } = await rows(host, "tag", filter, criteria, mine, (id) => ownTag(host, db, id), (input) => db.tags(input).then((r) => ({ count: r.count, list: r.tags })), () =>
     byScenes(host, "tag", filter, (names) => db.tagsNamed(names), tests.keep, fill),
     fill,
   );
@@ -1370,6 +1371,16 @@ export async function findTags(host: Host, db: StashDB, filter: FindFilter, crit
     : await counted(host, "tag", list, tests.keep, allKept);
   return { __typename: "FindTagsResultType", count, tags: page.map(([t, n]) => toStashTag(t, n, mine.starred.includes(t.id))) };
 }
+
+/** One of the Viewer's own Tags: StashDB's, or ThePornDB's by the name kept for it. */
+async function ownTag(host: Host, db: StashDB, id: string): Promise<StashTag | null> {
+  if (sourceOfId(id) !== "theporndb") return db.tag(id);
+  const name = (await thePornDBNames(host, "tag", [id])).get(id);
+  return name ? tagOf(id, name) : null;
+}
+
+/** A Tag of which only its id and name are known. */
+const tagOf = (id: string, name: string, description: string | null = null): StashTag => ({ id, name, description, created: KEPT_AT, updated: KEPT_AT }) as StashTag;
 
 export async function findPerformer(host: Host, db: StashDB, id: string, mine: Mine = NONE) {
   if (sourceOfId(id) !== "stashdb") return null;
@@ -1391,16 +1402,22 @@ export async function findStudio(host: Host, db: StashDB, id: string, mine: Mine
 }
 
 export async function findTag(host: Host, db: StashDB, id: string, mine: Mine = NONE) {
-  // A Scene's Tag whose id was not known yet carries its name (`tag-ids.ts`). Another source's
-  // Tag id is never asked of StashDB, by id or as a name.
   if (sourceOfId(id) !== "stashdb") return null;
-  const t = UUID_ID.test(id) ? await db.tag(id) : ((await db.tagsNamed([id]).catch(() => [null]))[0] ?? null);
+  const t = await db.tag(id);
   if (!t) return null;
   remember(host, "tag", t.id, t.name);
   return toStashTag(t, await sceneCount(host, "tag", t), mine.starred.includes(t.id));
 }
 
-const UUID_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/**
+ * A Tag by its name alone, when no source is known to have it (`tagNamed`): its page, over the
+ * Scenes held that carry it, saying `why` it cannot be starred. Null when no Scene here carries it.
+ */
+export async function heldTag(host: Host, name: string, why: string | null) {
+  // Whether one item comes back is the answer: no total (ether#682).
+  const page = await host.kinds?.browse?.call(host.kinds, KIND, { facets: { tags: [name] }, limit: 1, total: "none" });
+  return page?.items.length ? toStashTag(tagOf(name, name, why), await sceneCount(host, "tag", { name })) : null;
+}
 
 /** The directory's sizes on StashFlow's home screen. */
 export interface DirectorySizes {

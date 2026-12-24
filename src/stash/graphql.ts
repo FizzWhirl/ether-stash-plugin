@@ -16,14 +16,14 @@
 import { noteSetup } from "../status/setup.ts";
 import type { Host } from "../host.ts";
 import type { StashDB } from "../stashdb/client.ts";
-import { isLocalSceneId, isSceneId, isStashDbId, isThePornDbId, sourceOfId, THEPORNDB_PREFIX } from "../catalogue/scene-id.ts";
+import { isLocalSceneId, isSceneId, isSourceId, sourceOfId, THEPORNDB_PREFIX } from "../catalogue/scene-id.ts";
 import { askForFoundScenes } from "../lookups/found-scenes.ts";
 import { listsGrew } from "./paging.ts";
 import { thePornDBAnswersDirectory, thePornDBSizes, thePornDBPerformer, thePornDBPerformers, thePornDBStudio, thePornDBStudios, thePornDBTag, thePornDBTags } from "./theporndb-directory.ts";
 import { editsDetails, localSceneUpdate, mayEditLocalScenes, OWNER_EDITS } from "../local/stashflow-edit.ts";
 import { withArguments } from "./arguments.ts";
-import { findPerformer, findPerformers, findStudio, findStudios, findTag, findTags, nameLookup, searchReader, stashDbSizes, stashdbOf, stats, studioLogos } from "./directory.ts";
-import { withTagIds } from "./tag-ids.ts";
+import { findPerformer, findPerformers, findStudio, findStudios, findTag, findTags, heldTag, nameLookup, searchReader, stashDbSizes, stashdbOf, stats, studioLogos } from "./directory.ts";
+import { isTagName, tagNamed, withTagIds } from "./tag-ids.ts";
 import { stashIdOf } from "./stash-ids.ts";
 import { setExactViewer } from "./exact.ts";
 import { etherStateOf, PresetRefused, ViewerState, type FavouriteKind, type Favourites, type Preset } from "./viewer-state.ts";
@@ -415,10 +415,15 @@ async function answerData(host: Host, request: GraphQLRequest, options: GraphQLO
     }
     const personal = PERSONAL[op];
     if (personal) {
-      const id = String(vars.id ?? ((vars.input ?? {}) as { id?: unknown }).id ?? "");
+      let id = String(vars.id ?? ((vars.input ?? {}) as { id?: unknown }).id ?? "");
       if (!state) return error("Sign in with an Ether token to save this.", "UNAUTHENTICATED");
+      if (op === "UpdateTagFavorite" && isTagName(id)) {
+        const tag = await namedTag(host, id, options);
+        if (tag.id === null) return error(tag.why ?? "This Tag was not starred: its Catalogue source did not answer. Try again shortly.", "NOT_FOUND");
+        id = tag.id;
+      }
       // A Scene's id may be a Local or ThePornDB Scene's; a Performer's, Studio's or Tag's StashDB's or ThePornDB's.
-      if (!(SCENE_PERSONAL.has(op) ? isSceneId(id) : isStashDbId(id) || isThePornDbId(id))) return error(`No such item: ${id}`, "NOT_FOUND");
+      if (!(SCENE_PERSONAL.has(op) ? isSceneId(id) : isSourceId(id))) return error(`No such item: ${id}`, "NOT_FOUND");
       const now = options.now?.() ?? Date.now();
       const run = personal(vars, now);
       if (typeof run === "string") return error(run, "READ_ONLY");
@@ -560,6 +565,7 @@ async function answerData(host: Host, request: GraphQLRequest, options: GraphQLO
       {
         // A ThePornDB Performer paired with StashDB's is StashDB's (`theporndb/performer-pairs.ts`), while a StashDB key is saved.
         const id = String(vars.id ?? "");
+        if (!isSourceId(id) && (await alone())) return { data: { findPerformer: null } };
         const twin = sourceOfId(id) === "theporndb" && (await readApiKey(host).catch(() => null)) ? await stashDbPerformerOf(host.kv, id).catch(() => null) : null;
         if (sourceOfId(id) === "theporndb" && !twin) return { data: { findPerformer: await thePornDBPerformer(host, id, mine.performer.starred, options.answerBy) } };
         return { data: { findPerformer: await findPerformer(host, await stashdbOf(host, options.stashdb), twin ?? id, mine.performer) } };
@@ -570,6 +576,7 @@ async function answerData(host: Host, request: GraphQLRequest, options: GraphQLO
         return { data: { findStudios: await findStudios(host, db, (vars.filter ?? {}) as FindFilter, (vars.studio_filter ?? {}) as Record<string, unknown>, mine.studio, options.kodi) } };
       }
       case "FindStudio":
+        if (!isSourceId(String(vars.id ?? "")) && (await alone())) return { data: { findStudio: null } };
         if (sourceOfId(String(vars.id ?? "")) === "theporndb") return { data: { findStudio: await thePornDBStudio(host, String(vars.id), mine.studio.starred, options.answerBy) } };
         return { data: { findStudio: await findStudio(host, await stashdbOf(host, options.stashdb), String(vars.id ?? ""), mine.studio) } };
       // The marker editor's Tag picker asks the same question with fewer fields.
@@ -577,9 +584,13 @@ async function answerData(host: Host, request: GraphQLRequest, options: GraphQLO
       case "FindMarkerPrimaryTag":
         if (await alone()) return { data: { findTags: await thePornDBTags(host, (vars.filter ?? {}) as FindFilter, (vars.tag_filter ?? {}) as Record<string, unknown>, mine.tag.starred, options.answerBy) } };
         return { data: { findTags: await findTags(host, await stashdbOf(host, options.stashdb), (vars.filter ?? {}) as FindFilter, (vars.tag_filter ?? {}) as Record<string, unknown>, mine.tag, options.kodi) } };
-      case "FindTag":
-        if (sourceOfId(String(vars.id ?? "")) === "theporndb" && (await alone())) return { data: { findTag: await thePornDBTag(host, String(vars.id), mine.tag.starred, options.answerBy) } };
-        return { data: { findTag: await findTag(host, await stashdbOf(host, options.stashdb), String(vars.id ?? ""), mine.tag) } };
+      case "FindTag": {
+        const given = String(vars.id ?? "");
+        const tag = isTagName(given) ? await namedTag(host, given, options) : { id: given };
+        if (tag.id === null) return { data: { findTag: await heldTag(host, given, tag.why) } };
+        if (sourceOfId(tag.id) === "theporndb") return { data: { findTag: await thePornDBTag(host, tag.id, mine.tag.starred, options.answerBy) } };
+        return { data: { findTag: await findTag(host, await stashdbOf(host, options.stashdb), tag.id, mine.tag) } };
+      }
       case "GetStats":
         // With ThePornDB alone, the sizes its lists last gave, else 0: the home screen asks it nothing.
         return { data: { stats: { ...(await stats(host, (await alone()) ? thePornDBSizes(host) : stashDbSizes(await stashdbOf(host, options.stashdb)))), group_count: (await listGroups(groups)).length } } };
@@ -604,7 +615,10 @@ async function answerData(host: Host, request: GraphQLRequest, options: GraphQLO
   }
 }
 
-/** Scenes with their Tags' StashDB ids (`tag-ids.ts`); a Tag's name stands in when StashDB cannot be asked. */
+/** The Tag a Viewer means by its bare name (`tag-ids.ts`). */
+const namedTag = async (host: Host, name: string, options: GraphQLOptions) => tagNamed(host, await stashdbOf(host, options.stashdb).catch(() => null), name, options.answerBy);
+
+/** Scenes with their Tags' ids at their source (`tag-ids.ts`); a Tag's name stands in while none is known. */
 async function withTags<T extends { tags: { id: string; name: string }[] }>(host: Host, given: StashDB | undefined, scenes: T[]): Promise<T[]> {
   const db = await stashdbOf(host, given).catch(() => null);
   return withTagIds(host, db, scenes);

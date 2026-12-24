@@ -88,7 +88,7 @@ describe("both keys: ThePornDB Tags shown as the matching StashDB Tags", () => {
 
     const found = (await stashGraphQL(w, "FindScenes", SCENES, { filter: { per_page: 25, sort: "title" } })) as Found;
     const morning = found.findScenes.scenes.find((s) => s.title === "Morning Light")!;
-    assert.deepEqual(morning.tags.map(({ id, name }) => ({ id, name })), [{ id: BIG_TITS, name: "Big Tits" }, { id: "Outdoor Sex", name: "Outdoor Sex" }]);
+    assert.deepEqual(morning.tags.map(({ id, name }) => ({ id, name })), [{ id: BIG_TITS, name: "Big Tits" }, { id: `tpdb-${outdoor.uuid}`, name: "Outdoor Sex" }]);
   }));
 
   it("a Tag filter in StashFlow covers both sources' Scenes", withClock(T0, async () => {

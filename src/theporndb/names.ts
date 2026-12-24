@@ -3,12 +3,17 @@
 // answers its own ids' names, and ThePornDB's are remembered here as their Scenes are kept, so a
 // Viewer's list never waits on ThePornDB. A module of its own, so the Local library's writes
 // (`local/scenes.ts`) and the directory read them without the keep's imports.
+//
+// Tags are kept the other way round too (`thePornDBTagIds`): an item holds its Tags' names only, and
+// a Scene's Tag links to its page by id (`stash/tag-ids.ts`).
 
 import { THEPORNDB_PREFIX, thePornDBUuidOf } from "../catalogue/scene-id.ts";
 import type { Host } from "../host.ts";
 import { isKeyed, kvRecords } from "../kv-records.ts";
 import type { StashScene } from "../stashdb/client.ts";
 import type { ThePornDB } from "./client.ts";
+import { instanceMemory } from "../instance-memory.ts";
+import { fnv1a } from "../local/store.ts";
 
 export type NameKind = "studio" | "performer" | "tag";
 
@@ -28,6 +33,77 @@ export async function thePornDBNames(host: Host, kind: NameKind, ids: string[]):
     if (!groups.has(key)) groups.set(key, await readGroup(host, key));
     const name = groups.get(key)![id.toLowerCase()];
     if (name) out.set(id, name);
+  }
+  return out;
+}
+
+const TAG_NAMES = "theporndb/names/tag/";
+/** ThePornDB's Tag ids by name, spread over `TAG_ID_BUCKETS` keys, and the mark that every kept Tag name is in them. */
+const TAG_IDS = "theporndb/names/tag-ids";
+const TAG_ID_BUCKETS = 16;
+const tagIdsKey = (name: string) => `${TAG_IDS}/${(fnv1a(name) % TAG_ID_BUCKETS).toString(16)}`;
+/** How long an instance trusts the ids it read. */
+const HELD_MS = 5 * 60_000;
+const tagIdsHeld = instanceMemory(() => new Map<string, { at: number; ids: Record<string, string> }>());
+
+/** Changes the Tag ids by name: `ids` added, and each name in `gone` dropped while it is still that id's. */
+async function changeTagIds(host: Host, ids: Map<string, string>, gone: Map<string, string> = new Map()): Promise<void> {
+  for (const key of new Set([...gone.keys(), ...ids.keys()].map(tagIdsKey))) {
+    await namesKept.change(host.kv, key, (had) => {
+      const next = { ...had };
+      for (const [name, id] of gone) if (next[name] === id) delete next[name];
+      for (const [name, id] of ids) if (tagIdsKey(name) === key) next[name] = id;
+      return next;
+    });
+    tagIdsHeld(host).delete(key);
+  }
+}
+
+/** Keeps the ids by name of the Tags among `given` (each names key with the names its ids have now). */
+async function rememberTagIds(host: Host, given: Map<string, Record<string, string>>): Promise<void> {
+  const ids = new Map<string, string>();
+  const renamed = new Map<string, string>();
+  for (const [key, names] of given) {
+    if (!key.startsWith(TAG_NAMES)) continue;
+    const had = await namesKept.read(host.kv, key);
+    for (const [id, name] of Object.entries(names)) {
+      if (had[id] === name) continue;
+      if (had[id] !== undefined) renamed.set(had[id]!, id);
+      ids.set(name, id);
+    }
+  }
+  if (ids.size > 0) await changeTagIds(host, ids, renamed);
+}
+
+/** Fills the Tag ids by name from the names kept by id, once an install: names kept before there were any. */
+async function fillTagIds(host: Host): Promise<void> {
+  if (tagIdsHeld(host).has(TAG_IDS) || (await host.kv.get(TAG_IDS))) return;
+  const ids = new Map<string, string>();
+  for (const key of await host.kv.list(TAG_NAMES)) for (const [id, name] of Object.entries(await namesKept.read(host.kv, key))) ids.set(name, id);
+  if (ids.size > 0) {
+    await changeTagIds(host, ids);
+    await host.kv.put(TAG_IDS, "1");
+  }
+  tagIdsHeld(host).set(TAG_IDS, { at: 0, ids: {} });
+}
+
+/** The ThePornDB ids of the Tags with exactly these names, as far as kept names say; others are left out. Never throws. */
+export async function thePornDBTagIds(host: Host, names: string[], now = Date.now()): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  if (names.length === 0) return out;
+  // Storage full or busy: filled next time, and what is there is read.
+  await fillTagIds(host).catch(() => undefined);
+  const held = tagIdsHeld(host);
+  for (const name of names) {
+    const key = tagIdsKey(name);
+    let known = held.get(key);
+    if (!known || now - known.at >= HELD_MS) {
+      const ids = await namesKept.read(host.kv, key).catch(() => null);
+      if (!ids) continue;
+      known = { at: now, ids };
+      held.set(key, known);
+    }
+    if (Object.hasOwn(known.ids, name)) out.set(name, known.ids[name]!);
   }
   return out;
 }
@@ -88,6 +164,12 @@ export async function rememberThePornDBNames(host: Host, named: [NameKind, strin
     if (!id.toLowerCase().startsWith(THEPORNDB_PREFIX)) continue;
     const key = namesKey(kind, id);
     given.set(key, { ...given.get(key), [id.toLowerCase()]: name });
+  }
+  try {
+    // Before the names, so a failure leaves both to the next keep.
+    await rememberTagIds(host, given);
+  } catch {
+    return;
   }
   for (const [key, names] of given) {
     try {

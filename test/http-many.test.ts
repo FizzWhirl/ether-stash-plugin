@@ -165,9 +165,10 @@ function stashdbEndpoint(fake: FakeStashDB) {
 
 describe("StashDB reads made together", () => {
   const fake = fakeWith(20);
+  const uuid = (kind: number, i: number) => `5b0c2b1e-0000-4000-800${kind}-${String(i).padStart(12, "0")}`;
   fake.scenes.forEach((s, i) => {
-    s.studio = { id: `st${i % 6}`, name: `Studio ${i % 6}`, parent: null } as typeof s.studio;
-    s.performers = [{ as: null, performer: { id: `p${i}`, name: `Performer ${i}`, disambiguation: null, gender: "FEMALE", deleted: false, merged_into_id: null } }] as typeof s.performers;
+    s.studio = { id: uuid(1, i % 6), name: `Studio ${i % 6}`, parent: null } as typeof s.studio;
+    s.performers = [{ as: null, performer: { id: uuid(2, i), name: `Performer ${i}`, disambiguation: null, gender: "FEMALE", deleted: false, merged_into_id: null } }] as typeof s.performers;
   });
 
   async function hostWith(many: boolean) {
