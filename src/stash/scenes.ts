@@ -70,6 +70,8 @@ export interface SceneContext {
    * so a Performer's Scenes are both sources'. Absent: the ids alone.
    */
   performerTwins?: (ids: string[]) => Promise<string[]>;
+  /** The other names a StashDB Tag has, or had, on held Scenes (`otherNamesOf`, `tag-ids.ts`). */
+  otherTagNames?: (id: string) => Promise<string[]>;
   /** These Studio ids with each StashDB Studio's ThePornDB twins (`theporndb/stashdb-lists.ts`). */
   studioTwins?: (ids: string[]) => Promise<string[]>;
   /** The Viewer's starred Performers, for `performer_favorite`. */
@@ -214,10 +216,14 @@ interface NameFacets {
  * any of the ids, INCLUDES_ALL all of them, EXCLUDES and NOT_EQUALS none; `excludes` is none of
  * those too. "Has none" and "has any" (IS_NULL, NOT_NULL) cannot be asked and are refused.
  */
-async function nameFacet(c: unknown, kind: "performer" | "studio" | "tag", label: string, lookup: NameLookup): Promise<NameFacets> {
+async function nameFacet(c: unknown, kind: "performer" | "studio" | "tag", label: string, lookup: NameLookup, otherTagNames: SceneContext["otherTagNames"]): Promise<NameFacets> {
   // A Tag no source gives an id has its name for one (`tag-ids.ts`), which the Scenes that carry it hold.
   const names: NameLookup = async (of, ids) =>
     of === "tag" && ids.some(isTagName) ? (await Promise.all(ids.map(async (id) => ((await lookup(of, [id]))[0] ?? (isTagName(id) ? id : []))))).flat() : lookup(of, ids);
+  // Any of a Tag's names, or none of them. All of several Tags is asked by the one name each (a facet
+  // cannot ask "this name or that one, and another Tag").
+  const withOthers = async (found: string[], ids: string[]) =>
+    kind === "tag" && otherTagNames ? [...new Set([...found, ...(await Promise.all(ids.map(otherTagNames))).flat()])] : found;
   const criterion = c as { modifier?: string; excludes?: unknown };
   const modifier = criterion.modifier ?? "INCLUDES";
   if (modifier === "IS_NULL" || modifier === "NOT_NULL") throw new UnsupportedFilter(`${label} being empty or set`);
@@ -232,13 +238,13 @@ async function nameFacet(c: unknown, kind: "performer" | "studio" | "tag", label
       out.all = found;
       out.empty = found.length < ids.length;
     } else {
-      out.any = found;
-      out.empty = found.length === 0;
+      out.any = await withOthers(found, ids);
+      out.empty = out.any.length === 0;
     }
   }
   // Excluding an unknown id leaves nothing out.
   if (excluded.length > 0) {
-    const found = await names(kind, [...new Set(excluded)]);
+    const found = await withOthers(await names(kind, [...new Set(excluded)]), excluded);
     if (found.length > 0) out.none = found;
   }
   return out;
@@ -422,7 +428,7 @@ export async function sceneQuery(filter: FindFilter, sceneFilter: Record<string,
         const criterion = withTwins
           ? { ...(c as object), value: await ctx.studioTwins!(idsOf(c)), excludes: await ctx.studioTwins!(idsOf({ value: (c as { excludes?: unknown }).excludes })) }
           : c;
-        const named = await nameFacet(criterion, kind, key, ctx.names);
+        const named = await nameFacet(criterion, kind, key, ctx.names, ctx.otherTagNames);
         // A Studio with its sub-studios (`depth` other than 0, 2026-11-25): a network's Scenes are
         // its sub-studios', which carry it as `network` (as the search box reads one), and its
         // own, which carry it as `studio`: one any-of across both fields (ether#807), beside any

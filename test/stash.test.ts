@@ -4,6 +4,7 @@
 import type { DirectoryQuery } from "../src/stashdb/client.ts";
 import { SVG_CLEANER_VERSION } from "../src/stash/svg-clean.ts";
 import assert from "node:assert/strict";
+import { TAG_IDS_KEY } from "../src/stash/tag-ids.ts";
 import { readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { describe, it } from "node:test";
@@ -942,6 +943,9 @@ describe("filters", () => {
     const [t1, t2] = [a.tags[0]!.id, a.tags[1]!.id];
     const p = a.performers[0]!.performer.id;
     const asked = async (scene_filter: Record<string, unknown>) => {
+      // The names here are made up: the real ones the last answer noted for these Tags (`tag-ids.ts`) are not theirs.
+      await host.kv.delete(TAG_IDS_KEY);
+      restartInstanceForTest(host);
       const r = await scenes(host, "7", scene_filter);
       assert.equal(r.errors, undefined, r.errors?.[0]?.message);
       const { facets, allFacets, excludeFacets } = browses.at(-1)!;

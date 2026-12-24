@@ -250,6 +250,22 @@ describe("Catalogue ids only", () => {
   });
 });
 
+describe("a Tag no source gives an id", () => {
+  it("is kept by the name StashFlow sends back for it; a name the Scene does not carry is refused", async () => {
+    const ctx = await setup();
+    assert.equal((await save(ctx, { id: LOCAL, organized: true, title: "Pool Day", performer_ids: [], tag_ids: ["t-pool", "t-outdoors"] })).errors, undefined);
+    // StashDB has neither Tag any more: StashFlow then has their names for ids.
+    ctx.db.scenes = [];
+    const tagsOf = () => item(ctx, LOCAL).fields!.tags;
+    assert.deepEqual(tagsOf(), ["Pool", "Outdoors"]);
+    assert.equal((await save(ctx, { id: LOCAL, organized: true, title: "Pool Night", performer_ids: [], tag_ids: ["Outdoors"] })).errors, undefined);
+    assert.deepEqual([item(ctx, LOCAL).title, tagsOf()], ["Pool Night", ["Outdoors"]]);
+    const r = await save(ctx, { id: LOCAL, organized: true, title: "Nothing", performer_ids: [], tag_ids: ["Outdoors", "Poolside"] });
+    assert.match(r.errors![0]!.message, /No Tag in the Catalogue has the id Poolside/);
+    assert.equal(item(ctx, LOCAL).title, "Pool Night");
+  });
+});
+
 describe("a StashDB Scene", () => {
   it("refuses the same Save as read-only, as today", async () => {
     const ctx = await setup();

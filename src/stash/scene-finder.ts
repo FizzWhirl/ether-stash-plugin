@@ -23,6 +23,7 @@ import { COUNTED_FIELDS, readCounts } from "./counts.ts";
 import { groupById, groupMembers, groupsAsked, hasLocalScenes, listGroups, withinGroups, type GroupContext } from "./groups.ts";
 import { randomSeed } from "./paging.ts";
 import { featuredGenders, sceneQuery, type FindFilter, type NameLookup, type SceneContext, type ScenePlan } from "./scenes.ts";
+import { otherNamesOf } from "./tag-ids.ts";
 import { findSearchedScenes, isTitleOf, type AnsweredBy, type Item } from "./title-search.ts";
 import type { Understood } from "./understand.ts";
 import type { Watched } from "./viewer-state.ts";
@@ -67,6 +68,7 @@ export function sceneFinder(host: Host, viewer: FinderViewer, known: FinderKnown
     names: viewer.names,
     performerTwins: (ids: string[]) => performerTwins(host.kv, ids),
     studioTwins: (ids: string[]) => studioTwins(host.kv, ids),
+    otherTagNames: (id: string) => otherNamesOf(host, id),
     ...(viewer.favouritePerformers ? { favouritePerformers: viewer.favouritePerformers } : {}),
     ...(viewer.history ? { history: viewer.history } : {}),
     trending: async () => (await readTrending(host.kv)).ids,

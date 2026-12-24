@@ -4,7 +4,9 @@
 // (`directory.ts`), except that a Performer name search also asks ThePornDB live for Performers
 // StashDB lacks (`thePornDBPerformerExtras`), and opening an unpaired `tpdb-` Performer reads them
 // live (`openedRow`). Opening a ThePornDB Studio or Performer also asks for its Scenes in
-// Background work (`theporndb/on-demand.ts`). Studios and Tags stay answered from kept Scenes.
+// Background work (`theporndb/on-demand.ts`). A `tpdb-` Studio or Tag is answered by the name kept
+// for it, and so is each one under Favourites only; a Tag opened or starred by a bare name nothing
+// kept gives an id is asked of ThePornDB live (`thePornDBTagNamed`).
 //
 // **With ThePornDB alone** (a token saved, no StashDB key; the Owner's decision of 2026-12-19) the
 // Studios, Performers and Tags tabs, their search (`q`), the single reads by a `tpdb-` id and
@@ -49,7 +51,7 @@ import { isSaved } from "../secret.ts";
 import { readApiKey } from "../stashdb/key.ts";
 import { type ThePornDB, type TpdbSite } from "../theporndb/client.ts";
 import { readThePornDBKey, thePornDBFor } from "../theporndb/key.ts";
-import { rememberThePornDBNames, thePornDBNames, type NameKind } from "../theporndb/names.ts";
+import { rememberThePornDBNames, rememberThePornDBTagId, thePornDBNames, type NameKind } from "../theporndb/names.ts";
 import { stashDbPerformerOf } from "../theporndb/performer-pair-store.ts";
 import { popularPerformers, type PopularPerformer } from "../theporndb/popular.ts";
 import { viewerAnswerBy } from "../lookups/lookups.ts";
@@ -743,7 +745,10 @@ export async function thePornDBTagNamed(host: Host, name: string, answerBy?: num
   const page = await live(host, answerBy).ask(LIST_PATH.tag, { q: name, page: 1, per_page: TPDB_PAGE }, pageShape("tag"));
   if (!page) return page;
   const found = page.rows.find((r) => r.name === name);
-  if (found) await rememberDirectoryRows(host, "tag", [found]);
+  if (found) {
+    await rememberDirectoryRows(host, "tag", [found]);
+    await rememberThePornDBTagId(host, name, found.id);
+  }
   return found?.id ?? null;
 }
 

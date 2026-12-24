@@ -3,7 +3,7 @@
 // through `handle`, with both fakes answering over the host's HTTP and the clock mocked.
 
 import assert from "node:assert/strict";
-import { describe, it } from "node:test";
+import { describe, it, mock } from "node:test";
 
 import { NO_FILTERS } from "../src/catalogue/filters.ts";
 import { sceneToItem } from "../src/catalogue/item.ts";
@@ -21,6 +21,7 @@ import { httpOf, MemoryHost } from "../src/testing/memory-host.ts";
 import { runBackgroundWork, STASH_GRAPHQL, stashGraphQL, withClock } from "../src/testing/theporndb-install.ts";
 import type { TpdbSite, TpdbTag } from "../src/theporndb/client.ts";
 import { THEPORNDB_KEY_SECRET } from "../src/theporndb/key.ts";
+import { rememberThePornDBNames } from "../src/theporndb/names.ts";
 
 const T0 = Date.parse("2026-12-25T10:00:00Z");
 const solo: TpdbSite = { uuid: tpdbUuid(30300, 1), id: 30300, parent_id: null, network_id: null, name: "Solo Lounge", url: "https://sololounge.com" };
@@ -192,5 +193,53 @@ describe("a Tag both sources have", () => {
     const opened = await open(w, "Video Podcast");
     assert.deepEqual([opened?.name, opened?.description], ["Video Podcast", null]);
     assert.equal(await refusal(w, "UpdateTagFavorite", STAR, { id: "Video Podcast", favorite: true }), "This Tag was not starred: its Catalogue source did not answer. Try again shortly.");
+  }));
+
+  it("StashDB renamed opens under its new name with the Scenes of the old, and its old name lets go of it", withClock(T0, async () => {
+    const w = await install("both keys");
+    assert.equal(await idOnScene(w, "Morning Light", "Outdoors"), OUTDOORS);
+    for (const s of w.db.scenes) s.tags = s.tags.map((t) => (t.id === OUTDOORS ? { ...t, name: "Open Air" } : t));
+    restartInstanceForTest(w.h);
+    assert.equal((await open(w, OUTDOORS))?.name, "Open Air");
+    assert.deepEqual(await titles(w, OUTDOORS), ["Morning Light", "Pool Party"]);
+    assert.notEqual(await idOnScene(w, "Morning Light", "Outdoors"), OUTDOORS);
+    assert.deepEqual(await titles(w, "Outdoors"), ["Morning Light", "Pool Party"]);
+    restartInstanceForTest(w.h);
+    mock.timers.setTime(Date.now() + 25 * 3_600_000);
+    await scenes(w);
+    assert.deepEqual(await titles(w, OUTDOORS), ["Morning Light", "Pool Party"], "still, once the old name was asked about again");
+    const without = (await stashGraphQL(w, "FindScenes", SCENES, { filter: { page: 1, per_page: 25 }, scene_filter: { tags: { value: [OUTDOORS], modifier: "EXCLUDES" } } })).findScenes as { scenes: { title: string }[] };
+    assert.deepEqual(without.scenes.map((s) => s.title).sort(), ["Noon Light", "Old Party"]);
+  }));
+});
+
+describe("a ThePornDB Tag's id lost from the ids kept by name", () => {
+  for (const keys of ["ThePornDB alone", "both keys"] as const) {
+    it(`comes back when the Tag is opened, with ${keys}`, withClock(T0, async () => {
+      const w = await install(keys);
+      await scenes(w);
+      // As two writes at once leave it: the name kept by id, and gone from the ids by name.
+      for (const key of await w.h.kv.list("theporndb/names/tag-ids/")) await w.h.kv.put(key, "{}");
+      restartInstanceForTest(w.h);
+      assert.equal(await idOnScene(w, "Noon Light", "Video Podcast"), "Video Podcast");
+      assert.equal((await open(w, "Video Podcast"))?.id, idOf(podcast));
+      restartInstanceForTest(w.h);
+      assert.equal(await idOnScene(w, "Noon Light", "Video Podcast"), idOf(podcast));
+    }));
+  }
+});
+
+describe("Favourites only, with both keys", () => {
+  it("lists a starred Performer and Studio only ThePornDB has, by the names kept Scenes gave", withClock(T0, async () => {
+    const w = await install("both keys");
+    const vera = `tpdb-${tpdbUuid(7, 2)}`;
+    await rememberThePornDBNames(w.h, [["performer", vera, "Vera Lane"]]);
+    await stashGraphQL(w, "UpdatePerformerFavorite", "mutation UpdatePerformerFavorite($id: ID!, $favorite: Boolean!) { performerUpdate(input: { id: $id, favorite: $favorite }) { id favorite } }", { id: vera, favorite: true });
+    type Row = { id: string; name: string; favorite: boolean; created_at: string | null };
+    const rows = (list: Row[]) => list.map(({ id, name, favorite, created_at }) => [id, name, favorite, created_at !== null]);
+    const performers = (await stashGraphQL(w, "FindPerformers", "query FindPerformers($filter: FindFilterType, $performer_filter: PerformerFilterType) { findPerformers(filter: $filter, performer_filter: $performer_filter) { count performers { id name favorite created_at } } }", { filter: { page: 1, per_page: 25 }, performer_filter: { filter_favorites: true } })).findPerformers as { count: number; performers: Row[] };
+    assert.deepEqual([performers.count, rows(performers.performers)], [1, [[vera, "Vera Lane", true, true]]]);
+    const studios = (await stashGraphQL(w, "FindStudios", "query FindStudios($filter: FindFilterType, $studio_filter: StudioFilterType) { findStudios(filter: $filter, studio_filter: $studio_filter) { count studios { id name favorite created_at } } }", { filter: { page: 1, per_page: 25, sort: "name" }, studio_filter: { favorite: true } })).findStudios as { count: number; studios: Row[] };
+    assert.deepEqual([studios.count, rows(studios.studios)], [1, [[`tpdb-${solo.uuid}`, "Solo Lounge", true, true]]]);
   }));
 });
