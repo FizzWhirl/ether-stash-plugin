@@ -191,7 +191,7 @@ describe("StashDB reads made together", () => {
 
   it("answers the home counts' three StashDB queries in one host call", async () => {
     const many = await hostWith(true);
-    const counted = await stats(many.host, stashDbSizes(many.db));
+    const counted = await stats(many.host, null, { sizes: () => stashDbSizes(many.db), groups: async () => 0 });
     assert.ok(counted);
     assert.deepEqual(many.calls, ["fetchMany×3"]);
   });

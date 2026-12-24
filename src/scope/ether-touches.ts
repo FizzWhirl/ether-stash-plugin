@@ -37,7 +37,6 @@ import { dayOf } from "./seen.ts";
 /** One of 16 keys by an FNV-1a hash of the whole id: StashDB's time-ordered ids share their first digits. */
 const playedKey = (id: string) => `scope/played/${(fnv1a(id.toLowerCase()) & 0xf).toString(16)}`;
 const etherKey = (viewer: string) => `scope/ether/${viewer}`;
-const SCENE_REF = `pk:${PLUGIN_ID}:${KIND}:`;
 const PLAY_EVENTS = new Set(["viewer.watch.watched", "viewer.watch.progress"]);
 
 /** One Viewer's Ether touches, from their last sweep. */
@@ -64,6 +63,8 @@ const sweepsKept = kvRecords<EtherTouches | null>((v) => isKeyed(v) && typeof v?
  * not a mark, an import or another add-on's (`source`, `internal/app/plugin_watch.go`, v0.4.2-beta.10).
  */
 function playedInEvents(events: { name?: unknown; payload?: unknown }[]): { playback: boolean; ids: string[] } {
+  // Not a constant of the file: `stash-scene.ts` may not have run yet when this one loads.
+  const sceneRef = `pk:${PLUGIN_ID}:${KIND}:`;
   const ids: string[] = [];
   let playback = false;
   for (const e of events) {
@@ -78,8 +79,8 @@ function playedInEvents(events: { name?: unknown; payload?: unknown }[]): { play
     }
     const { itemRef: ref, source } = (payload ?? {}) as { itemRef?: unknown; source?: unknown };
     // An event without the add-on's `itemRef` (a film, another add-on's item) is acked and ignored.
-    if (typeof ref === "string" && ref.startsWith(SCENE_REF) && ref.length > SCENE_REF.length) {
-      ids.push(ref.slice(SCENE_REF.length));
+    if (typeof ref === "string" && ref.startsWith(sceneRef) && ref.length > sceneRef.length) {
+      ids.push(ref.slice(sceneRef.length));
       playback ||= source === "playback";
     }
   }
@@ -107,6 +108,13 @@ export async function etherTouchedScenes(kv: KvService): Promise<Set<string>> {
     for (const id of [...(v?.starred ?? []), ...(v?.listed ?? []), ...(v?.touched ?? [])]) out.add(id);
   }
   return out;
+}
+
+/** The Scenes this Viewer may have played or rated in Ether's own apps: those any Viewer played (events name none), and those their sweeps found. */
+export async function etherTouchedBy(kv: KvService, viewer: string): Promise<string[]> {
+  const played = await Promise.all((await kv.list("scope/played/")).map((key) => playedKept.read(kv, key)));
+  const swept = await sweepsKept.read(kv, etherKey(viewer));
+  return [...new Set([...played.flat(), ...(swept?.starred ?? []), ...(swept?.listed ?? []), ...(swept?.touched ?? [])])];
 }
 
 /** A Viewer whose sweep ran within this many days must have read a due page before it goes. */

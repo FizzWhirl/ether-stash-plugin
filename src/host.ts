@@ -277,6 +277,8 @@ export interface KindItemInput {
    */
   playable?: boolean;
   title: string;
+  /** The title as Ether sorts it, which Ether works out and gives with each item it lists (`core.KindItem.SortTitle`). */
+  sortTitle?: string;
   summary?: string;
   year?: number;
   /** A sortable number (`core.KindItem.Rating`, the `rating` sort); Ether does not range-check it. */

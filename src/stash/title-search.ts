@@ -29,8 +29,10 @@ import { ageValueCount } from "./age-query.ts";
 import { KIND } from "../catalogue/kind.ts";
 import type { Host, KindBrowseQuery, KindItemInput } from "../host.ts";
 import type { SceneCounts } from "./counts.ts";
-import { exactCount, findScenes, findScenesInOrder, MAX_PER_PAGE } from "./paging.ts";
-import { forEther } from "./browse-match.ts";
+import { countAmong, MIN_IDS, pageAmong, scenesWithAny } from "./by-ids.ts";
+import { exactCount, findScenes, findScenesInOrder, leftOutOf, lessLeftOut, MAX_BROWSE, MAX_PER_PAGE, seeded, shuffle, textRoom, type LeftOut } from "./paging.ts";
+import { forEther, matcher, valuesSent } from "./browse-match.ts";
+import { inTime, ListTooLong, UnsupportedFilter } from "./criteria.ts";
 import { ageBuckets, ALL_AGES } from "./age-sort.ts";
 import { bucketPage } from "./buckets.ts";
 import { MAX_FACET_VALUES } from "./paging.ts";
@@ -89,6 +91,16 @@ export function mayBeTitle(typed: string, leftText: boolean, notTitle = false): 
 const facetValues = (q: KindBrowseQuery) =>
   [q.facets, q.allFacets, q.excludeFacets].reduce((n, m) => n + Object.values(m ?? {}).reduce((k, v) => k + v.length, 0), 0) + ageValueCount(q.ages ?? []);
 
+/** Ether's bound kept for a long history's ids beside the title Scenes left out: each browse carries as many as fit (`by-ids.ts`). */
+const HISTORY_ROOM = 100;
+
+/** The Scenes a plan's history lets through, when the query itself cannot say (`ScenePlan.among`, `without`). */
+function historyKeeps(plan: ScenePlan): (item: Item) => boolean {
+  const among = plan.among && new Set(plan.among);
+  const without = plan.without && new Set(plan.without);
+  return (item) => (!among || among.has(item.id)) && !without?.has(item.id);
+}
+
 /** A plan without these Scenes: Ether leaves them out, so its count and pages stay exact. */
 function without(plan: ScenePlan, ids: string[]): ScenePlan {
   const excludeFacets = { ...(plan.query.excludeFacets ?? {}) };
@@ -127,25 +139,62 @@ async function localScenesTyped(host: Host, plain: ScenePlan, random: boolean, h
   if (!(await hasLocalScenes().catch(() => false))) return [];
   const facets = { ...(plain.query.facets ?? {}), [LOCAL_SCENE_FIELD]: ["yes"] };
   const got = await host.kinds.browse.call(host.kinds, KIND, forEther({ ...plain.query, facets, limit: MAX_TITLE_FIRST, total: "none" }));
-  return got.items;
+  return got.items.filter(historyKeeps(plain));
 }
 
 /**
  * One page of a Scene search, from the reading's plan or the words as typed (see above). `seed`
  * is a random order's (`randomSeed`); `counts` gives the Scene counts for a query's fields, for
- * `findScenes` to tell a list it should walk; `featured` the genders whose ages those counts hold.
+ * `findScenes` to tell a list it should walk; `featured` the genders whose ages those counts hold;
+ * `answerBy` when the answer is due, which a long history's list must meet.
  */
 export async function findSearchedScenes(
   host: Host,
   plan: ScenePlan,
   page: number,
   perPage: number,
-  options: { seed: number | null; counts: (q: KindBrowseQuery) => Promise<SceneCounts | null>; localScenes?: () => Promise<boolean>; hiding?: string; featured?: string[] },
+  options: { seed: number | null; counts: (q: KindBrowseQuery) => Promise<SceneCounts | null>; localScenes?: () => Promise<boolean>; hiding?: string; featured?: string[]; answerBy?: number },
 ): Promise<{ count: number; items: Item[]; answeredBy: AnsweredBy }> {
+  const { answerBy, seed } = options;
+  // Counted once an answer: a page is often cut from two of a list's.
+  const leftOut = new Map<string, Promise<LeftOut>>();
+  const leftOutOfList = (query: KindBrowseQuery, ids: string[]) => {
+    const key = JSON.stringify(query);
+    if (!leftOut.has(key)) leftOut.set(key, countAmong(host, query, ids, answerBy).then((hits) => leftOutOf(ids, hits)));
+    return leftOut.get(key)!;
+  };
   const run = (p: ScenePlan): Source => async (pg, pp) => {
     if (p.empty) return { count: 0, items: [] };
+    if (p.among) {
+      const ids = p.order || seed === null ? p.among : shuffle([...p.among].sort(), seeded(seed));
+      const size = Math.max(1, Math.min(MAX_PER_PAGE, pp < 0 ? MAX_PER_PAGE : pp || 25));
+      return pageAmong(host, p.query, ids, { page: pg, limit: size, inOrder: ids !== p.among || p.order !== undefined, of: p.ofNames ? "names" : "history", ...(p.byAge ? { byAge: p.byAge } : {}), ...(answerBy !== undefined ? { answerBy } : {}) });
+    }
     if (p.order) return findScenesInOrder(host, p.query, p.order, pg, pp);
-    return findScenes(host, p.query, pg, pp, { counts: await options.counts(p.query), seed: options.seed, hiding: options.hiding, ...(options.featured ? { featured: options.featured } : {}) });
+    return findScenes(host, p.query, pg, pp, {
+      counts: await options.counts(p.query),
+      seed,
+      hiding: options.hiding,
+      ...(options.featured ? { featured: options.featured } : {}),
+      ...(p.without ? { leftOut: await leftOutOfList(p.query, p.without) } : {}),
+      ...(answerBy !== undefined ? { answerBy } : {}),
+    });
+  };
+  /**
+   * A list's count without its page: the Scenes left out are not read past for a page nobody shows.
+   * A text search is read: it counts what it can reach, and which of those are left out only its rows say.
+   */
+  const countOf = async ({ without: ids, ...p }: ScenePlan, pp = 1): Promise<number> => {
+    if (ids && p.query.query) return (await run({ ...p, without: ids })(1, pp)).count;
+    const { count } = await run(p)(1, pp);
+    return ids ? lessLeftOut(count, await leftOutOfList(p.query, ids)) : count;
+  };
+  /** A text search found nothing: refused when the Scenes it can reach (`MAX_BROWSE`) are all left out, and others may follow them. */
+  const notAllLeftOut = async (p: ScenePlan) => {
+    if (!p.empty && p.without && p.query.query) {
+      const { hits } = await leftOutOfList(p.query, p.without);
+      if (hits >= MAX_BROWSE + textRoom(p.query)) throw new ListTooLong(p.without.length);
+    }
   };
   const plain = plan.plain;
   const limit = Math.max(1, Math.min(MAX_PER_PAGE, perPage < 0 ? MAX_PER_PAGE : perPage || 25));
@@ -154,24 +203,70 @@ export async function findSearchedScenes(
     const start = (Math.max(1, page) - 1) * limit;
     const firsts = await windowOf(run(plan), start, limit, limit);
     const need = limit - firsts.items.length;
-    const restPlan: ScenePlan = { query: plan.rest, empty: false };
+    // The Scenes left out of the rest are those first, already counted under the same criteria.
+    if (plan.without) leftOut.set(JSON.stringify(plan.rest), Promise.resolve(leftOutOf(plan.without, firsts.count)));
+    const restPlan: ScenePlan = { query: plan.rest, empty: false, ...(plan.without ? { without: plan.without } : {}) };
+    if (need <= 0 && plan.without) return { count: firsts.count + (await countOf(restPlan, limit)), items: firsts.items, answeredBy: "read" };
     const others = await windowOf(run(restPlan), Math.max(0, start - firsts.count), Math.max(need, 0), limit);
     return { count: firsts.count + others.count, items: [...firsts.items, ...(need > 0 ? others.items : [])], answeredBy: "read" };
   }
+  /** The age sort by the Scenes of the plan's longest any-of list (`scenesWithAny`), put in order here. */
+  const byNames = async (): Promise<{ count: number; items: Item[]; answeredBy: AnsweredBy }> => {
+    const [longest] = Object.entries(plan.query.facets ?? {}).filter(([f]) => f !== "stashId").sort((a, b) => b[1].length - a[1].length);
+    if (!longest || longest[1].length < MIN_IDS) throw new UnsupportedFilter("sort by Age in the Scene beside this many Performers, Studios and Tags", true);
+    const { [longest[0]]: _, ...facets } = plan.query.facets!;
+    const left = new Set(plan.without);
+    const ids = (await scenesWithAny(host, longest[0], longest[1], answerBy)).filter((id) => !left.has(id));
+    const { count, items } = await pageAmong(host, { ...plan.query, facets }, ids, { page, limit, inOrder: false, byAge: plan.byAge!, of: "names", ...(answerBy !== undefined ? { answerBy } : {}) });
+    return { count, items, answeredBy: "read" };
+  };
   // Sorted by the Performers' Age in the Scene with two or more Featured genders: the list in
   // buckets (`age-sort.ts`), its count the whole list's. One Featured gender is a field sort, paged as any sort.
-  if (plan.byAge && !plan.empty && !plan.order) {
+  if (plan.byAge && !plan.empty && !plan.order && !plan.among) {
     const ages = (await options.counts({ facets: { ages: [] } }).catch(() => null))?.keys("ages") ?? [];
     const buckets = ageBuckets(plan.query, ages.length > 0 ? ages : ALL_AGES, plan.byAge);
-    const [whole, items] = await Promise.all([
-      run(plan)(1, 1),
-      bucketPage(buckets, page, limit, (q) => exactCount(host, q), (q, offset, need) => windowOf(run({ query: q, empty: false }), offset, need, limit)),
+    const tooMany = (q: KindBrowseQuery) => valuesSent(q) > MAX_FACET_VALUES;
+    // No age known to the counts: most buckets would be empty, and the page likely in the last.
+    if (ages.length === 0 && buckets.some(tooMany)) return byNames();
+    if (plan.without) {
+      // Read once, and each bucket's counted here: Ether would be asked for every part of them at every age.
+      const ids = plan.without;
+      const { items } = await pageAmong(host, plan.query, ids, { page: 1, limit: ids.length, inOrder: true, ...(answerBy !== undefined ? { answerBy } : {}) });
+      const all = leftOutOf(ids, items.length);
+      for (const q of [plan.query, ...buckets]) leftOut.set(JSON.stringify(q), Promise.resolve({ ...all, hits: items.filter(matcher(q)).length }));
+    }
+    // Its later buckets leave out every age before them, which beside 200 names is more than Ether
+    // takes: a page that reaches one is read by the names' Scenes instead.
+    let reached = false;
+    const fits = (q: KindBrowseQuery) => {
+      reached ||= tooMany(q);
+      return !reached;
+    };
+    const [count, items] = await Promise.all([
+      countOf(plan),
+      bucketPage(
+        buckets,
+        page,
+        limit,
+        async (q) => {
+          if (!fits(q)) return 0;
+          if (plan.without) inTime(answerBy, plan.without.length);
+          const n = await exactCount(host, q);
+          return plan.without ? lessLeftOut(n, await leftOutOfList(q, plan.without)) : n;
+        },
+        async (q, offset, need) => (fits(q) ? windowOf(run({ query: q, empty: false, ...(plan.without ? { without: plan.without } : {}) }), offset, need, limit) : { count: 0, items: [] }),
+      ),
     ]);
-    return { count: whole.count, items, answeredBy: "read" };
+    if (reached) return byNames();
+    return { count, items, answeredBy: "read" };
   }
   // A history order is the Viewer's own list: answered as it is.
-  if (!plain || plan.order) return { ...(await run(plan)(page, perPage)), answeredBy: "read" };
-  const random = options.seed !== null;
+  if (!plain || plan.order) {
+    const read = await run(plan)(page, perPage);
+    if (read.count === 0) await notAllLeftOut(plan);
+    return { ...read, answeredBy: "read" };
+  }
+  const random = seed !== null;
 
   // 1. Title first: the words as typed, once, and the Scenes whose title they are; and with them
   // the Local Scenes the words as typed find (`localScenesTyped`).
@@ -180,11 +275,12 @@ export async function findSearchedScenes(
   if (!random && !plain.empty && plain.query.query && mayBeTitle(plan.typed ?? "", plan.leftText ?? false, plan.notTitle ?? false) && host.kinds?.browse) {
     const got = await host.kinds.browse.call(host.kinds, KIND, forEther({ ...plain.query, limit: PROBE, total: "none" }));
     const whole = !got.nextCursor && got.items.length < PROBE;
-    if (whole) probe = got.items;
-    titled = got.items.filter((i) => isTitleOf(plan.typed ?? "", i.title));
+    const items = got.items.filter(historyKeeps(plain));
+    if (whole) probe = items;
+    titled = items.filter((i) => isTitleOf(plan.typed ?? "", i.title));
   }
   const local = await localScenesTyped(host, plain, random, options.localScenes);
-  const room = MAX_FACET_VALUES - facetValues(plan.query);
+  const room = MAX_FACET_VALUES - facetValues(plan.query) - (plan.among || plan.without ? HISTORY_ROOM : 0);
   const heads = [...titled, ...local.filter((i) => !titled.some((t) => t.id === i.id))].slice(0, Math.max(0, Math.min(MAX_TITLE_FIRST, room)));
   if (heads.length > 0) {
     const ids = heads.map((i) => i.id);
@@ -204,6 +300,8 @@ export async function findSearchedScenes(
   // 2. The reading; when it finds nothing, the words as typed.
   const read = await run(plan)(page, perPage);
   if (read.count > 0 || read.items.length > 0) return { ...read, answeredBy: "read" };
+  await notAllLeftOut(plan);
   const typed = probe ? await listed(probe)(page, limit) : await run(plain)(page, perPage);
+  if (typed.count === 0) await notAllLeftOut(plain);
   return { ...typed, answeredBy: "typed" };
 }

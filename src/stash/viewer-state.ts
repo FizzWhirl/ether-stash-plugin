@@ -23,6 +23,7 @@ import { utf8Length } from "../catalogue/item.ts";
 import { KIND } from "../catalogue/kind.ts";
 import { LOCAL_SCENE_PREFIX, THEPORNDB_PREFIX } from "../catalogue/scene-id.ts";
 import { isKeyed, kvRecords } from "../kv-records.ts";
+import { etherTouchedBy } from "../scope/ether-touches.ts";
 import { asPairedPerformers } from "../theporndb/performer-pair-store.ts";
 import type { SceneState } from "./stash-scene.ts";
 
@@ -165,14 +166,7 @@ export class ViewerState {
     const keys = [...new Set(ids.map((id) => watchKey(this.viewer, id)))];
     const groups = await Promise.all(keys.map((k) => watchKept.read(this.kv, k)));
     const all = Object.assign({}, ...groups) as Record<string, Watched>;
-    const shared = new Map<string, KindItemState>();
-    if (this.ether && ids.length > 0) {
-      for (let i = 0; i < ids.length; i += 500) {
-        // Best-effort: without Ether's answer, the add-on's own record stands.
-        const got = await this.ether.state(ids.slice(i, i + 500)).catch(() => [] as KindItemState[]);
-        for (const st of got) shared.set(st.id, st);
-      }
-    }
+    const shared = new Map((await this.inEther(ids)).map((st) => [st.id, st]));
     return new Map(ids.map((id) => [id, merged(all[id], shared.get(id))]));
   }
 
@@ -214,6 +208,37 @@ export class ViewerState {
         return group;
       });
     }
+  }
+
+  /**
+   * What this Viewer did with each Scene, for lists and totals: the add-on's records with Ether's
+   * plays and ratings, as a Scene shows them (`merged`). Ether lists no played Scenes, only the state
+   * of ids asked (`kinds.state`, `internal/plugins/host_viewer_state.go`, v0.4.2-beta.10), so a Scene
+   * without a record here is asked about when Ether told the add-on it was played or rated
+   * (`etherTouchedBy`).
+   */
+  async history(): Promise<Record<string, Watched>> {
+    const own = await this.all();
+    if (!this.ether) return own;
+    const told = await etherTouchedBy(this.kv, this.viewer).catch(() => [] as string[]);
+    const out = { ...own };
+    for (const e of await this.inEther([...new Set([...Object.keys(own), ...told])])) {
+      const w = own[e.id];
+      const state = merged(w, e);
+      const next: Watched = { ...w };
+      if (state.play_count > 0) next.plays = state.play_count;
+      if (state.rating100 !== null) next.rating = state.rating100;
+      if (state.last_played_at !== null) next.playedAt = Date.parse(state.last_played_at);
+      if (Object.keys(next).length > 0) out[e.id] = next;
+    }
+    return out;
+  }
+
+  /** Ether's state of these Scenes, 500 a call (`MaxKindStateIDs`). Best-effort: without Ether's answer, the add-on's own records stand. */
+  private async inEther(ids: string[]): Promise<KindItemState[]> {
+    const out: KindItemState[] = [];
+    for (let i = 0; this.ether && i < ids.length; i += 500) out.push(...(await this.ether.state(ids.slice(i, i + 500)).catch(() => [] as KindItemState[])));
+    return out;
   }
 
   /** Every Scene this Viewer has a record for (all 16 groups). */

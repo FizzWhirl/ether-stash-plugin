@@ -995,17 +995,19 @@ describe("filters", () => {
     assert.match((await scenes(host, null, { play_count: { value: 0, modifier: "EQUALS" } })).errors![0]!.message, /without signing in/);
   });
 
-  it("keeps within Ether's 256 facet values a browse may carry, refusing what cannot fit", async () => {
+  it("keeps within Ether's 256 facet values a browse may carry, naming the rest beside the query", async () => {
     const names: NameLookup = async (_k, ids) => ids.map((id) => `n-${id}`);
     const ids = (n: number, p = "s") => Array.from({ length: n }, (_, i) => `${p}${i}`);
     const history = (list: string[]) => async () => Object.fromEntries(list.map((id) => [id, { plays: 1 } as Watched]));
     const count = (plan: ScenePlan) => [plan.query.facets, plan.query.allFacets, plan.query.excludeFacets].flatMap((m) => Object.values(m ?? {})).flat().length;
-    // Played Scenes, with ten Tags: the ids fill what the Tags leave.
-    const played = await sceneQuery({}, { play_count: { value: 0, modifier: "GREATER_THAN" }, tags: { value: ids(10, "t") } }, { names, history: history(ids(400)) });
+    // Played Scenes, with ten Tags: the ids fill what the Tags leave, and more go beside the query.
+    const played = await sceneQuery({}, { play_count: { value: 0, modifier: "GREATER_THAN" }, tags: { value: ids(10, "t") } }, { names, history: history(ids(246)) });
     assert.equal(count(played), 256);
-    assert.equal(played.query.facets!.stashId!.length, 246);
+    const more = await sceneQuery({}, { play_count: { value: 0, modifier: "GREATER_THAN" }, tags: { value: ids(10, "t") } }, { names, history: history(ids(400)) });
+    assert.deepEqual([count(more), more.among!.length], [10, 400]);
     // Unplayed Scenes when too many were played to exclude them all.
-    await assert.rejects(sceneQuery({}, { play_count: { value: 0, modifier: "EQUALS" } }, { names, history: history(ids(300)) }), /haven't played/);
+    const left = await sceneQuery({}, { play_count: { value: 0, modifier: "EQUALS" } }, { names, history: history(ids(300)) });
+    assert.deepEqual([count(left), left.without!.length], [0, 300]);
     const fits = await sceneQuery({}, { play_count: { value: 0, modifier: "EQUALS" } }, { names, history: history(ids(256)) });
     assert.equal(fits.query.excludeFacets!.stashId!.length, 256);
     await assert.rejects(sceneQuery({}, { tags: { value: ids(200, "t"), excludes: ids(100, "x") } }, { names }), UnsupportedFilter);
@@ -1055,7 +1057,8 @@ describe("filters", () => {
     // A Scene left out counts toward the bound beside the played ones left out, once.
     const fits = await sceneQuery({}, { ...asked("x", "NOT_EQUALS"), ...unplayed }, { names, history: history(ids(255)) });
     assert.deepEqual(fits.query.excludeFacets!.stashId, ["x", ...ids(255)]);
-    await assert.rejects(sceneQuery({}, { ...asked("x", "NOT_EQUALS"), ...unplayed }, { names, history: history(ids(256)) }), /haven't played/);
+    const past = await sceneQuery({}, { ...asked("x", "NOT_EQUALS"), ...unplayed }, { names, history: history(ids(256)) });
+    assert.deepEqual([past.query.excludeFacets, past.without!.length], [{ stashId: ["x"] }, 256]);
     const twice = await sceneQuery({}, { ...asked("s7", "NOT_EQUALS"), ...unplayed }, { names, history: history(ids(256)) });
     assert.equal(twice.query.excludeFacets!.stashId!.length, 256, "a played Scene also left out by id is one value");
     // A Group left out (`unlisted`) stays left out beside the played Scenes.

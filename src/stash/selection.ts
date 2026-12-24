@@ -342,6 +342,18 @@ function collect(selections: Selection[], concrete: string, declared: string): C
   return out;
 }
 
+/**
+ * The fields a request asks of one of its query's root fields (`stats`), so that only those are
+ * worked out; null when they cannot be told (no document, or one that does not parse): all of them.
+ */
+export function fieldsAsked(query: string | undefined, operationName: string | null | undefined, root: string): Set<string> | null {
+  const op = query ? operationIn(query, operationName) : null;
+  const field = op ? collect(op.selections, "Query", "Query").find((f) => f.name === root) : undefined;
+  if (!field?.selections) return null;
+  const type = field.type?.named ?? "";
+  return new Set(collect(field.selections, type, type).map((f) => f.name));
+}
+
 // ---------------------------------------------------------------------------------------------
 // Filling
 

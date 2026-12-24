@@ -161,13 +161,10 @@ describe("the browse double reads a facet as Ether does, by the field's declared
 
 // A finding of #205, kept where a change to either side shows: the add-on's model, which reads the
 // lists it walks itself, and Ether disagree on these. The add-on writes no number or text facet in
-// these forms. A Performer by name it does ask (a search's words that name one; StashFlow's own
-// criteria go by id), and there a list it walks leaves out a namesake written in another case,
-// whom Ether lists as the same person.
+// these forms. A Performer by name it does ask, and there the two agree (the last test).
 describe("the add-on's own model of a browse reads these otherwise than Ether (#205)", () => {
   const ours = (q: EtherFacets) => ITEMS.filter(facetTest(q as Parameters<typeof facetTest>[0], values)).map((i) => i.id);
   const differs: [string, EtherFacets, { ether: string[]; addOn: string[] }][] = [
-    ["a Performer's name in another case or spacing", { facets: { performers: ["Riley Reid"] } }, { ether: ["full", "old"], addOn: ["full"] }],
     ["a range asked of a text field", { facets: { tags: ["10..20"] } }, { ether: [], addOn: ["full"] }],
     ["a text that is written like a range", { facets: { guessed: ["1..3"] } }, { ether: ["full"], addOn: [] }],
     ["a range written with < or >", { facets: { tagCount: [">=2"] } }, { ether: ["full", "old"], addOn: [] }],
@@ -182,4 +179,9 @@ describe("the add-on's own model of a browse reads these otherwise than Ether (#
       assert.deepEqual(ours(q), addOn, "as the add-on's walk reads it");
     });
   }
+
+  it("but not a Performer's name in another case or spacing", () => {
+    for (const q of [{ facets: { performers: ["Riley Reid"] } }, { excludeFacets: { performers: ["riley  REID"] } }]) assert.deepEqual(ours(q), listed(q));
+    assert.deepEqual(ours({ facets: { performers: ["Riley Reid"] } }), ["full", "old"]);
+  });
 });
