@@ -405,7 +405,7 @@ Scene. A key removed leaves its Scenes in place, no longer synced.
   needs the name and the address (`sameStudioAcrossSources(…, true)`). As built (#154, the Owner's
   decision, 2026-12-24): when no StashDB Studio agrees on both, those of the name at another address
   pair `nameOnly`, and StashDB then holds only a Scene that Matches with the same title and
-  Performers named on both sides (`sameByTitleToo`, `gap-fill.ts`); the Merge's rule is unchanged. A StashDB
+  Performers named on both sides (`surelySame`, `gap-fill.ts`); the Merge's rule is unchanged. A StashDB
   Scene Matches (`stashDbSceneMatches`) when it is the paired Studio's, on the same release date,
   with a Performer in common by name, alias or credited name; with no Performers on either, the
   same title. The paired Studio's Scenes are read with the StashDB client's `studioScenesFrom`

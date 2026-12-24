@@ -6901,7 +6901,6 @@
         for (const s of ours) {
           const found = whole3(s.release_date) ? read9.filter((t) => matches(s, t, id)) : [];
           if (found.length === 0) continue;
-          if (byNameOnly.has(s.studio.id) && !asked2.countsAsMatch && !found.some((t) => sameByTitleToo(s, t))) continue;
           out.scenes.add(s.id);
           const known2 = out.matches.get(s.id) ?? [];
           out.matches.set(s.id, [...known2, ...found.filter((t) => !known2.some((k) => k.id === t.id))]);
@@ -6909,14 +6908,22 @@
         from = readTo === null ? void 0 : days.find((d) => d >= readTo);
       }
     }
+    if (!asked2.countsAsMatch) {
+      for (const [id, found] of [...out.matches]) {
+        const s = scenes3.find((each) => each.id === id);
+        if (!byNameOnly.has(s.studio.id) || found.some((t) => surelySame(s, t))) continue;
+        out.scenes.delete(id);
+        out.matches.delete(id);
+      }
+    }
     return out;
   }
   function strictTwin(scene, matches) {
     const twins2 = [...new Map((matches ?? []).map((t) => [t.id, t])).values()];
     const twin = twins2.length === 1 ? twins2[0] : null;
-    return twin && sameByTitleToo(scene, twin) ? twin : null;
+    return twin && surelySame(scene, twin) ? twin : null;
   }
-  var STASHDB_PAGE, performerNames2, sameByTitleToo, heldNone;
+  var STASHDB_PAGE, performerNames2, surelySame, heldNone;
   var init_gap_fill = __esm({
     "src/theporndb/gap-fill.ts"() {
       "use strict";
@@ -6927,7 +6934,7 @@
       init_studio_pairs();
       STASHDB_PAGE = 25;
       performerNames2 = (s) => new Set(s.performers.flatMap(({ as, performer }) => [performer.name, ...performer.aliases ?? [], ...as ? [as] : []]).map(plain).filter((n2) => n2 !== ""));
-      sameByTitleToo = (tpdb, match) => tpdb.performers.length > 0 && match.performers.length > 0 && sameTitle(tpdb.title, match.title);
+      surelySame = (tpdb, match) => tpdb.performers.length > 0 && match.performers.length > 0 && sameTitle(tpdb.title, match.title);
       heldNone = () => ({ scenes: /* @__PURE__ */ new Set(), matches: /* @__PURE__ */ new Map(), studios: /* @__PURE__ */ new Map() });
     }
   });

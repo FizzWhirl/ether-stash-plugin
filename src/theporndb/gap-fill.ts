@@ -10,7 +10,7 @@
 //   read whole, so a ThePornDB Studio StashDB does not hold costs no Scene request at all.
 // - **A Studio of the same name at another address** (`nameOnly`, #154) may be another Studio, so
 //   only a Scene surely the same counts: Performers named on both sides, one in common, and the
-//   title the same too (`sameByTitleToo`). Its other Scenes are kept.
+//   title the same too (`surelySame`). Its other Scenes are kept.
 // - **Favouriting either covers both:** a Favourite ThePornDB Studio's walk keeps its gaps, and a
 //   Favourite StashDB Studio has the same Studio found on ThePornDB (`thePornDBStudioOf`) and its
 //   gaps walked too (`history.ts`).
@@ -51,11 +51,11 @@ export function stashDbSceneMatches(tpdb: StashScene, stash: StashScene, stashSt
 }
 
 /** A Match that also has the same title, with Performers named on both sides: the same Scene even when only the Studios' names agree. */
-const sameByTitleToo = (tpdb: StashScene, match: StashScene): boolean => tpdb.performers.length > 0 && match.performers.length > 0 && sameTitle(tpdb.title, match.title);
+const surelySame = (tpdb: StashScene, match: StashScene): boolean => tpdb.performers.length > 0 && match.performers.length > 0 && sameTitle(tpdb.title, match.title);
 
 /** What StashDB holds of some ThePornDB Scenes. */
 export interface StashDbHolds {
-  /** The ThePornDB Scenes a StashDB Scene Matches, by id. */
+  /** The ThePornDB Scenes a StashDB Scene Matches, by id; of a Studio paired `nameOnly`, those with one surely the same (`surelySame`). */
   scenes: Set<string>;
   /** Every StashDB Scene that Matches each of them, by the ThePornDB Scene's id: a Merge needs exactly one (`merge.ts`). */
   matches: Map<string, StashScene[]>;
@@ -78,7 +78,7 @@ export interface FromCatalogue {
    * has no Studio address to pair it by. A Studio whose pairing is older counts as unpaired.
    */
   freshPairingsOnly?: true;
-  /** Which StashDB Scenes are counted as Matches, in place of `stashDbSceneMatches`. */
+  /** Which StashDB Scenes are counted as Matches, in place of `stashDbSceneMatches`; a Studio paired `nameOnly` is then not held to `surelySame`, which is the caller's to ask. */
   countsAsMatch?: (tpdb: StashScene, stash: StashScene, stashStudioId: string) => boolean;
 }
 
@@ -134,13 +134,20 @@ export async function stashDbHolds(host: Host, scenes: StashScene[], now: number
       for (const s of ours) {
         const found = whole(s.release_date!) ? read.filter((t) => matches(s, t, id)) : [];
         if (found.length === 0) continue;
-        // `countsAsMatch` counts more than Matches, and its caller asks for the title itself.
-        if (byNameOnly.has(s.studio!.id) && !asked.countsAsMatch && !found.some((t) => sameByTitleToo(s, t))) continue;
         out.scenes.add(s.id);
         const known = out.matches.get(s.id) ?? [];
         out.matches.set(s.id, [...known, ...found.filter((t) => !known.some((k) => k.id === t.id))]);
       }
       from = readTo === null ? undefined : days.find((d) => d >= readTo!);
+    }
+  }
+  // Read of every Studio of the name first, so a Match in another of them still counts against a Merge.
+  if (!asked.countsAsMatch) {
+    for (const [id, found] of [...out.matches]) {
+      const s = scenes.find((each) => each.id === id)!;
+      if (!byNameOnly.has(s.studio!.id) || found.some((t) => surelySame(s, t))) continue;
+      out.scenes.delete(id);
+      out.matches.delete(id);
     }
   }
   return out;
@@ -153,5 +160,5 @@ export async function stashDbHolds(host: Host, scenes: StashScene[], now: number
 export function strictTwin(scene: StashScene, matches: StashScene[] | undefined): StashScene | null {
   const twins = [...new Map((matches ?? []).map((t) => [t.id, t])).values()];
   const twin = twins.length === 1 ? twins[0]! : null;
-  return twin && sameByTitleToo(scene, twin) ? twin : null;
+  return twin && surelySame(scene, twin) ? twin : null;
 }

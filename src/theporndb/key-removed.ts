@@ -44,7 +44,8 @@ export async function stashDbKeyRemoved(host: Host): Promise<boolean> {
 
 /**
  * The ids of these ThePornDB Scenes StashDB may hold: each but those of a Studio remembered as
- * one StashDB does not hold (paired with no StashDB Studio). One storage read a Studio.
+ * one StashDB does not hold (paired with no StashDB Studio, nor with one of its name at another
+ * address: nothing can ask StashDB for the title now). One storage read a Studio.
  */
 export async function mayBeStashDbs(host: Host, scenes: StashScene[]): Promise<Set<string>> {
   const out = new Set<string>();

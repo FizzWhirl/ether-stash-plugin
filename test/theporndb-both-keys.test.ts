@@ -510,6 +510,7 @@ describe("StashDB's Studio search, and a ThePornDB Studio paired through it (sta
     assert.deepEqual(w.held, [`tpdb-${booty.id}`]);
     assert.deepEqual(w.asked, ["Only BBC"]);
     assert.deepEqual((await pairedAs("Only BBC", "https://pervypass.com", "OnlyBBC", [], null)).held, [`tpdb-${booty.id}`], "StashDB keeps no address");
+    assert.deepEqual((await pairedAs("Only BBC", "https://pervypass.com", "OBBC Studio", ["Only BBC"], "https://onlybbc.com/")).held, [`tpdb-${booty.id}`], "by a StashDB alias");
   });
 
   it("refuses at another address what is not surely the same Scene, or the same name", async () => {
