@@ -395,6 +395,17 @@ describe("a StashDB key added later: ThePornDB Scenes StashDB holds are Merged",
     assert.ok((await listed(w)).includes(BOOTY));
   }));
 
+  it("does not Merge by the name alone when a second StashDB Studio of that name has a Scene that day with the Performer", withClock(T0, async () => {
+    const network = { ...onlyBBC, url: "https://pervypass.com" };
+    const w = await install([{ ...booty, site: network }]);
+    w.tpdb.sites = [network];
+    const namesake = { id: "5b0c2b1e-0000-4000-8000-0000000000cc", name: "Only BBC", parent: null };
+    w.db.scenes.push({ ...stashBooty(), id: "s2", title: "Behind The Booty BTS", studio: namesake });
+    w.addStashDB();
+    await runBackgroundWork(w);
+    assert.ok((await listed(w)).includes(BOOTY));
+  }));
+
   it("does not Merge two held ThePornDB Scenes into one StashDB Scene", withClock(T0, async () => {
     const again = { ...scene(6, "Behind The Booty", "2026-12-10"), site: { ...onlyBBC } };
     const w = await install([booty, again]);
@@ -563,6 +574,17 @@ describe("both keys: a held ThePornDB Scene StashDB adds later (the daily check)
     assert.deepEqual(await listed(w), [LATE, S1].sort(), "Merged into StashDB's; the one StashDB lacks stays");
     assert.deepEqual(await history(w, S1), [2, 0, 300, 80]);
     assert.deepEqual(scenesFetched(w, asked), [], "no ThePornDB request for a held Scene");
+  }));
+
+  it("is Merged by the daily check at a Studio paired by its name alone, and one with another title is not", withClock(T0, async () => {
+    const network = { ...onlyBBC, url: "https://pervypass.com" };
+    const { w, other } = await keptWhileStashDBLacksThem([{ ...booty, site: network }, { ...late, site: network }]);
+    w.db.scenes = [other, stashBooty(), { ...stashBooty(), id: "s2", title: "Checked Out", release_date: "2026-12-14" }];
+    mock.timers.setTime(Date.now() + DAY);
+    await runBackgroundWork(w);
+    const shown = await listed(w);
+    assert.ok(shown.includes(S1) && !shown.includes(BOOTY));
+    assert.ok(shown.includes(LATE));
   }));
 
   it("is not checked again once released more than 30 days ago", withClock(T0, async () => {

@@ -250,7 +250,7 @@ next search. A result StashDB holds shows as StashDB's Scene in its place, added
 if it did not hold it yet. A Studio is the same on both when its name and its web site agree (its
 name alone when ThePornDB has no web site for it). Where the names agree but the web sites do not
 (ThePornDB often gives the network's), a Scene counts as StashDB's only when its title is the same
-too, with a Performer in common. Favouriting either one brings the other's
+too, with a Performer in common. Favouriting a Studio whose name and web site both agree brings the other's
 missing Scenes too. Opening a StashDB Studio's or Performer's page in StashFlow also fetches
 the same Studio's or Performer's Scenes from ThePornDB while the Viewer waits, newest first, as a
 ThePornDB Studio's page does, but only where ThePornDB clearly has more of them: at least 20 Scenes
@@ -297,7 +297,7 @@ or one ThePornDB deleted, stays a Local Scene.
 Remove StashDB's key from an install with both, and the Catalogue keeps StashDB's Scenes, but
 nothing can then ask StashDB which ThePornDB Scenes it holds. Until the key is back, ThePornDB adds
 only what Viewers look up, and of that only the Scenes of Studios StashDB was found, while the key
-was there, not to hold (a Studio StashDB holds, or one never looked for, brings nothing); Favourites'
+was there, not to hold (a Studio StashDB holds, one it has the name of, or one never looked for, brings nothing); Favourites'
 histories and **ThePornDB's days to import** wait, and
 Needs attention says "StashDB's key was removed: ThePornDB adds only what Viewers look up until it
 is back". Local files found on ThePornDB by their pHash follow the same rule. The hourly sync still

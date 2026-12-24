@@ -50,7 +50,8 @@ No list of Studios to pick, and no Studio named in code (generic rules only):
 - **ThePornDB fills gaps only.** A feed Release counts toward an automatic Studio only when it
   Matches no StashDB Scene (automatic Studios dropped 2026-12-19, above); a Favourite's ThePornDB Scenes are kept only where StashDB has none
   (Studio, date and Performers); search drops a ThePornDB result that Matches a StashDB Scene.
-- **Studios** are the same when name and site address agree.
+- **Studios** are the same when name and site address agree. Where only the name does, a Scene is
+  the same only with the same title too (decided 2026-12-24, #154).
 - **Performers** are the same only on a name or alias match **and** one more fact: the same
   birthday, a shared link, or a Scene both sources hold. Otherwise they stay apart (a duplicate
   is better than a wrong merge). A ThePornDB Performer's own StashDB link
