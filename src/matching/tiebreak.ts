@@ -1,6 +1,6 @@
 // A language-model tie-breaker for finding a Scene's file inside a pack. On Play's path since
-// 2026-11-22 through `playback/pack-ai.ts` (the prepare job only), and still evaluated by the owner's
-// action (`src/eval/ai-tiebreak.ts`, `/ether/action/ai-tiebreak-eval`).
+// 2026-11-22 through `playback/pack-ai.ts` (the prepare job only), and evaluated by the
+// research build's action (`src/eval/ai-tiebreak.ts`, `/ether/action/ai-tiebreak-eval`).
 //
 // The idea: when
 // the in-pack rule (`in-pack.ts`) sees several equally good files, or none, the owner's language

@@ -56,7 +56,7 @@ import type { Host } from "../host.ts";
 import { n } from "../numbers.ts";
 import { FIRST, QUEUE, type Level } from "../work/chooser.ts";
 import { QUEUE_PERIOD_MS, stopped, type Task, type TaskStep } from "../work/task.ts";
-import { PER_PAGE, REQUEST_GAP_MS } from "./client.ts";
+import { PER_PAGE, untilNextTurn } from "./client.ts";
 import { KEY_REMOVED_TEXT, stashDbKeyRemoved } from "./key-removed.ts";
 import { refused, thePornDBRefused } from "./refusals.ts";
 import { keepThePornDBScenes, keptThePornDBItem, readCreatorSites, type CreatorSites } from "./keep.ts";
@@ -64,6 +64,7 @@ import { readThePornDBKey, thePornDBFor } from "./key.ts";
 import { answersList, dueAgain as dueLeftOut, leaveOut, leaveOutPage, leftOut, noLongerLeftOut, resting, type LeftOut } from "./left-out.ts";
 import { listsKept, type ThePornDBList } from "./jav-movies.ts";
 import { forgetStudioReads, queueStudioReads, readNextStudio } from "./single-creator.ts";
+import { noteOutdated } from "./outdated.ts";
 import { sceneFromThePornDB } from "./source.ts";
 
 /** The window's walk: the days walked and the one under way. */
@@ -224,7 +225,8 @@ export async function walkDayPage(host: Host, token: string, day: string, at: Da
     if (out === "whole") return "rests";
     return out === "page" ? { kept: 0, next: { ...at, page: at.page + 1 } } : { refused: out };
   }
-  let scenes = got.items.map(sceneFromThePornDB);
+  const listed = got.items.map(sceneFromThePornDB);
+  let scenes = listed;
   if (skipHeld) {
     const held = new Set<string>();
     for (const s of scenes) if (await keptThePornDBItem(host, s.id.toLowerCase())) held.add(s.id);
@@ -240,6 +242,8 @@ export async function walkDayPage(host: Host, token: string, day: string, at: Da
     if (later) return { refused: later };
     throw caught;
   }
+  // One held and not written again may be under another Studio now: the Merge asks about it.
+  await noteOutdated(host, listed, kept.written);
   // Rule B: the parentless sites kept here unread are read by the next steps (`single-creator.ts`).
   if (kept.written.length > 0 && creatorSites !== "on") {
     const written = new Set(kept.written.map((i) => i.id));
@@ -272,7 +276,7 @@ async function retryPage(host: Host, token: string, entry: LeftOut, now: number)
     await noLongerLeftOut(host.kv, "window", entry.id);
     if (got.kept > 0) await windowKept.change(host.kv, WINDOW_KEY, (state) => ({ ...state, total: (state.total ?? 0) + got.kept }));
   }
-  return { done: false, progress: `${doing}.`, continueInMs: REQUEST_GAP_MS };
+  return { done: false, progress: `${doing}.`, continueInMs: await untilNextTurn(host.kv) };
 }
 
 /** A day four weeks before, whose list ThePornDB is asked for when it fails on this one's. */
@@ -297,7 +301,7 @@ export async function windowStep(host: Host, now: number): Promise<TaskStep> {
   else {
     const doing = "Reading a ThePornDB Studio's newest Scenes, to tell whether it is a single creator's own";
     try {
-      if (await readNextStudio(host, thePornDBFor(host, token), now, (caught) => thePornDBRefused(caught, doing) !== null)) return { done: false, progress: `${doing}.`, continueInMs: REQUEST_GAP_MS };
+      if (await readNextStudio(host, thePornDBFor(host, token), now, (caught) => thePornDBRefused(caught, doing) !== null)) return { done: false, progress: `${doing}.`, continueInMs: await untilNextTurn(host.kv) };
     } catch (caught) {
       const later = thePornDBRefused(caught, doing);
       if (later) return later;
@@ -333,7 +337,7 @@ export async function windowStep(host: Host, now: number): Promise<TaskStep> {
       () => answersList(tpdb, `/${at.list}`, { date: otherDay(day) }),
     );
   }, !first && !(widening && state.heldToo?.includes(day)), creatorSites);
-  if (walked === "rests") return { done: false, progress: `ThePornDB fails on its releases of ${day}: tried again in a day.`, continueInMs: REQUEST_GAP_MS };
+  if (walked === "rests") return { done: false, progress: `ThePornDB fails on its releases of ${day}: tried again in a day.`, continueInMs: await untilNextTurn(host.kv) };
   if ("refused" in walked) return walked.refused;
   if (leftOutPages.some((e) => e.id === restId(day))) await noLongerLeftOut(host.kv, "window", restId(day));
   const total = (state.total ?? 0) + walked.kept;
@@ -381,7 +385,7 @@ export async function windowStep(host: Host, now: number): Promise<TaskStep> {
   const said = first ? `Kept ${n(dayKept)} of ThePornDB's releases of ${day}` : `Kept ${n(dayKept)} more of ThePornDB's releases of ${day}, walked again`;
   const left = due.length + widened.length + dueAgain.length - (ended ? 1 : 0);
   if (left === 0) return { done: true, progress: `${said}; done.` };
-  return { done: false, progress: `${said}; ${n(left)} ${left === 1 ? "day" : "days"} to import.`, continueInMs: REQUEST_GAP_MS };
+  return { done: false, progress: `${said}; ${n(left)} ${left === 1 ? "day" : "days"} to import.`, continueInMs: await untilNextTurn(host.kv) };
 }
 
 /**

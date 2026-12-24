@@ -104,7 +104,9 @@ Scene. A key removed leaves its Scenes in place, no longer synced.
   single `date`, never past 10,000 results. As built (#6): the pace is shared by the pool too, one
   request every 3 s in one KV value (`theporndb/pace`) with the cooldown; the guest has no timers,
   so a request whose turn has not come throws `paced` or `cooling_down` with `retryInMs`, and a
-  job comes back then. The token sits on its own Integrations card (`theporndb`, Test connection
+  job comes back then. A step that had its turn comes back at the next one booked, a second after it
+  while the pace refuses others, and never sooner than a second after its end, so a walk of long steps
+  leaves the other tasks theirs (`untilNextTurn`, #168): a walk of short steps uses all 20 a minute. The token sits on its own Integrations card (`theporndb`, Test connection
   at `/ether/v1/setup/theporndb`), and the Test button adds whether ThePornDB accepted it.
 - **Import.** A ThePornDB Studio enters the import when it is Favourited or on the always list.
   As built (the Owner's decision, 2026-12-19): no automatic Studios. The spec had a Studio whose
@@ -491,8 +493,8 @@ Scene. A key removed leaves its Scenes in place, no longer synced.
   aside (words and numbers count: "Part 2" is not "Part 1"), and no other held ThePornDB Scene was
   proposed for the same StashDB Scene (`theporndb/merge/twins/<n>`); anything less stays a ThePornDB
   Scene. The task "ThePornDB Scenes into StashDB" (`theporndb-merge`, level 2) runs once after a
-  StashDB key is saved (again after a key is removed and saved): it fetches every held ThePornDB
-  Scene (one paced request each) and proposes its twin, Merges each StashDB Scene proposed once,
+  StashDB key is saved (again after a key is removed and saved): it proposes the twin of
+  every held ThePornDB Scene, Merges each StashDB Scene proposed once,
   then clears `theporndb/held` when no ThePornDB Scene is left shown. Afterwards ThePornDB's hourly
   sync notes a held Scene it fetches that has a strict twin (`theporndb/merge/candidate/<id>`, its
   only write), and the task, wanted while one is noted, Merges it: only the task writes the twins,
@@ -523,6 +525,17 @@ Scene. A key removed leaves its Scenes in place, no longer synced.
   Merges are a log in 200-Merge keys with a position per Viewer, as tens of thousands may come at
   once. Not Merged: a held Scene when no ThePornDB token is saved (it is fetched again to be
   Matched); an Ignored file of a ThePornDB Scene stays its own.
+  As built (#168): the run reads the held Scenes back from their items, 25 a step, and fetches (one
+  paced request each) only those the strict rule could pass: StashDB has a Scene naming Performers of
+  the paired Studio on the item's day; the item has no Studio or date; its Studio is not paired within
+  the week (one of its Scenes is fetched, which pairs it, and the others are then read again); or the
+  sync found another Studio or day on ThePornDB than the item has and did not keep it again
+  (`theporndb/merge/outdated`). The strict rule decides on the fetched Scene, unchanged. The item's
+  title and Performers leave nothing out, as either may be old or short of names. An item's Studio or
+  day may be old too, so before anything is Merged the run looks again (`lookStep`): it asks about every
+  Scene noted since or that ThePornDB failed on before (#167), and about every held Scene with the title of a twin found, whatever its item's
+  Studio or day, so it still counts as a second proposer. A Scene ThePornDB changed that no sync noted, and
+  that is its twin's only proposer, is left as it is: shown twice, not Merged.
   As built (the Owner's decision, 2026-12-19): **the daily check.** With both keys StashDB lags on
   the newest days (measured: one day's ThePornDB Scenes kept 263 where StashDB held 38), so once a
   day, after the run, the same task reads the held ThePornDB Scenes released within the last 30

@@ -6,7 +6,6 @@ import { describe, it } from "node:test";
 import { ADAPTER_PREFIX, handle, START_PATH, withoutBodyWhenBlob } from "../src/plugin.ts";
 import { OPTIONS_PATH } from "../src/catalogue/scope-options.ts";
 import { TEST_ROUTE } from "../src/catalogue/integration.ts";
-import { AI_EVAL_PATH } from "../src/eval/ai-tiebreak.ts";
 import { LOCAL_LIBRARY_PAGE } from "../src/local/page.ts";
 import { PREPARE_JOB } from "../src/playback/resolve.ts";
 import { DIAGNOSTICS_PAGE } from "../src/status/diagnostics.ts";
@@ -105,7 +104,7 @@ describe("requests through the adapter", () => {
   // (`frontendadapter/proxy.go`, measured on the RomM add-on 2026-12-13): `/stash/ether/configure`
   // with any Viewer's token arrives as `/ether/v1/frontend/stash/ether/configure`. Only the Stash
   // routes answer such a request.
-  const OWNER_ROUTES = ["/ether/health", "/ether/configure", "/ether/test", STATUS_PAGE, DIAGNOSTICS_PAGE, LOCAL_LIBRARY_PAGE, START_PATH, AI_EVAL_PATH, WORK_JOB, RUN_NOW_JOB, PREPARE_JOB, WORK_SCHEDULE, `${OPTIONS_PATH}scope`, TEST_ROUTE, SETUP_BUILD_TEST, SETUP_PLAY_TEST, "/ether/v1/kinds/scene/resolve", "/ether/event"];
+  const OWNER_ROUTES = ["/ether/health", "/ether/configure", "/ether/test", STATUS_PAGE, DIAGNOSTICS_PAGE, LOCAL_LIBRARY_PAGE, START_PATH, WORK_JOB, RUN_NOW_JOB, PREPARE_JOB, WORK_SCHEDULE, `${OPTIONS_PATH}scope`, TEST_ROUTE, SETUP_BUILD_TEST, SETUP_PLAY_TEST, "/ether/v1/kinds/scene/resolve", "/ether/event"];
   for (const route of OWNER_ROUTES) {
     it(`never hands a Viewer the owner route ${route}`, async () => {
       for (const method of ["GET", "POST"]) {

@@ -135,6 +135,15 @@ describe("The Rolling window after a Merge", () => {
     assert.deepEqual(heldStash(w), [TO(1)]);
   }));
 
+  it("the removal of a ThePornDB Scene noted out of date takes its note too", withClock(T0, async () => {
+    const w = await install();
+    const NOTED = "theporndb/merge/outdated";
+    await w.h.kv.put(NOTED, JSON.stringify({ [FROM(1)]: 0, "tpdb-elsewhere": 0 }));
+    await passes(w, 3);
+    assert.ok(!w.h.storedItems(KIND).some((i) => i.id === FROM(1)), "removed");
+    assert.deepEqual(JSON.parse((await w.h.kv.get(NOTED))!), { "tpdb-elsewhere": 0 });
+  }));
+
   it("a Merge whose look-up record cannot be carried hides nothing, and is made on a later try", withClock(T0, async () => {
     const w = await install();
     await noteLookedUp(w.h, [FROM(1), FROM(2)], T0 - 5 * DAY);

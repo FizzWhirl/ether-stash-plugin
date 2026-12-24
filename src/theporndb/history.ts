@@ -45,7 +45,7 @@ import { count, n } from "../numbers.ts";
 import { noteSetup } from "../status/setup.ts";
 import { QUEUE } from "../work/chooser.ts";
 import { QUEUE_PERIOD_MS, stopped, type Task, type TaskStep } from "../work/task.ts";
-import { PER_PAGE, REQUEST_GAP_MS, RESULT_CAP } from "./client.ts";
+import { PER_PAGE, untilNextTurn, RESULT_CAP } from "./client.ts";
 import { readThePornDBKey, thePornDBFor } from "./key.ts";
 import { KEY_REMOVED_TEXT, stashDbKeyRemoved } from "./key-removed.ts";
 import { refused } from "./refusals.ts";
@@ -241,7 +241,7 @@ async function twinStep(host: Host, token: string, stashKey: string, head: { key
   } catch (caught) {
     const later = refused(caught, `Finding ${name} on ThePornDB`) ?? (await leaveOut(host, "history", { id: restId(head.key), what: `finding ${name}` }, caught, now, () => answersList(thePornDBFor(host, token), "/sites")));
     if (later === null) throw caught;
-    return later === "out" ? { done: false, progress: `ThePornDB fails on finding ${name}: tried again in a day.`, continueInMs: REQUEST_GAP_MS } : later;
+    return later === "out" ? { done: false, progress: `ThePornDB fails on finding ${name}: tried again in a day.`, continueInMs: await untilNextTurn(host.kv) } : later;
   }
   await noLongerLeftOut(host.kv, "history", restId(head.key));
   const still = await readWalk(host, head.key);
@@ -254,7 +254,7 @@ async function twinStep(host: Host, token: string, stashKey: string, head: { key
   const said = twin ? `Found ${name} on ThePornDB; its Scenes StashDB lacks are walked next` : `${name} is not on ThePornDB`;
   // The twin's own walk, if any, is one more to go.
   const more = left - 1 + (still && twin ? 1 : 0);
-  return more <= 0 ? { done: true, progress: `${said}.` } : { done: false, progress: `${said}.`, continueInMs: REQUEST_GAP_MS };
+  return more <= 0 ? { done: true, progress: `${said}.` } : { done: false, progress: `${said}.`, continueInMs: await untilNextTurn(host.kv) };
 }
 
 /** A page of a walk left out: the walk, the list, the days it is of and the pages of those still to read. */
@@ -279,10 +279,10 @@ async function retryPage(host: Host, token: string, entry: LeftOut, now: number)
   const at = entry.again as unknown as PageAgain;
   const walk = await readWalk(host, at.key);
   const doing = `Asking ThePornDB again for ${entry.what}`;
-  const said: TaskStep = { done: false, progress: `${doing}.`, continueInMs: REQUEST_GAP_MS };
+  const said = async (): Promise<TaskStep> => ({ done: false, progress: `${doing}.`, continueInMs: await untilNextTurn(host.kv) });
   if (!walk) {
     await noLongerLeftOut(host.kv, "history", entry.id);
-    return said;
+    return said();
   }
   const tpdb = thePornDBFor(host, token);
   let got;
@@ -291,7 +291,7 @@ async function retryPage(host: Host, token: string, entry: LeftOut, now: number)
   } catch (caught) {
     const later = refused(caught, doing) ?? (await leaveOut(host, "history", entry, caught, now, () => answersList(tpdb, `/${at.list}`)));
     if (later === null) throw caught;
-    return later === "out" ? said : later;
+    return later === "out" ? said() : later;
   }
   try {
     await keepThePornDBScenes(host, got.scenes, now);
@@ -302,7 +302,7 @@ async function retryPage(host: Host, token: string, entry: LeftOut, now: number)
   }
   if (at.page < at.to && got.scenes.length === PER_PAGE) await tryFurther(host.kv, "history", entry.id, { ...at, page: at.page + 1 });
   else await noLongerLeftOut(host.kv, "history", entry.id);
-  return said;
+  return said();
 }
 
 /** The pages left out to ask for again, and the walks open but those resting. */
@@ -355,7 +355,7 @@ export async function historyStep(host: Host, now: number): Promise<TaskStep> {
       () => answersList(tpdb, `/${list}`),
     );
     if (out === null) throw caught;
-    if (out === "whole") return { done: false, progress: `ThePornDB fails on ${whose} history: tried again in a day.`, continueInMs: REQUEST_GAP_MS };
+    if (out === "whole") return { done: false, progress: `ThePornDB fails on ${whose} history: tried again in a day.`, continueInMs: await untilNextTurn(host.kv) };
     if (out !== "page") return out;
     page = null;
   }
@@ -371,7 +371,7 @@ export async function historyStep(host: Host, now: number): Promise<TaskStep> {
   }
   // Unwanted while the page was asked for: not written back, so it stays forgotten.
   const still = await readWalk(host, head.key);
-  if (!still) return { done: walks.length <= 1, progress: `Stopped walking ${whose} history on ThePornDB.`, continueInMs: REQUEST_GAP_MS };
+  if (!still) return { done: walks.length <= 1, progress: `Stopped walking ${whose} history on ThePornDB.`, continueInMs: await untilNextTurn(host.kv) };
 
   const days = (page?.scenes ?? []).map((s) => s.release_date).filter((d): d is string => typeof d === "string");
   const oldest = [walk.oldest, ...days].filter((d): d is string => d !== undefined).sort()[0];
@@ -407,7 +407,7 @@ export async function historyStep(host: Host, now: number): Promise<TaskStep> {
   const left = walks.length - (next.doneAt === undefined ? 0 : 1);
   const said = `Kept ${count(next.kept, "Scene")} of ${whose} history from ThePornDB`;
   if (left === 0) return { done: true, progress: `${said}; done.` };
-  return { done: false, progress: `${said}; ${n(left)} ${left === 1 ? "history" : "histories"} to walk.`, continueInMs: REQUEST_GAP_MS };
+  return { done: false, progress: `${said}; ${n(left)} ${left === 1 ? "history" : "histories"} to walk.`, continueInMs: await untilNextTurn(host.kv) };
 }
 
 async function historyWanted(host: Host, now: number): Promise<boolean> {

@@ -271,9 +271,9 @@ ThePornDB names it, and opens, lists its Scenes and is starred as ThePornDB's (t
 it under **Favourites only**). StashDB's Tag list is read for this once a week (about 30 requests); while
 StashDB cannot be asked and it has never been read, ThePornDB Scenes wait in Background work.
 
-A StashDB key saved on an install that already holds ThePornDB Scenes has each of them fetched
-again and looked for on StashDB, in Background work ("ThePornDB Scenes into StashDB", a ThePornDB
-request each, so hours for a large Catalogue). One that is surely a StashDB Scene (exactly one
+A StashDB key saved on an install that already holds ThePornDB Scenes has each of them
+looked for on StashDB, in Background work ("ThePornDB Scenes into StashDB"; ThePornDB is asked again
+only about those StashDB may hold, so an hour or two for a large Catalogue). One that is surely a StashDB Scene (exactly one
 StashDB Scene of the same Studio, or of one of the same name at another web site, on the same day, both naming Performers with one in common, with the same title,
 and no other ThePornDB Scene for it) is **Merged** into it: its Local files and Releases become the
 StashDB Scene's, and each Viewer's plays, resume point, O-count, rating, chosen version, Ether

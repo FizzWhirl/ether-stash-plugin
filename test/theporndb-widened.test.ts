@@ -8,6 +8,7 @@ import { describe, it, mock } from "node:test";
 import { FakeThePornDB, tpdbScene, tpdbUuid } from "../src/testing/fake-theporndb.ts";
 import { runBackgroundWork, stashGraphQL, thePornDBInstall, withClock } from "../src/testing/theporndb-install.ts";
 import type { TpdbPerformer, TpdbScene, TpdbSite } from "../src/theporndb/client.ts";
+import { outdatedScenes } from "../src/theporndb/outdated.ts";
 import { walkDaysAgain, WINDOW_KEY } from "../src/theporndb/widening.ts";
 
 const T0 = Date.parse("2026-12-18T10:00:00Z");
@@ -131,6 +132,18 @@ describe("ThePornDB's Recent days, once What to import is widened", () => {
     await runBackgroundWork(w);
     assert.ok(asked);
     assert.equal(w.kept().find((i) => i.id === idOf(mine))?.title, "Changed since");
+  }));
+
+  it("notes a held Scene a day walked again finds under another Studio, for the Merge", withClock(T0, async () => {
+    const w = world({ theporndbRecentDays: 30 });
+    const mine = scene(1, harbour, 3);
+    w.tpdb.scenes = [mine];
+    await runBackgroundWork(w);
+    // Moved, and not in the list of changes: the day is walked again at 7 days old.
+    w.tpdb.scenes = [{ ...mine, site: meadow }];
+    mock.timers.setTime(Date.now() + 5 * DAY);
+    await runBackgroundWork(w);
+    assert.deepEqual(Object.keys(await outdatedScenes(w.h.kv)), [idOf(mine)]);
   }));
 
   it("walks nothing again on an install whose days were walked before their choices were noted", withClock(T0, async () => {

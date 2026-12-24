@@ -56,6 +56,7 @@ import { ReleaseStore } from "../playback/store.ts";
 import { holdsThePornDBScenes } from "../theporndb/keep.ts";
 import { goneFromCatalogue } from "../theporndb/left-out.ts";
 import { mendRedirects, mergedInto, mergedIntoScene } from "../theporndb/merged.ts";
+import { forgetOutdated } from "../theporndb/outdated.ts";
 import { endTurn, takeTurn, TURN_WAIT_MS } from "../theporndb/turns.ts";
 import { QUEUE } from "../work/chooser.ts";
 import { stopped, type Task, type TaskStep } from "../work/task.ts";
@@ -300,6 +301,7 @@ async function removeScenes(host: Host, ids: string[]): Promise<void> {
   for (let i = 0; i < ids.length; i += DELETE_BATCH) await host.kinds!.delete(KIND, ids.slice(i, i + DELETE_BATCH));
   await new ReleaseStore(host).forget(ids);
   await goneFromCatalogue(host.kv, ids);
+  await forgetOutdated(host.kv, ids);
 }
 
 /** One step of the pass, never beside a step of the Merge task (`turns.ts`): a Scene judged untouched could be Merged into before it is removed. */

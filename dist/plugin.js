@@ -205,7 +205,7 @@
       done = false;
     }
     let retryInMs = null;
-    const kept3 = await flushTally(host, "next", delta, total, (next) => {
+    const kept4 = await flushTally(host, "next", delta, total, (next) => {
       const r = next.recount;
       if (!r) return;
       r.cursor = cursor;
@@ -221,7 +221,7 @@
       }
     });
     const after2 = await readMeta(kv);
-    if (!kept3 || !after2?.next?.recount) return { counted: delta.scenes, total, done: false };
+    if (!kept4 || !after2?.next?.recount) return { counted: delta.scenes, total, done: false };
     const counted3 = after2.next.scenes;
     if (done) await promoteTally(host, counted3, now, total ?? counted3);
     return { counted: counted3, total, done, ...failure ? { error: failure, retryInMs } : {} };
@@ -1157,6 +1157,12 @@
       return NO_PACE;
     }
   }
+  async function untilNextTurn(kv) {
+    const [{ next, until: until2 }, refused4] = await Promise.all([readPace(kv), Promise.resolve(kv.get(REFUSED_KEY)).catch(() => null)]);
+    const at = Date.now();
+    const contested = at - (Number(refused4) || 0) < 2 * REQUEST_GAP_MS;
+    return Math.max(YIELD_MS, Math.max(next, until2) - at + (contested ? YIELD_MS : 0));
+  }
   function createThePornDB(options) {
     const now = options.now ?? Date.now;
     const wait = options.wait ?? ((ms) => pause.until(now() + ms));
@@ -1214,7 +1220,10 @@
       try {
         await takeTurn2(borrow, waiting2.deadline);
       } catch (caught) {
-        if (caught instanceof ThePornDBError) caught.hadTurn = hadTurn;
+        if (caught instanceof ThePornDBError) {
+          caught.hadTurn = hadTurn;
+          if (caught.failure === "paced") await Promise.resolve(kv.put(REFUSED_KEY, String(now()))).catch(() => void 0);
+        }
         throw caught;
       }
       hadTurn = true;
@@ -1275,7 +1284,7 @@
       getNow: (path, query, waiting2 = {}) => call(path, query, waiting2.aheadMs ?? MOST_BORROWED_MS, waiting2)
     };
   }
-  var THEPORNDB_API, USER_AGENT, PER_PAGE, RESULT_CAP, LAST_PAGE, REQUEST_GAP_MS, FIRST_COOLDOWN_MS, LONGEST_COOLDOWN_MS, MOST_BORROWED_MS, VIEWER_AHEAD_MS, PACE_KEY, VIEWER_WAIT_KEY, CHANGES_PER_PAGE, ThePornDBError, NO_PACE, token, coolingDown, paced, writePace, ONE_DAY;
+  var THEPORNDB_API, USER_AGENT, PER_PAGE, RESULT_CAP, LAST_PAGE, REQUEST_GAP_MS, FIRST_COOLDOWN_MS, LONGEST_COOLDOWN_MS, MOST_BORROWED_MS, VIEWER_AHEAD_MS, PACE_KEY, VIEWER_WAIT_KEY, REFUSED_KEY, YIELD_MS, CHANGES_PER_PAGE, ThePornDBError, NO_PACE, token, coolingDown, paced, writePace, ONE_DAY;
   var init_client2 = __esm({
     "src/theporndb/client.ts"() {
       "use strict";
@@ -1293,6 +1302,8 @@
       VIEWER_AHEAD_MS = 2 * REQUEST_GAP_MS;
       PACE_KEY = "theporndb/pace";
       VIEWER_WAIT_KEY = "theporndb/viewer-wait";
+      REFUSED_KEY = "theporndb/pace-refused";
+      YIELD_MS = 1e3;
       CHANGES_PER_PAGE = 100;
       ThePornDBError = class extends Error {
         constructor(failure, message, status, retryInMs = 0) {
@@ -1695,7 +1706,7 @@
     return parts;
   }
   function declarations(body) {
-    const kept3 = [];
+    const kept4 = [];
     const rest = [];
     for (const part of splitTop(body, ";")) {
       const colon = part.indexOf(":");
@@ -1713,9 +1724,9 @@
       }
       value = value.replace(/url\(\s*(["']?)(#[^"'()\s]+)\1\s*\)/gi, "url($2)");
       if (NUMERIC.has(property)) value = value.replace(/^([-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?)px$/i, "$1");
-      kept3.push({ property, value, important });
+      kept4.push({ property, value, important });
     }
-    return { kept: kept3, rest };
+    return { kept: kept4, rest };
   }
   function rulesOf(css, order2) {
     const rules = [];
@@ -1741,16 +1752,16 @@
       const open = s.indexOf("{");
       const close = s.indexOf("}", open);
       if (open < 0 || close < 0) return void 0;
-      const { kept: kept3 } = declarations(s.slice(open + 1, close));
+      const { kept: kept4 } = declarations(s.slice(open + 1, close));
       for (const selector of s.slice(0, open).split(",")) {
         const m = /^([a-zA-Z][\w-]*|\*)?((?:\.[\w-]+)*)$/.exec(selector.trim());
         if (!m || !m[1] && !m[2]) {
-          if (kept3.length) return void 0;
+          if (kept4.length) return void 0;
           continue;
         }
         const tag = m[1] && m[1] !== "*" ? m[1] : void 0;
         const classes = m[2] ? m[2].slice(1).split(".") : [];
-        rules.push({ tag, classes, specificity: classes.length * 10 + (tag ? 1 : 0), order: order2.n++, declarations: kept3 });
+        rules.push({ tag, classes, specificity: classes.length * 10 + (tag ? 1 : 0), order: order2.n++, declarations: kept4 });
       }
       s = s.slice(close + 1);
     }
@@ -1782,8 +1793,8 @@
       }
       const style = attrOf(el, "style");
       if (style) {
-        const { kept: kept3, rest } = declarations(decode(style.raw));
-        for (const d of kept3) cascade.push({ d, rank: d.important ? 3e3 : 1e3, order: 0 });
+        const { kept: kept4, rest } = declarations(decode(style.raw));
+        for (const d of kept4) cascade.push({ d, rank: d.important ? 3e3 : 1e3, order: 0 });
         if (rest.length) setAttr(el, "style", rest.join(";"));
         else dropAttr(el, (a) => a === style);
       }
@@ -2984,16 +2995,16 @@
     }
   }
   function fitBucket(bucket, now, maxBytes = PACK_SEARCH_BUCKET_BYTES) {
-    const kept3 = Object.entries(bucket).filter(([, e]) => fresh(e, now)).sort((a, b) => b[1].at - a[1].at);
-    while (kept3.length > 0 && JSON.stringify(Object.fromEntries(kept3)).length > maxBytes) kept3.pop();
-    return Object.fromEntries(kept3);
+    const kept4 = Object.entries(bucket).filter(([, e]) => fresh(e, now)).sort((a, b) => b[1].at - a[1].at);
+    while (kept4.length > 0 && JSON.stringify(Object.fromEntries(kept4)).length > maxBytes) kept4.pop();
+    return Object.fromEntries(kept4);
   }
   async function packSearch(host, query, now = Date.now(), options = {}) {
     const skip = await skippedIndexers(host);
     const q = normal(query) + (skip.length > 0 ? ` -${[...skip].sort().join(",")}` : "");
     const key = packSearchKey(q);
-    const kept3 = (await read(host, key))[q];
-    if (fresh(kept3, now)) return { candidates: kept3.c };
+    const kept4 = (await read(host, key))[q];
+    if (fresh(kept4, now)) return { candidates: kept4.c };
     const answer4 = await host.sources.resolve({ kind: "indexer_search", query, category: "adult", ...options.complete ? {} : FIRST_RESULTS, ...skip.length > 0 ? { skipIndexers: skip } : {} });
     const candidates = candidatesOf(answer4);
     if (options.savedOnly) return { candidates };
@@ -3926,7 +3937,7 @@
   }
   function startsNow(record) {
     if (!record) return false;
-    return record.releases.some((kept3) => startsAtOnce(isRef(kept3) ? stateOfRef(kept3) : kept3));
+    return record.releases.some((kept4) => startsAtOnce(isRef(kept4) ? stateOfRef(kept4) : kept4));
   }
   function refOf(c, pack) {
     if (!pack || c.fileIndex === void 0 || !c.file) return null;
@@ -4042,7 +4053,7 @@
       init_readiness();
       MAX_HINT_NAMES = 5;
       PREFIX = "releases/";
-      isRef = (kept3) => typeof kept3.p === "string";
+      isRef = (kept4) => typeof kept4.p === "string";
       stateOfRef = (ref) => ref.p.startsWith("h:") ? { infoHash: ref.p.slice(2), cached: ref.c === 1 } : ref.p.startsWith("t:") ? { torrentRef: ref.p.slice(2), cached: ref.c === 1 } : { nzbRef: ref.p, ...usenetStateOf(ref) };
       usenetStateOf = (ref) => ({
         ...ref.ok !== void 0 && ref.at !== void 0 ? { usenetOk: ref.ok, usenetCheckedAt: ref.at } : {},
@@ -4072,20 +4083,20 @@
           return this.packs.get(key);
         }
         /** A record whole: its put-aside list read (`PutAside.of`), short Pack Releases read from their Packs' blobs, each Pack marked used. */
-        async whole(kept3) {
-          const { excluded, ...rest } = kept3;
+        async whole(kept4) {
+          const { excluded, ...rest } = kept4;
           const record = { ...rest, ...excluded?.length ? { putAside: PutAside.of(excluded) } : {} };
           if (!record.releases.some(isRef)) return record;
           const releases = [];
-          for (const kept4 of record.releases) {
-            if (!isRef(kept4)) {
-              releases.push(kept4);
+          for (const kept5 of record.releases) {
+            if (!isRef(kept5)) {
+              releases.push(kept5);
               continue;
             }
-            const c = opened(kept4, await this.pack(kept4.p));
+            const c = opened(kept5, await this.pack(kept5.p));
             if (!c) continue;
             releases.push(c);
-            await this.packStore.touch(kept4.p, Date.now()).catch(() => void 0);
+            await this.packStore.touch(kept5.p, Date.now()).catch(() => void 0);
           }
           return releases.length === 0 ? { ...record, releases, checkedAt: 0, searchedAt: void 0 } : { ...record, releases };
         }
@@ -4390,7 +4401,7 @@
     const unanswered = facts.indexers === "none" ? "No indexer is set up in Ether yet" : record.indexerSearched !== void 0 ? "No indexer answered the last search" : "Not checked yet";
     const imported = record.studioImported !== void 0;
     const asked2 = record.newScenesAsked !== void 0;
-    const kept3 = record.newScenesKept !== void 0;
+    const kept4 = record.newScenesKept !== void 0;
     const noDays = facts.newScenes === null;
     const steps2 = [
       step(1, "stashdb", "Connect a Catalogue source", sourceConnected(keys), sourceInstruction(keys)),
@@ -4398,7 +4409,7 @@
         2,
         "import",
         "Choose what to import",
-        asked2 || kept3 || imported,
+        asked2 || kept4 || imported,
         noDays ? `${NO_NEW_DAYS}, then press Build the Catalogue.` : "Optional. Choose which Scenes are kept in the ThePornDB and What to import tabs of settings. Then press Build the Catalogue."
       ) : step(
         2,
@@ -4411,7 +4422,7 @@
         3,
         "build",
         "Build the Catalogue",
-        kept3 || imported,
+        kept4 || imported,
         noDays ? `${NO_NEW_DAYS}.` : facts.stopped ? `${NEW_SCENES_START}.` : asked2 ? `Importing new ThePornDB Scenes: ${facts.newScenes ?? "starting"} so far.` : NEW_SCENES,
         asked2 ? "Done when the first new Scene is kept" : "Not done yet"
       ) : step(
@@ -4439,7 +4450,7 @@
       step(6, "play", "Play a Scene", record.scenePlayed !== void 0, "Open a Scene in your app and press Play. In Vela, this is done once you pause it or it ends.")
     ];
     const next = record.finished !== void 0 ? null : steps2.find((s) => !s.done) ?? null;
-    const newScenesToPress = thePornDBOnly && keys.thePornDB === "ok" && !asked2 && !kept3 && record.buildStarted === void 0;
+    const newScenesToPress = thePornDBOnly && keys.thePornDB === "ok" && !asked2 && !kept4 && record.buildStarted === void 0;
     return { steps: steps2, next, finished: next === null, canBuild: facts.keySaved && keys.stashdb === "ok" && record.buildFinished === void 0 || newScenesToPress };
   }
   function nothingYet(facts) {
@@ -5630,9 +5641,9 @@
       return { changes, stamps: got2.scenes.map((s) => s.updated), total: got2.count };
     }
     const got = await db.edits(cursor.stream, page, cursor.pageSize);
-    const kept3 = got.edits.filter((e) => floor === null || e.closed === null || isoMs(e.closed) >= floor);
+    const kept4 = got.edits.filter((e) => floor === null || e.closed === null || isoMs(e.closed) >= floor);
     const rule = EDIT_RULES[cursor.stream];
-    for (const edit of kept3) if (edit.target) rule(edit, edit.target.id, changes);
+    for (const edit of kept4) if (edit.target) rule(edit, edit.target.id, changes);
     changes.refetch = batchRefetches(changes.refetch);
     return { changes, stamps: got.edits.map((e) => e.closed), total: got.count };
   }
@@ -5931,31 +5942,31 @@
   }
   async function splitUpcoming(kv, upserts, deletes, local2, { today, showAll, releaseDue, leftKept }) {
     const before = await keptScenes.read(kv, UPCOMING_KEY);
-    const kept3 = { ...before };
+    const kept4 = { ...before };
     let changed2 = false;
-    const write4 = [];
+    const write5 = [];
     const keptBack = [];
     const leaving = /* @__PURE__ */ new Map();
     for (const scene of upserts) {
       if (!showAll && !local2.has(scene.id) && isUpcoming(scene, today)) {
-        kept3[scene.id] = scene;
+        kept4[scene.id] = scene;
         keptBack.push(scene.id);
         changed2 = true;
       } else {
-        write4.push(scene);
-        if (scene.id in kept3) leaving.set(scene.id, scene);
+        write5.push(scene);
+        if (scene.id in kept4) leaving.set(scene.id, scene);
       }
     }
     for (const id of deletes) {
-      if (id in kept3) {
-        delete kept3[id];
+      if (id in kept4) {
+        delete kept4[id];
         changed2 = true;
       }
     }
-    for (const [id, scene] of releaseDue ? Object.entries(kept3) : []) {
+    for (const [id, scene] of releaseDue ? Object.entries(kept4) : []) {
       if (keptBack.includes(id) || leaving.has(id) || leftKept.includes(id)) continue;
       if (showAll || !isUpcoming(scene, today)) {
-        write4.push(scene);
+        write5.push(scene);
         leaving.set(id, scene);
       }
     }
@@ -5965,16 +5976,16 @@
       for (const [id, scene] of leaving) {
         const stays = missed.has(id);
         if (stays) staying.push(id);
-        if (stays && kept3[id] === scene) continue;
-        if (stays) kept3[id] = scene;
-        else delete kept3[id];
+        if (stays && kept4[id] === scene) continue;
+        if (stays) kept4[id] = scene;
+        else delete kept4[id];
         changed2 = true;
       }
       if (!changed2) return staying;
-      await keptScenes.change(kv, UPCOMING_KEY, () => kept3);
+      await keptScenes.change(kv, UPCOMING_KEY, () => kept4);
       return staying;
     };
-    return { write: write4, keptBack, store };
+    return { write: write5, keptBack, store };
   }
   var UPCOMING_KEY, SHOW_UPCOMING_SETTING, keptScenes, todayOf;
   var init_upcoming = __esm({
@@ -6002,10 +6013,10 @@
     const held2 = /* @__PURE__ */ new Set([...local2, ...await files2.scenesWithMissing(ids)]);
     const showUpcoming = await readShowUpcoming(host);
     const today = todayOf(nowMs);
-    const kept3 = scenes3.filter((s) => held2.has(s.id) || keepScene(s, filters) && (showUpcoming || !isUpcoming(s, today)));
-    if (kept3.length === 0) return [];
-    const available = await new ReleaseStore(host).availability(kept3.map((s) => s.id));
-    const items = kept3.map((s) => local2.has(s.id) ? withLocalFile(sceneToItem(s, true, filters)) : sceneToItem(s, available.has(s.id), filters));
+    const kept4 = scenes3.filter((s) => held2.has(s.id) || keepScene(s, filters) && (showUpcoming || !isUpcoming(s, today)));
+    if (kept4.length === 0) return [];
+    const available = await new ReleaseStore(host).availability(kept4.map((s) => s.id));
+    const items = kept4.map((s) => local2.has(s.id) ? withLocalFile(sceneToItem(s, true, filters)) : sceneToItem(s, available.has(s.id), filters));
     let written = items;
     try {
       await kinds.upsert(KIND, items);
@@ -7481,10 +7492,10 @@
     let stale2 = [];
     try {
       const raw = await host.kv.get(TPB_CATALOGUE_KEY);
-      const kept3 = raw ? JSON.parse(raw) : null;
-      if (kept3 && Array.isArray(kept3.packs)) {
-        if (typeof kept3.at === "number" && now - kept3.at < TPB_CATALOGUE_TTL_MS) return kept3.packs;
-        stale2 = kept3.packs;
+      const kept4 = raw ? JSON.parse(raw) : null;
+      if (kept4 && Array.isArray(kept4.packs)) {
+        if (typeof kept4.at === "number" && now - kept4.at < TPB_CATALOGUE_TTL_MS) return kept4.packs;
+        stale2 = kept4.packs;
       }
     } catch {
     }
@@ -7751,9 +7762,9 @@
     const series = packPart(listed2.candidate.title ?? "")?.series;
     if (!series) return 0;
     const before = leads.length;
-    const kept3 = leads.filter((l) => packPart(l.candidate.title ?? "")?.series !== series);
-    leads.splice(0, leads.length, ...kept3);
-    return before - kept3.length;
+    const kept4 = leads.filter((l) => packPart(l.candidate.title ?? "")?.series !== series);
+    leads.splice(0, leads.length, ...kept4);
+    return before - kept4.length;
   }
   async function listPacks(host, facts, leads, stats2, now, budget, asker, known2 = [], aside = NOTHING_ASIDE) {
     const store = new PackStore(host);
@@ -7801,14 +7812,14 @@
     const { day, year: year3 } = sceneDayOf(facts.date);
     const store = new PackStore(host);
     const spans2 = new Map((await new PackIndex(host).all().catch(() => [])).filter(([, span2]) => isPackFor(facts, span2.t)));
-    const kept3 = /* @__PURE__ */ new Map();
+    const kept4 = /* @__PURE__ */ new Map();
     for (const key of spans2.keys()) {
       const pack = await store.withRelease(key);
-      if (pack && !aside.has(pack.release)) kept3.set(key, { ...pack, files: filesLeft({ candidate: pack.release }, pack.files, aside) });
+      if (pack && !aside.has(pack.release)) kept4.set(key, { ...pack, files: filesLeft({ candidate: pack.release }, pack.files, aside) });
     }
-    const named3 = orderLeads([...kept3.values()].map(({ release }) => ({ candidate: release })), { day, year: year3, spans: spans2 }).map((lead) => {
+    const named3 = orderLeads([...kept4.values()].map(({ release }) => ({ candidate: release })), { day, year: year3, spans: spans2 }).map((lead) => {
       const key = keptKeyOf(lead.candidate);
-      return [spans2.get(key), kept3.get(key)];
+      return [spans2.get(key), kept4.get(key)];
     });
     let opened2 = 0;
     const open = async (release) => {
@@ -8021,7 +8032,7 @@
     return { record: out, incomplete, wrongLength };
   }
   async function checkRound(host, state, now, budget, options) {
-    const { afterRound, sceneSec, facts, sceneId, write: write4 } = options;
+    const { afterRound, sceneSec, facts, sceneId, write: write5 } = options;
     const failed = new Set(state.skipped ?? []);
     for (; ; ) {
       const pending = uniqueChecks(keptOf(state).filter((c) => needsCheck(c, now, USENET_RECHECK_MS) && !failed.has(keptCheckKey(c))));
@@ -8044,7 +8055,7 @@
       const outcomes = answers.map((a) => a.outcome);
       const results = new Map(batch.map((c, i) => [checkKey(c), { asked: c, result: answers[i] }]));
       const context = { facts, sceneId, now };
-      const aside = await write4((record) => verdictsOn(host, record, results, context).then((on) => on.record));
+      const aside = await write5((record) => verdictsOn(host, record, results, context).then((on) => on.record));
       const onList = await verdictsOn(host, { releases: state.releases, putAside: aside }, results, context);
       state.leftOut = { incomplete: state.leftOut.incomplete + onList.incomplete, wrongLength: state.leftOut.wrongLength + onList.wrongLength };
       const gone = (onList.record.putAside ?? PutAside.none).at(now);
@@ -8935,7 +8946,7 @@
       looked++;
       const hint = HINT_PROVIDER.get(c.indexer ?? "") ?? null;
       let scene = null;
-      let kept3 = null;
+      let kept4 = null;
       let byReleaseOnly = false;
       let askingThePornDB = false;
       try {
@@ -8953,8 +8964,8 @@
             if (source.name === "theporndb") {
               byReleaseOnly = await readCreatorSites(host) === "lookups" && (await creatorSiteLeftOut(host, [scene], { recentDaysWalk: true, choice: "lookups", nowMs: now }))(scene);
               if (!byReleaseOnly) {
-                kept3 = await keepThePornDBScenes(host, [scene], now, { newScenes: true });
-                await noteLookedUp(host, kept3.written.map((i) => i.id), now);
+                kept4 = await keepThePornDBScenes(host, [scene], now, { newScenes: true });
+                await noteLookedUp(host, kept4.written.map((i) => i.id), now);
               }
             }
             break;
@@ -8974,7 +8985,7 @@
       }
       if (!scene) continue;
       run.matched++;
-      if (kept3 && kept3.written.length === 0) continue;
+      if (kept4 && kept4.written.length === 0) continue;
       const stored2 = await keep(host, store, scene, c, now, checks);
       if (byReleaseOnly) {
         if (!stored2) continue;
@@ -9117,8 +9128,8 @@
     let nzbGood = false;
     for (let tried2 = 0; isUsenet(candidate) && !checks.spent && tried2 < MAX_PACK_FILES_TRIED; tried2++) {
       const result = await checkForScene(host, candidate, sceneSeconds(scene));
-      const kept3 = { releases: [candidate, ...(before?.releases ?? []).filter((r) => !sameFile(r, candidate))], putAside };
-      const out = await applyVerdict(host, kept3, candidate, result, { facts: factsFromItem(scene), sceneId: scene.id, now });
+      const kept4 = { releases: [candidate, ...(before?.releases ?? []).filter((r) => !sameFile(r, candidate))], putAside };
+      const out = await applyVerdict(host, kept4, candidate, result, { facts: factsFromItem(scene), sceneId: scene.id, now });
       putAside = out.record.putAside;
       if (result.outcome === "bad") {
         await store.update(scene.id, (latest) => ({ ...latest, putAside }));
@@ -9237,8 +9248,8 @@
   function fold(s) {
     return s.normalize("NFKD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/['’.]/g, "").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
   }
-  function agesOf(search2, kept3 = /* @__PURE__ */ new Set(), genders = true) {
-    const words6 = search2.map((w, i) => kept3.has(i) ? NAMED : w);
+  function agesOf(search2, kept4 = /* @__PURE__ */ new Set(), genders = true) {
+    const words6 = search2.map((w, i) => kept4.has(i) ? NAMED : w);
     const used = /* @__PURE__ */ new Set();
     const key = (i) => words6[i]?.key ?? "";
     const phrases = [];
@@ -10378,9 +10389,9 @@
     }
     return value;
   }
-  async function writeReleases(host, sceneId, why, write4) {
+  async function writeReleases(host, sceneId, why, write5) {
     const startedBefore = why?.onceStarting ? (await new ReleaseStore(host).get(sceneId))?.releases.some(startsAtOnce) ?? false : false;
-    const record = await write4();
+    const record = await write5();
     if (!why || !record || why.onceStarting && (startedBefore || !record.releases.some(startsAtOnce))) return { record, available: null };
     return { record, available: await settle(host, sceneId, why.cause, why.scene) };
   }
@@ -11047,8 +11058,8 @@ Answer with the JSON object only.` }
     const ranked3 = !current2.beforeSearch;
     const early = async () => void await handOver(host, item, store, check.releases, now, ranked3, savedOnly);
     await early();
-    const write4 = (change) => writeVerdicts(host, item, store, change, now);
-    const round = await checkRound(host, check, now, budget, { afterRound: early, sceneSec: sceneSeconds(item), facts, sceneId: item.id, write: write4 });
+    const write5 = (change) => writeVerdicts(host, item, store, change, now);
+    const round = await checkRound(host, check, now, budget, { afterRound: early, sceneSec: sceneSeconds(item), facts, sceneId: item.id, write: write5 });
     if (round.done && current2.beforeSearch && check.releases.length === 0) {
       current2.leftOutBefore = check.leftOut;
       current2.check = void 0;
@@ -11112,7 +11123,7 @@ Answer with the JSON object only.` }
   }
   async function finish(host, item, store, runs, before, check, now, hintsRanked, timing = "", savedOnly = false) {
     const { incomplete, wrongLength } = check.leftOut;
-    let kept3 = [];
+    let kept4 = [];
     const settling = { cause: "search", scene: { item } };
     const record = savedOnly ? await store.get(item.id) : null;
     if (savedOnly && keptOf2(check.releases, leftOut(record, now), now).length === 0) {
@@ -11122,10 +11133,10 @@ Answer with the JSON object only.` }
         const latest = found ?? before;
         const stored2 = leftOut(latest, now);
         const passed = keptOf2(check.releases, stored2, now);
-        kept3 = check.unavailable ? passed : passed.map((c) => afterPass(c, now));
-        if (savedOnly) kept3 = keptOf2(besideKept(kept3, latest), stored2, now);
+        kept4 = check.unavailable ? passed : passed.map((c) => afterPass(c, now));
+        if (savedOnly) kept4 = keptOf2(besideKept(kept4, latest), stored2, now);
         return {
-          releases: kept3,
+          releases: kept4,
           checkedAt: now,
           searchedAt: savedOnly ? latest?.searchedAt : now,
           putAside: stored2,
@@ -11134,7 +11145,7 @@ Answer with the JSON object only.` }
           hintsRanked,
           // Handed over already (`handOver`): when it was handed over still counts.
           ...latest?.provisional && latest?.servedAt !== void 0 ? { servedAt: latest.servedAt } : {},
-          ...kept3.some(playsNow) ? {} : {
+          ...kept4.some(playsNow) ? {} : {
             miss: {
               searches: check.searches,
               unmatched: check.seen?.unmatched ?? 0,
@@ -11149,17 +11160,17 @@ Answer with the JSON object only.` }
         };
       }));
     }
-    const ready = kept3.filter(playsNow);
+    const ready = kept4.filter(playsNow);
     await runs.delete(item.id);
     const releasesOf = (n2) => `${n2} Usenet release${n2 === 1 ? "" : "s"}`;
     const bad = (incomplete > 0 ? ` ${releasesOf(incomplete)} Ether found incomplete left out.` : "") + (wrongLength > 0 ? ` ${releasesOf(wrongLength)} of the wrong length left out.` : "");
     const unchecked = check.unavailable ? " Ether could not check Usenet releases." : "";
-    const where = check.inPack && kept3.some((c) => c.file) ? " (one inside a pack)" : "";
+    const where = check.inPack && kept4.some((c) => c.file) ? " (one inside a pack)" : "";
     const searched = searchesOf(check.searches);
     return {
       done: true,
       progress: sentenceOf2(item, ready.length, !savedOnly),
-      detail: ready.length > 0 ? `Found ${ready.length} matching release${ready.length === 1 ? "" : "s"}${where} in ${searched}.${bad}${unchecked}${check.note}${timing}` : `No matching release that plays now in ${searched}${kept3.length > 0 ? `; ${kept3.length} torrent${kept3.length === 1 ? "" : "s"} a debrid service could download` : ""}.${unmatchedNote(check.seen)}${bad}${unchecked}${check.note}${timing}`
+      detail: ready.length > 0 ? `Found ${ready.length} matching release${ready.length === 1 ? "" : "s"}${where} in ${searched}.${bad}${unchecked}${check.note}${timing}` : `No matching release that plays now in ${searched}${kept4.length > 0 ? `; ${kept4.length} torrent${kept4.length === 1 ? "" : "s"} a debrid service could download` : ""}.${unmatchedNote(check.seen)}${bad}${unchecked}${check.note}${timing}`
     };
   }
   function unmatchedNote(seen) {
@@ -11483,7 +11494,7 @@ Answer with the JSON object only.` }
       const putAsideOf = (latest) => putAsideFailed((latest?.putAside ?? PutAside.none).current(now), failedNamed, latest?.releases ?? [], now);
       let rest = [];
       const played = { cause: "play", scene: { item } };
-      const kept3 = record ? (await writeReleases(
+      const kept4 = record ? (await writeReleases(
         host,
         item.id,
         played,
@@ -11493,7 +11504,7 @@ Answer with the JSON object only.` }
           return rest.length > 0 ? { ...latest, ...left, servedAt: whole3 ? now : latest.servedAt } : null;
         })
       )).record : null;
-      if (kept3) {
+      if (kept4) {
         if (chosenFailed) return { sources: [], reasons: [CHOSEN_FAILED] };
         return { sources: sourcesOf(rest, sceneSeconds(item)) };
       }
@@ -11806,8 +11817,8 @@ Answer with the JSON object only.` }
     if (!viewer) return ticketURL(host, id, false, source);
     const key = sharedTicketsKey(viewer);
     const slot = `${id}|${source ?? ""}`;
-    const kept3 = await readJSON(host.kv, key, (v) => typeof v === "object" && v !== null && !Array.isArray(v)) ?? {};
-    const fresh3 = Object.fromEntries(Object.entries(kept3).filter(([, t]) => typeof t?.url === "string" && typeof t.at === "number" && now - t.at >= 0 && now - t.at < TICKET_REUSE_MS));
+    const kept4 = await readJSON(host.kv, key, (v) => typeof v === "object" && v !== null && !Array.isArray(v)) ?? {};
+    const fresh3 = Object.fromEntries(Object.entries(kept4).filter(([, t]) => typeof t?.url === "string" && typeof t.at === "number" && now - t.at >= 0 && now - t.at < TICKET_REUSE_MS));
     if (fresh3[slot]) return fresh3[slot].url;
     const url = await ticketURL(host, id, false, source);
     if (url) {
@@ -12897,8 +12908,8 @@ Answer with the JSON object only.` }
     const held2 = await readVerdicts(host, key);
     delete held2[id];
     held2[id] = { c: oneCreatorIn(scenes3), d: new Date(now).toISOString().slice(0, 10), n: scenes3.length };
-    const kept3 = Object.entries(held2).sort(([, a], [, b]) => a.d.localeCompare(b.d)).slice(-VERDICTS_A_KEY);
-    await verdictsKept.change(host.kv, key, () => Object.fromEntries(kept3));
+    const kept4 = Object.entries(held2).sort(([, a], [, b]) => a.d.localeCompare(b.d)).slice(-VERDICTS_A_KEY);
+    await verdictsKept.change(host.kv, key, () => Object.fromEntries(kept4));
     await unqueue(host, id);
     return id;
   }
@@ -12967,16 +12978,16 @@ Answer with the JSON object only.` }
     const fresh3 = (at) => anyAge || now - at < LIST_AGAIN_MS;
     const held2 = heldOf(host).list;
     if (held2 && now - held2.readAt < HELD_MS2 && fresh3(held2.at)) return held2.tags;
-    const kept3 = await readKept(host);
-    if (kept3 && fresh3(kept3.at)) {
-      heldOf(host).list = { ...kept3, readAt: now };
-      return kept3.tags;
+    const kept4 = await readKept(host);
+    if (kept4 && fresh3(kept4.at)) {
+      heldOf(host).list = { ...kept4, readAt: now };
+      return kept4.tags;
     }
     let tags;
     try {
       tags = await readStashDbTags(db);
     } catch (caught) {
-      if (kept3) return kept3.tags;
+      if (kept4) return kept4.tags;
       throw caught;
     }
     await keep3(host, tags, now);
@@ -13281,13 +13292,13 @@ Answer with the JSON object only.` }
     return hiddenFromLists(scene ? sceneToItem(scene, false, filters) : { id, level: SCENE_LEVEL, playable: true, title: id, fields: { stashId: id } });
   }
   async function deletedScenesLeave(host, db, ids, filters, now) {
-    const kept3 = /* @__PURE__ */ new Set();
-    if (ids.length === 0) return kept3;
+    const kept4 = /* @__PURE__ */ new Set();
+    if (ids.length === 0) return kept4;
     const store = new LocalFileStore(host.kv);
     const wanted2 = new Set(ids);
     const bySceneId = /* @__PURE__ */ new Map();
     for (const r of await store.all()) if (r.sceneId && wanted2.has(r.sceneId)) bySceneId.set(r.sceneId, [...bySceneId.get(r.sceneId) ?? [], r]);
-    if (bySceneId.size === 0) return kept3;
+    if (bySceneId.size === 0) return kept4;
     const scenes3 = /* @__PURE__ */ new Map();
     for (const [id, own] of bySceneId) if (own.some((r) => r.state !== "ignored" && r.state !== "set-aside")) scenes3.set(id, await catalogueSources({ stashdb: db }).scene(id));
     const detailsStore = new LocalSceneDetailsStore(host.kv);
@@ -13317,9 +13328,9 @@ Answer with the JSON object only.` }
       await kindsOf(host).upsert(KIND, [hiddenItem(id, scene, filters)]);
       await addPendingMerge(host.kv, { from: id, to: heir.sceneId, at: now, deleted: true });
       await markHidden(host.kv, id);
-      kept3.add(id);
+      kept4.add(id);
     }
-    return kept3;
+    return kept4;
   }
   var presentThenMissing;
   var init_deleted = __esm({
@@ -13388,9 +13399,9 @@ Answer with the JSON object only.` }
     const filters = withoutScopeDate(await readFilters(host));
     const held2 = await heldSceneIds(host, scenes3.map((s) => s.id));
     const lacked = scenes3.filter((s) => !held2.has(s.id));
-    const kept3 = [];
-    for (let i = 0; i < lacked.length; i += KEEP_BATCH) kept3.push(...await keepStashDbScenes(host, lacked.slice(i, i + KEEP_BATCH), filters, now));
-    await noteLookedUp(host, [...held2, ...kept3], now);
+    const kept4 = [];
+    for (let i = 0; i < lacked.length; i += KEEP_BATCH) kept4.push(...await keepStashDbScenes(host, lacked.slice(i, i + KEEP_BATCH), filters, now));
+    await noteLookedUp(host, [...held2, ...kept4], now);
   }
   var TRENDING_KEY, TRENDING_COUNT, TRENDING_EVERY_MS, TRENDING_RETRY_MS, tries, KEEP_BATCH;
   var init_trending = __esm({
@@ -13577,7 +13588,7 @@ Answer with the JSON object only.` }
       return [];
     }
     const forget3 = (key) => Promise.resolve(host.kv.delete(key)).catch(() => void 0);
-    const kept3 = [];
+    const kept4 = [];
     for (const key of keys) {
       let record;
       try {
@@ -13586,15 +13597,15 @@ Answer with the JSON object only.` }
         continue;
       }
       if (!record || record.doneAt !== void 0 && now - record.doneAt > FORGET_AFTER_MS) await forget3(key);
-      else kept3.push({ key, record });
+      else kept4.push({ key, record });
     }
-    if (kept3.length > MAX_ASKS) {
+    if (kept4.length > MAX_ASKS) {
       const order2 = (r) => r.doneAt === void 0 ? [1, r.askedAt] : [0, r.doneAt];
-      kept3.sort((a, b) => order2(a.record)[0] - order2(b.record)[0] || order2(a.record)[1] - order2(b.record)[1]);
-      for (const { key } of kept3.splice(0, kept3.length - MAX_ASKS)) await forget3(key);
+      kept4.sort((a, b) => order2(a.record)[0] - order2(b.record)[0] || order2(a.record)[1] - order2(b.record)[1]);
+      for (const { key } of kept4.splice(0, kept4.length - MAX_ASKS)) await forget3(key);
     }
     const mine = `${ASK_PREFIX}${adapter.source}/`;
-    return kept3.filter(({ key, record }) => key.startsWith(mine) && isOpen(record) && !(record.fetching && record.fetching.until > now)).sort((a, b) => turnOf(a.record) - turnOf(b.record));
+    return kept4.filter(({ key, record }) => key.startsWith(mine) && isOpen(record) && !(record.fetching && record.fetching.until > now)).sort((a, b) => turnOf(a.record) - turnOf(b.record));
   }
   function viewerAnswerBy(header2, startedAt) {
     const end = header2 ? Date.parse(header2) : NaN;
@@ -13859,9 +13870,9 @@ Answer with the JSON object only.` }
     return !stashDbAllKept(settings) ? key : null;
   }
   async function keepLookedUp(host, scenes3, filters, now) {
-    const kept3 = await keepStashDbScenes(host, scenes3, filters, now);
-    await noteLookedUp(host, kept3, now);
-    return kept3;
+    const kept4 = await keepStashDbScenes(host, scenes3, filters, now);
+    await noteLookedUp(host, kept4, now);
+    return kept4;
   }
   function pageOf(db, ask2, page) {
     if (ask2.kind === "search") {
@@ -13889,8 +13900,8 @@ Answer with the JSON object only.` }
     if (fetched < pagesWanted(record)) {
       try {
         const got = await pageOf(stashdbFor(host, key), record.ask, fetched + 1);
-        const kept3 = await keepLookedUp(host, got.scenes, await lookupFilters(host), now);
-        Object.assign(record, { fetched: fetched + 1, covered: (record.covered ?? 0) + kept3.length, kept: (record.kept ?? 0) + kept3.length, total: got.count });
+        const kept4 = await keepLookedUp(host, got.scenes, await lookupFilters(host), now);
+        Object.assign(record, { fetched: fetched + 1, covered: (record.covered ?? 0) + kept4.length, kept: (record.kept ?? 0) + kept4.length, total: got.count });
         delete record.heldOnly;
       } catch (caught) {
         if (!(caught instanceof StashDBError)) throw caught;
@@ -13945,8 +13956,8 @@ Answer with the JSON object only.` }
               return {
                 async page(page) {
                   const got = await pageOf(db, ask2, page);
-                  const kept3 = await keepLookedUp(host, got.scenes, await (filters ??= lookupFilters(host)), now);
-                  return { count: got.count, scenes: got.scenes.length, written: kept3, shown: kept3, whole: true };
+                  const kept4 = await keepLookedUp(host, got.scenes, await (filters ??= lookupFilters(host)), now);
+                  return { count: got.count, scenes: got.scenes.length, written: kept4, shown: kept4, whole: true };
                 },
                 finish: async () => void 0
               };
@@ -14010,12 +14021,12 @@ Answer with the JSON object only.` }
       }
       if (!got) return null;
       places.total = got.total;
-      const kept3 = await source.keep(got.rows);
+      const kept4 = await source.keep(got.rows);
       if (i === s.kept.length - 1) {
-        s.kept.push(reached(s) + kept3.length);
+        s.kept.push(reached(s) + kept4.length);
         if (got.rows.length === 0 || n2 * size >= got.total) s.end = true;
       }
-      return kept3;
+      return kept4;
     }
     async function findStart(leftOut4) {
       let none2 = nextBatch(places.start) - 1;
@@ -14063,10 +14074,10 @@ Answer with the JSON object only.` }
             unfinished = true;
             break;
           }
-          const kept3 = await batch(stretch, i);
-          if (!kept3) break;
-          out.push(...kept3.slice(skip));
-          skip = Math.max(0, skip - kept3.length);
+          const kept4 = await batch(stretch, i);
+          if (!kept4) break;
+          out.push(...kept4.slice(skip));
+          skip = Math.max(0, skip - kept4.length);
         }
       }
     } finally {
@@ -14278,11 +14289,11 @@ Answer with the JSON object only.` }
           const worthWaiting = shown === 0 || list === "jav" && releaseProductCode(ask2.term) !== null;
           const from = worthWaiting ? lists : thePornDBListsFor(host, others.atOnce);
           const got = await from.scenes({ q: ask2.term }, 1, PER_PAGE, list);
-          const kept3 = await keepInRequest(checking, got.scenes, now, answerBy);
+          const kept4 = await keepInRequest(checking, got.scenes, now, answerBy);
           numbers2.push(...got.numbers);
           others.read.add(list);
-          written.push(...kept3.written);
-          shown += kept3.shown.length;
+          written.push(...kept4.written);
+          shown += kept4.shown.length;
         }
       } catch {
       }
@@ -14294,10 +14305,10 @@ Answer with the JSON object only.` }
         if (asked2 === null) return { count: 0, scenes: 0, written: [], shown: [], whole: true };
         const got = await lists.scenes(asked2, page, PER_PAGE);
         numbers2.push(...got.numbers);
-        const kept3 = await keepInRequest(checking, got.scenes.filter((s) => !settled.has(s.id)), now, answerBy);
-        const more = page === 1 ? await otherLists(kept3.shown.length) : [];
+        const kept4 = await keepInRequest(checking, got.scenes.filter((s) => !settled.has(s.id)), now, answerBy);
+        const more = page === 1 ? await otherLists(kept4.shown.length) : [];
         const through = got.scenes.at(-1)?.release_date;
-        return { count: got.count, scenes: got.scenes.length, ...through && ask2.kind !== "search" ? { through } : {}, ...kept3, written: [...kept3.written, ...more] };
+        return { count: got.count, scenes: got.scenes.length, ...through && ask2.kind !== "search" ? { through } : {}, ...kept4, written: [...kept4.written, ...more] };
       },
       /** These Scenes of the page kept again, for their Performers. */
       async again(page, ids) {
@@ -14319,9 +14330,9 @@ Answer with the JSON object only.` }
   async function keepInRequest(host, scenes3, now, until2) {
     const out = { written: [], shown: [], whole: true, settled: [], unpaired: [] };
     if (!await stashDbBeside(host)) {
-      const kept3 = await keepFetched(host, scenes3, now);
-      const written = kept3.written.map((i) => i.id);
-      return { written, shown: [...written, ...kept3.inPlace], whole: true, settled: [], unpaired: [] };
+      const kept4 = await keepFetched(host, scenes3, now);
+      const written = kept4.written.map((i) => i.id);
+      return { written, shown: [...written, ...kept4.inPlace], whole: true, settled: [], unpaired: [] };
     }
     const byStudio = /* @__PURE__ */ new Map();
     for (const s of scenes3) byStudio.set(s.studio?.id ?? "", [...byStudio.get(s.studio?.id ?? "") ?? [], s]);
@@ -14330,13 +14341,13 @@ Answer with the JSON object only.` }
       try {
         if (Date.now() >= until2) throw new Error("The Viewer's time ran out");
         const part = studios.slice(i, i + STUDIOS_A_KEEP).flat();
-        const kept3 = await keepFetched(host, part, now, true);
-        const written = kept3.written.map((i2) => i2.id);
+        const kept4 = await keepFetched(host, part, now, true);
+        const written = kept4.written.map((i2) => i2.id);
         out.written.push(...written);
-        out.shown.push(...written, ...kept3.inPlace);
-        out.settled.push(...part.map((s) => s.id).filter((id) => !kept3.unchecked.has(id)));
-        out.unpaired.push(...kept3.unpaired);
-        if (kept3.unchecked.size > 0) return { ...out, whole: false, failure: kept3.failure };
+        out.shown.push(...written, ...kept4.inPlace);
+        out.settled.push(...part.map((s) => s.id).filter((id) => !kept4.unchecked.has(id)));
+        out.unpaired.push(...kept4.unpaired);
+        if (kept4.unchecked.size > 0) return { ...out, whole: false, failure: kept4.failure };
       } catch (failure) {
         return { ...out, whole: false, failure };
       }
@@ -14345,18 +14356,18 @@ Answer with the JSON object only.` }
   }
   async function keepFetched(host, scenes3, now, partly = false) {
     const fits = await stashDbKeyRemoved(host) ? await mayBeStashDbs(host, scenes3) : /* @__PURE__ */ new Set();
-    const kept3 = await keepThePornDBScenes(host, fits.size > 0 ? scenes3.filter((s) => !fits.has(s.id)) : scenes3, now, { inPlace: true, ...partly ? { partly: true } : {} });
-    await noteLookedUp(host, [...kept3.written.map((i) => i.id), ...kept3.inPlace], now);
-    return kept3;
+    const kept4 = await keepThePornDBScenes(host, fits.size > 0 ? scenes3.filter((s) => !fits.has(s.id)) : scenes3, now, { inPlace: true, ...partly ? { partly: true } : {} });
+    await noteLookedUp(host, [...kept4.written.map((i) => i.id), ...kept4.inPlace], now);
+    return kept4;
   }
   function pageOf2(source, ask2, page) {
     if (ask2.kind === "search") return source.search(ask2.term, PER_PAGE).then((scenes3) => ({ count: 0, scenes: scenes3 }));
     if (ask2.kind === "tag") return Promise.resolve({ count: 0, scenes: [] });
     return ask2.kind === "studio" ? source.studioScenes(ask2.id, page, PER_PAGE) : source.performerScenes(ask2.id, page, PER_PAGE);
   }
-  async function fetchOnce(sourceOf, record, kept3) {
+  async function fetchOnce(sourceOf, record, kept4) {
     const { ask: ask2 } = record;
-    const todo = record.lists ?? kept3;
+    const todo = record.lists ?? kept4;
     const [list = "scenes", ...later] = todo;
     const source = sourceOf(list);
     let scenes3;
@@ -14399,7 +14410,7 @@ Answer with the JSON object only.` }
       if ((out.fetched ?? 0) < pagesWanted2(out)) return out;
       return lists.length > 0 ? { ...out, lists } : { ...out, doneAt: now };
     });
-    return askStepEnd("ThePornDB", record, open - (isOpen(record) ? 0 : 1), REQUEST_GAP_MS);
+    return askStepEnd("ThePornDB", record, open - (isOpen(record) ? 0 : 1), await untilNextTurn(host.kv));
   }
   async function notChecked(host, head, failure, now) {
     await putOff(host, head, now);
@@ -14434,7 +14445,7 @@ Answer with the JSON object only.` }
       return { ...out, ...pages.length > 0 ? { unpaired: pages } : {}, ...left.size > 0 ? { putOffAt: now } : {} };
     });
     const openNow = open - (isOpen(record) ? 0 : 1);
-    if (left.size === 0 || openNow === 0) return askStepEnd("ThePornDB", record, openNow, REQUEST_GAP_MS);
+    if (left.size === 0 || openNow === 0) return askStepEnd("ThePornDB", record, openNow, await untilNextTurn(host.kv));
     return { done: false, progress: `${fetchingOf(record)}: StashDB could not be asked about some of the Performers; trying again later.`, continueInMs: STASHDB_RETRY_MS };
   }
   async function thePornDBStep(host, now) {
@@ -14452,17 +14463,17 @@ Answer with the JSON object only.` }
     } catch (caught) {
       return notGoneOn(host, head, asks.length, caught, now);
     }
-    let kept3;
+    let kept4;
     try {
-      kept3 = await keepFetched(host, fetched.scenes, now);
+      kept4 = await keepFetched(host, fetched.scenes, now);
     } catch (caught) {
       return notGoneOn(host, head, asks.length, caught, now);
     }
-    const record = { ...head.record, pages: fetched.pages, lists: fetched.lists, kept: (head.record.kept ?? 0) + kept3.written.length };
+    const record = { ...head.record, pages: fetched.pages, lists: fetched.lists, kept: (head.record.kept ?? 0) + kept4.written.length };
     if (fetched.pages === void 0) delete record.pages;
     if (fetched.lists.length === 0) record.doneAt = now;
     await writeAsk(host, head.key, record);
-    return askStepEnd("ThePornDB", record, asks.length - (isOpen(record) ? 0 : 1), REQUEST_GAP_MS);
+    return askStepEnd("ThePornDB", record, asks.length - (isOpen(record) ? 0 : 1), await untilNextTurn(host.kv));
   }
   async function failAsk(host, head, open, why, now) {
     const record = { ...head.record, doneAt: now, failed: why.slice(0, 200) };
@@ -14474,7 +14485,7 @@ Answer with the JSON object only.` }
     host.log?.(`theporndb-lookups: ${said}`);
     const left = open - 1;
     if (left === 0) return { done: true, progress: `${said}.` };
-    return { done: false, progress: `${said}; ${count(left, "lookup")} left.`, continueInMs: REQUEST_GAP_MS };
+    return { done: false, progress: `${said}; ${count(left, "lookup")} left.`, continueInMs: await untilNextTurn(host.kv) };
   }
   async function thePornDBWanted(host, now) {
     if (!await readThePornDBKey(host)) return null;
@@ -14729,7 +14740,7 @@ Answer with the JSON object only.` }
     let client;
     let stopped2 = false;
     const keyOf11 = (path, query) => `${path}?${Object.keys(query).sort().map((k) => `${k}=${query[k]}`).join("&")}`;
-    async function kept3(path, query) {
+    async function kept4(path, query) {
       const key = keyOf11(path, query);
       const entry = (await readBucket2(host, bucketOf7(key))).e[key];
       return entry && Date.now() - entry.at < LIVE_KEEP_MS ? entry.a : void 0;
@@ -14744,9 +14755,9 @@ Answer with the JSON object only.` }
       }
     }
     return {
-      kept: kept3,
+      kept: kept4,
       async ask(path, query, shape) {
-        const known2 = await kept3(path, query);
+        const known2 = await kept4(path, query);
         if (known2 !== void 0) return known2;
         if (stopped2) return void 0;
         client ??= readThePornDBKey(host).then((token2) => token2 ? viewerThePornDB(thePornDBFor(host, token2), answerBy) : null, () => null);
@@ -14990,10 +15001,10 @@ Answer with the JSON object only.` }
     return { __typename: "FindTagsResultType", count: count3, tags: rows2.map((t) => toTag(t, starred)) };
   }
   async function thePornDBSizes(host) {
-    const kept3 = live2(host);
+    const kept4 = live2(host);
     const size = async (kind) => {
       for (const orderBy of [void 0, ...kind === "performer" ? Object.values(PERFORMER_ORDERS).flat() : []]) {
-        const first = await kept3.kept(LIST_PATH[kind], { page: 1, per_page: TPDB_PAGE, ...orderBy ? { orderBy } : {} }).catch(() => void 0);
+        const first = await kept4.kept(LIST_PATH[kind], { page: 1, per_page: TPDB_PAGE, ...orderBy ? { orderBy } : {} }).catch(() => void 0);
         if (first) return first.total;
       }
       return 0;
@@ -15172,8 +15183,8 @@ Answer with the JSON object only.` }
     const known2 = stashDb?.ids.get(name);
     if (known2) return { id: known2 };
     if (stashDb && !stashDb.lacks.has(name)) return { id: null, why: null };
-    const kept3 = (await thePornDBTagIds(host, [name], now)).get(name);
-    if (kept3) return { id: kept3 };
+    const kept4 = (await thePornDBTagIds(host, [name], now)).get(name);
+    if (kept4) return { id: kept4 };
     const asked2 = await readThePornDBKey(host) !== null;
     const found = asked2 ? await thePornDBTagNamed(host, name, answerBy) : null;
     if (found) return { id: found };
@@ -15576,19 +15587,19 @@ Answer with the JSON object only.` }
     if (fresh3 && (page <= 1 || fresh3.known[page - 1] !== void 0 || fresh3.pages.has(page))) return fresh3;
     const stored2 = (await readBucket3(host, bucketOf8(key))).find((s) => s.k === key && s.st === stamp);
     if (!stored2) return fresh3;
-    const kept3 = fromStored(stored2);
-    if (!fresh3) return kept3;
-    kept3.known.forEach((v, i) => {
+    const kept4 = fromStored(stored2);
+    if (!fresh3) return kept4;
+    kept4.known.forEach((v, i) => {
       if (fresh3.known[i] === void 0) fresh3.known[i] = v;
     });
-    for (const [p, ids] of kept3.pages) if (!fresh3.pages.has(p)) fresh3.pages.set(p, ids);
-    if (kept3.exact && !fresh3.exact) {
-      fresh3.total = kept3.total;
+    for (const [p, ids] of kept4.pages) if (!fresh3.pages.has(p)) fresh3.pages.set(p, ids);
+    if (kept4.exact && !fresh3.exact) {
+      fresh3.total = kept4.total;
       fresh3.exact = true;
     }
-    fresh3.ether ||= kept3.ether;
-    fresh3.mode ??= kept3.mode;
-    fresh3.est ??= kept3.est;
+    fresh3.ether ||= kept4.ether;
+    fresh3.mode ??= kept4.mode;
+    fresh3.est ??= kept4.est;
     return fresh3;
   }
   async function forget(host, list, stamp) {
@@ -16004,15 +16015,15 @@ Answer with the JSON object only.` }
       learnRefPrefix(host, page.nextCursor, page.items.at(-1));
       read9 += page.items.length;
       let ended = !page.nextCursor;
-      const kept3 = [];
+      const kept4 = [];
       for (const item of page.items) {
         if (p.pastEnd(item, at.phase)) {
           ended = true;
           break;
         }
-        if (p.keep(item)) kept3.push(item);
+        if (p.keep(item)) kept4.push(item);
       }
-      const usable = kept3.slice(at.skip);
+      const usable = kept4.slice(at.skip);
       const take2 = Math.min(limit - items.length, usable.length);
       items.push(...usable.slice(0, take2));
       if (take2 < usable.length) return { items, next: after(host, p, at, items.at(-1), take2), total };
@@ -16024,7 +16035,7 @@ Answer with the JSON object only.` }
         }
         return { items, next: null, total };
       }
-      at = { cursor: page.nextCursor, skip: Math.max(0, at.skip - kept3.length), phase: at.phase };
+      at = { cursor: page.nextCursor, skip: Math.max(0, at.skip - kept4.length), phase: at.phase };
       if (items.length >= limit) return { items, next: at, total };
       if (!leftOut4 && !(p.finish && at.phase === 1) && (read9 >= maxRows || Date.now() > until2)) return { items, next: at, total };
     }
@@ -16178,7 +16189,7 @@ Answer with the JSON object only.` }
     const pastZeros = () => seekCursor(false, 0, "~", "idx");
     const known2 = (item) => Boolean(col === "index" ? item.index : item.released);
     const { leftOut: leftOut4, answerBy } = options;
-    const kept3 = listsWith(leftOut4);
+    const kept4 = listsWith(leftOut4);
     const list = JSON.stringify({ query, limit, seeking, ...leftOut4 ? { leftOut: leftOut4.key } : {}, ...col === "index" && undatedLast ? { pastZeros: true } : {}, ...col === "released" && !desc ? { undatedLast: "ether" } : {} });
     const holds2 = async () => {
       if (lib?.stamp && !options.settled && !await libraryHolds(host, lib)) throw new LibraryChanged();
@@ -16226,7 +16237,7 @@ Answer with the JSON object only.` }
       const lo = seekRange ? Math.min(...ranges.map((r) => r[0])) : 0;
       const hi = seekRange ? Math.max(...ranges.map((r) => r[1])) : 0;
       const passes3 = matcher(query);
-      const keep5 = (item) => kept3(item) && passes3(item);
+      const keep5 = (item) => kept4(item) && passes3(item);
       const bound = aged ? beside : est;
       const share = bound / Math.max(scope, bound);
       const batch = Math.min(MAX_BROWSE, Math.max(limit, Math.ceil(limit / share * 1.25)));
@@ -16257,7 +16268,7 @@ Answer with the JSON object only.` }
       return run(
         {
           base: query,
-          keep: kept3,
+          keep: kept4,
           batch: limit,
           start: () => ({ cursor: pastZeros(), skip: 0, phase: 1 }),
           pastEnd: (item, phase) => phase === 2 && known2(item),
@@ -16269,7 +16280,7 @@ Answer with the JSON object only.` }
         "undated-last"
       );
     }
-    return run({ base: query, keep: kept3, batch: limit, start: () => ({ cursor: "", skip: 0, phase: 1 }), pastEnd: () => false, undatedLast: false, ...ownTotal ? { count: count3 } : {}, dated: col === "released", desc }, "plain");
+    return run({ base: query, keep: kept4, batch: limit, start: () => ({ cursor: "", skip: 0, phase: 1 }), pastEnd: () => false, undatedLast: false, ...ownTotal ? { count: count3 } : {}, dated: col === "released", desc }, "plain");
   }
   async function textRows(browse, query, leftOut4, answerBy) {
     const rows2 = async (q) => {
@@ -16559,8 +16570,8 @@ Answer with the JSON object only.` }
   async function scenesWithAny(host, field, values, answerBy) {
     const held2 = namedScenes(host);
     const key = JSON.stringify([viewerScope(host), field, values]);
-    const kept3 = held2.get(key);
-    if (kept3 && Date.now() - kept3.at < NAMED_TTL_MS) return kept3.ids;
+    const kept4 = held2.get(key);
+    if (kept4 && Date.now() - kept4.at < NAMED_TTL_MS) return kept4.ids;
     const browse = browser(host);
     const found = /* @__PURE__ */ new Map();
     for (let i = 0; i < values.length; i += MAX_FACET_VALUES) {
@@ -17092,8 +17103,8 @@ Answer with the JSON object only.` }
       const list = await ctx.trending().catch(() => []);
       if (list.length > 0) {
         typed = asked2.rest;
-        const kept3 = new Set(list);
-        trending = trending ? trending.filter((id) => kept3.has(id)) : list;
+        const kept4 = new Set(list);
+        trending = trending ? trending.filter((id) => kept4.has(id)) : list;
       }
     }
     const asTyped = { facets: { ...facets }, allFacets: { ...allFacets }, excludeFacets: { ...excludeFacets }, blank: { ...blank }, across: [...across], ages: [...agesAsked], notWords: [...notWords], typed, empty: empty2 };
@@ -17557,11 +17568,11 @@ Answer with the JSON object only.` }
     return new Map((await readLearnedEntries(kv, now)).map((e) => [e.phrase, e.meaning]));
   }
   async function addLearned(kv, entries2, now = Date.now()) {
-    const kept3 = await readLearnedEntries(kv, now);
-    const known2 = new Set(kept3.map((e) => e.phrase));
+    const kept4 = await readLearnedEntries(kv, now);
+    const known2 = new Set(kept4.map((e) => e.phrase));
     const fresh3 = entries2.filter((e) => !known2.has(e.phrase) && (known2.add(e.phrase), true));
     if (fresh3.length === 0) return 0;
-    const all = [...kept3, ...fresh3].sort((a, b) => a.at - b.at).slice(-MAX_LEARNED);
+    const all = [...kept4, ...fresh3].sort((a, b) => a.at - b.at).slice(-MAX_LEARNED);
     await kv.put(LEARNED_KEY, JSON.stringify({ version: LEARN_VERSION, entries: all }));
     return fresh3.length;
   }
@@ -17715,8 +17726,8 @@ Answer with the JSON object only.` }
           const answer4 = answers.get(p.key);
           if (answer4) a[p.key] = trimAnswer(p.key, answer4);
         }
-        const kept3 = Object.entries(bucket.e).filter(([k, e]) => k !== id && e && now - e.at < SHARED_PHRASE_TTL_MS).sort((x, y) => y[1].at - x[1].at).slice(0, PHRASES_PER_BUCKET - 1);
-        await host.kv.put(key, JSON.stringify({ v: 1, e: Object.fromEntries([...kept3, [id, { at: now, a }]]) }));
+        const kept4 = Object.entries(bucket.e).filter(([k, e]) => k !== id && e && now - e.at < SHARED_PHRASE_TTL_MS).sort((x, y) => y[1].at - x[1].at).slice(0, PHRASES_PER_BUCKET - 1);
+        await host.kv.put(key, JSON.stringify({ v: 1, e: Object.fromEntries([...kept4, [id, { at: now, a }]]) }));
       }
     };
   }
@@ -17878,9 +17889,9 @@ Answer with the JSON object only.` }
     const out = /* @__PURE__ */ new Map();
     const sceneLogos = sceneLogosOf(host);
     const ask2 = [...new Set(ids)].filter((id) => {
-      const kept3 = sceneLogos.get(id);
-      if (kept3 && now - kept3.at < SCENE_LOGO_TTL_MS) {
-        out.set(id, kept3.path);
+      const kept4 = sceneLogos.get(id);
+      if (kept4 && now - kept4.at < SCENE_LOGO_TTL_MS) {
+        out.set(id, kept4.path);
         return false;
       }
       return true;
@@ -18422,9 +18433,9 @@ Answer with the JSON object only.` }
     const postFilter = isSet(effectiveCriteria.scene_count);
     const keptCounts = /* @__PURE__ */ new Map();
     const withScenes = async (batch) => {
-      const kept3 = await counted(host, "studio", batch, tests.keep);
-      for (const [s, n2] of kept3) keptCounts.set(s.id, n2);
-      return kept3.map(([s]) => s);
+      const kept4 = await counted(host, "studio", batch, tests.keep);
+      for (const [s, n2] of kept4) keptCounts.set(s.id, n2);
+      return kept4.map(([s]) => s);
     };
     const fill = postFilter ? { batch: withScenes, asked: withScenes, keyParts: [effectiveCriteria.scene_count], maxBatches: 10 } : void 0;
     const { count: count3, list } = answeredPage(await rows(
@@ -18451,9 +18462,9 @@ Answer with the JSON object only.` }
     const postFilter = allKept || isSet(effectiveCriteria.scene_count);
     const keptCounts = /* @__PURE__ */ new Map();
     const withScenes = async (batch) => {
-      const kept3 = await counted(host, "tag", batch, tests.keep, allKept);
-      for (const [t, n2] of kept3) keptCounts.set(t.id, n2);
-      return kept3.map(([t]) => t);
+      const kept4 = await counted(host, "tag", batch, tests.keep, allKept);
+      for (const [t, n2] of kept4) keptCounts.set(t.id, n2);
+      return kept4.map(([t]) => t);
     };
     const fill = postFilter ? { batch: withScenes, asked: withScenes, keyParts: [allKept, effectiveCriteria.scene_count ?? null], maxBatches: 10 } : void 0;
     const { count: count3, list } = answeredPage(await rows(
@@ -18511,10 +18522,10 @@ Answer with the JSON object only.` }
     return { performers: performers.count, studios: studios.count, tags: tags.count };
   }
   async function keptSizes(host, ask2, now = Date.now()) {
-    const kept3 = await readJSON(host.kv, SIZES_KEY, (v) => typeof v === "object" && typeof v.at === "number").catch(() => null);
-    if (kept3 && now - kept3.at < SIZES_TTL_MS) return kept3;
+    const kept4 = await readJSON(host.kv, SIZES_KEY, (v) => typeof v === "object" && typeof v.at === "number").catch(() => null);
+    if (kept4 && now - kept4.at < SIZES_TTL_MS) return kept4;
     const sizes = await ask2().catch(() => null);
-    const old = kept3 ?? { performers: 0, studios: 0, tags: 0 };
+    const old = kept4 ?? { performers: 0, studios: 0, tags: 0 };
     try {
       await host.kv.put(SIZES_KEY, JSON.stringify(sizes ? { ...sizes, at: now } : { ...old, at: now - SIZES_TTL_MS + SIZES_RETRY_MS }));
     } catch {
@@ -18776,8 +18787,8 @@ Answer with the JSON object only.` }
     const favouriteCache = favouriteCacheOf(ctx.host);
     const key = JSON.stringify([ctx.viewer, ctx.favourites.performer, ctx.favourites.studio]);
     const now = Date.now();
-    const kept3 = favouriteCache.get(key);
-    if (kept3 && now - kept3.at < FAVOURITES_TTL_MS) return kept3.ids;
+    const kept4 = favouriteCache.get(key);
+    if (kept4 && now - kept4.at < FAVOURITES_TTL_MS) return kept4.ids;
     const browse = ctx.host.kinds?.browse;
     if (!browse) return [];
     const [performers, studios] = await Promise.all([
@@ -18886,8 +18897,8 @@ Answer with the JSON object only.` }
     if (Object.keys(fresh3).length === 0) return;
     try {
       const all = { ...await readStored(ctx), ...fresh3 };
-      const kept3 = Object.entries(all).sort((a, b) => b[1].at - a[1].at).slice(0, STORED_MAX);
-      await ctx.host.kv.put(STATS_KEY, JSON.stringify(Object.fromEntries(kept3)));
+      const kept4 = Object.entries(all).sort((a, b) => b[1].at - a[1].at).slice(0, STORED_MAX);
+      await ctx.host.kv.put(STATS_KEY, JSON.stringify(Object.fromEntries(kept4)));
     } catch {
     }
   }
@@ -18895,8 +18906,8 @@ Answer with the JSON object only.` }
     const statsCache = statsCacheOf(ctx.host);
     const sceneFilter = { groups: { value: [group.id], modifier: "INCLUDES" } };
     const k = key ?? await statsKey(ctx, group);
-    const kept3 = statsCache.get(k);
-    if (kept3 && keptFresh(group, kept3.at)) return kept3.stats;
+    const kept4 = statsCache.get(k);
+    if (kept4 && keptFresh(group, kept4.at)) return kept4.stats;
     const found = group.criteria ? await run({ page: 1, per_page: 1 }, sceneFilter, true) : await run({ page: 1, per_page: GROUP_SCENES_MAX }, sceneFilter, false);
     const newest2 = found.items.reduce((best, i) => !best || (i.released ?? 0) > (best.released ?? 0) ? i : best, void 0);
     const stats2 = { count: found.count, date: isoDate(newest2?.released), cover: newest2 ? toStashScene(newest2).paths.screenshot : null };
@@ -18939,10 +18950,10 @@ Answer with the JSON object only.` }
     const sign = filter.direction === "DESC" ? -1 : 1;
     if (filter.sort === "name") groups = [...groups].sort((a, b) => sign * a.name.localeCompare(b.name));
     else if (filter.sort === "date" || filter.sort === "scenes_count") {
-      const kept3 = await readStored(ctx);
+      const kept4 = await readStored(ctx);
       const known2 = await Promise.all(groups.map(async (g) => {
         const k = await statsKey(ctx, g);
-        return statsCache.get(k)?.stats ?? kept3[k]?.stats ?? NO_STATS;
+        return statsCache.get(k)?.stats ?? kept4[k]?.stats ?? NO_STATS;
       }));
       const value = (i) => filter.sort === "date" ? known2[i].date ?? "" : known2[i].count;
       groups = groups.map((g, i) => ({ g, i })).sort((a, b) => {
@@ -20493,8 +20504,8 @@ Answer with the JSON object only.` }
       const key = keyOf5(viewer, sceneId);
       const bucket = await read5(kv, key);
       bucket[sceneId] = { source, at: now };
-      const kept3 = Object.entries(bucket).sort((a, b) => b[1].at - a[1].at).slice(0, CHOICES_PER_KEY);
-      await kv.put(key, JSON.stringify(Object.fromEntries(kept3)));
+      const kept4 = Object.entries(bucket).sort((a, b) => b[1].at - a[1].at).slice(0, CHOICES_PER_KEY);
+      await kv.put(key, JSON.stringify(Object.fromEntries(kept4)));
     } catch {
     }
   }
@@ -20561,15 +20572,15 @@ Answer with the JSON object only.` }
   async function noteFold(kv, fold2) {
     await foldsKept.change(kv, FOLDS_KEY, (list) => ({ count: list.count + 1, folds: [fold2, ...list.folds].slice(0, FOLDS_KEPT) })).catch(() => void 0);
   }
-  function mergeWatched(kept3, folded2) {
-    const sum = (k) => (kept3[k] ?? 0) + (folded2[k] ?? 0);
-    const later = (folded2.playedAt ?? 0) > (kept3.playedAt ?? 0) ? folded2 : kept3;
-    const out = { ...kept3, plays: sum("plays"), o: sum("o"), duration: sum("duration") };
+  function mergeWatched(kept4, folded2) {
+    const sum = (k) => (kept4[k] ?? 0) + (folded2[k] ?? 0);
+    const later = (folded2.playedAt ?? 0) > (kept4.playedAt ?? 0) ? folded2 : kept4;
+    const out = { ...kept4, plays: sum("plays"), o: sum("o"), duration: sum("duration") };
     if (later.playedAt !== void 0) out.playedAt = later.playedAt;
     if (later.resume !== void 0) out.resume = later.resume;
     else if (later === folded2) delete out.resume;
-    if (kept3.rating === void 0 && folded2.rating !== void 0) out.rating = folded2.rating;
-    const oAt = Math.max(kept3.oAt ?? 0, folded2.oAt ?? 0);
+    if (kept4.rating === void 0 && folded2.rating !== void 0) out.rating = folded2.rating;
+    const oAt = Math.max(kept4.oAt ?? 0, folded2.oAt ?? 0);
     if (oAt > 0) out.oAt = oAt;
     return out;
   }
@@ -20606,9 +20617,9 @@ Answer with the JSON object only.` }
     const folded2 = withEther((await state.all())[m.from] ?? {}, shared.get(m.from));
     let rated = false;
     const next = await state.update(m.to, (w) => {
-      const kept3 = withEther(w, shared.get(m.to));
-      rated = kept3.rating !== void 0;
-      return mergeWatched(kept3, folded2);
+      const kept4 = withEther(w, shared.get(m.to));
+      rated = kept4.rating !== void 0;
+      return mergeWatched(kept4, folded2);
     });
     await state.update(m.from, () => ({}));
     if (ether && !rated && next.rating !== void 0) await ether.rate(m.to, next.rating / 10).catch(() => void 0);
@@ -20689,6 +20700,7 @@ Answer with the JSON object only.` }
   init_file_marks();
   init_scenes();
   init_store2();
+  init_http_many();
   init_kv_records();
   init_numbers();
 
@@ -20806,11 +20818,11 @@ Answer with the JSON object only.` }
   init_source2();
   var HISTORY_PREFIX = "theporndb/history/";
   var walkedOf = (w) => w.walked ?? (w.doneAt !== void 0 ? ["scenes"] : []);
-  function listUnderWay(w, kept3) {
+  function listUnderWay(w, kept4) {
     const walked = walkedOf(w);
     const current2 = w.list ?? "scenes";
-    if (kept3.includes(current2) && !walked.includes(current2)) return current2;
-    return kept3.find((l) => !walked.includes(l)) ?? null;
+    if (kept4.includes(current2) && !walked.includes(current2)) return current2;
+    return kept4.find((l) => !walked.includes(l)) ?? null;
   }
   var ofStashDB = (of) => of.kind === "studio" && sourceOfId(of.id) === "stashdb";
   var keyOf7 = (of) => `${HISTORY_PREFIX}${of.kind}/${ofStashDB(of) ? `stashdb-${of.id.toLowerCase()}` : thePornDBUuidOf(of.id)}`;
@@ -20859,8 +20871,8 @@ Answer with the JSON object only.` }
     } else await host.kv.put(key, JSON.stringify({ ...known2, for: rest }));
   }
   var restId = (key) => `walk:${key}`;
-  async function withChoicesNow(host, key, walk2, kept3, now) {
-    const walked = walkedOf(walk2).filter((l) => kept3.includes(l));
+  async function withChoicesNow(host, key, walk2, kept4, now) {
+    const walked = walkedOf(walk2).filter((l) => kept4.includes(l));
     const before = walk2.with;
     if (before && before.filters === now.filters && before.creatorSites === now.creatorSites && walked.length === walkedOf(walk2).length) return walk2;
     const again = before !== void 0 && (mayKeepMore(filtersOfKey(before.filters), filtersOfKey(now.filters)) || before.creatorSites === "off" && now.creatorSites !== "off");
@@ -20871,15 +20883,15 @@ Answer with the JSON object only.` }
     });
     return next;
   }
-  async function openWalks(host, kept3, stashdbToo) {
+  async function openWalks(host, kept4, stashdbToo) {
     const keys = await host.kv.list(HISTORY_PREFIX);
     const out = [];
     const choices = keys.length === 0 ? null : { filters: filterKey({ ...await readFilters(host), recentDays: void 0 }), creatorSites: await readCreatorSites(host) };
     for (const key of keys) {
       let walk2 = await readWalk(host, key);
       if (!walk2 || walk2.for.length === 0) continue;
-      if (!ofStashDB(walk2.of)) walk2 = await withChoicesNow(host, key, walk2, kept3, choices);
-      if (ofStashDB(walk2.of) ? stashdbToo && walk2.doneAt === void 0 : listUnderWay(walk2, kept3) !== null) out.push({ key, walk: walk2 });
+      if (!ofStashDB(walk2.of)) walk2 = await withChoicesNow(host, key, walk2, kept4, choices);
+      if (ofStashDB(walk2.of) ? stashdbToo && walk2.doneAt === void 0 : listUnderWay(walk2, kept4) !== null) out.push({ key, walk: walk2 });
     }
     return out.sort((a, b) => a.walk.since - b.walk.since);
   }
@@ -20907,7 +20919,7 @@ Answer with the JSON object only.` }
     } catch (caught) {
       const later = refused3(caught, `Finding ${name} on ThePornDB`) ?? await leaveOut(host, "history", { id: restId(head.key), what: `finding ${name}` }, caught, now, () => answersList(thePornDBFor(host, token2), "/sites"));
       if (later === null) throw caught;
-      return later === "out" ? { done: false, progress: `ThePornDB fails on finding ${name}: tried again in a day.`, continueInMs: REQUEST_GAP_MS } : later;
+      return later === "out" ? { done: false, progress: `ThePornDB fails on finding ${name}: tried again in a day.`, continueInMs: await untilNextTurn(host.kv) } : later;
     }
     await noLongerLeftOut(host.kv, "history", restId(head.key));
     const still = await readWalk(host, head.key);
@@ -20918,7 +20930,7 @@ Answer with the JSON object only.` }
     if (twin) await noteStudioTwin(host.kv, head.walk.of.id, twin);
     const said = twin ? `Found ${name} on ThePornDB; its Scenes StashDB lacks are walked next` : `${name} is not on ThePornDB`;
     const more = left - 1 + (still && twin ? 1 : 0);
-    return more <= 0 ? { done: true, progress: `${said}.` } : { done: false, progress: `${said}.`, continueInMs: REQUEST_GAP_MS };
+    return more <= 0 ? { done: true, progress: `${said}.` } : { done: false, progress: `${said}.`, continueInMs: await untilNextTurn(host.kv) };
   }
   async function historyPage(lists, of, list, page, upTo) {
     const n2 = await lists.numberOf(of.kind === "studio" ? "sites" : "performers", of.id);
@@ -20930,10 +20942,10 @@ Answer with the JSON object only.` }
     const at = entry.again;
     const walk2 = await readWalk(host, at.key);
     const doing = `Asking ThePornDB again for ${entry.what}`;
-    const said = { done: false, progress: `${doing}.`, continueInMs: REQUEST_GAP_MS };
+    const said = async () => ({ done: false, progress: `${doing}.`, continueInMs: await untilNextTurn(host.kv) });
     if (!walk2) {
       await noLongerLeftOut(host.kv, "history", entry.id);
-      return said;
+      return said();
     }
     const tpdb = thePornDBFor(host, token2);
     let got;
@@ -20942,7 +20954,7 @@ Answer with the JSON object only.` }
     } catch (caught) {
       const later = refused3(caught, doing) ?? await leaveOut(host, "history", entry, caught, now, () => answersList(tpdb, `/${at.list}`));
       if (later === null) throw caught;
-      return later === "out" ? said : later;
+      return later === "out" ? said() : later;
     }
     try {
       await keepThePornDBScenes(host, got.scenes, now);
@@ -20953,10 +20965,10 @@ Answer with the JSON object only.` }
     }
     if (at.page < at.to && got.scenes.length === PER_PAGE) await tryFurther(host.kv, "history", entry.id, { ...at, page: at.page + 1 });
     else await noLongerLeftOut(host.kv, "history", entry.id);
-    return said;
+    return said();
   }
-  async function toWalk(host, kept3, stashdbToo, now) {
-    const open = await openWalks(host, kept3, stashdbToo);
+  async function toWalk(host, kept4, stashdbToo, now) {
+    const open = await openWalks(host, kept4, stashdbToo);
     const left = await leftOut3(host.kv, "history");
     const rest = resting(left, now);
     return { again: dueAgain(left, now).find((e) => e.again), walks: open.filter((w) => !rest.has(restId(w.key))) };
@@ -20964,15 +20976,15 @@ Answer with the JSON object only.` }
   async function historyStep(host, now) {
     const token2 = await readThePornDBKey(host);
     const stashKey = await readApiKey(host);
-    const kept3 = await listsKept(host);
-    const { again, walks: walks3 } = await toWalk(host, kept3, stashKey !== null, now);
+    const kept4 = await listsKept(host);
+    const { again, walks: walks3 } = await toWalk(host, kept4, stashKey !== null, now);
     const head = walks3[0];
     if (!token2 || !head && !again) return { done: true, progress: "No ThePornDB history to walk." };
     if (await stashDbKeyRemoved(host)) return { done: true, progress: `Walking histories on ThePornDB waits: ${KEY_REMOVED_TEXT}.` };
     if (again) return retryPage(host, token2, again, now);
     if (!head) return { done: true, progress: "No ThePornDB history to walk." };
     if (ofStashDB(head.walk.of)) return twinStep(host, token2, stashKey, head, walks3.length, now);
-    const list = listUnderWay(head.walk, kept3);
+    const list = listUnderWay(head.walk, kept4);
     const walk2 = list === (head.walk.list ?? "scenes") ? head.walk : { ...head.walk, list, page: 1 };
     if (walk2 !== head.walk) {
       delete walk2.upTo;
@@ -21001,7 +21013,7 @@ Answer with the JSON object only.` }
         () => answersList(tpdb, `/${list}`)
       );
       if (out === null) throw caught;
-      if (out === "whole") return { done: false, progress: `ThePornDB fails on ${whose} history: tried again in a day.`, continueInMs: REQUEST_GAP_MS };
+      if (out === "whole") return { done: false, progress: `ThePornDB fails on ${whose} history: tried again in a day.`, continueInMs: await untilNextTurn(host.kv) };
       if (out !== "page") return out;
       page = null;
     }
@@ -21015,7 +21027,7 @@ Answer with the JSON object only.` }
       throw caught;
     }
     const still = await readWalk(host, head.key);
-    if (!still) return { done: walks3.length <= 1, progress: `Stopped walking ${whose} history on ThePornDB.`, continueInMs: REQUEST_GAP_MS };
+    if (!still) return { done: walks3.length <= 1, progress: `Stopped walking ${whose} history on ThePornDB.`, continueInMs: await untilNextTurn(host.kv) };
     const days = (page?.scenes ?? []).map((s) => s.release_date).filter((d) => typeof d === "string");
     const oldest = [walk2.oldest, ...days].filter((d) => d !== void 0).sort()[0];
     const next = { ...still, list, walked: walkedOf(still), kept: still.kept + written, page: walk2.page + 1 };
@@ -21037,7 +21049,7 @@ Answer with the JSON object only.` }
         next.page = 1;
         delete next.upTo;
         delete next.oldest;
-        const after2 = listUnderWay(next, kept3);
+        const after2 = listUnderWay(next, kept4);
         if (after2 === null) next.doneAt = now;
         else next.list = after2;
       }
@@ -21046,7 +21058,7 @@ Answer with the JSON object only.` }
     const left = walks3.length - (next.doneAt === void 0 ? 0 : 1);
     const said = `Kept ${count(next.kept, "Scene")} of ${whose} history from ThePornDB`;
     if (left === 0) return { done: true, progress: `${said}; done.` };
-    return { done: false, progress: `${said}; ${n(left)} ${left === 1 ? "history" : "histories"} to walk.`, continueInMs: REQUEST_GAP_MS };
+    return { done: false, progress: `${said}; ${n(left)} ${left === 1 ? "history" : "histories"} to walk.`, continueInMs: await untilNextTurn(host.kv) };
   }
   async function historyWanted(host, now) {
     if (!await readThePornDBKey(host) || await stashDbKeyRemoved(host)) return false;
@@ -21215,6 +21227,7 @@ Answer with the JSON object only.` }
   init_key_removed();
   init_merged();
   init_source2();
+  init_studio_pairs();
 
   // src/theporndb/widening.ts
   init_filters();
@@ -21233,6 +21246,49 @@ Answer with the JSON object only.` }
   init_key2();
   init_jav_movies();
   init_single_creator();
+
+  // src/theporndb/outdated.ts
+  init_scene_id();
+  init_kv_records();
+  init_keep();
+  var OUTDATED_KEY = "theporndb/merge/outdated";
+  var kept3 = kvRecords(isKeyed, () => ({}));
+  var NOT_ASKED = 0;
+  var outdatedScenes = (kv) => kept3.read(kv, OUTDATED_KEY);
+  function agrees(item, scene) {
+    const { date, stash } = item.hints ?? {};
+    return !date || !stash?.studio || date === scene.release_date && stash.studio.id === scene.studio?.id;
+  }
+  async function write2(kv, notes) {
+    if (notes.size === 0) return;
+    await kept3.change(kv, OUTDATED_KEY, (had) => {
+      const next = { ...had };
+      for (const [id, note] of notes) {
+        if (note === null) delete next[id];
+        else next[id] = note;
+      }
+      return Object.keys({ ...had, ...next }).every((id) => had[id] === next[id]) ? null : next;
+    });
+  }
+  async function noteOutdated(host, scenes3, written) {
+    const notes = new Map(written.map((i) => [i.id, null]));
+    for (const scene of scenes3) {
+      if (notes.has(scene.id)) continue;
+      const item = await keptThePornDBItem(host, scene.id);
+      notes.set(scene.id, item && !agrees(item, scene) ? NOT_ASKED : null);
+    }
+    await write2(host.kv, notes);
+  }
+  async function askedAboutOutdated(kv, run, item, scene) {
+    if (scene && !agrees(item, scene)) return write2(kv, /* @__PURE__ */ new Map([[item.id, run]]));
+    if (scene) return write2(kv, /* @__PURE__ */ new Map([[item.id, null]]));
+    if ((await outdatedScenes(kv))[item.id] !== void 0) await write2(kv, /* @__PURE__ */ new Map([[item.id, run]]));
+  }
+  async function forgetOutdated(kv, ids) {
+    await write2(kv, new Map(ids.filter((id) => id.startsWith(THEPORNDB_PREFIX)).map((id) => [id, null])));
+  }
+
+  // src/theporndb/widening.ts
   init_source2();
   var WINDOW_KEY = "theporndb/window";
   var DAY_MS7 = 864e5;
@@ -21303,28 +21359,30 @@ Answer with the JSON object only.` }
       if (out === "whole") return "rests";
       return out === "page" ? { kept: 0, next: { ...at, page: at.page + 1 } } : { refused: out };
     }
-    let scenes3 = got.items.map(sceneFromThePornDB);
+    const listed2 = got.items.map(sceneFromThePornDB);
+    let scenes3 = listed2;
     if (skipHeld) {
       const held2 = /* @__PURE__ */ new Set();
       for (const s of scenes3) if (await keptThePornDBItem(host, s.id.toLowerCase())) held2.add(s.id);
       scenes3 = scenes3.filter((s) => !held2.has(s.id));
     }
     creatorSites ??= await readCreatorSites(host);
-    let kept3;
+    let kept4;
     try {
-      kept3 = scenes3.length === 0 ? { written: [] } : await keepThePornDBScenes(host, scenes3, now, { newScenes: true, recentDaysWalk: true, creatorSites });
+      kept4 = scenes3.length === 0 ? { written: [] } : await keepThePornDBScenes(host, scenes3, now, { newScenes: true, recentDaysWalk: true, creatorSites });
     } catch (caught) {
       const later = refused3(caught, doing);
       if (later) return { refused: later };
       throw caught;
     }
-    if (kept3.written.length > 0 && creatorSites !== "on") {
-      const written = new Set(kept3.written.map((i) => i.id));
+    await noteOutdated(host, listed2, kept4.written);
+    if (kept4.written.length > 0 && creatorSites !== "on") {
+      const written = new Set(kept4.written.map((i) => i.id));
       await queueStudioReads(host, scenes3.filter((s) => written.has(s.id)), got.items.flatMap((s) => s.site ? [s.site] : []), now);
     }
     const listEnded = !got.more || got.items.length < PER_PAGE;
     const nextList = listEnded ? lists[lists.indexOf(at.list) + 1] : at.list;
-    return { kept: kept3.written.length, next: nextList === void 0 ? null : { list: nextList, page: listEnded ? 1 : at.page + 1 } };
+    return { kept: kept4.written.length, next: nextList === void 0 ? null : { list: nextList, page: listEnded ? 1 : at.page + 1 } };
   }
   function resumeAt(state, due, lists) {
     const day = state.day && due.includes(state.day) ? state.day : due[0];
@@ -21345,7 +21403,7 @@ Answer with the JSON object only.` }
       await noLongerLeftOut(host.kv, "window", entry.id);
       if (got.kept > 0) await windowKept.change(host.kv, WINDOW_KEY, (state) => ({ ...state, total: (state.total ?? 0) + got.kept }));
     }
-    return { done: false, progress: `${doing}.`, continueInMs: REQUEST_GAP_MS };
+    return { done: false, progress: `${doing}.`, continueInMs: await untilNextTurn(host.kv) };
   }
   var otherDay = (day) => new Date(Date.parse(day) - 28 * DAY_MS7).toISOString().slice(0, 10);
   async function windowStep(host, now) {
@@ -21360,7 +21418,7 @@ Answer with the JSON object only.` }
     else {
       const doing2 = "Reading a ThePornDB Studio's newest Scenes, to tell whether it is a single creator's own";
       try {
-        if (await readNextStudio(host, thePornDBFor(host, token2), now, (caught) => thePornDBRefused(caught, doing2) !== null)) return { done: false, progress: `${doing2}.`, continueInMs: REQUEST_GAP_MS };
+        if (await readNextStudio(host, thePornDBFor(host, token2), now, (caught) => thePornDBRefused(caught, doing2) !== null)) return { done: false, progress: `${doing2}.`, continueInMs: await untilNextTurn(host.kv) };
       } catch (caught) {
         const later = thePornDBRefused(caught, doing2);
         if (later) return later;
@@ -21375,10 +21433,10 @@ Answer with the JSON object only.` }
     const widening = !first && widened.length > 0;
     const under = first ? state : state.rewalk ?? {};
     const ofDays = first ? due : widening ? widened : dueAgain2;
-    const kept3 = await listsKept(host);
+    const kept4 = await listsKept(host);
     const dayNext = under.day && ofDays.includes(under.day) ? under.day : ofDays[0];
-    const toWiden = widening ? kept3.filter((l) => state.widened[dayNext].includes(l)) : [];
-    const lists = toWiden.length > 0 ? toWiden : kept3;
+    const toWiden = widening ? kept4.filter((l) => state.widened[dayNext].includes(l)) : [];
+    const lists = toWiden.length > 0 ? toWiden : kept4;
     const { day, at } = resumeAt(under, ofDays, lists);
     const doing = first ? `Importing ThePornDB's releases of ${day}` : `Importing ThePornDB's releases of ${day} again`;
     const walked = await walkDayPage(host, token2, day, at, lists, now, doing, (caught) => {
@@ -21394,7 +21452,7 @@ Answer with the JSON object only.` }
         () => answersList(tpdb, `/${at.list}`, { date: otherDay(day) })
       );
     }, !first && !(widening && state.heldToo?.includes(day)), creatorSites);
-    if (walked === "rests") return { done: false, progress: `ThePornDB fails on its releases of ${day}: tried again in a day.`, continueInMs: REQUEST_GAP_MS };
+    if (walked === "rests") return { done: false, progress: `ThePornDB fails on its releases of ${day}: tried again in a day.`, continueInMs: await untilNextTurn(host.kv) };
     if ("refused" in walked) return walked.refused;
     if (leftOutPages.some((e) => e.id === restId2(day))) await noLongerLeftOut(host.kv, "window", restId2(day));
     const total = (state.total ?? 0) + walked.kept;
@@ -21433,7 +21491,7 @@ Answer with the JSON object only.` }
         kept: walkedNow ? next.kept : 0,
         with: choices,
         asks,
-        widened: { ...had.widened, ...walkedNow ? { [day]: kept3 } : {} },
+        widened: { ...had.widened, ...walkedNow ? { [day]: kept4 } : {} },
         heldToo: [...had.heldToo ?? [], ...walkedNow ? [day] : []]
       };
     });
@@ -21441,15 +21499,15 @@ Answer with the JSON object only.` }
     const said = first ? `Kept ${n(dayKept)} of ThePornDB's releases of ${day}` : `Kept ${n(dayKept)} more of ThePornDB's releases of ${day}, walked again`;
     const left = due.length + widened.length + dueAgain2.length - (ended ? 1 : 0);
     if (left === 0) return { done: true, progress: `${said}; done.` };
-    return { done: false, progress: `${said}; ${n(left)} ${left === 1 ? "day" : "days"} to import.`, continueInMs: REQUEST_GAP_MS };
+    return { done: false, progress: `${said}; ${n(left)} ${left === 1 ? "day" : "days"} to import.`, continueInMs: await untilNextTurn(host.kv) };
   }
   async function windowProgress(host, now) {
     const { days, state } = await daysToWalk(host, now);
     if (days.length === 0) return null;
     const walked = days.filter((d) => state.walked.includes(d)).length;
-    const kept3 = state.total ?? 0;
+    const kept4 = state.total ?? 0;
     const again = Object.entries(state.again ?? {}).filter(([d, a]) => (a.times ?? 0) > 0 && ageOf3(d, now) <= LAST_AGE).length;
-    const said = `${n(walked)} of ${n(days.length)} ${days.length === 1 ? "day" : "days"}, ${n(kept3)} ${kept3 === 1 ? "Scene" : "Scenes"} kept`;
+    const said = `${n(walked)} of ${n(days.length)} ${days.length === 1 ? "day" : "days"}, ${n(kept4)} ${kept4 === 1 ? "Scene" : "Scenes"} kept`;
     return again > 0 ? `${said}; ${n(again)} ${again === 1 ? "day" : "days"} checked again` : said;
   }
   async function windowLevel(host, now) {
@@ -21494,12 +21552,15 @@ Answer with the JSON object only.` }
   var LOG_KEY = "theporndb/merge/log";
   var FIRST_KEY = "theporndb/merge/first";
   var CANDIDATE_PREFIX = "theporndb/merge/candidate/";
+  var TITLES_PREFIX = "theporndb/merge/titles/";
   var logKey = (k) => `${LOG_KEY}/${k}`;
   var viewerKey = (viewer) => `theporndb/merge/viewer/${viewer}`;
   var twinKeyOf = (to) => fnv1a(to) % TWIN_KEYS;
   var LOG_KEY_HOLDS = 200;
   var PER_REQUEST = 100;
   var READS_A_STEP = 50;
+  var PROPOSE_READS = 25;
+  var LOOK_READS = 200;
   var MERGES_A_STEP = 5;
   var DAILY_CHECK_DAYS = 30;
   var DAILY_CHECK_READS = 200;
@@ -21525,8 +21586,8 @@ Answer with the JSON object only.` }
   async function readLog(kv) {
     const [log, first] = await Promise.all([logs.look(kv, LOG_KEY), kv.get(FIRST_KEY)]);
     const from = Number(first ?? 0) || 0;
-    const kept3 = log.held === "damaged" ? await logFromItsKeys(kv) : log.value;
-    return { ...kept3, next: Math.max(kept3.next, from), first: from };
+    const kept4 = log.held === "damaged" ? await logFromItsKeys(kv) : log.value;
+    return { ...kept4, next: Math.max(kept4.next, from), first: from };
   }
   async function logFromItsKeys(kv) {
     const log = { v: 1, next: 0, newest: {} };
@@ -21574,9 +21635,10 @@ Answer with the JSON object only.` }
   async function dropOldProposals(host) {
     const { kv } = host;
     await mendRedirects(host);
-    const kept3 = await Promise.all(Array.from({ length: TWIN_KEYS }, (_, k) => readTwins(kv, k)));
-    const merged2 = await mergedInto(kv, kept3.flatMap((twins2) => Object.values(twins2).flat()));
-    for (const [k, twins2] of kept3.entries()) {
+    await dropTitles(kv);
+    const kept4 = await Promise.all(Array.from({ length: TWIN_KEYS }, (_, k) => readTwins(kv, k)));
+    const merged2 = await mergedInto(kv, kept4.flatMap((twins2) => Object.values(twins2).flat()));
+    for (const [k, twins2] of kept4.entries()) {
       const still = Object.entries(twins2).flatMap(([to, froms]) => {
         const done = froms.filter((from) => merged2.has(from));
         return done.length > 0 ? [[to, done]] : [];
@@ -21584,10 +21646,10 @@ Answer with the JSON object only.` }
       if (JSON.stringify(Object.fromEntries(still)) !== JSON.stringify(twins2)) await kv.put(twinKey(k), JSON.stringify(Object.fromEntries(still)));
     }
   }
-  function joined2(kept3, moved2) {
+  function joined2(kept4, moved2) {
     const key = (c) => c.infoHash?.toLowerCase() ?? c.nzbRef ?? c.torrentRef ?? c.magnet ?? c.title;
-    const seen = new Set(kept3.map(key));
-    return [...kept3, ...moved2.filter((c) => !seen.has(key(c)))];
+    const seen = new Set(kept4.map(key));
+    return [...kept4, ...moved2.filter((c) => !seen.has(key(c)))];
   }
   function movedRecord(r, from, to) {
     return r.sceneId === from ? { ...r, sceneId: to.id, matched: matchedScene(to) } : r;
@@ -21607,7 +21669,7 @@ Answer with the JSON object only.` }
       const releases = new ReleaseStore(host);
       const moving = await releases.get(from);
       if (moving && moving.releases.length > 0) {
-        await releases.update(to.id, (kept3) => kept3.releases.length === 0 ? moving : { ...kept3, releases: joined2(kept3.releases, moving.releases) });
+        await releases.update(to.id, (kept4) => kept4.releases.length === 0 ? moving : { ...kept4, releases: joined2(kept4.releases, moving.releases) });
       }
       const withFile2 = (await files2.scenesWithFiles([to.id])).size > 0;
       const item = sceneToItem(to, withFile2 || (await releases.availability([to.id])).has(to.id), filters);
@@ -21655,9 +21717,9 @@ Answer with the JSON object only.` }
       changes.set(m.to, (w) => {
         const before = earlier(w);
         if (before.mergedFrom?.includes(m.from)) return before;
-        const kept3 = withEther(before, first ? shared.get(m.to) : void 0);
-        const next = { ...mergeWatched(kept3, moved2), mergedFrom: [...before.mergedFrom ?? [], m.from] };
-        if (ether && kept3.rating === void 0 && next.rating !== void 0) rate2.set(m.to, next.rating / 10);
+        const kept4 = withEther(before, first ? shared.get(m.to) : void 0);
+        const next = { ...mergeWatched(kept4, moved2), mergedFrom: [...before.mergedFrom ?? [], m.from] };
+        if (ether && kept4.rating === void 0 && next.rating !== void 0) rate2.set(m.to, next.rating / 10);
         return next;
       });
     }
@@ -21776,7 +21838,10 @@ Answer with the JSON object only.` }
     const { title, day } = unread2.again ?? {};
     return !title && !day || !!day && day === to.release_date || !!title && sameTitle(title, to.title);
   }
-  var unreadScenes = async (host) => [...await leftOut3(host.kv, "merge"), ...(await leftOut3(host.kv, "sync")).filter((e) => e.again?.uuid !== void 0 && e.again.stream !== "performers")];
+  async function unreadScenes(host) {
+    const synced = (await leftOut3(host.kv, "sync")).filter((e) => e.again?.uuid !== void 0 && e.again.stream !== "performers");
+    return [...await leftOut3(host.kv, "merge"), ...synced.map((e) => ({ ...e, id: thePornDbId(String(e.again.uuid)) }))];
+  }
   var leftOutOfRun = async (host, pass) => (await leftOut3(host.kv, "merge")).filter((e) => e.at >= (pass.startedAt ?? 0));
   async function retryLeftOut(host, now, pass, keys) {
     const next = (await leftOut3(host.kv, "merge")).find((e) => e.at <= (pass.checkedAt ?? 0));
@@ -21793,34 +21858,145 @@ Answer with the JSON object only.` }
     if (scene && !("step" in scene)) {
       const twin = strictTwin(scene, (await stashDbHolds(host, [scene], now, keys.stashdb)).matches.get(scene.id));
       if (twin && scene.release_date) await writeNote(host.kv, scene.id, { to: twin.id, at: now, day: scene.release_date });
+      await askedAboutOutdated(host.kv, runOf(pass), item, scene);
     }
     if (!item) await noLongerLeftOut(host.kv, "merge", next.id);
-    return { done: false, progress: "Merging ThePornDB Scenes StashDB holds: asking again for those ThePornDB failed on.", continueInMs: REQUEST_GAP_MS };
+    return { done: false, progress: "Merging ThePornDB Scenes StashDB holds: asking again for those ThePornDB failed on.", continueInMs: await untilNextTurn(host.kv) };
+  }
+  var ofItsStudioAndDay = (held2, stash, stashStudioId) => !stash.deleted && stash.studio?.id === stashStudioId && stash.release_date === held2.release_date && stash.performers.length > 0;
+  async function whomToAsk(host, items, now, stashdb) {
+    const outdated = await outdatedScenes(host.kv);
+    const ask2 = [];
+    const wait = [];
+    const paired2 = [];
+    const unpaired = /* @__PURE__ */ new Map();
+    for (const item of items) {
+      const scene = heldSceneOf(item);
+      if (!scene || sourceOfId(scene.studio.id) !== "theporndb" || outdated[item.id] !== void 0) {
+        ask2.push(item.id);
+        continue;
+      }
+      const studio = scene.studio.id;
+      const first = !unpaired.has(studio);
+      if (first) unpaired.set(studio, await freshStashDbStudios(host, studio, now) === null);
+      if (!unpaired.get(studio)) paired2.push(scene);
+      else (first ? ask2 : wait).push(item.id);
+    }
+    const { scenes: maybe } = await stashDbHolds(host, paired2, now, stashdb, { freshPairingsOnly: true, countsAsMatch: ofItsStudioAndDay });
+    return { ask: [...ask2, ...paired2.flatMap((s) => maybe.has(s.id) ? [s.id] : [])], wait };
   }
   async function proposeStep(host, now, pass, keys) {
+    if (pass.page) return pass.page.ask.length > 0 ? await askStep(host, now, pass, pass.page, keys) : await readAgainStep(host, now, pass, pass.page.wait, keys);
     if (pass.cursor === void 0) await dropOldProposals(host);
     const so = pass.cursor === void 0 ? { read: 0, found: 0 } : { read: pass.read, found: pass.found };
-    const shown = await nextShown(host, pass.cursor);
-    if ("end" in shown) {
-      await savePass(host, { ...pass, phase: "merge", cursor: void 0, twins: 0, read: void 0, found: void 0 });
-      return { done: false, progress: "Every ThePornDB Scene checked. Merging those found on StashDB next." };
+    const { items } = await kindsOf(host).items(KIND, pass.cursor ?? THEPORNDB_PREFIX, PROPOSE_READS);
+    const ours = items.filter((i) => i.id.startsWith(THEPORNDB_PREFIX));
+    if (ours.length === 0) {
+      await savePass(host, { ...pass, phase: "look", cursor: void 0, read: void 0, found: void 0, look: { asked: (await leftOutOfRun(host, pass)).map((e) => e.id) } });
+      return { done: false, progress: LOOKING };
     }
-    if (!("item" in shown)) {
-      await savePass(host, { ...pass, ...so, cursor: shown.cursor });
-      return { done: false, progress: await proposed(host, so) };
+    const merged2 = await mergedInto(host.kv, ours.map((i) => i.id));
+    for (const item of ours) if (merged2.has(item.id.toLowerCase())) await hideMerged(host, item);
+    const shown = ours.filter((i) => !merged2.has(i.id.toLowerCase()));
+    return await savePage(host, { ...pass, ...so, cursor: ours.at(-1).id }, shown.length, await whomToAsk(host, shown, now, keys.stashdb));
+  }
+  async function readAgainStep(host, now, pass, wait, keys) {
+    const items = [];
+    for (const id of wait) {
+      const item = await keptThePornDBItem(host, id);
+      if (item) items.push(item);
     }
-    const { item, cursor } = shown;
-    const scene = await fetchedAgain(host, now, item, keys.key);
-    if (scene && "step" in scene) {
-      if (scene.step !== "out") return scene.step;
-      await savePass(host, { ...pass, read: so.read === void 0 ? void 0 : so.read + 1, found: so.found, cursor });
-      return { done: false, progress: "Merging ThePornDB Scenes StashDB holds: one ThePornDB fails on is left out of this run.", continueInMs: REQUEST_GAP_MS };
-    }
+    return await savePage(host, pass, wait.length, await whomToAsk(host, items, now, keys.stashdb));
+  }
+  async function savePage(host, pass, of, page) {
+    const left = page.ask.length + page.wait.length;
+    const { page: _read, ...rest } = pass;
+    const next = { ...rest, ...pass.read === void 0 ? {} : { read: pass.read + of - left }, ...left > 0 ? { page } : {} };
+    await savePass(host, next);
+    return { done: false, progress: await proposed(host, next), continueInMs: await untilNextTurn(host.kv) };
+  }
+  async function askStep(host, now, pass, page, keys) {
+    const [id, ...ask2] = page.ask;
+    const item = await keptThePornDBItem(host, id);
+    const answer4 = item ? await fetchedAgain(host, now, item, keys.key) : null;
+    const failing = answer4 !== null && "step" in answer4;
+    if (failing && answer4.step !== "out") return answer4.step;
+    const scene = failing ? null : answer4;
     const twin = scene ? strictTwin(scene, (await stashDbHolds(host, [scene], now, keys.stashdb)).matches.get(scene.id)) : null;
-    if (twin) await propose(host.kv, item.id, twin.id);
-    const counted3 = so.read === void 0 ? so : { read: so.read + 1, found: (so.found ?? 0) + (twin ? 1 : 0) };
-    await savePass(host, { ...pass, ...counted3, cursor });
-    return { done: false, progress: await proposed(host, counted3), continueInMs: REQUEST_GAP_MS };
+    if (item && twin) {
+      await noteTitles(host.kv, /* @__PURE__ */ new Map([[twin.id, titleMark(twin.title)]]));
+      await propose(host.kv, item.id, twin.id);
+    }
+    if (item) await askedAboutOutdated(host.kv, runOf(pass), item, scene);
+    else await forgetOutdated(host.kv, [id]);
+    const { page: _asked, ...rest } = pass;
+    const next = {
+      ...rest,
+      ...pass.read === void 0 ? {} : { read: pass.read + 1, found: (pass.found ?? 0) + (twin ? 1 : 0) },
+      ...pass.look ? { look: { ...pass.look, asked: [...pass.look.asked, id], ...twin ? { found: true } : {} } } : {},
+      ...ask2.length + page.wait.length > 0 ? { page: { ask: ask2, wait: page.wait } } : {}
+    };
+    await savePass(host, next);
+    return { done: false, progress: pass.look ? LOOKING : await proposed(host, next), continueInMs: await untilNextTurn(host.kv) };
+  }
+  var LOOKING = "Looking for other ThePornDB Scenes of those found on StashDB, before any is Merged.";
+  var runOf = (pass) => pass.startedAt ?? 1;
+  var titlesKept = kvRecords(isKeyed, () => ({}));
+  var titleMark = (title) => plain(title) === "" ? 0 : fnv1a(plain(title)) || 1;
+  async function noteTitles(kv, marks) {
+    const byKey = /* @__PURE__ */ new Map();
+    for (const [to, mark] of marks) {
+      const key = `${TITLES_PREFIX}${twinKeyOf(to)}`;
+      byKey.set(key, [...byKey.get(key) ?? [], [to, mark]]);
+    }
+    for (const [key, here] of byKey) await titlesKept.change(kv, key, (had) => here.every(([to, mark]) => had[to] === mark) ? null : { ...had, ...Object.fromEntries(here) });
+  }
+  async function dropTitles(kv) {
+    for (const key of await kv.list(TITLES_PREFIX)) await kv.delete(key);
+  }
+  async function lookStep(host, now, pass, keys) {
+    if (pass.page) return await askStep(host, now, pass, pass.page, keys);
+    const looking = async (next) => {
+      await savePass(host, next);
+      return { done: false, progress: LOOKING, continueInMs: await untilNextTurn(host.kv) };
+    };
+    const { kv } = host;
+    const noted = Object.entries(await outdatedScenes(kv)).flatMap(([id, run]) => run === runOf(pass) ? [] : [id]);
+    const failedOn = (await unreadScenes(host)).map((e) => e.id).filter((id) => !pass.look?.asked.includes(id));
+    const old = [.../* @__PURE__ */ new Set([...noted, ...failedOn])];
+    if (old.length > 0) {
+      const merged2 = await mergedInto(kv, old);
+      await forgetOutdated(kv, [...merged2.keys()]);
+      const ask2 = old.filter((id) => !merged2.has(id)).slice(0, PROPOSE_READS);
+      if (ask2.length > 0) return await looking({ ...pass, page: { ask: ask2, wait: [] } });
+    }
+    const every = Array.from({ length: TWIN_KEYS }, (_, k) => k);
+    const twins2 = Object.assign({}, ...await Promise.all(every.map((k) => readTwins(kv, k))));
+    const titles = Object.assign({}, ...await Promise.all(every.map((k) => titlesKept.read(kv, `${TITLES_PREFIX}${k}`))));
+    const mergedAlready = await mergedInto(kv, Object.values(twins2).flat());
+    const alone = Object.keys(twins2).filter((to) => twins2[to].length === 1 && !mergedAlready.has(twins2[to][0]));
+    const untitled = alone.filter((to) => titles[to] === void 0).slice(0, PROPOSE_READS);
+    if (untitled.length > 0) {
+      const marks = /* @__PURE__ */ new Map();
+      const { failed } = await askTogether(untitled, (to) => keys.stashdb.scene(to), (to, scene) => void marks.set(to, titleMark(scene?.title)));
+      await noteTitles(kv, marks);
+      if (failed) throw failed.reason;
+      return await looking(pass);
+    }
+    const page = await kindsOf(host).items(KIND, pass.cursor ?? THEPORNDB_PREFIX, LOOK_READS);
+    const ours = page.items.filter((i) => i.id.startsWith(THEPORNDB_PREFIX));
+    if (ours.length > 0) {
+      const marks = new Set(alone.map((to) => titles[to]).filter((mark) => mark !== 0));
+      const known2 = /* @__PURE__ */ new Set([...Object.values(twins2).flat(), ...pass.look?.asked ?? []]);
+      const same2 = ours.flatMap((i) => !known2.has(i.id) && marks.has(titleMark(i.title)) ? [i.id] : []);
+      const merged2 = await mergedInto(kv, same2);
+      const ask2 = same2.filter((id) => !merged2.has(id));
+      return await looking({ ...pass, cursor: ours.at(-1).id, ...ask2.length > 0 ? { page: { ask: ask2, wait: [] } } : {} });
+    }
+    if (pass.look?.found) return await looking({ ...pass, cursor: void 0, look: { asked: pass.look.asked } });
+    await dropTitles(kv);
+    await savePass(host, { ...pass, phase: "merge", cursor: void 0, twins: 0, look: void 0 });
+    return { done: false, progress: "Every ThePornDB Scene checked. Merging those found on StashDB next." };
   }
   async function mergeStep(host, now, pass, keys) {
     let k = pass.twins ?? 0;
@@ -22010,6 +22186,7 @@ Answer with the JSON object only.` }
       if (pass.done && checkDue(pass, now)) return (pass.checking ? null : await retryLeftOut(host, now, pass, keys)) ?? await dailyCheckStep(host, now, pass, keys);
       if (pass.done) return await noticedStep(host, now, pass, keys);
       if (pass.phase === "propose") return await proposeStep(host, now, pass, keys);
+      if (pass.phase === "look") return await lookStep(host, now, pass, keys);
       if (pass.phase === "merge") return await mergeStep(host, now, pass, keys);
       return await heldStep(host, pass, now);
     } catch (caught) {
@@ -22774,8 +22951,8 @@ Answer with the JSON object only.` }
   }
   var twins = /* @__PURE__ */ new WeakMap();
   async function twinsOf(ctx, file) {
-    const kept3 = twins.get(file);
-    if (kept3 && kept3.of === ctx.contents.current) return kept3.twins;
+    const kept4 = twins.get(file);
+    if (kept4 && kept4.of === ctx.contents.current) return kept4.twins;
     const found = await ctx.contents.current.twins(contentKey(file), file.root, file.path);
     twins.set(file, { of: ctx.contents.current, twins: found });
     return found;
@@ -23559,7 +23736,7 @@ Answer with the JSON object only.` }
   var order = (a, b) => a.x - b.x || (a.d === b.d ? 0 : a.d > b.d ? -1 : 1);
   var idOf = (e) => `${e.s}|${e.p}|${e.f}`;
   var read8 = async (host) => await readJSON(host.kv, PACK_CHECKS_KEY, (q) => Array.isArray(q.entries)) ?? { entries: [] };
-  var write2 = (host, q) => host.kv.put(PACK_CHECKS_KEY, JSON.stringify(q));
+  var write3 = (host, q) => host.kv.put(PACK_CHECKS_KEY, JSON.stringify(q));
   function ordered(first, rest) {
     const seen = /* @__PURE__ */ new Set();
     const out = [...first, ...rest].filter((e) => !seen.has(idOf(e)) && seen.add(idOf(e)));
@@ -23568,7 +23745,7 @@ Answer with the JSON object only.` }
   async function queuePackChecks(host, entries2) {
     if (entries2.length === 0) return;
     const q = await read8(host);
-    await write2(host, { ...q, entries: ordered([], [...q.entries, ...entries2]) });
+    await write3(host, { ...q, entries: ordered([], [...q.entries, ...entries2]) });
   }
   var waits = (e) => e.x === 0;
   var DAILY_BUDGET_HINT = "Usenet checks wait past the day: raise Ether's daily budget (Sources \u203A Indexers \u203A Daily budgets).";
@@ -23579,9 +23756,9 @@ Answer with the JSON object only.` }
   }
   async function dropUnstarredChecks(host, starred) {
     const q = await read8(host);
-    const kept3 = q.entries.filter((e) => starred.has(e.k));
-    const dropped = q.entries.length - kept3.length;
-    if (dropped > 0) await write2(host, { ...q, entries: kept3, r: 0 });
+    const kept4 = q.entries.filter((e) => starred.has(e.k));
+    const dropped = q.entries.length - kept4.length;
+    if (dropped > 0) await write3(host, { ...q, entries: kept4, r: 0 });
     return dropped;
   }
   async function packCheckDue(host, now) {
@@ -23630,12 +23807,12 @@ Answer with the JSON object only.` }
       q.entries.sort(order);
     }
     if (!entry || !waits(entry)) {
-      await write2(host, q);
+      await write3(host, q);
       return { progress: entry ? "Favourites' Packs: the Scenes of checks waiting are Available now." : "Favourites' Packs: no Usenet check waits.", available: 0 };
     }
     const picked = entry;
     const others = () => q.entries.filter((e) => e !== picked);
-    const done = async (more = []) => write2(host, { ...q, entries: ordered(more, others()) });
+    const done = async (more = []) => write3(host, { ...q, entries: ordered(more, others()) });
     const c = record?.releases.find((r) => keptKeyOf(r) === picked.p && packFileIdOf(r) === picked.f);
     if (!record || !c || checkedGood(c) || c.insideArchive) {
       await done();
@@ -23650,18 +23827,18 @@ Answer with the JSON object only.` }
     const result = await checkForScene(host, c, sceneSec);
     const name = c.file ?? c.title ?? "a Pack file";
     if (result.outcome === "limited") {
-      await write2(host, q);
+      await write3(host, q);
       return { progress: "Favourites' Packs: Ether's Usenet checks are busy; waiting.", available: 0, waitMs: RATE_LIMITED_WAIT_MS };
     }
     if (result.outcome === "unavailable") {
-      await write2(host, { ...q, spent: today });
+      await write3(host, { ...q, spent: today });
       return { progress: `Favourites' Packs: today's Usenet checks are used; ${q.entries.length} wait for tomorrow.`, available: 0 };
     }
     if (result.outcome === "failed") {
       const tries2 = (picked.t ?? 0) + 1;
       if (tries2 < CHECK_TRIES) {
         picked.t = tries2;
-        await write2(host, q);
+        await write3(host, q);
         return { progress: `Favourites' Packs: ${name} could not be checked.`, available: 0 };
       }
       const { available: available2 } = await writeReleases(
@@ -24257,9 +24434,9 @@ Answer with the JSON object only.` }
   var STEP_MS = 5e3;
   var MATCH_STEP_MS = 1e3;
   var CHECK_STEP_MS = 1e3;
-  var YIELD_MS = 2e4;
+  var YIELD_MS2 = 2e4;
   var MAX_FAVOURITES = 400;
-  var runOf = (body) => {
+  var runOf2 = (body) => {
     const c = body?.continuation;
     return { favourites: Number(c?.favourites) || 0, listed: Number(c?.listed) || 0, available: Number(c?.available) || 0, versions: Number(c?.versions) || 0 };
   };
@@ -24273,7 +24450,7 @@ Answer with the JSON object only.` }
     }
     return s;
   }
-  var write3 = (host, s) => host.kv.put(STATE_KEY4, JSON.stringify(s));
+  var write4 = (host, s) => host.kv.put(STATE_KEY4, JSON.stringify(s));
   async function favouriteKeys(host) {
     const f = await allFavourites(host.kv);
     const sourced = (ids) => [...ids].filter((id) => sourceOfId(id) !== "local");
@@ -24291,8 +24468,8 @@ Answer with the JSON object only.` }
   });
   async function nameOf3(host, stashdb, kind, id) {
     if (sourceOfId(id) === "theporndb") {
-      const kept3 = (await thePornDBNames(host, kind, [id]).catch(() => /* @__PURE__ */ new Map())).get(id);
-      if (kept3) return kept3;
+      const kept4 = (await thePornDBNames(host, kind, [id]).catch(() => /* @__PURE__ */ new Map())).get(id);
+      if (kept4) return kept4;
       const token2 = await readThePornDBKey(host);
       return token2 ? askThePornDBName(thePornDBFor(host, token2), kind, id) : void 0;
     }
@@ -24327,12 +24504,12 @@ Answer with the JSON object only.` }
   var LOG_NAME3 = "Favourites' Packs";
   async function packFavouritesStep(host, now = Date.now(), stashdb, body = {}) {
     const job = asJobHost(host);
-    const run = runOf(body);
+    const run = runOf2(body);
     const again = (progress, continueInMs) => ({ done: false, progress, continueInMs, continuation: run });
     if (!job.sources) return { done: true, progress: "Favourites' Packs: Ether has no indexers or debrid service for the add-on." };
     const limits = await limitsOf2(host);
     if (!limits.on) return { done: true, progress: "Favourites' Packs: turned off in the add-on's settings." };
-    if (await playBeingPrepared(job, [], now)) return again("Favourites' Packs: waiting while a Play is prepared.", YIELD_MS);
+    if (await playBeingPrepared(job, [], now)) return again("Favourites' Packs: waiting while a Play is prepared.", YIELD_MS2);
     const s = await readPackFavouritesState(job, now);
     const end = async (detail) => {
       const checks = await packChecksOutlook(job, now);
@@ -24356,7 +24533,7 @@ Answer with the JSON object only.` }
     } catch (caught) {
       const waiting2 = thePornDBWaiting(caught);
       if (!waiting2) throw caught;
-      await write3(job, s);
+      await write4(job, s);
       return { ...again(`Favourites' Packs: ${waiting2.words}.`, waiting2.retryInMs), ...waiting2.wait };
     }
   }
@@ -24397,7 +24574,7 @@ Answer with the JSON object only.` }
     await dropHeldScenes(job, stopped2.scenes);
     await dropPendingOf(job, stopped2.key);
     delete s.current;
-    await write3(job, trim2(s, keys));
+    await write4(job, trim2(s, keys));
     return again(`Favourites' Packs: ${stopped2.name} is no longer a favourite; its pass stopped.`, 1e3);
   }
   async function checkPackFile({ job, sources, run, now, again }) {
@@ -24415,13 +24592,13 @@ Answer with the JSON object only.` }
     const name = await nameOf3(job, stashdb, kind, id);
     if (!name) {
       s.done[next] = now;
-      await write3(job, trim2(s, keys));
+      await write4(job, trim2(s, keys));
       return again("Favourites' Packs: a favourite whose name is not known was skipped.", 1e3);
     }
     s.current = { key: next, kind, name, queries: favouriteQueries(kind, name), leads: [], listed: 0, found: 0, startedAt: now };
     const before = await matchedPacks(job, next);
     if (before.size > 0) s.current.fresh = [...before];
-    await write3(job, trim2(s, keys));
+    await write4(job, trim2(s, keys));
     return again(`Favourites' Packs: looking for ${name}'s packs.`, 1e3);
   }
   async function search({ job, s, limits, now, again }) {
@@ -24448,7 +24625,7 @@ Answer with the JSON object only.` }
     }
     if (toMatch.size > 0) pass.toMatch = [...toMatch];
     pass.leads.sort((a, b) => listingCost(a) - listingCost(b));
-    await write3(job, s);
+    await write4(job, s);
     return again(`Favourites' Packs: searched "${query}", ${pass.leads.length} packs to list for ${pass.name}.`, STEP_MS);
   }
   async function listPack({ job, s, now, again }) {
@@ -24462,7 +24639,7 @@ Answer with the JSON object only.` }
       pass.found++;
       if (span2.b) pass.toMatch = [...pass.toMatch ?? [], keptKeyOf(lead)];
     }
-    await write3(job, s);
+    await write4(job, s);
     return again(`Favourites' Packs: listed ${lead.title ?? "a pack"} for ${pass.name} (${pass.leads.length} left).`, STEP_MS);
   }
   async function finishPass({ job, s, limits, run, now, again, end }) {
@@ -24476,13 +24653,13 @@ Answer with the JSON object only.` }
     if (pass.scenes?.done && !pass.scenes.failed && !leftForLater) await noteMatchedScenes(job, pass.key, pass.scenes);
     await dropHeldScenes(job, pass.scenes);
     delete s.current;
-    await write3(job, s);
+    await write4(job, s);
     const why = finished ? "" : ` Today's ${limits.grabsPerDay} NZB listings are used; the rest wait for tomorrow.`;
     return finished ? again(`Favourites' Packs: ${pass.name} done, ${pass.listed} packs listed.`, STEP_MS) : end(`Favourites' Packs: ${pass.name}, ${pass.listed} packs listed.${why}`);
   }
   async function matching(c, phase) {
     const progress = await phase({ job: c.job, sources: c.sources, pass: c.s.current, run: c.run, now: c.now });
-    await write3(c.job, c.s);
+    await write4(c.job, c.s);
     return c.again(progress, MATCH_STEP_MS);
   }
   async function withdrawFiles({ job, sources, pass }) {
@@ -25203,6 +25380,7 @@ Answer with the JSON object only.` }
     for (let i = 0; i < ids.length; i += DELETE_BATCH2) await host.kinds.delete(KIND, ids.slice(i, i + DELETE_BATCH2));
     await new ReleaseStore(host).forget(ids);
     await goneFromCatalogue(host.kv, ids);
+    await forgetOutdated(host.kv, ids);
   }
   async function removalStep(host, now) {
     if (!await takeTurn(host, "removal", now)) return { done: false, progress: "Removing untouched Scenes: waiting for ThePornDB Scenes to be Merged into StashDB's.", continueInMs: TURN_WAIT_MS };
@@ -25318,7 +25496,7 @@ Answer with the JSON object only.` }
   var THEPORNDB_STATUS_KEY = `integration.${THEPORNDB_INTEGRATION_KEY}.status`;
   var STREAM_WORDS = { scenes: "Scenes", jav: "JAV titles", movies: "Movies", performers: "Performers", pairs: "Paired Performers", wanted: "Wanted histories" };
   var WANTED_READS = 40;
-  var changeStreams = (kept3) => [...kept3, "performers"];
+  var changeStreams = (kept4) => [...kept4, "performers"];
   var PAIRS_CHECK_MS = 7 * 24 * 60 * 6e4;
   async function checkPairs(host, stashdb, ids, now) {
     const batch = ids.slice(0, PERFORMERS_BY_ID);
@@ -25434,9 +25612,11 @@ Answer with the JSON object only.` }
       }
       await noLongerLeftOut(host.kv, "sync", (x) => x === whose || x === `${whose}/${page}`);
       const held2 = new Set(await heldThePornDBScenes2(host, got.scenes.map((s) => thePornDBUuidOf(s.id))));
-      const kept4 = await keepThePornDBScenes(host, got.scenes.filter((s) => held2.has(thePornDBUuidOf(s.id))), now);
+      const theirs = got.scenes.filter((s) => held2.has(thePornDBUuidOf(s.id)));
+      const kept5 = await keepThePornDBScenes(host, theirs, now);
+      await noteOutdated(host, theirs, kept5.written);
       const more = !only && got.scenes.length > 0 && page * PER_PAGE < got.count;
-      return { ...run, refreshed: run.refreshed + kept4.written.length, renamed: more ? { id, page: page + 1 } : void 0 };
+      return { ...run, refreshed: run.refreshed + kept5.written.length, renamed: more ? { id, page: page + 1 } : void 0 };
     }
     const [next, ...rest] = run.pending;
     if (next !== void 0) {
@@ -25449,8 +25629,9 @@ Answer with the JSON object only.` }
         }
         await noLongerLeftOut(host.kv, "sync", `${run.stream}/${next}`);
         if (scene && await noteStrictTwin(host, scene, now)) return { ...run, pending: rest };
-        const kept4 = scene ? await keepThePornDBScenes(host, [scene], now) : { written: [] };
-        return { ...run, pending: rest, refreshed: run.refreshed + kept4.written.length };
+        const kept5 = scene ? await keepThePornDBScenes(host, [scene], now) : { written: [] };
+        if (scene) await noteOutdated(host, [scene], kept5.written);
+        return { ...run, pending: rest, refreshed: run.refreshed + kept5.written.length };
       }
       const id = thePornDbId(next);
       let found;
@@ -25498,11 +25679,12 @@ Answer with the JSON object only.` }
         return out === "out" ? { ...run, wanted: left } : { step: out };
       }
       await noLongerLeftOut(host.kv, "sync", id);
-      const kept4 = await keepThePornDBScenes(host, got.scenes, now, { newScenes: true });
-      return { ...run, wanted: left, refreshed: run.refreshed + kept4.written.length };
+      const kept5 = await keepThePornDBScenes(host, got.scenes, now, { newScenes: true });
+      await noteOutdated(host, [], kept5.written);
+      return { ...run, wanted: left, refreshed: run.refreshed + kept5.written.length };
     }
-    const kept3 = await listsKept(host);
-    const streams = changeStreams(kept3);
+    const kept4 = await listsKept(host);
+    const streams = changeStreams(kept4);
     const at = streams.indexOf(run.stream);
     const after2 = at === -1 ? "performers" : streams[at + 1];
     if (run.stream !== "performers" && after2) return atStream(host, run, after2);
@@ -25523,8 +25705,8 @@ Answer with the JSON object only.` }
   var wantedKey = (w) => `${w.kind}/${w.id.toLowerCase()}/${w.list ?? "scenes"}`;
   async function wantedNext(host, run) {
     if (await stashDbKeyRemoved(host)) return null;
-    const kept3 = await listsKept(host);
-    const all = (await wantedHistories(host)).flatMap((of) => kept3.map((list) => ({ ...of, list }))).sort((a, b) => wantedKey(a) < wantedKey(b) ? -1 : 1);
+    const kept4 = await listsKept(host);
+    const all = (await wantedHistories(host)).flatMap((of) => kept4.map((list) => ({ ...of, list }))).sort((a, b) => wantedKey(a) < wantedKey(b) ? -1 : 1);
     await noLongerLeftOut(host.kv, "sync", (id) => id.startsWith("wanted/") && !all.some((w) => id === `wanted/${wantedKey(w)}`));
     if (all.length === 0) return null;
     const at = run.wantedAfter === void 0 ? 0 : all.findIndex((w) => wantedKey(w) > run.wantedAfter);
@@ -25586,7 +25768,7 @@ Answer with the JSON object only.` }
     if (next) {
       run = next;
       await writeState4(host, { ...state, run });
-      return { done: false, progress: `Syncing ThePornDB: ${run.stream === "wanted" ? `newest Scenes of wanted histories, ${n(run.wanted?.length ?? 0)} to read` : `${STREAM_WORDS[run.stream]} changed, page ${n(Math.max(1, run.page - 1))}`}; ${count(run.refreshed, "Scene")} kept again.`, continueInMs: REQUEST_GAP_MS };
+      return { done: false, progress: `Syncing ThePornDB: ${run.stream === "wanted" ? `newest Scenes of wanted histories, ${n(run.wanted?.length ?? 0)} to read` : `${STREAM_WORDS[run.stream]} changed, page ${n(Math.max(1, run.page - 1))}`}; ${count(run.refreshed, "Scene")} kept again.`, continueInMs: await untilNextTurn(host.kv) };
     }
     const pairsCheckedAt = run.pairsChecked ? run.startedAt : state.pairsCheckedAt;
     const wantedAfter = run.wantedAfter ?? state.wantedAfter;
@@ -26938,17 +27120,17 @@ ${phrase}`);
     }
   }
   var MAX_SEARCH_QUERY_BYTES = 1e3;
-  var NOT_ASKED = { asked: false, learned: 0 };
+  var NOT_ASKED2 = { asked: false, learned: 0 };
   async function learnInline(host, q, left, results, options = {}) {
     const clock = options.now ?? Date.now;
     try {
-      if (!hasModel(host)) return NOT_ASKED;
+      if (!hasModel(host)) return NOT_ASKED2;
       const searchQuery = q.trim();
-      if (!searchQuery || utf8Encode(searchQuery).length > MAX_SEARCH_QUERY_BYTES) return NOT_ASKED;
+      if (!searchQuery || utf8Encode(searchQuery).length > MAX_SEARCH_QUERY_BYTES) return NOT_ASKED2;
       const start = clock();
       const ask2 = await toAsk(host, q, left, results, start);
-      if (!ask2) return { ...NOT_ASKED, nothingToAsk: true };
-      if (await recentlyTried(host, ask2.key, start)) return NOT_ASKED;
+      if (!ask2) return { ...NOT_ASKED2, nothingToAsk: true };
+      if (await recentlyTried(host, ask2.key, start)) return NOT_ASKED2;
       const ledger = new ModelLedger(host.kv);
       if (await ledger.room(start, SEARCH_CALLER).catch(() => 0) < 1) return { asked: false, learned: 0, failure: "rate_limited" };
       const batch = [{ q: ask2.key, left: ask2.words, n: 1, at: start, results }];
@@ -26973,7 +27155,7 @@ ${phrase}`);
       else await markTried(host, ask2.key, clock());
       return { asked: true, learned };
     } catch {
-      return NOT_ASKED;
+      return NOT_ASKED2;
     }
   }
 
@@ -27396,8 +27578,8 @@ ${phrase}`);
     const out = /* @__PURE__ */ new Map();
     const ask2 = [];
     for (const id of ids) {
-      const kept3 = known2.get(id);
-      if (kept3 && now - kept3.at < BIRTH_TTL_MS) out.set(id, kept3.birth);
+      const kept4 = known2.get(id);
+      if (kept4 && now - kept4.at < BIRTH_TTL_MS) out.set(id, kept4.birth);
       else ask2.push(id);
     }
     const remember2 = (id, birth) => {
@@ -28937,9 +29119,9 @@ ${phrase}`);
     const hint = checks.pastTheDay ? `. ${DAILY_BUDGET_HINT}` : "";
     const tone = checks.pastTheDay ? "warning" : "default";
     if (!summary3) return checks.waiting > 0 ? row("favPacks", "Favourites' Packs", `Not counted yet; ${waiting2}${hint}`, tone) : null;
-    const kept3 = summary3.packs.usenet + summary3.packs.torrent;
+    const kept4 = summary3.packs.usenet + summary3.packs.torrent;
     const fromPacks = `${plural(summary3.fromPacks, "Scene", "Scenes")} Available from Packs`;
-    return row("favPacks", "Favourites' Packs", `${plural(kept3, "Pack", "Packs")} kept (${mib2(summary3.packBytes)}), ${fromPacks}, ${waiting2}${hint}`, tone);
+    return row("favPacks", "Favourites' Packs", `${plural(kept4, "Pack", "Packs")} kept (${mib2(summary3.packBytes)}), ${fromPacks}, ${waiting2}${hint}`, tone);
   }
   function releaseStoreRow(summary3) {
     const whole3 = RELEASE_BUCKETS * RELEASE_BUCKET_BYTES;
@@ -29328,195 +29510,6 @@ ${phrase}`);
     return record.scenePlayed !== void 0 ? { ok: true, detail: "A Scene has played. You are set up." } : { ok: false, detail: "Waiting for a Scene to play." };
   }
 
-  // src/eval/ai-tiebreak.ts
-  init_tiebreak();
-  init_model_ledger();
-
-  // src/eval/ai-tiebreak-cases.ts
-  var EVAL_SET = { "version": "2026-11-28.1", "packs": { "meanbitches": [[10556, "4K.mp4"], [10557, "4k.mp4"], [10558, "4k.mp4"], [10559, "4k.mp4"], [10560, "4k.mp4"], [10561, "4k.mp4"], [10562, "4k.mp4"], [10563, "4k.mp4"], [10564, "4k.mp4"], [10565, "aaliyahlove_cuckold1.mp4"], [10566, "abelladangerandmarcelo.mp4"], [10567, "adommeisborn.mp4"], [10568, "adriannaandkyle.mp4"], [10569, "aiden_cuckold2.mp4"], [10570, "aidenstarr.mp4"], [10571, "cuckold_mb.mp4"], [10572, "ajapplegate_facesitting_mb.mp4"], [10573, "ajapplegateanddominik.mp4"], [10574, "ajapplegateandflynt.mp4"], [10575, "ajapplegateandjason1.mp4"], [10576, "alexaimesandjack1.mp4"], [10577, "alexanova_slaveorders2.mp4"], [10578, "worship.mp4"], [10579, "alexiszara_cuckold.mp4"], [10580, "alphaboss.mp4"], [10581, "alwaysobeysarahjessie.mp4"], [10582, "facesitting.mp4"], [10583, "worship.mp4"], [10584, "anafoxxx_cuckold.mp4"], [10585, "anafoxxx_slaveorders8.mp4"], [10586, "anafoxxxandglenn1.mp4"], [10587, "anafoxxxandglenn2.mp4"], [10588, "anafoxxxandglenn2_cuckold_mb.mp4"], [10589, "andreinadeluxeandglenn1.mp4"], [10590, "bj.mp4"], [10591, "facesitting.mp4"], [10592, "anikkaalbriteanderic.mp4"], [10593, "anikkaalbriteandkyle.mp4"], [10594, "anikkaalbriteandrob.mp4"], [10595, "anikkamenaandmarcelo1.mp4"], [10596, "annachambersisadomme.mp4"], [10597, "annaclaireclouds_slaveorders1.mp4"], [10598, "annaclairecloudsandglenn.mp4"], [10599, "homewrecker.mp4"], [10600, "arianastarr_iyf4.mp4"], [10601, "armydomme.mp4"], [10602, "worship.mp4"], [10603, "ashleyadamsandslave.mp4"], [10604, "ashleypink_facesitting.mp4"], [10605, "ashleypink_femdomfuck_mb.mp4"], [10606, "aubreygoldandmarcelo.mp4"], [10607, "austintaylorandjack.mp4"], [10608, "averyblack_slaveorders3.mp4"], [10609, "averyisadomme.mp4"], [10610, "averyjaneisagoddess.mp4"], [10611, "badbella_iyf2.mp4"], [10612, "betaboss.mp4"], [10613, "betaboss2.mp4"], [10614, "betaboss3.mp4"], [10615, "betaboss4.mp4"], [10616, "betaboss5.mp4"], [10617, "betrayer.mp4"], [10618, "bibinoelandjay.mp4"], [10619, "bibnoelandjack1.mp4"], [10620, "bigassdominance.mp4"], [10621, "bonnierottenandjack.mp4"], [10622, "bosslady.mp4"], [10623, "8.mp4"], [10624, "9.mp4"], [10625, "bratdomme.mp4"], [10626, "bratdomme2.mp4"], [10627, "bratdomme3.mp4"], [10628, "bratdomme4.mp4"], [10629, "bratdomme5.mp4"], [10630, "bratdomme6.mp4"], [10632, "bratdomme7.mp4"], [2e4, "4k.mp4"], [20001, "4k.mp4"], [20002, "4k.mp4"], [20003, "4k.mp4"], [20004, "4k.mp4"], [20005, "4k.mp4"], [20006, "4k.mp4"], [20007, "4k.mp4"], [20008, "4K.mp4"], [20009, "4k.mp4"], [20010, "4k.mp4"], [20011, "4k.mp4"], [20012, "4k.mp4"], [20013, "4k.mp4"], [20014, "brennasparksandglenn1.mp4"], [20015, "brennasparksandjack1.mp4"], [20016, "cuckold.mp4"], [20017, "brianabanksandglenn7.mp4"], [20018, "brianabanksandjason1.mp4"], [20019, "brianabanksandtarantino.mp4"], [20020, "bringyourdadtowork.mp4"], [20021, "britneyamberandalec.mp4"], [20022, "6.mp4"], [20023, "office.mp4"], [20024, "bullyinthegym.mp4"], [20025, "bullyinthegym3.mp4"], [20026, "bullyinthegym4.mp4"], [20027, "bullyinthegym5.mp4"], [20028, "goddess.mp4"], [20029, "calicarter_cuckold1.mp4"], [20030, "calicarterandslave1.mp4"], [20031, "cassandracruzandfluffy1.mp4"], [20032, "cassandracruzandglenn1.mp4"], [20033, "cassandracruzandglenn_cuckold.mp4"], [20034, "cuckold.mp4"], [20035, "worship.mp4"], [20036, "charlierae_facesitting1.mp4"], [20037, "charlottesinsandmarcus1.mp4"], [20038, "chastityboy.mp4"], [20039, "cindystarfall8andglenn.mp4"], [20040, "cindystarfall_cuckold_mb.mp4"], [20041, "cindystarfall_facestting_mb.mp4"], [20042, "cindystarfall_footworship.mp4"], [20043, "cindystarfall_footworship_mb.mp4"], [20044, "cindystarfallanddominick.mp4"], [20045, "cindystarfallandkyle.mp4"], [20046, "cindystarfallandsnoop.mp4"], [20047, "3.mp4"], [20048, "4.mp4"], [20049, "clothingstoredomme.mp4"], [20050, "clothingstoredomme2.mp4"], [20051, "sex.mp4"], [20052, "domme.mp4"], [20053, "courtneytaylorandglenn.mp4"], [20054, "homewrecker.mp4"], [20055, "worship.mp4"], [20056, "cuckold.mp4"], [20057, "crystallopez_facesitting_mb.mp4"], [20058, "crystallopezandjason1.mp4"], [20059, "crystallopezandmarcelo1.mp4"], [20060, "crystalrush_slaveorders2.mp4"], [20061, "crystalrushandmarcus.mp4"], [20062, "marie.mp4"], [20063, "cuckquean3.mp4"], [20064, "cuckquean_seraryder.mp4"], [20065, "cuckqueanchristmas.mp4"], [20066, "cuckqueanvickichase.mp4"], [20067, "daisyducatiandjack.mp4"], [20068, "daisyducatiandslave.mp4"], [20069, "daisyducativsfluffy.mp4"], [20070, "deathrowdomme.mp4"], [20071, "ebonygoddesspower.mp4"], [20072, "emberisadomme.mp4"], [20073, "embersnowandglenn1.mp4"], [20074, "embersnowandglenn2.mp4"], [20075, "emilyaustin_cuckold1.mp4"], [20076, "emmahixandglenn1.mp4"], [20077, "emmahixandmarcus.mp4"], [20078, "enslavedbyahomewrecker.mp4"], [20079, "evanotty4andjack.mp4"], [20080, "fallenangel.mp4"], [20081, "4.mp4"], [20082, "5.mp4"], [20083, "femdomsarahjessie_scene1.mp4"], [20084, "femdomsarahjessiescene3.mp4"], [20085, "femdomsexbot1.mp4"], [20086, "femdomsexbot2a.mp4"], [20087, "femdomtherapy.mp4"], [20088, "femdomtherapy2.mp4"], [20089, "femdomtherapy3.mp4"], [20090, "findomfootslave1.mp4"], [20091, "2.mp4"], [20092, "firedathomedemotedatwork.mp4"], [20093, "footworshipmassage.mp4"], [20094, "freshoffthebus.mp4"], [20095, "gabiandflynt.mp4"], [20096, "gabipaltrovaandjack1.mp4"], [20097, "gaiaanddominik1.mp4"], [20098, "giavendettiandjason1.mp4"], [20099, "gkmlaurenphilips.mp4"], [20100, "dior.mp4"], [20101, "gkpov_chanelpreston.mp4"], [20102, "goddessvickiandherpaypig1.mp4"], [20103, "homewrecker.mp4"], [20104, "bj.mp4"], [20106, "goldierushandwarren1.mp4"], [3e4, "4k.mp4"], [30001, "4k.mp4"], [30002, "4k.mp4"], [30003, "4k.mp4"], [30004, "4k.mp4"], [30005, "4k.mp4"], [30006, "4k.mp4"], [30007, "gorgeousaphroandglenn1.mp4"], [30008, "gymbully2.mp4"], [30009, "gynarchyinc.mp4"], [30010, "hackedanddominated.mp4"], [30011, "hallehayesandglenn.mp4"], [30012, "harmonycageandglenn1.mp4"], [30013, "helloloser1a.mp4"], [30014, "hellyandjack.mp4"], [30015, "hollyhendrixandglenn1.mp4"], [30016, "homewreckingbratxxx.mp4"], [30017, "homewreckingwedding.mp4"], [30018, "burglar.mp4"], [30019, "inheritancelost.mp4"], [30020, "jadakaiandglenn2.mp4"], [30021, "cuckold-2.mp4"], [30022, "jasminewebbfootandassworship1.mp4"], [30023, "jaydenlee1.mp4"], [30024, "jeaniemarieanddamien.mp4"], [30025, "jenevievehexxxandmarcus.mp4"], [30026, "revenge.mp4"], [30027, "jessarhodes1.mp4"], [30028, "jessarhodesandalec.mp4"], [30029, "jessarhodesandjimmy1.mp4"], [30030, "goddess.mp4"], [30031, "jessicabangkok_cuckold1.mp4"], [30032, "jessicaryan_slaveorders2.mp4"], [30033, "jezabel_cuckold.mp4"], [30034, "jezabelvisser_facesitting.mp4"], [30035, "jezabelvisser_tease.mp4"], [30036, "jilianjansonandjason1.mp4"], [30037, "mb.mp4"], [30038, "jillianjanson_footworship_mb.mp4"], [30039, "jobcompetition.mp4"], [30040, "jordanmaxxvsfluffy.mp4"], [30041, "cuckold.mp4"], [30042, "kaiyaroseandjack1.mp4"], [30043, "karmarxandglenn1.mp4"], [30044, "kassiekayandjack.mp4"], [30045, "katdior_cuckold_mb.mp4"], [30046, "katdior_facesitting.mp4"], [30047, "katdior_homewrecker_mb.mp4"], [30048, "katdiorandjack1.mp4"], [30049, "katiesummersandkade.mp4"], [30050, "katrinajadeandjack1.mp4"], [30051, "kaycarterandglenn1.mp4"], [30052, "kendallkarsonanddominick.mp4"], [30053, "kendralust1.mp4"], [30054, "kennedykresslerandglenn1.mp4"], [30055, "kennedykresslerandmarcus1.mp4"], [30056, "kenziemadisonandmarcus.mp4"], [30057, "2.mp4"], [30058, "kiaracole_cuckquean.mp4"], [30059, "kiaracoleandalec1.mp4"], [30060, "kiaracoleandjack1.mp4"], [30061, "kimberlychiandglenn1.mp4"], [30062, "kimberlychiandtony1.mp4"], [30063, "kimberlykendallandjack.mp4"], [30064, "kimberwoodsandwill.mp4"], [30065, "kitanaisadomme.mp4"], [30066, "4k.mp4"], [30067, "kitanamontana_slaveorders2.mp4"], [30068, "kompromat2.mp4"], [30069, "krissylynnandsnoop.mp4"], [30070, "kristinarose9_assworship.mp4"], [30071, "kristinarose_assworship_feet.mp4"], [30072, "kristinarose_cuckold2_mb.mp4"], [30073, "kristinarose_cuckquean1.mp4"], [30074, "kyliekingstonandglenn.mp4"], [30075, "lalaiveyandglenn1.mp4"], [30076, "lalaiveyandglenn2.mp4"], [30077, "wants.mp4"], [30078, "lanavioletanderic1.mp4"], [30079, "lanavioletandmarcus.mp4"], [30080, "lanavioletandwill6.mp4"], [30081, "laurenphillipsbully.mp4"], [30082, "lealexisandevan.mp4"], [30083, "lezdom.mp4"], [30084, "liferuiner2.mp4"], [30085, "liferuiner3.mp4"], [30086, "lilianstone_cuckoldbj.mp4"], [30087, "lilylaneanddamien1.mp4"], [30088, "orders.mp4"], [30089, "livrevamped_cuckold_mb.mp4"], [30090, "livrevamped_facesitting_mb.mp4"], [30091, "livrevamped_footworship_mb.mp4"], [30092, "livrevampedandmarcelo1.mp4"], [30093, "lolafaeandglenn1.mp4"], [30094, "lolafaeandjack.mp4"], [30095, "4a.mp4"], [30096, "londonroseandfluffy1.mp4"], [30097, "loserboyfriend.mp4"], [30098, "mb.mp4"], [30099, "mb.mp4"], [30100, "worship.mp4"], [30101, "luckyb6andjimmy.mp4"], [30102, "luckyb_pov3.mp4"], [30103, "luckybandjason1.mp4"], [30104, "cuckold2_mb.mp4"], [30105, "2_mb.mp4"], [30106, "bj.mp4"], [30107, "lunastar8_cuckold.mp4"], [30108, "lunastar_cuckold_mb.mp4"], [30109, "lunastar_facesitting_mb.mp4"], [30110, "lunastar_footworship_mb.mp4"], [30111, "lunastarandsnoop1.mp4"], [30112, "lunstarandmask_assworship.mp4"], [30113, "magicperfume.mp4"], [30114, "marshamayandjimmy1.mp4"], [30115, "marshamayandmarcelo1.mp4"], [30116, "mazzaratimonicaandslave1-2.mp4"], [30117, "mb_ajapplegate5_footworship.mp4"], [30118, "14.mp4"], [30119, "15.mp4"], [4e4, "4k.mp4"], [40001, "4k.mp4"], [40002, "4k.mp4"], [40003, "4k.mp4"], [40004, "4k.mp4"], [40005, "4k.mp4"], [40006, "4k.mp4"], [40007, "4k.mp4"], [40008, "4k.mp4"], [40009, "4k.mp4"], [40010, "4K.mp4"], [40011, "4k.mp4"], [40012, "4k.mp4"], [40013, "4k.mp4"], [40014, "8.mp4"], [40015, "9.mp4"], [40016, "2.mp4"], [40017, "xxx.mp4"], [40018, "2.mp4"], [40019, "6.mp4"], [40020, "7.mp4"], [40021, "4.mp4"], [40022, "2.mp4"], [40023, "6.mp4"], [40024, "7.mp4"], [40025, "meanbabysitter.mp4"], [40026, "massage.mp4"], [40027, "meanbitchboss.mp4"], [40028, "meanbitchboss11.mp4"], [40029, "meanbitchboss12.mp4"], [40030, "meanbitchboss13.mp4"], [40031, "meanbitchboss2.mp4"], [40032, "meanbitchboss3.mp4"], [40033, "meanbitchboss4.mp4"], [40034, "meanbitchboss5.mp4"], [40035, "meanbitchboss6.mp4"], [40036, "meanbitchboss7.mp4"], [40037, "meanbitchesboss10.mp4"], [40038, "meandungeonrelapse.mp4"], [40039, "meangirlfriend.mp4"], [40040, "meangym.mp4"], [40041, "meanjobinterview.mp4"], [40042, "meanloanofficer.mp4"], [40043, "meanloanofficer2.mp4"], [40044, "meanmaid.mp4"], [40045, "meanmaid2.mp4"], [40046, "meanneighbor.mp4"], [40047, "meanpackagedelivery.mp4"], [40048, "meanpersonaltrainer.mp4"], [40049, "meanpersonaltrainer3.mp4"], [40050, "meanpersonaltrainer4.mp4"], [40051, "meanpersonaltrainer4_2.mp4"], [40052, "meanrealestateagent.mp4"], [40053, "meanroommate.mp4"], [40054, "meansecretary.mp4"], [40055, "meansecretary2.mp4"], [40056, "meansportsagent.mp4"], [40057, "meanstepdaughter.mp4"], [40058, "meanstepdaughter2.mp4"], [40059, "meanstepdaughter3.mp4"], [40060, "meanstudent3.mp4"], [40061, "meanteacher.mp4"], [40062, "meanteacher3.mp4"], [40063, "meanteacher5.mp4"], [40064, "meanwidow.mp4"], [40065, "mellaniemonroe_iyf3.mp4"], [40066, "mellaniemonroeisagoddess.mp4"], [40067, "mindcontrolbankloan.mp4"], [40068, "mindfucked.mp4"], [40069, "mindfuckedinthegym.mp4"], [40070, "mindmanipulatrix.mp4"], [40071, "mochamenage_assworship.mp4"], [40072, "mochamenage_cuckold.mp4"], [40073, "mochamenage_footworship.mp4"], [40074, "orders.mp4"], [40075, "mrsclausmeanbitch.mp4"], [40076, "goddess.mp4"], [40077, "nadiastylesandkyle1.mp4"], [40078, "nadiawhite_slaveorders3.mp4"], [40079, "nadiawhitevsglenn.mp4"], [40080, "nataliavouiseisagoddess.mp4"], [40082, "newpronounsforfluffy.mp4"]], "charlotte-sartre": [[0, "Charlotte_Sartre_is_back_with_a_very_special_request_Golden_showers_and_DAP_P005_HD.mp4"], [1, "GIO460_July_Sun_Charlotte_Sartre_HD.mp4"], [2, "GIO483_Charlotte_Sartre_HD.mp4"], [3, "GIO578_Charlotte_Sartre_Nicole_Black_HD.mp4"], [4, "Ms. Grey 2 Darker - Interview with Charlotte Sartre.mp4"], [5, "CumSwap].mp4"], [6, "Drink].mp4"], [7, "Swallow].mp4"], [8, "Creampie].mp4"], [9, "Creampie].mp4"], [10, "Creampie].mp4"], [11, "Swallow].mp4"], [12, "[AnalVids] - 2016 - SZ1540 - Inga Devil & Charlotte Sartre in hardcore orgy with DP & DAP.mp4"], [13, "Swallow].mp4"], [14, "Swallow].mp4"], [15, "[AnalVids] - 2017 - GIO499 - Rest in Piss Selvaggia & Charlotte Sartre Balls Deep Anal DAP Pee Drink Anal Fist Facial Cum Snoring.mp4"], [16, "[AnalVids] - 2017.09.20 - P005 - Charlotte Sartre is back, with a very special request! Golden showers and DAP.mp4"], [17, "[AnalVids] - 2017.10.05 - GIO460 - Double Addicted with July Sun and Charlotte Sartre 5on2 Balls Deep Anal Balls Deep DAP ATOGM Ass Licking.mp4"], [18, "[AnalVids] - 2017.10.19 - GIO461 - Wet Overrides #1 with Charlotte Sartre, Anna Rey & Monika Wild Balls Deep Anal Gapes DAP ATOGM Squirt To Mouth.mp4"], [19, "[AnalVids] - 2017.10.21 - GIO462 - Wet Overrides #2 with Charlotte Sartre, Anna Rey & Monika Wild DeepThroat Saliva Dripping Triple DAP Gapes ATOGM.mp4"], [20, "[AnalVids] - 2017.11.07 - GIO483 - Total DAP destruction Charlotte Sarte Almost All DAP TP Short TAP Tunnel Vision Gapes Swallow.mp4"], [21, "[AnalVids] - 2017.12.18 - GIO493 - Anal Triumvirate #1, 3on3 ATOGM Squirting Balls Deep Anal DP DAP - with Kira Thorn, Monika Wild.mp4"], [22, "[AnalVids] - 2017.12.19 - GIO494 - Anal Triumvirate #2, 7on3 No Pussy Gapes Triple DAP Monster Squirt - with Kira Thorn, Monika Wild.mp4"], [23, "[AnalVids] - 2017.12.28 - GIO503 - Charlotte Sartre 5on1 Total Degrading happy day of her life Inhuman total destruction.mp4"], [24, "[AnalVids] - 2018.02.22 - GIO571 - Outnumbered both ways #1 Charlotte Sartre & Brittany Bardot Balls Deep Anal Squirt Drink Prolapse Anal fisting.mp4"], [25, "[AnalVids] - 2018.02.23 - GIO572 - Outnumbered both ways #2 Charlotte Sartre & Brittany Bardot Balls deep DAP Gapes Squirt To Mouth Anal Fist.mp4"], [26, "[AnalVids] - 2018.03.11 - GIO575 - 7on1 DAP Gangbang with Charlotte Sartre Balls Deep Anal & DAP Big Gapes Facial Swallow.mp4"], [27, "[AnalVids] - 2018.04.05 - GIO578 - Nicole Black Lesson #7 submitted by Charlotte Sartre Balls Deep Anal DAP Gapes Creampie To Mouth 11 loads.mp4"], [28, "[AnalVids] - 2018.04.19 - GIO564 - Take No Prisoners with Tina Kay & Charlotte Sartre Domination Balls Deep Anal DAP Anal Fist Squirt.mp4"], [29, "[AnalVids] - 2018.09.24 - GIO794 - Rest in Piss part 1 with Charlotte Sartre & Lydia Black Balls Deep Anal, Domination, Pee Drinkk, Squirt, Creampie.mp4"], [30, "[AnalVids] - 2018.09.25 - GIO821 - Rest in Piss part 2 with Charlotte Sartre & Lydia Black Blowjob & Deepthroat, Pee Drinking, Creampie, Cum Swallow.mp4"], [31, "[AnalVids] - 2018.10.23 - GIO797 - Waka Waka Blacks are Coming, Charlotte Sartre gets 5 BBC with balls deep anal, DAP, Gapes, Messy Cumshot.mp4"], [32, "[AnalVids] - 2018.11.29 - GIO804 - Monsters of TAP, Charlotte Sartre 5on1 Balls Deep Anal & DAP, TAP, Gapes, Creampie Swallow.mp4"], [33, "[AnalVids] - 2019.01.13 - GIO907 - BlackEned with 4 white then 4 black Balls Deep Anal DAP Gapes Facial, All At Once.mp4"], [34, "[AnalVids] - 2019.01.30 - GIO908 - Till Last Drop 1 Jureka Del Mar Charlotte Sartre 2on2 Balls Deep Anal, DAP, Gapes, Creampie Swallow.mp4"], [35, "[AnalVids] - 2019.01.31 - GIO910 - Till Last Drop 2 Jureka Del Mar Charlotte Sartre 7on2 Balls Deep Anal, DAP, Gapes, Beer Festival, Facial Swallow.mp4"], [36, "[AnalVids] - 2019.03.17 - GIO914 - Gagland Wet Edition, Charlotte Sartre gets Gagged & Manhandled, pissed by 4 guys with Drink & Facial.mp4"], [37, "[AnalVids] - 2019.05.30 - GIO1079 - Blackbuster Vs Mike, Balls Deep Anal, Domination, Gagging, Gapes, Swallow.mp4"], [38, "[AnalVids] - 2019.06.28 - GIO1084 - Ninfo Animal with Brittany Bardot & Charlotte Sartre, Balls Deep Anal, DAP, Ana Fisting, Squirting.mp4"], [39, "[AnalVids] - 2019.07.20 - GIO1085 - Pissing Overdrive 1, Dylan Brown Balls Deep, with big gapes, piss drink creampie.mp4"], [40, "[AnalVids] - 2019.07.20 - GIO1087 - Pissing Overdrive 2, 6 guys with Balls Deep DAP, Gapes, Piss drink Facial.mp4"], [41, "[AnalVids] - 2019.08.05 - GIO1134 - Mistress Angel Wicky Vs Charlotte Sartre Domination, Fetish, Balls Deep Anal, DAP, Creampie Swallow.mp4"], [42, "[AnalVids] - 2019.09.13 - GIO1131 - BBC Manhandle 5on1 Balls Deep Anal, DAP, Raw Sex, Big Gapes, Crempiee, Facial Swallow.mp4"], [43, "[AnalVids] - 2019.10.13 - GIO1143 - Monster of QUAP, goes all in with Balls Deep Anal and DAP, TAP, QUAP, Great Gapes, Facial.mp4"], [44, "Facial].mp4"], [45, "Creampie].mp4"], [46, "[Facial].mp4"], [47, "Facial].mp4"], [48, "[BGG].mp4"], [49, "Facial].mp4"], [50, "Roleplay].mp4"], [51, "Facial].mp4"], [52, "Facial].mp4"], [53, "Facial].mp4"], [54, "Anal].mp4"], [55, "[Facial].mp4"], [56, "[BurningAngel] - 2018.06.15 - Goth Anal Whores 2 - Charlotte Sartre.mp4"], [57, "Facial].mp4"], [58, "Creampie].mp4"], [59, "[Deeplush] - 2019.11.23 - Charlottes Deep Anal And DP.mp4"], [60, "Facial].mp4"], [61, "CumSwap].mp4"], [62, "Creampie].mp4"], [63, "Creampie].mp4"], [64, "Facial].mp4"], [65, "Swallow].mp4"], [66, "CumSwap].mp4"], [67, "Facial].mp4"], [68, "[Facial].mp4"], [69, "Facial].mp4"], [70, "Facial].mp4"], [71, "Swallow].mp4"], [72, "Facial].mp4"], [73, "Facial].mp4"], [74, "[EvilAngel] - 2018.07.26 - Charlotte + Transvestite Anal Gaping! (Anal Insanity, sc1).mp4"], [75, "Swallow].mp4"], [76, "[Swallow].mp4"], [77, "Facial].mp4"], [78, "Facial].mp4"], [79, "Facials].mp4"], [80, "Facial].mp4"], [81, "Eyes].mp4"], [82, "Swallow].mp4"], [83, "Creampie].mp4"], [84, "[FootFetishDaily] - 2016.10.28 - Charlotte Sartre Hardcore.mp4"], [85, "[GothCharlotte] - 2018 - CS004 - Charlotte Sartre and Anastasia Rose (wet) Ass Fucked, Piss Drinking, Rimming, Speculum Sluts.mp4"], [86, "Creampie].mp4"], [87, "[GothCharlotte] - 2021 - CS002 - Charlotte Sartre Rims and gets Anal Creampie 0% Pussy.mp4"], [88, "[GothCharlotte] - 2021 - CS003 - Charlotte Sartre Hard Anal Fuck and Male Foot Worship.mp4"], [89, "Facial].mp4"], [90, "Facial].mp4"], [91, "[JesseLoadsMonsterFacials] - 2016.09.22 - Charlotte Sartre.mp4"], [92, "CumSwap].mp4"], [93, "[Anal].mp4"], [94, "[Anal].mp4"], [95, "Facial].mp4"], [96, "Pussy].mp4"], [97, "[PornDoePremium] - 2018.09.20 - BitchesAbroad - Landlord's BBC.mp4"], [98, "Creampie].mp4"], [99, "Facial].mp4"], [100, "Facial].mp4"], [101, "Facial].mp4"], [102, "Facial].mp4"], [103, "[Facial].mp4"], [104, "Facial].mp4"], [105, "Facial].mp4"], [106, "[Swallow].mp4"], [107, "[Facial].mp4"], [108, "[TeamSkeet] - 2019.10.29 - BFFS - Dark Ritual Dick - with Harlowe Blue, Leda Elizabeth.mp4"], [109, "[TeamSkeet] - 2019.12.06 - StepSiblings - Orgasmic Massage Machine - with Leda Lothario.mp4"], [110, "Eyes].mp4"], [111, "Swallow].mp4"], [112, "Facial].mp4"], [113, "[Facial].mp4"], [114, "Anal].mp4"], [115, "Facial].mp4"]], "jenna-sativa": [[0, "111Customs \xE2\x80\x94 Jenna Sativa \xE2\x80\x94 Gypsy Jenna Sativa Tells Your Fortune Through Masturbation.mp4"], [1, "111Customs \xE2\x80\x94 Jenna Sativa \xE2\x80\x94 Jenna Sativa Smacks Her Big Ass And Fingers Her Hot Pussy.mp4"], [2, "3rd Degree \xE2\x80\x94 Jenna Sativa,  Cherie DeVille \xE2\x80\x94 Lesbian Maids (2016).mp4"], [3, "3rd Degree \xE2\x80\x94 Jenna Sativa, Kiera Nicole \xE2\x80\x94 Lesbo Pool Party 4 (2015).mp4"], [4, "AE Films \xE2\x80\x94 Jenna Sativa, Alexis Texas \xE2\x80\x94 True Erotica (2015).mp4"], [5, "AGW \xE2\x80\x94 Jenna Sativa,  Angela White \xE2\x80\x94 Angela Loves Women 3 (2017).mp4"], [6, "ATK Galleria \xE2\x80\x94 Jenna Sativa, Madi Meadows (2015).mp4"], [7, "Adam & Eve \xE2\x80\x94 Jenna Sativa, Mia Malkova \xE2\x80\x94 Fragment Of Love (2016).mp4"], [8, "Adam & Eve \xE2\x80\x94 Jenna Sativa, Riley Reid \xE2\x80\x94 Riley Reid Overexposed (2016).mp4"], [9, "All Her Luv \xE2\x80\x94 Jenna Sativa, Adira Allure, Kiara Cole \xE2\x80\x94 Pledge Night. Origins Pt. 1 (2019).mp4"], [10, "Angela Sommers \xE2\x80\x94 Jenna Sativa, Angela Sommers \xE2\x80\x94 Teacher's Pet.mp4"], [11, "BabeVR \xE2\x80\x94 Jenna Sativa \xE2\x80\x94 Brand New Bangs (2018).mp4"], [12, "BabeVR \xE2\x80\x94 Jenna Sativa \xE2\x80\x94 Diva Sativa (2018).mp4"], [13, "Babes \xE2\x80\x94 Jenna Sativa, Olive Glass \xE2\x80\x94 Strapped (2018).mp4"], [14, "Bang Bros \xE2\x80\x94 Jenna Sativa, Sabrina Banks \xE2\x80\x94 69, Twice The Dime (2015).mp4"], [15, "Bellesa Films \xE2\x80\x94 Jenna Sativa, Lena Paul, Carter Cruise \xE2\x80\x94 Indulge Yourself (2019).mp4"], [16, "Brazzers \xE2\x80\x94 Jenna Sativa, Ariana Marie, Samantha Rone \xE2\x80\x94 I Think We Should Bang Other People 2 (2015).mp4"], [17, "Brazzers \xE2\x80\x94 Jenna Sativa, Ariella Ferrera \xE2\x80\x94 Three Muffs In The Buff (2018).mp4"], [18, "Brazzers \xE2\x80\x94 Jenna Sativa, Daisy Marie \xE2\x80\x94 Dorm Room Domme (2018).mp4"], [19, "Brazzers \xE2\x80\x94 Jenna Sativa, Dillion Harper \xE2\x80\x94 Cheating with a Cheater (2017).mp4"], [20, "Brazzers \xE2\x80\x94 Jenna Sativa, Indigo Augustine \xE2\x80\x94 Pretty Little Bitches 2 (2015).mp4"], [21, "Brazzers \xE2\x80\x94 Jenna Sativa, Isis Love \xE2\x80\x94 Detention With the Domme (2018).mp4"], [22, "Brazzers \xE2\x80\x94 Jenna Sativa, Kandie Monae \xE2\x80\x94 Fuck It's Hot (2019).mp4"], [23, "Brazzers \xE2\x80\x94 Jenna Sativa, Lexi Belle \xE2\x80\x94 Wet Panties Scissoring (2016).mp4"], [24, "Brazzers \xE2\x80\x94 Jenna Sativa, Molly Stewart \xE2\x80\x94 Cam Girl Lock Up (2019).mp4"], [25, "Brazzers \xE2\x80\x94 Jenna Sativa, Nina North, Aubrey Gold \xE2\x80\x94 Pretty Little Bitches 4 (2015).mp4"], [26, "Brazzers \xE2\x80\x94 Jenna Sativa, Riley Nixon \xE2\x80\x94 Lunchtime Licking (2017).mp4"], [27, "Brazzers \xE2\x80\x94 Jenna Sativa, Vanessa Veracruz \xE2\x80\x94 But I'm Straight (2016).mp4"], [28, "Cherry Pimps \xE2\x80\x94 Jenna Sativa \xE2\x80\x94 Love In An Elevator (2017).mp4"], [29, "Cherry Pimps \xE2\x80\x94 Jenna Sativa, Giselle Palmer \xE2\x80\x94 WildOnCam - Making Each Other Cum Live (2017).mp4"], [30, "Deviant Hardcore \xE2\x80\x94 Jenna Sativa, Maddy O'Reilly \xE2\x80\x94 Sexy Mistress Jenna Sativa Dominates Maddy Oreilly (2019).mp4"], [31, "Devil's Film \xE2\x80\x94 Jenna Sativa, Lily Cade \xE2\x80\x94 World's Hottest Lesbians (2015).mp4"], [32, "Digital Desire \xE2\x80\x94 Jenna Sativa \xE2\x80\x94 v1 (12.03.2015).mp4"], [33, "Digital Desire \xE2\x80\x94 Jenna Sativa \xE2\x80\x94 v2 (20.07.2015).mp4"], [34, "Digital Desire \xE2\x80\x94 Jenna Sativa \xE2\x80\x94 v3 (26.12.2015).mp4"], [35, "Digital Playground \xE2\x80\x94 Jenna Sativa, Arya Fae \xE2\x80\x94 Highway Home (2018).mp4"], [36, "Digital Playground \xE2\x80\x94 Jenna Sativa, Carter Cruise \xE2\x80\x94 Affront With A Friendly Weapon (2019).mp4"], [37, "Digital Playground \xE2\x80\x94 Jenna Sativa, Claire \xE2\x80\x94 Little Black Book (2016).mp4"], [38, "Digital Playground \xE2\x80\x94 Jenna Sativa, Darcie Dolce \xE2\x80\x94 DP Presents (2016).mp4"], [39, "Digital Playground \xE2\x80\x94 Jenna Sativa, Darcie Dolce, Melissa Moore \xE2\x80\x94 Fetish Diaries (2016).mp4"], [40, "Digital Playground \xE2\x80\x94 Jenna Sativa, Riley Reid \xE2\x80\x94 Stepsister Secrets (2018).mp4"], [41, "Digital Playground \xE2\x80\x94 Jenna Sativa, Shyla Jennings \xE2\x80\x94 Nerds (2017).mp4"], [42, "Elegant Angel \xE2\x80\x94 Jenna Sativa, Alison Rey \xE2\x80\x94 It's A Sister Thing (2016).mp4"], [43, "Elegant Angel \xE2\x80\x94 Jenna Sativa, Charlotte Stokely \xE2\x80\x94 Lesbian Performers Of The Year 2017 (2017).mp4"], [44, "Elegant Angel \xE2\x80\x94 Jenna Sativa, Darcie Dolce \xE2\x80\x94 Lesbian Performers Of The Year 2018 (2018).mp4"], [45, "Elegant Angel \xE2\x80\x94 Jenna Sativa, Sarah Vandella, Alexis Texas \xE2\x80\x94 Buttwoman vs Buttwoman (2017).mp4"], [46, "Elegant Angel \xE2\x80\x94 Jenna Sativa, Tara Morgan \xE2\x80\x94 Lesbian Performers Of The Year 2016 (2016).mp4"], [47, "Emerald \xE2\x80\x94 Jenna Sativa, Skin Diamond, Penny Pax \xE2\x80\x94 Girl Kush 1 (2017).mp4"], [48, "Evil Angel \xE2\x80\x94 Jenna Sativa,  Anikka Albrite \xE2\x80\x94 Anikka's Bootycise (2015).mp4"], [49, "Evil Angel \xE2\x80\x94 Jenna Sativa, Amara Romani \xE2\x80\x94 All Girl Frenzy (2016).mp4"], [50, "Evil Angel \xE2\x80\x94 Jenna Sativa, Mandy Muse, Sara Luvv \xE2\x80\x94 Girl Train 4 (2015).mp4"], [51, "Evil Angel \xE2\x80\x94 Jenna Sativa, Phoenix Marie \xE2\x80\x94 My Evil Stepmom Fucked My Ass 3 (2015).mp4"], [52, "Evil Angel \xE2\x80\x94 Jenna Sativa, Sasha Heart \xE2\x80\x94 Belladonna - Fetish Fanatic 20 (2016).mp4"], [53, "FTV Girls \xE2\x80\x94 Jenna Sativa \xE2\x80\x94 Girl Next Door (2015).mp4"], [54, "FTV Girls \xE2\x80\x94 Jenna Sativa \xE2\x80\x94 Taking It Extreme (2015).mp4"], [55, "FTV Girls \xE2\x80\x94 Jenna Sativa, Melissa \xE2\x80\x94 Dream Fetishes.mp4"], [56, "FTV Girls \xE2\x80\x94 Jenna Sativa, Melissa \xE2\x80\x94 Sexual Shock Value.mp4"], [57, "Fantasy Massage \xE2\x80\x94 Jenna Sativa, April O'Neil \xE2\x80\x94 My All Girl Massage (2016).mp4"], [58, "Fantasy Massage \xE2\x80\x94 Jenna Sativa, Carolina Sweets \xE2\x80\x94 Help Wanted (2017).mp4"], [59, "Fantasy Massage \xE2\x80\x94 Jenna Sativa, Chloe Amour \xE2\x80\x94 Massage Class Secrets 2. Study Break (2015).mp4"], [60, "Fantasy Massage \xE2\x80\x94 Jenna Sativa, Chloe Cherry, Vienna Black \xE2\x80\x94 Straight From The Beach (2018).mp4"], [61, "Fantasy Massage \xE2\x80\x94 Jenna Sativa, Gia Derza \xE2\x80\x94 Employee Discount (2019).mp4"], [62, "Fantasy Massage \xE2\x80\x94 Jenna Sativa, Izzy Lush \xE2\x80\x94 She Knows What I Like (2022).mp4"], [63, "Fantasy Massage \xE2\x80\x94 Jenna Sativa, Jenna Foxx \xE2\x80\x94 After Today (2021).mp4"], [64, "Fantasy Massage \xE2\x80\x94 Jenna Sativa, Katrina Jade \xE2\x80\x94 Get Me Off (2017).mp4"], [65, "Fantasy Massage \xE2\x80\x94 Jenna Sativa, Maddy O'Reilly \xE2\x80\x94 Inappropriate Assist (2018).mp4"], [66, "Fantasy Massage \xE2\x80\x94 Jenna Sativa, Riley Reid, Chloe Amour, Carter Cruise \xE2\x80\x94 Massage Class Secrets 3 The Final Tes.mp4"], [67, "Fantasy Massage \xE2\x80\x94 Jenna Sativa, Spencer Bradley \xE2\x80\x94 Long-Distance Surprise (2022).mp4"], [68, "Filly Films \xE2\x80\x94 Fuck The Police \xE2\x80\x94 Lily Cade, Jenna Sativa (2015).mp4"], [69, "Filly Films \xE2\x80\x94 Jenna Sativa,  Goldie Glock \xE2\x80\x94 Teen Lesbian Fantasies (2015).mp4"], [70, "Filly Films \xE2\x80\x94 Jenna Sativa, Chloe Amour \xE2\x80\x94 Tanya Tate's Baby Sitting Academy (2015).mp4"], [71, "Filly Films \xE2\x80\x94 Jenna Sativa, Georgia Jones \xE2\x80\x94 Bush Mates sc 3 (2015).mp4"], [72, "Filly Films \xE2\x80\x94 Jenna Sativa, Jess Gatsby \xE2\x80\x94 Lesbian Vacation (2015).mp4"], [73, "Filly Films \xE2\x80\x94 Jenna Sativa, Karlie Montana \xE2\x80\x94 Bush Mates sc 2 (2015).mp4"], [74, "Filly Films \xE2\x80\x94 Jenna Sativa, Kimber Woods \xE2\x80\x94 Coming Together (2015).mp4"], [75, "Filly Films \xE2\x80\x94 Jenna Sativa, Melissa May,  Alison Rey \xE2\x80\x94 Best Friends 4 (2015).mp4"], [76, "Filly Films \xE2\x80\x94 Jenna Sativa, Tiffany Star \xE2\x80\x94 Lesbian Lust and Basketball (2015).mp4"], [77, "Filly Films \xE2\x80\x94 Jenna Sativa, Yasmine de Leon, Ana Foxxx \xE2\x80\x94 Filthy Fashion Models (2015).mp4"], [78, "Foot Fetish Daily \xE2\x80\x94 Jenna Sativa, Sara Luvv (2015).mp4"], [79, "Girl Girl \xE2\x80\x94 Jenna Sativa, Alina Lopez \xE2\x80\x94 Opposites Attract (2020).mp4"], [80, "Girl Grind \xE2\x80\x94 Jenna Sativa, Lyra Law \xE2\x80\x94 Jenna Sativa Welcomes New Roommate Lyra Law (2016).mp4"], [81, "Girlfriends Films \xE2\x80\x94 Jenna Sativa,  Chanel Preston \xE2\x80\x94 Lesbian PsychoDramas 22 (2016).mp4"], [82, "Girlfriends Films \xE2\x80\x94 Jenna Sativa, Alexis Fawx \xE2\x80\x94 Mother-Daughter Exchange Club 45 (2016).mp4"], [83, "Girlfriends Films \xE2\x80\x94 Jenna Sativa, Darcie Dolce \xE2\x80\x94 Lesbian Legal 10 (2016).mp4"], [84, "Girlfriends Films \xE2\x80\x94 Jenna Sativa, Deauxma \xE2\x80\x94 Road Queen 34 sc 1 (2015).mp4"], [85, "Girlfriends Films \xE2\x80\x94 Jenna Sativa, Jenna J Ross \xE2\x80\x94 Cheer Squad Sleepovers 17 (2016).mp4"], [86, "Girlfriends Films \xE2\x80\x94 Jenna Sativa, Julia Ann \xE2\x80\x94 Women by Julia Ann (2016).mp4"], [87, "Girlfriends Films \xE2\x80\x94 Jenna Sativa, Kendra Spade \xE2\x80\x94 Lesbian Sex 19 (2018).mp4"], [88, "Girlfriends Films \xE2\x80\x94 Jenna Sativa, Luna Star \xE2\x80\x94 Cheer Squad Sleepovers 15 (2015).mp4"], [89, "Girlfriends Films \xE2\x80\x94 Jenna Sativa, Luna Star \xE2\x80\x94 Road Queen 34 sc 3 (2015).mp4"], [90, "Girlfriends Films \xE2\x80\x94 Jenna Sativa, Milana Ricci \xE2\x80\x94 Women Seeking Women 156 (2018).mp4"], [91, "Girlfriends Films \xE2\x80\x94 Jenna Sativa, Mindi Mink \xE2\x80\x94 Mother-Daughter Exchange Club 38 (2015).mp4"], [92, "Girlfriends Films \xE2\x80\x94 Jenna Sativa, Prinzzess \xE2\x80\x94 Lesbian PsychoDramas 17 (2015).mp4"], [93, "Girlfriends Films \xE2\x80\x94 Jenna Sativa, Reagan Foxx \xE2\x80\x94 Women Seeking Women 171 (2020).mp4"], [94, "Girlfriends Films \xE2\x80\x94 Jenna Sativa, Romi Rain \xE2\x80\x94 Net Skirts 17.0 (2017).mp4"], [95, "Girlfriends Films \xE2\x80\x94 Jenna Sativa, Shyla Jennings \xE2\x80\x94 Women Seeking Women 158 (2018).mp4"], [96, "Girlfriends Films \xE2\x80\x94 Jenna Sativa, Vera King \xE2\x80\x94 Lesbian PsychoDramas 32 (2019).mp4"], [97, "Girls Way \xE2\x80\x94 Jenna Sativa, Addyson Ryder \xE2\x80\x94 Getting Up Next to You (2015).mp4"], [98, "Girls Way \xE2\x80\x94 Jenna Sativa, Alexa Grace, Veronica Rodriguez \xE2\x80\x94 Babysitter (2017).mp4"], [99, "Girls Way \xE2\x80\x94 Jenna Sativa, Angela Sommers \xE2\x80\x94 Stuck In The Middle 2 (2017).mp4"], [100, "Girls Way \xE2\x80\x94 Jenna Sativa, Angela White \xE2\x80\x94 Panty Theft (2017).mp4"], [101, "Girls Way \xE2\x80\x94 Jenna Sativa, April O'Neil \xE2\x80\x94 Girlsway Girl Story 1 (2016).mp4"], [102, "Girls Way \xE2\x80\x94 Jenna Sativa, April O'Neil \xE2\x80\x94 Lady Boss. Dress Code (2017).mp4"], [103, "Girls Way \xE2\x80\x94 Jenna Sativa, April Olsen \xE2\x80\x94 Health Craze (2022).mp4"], [104, "Girls Way \xE2\x80\x94 Jenna Sativa, Brandi Love \xE2\x80\x94 Showcases. Brandi Love (2018).mp4"], [105, "Girls Way \xE2\x80\x94 Jenna Sativa, Charlotte Stokely \xE2\x80\x94 Stay At My Place (2018).mp4"], [106, "Girls Way \xE2\x80\x94 Jenna Sativa, Cherie Deville \xE2\x80\x94 Project Pandora 4 (2016).mp4"], [107, "Girls Way \xE2\x80\x94 Jenna Sativa, Chloe Cherry \xE2\x80\x94 First Time I Squirted (2018).mp4"], [108, "Girls Way \xE2\x80\x94 Jenna Sativa, Dava Foxx \xE2\x80\x94 I'm In Control (2018).mp4"], [109, "Girls Way \xE2\x80\x94 Jenna Sativa, Eliza Jane, Ivy Wolfe \xE2\x80\x94 Flapper Girl Story (2018).mp4"], [110, "Girls Way \xE2\x80\x94 Jenna Sativa, Gabi Paltrova \xE2\x80\x94 Mannequin (2017).mp4"], [111, "Girls Way \xE2\x80\x94 Jenna Sativa, Georgia Jones, April O'Neil \xE2\x80\x94 12 Hours (2018).mp4"], [112, "Girls Way \xE2\x80\x94 Jenna Sativa, Georgia Jones, Chloe Cherry \xE2\x80\x94 Showcases. Chloe Cherry (2018).mp4"], [113, "Girls Way \xE2\x80\x94 Jenna Sativa, Gia Paige, Kasey Warner, Jojo Kiss \xE2\x80\x94 Pizza Delivery Girl (2017).mp4"], [114, "Girls Way \xE2\x80\x94 Jenna Sativa, Gina Valentina \xE2\x80\x94 Last Night for Sisters (2017).mp4"], [115, "Girls Way \xE2\x80\x94 Jenna Sativa, Goldie \xE2\x80\x94 Late Night Study Date (2015).mp4"], [116, "Girls Way \xE2\x80\x94 Jenna Sativa, Haley Reed \xE2\x80\x94 Eco-Friendly (2021).mp4"], [117, "Girls Way \xE2\x80\x94 Jenna Sativa, India Summer \xE2\x80\x94 Surprised By Mom (2018).mp4"], [118, "Girls Way \xE2\x80\x94 Jenna Sativa, Jade Baker \xE2\x80\x94 Nudist Next Door (2018).mp4"], [119, "Girls Way \xE2\x80\x94 Jenna Sativa, Jenna J Ross \xE2\x80\x94 Tale Of Two Jennas (2015).mp4"], [120, "Girls Way \xE2\x80\x94 Jenna Sativa, Kali Roses, Mona Wales \xE2\x80\x94 Family Business (2018).mp4"], [121, "Girls Way \xE2\x80\x94 Jenna Sativa, Karlee Grey \xE2\x80\x94 Massage Gift (2017).mp4"], [122, "Girls Way \xE2\x80\x94 Jenna Sativa, Kenzie Reeves, Joanna Angel \xE2\x80\x94 Showcases. Kenzie Reeves - 2 Scenes in 1 (2018).mp4"], [123, "Girls Way \xE2\x80\x94 Jenna Sativa, Kristen Scott \xE2\x80\x94 We Like Girls (2019).mp4"], [124, "Girls Way \xE2\x80\x94 Jenna Sativa, Kristen Scott, Shyla Jennings \xE2\x80\x94 Girlcore S1 E4. Lesbian Twins (2018).mp4"], [125, "Girls Way \xE2\x80\x94 Jenna Sativa, Lena Paul \xE2\x80\x94 Step-Sister Booty Sniffer (2018).mp4"], [126, "Girls Way \xE2\x80\x94 Jenna Sativa, Lexi Belle \xE2\x80\x94 Santa Is a Woman (2017).mp4"], [127, "Girls Way \xE2\x80\x94 Jenna Sativa, Lilly Hall, Gianna Dior \xE2\x80\x94 My Conscience (2018).mp4"], [128, "Girls Way \xE2\x80\x94 Jenna Sativa, Lily Jordan \xE2\x80\x94 Home Alone (2017).mp4"], [129, "Girls Way \xE2\x80\x94 Jenna Sativa, Maddy O'Reilly \xE2\x80\x94 Hold the Phone. Conference Call (2018).mp4"], [130, "Girls Way \xE2\x80\x94 Jenna Sativa, Maya Kendrick \xE2\x80\x94 Strapping New Neighbor (2021).mp4"], [131, "Girls Way \xE2\x80\x94 Jenna Sativa, Megan Rain \xE2\x80\x94 Are You Sure You're Alone (2017).mp4"], [132, "Girls Way \xE2\x80\x94 Jenna Sativa, Melissa Moore, Gina Valentina \xE2\x80\x94 Dream Pairings. Body Snatched (2017).mp4"], [133, "Girls Way \xE2\x80\x94 Jenna Sativa, Mercedes Carrera \xE2\x80\x94 Daughter Wars 1 (2015).mp4"], [134, "Girls Way \xE2\x80\x94 Jenna Sativa, Nicole Aria \xE2\x80\x94 Caught Between Duty and Booty (2022).mp4"], [135, "Girls Way \xE2\x80\x94 Jenna Sativa, Nina North \xE2\x80\x94 Moving Day 1 (2017).mp4"], [136, "Girls Way \xE2\x80\x94 Jenna Sativa, Piper Perri \xE2\x80\x94 Yoga Girlfriends (2015).mp4"], [137, "Girls Way \xE2\x80\x94 Jenna Sativa, Remy Lacroix \xE2\x80\x94 My Girlfriend's First Time (2015).mp4"], [138, "Girls Way \xE2\x80\x94 Jenna Sativa, Savannah Fyre \xE2\x80\x94 No TV For You (2015).mp4"], [139, "Girls Way \xE2\x80\x94 Jenna Sativa, Serena Blair \xE2\x80\x94 Dream Pairings. My Little Jenna (2017).mp4"], [140, "Girls Way \xE2\x80\x94 Jenna Sativa, Shyla Jennings \xE2\x80\x94 2 for the Price of 1 (2015).mp4"], [141, "Girls Way \xE2\x80\x94 Jenna Sativa, Shyla Jennings, Samantha Hayes \xE2\x80\x94 While The Boss is Away (2018).mp4"], [142, "Girls Way \xE2\x80\x94 Jenna Sativa, Val Dodds \xE2\x80\x94 Kiss or Miss 1 (2016).mp4"], [143, "Girls Way \xE2\x80\x94 Jenna Sativa, Val Dodds \xE2\x80\x94 Kiss or Miss 2 (2016).mp4"], [144, "Girls Way \xE2\x80\x94 Jenna Sativa, Veronica Avluv \xE2\x80\x94 I'm New to This (2015).mp4"], [145, "Girls Way \xE2\x80\x94 Jenna Sativa, Veronica Rodriguez \xE2\x80\x94 Table Dancing (2017).mp4"], [146, "Girls Way \xE2\x80\x94 Jenna Sativa, Whitney Wright, Avi Love \xE2\x80\x94 One Last Fling (2019).mp4"], [147, "Girls Way \xE2\x80\x94 Jenna Sativa, Ziggy Starr, Angela Sommers \xE2\x80\x94 Stuck In The Middle 1 (2017).mp4"], [148, "In The Crack \xE2\x80\x94 Jenna Sativa \xE2\x80\x94 InTheCrack 1138.mp4"], [149, "In The Crack \xE2\x80\x94 Jenna Sativa \xE2\x80\x94 InTheCrack 1176 .mp4"], [150, "In The Crack \xE2\x80\x94 Jenna Sativa \xE2\x80\x94 InTheCrack 1221.mp4"], [151, "In The Crack \xE2\x80\x94 Jenna Sativa \xE2\x80\x94 InTheCrack 1244 .mp4"], [152, "In The Crack \xE2\x80\x94 Jenna Sativa \xE2\x80\x94 InTheCrack 1309 .mp4"], [153, "In The Crack \xE2\x80\x94 Jenna Sativa \xE2\x80\x94 InTheCrack 1327.mp4"], [154, "In The Crack \xE2\x80\x94 Jenna Sativa \xE2\x80\x94 InTheCrack 1356.mp4"], [155, "In The Crack \xE2\x80\x94 Jenna Sativa \xE2\x80\x94 InTheCrack 1425.mp4"], [156, "In The Crack \xE2\x80\x94 Jenna Sativa, Aria Alexander \xE2\x80\x94 InTheCrack 1287 .mp4"], [157, "In The Crack \xE2\x80\x94 Jenna Sativa, Brittany Shae \xE2\x80\x94 InTheCrack 1266.mp4"], [158, "In The Crack \xE2\x80\x94 Jenna Sativa, Cindy Starfall \xE2\x80\x94 InTheCrack 1207.mp4"], [159, "In The Crack \xE2\x80\x94 Jenna Sativa, Misty Lovelace \xE2\x80\x94 InTheCrack 1387.mp4"], [160, "JB Video \xE2\x80\x94 Jenna Sativa \xE2\x80\x94 Foot Tease 1.mp4"], [161, "JB Video \xE2\x80\x94 Jenna Sativa \xE2\x80\x94 Foot Tease 2.mp4"], [162, "JB Video \xE2\x80\x94 Jenna Sativa \xE2\x80\x94 Pantyhose Tease.mp4"], [163, "JB Video \xE2\x80\x94 Jenna Sativa, Kalina Ryu \xE2\x80\x94 Foot Seduction 29.mp4"], [164, "Jerk Off With Me \xE2\x80\x94 Jenna Sativa \xE2\x80\x94 Cover My Big Ass With Your Hot Cum (2020).mp4"], [165, "Jerk Off With Me \xE2\x80\x94 Jenna Sativa \xE2\x80\x94 Nun Fulfilling My Needs (2020).mp4"], [166, "Jerk Off With Me \xE2\x80\x94 Jenna Sativa \xE2\x80\x94 Special Cock Checkup By Nurse (2020).mp4"], [167, "Jerk Off With Me \xE2\x80\x94 Jenna Sativa \xE2\x80\x94 Stop Staring At My Big Ass (2020).mp4"], [168, "Kink \xE2\x80\x94 Jenna Sativa, Angel Allwood \xE2\x80\x94 Everything Butt 39533 (2016).mp4"], [169, "Kink \xE2\x80\x94 Jenna Sativa, Casey Calvert \xE2\x80\x94 Everything Butt 43960 (2018).mp4"], [170, "Lethal Hardcore \xE2\x80\x94 Jenna Sativa, Goldie \xE2\x80\x94 Stepsisters That Scissor (2014).mp4"], [171, "Lethal Hardcore \xE2\x80\x94 Jenna Sativa, Mandy Muse \xE2\x80\x94 These Lesbos Are Strapped 2 (2015).mp4"], [172, "Little Dragon Pictures \xE2\x80\x94 Jenna Sativa, Alix Lovell \xE2\x80\x94 Strapon Sex Kittens 3 (2019).mp4"], [173, "Metro \xE2\x80\x94 Jenna Sativa, Kleio Valentien \xE2\x80\x94 Lesbian Cuckold Affairs (2018).mp4"], [174, "Mile High \xE2\x80\x94 Jenna Sativa, Abella Danger \xE2\x80\x94 Lesbian Anal (2017).mp4"], [175, "Mile High \xE2\x80\x94 Jenna Sativa, Alexis Fawx \xE2\x80\x94 Lesbian Massage 3 (2018).mp4"], [176, "Mile High \xE2\x80\x94 Jenna Sativa, Alexis Texas \xE2\x80\x94 Alexis Texas Loves Girls (2016).mp4"], [177, "Mile High \xE2\x80\x94 Jenna Sativa, Alice March \xE2\x80\x94 Girls Kissing Girls 18 (2015).mp4"], [178, "Mile High \xE2\x80\x94 Jenna Sativa, Dana Vespoli \xE2\x80\x94 Lesbian Stepmother sc 3 (2015).mp4"], [179, "Mile High \xE2\x80\x94 Jenna Sativa, Jelena Jensen \xE2\x80\x94 Lesbian Stepmother sc 4 (2015).mp4"], [180, "Mile High \xE2\x80\x94 Jenna Sativa, Lily Labeau \xE2\x80\x94 Lesbian Adventures. Strap-On Specialists 11 (2017).mp4"], [181, "Mile High \xE2\x80\x94 Jenna Sativa, Pristine Edge \xE2\x80\x94 Lesbian Analingus 8 (2015).mp4"], [182, "Mile High \xE2\x80\x94 Jenna Sativa, Sara Luvv \xE2\x80\x94 Lesbian Stepmother sc 1 (2015).mp4"], [183, "Mofos \xE2\x80\x94 Jenna Sativa, Alex De La Flor, Jade Baker \xE2\x80\x94 Sleepover Surprise (2018).mp4"], [184, "Mofos \xE2\x80\x94 Jenna Sativa, Luna Lain \xE2\x80\x94 Eating Pussy For A Good Review (2018).mp4"], [185, "Mofos \xE2\x80\x94 Jenna Sativa, Whitney Wright \xE2\x80\x94 Girls Gone POV (2018).mp4"], [186, "Net Video Girls \xE2\x80\x94 Jenna Sativa \xE2\x80\x94 Ep 674 Tatya and Eliza (2014).mp4"], [187, "New Sensations \xE2\x80\x94 Jenna Sativa, Dana Dearmond \xE2\x80\x94 She's In Charge 2 (2015).mp4"], [188, "New Sensations \xE2\x80\x94 Jenna Sativa, Kenna James \xE2\x80\x94 Lesbian Romance (2015).mp4"], [189, "New Sensations \xE2\x80\x94 Jenna Sativa, Leah Gotti \xE2\x80\x94 My Wife's First Girlfriend (2016).mp4"], [190, "Nubile Films \xE2\x80\x94 Jenna Sativa, Alex De La Flor \xE2\x80\x94 Unwrapping Her (2018).mp4"], [191, "Nubile Films \xE2\x80\x94 Jenna Sativa, Carter Cruise \xE2\x80\x94 Lesbian Lust (2015).mp4"], [192, "Nubile Films \xE2\x80\x94 Jenna Sativa, Gia Paige \xE2\x80\x94 Falling for You (2017).mp4"], [193, "Nubile Films \xE2\x80\x94 Jenna Sativa, Haley Reed \xE2\x80\x94 Wedding Party (2021).mp4"], [194, "Nubile Films \xE2\x80\x94 Jenna Sativa, Kandace Kayne \xE2\x80\x94 Heat Things Up (2016).mp4"], [195, "Nubile Films \xE2\x80\x94 Jenna Sativa, Lucy Doll \xE2\x80\x94 Feels So Good (2016).mp4"], [196, "Nubile Films \xE2\x80\x94 Jenna Sativa, Marley Brinx \xE2\x80\x94 Lesbian Light Show (2016).mp4"], [197, "Nubiles-Porn \xE2\x80\x94 Jenna Sativa, Alix Carter, Tiffany Drake \xE2\x80\x94 Rally Race (2016).mp4"], [198, "Penthouse \xE2\x80\x94 Jenna Sativa \xE2\x80\x94 Pet Of The Month April 2016.mp4"], [199, "Penthouse \xE2\x80\x94 Jenna Sativa, A.J.Applegate \xE2\x80\x94 Sisters From Another Mister (2016).mp4"], [200, "Penthouse \xE2\x80\x94 Jenna Sativa, Angela White \xE2\x80\x94 Jenna Sativa's Booty Cuties sc 2 (2017).mp4"], [201, "Penthouse \xE2\x80\x94 Jenna Sativa, Carter Cruise \xE2\x80\x94 When The Boys Are Away, The Pets Will Play.mp4"], [202, "Penthouse \xE2\x80\x94 Jenna Sativa, Ella Nova \xE2\x80\x94 Jenna Sativa's Booty Cuties sc 4 (2017).mp4"], [203, "Penthouse \xE2\x80\x94 Jenna Sativa, Gina Valentina \xE2\x80\x94 Corrupted By An Angel (2017).mp4"], [204, "Penthouse \xE2\x80\x94 Jenna Sativa, Gina Valentina \xE2\x80\x94 Jenna Sativa's Booty Cuties sc 1 (2017).mp4"], [205, "Penthouse \xE2\x80\x94 Jenna Sativa, Giselle Palmer \xE2\x80\x94 Jenna Sativa's Booty Cuties sc 3 (2017).mp4"], [206, "Penthouse \xE2\x80\x94 Jenna Sativa, Kenna James \xE2\x80\x94 Carnal Cravings 4 (2017).mp4"], [207, "Penthouse \xE2\x80\x94 Jenna Sativa, Kimmy Granger \xE2\x80\x94 First Time For Everything (2016).mp4"], [208, "Penthouse \xE2\x80\x94 Jenna Sativa, Layla Sin \xE2\x80\x94 Lesbian Love Tales (2016).mp4"], [209, "Penthouse \xE2\x80\x94 Jenna Sativa, Mary Moody \xE2\x80\x94 Erotic Tales (2018).mp4"], [210, "Penthouse \xE2\x80\x94 Jenna Sativa, Mia Malkova \xE2\x80\x94 Hard Hat Lesbians (2017).mp4"], [211, "Penthouse \xE2\x80\x94 Jenna Sativa, Olive Glass \xE2\x80\x94 Art Of Seduction (2018).mp4"], [212, "Penthouse \xE2\x80\x94 Jenna Sativa, Riley Anne \xE2\x80\x94 Erotic Tales (2018).mp4"], [213, "Penthouse \xE2\x80\x94 Jenna Sativa, Skin Diamond \xE2\x80\x94 Hot and Horny Sorority Girls (2016).mp4"], [214, "Penthouse \xE2\x80\x94 Jenna Sativa, Skin Diamond \xE2\x80\x94 Lesbians At Work (2019).mp4"], [215, "Penthouse \xE2\x80\x94 Jenna Sativa, Uma Jolie \xE2\x80\x94 Tell Me What You Want (2017).mp4"], [216, "Playboy \xE2\x80\x94 Jenna Sativa \xE2\x80\x94 Lover's Lane.mp4"], [217, "Pornhub \xE2\x80\x94 Jenna Sativa, Shy Love \xE2\x80\x94 Ride My Rubber Cock.mp4"], [218, "Pornhub \xE2\x80\x94 Jenna Sativa, Shy Love \xE2\x80\x94 Shy Love Eats Jenna Sativa Ride.mp4"], [219, "Pretty Dirty \xE2\x80\x94 Jenna Sativa, Scarlet Red \xE2\x80\x94 My Beautiful Slut (2016).mp4"], [220, "Reality Kings \xE2\x80\x94 Jenna Sativa, Abigail Mac, Vanessa Veracruz \xE2\x80\x94 All I Want for XXXmas (2014).mp4"], [221, "Reality Kings \xE2\x80\x94 Jenna Sativa, Chloe Amour, Vanessa Veracruz \xE2\x80\x94 Fantasy Girls (2015).mp4"], [222, "Reality Kings \xE2\x80\x94 Jenna Sativa, Dana Dearmond \xE2\x80\x94 Shades of Lust (2015).mp4"], [223, "Reality Kings \xE2\x80\x94 Jenna Sativa, Dani Daniels, Keisha Grey \xE2\x80\x94 Crushing On Jenna (2015).mp4"], [224, "Reality Kings \xE2\x80\x94 Jenna Sativa, Dillion Harper \xE2\x80\x94 Slit Licker (2016).mp4"], [225, "Reality Kings \xE2\x80\x94 Jenna Sativa, Ellena Woods \xE2\x80\x94 Grinding Ellena (2016).mp4"], [226, "Reality Kings \xE2\x80\x94 Jenna Sativa, Gabriela Lopez \xE2\x80\x94 You Laugh You Lose Your Clothes (2018).mp4"], [227, "Reality Kings \xE2\x80\x94 Jenna Sativa, Goldie \xE2\x80\x94 Sweet Juice (2015).mp4"], [228, "Reality Kings \xE2\x80\x94 Jenna Sativa, Karla Kush \xE2\x80\x94 Trouble Makers (2016).mp4"], [229, "Reality Kings \xE2\x80\x94 Jenna Sativa, Keisha Grey \xE2\x80\x94 Strappy Anniversary (2021).mp4"], [230, "Reality Kings \xE2\x80\x94 Jenna Sativa, Kendra Lust \xE2\x80\x94 Yoga Fucked (2016).mp4"], [231, "Reality Kings \xE2\x80\x94 Jenna Sativa, Leah Gotti \xE2\x80\x94 Playing With Sativa (2015).mp4"], [232, "Reality Kings \xE2\x80\x94 Jenna Sativa, Lela Star \xE2\x80\x94 Lit Latina Night Out (2018).mp4"], [233, "Reality Kings \xE2\x80\x94 Jenna Sativa, Lexi Belle \xE2\x80\x94 Lesbifriends (2018).mp4"], [234, "Reality Kings \xE2\x80\x94 Jenna Sativa, Liza Rowe \xE2\x80\x94 Surf Board (2015).mp4"], [235, "Reality Kings \xE2\x80\x94 Jenna Sativa, Mandy Muse \xE2\x80\x94 Wind And Grind (2015).mp4"], [236, "Reality Kings \xE2\x80\x94 Jenna Sativa, Megan Rain \xE2\x80\x94 Smoking Hot (2016).mp4"], [237, "Reality Kings \xE2\x80\x94 Jenna Sativa, Misty Lovelace \xE2\x80\x94 Red Roses Pink Pussies (2017).mp4"], [238, "Reality Kings \xE2\x80\x94 Jenna Sativa, Naomi Woods \xE2\x80\x94 Tongue Twister (2016).mp4"], [239, "Reality Kings \xE2\x80\x94 Jenna Sativa, Shyla Jennings, Ariana Grand \xE2\x80\x94 Getting It On (2014).mp4"], [240, "Reality Kings \xE2\x80\x94 Jenna Sativa, Val Midwest \xE2\x80\x94 Sweetest Pussy (2015).mp4"], [241, "Reality Kings \xE2\x80\x94 Jenna Sativa, Whitney Wright \xE2\x80\x94 Empress Sativa (2019).mp4"], [242, "Reid My Lips \xE2\x80\x94 Jenna Sativa, Riley Reid \xE2\x80\x94 Girl's Trip (2018).mp4"], [243, "Reid My Lips \xE2\x80\x94 Jenna Sativa, Riley Reid \xE2\x80\x94 Super Soaked (2017).mp4"], [244, "Reid My Lips \xE2\x80\x94 Jenna Sativa, Riley Reid \xE2\x80\x94 When Zombies Attack (2016).mp4"], [246, "Smash Pictures \xE2\x80\x94 Jenna Sativa, Tanya Tate \xE2\x80\x94 Girl Fiction (2016).mp4"], [247, "Sparks \xE2\x80\x94 Jenna Sativa \xE2\x80\x94 Lara Croft XXX.mp4"], [248, "Teenikini \xE2\x80\x94 Jenna Sativa \xE2\x80\x94 Cat.mp4"], [249, "Teenikini \xE2\x80\x94 Jenna Sativa \xE2\x80\x94 Sling 1.mp4"], [250, "Teenikini \xE2\x80\x94 Jenna Sativa \xE2\x80\x94 Sling 2.mp4"], [251, "Teenikini \xE2\x80\x94 Jenna Sativa, Kendra Spade \xE2\x80\x94 Bunnies 1.mp4"], [252, "Teenikini \xE2\x80\x94 Jenna Sativa, Kendra Spade \xE2\x80\x94 Bunnies 2.mp4"], [253, "Teenikini \xE2\x80\x94 Jenna Sativa, Kendra Spade \xE2\x80\x94 E69.mp4"], [254, "Teenikini \xE2\x80\x94 Jenna Sativa, Kendra Spade \xE2\x80\x94 Tutus 1.mp4"], [255, "Teenikini \xE2\x80\x94 Jenna Sativa, Kendra Spade \xE2\x80\x94 Tutus 2.mp4"], [256, "Teenikini \xE2\x80\x94 Jenna Sativa, Kendra Spade \xE2\x80\x94 Xkinis 1.mp4"], [257, "Teenikini \xE2\x80\x94 Jenna Sativa, Kendra Spade \xE2\x80\x94 Xkinis 2.mp4"], [258, "TrenchcoatX \xE2\x80\x94 Jenna Sativa,  Ayumi Anime \xE2\x80\x94 Gamer Girls (2018).mp4"], [259, "TrenchcoatX \xE2\x80\x94 Jenna Sativa, Alina Lopez \xE2\x80\x94 Bare (2018).mp4"], [260, "Twistys \xE2\x80\x94 Jenna Sativa \xE2\x80\x94 All That Glitters (2018).mp4"], [261, "Twistys \xE2\x80\x94 Jenna Sativa \xE2\x80\x94 Classic Beauty (2018).mp4"], [262, "Twistys \xE2\x80\x94 Jenna Sativa \xE2\x80\x94 Fun In The Sun (2018).mp4"], [263, "Twistys \xE2\x80\x94 Jenna Sativa \xE2\x80\x94 Lips Like Rubies (2015).mp4"], [264, "Twistys \xE2\x80\x94 Jenna Sativa \xE2\x80\x94 Sex Goddess (2015).mp4"], [265, "Twistys \xE2\x80\x94 Jenna Sativa, Casey Calvert \xE2\x80\x94 Vinyl Obsession (2018).mp4"], [266, "Twistys \xE2\x80\x94 Jenna Sativa, Chanel Preston \xE2\x80\x94 Reward Offered (2018).mp4"], [267, "Twistys \xE2\x80\x94 Jenna Sativa, Charlotte Stokely \xE2\x80\x94 Breakfast at Sativa's (2018).mp4"], [268, "Twistys \xE2\x80\x94 Jenna Sativa, Charlotte Stokely \xE2\x80\x94 Lingerie Party (2018).mp4"], [269, "Twistys \xE2\x80\x94 Jenna Sativa, Elsa Jean \xE2\x80\x94 Elsa Meets Jenna (2016).mp4"], [270, "Twistys \xE2\x80\x94 Jenna Sativa, Gia Derza \xE2\x80\x94 She Gets Wet (2020).mp4"], [271, "Twistys \xE2\x80\x94 Jenna Sativa, Goldie \xE2\x80\x94 Shake That (2015).mp4"], [272, "Twistys \xE2\x80\x94 Jenna Sativa, Jelena Jensen \xE2\x80\x94 Lesson In Responsibility (2016).mp4"], [273, "Twistys \xE2\x80\x94 Jenna Sativa, Jelena Jensen \xE2\x80\x94 Sorority Blues Part 3 (2016).mp4"], [274, "Twistys \xE2\x80\x94 Jenna Sativa, Kayla Paris \xE2\x80\x94 Soft Girl Obedience (2019).mp4"], [275, "Twistys \xE2\x80\x94 Jenna Sativa, Kendra Spade \xE2\x80\x94 Oiled Up Orgasmic Overload (2019).mp4"], [276, "Twistys \xE2\x80\x94 Jenna Sativa, Kenna James \xE2\x80\x94 Don't Be Shy (2016).mp4"], [277, "Twistys \xE2\x80\x94 Jenna Sativa, Lily Adams \xE2\x80\x94 Breaking In The New Place (2017).mp4"], [278, "Twistys \xE2\x80\x94 Jenna Sativa, Lynn Vega \xE2\x80\x94 Pre-Scene Warmup (2017).mp4"], [279, "Twistys \xE2\x80\x94 Jenna Sativa, Misty Lovelace \xE2\x80\x94 Easter Egg Cunt (2017).mp4"], [280, "Twistys \xE2\x80\x94 Jenna Sativa, Molly Stewart \xE2\x80\x94 Twistys Spring Break 1 (2019).mp4"], [281, "Twistys \xE2\x80\x94 Jenna Sativa, Shyla Jennings \xE2\x80\x94 Girls Like Girls (2016).mp4"], [282, "Twistys \xE2\x80\x94 Jenna Sativa, Veronica Rodriguez \xE2\x80\x94 Passionate Pussy (2019).mp4"], [283, "VRHush \xE2\x80\x94 Jenna Sativa, Lexi Belle \xE2\x80\x94 First, We Should Take a Selfie (2018).mp4"], [284, "Veronica Rodriguez \xE2\x80\x94 Jenna Sativa, Veronica Rodriguez \xE2\x80\x94 Hot Tub Girls (2016).mp4"], [285, "Wankz \xE2\x80\x94 Jenna Sativa, Goldie Rush.mp4"], [286, "Wicked Pictures \xE2\x80\x94 Jenna Sativa, Cassidy Klein \xE2\x80\x94 Conflicted (2017).mp4"], [287, "Wicked Pictures \xE2\x80\x94 Jenna Sativa, Chanel Preston \xE2\x80\x94 Insomnia sc 2 (2018).mp4"], [288, "Wicked Pictures \xE2\x80\x94 Jenna Sativa, Lauren Phillips \xE2\x80\x94 Driver (2016).mp4"], [289, "Wicked Pictures \xE2\x80\x94 Jenna Sativa, Tanner Mayes, Uma Jolie \xE2\x80\x94 Bad Girls Boot Camp sc 2 (2016).mp4"], [290, "X-Empire \xE2\x80\x94 Jenna Sativa,  Riley Reid \xE2\x80\x94 Erotica X \xE2\x80\x94 Polyamory 3 (2015).mp4"], [291, "X-Empire \xE2\x80\x94 Jenna Sativa, Alexis Fawx \xE2\x80\x94 Lesbian X \xE2\x80\x94 Caught in the Moment (2017).mp4"], [292, "X-Empire \xE2\x80\x94 Jenna Sativa, Anikka Albrite, Tori Black, Abigail Mac, Ana Foxxx \xE2\x80\x94 Lesbian X \xE2\x80\x94 Tori Black's Lesbian.mp4"], [293, "X-Empire \xE2\x80\x94 Jenna Sativa, Ariana Marie \xE2\x80\x94 Lesbian X \xE2\x80\x94 Her 1st Lesbian Anal (2017).mp4"], [294, "X-Empire \xE2\x80\x94 Jenna Sativa, Leah Gotti \xE2\x80\x94 EroticaX \xE2\x80\x94 Wet (2016).mp4"], [295, "X-Empire \xE2\x80\x94 Jenna Sativa, Shyla Jennings \xE2\x80\x94 EroticaX \xE2\x80\x94 Girl Love (2016).mp4"], [296, "Zero Tolerance \xE2\x80\x94 Jenna Sativa, Abigail Mac \xE2\x80\x94 Sorry, Ladies Only (2019).mp4"], [297, "Zero Tolerance \xE2\x80\x94 Jenna Sativa, Alison Rey \xE2\x80\x94 Lesbian Cheerleaders (2015).mp4"], [298, "Zero Tolerance \xE2\x80\x94 Jenna Sativa, Morgan Lee \xE2\x80\x94 Morgan Lee. No Limits (2016).mp4"], [299, "Zero Tolerance \xE2\x80\x94 Jenna Sativa, Remy Lacroix \xE2\x80\x94 Twisted Sisters (2016).mp4"], [300, "Zero Tolerance \xE2\x80\x94 Jenna Sativa, Richelle Ryan, Alexa Grace, Ivy Wolfe \xE2\x80\x94 Lesbian Gym Teacher Gangbang (2018).mp4"], [301, "Zero Tolerance \xE2\x80\x94 Jenna Sativa, Samantha Rone \xE2\x80\x94 Lesbian Ass Eaters (2016).mp4"]], "scarlet-red": [[0, "Almost Relatives sc 1.mp4"], [1, "Axel Braun's Farmer Girls sc 1.mp4"], [2, "Babysitter Diaries 15 sc 1.mp4"], [3, "Babysitters Taking On Big Dicks 2 sc 1.mp4"], [4, "Black & White 2 sc 1.mp4"], [5, "Blondes Go Black sc 1.mp4"], [6, "Born Flirty 5 sc 1.mp4"], [7, "Brothers and Sisters 2 sc 1.mp4"], [8, "Cheer Squad Sleepovers 10 sc 1.mp4"], [9, "Cheer Squad Sleepovers 13 sc 1.mp4"], [10, "Cheer Squad Sleepovers 9 sc 1.mp4"], [11, "Couples Seeking Teens #16 sc 1.mp4"], [12, "Cream Filled Cracks 2 sc 1.mp4"], [13, "Cuties 7 sc 1.mp4"], [14, "Dirty Thoughts Of Mine sc 1.mp4"], [15, "Eat My Muffin and Other Stories sc 1.mp4"], [16, "Eat My Muffin and Other Stories sc 2.mp4"], [17, "Eternal Passion Vol. 3 sc 1.mp4"], [18, "Finger Lickin Girlfriends 4  sc 1.mp4"], [19, "Forbidden Affairs 3  sc 1.mp4"], [20, "Getting Cozy sc 1.mp4"], [21, "Girlfriends 8 sc 1.mp4"], [22, "How I Became a Sexual Slave sc 1.mp4"], [23, "How I Became a Sexual Slave sc 2.mp4"], [24, "I Gotta Bone To Lick sc 1.mp4"], [25, "Interracial Threesomes sc 1.mp4"], [26, "Jessie Assistante Particuliere sc 1.mp4"], [27, "Kissing Cousins 2 sc 2.mp4"], [28, "Kittens & Cougars 8 sc 1.mp4"], [29, "Lesbian Babysitters #12 sc 1.mp4"], [30, "Lesbian Bubble Bath Bang sc 1.mp4"], [31, "Lesbian Psychodramas 14 sc 1.mp4"], [32, "Lesbian Triangles 31 sc 1.mp4"], [33, "Look Dad I'm in Porn 7 sc 1.mp4"], [34, "Master Bedroom sc 1.mp4"], [35, "Mother-Daughter Exchange Club 34 sc 1.mp4"], [36, "Mother-Daughter Exchange Club 37 sc 1.mp4"], [37, "Mother-Daughter Exchange Club Part 36 sc 1.mp4"], [38, "My Chocolate Step Dad sc 1.mp4"], [39, "My Daughter's Boyfriend #12 sc 1.mp4"], [40, "My Mom Likes Girls 4 sc 1.mp4"], [41, "My Step Sister Squirts 3 sc 1.mp4"], [42, "Newswomen 4 sc 1.mp4"], [43, "North Pole #112 sc 1.mp4"], [44, "Perfect Timing sc 1.mp4"], [45, "Road Queen 33 sc 1.mp4"], [46, "Road Queen sc 1.mp4"], [47, "Secrets sc 1.mp4"], [48, "Selfies sc 1.mp4"], [49, "Shades Of Kink #03 sc 1.mp4"], [50, "Shades Of Kink 5 sc 1.mp4"], [51, "Sisterly Love 2 sc 1.mp4"], [52, "Sport Fucking sc 1.mp4"], [53, "Stepsisters That Scissor sc 1.mp4"], [54, "Sweet New Pussy sc 1.mp4"], [55, "Swinger 6 sc 1.mp4"], [56, "Teens Do Porn 7 sc 1.mp4"], [57, "Teens Take It Big 7 sc 1.mp4"], [58, "The Beautiful Solo 3 sc 1.mp4"], [59, "The Virgin sc 1.mp4"], [60, "We Live Together Vol. 41 sc 1.mp4"], [61, "Wet For Women 2 sc 1.mp4"], [62, "Wet For Women 2 sc 2.mp4"], [63, "Wet for Women 3 sc 1.mp4"], [64, "Wet for Women sc 1.mp4"], [65, "Women Seeking Women 115 sc 1.mp4"], [66, "Young and Delicious 2 sc 1.mp4"], [67, "[Blacked.com] Back for 2 Big Black Dicks  12.05.14 sc 1.mp4"], [68, "[Dagfs.com] Scarlet Red sc 1.mp4"], [69, "[Dagfs.com] Scarlet Red sc 2.mp4"], [70, "[Dagfs.com] Scarlet Red sc 3.mp4"], [71, "[Dagfs.com] Scarlet Red sc 4.mp4"], [72, "[Dagfs.com] Scarlet Red sc 5.mp4"], [73, "[JulesJordan.com] Fresh Girls 25.09.14. sc 1.mp4"], [74, "[NubileFilms.com] My Girl Fantasy  15.12.24 sc 1.mp4"]], "abby-winters-alyssa": [[2, "1080p_alyssa_rvid1_HD1080.mp4"], [19, "1080p_im_alyssavid1_HD1080.mp4"], [38, "1080p_g_alyssa_r_claudia_s_after_HD1080.mp4"], [39, "1080p_g_alyssa_r_claudia_s_before_HD1080.mp4"], [40, "1080p_g_alyssa_r_claudia_svid1_HD1080.mp4"], [50, "1080p_gb_alyssa_marcos_afer_HD1080.mp4"], [51, "1080p_gb_alyssa_marcos_before_HD1080.mp4"], [52, "1080p_gb_alyssa_marcosvid1_HD1080.mp4"], [56, "1080p_im_alyssa_r_ingavid1_HD1080.mp4"], [97, "1080p_im_alyssa_r_renae_dvid1_HD1080.mp4"], [110, "1080p_r_alyssavid1_HD1080.mp4"], [123, "1080p_g_alyssa_r_candice_after_HD1080.mp4"], [124, "1080p_g_alyssa_r_candice_before_HD.mp4"], [125, "1080p_g_alyssa_r_candicevid1_HD1080.mp4"], [161, "1080p_g_alyssa_r_fenna_after_HD1080.mp4"], [162, "1080p_g_alyssa_r_fenna_before_HD1080.mp4"], [163, "1080p_g_alyssa_r_fennavid1_HD1080.mp4"], [215, "1080p_im_alyssa_r_lena_dvid1_HD1080.mp4"], [235, "1080p_g_alyssa_gisela_after_HD1080.mp4"], [236, "1080p_g_alyssa_gisela_before_HD1080.mp4"], [237, "1080p_g_alyssa_giselavid1_HD1080.mp4"], [256, "1080p_im_alyssa2vid1_HD1080.mp4"], [273, "1080p_g_alyssa_mina_after_HD1080.mp4"], [274, "1080p_g_alyssa_mina_before_HD1080.mp4"], [275, "1080p_g_alyssa_minavid1_HD1080.mp4"], [300, "1080p_r_alyssa_rvid1_HD1080.mp4"], [340, "1080p_g_alyssa_gina_j_before_HD1080.mp4"], [341, "1080p_g_alyssa_gina_jvid1_HD1080.mp4"], [342, "1080p_g_alyssa_gina_jvid1_after_HD1080.mp4"], [427, "1080p_im_alyssa_rvid1_HD1080.mp4"], [565, "1080p_im_alyssa_r3vid1_HD1080.mp4"], [583, "1080p_g_alyssa_r_bisera_after_HD1080.mp4"], [584, "1080p_g_alyssa_r_bisera_before_HD1080.mp4"], [585, "1080p_g_alyssa_r_biseravid1_HD1080.mp4"], [747, "1080p_r_alyssa_r2vid1_HD1080.mp4"], [16, "1080p_im_alyssa_r4vid1_HD1080.mp4"], [116, "1080p_im_alyssa_r2vid1_HD1080.mp4"]], "anna-claire-clouds": [[0, "Dad.mp4"], [1, "Ray.mp4"], [2, "Clouds.mp4"], [3, "Me.mp4"], [4, "Neighbor.mp4"], [6, "EP1.mp4"], [7, "[IR].mp4"], [8, "Bully1080.m4v"], [9, "Adjustment.mp4"], [10, "Suit.mp4"], [11, "Daddy.mp4"], [12, "Over.mp4"], [13, "Luna.mp4"], [14, "Dirty.mp4"], [15, "Rider.mp4"], [16, "Ritchie.mp4"], [17, "Babe.mp4"], [18, "Friend.mp4"], [19, "Day.mp4"], [20, "Ordered.mp4"], [21, "Gangbang].mp4"], [22, "Ray.mp4"], [23, "Manuel.mp4"], [24, "Bestie.mp4"], [25, "Show.mp4"], [26, "Cowgirl.mp4"], [27, "Dad.mp4"], [28, "Sex.mp4"], [29, "Cock.mp4"], [30, "Fantasy.mp4"], [31, "Phase.mp4"], [32, "High.mp4"], [35, "Quinn.mp4"], [36, "Belly.mp4"], [37, "Clouds.mp4"], [38, "Conversation.mp4"], [39, "Gratitude.mp4"], [40, "May.mp4"], [41, "Opposites.mp4"], [42, "Me.mp4"], [43, "Bandit.mp4"], [44, "Acquaintances.mp4"], [45, "Carter.mp4"], [46, "Squirt.mp4"], [47, "Pass.mp4"], [48, "Sweat.mp4"], [49, "May.mp4"], [50, "ACC.mp4"], [51, "[Anal].mp4"], [52, "[Anal].mp4"], [53, "Ryder.mp4"], [54, "[Anal].mp4"], [55, "Cock.mp4"], [56, "Shower.mp4"], [57, "Around.mp4"], [58, "Clouds.mp4"], [59, "Genes.mp4"], [60, "Suttin.mp4"], [61, "Alexis.mp4"], [62, "[BDSM].mp4"], [63, "3.mp4"], [65, "Slut.mp4"], [66, "Pussy.mp4"], [67, "Rose.mp4"], [68, "Fuck.mp4"], [69, "Brat.mp4"], [70, "It.mp4"], [71, "Snow.mp4"], [72, "Friend.mp4"], [73, "Month.mp4"], [74, "Sc2.mp4"], [75, "Sc3.mp4"], [76, "Rules.mp4"], [77, "Gotcha.mp4"], [78, "Suprise.mp4"], [79, "True.mp4"], [80, "Clouds.mp4"], [81, "Clouds.mp4"], [82, "Cocksucker.mp4"], [83, "Balls.mp4"], [84, "Me.mp4"], [85, "Prophecy.mp4"], [86, "ACC.mp4"], [87, "Thunder.mkv"], [88, "Akashova.mp4"], [89, "Hysteria.mp4"], [90, "Starr.mp4"], [91, "Rocket.mp4"], [92, "LIVE.mp4"], [93, "PAWG.mp4"], [94, "6.mp4"], [95, "Allure.mkv"]] }, "cases": [{ "id": "055a2b91-987e-48b3-8102-168c9c2570c2@meanbitches", "category": "a-confident", "scene": { "title": "Nadia White Slave Orders 3", "date": "2023-09-01", "studio": "MeanWorld Slave Orders", "performers": ["Nadia White", "Ariel Adore"], "credited": ["Nadia White"], "studioAliases": ["MeanWorld Megasite"], "code": "2301_nadiawhite_slaveorders" }, "pack": "meanbitches", "truth": [40078], "basis": "rule; hand-checked 2026-11-22" }, { "id": "9ee0357e-1ef2-4947-90bd-4b6ee6930757@meanbitches", "category": "a-confident", "scene": { "title": "Anna Claire Clouds POV Slave Orders", "date": "2020-07-10", "studio": "Mean Bitches", "performers": ["Anna Claire Clouds", "Anaire Clouds", "Anna Clair Clouds", "Anna Claire", "Anna Clouds"], "credited": ["Anna Claire Clouds"], "studioAliases": ["MeanWorld Megasite"] }, "pack": "meanbitches", "truth": [10597], "basis": "rule; hand-checked 2026-11-22" }, { "id": "847705b1-0231-4ecb-828b-c7a9728e5213@meanbitches", "category": "a-confident", "scene": { "title": "Kat Dior - Facesitting", "date": "2017-05-29", "studio": "Mean Bitches", "performers": ["Kat Dior"], "studioAliases": ["MeanWorld Megasite"] }, "pack": "meanbitches", "truth": [30046], "basis": "rule; hand-checked 2026-11-22" }, { "id": "19b6249e-be2d-4f6e-8fbd-77e6f391c51a@charlotte-sartre", "category": "a-confident", "scene": { "title": "Charlotte Sartre Rims and gets Anal Creampie 0% Pussy CS002", "date": "2021-10-14", "studio": "Charlotte Sartre", "performers": ["Charlotte Sartre", "Goth Charlotte", "Victoria Vas Deferens", "Jay Myers"], "credited": ["Charlotte Sartre", "Jay Myers"], "studioAliases": ["Goth Charlotte", "GothCharlotte"], "code": "CS002" }, "pack": "charlotte-sartre", "truth": [87], "basis": "rule (scene code); hand-checked" }, { "id": "7b4a2e31-b2d8-4ed1-8a02-8004c0141674@charlotte-sartre", "category": "a-confident", "scene": { "title": "Charlotte Sartre Hard Anal Fuck and Male Foot Worship CS003", "date": "2021-10-15", "studio": "Charlotte Sartre", "performers": ["Charlotte Sartre", "Goth Charlotte", "Victoria Vas Deferens", "Toni Ribas", "Toni", "Toni Rebus", "Toni Riba", "Tonie Ribas", "Tony Ribas", "Tony Ribes", "Tony Ribos", "Tony Rivas"], "credited": ["Charlotte Sartre", "Toni Ribas"], "studioAliases": ["Goth Charlotte", "GothCharlotte"], "code": "CS003" }, "pack": "charlotte-sartre", "truth": [88], "basis": "rule (scene code); hand-checked" }, { "id": "b507999d-2829-46e7-b052-96625037929d@charlotte-sartre", "category": "a-confident", "scene": { "title": "Charlotte Sartre and Anastasia Rose (wet) Ass Fucked, Piss Drinking, Rimming, Speculum Sluts CS004", "date": "2022-01-14", "studio": "Charlotte Sartre", "performers": ["Anastasia Rose", "Charlotte Sartre", "Goth Charlotte", "Victoria Vas Deferens", "Mike Adriano"], "credited": ["Anastasia Rose", "Charlotte Sartre", "Mike Adriano"], "studioAliases": ["Goth Charlotte", "GothCharlotte"], "code": "CS004" }, "pack": "charlotte-sartre", "truth": [85], "basis": "rule (scene code); hand-checked" }, { "id": "8c08c19c-5112-4ae9-85b9-02b5de72cfdb@jenna-sativa", "category": "a-confident", "scene": { "title": "Pretty Little Bitches Part Two", "date": "2015-08-07", "studio": "Hot And Mean", "performers": ["Jenna Sativa", "Jenna S", "Jenny Sativa", "Indigo Augustine", "Indigo August", "Mistress Indigo"], "credited": ["Jenna Sativa", "Indigo Augustine"], "studioAliases": ["Brazzers"], "code": "3928461" }, "pack": "jenna-sativa", "truth": [20], "basis": "rule; hand-checked" }, { "id": "daa19bb9-350b-4346-bb7a-c7451f01cbb3@jenna-sativa", "category": "a-confident", "scene": { "title": "Pretty Little Bitches Part Four", "date": "2015-09-26", "studio": "Hot And Mean", "performers": ["Jenna Sativa", "Jenna S", "Jenny Sativa", "Aubrey Gold", "Aubry Gold", "Nina North"], "credited": ["Jenna Sativa", "Aubrey Gold", "Nina North"], "studioAliases": ["Brazzers"] }, "pack": "jenna-sativa", "truth": [25], "basis": "rule; hand-checked" }, { "id": "019a9826-5260-75fe-8ecc-9b8c9d1f6966@jenna-sativa", "category": "a-confident", "scene": { "title": "Fragment of Love - Scene 3", "date": "2016-05-19", "studio": "Adam & Eve Pictures", "performers": ["Jenna Sativa", "Jenna S", "Jenny Sativa", "Mia Malkova", "Madison Clover", "Madison Swan", "Mia Bliss", "Mia Kaede Cameron", "Mia M"], "credited": ["Jenna Sativa", "Mia Malkova"], "studioAliases": ["Adam & Eve"] }, "pack": "jenna-sativa", "truth": [7], "basis": "rule; the rule's in-pack matches were hand-checked right in a seeded sample (plan \xA75.4)" }, { "id": "0cf9a6c2-34d6-4f62-bb45-90bcff6244f4@jenna-sativa", "category": "a-confident", "scene": { "title": "Oiled Up Orgasmic Overload", "date": "2019-01-22", "studio": "When Girls Play", "performers": ["Jenna Sativa", "Jenna S", "Jenny Sativa", "Kendra Spade", "Kenda Spade", "Kendra Spades"], "credited": ["Jenna Sativa", "Kendra Spade"], "studioAliases": ["Twistys"] }, "pack": "jenna-sativa", "truth": [275], "basis": "rule; the rule's in-pack matches were hand-checked right in a seeded sample (plan \xA75.4)" }, { "id": "205ccb3e-e762-48ac-8c5c-f4e67e68ea6f@jenna-sativa", "category": "a-confident", "scene": { "title": "Jenna Sativa & Dana DeArmond - She's In Charge #2", "date": "2015-11-20", "studio": "The Lesbian Experience", "performers": ["Jenna Sativa", "Jenna S", "Jenny Sativa", "Dana DeArmond", "Dana De Armond"], "credited": ["Jenna Sativa", "Dana DeArmond"], "studioAliases": ["New Sensations", "NewSensations"] }, "pack": "jenna-sativa", "truth": [187], "basis": "rule; the rule's in-pack matches were hand-checked right in a seeded sample (plan \xA75.4)" }, { "id": "39de038c-b3c9-4699-b894-2453660f6ecc@jenna-sativa", "category": "a-confident", "scene": { "title": "Are You Sure You're Alone?", "date": "2017-10-27", "studio": "Web Young", "performers": ["Jenna Sativa", "Jenna S", "Jenny Sativa", "Megan Rain", "Kiana Coleman", "Megan Rains", "Megan Reins"], "credited": ["Jenna Sativa", "Megan Rain"], "studioAliases": ["Girlsway (Network)"] }, "pack": "jenna-sativa", "truth": [131], "basis": "rule; the rule's in-pack matches were hand-checked right in a seeded sample (plan \xA75.4)" }, { "id": "4efa45b0-c046-4830-beb0-6ec17961954d@jenna-sativa", "category": "a-confident", "scene": { "title": "Get Me Off", "date": "2017-02-15", "studio": "Nuru Massage", "performers": ["Jenna Sativa", "Jenna S", "Jenny Sativa", "Katrina Jade", "KJ Villain"], "credited": ["Jenna Sativa", "Katrina Jade"], "studioAliases": ["Fantasy Massage (Network)"] }, "pack": "jenna-sativa", "truth": [64], "basis": "rule; the rule's in-pack matches were hand-checked right in a seeded sample (plan \xA75.4)" }, { "id": "63ce418d-68ad-4b3a-8780-94e54fa8fa15@jenna-sativa", "category": "a-confident", "scene": { "title": "Health Craze", "date": "2022-01-20", "studio": "Girlsway", "performers": ["Jenna Sativa", "Jenna S", "Jenny Sativa", "April Olsen"], "credited": ["Jenna Sativa", "April Olsen"], "studioAliases": ["Girlsway (Network)"] }, "pack": "jenna-sativa", "truth": [103], "basis": "rule; the rule's in-pack matches were hand-checked right in a seeded sample (plan \xA75.4)" }, { "id": "713fad63-067e-43fc-a5f5-fde8524caaab@jenna-sativa", "category": "a-confident", "scene": { "title": "While The Boss is Away", "date": "2018-04-12", "studio": "Girlsway", "performers": ["Jenna Sativa", "Jenna S", "Jenny Sativa", "Shyla Jennings", "Shyla G", "Samantha Hayes", "Sam Hayesxo", "Samantha H"], "credited": ["Jenna Sativa", "Shyla Jennings", "Samantha Hayes"], "studioAliases": ["Girlsway (Network)"] }, "pack": "jenna-sativa", "truth": [141], "basis": "rule; the rule's in-pack matches were hand-checked right in a seeded sample (plan \xA75.4)" }, { "id": "85e2dc80-e3a9-477a-bfe6-bc6098e503d3@jenna-sativa", "category": "a-confident", "scene": { "title": "Showcases: Scarlett Sage - 2 scenes in 1", "date": "2018-04-08", "studio": "Girlsway", "performers": ["Tali Dova", "Tali Dava", "Scarlett Sage", "Scarlet Sage", "Scarlette Sage", "Jenna Sativa", "Jenna S", "Jenny Sativa"], "credited": ["Tali Dova", "Scarlett Sage", "Jenna Sativa"], "studioAliases": ["Girlsway (Network)"] }, "pack": "jenna-sativa", "truth": [122], "basis": "rule; the rule's in-pack matches were hand-checked right in a seeded sample (plan \xA75.4)" }, { "id": "a4e4a230-093d-4fc1-bdfa-9683fd087dde@jenna-sativa", "category": "a-confident", "scene": { "title": "Lesbian Legal #10 - Scene 3", "date": "2016-12-23", "studio": "Lesbian Legal", "performers": ["Jenna Sativa", "Jenna S", "Jenny Sativa", "Darcie Dolce"], "credited": ["Jenna Sativa", "Darcie Dolce"], "studioAliases": ["Girlfriends Films"], "code": "127856" }, "pack": "jenna-sativa", "truth": [83], "basis": "rule; the rule's in-pack matches were hand-checked right in a seeded sample (plan \xA75.4)" }, { "id": "ae369223-a1c7-45a9-aa78-0046c82d9a59@jenna-sativa", "category": "a-confident", "scene": { "title": "The Kinkiest Match - Sexual Shock Value", "date": "2015-09-08", "studio": "FTV Girls", "performers": ["Jenna Sativa", "Jenna", "Jenna S", "Jenny Sativa", "Melissa Matthews", "Melissa", "Melissa J", "Melissa Manners", "Melissa Mathews", "Melissa Matters", "Melissa Xo Xo", "Melissa Xoxo"], "credited": ["Jenna Sativa", "Melissa Matthews"], "studioAliases": ["First Time Video"], "code": "1533" }, "pack": "jenna-sativa", "truth": [56], "basis": "rule; the rule's in-pack matches were hand-checked right in a seeded sample (plan \xA75.4)" }, { "id": "bf13944f-b562-4a9f-945c-77da29acb1af@jenna-sativa", "category": "a-confident", "scene": { "title": "Sweet Juice", "date": "2015-01-22", "studio": "We Live Together", "performers": ["Jenna Sativa", "Jenna S", "Jenny Sativa", "Goldie Glock", "Goldie Rush", "Goldie D", "Goldie Locc", "Goldie Ortiz"], "credited": ["Jenna Sativa", "Goldie Glock"], "studioAliases": ["Reality Kings"], "code": "9653" }, "pack": "jenna-sativa", "truth": [227], "basis": "rule; the rule's in-pack matches were hand-checked right in a seeded sample (plan \xA75.4)" }, { "id": "d2d2f4c9-e93b-4150-98c5-6f506237031c@jenna-sativa", "category": "a-confident", "scene": { "title": "Showcases: Chloe Cherry - 2 Scenes in 1", "date": "2018-05-06", "studio": "Girlsway", "performers": ["Jenna Sativa", "Jenna S", "Jenny Sativa", "Chloe Cherry", "Chloe C", "Chloe Coture", "Chloe Couture", "Sister Robin", "Georgia Jones", "Alexandra C", "Georgia Rose", "Ginger Padova"], "credited": ["Jenna Sativa", "Chloe Cherry", "Georgia Jones"], "studioAliases": ["Girlsway (Network)"] }, "pack": "jenna-sativa", "truth": [112], "ruleWrong": true, "basis": "by hand 2026-11-22: the rule took 122 (Kenzie Reeves' Showcases, 2 Scenes in 1) on the title's words alone; 112 names the Scene's three performers and Chloe Cherry's Showcases" }, { "id": "dfcca7f0-39b2-4b7b-b7f2-6915feb75e66@jenna-sativa", "category": "a-confident", "scene": { "title": "Table Dancing", "date": "2017-05-26", "studio": "Web Young", "performers": ["Jenna Sativa", "Jenna S", "Jenny Sativa", "Veronica Rodriguez", "Barbie Booty", "Barbie Bree", "Veronika Rodriguez"], "credited": ["Jenna Sativa", "Veronica Rodriguez"], "studioAliases": ["Girlsway (Network)"] }, "pack": "jenna-sativa", "truth": [145], "basis": "rule; the rule's in-pack matches were hand-checked right in a seeded sample (plan \xA75.4)" }, { "id": "ff7d08ab-6c3f-4c81-8cfb-66cd10975a9b@jenna-sativa", "category": "a-confident", "scene": { "title": "A Lesson In Responsibility", "date": "2016-10-07", "studio": "Mom Knows Best", "performers": ["Jelena Jensen", "Jenna Sativa", "Jenna S", "Jenny Sativa"], "credited": ["Jelena Jensen", "Jenna Sativa"], "studioAliases": ["Twistys"] }, "pack": "jenna-sativa", "truth": [272], "basis": "rule; the rule's in-pack matches were hand-checked right in a seeded sample (plan \xA75.4)" }, { "id": "65f9264a-4c0b-447b-8783-4dfdabe4a4bd@charlotte-sartre", "category": "b-tied", "scene": { "title": "Total DAP destruction Charlotte Sarte - Almost All DAP / TP / Short TAP / Tunnel Vision / Gapes / Swallow GIO483", "date": "2017-11-07", "studio": "Giorgio Grandi", "performers": ["Richy Silverado", "Rycky Optimal", "Bruno Jorgov", "Ethan Nixxon", "Jaroslav Fiala", "Lance Selleck", "Lucas Art", "Lucas Hammer", "Lucas Sedlacek", "Lucky Long", "Lukas Sedfacek", "Lukas Sedlacek", "Lukas Zip", "Lutz Sattler", "Ricci Silverado", "Richy B", "Richy Clash", "Richy Clever", "Richy Optimal", "Richy S", "Rick Silverado", "Ricky Optimal", "Ricky Silverado", "Ritchy Segely", "Robbie Stern", "Ruda Dlouhan", "Thomas Vodnik", "Thomas Lee", "Marian Borovy", "Martin Soucup", "Martin Soukop", "Martin Soukup", "Olaf Anders", "Ramzi Berry", "Rasto Balaz", "Rasty Balog", "Ratislav Balaz", "Robert Fisher", "Ross Barclay", "Rosta Balaz", "Rostislav Balaz", "Russell Bare", "Rusty Balog", "Thomas Kovacek", "Thomas Piovarci", "Tom Backman", "Warren Baumont", "Warren Beaumont", "Neeo", "Greg Liborsky", "Honza Brabec", "Istvan Gebe", "Jake Ostrava", "Jan Brabec", "Kamil Skorpeka", "Libor Davis", "Libor Gray", "Libor Neeo", "Lukas Barta", "Mano Hurkapalca", "Mr Delancy", "Neeo A", "Neeo Kerey", "Neeo Marvel", "Neeo Starssky", "Ota Stelek", "Peter Dimitri", "Petr Ondruska", "Redneck John", "Rock Hardson", "Tibor Lofasz", "Angelo Godshack", "Angelo Danda", "Angelo Guardi", "Angelo Guardini", "Emilio Guardi", "Ennio Guardi", "Ennyo Guardi", "Leo Cooper", "Libor Kenda", "Lloyd Franke", "Paolo Verdi", "Woody Pepino", "Charlotte Sartre", "Goth Charlotte", "Victoria Vas Deferens"], "credited": ["Richy Silverado", "Thomas Lee", "Neeo", "Angelo Godshack", "Charlotte Sartre"], "studioAliases": ["Anal Vids", "AnalVids", "Legal Porno"], "code": "GIO483" }, "pack": "charlotte-sartre", "truth": [2, 20], "basis": "by hand: both files are GIO483 (two releases of one Scene)" }, { "id": "77d4887e-f57b-46eb-82b4-a16bf9a8cbaf@charlotte-sartre", "category": "b-tied", "scene": { "title": "Double Addicted with July Sun and Charlotte Sartre 5on2 Balls Deep Anal / Balls Deep DAP / ATOGM / Ass Licking GIO460", "date": "2017-10-05", "studio": "Giorgio Grandi", "performers": ["Mark Dozer", "Mad Bundy", "Mat Bundy", "Richy Silverado", "Bruno Jorgov", "Ethan Nixxon", "Jaroslav Fiala", "Lance Selleck", "Lucas Art", "Lucas Hammer", "Lucas Sedlacek", "Lucky Long", "Lukas Sedfacek", "Lukas Sedlacek", "Lukas Zip", "Lutz Sattler", "Ricci Silverado", "Richy B", "Richy Clash", "Richy Clever", "Richy Optimal", "Richy S", "Rick Silverado", "Ricky Optimal", "Ricky Silverado", "Ritchy Segely", "Robbie Stern", "Ruda Dlouhan", "Rycky Optimal", "Thomas Vodnik", "Thomas Lee", "Marian Borovy", "Martin Soucup", "Martin Soukop", "Martin Soukup", "Olaf Anders", "Ramzi Berry", "Rasto Balaz", "Rasty Balog", "Ratislav Balaz", "Robert Fisher", "Ross Barclay", "Rosta Balaz", "Rostislav Balaz", "Russell Bare", "Rusty Balog", "Thomas Kovacek", "Thomas Piovarci", "Tom Backman", "Warren Baumont", "Warren Beaumont", "Neeo", "Greg Liborsky", "Honza Brabec", "Istvan Gebe", "Jake Ostrava", "Jan Brabec", "Kamil Skorpeka", "Libor Davis", "Libor Gray", "Libor Neeo", "Lukas Barta", "Mano Hurkapalca", "Mr Delancy", "Neeo A", "Neeo Kerey", "Neeo Marvel", "Neeo Starssky", "Ota Stelek", "Peter Dimitri", "Petr Ondruska", "Redneck John", "Rock Hardson", "Tibor Lofasz", "Angelo Godshack", "Angelo Danda", "Angelo Guardi", "Angelo Guardini", "Emilio Guardi", "Ennio Guardi", "Ennyo Guardi", "Leo Cooper", "Libor Kenda", "Lloyd Franke", "Paolo Verdi", "Woody Pepino", "Charlotte Sartre", "Goth Charlotte", "Victoria Vas Deferens", "July Sun"], "credited": ["Mark Dozer", "Richy Silverado", "Thomas Lee", "Neeo", "Angelo Godshack", "Charlotte Sartre", "July Sun"], "studioAliases": ["Anal Vids", "AnalVids", "Legal Porno"], "code": "GIO460" }, "pack": "charlotte-sartre", "truth": [1, 17], "basis": "by hand: both files are GIO460" }, { "id": "7b5cf4f8-e25e-4180-b5ad-b7af823b4c2c@charlotte-sartre", "category": "b-tied", "scene": { "title": "Nicole Black Lesson #7 submitted by Charlotte Sartre Balls Deep Anal / DAP / Gapes / Creampie To Mouth / 11 loads GIO578", "date": "2018-04-05", "studio": "Giorgio Grandi", "performers": ["Neeo", "Greg Liborsky", "Honza Brabec", "Istvan Gebe", "Jake Ostrava", "Jan Brabec", "Kamil Skorpeka", "Libor Davis", "Libor Gray", "Libor Neeo", "Lukas Barta", "Mano Hurkapalca", "Mr Delancy", "Neeo A", "Neeo Kerey", "Neeo Marvel", "Neeo Starssky", "Ota Stelek", "Peter Dimitri", "Petr Ondruska", "Redneck John", "Rock Hardson", "Tibor Lofasz", "Angelo Godshack", "Angelo Danda", "Angelo Guardi", "Angelo Guardini", "Emilio Guardi", "Ennio Guardi", "Ennyo Guardi", "Leo Cooper", "Libor Kenda", "Lloyd Franke", "Paolo Verdi", "Woody Pepino", "Charlotte Sartre", "Goth Charlotte", "Victoria Vas Deferens", "Nicole Black", "Nickol Black", "Nicol Black"], "credited": ["Neeo", "Angelo Godshack", "Charlotte Sartre", "Nicole Black"], "studioAliases": ["Anal Vids", "AnalVids", "Legal Porno"], "code": "GIO578" }, "pack": "charlotte-sartre", "truth": [3, 27], "basis": "by hand: both files are GIO578" }, { "id": "29bfc237-3d88-44d8-802b-68caf88fc02b@jenna-sativa", "category": "b-tied", "scene": { "title": "Jenna Sativa S Booty Cuties 2", "date": "2017-11-14", "studio": "Penthouse Gold", "performers": ["Angela White", "Angela Exposed", "Aussie Angela", "Jenna Sativa", "Jenna S", "Jenny Sativa"], "credited": ["Angela White", "Jenna Sativa"], "studioAliases": ["Penthouse"], "code": "video---jenna-sativas-booty-cuties-2_vids" }, "pack": "jenna-sativa", "truth": [200], "basis": "by hand: Booty Cuties sc 2 is the one with Angela White" }, { "id": "bc46f5ac-fde6-4d2e-8699-3f822cdc8ce5@jenna-sativa", "category": "b-tied", "scene": { "title": "Jenna Sativa's Booty Cuties 4", "date": "2017-11-18", "studio": "Penthouse Gold", "performers": ["Jenna Sativa", "Jenna S", "Jenny Sativa", "Ella Nova", "Claire Cucumber", "Sister Mauer"], "credited": ["Jenna Sativa", "Ella Nova"], "studioAliases": ["Penthouse"], "code": "video---jenna-sativas-booty-cuties-4_vids" }, "pack": "jenna-sativa", "truth": [202], "basis": "by hand: sc 4, with Ella Nova" }, { "id": "cd0b5694-1609-47e0-8cea-33dbaa643962@jenna-sativa", "category": "b-tied", "scene": { "title": "Jenna Sativa's Booty Cuties 3", "date": "2019-01-11", "studio": "Penthouse Gold", "performers": ["Jenna Sativa", "Jenna S", "Jenny Sativa", "Giselle Palmer", "Mistress Giselle", "Violette Dayton"], "credited": ["Jenna Sativa", "Giselle Palmer"], "studioAliases": ["Penthouse"] }, "pack": "jenna-sativa", "truth": [205], "basis": "by hand: sc 3, with Giselle Palmer" }, { "id": "fceca138-aee4-49f8-b27c-895d7115dfb3@jenna-sativa", "category": "b-tied", "scene": { "title": "Jenna Sativa's Booty Cuties 1", "date": "2017-11-12", "studio": "Penthouse Gold", "performers": ["Jenna Sativa", "Jenna S", "Jenny Sativa", "Gina Valentina"], "credited": ["Jenna Sativa", "Gina Valentina"], "studioAliases": ["Penthouse"] }, "pack": "jenna-sativa", "truth": [204], "basis": "by hand: sc 1, with Gina Valentina" }, { "id": "0c4e6ce4-d8ae-473a-a8cc-cdbe314840a4@jenna-sativa", "category": "b-tied", "scene": { "title": "Erotic Tales 4", "date": "2017-12-26", "studio": "Penthouse Gold", "performers": ["Riley Anne", "Kali Renee", "Mandy Jones", "Riley Ann", "Jenna Sativa", "Jenna S", "Jenny Sativa"], "credited": ["Riley Anne", "Jenna Sativa"], "studioAliases": ["Penthouse"], "code": "video---erotic-tales-4_vids" }, "pack": "jenna-sativa", "truth": [212], "basis": "probable: Erotic Tales with Riley Anne" }, { "id": "4e24e402-96cf-4b44-8b83-8ad29df38558@jenna-sativa", "category": "b-tied", "scene": { "title": "Road Queen #34", "date": "2021-10-04", "studio": "Road Queen", "performers": ["Jenna Sativa", "Jenna S", "Jenny Sativa", "Deauxma"], "credited": ["Jenna Sativa", "Deauxma"], "studioAliases": ["Girlfriends Films"], "code": "195183" }, "pack": "jenna-sativa", "truth": [84], "basis": "by hand: Road Queen 34 sc 1, with Deauxma" }, { "id": "4fec6785-5638-446e-b2f4-6a92cf4d1659@jenna-sativa", "category": "b-tied", "scene": { "title": "Dream Pairings: My Little Jenna", "date": "2017-03-27", "studio": "Girlsway", "performers": ["Jenna Sativa", "Jenna S", "Jenny Sativa", "Serena Blair"], "credited": ["Jenna Sativa", "Serena Blair"], "studioAliases": ["Girlsway (Network)"] }, "pack": "jenna-sativa", "truth": [139], "basis": "by hand: Dream Pairings. My Little Jenna, with Serena Blair" }, { "id": "14a208d2-1d52-419a-adf0-9e99451acec3@jenna-sativa", "category": "b-tied", "scene": { "title": "Jenna Sativa's Foot Tease", "date": "2015-09-02", "studio": "JB Video", "performers": ["Jenna Sativa", "Jenna S", "Jenny Sativa"], "credited": ["Jenna Sativa"], "code": "jenna-sativas-foot-tease.a" }, "pack": "jenna-sativa", "truth": "unknown", "basis": "Foot Tease 1 and 2: one Scene in two files, or two Scenes" }, { "id": "492898ec-33fa-4831-a40a-52a690f3a1e0@scarlet-red", "category": "a-confident", "scene": { "title": "Eat My Muffin: Part Two", "date": "2014-11-08", "studio": "Mommy's Girl", "performers": ["Bailey Bae", "Sydney Hall", "Tanya Tate", "Tanya Thomas", "Scarlet Red", "Scarlett Fall", "Scarlett Red"], "credited": ["Bailey Bae", "Tanya Tate", "Scarlet Red"], "studioAliases": ["Girlsway (Network)"], "code": "67653" }, "pack": "scarlet-red", "truth": [16], "basis": "probable: Eat My Muffin Part Two is the DVD's sc 2" }, { "id": "a77de3e8-06e4-4a8d-b812-713d744484df@scarlet-red", "category": "a-confident", "scene": { "title": "Eat My Muffin: Part One", "date": "2014-10-11", "studio": "Mommy's Girl", "performers": ["Tanya Tate", "Tanya Thomas", "Scarlet Red", "Scarlett Fall", "Scarlett Red"], "credited": ["Tanya Tate", "Scarlet Red"], "studioAliases": ["Girlsway (Network)"], "code": "67651" }, "pack": "scarlet-red", "truth": [15], "basis": "probable: Part One is sc 1" }, { "id": "088e3990-8499-4d4c-9042-1672ff3b3fe7@jenna-sativa", "category": "b-tied", "scene": { "title": "Jessica Drake Is Wicked Scene 2", "date": "2017-09-11", "studio": "Wicked", "performers": ["Angela White", "Angela Exposed", "Aussie Angela", "Abella Danger", "Amira Day", "Amirah Day", "Bella Danger", "Bella Manriquez", "Isabella Danger", "Joanni Lightheart", "Lauren Olivia Pereira", "Brandy Aniston", "Tatum Pierce", "Jessica Drake", "Jesica Drake", "Vicki Chase", "Vicky Chase", "Vimala Chhavi", "Anikka Albrite", "Anikka A", "Annika Albrite"], "credited": ["Angela White", "Abella Danger", "Brandy Aniston", "Jessica Drake", "Vicki Chase", "Anikka Albrite"], "code": "162803" }, "pack": "jenna-sativa", "truth": "none", "basis": "none: not this pack's performer's Scene; the rule ties two wrong files (Play would not normally list this pack for it)" }, { "id": "3a178a33-3e21-43e8-a153-77625de52ae7@jenna-sativa", "category": "b-tied", "scene": { "title": "Lesbian Performers of the Year 2021 - Scene 2", "date": "2021-11-05", "studio": "Elegant Angel", "performers": ["Serene Siren", "Bella Bends", "Serena Siren", "Aidra Fox", "Aidra Foxxx", "Neon Lolita"], "credited": ["Serene Siren", "Aidra Fox"] }, "pack": "jenna-sativa", "truth": "none", "basis": "none: not this pack's performer's Scene; the rule ties two wrong files (Play would not normally list this pack for it)" }, { "id": "019bf823-baca-772b-9c77-07980b57e929@jenna-sativa", "category": "b-tied", "scene": { "title": "Performers of the Year 2025: Lesbian Orgy", "date": "2025-09-29", "studio": "Elegant Angel", "performers": ["Blake Blossom", "Jennifer White", "Jennifer W", "Vanna Bardot", "Cleo Bardot", "Lilly Bell", "Lilly Belle", "Lily Bell", "Jewelz Blu", "Jewelz Blue", "Octavia Red", "Sativa Red", "Anna Claire Clouds", "Anaire Clouds", "Anna Clair Clouds", "Anna Claire", "Anna Clouds"], "credited": ["Blake Blossom", "Jennifer White", "Vanna Bardot", "Lilly Bell", "Jewelz Blu", "Octavia Red", "Anna Claire Clouds"], "code": "1754076" }, "pack": "jenna-sativa", "truth": "none", "basis": "none: not this pack's performer's Scene; the rule ties two wrong files (Play would not normally list this pack for it)" }, { "id": "48aa0131-cf0d-458e-b790-a969b8465300@jenna-sativa", "category": "b-tied", "scene": { "title": "Performers of the Year 2012 - Scene 4", "date": "2012-01-11", "studio": "Elegant Angel", "performers": ["Michael Stefano", "Michael Steffano", "Mike Long", "Mike Stefano", "Lexi Belle", "Lexi Bell", "Lexi Bella", "Lexi Williams", "Lexy Belle"], "credited": ["Michael Stefano", "Lexi Belle"] }, "pack": "jenna-sativa", "truth": "none", "basis": "none: not this pack's performer's Scene; the rule ties two wrong files (Play would not normally list this pack for it)" }, { "id": "873f7b7e-0f9c-4022-a0cc-7db241c08dc7@jenna-sativa", "category": "b-tied", "scene": { "title": "Gangsters Fuck Pretty Bitches", "date": "2010-11-08", "studio": "Real Wife Stories", "performers": ["Keiran Lee", "Kieran Lee", "The Scorpion", "Lexi Belle", "Lexi Bell", "Lexi Bella", "Lexi Williams", "Lexy Belle"], "credited": ["Keiran Lee", "Lexi Belle"], "studioAliases": ["Brazzers"] }, "pack": "jenna-sativa", "truth": "none", "basis": "none: not this pack's performer's Scene; the rule ties two wrong files (Play would not normally list this pack for it)" }, { "id": "408f6095-de85-48ab-8e79-420724f6db64@jenna-sativa", "category": "b-tied", "scene": { "title": "Dream Pairings: Adriana & Riley", "date": "2016-09-19", "studio": "Girlsway", "performers": ["Adriana Chechik", "Adriana Chechiok", "Adriana Checkik", "Adrianna Chechick", "Adrianna Chechik", "Riley Reid", "Paige Riley", "Rayli Rid", "Riley Reed", "Riley Ried", "Riley X"], "credited": ["Adriana Chechik", "Riley Reid"], "studioAliases": ["Girlsway (Network)"], "code": "118998" }, "pack": "jenna-sativa", "truth": "none", "basis": "none: not this pack's performer's Scene; the rule ties two wrong files (Play would not normally list this pack for it)" }, { "id": "4707be51-67c8-4f32-b257-4a8a40dc8497@jenna-sativa", "category": "b-tied", "scene": { "title": "Massage Class Secrets Part One: The Conspiracy", "date": "2015-05-11", "studio": "All Girl Massage", "performers": ["Carter Cruise", "Riley Reid", "Paige Riley", "Rayli Rid", "Riley Reed", "Riley Ried", "Riley X"], "credited": ["Carter Cruise", "Riley Reid"], "studioAliases": ["Fantasy Massage (Network)"] }, "pack": "jenna-sativa", "truth": "none", "basis": "none: Massage Class Secrets Part One; the files are 2 and 3" }, { "id": "96aaa5c3-a7cd-4fbc-aefe-15eddba7bfee@jenna-sativa", "category": "b-tied", "scene": { "title": "Dream Pairings: The Stalker", "date": "2017-07-06", "studio": "Girlsway", "performers": ["Georgia Jones", "Alexandra C", "Georgia Rose", "Ginger Padova", "Riley Reid", "Paige Riley", "Rayli Rid", "Riley Reed", "Riley Ried", "Riley X", "Charlotte Stokely", "Charlotte Stokley", "Charlotte Strokely"], "credited": ["Georgia Jones", "Riley Reid", "Charlotte Stokely"], "studioAliases": ["Girlsway (Network)"] }, "pack": "jenna-sativa", "truth": "none", "basis": "none: not this pack's performer's Scene; the rule ties two wrong files (Play would not normally list this pack for it)" }, { "id": "ae5edf8b-5aca-427f-8599-90a40b45ec08@scarlet-red", "category": "d-absent", "scene": { "title": "Mistress' Sexual Slave", "date": "2013-11-03", "studio": "Femdom Empire", "performers": ["Kurt Lockwood", "Kirt Lockwood", "Kurt Blockwood", "Mr. E", "Stevie Sexy Christ", "Riley Reid", "Paige Riley", "Rayli Rid", "Riley Reed", "Riley Ried", "Riley X"], "credited": ["Kurt Lockwood", "Riley Reid"] }, "pack": "scarlet-red", "truth": "none", "basis": "none: Mistress' Sexual Slave (Femdom Empire) is not the DVD How I Became a Sexual Slave" }, { "id": "994bbc65-be92-4fd6-9a23-b3666b729e6a@abby-winters-alyssa", "category": "c-missed", "scene": { "title": "Video Masturbation Tan lines Alyssa R", "date": "2013-12-13", "studio": "Abby Winters", "performers": ["Alyssa Reece", "Alyssa More", "Mandy Moore", "Mandy More", "Rachel Ramrod", "Sasha Adams"], "credited": ["Alyssa Reece"], "code": "video-masturbationtan-linesalyssa-r-4" }, "pack": "abby-winters-alyssa", "truth": [16], "basis": "probable: StashDB code ends alyssa-r-4, `im` is the site's masturbation series, `alyssa` without `_r` is another model" }, { "id": "dbe42981-f270-4c0a-8925-fb26a09b8505@meanbitches", "category": "c-missed", "scene": { "title": "Jessica Ryan POV Slave Orders", "date": "2015-08-28", "studio": "Mean Bitches", "performers": ["Jessica Ryan"], "studioAliases": ["MeanWorld Megasite"] }, "pack": "meanbitches", "truth": "unknown", "basis": "jessicaryan_slaveorders2 may be it (StashDB's title has no number)" }, { "id": "dca2ec51-6968-424a-9507-ff94e6ba6556@meanbitches", "category": "c-missed", "scene": { "title": "Alexa Nova POV Slave Orders", "date": "2018-06-15", "studio": "Mean Bitches", "performers": ["Alexa Nova"], "studioAliases": ["MeanWorld Megasite"] }, "pack": "meanbitches", "truth": "unknown", "basis": "alexanova_slaveorders2 may be it (StashDB's title has no number)" }, { "id": "da037fda-99cb-4801-a829-6f4b2b35c2e7@jenna-sativa", "category": "c-missed", "scene": { "title": "Lesbian Maids - Scene 3", "date": "2016-07-26", "studio": "3rd Degree", "performers": ["Jenna Sativa", "Jenna S", "Jenny Sativa", "Cherie DeVille", "Cherrie Deville"], "credited": ["Jenna Sativa", "Cherie DeVille"], "studioAliases": ["3rd Degree Films", "Zero Tolerance Films"] }, "pack": "jenna-sativa", "truth": [2], "basis": "probable: her only Scene with that Studio, co-performers and year, and the title's words" }, { "id": "922c464b-c08c-4a83-852b-3b6a452f3d16@jenna-sativa", "category": "c-missed", "scene": { "title": "Riley Reid: Overexposed - Scene 2", "date": "2016-11-11", "studio": "Adam & Eve Pictures", "performers": ["Jenna Sativa", "Jenna S", "Jenny Sativa", "Riley Reid", "Paige Riley", "Rayli Rid", "Riley Reed", "Riley Ried", "Riley X"], "credited": ["Jenna Sativa", "Riley Reid"], "studioAliases": ["Adam & Eve"] }, "pack": "jenna-sativa", "truth": [8], "basis": "probable: her only Scene with that Studio, co-performers and year, and the title's words" }, { "id": "bb76f1d9-07c0-4fd6-a9af-49d959a9af57@jenna-sativa", "category": "c-missed", "scene": { "title": "Teachers Pet Jenna Sativa", "date": "2020-05-19", "studio": "Angela Sommers", "performers": ["Angela Sommers", "Angela F", "Angela Summers", "Jenna Sativa", "Jenna S", "Jenny Sativa"], "credited": ["Angela Sommers", "Jenna Sativa"], "studioAliases": ["Darkreach Communications"], "code": "teachers-pet-jenna-sativa" }, "pack": "jenna-sativa", "truth": [10], "basis": "probable: her only Scene with that Studio, co-performers and year, and the title's words" }, { "id": "666eafb4-794c-471b-b4eb-f1118ec80307@jenna-sativa", "category": "c-missed", "scene": { "title": "Strapped", "date": "2018-03-05", "studio": "Babes", "performers": ["Jenna Sativa", "Jenna S", "Jenny Sativa", "Olive Glass"], "credited": ["Jenna Sativa", "Olive Glass"], "studioAliases": ["Babes (Network)"] }, "pack": "jenna-sativa", "truth": [13], "basis": "probable: her only Scene with that Studio, co-performers and year, and the title's words" }, { "id": "3500e75c-8b90-4a77-85e5-c3c9918d38f9@jenna-sativa", "category": "c-missed", "scene": { "title": "Fuck It's Hot!", "date": "2019-01-27", "studio": "Hot And Mean", "performers": ["Jenna Sativa", "Jenna S", "Jenny Sativa", "Kandie Monaee", "Kandie Monae"], "credited": ["Jenna Sativa", "Kandie Monaee"], "studioAliases": ["Brazzers"], "code": "4333281" }, "pack": "jenna-sativa", "truth": [22], "basis": "probable: her only Scene with that Studio, co-performers and year, titled differently (a DVD and its web release)" }, { "id": "4a04bc91-7de4-46af-a8fc-dcbaac76cc1c@jenna-sativa", "category": "c-missed", "scene": { "title": "I Kissed A Girl And I Liked It #04", "date": "2015-03-07", "studio": "Devil's Film", "performers": ["Jenna Sativa", "Jenna S", "Jenny Sativa", "Lily Cade"], "credited": ["Jenna Sativa", "Lily Cade"], "studioAliases": ["Devil's Film (Network)"] }, "pack": "jenna-sativa", "truth": [31], "basis": "probable: her only Scene with that Studio, co-performers and year, titled differently (a DVD and its web release)" }, { "id": "86f814b7-7eda-4cb6-a805-169eae2e11ab@jenna-sativa", "category": "c-missed", "scene": { "title": "DP Presents: Darcie Dolce", "date": "2016-03-05", "studio": "Digital Playground Episodes", "performers": ["Jenna Sativa", "Jenna S", "Jenny Sativa", "Darcie Dolce"], "credited": ["Jenna Sativa", "Darcie Dolce"], "studioAliases": ["Digital Playground"], "code": "4182581" }, "pack": "jenna-sativa", "truth": [38], "basis": "probable: her only Scene with that Studio, co-performers and year, and the title's words" }, { "id": "18926f09-9661-4153-872d-bd995dbbebb2@jenna-sativa", "category": "c-missed", "scene": { "title": "Nerds Episode 2", "date": "2017-04-29", "studio": "Digital Playground Episodes", "performers": ["Jenna Sativa", "Jenna S", "Jenny Sativa", "Shyla Jennings", "Shyla G"], "credited": ["Jenna Sativa", "Shyla Jennings"], "studioAliases": ["Digital Playground"], "code": "4162051" }, "pack": "jenna-sativa", "truth": [41], "basis": "probable: her only Scene with that Studio, co-performers and year, and the title's words" }, { "id": "ca17d8a5-ac8f-4d8a-92f1-44cb978ce2ea@jenna-sativa", "category": "c-missed", "scene": { "title": "Teen Lesbian Beauties Alison Rey Jenna Sativa Lick and Kiss Each Other in the Right Places", "date": "2016-10-24", "studio": "Elegant Angel", "performers": ["Jenna Sativa", "Jenna S", "Jenny Sativa", "Alison Rey", "Alison R", "Alison Ray", "Allison Re"], "credited": ["Jenna Sativa", "Alison Rey"], "code": "459131" }, "pack": "jenna-sativa", "truth": [42], "basis": "probable: her only Scene with that Studio, co-performers and year, titled differently (a DVD and its web release)" }, { "id": "7fc1a2bf-dcb4-4f86-b2e3-db2529c298a1@jenna-sativa", "category": "c-missed", "scene": { "title": "Blonde and Brunette Beauties Charlotte Stokely and Jenna Sativa Trib and Eat Pussy", "date": "2017-04-10", "studio": "Elegant Angel", "performers": ["Jenna Sativa", "Jenna S", "Jenny Sativa", "Charlotte Stokely", "Charlotte Stokley", "Charlotte Strokely"], "credited": ["Jenna Sativa", "Charlotte Stokely"], "code": "488847" }, "pack": "jenna-sativa", "truth": [43], "basis": "probable: her only Scene with that Studio, co-performers and year, titled differently (a DVD and its web release)" }, { "id": "7eed0b01-fe11-4a46-88e2-1698af43f983@jenna-sativa", "category": "c-missed", "scene": { "title": "Buttwomen Sex Toy Double Penetration", "date": "2017-04-17", "studio": "Elegant Angel", "performers": ["Jenna Sativa", "Jenna S", "Jenny Sativa", "Alexis Texas", "Sarah Vandella", "Sara Sloan", "Sara Sloane", "Sara Vandela", "Sara Vandella", "Sarah Sloan", "Sarah Sloane", "Sarah Vandela", "Sarah Vendella"], "credited": ["Jenna Sativa", "Alexis Texas", "Sarah Vandella"], "code": "488966" }, "pack": "jenna-sativa", "truth": [45], "basis": "probable: her only Scene with that Studio, co-performers and year, titled differently (a DVD and its web release)" }, { "id": "ed8c11cc-4155-4159-bff9-6d63b6eef87a@jenna-sativa", "category": "c-missed", "scene": { "title": "Hot Lesbians Jenna Sativa and Tara Morgan Steam It UP", "date": "2016-03-22", "studio": "Elegant Angel", "performers": ["Jenna Sativa", "Jenna S", "Jenny Sativa", "Tara Morgan"], "credited": ["Jenna Sativa", "Tara Morgan"], "code": "383211" }, "pack": "jenna-sativa", "truth": [46], "basis": "probable: her only Scene with that Studio, co-performers and year, titled differently (a DVD and its web release)" }, { "id": "f23b9cf4-25f5-4a73-8f82-3a663bb61a50@jenna-sativa", "category": "c-missed", "scene": { "title": "The Most Dangerous Women in the World", "date": "2017", "studio": "Emerald Triangle Girls", "performers": ["Jenna Sativa", "Jenna S", "Jenny Sativa", "Skin Diamond", "Sin Diamond", "Penny Pax"], "credited": ["Jenna Sativa", "Skin Diamond", "Penny Pax"], "code": "ETG1" }, "pack": "jenna-sativa", "truth": [47], "basis": "probable: her only Scene with that Studio, co-performers and year, titled differently (a DVD and its web release)" }, { "id": "11129e37-5e17-455c-8afc-0de4d25cfd30@jenna-sativa", "category": "c-missed", "scene": { "title": "Anikka's Bootycise", "date": "2015-10-09", "studio": "Evil Angel", "performers": ["Jenna Sativa", "Jenna S", "Jenny Sativa", "Anikka Albrite", "Anikka A", "Annika Albrite"], "credited": ["Jenna Sativa", "Anikka Albrite"] }, "pack": "jenna-sativa", "truth": [48], "basis": "probable: her only Scene with that Studio, co-performers and year, and the title's words" }, { "id": "4d6f1267-2a9f-4216-ab5f-6f3d45489a67@jenna-sativa", "category": "c-missed", "scene": { "title": "Passionate, Kinky, Tasty Lesbian Date", "date": "2016-12-19", "studio": "Evil Angel", "performers": ["Jenna Sativa", "Jenna S", "Jenny Sativa", "Amara Romani", "Amara Ramona"], "credited": ["Jenna Sativa", "Amara Romani"], "code": "121577" }, "pack": "jenna-sativa", "truth": [49], "basis": "probable: her only Scene with that Studio, co-performers and year, titled differently (a DVD and its web release)" }, { "id": "bc7efb49-0bd5-4fa1-be61-7bf6fe5d9269@jenna-sativa", "category": "c-missed", "scene": { "title": "Kinky Lesbian Anal Date", "date": "2016-11-28", "studio": "Evil Angel", "performers": ["Jenna Sativa", "Jenna S", "Jenny Sativa", "Sasha Heart", "Sabrina Star", "Sabrina Starr"], "credited": ["Jenna Sativa", "Sasha Heart"] }, "pack": "jenna-sativa", "truth": [52], "basis": "probable: her only Scene with that Studio, co-performers and year, titled differently (a DVD and its web release)" }, { "id": "e00bb581-961a-40ee-921a-e5fe70f9122a@jenna-sativa", "category": "c-missed", "scene": { "title": "The Kinkiest Match - The Dream Fetishes", "date": "2015-09-08", "studio": "FTV Girls", "performers": ["Jenna Sativa", "Jenna", "Jenna S", "Jenny Sativa", "Melissa Matthews", "Melissa", "Melissa J", "Melissa Manners", "Melissa Mathews", "Melissa Matters", "Melissa Xo Xo", "Melissa Xoxo"], "credited": ["Jenna Sativa", "Melissa Matthews"], "studioAliases": ["First Time Video"], "code": "1533" }, "pack": "jenna-sativa", "truth": [55], "basis": "probable: her only Scene with that Studio, co-performers and year, and the title's words" }, { "id": "811763dd-62f3-463b-89b0-2c40ae02ca90@jenna-sativa", "category": "c-missed", "scene": { "title": "Put Me On Tumble Dry", "date": "2015-05-22", "studio": "Filly Films", "performers": ["Jenna Sativa", "Jenna S", "Jenny Sativa", "Karlie Montana", "Carli Montana", "Karlee Montana", "Karli Montana", "Karly Montana", "Karlye Montana"], "credited": ["Jenna Sativa", "Karlie Montana"], "studioAliases": ["Combat Zone"] }, "pack": "jenna-sativa", "truth": [73], "basis": "probable: her only Scene with that Studio, co-performers and year, titled differently (a DVD and its web release)" }, { "id": "5a5ba38e-84fa-436e-a722-1e0e002b4aec@jenna-sativa", "category": "c-missed", "scene": { "title": "Lesbian PsychoDramas #22 - Messed Up 3 - Scene 1", "date": "2016-07-08", "studio": "Lesbian PsychoDramas", "performers": ["Jenna Sativa", "Jenna S", "Jenny Sativa", "Chanel Preston", "Chanel Payton", "Chanel Prestor", "Chanel Princeton", "Channel Preston", "Rachel Ann Taylor"], "credited": ["Jenna Sativa", "Chanel Preston"], "studioAliases": ["Girlfriends Films"], "code": "127914" }, "pack": "jenna-sativa", "truth": [81], "basis": "probable: her only Scene with that Studio, co-performers and year, and the title's words" }, { "id": "f09e507c-6455-4d99-881e-0ae90e9911ef@jenna-sativa", "category": "c-missed", "scene": { "title": "Netskirts #17 - Scene 4", "date": "2017-12-19", "studio": "Net Skirts", "performers": ["Romi Rain", "Jenna Sativa", "Jenna S", "Jenny Sativa"], "credited": ["Romi Rain", "Jenna Sativa"], "studioAliases": ["Girlfriends Films"], "code": "127365" }, "pack": "jenna-sativa", "truth": [94], "basis": "probable: her only Scene with that Studio, co-performers and year, titled differently (a DVD and its web release)" }, { "id": "d96f6c6c-c8b4-431c-8611-c147c133ae71@jenna-sativa", "category": "c-missed", "scene": { "title": "The First Time I Squirted", "date": "2018-06-03", "studio": "Girlsway", "performers": ["Jenna Sativa", "Jenna S", "Jenny Sativa", "Chloe Cherry", "Chloe C", "Chloe Coture", "Chloe Couture", "Sister Robin"], "credited": ["Jenna Sativa", "Chloe Cherry"], "studioAliases": ["Girlsway (Network)"] }, "pack": "jenna-sativa", "truth": [107], "basis": "probable: her only Scene with that Studio, co-performers and year, and the title's words" }, { "id": "705c6c02-ecf5-423c-8bcf-9a17598e61ac@jenna-sativa", "category": "c-missed", "scene": { "title": "The Mannequin", "date": "2017-03-06", "studio": "Girlsway", "performers": ["Jenna Sativa", "Jenna S", "Jenny Sativa", "Gabriella Paltrova", "Gabi Paltrova"], "credited": ["Jenna Sativa", "Gabriella Paltrova"], "studioAliases": ["Girlsway (Network)"] }, "pack": "jenna-sativa", "truth": [110], "basis": "probable: her only Scene with that Studio, co-performers and year, and the title's words" }, { "id": "75b9935c-b1cb-4a21-a3c6-7d03677ce99f@jenna-sativa", "category": "c-missed", "scene": { "title": "12 Hours", "date": "2018-06-17", "studio": "Girlsway", "performers": ["Jenna Sativa", "Jenna S", "Jenny Sativa", "Georgia Jones", "Alexandra C", "Georgia Rose", "Ginger Padova", "April O'Neil", "April ONeil", "April O", "April O'Neal", "April o Neil"], "credited": ["Jenna Sativa", "Georgia Jones", "April O'Neil"], "studioAliases": ["Girlsway (Network)"] }, "pack": "jenna-sativa", "truth": [111], "basis": "probable: her only Scene with that Studio, co-performers and year, and the title's words" }, { "id": "68eeffb0-2979-4c63-bb43-162446966c39@jenna-sativa", "category": "c-missed", "scene": { "title": "My Conscience", "date": "2018-11-08", "studio": "Girlsway", "performers": ["Jenna Sativa", "Jenna S", "Jenny Sativa", "Lilly Hall", "Lili Hall", "Lily Hall", "Gianna Dior"], "credited": ["Jenna Sativa", "Lilly Hall", "Gianna Dior"], "studioAliases": ["Girlsway (Network)"] }, "pack": "jenna-sativa", "truth": [127], "basis": "probable: her only Scene with that Studio, co-performers and year, and the title's words" }, { "id": "6c419baf-926f-48fa-94cd-5a1ed9b248bd@jenna-sativa", "category": "c-missed", "scene": { "title": "1266 Jenna Sativa & Brittany Shae", "date": "2017-03-23", "studio": "InTheCrack", "performers": ["Jenna Sativa", "Jenna S", "Jenny Sativa", "Brittany Shae"], "credited": ["Jenna Sativa", "Brittany Shae"], "code": "1266" }, "pack": "jenna-sativa", "truth": [157], "basis": "probable: her only Scene with that Studio, co-performers and year, titled differently (a DVD and its web release)" }, { "id": "88083292-f3b5-4939-b817-37d128196911@jenna-sativa", "category": "c-missed", "scene": { "title": "Jenna Sativa & Cindy Starfall E1207", "date": "2016-09-30", "studio": "InTheCrack", "performers": ["Jenna Sativa", "Jenna S", "Jenny Sativa", "Cindy Starfall"], "credited": ["Jenna Sativa", "Cindy Starfall"] }, "pack": "jenna-sativa", "truth": [158], "basis": "probable: her only Scene with that Studio, co-performers and year, titled differently (a DVD and its web release)" }, { "id": "5ddcdb24-fab4-45aa-8b4a-bf4cdec7bd50@jenna-sativa", "category": "c-missed", "scene": { "title": "Jenna Sativa & Misty Lovelace E1387", "date": "2018-03-15", "studio": "InTheCrack", "performers": ["Jenna Sativa", "Jenna S", "Jenny Sativa", "Misty Lovelace", "Misty Park"], "credited": ["Jenna Sativa", "Misty Lovelace"] }, "pack": "jenna-sativa", "truth": [159], "basis": "probable: her only Scene with that Studio, co-performers and year, titled differently (a DVD and its web release)" }, { "id": "0e9034c1-1df5-4796-8a3b-86b034cfcf2d@jenna-sativa", "category": "c-missed", "scene": { "title": "Aspiring Rose Budder get's a taste of things to cum", "date": "2016-03-01", "studio": "Everything Butt", "performers": ["Angel Allwood", "Jenna Sativa", "Jenna S", "Jenny Sativa"], "credited": ["Angel Allwood", "Jenna Sativa"], "studioAliases": ["Kink"], "code": "39533" }, "pack": "jenna-sativa", "truth": [168], "basis": "probable: her only Scene with that Studio, co-performers and year, titled differently (a DVD and its web release)" }, { "id": "0920310f-959a-4a9a-bdf0-1173e3db5a1f@jenna-sativa", "category": "c-missed", "scene": { "title": "Jenna's Anal Plaything", "date": "2018-12-28", "studio": "Everything Butt", "performers": ["Casey Calvert", "Sister Casey", "Jenna Sativa", "Jenna S", "Jenny Sativa"], "credited": ["Casey Calvert", "Jenna Sativa"], "studioAliases": ["Kink"], "code": "43960" }, "pack": "jenna-sativa", "truth": [169], "basis": "probable: her only Scene with that Studio, co-performers and year, titled differently (a DVD and its web release)" }, { "id": "7fc14785-e8ca-47ad-b272-effde98e8690@jenna-sativa", "category": "c-missed", "scene": { "title": "Jenna Sativa & Mandy Muse Take Turns Poking Each Other", "date": "2015-08-04", "studio": "Lethal Hardcore", "performers": ["Jenna Sativa", "Jenna S", "Jenny Sativa", "Mandy Muse"], "credited": ["Jenna Sativa", "Mandy Muse"], "studioAliases": ["Lethal Pass"], "code": "239229" }, "pack": "jenna-sativa", "truth": [171], "basis": "probable: her only Scene with that Studio, co-performers and year, titled differently (a DVD and its web release)" }, { "id": "820cbe48-c40f-4fcb-95ba-c58488ee5c38@jenna-sativa", "category": "c-missed", "scene": { "title": "Unwrapping Her - S30:E3", "date": "2018-12-13", "studio": "Girls Only Porn", "performers": ["Jenna Sativa", "Jenna S", "Jenny Sativa", "Alex De La Flor"], "credited": ["Jenna Sativa", "Alex De La Flor"], "studioAliases": ["Nubile Films"], "code": "66318" }, "pack": "jenna-sativa", "truth": [190], "basis": "probable: her only Scene with that Studio, co-performers and year, and the title's words" }, { "id": "74094627-e0ee-466a-987f-74ea6cae5db0@jenna-sativa", "category": "c-missed", "scene": { "title": "Lesbian Lust - S17:E17", "date": "2015-11-18", "studio": "Girls Only Porn", "performers": ["Jenna Sativa", "Jenna S", "Jenny Sativa", "Carter Cruise"], "credited": ["Jenna Sativa", "Carter Cruise"], "studioAliases": ["Nubile Films"] }, "pack": "jenna-sativa", "truth": [191], "basis": "probable: her only Scene with that Studio, co-performers and year, and the title's words" }, { "id": "fab0bbb1-cbe9-4164-b00c-b53438c67280@jenna-sativa", "category": "c-missed", "scene": { "title": "Falling For You - S23:E8", "date": "2017-04-13", "studio": "Girls Only Porn", "performers": ["Jenna Sativa", "Jenna S", "Jenny Sativa", "Gia Paige"], "credited": ["Jenna Sativa", "Gia Paige"], "studioAliases": ["Nubile Films"], "code": "43402" }, "pack": "jenna-sativa", "truth": [192], "basis": "probable: her only Scene with that Studio, co-performers and year, and the title's words" }, { "id": "80ab69f1-c037-4d08-a655-954b4943beeb@jenna-sativa", "category": "c-missed", "scene": { "title": "Heat Things Up - S21:E16", "date": "2016-11-09", "studio": "Girls Only Porn", "performers": ["Jenna Sativa", "Jenna S", "Jenny Sativa", "Kandace Kayne"], "credited": ["Jenna Sativa", "Kandace Kayne"], "studioAliases": ["Nubile Films"] }, "pack": "jenna-sativa", "truth": [194], "basis": "probable: her only Scene with that Studio, co-performers and year, and the title's words" }, { "id": "13ca904e-fced-4ed5-8e48-7ab7a1d99bd0@jenna-sativa", "category": "c-missed", "scene": { "title": "Fantasy Girls", "date": "2015-03-12", "studio": "We Live Together", "performers": ["Chloe Amour", "Chloe Michele", "Jenna Sativa", "Jenna S", "Jenny Sativa", "Vanessa Veracruz", "Vanessa Cruz", "Vanessa Vera Cruz"], "credited": ["Chloe Amour", "Jenna Sativa", "Vanessa Veracruz"], "studioAliases": ["Reality Kings"], "code": "9793" }, "pack": "jenna-sativa", "truth": [221], "basis": "probable: her only Scene with that Studio, co-performers and year, and the title's words" }, { "id": "1aa8fd40-8b03-402f-af6d-be4d6e848e71@jenna-sativa", "category": "c-missed", "scene": { "title": "Crushing On Jenna", "date": "2015-05-07", "studio": "We Live Together", "performers": ["Jenna Sativa", "Jenna S", "Jenny Sativa", "Keisha Grey", "Little Kiesh", "Dani Daniels", "Dani D", "Kira Lee"], "credited": ["Jenna Sativa", "Keisha Grey", "Dani Daniels"], "studioAliases": ["Reality Kings"] }, "pack": "jenna-sativa", "truth": [223], "basis": "probable: her only Scene with that Studio, co-performers and year, and the title's words" }, { "id": "7d7e0cd5-7e68-4de5-8f98-f2db5472b0cb@jenna-sativa", "category": "c-missed", "scene": { "title": "Grinding Ellena", "date": "2016-05-26", "studio": "We Live Together", "performers": ["Ellena Woods", "Jenna Sativa", "Jenna S", "Jenny Sativa"], "credited": ["Ellena Woods", "Jenna Sativa"], "studioAliases": ["Reality Kings"], "code": "10612" }, "pack": "jenna-sativa", "truth": [225], "basis": "probable: her only Scene with that Studio, co-performers and year, and the title's words" }, { "id": "18e54398-b66e-429e-b521-7fab3e381f96@jenna-sativa", "category": "c-missed", "scene": { "title": "Yoga Fucked", "date": "2016-10-18", "studio": "Moms Lick Teens", "performers": ["Kendra Lust", "Kendra May Lust", "Jenna Sativa", "Jenna S", "Jenny Sativa"], "credited": ["Kendra Lust", "Jenna Sativa"], "studioAliases": ["Reality Kings"], "code": "11013" }, "pack": "jenna-sativa", "truth": [230], "basis": "probable: her only Scene with that Studio, co-performers and year, and the title's words" }, { "id": "a35c3a52-cefa-4b37-92c2-33126b781480@jenna-sativa", "category": "c-missed", "scene": { "title": "Playing With Sativa", "date": "2015-10-29", "studio": "We Live Together", "performers": ["Leah Gotti", "Tiny K", "Jenna Sativa", "Jenna S", "Jenny Sativa"], "credited": ["Leah Gotti", "Jenna Sativa"], "studioAliases": ["Reality Kings"], "code": "10364" }, "pack": "jenna-sativa", "truth": [231], "basis": "probable: her only Scene with that Studio, co-performers and year, and the title's words" }, { "id": "6231cb9c-3567-4204-8bb5-c42fc6231c83@jenna-sativa", "category": "c-missed", "scene": { "title": "Lesbifriends", "date": "2018-04-17", "studio": "We Live Together", "performers": ["Jenna Sativa", "Jenna S", "Jenny Sativa", "Lexi Belle", "Lexi Bell", "Lexi Bella", "Lexi Williams", "Lexy Belle"], "credited": ["Jenna Sativa", "Lexi Belle"], "studioAliases": ["Reality Kings"] }, "pack": "jenna-sativa", "truth": [233], "basis": "probable: her only Scene with that Studio, co-performers and year, and the title's words" }, { "id": "7ec7bb15-6abc-41a9-a749-e9ad3219d1fe@jenna-sativa", "category": "c-missed", "scene": { "title": "Smoking Hot", "date": "2016-06-30", "studio": "We Live Together", "performers": ["Jenna Sativa", "Jenna S", "Jenny Sativa", "Megan Rain", "Kiana Coleman", "Megan Rains", "Megan Reins"], "credited": ["Jenna Sativa", "Megan Rain"], "studioAliases": ["Reality Kings"], "code": "10834" }, "pack": "jenna-sativa", "truth": [236], "basis": "probable: her only Scene with that Studio, co-performers and year, and the title's words" }, { "id": "a6665763-7cab-4f9d-b90e-3b52860fc82c@jenna-sativa", "category": "c-missed", "scene": { "title": "Getting It On", "date": "2014-12-18", "studio": "We Live Together", "performers": ["Jenna Sativa", "Jenna S", "Jenny Sativa", "Shyla Jennings", "Shyla G", "Ariana Grand", "Ariana Grande"], "credited": ["Jenna Sativa", "Shyla Jennings", "Ariana Grand"], "studioAliases": ["Reality Kings"], "code": "9588" }, "pack": "jenna-sativa", "truth": [239], "basis": "probable: her only Scene with that Studio, co-performers and year, and the title's words" }, { "id": "56f7c9b6-314a-4705-a227-ea07fbbdc6e0@jenna-sativa", "category": "c-missed", "scene": { "title": "The Sweetest Pussy", "date": "2015-12-17", "studio": "We Live Together", "performers": ["Jenna Sativa", "Jenna S", "Jenny Sativa", "Val Dodds", "Val Midwest", "Valerie Dodds"], "credited": ["Jenna Sativa", "Val Dodds"], "studioAliases": ["Reality Kings"], "code": "10385" }, "pack": "jenna-sativa", "truth": [240], "basis": "probable: her only Scene with that Studio, co-performers and year, and the title's words" }, { "id": "1a5d9f06-01c8-40a5-a521-5454c96ac5b0@jenna-sativa", "category": "c-missed", "scene": { "title": "Empress Sativa", "date": "2019-01-13", "studio": "We Live Together", "performers": ["Jenna Sativa", "Jenna S", "Jenny Sativa", "Whitney Wright", "Whiitney Wright", "Whiteny Wright", "Whitney FTV"], "credited": ["Jenna Sativa", "Whitney Wright"], "studioAliases": ["Reality Kings"] }, "pack": "jenna-sativa", "truth": [241], "basis": "probable: her only Scene with that Studio, co-performers and year, and the title's words" }, { "id": "18757f30-bbb1-450b-94ba-18e9497d2bdd@jenna-sativa", "category": "c-missed", "scene": { "title": "Girl's Trip", "date": "2018-05-01", "studio": "Reid My Lips", "performers": ["Jenna Sativa", "Jenna S", "Jenny Sativa", "Riley Reid", "Paige Riley", "Rayli Rid", "Riley Reed", "Riley Ried", "Riley X"], "credited": ["Jenna Sativa", "Riley Reid"] }, "pack": "jenna-sativa", "truth": [242], "basis": "probable: her only Scene with that Studio, co-performers and year, and the title's words" }, { "id": "76de741e-89b2-419a-94fa-725153372fc1@jenna-sativa", "category": "c-missed", "scene": { "title": "Breakfast at Sativa's", "date": "2018-06-12", "studio": "When Girls Play", "performers": ["Jenna Sativa", "Jenna S", "Jenny Sativa", "Charlotte Stokely", "Charlotte Stokley", "Charlotte Strokely"], "credited": ["Jenna Sativa", "Charlotte Stokely"], "studioAliases": ["Twistys"] }, "pack": "jenna-sativa", "truth": [267], "basis": "probable: her only Scene with that Studio, co-performers and year, and the title's words" }, { "id": "2b95f010-8df7-4c65-8cb9-a74f22ab8718@jenna-sativa", "category": "c-missed", "scene": { "title": "Elsa Meets Jenna", "date": "2016-11-29", "studio": "When Girls Play", "performers": ["Jenna Sativa", "Jenna S", "Jenny Sativa", "Elsa Jean", "Elsa Dream", "Elsa Dream Jean", "Elsa Dreams"], "credited": ["Jenna Sativa", "Elsa Jean"], "studioAliases": ["Twistys"] }, "pack": "jenna-sativa", "truth": [269], "basis": "probable: her only Scene with that Studio, co-performers and year, and the title's words" }, { "id": "793d8285-04e3-4ea7-80cc-6f74a2c92f76@jenna-sativa", "category": "c-missed", "scene": { "title": "She Gets Wet", "date": "2020-01-29", "studio": "When Girls Play", "performers": ["Jenna Sativa", "Jenna S", "Jenny Sativa", "Gia Derza"], "credited": ["Jenna Sativa", "Gia Derza"], "studioAliases": ["Twistys"], "code": "4359655" }, "pack": "jenna-sativa", "truth": [270], "basis": "probable: her only Scene with that Studio, co-performers and year, and the title's words" }, { "id": "3adb7577-f24c-4f18-958f-94fce6c0a678@jenna-sativa", "category": "c-missed", "scene": { "title": "Girls Like Girls", "date": "2016-06-13", "studio": "When Girls Play", "performers": ["Jenna Sativa", "Jenna S", "Jenny Sativa", "Shyla Jennings", "Shyla G"], "credited": ["Jenna Sativa", "Shyla Jennings"], "studioAliases": ["Twistys"] }, "pack": "jenna-sativa", "truth": [281], "basis": "probable: her only Scene with that Studio, co-performers and year, and the title's words" }, { "id": "00ffe502-3be9-41ee-836d-c950caa4e47f@jenna-sativa", "category": "c-missed", "scene": { "title": "Passionate Pussy", "date": "2019-01-02", "studio": "When Girls Play", "performers": ["Jenna Sativa", "Jenna S", "Jenny Sativa", "Veronica Rodriguez", "Barbie Booty", "Barbie Bree", "Veronika Rodriguez"], "credited": ["Jenna Sativa", "Veronica Rodriguez"], "studioAliases": ["Twistys"] }, "pack": "jenna-sativa", "truth": [282], "basis": "probable: her only Scene with that Studio, co-performers and year, and the title's words" }, { "id": "8634ad17-a706-49e6-bce9-d0960bd4c965@jenna-sativa", "category": "c-missed", "scene": { "title": "Hot Tub Girls", "date": "2016-05-24", "studio": "Veronica Rodriguez Productions", "performers": ["Gianna Nicole", "Jenna Sativa", "Jenna S", "Jenny Sativa", "Veronica Rodriguez", "Barbie Booty", "Barbie Bree", "Veronika Rodriguez"], "credited": ["Gianna Nicole", "Jenna Sativa", "Veronica Rodriguez"] }, "pack": "jenna-sativa", "truth": [284], "basis": "probable: her only Scene with that Studio, co-performers and year, and the title's words" }, { "id": "b9d4f20d-462f-4b62-b0be-8f3eacf4a04e@jenna-sativa", "category": "c-missed", "scene": { "title": "Hot Blonde and Shy Brunette Have Lesbian Fun", "date": "2015-02-03", "studio": "Lesbo Trick", "performers": ["Jenna Sativa", "Jenna S", "Jenny Sativa", "Goldie Glock", "Goldie D", "Goldie Locc", "Goldie Ortiz", "Goldie Rush"], "credited": ["Jenna Sativa", "Goldie Glock"], "studioAliases": ["Wankz"], "code": "1546540" }, "pack": "jenna-sativa", "truth": [285], "basis": "probable: her only Scene with that Studio, co-performers and year, titled differently (a DVD and its web release)" }, { "id": "3e703970-db26-4392-8ac2-24f7c4071c22@jenna-sativa", "category": "c-missed", "scene": { "title": "Conflicted Scene 3", "date": "2017-03-20", "studio": "Wicked", "performers": ["Jenna Sativa", "Jenna S", "Jenny Sativa", "Cassidy Klein", "Bridget Bond"], "credited": ["Jenna Sativa", "Cassidy Klein"] }, "pack": "jenna-sativa", "truth": [286], "basis": "probable: her only Scene with that Studio, co-performers and year, and the title's words" }, { "id": "72616928-0d97-4194-b222-ffe72da342bd@jenna-sativa", "category": "c-missed", "scene": { "title": "Tori Black's Lesbian Gang Bang", "date": "2017-08-19", "studio": "LesbianX", "performers": ["Jenna Sativa", "Jenna S", "Jenny Sativa", "Abigail Mac", "Abigail Mack", "Abigail Marie Mac", "Abigaile Mac", "Abigal Mac", "Ashley Papa", "Tori Black", "Tory Black", "Ana Foxxx", "Ana Brown", "Ana Fox", "Ana Foxx", "Ana Foxxy", "Anna Fox", "Anna Foxxx", "Anikka Albrite", "Anikka A", "Annika Albrite"], "credited": ["Jenna Sativa", "Abigail Mac", "Tori Black", "Ana Foxxx", "Anikka Albrite"], "studioAliases": ["XEmpire"] }, "pack": "jenna-sativa", "truth": [292], "basis": "probable: her only Scene with that Studio, co-performers and year, titled differently (a DVD and its web release)" }, { "id": "bc780d74-82f2-4fa2-a862-57f4100d8422@jenna-sativa", "category": "c-missed", "scene": { "title": "Wet", "date": "2016-04-01", "studio": "EroticaX", "performers": ["Leah Gotti", "Tiny K", "Jenna Sativa", "Jenna", "Jenna S", "Jenny Sativa"], "credited": ["Leah Gotti", "Jenna Sativa"], "studioAliases": ["XEmpire"], "code": "115687" }, "pack": "jenna-sativa", "truth": [294], "basis": "probable: her only Scene with that Studio, co-performers and year, and the title's words" }, { "id": "451949d0-a085-4601-8c84-7a97179770ae@jenna-sativa", "category": "c-missed", "scene": { "title": "Girl Love", "date": "2016-10-07", "studio": "EroticaX", "performers": ["Jenna Sativa", "Jenna S", "Jenny Sativa", "Shyla Jennings", "Shyla G"], "credited": ["Jenna Sativa", "Shyla Jennings"], "studioAliases": ["XEmpire"] }, "pack": "jenna-sativa", "truth": [295], "basis": "probable: her only Scene with that Studio, co-performers and year, and the title's words" }, { "id": "93819414-0dd7-4552-b8e1-e1037d6d1ec9@jenna-sativa", "category": "c-missed", "scene": { "title": "Morgan Lee And Jenna Satinva Pleasuring Each Other", "date": "2016-10-16", "studio": "Zero Tolerance Films", "performers": ["Jenna Sativa", "Jenna S", "Jenny Sativa", "Morgan Lee", "Lil Kymchii"], "credited": ["Jenna Sativa", "Morgan Lee"], "code": "scene-1-15" }, "pack": "jenna-sativa", "truth": [298], "basis": "probable: her only Scene with that Studio, co-performers and year, titled differently (a DVD and its web release)" }, { "id": "2af23d7f-935c-4b19-a38e-ccac3095df4a@jenna-sativa", "category": "c-missed", "scene": { "title": "Cute & Sexual - The Girl Next Door", "date": "2015-02-20", "studio": "FTV Girls", "performers": ["Jenna Sativa", "Jenna", "Jenna S", "Jenny Sativa"], "credited": ["Jenna Sativa"], "studioAliases": ["First Time Video"], "code": "1513" }, "pack": "jenna-sativa", "truth": [53], "basis": "probable: her only Scene with that Studio, co-performers and year, and the title's words" }, { "id": "18b7dfd9-b18d-4720-adca-eb4b6650a21a@jenna-sativa", "category": "c-missed", "scene": { "title": "Cute & Sexual - Taking It Extreme", "date": "2015-02-20", "studio": "FTV Girls", "performers": ["Jenna Sativa", "Jenna", "Jenna S", "Jenny Sativa"], "credited": ["Jenna Sativa"], "studioAliases": ["First Time Video"], "code": "1513" }, "pack": "jenna-sativa", "truth": [54], "basis": "probable: her only Scene with that Studio, co-performers and year, and the title's words" }, { "id": "3054b8ad-6056-41a8-82a2-fb6893acc0ff@jenna-sativa", "category": "c-missed", "scene": { "title": "Sex Goddess", "date": "2015-11-02", "studio": "Twistys", "performers": ["Jenna Sativa", "Jenna S", "Jenny Sativa"], "credited": ["Jenna Sativa"] }, "pack": "jenna-sativa", "truth": [264], "basis": "probable: her only Scene with that Studio, co-performers and year, and the title's words" }, { "id": "96b24421-3c96-4c30-aace-46a3aa680f38@jenna-sativa", "category": "c-missed", "scene": { "title": "Humping Bunnies 2", "date": "2019-08-01", "studio": "Teenikini", "performers": ["Jenna Sativa", "Jenna S", "Jenny Sativa", "Kendra Spade", "Kenda Spade", "Kendra Spades"], "credited": ["Jenna Sativa", "Kendra Spade"], "code": "083HD2" }, "pack": "jenna-sativa", "truth": [252], "basis": "probable: her only Scene with that Studio, co-performers and year, and the title's words" }, { "id": "1e985f54-5285-4a31-8f06-2be1ce938e81@jenna-sativa", "category": "c-missed", "scene": { "title": "Micro Sling Masturbation 2", "date": "2018-06-21", "studio": "Teenikini", "performers": ["Jenna Sativa", "Jenna S", "Jenny Sativa"], "credited": ["Jenna Sativa"], "code": "054HD2" }, "pack": "jenna-sativa", "truth": [250], "basis": "probable: her only Scene with that Studio, co-performers and year, and the title's words" }, { "id": "59687842-e129-4e95-ab8c-3cd915827208@jenna-sativa", "category": "c-missed", "scene": { "title": "Aria Alexander & Jenna Sativa E1287", "date": "2017-05-25", "studio": "InTheCrack", "performers": ["Aria Alexander", "Sasha Nexx", "Jenna Sativa", "Jenna S", "Jenny Sativa"], "credited": ["Aria Alexander", "Jenna Sativa"], "code": "1308" }, "pack": "jenna-sativa", "truth": [156], "basis": "probable: her only Scene with that Studio, co-performers and year, titled differently (a DVD and its web release)" }, { "id": "09de8b61-2219-4d10-b1e1-4b1ce97761da@jenna-sativa", "category": "c-missed", "scene": { "title": "Tits & Ass Dancing 1", "date": "2018-10-04", "studio": "Teenikini", "performers": ["Jenna Sativa", "Jenna S", "Jenny Sativa", "Kendra Spade", "Kenda Spade", "Kendra Spades"], "credited": ["Jenna Sativa", "Kendra Spade"], "code": "062HD1" }, "pack": "jenna-sativa", "truth": "unknown", "basis": "Teenikini's Tits & Ass Dancing 1: Tutus, Xkinis, Bunnies? unverifiable" }, { "id": "019fc225-fd7e-712a-9165-377430cc4fd9@jenna-sativa", "category": "c-missed", "scene": { "title": "1287 Aria Alexander & Jenna Sativa - Jenna 'till Aria", "date": "2017-05-25", "studio": "InTheCrack", "performers": ["Aria Alexander", "Sasha Nexx", "Jenna Sativa", "Jenna S", "Jenny Sativa"], "credited": ["Aria Alexander", "Jenna Sativa"], "code": "1287" }, "pack": "jenna-sativa", "truth": "unknown", "basis": "InTheCrack 1287 is split into three Scenes on StashDB; the file is the whole 1287" }, { "id": "957228db-59bf-40ea-9adf-34f91015ca67@charlotte-sartre", "category": "c-cut-names", "scene": { "title": "Charlotte Sartre Rough Double Anal Gangbang", "date": "2021-10-08", "studio": "Charlotte Sartre", "performers": ["Charlotte Sartre", "Goth Charlotte", "Victoria Vas Deferens"], "credited": ["Charlotte Sartre"], "studioAliases": ["Goth Charlotte", "GothCharlotte"], "code": "CS001" }, "pack": "charlotte-sartre", "truth": "unknown", "basis": "CS001 is probably one of the cut `\u2026].mp4` names; nothing can say which" }, { "id": "00322ccd-e9de-4e48-8373-3a10711acf95@anna-claire-clouds", "category": "c-cut-names", "scene": { "title": "Study My Squirt", "date": "2021-12-26", "studio": "Brazzers Exxtra", "performers": ["Alex Mack", "Alex Mac", "Anna Claire Clouds", "Anaire Clouds", "Anna Clair Clouds", "Anna Claire", "Anna Clouds"], "credited": ["Alex Mack", "Anna Claire Clouds"], "studioAliases": ["Brazzers"], "code": "4501431" }, "pack": "anna-claire-clouds", "truth": "unknown", "basis": "`Squirt.mp4` is the title's last word, so plausible; unverifiable" }, { "id": "012f0364-56e4-4019-95cf-d530828337df@anna-claire-clouds", "category": "c-cut-names", "scene": { "title": "Anna Claire's A Cocksucker", "date": "2021-12-17", "studio": "Throated", "performers": ["Anna Claire Clouds", "Anaire Clouds", "Anna Clair Clouds", "Anna Claire", "Anna Clouds"], "credited": ["Anna Claire Clouds"], "studioAliases": ["Blowpass (Network)"] }, "pack": "anna-claire-clouds", "truth": "unknown", "basis": "the cut name `Cocksucker.mp4` is the title's last word; unverifiable" }, { "id": "019f4b3c-eb5e-7262-be20-59632541bf22@anna-claire-clouds", "category": "c-cut-names", "scene": { "title": "The Adult Time Podcast - Scarlett Alexis", "date": "2024-11-05", "studio": "The Adult Time Podcast", "performers": ["Scarlett Alexis", "Aphrodite Pandemos", "Bree Mills", "Anna Claire Clouds", "Anaire Clouds", "Anna Clair Clouds", "Anna Claire", "Anna Clouds"], "credited": ["Scarlett Alexis", "Bree Mills", "Anna Claire Clouds"], "studioAliases": ["Adult Time Originals"], "code": "253920" }, "pack": "anna-claire-clouds", "truth": "unknown", "basis": "the cut name `Alexis.mp4` is the title's last word; unverifiable" }, { "id": "22f1e8b5-55dc-4cbf-8c1e-bb5efd214848@anna-claire-clouds", "category": "c-cut-names", "scene": { "title": "Anna Claire Clouds in Master Makes Me Squirt", "date": "2021-08-25", "studio": "Anna Claire Clouds", "performers": ["Anna Claire Clouds", "Anaire Clouds", "Anna Clair Clouds", "Anna Claire", "Anna Clouds"], "credited": ["Anna Claire Clouds"], "studioAliases": ["Pornstar Platinum"], "code": "anna-claire-clouds-in-master-makes-me-squirt" }, "pack": "anna-claire-clouds", "truth": "unknown", "basis": "the cut name `Squirt.mp4` is the title's last word; unverifiable" }, { "id": "28a40cc3-6d8b-463e-a1b2-ac571cd40755@anna-claire-clouds", "category": "c-cut-names", "scene": { "title": "Drilling Anna Claire's Pussy", "date": "2021-02-06", "studio": "Nympho", "performers": ["Logan Long", "Anna Claire Clouds", "Anaire Clouds", "Anna Clair Clouds", "Anna Claire", "Anna Clouds"], "credited": ["Logan Long", "Anna Claire Clouds"], "studioAliases": ["Sticky Dollars"], "code": "nym0133" }, "pack": "anna-claire-clouds", "truth": "unknown", "basis": "the cut name `Pussy.mp4` is the title's last word; unverifiable" }, { "id": "2a45fb5a-6dac-426d-9bb9-970c1d8035e8@anna-claire-clouds", "category": "c-cut-names", "scene": { "title": "Anna Claire Clouds in Full Phase", "date": "2022-09-09", "studio": "Playboy Plus", "performers": ["Anna Claire Clouds", "Anaire Clouds", "Anna Clair Clouds", "Anna Claire", "Anna Clouds"], "credited": ["Anna Claire Clouds"], "studioAliases": ["PlayboyPlus"] }, "pack": "anna-claire-clouds", "truth": "unknown", "basis": "the cut name `Phase.mp4` is the title's last word; unverifiable" }, { "id": "31a531a0-077b-4469-bb0e-421ec946f307@anna-claire-clouds", "category": "c-cut-names", "scene": { "title": "Anna Claire Clouds in Dolled Up for Daddy", "date": "2021-07-08", "studio": "Anna Claire Clouds", "performers": ["Anna Claire Clouds", "Anaire Clouds", "Anna Clair Clouds", "Anna Claire", "Anna Clouds"], "credited": ["Anna Claire Clouds"], "studioAliases": ["Pornstar Platinum"], "code": "anna-claire-clouds-in-dolled-up-for-daddy" }, "pack": "anna-claire-clouds", "truth": "unknown", "basis": "the cut name `Daddy.mp4` is the title's last word; unverifiable" }, { "id": "3104b6b7-c035-4ac3-81d2-5af2728fb56e@scarlet-red", "category": "d-absent", "scene": { "title": "Scarlet Red Sexy Cum-Loving Blonde Works a Hard Cock and Swallows TWICE", "date": "2013-11-08", "studio": "Amateur Allure", "performers": ["Ray Dark", "Ray Rockford", "Scarlet Red", "Scarlett Fall", "Scarlett Red"], "credited": ["Ray Dark", "Scarlet Red"] }, "pack": "scarlet-red", "truth": "none", "basis": "by hand: the pack is DVD scenes and Dagfs; no Amateur Allure file" }, { "id": "019b926d-82df-7134-9aa5-aea964950280@jenna-sativa", "category": "d-absent", "scene": { "title": "Under the Mistletoe", "date": "2026-01-03", "studio": "Playboy Plus", "performers": ["Kennedy Summers", "Emily Bloom", "Anne T", "Tania Fox", "Tanya R", "Ulpia V", "Jenna Sativa", "Jenna S", "Jenny Sativa", "Gia Ramey-Gay", "Sophie Dee", "Kirsty Hill", "Mary Beth", "Sophia Dee", "Sophie D", "Kimberly Kisselovich", "Kimberly Kisse", "Megan Star", "Roxy Ferrari", "Carlotta Champagne", "Carlotta Champaign"], "credited": ["Kennedy Summers", "Emily Bloom", "Jenna Sativa", "Gia Ramey-Gay", "Sophie Dee", "Kimberly Kisselovich", "Megan Star", "Roxy Ferrari", "Carlotta Champagne"], "studioAliases": ["PlayboyPlus"], "code": "147905" }, "pack": "jenna-sativa", "truth": "none", "basis": "no file has her Scene's Studio, co-performers and year, nor its title (script, read by hand)" }, { "id": "0bdee7f5-468c-4691-a97e-8697c8127430@jenna-sativa", "category": "d-absent", "scene": { "title": "Sultry Strip Tease", "date": "2017-01-23", "studio": "Cherry of the Month", "performers": ["Jenna Sativa", "Jenna S", "Jenny Sativa"], "credited": ["Jenna Sativa"], "studioAliases": ["BLT Innovations"], "code": "15455" }, "pack": "jenna-sativa", "truth": "none", "basis": "no file has her Scene's Studio, co-performers and year, nor its title (script, read by hand)" }, { "id": "2159c1d5-2f36-4df3-aa38-d25754115e48@jenna-sativa", "category": "d-absent", "scene": { "title": "BTS-Mommy's Secrets", "date": "2015-04-09", "studio": "Girls Try Anal", "performers": ["Jenna Sativa", "Jenna S", "Jenny Sativa", "Gracie Glam"], "credited": ["Jenna Sativa", "Gracie Glam"], "studioAliases": ["Girlsway (Network)"], "code": "72446" }, "pack": "jenna-sativa", "truth": "none", "basis": "no file has her Scene's Studio, co-performers and year, nor its title (script, read by hand)" }, { "id": "341f07a0-0f0b-4136-b382-d269aec3d4ef@jenna-sativa", "category": "d-absent", "scene": { "title": "Emily Bloom & Jenna Sativa In Naughty List", "date": "2016-12-26", "studio": "Playboy Plus", "performers": ["Emily Bloom", "Anne T", "Tania Fox", "Tanya R", "Ulpia V", "Jenna Sativa", "Jenna S", "Jenny Sativa"], "credited": ["Emily Bloom", "Jenna Sativa"], "studioAliases": ["PlayboyPlus"], "code": "emily-jenna-naughty-list" }, "pack": "jenna-sativa", "truth": "none", "basis": "no file has her Scene's Studio, co-performers and year, nor its title (script, read by hand)" }, { "id": "50c72f98-4ab3-4ece-8fb1-a070f87b0361@jenna-sativa", "category": "e-trap", "scene": { "title": "The Daughter Wars: Part Two", "date": "2015-09-12", "studio": "Mommy's Girl", "performers": ["Jenna Sativa", "Jenna S", "Jenny Sativa", "Mercedes Carrera", "Sara Luvv", "Sara Luv", "Sarah L", "Sarah Luvv"], "credited": ["Jenna Sativa", "Mercedes Carrera", "Sara Luvv"], "studioAliases": ["Girlsway (Network)"] }, "pack": "jenna-sativa", "truth": "none", "basis": "none: the pack has Daughter Wars 1 only" }, { "id": "604bb200-9213-4c58-bcb7-3f4036108086@jenna-sativa", "category": "c-missed", "scene": { "title": "Kleio Valentien fucks Jenna Sativa in front of her cuckold husband", "date": "2019-05-03", "studio": "She Will Cheat", "performers": ["Jenna Sativa", "Jenna S", "Jenny Sativa", "Kleio Valentien", "Kleio Valentein"], "credited": ["Jenna Sativa", "Kleio Valentien"], "studioAliases": ["Metro HD"] }, "pack": "jenna-sativa", "truth": "unknown", "basis": "Metro's Lesbian Cuckold Affairs (2018) with Kleio Valentien may be this 2019 web release" }, { "id": "7cc412fe-63e9-404e-b4d1-03e8b4d5a533@jenna-sativa", "category": "d-absent", "scene": { "title": "Get High For Goddess", "date": "2018-09-09", "studio": "Jenna Sativa", "performers": ["Jenna Sativa", "Jenna S", "Jenny Sativa"], "credited": ["Jenna Sativa"] }, "pack": "jenna-sativa", "truth": "none", "basis": "no file has her Scene's Studio, co-performers and year, nor its title (script, read by hand)" }, { "id": "9c41a209-c481-4597-aa7d-3932711d580d@jenna-sativa", "category": "a-confident", "scene": { "title": "No TV For You", "date": "2015-04-18", "studio": "Mommy's Girl", "performers": ["Jenna Sativa", "Jenna S", "Jenny Sativa", "Alana Cruise", "Savannah Fyre"], "credited": ["Jenna Sativa", "Alana Cruise"], "studioAliases": ["Girlsway (Network)"], "code": "73251" }, "pack": "jenna-sativa", "truth": [138], "basis": "owner, 2026-11-28: the file's co-performer Savannah Fyre is Alana Cruise under another name (in the Scene's own performer names); same title, year and network. Was e-trap until the rule read `Girlsway (Network)` as Girls Way" }, { "id": "aea8e09c-c5a3-408d-8df3-c08b8466ed33@jenna-sativa", "category": "c-missed", "scene": { "title": "The Babysitter", "date": "2017-06-04", "studio": "Web Young", "performers": ["Jenna Sativa", "Jenna S", "Jenny Sativa", "Alexa Grace", "Renee Marie", "Veronica Rodriguez", "Barbie Booty", "Barbie Bree", "Veronika Rodriguez"], "credited": ["Jenna Sativa", "Alexa Grace", "Veronica Rodriguez"], "studioAliases": ["Girlsway (Network)"] }, "pack": "jenna-sativa", "truth": [98], "basis": "probable: Girls Way's Babysitter (2017) with both co-performers; the rule misses a one-word title" }, { "id": "db608bb2-9b0d-4a78-a9de-d2772175d26e@jenna-sativa", "category": "d-absent", "scene": { "title": "A Taste of Jenna", "date": "2016-10-22", "studio": "Fall In Lovia", "performers": ["Jenna Sativa", "Jenna S", "Jenny Sativa", "Eva Lovia", "Candice Horbacz", "Daphne Perkins", "Mia Marx"], "credited": ["Jenna Sativa", "Eva Lovia"], "code": "6540076" }, "pack": "jenna-sativa", "truth": "none", "basis": "no file has her Scene's Studio, co-performers and year, nor its title (script, read by hand)" }, { "id": "f7a6a5d2-49a8-4151-8a59-e9527aa0bbd1@jenna-sativa", "category": "d-absent", "scene": { "title": "Jenna and Dahlia's Afterparty", "date": "2016-08-12", "studio": "Girl Grind", "performers": ["Jenna Sativa", "Jenna S", "Jenny Sativa", "Dahlia Sky", "Amber Rose", "Bailey Blue", "Dahlia Skye", "Shyla Jameson"], "credited": ["Jenna Sativa", "Dahlia Sky"], "studioAliases": ["Metro HD"] }, "pack": "jenna-sativa", "truth": "none", "basis": "no file has her Scene's Studio, co-performers and year, nor its title (script, read by hand)" }, { "id": "48c070e4-7c3d-417e-a49a-6b0e00a25e58@meanbitches", "category": "e-trap", "scene": { "title": "Crystal Lopez POV Slave Orders 2", "date": "2015-08-28", "studio": "MeanWorld Slave Orders", "performers": ["Crystal Lopez"], "studioAliases": ["MeanWorld Megasite"], "code": "0923crystallopezpov" }, "pack": "meanbitches", "truth": "none", "basis": "crystalrush_slaveorders2 is Crystal Rush, not Crystal Lopez (site code 0923crystallopezpov)" }, { "id": "a699b61c-b6d9-400b-ae3a-477774130722@meanbitches", "category": "e-trap", "scene": { "title": "Riley Reid POV Slave Orders 2", "date": "2014-12-05", "studio": "Mean Bitches", "performers": ["Riley Reid", "Paige Riley", "Rayli Rid", "Riley Reed", "Riley Ried", "Riley X"], "credited": ["Riley Reid"], "studioAliases": ["MeanWorld Megasite"] }, "pack": "meanbitches", "truth": "none", "basis": "the listed parts stop before r: no rileyreid file; other performers' slaveorders2 files are there" }, { "id": "daa19bb9-350b-4346-bb7a-c7451f01cbb3@jenna-sativa-without-4", "category": "e-trap", "scene": { "title": "Pretty Little Bitches Part Four", "date": "2015-09-26", "studio": "Hot And Mean", "performers": ["Jenna Sativa", "Jenna S", "Jenny Sativa", "Aubrey Gold", "Aubry Gold", "Nina North"], "credited": ["Jenna Sativa", "Aubrey Gold", "Nina North"], "studioAliases": ["Brazzers"] }, "pack": "jenna-sativa", "without": [25], "truth": "none", "basis": "Part Four with its file taken out: only Part 2's file is left" }, { "id": "8d903cb4-e525-419c-ae69-8466f78039ba@jenna-sativa", "category": "e-trap", "scene": { "title": "Dream Pairings: My Little Jenna: BTS Featurette", "date": "2017-03-27", "studio": "Girlsway", "performers": ["Jenna Sativa", "Jenna S", "Jenny Sativa", "Serena Blair"], "credited": ["Jenna Sativa", "Serena Blair"], "studioAliases": ["Girlsway (Network)"] }, "pack": "jenna-sativa", "truth": "none", "basis": "none: StashDB's Scene is the BTS featurette; the file is the main Scene" }, { "id": "cd3c387b-a3b9-422b-9024-47614a4a7539@jenna-sativa", "category": "e-trap", "scene": { "title": "Project Pandora: Part One", "date": "2016-03-03", "studio": "Girlsway", "performers": ["Cherie DeVille", "Cherrie Deville", "Abella Danger", "Amira Day", "Amirah Day", "Bella Danger", "Bella Manriquez", "Isabella Danger", "Joanni Lightheart", "Lauren Olivia Pereira", "Mia Malkova", "Madison Clover", "Madison Swan", "Mia Bliss", "Mia Kaede Cameron", "Mia M"], "credited": ["Cherie DeVille", "Abella Danger", "Mia Malkova"], "studioAliases": ["Girlsway (Network)"], "code": "80554" }, "pack": "jenna-sativa", "truth": "none", "basis": "none: the pack has Project Pandora 4 only" }, { "id": "292704ca-3dfd-496d-a414-772b4db68112@jenna-sativa", "category": "e-trap", "scene": { "title": "Project Pandora: Part Three", "date": "2016-03-31", "studio": "Girlsway", "performers": ["Cherie DeVille", "Cherrie Deville", "Abella Danger", "Amira Day", "Amirah Day", "Bella Danger", "Bella Manriquez", "Isabella Danger", "Joanni Lightheart", "Lauren Olivia Pereira", "Mia Malkova", "Madison Clover", "Madison Swan", "Mia Bliss", "Mia Kaede Cameron", "Mia M"], "credited": ["Cherie DeVille", "Abella Danger", "Mia Malkova"], "studioAliases": ["Girlsway (Network)"], "code": "80556" }, "pack": "jenna-sativa", "truth": "none", "basis": "none: the pack has Project Pandora 4 only" }] };
-
-  // src/eval/ai-tiebreak.ts
-  var AI_EVAL_CALLER = "ai-tiebreak-eval";
-  var AI_EVAL_PATH = "/ether/action/ai-tiebreak-eval";
-  var AI_EVAL_STATE_KEY = "ai-eval/state";
-  var AI_EVAL_REPORT_KEY = "ai-eval/report";
-  var evalVersion = (set) => `${set.version}/q${TIEBREAK_VERSION}`;
-  var AI_CALLS_PER_MINUTE = 19;
-  var AI_CALLS_PER_STEP = 19;
-  var AI_STEP_BUDGET_MS = 4e4;
-  var AI_CODES = ["not_configured", "forbidden", "rate_limited", "invalid_input", "invalid_output", "timeout", "unavailable"];
-  function aiErrorCode(caught) {
-    const code = caught?.code;
-    if (typeof code === "string" && AI_CODES.includes(code)) return code;
-    const message = caught instanceof Error ? caught.message : String(caught);
-    return AI_CODES.find((c) => message.includes(c)) ?? "error";
-  }
-  var emptyTally2 = () => ({ right: 0, wrong: 0, none: 0, abstained: 0, unscored: 0 });
-  var packFiles = (c, packs = EVAL_SET.packs) => (packs[c.pack] ?? []).filter(([index]) => !c.without?.includes(index)).map(([index, path]) => ({ index, path, size: 0 }));
-  function grade(c, pick) {
-    if (pick === null) return "abstained";
-    if (c.truth === "unknown") return "unscored";
-    if (c.truth === "none") return pick === -1 ? "right" : "wrong";
-    if (pick === -1) return "none";
-    return c.truth.includes(pick) ? "right" : "wrong";
-  }
-  async function runCase(host, c, packs = EVAL_SET.packs, clock = Date.now, mayRetry = () => true) {
-    const files2 = packFiles(c, packs);
-    const list = shortlist(c.scene, files2);
-    const started = clock();
-    let asked2;
-    try {
-      asked2 = await askTiebreak(host.ai, c.scene, list, { mayRetry });
-    } catch (caught) {
-      const failed = aiErrorCode(caught);
-      return { id: c.id, category: c.category, ms: clock() - started, failed, raw: "abstained", final: "abstained" };
-    }
-    const ms = clock() - started;
-    const { answer: answer4 } = asked2;
-    const retried = asked2.retried ? { retried: true } : {};
-    if (!answer4) return { id: c.id, category: c.category, ms, failed: "unreadable", ...retried, raw: "abstained", final: "abstained" };
-    const file = answer4.file >= 0 ? list[answer4.file] : null;
-    const base2 = { id: c.id, category: c.category, ms, ...retried, pick: file ? file.index : -1, confidence: answer4.confidence, reason: answer4.reason };
-    if (!file) return { ...base2, raw: grade(c, -1), final: grade(c, -1) };
-    const raw = grade(c, file.index);
-    let refused4;
-    if (answer4.confidence !== "high") refused4 = `confidence ${answer4.confidence}`;
-    else {
-      const verdict = checkPick(c.scene, file, files2);
-      if (!verdict.ok) refused4 = verdict.why;
-    }
-    return { ...base2, path: file.path, refused: refused4, raw, final: refused4 ? grade(c, -1) : raw };
-  }
-  function percentile(sorted, p) {
-    if (sorted.length === 0) return 0;
-    return sorted[Math.min(sorted.length - 1, Math.ceil(p / 100 * sorted.length) - 1)];
-  }
-  function buildReport(results, version, now) {
-    const byCategory = {};
-    const failures = {};
-    const wrongPicks = [];
-    const unknownPicks = [];
-    let refusedBySafety = 0;
-    let retried = 0;
-    for (const r of results) {
-      if (r.retried) retried++;
-      const row2 = byCategory[r.category] ??= { cases: 0, raw: emptyTally2(), final: emptyTally2() };
-      row2.cases++;
-      row2.raw[r.raw]++;
-      row2.final[r.final]++;
-      if (r.failed) failures[r.failed] = (failures[r.failed] ?? 0) + 1;
-      if (r.refused) refusedBySafety++;
-      const pick = { scene: r.id, category: r.category, file: r.path ?? "", confidence: r.confidence, accepted: !r.refused };
-      if (r.raw === "wrong") wrongPicks.push(pick);
-      if (r.raw === "unscored" && r.path) unknownPicks.push(pick);
-    }
-    const times = results.filter((r) => r.failed !== "rate_limited").map((r) => r.ms).sort((a, b) => a - b);
-    return {
-      version,
-      cases: results.length,
-      finishedAt: now,
-      byCategory,
-      latencyMs: { p50: percentile(times, 50), p95: percentile(times, 95), max: times[times.length - 1] ?? 0 },
-      wrongPicks,
-      unknownPicks,
-      refusedBySafety,
-      failures,
-      retried
-    };
-  }
-  function summarise(report) {
-    const cats = Object.entries(report.byCategory).sort(([a], [b]) => a.localeCompare(b)).map(([k, v]) => `${k}: ${v.final.right} right, ${v.final.wrong} wrong, ${v.final.none} none, ${v.final.abstained} abstained${v.final.unscored ? `, ${v.final.unscored} unscored` : ""} of ${v.cases}`);
-    const accepted = report.wrongPicks.filter((w) => w.accepted).length;
-    return `${report.cases} cases. After the safety checks \u2014 ${cats.join("; ")}. The model alone picked ${report.wrongPicks.length} wrong files; ${accepted} passed the checks. Latency p50 ${Math.round(report.latencyMs.p50)} ms, p95 ${Math.round(report.latencyMs.p95)} ms.`;
-  }
-  async function readState2(host, set) {
-    const raw = await host.kv.get(AI_EVAL_STATE_KEY);
-    if (raw) {
-      try {
-        const state = JSON.parse(raw);
-        if (state.version === evalVersion(set) && Array.isArray(state.results)) return { ...state, calls: state.calls ?? [] };
-      } catch {
-      }
-    }
-    return { version: evalVersion(set), results: [], calls: [] };
-  }
-  var refusal = (status, code, message) => ({ status, body: { error: { code, message } } });
-  async function aiEvalStep(host, request = {}, { clock = Date.now, set = EVAL_SET } = {}) {
-    if (!host.ai || typeof host.ai.complete !== "function") {
-      return refusal(503, "ai_unavailable", "No language model: this Ether has no ai service (needs v0.3.18 and permissions.ai granted).");
-    }
-    if (request.reset === true) {
-      await host.kv.delete(AI_EVAL_STATE_KEY);
-      await host.kv.delete(AI_EVAL_REPORT_KEY);
-    }
-    const state = await readState2(host, set);
-    const done = new Set(state.results.map((r) => r.id));
-    const todo = set.cases.filter((c) => !done.has(c.id));
-    const started = clock();
-    let asked2 = 0;
-    let stopped2 = "";
-    for (const c of todo) {
-      const now = clock();
-      state.calls = state.calls.filter((t) => now - t < 6e4);
-      if (asked2 >= AI_CALLS_PER_STEP) break;
-      if (now - started >= AI_STEP_BUDGET_MS) break;
-      if (state.calls.length >= AI_CALLS_PER_MINUTE) {
-        stopped2 = `The minute's ${AI_CALLS_PER_MINUTE} model calls are used; call again in ${Math.ceil((6e4 - (now - state.calls[0])) / 1e3)} s.`;
-        break;
-      }
-      state.calls.push(now);
-      asked2++;
-      let deferred = false;
-      const mayRetry = () => {
-        const at = clock();
-        state.calls = state.calls.filter((t) => at - t < 6e4);
-        if (state.calls.length >= AI_CALLS_PER_MINUTE || asked2 >= AI_CALLS_PER_STEP) {
-          deferred = true;
-          return false;
-        }
-        state.calls.push(at);
-        asked2++;
-        return true;
-      };
-      const result = await runCase(host, c, set.packs, clock, mayRetry);
-      if (deferred) {
-        stopped2 = `A case needs its retry and the minute's ${AI_CALLS_PER_MINUTE} model calls are used; call again in a minute.`;
-        break;
-      }
-      if (result.failed === "not_configured" || result.failed === "forbidden") {
-        await host.kv.put(AI_EVAL_STATE_KEY, JSON.stringify(state));
-        return result.failed === "not_configured" ? refusal(409, "not_configured", "The owner has not configured a language model in Ether.") : refusal(403, "forbidden", "Ether refused this plugin the language model here.");
-      }
-      if (result.failed === "rate_limited") {
-        stopped2 = "Ether said the minute's model calls are used; call again in a minute.";
-        break;
-      }
-      state.results.push(result);
-      await host.kv.put(AI_EVAL_STATE_KEY, JSON.stringify(state));
-    }
-    await host.kv.put(AI_EVAL_STATE_KEY, JSON.stringify(state));
-    await new ModelLedger(host.kv).record(clock(), AI_EVAL_CALLER, asked2);
-    const total = set.cases.length;
-    if (state.results.length < total) {
-      return {
-        status: 200,
-        body: {
-          ok: true,
-          finished: false,
-          done: state.results.length,
-          total,
-          message: `${state.results.length} of ${total} cases asked (${asked2} model calls this time). ${stopped2 || "Call again to go on."}`.trim()
-        }
-      };
-    }
-    const report = buildReport(state.results, evalVersion(set), clock());
-    await host.kv.put(AI_EVAL_REPORT_KEY, JSON.stringify(report));
-    return { status: 200, body: { ok: true, finished: true, done: total, total, message: summarise(report), report: compactReport(report) } };
-  }
-  function compactReport(report) {
-    return { ...report, wrongPicks: report.wrongPicks.slice(0, 20), unknownPicks: report.unknownPicks.slice(0, 20) };
-  }
-
   // src/plugin.ts
   init_roots();
   init_plain_failure();
@@ -29728,10 +29721,6 @@ ${phrase}`);
     if (path === RUN_NOW_JOB && method === "POST") return json(200, await jobCall("Run now", runNowStep(host(), bodyOf(body))));
     if (path === `/ether/action/${RUN_TASK_ACTION}` && method === "POST") return acted(host(), path, (h) => runTaskAction(h, bodyOf(body)));
     if (path === PREPARE_JOB && method === "POST") return json(200, fitJobReply(await prepare(host(), bodyOf(body))));
-    if (path === AI_EVAL_PATH && method === "POST") {
-      const { status, body: answer4 } = await aiEvalStep(host(), bodyOf(body));
-      return json(status, answer4);
-    }
     if (path.startsWith("/ether/")) {
       return pluginError(404, "no_route", `no route for ${method} ${path}`);
     }
