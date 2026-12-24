@@ -59,7 +59,7 @@ function stash(d: number): StashScene {
  * Both keys, StashDB's Scenes of Only BBC (`held` days) in the Catalogue as its sync imports them,
  * and ThePornDB's (`listed` days), the Studio paired by a Viewer's search that kept one of them.
  */
-async function install(held: number[], listed: number[]) {
+async function install(held: number[], listed: number[], settings: Record<string, unknown> = {}) {
   const tp = new FakeThePornDB(() => Date.now());
   tp.scenes = listed.map(tpdb);
   tp.sites = [site];
@@ -70,7 +70,7 @@ async function install(held: number[], listed: number[]) {
   const h = new MemoryHost({ sources: {} });
   h.secrets.set(THEPORNDB_KEY_SECRET, FakeThePornDB.TOKEN);
   h.secrets.set(API_KEY_SECRET, "key");
-  (h as unknown as { settings: unknown }).settings = { get: () => ({ hintProviders: false, theporndbRecentDays: 0 }) };
+  (h as unknown as { settings: unknown }).settings = { get: () => ({ hintProviders: false, theporndbRecentDays: 0, ...settings }) };
   const stashdb = stashdbFetch(db);
   const stashdbAsked: HostFetchRequest[] = [];
   (h as unknown as { http: unknown }).http = httpOf((request: HostFetchRequest) => {
@@ -179,13 +179,34 @@ describe("both keys: a StashDB Studio's page with its ThePornDB twin's extra Sce
     assert.equal(w.tpdb.received.length, 0);
   }));
 
+  // Live, 2026-12-24 (#149): What to import left out most of a Tag's Scenes, so filling a page of 30 with the others read six pages, 13 to 16 s.
+  it("reads ThePornDB's list no further back than the page shown reaches, whatever What to import leaves out of it", withClock(T0, async () => {
+    const extras = range(1, 250).filter((d) => d % 4 === 0);
+    const w = await install(range(1, 250).filter((d) => d % 4 !== 0), range(1, 250), { minMinutes: 10 });
+    w.tpdb.scenes = w.tpdb.scenes.map((s, i) => (extras.includes(i + 1) ? s : { ...s, duration: 60 }));
+    await pairBySearch(w, 248);
+    assert.deepEqual(days(await studioPage(w)), range(221, 250).reverse().map(title));
+    assert.equal(pagesAsked(w), 2, "to day 201: the 30th held was day 211");
+    mock.timers.setTime(Date.now() + 60_000);
+    await studioPage(w);
+    assert.equal(pagesAsked(w), 2, "the same page again asks nothing");
+    assert.deepEqual(days(await studioPage(w, 2)), range(191, 220).reverse().map(title));
+  }));
+
+  it("reads on past Scenes What to import leaves out while too few are held to fill the page", withClock(T0, async () => {
+    const w = await install(range(1, 10), range(1, 120), { minMinutes: 10 });
+    w.tpdb.scenes = w.tpdb.scenes.map((s, i) => (i + 1 > 70 ? { ...s, duration: 60 } : s));
+    await pairBySearch(w, 70);
+    assert.deepEqual(days(await studioPage(w)), range(41, 70).reverse().map(title));
+  }));
+
   it("answers within StashFlow's 15 s with StashDB's Scenes when ThePornDB is slow, and tries again later", withClock(T0, async () => {
     const w = await install(range(1, 60).filter((d) => d % 3 !== 0), range(1, 60));
     await pairBySearch(w, 59);
     w.tpdb.slowMs = 10_000;
     const start = Date.now();
     const slow = await studioPage(w);
-    assert.ok(Date.now() - start <= 13_000, "within the answer's time");
+    assert.ok(Date.now() - start <= 8_000, "well within the answer's time");
     assert.ok(w.tpdb.received.at(-1)!.timeoutMs! <= 4_000, "each ThePornDB request 4 s at most");
     assert.ok(slow.scenes.every((s) => !s.id.startsWith("tpdb-")) && slow.scenes.length === 30, "StashDB's Scenes");
     // Ether took the next request 12 s ago: no time to ask ThePornDB.

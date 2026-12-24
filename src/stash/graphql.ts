@@ -29,7 +29,7 @@ import { setExactViewer } from "./exact.ts";
 import { etherStateOf, PresetRefused, ViewerState, type FavouriteKind, type Favourites, type Preset } from "./viewer-state.ts";
 import { findScene, sceneQuery, type FindFilter, type NameLookup } from "./scenes.ts";
 import { withPerformerPhotos } from "./performer-photos.ts";
-import { sceneStreams, sharedTicketURL, storedReleases, ticketURL, toStashScene, withLocalFileDetails, withReleaseFile } from "./stash-scene.ts";
+import { isoDate, sceneStreams, sharedTicketURL, storedReleases, ticketURL, toStashScene, withLocalFileDetails, withReleaseFile } from "./stash-scene.ts";
 
 import { UnsupportedFilter } from "./criteria.ts";
 import { readFilters } from "../catalogue/filters.ts";
@@ -461,14 +461,19 @@ async function answerData(host: Host, request: GraphQLRequest, options: GraphQLO
         // reaches asked within this request and kept (StashDB's first), else left for Background work; this answer
         // is what is kept then (Lookups, `lookups/lookups.ts`). Kept into the list, a page that ended
         // it before is read again (`listsGrew`).
-        const asked = await askForFoundScenes(host, filter, (vars.scene_filter ?? {}) as Record<string, unknown>, options.answerBy);
+        const sceneFilter = (vars.scene_filter ?? {}) as Record<string, unknown>;
+        const heldDay = async (nth: number): Promise<string | null> => {
+          const { items } = await runScenes({ page: nth, per_page: 1, sort: "date", direction: "DESC" }, sceneFilter, false);
+          return isoDate(items[0]?.released);
+        };
+        const asked = await askForFoundScenes(host, filter, sceneFilter, options.answerBy, heldDay);
         listsGrew(host, asked.grew);
         // How the search box was read, so a poor search with words no rule understood can be
         // learned from (`src/words/`): asked about at once on page 1 (`inline.ts`), else later.
         let heard: { q: string; meant: Understood | null } | null = null;
         const find = async (): Promise<{ count: number; items: Item[]; answeredBy: AnsweredBy }> => {
           heard = null;
-          return runScenes(filter, (vars.scene_filter ?? {}) as Record<string, unknown>, false, (q, meant) => {
+          return runScenes(filter, sceneFilter, false, (q, meant) => {
             heard = { q, meant };
           });
         };

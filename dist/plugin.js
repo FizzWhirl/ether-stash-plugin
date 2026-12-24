@@ -12811,7 +12811,7 @@ Answer with the JSON object only.` }
     const arrived = Math.min(startedAt, end - ETHER_DEADLINE_MS);
     return Math.min(end, arrived + STASHFLOW_WAITS_MS) - ANSWER_MARGIN_MS;
   }
-  async function lookUpFoundScenes(host, adapters, filter, criteria, answerBy = viewerAnswerBy(void 0, Date.now()), now = Date.now()) {
+  async function lookUpFoundScenes(host, adapters, filter, criteria, answerBy = viewerAnswerBy(void 0, Date.now()), now = Date.now(), heldDay) {
     const q = typeof filter.q === "string" ? filter.q.trim() : "";
     const page = Math.max(1, filter.page ?? 1);
     const kodiAll = typeof filter.per_page === "number" && filter.per_page < 0;
@@ -12837,7 +12837,7 @@ Answer with the JSON object only.` }
       }
       const beside = sole && asks.length === 0 && adapter.besideList ? await adapter.besideList(host, sole, answerBy, now).catch(() => null) : null;
       if (beside) {
-        const answered = await answerInRequest(host, adapter, beside, { page, perPage }, answerBy, now);
+        const answered = await answerInRequest(host, adapter, beside, { page, perPage }, answerBy, now, heldDay);
         if (answered?.grew) out.grew = true;
         if (answered && out.total !== null) out.total += answered.kept;
         if (!answered || kodiAll && answered.total !== void 0 && answered.total > perPage) await leaveForBackground(host, adapter, beside, now);
@@ -12876,7 +12876,7 @@ Answer with the JSON object only.` }
     }
     return latest;
   }
-  async function answerInRequest(host, adapter, given, asked2, answerBy, now) {
+  async function answerInRequest(host, adapter, given, asked2, latestBy, now, heldDay) {
     try {
       const ask2 = normalised(adapter, given);
       const source = ask2 ? await adapter.connect(host) : null;
@@ -12892,10 +12892,12 @@ Answer with the JSON object only.` }
       const keptBefore = base2.kept ?? 0;
       const answered = (record) => ({ grew: (record.kept ?? 0) > keptBefore, kept: record.kept ?? 0, ...record.total === void 0 || record.heldOnly ? {} : { total: record.total } });
       if (list && asked2.page > 1 && base2.heldOnly && !fetchingByOther(base2, me)) return answered(base2);
-      if (fetchingByOther(base2, me)) base2 = await waitForFetch(host, adapter, key, base2, target2, answerBy);
+      if (fetchingByOther(base2, me)) base2 = await waitForFetch(host, adapter, key, base2, target2, latestBy);
       const { fetched, covered: covered2 } = fetchedOf(adapter, base2);
       const want = Math.min(fetched + pagesFor(adapter, target2 - covered2), lastPageOf(adapter, base2));
-      if (want <= fetched) return answered(first || base2.heldOnly ? await changeAsk(host, key, base2, (latest) => withoutHeldOnly(latest)) : base2);
+      const until2 = heldDay && want > fetched ? await heldDay(target2).catch(() => null) : null;
+      const answerBy = until2 === null ? latestBy : latestBy - BESIDE_EARLIER_MS;
+      if (want <= fetched || pastDay(base2.through, until2)) return answered(first || base2.heldOnly ? await changeAsk(host, key, base2, (latest) => withoutHeldOnly(latest)) : base2);
       if (fetchingByOther(base2, me)) return answered(base2);
       if (base2.triedAt !== void 0 && now - base2.triedAt < TRY_AGAIN_MS && (base2.triedNeed ?? 0) >= want) return answered(base2);
       const fetchUntil = answerBy - KEEP_MS;
@@ -12912,13 +12914,13 @@ Answer with the JSON object only.` }
       const claimed = await readAsk(host, key) ?? base2;
       if (claimed.fetching?.by !== me) return answered(await waitForFetch(host, adapter, key, claimed, target2, answerBy));
       const reader = source.reader(ask2, { fetchUntil, answerBy, now });
-      const got = await fetchAndKeep(adapter, reader, { from: fetched, want, target: target2, covered: covered2 }, {
+      const got = await fetchAndKeep(adapter, reader, { from: fetched, want, target: target2, covered: covered2, until: until2 }, {
         claim: (upTo) => changeAsk(host, key, base2, (latest) => ({ ...latest, triedNeed: Math.max(upTo, latest.triedNeed ?? 0) })),
         wanted: async () => (await readAsk(host, key))?.fetching?.wantTo ?? 0,
-        kept: (page, shown, written, total) => changeAsk(host, key, base2, (latest) => {
-          const out = { ...latest, kept: (latest.kept ?? 0) + written, total };
+        kept: (page, got2) => changeAsk(host, key, base2, (latest) => {
+          const out = { ...latest, kept: (latest.kept ?? 0) + got2.written, total: got2.count };
           const at = fetchedOf(adapter, latest);
-          if (at.fetched === page - 1) Object.assign(out, { fetched: page, covered: at.covered + shown });
+          if (at.fetched === page - 1) Object.assign(out, { fetched: page, covered: at.covered + got2.shown, ...got2.through ? { through: got2.through } : {} });
           return out;
         })
       });
@@ -12949,8 +12951,12 @@ Answer with the JSON object only.` }
         if (!got.whole) break;
         out.pages++;
         shown += got.shown;
-        await hooks.kept(out.pages, got.shown, got.written, got.count);
+        await hooks.kept(out.pages, got);
         if (got.scenes < adapter.perPage) break;
+        if (pastDay(got.through, reach.until)) {
+          out.want = out.pages;
+          break;
+        }
         const target2 = Math.max(reach.target, await hooks.wanted());
         const last = Math.min(adapter.lastPage, Math.max(1, Math.ceil(got.count / adapter.perPage)));
         if (out.pages === out.want && reach.covered + shown < target2 && out.pages < last) {
@@ -12975,7 +12981,7 @@ Answer with the JSON object only.` }
     });
     return view;
   }
-  var ASK_PREFIX, MAX_ASKS, ASK_AGAIN_MS, FORGET_AFTER_MS, MAX_TERM, BACKGROUND_SCENES, askNamed, writeAsk, STASHFLOW_WAITS_MS, ETHER_DEADLINE_MS, ANSWER_MARGIN_MS, KEEP_MS, TRY_AGAIN_MS, LIST_KINDS, pagesFor, lastPageOf, endedOf, fetchingByOther, FETCH_WAIT_STEP_MS, claimToken, withoutHeldOnly;
+  var ASK_PREFIX, MAX_ASKS, ASK_AGAIN_MS, FORGET_AFTER_MS, MAX_TERM, BACKGROUND_SCENES, askNamed, writeAsk, STASHFLOW_WAITS_MS, ETHER_DEADLINE_MS, ANSWER_MARGIN_MS, BESIDE_EARLIER_MS, KEEP_MS, TRY_AGAIN_MS, LIST_KINDS, pagesFor, lastPageOf, endedOf, fetchingByOther, FETCH_WAIT_STEP_MS, claimToken, withoutHeldOnly, pastDay;
   var init_lookups = __esm({
     "src/lookups/lookups.ts"() {
       "use strict";
@@ -12994,6 +13000,7 @@ Answer with the JSON object only.` }
       STASHFLOW_WAITS_MS = 15e3;
       ETHER_DEADLINE_MS = 3e4;
       ANSWER_MARGIN_MS = 2e3;
+      BESIDE_EARLIER_MS = 5e3;
       KEEP_MS = 2e3;
       TRY_AGAIN_MS = 1e4;
       LIST_KINDS = { studios: "studio", performers: "performer", tags: "tag" };
@@ -13008,6 +13015,7 @@ Answer with the JSON object only.` }
         delete out.heldOnly;
         return out;
       };
+      pastDay = (through, until2) => through !== void 0 && until2 !== null && through < until2;
     }
   });
 
@@ -13415,7 +13423,8 @@ Answer with the JSON object only.` }
         numbers2.push(...got.numbers);
         const kept2 = await keepInRequest(host, got.scenes, now, answerBy);
         const more = page === 1 ? await otherLists(kept2.shown) : 0;
-        return { count: got.count, scenes: got.scenes.length, ...kept2, written: kept2.written + more };
+        const through = got.scenes.at(-1)?.release_date;
+        return { count: got.count, scenes: got.scenes.length, ...through && ask2.kind !== "search" ? { through } : {}, ...kept2, written: kept2.written + more };
       },
       finish: () => rememberThePornDBNumbers(host, numbers2)
     };
@@ -17686,7 +17695,7 @@ Answer with the JSON object only.` }
     if (kept2 && keptFresh(group, kept2.at)) return kept2.stats;
     const found = group.criteria ? await run({ page: 1, per_page: 1 }, sceneFilter, true) : await run({ page: 1, per_page: GROUP_SCENES_MAX }, sceneFilter, false);
     const newest2 = found.items.reduce((best, i) => !best || (i.released ?? 0) > (best.released ?? 0) ? i : best, void 0);
-    const stats2 = { count: found.count, date: isoDate2(newest2?.released), cover: newest2 ? toStashScene(newest2).paths.screenshot : null };
+    const stats2 = { count: found.count, date: isoDate(newest2?.released), cover: newest2 ? toStashScene(newest2).paths.screenshot : null };
     if (statsCache.size > 500) statsCache.clear();
     statsCache.set(k, { at: Date.now(), stats: stats2 });
     return stats2;
@@ -17765,7 +17774,7 @@ Answer with the JSON object only.` }
     if (!group) return null;
     return toStashGroup(group, await groupStats(ctx, group, run).catch(() => NO_STATS));
   }
-  var TRENDING_GROUP, PREPARED_GROUP, FAVOURITES_GROUP, UNMATCHED_GROUP, MATCHED_GROUP, GROUP_SCENES_MAX, STATS_TTL_MS, FAVOURITES_TTL_MS, COUNT_BUDGET_MS, STATS_KEY, STORED_MAX, hasFavourites, favouriteCacheOf, statsCacheOf, keptFresh, isoDate2, NO_STATS;
+  var TRENDING_GROUP, PREPARED_GROUP, FAVOURITES_GROUP, UNMATCHED_GROUP, MATCHED_GROUP, GROUP_SCENES_MAX, STATS_TTL_MS, FAVOURITES_TTL_MS, COUNT_BUDGET_MS, STATS_KEY, STORED_MAX, hasFavourites, favouriteCacheOf, statsCacheOf, keptFresh, NO_STATS;
   var init_groups = __esm({
     "src/stash/groups.ts"() {
       "use strict";
@@ -17796,7 +17805,6 @@ Answer with the JSON object only.` }
       favouriteCacheOf = instanceMemory(() => /* @__PURE__ */ new Map());
       statsCacheOf = instanceMemory(() => /* @__PURE__ */ new Map());
       keptFresh = (group, at) => !group.criteria && Date.now() - at < STATS_TTL_MS;
-      isoDate2 = (seconds) => seconds ? new Date(seconds * 1e3).toISOString().slice(0, 10) : null;
       NO_STATS = { count: 0, date: null, cover: null };
     }
   });
@@ -24936,8 +24944,8 @@ ${phrase}`);
   init_lookups();
   init_lookups2();
   init_on_demand();
-  function askForFoundScenes(host, filter, criteria, answerBy = viewerAnswerBy(void 0, Date.now()), now = Date.now()) {
-    return lookUpFoundScenes(host, [stashDbLookups, thePornDBLookups], filter, criteria, answerBy, now);
+  function askForFoundScenes(host, filter, criteria, answerBy = viewerAnswerBy(void 0, Date.now()), heldDay, now = Date.now()) {
+    return lookUpFoundScenes(host, [stashDbLookups, thePornDBLookups], filter, criteria, answerBy, now, heldDay);
   }
 
   // src/stash/graphql.ts
@@ -26158,12 +26166,17 @@ ${phrase}`);
         case "FindScenes": {
           const filter = vars.filter ?? {};
           const page = filter.page ?? 1;
-          const asked2 = await askForFoundScenes(host, filter, vars.scene_filter ?? {}, options.answerBy);
+          const sceneFilter = vars.scene_filter ?? {};
+          const heldDay = async (nth) => {
+            const { items: items2 } = await runScenes({ page: nth, per_page: 1, sort: "date", direction: "DESC" }, sceneFilter, false);
+            return isoDate(items2[0]?.released);
+          };
+          const asked2 = await askForFoundScenes(host, filter, sceneFilter, options.answerBy, heldDay);
           listsGrew(host, asked2.grew);
           let heard = null;
           const find = async () => {
             heard = null;
-            return runScenes(filter, vars.scene_filter ?? {}, false, (q, meant) => {
+            return runScenes(filter, sceneFilter, false, (q, meant) => {
               heard = { q, meant };
             });
           };

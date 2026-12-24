@@ -5,7 +5,7 @@
 // ThePornDB's keep finds StashDB's Scenes already held.
 
 import type { Host } from "../host.ts";
-import { lookUpFoundScenes, viewerAnswerBy, type FoundScenesAsked } from "./lookups.ts";
+import { lookUpFoundScenes, viewerAnswerBy, type FoundScenesAsked, type HeldDay } from "./lookups.ts";
 import { stashDbLookups } from "../stashdb/lookups.ts";
 import { thePornDBLookups } from "../theporndb/on-demand.ts";
 
@@ -15,7 +15,8 @@ export function askForFoundScenes(
   filter: { q?: string | null; page?: number | null; per_page?: number | null },
   criteria: Record<string, unknown>,
   answerBy = viewerAnswerBy(undefined, Date.now()),
+  heldDay?: HeldDay,
   now = Date.now(),
 ): Promise<FoundScenesAsked> {
-  return lookUpFoundScenes(host, [stashDbLookups, thePornDBLookups], filter, criteria, answerBy, now);
+  return lookUpFoundScenes(host, [stashDbLookups, thePornDBLookups], filter, criteria, answerBy, now, heldDay);
 }

@@ -39,7 +39,7 @@ import { readApiKey } from "../stashdb/key.ts";
 import { idsOf, isSet, UnsupportedFilter } from "./criteria.ts";
 import { MAX_FACET_VALUES } from "./paging.ts";
 import { type FindFilter, type NameLookup } from "./scenes.ts";
-import { toStashScene } from "./stash-scene.ts";
+import { isoDate, toStashScene } from "./stash-scene.ts";
 import type { Favourites } from "./viewer-state.ts";
 import { instanceMemory } from "../instance-memory.ts";
 
@@ -343,7 +343,6 @@ const statsCacheOf = instanceMemory(() => new Map<string, { at: number; stats: G
  */
 const keptFresh = (group: Group, at: number) => !group.criteria && Date.now() - at < STATS_TTL_MS;
 
-const isoDate = (seconds: number | undefined) => (seconds ? new Date(seconds * 1000).toISOString().slice(0, 10) : null);
 
 async function statsKey(ctx: GroupContext, group: Group): Promise<string> {
   const signature = group.criteria ? JSON.stringify(group.criteria.within) : (await group.list?.())?.join(",") ?? "";

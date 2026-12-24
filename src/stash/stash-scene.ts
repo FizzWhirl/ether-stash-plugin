@@ -125,7 +125,7 @@ export function coverShape(item: Pick<Item, "art">): { width: number; height: nu
   return { width: Math.round((cover.width / cover.height) * 100), height: 100 };
 }
 
-const isoDate = (seconds: number | undefined) => (seconds ? new Date(seconds * 1000).toISOString().slice(0, 10) : null);
+export const isoDate = (seconds: number | undefined) => (seconds ? new Date(seconds * 1000).toISOString().slice(0, 10) : null);
 
 /** The per-Viewer state a Scene shows; defaults until watch history is stored (Phase 3). */
 export interface SceneState {
