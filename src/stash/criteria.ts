@@ -30,6 +30,27 @@ export class UnsupportedFilter extends Error {
   }
 }
 
+/** A list over more Scenes than can be read before the app stops waiting (`by-ids.ts`, `LeftOut` in `paging.ts`): refused, never answered short. */
+export class ListTooLong extends Error {
+  readonly code = "LIST_TOO_LONG";
+  constructor(scenes: number, of: "history" | "names" = "history") {
+    super(
+      of === "history"
+        ? `This list reads your history of ${scenes} Scenes, too many to list before the app stops waiting. Narrow it by rating, play count or last played.`
+        : `This list has more than ${scenes} Scenes of the names picked, too many to list before the app stops waiting. Pick fewer names.`,
+    );
+    this.name = "ListTooLong";
+  }
+}
+
+/** Kept back from the answer's time for building the reply once the Scenes are found. */
+const REPLY_MS = 1_000;
+
+/** Refuses a list that `answerBy` leaves no time to read on; asked before each browse of one. */
+export function inTime(answerBy: number | undefined, scenes: number, of?: "history" | "names"): void {
+  if (answerBy !== undefined && Date.now() > answerBy - REPLY_MS) throw new ListTooLong(scenes, of);
+}
+
 /** Stash's modifiers in the words a filter screen shows, for a refusal a Viewer reads. */
 const MODIFIER_WORDS: Record<string, string> = {
   EQUALS: "is",

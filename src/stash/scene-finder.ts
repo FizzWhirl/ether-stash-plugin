@@ -23,6 +23,7 @@ import { COUNTED_FIELDS, readCounts } from "./counts.ts";
 import { groupById, groupMembers, groupsAsked, hasLocalScenes, listGroups, withinGroups, type GroupContext } from "./groups.ts";
 import { randomSeed } from "./paging.ts";
 import { featuredGenders, sceneQuery, type FindFilter, type NameLookup, type SceneContext, type ScenePlan } from "./scenes.ts";
+import { scenesWithAny } from "./by-ids.ts";
 import { otherNamesOf } from "./tag-ids.ts";
 import { findSearchedScenes, isTitleOf, type AnsweredBy, type Item } from "./title-search.ts";
 import type { Understood } from "./understand.ts";
@@ -37,6 +38,8 @@ export interface FinderViewer {
   history?: () => Promise<Record<string, Watched>>;
   /** Reads the search text for names (`understand.ts`); absent, it is searched as typed (Kodi). */
   understand?: (q: string) => Promise<Understood | null>;
+  /** When the answer is due (`viewerAnswerBy`): a list too long to read by then is refused. */
+  answerBy?: number;
   /** The Viewer's Groups (`groups.ts`): a page's criteria may name one. */
   groups?: GroupContext;
 }
@@ -64,7 +67,7 @@ export interface SceneFinder {
 
 export function sceneFinder(host: Host, viewer: FinderViewer, known: FinderKnown = {}): SceneFinder {
   const featuredOf = async () => featuredGenders({ featured: known.featured ?? (await listedForViewer(host)) });
-  const contextOf = async (featured: string[], extra: Pick<SceneContext, "listed" | "unlisted" | "hideMissing" | "understand">): Promise<SceneContext> => ({
+  const contextOf = async (featured: string[], extra: Pick<SceneContext, "listed" | "unlisted" | "hideMissing" | "understand" | "scenesWithAny">): Promise<SceneContext> => ({
     names: viewer.names,
     performerTwins: (ids: string[]) => performerTwins(host.kv, ids),
     studioTwins: (ids: string[]) => studioTwins(host.kv, ids),
@@ -125,18 +128,20 @@ export function sceneFinder(host: Host, viewer: FinderViewer, known: FinderKnown
           ...(listed ? { listed } : {}),
           ...(unlisted?.length ? { unlisted } : {}),
           hideMissing: hiding !== "",
+          scenesWithAny: (field, values) => scenesWithAny(host, field, values, viewer.answerBy),
         }),
       );
       if (plan.empty && !plan.plain) return { count: 0, items: [], answeredBy: "read" };
       // The reading's list, or the words as typed when it finds nothing or the search is a title.
       const found = await findSearchedScenes(host, plan, filter.page ?? 1, filter.per_page ?? 25, {
-        seed: randomSeed(filter.sort),
+        seed: randomSeed(filter.sort, { page: filter.page ?? 1, perPage: filter.per_page ?? 25 }),
         // Lists Ether would count slowly are walked (`paging.ts`), told by the Scene counts.
         counts: (q) => readCounts(host, countedFieldsOf(q, featured)).catch(() => null),
         featured,
         // Local Scenes the words as typed find come first (`title-search.ts`).
         localScenes: () => hasLocalScenes(host),
         hiding,
+        ...(viewer.answerBy !== undefined ? { answerBy: viewer.answerBy } : {}),
       });
       // A Group's Scenes, listed or counted: queue the ones not ready for prewarming (2026-11-23).
       if (groupId !== null && (await preparesAhead(host).catch(() => false))) await queueItemsForPrewarm(host.kv, found.items, Date.now());

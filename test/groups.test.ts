@@ -182,6 +182,19 @@ describe("StashFlow's Groups", () => {
     assert.equal(other.data!.findScenes.count, 0);
   });
 
+  it("lists the newest of every favourite, past the 256 Ether takes in one browse (#162)", async () => {
+    const { host, items } = await setUp();
+    const me = new ViewerState(host.kv, "7");
+    // One at each end, whichever way they are kept.
+    await me.setFavourite("performer", "p-1", true);
+    const others = Array.from({ length: 300 }, (_, i) => `other-${i}`);
+    for (const id of others) await me.setFavourite("performer", id, true);
+    Object.assign(NAMES, Object.fromEntries(others.map((id) => [id, id])));
+    await me.setFavourite("performer", "p-2", true);
+    const want = items.filter((i) => (i.fields!.performers as { name: string }[]).some((p) => p.name === "Performer 1" || p.name === "Performer 2")).sort(newestFirst);
+    assert.deepEqual((await allPages(host, "fav-newest", "7", 7)).ids, want.map((i) => i.id));
+  });
+
   it("reads the favourites' newest one field a browse, never as an any-of group across fields (#136)", async () => {
     // Ether never drives a browse from an any-of group of several fields: it walks the whole
     // catalogue newest first, testing each Scene (16–26 s on a real library, 2026-12-14).

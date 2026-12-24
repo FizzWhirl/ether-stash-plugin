@@ -27,6 +27,14 @@ libraries, are not touched.
   start or end, tattoos or piercings, nor sorts them by height, because StashDB cannot; those filters
   still work on your own Favourites and rated Performers. Scenes still filter by their Performers' looks. Rules on the
   Performers library go with it.
+- **Lists by your own history are whole:** filtering or sorting by plays, rating, O-count or resume
+  stopped at about 250 Scenes, and "never played" was refused past that. Plays and ratings made in
+  Ether's own apps count too, where Ether tells the add-on of them. The Favourite Performers filter
+  no longer stops working past 256 Favourites.
+- **StashFlow's Random Scene button gives another Scene each time,** not one an hour, and a filtered
+  list in random order is no longer its newest 1,000 Scenes only.
+- **StashFlow's home counts are your own:** plays, Scenes played and O-count showed 0. Hidden
+  Scenes are not counted, and the screen still answers while StashDB cannot be reached.
 - **Performers, Studios and Tags screens fill each page,** so StashFlow no longer stops scrolling
   early when some rows of a page were left out, however far down the list. Random pages are full too,
   and a list sorted by your rating keeps to the number of Scenes you filter by. When StashDB is too

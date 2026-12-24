@@ -186,9 +186,12 @@ async function favouritesNewest(ctx: GroupContext): Promise<string[]> {
     ctx.favourites.studio.length ? ctx.names("studio", ctx.favourites.studio) : Promise.resolve([]),
   ]);
   const reads = [
-    { field: "performers", values: performers.slice(0, MAX_FACET_VALUES) },
-    { field: "studio", values: studios.slice(0, MAX_FACET_VALUES) },
-  ].filter((r) => r.values.length > 0);
+    { field: "performers", values: performers },
+    { field: "studio", values: studios },
+  ].flatMap(({ field, values }) =>
+    // More Favourites than Ether takes in one browse are asked in parts.
+    Array.from({ length: Math.ceil(values.length / MAX_FACET_VALUES) }, (_, i) => ({ field, values: values.slice(i * MAX_FACET_VALUES, (i + 1) * MAX_FACET_VALUES) })),
+  );
   if (reads.length === 0) return [];
   const found = new Map<string, number>();
   for (const r of reads) {

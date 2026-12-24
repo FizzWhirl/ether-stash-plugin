@@ -32,11 +32,12 @@ export async function noteHidden(kv: KvService, ids: Iterable<string>): Promise<
 }
 
 /**
- * Whether a list leaves hidden items out (it excludes `localFile` "no", `LOCAL_FILE_FIELD` in
- * `scenes.ts`: the adapter's `hideMissing`). Its remembered count then holds only while the stamp is
- * unchanged, as its remembered pages do (`paging.ts`).
+ * Whether a query names the hidden items (`localFile` "no", `LOCAL_FILE_FIELD` in `scenes.ts`): to
+ * leave them out (the adapter's `hideMissing`) or to count them. Its remembered count then holds only
+ * while the stamp is unchanged, as its remembered pages do (`paging.ts`).
  */
-export const leavesHiddenOut = (q: { excludeFacets?: Record<string, string[]> }): boolean => (q.excludeFacets?.localFile ?? []).includes("no");
+export const asksOfHidden = (q: Partial<Record<"facets" | "allFacets" | "excludeFacets", Record<string, string[]>>>): boolean =>
+  [q.facets, q.allFacets, q.excludeFacets].some((m) => (m?.localFile ?? []).includes("no"));
 
 /** The stamp of what is hidden, or "" while nothing is (the adapter's lists then hide nothing). */
 export async function hidingStamp(kv: KvService): Promise<string> {

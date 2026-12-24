@@ -1155,8 +1155,18 @@ In StashFlow, and in Kodi where it offers the same screen:
   ID and StashDB ID count work too; a Local Scene is the one with no StashDB id. Picking a tag under
   Performer tags is refused: StashDB Performers have no Tags (its "has none" is every Scene). So
   are Missing cover, details, studio code, director, URL and the file filters (resolution, codecs,
-  path and the like). A list filter left with nothing picked is ignored. "Never played" and similar
-  work while you have played or rated at most about 250 Scenes, and are refused past that.
+  path and the like). A list filter left with nothing picked is ignored. Filters and sorts by
+  your own history (played, rated, O-count, resume) list every Scene, however many you have played.
+  With a history of many thousands, a list that would take longer than the app waits says so. The
+  Favourite Performers filter takes any number of them, within the same limit. StashFlow's home counts
+  of plays, Scenes played and O's are your whole history, Scenes no longer listed included.
+- **Sorts the Catalogue has nothing to sort by** list by release date: file size, bitrate, frame rate,
+  resolution, path, file date and the like. "Date added" also goes by release date on a list of more
+  than about 250 Scenes filtered by your history.
+- **Random order** of a filtered list holds the whole list, up to 3,000 Scenes. Of a longer one it
+  holds about 3,000 drawn from all its dates, and of a word search or a list by age the first 1,000;
+  the count is then what you can scroll through. With no filter, or a very broad one, every page
+  comes from the whole list, and a Scene can come up again on a later page.
 - **Performer age and looks on Scenes:** the Performer age filter works (its meaning is under
   "The Performer age filter", above). A Performer filter on Scenes by age reads the same way,
   but a Featured Performer of unknown age does not keep the Scene out. A Performer filter on

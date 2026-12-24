@@ -135,7 +135,8 @@ describe("Scene counts when a library Rule changes what the Viewer can see", () 
     }
     assert.equal(last, reds, "the count at the end is what the list holds");
     assert.equal(listed.reduce((a, b) => a + b, 0), reds);
-    const checks = () => live.browses.filter((b) => b.total === "exact" && b.limit === 1 && Object.keys({ ...b.facets, ...b.allFacets }).length > 0).length;
+    // (The hidden Scenes the list would hold are counted beside, by their mark.)
+    const checks = () => live.browses.filter((b) => b.total === "exact" && b.limit === 1 && !b.allFacets?.localFile && Object.keys({ ...b.facets, ...b.allFacets }).length > 0).length;
     assert.equal(checks(), 1, "one count asked of Ether, at the end");
     // The last page again: the end is held, not checked again.
     const again = await live.find({ sort: "date", direction: "DESC", page: listed.length }, "v1", "redhead");

@@ -1517,3 +1517,29 @@ Performer, Studio or Tag take StashDB ids only. No kind item field or manifest p
   `PageNotFoundYet`, a GraphQL error (`PAGE_NOT_FOUND_YET`). Performers, Studios and Tags from StashDB use it.
 - **Decided:** ThePornDB's lists do not: they never answer an error (`theporndb-directory.ts`, "Never an error").
 - **Left:** the first ask on a slow StashDB still takes its 8 s and then says so. No kind item field or manifest permission added.
+## #162 Lists by a Viewer's history, random order, home counts (2026-12-25)
+
+- **`by-ids.ts`** (`pageAmong`, `countAmong`): Scenes by id in parts of Ether's 256, put together here in the list's sort. A plan says
+  `among` (only these) or `without` (left out) when its ids do not fit; shorter lists go as before. `LeftOut` (`paging.ts`) drops the latter from every route's pages and count.
+- **`ViewerState.history`** joins Ether's plays and ratings to the add-on's records. Ether lists no played Scenes, so one rated only in
+  Ether's apps is known only where an event or the sweep named it.
+- **`ListTooLong`** refuses a list that would outlast `answerBy`; "Date added" over ids in parts goes by release date, as Ether's items carry no added date.
+- **Random:** a first page of one Scene has a seed of its own (StashFlow's button); `random` paged through keeps the hour's. A filtered list
+  is read once an instance (`shuffles`) up to `SHUFFLE_ALL_UPTO`, now 3,000; a longer one is drawn from four dates. Leaving out hidden Scenes is no filter (`onlyLeavesOut`).
+- **`GetStats`** reads only the fields asked (`fieldsAsked`). New KV: `stash/sizes`, StashDB's sizes for a day. `visibleScenes` is the count of Scenes everywhere.
+- **Live, 16,179 Scenes:** 250 ids counted 46 to 132 ms, 40 rows of them 56 to 98 ms, all 250 rows 200 to 290 ms; 1,000 rows of a Tag 0.48 s.
+- **Scenes left out are often the newest, in one run.** So a list with a `LeftOut` reads on in ever larger batches until its page is full,
+  and `answerBy` ends it with `ListTooLong` (`inTime`), never with a short page. Random jumps are not used where most of a list is left out.
+- **More names than 256** (`scenesWithAny`, the Favourite Performers filter): their Scenes are read whole and named as the history's are. Parts
+  cannot be counted apart, a Scene may have Performers of two; so a list of about 10,000 Scenes or more may be refused
+  (live: 256 Performers' first 1,000 rows took 0.6 to 1.3 s).
+- **Beside up to 256 names** Ether is asked by name, as before. When those leave few ids a browse (200 Favourites and 1,000 plays), the
+  history's Scenes are asked without the names and checked here (`forParts`): the cost is the history's, never all the Favourites' Scenes.
+- **The age sort's buckets** (two Featured genders) leave out every age before them, too many values beside about 135 names or more: a page that
+  reaches such a bucket is read by the names' Scenes (`byNames`), so it can be refused where the first pages are not.
+- **Trending** that does not fit beside the names goes in parts too, where it was cut; it still lists 256 at most. A Performer's name matches here as Ether folds it.
+- **A text search** reaches 1,000 Scenes and has no cursor: with all of them played, "never played" says the list is too long.
+  When its rows are full, the played among them are left out by Ether in a second search (`textRows`).
+- **Home counts are the whole history,** not what is listed now: a play of a Scene since hidden or removed happened. StashDB's sizes wait 3 s at
+  most, and after a failure the old ones stand 10 minutes.
+- **Left:** two O-counts sent at once by one Viewer can lose one.

@@ -51,6 +51,11 @@ export function forEther(asked: KindBrowseQuery): EtherBrowseQuery {
   return etherShape(rangesAsExclusions(asked));
 }
 
+/** The people fields: Ether finds a person by name whatever its case and spacing (`PluginPersonID`, `internal/core/ratingkey.go`, v0.4.2-beta.10). */
+const PEOPLE = new Set(["performers", "featured"]);
+const person = (name: string) => name.toLowerCase().split(/\s+/).filter(Boolean).join(" ");
+const asCompared = (field: string, values: string[]) => (PEOPLE.has(field) ? values.map(person) : values);
+
 const kept = (values: string[]) => values.map((v) => v.trim()).filter((v) => v !== "");
 
 /**
@@ -59,26 +64,37 @@ const kept = (values: string[]) => values.map((v) => v.trim()).filter((v) => v !
  * test's fake indexes differently).
  */
 export function facetTest<I extends BrowseItem>(q: EtherBrowseQuery, values: (item: I, field: string) => string[] = itemValues): (item: I) => boolean {
-  const entries = (m?: Record<string, string[]>) => Object.entries(m ?? {}).map(([f, v]) => [f, kept(v)] as [string, string[]]).filter(([, v]) => v.length > 0);
+  const entries = (m?: Record<string, string[]>) => Object.entries(m ?? {}).map(([f, v]) => [f, asCompared(f, kept(v))] as [string, string[]]).filter(([, v]) => v.length > 0);
   const any = entries(q.facets);
   const all = entries(q.allFacets);
   const none = entries(q.excludeFacets);
   const groups = (q.anyGroups ?? [])
-    .map((g) => ("any" in g ? g.any : [g as BrowseFacetAlt]).map((alt) => [alt.field, kept(alt.values)] as [string, string[]]).filter(([, v]) => v.length > 0))
+    .map((g) => ("any" in g ? g.any : [g as BrowseFacetAlt]).map((alt) => [alt.field, asCompared(alt.field, kept(alt.values))] as [string, string[]]).filter(([, v]) => v.length > 0))
     .filter((g) => g.length > 0);
   const blank = Object.entries(q.empty ?? {});
-  const has = (item: I, f: string, want: string) => holds(values(item, f), want);
+  const test = (item: I, f: string): ((want: string) => boolean) => {
+    const have = asCompared(f, values(item, f));
+    return (want) => holds(have, want);
+  };
   return (item) =>
-    any.every(([f, want]) => want.some((w) => has(item, f, w))) &&
-    all.every(([f, want]) => want.every((w) => has(item, f, w))) &&
-    none.every(([f, want]) => !want.some((w) => has(item, f, w))) &&
-    groups.every((g) => g.some(([f, want]) => want.some((w) => has(item, f, w)))) &&
+    any.every(([f, want]) => want.some(test(item, f))) &&
+    all.every(([f, want]) => want.every(test(item, f))) &&
+    none.every(([f, want]) => !want.some(test(item, f))) &&
+    groups.every((g) => g.some(([f, want]) => want.some(test(item, f)))) &&
     blank.every(([f, isEmpty]) => (values(item, f).filter((v) => v !== "").length === 0) === isEmpty);
 }
 
 /** The add-on's query's facets as a test on one item, as the add-on asked it (`etherShape`). */
 export function matcher(asked: KindBrowseQuery): (item: BrowseItem) => boolean {
   return facetTest(etherShape(asked));
+}
+
+/** How many facet values Ether counts in a query, as it is sent. */
+export function valuesSent(query: KindBrowseQuery): number {
+  const q = forEther(query);
+  const maps = [q.facets, q.allFacets, q.excludeFacets].flatMap((m) => Object.values(m ?? {}));
+  const groups = (q.anyGroups ?? []).flatMap((g) => ("any" in g ? g.any : [g]).map((alt) => alt.values));
+  return [...maps, ...groups].reduce((n, v) => n + v.length, 0);
 }
 
 /**

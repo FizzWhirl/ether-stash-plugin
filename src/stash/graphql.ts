@@ -24,7 +24,7 @@ import { listsGrew } from "./paging.ts";
 import { thePornDBAnswersDirectory, thePornDBSizes, thePornDBPerformer, thePornDBPerformers, thePornDBStudio, thePornDBStudios, thePornDBTag, thePornDBTags } from "./theporndb-directory.ts";
 import { editsDetails, localSceneUpdate, mayEditLocalScenes, OWNER_EDITS } from "../local/stashflow-edit.ts";
 import { withArguments } from "./arguments.ts";
-import { NoCatalogueSource, findPerformer, findPerformers, findStudio, findStudios, findTag, findTags, heldTag, nameLookup, searchReader, stashDbSizes, stashdbOf, stats, studioLogos } from "./directory.ts";
+import { NoCatalogueSource, findPerformer, findPerformers, findStudio, findStudios, findTag, findTags, heldTag, keptSizes, nameLookup, searchReader, stashDbSizes, stashdbOf, stats, studioLogos } from "./directory.ts";
 import { isTagName, readTagIds, tagNamed, withTagIds } from "./tag-ids.ts";
 import { stashIdOf } from "./stash-ids.ts";
 import { setExactViewer } from "./exact.ts";
@@ -33,7 +33,7 @@ import { findScene, sceneQuery, type FindFilter, type NameLookup } from "./scene
 import { withPerformerPhotos } from "./performer-photos.ts";
 import { isoDate, sceneStreams, sharedTicketURL, storedReleases, ticketURL, toStashScene, withLocalFileDetails, withReleaseFile } from "./stash-scene.ts";
 
-import { UnsupportedFilter } from "./criteria.ts";
+import { ListTooLong, UnsupportedFilter } from "./criteria.ts";
 import { PageNotFoundYet } from "./list-places.ts";
 import { listedForViewer } from "../catalogue/filters.ts";
 import { forKodi, KODI_OPERATIONS } from "./kodi.ts";
@@ -43,7 +43,7 @@ import { recordMiss } from "../words/learned.ts";
 import { isTitleOf, type AnsweredBy, type Item } from "./title-search.ts";
 import { sceneFinder } from "./scene-finder.ts";
 import { learnInline } from "../words/inline.ts";
-import { fillSelection, type Derive } from "./selection.ts";
+import { fieldsAsked, fillSelection, type Derive } from "./selection.ts";
 import { findGroup, findGroups, listGroups, type GroupContext, type SceneRunner } from "./groups.ts";
 import { askForReleases } from "../playback/asked.ts";
 import { mergeFoldsFor } from "../local/fold.ts";
@@ -466,7 +466,8 @@ async function answerData(host: Host, request: GraphQLRequest, options: GraphQLO
     const finder = sceneFinder(host, {
       names,
       favouritePerformers: favourites.performer,
-      ...(state ? { history: () => state.all() } : {}),
+      ...(state ? { history: () => state.history() } : {}),
+      ...(options.answerBy !== undefined ? { answerBy: options.answerBy } : {}),
       ...(reader ? { understand: reader } : {}),
       groups,
     });
@@ -604,7 +605,15 @@ async function answerData(host: Host, request: GraphQLRequest, options: GraphQLO
       }
       case "GetStats":
         // With ThePornDB alone, the sizes its lists last gave, else 0: the home screen asks it nothing. With no key to ask by, 0.
-        return { data: { stats: { ...(await stats(host, (await alone()) ? thePornDBSizes(host) : stashdbOf(host, options.stashdb).then(stashDbSizes, noSizes))), group_count: (await listGroups(groups)).length } } };
+        return {
+          data: {
+            stats: await stats(host, fieldsAsked(request.query, op, "stats"), {
+              sizes: async () => ((await alone()) ? thePornDBSizes(host) : stashdbOf(host, options.stashdb).then((db) => keptSizes(host, () => stashDbSizes(db)), noSizes)),
+              groups: async () => (await listGroups(groups)).length,
+              ...(state ? { history: () => state.history() } : {}),
+            }),
+          },
+        };
       // The add-on's own Groups (`groups.ts`); Kodi's add-on asks for none.
       case "FindGroups":
         return { data: { findGroups: await findGroups(groups, (vars.filter ?? {}) as FindFilter, runForGroups, (vars.group_filter ?? {}) as Record<string, unknown>) } };
@@ -621,7 +630,7 @@ async function answerData(host: Host, request: GraphQLRequest, options: GraphQLO
         return error(`This server does not support ${op}.`, "NOT_IMPLEMENTED");
     }
   } catch (caught) {
-    if (caught instanceof UnsupportedFilter) return error(caught.message, caught.code);
+    if (caught instanceof UnsupportedFilter || caught instanceof ListTooLong) return error(caught.message, caught.code);
     if (caught instanceof PageNotFoundYet) return error(caught.message, "PAGE_NOT_FOUND_YET");
     if (caught instanceof NoCatalogueSource) return error(caught.message, "NO_CATALOGUE_SOURCE");
     return error(viewerWords(host, op, caught), "INTERNAL");

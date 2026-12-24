@@ -8,6 +8,7 @@
 // (`local-<md5>`, `catalogue/scene-id.ts`), which has no `stash_ids`. Stash's GraphQL `ID` is a
 // string; whether StashFlow ever needs it to be numeric is checked against the app itself.
 
+import { MIN_IDS } from "./by-ids.ts";
 import { KIND } from "../catalogue/kind.ts";
 import { ageFieldSortOf, ageOrderOf, type AgeOrder } from "./age-sort.ts";
 import { countSortOf } from "./count-sort.ts";
@@ -76,6 +77,8 @@ export interface SceneContext {
   studioTwins?: (ids: string[]) => Promise<string[]>;
   /** The Viewer's starred Performers, for `performer_favorite`. */
   favouritePerformers?: string[];
+  /** The Scenes with any of these values of a field, newest first, however many (`scenesWithAny`); absent, more than Ether's bound of them are refused. */
+  scenesWithAny?: (field: string, values: string[]) => Promise<string[]>;
   /** The Viewer's history, read only when a criterion or sort needs it; absent without a Viewer. */
   history?: () => Promise<Record<string, Watched>>;
   /** Reads the search text for names (`understand.ts`); absent, it is searched as typed (Kodi). */
@@ -128,6 +131,16 @@ export interface ScenePlan {
    * rating, play count and the like lists every Scene, those with a value first, as Stash does.
    */
   rest?: KindBrowseQuery;
+  /**
+   * Only these Scenes, by the Viewer's history or a list of names past Ether's bound: more than the query itself can name within Ether's
+   * bound, so it does not (`by-ids.ts`). In `order` when there is one (the same ids), else by the
+   * query's sort.
+   */
+  among?: string[];
+  /** `among` is the Scenes of names past Ether's bound, not of the history alone: what a list too long says it is of. */
+  ofNames?: boolean;
+  /** Scenes the Viewer's history leaves out of `query` (of `rest`, when there is one), more than it can leave out itself. */
+  without?: string[];
   /** Stash's `performer_age` sort with several Featured genders, read in age buckets (`age-sort.ts`); the query is newest first. */
   byAge?: AgeOrder;
   /**
@@ -725,9 +738,9 @@ export async function sceneQuery(filter: FindFilter, sceneFilter: Record<string,
   let history: Promise<Record<string, Watched>> | undefined;
   const once = ctx.history ? () => (history ??= ctx.history!()) : undefined;
   const featured = featuredGenders(ctx);
-  const plan = await finishPlan(filter, words, { facets, allFacets, excludeFacets, blank, across, ages: agesAsked, notWords, typed, empty, ...(anyGroups ? { anyGroups } : {}) }, personal, personalLabels, trending, once, featured);
+  const plan = await finishPlan(filter, words, { facets, allFacets, excludeFacets, blank, across, ages: agesAsked, notWords, typed, empty, ...(anyGroups ? { anyGroups } : {}) }, personal, personalLabels, trending, once, featured, ctx.scenesWithAny);
   if (!read) return plan;
-  const plain = await finishPlan(filter, words, asTyped, personal, personalLabels, trending, once, featured);
+  const plain = await finishPlan(filter, words, asTyped, personal, personalLabels, trending, once, featured, ctx.scenesWithAny);
   return { ...plan, plain, typed: asTyped.typed, leftText, notTitle };
 }
 
@@ -759,6 +772,7 @@ async function finishPlan(
   trending: string[] | null,
   readHistory: (() => Promise<Record<string, Watched>>) | undefined,
   featured: string[],
+  scenesWithAny: SceneContext["scenesWithAny"],
 ): Promise<ScenePlan> {
   // Copies: the history and trending below add to them, once per plan.
   const facets = { ...gathered.facets };
@@ -780,8 +794,27 @@ async function finishPlan(
   };
 
   // What Ether's bound leaves for the Viewer's history once the names are in.
-  const room = MAX_FACET_VALUES - valueCount(facets, allFacets, excludeFacets) - acrossCount(gathered.across) - ageValueCount(gathered.ages);
+  const roomLeft = () => MAX_FACET_VALUES - valueCount(facets, allFacets, excludeFacets) - acrossCount(gathered.across) - ageValueCount(gathered.ages);
+  let room = roomLeft();
+  // Names past the bound (300 Favourite Performers): the longest any-of list is looked up as its
+  // Scenes, which the plan then names as it does the history's. Up to the bound Ether is asked by name.
+  let within: string[] | null = null;
+  const personalSort = PERSONAL_SORTS[filter.sort ?? ""];
+  const byHistory = personal.length > 0 || personalSort !== undefined;
+  if (scenesWithAny && !empty && room < 0) {
+    const [field, values] = Object.entries(facets)
+      .filter(([f]) => f !== "stashId")
+      .sort((a, b) => b[1].length - a[1].length)[0] ?? ["", []];
+    if (values.length >= MIN_IDS) {
+      delete facets[field];
+      room = roomLeft();
+      if (room >= 0) within = await scenesWithAny(field, values);
+    }
+  }
   if (room < 0) throw new UnsupportedFilter(`more than ${MAX_FACET_VALUES} Performers, Studios and Tags at once`);
+  // The history's Scenes go beside the query when they do not fit, and always for a sort by age: its
+  // buckets put up to every age into the same bound (`age-sort.ts`).
+  const roomForHistory = ageOrderOf(filter.sort, filter.direction) ? 0 : room;
   // The Scenes the filter itself names (the StashDB ID criterion) and leaves out (it, or a Group
   // criterion's `unlisted`). The history's Scenes meet both (#201): of the Scenes named, those that
   // pass the history, each asked of it here (one never touched passes "play count is 0"), so they
@@ -789,11 +822,15 @@ async function finishPlan(
   // A listed Group or Trending names its Scenes too, in its own order (#216): a history sort lists
   // those with a value first, then the Group's others, never the library's.
   const asNamed = facets.stashId ? [...new Set(facets.stashId)] : null;
-  const named = trending ? trending.filter((id) => !asNamed || asNamed.includes(id)) : asNamed;
+  const whichWithin = within ? new Set(within) : null;
+  const picked = trending ? trending.filter((id) => !asNamed || asNamed.includes(id)) : asNamed;
+  const named = picked && whichWithin ? picked.filter((id) => whichWithin.has(id)) : (picked ?? within);
   const leftOut = new Set(excludeFacets.stashId ?? []);
-  const personalSort = PERSONAL_SORTS[filter.sort ?? ""];
   let order: string[] | undefined;
   let rest: KindBrowseQuery | undefined;
+  // The history's Scenes when Ether's bound leaves no room to name them all (`ScenePlan`).
+  let among: string[] | undefined;
+  let without: string[] | undefined;
   if (personal.length > 0 || personalSort) {
     if (!readHistory) throw new UnsupportedFilter(`${personalLabels[0] ?? "your history"} without signing in`);
     const history = await readHistory();
@@ -802,8 +839,8 @@ async function finishPlan(
       // Scenes never touched pass too ("play count is 0"): every Scene but the touched ones that
       // fail, beside the ones the filter already leaves out.
       const fail = Object.keys(history).filter((id) => !pass(id) && !leftOut.has(id));
-      if (fail.length > room) throw new UnsupportedFilter(`${personalLabels.join(" and ")} matching Scenes you haven't played or rated, past ${room} Scenes you have`);
-      if (fail.length > 0) excludeFacets.stashId = [...(excludeFacets.stashId ?? []), ...fail];
+      if (fail.length > roomForHistory) without = fail;
+      else if (fail.length > 0) excludeFacets.stashId = [...(excludeFacets.stashId ?? []), ...fail];
     } else {
       let ids = (named ?? Object.keys(history)).filter((id) => pass(id) && !leftOut.has(id));
       if (personalSort) {
@@ -815,17 +852,22 @@ async function finishPlan(
       // A sort alone (no history filter) lists every Scene: those with a value first, then the
       // rest newest first, as Stash does. The rest leaves out the first ones.
       const thenRest = personalSort !== undefined && personal.length === 0;
-      // The first that fit Ether's bound (the best ones, when sorted); the Scenes named fit already.
+      // The Scenes named fit Ether's bound already. Those first and then left out of the rest are
+      // named twice.
       if (!named) {
-        if (ids.length > 0 && room === 0) throw new UnsupportedFilter(`${personalLabels[0] ?? "your history"} with ${MAX_FACET_VALUES} Performers, Studios and Tags`);
-        ids = ids.slice(0, thenRest ? Math.floor(room / 2) : room);
+        // No room for one id, and no any-of list to check here instead (`forParts`).
+        if (ids.length > 0 && room === 0 && !Object.values(facets).some((v) => v.length >= MIN_IDS)) throw new UnsupportedFilter(`${personalLabels[0] ?? "your history"} with ${MAX_FACET_VALUES} Performers, Studios and Tags`);
+        if (ids.length > (thenRest ? Math.floor(room / 2) : roomForHistory)) among = ids;
       }
       if (thenRest) {
         query.sort = "released:desc";
         // Of Scenes named, the list is still those: the ones with a value first, then the others
         // (in the Group's order; else newest first, the query's own sort).
         if (named && ids.length > 0) order = [...ids, ...named.filter((id) => !ids.includes(id))];
-        else if (ids.length > 0) {
+        else if (among) {
+          rest = { ...query, excludeFacets };
+          order = without = ids;
+        } else if (ids.length > 0) {
           rest = { ...query, excludeFacets: { ...excludeFacets, stashId: [...(excludeFacets.stashId ?? []), ...ids] } };
           order = ids;
           facets.stashId = ids;
@@ -833,18 +875,33 @@ async function finishPlan(
       } else {
         if (personalSort) order = ids;
         if (ids.length === 0) empty = true;
-        else facets.stashId = ids;
+        else if (!among) facets.stashId = ids;
       }
     }
   }
+  if (within) {
+    if (named!.length === 0) empty = true;
+    // The Scenes of the names looked up, unless Trending names its own below.
+    else if (trending === null && !empty) {
+      const ids = order ?? (byHistory && facets.stashId ? facets.stashId.filter((id) => whichWithin!.has(id)) : named!);
+      if (ids.length > roomForHistory && !asNamed) {
+        among = ids;
+        delete facets.stashId;
+      } else facets.stashId = ids;
+    }
+  }
   if (trending !== null) {
-    // At most what Ether's bound leaves, in the history's order when there is one (else most
-    // trending first); within a history filter or the Scenes named, those Scenes.
-    const left = MAX_FACET_VALUES - valueCount(facets, allFacets, excludeFacets) - acrossCount(gathered.across) - ageValueCount(gathered.ages) + (facets.stashId?.length ?? 0);
+    // In the history's order when there is one (else most trending first); within a history filter or
+    // the Scenes named, those Scenes. At most one browse's worth, whatever is asked with them: when
+    // Ether's bound leaves too little room, they go beside the query.
+    const left = roomLeft() + (facets.stashId?.length ?? 0);
     const within = facets.stashId ? new Set(facets.stashId) : null;
-    const ids = (order ?? trending).filter((id) => !within || within.has(id)).slice(0, Math.max(0, left));
+    const ids = (order ?? named!).filter((id) => !within || within.has(id)).slice(0, MAX_FACET_VALUES);
     if (ids.length === 0) empty = true;
-    else facets.stashId = ids;
+    else if (ids.length > left) {
+      among = ids;
+      delete facets.stashId;
+    } else facets.stashId = ids;
     order = ids;
   }
   if (Object.keys(facets).length > 0) query.facets = facets;
@@ -860,7 +917,7 @@ async function finishPlan(
     const { facets: f, allFacets: a, excludeFacets: _e, ...base } = query;
     const ownFacets = { ...(f ?? {}) };
     delete ownFacets.stashId;
-    rest = { ...base, ...(Object.keys(ownFacets).length ? { facets: ownFacets } : {}), ...(a ? { allFacets: a } : {}), excludeFacets: rest.excludeFacets };
+    rest = { ...base, ...(Object.keys(ownFacets).length ? { facets: ownFacets } : {}), ...(a ? { allFacets: a } : {}), ...(Object.keys(rest.excludeFacets ?? {}).length ? { excludeFacets: rest.excludeFacets } : {}) };
   }
   // Stash's Performer age sort: one browse by the field with one Featured gender, else newest
   // first within each age's bucket (`age-sort.ts`).
@@ -879,7 +936,7 @@ async function finishPlan(
   const fieldSort = countSort ?? ageSort;
   if (ageOrder || countSort) query.sort = "released:desc";
   if (fieldSort && sortable) query.sort = fieldSort;
-  return { query, empty, ...(order ? { order } : {}), ...(rest ? { rest } : {}), ...(byAge ? { byAge } : {}) };
+  return { query, empty, ...(order ? { order } : {}), ...(rest ? { rest } : {}), ...(among ? { among } : {}), ...(among && within ? { ofNames: true } : {}), ...(without ? { without } : {}), ...(byAge ? { byAge } : {}) };
 }
 
 export { findScenes, findScenesInOrder, MAX_PER_PAGE, randomSeed } from "./paging.ts";

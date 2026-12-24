@@ -525,9 +525,9 @@ export interface StashDB {
   /** Names of Performers, Studios or Tags by id, in order; an unknown id is left out. */
   names(kind: "performer" | "studio" | "tag", ids: string[]): Promise<string[]>;
   /** A page of Performers, Studios or Tags, straight from StashDB (the adapter's lists). */
-  performers(input: DirectoryQuery): Promise<{ count: number; performers: StashPerformer[] }>;
-  studios(input: DirectoryQuery): Promise<{ count: number; studios: StashStudio[] }>;
-  tags(input: DirectoryQuery): Promise<{ count: number; tags: StashTag[] }>;
+  performers(input: DirectoryQuery, timeoutMs?: number): Promise<{ count: number; performers: StashPerformer[] }>;
+  studios(input: DirectoryQuery, timeoutMs?: number): Promise<{ count: number; studios: StashStudio[] }>;
+  tags(input: DirectoryQuery, timeoutMs?: number): Promise<{ count: number; tags: StashTag[] }>;
   /**
    * Studios or Tags by exact name, in one request, in order; an unknown name is null. For lists
    * sorted by the add-on's own Scene counts, which are kept by name.
@@ -867,17 +867,17 @@ export function createStashDB(options: StashDBOptions): StashDB {
       const data = await call<Record<string, { name: string } | null>>(`query Names(${vars}) { ${fields} }`, variables);
       return ids.flatMap((_, i) => (data[`n${i}`]?.name ? [data[`n${i}`]!.name] : []));
     },
-    async performers(input) {
+    async performers(input, timeoutMs) {
       const q = `query Performers($input: PerformerQueryInput!) { queryPerformers(input: $input) { count performers { ${PERFORMER_FIELDS} } } }`;
-      return (await call<{ queryPerformers: { count: number; performers: StashPerformer[] } }>(q, { input })).queryPerformers;
+      return (await call<{ queryPerformers: { count: number; performers: StashPerformer[] } }>(q, { input }, timeoutMs)).queryPerformers;
     },
-    async studios(input) {
+    async studios(input, timeoutMs) {
       const q = `query Studios($input: StudioQueryInput!) { queryStudios(input: $input) { count studios { ${STUDIO_FIELDS} } } }`;
-      return (await call<{ queryStudios: { count: number; studios: StashStudio[] } }>(q, { input })).queryStudios;
+      return (await call<{ queryStudios: { count: number; studios: StashStudio[] } }>(q, { input }, timeoutMs)).queryStudios;
     },
-    async tags(input) {
+    async tags(input, timeoutMs) {
       const q = `query Tags($input: TagQueryInput!) { queryTags(input: $input) { count tags { ${TAG_FIELDS} } } }`;
-      return (await call<{ queryTags: { count: number; tags: StashTag[] } }>(q, { input })).queryTags;
+      return (await call<{ queryTags: { count: number; tags: StashTag[] } }>(q, { input }, timeoutMs)).queryTags;
     },
     async performer(id) {
       if (!isStashDbId(id)) return null;
