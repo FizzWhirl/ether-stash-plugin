@@ -7,7 +7,8 @@ import assert from "node:assert/strict";
 import { describe, it, before, after, mock } from "node:test";
 
 import { ITEM_SHAPE, sceneToItem } from "../src/catalogue/item.ts";
-import { readState, STATE_KEY } from "../src/catalogue/job.ts";
+import { STATE_KEY } from "../src/catalogue/job.ts";
+import { readState } from "../src/catalogue/state.ts";
 import type { KindBrowseQuery, KindItemInput } from "../src/host.ts";
 import { handle } from "../src/plugin.ts";
 import { countRecords } from "../src/stash/counts.ts";

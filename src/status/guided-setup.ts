@@ -44,7 +44,7 @@ import { buildingNow } from "./page.ts";
 import { APP_SERVED, noteKeyAnswer, noteSetup, readSetup } from "./setup.ts";
 import { carryOnOnceAccepted, newScenesStopped } from "./stopped-sync.ts";
 import { readWorkFacts } from "../work/job.ts";
-import { readState } from "../catalogue/job.ts";
+import { readState } from "../catalogue/state.ts";
 import { readApiKey, stashdbFor } from "../stashdb/key.ts";
 import { StashDBError } from "../stashdb/client.ts";
 import { checkThePornDBKey, readThePornDBKey, THEPORNDB_KEY_PLACE } from "../theporndb/key.ts";

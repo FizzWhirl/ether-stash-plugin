@@ -7,7 +7,8 @@ import assert from "node:assert/strict";
 import { beforeEach, describe, it } from "node:test";
 
 import { ITEM_SHAPE, sceneToItem } from "../src/catalogue/item.ts";
-import { emptyState, STATE_KEY } from "../src/catalogue/job.ts";
+import { STATE_KEY } from "../src/catalogue/job.ts";
+import { emptyState } from "../src/catalogue/state.ts";
 import type { EtherBrowseQuery } from "../src/host.ts";
 import { countLibrary } from "../src/stash/counts.ts";
 import { answer } from "../src/stash/graphql.ts";

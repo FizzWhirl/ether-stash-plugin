@@ -11,7 +11,8 @@
 import assert from "node:assert/strict";
 
 import { ITEM_SHAPE, sceneToItem } from "../catalogue/item.ts";
-import { emptyState, STATE_KEY } from "../catalogue/job.ts";
+import { STATE_KEY } from "../catalogue/job.ts";
+import { emptyState } from "../catalogue/state.ts";
 import { TRENDING_KEY } from "../catalogue/trending.ts";
 import type { EtherBrowseQuery, KindItemInput } from "../host.ts";
 import { localSceneItem, withLocalFile } from "../local/scenes.ts";
