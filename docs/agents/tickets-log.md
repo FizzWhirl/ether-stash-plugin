@@ -1475,7 +1475,9 @@ Performer, Studio or Tag take StashDB ids only. No kind item field or manifest p
 - **After a review of the first build:** Background work and a Viewer on one search counted Scenes twice (37 for a page of 25), so
   `underWay.shown` holds ids and `withPage` joins them. The limit was for each ask, 40 checks for a search with 20 Studios named; it is one count
   handed to every reader. Performers not asked about in time stayed unpaired for good (the build before did it too): `stashDbPerformersOf` says
-  who, and their Scenes stay unsettled. A list's page past the ten Background work fetches is finished by it too. Tag ids are asked in the
+  who, and Background work keeps their Scenes again (`AskRecord.unpaired`, new and optional), apart from the page's own count: leaving
+  them unsettled stopped a search at 30 of 50 Scenes when StashDB failed on one Performer. It tries three times, and an ask StashDB's failure
+  stops goes behind the others (`putOffAt`), where the oldest one blocked them all. A list's page past the ten Background work fetches is finished by it too. Tag ids are asked in the
   logos' own `fetchMany` call: Ether's calls block the guest, so one started a tick later would wait for the logos all the same.
 - No kind item field or manifest permission added.
 ## #163 Set-up finishes for each app, and Status in plain words (2026-12-25)

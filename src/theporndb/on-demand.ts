@@ -18,7 +18,7 @@
 //   6 requests at once (one by one a new search took 10 to 14 s on live, 2026-12-24, #156), at most
 //   `CHECKS_AN_ANSWER` requests, each ending by the answer's time (`boundedBy`); a search's sooner
 //   (`SEARCH_EARLIER_MS`). What is not checked by then is held back, and a Scene whose Performers
-//   StashDB was not asked about shows and is kept again (`AskRecord.underWay`).
+//   StashDB was not asked about shows, and Background work keeps it again (`AskRecord.unpaired`).
 // - **Numbers:** the site and Performer numbers of the Scenes fetched are stored
 //   (`rememberThePornDBNumbers`), so a Studio or Performer they name opens with no look-up.
 //
@@ -81,11 +81,13 @@ import {
   writeAsk,
   type Ask,
   type AskRecord,
+  isOpen,
   type LookupAdapter,
   type PageKept,
   type RequestsLeft,
+  type UnpairedPage,
 } from "../lookups/lookups.ts";
-import type { ScenePage, StashScene } from "../stashdb/client.ts";
+import { StashDBError, type ScenePage, type StashScene } from "../stashdb/client.ts";
 import { count } from "../numbers.ts";
 import { FIRST } from "../work/chooser.ts";
 import { stopped, type Task, type TaskStep } from "../work/task.ts";
@@ -264,6 +266,13 @@ function thePornDBReader(host: Host, tpdb: ThePornDB, ask: Ask, answerBy: number
       const through = got.scenes.at(-1)?.release_date;
       return { count: got.count, scenes: got.scenes.length, ...(through && ask.kind !== "search" ? { through } : {}), ...kept, written: [...kept.written, ...more] };
     },
+    /** These Scenes of the page kept again, for their Performers. */
+    async again(page: number, ids: ReadonlySet<string>) {
+      const asked = await (query ??= queryOf());
+      const got = asked === null ? { scenes: [], numbers: [] } : await lists.scenes(asked, page, PER_PAGE);
+      numbers.push(...got.numbers);
+      return keepInRequest(checking, got.scenes.filter((s) => ids.has(s.id)), now, answerBy);
+    },
     finish: () => rememberThePornDBNumbers(host, numbers),
   };
 }
@@ -296,15 +305,16 @@ const STUDIOS_A_KEEP = 12;
  * shown in place of one StashDB holds. With StashDB's key, the Scenes of `STUDIOS_A_KEEP` Studios are
  * kept at a time (of those StashDB fails on, the Studios it answered for are kept: `partly`), every StashDB request ending
  * by `until` (`host` is `boundedBy` it); `whole` false when some could not be, `settled` the ones that
- * were and `failure` why. A Scene kept with a Performer StashDB was not asked about is shown, not
- * settled: whoever goes on with the page keeps it again, under StashDB's Performer if there is one.
+ * were and `failure` why. A Scene kept with a Performer StashDB was not asked about is settled, and
+ * `unpaired`: keeping it again names StashDB's Performer if there is one. StashDB failing on
+ * Performers alone does not stop the next Studios.
  */
-async function keepInRequest(host: Host, scenes: StashScene[], now: number, until: number): Promise<Pick<PageKept, "written" | "shown" | "whole" | "listed" | "failure"> & { settled: string[] }> {
-  const out = { written: [] as string[], shown: [] as string[], whole: true, settled: [] as string[] };
+async function keepInRequest(host: Host, scenes: StashScene[], now: number, until: number): Promise<Pick<PageKept, "written" | "shown" | "whole" | "failure"> & { settled: string[]; unpaired: string[] }> {
+  const out = { written: [] as string[], shown: [] as string[], whole: true, settled: [] as string[], unpaired: [] as string[] };
   if (!(await stashDbBeside(host))) {
     const kept = await keepFetched(host, scenes, now);
     const written = kept.written.map((i) => i.id);
-    return { written, shown: [...written, ...kept.inPlace], whole: true, settled: [] };
+    return { written, shown: [...written, ...kept.inPlace], whole: true, settled: [], unpaired: [] };
   }
   const byStudio = new Map<string, StashScene[]>();
   for (const s of scenes) byStudio.set(s.studio?.id ?? "", [...(byStudio.get(s.studio?.id ?? "") ?? []), s]);
@@ -317,9 +327,10 @@ async function keepInRequest(host: Host, scenes: StashScene[], now: number, unti
       const written = kept.written.map((i) => i.id);
       out.written.push(...written);
       out.shown.push(...written, ...kept.inPlace);
-      out.settled.push(...part.map((s) => s.id).filter((id) => !kept.unchecked.has(id) && !kept.unpaired.has(id)));
+      out.settled.push(...part.map((s) => s.id).filter((id) => !kept.unchecked.has(id)));
+      out.unpaired.push(...kept.unpaired);
       // StashDB slow or failing, or the answer's requests spent: the rest are held back.
-      if (kept.unchecked.size + kept.unpaired.size > 0) return { ...out, whole: false, listed: kept.unchecked.size === 0 && i + STUDIOS_A_KEEP >= studios.length, failure: kept.failure };
+      if (kept.unchecked.size > 0) return { ...out, whole: false, failure: kept.failure };
     } catch (failure) {
       return { ...out, whole: false, failure };
     }
@@ -395,7 +406,6 @@ const goesOnFromRequest = (record: AskRecord) =>
 async function fetchOnFromRequest(host: Host, tpdb: ThePornDB, head: { key: string; record: AskRecord }, open: number, now: number): Promise<TaskStep> {
   let record = head.record;
   const fetched = record.fetched ?? 0;
-  const doing = `Fetching ${askNamed(record.ask)} from ThePornDB`;
   if (fetched < pagesWanted(record)) {
     const reader = thePornDBReader(host, tpdb, record.ask, Date.now() + STEP_KEEP_MS, now, { left: Infinity });
     let got: PageKept;
@@ -403,15 +413,10 @@ async function fetchOnFromRequest(host: Host, tpdb: ThePornDB, head: { key: stri
       got = await reader.page(fetched + 1, new Set(settledOf(record, fetched + 1).settled));
       await reader.finish();
     } catch (caught) {
-      const later = refused(caught, doing);
-      if (later) return later;
-      if (caught instanceof ThePornDBError && caught.failure === "bad_response") return failAsk(host, head, open, caught.message, now);
-      throw caught;
+      return notGoneOn(host, head, open, caught, now);
     }
     record = await changeAsk(host, head.key, record, (latest) => withPage(thePornDBLookups, latest, fetched + 1, got));
-    const stoppedBy = got.whole ? null : refused(got.failure, doing);
-    if (stoppedBy) return stoppedBy;
-    if (!got.whole) return { done: false, progress: `${doing}: StashDB could not say which of these Scenes it holds; trying again later.`, continueInMs: STASHDB_RETRY_MS };
+    if (!got.whole) return notChecked(host, { key: head.key, record }, got.failure, now);
   }
   const lists = record.ask.kind === "search" ? (record.lists ?? (await otherListsKept(host))) : [];
   record = await changeAsk(host, head.key, record, (latest) => {
@@ -419,7 +424,62 @@ async function fetchOnFromRequest(host: Host, tpdb: ThePornDB, head: { key: stri
     if ((out.fetched ?? 0) < pagesWanted(out)) return out;
     return lists.length > 0 ? { ...out, lists } : { ...out, doneAt: now };
   });
-  return askStepEnd("ThePornDB", record, open - (record.doneAt === undefined ? 0 : 1), REQUEST_GAP_MS);
+  return askStepEnd("ThePornDB", record, open - (isOpen(record) ? 0 : 1), REQUEST_GAP_MS);
+}
+
+const fetchingOf = (record: AskRecord) => `Fetching ${askNamed(record.ask)} from ThePornDB`;
+
+/** An ask StashDB's failure stopped goes behind those asked meanwhile, so none waits for one StashDB keeps failing on. */
+const putOff = (host: Host, { key, record }: { key: string; record: AskRecord }, now: number) => changeAsk(host, key, record, (latest) => ({ ...latest, putOffAt: now }));
+
+/** A step stopped as StashDB could not say which of the ask's Scenes it holds: `failure` why. */
+async function notChecked(host: Host, head: { key: string; record: AskRecord }, failure: unknown, now: number): Promise<TaskStep> {
+  await putOff(host, head, now);
+  const doing = fetchingOf(head.record);
+  return refused(failure, doing) ?? { done: false, progress: `${doing}: StashDB could not say which of these Scenes it holds; trying again later.`, continueInMs: STASHDB_RETRY_MS };
+}
+
+/** What a step answers to an error on the way: put off, or, when asking ThePornDB again would not change it (a 4xx, a body it cannot read), the ask fails and the queue goes on. */
+async function notGoneOn(host: Host, head: { key: string; record: AskRecord }, open: number, caught: unknown, now: number): Promise<TaskStep> {
+  if (caught instanceof StashDBError) return notChecked(host, head, caught, now);
+  const later = refused(caught, fetchingOf(head.record));
+  if (later) return later;
+  if (caught instanceof ThePornDBError && caught.failure === "bad_response") return failAsk(host, head, open, caught.message, now);
+  throw caught;
+}
+
+/** How often Background work asks StashDB about the Performers of a page's Scenes: they then stay ThePornDB's, until the Scenes are looked up again. */
+const PAIR_TRIES = 3;
+
+/**
+ * An ask whose list is kept, but for Performers StashDB could not be asked about
+ * (`AskRecord.unpaired`): keeps the Scenes of one page again, which pairs them. StashDB failing on
+ * them once more is a try, `PAIR_TRIES` at most.
+ */
+async function pairOnce(host: Host, tpdb: ThePornDB, head: { key: string; record: AskRecord }, given: UnpairedPage, open: number, now: number): Promise<TaskStep> {
+  const reader = thePornDBReader(host, tpdb, head.record.ask, Date.now() + STEP_KEEP_MS, now, { left: Infinity });
+  let got;
+  try {
+    got = await reader.again(given.page, new Set(given.ids));
+    await reader.finish();
+  } catch (caught) {
+    return notGoneOn(host, head, open, caught, now);
+  }
+  if (!got.whole) return notChecked(host, head, got.failure, now);
+  const left = new Set(got.unpaired);
+  const record = await changeAsk(host, head.key, head.record, (latest) => {
+    const { unpaired = [], ...out } = latest;
+    // A Viewer's request may have added Scenes of the page meanwhile: they stay.
+    const pages = unpaired.flatMap((u) => {
+      if (u.page !== given.page) return [u];
+      const ids = u.ids.filter((id) => left.has(id) || !given.ids.includes(id));
+      return ids.length > 0 && u.tries + 1 < PAIR_TRIES ? [{ ...u, ids, tries: u.tries + 1 }] : [];
+    });
+    return { ...out, ...(pages.length > 0 ? { unpaired: pages } : {}), ...(left.size > 0 ? { putOffAt: now } : {}) };
+  });
+  const openNow = open - (isOpen(record) ? 0 : 1);
+  if (left.size === 0 || openNow === 0) return askStepEnd("ThePornDB", record, openNow, REQUEST_GAP_MS);
+  return { done: false, progress: `${fetchingOf(record)}: StashDB could not be asked about some of the Performers; trying again later.`, continueInMs: STASHDB_RETRY_MS };
 }
 
 /** One step of ThePornDB's lookups as Background work: one ask's next request, its Scenes kept. */
@@ -429,32 +489,29 @@ export async function thePornDBStep(host: Host, now: number): Promise<TaskStep> 
   const head = asks[0];
   if (!key || !head) return { done: true, progress: "Nothing asked of ThePornDB." };
   const tpdb = thePornDBFor(host, key);
+  // Its list is kept: only Performers are left.
+  const [unpaired] = head.record.unpaired ?? [];
+  if (head.record.doneAt !== undefined && unpaired) return pairOnce(host, tpdb, head, unpaired, asks.length, now);
   // A Tag's list, and a list a Viewer's request fetched from, go on as a request reads them.
   if (head.record.ask.kind === "tag" || goesOnFromRequest(head.record)) return fetchOnFromRequest(host, tpdb, head, asks.length, now);
   let fetched;
   try {
     fetched = await fetchOnce((list) => thePornDBSourceFor(host, tpdb, { list }), head.record, await listsKept(host));
   } catch (caught) {
-    const later = refused(caught, `Fetching ${askNamed(head.record.ask)} from ThePornDB`);
-    if (later) return later;
-    // An answer asking again would not change (a 4xx, a body it cannot read): this ask fails, the queue goes on.
-    if (caught instanceof ThePornDBError && caught.failure === "bad_response") return failAsk(host, head, asks.length, caught.message, now);
-    throw caught;
+    return notGoneOn(host, head, asks.length, caught, now);
   }
   let kept;
   try {
     kept = await keepFetched(host, fetched.scenes, now);
   } catch (caught) {
     // StashDB could not say which of them it holds: nothing kept, asked again later.
-    const later = refused(caught, `Fetching ${askNamed(head.record.ask)} from ThePornDB`);
-    if (later) return later;
-    throw caught;
+    return notGoneOn(host, head, asks.length, caught, now);
   }
   const record: AskRecord = { ...head.record, pages: fetched.pages, lists: fetched.lists, kept: (head.record.kept ?? 0) + kept.written.length };
   if (fetched.pages === undefined) delete record.pages;
   if (fetched.lists.length === 0) record.doneAt = now;
   await writeAsk(host, head.key, record);
-  return askStepEnd("ThePornDB", record, asks.length - (record.doneAt === undefined ? 0 : 1), REQUEST_GAP_MS);
+  return askStepEnd("ThePornDB", record, asks.length - (isOpen(record) ? 0 : 1), REQUEST_GAP_MS);
 }
 
 /** An ask that failed for good: noted as done with the reason, logged, and the queue goes on. */
@@ -462,6 +519,7 @@ async function failAsk(host: Host, head: { key: string; record: AskRecord }, ope
   const record: AskRecord = { ...head.record, doneAt: now, failed: why.slice(0, 200) };
   delete record.pages;
   delete record.lists;
+  delete record.unpaired;
   await writeAsk(host, head.key, record);
   const said = `Fetching ${askNamed(record.ask)} from ThePornDB failed: ${record.failed}`;
   host.log?.(`theporndb-lookups: ${said}`);

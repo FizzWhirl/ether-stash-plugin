@@ -44,9 +44,9 @@
 //   re-reading) ask nothing for a day, a page past the source's last asks nothing, and pages tried
 //   and not got (`triedAt`, `triedNeed`) are tried again by a request `TRY_AGAIN_MS` after that answer.
 // - **A page kept in part** (StashDB asked about some of its Scenes alone, `theporndb/gap-fill.ts`)
-//   says which are settled (`underWay`): the others are listed nowhere, or, when only their
-//   Performers are left to ask about, listed as they are; the next request, or Background work, asks
-//   about those only. A search is done once the pages asked for are kept whole.
+//   says which are settled (`underWay`): the others are listed nowhere, and the next request, or
+//   Background work, asks about those only. A Scene whose Performers alone are still to be asked
+//   about is kept, listed and counted; Background work pairs them after the list (`unpaired`). A search is done once the pages asked for are kept whole.
 // - **Falling back:** paced, cooling down, out of time, failing, or StashDB not answering: the
 //   Viewer gets what is held, nothing errors, and the ask is left for Background work
 //   (`leaveForBackground`, each adapter's task stepping `openAsks`); their next look or page tries
@@ -117,11 +117,18 @@ export interface AskRecord {
   through?: string;
   /**
    * The page after `fetched`, read and not kept whole: StashDB could not be asked in time whether it
-   * holds the rest, or who their Performers are. The Scenes of it settled (kept, or left out for good),
+   * holds the rest. The Scenes of it settled (kept, or left out for good),
    * so whoever goes on with it, a later request or Background work, asks only about the others; and
    * those shown so far, by the id shown, so one that two of them kept counts once (`withPage`).
    */
   underWay?: { page: number; settled: string[]; shown: string[] };
+  /**
+   * Scenes kept whose Performers StashDB could not be asked about, by the page each is on, and how
+   * often Background work has tried since: it keeps them again, the ask done or not (`isOpen`).
+   */
+  unpaired?: UnpairedPage[];
+  /** When Background work last could not go on with it as StashDB failed: the asks since then come first. */
+  putOffAt?: number;
   /** The Scenes kept from the `fetched` pages (a Studio's or Performer's: what of the list newest first is held whole). */
   covered?: number;
   /** A Studio's or Performer's first page was answered with what is held alone: later pages fetch nothing until it is asked again. */
@@ -136,6 +143,16 @@ export interface AskRecord {
   failed?: string;
 }
 
+/** The Scenes of a page whose Performers are still to be paired (`AskRecord.unpaired`). */
+export interface UnpairedPage {
+  page: number;
+  ids: string[];
+  tries: number;
+}
+
+/** Whether Background work has something to do for the ask. */
+export const isOpen = (record: AskRecord): boolean => record.doneAt === undefined || (record.unpaired?.length ?? 0) > 0;
+
 /** A page of a list as a Viewer's request read and kept it. */
 export interface PageKept {
   /** The source's count of the list (within its cap). */
@@ -149,8 +166,8 @@ export interface PageKept {
   shown: string[];
   /** False when some could not be kept in time: the page is not counted, and the fetch stops. */
   whole: boolean;
-  /** Of a page not whole: every Scene of it that shows is kept already, and only their Performers are left to ask about. */
-  listed?: boolean;
+  /** The Scenes kept whose Performers could not be asked about (`AskRecord.unpaired`), by id. */
+  unpaired?: string[];
   /** The Scenes settled now of a page not whole (`AskRecord.underWay`), by id; and what stopped the rest. */
   settled?: string[];
   failure?: unknown;
@@ -247,8 +264,8 @@ export async function leaveForBackground(host: Host, adapter: LookupAdapter, giv
 }
 
 /**
- * The source's asks not fetched yet that no Viewer's request is fetching now, oldest first, with
- * their keys. Fetched ones past a week are
+ * The source's asks with something left to do (`isOpen`) that no Viewer's request is fetching now,
+ * with their keys: oldest first, one put off behind those asked before that. Fetched ones past a week are
  * forgotten, and past `MAX_ASKS` (every source's together) the oldest done ones, then the oldest.
  */
 export async function openAsks(host: Host, adapter: LookupAdapter, now: number): Promise<{ key: string; record: AskRecord }[]> {
@@ -278,8 +295,10 @@ export async function openAsks(host: Host, adapter: LookupAdapter, now: number):
     for (const { key } of kept.splice(0, kept.length - MAX_ASKS)) await forget(key);
   }
   const mine = `${ASK_PREFIX}${adapter.source}/`;
-  return kept.filter(({ key, record }) => key.startsWith(mine) && record.doneAt === undefined && !(record.fetching && record.fetching.until > now)).sort((a, b) => a.record.askedAt - b.record.askedAt);
+  return kept.filter(({ key, record }) => key.startsWith(mine) && isOpen(record) && !(record.fetching && record.fetching.until > now)).sort((a, b) => turnOf(a.record) - turnOf(b.record));
 }
+
+const turnOf = (record: AskRecord) => record.putOffAt ?? record.askedAt;
 
 /** What asking for a Scene list's Scenes did within the Viewer's request. */
 export interface FoundScenesAsked {
@@ -460,7 +479,8 @@ export async function changeAsk(host: Host, key: string, fallback: AskRecord, ch
  * Background work and a Viewer's request may keep one page at once, each from what was settled when
  * it began: what the other wrote meanwhile is joined by id, so no Scene counts twice.
  */
-export function withPage(adapter: LookupAdapter, latest: AskRecord, page: number, got: PageKept): AskRecord {
+export function withPage(adapter: LookupAdapter, given: AskRecord, page: number, got: PageKept): AskRecord {
+  const latest = got.unpaired?.length ? withUnpaired(given, page, got.unpaired) : given;
   const at = fetchedOf(adapter, latest);
   if (at.fetched >= page) return { ...latest, total: got.count };
   const before = settledOf(latest, page);
@@ -470,6 +490,12 @@ export function withPage(adapter: LookupAdapter, latest: AskRecord, page: number
   if (!got.whole) return { ...out, underWay: { page, settled: joined(before.settled, got.settled ?? []), shown } };
   delete out.underWay;
   return { ...out, fetched: page, covered: at.covered + shown.length, ...(got.through ? { through: got.through } : {}) };
+}
+
+/** The record with these Scenes of the page to be paired too. */
+function withUnpaired(record: AskRecord, page: number, ids: string[]): AskRecord {
+  const known = record.unpaired?.find((u) => u.page === page);
+  return { ...record, unpaired: [...(record.unpaired ?? []).filter((u) => u !== known), { page, ids: joined(known?.ids ?? [], ids), tries: known?.tries ?? 0 }] };
 }
 
 /** These ids and those, each once. */
@@ -586,8 +612,8 @@ export async function answerInRequest(
         out.lists = [];
       }
       // A first page that could not reach its end: the list stays as held, unless another request is fetching it.
-      if (first && !reached && !got.listed && !fetchingByOther(out, me)) out.heldOnly = true;
-      else if (reached || got.listed) delete out.heldOnly;
+      if (first && !reached && !fetchingByOther(out, me)) out.heldOnly = true;
+      else if (reached) delete out.heldOnly;
       return out;
     });
     // A search's first list is fetched as far as asked; the source's others, if any, are Background work's.
@@ -640,11 +666,10 @@ interface FetchHooks {
  * (`hooks.kept`), in order, until the Scenes shown reach the target (its own page's end, or a later
  * one another request waits for; a page the keep left Scenes out of is followed by the next,
  * claimed first) or a page ends before the day `until`, a page fails or is not kept whole, the time runs out, or the list ends. Answers
- * the last page kept whole, the pages it meant to reach in the end, and whether the target's Scenes
- * are all kept though the last page is not whole (`PageKept.listed`).
+ * the last page kept whole and the pages it meant to reach in the end.
  */
-async function fetchAndKeep(adapter: LookupAdapter, reader: LookupReader, reach: Reach, hooks: FetchHooks): Promise<{ pages: number; want: number; listed: boolean }> {
-  const out = { pages: reach.from, want: reach.want, listed: false };
+async function fetchAndKeep(adapter: LookupAdapter, reader: LookupReader, reach: Reach, hooks: FetchHooks): Promise<{ pages: number; want: number }> {
+  const out = { pages: reach.from, want: reach.want };
   let shown = 0;
   try {
     while (out.pages < out.want) {
@@ -652,12 +677,9 @@ async function fetchAndKeep(adapter: LookupAdapter, reader: LookupReader, reach:
       const before = page === reach.from + 1 ? reach.underWay : { settled: [], shown: [] };
       const got = await reader.page(page, new Set(before.settled));
       await hooks.kept(page, got);
-      shown += joined(before.shown, got.shown).length;
-      if (!got.whole) {
-        out.listed = got.listed === true && (reach.covered + shown >= reach.target || got.scenes < adapter.perPage);
-        break;
-      }
+      if (!got.whole) break;
       out.pages = page;
+      shown += joined(before.shown, got.shown).length;
       if (got.scenes < adapter.perPage) break;
       if (pastDay(got.through, reach.until)) {
         out.want = out.pages;
