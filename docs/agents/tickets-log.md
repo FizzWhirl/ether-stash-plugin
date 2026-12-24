@@ -1456,6 +1456,22 @@ Performer, Studio or Tag take StashDB ids only. No kind item field or manifest p
 - **StashFlow's Save** sends a bare name back for such a Tag: the Local Scene's own stored Tag of that name is kept.
 - **The StashDB client** answers null for a Performer, Studio or Tag id that is no UUID, without asking. Test doubles behind HTTP need
   UUIDs for those three.
+
+## #176 A new search with both keys answers in time (2026-12-25)
+
+- **Profiled** on a throwaway Ether (busy Mac, "piano lesson"): 14.8 s and 51 StashDB requests in 14 rounds one after another, 0.3 to 1.6 s
+  each (Studios paired, their days, their Performers, 12 Studios at a time, for two pages of ThePornDB's); then 15.5 s with 24 requests, 19 of
+  them for Studios' days, most read a second time, since a page not checked whole was forgotten; then 29 s, 15.7 s of it one request for Studio logos. The first
+  write of a new search's 100 StashDB Scenes took 3 to 5 s there (SQLite's one writer).
+- **`studioScenesOn`** took the place of `studioScenesFrom`: a Studio's day is one alias of a request (stash-box sets no complexity
+  limit). Read from the oldest day on, 25 Scenes of one Studio months apart were 25 requests in a row, and with StashDB slow no ask ever got through.
+  `performersByName` takes several names, and linked Performers are asked by id together.
+- **`AskRecord.underWay`** (new, optional) holds what of a page is settled. `withPage` writes it for a request and for Background work alike,
+  each from a fresh read. `openAsks` leaves out an ask a Viewer's request is fetching.
+- **`LookupAdapter.searchBy`**, `boundedBy(…, most)` and `CHECKS_AN_ANSWER` are the limits. StashDB's own part of a search keeps its time.
+- **StashDB's Tag list** (30 pages) is read six pages at once, and a Viewer's keep takes one of any age rather than wait.
+- **Simulated** at 450 ms a round (`SEARCH_TIMES=1 node --test test/theporndb-search-time.test.ts` prints each search): 50 new Studios 13.9 s and 136
+  requests before, 6.8 s and 38 after; one Studio's 50 days 13.9 s with 30 rows, now 4.5 s with 40.
 - No kind item field or manifest permission added.
 ## #163 Set-up finishes for each app, and Status in plain words (2026-12-25)
 

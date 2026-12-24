@@ -210,6 +210,12 @@ export interface DirectoryQuery {
   [criterion: string]: unknown;
 }
 
+/** One Studio's one release day (`YYYY-MM-DD`). */
+export interface StudioDay {
+  studioId: string;
+  date: string;
+}
+
 export interface ScenePage {
   count: number;
   scenes: StashScene[];
@@ -312,8 +318,8 @@ const FINGERPRINT_SCENES = `query FingerprintScenes($fingerprints: [[Fingerprint
 const QUERY_SCENES = `query QueryScenes($input: SceneQueryInput!) {
   queryScenes(input: $input) { count scenes { ${SCENE_FIELDS} } }
 }`;
-/** The same query under its own name, for `studioScenesFrom`'s pages. */
-const STUDIO_SCENES_FROM = QUERY_SCENES.replace("query QueryScenes(", "query StudioScenesFrom(");
+/** Scenes a page of `studioScenesOn` reads of one Studio's day: few have more. */
+const DAY_SCENES = 25;
 
 /**
  * StashDB's scene search (stash-box `searchScenes`, read 2026-11-28 from its
@@ -470,11 +476,11 @@ export interface StashDB {
    */
   studioScenesNear?(date: string, studioIds: string[], perPage: number): Promise<StashScene[]>;
   /**
-   * One page of these Studios' Scenes (by id) dated `date` (`YYYY-MM-DD`) or later, oldest first
-   * (ties by id, StashDB's own order): which ThePornDB Scenes StashDB holds (`theporndb/gap-fill.ts`).
-   * Pages start at 1.
+   * Every Scene each of these Studios released on that day (`YYYY-MM-DD`), a list for each in order:
+   * which ThePornDB Scenes StashDB holds (`theporndb/gap-fill.ts`). One request for all of them,
+   * and one more for each `DAY_SCENES` the fullest day holds.
    */
-  studioScenesFrom?(date: string, studioIds: string[], page: number, perPage: number): Promise<ScenePage>;
+  studioScenesOn?(days: StudioDay[]): Promise<StashScene[][]>;
   /**
    * Studios a name or release name may mean by `text`: by name, alias or parent's name, and, for one
    * word, by web address (`matching/studio-word.ts` decides which it names). One request.
@@ -487,10 +493,10 @@ export interface StashDB {
    */
   studiosLike?(name: string, url?: string | null, fits?: (s: WordStudio) => boolean): Promise<WordStudio[]>;
   /**
-   * The Performers StashDB's search finds for `name` (`searchPerformer`, names and aliases), at most
-   * `NAMED_PERFORMERS`: whether one is known by the name is the caller's to read. One request.
+   * The Performers StashDB's search finds for each name (`searchPerformer`, names and aliases), at most
+   * `NAMED_PERFORMERS` a name: whether one is known by it is the caller's to read. One request.
    */
-  performersByName?(name: string): Promise<NamedPerformer[]>;
+  performersByName?(names: string[]): Promise<NamedPerformer[][]>;
   /**
    * Performers by id, in order, as `performersByName` answers them (a deleted or merged one says
    * so); an unknown id is null. One request for at most `PERFORMERS_BY_ID`. Gives up after `timeoutMs`.
@@ -750,13 +756,19 @@ export function createStashDB(options: StashDBOptions): StashDB {
       });
       return withSisters(data.queryScenes.scenes);
     },
-    async studioScenesFrom(date, studioIds, page, perPage) {
-      const dayBefore = new Date(Date.parse(`${date}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
-      const data = await call<{ queryScenes: ScenePage }>(STUDIO_SCENES_FROM, {
-        input: { date: { value: dayBefore, modifier: "GREATER_THAN" }, studios: { value: studioIds, modifier: "INCLUDES" }, page, per_page: perPage, sort: "DATE", direction: "ASC" },
-      });
-      await withSisters(data.queryScenes.scenes);
-      return data.queryScenes;
+    async studioScenesOn(days) {
+      const out: StashScene[][] = days.map(() => []);
+      let open = days.map((_, i) => i);
+      for (let page = 1; open.length > 0; page++) {
+        // s0: queryScenes(input: $s0) …, one Studio's day each.
+        const q = `query StudioScenesOn(${open.map((i) => `$s${i}: SceneQueryInput!`).join(", ")}) { ${open.map((i) => `s${i}: queryScenes(input: $s${i}) { scenes { ...DayScene } }`).join(" ")} } fragment DayScene on Scene { ${SCENE_FIELDS} }`;
+        const input = ({ studioId, date }: StudioDay) => ({ date: { value: date, modifier: "EQUALS" }, studios: { value: [studioId], modifier: "INCLUDES" }, page, per_page: DAY_SCENES, sort: "DATE", direction: "ASC" });
+        const data = await call<Record<string, { scenes: StashScene[] }>>(q, Object.fromEntries(open.map((i) => [`s${i}`, input(days[i]!)])));
+        for (const i of open) out[i]!.push(...data[`s${i}`]!.scenes);
+        open = open.filter((i) => data[`s${i}`]!.scenes.length === DAY_SCENES);
+      }
+      await withSisters(out.flat());
+      return out;
     },
     async studiosByWord(text) {
       const urls = oneWord(text) ? siteUrls(text) : [];
@@ -794,10 +806,12 @@ export function createStashDB(options: StashDBOptions): StashDB {
       }
       return found;
     },
-    async performersByName(name) {
+    async performersByName(names) {
+      if (names.length === 0) return [];
       // `searchPerformer` is marked deprecated for `searchPerformers` (paged), which StashDB's build may not have yet.
-      const q = `query PerformersByName($s: String!) { searchPerformer(term: $s, limit: ${NAMED_PERFORMERS}) { ${NAMED_PERFORMER_FIELDS} } }`;
-      return (await call<{ searchPerformer: NamedPerformer[] | null }>(q, { s: name.trim() })).searchPerformer ?? [];
+      const q = `query PerformersByName(${names.map((_, i) => `$s${i}: String!`).join(", ")}) { ${names.map((_, i) => `s${i}: searchPerformer(term: $s${i}, limit: ${NAMED_PERFORMERS}) { ${NAMED_PERFORMER_FIELDS} }`).join(" ")} }`;
+      const data = await call<Record<string, NamedPerformer[] | null>>(q, Object.fromEntries(names.map((name, i) => [`s${i}`, name.trim()])));
+      return names.map((_, i) => data[`s${i}`] ?? []);
     },
     async performersById(ids, timeoutMs) {
       const list = ids.slice(0, PERFORMERS_BY_ID);

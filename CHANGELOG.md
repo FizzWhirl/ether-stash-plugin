@@ -33,8 +33,8 @@ libraries, are not touched.
   slow for a page to be found in time, the screen says so, and trying again goes on from there.
 
 - **New searches are faster with StashDB and ThePornDB:** the add-on checks ThePornDB's results with
-  StashDB several at a time, not one by one, so a search nobody made before answers in about half the
-  time and shows more of ThePornDB's results at once.
+  StashDB many at a time, not one by one, so a search nobody made before usually answers within 8
+  seconds. Results not checked by then show when you search again a little later.
 - **Fewer Scenes shown twice with StashDB and ThePornDB:** a Studio with the same name on both but a
   different web site on each was taken for two Studios. A Scene of it with the same title, day and a
   Performer in common now counts as the same Scene. To Merge those already in your Catalogue, press

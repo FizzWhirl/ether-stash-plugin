@@ -13,6 +13,7 @@
 
 import { readApiKey, stashdbFor } from "../stashdb/key.ts";
 import type { Host } from "../host.ts";
+import { askTogether } from "../http-many.ts";
 import { instanceMemory } from "../instance-memory.ts";
 import { fnv1a } from "../local/store.ts";
 import type { StashDB, StashScene, StashTag } from "../stashdb/client.ts";
@@ -61,11 +62,13 @@ async function readKept(host: Host): Promise<{ at: number; tags: TagList } | nul
 /** StashDB's whole Tag list by plain name, then by plain alias where no name holds it. Throws when StashDB cannot be asked. */
 async function readStashDbTags(db: StashDB): Promise<TagList> {
   const all: StashTag[] = [];
-  for (let page = 1; page <= MAX_PAGES; page++) {
-    const { count, tags } = await db.tags({ page, per_page: PER_PAGE, sort: "NAME", direction: "ASC" });
-    all.push(...tags);
-    if (tags.length === 0 || all.length >= count) break;
-  }
+  const read = (page: number) => db.tags({ page, per_page: PER_PAGE, sort: "NAME", direction: "ASC" });
+  const first = await read(1);
+  all.push(...first.tags);
+  // The rest together: one after another, 30 pages would take a Viewer's search past its time.
+  const rest = Array.from({ length: Math.min(MAX_PAGES, Math.ceil(first.count / PER_PAGE)) - 1 }, (_, i) => i + 2);
+  const { failed } = await askTogether(rest, read, (_page, { tags }) => void all.push(...tags));
+  if (failed) throw failed.reason;
   const out: TagList = new Map();
   for (const t of all) if (plain(t.name) && !out.has(plain(t.name))) out.set(plain(t.name), [t.id, t.name]);
   for (const t of all) for (const a of t.aliases ?? []) if (plain(a) && !out.has(plain(a))) out.set(plain(a), [t.id, t.name]);
@@ -84,12 +87,16 @@ async function keep(host: Host, tags: TagList, now: number): Promise<void> {
   }
 }
 
-/** StashDB's Tag list, read again once a week; last week's while StashDB cannot be asked. */
-async function stashDbTagList(host: Host, db: StashDB, now: number): Promise<TagList> {
+/**
+ * StashDB's Tag list, read again once a week; last week's while StashDB cannot be asked, and with
+ * `anyAge`, so that a Viewer does not wait for some 30 requests: the next keep of the sync reads it.
+ */
+async function stashDbTagList(host: Host, db: StashDB, now: number, anyAge = false): Promise<TagList> {
+  const fresh = (at: number) => anyAge || now - at < LIST_AGAIN_MS;
   const held = heldOf(host).list;
-  if (held && now - held.readAt < HELD_MS && now - held.at < LIST_AGAIN_MS) return held.tags;
+  if (held && now - held.readAt < HELD_MS && fresh(held.at)) return held.tags;
   const kept = await readKept(host);
-  if (kept && now - kept.at < LIST_AGAIN_MS) {
+  if (kept && fresh(kept.at)) {
     heldOf(host).list = { ...kept, readAt: now };
     return kept.tags;
   }
@@ -108,13 +115,13 @@ async function stashDbTagList(host: Host, db: StashDB, now: number): Promise<Tag
 /**
  * These ThePornDB Scenes with each Tag StashDB holds by name or alias shown as StashDB's (its id
  * and name, a Tag twice once), the others as they were. Unchanged without a StashDB key. Throws
- * when StashDB cannot be asked and its Tag list was never read.
+ * when StashDB cannot be asked and its Tag list was never read. `anyAge`: as `stashDbTagList` takes it.
  */
-export async function withStashDbTags(host: Host, scenes: StashScene[], now: number): Promise<StashScene[]> {
+export async function withStashDbTags(host: Host, scenes: StashScene[], now: number, anyAge = false): Promise<StashScene[]> {
   if (!scenes.some((s) => s.tags.some((t) => sourceOfId(t.id) === "theporndb"))) return scenes;
   const key = await readApiKey(host);
   if (!key) return scenes;
-  const list = await stashDbTagList(host, stashdbFor(host, key), now);
+  const list = await stashDbTagList(host, stashdbFor(host, key), now, anyAge);
   return scenes.map((s) => {
     const seen = new Set<string>();
     const tags = s.tags.flatMap((t) => {

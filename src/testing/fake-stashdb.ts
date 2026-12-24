@@ -3,7 +3,7 @@
 
 import {
   createStashDB, StashDBError, type DirectoryQuery, type EditPage, type FingerprintQuery, type EditStream, type SceneFilter, type SceneScope, type StashDB, type StashPerformer,
-  type StashScene, type StashStudio, type StashTag, type WordStudio,
+  type StashScene, type StudioDay, type StashStudio, type StashTag, type WordStudio,
 } from "../stashdb/client.ts";
 import type { HostFetchRequest, HostFetchResponse, HttpService } from "../host.ts";
 import { isoMs } from "../stashdb/sync.ts";
@@ -125,15 +125,13 @@ export class FakeStashDB implements StashDB {
       .sort((a, b) => (a.release_date ?? "").localeCompare(b.release_date ?? ""))
       .slice(0, perPage);
   }
-  /** Every `studioScenesFrom` asked: date and page. */
-  studioScenesFromAsked: [string, number][] = [];
-  /** As StashDB's `queryScenes` for these Studios dated `date` or later, oldest first, ties by id. */
-  async studioScenesFrom(date: string, studioIds: string[], page: number, perPage: number) {
-    this.studioScenesFromAsked.push([date, page]);
-    const all = this.scenes
-      .filter((s) => !s.deleted && !!s.studio && studioIds.includes(s.studio.id) && (s.release_date ?? "") >= date)
-      .sort((a, b) => (a.release_date ?? "").localeCompare(b.release_date ?? "") || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-    return { count: all.length, scenes: all.slice((page - 1) * perPage, page * perPage) };
+  /** As StashDB's `queryScenes` for these Studios dated `date` exactly, ties by id. */
+  studiosDay(date: string, studioIds: string[], page: number, perPage: number): StashScene[] {
+    const all = this.scenes.filter((s) => !s.deleted && !!s.studio && studioIds.includes(s.studio.id) && s.release_date === date).sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+    return all.slice((page - 1) * perPage, page * perPage);
+  }
+  async studioScenesOn(days: StudioDay[]) {
+    return this.client().studioScenesOn!(days);
   }
   /**
    * The add-on's own client, sending through the fake's wire (`stashdbFetch`). What is asked of
@@ -159,9 +157,9 @@ export class FakeStashDB implements StashDB {
   }
   /** Every `performersByName` asked. */
   performersByNameAsked: string[] = [];
-  async performersByName(name: string) {
-    this.performersByNameAsked.push(name);
-    return this.client().performersByName!(name);
+  async performersByName(names: string[]) {
+    this.performersByNameAsked.push(...names);
+    return this.client().performersByName!(names);
   }
   /** Every `performersById` asked. */
   performersByIdAsked: string[][] = [];
@@ -475,7 +473,7 @@ export function stashdbFetch(db: FakeStashDB): HttpService["fetch"] {
       );
     } else if (query.startsWith("query PerformersByName(")) {
       const limit = Number(/limit: (\d+)/.exec(query)?.[1] ?? 25);
-      data = { searchPerformer: db.searchPerformers(String(variables.s), limit).map((p) => db.performerFound(p.id)) };
+      data = Object.fromEntries(Object.entries(variables).map(([k, name]) => [k, db.searchPerformers(String(name), limit).map((p) => db.performerFound(p.id))]));
     } else if (query.startsWith("query PerformersById(")) {
       // p0: findPerformer(id: $i0) …, one id each.
       data = Object.fromEntries(Object.entries(variables).map(([k, id]) => [`p${k.slice(1)}`, db.performerFound(String(id))]));
@@ -489,10 +487,9 @@ export function stashdbFetch(db: FakeStashDB): HttpService["fetch"] {
           Object.assign(data, { [`t${k.slice(1)}`]: tag, [`p${k.slice(1)}`]: { performers }, [`s${k.slice(1)}`]: { studios } });
         }
       }
-    } else if (query.startsWith("query StudioScenesFrom(")) {
-      const after: string = variables.input.date.value;
-      const date = new Date(Date.parse(`${after}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
-      data = { queryScenes: await db.studioScenesFrom(date, variables.input.studios.value, variables.input.page, variables.input.per_page) };
+    } else if (query.startsWith("query StudioScenesOn(")) {
+      // s0: queryScenes(input: $s0) …, each a Studio's one day.
+      data = Object.fromEntries(Object.entries(variables).map(([k, input]) => [k, { scenes: db.studiosDay(input.date.value, input.studios.value, input.page, input.per_page) }]));
     } else if (query.includes("queryScenes") && variables.input?.date && variables.input?.studios) {
       const from: string = variables.input.date.value;
       const date = new Date(Date.parse(`${from}T00:00:00Z`) + 3 * 86_400_000).toISOString().slice(0, 10);

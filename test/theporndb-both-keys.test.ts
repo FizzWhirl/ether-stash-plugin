@@ -368,15 +368,16 @@ describe("both keys, within the Viewer's request", () => {
   }));
 
   it("keeps the Studios checked before StashDB stopped answering", withClock(T0, async () => {
-    const { plots } = await garden((sent) => sent > 45);
+    // Requests 0 to 11 pair the first 12 Studios, 12 and 13 read their Scenes, 14 to 16 their Performers.
+    const { plots } = await garden((sent) => sent > 16);
     assert.equal(plots.length, 17, "the first 12 Studios' Scenes, five of them with two");
   }));
 
-  it("loses only the Studio StashDB failed on, and those after it, when one request fails", withClock(T0, async () => {
-    // Requests 0 to 11 pair the first 12 Studios, 12 to 23 read their Scenes.
-    const { plots } = await garden((sent) => sent === 20);
-    assert.equal(plots.length, 16, "eleven Studios of the first 12, five with two Scenes");
-    assert.equal(plots.some((i) => i.title === "Garden 8"), false, "not known to be StashDB's or not: not kept");
+  it("loses only the Studios StashDB failed on, and those after them, when one request fails", withClock(T0, async () => {
+    // Requests 0 to 11 pair the first 12 Studios; 12 reads the days of ten of them, 13 of the last two.
+    const { plots } = await garden((sent) => sent === 13);
+    assert.equal(plots.length, 15, "ten Studios of the first 12, five with two Scenes");
+    assert.equal(plots.some((i) => i.title === "Garden 10"), false, "not known to be StashDB's or not: not kept");
   }));
 
   it("never writes that a Performer has no StashDB twin over a pairing another keep made meanwhile", withClock(T0, async () => {
@@ -384,7 +385,7 @@ describe("both keys, within the Viewer's request", () => {
     const who = (i: number) => ({ id: `tpdb-${tpdbUuid(7000 + i, 2)}`, name: `Nobody ${i}`, disambiguation: null, gender: null, deleted: false, merged_into_id: null, aliases: [], identity: { birthday: "1990-01-01", links: [] } });
     const people = Array.from({ length: 7 }, (_, i) => who(i));
     const ref = { id: "sp-twin", name: "Nobody 0", disambiguation: null, gender: null, deleted: false, merged_into_id: null, aliases: [] };
-    const stashdb = { performersByName: async (name: string) => (name === "Nobody 3" ? (await writePair(w.h.kv, people[0]!.id, ref, T0), []) : []) };
+    const stashdb = { performersByName: async (names: string[]) => (names.includes("Nobody 3") && (await writePair(w.h.kv, people[0]!.id, ref, T0)), names.map(() => [])) };
     const scenes = [{ ...stashScene(900, "Seven", "2026-12-10"), performers: people.map((performer) => ({ as: null, performer })) }] as never;
     const twins = await stashDbPerformersOf(w.h, stashdb as never, scenes, new Map(), T0);
     assert.equal((await readPair(w.h.kv, people[0]!.id))?.stashdb?.id, "sp-twin");
@@ -476,7 +477,7 @@ describe("What to import's pickers with both keys", () => {
   }));
 });
 
-describe("which ThePornDB Scenes StashDB holds, read page by page", () => {
+describe("which ThePornDB Scenes StashDB holds, read a Studio's day at a time", () => {
   /** StashDB's Only BBC with `count` Scenes a day on each of these days, the Performer `X<n>`, and the ThePornDB Scenes asked about. */
   function holds(days: Record<string, number>, extra: StashScene[] = []) {
     const db = new FakeStashDB();
@@ -488,8 +489,9 @@ describe("which ThePornDB Scenes StashDB holds, read page by page", () => {
     return { db, h, ask: (scenes: TpdbScene[]) => stashDbHolds(h, scenes.map(sceneFromThePornDB), T0, stashdbSource(db)) };
   }
 
-  it("ends when the two days before the oldest day asked hold a page of StashDB Scenes", async () => {
-    const w = holds({ "2026-12-08": 12, "2026-12-09": 13 }, [stashScene(1, "Behind The Booty", "2026-12-10")]);
+  it("reads a day of more than a page of StashDB Scenes whole", async () => {
+    // The fake's ids sort by number: the Scene asked about comes after 60 others that day.
+    const w = holds({ "2026-12-10": 60 }, [stashScene(900, "Behind The Booty", "2026-12-10")]);
     const held = await w.ask([booty]);
     assert.deepEqual([...held.scenes], [`tpdb-${booty.id}`]);
   });
