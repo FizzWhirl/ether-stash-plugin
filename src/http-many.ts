@@ -122,6 +122,32 @@ export async function fetchAll(http: HttpService, requests: HostFetchRequest[]):
   return out;
 }
 
+/** What asking of many items came to: each answer with its item, in order, and the first failure if any (later groups are then not asked). */
+export interface AskedTogether<T, R> {
+  answers: { item: T; answer: R }[];
+  failed?: { reason: unknown };
+}
+
+/**
+ * One question about each item, all to one site, `FETCH_PER_ORIGIN` at a time: as many as Ether
+ * sends it at once, so a request never waits in Ether's queue past the time its `timeoutMs` counts
+ * from, and few enough large answers for a `fetchMany` call's 10 MiB. `ask` must start its request
+ * before it awaits anything, on a client over `batchingFetch`. The group a failure is in is
+ * finished, and it is the last.
+ */
+export async function askTogether<T, R>(items: T[], ask: (item: T) => Promise<R>): Promise<AskedTogether<T, R>> {
+  const out: AskedTogether<T, R> = { answers: [] };
+  for (let i = 0; i < items.length && !out.failed; i += FETCH_PER_ORIGIN) {
+    const group = items.slice(i, i + FETCH_PER_ORIGIN);
+    const settled = await Promise.allSettled(group.map(ask));
+    settled.forEach((s, k) => {
+      if (s.status === "fulfilled") out.answers.push({ item: group[k]!, answer: s.value });
+      else out.failed ??= { reason: s.reason };
+    });
+  }
+  return out;
+}
+
 /**
  * A `fetch` that gathers the requests made together and sends them as one `fetchAll`: those
  * started before the current job yields (the requests a `Promise.all` starts) go in one

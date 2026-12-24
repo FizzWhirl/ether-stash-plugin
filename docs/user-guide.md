@@ -244,7 +244,7 @@ the above still happens, but a ThePornDB Scene is kept only when StashDB has no 
 Studio on the same day with a Performer in common (with no Performers listed, the same title),
 so no Scene shows twice: a search, a Favourite's history and the recent-release feed all leave
 out what StashDB holds. A search's answer from ThePornDB checks this with StashDB within the
-Viewer's request too, Studio by Studio while there is time (the answer always comes within
+Viewer's request too, several Studios at once while there is time (the answer always comes within
 StashFlow's 15 seconds); what is not checked by then is left to Background work and shows on the
 next search. A result StashDB holds shows as StashDB's Scene in its place, added to the Catalogue
 if it did not hold it yet. A Studio is the same on both when its name and its web site agree (its

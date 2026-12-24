@@ -1378,3 +1378,10 @@ Performer, Studio or Tag take StashDB ids only. No kind item field or manifest p
   same name whose addresses differ, 125 of Studios named differently (`Nubiles` and `Nubiles.net`, a network for its site), most of the rest listed twice by ThePornDB.
 - **`nameOnly`** is kept with the pairing, so one kept without it is asked again. Used only when no Studio agrees on name and address.
 - **Two StashDB Scenes that Match still refuse the Merge**, though only one has the title: as for a Studio paired by its address.
+
+## #156 A search's StashDB lookups together (2026-12-24)
+
+- **Measured on live:** a new search took 10 to 14 s; each looked up 13 to 49 new Performers and 1 to 7 new Studios on StashDB, one by one.
+- **`askTogether`** (`http-many.ts`) sends six at once, Ether's cap a site: more in one call would wait in Ether's queue, each with its
+  whole `timeoutMs` still ahead, and pass the answer's time. Pairings are written one after another: two may share a key.
+- **Left as it is (the Owner's choice):** a search still reads ThePornDB's pages after StashDB's Scenes fill the page.

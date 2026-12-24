@@ -320,6 +320,55 @@ describe("both keys, within the Viewer's request", () => {
     }
     assert.ok(!ids(w).includes(`tpdb-${pool.id}`) && !ids(w).includes(`tpdb-${booty.id}`), "nothing StashDB holds");
   }));
+
+  /**
+   * ThePornDB finds 25 Scenes for "Garden", of 20 Studios and with 25 Performers never looked up;
+   * StashDB holds every fifth. Each StashDB request takes 450 ms, six at once, as on live; `down`
+   * says when it stops answering, by the StashDB requests sent so far.
+   */
+  async function garden(down: (sent: number) => boolean = () => false) {
+    const w = await bothKeys();
+    const studioId = (i: number) => `6a0c2b1e-0000-4000-8000-0000000001${String(i).padStart(2, "0")}`;
+    const found = Array.from({ length: 25 }, (_, i) => {
+      const who: TpdbPerformer = { id: tpdbUuid(4000 + i, 2), _id: 4000 + i, name: `Grower ${i} Green`, disambiguation: null, aliases: [], extras: { gender: "Female", birthday: "1995-01-02" } };
+      return { ...scene(`Garden ${i}`, "2026-12-10", site(900 + (i % 20), `Plot ${i % 20}`, `https://plot${i % 20}.com`)), performers: [{ id: tpdbUuid(5000 + i, 3), _id: 5000 + i, name: who.name, parent: who }] };
+    });
+    w.tpdb.scenes.push(...found);
+    const prev = w.db.details.studio!;
+    w.db.details.studio = (st) => (st.name.startsWith("Plot ") ? { urls: [{ url: `https://plot${st.name.slice(5)}.com/` }] } : prev(st));
+    for (let i = 0; i < 20; i++) {
+      const held = i % 5 === 0;
+      w.db.scenes.push({ ...stashScene(200 + i, held ? `Garden ${i}` : `Shed ${i}`, held ? "2026-12-10" : "2026-12-01"), studio: { id: studioId(i), name: `Plot ${i}`, parent: null }, performers: [{ as: null, performer: { id: `sp-${i}`, name: `Grower ${i} Green`, disambiguation: null, gender: "FEMALE", deleted: false, merged_into_id: null, aliases: [] } }] });
+    }
+    const stashdb = stashdbFetch(w.db);
+    let sent = 0;
+    const answer = async (request: HostFetchRequest) => {
+      if (request.url.startsWith("https://api.theporndb.net/")) return w.tpdb.fetch(request);
+      return down(sent++) ? { status: 503, headers: {}, body: "" } : stashdb(request);
+    };
+    const many = httpOf(answer).fetchMany;
+    const passes = (requests: number) => mock.timers.setTime(Date.now() + Math.ceil(requests / 6) * 450);
+    (w.h as unknown as { http: unknown }).http = {
+      fetch: (r: HostFetchRequest) => (r.url.startsWith("https://api.theporndb.net/") || passes(1), answer(r)),
+      fetchMany: (rs: HostFetchRequest[]) => (passes(rs.length), many(rs)),
+    };
+    const start = Date.now();
+    await search(w, "Garden");
+    const plots = w.h.storedItems(KIND).filter((i) => i.title.startsWith("Garden "));
+    return { w, took: Date.now() - start, plots };
+  }
+
+  it("checks a whole page of never seen Studios and Performers with StashDB in one answer, several requests at once", withClock(T0, async () => {
+    const { took, plots } = await garden();
+    assert.equal(plots.length, 25, "the whole page, each Scene once");
+    assert.equal(plots.filter((i) => i.id.startsWith("tpdb-")).length, 21, "StashDB's four in place of ThePornDB's");
+    assert.ok(took < 8_000, `${took} ms; about 65 requests one by one take 29 s`);
+  }));
+
+  it("keeps the Studios checked before StashDB stopped answering", withClock(T0, async () => {
+    const { plots } = await garden((sent) => sent > 45);
+    assert.ok(plots.length >= 12 && plots.length < 25, `${plots.length} kept`);
+  }));
 });
 
 describe("whether a StashDB Scene Matches a ThePornDB Scene", () => {

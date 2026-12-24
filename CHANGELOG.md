@@ -31,6 +31,9 @@ libraries, are not touched.
   early when some rows of a page were left out, however far down the list. Random pages are full too,
   and a list sorted by your rating keeps to the number of Scenes you filter by.
 
+- **New searches are faster with StashDB and ThePornDB:** the add-on checks ThePornDB's results with
+  StashDB several at a time, not one by one, so a search nobody made before answers in about half the
+  time and shows more of ThePornDB's results at once.
 - **Fewer Scenes shown twice with StashDB and ThePornDB:** a Studio with the same name on both but a
   different web site on each was taken for two Studios. A Scene of it with the same title, day and a
   Performer in common now counts as the same Scene. To Merge those already in your Catalogue, press

@@ -354,7 +354,7 @@ describe("with both keys, a file whose pHash ThePornDB knows and StashDB's Scene
     async function removed(pair: string[] | null) {
       const w = bothKeys([]);
       await w.host.kv.put(STATE_KEY, JSON.stringify({ version: 1, scenesSince: new Date(T0).toISOString(), editsSince: null, run: null, lastError: null, lastFinished: T0 }));
-      if (pair) await stashDbStudiosOf(w.host, { studiosLike: async () => (pair.length ? [{ id: pair[0]!, name: "Only BBC", aliases: [], urls: [{ url: "https://onlybbc.com/" }], parent: null }] : []) } as never, { id: `tpdb-${site.uuid}`, name: site.name, url: site.url }, Date.now());
+      if (pair) await stashDbStudiosOf(w.host, { studiosLike: async () => (pair.length ? [{ id: pair[0]!, name: "Only BBC", aliases: [], urls: [{ url: "https://onlybbc.com/" }], parent: null }] : []) } as never, [{ id: `tpdb-${site.uuid}`, name: site.name, url: site.url }], Date.now());
       w.host.secrets.delete(API_KEY_SECRET);
       return { ...w, db: undefined };
     }
