@@ -39,6 +39,16 @@
 //   asks StashDB for every paired StashDB Performer, `PERFORMERS_BY_ID` a request, re-pointing the
 //   pairings of one it merged away to the survivor (`repointPairs`); the run keeps only its place
 //   among the pairings' 256 keys and that key's Performers left to ask.
+// - **What ThePornDB fails on every time** (`left-out.ts`) is left out and the run goes on: a changed
+//   Scene or Performer, or a page of a renamed Performer's Scenes, is asked for again as the next
+//   run comes to that stream; a wanted history's newest page when the rotation is back at it.
+// - **A stream not read to its end is read once more** (`SyncState.behind`): `/changes` stops at
+//   10,000 (3 or 4 days of Scenes), answers ids only and does not say in which order, so what a cut
+//   list left out cannot be told; and a page may be left out. The next run asks from the same time
+//   again. Cut again, or with a page that has failed for `BEHIND_FOR_MS`, the rest is passed over: the
+//   Recent days are walked again, their held Scenes kept again too (`walkDaysAgain`), Diagnostics
+//   says so, and the position moves on. So no run reads the same list for ever. A stream whose list
+//   fails from its first page stays where it is: nothing was read, and it costs a request a run.
 // - **Paced:** one request a step; `paced` / `cooling_down` come back after `retryInMs`.
 
 import { KIND } from "../catalogue/kind.ts";
@@ -52,7 +62,7 @@ import { readSetup } from "../status/setup.ts";
 import { row, relative, type Row } from "../status/view.ts";
 import { FIRST } from "../work/chooser.ts";
 import { stopped, type Task, type TaskStep } from "../work/task.ts";
-import { PER_PAGE, REQUEST_GAP_MS, type ThePornDB, type TpdbPerformer } from "./client.ts";
+import { CHANGES_PER_PAGE, PER_PAGE, REQUEST_GAP_MS, RESULT_CAP, type ThePornDB, type TpdbPerformer } from "./client.ts";
 import { wantedHistories, type HistoryOf } from "./history.ts";
 import { stashDbBeside } from "./gap-fill.ts";
 import { stashDbRefused, thePornDBKeyRejected, THEPORNDB_KEY_REJECTED, thePornDBWaiting } from "./refusals.ts";
@@ -62,10 +72,12 @@ import { stashDbKeyRemoved } from "./key-removed.ts";
 import { anyPairings, PAIR_BUCKETS, pairedStashDbPerformersIn, repointPairs } from "./performer-pair-store.ts";
 import { aliveStashDbPerformer, refOf } from "./performer-pairs.ts";
 import { PERFORMERS_BY_ID, StashDBError } from "../stashdb/client.ts";
+import { answersAnother, answersList, besides, leaveOut, leaveOutPage, leftOut, LEFT_OUT_PREFIX, noLongerLeftOut } from "./left-out.ts";
 import { listsKept, type ThePornDBList } from "./jav-movies.ts";
-import { noteStrictTwin } from "./merge.ts";
+import { noteStrictTwin, titleAndDay } from "./merge.ts";
 import { holdsThePornDBScenes, keepThePornDBScenes, keptThePornDBItem } from "./keep.ts";
 import { thePornDBNames } from "./names.ts";
+import { walkDaysAgain } from "./widening.ts";
 import { THEPORNDB_INTEGRATION_KEY, THEPORNDB_KEY_PLACE, readThePornDBKey, thePornDBFor, thePornDBOn } from "./key.ts";
 import { endTurn, takeTurn, TURN_WAIT_MS } from "./turns.ts";
 import { thePornDBListsFor, thePornDBSceneIn, thePornDBSourceFor, TPDB_QUERY } from "./source.ts";
@@ -75,6 +87,10 @@ export const SYNC_STATE_KEY = "theporndb/sync";
 export const THEPORNDB_SYNC_PERIOD_MS = 60 * 60_000;
 /** Margin for clock skew and for changes listed out of order. */
 export const OVERLAP_MS = 10 * 60_000;
+/** `/changes`' last page: ThePornDB lists no more than `RESULT_CAP`. */
+const LAST_CHANGES_PAGE = RESULT_CAP / CHANGES_PER_PAGE;
+/** How long a stream with a page left out is read again from there before the page is passed over. */
+const BEHIND_FOR_MS = 24 * 60 * 60_000;
 /** The first run's look back. */
 export const FIRST_LOOKBACK_MS = 24 * 60 * 60_000;
 /** What ThePornDB's card shows: `{lastSync, health}` (`catalogue/integration.ts` explains the card). */
@@ -90,10 +106,29 @@ export const WANTED_READS = 40;
 /** The `/changes` streams read, in order: Scenes, the JAV titles and movies the Owner keeps (`jav-movies.ts`), Performers. */
 const changeStreams = (kept: readonly ThePornDBList[]): Stream[] => [...kept, "performers"];
 
+/** A stream's changes not all read: since when, and when the first run that did not started. */
+interface Behind {
+  from: string;
+  at: number;
+}
+/** The streams read from `/changes`. */
+type ChangeStream = "scenes" | "jav" | "movies" | "performers";
+type StreamsBehind = Partial<Record<Stream, Behind>>;
+
 interface Run {
   startedAt: number;
-  /** RFC 3339: the changes asked for are since then. */
+  /** RFC 3339: the changes asked for are since then, but for a stream that is behind (`since`). */
   from: string;
+  /** Where the last run left this stream behind. */
+  since?: Behind;
+  /** A page of this stream was left out. */
+  short?: boolean;
+  /** The streams this run did not read to their end. */
+  behind?: StreamsBehind;
+  /** Changes were passed over. */
+  passedOver?: true;
+  /** Renamed Performers' pages left out before, to read in the Performers' stream. */
+  renamedAgain?: Renamed[];
   stream: Stream;
   /** The next `/changes` page of the stream. */
   page: number;
@@ -101,7 +136,7 @@ interface Run {
   /** Held ids (UUIDs) of the page read, still to fetch again. */
   pending: string[];
   /** A renamed Performer's Scene list being read (its add-on id), and the next page. */
-  renamed?: { id: string; page: number };
+  renamed?: Renamed;
   /** For the `wanted` stream: the wanted histories still to read the newest page of, each list kept a read (absent: `/scenes`). */
   wanted?: (HistoryOf & { list?: ThePornDBList })[];
   /** The last wanted history read (`wantedKey`): the next run starts after it. */
@@ -117,10 +152,21 @@ interface Run {
   pairsChecked?: boolean;
 }
 
+/** A page of a renamed Performer's Scenes; `only`: that page and none after it. */
+interface Renamed {
+  id: string;
+  page: number;
+  only?: boolean;
+}
+
 export interface SyncState {
   v: 1;
   /** When the last finished run started: the next run's changes are since then. */
   syncedFrom?: number;
+  /** The streams that run did not read to their end: the next asks from there again. */
+  behind?: StreamsBehind;
+  /** When changes were last passed over, for Diagnostics. */
+  passedOverAt?: number;
   lastFinished?: number;
   lastError?: string;
   /** When the run that left `lastError` stopped (written with it). */
@@ -208,36 +254,122 @@ async function syncNeeded(host: Host, state: SyncState, now: number): Promise<bo
   return pairsDue(state, now) && (await anyPairings(host.kv)) && (await stashDbBeside(host)) !== null;
 }
 
-/** One request's worth of the run. Answers the run, or null when it finished. */
-async function advance(host: Host, tpdb: ThePornDB, source: CatalogueSource, run: Run, now: number, pairsDue: boolean): Promise<Run | null> {
+/** The run at this stream's first page, with what earlier runs left out of the stream to fetch first. */
+async function atStream(host: Host, run: Run, stream: Stream): Promise<Run> {
+  const { since: _since, short: _short, ...rest } = run;
+  const since = (await readThePornDBSync(host)).behind?.[stream];
+  const again = (await leftOut(host.kv, "sync")).flatMap((e) => (e.again?.stream === stream ? [e] : []));
+  const uuids = again.flatMap((e) => (typeof e.again!.uuid === "string" ? [e.again!.uuid] : []));
+  const pending = stream === "performers" ? uuids : await heldThePornDBScenes(host, uuids);
+  if (pending.length < uuids.length) await noLongerLeftOut(host.kv, "sync", (id) => uuids.some((u) => !pending.includes(u) && id === `${stream}/${u}`));
+  return { ...rest, ...(since ? { since } : {}), stream, page: 1, more: true, pending, renamedAgain: again.flatMap((e) => (e.again!.renamed ? [e.again!.renamed as Renamed] : [])) };
+}
+
+/** The run with this stream left behind, where it was already or since this run's time. */
+const leftBehind = (run: Run): Run => ({ ...run, behind: { ...run.behind, [run.stream]: run.since ?? { from: run.from, at: run.startedAt } } });
+
+/** A stream's last page is asked: `cut` when ThePornDB lists no more though there may be more changes. */
+async function endOfStream(host: Host, run: Run, stream: ChangeStream, cut: boolean): Promise<Run> {
+  const whole = !cut && !run.short;
+  if (!whole && !(run.since && (cut || run.startedAt - run.since.at >= BEHIND_FOR_MS))) return leftBehind(run);
+  // Nothing asks for its pages again.
+  await noLongerLeftOut(host.kv, "sync", (id) => id.startsWith(`changes/${stream}`));
+  if (whole) return run;
+  await walkDaysAgain(host, stream === "performers" ? await listsKept(host) : [stream]);
+  return { ...run, passedOver: true };
+}
+
+/** One page of a stream's changes: the held ones to fetch again. */
+async function changesPage(host: Host, tpdb: ThePornDB, run: Run, stream: ChangeStream, now: number): Promise<Run | { step: TaskStep }> {
+  const from = run.since?.from ?? run.from;
+  let got;
+  try {
+    got = await tpdb.changes(stream, from, run.page);
+  } catch (caught) {
+    const path = `/changes/${stream}`;
+    const what = `the list of changed ${STREAM_WORDS[stream]}`;
+    const out = await leaveOutPage(
+      host,
+      "sync",
+      { page: { id: `changes/${stream}/${run.page}`, what: `page ${run.page} of ${what}` }, whole: { id: `changes/${stream}`, what } },
+      caught,
+      now,
+      () => answersList(tpdb, path, { from, page: run.page + 1 }),
+      () => answersList(tpdb, `/${stream}`),
+    );
+    if (out === null) throw caught;
+    if (typeof out === "object") return { step: out };
+    if (out === "whole" && run.page === 1) return { ...leftBehind(run), more: false };
+    const read = { ...run, short: true, page: run.page + 1, more: out === "page" && run.page < LAST_CHANGES_PAGE };
+    return read.more ? read : endOfStream(host, read, stream, false);
+  }
+  await noLongerLeftOut(host.kv, "sync", (id) => id === `changes/${stream}` || id === `changes/${stream}/${run.page}`);
+  const pending = stream !== "performers" ? await heldThePornDBScenes(host, got.ids) : [...(await thePornDBNames(host, "performer", got.ids.map(thePornDbId))).keys()].map(thePornDBUuidOf);
+  const read: Run = { ...run, page: run.page + 1, more: got.more && got.ids.length > 0, pending };
+  return read.more ? read : endOfStream(host, read, stream, got.capped && run.page === LAST_CHANGES_PAGE && got.ids.length > 0);
+}
+
+/** One request's worth of the run. Answers the run, null when it finished, or the step to answer while ThePornDB fails on what it asked (`left-out.ts`). */
+async function advance(host: Host, tpdb: ThePornDB, source: CatalogueSource, run: Run, now: number, pairsDue: boolean): Promise<Run | null | { step: TaskStep }> {
+  if (!run.renamed && run.renamedAgain?.length) run = { ...run, renamed: run.renamedAgain[0]!, renamedAgain: run.renamedAgain.slice(1) };
   if (run.renamed) {
-    const { id, page } = run.renamed;
-    const got = await source.performerScenes(id, page, PER_PAGE);
+    const { id, page, only } = run.renamed;
+    const whose = `renamed/${id}`;
+    let got;
+    try {
+      got = await source.performerScenes(id, page, PER_PAGE);
+    } catch (caught) {
+      const what = `page ${page} of a renamed Performer's Scenes`;
+      const again = (more: Partial<Renamed>) => ({ stream: "performers", renamed: { id, page, ...more } });
+      const out = await leaveOutPage(
+        host,
+        "sync",
+        { page: { id: `${whose}/${page}`, what, again: again({ only: true }) }, whole: { id: whose, what, again: again(only ? { only } : {}) } },
+        caught,
+        now,
+        async () => (await thePornDBSourceFor(host, besides(tpdb)).performerScenes(id, page + 1, PER_PAGE)) !== null,
+        () => answersAnother(tpdb, "performers", thePornDBUuidOf(id), now),
+      );
+      if (out === null) throw caught;
+      if (typeof out === "object") return { step: out };
+      return { ...run, renamed: out === "page" && !only ? { id, page: page + 1 } : undefined };
+    }
+    await noLongerLeftOut(host.kv, "sync", (x) => x === whose || x === `${whose}/${page}`);
     const held = new Set(await heldThePornDBScenes(host, got.scenes.map((s) => thePornDBUuidOf(s.id))));
     const kept = await keepThePornDBScenes(host, got.scenes.filter((s) => held.has(thePornDBUuidOf(s.id))), now);
-    const more = got.scenes.length > 0 && page * PER_PAGE < got.count;
+    const more = !only && got.scenes.length > 0 && page * PER_PAGE < got.count;
     return { ...run, refreshed: run.refreshed + kept.written.length, renamed: more ? { id, page: page + 1 } : undefined };
   }
   const [next, ...rest] = run.pending;
   if (next !== undefined) {
     if (run.stream === "scenes" || run.stream === "jav" || run.stream === "movies") {
       // From its own list: ThePornDB answers a JAV title or movie by id nowhere else.
-      const scene = await thePornDBSceneIn(tpdb, run.stream, next);
+      let scene;
+      try {
+        scene = await thePornDBSceneIn(tpdb, run.stream, next);
+      } catch (caught) {
+        return leaveOutChanged(host, tpdb, run, run.stream, next, caught, now);
+      }
+      await noLongerLeftOut(host.kv, "sync", `${run.stream}/${next}`);
       // One surely StashDB's is noted for the task to Merge (`merge.ts`); one Merged is left as it is.
       if (scene && (await noteStrictTwin(host, scene, now))) return { ...run, pending: rest };
       const kept = scene ? await keepThePornDBScenes(host, [scene], now) : { written: [] };
       return { ...run, pending: rest, refreshed: run.refreshed + kept.written.length };
     }
     const id = thePornDbId(next);
-    const found = await tpdb.get<{ data?: TpdbPerformer }>(`/performers/${next}`);
+    let found;
+    try {
+      found = await tpdb.get<{ data?: TpdbPerformer }>(`/performers/${next}`);
+    } catch (caught) {
+      return leaveOutChanged(host, tpdb, run, "performers", next, caught, now);
+    }
+    await noLongerLeftOut(host.kv, "sync", `performers/${next}`);
     const name = found?.data?.name;
     const known = (await thePornDBNames(host, "performer", [id])).get(id);
     return { ...run, pending: rest, ...(name && name !== known ? { renamed: { id, page: 1 } } : {}) };
   }
   if (run.more && run.stream !== "wanted" && run.stream !== "pairs") {
-    const got = await tpdb.changes(run.stream, run.from, run.page);
-    const pending = run.stream !== "performers" ? await heldThePornDBScenes(host, got.ids) : [...(await thePornDBNames(host, "performer", got.ids.map(thePornDbId))).keys()].map(thePornDBUuidOf);
-    return { ...run, page: run.page + 1, more: got.more && got.ids.length > 0, pending };
+    return changesPage(host, tpdb, run, run.stream, now);
   }
   if (run.stream === "pairs") {
     const stashdb = await stashDbBeside(host);
@@ -259,9 +391,19 @@ async function advance(host: Host, tpdb: ThePornDB, source: CatalogueSource, run
     if (!of) return null;
     run = { ...run, wantedAfter: wantedKey(of) };
     const lists = thePornDBListsFor(host, tpdb);
-    const number = await lists.numberOf(of.kind === "studio" ? "sites" : "performers", of.id);
-    const filter = number === null ? null : of.kind === "studio" ? TPDB_QUERY.site(number) : TPDB_QUERY.performer(number);
-    const got = filter === null ? { scenes: [] } : await lists.scenes({ ...filter, ...TPDB_QUERY.newestReleased }, 1, PER_PAGE, of.list);
+    const id = `wanted/${wantedKey(of)}`;
+    let got;
+    try {
+      const number = await lists.numberOf(of.kind === "studio" ? "sites" : "performers", of.id);
+      const filter = number === null ? null : of.kind === "studio" ? TPDB_QUERY.site(number) : TPDB_QUERY.performer(number);
+      got = filter === null ? { scenes: [] } : await lists.scenes({ ...filter, ...TPDB_QUERY.newestReleased }, 1, PER_PAGE, of.list);
+    } catch (caught) {
+      const name = (await thePornDBNames(host, of.kind, [of.id])).get(of.id);
+      const out = await leaveOut(host, "sync", { id, what: `the newest Scenes of ${name ?? `a ${of.kind === "studio" ? "Studio" : "Performer"}`}` }, caught, now, () => answersList(tpdb, `/${of.list ?? "scenes"}`));
+      if (out === null) throw caught;
+      return out === "out" ? { ...run, wanted: left } : { step: out };
+    }
+    await noLongerLeftOut(host.kv, "sync", id);
     // The newest page: a Favourite's new Scene is Prepared ahead.
     const kept = await keepThePornDBScenes(host, got.scenes, now, { newScenes: true });
     return { ...run, wanted: left, refreshed: run.refreshed + kept.written.length };
@@ -271,11 +413,24 @@ async function advance(host: Host, tpdb: ThePornDB, source: CatalogueSource, run
   // A list switched off during the run: on to the Performers.
   const at = streams.indexOf(run.stream);
   const after = at === -1 ? "performers" : streams[at + 1];
-  if (run.stream !== "performers" && after) return { ...run, stream: after, page: 1, more: true, pending: [] };
+  if (run.stream !== "performers" && after) return atStream(host, run, after);
   // The Favourites' walks wanted (a Favourite made before the token, a pairing made since the star) and stopped.
   await upkeepFavouriteWalks(host, now);
   if (pairsDue && (await stashDbBeside(host))) return { ...run, stream: "pairs", more: false, pending: [], pairs: { bucket: 0, ids: [] }, pairsChecked: true };
   return wantedNext(host, run);
+}
+
+/** ThePornDB failed on a changed Scene or Performer: the run without it, or the step that tries it again. */
+async function leaveOutChanged(host: Host, tpdb: ThePornDB, run: Run, stream: ChangeStream, uuid: string, caught: unknown, now: number): Promise<Run | { step: TaskStep }> {
+  const id = thePornDbId(uuid);
+  const item = stream === "performers" ? null : await keptThePornDBItem(host, id);
+  const name = stream === "performers" ? (await thePornDBNames(host, "performer", [id])).get(id) : item?.title;
+  const what = `the changed ${stream === "performers" ? "Performer" : "Scene"} "${name ?? uuid}"`;
+  // As it is held, for the Merge: ThePornDB says otherwise now, and cannot be read (`merge.ts` `mayBeTwin`).
+  const again = { stream, uuid, ...(item ? titleAndDay(item) : {}) };
+  const out = await leaveOut(host, "sync", { id: `${stream}/${uuid}`, what, again }, caught, now, () => answersAnother(tpdb, stream, uuid, now));
+  if (out === null) throw caught;
+  return out === "out" ? { ...run, pending: run.pending.slice(1) } : { step: out };
 }
 
 /** A wanted history's newest page of one list, as the rotation orders them. */
@@ -290,6 +445,7 @@ async function wantedNext(host: Host, run: Run): Promise<Run | null> {
   if (await stashDbKeyRemoved(host)) return null;
   const kept = await listsKept(host);
   const all = (await wantedHistories(host)).flatMap((of) => kept.map((list) => ({ ...of, list }))).sort((a, b) => (wantedKey(a) < wantedKey(b) ? -1 : 1));
+  await noLongerLeftOut(host.kv, "sync", (id) => id.startsWith("wanted/") && !all.some((w) => id === `wanted/${wantedKey(w)}`));
   if (all.length === 0) return null;
   const at = run.wantedAfter === undefined ? 0 : all.findIndex((w) => wantedKey(w) > run.wantedAfter!);
   const from = at === -1 ? 0 : at;
@@ -315,7 +471,7 @@ async function syncStep(host: Host, now: number): Promise<TaskStep> {
   if (!state.run && !(await syncNeeded(host, state, now))) return { done: true, progress: "ThePornDB is not synced: nothing needs it." };
   // With no ThePornDB Scene held, no change is anyone's: straight on to the Favourites, pairings and wanted histories.
   const held = state.run ? true : await holdsThePornDBScenes(host);
-  let run: Run = state.run ?? {
+  const begun = (): Run => ({
     startedAt: now,
     from: new Date((state.syncedFrom ?? now - FIRST_LOOKBACK_MS) - OVERLAP_MS).toISOString(),
     stream: held ? "scenes" : "performers",
@@ -324,10 +480,12 @@ async function syncStep(host: Host, now: number): Promise<TaskStep> {
     pending: [],
     refreshed: 0,
     ...(state.wantedAfter !== undefined ? { wantedAfter: state.wantedAfter } : {}),
-  };
+  });
+  let run: Run = state.run ?? (held ? await atStream(host, begun(), "scenes") : begun());
+  if (!held) await host.kv.delete(`${LEFT_OUT_PREFIX}sync`);
   if (!state.run) await publishCard(host, "loading", state.lastFinished);
   const tpdb = thePornDBFor(host, key);
-  let next: Run | null;
+  let next: Run | null | { step: TaskStep };
   try {
     next = await advance(host, tpdb, thePornDBSourceFor(host, tpdb), run, now, pairsDue(state, now));
   } catch (caught) {
@@ -347,6 +505,10 @@ async function syncStep(host: Host, now: number): Promise<TaskStep> {
     await publishCard(host, "error", state.lastFinished);
     return { done: true, failed: true, progress: `Syncing ThePornDB stopped: ${why}.` };
   }
+  if (next && "step" in next) {
+    await writeState(host, { ...state, run });
+    return next.step;
+  }
   if (next) {
     run = next;
     await writeState(host, { ...state, run });
@@ -354,7 +516,8 @@ async function syncStep(host: Host, now: number): Promise<TaskStep> {
   }
   const pairsCheckedAt = run.pairsChecked ? run.startedAt : state.pairsCheckedAt;
   const wantedAfter = run.wantedAfter ?? state.wantedAfter;
-  const finished: SyncState = { v: 1, syncedFrom: run.startedAt, lastFinished: now, ...(pairsCheckedAt !== undefined ? { pairsCheckedAt } : {}), ...(wantedAfter !== undefined ? { wantedAfter } : {}) };
+  const passedOverAt = run.passedOver ? now : state.passedOverAt;
+  const finished: SyncState = { v: 1, syncedFrom: run.startedAt, lastFinished: now, ...(run.behind ? { behind: run.behind } : {}), ...(passedOverAt !== undefined ? { passedOverAt } : {}), ...(pairsCheckedAt !== undefined ? { pairsCheckedAt } : {}), ...(wantedAfter !== undefined ? { wantedAfter } : {}) };
   await writeState(host, finished);
   // The Status page's figures (`catalogue-counts.ts`); a failure leaves the last ones.
   await countThePornDBCatalogue(host, now).catch(() => undefined);

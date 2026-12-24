@@ -27,9 +27,16 @@
 // - **With a StashDB key too,** a page keeps only the Scenes StashDB holds no Match for
 //   (`gap-fill.ts`, through the keep): ThePornDB fills only what StashDB lacks. With StashDB's key
 //   removed from such an install, no walk steps until it is back (`key-removed.ts`).
+// - **What to import widened** (a Tag, a Studio, a gender, creator sites wanted again): a walk remembers
+//   what it was made with (`Walk.with`) and begins again at the newest page once that may keep a
+//   Scene it left out. A type switched off is forgotten as walked, so it is walked anew when on.
+// - **What ThePornDB fails on every time** (`left-out.ts`): a page is left out while the page after
+//   it answers, and read a day later by its days (`retryPage`), as new Scenes move the pages; a walk
+//   that fails there too rests a day, and the others go on.
 // - **Only with a ThePornDB token** is a walk wanted: an install of StashDB alone writes none of
 //   these keys; the sync's upkeep wants a Favourite's walk once a token is saved (`favourites.ts`).
 
+import { filterKey, filtersOfKey, mayKeepMore, readFilters } from "../catalogue/filters.ts";
 import { isKeyed, kvRecords } from "../kv-records.ts";
 import { readApiKey, stashdbFor } from "../stashdb/key.ts";
 import { sourceOfId, THEPORNDB_PREFIX, thePornDBUuidOf } from "../catalogue/scene-id.ts";
@@ -44,10 +51,11 @@ import { KEY_REMOVED_TEXT, stashDbKeyRemoved } from "./key-removed.ts";
 import { refused } from "./refusals.ts";
 import { thePornDBStudioOf } from "./studio-pairs.ts";
 import { noteStudioTwin } from "./stashdb-lists.ts";
-import { keepThePornDBScenes } from "./keep.ts";
+import { keepThePornDBScenes, readCreatorSites, type CreatorSites } from "./keep.ts";
+import { answersList, besides, dueAgain, leaveOut, leaveOutPage, leftOut, noLongerLeftOut, resting, tryFurther, type LeftOut } from "./left-out.ts";
 import { thePornDBNames } from "./names.ts";
 import { listsKept, type ThePornDBList } from "./jav-movies.ts";
-import { thePornDBListsFor, TPDB_QUERY } from "./source.ts";
+import { thePornDBListsFor, TPDB_QUERY, type ThePornDBLists } from "./source.ts";
 
 export const HISTORY_PREFIX = "theporndb/history/";
 
@@ -80,6 +88,8 @@ interface Walk {
   walked?: ThePornDBList[];
   /** When every list kept then was walked; a list switched on later opens it again. */
   doneAt?: number;
+  /** What to import (`filterKey`, without the Recent days) and creator sites as it was walked; absent: not noted yet. */
+  with?: { filters: string; creatorSites: CreatorSites };
   /** A StashDB Studio's: the same Studio on ThePornDB once looked up (null: none). */
   twin?: string | null;
 }
@@ -161,8 +171,26 @@ export async function unwantHistory(host: Host, of: HistoryOf, reason: string): 
   const rest = known.for.filter((r) => r !== reason);
   if (rest.length === 0) {
     await host.kv.delete(key);
+    await noLongerLeftOut(host.kv, "history", (id) => id === restId(key) || id.startsWith(`${key}/`));
     if (known.twin) await unwantHistory(host, { kind: "studio", id: known.twin }, twinReason(known.of.id));
   } else await host.kv.put(key, JSON.stringify({ ...known, for: rest }));
+}
+
+/** A walk's id while it rests (`left-out.ts`); its pages' begin with its key and a slash. */
+const restId = (key: string) => `walk:${key}`;
+
+/** This walk under What to import and the lists kept as they are now: from its newest page again when it may keep a Scene it left out. */
+async function withChoicesNow(host: Host, key: string, walk: Walk, kept: readonly ThePornDBList[], now: NonNullable<Walk["with"]>): Promise<Walk> {
+  const walked = walkedOf(walk).filter((l) => kept.includes(l));
+  const before = walk.with;
+  if (before && before.filters === now.filters && before.creatorSites === now.creatorSites && walked.length === walkedOf(walk).length) return walk;
+  const again = before !== undefined && (mayKeepMore(filtersOfKey(before.filters), filtersOfKey(now.filters)) || (before.creatorSites === "off" && now.creatorSites !== "off"));
+  let next = walk;
+  await walks.change(host.kv, key, (w) => {
+    if (!w) return null;
+    return (next = again ? { v: 1, of: w.of, for: w.for, since: w.since, page: 1, kept: 0, with: now } : { ...w, walked, with: now });
+  });
+  return next;
 }
 
 /**
@@ -172,9 +200,11 @@ export async function unwantHistory(host: Host, of: HistoryOf, reason: string): 
 async function openWalks(host: Host, kept: readonly ThePornDBList[], stashdbToo: boolean): Promise<{ key: string; walk: Walk }[]> {
   const keys = await host.kv.list(HISTORY_PREFIX);
   const out: { key: string; walk: Walk }[] = [];
+  const choices = keys.length === 0 ? null : { filters: filterKey({ ...(await readFilters(host)), recentDays: undefined }), creatorSites: await readCreatorSites(host) };
   for (const key of keys) {
-    const walk = await readWalk(host, key);
+    let walk = await readWalk(host, key);
     if (!walk || walk.for.length === 0) continue;
+    if (!ofStashDB(walk.of)) walk = await withChoicesNow(host, key, walk, kept, choices!);
     if (ofStashDB(walk.of) ? stashdbToo && walk.doneAt === undefined : listUnderWay(walk, kept) !== null) out.push({ key, walk });
   }
   return out.sort((a, b) => a.walk.since - b.walk.since);
@@ -209,10 +239,11 @@ async function twinStep(host: Host, token: string, stashKey: string, head: { key
     if (studio) name = studio.name;
     twin = studio ? await thePornDBStudioOf(thePornDBFor(host, token), studio) : null;
   } catch (caught) {
-    const later = refused(caught, `Finding ${name} on ThePornDB`);
-    if (later) return later;
-    throw caught;
+    const later = refused(caught, `Finding ${name} on ThePornDB`) ?? (await leaveOut(host, "history", { id: restId(head.key), what: `finding ${name}` }, caught, now, () => answersList(thePornDBFor(host, token), "/sites")));
+    if (later === null) throw caught;
+    return later === "out" ? { done: false, progress: `ThePornDB fails on finding ${name}: tried again in a day.`, continueInMs: REQUEST_GAP_MS } : later;
   }
+  await noLongerLeftOut(host.kv, "history", restId(head.key));
   const still = await readWalk(host, head.key);
   if (still) {
     await host.kv.put(head.key, JSON.stringify({ ...still, twin, doneAt: now } satisfies Walk));
@@ -226,15 +257,73 @@ async function twinStep(host: Host, token: string, stashKey: string, head: { key
   return more <= 0 ? { done: true, progress: `${said}.` } : { done: false, progress: `${said}.`, continueInMs: REQUEST_GAP_MS };
 }
 
+/** A page of a walk left out: the walk, the list, the days it is of and the pages of those still to read. */
+interface PageAgain {
+  key: string;
+  list: ThePornDBList;
+  upTo?: Walk["upTo"];
+  page: number;
+  to: number;
+}
+
+/** One page of a Studio's or shared Performer's Scenes on this list, the newest release first. */
+async function historyPage(lists: ThePornDBLists, of: HistoryOf, list: ThePornDBList, page: number, upTo?: Walk["upTo"]) {
+  const n = await lists.numberOf(of.kind === "studio" ? "sites" : "performers", of.id);
+  if (n === null) return { count: 0, scenes: [] };
+  const filter = of.kind === "studio" ? TPDB_QUERY.site(n) : TPDB_QUERY.performer(n);
+  return lists.scenes({ ...filter, ...TPDB_QUERY.newestReleased, ...(upTo ? TPDB_QUERY.releasedUpTo(upTo.date, upTo.operation) : {}) }, page, PER_PAGE, list);
+}
+
+/** A page left out a day ago or more, asked for again: the first pages released up to the last day read before it. */
+async function retryPage(host: Host, token: string, entry: LeftOut, now: number): Promise<TaskStep> {
+  const at = entry.again as unknown as PageAgain;
+  const walk = await readWalk(host, at.key);
+  const doing = `Asking ThePornDB again for ${entry.what}`;
+  const said: TaskStep = { done: false, progress: `${doing}.`, continueInMs: REQUEST_GAP_MS };
+  if (!walk) {
+    await noLongerLeftOut(host.kv, "history", entry.id);
+    return said;
+  }
+  const tpdb = thePornDBFor(host, token);
+  let got;
+  try {
+    got = await historyPage(thePornDBListsFor(host, tpdb), walk.of, at.list, at.page, at.upTo);
+  } catch (caught) {
+    const later = refused(caught, doing) ?? (await leaveOut(host, "history", entry, caught, now, () => answersList(tpdb, `/${at.list}`)));
+    if (later === null) throw caught;
+    return later === "out" ? said : later;
+  }
+  try {
+    await keepThePornDBScenes(host, got.scenes, now);
+  } catch (caught) {
+    const later = refused(caught, doing);
+    if (later) return later;
+    throw caught;
+  }
+  if (at.page < at.to && got.scenes.length === PER_PAGE) await tryFurther(host.kv, "history", entry.id, { ...at, page: at.page + 1 });
+  else await noLongerLeftOut(host.kv, "history", entry.id);
+  return said;
+}
+
+/** The pages left out to ask for again, and the walks open but those resting. */
+async function toWalk(host: Host, kept: readonly ThePornDBList[], stashdbToo: boolean, now: number): Promise<{ again: LeftOut | undefined; walks: { key: string; walk: Walk }[] }> {
+  const open = await openWalks(host, kept, stashdbToo);
+  const left = await leftOut(host.kv, "history");
+  const rest = resting(left, now);
+  return { again: dueAgain(left, now).find((e) => e.again), walks: open.filter((w) => !rest.has(restId(w.key))) };
+}
+
 /** One step: the longest-wanted walk's next page, its Scenes kept. */
 export async function historyStep(host: Host, now: number): Promise<TaskStep> {
   const token = await readThePornDBKey(host);
   const stashKey = await readApiKey(host);
   const kept = await listsKept(host);
-  const walks = await openWalks(host, kept, stashKey !== null);
+  const { again, walks } = await toWalk(host, kept, stashKey !== null, now);
   const head = walks[0];
-  if (!token || !head) return { done: true, progress: "No ThePornDB history to walk." };
+  if (!token || (!head && !again)) return { done: true, progress: "No ThePornDB history to walk." };
   if (await stashDbKeyRemoved(host)) return { done: true, progress: `Walking histories on ThePornDB waits: ${KEY_REMOVED_TEXT}.` };
+  if (again) return retryPage(host, token, again, now);
+  if (!head) return { done: true, progress: "No ThePornDB history to walk." };
   if (ofStashDB(head.walk.of)) return twinStep(host, token, stashKey!, head, walks.length, now);
   const list = listUnderWay(head.walk, kept)!;
   // A list not under way yet starts its own pass from its newest page.
@@ -243,23 +332,37 @@ export async function historyStep(host: Host, now: number): Promise<TaskStep> {
     delete walk.upTo;
     delete walk.oldest;
   }
-  const lists = thePornDBListsFor(host, thePornDBFor(host, token));
+  const tpdb = thePornDBFor(host, token);
   const whose = await nameOf(host, walk.of);
   let page;
   try {
-    const n = await lists.numberOf(walk.of.kind === "studio" ? "sites" : "performers", walk.of.id);
-    const filter = n === null ? null : walk.of.kind === "studio" ? TPDB_QUERY.site(n) : TPDB_QUERY.performer(n);
-    page = filter === null
-      ? { count: 0, scenes: [] }
-      : await lists.scenes({ ...filter, ...TPDB_QUERY.newestReleased, ...(walk.upTo ? TPDB_QUERY.releasedUpTo(walk.upTo.date, walk.upTo.operation) : {}) }, walk.page, PER_PAGE, list);
+    page = await historyPage(thePornDBListsFor(host, tpdb), walk.of, list, walk.page, walk.upTo);
   } catch (caught) {
     const later = refused(caught, `Walking ${whose} history on ThePornDB`);
     if (later) return later;
-    throw caught;
+    const upTo = walk.oldest ? { date: walk.oldest, operation: "<=" as const } : walk.upTo;
+    const again: PageAgain = { key: head.key, list, ...(upTo ? { upTo } : {}), page: 1, to: 2 };
+    const out = await leaveOutPage(
+      host,
+      "history",
+      {
+        page: { id: `${head.key}/${list}/${walk.upTo ? `${walk.upTo.operation}${walk.upTo.date}/` : ""}${walk.page}`, what: `page ${walk.page} of ${whose} history`, again: { ...again } },
+        whole: { id: restId(head.key), what: `${whose} history` },
+      },
+      caught,
+      now,
+      async () => (await historyPage(thePornDBListsFor(host, besides(tpdb)), walk.of, list, walk.page + 1, walk.upTo)) !== null,
+      () => answersList(tpdb, `/${list}`),
+    );
+    if (out === null) throw caught;
+    if (out === "whole") return { done: false, progress: `ThePornDB fails on ${whose} history: tried again in a day.`, continueInMs: REQUEST_GAP_MS };
+    if (out !== "page") return out;
+    page = null;
   }
+  if (page) await noLongerLeftOut(host.kv, "history", restId(head.key));
   let written;
   try {
-    written = (await keepThePornDBScenes(host, page.scenes, now)).written.length;
+    written = page ? (await keepThePornDBScenes(host, page.scenes, now)).written.length : 0;
   } catch (caught) {
     // StashDB could not say which of them it holds: nothing kept, asked again later.
     const later = refused(caught, `Walking ${whose} history on ThePornDB`);
@@ -270,7 +373,7 @@ export async function historyStep(host: Host, now: number): Promise<TaskStep> {
   const still = await readWalk(host, head.key);
   if (!still) return { done: walks.length <= 1, progress: `Stopped walking ${whose} history on ThePornDB.`, continueInMs: REQUEST_GAP_MS };
 
-  const days = page.scenes.map((s) => s.release_date).filter((d): d is string => typeof d === "string");
+  const days = (page?.scenes ?? []).map((s) => s.release_date).filter((d): d is string => typeof d === "string");
   const oldest = [walk.oldest, ...days].filter((d): d is string => d !== undefined).sort()[0];
   // This pass's own bound and oldest day (`still` may hold a finished walk's, reopened for a list switched on).
   const next: Walk = { ...still, list, walked: walkedOf(still), kept: still.kept + written, page: walk.page + 1 };
@@ -279,9 +382,11 @@ export async function historyStep(host: Host, now: number): Promise<TaskStep> {
   delete next.oldest;
   if (walk.upTo) next.upTo = walk.upTo;
   if (oldest) next.oldest = oldest;
-  const passEnded = page.scenes.length < PER_PAGE || walk.page * PER_PAGE >= page.count;
+  // A page left out says nothing of the list's end, but for the last ThePornDB lists.
+  const listed = page?.count ?? RESULT_CAP;
+  const passEnded = (page !== null && page.scenes.length < PER_PAGE) || walk.page * PER_PAGE >= listed;
   if (passEnded) {
-    if (page.count >= RESULT_CAP && oldest) {
+    if (listed >= RESULT_CAP && oldest) {
       // ThePornDB cut the list at 10,000: the next pass starts from the oldest day reached.
       const stuck = walk.upTo?.date === oldest;
       next.upTo = { date: oldest, operation: stuck ? "<" : "<=" };
@@ -305,9 +410,10 @@ export async function historyStep(host: Host, now: number): Promise<TaskStep> {
   return { done: false, progress: `${said}; ${n(left)} ${left === 1 ? "history" : "histories"} to walk.`, continueInMs: REQUEST_GAP_MS };
 }
 
-async function historyWanted(host: Host): Promise<boolean> {
+async function historyWanted(host: Host, now: number): Promise<boolean> {
   if (!(await readThePornDBKey(host)) || (await stashDbKeyRemoved(host))) return false;
-  return (await openWalks(host, await listsKept(host), (await readApiKey(host)) !== null)).length > 0;
+  const { again, walks } = await toWalk(host, await listsKept(host), (await readApiKey(host)) !== null, now);
+  return again !== undefined || walks.length > 0;
 }
 
 /** The walks as a task of Background work: a long queue (level 3). */
@@ -317,7 +423,7 @@ export const thePornDBHistoryTask: Task = {
   does: "Brings in every Scene of each Favourite Studio and Performer",
   sources: ["theporndb"],
   periodMs: QUEUE_PERIOD_MS,
-  wanted: async (host) => ((await historyWanted(host)) ? QUEUE : null),
+  wanted: async (host, now) => ((await historyWanted(host, now)) ? QUEUE : null),
   step: (host, now) => historyStep(host, now).catch(stopped("Walking histories on ThePornDB")),
   runNow: historyWanted,
 };

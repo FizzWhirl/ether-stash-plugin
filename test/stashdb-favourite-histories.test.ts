@@ -152,6 +152,22 @@ describe("a Favourite's whole history on StashDB", () => {
     assert.ok(w.meadows.every((s) => w.ids().has(s.id)));
   }));
 
+  it("a Tag wanted again brings the history's older Scenes that have it; a Tag left out walks nothing again (#167)", withClock(T0, async () => {
+    const w = world({ ...RECENT, excludeTags: ["Parody"] });
+    await favourite(w, "Studio", MEADOW);
+    await runBackgroundWork(w);
+    assert.deepEqual([w.ids().size, w.walked.length], [4, 1]);
+    w.set({ excludeTags: ["Parody", "Outdoor"] });
+    mock.timers.setTime(Date.now() + DAY);
+    await runBackgroundWork(w);
+    assert.equal(w.walked.length, 1);
+    w.set({ excludeTags: ["Outdoor"] });
+    mock.timers.setTime(Date.now() + DAY);
+    await runBackgroundWork(w);
+    assert.ok(w.ids().has(w.meadows[0]!.id));
+    assert.equal(w.walked.length, 2, "once");
+  }));
+
   it("says which Scenes are a Favourite's walked history, for Touched", withClock(T0, async () => {
     const w = world(RECENT);
     await favourite(w, "Performer", ADA);

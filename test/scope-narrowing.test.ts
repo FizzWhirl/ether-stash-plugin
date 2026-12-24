@@ -5,12 +5,14 @@
 // does. Driven as Ether drives it, through `handle`, over the StashDB fake.
 import assert from "node:assert/strict";
 import { describe, it, mock } from "node:test";
+import { handle } from "../src/plugin.ts";
 import { KIND } from "../src/catalogue/kind.ts";
 import { catalogueStep, catalogueWanted } from "../src/catalogue/job.ts";
 import type { StashScene } from "../src/stashdb/client.ts";
 import { API_KEY_SECRET } from "../src/stashdb/key.ts";
 import { etherBrowse } from "../src/testing/ether-browse.ts";
 import { FakeStashDB, iso, stashdbFetch } from "../src/testing/fake-stashdb.ts";
+import { withLocalFile } from "../src/local/file-marks.ts";
 import { httpOf, MemoryHost } from "../src/testing/memory-host.ts";
 import { runBackgroundWork, stashGraphQL, withClock } from "../src/testing/theporndb-install.ts";
 
@@ -168,4 +170,140 @@ describe("Narrowing StashDB's Scope", () => {
       assert.equal(seven?.title, "Harbour 7, renamed");
     }),
   );
+});
+
+describe("A Tag or Studio left out on Recent days (#167)", () => {
+  const OTHER = { id: "5b0c2b1e-0000-4000-8000-0000000000c1", name: "Quay Films", parent: { id: "5b0c2b1e-0000-4000-8000-0000000000c2", name: "Quay Network" } };
+  /** Scenes 1 to 3 within the 30 days; 4 to 7 older, each looked up; 4, 5 and 6 with the Tag, 7 of another Studio (those within the days are the catalogue's walk's, `stashdb-sync-scope.test.ts`). */
+  async function lookedUp() {
+    const t = await wholeInstall();
+    const tagged = [4, 5, 6].map(uuid);
+    t.db.scenes = t.db.scenes.map((s) => ({ ...s, ...(tagged.includes(s.id) ? { tags: [{ id: "tag-x", name: "Left Out" }] } : {}), ...(s.id === uuid(7) ? { studio: OTHER } : {}), updated: iso(Date.now() + 1000) }));
+    days(1);
+    await runBackgroundWork(t.w, 400);
+    for (const k of [4, 5, 6, 7]) await open(t.w, uuid(k));
+    t.save({ stashdbScope: "recent" });
+    for (let i = 0; i < 3; i++) {
+      await runBackgroundWork(t.w, 400);
+      await visit(t.w);
+      days(1);
+    }
+    await runBackgroundWork(t.w, 400);
+    assert.deepEqual(t.held(), [1, 2, 3, 4, 5, 6, 7].map(uuid), "looked up within the window");
+    return t;
+  }
+  type Lookedup = Awaited<ReturnType<typeof lookedUp>>;
+  /** The rest of the day of the save, and the next. */
+  async function aDayOn(t: Lookedup) {
+    await runBackgroundWork(t.w, 400);
+    await visit(t.w);
+    days(1);
+    await runBackgroundWork(t.w, 400);
+  }
+
+  it("removes the held Scenes that have the Tag whatever their date; one played and one with a Local file stay", withClock(T0, async () => {
+    const t = await lookedUp();
+    await play(t.w, uuid(4));
+    await t.w.h.kinds.upsert(KIND, [withLocalFile(t.w.h.storedItems(KIND).find((i) => i.id === uuid(5))!)]);
+    t.save({ excludeTags: ["Left Out"] });
+    await runBackgroundWork(t.w, 400);
+    assert.ok(t.held().includes(uuid(6)), "listed first, for the Viewers' sweeps");
+    await aDayOn(t);
+    assert.deepEqual(t.held(), [1, 2, 3, 4, 5, 7].map(uuid));
+  }));
+
+  it("removes a left-out Studio's, by its parent's name too", withClock(T0, async () => {
+    const t = await lookedUp();
+    t.save({ excludeStudios: ["Quay Network"] });
+    await aDayOn(t);
+    assert.deepEqual(t.held(), [1, 2, 3, 4, 5, 6].map(uuid));
+  }));
+
+  it("keeps a Favourite's, and all of them when the Tag is wanted again the same day", withClock(T0, async () => {
+    const t = await lookedUp();
+    await stashGraphQL(t.w, "UpdateStudioFavorite", "mutation UpdateStudioFavorite($id: ID!, $favorite: Boolean!) { studioUpdate(input: { id: $id, favorite: $favorite }) { id } }", { id: OTHER.id, favorite: true }, "12");
+    t.save({ excludeStudios: ["Quay Films"], excludeTags: ["Left Out"] });
+    await runBackgroundWork(t.w, 400);
+    t.save({ excludeTags: [] });
+    await visit(t.w);
+    days(1);
+    await runBackgroundWork(t.w, 400);
+    await aDayOn(t);
+    assert.deepEqual(t.held(), [1, 2, 3, 4, 5, 6, 7].map(uuid));
+  }));
+
+  /** Scene 6's lookup lapsed, and the pass listed it as ageing out; a day on. */
+  async function ageingOut(): Promise<Lookedup> {
+    const t = await lookedUp();
+    for (let i = 0; i < 60; i++) {
+      days(1);
+      await runBackgroundWork(t.w, 400);
+      await visit(t.w);
+      const { gen } = JSON.parse((await t.w.h.kv.get("scope/due")) ?? "{}") as { gen?: string };
+      if (((await t.w.h.kv.get(`scope/due/${gen}/0`)) ?? "").includes(uuid(6))) {
+        days(1);
+        return t;
+      }
+    }
+    throw new Error("never listed");
+  }
+
+  it("a Scene listed for its age, then looked up, waits a day of its own once its Tag is left out", withClock(T0, async () => {
+    const t = await ageingOut();
+    await open(t.w, uuid(6));
+    t.save({ excludeTags: ["Left Out"] });
+    await runBackgroundWork(t.w, 400);
+    assert.ok(t.held().includes(uuid(6)), "not in the pass that follows the save");
+    await aDayOn(t);
+    assert.ok(!t.held().includes(uuid(6)));
+  }));
+
+  it("the same Scene stays when the Tag is wanted again meanwhile", withClock(T0, async () => {
+    const t = await ageingOut();
+    await open(t.w, uuid(6));
+    t.save({ excludeTags: ["Left Out"] });
+    await runBackgroundWork(t.w, 400);
+    t.save({ excludeTags: [] });
+    await aDayOn(t);
+    assert.ok(t.held().includes(uuid(6)));
+  }));
+
+  it("a save just before midnight UTC removes nothing until 24 hours after the listing, a pass between or not", withClock(T0, async () => {
+    const t = await lookedUp();
+    mock.timers.setTime(Date.parse(`${dateOf(Date.now())}T23:40:00Z`));
+    t.save({ excludeTags: ["Left Out"] });
+    await runBackgroundWork(t.w, 400);
+    await visit(t.w);
+    const saved = Date.now();
+    mock.timers.setTime(saved + 40 * 60_000);
+    await runBackgroundWork(t.w, 400);
+    await visit(t.w);
+    assert.ok(t.held().includes(uuid(6)), "40 minutes on, the next UTC day");
+    mock.timers.setTime(saved + DAY + 40 * 60_000);
+    await runBackgroundWork(t.w, 400);
+    assert.ok(!t.held().includes(uuid(6)), "listed 24 hours by then");
+  }));
+
+  it("a Tag put back and left out again between two passes counts from the later save", withClock(T0, async () => {
+    const t = await lookedUp();
+    /** As Ether saves: the new settings to the add-on first, then stored. */
+    const save = async (excludeTags: string[]) => {
+      await handle({ method: "POST", path: "/ether/configure", body: { hintProviders: false, stashdbScope: "recent", excludeTags } }, t.w.h);
+      t.save({ excludeTags });
+    };
+    await save(["Left Out"]);
+    await runBackgroundWork(t.w, 400);
+    await visit(t.w);
+    mock.timers.setTime(Date.now() + 20 * 3_600_000);
+    await save([]);
+    await save(["Left Out"]);
+    const again = Date.now();
+    mock.timers.setTime(again + 5 * 3_600_000);
+    await runBackgroundWork(t.w, 400);
+    await visit(t.w);
+    assert.ok(t.held().includes(uuid(6)), "listed 25 hours, left out again 5 hours ago");
+    mock.timers.setTime(again + 2 * DAY);
+    await runBackgroundWork(t.w, 400);
+    assert.ok(!t.held().includes(uuid(6)));
+  }));
 });

@@ -640,6 +640,27 @@ Scene. A key removed leaves its Scenes in place, no longer synced.
 - **Glossary.** When built, CONTEXT.md's Scene and Local Scene say "a Catalogue source" where they
   say StashDB.
 
+- **What ThePornDB fails on every time** (as built, #167; `theporndb/left-out.ts`). One Scene that
+  answers a 500 held the Merge's run for good. A failure now counts as the item's own only when
+  ThePornDB answers another request of its kind just after; three such tries, a minute apart, leave
+  the item out (at most 100 a task, kept in storage, listed on Diagnostics) and the walk goes on.
+  When the other request fails too, ThePornDB is down: the walk waits as before. Tried again: the
+  sync's by its next run; the Merge's before the next daily check; a page of a history or of a day a
+  day later. A history or a day that fails whole rests a day while the others go on. The Merge never
+  reads a left-out Scene as one with no twin: while ThePornDB fails on it (for the sync too), nothing is
+  Merged into a StashDB Scene of its title or its day, since ThePornDB may have changed the other. With one of
+  them unknown only the other counts; with neither, nothing is Merged. After 30 days of failing it holds back nothing.
+- **What to import widened** (as built, #167): each history walk, and the Recent days, remember What to
+  import, creator sites and the lists they were walked with, and are walked again when that may keep a Scene they
+  left out (`mayKeepMore`); for a type switched on alone, a day's one list. One walked before this
+  was noted takes the choices of the day it is first read.
+- **A `/changes` list cut at 10,000** (as built, #167): it answers ids only, in an order ThePornDB
+  does not document, so what a cut list left out cannot be told. The next run reads it once more from
+  the same time (`SyncState.behind`); cut again, the older changes are passed over: the position moves on, the
+  Recent days are walked again with their held Scenes kept again, and Diagnostics says so. A page
+  ThePornDB fails on is read again by each run for a day, then passed over the same way. A list that
+  fails from its first page keeps its position: nothing was read, and asking costs a request a run.
+
 ## Testing Decisions
 
 - External behaviour at the `handle` seam with `MemoryHost` and a ThePornDB fake in `src/testing/`

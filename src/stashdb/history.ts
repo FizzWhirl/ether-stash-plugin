@@ -20,13 +20,15 @@
 //   measured limit. One walk at a time, the one wanted longest first, as a task of Background work
 //   (level 3, a long queue). One key per walk (`stashdb/history/<studio|performer>/<uuid>`).
 // - **The keep** is the Catalogue's write of a StashDB Scene (`catalogue/keep-stashdb.ts`): What to
-//   import's filters apply but not the Scope's date (`withoutScopeDate`).
+//   import's filters apply but not the Scope's date (`withoutScopeDate`). A walk remembers the
+//   filters it was made with (`Walk.with`): once they may keep a Scene they left out (a Tag or
+//   Studio wanted again), it is walked again from its first page.
 // - **On the whole of StashDB** nothing is walked: the Catalogue holds every Scene already. No walk
 //   steps while the Scope is unchosen, the key is missing or StashDB's card is off.
 // - **Touched** (#66, #67): `stashDbHistoryWalks` and `ofWalkedHistory` say whether a Scene is a
 //   Favourite's walked history.
 
-import { readFilters } from "../catalogue/filters.ts";
+import { filterKey, filtersOfKey, mayKeepMore, readFilters } from "../catalogue/filters.ts";
 import { keepStashDbScenes, withoutScopeDate } from "../catalogue/keep-stashdb.ts";
 import { stashdbOn } from "../catalogue/integration.ts";
 import { isStashDbId } from "../catalogue/scene-id.ts";
@@ -65,6 +67,8 @@ interface Walk {
   /** The page to ask next. */
   page: number;
   kept: number;
+  /** What to import when it was walked (`filterKey`, without the Scope's date); absent: not noted yet. */
+  with?: string;
   /** When its last page was read. */
   doneAt?: number;
 }
@@ -165,7 +169,25 @@ async function walksMayStep(host: Host): Promise<boolean> {
   return !stashDbAllKept(settings);
 }
 
-const openWalks = async (host: Host) => (await allWalks(host)).filter((w) => w.walk.doneAt === undefined).sort((a, b) => a.walk.since - b.walk.since);
+/** This walk under What to import as it is now: from its first page again when that may keep a Scene it left out. */
+async function withFiltersNow(host: Host, key: string, walk: Walk, now: string): Promise<Walk> {
+  if (walk.with === now) return walk;
+  const again = walk.with !== undefined && mayKeepMore(filtersOfKey(walk.with), filtersOfKey(now));
+  let next = walk;
+  await walks.change(host.kv, key, (w) => {
+    if (!w) return null;
+    const { doneAt: _done, ...rest } = w;
+    return (next = again ? { ...rest, page: 1, kept: 0, with: now } : { ...w, with: now });
+  });
+  return next;
+}
+
+async function openWalks(host: Host): Promise<{ key: string; walk: Walk }[]> {
+  const now = filterKey(withoutScopeDate(await readFilters(host)));
+  const all = [];
+  for (const { key, walk } of await allWalks(host)) all.push({ key, walk: await withFiltersNow(host, key, walk, now) });
+  return all.filter((w) => w.walk.doneAt === undefined).sort((a, b) => a.walk.since - b.walk.since);
+}
 
 /** One step: the Favourites' upkeep, then the longest-wanted walk's next page, its Scenes kept. */
 export async function stashDbHistoryStep(host: Host, now: number): Promise<TaskStep> {

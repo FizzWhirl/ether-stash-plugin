@@ -12,6 +12,9 @@
 //   (`ether-touches.ts` `pagesSweptByAll`); one it did not name (past the 50,000, never due, or due
 //   only since), or named on a page a recent Viewer has not read, is listed again and waits a day.
 //   A list that cannot be read names nothing; the pass's end writes a new one.
+// - **A Scene listed for a Tag or Studio left out** is marked so on its page, with when the first
+//   list to do so was published, carried from list to list: `removal.ts` removes it for that
+//   24 hours after, whatever else it was listed for before.
 // - **The pass reads the published pages in step with its walk**: a page whose ids start before
 //   the step's last item is read (its last id says where it ends), and deleted once the walk is
 //   past it. The ids are compared as JavaScript strings, which may order a few ids unlike Ether's
@@ -23,7 +26,7 @@
 //   read through, a request reads only the Viewer's own record until the next day.
 
 import type { Host, KvService } from "../host.ts";
-import { kvRecords } from "../kv-records.ts";
+import { isKeyed, kvRecords } from "../kv-records.ts";
 
 /** The published list: its generation, the UTC day its pass ended, and each page's last id. */
 export const DUE_KEY = "scope/due";
@@ -39,6 +42,13 @@ export const SWEEP_MS = 1_000;
 const pageKey = (gen: string, n: number) => `scope/due/${gen}/${n}`;
 const isList = (v: unknown): v is string[] => Array.isArray(v) && v.every((x) => typeof x === "string");
 
+/** Scenes listed for a Tag or Studio left out, and when the first list to do so was published (null: this one is the first). */
+export type LeftOutSince = Record<string, number | null>;
+/** A page: its ids, or with those listed for a Tag or Studio left out. */
+type DuePage = string[] | { ids: string[]; leftOut: LeftOutSince };
+const idsOf = (page: DuePage): string[] => (Array.isArray(page) ? page : page.ids);
+const leftOutOf = (page: DuePage): LeftOutSince => (Array.isArray(page) ? {} : page.leftOut);
+
 /** A published list. */
 export interface DueList {
   v: 2;
@@ -47,6 +57,8 @@ export interface DueList {
   day: number;
   /** Each page's last id, in the walk's order. */
   lasts: string[];
+  /** When it was published (absent on one written before its pages marked what is left out). */
+  at?: number;
 }
 
 /** A list being written by a pass: its generation, each full or open page's last id, and the open page's size. */
@@ -73,32 +85,37 @@ export async function readDueList(kv: Pick<KvService, "get">): Promise<DueList |
   return v;
 }
 
-const pagesKept = kvRecords<string[]>(isList, () => []);
+const pagesKept = kvRecords<DuePage>((v) => isList(v) || (isList((v as { ids?: unknown }).ids) && isKeyed((v as { leftOut?: unknown }).leftOut)), () => []);
+const readPage = (kv: Pick<KvService, "get">, gen: string, n: number): Promise<DuePage> => pagesKept.read(kv, pageKey(gen, n));
 
 /**
  * One page of a list; a page gone (deleted by a pass under way) is empty. So is a damaged one: its
  * Scenes are not named, so none of them is removed, and they are listed again by the next pass.
  */
 export async function readDuePage(kv: Pick<KvService, "get">, gen: string, n: number): Promise<string[]> {
-  return pagesKept.read(kv, pageKey(gen, n));
+  return idsOf(await readPage(kv, gen, n));
 }
 
 /**
  * Adds these ids, in the walk's order, to the pass's list: the open page filled, new pages after,
  * until `MOST_DUE_PAGES` are full (the rest wait for a later pass). A write storage refuses ends
- * the list there. Answers the draft as it now is.
+ * the list there. `leftOut`: those of them listed for a Tag or Studio left out. Answers the draft as
+ * it now is.
  */
-export async function addDue(kv: KvService, draft: DueDraft, ids: string[]): Promise<DueDraft> {
+export async function addDue(kv: KvService, draft: DueDraft, ids: string[], leftOut: LeftOutSince = {}): Promise<DueDraft> {
   const lasts = [...draft.lasts];
   let open = draft.open;
   let rest = ids;
   while (rest.length > 0) {
     if (draft.full || (open >= DUE_PAGE && lasts.length >= MOST_DUE_PAGES)) break;
     const n = open >= DUE_PAGE ? lasts.length : lasts.length - 1;
-    const had = open >= DUE_PAGE ? [] : await readDuePage(kv, draft.gen, n);
-    const page = [...had, ...rest.slice(0, DUE_PAGE - had.length)];
+    const before = open >= DUE_PAGE ? [] : await readPage(kv, draft.gen, n);
+    const had = idsOf(before);
+    const added = rest.slice(0, DUE_PAGE - had.length);
+    const page = [...had, ...added];
+    const since = { ...leftOutOf(before), ...Object.fromEntries(added.filter((id) => id in leftOut).map((id) => [id, leftOut[id]!])) };
     try {
-      await kv.put(pageKey(draft.gen, n), JSON.stringify(page));
+      await kv.put(pageKey(draft.gen, n), JSON.stringify(Object.keys(since).length > 0 ? { ids: page, leftOut: since } : page));
     } catch {
       return { gen: draft.gen, lasts, open: DUE_PAGE, full: true };
     }
@@ -121,32 +138,36 @@ export interface DueCursor {
 }
 
 /**
- * The published list at page `page`, when it was published on a day before `today` (a list of
- * today names nothing to remove yet); else null. One that cannot be read is null too: the step
- * removes nothing from it, and the pass's end writes a new one (`publishDue`).
+ * The published list at page `page`; one published `today` names nothing to remove yet, so none of
+ * its pages counts as swept. Null when there is none, or it cannot be read: the step removes nothing
+ * from it, and the pass's end writes a new one (`publishDue`).
  */
 export async function openDue(kv: Pick<KvService, "get">, page: number, today: number, swept: (list: DueList) => Promise<number>): Promise<DueCursor | null> {
   const list = await readDueList(kv).catch(() => null);
-  if (!list || list.day >= today) return null;
-  return { list, page, swept: Math.min(list.lasts.length, await swept(list)) };
+  if (!list) return null;
+  return { list, page, swept: list.day >= today ? 0 : Math.min(list.lasts.length, await swept(list)) };
 }
 
 /**
  * The ids of the published pages that a step's items may be in, from the cursor's page on: each
  * page whose ids start before the step's last item (`upTo`; null for the walk's last step, which
- * reads every page left), of those every recent Viewer has swept. Answers them, and the cursor at
- * the first page the walk is not yet past.
+ * reads every page left). Answers those of the pages every recent Viewer has swept, since when each
+ * listed for a Tag or Studio left out has been, swept or not, and the cursor at the first page the
+ * walk is not yet past.
  */
-export async function dueIdsUpTo(kv: Pick<KvService, "get">, cursor: DueCursor, upTo: string | null): Promise<{ ids: Set<string>; next: DueCursor }> {
+export async function dueIdsUpTo(kv: Pick<KvService, "get">, cursor: DueCursor, upTo: string | null): Promise<{ ids: Set<string>; leftOut: Map<string, number>; next: DueCursor }> {
   const { list } = cursor;
   const ids = new Set<string>();
+  const leftOut = new Map<string, number>();
   let n = cursor.page;
   while (n < list.lasts.length && (n === 0 || upTo === null || list.lasts[n - 1]! < upTo)) {
-    if (n < cursor.swept) for (const id of await readDuePage(kv, list.gen, n)) ids.add(id);
+    const page = await readPage(kv, list.gen, n);
+    if (n < cursor.swept) for (const id of idsOf(page)) ids.add(id);
+    for (const [id, since] of Object.entries(leftOutOf(page))) if (since !== null || list.at !== undefined) leftOut.set(id, since ?? list.at!);
     if (upTo !== null && list.lasts[n]! > upTo) break;
     n++;
   }
-  return { ids, next: { ...cursor, page: n } };
+  return { ids, leftOut, next: { ...cursor, page: n } };
 }
 
 /** Deletes the published pages the walk went past between two cursors. A delete that fails is left to the pass's end. */
@@ -158,8 +179,8 @@ export async function dropPassed(kv: KvService, from: DueCursor, to: DueCursor):
  * Publishes the pass's list (none when it named no Scene), and deletes every other generation's
  * pages: the list it replaces, and any a pass left unfinished.
  */
-export async function publishDue(kv: KvService, draft: DueDraft, day: number): Promise<void> {
-  if (draft.lasts.length > 0) await kv.put(DUE_KEY, JSON.stringify({ v: 2, gen: draft.gen, day, lasts: draft.lasts } satisfies DueList));
+export async function publishDue(kv: KvService, draft: DueDraft, day: number, at?: number): Promise<void> {
+  if (draft.lasts.length > 0) await kv.put(DUE_KEY, JSON.stringify({ v: 2, gen: draft.gen, day, lasts: draft.lasts, ...(at !== undefined ? { at } : {}) } satisfies DueList));
   else await kv.delete(DUE_KEY);
   const keep = draft.lasts.length > 0 ? `scope/due/${draft.gen}/` : null;
   for (const key of (await kv.list("scope/due/")) ?? []) if (keep === null || !key.startsWith(keep)) await kv.delete(key);
