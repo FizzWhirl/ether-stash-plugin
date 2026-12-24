@@ -423,6 +423,8 @@ libraries, are not touched.
   Scenes".
 - **Performers sorted by career length** are refused with a message, as Stash itself refuses that
   sort, rather than listed by career start. StashFlow does not offer it.
+- **Away from home, play first** also works when the name your Ether is reached at starts with `fc`
+  or `fd` (`fdroid.example.com`): it was taken for a home address.
 
 ## [1.0.0] - 2026-12-16
 

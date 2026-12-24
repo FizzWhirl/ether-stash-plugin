@@ -57,6 +57,8 @@ jobs:
       actions: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - id: refs
         env:
           GH_TOKEN: ${{ github.token }}
@@ -250,6 +252,8 @@ jobs:
       COMPAT: ${{ needs.stashflow.result }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
@@ -267,6 +271,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          gh auth setup-git # git asks gh, which answers with this step's GH_TOKEN and stores nothing
           stash="" stashflow="" names=() parts=()
           if [ "$STASH" != "$STASH_PIN" ]; then stash="$STASH"; names+=("Stash $STASH"); parts+=("stash-$STASH"); fi
           if [ "$STASHFLOW" != "$STASHFLOW_PIN" ]; then stashflow="$STASHFLOW"; names+=("StashFlow $STASHFLOW"); parts+=("stashflow-$STASHFLOW"); fi
@@ -312,6 +317,7 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
           git commit -q --no-verify -m "$title" -m "By compat.yml, from its run at the latest releases: compat/adopt.sh \"$stash\" \"$stashflow\"."
+          gh auth setup-git # git asks gh, which answers with this step's GH_TOKEN and stores nothing
           git push -q origin "$branch"
 
           run="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
@@ -399,6 +405,9 @@ jobs:
         with:
           ref: ${{ needs.adopt.outputs.branch }}
           fetch-depth: 0 # the gate's test of the kinds' fields reads main's manifest (origin/main)
+          # Claude pushes with the action's own token, which it puts in origin's address; at the pinned
+          # version it does not remove the one actions/checkout would leave (an `includeIf`).
+          persist-credentials: false
       - if: env.HAS_CLAUDE == 'true'
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:

@@ -1391,3 +1391,13 @@ Performer, Studio or Tag take StashDB ids only. No kind item field or manifest p
 
 - Found by the review before an install: the daily check's loose proposals were still there when Run now started the run again, and the run
   Merges on one proposer alone. Its first step now drops all but those of Scenes already Merged.
+
+## #164 A query's cost has a limit, workflows keep no token (2026-12-25)
+
+- **`collect`** reads each fragment once for one object. 26 levels of fragments, each spreading the next twice, took seconds
+  and each further level doubled it; fragments that are cyclic or very long chains are read whole, with no depth limit.
+- **Checkouts keep no token** (`test/workflows.test.ts` holds every workflow to it). A step that pushes runs `gh auth setup-git`: git then asks
+  `gh`, which answers with that step's `GH_TOKEN` and stores nothing.
+- **The Claude action at v1.0.298** puts its app token in origin's address before Claude runs (`git-config.ts`, `replaceCheckoutCredentials`). It clears
+  checkout's token from `include.path` files only, and checkout v7 names its file by `includeIf.gitdir`, so that token stayed
+  usable beside it. Its tag mode (`claude.yml`) fetches the pull request's head before that, so a private repository would need a token there.

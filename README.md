@@ -25,8 +25,8 @@ the sources you have set up in Ether, checks it really is that Scene, and Ether 
 1. **The Catalogue.** The add-on imports a Scope of Scenes into Ether from its Catalogue sources
    and keeps it up to date every hour. From StashDB (invite-only) you choose the Scope: the whole of
    StashDB (about 1.1M Scenes, hours, PostgreSQL recommended), from a year on, or Last N days
-   (minutes). From ThePornDB (open to anyone) its Recent days, your Favourites' and the Studios you
-   choose. A search or a Studio's, Performer's or Tag's page looks up the rest from either source as
+   (minutes). From ThePornDB (open to anyone) its Recent days, your Favourites' Scenes
+   and those your sources find Releases of. A search or a Studio's, Performer's or Tag's page looks up the rest from either source as
    a Viewer opens it; what nobody plays, rates, stars or has a file of leaves again after the days
    you set. Gender,
    Tag, Studio, length and age narrow both. With both, StashDB is the record and ThePornDB adds only
@@ -55,8 +55,8 @@ providers you set up in Ether.
   shows it is a trailer or another Scene. Releases are ordered by your quality profile in Ether.
 - Finds the Scene's file inside a Pack (a torrent or Usenet post holding many Scenes), including
   files split in parts and RAR sets.
-- **Prepared ahead:** new StashDB Scenes of your Favourite Performers and Studios, and the Scenes your
-  saved filters list, are looked for before anyone presses Play, so they start at once.
+- **Prepared ahead:** new Scenes of your Favourite Performers and Studios, StashDB's and ThePornDB's, and
+  the Scenes your saved filters list, are looked for before anyone presses Play, so they start at once.
 
 **Your own files**
 - Pick folders in Ether and their videos are matched to Catalogue Scenes by fingerprint (StashDB's,

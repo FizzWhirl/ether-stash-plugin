@@ -1879,6 +1879,34 @@ describe("every field a client selects", () => {
     assert.deepEqual(fillSelection({ a: 1 }, "query {", null), { a: 1 }, "an unreadable document leaves the reply as built");
   });
 
+  it("fills a query of nested fragments at once, however often each is spread", () => {
+    // Each fragment spreads the next twice: 26 levels are 2^26 visits when every spread is walked.
+    const LEVELS = 26;
+    const spread = (body: (next: string) => string) =>
+      Array.from({ length: LEVELS }, (_, i) => `fragment F${i} on Scene { ${body(`...F${i + 1}`)} }`).join(" ");
+    const query = `query Q { findScene(id: 1) { ...F0 } } ${spread((next) => `${next} ${next}`)} fragment F${LEVELS} on Scene { id title }`;
+    const started = performance.now();
+    assert.deepEqual(fillSelection({ findScene: { id: "x" } }, query, "Q"), { findScene: { id: "x", title: null } });
+    assert.ok(performance.now() - started < 1_000, "within a second");
+  });
+
+  it("gives a fragment's fields to every object it is spread on, and at any depth", () => {
+    // The same fragment on a Scene's Studio, on that Studio's parent, and twice on one of them.
+    const query = `query Q { findScene(id: 1) { studio { ...S ...S parent_studio { ...S } } studio { ...More } } }
+      fragment S on Studio { name details }
+      fragment More on Studio { parent_studio { url } ...S }`;
+    const studio = { id: "1", name: "A", parent_studio: { id: "2", name: "B" } };
+    assert.deepEqual(fillSelection({ findScene: { studio } }, query, "Q"), {
+      findScene: { studio: { id: "1", name: "A", details: null, parent_studio: { id: "2", name: "B", details: null, url: null } } },
+    });
+    // A chain longer than any client writes, its first link spread at the end again.
+    const chain = Array.from({ length: 5_000 }, (_, i) => `fragment F${i} on Scene { ...F${i + 1} }`).join(" ");
+    const long = `query Q { findScene(id: 1) { ...F0 ...F4999 } } ${chain} fragment F5000 on Scene { title }`;
+    assert.deepEqual(fillSelection({ findScene: { id: "x" } }, long, "Q"), { findScene: { id: "x", title: null } });
+    const cycle = "query Q { findScene(id: 1) { ...A } } fragment A on Scene { ...B title } fragment B on Scene { ...A code }";
+    assert.deepEqual(fillSelection({ findScene: { id: "x" } }, cycle, "Q"), { findScene: { id: "x", code: null, title: null } });
+  });
+
   it("fills a 100-Scene FindScenes cheaply", async () => {
     // 102 Scenes: the recorded three, cloned under fresh ids.
     const many = Array.from({ length: 34 }, (_, n) =>

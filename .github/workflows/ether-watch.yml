@@ -60,12 +60,15 @@ jobs:
       ETHER_REPO: braedonsaunders/ether
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Stash and StashFlow releases
         if: github.event_name == 'schedule'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          gh auth setup-git # git asks gh, which answers with this step's GH_TOKEN and stores nothing
           stash_pin="$(cat .github/stash-release)" stashflow_pin="$(cat .github/stashflow-release)"
           stash="$(gh release view -R stashapp/stash --json tagName -q .tagName)"
           stashflow="$(gh release view -R Alchemist-Aloha/StashFlow --json tagName -q .tagName)"
@@ -234,11 +237,14 @@ jobs:
       ISSUE: ${{ needs.watch.outputs.issue }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Open a draft pull request adopting it
         id: adopt
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          gh auth setup-git # git asks gh, which answers with this step's GH_TOKEN and stores nothing
           branch="ether/$TAG"
           title="Adopt Ether $TAG"
           if git ls-remote --exit-code --heads origin "$branch" >/dev/null || [ "$(gh pr list --state all --head "$branch" --json number -q length)" != 0 ]; then
@@ -307,6 +313,9 @@ jobs:
         with:
           ref: ${{ needs.adopt.outputs.branch }}
           fetch-depth: 0 # the gate's test of the kinds' fields reads main's manifest (origin/main)
+          # Claude pushes with the action's own token, which it puts in origin's address; at the pinned
+          # version it does not remove the one actions/checkout would leave (an `includeIf`).
+          persist-credentials: false
       # Ether's source at the new release, and its changes since the supported one, for Claude to
       # read. No history is left behind, so git there cannot reach another repository.
       - if: env.HAS_CLAUDE == 'true'
