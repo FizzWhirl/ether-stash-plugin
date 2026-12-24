@@ -178,7 +178,7 @@ export interface ThePornDB {
   /** One page of the Scenes, JAV titles or movies dated `date` (YYYY-MM-DD). */
   scenesOn(kind: "scenes" | "jav" | "movies", date: string, page: number): Promise<TpdbPage<TpdbScene>>;
   /** One page of the ids (UUIDs) of the Scenes, JAV titles, movies or Performers changed since `from` (RFC 3339). */
-  changes(type: "scenes" | "jav" | "movies" | "performers", from: string, page: number): Promise<{ ids: string[]; more: boolean }>;
+  changes(type: "scenes" | "jav" | "movies" | "performers", from: string, page: number): Promise<{ ids: string[]; more: boolean; capped: boolean }>;
   /** One paced GET of a path (`/scenes/<id>`), its JSON answer whole; null for a 404. */
   get<T>(path: string, query?: Record<string, string | number>): Promise<T | null>;
   /**
@@ -379,7 +379,7 @@ export function createThePornDB(options: ThePornDBOptions): ThePornDB {
 
     async changes(type, from, page) {
       const answer = await listPage<{ uuid?: unknown }>(`/changes/${type}`, { from }, page, CHANGES_PER_PAGE);
-      return { ids: answer.items.map((x) => x.uuid).filter((id): id is string => typeof id === "string"), more: answer.more };
+      return { ids: answer.items.map((x) => x.uuid).filter((id): id is string => typeof id === "string"), more: answer.more, capped: answer.capped };
     },
 
     get: (path, query) => call(path, query),

@@ -19,7 +19,8 @@
 // `ai.search` grants are Ether's (Settings, More options). Ether's Settings drawer holds no
 // buttons, so the two repair actions are buttons here.
 
-import { thePornDBSyncFailure } from "../theporndb/sync.ts";
+import { readThePornDBSync, thePornDBSyncFailure } from "../theporndb/sync.ts";
+import { everythingLeftOut, type LeftOut } from "../theporndb/left-out.ts";
 import type { Host, KvUsage } from "../host.ts";
 import { lastCallTiming, readState, type CatalogueState } from "../catalogue/job.ts";
 import { n } from "../numbers.ts";
@@ -168,6 +169,12 @@ export async function countPlayback(host: Host, now = Date.now()): Promise<Playb
 }
 
 // ---- Sections -----------------------------------------------------------------------------------
+
+/** What ThePornDB fails on while it answers for the rest (`theporndb/left-out.ts`): how many, the first few, and why. */
+function leftOutLine(all: LeftOut[]): string {
+  const named = all.slice(0, 3).map((e) => `${e.what} (${e.why})`).join("; ");
+  return `${n(all.length)} left out, tried again within the hour or the next day: ${named}${all.length > 3 ? "; and more" : ""}`;
+}
 
 type ThePornDBError = NonNullable<Awaited<ReturnType<typeof thePornDBSyncFailure>>>;
 
@@ -349,6 +356,12 @@ export async function diagnosticsPage(host: Host, now = Date.now()): Promise<Dia
   ]);
 
   const catalogue = catalogueRows(state ?? { version: 1, scenesSince: null, editsSince: null, run: null, lastError: null, lastFinished: null }, thePornDBFailure, meta, now);
+
+  const without = await everythingLeftOut(kv, keys).catch(() => []);
+  if (without.length > 0) catalogue.push(row("left-out", "ThePornDB failures", leftOutLine(without), "warning"));
+  // Changes ThePornDB's sync could not read (`theporndb/sync.ts`).
+  const passedOver = (await readThePornDBSync(host).catch(() => null))?.passedOverAt;
+  if (passedOver !== undefined) catalogue.push(row("passed-over", "ThePornDB changes passed over", `${when(passedOver, now)}: older changes could not be read (ThePornDB lists 10,000 at most, or failed on a page). Its days to import are walked again; older Scenes stay as they were until ThePornDB changes them again`, "warning"));
 
   // Playback.
   const summary = playback && typeof playback.at === "number" && playback.packs && typeof playback.fromPacks === "number" ? playback : null;

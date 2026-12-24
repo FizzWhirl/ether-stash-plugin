@@ -701,6 +701,14 @@ And what is looked up is kept for good, so a Catalogue that starts small grows w
     Scene), `test/rolling-window.test.ts` "The due list, paged" (1,200 go in a day; the 50,000 cap;
     a sweep's 10 pages a request; a page a Viewer did not reach waits; no call without time left; one
     read once read through; an unreadable list), `test/scope-touched.test.ts` (records on the whole).
+- **A Tag or Studio left out on Recent days** (as built, #167): the walk of every Scene asks StashDB
+  for the days alone, so a held StashDB Scene outside them that has one was never removed. The removal
+  pass takes it: neither its date nor a lookup record keeps it, a touch does (a Favourite's too), and
+  it goes 24 hours after a published list first named it for that, however it was listed before (each
+  list carries that time on, `due.ts`), so putting the name back within the day keeps it; a later save that leaves out a name starts the 24 hours again (`scope/left-out-at`). More names left out than the last pass started with
+  (`ScopeState.leftOut`) start a pass at once. No walk of the whole of StashDB is made for it.
+- **A Favourite's history on StashDB** is walked again when What to import is widened (as built, #167;
+  `Walk.with`).
 
 ### Favourites' histories on StashDB (Q8)
 

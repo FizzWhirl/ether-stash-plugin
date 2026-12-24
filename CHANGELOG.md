@@ -40,6 +40,16 @@ libraries, are not touched.
   and a list sorted by your rating keeps to the number of Scenes you filter by. When StashDB is too
   slow for a page to be found in time, the screen says so, and trying again goes on from there.
 
+- **One Scene ThePornDB always fails on no longer stops the rest:** the sync, a Favourite's history,
+  ThePornDB's days to import and **ThePornDB Scenes into StashDB** go on without it and try it again
+  later. **Diagnostics** names it. When ThePornDB is down, they wait as before.
+- **Wanting more under What to import brings the older Scenes too:** a Tag, Studio or gender no longer
+  left out, or a lower length, has Favourites' histories and ThePornDB's days to import walked again.
+- **On Last N days, a Tag or Studio you leave out now removes every Scene of StashDB's that has it,**
+  those from before the days too. Those go at least 24 hours after you save, and one played, rated,
+  a Favourite or with a Local file stays.
+- **ThePornDB's sync catches up after a long stop:** ThePornDB lists 10,000 changes at most. When there
+  were more, its days to import are walked again and **Diagnostics** says older changes were passed over.
 - **New searches are faster with StashDB and ThePornDB:** the add-on checks ThePornDB's results with
   StashDB many at a time, not one by one, so a search nobody made before usually answers within 8
   seconds. Results not checked by then show when you search again a little later.

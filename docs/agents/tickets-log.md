@@ -1543,3 +1543,22 @@ Performer, Studio or Tag take StashDB ids only. No kind item field or manifest p
 - **Home counts are the whole history,** not what is listed now: a play of a Scene since hidden or removed happened. StashDB's sizes wait 3 s at
   most, and after a failure the old ones stand 10 minutes.
 - **Left:** two O-counts sent at once by one Viewer can lose one.
+
+## #167 One Scene a source always fails, or a changed filter, never stops or outlives a run (2026-12-25)
+
+- **`theporndb/left-out.ts`**: `leaveOut` (an item) and `leaveOutPage` (a page, else its whole list) are called where a request threw; they
+  answer "out", the step that tries again, or null (throw it on: an outage). The other request is `getNow`'s, a different item each minute. One key a task,
+  `theporndb/left-out/<merge|sync|history|window>`, so no two tasks write one. Diagnostics reads only those that exist.
+- **The Merge** (`fetchedAgain`, `retryLeftOut`): a run that left something out covers no note (`coveredTo` -1). `mayBeTwin` holds back, in the run and after each daily check
+  (`noticedStep`), what an unread Scene may be the twin of by title or day; such a note is written anew, so it is looked at once a day.
+- **A page of a history** is read again by the last day read before it, not by its number, which new Scenes move.
+- **The sync's position is a stream's own when behind** (`SyncState.behind`, `Run.since`), for one more read, then passed over (`endOfStream`,
+  `walkDaysAgain`). A first build fetched samples to tell the list's order; one sample that always failed stopped the sync, and a list newest
+  first was read whole every day for ever, so it went. The published API (`/specs`, read 2026-12-25) gives `/changes` an `id` and `uuid`
+  only and no order; its real order was not measured (it needs the token).
+- **Widened choices** are read as a walk is opened (`withFiltersNow`, `withChoicesNow`), not at the settings save, so a restart loses none.
+  Data from before has no `with`: adopted without a walk.
+- **Box 3 is the removal's** (`judge`, `hasNameLeftOut`), not a walk of the whole of StashDB: the due list gives each Viewer's sweep its day, and
+  its pages mark who is listed for a name left out and since when: an earlier day's list alone had named a Scene for its age.
+  Touched keeps a Scene as in any pass. The catalogue's own walk, within the days or from a year on, still removes a played one, as before.
+- No kind item field or manifest permission added.

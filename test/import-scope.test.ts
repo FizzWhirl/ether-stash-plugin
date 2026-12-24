@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { filterKey, filtersOfKey, inScope, keepsAllOf, readFilters, scopeNamesNote, type CatalogueFilters } from "../src/catalogue/filters.ts";
+import { filterKey, filtersOfKey, inScope, keepsAllOf, mayKeepMore, readFilters, scopeNamesNote, type CatalogueFilters } from "../src/catalogue/filters.ts";
 import { catalogueStep, scopeFor } from "../src/catalogue/job.ts";
 import { API_KEY_SECRET } from "../src/stashdb/key.ts";
 import { KIND } from "../src/catalogue/kind.ts";
@@ -141,6 +141,11 @@ describe("the import scope", () => {
     assert.equal(inScope(at("2000-01-01", "MALE"), { ...f, keep: [] }), false, "with no gender Required, everyone counts");
     assert.equal(keepsAllOf({ ...f }, { ...f, maxAge: 0 }), true, "no upper limit is wider");
     assert.equal(keepsAllOf({ ...f }, { ...f, minAge: 25 }), false);
+    // Whose ages count: everyone's with no gender Required, else theirs alone.
+    const [all, women, both] = [[], ["FEMALE"], ["FEMALE", "MALE"]].map((keep) => ({ keep, drop: [], list: [], maxAge: 39 }) as CatalogueFilters);
+    assert.equal(mayKeepMore(all!, women!), true, "a Scene left out for a man's age");
+    assert.deepEqual([keepsAllOf(women!, all!), keepsAllOf(women!, both!)], [false, false], "his age now counts");
+    assert.deepEqual([keepsAllOf({ ...women!, maxAge: 0 }, { ...both!, maxAge: 0 }), keepsAllOf(women!, women!)], [true, true]);
   });
 
   it("names Tags and Studios StashDB does not know, for the Test button", async () => {

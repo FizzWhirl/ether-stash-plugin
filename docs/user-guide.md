@@ -574,7 +574,19 @@ it walks nothing, and the Scenes it leaves out go through
 [Untouched Scenes leave](#untouched-scenes-leave). A ThePornDB Scene is checked when
 it is kept (fetched, walked or synced), so one kept before a change stays. A change made while the first build or a sync is
 running takes effect in full at the sync after it. Leaving out more Tags or Studios than
-before downloads all of StashDB once for that rewrite, to find the Scenes to remove.
+before downloads all of StashDB once for that rewrite, to find the Scenes to remove; a Scene with a
+Local file stays, and one played goes too.
+
+On Last N days that rewrite asks for the days alone. A StashDB Scene held from before them with a Tag or
+Studio you now leave out goes through [Untouched Scenes leave](#untouched-scenes-leave) instead: it
+is listed within minutes and removed by the first daily pass at least 24 hours later, looked up or
+not; put the Tag or Studio back before then and it stays. What is never removed there
+stays, such as a Scene played, or a Favourite Studio's or Performer's. A gender, an age or a length you
+now leave out does not reach the Scenes held from before the days: they leave as they age.
+
+Wanting more again (a Tag, a Studio or a gender no longer left out, a lower length, ThePornDB's JAV
+titles, movies or creator sites) walks every Favourite's history again, and ThePornDB's recent days, so
+their older Scenes come in too.
 
 - **Women**, **Men**, **Trans women**, **Trans men**, **Intersex people**, **Non-binary
   people**: each Required, Allowed or Left out. A Scene needs at least one Performer of a
@@ -1316,7 +1328,13 @@ there to read out when you ask for help.
 - **Catalogue:** why the last sync of each source failed, how far the Catalogue is synced, whether the Scene
   counts are current, and where the last full build spent its
   time (asking StashDB, making items, Ether's writes, and waiting between calls), and the last call of
-  a run under way.
+  a run under way. **ThePornDB
+  failures** names what ThePornDB fails on every time while it answers for the rest, such as one
+  Scene. Background work goes on without it and tries it again, within the hour or the next day; the
+  line goes once ThePornDB answers. Meanwhile no ThePornDB Scene is Merged into a StashDB Scene
+  with that Scene's title or day, for 30 days at most (into none at all when it has neither). **ThePornDB changes passed over** says when ThePornDB last had more changes than
+  it lists (10,000), or kept failing on a part of them: its days to import are then walked again,
+  and an older Scene keeps what it had until ThePornDB changes it again.
 - **Playback:** Scenes searched for Releases and how many are Available, how full the Release
   store is (of its 32 MiB, and its fullest key, which drops Scenes used longest ago once full),
   Packs listed (Usenet and torrent), **Favourites' Packs** (Packs kept and the space they use,

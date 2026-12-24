@@ -20,6 +20,13 @@
 //   remove what it brought as it came (#67). A day first
 //   walked at 30 days old or more (the days raised) has no re-walk; one more than `LATE_DAYS` late
 //   is dropped.
+// - **What to import widened** (a Tag, a Studio, a gender, creator sites "On", JAV titles or movies
+//   wanted again): the window remembers what its days were walked with (`Window.with`), and once
+//   that may keep a Scene left out, the days walked are walked again (`Window.widened`; for a type
+//   alone, its list only), as a re-walk is: level 3, after every day not walked yet.
+// - **What ThePornDB fails on every time** (`left-out.ts`): a page of a day is left out while the
+//   page after it answers, and asked for again a day later; a day that fails there too rests a day,
+//   and the others go on.
 // - **30 as installed** (`DEFAULT_RECENT_DAYS`, the schema's default too), with StashDB's key too
 //   (the Owner's decisions, 2026-12-19, #45, and docs/stashdb-scopes Q3): a fresh install has the
 //   last month to browse, the newest first so the newest show at once (about 4,650 requests, 4 hours
@@ -39,6 +46,7 @@
 //   (`gap-fill.ts`, through the keep), as the other ThePornDB imports; with StashDB's key removed
 //   from such an install, no day is walked until it is back (`key-removed.ts`).
 
+import { filterKey, filtersOfKey, mayKeepMore, readFilters } from "../catalogue/filters.ts";
 import { catalogueHoldsStashDbScenes } from "../catalogue/state-key.ts";
 import { kvRecords } from "../kv-records.ts";
 import { readApiKey } from "../stashdb/key.ts";
@@ -53,6 +61,7 @@ import { KEY_REMOVED_TEXT, stashDbKeyRemoved } from "./key-removed.ts";
 import { refused, thePornDBRefused } from "./refusals.ts";
 import { keepThePornDBScenes, keptThePornDBItem, readCreatorSites, type CreatorSites } from "./keep.ts";
 import { readThePornDBKey, thePornDBFor } from "./key.ts";
+import { answersList, dueAgain as dueLeftOut, leaveOut, leaveOutPage, leftOut, noLongerLeftOut, resting, type LeftOut } from "./left-out.ts";
 import { listsKept, type ThePornDBList } from "./jav-movies.ts";
 import { forgetStudioReads, queueStudioReads, readNextStudio } from "./single-creator.ts";
 import { sceneFromThePornDB } from "./source.ts";
@@ -81,7 +90,15 @@ interface Window {
   total?: number;
   /** Each day walked within `AGAIN_AT`'s last age (and `LATE_DAYS` after): when it is due again, and how often it was. */
   again?: Record<string, Again>;
-  /** The re-walk under way, kept apart so a day that ends meanwhile does not lose its place. */
+  /** What the days were walked with: What to import (`filterKey`, without StashDB's Recent days), creator sites and the lists kept; absent: not noted yet. */
+  with?: { filters: string; creatorSites: CreatorSites; lists: ThePornDBList[] };
+  /** Days to walk again, and the lists of each: walked before What to import was widened, or before changes were passed over (`walkDaysAgain`). */
+  widened?: Record<string, ThePornDBList[]>;
+  /** Of those, the ones whose held Scenes are kept again too. */
+  heldToo?: string[];
+  /** How often the days were asked to be walked again: a step sees a request made since it began. */
+  asks?: number;
+  /** The re-walk under way (of a widened day too), kept apart so a day that ends meanwhile does not lose its place. */
   rewalk?: { day: string; list?: ThePornDBList; page: number; kept: number };
 }
 
@@ -120,18 +137,62 @@ function againKept(again: Window["again"], now: number): Record<string, Again> {
   return Object.fromEntries(Object.entries(again ?? {}).filter(([d]) => ageOf(d, now) <= LAST_AGE + LATE_DAYS));
 }
 
-/** The window's days not yet walked, and the days due a re-walk, each newest first; none while it is off. */
-async function daysToWalk(host: Host, now: number): Promise<{ due: string[]; dueAgain: string[]; days: string[]; state: Window }> {
+/** The window under What to import as it is now: the days walked are to walk again when it may keep a Scene they left out. */
+async function withChoicesNow(host: Host): Promise<void> {
+  const now = { filters: filterKey({ ...(await readFilters(host)), recentDays: undefined }), creatorSites: await readCreatorSites(host), lists: await listsKept(host) };
+  await windowKept.change(host.kv, WINDOW_KEY, (state) => {
+    const before = state.with;
+    if (before && JSON.stringify(before) === JSON.stringify(now)) return null;
+    if (!before) return { ...state, with: now };
+    const more = mayKeepMore(filtersOfKey(before.filters), filtersOfKey(now.filters)) || (before.creatorSites !== "on" && now.creatorSites === "on");
+    const lists = more ? now.lists : now.lists.filter((l) => !before.lists.includes(l));
+    // A list switched off meanwhile is no longer walked again.
+    const had = Object.fromEntries(Object.entries(state.widened ?? {}).map(([d, of]) => [d, of.filter((l) => now.lists.includes(l))] as const).filter(([, of]) => of.length > 0));
+    if (lists.length === 0) return { ...state, with: now, widened: had };
+    // The day under way begins again, as does the re-walk.
+    const { day: _day, list: _list, page: _page, ...rest } = state;
+    return { ...rest, kept: 0, with: now, ...toWalkAgain({ ...state, widened: had }, lists) };
+  });
+}
+
+/** Every day walked, to walk these lists of again; the re-walk under way begins again. */
+const toWalkAgain = (state: Window, lists: readonly ThePornDBList[]): Pick<Window, "widened" | "rewalk" | "asks"> => ({
+  asks: (state.asks ?? 0) + 1,
+  widened: Object.fromEntries(state.walked.map((d) => [d, [...new Set([...(state.widened?.[d] ?? []), ...lists])]])),
+  rewalk: undefined,
+});
+
+/**
+ * The days walked are walked again, the Scenes held kept again too: changes of these lists were
+ * passed over (`sync.ts`), and a day's list has each of its Scenes as it is now.
+ */
+export async function walkDaysAgain(host: Host, lists: readonly ThePornDBList[]): Promise<void> {
+  await windowKept.change(host.kv, WINDOW_KEY, (state) => (state.walked.length === 0 ? null : { ...state, ...toWalkAgain(state, lists), heldToo: state.walked }));
+}
+
+/** A day's id while it rests, and a page's (`left-out.ts`). */
+const restId = (day: string) => `day/${day}`;
+const pageId = (day: string, at: DayPlace) => `page/${day}/${at.list}/${at.page}`;
+
+/**
+ * The window's days not yet walked, those to walk again since What to import was widened, and those
+ * due a re-walk, each newest first; none while it is off, and none that rests.
+ */
+async function daysToWalk(host: Host, now: number): Promise<{ due: string[]; widened: string[]; dueAgain: string[]; days: string[]; state: Window; left: LeftOut[] }> {
   const days = windowDays(await readThePornDBRecentDays(host), now);
   const state = await readWindow(host);
-  const due = days.filter((d) => !state.walked.includes(d));
+  const left = await leftOut(host.kv, "window");
+  const rest = resting(left, now);
+  const rests = (d: string) => rest.has(restId(d));
+  const due = days.filter((d) => !state.walked.includes(d) && !rests(d));
+  const widened = days.filter((d) => state.walked.includes(d) && state.widened?.[d] && !rests(d));
   const again = againKept(state.again, now);
   // A later re-walk only while a Scene that old is still kept by its date (#67): else the Rolling
   // window's pass would remove what it brought as it came.
   const keptDays = await readThePornDBKeptByDateDays(host);
   const walksAt = (age: number) => age === AGAIN_AT[0] || age < keptDays;
-  const dueAgain = days.length === 0 ? [] : Object.keys(again).filter((d) => again[d]!.next !== undefined && walksAt(again[d]!.next!) && ageOf(d, now) >= again[d]!.next! && !due.includes(d)).sort().reverse();
-  return { due, dueAgain, days, state };
+  const dueAgain = days.length === 0 ? [] : Object.keys(again).filter((d) => again[d]!.next !== undefined && walksAt(again[d]!.next!) && ageOf(d, now) >= again[d]!.next! && !due.includes(d) && !widened.includes(d) && !rests(d)).sort().reverse();
+  return { due, widened, dueAgain, days, state, left };
 }
 
 /** Whether a day of ThePornDB's days to import is not walked yet. */
@@ -146,17 +207,22 @@ export interface DayPlace {
 /**
  * One page of a day's walk, its Scenes kept as new ones (`keepThePornDBScenes`, so What to import,
  * creator sites, JAV titles and movies decide): how many were written and where the day's walk goes
- * next, null at its end; or the step a refusal answers (`refused`, opened by `doing`). `skipHeld`
+ * next, null at its end; or the step a refusal answers (`refused`, opened by `doing`). A failure
+ * that is no refusal is `failed`'s to answer (`left-out.ts`): on without the page, the day to rest,
+ * a step, or null to throw it on. `skipHeld`
  * (a re-walk): a Scene the Catalogue holds already is not written again, nor asked of StashDB.
  */
-export async function walkDayPage(host: Host, token: string, day: string, at: DayPlace, lists: readonly ThePornDBList[], now: number, doing: string, skipHeld = false, creatorSites?: CreatorSites): Promise<{ kept: number; next: DayPlace | null } | { refused: TaskStep }> {
+export async function walkDayPage(host: Host, token: string, day: string, at: DayPlace, lists: readonly ThePornDBList[], now: number, doing: string, failed: (caught: unknown) => Promise<"page" | "whole" | TaskStep | null>, skipHeld = false, creatorSites?: CreatorSites): Promise<{ kept: number; next: DayPlace | null } | { refused: TaskStep } | "rests"> {
   let got;
   try {
     got = await thePornDBFor(host, token).scenesOn(at.list, day, at.page);
   } catch (caught) {
     const later = refused(caught, doing);
     if (later) return { refused: later };
-    throw caught;
+    const out = await failed(caught);
+    if (out === null) throw caught;
+    if (out === "whole") return "rests";
+    return out === "page" ? { kept: 0, next: { ...at, page: at.page + 1 } } : { refused: out };
   }
   let scenes = got.items.map(sceneFromThePornDB);
   if (skipHeld) {
@@ -187,9 +253,30 @@ export async function walkDayPage(host: Host, token: string, day: string, at: Da
 /** Where a walk of days takes up: the day under way while still due, else the first due, at its list and page. */
 export function resumeAt(state: { day?: string; list?: ThePornDBList; page?: number }, due: readonly string[], lists: readonly ThePornDBList[]): { day: string; at: DayPlace } {
   const day = state.day && due.includes(state.day) ? state.day : due[0]!;
-  const list = day === state.day && state.list && lists.includes(state.list) ? state.list : "scenes";
-  return { day, at: { list, page: day === state.day && list === (state.list ?? "scenes") ? (state.page ?? 1) : 1 } };
+  const under = day === state.day ? (state.list ?? "scenes") : null;
+  const list = under !== null && lists.includes(under) ? under : (lists[0] ?? "scenes");
+  return { day, at: { list, page: list === under ? (state.page ?? 1) : 1 } };
 }
+
+/** A page of a day left out a day ago or more, asked for again; one of a day no longer imported is forgotten. */
+async function retryPage(host: Host, token: string, entry: LeftOut, now: number): Promise<TaskStep> {
+  const { day, list, page } = entry.again as unknown as DayPlace & { day: string };
+  const doing = `Asking ThePornDB again for ${entry.what}`;
+  const tpdb = thePornDBFor(host, token);
+  const got = await walkDayPage(host, token, day, { list, page }, [list], now, doing, async (caught) => {
+    const out = await leaveOut(host, "window", entry, caught, now, () => answersList(tpdb, `/${list}`, { date: otherDay(day) }));
+    return out === "out" ? "whole" : out;
+  }, true);
+  if (got !== "rests" && "refused" in got) return got.refused;
+  if (got !== "rests") {
+    await noLongerLeftOut(host.kv, "window", entry.id);
+    if (got.kept > 0) await windowKept.change(host.kv, WINDOW_KEY, (state) => ({ ...state, total: (state.total ?? 0) + got.kept }));
+  }
+  return { done: false, progress: `${doing}.`, continueInMs: REQUEST_GAP_MS };
+}
+
+/** A day four weeks before, whose list ThePornDB is asked for when it fails on this one's. */
+const otherDay = (day: string) => new Date(Date.parse(day) - 28 * DAY_MS).toISOString().slice(0, 10);
 
 /**
  * One step: the next page of the newest day not walked yet, its Scenes kept; with every day walked,
@@ -197,8 +284,10 @@ export function resumeAt(state: { day?: string; list?: ThePornDBList; page?: num
  */
 export async function windowStep(host: Host, now: number): Promise<TaskStep> {
   const token = await readThePornDBKey(host);
-  const { due, dueAgain, days, state } = await daysToWalk(host, now);
-  if (!token || due.length + dueAgain.length === 0) return { done: true, progress: "No new releases to import from ThePornDB." };
+  if (token) await withChoicesNow(host);
+  const { due, widened, dueAgain, days, state, left: leftOutPages } = await daysToWalk(host, now);
+  const retries = dueLeftOut(leftOutPages, now);
+  if (!token || due.length + widened.length + dueAgain.length + retries.length === 0) return { done: true, progress: "No new releases to import from ThePornDB." };
   if (await stashDbKeyRemoved(host)) return { done: true, progress: `Importing ThePornDB's new releases waits: ${KEY_REMOVED_TEXT}.` };
   // A Studio the walk met unread is read before the next page (rule B, `single-creator.ts`), one a
   // step; with creator sites kept everywhere none needs reading. One ThePornDB will not answer is
@@ -215,16 +304,45 @@ export async function windowStep(host: Host, now: number): Promise<TaskStep> {
       // Taken off the list: on to the walk.
     }
   }
-  const lists = await listsKept(host);
+  // What was left out of days no longer imported is forgotten.
+  const imported = (id: string) => days.length > 0 && (days.includes(id.split("/")[1]!) || id.split("/")[1]! in (state.again ?? {}));
+  if (leftOutPages.some((e) => !imported(e.id))) await noLongerLeftOut(host.kv, "window", (id) => !imported(id));
+  const retry = retries.find((e) => e.again && imported(e.id));
+  if (retry) return retryPage(host, token, retry, now);
+  if (due.length + widened.length + dueAgain.length === 0) return { done: true, progress: "No new releases to import from ThePornDB." };
   const first = due.length > 0;
-  const under = first ? state : (state.rewalk ?? {});
-  const { day, at } = resumeAt(under, first ? due : dueAgain, lists);
+  const widening = !first && widened.length > 0;
+  const under: Pick<Window, "day" | "list" | "page"> = first ? state : (state.rewalk ?? {});
+  const ofDays = first ? due : widening ? widened : dueAgain;
+  const kept = await listsKept(host);
+  const dayNext = under.day && ofDays.includes(under.day) ? under.day : ofDays[0]!;
+  const toWiden = widening ? kept.filter((l) => state.widened![dayNext]!.includes(l)) : [];
+  const lists = toWiden.length > 0 ? toWiden : kept;
+  const { day, at } = resumeAt(under, ofDays, lists);
   const doing = first ? `Importing ThePornDB's releases of ${day}` : `Importing ThePornDB's releases of ${day} again`;
-  const walked = await walkDayPage(host, token, day, at, lists, now, doing, !first, creatorSites);
+  const walked = await walkDayPage(host, token, day, at, lists, now, doing, (caught) => {
+    const tpdb = thePornDBFor(host, token);
+    const what = `ThePornDB's releases of ${day}`;
+    return leaveOutPage(
+      host,
+      "window",
+      { page: { id: pageId(day, at), what: `page ${at.page} of ${what}`, again: { day, ...at } }, whole: { id: restId(day), what } },
+      caught,
+      now,
+      () => answersList(tpdb, `/${at.list}`, { date: day, page: at.page + 1, per_page: PER_PAGE }),
+      () => answersList(tpdb, `/${at.list}`, { date: otherDay(day) }),
+    );
+  }, !first && !(widening && state.heldToo?.includes(day)), creatorSites);
+  if (walked === "rests") return { done: false, progress: `ThePornDB fails on its releases of ${day}: tried again in a day.`, continueInMs: REQUEST_GAP_MS };
   if ("refused" in walked) return walked.refused;
+  if (leftOutPages.some((e) => e.id === restId(day))) await noLongerLeftOut(host.kv, "window", restId(day));
   const total = (state.total ?? 0) + walked.kept;
   const again = againKept(state.again, now);
-  const next: Window = { v: 1, walked: state.walked.filter((d) => days.includes(d)), kept: state.kept, ...(total ? { total } : {}) };
+  const next: Window = { v: 1, walked: state.walked.filter((d) => days.includes(d)), kept: state.kept, ...(total ? { total } : {}), ...(state.with ? { with: state.with } : {}), ...(state.asks ? { asks: state.asks } : {}) };
+  const stillWidened = Object.fromEntries(Object.entries(state.widened ?? {}).filter(([d]) => days.includes(d) && !(widening && d === day && walked.next === null)));
+  if (Object.keys(stillWidened).length > 0) next.widened = stillWidened;
+  const heldToo = (state.heldToo ?? []).filter((d) => d in stillWidened);
+  if (heldToo.length > 0) next.heldToo = heldToo;
   if (first) {
     next.kept = (day === state.day ? state.kept : 0) + walked.kept;
     if (state.rewalk) next.rewalk = state.rewalk;
@@ -237,18 +355,31 @@ export async function windowStep(host: Host, now: number): Promise<TaskStep> {
     if (first) {
       next.walked.push(day);
       if (age < LAST_AGE) again[day] = { ...(at !== undefined ? { next: at } : {}) };
-    } else {
+    } else if (!widening) {
       const times = (again[day]?.times ?? 0) + 1;
       again[day] = { ...(at !== undefined ? { next: at } : {}), times };
-      delete next.rewalk;
     }
   } else if (first) Object.assign(next, { day, page: walked.next!.page, ...(walked.next!.list !== "scenes" ? { list: walked.next!.list } : {}) });
   else next.rewalk = { day, page: walked.next!.page, kept: dayKept, ...(walked.next!.list !== "scenes" ? { list: walked.next!.list } : {}) };
   if (Object.keys(again).length > 0) next.again = again;
-  await host.kv.put(WINDOW_KEY, JSON.stringify(next));
+  await windowKept.change(host.kv, WINDOW_KEY, (had) => {
+    if (had.asks === state.asks) return next;
+    // Run now steps beside the sync: asked meanwhile to walk the days again, this step's day too.
+    const { day: _day, list: _list, page: _page, rewalk: _rewalk, ...rest } = next;
+    const walkedNow = first && ended;
+    const { with: choices, asks } = had;
+    return {
+      ...rest,
+      kept: walkedNow ? next.kept : 0,
+      with: choices,
+      asks,
+      widened: { ...had.widened, ...(walkedNow ? { [day]: kept } : {}) },
+      heldToo: [...(had.heldToo ?? []), ...(walkedNow ? [day] : [])],
+    };
+  });
   if (total > 0) await noteSetup(host, "newScenesKept", now);
   const said = first ? `Kept ${n(dayKept)} of ThePornDB's releases of ${day}` : `Kept ${n(dayKept)} more of ThePornDB's releases of ${day}, walked again`;
-  const left = due.length + dueAgain.length - (ended ? 1 : 0);
+  const left = due.length + widened.length + dueAgain.length - (ended ? 1 : 0);
   if (left === 0) return { done: true, progress: `${said}; done.` };
   return { done: false, progress: `${said}; ${n(left)} ${left === 1 ? "day" : "days"} to import.`, continueInMs: REQUEST_GAP_MS };
 }
@@ -276,8 +407,9 @@ export async function windowProgress(host: Host, now: number): Promise<string | 
  */
 async function windowLevel(host: Host, now: number): Promise<Level | null> {
   if (!(await readThePornDBKey(host)) || (await stashDbKeyRemoved(host))) return null;
-  const { due, dueAgain, days } = await daysToWalk(host, now);
-  if (due.length === 0) return dueAgain.length > 0 ? QUEUE : null;
+  await withChoicesNow(host);
+  const { due, widened, dueAgain, days, left } = await daysToWalk(host, now);
+  if (due.length === 0) return widened.length + dueAgain.length + dueLeftOut(left, now).length > 0 ? QUEUE : null;
   return due.includes(days.at(-1)!) && (await thePornDBAlone(host)) ? FIRST : QUEUE;
 }
 

@@ -120,6 +120,21 @@ describe("The Rolling window after a Merge", () => {
     assert.deepEqual(heldStash(w), [], "left alone past the window");
   }));
 
+  it("a Tag left out takes a StashDB Scene outside the Recent days, but not one whose Merged ThePornDB Scene was played (#167)", withClock(T0, async () => {
+    const w = await install({ excludeTags: ["Left Out"] });
+    await play(w, FROM(1));
+    await mergedByAnEarlierBuild(w);
+    await w.h.kinds.upsert(KIND, w.h.storedItems(KIND).filter((i) => !i.id.startsWith("tpdb-")).map((i) => ({ ...i, fields: { ...i.fields, tags: ["Left Out"] } })));
+    await noteLookedUp(w.h, [TO(1), TO(2)], T0);
+    w.addStashDB();
+    for (let i = 0; i < 4; i++) {
+      await passes(w, 1);
+      await gql(w, "GetVersion", "query GetVersion { version { version } }", {});
+      days(1);
+    }
+    assert.deepEqual(heldStash(w), [TO(1)]);
+  }));
+
   it("a Merge whose look-up record cannot be carried hides nothing, and is made on a later try", withClock(T0, async () => {
     const w = await install();
     await noteLookedUp(w.h, [FROM(1), FROM(2)], T0 - 5 * DAY);

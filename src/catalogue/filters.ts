@@ -12,7 +12,7 @@
 // checked on each Scene too, as the length is, since other walks (re-fetches of a Tag's or a
 // Performer's Scenes) do not carry them.
 
-import type { Host } from "../host.ts";
+import type { Host, KindItemInput } from "../host.ts";
 import type { StashDB, StashScene } from "../stashdb/client.ts";
 import { ageAt, sceneDuration } from "./item.ts";
 import { readApiKey, stashdbFor } from "../stashdb/key.ts";
@@ -100,7 +100,8 @@ function listedGenders(picked: unknown, required: string[]): string[] {
 /** What to import, as the Owner set it. Throws when the settings cannot be read (`readSettings`). */
 export const readFilters = async (host: Host): Promise<CatalogueFilters> => filtersIn(await readSettings(host));
 
-function filtersIn(s: Record<string, unknown>): CatalogueFilters {
+/** What to import in these settings. */
+export function filtersIn(s: Record<string, unknown>): CatalogueFilters {
   const chosen = (value: string) => GENDER_VALUES.filter((g) => s[GENDER_SETTING(g)] === value);
   const keep = chosen("required");
   const out: CatalogueFilters = { keep, drop: chosen("excluded"), list: listedGenders(s[LIST_GENDERS_SETTING], keep) };
@@ -213,8 +214,9 @@ const scopeOfFilters = (f: CatalogueFilters): StashDbScope =>
 
 /**
  * Whether every Scene `before` kept is still kept by `now`, so a walk under `now` cannot find
- * one it must remove. The Scope's date is left out (`scopeKeepsAllOf`): it removes nothing through a walk. Checked on the sets, not per Scene, so it may say no when a removal is in
- * fact impossible, never the reverse.
+ * one it must remove. The Scope's date is left out (`scopeKeepsAllOf`): it removes nothing
+ * through a walk. Checked on the sets, not per Scene, so it may say no when a removal is in fact
+ * impossible, never the reverse.
  */
 export function keepsAllOf(before: CatalogueFilters, now: CatalogueFilters): boolean {
   // The scope is only ever narrower or wider: every Tag, Studio and length the old one kept.
@@ -224,12 +226,24 @@ export function keepsAllOf(before: CatalogueFilters, now: CatalogueFilters): boo
     (now.minAge ?? 0) <= (before.minAge ?? 0) &&
     (!now.maxAge || (!!before.maxAge && now.maxAge >= before.maxAge));
   if (!scopeWider) return false;
+  // The ages judge the Required genders' Performers, or everyone when none is Required.
+  const judgesNoMore = before.keep.length === 0 || (now.keep.length > 0 && now.keep.every((g) => before.keep.includes(g)));
+  if ((now.minAge || now.maxAge) && !judgesNoMore) return false;
   const none = (f: CatalogueFilters) => f.keep.length === 0 && f.drop.length === 0;
   if (none(now)) return true;
   if (none(before)) return false;
   const dropsNoMore = now.drop.every((g) => before.drop.includes(g));
   const keepsWider = now.keep.length === 0 || (before.keep.length > 0 && before.keep.every((g) => now.keep.includes(g)));
   return dropsNoMore && keepsWider;
+}
+
+/**
+ * Whether `now` may keep a Scene that `before` left out: a walk made with `before` is then made
+ * again. The year counts; the Recent days do not, since no history and no day of ThePornDB's is
+ * walked by them.
+ */
+export function mayKeepMore(before: CatalogueFilters, now: CatalogueFilters): boolean {
+  return !keepsAllOf(now, before) || (now.fromYear ?? 0) < (before.fromYear ?? 0);
 }
 
 /**
@@ -243,6 +257,13 @@ export function keepScene(scene: StashScene, f: CatalogueFilters): boolean {
   if (present.size === 0) return false;
   if (f.keep.length > 0 && !f.keep.some((g) => present.has(g))) return false;
   return !f.drop.some((g) => present.has(g));
+}
+
+/** Whether a held Scene has a Tag, or is of a Studio or parent Studio, left out: `inScope`'s rule on what its item says. */
+export function hasNameLeftOut(item: { fields?: KindItemInput["fields"] }, f: Pick<CatalogueFilters, "noTags" | "noStudios">): boolean {
+  const { tags, studio, network } = item.fields ?? {};
+  if (f.noTags?.length && Array.isArray(tags) && tags.some((t) => f.noTags!.includes(t))) return true;
+  return !!f.noStudios?.length && [studio, network].some((name) => typeof name === "string" && f.noStudios!.includes(name));
 }
 
 /** The year, Tag, Studio and length filters on one Scene. An undated Scene passes no year filter. */
