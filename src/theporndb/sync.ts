@@ -40,11 +40,12 @@
 //   pairings of one it merged away to the survivor (`repointPairs`); the run keeps only its place
 //   among the pairings' 256 keys and that key's Performers left to ask.
 // - **Paced:** one request a step; `paced` / `cooling_down` come back after `retryInMs`.
-
 import { KIND } from "../catalogue/kind.ts";
+
 import { thePornDbId, thePornDBUuidOf } from "../catalogue/scene-id.ts";
 import type { CatalogueSource } from "../catalogue/source.ts";
 import type { Host } from "../host.ts";
+import { kvRecords } from "../kv-records.ts";
 import { count, n } from "../numbers.ts";
 import { row, relative, type Row } from "../status/view.ts";
 import { FIRST } from "../work/chooser.ts";
@@ -150,15 +151,9 @@ async function checkPairs(host: Host, stashdb: CatalogueSource, ids: string[], n
   return ids.slice(batch.length);
 }
 
-export async function readThePornDBSync(host: Host): Promise<SyncState> {
-  try {
-    const raw = await host.kv.get(SYNC_STATE_KEY);
-    const parsed = raw ? (JSON.parse(raw) as SyncState) : null;
-    return parsed?.v === 1 ? parsed : { v: 1 };
-  } catch {
-    return { v: 1 };
-  }
-}
+const states = kvRecords<SyncState>((v) => v.v === 1, () => ({ v: 1 }));
+/** Where the sync is. Throws when storage fails: begun again at nothing, it would pass over the days between. */
+export const readThePornDBSync = (host: Host): Promise<SyncState> => states.read(host.kv, SYNC_STATE_KEY);
 
 const writeState = (host: Host, state: SyncState) => host.kv.put(SYNC_STATE_KEY, JSON.stringify(state));
 

@@ -40,12 +40,12 @@
 //   from such an install, no day is walked until it is back (`key-removed.ts`).
 
 import { catalogueHoldsStashDbScenes } from "../catalogue/state-key.ts";
+import { kvRecords } from "../kv-records.ts";
 import { readApiKey } from "../stashdb/key.ts";
 import { readThePornDBKeptByDateDays, readThePornDBRecentDays } from "../catalogue/scope.ts";
 import { noteSetup } from "../status/setup.ts";
 import type { Host } from "../host.ts";
 import { n } from "../numbers.ts";
-import { readJSON } from "../storage.ts";
 import { FIRST, QUEUE, type Level } from "../work/chooser.ts";
 import { QUEUE_PERIOD_MS, stopped, type Task, type TaskStep } from "../work/task.ts";
 import { PER_PAGE, REQUEST_GAP_MS } from "./client.ts";
@@ -101,7 +101,8 @@ export const AGAIN_AT = [7, 30] as const;
 const LATE_DAYS = 7;
 const LAST_AGE = AGAIN_AT.at(-1)!;
 
-const readWindow = async (host: Host): Promise<Window> => (await readJSON<Window>(host.kv, WINDOW_KEY, (v) => v?.v === 1 && Array.isArray(v.walked))) ?? { v: 1, walked: [], kept: 0 };
+const windowKept = kvRecords<Window>((v) => v.v === 1 && Array.isArray(v.walked), () => ({ v: 1, walked: [], kept: 0 }));
+const readWindow = (host: Host): Promise<Window> => windowKept.read(host.kv, WINDOW_KEY);
 
 /** The window's days, newest first: the `days` before today (UTC). */
 function windowDays(days: number, now: number): string[] {
@@ -244,7 +245,7 @@ export async function windowStep(host: Host, now: number): Promise<TaskStep> {
   } else if (first) Object.assign(next, { day, page: walked.next!.page, ...(walked.next!.list !== "scenes" ? { list: walked.next!.list } : {}) });
   else next.rewalk = { day, page: walked.next!.page, kept: dayKept, ...(walked.next!.list !== "scenes" ? { list: walked.next!.list } : {}) };
   if (Object.keys(again).length > 0) next.again = again;
-  await host.kv.put(WINDOW_KEY, JSON.stringify(next));
+  await windowKept.change(host.kv, WINDOW_KEY, () => next);
   if (total > 0) await noteSetup(host, "newScenesKept", now);
   const said = first ? `Kept ${n(dayKept)} of ThePornDB's releases of ${day}` : `Kept ${n(dayKept)} more of ThePornDB's releases of ${day}, walked again`;
   const left = due.length + dueAgain.length - (ended ? 1 : 0);

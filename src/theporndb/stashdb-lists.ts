@@ -25,6 +25,7 @@
 import { sourceOfId } from "../catalogue/scene-id.ts";
 import type { CatalogueSource } from "../catalogue/source.ts";
 import type { Host, KvService } from "../host.ts";
+import { isKeyed, kvRecords } from "../kv-records.ts";
 import { fnv1a, fnvBucket } from "../local/store.ts";
 import { readJSON } from "../storage.ts";
 import { RESULT_CAP, type ThePornDB } from "./client.ts";
@@ -41,12 +42,12 @@ export const MORE_SHARE = 0.1;
 
 /** The StashDB Studios' twins: `theporndb/pair/stashdb-studio/<hh>`, by StashDB id. */
 export const STUDIO_TWINS_PREFIX = "theporndb/pair/stashdb-studio/";
-/** The verdicts: `theporndb/more/<hh>` (64), by the twin's `tpdb-` id. */
+/** The verdicts: `theporndb/more/<hh>` (64), by the twin's `tpdb-` id. A cache, read leniently: one that cannot be read is asked for again. */
 export const VERDICT_PREFIX = "theporndb/more/";
 const VERDICT_BUCKETS = 64;
 
 const lower = (id: string) => id.toLowerCase();
-const isRecord = (v: unknown) => typeof v === "object" && v !== null && !Array.isArray(v);
+const twinsKept = kvRecords<Record<string, string[]>>(isKeyed, () => ({}));
 const twinsKey = (stashId: string) => STUDIO_TWINS_PREFIX + fnvBucket(lower(stashId));
 const verdictKey = (twinId: string) => VERDICT_PREFIX + (fnv1a(lower(twinId)) % VERDICT_BUCKETS).toString(16).padStart(2, "0");
 
@@ -58,20 +59,18 @@ export function clearlyMore(thePornDB: number, stashDB: number): boolean {
 /** A ThePornDB Studio is surely this StashDB Studio (its name and site address agree): kept as its twin. Storage failing: noted again next time. */
 export async function noteStudioTwin(kv: KvService, stashId: string, tpdbId: string): Promise<void> {
   try {
-    const key = twinsKey(stashId);
-    const all = (await readJSON<Record<string, string[]>>(kv, key, isRecord)) ?? {};
-    const known = Array.isArray(all[lower(stashId)]) ? all[lower(stashId)]! : [];
-    if (known.includes(lower(tpdbId))) return;
-    all[lower(stashId)] = [...known, lower(tpdbId)];
-    await kv.put(key, JSON.stringify(all));
+    await twinsKept.change(kv, twinsKey(stashId), (all) => {
+      const known = Array.isArray(all[lower(stashId)]) ? all[lower(stashId)]! : [];
+      return known.includes(lower(tpdbId)) ? null : { ...all, [lower(stashId)]: [...known, lower(tpdbId)] };
+    });
   } catch {
-    // Storage full or busy.
+    // Storage full or busy: nothing written.
   }
 }
 
 /** The ThePornDB Studios surely this StashDB Studio, first noted first. */
 export async function studioTwinsOf(kv: Pick<KvService, "get">, stashId: string): Promise<string[]> {
-  const found = (await readJSON<Record<string, string[]>>(kv, twinsKey(stashId), isRecord))?.[lower(stashId)];
+  const found = (await twinsKept.read(kv, twinsKey(stashId)))[lower(stashId)];
   return Array.isArray(found) ? found : [];
 }
 
@@ -116,7 +115,7 @@ interface Verdict {
  */
 export async function twinVerdict(host: Host, tpdb: ThePornDB, stashdb: CatalogueSource, list: StashDbList, twinId: string, now: number): Promise<boolean | null> {
   const key = verdictKey(twinId);
-  const known = (await readJSON<Record<string, Verdict>>(host.kv, key, isRecord))?.[lower(twinId)];
+  const known = (await readJSON<Record<string, Verdict>>(host.kv, key, isKeyed))?.[lower(twinId)];
   if (known && typeof known.at === "number" && now - known.at < VERDICT_AGAIN_MS) return known.more === true;
   let verdict: Verdict;
   try {
@@ -133,7 +132,7 @@ export async function twinVerdict(host: Host, tpdb: ThePornDB, stashdb: Catalogu
   }
   try {
     // Read again just before the write: another twin of this key may have been judged meanwhile.
-    const all = (await readJSON<Record<string, Verdict>>(host.kv, key, isRecord)) ?? {};
+    const all = (await readJSON<Record<string, Verdict>>(host.kv, key, isKeyed)) ?? {};
     // A verdict past its month is dropped, so a key holds only the twins opened within it.
     for (const [id, v] of Object.entries(all)) if (!(now - v?.at < VERDICT_AGAIN_MS)) delete all[id];
     all[lower(twinId)] = verdict;

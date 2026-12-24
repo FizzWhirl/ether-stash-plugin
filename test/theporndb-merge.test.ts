@@ -31,7 +31,7 @@ import type { TpdbPerformer, TpdbScene, TpdbSite } from "../src/theporndb/client
 import { holdsThePornDBScenes, keepThePornDBScenes } from "../src/theporndb/keep.ts";
 import { THEPORNDB_KEY_SECRET } from "../src/theporndb/key.ts";
 import { sceneFromThePornDB } from "../src/theporndb/source.ts";
-import { thePornDBMergeStep, thePornDBMergeTask } from "../src/theporndb/merge.ts";
+import { mergeIntoStashDB, thePornDBMergeStep, thePornDBMergeTask } from "../src/theporndb/merge.ts";
 import { UPKEEP } from "../src/work/chooser.ts";
 import { endTurn, takeTurn } from "../src/theporndb/turns.ts";
 import { thePornDBSyncStep } from "../src/theporndb/sync.ts";
@@ -434,6 +434,48 @@ describe("a StashDB key added later: ThePornDB Scenes StashDB holds are Merged",
     await runBackgroundWork(w);
     assert.deepEqual(await listed(w), [S1]);
     assert.deepEqual(await history(w, S1), [2, 0, 300, 80], "moved once");
+  }));
+
+  it("a Viewer's history waits, and is moved, when the log could not be read on their request", withClock(T0, async () => {
+    const w = await install([booty]);
+    await watch(w, BOOTY);
+    w.addStashDB();
+    await runBackgroundWork(w);
+    const get = w.h.kv.get.bind(w.h.kv);
+    for (const key of ["theporndb/merge/log/0", "theporndb/merge/log", "theporndb/merge/viewer/12"]) {
+      w.h.kv.get = (k: string) => {
+        if (k === key) throw new Error("storage busy");
+        return get(k);
+      };
+      assert.deepEqual(await history(w, S1), [0, 0, null, null], `${key}: answered without it`);
+    }
+    w.h.kv.get = get;
+    assert.deepEqual(await history(w, S1), [2, 0, 300, 80], "moved on the next request");
+  }));
+
+  it("a damaged log is put together again from its Merges, so a later one reaches a Viewer who moved the first", withClock(T0, async () => {
+    const w = await install([booty, late]);
+    await watch(w, BOOTY);
+    await watch(w, LATE);
+    w.addStashDB();
+    await runBackgroundWork(w);
+    assert.deepEqual(await history(w, S1), [2, 0, 300, 80]);
+    await w.h.kv.put("theporndb/merge/log", "{");
+    const LATER = "0193a6c2-6a4f-7c11-9e0a-3b2c1d4e5f61";
+    await mergeIntoStashDB(w.h, LATE, { ...stashBooty(), id: LATER, title: "Late Checkout", release_date: "2026-12-14" }, Date.now());
+    assert.deepEqual(await history(w, LATER), [2, 0, 300, 80]);
+  }));
+
+  it("a Merge after a damaged log key is logged at its own number", withClock(T0, async () => {
+    const w = await install([booty, late]);
+    await watch(w, LATE);
+    w.addStashDB();
+    await runBackgroundWork(w);
+    await w.h.kv.put("theporndb/merge/log/0", "[{");
+    await history(w, S1);
+    const LATER = "0193a6c2-6a4f-7c11-9e0a-3b2c1d4e5f61";
+    await mergeIntoStashDB(w.h, LATE, { ...stashBooty(), id: LATER, title: "Late Checkout", release_date: "2026-12-14" }, Date.now());
+    assert.deepEqual(await history(w, LATER), [2, 0, 300, 80]);
   }));
 
   it("hides the item on the next run when hiding it failed after its Merge was logged", withClock(T0, async () => {

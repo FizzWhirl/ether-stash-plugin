@@ -18,6 +18,7 @@
 
 import { sourceOfId } from "../catalogue/scene-id.ts";
 import type { KvService } from "../host.ts";
+import { isKeyed, kvRecords } from "../kv-records.ts";
 import { fnvBucket } from "../local/store.ts";
 import type { StashPerformerRef } from "../stashdb/client.ts";
 
@@ -48,54 +49,35 @@ const lower = (id: string) => id.toLowerCase();
 const pairsKey = (tpdbId: string) => PAIRS_PREFIX + fnvBucket(lower(tpdbId));
 const twinsKey = (stashId: string) => TWINS_PREFIX + fnvBucket(lower(stashId));
 
-/**
- * A key read as JSON: null when absent, unreadable or not of the shape. Unlike `storage.ts`'s
- * `readJSON`, storage failing throws: an unstar must not go on without the pairing (`viewer-state.ts`).
- */
-async function readKey<T>(kv: Pick<KvService, "get">, key: string, fits: (v: T) => boolean): Promise<T | null> {
-  const raw = await kv.get(key);
-  try {
-    const parsed = raw ? (JSON.parse(raw) as T | null) : null;
-    return parsed !== null && fits(parsed) ? parsed : null;
-  } catch {
-    return null;
-  }
-}
-const readPairs = async (kv: Pick<KvService, "get">, key: string): Promise<Pairs> =>
-  (await readKey<Pairs>(kv, key, (v) => typeof v === "object" && v !== null && !Array.isArray(v))) ?? {};
-const readTwins = async (kv: Pick<KvService, "get">, key: string): Promise<Twins> =>
-  (await readKey<Twins>(kv, key, (v) => v?.v === 1 && typeof v.twins === "object" && typeof v.merged === "object")) ?? { v: 1, twins: {}, merged: {} };
+// Both strict: an unstar must not go on without the pairing either (`viewer-state.ts`).
+const pairsKept = kvRecords<Pairs>(isKeyed, () => ({}));
+const twinsKept = kvRecords<Twins>((v) => v.v === 1 && isKeyed(v.twins) && isKeyed(v.merged), () => ({ v: 1, twins: {}, merged: {} }));
 
 /** A ThePornDB Performer's pairing, or null when none was decided. */
 export async function readPair(kv: Pick<KvService, "get">, tpdbId: string): Promise<PerformerPair | null> {
-  const pair = (await readPairs(kv, pairsKey(tpdbId)))[lower(tpdbId)];
+  const pair = (await pairsKept.read(kv, pairsKey(tpdbId)))[lower(tpdbId)];
   return pair?.v === 1 && typeof pair.at === "number" ? pair : null;
 }
 
 /** Records a ThePornDB Performer's pairing (or that none was found); a pairing also on StashDB's side. */
 export async function writePair(kv: KvService, tpdbId: string, stashdb: StashPerformerRef | null, now: number): Promise<void> {
-  const key = pairsKey(tpdbId);
-  const pairs = await readPairs(kv, key);
-  pairs[lower(tpdbId)] = { v: 1, at: now, stashdb };
-  await kv.put(key, JSON.stringify(pairs));
+  await pairsKept.change(kv, pairsKey(tpdbId), (pairs) => ({ ...pairs, [lower(tpdbId)]: { v: 1, at: now, stashdb } }));
   if (stashdb) await ensureTwin(kv, stashdb.id, tpdbId);
 }
 
 /** `id` is among the ids that are this StashDB Performer: written when missing. */
 export async function ensureTwin(kv: KvService, stashId: string, id: string): Promise<void> {
-  const key = twinsKey(stashId);
-  const t = await readTwins(kv, key);
-  const ids = t.twins[lower(stashId)] ?? [];
-  if (ids.includes(lower(id))) return;
-  t.twins[lower(stashId)] = [...ids, lower(id)];
-  await kv.put(key, JSON.stringify(t));
+  await twinsKept.change(kv, twinsKey(stashId), (t) => {
+    const ids = t.twins[lower(stashId)] ?? [];
+    return ids.includes(lower(id)) ? null : { ...t, twins: { ...t.twins, [lower(stashId)]: [...ids, lower(id)] } };
+  });
 }
 
 /** The StashDB Performer alive for this id: the one StashDB merged it into, as far as known (`repointPairs`). */
 async function survivorOf(kv: Pick<KvService, "get">, stashId: string): Promise<string> {
   let id = lower(stashId);
   for (let hop = 0; hop < 8; hop++) {
-    const next = (await readTwins(kv, twinsKey(id))).merged[id];
+    const next = (await twinsKept.read(kv, twinsKey(id))).merged[id];
     if (!next) break;
     id = next;
   }
@@ -108,7 +90,7 @@ async function survivorOf(kv: Pick<KvService, "get">, stashId: string): Promise<
  */
 export async function idsOfStashDbPerformer(kv: Pick<KvService, "get">, stashId: string): Promise<string[]> {
   const alive = await survivorOf(kv, stashId);
-  return [...new Set([lower(stashId), alive, ...((await readTwins(kv, twinsKey(alive))).twins[alive] ?? [])])];
+  return [...new Set([lower(stashId), alive, ...((await twinsKept.read(kv, twinsKey(alive))).twins[alive] ?? [])])];
 }
 
 /** Whether any pairing with a StashDB Performer is kept (one storage list): the sync's weekly check has something to do. */
@@ -122,7 +104,7 @@ export async function anyPairings(kv: Pick<KvService, "list">): Promise<boolean>
 
 /** The StashDB Performers paired with ThePornDB ones in one bucket (`PAIR_BUCKETS`). */
 export async function pairedStashDbPerformersIn(kv: Pick<KvService, "get">, bucket: string): Promise<string[]> {
-  const t = await readTwins(kv, TWINS_PREFIX + bucket);
+  const t = await twinsKept.read(kv, TWINS_PREFIX + bucket);
   return Object.entries(t.twins).filter(([, ids]) => ids.some((id) => sourceOfId(id) === "theporndb")).map(([id]) => id);
 }
 
@@ -133,33 +115,32 @@ export async function pairedStashDbPerformersIn(kv: Pick<KvService, "get">, buck
  */
 export async function repointPairs(kv: KvService, from: string, to: StashPerformerRef, now: number): Promise<void> {
   const fromKey = twinsKey(from);
-  const ids = (await readTwins(kv, fromKey)).twins[lower(from)] ?? [];
+  const ids = (await twinsKept.read(kv, fromKey)).twins[lower(from)] ?? [];
   for (const id of ids) {
     if (sourceOfId(id) === "theporndb") await writePair(kv, id, to, now);
     else await ensureTwin(kv, to.id, id);
   }
   await ensureTwin(kv, to.id, from);
-  const t = await readTwins(kv, fromKey);
-  delete t.twins[lower(from)];
-  t.merged[lower(from)] = lower(to.id);
-  await kv.put(fromKey, JSON.stringify(t));
+  await twinsKept.change(kv, fromKey, (t) => {
+    const { [lower(from)]: _gone, ...twins } = t.twins;
+    return { ...t, twins, merged: { ...t.merged, [lower(from)]: lower(to.id) } };
+  });
 }
 
 /**
- * These Performer ids with every id that is the same Performer (a Scene kept before a pairing, or
+ * This Performer's id with every id that is the same Performer (a Scene kept before a pairing, or
  * before a StashDB merge, names the other): a `tpdb-` id's StashDB Performer and theirs, a StashDB
- * id's. A read or two an id.
+ * id's. A read or two. Throws when storage fails.
  */
+export async function twinsOfPerformer(kv: Pick<KvService, "get">, id: string): Promise<string[]> {
+  const stash = sourceOfId(id) === "theporndb" ? (await readPair(kv, id))?.stashdb?.id : sourceOfId(id) === "stashdb" ? id : undefined;
+  return [...new Set([id, ...(stash ? await idsOfStashDbPerformer(kv, stash) : [])])];
+}
+
+/** These Performers' ids and their twins' (`twinsOfPerformer`), for a Viewer's list: storage busy, that id's own Scenes only. */
 export async function performerTwins(kv: Pick<KvService, "get">, ids: string[]): Promise<string[]> {
   const out = new Set(ids);
-  for (const id of ids) {
-    try {
-      const stash = sourceOfId(id) === "theporndb" ? (await readPair(kv, id))?.stashdb?.id : sourceOfId(id) === "stashdb" ? id : undefined;
-      if (stash) for (const twin of await idsOfStashDbPerformer(kv, stash)) out.add(twin);
-    } catch {
-      // Storage busy: this id's own Scenes only.
-    }
-  }
+  for (const id of ids) for (const twin of await twinsOfPerformer(kv, id).catch(() => [])) out.add(twin);
   return [...out];
 }
 

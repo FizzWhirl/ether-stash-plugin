@@ -29,7 +29,7 @@ export async function editorOptions(host: Host, key: string, q: string): Promise
   if (!kind) return null;
   const text = q.trim();
   if (!text) return [];
-  const apiKey = await readApiKey(host);
+  const apiKey = await readApiKey(host).catch(() => null);
   if (!apiKey) return [];
   return catalogueOptions(stashdbFor(host, apiKey), kind, text).catch(() => [] as Option[]);
 }

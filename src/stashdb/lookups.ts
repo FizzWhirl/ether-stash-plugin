@@ -44,7 +44,7 @@ async function lookingUp(host: Host): Promise<string | null> {
   const key = await readApiKey(host);
   if (!key) return null;
   const settings = await readSettings(host);
-  return settings && !stashDbAllKept(settings) ? key : null;
+  return !stashDbAllKept(settings) ? key : null;
 }
 
 /** What to import's filters as a lookup keeps by them: the Scope's date left out. */

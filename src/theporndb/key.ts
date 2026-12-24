@@ -11,7 +11,9 @@
 
 import { duration } from "../catalogue/build-timing.ts";
 import { THEPORNDB_KEY_PLACE } from "../catalogue/integration.ts";
+import { readSettings } from "../catalogue/scope.ts";
 import type { Host } from "../host.ts";
+import { readSecret } from "../secret.ts";
 import { noteKeyAnswer } from "../status/setup.ts";
 import { createThePornDB, MOST_BORROWED_MS, ThePornDBError, type ThePornDB } from "./client.ts";
 import { thePornDBWaiting } from "./refusals.ts";
@@ -24,24 +26,13 @@ export const THEPORNDB_ENABLED_SETTING = `integration.${THEPORNDB_INTEGRATION_KE
 
 /** Whether ThePornDB's card is on. Ether always sends the setting; a host without it (a test's) is on. */
 export async function thePornDBOn(host: Host): Promise<boolean> {
-  try {
-    return (await host.settings?.get())?.[THEPORNDB_ENABLED_SETTING] !== false;
-  } catch {
-    return true;
-  }
+  return (await readSettings(host))[THEPORNDB_ENABLED_SETTING] !== false;
 }
 /** The card's Test connection (`ContentIntegration.testRoute`: one segment after `setup/`). */
 export const THEPORNDB_TEST_ROUTE = `/ether/v1/setup/${THEPORNDB_INTEGRATION_KEY}`;
 
-/** The saved token, or null. */
-export async function readThePornDBKey(host: Host): Promise<string | null> {
-  try {
-    const value = await host.secret?.get(THEPORNDB_KEY_SECRET);
-    return typeof value === "string" && value.trim() !== "" ? value.trim() : null;
-  } catch {
-    return null;
-  }
-}
+/** The saved token, or null when none is saved. Throws when Ether cannot tell. */
+export const readThePornDBKey = (host: Host): Promise<string | null> => readSecret(host, THEPORNDB_KEY_SECRET);
 
 /** A client with the saved token, paced with the rest of the pool through the install's storage. */
 export function thePornDBFor(host: Host, apiKey: string): ThePornDB {

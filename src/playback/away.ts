@@ -110,7 +110,7 @@ export async function awayCap(host: Host, sceneId: string, now = Date.now()): Pr
   return ownerAwayCap(host);
 }
 
-/** The owner's cap away from home (lines), or 0 for none. */
+/** The owner's cap away from home (lines), or 0 for none; the default while the settings cannot be read, as a Play waits on this. */
 export async function ownerAwayCap(host: Host): Promise<number> {
   let raw: unknown;
   try {

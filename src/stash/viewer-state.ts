@@ -22,7 +22,7 @@ import type { Host, KindItemState, KvService } from "../host.ts";
 import { utf8Length } from "../catalogue/item.ts";
 import { KIND } from "../catalogue/kind.ts";
 import { LOCAL_SCENE_PREFIX, THEPORNDB_PREFIX } from "../catalogue/scene-id.ts";
-import { putMakingRoom } from "../playback/store.ts";
+import { isKeyed, kvRecords } from "../kv-records.ts";
 import { asPairedPerformers } from "../theporndb/performer-pair-store.ts";
 import type { SceneState } from "./stash-scene.ts";
 
@@ -114,16 +114,18 @@ export function stateOf(w: Watched | undefined): SceneState {
   };
 }
 
-async function readJSON<T>(kv: KvService, key: string, empty: T): Promise<T> {
-  const raw = await kv.get(key);
-  if (!raw) return empty;
-  try {
-    const parsed = JSON.parse(raw) as unknown;
-    return parsed && typeof parsed === "object" ? (parsed as T) : empty;
-  } catch {
-    return empty;
-  }
+// Each strict (`kv-records.ts`): a Viewer's change never writes over what could not be read.
+const watchKept = kvRecords<Record<string, Watched>>(isKeyed, () => ({}), { dropEmpty: true });
+const favouritesKept = kvRecords<Partial<Favourites> & { ratings?: Partial<Ratings> }>(isKeyed, () => ({}));
+/** One Scene's record in its group changed; what is back to the default is dropped, so an unrated, unplayed Scene takes no room. */
+function changed(group: Record<string, Watched>, id: string, change: (w: Watched) => Watched): Watched {
+  const next = change({ ...(group[id] ?? {}) });
+  for (const k of Object.keys(next) as (keyof Watched)[]) if (next[k] === undefined || next[k] === 0) delete next[k];
+  if (Object.keys(next).length === 0) delete group[id];
+  else group[id] = next;
+  return next;
 }
+const presetsKept = kvRecords<Preset[]>(Array.isArray, () => []);
 
 /** One Viewer's history and Favourites. */
 /**
@@ -161,7 +163,7 @@ export class ViewerState {
   /** The state of each of these Scenes, reading each group once, with Ether's plays and ratings. */
   async scenes(ids: string[]): Promise<Map<string, SceneState>> {
     const keys = [...new Set(ids.map((id) => watchKey(this.viewer, id)))];
-    const groups = await Promise.all(keys.map((k) => readJSON<Record<string, Watched>>(this.kv, k, {})));
+    const groups = await Promise.all(keys.map((k) => watchKept.read(this.kv, k)));
     const all = Object.assign({}, ...groups) as Record<string, Watched>;
     const shared = new Map<string, KindItemState>();
     if (this.ether && ids.length > 0) {
@@ -176,16 +178,13 @@ export class ViewerState {
 
   /** Change one Scene's record and save it; returns the new record. A play or rating is Ether's too. */
   async update(sceneId: string, change: (w: Watched) => Watched): Promise<Watched> {
-    const key = watchKey(this.viewer, sceneId);
-    const group = await readJSON<Record<string, Watched>>(this.kv, key, {});
-    const before = { ...(group[sceneId] ?? {}) };
-    const next = change({ ...(group[sceneId] ?? {}) });
-    // Drop what is back to the default, so an unrated, unplayed Scene takes no room.
-    for (const k of Object.keys(next) as (keyof Watched)[]) if (next[k] === undefined || next[k] === 0) delete next[k];
-    if (Object.keys(next).length === 0) delete group[sceneId];
-    else group[sceneId] = next;
-    if (Object.keys(group).length === 0) await this.kv.delete(key);
-    else await putMakingRoom(this.kv, key, JSON.stringify(group));
+    let before: Watched = {};
+    let next: Watched = {};
+    await watchKept.change(this.kv, watchKey(this.viewer, sceneId), (group) => {
+      before = { ...(group[sceneId] ?? {}) };
+      next = changed(group, sceneId, change);
+      return group;
+    });
     if (this.ether) {
       // Best-effort: Ether's stores are a mirror here; a failure leaves the add-on's record as it is.
       if ((next.plays ?? 0) > (before.plays ?? 0)) await this.ether.played(sceneId).catch(() => undefined);
@@ -197,7 +196,7 @@ export class ViewerState {
   /** These Scenes' records (the add-on's own, not Ether's), reading each group once. */
   async records(ids: string[]): Promise<Record<string, Watched>> {
     const keys = [...new Set(ids.map((id) => watchKey(this.viewer, id)))];
-    const all = Object.assign({}, ...(await Promise.all(keys.map((k) => readJSON<Record<string, Watched>>(this.kv, k, {}))))) as Record<string, Watched>;
+    const all = Object.assign({}, ...(await Promise.all(keys.map((k) => watchKept.read(this.kv, k))))) as Record<string, Watched>;
     return Object.fromEntries(ids.flatMap((id) => (all[id] ? [[id, all[id]]] : [])));
   }
 
@@ -210,21 +209,16 @@ export class ViewerState {
     const byKey = new Map<string, [string, (w: Watched) => Watched][]>();
     for (const [id, change] of changes) byKey.set(watchKey(this.viewer, id), [...(byKey.get(watchKey(this.viewer, id)) ?? []), [id, change]]);
     for (const [key, entries] of byKey) {
-      const group = await readJSON<Record<string, Watched>>(this.kv, key, {});
-      for (const [id, change] of entries) {
-        const next = change({ ...(group[id] ?? {}) });
-        for (const k of Object.keys(next) as (keyof Watched)[]) if (next[k] === undefined || next[k] === 0) delete next[k];
-        if (Object.keys(next).length === 0) delete group[id];
-        else group[id] = next;
-      }
-      if (Object.keys(group).length === 0) await this.kv.delete(key);
-      else await putMakingRoom(this.kv, key, JSON.stringify(group));
+      await watchKept.change(this.kv, key, (group) => {
+        for (const [id, change] of entries) changed(group, id, change);
+        return group;
+      });
     }
   }
 
   /** Every Scene this Viewer has a record for (all 16 groups). */
   async all(): Promise<Record<string, Watched>> {
-    const groups = await Promise.all([...HEX].map((h) => readJSON<Record<string, Watched>>(this.kv, `watch/${this.viewer}/${h}`, {})));
+    const groups = await Promise.all([...HEX].map((h) => watchKept.read(this.kv, `watch/${this.viewer}/${h}`)));
     return Object.assign({}, ...groups) as Record<string, Watched>;
   }
 
@@ -236,7 +230,7 @@ export class ViewerState {
    * fails it, rather than leave a ThePornDB id to fold back after an unstar.
    */
   private async personal(strict = false): Promise<{ favourites: Favourites; ratings: Ratings }> {
-    const f = await readJSON<Partial<Favourites> & { ratings?: Partial<Ratings> }>(this.kv, favouritesKey(this.viewer), {});
+    const f = await favouritesKept.read(this.kv, favouritesKey(this.viewer));
     const read = {
       favourites: { performer: f.performer ?? [], studio: f.studio ?? [], tag: f.tag ?? [] },
       ratings: { performer: f.ratings?.performer ?? {}, studio: f.ratings?.studio ?? {} },
@@ -247,7 +241,7 @@ export class ViewerState {
   }
 
   private async savePersonal(p: { favourites: Favourites; ratings: Ratings }): Promise<void> {
-    await putMakingRoom(this.kv, favouritesKey(this.viewer), JSON.stringify({ ...p.favourites, ratings: p.ratings }));
+    await favouritesKept.change(this.kv, favouritesKey(this.viewer), () => ({ ...p.favourites, ratings: p.ratings }));
   }
 
   async favourites(): Promise<Favourites> {
@@ -284,8 +278,7 @@ export class ViewerState {
   }
 
   async presets(): Promise<Preset[]> {
-    const list = await readJSON<Preset[]>(this.kv, presetsKey(this.viewer), []);
-    return Array.isArray(list) ? list : [];
+    return presetsKept.read(this.kv, presetsKey(this.viewer));
   }
 
   /** Save a new preset, or replace the one with the same id; returns what was stored. `PresetRefused` for one too large, or one past the 200th. */
@@ -301,7 +294,7 @@ export class ViewerState {
     }
     const rest = list.filter((p) => p.id !== id);
     if (rest.length >= MAX_PRESETS) throw new PresetRefused(`At most ${MAX_PRESETS} saved filters can be kept. Delete one to save another.`);
-    await putMakingRoom(this.kv, presetsKey(this.viewer), JSON.stringify([...rest, preset]));
+    await presetsKept.change(this.kv, presetsKey(this.viewer), () => [...rest, preset]);
     return preset;
   }
 
@@ -309,7 +302,7 @@ export class ViewerState {
     const list = await this.presets();
     const rest = list.filter((p) => p.id !== id);
     if (rest.length === list.length) return false;
-    await putMakingRoom(this.kv, presetsKey(this.viewer), JSON.stringify(rest));
+    await presetsKept.change(this.kv, presetsKey(this.viewer), () => rest);
     return true;
   }
 }
@@ -318,18 +311,19 @@ export class ViewerState {
  * Every Viewer's favourite Performers and Studios together (their StashDB ids), for work done for
  * nobody in particular (`playback/prewarm.ts`). Reads one key per Viewer; a key that does not
  * parse counts as no favourites.
+ * Storage failing throws: a Favourite missed would have its history's walk stopped and forgotten.
  */
 export async function allFavourites(kv: KvService): Promise<{ performer: Set<string>; studio: Set<string> }> {
   const out = { performer: new Set<string>(), studio: new Set<string>() };
   for (const key of await kv.list("favourites/")) {
-    const f = await readJSON<Partial<Favourites>>(kv, key, {});
+    const f = await favouritesKept.read(kv, key);
     for (const kind of ["performer", "studio"] as const) {
       const ids = f[kind];
       if (Array.isArray(ids)) for (const id of ids) if (typeof id === "string") out[kind].add(id);
     }
   }
   // A paired ThePornDB Performer is their StashDB one, as each Viewer's own read has it.
-  const paired = await asPairedPerformers(kv, [...out.performer]).catch(() => new Map<string, string>());
+  const paired = await asPairedPerformers(kv, [...out.performer]);
   out.performer = new Set([...out.performer].map((id) => paired.get(id) ?? id));
   return out;
 }

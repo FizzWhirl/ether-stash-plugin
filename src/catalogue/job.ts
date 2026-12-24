@@ -49,7 +49,7 @@ import { n } from "../numbers.ts";
 import { readShowUpcoming, splitUpcoming, todayOf, type UpcomingRule } from "./upcoming.ts";
 
 import { STATE_KEY } from "./state-key.ts";
-import { recentFrom, stashDbScopeUnchosen } from "./scope.ts";
+import { readSettings, recentFrom, stashDbScopeUnchosen } from "./scope.ts";
 
 export { STATE_KEY };
 
@@ -345,12 +345,8 @@ export async function catalogueWanted(host: Host, now: number): Promise<"sync" |
  * catalogue with What to import instead (`filters.ts`).
  */
 export async function readImportLimit(host: Host): Promise<number> {
-  try {
-    const value = (await host.settings?.get())?.importLimit;
-    return typeof value === "number" && Number.isFinite(value) && value > 0 ? Math.floor(value) : 0;
-  } catch {
-    return 0;
-  }
+  const value = (await readSettings(host)).importLimit;
+  return typeof value === "number" && Number.isFinite(value) && value > 0 ? Math.floor(value) : 0;
 }
 
 /** Whether the owner raised the import limit since the last full walk (0 is no limit). */
@@ -781,6 +777,8 @@ export async function catalogueStep(given: Host, options: JobOptions = {}): Prom
   const filters = await readFilters(host);
   const showUpcoming = await readShowUpcoming(host);
   const setting = await readImportLimit(host);
+  // Read with the rest, before anything is written: a step that stops here has done nothing.
+  const ahead = await preparesAhead(host);
   if (!state.run) await dropOrphanTally(host).catch(() => false);
   const countsMeta = await readMeta(host.kv).catch(() => null);
   const counted = Boolean(countsMeta?.live || countsMeta?.next);
@@ -919,7 +917,7 @@ export async function catalogueStep(given: Host, options: JobOptions = {}): Prom
     // queries (`stash/`), whose modules import this one.
     const { savedFilterCheck } = await import("../playback/prewarm-filters.ts");
     const savedFilters = savedFilterCheck(host, db, { performerIds: ITEM_SHAPE >= PERFORMER_IDS_SHAPE, featured: filters.list });
-    const queued = await queueForPrewarm(host.kv, scenes, (await preparesAhead(host)) ? PREWARM_PER_SYNC - (run.counts.queued ?? 0) : 0, Date.parse(now()), savedFilters);
+    const queued = await queueForPrewarm(host.kv, scenes, ahead ? PREWARM_PER_SYNC - (run.counts.queued ?? 0) : 0, Date.parse(now()), savedFilters);
     if (queued > 0) run.counts.queued = (run.counts.queued ?? 0) + queued;
   }
   if (walkingAll) {

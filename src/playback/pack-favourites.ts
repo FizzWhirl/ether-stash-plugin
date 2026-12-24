@@ -36,9 +36,11 @@
 // NZB itself.
 
 import { plural } from "../actions.ts";
+import { readSettings } from "../catalogue/scope.ts";
 import { countsSentence, endJobRun } from "../job-reply.ts";
 import { asJobHost } from "../catalogue/job.ts";
 import type { Host } from "../host.ts";
+import { isKeyed, kvRecords } from "../kv-records.ts";
 import type { SceneFacts } from "../matching/rule-f.ts";
 import type { StashDB } from "../stashdb/client.ts";
 import { allFavourites } from "../stash/viewer-state.ts";
@@ -71,7 +73,7 @@ import {
   type PackMatching,
   type PackWithdrawal,
 } from "./pack-matching.ts";
-import { dropPendingOf, notePendingMatch, readPackFileMatch, updatePackFileMatch, type PackFileMatch } from "./pack-match-record.ts";
+import { dropPendingOf, matchToWeigh, notePendingMatch, type PackFileMatch, updatePackFileMatch } from "./pack-match-record.ts";
 import { checkNextPackFile, DAILY_BUDGET_HINT, dropUnstarredChecks, packCheckDue, packChecksOutlook } from "./pack-checks.ts";
 import { playBeingPrepared } from "./prewarm.ts";
 import { candidatesOf, checkDescriptors, debridTorrent, descriptorOnly, keptKeyOf, markCached, releaseKey, studioWord, type Candidate } from "./search.ts";
@@ -96,12 +98,7 @@ export interface PackFavouritesLimits {
 }
 
 export async function limitsOf(host: Host): Promise<PackFavouritesLimits> {
-  let raw: Record<string, unknown> = {};
-  try {
-    raw = (await host.settings?.get()) ?? {};
-  } catch {
-    raw = {};
-  }
+  const raw = await readSettings(host);
   const num = (key: string, fallback: number, min: number) => {
     const v = raw[key];
     const n = typeof v === "number" ? v : typeof v === "string" && v.trim() !== "" ? Number(v) : NaN;
@@ -206,21 +203,15 @@ const runOf = (body: unknown): RunCounts => {
 
 const empty = (now: number): PackFavouritesState => ({ v: 1, done: {}, day: utcDay(now), grabs: 0 });
 
+const states = kvRecords<PackFavouritesState | null>((s) => s?.v === 1 && isKeyed(s.done), () => null);
+/** Where the job is. Throws when storage fails: begun again, it would list every favourite's packs again and count today's grabs from none. */
 export async function readPackFavouritesState(host: Host, now: number): Promise<PackFavouritesState> {
-  try {
-    const raw = await host.kv.get(STATE_KEY);
-    const s = raw ? (JSON.parse(raw) as PackFavouritesState) : null;
-    if (s && s.v === 1 && s.done && typeof s.done === "object") {
-      if (s.day !== utcDay(now)) {
-        s.day = utcDay(now);
-        s.grabs = 0;
-      }
-      return s;
-    }
-  } catch {
-    // Unreadable: start again.
+  const s = (await states.read(host.kv, STATE_KEY)) ?? empty(now);
+  if (s.day !== utcDay(now)) {
+    s.day = utcDay(now);
+    s.grabs = 0;
   }
-  return empty(now);
+  return s;
 }
 
 const write = (host: Host, s: PackFavouritesState) => host.kv.put(STATE_KEY, JSON.stringify(s));
@@ -670,7 +661,7 @@ async function matchPack({ job, pass }: MatchingCall): Promise<string> {
   // Weighed against the Pack's record (another favourite's Match, or this one's before), so one
   // Scene at most holds each file; the record (which Scene each file went to, for a wrong length's
   // next file, `applyVerdict`) is kept once the Scenes are written, as pending until then.
-  const { changes, writes, withdrawals } = weighMatch(pack, (await readPackFileMatch(job, m.key)) ?? {}, m);
+  const { changes, writes, withdrawals } = weighMatch(pack, await matchToWeigh(job, m.key), m);
   pass.toWithdraw = [...(pass.toWithdraw ?? []), ...withdrawals];
   pass.toWrite = [...(pass.toWrite ?? []), ...writes];
   if (Object.keys(changes).length > 0) {

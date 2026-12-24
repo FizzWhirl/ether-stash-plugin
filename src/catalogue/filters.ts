@@ -17,7 +17,7 @@ import type { StashDB, StashScene } from "../stashdb/client.ts";
 import { ageAt, sceneDuration } from "./item.ts";
 import { readApiKey, stashdbFor } from "../stashdb/key.ts";
 import { readThePornDBKey, thePornDBFor } from "../theporndb/key.ts";
-import { scopeIn, scopeNarrowed, type StashDbScope } from "./scope.ts";
+import { readSettings, scopeIn, scopeNarrowed, type StashDbScope } from "./scope.ts";
 
 /** StashDB's Performer genders, as the settings list them. */
 export const GENDER_VALUES = ["FEMALE", "MALE", "TRANSGENDER_FEMALE", "TRANSGENDER_MALE", "INTERSEX", "NON_BINARY"] as const;
@@ -97,32 +97,32 @@ function listedGenders(picked: unknown, required: string[]): string[] {
   return list.length > 0 ? list : required;
 }
 
+/** What to import, as the Owner set it. Throws when the settings cannot be read (`readSettings`). */
 export async function readFilters(host: Host): Promise<CatalogueFilters> {
-  try {
-    const s = ((await host.settings?.get()) ?? {}) as Record<string, unknown>;
-    const chosen = (value: string) => GENDER_VALUES.filter((g) => s[GENDER_SETTING(g)] === value);
-    const keep = chosen("required");
-    const out: CatalogueFilters = { keep, drop: chosen("excluded"), list: listedGenders(s[LIST_GENDERS_SETTING], keep) };
-    const minAge = whole(s[SCOPE_SETTINGS.minAge]);
-    const maxAge = whole(s[SCOPE_SETTINGS.maxAge]);
-    if (minAge) out.minAge = minAge;
-    if (maxAge) out.maxAge = maxAge;
-    // The year applies only on the Scope "From a year on".
-    const scope = scopeIn(s);
-    const fromYear = scope?.kind === "fromYear" ? scope.year : 0;
-    if (scope?.kind === "recent") out.recentDays = scope.days;
-    const minMinutes = whole(s[SCOPE_SETTINGS.minMinutes]);
-    const noTags = names(s[SCOPE_SETTINGS.noTags]);
-    const noStudios = names(s[SCOPE_SETTINGS.noStudios]);
-    if (fromYear) out.fromYear = fromYear;
-    if (minMinutes) out.minMinutes = minMinutes;
-    if (noTags.length) out.noTags = noTags;
-    if (noStudios.length) out.noStudios = noStudios;
-    return out;
-  } catch {
-    return NO_FILTERS;
-  }
+  const s = await readSettings(host);
+  const chosen = (value: string) => GENDER_VALUES.filter((g) => s[GENDER_SETTING(g)] === value);
+  const keep = chosen("required");
+  const out: CatalogueFilters = { keep, drop: chosen("excluded"), list: listedGenders(s[LIST_GENDERS_SETTING], keep) };
+  const minAge = whole(s[SCOPE_SETTINGS.minAge]);
+  const maxAge = whole(s[SCOPE_SETTINGS.maxAge]);
+  if (minAge) out.minAge = minAge;
+  if (maxAge) out.maxAge = maxAge;
+  // The year applies only on the Scope "From a year on".
+  const scope = scopeIn(s);
+  const fromYear = scope?.kind === "fromYear" ? scope.year : 0;
+  if (scope?.kind === "recent") out.recentDays = scope.days;
+  const minMinutes = whole(s[SCOPE_SETTINGS.minMinutes]);
+  const noTags = names(s[SCOPE_SETTINGS.noTags]);
+  const noStudios = names(s[SCOPE_SETTINGS.noStudios]);
+  if (fromYear) out.fromYear = fromYear;
+  if (minMinutes) out.minMinutes = minMinutes;
+  if (noTags.length) out.noTags = noTags;
+  if (noStudios.length) out.noStudios = noStudios;
+  return out;
 }
+
+/** The genders a Viewer's Performers screens list; everyone while the settings cannot be read, as a list answers whatever else fails. */
+export const listedForViewer = (host: Host): Promise<string[]> => readFilters(host).then((f) => f.list, () => []);
 
 /**
  * What to import without the Scope's date (the year or the Recent days): a lookup's, a Favourite's

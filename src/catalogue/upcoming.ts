@@ -22,13 +22,17 @@
 
 import type { Host, KvService } from "../host.ts";
 import type { StashScene } from "../stashdb/client.ts";
+import { isKeyed, kvRecords } from "../kv-records.ts";
 import { readJSON } from "../storage.ts";
+import { readSettings } from "./scope.ts";
 
 export const UPCOMING_KEY = "catalogue/upcoming";
 export const SHOW_UPCOMING_SETTING = "showUpcoming";
 
 /** The kept Scenes by id, each StashDB's latest copy. */
 type Kept = Record<string, StashScene>;
+/** Nothing else brings a kept Scene back on its day, so a list that cannot be read stops the write step. */
+const keptScenes = kvRecords<Kept>(isKeyed, () => ({}), { dropEmpty: true });
 
 /** Today in UTC, as StashDB writes a date (`YYYY-MM-DD`). */
 export const todayOf = (nowMs: number) => new Date(nowMs).toISOString().slice(0, 10);
@@ -43,12 +47,7 @@ export function isUpcoming(scene: Pick<StashScene, "release_date">, today: strin
 
 /** Whether the Owner lists Scenes before their release date (off unless set). */
 export async function readShowUpcoming(host: Host): Promise<boolean> {
-  try {
-    const s = ((await host.settings?.get()) ?? {}) as Record<string, unknown>;
-    return s[SHOW_UPCOMING_SETTING] === true;
-  } catch {
-    return false;
-  }
+  return (await readSettings(host))[SHOW_UPCOMING_SETTING] === true;
 }
 
 /** How a write step treats Scenes dated after today. */
@@ -86,7 +85,7 @@ export interface UpcomingSplit {
  * nothing itself: the caller does, after its write (`store`).
  */
 export async function splitUpcoming(kv: KvService, upserts: StashScene[], deletes: string[], local: Set<string>, { today, showAll, releaseDue, leftKept }: UpcomingRule): Promise<UpcomingSplit> {
-  const before = (await readJSON<Kept>(kv, UPCOMING_KEY, (v) => typeof v === "object" && v !== null && !Array.isArray(v))) ?? {};
+  const before = await keptScenes.read(kv, UPCOMING_KEY);
   const kept: Kept = { ...before };
   let changed = false;
   const write: StashScene[] = [];
@@ -128,8 +127,7 @@ export async function splitUpcoming(kv: KvService, upserts: StashScene[], delete
       changed = true;
     }
     if (!changed) return staying;
-    if (Object.keys(kept).length === 0) await kv.delete(UPCOMING_KEY);
-    else await kv.put(UPCOMING_KEY, JSON.stringify(kept));
+    await keptScenes.change(kv, UPCOMING_KEY, () => kept);
     return staying;
   };
   return { write, keptBack, store };

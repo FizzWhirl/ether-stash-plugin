@@ -35,6 +35,7 @@
 import { heldSceneItem } from "../catalogue/held-item.ts";
 import { sourceOfId } from "../catalogue/scene-id.ts";
 import type { Host, KindItemInput, KvService } from "../host.ts";
+import { isKeyed, kvRecords } from "../kv-records.ts";
 import { LOCAL_FILE_FIELD } from "../local/file-marks.ts";
 import { LocalFileStore } from "../local/store.ts";
 import type { PackFileMatch } from "../playback/pack-match-record.ts";
@@ -42,7 +43,6 @@ import { MAX_LIST_VALUES, type StashHints } from "../catalogue/item.ts";
 import { allFavourites, type Watched } from "../stash/viewer-state.ts";
 import { ofWalkedHistory, stashDbHistoryWalks, type WalkedScene } from "../stashdb/history.ts";
 import { thePornDBHistoryWalks } from "../theporndb/history.ts";
-import { readJSON } from "../storage.ts";
 import { mergedIntoScene } from "../theporndb/merged.ts";
 import { asPairedPerformers } from "../theporndb/performer-pair-store.ts";
 import { studioTwins } from "../theporndb/stashdb-lists.ts";
@@ -92,12 +92,14 @@ export function heldSceneOf(item: KindItemInput): HeldScene {
 
 const touchedWatch = (w: Watched) => (w.plays ?? 0) > 0 || (w.o ?? 0) > 0 || (w.rating ?? 0) > 0 || (w.resume ?? 0) > 0 || (w.duration ?? 0) > 0;
 
+const watchKept = kvRecords<Record<string, Watched>>(isKeyed, () => ({}));
+const matchKept = kvRecords<PackFileMatch>(isKeyed, () => ({}));
+
 /** Every Scene some Viewer's Watch history has a play, O, resume point or rating of. */
 async function watchedScenes(kv: KvService): Promise<Set<string>> {
   const out = new Set<string>();
   for (const key of await kv.list("watch/")) {
-    const group = await readJSON<Record<string, Watched>>(kv, key, (v) => typeof v === "object" && !Array.isArray(v));
-    for (const [id, w] of Object.entries(group ?? {})) if (w && touchedWatch(w)) out.add(id);
+    for (const [id, w] of Object.entries(await watchKept.read(kv, key))) if (w && touchedWatch(w)) out.add(id);
   }
   return out;
 }
@@ -106,8 +108,7 @@ async function watchedScenes(kv: KvService): Promise<Set<string>> {
 async function packScenes(kv: KvService): Promise<Set<string>> {
   const out = new Set<string>();
   for (const key of await kv.list("pack-fav/files/")) {
-    const match = await readJSON<PackFileMatch>(kv, key, (v) => typeof v === "object" && !Array.isArray(v));
-    for (const entry of Object.values(match ?? {})) if (Array.isArray(entry) && typeof entry[1] === "string") out.add(entry[1]);
+    for (const entry of Object.values(await matchKept.read(kv, key))) if (Array.isArray(entry) && typeof entry[1] === "string") out.add(entry[1]);
   }
   return out;
 }

@@ -74,7 +74,10 @@ export async function readFolds(kv: KvService): Promise<FoldList> {
   return { count: 0, folds: [] };
 }
 
+/** Lists a fold on the page. A list that cannot be read leaves it out: the fold is made, and folding again would delete the item its Viewers' history is still on. */
 async function noteFold(kv: KvService, fold: Fold): Promise<void> {
+  const readable = await Promise.resolve(kv.get(FOLDS_KEY)).then(() => true, () => false);
+  if (!readable) return;
   const list = await readFolds(kv);
   await putMakingRoom(kv, FOLDS_KEY, JSON.stringify({ count: list.count + 1, folds: [fold, ...list.folds].slice(0, FOLDS_KEPT) }));
 }
@@ -231,6 +234,9 @@ function folded(r: LocalFileRecord, localId: string, to: StashScene): LocalFileR
 export async function foldLocalScene(host: Host, localId: string, scene: StashScene, filters: CatalogueFilters, now: number): Promise<void> {
   const store = new LocalFileStore(host.kv);
   const detailsStore = new LocalSceneDetailsStore(host.kv);
+  // The list the fold is added to below, read before anything moves: were it only then found
+  // unreadable, the fold made again would find no record of the Local Scene and delete its item.
+  await pendingMerges(host.kv);
   const own = (await store.all()).filter((r) => r.sceneId === localId);
   const details = await detailsStore.get(localId);
   const title = details?.title ?? (own[0] ? titleOf(own[0].path) : localId);

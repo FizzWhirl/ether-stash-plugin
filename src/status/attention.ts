@@ -25,11 +25,12 @@
 
 import { KEY_PLACE, stashdbOn } from "../catalogue/integration.ts";
 import { readState, type CatalogueState } from "../catalogue/job.ts";
+import { isSaved } from "../secret.ts";
 import { readApiKey } from "../stashdb/key.ts";
 import { SETUP_PLACE, SCOPE_UNCHOSEN_TEXT, stashDbScopeUnchosen } from "../catalogue/scope.ts";
 import { n } from "../numbers.ts";
 import type { Host, KvUsage } from "../host.ts";
-import { readScanState, type HeldLoss, type ScanState } from "../local/scan.ts";
+import { type HeldLoss, type ScanState, scanStateForPage } from "../local/scan.ts";
 import { describeUsage, fullness, kvUsage, NEAR_FULL } from "../storage.ts";
 import { readSetup, sourceKeys, type SetupRecord, type SourceKeys } from "./setup.ts";
 import { readThePornDBKey, THEPORNDB_KEY_PLACE } from "../theporndb/key.ts";
@@ -146,16 +147,16 @@ export const besideChecklist = (reasons: AttentionReason[], finished: boolean) =
 
 /** The facts, read for the health route. The catalogue job's state is not read without either key. */
 export async function readAttentionFacts(host: Host, now = Date.now()): Promise<AttentionFacts> {
-  const [keySaved, thePornDBKeySaved] = await Promise.all([readApiKey(host).then((k) => k !== null), readThePornDBKey(host).then((k) => k !== null)]);
+  const [keySaved, thePornDBKeySaved] = await Promise.all([isSaved(readApiKey(host)), isSaved(readThePornDBKey(host))]);
   const [state, thePornDBFailure, usage, scan, record, work, scopeUnchosen, stashDbOn] = await Promise.all([
     keySaved || thePornDBKeySaved ? readState(host) : null,
-    thePornDBKeySaved ? thePornDBSyncFailure(host) : null,
+    thePornDBKeySaved ? thePornDBSyncFailure(host).catch(() => null) : null,
     kvUsage(host.kv),
-    readScanState(host),
+    scanStateForPage(host),
     readSetup(host.kv),
     readWorkFacts(host),
     keySaved ? stashDbScopeUnchosen(host).catch(() => false) : false,
-    stashdbOn(host),
+    stashdbOn(host).catch(() => true),
   ]);
   return attentionFacts({ keySaved, thePornDBKeySaved, record, state, thePornDBFailure, usage, scan, work, now, scopeUnchosen, stashDbOn });
 }

@@ -140,14 +140,14 @@ async function route(
     if (method === "POST") await noteScopeBeforeSave(host(), bodyOf(body));
     return json(200, { errors: {} });
   }
-  if (path === "/ether/test") return json(200, await testVerdict(host()));
+  if (path === "/ether/test") return json(200, await testVerdict(host()).catch(testFailed));
   // StashDB's card on Ether's Integrations page: Test connection (`catalogue/integration.ts`).
   if (path === TEST_ROUTE && method === "POST") return json(200, await keyTest(host()));
   // ThePornDB's card on the same page (`theporndb/key.ts`).
-  if (path === THEPORNDB_TEST_ROUTE && method === "POST") return json(200, await thePornDBCardTest(host()));
+  if (path === THEPORNDB_TEST_ROUTE && method === "POST") return json(200, await thePornDBCardTest(host()).catch(testFailed));
   // Ether's setup wizard (`status/guided-setup.ts`).
-  if (path === SETUP_SOURCE_TEST && method === "POST") return json(200, await sourceTest(host()));
-  if (path === SETUP_BUILD_TEST && method === "POST") return json(200, await buildTest(host()));
+  if (path === SETUP_SOURCE_TEST && method === "POST") return json(200, await sourceTest(host()).catch(testFailed));
+  if (path === SETUP_BUILD_TEST && method === "POST") return json(200, await buildTest(host()).catch(testFailed));
   if (path === SETUP_SOURCES_TEST && method === "POST") return json(200, await sourcesTest(host()));
   if (path === SETUP_CONNECTED_TEST && method === "POST") return json(200, await connectedTest(host()));
   if (path === SETUP_PLAY_TEST && method === "POST") return json(200, await playTest(host()));
@@ -259,6 +259,11 @@ const jobCall = async (job: string, call: Promise<WorkStep>) =>
 /** A setup wizard step's button that threw: the step stays unpassed, saying why. */
 const setupFailed = (caught: unknown) => ({ ok: false, detail: caught instanceof Error ? caught.message : String(caught) });
 
+/** A test that threw, as when Ether could not read a key: failed, with why, in the words of a test (`message`) and of a set-up step (`detail`). */
+const testFailed = (caught: unknown) => {
+  const why = caught instanceof Error ? caught.message : String(caught);
+  return { ok: false, message: why, detail: why };
+};
 /** An action that threw: the owner sees why in the console's toast. */
 const actionFailed = (caught: unknown) => ({ toast: { text: `Nothing was saved: ${caught instanceof Error ? caught.message : String(caught)}`, kind: "error" as const } });
 

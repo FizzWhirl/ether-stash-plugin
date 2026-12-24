@@ -42,6 +42,7 @@
 import { KEY_PLACE, THEPORNDB_KEY_PLACE } from "../catalogue/integration.ts";
 import { SETUP_PLACE } from "../catalogue/scope.ts";
 import type { Host, KvService } from "../host.ts";
+import { kvRecords } from "../kv-records.ts";
 
 export const SETUP_KEY = "setup/progress";
 
@@ -88,15 +89,9 @@ function withFinished(record: SetupRecord, now: number): SetupRecord {
   return stashdb || thePornDB ? { ...record, finished: now } : record;
 }
 
-export async function readSetup(kv: KvService): Promise<SetupRecord> {
-  try {
-    const raw = await kv.get(SETUP_KEY);
-    const parsed = raw ? (JSON.parse(raw) as SetupRecord) : null;
-    return parsed && parsed.v === 1 ? parsed : { v: 1 };
-  } catch {
-    return { v: 1 };
-  }
-}
+const setupKept = kvRecords<SetupRecord>((v) => v.v === 1, () => ({ v: 1 }));
+/** The record as a page shows it: one that cannot be read shows nothing done. The notes below read it strictly, so none is written over the others. */
+export const readSetup = (kv: KvService): Promise<SetupRecord> => setupKept.read(kv, SETUP_KEY).catch(() => ({ v: 1 }));
 
 /**
  * What an instance has read as recorded, per Ether `secret` service: the same object for every
@@ -112,7 +107,7 @@ export async function noteSetup(host: Host, event: SetupEvent, now = Date.now())
     let seen = recorded.get(instance);
     if (!seen) recorded.set(instance, (seen = new Set()));
     if (seen.has(event)) return;
-    const record = await readSetup(host.kv);
+    const record = await setupKept.read(host.kv, SETUP_KEY);
     if (record[event] !== undefined) {
       seen.add(event);
       return;
@@ -133,7 +128,7 @@ export async function noteKeyAnswer(host: Host, accepted: boolean, now = Date.no
   try {
     const answer = accepted ? "accepted" : "rejected";
     const field = source === "stashdb" ? "key" : "thePornDB";
-    const record = await readSetup(host.kv);
+    const record = await setupKept.read(host.kv, SETUP_KEY);
     const next = withFinished({ ...record, [field]: answer }, now);
     if (record[field] !== answer || next.finished !== record.finished) await host.kv.put(SETUP_KEY, JSON.stringify(next));
   } catch {

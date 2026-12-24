@@ -30,6 +30,7 @@
 // - **Only with a ThePornDB token** is a walk wanted: an install of StashDB alone writes none of
 //   these keys; the sync's upkeep wants a Favourite's walk once a token is saved (`favourites.ts`).
 
+import { isKeyed, kvRecords } from "../kv-records.ts";
 import { readApiKey, stashdbFor } from "../stashdb/key.ts";
 import { sourceOfId, THEPORNDB_PREFIX, thePornDBUuidOf } from "../catalogue/scene-id.ts";
 import type { Host } from "../host.ts";
@@ -102,15 +103,9 @@ const keyOf = (of: HistoryOf) => `${HISTORY_PREFIX}${of.kind}/${ofStashDB(of) ? 
 /** Why a StashDB Studio's twin on ThePornDB is walked. */
 const twinReason = (stashId: string) => `stashdb:${stashId.toLowerCase()}`;
 
-async function readWalk(host: Host, key: string): Promise<Walk | null> {
-  try {
-    const raw = await host.kv.get(key);
-    const parsed = raw ? (JSON.parse(raw) as Walk) : null;
-    return parsed?.v === 1 && parsed.of && Array.isArray(parsed.for) ? parsed : null;
-  } catch {
-    return null;
-  }
-}
+/** Strict: a walk that could not be read is not one never wanted, which would begin again at its first page. */
+const walks = kvRecords<Walk | null>((v) => v?.v === 1 && isKeyed(v.of) && Array.isArray(v.for), () => null);
+const readWalk = (host: Host, key: string): Promise<Walk | null> => walks.read(host.kv, key);
 
 /** The walks of this kind wanted for `reason`: one storage list, and a read a walk. */
 export async function walksWantedFor(host: Host, kind: HistoryOf["kind"], reason: string): Promise<HistoryOf[]> {
@@ -130,10 +125,8 @@ export async function walksWantedFor(host: Host, kind: HistoryOf["kind"], reason
 export async function thePornDBHistoryWalks(host: Host): Promise<{ studios: Set<string>; performers: Set<string> }> {
   const out = { studios: new Set<string>(), performers: new Set<string>() };
   for (const key of await host.kv.list(HISTORY_PREFIX)) {
-    const raw = await host.kv.get(key);
-    const walk = raw ? (JSON.parse(raw) as Partial<Walk>) : null;
-    if (walk?.v !== 1 || !walk.of || !Array.isArray(walk.for) || ofStashDB(walk.of)) continue;
-    if (walk.for.length === 0) continue;
+    const walk = await readWalk(host, key);
+    if (!walk || walk.for.length === 0 || ofStashDB(walk.of)) continue;
     (walk.of.kind === "studio" ? out.studios : out.performers).add(walk.of.id.toLowerCase());
   }
   return out;
@@ -149,10 +142,13 @@ export async function wantHistory(host: Host, of: HistoryOf, reason: string, now
   if (!of.id.toLowerCase().startsWith(THEPORNDB_PREFIX) && !ofStashDB(of)) return;
   if (!(await readThePornDBKey(host))) return;
   const key = keyOf(of);
-  const known = await readWalk(host, key);
-  if (known?.for.includes(reason)) return;
-  const walk: Walk = known ? { ...known, for: [...known.for, reason] } : { v: 1, of: { kind: of.kind, id: of.id.toLowerCase() }, for: [reason], since: now, page: 1, kept: 0 };
-  await host.kv.put(key, JSON.stringify(walk));
+  let wantedBefore = false;
+  await walks.change(host.kv, key, (known) => {
+    wantedBefore = known?.for.includes(reason) ?? false;
+    if (known) return wantedBefore ? null : { ...known, for: [...known.for, reason] };
+    return { v: 1, of: { kind: of.kind, id: of.id.toLowerCase() }, for: [reason], since: now, page: 1, kept: 0 };
+  });
+  if (wantedBefore) return;
   // A StashDB Studio's walk notes it when its twin on ThePornDB is wanted.
   if (of.kind === "studio" && !ofStashDB(of)) await noteSetup(host, "studioImported", now);
 }
@@ -174,12 +170,7 @@ export async function unwantHistory(host: Host, of: HistoryOf, reason: string): 
  * step, finding its twin) only with StashDB's key, until that step is done.
  */
 async function openWalks(host: Host, kept: readonly ThePornDBList[], stashdbToo: boolean): Promise<{ key: string; walk: Walk }[]> {
-  let keys: string[];
-  try {
-    keys = await host.kv.list(HISTORY_PREFIX);
-  } catch {
-    return [];
-  }
+  const keys = await host.kv.list(HISTORY_PREFIX);
   const out: { key: string; walk: Walk }[] = [];
   for (const key of keys) {
     const walk = await readWalk(host, key);
@@ -194,12 +185,7 @@ async function openWalks(host: Host, kept: readonly ThePornDBList[], stashdbToo:
  * the sync (`sync.ts`) reads each one's newest page every hour, so their new Scenes come in.
  */
 export async function wantedHistories(host: Host): Promise<HistoryOf[]> {
-  let keys: string[];
-  try {
-    keys = await host.kv.list(HISTORY_PREFIX);
-  } catch {
-    return [];
-  }
+  const keys = await host.kv.list(HISTORY_PREFIX);
   const out: HistoryOf[] = [];
   for (const key of keys) {
     const walk = await readWalk(host, key);

@@ -45,6 +45,7 @@
 import { isThePornDbId, thePornDbId, thePornDBUuidOf } from "../catalogue/scene-id.ts";
 import type { Host } from "../host.ts";
 import { personName } from "../matching/fold-name.ts";
+import { isSaved } from "../secret.ts";
 import { readApiKey } from "../stashdb/key.ts";
 import { type ThePornDB, type TpdbSite } from "../theporndb/client.ts";
 import { readThePornDBKey, thePornDBFor } from "../theporndb/key.ts";
@@ -83,9 +84,9 @@ const LAST_TPDB_PAGE = 400;
 /** The most ThePornDB pages one answer reads to fill a page; its time (`answerBy`) allows fewer when none is kept. */
 const MOST_TPDB_PAGES = 20;
 
-/** Whether ThePornDB answers the directory: a token saved and no StashDB key (both keys: StashDB's). */
+/** Whether ThePornDB answers the directory: a token saved and no StashDB key (both keys: StashDB's). Not while either cannot be read. */
 export async function thePornDBAnswersDirectory(host: Host): Promise<boolean> {
-  return (await readApiKey(host)) === null && (await readThePornDBKey(host)) !== null;
+  return !(await isSaved(readApiKey(host))) && (await readThePornDBKey(host).catch(() => null)) !== null;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -358,7 +359,7 @@ function live(host: Host, answerBy = viewerAnswerBy(undefined, Date.now())): Liv
       const known = await kept<ReturnType<typeof shape>>(path, query);
       if (known !== undefined) return known;
       if (stopped) return undefined;
-      client ??= readThePornDBKey(host).then((token) => (token ? viewerThePornDB(thePornDBFor(host, token), answerBy) : null));
+      client ??= readThePornDBKey(host).then((token) => (token ? viewerThePornDB(thePornDBFor(host, token), answerBy) : null), () => null);
       const tpdb = await client;
       if (!tpdb) return undefined;
       try {
@@ -707,7 +708,7 @@ export async function thePornDBSizes(host: Host): Promise<{ performers: number; 
 
 /** One item for a single read: live with ThePornDB alone (or for a Performer whenever a token is saved), its name remembered; else the name kept Scenes gave. */
 async function openedRow(host: Host, kind: NameKind, id: string, answerBy?: number): Promise<Row | null> {
-  const canAskLive = kind === "performer" ? (await readThePornDBKey(host)) !== null : await thePornDBAnswersDirectory(host);
+  const canAskLive = kind === "performer" ? (await readThePornDBKey(host).catch(() => null)) !== null : await thePornDBAnswersDirectory(host);
   if (!canAskLive) {
     const name = (await thePornDBNames(host, kind, [id])).get(id);
     return name ? namedRow(kind, id, name) : null;

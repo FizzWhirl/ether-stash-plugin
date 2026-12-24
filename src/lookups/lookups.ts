@@ -52,6 +52,7 @@
 // call on any instance; at most `MAX_ASKS`, a fetched ask forgotten after a week, and past the cap
 // the oldest done ask first (`openAsks`).
 
+import { isKeyed, kvRecords } from "../kv-records.ts";
 import { idsOf } from "../stash/criteria.ts";
 import type { Host, HostFetchRequest } from "../host.ts";
 import { sha256Hex } from "../playback/sha256.ts";
@@ -186,15 +187,9 @@ async function keyOf(host: Host, adapter: LookupAdapter, ask: Ask): Promise<stri
   return `${ASK_PREFIX}${adapter.source}/search/${sha256Hex([ask.term.toLowerCase(), ...lists].join("\n")).slice(0, 32)}`;
 }
 
-async function readAsk(host: Host, key: string): Promise<AskRecord | null> {
-  try {
-    const raw = await host.kv.get(key);
-    const parsed = raw ? (JSON.parse(raw) as AskRecord) : null;
-    return parsed?.v === 1 && parsed.ask ? parsed : null;
-  } catch {
-    return null;
-  }
-}
+const asksKept = kvRecords<AskRecord | null>((v) => v?.v === 1 && isKeyed(v.ask), () => null);
+/** An ask, for a request: one that cannot be read is asked afresh, as a Viewer's answer never waits on it. */
+const readAsk = (host: Host, key: string): Promise<AskRecord | null> => asksKept.read(host.kv, key).catch(() => null);
 
 /** Writes an ask's record (Background work's step). */
 export const writeAsk = (host: Host, key: string, record: AskRecord) => host.kv.put(key, JSON.stringify(record));
@@ -239,7 +234,13 @@ export async function openAsks(host: Host, adapter: LookupAdapter, now: number):
   const forget = (key: string) => Promise.resolve(host.kv.delete(key)).catch(() => undefined);
   const kept: { key: string; record: AskRecord }[] = [];
   for (const key of keys) {
-    const record = await readAsk(host, key);
+    let record: AskRecord | null;
+    try {
+      record = await asksKept.read(host.kv, key);
+    } catch {
+      // Storage busy: the ask stays for the next step.
+      continue;
+    }
     if (!record || (record.doneAt !== undefined && now - record.doneAt > FORGET_AFTER_MS)) await forget(key);
     else kept.push({ key, record });
   }

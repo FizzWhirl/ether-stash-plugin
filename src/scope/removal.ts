@@ -41,9 +41,9 @@ import { KIND } from "../catalogue/kind.ts";
 import { SCENE_LEVEL } from "../catalogue/item.ts";
 import { sourceOfId } from "../catalogue/scene-id.ts";
 import { inScopeByDate, readSettings, rollingWindowIn, scopeHoldsAll, scopeIn, scopeNarrowed, stashDbAllKept, stashDbKeptByDateDays, thePornDBKeptByDateDays, thePornDBRecentDaysIn, type StashDbScope } from "../catalogue/scope.ts";
+import { kvRecords } from "../kv-records.ts";
 import { count, n } from "../numbers.ts";
 import { ReleaseStore } from "../playback/store.ts";
-import { readJSON } from "../storage.ts";
 import { holdsThePornDBScenes } from "../theporndb/keep.ts";
 import { mergedInto, mergedIntoScene } from "../theporndb/merged.ts";
 import { endTurn, takeTurn, TURN_WAIT_MS } from "../theporndb/turns.ts";
@@ -105,7 +105,8 @@ const freshPass = (now: number, scope: StashDbScope | null): Pass => ({ cursor: 
 
 /** Whether the Scope was narrowed since the last pass started. */
 const narrowedSince = (state: ScopeState, settings: Record<string, unknown>) => state.applied !== undefined && scopeNarrowed(state.applied, scopeIn(settings));
-export const readScopeState = async (host: Host): Promise<ScopeState> => (await readJSON<ScopeState>(host.kv, STATE_KEY, (v) => v?.v === 1)) ?? { v: 1 };
+const states = kvRecords<ScopeState>((v) => v.v === 1, () => ({ v: 1 }));
+export const readScopeState = (host: Host): Promise<ScopeState> => states.read(host.kv, STATE_KEY);
 const saveScopeState = (host: Host, state: ScopeState) => host.kv.put(STATE_KEY, JSON.stringify(state));
 
 /**
@@ -118,7 +119,7 @@ const saveScopeState = (host: Host, state: ScopeState) => host.kv.put(STATE_KEY,
 export async function noteScopeBeforeSave(host: Host, incoming: Record<string, unknown>): Promise<void> {
   try {
     const before = await readSettings(host);
-    if (!before || !stashDbAllKept(before) || !scopeNarrowed(scopeIn(before), scopeIn(incoming))) return;
+    if (!stashDbAllKept(before) || !scopeNarrowed(scopeIn(before), scopeIn(incoming))) return;
     const state = await readScopeState(host);
     if (state.pass) return;
     await saveScopeState(host, { ...state, applied: scopeIn(before) });
@@ -127,10 +128,9 @@ export async function noteScopeBeforeSave(host: Host, incoming: Record<string, u
   }
 }
 
-/** Whether a pass has anything it could remove: unread settings, none. */
+/** Whether a pass has anything it could remove. */
 async function passCouldRemove(host: Host): Promise<boolean> {
   const settings = await readSettings(host);
-  if (!settings) return false;
   return !stashDbAllKept(settings) || (await holdsThePornDBScenes(host));
 }
 
@@ -271,7 +271,7 @@ export async function removalStep(host: Host, now: number): Promise<TaskStep> {
 async function passStep(host: Host, now: number): Promise<TaskStep> {
   const settings = await readSettings(host);
   const state = await readScopeState(host);
-  if (!settings || !host.kinds || !(await passCouldRemove(host))) {
+  if (!host.kinds || !(await passCouldRemove(host))) {
     if (state.pass) {
       delete state.pass;
       await saveScopeState(host, state);
@@ -326,7 +326,7 @@ async function removalWanted(host: Host, now: number): Promise<boolean> {
   const state = await readScopeState(host);
   if (state.pass) return true;
   const settings = await readSettings(host);
-  const narrowed = settings !== null && narrowedSince(state, settings);
+  const narrowed = narrowedSince(state, settings);
   if (!narrowed && state.last && state.last.day >= dayOf(now)) return false;
   return passCouldRemove(host);
 }
@@ -345,7 +345,7 @@ export const removalTask: Task = {
   runNow: async (host, now) => {
     if (!(await passCouldRemove(host))) return false;
     const state = await readScopeState(host);
-    if (!state.pass) await saveScopeState(host, { ...state, pass: freshPass(now, scopeIn((await readSettings(host)) ?? {})) });
+    if (!state.pass) await saveScopeState(host, { ...state, pass: freshPass(now, scopeIn(await readSettings(host))) });
     return true;
   },
 };
