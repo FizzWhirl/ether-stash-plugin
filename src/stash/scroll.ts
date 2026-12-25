@@ -1,116 +1,331 @@
-// A search scrolled page by page shows each Scene once, and every Scene the search has.
+// A list scrolled page by page while a source still adds Scenes to it: a search, and a Studio's,
+// Performer's or Tag's page in another order than newest first (the source's own, which adds each
+// page's Scenes after those shown).
 //
-// A page of a search fetches the source's next Scenes within its own request (`lookups/lookups.ts`).
-// The source gives them in its order, not the app's sort, so some sort ahead of the pages shown
-// already: counted from the top, page 2 would then repeat Scenes of page 1 and pass over the new
-// ones (200 rows held 128 different Scenes, 2026-12-25).
+// Each page fetches the source's next Scenes within its own request (`lookups/lookups.ts`), and in
+// the app's sort some belong ahead of the pages shown. Counted from the top, page 2 would then
+// repeat Scenes of page 1 and pass over the new ones. So each Viewer's list remembers which Scenes
+// each of its pages showed, and:
 //
-// So each Viewer's search remembers which Scenes its pages showed. Once the list grew while it was
-// scrolled, a later page is the first Scenes of the list, as sorted now, that no other page showed:
-// a new Scene that sorts ahead opens the next page. **Page 1 begins again**, whole and in order.
+// - **Page 1 begins again**, sorted as the list is now.
+// - **A page asked again answers the Scenes it showed**, those the Viewer can still see, in whatever
+//   order the pages are asked; one that lost Scenes, or was short, is filled up.
+// - **Any other page** goes on from where the page before it ended, passing over what other pages
+//   showed; and once the list has ended there, it shows what came since page 1 and no page showed yet
+//   (`scenesCame`), the first to come first. So the sort holds for what was held as it was passed,
+//   and what belongs further up comes at the list's end.
 //
-// - **Until it grew** (the Scenes kept for the search are those of the page before, and nothing on
-//   the page was shown already), a page is read as any other, so a search with nothing more to fetch
-//   costs one small read and one write a page.
-// - **A list of up to `WALK_FROM` Scenes** is read from its top. Ether's cost follows the Scenes that
-//   match, not the rows asked (`paging.ts`), and a text search is read from its top anyway.
-// - **A longer one** is walked, where the top costs every row on the way: it is read on from where
-//   the last page ended, passing over what was shown. A new Scene that sorts ahead of that shows
-//   when the search is opened again.
+// A page costs a few reads of its own size, however deep. A **text search** is the exception: Ether
+// gives it no cursor and at most 1,000 Scenes, so a page is read from the top, as `textPage` reads any
+// (`paging.ts`): it is the first Scenes no other page showed, and what belongs further up comes next.
 //
-// Random order keeps its own (`paging.ts`), and a search no source is asked for needs none of this.
+// **The scroll before the last is kept too**: page 1 asked again while an app scrolls on (a second
+// tab, a screen returned to) begins another, and each later page goes to the one that holds the
+// page before it.
+//
+// **What it does not promise:** two later pages asked at the same moment, as Scenes come in ahead,
+// may show some twice; a scroll longer than `MOST_SCENES`, or not used for a day, forgets its oldest
+// pages; and Scenes that leave the list meanwhile may move a few unseen, until page 1 is asked again.
+// Random order has its own way (`paging.ts`).
 
 import type { Host } from "../host.ts";
-import { fnvBucket } from "../local/store.ts";
+import type { FoundScenesAsked } from "../lookups/lookups.ts";
 import { sha256Hex } from "../playback/sha256.ts";
 import { readJSON } from "../storage.ts";
 import { viewerScope } from "./exact.ts";
-import { MAX_PER_PAGE, WALK_FROM } from "./paging.ts";
+import { PageNotFoundYet } from "./list-places.ts";
+import { base64url, cameAfter, heldScenes, MAX_BROWSE, MAX_PER_PAGE, unbase64url, type CameSince } from "./paging.ts";
 import type { FoundScenes } from "./scene-finder.ts";
 import type { FindFilter } from "./scenes.ts";
 
-export const SCROLL_PREFIX = "stash/scroll/";
-/** Searches one of the 16 keys holds, the longest unused dropped. */
-const SEARCHES_A_KEY = 4;
+const PREFIX = "stash/scroll/";
+/** When each scroll's record was last used, and its size: what `makeRoom` drops by. */
+const INDEX = "stash/scroll-index";
 const KEPT_MS = 24 * 3600_000;
-/** The most reads of the list one page takes. */
-const MOST_READS = 4;
+/** Records kept, and their bytes together (the one in hand aside): the longest unused go first. */
+const MOST_LISTS = 64;
+const MOST_BYTES = 2 * 1024 * 1024;
+/** A record's size is told to the index anew each time it grew by this. */
+const SIZE_STEP = 64 * 1024;
+/** Scenes one scroll remembers: past ThePornDB's 10,000 a list. */
+const MOST_SCENES = 20_000;
+/** Reads of the list one page takes at most, and of what came since page 1. */
+const MOST_READS = 12;
+/** Kept back from the answer's end for the record and the Scenes' details. */
+const REST_MS = 3_000;
+/** Pages asked at once, page 1 among them, begin one scroll. */
+const AT_ONCE_S = 15;
+/** Scenes kept as page 1 was asked count as come since: Ether's clock says when. */
+const EARLIER_S = 30;
 
-/** A Viewer's search as scrolled so far. */
-interface Scroll {
-  used: number;
-  /** The Scenes each page showed (`short`). */
-  pages: Record<string, string[]>;
-  /** The Scenes kept for the search as the last page was answered (`FoundScenesAsked.kept`), and the list's count then. */
-  kept?: number;
-  count: number;
-  /** The list grew since page 1. */
-  grew?: true;
-  /** A list longer than `WALK_FROM`: the page of it the last answer ended in. */
-  at?: number;
+/** A page as shown: its Scenes (`packed`, joined by commas), and the last page of the list it read to its end. */
+interface Shown {
+  ids: string;
+  end: number;
 }
-type Bucket = Record<string, Scroll>;
 
-/** An id's last 12 characters: the random end of a UUID, which tells a search's Scenes apart in a third of the room. */
-const short = (id: string) => id.slice(-12);
+/** One scroll of a list, from its page 1. */
+interface Scroll {
+  id: string;
+  /** When it began (seconds). */
+  began: number;
+  pages: Record<string, Shown>;
+  /** The list's count as last read. */
+  count: number;
+  /** A text search, read from its top. */
+  text?: true;
+  /** Where the reading of what came since page 1 goes on (`scenesCame`). */
+  came?: string;
+}
 
-const bucketOf = (key: string) => `${SCROLL_PREFIX}${fnvBucket(key)[0]}`;
-const readBucket = async (host: Host, key: string): Promise<Bucket> => (await readJSON<Bucket>(host.kv, bucketOf(key), (v) => typeof v === "object" && !Array.isArray(v)).catch(() => null)) ?? {};
+/** A list's last two scrolls, the newest first. */
+interface ScrollRecord {
+  scrolls: Scroll[];
+}
+
+/** The list as `scrolledPage` reads it. */
+export interface ScrolledList {
+  /** A page of it as sorted now. `scroll`: whose places in the list it goes by (`PageOptions.scroll`). */
+  find(filter: FindFilter, scroll: string): Promise<FoundScenes>;
+  /** Of the library's Scenes that came after a moment (`scenesCame`), those the list as `find` last read it has. */
+  came(after: string, limit: number): Promise<CameSince>;
+  /** When the answer is due. */
+  answerBy?: number;
+}
+
+/** Whether a list needs its scroll remembered: Scenes a source adds may belong ahead of what was shown. */
+export function mayShift(filter: FindFilter): boolean {
+  const { q, sort, direction, per_page: size } = filter;
+  if (sort?.startsWith("random") || (size ?? 25) < 1 || (size ?? 25) > MAX_PER_PAGE) return false;
+  return Boolean(q?.trim()) || direction === "ASC" || !(sort === "date" || !sort);
+}
 
 /**
- * The page of a search a Viewer asked for, read with `find`. `kept`: the Scenes kept for the search
- * so far; undefined when no source is asked for it.
+ * The count an app is shown while a source still has Scenes for the list: what the source says it
+ * finds when it says so, and one more than shown at least, as an app that pages by the count would
+ * stop. A short page is the list's end unless what is fetched does not reach it yet; a text search
+ * ends at the most Ether gives.
  */
-export async function scrolledPage(host: Host, filter: FindFilter, criteria: Record<string, unknown>, kept: number | undefined, find: (filter: FindFilter) => Promise<FoundScenes>): Promise<FoundScenes> {
+export function countWhileAdding(found: FoundScenes, asked: Pick<FoundScenesAsked, "more" | "behind" | "found">, page: number, size: number): number {
+  const { count, items, fromTop } = found;
+  if (!asked.more || items.length === 0 || (items.length < size && !asked.behind)) return count;
+  const coming = Math.max(asked.found ?? 0, (page - 1) * size + items.length + 1);
+  return Math.max(count, fromTop ? Math.min(coming, MAX_BROWSE) : coming);
+}
+
+/** A page of a list a source may still be adding Scenes to (`mayShift`). */
+export async function scrolledPage(host: Host, filter: FindFilter, criteria: Record<string, unknown>, list: ScrolledList): Promise<FoundScenes> {
   const page = Math.max(1, filter.page ?? 1);
-  const perPage = filter.per_page ?? 25;
-  if (kept === undefined || perPage < 1 || perPage > MAX_PER_PAGE || filter.sort?.startsWith("random")) return find(filter);
-  const { page: _page, ...list } = filter;
-  const key = sha256Hex(JSON.stringify([viewerScope(host), list, criteria])).slice(0, 32);
-  const now = Date.now();
-  const bucket = await readBucket(host, key);
-  const held = page > 1 ? bucket[key] : undefined;
-  const scroll: Scroll = held && now - held.used < KEPT_MS ? held : { used: now, pages: {}, kept, count: 0 };
-  if (scroll.kept !== kept) scroll.grew = true;
-
-  const others = new Set(Object.entries(scroll.pages).flatMap(([p, ids]) => (Number(p) === page ? [] : ids)));
-  let found = scroll.grew ? null : await find(filter);
-  if (!found || found.items.some((i) => others.has(short(i.id)))) {
-    scroll.grew = true;
-    found = await unshown(scroll, others, page, perPage, (p, size) => find({ ...filter, page: p, per_page: size }));
-  }
-
-  scroll.pages[page] = found.items.map((i) => short(i.id));
-  scroll.kept = kept;
-  scroll.count = found.count;
-  scroll.used = now;
-  try {
-    const rest = Object.entries(bucket)
-      .filter(([k, s]) => k !== key && now - s.used < KEPT_MS)
-      .sort(([, a], [, b]) => b.used - a.used)
-      .slice(0, SEARCHES_A_KEY - 1);
-    await host.kv.put(bucketOf(key), JSON.stringify(Object.fromEntries([...rest, [key, scroll]])));
-  } catch {
-    // Storage full or busy: the next page may repeat a Scene of this one.
-  }
+  const { page: _page, ...unpaged } = filter;
+  const key = `${PREFIX}${sha256Hex(JSON.stringify([viewerScope(host), unpaged, criteria])).slice(0, 32)}`;
+  const known = page === 1 ? undefined : scrollOf((await readRecord(host, key)).scrolls, page);
+  const now = Math.floor(Date.now() / 1000);
+  const scroll: Scroll = known ?? { id: `${now.toString(36)}${Math.random().toString(36).slice(2, 8)}`, began: now, pages: {}, count: 0 };
+  const before = scroll.pages[page];
+  const found = known ? await nextPage(host, scroll, page, filter, list) : await firstPage(scroll, page, filter, list);
+  if (scroll.pages[page] !== before) await keepPage(host, key, scroll, page);
   return found;
 }
 
-/** The page's Scenes from the list as it is now, less those the other pages showed. */
-async function unshown(scroll: Scroll, others: Set<string>, page: number, perPage: number, read: (page: number, size: number) => Promise<FoundScenes>): Promise<FoundScenes> {
-  const fromTop = scroll.count <= WALK_FROM;
-  // Pages before this one that are not remembered are passed over as many Scenes.
-  const before = Object.entries(scroll.pages).reduce((sum, [p, ids]) => sum + (Number(p) < page ? ids.length : 0), 0);
-  const skip = fromTop ? Math.max(0, (page - 1) * perPage - before) : 0;
-  const size = fromTop ? Math.min(MAX_PER_PAGE, skip + perPage + others.size) : perPage;
-  let at = fromTop ? 1 : Math.max(page, scroll.at ?? page);
-  const items: FoundScenes["items"] = [];
-  for (let reads = 1; ; reads++, at++) {
-    const got = await read(at, size);
-    items.push(...got.items.filter((i) => !others.has(short(i.id))));
-    if (items.length >= skip + perPage || got.items.length < size || reads >= MOST_READS) {
-      if (!fromTop) scroll.at = at;
-      return { ...got, items: items.slice(skip, skip + perPage) };
-    }
+/** The scroll a later page belongs to: the newest that holds it or the page before it, else the newest. */
+const scrollOf = (scrolls: Scroll[], page: number): Scroll | undefined => scrolls.find((s) => s.pages[page - 1] || s.pages[page]) ?? scrolls[0];
+
+/** The page as the list has it now, and the scroll begun with it. */
+async function firstPage(scroll: Scroll, page: number, filter: FindFilter, list: ScrolledList): Promise<FoundScenes> {
+  const found = await list.find({ ...filter, page }, scroll.id);
+  scroll.count = found.count;
+  if (found.fromTop) scroll.text = true;
+  scroll.pages[page] = { ids: found.items.map((i) => packed(i.id)).join(), end: page };
+  return found;
+}
+
+/** A page of a scroll under way: what it showed before, then what no page showed. */
+async function nextPage(host: Host, scroll: Scroll, page: number, filter: FindFilter, list: ScrolledList): Promise<FoundScenes> {
+  const size = filter.per_page ?? 25;
+  const mine = scroll.pages[page];
+  const items = mine ? await heldScenes(host, idsOf(mine).map(unpacked)) : [];
+  let answeredBy: FoundScenes["answeredBy"] = "read";
+  let more = false;
+  if (items.length < size) {
+    const shown = new Set(Object.values(scroll.pages).flatMap(idsOf));
+    const reading: Reading = { host, scroll, page, size, filter, list, shown, items, until: (list.answerBy ?? Infinity) - REST_MS };
+    const read = (scroll.text ? await fromTop(reading) : null) ?? (await onFrom(reading));
+    answeredBy = read.answeredBy;
+    more = read.more;
+    scroll.pages[page] = { ids: items.map((i) => packed(i.id)).join(), end: read.end };
+    // An empty page would tell the app that the list has ended.
+    if (read.unfinished && items.length === 0) throw new PageNotFoundYet();
   }
+  const upTo = items.length > 0 ? (page - 1) * size + items.length + (more ? 1 : 0) : 0;
+  return { count: Math.max(scroll.count, upTo), items, answeredBy, ...(scroll.text ? { fromTop: true as const } : {}) };
+}
+
+/** A page being filled: `items` so far, and what the scroll's pages showed (`shown`, `items` among them). */
+interface Reading {
+  host: Host;
+  scroll: Scroll;
+  page: number;
+  size: number;
+  filter: FindFilter;
+  list: ScrolledList;
+  shown: Set<string>;
+  items: FoundScenes["items"];
+  until: number;
+}
+
+interface ReadOn {
+  answeredBy: FoundScenes["answeredBy"];
+  /** The page's `Shown.end`. */
+  end: number;
+  /** A Scene no page shows is known to follow. */
+  more: boolean;
+  /** The time or the reads ran out first. */
+  unfinished?: true;
+}
+
+/** Takes the Scenes no page showed until the page is full; how many of `from` were not needed. */
+function take(r: Reading, from: FoundScenes["items"]): number {
+  const unseen = from.filter((i) => !r.shown.has(packed(i.id)));
+  for (const item of unseen.splice(0, r.size - r.items.length)) {
+    r.items.push(item);
+    r.shown.add(packed(item.id));
+  }
+  return unseen.length;
+}
+
+/** A text search's page: the first Scenes from its top no page showed, past those of pages not asked yet. Null when the search is no text search now. */
+async function fromTop(r: Reading): Promise<ReadOn | null> {
+  const { scroll, page, size } = r;
+  const before = Object.entries(scroll.pages).reduce((n, [p, shown]) => n + (Number(p) < page ? idsOf(shown).length : 0), 0);
+  const skip = scroll.pages[page] ? 0 : Math.max(0, (page - 1) * size - before);
+  const limit = Math.min(MAX_BROWSE, r.shown.size + skip + size - r.items.length);
+  const found = await r.list.find({ ...r.filter, page: 1, per_page: limit }, scroll.id);
+  if (!found.fromTop) {
+    delete scroll.text;
+    return null;
+  }
+  scroll.count = found.count;
+  const left = take(r, found.items.filter((i) => !r.shown.has(packed(i.id))).slice(skip));
+  return { answeredBy: found.answeredBy, end: page, more: left > 0 };
+}
+
+/** Any other list's page: on from where the nearest page before it ended, then what came since page 1. */
+async function onFrom(r: Reading): Promise<ReadOn> {
+  const { scroll, page, size, list } = r;
+  const own = scroll.pages[page];
+  const before = Math.max(0, ...Object.keys(scroll.pages).map(Number).filter((p) => p < page));
+  // The pages between, not asked yet, are left as many Scenes.
+  let at = own ? own.end + 1 : (scroll.pages[before]?.end ?? 0) + (page - before);
+  let reads = 0;
+  let answeredBy: FoundScenes["answeredBy"] = "read";
+  const inTime = () => reads === 0 || (reads < MOST_READS && Date.now() < r.until);
+  for (; ; at++) {
+    if (!inTime()) return { answeredBy, end: at - 1, more: true, unfinished: true };
+    let found = await list.find({ ...r.filter, page: at }, scroll.id);
+    reads++;
+    // Scenes left the list: what follows moved up, so it goes on from as much earlier.
+    const gone = reads === 1 && found.count < scroll.count ? Math.min(at - 1, 3, Math.ceil((scroll.count - found.count) / size)) : 0;
+    if (gone > 0) {
+      at -= gone;
+      found = await list.find({ ...r.filter, page: at }, scroll.id);
+      reads++;
+    }
+    scroll.count = found.count;
+    answeredBy = found.answeredBy;
+    const left = take(r, found.items);
+    const ended = found.items.length < size;
+    // A page read in part, or the list's last, is read again by the next.
+    if (r.items.length >= size) return { answeredBy, end: left > 0 || ended ? at - 1 : at, more: left > 0 };
+    if (ended) break;
+  }
+  const end = at - 1;
+  for (let from = scroll.came ?? cameAfter(scroll.began - EARLIER_S); ; ) {
+    if (!inTime()) return { answeredBy, end, more: true, unfinished: true };
+    const came = await list.came(from, Math.min(MAX_BROWSE, Math.max(200, size)));
+    reads++;
+    const left = take(r, came.items);
+    if (left === 0 && came.next !== null && came.settled) scroll.came = came.next;
+    if (r.items.length >= size || came.next === null) return { answeredBy, end, more: left > 0 || came.next !== null };
+    from = came.next;
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
+// The record
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const TPDB = "tpdb-";
+
+/** A Scene's id in 23 characters: its source's letter and its UUID's 16 bytes. Any other id as it is, after "=". */
+function packed(id: string): string {
+  const uuid = id.startsWith(TPDB) ? id.slice(TPDB.length) : id;
+  if (!UUID.test(uuid)) return `=${id}`;
+  const bytes = uuid.replace(/-/g, "").replace(/../g, (hex) => String.fromCharCode(parseInt(hex, 16)));
+  return (uuid === id ? "s" : "t") + base64url(bytes);
+}
+
+function unpacked(id: string): string {
+  if (id.startsWith("=")) return id.slice(1);
+  const hex = [...unbase64url(id.slice(1))].map((c) => c.charCodeAt(0).toString(16).padStart(2, "0")).join("");
+  return (id.startsWith("t") ? TPDB : "") + hex.replace(/^(.{8})(.{4})(.{4})(.{4})/, "$1-$2-$3-$4-");
+}
+
+const idsOf = (shown: Shown): string[] => (shown.ids === "" ? [] : shown.ids.split(","));
+
+async function readRecord(host: Host, key: string): Promise<ScrollRecord> {
+  const record = await readJSON<ScrollRecord>(host.kv, key, (v) => Array.isArray((v as ScrollRecord | null)?.scrolls)).catch(() => null);
+  const from = (Date.now() - KEPT_MS) / 1000;
+  return { scrolls: (record?.scrolls ?? []).filter((s) => s.began >= from) };
+}
+
+/**
+ * Keeps the page in its scroll's record, read again just before and looked at after: KV has no
+ * compare-and-set, and an app may ask for several pages at once. Pages asked at once before the
+ * scroll was known, page 1 among them, join the one written first. Never throws: with storage full
+ * or busy, the next page may repeat a Scene of this one.
+ */
+async function keepPage(host: Host, key: string, scroll: Scroll, page: number): Promise<void> {
+  try {
+    const shown = scroll.pages[page]!;
+    const atOnce = (s: Scroll) => !s.pages[page] && Math.abs(s.began - scroll.began) <= AT_ONCE_S;
+    let { id } = scroll;
+    let bytes = 0;
+    for (let tries = 0; tries < 6; tries++) {
+      const { scrolls } = await readRecord(host, key);
+      const into = scrolls.find((s) => s.id === id) ?? scrolls.find(atOnce);
+      if (tries > 0 && into?.id === id && into.pages[page]?.ids === shown.ids) break;
+      id = into?.id ?? scroll.id;
+      const { text: _text, ...kept } = into ?? scroll;
+      const next = trimmed({ ...kept, count: scroll.count, pages: { ...kept.pages, [page]: shown }, ...(scroll.came ? { came: scroll.came } : {}), ...(scroll.text ? { text: true } : {}) });
+      const value = JSON.stringify({ scrolls: into ? scrolls.map((s) => (s === into ? next : s)) : [next, ...scrolls].slice(0, 2) });
+      bytes = value.length;
+      await host.kv.put(key, value);
+    }
+    await makeRoom(host, key, bytes, page === 1);
+  } catch {
+    // As if the page was not remembered.
+  }
+}
+
+/** The scroll without its first pages past `MOST_SCENES`. */
+function trimmed(scroll: Scroll): Scroll {
+  const pages = Object.entries(scroll.pages).sort(([a], [b]) => Number(a) - Number(b));
+  let scenes = pages.reduce((n, [, shown]) => n + idsOf(shown).length, 0);
+  while (scenes > MOST_SCENES && pages.length > 1) scenes -= idsOf(pages.shift()![1]).length;
+  return { ...scroll, pages: Object.fromEntries(pages) };
+}
+
+/** Notes the record used, as a scroll begins or its record has grown, and drops those past the bounds. */
+async function makeRoom(host: Host, key: string, bytes: number, begun: boolean): Promise<void> {
+  const index = (await readJSON<Record<string, [number, number]>>(host.kv, INDEX, (v) => typeof v === "object" && !Array.isArray(v)).catch(() => null)) ?? {};
+  if (!begun && index[key] && bytes < index[key][1] + SIZE_STEP) return;
+  delete index[key];
+  const now = Date.now();
+  let room = MOST_BYTES;
+  const kept = Object.entries(index)
+    .sort(([, a], [, b]) => b[0] - a[0])
+    .filter(([, [used, size]], i) => now - used < KEPT_MS && i < MOST_LISTS - 1 && (room -= size) >= 0);
+  const left = new Set([key, ...kept.map(([k]) => k)]);
+  for (const held of begun ? await host.kv.list(PREFIX) : Object.keys(index)) if (!left.has(held)) await host.kv.delete(held);
+  await host.kv.put(INDEX, JSON.stringify(Object.fromEntries([[key, [now, bytes]], ...kept])));
 }

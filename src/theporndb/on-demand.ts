@@ -127,6 +127,7 @@ export const thePornDBLookups: LookupAdapter = {
   source: "theporndb",
   perPage: PER_PAGE,
   lastPage: LAST_PAGE,
+  countsSearch: true,
   owns: (id) => id.toLowerCase().startsWith(THEPORNDB_PREFIX),
   // A StashDB Tag's page asks ThePornDB's Tags paired with it, beside StashDB's ask (`besideList`).
   asksTag: (id) => id.toLowerCase().startsWith(THEPORNDB_PREFIX) || isStashDbId(id),

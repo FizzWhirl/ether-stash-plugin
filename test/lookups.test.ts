@@ -99,28 +99,32 @@ lookupCases("StashDB", (world) => {
   };
 });
 
-describe("A search scrolled while its Scenes are fetched, read as a Tag with both keys", () => {
+describe("A list in another order than its source's, scrolled while its Scenes are fetched", () => {
   const SCENES = "query FindScenes($filter: FindFilterType) { findScenes(filter: $filter) { count scenes { title } } }";
   type Page = { count: number; scenes: { title: string }[] };
   const roofs = Array.from({ length: 130 }, (_, i): LookupScene => ({ n: 301 + i, title: `Rooftop ${String(i + 1).padStart(3, "0")}`, date: new Date(Date.UTC(2026, 10, 30 - i)).toISOString().slice(0, 10), studio: "harbour", withPerformer: false, withTag: true }));
   const oldestFirst = roofs.map((s) => s.title).reverse();
   const find = async (w: { h: MemoryHost }, page: number) => (await stashGraphQL(w, "FindScenes", SCENES, { filter: { q: "rooftop", page, per_page: 20, sort: "date", direction: "ASC" } })).findScenes as Page;
   const install = (sources: "ThePornDB alone" | "StashDB alone" | "both keys") => {
-    const w = thePornDBInstall();
+    const db = new FakeStashDB();
+    let sent = 0;
+    const w = { ...thePornDBInstall(), db, requests: () => sent };
     latestFirst(w.h);
     // The sources find the newest first and the app lists the oldest first: every page fetched sorts ahead.
     w.tpdb.scenes = roofs.map(tpdbOf);
     w.tpdb.sites = [harbour, dawn];
     w.tpdb.tags = [rooftop];
+    const [ours, wire] = [w.h.http!, stashdbFetch(db)];
+    (w.h as unknown as { http: unknown }).http = httpOf((r: HostFetchRequest) => {
+      sent++;
+      return r.url.includes("theporndb") ? (ours.fetch(r) as never) : wire(r);
+    });
     if (sources === "ThePornDB alone") return w;
-    const db = new FakeStashDB();
     // Beside ThePornDB, StashDB has a third of them, and is the record for those.
     db.scenes = roofs.filter((_, i) => sources === "StashDB alone" || i % 3 === 0).map(stashOf);
-    const [ours, wire] = [w.h.http!, stashdbFetch(db)];
     if (sources === "StashDB alone") w.h.secrets.delete(THEPORNDB_KEY_SECRET);
     w.h.secrets.set(API_KEY_SECRET, "key");
     (w.h as unknown as { settings: unknown }).settings = { get: () => ({ hintProviders: false, stashdbScope: "recent", recentDays: 0, theporndbRecentDays: 0 }) };
-    (w.h as unknown as { http: unknown }).http = httpOf((r: HostFetchRequest) => (r.url.includes("theporndb") ? (ours.fetch(r) as never) : wire(r)));
     return w;
   };
 
@@ -131,6 +135,56 @@ describe("A search scrolled while its Scenes are fetched, read as a Tag with bot
       assert.deepEqual([...shown].sort(), [...oldestFirst].sort(), "every Scene, each once");
       assert.deepEqual((await find(w, 1)).scenes.map((s) => s.title), oldestFirst.slice(0, 20), "opened again, the whole list in the app's order");
     }));
+
+    it(`counts more than it has shown until the source has no more, with ${sources}`, withClock(LOOKUP_T0, async () => {
+      const w = install(sources);
+      let shown = 0;
+      for (let page = 1; page <= 7; page++) {
+        const { count, scenes } = await find(w, page);
+        shown += scenes.length;
+        assert.ok(shown === roofs.length ? count === shown : count > shown, `page ${page}: ${shown} shown, count ${count}`);
+        mock.timers.setTime(Date.now() + 3_000);
+      }
+    }));
+  }
+
+  for (const sources of ["ThePornDB alone", "StashDB alone"] as const) {
+    for (const [sort, direction] of [["title", "ASC"], ["date", "ASC"], ["title", "DESC"]] as const) {
+      for (const list of ["studios", "performers", "tags"] as const) {
+        it(`scrolls a page of ${list} by ${sort} ${direction}, each page full and each Scene once, with ${sources}`, withClock(LOOKUP_T0, async () => {
+          // In a title order that is not the source's, by date; the Performer in every one.
+          const titled = roofs.map((s, i) => ({ ...s, title: `Rooftop ${String((i * 77) % roofs.length).padStart(3, "0")}`, withPerformer: true }));
+          const ids = sources === "StashDB alone" ? { studios: HARBOUR, performers: AVA, tags: ROOFTOP } : { studios: `tpdb-${harbour.uuid}`, performers: `tpdb-${performer.id}`, tags: `tpdb-${rooftop.uuid}` };
+          const LISTED = "query FindScenes($filter: FindFilterType, $scene_filter: SceneFilterType) { findScenes(filter: $filter, scene_filter: $scene_filter) { count scenes { title } } }";
+          /** Every page of the list, and the requests they sent. */
+          const scroll = async (order: { sort: string; direction: string }) => {
+            const w = install(sources);
+            w.tpdb.scenes = titled.map(tpdbOf);
+            w.tpdb.performers = [performer];
+            w.db.scenes = titled.map(stashOf);
+            // The Viewer reaches a Tag from a Scene of it.
+            if (list === "tags") await find(w, 1);
+            mock.timers.setTime(Date.now() + 3_000);
+            const page = async (n: number) => (await stashGraphQL(w, "FindScenes", LISTED, { filter: { page: n, per_page: 20, ...order }, scene_filter: { [list]: { value: [ids[list]], modifier: list === "tags" ? "INCLUDES_ALL" : "INCLUDES", depth: 0 } } })).findScenes as Page;
+            const before = w.requests();
+            const pages: string[][] = [];
+            for (let n = 1; n <= 7; n++) {
+              const { count, scenes } = await page(n);
+              assert.deepEqual([count, scenes.length], [130, n < 7 ? 20 : 10], `page ${n}`);
+              pages.push(scenes.map((s) => s.title));
+              mock.timers.setTime(Date.now() + 3_000);
+            }
+            const requests = w.requests() - before;
+            assert.deepEqual((await page(3)).scenes.map((s) => s.title), pages[2], "a page asked again");
+            assert.equal(w.requests() - before, requests, "asks nothing");
+            return { shown: pages.flat(), requests };
+          };
+          const { shown, requests } = await scroll({ sort, direction });
+          assert.deepEqual([...shown].sort(), titled.map((s) => s.title).sort(), "every Scene, each once");
+          assert.equal(requests, (await scroll({ sort: "date", direction: "DESC" })).requests, "as many requests as newest first");
+        }));
+      }
+    }
   }
 });
 
@@ -234,6 +288,13 @@ describe("What to import changed after a search", () => {
     return { w, save };
   };
 
+  it("stands when only the Scope's dates change, as a lookup keeps Scenes of any date", withClock(LOOKUP_T0, async () => {
+    const { w, save } = world();
+    await save({ stashdbScope: "fromYear", importFromYear: 2020 });
+    await save({ stashdbScope: "recent", recentDays: 30 });
+    assert.equal(await w.h.kv.get("lookups/widened-at"), null);
+  }));
+
   it("finds a Tag's Scenes again at once when the Tag is put back, though the search was made while it was left out", withClock(LOOKUP_T0, async () => {
     const { w, save } = world();
     await save({ excludeTags: ["Rooftop"] });
@@ -271,16 +332,17 @@ describe("A list's name sent as a search", () => {
   };
 
   for (const [name, stashdb] of [["ThePornDB alone", false], ["both keys", true]] as const) {
-    it(`is never looked up as a word, with ${name}`, withClock(LOOKUP_T0, async () => {
+    it(`alone is never looked up as a word, with ${name}`, withClock(LOOKUP_T0, async () => {
       const { w, sent } = world(stashdb);
       const find = (filter: Record<string, unknown>, scene_filter = {}) => stashGraphQL(w, "FindScenes", SCENES, { filter: { page: 1, per_page: 25, ...filter }, scene_filter });
       await find({ q: "trending", sort: "trending" });
       await find({ q: " Trending " });
       await find({}, { groups: { value: ["trending"], modifier: "INCLUDES" } });
       assert.equal(sent.length, 0, "nothing asked");
-      await find({ q: "trending harbour" });
-      assert.ok(sent.some((s) => s.includes("harbour")), "the words beside it are");
-      assert.ok(!sent.some((s) => /trending harbour|"trending"/i.test(s)), "without the name");
+      w.tpdb.scenes.push({ ...tpdbOf(LOOKUP_WORLD[0]!), id: tpdbUuid(999, 9), _id: 999, title: "Trending Now" });
+      const { scenes } = (await find({ q: "Trending Now" })).findScenes as { scenes: { title: string }[] };
+      assert.ok(sent.some((s) => /trending[ +]now/i.test(s)), "among other words it is one: a title may have it");
+      assert.deepEqual(scenes.map((s) => s.title), ["Trending Now"]);
     }));
   }
 });

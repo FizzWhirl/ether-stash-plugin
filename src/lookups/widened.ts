@@ -5,7 +5,7 @@
 // Written by a settings save, before Ether stores it, as the Scope's is (`scope/removal.ts`,
 // `noteScopeBeforeSave`). A choice that lets less in stands: what is held is all it can show.
 
-import { filtersIn, mayKeepMore } from "../catalogue/filters.ts";
+import { filtersIn, mayKeepMore, withoutScopeDate } from "../catalogue/filters.ts";
 import { readSettings } from "../catalogue/scope.ts";
 import { SHOW_UPCOMING_SETTING } from "../catalogue/upcoming.ts";
 import type { Host } from "../host.ts";
@@ -18,7 +18,8 @@ export const WIDENED_AT_KEY = "lookups/widened-at";
 function letsMoreIn(before: Record<string, unknown>, now: Record<string, unknown>): boolean {
   const switchedOn = (key: string) => now[key] === true && before[key] !== true;
   return (
-    mayKeepMore(filtersIn(before), filtersIn(now)) ||
+    // A lookup keeps Scenes of any date, so the Scope's lets nothing in or out of it.
+    mayKeepMore(withoutScopeDate(filtersIn(before)), withoutScopeDate(filtersIn(now))) ||
     (before[CREATOR_SITES_SETTING] === "false" && now[CREATOR_SITES_SETTING] !== "false") ||
     [JAV_SETTING, MOVIES_SETTING, SHOW_UPCOMING_SETTING].some(switchedOn)
   );

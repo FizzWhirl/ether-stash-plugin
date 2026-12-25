@@ -52,8 +52,14 @@ export const MAX_TITLE_FIRST = 25;
 /** Which list answered a search: the reading, the words as typed, or a title with the reading after it. */
 export type AnsweredBy = "read" | "typed" | "title";
 
+/** The plan whose list answered: the words as typed, or the reading. */
+export const answering = (plan: ScenePlan, by: AnsweredBy): ScenePlan => (by === "typed" ? (plan.plain ?? plan) : plan);
+
 /** A list a page can be cut from: Stash's 1-based page and its size. */
 type Source = (page: number, perPage: number) => Promise<{ count: number; items: Item[] }>;
+
+/** Whether a plan's pages are cut from the top of one text search (`textPage`, `paging.ts`). */
+const textual = (p: ScenePlan): { fromTop?: true } => (p.query.query && !p.order && !p.among && !p.byAge ? { fromTop: true } : {});
 
 const words = (s: string) => fold(s).split(" ").filter(Boolean);
 
@@ -153,8 +159,8 @@ export async function findSearchedScenes(
   plan: ScenePlan,
   page: number,
   perPage: number,
-  options: { seed: number | null; counts: (q: KindBrowseQuery) => Promise<SceneCounts | null>; localScenes?: () => Promise<boolean>; hiding?: string; featured?: string[]; answerBy?: number },
-): Promise<{ count: number; items: Item[]; answeredBy: AnsweredBy }> {
+  options: { seed: number | null; counts: (q: KindBrowseQuery) => Promise<SceneCounts | null>; localScenes?: () => Promise<boolean>; hiding?: string; featured?: string[]; answerBy?: number; scroll?: string },
+): Promise<{ count: number; items: Item[]; answeredBy: AnsweredBy; fromTop?: true }> {
   const { answerBy, seed } = options;
   // Counted once an answer: a page is often cut from two of a list's.
   const leftOut = new Map<string, Promise<LeftOut>>();
@@ -176,6 +182,7 @@ export async function findSearchedScenes(
       seed,
       hiding: options.hiding,
       ...(options.featured ? { featured: options.featured } : {}),
+      ...(options.scroll ? { scroll: options.scroll } : {}),
       ...(p.without ? { leftOut: await leftOutOfList(p.query, p.without) } : {}),
       ...(answerBy !== undefined ? { answerBy } : {}),
     });
@@ -264,7 +271,7 @@ export async function findSearchedScenes(
   if (!plain || plan.order) {
     const read = await run(plan)(page, perPage);
     if (read.count === 0) await notAllLeftOut(plan);
-    return { ...read, answeredBy: "read" };
+    return { ...read, answeredBy: "read", ...textual(plan) };
   }
   const random = seed !== null;
 
@@ -294,14 +301,14 @@ export async function findSearchedScenes(
       const others = probe ? listed(probe.filter((i) => !ids.includes(i.id))) : run(without(plain, ids));
       rest = await windowOf(others, offset, need, limit);
     }
-    return { count: heads.length + rest.count, items: [...shown, ...rest.items], answeredBy: "title" };
+    return { count: heads.length + rest.count, items: [...shown, ...rest.items], answeredBy: "title", ...textual(plan) };
   }
 
   // 2. The reading; when it finds nothing, the words as typed.
   const read = await run(plan)(page, perPage);
-  if (read.count > 0 || read.items.length > 0) return { ...read, answeredBy: "read" };
+  if (read.count > 0 || read.items.length > 0) return { ...read, answeredBy: "read", ...textual(plan) };
   await notAllLeftOut(plan);
   const typed = probe ? await listed(probe)(page, limit) : await run(plain)(page, perPage);
   if (typed.count === 0) await notAllLeftOut(plain);
-  return { ...typed, answeredBy: "typed" };
+  return { ...typed, answeredBy: "typed", ...textual(plain) };
 }

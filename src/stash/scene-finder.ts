@@ -21,11 +21,11 @@ import { agesCounted } from "./age-query.ts";
 import { queryMatches } from "./browse-match.ts";
 import { COUNTED_FIELDS, readCounts } from "./counts.ts";
 import { groupById, groupMembers, groupsAsked, hasLocalScenes, listGroups, withinGroups, type GroupContext } from "./groups.ts";
-import { randomSeed } from "./paging.ts";
+import { randomSeed, scenesCame, type CameSince } from "./paging.ts";
 import { featuredGenders, sceneQuery, type FindFilter, type NameLookup, type SceneContext, type ScenePlan } from "./scenes.ts";
 import { scenesWithAny } from "./by-ids.ts";
 import { otherNamesOf } from "./tag-ids.ts";
-import { findSearchedScenes, isTitleOf, type AnsweredBy, type Item } from "./title-search.ts";
+import { answering, findSearchedScenes, isTitleOf, type AnsweredBy, type Item } from "./title-search.ts";
 import type { Understood } from "./understand.ts";
 import type { Watched } from "./viewer-state.ts";
 
@@ -51,16 +51,18 @@ export interface FinderKnown {
   featured?: string[];
 }
 
-/** A page of Scenes, and what answered it (`title-search.ts`). */
-export type FoundScenes = { count: number; items: Item[]; answeredBy: AnsweredBy };
+/** A page of Scenes, and what answered it (`title-search.ts`). `fromTop`: a text search, whose pages are cut from its top. */
+export type FoundScenes = { count: number; items: Item[]; answeredBy: AnsweredBy; fromTop?: true };
 
 export interface SceneFinder {
   /**
    * A page as FindScenes answers it, within the Group its criteria name (an unknown Group has no
    * Scenes); `newest` orders a Group's Scenes newest first. `heard` is told how the search box was
-   * read.
+   * read. `scroll`: the scroll the page belongs to (`PageOptions.scroll`).
    */
-  find(filter: FindFilter, criteria: Record<string, unknown>, newest: boolean, heard?: (q: string, meant: Understood | null) => void): Promise<FoundScenes>;
+  find(filter: FindFilter, criteria: Record<string, unknown>, newest: boolean, heard?: (q: string, meant: Understood | null) => void, scroll?: string): Promise<FoundScenes>;
+  /** Of the Scenes that came to the library after a moment, those the list `find` last answered has (`scenesCame`). A list of set ids (a history, an order) gains none. */
+  came(after: string, limit: number): Promise<CameSince>;
   /** The ids of these Scenes the filter lists. Throws when the filter cannot be answered (`UnsupportedFilter`). */
   lists(filter: FindFilter, criteria: Record<string, unknown>, items: KindItemInput[]): Promise<string[]>;
 }
@@ -82,8 +84,10 @@ export function sceneFinder(host: Host, viewer: FinderViewer, known: FinderKnown
     ...Object.fromEntries(Object.entries(extra).filter(([, v]) => v !== undefined)),
   });
 
+  let last: ScenePlan | null = null;
   return {
-    async find(asked, askedCriteria, newest, heard) {
+    async find(asked, askedCriteria, newest, heard, scroll) {
+      last = null;
       let filter = asked;
       let sceneFilter = askedCriteria;
       let listed: string[] | undefined;
@@ -142,10 +146,17 @@ export function sceneFinder(host: Host, viewer: FinderViewer, known: FinderKnown
         localScenes: () => hasLocalScenes(host),
         hiding,
         ...(viewer.answerBy !== undefined ? { answerBy: viewer.answerBy } : {}),
+        ...(scroll ? { scroll } : {}),
       });
+      last = answering(plan, found.answeredBy);
       // A Group's Scenes, listed or counted: queue the ones not ready for prewarming (2026-11-23).
       if (groupId !== null && (await preparesAhead(host).catch(() => false))) await queueItemsForPrewarm(host.kv, found.items, Date.now());
       return found;
+    },
+
+    async came(after, limit) {
+      if (!last || last.empty || last.order || last.among) return { items: [], next: null, settled: true };
+      return scenesCame(host, last.query, after, limit, last.without);
     },
 
     async lists(filter, criteria, items) {

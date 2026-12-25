@@ -21,7 +21,7 @@ import { isLocalSceneId, isSceneId, isSourceId, sourceOfId, THEPORNDB_PREFIX } f
 import { askForFoundScenes } from "../lookups/found-scenes.ts";
 import { boundedBy } from "../lookups/lookups.ts";
 import { listsGrew } from "./paging.ts";
-import { scrolledPage } from "./scroll.ts";
+import { countWhileAdding, mayShift, scrolledPage } from "./scroll.ts";
 import { thePornDBAnswersDirectory, thePornDBSizes, thePornDBPerformer, thePornDBPerformers, thePornDBStudio, thePornDBStudios, thePornDBTag, thePornDBTags } from "./theporndb-directory.ts";
 import { editsDetails, localSceneUpdate, mayEditLocalScenes, OWNER_EDITS } from "../local/stashflow-edit.ts";
 import { withArguments } from "./arguments.ts";
@@ -41,7 +41,8 @@ import { forKodi, KODI_OPERATIONS } from "./kodi.ts";
 import { kodiPictures } from "./kodi-pictures.ts";
 import { leftoverWords, type Understood } from "./understand.ts";
 import { recordMiss } from "../words/learned.ts";
-import { isTitleOf, type AnsweredBy, type Item } from "./title-search.ts";
+import type { FoundScenes } from "./scene-finder.ts";
+import { isTitleOf, type AnsweredBy } from "./title-search.ts";
 import { sceneFinder } from "./scene-finder.ts";
 import { learnInline } from "../words/inline.ts";
 import { fieldsAsked, fillSelection, type Derive } from "./selection.ts";
@@ -494,13 +495,20 @@ async function answerData(host: Host, request: GraphQLRequest, options: GraphQLO
         // How the search box was read, so a poor search with words no rule understood can be
         // learned from (`src/words/`): asked about at once on page 1 (`inline.ts`), else later.
         let heard: { q: string; meant: Understood | null } | null = null;
-        const find = async (): Promise<{ count: number; items: Item[]; answeredBy: AnsweredBy }> => {
+        const find = async (): Promise<FoundScenes> => {
           heard = null;
-          return scrolledPage(host, filter, sceneFilter, asked.kept, (f) =>
-            runScenes(f, sceneFilter, false, (q, meant) => {
-              heard = { q, meant };
-            }),
-          );
+          const read = (f: FindFilter, scroll?: string) =>
+            runScenes(
+              f,
+              sceneFilter,
+              false,
+              (q, meant) => {
+                heard = { q, meant };
+              },
+              scroll,
+            );
+          if (!asked.asked || !mayShift(filter)) return read(filter);
+          return scrolledPage(host, filter, sceneFilter, { find: read, came: finder.came, ...(options.answerBy !== undefined ? { answerBy: options.answerBy } : {}) });
         };
         // A poor search on page 1: words the rules left, and not answered by the fallback or a
         // title (`title-search.ts`), nor a Scene's title being the search. `recordMiss` and
@@ -526,7 +534,7 @@ async function answerData(host: Host, request: GraphQLRequest, options: GraphQLO
         const { items } = found;
         // A looked-up Studio's or Performer's list alone counts its source's Scenes of them, so the
         // app pages on before they are all kept.
-        const count = asked.total !== null ? Math.max(found.count, asked.total) : found.count;
+        const count = asked.total !== null ? Math.max(found.count, asked.total) : countWhileAdding(found, asked, page, filter.per_page ?? 25);
         const states = state ? await state.scenes(items.map((i) => i.id)) : new Map();
         const scenes = await filledIn(boundedBy(host, Date.now() + DETAILS_MS), options.stashdb, items.map((i) => toStashScene(i, states.get(i.id), undefined, options.kodi)));
         return { data: { findScenes: { __typename: "FindScenesResultType", count, scenes } } };

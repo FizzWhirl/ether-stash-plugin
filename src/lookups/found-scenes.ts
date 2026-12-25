@@ -19,9 +19,9 @@ export function askForFoundScenes(
   heldDay?: HeldDay,
   now = Date.now(),
 ): Promise<FoundScenesAsked> {
-  // "trending" is a list's name, never a word to look up; the built-in saved filter sends it alone,
-  // and that list is what is held of it (`catalogue/trending.ts`).
-  const { trending, rest: q } = trendingWord(filter.q ?? "");
-  if (trending && q === "") return Promise.resolve({ grew: false, total: null });
-  return lookUpFoundScenes(host, [stashDbLookups, thePornDBLookups], { ...filter, q }, criteria, answerBy, now, heldDay);
+  // "trending" alone is a list's name, as the built-in saved filter sends it, not a word to look up:
+  // that list is what is held of it (`catalogue/trending.ts`). Among other words it may be a title's.
+  const { trending, rest } = trendingWord(filter.q ?? "");
+  if (trending && rest === "") return Promise.resolve({ grew: false, total: null });
+  return lookUpFoundScenes(host, [stashDbLookups, thePornDBLookups], filter, criteria, answerBy, now, heldDay);
 }

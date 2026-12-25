@@ -21,7 +21,7 @@
 import type { EtherBrowseQuery, KindBrowseQuery, KindItemInput, KindPage } from "../host.ts";
 import { fieldSortColumn, parseFieldSort, type FieldSort } from "../stash/field-sort.ts";
 import { MANIFEST } from "./manifest.ts";
-import { facetFilter, textKept } from "./memory-host.ts";
+import { addedAtOf, facetFilter, textKept } from "./memory-host.ts";
 import { titleSortKey } from "./title-sort.ts";
 
 /**
@@ -116,7 +116,7 @@ export function etherBrowse(items: KindItemInput[]): EtherBrowse {
     const col = ["added", "released", "year", "rating", "index"].includes(name) ? name : "title";
     const desc = dir ? dir === "desc" : col !== "title" && col !== "index";
     const key = (i: KindItemInput): number | string =>
-      col === "title" ? titleSortKey(i.title) : col === "added" ? 0 : col === "year" ? (i.year ?? 0) : col === "rating" ? (i.rating ?? 0) : col === "index" ? (i.index ?? 0) : (i.released ?? 0);
+      col === "title" ? titleSortKey(i.title) : col === "added" ? addedAtOf(i) : col === "year" ? (i.year ?? 0) : col === "rating" ? (i.rating ?? 0) : col === "index" ? (i.index ?? 0) : (i.released ?? 0);
     list = [...list].sort((a, b) => (desc ? cmp(key(b), key(a)) : cmp(key(a), key(b))) || byRef(a, b));
     const total = list.length;
     if (q.cursor) {
