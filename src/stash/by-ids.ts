@@ -17,7 +17,7 @@ import { inTime } from "./criteria.ts";
 import { instanceMemory } from "../instance-memory.ts";
 import { viewerScope } from "./exact.ts";
 import { parseFieldSort } from "./field-sort.ts";
-import { browser, MAX_BROWSE, MAX_FACET_VALUES } from "./paging.ts";
+import { browser, MAX_BROWSE, MAX_FACET_VALUES } from "./scene-browse.ts";
 
 type Item = KindItemInput & { unavailable?: unknown };
 
@@ -61,7 +61,7 @@ function partReader(host: Host, asked: KindBrowseQuery, ids: string[], answerBy:
   return { parts: partsOf(query, ids), read };
 }
 
-/** How long an instance keeps the Scenes of a long list of names, as it keeps the library's size (`paging.ts`): its pages follow one another. */
+/** How long an instance keeps the Scenes of a long list of names, as it keeps the library's size (`estimates.ts`): its pages follow one another. */
 const NAMED_TTL_MS = 60_000;
 const namedScenes = instanceMemory(() => new Map<string, { at: number; ids: string[] }>());
 

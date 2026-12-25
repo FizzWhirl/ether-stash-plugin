@@ -1,6 +1,6 @@
 // The library, or the dates of it a list asks, cut at its places (`places.ts`) into stretches that
 // hold every Scene of it once, and read a stretch at a time: what a random order is made of
-// (`paging.ts`, "Random order").
+// (`random-scenes.ts`).
 
 import type { KindBrowseQuery, KindItemInput, KindPage } from "../host.ts";
 import { readPlace, type Place } from "./places.ts";

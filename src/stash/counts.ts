@@ -19,7 +19,7 @@
 //
 // **A tally started partway** (the add-on updated during a full walk) is scaled by the share of
 // the walk it saw (`coverage`): a Tag's count is then an estimate. Scene lists read its unscaled
-// `share` instead and apply it to the Scenes it stands for (`paging.ts`, "Estimates and counts";
+// `share` instead and apply it to the Scenes it stands for (`estimates.ts`;
 // 2026-11-22): the scaled counts stood for StashDB's walk size, not Ether's library, and scaled
 // the looks to every Scene though only rewritten ones have them.
 //
@@ -27,7 +27,7 @@
 // featured Performers has several. Their union cannot be told from per-age counts (taken as
 // independent it was 10–18% low on the live library, 2026-11-22: 389,136 for "under 25", truly
 // 430,908), so each Scene is also counted by its youngest and oldest featured Performer's ages
-// (`agespan`, "19-24"): exact for the 97% of Scenes with one or two ages (`paging.ts`, `agesCount`).
+// (`agespan`, "19-24"): exact for the 97% of Scenes with one or two ages (`estimates.ts`, `agesCount`).
 //
 // **A recount from Ether** (`recountStep`, 2026-11-22): a tally begun partway was scaled as if the
 // Scenes it missed were like those it saw, but they were the walk's first ones and differ (live:
@@ -85,7 +85,7 @@ export const TALLY_VERSION = 5;
 /**
  * Fields only items of shape 4 carry (the featured Performers' looks and ages). While a rewrite to
  * that shape runs, only the Scenes it has written have them: a share of the tally stands for
- * those Scenes, not the library (`paging.ts`, `Library.shaped`).
+ * those Scenes, not the library (`estimates.ts`, `Library.shaped`).
  */
 export const LOOK_FIELDS: ReadonlySet<string> = new Set(["hair", "eyes", "ethnicity", "country", "breasts", "debuts", "ages", "agespan"]);
 
@@ -553,7 +553,7 @@ export interface SceneCounts {
   of(field: string, value: string): number;
   /**
    * The share, 0–1, of the Scenes counted that have this value: the sample's own share, before
-   * any scaling. Times the Scenes it stands for, it is an estimate (`paging.ts`, `valueEstimate`).
+   * any scaling. Times the Scenes it stands for, it is an estimate (`estimates.ts`, `valueEstimate`).
    */
   share(field: string, value: string): number;
   /**

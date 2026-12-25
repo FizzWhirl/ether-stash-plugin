@@ -21,7 +21,7 @@ import { resolve } from "../src/playback/resolve.ts";
 import { handle } from "../src/plugin.ts";
 import { countLibrary } from "../src/stash/counts.ts";
 import { answer } from "../src/stash/graphql.ts";
-import { exactCount } from "../src/stash/paging.ts";
+import { exactCount } from "../src/stash/estimates.ts";
 import type { StashScene } from "../src/stashdb/client.ts";
 import { fault, type FakeFile } from "../src/testing/fake-folders.ts";
 import { FakeStashDB } from "../src/testing/fake-stashdb.ts";

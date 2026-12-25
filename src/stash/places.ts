@@ -1,4 +1,4 @@
-// Places in the library's date order from which a random order (`paging.ts`, "Random order") reads:
+// Places in the library's date order from which a random order (`random-scenes.ts`) reads:
 // Scenes taken by their ids at one rate whatever their date, so where the Catalogue is bunched the
 // places are too. Any set of places cuts the list into stretches that hold every Scene once, one
 // added or removed since included; more places only make the stretches shorter.

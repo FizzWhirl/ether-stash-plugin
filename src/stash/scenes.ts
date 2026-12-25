@@ -21,7 +21,7 @@ import { isTagName } from "./tag-ids.ts";
 import type { Watched, WatchedNumber } from "./viewer-state.ts";
 import { tagFamily, yearRange, type Understood } from "./understand.ts";
 import { LOCAL_FILE_FIELD, LOCAL_SCENE_FIELD } from "../local/scenes.ts";
-import { MAX_FACET_VALUES } from "./paging.ts";
+import { MAX_FACET_VALUES } from "./scene-browse.ts";
 import { STASHDB_URL } from "../stashdb/client.ts";
 import { idAtEndpoint } from "./stash-ids.ts";
 
@@ -38,7 +38,7 @@ export interface FindFilter {
 
 /**
  * Stash sort keys as the kind's declared sorts. Random (`random_<seed>`) is paged in its own way
- * (`randomSeed`, `paging.ts`) over the newest-first query; other unknown ones fall back to newest.
+ * (`randomSeed`, `random-scenes.ts`) over the newest-first query; other unknown ones fall back to newest.
  */
 function sortOf(sort: string | null | undefined): string {
   switch (sort) {
@@ -940,7 +940,8 @@ async function finishPlan(
   return { query, empty, ...(order ? { order } : {}), ...(rest ? { rest } : {}), ...(among ? { among } : {}), ...(among && within ? { ofNames: true } : {}), ...(without ? { without } : {}), ...(byAge ? { byAge } : {}) };
 }
 
-export { findScenes, findScenesInOrder, MAX_PER_PAGE, randomSeed } from "./paging.ts";
+export { findScenes, findScenesInOrder, MAX_PER_PAGE } from "./paging.ts";
+export { randomSeed } from "./random-scenes.ts";
 
 /** One Scene by its id (StashDB's, or a Local Scene's: `scene-id.ts`), if the viewer may see it. */
 export async function findScene(host: Host, id: string): Promise<Item | null> {

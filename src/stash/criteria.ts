@@ -33,7 +33,7 @@ export class UnsupportedFilter extends Error {
 /** What makes a list too long: a Viewer's history, the names picked, or a random order. */
 type TooLongOf = "history" | "names" | "random";
 
-/** A list over more Scenes than can be read before the app stops waiting (`by-ids.ts`, `LeftOut` in `paging.ts`): refused, never answered short. */
+/** A list over more Scenes than can be read before the app stops waiting (`by-ids.ts`, `LeftOut` in `scene-browse.ts`): refused, never answered short. */
 export class ListTooLong extends Error {
   readonly code = "LIST_TOO_LONG";
   constructor(scenes: number, of: TooLongOf = "history") {
