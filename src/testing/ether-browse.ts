@@ -1,7 +1,7 @@
 // `kinds.browse` as Ether v0.3.18 pages it (`pluginitems/browse.go`): a sort with its direction
 // in the name (`released:desc`), keyset cursors in Ether's own encoding (base64url JSON
 // `{s, d, iv|sv, r}`, the plugin writes some itself: `scene-browse.ts`), ties broken by item ref, facets
-// as Ether applies them, and a text `query` answered on one page with no cursor. The total comes
+// as Ether applies them, and a text `query` answered in the order asked, on one page (Ether's cursor for more is left out: the plugin asks for none). The total comes
 // as ether#682 decided: when `total: "exact"` was asked, or, by default (`"cheap"`), when it is
 // free; never for `"none"`. Every browse is recorded, with how many matching rows Ether counted.
 //
@@ -106,18 +106,15 @@ export function etherBrowse(items: KindItemInput[]): EtherBrowse {
     const field = parseFieldSort(q.sort, q.desc);
     if (field && !declaresFieldSort(_kind, field.key)) throw new Error("validation: sort: must name a field sort declared in browse.sorts");
     if (q.query) {
-      list = list.filter((i) => textMatches(q.query!, i));
+      list = textSorted(list.filter((i) => textMatches(q.query!, i)), q, field);
       return { items: list.slice(0, limit), ...totalOf(list.length) };
     }
     if (field) return fieldSorted(list, field, q.cursor, limit, totalOf, handed);
     const [sortName, sortDir] = (q.sort ?? "").split(":");
     if (sortName === "released") return releasedSorted(list, sortDir !== "asc", q.cursor, limit, totalOf, handed, out.refuseForeignCursors);
     const [name = "title", dir] = (q.sort ?? "title").split(":");
-    const col = ["added", "released", "year", "rating", "index"].includes(name) ? name : "title";
-    const desc = dir ? dir === "desc" : col !== "title" && col !== "index";
-    const key = (i: KindItemInput): number | string =>
-      col === "title" ? titleSortKey(i.title) : col === "added" ? addedAtOf(i) : col === "year" ? (i.year ?? 0) : col === "rating" ? (i.rating ?? 0) : col === "index" ? (i.index ?? 0) : (i.released ?? 0);
-    list = [...list].sort((a, b) => (desc ? cmp(key(b), key(a)) : cmp(key(a), key(b))) || byRef(a, b));
+    const { col, desc, key } = columnOf(name, dir);
+    list = byColumn(list, name, dir);
     const total = list.length;
     if (q.cursor) {
       if (out.refuseForeignCursors && !handed.has(q.cursor)) throw new Error("validation: cursor: invalid cursor");
@@ -140,6 +137,27 @@ export function etherBrowse(items: KindItemInput[]): EtherBrowse {
     return { items: page, ...totalOf(total), ...(nextCursor ? { nextCursor } : {}) };
   };
   return out;
+}
+
+/** The column a sort names, its direction, and an item's value there (`parseBrowseSort`). */
+function columnOf(name: string, dir: string | undefined) {
+  const col = ["added", "released", "year", "rating", "index"].includes(name) ? name : "title";
+  const desc = dir ? dir === "desc" : col !== "title" && col !== "index";
+  const key = (i: KindItemInput): number | string =>
+    col === "title" ? titleSortKey(i.title) : col === "added" ? addedAtOf(i) : col === "year" ? (i.year ?? 0) : col === "rating" ? (i.rating ?? 0) : col === "index" ? (i.index ?? 0) : (i.released ?? 0);
+  return { col, desc, key };
+}
+
+function byColumn(list: KindItemInput[], name: string, dir: string | undefined): KindItemInput[] {
+  const { desc, key } = columnOf(name, dir);
+  return [...list].sort((a, b) => (desc ? cmp(key(b), key(a)) : cmp(key(a), key(b))) || byRef(a, b));
+}
+
+/** What a text search finds in the order asked (`resolveSearchOrder`, `pluginitems/search.go`, v0.4.2-beta.10): best first only without a sort, here as the items come. */
+function textSorted(list: KindItemInput[], q: KindBrowseQuery | EtherBrowseQuery, field: FieldSort | null): KindItemInput[] {
+  if (field) return fieldSorted(list, field, undefined, Infinity, () => ({}), new Set()).items as KindItemInput[];
+  const [name = "", dir] = (q.sort ?? "").split(":");
+  return ["", "server", "relevance"].includes(name) ? list : byColumn(list, name, dir);
 }
 
 /**

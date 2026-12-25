@@ -524,7 +524,7 @@ export interface PageOptions {
  * One page of a Stash Scene list, with Stash's 1-based page and total count: from Ether's browse
  * of the query when that is cheap, else walked (above). Oldest first lists undated Scenes last.
  */
-export async function findScenes(host: Host, query: KindBrowseQuery, page: number, perPage: number, options: PageOptions = {}): Promise<{ count: number; items: Item[]; next?: Position | null }> {
+export async function findScenes(host: Host, query: KindBrowseQuery, page: number, perPage: number, options: PageOptions = {}): Promise<{ count: number; items: Item[]; next?: Place | null }> {
   let out = await sceneList(host, query, page, perPage, options);
   // Nothing on a later page: its end may be remembered from before the library changed, which an
   // instance learns within a minute (`libraryOf`). A scrolled list shows what came at its end itself.
@@ -550,7 +550,7 @@ export function chooseWalk(count: number, scope: number, limit: number): boolean
   return walkRows * WALK_READ_MS <= etherMs(count);
 }
 
-async function sceneList(host: Host, query: KindBrowseQuery, page: number, perPage: number, options: PageOptions): Promise<{ count: number; items: Item[]; next?: Position | null; ether?: boolean; lib?: Library }> {
+async function sceneList(host: Host, query: KindBrowseQuery, page: number, perPage: number, options: PageOptions): Promise<{ count: number; items: Item[]; next?: Place | null; ether?: boolean; lib?: Library }> {
   const browse = browser(host);
   const limit = Math.max(1, Math.min(MAX_PER_PAGE, perPage < 0 ? MAX_PER_PAGE : perPage || 25));
   const walkFrom = options.walkFrom ?? testWalkFrom ?? WALK_FROM;
@@ -563,6 +563,7 @@ async function sceneList(host: Host, query: KindBrowseQuery, page: number, perPa
     const newest = () => sceneList(host, { ...query, sort: "released:desc" }, page, perPage, { ...options, seed: null });
     return { ...(await randomPage(host, query, page, limit, options.seed, counts, lib, walkFrom, options, newest)), ...(lib ? { lib } : {}) };
   }
+  if (query.query && options.from) return textFrom(browse, query, options.from, options);
   if (query.query) return { ...(await textPage(browse, query, page, limit, aged, options)), ether: false };
   // Positions are shared between instances while the library is unchanged (a list with no facets, or
   // with no Scene counts, keeps only Ether's own cursors, which need no stamp: its count comes with
@@ -600,7 +601,7 @@ async function sceneList(host: Host, query: KindBrowseQuery, page: number, perPa
     if (lib?.stamp && !options.settled && !(await libraryHolds(host, lib))) throw new LibraryChanged();
   };
   const { from } = options;
-  const run = async (p: Paging, mode: Mode): Promise<{ count: number; items: Item[]; next?: Position | null; ether?: boolean; lib?: Library }> => {
+  const run = async (p: Paging, mode: Mode): Promise<{ count: number; items: Item[]; next?: Place | null; ether?: boolean; lib?: Library }> => {
     try {
       if (from) {
         const { place, rows } = from;
@@ -714,8 +715,7 @@ async function sceneList(host: Host, query: KindBrowseQuery, page: number, perPa
 
 /**
  * A page of a text search. Ether answers one with no cursor (v0.3.17: `Search` takes a limit of
- * at most 1,000 and no cursor), in its own order (title matches first, then relevance; ties by
- * item ref), so page p is the first p pages of one browse, cut: Scenes past the first 1,000
+ * at most 1,000 and no cursor), in the sort asked (by relevance with none; ties by item ref), so page p is the first p pages of one browse, cut: Scenes past the first 1,000
  * cannot be reached, and the count says so (it was Ether's whole total, with page 2 empty).
  *
  * With an age asked of the Performers' numbers (`aged`) Ether is asked for no total, as no list
@@ -741,6 +741,30 @@ async function textPage(browse: Browse, query: KindBrowseQuery, page: number, li
   const all = got.items;
   const reachable = all.length < want ? all.length : Math.min(got.total ?? MAX_BROWSE, MAX_BROWSE);
   return { count: Math.max(reachable, all.length), items: all.slice(start, start + limit) };
+}
+
+/** Before any release day (seconds). */
+const NO_DAY = -99_999_999_999;
+
+/** The facets of a list asked only for the Scenes released on a day or before it, and those without a day; null when a date it asks leaves none. */
+function releasedUpTo(query: KindBrowseQuery, day: number): KindBrowseQuery["facets"] | null {
+  const upTo = day || NO_DAY;
+  const asked = releasedRanges(query);
+  // An undated Scene has 0 for its day, which no range finds (`pluginitems/browse.go`, v0.4.2-beta.10).
+  const released = asked ? asked.flatMap(([lo, hi]) => (lo <= upTo ? [`${lo}..${Math.min(hi, upTo)}`] : [])) : [...(day ? [`${NO_DAY}..${day}`] : []), "0"];
+  return released.length > 0 ? { ...query.facets, released } : null;
+}
+
+/** A text search newest first from a place on. It has no cursor to go on by: the next read begins again with the last Scene's day. */
+async function textFrom(browse: Browse, query: KindBrowseQuery, { place, rows }: { place: Place; rows: number }, { leftOut, answerBy }: PageOptions): Promise<{ count: number; items: Item[]; next: Place | null }> {
+  const facets = typeof place === "number" ? releasedUpTo(query, place) : query.facets;
+  if (facets === null) return { count: 0, items: [], next: null };
+  const asked = { ...query, ...(facets ? { facets } : {}) };
+  for (let limit = Math.min(MAX_BROWSE, rows); ; limit = Math.min(MAX_BROWSE, 2 * limit)) {
+    const all = leftOut ? await textRows(browse, asked, leftOut, answerBy) : (await browse({ ...asked, limit, total: "none" })).items;
+    const day = all.at(-1)?.released ?? 0;
+    if (leftOut || all.length < limit || limit === MAX_BROWSE || day !== place) return { count: 0, items: all, next: !leftOut && all.length === limit && day !== place ? day : null };
+  }
 }
 
 /**

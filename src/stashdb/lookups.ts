@@ -4,8 +4,8 @@
 // so a Scene outside the Scope is found, opens and plays. On the whole of StashDB nothing is looked
 // up (`connect` answers null): every Scene is held already.
 //
-// - **Its pages:** pages of 100 (one request covers four of StashFlow's pages): a search's
-//   `searchScenes(term, page, per_page)` in StashDB's order, a Studio's (`parentStudio`, its child
+// - **Its pages:** pages of 100 (one request covers four of StashFlow's pages): a search's what StashDB finds
+//   for it, newest first (`found.ts`), its Scenes asked for by id, only as many as the Viewer's page needs; a Studio's (`parentStudio`, its child
 //   Studios too), Performer's (`performers`) or Tag's (`tags`) `queryScenes` sorted `DATE` descending; StashDB's
 //   `count` the list's.
 // - **Its pace:** none (StashDB has no measured limit); each request ends by the answer's time
@@ -16,7 +16,7 @@
 //   Rolling window, as ThePornDB's keep does.
 //
 // Background work ("What Viewers look up on StashDB", level 1, as ThePornDB's) fetches what a
-// Viewer's request could not: a search's first page, a Studio's, Performer's or Tag's newest
+// Viewer's request could not: a search's pages as far as asked, a Studio's, Performer's or Tag's newest
 // `BACKGROUND_SCENES` in whole pages (3 of 100), one page a step. A fetched ask is asked again a day after.
 
 import type { CatalogueFilters } from "../catalogue/filters.ts";
@@ -25,13 +25,15 @@ import { keepStashDbScenes, withoutScopeDate } from "../catalogue/keep-stashdb.t
 import { readSettings, stashDbAllKept } from "../catalogue/scope.ts";
 import { isStashDbId } from "../catalogue/scene-id.ts";
 import type { Host } from "../host.ts";
-import { askTogether } from "../http-many.ts";
+import { askTogether, inGroups } from "../http-many.ts";
 import { noteLookedUp } from "../scope/seen.ts";
 import { noteNamesOf } from "../stash/known-names.ts";
-import { askNamed, askStepEnd, BACKGROUND_SCENES, boundedBy, changeAsk, frontierOn, isOpen, leaveForBackground, openAsks, settledOf, writeAsk, WRITE_MS, type Ask, type AskRecord, type LookupAdapter, type UnpairedPage, type ViewersPage } from "../lookups/lookups.ts";
+import { readingOf } from "../stash/search-words.ts";
+import { askNamed, askStepEnd, BACKGROUND_SCENES, boundedBy, changeAsk, frontierOn, isOpen, LAST_DAY, leaveForBackground, openAsks, settledOf, withPage, writeAsk, WRITE_MS, type Ask, type AskRecord, type Lacks, type LookupAdapter, type PageKept, type SearchWords, type ViewersPage } from "../lookups/lookups.ts";
 import { FIRST } from "../work/chooser.ts";
 import { stopped, type Task, type TaskStep } from "../work/task.ts";
-import { StashDBError, type SceneFilter, type ScenePage, type StashDB, type StashScene } from "./client.ts";
+import { SCENES_BY_ID, StashDBError, type SceneFilter, type ScenePage, type StashDB, type StashScene } from "./client.ts";
+import { foundFor } from "./found.ts";
 import { readApiKey, stashdbFor } from "./key.ts";
 
 /** Scenes a page of StashDB's lists. */
@@ -40,8 +42,6 @@ export const STASHDB_LOOKUP_PAGE = 100;
 const BACKGROUND_PAGES = Math.ceil(BACKGROUND_SCENES / STASHDB_LOOKUP_PAGE);
 /** Scenes written at a time, at least, to fill a Viewer's page: each time the list is read again. */
 const LEAST_WRITTEN = 10;
-/** Scenes in a row at a search page's end that do not answer its words, after which no more are looked for: a page of ThePornDB's (`AskRecord.dry`). */
-const DRY_AFTER = 25;
 /** How long Background work waits for StashDB once it did not answer. */
 const UNREACHABLE_RETRY_MS = 5 * 60_000;
 
@@ -63,15 +63,70 @@ async function keepLookedUp(host: Host, scenes: StashScene[], filters: Catalogue
   return kept;
 }
 
-/** One page of an ask's list from StashDB. */
-function pageOf(db: StashDB, ask: Ask, page: number): Promise<ScenePage> {
-  if (ask.kind === "search") {
-    if (!db.searchScenePage) throw new StashDBError("bad_response", "This StashDB client cannot page a search");
-    return db.searchScenePage(ask.term, page, STASHDB_LOOKUP_PAGE);
-  }
+type ListAsk = Exclude<Ask, { kind: "search" }>;
+
+/** One page of a Studio's, Performer's or Tag's list from StashDB. */
+function pageOf(db: StashDB, ask: ListAsk, page: number): Promise<ScenePage> {
   const filter: SceneFilter = ask.kind === "studio" ? { by: "parentStudio", id: ask.id } : { by: ask.kind === "tag" ? "tags" : "performers", ids: [ask.id] };
   return db.scenesByDate(page, STASHDB_LOOKUP_PAGE, undefined, filter);
 }
+
+/** What a page of a search is kept with: over which host and client, and how many Scenes there is time left to write. */
+interface Keeping {
+  host: Host;
+  db: StashDB;
+  keep(scenes: StashScene[]): Promise<string[]>;
+  inTime(): number;
+  now: number;
+}
+
+/** Of what a search found, newest first (`found.ts`), the page's Scenes asked for by id and kept, as many as the Viewer's page needs of them. */
+async function searchPage({ host, db, keep, inTime, now }: Keeping, search: { key: string; term: string; askedAt: number }, words: SearchWords, page: number, settled: ReadonlySet<string> = new Set(), viewers?: ViewersPage, lacks?: Lacks): Promise<PageKept> {
+  const found = await foundFor(host, db, search, words);
+  const scenes = found.scenes.slice((page - 1) * STASHDB_LOOKUP_PAGE, page * STASHDB_LOOKUP_PAGE).map(([id, date]) => ({ id, release_date: date || null }));
+  const todo = scenes.filter((s) => !settled.has(s.id));
+  const written: string[] = [];
+  let done = 0;
+  // Read in part, others may be newer than any of these: no day is known yet.
+  const through = (upTo: number) => (found.whole ? frontierOn(scenes, new Set([...settled, ...todo.slice(0, upTo).map((s) => s.id)])).through : LAST_DAY);
+  /** How many more the Viewer's page needs, were each of them listed; `again`: by what is listed now. */
+  const wanted = async (again: boolean): Promise<number> => {
+    if (!lacks) return !viewers ? Infinity : !again && viewers.need > 0 ? viewers.need : viewers.short(written.length).catch(() => Infinity);
+    let more = 0;
+    while (done + more < todo.length && (await lacks(through(done + more), again && more === 0)) > more) more++;
+    return more;
+  };
+  let failure: unknown;
+  let most = await wanted(false);
+  for (let asked = 0; done < todo.length && most > 0 && (done === 0 || inTime() >= LEAST_WRITTEN); ) {
+    // Of those written before, fewer are listed than are needed: a filter leaves some out, so more are asked for each time.
+    asked = Math.min(Math.max(most, 2 * asked, LEAST_WRITTEN), Math.max(inTime(), LEAST_WRITTEN));
+    const part = todo.slice(done, done + asked);
+    const got: StashScene[] = [];
+    const { failed } = await askTogether(inGroups(part.map((s) => s.id), SCENES_BY_ID), (ids) => scenesById(db, ids), (_ids, whole) => void got.push(...whole.filter((s): s is StashScene => s !== null && !s.deleted)));
+    if (failed) {
+      failure = failed.reason;
+      break;
+    }
+    await noteNamesOf(host, got, now);
+    written.push(...(await keep(got)));
+    done += part.length;
+    if (done < todo.length) most = await wanted(true);
+  }
+  if (failure && done === 0) throw failure;
+  const kept = { count: found.scenes.length, scenes: scenes.length, written, shown: written, ...(failure ? { failure } : {}) };
+  if (found.whole && done === todo.length) return { ...kept, whole: true, ...frontierOn(scenes) };
+  const day = found.whole ? through(done) : undefined;
+  return { ...kept, whole: false, settled: todo.slice(0, done).map((s) => s.id), ...(day ? { through: day } : {}), ...(most <= 0 && viewers && !lacks ? { fullTo: viewers.to } : {}) };
+}
+
+async function scenesById(db: StashDB, ids: string[]): Promise<(StashScene | null)[]> {
+  if (!db.scenesById) throw new StashDBError("bad_response", "This StashDB client cannot read Scenes by id");
+  return db.scenesById(ids);
+}
+
+/** A search's words for whoever reads it with no Viewer's answer to share them with. */
+const wordsOf = (host: Host, term: string, db: StashDB): SearchWords => readingOf(host, term, db, true).words;
 
 /** StashDB as Lookups asks it within a Viewer's request. */
 export const stashDbLookups: LookupAdapter = {
@@ -79,6 +134,8 @@ export const stashDbLookups: LookupAdapter = {
   perPage: STASHDB_LOOKUP_PAGE,
   // StashDB states no result cap; this bounds a list at 100,000 Scenes.
   lastPage: 1_000,
+  // What it finds is read to its end (`found.ts`).
+  countsSearch: true,
   // A UUID: a Tag StashDB could not name has its name for an id (`stash/tag-ids.ts`), never asked.
   owns: (id) => isStashDbId(id),
   keyId: (id) => id.toLowerCase(),
@@ -86,39 +143,36 @@ export const stashDbLookups: LookupAdapter = {
     const key = await lookingUp(host);
     if (!key) return null;
     return {
-      reader: (ask, { fetchUntil, answerBy, now, words }) => {
+      reader: (ask, { fetchUntil, answerBy, now, words, key: askKey, askedAt }) => {
         const db = stashdbFor(boundedBy(host, fetchUntil), key);
         let filters: Promise<CatalogueFilters> | undefined;
+        const keep = async (scenes: StashScene[]) => keepLookedUp(host, scenes, await (filters ??= lookupFilters(host)), now);
+        /** Scenes there is time left to write. */
+        const inTime = () => Math.floor((answerBy - Date.now()) / WRITE_MS);
+        if (ask.kind === "search") {
+          const search = { key: askKey, term: ask.term, askedAt };
+          return { page: (page, settled, viewers, lacks) => searchPage({ host, db, keep, inTime, now }, search, words ?? wordsOf(host, ask.term, db), page, settled, viewers, lacks), finish: async () => undefined };
+        }
         return {
           async page(page: number, settled: ReadonlySet<string> = new Set(), viewers?: ViewersPage) {
-            // What the words name is asked in the same moment, as one call: the answer reads them next.
-            const beside = await words?.beside();
-            const [got] = await Promise.all([pageOf(db, ask, page), beside?.(db)]);
+            const got = await pageOf(db, ask, page);
             await noteNamesOf(host, got.scenes, now);
-            const answering = words ? await words.answers(got.scenes) : null;
-            const later = answering ? got.scenes.filter((s) => !answering.has(s.id)).map((s) => s.id) : [];
-            const unwritten = got.scenes.filter((s) => !settled.has(s.id) && (answering?.has(s.id) ?? true));
-            // Those Ether surely lists first.
-            const todo = [...unwritten.filter((s) => answering?.get(s.id)), ...unwritten.filter((s) => !answering?.get(s.id))];
-            const keepBy = await (filters ??= lookupFilters(host));
+            const todo = got.scenes.filter((s) => !settled.has(s.id));
             const written: string[] = [];
             const done: string[] = [];
             // A full page takes Ether 3 s to write: once the Viewer's page
-            // lists full, the others are left for the next page or Background work. Only the list says when it is:
-            // a Scene that may answer the words need not be on it. So are those the answer's time is too short for.
+            // lists full, the others are left for the next page or Background work, as are those the answer's time is too short for.
             const short = () => viewers!.short(written.length).catch(() => Infinity);
             let most = !viewers ? Infinity : viewers.need > 0 ? viewers.need : await short();
-            const inTime = () => Math.floor((answerBy - Date.now()) / WRITE_MS);
             while (todo.length > done.length && most > 0 && (done.length === 0 || inTime() >= LEAST_WRITTEN)) {
               const part = todo.slice(done.length, done.length + Math.max(Math.min(most, inTime()), LEAST_WRITTEN));
-              written.push(...(await keepLookedUp(host, part, keepBy, now)));
+              written.push(...(await keep(part)));
               done.push(...part.map((s) => s.id));
               if (viewers && todo.length > done.length) most = await short();
             }
-            if (todo.length > done.length) return { count: got.count, scenes: got.scenes.length, written, shown: written, whole: false, settled: done, ...frontierOn(got.scenes, new Set([...settled, ...done])), ...(most > 0 ? {} : { fullTo: viewers!.to }) };
-            // Its search finds Scenes with any one of the words, those with more of them first: once its last ones in a row do not answer, those after them do not either.
-            const dry = answering !== null && got.scenes.length > 0 && !got.scenes.slice(-DRY_AFTER).some((s) => answering.has(s.id));
-            return { count: got.count, scenes: got.scenes.length, written, shown: written, whole: true, ...frontierOn(got.scenes), ...(later.length > 0 ? { later, passed: later.length } : {}), ...(dry ? { dry: true as const } : {}) };
+            const kept = { count: got.count, scenes: got.scenes.length, written, shown: written };
+            if (todo.length > done.length) return { ...kept, whole: false, settled: done, ...frontierOn(got.scenes, new Set([...settled, ...done])), ...(most > 0 ? {} : { fullTo: viewers!.to }) };
+            return { ...kept, whole: true, ...frontierOn(got.scenes) };
           },
           finish: async () => undefined,
         };
@@ -148,28 +202,6 @@ function putOff(record: AskRecord, caught: unknown): TaskStep | null {
   return null;
 }
 
-/** Keeps the Scenes of a search's page its request left (`PageKept.later`), one no longer on that page asked for by its id. An answer asking again would not change leaves them out. */
-async function keepRest(host: Host, apiKey: string, { key, record }: { key: string; record: AskRecord }, rest: UnpairedPage, open: number, now: number): Promise<TaskStep> {
-  let kept: string[] = [];
-  try {
-    const db = stashdbFor(host, apiKey);
-    const scenes = (await pageOf(db, record.ask, rest.page)).scenes.filter((s) => rest.ids.includes(s.id));
-    const moved = rest.ids.filter((id) => !scenes.some((s) => s.id === id));
-    const { failed } = await askTogether(moved, (id) => db.scene(id), (_id, s) => void (s && !s.deleted && scenes.push(s)));
-    if (failed && putOff(record, failed.reason)) throw failed.reason;
-    kept = await keepLookedUp(host, scenes, await lookupFilters(host), now);
-  } catch (caught) {
-    const put = putOff(record, caught);
-    if (put) return put;
-  }
-  const done = await changeAsk(host, key, record, ({ unpaired = [], ...latest }) => {
-    // A Viewer's request may have left more of the page meanwhile: they stay.
-    const left = unpaired.map((u) => (u.page === rest.page ? { ...u, ids: u.ids.filter((id) => !rest.ids.includes(id)) } : u)).filter((u) => u.ids.length > 0);
-    return { ...latest, kept: (latest.kept ?? 0) + kept.length, ...(left.length > 0 ? { unpaired: left } : {}) };
-  });
-  return askStepEnd("StashDB", done, open - (isOpen(done) ? 0 : 1));
-}
-
 /** One step of StashDB's lookups as Background work: one ask's next page, its Scenes kept. */
 export async function stashDbLookupStep(host: Host, now: number): Promise<TaskStep> {
   const key = await lookingUp(host);
@@ -178,12 +210,23 @@ export async function stashDbLookupStep(host: Host, now: number): Promise<TaskSt
   if (!key || !head) return { done: true, progress: "Nothing asked of StashDB." };
   const record: AskRecord = { ...head.record };
   const fetched = record.fetched ?? 0;
-  const [rest] = record.unpaired ?? [];
-  if (record.doneAt !== undefined && rest) return keepRest(host, key, { key: head.key, record }, rest, asks.length, now);
   if (fetched < pagesWanted(record)) {
     try {
-      const got = await pageOf(stashdbFor(host, key), record.ask, fetched + 1);
-      const kept = await keepLookedUp(host, got.scenes, await lookupFilters(host), now);
+      const db = stashdbFor(host, key);
+      const filters = await lookupFilters(host);
+      if (record.ask.kind === "search") {
+        const search = { key: head.key, term: record.ask.term, askedAt: record.askedAt };
+        const keeping: Keeping = { host, db, keep: (scenes) => keepLookedUp(host, scenes, filters, now), inTime: () => Infinity, now };
+        const got = await searchPage(keeping, search, wordsOf(host, record.ask.term, db), fetched + 1, new Set(settledOf(record, fetched + 1).settled));
+        const latest = await changeAsk(host, head.key, record, (r) => {
+          const out = withPage(stashDbLookups, r, fetched + 1, got);
+          return (out.fetched ?? 0) >= pagesWanted(out) ? { ...out, doneAt: now } : out;
+        });
+        // StashDB failed on the way: it is gone on with later.
+        return askStepEnd("StashDB", latest, asks.length - (isOpen(latest) ? 0 : 1), got.whole ? undefined : UNREACHABLE_RETRY_MS);
+      }
+      const got = await pageOf(db, record.ask, fetched + 1);
+      const kept = await keepLookedUp(host, got.scenes, filters, now);
       const before = settledOf(record, fetched + 1).shown;
       Object.assign(record, { fetched: fetched + 1, covered: (record.covered ?? 0) + kept.length, kept: (record.kept ?? 0) + kept.filter((id) => !before.includes(id)).length, total: got.count, ...frontierOn(got.scenes) });
       delete record.underWay;

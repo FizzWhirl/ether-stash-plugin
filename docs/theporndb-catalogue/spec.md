@@ -184,11 +184,11 @@ Scene. A key removed leaves its Scenes in place, no longer synced.
   held, then every Scene no page showed; and the StashDB twin of a Scene shown before its Merge is
   passed over. A search counts what the source says it finds, or one more than
   shown, while more is to come. As built (#199): with StashDB's key, only a search's Scenes that may answer its words are
-  checked and kept in the request, and count towards a full page; a page with none that does is the last asked for. As built (#202): StashDB is asked about all a
-  page's Studios together, five a request; and a page that is not full counts what is held, whatever the source says. As built (#208): a page past the first of a search, or of one Studio's, Performer's or
+  checked and kept in the request, and count towards a full page; three such pages in a row with none that does are the last asked for (as built, #208). As built (#202): StashDB is asked about all a
+  page's Studios together, 40 a request; and a page that is not full counts what is held, whatever the source says. As built (#208): a page past the first of a search, or of one Studio's, Performer's or
   Tag's list, that is not full while a source has more is answered with PAGE_NOT_FOUND_YET, not sent short, as StashFlow
   takes a short page for the last (a search that names a Performer or Studio only while a source was not reached; a search
-  with a filter no source answers, a duration say, on its first page too). A sole list newest first has a frontier for each
+  with a filter no source answers, a duration say, on its first page too). A search or a sole list newest first has a frontier for each
   source, the release day down to which its Scenes are held without a gap: a later page shows none older than the least far
   frontier, a source is read on only until the page is full above its own, and the list ends once each is at its end. A source that refuses, or gets no
   further in two asks in a row in which none does, takes no part in that scroll any more: the other's Scenes go on, it is asked again

@@ -39,6 +39,8 @@
 // | `stash/sizes` | How many Performers, Studios and Tags StashDB has, for the home counts, asked once a day (`stash/directory.ts` `keptSizes`) | under 100 bytes |
 // | `theporndb/lists/<n>` (16) | ThePornDB's answers to StashFlow's Studios, Performers and Tags with ThePornDB alone, kept 10 minutes (`stash/theporndb-directory.ts`) | at most 6 answers a key (~8 KB each, a page's rows) |
 // | `lookups/ask/<source>/<search, studio or performer>/<id or hash>` | A Viewer's ask of a Catalogue source and how far it is fetched (`lookups/lookups.ts`; StashDB's `stashdb/lookups.ts`, ThePornDB's `theporndb/on-demand.ts`) | ~200 bytes each; one per distinct search, Studio or Performer looked up, forgotten a week after it is fetched; at most 1,000 (`MAX_ASKS`), the oldest done ask forgotten first |
+// | `lookups/found/<hash>` | The ids and release days of what StashDB finds for a search, newest first, beside its ask (`stashdb/found.ts`) | ~55 bytes a Scene, at most 1,000 (~55 KB); one a search asked within a day, forgotten by Background work after that |
+// | `lookups/ask-smaller` | Until when large requests of StashDB's are not tried (`lookups/lookups.ts`) | 13 bytes |
 // | `lookups/widened-at` | When a settings save last let more Scenes in, so a lookup answered before it is asked again (`lookups/widened.ts`) | 13 bytes |
 // | `local/scan-parked/<files or relook>/<n>` | The files a scan has still to read, and the Local Scenes its relook has still to ask ThePornDB of, after those in `local/scan` (`local/parked.ts`) | 50 a key (~8 KB), deleted when the next scan starts |
 // | `scope/seen/<2 hex>` (256, by a hash of the id) | Each looked-up or opened Scene's last day (`scope/seen.ts`), read by the removal task; on the whole of StashDB too | ~50 bytes a Scene, at most 1,000 a key (~50 KB); a full key drops its oldest record |
@@ -65,7 +67,7 @@
 // `scope/` keys, written on any install, are 274 fixed (`seen` 256, `played` 16, `state`, `due`), one
 // a Viewer (`ether`) and at most 100 due pages (200 while a pass writes the next list). The per-item
 // keys of both sources: one an ask (`lookups/ask`, every source's together, for at most a week, 1,000
-// at most), one a wanted history (`theporndb/history`, `stashdb/history`: a Favourite),
+// at most), one a search StashDB answered within a day (`lookups/found`), one a wanted history (`theporndb/history`, `stashdb/history`: a Favourite),
 // ThePornDB's `merge/candidate` until the task takes it and `merge/log/<n>`
 // one a 200 Merges for 30 days. With the rest of the add-on's (about 3,000 fixed), the fixed keys
 // and the due pages come to about 5,990 (2,517 + 274 + 3,000 + 200), which leaves some 4,000 of the

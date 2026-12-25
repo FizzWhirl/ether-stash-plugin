@@ -20,6 +20,8 @@
 //    one beside other words, or by a phrase, does not fill the pages to the one asked, its Scenes come first
 //    and the words as typed follow without them (`ScenePlan.typedToo`). Else a search would lose Scenes the
 //    moment the first with the Tag is kept, or end where the Tag's do. The count grows on that page.
+//    **Scrolled newest first** while a source is asked, the two are one list by date from its first page (`asOne`), so
+//    the order asked holds all the way, for a browse or two more a page beside the source's requests.
 //
 // A reading that named only looks, Tags, ages or years and left one word ("blonde milff kitchen")
 // is taken for no title: it asks no probe (2026-11-22, test/search-cost.test.ts).
@@ -38,11 +40,10 @@ import type { Host, KindBrowseQuery, KindItemInput } from "../host.ts";
 import type { SceneCounts } from "./counts.ts";
 import { countAmong, MIN_IDS, pageAmong, scenesWithAny } from "./by-ids.ts";
 import { exactCount } from "./estimates.ts";
-import { findScenes, findScenesInOrder, MAX_PER_PAGE, type Place } from "./paging.ts";
-import type { Position } from "./positions.ts";
+import { findScenes, findScenesInOrder, MAX_PER_PAGE, type PageOptions, type Place } from "./paging.ts";
 import { drawn, seeded, shuffle } from "./random-scenes.ts";
 import { leftOutOf, lessLeftOut, MAX_BROWSE, textRoom, type LeftOut } from "./scene-browse.ts";
-import { forEther, matcher, valuesSent } from "./browse-match.ts";
+import { forEther, matcher, queryMatches, valuesSent } from "./browse-match.ts";
 import { inTime, ListTooLong, UnsupportedFilter } from "./criteria.ts";
 import { ageBuckets, ALL_AGES } from "./age-sort.ts";
 import { bucketPage } from "./buckets.ts";
@@ -73,11 +74,11 @@ interface FoundPage {
   answeredBy: AnsweredBy;
   fromTop?: true;
   asTyped?: true;
-  next?: Position | null;
+  next?: Place | null;
 }
 
 /** A list a page can be cut from: Stash's 1-based page and its size. */
-type Source = (page: number, perPage: number) => Promise<{ count: number; items: Item[]; next?: Position | null }>;
+type Source = (page: number, perPage: number) => Promise<{ count: number; items: Item[]; next?: Place | null }>;
 
 /** Whether a plan's pages are cut from the top of one text search (`textPage`, `paging.ts`). */
 const textual = (p: ScenePlan): { fromTop?: true } => (p.query.query && !p.order && !p.among && !p.byAge ? { fromTop: true } : {});
@@ -126,6 +127,31 @@ function historyKeeps(plan: ScenePlan): (item: Item) => boolean {
   const among = plan.among && new Set(plan.among);
   const without = plan.without && new Set(plan.without);
   return (item) => (!among || among.has(item.id)) && !without?.has(item.id);
+}
+
+/** A stretch of a list newest first: from where, and how many Scenes (`PageOptions.from`). */
+type StretchAsked = NonNullable<PageOptions["from"]>;
+interface Stretch {
+  items: Item[];
+  next: Place | null;
+}
+
+/** Where a Scene stands in a list newest first: one without a day last. */
+const dayOf = ({ released }: Pick<Item, "released">): number => released || -Infinity;
+
+/** Two lists newest first as one, each Scene once. */
+function byDate(some: Item[], others: Item[]): Item[] {
+  const known = new Set(some.map((i) => i.id));
+  return [...some, ...others.filter((i) => !known.has(i.id))].sort((a, b) => (dayOf(a) === dayOf(b) ? 0 : dayOf(b) - dayOf(a)));
+}
+
+/** Two stretches as one, down to where both are read; on from there, that day again. */
+function joinedByDay(one: Stretch, other: Stretch): Stretch {
+  const items = byDate(one.items, other.items);
+  const ends = [one, other].flatMap(({ items, next }) => (next === null ? [] : [dayOf(items.at(-1)!)]));
+  if (ends.length === 0) return { items, next: null };
+  const end = Math.max(...ends);
+  return { items: items.filter((i) => dayOf(i) >= end), next: Number.isFinite(end) ? end : 0 };
 }
 
 /** A plan without these Scenes: Ether leaves them out, so its count and pages stay exact. */
@@ -180,7 +206,7 @@ export async function findSearchedScenes(
   plan: ScenePlan,
   page: number,
   perPage: number,
-  options: { seed: number | null; counts: (q: KindBrowseQuery) => Promise<SceneCounts | null>; localScenes?: () => Promise<boolean>; hiding?: string; featured?: string[]; answerBy?: number; scroll?: string; from?: { place: Place; rows: number } },
+  options: { seed: number | null; counts: (q: KindBrowseQuery) => Promise<SceneCounts | null>; localScenes?: () => Promise<boolean>; hiding?: string; featured?: string[]; answerBy?: number; scroll?: string; from?: PageOptions["from"] },
 ): Promise<FoundPage> {
   const { answerBy, seed } = options;
   // Counted once an answer: a page is often cut from two of a list's.
@@ -190,7 +216,7 @@ export async function findSearchedScenes(
     if (!leftOut.has(key)) leftOut.set(key, countAmong(host, query, ids, answerBy).then((hits) => leftOutOf(ids, hits)));
     return leftOut.get(key)!;
   };
-  const run = (p: ScenePlan): Source => async (pg, pp) => {
+  const run = (p: ScenePlan, from?: StretchAsked): Source => async (pg, pp) => {
     if (p.empty) return { count: 0, items: [] };
     if (p.among) {
       const ids = p.order || seed === null ? p.among : options.scroll ? drawn(p.among, seed) : shuffle([...p.among].sort(), seeded(seed));
@@ -204,7 +230,7 @@ export async function findSearchedScenes(
       hiding: options.hiding,
       ...(options.featured ? { featured: options.featured } : {}),
       ...(options.scroll ? { scroll: options.scroll } : {}),
-      ...(options.from ? { from: options.from } : {}),
+      ...(from ? { from } : {}),
       ...(p.without ? { leftOut: await leftOutOfList(p.query, p.without) } : {}),
       ...(answerBy !== undefined ? { answerBy } : {}),
     });
@@ -226,6 +252,40 @@ export async function findSearchedScenes(
     }
   };
   const plain = plan.plain;
+  /**
+   * Scrolled newest first, a reading by a Tag or a look and the words as typed are one list by date (3. above): one after the
+   * other, the second would begin again with its newest. Of a reading that finds more than a text search gives, the words
+   * never came on: it is the list alone, and costs no browse more.
+   */
+  const asOne = Boolean(options.scroll !== undefined && plain && plan.typedToo && !plan.empty && !plain.empty && plain.query.query && seed === null && !plan.order && plan.query.sort === "released:desc");
+  /** Scenes of a plan's list newest first from a place on. */
+  const stretch = async (p: ScenePlan, from: StretchAsked): Promise<Stretch> => {
+    if (p.empty) return { items: [], next: null };
+    if (!p.among && !p.order) {
+      for (let rows = from.rows; ; rows *= 2) {
+        const { items, next = null } = await run(p, { ...from, rows })(1, limit);
+        // Two lists read as one go on from a day, so a stretch of it alone would never end.
+        if (!asOne || next === null || rows >= MAX_BROWSE || typeof from.place !== "number" || dayOf(items.at(-1)!) !== dayOf({ released: from.place })) return { items, next };
+      }
+    }
+    // Scenes named one by one are read from the top.
+    const below = (i: Item) => typeof from.place !== "number" || dayOf(i) <= dayOf({ released: from.place });
+    for (let most = Math.min(MAX_BROWSE, from.rows); ; most = Math.min(MAX_BROWSE, 2 * most)) {
+      const { items: all } = await run(p)(1, most);
+      const items = all.filter(below);
+      const ended = all.length < most || most === MAX_BROWSE;
+      if (ended || items.length >= from.rows) return { items, next: ended ? null : (all.at(-1)!.released ?? 0) };
+    }
+  };
+  const fromPlace = async (from: StretchAsked): Promise<FoundPage> => {
+    const read = await stretch(plan, from);
+    const count = plain && (asOne || read.items.length === 0) && !plan.empty ? (await run(plan)(1, 1)).count : 0;
+    const readsNone = plain !== undefined && read.items.length === 0 && count === 0;
+    if (!plain || (!readsNone && !(asOne && count <= MAX_BROWSE))) return { count: 0, ...read, answeredBy: "read", ...textual(plan), ...(!plain && plan.query.query ? { asTyped: true as const } : {}) };
+    const typed = await stretch(plain, from);
+    const found = readsNone ? typed : joinedByDay(read, typed);
+    return { count: 0, ...found, answeredBy: readsNone ? "typed" : "read", ...textual(plain), asTyped: true };
+  };
   const limit = Math.max(1, Math.min(MAX_PER_PAGE, perPage < 0 ? MAX_PER_PAGE : perPage || 25));
   // Sorted by the Viewer's own rating (or plays): those first, in that order, then the rest.
   if (plan.order && plan.rest) {
@@ -289,6 +349,8 @@ export async function findSearchedScenes(
     if (reached) return byNames();
     return { count, items, answeredBy: "read" };
   }
+  // A list scrolled newest first is read on from a day.
+  if (options.from) return fromPlace(options.from);
   // A history order is the Viewer's own list: answered as it is.
   if (!plain || plan.order) {
     const read = await run(plan)(page, perPage);
@@ -333,6 +395,17 @@ export async function findSearchedScenes(
     const need = limit - shown.length;
     return { shown, offset, need, rest: await windowOf(others(after, firsts), offset, need, limit) };
   };
+  /** These Scenes, then the reading's and the words' as one list newest first (`asOne`). */
+  const oneList = async (firsts: Item[], read: Awaited<ReturnType<Source>>): Promise<FoundPage> => {
+    const top = Math.max(1, page) * limit;
+    const typed = probe ? { count: probe.length, items: probe.slice(0, top) } : await run(plain!)(1, top);
+    // Those both find: told here when every Scene of either is, else counted by Ether.
+    const [some, others] = read.items.length >= read.count ? [read.items, plain!] : typed.items.length >= typed.count ? [typed.items, plan] : [];
+    const twice = some ? some.filter((i) => queryMatches(others!.query, i)).length : (await run({ ...plan, query: { ...plan.query, query: plain!.query.query! } })(1, 1)).count;
+    const ids = new Set(firsts.map((i) => i.id));
+    const items = [...firsts, ...byDate(read.items, typed.items).filter((i) => !ids.has(i.id))].slice(top - limit, top);
+    return { count: Math.max(read.count + typed.count - twice, top - limit + items.length), items, answeredBy: firsts.length > 0 ? "title" : "read", ...textual(plain!), asTyped: true };
+  };
   /** The reading's Scenes past `heads`, when they do not fill a page and the words as typed follow them; null when they do not follow. */
   const fewRead = async (asked: ScenePlan, first?: { count: number; items: Item[] }): Promise<Item[] | null> => {
     if (!plan.typedToo || random || plain.empty || !plain.query.query) return null;
@@ -347,6 +420,10 @@ export async function findSearchedScenes(
     const { items } = await run(asked)(1, most);
     return items.length >= most || filled(items.length) ? null : items;
   };
+  if (asOne && page * limit <= MAX_BROWSE) {
+    const read = await run(plan)(1, Math.max(1, page) * limit);
+    if (read.count > 0 && read.count <= MAX_BROWSE) return oneList(heads, read);
+  }
   if (heads.length > 0) {
     const few = await fewRead(without(plan, heads.map((i) => i.id)));
     if (few) {

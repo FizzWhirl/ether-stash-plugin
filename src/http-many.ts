@@ -142,28 +142,43 @@ export async function askTogether<T, R>(items: T[], ask: (item: T) => Promise<R>
   return {};
 }
 
-/** How many items a request asks about; and once such a request failed (`now.smaller`), as a large one may where a small one does not. */
-export interface GroupSizes {
+/** What is asked about several a request: `size` of them, and `smaller` once such a request failed, as a large one may where a small one does not. */
+export interface InGroups<T> {
+  items: T[];
   size: number;
   smaller: number;
+}
+
+/** How one answer asks in groups, whatever it asks about. */
+export interface Asking {
+  /** The large requests failed: the others ask about fewer. */
+  smaller?: true;
+  /** Smaller ones were answered where the large failed: worth remembering. */
+  smallerWorks?: true;
+  /** The large ones are being tried: each is given no longer than leaves time for the smaller. */
+  trying?: true;
 }
 
 /**
  * `askTogether` about each of these lists' items, several a request. When one fails, the items not answered are asked about
  * once more in `smaller` groups, and so is whatever else the same answer asks (`now`).
  */
-export async function askInGroups<T, R>(lists: T[][], { size, smaller }: GroupSizes, now: { smaller?: true }, ask: (group: T[]) => Promise<R>, use: (group: T[], answer: R) => void | Promise<void>): Promise<{ failed?: { reason: unknown } }> {
+export async function askInGroups<T, R>(lists: InGroups<T>[], now: Asking, ask: (group: T[]) => Promise<R>, use: (group: T[], answer: R) => void | Promise<void>): Promise<{ failed?: { reason: unknown } }> {
   const answered = new Set<T>();
-  const inSize = (n: number) =>
-    askTogether(lists.flatMap((items) => inGroups(items.filter((i) => !answered.has(i)), n)), ask, async (group, answer) => {
+  const inSize = (size: "size" | "smaller") =>
+    askTogether(lists.flatMap((l) => inGroups(l.items.filter((i) => !answered.has(i)), l[size])), ask, async (group, answer) => {
       for (const item of group) answered.add(item);
       await use(group, answer);
     });
-  if (now.smaller) return inSize(smaller);
-  const first = await inSize(size);
+  if (now.smaller) return inSize("smaller");
+  const isLarge = lists.some((l) => l.items.length > l.smaller);
+  if (isLarge) now.trying = true;
+  const first = await inSize("size").finally(() => delete now.trying);
   if (!first.failed) return first;
   now.smaller = true;
-  return inSize(smaller);
+  const second = await inSize("smaller");
+  if (isLarge && !second.failed) now.smallerWorks = true;
+  return second;
 }
 
 /**

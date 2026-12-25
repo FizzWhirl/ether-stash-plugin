@@ -120,7 +120,7 @@ And what is looked up is kept for good, so a Catalogue that starts small grows w
   held to when Background work reads the asks (`openAsks`, every step and each time it is asked
   whether it is wanted), not on each write, which would read every ask within a Viewer's request:
   a burst between two reads may pass it briefly. The shared cases: `src/testing/lookup-cases.ts`.
-- **StashDB's adapter:** `searchScenes(term, page, per_page)` for a search (StashDB's order),
+- **StashDB's adapter:** `searchScenes(term, page, per_page)` for a search (newest first, below),
   `queryScenes` for a Studio's (`parentStudio`, its child Studios too), a Performer's
   (`performers`) and a Tag's (`tags`) list, sorted `DATE` descending, each with StashDB's `count`.
   Pages of 100 (one StashDB request covers four of StashFlow's pages). No pace: StashDB has no
@@ -131,8 +131,8 @@ And what is looked up is kept for good, so a Catalogue that starts small grows w
 - **As built (#61):** `src/stashdb/lookups.ts` (`stashDbLookups`, the task `stashDbLookupTask`,
   id `stashdb-lookups`); `src/lookups/found-scenes.ts` asks StashDB's adapter, then ThePornDB's,
   for every FindScenes (the ThePornDB twin beside a StashDB Studio's or Performer's page unchanged).
-  The search pages through `searchScenes(term, page, per_page)` with its `count` (client
-  `searchScenePage`); the lists through `scenesByDate` with a filter. The keep,
+  StashDB answers a search by relevance only, so the ids and dates of its answer are read whole, 1,000 Scenes at most
+  (`stashdb/found.ts`), put newest first, and the Scenes a page needs asked for by id (#208); the lists through `scenesByDate` with a filter. The keep,
   `catalogue/keep-stashdb.ts` `keepStashDbScenes`, is shared with ThePornDB's
   `keepStashDbInPlace`; it keeps by What to import less the year, and leaves a Scene dated after
   today out unless the Owner lists those, as the walk does. Background work fetches a search's first

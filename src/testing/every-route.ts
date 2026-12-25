@@ -23,7 +23,7 @@ import { nameLookup, searchReader } from "../stash/directory.ts";
 import { walkFromForTest } from "../stash/paging.ts";
 import { sceneFinder, type InScroll } from "../stash/scene-finder.ts";
 import type { FindFilter } from "../stash/scenes.ts";
-import { mayShift, scrolledPage } from "../stash/scroll.ts";
+import { isNewestFirst, mayShift, scrolledPage } from "../stash/scroll.ts";
 import { ViewerState } from "../stash/viewer-state.ts";
 import type { StashScene } from "../stashdb/client.ts";
 import { etherBrowse } from "./ether-browse.ts";
@@ -142,7 +142,7 @@ export async function sceneLibrary(list: string[], scenes: StashScene[], history
       groups: { host, viewer: history ? VIEWER : null, favourites, names, stashdb: true },
       ...(state ? { history: () => state.history() } : {}),
     });
-    const pages = { find: (f: FindFilter, scroll: InScroll) => finder.find(f, scene_filter, false, undefined, scroll), came: finder.came };
+    const pages = { find: (f: FindFilter, scroll: InScroll) => finder.find(f, scene_filter, false, undefined, scroll), came: finder.came, newestFirst: isNewestFirst(filter, scene_filter) };
     const titles: string[] = [];
     for (let page = 1; ; page++) {
       const got = await scrolledPage(host, { ...filter, page, per_page: size }, scene_filter, pages);

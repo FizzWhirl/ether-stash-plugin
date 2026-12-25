@@ -86,11 +86,11 @@ async function install() {
       log.push(`theporndb ${request.url}`);
       return tp.fetch(request);
     }
-    const { query } = JSON.parse(request.body ?? "{}") as { query: string };
+    const { query, variables } = JSON.parse(request.body ?? "{}") as { query: string; variables?: { page?: number } };
     const operation = /^query (\w+)/.exec(query)?.[1] ?? "";
     log.push(`stashdb ${operation}`);
-    // The lookup's own pages: a search's, a Studio's.
-    if ((operation === "SearchScenePage" || operation === "QueryScenes") && w.stashdbSlowMs > 0) {
+    // The lookup's own pages: a Studio's, and a search's, of which those asked together take as long as one.
+    if (((operation === "SearchedScenes" && variables?.page === 1) || operation === "QueryScenes") && w.stashdbSlowMs > 0) {
       mock.timers.setTime(Date.now() + w.stashdbSlowMs);
       if (request.timeoutMs !== undefined && w.stashdbSlowMs > request.timeoutMs) throw new Error("context deadline exceeded");
     }
@@ -120,7 +120,7 @@ describe("both keys, StashDB not whole: a search", () => {
       const d = Number(s.title.slice(-3));
       assert.equal(fromThePornDB(s), d % 3 === 0, `${s.title}: ${d % 3 === 0 ? "ThePornDB's, StashDB lacks it" : "StashDB's"}`);
     }
-    const stashdbAt = w.log.findIndex((l) => l === "stashdb SearchScenePage");
+    const stashdbAt = w.log.findIndex((l) => l === "stashdb SearchedScenes");
     const tpdbAt = w.log.findIndex((l) => l.startsWith("theporndb") && l.includes("q=Moonlit"));
     assert.ok(stashdbAt >= 0 && tpdbAt > stashdbAt, "StashDB searched, then ThePornDB");
   }));
@@ -169,7 +169,7 @@ describe("both keys, StashDB not whole: a search", () => {
     await search(w, "Crimson Velvet");
     assert.equal(written.length, 2, "ThePornDB's two, and none of StashDB's 38 with one of the words");
     assert.equal(new Set(written).size, written.length);
-    assert.equal(w.log.filter((l) => l === "stashdb SearchScenePage").length, 1);
+    assert.equal(w.log.filter((l) => l === "stashdb SearchedScenes").length, 4, "its first four pages, each once");
   }));
 
   it("still answers in time when StashDB took so long that ThePornDB's Scenes cannot be checked, and shows its Scenes when asked again", withClock(T0, async () => {

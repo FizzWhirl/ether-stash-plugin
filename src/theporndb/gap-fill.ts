@@ -131,7 +131,7 @@ export async function stashDbHolds(host: Host, scenes: StashScene[], now: number
     if (date) for (const studioId of ids) byDay.set(`${studioId} ${date}`, { studioId, date, theirs: [...(byDay.get(`${studioId} ${date}`)?.theirs ?? []), s] });
   }
   const unread = new Set(byDay.values());
-  const { failed } = await askInGroups([[...byDay.values()]], DAYS_A_REQUEST, requestsLeft(host), (days) => source.studioScenesOn!(days.map(({ studioId, date }) => ({ studioId, date }))), (days, read) => {
+  const { failed } = await askInGroups([{ items: [...byDay.values()], ...DAYS_A_REQUEST }], requestsLeft(host), (days) => source.studioScenesOn!(days.map(({ studioId, date }) => ({ studioId, date }))), (days, read) => {
     for (const [i, day] of days.entries()) {
       unread.delete(day);
       for (const s of day.theirs) {

@@ -173,7 +173,8 @@ describe("JAV titles and movies from ThePornDB", () => {
     w.tpdb.scenes = Array.from({ length: 60 }, (_, i) => entry(200 + i, "Scene", `Chemistry Lesson ${i}`, bellesa, "2026-12-14", null));
     w.tpdb.jav = Array.from({ length: 25 }, (_, i) => entry(300 + i, "JAV", `SAVR-0${2000 + i}: Chemistry`, kmp, "2026-12-16", `savr-0${2000 + i}`));
     await findScenes(w, { q: "Chemistry", page: 1, per_page: 25 });
-    await findScenes(w, { q: "Chemistry", page: 2, per_page: 25 });
+    // The JAV titles are the newest, so the third page of the list is the second of ThePornDB's Scenes.
+    for (const page of [2, 3]) await findScenes(w, { q: "Chemistry", page, per_page: 25 });
     assert.ok(w.tpdb.received.some((r) => new URL(r.url).pathname === "/scenes" && new URL(r.url).searchParams.get("page") === "2"));
   }));
 
