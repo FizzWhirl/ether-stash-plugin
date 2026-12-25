@@ -16174,7 +16174,7 @@ Answer with the JSON object only.` }
     for (const [page, v] of Object.entries(s.p ?? {})) known2[Number(page) - 1] = v === 0 ? null : { cursor: v[0], skip: v[1], phase: v[2], ...v[3] ? { about: true } : {} };
     const pages = /* @__PURE__ */ new Map();
     for (const [page, ids] of Object.entries(s.i ?? {})) pages.set(Number(page), ids);
-    return { stamp: s.st, ...s.m ? { mode: s.m } : {}, ...s.e !== void 0 ? { est: s.e } : {}, known: known2, total: s.t, ...s.x ? { exact: true } : {}, ...s.r ? { ether: true } : {}, ...s.s !== void 0 ? { share: s.s } : {}, ...s.c !== void 0 ? { step: s.c } : {}, ...s.f ? { sofar: s.f } : {}, pages };
+    return { stamp: s.st, ...s.m ? { mode: s.m } : {}, ...s.e !== void 0 ? { est: s.e } : {}, known: known2, total: s.t, ...s.x ? { exact: true } : {}, ...s.r ? { ether: true } : {}, ...s.o ? { older: true } : {}, ...s.s !== void 0 ? { share: s.s } : {}, ...s.c !== void 0 ? { step: s.c } : {}, ...s.f ? { sofar: s.f } : {}, pages };
   }
   function toStored(k, r) {
     const p = {};
@@ -16185,7 +16185,7 @@ Answer with the JSON object only.` }
     }
     const i = {};
     for (const page of [...r.pages.keys()].sort((a, b) => a - b).slice(-KEEP_IDS)) i[String(page)] = r.pages.get(page);
-    return { k, st: r.stamp, at: Date.now(), ...r.mode ? { m: r.mode } : {}, ...r.est !== void 0 ? { e: r.est } : {}, p, t: r.total, ...r.exact ? { x: 1 } : {}, ...r.ether ? { r: 1 } : {}, ...r.share !== void 0 ? { s: r.share } : {}, ...r.step !== void 0 ? { c: r.step } : {}, ...r.sofar ? { f: r.sofar } : {}, ...Object.keys(i).length ? { i } : {} };
+    return { k, st: r.stamp, at: Date.now(), ...r.mode ? { m: r.mode } : {}, ...r.est !== void 0 ? { e: r.est } : {}, p, t: r.total, ...r.exact ? { x: 1 } : {}, ...r.ether ? { r: 1 } : {}, ...r.older ? { o: 1 } : {}, ...r.share !== void 0 ? { s: r.share } : {}, ...r.step !== void 0 ? { c: r.step } : {}, ...r.sofar ? { f: r.sofar } : {}, ...Object.keys(i).length ? { i } : {} };
   }
   async function readBucket3(host, bucket) {
     let mine = read4.get(host);
@@ -16226,14 +16226,39 @@ Answer with the JSON object only.` }
     fresh3.est ??= kept5.est;
     return fresh3;
   }
+  function nearestPlace(known2, page) {
+    let at = Math.min(page, known2.length) - 1;
+    while (at >= 0 && !known2[at]) at--;
+    return at;
+  }
+  function placesOf(r, stamp) {
+    if (r.step !== void 0 || r.stamp.startsWith(scrollStamp(""))) return void 0;
+    const known2 = r.known.map((at) => at ?? void 0);
+    if (!known2.some((at, i) => i > 0 && at)) return void 0;
+    return { stamp, ...r.mode ? { mode: r.mode } : {}, known: known2, total: 0, older: true, pages: /* @__PURE__ */ new Map() };
+  }
+  async function recallPlaces(host, list, stamp, page) {
+    if (page <= 1) return void 0;
+    const key = fullKey(host, list);
+    const mine = memoryOf(host).get(key);
+    const stored2 = (await readBucket3(host, bucketOf8(key))).find((s) => s.k === key);
+    const held2 = [stored2 && fromStored(stored2), mine].flatMap((r) => r ? placesOf(r, stamp) ?? [] : []);
+    return held2.sort((a, b) => nearestPlace(b.known, page) - nearestPlace(a.known, page))[0];
+  }
   async function forget(host, list, stamp) {
     const key = fullKey(host, list);
-    memoryOf(host).delete(key);
+    const memory = memoryOf(host);
+    const mine = memory.get(key);
+    const places = mine && placesOf(mine, PLACES3);
+    if (places) memory.set(key, places);
+    else memory.delete(key);
     const bucket = bucketOf8(key);
     try {
       const stored2 = await readBucket3(host, bucket);
-      const next = stored2.filter((s) => !(s.k === key && s.st === stamp));
-      if (next.length === stored2.length) return;
+      const under = stored2.find((s) => s.k === key && s.st === stamp);
+      if (!under) return;
+      const left = placesOf(fromStored(under), PLACES3);
+      const next = stored2.flatMap((s) => s !== under ? [s] : left ? [toStored(key, left)] : []);
       read4.get(host).set(bucket, next);
       await host.kv.put(bucket, JSON.stringify(next));
     } catch {
@@ -16255,7 +16280,7 @@ Answer with the JSON object only.` }
     } catch {
     }
   }
-  var BUCKETS2, PREFIX3, PER_BUCKET, KEEP_PAGES, KEEP_IDS, MAX_IN_MEMORY, memoryOf, read4, fullKey;
+  var BUCKETS2, PREFIX3, PER_BUCKET, KEEP_PAGES, KEEP_IDS, MAX_IN_MEMORY, memoryOf, read4, fullKey, scrollStamp, PLACES3;
   var init_positions = __esm({
     "src/stash/positions.ts"() {
       "use strict";
@@ -16270,6 +16295,8 @@ Answer with the JSON object only.` }
       memoryOf = instanceMemory(() => /* @__PURE__ */ new Map());
       read4 = /* @__PURE__ */ new WeakMap();
       fullKey = (host, list) => `${viewerScope(host)}|${list}`;
+      scrollStamp = (id) => `scroll ${id}`;
+      PLACES3 = "places";
     }
   });
 
@@ -16765,9 +16792,33 @@ Answer with the JSON object only.` }
     if (grew) grown.add(host);
     else grown.delete(host);
   }
+  async function skipTo(browse, p, r, page, limit, save) {
+    const { known: known2 } = r;
+    let at = nearestPlace(known2, page);
+    let most = Math.floor(MAX_BROWSE / limit);
+    let ends = false;
+    for (let reads = 1; at >= 0; reads++) {
+      const from = known2[at];
+      const pages = Math.min(most, page - 1 - at);
+      if (pages < (ends ? 1 : 2) || from.skip > 0 || from.phase !== 1) return;
+      const got = await browse({ ...p.base, limit: pages * limit, ...from.cursor ? { cursor: from.cursor } : {}, total: "none" });
+      if (got.items.length < pages * limit || !got.nextCursor) {
+        const whole3 = Math.ceil(got.items.length / limit) - 1;
+        if (ends || whole3 < 1) return;
+        ends = true;
+        most = whole3;
+        continue;
+      }
+      at += pages;
+      known2[at] = { cursor: got.nextCursor, skip: 0, phase: 1 };
+      if (ends) return;
+      if (reads % SAVE_EVERY === 0) await save();
+    }
+  }
   async function pageByCount(host, browse, p, known2, page, limit, total) {
     const offset = (page - 1) * limit;
-    const whole3 = { ...p, batch: MAX_BROWSE };
+    const { finish: finish3, ...own } = p;
+    const whole3 = { ...own, batch: MAX_BROWSE, ...finish3 ? { base: finish3 } : {} };
     if (total !== null) {
       const want = total - offset;
       if (want <= 0) return { items: [], total };
@@ -16783,7 +16834,8 @@ Answer with the JSON object only.` }
     return { items: items.slice(offset), total: total ?? items.length + (next ? 1 : 0) };
   }
   async function pageOf4(host, browse, list, stamp, p, page, limit, mode, holds2) {
-    const r = await recall(host, list, stamp, page) ?? { stamp, known: [], total: 0, pages: /* @__PURE__ */ new Map() };
+    let r = await recall(host, list, stamp, page) ?? (p.carries ? await recallPlaces(host, list, stamp, page) : void 0) ?? { stamp, known: [], total: 0, pages: /* @__PURE__ */ new Map() };
+    if (page <= 1 && r.older) r = { stamp, known: [], total: 0, pages: /* @__PURE__ */ new Map() };
     if (!stamp) r.pages = /* @__PURE__ */ new Map();
     if (r.mode !== "plain" || mode !== "walk") r.mode = mode;
     if (p.count !== void 0 && r.est === void 0) r.est = p.count;
@@ -16806,6 +16858,8 @@ Answer with the JSON object only.` }
       if (result === null) await holds2();
     }
     if (result === null) {
+      const save = () => keep4(host, list, r, true);
+      if (r.mode !== "walk" && mode !== "walk" && !p.leftOut) await skipTo(browse, p, r, page, limit, save);
       let start = Math.max(1, page);
       while (start > 1 && known2[start - 1] === void 0) start--;
       result = [];
@@ -16837,19 +16891,24 @@ Answer with the JSON object only.` }
         if (got.next === null && p.count !== void 0 && !r.exact) {
           const listed2 = (at - 1) * limit + got.items.length;
           r.total = listed2;
-          if (listed2 < (r.est ?? p.count) * END_CHECK_BELOW) {
-            await holds2();
+          const short = listed2 < (r.est ?? p.count) * END_CHECK_BELOW;
+          if (short || r.older) {
+            if (short) await holds2();
             if (p.finish) {
               const { sort: _s, cursor: _c, ...facets } = p.finish;
               const all = (await browse({ ...facets, limit: 1, total: "exact" })).total;
               const n2 = lessLeftOut(all, p.leftOut);
               if (n2 !== void 0 && n2 !== listed2) r.ether = true;
               r.total = n2 ?? listed2;
+            } else if (mode !== "walk") {
+              const all = await collect(host, browse, { ...p, batch: MAX_BROWSE }, p.start(), Infinity, "none");
+              if (!all.next) r.total = all.items.length;
             }
           }
           r.exact = true;
           changed2 = true;
         }
+        if (at < page && (at - start + 1) % SAVE_EVERY === 0) await save();
       }
       if (lastAgain && (result.length !== seen.length || result.some((i, at) => i.id !== seen[at]))) {
         await holds2();
@@ -16865,6 +16924,9 @@ Answer with the JSON object only.` }
           if (now.items.length > result.length) result = now.items;
           if (now.total !== null) r.total = now.total;
         }
+      } else if (page > 1 && result.length < limit && (r.ether || r.exact) && (page - 1) * limit + result.length < r.total) {
+        const now = await pageByCount(host, browse, p, known2, page, limit, r.total);
+        if (now.items.length > result.length) result = now.items;
       }
       if (result.length > 0 && !r.pages.has(page)) {
         r.pages.set(page, result.map((i) => i.id));
@@ -16913,8 +16975,9 @@ Answer with the JSON object only.` }
       return { ...await randomPage(host, query, page, limit, options.seed, counts2, lib, walkFrom, options, newest2), ...lib ? { lib } : {} };
     }
     if (query.query) return { ...await textPage(browse, query, page, limit, aged, options), ether: false };
-    const holdsFor = options.scroll ? `scroll ${options.scroll}` : lib ? lib.stamp ?? "given" : "";
+    const holdsFor = options.scroll ? scrollStamp(options.scroll) : lib ? lib.stamp ?? "given" : "";
     const stamp = holdsFor && `${holdsFor}${options.hiding ? `|${options.hiding}` : ""}`;
+    const carries = Boolean(stamp) && !options.scroll;
     const { col, desc } = sortParts(query);
     const ranges = releasedRanges(query);
     const { seeking } = cursors(host);
@@ -16935,7 +16998,7 @@ Answer with the JSON object only.` }
     };
     const run = async (p, mode) => {
       try {
-        return { ...await pageOf4(host, browse, list, stamp, { ...p, ...leftOut4 ? { leftOut: leftOut4 } : {}, ...answerBy !== void 0 ? { answerBy } : {} }, page, limit, mode, holds2), lib };
+        return { ...await pageOf4(host, browse, list, stamp, { ...p, carries, ...leftOut4 ? { leftOut: leftOut4 } : {}, ...answerBy !== void 0 ? { answerBy } : {} }, page, limit, mode, holds2), lib };
       } catch (caught) {
         if (caught instanceof LibraryChanged) {
           await forget(host, list, stamp);
@@ -16962,7 +17025,7 @@ Answer with the JSON object only.` }
     } else {
       walk2 = walkable && est !== null && est > walkFrom && est / Math.max(scope, est) >= WALK_MIN_SHARE;
       if (walk2) {
-        const before = await recall(host, list, stamp, page);
+        const before = await recall(host, list, stamp, page) ?? (carries ? await recallPlaces(host, list, stamp, page) : void 0);
         if (before?.mode === "walk" && before.est !== void 0) count3 = before.est;
         else if (before?.mode === "plain" || before?.mode === "undated-last") walk2 = false;
         else {
@@ -17047,7 +17110,7 @@ Answer with the JSON object only.` }
     const start = (Math.max(1, page) - 1) * limit;
     return { count: all.length, items: all.slice(start, start + limit) };
   }
-  var MAX_PER_PAGE, WALK_MIN_SHARE, MAX_WALK_ROWS, WALK_BUDGET_MS, WALK_READ_MS, ETHER_BASE_MS, ETHER_MATCH_MS, etherMs, testWalkFrom, cameAfter, LibraryChanged, END_CHECK_BELOW, grown;
+  var MAX_PER_PAGE, WALK_MIN_SHARE, MAX_WALK_ROWS, WALK_BUDGET_MS, WALK_READ_MS, ETHER_BASE_MS, ETHER_MATCH_MS, etherMs, testWalkFrom, cameAfter, LibraryChanged, END_CHECK_BELOW, grown, SAVE_EVERY;
   var init_paging = __esm({
     "src/stash/paging.ts"() {
       "use strict";
@@ -17076,6 +17139,7 @@ Answer with the JSON object only.` }
       };
       END_CHECK_BELOW = 0.5;
       grown = /* @__PURE__ */ new WeakSet();
+      SAVE_EVERY = 5;
     }
   });
 

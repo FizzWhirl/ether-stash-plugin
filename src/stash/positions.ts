@@ -13,9 +13,14 @@
 // or answered by Ether), the walk's estimated count, where each recent page starts, the count,
 // whether that count is exact (Ether's, or what a walk listed once it reached the end), and the
 // Scene ids of the last few pages, so a page asked again (StashFlow re-asks a list it returns to)
-// is one browse of those ids. A list is held while the library is unchanged (`Library.stamp`:
-// Ether's library size, the catalogue job's last finished run and the last Scene written); after that it starts again. A
-// page that shows the library is not the stamp's forgets the list under it (`forget`, `paging.ts`).
+// is one browse of those ids. All of it is held while the library is unchanged (`Library.stamp`:
+// Ether's library size, the catalogue job's last finished run and the last Scene written). After
+// that the places alone are (`placesOf`): Ether's cursor names the sort value and the item a page
+// starts after, not how many come before (`browseKeysetWhere`, `pluginitems/browse.go`,
+// v0.4.2-beta.10), so it holds whatever came or went. While Scenes are rewritten the stamp moves
+// about once in five minutes for days, and a page deep in a list is read from its place all the
+// same. Page 1 asked again starts the list afresh. A page that shows the library is not the stamp's
+// leaves the places of what was held under it (`forget`, `paging.ts`).
 //
 // **Storage.** `BUCKETS` KV keys (`stash/walk/<n>`), a list in the one its key hashes to, at most
 // `PER_BUCKET` lists each (the least recently used goes), `KEEP_PAGES` positions and `KEEP_IDS`
@@ -67,6 +72,8 @@ export interface Remembered {
   exact?: boolean;
   /** Ether gave the list's total (`total` is Ether's count of the query, not a walk's). */
   ether?: boolean;
+  /** Some places were reached in the library as it was before: how many Scenes come before them now is not known. */
+  older?: true;
   /** The share of the library's Scenes a list keeps, as found by trying some of them (`triedShare`, `random-scenes.ts`). */
   share?: number;
   /** A random order's places to a stretch: kept, since its positions mean nothing under another number. */
@@ -99,6 +106,7 @@ type Stored = {
   t: number;
   x?: 1;
   r?: 1;
+  o?: 1;
   i?: Record<string, string[]>;
 };
 
@@ -124,7 +132,7 @@ function fromStored(s: Stored): Remembered {
   for (const [page, v] of Object.entries(s.p ?? {})) known[Number(page) - 1] = v === 0 ? null : { cursor: v[0], skip: v[1], phase: v[2], ...(v[3] ? { about: true } : {}) };
   const pages = new Map<number, string[]>();
   for (const [page, ids] of Object.entries(s.i ?? {})) pages.set(Number(page), ids);
-  return { stamp: s.st, ...(s.m ? { mode: s.m } : {}), ...(s.e !== undefined ? { est: s.e } : {}), known, total: s.t, ...(s.x ? { exact: true } : {}), ...(s.r ? { ether: true } : {}), ...(s.s !== undefined ? { share: s.s } : {}), ...(s.c !== undefined ? { step: s.c } : {}), ...(s.f ? { sofar: s.f } : {}), pages };
+  return { stamp: s.st, ...(s.m ? { mode: s.m } : {}), ...(s.e !== undefined ? { est: s.e } : {}), known, total: s.t, ...(s.x ? { exact: true } : {}), ...(s.r ? { ether: true } : {}), ...(s.o ? { older: true as const } : {}), ...(s.s !== undefined ? { share: s.s } : {}), ...(s.c !== undefined ? { step: s.c } : {}), ...(s.f ? { sofar: s.f } : {}), pages };
 }
 
 function toStored(k: string, r: Remembered): Stored {
@@ -136,7 +144,7 @@ function toStored(k: string, r: Remembered): Stored {
   }
   const i: Record<string, string[]> = {};
   for (const page of [...r.pages.keys()].sort((a, b) => a - b).slice(-KEEP_IDS)) i[String(page)] = r.pages.get(page)!;
-  return { k, st: r.stamp, at: Date.now(), ...(r.mode ? { m: r.mode } : {}), ...(r.est !== undefined ? { e: r.est } : {}), p, t: r.total, ...(r.exact ? { x: 1 as const } : {}), ...(r.ether ? { r: 1 as const } : {}), ...(r.share !== undefined ? { s: r.share } : {}), ...(r.step !== undefined ? { c: r.step } : {}), ...(r.sofar ? { f: r.sofar } : {}), ...(Object.keys(i).length ? { i } : {}) };
+  return { k, st: r.stamp, at: Date.now(), ...(r.mode ? { m: r.mode } : {}), ...(r.est !== undefined ? { e: r.est } : {}), p, t: r.total, ...(r.exact ? { x: 1 as const } : {}), ...(r.ether ? { r: 1 as const } : {}), ...(r.older ? { o: 1 as const } : {}), ...(r.share !== undefined ? { s: r.share } : {}), ...(r.step !== undefined ? { c: r.step } : {}), ...(r.sofar ? { f: r.sofar } : {}), ...(Object.keys(i).length ? { i } : {}) };
 }
 
 async function readBucket(host: Host, bucket: string): Promise<Stored[]> {
@@ -187,20 +195,59 @@ export async function recall(host: Host, list: string, stamp: string, page: numb
   return fresh;
 }
 
+/** The stamp of a scroll's list (`scroll.ts`): its places are its own. */
+export const scrollStamp = (id: string): string => `scroll ${id}`;
+/** The stamp of a list whose places alone are left: no library's. */
+const PLACES = "places";
+
+/** The index in `known` of the nearest place at or before where this page starts; -1 when none is. */
+export function nearestPlace(known: Remembered["known"], page: number): number {
+  let at = Math.min(page, known.length) - 1;
+  while (at >= 0 && !known[at]) at--;
+  return at;
+}
+
+/** What of a list outlasts the library it was read in: how it is paged, and where its pages start. */
+function placesOf(r: Remembered, stamp: string): Remembered | undefined {
+  if (r.step !== undefined || r.stamp.startsWith(scrollStamp(""))) return undefined;
+  const known = r.known.map((at) => at ?? undefined);
+  if (!known.some((at, i) => i > 0 && at)) return undefined;
+  return { stamp, ...(r.mode ? { mode: r.mode } : {}), known, total: 0, older: true, pages: new Map() };
+}
+
 /**
- * Forgets a list: this instance's memory of it (one per list, whatever its stamp) and its KV
- * record under `stamp`. What it holds was read while the library was not the one the stamp names
- * (a Rule changed what the Viewer can see, `paging.ts`). Another instance still holding the list
- * may write it back under that stamp; its own pages check the library before keeping a count.
+ * A list for a page past the first when nothing is held under this library stamp: its places as they
+ * were reached under another, this instance's or KV's, whichever has one nearer the page.
+ */
+export async function recallPlaces(host: Host, list: string, stamp: string, page: number): Promise<Remembered | undefined> {
+  if (page <= 1) return undefined;
+  const key = fullKey(host, list);
+  const mine = memoryOf(host).get(key);
+  const stored = (await readBucket(host, bucketOf(key))).find((s) => s.k === key);
+  const held = [stored && fromStored(stored), mine].flatMap((r) => (r ? (placesOf(r, stamp) ?? []) : []));
+  return held.sort((a, b) => nearestPlace(b.known, page) - nearestPlace(a.known, page))[0];
+}
+
+/**
+ * Forgets a list but for its places: this instance's memory of it (one per list, whatever its stamp)
+ * and its KV record under `stamp`. What it holds was read while the library was not the one the
+ * stamp names (a Rule changed what the Viewer can see, `paging.ts`). Another instance still holding
+ * the list may write it back under that stamp; its own pages check the library before keeping a count.
  */
 export async function forget(host: Host, list: string, stamp: string): Promise<void> {
   const key = fullKey(host, list);
-  memoryOf(host).delete(key);
+  const memory = memoryOf(host);
+  const mine = memory.get(key);
+  const places = mine && placesOf(mine, PLACES);
+  if (places) memory.set(key, places);
+  else memory.delete(key);
   const bucket = bucketOf(key);
   try {
     const stored = await readBucket(host, bucket);
-    const next = stored.filter((s) => !(s.k === key && s.st === stamp));
-    if (next.length === stored.length) return;
+    const under = stored.find((s) => s.k === key && s.st === stamp);
+    if (!under) return;
+    const left = placesOf(fromStored(under), PLACES);
+    const next = stored.flatMap((s) => (s !== under ? [s] : left ? [toStored(key, left)] : []));
     read.get(host)!.set(bucket, next);
     await host.kv.put(bucket, JSON.stringify(next));
   } catch {
