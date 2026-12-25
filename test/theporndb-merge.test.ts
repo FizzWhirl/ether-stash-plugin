@@ -591,20 +591,23 @@ describe("a Merge that cannot be made", () => {
   const S2 = "0193a6c2-6a4f-7c11-9e0a-3b2c1d4e5f61";
   const stashLate = (): StashScene => ({ ...stashBooty(), id: S2, title: "Late Checkout", release_date: "2026-12-14" });
   /** Two held Scenes StashDB holds too, the first with a Local file and a Release; Ether, or StashDB, fails on the first one's twin. */
-  async function world(how: "refused" | "late" | "StashDB fails") {
+  async function world(how: "refused" | "late" | "StashDB fails" | "not hidden" | "day fails") {
     const w = await install([booty, late]);
     w.db.scenes = [stashBooty(), stashLate()];
     await new LocalFileStore(w.h.kv).put({ root: ROOT, path: FILE, size: 1_500_000_000, state: "identified", seenAt: Date.now(), sceneId: BOOTY, matchedBy: "fingerprint", matched: { title: "Behind The Booty" } });
     await new ReleaseStore(w.h).update(BOOTY, () => ({ releases: [{ title: "OnlyBBC 26 12 10 Sisi Rose Behind The Booty XXX 1080p MP4-WRB", infoHash: "a".repeat(40), seeders: 10, indexer: "x", cached: true }], checkedAt: Date.now() }));
-    const fails = { on: true, all: false };
+    const fails = { on: true, all: false, down: false };
     const upsert = w.h.kinds!.upsert.bind(w.h.kinds);
     (w.h.kinds as { upsert: unknown }).upsert = async (kind: string, items: KindItemInput[]) => {
       if (fails.all) throw new Error("context deadline exceeded");
-      if (fails.on && how !== "StashDB fails" && items.some((i) => i.id === S1)) throw new Error(how === "refused" ? `plugins: kind item "${S1}": hints are larger than 16 KiB` : "context deadline exceeded");
+      if (fails.on && how === "not hidden" && items.some((i) => i.id === BOOTY && i.fields?.localFile === "no")) throw new Error("context deadline exceeded");
+      if (fails.on && (how === "refused" || how === "late") && items.some((i) => i.id === S1)) throw new Error(how === "refused" ? `plugins: kind item "${S1}": hints are larger than 16 KiB` : "context deadline exceeded");
       return upsert(kind, items);
     };
     const { http } = w.h;
     (w.h as unknown as { http: unknown }).http = httpOf(async (r: HostFetchRequest) =>
+      fails.down && r.url.includes("stashdb.org") ? { status: 500, headers: {}, body: "" } :
+      fails.on && how === "day fails" && r.url.includes("stashdb.org") && /StudioScenesOn/.test(r.body ?? "") && (r.body ?? "").includes("2026-12-10") ? { status: 500, headers: {}, body: "" } :
       fails.on && how === "StashDB fails" && r.url.includes("stashdb.org") && /findScene\b/.test(r.body ?? "") && (r.body ?? "").includes(S1) ? { status: 500, headers: {}, body: "" } : ((await http!.fetch(r)) as never));
     const files = async (id: string) => (await new LocalFileStore(w.h.kv).inLibraryFor(id)).length;
     const releases = async (id: string) => (await new ReleaseStore(w.h).get(id))?.releases.length ?? 0;
@@ -660,6 +663,45 @@ describe("a Merge that cannot be made", () => {
     await w.work(0.5);
     const shown = await listed(w);
     assert.ok(shown.includes(S2) && shown.includes(BOOTY));
+  }));
+
+  it("of a Scene Ether never hides: the run goes on, both Scenes show, and it is hidden once Ether does", withClock(T0, async () => {
+    const w = await world("not hidden");
+    await w.work(8);
+    assert.deepEqual(await listed(w), [BOOTY, S1, S2].sort(), "both of the one, never neither");
+    assert.deepEqual([await w.files(S1), await w.releases(S1)], [1, 1]);
+    assert.ok(await holdsThePornDBScenes(w.h), "ThePornDB's sync goes on for the one that shows");
+    assert.equal(w.h.logs.filter((l) => l.includes("still shows beside it")).length, 1);
+    w.fails.on = false;
+    await w.work(32);
+    assert.deepEqual(await listed(w), [S1, S2].sort());
+    assert.equal(await holdsThePornDBScenes(w.h), false);
+  }));
+
+  it("whose Studio's day StashDB always fails on: the run and each daily check go on, and it is made once StashDB answers", withClock(T0, async () => {
+    const w = await world("day fails");
+    await w.work(0.5);
+    const shown = await listed(w);
+    assert.ok(shown.includes(S2) && shown.includes(BOOTY) && !shown.includes(LATE) && !shown.includes(S1));
+    assert.ok(w.h.logs.some((l) => l.includes(BOOTY) && l.includes("StashDB fails")));
+    const checkedAt = async () => (JSON.parse((await w.h.kv.get("theporndb/merge/pass"))!) as { checkedAt: number }).checkedAt;
+    const before = await checkedAt();
+    await w.work(2);
+    assert.ok((await checkedAt()) > before, "a daily check came to its end");
+    w.fails.on = false;
+    await w.work(3);
+    assert.deepEqual(await listed(w), [S1, S2].sort());
+  }));
+
+  it("waits while StashDB is down, and leaves nothing out", withClock(T0, async () => {
+    const w = await world("day fails");
+    w.fails.on = false;
+    w.fails.down = true;
+    await w.work(3);
+    assert.equal(await w.h.kv.get("theporndb/left-out/merge"), null);
+    w.fails.down = false;
+    await w.work(0.5);
+    assert.deepEqual(await listed(w), [S1, S2].sort());
   }));
 
   it("waits while Ether writes nothing at all, and is no try", withClock(T0, async () => {

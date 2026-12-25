@@ -1660,6 +1660,9 @@ Performer, Studio or Tag take StashDB ids only. No kind item field or manifest p
   comes moves the others by one place; at the end `scenesCame` starts from the first Scene ever added, not from page 1, so the 3,000 a shuffle holds, or a new seed
   each hour, lose none. A list no source is asked for keeps `shuffle` and its reads. The Random Scene button (`random`, one Scene) is not a scroll.
 - **A Merge while scrolling:** the Merge log's pairs since the scroll began (`mergesSince`); nothing new is stored in a scroll.
-- **Left:** a Merged ThePornDB Scene whose hiding Ether always fails still stops the run (never seen). A list newest first remembers no pages, so there a twin of the
+- **No one item holds a step:** a Merged Scene Ether does not hide is kept in `theporndb/merge/unhidden` and tried by the daily checks (`hideAgain`), `HELD_KEY` staying
+  till then. `holdsOr` is how the run asks `stashDbHolds`: on a failure each Studio's day by itself, the failing one left out by `leaveOut` (`STASHDB_FAILING`), which
+  `mayBeTwin` then minds. Its list is cleared once both sources answered, no longer by ThePornDB's answer alone.
+- **Left:** a keep of ThePornDB's Scenes (a walk, the sync) still waits on a Studio's day StashDB always fails on. A list newest first remembers no pages, so there a twin of the
   same day can still show after its Merge.
 - No kind item field or manifest permission added.

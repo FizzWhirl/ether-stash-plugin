@@ -8,6 +8,8 @@
 // - **After `TRIES` tries**, `RETRY_MS` apart, it is left out: noted here, on Diagnostics, and tried
 //   again once by the next run (the sync's next hour; a day later for the rest). It stays noted
 //   until ThePornDB answers for it.
+// - **StashDB too, for the Merge** (`STASHDB_FAILING`): it asks StashDB for the Scenes of each held
+//   Scene's Studio and day, and one such list may fail every time as well.
 // - **Bounded:** at most `MOST` a task. Past that, the walk waits as for an outage.
 // - **Kept in storage**, a key a task (`theporndb/left-out/<task>`), so a restart loses no count.
 //   What a left-out Scene may have been is the task's to mind: the Merge takes none for "no twin".
@@ -16,6 +18,7 @@ import type { Host, KvService } from "../host.ts";
 import { thePornDbId } from "../catalogue/scene-id.ts";
 import { isKeyed, kvRecords } from "../kv-records.ts";
 import type { TaskStep } from "../work/task.ts";
+import { StashDBError } from "../stashdb/client.ts";
 import { PER_PAGE, ThePornDBError, type ThePornDB } from "./client.ts";
 import { thePornDBRefused } from "./refusals.ts";
 
@@ -90,9 +93,10 @@ export async function tryFurther(kv: KvService, task: LeavesOut, id: string, aga
  * ThePornDB failed (`caught`) on `asked`. Answers "out" when the task goes on without it, the step
  * to answer when it is tried again, or null when the failure is not its own (ThePornDB down, or an
  * error that is not ThePornDB's): the caller throws it on, as for any failure. `another` asks
- * ThePornDB for something else of the same kind, and answers whether it had an answer.
+ * ThePornDB for something else of the same kind, and answers whether it had an answer. `Failing`: the
+ * source is StashDB instead (the Merge, which asks it about each Scene).
  */
-export async function leaveOut(host: Host, task: LeavesOut, asked: Asked, caught: unknown, now: number, another: () => Promise<boolean>): Promise<"out" | TaskStep | null> {
+export async function leaveOut(host: Host, task: LeavesOut, asked: Asked, caught: unknown, now: number, another: () => Promise<boolean>, { source, failedOnIt }: Failing = THEPORNDB_FAILING): Promise<"out" | TaskStep | null> {
   if (!failedOnIt(caught)) return null;
   try {
     if (!(await another())) return null;
@@ -112,7 +116,7 @@ export async function leaveOut(host: Host, task: LeavesOut, asked: Asked, caught
     const out = before?.out === true || tries >= TRIES;
     if (out && !before?.out && Object.values(had).filter((e) => e.out).length >= MOST) return null;
     const why = caught.message.slice(0, 200);
-    answer = out ? "out" : { done: false, progress: `ThePornDB failed on ${asked.what}; trying it again.`, continueInMs: RETRY_MS };
+    answer = out ? "out" : { done: false, progress: `${source} failed on ${asked.what}; trying it again.`, continueInMs: RETRY_MS };
     return { ...had, [asked.id]: { what: asked.what, ...(asked.again ? { again: asked.again } : {}), tries, at: now, since: before?.since ?? now, why, ...(out ? { out: true as const } : {}) } };
   });
   return answer;
@@ -135,6 +139,15 @@ export const besides = (tpdb: ThePornDB): ThePornDB => ({ ...tpdb, get: (path, q
 
 /** ThePornDB gave no answer, or one that cannot be read: its failure on what was asked, or an outage. */
 const failedOnIt = (caught: unknown): caught is ThePornDBError => caught instanceof ThePornDBError && (caught.failure === "unreachable" || caught.failure === "bad_response");
+
+/** Whose failure is counted (`leaveOut`), and which errors are its. */
+export interface Failing {
+  source: string;
+  failedOnIt: (caught: unknown) => caught is Error;
+}
+const THEPORNDB_FAILING: Failing = { source: "ThePornDB", failedOnIt };
+/** StashDB failed on what was asked, or is down; not a rejected key. */
+export const STASHDB_FAILING: Failing = { source: "StashDB", failedOnIt: (caught): caught is StashDBError => caught instanceof StashDBError && caught.failure !== "key_rejected" };
 
 /**
  * Whether ThePornDB answers for another item of this list by its UUID than `id`: one of the list's
