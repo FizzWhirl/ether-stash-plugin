@@ -21,7 +21,8 @@ import { isLocalSceneId, isSceneId, isSourceId, sourceOfId, THEPORNDB_PREFIX } f
 import { askForFoundScenes } from "../lookups/found-scenes.ts";
 import { boundedBy } from "../lookups/lookups.ts";
 import { listsGrew } from "./paging.ts";
-import { countWhileAdding, mayScroll, mayShift, scrolledPage, wasScrolled } from "./scroll.ts";
+import { countWhileAdding, isNewestFirst, mayScroll, mayShift, scrolledPage, wasScrolled } from "./scroll.ts";
+import { MAX_BROWSE } from "./scene-browse.ts";
 import { thePornDBAnswersDirectory, thePornDBSizes, thePornDBPerformer, thePornDBPerformers, thePornDBStudio, thePornDBStudios, thePornDBTag, thePornDBTags } from "./theporndb-directory.ts";
 import { editsDetails, localSceneUpdate, mayEditLocalScenes, OWNER_EDITS } from "../local/stashflow-edit.ts";
 import { withArguments } from "./arguments.ts";
@@ -493,13 +494,21 @@ async function answerData(host: Host, request: GraphQLRequest, options: GraphQLO
           return isoDate(items[0]?.released);
         };
         const size = filter.per_page ?? 25;
+        const q = filter.q?.trim() ?? "";
+        // Whether the page asked lists fewer than it holds though its list grows with what a source finds: a Performer's or a Tag's, by a search that names one, holds only theirs.
+        let grows = q === "";
         const listed = async () => {
           // Scenes may have come since the words were read, the first with a name among them.
           forgetLacks(host);
-          const { count, items } = await runScenes({ ...(filter.q ? { q: filter.q } : {}), page, per_page: size, sort: "date", direction: "DESC" }, sceneFilter, false);
+          const { count, items, fromTop, asTyped } = await runScenes({ ...(filter.q ? { q: filter.q } : {}), page, per_page: size, sort: "date", direction: "DESC" }, sceneFilter, false);
+          grows = q === "" || asTyped === true;
+          // Ether gives no more of a text search: the page is as full as it can be.
+          if (fromTop && page * size > MAX_BROWSE) return page * size;
           return items.length > 0 ? (page - 1) * size + items.length : Math.min(count, (page - 1) * size);
         };
-        const asked = await askForFoundScenes(host, filter, sceneFilter, options.answerBy, { day: heldDay, listed, words: reading.words });
+        const asked = await askForFoundScenes(host, filter, sceneFilter, options.answerBy, { day: heldDay, listed, short: async () => (await listed()) < page * size && grows, newestFirst: isNewestFirst(filter), words: reading.words });
+        // Scenes that belong on this page or before it are still to come: shown without them, the pages after would repeat or pass over some.
+        if (asked.alone === "list" && asked.behind && isNewestFirst(filter)) throw new PageNotFoundYet();
         listsGrew(host, asked.grew);
         // The words may have been read before these Scenes came, which may be the first with a name.
         if (asked.grew) forgetLacks(host);
@@ -518,7 +527,7 @@ async function answerData(host: Host, request: GraphQLRequest, options: GraphQLO
               },
               scroll,
             );
-          if (!mayScroll(filter, asked.asked === true) && !(mayShift(filter) && asked.unasked && (await wasScrolled(host, filter, sceneFilter)))) return read(filter);
+          if (!mayScroll(filter, asked.asked === true, asked.alone === "list") && !(mayShift(filter) && asked.unasked && (await wasScrolled(host, filter, sceneFilter)))) return read(filter);
           return scrolledPage(host, filter, sceneFilter, { find: read, came: finder.came, ...(options.answerBy !== undefined ? { answerBy: options.answerBy } : {}) });
         };
         // A poor search on page 1: words the rules left, and not answered by the fallback or a
@@ -543,6 +552,8 @@ async function answerData(host: Host, request: GraphQLRequest, options: GraphQLO
         }
         listsGrew(host, false);
         const { items } = found;
+        // The app would take it for the list's last; asked again, it goes on from what is kept.
+        if (page > 1 && asked.alone && asked.more && (q === "" || found.asTyped || asked.unreached) && items.length < size && !(found.fromTop && page * size > MAX_BROWSE)) throw new PageNotFoundYet();
         // A looked-up Studio's or Performer's list alone counts its source's Scenes of them, so the
         // app pages on before they are all kept; a page that is not full counts what is held, as the app ends the list there.
         const short = items.length > 0 && items.length < size;

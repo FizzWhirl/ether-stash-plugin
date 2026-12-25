@@ -4,127 +4,25 @@
 // `FETCH_PER_ORIGIN`), and each write takes what it does on a real Ether (`REAL_COSTS`), on the mocked clock.
 
 import assert from "node:assert/strict";
-import { describe, it, mock } from "node:test";
+import { describe, it } from "node:test";
 
 import { KIND } from "../src/catalogue/kind.ts";
 import type { HostFetchRequest } from "../src/host.ts";
 import { ASK_PREFIX, openAsks, type AskRecord } from "../src/lookups/lookups.ts";
 import type { StashScene } from "../src/stashdb/client.ts";
-import { API_KEY_SECRET } from "../src/stashdb/key.ts";
 import { stashDbLookupStep } from "../src/stashdb/lookups.ts";
-import { etherBrowse } from "../src/testing/ether-browse.ts";
-import { FakeStashDB, stashdbFetch } from "../src/testing/fake-stashdb.ts";
-import { FakeThePornDB, tpdbScene, tpdbUuid } from "../src/testing/fake-theporndb.ts";
-import { httpOf, MemoryHost } from "../src/testing/memory-host.ts";
-import { REAL_COSTS } from "../src/testing/real-costs.ts";
+import { both, bothSources as install, later, n, T0, type World } from "../src/testing/both-sources.ts";
+import { tpdbUuid } from "../src/testing/fake-theporndb.ts";
 import { stashGraphQL, withClock } from "../src/testing/theporndb-install.ts";
-import type { TpdbPerformer, TpdbScene, TpdbSite } from "../src/theporndb/client.ts";
 import { THEPORNDB_KEY_SECRET } from "../src/theporndb/key.ts";
 import { TAG_LIST_KEY } from "../src/theporndb/tags.ts";
 import { CHECKS_AN_ANSWER, thePornDBLookups, thePornDBStep } from "../src/theporndb/on-demand.ts";
 
-const T0 = Date.parse("2026-12-18T10:00:00Z");
 const SCENES = "query FindScenes($filter: FindFilterType) { findScenes(filter: $filter) { count scenes { id title tags { id } } } }";
 const LISTED = "query FindScenes($filter: FindFilterType, $scene_filter: SceneFilterType) { findScenes(filter: $filter, scene_filter: $scene_filter) { count scenes { id title } } }";
 const OUTDOOR = "8c0c2b1e-0000-4000-8000-000000000070";
 const isTpdb = (id: string) => id.startsWith("tpdb-");
-const n = (i: number) => String(i).padStart(2, "0");
 const day = (i: number) => new Date(Date.UTC(2025, 0, 1 + i)).toISOString().slice(0, 10);
-
-/** One Scene on both sources, as ThePornDB has it, and as StashDB would. */
-interface Both {
-  tpdb: TpdbScene;
-  stash: StashScene;
-}
-
-/** Scene `i` of the search `word`: of Studio `studio` that day, with a Performer of its own who has a birthday. */
-function both(word: string, i: number, studio: number, date: string): Both {
-  // Without the word, which would list the Studio's Scene from long ago as well.
-  const name = `Person ${n(i)}`;
-  const who: TpdbPerformer = { id: tpdbUuid(4000 + i, 2), _id: 4000 + i, name, disambiguation: null, aliases: [], extras: { gender: "Female", birthday: "1995-01-02" } };
-  const site: TpdbSite = { uuid: tpdbUuid(900 + studio, 1), id: 900 + studio, parent_id: null, network_id: null, name: `Plot ${n(studio)}`, url: `https://plot${n(studio)}.com` };
-  return {
-    tpdb: { ...tpdbScene(i, date), title: `${word} ${n(i)}`, site, performers: [{ id: tpdbUuid(5000 + i, 3), _id: 5000 + i, name, parent: who }], duration: 1800 },
-    stash: {
-      ...FakeStashDB.scene(i, T0), title: `${word} ${n(i)}`, release_date: date, duration: 1800, tags: [],
-      studio: { id: `6a0c2b1e-0000-4000-8000-0000000001${n(studio)}`, name: `Plot ${n(studio)}`, parent: null },
-      performers: [{ as: null, performer: { id: `6a0c2b1e-0000-4000-8000-0000000002${n(i)}`, name, disambiguation: null, gender: "FEMALE", deleted: false, merged_into_id: null, aliases: [] } }],
-    },
-  };
-}
-
-/**
- * Both keys and nothing kept yet, StashDB's Scope the Recent days alone, so a search asks StashDB
- * first. ThePornDB has every one of `scenes`; StashDB every fifth, whose title its own search does
- * not find, and `more` besides.
- */
-function install(scenes: Both[], more: StashScene[] = []) {
-  const tpdb = new FakeThePornDB(() => Date.now());
-  tpdb.scenes = scenes.map((s) => s.tpdb);
-  tpdb.sites = [...new Map(scenes.map((s) => [s.tpdb.site!.uuid, s.tpdb.site!])).values()];
-  const db = new FakeStashDB();
-  db.scenes = [...scenes.filter((_, i) => i % 5 === 0).map((s) => s.stash), ...more];
-  // Every Studio is on StashDB, by a Scene from long ago where it holds none asked about.
-  for (const s of scenes) if (!db.scenes.some((x) => x.studio!.id === s.stash.studio!.id)) db.scenes.push({ ...s.stash, id: s.stash.id.replace(/^.{8}/, "ffffffff"), title: "Shed", release_date: "2020-01-01" });
-  db.details.studio = (s) => ({ urls: [{ url: `https://${s.name.toLowerCase().replace(" ", "")}.com/` }] });
-  const h = new MemoryHost({ sources: {} });
-  h.secrets.set(THEPORNDB_KEY_SECRET, FakeThePornDB.TOKEN);
-  h.secrets.set(API_KEY_SECRET, "key");
-  (h as unknown as { settings: unknown }).settings = { get: () => ({ hintProviders: false, stashdbScope: "recent", recentDays: 0, theporndbRecentDays: 0 }) };
-  (h.kinds as { browse?: unknown }).browse = (kind: string, q: never) => etherBrowse(h.storedItems(KIND)).browse(kind, q);
-  const wire = stashdbFetch(db);
-  const w = {
-    h, tpdb, db,
-    /** How long a round of StashDB's takes, and whether it refuses them. */
-    stashdbMs: REAL_COSTS.roundMs,
-    /** How long StashDB's own search takes, when longer; and Ether to write one Scene. */
-    searchMs: REAL_COSTS.searchMs,
-    writeMs: REAL_COSTS.writeMs,
-    down: false,
-    /** A query of StashDB's that never answers, by name. */
-    hangs: "",
-    /** StashDB's requests by the query's name, and ThePornDB's. */
-    asked: {} as Record<string, number>,
-    /** The Studios' days asked of StashDB so far. */
-    daysAsked: [] as string[],
-    /** The Scenes written, in order. */
-    written: [] as string[],
-  };
-  const ofStashDB = (r: HostFetchRequest) => !r.url.startsWith("https://api.theporndb.net/");
-  /** A round's requests, answered once its time has passed; one whose own time ends first fails then. */
-  const round = (rs: HostFetchRequest[]) => {
-    const takes = (r: HostFetchRequest) => (w.hangs !== "" && r.body?.includes(`query ${w.hangs}(`) ? 60_000 : ofStashDB(r) ? Math.max(w.stashdbMs, r.body?.includes("query SearchScenePage(") ? w.searchMs : 0) : REAL_COSTS.thePornDbMs);
-    const given = (r: HostFetchRequest) => r.timeoutMs ?? 30_000;
-    mock.timers.setTime(Date.now() + Math.max(...rs.map((r) => Math.min(takes(r), given(r)))));
-    return new Set(rs.filter((r) => takes(r) > given(r)));
-  };
-  const answer = (late: Set<HostFetchRequest>) => async (r: HostFetchRequest) => {
-    const what = ofStashDB(r) ? (/^query (\w+)/.exec((JSON.parse(r.body!) as { query: string }).query)?.[1] ?? "?") : "ThePornDB";
-    w.asked[what] = (w.asked[what] ?? 0) + 1;
-    if (what === "StudioScenesOn" && !late.has(r)) for (const input of Object.values((JSON.parse(r.body!) as { variables: Record<string, { date: { value: string }; studios: { value: string[] } }> }).variables)) w.daysAsked.push(`${input.studios.value[0]} ${input.date.value}`);
-    if (late.has(r)) throw new Error("context deadline exceeded");
-    if (!ofStashDB(r)) return tpdb.fetch(r);
-    return w.down ? { status: 503, headers: {}, body: "" } : wire(r);
-  };
-  (h as unknown as { http: unknown }).http = {
-    fetch: (r: HostFetchRequest) => answer(round([r]))(r),
-    fetchMany: async (rs: HostFetchRequest[]) => {
-      const out = [];
-      for (let i = 0; i < rs.length; i += 6) out.push(...(await httpOf(answer(round(rs.slice(i, i + 6)))).fetchMany(rs.slice(i, i + 6))));
-      return out;
-    },
-  };
-  const upsert = h.kinds.upsert.bind(h.kinds);
-  (h.kinds as { upsert: typeof upsert }).upsert = (kind, items) => {
-    if (kind === KIND) {
-      later(items.length * w.writeMs);
-      w.written.push(...items.map((i) => i.id));
-    }
-    return upsert(kind, items);
-  };
-  return w;
-}
-type World = ReturnType<typeof install>;
 
 /** 50 Scenes, each of its own Studio and on one day. */
 const garden = () => install(Array.from({ length: 50 }, (_, i) => both("Garden", i + 1, i + 1, "2026-12-10")));
@@ -157,7 +55,6 @@ function held(w: World, word: string): string[] {
   listedOnce(items);
   return items.map((i) => i.title).sort();
 }
-const later = (ms: number) => mock.timers.setTime(Date.now() + ms);
 
 describe("both keys: a new search answers in time, with what is checked", () => {
   it("fills its page within 9 s when every Studio and Performer is new", withClock(T0, async () => {
@@ -339,25 +236,28 @@ describe("both keys: a new search whose sources find Scenes with one of its word
     w.tpdb.fetch = async (r) => (r.url.includes("page=4") ? { status: 503, headers: {}, body: "" } : fetch(r));
     later(60_000);
     await search(w, "Garden", 2);
-    await search(w, "Garden", 3);
+    await assert.rejects(search(w, "Garden", 3), /PAGE_NOT_FOUND_YET/);
     w.tpdb.fetch = fetch;
     later(6 * 60_000);
     await onlyLookups(w);
     assert.equal(held(w, "Garden").length, 100);
   }));
 
-  it("counts what is held on a short page of a Studio's list its source failed on", withClock(T0, async () => {
+  it("says a page of a Studio's list its source failed on is not found yet, never that it is the last", withClock(T0, async () => {
     const w = install([], Array.from({ length: 230 }, (_, i) => ({ ...both("Harbour", 1, 1, day(300 - i)).stash, id: `7b0c2b1e-0000-4000-8000-${String(i).padStart(12, "0")}`, title: `Harbour ${i}` })));
     w.h.secrets.delete(THEPORNDB_KEY_SECRET);
     const fetch = w.h.http.fetch;
     (w.h.http as { fetch: unknown }).fetch = (r: HostFetchRequest) => (r.body?.includes('"page":2') ? Promise.resolve({ status: 503, headers: {}, body: "" }) : fetch(r));
     const got: number[][] = [];
-    for (let page = 1; page <= 3; page++) {
-      const list = (await stashGraphQL(w, "FindScenes", LISTED, { filter: { page, per_page: 40, sort: "date", direction: "DESC" }, scene_filter: { studios: { value: [w.db.scenes[0]!.studio!.id], modifier: "INCLUDES" } } })).findScenes as { count: number; scenes: unknown[] };
+    const ask = async (page: number) =>
+      (await stashGraphQL(w, "FindScenes", LISTED, { filter: { page, per_page: 40, sort: "date", direction: "DESC" }, scene_filter: { studios: { value: [w.db.scenes[0]!.studio!.id], modifier: "INCLUDES" } } })).findScenes as { count: number; scenes: unknown[] };
+    for (let page = 1; page <= 2; page++) {
+      const list = await ask(page);
       got.push([list.scenes.length, list.count]);
       later(1_000);
     }
-    assert.deepEqual(got, [[40, 230], [40, 230], [20, 100]]);
+    assert.deepEqual(got, [[40, 230], [40, 230]]);
+    await assert.rejects(ask(3), /PAGE_NOT_FOUND_YET/);
   }));
 
   it("goes on writing for the same words under a filter the page's Scenes do not meet", withClock(T0, async () => {
@@ -595,7 +495,7 @@ describe("both keys: Background work checks what a search held back", () => {
     await onlyLookups(w);
     w.down = true;
     later(60_000);
-    await search(w, "Garden", 2);
+    await assert.rejects(search(w, "Garden", 2), /PAGE_NOT_FOUND_YET/);
     assert.equal((await asks(w))[0]!.doneAt, undefined, "Background work's again");
     w.down = false;
     later(6 * 60_000);

@@ -17,9 +17,9 @@
 //    (from the probe when it holds the whole list, else one more browse).
 // 3. **Few Scenes with the Tag.** A word read as a Tag or a look is as often a title's ("garden hose":
 //    the Tag Garden, on 8 Scenes, while 36 have both words in their text). When a reading that names
-//    one beside other words does not fill a page, its Scenes come first and the words as typed follow
-//    without them (`ScenePlan.typedToo`). Else a search would lose Scenes the moment the first with the
-//    Tag is kept.
+//    one beside other words, or by a phrase, does not fill the pages to the one asked, its Scenes come first
+//    and the words as typed follow without them (`ScenePlan.typedToo`). Else a search would lose Scenes the
+//    moment the first with the Tag is kept, or end where the Tag's do. The count grows on that page.
 //
 // A reading that named only looks, Tags, ages or years and left one word ("blonde milff kitchen")
 // is taken for no title: it asks no probe (2026-11-22, test/search-cost.test.ts).
@@ -28,8 +28,8 @@
 // same from page to page and no Scene repeats. Cost (measured with the test library): a search the
 // rules read whole asks nothing more; a title-like search asks one probe browse more, and a second
 // page of the rest only when a page straddles two of its pages; a reading that finds nothing asks
-// one browse more (none when the probe holds the list), as does one that names a Tag or a look and
-// does not fill a page (two on a later page).
+// one browse more (none when the probe holds the list), as does one that names a Tag or a look, from the
+// page it does not fill (two on a later page, which reads its Scenes again to leave them out: Ether takes 256 at most).
 
 import { ageValueCount } from "./age-query.ts";
 import { KIND } from "../catalogue/kind.ts";
@@ -169,7 +169,7 @@ export async function findSearchedScenes(
   page: number,
   perPage: number,
   options: { seed: number | null; counts: (q: KindBrowseQuery) => Promise<SceneCounts | null>; localScenes?: () => Promise<boolean>; hiding?: string; featured?: string[]; answerBy?: number; scroll?: string },
-): Promise<{ count: number; items: Item[]; answeredBy: AnsweredBy; fromTop?: true }> {
+): Promise<{ count: number; items: Item[]; answeredBy: AnsweredBy; fromTop?: true; asTyped?: true }> {
   const { answerBy, seed } = options;
   // Counted once an answer: a page is often cut from two of a list's.
   const leftOut = new Map<string, Promise<LeftOut>>();
@@ -280,7 +280,7 @@ export async function findSearchedScenes(
   if (!plain || plan.order) {
     const read = await run(plan)(page, perPage);
     if (read.count === 0) await notAllLeftOut(plan);
-    return { ...read, answeredBy: "read", ...textual(plan) };
+    return { ...read, answeredBy: "read", ...textual(plan), ...(plan.query.query ? { asTyped: true as const } : {}) };
   }
   const random = seed !== null;
 
@@ -316,21 +316,22 @@ export async function findSearchedScenes(
   const fewRead = async (asked: ScenePlan, first?: { count: number; items: Item[] }): Promise<Item[] | null> => {
     if (!plan.typedToo || random || plain.empty || !plain.query.query) return null;
     const read = first ?? (await run(asked)(1, limit));
-    if (read.count >= limit || read.count > roomBeside(plain) - heads.length) return null;
-    return read.items.length === read.count ? read.items : (await run(asked)(1, limit)).items;
+    if (heads.length + read.count >= Math.max(1, page) * limit || read.count > roomBeside(plain) - heads.length) return null;
+    return read.items.length === read.count ? read.items : (await run(asked)(1, Math.max(limit, read.count))).items;
   };
   if (heads.length > 0) {
     const few = await fewRead(without(plan, heads.map((i) => i.id)));
     if (few) {
       const { shown, rest } = await followed([...heads, ...few], plain);
-      return { count: heads.length + few.length + rest.count, items: [...shown, ...rest.items], answeredBy: "title", ...textual(plain) };
+      return { count: heads.length + few.length + rest.count, items: [...shown, ...rest.items], answeredBy: "title", ...textual(plain), asTyped: true };
     }
     const found = await followed(heads, plan);
     const { shown, offset, need } = found;
     let { rest } = found;
     // The reading has nothing but the title: the rest of the words as typed follows.
-    if (rest.count === 0) rest = await windowOf(others(plain, heads), offset, need, limit);
-    return { count: heads.length + rest.count, items: [...shown, ...rest.items], answeredBy: "title", ...textual(plan) };
+    const onlyTitled = rest.count === 0;
+    if (onlyTitled) rest = await windowOf(others(plain, heads), offset, need, limit);
+    return { count: heads.length + rest.count, items: [...shown, ...rest.items], answeredBy: "title", ...textual(plan), ...(onlyTitled ? { asTyped: true as const } : {}) };
   }
 
   // 2. The reading; when it finds nothing, the words as typed.
@@ -339,10 +340,10 @@ export async function findSearchedScenes(
     const few = await fewRead(plan, read);
     if (!few) return { ...read, answeredBy: "read", ...textual(plan) };
     const { shown, rest } = await followed(few, plain);
-    return { count: few.length + rest.count, items: [...shown, ...rest.items], answeredBy: "read", ...textual(plain) };
+    return { count: few.length + rest.count, items: [...shown, ...rest.items], answeredBy: "read", ...textual(plain), asTyped: true };
   }
   await notAllLeftOut(plan);
   const typed = probe ? await listed(probe)(page, limit) : await run(plain)(page, perPage);
   if (typed.count === 0) await notAllLeftOut(plain);
-  return { ...typed, answeredBy: "typed", ...textual(plain) };
+  return { ...typed, answeredBy: "typed", ...textual(plain), asTyped: true };
 }

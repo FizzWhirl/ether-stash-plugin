@@ -30,8 +30,9 @@ describe("a Studio with its sub-studios", () => {
     assert.equal(plan.query.facets, undefined);
     assert.deepEqual(plan.query.anyOf, [[{ field: "network", values: ["Network A"] }, { field: "studio", values: ["Network A"] }]]);
     const own = await sceneQuery({}, { studios: { value: ["st-net"], modifier: "INCLUDES", depth: 0 } }, { names, isNetwork });
-    assert.deepEqual(own.query.facets, { studio: ["Network A"] }, "without depth, its own Scenes as before");
-    assert.equal(own.query.anyOf, undefined);
+    assert.deepEqual(own.query.anyOf, plan.query.anyOf, "whatever the depth, as the sources list and count it");
+    const left = await sceneQuery({}, { studios: { value: ["st-net"], modifier: "EXCLUDES", depth: 0 } }, { names, isNetwork });
+    assert.deepEqual(left.query.excludeFacets, { studio: ["Network A"] }, "left out without depth, only its own go");
     const plain = await sceneQuery({}, { studios: { value: ["st-1"], modifier: "INCLUDES", depth: -1 } }, { names, isNetwork });
     assert.deepEqual(plain.query.facets, { studio: ["Studio 1"] }, "a Studio with no sub-studios is itself");
   });

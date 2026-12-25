@@ -160,9 +160,9 @@ export interface ScenePlan {
   notTitle?: boolean;
   /**
    * The reading names a Tag or a look, which a Scene with the word in its title need not have
-   * ("garden hose": the Tag Garden), beside words left as text or another such name, and no age,
-   * gender or year, which are never in a Scene's text: when it does not fill a page, the Scenes of the
-   * words as typed follow (`title-search.ts`). A Tag alone is that Tag, and a Performer's or Studio's
+   * ("garden hose": the Tag Garden), beside words left as text or another such name, or by a phrase, and no age,
+   * gender or year, which are never in a Scene's text: where its Scenes run out, those of the
+   * words as typed follow (`title-search.ts`). One word that is a Tag is that Tag, and a Performer's or Studio's
    * name beside Tags is read whole. When `plain` is set.
    */
   typedToo?: boolean;
@@ -450,21 +450,21 @@ export async function sceneQuery(filter: FindFilter, sceneFilter: Record<string,
           ? { ...(c as object), value: await ctx.studioTwins!(idsOf(c)), excludes: await ctx.studioTwins!(idsOf({ value: (c as { excludes?: unknown }).excludes })) }
           : c;
         const named = await nameFacet(criterion, kind, key, ctx.names, ctx.otherTagNames);
-        // A Studio with its sub-studios (`depth` other than 0, 2026-11-25): a network's Scenes are
-        // its sub-studios', which carry it as `network` (as the search box reads one), and its
-        // own, which carry it as `studio`: one any-of across both fields (ether#807), beside any
-        // other Studios asked.
+        // A Studio's Scenes are its sub-studios' too, whatever `depth` says: StashDB and ThePornDB answer its
+        // list so (`stashdb/lookups.ts`), and StashFlow's Studio page asks with none. A network's Scenes carry it as
+        // `network` (as the search box reads one), its own as `studio`: one any-of across both fields
+        // (ether#807), beside any other Studios asked. One left out takes them with it only when `depth` says so.
         const depth = Number((c as { depth?: unknown }).depth ?? 0);
-        if (key === "studios" && depth !== 0 && ctx.isNetwork) {
-          const nets = async (list: string[] = []) => {
-            const flags = await Promise.all(list.map((n) => ctx.isNetwork!(n)));
+        if (key === "studios" && ctx.isNetwork) {
+          const nets = async (list: string[] = [], look = true) => {
+            const flags = await Promise.all(list.map((n) => look && ctx.isNetwork!(n)));
             return { nets: list.filter((_, i) => flags[i]), own: list.filter((_, i) => !flags[i]) };
           };
           const any = await nets(named.any);
           if (any.nets.length > 0) across.push([{ field: "network", values: any.nets }, { field: "studio", values: [...any.nets, ...any.own] }]);
           else add(facets, "studio", any.own);
           add(allFacets, "studio", named.all);
-          const none = await nets(named.none);
+          const none = await nets(named.none, depth !== 0);
           add(excludeFacets, "network", none.nets);
           add(excludeFacets, "studio", [...none.nets, ...none.own]);
           if (named.empty) empty = true;
@@ -741,7 +741,8 @@ export async function sceneQuery(filter: FindFilter, sceneFilter: Record<string,
         read = true;
         leftText = meant.text !== "";
         const loose = meant.tags.length + (meant.looks ?? []).length;
-        const several = leftText || (loose > 1 && meant.performers.length + meant.studios.length === 0);
+        // A phrase may name one Tag whole ("office desk", the Tag Desk by another of its names).
+        const several = leftText || ((loose > 1 || /\s/.test(asTyped.typed.trim())) && meant.performers.length + meant.studios.length === 0);
         typedToo = loose > 0 && several && meant.years.length === 0 && moreAges.length === 0 && !noAge;
         notTitle = meant.performers.length === 0 && meant.studios.length === 0 && meant.text.split(/\s+/).filter(Boolean).length <= 1;
       }

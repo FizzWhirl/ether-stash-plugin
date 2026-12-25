@@ -1801,3 +1801,16 @@ Performer, Studio or Tag take StashDB ids only. No kind item field or manifest p
 - **Left:** `DSVR-2036` is not taken for `3DSVR-2036`; no date code or `FC2-PPV` was among the 200 (the second is read, date codes are not).
 - **After the review of 84aed8e:** a split number is joined only where ThePornDB's `external_id` or title is read (`productCode`); it had been joined in StashDB's codes too, so `HB-01-005` Matched HB-1005 and not itself. In a Pack, a file's two-digit part is a piece of the whole title, as `-A` and `-CD1` are; a title that is a part takes only its own.
 - **`AI` set apart is ambiguous** (`RMD-633 AI`: the remaster, an AI edit of the plain title, or a Performer's name in capitals), so both titles take such a name; a joined `RMD-633AI` is the AI title's alone. The feed looks the plain code up first, then the AI one, a request more under ThePornDB's usual pace. No name in the fixtures has `AI` there.
+
+## #208 Lists scrolled to their end (2026-12-25)
+
+- **Studio:** StashFlow sends `depth` null, so the list held the Studio's own Scenes while StashDB's pages and count are its sub-Studios' too. A Studio asked for brings them at any depth now; one left out still only with `depth`.
+- **Tag:** page 1 needs two of ThePornDB's pages (forty Scenes a day) and its part ended before the second, so the list was `heldOnly`. "37 new of 40" on asking again was the right order, a consequence of that.
+- **Search, three causes:** (1) the phrase searched is another name of one Tag, and #202 had the words as typed follow only a reading that does not fill *one* page, never a Tag alone: the list ended with that Tag's Scenes, with about 550 held that have the words. (2) Scenes counted as covering a page that are not on it (`later`, in place). (3) A page out of time went out short.
+- **Now:** the words as typed follow on the page where the reading runs out (`fewRead`), by a phrase that is one Tag too, not by a single word (`cherry` stays the Tag). `FoundScenes.asTyped` says a list ends so; `Held.short` reads on only for such lists, else a Performer's name would be "not found yet" for as long as the sources find the words.
+- **Why the tests passed:** no sub-Studios, no Tag with a page of Scenes a day on one source, no Studio of its own per search result, no phrase that is a Tag. All are worlds in `src/testing/both-sources.ts` now.
+- **Real Ether, both keys, before then after:** Studio 3 pages and a jump to 2011, then 12 full pages in order, 480 Scenes, none twice. Tag: ThePornDB on page 1 only, then 37 to 39 of each 40 on 5 pages, none twice; page 1 7.3 s then 9.5 s; later pages 0.6 to 7.8 s and 1 or 2 StashDB requests, then 7 to 13 s (two of four asked twice) and about 15.
+- **Search on the real Ether:** run before cause 1 was known: no early end, but page 2 "not found yet" five times. With cause 1 mended, only replayed over that database, sources off: pages 1 to 4 full of 573. StashDB's allowance was spent.
+- **Random worlds:** 400, none lost, doubled or wrong. Of about 3,900 pages 170 were "not found yet" with sources that answered, and came when asked again.
+- **Left:** a Studio tile's `scene_count` is its own Scenes only. A search with other criteria may still end early. After page 1 is asked again Scenes of one day may stand in another order.
+- No kind item field or manifest permission added.

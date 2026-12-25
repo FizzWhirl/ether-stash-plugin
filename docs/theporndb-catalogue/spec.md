@@ -186,7 +186,10 @@ Scene. A key removed leaves its Scenes in place, no longer synced.
   passed over. A search counts what the source says it finds, or one more than
   shown, while more is to come. As built (#199): with StashDB's key, only a search's Scenes that may answer its words are
   checked and kept in the request, and count towards a full page; a page with none that does is the last asked for. As built (#202): StashDB is asked about all a
-  page's Studios together, five a request; and a page that is not full counts what is held, whatever the source says. `trending` alone, a list's name, is never looked up as a word. Both keys: a result StashDB holds
+  page's Studios together, five a request; and a page that is not full counts what is held, whatever the source says. As built (#208): a page past the first of a search, or of one Studio's, Performer's or
+  Tag's list, that is not full while a source has more is answered with PAGE_NOT_FOUND_YET, not sent short, as StashFlow
+  takes a short page for the last (a search that names a Performer or Studio only while a source was not reached); a sole list newest first remembers its pages too; and on its first page
+  ThePornDB's part ends 2 s before the answer, not 5 s, StashDB writing only what the page needs. `trending` alone, a list's name, is never looked up as a word. Both keys: a result StashDB holds
   shows as StashDB's Scene in its place, written into the Catalogue when it lacks it and What to
   import keeps it (`keepStashDbInPlace`, `keep.ts`, only for a Viewer's keep). One request
   fetches a list at a time (the live test of 2026-12-19: StashFlow sends a Studio's strip of 24 and
