@@ -876,8 +876,9 @@ Scenes as the page asks for, answering or not, the search is settled (`AskRecord
 
 **As built (#202, 2026-12-25):** any page that is not full waits until 11 s, however many Scenes are held. The first page
 of a search new to both sources is asked of both in one `http.fetchMany` (`besideTheFirst`), ThePornDB's by its turn of
-the pace. Of StashDB's page the request writes no more than the Viewer's page needs; the rest is under way
-(`AskRecord.underWay`), for the next page or Background work. A page that is not full stands under the count of what is held.
+the pace. Of StashDB's page the request writes until the Viewer's page lists full, by Ether's own browse; the rest is under
+way (`AskRecord.underWay`), for the next page or Background work. A page that is not full stands under the count of what is
+held, a Studio's, Performer's or Tag's too. Background work reads a search as far as a Viewer asked.
 
 **As built (opt-in Performer catalogue, 2026-12-21):** added `importPerformers`
 (`"StashDB's Performers"`, bool, default `false`) in the **StashDB** tab and set-up step 2. When

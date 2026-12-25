@@ -18,6 +18,7 @@
 // and no total. Nothing tells the plugin a Rule changed. Checked on live 2026-12-01: with an Owner
 // Rule Ether's total for the owner was 167,427 of 993,703.
 
+import { textMatches } from "../stash/browse-match.ts";
 import type { EtherBrowseQuery, KindBrowseQuery, KindItemInput, KindPage } from "../host.ts";
 import { fieldSortColumn, parseFieldSort, type FieldSort } from "../stash/field-sort.ts";
 import { MANIFEST } from "./manifest.ts";
@@ -105,8 +106,7 @@ export function etherBrowse(items: KindItemInput[]): EtherBrowse {
     const field = parseFieldSort(q.sort, q.desc);
     if (field && !declaresFieldSort(_kind, field.key)) throw new Error("validation: sort: must name a field sort declared in browse.sorts");
     if (q.query) {
-      const words = q.query.toLowerCase().split(/\s+/);
-      list = list.filter((i) => words.every((w) => i.title.toLowerCase().includes(w)));
+      list = list.filter((i) => textMatches(q.query!, i));
       return { items: list.slice(0, limit), ...totalOf(list.length) };
     }
     if (field) return fieldSorted(list, field, q.cursor, limit, totalOf, handed);

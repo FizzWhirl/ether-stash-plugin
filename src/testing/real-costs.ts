@@ -3,8 +3,12 @@
 export const REAL_COSTS = {
   /** StashDB's search of 100 Scenes (1.4 to 2.3 s), and the add-on reading them in Ether's engine (0.6 s). */
   searchMs: 2_500,
-  /** Any other round of StashDB's, up to six requests at once (0.3 to 0.65 s). */
-  roundMs: 450,
+  /**
+   * Any other round of StashDB's, derived from the same searches' traces, Studios asked five a request: their
+   * round takes 0.63 to 0.82 s, Performers' 0.37 to 0.68 s, a Studio's days and logos 0.3 to 0.39 s. A check
+   * has one of each.
+   */
+  roundMs: 500,
   /** A ThePornDB search. */
   thePornDbMs: 600,
   /** Ether writing one Scene. */
