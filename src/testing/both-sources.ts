@@ -72,6 +72,10 @@ export function bothSources(scenes: Both[], more: StashScene[] = []) {
     searchMs: REAL_COSTS.searchMs,
     writeMs: REAL_COSTS.writeMs,
     down: false,
+    /** The status it refuses with. */
+    refusal: 503,
+    /** How long ThePornDB takes to answer. */
+    theporndbMs: REAL_COSTS.thePornDbMs,
     /** A query of StashDB's that never answers, by name. */
     hangs: "",
     /** StashDB's requests by the query's name, and ThePornDB's. */
@@ -84,7 +88,7 @@ export function bothSources(scenes: Both[], more: StashScene[] = []) {
   const ofStashDB = (r: HostFetchRequest) => !r.url.startsWith("https://api.theporndb.net/");
   /** A round's requests, answered once its time has passed; one whose own time ends first fails then. */
   const round = (rs: HostFetchRequest[]) => {
-    const takes = (r: HostFetchRequest) => (w.hangs !== "" && r.body?.includes(`query ${w.hangs}(`) ? 60_000 : ofStashDB(r) ? Math.max(w.stashdbMs, r.body?.includes("query SearchScenePage(") ? w.searchMs : 0) : REAL_COSTS.thePornDbMs);
+    const takes = (r: HostFetchRequest) => (w.hangs !== "" && r.body?.includes(`query ${w.hangs}(`) ? 60_000 : ofStashDB(r) ? Math.max(w.stashdbMs, r.body?.includes("query SearchScenePage(") ? w.searchMs : 0) : w.theporndbMs);
     const given = (r: HostFetchRequest) => r.timeoutMs ?? 30_000;
     mock.timers.setTime(Date.now() + Math.max(...rs.map((r) => Math.min(takes(r), given(r)))));
     return new Set(rs.filter((r) => takes(r) > given(r)));
@@ -95,7 +99,7 @@ export function bothSources(scenes: Both[], more: StashScene[] = []) {
     if (what === "StudioScenesOn" && !late.has(r)) for (const input of Object.values((JSON.parse(r.body!) as { variables: Record<string, { date: { value: string }; studios: { value: string[] } }> }).variables)) w.daysAsked.push(`${input.studios.value[0]} ${input.date.value}`);
     if (late.has(r)) throw new Error("context deadline exceeded");
     if (!ofStashDB(r)) return tpdb.fetch(r);
-    return w.down ? { status: 503, headers: {}, body: "" } : wire(r);
+    return w.down ? { status: w.refusal, headers: {}, body: "" } : wire(r);
   };
   (h as unknown as { http: unknown }).http = {
     fetch: (r: HostFetchRequest) => answer(round([r]))(r),

@@ -2,10 +2,12 @@
 // Scenes as dense in time as it likes, slow rounds, a source refusing now and then, Background work between the
 // pages or stopped midway, a Viewer who waits or does not. What a walk must hold is `faultsOf`.
 
+import { KIND } from "../catalogue/kind.ts";
 import { handle } from "../plugin.ts";
 import type { StashScene } from "../stashdb/client.ts";
 import { before, later, listedOn, ROOFTOP, studioId, T0, type Listed, type World } from "./both-sources.ts";
 import { tpdbUuid } from "./fake-theporndb.ts";
+import { REAL_COSTS } from "./real-costs.ts";
 import { runBackgroundWork, STASH_GRAPHQL, withClock } from "./theporndb-install.ts";
 
 /** `sorted`: a Tag's by title; `phrase`: a search whose words are a Tag's name; `narrowed`: one with a filter no source answers. */
@@ -47,8 +49,9 @@ export async function askPage(w: World, page: number, filter: object, criteria: 
 const MOST_FOUND = 1_000;
 /** Pages walked at most. */
 const MOST_PAGES = 30;
-/** Asks of one page in a row that reached a source and were not found yet, after which it never comes. */
-const NEVER = 20;
+/** Asks of one page in a row that kept no Scene more and were not found yet, after which it never comes; of sources that refuse now and then, each time they get further without one, more. */
+const NEVER = 5;
+const NEVER_NOW_AND_THEN = 12;
 /** Times a Viewer opens a list again whose first page is short as its sources are slow. */
 const OPENED_AGAIN = 5;
 
@@ -58,6 +61,8 @@ export interface Walk {
   pages: Page[];
   notYet: number;
   opened: number;
+  /** A source's Scenes were not all on it, which refused or was slow: it was opened again. */
+  parted: boolean;
   /** The second page began above the first one's end, its sources slow. */
   wentBack: boolean;
   /** What of the world it was, for a fault's report. */
@@ -97,14 +102,39 @@ const WORDS = "Harbour Light";
 const LONG = { duration: { value: 1_000, modifier: "GREATER_THAN" } };
 const TAGGED = { tags: { value: [ROOFTOP.id], modifier: "INCLUDES_ALL", depth: 0 } };
 
+/** One source answering nothing for long: from before the page `from` is asked, to before the page `until`. */
+export interface Outage {
+  source: "stashdb" | "theporndb";
+  from: number;
+  until: number;
+}
+export const OUTAGES: Outage[] = (["theporndb", "stashdb"] as const).flatMap((source) => [[1, Infinity], [2, Infinity], [4, Infinity], [2, 5]].map(([from, until]) => ({ source, from: from!, until: until! })));
+
 /** The list of this kind in the world of this seed, scrolled until a page is not full. */
-export async function walked(kind: WalkKind, seed: number): Promise<Walk> {
+export async function walked(kind: WalkKind, seed: number, outage?: Outage): Promise<Walk> {
   let out: Walk | undefined;
-  await withClock(T0, async () => void (out = await walk(kind, seed)))();
+  await withClock(T0, async () => void (out = await walk(kind, seed, outage)))();
   return out!;
 }
 
-async function walk(kind: WalkKind, seed: number): Promise<Walk> {
+/** How a source is down: it never answers, or with an error. */
+export const DOWN = ["time", 401, 429, 503] as const;
+
+/** Takes a source down until it is `up`. */
+export function goesDown(w: World, source: Outage["source"], how: (typeof DOWN)[number]): void {
+  if (source === "stashdb") Object.assign(w, how === "time" ? { stashdbMs: 60_000 } : { down: true, refusal: how });
+  else if (how === "time") w.theporndbMs = 60_000;
+  else if (how === 429) w.tpdb.refuseAll = true;
+  else w.tpdb.broken = () => how;
+}
+
+/** Both answer, in this time. */
+export function up(w: World, stashdbMs: number = REAL_COSTS.roundMs, theporndbMs: number = REAL_COSTS.thePornDbMs): void {
+  Object.assign(w, { down: false, stashdbMs, theporndbMs });
+  Object.assign(w.tpdb, { down: null, refuseAll: false, broken: null });
+}
+
+async function walk(kind: WalkKind, seed: number, outage?: Outage): Promise<Walk> {
   const random = randomOf(seed);
   const pick = <T>(of: T[]): T => of[Math.floor(random() * of.length)]!;
   const upTo = (n: number) => Math.floor(random() * n);
@@ -144,54 +174,103 @@ async function walk(kind: WalkKind, seed: number): Promise<Walk> {
   const filter = searched ? { q: WORDS } : kind === "sorted" ? { sort: "title", direction: "ASC" } : {};
   const criteria = kind === "studio" ? { studios: { value: [studioId(1)], modifier: "INCLUDES", depth: null } } : kind === "search" || kind === "phrase" ? {} : kind === "narrowed" && !byTag ? LONG : TAGGED;
 
-  const pages: Page[] = [];
   const faults: string[] = [];
   let notYet = 0;
-  let inARow = 0;
   let opened = 0;
-  let ended = false;
-  const between = async (page: number) => {
+  const { stashdbMs, theporndbMs } = w;
+  const how = pick([...DOWN]);
+  /** Between two asks: `trouble` as the world has it, or none. */
+  const between = async (page: number, trouble: boolean) => {
     later(pick([500, 3_000, 12_000]));
-    w.down = false;
-    w.tpdb.down = null;
-    if (refuses && random() < 0.3) {
+    up(w, stashdbMs, theporndbMs);
+    if (trouble && outage && page >= outage.from && page < outage.until) goesDown(w, outage.source, how);
+    if (trouble && !outage && refuses && random() < 0.3) {
       if (random() < 0.5) w.down = true;
       else w.tpdb.down = "no answer";
     }
     if (background === "some" && random() < 0.5) await runBackgroundWork(w, 1 + upTo(5));
-    if (background === "after the first" && page === 1 && !refuses) await runBackgroundWork(w, 60);
   };
-  for (let page = 1; page <= MOST_PAGES && !ended; ) {
-    const got = await askPage(w, page, filter, criteria);
-    if (got.took > 13_000) faults.push(`page ${page} took ${got.took} ms`);
-    const again = !got.code && page > 1 && random() < 0.1 ? await askPage(w, page, filter, criteria) : null;
-    if (again && again.scenes.map((s) => s.id).join() !== got.scenes.map((s) => s.id).join() && got.scenes.length === PAGE_SIZE) faults.push(`page ${page} is another asked again`);
-    await between(page);
-    if (got.code) {
-      if (got.code !== "PAGE_NOT_FOUND_YET") faults.push(`page ${page}: ${got.code}`);
-      notYet++;
-      if (got.stashdb + got.theporndb > 0) inARow++;
-      if (inARow <= NEVER) continue;
-      faults.push(`page ${page} never comes`);
-      break;
+  const scroll = async (trouble: boolean): Promise<{ pages: Page[]; ended: boolean; held: Set<string> }> => {
+    const pages: Page[] = [];
+    const shown = new Set<string>();
+    let inARow = 0;
+    let ended = false;
+    let held = new Set<string>();
+    await between(1, trouble);
+    for (let page = 1; page <= MOST_PAGES && !ended; ) {
+      const got = await askPage(w, page, filter, criteria);
+      held = new Set(w.h.storedItems(KIND).map((i) => i.title));
+      // With nothing kept yet, StashDB alone can say what the Tag or Studio asked for is.
+      if (got.code === "INTERNAL" && page === 1 && (w.down || w.stashdbMs > stashdbMs) && held.size === 0) break;
+      if (got.took > 13_000) faults.push(`page ${page} took ${got.took} ms`);
+      const again = !got.code && page > 1 && random() < 0.1 ? await askPage(w, page, filter, criteria) : null;
+      if (again && again.scenes.map((s) => s.id).join() !== got.scenes.map((s) => s.id).join() && got.scenes.length === PAGE_SIZE) faults.push(`page ${page} is another asked again`);
+      if (got.code) {
+        if (got.code !== "PAGE_NOT_FOUND_YET") faults.push(`page ${page}: ${got.code}`);
+        notYet++;
+        inARow = held.size > shown.size ? 0 : inARow + 1;
+        for (const title of held) shown.add(title);
+        if (page === 1 && ++firstNotYet > 1) faults.push("page 1 not found yet twice");
+        if (inARow > (refuses && !outage ? NEVER_NOW_AND_THEN : NEVER)) {
+          faults.push(`page ${page} never comes`);
+          break;
+        }
+        await between(page, trouble);
+        continue;
+      }
+      inARow = 0;
+      // The app takes it for the whole list: a Viewer who misses some opens it again.
+      if (page === 1 && got.scenes.length < PAGE_SIZE && openedAgain < OPENED_AGAIN) {
+        openedAgain++;
+        opened++;
+        later(12_000);
+        await between(page, trouble);
+        continue;
+      }
+      pages.push(again ?? got);
+      ended = got.scenes.length < PAGE_SIZE;
+      page++;
+      await between(page, trouble);
+      if (background === "after the first" && page === 2 && !refuses && !outage) await runBackgroundWork(w, 60);
     }
-    inARow = 0;
-    // The app takes it for the whole list: a Viewer who misses some opens it again.
-    if (page === 1 && got.scenes.length < PAGE_SIZE && opened < OPENED_AGAIN) {
-      opened++;
-      later(12_000);
-      await between(page);
-      continue;
-    }
-    pages.push(again ?? got);
-    ended = got.scenes.length < PAGE_SIZE;
-    page++;
-  }
+    return { pages, ended, held };
+  };
+  let firstNotYet = 0;
+  let openedAgain = 0;
   const want = scenes.filter((s) => s.title.startsWith(words) && !short.has(s.title) && (!byTag || s.tagged));
-  // A slow first page shows what is held though a source did not get as far, and the next begins where the sources are.
-  const wentBack = slow && pages.length > 1 && pages[1]!.scenes[0]! !== undefined && pages[1]!.scenes[0]!.date > pages[0]!.scenes.at(-1)!.date;
-  faults.push(...faultsOf(pages, want, ended, { ...(wentBack ? { back: PAGE_SIZE } : {}), inOrder: !searched && kind !== "sorted", most: searched ? MOST_FOUND : Infinity }));
-  return { faults, pages, notYet, opened, wentBack: wentBack && !searched && kind !== "sorted", said: `${kind} ${seed}: ${pages.length} pages of ${want.length} Scenes, Background work ${background}${slow ? ", slow" : ""}${refuses ? ", refusing" : ""}` };
+  /** The list's faults when every source had its say. */
+  const inFull = ({ pages, ended }: { pages: Page[]; ended: boolean }) => {
+    // A slow first page shows what is held though a source did not get as far, and the next begins where the sources are.
+    const wentBack = slow && pages.length > 1 && pages[1]!.scenes[0] !== undefined && pages[1]!.scenes[0].date > (pages[0]!.scenes.at(-1)?.date ?? "9");
+    return { wentBack, faults: faultsOf(pages, want, ended, { ...(wentBack ? { back: PAGE_SIZE } : {}), inOrder: !searched && kind !== "sorted", most: searched ? MOST_FOUND : Infinity }) };
+  };
+  const got = await scroll(true);
+  let { faults: wrong, wentBack } = inFull(got);
+  // A source that refused, or was slow for long, may have none of its Scenes on it: the others' are, and what is held; opened again, all.
+  const parted = wrong.length > 0 && (refuses || slow || outage !== undefined);
+  if (parted) {
+    faults.push(...withoutSome(got, want, outage?.source === "theporndb" && !slow));
+    later(10 * 60_000);
+    openedAgain = 0;
+    ({ faults: wrong, wentBack } = inFull(await scroll(false)));
+    wrong = wrong.map((fault) => `opened again: ${fault}`);
+  }
+  faults.push(...wrong);
+  return { faults, pages: got.pages, notYet, opened, parted, wentBack: wentBack && !searched && kind !== "sorted", said: `${kind} ${seed}: ${got.pages.length} pages of ${want.length} Scenes, Background work ${background}${slow ? ", slow" : ""}${outage ? `, ${outage.source} down (${how}) from page ${outage.from} to ${outage.until}` : refuses ? ", refusing" : ""}` };
+}
+
+/** What is wrong with a list a source took no part in to its end: a Scene twice, one held that it did not show, and with StashDB `up` all along one of its Scenes missing or out of order. */
+function withoutSome({ pages, ended, held }: { pages: Page[]; ended: boolean; held: Set<string> }, want: Listed[], isUp: boolean): string[] {
+  const rows = pages.flatMap((p) => p.scenes);
+  if (rows.length >= MOST_FOUND) return [];
+  const titles = new Set(rows.map((r) => r.title));
+  const out: string[] = [];
+  const say = (n: number, what: string) => void (n > 0 && out.push(`${n} ${what}`));
+  say(rows.length - titles.size, "twice");
+  if (!ended) return out;
+  say(want.filter((s) => held.has(s.title) && !titles.has(s.title)).length, "held and passed over");
+  if (isUp) say(want.filter((s) => s.on !== "theporndb" && !titles.has(s.title)).length, "of StashDB's passed over");
+  return out;
 }
 
 /** StashDB's search as it answers: those with both words shuffled, `among` others after each, then the others. ThePornDB's finds any word too. */

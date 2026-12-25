@@ -25,8 +25,9 @@
 import { sourceOfId } from "../catalogue/scene-id.ts";
 import type { CatalogueSource } from "../catalogue/source.ts";
 import type { Host } from "../host.ts";
-import { askTogether, inGroups } from "../http-many.ts";
+import { askInGroups } from "../http-many.ts";
 import { plain, sameTitle } from "../matching/fold-name.ts";
+import { requestsLeft } from "../lookups/lookups.ts";
 import type { StashScene, StudioDay } from "../stashdb/client.ts";
 import { readApiKey, stashdbFor } from "../stashdb/key.ts";
 import { stashdbSource } from "../stashdb/source.ts";
@@ -36,7 +37,7 @@ import { freshStashDbStudios, stashDbStudiosOf, type StudioPairing } from "./stu
  * Studios' days a request reads. A search's 25 Scenes of one Studio can lie years apart: a day at a
  * time, each after the last, they took 13 rounds, past a Viewer's time (2026-12-25, #176).
  */
-const DAYS_A_REQUEST = 25;
+const DAYS_A_REQUEST = { size: 25, smaller: 10 };
 
 /** A Scene's Performers by every name they go by in it (name, aliases, credited as). */
 const performerNames = (s: StashScene) =>
@@ -108,7 +109,7 @@ async function freshPairings(host: Host, scenes: StashScene[], now: number, none
 
 /**
  * Which of these ThePornDB Scenes StashDB holds, and which of their Studios: nothing without a
- * StashDB key. The Studios are asked several at once (`askTogether`), then the StashDB Scenes of each
+ * StashDB key. The Studios are asked several at once (`askInGroups`), then the StashDB Scenes of each
  * paired Studio on the days asked about, `DAYS_A_REQUEST` a request. Throws when StashDB cannot be
  * asked, unless `partly`.
  */
@@ -130,7 +131,7 @@ export async function stashDbHolds(host: Host, scenes: StashScene[], now: number
     if (date) for (const studioId of ids) byDay.set(`${studioId} ${date}`, { studioId, date, theirs: [...(byDay.get(`${studioId} ${date}`)?.theirs ?? []), s] });
   }
   const unread = new Set(byDay.values());
-  const { failed } = await askTogether(inGroups([...byDay.values()], DAYS_A_REQUEST), (days) => source.studioScenesOn!(days.map(({ studioId, date }) => ({ studioId, date }))), (days, read) => {
+  const { failed } = await askInGroups([[...byDay.values()]], DAYS_A_REQUEST, requestsLeft(host), (days) => source.studioScenesOn!(days.map(({ studioId, date }) => ({ studioId, date }))), (days, read) => {
     for (const [i, day] of days.entries()) {
       unread.delete(day);
       for (const s of day.theirs) {

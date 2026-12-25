@@ -142,6 +142,30 @@ export async function askTogether<T, R>(items: T[], ask: (item: T) => Promise<R>
   return {};
 }
 
+/** How many items a request asks about; and once such a request failed (`now.smaller`), as a large one may where a small one does not. */
+export interface GroupSizes {
+  size: number;
+  smaller: number;
+}
+
+/**
+ * `askTogether` about each of these lists' items, several a request. When one fails, the items not answered are asked about
+ * once more in `smaller` groups, and so is whatever else the same answer asks (`now`).
+ */
+export async function askInGroups<T, R>(lists: T[][], { size, smaller }: GroupSizes, now: { smaller?: true }, ask: (group: T[]) => Promise<R>, use: (group: T[], answer: R) => void | Promise<void>): Promise<{ failed?: { reason: unknown } }> {
+  const answered = new Set<T>();
+  const inSize = (n: number) =>
+    askTogether(lists.flatMap((items) => inGroups(items.filter((i) => !answered.has(i)), n)), ask, async (group, answer) => {
+      for (const item of group) answered.add(item);
+      await use(group, answer);
+    });
+  if (now.smaller) return inSize(smaller);
+  const first = await inSize(size);
+  if (!first.failed) return first;
+  now.smaller = true;
+  return inSize(smaller);
+}
+
 /**
  * A `fetch` that gathers the requests made together and sends them as one `fetchAll`: those
  * started before the current job yields (the requests a `Promise.all` starts) go in one

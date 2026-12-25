@@ -903,7 +903,7 @@ each page after their filters.
 - External behaviour at the `handle` seam with `MemoryHost`, the StashDB fake and the ThePornDB
   fake, as the ThePornDB tickets did.
 - The lookup module tested once against both adapters with the same cases (`src/testing/`), as the
-  source seam was: a search, a Studio's, a Performer's, a Tag's list; covered pages; held-only;
+  source seam was: a search, a Studio's, a Performer's, a Tag's list; covered pages; a first page of what is held;
   one fetcher and a waiter; the count rule; out of time falls back to Background work.
 - ThePornDB's on-demand tests pass unchanged after the move.
 - Recent days only end to end: no Scope chosen, the build waits; chosen, the Recent days are built, a
