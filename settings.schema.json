@@ -335,7 +335,7 @@
           "key": "listGenders",
           "kind": "multiSelect",
           "label": "Performers screens list",
-          "placeholder": "Automatic: the Required genders, or everyone",
+          "placeholder": "Automatic",
           "description": "Who the Performers screens list. Left empty: the Required genders, or everyone.",
           "options": [
             {

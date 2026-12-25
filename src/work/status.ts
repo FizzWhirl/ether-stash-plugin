@@ -62,11 +62,12 @@ export interface WorkRow extends Row {
 /**
  * One row per task that can run on this install, keyed by its id (the Run now button's `task`). A
  * task needing a source whose key is not `saved` is left out until it has run, so a StashDB-only
- * install lists no ThePornDB task, and a task that ran keeps its last run on the page.
+ * install lists no ThePornDB task, and a task that ran keeps its last run on the page. So is one a
+ * saved source's own sync does the work of (`Task.unlessSaved`).
  */
 export function workRows(s: WorkState, now: number, saved: Record<CatalogueSourceName, boolean>, tasks: readonly Task[] = TASKS): WorkRow[] {
   const late = new Set(overdueTasks(s, now, tasks).map((o) => o.id));
-  const listed = tasks.filter((t) => s.tasks[t.id]?.lastRanAt !== undefined || (t.sources ?? []).every((source) => saved[source]));
+  const listed = tasks.filter((t) => s.tasks[t.id]?.lastRanAt !== undefined || ((t.sources ?? []).every((source) => saved[source]) && !(t.unlessSaved && saved[t.unlessSaved])));
   return listed.map((t) => {
     const rec = s.tasks[t.id] ?? {};
     const never = rec.underWay ? "First run not finished yet" : "Not run yet";

@@ -346,6 +346,7 @@ Ether's **Background jobs** shows two jobs of the add-on. One is named after the
 | **New Scenes from ThePornDB** | ThePornDB's days to import. |
 | **ThePornDB Scenes into StashDB** | [Merging](#merging-a-scene-both-sources-hold). |
 | **Removing untouched Scenes** | [Which Scenes leave](#which-scenes-leave). |
+| **Scene counts** | With ThePornDB alone, how many Scenes each Studio, Tag and age has, hourly. StashDB's sync does it otherwise. |
 | **New releases**, **Recheck** | [Finding a Release](#finding-a-release). |
 | **Folder scan** | Your own files. |
 | **Prepared ahead**, **Favourites' Packs**, **Learned words** | As above. |
@@ -365,7 +366,8 @@ Ether checks the add-on often, and shows it as needing attention when:
 - a folder scan is held back;
 - a kind of Background work has waited more than twice its usual wait.
 
-On the **Status** page, Scenes in Ether is Ether's own count, taken as each sync finishes. Scenes Available is counted
+On the **Status** page, Scenes in Ether is Ether's own count, taken as each sync finishes, or as the page opens with
+ThePornDB alone. Scenes Available is counted
 hourly in a Catalogue of up to 10,000 Scenes. In a larger one it is counted weekly, or when the size has changed by 1%.
 
 ## Diagnostics

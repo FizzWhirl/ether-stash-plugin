@@ -38,6 +38,8 @@ export interface Task {
    * Status page leaves it out until it has run once (`work/status.ts`).
    */
   sources?: readonly CatalogueSourceName[];
+  /** The Catalogue source whose own sync does this work: with its key saved the Status page leaves the task out until it has run once. */
+  unlessSaved?: CatalogueSourceName;
   /** How often the Owner set it to run, read with its want, in place of `periodMs` (the folder scan's interval). */
   ownerPeriodMs?(host: Host): Promise<number>;
   /**

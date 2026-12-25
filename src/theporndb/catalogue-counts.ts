@@ -9,10 +9,9 @@
 //   `tpdb-`), less those Merged into StashDB's (hidden, `localFile` "no"). At most `PAGES_A_RUN`
 //   pages a run, going on from where the last stopped, and again a day after a count finishes:
 //   the figure is the last whole count's.
-// - **With ThePornDB alone** (no StashDB Scenes imported, so no Scene counts, `stash/counts.ts`, and
-//   no StashDB sync's count of Ether's): the page's Scenes in Ether is Ether's own count when the last
-//   run finished (`kinds.items`' total, one read a run), and its Scenes Available is counted with the
-//   held Scenes, over every Scene of the add-on (its Local Scenes too, read from the first id), again
+// - **With ThePornDB alone** (no StashDB Scenes imported, so no StashDB sync's count of Ether's): the page's Scenes in Ether is Ether's own count when the last
+//   run finished (`kinds.items`' total, one read a run), and its Scenes Available, until the Scene
+//   counts are first taken (`stash/recount-task.ts`), is counted with the held Scenes, over every Scene of the add-on (its Local Scenes too, read from the first id), again
 //   at each run's end. A throwaway install holding 112 Scenes said "None yet" and "Scenes are being
 //   counted" (2026-12-19). The Performers with most Scenes are counted with them (`popular.ts`).
 

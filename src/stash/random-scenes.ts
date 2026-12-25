@@ -80,6 +80,8 @@ interface Shuffled {
   at: number;
   ids: string[];
   seed?: number;
+  /** Ether's count of the list then; absent where it was asked none. */
+  total?: number;
 }
 /** Lists held for their random pages, at most, and for how long: a page asks only its own Scenes then. */
 const SHUFFLES = 8;
@@ -93,7 +95,7 @@ const shuffles = instanceMemory(() => new Map<string, Shuffled>());
  * Ether gives (`textPage`); of a list with an age the newest 1,000, as Ether is asked no total of one.
  * Scenes left out here are read past, not counted among them.
  */
-async function toShuffle(host: Host, browse: Browse, base: KindBrowseQuery, seed: number, aged: boolean, { leftOut, answerBy }: RandomOptions): Promise<{ items: Item[]; drawn: boolean }> {
+async function toShuffle(host: Host, browse: Browse, base: KindBrowseQuery, seed: number, aged: boolean, { leftOut, answerBy }: RandomOptions): Promise<{ items: Item[]; drawn: boolean; total?: number }> {
   const listed = listsWith(leftOut);
   const page = async (q: KindBrowseQuery): Promise<KindPage> => {
     if (leftOut) inTime(answerBy, leftOut.ids.size);
@@ -111,8 +113,9 @@ async function toShuffle(host: Host, browse: Browse, base: KindBrowseQuery, seed
     }
     return out.slice(0, most);
   };
-  const newest = async (most: number) => ({ items: [...first.items, ...(await rest(first.nextCursor, most - first.items.length))], drawn: false });
-  if (base.query || !first.nextCursor) return { items: first.items, drawn: false };
+  const total = first.total === undefined ? {} : { total: first.total };
+  const newest = async (most: number) => ({ items: [...first.items, ...(await rest(first.nextCursor, most - first.items.length))], drawn: false, ...total });
+  if (base.query || !first.nextCursor) return { items: first.items, drawn: false, ...total };
   if (aged) return newest(MAX_BROWSE);
   if ((lessLeftOut(first.total, leftOut) ?? 0) <= SHUFFLE_ALL_UPTO || !cursors(host).seeking) return newest(SHUFFLE_ALL_UPTO);
   const spread = await placesToRead(host, browse);
@@ -132,32 +135,34 @@ async function toShuffle(host: Host, browse: Browse, base: KindBrowseQuery, seed
     cursors(host).seeking = false;
     return newest(SHUFFLE_ALL_UPTO);
   }
-  return { items: [...found.values()], drawn: true };
+  return { items: [...found.values()], drawn: true, ...total };
 }
 
 /**
  * A page of a list's Scenes read once and shuffled: every page of one seed is a slice of the same
- * order, and the count is what can be paged. A list scrolled while it grows (`options.scroll`) keeps
+ * order, and the count is what can be paged. With no library stamp (`stamped`), a page that reaches the end
+ * of what was read asks Ether's count of the list first, and a list that grew is read again, its order kept (`drawn`). A list scrolled while it grows (`options.scroll`) keeps
  * the order of what it held (`drawn`), and is read again for a page that reaches the end of what was read.
  */
-async function shuffledPage(host: Host, browse: Browse, base: KindBrowseQuery, page: number, limit: number, seed: number, aged: boolean, stamp: string, options: RandomOptions): Promise<{ count: number; items: Item[] }> {
+async function shuffledPage(host: Host, browse: Browse, base: KindBrowseQuery, page: number, limit: number, seed: number, aged: boolean, stamp: string, stamped: boolean, options: RandomOptions): Promise<{ count: number; items: Item[] }> {
   const start = (Math.max(1, page) - 1) * limit;
   const grows = options.scroll !== undefined;
-  const slice = (ids: string[]) => (grows ? drawn(ids, seed) : shuffle(ids, seeded(seed))).slice(start, start + limit);
+  const slice = (ids: string[]) => (grows || !stamped ? drawn(ids, seed) : shuffle(ids, seeded(seed))).slice(start, start + limit);
   const held = shuffles(host);
   const key = JSON.stringify([viewerScope(host), base, stamp, options.leftOut?.key ?? ""]);
   const mine = held.get(key);
-  if (mine && Date.now() - mine.at < SHUFFLE_TTL_MS && (mine.seed === undefined || mine.seed === seed) && (!grows || start + limit < mine.ids.length)) {
+  const unchanged = async ({ total }: Shuffled) => total === undefined || (await browse({ ...base, limit: 1, total: "exact" })).total === total;
+  if (mine && Date.now() - mine.at < SHUFFLE_TTL_MS && (mine.seed === undefined || mine.seed === seed) && (!grows || start + limit < mine.ids.length) && (stamped || start + limit < mine.ids.length || (await unchanged(mine)))) {
     const items = await byIds(browse, slice(mine.ids), base.sort);
     // One gone since: the list is read again.
     if (items) return { count: mine.ids.length, items };
   }
-  const { items: all, drawn: ofSeed } = await toShuffle(host, browse, base, seed, aged, options);
+  const { items: all, drawn: ofSeed, total } = await toShuffle(host, browse, base, seed, aged, options);
   held.delete(key);
   if (held.size >= SHUFFLES) held.delete(held.keys().next().value!);
   const byId = new Map(all.map((i) => [i.id, i]));
   const ids = all.map((i) => i.id);
-  held.set(key, { at: Date.now(), ids, ...(ofSeed ? { seed } : {}) });
+  held.set(key, { at: Date.now(), ids, ...(ofSeed ? { seed } : {}), ...(total !== undefined ? { total } : {}) });
   return { count: all.length, items: slice(ids).map((id) => byId.get(id)!) };
 }
 
@@ -506,5 +511,5 @@ export async function randomPage(
     const { count, items } = await newest();
     return { count, items: shuffle(items, seeded((seed ^ Math.imul(page, 0x9e3779b1)) >>> 0)) };
   }
-  return shuffledPage(host, browse, base, page, limit, seed, aged || guessed, stamp, options);
+  return shuffledPage(host, browse, base, page, limit, seed, aged || guessed, stamp, lib?.stamp !== undefined, options);
 }
