@@ -868,6 +868,10 @@ from `recentDays` and `importFromYear`.
 and its `stashdbStartImport` say what starts an import, not that one waits. A search on both keys that
 nothing held answers, StashDB having been slow, gives ThePornDB until 11 s after Ether took it, not 6.5 s.
 
+**As built (#199, 2026-12-25):** so does one with fewer than 10 Scenes held (`GOOD_RESULTS`), and one whose page
+is not full while ThePornDB has more and can still be asked in the shorter time. A search's request keeps only the fetched Scenes
+that may answer its words; the rest of the page is Background work's.
+
 **As built (opt-in Performer catalogue, 2026-12-21):** added `importPerformers`
 (`"StashDB's Performers"`, bool, default `false`) in the **StashDB** tab and set-up step 2. When
 off, `Performers update` is not wanted, due, or runnable, `performersReady` returns `false`,

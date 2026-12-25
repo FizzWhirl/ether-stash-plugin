@@ -25,7 +25,7 @@ import { countWhileAdding, mayScroll, mayShift, scrolledPage, wasScrolled } from
 import { thePornDBAnswersDirectory, thePornDBSizes, thePornDBPerformer, thePornDBPerformers, thePornDBStudio, thePornDBStudios, thePornDBTag, thePornDBTags } from "./theporndb-directory.ts";
 import { editsDetails, localSceneUpdate, mayEditLocalScenes, OWNER_EDITS } from "../local/stashflow-edit.ts";
 import { withArguments } from "./arguments.ts";
-import { NoCatalogueSource, findPerformer, findPerformers, findStudio, findStudios, findTag, findTags, heldTag, keptSizes, nameLookup, searchReader, stashDbSizes, stashdbOf, stats, studioLogos } from "./directory.ts";
+import { NoCatalogueSource, findPerformer, findPerformers, findStudio, findStudios, findTag, findTags, forgetLacks, heldTag, keptSizes, nameLookup, searchReader, stashDbSizes, stashdbOf, stats, studioLogos } from "./directory.ts";
 import { isTagName, readTagIds, tagNamed, withTagIds } from "./tag-ids.ts";
 import { stashIdOf } from "./stash-ids.ts";
 import { setExactViewer } from "./exact.ts";
@@ -40,10 +40,11 @@ import { listedForViewer } from "../catalogue/filters.ts";
 import { forKodi, KODI_OPERATIONS } from "./kodi.ts";
 import { kodiPictures } from "./kodi-pictures.ts";
 import { leftoverWords, type Understood } from "./understand.ts";
-import { recordMiss } from "../words/learned.ts";
+import { GOOD_RESULTS, recordMiss } from "../words/learned.ts";
 import type { FoundScenes } from "./scene-finder.ts";
 import { isTitleOf, type AnsweredBy } from "./title-search.ts";
 import { sceneFinder } from "./scene-finder.ts";
+import { readingOf } from "./search-words.ts";
 import { learnInline } from "../words/inline.ts";
 import { fieldsAsked, fillSelection, type Derive } from "./selection.ts";
 import { findGroup, findGroups, listGroups, type GroupContext, type SceneRunner } from "./groups.ts";
@@ -464,7 +465,8 @@ async function answerData(host: Host, request: GraphQLRequest, options: GraphQLO
     const names = options.names ?? nameLookup(host, options.stashdb);
     const groups: GroupContext = { host, viewer: options.viewer ?? null, favourites, names, stashdb: options.stashdb !== undefined };
     // StashFlow's search box is read for names; Kodi's add-on searches as before.
-    const reader = options.kodi ? null : searchReader(host, options.stashdb);
+    const reading = readingOf(host, ((vars.filter ?? {}) as FindFilter).q ?? "", options.stashdb, !options.kodi);
+    const reader = options.kodi ? null : searchReader(host, options.stashdb, reading.library);
     const finder = sceneFinder(host, {
       names,
       favouritePerformers: favourites.performer,
@@ -490,9 +492,11 @@ async function answerData(host: Host, request: GraphQLRequest, options: GraphQLO
           const { items } = await runScenes({ page: nth, per_page: 1, sort: "date", direction: "DESC" }, sceneFilter, false);
           return isoDate(items[0]?.released);
         };
-        const none = async () => (await runScenes({ ...(filter.q ? { q: filter.q } : {}), page: 1, per_page: 1, sort: "date", direction: "DESC" }, sceneFilter, false)).count === 0;
-        const asked = await askForFoundScenes(host, filter, sceneFilter, options.answerBy, { day: heldDay, none });
+        const heldCount = async () => (await runScenes({ ...(filter.q ? { q: filter.q } : {}), page: 1, per_page: 1, sort: "date", direction: "DESC" }, sceneFilter, false)).count;
+        const asked = await askForFoundScenes(host, filter, sceneFilter, options.answerBy, { day: heldDay, count: heldCount, few: GOOD_RESULTS, words: reading.words });
         listsGrew(host, asked.grew);
+        // The words may have been read before these Scenes came, which may be the first with a name.
+        if (asked.grew) forgetLacks(host);
         // How the search box was read, so a poor search with words no rule understood can be
         // learned from (`src/words/`): asked about at once on page 1 (`inline.ts`), else later.
         let heard: { q: string; meant: Understood | null } | null = null;

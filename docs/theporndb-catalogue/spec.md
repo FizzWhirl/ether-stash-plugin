@@ -184,7 +184,8 @@ Scene. A key removed leaves its Scenes in place, no longer synced.
   then shows what came meanwhile. As built (#189): random order too, in the seed's order of what is
   held, then every Scene no page showed; and the StashDB twin of a Scene shown before its Merge is
   passed over. A search counts what the source says it finds, or one more than
-  shown, while more is to come. `trending` alone, a list's name, is never looked up as a word. Both keys: a result StashDB holds
+  shown, while more is to come. As built (#199): with StashDB's key, only a search's Scenes that may answer its words are
+  checked and kept in the request, and count towards a full page; a page with none that does is the last asked for. `trending` alone, a list's name, is never looked up as a word. Both keys: a result StashDB holds
   shows as StashDB's Scene in its place, written into the Catalogue when it lacks it and What to
   import keeps it (`keepStashDbInPlace`, `keep.ts`, only for a Viewer's keep). One request
   fetches a list at a time (the live test of 2026-12-19: StashFlow sends a Studio's strip of 24 and

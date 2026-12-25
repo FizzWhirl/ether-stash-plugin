@@ -26,7 +26,8 @@ import { readSettings, stashDbAllKept } from "../catalogue/scope.ts";
 import { isStashDbId } from "../catalogue/scene-id.ts";
 import type { Host } from "../host.ts";
 import { noteLookedUp } from "../scope/seen.ts";
-import { askNamed, askStepEnd, BACKGROUND_SCENES, boundedBy, leaveForBackground, openAsks, writeAsk, type Ask, type AskRecord, type LookupAdapter } from "../lookups/lookups.ts";
+import { noteNamesOf } from "../stash/known-names.ts";
+import { askNamed, askStepEnd, BACKGROUND_SCENES, boundedBy, changeAsk, isOpen, leaveForBackground, openAsks, writeAsk, type Ask, type AskRecord, type LookupAdapter, type UnpairedPage } from "../lookups/lookups.ts";
 import { FIRST } from "../work/chooser.ts";
 import { stopped, type Task, type TaskStep } from "../work/task.ts";
 import { StashDBError, type SceneFilter, type ScenePage, type StashDB, type StashScene } from "./client.ts";
@@ -80,14 +81,20 @@ export const stashDbLookups: LookupAdapter = {
     const key = await lookingUp(host);
     if (!key) return null;
     return {
-      reader: (ask, { fetchUntil, now }) => {
+      reader: (ask, { fetchUntil, now, words }) => {
         const db = stashdbFor(boundedBy(host, fetchUntil), key);
         let filters: Promise<CatalogueFilters> | undefined;
         return {
           async page(page: number) {
-            const got = await pageOf(db, ask, page);
-            const kept = await keepLookedUp(host, got.scenes, await (filters ??= lookupFilters(host)), now);
-            return { count: got.count, scenes: got.scenes.length, written: kept, shown: kept, whole: true };
+            // What the words name is asked in the same moment, as one call: the answer reads them next.
+            const beside = await words?.beside();
+            const [got] = await Promise.all([pageOf(db, ask, page), beside?.(db)]);
+            await noteNamesOf(host, got.scenes, now);
+            const answering = words ? await words.answers(got.scenes) : null;
+            const later = answering ? got.scenes.filter((s) => !answering.has(s.id)).map((s) => s.id) : [];
+            const kept = await keepLookedUp(host, later.length > 0 ? got.scenes.filter((s) => answering!.has(s.id)) : got.scenes, await (filters ??= lookupFilters(host)), now);
+            // All count as shown: its search finds Scenes with any one of the words, so the next page holds hardly more that answer.
+            return { count: got.count, scenes: got.scenes.length, written: kept, shown: [...kept, ...later], whole: true, ...(later.length > 0 ? { later } : {}) };
           },
           finish: async () => undefined,
         };
@@ -108,6 +115,32 @@ export async function askStashDb(host: Host, ask: Ask, now = Date.now()): Promis
   return leaveForBackground(host, stashDbLookups, ask, now);
 }
 
+/** What a step answers when StashDB cannot be asked now, or refuses the key; null when asking again would not change its answer. Any other error is thrown on. */
+function putOff(record: AskRecord, caught: unknown): TaskStep | null {
+  if (!(caught instanceof StashDBError)) throw caught;
+  const doing = `Fetching ${askNamed(record.ask)} from StashDB`;
+  if (caught.failure === "unreachable") return { done: false, progress: `${doing}: StashDB did not answer (${caught.message.slice(0, 200)}); trying again later.`, continueInMs: UNREACHABLE_RETRY_MS };
+  if (caught.failure === "key_rejected") return { done: true, failed: true, progress: `${doing} stopped: StashDB rejected the API key.` };
+  return null;
+}
+
+/** Keeps the Scenes of a search's page its request left (`PageKept.later`). An answer asking again would not change leaves them out. */
+async function keepRest(host: Host, apiKey: string, { key, record }: { key: string; record: AskRecord }, rest: UnpairedPage, open: number, now: number): Promise<TaskStep> {
+  let kept: string[] = [];
+  try {
+    const got = await pageOf(stashdbFor(host, apiKey), record.ask, rest.page);
+    kept = await keepLookedUp(host, got.scenes.filter((s) => rest.ids.includes(s.id)), await lookupFilters(host), now);
+  } catch (caught) {
+    const put = putOff(record, caught);
+    if (put) return put;
+  }
+  const done = await changeAsk(host, key, record, ({ unpaired = [], ...latest }) => {
+    const left = unpaired.filter((u) => u.page !== rest.page);
+    return { ...latest, kept: (latest.kept ?? 0) + kept.length, ...(left.length > 0 ? { unpaired: left } : {}) };
+  });
+  return askStepEnd("StashDB", done, open - (isOpen(done) ? 0 : 1));
+}
+
 /** One step of StashDB's lookups as Background work: one ask's next page, its Scenes kept. */
 export async function stashDbLookupStep(host: Host, now: number): Promise<TaskStep> {
   const key = await lookingUp(host);
@@ -116,6 +149,8 @@ export async function stashDbLookupStep(host: Host, now: number): Promise<TaskSt
   if (!key || !head) return { done: true, progress: "Nothing asked of StashDB." };
   const record: AskRecord = { ...head.record };
   const fetched = record.fetched ?? 0;
+  const [rest] = record.unpaired ?? [];
+  if (record.doneAt !== undefined && rest) return keepRest(host, key, { key: head.key, record }, rest, asks.length, now);
   if (fetched < pagesWanted(record)) {
     try {
       const got = await pageOf(stashdbFor(host, key), record.ask, fetched + 1);
@@ -123,13 +158,11 @@ export async function stashDbLookupStep(host: Host, now: number): Promise<TaskSt
       Object.assign(record, { fetched: fetched + 1, covered: (record.covered ?? 0) + kept.length, kept: (record.kept ?? 0) + kept.length, total: got.count });
       delete record.heldOnly;
     } catch (caught) {
-      if (!(caught instanceof StashDBError)) throw caught;
-      const doing = `Fetching ${askNamed(record.ask)} from StashDB`;
-      if (caught.failure === "unreachable") return { done: false, progress: `${doing}: StashDB did not answer (${caught.message.slice(0, 200)}); trying again later.`, continueInMs: UNREACHABLE_RETRY_MS };
-      if (caught.failure === "key_rejected") return { done: true, failed: true, progress: `${doing} stopped: StashDB rejected the API key.` };
+      const put = putOff(record, caught);
+      if (put) return put;
       // An answer asking again would not change: this ask fails, the queue goes on.
-      Object.assign(record, { failed: caught.message.slice(0, 200) });
-      host.log?.(`stashdb-lookups: ${doing} failed: ${record.failed}`);
+      Object.assign(record, { failed: (caught as StashDBError).message.slice(0, 200) });
+      host.log?.(`stashdb-lookups: Fetching ${askNamed(record.ask)} from StashDB failed: ${record.failed}`);
     }
   }
   if (record.failed || (record.fetched ?? 0) >= pagesWanted(record)) record.doneAt = now;

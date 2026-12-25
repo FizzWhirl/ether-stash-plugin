@@ -99,13 +99,23 @@ async function askStashDb(host: Host, db: StashDB, names: string[], now: number)
     if (id) out.ids.set(name, id);
     else out.lacks.add(name);
   });
-  const keys = Object.keys(latest);
-  if (keys.length > MAX_NAMES) for (const k of keys.slice(0, keys.length - MAX_NAMES)) delete latest[k];
   await write(host, latest, now);
   return out;
 }
 
+/** Keeps the ids StashDB gave these names itself, as its Scenes state them, that the map lacks. */
+export async function noteTagIds(host: Host, tags: ReadonlyMap<string, string>, now = Date.now()): Promise<void> {
+  const known = await read(host, now);
+  const stated = [...tags].filter(([name, id]) => sourceOfId(id) === "stashdb" && known[name] !== id);
+  if (stated.length === 0) return;
+  // Read again before writing: another instance may have added names meanwhile.
+  heldOf(host).map = null;
+  await write(host, { ...(await read(host, now)), ...Object.fromEntries(stated) }, now);
+}
+
 async function write(host: Host, ids: Record<string, Entry>, now: number): Promise<void> {
+  const names = Object.keys(ids);
+  for (const k of names.slice(0, Math.max(0, names.length - MAX_NAMES))) delete ids[k];
   heldOf(host).map = { at: now, ids };
   try {
     await host.kv.put(TAG_IDS_KEY, JSON.stringify(ids));
