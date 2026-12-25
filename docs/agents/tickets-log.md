@@ -1588,18 +1588,16 @@ Performer, Studio or Tag take StashDB ids only. No kind item field or manifest p
 
 ## #166 One module writes Scene items (2026-12-25)
 
-- **Built:** `catalogue/write-scenes.ts`. `writeScenes` (a page, one by one after a refusal) and `writeScene` (one, a refusal thrown) build items from a
-  Catalogue source's answer; `rewritten` starts from the item Ether holds; `writeItem` writes one as it is. `sceneItem` is what the catalogue's walk (`job.ts`,
-  `apply`) builds with: its batching stays its own.
-- **Decided:** a ThePornDB Scene is built from ThePornDB's answer by its keep alone. Every later write (`settle`, `local/leave.ts`) starts from the item Ether
-  holds, so StashDB's Performers and Tags stay with no read of the pairings: reading them again would cost a KV read a Performer. `settle` takes the item as
-  `held` where the caller has it (the feed, `catalogueScene`).
-- **A hidden item is never shown again by `settle` or a Local file leaving.** An item a job had in hand from before a Merge is caught by `mergedInto`:
-  one KV read more, for a ThePornDB Scene's write from a Play or the prepare job only.
-- **The feed's creator-site Scene** was written raw before its keep, twice in all, and stayed when the keep then left it out. It is now written once, by the keep.
-- **A page none of which Ether writes in time is thrown**, by StashDB's keep too: skipping it lost the page while Ether was down.
-- **Recheck was right already:** it writes the item read by id. A test holds it there.
+- **Built:** `catalogue/write-scenes.ts`. `writeScenes` (a page) and `writeScene` (one, a refusal thrown) build items from a Catalogue source's answer;
+  `rewriteHeld` writes the item Ether holds again in a new state. `sceneItem` is what the catalogue's walk (`job.ts`, `apply`) builds with: its batching
+  stays its own. Local Scenes and Scenes being hidden are still written by their own modules, from items of their own.
+- **Decided:** a ThePornDB Scene is built from ThePornDB's answer by its keep alone. Every later change starts from the item Ether holds, so StashDB's
+  Performers and Tags stay with no read of the pairings (a KV read a Performer).
+- **The held item is read by the writer itself, just before the write.** The first build took it from callers (`held`, `justRead`): the review showed a
+  Merge or a pairing landing in between undone by it. It costs an item read, and for ThePornDB a KV read of the Merges, for each change of Available.
+- **A Scene Ether does not write in time** fails its page, the others written, and is left out after three tries (`catalogue/late-writes`). A try counts only
+  when Ether writes something else: another item, or `write-check`, a hidden item removed at once. Without that check a store that is down would lose Scenes.
+- **The feed's creator-site Scene** was written before its keep, and stayed when the keep left it out. It is now written once, by the keep; one whose keep
+  failed after its Release was stored is kept by the next try, which finds the Release and no item.
 - **Moved:** `CatalogueState`, `readState`, `emptyState`, `Run`, `Task` to `catalogue/state.ts`; `asJobHost`, `ADAPTER_ONLY` to `job-host.ts`; `kindsOf` to `catalogue/kind.ts`.
-- **Reads and writes, before and after** (one Scene each, `MemoryHost`): feed 2 item writes, now 2 (creator site 2, now 1), KV reads 49 (creator site 49, now 46);
-  scan finding a file 1 write, KV 39, now 38; file gone 3 writes, KV 83, both the same, `kinds.items` 1, now 2; Recheck 1 write, KV 11, both the same.
 - No kind item field or manifest permission added.

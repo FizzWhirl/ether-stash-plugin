@@ -7,6 +7,8 @@
 import assert from "node:assert/strict";
 import { describe, it, mock } from "node:test";
 
+import { readFilters } from "../src/catalogue/filters.ts";
+import { keepStashDbScenes } from "../src/catalogue/keep-stashdb.ts";
 import { KIND } from "../src/catalogue/kind.ts";
 import type { HostFetchRequest, KindItemInput, ReleaseFile } from "../src/host.ts";
 import { hiddenFromLists } from "../src/local/file-marks.ts";
@@ -24,6 +26,7 @@ import { RECHECK_EVERY_MS, RECHECK_KEY, recheckStep } from "../src/playback/rech
 import { keptKeyOf, releaseKey, type Candidate } from "../src/playback/search.ts";
 import { packFileId } from "../src/playback/pack-match-record.ts";
 import { ReleaseStore } from "../src/playback/store.ts";
+import { stashDbHistoryStep } from "../src/stashdb/history.ts";
 import { API_KEY_SECRET } from "../src/stashdb/key.ts";
 import type { FakeFile } from "../src/testing/fake-folders.ts";
 import { FakeStashDB, stashdbFetch } from "../src/testing/fake-stashdb.ts";
@@ -35,6 +38,7 @@ import { keepThePornDBScenes } from "../src/theporndb/keep.ts";
 import { THEPORNDB_KEY_SECRET } from "../src/theporndb/key.ts";
 import { noteMergedInto } from "../src/theporndb/merged.ts";
 import { sceneFromThePornDB } from "../src/theporndb/source.ts";
+import { thePornDBSyncStep } from "../src/theporndb/sync.ts";
 
 const T0 = Date.parse("2026-12-18T10:00:00Z");
 const DAY = 86_400_000;
@@ -126,19 +130,68 @@ describe("with both keys, a ThePornDB Scene written again keeps StashDB's Perfor
     assertStashDbs(w, morning, "yes");
   }));
 
-  it("when the feed brings a creator site's Scene by its Release, noted newly prepared", withClock(T0, async () => {
-    // On "Only when looked up" (the default), the Scene is written once its Release is stored.
+  /** A creator site's Scene, on "Only when looked up" (the default) written once its Release is stored. */
+  function creatorSite() {
     const manyvids: TpdbSite = { uuid: tpdbUuid(500, 1), id: 500, parent_id: null, network_id: null, name: "ManyVids", url: null };
     const page: TpdbSite = { uuid: tpdbUuid(501, 1), id: 501, parent_id: 500, network_id: 500, name: "ManyVids: Sisi Rose", url: null, parent: manyvids, network: manyvids };
     const clip = { ...evening, site: page };
     const w = install({ search: (q) => (q === "" ? [{ ...release(clip), title: release(clip).title!.replace("SoloLounge", "ManyVids") }] : []), cached: [HASH] });
     w.tpdb.scenes = [clip];
     w.tpdb.sites = [manyvids, page];
+    return { ...w, clip };
+  }
+
+  it("when the feed brings a creator site's Scene by its Release, noted newly prepared", withClock(T0, async () => {
+    const { clip, ...w } = creatorSite();
     const before = w.h.calls.upserts;
     await untilDone(() => feedStep(w.h, Date.now()));
     assertStashDbs(w, clip, "yes");
     assert.equal(w.h.calls.upserts - before, 1, "written once");
     assert.deepEqual((await readPrepared(w.h.kv)).entries.map((e) => e.id), [idOf(clip)]);
+  }));
+
+  it("when StashDB fails once after a creator site's Release is stored, and the feed tries again", withClock(T0, async () => {
+    const { clip, ...w } = creatorSite();
+    const host = w.h as unknown as { http: { fetch: (r: HostFetchRequest) => Promise<unknown> } };
+    const http = host.http;
+    let failed = 0;
+    host.http = {
+      ...http,
+      fetch: async (r) => {
+        const stored = (await new ReleaseStore(w.h).get(idOf(clip)))?.releases.length;
+        if (stored && failed < 3 && !r.url.startsWith("https://api.theporndb.net/")) {
+          failed++;
+          throw new Error("connection refused");
+        }
+        return http.fetch(r);
+      },
+    };
+    let threw = 0;
+    for (let done = false; !done && threw < 5; ) {
+      try {
+        const s = await feedStep(w.h, Date.now());
+        done = s.done === true;
+        mock.timers.setTime(Date.now() + Math.max(1, s.continueInMs ?? 0));
+      } catch {
+        threw++;
+        mock.timers.setTime(Date.now() + 15 * 60_000);
+      }
+    }
+    assert.ok(failed > 0, "StashDB failed after the Release was stored");
+    assertStashDbs(w, clip, "yes");
+    assert.deepEqual((await readPrepared(w.h.kv)).entries.map((e) => e.id), [idOf(clip)]);
+  }));
+
+  it("when the prepare job has had its item in hand from before StashDB's key was saved", withClock(T0, async () => {
+    const w = install();
+    w.h.secrets.delete(API_KEY_SECRET);
+    await keep(w, [morning]);
+    const inHand = w.item(morning)!;
+    w.h.secrets.set(API_KEY_SECRET, "key");
+    await keep(w, [morning]);
+    await new ReleaseStore(w.h).update(idOf(morning), () => ({ releases: [release(morning)], checkedAt: T0 }));
+    assert.equal(await settle(w.h, idOf(morning), "search", { item: inHand }), "yes");
+    assertStashDbs(w, morning, "yes");
   }));
 
   it("when a Pack's cached torrent is Matched to it, and when that Match is withdrawn", withClock(T0, async () => {
@@ -225,6 +278,25 @@ describe("a ThePornDB Scene Merged into StashDB's", () => {
     stillHidden(w);
   }));
 
+  it("stays hidden when the Merge comes while a Pack's file is checked", withClock(T0, async () => {
+    const w = install({ usenet: { probe: { [`${NZB}#0`]: { durationSec: 1800 } } } });
+    await keep(w, [morning]);
+    const sources = await installSources(w.h);
+    await writeAssigned(w.h, sources, [await pack(w, morning, { nzbRef: NZB })], Date.now(), "performer:x");
+    mock.timers.setTime(Date.now() + 5_000);
+    const mergedMeanwhile = {
+      ...sources,
+      scene: async (id: string) => {
+        const answer = await sources.scene(id);
+        await w.h.kinds.upsert(KIND, [hiddenFromLists(w.item(morning)!)]);
+        await noteMergedInto(w.h, idOf(morning), "s1");
+        return answer;
+      },
+    };
+    assert.equal((await checkNextPackFile(w.h, mergedMeanwhile, Date.now())).available, 0);
+    stillHidden(w);
+  }));
+
   it("stays hidden, never removed, when a scan tries again a Local file that left it", withClock(T0, async () => {
     const w = await merged();
     for (const deleted of [false, true]) {
@@ -237,35 +309,106 @@ describe("a ThePornDB Scene Merged into StashDB's", () => {
   }));
 });
 
-describe("a page of ThePornDB Scenes", () => {
-  /** Ether refusing, or timing out on, any write with one of these ids. */
-  function failing(w: Install, on: string[], message: (id: string) => string) {
+describe("a Scene Ether does not take", () => {
+  const LATE = "context deadline exceeded";
+  /** Ether refusing, or not writing in time, any write with one of these ids; every write, with "all". Answers how it is put right. */
+  function failing(w: Install, on: string[] | "all", message: (id: string) => string) {
     const upsert = w.h.kinds.upsert.bind(w.h.kinds);
     w.h.kinds.upsert = (kind, items) => {
-      const bad = items.find((i) => on.includes(i.id));
+      const bad = items.find((i) => on === "all" || on.includes(i.id));
       if (bad) throw new Error(message(bad.id));
       return upsert(kind, items);
     };
+    return () => void (w.h.kinds.upsert = upsert);
   }
+  const page = [morning, noon, evening];
+  const titles = (w: Install) => w.h.storedItems(KIND).map((i) => i.title).sort();
 
-  it("is kept but for the one Ether refuses", withClock(T0, async () => {
+  it("is left out alone when Ether refuses it", withClock(T0, async () => {
     const w = install();
     failing(w, [idOf(noon)], (id) => `plugins: kind item "${id}": hints are larger than 16 KiB`);
-    const kept = await keep(w, [morning, noon, evening]);
-    assert.deepEqual(kept.written.map((i) => i.id), [idOf(morning), idOf(evening)]);
-    assert.deepEqual([w.item(morning)?.title, w.item(noon), w.item(evening)?.title], ["Morning Light", undefined, "Evening Light"]);
+    assert.deepEqual((await keep(w, page)).written.map((i) => i.id), [idOf(morning), idOf(evening)]);
+    assert.deepEqual(titles(w), ["Evening Light", "Morning Light"]);
     assert.ok(w.h.logs.some((l) => l.includes(idOf(noon)) && l.includes("16 KiB")), "the add-on's log names it");
   }));
 
-  it("is kept but for the one Ether cannot write in time", withClock(T0, async () => {
+  it("in time has its page tried again, the others written, and is left out after the third try", withClock(T0, async () => {
     const w = install();
-    failing(w, [idOf(noon)], () => "context deadline exceeded");
-    assert.deepEqual((await keep(w, [morning, noon, evening])).written.map((i) => i.id), [idOf(morning), idOf(evening)]);
+    failing(w, [idOf(noon)], () => LATE);
+    for (let i = 0; i < 2; i++) {
+      await assert.rejects(keep(w, page), /deadline/);
+      assert.deepEqual(titles(w), ["Evening Light", "Morning Light"]);
+    }
+    assert.deepEqual((await keep(w, page)).written.map((i) => i.id), [idOf(morning), idOf(evening)]);
+    assert.ok(w.h.logs.some((l) => l.includes(idOf(noon)) && l.includes("deadline")), "the add-on's log names it");
   }));
 
-  it("fails whole, to be tried again, while Ether writes nothing in time", withClock(T0, async () => {
+  it("in time once is written by the next try", withClock(T0, async () => {
     const w = install();
-    failing(w, [morning, noon, evening].map(idOf), () => "context deadline exceeded");
-    await assert.rejects(keep(w, [morning, noon, evening]), /deadline/);
+    const mend = failing(w, [idOf(noon)], () => LATE);
+    await assert.rejects(keep(w, page), /deadline/);
+    mend();
+    assert.equal((await keep(w, page)).written.length, 3);
+  }));
+
+  it("in time holds its page, however often, while Ether writes nothing at all", withClock(T0, async () => {
+    const w = install();
+    const mend = failing(w, "all", () => LATE);
+    for (let i = 0; i < 6; i++) await assert.rejects(keep(w, i % 2 ? page : [noon]), /deadline/);
+    mend();
+    assert.equal((await keep(w, page)).written.length, 3);
+    assert.deepEqual(titles(w), ["Evening Light", "Morning Light", "Noon Light"], "nothing else is left in the Catalogue");
+  }));
+
+  it("in time never keeps a page of many such Scenes waiting for ever", withClock(T0, async () => {
+    const w = install();
+    const many = Array.from({ length: 8 }, (_, i) => scene(100 + i, `Scene ${i}`, "2026-12-11"));
+    failing(w, many.slice(0, 7).map(idOf), () => LATE);
+    let tries = 1;
+    for (; tries < 20; tries++) if ((await keep(w, many).catch(() => null))?.written.length === 1) break;
+    assert.ok(tries < 20);
+    assert.deepEqual(titles(w), ["Scene 7"]);
+  }));
+
+  it("in time, StashDB's, does not hold back the good Scene after it", withClock(T0, async () => {
+    const w = install();
+    const three = ["a1", "a2", "a3"].map((id) => ({ ...w.db.scenes[0]!, id }));
+    failing(w, ["a1", "a2"], () => LATE);
+    const filters = await readFilters(w.h);
+    await assert.rejects(keepStashDbScenes(w.h, three, filters, Date.now()), /deadline/);
+    assert.deepEqual(w.h.storedItems(KIND).map((i) => i.id), ["a3"]);
+    await assert.rejects(keepStashDbScenes(w.h, three, filters, Date.now()), /deadline/);
+    assert.deepEqual(await keepStashDbScenes(w.h, three, filters, Date.now()), ["a3"]);
+  }));
+
+  it("in time does not stop a Favourite's StashDB history, but Ether writing nothing does", withClock(T0, async () => {
+    for (const down of [false, true]) {
+      const w = install({}, { stashdbScope: "recent", stashdbRecentDays: 1 });
+      await w.h.kv.put("favourites/viewer", JSON.stringify({ performer: [SISI] }));
+      failing(w, down ? "all" : [w.db.scenes[0]!.id], () => LATE);
+      const steps = [];
+      for (let i = 0; i < 5; i++) {
+        steps.push(await stashDbHistoryStep(w.h, Date.now()).then((s) => s.progress, () => "threw"));
+        mock.timers.setTime(Date.now() + 15 * 60_000);
+      }
+      assert.deepEqual(steps.map((s) => s === "threw"), down ? [true, true, true, true, true] : [true, true, false, false, false], steps.join("; "));
+    }
+  }));
+
+  it("in time does not hold ThePornDB's sync on a changed Scene for ever", withClock(T0, async () => {
+    const w = install();
+    await keep(w, page);
+    await untilDone(() => thePornDBSyncStep(w.h, Date.now()));
+    mock.timers.setTime(Date.now() + DAY);
+    w.tpdb.scenes = page.map((s) => (s === noon ? { ...s, title: "Noon Light, Longer", last_updated: new Date(Date.now()).toISOString() } : s));
+    failing(w, [idOf(noon)], () => LATE);
+    let stopped = 0;
+    for (let i = 0; i < 40; i++) {
+      const s = await thePornDBSyncStep(w.h, Date.now());
+      if (s.done && !s.failed) break;
+      if (s.failed) stopped++;
+      mock.timers.setTime(Date.now() + Math.max(1, s.continueInMs ?? 60_000));
+    }
+    assert.equal(stopped, 2, "tried again twice, then on without it");
   }));
 });

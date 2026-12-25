@@ -33,6 +33,8 @@ function setUp() {
   return { host, db, scene };
 }
 
+/** The Catalogue holding the Scene, not Available. */
+const hold = (host: MemoryHost, scene: Parameters<typeof sceneToItem>[0]) => host.kinds.upsert(KIND, [sceneToItem(scene, false)]);
 const fieldsOf = (host: MemoryHost, id: string) => host.storedItems(KIND).find((i) => i.id === id)?.fields as Record<string, unknown> | undefined;
 const packQueue = async (host: MemoryHost) => ((JSON.parse((await host.kv.get(PACK_RECHECK_KEY)) ?? '{"entries":[]}') as { entries: { id: string }[] }).entries.map((e) => e.id));
 const prepared = async (host: MemoryHost) => (await readPrepared(host.kv)).entries.map((e) => e.id);
@@ -41,6 +43,7 @@ describe("settling whether a Scene is Available", () => {
   it("writes Ether's item Available once a Release starts at once, and not Available once none does", async () => {
     const { host, scene } = setUp();
     const item = sceneToItem(scene, false);
+    await hold(host, scene);
     await new ReleaseStore(host).update(scene.id, () => ({ releases: [{ ...CACHED }], checkedAt: NOW }));
     assert.equal(await settle(host, scene.id, "search", { item }), "yes");
     assert.equal(fieldsOf(host, scene.id)?.availability, "yes");
@@ -52,6 +55,7 @@ describe("settling whether a Scene is Available", () => {
   it("settles in the same step as a write of the Scene's Releases, and not for a write of nothing (#163)", async () => {
     const { host, scene } = setUp();
     const store = new ReleaseStore(host);
+    await hold(host, scene);
     const why = { cause: "search", scene: { item: sceneToItem(scene, false) } } as const;
     const cached = await writeReleases(host, scene.id, why, () => store.update(scene.id, () => ({ releases: [{ ...CACHED }], checkedAt: NOW })));
     assert.equal(cached.available, "yes");
@@ -67,6 +71,7 @@ describe("settling whether a Scene is Available", () => {
   it("settles a write that can only add a start once, when it makes the Scene start, not on each later round (#172)", async () => {
     const { host, scene } = setUp();
     const store = new ReleaseStore(host);
+    await hold(host, scene);
     // The job's own item, read before it began: not Available, for every round of its check.
     const why = { cause: "check", scene: { item: sceneToItem(scene, false) }, onceStarting: true } as const;
     await store.update(scene.id, () => ({ releases: [{ ...NEVER_CHECKED }], checkedAt: NOW }));
@@ -108,6 +113,7 @@ describe("settling whether a Scene is Available", () => {
   for (const cause of ["search", "check", "play", "hint", "feed", "lengthProbe", "recheck"] satisfies Cause[]) {
     it(`puts a Scene newly Available for cause ${cause} in "Newly prepared"`, async () => {
       const { host, scene } = setUp();
+      await hold(host, scene);
       await new ReleaseStore(host).update(scene.id, () => ({ releases: [{ ...CACHED }], checkedAt: NOW }));
       await settle(host, scene.id, cause, { item: sceneToItem(scene, false) });
       assert.deepEqual(await prepared(host), [scene.id]);

@@ -15,21 +15,18 @@
 //
 // What Ether holds: a request's item (a Play, the prepare job, Prepared ahead) says it, and so does
 // the one Recheck reads by id (`catalogue/held-item.ts`). A job with the Scene of its Catalogue
-// source in hand builds the item from that, and says what it takes Ether to hold (`shown`).
+// source in hand says what it takes Ether to hold (`shown`).
 //
-// The item itself is made and written by `catalogue/write-scenes.ts`, as every Scene's is: a ThePornDB
-// Scene's from the one Ether holds, which names StashDB's Performers and Tags, and a hidden one
-// never. The catalogue import and the Local library write whole items there with the same rule; they
-// are not changes of Available.
+// The item is written by `catalogue/write-scenes.ts`: from the one Ether holds, read again there just
+// before (`rewriteHeld`), or, a StashDB Scene in hand, from that. The catalogue import and the Local
+// library write whole items with the same rule; they are not changes of Available.
 
 import { keepScene, readFilters, type CatalogueFilters } from "../catalogue/filters.ts";
-import { heldSceneItem } from "../catalogue/held-item.ts";
 import { sourceOfId } from "../catalogue/scene-id.ts";
-import { rewritten, sceneItem, withTagsOf, writeItem } from "../catalogue/write-scenes.ts";
+import { rewriteHeld, withTagsOf, writeSceneAs, type SceneState } from "../catalogue/write-scenes.ts";
 import type { Host, KindItemInput } from "../host.ts";
 import { LocalFileStore } from "../local/store.ts";
 import type { StashScene } from "../stashdb/client.ts";
-import { mergedInto } from "../theporndb/merged.ts";
 import { notePrepared, queuePackRecheck } from "./prepared.ts";
 import { startsAtOnce } from "./readiness.ts";
 import { ReleaseStore, type SceneReleases } from "./store.ts";
@@ -47,16 +44,15 @@ export type Cause = "search" | "check" | "play" | "hint" | "feed" | "lengthProbe
 const PACK_CAUSES: ReadonlySet<Cause> = new Set(["packMatch", "packCheck"]);
 
 /**
- * The Scene's item to write, and what Ether holds now: Ether's own (`item`, its `availability`
- * says; `justRead` when it was read in this step, so no Merge can have hidden it since), or the
- * Scene of its Catalogue source (`stash`, a Scene or how to read it: null, deleted or left out by the
- * Owner's settings leaves it alone) with what Ether is taken to hold (`shown`). A ThePornDB Scene is
- * written from the item Ether holds, not from `stash`: `held`, when the caller read it in this step,
- * else read here, and then a `stash` still to be read is not.
+ * What Ether is taken to hold now, and what the Scene is written from. `item`: Ether's own, whose
+ * `availability` says; however old, as the write reads it again. `stash`: the Scene of its Catalogue
+ * source, or how to read it (null, deleted or left out by the Owner's settings leaves it alone), with
+ * whether Ether is taken to show it Available (`shown`). A StashDB Scene is built from it; a ThePornDB
+ * one is only judged by it, when it is read already, and written from the item Ether holds.
  */
 export type SceneItem =
-  | { item: KindItemInput & { unavailable?: unknown }; justRead?: true }
-  | { stash: StashScene | (() => Promise<StashScene | null>); held?: KindItemInput; filters?: CatalogueFilters; shown: boolean };
+  | { item: Pick<KindItemInput, "fields"> }
+  | { stash: StashScene | (() => Promise<StashScene | null>); filters?: CatalogueFilters; shown: boolean };
 
 /**
  * Settle whether the Scene is Available, for `cause`: answers "yes" or "no" when the item was
@@ -76,9 +72,7 @@ export async function settle(host: Host, sceneId: string, cause: Cause, scene: S
     throw caught;
   });
   if (!starts && local) return null;
-  const item = await itemOf(host, sceneId, scene, { available: starts, local });
-  if (!item) return null;
-  await writeItem(host, item);
+  if (!(await write(host, sceneId, scene, { available: starts, local }))) return null;
   if (starts) {
     if (PACK_CAUSES.has(cause)) await queuePackRecheck(host, [sceneId]).catch(() => undefined);
     else await notePrepared(host.kv, sceneId, Date.now());
@@ -117,24 +111,17 @@ export async function writeReleases(
   return { record, available: await settle(host, sceneId, why.cause, why.scene) };
 }
 
-/** The item as it is written (`write-scenes.ts`), or null to leave the Scene as it is. */
-async function itemOf(host: Host, sceneId: string, scene: SceneItem, state: { available: boolean; local?: boolean }): Promise<KindItemInput | null> {
+/** Write the Scene in this state (`write-scenes.ts`); false when it was left as it is. */
+async function write(host: Host, sceneId: string, scene: SceneItem, state: SceneState): Promise<boolean> {
+  if ("item" in scene) return (await rewriteHeld(host, sceneId, state)) === "written";
   const ofThePornDB = sourceOfId(sceneId) === "theporndb";
-  if ("item" in scene) {
-    // An item a job or a Play has had in hand for a while is from before a Merge since, which hid it.
-    if (ofThePornDB && !scene.justRead && (await mergedInto(host.kv, [sceneId])).size > 0) return null;
-    return rewritten(scene.item, state);
-  }
-  if (ofThePornDB) {
-    const held = scene.held ?? (await heldSceneItem(host, sceneId));
-    if (!held) return null;
-    if (typeof scene.stash === "object" && (scene.stash.deleted || !keepScene(withTagsOf(held, scene.stash), scene.filters ?? (await readFilters(host))))) return null;
-    return rewritten(held, state);
-  }
+  // Not read for a ThePornDB Scene: its item is all the write needs, and a request spends ThePornDB's pace.
+  if (ofThePornDB && typeof scene.stash === "function") return (await rewriteHeld(host, sceneId, state)) === "written";
   const stash = typeof scene.stash === "function" ? await scene.stash() : scene.stash;
-  if (!stash) return null;
+  if (!stash || stash.deleted) return false;
   const filters = scene.filters ?? (await readFilters(host));
-  if (stash.deleted || !keepScene(stash, filters)) return null;
-  const only = new Set([sceneId]);
-  return sceneItem(stash, { available: state.available ? only : new Set(), local: state.local ? only : new Set() }, filters);
+  if (ofThePornDB) return (await rewriteHeld(host, sceneId, state, (held) => keepScene(withTagsOf(held, stash), filters))) === "written";
+  if (!keepScene(stash, filters)) return false;
+  await writeSceneAs(host, stash, state, filters);
+  return true;
 }

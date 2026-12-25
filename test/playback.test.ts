@@ -45,9 +45,10 @@ const RIGHT = "BrazzersExxtra 26 11 17 Nomi Carter Corrupting Abstinence XXX 216
 const RIGHT_720 = "BrazzersExxtra 26 11 17 Nomi Carter Corrupting Abstinence XXX 720p MP4-WRB";
 const WRONG = "BrazzersExxtra 26 11 17 Someone Else Another Scene XXX 2160p";
 
-/** A host with a fake indexer: each search returns `results(query)`; every call is recorded. */
+/** A host whose Catalogue holds the Scene, with a fake indexer: each search returns `results(query)`; every call is recorded. */
 function hostWithIndexer(results: (q: { kind: string; query?: string; infoHashes?: string[] }) => Candidate[] | Error) {
   const host = new MemoryHost();
+  void host.kinds.upsert(KIND, [item]);
   const calls: { kind: string; query?: string; category?: string; infoHashes?: string[] }[] = [];
   (host as unknown as { sources: unknown }).sources = {
     resolve: (q: { kind: string; query?: string; category?: string; infoHashes?: string[] }) => {

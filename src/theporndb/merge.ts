@@ -117,7 +117,7 @@ import { readApiKey } from "../stashdb/key.ts";
 import { KIND } from "../catalogue/kind.ts";
 import { sourceOfId, THEPORNDB_PREFIX, thePornDbId, thePornDBUuidOf } from "../catalogue/scene-id.ts";
 import type { CatalogueSource } from "../catalogue/source.ts";
-import { writeItem, writeScene } from "../catalogue/write-scenes.ts";
+import { writeScene } from "../catalogue/write-scenes.ts";
 import type { Host, KindItemInput, KindItemState, KvService } from "../host.ts";
 import { FOLD_MERGE_DAYS } from "../local/fold-merges.ts";
 import { mergeWatched, viewers, withEther } from "../local/fold.ts";
@@ -398,7 +398,7 @@ export async function mergeIntoStashDB(host: Host, from: string, to: StashScene,
 /** A Merged ThePornDB Scene's item hidden, if it is not yet (a failure after its Merge was noted). */
 async function hideMerged(host: Host, held: KindItemInput): Promise<void> {
   if (isHiddenFromLists(held)) return;
-  await writeItem(host, hiddenFromLists(held));
+  await kindsOf(host).upsert(KIND, [hiddenFromLists(held)]);
   await markHidden(host.kv, held.id);
 }
 

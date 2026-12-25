@@ -199,7 +199,7 @@ async function refreshSides(store: ReleaseStore, q: PackChecks, today: string): 
 
 /**
  * A Scene of the Catalogue from its own source, with a ThePornDB Scene's item as Ether holds it
- * (what a write of its Available starts from); null when unknown, or a ThePornDB Scene the
+ * (whose Tags the Owner's settings are asked of); null when unknown, or a ThePornDB Scene the
  * Catalogue does not keep (no request then). Throws ThePornDB's pace (`thePornDBWaiting`); any
  * other failure answers null, as a Scene not found.
  */
@@ -275,7 +275,7 @@ export async function checkNextPackFile(host: Host, sources: CatalogueSources, n
     }
     // The check cannot be made: the file is *couldn't be checked*, which starts at once (tier 1).
     // Available, queued for Recheck and not "Newly prepared"; a Scene the Owner's settings leave out is not.
-    const { available } = await writeReleases(host, picked.s, { cause: "packCheck", scene: { ...found, shown: false } }, () =>
+    const { available } = await writeReleases(host, picked.s, { cause: "packCheck", scene: { stash, shown: false } }, () =>
       store.update(picked.s, (latest) => ({ ...latest, releases: latest.releases.map((r) => (sameFile(r, c) ? afterPass(r, now) : r)) })),
     );
     await done();
@@ -308,7 +308,7 @@ export async function checkNextPackFile(host: Host, sources: CatalogueSources, n
     await done();
     return { progress: `Favourites' Packs: ${name}'s running time could not be held to the Scene's; Play checks it.`, available: 0 };
   }
-  const { available } = await writeReleases(host, picked.s, { cause: "packCheck", scene: { ...found, shown: false } }, () =>
+  const { available } = await writeReleases(host, picked.s, { cause: "packCheck", scene: { stash, shown: false } }, () =>
     store.update(picked.s, async (latest) => {
       const checked = (await verdict(latest)).record;
       return { ...checked, releases: rank(checked.releases) };
