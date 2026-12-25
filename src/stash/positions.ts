@@ -17,7 +17,10 @@
 // Ether's library size, the catalogue job's last finished run and the last Scene written). After
 // that the places alone are (`placesOf`): Ether's cursor names the sort value and the item a page
 // starts after, not how many come before (`browseKeysetWhere`, `pluginitems/browse.go`,
-// v0.4.2-beta.10), so it holds whatever came or went. While Scenes are rewritten the stamp moves
+// v0.4.2-beta.10), so a page starts after the last Scene shown whatever left, moved or came. Not so
+// where the add-on filters a list by the date added: there a place is a cursor and a number of
+// matches to pass over (`after`, `paging.ts`), and a Scene that leaves that stretch costs another
+// its turn, one that joins it shows one again, until page 1 is asked. While Scenes are rewritten the stamp moves
 // about once in five minutes for days, and a page deep in a list is read from its place all the
 // same. Page 1 asked again starts the list afresh. A page that shows the library is not the stamp's
 // leaves the places of what was held under it (`forget`, `paging.ts`).
@@ -32,7 +35,7 @@ import { instanceMemory } from "../instance-memory.ts";
 
 /**
  * Where a page starts: an Ether cursor ("" for the first), and how many matches of that batch came
- * before. Of a random order (`spreadPage`, `random-scenes.ts`): how many lots of stretches were read, as
+ * before: 0 but where no cursor names the last Scene shown (`afterScene`, `paging.ts`). Of a random order (`spreadPage`, `random-scenes.ts`): how many lots of stretches were read, as
  * text, and how many Scenes of the next lot came before.
  */
 export interface Position {

@@ -24,7 +24,8 @@
 // **Seeking.** Ether's cursors are its keyset in base64 JSON (`browseCursor`, v0.3.17). The
 // plugin writes one itself to start a walk at a date (a year's Scenes, newest first, without
 // walking the years after it), to put undated Scenes last when sorting oldest first and Scenes of
-// unknown length last when sorting shortest first (Ether sorts both as 0), and to start a random
+// unknown length last when sorting shortest first (Ether sorts both as 0), to start a page right
+// after the last Scene of the one before it (`afterScene`), and to start a random
 // page at places of the library (`random-scenes.ts`). If Ether ever refuses such a cursor,
 // the plugin stops writing them and pages as Ether does.
 
@@ -38,7 +39,7 @@ import { rememberCount, saveExact } from "./exact.ts";
 import { fieldSortColumn, parseFieldSort } from "./field-sort.ts";
 import { forget, keep, nearestPlace, recall, recallPlaces, scrollStamp, type Mode, type Position, type Remembered } from "./positions.ts";
 import { randomPage } from "./random-scenes.ts";
-import { browser, byIds, cursors, excludedHits, learnRefPrefix, lessLeftOut, listsWith, MAX_BROWSE, refusedCursor, seekCursor, textRows, unbase64url, type Browse, type Item, type LeftOut } from "./scene-browse.ts";
+import { browser, byIds, cursorAfter, cursors, excludedHits, learnRefPrefix, lessLeftOut, listsWith, MAX_BROWSE, refusedCursor, seekCursor, textRows, unbase64url, type Browse, type Item, type LeftOut } from "./scene-browse.ts";
 
 /** The most Scenes one page may hold; Stash's `per_page: -1` ("all") is capped here too. */
 export const MAX_PER_PAGE = 1000;
@@ -73,9 +74,8 @@ interface Paging {
   undatedLast: boolean;
   /** The count, when Ether's total is not the list's. */
   count?: number;
-  /** Date order, newest first (else oldest): a page may end on a cursor written after its last Scene. */
-  dated?: boolean;
-  desc?: boolean;
+  /** The sort's column and direction: a page ends on a cursor written after its last Scene. */
+  sort: { col: string; desc: boolean };
   /** A walk: rows one call reads before Ether finishes the page (`finish`). */
   maxRows?: number;
   /** A walk: the list's own browse (its facets), to finish a page the walk could not fill cheaply. */
@@ -119,15 +119,22 @@ export function walkFromForTest(n: number | undefined) {
 }
 
 /**
- * Where a page ends: right after its last Scene (a cursor of its date and ref, so the next page
- * reads no row of this one again) when the list is in date order and Ether's ref is known, else
- * the batch's cursor and how many of its matches were taken.
+ * Where a page ends: right after its last Scene (a cursor of its sort value and ref), so the next page
+ * reads no row of this one again, and starts there whatever left, moved or came meanwhile. Null when
+ * no such cursor can be written: by the date added, which Ether does not give with a Scene, or by
+ * Ether's own cursors alone (`cursors`).
  */
-function after(host: Host, p: Paging, at: Position, last: Item, taken: number): Position {
+function afterScene(host: Host, p: Paging, at: Position, last: Item): Position | null {
   const { refPrefix, seeking } = cursors(host);
-  if (p.dated && refPrefix !== null && seeking) return { cursor: seekCursor(p.desc ?? true, last.released ?? 0, refPrefix + last.id), skip: 0, phase: at.phase };
-  return { ...at, skip: at.skip + taken };
+  const cursor = refPrefix !== null && seeking ? cursorAfter(p.sort, last, refPrefix) : null;
+  return cursor === null ? null : { cursor, skip: 0, phase: at.phase };
 }
+
+/**
+ * Where a page ends part-way through a batch: after its last Scene, else the batch's cursor and how
+ * many of its matches were taken, which a Scene that leaves or joins that stretch puts out by one.
+ */
+const after = (host: Host, p: Paging, at: Position, last: Item, taken: number): Position => afterScene(host, p, at, last) ?? { ...at, skip: at.skip + taken };
 
 /**
  * One page from a position: batches from Ether, the list's items kept, until the page is full,
@@ -199,6 +206,11 @@ async function collect(host: Host, browse: Browse, p: Paging, from: Position, li
         continue;
       }
       return { items, next: null, total };
+    }
+    // Full with the batch's last match: the rows after it are read again, for a Scene that comes among them.
+    if (!leftOut && take > 0 && items.length >= limit && items.at(-1) !== page.items.at(-1)) {
+      const next = afterScene(host, p, at, items.at(-1)!);
+      if (next) return { items, next, total };
     }
     // A batch smaller than the one that wrote the position may hold fewer than it skips.
     at = { cursor: page.nextCursor!, skip: Math.max(0, at.skip - kept.length), phase: at.phase };
@@ -662,8 +674,7 @@ async function sceneList(host: Host, query: KindBrowseQuery, page: number, perPa
         },
         undatedLast,
         count,
-        dated: col === "released",
-        desc,
+        sort: { col, desc },
         // Walk until the page has cost what Ether's browse of the list would, then let Ether finish
         // it. Not a list with an age: Ether's browse of it is the slow one, and counts it slower.
         ...(ownTotal ? {} : { maxRows: Math.max(4 * batch, Math.ceil(etherMs(count ?? est ?? library) / WALK_READ_MS)), finish: query }),
@@ -681,13 +692,12 @@ async function sceneList(host: Host, query: KindBrowseQuery, page: number, perPa
         pastEnd: (item, phase) => phase === 2 && known(item),
         undatedLast: true,
         ...(ownTotal ? { count } : {}),
-        dated: false,
-        desc: false,
+        sort: { col, desc },
       },
       "undated-last",
     );
   }
-  return run({ base: query, keep: kept, batch: limit, start: () => ({ cursor: "", skip: 0, phase: 1 }), pastEnd: () => false, undatedLast: false, ...(ownTotal ? { count } : {}), dated: col === "released", desc }, "plain");
+  return run({ base: query, keep: kept, batch: limit, start: () => ({ cursor: "", skip: 0, phase: 1 }), pastEnd: () => false, undatedLast: false, ...(ownTotal ? { count } : {}), sort: { col, desc } }, "plain");
 }
 
 /**

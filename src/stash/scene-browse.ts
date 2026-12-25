@@ -8,6 +8,7 @@ import { instanceMemory } from "../instance-memory.ts";
 import { fnv1a } from "../local/store.ts";
 import { forEther, matcher, valuesSent } from "./browse-match.ts";
 import { inTime } from "./criteria.ts";
+import { parseFieldSort } from "./field-sort.ts";
 
 export type Item = KindItemInput & { unavailable?: unknown };
 
@@ -45,6 +46,36 @@ export function base64url(s: string): string {
  */
 export function seekCursor(desc: boolean, value: number, after = " ", column: "released" | "idx" | "added_at" = "released"): string {
   return base64url(JSON.stringify({ s: column, ...(desc ? { d: true } : {}), iv: value, r: after }));
+}
+
+/** Ether's names of its integer sort columns, and the item's value each sorts by. */
+const NUMBERS: Record<string, [column: string, value: (item: Item) => number | undefined]> = {
+  released: ["released", (i) => i.released],
+  index: ["idx", (i) => i.index],
+  year: ["year", (i) => i.year],
+};
+
+/**
+ * The cursor Ether would write after this Scene in a browse by this sort (`newBrowseCursor`,
+ * `pluginitems/browse.go`; a field sort's, `browseIndexedField`, v0.4.2-beta.10), from what Ether gave
+ * with it. Null for a sort whose value it does not give: when a Scene was added (`core.KindItem.AddedAt`).
+ */
+export function cursorAfter({ col, desc }: { col: string; desc: boolean }, item: Item, refPrefix: string): string | null {
+  const cursor = (value: object) => {
+    const json = JSON.stringify({ s: col === "title" ? "sort_title" : (NUMBERS[col]?.[0] ?? col), ...(desc ? { d: true } : {}), ...value, r: refPrefix + item.id });
+    // A title may hold any letter; escaped, each is ASCII, as `base64url` needs.
+    return base64url(json.replace(/[^\0-\x7f]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`));
+  };
+  const byTitle = (phase: object) => (item.sortTitle === undefined ? null : cursor({ ...phase, sv: item.sortTitle }));
+  if (col === "title") return byTitle({});
+  const number = NUMBERS[col];
+  if (number) return cursor({ iv: number[1](item) ?? 0 });
+  const field = parseFieldSort(col);
+  if (!field) return null;
+  const value = item.fields?.[field.key];
+  // The Scenes without the number come last, by title.
+  if (value === undefined || value === null) return byTitle({ p: 1 });
+  return Number.isInteger(value) ? cursor({ iv: value }) : null;
 }
 
 /**
