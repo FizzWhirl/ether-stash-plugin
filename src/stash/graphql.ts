@@ -490,7 +490,8 @@ async function answerData(host: Host, request: GraphQLRequest, options: GraphQLO
           const { items } = await runScenes({ page: nth, per_page: 1, sort: "date", direction: "DESC" }, sceneFilter, false);
           return isoDate(items[0]?.released);
         };
-        const asked = await askForFoundScenes(host, filter, sceneFilter, options.answerBy, heldDay);
+        const none = async () => (await runScenes({ ...(filter.q ? { q: filter.q } : {}), page: 1, per_page: 1, sort: "date", direction: "DESC" }, sceneFilter, false)).count === 0;
+        const asked = await askForFoundScenes(host, filter, sceneFilter, options.answerBy, { day: heldDay, none });
         listsGrew(host, asked.grew);
         // How the search box was read, so a poor search with words no rule understood can be
         // learned from (`src/words/`): asked about at once on page 1 (`inline.ts`), else later.
@@ -524,7 +525,7 @@ async function answerData(host: Host, request: GraphQLRequest, options: GraphQLO
         if (first) {
           // Ask the model about this search's words now (Ether v0.3.18, `complete+search`); when it
           // learned something in time, read the search again with it.
-          const inline = await learnInline(host, first.q, first.left, found.count, { ...(options.stashdb ? { db: options.stashdb } : {}) });
+          const inline = await learnInline(host, first.q, first.left, found.count, { ...(options.stashdb ? { db: options.stashdb } : {}), ...(options.answerBy !== undefined ? { answerBy: options.answerBy } : {}) });
           if (inline.learned > 0) found = await find();
           // What is still poor is recorded for the learning job, as before.
           const after = inline.learned > 0 ? poor(found) : first;

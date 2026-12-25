@@ -3,7 +3,7 @@
     {
       "id": "stashdb",
       "title": "StashDB",
-      "description": "Which StashDB Scenes are imported ahead. Choose its Scope first: nothing is built until you do.",
+      "description": "Which StashDB Scenes are imported ahead: those in the Scope you choose, none while it is not chosen.",
       "fields": [
         {
           "key": "stashdbNotConnected",
@@ -29,7 +29,7 @@
             },
             {
               "value": "recent",
-              "label": "Last N days (set below)"
+              "label": "Last N days"
             }
           ],
           "default": null,
@@ -67,7 +67,7 @@
           "key": "stashdbStartImport",
           "kind": "readonly",
           "label": "Start StashDB's import",
-          "description": "The first import waits for you: save, then press Build the Catalogue in the add-on's setup, on its Overview tab.",
+          "description": "The first import starts when you press Build the Catalogue in the add-on's setup, on its Overview tab.",
           "default": "In setup",
           "visibleWhen": { "key": "stashdbScope", "in": ["whole", "fromYear", "recent"] }
         },

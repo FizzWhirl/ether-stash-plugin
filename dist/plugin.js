@@ -13759,7 +13759,7 @@ Answer with the JSON object only.` }
     const arrived = Math.min(startedAt, end - ETHER_DEADLINE_MS);
     return Math.min(end, arrived + STASHFLOW_WAITS_MS) - ANSWER_MARGIN_MS;
   }
-  async function lookUpFoundScenes(host, adapters, filter, criteria, answerBy = viewerAnswerBy(void 0, Date.now()), now = Date.now(), heldDay) {
+  async function lookUpFoundScenes(host, adapters, filter, criteria, answerBy = viewerAnswerBy(void 0, Date.now()), now = Date.now(), held2) {
     const q = typeof filter.q === "string" ? filter.q.trim() : "";
     const page = Math.max(1, filter.page ?? 1);
     const kodiAll = typeof filter.per_page === "number" && filter.per_page < 0;
@@ -13775,7 +13775,7 @@ Answer with the JSON object only.` }
         // A Tag's page is the one Tag alone: a list of several Tags, or a Tag among other filters, asks nothing.
         ...sole?.kind === "tag" && adapter.owns(sole.id) ? [sole] : []
       ];
-      const answer4 = { by: answerBy, now, checks: { left: adapter.checksAnAnswer ?? Infinity } };
+      const answer4 = { by: answerBy, now, checks: { left: adapter.checksAnAnswer ?? Infinity }, ...held2 ? { nothingHeld: held2.none } : {} };
       for (const ask2 of asks) {
         const asked2 = await answerInRequest(host, adapter, ask2, { page, perPage }, answer4);
         if (asked2) noteFound(out, asked2, ask2.kind === "search" && adapter.countsSearch ? adapter.perPage * adapter.lastPage : 0);
@@ -13789,7 +13789,7 @@ Answer with the JSON object only.` }
       }
       const beside = sole && asks.length === 0 && adapter.besideList ? await adapter.besideList(host, sole, answerBy, now).catch(() => null) : null;
       if (beside) {
-        const asked2 = await answerInRequest(host, adapter, beside, { page, perPage }, answer4, heldDay);
+        const asked2 = await answerInRequest(host, adapter, beside, { page, perPage }, answer4, held2?.day);
         if (asked2) noteFound(out, asked2, 0);
         const answered = asked2?.late ? null : asked2;
         if (answered?.grew) out.grew = true;
@@ -13852,10 +13852,11 @@ Answer with the JSON object only.` }
     }
     return latest;
   }
-  async function answerInRequest(host, adapter, given, asked2, { by: dueBy, now, checks }, heldDay) {
+  async function answerInRequest(host, adapter, given, asked2, { by: dueBy, now, checks, nothingHeld }, heldDay) {
     try {
       const ask2 = normalised(adapter, given);
-      const latestBy = ask2?.kind === "search" && adapter.searchBy ? await adapter.searchBy(host, dueBy) : dueBy;
+      const endBy = async (empty2) => ask2?.kind === "search" && adapter.searchBy ? adapter.searchBy(host, dueBy, empty2) : dueBy;
+      let latestBy = await endBy(false);
       const source = ask2 ? await adapter.connect(host) : null;
       if (!ask2 || !source) return null;
       const key = await keyOf3(host, adapter, ask2);
@@ -13874,14 +13875,23 @@ Answer with the JSON object only.` }
         return { ...out, total: record.total, ...more ? { more } : {}, ...more && fetchedOf(adapter, record).covered < target2 ? { behind: true } : {} };
       };
       if (list && asked2.page > 1 && base2.heldOnly && !fetchingByOther(base2, me)) return answered(base2);
+      const wantOf2 = (record) => {
+        const at = fetchedOf(adapter, record);
+        return Math.min(at.fetched + pagesFor(adapter, target2 - at.covered), lastPageOf(adapter, record));
+      };
+      const triedLately = (record) => record.triedAt !== void 0 && now - record.triedAt < TRY_AGAIN_MS2 && (record.triedNeed ?? 0) >= wantOf2(record);
+      if (asked2.page === 1 && nothingHeld && latestBy - KEEP_MS - Date.now() < SHORT_ASK_MS && wantOf2(base2) > fetchedOf(adapter, base2).fetched && (fetchingByOther(base2, me) || !triedLately(base2))) {
+        const longer = await endBy(true);
+        if (longer > latestBy && await nothingHeld().catch(() => false)) latestBy = longer;
+      }
       if (fetchingByOther(base2, me)) base2 = await waitForFetch(host, adapter, key, base2, target2, latestBy);
       const { fetched, covered: covered2 } = fetchedOf(adapter, base2);
-      const want = Math.min(fetched + pagesFor(adapter, target2 - covered2), lastPageOf(adapter, base2));
+      const want = wantOf2(base2);
       const until2 = heldDay && want > fetched ? await heldDay(target2).catch(() => null) : null;
       const answerBy = until2 === null ? latestBy : latestBy - BESIDE_EARLIER_MS;
       if (want <= fetched || pastDay(base2.through, until2)) return answered(first || base2.heldOnly ? await changeAsk(host, key, base2, (latest) => withoutHeldOnly(latest)) : base2);
       if (fetchingByOther(base2, me)) return answered(base2);
-      if (base2.triedAt !== void 0 && now - base2.triedAt < TRY_AGAIN_MS2 && (base2.triedNeed ?? 0) >= want) return answered(base2);
+      if (triedLately(base2)) return answered(base2);
       const fetchUntil = answerBy - KEEP_MS;
       if (fetchUntil - Date.now() < LEAST_FETCH_MS) {
         if (first) await changeAsk(host, key, base2, (latest) => fetchingByOther(latest, me) ? latest : { ...latest, heldOnly: true });
@@ -13979,7 +13989,7 @@ Answer with the JSON object only.` }
     });
     return view;
   }
-  var ASK_PREFIX, MAX_ASKS, ASK_AGAIN_MS, FORGET_AFTER_MS, MAX_TERM, BACKGROUND_SCENES, askNamed, isOpen, asksKept, readAsk, writeAsk, stands, turnOf, STASHFLOW_WAITS_MS, ETHER_DEADLINE_MS, ANSWER_MARGIN_MS, BESIDE_EARLIER_MS, KEEP_MS, TRY_AGAIN_MS2, LIST_KINDS, pagesFor, lastPageOf, endedOf, fetchingByOther, FETCH_WAIT_STEP_MS, claimToken, joined, settledOf, withoutHeldOnly, pastDay;
+  var ASK_PREFIX, MAX_ASKS, ASK_AGAIN_MS, FORGET_AFTER_MS, MAX_TERM, BACKGROUND_SCENES, askNamed, isOpen, asksKept, readAsk, writeAsk, stands, turnOf, STASHFLOW_WAITS_MS, ETHER_DEADLINE_MS, ANSWER_MARGIN_MS, BESIDE_EARLIER_MS, KEEP_MS, TRY_AGAIN_MS2, SHORT_ASK_MS, LIST_KINDS, pagesFor, lastPageOf, endedOf, fetchingByOther, FETCH_WAIT_STEP_MS, claimToken, joined, settledOf, withoutHeldOnly, pastDay;
   var init_lookups = __esm({
     "src/lookups/lookups.ts"() {
       "use strict";
@@ -14008,6 +14018,7 @@ Answer with the JSON object only.` }
       BESIDE_EARLIER_MS = 5e3;
       KEEP_MS = 2e3;
       TRY_AGAIN_MS2 = 1e4;
+      SHORT_ASK_MS = 3e3;
       LIST_KINDS = { studios: "studio", performers: "performer", tags: "tag" };
       pagesFor = (adapter, scenes3) => Math.ceil(Math.max(0, scenes3) / adapter.perPage);
       lastPageOf = (adapter, record) => Math.min(adapter.lastPage, record.total === void 0 ? adapter.lastPage : Math.max(1, Math.ceil(record.total / adapter.perPage)));
@@ -14655,7 +14666,7 @@ Answer with the JSON object only.` }
     if (!await readThePornDBKey(host)) return null;
     return (await openAsks(host, thePornDBLookups, now)).length > 0 ? FIRST : null;
   }
-  var VIEWER_FETCH_MS, SEARCH_EARLIER_MS, CHECKS_AN_ANSWER, otherListsKept, thePornDBLookups, askThePornDB, STUDIOS_A_KEEP, BACKGROUND_PAGES2, STEP_KEEP_MS, goesOnFromRequest, fetchingOf, putOff, PAIR_TRIES, thePornDBTask;
+  var VIEWER_FETCH_MS, SEARCH_EARLIER_MS, EMPTY_SEARCH_EARLIER_MS, CHECKS_AN_ANSWER, otherListsKept, thePornDBLookups, askThePornDB, STUDIOS_A_KEEP, BACKGROUND_PAGES2, STEP_KEEP_MS, goesOnFromRequest, fetchingOf, putOff, PAIR_TRIES, thePornDBTask;
   var init_on_demand = __esm({
     "src/theporndb/on-demand.ts"() {
       "use strict";
@@ -14682,6 +14693,7 @@ Answer with the JSON object only.` }
       init_source2();
       VIEWER_FETCH_MS = 4e3;
       SEARCH_EARLIER_MS = 6500;
+      EMPTY_SEARCH_EARLIER_MS = 2e3;
       CHECKS_AN_ANSWER = 36;
       otherListsKept = async (host) => (await listsKept(host)).filter((l) => l !== "scenes");
       thePornDBLookups = {
@@ -14694,7 +14706,7 @@ Answer with the JSON object only.` }
         asksTag: (id) => id.toLowerCase().startsWith(THEPORNDB_PREFIX) || isStashDbId(id),
         keyId: (id) => isThePornDbId(id) ? thePornDBUuidOf(id) : id.toLowerCase(),
         searchLists: (host) => otherListsKept(host),
-        searchBy: async (host, answerBy) => await readApiKey(host) ? answerBy - SEARCH_EARLIER_MS : answerBy,
+        searchBy: async (host, answerBy, empty2) => await readApiKey(host) ? answerBy - (empty2 ? EMPTY_SEARCH_EARLIER_MS : SEARCH_EARLIER_MS) : answerBy,
         checksAnAnswer: CHECKS_AN_ANSWER,
         async connect(host) {
           const token2 = await readThePornDBKey(host);
@@ -22272,8 +22284,8 @@ Answer with the JSON object only.` }
     }
     await host.kv.put(CATALOGUE_KEY, JSON.stringify(out));
   }
-  async function thePornDBOnlyCounts(host) {
-    const [counts2, total] = await Promise.all([read6(host), heldInEther(host).catch(() => void 0)]);
+  async function thePornDBOnlyCounts(host, total) {
+    const counts2 = await read6(host);
     const inEther = total ?? counts2?.inEther;
     const early = counts2?.inEther === 0 && inEther !== 0;
     return { ...inEther !== void 0 ? { inEther } : {}, ...counts2?.available !== void 0 && !early ? { available: counts2.available } : {} };
@@ -22286,6 +22298,11 @@ Answer with the JSON object only.` }
     if (counts2?.scenes !== void 0) rows2.push(row("theporndb-scenes", "ThePornDB Scenes", `${n(counts2.scenes)} (counted ${relative(counts2.countedAt, now)})`));
     if (pace?.until && pace.until > now) rows2.push(row("theporndb-cooldown", "ThePornDB cooldown", `ThePornDB asked the add-on to wait: its requests resume ${relative(pace.until, now)}`, "warning"));
     return rows2;
+  }
+  async function countsForPage(host, { filled, alone }) {
+    const inEther = filled ? await heldInEther(host).catch(() => void 0) : void 0;
+    if (alone) return thePornDBOnlyCounts(host, inEther).catch(() => ({}));
+    return inEther !== void 0 ? { inEther } : {};
   }
 
   // src/theporndb/merge.ts
@@ -27952,10 +27969,10 @@ ${phrase}`);
   init_scenes2();
   init_lookups2();
   init_on_demand();
-  function askForFoundScenes(host, filter, criteria, answerBy = viewerAnswerBy(void 0, Date.now()), heldDay, now = Date.now()) {
+  function askForFoundScenes(host, filter, criteria, answerBy = viewerAnswerBy(void 0, Date.now()), held2, now = Date.now()) {
     const { trending, rest } = trendingWord(filter.q ?? "");
     if (trending && rest === "") return Promise.resolve({ grew: false, total: null });
-    return lookUpFoundScenes(host, [stashDbLookups, thePornDBLookups], filter, criteria, answerBy, now, heldDay);
+    return lookUpFoundScenes(host, [stashDbLookups, thePornDBLookups], filter, criteria, answerBy, now, held2);
   }
 
   // src/stash/graphql.ts
@@ -28566,6 +28583,8 @@ ${phrase}`);
       const searchQuery = q.trim();
       if (!searchQuery || utf8Encode(searchQuery).length > MAX_SEARCH_QUERY_BYTES) return NOT_ASKED2;
       const start = clock();
+      const deadline = Math.min(start + INLINE_BUDGET_MS, options.answerBy ?? Infinity);
+      if (deadline - start < RETRY_MIN_MS) return NOT_ASKED2;
       const ask2 = await toAsk(host, q, left, results, start);
       if (!ask2) return { ...NOT_ASKED2, nothingToAsk: true };
       if (await recentlyTried(host, ask2.key, start)) return NOT_ASKED2;
@@ -28575,7 +28594,6 @@ ${phrase}`);
       const reader = libraryReader(host, options.db);
       const candidates = fitCandidates(await candidatesFor(host, reader, phrasesFor(ask2.words)));
       const { messages, schema } = learnQuestion(batch, candidates);
-      const deadline = start + INLINE_BUDGET_MS;
       const reply = await askModel(host, messages, schema, {
         caller: SEARCH_CALLER,
         searchQuery,
@@ -29364,7 +29382,8 @@ ${phrase}`);
             const { items: items2 } = await runScenes({ page: nth, per_page: 1, sort: "date", direction: "DESC" }, sceneFilter, false);
             return isoDate(items2[0]?.released);
           };
-          const asked2 = await askForFoundScenes(host, filter, sceneFilter, options.answerBy, heldDay);
+          const none2 = async () => (await runScenes({ ...filter.q ? { q: filter.q } : {}, page: 1, per_page: 1, sort: "date", direction: "DESC" }, sceneFilter, false)).count === 0;
+          const asked2 = await askForFoundScenes(host, filter, sceneFilter, options.answerBy, { day: heldDay, none: none2 });
           listsGrew(host, asked2.grew);
           let heard = null;
           const find = async () => {
@@ -29390,7 +29409,7 @@ ${phrase}`);
           let found = await find();
           const first = poor(found);
           if (first) {
-            const inline = await learnInline(host, first.q, first.left, found.count, { ...options.stashdb ? { db: options.stashdb } : {} });
+            const inline = await learnInline(host, first.q, first.left, found.count, { ...options.stashdb ? { db: options.stashdb } : {}, ...options.answerBy !== void 0 ? { answerBy: options.answerBy } : {} });
             if (inline.learned > 0) found = await find();
             const after2 = inline.learned > 0 ? poor(found) : first;
             if (after2 && !inline.nothingToAsk) await recordMiss(host, after2.q, after2.left, found.count);
@@ -29735,7 +29754,7 @@ ${phrase}`);
       out.removal.push(row("pass", "Removing untouched Scenes", `${narrowing ? "Narrowing the Scope" : "Under way"}: ${read9}, ${pass.removed > 0 ? `${scenes2(pass.removed)} removed` : "none removed yet"}`));
     }
     if (last) {
-      if (last.lookedUp !== void 0) out.removal.push(row("looked-up", "Looked up by Viewers", n(last.lookedUp)));
+      if (last.lookedUp !== void 0) out.removal.push(row("looked-up", "Looked up by Viewers", `${n(last.lookedUp)} (counted ${relative(last.endedAt, now)})`));
       out.removal.push(row("removed", "Removed in the last pass", `${last.removed > 0 ? scenes2(last.removed) : "None"} (${relative(last.endedAt, now)})`));
       const due2 = last.due ?? 0;
       const next = last.next ?? 0;
@@ -29951,11 +29970,11 @@ ${phrase}`);
     return `${n(run.counts.upserted)}${run.sceneTotal !== null ? ` of ${n(run.sceneTotal)}` : ""} Scenes`;
   }
   var counted2 = (counts2, value) => counts2.coverage < 1 ? `About ${n(value)}` : n(value);
-  function availableAndSynced(state, counts2, now, thePornDBSynced, alone = {}) {
+  function availableAndSynced(state, counts2, now, thePornDBSynced, held2 = {}) {
     const finishedAt = state?.lastFinished ? Date.parse(state.lastFinished) : thePornDBSynced ?? NaN;
-    const many = counts2 ? counts2.of("availability", "yes") : alone.available;
+    const many = counts2 ? counts2.of("availability", "yes") : held2.available;
     const available = many === void 0 ? null : counts2 ? counted2(counts2, many) : n(many);
-    const inEther = alone.inEther ?? state?.scenesInEther;
+    const inEther = held2.inEther ?? state?.scenesInEther;
     const share = many !== void 0 && inEther !== void 0 && inEther >= many ? `${available} of ${n(inEther)}` : available;
     const early = !Number.isFinite(finishedAt) && !state?.run && !state?.lastError;
     return { available, share: early ? null : share, synced: Number.isFinite(finishedAt) ? relative(finishedAt, now) : null };
@@ -29981,7 +30000,7 @@ ${phrase}`);
     ]);
     const [thePornDBRows, newDays] = thePornDBKeySaved ? await Promise.all([thePornDBCatalogueRows(host, now).catch(() => []), windowProgress(host, now).catch(() => ({}))]) : [[], {}];
     const { newScenes } = newDays;
-    const alone = (state?.scenesInEther === void 0 ? thePornDBKeySaved : !keySaved) ? await thePornDBOnlyCounts(host).catch(() => ({})) : {};
+    const held2 = await countsForPage(host, { filled: keySaved || thePornDBKeySaved || state?.scenesInEther !== void 0, alone: state?.scenesInEther === void 0 ? thePornDBKeySaved : !keySaved });
     const catalogueState = state ?? { version: 1, scenesSince: null, editsSince: null, run: null, lastError: null, lastFinished: null };
     const settings = await readSettings(host).catch(() => null);
     const scopeUnchosen = keySaved && settings !== null ? scopeMissing(settings) : null;
@@ -29993,13 +30012,13 @@ ${phrase}`);
     );
     const facts = attentionFacts({ unread: await readUnread(host), keySaved, thePornDBKeySaved, record, state: catalogueState, thePornDBFailure, usage, scan, work, now, scopeMissing: scopeUnchosen, stashDbOn: on });
     const attention = besideChecklist(attentionReasons(facts), progress.finished).map((r) => linked(row(r.key, r.label, r.text, r.tone), r.place));
-    const inEther = alone.inEther ?? catalogueState.scenesInEther;
+    const inEther = held2.inEther ?? catalogueState.scenesInEther;
     const { fullFinished, fullFilterKey, lastBuild } = catalogueState;
     const built = fullFinished && lastBuild && fullFilterKey === await readFilters(host).then(filterKey, () => null) ? { built: { at: Date.parse(fullFinished), scenes: lastBuild.items } } : {};
     const scope = await scopeRows(host, settings, { stashdb: keySaved, inEther, ...built }, now).catch(() => ({ scope: [], removal: [] }));
     const syncTask = work.tasks[catalogueTask.id];
     const catalogue = [
-      row("scenes", "Scenes in Ether", inEther !== void 0 ? n(inEther) : counts2 ? counted2(counts2, counts2.scenes) : "None yet", inEther !== void 0 || counts2 ? "default" : "muted"),
+      row("scenes", "Scenes in Ether", inEther ? n(inEther) : inEther === void 0 && counts2 ? counted2(counts2, counts2.scenes) : "None yet", inEther || inEther === void 0 && counts2 ? "default" : "muted"),
       // StashDB's sync, unless the install never had StashDB (a ThePornDB-only one: no build, no key to wait for).
       ...keySaved || record.buildStarted !== void 0 || catalogueState.lastFinished !== null || !thePornDBKeySaved ? syncRows(catalogueState, keySaved, on, isWanted(syncTask) && syncTask?.level !== UPKEEP, scopeUnchosen !== null, facts.stashDbUnbuilt, now, { named: thePornDB !== null, keys: facts.keys }) : [],
       ...scope.scope,
@@ -30011,7 +30030,7 @@ ${phrase}`);
     ];
     const today = prewarm.today?.day === utcDay(now) ? prewarm.today.started : 0;
     const limit = !aheadOn ? "Preparing new Scenes ahead is switched off" : today >= PREWARM_PER_DAY ? `${n(PREWARM_PER_DAY)} a day, reached; the rest wait for tomorrow` : `${n(PREWARM_PER_DAY)} a day`;
-    const { available, share, synced } = availableAndSynced(catalogueState, counts2, now, thePornDBSync?.lastFinished, alone);
+    const { available, share, synced } = availableAndSynced(catalogueState, counts2, now, thePornDBSync?.lastFinished, held2);
     const playing = [
       row("available", "Scenes Available", available ?? (inEther ? "Not counted yet" : "None yet"), available !== null ? "default" : "muted"),
       row("waiting", "Waiting to be prepared ahead", n(aheadOn ? waiting(queue, prewarm).length : 0)),
@@ -30542,14 +30561,17 @@ ${phrase}`);
     const named3 = all.slice(0, 3).map((e) => `${e.what} (${e.why})`).join("; ");
     return `${n(all.length)} left out, tried again within the hour or the next day: ${named3}${all.length > 3 ? "; and more" : ""}`;
   }
-  function catalogueRows(state, thePornDB, connected, meta, now) {
+  function catalogueRows(state, thePornDB, connected, meta, thePornDBSynced, now) {
     const rows2 = [];
-    const errorRow = (key, label, error2) => rows2.push(error2 === null ? row(key, label, "None since the last finished sync", "positive") : row(key, label, error2, "negative"));
+    const errorRow = (key, label, error2, synced) => {
+      if (error2 !== null) rows2.push(row(key, label, error2, "negative"));
+      else rows2.push(synced ? row(key, label, "None since the last finished sync", "positive") : row(key, label, "None, and no sync has finished yet", "muted"));
+    };
     if (connected.stashdb) {
       const at = whenIso(state.lastError?.at ?? null, now);
-      errorRow("error", "Last StashDB sync error", state.lastError && `${at ? `${at}: ` : ""}${state.lastError.message}`);
+      errorRow("error", "Last StashDB sync error", state.lastError && `${at ? `${at}: ` : ""}${state.lastError.message}`, state.lastFinished !== null);
     }
-    if (connected.theporndb) errorRow("theporndb-error", "Last ThePornDB sync error", thePornDB && `${when(thePornDB.failedAt, now)}: ${thePornDB.lastError}`);
+    if (connected.theporndb) errorRow("theporndb-error", "Last ThePornDB sync error", thePornDB && `${when(thePornDB.failedAt, now)}: ${thePornDB.lastError}`, thePornDBSynced);
     const since = whenIso(state.scenesSince, now);
     if (since) rows2.push(row("since", "Synced up to", since));
     const gaveUp2 = recountGaveUp(meta);
@@ -30678,10 +30700,11 @@ ${phrase}`);
       isSaved(readApiKey(host)),
       isSaved(readThePornDBKey(host))
     ]);
-    const catalogue = catalogueRows(state ?? { version: 1, scenesSince: null, editsSince: null, run: null, lastError: null, lastFinished: null }, thePornDBFailure, { stashdb, theporndb }, meta, now);
+    const thePornDBSync = await readThePornDBSync(host).catch(() => null);
+    const catalogue = catalogueRows(state ?? { version: 1, scenesSince: null, editsSince: null, run: null, lastError: null, lastFinished: null }, thePornDBFailure, { stashdb, theporndb }, meta, thePornDBSync?.lastFinished !== void 0, now);
     const without5 = await everythingLeftOut(kv, keys).catch(() => []);
     if (without5.length > 0) catalogue.push(row("left-out", "ThePornDB and StashDB failures", leftOutLine(without5), "warning"));
-    const passedOver = (await readThePornDBSync(host).catch(() => null))?.passedOverAt;
+    const passedOver = thePornDBSync?.passedOverAt;
     if (passedOver !== void 0) catalogue.push(row("passed-over", "ThePornDB changes passed over", `${when(passedOver, now)}: older changes could not be read (ThePornDB lists 10,000 at most, or failed on a page). Its days to import are walked again; older Scenes stay as they were until ThePornDB changes them again`, "warning"));
     const summary3 = playback && typeof playback.at === "number" && playback.packs && typeof playback.fromPacks === "number" ? playback : null;
     const playbackTable = playbackRows(summary3, packChecks, now);
@@ -30800,8 +30823,8 @@ ${phrase}`);
       const message = setupVerdict(progress, { problem: problem?.text, available: null, synced: null });
       return { ok: false, message: tpdbNote ? `${message} ${tpdbNote.text}` : message };
     }
-    const alone = tpdb !== null && (key === null || state?.scenesInEther === void 0) ? await thePornDBOnlyCounts(host).catch(() => ({})) : {};
-    const { share, synced } = availableAndSynced(state, counts2, now, thePornDBSync?.lastFinished, alone);
+    const held2 = await countsForPage(host, { filled: true, alone: tpdb !== null && (key === null || state?.scenesInEther === void 0) });
+    const { share, synced } = availableAndSynced(state, counts2, now, thePornDBSync?.lastFinished, held2);
     const parts = [setupVerdict(progress, { problem: problem?.text, available: share, synced, empty: nothingYet(setupFacts) })];
     let ok = problem?.tone !== "negative";
     const storage = reasons.find((r) => r.key === "storage-full");

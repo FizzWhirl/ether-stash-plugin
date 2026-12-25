@@ -77,6 +77,8 @@ Viewer's own request and keeps what it finds. What to import still applies.
   Viewer scrolls.
 - **When a source is slow or down,** the page shows what is held, and Background work fetches the rest. The same
   search a little later shows it. ThePornDB has 4 seconds to answer.
+- **With both keys,** StashDB is asked first. When it is slow and nothing held answers a new search, the page waits
+  longer for ThePornDB, up to 11 seconds in all.
 - **The same search again** asks ThePornDB nothing for a day, unless you let more in meanwhile, such as a Tag put back.
 - **Scrolling** a search, or a Studio's, Performer's or Tag's page in another order than newest first, shows each Scene
   once. Scenes fetched on the way that belong further up come at the list's end (in a search by title words, on the
@@ -366,9 +368,8 @@ Ether checks the add-on often, and shows it as needing attention when:
 - a folder scan is held back;
 - a kind of Background work has waited more than twice its usual wait.
 
-On the **Status** page, Scenes in Ether is Ether's own count, taken as each sync finishes, or as the page opens
-without StashDB's key. Scenes Available is counted
-hourly in a Catalogue of up to 10,000 Scenes. In a larger one it is counted weekly, or when the size has changed by 1%.
+On the **Status** page, Scenes in Ether is Ether's own count, taken as the page opens. Looked up by Viewers is from
+the last removal pass, and says when that was. Scenes Available is counted hourly in a Catalogue of up to 10,000 Scenes. In a larger one it is counted weekly, or when the size has changed by 1%.
 
 ## Diagnostics
 

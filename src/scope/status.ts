@@ -56,7 +56,7 @@ export async function scopeRows(host: Host, settings: Record<string, unknown> | 
     out.removal.push(row("pass", "Removing untouched Scenes", `${narrowing ? "Narrowing the Scope" : "Under way"}: ${read}, ${pass.removed > 0 ? `${scenes(pass.removed)} removed` : "none removed yet"}`));
   }
   if (last) {
-    if (last.lookedUp !== undefined) out.removal.push(row("looked-up", "Looked up by Viewers", n(last.lookedUp)));
+    if (last.lookedUp !== undefined) out.removal.push(row("looked-up", "Looked up by Viewers", `${n(last.lookedUp)} (counted ${relative(last.endedAt, now)})`));
     out.removal.push(row("removed", "Removed in the last pass", `${last.removed > 0 ? scenes(last.removed) : "None"} (${relative(last.endedAt, now)})`));
     const due = last.due ?? 0;
     // What the next pass removes: listed and past its last day by then; it waits for each Viewer

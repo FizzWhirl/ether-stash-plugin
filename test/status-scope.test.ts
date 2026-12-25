@@ -94,7 +94,7 @@ describe("The Status page names StashDB's Scope", () => {
       await runBackgroundWork(t.w, 400);
       let rows = await catalogue(t.w);
       assert.equal(valueOf(rows, "scope"), "Last 30 days: 3 Scenes");
-      assert.equal(valueOf(rows, "looked-up"), "1", "Scene 5, opened within the Rolling window");
+      assert.equal(valueOf(rows, "looked-up"), "1 (counted just now)", "Scene 5, opened within the Rolling window");
       assert.equal(valueOf(rows, "removed"), "None (just now)");
       assert.equal(valueOf(rows, "due"), "2 untouched Scenes at the next pass, after each recent Viewer's next visit");
       await visit(t.w);

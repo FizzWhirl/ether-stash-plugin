@@ -14,7 +14,7 @@ import { STATUS_PAGE, statusPage, type StatusPage } from "../src/status/page.ts"
 import { localIso, relative } from "../src/status/view.ts";
 import { ReleaseStore } from "../src/playback/store.ts";
 import { checkSpecStrings, validatePluginSpec } from "./viewspec.ts";
-import { counted, HOUR, MIN, NOW, panelTitles, put, value } from "./status-helpers.ts";
+import { counted, holding, HOUR, MIN, NOW, panelTitles, put, value } from "./status-helpers.ts";
 
 const manifest = JSON.parse(await readFile(new URL("../manifest.json", import.meta.url), "utf8"));
 const en: Record<string, string> = manifest.ether.strings.en;
@@ -70,6 +70,7 @@ describe("the Status page", () => {
 
   it("shows a set-up Owner Catalogue, Playing and Background work, and nothing else", async () => {
     const { h, reads } = counted(well());
+    holding(h, 12_345);
     (h as { settings: unknown }).settings = { get: () => ({ stashdbScope: "whole" }) };
     put(h, "catalogue/state", catalogueState());
     put(h, "counts/meta", { version: 1, live: { scenes: 12_345, expected: 12_345, fromStart: true, at: new Date(NOW - 3 * HOUR).toISOString(), coverage: 1 } });
@@ -92,7 +93,7 @@ describe("the Status page", () => {
     const before = reads.get;
     reads.bytes = 0;
     const d = (await statusPage(h, NOW)).data;
-    assert.equal(d.summary, "Working: 4,321 Scenes Available, synced 12 minutes ago.");
+    assert.equal(d.summary, "Working: 4,321 of 12,345 Scenes Available, synced 12 minutes ago.");
     assert.deepEqual(d.catalogue.map((r) => r.label), ["Scenes in Ether", "Last sync", "Next sync", "StashDB's Scope"]);
     assert.equal(value(d.catalogue, "scope"), "The whole of StashDB", "a v1 install that built, with no year");
     assert.equal(value(d.catalogue, "scenes"), "12,345");

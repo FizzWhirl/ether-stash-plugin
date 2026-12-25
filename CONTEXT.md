@@ -23,7 +23,7 @@ _Avoid_: provider, backend, metadata source
 
 **Scope**:
 The Scenes of a Catalogue source imported ahead of any Viewer asking. StashDB's is the Owner's
-choice: the whole of StashDB, from a year on, or Last N days (set below). ThePornDB's is its Recent days
+choice: the whole of StashDB, from a year on, or Last N days. ThePornDB's is its Recent days
 and the histories above. A Scene in the Scope is never removed for being untouched (Recent days
 Scenes aside, which leave with the Rolling window). Not What to import's filters (genders, Tags,
 Studios, length, ages), which apply inside and outside it.

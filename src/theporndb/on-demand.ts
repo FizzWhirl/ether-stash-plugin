@@ -17,7 +17,7 @@
 //   StashDB's key the keep asks StashDB which Scenes it holds, `STUDIOS_A_KEEP` Studios a keep and
 //   6 requests at once (one by one a new search took 10 to 14 s on live, 2026-12-24, #156), at most
 //   `CHECKS_AN_ANSWER` requests, each ending by the answer's time (`boundedBy`); a search's sooner
-//   (`SEARCH_EARLIER_MS`). What is not checked by then is held back, and a Scene whose Performers
+//   (`SEARCH_EARLIER_MS`, later where the page would be empty). What is not checked by then is held back, and a Scene whose Performers
 //   StashDB was not asked about shows, and Background work keeps it again (`AskRecord.unpaired`).
 // - **Numbers:** the site and Performer numbers of the Scenes fetched are stored
 //   (`rememberThePornDBNumbers`), so a Studio or Performer they name opens with no look-up.
@@ -112,6 +112,12 @@ export const VIEWER_FETCH_MS = 4_000;
  */
 const SEARCH_EARLIER_MS = 6_500;
 /**
+ * The same for a search StashDB was slow on and nothing held answers yet: 11 s after Ether took it.
+ * StashDB's search and the write of its 100 Scenes can take 4.7 s (measured 2026-12-25, #196), too much to
+ * ask ThePornDB in the shorter time. The 2 s are for writing the last Scenes, which no request's time bounds.
+ */
+const EMPTY_SEARCH_EARLIER_MS = 2_000;
+/**
  * StashDB requests one answer's checks may send, whatever it asks ThePornDB for (a search's words, each
  * Studio and Performer a filter names): six rounds (`FETCH_PER_ORIGIN`), about a page of 25 Scenes
  * whose Studios and Performers are all new. The rest are held back for the next ask, or
@@ -133,7 +139,7 @@ export const thePornDBLookups: LookupAdapter = {
   asksTag: (id) => id.toLowerCase().startsWith(THEPORNDB_PREFIX) || isStashDbId(id),
   keyId: (id) => (isThePornDbId(id) ? thePornDBUuidOf(id) : id.toLowerCase()),
   searchLists: (host) => otherListsKept(host),
-  searchBy: async (host, answerBy) => ((await readApiKey(host)) ? answerBy - SEARCH_EARLIER_MS : answerBy),
+  searchBy: async (host, answerBy, empty) => ((await readApiKey(host)) ? answerBy - (empty ? EMPTY_SEARCH_EARLIER_MS : SEARCH_EARLIER_MS) : answerBy),
   checksAnAnswer: CHECKS_AN_ANSWER,
   async connect(host) {
     const token = await readThePornDBKey(host);

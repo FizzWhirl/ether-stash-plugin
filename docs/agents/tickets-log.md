@@ -1718,3 +1718,18 @@ Performer, Studio or Tag take StashDB ids only. No kind item field or manifest p
   notes the Scene a file leaves before it writes the record (`noteLeaving`), and the next scan's end writes that Scene again or takes it out. `store.ts`'s write order is #189's.
 - **Text:** Ether cuts a page's title and description together, so the descriptions were shortened; its "From community.…" pill beside them is Ether's.
 - No kind item field or manifest permission added.
+
+## #196 The last test's small faults (2026-12-25)
+
+- **Scenes in Ether** (`countsForPage`, `theporndb/catalogue-counts.ts`, for Status and Test): Ether's tally at each opening, two items by key and a sum over
+  `plugin_item_tally`'s row a level (Ether's source, v0.4.2-beta.10; not timed). `scenesInEther` stands in when Ether does not answer. Looked up by Viewers says when it was counted.
+- **A new search that answered 0, then 2:** with both keys the sources are asked in turn (#63), as the guest's calls block and ThePornDB's keep needs StashDB's Scenes held.
+  StashDB's part took about 4.7 s; #176 ends ThePornDB's 6.5 s after Ether took the search, and no request goes in the last 3 s of that, so ThePornDB was never asked (requests +0) and
+  the ask was left to Background work. Nothing wrong was remembered: asked again, it asked ThePornDB.
+- **Mended** in `answerInRequest`: a first page with under 3 s left to fetch in (`SHORT_ASK_MS`) that nothing held answers (`Held.none`) gets until 11 s (`searchBy`, `empty`). Read
+  only then, as reading a search can ask StashDB about its words. The question to the language model (`learnInline`) now ends by the answer's time too: 8 s more after an 11 s search would pass StashFlow's 15 s.
+- **Left:** a StashDB part of over 8 s still leaves ThePornDB unasked, and a ThePornDB request that fails or takes over 4 s is not sent again in the same answer.
+- **The 11,381 writes of that search** are SQL statements, not Scenes (`QueryStats.Writes`): one search page of at most 100 Scenes, each written once (tested). On SQLite Ether sends for a new
+  item one statement each for the item, its search text, every field value (about 50 a Scene, 22 of them Tags) and its pictures, then two for each distinct value in the chunk of 8 or fewer (the
+  counts by level and in all) and two for each Performer. Modelled on 100 of the test's Scenes: 12,800 (chunks of 8) to 17,500 (of 1), so 11,381 is some 65 to 90 Scenes. An unchanged Scene costs no such write.
+- No kind item field or manifest permission added.

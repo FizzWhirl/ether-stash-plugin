@@ -1,8 +1,9 @@
 // The Status page's "Scenes in Ether" (#211; "Scenes in the Catalogue" until #209). On live 2026-12-16 it read 41,577, the
 // Scene counts' size from the build 16 hours before, while Ether's drawer said 41,675: a sync adds
 // its new Scenes to the counts but the size they report stays the walk's, and Scenes removed or
-// made by the folder scan are not followed at all. So each finished sync asks Ether for its own
-// count. Driven through the catalogue job and the page, as Ether runs them.
+// made by the folder scan are not followed at all. So the page asks Ether for its own count as it
+// opens (#196: Scenes looked up between two syncs were missing from the last sync's), and the last
+// finished sync's stands in when Ether does not answer. Driven through the catalogue job and the page, as Ether runs them.
 
 import assert from "node:assert/strict";
 import { describe, it, mock } from "node:test";
@@ -56,7 +57,15 @@ describe("Scenes in Ether, on the Status page", () => {
     assert.equal(await scenesRow(host, clock.t), "303");
   });
 
-  it("asks Ether once a finished sync, for one item, and never from the page", async () => {
+  it("counts the Scenes that came since the last sync", async () => {
+    const host = hostWith();
+    const clock = { t: T0 };
+    await runJob(host, fakeWith(300), clock);
+    await host.kinds.upsert("scene", [localScene]);
+    assert.equal(await scenesRow(host, clock.t), "301");
+  });
+
+  it("asks Ether once a finished sync and once a page, for one item", async () => {
     const host = hostWith();
     const clock = { t: T0 };
     const db = fakeWith(300);
@@ -68,7 +77,7 @@ describe("Scenes in Ether, on the Status page", () => {
     await runJob(host, db, clock);
     assert.deepEqual(asked, [1]);
     await scenesRow(host, clock.t);
-    assert.deepEqual(asked, [1], "the page reads what the sync kept");
+    assert.deepEqual(asked, [1, 1], "its total comes with one item, however many there are");
   });
 
   it("keeps the last count when Ether does not answer, and the sync still finishes", async () => {
