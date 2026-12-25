@@ -1596,9 +1596,10 @@ Performer, Studio or Tag take StashDB ids only. No kind item field or manifest p
 - **The held item is read by the writer itself, just before the write.** The first build took it from callers (`held`, `justRead`): the review showed a
   Merge or a pairing landing in between undone by it. It costs an item read, and for ThePornDB a KV read of the Merges, for each change of Available.
 - **A Scene Ether does not write in time** is listed (`catalogue/late-writes`, at most 200) and its walk goes on; the task "Scenes to save again" keeps it on
-  its own 1, 4 and 12 hours apart, then gives it up. A page is held, and no try counted, while Ether writes nothing: asked by writing another held Scene as
+  its own 1, 4 and 12 hours apart, then gives it up. A page is held, and no try counted, while Ether writes nothing: asked by writing another held Scene, read again just before, as
   it is, its `etag` the same time spelled otherwise, as Ether skips a write that changes nothing. An item of our own for that could stay and be seen.
-  In an empty Catalogue there is no other Scene to ask by, so a page is held a day at most. The catalogue's walk has its own rule for late Scenes, unchanged.
+  In an empty Catalogue there is no other Scene to ask by, so a page is held a day at most. The catalogue's walk has its own rule for a Scene written late, unchanged. The list keeps
+  which of ThePornDB's lists a Scene is on, as a new JAV title has no item to say it; a Scene the removal takes leaves the list.
 - **An item in hand is written when Ether holds none** and the Scene became Available: trending Scenes Prepared ahead enter the Catalogue so.
 - **The feed's creator-site Scene** was written before its keep, and stayed when the keep left it out. It is now written once, by the keep; one whose keep
   failed after its Release was stored is kept by the next try, which finds the Release and no item.

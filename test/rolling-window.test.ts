@@ -21,6 +21,7 @@ import { noteMergedInto } from "../src/theporndb/merged.ts";
 import { noteStudioTwin } from "../src/theporndb/stashdb-lists.ts";
 import { localSceneId } from "../src/catalogue/scene-id.ts";
 import { catalogueStep } from "../src/catalogue/job.ts";
+import { lateScenes, noteLate } from "../src/catalogue/late-scenes.ts";
 import { removalTask, STATE_KEY } from "../src/scope/removal.ts";
 import { statusPage } from "../src/status/page.ts";
 import type { StashScene } from "../src/stashdb/client.ts";
@@ -88,6 +89,20 @@ async function dueIds(w: { h: MemoryHost }): Promise<string[]> {
 const event = (name: string, id: string) => ({ id: `e-${id}`, name, at: new Date().toISOString(), payload: { viewerId: 0, titleKey: "9005000000000001", state: "watched", itemRef: `pk:community.fizzwhirl.stash-apps:scene:${id}` } });
 
 describe("The Rolling window", () => {
+  it(
+    "a Scene removed while it waited to be saved again is not brought back",
+    withClock(T0, async () => {
+      const w = await install();
+      await noteLate(w.h.kv, { written: [], late: [{ id: ID(2) }], untried: [] }, Date.now() + 3 * DAY);
+      await twoPasses(w);
+      assert.deepEqual(held(w), [ID(1)], "nobody touched Scene 2");
+      assert.deepEqual(await lateScenes(w.h.kv), {});
+      days(3);
+      await runBackgroundWork(w);
+      assert.ok(!held(w).includes(ID(2)));
+    }),
+  );
+
   it(
     "a looked-up Scene left alone past the Rolling window is removed; one dated or looked up within it stays",
     withClock(T0, async () => {

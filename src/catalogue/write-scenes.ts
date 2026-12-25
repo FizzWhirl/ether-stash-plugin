@@ -31,12 +31,13 @@ import { isHiddenFromLists, LOCAL_FILE_FIELD, withLocalFile } from "../local/fil
 import { LocalFileStore } from "../local/store.ts";
 import { ReleaseStore } from "../playback/store.ts";
 import type { StashScene } from "../stashdb/client.ts";
+import { listOfItem } from "../theporndb/jav-movies.ts";
 import { mergedInto } from "../theporndb/merged.ts";
 import type { CatalogueFilters } from "./filters.ts";
 import { heldSceneItem } from "./held-item.ts";
 import { sceneToItem } from "./item.ts";
 import { KIND, kindsOf } from "./kind.ts";
-import { forgetLate, lateScenes, noteHeld, noteLate, writesAnother } from "./late-scenes.ts";
+import { ALONE_MS, forgetLate, lateScenes, noteHeld, noteLate, type LateScenes, type ToList } from "./late-scenes.ts";
 
 /** What the add-on's own stores say of the Scenes being written. */
 export interface SceneStates {
@@ -94,10 +95,16 @@ export async function writeSceneAs(host: Host, scene: StashScene, { available, l
  * `inHand`: the whole item the caller has, written when Ether holds none and the Scene is Available now.
  */
 export async function rewriteHeld(host: Host, id: string, state: SceneState, { keeps = () => true, inHand }: { keeps?: (held: KindItemInput) => boolean; inHand?: KindItemInput } = {}): Promise<"written" | "leftOut" | "none"> {
-  const item = (await heldSceneItem(host, id)) ?? (state.available ? inHand : undefined);
+  return writeHeld(host, id, (item) => (keeps(item) ? inState(item, state) : null), state.available ? inHand : undefined);
+}
+
+/** `rewriteHeld` with the item `to` makes of the one held; null leaves it as it is. */
+async function writeHeld(host: Host, id: string, to: (held: KindItemInput) => KindItemInput | null, inHand?: KindItemInput): Promise<"written" | "leftOut" | "none"> {
+  const item = (await heldSceneItem(host, id)) ?? inHand;
   if (!item || isHiddenFromLists(item) || (await mergedInto(host.kv, [id])).size > 0) return "none";
-  if (!keeps(item)) return "leftOut";
-  await kindsOf(host).upsert(KIND, [inState(item, state)]);
+  const next = to(item);
+  if (!next) return "leftOut";
+  await kindsOf(host).upsert(KIND, [next]);
   return "written";
 }
 
@@ -126,7 +133,7 @@ const LATE_A_CALL = 3;
  *   (`late-scenes.ts`), and named in the log when given up. Those listed before are written after the
  *   others, one by one, and forgotten once written.
  *
- * Throws when nothing is written in time while Ether writes no other Scene either (`writesAnother`):
+ * Throws `EtherWritesNothing` when nothing is written in time while Ether writes no other Scene either (`writesAnother`):
  * it is down or busy, and the caller's page is held.
  */
 async function writeItems(host: Host, items: KindItemInput[]): Promise<KindItemInput[]> {
@@ -134,8 +141,9 @@ async function writeItems(host: Host, items: KindItemInput[]): Promise<KindItemI
   const now = Date.now();
   const listed = await lateScenes(host.kv);
   const written = new Set<string>();
-  const late: { id: string; why: unknown }[] = [];
-  const untried: string[] = [];
+  const late: { scene: ToList; why: unknown }[] = [];
+  const untried: ToList[] = [];
+  const toList = (item: KindItemInput): ToList => (listOfItem(item) === "scenes" ? { id: item.id } : { id: item.id, list: listOfItem(item) });
   /** Writes these; why Ether did not take them, or null when it did. Any other failure is thrown on. */
   const refusal = async (some: KindItemInput[]): Promise<unknown> => {
     try {
@@ -151,12 +159,12 @@ async function writeItems(host: Host, items: KindItemInput[]): Promise<KindItemI
   const oneByOne = async (some: KindItemInput[], whole?: unknown) => {
     for (const item of some) {
       if (late.length >= LATE_A_CALL) {
-        untried.push(item.id);
+        untried.push(toList(item));
         continue;
       }
       const why = whole !== undefined && some.length === 1 ? whole : await refusal([item]);
       if (why !== null) {
-        if (isTimeout(why)) late.push({ id: item.id, why });
+        if (isTimeout(why)) late.push({ scene: toList(item), why });
         else leftOut(item.id, why);
       }
     }
@@ -166,16 +174,67 @@ async function writeItems(host: Host, items: KindItemInput[]): Promise<KindItemI
   if (whole !== null) await oneByOne(others, whole);
   await oneByOne(items.filter((i) => listed[i.id]?.due !== undefined));
 
-  const lateIds = late.map((l) => l.id);
-  if (lateIds.length > 0) {
-    if (written.size === 0 && !(await writesAnother(host, [...lateIds, ...untried], listed, now))) {
-      await noteHeld(host.kv, lateIds[0]!, now);
-      throw late[0]!.why;
+  if (late.length > 0) {
+    if (written.size === 0 && !(await writesAnother(host, [...late.map((l) => l.scene.id), ...untried.map((u) => u.id)], listed, now))) {
+      await noteHeld(host.kv, late[0]!.scene.id, now);
+      throw new EtherWritesNothing(late[0]!.why);
     }
-    const givenUp = await noteLate(host.kv, { written: [...written], late: lateIds, untried }, now);
-    for (const { id, why } of late) if (givenUp.includes(id)) leftOut(id, why);
+    const givenUp = await noteLate(host.kv, { written: [...written], late: late.map((l) => l.scene), untried }, now);
+    for (const { scene, why } of late) if (givenUp.includes(scene.id)) leftOut(scene.id, why);
   } else if (items.some((i) => listed[i.id])) await forgetLate(host.kv, [...written]);
   return items.filter((i) => written.has(i.id));
+}
+
+/** Nothing of a page was written in time, nor was another Scene (`writeItems`). */
+export class EtherWritesNothing extends Error {
+  constructor(cause: unknown) {
+    super(cause instanceof Error ? cause.message : String(cause), { cause });
+    this.name = "EtherWritesNothing";
+  }
+}
+
+/** Other Scenes written to tell, at most: one may be always late itself. */
+const OTHERS_WRITTEN = 2;
+const OTHERS_READ = 20;
+
+/**
+ * Whether Ether writes Scenes at all, when it wrote none of `ids` in time: asked by writing another
+ * Scene it holds, read again just before (`writeHeld`), as it is but for its time of change spelled the
+ * other way (`sameTime`), since Ether skips a write that changes nothing (`itemContentHash`,
+ * `internal/pluginitems/upsert_hash.go`, v0.4.2-beta.10). In a Catalogue with no other Scene, only
+ * once the first of `ids` was late a day ago.
+ */
+async function writesAnother(host: Host, ids: string[], listed: LateScenes, now: number): Promise<boolean> {
+  const others: string[] = [];
+  for (const from of [ids[0]!, ""]) {
+    if (others.length > 0) break;
+    const { items } = await kindsOf(host).items(KIND, from, OTHERS_READ);
+    others.push(...items.filter((i) => !ids.includes(i.id) && !listed[i.id] && !isHiddenFromLists(i) && sameTime(i.etag) !== null).map((i) => i.id));
+  }
+  if (others.length === 0) return now - Math.min(...ids.map((id) => listed[id]?.since ?? now)) >= ALONE_MS;
+  let asked = 0;
+  for (const id of others) {
+    if (asked >= OTHERS_WRITTEN) break;
+    try {
+      const done = await writeHeld(host, id, (held) => {
+        const etag = sameTime(held.etag);
+        return etag === null ? null : { ...held, etag };
+      });
+      if (done === "written") return true;
+    } catch {
+      // Not written either: the next one, or none.
+      asked++;
+    }
+  }
+  return false;
+}
+
+/** The same time in another spelling (`Z` or `+00:00`); null for what is no time. */
+function sameTime(etag: string | undefined): string | null {
+  const at = Date.parse(etag ?? "");
+  if (Number.isNaN(at)) return null;
+  const iso = new Date(at).toISOString();
+  return etag === iso ? iso.replace("Z", "+00:00") : iso;
 }
 
 /** Ether refused an item's content ("plugins: kind item \"<id>\": …"), not a host failure. */

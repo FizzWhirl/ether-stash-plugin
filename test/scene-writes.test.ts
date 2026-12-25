@@ -11,6 +11,7 @@ import { readFilters } from "../src/catalogue/filters.ts";
 import { keepStashDbScenes } from "../src/catalogue/keep-stashdb.ts";
 import { sceneToItem } from "../src/catalogue/item.ts";
 import { KIND } from "../src/catalogue/kind.ts";
+import { noteLate } from "../src/catalogue/late-scenes.ts";
 import { lateScenesTask } from "../src/catalogue/late-task.ts";
 import type { HostFetchRequest, KindItemInput, ReleaseFile } from "../src/host.ts";
 import { hiddenFromLists } from "../src/local/file-marks.ts";
@@ -494,6 +495,100 @@ describe("a Scene Ether does not take", () => {
     mend();
     await retriesFor(w, 2);
     assert.equal(w.item(noon)!.title, "Noon Light, Longer");
+  }));
+});
+
+describe("a Scene Ether did not write in time, kept again on its own", () => {
+  const HOUR = 3_600_000;
+  /** Morning Light held and Noon Light late, `failing` until `mend` is called; `trying` runs what is due after `hours`. */
+  async function late(settings: Record<string, unknown> = {}, given: TpdbScene[] = [noon]) {
+    const w = install({}, settings);
+    await keep(w, [morning]);
+    const upsert = w.h.kinds.upsert.bind(w.h.kinds);
+    const slow = (on: (i: KindItemInput) => boolean, meanwhile = async () => {}) => {
+      w.h.kinds.upsert = async (kind, items) => {
+        if (!items.some(on)) return upsert(kind, items);
+        await meanwhile();
+        throw new Error("context deadline exceeded");
+      };
+    };
+    const mend = () => void (w.h.kinds.upsert = upsert);
+    slow((i) => given.some((s) => idOf(s) === i.id));
+    const trying = async (hours: number) => {
+      mock.timers.setTime(Date.now() + hours * HOUR);
+      return lateScenesTask.step(w.h, Date.now(), undefined);
+    };
+    return { ...w, upsert, slow, mend, trying };
+  }
+
+  it("is read from ThePornDB's own list for a new JAV title or movie", withClock(T0, async () => {
+    const jav: TpdbScene = { ...scene(41, "SAVR-01242: Class", "2026-12-16"), type: "JAV", external_id: "savr-01242" };
+    const movie: TpdbScene = { ...scene(42, "A Long Film", "2026-12-15"), type: "Movie" };
+    const w = await late({ jav: true, movies: true }, [jav, movie]);
+    Object.assign(w.tpdb, { jav: [jav], movies: [movie] });
+    await keep(w, [jav, movie]);
+    assert.deepEqual([w.item(jav), w.item(movie)], [undefined, undefined]);
+    w.mend();
+    await w.trying(2);
+    mock.timers.setTime(Date.now() + 5_000);
+    await w.trying(0);
+    assert.deepEqual([w.item(jav)?.title, w.item(movie)?.title], [jav.title, movie.title]);
+  }));
+
+  it("undoes nothing written to another Scene while Ether is asked whether it writes at all", withClock(T0, async () => {
+    // Noon Light is late; Evening Light, the next held, is asked with first and is late too; Night Light after it.
+    const night = scene(4, "Night Light", "2026-12-14");
+    for (const change of ["merged", "available", "removed"] as const) {
+      const w = await late();
+      await keep(w, [evening, night]);
+      let writes = 0;
+      w.slow((i) => i.id === idOf(noon) || i.id === idOf(evening), async () => {
+        const now = w.item(night)!;
+        if (++writes !== 2) return;
+        if (change === "removed") await w.h.kinds.delete(KIND, [now.id]);
+        else await w.upsert(KIND, [change === "merged" ? hiddenFromLists(now) : { ...now, fields: { ...now.fields, availability: "yes" } }]);
+        if (change === "merged") await noteMergedInto(w.h, now.id, "s1");
+      });
+      // Only once Evening Light is asked with: Noon Light's own write comes before.
+      await keep(w, [noon]).catch(() => undefined);
+      const after = w.item(night);
+      assert.deepEqual(after && [after.hidden, fieldsOf(after).availability], { merged: [true, "no"], available: [undefined, "yes"], removed: undefined }[change], change);
+    }
+  }));
+
+  it("is named in the log when given up after ThePornDB failed on it", withClock(T0, async () => {
+    const w = await late();
+    await keep(w, [noon]);
+    w.mend();
+    const host = w.h as unknown as { http: { fetch: (r: HostFetchRequest) => Promise<unknown> } };
+    const http = host.http;
+    host.http = { ...http, fetch: async (r) => (r.url.includes(`/scenes/${noon.id}`) ? { status: 500, headers: {}, body: "{}" } : http.fetch(r)) };
+    for (let i = 0; i < 4; i++) await w.trying(13);
+    assert.equal(await w.h.kv.get("catalogue/late-writes"), null);
+    assert.ok(w.h.logs.some((l) => l.includes(idOf(noon))), w.h.logs.join("\n"));
+  }));
+
+  it("does not say Ether is slow when StashDB is", withClock(T0, async () => {
+    const w = await late();
+    w.mend();
+    // Of a Studio StashDB was not asked about yet.
+    const other: TpdbSite = { ...solo, uuid: tpdbUuid(30400, 1), id: 30400, name: "Other Lounge", url: "https://otherlounge.com" };
+    const elsewhere = { ...noon, site: other };
+    w.tpdb.scenes = [elsewhere];
+    w.tpdb.sites = [solo, other];
+    await noteLate(w.h.kv, { written: [], late: [{ id: idOf(noon) }], untried: [] }, Date.now());
+    const host = w.h as unknown as { http: { fetch: (r: HostFetchRequest) => Promise<unknown> } };
+    const http = host.http;
+    host.http = { ...http, fetch: async (r) => {
+      if (!r.url.startsWith("https://api.theporndb.net/")) throw new Error("context deadline exceeded");
+      return http.fetch(r);
+    } };
+    const step = await w.trying(2);
+    assert.match(step.progress, /StashDB/);
+    assert.doesNotMatch(step.progress, /Ether/);
+    host.http = http;
+    await w.trying(1);
+    assert.equal(w.item(noon)?.title, "Noon Light");
   }));
 });
 
