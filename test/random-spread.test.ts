@@ -229,6 +229,37 @@ describe("a random order of a list the Scene counts cannot size", () => {
     eachOnce(seen, items.filter((_, i) => chance(i) < 1 / 6), "men of 40");
   });
 
+  it("asks Ether once for a count it does not give, whatever the Viewer's Rules leave", async () => {
+    const items = bunched(9000).map((item, i) => (chance(i) < 0.4 ? { ...item, fields: { ...item.fields, performerCount: 2 } } : item));
+    const two = { performer_count: { value: 2, modifier: "EQUALS" } };
+    // Over 3,000 is many here: the filter would have Ether read 3,600 rows, whatever a Rule leaves of them.
+    for (const [walkFrom, rule, most] of [[20_000, undefined, 1], [3000, (i: KindItemInput) => Number(i.title.slice(6)) % 4 === 0, 0]] as const) {
+      const w = await world(items, items, rule);
+      const kinds = (w.host as unknown as { kinds: { browse: EtherBrowse["browse"] } }).kinds;
+      const real = kinds.browse;
+      let asked = 0;
+      kinds.browse = (kind, q) => {
+        if (q.total === "exact" && Object.keys(q.facets ?? {}).length > 0) {
+          asked++;
+          throw new Error("canceling statement due to statement timeout");
+        }
+        return real(kind, q);
+      };
+      walkFromForTest(walkFrom);
+      try {
+        const titles: string[] = [];
+        for (let n = 1; n <= 6; n++) {
+          restartInstanceForTest(w.host);
+          titles.push(...(await w.page("random_9", n, 40, two)).titles);
+        }
+        assert.equal(new Set(titles).size, 240);
+      } finally {
+        walkFromForTest(undefined);
+      }
+      assert.equal(asked, most, `many from ${walkFrom}`);
+    }
+  });
+
   it("goes on where it was refused, when asked again", async () => {
     // One Tag's 600 Scenes are the newest: most lots of stretches hold none.
     const items = bunched(9000).sort((a, b) => (b.released ?? 0) - (a.released ?? 0)).map((item, i) => ({ ...item, fields: { ...item.fields, tags: i < 600 ? ["Rare"] : ["Every"] } }));
@@ -289,6 +320,19 @@ describe("a random order of a list the Scene counts cannot size", () => {
 });
 
 describe("a random page", () => {
+  it("of what a Viewer has not played reads no more for the whole library having been read first", async () => {
+    const items = bunched(4000);
+    const reads = async (first: boolean) => {
+      const w = await world(items);
+      if (first) await w.page("random_6", 1, 40);
+      await plays(w.host, upTo(3700));
+      const before = w.ether.asked.length;
+      for (let n = 1; n <= 3; n++) await w.page("random_6", n, 40, never);
+      return w.ether.asked.length - before;
+    };
+    assert.ok((await reads(true)) <= (await reads(false)));
+  });
+
   it("is as likely to hold a Scene of any date", async () => {
     const items = bunched(6000);
     const w = await world(items);

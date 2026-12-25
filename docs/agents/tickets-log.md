@@ -1619,6 +1619,9 @@ Performer, Studio or Tag take StashDB ids only. No kind item field or manifest p
   times in 12; now none of either. By age Ether is asked no total: 640 Scenes are tried and one in 120 is enough (20 of 20 libraries whole at one in 50).
 - **While it is scrolled** a list keeps the length its stretches were cut to (`Remembered.step`), also from one play to the next: cut anew for a count one
   Scene higher, all its positions meant other Scenes (914 repeats in 16,000).
+  "Never played" is cut for itself, not as the library under the same seed was: with 15,500 of 16,000 played a page took up to 199 browses, not 67.
+- **A count Ether fails to give** is asked once while the library is unchanged, noted beforehand in a library of over 20,000 Scenes; the trial's guess
+  stands in. Whether to try first goes by the library's size and the rows Ether would read, not by what a Viewer's Rules leave.
 - **Refused for time**, a page keeps the lots it read (`Remembered.sofar`, in the one write a request has), and goes on from there when asked again.
 - **`promoteTally`** drops what was counted only once the meta record names it in use, and the job no longer stores a last lot before it: one stopped at
   any write is done again whole, or leaves a tally that is counted again.
