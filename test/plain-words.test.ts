@@ -69,6 +69,10 @@ describe("a sync that failed", () => {
       ["StashDB: field queryScenes: bad cursor", "bad_response", "StashDB sent an answer the add-on could not read"],
       ["plugins: storage quota exceeded", "ether", "The add-on's storage is full"],
       ["ERROR: canceling statement due to statement timeout (SQLSTATE 57014)", "ether", "Ether took too long to answer"],
+      ["host call kinds.upsert exceeded its 30 s deadline", "ether", "Ether took too long to answer"],
+      ["call exceeded its 6 h deadline for /ether/v1/jobs/work", "ether", "Ether took too long to answer"],
+      ["interrupted (9)", "ether", "Ether took too long to answer"],
+      ["database is locked (waited 10s for this process's other writer)", "ether", "Ether took too long to answer"],
       ["TypeError: cannot read property 'x' of undefined", "ether", "Something went wrong in the add-on"],
     ] as const) {
       const { h } = install({ stashdb: message, failure });

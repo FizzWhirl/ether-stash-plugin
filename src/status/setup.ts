@@ -112,8 +112,7 @@ export const readSetup = (kv: KvService): Promise<SetupRecord> => setupKept.read
 export async function noteFinished(host: Host, seen: SetupRecord, progress: SetupProgress, now: number): Promise<void> {
   if (!progress.finished || seen.finished !== undefined) return;
   try {
-    const record = await readSetup(host.kv);
-    if (record.finished === undefined) await host.kv.put(SETUP_KEY, JSON.stringify({ ...record, finished: now }));
+    await setupKept.change(host.kv, SETUP_KEY, (record) => (record.finished === undefined ? { ...record, finished: now } : null));
   } catch {
     // Recorded the next time either sees it.
   }
@@ -155,26 +154,24 @@ export async function noteSetup(host: Host, event: SetupEvent, now = Date.now())
  * that Scene's sources: the two together are its Play. The first half: the Scene it asked for.
  */
 export async function kodiAsked(host: Host, id: string): Promise<void> {
-  await untilPlayed(host, async (record) => {
-    if (record.kodiScene !== id) await host.kv.put(SETUP_KEY, JSON.stringify({ ...record, kodiScene: id }));
-  });
+  await untilPlayed(host, (record) => (record.kodiScene !== id ? { ...record, kodiScene: id } : null));
 }
 
 /** The second half: Ether was handed sources for this Scene. */
-export async function kodiHanded(host: Host, id: string | undefined): Promise<void> {
-  await untilPlayed(host, async (record) => {
-    if (id !== undefined && record.kodiScene === id) await noteSetup(host, "scenePlayed");
-  });
+export async function kodiHanded(host: Host, id: string | undefined, now = Date.now()): Promise<void> {
+  await untilPlayed(host, (record) => (id !== undefined && record.kodiScene === id ? withFinished({ ...record, scenePlayed: now }, now) : null));
 }
 
-/** `act` on the record while no Play is recorded; free once one was read as recorded, as `noteSetup` is. */
-async function untilPlayed(host: Host, act: (record: SetupRecord) => Promise<void>): Promise<void> {
+/** The record as `to` leaves it (null: as it is), while no Play is recorded; free once one was read as recorded, as `noteSetup` is. */
+async function untilPlayed(host: Host, to: (record: SetupRecord) => SetupRecord | null): Promise<void> {
   try {
     const seen = seenBy(host);
     if (seen.has("scenePlayed")) return;
-    const record = await readSetup(host.kv);
-    if (record.scenePlayed !== undefined) seen.add("scenePlayed");
-    else await act(record);
+    await setupKept.change(host.kv, SETUP_KEY, (record) => {
+      if (record.scenePlayed === undefined) return to(record);
+      seen.add("scenePlayed");
+      return null;
+    });
   } catch {
     // A note only.
   }

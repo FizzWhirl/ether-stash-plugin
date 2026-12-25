@@ -20,6 +20,7 @@
 // task's next try (`work-task.ts`: `FAILED_PAUSE_MS` on, `work/job.ts`).
 
 import { KEY_PLACE, OFF_TEXT, publishStatus, settleWhileOff, stashdbOn } from "./integration.ts";
+import { isTimeout } from "../ether-error.ts";
 import type { Host, KindItemInput, KindsService } from "../host.ts";
 import { readApiKey, stashdbFor } from "../stashdb/key.ts";
 import { StashDBError, type SceneFilter, type SceneScope, type StashDB, type StashScene } from "../stashdb/client.ts";
@@ -40,7 +41,7 @@ import { filterKey, filtersOfKey, hasScope, keepScene, keepsAllOf, MIXED_FILTER_
 import { heldSceneIds } from "./held-item.ts";
 import { ITEM_SHAPE, PERFORMER_IDS_SHAPE } from "./item.ts";
 import { KIND, kindsOf } from "./kind.ts";
-import { isItemRejection, isTimeout, sceneItem } from "./write-scenes.ts";
+import { isItemRejection, sceneItem } from "./write-scenes.ts";
 import { refreshTrending } from "./trending.ts";
 import { noteKeyAnswer, noteSetup } from "../status/setup.ts";
 import { dropOrphanTally, emptyTally, flushRecounted, flushTally, promoteTally, readMeta, recountCursor, recountDue, recountStep, startTally, tallyItems, type RecountResult } from "../stash/counts.ts";

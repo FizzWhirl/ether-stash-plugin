@@ -15,6 +15,7 @@ import { STATUS_PAGE, type StatusPage } from "../src/status/page.ts";
 import { etherBrowse } from "../src/testing/ether-browse.ts";
 import { MemoryHost } from "../src/testing/memory-host.ts";
 import { restartInstanceForTest } from "../src/instance-memory.ts";
+import { failSetupRead } from "./status-helpers.ts";
 
 const manifest = JSON.parse(await readFile(new URL("../manifest.json", import.meta.url), "utf8"));
 
@@ -90,6 +91,21 @@ describe("set-up's last two steps with Kodi", () => {
     await resolved(h, SCENE);
     assert.equal(await wizard(h, "play"), false);
   });
+
+  for (const half of ["asks to play", "is handed what it asked for"] as const) {
+    it(`keeps every step done when the read of them fails once as Kodi ${half}`, async () => {
+      const h = await install();
+      await kodi(h, SCENE);
+      await post(h, `${ADAPTER_PREFIX}/graphql`, { query: "query Version { version { version } }" }, { "X-Ether-Viewer": "7" });
+      restartInstanceForTest(h);
+      const had = JSON.parse((await h.kv.get("setup/progress"))!);
+      failSetupRead(h);
+      if (half === "asks to play") await kodi(h, OTHER);
+      else await resolved(h, SCENE);
+      for (const [name, value] of Object.entries(had)) if (name !== "kodiScene") assert.equal(JSON.parse((await h.kv.get("setup/progress"))!)[name], value, name);
+      assert.equal(await step(h, "stashflow"), "Done");
+    });
+  }
 
   it("costs nothing once a Play is recorded", async () => {
     const h = await install();
