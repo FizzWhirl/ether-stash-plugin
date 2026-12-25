@@ -1684,3 +1684,9 @@ Performer, Studio or Tag take StashDB ids only. No kind item field or manifest p
 - **`stash/paging.ts` in four, a move alone:** `random-scenes.ts` (a random order: `randomPage`, which also answers a list no random order can be had of in time, from the
   newest-first page it is handed; `drawn`, `randomSeed`), `estimates.ts` (how many Scenes a list holds), `scene-browse.ts` (Ether's browse, its cursors and bounds, the
   Scenes left out here), and the pages themselves. Random order reads through the second and third, so those had to leave `paging.ts` too, or the two would import each other.
+- **Leaf modules:** `making-room.ts` (`putMakingRoom`, `trim`) and `plugin-id.ts` (`PLUGIN_ID`), so that `kv-records.ts` imports no Play; `AgesAsked` is in `host.ts`, beside the
+  query that carries it. Import cycles, the modules in the largest: 14 before, `kv-records.ts` among them, and 5 after, without it; type-only imports counted, 126 and 92.
+- **`sameOnEveryRoute` runs two more routes:** "never played" by a Viewer with 300 played Scenes that would pass the filter (more than one browse can leave out), and the list
+  scrolled three Scenes a page. Neither found a fault. Seen to fail with the Scenes left out let through, and with a page of a scroll skipped.
+- **One name, one thing:** `list-places.ts` has `ListPlaces` and `keptSoFar`, `stretches.ts` `isAtOrPast`, `by-ids.ts` `comparatorOf`, `random-scenes.ts` `stretchOrder`;
+  `Places` is `places.ts`'s and `orderOf` `search-orders.ts`'s.

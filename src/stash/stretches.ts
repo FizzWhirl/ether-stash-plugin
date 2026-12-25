@@ -7,7 +7,7 @@ import { readPlace, type Place } from "./places.ts";
 
 /** Ether's order, newest first: dated after 1970, before it, then undated; then by id. */
 const segment = (released: number) => (released > 0 ? 0 : released < 0 ? 1 : 2);
-function reached(item: KindItemInput, place: Place): boolean {
+function isAtOrPast(item: KindItemInput, place: Place): boolean {
   const at = item.released ?? 0;
   const by = segment(at) - segment(place.released) || place.released - at;
   return by !== 0 ? by > 0 : item.id > place.id;
@@ -51,7 +51,7 @@ export function stretchesOf({ places, step, batch, dates, cursor, browse }: Cut)
     if (empty.some(([from, to]) => n >= from && n < to)) return [];
     const start = cut(n);
     const end = cut(n + 1);
-    const over = (item: KindItemInput) => (end ? reached(item, end) : dates !== undefined && (item.released ?? 0) < dates[0]);
+    const over = (item: KindItemInput) => (end ? isAtOrPast(item, end) : dates !== undefined && (item.released ?? 0) < dates[0]);
     const out: KindItemInput[] = [];
     let from = start ? cursor(start.released, start.id) : dates ? cursor(dates[1]) : undefined;
     for (;;) {
@@ -73,7 +73,7 @@ export function stretchesOf({ places, step, batch, dates, cursor, browse }: Cut)
     let hi = count;
     while (hi - lo > 1) {
       const mid = (lo + hi) >> 1;
-      if (reached(item, cut(mid)!)) lo = mid;
+      if (isAtOrPast(item, cut(mid)!)) lo = mid;
       else hi = mid;
     }
     return lo;

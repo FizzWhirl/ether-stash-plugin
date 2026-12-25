@@ -9,7 +9,7 @@
 // Each key
 // holds at most `RELEASE_BUCKET_BYTES` (32 MiB in all, about 23,000 Scenes with 5 Releases each):
 // past that, Scenes with nothing found and then those used longest ago are dropped, and searched
-// again when next played (`trim`).
+// again when next played (`trim`, `making-room.ts`).
 //
 // **A Pack Release is kept short** (`PackFileRef`, spec "Short Pack Releases"): the Pack's key,
 // the chosen file's index and what the checks found, about 100 bytes against about 360 in full.
@@ -26,7 +26,8 @@
 
 import type { Host, KvService } from "../host.ts";
 import type { WhyCounts } from "../matching/rule-f.ts";
-import { isQuotaError, RELEASE_BUCKET_BYTES, StorageFull } from "../storage.ts";
+import { RELEASES, trim } from "../making-room.ts";
+import { isQuotaError, RELEASE_BUCKET_BYTES } from "../storage.ts";
 import { PackStore, type ReadPack } from "./pack-store.ts";
 import { PutAside } from "./put-aside.ts";
 import { debridTorrent, hashText, keptKeyOf, type Candidate } from "./search.ts";
@@ -110,8 +111,6 @@ export interface MissNote {
 /** At most this many hint names are kept per Scene. */
 export const MAX_HINT_NAMES = 5;
 
-const PREFIX = "releases/";
-
 /**
  * The storage key for a Scene: one of 256, from an FNV-1a hash of its whole id (2026-11-27). Until
  * then it was the id's first two hex digits, but StashDB's newer ids are time-ordered (UUIDv7) and
@@ -122,7 +121,7 @@ export function bucketOf(sceneId: string): string {
   const id = sceneId.toLowerCase();
   let h = 0x811c9dc5;
   for (let i = 0; i < id.length; i++) h = Math.imul(h ^ id.charCodeAt(i), 0x01000193);
-  return PREFIX + ((h >>> 0) & 0xff).toString(16).padStart(2, "0");
+  return RELEASES + ((h >>> 0) & 0xff).toString(16).padStart(2, "0");
 }
 
 /**
@@ -226,32 +225,6 @@ function compact(c: Candidate): Candidate {
   // Ether's torrent descriptor is only needed when there is nothing else to open the torrent by.
   if (out.infoHash || out.magnet) delete out.torrentRef;
   return out;
-}
-
-/** When a record was last used: played, searched or hinted (ms). */
-const lastUsed = (r: KeptRecord) => Math.max(r.servedAt ?? 0, r.checkedAt ?? 0, r.hintedAt ?? 0);
-
-/**
- * Drop records from a bucket until its JSON is at most `target` characters: Scenes with nothing
- * found first (cheapest to find again), then the ones used longest ago. `keep` (one id or several)
- * is never dropped.
- * Returns how many were dropped.
- */
-export function trim(bucket: Record<string, KeptRecord>, target: number, keep?: string | ReadonlySet<string>): number {
-  let size = JSON.stringify(bucket).length;
-  if (size <= target) return 0;
-  const order = Object.entries(bucket)
-    .filter(([id]) => (typeof keep === "string" ? id !== keep : !keep?.has(id)))
-    .sort(([, a], [, b]) => (a.releases.length > 0 ? 1 : 0) - (b.releases.length > 0 ? 1 : 0) || lastUsed(a) - lastUsed(b));
-  let dropped = 0;
-  for (const [id, record] of order) {
-    if (size <= target) break;
-    // The record's own text, its key and the comma: close enough to stop at the right place.
-    size -= JSON.stringify(record).length + id.length + 4;
-    delete bucket[id];
-    dropped++;
-  }
-  return dropped;
 }
 
 /** The number of Scenes with a record and with Releases, from a bucket's text without parsing it. */
@@ -480,35 +453,11 @@ export class ReleaseStore {
     return written;
   }
 
-  /**
-   * Free about `bytes` by halving buckets, starting at a random one so repeated calls spread out.
-   * Only called when a put has already failed for quota. Returns the bytes freed.
-   */
-  async shed(bytes: number): Promise<number> {
-    const start = Math.floor(Math.random() * 256);
-    let freed = 0;
-    for (let i = 0; i < 256 && freed < bytes; i++) {
-      const key = PREFIX + ((start + i) % 256).toString(16).padStart(2, "0");
-      const raw = await this.kv.get(key);
-      if (!raw) continue;
-      const bucket = await this.bucket(key);
-      if (trim(bucket, raw.length / 2) === 0) continue;
-      const text = JSON.stringify(bucket);
-      try {
-        await this.kv.put(key, text);
-        freed += raw.length - text.length;
-      } catch {
-        // A smaller value cannot exceed the quota; a busy store is someone else's write.
-      }
-    }
-    return freed;
-  }
-
   /** How many Scenes have a record, and how many of those have Releases (reads all 256 keys). */
   async counts(): Promise<{ scenes: number; available: number }> {
     const total = { scenes: 0, available: 0 };
     for (let i = 0; i < 256; i++) {
-      const raw = await this.kv.get(PREFIX + i.toString(16).padStart(2, "0"));
+      const raw = await this.kv.get(RELEASES + i.toString(16).padStart(2, "0"));
       if (!raw) continue;
       const c = countIn(raw);
       total.scenes += c.scenes;
@@ -542,28 +491,5 @@ export class ReleaseStore {
       for (const id of ids) if (startsNow(bucket[id])) available.add(id);
     }
     return available;
-  }
-}
-
-/** How much `putMakingRoom` frees before trying again. */
-export const ROOM_BYTES = 1024 * 1024;
-
-/**
- * Put a value that must not be dropped (a Viewer's own data, the catalogue's state). If storage is
- * full, drop about 1 MiB of old Release records and try once more; then throw `StorageFull`.
- */
-export async function putMakingRoom(kv: KvService, key: string, value: string): Promise<void> {
-  try {
-    await kv.put(key, value);
-    return;
-  } catch (caught) {
-    if (!isQuotaError(caught)) throw caught;
-  }
-  await new ReleaseStore({ kv }).shed(ROOM_BYTES);
-  try {
-    await kv.put(key, value);
-  } catch (caught) {
-    if (isQuotaError(caught)) throw new StorageFull();
-    throw caught;
   }
 }

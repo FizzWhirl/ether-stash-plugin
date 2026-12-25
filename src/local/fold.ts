@@ -32,7 +32,7 @@ import { KIND } from "../catalogue/kind.ts";
 import { localSceneId } from "../catalogue/scene-id.ts";
 import type { Host, KindItemState, KvService } from "../host.ts";
 import { kvRecords } from "../kv-records.ts";
-import { putMakingRoom } from "../playback/store.ts";
+import { putMakingRoom } from "../making-room.ts";
 import type { StashScene } from "../stashdb/client.ts";
 import { forgetDeletedSceneVersion, moveVersion } from "../stash/versions.ts";
 import { etherStateOf, ViewerState, type EtherState, type Watched } from "../stash/viewer-state.ts";

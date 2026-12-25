@@ -9,7 +9,7 @@ import type { Response } from "../http.ts";
 import { answer, type GraphQLOptions, type GraphQLRequest } from "./graphql.ts";
 import { viewerAnswerBy } from "../lookups/lookups.ts";
 import { findScene } from "./scenes.ts";
-import { PLUGIN_ID } from "./stash-scene.ts";
+import { PLUGIN_ID } from "../plugin-id.ts";
 import { viewerOf } from "./viewer-state.ts";
 import { sweepEtherState } from "../scope/ether-touches.ts";
 import { noteLookedUp } from "../scope/seen.ts";

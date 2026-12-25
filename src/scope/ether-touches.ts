@@ -28,7 +28,7 @@
 import type { Host, KvService } from "../host.ts";
 import { KIND } from "../catalogue/kind.ts";
 import { isKeyed, kvRecords } from "../kv-records.ts";
-import { PLUGIN_ID } from "../stash/stash-scene.ts";
+import { PLUGIN_ID } from "../plugin-id.ts";
 import { APP_SERVED, noteSetup } from "../status/setup.ts";
 import { readThrough, sweepDuePages, type DueList, type DueRead } from "./due.ts";
 import { fnv1a } from "../local/store.ts";

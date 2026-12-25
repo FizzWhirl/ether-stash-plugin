@@ -408,7 +408,38 @@ export interface BrowseFacetAlt {
   values: string[];
 }
 
-import type { AgesAsked } from "./stash/age-query.ts";
+/**
+ * An Age in the Scene asked of the Performers of some genders: what a list asks, before it is
+ * written as a browse. A query carries these as they were asked (`KindBrowseQuery.ages`), and
+ * everything that needs them reads them from there (`stash/age-query.ts`): `writeAges` for Ether, the walk and the
+ * saved-filter check, `agesCounted` for the Scene counts. Nothing reads an age back out of the
+ * ranges written for Ether, so a question cannot be asked here that the counts do not know of.
+ */
+export interface AgesAsked {
+  /** StashDB's genders (`AGE_FIELDS`' keys, `catalogue/item.ts`) whose Performers are asked. */
+  genders: string[];
+  /** Every one with a known age is at least `lo` and at most `hi`, and the Scene has one of them with a known age. */
+  lo: number;
+  hi: number;
+  /**
+   * The opposite question ("no men over 50"): none is known to be `lo` to `hi`, and a Scene
+   * without the genders passes. `holes` and `strict` do not apply.
+   */
+  not?: boolean;
+  /**
+   * With `not`, a gender left out altogether ("no men"): the Scene credits no Performer of these
+   * genders, whatever the age and whether or not it is known. `lo` and `hi` are not read.
+   */
+  atAll?: boolean;
+  /**
+   * Ages between `lo` and `hi` that none may have ("not between", "not equals"). Two numbers a
+   * gender cannot say who is between them, so these are asked of the text `ages`: the ages of the
+   * Featured Performers, whatever `genders` says.
+   */
+  holes?: number[];
+  /** A Scene with a Performer of these genders whose age is not known is left out. */
+  strict?: boolean;
+}
 
 /**
  * A browse as Ether takes it: any-of groups as `{field, values}` (ether#767) or, across fields,
