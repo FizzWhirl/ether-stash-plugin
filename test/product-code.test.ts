@@ -35,12 +35,17 @@ describe("the product code of a JAV title", () => {
     readsAs(Object.fromEntries(unread.map((s) => [s, null])), (s) => productCode(s, null));
   });
 
+  it("is read from the title when there is no external_id, a split number joined", () => {
+    readsAs({ "QXZV-012-02: Harbour": "QXZV-1202", "QX-01-078: Harbour": "QX-1078", "QXZV751-06: Harbour": "QXZV751-06" }, (s) => productCode(null, s));
+  });
+
   it("at a title's start is read whole or not at all", () => {
     readsAs({
       "QXZV-00751: Harbour": "QXZV-00751",
       "Qxzv-633Ai - Harbour": "Qxzv-633Ai",
       "QXZV751-06: Harbour": "QXZV751-06",
-      "QXZV-012-02: Harbour": "QXZV-01202",
+      "QXZV-012-02: Harbour": "QXZV-012-02", // StashDB's title as likely as ThePornDB's
+      "QX-01-078: Harbour": null,
       "QXZV-2023-01-10 Harbour": null,
       "QXZV-1080p Harbour": null,
       "Harbour-101: Lights": null, // seven letters: a word as likely as a label
@@ -60,6 +65,9 @@ describe("the product code a release name starts with", () => {
   it("is read in the same shapes, a dashed part always a part", () => {
     readsAs({
       "[FHD] QXZV-633AI x": "QXZV-633AI",
+      "QXZV-633 AI x": "QXZV-633AI",
+      "QXZV-633-AI x": "QXZV-633AI",
+      "QXZV-633 Ai Kawa x": "QXZV-633",
       "QXZV-0751 x": "QXZV-751",
       "QXZV-012-02 x": "QXZV012-02",
       "QXZVABC-4535 x": "QXZVABC-4535",

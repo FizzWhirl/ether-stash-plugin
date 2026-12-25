@@ -108,7 +108,8 @@ describe("JAV titles and movies from ThePornDB", () => {
     // As `/movies?q=SSIS` answered on 2026-12-23: typed `Movie`, the code in the title and `external_id`; its `/jav` twin dated four days later.
     const twin = entry(19, "JAV", "SSIS-196: Chemistry After Work", kmp, "2026-12-17", "ssis-196");
     const copies = [entry(20, "Movie", "Ssis-196 - Chemistry After Work", kmp, "2026-12-13", "ssis-196"), entry(21, "Movie", "SAVR-01300: Chemistry At Night", kmp, "2026-12-13", "savr1300"),
-      entry(26, "Movie", "Ssis-196Ai - Chemistry Remastered", kmp, "2026-12-13", "ssis-196ai"), entry(27, "Movie", "SSIS196-02: Chemistry, Part Two", kmp, "2026-12-13", "ssis196-02")];
+      entry(26, "Movie", "Ssis-196Ai - Chemistry Remastered", kmp, "2026-12-13", "ssis-196ai"), entry(27, "Movie", "SSIS196-02: Chemistry, Part Two", kmp, "2026-12-13", "ssis196-02"),
+      entry(28, "Movie", "SSIS-01-960: Chemistry By Night", kmp, "2026-12-13", "ssis-01-960")];
     // Movies: a shop's number, a title with no code, and a code that is not the title's.
     const films = [
       entry(22, "Movie", "Japanese Chemistry", kmp, "2026-12-12", "dvd57059"),

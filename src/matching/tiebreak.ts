@@ -46,7 +46,7 @@ function signal(facts: SceneFacts, path: string, ruled: boolean): number {
   const gap = dayGap(facts, path);
   if (gap !== null && gap <= 31) s += 3;
   if (studioMatches(facts, path)) s += 2;
-  if (codeMatches(facts, path)) s += 8;
+  if (codeMatches(facts, path, true)) s += 8;
   if (sharedRun(facts, path) >= 8) s += 3;
   return s;
 }
@@ -319,7 +319,7 @@ export function checkPick(facts: SceneFacts, file: ReleaseFile, pack: ReleaseFil
   if (!isVideoFile(file)) return { ok: false, why: "not a video file" };
   const name = basename(file.path);
   // A Scene code settles it for the rule (`packFileScore`), numbers and dates included.
-  const code = codeMatches(facts, file.path);
+  const code = codeMatches(facts, file.path, true);
   const agree = numbersAgree(facts, file.path);
   if (!code && agree < 0) return { ok: false, why: "a scene or part number disagrees" };
   // A number run into a squashed name, as the rule reads it: `jessicaryan_slaveorders2` is not

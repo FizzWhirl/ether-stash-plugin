@@ -388,7 +388,7 @@ function namesOtherPerformer(facts: SceneFacts, path: string): boolean {
  * exact date (8), a strong title (4) or a rule (f) one (2), the Studio (2), each agreeing number (1).
  */
 export function packFileScore(facts: SceneFacts, path: string): number | null {
-  if (codeMatches(facts, path)) return 16;
+  if (codeMatches(facts, path, true)) return 16;
   // A title naming its Performer, matched only on the rest of the title in a file named for
   // someone else: refused (`namesOtherPerformer`).
   if (namesOtherPerformer(facts, path) && !studioMatches(facts, path) && !dateNear(facts.date, path, 1)) return null;

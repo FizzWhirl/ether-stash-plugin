@@ -8,10 +8,12 @@
 //   groups whose first ends in digits (`FC2-PPV`);
 // - letters straight after the number (`RMD-633AI`, `SGKI-104A`) and a part number of two digits
 //   (`JKSR751-06`) belong to the code: with and without them are different titles. A `C` there marks
-//   subtitles, so a title's is not read;
+//   subtitles, so a title's is not read. A release name may set `AI` apart (`RMD-633 AI`), in
+//   capitals, as `Ai` is a first name;
 // - ThePornDB splits some of its five-digit numbers with a dash (`SW-01-078` is SW-01078,
 //   `SAVR-012-02` SAVR-01202, between its neighbours' numbers): a dashed number of five digits
-//   starting with 0. A release name does not, so there `-02` is a part.
+//   starting with 0. Only ThePornDB's `external_id` and title are read so (`productCode`): in
+//   StashDB's code or a release name `-02` is a part.
 // Not read, as a shop's own number looks the same: a number of one or two digits (`HUSR21-3`), a
 // digit inside the label (`J99P-138`, as the shop's `h113sl-014`), digits before a label whose
 // number is padded to five (`15ald-00730`), a label of one letter.
@@ -34,16 +36,17 @@ function shapesOf(place: Place) {
   return {
     split: new RegExp(`^(\\d?${label})-(0\\d*)-(\\d+)${end}`),
     part: new RegExp(`^(\\d{0,3}${label})-?(\\d{3,6})-(\\d{2})${end}`),
-    plain: new RegExp(`^(\\d{0,3}${label}|[A-Za-z]{1,6}\\d{1,3})-(\\d{3,6})(${LETTERS})?${end}`),
+    plain: new RegExp(`^(\\d{0,3}${label}|[A-Za-z]{1,6}\\d{1,3})-(\\d{3,6})(${LETTERS}${place === "release" ? "|[-_ ]AI" : ""})?${end}`),
     grouped: new RegExp(`^([A-Za-z]{1,6}\\d{1,3}-[A-Za-z]{2,6})-(\\d{3,8})${end}`),
     joined: new RegExp(`^(${label})(\\d{3,6})(${LETTERS})?${end}`),
   };
 }
 const SHAPES = { title: shapesOf("title"), alone: shapesOf("alone"), release: shapesOf("release") };
 
-function readCode(text: string, place: Place): { code: CodeParts; written: string } | null {
+/** `splits`: a number split with a dash is joined, as ThePornDB's own. */
+function readCode(text: string, place: Place, splits = false): { code: CodeParts; written: string } | null {
   const shapes = SHAPES[place];
-  const split = place === "release" ? null : shapes.split.exec(text);
+  const split = splits ? shapes.split.exec(text) : null;
   if (split && split[2]!.length + split[3]!.length === 5) {
     const number = split[2]! + split[3]!;
     return { code: { label: split[1]!, number, letters: "", part: "" }, written: `${split[1]}-${number}` };
@@ -53,7 +56,7 @@ function readCode(text: string, place: Place): { code: CodeParts; written: strin
   // A code with no dash is one only where nothing else can stand.
   const m = shapes.plain.exec(text) ?? shapes.grouped.exec(text) ?? (place === "alone" ? shapes.joined.exec(text) : null);
   if (!m || (/^\d/.test(m[1]!) && /^0\d{4}/.test(m[2]!))) return null;
-  return { code: { label: m[1]!, number: m[2]!, letters: m[3] ?? "", part: "" }, written: m[0] };
+  return { code: { label: m[1]!, number: m[2]!, letters: (m[3] ?? "").replace(/^[-_ ]/, ""), part: "" }, written: m[0] };
 }
 
 const significant = (number: string): string => number.replace(/^0+/, "");
@@ -68,14 +71,14 @@ function writtenCode({ label, number, letters, part }: CodeParts): string {
   return part ? `${label.toUpperCase()}${digits}-${part}` : `${label.toUpperCase()}-${digits}${letters.toUpperCase()}`;
 }
 
-/** The code a title starts with, as the title writes it (`MIDE-709`), a split number joined; null when none. */
+/** The code a title starts with, as the title writes it (`MIDE-709`); null when none. */
 export function titleCode(title: string): string | null {
   return readCode(title.trim(), "title")?.written ?? null;
 }
 
-/** A code given alone (`savr-01242`), or else the one a title starts with, as `writtenCode` writes it; null when neither has one. */
+/** ThePornDB's code of a JAV title: one given alone (`savr-01242`), or else the one a title starts with, as `writtenCode` writes it; null when neither has one. */
 export function productCode(code: string | null | undefined, title: string | null | undefined): string | null {
-  const read = readCode((code ?? "").trim(), "alone") ?? readCode((title ?? "").trim(), "title");
+  const read = readCode((code ?? "").trim(), "alone", true) ?? readCode((title ?? "").trim(), "title", true);
   return read ? writtenCode(read.code) : null;
 }
 
@@ -92,17 +95,26 @@ export function sameProductCode(a: string | null | undefined, b: string | null |
 }
 
 /** A part number after a code in a release name (`-06`), not the start of a date (`-26-05-10`) or a disc of one digit. */
-const PART_AFTER = "[-_]\\d{2}(?![a-z0-9]|[-_.]\\d{2}(?!\\d))";
+const PART_AFTER = "[-_]\\d{2}(?![A-Za-z0-9]|[-_.]\\d{2}(?!\\d))";
+/** `AI` set apart from the number, in capitals. */
+const AI_APART = "[-_ ]AI(?![A-Za-z0-9])";
+
+/** What a name is besides its text: a `file` in a Pack, and whether a Performer's name has the word Ai (`aiNamed`), so an `AI` set apart may be theirs. */
+export interface CodedName { file?: boolean; aiNamed?: boolean }
 
 /**
  * Whether a release name carries a dashed product code, padded with any zeros, its part and letters
- * the same; null when `code` is not one (the caller compares its words then).
+ * the same; null when `code` is not one (the caller compares its words then). A `file`'s part number
+ * (`ABC-123-01`) is a piece of the whole title, as `-A` and `-CD1` are.
  */
-export function nameCarriesCode(code: string, release: string): boolean | null {
+export function nameCarriesCode(code: string, release: string, { file = false, aiNamed = false }: CodedName = {}): boolean | null {
   const read = /-/.test(code) ? readCode(code.trim(), "alone")?.code : null;
   if (!read) return null;
   const { label, number, letters, part } = read;
-  const label_ = label.toLowerCase().replace("-", "[^a-z0-9]*");
-  const after = part ? `(?=${PART_AFTER})[-_]${part}` : `${letters.toLowerCase()}(?![a-z0-9]|${PART_AFTER})`;
-  return new RegExp(`(?<![a-z0-9])${label_}[^a-z0-9]*(?=\\d{3})0*${significant(number)}${after}`).test(release.toLowerCase());
+  const anyCase = (s: string) => s.replace(/[A-Za-z]/g, (c) => `[${c.toUpperCase()}${c.toLowerCase()}]`);
+  const other = [...(file ? [] : [PART_AFTER]), ...(aiNamed ? [] : [AI_APART])].map((s) => `|${s}`).join("");
+  let after = `${anyCase(letters)}(?![A-Za-z0-9]${other})`;
+  if (part) after = `[-_. ]${part}(?![A-Za-z0-9]|[-_. ]\\d{2}(?!\\d))`;
+  else if (/^ai$/i.test(letters)) after = `(?:${anyCase(letters)}(?![A-Za-z0-9])${aiNamed ? "" : `|${AI_APART}`})`;
+  return new RegExp(`(?<![A-Za-z0-9])${anyCase(label).replace("-", "[^A-Za-z0-9]*")}[^A-Za-z0-9]*(?=\\d{3})0*${significant(number)}${after}`).test(release);
 }

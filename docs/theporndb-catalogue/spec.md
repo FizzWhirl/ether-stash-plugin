@@ -347,7 +347,8 @@ Scene. A key removed leaves its Scenes in place, no longer synced.
   them): letters after the number (`AI`, a piece's letter), a two-digit part, digits before or
   after a label's letters, a grouped label, labels of seven and eight letters (not at a title's
   start), and the five-digit numbers ThePornDB splits with a dash (`SAVR-012-02` is SAVR-1202). A
-  part and its whole never Match each other, and a release's number may have any leading zeros.
+  part and its whole never Match each other (in a Pack, a file numbered as a part is the whole
+  title's too), and a release's number may have any leading zeros.
   Left unread, as a shop's own number looks the same: one- and two-digit numbers, a digit inside
   the label, a padded number after a digit-led label, one-letter labels. A kept JAV title's code is
   read again when ThePornDB's entry is next fetched; until then a title without one is read from its title.
