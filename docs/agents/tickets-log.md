@@ -1699,8 +1699,9 @@ Performer, Studio or Tag take StashDB ids only. No kind item field or manifest p
 - **What a list remembers goes when a Scene is written or removed** (`catalogue/scene-writes.ts`, which every such write goes through): the stamp has a mark beside Ether's count and
   StashDB's last sync, neither of which moves when one Scene comes as another goes. At most one write of 13 bytes in five minutes an instance, and one KV read a minute for each Viewer.
   A list is behind by a minute after the first change, and by up to five more for those that follow it. A step killed by Ether before its mark leaves it to the next write.
-- **The places a list reached outlast the mark** (`recallPlaces`, `stash/positions.ts`): Ether's cursor names a sort value and an item, not how many come before. The remembered end, the
-  count and the remembered Scenes go. The mark moves about once in five minutes while Scenes are written; the first page asked after it, at 25 a page, takes 2 or 3 browses however deep
+- **The places a list reached outlast the mark** (`recallPlaces`, `stash/positions.ts`): a page ends on a cursor of its last Scene's sort value and ref (`afterScene`,
+  `stash/paging.ts`), not on how many come before, so a Scene that leaves, moves or comes there costs no other its turn. By **Date added** a walked list still counts: Ether gives no added
+  time with a Scene, so one that leaves the stretch just read hides another until page 1 is asked. The remembered end, the count and the remembered Scenes go. The mark moves about once in five minutes while Scenes are written; the first page asked after it, at 25 a page, takes 2 browses however deep
   (page 5, 25, 60 or 100; a browse is about 0.35 s), and one past the end 4 or 5, or 7 where Ether is asked no total (`test/deep-pages.test.ts`). Page 1 starts the list afresh. A page with no
   place near it reads up to there 1,000 Scenes a browse where Ether answers the list; a walked list is read page by page, its places saved every 5, so a page refused goes on when asked again.
   A walked list by age shows past its end nothing that came above the places reached, until page 1 is asked.
