@@ -31,7 +31,7 @@ export const RECENT_DAYS_SETTING = "recentDays";
 export const THEPORNDB_RECENT_DAYS_SETTING = "theporndbRecentDays";
 /** The Recent days while unset: the schema's default too (Ether's drawer cannot leave a number empty). */
 export const DEFAULT_RECENT_DAYS = 30;
-/** At most this many Recent days: a ThePornDB day is about 155 requests (ADR-0008: 3,860 Scenes on 2026-12-01). */
+/** At most this many Recent days: a ThePornDB day is up to about 155 requests (ADR-0008: 3,860 Scenes on 2026-12-01). */
 export const MOST_RECENT_DAYS = 365;
 
 export type StashDbScope = { kind: "whole" } | { kind: "fromYear"; year: number } | { kind: "recent"; days: number };

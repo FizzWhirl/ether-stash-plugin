@@ -43,7 +43,7 @@ describe("the Diagnostics page", () => {
     const { h, reads } = counted();
     const body = await page(h);
     const d = body.data;
-    assert.equal(value(d.catalogue, "error"), "None since the last finished sync");
+    assert.deepEqual(d.catalogue.filter((r) => /sync error/.test(r.label)), [], "no source is connected");
     assert.equal(value(d.catalogue, "counts"), "Not counted yet");
     assert.equal(value(d.playback, "counted"), "Not counted yet: press Count Releases now");
     assert.equal(value(d.prepared, "retries"), "None");
@@ -62,6 +62,20 @@ describe("the Diagnostics page", () => {
     assert.equal(h.requests.length, 0);
     // A fresh install's page writes nothing.
     assert.equal((h.kv.list("") as string[]).length, 0);
+  });
+
+  it("has a sync error row for each connected source, and for no other", async () => {
+    for (const [keys, labels] of [
+      [["stashdbApiKey"], ["Last StashDB sync error"]],
+      [["theporndbApiKey"], ["Last ThePornDB sync error"]],
+      [["stashdbApiKey", "theporndbApiKey"], ["Last StashDB sync error", "Last ThePornDB sync error"]],
+    ] as const) {
+      const { h } = counted();
+      for (const key of keys) h.secrets.set(key, "k");
+      const rows = (await page(h)).data.catalogue.filter((r) => /sync error/.test(r.label));
+      assert.deepEqual(rows.map((r) => r.label), labels);
+      assert.ok(rows.every((r) => r.value === "None since the last finished sync"));
+    }
   });
 
   it("holds every number that left Status, from small keys only, never the Release buckets", async () => {

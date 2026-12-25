@@ -1604,6 +1604,19 @@ Performer, Studio or Tag take StashDB ids only. No kind item field or manifest p
 - **The feed's creator-site Scene** was written before its keep, and stayed when the keep left it out. It is now written once, by the keep; one whose keep
   failed after its Release was stored is kept by the next try, which finds the Release and no item.
 - **Moved:** `CatalogueState`, `readState`, `emptyState`, `Run`, `Task` to `catalogue/state.ts`; `asJobHost`, `ADAPTER_ONLY` to `job-host.ts`; `kindsOf` to `catalogue/kind.ts`.
+## #186 Faults a run of the whole add-on found (2026-12-25)
+
+- **Replies to Ether** (`forEther`, `plugin.ts`): every `/ether/` route's JSON leaves as an object. A list of the routes Ether parses
+  (`PARSED_BY_ETHER`) had missed, one after another: schedules and events (until 2026-11-22 the hourly sync never started from its schedule), configure (#196: every
+  save a 500 on Ether v0.4.1), and health, since v1.0.0: `CheckHealth` drops a string without an error and shows Healthy. A kind's resolve had
+  failed so on v0.3.16. `test/plugin.test.ts` asks each route.
+- **A search scrolled** (`stash/scroll.ts`, `stash/scroll/<hex>`): each page's Scenes are remembered per Viewer and search; once the list
+  grew, a page is the first Scenes no other page showed. Page 1 begins again. `FoundScenesAsked.kept` tells it that the list grew. No request more, and page 1
+  is read as before with one small write. Seams: `lookupCases` (each source alone), `test/lookups.test.ts` (both keys), `test/search-scroll.test.ts` (a list too long to read from its top).
+  A Studio's, Performer's or Tag's page in another order than by date is not covered: it is walked by cursor, not from its top.
+- **`lookups/widened-at`** (`lookups/widened.ts`): a settings save that lets more in ends the day every stored answer stands. A save that lets less in does not.
+- **`trending`** is taken out before a source is asked, and without a trending list kept it is searched in titles, not read for names.
+- **Requests a day:** 84 measured for a new day, JAV titles and movies on; 155 is a day a month old (ADR-0008).
 - No kind item field or manifest permission added.
 ## #174 Random order reaches every Scene (2026-12-25)
 

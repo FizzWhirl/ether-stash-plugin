@@ -30,7 +30,7 @@ function install(settings: Record<string, unknown>, state?: unknown) {
 }
 
 const post = async (h: MemoryHost, path: string) => (await handle({ method: "POST", path, body: JSON.stringify({ step: "build", fields: {} }) }, h)).body as unknown as { ok: boolean; detail: string };
-const health = async (h: MemoryHost) => JSON.parse((await handle({ method: "GET", path: "/ether/health" }, h)).body as string) as { status: string; reason: string };
+const health = async (h: MemoryHost) => (await handle({ method: "GET", path: "/ether/health" }, h)).body as { status: string; reason: string };
 
 describe("a StashDB key with no Scope chosen", () => {
   for (const [what, settings] of [

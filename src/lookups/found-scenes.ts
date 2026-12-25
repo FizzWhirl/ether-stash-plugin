@@ -6,6 +6,7 @@
 
 import type { Host } from "../host.ts";
 import { lookUpFoundScenes, viewerAnswerBy, type FoundScenesAsked, type HeldDay } from "./lookups.ts";
+import { trendingWord } from "../stash/scenes.ts";
 import { stashDbLookups } from "../stashdb/lookups.ts";
 import { thePornDBLookups } from "../theporndb/on-demand.ts";
 
@@ -18,5 +19,9 @@ export function askForFoundScenes(
   heldDay?: HeldDay,
   now = Date.now(),
 ): Promise<FoundScenesAsked> {
-  return lookUpFoundScenes(host, [stashDbLookups, thePornDBLookups], filter, criteria, answerBy, now, heldDay);
+  // "trending" is a list's name, never a word to look up; the built-in saved filter sends it alone,
+  // and that list is what is held of it (`catalogue/trending.ts`).
+  const { trending, rest: q } = trendingWord(filter.q ?? "");
+  if (trending && q === "") return Promise.resolve({ grew: false, total: null });
+  return lookUpFoundScenes(host, [stashDbLookups, thePornDBLookups], { ...filter, q }, criteria, answerBy, now, heldDay);
 }

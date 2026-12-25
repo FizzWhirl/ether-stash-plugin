@@ -654,7 +654,6 @@ export async function sceneQuery(filter: FindFilter, sceneFilter: Record<string,
   // the lookup fails, or when the names would pass Ether's facet bound.
   let typed = filter.q?.trim() ?? "";
   // "trending" (or the sort): StashDB's trending Scenes, in their order (`catalogue/trending.ts`).
-  // Without a list kept yet, the word stays a word.
   // A listed Group (`groups.ts`) is a list too: within it, "trending" keeps its trending Scenes.
   let trending: string[] | null = ctx.listed ? [...ctx.listed] : null;
   const asked = trendingWord(typed);
@@ -672,7 +671,9 @@ export async function sceneQuery(filter: FindFilter, sceneFilter: Record<string,
   let anyGroups: Record<string, string[][]> | undefined;
   let leftText = false;
   let notTitle = false;
-  if (typed && ctx.understand) {
+  // Without a list kept yet, "trending" is looked for in titles alone, never read for names: that
+  // would look the list's name up at the sources as a word.
+  if (typed && ctx.understand && !trendingWord(typed).trending) {
     const meant = await ctx.understand(typed).catch(() => null);
     if (meant) {
       const all = { ...allFacets };

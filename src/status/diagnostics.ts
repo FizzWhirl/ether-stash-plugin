@@ -22,6 +22,10 @@
 import { readThePornDBSync, thePornDBSyncFailure } from "../theporndb/sync.ts";
 import { everythingLeftOut, type LeftOut } from "../theporndb/left-out.ts";
 import type { Host, KvUsage } from "../host.ts";
+import type { CatalogueSourceName } from "../catalogue/source.ts";
+import { isSaved } from "../secret.ts";
+import { readApiKey } from "../stashdb/key.ts";
+import { readThePornDBKey } from "../theporndb/key.ts";
 import { lastCallTiming } from "../catalogue/job.ts";
 import { readState, type CatalogueState } from "../catalogue/state.ts";
 import { n } from "../numbers.ts";
@@ -179,14 +183,15 @@ function leftOutLine(all: LeftOut[]): string {
 
 type ThePornDBError = NonNullable<Awaited<ReturnType<typeof thePornDBSyncFailure>>>;
 
-/** Each source's last sync error in full, how far it has synced, and the Scene counts (the facet numbers). */
-function catalogueRows(state: CatalogueState, thePornDB: ThePornDBError | null, meta: CountsMeta | null, now: number): Row[] {
+/** Each connected source's last sync error in full, how far StashDB has synced, and the Scene counts (the facet numbers). */
+function catalogueRows(state: CatalogueState, thePornDB: ThePornDBError | null, connected: Record<CatalogueSourceName, boolean>, meta: CountsMeta | null, now: number): Row[] {
   const rows: Row[] = [];
-  if (state.lastError) {
-    const at = whenIso(state.lastError.at, now);
-    rows.push(row("error", "Last StashDB sync error", `${at ? `${at}: ` : ""}${state.lastError.message}`, "negative"));
-  } else rows.push(row("error", "Last StashDB sync error", "None since the last finished sync", "positive"));
-  if (thePornDB) rows.push(row("theporndb-error", "Last ThePornDB sync error", `${when(thePornDB.failedAt, now)}: ${thePornDB.lastError}`, "negative"));
+  const errorRow = (key: string, label: string, error: string | null) => rows.push(error === null ? row(key, label, "None since the last finished sync", "positive") : row(key, label, error, "negative"));
+  if (connected.stashdb) {
+    const at = whenIso(state.lastError?.at ?? null, now);
+    errorRow("error", "Last StashDB sync error", state.lastError && `${at ? `${at}: ` : ""}${state.lastError.message}`);
+  }
+  if (connected.theporndb) errorRow("theporndb-error", "Last ThePornDB sync error", thePornDB && `${when(thePornDB.failedAt, now)}: ${thePornDB.lastError}`);
   const since = whenIso(state.scenesSince, now);
   if (since) rows.push(row("since", "Synced up to", since));
   // Recounted from Ether when a walk could not count them.
@@ -340,7 +345,7 @@ function storageRows(usage: KvUsage | null, keys: string[], playback: PlaybackSu
 /** The page: about a dozen small reads, no network. */
 export async function diagnosticsPage(host: Host, now = Date.now()): Promise<DiagnosticsPage> {
   const kv = host.kv;
-  const [state, meta, prewarm, minute, tried, playback, usage, keys, feed, learned, misses, packChecks, thePornDBFailure] = await Promise.all([
+  const [state, meta, prewarm, minute, tried, playback, usage, keys, feed, learned, misses, packChecks, thePornDBFailure, stashdb, theporndb] = await Promise.all([
     readState(host).catch(() => null),
     readMeta(kv).catch(() => null),
     readPrewarmState(kv),
@@ -354,9 +359,11 @@ export async function diagnosticsPage(host: Host, now = Date.now()): Promise<Dia
     readMisses(kv).catch(() => null),
     packChecksOutlook(host, now),
     thePornDBSyncFailure(host).catch(() => null),
+    isSaved(readApiKey(host)),
+    isSaved(readThePornDBKey(host)),
   ]);
 
-  const catalogue = catalogueRows(state ?? { version: 1, scenesSince: null, editsSince: null, run: null, lastError: null, lastFinished: null }, thePornDBFailure, meta, now);
+  const catalogue = catalogueRows(state ?? { version: 1, scenesSince: null, editsSince: null, run: null, lastError: null, lastFinished: null }, thePornDBFailure, { stashdb, theporndb }, meta, now);
 
   const without = await everythingLeftOut(kv, keys).catch(() => []);
   if (without.length > 0) catalogue.push(row("left-out", "ThePornDB failures", leftOutLine(without), "warning"));

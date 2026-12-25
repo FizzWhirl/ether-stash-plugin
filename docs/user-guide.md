@@ -106,7 +106,7 @@ Press **Build the Catalogue**.
 
 - **With StashDB,** the build starts within 15 minutes. The newest Scenes come first, and the whole of
   StashDB can be browsed within the first hour.
-- **With ThePornDB alone,** the first Scenes show within a minute. The 30 days take about 4 hours, because
+- **With ThePornDB alone,** the first Scenes show within a minute. The 30 days take 2 to 4 hours, because
   ThePornDB is asked only once every 3 seconds.
 
 It carries on when you close the drawer, so go on with the next steps. After the build, the Catalogue syncs
@@ -451,7 +451,7 @@ A wider one walks StashDB again.
 | **ThePornDB's JAV titles** | Off | Keeps titles from ThePornDB's JAV list as Scenes. |
 | **ThePornDB's movies** | Off | Keeps whole movies, each as one long Scene. |
 
-More days mean more waiting: a day is about 150 requests, 3 seconds apart. See
+More days mean more waiting: a day is 80 to 150 requests, 3 seconds apart, and older days are the fuller ones. See
 [What is imported from ThePornDB](upkeep.md#what-is-imported-from-theporndb).
 
 ### What to import

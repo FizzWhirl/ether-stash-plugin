@@ -28,7 +28,7 @@ async function page(h: MemoryHost): Promise<StatusPage> {
 }
 
 async function health(h: MemoryHost): Promise<{ status: string; reason: string }> {
-  return JSON.parse((await handle({ method: "GET", path: "/ether/health" }, h)).body as string) as { status: string; reason: string };
+  return (await handle({ method: "GET", path: "/ether/health" }, h)).body as { status: string; reason: string };
 }
 
 /** An install with a key and a Scope, set-up finished and nothing wrong. */

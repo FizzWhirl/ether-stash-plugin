@@ -69,7 +69,8 @@ export function workRows(s: WorkState, now: number, saved: Record<CatalogueSourc
   const listed = tasks.filter((t) => s.tasks[t.id]?.lastRanAt !== undefined || (t.sources ?? []).every((source) => saved[source]));
   return listed.map((t) => {
     const rec = s.tasks[t.id] ?? {};
-    const last = rec.lastRanAt === undefined ? "Not run yet" : `Last run ${relative(rec.lastRanAt, now)}`;
+    const never = rec.underWay ? "First run not finished yet" : "Not run yet";
+    const last = rec.lastRanAt === undefined ? never : `Last run ${relative(rec.lastRanAt, now)}`;
     const since = wantedSince(rec);
     const wanted = since === undefined ? "" : `; waiting ${span(now - since)}`;
     return { ...row(t.id, t.name, `${last}${wanted}`, late.has(t.id) ? "warning" : "default"), does: t.does };

@@ -60,6 +60,8 @@ supported. **Moving from 1.0 needs a reinstall.**
 
 ### Fixed
 
+- **Ether shows the add-on as needing attention** when it does, such as when a key was refused. It always said
+  Healthy.
 - **Play searches your indexers** for a Scene that was Prepared ahead with nothing found. It used to say no
   Release was found for up to an hour.
 - **Lists by your own history are whole.** Filters and sorts by plays, rating, O-count or resume stopped at

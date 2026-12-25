@@ -196,7 +196,7 @@ describe("health", () => {
 
   it("leaves through the router as Ether's JSON", async () => {
     const res = await handle({ method: "GET", path: "/ether/health" }, withKey());
-    assert.deepEqual(JSON.parse(res.body as string), { status: "ok", reason: "" });
+    assert.deepEqual(res.body, { status: "ok", reason: "" });
   });
 
   it("makes no network calls", async () => {

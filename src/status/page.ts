@@ -224,15 +224,16 @@ export async function statusPage(host: Host, now = Date.now()): Promise<StatusPa
     thePornDBSyncRow(host, now).catch(() => null),
   ]);
   // ThePornDB's figures, only while its token is saved: two reads (`catalogue-counts.ts`).
-  const [thePornDBRows, newScenes] = thePornDBKeySaved
-    ? await Promise.all([thePornDBCatalogueRows(host, now).catch(() => []), windowProgress(host, now).catch(() => undefined)])
-    : [[], undefined];
+  const [thePornDBRows, newDays] = thePornDBKeySaved
+    ? await Promise.all([thePornDBCatalogueRows(host, now).catch(() => []), windowProgress(host, now).catch((): Partial<Awaited<ReturnType<typeof windowProgress>>> => ({}))])
+    : [[], {}];
+  const { newScenes } = newDays;
   // With ThePornDB alone, its sync's figures stand for StashDB's: there are no Scene counts.
   const alone: ThePornDBOnlyCounts = !counts && thePornDBKeySaved ? await thePornDBOnlyCounts(host).catch(() => ({})) : {};
   const catalogueState = state ?? { version: 1, scenesSince: null, editsSince: null, run: null, lastError: null, lastFinished: null };
   const settings = await readSettings(host).catch(() => null);
   const scopeUnchosen = keySaved && settings !== null ? scopeMissing(settings) : null;
-  const setupFacts = { keySaved, thePornDBKeySaved, record, building: buildingNow(catalogueState), newScenes, stopped: keySaved ? stashDbStopped(catalogueState) : newScenesStopped(work, record), scopeMissing: scopeUnchosen, scope: scopeIn(settings ?? {}), ...(await indexersListed(host, record)) };
+  const setupFacts = { keySaved, thePornDBKeySaved, record, building: buildingNow(catalogueState), ...newDays, stopped: keySaved ? stashDbStopped(catalogueState) : newScenesStopped(work, record), scopeMissing: scopeUnchosen, scope: scopeIn(settings ?? {}), ...(await indexersListed(host, record)) };
   const progress = setupProgress(setupFacts);
   await noteFinished(host, record, progress, now);
   const setup = progress.steps.map((s) =>

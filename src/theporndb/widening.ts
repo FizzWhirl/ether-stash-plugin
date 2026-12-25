@@ -14,7 +14,7 @@
 //   Owner's decision, 2026-12-19): ThePornDB fills a day in over weeks, and `/changes` keeps only
 //   held Scenes current, so a day walked once misses what is added to it later. A re-walk keeps the
 //   Scenes not held yet through the same keep (filters, gap-fill), writing none it holds again; it
-//   is level 3, after every day of the window, newest first, about 155 requests each. The re-walk at
+//   is level 3, after every day of the window, newest first, up to about 155 requests each. The re-walk at
 //   30 days runs only while an untouched Scene that old is still kept by its date (the Rolling window
 //   or the Recent days longer than 30 days, `thePornDBKeptByDateDays`), else the Rolling window's pass would
 //   remove what it brought as it came (#67). A day first
@@ -29,7 +29,7 @@
 //   and the others go on.
 // - **30 as installed** (`DEFAULT_RECENT_DAYS`, the schema's default too), with StashDB's key too
 //   (the Owner's decisions, 2026-12-19, #45, and docs/stashdb-scopes Q3): a fresh install has the
-//   last month to browse, the newest first so the newest show at once (about 4,650 requests, 4 hours
+//   last month to browse, the newest first so the newest show at once (up to 4,650 requests, 4 hours
 //   at the pace, on a ThePornDB-only install), and with both keys StashDB's lag on its newest days is
 //   filled from ThePornDB. An Owner's 0 stops it.
 // - **Build the Catalogue** on a ThePornDB-only install (`catalogue/sync-now.ts`) is Run now on
@@ -389,18 +389,19 @@ export async function windowStep(host: Host, now: number): Promise<TaskStep> {
 }
 
 /**
- * The window's progress as the Status page and the set-up wizard show it, "3 of 7 days, 1,234
- * Scenes kept", and "; 2 days checked again" once any day of the last `LAST_AGE` was; null while it
- * is off. The days counted are those in the window now.
+ * The window's progress as set-up's facts take it (`SetupFacts`): `newScenes` as the Status page and
+ * the set-up wizard show it, "3 of 7 days, 1,234 Scenes kept", and "; 2 days checked again" once any
+ * day of the last `LAST_AGE` was, null while it is off; `newScenesDone` once every day was walked.
+ * The days counted are those in the window now.
  */
-export async function windowProgress(host: Host, now: number): Promise<string | null> {
+export async function windowProgress(host: Host, now: number): Promise<{ newScenes: string | null; newScenesDone?: boolean }> {
   const { days, state } = await daysToWalk(host, now);
-  if (days.length === 0) return null;
+  if (days.length === 0) return { newScenes: null };
   const walked = days.filter((d) => state.walked.includes(d)).length;
   const kept = state.total ?? 0;
   const again = Object.entries(state.again ?? {}).filter(([d, a]) => (a.times ?? 0) > 0 && ageOf(d, now) <= LAST_AGE).length;
   const said = `${n(walked)} of ${n(days.length)} ${days.length === 1 ? "day" : "days"}, ${n(kept)} ${kept === 1 ? "Scene" : "Scenes"} kept`;
-  return again > 0 ? `${said}; ${n(again)} ${again === 1 ? "day" : "days"} checked again` : said;
+  return { newScenes: again > 0 ? `${said}; ${n(again)} ${again === 1 ? "day" : "days"} checked again` : said, newScenesDone: walked === days.length };
 }
 
 /**

@@ -82,6 +82,28 @@ const studioPage = (t: LookupUnderTest, studio: string, page: number, perPage = 
 /** A moment between a Viewer's scrolls. */
 const scroll = () => mock.timers.setTime(Date.now() + 3_000);
 
+/** The titles a Viewer sees scrolling a list from its first page until a page is not full. */
+export async function scrolled(pageOf: (page: number) => Promise<string[]>, perPage: number): Promise<string[]> {
+  const shown: string[] = [];
+  for (let page = 1; ; page++) {
+    const got = await pageOf(page);
+    shown.push(...got);
+    if (got.length < perPage) return shown;
+    scroll();
+  }
+}
+
+/** Ether ranks a text search itself, whatever the app's sort: here the Scene written last ranks first. */
+export function latestFirst(h: MemoryHost): void {
+  const kinds = h.kinds as unknown as { browse(kind: string, q: { query?: string; limit?: number }): { items: unknown[] } };
+  const browse = kinds.browse;
+  kinds.browse = (kind, q) => {
+    if (!q.query) return browse(kind, q);
+    const all = browse(kind, { ...q, limit: 1_000 });
+    return { ...all, items: all.items.reverse().slice(0, q.limit) };
+  };
+}
+
 export function lookupCases(name: string, setup: (world: LookupScene[]) => LookupUnderTest): void {
   describe(`Lookups on ${name}`, () => {
     it("answers a search with the Scenes the source finds, kept, and asks it nothing when the same words come again", withClock(LOOKUP_T0, async () => {
@@ -92,6 +114,19 @@ export function lookupCases(name: string, setup: (world: LookupScene[]) => Looku
       const asked = t.requests();
       await findScenes(t, { q: "harbour  nights", page: 1, per_page: 25, sort: "title" });
       assert.equal(t.requests(), asked, "the same words asked once");
+    }));
+
+    it("scrolls a search with each Scene shown once and none left out, though what a page fetches comes ahead of what was shown", withClock(LOOKUP_T0, async () => {
+      const t = setup(LOOKUP_WORLD);
+      latestFirst(t.w.h);
+      const search = async (page: number) => titles(await findScenes(t, { q: "Harbour Nights", page, per_page: 20, sort: "date", direction: "DESC" }));
+      assert.deepEqual((await scrolled(search, 20)).sort(), worldTitles("harbour").sort(), "every Scene, each once");
+      const asked = t.requests();
+      const again = await search(1);
+      assert.deepEqual(again, worldTitles("harbour").reverse().slice(0, 20), "opened again, the whole list in its order");
+      assert.deepEqual(await search(2), worldTitles("harbour").reverse().slice(20, 40), "and on in its order");
+      assert.deepEqual(await search(2), worldTitles("harbour").reverse().slice(20, 40), "a page asked twice is the same page");
+      assert.equal(t.requests(), asked, "with no request more");
     }));
 
     it("scrolls a Studio's list newest first, each page fetched within its request, counted by the source", withClock(LOOKUP_T0, async () => {

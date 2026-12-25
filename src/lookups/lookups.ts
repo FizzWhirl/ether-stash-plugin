@@ -41,7 +41,7 @@
 //   until it answers; only the fetching one spends the source's requests.
 // - **Asked once:** the pages kept and the source's count are kept on the ask (`changeAsk`: each
 //   change from a fresh read), so the same words or page sent again (a sort changed, StashFlow
-//   re-reading) ask nothing for a day, a page past the source's last asks nothing, and pages tried
+//   re-reading) ask nothing for a day (less when the Owner lets more in meanwhile, `widened.ts`), a page past the source's last asks nothing, and pages tried
 //   and not got (`triedAt`, `triedNeed`) are tried again by a request `TRY_AGAIN_MS` after that answer.
 // - **A page kept in part** (StashDB asked about some of its Scenes alone, `theporndb/gap-fill.ts`)
 //   says which are settled (`underWay`): the others are listed nowhere, and the next request, or
@@ -63,6 +63,7 @@ import { sha256Hex } from "../playback/sha256.ts";
 import { count } from "../numbers.ts";
 import type { TaskStep } from "../work/task.ts";
 import { LEAST_FETCH_MS, pause } from "./wait.ts";
+import { widenedAt } from "./widened.ts";
 
 export const ASK_PREFIX = "lookups/ask/";
 /** Asks kept at most, every source's together: past it the oldest done ask is forgotten first. */
@@ -237,6 +238,10 @@ const readAsk = (host: Host, key: string): Promise<AskRecord | null> => asksKept
 /** Writes an ask's record (Background work's step). */
 export const writeAsk = (host: Host, key: string, record: AskRecord) => host.kv.put(key, JSON.stringify(record));
 
+/** Whether an ask's record still says what the source has for it: fetched within the day, and under a choice of what to import that let in as much (`widened.ts`). */
+const stands = async (host: Host, record: AskRecord, now: number): Promise<boolean> =>
+  (record.doneAt === undefined || now - record.doneAt < ASK_AGAIN_MS) && record.askedAt > (await widenedAt(host));
+
 /** An ask as it is kept: a search's words trimmed, one space apart; null when it is no ask of this source. */
 function normalised(adapter: LookupAdapter, ask: Ask): Ask | null {
   if (ask.kind !== "search") return (ask.kind === "tag" && adapter.asksTag ? adapter.asksTag(ask.id) : adapter.owns(ask.id)) ? ask : null;
@@ -255,7 +260,7 @@ export async function leaveForBackground(host: Host, adapter: LookupAdapter, giv
     if (!(await adapter.connect(host))) return false;
     const key = await keyOf(host, adapter, ask);
     const known = await readAsk(host, key);
-    if (known && (known.doneAt === undefined || now - known.doneAt < ASK_AGAIN_MS)) return false;
+    if (known && (await stands(host, known, now))) return false;
     await writeAsk(host, key, { v: 1, ask, askedAt: now });
     return true;
   } catch {
@@ -310,6 +315,8 @@ export interface FoundScenesAsked {
    * extras beside a StashDB Studio's, Performer's or Tag's list).
    */
   total: number | null;
+  /** A search: the Scenes kept so far for the lists asked; absent when no source is asked. The next page sees by it that the list grew (`stash/scroll.ts`). */
+  kept?: number;
 }
 
 /** StashFlow's GraphQL timeout: it gives up on an answer this long after sending the request. */
@@ -384,7 +391,9 @@ export async function lookUpFoundScenes(
     ];
     const answer: AnswerDue = { by: answerBy, now, checks: { left: adapter.checksAnAnswer ?? Infinity } };
     for (const ask of asks) {
-      const answered = await answerInRequest(host, adapter, ask, { page, perPage }, answer);
+      const asked = await answerInRequest(host, adapter, ask, { page, perPage }, answer);
+      if (q !== "" && asked) out.kept = (out.kept ?? 0) + asked.kept;
+      const answered = asked?.late ? null : asked;
       if (answered?.grew) out.grew = true;
       if (sole && ask.kind !== "search" && answered?.total !== undefined) out.total = answered.total;
       if ((!answered && (page === 1 || ask.kind !== "search")) || (kodiAll && ask.kind !== "search" && answered?.total !== undefined && answered.total > perPage)) {
@@ -395,7 +404,8 @@ export async function lookUpFoundScenes(
     // the Scenes it kept add to the other's count (spec "Counts": "plus the ThePornDB extras kept").
     const beside = sole && asks.length === 0 && adapter.besideList ? await adapter.besideList(host, sole, answerBy, now).catch(() => null) : null;
     if (beside) {
-      const answered = await answerInRequest(host, adapter, beside, { page, perPage }, answer, heldDay);
+      const asked = await answerInRequest(host, adapter, beside, { page, perPage }, answer, heldDay);
+      const answered = asked?.late ? null : asked;
       if (answered?.grew) out.grew = true;
       if (answered && out.total !== null) out.total += answered.kept;
       if (!answered || (kodiAll && answered.total !== undefined && answered.total > perPage)) await leaveForBackground(host, adapter, beside, now);
@@ -525,8 +535,9 @@ async function waitForFetch(host: Host, adapter: LookupAdapter, key: string, bas
  * newest first by release date: its pages, each kept as it comes, until the Scenes shown from them
  * (`covered`: kept, or StashDB's in their place) reach the page asked's end, the list ends, or the
  * time does; so a page the keep left Scenes out of is followed by the next. Answers what it did
- * (`kept`: the Scenes written for the ask so far; `total`: the source's count of the list); null when it is no ask, the source cannot be asked, or
- * the time is spent, and the caller leaves the ask for Background work. Never throws.
+ * (`kept`: the Scenes written for the ask so far; `total`: the source's count of the list; `late`: the time was spent before it was asked); null when
+ * it is no ask or the source cannot be asked. Null or late, the caller leaves the ask for Background
+ * work. Never throws.
  *
  * **One request fetches a list at a time.** It claims the ask (`fetching`, read back) before
  * asking the source and writes each page kept as it goes; another request for the same list
@@ -552,7 +563,7 @@ export async function answerInRequest(
   asked: PageAsked,
   { by: dueBy, now, checks }: AnswerDue,
   heldDay?: HeldDay,
-): Promise<{ grew: boolean; kept: number; total?: number } | null> {
+): Promise<{ grew: boolean; kept: number; total?: number; late?: true } | null> {
   try {
     const ask = normalised(adapter, given);
     const latestBy = ask?.kind === "search" && adapter.searchBy ? await adapter.searchBy(host, dueBy) : dueBy;
@@ -561,8 +572,8 @@ export async function answerInRequest(
     const key = await keyOf(host, adapter, ask);
     const me = claimToken();
     const known = await readAsk(host, key);
-    let base: AskRecord = known && (known.doneAt === undefined || now - known.doneAt < ASK_AGAIN_MS) ? known : { v: 1, ask, askedAt: now };
-    // Asked again after a day: the record starts afresh, or its old `doneAt` would hide what this request leaves unread.
+    let base: AskRecord = known && (await stands(host, known, now)) ? known : { v: 1, ask, askedAt: now };
+    // Asked again after a day, or as more is let in: the record starts afresh, or its old `doneAt` would hide what this request leaves unread.
     if (known && base !== known) await writeAsk(host, key, base);
     const list = ask.kind !== "search";
     const first = list && asked.page === 1;
@@ -583,7 +594,7 @@ export async function answerInRequest(
     if (fetchUntil - Date.now() < LEAST_FETCH_MS) {
       // A first page that cannot reach the source is answered with what is held: the list stays so.
       if (first) await changeAsk(host, key, base, (latest) => (fetchingByOther(latest, me) ? latest : { ...latest, heldOnly: true }));
-      return null;
+      return { grew: false, kept: keptBefore, late: true };
     }
     // Claimed before the source is asked, and read back: another request's claim written at the
     // same moment wins, and this one waits for its pages instead.

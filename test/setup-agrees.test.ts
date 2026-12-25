@@ -154,7 +154,7 @@ describe("a refused key, corrected", () => {
     answers(h, true);
     assert.equal((await post(h, "/ether/test")).ok, true);
     assert.deepEqual((await status(h)).attention, []);
-    assert.equal((JSON.parse((await handle({ method: "GET", path: "/ether/health" }, h)).body as string) as { status: string }).status, "ok");
+    assert.equal(((await handle({ method: "GET", path: "/ether/health" }, h)).body as { status: string }).status, "ok");
   });
 });
 
