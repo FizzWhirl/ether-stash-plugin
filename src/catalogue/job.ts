@@ -838,20 +838,17 @@ async function countScenes(
     }
     const tally = run.tally;
     if (!tally) return;
-    const last = tallyItems(items, tally.delta);
+    tallyItems(items, tally.delta);
     tally.calls++;
-    if (tally.calls >= TALLY_FLUSH_CALLS || walkEnds) {
-      // A walk's last lot of places goes in with all the others, below.
-      const { places: _, ...counts } = tally.delta;
-      await flushTally(host, tally.gen, walkingAll && walkEnds ? counts : tally.delta, tally.gen === "next" ? expected : undefined, undefined, Date.parse(now));
+    if (walkingAll && walkEnds) {
+      await promoteTally(host, run.counts.upserted, now, undefined, tally.delta);
+      delete run.tally;
+    } else if (tally.calls >= TALLY_FLUSH_CALLS || walkEnds) {
+      await flushTally(host, tally.gen, tally.delta, tally.gen === "next" ? expected : undefined, undefined, Date.parse(now));
       tally.delta = tally.gen === "next" ? emptyTally(expected) : emptyTally();
       if (tally.behind) await flushRecounted(host, tally.behind);
       delete tally.behind;
       tally.calls = 0;
-    }
-    if (walkingAll && walkEnds) {
-      await promoteTally(host, run.counts.upserted, now, undefined, last);
-      delete run.tally;
     }
   } catch {
     // Storage full or unavailable: the counts wait for the next walk.

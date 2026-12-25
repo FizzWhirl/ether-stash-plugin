@@ -39,6 +39,18 @@ export interface Position {
   about?: true;
 }
 
+/** A page of a random order there was no time to fill: asked again, it goes on from here. */
+export interface SoFar {
+  page: number;
+  /** Where the page starts. */
+  at: Position;
+  /** The next lot to read, and the next one above the start when the page is being filled from there (`Position.about`). */
+  read: number;
+  up?: number;
+  /** The Scenes found, in their order. */
+  ids: string[];
+}
+
 /** How a list is paged: walked (filtered here), or answered by Ether (its facets, or a text search). */
 export type Mode = "walk" | "plain" | "undated-last" | "text";
 
@@ -57,6 +69,9 @@ export interface Remembered {
   ether?: boolean;
   /** The share of the library's Scenes a list keeps, as found by trying some of them (`triedShare`, `paging.ts`). */
   share?: number;
+  /** A random order's places to a stretch: kept, since its positions mean nothing under another number. */
+  step?: number;
+  sofar?: SoFar;
   /** The Scene ids of recent pages, by page. Of a random order: those its lot of stretches still held where the page starts. */
   pages: Map<number, string[]>;
 }
@@ -77,8 +92,10 @@ type Stored = {
   e?: number;
   /** Page → [cursor, skip, phase, about], or 0 past the end. */
   p: Record<string, [string, number, 1 | 2, 1?] | 0>;
-  /** `share`. */
+  /** `share`, `step`, `sofar`. */
   s?: number;
+  c?: number;
+  f?: SoFar;
   t: number;
   x?: 1;
   r?: 1;
@@ -107,7 +124,7 @@ function fromStored(s: Stored): Remembered {
   for (const [page, v] of Object.entries(s.p ?? {})) known[Number(page) - 1] = v === 0 ? null : { cursor: v[0], skip: v[1], phase: v[2], ...(v[3] ? { about: true } : {}) };
   const pages = new Map<number, string[]>();
   for (const [page, ids] of Object.entries(s.i ?? {})) pages.set(Number(page), ids);
-  return { stamp: s.st, ...(s.m ? { mode: s.m } : {}), ...(s.e !== undefined ? { est: s.e } : {}), known, total: s.t, ...(s.x ? { exact: true } : {}), ...(s.r ? { ether: true } : {}), ...(s.s !== undefined ? { share: s.s } : {}), pages };
+  return { stamp: s.st, ...(s.m ? { mode: s.m } : {}), ...(s.e !== undefined ? { est: s.e } : {}), known, total: s.t, ...(s.x ? { exact: true } : {}), ...(s.r ? { ether: true } : {}), ...(s.s !== undefined ? { share: s.s } : {}), ...(s.c !== undefined ? { step: s.c } : {}), ...(s.f ? { sofar: s.f } : {}), pages };
 }
 
 function toStored(k: string, r: Remembered): Stored {
@@ -119,7 +136,7 @@ function toStored(k: string, r: Remembered): Stored {
   }
   const i: Record<string, string[]> = {};
   for (const page of [...r.pages.keys()].sort((a, b) => a - b).slice(-KEEP_IDS)) i[String(page)] = r.pages.get(page)!;
-  return { k, st: r.stamp, at: Date.now(), ...(r.mode ? { m: r.mode } : {}), ...(r.est !== undefined ? { e: r.est } : {}), p, t: r.total, ...(r.exact ? { x: 1 as const } : {}), ...(r.ether ? { r: 1 as const } : {}), ...(r.share !== undefined ? { s: r.share } : {}), ...(Object.keys(i).length ? { i } : {}) };
+  return { k, st: r.stamp, at: Date.now(), ...(r.mode ? { m: r.mode } : {}), ...(r.est !== undefined ? { e: r.est } : {}), p, t: r.total, ...(r.exact ? { x: 1 as const } : {}), ...(r.ether ? { r: 1 as const } : {}), ...(r.share !== undefined ? { s: r.share } : {}), ...(r.step !== undefined ? { c: r.step } : {}), ...(r.sofar ? { f: r.sofar } : {}), ...(Object.keys(i).length ? { i } : {}) };
 }
 
 async function readBucket(host: Host, bucket: string): Promise<Stored[]> {
@@ -141,23 +158,26 @@ async function readBucket(host: Host, bucket: string): Promise<Stored[]> {
 
 /**
  * A list as this instance or another left it, under this library stamp: from memory when it holds
- * where `page` starts (or that page's ids), else from KV.
+ * where `page` starts (or that page's ids), else from KV. A random order's always from both: another
+ * instance may have read further into a page this one was refused.
  */
 export async function recall(host: Host, list: string, stamp: string, page: number): Promise<Remembered | undefined> {
   const key = fullKey(host, list);
   const mine = memoryOf(host).get(key);
   const fresh = mine && mine.stamp === stamp ? mine : undefined;
-  if (fresh && (page <= 1 || fresh.known[page - 1] !== undefined || fresh.pages.has(page))) return fresh;
+  if (fresh && fresh.step === undefined && (page <= 1 || fresh.known[page - 1] !== undefined || fresh.pages.has(page))) return fresh;
   const stored = (await readBucket(host, bucketOf(key))).find((s) => s.k === key && s.st === stamp);
   if (!stored) return fresh;
   const kept = fromStored(stored);
-  if (!fresh) return kept;
+  if (!fresh || fresh.step !== kept.step) return kept;
+  if (kept.sofar && (!fresh.sofar || kept.sofar.page !== fresh.sofar.page || kept.sofar.ids.length >= fresh.sofar.ids.length)) fresh.sofar = kept.sofar;
+  const sameEnd = fresh.step === undefined || fresh.est === kept.est;
   // Both: what either knows.
   kept.known.forEach((v, i) => {
-    if (fresh.known[i] === undefined) fresh.known[i] = v;
+    if (fresh.known[i] === undefined && (v !== null || sameEnd)) fresh.known[i] = v;
   });
   for (const [p, ids] of kept.pages) if (!fresh.pages.has(p)) fresh.pages.set(p, ids);
-  if (kept.exact && !fresh.exact) {
+  if (kept.exact && !fresh.exact && sameEnd) {
     fresh.total = kept.total;
     fresh.exact = true;
   }

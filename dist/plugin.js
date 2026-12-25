@@ -424,23 +424,29 @@
     const meta = await readMeta(kv);
     const next = meta?.next;
     if (!meta || !next) return;
-    const coverage = next.fromStart || written2 <= 0 ? 1 : Math.min(1, next.scenes / written2);
+    const scenes3 = next.scenes + (last?.scenes ?? 0);
+    const coverage = next.fromStart || written2 <= 0 ? 1 : Math.min(1, scenes3 / written2);
     const scale = coverage > 0 ? 1 / coverage : 1;
-    for (const field of COUNTED_FIELDS) {
-      const counts2 = await readField(kv, "next", field);
-      if (scale !== 1) for (const value of Object.keys(counts2)) counts2[value] = Math.max(1, Math.round(counts2[value] * scale));
-      await kv.put(fieldKey("live", field), JSON.stringify(counts2));
-      await kv.delete(fieldKey("next", field));
-    }
     const all = JSON.stringify(await joinNext(kv, next.places, last?.places));
     const same2 = meta.live?.places !== void 0 && all === await kv.get(fieldKey("live", PLACES));
+    if (!same2 && meta.live?.places) {
+      delete meta.live.places;
+      delete meta.live.v;
+      await kv.put(META_KEY, JSON.stringify(meta));
+    }
+    for (const field of COUNTED_FIELDS) {
+      const counts2 = await readField(kv, "next", field);
+      for (const [value, n2] of Object.entries(last?.values[field] ?? {})) counts2[value] = (counts2[value] ?? 0) + n2;
+      if (scale !== 1) for (const value of Object.keys(counts2)) counts2[value] = Math.max(1, Math.round(counts2[value] * scale));
+      await kv.put(fieldKey("live", field), JSON.stringify(counts2));
+    }
     if (!same2) await kv.put(fieldKey("live", PLACES), all);
-    for (const key of await kv.list(fieldKey("next", PLACES))) await kv.delete(key);
     const places = same2 ? meta.live.places : { at: now, joined: 0, beside: 0, lots: 0 };
-    meta.live = { scenes: next.scenes, expected: written2, fromStart: next.fromStart, at: now, coverage, places, ...next.v ? { v: next.v } : {}, ...inEther !== void 0 ? { inEther } : {} };
+    meta.live = { scenes: scenes3, expected: written2, fromStart: next.fromStart, at: now, coverage, places, ...next.v ? { v: next.v } : {}, ...inEther !== void 0 ? { inEther } : {} };
     delete meta.next;
     await kv.put(META_KEY, JSON.stringify(meta));
     forgetCounts(host);
+    await dropNext(kv);
   }
   function needsRecount(meta, nowMs, inEther) {
     const live4 = meta?.live;
@@ -505,7 +511,14 @@
       done = false;
     }
     let retryInMs = null;
-    const kept4 = await flushTally(host, "next", done ? { ...delta, places: noPlaces() } : delta, total, (next) => {
+    if (done) {
+      const next = (await readMeta(kv))?.next;
+      if (!next?.recount) return { counted: delta.scenes, total, done: false };
+      const counted3 = next.scenes + delta.scenes;
+      await promoteTally(host, counted3, now, total ?? counted3, delta);
+      return { counted: counted3, total, done };
+    }
+    const kept4 = await flushTally(host, "next", delta, total, (next) => {
       const r = next.recount;
       if (!r) return;
       r.cursor = cursor;
@@ -522,9 +535,7 @@
     }, Date.parse(now));
     const after2 = await readMeta(kv);
     if (!kept4 || !after2?.next?.recount) return { counted: delta.scenes, total, done: false };
-    const counted3 = after2.next.scenes;
-    if (done) await promoteTally(host, counted3, now, total ?? counted3, delta);
-    return { counted: counted3, total, done, ...failure ? { error: failure, retryInMs } : {} };
+    return { counted: after2.next.scenes, total, done, ...failure ? { error: failure, retryInMs } : {} };
   }
   function forgetCounts(host) {
     cacheOf(host).held = null;
@@ -15714,7 +15725,7 @@ Answer with the JSON object only.` }
     for (const [page, v] of Object.entries(s.p ?? {})) known2[Number(page) - 1] = v === 0 ? null : { cursor: v[0], skip: v[1], phase: v[2], ...v[3] ? { about: true } : {} };
     const pages = /* @__PURE__ */ new Map();
     for (const [page, ids] of Object.entries(s.i ?? {})) pages.set(Number(page), ids);
-    return { stamp: s.st, ...s.m ? { mode: s.m } : {}, ...s.e !== void 0 ? { est: s.e } : {}, known: known2, total: s.t, ...s.x ? { exact: true } : {}, ...s.r ? { ether: true } : {}, ...s.s !== void 0 ? { share: s.s } : {}, pages };
+    return { stamp: s.st, ...s.m ? { mode: s.m } : {}, ...s.e !== void 0 ? { est: s.e } : {}, known: known2, total: s.t, ...s.x ? { exact: true } : {}, ...s.r ? { ether: true } : {}, ...s.s !== void 0 ? { share: s.s } : {}, ...s.c !== void 0 ? { step: s.c } : {}, ...s.f ? { sofar: s.f } : {}, pages };
   }
   function toStored(k, r) {
     const p = {};
@@ -15725,7 +15736,7 @@ Answer with the JSON object only.` }
     }
     const i = {};
     for (const page of [...r.pages.keys()].sort((a, b) => a - b).slice(-KEEP_IDS)) i[String(page)] = r.pages.get(page);
-    return { k, st: r.stamp, at: Date.now(), ...r.mode ? { m: r.mode } : {}, ...r.est !== void 0 ? { e: r.est } : {}, p, t: r.total, ...r.exact ? { x: 1 } : {}, ...r.ether ? { r: 1 } : {}, ...r.share !== void 0 ? { s: r.share } : {}, ...Object.keys(i).length ? { i } : {} };
+    return { k, st: r.stamp, at: Date.now(), ...r.mode ? { m: r.mode } : {}, ...r.est !== void 0 ? { e: r.est } : {}, p, t: r.total, ...r.exact ? { x: 1 } : {}, ...r.ether ? { r: 1 } : {}, ...r.share !== void 0 ? { s: r.share } : {}, ...r.step !== void 0 ? { c: r.step } : {}, ...r.sofar ? { f: r.sofar } : {}, ...Object.keys(i).length ? { i } : {} };
   }
   async function readBucket3(host, bucket) {
     let mine = read4.get(host);
@@ -15746,16 +15757,18 @@ Answer with the JSON object only.` }
     const key = fullKey(host, list);
     const mine = memoryOf(host).get(key);
     const fresh3 = mine && mine.stamp === stamp ? mine : void 0;
-    if (fresh3 && (page <= 1 || fresh3.known[page - 1] !== void 0 || fresh3.pages.has(page))) return fresh3;
+    if (fresh3 && fresh3.step === void 0 && (page <= 1 || fresh3.known[page - 1] !== void 0 || fresh3.pages.has(page))) return fresh3;
     const stored2 = (await readBucket3(host, bucketOf8(key))).find((s) => s.k === key && s.st === stamp);
     if (!stored2) return fresh3;
     const kept4 = fromStored(stored2);
-    if (!fresh3) return kept4;
+    if (!fresh3 || fresh3.step !== kept4.step) return kept4;
+    if (kept4.sofar && (!fresh3.sofar || kept4.sofar.page !== fresh3.sofar.page || kept4.sofar.ids.length >= fresh3.sofar.ids.length)) fresh3.sofar = kept4.sofar;
+    const sameEnd = fresh3.step === void 0 || fresh3.est === kept4.est;
     kept4.known.forEach((v, i) => {
-      if (fresh3.known[i] === void 0) fresh3.known[i] = v;
+      if (fresh3.known[i] === void 0 && (v !== null || sameEnd)) fresh3.known[i] = v;
     });
     for (const [p, ids] of kept4.pages) if (!fresh3.pages.has(p)) fresh3.pages.set(p, ids);
-    if (kept4.exact && !fresh3.exact) {
+    if (kept4.exact && !fresh3.exact && sameEnd) {
       fresh3.total = kept4.total;
       fresh3.exact = true;
     }
@@ -16565,13 +16578,13 @@ Answer with the JSON object only.` }
     if (prefix === null) return null;
     return { ...held2, cursor: (released, id) => seekCursor(true, released, id === void 0 ? " " : prefix + id) };
   }
-  async function triedShare(host, browse, spread, places, list, stamp, passes3) {
+  async function triedShare(host, browse, spread, places, list, stamp, tries2, passes3) {
     const r = await recall(host, list, stamp, 1) ?? { stamp, known: [], total: 0, pages: /* @__PURE__ */ new Map() };
     if (r.share !== void 0) return r.share;
     let read9 = 0;
     let kept4 = 0;
-    for (let i = 0; i < TRIES; i++) {
-      const at = readPlace(places[Math.floor((i + 0.5) * places.length / TRIES)]);
+    for (let i = 0; i < tries2; i++) {
+      const at = readPlace(places[Math.floor((i + 0.5) * places.length / tries2)]);
       const { items } = await browse({ sort: "released:desc", limit: TRY_ROWS, cursor: spread.cursor(at.released, at.id), total: "none" });
       read9 += items.length;
       kept4 += items.filter(passes3).length;
@@ -16590,8 +16603,15 @@ Answer with the JSON object only.` }
     return order2;
   }
   async function spreadPage(host, browse, spread, of, page, limit, seed, answerBy) {
-    const { places, dates, apart, share, keeps, count: count3, key, stamp } = of;
-    const step = Math.max(1, Math.round(Math.max(STRETCH_LEAST, limit * STRETCH_FOR / STRETCHES / share) / apart));
+    const { places, dates, apart, share, keeps, count: count3, key, order: orderKey, stamp } = of;
+    const blank = () => ({ stamp, known: [], total: count3, pages: /* @__PURE__ */ new Map() });
+    const r = await recall(host, key, stamp, page) ?? blank();
+    if (r.step === void 0) {
+      const cut = key === orderKey ? void 0 : await recall(host, orderKey, stamp, 1);
+      r.step = cut?.step ?? Math.max(1, Math.round(Math.max(STRETCH_LEAST, limit * STRETCH_FOR / STRETCHES / share) / apart));
+      if (key !== orderKey && cut?.step === void 0) await keep4(host, orderKey, { ...cut ?? blank(), step: r.step }, true);
+    }
+    const { known: known2, step } = r;
     const batch = Math.min(MAX_BROWSE, Math.ceil(step * apart + Math.sqrt(step * apart * Math.abs(apart - 1))) + 2);
     const inTimeBrowse = (q) => {
       inTime(answerBy, count3, "random");
@@ -16605,8 +16625,6 @@ Answer with the JSON object only.` }
       for (const s of order2.slice(n2 * STRETCHES, (n2 + 1) * STRETCHES)) together.push(...(await stretches.read(s)).filter(keeps));
       return shuffle(together, seeded((seed ^ Math.imul(n2 + 1, 2654435761)) >>> 0));
     };
-    const r = await recall(host, key, stamp, page) ?? { stamp, known: [], total: count3, pages: /* @__PURE__ */ new Map() };
-    const { known: known2 } = r;
     if (r.est !== count3) {
       r.est = count3;
       r.exact = false;
@@ -16621,24 +16639,46 @@ Answer with the JSON object only.` }
     if (at && page - from > READ_THROUGH) {
       const start = (page - 1) * limit;
       if (start >= total()) return { count: total(), items: [] };
-      const down = start / total() * lots;
-      const n2 = Math.floor(down);
-      const scenes3 = await lot(n2);
-      const skip = Math.floor(scenes3.length * (down - n2));
-      at = { cursor: String(n2), skip, phase: 1, about: true };
       from = page;
-      r.pages.set(page, scenes3.slice(skip).map((i) => i.id));
+      if (r.sofar?.page === page) at = r.sofar.at;
+      else {
+        const down = start / total() * lots;
+        const n2 = Math.floor(down);
+        const scenes3 = await lot(n2);
+        const skip = Math.floor(scenes3.length * (down - n2));
+        at = { cursor: String(n2), skip, phase: 1, about: true };
+        r.pages.set(page, scenes3.slice(skip).map((i) => i.id));
+      }
     }
+    const resumed = async (start) => {
+      const so = r.sofar;
+      if (so?.page !== from || so.at.cursor !== start.cursor || so.at.skip !== start.skip) return null;
+      const found = await byIds(inTimeBrowse, so.ids, "released:desc");
+      return found && { items: found, read: so.read, up: so.up };
+    };
     for (; at && from <= page; from++) {
-      items = [];
       const start = at;
-      let read9 = Number(at.cursor);
-      let { skip } = at;
+      const before = await resumed(start);
+      items = before?.items ?? [];
+      let read9 = before?.read ?? Number(at.cursor);
+      let up = before?.up ?? Number(start.cursor);
+      let skip = before ? 0 : at.skip;
+      const orKeep = async (reading) => {
+        try {
+          return await reading;
+        } catch (caught) {
+          if (caught instanceof ListTooLong && (read9 > Number(start.cursor) || up < Number(start.cursor))) {
+            r.sofar = { page: from, at: start, read: read9, ...up < Number(start.cursor) ? { up } : {}, ids: items.map((i) => i.id) };
+            await keep4(host, key, r, true);
+          }
+          throw caught;
+        }
+      };
       while (items.length < limit && read9 < lots) {
         let ids = items.length === 0 && skip > 0 ? r.pages.get(from) : void 0;
-        let taken = ids ? await byIds(inTimeBrowse, ids.slice(0, limit), "released:desc") : null;
+        let taken = ids ? await orKeep(byIds(inTimeBrowse, ids.slice(0, limit), "released:desc")) : null;
         if (!ids || !taken) {
-          const rest = (await lot(read9)).slice(skip);
+          const rest = (await orKeep(lot(read9))).slice(skip);
           taken = rest.slice(0, limit - items.length);
           ids = rest.map((i) => i.id);
         }
@@ -16653,9 +16693,9 @@ Answer with the JSON object only.` }
       }
       if (start.about) {
         const want = Math.min(limit, Math.max(0, total() - (from - 1) * limit));
-        for (let n2 = Number(start.cursor); read9 >= lots && n2 >= 0 && items.length < want; n2--) {
-          const scenes3 = await lot(n2);
-          items.unshift(...(n2 === Number(start.cursor) ? scenes3.slice(0, start.skip) : scenes3).slice(-(want - items.length)));
+        for (; read9 >= lots && up >= 0 && items.length < want; up--) {
+          const scenes3 = await orKeep(lot(up));
+          items.unshift(...(up === Number(start.cursor) ? scenes3.slice(0, start.skip) : scenes3).slice(-(want - items.length)));
         }
         items = items.slice(0, want);
       }
@@ -16667,6 +16707,7 @@ Answer with the JSON object only.` }
       }
     }
     if (from <= page) items = [];
+    delete r.sofar;
     await keep4(host, key, r, true);
     const shown = (page - 1) * limit + items.length;
     return { count: r.exact ? r.total : Math.max(count3, items.length > 0 ? shown + (at ? 1 : 0) : 0), items };
@@ -16681,7 +16722,7 @@ Answer with the JSON object only.` }
     const least = Math.min(walkFrom, SHUFFLE_ALL_UPTO);
     const stamp = `${lib?.stamp ?? ""}|${hiding ?? ""}`;
     const upper = lib && tallied ? estimateScenes({ ...counted3, facets: { ...counted3.facets, released: [] } }, counts2, lib) : null;
-    const few = filtered && upper !== null && (upper <= least || upper / lib.scenes < WALK_MIN_SHARE);
+    const few = filtered && upper !== null && (upper <= least || upper / lib.scenes < SPREAD_MIN_SHARE);
     const spread = etherOnly(query) || few || filtered && !lib ? null : await placesToRead(host, browse);
     if (spread) {
       const visible = filtered ? lib.scenes : await visibleScenes(host);
@@ -16692,19 +16733,28 @@ Answer with the JSON object only.` }
       const among = places.length * apart;
       const passes3 = matcher(query);
       const near = `${hiding ?? ""}|${spread.stamp}`;
+      const tried2 = async (tries2) => among * await triedShare(host, browse, spread, places, JSON.stringify({ tried: query }), near, tries2, passes3);
       let all = visible;
+      let leastShare = SPREAD_MIN_SHARE;
       if (filtered && among > 0) {
-        const known2 = upper !== null && !ranges;
-        const guess = known2 ? upper : among * await triedShare(host, browse, spread, places, JSON.stringify({ tried: query }), near, passes3);
-        if (guess <= least) all = 0;
-        else if (known2) all = await walkCount(counted3, counts2, lib, (q) => exactCount(host, q), walkFrom);
-        else all = (aged || guess > walkFrom ? null : await exactCount(host, query)) ?? Math.round(guess);
+        if (upper !== null && !ranges) all = await walkCount(counted3, counts2, lib, (q) => exactCount(host, q), walkFrom);
+        else if (aged) {
+          all = Math.round(await tried2(TRIES_AGED));
+          leastShare /= 2;
+        } else {
+          const guess = among > walkFrom ? await tried2(TRIES) : 0;
+          all = guess > walkFrom ? Math.round(guess) : await exactCount(host, query) ?? Math.round(guess || await tried2(TRIES));
+        }
+        if (!(aged && (upper === null || ranges)) && all <= least) all = 0;
       }
       const count3 = lessLeftOut(Math.max(0, all - await excludedHits(browse, query)), leftOut4);
       const share = among > 0 ? Math.min(1, count3 / among) : 0;
-      if (all > 0 && share >= WALK_MIN_SHARE) {
+      if (all > 0 && share >= leastShare) {
         const listed2 = listsWith(leftOut4);
-        const of = { places, dates, apart, share, keeps: (item) => listed2(item) && passes3(item), count: count3, key: JSON.stringify({ random: seed, query, limit, ...leftOut4 ? { leftOut: leftOut4.key } : {} }), stamp: near };
+        const { stashId = [], ...excludeFacets } = query.excludeFacets ?? {};
+        const order2 = JSON.stringify({ random: seed, query: { ...query, excludeFacets }, limit });
+        const key = stashId.length === 0 && !leftOut4 ? order2 : JSON.stringify({ random: seed, query, limit, leftOut: leftOut4?.key });
+        const of = { places, dates, apart, share, keeps: (item) => listed2(item) && passes3(item), count: count3, key, order: order2, stamp: near };
         try {
           return await spreadPage(host, browse, spread, of, page, limit, seed, answerBy);
         } catch (caught) {
@@ -16725,7 +16775,7 @@ Answer with the JSON object only.` }
     const start = (Math.max(1, page) - 1) * limit;
     return { count: all.length, items: all.slice(start, start + limit) };
   }
-  var MAX_PER_PAGE, MAX_FACET_VALUES, MAX_BROWSE, WALK_FROM, WALK_MIN_SHARE, PERFORMER_SCENES, B642, cursors, refusedCursor, RANGE2, uncounted, etherOnly, LIBRARY_TTL_MS, heldLibraries, countsLibrary, YEAR_S, positiveTerms, MAX_EXACT_OVERLAPS, BINARY, lessLeftOut, listsWith, leftOutOf2, MAX_WALK_ROWS, WALK_BUDGET_MS, WALK_READ_MS, ETHER_BASE_MS, ETHER_MATCH_MS, etherMs, testWalkFrom, B64_INDEX2, LibraryChanged, END_CHECK_BELOW, grown, textRoom, SHUFFLE_ALL_UPTO, DRAWS, SHUFFLES, SHUFFLE_TTL_MS, shuffles, onlyLeavesOut, TRIES, TRY_ROWS, STRETCHES, STRETCH_LEAST, STRETCH_FOR, READ_THROUGH, ORDERS, orders;
+  var MAX_PER_PAGE, MAX_FACET_VALUES, MAX_BROWSE, WALK_FROM, WALK_MIN_SHARE, PERFORMER_SCENES, B642, cursors, refusedCursor, RANGE2, uncounted, etherOnly, LIBRARY_TTL_MS, heldLibraries, countsLibrary, YEAR_S, positiveTerms, MAX_EXACT_OVERLAPS, BINARY, lessLeftOut, listsWith, leftOutOf2, MAX_WALK_ROWS, WALK_BUDGET_MS, WALK_READ_MS, ETHER_BASE_MS, ETHER_MATCH_MS, etherMs, testWalkFrom, B64_INDEX2, LibraryChanged, END_CHECK_BELOW, grown, textRoom, SHUFFLE_ALL_UPTO, DRAWS, SHUFFLES, SHUFFLE_TTL_MS, shuffles, onlyLeavesOut, TRIES, TRIES_AGED, TRY_ROWS, STRETCHES, STRETCH_LEAST, STRETCH_FOR, SPREAD_MIN_SHARE, READ_THROUGH, ORDERS, orders;
   var init_paging = __esm({
     "src/stash/paging.ts"() {
       "use strict";
@@ -16793,10 +16843,12 @@ Answer with the JSON object only.` }
       shuffles = instanceMemory(() => /* @__PURE__ */ new Map());
       onlyLeavesOut = (q) => Object.entries(q.excludeFacets ?? {}).every(([field, values]) => field === "stashId" || field === LOCAL_FILE_FIELD && values.join() === "no") && Object.keys(q.facets ?? {}).length + Object.keys(q.allFacets ?? {}).length === 0;
       TRIES = 8;
+      TRIES_AGED = 64;
       TRY_ROWS = 10;
       STRETCHES = 4;
       STRETCH_LEAST = 10;
       STRETCH_FOR = 1.1;
+      SPREAD_MIN_SHARE = 1 / 60;
       READ_THROUGH = 3;
       ORDERS = 4;
       orders = instanceMemory(() => /* @__PURE__ */ new Map());
@@ -20229,19 +20281,17 @@ Answer with the JSON object only.` }
       }
       const tally = run.tally;
       if (!tally) return;
-      const last = tallyItems(items, tally.delta);
+      tallyItems(items, tally.delta);
       tally.calls++;
-      if (tally.calls >= TALLY_FLUSH_CALLS || walkEnds) {
-        const { places: _, ...counts2 } = tally.delta;
-        await flushTally(host, tally.gen, walkingAll && walkEnds ? counts2 : tally.delta, tally.gen === "next" ? expected : void 0, void 0, Date.parse(now));
+      if (walkingAll && walkEnds) {
+        await promoteTally(host, run.counts.upserted, now, void 0, tally.delta);
+        delete run.tally;
+      } else if (tally.calls >= TALLY_FLUSH_CALLS || walkEnds) {
+        await flushTally(host, tally.gen, tally.delta, tally.gen === "next" ? expected : void 0, void 0, Date.parse(now));
         tally.delta = tally.gen === "next" ? emptyTally(expected) : emptyTally();
         if (tally.behind) await flushRecounted(host, tally.behind);
         delete tally.behind;
         tally.calls = 0;
-      }
-      if (walkingAll && walkEnds) {
-        await promoteTally(host, run.counts.upserted, now, void 0, last);
-        delete run.tally;
       }
     } catch {
     }
