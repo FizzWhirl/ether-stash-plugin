@@ -12,11 +12,12 @@ import { API_KEY_SECRET } from "../src/stashdb/key.ts";
 import { etherBrowse } from "../src/testing/ether-browse.ts";
 import { FakeStashDB, stashdbFetch } from "../src/testing/fake-stashdb.ts";
 import { httpOf, MemoryHost } from "../src/testing/memory-host.ts";
-import { LOOKUP_T0, LOOKUP_WORLD, lookupCases, type LookupScene } from "../src/testing/lookup-cases.ts";
+import { latestFirst, LOOKUP_T0, LOOKUP_WORLD, lookupCases, scrolled, type LookupScene } from "../src/testing/lookup-cases.ts";
 import { tpdbScene, tpdbUuid } from "../src/testing/fake-theporndb.ts";
 import { runBackgroundWork, STASH_GRAPHQL, stashGraphQL, thePornDBInstall, withClock } from "../src/testing/theporndb-install.ts";
 import { handle } from "../src/plugin.ts";
 import type { TpdbScene, TpdbSite } from "../src/theporndb/client.ts";
+import { THEPORNDB_KEY_SECRET } from "../src/theporndb/key.ts";
 import { askThePornDB } from "../src/theporndb/on-demand.ts";
 
 const site = (n: number, name: string): TpdbSite => ({ uuid: tpdbUuid(n, 1), id: n, parent_id: null, network_id: null, name, url: null });
@@ -98,6 +99,41 @@ lookupCases("StashDB", (world) => {
   };
 });
 
+describe("A search scrolled while its Scenes are fetched, read as a Tag with both keys", () => {
+  const SCENES = "query FindScenes($filter: FindFilterType) { findScenes(filter: $filter) { count scenes { title } } }";
+  type Page = { count: number; scenes: { title: string }[] };
+  const roofs = Array.from({ length: 130 }, (_, i): LookupScene => ({ n: 301 + i, title: `Rooftop ${String(i + 1).padStart(3, "0")}`, date: new Date(Date.UTC(2026, 10, 30 - i)).toISOString().slice(0, 10), studio: "harbour", withPerformer: false, withTag: true }));
+  const oldestFirst = roofs.map((s) => s.title).reverse();
+  const find = async (w: { h: MemoryHost }, page: number) => (await stashGraphQL(w, "FindScenes", SCENES, { filter: { q: "rooftop", page, per_page: 20, sort: "date", direction: "ASC" } })).findScenes as Page;
+  const install = (sources: "ThePornDB alone" | "StashDB alone" | "both keys") => {
+    const w = thePornDBInstall();
+    latestFirst(w.h);
+    // The sources find the newest first and the app lists the oldest first: every page fetched sorts ahead.
+    w.tpdb.scenes = roofs.map(tpdbOf);
+    w.tpdb.sites = [harbour, dawn];
+    w.tpdb.tags = [rooftop];
+    if (sources === "ThePornDB alone") return w;
+    const db = new FakeStashDB();
+    // Beside ThePornDB, StashDB has a third of them, and is the record for those.
+    db.scenes = roofs.filter((_, i) => sources === "StashDB alone" || i % 3 === 0).map(stashOf);
+    const [ours, wire] = [w.h.http!, stashdbFetch(db)];
+    if (sources === "StashDB alone") w.h.secrets.delete(THEPORNDB_KEY_SECRET);
+    w.h.secrets.set(API_KEY_SECRET, "key");
+    (w.h as unknown as { settings: unknown }).settings = { get: () => ({ hintProviders: false, stashdbScope: "recent", recentDays: 0, theporndbRecentDays: 0 }) };
+    (w.h as unknown as { http: unknown }).http = httpOf((r: HostFetchRequest) => (r.url.includes("theporndb") ? (ours.fetch(r) as never) : wire(r)));
+    return w;
+  };
+
+  for (const sources of ["ThePornDB alone", "StashDB alone", "both keys"] as const) {
+    it(`shows each Scene once and leaves none out, with ${sources}`, withClock(LOOKUP_T0, async () => {
+      const w = install(sources);
+      const shown = await scrolled(async (page) => (await find(w, page)).scenes.map((s) => s.title), 20);
+      assert.deepEqual([...shown].sort(), [...oldestFirst].sort(), "every Scene, each once");
+      assert.deepEqual((await find(w, 1)).scenes.map((s) => s.title), oldestFirst.slice(0, 20), "opened again, the whole list in the app's order");
+    }));
+  }
+});
+
 describe("ThePornDB's Background work after a Viewer's request", () => {
   it("fetches a Studio's list on from the pages the request kept, newest first, and walks it not again", withClock(LOOKUP_T0, async () => {
     const w = thePornDBInstall();
@@ -175,4 +211,76 @@ describe("Lookups' asks in storage", () => {
     assert.ok(keys.includes(`${ASK_PREFIX}theporndb/search/done3`), "the next oldest kept");
     assert.equal(keys.filter((k) => !k.includes("/done")).length, 3, "the new asks kept, and fetched");
   }));
+});
+
+describe("What to import changed after a search", () => {
+  const SCENES = "query FindScenes($filter: FindFilterType) { findScenes(filter: $filter) { count scenes { title } } }";
+  const search = async (w: { h: MemoryHost }, q: string) => ((await stashGraphQL(w, "FindScenes", SCENES, { filter: { q, page: 1, per_page: 100 } })).findScenes as { scenes: { title: string }[] }).scenes.map((s) => s.title);
+  /** The Owner saves settings: Ether hands them over, then stores them. */
+  const world = () => {
+    const w = thePornDBInstall();
+    w.tpdb.scenes = LOOKUP_WORLD.slice(0, 20).map(tpdbOf);
+    w.tpdb.sites = [harbour, dawn];
+    w.tpdb.performers = [performer];
+    w.tpdb.tags = [rooftop];
+    let settings: Record<string, unknown> = { hintProviders: false, theporndbRecentDays: 0 };
+    (w.h as unknown as { settings: unknown }).settings = { get: () => settings };
+    const save = async (change: Record<string, unknown>) => {
+      const next = { ...settings, ...change };
+      await handle({ method: "POST", path: "/ether/configure", body: next }, w.h);
+      settings = next;
+      mock.timers.setTime(Date.now() + 20_000);
+    };
+    return { w, save };
+  };
+
+  it("finds a Tag's Scenes again at once when the Tag is put back, though the search was made while it was left out", withClock(LOOKUP_T0, async () => {
+    const { w, save } = world();
+    await save({ excludeTags: ["Rooftop"] });
+    assert.equal((await search(w, "Harbour Nights")).length, 10, "the Tag's Scenes left out");
+    await save({ excludeTags: [] });
+    assert.equal((await search(w, "Harbour Nights")).length, 20, "all of them, the same day");
+  }));
+
+  it("asks the source nothing more when the choice lets no more in", withClock(LOOKUP_T0, async () => {
+    const { w, save } = world();
+    await search(w, "Harbour Nights");
+    const asked = w.tpdb.received.length;
+    await save({ excludeTags: ["Rooftop"], prepareAhead: false });
+    await search(w, "Harbour Nights");
+    assert.equal(w.tpdb.received.length, asked);
+  }));
+});
+
+describe("A list's name sent as a search", () => {
+  const SCENES = "query FindScenes($filter: FindFilterType, $scene_filter: SceneFilterType) { findScenes(filter: $filter, scene_filter: $scene_filter) { count scenes { title } } }";
+  /** ThePornDB, and StashDB beside it when asked, with no trending list kept; and what each was asked, in words. */
+  const world = (stashdb: boolean) => {
+    const w = thePornDBInstall();
+    w.tpdb.scenes = LOOKUP_WORLD.slice(0, 5).map(tpdbOf);
+    w.tpdb.sites = [harbour, dawn];
+    w.tpdb.performers = [performer];
+    const sent: string[] = [];
+    const [ours, wire] = [w.h.http!, stashdbFetch(new FakeStashDB())];
+    if (stashdb) w.h.secrets.set(API_KEY_SECRET, "key");
+    (w.h as unknown as { http: unknown }).http = httpOf((r: HostFetchRequest) => {
+      sent.push(decodeURIComponent(r.url) + (r.body ?? ""));
+      return r.url.includes("theporndb") ? (ours.fetch(r) as never) : wire(r);
+    });
+    return { w, sent };
+  };
+
+  for (const [name, stashdb] of [["ThePornDB alone", false], ["both keys", true]] as const) {
+    it(`is never looked up as a word, with ${name}`, withClock(LOOKUP_T0, async () => {
+      const { w, sent } = world(stashdb);
+      const find = (filter: Record<string, unknown>, scene_filter = {}) => stashGraphQL(w, "FindScenes", SCENES, { filter: { page: 1, per_page: 25, ...filter }, scene_filter });
+      await find({ q: "trending", sort: "trending" });
+      await find({ q: " Trending " });
+      await find({}, { groups: { value: ["trending"], modifier: "INCLUDES" } });
+      assert.equal(sent.length, 0, "nothing asked");
+      await find({ q: "trending harbour" });
+      assert.ok(sent.some((s) => s.includes("harbour")), "the words beside it are");
+      assert.ok(!sent.some((s) => /trending harbour|"trending"/i.test(s)), "without the name");
+    }));
+  }
 });

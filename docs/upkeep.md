@@ -35,8 +35,9 @@ What to import still applies to all of it. Until StashDB's first build finishes,
 - **What Viewers look up.**
 
 **The pace.** ThePornDB is asked at most once every 3 seconds, by the whole add-on, and more slowly after it
-refuses. A Viewer's request goes ahead of Background work. A day is about 3,900 Scenes, or some 500 without
-creator sites, and takes about 150 requests. So 30 days take about 4 hours. With ThePornDB alone they go ahead of
+refuses. A Viewer's request goes ahead of Background work. A day takes a request for every 25 Scenes
+ThePornDB lists for it, creator sites' included: about 85 when it is new, and about 150 a month later, when some 3,900
+are listed. So 30 days take 2 to 4 hours. With ThePornDB alone they go ahead of
 most Background work. With both sources they take turns with it, after StashDB's build.
 
 **Days are read again.** ThePornDB fills a day in over weeks: after a month it lists about 40% more studio Scenes.
@@ -76,7 +77,9 @@ Viewer's own request and keeps what it finds. What to import still applies.
   Viewer scrolls.
 - **When a source is slow or down,** the page shows what is held, and Background work fetches the rest. The same
   search a little later shows it. ThePornDB has 4 seconds to answer.
-- **The same search again** asks ThePornDB nothing for a day.
+- **The same search again** asks ThePornDB nothing for a day, unless you let more in meanwhile, such as a Tag put back.
+- **Scrolling a search** shows each Scene once. Scenes fetched on the way that belong further up come on the next page,
+  and the search opened again has them in their place.
 - **Opening a ThePornDB Studio or Performer** also brings their newest 250 Scenes in Background work.
 - **In Kodi,** a Studio, Performer or Tag opened shows the Scenes that arrive in time, and Background work fetches
   the rest.

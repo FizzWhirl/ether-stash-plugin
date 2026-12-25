@@ -204,7 +204,7 @@ describe("the Status page's Background work", () => {
     const wanted = { level: 2, wantedSince: T0, underWay: true, steppedAt: T0 };
     await w.h.kv.put(WORK_STATE_KEY, JSON.stringify({ v: 1, tasks: { feed: wanted } }));
     at(T0 + 5 * MIN);
-    assert.match(workRow(await statusOf(w), "feed")!.value, /; waiting 5 minutes$/);
+    assert.equal(workRow(await statusOf(w), "feed")!.value, "First run not finished yet; waiting 5 minutes");
     at(T0 + 30 * MIN);
     assert.equal((await statusOf(w)).data.attention.filter((r) => /Recent releases|New releases/.test(r.value)).length, 0, "not yet twice its period");
     at(T0 + HOUR + MIN);

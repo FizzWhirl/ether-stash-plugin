@@ -254,6 +254,8 @@ export interface SetupFacts {
   building?: string | null;
   /** ThePornDB alone: ThePornDB's Recent days so far, as "3 of 30 days, 1,234 Scenes kept"; null while they are 0; absent when not read. */
   newScenes?: string | null;
+  /** Every one of those days is imported. */
+  newScenesDone?: boolean;
   /** The build, or with ThePornDB alone the import, was stopped and has not moved since (`stopped-sync.ts`). */
   stopped?: boolean;
   /** With a StashDB key: what its Scope waits for the Owner to choose (`scopeMissing`, `catalogue/scope.ts`); null once one is chosen. */
@@ -393,7 +395,10 @@ export function nothingYet(facts: SetupFacts): NothingYet {
   if (facts.building && !refused) return { fact: `Building the Catalogue: ${facts.building} so far, not synced yet.`, next: carriesOn(facts.scope) };
   if (facts.stopped && sourceConnected(sourceKeys(facts))) return { fact: `${facts.keySaved ? FIRST_BUILD_STARTS : NEW_SCENES_START}.`, next: "" };
   if (!facts.keySaved && facts.thePornDBKeySaved) {
-    if (facts.record.newScenesKept !== undefined) return { fact: "New Scenes are being imported from ThePornDB, not synced yet.", next: "" };
+    if (facts.record.newScenesKept !== undefined) {
+      if (facts.newScenes === null) return { fact: "ThePornDB's days to import is 0, so no new Scenes are imported.", next: "" };
+      return { fact: facts.newScenesDone ? "ThePornDB's days to import are all imported, not synced yet." : "New Scenes are being imported from ThePornDB, not synced yet.", next: "" };
+    }
     return facts.record.studioImported !== undefined
       ? { fact: "Studios are being imported from ThePornDB, not synced yet.", next: "" }
       : {

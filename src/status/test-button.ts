@@ -114,8 +114,8 @@ export async function testVerdict(host: Host, now = Date.now()): Promise<TestAns
   ]);
   const saved = { keySaved: key !== null, thePornDBKeySaved: tpdb !== null };
   // Only with ThePornDB alone does a step or the verdict go by its days.
-  const newScenes = !key && tpdb ? await windowProgress(host, now).catch(() => undefined) : undefined;
-  const setupFacts = { ...saved, record, building: state ? buildingNow(state) : null, scopeMissing, scope: await readStashDbScope(host), newScenes, stopped: key ? stashDbStopped(state) : newScenesStopped(work, record), ...(await indexersListed(host, record)) };
+  const newDays = !key && tpdb ? await windowProgress(host, now).catch(() => ({})) : {};
+  const setupFacts = { ...saved, record, building: state ? buildingNow(state) : null, scopeMissing, scope: await readStashDbScope(host), ...newDays, stopped: key ? stashDbStopped(state) : newScenesStopped(work, record), ...(await indexersListed(host, record)) };
   const progress = setupProgress(setupFacts);
   await noteFinished(host, record, progress, now);
   const facts = attentionFacts({ unread: await readUnread(host), ...saved, record, state, thePornDBFailure, usage, scan, work, now, scopeMissing, stashDbOn });

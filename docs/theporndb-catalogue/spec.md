@@ -125,7 +125,8 @@ Scene. A key removed leaves its Scenes in place, no longer synced.
   each) and answer with what is kept; the Background work task "What Viewers look up on ThePornDB" (level 1; named "Scenes from ThePornDB" until #19)
   fetches it a request a step, `continueInMs` on `paced` / `cooling_down`. A search is ThePornDB's
   best 25; a Studio or Performer its newest 250 (the oldest-first list walked from its last page
-  back). Asked again a day after. Kept through `keepThePornDBScenes` (`theporndb/keep.ts`): the
+  back). Asked again a day after, or at once after a settings save that lets more in (as built, #186:
+  `lookups/widened.ts`). Kept through `keepThePornDBScenes` (`theporndb/keep.ts`): the
   Owner's What to import, upcoming Scenes and creator sites left out (a site named
   `<its parent or network>: <creator>`; the platforms named otherwise and the switch are #9's).
   FindStudio / FindPerformer of a `tpdb-` id answer its id and name from kept Scenes (stored by id
@@ -177,7 +178,9 @@ Scene. A key removed leaves its Scenes in place, no longer synced.
   from them (`covered`: kept, or StashDB's in place) reach the page's end, the list ends or time
   runs out, so a page the keep left Scenes out of is followed by the next. A first page that could
   not reach ThePornDB answers with what is held and marks the list `heldOnly` (later pages fetch
-  nothing and count what is held) until page 1 is asked again. Both keys: a result StashDB holds
+  nothing and count what is held) until page 1 is asked again. As built (#186): a search's later page
+  is what no other page of it showed (`stash/scroll.ts`), since what it fetches can sort ahead; and
+  `trending`, a list's name, is never looked up as a word. Both keys: a result StashDB holds
   shows as StashDB's Scene in its place, written into the Catalogue when it lacks it and What to
   import keeps it (`keepStashDbInPlace`, `keep.ts`, only for a Viewer's keep). One request
   fetches a list at a time (the live test of 2026-12-19: StashFlow sends a Studio's strip of 24 and
@@ -240,7 +243,8 @@ Scene. A key removed leaves its Scenes in place, no longer synced.
   the list read with the task's want. Removed in #88 (a Viewer's Favourite brings the same history
   and keeps it Touched), with its storage. The window (`newReleaseDays`, 0 = off, at most 365) is the
   N days up to yesterday (UTC): a day is walked once it is over, newest first, by `scenesOn`
-  (every Scene of the day, 25 a page, about 155 requests a day), kept through
+  (every Scene of the day, 25 a page, about 155 requests a day a month old; 84 for a new one, measured
+  2026-12-25 with JAV titles and movies on), kept through
   `keepThePornDBScenes`, so creator sites and What to import decide; a day leaving the window
   keeps what it kept, and a day already walked is not read again (`/changes` keeps held Scenes
   current; a Scene added to a past day later is not seen). The task "New Scenes from

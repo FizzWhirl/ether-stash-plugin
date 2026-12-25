@@ -29,7 +29,7 @@ type Row = { key: string; label: string; value: string; tone: string };
 const page = async (h: MemoryHost) => (await handle({ method: "GET", path: STATUS_PAGE }, h)).body as unknown as StatusPage;
 const rows = async (h: MemoryHost) => (await page(h)).data.setup as Row[];
 const done = (setup: Row[]) => setup.map((r) => r.value === "Done");
-const health = async (h: MemoryHost) => JSON.parse((await handle({ method: "GET", path: "/ether/health" }, h)).body as string) as { status: string; reason: string };
+const health = async (h: MemoryHost) => (await handle({ method: "GET", path: "/ether/health" }, h)).body as { status: string; reason: string };
 const testButton = async (h: MemoryHost) => (await handle({ method: "POST", path: "/ether/test" }, h)).body as unknown as { ok: boolean; message: string };
 const wizard = async (h: MemoryHost, path: string) => (await handle({ method: "POST", path, body: JSON.stringify({ step: "x", fields: {} }) }, h)).body as unknown as { ok: boolean; detail: string; fields?: Record<string, string> };
 const sourceStep = manifest.ether.contributes.setup.steps[0] as { key: string; title: string; body: string; fields: string[]; test: string; required: boolean };

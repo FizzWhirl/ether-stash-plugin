@@ -7,13 +7,9 @@
 // - **Error envelopes depend on who is asking.** `/ether/*` is Ether's API and requires
 //   `{"error":{"code","message"}}` on any status ≥ 400 (`internal/plugins/kit/check.go`).
 //   Everything else is the Stash adapter, which answers in GraphQL or plain HTTP terms.
-// - **Some `/ether/*` bodies must be objects, not JSON strings.** Ether parses the body of
-//   `/ether/view/`, `/ether/action/`, `/ether/job/`, `/ether/test`, `/ether/configure` and
-//   `/ether/v1/kinds/` (resolve) directly and does not unwrap a string; other routes accept the
-//   string form. Configure since Ether v0.4.1, which saves settings only after reading the reply
-//   (`configureResponse`): a string made every save a 500 (#196). Resolve was found
-//   on Ether v0.3.16 (2026-11-20): "invalid resolver payload: json: cannot unmarshal string into
-//   Go value of type core.KindResolveResponse".
+// - **`/ether/*` bodies leave as objects, never as JSON strings.** Ether reads most of them with a
+//   plain `json.Unmarshal` and unwraps no string (`forEther` says where); a string fails there, on
+//   some routes without a word.
 // - **A response that serves a blob carries no `body` key at all.**
 
 import { TEST_ROUTE } from "./catalogue/integration.ts";
@@ -41,6 +37,7 @@ import { isPictureSourceId } from "./local/pictures.ts";
 import { kodiHanded } from "./status/setup.ts";
 import { playEventsDelivered } from "./scope/ether-touches.ts";
 import { noteScopeBeforeSave } from "./scope/removal.ts";
+import { noteWidenedBeforeSave } from "./lookups/widened.ts";
 import { LOCAL_SCAN_ACTION } from "./local/scan.ts";
 import { scanNowAction } from "./local/scan-now.ts";
 import { LOCAL_LIBRARY_PAGE, localLibraryPage } from "./local/page.ts";
@@ -80,15 +77,6 @@ export interface RawRequest {
 /** The kind this add-on publishes, and the frontend adapter's key. */
 export const KIND_KEY = "scene";
 export const ADAPTER_KEY = "stash";
-
-/** Routes whose body Ether parses itself, so they must leave as objects. */
-/**
- * `/ether/schedule/` and `/ether/event` too: Ether reads a scheduled call's answer for `{job}`
- * (`runScheduledCall`, `internal/plugins/events.go`) and an event delivery's for `{ack}`
- * (`DeliverOutbox`) with a plain `json.Unmarshal`, which a stringified body fails silently. Until 2026-11-22 the hourly sync and the words job never
- * started from their schedules; only an owner's action started them.
- */
-const PARSED_BY_ETHER = ["/ether/view/", "/ether/action/", "/ether/job/", "/ether/schedule/", "/ether/event", "/ether/test", "/ether/configure", "/ether/v1/kinds/", "/ether/options/", "/ether/v1/setup/"] as const;
 
 /**
  * The prefix Ether puts in front of every request to the Stash adapter
@@ -143,7 +131,10 @@ async function route(
     // Ether stores the values only after this answer, so the settings still read the old ones.
     if (method !== "POST") return json(200, { errors: {} });
     const errors = await yearRefused(host(), bodyOf(body));
-    if (Object.keys(errors).length === 0) await noteScopeBeforeSave(host(), bodyOf(body));
+    if (Object.keys(errors).length === 0) {
+      await noteScopeBeforeSave(host(), bodyOf(body));
+      await noteWidenedBeforeSave(host(), bodyOf(body));
+    }
     return json(200, { errors });
   }
   if (path === "/ether/test") return json(200, await carryOnOnceAccepted(host(), () => testVerdict(host())).catch(testFailed(host())));
@@ -246,8 +237,8 @@ export function jobLabel(job: string, request: Record<string, unknown>): string 
 
 /**
  * Every reply that starts a job (`{job}`, from a schedule, an action, an event or a pending
- * resolve) gains its label here, the one place, so no job starts without a name. Those routes are
- * all ones Ether parses, so the reply is an object by now (`forEther`).
+ * resolve) gains its label here, the one place, so no job starts without a name. The reply is an
+ * object by now (`forEther`).
  */
 export function withJobLabel(reply: unknown, requestBody: unknown): unknown {
   if (!reply || typeof reply !== "object" || Array.isArray(reply)) return reply;
@@ -297,21 +288,23 @@ export async function health(host: Host): Promise<{ status: "ok" | "attention"; 
   return reasons.length ? { status: "attention", reason: reasons.map((r) => r.text).join(" ") } : { status: "ok", reason: "" };
 }
 
-/**
- * Hand over JSON as an object where Ether would otherwise mangle a string.
- *
- * Two cases: the `/ether/*` routes Ether parses itself, and **every adapter response**, because
- * the adapter proxy writes the body verbatim. A JSON string body reached the client wrapped in
- * quotes (`"{\"error\":…}"`), measured on v0.3.15; ether-romm-plugin found the same for `/api/`.
- */
-/**
- * A response as Ether receives it: on the routes Ether parses (`PARSED_BY_ETHER`) and the adapter's,
- * a JSON body goes as the parsed value, not as text.
- */
+/** A response as Ether receives it: on its own routes and the adapter's, a JSON body is the parsed value, not text. */
 export type EtherAnswer = Omit<Response, "body"> & { body?: unknown };
 
+/**
+ * Hands JSON over as an object, since Ether does not unwrap a string:
+ *
+ * - **Every `/ether/` route,** so a new one cannot be forgotten. Ether v0.4.2-beta.10 unmarshals the
+ *   body itself for health (`CheckHealth`, `internal/plugins/install.go`: a string is dropped without
+ *   an error, and the add-on counts as healthy), configure (`configureResponse`, the same file: the
+ *   save fails), test, a scheduled call's `{job}` and an event delivery's `{ack}` (`runScheduledCall`
+ *   and `DeliverOutbox`, `events.go`: neither says so), views, actions, jobs, options, set-up tests
+ *   and a kind's resolve.
+ * - **Every adapter response:** the adapter's proxy writes the body verbatim, so a string would reach
+ *   the app in quotes.
+ */
 function forEther(path: string, adapter: AdapterKind, response: Response): EtherAnswer {
-  if (!adapter && !PARSED_BY_ETHER.some((prefix) => path.startsWith(prefix))) return response;
+  if (!adapter && !path.startsWith("/ether/")) return response;
   // A blob response has no body by now (withoutBodyWhenBlob ran first).
   if (response.blob !== undefined || response.media !== undefined || response.art !== undefined || typeof response.body !== "string") return response;
   const first = response.body.trimStart()[0];

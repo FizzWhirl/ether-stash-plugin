@@ -154,12 +154,12 @@ export async function buildTest(host: Host): Promise<SetupReply> {
   const refused = await buildRefused(host);
   if (refused !== null) return { ok: false, detail: refused };
   if (await thePornDBOnlyInstall(host)) {
-    const [progress, record, work] = await Promise.all([windowProgress(host, Date.now()), readSetup(host.kv), readWorkFacts(host)]);
+    const [{ newScenes }, record, work] = await Promise.all([windowProgress(host, Date.now()), readSetup(host.kv), readWorkFacts(host)]);
     const imported = record.newScenesKept !== undefined || record.studioImported !== undefined;
-    if (progress === null) return { ok: imported, detail: `${NO_NEW_DAYS}.` };
+    if (newScenes === null) return { ok: imported, detail: `${NO_NEW_DAYS}.` };
     if (!imported && newScenesStopped(work, record)) return { ok: false, detail: `${NEW_SCENES_START}.` };
     if (record.newScenesAsked === undefined && !imported) return { ok: false, detail: "Press Build the Catalogue to start." };
-    return { ok: true, detail: `New ThePornDB Scenes: ${progress}.` };
+    return { ok: true, detail: `New ThePornDB Scenes: ${newScenes}.` };
   }
   const scopeMissing = (await readApiKey(host)) !== null ? await stashDbScopeMissing(host) : null;
   if (scopeMissing !== null) return { ok: false, detail: `${scopeMissing}.` };

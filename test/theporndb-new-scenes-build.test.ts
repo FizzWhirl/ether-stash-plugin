@@ -67,7 +67,8 @@ function world(settings: Record<string, unknown> = {}) {
   // A week, so each test walks few days; left empty it is 30 (the test that says so).
   let saved: Record<string, unknown> = { hintProviders: false, theporndbRecentDays: 7, ...settings };
   (w.h as unknown as { settings: unknown }).settings = { get: () => saved };
-  return { w, meadows, harbours, creators };
+  const set = (change: Record<string, unknown>) => void (saved = { ...saved, ...change });
+  return { w, meadows, harbours, creators, set };
 }
 
 type Install = ReturnType<typeof thePornDBInstall>;
@@ -227,6 +228,25 @@ describe("Build the Catalogue on a ThePornDB-only install", () => {
     assert.equal(after!.value, "7 of 7 days, 37 Scenes kept");
   }));
 
+  it("says new Scenes are being imported only while days are left to import", withClock(T0, async () => {
+    for (const [days, steps, said] of [
+      [7, 2, "New Scenes are being imported from ThePornDB, not synced yet."],
+      [7, undefined, "ThePornDB's days to import are all imported, not synced yet."],
+      [0, 2, "ThePornDB's days to import is 0, so no new Scenes are imported."],
+    ] as const) {
+      const { w, set } = world();
+      await build(w);
+      await runBackgroundWork(w, steps);
+      set({ theporndbRecentDays: days });
+      // Set up, and no sync of ThePornDB's finished: the summary has no count or sync to give.
+      const record = JSON.parse(String(await w.h.kv.get("setup/progress"))) as object;
+      await w.h.kv.put("setup/progress", JSON.stringify({ ...record, thePornDB: "accepted", newScenesAsked: 1, newScenesKept: 2, indexerAnswered: 3, stashflowServed: 4, scenePlayed: 5, finished: 5 }));
+      for (const key of ["theporndb/sync", "theporndb/catalogue"]) await w.h.kv.delete(key);
+      const { summary } = (await statusPage(w)).data;
+      assert.ok(summary.startsWith(said), `${days} days: ${summary}`);
+    }
+  }));
+
   it("has no StashDB Scope to choose, and nothing says to, a year saved or not", withClock(T0, async () => {
     for (const settings of [{}, { stashdbScope: null, importFromYear: 2027 }]) {
       const { w, meadows, harbours } = world(settings);
@@ -236,7 +256,7 @@ describe("Build the Catalogue on a ThePornDB-only install", () => {
       const page = await statusPage(w);
       assert.equal((page.data.catalogue as Row[]).find((r) => r.key === "scope"), undefined);
       assert.doesNotMatch(JSON.stringify(page.data), /StashDB's Scope/);
-      assert.deepEqual(JSON.parse((await handle({ method: "GET", path: "/ether/health" }, w.h)).body as string).status, "ok");
+      assert.deepEqual(((await handle({ method: "GET", path: "/ether/health" }, w.h)).body as { status: string; reason: string }).status, "ok");
     }
   }));
 

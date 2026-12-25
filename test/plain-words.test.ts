@@ -51,7 +51,7 @@ function install(options: { stashdb?: string; theporndb?: string; failure?: stri
 
 const status = async (h: MemoryHost) => (await handle({ method: "GET", path: STATUS_PAGE }, h)).body as unknown as StatusPage;
 const diagnostics = async (h: MemoryHost) => (await handle({ method: "GET", path: DIAGNOSTICS_PAGE }, h)).body as unknown as { data: { catalogue: { key: string; label: string; value: string }[] } };
-const health = async (h: MemoryHost) => (JSON.parse((await handle({ method: "GET", path: "/ether/health" }, h)).body as string) as { reason: string }).reason;
+const health = async (h: MemoryHost) => ((await handle({ method: "GET", path: "/ether/health" }, h)).body as { reason: string }).reason;
 const post = async (h: MemoryHost, path: string, body: unknown = {}, headers = {}) => {
   const answer = (await handle({ method: "POST", path, headers, body }, h)).body;
   return (typeof answer === "string" ? JSON.parse(answer) : answer) as Record<string, any>;

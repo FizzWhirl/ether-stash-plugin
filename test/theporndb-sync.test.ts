@@ -230,7 +230,7 @@ describe("ThePornDB's sync", () => {
     assert.equal(reason?.label, "ThePornDB sync failed");
     assert.equal(reason?.tone, "negative");
     assert.match(reason?.value ?? "", /^ThePornDB did not answer just now\. Nothing to do: the sync is tried again within the hour/);
-    const health = JSON.parse((await handle({ method: "GET", path: "/ether/health" }, w.h)).body as string) as { status: string; reason: string };
+    const health = (await handle({ method: "GET", path: "/ether/health" }, w.h)).body as { status: string; reason: string };
     assert.equal(health.status, "attention");
     assert.ok(health.reason.includes("ThePornDB did not answer at its last sync."), health.reason);
     const test = (await handle({ method: "POST", path: "/ether/test" }, w.h)).body as unknown as { ok: boolean; message: string };
@@ -242,7 +242,7 @@ describe("ThePornDB's sync", () => {
     w.h.secrets.delete(THEPORNDB_KEY_SECRET);
     const after = await statusRows(w);
     assert.equal(after.data.attention.find((r) => r.key === "theporndb-sync-failed"), undefined);
-    assert.ok(!JSON.parse((await handle({ method: "GET", path: "/ether/health" }, w.h)).body as string).reason.includes("ThePornDB did not answer"));
+    assert.ok(!((await handle({ method: "GET", path: "/ether/health" }, w.h)).body as { status: string; reason: string }).reason.includes("ThePornDB did not answer"));
   }));
 
   // #39/#40 review: the reason shows only while the sync would run; the card off stops it, the token kept.
@@ -256,7 +256,7 @@ describe("ThePornDB's sync", () => {
 
     w.set({ "integration.theporndb.enabled": false });
     assert.equal((await statusRows(w)).data.attention.find((r) => r.key === "theporndb-sync-failed"), undefined);
-    assert.ok(!JSON.parse((await handle({ method: "GET", path: "/ether/health" }, w.h)).body as string).reason?.includes("ThePornDB did not answer"));
+    assert.ok(!((await handle({ method: "GET", path: "/ether/health" }, w.h)).body as { status: string; reason: string }).reason?.includes("ThePornDB did not answer"));
     const test = (await handle({ method: "POST", path: "/ether/test" }, w.h)).body as unknown as { ok: boolean; message: string };
     const verdict = typeof test === "string" ? (JSON.parse(test) as { ok: boolean; message: string }) : test;
     assert.ok(!verdict.message.includes("the sync is tried again"), verdict.message);
