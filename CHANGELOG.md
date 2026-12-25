@@ -53,6 +53,7 @@ supported. **Moving from 1.0 needs a reinstall.**
   40 a day). Packs per Favourite (60) and Look again every (7 days) are fixed.
 - **The Status page** says in plain words what went wrong and what to do, links to where you put it right,
   and says what each kind of Background work does.
+- **Scenes in Ether,** on the Status page, is counted as you open the page, not at the last sync.
 - **3D Releases of a VR Scene** play automatically, unless your quality profile in Ether plays 3D only when
   picked.
 - **StashFlow's Tag, Performer and Studio pages** no longer list every Group.

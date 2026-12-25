@@ -11,7 +11,7 @@ import { DIAGNOSTICS_PAGE } from "../src/status/diagnostics.ts";
 import { STATUS_PAGE } from "../src/status/page.ts";
 import { MemoryHost } from "../src/testing/memory-host.ts";
 import { TASKS } from "../src/work/tasks.ts";
-import { HOUR, put } from "./status-helpers.ts";
+import { holding, HOUR, put } from "./status-helpers.ts";
 import { checkSpecStrings, validatePluginSpec } from "./viewspec.ts";
 
 const manifest = JSON.parse(await readFile(new URL("../manifest.json", import.meta.url), "utf8"));
@@ -87,7 +87,8 @@ describe("a Background task on the Status page", () => {
 describe("the one line of a finished set-up", () => {
   it("gives the Scenes Available of the Scenes in Ether", async () => {
     const h = setUp();
-    put(h, "catalogue/state", { version: 1, scenesSince: "2026-11-22T10:00:00Z", editsSince: "2026-11-22T10:00:00Z", lastFinished: new Date(Date.now() - 12 * 60_000).toISOString(), lastError: null, run: null, scenesInEther: 16_167 });
+    holding(h, 16_167);
+    put(h, "catalogue/state", { version: 1, scenesSince: "2026-11-22T10:00:00Z", editsSince: "2026-11-22T10:00:00Z", lastFinished: new Date(Date.now() - 12 * 60_000).toISOString(), lastError: null, run: null, scenesInEther: 16_100 });
     put(h, "counts/meta", { version: 1, live: { scenes: 16_167, expected: 16_167, fromStart: true, at: new Date().toISOString(), coverage: 1 } });
     put(h, "counts/live/availability", { yes: 538, no: 15_629 });
     const { data } = await open(h, STATUS_PAGE);

@@ -184,14 +184,17 @@ function leftOutLine(all: LeftOut[]): string {
 type ThePornDBError = NonNullable<Awaited<ReturnType<typeof thePornDBSyncFailure>>>;
 
 /** Each connected source's last sync error in full, how far StashDB has synced, and the Scene counts (the facet numbers). */
-function catalogueRows(state: CatalogueState, thePornDB: ThePornDBError | null, connected: Record<CatalogueSourceName, boolean>, meta: CountsMeta | null, now: number): Row[] {
+function catalogueRows(state: CatalogueState, thePornDB: ThePornDBError | null, connected: Record<CatalogueSourceName, boolean>, meta: CountsMeta | null, thePornDBSynced: boolean, now: number): Row[] {
   const rows: Row[] = [];
-  const errorRow = (key: string, label: string, error: string | null) => rows.push(error === null ? row(key, label, "None since the last finished sync", "positive") : row(key, label, error, "negative"));
+  const errorRow = (key: string, label: string, error: string | null, synced: boolean) => {
+    if (error !== null) rows.push(row(key, label, error, "negative"));
+    else rows.push(synced ? row(key, label, "None since the last finished sync", "positive") : row(key, label, "None, and no sync has finished yet", "muted"));
+  };
   if (connected.stashdb) {
     const at = whenIso(state.lastError?.at ?? null, now);
-    errorRow("error", "Last StashDB sync error", state.lastError && `${at ? `${at}: ` : ""}${state.lastError.message}`);
+    errorRow("error", "Last StashDB sync error", state.lastError && `${at ? `${at}: ` : ""}${state.lastError.message}`, state.lastFinished !== null);
   }
-  if (connected.theporndb) errorRow("theporndb-error", "Last ThePornDB sync error", thePornDB && `${when(thePornDB.failedAt, now)}: ${thePornDB.lastError}`);
+  if (connected.theporndb) errorRow("theporndb-error", "Last ThePornDB sync error", thePornDB && `${when(thePornDB.failedAt, now)}: ${thePornDB.lastError}`, thePornDBSynced);
   const since = whenIso(state.scenesSince, now);
   if (since) rows.push(row("since", "Synced up to", since));
   // Recounted from Ether when a walk could not count them.
@@ -363,12 +366,13 @@ export async function diagnosticsPage(host: Host, now = Date.now()): Promise<Dia
     isSaved(readThePornDBKey(host)),
   ]);
 
-  const catalogue = catalogueRows(state ?? { version: 1, scenesSince: null, editsSince: null, run: null, lastError: null, lastFinished: null }, thePornDBFailure, { stashdb, theporndb }, meta, now);
+  const thePornDBSync = await readThePornDBSync(host).catch(() => null);
+  const catalogue = catalogueRows(state ?? { version: 1, scenesSince: null, editsSince: null, run: null, lastError: null, lastFinished: null }, thePornDBFailure, { stashdb, theporndb }, meta, thePornDBSync?.lastFinished !== undefined, now);
 
   const without = await everythingLeftOut(kv, keys).catch(() => []);
   if (without.length > 0) catalogue.push(row("left-out", "ThePornDB and StashDB failures", leftOutLine(without), "warning"));
   // Changes ThePornDB's sync could not read (`theporndb/sync.ts`).
-  const passedOver = (await readThePornDBSync(host).catch(() => null))?.passedOverAt;
+  const passedOver = thePornDBSync?.passedOverAt;
   if (passedOver !== undefined) catalogue.push(row("passed-over", "ThePornDB changes passed over", `${when(passedOver, now)}: older changes could not be read (ThePornDB lists 10,000 at most, or failed on a page). Its days to import are walked again; older Scenes stay as they were until ThePornDB changes them again`, "warning"));
 
   // Playback.

@@ -9,8 +9,8 @@
 //   `tpdb-`), less those Merged into StashDB's (hidden, `localFile` "no"). At most `PAGES_A_RUN`
 //   pages a run, going on from where the last stopped, and again a day after a count finishes:
 //   the figure is the last whole count's.
-// - **With ThePornDB alone** (no StashDB Scenes imported, so no StashDB sync's count of Ether's): the page's Scenes in Ether is Ether's own count when the last
-//   run finished (`kinds.items`' total, one read a run), and its Scenes Available, until the Scene
+// - **With ThePornDB alone** (no StashDB Scenes imported): Ether's own count as the last run finished is kept (`kinds.items`' total,
+//   one read a run) for when Ether does not answer the page, and the page's Scenes Available, until the Scene
 //   counts are first taken (`stash/recount-task.ts`), is counted with the held Scenes, over every Scene of the add-on (its Local Scenes too, read from the first id), again
 //   at each run's end. A throwaway install holding 112 Scenes said "None yet" and "Scenes are being
 //   counted" (2026-12-19). The Performers with most Scenes are counted with them (`popular.ts`).
@@ -50,16 +50,21 @@ interface CatalogueCounts {
   availableSofar?: number;
 }
 
-/** With ThePornDB alone, the page's Scenes in Ether and Scenes Available (null: not counted, or StashDB's figures stand). */
-export interface ThePornDBOnlyCounts {
+/** The page's Scenes in Ether, by Ether's tally as it opens; and with ThePornDB alone its Scenes Available. Absent: not counted, or StashDB's figures stand. */
+export interface PageCounts {
   inEther?: number;
   available?: number;
 }
 
 const read = (host: Host) => readJSON<CatalogueCounts>(host.kv, CATALOGUE_KEY, (v) => v?.v === 1);
 
-/** The add-on's Scenes by Ether's tally; undefined where it gave none. */
-async function heldInEther(host: Host): Promise<number | undefined> {
+/**
+ * The add-on's Scenes by Ether's tally; undefined where it gave none. Two short reads whatever the
+ * Catalogue holds, so a page may ask as it opens: two items by the key's order (`KindItems`,
+ * `internal/pluginitems/store.go`, Ether v0.4.2-beta.10) and the sum of `plugin_item_tally`, a row for
+ * each library and level, kept up as items are written (`countKindItems`, `sync.go`).
+ */
+export async function heldInEther(host: Host): Promise<number | undefined> {
   const total = (await host.kinds?.items(KIND, "", 1))?.total;
   return typeof total === "number" ? total : undefined;
 }
@@ -128,12 +133,12 @@ export async function countThePornDBCatalogue(host: Host, now: number): Promise<
 }
 
 /**
- * With ThePornDB alone, the page's Scenes in Ether, by Ether's own tally (`countKindItems`, no
- * network), and Scenes Available as the last run counted them: absent before one, and after one
- * that ended before the first Scene was kept.
+ * With ThePornDB alone, the page's Scenes in Ether (`total`, `heldInEther`'s, else the last run's), and
+ * Scenes Available as the last run counted them: absent before one, and after one that ended before the
+ * first Scene was kept.
  */
-export async function thePornDBOnlyCounts(host: Host): Promise<ThePornDBOnlyCounts> {
-  const [counts, total] = await Promise.all([read(host), heldInEther(host).catch(() => undefined)]);
+async function thePornDBOnlyCounts(host: Host, total: number | undefined): Promise<PageCounts> {
+  const counts = await read(host);
   const inEther = total ?? counts?.inEther;
   const early = counts?.inEther === 0 && inEther !== 0;
   return { ...(inEther !== undefined ? { inEther } : {}), ...(counts?.available !== undefined && !early ? { available: counts.available } : {}) };
@@ -151,4 +156,14 @@ export async function thePornDBCatalogueRows(host: Host, now: number): Promise<R
   if (counts?.scenes !== undefined) rows.push(row("theporndb-scenes", "ThePornDB Scenes", `${n(counts.scenes)} (counted ${relative(counts.countedAt!, now)})`));
   if (pace?.until && pace.until > now) rows.push(row("theporndb-cooldown", "ThePornDB cooldown", `ThePornDB asked the add-on to wait: its requests resume ${relative(pace.until, now)}`, "warning"));
   return rows;
+}
+
+/**
+ * What the Status page and Test count as they open: Ether's tally, where a source fills the
+ * Catalogue or did (`filled`); and where no sync of StashDB's stands (`alone`), what ThePornDB's counted.
+ */
+export async function countsForPage(host: Host, { filled, alone }: { filled: boolean; alone: boolean }): Promise<PageCounts> {
+  const inEther = filled ? await heldInEther(host).catch(() => undefined) : undefined;
+  if (alone) return thePornDBOnlyCounts(host, inEther).catch(() => ({}));
+  return inEther !== undefined ? { inEther } : {};
 }

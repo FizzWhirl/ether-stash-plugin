@@ -36,7 +36,7 @@ import { kvUsage } from "../storage.ts";
 import { attentionFacts, attentionReasons, besideChecklist, readUnread } from "./attention.ts";
 import { readWorkFacts } from "../work/job.ts";
 import { availableAndSynced, buildingNow } from "./page.ts";
-import { thePornDBOnlyCounts, type ThePornDBOnlyCounts } from "../theporndb/catalogue-counts.ts";
+import { countsForPage } from "../theporndb/catalogue-counts.ts";
 import { indexersListed, noteFinished, noteKeyAnswer, nothingYet, readSetup, setupProgress, setupVerdict, sourceConnected } from "./setup.ts";
 import { readThePornDBSync, thePornDBSyncFailure } from "../theporndb/sync.ts";
 import { thePornDBTestNote } from "../theporndb/key.ts";
@@ -130,9 +130,9 @@ export async function testVerdict(host: Host, now = Date.now()): Promise<TestAns
     return { ok: false, message: tpdbNote ? `${message} ${tpdbNote.text}` : message };
   }
 
-  // As the Status page: Ether's own count, and ThePornDB's sync's of those Available, where StashDB's sync gives none.
-  const alone = tpdb !== null && (key === null || state?.scenesInEther === undefined) ? await thePornDBOnlyCounts(host).catch(() => ({}) as ThePornDBOnlyCounts) : {};
-  const { share, synced } = availableAndSynced(state, counts, now, thePornDBSync?.lastFinished, alone);
+  // As the Status page: Ether's count now, and where no sync of StashDB's stands, ThePornDB's count of those Available.
+  const held = await countsForPage(host, { filled: true, alone: tpdb !== null && (key === null || state?.scenesInEther === undefined) });
+  const { share, synced } = availableAndSynced(state, counts, now, thePornDBSync?.lastFinished, held);
   const parts = [setupVerdict(progress, { problem: problem?.text, available: share, synced, empty: nothingYet(setupFacts) })];
   let ok = problem?.tone !== "negative";
   // Storage nearly full is said whatever else is: it explains Releases going missing.

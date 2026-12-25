@@ -129,11 +129,11 @@ describe("With ThePornDB alone", () => {
 
 describe("With StashDB's key removed", () => {
   for (const theporndb of [true, false]) {
-    it(`the Status page says what the Catalogue holds now, ThePornDB's token ${theporndb ? "" : "not "}saved`, withClock(LOOKUP_T0, async () => {
+    it(`the Status page goes on saying what the Catalogue holds now, ThePornDB's token ${theporndb ? "" : "not "}saved`, withClock(LOOKUP_T0, async () => {
       const w = await world(40, { stashdb: true, theporndb });
       await synced(w, LOOKUP_T0 - HOUR, { scenesInEther: 25 });
       const shown = async () => ((await statusPage(w.h)).data.catalogue as { key: string; value: string }[]).find((r) => r.key === "scenes")!.value;
-      assert.equal(await shown(), "25", "its last sync's while its key is saved");
+      assert.equal(await shown(), "40", "not the last sync's 25");
       w.h.secrets.delete(API_KEY_SECRET);
       assert.equal(await shown(), "40");
       await w.h.kinds.upsert(KIND, upTo(5, 40));

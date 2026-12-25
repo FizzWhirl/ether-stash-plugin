@@ -74,7 +74,11 @@ describe("the Diagnostics page", () => {
       for (const key of keys) h.secrets.set(key, "k");
       const rows = (await page(h)).data.catalogue.filter((r) => /sync error/.test(r.label));
       assert.deepEqual(rows.map((r) => r.label), labels);
-      assert.ok(rows.every((r) => r.value === "None since the last finished sync"));
+      assert.ok(rows.every((r) => r.value === "None, and no sync has finished yet" && r.tone === "muted"));
+      put(h, "catalogue/state", { version: 1, scenesSince: null, editsSince: null, run: null, lastError: null, lastFinished: new Date(NOW - 12 * MIN).toISOString() });
+      put(h, "theporndb/sync", { v: 1, lastFinished: NOW - 12 * MIN });
+      const synced = (await page(h)).data.catalogue.filter((r) => /sync error/.test(r.label));
+      assert.ok(synced.every((r) => r.value === "None since the last finished sync" && r.tone === "positive"));
     }
   });
 

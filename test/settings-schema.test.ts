@@ -142,7 +142,7 @@ describe("the settings an Owner sees", () => {
     ]);
     assert.deepEqual(
       field("stashdbScope").options!.find((o) => o.value === "recent"),
-      { value: "recent", label: "Last N days (set below)" },
+      { value: "recent", label: "Last N days" },
     );
     assert.deepEqual(labels("What to import"), [
       "Women",
@@ -213,6 +213,17 @@ describe("the settings an Owner sees", () => {
     for (const key of ["statusDescription", "diagnosticsDescription", "localDescription"]) assert.ok(en[key]!.length <= 36, `${key}: ${en[key]}`);
   });
 
+  // Its select has room for about 142 px at 1,200 px wide; "Last N days (set below)" took 152 and was cut (#196).
+  it("name StashDB's Scopes in what the picker shows whole", () => {
+    for (const o of field("stashdbScope").options!) assert.ok(o.label.length <= 20, o.label);
+  });
+
+  // They show before the first build and after it alike.
+  it("say how StashDB's import starts in words true before and after the first build", () => {
+    assert.equal(group("StashDB").description, "Which StashDB Scenes are imported ahead: those in the Scope you choose, none while it is not chosen.");
+    assert.equal(field("stashdbStartImport").description, "The first import starts when you press Build the Catalogue in the add-on's setup, on its Overview tab.");
+  });
+
   it("offer one Performers screens list, automatic when left empty, in place of six switches", () => {
     const list = field("listGenders");
     assert.deepEqual([list.kind, list.default, list.placeholder], ["multiSelect", [], "Automatic"]);
@@ -234,8 +245,7 @@ describe("the settings an Owner sees", () => {
     for (const key of ["tpbHints", "porntubeHints", "asaHints"]) assert.deepEqual([field(key).kind, field(key).default], ["bool", true]);
   });
 
-  it("say that StashDB's Scope comes first, and warn before saving that a smaller one removes untouched Scenes (#68)", () => {
-    assert.match(group("StashDB").description!, /Choose its Scope first: nothing is built until you do\./);
+  it("say what each Scope imports, and warn before saving that a smaller one removes untouched Scenes (#68)", () => {
     assert.match(field("stashdbScope").description!, /A smaller Scope later removes untouched Scenes\./);
     assert.equal(field("importFromYear").description, "StashDB Scenes from this year on are imported ahead; older ones are looked up when a Viewer reaches them.");
     assert.match(field("importFromYear").description!, /StashDB/);

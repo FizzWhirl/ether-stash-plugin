@@ -141,6 +141,56 @@ describe("both keys, StashDB not whole: a search", () => {
     const later = await search(w, "Moonlit");
     assert.deepEqual([...titles(later)].sort(), range(290, 299).map(title), "Background work kept ThePornDB's three");
   }));
+
+  /** ThePornDB alone has the two "Crimson Velvet"; StashDB's search answers, as stash-box's does, with Scenes that have one of the words. */
+  const crimson = async () => {
+    const w = await install();
+    w.tpdb.scenes.push(...[301, 302].map((d) => ({ ...tpdb(d), title: `Crimson Velvet ${d}` })));
+    w.db.scenes.push(...range(303, 340).map((d) => ({ ...stash(d), title: `Crimson Day ${d}` })));
+    return w;
+  };
+  const CRIMSON = ["Crimson Velvet 301", "Crimson Velvet 302"];
+
+  it("asks ThePornDB in the first answer too when StashDB's took long and nothing held answers the search", withClock(T0, async () => {
+    const w = await crimson();
+    w.stashdbSlowMs = 4_700;
+    const start = Date.now();
+    const first = await search(w, "Crimson Velvet");
+    assert.deepEqual([...titles(first)].sort(), CRIMSON);
+    assert.ok(Date.now() - start <= 13_000, `answered in ${Date.now() - start} ms, within StashFlow's 15 s`);
+  }));
+
+  it("writes each Scene of a new search once, and asks StashDB for the search once", withClock(T0, async () => {
+    const w = await crimson();
+    w.stashdbSlowMs = 4_700;
+    const written: string[] = [];
+    const upsert = w.h.kinds.upsert.bind(w.h.kinds);
+    (w.h.kinds as { upsert: typeof upsert }).upsert = (kind, items) => (written.push(...items.map((i) => i.id)), upsert(kind, items));
+    await search(w, "Crimson Velvet");
+    assert.equal(written.length, 40, "StashDB's 38 and ThePornDB's two");
+    assert.equal(new Set(written).size, written.length);
+    assert.equal(w.log.filter((l) => l === "stashdb SearchScenePage").length, 1);
+  }));
+
+  it("still answers in time when StashDB took so long that ThePornDB cannot answer, and shows its Scenes when asked again", withClock(T0, async () => {
+    const w = await crimson();
+    w.stashdbSlowMs = 9_000;
+    const start = Date.now();
+    assert.deepEqual(titles(await search(w, "Crimson Velvet")), []);
+    assert.ok(Date.now() - start <= 13_000);
+    w.stashdbSlowMs = 0;
+    mock.timers.setTime(Date.now() + 1_000);
+    assert.deepEqual([...titles(await search(w, "Crimson Velvet"))].sort(), CRIMSON, "the empty answer is not kept as the search's");
+  }));
+
+  it("does not wait longer for ThePornDB when StashDB's Scenes answer the search", withClock(T0, async () => {
+    const w = await install();
+    w.stashdbSlowMs = 4_700;
+    const start = Date.now();
+    assert.equal((await search(w, "Moonlit")).scenes.length, 7, "StashDB's Scenes");
+    assert.ok(Date.now() - start <= 8_000);
+    assert.ok(!w.log.some((l) => l.startsWith("theporndb") && l.includes("q=Moonlit")));
+  }));
 });
 
 describe("both keys, StashDB not whole: a StashDB Studio's page", () => {

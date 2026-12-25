@@ -209,6 +209,16 @@ describe("a poor search asks the model at once", () => {
     assert.deepEqual(out, { asked: true, learned: 0, failure: "invalid_output" });
     assert.equal(slow.ai.calls.length, 1);
   });
+
+  it("asks nothing when the answer is due too soon, and waits no longer than that", async () => {
+    const t = 1_000_000;
+    const late = await asking([{ text: "{}" }]);
+    assert.deepEqual(await learnInline(late.host, "vixen stokings", ["stokings"], 0, { db: stashdb(), now: () => t, answerBy: t + RETRY_MIN_MS - 1 }), { asked: false, learned: 0 });
+    assert.equal(late.ai.calls.length, 0);
+    const soon = await asking([{ text: "{}" }]);
+    await learnInline(soon.host, "vixen stokings", ["stokings"], 0, { db: stashdb(), now: () => t, answerBy: t + 5_000 });
+    assert.equal(soon.ai.calls[0]!.request.timeoutMs, 5_000);
+  });
 });
 
 describe("spelling and repeated searches (2026-11-22)", () => {
