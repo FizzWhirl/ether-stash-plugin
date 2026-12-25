@@ -12,7 +12,7 @@
 // - **A StashDB name with its web ending** (`Nubiles.net`, ThePornDB's `Nubiles`) is the same name, only
 //   when StashDB has none that is the name itself (`ofTheName`): some sites are two Studios, `X` and
 //   `X.net`. When ThePornDB has no address, it pairs `nameOnly` too: nothing says which of the two it is.
-// - **Asked of StashDB once a week a Studio, in one request** (`studiosLike`). StashDB's Studio
+// - **Asked of StashDB once a week a Studio, `STUDIOS_A_REQUEST` in one request** (`studiosLike`). StashDB's Studio
 //   search is a substring of the name alone (`name:`), or of the name, aliases and parent's name
 //   (`names:`), with punctuation and spaces counting, so the name is sent as a `LIKE` pattern its
 //   words apart (`Team Skeet` finds `TeamSkeet`) and its letters apart, and the site's root
@@ -27,7 +27,7 @@
 import { sourceOfId, thePornDbId, thePornDBUuidOf } from "../catalogue/scene-id.ts";
 import type { CatalogueSource } from "../catalogue/source.ts";
 import type { Host } from "../host.ts";
-import { askTogether } from "../http-many.ts";
+import { askTogether, inGroups } from "../http-many.ts";
 import { isKeyed, kvRecords } from "../kv-records.ts";
 import { fnvBucket } from "../local/store.ts";
 import { plain, withoutWebEnding } from "../matching/fold-name.ts";
@@ -38,6 +38,9 @@ import { noteStudioTwin } from "./stashdb-lists.ts";
 
 /** A pairing (or its absence) is asked again after a week: StashDB may have added the Studio. */
 export const PAIR_AGAIN_MS = 7 * 24 * 60 * 60_000;
+
+/** Studios one request asks StashDB about (`studiosLike`, up to 11 queries a Studio): a page of 25 new ones is five requests, sent at once. */
+const STUDIOS_A_REQUEST = 5;
 
 /** A web address's host, `www.` aside; null when it is not one. */
 export function siteOf(url: string | null | undefined): string | null {
@@ -109,7 +112,7 @@ const fitsPair = (p: Pair | undefined): p is Pair => !!p && Array.isArray(p.ids)
  * The StashDB Studios each of these ThePornDB Studios is the same as (`sameStudioAcrossSources`),
  * by its id: one when the address agrees, every one of the name when ThePornDB has no address.
  * When none is, those of the name at another address (`nameOnly`). Remembered a week; asks StashDB
- * once a week a Studio (`studiosLike`), several at once (`askTogether`), and again for one found to
+ * once a week a Studio (`studiosLike`, `STUDIOS_A_REQUEST` a request, several at once), and again for one found to
  * have none before `noneSince` (`freshStashDbStudios`). When StashDB cannot be
  * asked, `failed` says why, and the Studios not asked are not among the pairings.
  */
@@ -126,8 +129,8 @@ export async function stashDbStudiosOf(host: Host, stashdb: Pick<CatalogueSource
     else toAsk.push(studio);
   }
   // Its further pages are read while none is of the exact name: one with a web ending does not end it.
-  const ask = (studio: (typeof toAsk)[number]) => stashdb.studiosLike!(studio.name, studio.url ?? null, (s) => sameStudioAcrossSources(studio, s));
-  const { failed } = await askTogether(toAsk, ask, async (studio, found) => {
+  const ask = (group: typeof toAsk) => stashdb.studiosLike!(group.map((studio) => ({ name: studio.name, url: studio.url ?? null, fits: (s) => sameStudioAcrossSources(studio, s) })));
+  const pair = async (studio: (typeof toAsk)[number], found: WordStudio[]) => {
     const { named, webEnding } = ofTheName(found, (s, ending) => sameStudioName(studio, s, ending));
     const agreeing = named.filter((s) => sameAddress(studio, s));
     // With no address at ThePornDB, the exact name is enough.
@@ -139,6 +142,9 @@ export async function stashDbStudiosOf(host: Host, stashdb: Pick<CatalogueSource
     // Storage full or busy: nothing written, and StashDB is asked again next time.
     await pairsKept.change(host.kv, pairKey(studio.id), (had) => ({ ...had, [thePornDBUuidOf(studio.id)]: { ...pairing, at: now } })).catch(() => undefined);
     pairings.set(studio.id, pairing);
+  };
+  const { failed } = await askTogether(inGroups(toAsk, STUDIOS_A_REQUEST), ask, async (group, found) => {
+    for (const [i, studio] of group.entries()) await pair(studio, found[i]!);
   });
   return { pairings, ...(failed ? { failed } : {}) };
 }

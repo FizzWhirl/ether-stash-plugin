@@ -487,11 +487,12 @@ export interface StashDB {
    */
   studiosByWord?(text: string): Promise<WordStudio[]>;
   /**
-   * Studios that may be the one another source names `name` at `url`, in one request (`studiosLike`
-   * explains the asks): whether one is, is the caller's to decide (`theporndb/studio-pairs.ts`).
-   * With `fits`, a name ask's further pages are read while none found fits (`LIKE_PAGES` at most).
+   * For each of these, in order, the Studios that may be the one another source names `name` at `url`,
+   * all in one request (`studiosLike` explains the asks): whether one is, is the caller's to decide
+   * (`theporndb/studio-pairs.ts`). With `fits`, a name ask's further pages are read while none found
+   * fits (`LIKE_PAGES` at most), those of every Studio together.
    */
-  studiosLike?(name: string, url?: string | null, fits?: (s: WordStudio) => boolean): Promise<WordStudio[]>;
+  studiosLike?(wanted: StudioLike[]): Promise<WordStudio[][]>;
   /**
    * The Performers StashDB's search finds for each name (`searchPerformer`, names and aliases), at most
    * `NAMED_PERFORMERS` a name: whether one is known by it is the caller's to read. One request.
@@ -569,6 +570,13 @@ export const siteUrls = (word: string): string[] => {
 /** `queryStudios` by each of a word's site addresses, as aliases `<prefix>0`…: one request still. */
 const byUrlFields = (prefix: string, vars: string[]) =>
   vars.map((v, k) => ` ${prefix}${k}: queryStudios(input: { url: ${v}, page: 1, per_page: 5, sort: NAME, direction: ASC }) { studios { ${WORD_STUDIO_FIELDS} } }`).join("");
+
+/** A Studio as another source names it (`studiosLike`); `fits`: whether one found is it. */
+export interface StudioLike {
+  name: string;
+  url?: string | null;
+  fits?: (s: WordStudio) => boolean;
+}
 
 /** Studios each `studiosLike` ask reads, at most; a name's own Studio is among few. */
 const LIKE_STUDIOS = 50;
@@ -778,33 +786,44 @@ export function createStashDB(options: StashDBOptions): StashDB {
       const seen = new Set<string>();
       return [data.n, ...vars.map((_, k) => data[`u${k}`])].flatMap((d) => d?.studios ?? []).filter((s) => !seen.has(s.id) && seen.add(s.id));
     },
-    async studiosLike(name, url, fits) {
-      // w: the name's words in its name; n: the same in its name, aliases or parent's name; c: its
-      // letters apart, in its name; u<k>: each root address of its site, then of its name as one word.
-      const words = studioNamePattern(name);
-      const apart = studioNamePattern(name, true);
-      const squashed = words?.replace(/%/g, "") ?? "";
-      const urls = [...new Set([...studioUrls(url), ...(/^[a-z0-9]{5,}$/.test(squashed) ? siteUrls(squashed) : [])])];
-      const asks: [string, string, string][] = [];
-      if (words) asks.push(["w", "name", words], ["n", "names", words]);
-      if (apart && apart.replace(/%/g, "").length >= LETTERS_APART_FROM && apart !== words) asks.push(["c", "name", apart]);
-      const vars = urls.map((_, k) => `$u${k}`);
-      if (asks.length === 0 && vars.length === 0) return [];
-      const named = (list: typeof asks, page: number) =>
+    async studiosLike(wanted) {
+      // For Studio i, w<i>: the name's words in its name; n<i>: the same in its name, aliases or parent's
+      // name; c<i>: its letters apart, in its name; u<i>_<k>: each root address of its site, then of its name as one word.
+      const asked = wanted.map(({ name, url }, i) => {
+        const words = studioNamePattern(name);
+        const apart = studioNamePattern(name, true);
+        const squashed = words?.replace(/%/g, "") ?? "";
+        const asks: [string, string, string][] = [];
+        if (words) asks.push([`w${i}`, "name", words], [`n${i}`, "names", words]);
+        if (apart && apart.replace(/%/g, "").length >= LETTERS_APART_FROM && apart !== words) asks.push([`c${i}`, "name", apart]);
+        return { asks, urls: [...new Set([...studioUrls(url), ...(/^[a-z0-9]{5,}$/.test(squashed) ? siteUrls(squashed) : [])])] };
+      });
+      const found = wanted.map(() => new Map<string, WordStudio>());
+      type Answer = Record<string, { count?: number; studios: WordStudio[] } | null>;
+      const take = (i: number, keys: string[], data: Answer) => {
+        for (const s of keys.flatMap((k) => data[k]?.studios ?? [])) if (!found[i]!.has(s.id)) found[i]!.set(s.id, s);
+      };
+      const named = (list: [string, string, string][], page: number) =>
         list.map(([k, field]) => ` ${k}: queryStudios(input: { ${field}: $${k}, page: ${page}, per_page: ${LIKE_STUDIOS}, sort: NAME, direction: ASC }) { count studios { ${WORD_STUDIO_FIELDS} } }`).join("");
-      const q = `query StudiosLike(${[...asks.map(([k]) => `$${k}: String!`), ...vars.map((v) => `${v}: String!`)].join(", ")}) {${named(asks, 1)}${byUrlFields("u", vars)} }`;
-      const data = await call<Record<string, { count?: number; studios: WordStudio[] } | null>>(q, { ...Object.fromEntries(asks.map(([k, , v]) => [k, v])), ...Object.fromEntries(urls.map((u, k) => [`u${k}`, u])) });
-      const seen = new Set<string>();
-      const found = Object.values(data).flatMap((d) => d?.studios ?? []).filter((s) => !seen.has(s.id) && seen.add(s.id));
+      const declared = (names: string[]) => names.map((k) => `$${k}: String!`).join(", ");
+      const all = asked.flatMap((a) => a.asks);
+      const urls = asked.flatMap((a, i) => a.urls.map((u, k) => [`u${i}_${k}`, u] as const));
+      if (all.length + urls.length === 0) return wanted.map(() => []);
+      const byUrl = asked.map((a, i) => byUrlFields(`u${i}_`, a.urls.map((_, k) => `$u${i}_${k}`))).join("");
+      const data = await call<Answer>(`query StudiosLike(${declared([...all.map(([k]) => k), ...urls.map(([k]) => k)])}) {${named(all, 1)}${byUrl} }`, Object.fromEntries([...all.map(([k, , v]) => [k, v] as const), ...urls]));
+      asked.forEach((a, i) => take(i, [...a.asks.map(([k]) => k), ...a.urls.map((_, k) => `u${i}_${k}`)], data));
       // A name's pattern can find a page of other Studios sorting before it ("X-Art": `x%art` finds
       // "Sex Art …"): while none is it and an ask has more, its next pages, `LIKE_PAGES` in all.
-      let more = asks.filter(([k]) => (data[k]?.count ?? 0) > LIKE_STUDIOS);
-      for (let page = 2; fits && page <= LIKE_PAGES && more.length > 0 && !found.some(fits); page++) {
-        const next = await call<Record<string, { count?: number; studios: WordStudio[] } | null>>(`query StudiosLike(${more.map(([k]) => `$${k}: String!`).join(", ")}) {${named(more, page)} }`, Object.fromEntries(more.map(([k, , v]) => [k, v])));
-        for (const s of Object.values(next).flatMap((d) => d?.studios ?? [])) if (!seen.has(s.id) && seen.add(s.id)) found.push(s);
-        more = more.filter(([k]) => (next[k]?.count ?? 0) > page * LIKE_STUDIOS);
+      let more = asked.map((a) => a.asks.filter(([k]) => (data[k]?.count ?? 0) > LIKE_STUDIOS));
+      for (let page = 2; page <= LIKE_PAGES; page++) {
+        more = more.map((asks, i) => (wanted[i]!.fits && ![...found[i]!.values()].some(wanted[i]!.fits!) ? asks : []));
+        const open = more.flat();
+        if (open.length === 0) break;
+        const next = await call<Answer>(`query StudiosLike(${declared(open.map(([k]) => k))}) {${named(open, page)} }`, Object.fromEntries(open.map(([k, , v]) => [k, v])));
+        more.forEach((asks, i) => take(i, asks.map(([k]) => k), next));
+        more = more.map((asks) => asks.filter(([k]) => (next[k]?.count ?? 0) > page * LIKE_STUDIOS));
       }
-      return found;
+      return found.map((f) => [...f.values()]);
     },
     async performersByName(names) {
       if (names.length === 0) return [];

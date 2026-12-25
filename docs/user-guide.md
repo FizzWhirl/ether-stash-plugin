@@ -279,7 +279,8 @@ words such as `and`, `with` and `scenes` are ignored.
   Performer before a Studio before a Tag. A single word is a look first, then a Tag. It is a Performer only
   when it is their full name.
 - A name no Scene here has is treated as a plain word. A search that finds nothing as read is answered as
-  typed. StashFlow does not show how a search was read.
+  typed. When words read as Tags or looks, with other words, list less than a page (`garden hose`: the Tag
+  Garden), the Scenes with the words as typed follow them. StashFlow does not show how a search was read.
 - A new phrase asks StashDB once, which takes about a second. The answer is remembered for a day.
 - With a language model in Ether, words that were not understood can be [learned](upkeep.md#learned-words).
 

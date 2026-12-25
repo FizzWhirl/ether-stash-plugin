@@ -28,7 +28,7 @@ import type { Host } from "../host.ts";
 import { askTogether } from "../http-many.ts";
 import { noteLookedUp } from "../scope/seen.ts";
 import { noteNamesOf } from "../stash/known-names.ts";
-import { askNamed, askStepEnd, BACKGROUND_SCENES, boundedBy, changeAsk, isOpen, leaveForBackground, openAsks, writeAsk, type Ask, type AskRecord, type LookupAdapter, type UnpairedPage } from "../lookups/lookups.ts";
+import { askNamed, askStepEnd, BACKGROUND_SCENES, boundedBy, changeAsk, isOpen, leaveForBackground, openAsks, settledOf, writeAsk, type Ask, type AskRecord, type LookupAdapter, type UnpairedPage } from "../lookups/lookups.ts";
 import { FIRST } from "../work/chooser.ts";
 import { stopped, type Task, type TaskStep } from "../work/task.ts";
 import { StashDBError, type SceneFilter, type ScenePage, type StashDB, type StashScene } from "./client.ts";
@@ -86,16 +86,30 @@ export const stashDbLookups: LookupAdapter = {
         const db = stashdbFor(boundedBy(host, fetchUntil), key);
         let filters: Promise<CatalogueFilters> | undefined;
         return {
-          async page(page: number) {
+          async page(page: number, settled: ReadonlySet<string> = new Set(), need = Infinity) {
             // What the words name is asked in the same moment, as one call: the answer reads them next.
             const beside = await words?.beside();
             const [got] = await Promise.all([pageOf(db, ask, page), beside?.(db)]);
             await noteNamesOf(host, got.scenes, now);
             const answering = words ? await words.answers(got.scenes) : null;
             const later = answering ? got.scenes.filter((s) => !answering.has(s.id)).map((s) => s.id) : [];
-            const kept = await keepLookedUp(host, later.length > 0 ? got.scenes.filter((s) => answering!.has(s.id)) : got.scenes, await (filters ??= lookupFilters(host)), now);
+            const todo = got.scenes.filter((s) => !settled.has(s.id) && (answering?.has(s.id) ?? true));
+            filters ??= lookupFilters(host);
+            // Ether takes about 30 ms to write a Scene (measured 2026-12-25), a full page 3 s: once the Scenes sure to
+            // show fill the Viewer's page, the others are left for the next page or Background work.
+            const sure = todo.filter((s) => answering?.get(s.id));
+            const written: string[] = [];
+            const done: string[] = [];
+            while (done.length < sure.length && written.length < need) {
+              const part = sure.slice(done.length, done.length + need - written.length);
+              written.push(...(await keepLookedUp(host, part, await filters, now)));
+              done.push(...part.map((s) => s.id));
+            }
+            const rest = todo.filter((s) => !done.includes(s.id));
+            if (rest.length > 0 && written.length >= need) return { count: got.count, scenes: got.scenes.length, written, shown: written, whole: false, settled: done };
+            written.push(...(await keepLookedUp(host, rest, await filters, now)));
             // All count as shown: its search finds Scenes with any one of the words, so the next page holds hardly more that answer.
-            return { count: got.count, scenes: got.scenes.length, written: kept, shown: [...kept, ...later], whole: true, ...(later.length > 0 ? { later } : {}) };
+            return { count: got.count, scenes: got.scenes.length, written, shown: [...written, ...later], whole: true, ...(later.length > 0 ? { later } : {}) };
           },
           finish: async () => undefined,
         };
@@ -161,8 +175,10 @@ export async function stashDbLookupStep(host: Host, now: number): Promise<TaskSt
     try {
       const got = await pageOf(stashdbFor(host, key), record.ask, fetched + 1);
       const kept = await keepLookedUp(host, got.scenes, await lookupFilters(host), now);
-      Object.assign(record, { fetched: fetched + 1, covered: (record.covered ?? 0) + kept.length, kept: (record.kept ?? 0) + kept.length, total: got.count });
+      const before = settledOf(record, fetched + 1).shown;
+      Object.assign(record, { fetched: fetched + 1, covered: (record.covered ?? 0) + kept.length, kept: (record.kept ?? 0) + kept.filter((id) => !before.includes(id)).length, total: got.count });
       delete record.heldOnly;
+      delete record.underWay;
     } catch (caught) {
       const put = putOff(record, caught);
       if (put) return put;

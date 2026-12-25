@@ -196,7 +196,7 @@ describe("StashFlow's Performer age filter", () => {
 describe("looks in a search", () => {
   it("reads hair, ethnicity, nationality and debut words as the featured Performers' fields", async () => {
     const red = await search("redhead lesbian");
-    assert.deepEqual(red.query!.allFacets, { hair: ["Red"], tags: ["Lesbian"] });
+    assert.deepEqual(red.read!.allFacets, { hair: ["Red"], tags: ["Lesbian"] });
     assert.deepEqual(red.titles.sort(), ["No dates", "Older pair", "Young pair"]);
     assert.deepEqual((await search("asian")).titles, ["Mixed pair"]);
     assert.deepEqual((await search("latina")).titles, ["Older pair"]);

@@ -364,19 +364,18 @@ describe("both keys, within the Viewer's request", () => {
     const { took, plots } = await garden();
     assert.equal(plots.length, 25, "the whole page, each Scene once");
     assert.equal(plots.filter((i) => i.id.startsWith("tpdb-")).length, 21, "StashDB's four in place of ThePornDB's");
-    assert.ok(took < 8_000, `${took} ms; about 65 requests one by one take 29 s`);
+    assert.ok(took < 8_000, `${took} ms; one by one its requests take longer`);
   }));
 
-  it("keeps the Studios checked before StashDB stopped answering", withClock(T0, async () => {
-    // Request 0 asks what the words name, 1 to 12 pair the first 12 Studios, 13 and 14 read their Scenes, 15 to 17 their Performers.
-    const { plots } = await garden((sent) => sent > 17);
-    assert.equal(plots.length, 17, "the first 12 Studios' Scenes, five of them with two");
+  it("loses only the Studios StashDB failed on when one request about them fails", withClock(T0, async () => {
+    // Request 0 asks what the words name, 1 to 4 pair the 20 Studios, 5 and 6 read the days of ten each.
+    const { plots } = await garden((sent) => sent === 4);
+    assert.equal(plots.length, 20, "the first 15 Studios' Scenes, five of them with two");
   }));
 
-  it("loses only the Studios StashDB failed on, and those after them, when one request fails", withClock(T0, async () => {
-    // Request 0 asks what the words name, 1 to 12 pair the first 12 Studios; 13 reads the days of ten of them, 14 of the last two.
-    const { plots } = await garden((sent) => sent === 14);
-    assert.equal(plots.length, 15, "ten Studios of the first 12, five with two Scenes");
+  it("loses only the Studios whose days StashDB failed on", withClock(T0, async () => {
+    const { plots } = await garden((sent) => sent === 6);
+    assert.equal(plots.length, 15, "the first ten Studios, five with two Scenes");
     assert.equal(plots.some((i) => i.title === "Garden 10"), false, "not known to be StashDB's or not: not kept");
   }));
 

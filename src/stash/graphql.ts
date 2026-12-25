@@ -492,8 +492,8 @@ async function answerData(host: Host, request: GraphQLRequest, options: GraphQLO
           const { items } = await runScenes({ page: nth, per_page: 1, sort: "date", direction: "DESC" }, sceneFilter, false);
           return isoDate(items[0]?.released);
         };
-        const heldCount = async () => (await runScenes({ ...(filter.q ? { q: filter.q } : {}), page: 1, per_page: 1, sort: "date", direction: "DESC" }, sceneFilter, false)).count;
-        const asked = await askForFoundScenes(host, filter, sceneFilter, options.answerBy, { day: heldDay, count: heldCount, few: GOOD_RESULTS, words: reading.words });
+        const heldCount = async () => (await runScenes({ ...(filter.q ? { q: filter.q } : {}), page: 1, per_page: filter.per_page ?? 25, sort: "date", direction: "DESC" }, sceneFilter, false)).count;
+        const asked = await askForFoundScenes(host, filter, sceneFilter, options.answerBy, { day: heldDay, count: heldCount, words: reading.words });
         listsGrew(host, asked.grew);
         // The words may have been read before these Scenes came, which may be the first with a name.
         if (asked.grew) forgetLacks(host);

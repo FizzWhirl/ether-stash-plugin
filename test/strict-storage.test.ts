@@ -109,7 +109,7 @@ describe("a change after a failed read writes nothing, whatever the record", () 
   it("a Studio's pairing: used for this keep, and the key's others stay", async () => {
     const h = new MemoryHost();
     const studios = [{ id: TPDB(1), name: "Harbour", url: "https://harbour.example" }];
-    const stashdb = { studiosLike: async () => [{ id: STASH(1), name: "Harbour", urls: [{ url: "https://harbour.example" }] }] } as never;
+    const stashdb = { studiosLike: async () => [[{ id: STASH(1), name: "Harbour", urls: [{ url: "https://harbour.example" }] }]] } as never;
     await stashDbStudiosOf(h, stashdb, studios, T0);
     const [key] = await h.kv.list(STUDIO_PAIR_PREFIX);
     const others = JSON.stringify({ other: { ids: ["x"], nameOnly: false, at: T0 } });

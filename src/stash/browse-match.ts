@@ -108,8 +108,11 @@ export const searchTokens = (text: string): string[] => runs(goLower(text.normal
  * The words Ether may have for an item's text: its title, `searchFields` (Tags, Studio) and people.
  * SQLite takes accents off them; PostgreSQL's parser does not, and keeps some joined by a dot, each of which starts one of these.
  */
-function searchedWords(item: BrowseItem): string[] {
-  const text = goLower([item.title, ...["tags", "studio", "performers"].flatMap((f) => itemValues(item, f))].join("\n").normalize("NFC"));
+export function searchedWords(item: BrowseItem): string[] {
+  const given = [item.title, ...["tags", "studio", "performers"].flatMap((f) => itemValues(item, f))].join("\n");
+  // Most Scenes: letter by letter, 100 of a source's took 0.7 s in Ether's engine (2026-12-25).
+  if (/^[\n\x20-\x7e]*$/.test(given)) return [...new Set(given.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean))];
+  const text = goLower(given.normalize("NFC"));
   return [...new Set([...runs(text).map(unmarked), ...runs(unmarked(text))])];
 }
 
@@ -125,9 +128,8 @@ export function textMatches(text: string, item: BrowseItem): boolean {
   return tokens.every((t, i) => found(t, words, [...t].length >= (i === tokens.length - 1 ? 3 : 4)));
 }
 
-/** Whether a search holding these tokens, wherever each stands in it, may find the item (`textMatches`). */
-export function mayMatch(tokens: string[], item: BrowseItem): boolean {
-  const words = searchedWords(item);
+/** Whether a search holding these tokens, wherever each stands in it, may find an item of these words (`searchedWords`, `textMatches`). */
+export function mayMatch(tokens: string[], words: string[]): boolean {
   return tokens.every((t) => found(t, words, [...t].length >= 3));
 }
 

@@ -165,3 +165,53 @@ export function batchingFetch(http: HttpService): (request: HostFetchRequest) =>
       waiting.push({ request, resolve, reject });
     });
 }
+
+/** A request that goes with the next one sent (`takingAlong`). */
+export interface TakenAlong {
+  /** The HTTP whose next call takes it along. */
+  http: HttpService;
+  /** The `fetch` it is given to. */
+  fetch: HttpService["fetch"];
+  /** Resolves once it is given. */
+  given: Promise<void>;
+  /** Sends it alone when nothing took it. */
+  send(): Promise<void>;
+}
+
+/** One request to one site that waits for the next call to another, and goes in the same `http.fetchMany`: their two waits are then one. */
+export function takingAlong(http: HttpService): TakenAlong {
+  let waiting: { request: HostFetchRequest; settle: (answer: Fetched) => void } | null = null;
+  let isGiven = () => {};
+  const given = new Promise<void>((resolve) => (isGiven = resolve));
+  const together = async (requests: HostFetchRequest[]): Promise<Fetched[]> => {
+    const along = waiting;
+    waiting = null;
+    if (!along) return fetchAll(http, requests);
+    const answers = await fetchAll(http, [...requests, along.request]);
+    along.settle(answers.pop()!);
+    return answers;
+  };
+  const response = (answer: Fetched): HostFetchResponse => {
+    if (answer.error) throw answer.error;
+    return answer.response;
+  };
+  return {
+    given,
+    http: {
+      ...http,
+      fetch: async (request) => (waiting ? response((await together([request]))[0]!) : http.fetch(request)),
+      fetchMany: async (requests, options) => {
+        if (!waiting) return http.fetchMany(requests, options);
+        return (await together(requests)).map((a) => a.response ?? { error: { code: (a.error as { code?: string }).code ?? "fetch_failed", message: a.error!.message } }) as HostFetchManyResult[];
+      },
+    },
+    fetch: (request) =>
+      new Promise((resolve, reject) => {
+        waiting = { request, settle: (answer) => (answer.error ? reject(answer.error) : resolve(answer.response)) };
+        isGiven();
+      }),
+    send: async () => {
+      if (waiting) await together([]);
+    },
+  };
+}

@@ -6,13 +6,14 @@
 import type { Host } from "../host.ts";
 import type { SearchWords } from "../lookups/lookups.ts";
 import { itemTitle } from "../catalogue/item.ts";
+import { isThePornDbId } from "../catalogue/scene-id.ts";
 import type { StashDB, StashScene } from "../stashdb/client.ts";
 import { asStashDbNames } from "../theporndb/shown-names.ts";
 import { trendingWord } from "./scenes.ts";
 import { readLearned } from "../words/learned.ts";
-import { mayMatch, searchTokens } from "./browse-match.ts";
+import { mayMatch, searchedWords, searchTokens } from "./browse-match.ts";
 import { libraryReader, NoCatalogueSource, phrasesAsked, type LibraryReader } from "./directory.ts";
-import { isModifier, isQuietWord, MAX_RUN, understand, wordsOf, type Phrase, type PhraseAnswer, type PhraseLookup } from "./understand.ts";
+import { isModifier, isQuietWord, MAX_RUN, tagFamily, understand, wordsOf, type Phrase, type PhraseAnswer, type PhraseLookup, type Understood } from "./understand.ts";
 
 type Answers = Map<string, PhraseAnswer>;
 
@@ -25,6 +26,26 @@ const asItem = (s: StashScene) => ({
     studio: s.studio?.name ?? "",
   },
 });
+
+/** A word of a search: as Ether searches it, and the Tags it names instead, each reading's a list of Tags that go together, each with those that do for it. */
+interface WordAsked {
+  tokens: string[];
+  tags: string[][][];
+}
+
+/** The Tags a reading names, each with those that do for it (`Understood.tagAlso`); null when it names anything else. */
+function tagsAlone(meant: Understood): string[][] | null {
+  const { performers, studios, years, looks, ages, genderAges = [], tags, tagAlso } = meant;
+  if (tags.length === 0 || ages || [performers, studios, years, looks, genderAges].some((l) => l.length > 0)) return null;
+  return tags.map((t) => [t, ...(tagAlso?.[t] ?? [])]);
+}
+
+/** Whether a Scene of these Tags and words (`searchedWords`) has each word asked, or a Tag it names. */
+function mayAnswer(asked: WordAsked[], tags: string[], words: string[]): boolean {
+  const on = new Set(tags);
+  const has = (tag: string) => tagFamily(tag, on).some((t) => on.has(t));
+  return asked.every((w) => mayMatch(w.tokens, words) || w.tags.some((together) => together.every((any) => any.some(has))));
+}
 
 /**
  * One answer's reading of the search `q`: `library` for the finder (`searchReader`), `words` for the
@@ -48,11 +69,12 @@ export function readingOf(host: Host, q: string, given: StashDB | undefined, nam
   const library = libraryReader(host, given, ask);
 
   /**
-   * The words every Scene found must have, as Ether searches them: those that name nothing alone or
-   * with the words beside them. Which names the library has does not count: a Scene may be the
-   * first with one. Null when StashDB cannot say what they name.
+   * What every Scene found must have for each word of the search: the word as Ether searches it, or a
+   * Tag it names, alone or with the words beside it. A word that names anything else asks nothing of a
+   * Scene. Which names the library has does not count: a Scene may be the first with one. Null when
+   * StashDB cannot say what they name.
    */
-  const readText = async (): Promise<string[] | null> => {
+  const readWords = async (): Promise<WordAsked[] | null> => {
     // The list's name, when the search is asked within that list.
     const typed = trendingWord(q).rest;
     const known: Answers = new Map();
@@ -73,24 +95,31 @@ export function readingOf(host: Host, q: string, given: StashDB | undefined, nam
     if (unread) return null;
     const words = wordsOf(typed);
     const named = new Set<number>();
+    const tags = words.map((): string[][][] => []);
     for (let from = 0; from < words.length; from++) {
       for (let n = 1; n <= MAX_RUN && from + n <= words.length; n++) {
         const run = words.slice(from, from + n);
         const meant = await read(run.map((w) => w.raw).join(" "), async () => known);
-        if (meant?.text === "") for (let i = from; i < from + n; i++) named.add(i);
+        if (meant?.text !== "") continue;
+        const asked = tagsAlone(meant);
+        for (let i = from; i < from + n; i++) asked ? tags[i]!.push(asked) : named.add(i);
       }
     }
     const sent = new Set(searchTokens(typed));
-    return words.flatMap((w, i) => (named.has(i) || isQuietWord(w.key) || isModifier(w) ? [] : searchTokens(w.raw))).filter((t) => sent.has(t));
+    return words.flatMap((w, i) => {
+      if (named.has(i) || isQuietWord(w.key) || isModifier(w)) return [];
+      const tokens = searchTokens(w.raw).filter((t) => sent.has(t));
+      return tokens.length > 0 ? [{ tokens, tags: tags[i]! }] : [];
+    });
   };
-  let text: Promise<string[] | null> | undefined;
-  const textOf = () => (text ??= readText().catch(() => null));
+  let read: Promise<WordAsked[] | null> | undefined;
+  const wordsAsked = () => (read ??= readWords().catch(() => null));
 
   return {
     library,
     words: {
       async beside() {
-        if (text) return null;
+        if (read) return null;
         const send = new Promise<(db: StashDB) => Promise<unknown>>((resolve) => {
           taken = (phrases, answer) =>
             resolve((db) => {
@@ -99,17 +128,27 @@ export function readingOf(host: Host, q: string, given: StashDB | undefined, nam
               return sent.catch(() => undefined);
             });
         });
-        const first = await Promise.race([send, textOf().then(() => null)]);
+        const first = await Promise.race([send, wordsAsked().then(() => null)]);
         taken = null;
         return first;
       },
       async answers(scenes) {
-        const tokens = await textOf();
-        const may = (list: StashScene[]) => list.filter((s) => tokens === null || mayMatch(tokens, asItem(s))).map((s) => s.id);
-        const out = new Set(may(scenes));
-        const others = scenes.filter((s) => !out.has(s.id));
+        const asked = await wordsAsked();
+        const typed = searchTokens(trendingWord(q).rest);
+        const out = new Map<string, boolean>();
+        const read = (list: StashScene[]) => {
+          for (const s of list) {
+            const item = asItem(s);
+            const has = searchedWords(item);
+            const sure = asked !== null && mayMatch(typed, has);
+            if (sure || asked === null || mayAnswer(asked, item.fields.tags, has)) out.set(s.id, sure);
+          }
+        };
+        read(scenes);
+        const others = scenes.filter((s) => !out.has(s.id) && isThePornDbId(s.id));
         // ThePornDB's are kept with StashDB's names for their Tags and Performers.
-        return others.length === 0 ? out : new Set([...out, ...may(await asStashDbNames(host, others))]);
+        if (others.length > 0) read(await asStashDbNames(host, others));
+        return out;
       },
     },
   };

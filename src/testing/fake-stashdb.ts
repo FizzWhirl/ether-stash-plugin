@@ -3,7 +3,7 @@
 
 import {
   createStashDB, StashDBError, type DirectoryQuery, type EditPage, type FingerprintQuery, type EditStream, type SceneFilter, type SceneScope, type StashDB, type StashPerformer,
-  type StashScene, type StudioDay, type StashStudio, type StashTag, type WordStudio,
+  type StashScene, type StudioDay, type StudioLike, type StashStudio, type StashTag, type WordStudio,
 } from "../stashdb/client.ts";
 import type { HostFetchRequest, HostFetchResponse, HttpService } from "../host.ts";
 import { isoMs } from "../stashdb/sync.ts";
@@ -151,9 +151,9 @@ export class FakeStashDB implements StashDB {
   }
   /** Every `studiosLike` asked: the name. */
   studiosLikeAsked: string[] = [];
-  async studiosLike(name: string, url?: string | null, fits?: (s: WordStudio) => boolean) {
-    this.studiosLikeAsked.push(name);
-    return this.client().studiosLike!(name, url, fits);
+  async studiosLike(wanted: StudioLike[]) {
+    this.studiosLikeAsked.push(...wanted.map((w) => w.name));
+    return this.client().studiosLike!(wanted);
   }
   /** Every `performersByName` asked. */
   performersByNameAsked: string[] = [];
@@ -458,7 +458,7 @@ export function stashdbFetch(db: FakeStashDB): HttpService["fetch"] {
       const addresses = Object.keys(variables).filter((k) => k.startsWith("u"));
       data = { n: { studios: db.studiosNameHolds(String(variables.s)).map(wordStudio) }, ...Object.fromEntries(addresses.map((k) => [k, { studios: db.studiosAt(String(variables[k])).map(wordStudio) }])) };
     } else if (query.startsWith("query StudiosLike(")) {
-      // w, c: queryStudios(name:), n: queryStudios(names:), u0, u1, …: queryStudios(url:), each by its
+      // For Studio i, w<i>, c<i>: queryStudios(name:), n<i>: queryStudios(names:), u<i>_<k>: queryStudios(url:), each by its
       // variable; sorted by name and paged as the query's input says, with the whole count.
       const paging = (k: string) => {
         const m = new RegExp(`\\b${k}: queryStudios\\(input: \\{ \\w+: \\$${k}, page: (\\d+), per_page: (\\d+)`).exec(query);
@@ -466,7 +466,7 @@ export function stashdbFetch(db: FakeStashDB): HttpService["fetch"] {
       };
       data = Object.fromEntries(
         Object.entries(variables).map(([k, v]) => {
-          const all = (k.startsWith("u") ? db.studiosAt(String(v)) : k === "n" ? db.studiosNamesHold(String(v)) : db.studiosNameHolds(String(v))).sort((a, b) => a.name.localeCompare(b.name));
+          const all = (k.startsWith("u") ? db.studiosAt(String(v)) : k.startsWith("n") ? db.studiosNamesHold(String(v)) : db.studiosNameHolds(String(v))).sort((a, b) => a.name.localeCompare(b.name));
           const { page, perPage } = paging(k);
           return [k, { count: all.length, studios: all.slice((page - 1) * perPage, page * perPage).map(wordStudio) }];
         }),
