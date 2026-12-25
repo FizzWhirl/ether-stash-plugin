@@ -325,30 +325,40 @@ export async function flushTally(host: Host, gen: Gen, delta: Tally, expected?: 
  * The walk finished: `next` becomes `live`. A tally begun partway is scaled up to the Scenes the
  * walk wrote (`written`), and its coverage kept, so readers know its counts are estimates.
  * `inEther`: a recount finished, with Ether's count of the Scenes it read. `last`: the last delta,
- * for its places, which are written once, here; not at all when they are those in use.
+ * not flushed before: its places are written once, here, with all the others; not at all when they are those in use.
+ *
+ * `next` stands until the meta record says it is in use, so one stopped at any write is done again whole.
  */
 export async function promoteTally(host: Host, written: number, now: string, inEther?: number, last?: Tally): Promise<void> {
   const kv = host.kv;
   const meta = await readMeta(kv);
   const next = meta?.next;
   if (!meta || !next) return;
-  const coverage = next.fromStart || written <= 0 ? 1 : Math.min(1, next.scenes / written);
+  const scenes = next.scenes + (last?.scenes ?? 0);
+  const coverage = next.fromStart || written <= 0 ? 1 : Math.min(1, scenes / written);
   const scale = coverage > 0 ? 1 / coverage : 1;
-  for (const field of COUNTED_FIELDS) {
-    const counts = await readField(kv, "next", field);
-    if (scale !== 1) for (const value of Object.keys(counts)) counts[value] = Math.max(1, Math.round(counts[value]! * scale));
-    await kv.put(fieldKey("live", field), JSON.stringify(counts));
-    await kv.delete(fieldKey("next", field));
-  }
   const all = JSON.stringify(await joinNext(kv, next.places, last?.places));
   const same = meta.live?.places !== undefined && all === (await kv.get(fieldKey("live", PLACES)));
+  if (!same && meta.live?.places) {
+    // The places in use lose their name first: other places are never read under it, should this
+    // stop before the end, and the tally is counted again (`needsRecount`).
+    delete meta.live.places;
+    delete meta.live.v;
+    await kv.put(META_KEY, JSON.stringify(meta));
+  }
+  for (const field of COUNTED_FIELDS) {
+    const counts = await readField(kv, "next", field);
+    for (const [value, n] of Object.entries(last?.values[field] ?? {})) counts[value] = (counts[value] ?? 0) + n;
+    if (scale !== 1) for (const value of Object.keys(counts)) counts[value] = Math.max(1, Math.round(counts[value]! * scale));
+    await kv.put(fieldKey("live", field), JSON.stringify(counts));
+  }
   if (!same) await kv.put(fieldKey("live", PLACES), all);
-  for (const key of await kv.list(fieldKey("next", PLACES))) await kv.delete(key);
   const places: StoredPlaces = same ? meta.live!.places! : { at: now, joined: 0, beside: 0, lots: 0 };
-  meta.live = { scenes: next.scenes, expected: written, fromStart: next.fromStart, at: now, coverage, places, ...(next.v ? { v: next.v } : {}), ...(inEther !== undefined ? { inEther } : {}) };
+  meta.live = { scenes, expected: written, fromStart: next.fromStart, at: now, coverage, places, ...(next.v ? { v: next.v } : {}), ...(inEther !== undefined ? { inEther } : {}) };
   delete meta.next;
   await kv.put(META_KEY, JSON.stringify(meta));
   forgetCounts(host);
+  await dropNext(kv);
 }
 
 /** The stored records of a whole library counted at once, as a finished walk leaves them. */
@@ -381,7 +391,7 @@ export const RECOUNT_GIVE_UP_MS = 24 * 60 * 60_000;
 
 /**
  * Whether the tally in use should be counted again from Ether: it is an estimate (begun partway
- * through a walk), counts less than this version does, or no longer stands for the Catalogue
+ * through a walk), counts less than this version does (or lost its places, `promoteTally`), or no longer stands for the Catalogue
  * (`stale`; `inEther`: Ether's count of the add-on's Scenes, when known). Not while a walk counts a
  * new one, nor for a day after a recount has failed `RECOUNT_TRIES` times. One under way is carried on.
  */
@@ -505,8 +515,16 @@ export async function recountStep(
     done = false;
   }
   let retryInMs: number | null = null;
-  // The last lot of places is written with all the others, as the tally goes into use.
-  const kept = await flushTally(host, "next", done ? { ...delta, places: noPlaces() } : delta, total, (next) => {
+  if (done) {
+    // What this call counted goes in as the tally goes into use. Stopped before then, the call is made again from the same cursor.
+    const next = (await readMeta(kv))?.next;
+    // A walk began counting afresh meanwhile: its tally wins.
+    if (!next?.recount) return { counted: delta.scenes, total, done: false };
+    const counted = next.scenes + delta.scenes;
+    await promoteTally(host, counted, now, total ?? counted, delta);
+    return { counted, total, done };
+  }
+  const kept = await flushTally(host, "next", delta, total, (next) => {
     const r = next.recount;
     if (!r) return;
     r.cursor = cursor;
@@ -522,11 +540,8 @@ export async function recountStep(
     }
   }, Date.parse(now));
   const after = await readMeta(kv);
-  // A walk began counting afresh meanwhile: its tally wins.
   if (!kept || !after?.next?.recount) return { counted: delta.scenes, total, done: false };
-  const counted = after.next.scenes;
-  if (done) await promoteTally(host, counted, now, total ?? counted, delta);
-  return { counted, total, done, ...(failure ? { error: failure, retryInMs } : {}) };
+  return { counted: after.next.scenes, total, done, ...(failure ? { error: failure, retryInMs } : {}) };
 }
 
 // ---------------------------------------------------------------------------------------------

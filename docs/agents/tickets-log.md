@@ -1613,8 +1613,15 @@ Performer, Studio or Tag take StashDB ids only. No kind item field or manifest p
 - **`stretches.ts`** cuts the library, or the dates a list asks, at them; **`spreadPage`** (`paging.ts`) reads the stretches whole in seeded order: each
   Scene once, by construction, even when Scenes came or went since the count. It replaces the jumps to random dates, weighted by year: on live's
   16,237 Scenes those reached 5,712, and beside "never played" 2,330 of 3,000.
-- **Which lists:** the library, and any of more than 3,000 Scenes that keeps `WALK_MIN_SHARE` (one in 50) of the library or of its dates. A range of
-  dates is sized by the places in it, not by the years' counts; a filter the counts say nothing of by trying 80 Scenes (`triedShare`), once a list.
+- **Which lists:** the library, and any of more than 3,000 Scenes that keeps `SPREAD_MIN_SHARE` (one in 60, so that one in 50 always does) of the
+  library or of its dates. A range of dates is sized by the places in it, not by the years' counts. A filter the counts say nothing of is counted by
+  Ether, unless a trial of 80 Scenes says it holds over 20,000: the trial alone cut 4,000 of 16,000 Scenes 8 times in 25, and one in 50 of 500,000 11
+  times in 12; now none of either. By age Ether is asked no total: 640 Scenes are tried and one in 120 is enough (20 of 20 libraries whole at one in 50).
+- **While it is scrolled** a list keeps the length its stretches were cut to (`Remembered.step`), also from one play to the next: cut anew for a count one
+  Scene higher, all its positions meant other Scenes (914 repeats in 16,000).
+- **Refused for time**, a page keeps the lots it read (`Remembered.sofar`, in the one write a request has), and goes on from there when asked again.
+- **`promoteTally`** drops what was counted only once the meta record names it in use, and the job no longer stores a last lot before it: one stopped at
+  any write is done again whole, or leaves a tally that is counted again.
 - **A Rule** is allowed for by the Scenes the Viewer sees from one place to the next. An empty stretch says which after it are empty too.
 - **Written:** a lot of places once as it is counted, all joined when they have grown by half, and at the end; none when a recount finds the same. An
   import of 500,000 Scenes writes 7.8 MB for them, the job's state included, where a list kept whole at every store wrote 396 MB. A sync writes none.

@@ -39,7 +39,7 @@ import { COUNTED_FIELDS, LENGTH_MAX, LENGTH_STEP, LOOK_FIELDS, parseSpan, readCo
 import { fnv1a } from "../local/store.ts";
 import { LOCAL_FILE_FIELD } from "../local/file-marks.ts";
 import { asksOfHidden, hidingStamp } from "../local/hidden.ts";
-import { inTime } from "./criteria.ts";
+import { inTime, ListTooLong } from "./criteria.ts";
 import { exactKey, knownCount, rememberCount, saveExact, viewerScope } from "./exact.ts";
 import { fieldSortColumn, parseFieldSort } from "./field-sort.ts";
 import { readPlace } from "./places.ts";
@@ -1385,8 +1385,12 @@ async function placesToRead(host: Host, browse: Browse): Promise<Spread | null> 
   return { ...held, cursor: (released, id) => seekCursor(true, released, id === undefined ? " " : prefix + id) };
 }
 
-/** Where a share is tried, and how many Scenes at each: some 0.1 s, once a list. */
+/**
+ * Where a share is tried, and how many Scenes at each: some 0.1 s, once a list. A list by age has only
+ * this to go by, as Ether is asked no total of one: 0.7 s.
+ */
 const TRIES = 8;
+const TRIES_AGED = 64;
 const TRY_ROWS = 10;
 
 /**
@@ -1394,13 +1398,13 @@ const TRY_ROWS = 10;
  * of (a number of Performers): what it keeps of a few Scenes at places evenly apart. Remembered with
  * the list, whatever the seed, so that every page of it is read the same way.
  */
-async function triedShare(host: Host, browse: Browse, spread: Spread, places: string[], list: string, stamp: string, passes: (item: Item) => boolean): Promise<number> {
+async function triedShare(host: Host, browse: Browse, spread: Spread, places: string[], list: string, stamp: string, tries: number, passes: (item: Item) => boolean): Promise<number> {
   const r: Remembered = (await recall(host, list, stamp, 1)) ?? { stamp, known: [], total: 0, pages: new Map() };
   if (r.share !== undefined) return r.share;
   let read = 0;
   let kept = 0;
-  for (let i = 0; i < TRIES; i++) {
-    const at = readPlace(places[Math.floor(((i + 0.5) * places.length) / TRIES)]!);
+  for (let i = 0; i < tries; i++) {
+    const at = readPlace(places[Math.floor(((i + 0.5) * places.length) / tries)]!);
     const { items } = await browse({ sort: "released:desc", limit: TRY_ROWS, cursor: spread.cursor(at.released, at.id), total: "none" });
     read += items.length;
     kept += items.filter(passes).length;
@@ -1415,6 +1419,11 @@ const STRETCHES = 4;
 const STRETCH_LEAST = 10;
 /** Stretches are cut for this much of a page: with a few Scenes of them left out, most pages still need no more than one lot. */
 const STRETCH_FOR = 1.1;
+/**
+ * The least share of the library, or of its dates, a list read this way keeps: one Scene in 50 as the
+ * user guide says, and somewhat less since how many Scenes a range of dates holds is told by its places.
+ */
+const SPREAD_MIN_SHARE = 1 / 60;
 /** A page this many past the last one remembered is read from about where it starts, not through those between. */
 const READ_THROUGH = 3;
 
@@ -1442,8 +1451,9 @@ interface SpreadList {
   keeps: (item: Item) => boolean;
   /** Its count, as estimated. */
   count: number;
-  /** What its pages are remembered by. */
+  /** What its pages are remembered by, and what its order is: the same whatever is left out by id, as a Scene played is from "never played". */
   key: string;
+  order: string;
   stamp: string;
 }
 
@@ -1456,11 +1466,20 @@ interface SpreadList {
  * left, since what is left out, or came since the places were taken, makes some stretches shorter
  * or longer than others. A page asked before those above it starts as far down the lots as it is
  * down the list (`Position.about`). One read to its end is counted by that. A page there is no time
- * to fill is refused (`ListTooLong`), never short.
+ * to fill is refused (`ListTooLong`), never short; what was read of it is kept, for when it is asked
+ * again (`Remembered.sofar`). The stretches stay as they were cut for the list's first page, though
+ * its count, by which they are cut, changes: Scenes are looked up and played while it is scrolled.
  */
 async function spreadPage(host: Host, browse: Browse, spread: Spread, of: SpreadList, page: number, limit: number, seed: number, answerBy: number | undefined): Promise<{ count: number; items: Item[] }> {
-  const { places, dates, apart, share, keeps, count, key, stamp } = of;
-  const step = Math.max(1, Math.round(Math.max(STRETCH_LEAST, (limit * STRETCH_FOR) / STRETCHES / share) / apart));
+  const { places, dates, apart, share, keeps, count, key, order: orderKey, stamp } = of;
+  const blank = (): Remembered => ({ stamp, known: [], total: count, pages: new Map() });
+  const r: Remembered = (await recall(host, key, stamp, page)) ?? blank();
+  if (r.step === undefined) {
+    const cut = key === orderKey ? undefined : await recall(host, orderKey, stamp, 1);
+    r.step = cut?.step ?? Math.max(1, Math.round(Math.max(STRETCH_LEAST, (limit * STRETCH_FOR) / STRETCHES / share) / apart));
+    if (key !== orderKey && cut?.step === undefined) await keep(host, orderKey, { ...(cut ?? blank()), step: r.step }, true);
+  }
+  const { known, step } = r;
   // A stretch's length and how much that varies: not at all where the Viewer sees a Scene at every place.
   const batch = Math.min(MAX_BROWSE, Math.ceil(step * apart + Math.sqrt(step * apart * Math.abs(apart - 1))) + 2);
   const inTimeBrowse: Browse = (q) => {
@@ -1476,8 +1495,6 @@ async function spreadPage(host: Host, browse: Browse, spread: Spread, of: Spread
     return shuffle(together, seeded((seed ^ Math.imul(n + 1, 0x9e3779b1)) >>> 0));
   };
 
-  const r: Remembered = (await recall(host, key, stamp, page)) ?? { stamp, known: [], total: count, pages: new Map() };
-  const { known } = r;
   if (r.est !== count) {
     // Scenes came or went since: the end may be elsewhere.
     r.est = count;
@@ -1494,25 +1511,50 @@ async function spreadPage(host: Host, browse: Browse, spread: Spread, of: Spread
   if (at && page - from > READ_THROUGH) {
     const start = (page - 1) * limit;
     if (start >= total()) return { count: total(), items: [] };
-    const down = (start / total()) * lots;
-    const n = Math.floor(down);
-    const scenes = await lot(n);
-    const skip = Math.floor(scenes.length * (down - n));
-    at = { cursor: String(n), skip, phase: 1, about: true };
     from = page;
-    r.pages.set(page, scenes.slice(skip).map((i) => i.id));
+    if (r.sofar?.page === page) at = r.sofar.at;
+    else {
+      const down = (start / total()) * lots;
+      const n = Math.floor(down);
+      const scenes = await lot(n);
+      const skip = Math.floor(scenes.length * (down - n));
+      at = { cursor: String(n), skip, phase: 1, about: true };
+      r.pages.set(page, scenes.slice(skip).map((i) => i.id));
+    }
   }
+  /** What a page refused for time had found, and where it goes on. */
+  const resumed = async (start: Position): Promise<{ items: Item[]; read: number; up: number | undefined } | null> => {
+    const so = r.sofar;
+    if (so?.page !== from || so.at.cursor !== start.cursor || so.at.skip !== start.skip) return null;
+    const found = await byIds(inTimeBrowse, so.ids, "released:desc");
+    // One gone since: from the start.
+    return found && { items: found, read: so.read, up: so.up };
+  };
   for (; at && from <= page; from++) {
-    items = [];
     const start: Position = at;
-    let read = Number(at.cursor);
-    let { skip } = at;
+    const before = await resumed(start);
+    items = before?.items ?? [];
+    let read = before?.read ?? Number(at.cursor);
+    let up = before?.up ?? Number(start.cursor);
+    let skip = before ? 0 : at.skip;
+    /** Reads on, or keeps what was read when there is no time to. */
+    const orKeep = async <T>(reading: Promise<T>): Promise<T> => {
+      try {
+        return await reading;
+      } catch (caught) {
+        if (caught instanceof ListTooLong && (read > Number(start.cursor) || up < Number(start.cursor))) {
+          r.sofar = { page: from, at: start, read, ...(up < Number(start.cursor) ? { up } : {}), ids: items.map((i) => i.id) };
+          await keep(host, key, r, true);
+        }
+        throw caught;
+      }
+    };
     while (items.length < limit && read < lots) {
       // What the page above left of this lot, by id; read again when one is gone.
       let ids: string[] | undefined = items.length === 0 && skip > 0 ? r.pages.get(from) : undefined;
-      let taken = ids ? await byIds(inTimeBrowse, ids.slice(0, limit), "released:desc") : null;
+      let taken = ids ? await orKeep(byIds(inTimeBrowse, ids.slice(0, limit), "released:desc")) : null;
       if (!ids || !taken) {
-        const rest = (await lot(read)).slice(skip);
+        const rest = (await orKeep(lot(read))).slice(skip);
         taken = rest.slice(0, limit - items.length);
         ids = rest.map((i) => i.id);
       }
@@ -1528,9 +1570,9 @@ async function spreadPage(host: Host, browse: Browse, spread: Spread, of: Spread
     if (start.about) {
       // The end where the count says it is; come sooner, the page is the list's last Scenes.
       const want = Math.min(limit, Math.max(0, total() - (from - 1) * limit));
-      for (let n = Number(start.cursor); read >= lots && n >= 0 && items.length < want; n--) {
-        const scenes = await lot(n);
-        items.unshift(...(n === Number(start.cursor) ? scenes.slice(0, start.skip) : scenes).slice(-(want - items.length)));
+      for (; read >= lots && up >= 0 && items.length < want; up--) {
+        const scenes = await orKeep(lot(up));
+        items.unshift(...(up === Number(start.cursor) ? scenes.slice(0, start.skip) : scenes).slice(-(want - items.length)));
       }
       items = items.slice(0, want);
     }
@@ -1543,6 +1585,7 @@ async function spreadPage(host: Host, browse: Browse, spread: Spread, of: Spread
     }
   }
   if (from <= page) items = [];
+  delete r.sofar;
   await keep(host, key, r, true);
   const shown = (page - 1) * limit + items.length;
   return { count: r.exact ? r.total : Math.max(count, items.length > 0 ? shown + (at ? 1 : 0) : 0), items };
@@ -1550,7 +1593,7 @@ async function spreadPage(host: Host, browse: Browse, spread: Spread, of: Spread
 
 /**
  * A page in random order, the same for the same seed and page. The library, and a list that keeps
- * `WALK_MIN_SHARE` of it, or of the dates it asks, by `spreadPage`; any other is read once and
+ * `SPREAD_MIN_SHARE` of it, or of the dates it asks, by `spreadPage`; any other is read once and
  * shuffled (`shuffledPage`). Neither repeats a Scene on a later page. Null for a list with an age
  * that neither way answers in time, which the caller pages newest first.
  */
@@ -1578,7 +1621,7 @@ async function randomPage(
   const stamp = `${lib?.stamp ?? ""}|${hiding ?? ""}`;
   // Few enough to be read whole, as far as the counts tell: a range of dates they know by the year alone.
   const upper = lib && tallied ? estimateScenes({ ...counted, facets: { ...counted.facets, released: [] } }, counts, lib) : null;
-  const few = filtered && upper !== null && (upper <= least || upper / lib!.scenes < WALK_MIN_SHARE);
+  const few = filtered && upper !== null && (upper <= least || upper / lib!.scenes < SPREAD_MIN_SHARE);
   const spread = etherOnly(query) || few || (filtered && !lib) ? null : await placesToRead(host, browse);
   if (spread) {
     const visible = filtered ? lib!.scenes : await visibleScenes(host);
@@ -1589,20 +1632,31 @@ async function randomPage(
     const among = places.length * apart;
     const passes = matcher(query);
     const near = `${hiding ?? ""}|${spread.stamp}`;
+    const tried = async (tries: number) => among * (await triedShare(host, browse, spread, places, JSON.stringify({ tried: query }), near, tries, passes));
     let all = visible;
+    let leastShare = SPREAD_MIN_SHARE;
     if (filtered && among > 0) {
-      const known = upper !== null && !ranges;
-      const guess = known ? upper : among * (await triedShare(host, browse, spread, places, JSON.stringify({ tried: query }), near, passes));
-      // Counted only when it is worth it: a list this way is one of many Scenes.
-      if (guess <= least) all = 0;
-      else if (known) all = await walkCount(counted, counts!, lib!, (q) => exactCount(host, q), walkFrom);
-      else all = (aged || guess > walkFrom ? null : await exactCount(host, query)) ?? Math.round(guess);
+      if (upper !== null && !ranges) all = await walkCount(counted, counts!, lib!, (q) => exactCount(host, q), walkFrom);
+      else if (aged) {
+        // A trial may say half of what a list keeps, seldom less. A small list goes this way too: read whole it would be cut at its newest 1,000 (`toShuffle`).
+        all = Math.round(await tried(TRIES_AGED));
+        leastShare /= 2;
+      } else {
+        // Counted by Ether unless it holds too many: a trial cannot tell 3,000 Scenes from 4,000, nor one in 50 from one in 80.
+        const guess = among > walkFrom ? await tried(TRIES) : 0;
+        all = guess > walkFrom ? Math.round(guess) : ((await exactCount(host, query)) ?? Math.round(guess || (await tried(TRIES))));
+      }
+      // Few enough to be read whole.
+      if (!(aged && (upper === null || ranges)) && all <= least) all = 0;
     }
     const count = lessLeftOut(Math.max(0, all - (await excludedHits(browse, query))), leftOut);
     const share = among > 0 ? Math.min(1, count / among) : 0;
-    if (all > 0 && share >= WALK_MIN_SHARE) {
+    if (all > 0 && share >= leastShare) {
       const listed = listsWith(leftOut);
-      const of: SpreadList = { places, dates, apart, share, keeps: (item) => listed(item) && passes(item), count, key: JSON.stringify({ random: seed, query, limit, ...(leftOut ? { leftOut: leftOut.key } : {}) }), stamp: near };
+      const { stashId = [], ...excludeFacets } = query.excludeFacets ?? {};
+      const order = JSON.stringify({ random: seed, query: { ...query, excludeFacets }, limit });
+      const key = stashId.length === 0 && !leftOut ? order : JSON.stringify({ random: seed, query, limit, leftOut: leftOut?.key });
+      const of: SpreadList = { places, dates, apart, share, keeps: (item) => listed(item) && passes(item), count, key, order, stamp: near };
       try {
         return await spreadPage(host, browse, spread, of, page, limit, seed, answerBy);
       } catch (caught) {
