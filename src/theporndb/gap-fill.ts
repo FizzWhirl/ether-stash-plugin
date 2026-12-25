@@ -15,7 +15,8 @@
 //   Favourite StashDB Studio has the same Studio found on ThePornDB (`thePornDBStudioOf`) and its
 //   gaps walked too (`history.ts`).
 // - **StashDB cannot be asked:** the error is thrown, and the caller keeps nothing this time (a
-//   walk asks the page again, `refusals.ts`): keeping it could show the Scene twice. A Viewer's
+//   walk asks the page again, `refusals.ts`): keeping it could show the Scene twice. One Studio's day
+//   it always fails on is kept after a few tries, for the Merge to ask about later (`stashdb-failing.ts`). A Viewer's
 //   request (`partly`) keeps what StashDB answered for and leaves out the rest (`unchecked`).
 //
 // Later tickets build on these two rules: Tags (#15), Performers (#16, `performer-pairs.ts`) and the Merge when StashDB's

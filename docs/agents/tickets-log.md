@@ -1663,6 +1663,12 @@ Performer, Studio or Tag take StashDB ids only. No kind item field or manifest p
 - **No one item holds a step:** a Merged Scene Ether does not hide is kept in `theporndb/merge/unhidden` and tried by the daily checks (`hideAgain`), `HELD_KEY` staying
   till then. `holdsOr` is how the run asks `stashDbHolds`: on a failure each Studio's day by itself, the failing one left out by `leaveOut` (`STASHDB_FAILING`), which
   `mayBeTwin` then minds. Its list is cleared once both sources answered, no longer by ThePornDB's answer alone.
-- **Left:** a keep of ThePornDB's Scenes (a walk, the sync) still waits on a Studio's day StashDB always fails on. A list newest first remembers no pages, so there a twin of the
+- **The review's five** (test names in `theporndb-merge`, `theporndb-left-out`, `local-store-stopped`): a Merge is noted in `unhidden` before it is Merged, so a stop
+  before the hiding is made good by the daily check. A note given up is never rewritten when its twin is found again (that had begun its 30 days anew each time), and one whose
+  Studio's pairing is over a week old is paired anew (`askAgain`) and tried after the next check, not dropped. `holdsOr`'s asking by day moved to `stashdb-failing.ts`: a keep
+  and the sync use it too, and after three tries import the day's Scenes without StashDB's answer, listed with the Merge's left-out ones, which ask again daily. The cap of 100
+  counts Studios there (`Asked.group`), 1,000 Scenes in all; such a Scene holds back a Merge of its day only for its own Studio. `LocalFileStore.put` tells the new Scene
+  before the record is written and the old one after. A run started by itself saves its pass at once: with a Scene left out before it, it had begun again at every step.
+- **Left:** a list newest first remembers no pages, so there a twin of the
   same day can still show after its Merge.
 - No kind item field or manifest permission added.

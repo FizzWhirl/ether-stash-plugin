@@ -471,3 +471,61 @@ describe("What ThePornDB fails on every time, in the Recent days", () => {
     assert.equal(await leftOutRow(w), undefined);
   }));
 });
+
+describe("A Studio's day StashDB fails on every time, as ThePornDB's Scenes are kept", () => {
+  const meadow: TpdbSite = { ...only, uuid: tpdbUuid(30248, 1), id: 30248, name: "Meadow Films", url: "https://meadow.example" };
+  /** StashDB fails on Harbour's Scenes of `day` alone, or on everything. */
+  function failing(w: { h: MemoryHost }, day: string) {
+    const fails = { how: "day" as "day" | "all" | "none" };
+    const { http } = w.h;
+    (w.h as unknown as { http: unknown }).http = httpOf(async (r: HostFetchRequest) => {
+      const theDay = /StudioScenesOn/.test(r.body ?? "") && (r.body ?? "").includes(HARBOUR) && (r.body ?? "").includes(day);
+      return r.url.includes("stashdb.org") && (fails.how === "all" || (fails.how === "day" && theDay)) ? { status: 500, headers: {}, body: "" } : ((await http!.fetch(r)) as never);
+    });
+    return fails;
+  }
+  const held = (w: { h: MemoryHost }) => w.h.storedItems(KIND).map((i) => i.title).sort();
+  async function recentDays() {
+    const w = await bothKeys([], [twinOf(second, 62)]);
+    w.tpdb.scenes = [second, { ...scene(5, "Hay Day", "2026-12-14"), site: meadow }, { ...scene(6, "Barn Dance", "2026-12-12"), site: meadow }];
+    w.tpdb.sites = [only, meadow];
+    (w.h as unknown as { settings: unknown }).settings = { get: () => ({ hintProviders: false, stashdbScope: "whole", theporndbRecentDays: 7, creatorSites: "true" }) };
+    return { ...w, fails: failing(w, "2026-12-14") };
+  }
+
+  it("holds no new release: the day's Scenes are imported after a few tries, and Merged once StashDB answers", withClock(T0, async () => {
+    const w = await recentDays();
+    await work(w, 3 * HOUR);
+    assert.deepEqual(held(w), ["Barn Dance", "Hay Day", "Late Checkout"]);
+    assert.match((await leftOutRow(w)) ?? "", /Late Checkout/);
+    w.fails.how = "none";
+    await work(w, 4 * DAY);
+    assert.equal(await mergedInto(w, second), stashId(62));
+    assert.equal(await leftOutRow(w), undefined);
+  }));
+
+  it("imports nothing while StashDB is down, however long", withClock(T0, async () => {
+    const w = await recentDays();
+    w.fails.how = "all";
+    await work(w, 2 * DAY);
+    assert.deepEqual(held(w), []);
+    w.fails.how = "none";
+    await work(w, 3 * HOUR);
+    assert.ok(held(w).includes("Hay Day"));
+    assert.ok(!w.h.storedItems(KIND).some((i) => i.id === idOf(second)), "StashDB's own");
+  }));
+
+  it("holds no change the sync brings: the others are kept again", withClock(T0, async () => {
+    const other = { ...scene(5, "Hay Day", "2026-12-12"), site: meadow };
+    const w = await bothKeys([second, other], []);
+    w.tpdb.sites = [only, meadow];
+    // StashDB knows Harbour Studio.
+    w.db.scenes = [twinOf(scene(4, "Night Ferry", "2026-12-01"), 61)];
+    await work(w, 2 * HOUR);
+    failing(w, "2026-12-14");
+    const changed = new Date(Date.now()).toISOString();
+    w.tpdb.scenes = [{ ...second, title: "Late Checkout Again", last_updated: changed }, { ...other, title: "Hay Day Again", last_updated: changed }];
+    await work(w, 6 * HOUR);
+    assert.deepEqual(held(w), ["Hay Day Again", "Late Checkout Again"]);
+  }));
+});
