@@ -61,7 +61,7 @@ export interface SceneFinder {
    * read. `scroll`: the scroll the page belongs to (`PageOptions.scroll`).
    */
   find(filter: FindFilter, criteria: Record<string, unknown>, newest: boolean, heard?: (q: string, meant: Understood | null) => void, scroll?: string): Promise<FoundScenes>;
-  /** Of the Scenes that came to the library after a moment, those the list `find` last answered has (`scenesCame`). A list of set ids (a history, an order) gains none. */
+  /** What came after a moment to the list `find` last answered (`scenesCame`). A list of set ids (a history, an order) gains none. */
   came(after: string, limit: number): Promise<CameSince>;
   /** The ids of these Scenes the filter lists. Throws when the filter cannot be answered (`UnsupportedFilter`). */
   lists(filter: FindFilter, criteria: Record<string, unknown>, items: KindItemInput[]): Promise<string[]>;
@@ -155,7 +155,7 @@ export function sceneFinder(host: Host, viewer: FinderViewer, known: FinderKnown
     },
 
     async came(after, limit) {
-      if (!last || last.empty || last.order || last.among) return { items: [], next: null, settled: true };
+      if (!last || last.empty || last.order || last.among) return { items: [], next: null };
       return scenesCame(host, last.query, after, limit, last.without);
     },
 

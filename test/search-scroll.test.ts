@@ -6,7 +6,9 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import type { KindBrowseQuery } from "../src/host.ts";
+import { PageNotFoundYet } from "../src/stash/list-places.ts";
 import type { FoundScenes } from "../src/stash/scene-finder.ts";
+import { seekCursor } from "../src/stash/paging.ts";
 import type { FindFilter } from "../src/stash/scenes.ts";
 import { countWhileAdding, scrolledPage, type ScrolledList } from "../src/stash/scroll.ts";
 import { MemoryHost } from "../src/testing/memory-host.ts";
@@ -19,7 +21,7 @@ const range = (from: number, to: number) => Array.from({ length: to - from }, (_
 /** A list of `n` Scenes, 0 first, paged one way, and an app that asks for its pages. */
 function world(n: number, way: Way, size = 40) {
   const h = new MemoryHost();
-  const w = { h, list: range(0, n), added: [] as number[], rows: 0, reads: 0 };
+  const w = { h, list: range(0, n), added: [] as { n: number; at: number }[], rows: 0, reads: 0 };
   const items = (ns: number[]) => ns.map((x) => ({ id: idOf(x), title: String(x) })) as FoundScenes["items"];
   (h.kinds as unknown as { browse: unknown }).browse = (_kind: string, q: KindBrowseQuery) => {
     const asked = new Set(q.facets!.stashId);
@@ -40,14 +42,24 @@ function world(n: number, way: Way, size = 40) {
       return { count: w.list.length, items: items(got), answeredBy: "read", ...(way === "text" ? { fromTop: true as const } : {}) };
     },
     came: async (after, limit) => {
-      const from = /^\d+$/.test(after) ? Number(after) : 0;
+      const { iv, r } = JSON.parse(Buffer.from(after, "base64url").toString()) as { iv: number; r: string };
+      const from = w.added.filter((x) => w.list.includes(x.n) && (x.at > iv || (x.at === iv && idOf(x.n) > r)));
       w.reads++;
-      w.rows += limit;
-      const next = from + limit < w.added.length ? String(from + limit) : null;
-      return { items: items(w.added.slice(from, from + limit).filter((x) => w.list.includes(x))), next, settled: true };
+      const got = from.slice(0, limit);
+      w.rows += got.length;
+      const last = got.at(-1);
+      return { items: items(got.map((x) => x.n)), next: from.length > limit ? { cursor: seekCursor(false, last!.at, idOf(last!.n), "added_at"), at: last!.at } : null };
     },
   };
   let next = 1_000_000;
+  let at = Math.floor(Date.now() / 1000);
+  /** Scenes Ether adds, a minute after those before them. */
+  const added = (k: number) => {
+    const came = range(next, (next += k));
+    at += 60;
+    w.added.push(...came.map((n) => ({ n, at })));
+    return came;
+  };
   return {
     ...w,
     get list() { return w.list; },
@@ -55,9 +67,15 @@ function world(n: number, way: Way, size = 40) {
     get rows() { return w.rows; },
     /** Scenes come in ahead of the whole list. */
     ahead(k: number) {
-      const came = range(next, (next += k));
-      w.list = [...came, ...w.list];
-      w.added.push(...came);
+      w.list = [...added(k), ...w.list];
+    },
+    /** Scenes come in after the whole list. */
+    after(k: number) {
+      w.list = [...w.list, ...added(k)];
+    },
+    /** The answers are due at once. */
+    late() {
+      list.answerBy = Date.now();
     },
     page: async (page: number, criteria = {}) => (await scrolledPage(h, { q: "words", sort: "date", page, per_page: size }, criteria, list)).items.map((i) => numberOf(i.id)),
   };
@@ -158,6 +176,27 @@ for (const way of ["places", "from the top"] as const) {
     assert.ok(bytes < 600_000, `${bytes} bytes kept`);
   });
 }
+
+it("never answers a short page while what came is not all read, and gets further each time it is asked", async () => {
+  const w = world(20, "places", 100);
+  const shown = await w.page(1);
+  assert.equal(shown.length, 20);
+  for (let i = 0; i < 5; i++) w.after(600);
+  for (let page = 2; page <= 31; page++) shown.push(...(await w.page(page)));
+  w.ahead(30);
+  w.late();
+  let tries = 0;
+  const last = async (): Promise<number[]> => {
+    tries++;
+    return w.page(32).catch((caught: unknown) => {
+      assert.ok(caught instanceof PageNotFoundYet && tries < 10, String(caught));
+      return last();
+    });
+  };
+  shown.push(...(await last()));
+  assert.ok(tries > 1, "out of time at first");
+  assert.deepEqual([repeats(shown), missing(w.list, shown)], [0, 0]);
+});
 
 it("misses little when Scenes leave the list as it is scrolled", async () => {
   const w = world(400, "from the top");

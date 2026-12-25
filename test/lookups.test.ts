@@ -188,6 +188,33 @@ describe("A list in another order than its source's, scrolled while its Scenes a
   }
 });
 
+describe("A Studio's page by title, scrolled while the Catalogue is importing", () => {
+  const LISTED = "query FindScenes($filter: FindFilterType, $scene_filter: SceneFilterType) { findScenes(filter: $filter, scene_filter: $scene_filter) { count scenes { title } } }";
+  for (const imported of [2_300, 30_000]) {
+    it(`shows every Scene, each page full, with ${imported} Scenes of other Studios added after each page`, withClock(LOOKUP_T0, async () => {
+      const w = thePornDBInstall();
+      const nights = Array.from({ length: 200 }, (_, i): LookupScene => ({ n: 301 + i, title: `Night ${String((i * 77) % 200).padStart(3, "0")}`, date: new Date(Date.UTC(2026, 10, 30 - i)).toISOString().slice(0, 10), studio: "harbour", withPerformer: false, withTag: false }));
+      w.tpdb.scenes = nights.map(tpdbOf);
+      w.tpdb.sites = [harbour, dawn];
+      const shown: string[] = [];
+      for (let page = 1; page <= 5; page++) {
+        const { scenes } = (await stashGraphQL(w, "FindScenes", LISTED, { filter: { page, per_page: 40, sort: "title", direction: "ASC" }, scene_filter: { studios: { value: [`tpdb-${harbour.uuid}`], modifier: "INCLUDES", depth: 0 } } })).findScenes as { scenes: { title: string }[] };
+        assert.equal(scenes.length, 40, `page ${page}`);
+        shown.push(...scenes.map((s) => s.title));
+        const held = w.h.storedItems(KIND)[0]!;
+        if (page <= 2) {
+          await w.h.kinds.upsert(KIND, Array.from({ length: imported }, (_, i) => {
+            const id = `tpdb-5b0c2b1e-0000-4000-8000-${String(page * 100_000 + i).padStart(12, "0")}`;
+            return { ...held, id, title: `Other ${i}`, fields: { ...held.fields, stashId: id, studio: "Dawn Studio", studioId: `tpdb-${dawn.uuid}`, network: "Dawn Studio" } };
+          }));
+        }
+        mock.timers.setTime(Date.now() + 60_000);
+      }
+      assert.deepEqual(shown.sort(), nights.map((s) => s.title).sort());
+    }));
+  }
+});
+
 describe("ThePornDB's Background work after a Viewer's request", () => {
   it("fetches a Studio's list on from the pages the request kept, newest first, and walks it not again", withClock(LOOKUP_T0, async () => {
     const w = thePornDBInstall();

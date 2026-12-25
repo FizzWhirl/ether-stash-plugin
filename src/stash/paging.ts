@@ -828,28 +828,25 @@ async function present(browse: Browse, ids: string[], sort: string | undefined):
 /** Where `scenesCame` starts for the Scenes Ether added from this moment (seconds) on. */
 export const cameAfter = (seconds: number): string => seekCursor(false, seconds, " ", "added_at");
 
-/** What came to the library after a moment, a stretch of it. */
+/** What came to a list after a moment, a stretch of it. */
 export interface CameSince {
   items: Item[];
-  /** Where the next stretch starts; null at the end. */
-  next: string | null;
-  /** Nothing can still be added before `next`: Ether notes the second, and orders those of one second by ref. */
-  settled: boolean;
+  /** Where the next stretch starts, and when what is there was added (seconds); null at the end. */
+  next: { cursor: string; at: number } | null;
 }
 
 /**
- * Of the next `limit` Scenes Ether added after a moment (`cameAfter`, then `next`), first to last,
- * those the query lists. It reads the library, not the list, by Ether's index of when each was added
- * (`plugin_items_added_ascending`, `pluginitems/library_browse_order.go`, v0.4.2-beta.10; a Scene
- * written again keeps its time, `upsert_chunk.go`), so its cost is what came, whatever the list's size.
+ * The next `limit` Scenes of a list that Ether added after a moment (`cameAfter`, then `next`), first
+ * to last. Ether reads them within the list's own filter (its keyset is one more condition beside the
+ * facets, `Browse`, `pluginitems/browse.go`, v0.4.2-beta.10), so what else a sync adds costs nothing;
+ * a Scene written again keeps its time (`upsert_chunk.go`).
  */
 export async function scenesCame(host: Host, query: KindBrowseQuery, after: string, limit: number, without: string[] = []): Promise<CameSince> {
-  const page = await browser(host)({ ...(etherOnly(query) ? query : {}), sort: "added:asc", cursor: after, limit, total: "none" });
-  const lists = matcher(query);
+  const page = await browser(host)({ ...query, sort: "added:asc", cursor: after, limit, total: "none" });
   const out = new Set(without);
-  const next = page.nextCursor ?? null;
-  const at = next === null ? 0 : ((JSON.parse(unbase64url(next)) as { iv?: number }).iv ?? 0);
-  return { items: page.items.filter((i) => lists(i) && !out.has(i.id)), next, settled: at < Math.floor(Date.now() / 1000) - 1 };
+  const cursor = page.nextCursor;
+  const next = cursor ? { cursor, at: (JSON.parse(unbase64url(cursor)) as { iv?: number }).iv ?? 0 } : null;
+  return { items: page.items.filter((i) => !out.has(i.id)), next };
 }
 
 /**

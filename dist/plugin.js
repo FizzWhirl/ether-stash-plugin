@@ -16233,12 +16233,11 @@ Answer with the JSON object only.` }
     return ids.flatMap((id) => byId2.has(id) ? [byId2.get(id)] : []);
   }
   async function scenesCame(host, query, after2, limit, without4 = []) {
-    const page = await browser(host)({ ...etherOnly(query) ? query : {}, sort: "added:asc", cursor: after2, limit, total: "none" });
-    const lists = matcher(query);
+    const page = await browser(host)({ ...query, sort: "added:asc", cursor: after2, limit, total: "none" });
     const out = new Set(without4);
-    const next = page.nextCursor ?? null;
-    const at = next === null ? 0 : JSON.parse(unbase64url(next)).iv ?? 0;
-    return { items: page.items.filter((i) => lists(i) && !out.has(i.id)), next, settled: at < Math.floor(Date.now() / 1e3) - 1 };
+    const cursor = page.nextCursor;
+    const next = cursor ? { cursor, at: JSON.parse(unbase64url(cursor)).iv ?? 0 } : null;
+    return { items: page.items.filter((i) => !out.has(i.id)), next };
   }
   function listsGrew(host, grew) {
     if (grew) grown.add(host);
@@ -19698,7 +19697,7 @@ Answer with the JSON object only.` }
         return found;
       },
       async came(after2, limit) {
-        if (!last || last.empty || last.order || last.among) return { items: [], next: null, settled: true };
+        if (!last || last.empty || last.order || last.among) return { items: [], next: null };
         return scenesCame(host, last.query, after2, limit, last.without);
       },
       async lists(filter, criteria, items) {
@@ -27387,7 +27386,7 @@ ${phrase}`);
   var MOST_BYTES = 2 * 1024 * 1024;
   var SIZE_STEP = 64 * 1024;
   var MOST_SCENES = 2e4;
-  var MOST_READS = 12;
+  var MOST_READS = 40;
   var REST_MS = 3e3;
   var AT_ONCE_S = 15;
   var EARLIER_S = 30;
@@ -27412,6 +27411,7 @@ ${phrase}`);
     const before = scroll.pages[page];
     const found = known2 ? await nextPage(host, scroll, page, filter, list) : await firstPage(scroll, page, filter, list);
     if (scroll.pages[page] !== before) await keepPage(host, key, scroll, page);
+    if (found === null) throw new PageNotFoundYet();
     return found;
   }
   var scrollOf = (scrolls, page) => scrolls.find((s) => s.pages[page - 1] || s.pages[page]) ?? scrolls[0];
@@ -27435,7 +27435,7 @@ ${phrase}`);
       answeredBy = read9.answeredBy;
       more = read9.more;
       scroll.pages[page] = { ids: items.map((i) => packed(i.id)).join(), end: read9.end };
-      if (read9.unfinished && items.length === 0) throw new PageNotFoundYet();
+      if (read9.unfinished) return null;
     }
     const upTo = items.length > 0 ? (page - 1) * size + items.length + (more ? 1 : 0) : 0;
     return { count: Math.max(scroll.count, upTo), items, answeredBy, ...scroll.text ? { fromTop: true } : {} };
@@ -27488,14 +27488,14 @@ ${phrase}`);
       if (ended) break;
     }
     const end = at - 1;
-    for (let from = scroll.came ?? cameAfter(scroll.began - EARLIER_S); ; ) {
-      if (!inTime2()) return { answeredBy, end, more: true, unfinished: true };
-      const came = await list.came(from, Math.min(MAX_BROWSE, Math.max(200, size)));
+    for (let from = cameAfter((scroll.came ?? scroll.began) - EARLIER_S); ; ) {
+      const { items, next } = await list.came(from, MAX_BROWSE);
       reads++;
-      const left = take2(r, came.items);
-      if (left === 0 && came.next !== null && came.settled) scroll.came = came.next;
-      if (r.items.length >= size || came.next === null) return { answeredBy, end, more: left > 0 || came.next !== null };
-      from = came.next;
+      const left = take2(r, items);
+      if (left === 0 && next) scroll.came = next.at;
+      if (r.items.length >= size || !next) return { answeredBy, end, more: left > 0 || next !== null };
+      if (!inTime2()) return { answeredBy, end, more: true, unfinished: true };
+      from = next.cursor;
     }
   }
   var UUID2 = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;

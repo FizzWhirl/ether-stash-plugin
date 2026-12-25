@@ -49,13 +49,13 @@ const MOST_BYTES = 2 * 1024 * 1024;
 const SIZE_STEP = 64 * 1024;
 /** Scenes one scroll remembers: past ThePornDB's 10,000 a list. */
 const MOST_SCENES = 20_000;
-/** Reads of the list one page takes at most, and of what came since page 1. */
-const MOST_READS = 12;
+/** Reads one page takes at most, of the list and of what came since page 1. */
+const MOST_READS = 40;
 /** Kept back from the answer's end for the record and the Scenes' details. */
 const REST_MS = 3_000;
 /** Pages asked at once, page 1 among them, begin one scroll. */
 const AT_ONCE_S = 15;
-/** Scenes kept as page 1 was asked count as come since: Ether's clock says when. */
+/** What came is read from this much earlier than known: Ether's clock says when, and notes it before a slow write is done. */
 const EARLIER_S = 30;
 
 /** A page as shown: its Scenes (`packed`, joined by commas), and the last page of the list it read to its end. */
@@ -74,8 +74,8 @@ interface Scroll {
   count: number;
   /** A text search, read from its top. */
   text?: true;
-  /** Where the reading of what came since page 1 goes on (`scenesCame`). */
-  came?: string;
+  /** What came is shown up to here (seconds); from `began` when absent (`scenesCame`). */
+  came?: number;
 }
 
 /** A list's last two scrolls, the newest first. */
@@ -87,7 +87,7 @@ interface ScrollRecord {
 export interface ScrolledList {
   /** A page of it as sorted now. `scroll`: whose places in the list it goes by (`PageOptions.scroll`). */
   find(filter: FindFilter, scroll: string): Promise<FoundScenes>;
-  /** Of the library's Scenes that came after a moment (`scenesCame`), those the list as `find` last read it has. */
+  /** What came after a moment to the list as `find` last read it (`scenesCame`). */
   came(after: string, limit: number): Promise<CameSince>;
   /** When the answer is due. */
   answerBy?: number;
@@ -124,6 +124,8 @@ export async function scrolledPage(host: Host, filter: FindFilter, criteria: Rec
   const before = scroll.pages[page];
   const found = known ? await nextPage(host, scroll, page, filter, list) : await firstPage(scroll, page, filter, list);
   if (scroll.pages[page] !== before) await keepPage(host, key, scroll, page);
+  // A short page would tell the app that the list has ended. Asked again, it goes on from what is kept.
+  if (found === null) throw new PageNotFoundYet();
   return found;
 }
 
@@ -139,8 +141,8 @@ async function firstPage(scroll: Scroll, page: number, filter: FindFilter, list:
   return found;
 }
 
-/** A page of a scroll under way: what it showed before, then what no page showed. */
-async function nextPage(host: Host, scroll: Scroll, page: number, filter: FindFilter, list: ScrolledList): Promise<FoundScenes> {
+/** A page of a scroll under way: what it showed before, then what no page showed. Null when it is not full yet and there is more to read. */
+async function nextPage(host: Host, scroll: Scroll, page: number, filter: FindFilter, list: ScrolledList): Promise<FoundScenes | null> {
   const size = filter.per_page ?? 25;
   const mine = scroll.pages[page];
   const items = mine ? await heldScenes(host, idsOf(mine).map(unpacked)) : [];
@@ -153,8 +155,7 @@ async function nextPage(host: Host, scroll: Scroll, page: number, filter: FindFi
     answeredBy = read.answeredBy;
     more = read.more;
     scroll.pages[page] = { ids: items.map((i) => packed(i.id)).join(), end: read.end };
-    // An empty page would tell the app that the list has ended.
-    if (read.unfinished && items.length === 0) throw new PageNotFoundYet();
+    if (read.unfinished) return null;
   }
   const upTo = items.length > 0 ? (page - 1) * size + items.length + (more ? 1 : 0) : 0;
   return { count: Math.max(scroll.count, upTo), items, answeredBy, ...(scroll.text ? { fromTop: true as const } : {}) };
@@ -239,14 +240,15 @@ async function onFrom(r: Reading): Promise<ReadOn> {
     if (ended) break;
   }
   const end = at - 1;
-  for (let from = scroll.came ?? cameAfter(scroll.began - EARLIER_S); ; ) {
-    if (!inTime()) return { answeredBy, end, more: true, unfinished: true };
-    const came = await list.came(from, Math.min(MAX_BROWSE, Math.max(200, size)));
+  // Read once whatever the time, so that a page asked again gets further.
+  for (let from = cameAfter((scroll.came ?? scroll.began) - EARLIER_S); ; ) {
+    const { items, next } = await list.came(from, MAX_BROWSE);
     reads++;
-    const left = take(r, came.items);
-    if (left === 0 && came.next !== null && came.settled) scroll.came = came.next;
-    if (r.items.length >= size || came.next === null) return { answeredBy, end, more: left > 0 || came.next !== null };
-    from = came.next;
+    const left = take(r, items);
+    if (left === 0 && next) scroll.came = next.at;
+    if (r.items.length >= size || !next) return { answeredBy, end, more: left > 0 || next !== null };
+    if (!inTime()) return { answeredBy, end, more: true, unfinished: true };
+    from = next.cursor;
   }
 }
 
