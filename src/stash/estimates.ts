@@ -2,6 +2,7 @@
 // Scene counts (`counts.ts`), which also says how the list is best read (`paging.ts`,
 // `random-scenes.ts`).
 
+import { changeStamp } from "../catalogue/scene-writes.ts";
 import { ITEM_SHAPE } from "../catalogue/item.ts";
 import { readState } from "../catalogue/state.ts";
 import type { Host, KindBrowseQuery } from "../host.ts";
@@ -69,8 +70,8 @@ export interface Library {
   /** Scenes that carry the look fields (`LOOK_FIELDS`): all, except while a rewrite to shape 4 runs. */
   shaped: number;
   /**
-   * What an exact count holds for (`exact.ts`): Ether's library size and the catalogue job's last
-   * finished run. Absent for a library given by a caller (tests): counts are then not remembered.
+   * What an exact count holds for (`exact.ts`): Ether's library size, the catalogue job's last
+   * finished run and the last Scene written or removed (`changeStamp`). Absent for a library given by a caller (tests): counts are then not remembered.
    */
   stamp?: string;
 }
@@ -106,7 +107,9 @@ export async function libraryOf(host: Host, counts: SceneCounts | null | undefin
   }
   let shaped = scenes;
   let finished = "?";
+  let changed = "?";
   try {
+    changed = await changeStamp(host);
     const state = await readState(host);
     finished = state.lastFinished ?? "";
     if ((state.itemShape ?? 0) >= ITEM_SHAPE) shaped = scenes;
@@ -117,7 +120,7 @@ export async function libraryOf(host: Host, counts: SceneCounts | null | undefin
   } catch {
     // Unknown: as if every Scene had them.
   }
-  const value = { scenes, shaped, stamp: `${scenes}|${finished}` };
+  const value = { scenes, shaped, stamp: `${scenes}|${finished}|${changed}` };
   heldLibraries(host).set(viewer, { at: Date.now(), value });
   return value;
 }

@@ -19,6 +19,7 @@
 // so; an unreachable StashDB retries with growing pauses, then stops and leaves the run for the
 // task's next try (`work-task.ts`: `FAILED_PAUSE_MS` on, `work/job.ts`).
 
+import { deleteScenes, upsertScenes } from "./scene-writes.ts";
 import { KEY_PLACE, OFF_TEXT, publishStatus, settleWhileOff, stashdbOn } from "./integration.ts";
 import { isTimeout } from "../ether-error.ts";
 import type { Host, KindItemInput, KindsService } from "../host.ts";
@@ -45,7 +46,7 @@ import { KIND, kindsOf } from "./kind.ts";
 import { isItemRejection, sceneItem } from "./write-scenes.ts";
 import { refreshTrending } from "./trending.ts";
 import { noteKeyAnswer, noteSetup } from "../status/setup.ts";
-import { dropOrphanTally, emptyTally, flushRecounted, flushTally, promoteTally, readMeta, recountCursor, recountDue, recountStep, startTally, tallyItems, type RecountResult } from "../stash/counts.ts";
+import { dropOrphanTally, emptyTally, flushRecounted, flushTally, promoteTally, readMeta, recountCursor, recountDue, recountStep, startTally, tallyItems, type CountsMeta, type RecountResult } from "../stash/counts.ts";
 import { addCall } from "./build-timing.ts";
 import { n } from "../numbers.ts";
 import { readShowUpcoming, splitUpcoming, todayOf, type UpcomingRule } from "./upcoming.ts";
@@ -73,8 +74,8 @@ export const UPSERT_BATCH = 100;
  * StashDB Scenes can hold up to 4,000, all of them left out by a tighter filter. */
 const DELETE_BATCH = 1000;
 
-async function deleteScenes(kinds: KindsService, ids: string[]): Promise<void> {
-  for (let i = 0; i < ids.length; i += DELETE_BATCH) await kinds.delete(KIND, ids.slice(i, i + DELETE_BATCH));
+async function deleteAll(host: Host, ids: string[]): Promise<void> {
+  for (let i = 0; i < ids.length; i += DELETE_BATCH) await deleteScenes(host, ids.slice(i, i + DELETE_BATCH));
 }
 
 /**
@@ -171,14 +172,13 @@ const COUNTS_WAIT_MS = 2 * 60 * 60_000 + SYNC_DUE_MS;
 /**
  * Whether StashDB's sync has the Scene counts in hand: it recounts them between its runs
  * (`catalogueStep`). Not without its key, card, Scope or build, nor while its syncs keep failing;
- * the Scene counts task recounts them then (`stash/recount-task.ts`). `running`: a run of StashDB's
- * may still be carried on, so a tally begun with it is not an orphan.
+ * the Scene counts task recounts them then (`stash/recount-task.ts`), and a build's own tally is dropped:
+ * carried on, the build begins another.
  */
-export async function stashDbCounts(host: Host, now: number): Promise<{ counts: boolean; running: boolean }> {
-  if (!(await stashDbSyncs(host))) return { counts: false, running: false };
-  const { lastError, lastFinished, run } = await readState(host);
-  const failing = lastError !== null && now - Date.parse(lastFinished ?? lastError.at) > COUNTS_WAIT_MS;
-  return { counts: !failing, running: run !== null };
+export async function stashDbCounts(host: Host, now: number): Promise<boolean> {
+  if (!(await stashDbSyncs(host))) return false;
+  const { lastError, lastFinished } = await readState(host);
+  return lastError === null || now - Date.parse(lastError.since ?? lastFinished ?? lastError.at) <= COUNTS_WAIT_MS;
 }
 
 /** StashDB syncs here: its key saved, its card on, its build asked for and its Scope chosen. */
@@ -448,7 +448,7 @@ async function apply({ host, run, changes, room, filters, prune, db, nowMs, upco
   // first import, which has nothing to remove. The kept list itself is stored when the step is
   // done (`storeKept`).
   const split = await splitUpcoming(host.kv, changes.upserts, changes.deletes, held, { today: todayOf(nowMs), leftKept: run.leftKept ?? [], ...upcoming });
-  if (split.keptBack.length > 0 && run.kind !== "import") await deleteScenes(kinds, split.keptBack);
+  if (split.keptBack.length > 0 && run.kind !== "import") await deleteAll(host, split.keptBack);
   // A Scope that is not whole (docs/stashdb-scopes/spec.md, "The sync when StashDB is not whole"):
   // a Scene dated outside the Scope's date is written only when the Catalogue holds it (a lookup's,
   // a Favourite's history's, a trending one, or one the Recent days left behind), and never removed
@@ -470,7 +470,7 @@ async function apply({ host, run, changes, room, filters, prune, db, nowMs, upco
   const wanted = upserts.filter((s) => held.has(s.id) || keepScene(s, keepBy));
   const unwanted = upserts.filter((s) => !held.has(s.id) && !keepScene(s, keepBy)).map((s) => s.id);
   if (unwanted.length > 0) {
-    if (prune) await deleteScenes(kinds, unwanted);
+    if (prune) await deleteAll(host, unwanted);
     run.counts.skipped = (run.counts.skipped ?? 0) + unwanted.length;
   }
   const scenes = wanted.slice(0, room);
@@ -488,7 +488,7 @@ async function apply({ host, run, changes, room, filters, prune, db, nowMs, upco
     i += batch.length;
     const started = Date.now();
     try {
-      await kinds.upsert(KIND, batch);
+      await upsertScenes(host, batch);
       spent.writeMs += Date.now() - started;
       spent.writes++;
       const ms = Date.now() - started;
@@ -511,7 +511,7 @@ async function apply({ host, run, changes, room, filters, prune, db, nowMs, upco
       if (!isItemRejection(caught)) throw caught;
       for (const item of batch) {
         try {
-          await kinds.upsert(KIND, [item]);
+          await upsertScenes(host, [item]);
         } catch (each) {
           if (!isItemRejection(each)) throw each;
           run.counts.rejected = (run.counts.rejected ?? 0) + 1;
@@ -528,7 +528,7 @@ async function apply({ host, run, changes, room, filters, prune, db, nowMs, upco
   const leftHidden = await deletedScenesLeave(host, db, changes.deletes, filters, nowMs);
   const deletes = changes.deletes.filter((id) => !leftHidden.has(id));
   if (deletes.length > 0) {
-    await deleteScenes(kinds, deletes);
+    await deleteAll(host, deletes);
     run.counts.deleted += deletes.length;
   }
   // Favourites do not exist yet (Phase 4); when they do, they follow these moves.
@@ -634,6 +634,8 @@ export async function catalogueStep(given: Host, options: JobOptions = {}): Prom
   const now = options.now ?? (() => new Date().toISOString());
   const state = await readState(host);
 
+  const failingSince = state.lastError ? (state.lastError.since ?? state.lastError.at) : now();
+
   let db = options.stashdb;
   if (!db) {
     const key = await readApiKey(host);
@@ -691,10 +693,14 @@ export async function catalogueStep(given: Host, options: JobOptions = {}): Prom
   const limit = isFullRun(run) ? setting : 0;
   const walkingAll = onWalkOfEveryScene(run);
   if (restarted) delete run.spent;
-  if (walkingAll && (restarted || run.tally?.gen !== "next" || !countsMeta?.next)) {
+  const counting = countsMeta?.next;
+  // Another's tally stands there when the Scene counts task took over meanwhile (`stashDbCounts`).
+  const anothers = counting?.recount !== undefined || (run.tally?.next !== undefined && run.tally.next !== counting?.at);
+  if (walkingAll && (restarted || run.tally?.gen !== "next" || !counting || anothers)) {
     // Count this walk's Scenes afresh; from partway when the add-on was updated during it.
-    await startTally(host.kv, run.cursor === null && run.counts.upserted === 0, expectedScenes(run, limit), now()).catch(() => undefined);
-    run.tally = { gen: "next", delta: emptyTally(expectedScenes(run, limit)), calls: 0 };
+    const at = now();
+    await startTally(host.kv, run.cursor === null && run.counts.upserted === 0, expectedScenes(run, limit), at).catch(() => undefined);
+    run.tally = { gen: "next", delta: emptyTally(expectedScenes(run, limit)), calls: 0, next: at };
   }
 
   const head = run.tasks[0];
@@ -718,7 +724,7 @@ export async function catalogueStep(given: Host, options: JobOptions = {}): Prom
     step = await walkStep(db, cursor);
   } catch (caught) {
     if (!(caught instanceof StashDBError)) throw caught;
-    state.lastError = { failure: caught.failure, message: caught.message, at: now() };
+    state.lastError = { failure: caught.failure, message: caught.message, at: now(), since: failingSince };
     if (caught.failure === "key_rejected") await noteKeyAnswer(host, false);
     run.cursor = cursor;
     if ((caught.failure === "unreachable" || caught.failure === "bad_response") && run.retries < MAX_RETRIES) {
@@ -762,7 +768,7 @@ export async function catalogueStep(given: Host, options: JobOptions = {}): Prom
     const batch = timedOut ? Math.max(1, Math.floor((before.batch ?? UPSERT_BATCH) / 4)) : before.batch;
     const again: Run = { ...before, cursor, retries: before.retries + 1, ...(batch !== undefined ? { batch } : {}), ...(timedOut ? { batchCap: batch } : {}) };
     state.run = again;
-    state.lastError = { failure: "ether", message, at: now() };
+    state.lastError = { failure: "ether", message, at: now(), since: failingSince };
     await writeState(host, state);
     if (again.retries <= MAX_RETRIES) {
       const wait = Math.min(300_000, 15_000 * 2 ** (again.retries - 1));
@@ -779,7 +785,7 @@ export async function catalogueStep(given: Host, options: JobOptions = {}): Prom
 
   const capped = isFullRun(run) && isSceneWalk && limit > 0 && run.counts.upserted >= limit;
   const walkEnds = !(step.next && !capped);
-  if (isSceneWalk) await countScenes(host, state, run, walkingAll, written, upserts, walkEnds, expectedScenes(run, limit), now(), recountCursor(countsMeta));
+  if (isSceneWalk) await countScenes(host, state, run, walkingAll, written, upserts, walkEnds, expectedScenes(run, limit), now(), countsMeta);
   // New Scenes from favourite Performers and Studios wait for the prewarm job (`prewarm-queue.ts`).
   // Not on the first import: every Scene is "new" then.
   const since = state.scenesSince;
@@ -847,7 +853,7 @@ async function countScenes(
   walkEnds: boolean,
   expected: number | null,
   now: string,
-  behindCursor: string | null = null,
+  meta: CountsMeta | null = null,
 ): Promise<void> {
   try {
     let items = written;
@@ -855,7 +861,13 @@ async function countScenes(
       const since = state.scenesSince;
       const fresh = new Set(scenes.filter((s) => since !== null && s.created > since).map((s) => s.id));
       items = written.filter((i) => fresh.has(i.id));
-      if (run.tally?.gen !== "live") run.tally = { gen: "live", delta: emptyTally(), calls: 0 };
+      const tallies = { ...(meta?.live ? { live: meta.live.at } : {}), ...(meta?.next ? { next: meta.next.at } : {}) };
+      // Counted anew since this run's last page, its Scenes so far among them: only those from here on are added.
+      if (run.tally?.gen !== "live" || (run.tally.live !== undefined && run.tally.live !== tallies.live)) run.tally = { gen: "live", delta: emptyTally(), calls: 0 };
+      else if (run.tally.next !== tallies.next) delete run.tally.behind;
+      delete run.tally.next;
+      Object.assign(run.tally, tallies);
+      const behindCursor = recountCursor(meta);
       // A recount between runs has read past these ids: it would miss them (`counts.ts`).
       if (behindCursor !== null) tallyItems(items.filter((i) => i.id <= behindCursor), (run.tally.behind ??= emptyTally(null)));
     }

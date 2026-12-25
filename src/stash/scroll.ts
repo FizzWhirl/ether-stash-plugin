@@ -21,7 +21,10 @@
 //
 // **In random order** the list is read in the seed's order (`random-scenes.ts`), of what is held as each
 // page is asked, and at its end comes every Scene of it no page showed, whenever it was added: the
-// order holds 3,000 Scenes of a long list, and a plain `random` has another seed each hour.
+// order holds 3,000 Scenes of a long list, and a plain `random` has another seed each hour. So it is
+// scrolled this way with no source asked, too (`mayScroll`): Scenes that come have their places all over the order,
+// and a recount cuts it anew. What came is looked for only when the list holds more than was shown, or a Scene
+// was written since (`changedSince`): the last page of an unchanged Catalogue costs no read more.
 //
 // **A ThePornDB Scene Merged into StashDB's meanwhile** (`theporndb/merge.ts`) was shown as that
 // one: its twin is passed over, and stands in its place on a page asked again.
@@ -34,6 +37,7 @@
 // may show some twice; a scroll longer than `MOST_SCENES`, or not used for a day, forgets its oldest
 // pages; and Scenes that leave the list meanwhile may move a few unseen, until page 1 is asked again.
 
+import { changedSince } from "../catalogue/scene-writes.ts";
 import type { Host } from "../host.ts";
 import type { FoundScenesAsked } from "../lookups/lookups.ts";
 import { sha256Hex } from "../playback/sha256.ts";
@@ -111,6 +115,9 @@ export function mayShift(filter: FindFilter): boolean {
   if (isRandom(filter)) return !(sort === "random" && size === 1);
   return Boolean(q?.trim()) || direction === "ASC" || !(sort === "date" || !sort);
 }
+
+/** Whether a list is scrolled so with no source asked for it (`asked`: one is). */
+export const mayScroll = (filter: FindFilter, asked: boolean): boolean => mayShift(filter) && (asked || isRandom(filter));
 
 /**
  * The count an app is shown while a source still has Scenes for the list: what the source says it
@@ -263,6 +270,7 @@ async function onFrom(r: Reading): Promise<ReadOn> {
   let at = own ? own.end + 1 : (scroll.pages[before]?.end ?? 0) + (page - before);
   let reads = 0;
   let answeredBy: FoundScenes["answeredBy"] = "read";
+  let asRead: FoundScenes["items"] = [];
   const inTime = () => reads === 0 || (reads < MOST_READS && Date.now() < r.until);
   for (; ; at++) {
     if (!inTime()) return { answeredBy, end: at - 1, more: true, unfinished: true };
@@ -277,6 +285,7 @@ async function onFrom(r: Reading): Promise<ReadOn> {
     }
     scroll.count = found.count;
     answeredBy = found.answeredBy;
+    if (at === page) asRead = found.items;
     const left = take(r, found.items);
     const ended = found.items.length < size;
     // A page read in part, or the list's last, is read again by the next.
@@ -284,6 +293,14 @@ async function onFrom(r: Reading): Promise<ReadOn> {
     if (ended) break;
   }
   const end = at - 1;
+  if (isRandom(r.filter) && !(await changedSince(r.host, scroll.began * 1000))) {
+    // Those of the pages before that were not asked, or are forgotten, are not missed.
+    let elsewhere = 0;
+    for (let p = 1; p < page; p++) if (!scroll.pages[p]) elsewhere += size;
+    // Asked before the pages above it, a page starts about where it should (`Position.about`), and may repeat some of its neighbour's.
+    if (elsewhere > 0 && r.items.length < asRead.length) r.items.splice(0, Infinity, ...asRead);
+    if (scroll.count <= Math.max(r.shown.size + elsewhere, (page - 1) * size + r.items.length)) return { answeredBy, end, more: false };
+  }
   const since = scroll.came ?? (isRandom(r.filter) ? 0 : scroll.began);
   // Read once whatever the time, so that a page asked again gets further.
   for (let from = cameAfter(Math.max(0, since - EARLIER_S)); ; ) {

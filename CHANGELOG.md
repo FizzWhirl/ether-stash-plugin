@@ -68,7 +68,8 @@ supported. **Moving from 1.0 needs a reinstall.**
   about 250 Scenes, and the Favourite Performers filter at 256 Favourites.
 - **Random order shows every Scene, once.** It repeated some and never reached others. StashFlow's Random
   Scene button gives another Scene each time, not one an hour.
-- **A list of Scenes no longer stops early** when Scenes arrive while you scroll it.
+- **A list of Scenes no longer stops early** when Scenes arrive while you scroll it. In random order they come
+  after those already there; in another order a few you have seen may show again.
 - **StashFlow's home screen** shows your own plays, Scenes played and O-count, which read 0.
 - **Performers, Studios and Tags screens** no longer stop before the end of the list.
 - **Set-up finishes with Kodi alone.** Its last step waited for StashFlow.

@@ -26,6 +26,7 @@
 // which no Catalogue source has (`local/scenes.ts`, `local/fold.ts`), and a Scene being hidden
 // (`theporndb/merge.ts`, `local/deleted.ts`).
 
+import { upsertScenes } from "./scene-writes.ts";
 import { isTimeout, reasonOf } from "../ether-error.ts";
 import type { Host, KindItemInput } from "../host.ts";
 import { isHiddenFromLists, LOCAL_FILE_FIELD, withLocalFile } from "../local/file-marks.ts";
@@ -74,7 +75,7 @@ export async function writeScenes(host: Host, scenes: StashScene[], options: Wri
 
 /** Write one Scene from its Catalogue source's answer. Throws when Ether refuses it: the caller's next step needs it written. */
 export async function writeScene(host: Host, scene: StashScene, options: WriteOptions): Promise<void> {
-  await kindsOf(host).upsert(KIND, await builtItems(host, [scene], options));
+  await upsertScenes(host, await builtItems(host, [scene], options));
 }
 
 /** Whether a Scene is Available and has a Local file; `local` undefined: not known, its mark is left as it is. */
@@ -86,7 +87,7 @@ export interface SceneState {
 /** Write one StashDB Scene from StashDB's answer in this state, its stores read by the caller. Throws when Ether refuses it. */
 export async function writeSceneAs(host: Host, scene: StashScene, { available, local }: SceneState, filters: CatalogueFilters): Promise<void> {
   const when = (yes: boolean | undefined) => new Set(yes ? [scene.id] : []);
-  await kindsOf(host).upsert(KIND, [sceneItem(scene, { available: when(available), local: when(local) }, filters)]);
+  await upsertScenes(host, [sceneItem(scene, { available: when(available), local: when(local) }, filters)]);
 }
 
 /**
@@ -106,7 +107,7 @@ async function writeHeld(host: Host, id: string, to: (held: KindItemInput) => Ki
   if (!item || isHiddenFromLists(item) || (await mergedInto(host.kv, [id])).size > 0) return "none";
   const next = to(item);
   if (!next) return "leftOut";
-  await kindsOf(host).upsert(KIND, [next]);
+  await upsertScenes(host, [next]);
   return "written";
 }
 
@@ -149,7 +150,7 @@ async function writeItems(host: Host, items: KindItemInput[]): Promise<KindItemI
   /** Writes these; why Ether did not take them, or null when it did. Any other failure is thrown on. */
   const refusal = async (some: KindItemInput[]): Promise<unknown> => {
     try {
-      await kinds.upsert(KIND, some);
+      await upsertScenes(host, some);
       for (const { id } of some) written.add(id);
       return null;
     } catch (caught) {
@@ -190,7 +191,7 @@ async function writeItems(host: Host, items: KindItemInput[]): Promise<KindItemI
 /** Write one item as it is, no Scene listed for later: why Ether did not take it while it writes another, or null. Throws any other failure. */
 export async function notTaken(host: Host, item: KindItemInput): Promise<unknown> {
   try {
-    await kindsOf(host).upsert(KIND, [item]);
+    await upsertScenes(host, [item]);
     return null;
   } catch (caught) {
     if (isItemRejection(caught)) return caught;

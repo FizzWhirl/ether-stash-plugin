@@ -143,6 +143,38 @@ describe("a random order paged to its end", () => {
     }
   });
 
+  it("goes on with the Scenes that came once those there were are shown, a recount or none meanwhile", async () => {
+    const items = bunched(4400);
+    for (const [criteria, recounted] of [[{}, false], [never, false], [{}, true]] as const) {
+      const held = items.slice(0, 4000);
+      const w = await world(held, items.slice(0, 4000));
+      await plays(w.host, [5000]);
+      const titles: string[] = [];
+      for (let n = 1; n <= 44; n++) {
+        if (n === (recounted ? 21 : 41)) {
+          held.push(...items.slice(4000));
+          if (recounted) await countLibrary(w.host, held, new Date(T0).toISOString());
+          restartInstanceForTest(w.host);
+        }
+        const got = await w.page("random_5", n, 100, criteria);
+        assert.equal(got.titles.length, 100, `page ${n}`);
+        titles.push(...got.titles);
+        if (n > 40) assert.equal(got.count, 4400);
+      }
+      eachOnce(titles, items, recounted ? "recounted" : "come at the end");
+    }
+  });
+
+  it("costs the same to its last page in an unchanged library as before", async () => {
+    const w = await world(bunched(4000));
+    for (let n = 1; n <= 39; n++) await w.page("random_5", n, 100);
+    w.ether.asked.length = 0;
+    await w.page("random_5", 40, 100);
+    const last = w.ether.asked.length;
+    await w.page("random_5", 41, 100);
+    assert.ok(last <= 8 && w.ether.asked.length - last <= 2, `${last}, then ${w.ether.asked.length - last}`);
+  });
+
   it("does so in a library of 3,317, all of it and never played, counted by this version or by the one before", async () => {
     const items = bunched(3317);
     for (const counted of ["now", "before"]) {

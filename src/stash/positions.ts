@@ -14,7 +14,7 @@
 // whether that count is exact (Ether's, or what a walk listed once it reached the end), and the
 // Scene ids of the last few pages, so a page asked again (StashFlow re-asks a list it returns to)
 // is one browse of those ids. A list is held while the library is unchanged (`Library.stamp`:
-// Ether's library size and the catalogue job's last finished run); after that it starts again. A
+// Ether's library size, the catalogue job's last finished run and the last Scene written); after that it starts again. A
 // page that shows the library is not the stamp's forgets the list under it (`forget`, `paging.ts`).
 //
 // **Storage.** `BUCKETS` KV keys (`stash/walk/<n>`), a list in the one its key hashes to, at most

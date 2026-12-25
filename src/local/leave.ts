@@ -22,6 +22,7 @@
 // last file is removed, with none Missing, goes from Ether; its Watch history stays in the add-on's
 // store, so the same file found again (same contents, same id) brings it back.
 
+import { deleteScenes } from "../catalogue/scene-writes.ts";
 import { keepScene, readFilters, withoutScopeDate } from "../catalogue/filters.ts";
 import { isLocalSceneId, sourceOfId } from "../catalogue/scene-id.ts";
 import { KIND, kindsOf } from "../catalogue/kind.ts";
@@ -61,7 +62,7 @@ const leavingKept = kvRecords<string[]>((v) => Array.isArray(v) && v.every((id) 
 async function reapply(host: Host, sceneId: string, options: LeaveOptions): Promise<boolean> {
   if ((await new LocalFileStore(host.kv).forScene(sceneId)).length > 0) return true;
   if (isLocalSceneId(sceneId)) {
-    if (!(await heldByMissing(host, sceneId, options))) await kindsOf(host).delete(KIND, [sceneId]);
+    if (!(await heldByMissing(host, sceneId, options))) await deleteScenes(host, [sceneId]);
     return true;
   }
   const source = options.sources?.forId(sceneId);
@@ -83,7 +84,7 @@ async function reapply(host: Host, sceneId: string, options: LeaveOptions): Prom
     await writeScene(host, scene, { filters, local: new Set() });
     return true;
   }
-  await kindsOf(host).delete(KIND, [sceneId]);
+  await deleteScenes(host, [sceneId]);
   return true;
 }
 

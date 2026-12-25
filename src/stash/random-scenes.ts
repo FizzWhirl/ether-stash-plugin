@@ -2,6 +2,7 @@
 // `drawn` orders a list that grows as it is scrolled. `randomSeed` is the seed a Stash sort asks for.
 // The random order of Performers, Studios and Tags is `random-order.ts`.
 
+import { changedSince } from "../catalogue/scene-writes.ts";
 import type { Host, KindBrowseQuery, KindPage } from "../host.ts";
 import { instanceMemory } from "../instance-memory.ts";
 import { LOCAL_FILE_FIELD } from "../local/file-marks.ts";
@@ -141,8 +142,8 @@ async function toShuffle(host: Host, browse: Browse, base: KindBrowseQuery, seed
 /**
  * A page of a list's Scenes read once and shuffled: every page of one seed is a slice of the same
  * order, and the count is what can be paged. With no library stamp (`stamped`), a page that reaches the end
- * of what was read asks Ether's count of the list first, and a list that grew is read again, its order kept (`drawn`). A list scrolled while it grows (`options.scroll`) keeps
- * the order of what it held (`drawn`), and is read again for a page that reaches the end of what was read.
+ * of what was read asks Ether's count of the list first, and a list that grew is read again, its order kept (`drawn`). So is one scrolled (`options.scroll`),
+ * once a Scene was written since it was read.
  */
 async function shuffledPage(host: Host, browse: Browse, base: KindBrowseQuery, page: number, limit: number, seed: number, aged: boolean, stamp: string, stamped: boolean, options: RandomOptions): Promise<{ count: number; items: Item[] }> {
   const start = (Math.max(1, page) - 1) * limit;
@@ -152,7 +153,7 @@ async function shuffledPage(host: Host, browse: Browse, base: KindBrowseQuery, p
   const key = JSON.stringify([viewerScope(host), base, stamp, options.leftOut?.key ?? ""]);
   const mine = held.get(key);
   const unchanged = async ({ total }: Shuffled) => total === undefined || (await browse({ ...base, limit: 1, total: "exact" })).total === total;
-  if (mine && Date.now() - mine.at < SHUFFLE_TTL_MS && (mine.seed === undefined || mine.seed === seed) && (!grows || start + limit < mine.ids.length) && (stamped || start + limit < mine.ids.length || (await unchanged(mine)))) {
+  if (mine && Date.now() - mine.at < SHUFFLE_TTL_MS && (mine.seed === undefined || mine.seed === seed) && (!grows || start + limit < mine.ids.length || !(await changedSince(host, mine.at))) && (stamped || start + limit < mine.ids.length || (await unchanged(mine)))) {
     const items = await byIds(browse, slice(mine.ids), base.sort);
     // One gone since: the list is read again.
     if (items) return { count: mine.ids.length, items };
@@ -276,8 +277,9 @@ interface SpreadList {
   apart: number;
   share: number;
   keeps: (item: Item) => boolean;
-  /** Its count, as estimated. */
+  /** Its count, and whether it is Ether's own, not an estimate. */
   count: number;
+  counted: boolean;
   /** What its pages are remembered by; with Scenes left out by id, as those played are from "never played", also the list by any such ids, and by none. */
   key: string;
   without?: { some: string; none: string };
@@ -298,7 +300,7 @@ interface SpreadList {
  * its count, by which they are cut, changes: Scenes are looked up and played while it is scrolled.
  */
 async function spreadPage(host: Host, browse: Browse, spread: Spread, of: SpreadList, page: number, limit: number, seed: number, answerBy: number | undefined): Promise<{ count: number; items: Item[] }> {
-  const { places, dates, apart, share, keeps, count, key, without, stamp } = of;
+  const { places, dates, apart, share, keeps, count, counted, key, without, stamp } = of;
   const blank = (): Remembered => ({ stamp, known: [], total: count, pages: new Map() });
   const r: Remembered = (await recall(host, key, stamp, page)) ?? blank();
   if (r.step === undefined) {
@@ -332,7 +334,8 @@ async function spreadPage(host: Host, browse: Browse, spread: Spread, of: Spread
     while (known.at(-1) === null) known.pop();
   }
   known[0] = { cursor: "0", skip: 0, phase: 1 };
-  const total = () => (r.exact ? r.total : count);
+  // The end was read, and Ether counts more: some came to the parts read before.
+  const total = () => (r.exact ? Math.max(r.total, counted ? count : 0) : count);
 
   let from = page;
   while (known[from - 1] === undefined) from--;
@@ -418,7 +421,7 @@ async function spreadPage(host: Host, browse: Browse, spread: Spread, of: Spread
   delete r.sofar;
   await keep(host, key, r, true);
   const shown = (page - 1) * limit + items.length;
-  return { count: r.exact ? r.total : Math.max(count, items.length > 0 ? shown + (at ? 1 : 0) : 0), items };
+  return { count: r.exact ? total() : Math.max(count, items.length > 0 ? shown + (at ? 1 : 0) : 0), items };
 }
 
 /**
@@ -456,6 +459,8 @@ export async function randomPage(
   const spread = etherOnly(query) || few || (filtered && !lib) ? null : await placesToRead(host, browse);
   /** Sized by a trial: Ether is asked no total of it, here or as it is shuffled. */
   let guessed = false;
+  /** Ether's own count of it. */
+  let ethers = !filtered;
   if (spread) {
     const visible = filtered ? lib!.scenes : await visibleScenes(host);
     const ranges = releasedRanges(query);
@@ -482,6 +487,7 @@ export async function randomPage(
         const n = tooMany ? null : await countOnce(host, query, lib!, hiding ?? "", many);
         all = n ?? Math.round(await tried(TRIES));
         guessed = n === null;
+        ethers = n !== null;
       }
       if (guessed) leastShare /= 2;
       // Few enough to be read whole.
@@ -495,7 +501,7 @@ export async function randomPage(
       const none = JSON.stringify({ random: seed, query: { ...query, excludeFacets }, limit });
       const some = stashId.length > 0 || leftOut !== undefined;
       const key = some ? JSON.stringify({ random: seed, query, limit, leftOut: leftOut?.key }) : none;
-      const of: SpreadList = { places, dates, apart, share, keeps: (item) => listed(item) && passes(item), count, key, ...(some ? { without: { none, some: `${none}|some` } } : {}), stamp: near };
+      const of: SpreadList = { places, dates, apart, share, keeps: (item) => listed(item) && passes(item), count, counted: ethers, key, ...(some ? { without: { none, some: `${none}|some` } } : {}), stamp: near };
       try {
         return await spreadPage(host, browse, spread, of, page, limit, seed, answerBy);
       } catch (caught) {

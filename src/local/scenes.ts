@@ -15,6 +15,7 @@
 // every field on a write, so each write of a Scene puts the mark on again (`withLocalFile`, by
 // `catalogue/write-scenes.ts` for a Catalogue Scene).
 
+import { upsertScenes } from "../catalogue/scene-writes.ts";
 import type { CatalogueFilters } from "../catalogue/filters.ts";
 import { fitSummary, ITEM_SHAPE, LENGTH_MINUTES_FIELD, PERFORMER_IDS_SHAPE, releasedAt, SCENE_LEVEL, sceneToItem } from "../catalogue/item.ts";
 import { KIND, kindsOf } from "../catalogue/kind.ts";
@@ -121,5 +122,5 @@ export async function writeLocalScene(host: Host, file: LocalFileRecord, options
   const id = file.sceneId ?? localSceneIdOf(file) ?? localSceneId("");
   const details = options.details ?? (await new LocalSceneDetailsStore(host.kv).get(id)) ?? undefined;
   const picture = options.hidden ? undefined : await scenePicture(host, id);
-  await kindsOf(host).upsert(KIND, [options.hidden ? hiddenLocalSceneItem(file, details) : localSceneItem(file, details, picture)]);
+  await upsertScenes(host, [options.hidden ? hiddenLocalSceneItem(file, details) : localSceneItem(file, details, picture)]);
 }

@@ -70,7 +70,8 @@ export interface Run {
    * Scene, into `live` for a sync's new Scenes. Kept with the cursor, so a call that fails to
    * save counts nothing twice; stored every `TALLY_FLUSH_CALLS` calls and when the walk ends.
    */
-  tally?: { gen: "next" | "live"; delta: Tally; calls: number; behind?: Tally };
+  /** `live`, `next`: which stored tallies it adds to (`GenMeta.at`), as another counted since is not to be added to. */
+  tally?: { gen: "next" | "live"; delta: Tally; calls: number; behind?: Tally; live?: string; next?: string };
   /** The last call's phases in ms (shown in the progress message). */
   timing?: { fetchMs: number; availabilityMs: number; buildMs: number; writeMs: number; writes: number; applyMs: number };
   /** Every call's phases summed while this run walks every Scene; kept as `CatalogueState.lastBuild` when it ends. */
@@ -94,7 +95,8 @@ export interface CatalogueState {
   /** Walk edits closed since this: the time the last finished run started. */
   editsSince: string | null;
   run: Run | null;
-  lastError: { failure: string; message: string; at: string } | null;
+  /** `since`: the first of the failures with no success between. */
+  lastError: { failure: string; message: string; at: string; since?: string } | null;
   lastFinished: string | null;
   /** When the last walk of every Scene (an import or a full sync) finished: the Performers' check runs again after one. */
   fullFinished?: string;

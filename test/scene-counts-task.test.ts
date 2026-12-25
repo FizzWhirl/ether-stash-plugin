@@ -6,13 +6,17 @@ import assert from "node:assert/strict";
 import { describe, it, mock } from "node:test";
 
 import { KIND } from "../src/catalogue/kind.ts";
+import { catalogueStep } from "../src/catalogue/job.ts";
+import { deleteScenes, upsertScenes } from "../src/catalogue/scene-writes.ts";
 import { STATE_KEY } from "../src/catalogue/state-key.ts";
 import type { KindItemInput } from "../src/host.ts";
 import { API_KEY_SECRET } from "../src/stashdb/key.ts";
-import { readMeta, startTally } from "../src/stash/counts.ts";
+import { readMeta, recountStep, startTally } from "../src/stash/counts.ts";
 import { sceneCountsTask } from "../src/stash/recount-task.ts";
 import { availableAndSynced, statusPage } from "../src/status/page.ts";
 import { THEPORNDB_KEY_SECRET } from "../src/theporndb/key.ts";
+import { FakeStashDB, stashdbFetch } from "../src/testing/fake-stashdb.ts";
+import { httpOf } from "../src/testing/memory-host.ts";
 import { LOOKUP_T0 } from "../src/testing/lookup-cases.ts";
 import { runBackgroundWork, stashGraphQL, thePornDBInstall, withClock } from "../src/testing/theporndb-install.ts";
 
@@ -179,3 +183,118 @@ it("with no key saved nothing is counted", withClock(LOOKUP_T0, async () => {
   const w = await world(40, { theporndb: false });
   assert.equal(await wanted(w), false);
 }));
+
+describe("StashDB back after the task counted", () => {
+  const COUNT = 1_500;
+  /** StashDB's Catalogue of `COUNT` Scenes over HTTP, beside ThePornDB's token. */
+  async function both() {
+    const w = await world(200, { stashdb: true });
+    set(w, { stashdbScope: "whole" });
+    const db = new FakeStashDB();
+    db.cap = 100;
+    for (let i = 0; i < COUNT; i++) db.scenes.push(FakeStashDB.scene(i + 1, LOOKUP_T0 - 30 * 24 * HOUR + i * 1000));
+    const step = async () => catalogueStep(w.h, { stashdb: db, now: () => new Date(Date.now()).toISOString() });
+    return { ...w, db, step };
+  }
+  type Both = Awaited<ReturnType<typeof both>>;
+  const walked = async (w: Both, until: () => Promise<boolean>) => {
+    for (let i = 0; i < 200 && !(await until()); i++) {
+      mock.timers.setTime(Date.now() + 1_000);
+      await w.step();
+    }
+  };
+  const run = async (w: Both) => (JSON.parse((await w.h.kv.get(STATE_KEY)) ?? "{}") as { run?: { counts: { upserted: number } } | null; lastFinished?: string }) ?? {};
+  const upserted = async (w: Both) => (await run(w)).run?.counts.upserted ?? 0;
+  const list = (w: Both) => async (cursor: string, limit: number) => w.h.kinds.items(KIND, cursor, Math.min(limit, 100));
+
+  for (const whole of [false, true]) {
+    it(`a build carried on past a recount ${whole ? "done" : "half done"} adds nothing to it`, withClock(LOOKUP_T0, async () => {
+      const w = await both();
+      await w.h.kv.put("catalogue/build", "yes");
+      await walked(w, async () => (await upserted(w)) >= 600);
+      set(w, { stashdbScope: "whole", "integration.stashdb.enabled": false });
+      assert.equal(await wanted(w), true);
+      if (whole) await count(w);
+      else await recountStep(w.h, list(w), new Date().toISOString(), { budgetMs: 0, inEther: 800, fromNothing: true });
+      set(w, { stashdbScope: "whole" });
+      const from = await upserted(w);
+      await walked(w, async () => (await run(w)).run === null);
+      const meta = await readMeta(w.h.kv);
+      // The build's own tally, of the Scenes it wrote from here on, stands for all it wrote.
+      assert.deepEqual([meta?.live?.scenes, meta?.live?.fromStart], [COUNT - from, false]);
+    }));
+  }
+
+  it("a sync carried on past a recount adds only what it brings from then on", withClock(LOOKUP_T0, async () => {
+    const w = await both();
+    await w.h.kv.put("catalogue/build", "yes");
+    await walked(w, async () => (await run(w)).run === null && (await upserted(w)) === 0 && Boolean((await run(w)).lastFinished));
+    await walked(w, async () => (await live(w))?.scenes === w.kept().length);
+    for (let i = 0; i < 900; i++) w.db.scenes.push(FakeStashDB.scene(COUNT + i + 1, Date.now() + i * 1000));
+    mock.timers.setTime(Date.now() + 2 * HOUR);
+    await walked(w, async () => (await upserted(w)) >= 400);
+    set(w, { stashdbScope: "whole", "integration.stashdb.enabled": false });
+    assert.equal(await wanted(w), true);
+    await count(w);
+    assert.equal((await live(w))?.scenes, w.kept().length);
+    set(w, { stashdbScope: "whole" });
+    await walked(w, async () => (await run(w)).run === null);
+    assert.equal(w.kept().length, 200 + COUNT + 900);
+    assert.equal((await live(w))?.scenes, w.kept().length);
+  }));
+
+  it("a first build whose key StashDB always rejects leaves the counts to the task", withClock(LOOKUP_T0, async () => {
+    const w = await both();
+    await w.h.kv.put("catalogue/build", "yes");
+    const { http } = w.h as unknown as { http: { fetch: ReturnType<typeof stashdbFetch> } };
+    const tpdb = http.fetch.bind(http);
+    (w.h as unknown as { http: unknown }).http = httpOf(async (request) => (request.url.startsWith("https://api.theporndb.net/") ? tpdb(request) : { status: 401, headers: {}, body: "" }));
+    for (let hour = 0; hour < 6; hour++) {
+      await runBackgroundWork(w);
+      mock.timers.setTime(Date.now() + HOUR);
+    }
+    assert.equal((await live(w))?.scenes, w.kept().length);
+  }));
+});
+
+describe("What a list remembers", () => {
+  const LENGTH = { duration: { value: 60, modifier: "GREATER_THAN" } };
+  const page1 = async (w: World) =>
+    ((await stashGraphQL(w, "FindScenes", "query FindScenes($filter: FindFilterType, $scene_filter: SceneFilterType) { findScenes(filter: $filter, scene_filter: $scene_filter) { count scenes { title } } }", { filter: { page: 1, per_page: 10, sort: "date", direction: "DESC" }, scene_filter: LENGTH })).findScenes as { scenes: { title: string }[] }).scenes.map((s) => s.title);
+  const newer = (n: number) => ({ ...scene(n), released: Date.UTC(2026, 11, 1 + (n % 20)) / 1000 });
+
+  for (const stashdb of [false, true]) {
+    it(`is let go when one Scene comes as another goes, ${stashdb ? "both keys saved" : "ThePornDB alone"}`, withClock(LOOKUP_T0, async () => {
+      const w = await world(40, { stashdb });
+      if (stashdb) await synced(w, LOOKUP_T0, { scenesInEther: 40 });
+      await count(w);
+      await page1(w);
+      const swap = async (out: number, into: number) => {
+        await deleteScenes(w.h, [id(out)]);
+        await upsertScenes(w.h, [newer(into)]);
+      };
+      await swap(0, 101);
+      mock.timers.setTime(Date.now() + 61_000);
+      assert.ok((await page1(w)).includes(scene(101).title));
+      // Another soon after shows once the five minutes both came in are over.
+      await swap(1, 102);
+      mock.timers.setTime(Date.now() + 6 * 60_000);
+      assert.ok((await page1(w)).includes(scene(102).title));
+    }));
+  }
+
+  it("costs one small write in five minutes, however many Scenes are written", withClock(LOOKUP_T0, async () => {
+    const w = await world(40);
+    let puts = 0;
+    const put = w.h.kv.put.bind(w.h.kv);
+    w.h.kv.put = async (key, value) => {
+      puts++;
+      return put(key, value);
+    };
+    for (let i = 0; i < 50; i++) await upsertScenes(w.h, [scene(i)]);
+    assert.equal(puts, 1);
+    mock.timers.setTime(Date.now() + 5 * 60_000);
+    await upsertScenes(w.h, [scene(1)]);
+    assert.equal(puts, 2);
+  }));
+});

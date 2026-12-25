@@ -1694,17 +1694,22 @@ Performer, Studio or Tag take StashDB ids only. No kind item field or manifest p
 ## #191 Lists never end early; the Scene counts with ThePornDB alone (2026-12-25)
 
 - **A remembered end is let go.** With no library stamp (`stash/paging.ts`), a page past the end, or short, goes by Ether's count of the list as it is now
-  (`pageByCount`); with one, an empty later page asks whether the library is still the stamp's. The page a list ended on is read again by its cursor in place of by its
-  Scenes, one read as before. So a page holding Scenes of an unchanged library costs no more, and only one past the end costs a count. `shuffledPage` does the same for a random
-  order. Pages go by offset, as Stash's do: Scenes that come before the place read may show some again, and never end the list.
-- **A scroll goes on without its source** (`wasScrolled`): begun while the source was asked and carried on with its key off, it is still that scroll. One KV read a page, only where a source that would
-  be asked cannot be.
+  (`pageByCount`); with one, an empty later page asks whether Ether's count is still the stamp's. The page a list ended on is read again by its cursor in place of by its
+  Scenes, one read as before. A page past the end costs one count. Pages go by offset, as Stash's do: Scenes that come before the place read may show some again.
+- **What a list remembers goes when a Scene is written or removed** (`catalogue/scene-writes.ts`, which every such write goes through): the stamp has a mark beside Ether's count and
+  StashDB's last sync, neither of which moves when one Scene comes as another goes. At most one write of 13 bytes in five minutes an instance, and one KV read a minute for each Viewer.
+  A list is behind by a minute after the first change, and by up to five more for those that follow it. While Scenes are being written, lists are read anew
+  up to twice in five minutes; a page deep in one then reads those above it again. A step killed by Ether before its mark leaves it to the next write.
+- **Every random order is a scroll** (`mayScroll`): what each page showed is kept, so Scenes that come, or a recount that cuts the order anew, repeat and lose none, and what
+  came is shown at the end. It costs a few KV reads and writes a page, of up to 24 bytes for each Scene shown so far (20,000 at most), and no browse until the Catalogue changed. A
+  page asked before those above it goes by about where it is, as before.
+- **A scroll goes on without its source** (`wasScrolled`): one KV read a page, only where a source that would be asked cannot be.
 - **The Scene counts task** (`stash/recount-task.ts`): wanted with ThePornDB's token where StashDB's sync has not the counts in hand (`stashDbCounts`): no key, card off, not
-  built, no Scope, or failing past two syncs. Both go by the one recount in `counts/meta`, so neither repeats the other. With neither key nothing is counted: nothing comes in. A
-  Catalogue that has doubled is recounted at once. The Status page lists the task with StashDB's key saved only once it has run (`Task.unlessSaved`).
+  built, no Scope, or failing for three hours with no success between (`lastError.since`), its first build too. Both go by the one record in `counts/meta`. The task drops a
+  build's own tally as it takes over; a build carried on begins another, and a sync adds only what it brings after a recount that ended meanwhile (`Run.tally.live`, `next`).
+  With neither key nothing is counted. A Catalogue that has doubled is recounted at once. The Status page lists the task with StashDB's key saved only once it has run (`Task.unlessSaved`).
 - **Status** takes Scenes in Ether from Ether itself until a sync of StashDB's has counted them, and again once its key is removed; and the summary says Scenes are being imported until a sync finished, counted or not.
 - **A Local file moved between Scenes:** which Scenes have a file is read from the index and borne out by the file's record, so an entry left by a stop marks nothing; the scan
   notes the Scene a file leaves before it writes the record (`noteLeaving`), and the next scan's end writes that Scene again or takes it out. `store.ts`'s write order is #189's.
 - **Text:** Ether cuts a page's title and description together, so the descriptions were shortened; its "From community.…" pill beside them is Ether's.
-- **Left:** a filtered list where one Scene came and one went keeps its total, so its stamp, until the next sync.
 - No kind item field or manifest permission added.
