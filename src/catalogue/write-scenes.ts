@@ -186,6 +186,19 @@ async function writeItems(host: Host, items: KindItemInput[]): Promise<KindItemI
   return items.filter((i) => written.has(i.id));
 }
 
+/** Write one item as it is, no Scene listed for later: why Ether did not take it while it writes another, or null. Throws any other failure. */
+export async function notTaken(host: Host, item: KindItemInput): Promise<unknown> {
+  try {
+    await kindsOf(host).upsert(KIND, [item]);
+    return null;
+  } catch (caught) {
+    if (isItemRejection(caught)) return caught;
+    if (!isTimeout(caught)) throw caught;
+    if (!(await writesAnother(host, [item.id], await lateScenes(host.kv), Date.now()))) throw new EtherWritesNothing(caught);
+    return caught;
+  }
+}
+
 /** Nothing of a page was written in time, nor was another Scene (`writeItems`). */
 export class EtherWritesNothing extends Error {
   constructor(cause: unknown) {

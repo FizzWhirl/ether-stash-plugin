@@ -366,7 +366,7 @@ export async function diagnosticsPage(host: Host, now = Date.now()): Promise<Dia
   const catalogue = catalogueRows(state ?? { version: 1, scenesSince: null, editsSince: null, run: null, lastError: null, lastFinished: null }, thePornDBFailure, { stashdb, theporndb }, meta, now);
 
   const without = await everythingLeftOut(kv, keys).catch(() => []);
-  if (without.length > 0) catalogue.push(row("left-out", "ThePornDB failures", leftOutLine(without), "warning"));
+  if (without.length > 0) catalogue.push(row("left-out", "ThePornDB and StashDB failures", leftOutLine(without), "warning"));
   // Changes ThePornDB's sync could not read (`theporndb/sync.ts`).
   const passedOver = (await readThePornDBSync(host).catch(() => null))?.passedOverAt;
   if (passedOver !== undefined) catalogue.push(row("passed-over", "ThePornDB changes passed over", `${when(passedOver, now)}: older changes could not be read (ThePornDB lists 10,000 at most, or failed on a page). Its days to import are walked again; older Scenes stay as they were until ThePornDB changes them again`, "warning"));

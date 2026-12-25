@@ -144,7 +144,9 @@ Scene whose StashDB twin What to import leaves out is not Merged either.
 
 If Ether does not save StashDB's Scene, or StashDB fails on it, the others are Merged without it. It stays as it
 is, with its files and Releases, and is tried again on the next two days. Then it is named in the add-on's log and
-tried again after 30 days.
+tried again after 30 days. The same goes for a day of a Studio StashDB always fails on: its Scenes stay as they are,
+and are asked about again each day. If Ether does not hide the old Scene after a Merge, you see both until it does,
+and either opens as StashDB's.
 
 **What moves.** Local files and Releases move at once. Each Viewer's plays, resume point, O-count, rating, chosen
 version, Ether favourite and playlist entries move on their next StashFlow request. In a playlist, StashDB's Scene
@@ -369,7 +371,7 @@ hourly in a Catalogue of up to 10,000 Scenes. In a larger one it is counted week
 ## Diagnostics
 
 - **Catalogue:** each source's last sync error in full, how far StashDB is synced, whether the Scene counts are current,
-  and where the last full build spent its time. **ThePornDB failures** names what ThePornDB always fails on. Until that is
+  and where the last full build spent its time. **ThePornDB and StashDB failures** names what either always fails on. Until that is
   settled, Scenes with that title or day are not Merged, for 30 days at most. **ThePornDB changes passed over** says when
   there were more changes than ThePornDB lists.
 - **Playback:** Scenes searched and Available, how full the store of Releases is, Packs listed, Favourites' Packs, and the
