@@ -4122,14 +4122,14 @@
     return {
       split: new RegExp(`^(\\d?${label})-(0\\d*)-(\\d+)${end}`),
       part: new RegExp(`^(\\d{0,3}${label})-?(\\d{3,6})-(\\d{2})${end}`),
-      plain: new RegExp(`^(\\d{0,3}${label}|[A-Za-z]{1,6}\\d{1,3})-(\\d{3,6})(${LETTERS})?${end}`),
+      plain: new RegExp(`^(\\d{0,3}${label}|[A-Za-z]{1,6}\\d{1,3})-(\\d{3,6})(${LETTERS}${place === "release" ? "|[-_ ]AI" : ""})?${end}`),
       grouped: new RegExp(`^([A-Za-z]{1,6}\\d{1,3}-[A-Za-z]{2,6})-(\\d{3,8})${end}`),
       joined: new RegExp(`^(${label})(\\d{3,6})(${LETTERS})?${end}`)
     };
   }
-  function readCode(text3, place) {
+  function readCode(text3, place, splits = false) {
     const shapes = SHAPES[place];
-    const split = place === "release" ? null : shapes.split.exec(text3);
+    const split = splits ? shapes.split.exec(text3) : null;
     if (split && split[2].length + split[3].length === 5) {
       const number = split[2] + split[3];
       return { code: { label: split[1], number, letters: "", part: "" }, written: `${split[1]}-${number}` };
@@ -4138,7 +4138,7 @@
     if (part) return { code: { label: part[1], number: part[2], letters: "", part: part[3] }, written: part[0] };
     const m = shapes.plain.exec(text3) ?? shapes.grouped.exec(text3) ?? (place === "alone" ? shapes.joined.exec(text3) : null);
     if (!m || /^\d/.test(m[1]) && /^0\d{4}/.test(m[2])) return null;
-    return { code: { label: m[1], number: m[2], letters: m[3] ?? "", part: "" }, written: m[0] };
+    return { code: { label: m[1], number: m[2], letters: (m[3] ?? "").replace(/^[-_ ]/, ""), part: "" }, written: m[0] };
   }
   function writtenCode({ label, number, letters, part }) {
     const digits = significant(number).padStart(3, "0");
@@ -4148,7 +4148,7 @@
     return readCode(title.trim(), "title")?.written ?? null;
   }
   function productCode(code, title) {
-    const read9 = readCode((code ?? "").trim(), "alone") ?? readCode((title ?? "").trim(), "title");
+    const read9 = readCode((code ?? "").trim(), "alone", true) ?? readCode((title ?? "").trim(), "title", true);
     return read9 ? writtenCode(read9.code) : null;
   }
   function releaseCode(release) {
@@ -4159,15 +4159,18 @@
     const x = productCode(a, null);
     return x !== null && x === productCode(b, null);
   }
-  function nameCarriesCode(code, release) {
+  function nameCarriesCode(code, release, { file = false, aiNamed = false } = {}) {
     const read9 = /-/.test(code) ? readCode(code.trim(), "alone")?.code : null;
     if (!read9) return null;
     const { label, number, letters, part } = read9;
-    const label_ = label.toLowerCase().replace("-", "[^a-z0-9]*");
-    const after2 = part ? `(?=${PART_AFTER})[-_]${part}` : `${letters.toLowerCase()}(?![a-z0-9]|${PART_AFTER})`;
-    return new RegExp(`(?<![a-z0-9])${label_}[^a-z0-9]*(?=\\d{3})0*${significant(number)}${after2}`).test(release.toLowerCase());
+    const anyCase = (s) => s.replace(/[A-Za-z]/g, (c) => `[${c.toUpperCase()}${c.toLowerCase()}]`);
+    const other = [...file ? [] : [PART_AFTER], ...aiNamed ? [] : [AI_APART]].map((s) => `|${s}`).join("");
+    let after2 = `${anyCase(letters)}(?![A-Za-z0-9]${other})`;
+    if (part) after2 = `[-_. ]${part}(?![A-Za-z0-9]|[-_. ]\\d{2}(?!\\d))`;
+    else if (/^ai$/i.test(letters)) after2 = `(?:${anyCase(letters)}(?![A-Za-z0-9])${aiNamed ? "" : `|${AI_APART}`})`;
+    return new RegExp(`(?<![A-Za-z0-9])${anyCase(label).replace("-", "[^A-Za-z0-9]*")}[^A-Za-z0-9]*(?=\\d{3})0*${significant(number)}${after2}`).test(release);
   }
-  var LETTERS, labelOf, END, SHAPES, significant, PART_AFTER;
+  var LETTERS, labelOf, END, SHAPES, significant, PART_AFTER, AI_APART;
   var init_product_code = __esm({
     "src/matching/product-code.ts"() {
       "use strict";
@@ -4176,7 +4179,8 @@
       END = { title: "(?![A-Za-z0-9]|-\\d)", alone: "$", release: "(?=\\s|$)" };
       SHAPES = { title: shapesOf("title"), alone: shapesOf("alone"), release: shapesOf("release") };
       significant = (number) => number.replace(/^0+/, "");
-      PART_AFTER = "[-_]\\d{2}(?![a-z0-9]|[-_.]\\d{2}(?!\\d))";
+      PART_AFTER = "[-_]\\d{2}(?![A-Za-z0-9]|[-_.]\\d{2}(?!\\d))";
+      AI_APART = "[-_ ]AI(?![A-Za-z0-9])";
     }
   });
 
@@ -4311,13 +4315,14 @@
     if (joined3.length < MIN_CODE_LENGTH || !/[a-z]/.test(joined3) || !/\d/.test(joined3)) return null;
     return words(code);
   }
-  function codeMatches(scene, release) {
+  function codeMatches(scene, release, file = false) {
     const present3 = words(release);
-    const candidates = [scene.code, titleCode(scene.title)];
+    const candidates = [scene.code, scene.code && productCode(null, scene.title) === scene.code ? null : titleCode(scene.title)];
+    const aiNamed = scene.performers.some((n2) => words(n2).includes("ai"));
     return candidates.some((code) => {
       const parts = trustedCode(code);
       if (!parts || parts.length === 0) return false;
-      const carried = nameCarriesCode(code, release);
+      const carried = nameCarriesCode(code, release, { file, aiNamed });
       if (carried !== null) return carried;
       if (present3.includes(parts.join(""))) return true;
       for (let i = 0; i + parts.length <= present3.length; i++) {
@@ -4798,7 +4803,7 @@
     return run >= 2;
   }
   function packFileScore(facts, path) {
-    if (codeMatches(facts, path)) return 16;
+    if (codeMatches(facts, path, true)) return 16;
     if (namesOtherPerformer(facts, path) && !studioMatches(facts, path) && !dateNear(facts.date, path, 1)) return null;
     const agree = numbersAgree2(facts, path);
     if (agree < 0) return null;
@@ -6205,7 +6210,7 @@
       JAV_SETTING = "jav";
       MOVIES_SETTING = "movies";
       LIST_OF_TYPE = { JAV: "jav", Movie: "movies" };
-      javAmongMovies = (s) => sameProductCode(titleCode(s.title ?? ""), s.external_id);
+      javAmongMovies = (s) => sameProductCode(productCode(null, s.title), s.external_id);
       YEAR = /^(?:19|20)\d\d$/;
     }
   });
@@ -10655,7 +10660,7 @@
     const gap = dayGap(facts, path);
     if (gap !== null && gap <= 31) s += 3;
     if (studioMatches(facts, path)) s += 2;
-    if (codeMatches(facts, path)) s += 8;
+    if (codeMatches(facts, path, true)) s += 8;
     if (sharedRun(facts, path) >= 8) s += 3;
     return s;
   }
@@ -10791,7 +10796,7 @@ Answer with the JSON object only.` }
   function checkPick(facts, file, pack) {
     if (!isVideoFile(file)) return { ok: false, why: "not a video file" };
     const name = basename3(file.path);
-    const code = codeMatches(facts, file.path);
+    const code = codeMatches(facts, file.path, true);
     const agree = numbersAgree2(facts, file.path);
     if (!code && agree < 0) return { ok: false, why: "a scene or part number disagrees" };
     if (!code && squashedNumberAgrees(facts, file.path) < 0) return { ok: false, why: "the number in a squashed name disagrees" };

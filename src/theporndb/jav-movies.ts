@@ -18,7 +18,7 @@ import { readSettings } from "../catalogue/scope.ts";
 import type { Host, KindItemInput } from "../host.ts";
 import { hasDate } from "../matching/rule-f.ts";
 import { SCENE_TYPE_FIELD } from "../catalogue/item.ts";
-import { releaseCode, sameProductCode, titleCode } from "../matching/product-code.ts";
+import { productCode, releaseCode, sameProductCode } from "../matching/product-code.ts";
 import type { SceneType, StashScene } from "../stashdb/client.ts";
 import type { TpdbScene } from "./client.ts";
 
@@ -51,7 +51,7 @@ export function keptKind(scene: StashScene, lists: readonly ThePornDBList[]): bo
 }
 
 /** Whether a movie of ThePornDB's is a JAV title: its title starts with the product code its `external_id` is. */
-const javAmongMovies = (s: Pick<TpdbScene, "title" | "external_id">): boolean => sameProductCode(titleCode(s.title ?? ""), s.external_id);
+const javAmongMovies = (s: Pick<TpdbScene, "title" | "external_id">): boolean => sameProductCode(productCode(null, s.title), s.external_id);
 
 /**
  * What a ThePornDB Scene is besides a Scene, by its `type`: nothing for a Scene (or a type not

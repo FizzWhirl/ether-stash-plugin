@@ -210,11 +210,31 @@ describe("the scene-code shortcut", () => {
     assert.ok(!codeMatches(titled("QXZV-104A: Harbour Lights"), "QXZV-104B x"));
   });
 
-  it("reads a five-digit number ThePornDB split with a dash as the one number", () => {
-    const split = titled("QXZV-012-02: Harbour Lights");
+  it("joins a number split with a dash only as ThePornDB's code, never StashDB's", () => {
+    const split = titled("QXZV-012-02: Harbour Lights", "QXZV-1202"); // the code as `productCode` reads it
     assert.ok(codeMatches(split, "QXZV-1202 x"));
     assert.ok(!codeMatches(split, "QXZV-012 x"));
     assert.ok(!codeMatches(split, "QXZV-012-02 x"), "in a release name, a part of 012");
+    for (const scene of [titled("Red Harbour", "QX-01-005"), titled("Red Harbour", "QXZV-012-02"), titled("QXZV-012-02: Red Harbour")]) {
+      const code = scene.code ?? "QXZV-012-02";
+      assert.ok(codeMatches(scene, `${code} x`), code);
+      assert.ok(codeMatches(scene, `${code.replaceAll("-", ".")}.x`), code);
+      for (const joined of ["QX-1005 x", "QX-01005 x", "QXZV-1202 x", "QXZV-01202 x"]) assert.ok(!codeMatches(scene, joined), `${code}: ${joined}`);
+    }
+  });
+
+  it("reads AI after a space or a hyphen in a release name, but not a Performer's name", () => {
+    const whole = titled("QXZV-633: Harbour Lights");
+    const remaster = titled("Qxzv-633Ai: Harbour Lights");
+    for (const name of ["QXZV-633 AI x", "[FHD] QXZV-633-AI", "QXZV-00633_AI.mp4"]) {
+      assert.ok(codeMatches(remaster, name), name);
+      assert.ok(!codeMatches(whole, name), name);
+    }
+    for (const name of ["QXZV-633 Ai Kawa x", "QXZV-633 AIM x", "QXZV-633-A x"]) {
+      assert.ok(codeMatches(whole, name), name);
+      assert.ok(!codeMatches(remaster, name), name);
+    }
+    assert.ok(codeMatches({ ...whole, performers: ["Ai Kawa"] }, "QXZV-633 AI KAWA x"));
   });
 
   it("trusts only codes with letters and digits, at least 5 characters", () => {

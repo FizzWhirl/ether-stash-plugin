@@ -19,7 +19,7 @@
 // and compilations, 2026-11-28): measure a change on those fixtures before keeping it.
 
 import { movieVerdict } from "./movie.ts";
-import { nameCarriesCode, titleCode } from "./product-code.ts";
+import { nameCarriesCode, productCode, titleCode } from "./product-code.ts";
 
 /** What rule (f) needs to know about a Scene. */
 export interface SceneFacts {
@@ -315,17 +315,19 @@ function trustedCode(code: string | null | undefined): string[] | null {
 /**
  * The Scene's code appears in the release name as consecutive words (`MIDE-709`, `mide 709`) or
  * as one (`MIDE709`); a product code padded with any zeros, never a part of it or the whole of a
- * part (`product-code.ts`). Studios' own numeric ids (`259039`) and slugs never qualify: release names
+ * part (`product-code.ts`); a Pack's `file` numbered as a part is the whole's too. Studios' own numeric ids (`259039`) and slugs never qualify: release names
  * don't carry them, and a bare number is not an identity.
  */
-export function codeMatches(scene: SceneFacts, release: string): boolean {
+export function codeMatches(scene: SceneFacts, release: string, file = false): boolean {
   const present = words(release);
   // StashDB's code, and a code-shaped start of the title (`MIDE-709: …`, `product-code.ts`).
-  const candidates = [scene.code, titleCode(scene.title)];
+  // ThePornDB's title says its code again, its number maybe split (`productCode`): the code is enough.
+  const candidates = [scene.code, scene.code && productCode(null, scene.title) === scene.code ? null : titleCode(scene.title)];
+  const aiNamed = scene.performers.some((n) => words(n).includes("ai"));
   return candidates.some((code) => {
     const parts = trustedCode(code);
     if (!parts || parts.length === 0) return false;
-    const carried = nameCarriesCode(code!, release);
+    const carried = nameCarriesCode(code!, release, { file, aiNamed });
     if (carried !== null) return carried;
     if (present.includes(parts.join(""))) return true;
     for (let i = 0; i + parts.length <= present.length; i++) {

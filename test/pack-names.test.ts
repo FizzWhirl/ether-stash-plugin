@@ -101,6 +101,21 @@ describe("a Scene StashDB dates by year or month alone has no file of its day (#
   });
 });
 
+describe("a product code in a Pack's files (#204)", () => {
+  const scene = (code: string): SceneFacts => ({ title: "Harbour Lights", studio: "Quayside", date: "2026-12-01", performers: ["Demo Person"], code });
+  const files = (...names: string[]) => names.map((n) => `Collection/${n}.mp4`);
+
+  it("gives the whole title its numbered files, as its lettered and disc ones", () => {
+    for (const path of files("QXZV-123-01", "QXZV-123-02", "QXZV-123-A", "QXZV-123-CD1")) assert.equal(packFileScore(scene("QXZV-123"), path), 16, path);
+    assert.equal(packFileScore(scene("QXZV-123"), files("QXZV-124-01")[0]!), null);
+  });
+
+  it("gives a title that is a part only that part's file", () => {
+    assert.equal(packFileScore(scene("QXZV123-02"), files("QXZV-123-02")[0]!), 16);
+    for (const path of files("QXZV-123-01", "QXZV-123", "QXZV-123-A")) assert.equal(packFileScore(scene("QXZV123-02"), path), null, path);
+  });
+});
+
 describe("the language model's pack question", () => {
   const PACK = "GloryholeSwallow.SiteRip.PART.15.2025.4k.2160p.MegaPACK";
   const facts = scene("Gloryhole Swallow", ["GloryholeSwallow"]);
