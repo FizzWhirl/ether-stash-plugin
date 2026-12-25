@@ -480,7 +480,7 @@ describe("A Studio's day StashDB fails on every time, as ThePornDB's Scenes are 
     const { http } = w.h;
     (w.h as unknown as { http: unknown }).http = httpOf(async (r: HostFetchRequest) => {
       const theDay = /StudioScenesOn/.test(r.body ?? "") && (r.body ?? "").includes(HARBOUR) && (r.body ?? "").includes(day);
-      return r.url.includes("stashdb.org") && (fails.how === "all" || (fails.how === "day" && theDay)) ? { status: 500, headers: {}, body: "" } : ((await http!.fetch(r)) as never);
+      return new URL(r.url).hostname === "stashdb.org" && (fails.how === "all" || (fails.how === "day" && theDay)) ? { status: 500, headers: {}, body: "" } : ((await http!.fetch(r)) as never);
     });
     return fails;
   }
