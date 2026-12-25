@@ -492,8 +492,14 @@ async function answerData(host: Host, request: GraphQLRequest, options: GraphQLO
           const { items } = await runScenes({ page: nth, per_page: 1, sort: "date", direction: "DESC" }, sceneFilter, false);
           return isoDate(items[0]?.released);
         };
-        const heldCount = async () => (await runScenes({ ...(filter.q ? { q: filter.q } : {}), page: 1, per_page: filter.per_page ?? 25, sort: "date", direction: "DESC" }, sceneFilter, false)).count;
-        const asked = await askForFoundScenes(host, filter, sceneFilter, options.answerBy, { day: heldDay, count: heldCount, words: reading.words });
+        const size = filter.per_page ?? 25;
+        const listed = async () => {
+          // Scenes may have come since the words were read, the first with a name among them.
+          forgetLacks(host);
+          const { count, items } = await runScenes({ ...(filter.q ? { q: filter.q } : {}), page, per_page: size, sort: "date", direction: "DESC" }, sceneFilter, false);
+          return items.length > 0 ? (page - 1) * size + items.length : Math.min(count, (page - 1) * size);
+        };
+        const asked = await askForFoundScenes(host, filter, sceneFilter, options.answerBy, { day: heldDay, listed, words: reading.words });
         listsGrew(host, asked.grew);
         // The words may have been read before these Scenes came, which may be the first with a name.
         if (asked.grew) forgetLacks(host);
@@ -538,8 +544,9 @@ async function answerData(host: Host, request: GraphQLRequest, options: GraphQLO
         listsGrew(host, false);
         const { items } = found;
         // A looked-up Studio's or Performer's list alone counts its source's Scenes of them, so the
-        // app pages on before they are all kept.
-        const count = asked.total !== null ? Math.max(found.count, asked.total) : countWhileAdding(found, asked, page, filter.per_page ?? 25);
+        // app pages on before they are all kept; a page that is not full counts what is held, as the app ends the list there.
+        const short = items.length > 0 && items.length < size;
+        const count = asked.total !== null && !short ? Math.max(found.count, asked.total) : countWhileAdding(found, asked, page, size);
         const states = state ? await state.scenes(items.map((i) => i.id)) : new Map();
         const scenes = await filledIn(boundedBy(host, Date.now() + DETAILS_MS), options.stashdb, items.map((i) => toStashScene(i, states.get(i.id), undefined, options.kodi)));
         return { data: { findScenes: { __typename: "FindScenesResultType", count, scenes } } };

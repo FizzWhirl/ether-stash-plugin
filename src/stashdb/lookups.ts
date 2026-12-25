@@ -28,7 +28,7 @@ import type { Host } from "../host.ts";
 import { askTogether } from "../http-many.ts";
 import { noteLookedUp } from "../scope/seen.ts";
 import { noteNamesOf } from "../stash/known-names.ts";
-import { askNamed, askStepEnd, BACKGROUND_SCENES, boundedBy, changeAsk, isOpen, leaveForBackground, openAsks, settledOf, writeAsk, type Ask, type AskRecord, type LookupAdapter, type UnpairedPage } from "../lookups/lookups.ts";
+import { askNamed, askStepEnd, BACKGROUND_SCENES, boundedBy, changeAsk, isOpen, leaveForBackground, openAsks, settledOf, writeAsk, type Ask, type AskRecord, type LookupAdapter, type UnpairedPage, type ViewersPage } from "../lookups/lookups.ts";
 import { FIRST } from "../work/chooser.ts";
 import { stopped, type Task, type TaskStep } from "../work/task.ts";
 import { StashDBError, type SceneFilter, type ScenePage, type StashDB, type StashScene } from "./client.ts";
@@ -38,6 +38,8 @@ import { readApiKey, stashdbFor } from "./key.ts";
 export const STASHDB_LOOKUP_PAGE = 100;
 /** A Studio's, Performer's or Tag's newest pages Background work fetches for a Viewer who could not wait (`BACKGROUND_SCENES`). */
 const BACKGROUND_PAGES = Math.ceil(BACKGROUND_SCENES / STASHDB_LOOKUP_PAGE);
+/** Scenes written at a time, at least, to fill a Viewer's page: each time the list is read again. */
+const LEAST_WRITTEN = 10;
 /** How long Background work waits for StashDB once it did not answer. */
 const UNREACHABLE_RETRY_MS = 5 * 60_000;
 
@@ -86,28 +88,31 @@ export const stashDbLookups: LookupAdapter = {
         const db = stashdbFor(boundedBy(host, fetchUntil), key);
         let filters: Promise<CatalogueFilters> | undefined;
         return {
-          async page(page: number, settled: ReadonlySet<string> = new Set(), need = Infinity) {
+          async page(page: number, settled: ReadonlySet<string> = new Set(), viewers?: ViewersPage) {
             // What the words name is asked in the same moment, as one call: the answer reads them next.
             const beside = await words?.beside();
             const [got] = await Promise.all([pageOf(db, ask, page), beside?.(db)]);
             await noteNamesOf(host, got.scenes, now);
             const answering = words ? await words.answers(got.scenes) : null;
             const later = answering ? got.scenes.filter((s) => !answering.has(s.id)).map((s) => s.id) : [];
-            const todo = got.scenes.filter((s) => !settled.has(s.id) && (answering?.has(s.id) ?? true));
-            filters ??= lookupFilters(host);
-            // Ether takes about 30 ms to write a Scene (measured 2026-12-25), a full page 3 s: once the Scenes sure to
-            // show fill the Viewer's page, the others are left for the next page or Background work.
-            const sure = todo.filter((s) => answering?.get(s.id));
+            const unwritten = got.scenes.filter((s) => !settled.has(s.id) && (answering?.has(s.id) ?? true));
+            // Those Ether surely lists first.
+            const todo = [...unwritten.filter((s) => answering?.get(s.id)), ...unwritten.filter((s) => !answering?.get(s.id))];
+            const keepBy = await (filters ??= lookupFilters(host));
             const written: string[] = [];
             const done: string[] = [];
-            while (done.length < sure.length && written.length < need) {
-              const part = sure.slice(done.length, done.length + need - written.length);
-              written.push(...(await keepLookedUp(host, part, await filters, now)));
+            // Ether takes about 30 ms to write a Scene (measured 2026-12-25), a full page 3 s: once the Viewer's page
+            // lists full, the others are left for the next page or Background work. Only the list says when it is:
+            // a Scene that may answer the words need not be on it.
+            const short = () => viewers!.short().catch(() => Infinity);
+            let most = !viewers ? Infinity : viewers.need > 0 ? viewers.need : await short();
+            while (todo.length > done.length && most > 0) {
+              const part = todo.slice(done.length, done.length + Math.max(most, LEAST_WRITTEN));
+              written.push(...(await keepLookedUp(host, part, keepBy, now)));
               done.push(...part.map((s) => s.id));
+              if (viewers && todo.length > done.length) most = await short();
             }
-            const rest = todo.filter((s) => !done.includes(s.id));
-            if (rest.length > 0 && written.length >= need) return { count: got.count, scenes: got.scenes.length, written, shown: written, whole: false, settled: done };
-            written.push(...(await keepLookedUp(host, rest, await filters, now)));
+            if (todo.length > done.length) return { count: got.count, scenes: got.scenes.length, written, shown: written, whole: false, settled: done, fullTo: viewers!.to };
             // All count as shown: its search finds Scenes with any one of the words, so the next page holds hardly more that answer.
             return { count: got.count, scenes: got.scenes.length, written, shown: [...written, ...later], whole: true, ...(later.length > 0 ? { later } : {}) };
           },
@@ -118,9 +123,9 @@ export const stashDbLookups: LookupAdapter = {
   },
 };
 
-/** The pages of an ask Background work fetches: a search's first, a Studio's, Performer's or Tag's newest `BACKGROUND_PAGES`, to the list's end. */
+/** The pages of an ask Background work fetches: a search's as far as a Viewer asked, a Studio's, Performer's or Tag's newest `BACKGROUND_PAGES`, to the list's end. */
 function pagesWanted(record: AskRecord): number {
-  const pages = record.ask.kind === "search" ? 1 : BACKGROUND_PAGES;
+  const pages = record.ask.kind === "search" ? (record.triedNeed ?? 1) : BACKGROUND_PAGES;
   return record.total === undefined ? pages : Math.min(pages, Math.ceil(record.total / STASHDB_LOOKUP_PAGE));
 }
 

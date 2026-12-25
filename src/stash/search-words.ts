@@ -11,11 +11,17 @@ import type { StashDB, StashScene } from "../stashdb/client.ts";
 import { asStashDbNames } from "../theporndb/shown-names.ts";
 import { trendingWord } from "./scenes.ts";
 import { readLearned } from "../words/learned.ts";
-import { mayMatch, searchedWords, searchTokens } from "./browse-match.ts";
+import { mayMatch, searchedWords, searchTokens, textMatches } from "./browse-match.ts";
 import { libraryReader, NoCatalogueSource, phrasesAsked, type LibraryReader } from "./directory.ts";
 import { isModifier, isQuietWord, MAX_RUN, tagFamily, understand, wordsOf, type Phrase, type PhraseAnswer, type PhraseLookup, type Understood } from "./understand.ts";
 
 type Answers = Map<string, PhraseAnswer>;
+
+/** A Scene's text as Ether indexes it: its own names alone. */
+const asIndexed = (s: StashScene) => ({
+  title: itemTitle(s),
+  fields: { performers: s.performers.map(({ performer }) => performer.name), tags: s.tags.map((t) => t.name), studio: s.studio?.name ?? "" },
+});
 
 /** A Scene's names as its item may have them, aliases and credits beside them: a source's name for one may be another's alias. */
 const asItem = (s: StashScene) => ({
@@ -134,14 +140,14 @@ export function readingOf(host: Host, q: string, given: StashDB | undefined, nam
       },
       async answers(scenes) {
         const asked = await wordsAsked();
-        const typed = searchTokens(trendingWord(q).rest);
+        const { rest } = trendingWord(q);
+        const typed = searchTokens(rest);
         const out = new Map<string, boolean>();
         const read = (list: StashScene[]) => {
           for (const s of list) {
             const item = asItem(s);
             const has = searchedWords(item);
-            const sure = asked !== null && mayMatch(typed, has);
-            if (sure || asked === null || mayAnswer(asked, item.fields.tags, has)) out.set(s.id, sure);
+            if (asked === null || mayMatch(typed, has) || mayAnswer(asked, item.fields.tags, has)) out.set(s.id, asked !== null && textMatches(rest, asIndexed(s)));
           }
         };
         read(scenes);

@@ -1779,5 +1779,11 @@ Performer, Studio or Tag take StashDB ids only. No kind item field or manifest p
 - **Seconds, rows (ThePornDB's), StashDB + ThePornDB requests, before then after, the same database:** leopard heels 9.4, 5 of 300 (0), 23+1; 9.3, 29 of 29 (24), 11+1. camping tent 6.0, 11 (0), 3+0;
   9.1, 40 of 104 (39), 19+2. landlord's daughter 10.8, 12 of 34 (9), 29+1; 7.3, 14 of 14 (11), 12+2. velvet curtain 4.6, 8 (6), 11+1; 3.3, 8 (6), 8+1. The first three again: 0.2 s, the same rows, no request. The fifth, picnic blanket, had no requests left for an after.
   The first two ran before the words' check was made quicker (1.5 to 1.7 s of them, 0.15 to 0.25 s in the last two: `searchedWords`). "garden hose" now 37 of 37, "leather corset" 33 of 33.
-- **Left:** a list of one Studio, Performer or Tag still counts the source's whole list over a short page. A later page of a search StashDB finds much for asks StashDB for the same 100 again.
+- **After the review of c4b8040:** its "sure to show" went by names Ether does not index (aliases, credits, codes) and by any word's beginning, so "red dress" stopped at 20 rows of 40 where half of
+  StashDB's 100 said Reddish or had the Tag Redhead. Now the Scenes Ether surely lists (`textMatches` over the names indexed) only go first, and the browse says when the page is full (`ViewersPage.short`):
+  writing goes on until then or until none is left, and a page left full is asked for again once it lists fewer (`underWay.fullTo`). A few Scenes too many are written, ten at least a time.
+- **Random worlds incomplete with Background work:** no Scene was lost for good, a Viewer's later ask got it. A search Background work had finished, then scrolled further and failing or out of checks,
+  stayed finished for it. It is opened again, and StashDB's pages are read as far as a Viewer asked. Of 400 worlds none stayed incomplete; 13 needed one more round: in the four traced the last page fell in the ten seconds before an ask is tried again.
+- A Studio's, Performer's or Tag's page that is not full counts what is held too (20 of 230 is 20 of 100). The fakes' browse finds text by Ether's own rule. `roundMs` is 500, derived from the after traces, not measured anew.
+- **Left:** a later page of a search StashDB finds much for asks StashDB for the same 100 again.
 - No kind item field or manifest permission added.
