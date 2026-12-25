@@ -21,10 +21,9 @@ const heldInEther = async (host: Host) => (await kindsOf(host).items(KIND, "", 1
 
 async function due(host: Host, now: number): Promise<boolean> {
   if ((await readThePornDBKey(host)) === null) return false;
-  const stashDb = await stashDbCounts(host, now);
-  if (stashDb.counts) return false;
-  // One a build of StashDB's began and will not finish would keep every recount from starting.
-  if (!stashDb.running) await dropOrphanTally(host);
+  if (await stashDbCounts(host, now)) return false;
+  // One a build of StashDB's began would keep every recount from starting.
+  await dropOrphanTally(host);
   return recountDue(await readMeta(host.kv), now, await heldInEther(host), true);
 }
 

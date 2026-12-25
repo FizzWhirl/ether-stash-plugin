@@ -29,6 +29,7 @@
 // fetch that fails throws before anything changes, and the sync tries the page again. A Scene
 // StashDB does not know at all becomes Local Scenes with their file names as titles.
 
+import { upsertScenes } from "../catalogue/scene-writes.ts";
 import type { CatalogueFilters } from "../catalogue/filters.ts";
 import { sceneToItem, SCENE_LEVEL } from "../catalogue/item.ts";
 import { KIND } from "../catalogue/kind.ts";
@@ -121,7 +122,7 @@ export async function deletedScenesLeave(host: Host, db: StashDB, ids: string[],
     }
     const heir = presentThenMissing(shown)[0];
     if (!heir) continue;
-    await kindsOf(host).upsert(KIND, [hiddenItem(id, scene, filters)]);
+    await upsertScenes(host, [hiddenItem(id, scene, filters)]);
     await addPendingMerge(host.kv, { from: id, to: heir.sceneId!, at: now, deleted: true });
     await markHidden(host.kv, id);
     kept.add(id);

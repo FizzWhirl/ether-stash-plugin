@@ -43,6 +43,7 @@
 //   it started with), the Scope the last pass started with, and the
 //   last pass's figures, for the Status page.
 
+import { deleteScenes } from "../catalogue/scene-writes.ts";
 import type { Host, KindItemInput, KvService } from "../host.ts";
 import { KIND } from "../catalogue/kind.ts";
 import { forgetLate } from "../catalogue/late-scenes.ts";
@@ -299,7 +300,7 @@ async function judge(host: Host, items: KindItemInput[], settings: Record<string
 
 /** Removes these Scenes from Ether, with their Releases' records. */
 async function removeScenes(host: Host, ids: string[]): Promise<void> {
-  for (let i = 0; i < ids.length; i += DELETE_BATCH) await host.kinds!.delete(KIND, ids.slice(i, i + DELETE_BATCH));
+  for (let i = 0; i < ids.length; i += DELETE_BATCH) await deleteScenes(host, ids.slice(i, i + DELETE_BATCH));
   await new ReleaseStore(host).forget(ids);
   await goneFromCatalogue(host.kv, ids);
   await forgetOutdated(host.kv, ids);

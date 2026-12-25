@@ -27,6 +27,7 @@
 // Missing with them (decision 25), and at the slow relook of every Local Scene by its stored
 // fingerprints (`scan.ts`; StashDB gains fingerprints over time).
 
+import { deleteScenes, upsertScenes } from "../catalogue/scene-writes.ts";
 import type { CatalogueFilters } from "../catalogue/filters.ts";
 import { KIND } from "../catalogue/kind.ts";
 import { localSceneId } from "../catalogue/scene-id.ts";
@@ -198,7 +199,7 @@ export async function expireFolds(host: Host, now: number): Promise<void> {
     for (const viewer of everyone) {
       if (!(await mergedBy(host.kv, viewer)).includes(mergeKey(m))) await mergeViewer(host.kv, viewer, m, undefined);
     }
-    await kindsOf(host).delete(KIND, [m.from]);
+    await deleteScenes(host, [m.from]);
   }
   await dropPendingMerges(host.kv, old);
 }
@@ -242,10 +243,10 @@ export async function foldLocalScene(host: Host, localId: string, scene: StashSc
   const first = own.find((r) => localSceneIdOf(r) === localId) ?? own[0];
   if (first) {
     const item = hiddenLocalSceneItem(first, details ?? undefined);
-    await kindsOf(host).upsert(KIND, [{ ...item, id: localId, fields: { ...item.fields, stashId: localId } }]);
+    await upsertScenes(host, [{ ...item, id: localId, fields: { ...item.fields, stashId: localId } }]);
     await addPendingMerge(host.kv, { from: localId, to: scene.id, at: now });
     await markHidden(host.kv, localId);
-  } else await kindsOf(host).delete(KIND, [localId]);
+  } else await deleteScenes(host, [localId]);
   await detailsStore.delete(localId);
   await writeSceneWithFile(host, scene, filters);
   await noteFold(host.kv, { from: localId, fromTitle: title, to: scene.id, toTitle: scene.title ?? scene.id, at: now });
