@@ -15,6 +15,11 @@
 //    probe follows instead.
 // 2. **Fallback.** Otherwise the reading answers; when it finds no Scene, the words as typed do
 //    (from the probe when it holds the whole list, else one more browse).
+// 3. **Few Scenes with the Tag.** A word read as a Tag or a look is as often a title's ("garden hose":
+//    the Tag Garden, on 8 Scenes, while 36 have both words in their text). When a reading that names
+//    one beside other words does not fill a page, its Scenes come first and the words as typed follow
+//    without them (`ScenePlan.typedToo`). Else a search would lose Scenes the moment the first with the
+//    Tag is kept.
 //
 // A reading that named only looks, Tags, ages or years and left one word ("blonde milff kitchen")
 // is taken for no title: it asks no probe (2026-11-22, test/search-cost.test.ts).
@@ -23,7 +28,8 @@
 // same from page to page and no Scene repeats. Cost (measured with the test library): a search the
 // rules read whole asks nothing more; a title-like search asks one probe browse more, and a second
 // page of the rest only when a page straddles two of its pages; a reading that finds nothing asks
-// one browse more (none when the probe holds the list).
+// one browse more (none when the probe holds the list), as does one that names a Tag or a look and
+// does not fill a page (two on a later page).
 
 import { ageValueCount } from "./age-query.ts";
 import { KIND } from "../catalogue/kind.ts";
@@ -290,26 +296,51 @@ export async function findSearchedScenes(
     titled = items.filter((i) => isTitleOf(plan.typed ?? "", i.title));
   }
   const local = await localScenesTyped(host, plain, random, options.localScenes);
-  const room = MAX_FACET_VALUES - facetValues(plan.query) - (plan.among || plan.without ? HISTORY_ROOM : 0);
+  const roomBeside = (p: ScenePlan) => MAX_FACET_VALUES - facetValues(p.query) - (p.among || p.without ? HISTORY_ROOM : 0);
+  const room = roomBeside(plan);
   const heads = [...titled, ...local.filter((i) => !titled.some((t) => t.id === i.id))].slice(0, Math.max(0, Math.min(MAX_TITLE_FIRST, room)));
-  if (heads.length > 0) {
-    const ids = heads.map((i) => i.id);
+  /** A list without these Scenes: the words as typed from the probe when it holds them all. */
+  const others = (after: ScenePlan, firsts: Item[]): Source => {
+    const ids = firsts.map((i) => i.id);
+    return after === plain && probe ? listed(probe.filter((i) => !ids.includes(i.id))) : run(without(after, ids));
+  };
+  /** These Scenes, then those of `after` without them: the page asked of both, and how many follow. */
+  const followed = async (firsts: Item[], after: ScenePlan) => {
     const start = (Math.max(1, page) - 1) * limit;
-    const shown = heads.slice(start, start + limit);
-    const offset = Math.max(0, start - heads.length);
+    const shown = firsts.slice(start, start + limit);
+    const offset = Math.max(0, start - firsts.length);
     const need = limit - shown.length;
-    let rest = await windowOf(run(without(plan, ids)), offset, need, limit);
-    if (rest.count === 0) {
-      // The reading has nothing but the title: the rest of the words as typed follows.
-      const others = probe ? listed(probe.filter((i) => !ids.includes(i.id))) : run(without(plain, ids));
-      rest = await windowOf(others, offset, need, limit);
+    return { shown, offset, need, rest: await windowOf(others(after, firsts), offset, need, limit) };
+  };
+  /** The reading's Scenes past `heads`, when they do not fill a page and the words as typed follow them; null when they do not follow. */
+  const fewRead = async (asked: ScenePlan, first?: { count: number; items: Item[] }): Promise<Item[] | null> => {
+    if (!plan.typedToo || random || plain.empty || !plain.query.query) return null;
+    const read = first ?? (await run(asked)(1, limit));
+    if (read.count >= limit || read.count > roomBeside(plain) - heads.length) return null;
+    return read.items.length === read.count ? read.items : (await run(asked)(1, limit)).items;
+  };
+  if (heads.length > 0) {
+    const few = await fewRead(without(plan, heads.map((i) => i.id)));
+    if (few) {
+      const { shown, rest } = await followed([...heads, ...few], plain);
+      return { count: heads.length + few.length + rest.count, items: [...shown, ...rest.items], answeredBy: "title", ...textual(plain) };
     }
+    const found = await followed(heads, plan);
+    const { shown, offset, need } = found;
+    let { rest } = found;
+    // The reading has nothing but the title: the rest of the words as typed follows.
+    if (rest.count === 0) rest = await windowOf(others(plain, heads), offset, need, limit);
     return { count: heads.length + rest.count, items: [...shown, ...rest.items], answeredBy: "title", ...textual(plan) };
   }
 
   // 2. The reading; when it finds nothing, the words as typed.
   const read = await run(plan)(page, perPage);
-  if (read.count > 0 || read.items.length > 0) return { ...read, answeredBy: "read", ...textual(plan) };
+  if (read.count > 0 || read.items.length > 0) {
+    const few = await fewRead(plan, read);
+    if (!few) return { ...read, answeredBy: "read", ...textual(plan) };
+    const { shown, rest } = await followed(few, plain);
+    return { count: few.length + rest.count, items: [...shown, ...rest.items], answeredBy: "read", ...textual(plain) };
+  }
   await notAllLeftOut(plan);
   const typed = probe ? await listed(probe)(page, limit) : await run(plain)(page, perPage);
   if (typed.count === 0) await notAllLeftOut(plain);

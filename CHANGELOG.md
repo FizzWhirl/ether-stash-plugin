@@ -37,6 +37,7 @@ supported. **Moving from 1.0 needs a reinstall.**
 - **JAV titles and movies** from ThePornDB, each with its own switch, off as installed.
 - **Vela, Ether's own app,** can show and play the Scenes. It stays off until you turn it on: see
   [Watching in Vela](https://github.com/FizzWhirl/ether-stash-plugin/blob/main/docs/user-guide.md#watching-in-vela).
+- **A search read as Tags** that lists less than a page goes on with the Scenes that have the words as typed.
 - **Local files are looked up on ThePornDB** too, when StashDB does not know them.
 - **Search finds a Studio's Scenes** by any plain word of the Studio's name, in Kodi too.
 - **Scene type** (JAV or Movie) is a condition for Rules.

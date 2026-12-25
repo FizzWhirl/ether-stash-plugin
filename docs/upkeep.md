@@ -77,8 +77,8 @@ Viewer's own request and keeps what it finds. What to import still applies.
   Viewer scrolls.
 - **When a source is slow or down,** the page shows what is held, and Background work fetches the rest. The same
   search a little later shows it. ThePornDB has 4 seconds to answer.
-- **With both keys,** StashDB is asked first. When a new search has few Scenes, or its page is not full though
-  ThePornDB has more, the page waits longer for ThePornDB, up to 11 seconds in all.
+- **With both keys,** a new search asks both at once. A ThePornDB Scene shows once StashDB is known not to have it.
+  While the page is not full and ThePornDB has more, the page waits longer, up to 11 seconds in all.
 - **The same search again** asks ThePornDB nothing for a day, unless you let more in meanwhile, such as a Tag put back.
 - **Scrolling** a search, or a Studio's, Performer's or Tag's page in another order than newest first, shows each Scene
   once. Scenes fetched on the way that belong further up come at the list's end (in a search by title words, on the

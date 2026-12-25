@@ -122,12 +122,12 @@ export const mayScroll = (filter: FindFilter, asked: boolean): boolean => mayShi
 /**
  * The count an app is shown while a source still has Scenes for the list: what the source says it
  * finds when it says so, and one more than shown at least, as an app that pages by the count would
- * stop. A short page is the list's end unless what is fetched does not reach it yet; a text search
+ * stop. A page that is not full counts what is held: the app ends the list there. A text search
  * ends at the most Ether gives.
  */
-export function countWhileAdding(found: FoundScenes, asked: Pick<FoundScenesAsked, "more" | "behind" | "found">, page: number, size: number): number {
+export function countWhileAdding(found: FoundScenes, asked: Pick<FoundScenesAsked, "more" | "found">, page: number, size: number): number {
   const { count, items, fromTop } = found;
-  if (!asked.more || items.length === 0 || (items.length < size && !asked.behind)) return count;
+  if (!asked.more || items.length === 0 || items.length < size) return count;
   const coming = Math.max(asked.found ?? 0, (page - 1) * size + items.length + 1);
   return Math.max(count, fromTop ? Math.min(coming, MAX_BROWSE) : coming);
 }

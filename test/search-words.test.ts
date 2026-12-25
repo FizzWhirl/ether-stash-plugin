@@ -9,7 +9,7 @@ import { sceneToItem } from "../src/catalogue/item.ts";
 import type { StashScene } from "../src/stashdb/client.ts";
 import { textMatches } from "../src/stash/browse-match.ts";
 import { readingOf } from "../src/stash/search-words.ts";
-import { understand } from "../src/stash/understand.ts";
+import { tagFamily, understand } from "../src/stash/understand.ts";
 import { FakeStashDB } from "../src/testing/fake-stashdb.ts";
 import { MemoryHost } from "../src/testing/memory-host.ts";
 import { withClock } from "../src/testing/theporndb-install.ts";
@@ -89,9 +89,11 @@ describe("whether a Scene a source found may answer the search", () => {
           const { library, words } = readingOf(h, q, db, names);
           const may = await words.answers(scenes);
           // As the finder reads it, whatever of the names the library has already.
-          const read = names ? (await Promise.all([true, false].map(async (has) => understand(q, library.lookup, async () => has, { learned: await readLearned(h.kv, T0) })))).map((u) => u?.text ?? null) : [];
+          const read = names ? (await Promise.all([true, false].map(async (has) => understand(q, library.lookup, async () => has, { learned: await readLearned(h.kv, T0) })))).filter((u) => u !== null) : [];
           for (const s of scenes) {
-            const finds = [q, ...read.filter((t) => t !== null)].some((t) => t === "" || etherFinds(t, indexed(s)));
+            const on = sceneToItem(s).fields!.tags as string[];
+            // The reading's Tags are criteria of the list; its other names are left out here.
+            const finds = etherFinds(q, indexed(s)) || read.some((u) => (u.text === "" || etherFinds(u.text, indexed(s))) && u.tags.every((t) => tagFamily(t, on).some((x) => on.includes(x))));
             if (finds) (listed++, assert.ok(may.has(s.id), `"${q}" lists "${indexed(s)}"${learned.length > 0 ? ", learned" : ""}`));
             if (!may.has(s.id)) off++;
           }

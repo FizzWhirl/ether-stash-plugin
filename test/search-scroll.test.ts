@@ -218,8 +218,7 @@ describe("the count shown while a source still has Scenes", () => {
   it("is what the source finds, else one more than shown, and the list's own at its end", () => {
     assert.equal(countWhileAdding(found(100, 20), { more: true, found: 200 }, 5, 20), 200);
     assert.equal(countWhileAdding(found(100, 20), { more: true }, 5, 20), 101);
-    assert.equal(countWhileAdding(found(90, 10), { more: true, found: 200 }, 5, 20), 90, "a short page: what else the source finds, the list does not have");
-    assert.equal(countWhileAdding(found(90, 10), { more: true, behind: true }, 5, 20), 91, "a short page as the source was out of time");
+    assert.equal(countWhileAdding(found(90, 10), { more: true, found: 200 }, 5, 20), 90, "a short page, though the source finds more: the app ends the list there");
     assert.equal(countWhileAdding(found(100, 20), {}, 5, 20), 100, "the source has no more");
     assert.equal(countWhileAdding(found(1_000, 20, true), { more: true, found: 5_000 }, 50, 20), 1_000, "the most a text search gives");
   });

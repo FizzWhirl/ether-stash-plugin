@@ -125,7 +125,7 @@ describe("both keys, StashDB not whole: a search", () => {
     assert.ok(stashdbAt >= 0 && tpdbAt > stashdbAt, "StashDB searched, then ThePornDB");
   }));
 
-  it("leaves ThePornDB's ask to Background work when StashDB answers slowly, and still answers in time", withClock(T0, async () => {
+  it("holds ThePornDB's Scenes back for Background work when StashDB answers too slowly to check them, and still answers in time", withClock(T0, async () => {
     const w = await install();
     w.stashdbSlowMs = 10_500;
     const start = Date.now();
@@ -133,7 +133,7 @@ describe("both keys, StashDB not whole: a search", () => {
     assert.ok(Date.now() - start <= 13_000, `answered in ${Date.now() - start} ms, within StashFlow's 15 s`);
     assert.equal(found.scenes.length, 7, "StashDB's Scenes");
     assert.ok(found.scenes.every((s) => !fromThePornDB(s)));
-    assert.ok(!w.log.some((l) => l.startsWith("theporndb") && l.includes("q=Moonlit")), "ThePornDB not searched in the request");
+    assert.equal(w.log.filter((l) => l.startsWith("theporndb") && l.includes("q=Moonlit")).length, 1, "ThePornDB asked once, beside StashDB");
 
     w.stashdbSlowMs = 0;
     await runBackgroundWork(w);
@@ -172,9 +172,9 @@ describe("both keys, StashDB not whole: a search", () => {
     assert.equal(w.log.filter((l) => l === "stashdb SearchScenePage").length, 1);
   }));
 
-  it("still answers in time when StashDB took so long that ThePornDB cannot answer, and shows its Scenes when asked again", withClock(T0, async () => {
+  it("still answers in time when StashDB took so long that ThePornDB's Scenes cannot be checked, and shows its Scenes when asked again", withClock(T0, async () => {
     const w = await crimson();
-    w.stashdbSlowMs = 9_000;
+    w.stashdbSlowMs = 10_800;
     const start = Date.now();
     assert.deepEqual(titles(await search(w, "Crimson Velvet")), []);
     assert.ok(Date.now() - start <= 13_000);
@@ -189,14 +189,14 @@ describe("both keys, StashDB not whole: a search", () => {
     assert.deepEqual([...titles(await search(w, "Moonlit"))].sort(), range(290, 299).map(title), "StashDB's seven and ThePornDB's three");
   }));
 
-  it("does not wait longer for ThePornDB when ten of StashDB's Scenes answer the search", withClock(T0, async () => {
+  it("asks ThePornDB in the first answer too when ten of StashDB's Scenes answer, short of a page", withClock(T0, async () => {
     const w = await crimson();
     w.db.scenes = w.db.scenes.filter((s) => !s.title!.startsWith("Crimson") || Number(s.title!.slice(-3)) <= 312);
     w.stashdbSlowMs = 4_700;
     const start = Date.now();
     assert.equal((await search(w, "Crimson Day")).scenes.length, 10, "StashDB's Scenes");
     assert.ok(Date.now() - start <= 8_000);
-    assert.ok(!w.log.some((l) => l.startsWith("theporndb") && l.includes("q=Crimson")));
+    assert.equal(w.log.filter((l) => l.startsWith("theporndb") && l.includes("q=Crimson")).length, 1);
   }));
 });
 

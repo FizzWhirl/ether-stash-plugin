@@ -1764,3 +1764,20 @@ Performer, Studio or Tag take StashDB ids only. No kind item field or manifest p
 - **Left:** a word the language model learns in the same answer (`learnInline`) is not known when the Scenes are judged: those it would add come with Background work.
 - **Left:** a page can still be short when StashDB is slow or its Studios are all new, and StashFlow then ends the list there until it is asked again; a settled one stays so for the day. Not run on an Ether.
 - No kind item field or manifest permission added.
+
+## #202 The first answer on a real Ether (2026-12-25)
+
+- **Measured** on a throwaway Ether (v0.4.2-beta.10, SQLite, both keys) with each host call timed, five new two-word searches, 4.6 to 11.5 s: `kinds.upsert` 30 ms a Scene (3.0 to 3.4 s for
+  100); ThePornDB's Studios, days and Performers checked with StashDB in two parts one after the other, 3.1 to 3.5 s and 20 to 26 requests; StashDB's search 1.4 to 2.3 s, then ThePornDB's
+  0.6 s; the add-on's own work 0.5 to 0.8 s; browses 2 to 8 ms. The tests' costs are those now (`src/testing/real-costs.ts`): the fakes had left the writes out of most tests.
+- **"garden hose" fell from 11 Scenes to 8** though none was lost: the 11 were StashDB's, titled so. The first ThePornDB Scenes with the Tag Garden made the search read as that Tag and "hose", which
+  eight Scenes meet; 37 have both words. Now the words as typed follow a reading that names a Tag or a look beside other words and does not fill a page (`ScenePlan.typedToo`, `title-search.ts`).
+  A Tag alone, a Performer or Studio beside Tags, and ages or years are read as before. Cost: one browse more, two on a later page.
+- **8 of 145, 5 of 237:** the count was ThePornDB's while the page was short "for want of time" (`behind`, gone). A short page counts what is held.
+- **Mended:** both searches in one call (`takingAlong`); StashDB's page written as far as the Viewer's page needs, and a word that names a Tag asked of the Scene (its text or that Tag) rather than
+  let through; the page's Studios in one round (`studiosLike` takes several, five a request; `STUDIOS_A_KEEP` gone). A further page is not begun when one as long as the last would end too late.
+- **Seconds, rows (ThePornDB's), StashDB + ThePornDB requests, before then after, the same database:** leopard heels 9.4, 5 of 300 (0), 23+1; 9.3, 29 of 29 (24), 11+1. camping tent 6.0, 11 (0), 3+0;
+  9.1, 40 of 104 (39), 19+2. landlord's daughter 10.8, 12 of 34 (9), 29+1; 7.3, 14 of 14 (11), 12+2. velvet curtain 4.6, 8 (6), 11+1; 3.3, 8 (6), 8+1. The first three again: 0.2 s, the same rows, no request. The fifth, picnic blanket, had no requests left for an after.
+  The first two ran before the words' check was made quicker (1.5 to 1.7 s of them, 0.15 to 0.25 s in the last two: `searchedWords`). "garden hose" now 37 of 37, "leather corset" 33 of 33.
+- **Left:** a list of one Studio, Performer or Tag still counts the source's whole list over a short page. A later page of a search StashDB finds much for asks StashDB for the same 100 again.
+- No kind item field or manifest permission added.

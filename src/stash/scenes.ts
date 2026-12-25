@@ -158,6 +158,14 @@ export interface ScenePlan {
    * `title-search.ts` asks no title probe (2026-11-22). When `plain` is set.
    */
   notTitle?: boolean;
+  /**
+   * The reading names a Tag or a look, which a Scene with the word in its title need not have
+   * ("garden hose": the Tag Garden), beside words left as text or another such name, and no age,
+   * gender or year, which are never in a Scene's text: when it does not fill a page, the Scenes of the
+   * words as typed follow (`title-search.ts`). A Tag alone is that Tag, and a Performer's or Studio's
+   * name beside Tags is read whole. When `plain` is set.
+   */
+  typedToo?: boolean;
 }
 
 /**
@@ -671,6 +679,7 @@ export async function sceneQuery(filter: FindFilter, sceneFilter: Record<string,
   let anyGroups: Record<string, string[][]> | undefined;
   let leftText = false;
   let notTitle = false;
+  let typedToo = false;
   // Without a list kept yet, "trending" alone is looked for in titles, never read for names: that
   // would look the list's name up at the sources as a word.
   if (typed && ctx.understand && !(asked.trending && asked.rest === "")) {
@@ -731,6 +740,9 @@ export async function sceneQuery(filter: FindFilter, sceneFilter: Record<string,
         typed = text.filter(Boolean).join(" ");
         read = true;
         leftText = meant.text !== "";
+        const loose = meant.tags.length + (meant.looks ?? []).length;
+        const several = leftText || (loose > 1 && meant.performers.length + meant.studios.length === 0);
+        typedToo = loose > 0 && several && meant.years.length === 0 && moreAges.length === 0 && !noAge;
         notTitle = meant.performers.length === 0 && meant.studios.length === 0 && meant.text.split(/\s+/).filter(Boolean).length <= 1;
       }
     }
@@ -742,7 +754,7 @@ export async function sceneQuery(filter: FindFilter, sceneFilter: Record<string,
   const plan = await finishPlan(filter, words, { facets, allFacets, excludeFacets, blank, across, ages: agesAsked, notWords, typed, empty, ...(anyGroups ? { anyGroups } : {}) }, personal, personalLabels, trending, once, featured, ctx.scenesWithAny);
   if (!read) return plan;
   const plain = await finishPlan(filter, words, asTyped, personal, personalLabels, trending, once, featured, ctx.scenesWithAny);
-  return { ...plan, plain, typed: asTyped.typed, leftText, notTitle };
+  return { ...plan, plain, typed: asTyped.typed, leftText, notTitle, typedToo };
 }
 
 /** What `sceneQuery` gathered before the Viewer's history, the sort and trending are applied. */

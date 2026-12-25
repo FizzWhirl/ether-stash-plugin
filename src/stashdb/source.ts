@@ -40,7 +40,7 @@ export function stashdbSource(db: StashDB): CatalogueSource {
   // Each Studio is one a pairing with StashDB named (`theporndb/studio-pairs.ts`), so StashDB's.
   if (db.studioScenesOn) source.studioScenesOn = (days) => db.studioScenesOn!(days);
   if (db.studiosByWord) source.studiosByWord = (text) => db.studiosByWord!(text);
-  if (db.studiosLike) source.studiosLike = (name, url, fits) => db.studiosLike!(name, url, fits);
+  if (db.studiosLike) source.studiosLike = (wanted) => db.studiosLike!(wanted);
   if (db.performersByName) source.performersByName = (names) => db.performersByName!(names);
   if (db.performersById) source.performersById = (ids) => db.performersById!(ids.filter(owns));
   if (db.studioScenesNear) {
