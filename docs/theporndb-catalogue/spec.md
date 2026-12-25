@@ -182,10 +182,12 @@ Scene. A key removed leaves its Scenes in place, no longer synced.
   remembers what each page showed (`stash/scroll.ts`): a later page goes on from the one before,
   then shows what came meanwhile. As built (#189): random order too, in the seed's order of what is
   held, then every Scene no page showed; and the StashDB twin of a Scene shown before its Merge is
-  passed over. A search counts what the source says it finds, or one more than
-  shown, while more is to come. As built (#199): with StashDB's key, only a search's Scenes that may answer its words are
+  passed over. A search counts what the sources find, less the share of the Scenes read so far that was not kept,
+  or one more than shown, while more is to come (as built, #208). As built (#199): with StashDB's key, only a search's Scenes that may answer its words are
   checked and kept in the request, and count towards a full page; three such pages in a row with none that does are the last asked for (as built, #208). As built (#202): StashDB is asked about all a
-  page's Studios together, 40 a request; and a page that is not full counts what is held, whatever the source says. As built (#208): a page past the first of a search, or of one Studio's, Performer's or
+  page's Studios together, 40 a request; and a page that is not full counts what is held, whatever the source says. As built (#208, 2026-12-26): a search asks ThePornDB for Scenes with a Performer of the
+  genders the Owner requires alone (`performer_genders[Female]=1`), as each page of 25 takes a turn of the pace; up to four pages are read
+  and checked together, as many as the Viewer's page needs by what What to import keeps of them. As built (#208): a page past the first of a search, or of one Studio's, Performer's or
   Tag's list, that is not full while a source has more is answered with PAGE_NOT_FOUND_YET, not sent short, as StashFlow
   takes a short page for the last (a search that names a Performer or Studio only while a source was not reached; a search
   with a filter no source answers, a duration say, on its first page too). A search or a sole list newest first has a frontier for each

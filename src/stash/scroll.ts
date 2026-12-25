@@ -153,8 +153,8 @@ export const mayScroll = (filter: FindFilter, asked: boolean, sources = false): 
   (mayShift(filter) && (asked || isRandom(filter))) || (sources && asked && isNewestFirst(filter) && (filter.per_page ?? 25) >= 1 && (filter.per_page ?? 25) <= MAX_PER_PAGE);
 
 /**
- * The count an app is shown while a source still has Scenes for the list: what the source says it
- * finds when it says so, and one more than shown at least, as an app that pages by the count would
+ * The count an app is shown while a source still has Scenes for the list: what the source seems to
+ * find when that is known (`Known.found`), and one more than shown at least, as an app that pages by the count would
  * stop. A page that is not full counts what is held: the app ends the list there. A text search
  * ends at the most Ether gives.
  */

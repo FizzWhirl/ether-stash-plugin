@@ -224,3 +224,23 @@ export function mixedSearchWorld() {
   w.db.searchScenePage = async (_term, page, size) => ({ count: found.length, scenes: found.slice((page - 1) * size, page * size) });
   return w;
 }
+
+/**
+ * A big search most of whose Scenes the Owner's What to import leaves out (a woman required), as one was on a real Ether
+ * (2026-12-26, #208): ThePornDB finds 2,580, three a day, and gives a woman's gender in three of ten by the shared
+ * Performer, in as many by the site's own alone; StashDB finds 220 of its own.
+ */
+export function leftOutSearchWorld() {
+  const w = listedOn([
+    ...Array.from({ length: 220 }, (_, i) => ({ title: `Harbour Light ${n(i)}`, date: before(i * 4), on: "stashdb" as const, studio: 1 + (i % 9) })),
+    ...Array.from({ length: 2_580 }, (_, i) => ({ title: `Harbour Light Late ${n(i)}`, date: before(Math.floor(i / 3)), on: "theporndb" as const, studio: 401 + (i % 300) })),
+  ]);
+  w.tpdb.anyWord = true;
+  w.tpdb.scenes.forEach((s, i) => {
+    if ([0, 3, 7].includes(i % 10)) return;
+    s.performers = s.performers.map((p) => ({ ...p, extra: { gender: [1, 4, 8].includes(i % 10) ? "Female" : null }, parent: null }));
+  });
+  const settings = (w.h as unknown as { settings: { get(): object } }).settings.get();
+  (w.h as unknown as { settings: unknown }).settings = { get: () => ({ ...settings, genderFemale: "required", creatorSites: "true" }) };
+  return w;
+}

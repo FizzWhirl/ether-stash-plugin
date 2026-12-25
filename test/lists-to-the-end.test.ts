@@ -7,7 +7,7 @@ import { describe, it } from "node:test";
 import { openAsks } from "../src/lookups/lookups.ts";
 import { handle } from "../src/plugin.ts";
 import { stashDbLookups } from "../src/stashdb/lookups.ts";
-import { groupWorld, later, mixedSearchWorld, ROOFTOP, searchWorld, studioId, T0, tagWorld, type World } from "../src/testing/both-sources.ts";
+import { groupWorld, later, leftOutSearchWorld, mixedSearchWorld, ROOFTOP, searchWorld, studioId, T0, tagWorld, type World } from "../src/testing/both-sources.ts";
 import { runBackgroundWork, STASH_GRAPHQL, withClock } from "../src/testing/theporndb-install.ts";
 
 const SCENES = "query FindScenes($filter: FindFilterType, $scene_filter: SceneFilterType) { findScenes(filter: $filter, scene_filter: $scene_filter) { count scenes { id title date } } }";
@@ -136,8 +136,37 @@ describe("both keys: a list scrolled to its end", () => {
     assert.deepEqual(titles(rows), titles([...w.db.scenes, ...w.tpdb.scenes].filter((s) => s.title!.startsWith("Harbour Light"))));
     assert.equal(rows.filter((r) => r.id.startsWith("tpdb-")).length, 3, "ThePornDB's in their places");
     assert.equal(notYet, 0);
-    assert.ok(pages.every((p) => p.count >= 690 && p.count <= 693), `counts ${pages.map((p) => p.count)}`);
+    // Of ThePornDB's 700 the first page read a few, which say how many of the rest to count.
+    assert.ok(pages.every((p, i) => p.count >= 690 && p.count <= (i === 0 ? 730 : 693)), `counts ${pages.map((p) => p.count)}`);
     assert.ok(pages[0]!.took <= 10_000, `page 1: ${pages[0]!.took} ms`);
+  }));
+
+  it("finds each page of a big search at once though What to import leaves most of ThePornDB's Scenes out, and counts it alike when opened again", withClock(T0, async () => {
+    const w = leftOutSearchWorld();
+    const { pages, rows, notYet } = await scroll(w, { q: "Harbour Light" }, {}, 8);
+    inOrder(rows);
+    assert.deepEqual([pages.length, notYet], [8, 0]);
+    const again = await ask(w, 1, { q: "Harbour Light" });
+    // 220 of StashDB's and 774 of ThePornDB's.
+    for (const count of [...pages.map((p) => p.count), again.count]) assert.ok(count >= 990 && count <= 1_000, `${count}`);
+  }));
+
+  it("has Background work read a search's pages as the Viewer's request does: of the same Scenes, newest first", withClock(T0, async () => {
+    const w = leftOutSearchWorld();
+    // Its Performers are not asked about in the request, so Background work reads those pages once more.
+    w.hangs = "PerformersByName";
+    await ask(w, 1, { q: "Harbour Light" });
+    w.hangs = "";
+    const urls: string[] = [];
+    const fetch = w.tpdb.fetch.bind(w.tpdb);
+    w.tpdb.fetch = (r) => {
+      urls.push(decodeURIComponent(r.url));
+      return fetch(r);
+    };
+    await runBackgroundWork(w);
+    const read = urls.filter((url) => /\/scenes(\/|\?q=)/.test(url));
+    assert.ok(read.length > 0, "some were left");
+    assert.deepEqual(read.filter((url) => !url.includes("performer_genders[Female]=1") || !url.includes("orderBy=recently_released")), []);
   }));
 
   it("reads on past a page of ThePornDB's without a Scene that answers the words", withClock(T0, async () => {

@@ -772,6 +772,18 @@ function namedBy(tag: string, run: Word[]): boolean {
   return run.every((w) => own.has(w.key) || own.has(singular(w.key) ?? ""));
 }
 
+/** `tagFamily` in the library's names, read once for each list of them: 5,700 names take 0.15 s, and a search's answer reads its list up to nine times. */
+export function tagFamilyIn(tag: string, names: string[]): string[] {
+  const known = familiesOf.get(names) ?? new Map<string, string[]>();
+  familiesOf.set(names, known);
+  const family = known.get(tag) ?? tagFamily(tag, names);
+  known.set(tag, family);
+  return family;
+}
+
+/** By the list of names it was read from. */
+const familiesOf = new WeakMap<string[], Map<string, string[]>>();
+
 /**
  * A Tag and the library's Tags named after it (2026-11-24): every Tag whose name holds the Tag's
  * whole name as whole words, so "lesbian" also finds Twosome (Lesbian), Lesbian Action and

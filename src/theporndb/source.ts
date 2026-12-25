@@ -26,6 +26,9 @@ import { plain } from "../matching/fold-name.ts";
 import { sceneKindOf, type ThePornDBList } from "./jav-movies.ts";
 import { CHANGES_PER_PAGE, PER_PAGE, RESULT_CAP, type ThePornDB, type TpdbPerformer, type TpdbScene, type TpdbSite } from "./client.ts";
 
+/** The genders ThePornDB is asked for by, in its words. */
+const GENDER_ASKED: Record<string, string> = { FEMALE: "Female", MALE: "Male" };
+
 /**
  * The Scene list's filters and order as the adapter asks them, measured against ThePornDB on
  * 2026-12-18 (OpenAPI v3.25.19 enums `SearchOrderEnum`, `SearchSiteOperationEnum`): a value
@@ -49,6 +52,12 @@ export const TPDB_QUERY = {
     ...Object.fromEntries(tags.map(([n, name]) => [`tags[${n}]`, name])),
     ...(tags.length > 1 ? { tag_and: 0 } : {}),
   }),
+  /**
+   * Scenes with a Performer of any of these genders, as StashDB spells them: `performer_genders[<ThePornDB's word>]=1`, a
+   * word it does not know a 422 (measured 2026-12-26). Nothing when one has no word measured: its Scenes would be left out.
+   */
+  genders: (wanted: string[]): Record<string, number> =>
+    wanted.every((g) => GENDER_ASKED[g]) ? Object.fromEntries(wanted.map((g) => [`performer_genders[${GENDER_ASKED[g]}]`, 1])) : {},
   /** Released on or before a day (`<=`), or before it (`<`): a walk past the 10,000-result cap. */
   releasedUpTo: (date: string, operation: "<=" | "<") => ({ date, date_operation: operation }),
 } as const;

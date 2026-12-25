@@ -3,7 +3,7 @@
 // they open, has its ThePornDB Scenes fetched and kept (`keep.ts`: What to import, creator sites,
 // and with StashDB's key the gap-fill) within their request, as Lookups says.
 //
-// - **Its pages:** pages of 25 (ThePornDB's most), a search's newest first where ThePornDB's answer proves to be (`searched`), else its best first; a Studio's or
+// - **Its pages:** pages of 25 (ThePornDB's most), of Scenes with a required gender alone for a search (`searchQuery`), a search's newest first where ThePornDB's answer proves to be (`searched`), else its best first; a Studio's or
 //   Performer's newest first by release date (`TPDB_QUERY.newestReleased`), to its 10,000-result
 //   cap; ThePornDB's `meta.total` the list's count.
 // - **Its pace:** each request takes the pool's next turn at once (`getNow`) when it is at most
@@ -61,11 +61,11 @@
 // ThePornDB's pace, its cooldown and StashDB not answering put the step off.
 
 import { isStashDbId, isThePornDbId, sourceOfId, THEPORNDB_PREFIX, thePornDBUuidOf } from "../catalogue/scene-id.ts";
+import { keepScene, readFilters } from "../catalogue/filters.ts";
 import { plain } from "../matching/fold-name.ts";
 import { readApiKey } from "../stashdb/key.ts";
 import { thePornDBNames } from "./names.ts";
 import { stashDbTagPairs } from "./tags.ts";
-import type { CatalogueSource } from "../catalogue/source.ts";
 import type { Host } from "../host.ts";
 import {
   askNamed,
@@ -133,10 +133,17 @@ export const CHECKS_AN_ANSWER = 36;
 
 /** Pages of ThePornDB's checked together, at most: a Viewer's page of 40 takes two. */
 const PAGES_TOGETHER = 2;
+/** The same of a search: What to import may leave most of its Scenes out, and each round of checks takes as long for four pages as for two. */
+const SEARCH_PAGES_TOGETHER = 4;
+/** StashDB's three rounds of checks, and the writes after them, about (measured 2026-12-26). */
+const CHECK_MS = 2_500;
 /** Pages of a search an answer reads: what answers the words may lie past a page that has none, and three requests go at once. */
 const SEARCH_PAGES = 3;
 /** Scenes of a search's first pages that are checked before more is read: StashDB's part has taken most of a first page's time. */
 const FEW_TO_CHECK = 10;
+
+/** What a search asks ThePornDB for: its words, and the genders the Owner requires, as a Scene without one is not kept (`keepScene`) and its pages take ThePornDB's pace. */
+const searchQuery = async (host: Host, term: string): Promise<Record<string, string | number>> => ({ q: term, ...TPDB_QUERY.genders((await readFilters(host)).keep) });
 
 /** The lists a search reads beside ThePornDB's Scenes: the JAV titles and movies the Owner keeps. */
 const otherListsKept = async (host: Host): Promise<ThePornDBList[]> => (await listsKept(host)).filter((l) => l !== "scenes");
@@ -152,12 +159,13 @@ export const thePornDBLookups: LookupAdapter = {
   // A StashDB Tag's page asks ThePornDB's Tags paired with it, beside StashDB's ask (`besideList`).
   asksTag: (id) => id.toLowerCase().startsWith(THEPORNDB_PREFIX) || isStashDbId(id),
   keyId: (id) => (isThePornDbId(id) ? thePornDBUuidOf(id) : id.toLowerCase()),
-  searchLists: (host) => otherListsKept(host),
+  // Its pages are of those genders alone: required anew, they are other pages.
+  searchLists: async (host) => [...(await otherListsKept(host)), ...Object.keys(TPDB_QUERY.genders((await readFilters(host)).keep))],
   searchBy: async (host, answerBy, short) => ((await readApiKey(host)) ? answerBy - (short ? SHORT_SEARCH_EARLIER_MS : SEARCH_EARLIER_MS) : answerBy),
   async searchAhead(host, term, newest, until) {
     const token = await readThePornDBKey(host);
     if (!token) throw new Error("No ThePornDB token");
-    return thePornDBListsFor(host, viewerThePornDB(thePornDBFor(host, token), until, false)).scenes({ q: term.trim().replace(/\s+/g, " "), ...(newest ? TPDB_QUERY.newestReleased : {}) }, 1, PER_PAGE);
+    return thePornDBListsFor(host, viewerThePornDB(thePornDBFor(host, token), until, false)).scenes({ ...(await searchQuery(host, term.trim().replace(/\s+/g, " "))), ...(newest ? TPDB_QUERY.newestReleased : {}) }, 1, PER_PAGE);
   },
   checksAnAnswer: CHECKS_AN_ANSWER,
   async connect(host) {
@@ -254,7 +262,7 @@ function thePornDBReader(host: Host, tpdb: ThePornDB, ask: Ask, answerBy: number
   const numbers: [string, number][] = [];
   let query: Promise<Record<string, string | number> | null> | undefined;
   const queryOf = async (): Promise<Record<string, string | number> | null> => {
-    if (ask.kind === "search") return { q: ask.term };
+    if (ask.kind === "search") return searchQuery(host, ask.term);
     if (ask.kind === "tag") return tagQuery(host, lists, ask.id, now);
     const number = await lists.numberOf(ask.kind === "studio" ? "sites" : "performers", ask.id);
     return number === null ? null : { ...(ask.kind === "studio" ? TPDB_QUERY.site(number) : TPDB_QUERY.performer(number)), ...TPDB_QUERY.newestReleased };
@@ -283,8 +291,9 @@ function thePornDBReader(host: Host, tpdb: ThePornDB, ask: Ask, answerBy: number
   interface Read {
     count: number;
     scenes: StashScene[];
-    /** Those still to be kept. */
+    /** Those still to be kept, and how many of them What to import may keep. */
     fresh: StashScene[];
+    likely: number;
     /** How many do not answer the search's words. */
     passed: number;
   }
@@ -292,7 +301,9 @@ function thePornDBReader(host: Host, tpdb: ThePornDB, ask: Ask, answerBy: number
     numbers.push(...got.numbers);
     const answering = words ? await words.answers(got.scenes, true) : null;
     const listed = answering ? got.scenes.filter((s) => answering.has(s.id)) : got.scenes;
-    return { count: got.count, scenes: got.scenes, fresh: listed.filter((s) => !settled.has(s.id)), passed: got.scenes.length - listed.length };
+    const fresh = listed.filter((s) => !settled.has(s.id));
+    const filters = await readFilters(host);
+    return { count: got.count, scenes: got.scenes, fresh, likely: fresh.filter((s) => keepScene(s, filters)).length, passed: got.scenes.length - listed.length };
   };
   /** The pages of `asked` from this one on that `goesOn` says to read; `first`: read already. */
   const pagesFrom = async (asked: Record<string, string | number>, page: number, settled: ReadonlySet<string>, first: Read | null, goesOn: (read: Read[]) => Promise<boolean>): Promise<Read[]> => {
@@ -335,9 +346,11 @@ function thePornDBReader(host: Host, tpdb: ThePornDB, ask: Ask, answerBy: number
     const again = readOn && ask.kind === "search";
     readOn = true;
     const read = await pagesFrom(asked, page, settled, first, async (read) => {
-      if (again) return read.length < PAGES_TOGETHER;
+      if (again && read.length < PAGES_TOGETHER) return true;
+      // Those after the second only while there is time to check and write them all.
+      if (read.length >= (ask.kind === "search" ? SEARCH_PAGES_TOGETHER : PAGES_TOGETHER) || (read.length >= PAGES_TOGETHER && Date.now() > answerBy - KEEP_MS - CHECK_MS)) return false;
       const { through } = frontierOn(read.at(-1)!.scenes);
-      return read.length < PAGES_TOGETHER && through !== undefined && (await lacks(through).catch(() => 0)) > read.reduce((n, r) => n + r.fresh.length, 0);
+      return through !== undefined && (await lacks(through).catch(() => 0)) > read.reduce((n, r) => n + r.likely, 0);
     });
     return keptTogether(read, settled, true);
   };
@@ -395,7 +408,7 @@ function thePornDBReader(host: Host, tpdb: ThePornDB, ask: Ask, answerBy: number
     /** These Scenes of the page kept once more, and which are no longer on it. */
     async again(page: number, ids: ReadonlySet<string>) {
       const asked = await (query ??= queryOf());
-      const got = asked === null ? { scenes: [], numbers: [] } : await lists.scenes(asked, page, PER_PAGE);
+      const got = asked === null ? { scenes: [], numbers: [] } : await lists.scenes(dated ? { ...asked, ...TPDB_QUERY.newestReleased } : asked, page, PER_PAGE);
       numbers.push(...got.numbers);
       const scenes = got.scenes.filter((s) => ids.has(s.id));
       const moved = [...ids].filter((id) => !scenes.some((s) => s.id === id));
@@ -462,11 +475,12 @@ async function keepFetched(host: Host, scenes: StashScene[], now: number, partly
   return kept;
 }
 
-/** One page of an ask, from the source over the list under way (`/scenes`, `/jav`, `/movies`). */
-function pageOf(source: CatalogueSource, ask: Ask, page: number): Promise<ScenePage> {
-  if (ask.kind === "search") return source.search(ask.term, PER_PAGE).then((scenes) => ({ count: 0, scenes }));
+/** One page of an ask, over the list under way (`/scenes`, `/jav`, `/movies`); a search's as a Viewer's request asks for it. */
+async function pageOf(host: Host, tpdb: ThePornDB, list: ThePornDBList, ask: Ask, page: number): Promise<ScenePage> {
+  if (ask.kind === "search") return thePornDBListsFor(host, tpdb).scenes(list === "scenes" ? await searchQuery(host, ask.term) : { q: ask.term }, 1, PER_PAGE, list);
   // A Tag's list is read as a Viewer's request reads it (`fetchOnFromRequest`), never here.
-  if (ask.kind === "tag") return Promise.resolve({ count: 0, scenes: [] });
+  if (ask.kind === "tag") return { count: 0, scenes: [] };
+  const source = thePornDBSourceFor(host, tpdb, { list });
   return ask.kind === "studio" ? source.studioScenes(ask.id, page, PER_PAGE) : source.performerScenes(ask.id, page, PER_PAGE);
 }
 
@@ -475,22 +489,21 @@ function pageOf(source: CatalogueSource, ask: Ask, page: number): Promise<SceneP
  * and the lists still to fetch (none: done). A search is one page a list; a Studio's or
  * Performer's list its newest `BACKGROUND_SCENES`.
  */
-async function fetchOnce(sourceOf: (list: ThePornDBList) => CatalogueSource, record: AskRecord, kept: ThePornDBList[]) {
+async function fetchOnce(host: Host, tpdb: ThePornDB, record: AskRecord, kept: ThePornDBList[]) {
   const { ask } = record;
   const todo = (record.lists as ThePornDBList[] | undefined) ?? kept;
   const [list = "scenes", ...later] = todo;
-  const source = sourceOf(list);
   let scenes;
   let pages: number[] = [];
   if (record.pages === undefined) {
-    const first = await pageOf(source, ask, 1);
+    const first = await pageOf(host, tpdb, list, ask, 1);
     scenes = first.scenes;
     if (ask.kind !== "search") {
       for (let p = Math.ceil(first.count / PER_PAGE); p > 1 && (pages.length + 1) * PER_PAGE < BACKGROUND_SCENES; p--) pages.push(p);
     }
   } else {
     const [page, ...rest] = record.pages;
-    scenes = page === undefined ? [] : (await pageOf(source, ask, page)).scenes;
+    scenes = page === undefined ? [] : (await pageOf(host, tpdb, list, ask, page)).scenes;
     pages = rest;
   }
   return pages.length > 0 ? { scenes, pages, lists: todo } : { scenes, pages: undefined, lists: later };
@@ -615,7 +628,7 @@ export async function thePornDBStep(host: Host, now: number): Promise<TaskStep> 
   if (head.record.ask.kind === "tag" || goesOnFromRequest(head.record)) return fetchOnFromRequest(host, tpdb, head, asks.length, now);
   let fetched;
   try {
-    fetched = await fetchOnce((list) => thePornDBSourceFor(host, tpdb, { list }), head.record, await listsKept(host));
+    fetched = await fetchOnce(host, tpdb, head.record, await listsKept(host));
   } catch (caught) {
     return notGoneOn(host, head, asks.length, caught, now);
   }

@@ -284,7 +284,7 @@ export interface LookupAdapter {
   keyId(id: string): string;
   /** The lists a search reads beside the source's Scenes, as the Owner has them switched on (ThePornDB's JAV titles and movies). */
   searchLists?(host: Host): Promise<string[]>;
-  /** Its count of a search is of Scenes that answer the words, but for what they hold back. */
+  /** Its count of a search is known, though it holds Scenes that are not kept. */
   countsSearch?: true;
   /** It answers a search best first (but for `AskRecord.dated`): how many of its pages an answer reads, as where the next Scene stands by date nothing says. */
   bestFirst?: number;
@@ -419,7 +419,7 @@ export interface Known {
   unheard?: true;
   /** A source has more for a page past the first of such a list and was not read that far. */
   unreached?: true;
-  /** A search: how many Scenes a source says it finds, when that is known and counts the words asked (`LookupAdapter.countsSearch`). */
+  /** A search: how many of the Scenes a source says it finds are for the list, by those read so far (`LookupAdapter.countsSearch`). */
   found?: number;
 }
 
@@ -440,7 +440,7 @@ export function knownFrom(sources: Known[]): Known {
   for (const s of sources) {
     for (const key of ["more", "moved", "unheard", "unreached"] as const) if (s[key]) out[key] = true;
     if (s.frontier !== undefined && !(out.frontier !== undefined && out.frontier >= s.frontier)) out.frontier = s.frontier;
-    if (s.found !== undefined) out.found = Math.max(out.found ?? 0, s.found);
+    if (s.found !== undefined) out.found = (out.found ?? 0) + s.found;
   }
   return out;
 }
@@ -592,7 +592,7 @@ export async function lookUpFoundScenes(
     for (const ask of asks) {
       const search = ask.kind === "search" ? together : null;
       const asked = await answerInRequest(search && i === 0 ? search.host : host, adapter, ask, { page, perPage }, search && i === 1 ? { ...answer, ahead: search.ahead } : answer);
-      noteFound(out, sources, adapter, asked, ask.kind === "search" && adapter.countsSearch ? adapter.perPage * adapter.lastPage : 0, turn);
+      noteFound(out, sources, adapter, asked, turn);
       if (!asked) out.unasked = true;
       const answered = asked?.late ? null : asked;
       if (sole && ask.kind !== "search" && answered?.total !== undefined) out.total = answered.total;
@@ -605,7 +605,7 @@ export async function lookUpFoundScenes(
     const beside = sole && asks.length === 0 && adapter.besideList ? await adapter.besideList(host, sole, answerBy, now).catch(() => null) : null;
     if (beside) {
       const asked = await answerInRequest(host, adapter, beside, { page, perPage }, { ...answer, beside: true });
-      noteFound(out, sources, adapter, asked, 0, turn);
+      noteFound(out, sources, adapter, asked, turn);
       const answered = asked?.late ? null : asked;
       if (answered) extras += answered.kept;
       if (!answered || (kodiAll && answered.total !== undefined && answered.total > perPage)) await leaveForBackground(host, adapter, beside, now);
@@ -651,13 +651,13 @@ function withHttp(host: Host, http: Host["http"]): Host {
   return view;
 }
 
-/** Notes what one ask did; `asked` null: the source could not be asked. `cap`: the most a source counts of a search, at which its count is not known; 0 when it does not count one. */
-function noteFound(out: FoundScenesAsked, sources: SourceAsked[], { source }: LookupAdapter, asked: Answered | null, cap: number, turn: AnswerDue["turn"]): void {
+/** Notes what one ask did; `asked` null: the source could not be asked. */
+function noteFound(out: FoundScenesAsked, sources: SourceAsked[], { source }: LookupAdapter, asked: Answered | null, turn: AnswerDue["turn"]): void {
   if (!asked) return void sources.push({ source, refused: true });
   out.asked = true;
   if (asked.grew) out.grew = true;
-  const { grew: _grew, kept: _kept, total, late: _late, loose, ...known } = asked;
-  sources.push({ source, ...known, ...(turn === "last" ? { last: true } : {}), ...(asked.more && !loose && total !== undefined && total < cap ? { found: total } : {}) });
+  const { grew: _grew, kept: _kept, total: _total, late: _late, ...known } = asked;
+  sources.push({ source, ...known, ...(turn === "last" ? { last: true } : {}) });
 }
 
 const LIST_KINDS = { studios: "studio", performers: "performer", tags: "tag" } as const;
@@ -802,7 +802,7 @@ async function waitForFetch(host: Host, key: string, base: AskRecord, target: nu
 }
 
 /** What one ask did within a Viewer's request (`answerInRequest`). `frontier`: "" when its Scenes have no day. */
-interface Answered extends Omit<SourceAsked, "source" | "last" | "found"> {
+interface Answered extends Omit<SourceAsked, "source" | "last"> {
   grew: boolean;
   /** The Scenes written for the ask so far. */
   kept: number;
@@ -810,8 +810,6 @@ interface Answered extends Omit<SourceAsked, "source" | "last" | "found"> {
   total?: number;
   /** The time was spent before the source was asked. */
   late?: true;
-  /** Of a search's Scenes read, most do not answer the words: its count says little of those that do. */
-  loose?: true;
 }
 
 /** Whether a source's failure is a refusal (its key, a cooldown, an error it answers with), not a want of time. */
@@ -893,10 +891,16 @@ export async function answerInRequest(
       return asked.perPage - (days ??= await byDay!.days(atEnd)).filter((day) => atEnd || day >= through).length;
     };
     const answered = (record: AskRecord): Answered => {
-      const out = { grew: (record.kept ?? 0) > keptBefore, kept: record.kept ?? 0 };
+      const { fetched, covered } = fetchedOf(adapter, record);
+      // What to import, and the words, leave Scenes out as the source counts them: those to come are taken to be kept as those read were.
+      const { settled, shown } = settledOf(record, fetched + 1);
+      const [read, kept] = [fetched * adapter.perPage + settled.length, covered + shown.length];
+      const counted = !list && adapter.countsSearch === true && record.total !== undefined;
+      const found = counted ? Math.round(endedOf(adapter, record) ? covered : read > 0 ? Math.max(kept, (record.total! * kept) / read) : record.total!) : undefined;
+      const out = { grew: (record.kept ?? 0) > keptBefore, kept: record.kept ?? 0, ...(found !== undefined ? { found } : {}) };
       if (record.total === undefined) return { ...out, ...(byDay ? { unheard: true as const } : {}) };
       if (endedOf(adapter, record)) return { ...out, total: record.total };
-      return { ...out, total: record.total, more: true, ...(byDay && !bestFirst(record) ? { frontier: frontierOf(adapter, record) ?? LAST_DAY } : {}), ...(!list && fetchedOf(adapter, record).passed > fetchedOf(adapter, record).covered ? { loose: true as const } : {}), ...(fills && !reaches(adapter, record, target) ? { unreached: true as const } : {}) };
+      return { ...out, total: record.total, more: true, ...(byDay && !bestFirst(record) ? { frontier: frontierOf(adapter, record) ?? LAST_DAY } : {}), ...(fills && !reaches(adapter, record, target) ? { unreached: true as const } : {}) };
     };
     // Full without the rest for the page it was asked for: this one may have other criteria, or Scenes left since.
     const noLongerFull = async (record: AskRecord): Promise<AskRecord> => {
