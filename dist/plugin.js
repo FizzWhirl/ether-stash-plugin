@@ -581,7 +581,7 @@
     if (fields.includes("ages") && !fields.includes("agespan")) fields = [...fields, "agespan"];
     const now = clock();
     const cache = cacheOf(host);
-    if (!cache.held || cache.held.meta !== raw || now - cache.held.at > TTL_MS) cache.held = { at: now, meta: raw, fields: /* @__PURE__ */ new Map() };
+    if (!cache.held || cache.held.meta !== raw || now - cache.held.at > TTL_MS) cache.held = { at: now, meta: raw, fields: /* @__PURE__ */ new Map(), keys: /* @__PURE__ */ new Map() };
     const held2 = cache.held;
     for (const field of fields) {
       if (!held2.fields.has(field)) held2.fields.set(field, await readField(kv, gen, field));
@@ -610,7 +610,11 @@
       share: (field, value) => sampled > 0 ? Math.min(1, (held2.fields.get(field)?.[value] ?? 0) / sampled) : 0,
       coverage,
       scenes: scenes3,
-      keys: (field) => Object.keys(held2.fields.get(field) ?? {})
+      keys: (field) => {
+        const known2 = held2.keys.get(field) ?? Object.keys(held2.fields.get(field) ?? {});
+        held2.keys.set(field, known2);
+        return known2;
+      }
     };
   }
   var COUNTED_FIELDS, LENGTH_STEP, LENGTH_MAX, TALLY_VERSION, LOOK_FIELDS, ageSpan, emptyTally, valuesOf, META_KEY, fieldKey, PLACES, lotKey, PLACES_GREW, PLACES_EVERY_MS, RECOUNT_METHOD, RECOUNT_TRIES, RECOUNT_RETRY_MS, RECOUNT_GIVE_UP_MS, gaveUp, RECOUNT_DRIFT, RECOUNT_SMALL, RECOUNT_EVERY_MS, RECOUNT_LARGE_MS, RECOUNT_BATCH, RECOUNT_BUDGET_MS, TTL_MS, cacheOf, placesHeld, SURE_COVERAGE;
@@ -7620,7 +7624,7 @@
     for (const s of sources) {
       for (const key of ["more", "moved", "unheard", "unreached"]) if (s[key]) out[key] = true;
       if (s.frontier !== void 0 && !(out.frontier !== void 0 && out.frontier >= s.frontier)) out.frontier = s.frontier;
-      if (s.found !== void 0) out.found = Math.max(out.found ?? 0, s.found);
+      if (s.found !== void 0) out.found = (out.found ?? 0) + s.found;
     }
     return out;
   }
@@ -7663,7 +7667,7 @@
       for (const ask2 of asks) {
         const search2 = ask2.kind === "search" ? together : null;
         const asked2 = await answerInRequest(search2 && i === 0 ? search2.host : host, adapter, ask2, { page, perPage }, search2 && i === 1 ? { ...answer4, ahead: search2.ahead } : answer4);
-        noteFound(out, sources, adapter, asked2, ask2.kind === "search" && adapter.countsSearch ? adapter.perPage * adapter.lastPage : 0, turn);
+        noteFound(out, sources, adapter, asked2, turn);
         if (!asked2) out.unasked = true;
         const answered = asked2?.late ? null : asked2;
         if (sole && ask2.kind !== "search" && answered?.total !== void 0) out.total = answered.total;
@@ -7674,7 +7678,7 @@
       const beside = sole && asks.length === 0 && adapter.besideList ? await adapter.besideList(host, sole, answerBy, now).catch(() => null) : null;
       if (beside) {
         const asked2 = await answerInRequest(host, adapter, beside, { page, perPage }, { ...answer4, beside: true });
-        noteFound(out, sources, adapter, asked2, 0, turn);
+        noteFound(out, sources, adapter, asked2, turn);
         const answered = asked2?.late ? null : asked2;
         if (answered) extras += answered.kept;
         if (!answered || kodiAll && answered.total !== void 0 && answered.total > perPage) await leaveForBackground(host, adapter, beside, now);
@@ -7707,12 +7711,12 @@
     Object.defineProperty(view, "http", { value: http2 });
     return view;
   }
-  function noteFound(out, sources, { source }, asked2, cap, turn) {
+  function noteFound(out, sources, { source }, asked2, turn) {
     if (!asked2) return void sources.push({ source, refused: true });
     out.asked = true;
     if (asked2.grew) out.grew = true;
-    const { grew: _grew, kept: _kept, total, late: _late, loose, ...known2 } = asked2;
-    sources.push({ source, ...known2, ...turn === "last" ? { last: true } : {}, ...asked2.more && !loose && total !== void 0 && total < cap ? { found: total } : {} });
+    const { grew: _grew, kept: _kept, total: _total, late: _late, ...known2 } = asked2;
+    sources.push({ source, ...known2, ...turn === "last" ? { last: true } : {} });
   }
   function soleList(criteria) {
     for (const key of ["studios", "performers", "tags"]) {
@@ -7795,10 +7799,15 @@
         return asked2.perPage - (days ??= await byDay2.days(atEnd)).filter((day) => atEnd || day >= through).length;
       };
       const answered = (record) => {
-        const out = { grew: (record.kept ?? 0) > keptBefore, kept: record.kept ?? 0 };
+        const { fetched: fetched2, covered: covered3 } = fetchedOf(adapter, record);
+        const { settled, shown } = settledOf(record, fetched2 + 1);
+        const [read10, kept5] = [fetched2 * adapter.perPage + settled.length, covered3 + shown.length];
+        const counted3 = !list && adapter.countsSearch === true && record.total !== void 0;
+        const found2 = counted3 ? Math.round(endedOf(adapter, record) ? covered3 : read10 > 0 ? Math.max(kept5, record.total * kept5 / read10) : record.total) : void 0;
+        const out = { grew: (record.kept ?? 0) > keptBefore, kept: record.kept ?? 0, ...found2 !== void 0 ? { found: found2 } : {} };
         if (record.total === void 0) return { ...out, ...byDay2 ? { unheard: true } : {} };
         if (endedOf(adapter, record)) return { ...out, total: record.total };
-        return { ...out, total: record.total, more: true, ...byDay2 && !bestFirst2(record) ? { frontier: frontierOf(adapter, record) ?? LAST_DAY } : {}, ...!list && fetchedOf(adapter, record).passed > fetchedOf(adapter, record).covered ? { loose: true } : {}, ...fills && !reaches(adapter, record, target2) ? { unreached: true } : {} };
+        return { ...out, total: record.total, more: true, ...byDay2 && !bestFirst2(record) ? { frontier: frontierOf(adapter, record) ?? LAST_DAY } : {}, ...fills && !reaches(adapter, record, target2) ? { unreached: true } : {} };
       };
       const noLongerFull = async (record) => {
         const { underWay } = record;
@@ -8356,7 +8365,7 @@
       }
     };
   }
-  var TPDB_QUERY, NAMED_PERFORMERS3, IDS_PREFIX, NUMBERS_A_KEY, readNumbers, storedNumbers, NUMBER_KEYS_A_CALL, thePornDBSourceFor, thePornDBListsFor, owns2, uuidOf, EMPTY, GENDER, genderOf, http, STASHDB_PERFORMER, known;
+  var GENDER_ASKED, TPDB_QUERY, NAMED_PERFORMERS3, IDS_PREFIX, NUMBERS_A_KEY, readNumbers, storedNumbers, NUMBER_KEYS_A_CALL, thePornDBSourceFor, thePornDBListsFor, owns2, uuidOf, EMPTY, GENDER, genderOf, http, STASHDB_PERFORMER, known;
   var init_source2 = __esm({
     "src/theporndb/source.ts"() {
       "use strict";
@@ -8368,6 +8377,7 @@
       init_fold_name();
       init_jav_movies();
       init_client2();
+      GENDER_ASKED = { FEMALE: "Female", MALE: "Male" };
       TPDB_QUERY = {
         /** A site's Scenes and its child sites'. */
         site: (n2) => ({ site_id: n2, site_operation: "Site/Parent/Network" }),
@@ -8384,6 +8394,11 @@
           ...Object.fromEntries(tags.map(([n2, name]) => [`tags[${n2}]`, name])),
           ...tags.length > 1 ? { tag_and: 0 } : {}
         }),
+        /**
+         * Scenes with a Performer of any of these genders, as StashDB spells them: `performer_genders[<ThePornDB's word>]=1`, a
+         * word it does not know a 422 (measured 2026-12-26). Nothing when one has no word measured: its Scenes would be left out.
+         */
+        genders: (wanted2) => wanted2.every((g) => GENDER_ASKED[g]) ? Object.fromEntries(wanted2.map((g) => [`performer_genders[${GENDER_ASKED[g]}]`, 1])) : {},
         /** Released on or before a day (`<=`), or before it (`<`): a walk past the 10,000-result cap. */
         releasedUpTo: (date, operation) => ({ date, date_operation: operation })
       };
@@ -13418,6 +13433,13 @@ Answer with the JSON object only.` }
     const own = new Set(fold(tag).split(" "));
     return run.every((w) => own.has(w.key) || own.has(singular(w.key) ?? ""));
   }
+  function tagFamilyIn(tag, names3) {
+    const known2 = familiesOf.get(names3) ?? /* @__PURE__ */ new Map();
+    familiesOf.set(names3, known2);
+    const family = known2.get(tag) ?? tagFamily(tag, names3);
+    known2.set(tag, family);
+    return family;
+  }
   function tagFamily(tag, names3, max = 64) {
     const own = fold(tag);
     if (!own) return [tag];
@@ -13695,7 +13717,7 @@ Answer with the JSON object only.` }
       return yes;
     };
   }
-  var TAG_OVER_STUDIO, MAX_WORDS, MAX_RUN, CONNECTORS, FILLER2, STOP_WORDS, TITLE_VERBS, LOOK_WORDS, YOUNGEST, OLDEST, UNDER, OVER, COMPARATIVES, TEEN, AT_LEAST, EVERY, EVERY_NOUNS, AT_MOST, GENDER_WORDS, PAIR_FIRSTS, AND_SYMBOLS, NEGATION_REACHES_ACROSS, NOT_AGE_UNITS, YEARS_NOT_AGE, NEGATORS, UNLISTED_NEGATIONS, YEARS2, OLD, RECENT, BARE_MAX, NAMED, ageOf, yearOf, isQuiet, isStop, isModifier, singular, live, isQuietWord, yearRange, PHRASE_TTL_MS, MAX_PHRASES, HAS_TTL_MS, MAX_HAS, SHARED_CANDIDATES;
+  var TAG_OVER_STUDIO, MAX_WORDS, MAX_RUN, CONNECTORS, FILLER2, STOP_WORDS, TITLE_VERBS, LOOK_WORDS, YOUNGEST, OLDEST, UNDER, OVER, COMPARATIVES, TEEN, AT_LEAST, EVERY, EVERY_NOUNS, AT_MOST, GENDER_WORDS, PAIR_FIRSTS, AND_SYMBOLS, NEGATION_REACHES_ACROSS, NOT_AGE_UNITS, YEARS_NOT_AGE, NEGATORS, UNLISTED_NEGATIONS, YEARS2, OLD, RECENT, BARE_MAX, NAMED, ageOf, yearOf, isQuiet, isStop, isModifier, familiesOf, singular, live, isQuietWord, yearRange, PHRASE_TTL_MS, MAX_PHRASES, HAS_TTL_MS, MAX_HAS, SHARED_CANDIDATES;
   var init_understand = __esm({
     "src/stash/understand.ts"() {
       "use strict";
@@ -13978,6 +14000,7 @@ Answer with the JSON object only.` }
       isQuiet = (w) => w.key === "" || CONNECTORS.has(w.key) || FILLER2.has(w.key) || STOP_WORDS.has(w.key);
       isStop = (w) => w !== void 0 && (STOP_WORDS.has(w.key) || FILLER2.has(w.key));
       isModifier = (w) => RECENT.has(w.key) || yearOf(w) !== null;
+      familiesOf = /* @__PURE__ */ new WeakMap();
       singular = (key) => key.length > 3 && key.endsWith("s") && !key.endsWith("ss") ? key.slice(0, -1) : null;
       live = (c) => !c.deleted;
       isQuietWord = (key) => key === "" || CONNECTORS.has(key) || FILLER2.has(key) || STOP_WORDS.has(key);
@@ -14414,7 +14437,7 @@ Answer with the JSON object only.` }
     const numbers2 = [];
     let query;
     const queryOf2 = async () => {
-      if (ask2.kind === "search") return { q: ask2.term };
+      if (ask2.kind === "search") return searchQuery(host, ask2.term);
       if (ask2.kind === "tag") return tagQuery(host, lists, ask2.id, now);
       const number = await lists.numberOf(ask2.kind === "studio" ? "sites" : "performers", ask2.id);
       return number === null ? null : { ...ask2.kind === "studio" ? TPDB_QUERY.site(number) : TPDB_QUERY.performer(number), ...TPDB_QUERY.newestReleased };
@@ -14442,7 +14465,9 @@ Answer with the JSON object only.` }
       numbers2.push(...got.numbers);
       const answering2 = words6 ? await words6.answers(got.scenes, true) : null;
       const listed2 = answering2 ? got.scenes.filter((s) => answering2.has(s.id)) : got.scenes;
-      return { count: got.count, scenes: got.scenes, fresh: listed2.filter((s) => !settled.has(s.id)), passed: got.scenes.length - listed2.length };
+      const fresh3 = listed2.filter((s) => !settled.has(s.id));
+      const filters = await readFilters(host);
+      return { count: got.count, scenes: got.scenes, fresh: fresh3, likely: fresh3.filter((s) => keepScene(s, filters)).length, passed: got.scenes.length - listed2.length };
     };
     const pagesFrom = async (asked2, page, settled, first, goesOn) => {
       const read9 = first ? [first] : [];
@@ -14487,9 +14512,10 @@ Answer with the JSON object only.` }
       const again = readOn && ask2.kind === "search";
       readOn = true;
       const read9 = await pagesFrom(asked2, page, settled, first, async (read10) => {
-        if (again) return read10.length < PAGES_TOGETHER;
+        if (again && read10.length < PAGES_TOGETHER) return true;
+        if (read10.length >= (ask2.kind === "search" ? SEARCH_PAGES_TOGETHER : PAGES_TOGETHER) || read10.length >= PAGES_TOGETHER && Date.now() > answerBy - KEEP_MS - CHECK_MS) return false;
         const { through } = frontierOn(read10.at(-1).scenes);
-        return read10.length < PAGES_TOGETHER && through !== void 0 && await lacks(through).catch(() => 0) > read10.reduce((n2, r) => n2 + r.fresh.length, 0);
+        return through !== void 0 && await lacks(through).catch(() => 0) > read10.reduce((n2, r) => n2 + r.likely, 0);
       });
       return keptTogether(read9, settled, true);
     };
@@ -14537,7 +14563,7 @@ Answer with the JSON object only.` }
       /** These Scenes of the page kept once more, and which are no longer on it. */
       async again(page, ids) {
         const asked2 = await (query ??= queryOf2());
-        const got = asked2 === null ? { scenes: [], numbers: [] } : await lists.scenes(asked2, page, PER_PAGE);
+        const got = asked2 === null ? { scenes: [], numbers: [] } : await lists.scenes(dated ? { ...asked2, ...TPDB_QUERY.newestReleased } : asked2, page, PER_PAGE);
         numbers2.push(...got.numbers);
         const scenes3 = got.scenes.filter((s) => ids.has(s.id));
         const moved2 = [...ids].filter((id) => !scenes3.some((s) => s.id === id));
@@ -14580,27 +14606,27 @@ Answer with the JSON object only.` }
     await noteLookedUp(host, [...kept5.written.map((i) => i.id), ...kept5.inPlace], now);
     return kept5;
   }
-  function pageOf(source, ask2, page) {
-    if (ask2.kind === "search") return source.search(ask2.term, PER_PAGE).then((scenes3) => ({ count: 0, scenes: scenes3 }));
-    if (ask2.kind === "tag") return Promise.resolve({ count: 0, scenes: [] });
+  async function pageOf(host, tpdb, list, ask2, page) {
+    if (ask2.kind === "search") return thePornDBListsFor(host, tpdb).scenes(list === "scenes" ? await searchQuery(host, ask2.term) : { q: ask2.term }, 1, PER_PAGE, list);
+    if (ask2.kind === "tag") return { count: 0, scenes: [] };
+    const source = thePornDBSourceFor(host, tpdb, { list });
     return ask2.kind === "studio" ? source.studioScenes(ask2.id, page, PER_PAGE) : source.performerScenes(ask2.id, page, PER_PAGE);
   }
-  async function fetchOnce(sourceOf, record, kept5) {
+  async function fetchOnce(host, tpdb, record, kept5) {
     const { ask: ask2 } = record;
     const todo = record.lists ?? kept5;
     const [list = "scenes", ...later] = todo;
-    const source = sourceOf(list);
     let scenes3;
     let pages = [];
     if (record.pages === void 0) {
-      const first = await pageOf(source, ask2, 1);
+      const first = await pageOf(host, tpdb, list, ask2, 1);
       scenes3 = first.scenes;
       if (ask2.kind !== "search") {
         for (let p = Math.ceil(first.count / PER_PAGE); p > 1 && (pages.length + 1) * PER_PAGE < BACKGROUND_SCENES; p--) pages.push(p);
       }
     } else {
       const [page, ...rest] = record.pages;
-      scenes3 = page === void 0 ? [] : (await pageOf(source, ask2, page)).scenes;
+      scenes3 = page === void 0 ? [] : (await pageOf(host, tpdb, list, ask2, page)).scenes;
       pages = rest;
     }
     return pages.length > 0 ? { scenes: scenes3, pages, lists: todo } : { scenes: scenes3, pages: void 0, lists: later };
@@ -14683,7 +14709,7 @@ Answer with the JSON object only.` }
     if (head.record.ask.kind === "tag" || goesOnFromRequest(head.record)) return fetchOnFromRequest(host, tpdb, head, asks.length, now);
     let fetched;
     try {
-      fetched = await fetchOnce((list) => thePornDBSourceFor(host, tpdb, { list }), head.record, await listsKept(host));
+      fetched = await fetchOnce(host, tpdb, head.record, await listsKept(host));
     } catch (caught) {
       return notGoneOn(host, head, asks.length, caught, now);
     }
@@ -14715,11 +14741,12 @@ Answer with the JSON object only.` }
     if (!await readThePornDBKey(host)) return null;
     return (await openAsks(host, thePornDBLookups, now)).length > 0 ? FIRST : null;
   }
-  var VIEWER_FETCH_MS, SEARCH_EARLIER_MS, SHORT_SEARCH_EARLIER_MS, CHECKS_AN_ANSWER, PAGES_TOGETHER, SEARCH_PAGES, FEW_TO_CHECK, otherListsKept, thePornDBLookups, askThePornDB, BACKGROUND_PAGES, STEP_KEEP_MS, goesOnFromRequest, fetchingOf, putOff, PAIR_TRIES, thePornDBTask;
+  var VIEWER_FETCH_MS, SEARCH_EARLIER_MS, SHORT_SEARCH_EARLIER_MS, CHECKS_AN_ANSWER, PAGES_TOGETHER, SEARCH_PAGES_TOGETHER, CHECK_MS, SEARCH_PAGES, FEW_TO_CHECK, searchQuery, otherListsKept, thePornDBLookups, askThePornDB, BACKGROUND_PAGES, STEP_KEEP_MS, goesOnFromRequest, fetchingOf, putOff, PAIR_TRIES, thePornDBTask;
   var init_on_demand = __esm({
     "src/theporndb/on-demand.ts"() {
       "use strict";
       init_scene_id();
+      init_filters();
       init_fold_name();
       init_key();
       init_names();
@@ -14745,8 +14772,11 @@ Answer with the JSON object only.` }
       SHORT_SEARCH_EARLIER_MS = 2e3;
       CHECKS_AN_ANSWER = 36;
       PAGES_TOGETHER = 2;
+      SEARCH_PAGES_TOGETHER = 4;
+      CHECK_MS = 2500;
       SEARCH_PAGES = 3;
       FEW_TO_CHECK = 10;
+      searchQuery = async (host, term) => ({ q: term, ...TPDB_QUERY.genders((await readFilters(host)).keep) });
       otherListsKept = async (host) => (await listsKept(host)).filter((l) => l !== "scenes");
       thePornDBLookups = {
         source: "theporndb",
@@ -14758,12 +14788,13 @@ Answer with the JSON object only.` }
         // A StashDB Tag's page asks ThePornDB's Tags paired with it, beside StashDB's ask (`besideList`).
         asksTag: (id) => id.toLowerCase().startsWith(THEPORNDB_PREFIX) || isStashDbId(id),
         keyId: (id) => isThePornDbId(id) ? thePornDBUuidOf(id) : id.toLowerCase(),
-        searchLists: (host) => otherListsKept(host),
+        // Its pages are of those genders alone: required anew, they are other pages.
+        searchLists: async (host) => [...await otherListsKept(host), ...Object.keys(TPDB_QUERY.genders((await readFilters(host)).keep))],
         searchBy: async (host, answerBy, short) => await readApiKey(host) ? answerBy - (short ? SHORT_SEARCH_EARLIER_MS : SEARCH_EARLIER_MS) : answerBy,
         async searchAhead(host, term, newest2, until2) {
           const token2 = await readThePornDBKey(host);
           if (!token2) throw new Error("No ThePornDB token");
-          return thePornDBListsFor(host, viewerThePornDB(thePornDBFor(host, token2), until2, false)).scenes({ q: term.trim().replace(/\s+/g, " "), ...newest2 ? TPDB_QUERY.newestReleased : {} }, 1, PER_PAGE);
+          return thePornDBListsFor(host, viewerThePornDB(thePornDBFor(host, token2), until2, false)).scenes({ ...await searchQuery(host, term.trim().replace(/\s+/g, " ")), ...newest2 ? TPDB_QUERY.newestReleased : {} }, 1, PER_PAGE);
         },
         checksAnAnswer: CHECKS_AN_ANSWER,
         async connect(host) {
@@ -18087,7 +18118,7 @@ Answer with the JSON object only.` }
         const text3 = [meant.text];
         add(all, "performers", meant.performers);
         const names3 = meant.tags.length > 0 && ctx.tagNames ? await ctx.tagNames().catch(() => []) : [];
-        const families = meant.tags.map((t) => [.../* @__PURE__ */ new Set([...names3.length > 0 ? tagFamily(t, names3) : [t], ...meant.tagAlso?.[t] ?? []])]);
+        const families = meant.tags.map((t) => [.../* @__PURE__ */ new Set([...names3.length > 0 ? tagFamilyIn(t, names3) : [t], ...meant.tagAlso?.[t] ?? []])]);
         add(all, "tags", families.filter((f) => f.length === 1).map((f) => f[0]));
         const wide = families.filter((f) => f.length > 1);
         if (wide.length > 0 && !any.tags) any.tags = wide.shift();
@@ -29544,8 +29575,8 @@ ${phrase}`);
     const clock = options.now ?? Date.now;
     try {
       if (!hasModel(host)) return NOT_ASKED2;
-      const searchQuery = q.trim();
-      if (!searchQuery || utf8Encode(searchQuery).length > MAX_SEARCH_QUERY_BYTES) return NOT_ASKED2;
+      const searchQuery2 = q.trim();
+      if (!searchQuery2 || utf8Encode(searchQuery2).length > MAX_SEARCH_QUERY_BYTES) return NOT_ASKED2;
       const start = clock();
       const deadline = Math.min(start + INLINE_BUDGET_MS, options.answerBy ?? Infinity);
       if (deadline - start < RETRY_MIN_MS) return NOT_ASKED2;
@@ -29560,7 +29591,7 @@ ${phrase}`);
       const { messages, schema } = learnQuestion(batch, candidates);
       const reply = await askModel(host, messages, schema, {
         caller: SEARCH_CALLER,
-        searchQuery,
+        searchQuery: searchQuery2,
         timeoutMs: () => Math.max(1, deadline - clock()),
         mayRetry: () => deadline - clock() >= RETRY_MIN_MS
       });

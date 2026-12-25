@@ -146,7 +146,11 @@ export class FakeThePornDB {
       // `tags[<n>]=<name>` (a deepObject): Scenes of any of them, or of all with `tag_and` on. Only the numbers count.
       const tagNumbers = [...q.keys()].map((k) => /^tags\[(\d+)\]$/.exec(k)?.[1]).filter((n): n is string => n !== undefined);
       const allTags = q.get("tag_and") === "1" || q.get("tag_and") === "true";
+      // `performer_genders[<word>]=1`: Scenes with a Performer of any of them, by the shared one's or the site's own (measured 2026-12-26).
+      const genders = [...q.keys()].map((k) => /^performer_genders\[(.*)\]$/.exec(k)?.[1]).filter((g) => g !== undefined);
+      if (genders.some((g) => g !== "Female" && g !== "Male")) return answer(422, { message: "validation.gender_keys", errors: { performer_genders: ["validation.gender_keys"] } });
       const all = this.list(list[1]!).filter((x) => {
+        if (genders.length > 0 && "performers" in x && !(x as TpdbScene).performers.some((p) => genders.includes(p.parent?.extras?.gender ?? p.extra?.gender ?? ""))) return false;
         if (date && "date" in x && (x.date === null || !onDate(x.date, date))) return false;
         if (site && "site" in x) {
           const s = (x as TpdbScene).site;

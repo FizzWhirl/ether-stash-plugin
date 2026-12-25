@@ -1,6 +1,9 @@
 // The Catalogue source interface's cases (`src/testing/catalogue-source-cases.ts`), run against
 // each adapter: StashDB's over the StashDB fake, ThePornDB's over the ThePornDB fake.
 
+import assert from "node:assert/strict";
+import { it } from "node:test";
+
 import { THEPORNDB_PREFIX, thePornDbId } from "../src/catalogue/scene-id.ts";
 import type { StashScene } from "../src/stashdb/client.ts";
 import { stashdbSource } from "../src/stashdb/source.ts";
@@ -9,7 +12,7 @@ import { FakeStashDB } from "../src/testing/fake-stashdb.ts";
 import { FakeThePornDB, tpdbScene } from "../src/testing/fake-theporndb.ts";
 import { MemoryHost } from "../src/testing/memory-host.ts";
 import { createThePornDB, REQUEST_GAP_MS, type TpdbPerformer, type TpdbSite } from "../src/theporndb/client.ts";
-import { memoryIds, thePornDBSource } from "../src/theporndb/source.ts";
+import { memoryIds, thePornDBSource, TPDB_QUERY } from "../src/theporndb/source.ts";
 
 const iso = (minutes: number) => new Date(WORLD_T0 + minutes * 60_000).toISOString();
 
@@ -72,4 +75,10 @@ catalogueSourceCases("ThePornDB", (world) => {
   const tpdb = createThePornDB({ fetch: (r) => fake.fetch(r), kv: host.kv, apiKey: FakeThePornDB.TOKEN, now: () => (clock.t += REQUEST_GAP_MS) });
   const askedById = () => fake.received.flatMap((r) => /\/scenes\/([^/?]+)$/.exec(new URL(r.url).pathname)?.[1] ?? []).map((id) => thePornDbId(id));
   return { source: thePornDBSource(tpdb, memoryIds()), id: (w) => thePornDbId(w), foreignId: world[0]!.id, askedById };
+});
+
+it("asks ThePornDB for a gender only by a word it is known to take, and for none when one of those wanted has none", () => {
+  assert.deepEqual(TPDB_QUERY.genders(["FEMALE", "MALE"]), { "performer_genders[Female]": 1, "performer_genders[Male]": 1 });
+  assert.deepEqual(TPDB_QUERY.genders(["FEMALE", "NON_BINARY"]), {});
+  assert.deepEqual(TPDB_QUERY.genders([]), {});
 });

@@ -575,7 +575,7 @@ export interface SceneCounts {
 }
 
 const TTL_MS = 10 * 60_000;
-const cacheOf = instanceMemory(() => ({ held: null as { at: number; meta: string; fields: Map<string, Record<string, number>> } | null }));
+const cacheOf = instanceMemory(() => ({ held: null as { at: number; meta: string; fields: Map<string, Record<string, number>>; keys: Map<string, string[]> } | null }));
 
 /** Forgets what this instance read (after a write here, and in tests that write the counts themselves). */
 export function forgetCounts(host: Host) {
@@ -629,7 +629,7 @@ export async function readCounts(host: Host, fields: readonly string[] = COUNTED
   if (fields.includes("ages") && !fields.includes("agespan")) fields = [...fields, "agespan"];
   const now = clock();
   const cache = cacheOf(host);
-  if (!cache.held || cache.held.meta !== raw || now - cache.held.at > TTL_MS) cache.held = { at: now, meta: raw, fields: new Map() };
+  if (!cache.held || cache.held.meta !== raw || now - cache.held.at > TTL_MS) cache.held = { at: now, meta: raw, fields: new Map(), keys: new Map() };
   const held = cache.held;
   for (const field of fields) {
     if (!held.fields.has(field)) held.fields.set(field, await readField(kv, gen, field));
@@ -659,7 +659,11 @@ export async function readCounts(host: Host, fields: readonly string[] = COUNTED
     share: (field, value) => (sampled > 0 ? Math.min(1, (held.fields.get(field)?.[value] ?? 0) / sampled) : 0),
     coverage,
     scenes,
-    keys: (field) => Object.keys(held.fields.get(field) ?? {}),
+    keys: (field) => {
+      const known = held.keys.get(field) ?? Object.keys(held.fields.get(field) ?? {});
+      held.keys.set(field, known);
+      return known;
+    },
   };
 }
 

@@ -118,6 +118,8 @@ export interface TpdbScenePerformer {
   _id: number;
   name: string;
   image?: string | null;
+  /** The site's own record of them, which is all there is of one without a `parent` (2026-12-26). */
+  extra?: { gender?: string | null; birthday?: string | null } | null;
   parent?: TpdbPerformer | null;
 }
 

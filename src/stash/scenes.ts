@@ -19,7 +19,7 @@ import type { AgesAsked, BrowseFacetAlt, Host, KindBrowseQuery, KindItemInput } 
 import { asksNothing, dateRanges, idsOf, isSet, passes, rangesOf, UnsupportedFilter, withModifier, type DateCriterion, type IntCriterion, type StringCriterion } from "./criteria.ts";
 import { isTagName } from "./tag-ids.ts";
 import type { Watched, WatchedNumber } from "./viewer-state.ts";
-import { tagFamily, yearRange, type Understood } from "./understand.ts";
+import { tagFamilyIn, yearRange, type Understood } from "./understand.ts";
 import { LOCAL_FILE_FIELD, LOCAL_SCENE_FIELD } from "../local/scenes.ts";
 import { MAX_FACET_VALUES } from "./scene-browse.ts";
 import { STASHDB_URL } from "../stashdb/client.ts";
@@ -696,7 +696,7 @@ export async function sceneQuery(filter: FindFilter, sceneFilter: Record<string,
       const names = meant.tags.length > 0 && ctx.tagNames ? await ctx.tagNames().catch(() => [] as string[]) : [];
       // A split run's Tag stands beside each of its words' Tags ("creampie anal": Anal Creampie, or
       // Creampie and Anal Sex together).
-      const families = meant.tags.map((t) => [...new Set([...(names.length > 0 ? tagFamily(t, names) : [t]), ...(meant.tagAlso?.[t] ?? [])])]);
+      const families = meant.tags.map((t) => [...new Set([...(names.length > 0 ? tagFamilyIn(t, names) : [t]), ...(meant.tagAlso?.[t] ?? [])])]);
       add(all, "tags", families.filter((f) => f.length === 1).map((f) => f[0]!));
       const wide = families.filter((f) => f.length > 1);
       if (wide.length > 0 && !any.tags) any.tags = wide.shift()!;
