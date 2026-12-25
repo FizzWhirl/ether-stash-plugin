@@ -570,7 +570,9 @@ Scene. A key removed leaves its Scenes in place, no longer synced.
   check, three times in all, then left out, logged, and tried once every 30 days. While Ether writes
   nothing, or StashDB answers nothing, the run waits. A Merged Scene Ether does not hide is tried again
   as often, and both show until then. A held Scene whose Studio's day StashDB fails on is left out as one
-  ThePornDB fails on is (#167), and asked about by the next daily check.
+  ThePornDB fails on is (#167), and asked about by the next daily check. New Scenes of such a day (new
+  releases, histories, the sync) are imported after three tries without StashDB's answer, and Merged once
+  a daily check has it; while StashDB answers nothing, they wait.
 - **A key removed** stops that source's sync; its items stay and the Status page names the source
   as not synced. Nothing is deleted. As built (#11), for ThePornDB: the Status page's Catalogue panel (drawn
   whenever ThePornDB Scenes are held) has a ThePornDB row: when it last synced, or "Not synced"

@@ -145,7 +145,7 @@ Scene whose StashDB twin What to import leaves out is not Merged either.
 If Ether does not save StashDB's Scene, or StashDB fails on it, the others are Merged without it. It stays as it
 is, with its files and Releases, and is tried again on the next two days. Then it is named in the add-on's log and
 tried again after 30 days. The same goes for a day of a Studio StashDB always fails on: its Scenes stay as they are,
-and are asked about again each day. If Ether does not hide the old Scene after a Merge, you see both until it does,
+and are asked about again each day. New Scenes of that day are imported too, so one may show twice until StashDB answers. If Ether does not hide the old Scene after a Merge, you see both until it does,
 and either opens as StashDB's.
 
 **What moves.** Local files and Releases move at once. Each Viewer's plays, resume point, O-count, rating, chosen

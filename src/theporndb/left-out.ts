@@ -8,9 +8,10 @@
 // - **After `TRIES` tries**, `RETRY_MS` apart, it is left out: noted here, on Diagnostics, and tried
 //   again once by the next run (the sync's next hour; a day later for the rest). It stays noted
 //   until ThePornDB answers for it.
-// - **StashDB too, for the Merge** (`STASHDB_FAILING`): it asks StashDB for the Scenes of each held
-//   Scene's Studio and day, and one such list may fail every time as well.
-// - **Bounded:** at most `MOST` a task. Past that, the walk waits as for an outage.
+// - **StashDB too** (`STASHDB_FAILING`, `stashdb-failing.ts`): it is asked for the Scenes of each
+//   ThePornDB Scene's Studio and day, and one such list may fail every time as well.
+// - **Bounded:** at most `MOST` a task, a Studio StashDB fails on counting once however many of its
+//   Scenes are left out (`Asked.group`), and `MOST_KEPT` in all. Past that, the walk waits as for an outage.
 // - **Kept in storage**, a key a task (`theporndb/left-out/<task>`), so a restart loses no count.
 //   What a left-out Scene may have been is the task's to mind: the Merge takes none for "no twin".
 
@@ -28,14 +29,17 @@ export type LeavesOut = "merge" | "sync" | "history" | "window";
 /** How often it is tried, with ThePornDB answering otherwise, before it is left out. */
 export const TRIES = 3;
 export const RETRY_MS = 60_000;
-/** What one task leaves out at most. */
+/** What one task leaves out at most, those of one `group` counted once; and how many it notes in all. */
 export const MOST = 100;
+const MOST_KEPT = 1000;
 const DAY_MS = 86_400_000;
 
 /** What a task asked ThePornDB for: its id within the task, and how the Owner reads it. */
 export interface Asked {
   id: string;
   what: string;
+  /** What it failed for, when others fail for the same. */
+  group?: string;
   /** What the task needs to try it again. */
   again?: Record<string, unknown>;
 }
@@ -94,7 +98,7 @@ export async function tryFurther(kv: KvService, task: LeavesOut, id: string, aga
  * to answer when it is tried again, or null when the failure is not its own (ThePornDB down, or an
  * error that is not ThePornDB's): the caller throws it on, as for any failure. `another` asks
  * ThePornDB for something else of the same kind, and answers whether it had an answer. `Failing`: the
- * source is StashDB instead (the Merge, which asks it about each Scene).
+ * source is StashDB instead (`stashdb-failing.ts`).
  */
 export async function leaveOut(host: Host, task: LeavesOut, asked: Asked, caught: unknown, now: number, another: () => Promise<boolean>, { source, failedOnIt }: Failing = THEPORNDB_FAILING): Promise<"out" | TaskStep | null> {
   if (!failedOnIt(caught)) return null;
@@ -114,10 +118,14 @@ export async function leaveOut(host: Host, task: LeavesOut, asked: Asked, caught
     const before = had[asked.id];
     const tries = (before?.tries ?? 0) + 1;
     const out = before?.out === true || tries >= TRIES;
-    if (out && !before?.out && Object.values(had).filter((e) => e.out).length >= MOST) return null;
+    if (out && !before?.out) {
+      const others = Object.entries(had).filter(([, e]) => e.out);
+      const groups = new Set(others.map(([id, e]) => e.group ?? id));
+      if (others.length >= MOST_KEPT || (groups.size >= MOST && !groups.has(asked.group ?? asked.id))) return null;
+    }
     const why = caught.message.slice(0, 200);
     answer = out ? "out" : { done: false, progress: `${source} failed on ${asked.what}; trying it again.`, continueInMs: RETRY_MS };
-    return { ...had, [asked.id]: { what: asked.what, ...(asked.again ? { again: asked.again } : {}), tries, at: now, since: before?.since ?? now, why, ...(out ? { out: true as const } : {}) } };
+    return { ...had, [asked.id]: { what: asked.what, ...(asked.group ? { group: asked.group } : {}), ...(asked.again ? { again: asked.again } : {}), tries, at: now, since: before?.since ?? now, why, ...(out ? { out: true as const } : {}) } };
   });
   return answer;
 }

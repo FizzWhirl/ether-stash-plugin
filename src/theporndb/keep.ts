@@ -41,6 +41,7 @@ import type { StashScene } from "../stashdb/client.ts";
 import { plain } from "../matching/fold-name.ts";
 import { keptKind, listOfItem, listsKept, type ThePornDBList } from "./jav-movies.ts";
 import { stashDbBeside, stashDbHolds } from "./gap-fill.ts";
+import { holdsUnlessFailing } from "./stashdb-failing.ts";
 import { mergedInto } from "./merged.ts";
 import { rememberNames } from "./names.ts";
 import { stashDbPerformersOf, withStashDbPerformers } from "./performer-pairs.ts";
@@ -230,7 +231,8 @@ export async function keepThePornDBScenes(host: Host, given: StashScene[], nowMs
   // StashDB is asked only about the Scenes that would be kept otherwise.
   const beside = await stashDbBeside(host);
   const asked = scenes.filter((s) => !s.deleted && !local.has(s.id) && fits(s));
-  const stashdb = await stashDbHolds(host, asked, nowMs, beside, options.partly ? { partly: true } : {});
+  // A Viewer waits for no second try; anything else keeps the Scenes of a Studio's day StashDB always fails on.
+  const stashdb = options.partly ? await stashDbHolds(host, asked, nowMs, beside, { partly: true }) : await holdsUnlessFailing(host, asked, nowMs, beside);
   const { unchecked } = stashdb;
   const wanted = scenes.filter((s) => !s.deleted && (local.has(s.id) || (fits(s) && !stashdb.scenes.has(s.id) && !unchecked.has(s.id))));
   // Their Performers that are StashDB's too are written as StashDB's (`performer-pairs.ts`); a

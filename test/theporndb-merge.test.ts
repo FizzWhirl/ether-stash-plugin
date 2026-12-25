@@ -693,6 +693,87 @@ describe("a Merge that cannot be made", () => {
     assert.deepEqual(await listed(w), [S1, S2].sort());
   }));
 
+  for (const stopped of ["Ether stops answering", "the add-on stops"] as const) {
+    it(`${stopped} just as the old Scene is hidden: it is hidden by the next daily check, though another ThePornDB Scene is held`, withClock(T0, async () => {
+      const w = await world("refused");
+      // StashDB never had this one: the run's last look at the held Scenes ends at it.
+      const alone = scene(0, "Zed Third", "2026-12-12");
+      await keepThePornDBScenes(w.h, [sceneFromThePornDB(alone)], Date.now());
+      w.fails.on = false;
+      const upsert = w.h.kinds!.upsert.bind(w.h.kinds);
+      const put = w.h.kv.put.bind(w.h.kv);
+      let down = 0;
+      (w.h.kinds as { upsert: unknown }).upsert = async (kind: string, items: KindItemInput[]) => {
+        if (down < 2 && stopped === "Ether stops answering" && items.some((i) => i.id === LATE && i.fields?.localFile === "no")) down = 2;
+        if (down === 2 && Date.now() < T0 + 3 * 3_600_000) throw new Error("connection refused");
+        return upsert(kind, items);
+      };
+      (w.h.kv as { put: unknown }).put = async (key: string, value: string) => {
+        await put(key, value);
+        if (stopped === "the add-on stops" && down === 0 && key.startsWith("theporndb/merge/into/") && value.includes(LATE.slice(5))) {
+          down = 1;
+          throw new Error("the add-on was stopped");
+        }
+      };
+      await w.work(3);
+      assert.ok(down > 0);
+      assert.deepEqual(await listed(w), [`tpdb-${alone.id}`, S1, S2].sort());
+      assert.equal(await w.h.kv.get("theporndb/merge/unhidden"), null);
+    }));
+  }
+
+  for (const paired of ["renewed", "over a week old"] as const) {
+    it(`is made by the try after 30 days, its Studio's pairing ${paired}`, withClock(T0, async () => {
+      const old = { ...booty, date: "2026-10-10" };
+      const w = await install([old]);
+      (w.h as unknown as { settings: unknown }).settings = { get: () => ({ hintProviders: false, stashdbScope: "whole", keepUntouchedDays: 365 }) };
+      w.db.scenes = [{ ...stashBooty(), release_date: "2026-10-10" }];
+      let tries = 0;
+      const upsert = w.h.kinds!.upsert.bind(w.h.kinds);
+      (w.h.kinds as { upsert: unknown }).upsert = async (kind: string, items: KindItemInput[]) => {
+        if (items.some((i) => i.id === S1)) tries++;
+        if (Date.now() < T0 + 10 * DAY && items.some((i) => i.id === S1)) throw new Error(`plugins: kind item "${S1}": hints are larger than 16 KiB`);
+        return upsert(kind, items);
+      };
+      w.addStashDB();
+      await thePornDBMergeTask.runNow!(w.h, Date.now());
+      for (const end = T0 + 36 * DAY; Date.now() < end; mock.timers.setTime(Date.now() + 1_200_000)) {
+        for (let i = 0; i < 200 && (await thePornDBMergeTask.wanted(w.h, Date.now())) !== null; i++) {
+          const step = await thePornDBMergeTask.step(w.h, Date.now(), undefined);
+          if (step.done) break;
+          mock.timers.setTime(Date.now() + Math.max(1_000, step.continueInMs ?? 0));
+        }
+        if (Date.now() < T0 + 30 * DAY) assert.ok(tries <= 3, "three tries, then none for 30 days");
+        // Another Scene of the Studio kept: it is paired anew.
+        if (paired === "renewed") await keepThePornDBScenes(w.h, [sceneFromThePornDB(scene(40, "Kept Since", new Date(Date.now() - DAY).toISOString().slice(0, 10)))], Date.now());
+      }
+      const shown = await listed(w);
+      assert.ok(shown.includes(S1) && !shown.includes(BOOTY));
+    }));
+  }
+
+  it("of 130 Scenes of one Studio StashDB fails on: the others are Merged", withClock(T0, async () => {
+    const dawn: TpdbSite = { ...onlyBBC, uuid: tpdbUuid(30248, 1), id: 30248, name: "Dawn Studio", url: "https://dawnstudio.com" };
+    const DAWN = "5b0c2b1e-0000-4000-8000-0000000000dd";
+    const w = await install([...Array.from({ length: 130 }, (_, i) => ({ ...scene(100 + i, `Dawn ${i}`, i < 65 ? "2026-12-01" : new Date(T0 - (i - 63) * DAY).toISOString().slice(0, 10)), site: dawn })), booty]);
+    w.tpdb.sites = [onlyBBC, dawn];
+    const { studio } = w.db.details;
+    w.db.details.studio = (s) => (s.id === DAWN ? { urls: [{ url: "https://www.dawnstudio.com/" }] } : studio!(s));
+    w.db.scenes = [stashBooty(), { ...stashBooty(), id: "0193a6c2-6a4f-7c11-9e0a-3b2c1d4e5fde", title: "Elsewhere", release_date: "2020-01-01", studio: { id: DAWN, name: "Dawn Studio", parent: null } }];
+    const { http } = w.h;
+    (w.h as unknown as { http: unknown }).http = httpOf(async (r: HostFetchRequest) => (/StudioScenesOn/.test(r.body ?? "") && (r.body ?? "").includes(DAWN) ? { status: 500, headers: {}, body: "" } : ((await http!.fetch(r)) as never)));
+    w.addStashDB();
+    await thePornDBMergeTask.runNow!(w.h, Date.now());
+    for (const end = Date.now() + DAY; Date.now() < end; ) {
+      if ((await thePornDBMergeTask.wanted(w.h, Date.now())) === null) break;
+      const step = await thePornDBMergeTask.step(w.h, Date.now(), undefined);
+      mock.timers.setTime(Date.now() + Math.max(1_000, step.continueInMs ?? 0));
+    }
+    // One of theirs is of its day, but of a Studio StashDB has as another than its own.
+    const shown = await listed(w);
+    assert.ok(shown.includes(S1) && !shown.includes(BOOTY));
+  }));
+
   it("waits while StashDB is down, and leaves nothing out", withClock(T0, async () => {
     const w = await world("day fails");
     w.fails.on = false;

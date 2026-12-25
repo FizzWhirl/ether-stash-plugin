@@ -104,18 +104,18 @@
 // (`writeScenes`: refused, or not written in time while it writes another), or StashDB fails on that
 // Scene while it answers for another (`answersAnother`). The ThePornDB Scene stays as it is, all its
 // files and Releases with it, and is noted (`orNoted`): the next daily check covers the note, so it is tried
-// again a day later. After `MERGE_TRIES` it is left out and named in the add-on's log, its note kept so that no
-// check begins its tries again, and tried once more every `LEFT_OUT_MS`. While Ether writes nothing, or StashDB
+// again a day later. After `MERGE_TRIES` it is left out and named in the add-on's log, its note kept as it is so that no
+// check begins its tries again or puts off the next, and tried once more every `LEFT_OUT_MS`. While Ether writes nothing, or StashDB
 // answers nothing, the step fails where it is and no try counts.
 //
-// **A Merged Scene whose item Ether does not hide** is noted too (`UNHIDDEN_KEY`), and tried again as often, by
-// the daily checks. Until it is hidden a Viewer sees both Scenes, and the old one opens and plays as StashDB's;
+// **A Merged Scene is noted as not hidden** (`UNHIDDEN_KEY`) before it is Merged, and the note goes once it is hidden: one
+// Ether does not hide, or the add-on stopped before, is tried again as often, by the daily checks. Until it is hidden a Viewer sees both Scenes, and the old one opens and plays as StashDB's;
 // never neither, as StashDB's is written first. ThePornDB's sync goes on meanwhile (`HELD_KEY` stays).
 //
-// **StashDB failing on one Studio's day** (or on pairing one Studio) leaves out the held Scenes that ask for it, as
+// **StashDB failing on one Studio's day** (or on pairing one Studio) leaves out the held Scenes that ask for it (`stashdb-failing.ts`), as
 // ThePornDB failing on a Scene does (`left-out.ts`): after three tries, a minute apart, with StashDB answering
 // for another day. They are held as before, hold back what they may be a second proposer of, and are asked about again
-// by the next daily check and run.
+// by the next daily check and run. Those a keep imported without StashDB's answer are among them.
 //
 // **One writer.** Only the task writes the twins, the log and the redirects; the sync writes only
 // its notes (a twin's, and `outdated.ts`). Run now can step a task beside Background work (`work/claim.ts`), so the task and the
@@ -160,12 +160,13 @@ import { plain, sameTitle } from "../matching/fold-name.ts";
 import { refused, thePornDBKeyRejected, thePornDBRefused } from "./refusals.ts";
 import { listOfItem } from "./jav-movies.ts";
 import { answersAnother, leaveOut, leftOut, noLongerLeftOut, STASHDB_FAILING, type LeftOut } from "./left-out.ts";
+import { holdsByDay, holdsUnlessFailing, NO_ID } from "./stashdb-failing.ts";
 import { HELD_KEY, holdsThePornDBScenes, keptThePornDBItem } from "./keep.ts";
 import { readThePornDBKey, thePornDBFor, thePornDBOn } from "./key.ts";
 import { KEY_GONE_KEY } from "./key-removed.ts";
 import { mendRedirects, mergedInto, noteMergedInto, TWIN_KEYS, twinKey, twinsKept } from "./merged.ts";
 import { thePornDBSceneIn } from "./source.ts";
-import { freshStashDbStudios } from "./studio-pairs.ts";
+import { freshStashDbStudios, rememberedStashDbStudios } from "./studio-pairs.ts";
 import { daysLeftToImport } from "./widening.ts";
 import { askedAboutOutdated, forgetOutdated, outdatedScenes } from "./outdated.ts";
 import { endTurn, takeTurn, TURN_WAIT_MS } from "./turns.ts";
@@ -261,17 +262,23 @@ const noteKept = kvRecords<Note | null>((v) => typeof v?.to === "string" && type
 const writeNote = (kv: KvService, from: string, note: Note) => kv.put(`${CANDIDATE_PREFIX}${from}`, JSON.stringify(note));
 /** Tried `MERGE_TRIES` times without a Merge, and left be for now. */
 const givenUp = (note: Pick<Note, "at" | "tries">, now: number): boolean => (note.tries ?? 0) >= MERGE_TRIES && now - note.at < LEFT_OUT_MS;
-/** Notes a twin found: the tries of a Merge into it that could not be made are kept, and one left out stays so. */
+/**
+ * Notes a twin found: the tries of a Merge into it that could not be made are kept, and one left out
+ * stays as it is, its time too, so finding it again never puts off the next try.
+ */
 async function noteTwin(kv: KvService, from: string, note: Note): Promise<void> {
   const had = await noteKept.read(kv, `${CANDIDATE_PREFIX}${from}`);
   if (had?.tries === undefined || had.to !== note.to) return void (await writeNote(kv, from, note));
-  if (!givenUp(had, note.at)) await writeNote(kv, from, { ...note, tries: had.tries });
+  if (had.tries < MERGE_TRIES) await writeNote(kv, from, { ...note, tries: had.tries });
 }
-/** The Merged Scenes whose items Ether did not hide: when last tried, and how often. */
+/** A Merge put off, no try of it made: the next daily check covers the note, and it is tried then. */
+const putOff = (kv: KvService, from: string, note: Note, now: number) =>
+  writeNote(kv, from, { ...note, at: Math.max(now, note.at + 1), ...(note.tries === undefined ? {} : { tries: Math.min(note.tries, MERGE_TRIES - 1) }) });
+/** The Merged Scenes whose items are not hidden yet: when last tried, and how often (no tries: the add-on stopped, or Ether was down, before one was made). */
 const UNHIDDEN_KEY = "theporndb/merge/unhidden";
 const unhidden = kvRecords<Record<string, Pick<Note, "at" | "tries">>>(isKeyed, () => ({}), { dropEmpty: true });
-/** The notes to act on: not those left out. */
-async function readNotes(kv: KvService, now: number): Promise<{ key: string; from: string; note: Note }[]> {
+/** The notes, those left out at `now` not among them. */
+async function readNotes(kv: KvService, now = Infinity): Promise<{ key: string; from: string; note: Note }[]> {
   const out = [];
   for (const key of await kv.list(CANDIDATE_PREFIX)) {
     const note = await noteKept.read(kv, key);
@@ -443,6 +450,8 @@ export async function mergeIntoStashDB(host: Host, from: string, to: StashScene,
     }
     // What kept the ThePornDB Scene in the Catalogue keeps the StashDB Scene.
     await carryLookedUp(host.kv, from, to.id);
+    // To be hidden, noted before it is Merged: stopped after that, the daily checks hide it (`hideAgain`).
+    await unhidden.change(host.kv, UNHIDDEN_KEY, (all) => ({ ...all, [from]: { at: now } }));
     // Logged before it is noted (a Merge noted is not Merged again), and both before the item is hidden.
     await appendMerge(host.kv, { from, to: to.id, at: now });
     await noteMergedInto(host, from, to.id);
@@ -453,16 +462,16 @@ export async function mergeIntoStashDB(host: Host, from: string, to: StashScene,
 
 /**
  * A Merged ThePornDB Scene's item hidden, if it is not yet (a failure after its Merge was noted). One
- * Ether does not hide while it writes others is noted, and left to the daily checks (`again`).
+ * Ether does not hide while it writes others is noted with its tries, and left to the daily checks (`again`).
  */
 async function hideMerged(host: Host, held: KindItemInput, now: number, again = false): Promise<void> {
-  if (isHiddenFromLists(held)) return;
+  if (isHiddenFromLists(held) && !again) return;
   const had = (await unhidden.read(host.kv, UNHIDDEN_KEY))[held.id];
-  if (had && !again) return;
-  const why = await notTaken(host, hiddenFromLists(held));
+  if (had?.tries && !again) return;
+  const why = isHiddenFromLists(held) ? null : await notTaken(host, hiddenFromLists(held));
   if (why === null) {
     await markHidden(host.kv, held.id);
-    if (had) await unhidden.change(host.kv, UNHIDDEN_KEY, ({ [held.id]: _hidden, ...rest }) => rest);
+    if (had) await noLongerUnhidden(host.kv, held.id);
     return;
   }
   const tries = (had?.tries ?? 0) + 1;
@@ -470,13 +479,17 @@ async function hideMerged(host: Host, held: KindItemInput, now: number, again = 
   if (tries >= MERGE_TRIES) host.log?.(`The ThePornDB Scene ${held.id}, Merged into StashDB's, still shows beside it: ${why instanceof Error ? why.message : String(why)}`);
 }
 
-/** Before a daily check: the next Merged Scene Ether did not hide and not tried since the last one. Null when none is left. */
+const noLongerUnhidden = (kv: KvService, id: string) => unhidden.change(kv, UNHIDDEN_KEY, ({ [id]: _hidden, ...rest }) => rest);
+
+/** Before a daily check: the next Merged Scene not hidden, and not tried since the last one. Null when none is left. */
 async function hideAgain(host: Host, now: number, pass: Pass): Promise<TaskStep | null> {
-  const next = Object.entries(await unhidden.read(host.kv, UNHIDDEN_KEY)).find(([, e]) => e.at <= (pass.checkedAt ?? 0) && !givenUp(e, now));
+  const next = Object.entries(await unhidden.read(host.kv, UNHIDDEN_KEY)).find(([, e]) => !e.tries || (e.at <= (pass.checkedAt ?? 0) && !givenUp(e, now)));
   if (!next) return null;
-  const item = await keptThePornDBItem(host, next[0]);
+  const [id] = next;
+  // One noted and then not Merged, the add-on stopped between the two, still shows as it should.
+  const item = (await mergedInto(host.kv, [id])).has(id) ? await keptThePornDBItem(host, id) : null;
   if (item) await hideMerged(host, item, now, true);
-  if (!item || isHiddenFromLists(item)) await unhidden.change(host.kv, UNHIDDEN_KEY, ({ [next[0]]: _gone, ...rest }) => rest);
+  else await noLongerUnhidden(host.kv, id);
   // The last one hidden: whether any ThePornDB Scene is left shown is asked again.
   if (Object.keys(await unhidden.read(host.kv, UNHIDDEN_KEY)).length === 0) await savePass(host, heldPass(pass, pass.merged));
   return { done: false, progress: "Merging ThePornDB Scenes StashDB holds: hiding again those Merged that still show." };
@@ -484,12 +497,12 @@ async function hideAgain(host: Host, now: number, pass: Pass): Promise<TaskStep 
 
 /**
  * A held ThePornDB Scene the sync fetched again: true when it is Merged (the sync leaves it); when it
- * has a strict twin, it is noted for the task to Merge (`CANDIDATE_PREFIX`), its only write. Throws
- * when StashDB cannot be asked (`stashDbRefused` tells the caller what to do).
+ * has a strict twin, it is noted for the task to Merge (`CANDIDATE_PREFIX`), its only write but for
+ * StashDB's failures (`holdsUnlessFailing`). Throws when StashDB cannot be asked (`stashDbRefused` tells the caller what to do).
  */
 export async function noteStrictTwin(host: Host, scene: StashScene, now: number): Promise<boolean> {
   if ((await mergedInto(host.kv, [scene.id])).has(scene.id)) return true;
-  const twin = strictTwin(scene, (await stashDbHolds(host, [scene], now)).matches.get(scene.id));
+  const twin = strictTwin(scene, (await holdsUnlessFailing(host, [scene], now)).matches.get(scene.id));
   if (twin && scene.release_date) await noteTwin(host.kv, scene.id, { to: twin.id, at: now, day: scene.release_date });
   return false;
 }
@@ -685,42 +698,14 @@ async function fetchedAgain(host: Host, now: number, item: KindItemInput, key: s
 
 /** StashDB's answer on these Scenes (`stashDbHolds`), or the step that asks again when it fails on one's Studio or day alone: once left out, without it. */
 async function holdsOr(host: Host, now: number, items: KindItemInput[], scenes: StashScene[], stashdb: CatalogueSource, how: HowAsked): Promise<{ holds: StashDbHolds } | { step: "out" | TaskStep }> {
-  try {
-    return { holds: await stashDbHolds(host, scenes, now, stashdb, how) };
-  } catch (caught) {
-    if (!STASHDB_FAILING.failedOnIt(caught)) throw caught;
-    // Together they may only be too much: each Studio's day by itself says which one fails.
-    const holds: StashDbHolds = { scenes: new Set(), matches: new Map(), studios: new Map(), unchecked: new Set() };
-    const days = new Map<string, StashScene[]>();
-    for (const s of scenes) days.set(`${s.studio?.id} ${s.release_date}`, [...(days.get(`${s.studio?.id} ${s.release_date}`) ?? []), s]);
-    for (const theirs of days.values()) {
-      const got: unknown = days.size === 1 ? caught : await stashDbHolds(host, theirs, now, stashdb, how).catch((failed: unknown) => failed);
-      if (got === caught || got instanceof Error) {
-        let step: "out" | TaskStep | null = "out";
-        for (const s of theirs) {
-          const item = items.find((i) => i.id === s.id)!;
-          step = await leaveOut(host, "merge", { id: s.id, what: `the Studio's day on StashDB of "${item.title}"`, again: { ...titleAndDay(item) } }, got, now, () => (s === theirs[0] ? answersADay(stashdb) : Promise.resolve(true)), STASHDB_FAILING);
-          if (step === null) throw got;
-          if (step === "out") host.log?.(`The Merge goes on without the ThePornDB Scene ${s.id}: StashDB fails on the Scenes of its Studio and day (${got instanceof Error ? got.message : String(got)})`);
-        }
-        return { step };
-      }
-      const { scenes: held, matches, studios } = got as StashDbHolds;
-      for (const id of held) holds.scenes.add(id);
-      for (const [id, found] of matches) holds.matches.set(id, found);
-      for (const [id, theirIds] of studios) holds.studios.set(id, theirIds);
-    }
-    return { holds };
-  }
+  const got = await holdsByDay(host, scenes, now, stashdb, how, (s) => {
+    const item = items.find((i) => i.id === s.id)!;
+    return { title: item.title, again: { ...titleAndDay(item) } };
+  });
+  for (const { scene, why } of got.out) host.log?.(`The Merge goes on without the ThePornDB Scene ${scene.id}: StashDB fails on the Scenes of its Studio and day (${why instanceof Error ? why.message : String(why)})`);
+  if (got.again) return { step: got.again.step };
+  return got.out.length > 0 ? { step: "out" } : { holds: got.holds };
 }
-
-/** Whether StashDB answers for a Studio's day at all: one with no Scenes. */
-async function answersADay(stashdb: CatalogueSource): Promise<boolean> {
-  await stashdb.studioScenesOn!([{ studioId: NO_ID, date: "1990-01-01" }]);
-  return true;
-}
-/** An id StashDB has nothing under. */
-const NO_ID = "00000000-0000-4000-8000-000000000000";
 
 /** The step after some were left out: the same again, without them. */
 const without = (step: "out" | TaskStep, progress: string): TaskStep => (step === "out" ? { done: false, progress } : step);
@@ -736,20 +721,29 @@ const HOLDS_BACK_MS = 30 * DAY_MS;
 
 /**
  * Whether a Scene left out may be this StashDB Scene's twin, as it is held: of its title or its day
- * (ThePornDB may have changed the other since, which could not be read), or with neither known. Not
- * once it has failed for `HOLDS_BACK_MS`.
+ * (ThePornDB may have changed the other since, which could not be read), or with neither known; its
+ * day alone not when it is of a Studio paired with others than the StashDB Scene's. Not once it has
+ * failed for `HOLDS_BACK_MS`.
  */
-function mayBeTwin(unread: LeftOut, to: StashScene, now: number): boolean {
+function mayBeTwin(unread: Unread, to: StashScene, now: number): boolean {
   if (now - unread.since >= HOLDS_BACK_MS) return false;
   const { title, day } = (unread.again ?? {}) as { title?: string; day?: string };
-  return (!title && !day) || (!!day && day === to.release_date) || (!!title && sameTitle(title, to.title));
+  return (!title && !day) || (!!day && day === to.release_date && (!unread.studios || unread.studios.includes(to.studio?.id ?? ""))) || (!!title && sameTitle(title, to.title));
 }
 
-/** The held Scenes ThePornDB fails on, of the run's and of the sync's: what they are now is not known. */
-async function unreadScenes(host: Host): Promise<LeftOut[]> {
+/** A Scene left out; where StashDB fails on its Studio's day, the StashDB Studios that one was last paired with. */
+type Unread = LeftOut & { studios?: string[] };
+async function withStudios(host: Host, left: LeftOut[]): Promise<Unread[]> {
+  const paired = new Map<string, string[] | null>();
+  for (const { group } of left) if (group && !paired.has(group)) paired.set(group, await rememberedStashDbStudios(host, group));
+  return left.map((e) => ({ ...e, studios: (e.group && paired.get(e.group)) || undefined }));
+}
+
+/** The held Scenes ThePornDB fails on, of the run's and of the sync's, and those StashDB fails on: what they are now is not known. */
+async function unreadScenes(host: Host): Promise<Unread[]> {
   const synced = (await leftOut(host.kv, "sync")).filter((e) => e.again?.uuid !== undefined && e.again.stream !== "performers");
   // The sync notes them by stream and UUID.
-  return [...(await leftOut(host.kv, "merge")), ...synced.map((e) => ({ ...e, id: thePornDbId(String(e.again!.uuid)) }))];
+  return [...(await withStudios(host, await leftOut(host.kv, "merge"))), ...synced.map((e) => ({ ...e, id: thePornDbId(String(e.again!.uuid)) }))];
 }
 
 /** The Scenes left out of the run that started then: an older one was left out of an earlier run. */
@@ -760,27 +754,35 @@ async function retryLeftOut(host: Host, now: number, pass: Pass, keys: { key: st
   const next = (await leftOut(host.kv, "merge")).find((e) => e.at <= (pass.checkedAt ?? 0));
   if (!next) return null;
   const item = (await mergedInto(host.kv, [next.id])).has(next.id) ? null : await keptThePornDBItem(host, next.id);
+  const step = item ? await askAgain(host, now, pass, item, keys) : await noLongerLeftOut(host.kv, "merge", next.id);
+  // ThePornDB is down, or rejects the token: the check, which asks only StashDB, goes on without its answer.
+  if (step === "down") return null;
+  return step && step !== "out" ? step : { done: false, progress: ASKING_AGAIN, continueInMs: await untilNextTurn(host.kv) };
+}
+
+/**
+ * A held Scene asked about again at both sources, which pairs its Studio anew, and its strict twin
+ * noted. Answers "out" when one fails on it still, "down" when ThePornDB answers nothing or rejects the
+ * token (its pace or a cooldown is thrown on, to be waited for), or the step that asks again.
+ */
+async function askAgain(host: Host, now: number, pass: Pass, item: KindItemInput, keys: { key: string; stashdb: CatalogueSource }): Promise<TaskStep | "out" | "down" | void> {
   let scene: Awaited<ReturnType<typeof fetchedAgain>>;
   try {
-    scene = item && (await fetchedAgain(host, now, item, keys.key));
+    scene = await fetchedAgain(host, now, item, keys.key);
   } catch (caught) {
-    // ThePornDB is down, or rejects the token: the check, which asks only StashDB, goes on without
-    // its answer. (Its pace or a cooldown is waited for.)
-    if (caught instanceof ThePornDBError && (thePornDBKeyRejected(caught) || thePornDBRefused(caught, "") === null)) return null;
+    if (caught instanceof ThePornDBError && (thePornDBKeyRejected(caught) || thePornDBRefused(caught, "") === null)) return "down";
     throw caught;
   }
-  if (scene && "step" in scene && scene.step !== "out") return scene.step;
-  if (scene && !("step" in scene)) {
-    const answer = await holdsOr(host, now, [item!], [scene], keys.stashdb, {});
-    if ("step" in answer) return without(answer.step, ASKING_AGAIN);
-    await noLongerLeftOut(host.kv, "merge", next.id);
+  if (scene && "step" in scene) return scene.step;
+  if (scene) {
+    const answer = await holdsOr(host, now, [item], [scene], keys.stashdb, {});
+    if ("step" in answer) return answer.step;
     const twin = strictTwin(scene, answer.holds.matches.get(scene.id));
     if (twin && scene.release_date) await noteTwin(host.kv, scene.id, { to: twin.id, at: now, day: scene.release_date });
     // Its item may be old: the next run asks about it.
-    await askedAboutOutdated(host.kv, runOf(pass), item!, scene);
+    await askedAboutOutdated(host.kv, runOf(pass), item, scene);
   }
-  if (!scene) await noLongerLeftOut(host.kv, "merge", next.id);
-  return { done: false, progress: ASKING_AGAIN, continueInMs: await untilNextTurn(host.kv) };
+  await noLongerLeftOut(host.kv, "merge", item.id);
 }
 
 const ASKING_AGAIN = "Merging ThePornDB Scenes StashDB holds: asking again for those a source failed on.";
@@ -1004,7 +1006,7 @@ async function mergeStep(host: Host, now: number, pass: Pass, keys: { key: strin
   let after = pass.cursor;
   let merged = pass.merged;
   const progressOf = (n: number) => `Merging ThePornDB Scenes StashDB holds: ${scenes(n)} Merged so far.`;
-  const unread = await leftOutOfRun(host, pass);
+  const unread = await withStudios(host, await leftOutOfRun(host, pass));
   for (let made = 0; made < MERGES_A_STEP && k < TWIN_KEYS; ) {
     const twins = await readTwins(host.kv, k);
     const next = Object.keys(twins).sort().find((to) => after === undefined || to > after);
@@ -1070,11 +1072,18 @@ async function twinNow(host: Host, from: string, now: number, stashdb: Catalogue
   return dailyCheckTwin(scene, await stashDbHolds(host, [scene], now, stashdb, { freshPairingsOnly: true, countsAsMatch: mayMatch }));
 }
 
+/** Whether a held Scene's Studio was not paired within the week, so nothing can be told of its twin from its item. */
+async function pairingLapsed(host: Host, item: KindItemInput, now: number): Promise<boolean> {
+  const scene = heldSceneOf(item);
+  return !!scene && sourceOfId(scene.studio!.id) === "theporndb" && (await freshStashDbStudios(host, scene.studio!.id, now)) === null;
+}
+
 /**
  * After the run: the held Scenes noted (by ThePornDB's sync or the daily check) that the last daily
  * check covered (`covered`); later notes wait for the next. Every one is proposed first, then a few
  * are Merged, each only when StashDB still says it is surely its twin (`twinNow`), it is that
- * twin's one proposer, and no Scene ThePornDB fails on may be another (`mayBeTwin`).
+ * twin's one proposer, and no Scene ThePornDB fails on may be another (`mayBeTwin`). One whose Studio's
+ * pairing is over a week old is paired anew by a request to ThePornDB, and waits for the next daily check.
  */
 async function noticedStep(host: Host, now: number, pass: Pass, keys: { key: string; stashdb: CatalogueSource }): Promise<TaskStep> {
   const notes = (await readNotes(host.kv, now)).filter((n) => covered(n.note, pass));
@@ -1084,14 +1093,25 @@ async function noticedStep(host: Host, now: number, pass: Pass, keys: { key: str
   const proposed = await proposeEvery(host.kv, open);
   const unread = await unreadScenes(host);
   let merged = 0;
-  for (const { key, from, note } of notes.slice(0, MERGES_A_STEP)) {
+  for (const [i, { key, from, note }] of notes.slice(0, MERGES_A_STEP).entries()) {
     if (isLong(now)) break;
     if (!done.has(from) && proposed.get(note.to)?.length === 1) {
+      const item = await keptThePornDBItem(host, from);
+      if (item && (await pairingLapsed(host, item, now))) {
+        // It asks ThePornDB: a step of its own, so that waiting for its turn holds no Merge made.
+        if (i > 0) break;
+        const step = await askAgain(host, now, pass, item, keys);
+        if (step && step !== "out" && step !== "down") return step;
+        // No Studio to pair it by any more: no twin can be told for it. Else the last daily check passed its Studio over; the next does not.
+        if (!step && (await pairingLapsed(host, item, now))) await host.kv.delete(key);
+        else await putOff(host.kv, from, (await noteKept.read(host.kv, key)) ?? note, now);
+        return { done: false, progress: ASKING_AGAIN, continueInMs: await untilNextTurn(host.kv) };
+      }
       const made = await orNoted(host, now, { from, to: note.to }, [...proposed.keys()], keys.stashdb, async () => {
         const twin = await keys.stashdb.scene(note.to);
         // One ThePornDB fails on may be its twin too: noted anew, for the next daily check.
         if (twin && unread.some((e) => mayBeTwin(e, twin, now))) {
-          await writeNote(host.kv, from, { ...note, at: now });
+          await putOff(host.kv, from, note, now);
           return "noted";
         }
         return twin !== null && !twin.deleted && (await twinNow(host, from, now, keys.stashdb))?.id === note.to && (await mergeIntoStashDB(host, from, twin, now));
@@ -1173,7 +1193,8 @@ async function dailyCheckStep(host: Host, now: number, pass: Pass, keys: { stash
   let checking = pass.checking;
   if (!checking) {
     await mendRedirects(host);
-    const days = [...new Set((await readNotes(host.kv, now)).flatMap((n) => (n.note.at < now ? [n.note.day] : [])))];
+    // Of those left out too: one is tried again between two checks, and the last must have covered it.
+    const days = [...new Set((await readNotes(host.kv)).flatMap((n) => (n.note.at < now ? [n.note.day] : [])))];
     checking = { startedAt: now, cursor: THEPORNDB_PREFIX, days };
   }
   const since = new Date(checking.startedAt - DAILY_CHECK_DAYS * DAY_MS).toISOString().slice(0, 10);
@@ -1252,8 +1273,13 @@ async function mergeTaskStep(host: Host, now: number): Promise<TaskStep> {
   }
   await afreshIfKeyCameBack(host);
   const keys = await bothKeysHolding(host);
-  const pass: Pass = (await readPass(host)) ?? startedPass(now);
   if (!keys) return { done: true, progress: "Nothing to Merge into StashDB's Scenes." };
+  let pass = await readPass(host);
+  if (!pass) {
+    // Kept at once: what is left out of the run is told by when it started (`leftOutOfRun`).
+    pass = startedPass(now);
+    await savePass(host, pass);
+  }
   try {
     if (pass.done && checkDue(pass, now)) return (pass.checking ? null : ((await hideAgain(host, now, pass)) ?? (await retryLeftOut(host, now, pass, keys)))) ?? await dailyCheckStep(host, now, pass, keys);
     if (pass.done) return await noticedStep(host, now, pass, keys);

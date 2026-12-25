@@ -193,21 +193,25 @@ export class LocalFileStore {
     return out;
   }
 
-  /** Store a file's record, keeping the Scene index in step with its `sceneId`. */
+  /**
+   * Store a file's record, keeping the Scene indexes in step with it. Its new Scene is told before the
+   * record is written, its old one after: stopped on the way, the file is still found under the Scene
+   * its record names (an index entry the record does not bear out is passed over, `indexedFiles`).
+   */
   async put(record: LocalFileRecord): Promise<void> {
-    const key = fileBucket(record.root, record.path);
+    const { root, path } = record;
+    const before = await this.get(root, path);
+    const links = [
+      { index: SCENES, from: sceneOfRecord(before), to: sceneOfRecord(record) },
+      { index: MISSING_SCENES, from: sceneMissing(before), to: sceneMissing(record) },
+      { index: PARTS, from: partOfRecord(before), to: partOfRecord(record) },
+    ].filter(({ from, to }) => from !== to);
+    for (const { index, to } of links) if (to) await this.link(index, to, root, path);
+    const key = fileBucket(root, path);
     const bucket = parse<FileBucket>(await this.kv.get(key));
-    const before = bucket[fileKey(record.root, record.path)];
-    bucket[fileKey(record.root, record.path)] = record;
+    bucket[fileKey(root, path)] = record;
     await this.kv.put(key, JSON.stringify(bucket));
-    await this.relink(SCENES, sceneOfRecord(before), sceneOfRecord(record), record.root, record.path);
-    await this.relink(MISSING_SCENES, sceneMissing(before), sceneMissing(record), record.root, record.path);
-    await this.relink(PARTS, partOfRecord(before), partOfRecord(record), record.root, record.path);
-  }
-
-  private async relink(index: string, before: string | undefined, after: string | undefined, root: string, path: string): Promise<void> {
-    if (before && before !== after) await this.unlink(index, before, root, path);
-    if (after && after !== before) await this.link(index, after, root, path);
+    for (const { index, from } of links) if (from) await this.unlink(index, from, root, path);
   }
 
   /** Forget a file altogether (removed from the library), dropping it from its Scene's files. */
@@ -219,9 +223,9 @@ export class LocalFileStore {
     delete bucket[fileKey(root, path)];
     if (Object.keys(bucket).length > 0) await this.kv.put(key, JSON.stringify(bucket));
     else await this.kv.delete(key);
-    await this.relink(SCENES, sceneOfRecord(before), undefined, root, path);
-    await this.relink(MISSING_SCENES, sceneMissing(before), undefined, root, path);
-    await this.relink(PARTS, partOfRecord(before), undefined, root, path);
+    for (const [index, sceneId] of [[SCENES, sceneOfRecord(before)], [MISSING_SCENES, sceneMissing(before)], [PARTS, partOfRecord(before)]] as const) {
+      if (sceneId) await this.unlink(index, sceneId, root, path);
+    }
     return before;
   }
 
