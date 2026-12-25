@@ -178,7 +178,7 @@ describe("The Rolling window after a Merge", () => {
 
   const touches: [string, (w: Install) => unknown][] = [
     ["played by a Viewer who has not come back", (w) => play(w, FROM(1))],
-    ["played in Ether's own apps", (w) => handle({ method: "POST", path: "/ether/event", body: { events: [{ id: "e", name: "viewer.watch.watched", payload: { itemRef: `pk:community.fizzwhirl.stash-apps:scene:${FROM(1)}` } }] } }, w.h)],
+    ["played in Ether's own apps", (w) => handle({ method: "POST", path: "/ether/event", body: { events: [{ id: "e", name: "viewer.watch.watched", payload: { itemRef: `pk:community.fizzwhirl.adult-scenes:scene:${FROM(1)}` } }] } }, w.h)],
     ["starred in Ether", async (w) => (w.ether.set("40", FROM(1), { favorite: true }), gql(w, "GetVersion", "query GetVersion { version { version } }", {}, "40"))],
     ["in a Pack", (w) => updatePackFileMatch(w.h, "pack-1", { "0": [0.9, FROM(1)] })],
   ];
@@ -213,7 +213,7 @@ describe("The Rolling window after a Merge", () => {
     await mergedByAnEarlierBuild(w);
     await runBackgroundWork(w, 400);
     assert.deepEqual(heldStash(w), [TO(1), TO(2)], "both listed today");
-    await handle({ method: "POST", path: "/ether/event", body: { events: [{ id: "e", name: "viewer.watch.watched", payload: { itemRef: `pk:community.fizzwhirl.stash-apps:scene:${FROM(1)}` } }] } }, w.h);
+    await handle({ method: "POST", path: "/ether/event", body: { events: [{ id: "e", name: "viewer.watch.watched", payload: { itemRef: `pk:community.fizzwhirl.adult-scenes:scene:${FROM(1)}` } }] } }, w.h);
     days(1);
     await runBackgroundWork(w, 400);
     assert.deepEqual(heldStash(w), [TO(1)]);

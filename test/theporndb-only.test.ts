@@ -139,7 +139,7 @@ describe("a ThePornDB-only install", () => {
 
     // Its picture is ThePornDB's, served by Ether's image proxy from the kept item's art.
     const picture = await handle({ method: "GET", path: `/ether/v1/frontend/stash/scene/tpdb-${booty.id}/screenshot`, headers: VIEWER }, w.h);
-    assert.deepEqual((picture as unknown as { art?: unknown }).art, { itemRef: `pk:community.fizzwhirl.stash-apps:scene:tpdb-${booty.id}`, role: "poster" });
+    assert.deepEqual((picture as unknown as { art?: unknown }).art, { itemRef: `pk:community.fizzwhirl.adult-scenes:scene:tpdb-${booty.id}`, role: "poster" });
     assert.equal(w.kept()[0]!.art?.[0]?.url, "https://cdn.theporndb.net/scene/1/background.jpg");
 
     // Play: the indexers' Release Matches it by Studio, date and Performer.

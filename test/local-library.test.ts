@@ -87,7 +87,7 @@ describe("the first Local file", () => {
     await scan(host, db);
     // StashFlow's Play: the adapter's stream route hands Ether the item, and Ether asks the resolver.
     const stream = await stashRoute(host, { method: "GET", path: `/scene/${SCENE_ID}/stream` });
-    assert.equal(stream.media?.itemRef, `pk:community.fizzwhirl.stash-apps:scene:${SCENE_ID}`);
+    assert.equal(stream.media?.itemRef, `pk:community.fizzwhirl.adult-scenes:scene:${SCENE_ID}`);
     const item = stored(host, SCENE_ID)!;
     assert.equal(item.playable, true, "Ether asks the resolver only for a playable item");
     // A Release a debrid service holds was found for it earlier: the file still goes first.

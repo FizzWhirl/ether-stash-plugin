@@ -1,6 +1,6 @@
 # User guide
 
-How to set up Adult scene apps (Stash), use it, and look things up. The [README](../README.md) is the
+How to set up Adult Scenes, use it, and look things up. The [README](../README.md) is the
 short version. How the add-on works underneath is in [Upkeep](upkeep.md).
 
 > **Adults only (18+, or the age of majority where you live).** This add-on catalogues adult content.
@@ -45,11 +45,11 @@ A few words used throughout:
 
 ## Moving from 1.0
 
-Ether refuses this version as an update over 1.0 ("kind was removed"), because the Performers library 1.0
-kept in Ether is gone. 1.0 stays installed and working until you reinstall:
+This version has a new name, Adult Scenes. It was "Adult scene apps (Stash)". Ether takes it as another add-on,
+so it does not update 1.0. Remove 1.0 before you install it: while both are on, your apps still reach 1.0.
 
 1. Note your settings. They start again at their defaults, and you are asked for your keys and folders again.
-2. In Ether, open **Plugins** and open the add-on. In its **More actions** menu press **Remove…**.
+2. In Ether, open **Plugins** and open **Adult scene apps (Stash)**. In its **More actions** menu press **Remove…**.
 3. If Ether shows **Undo its changes first**, turn it off. Undoing takes the Catalogue apart a Scene at a
    time, which can take hours. Everything is removed either way.
 4. Press **Remove**, install the new package, and press **Run setup**.

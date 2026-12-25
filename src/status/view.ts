@@ -17,13 +17,13 @@ export interface Row {
  * plain link (`CellLink`, `web/src/viewspec/cells.tsx`, v0.4.2-beta.10), so the console's own `/ether`
  * is part of it. A plugin's pages are in no menu of Ether's, so each links to the others.
  */
-const PAGES = "/ether/p/community.fizzwhirl.stash-apps";
+const PAGES = "/ether/p/community.fizzwhirl.adult-scenes";
 export const PLACES = {
   status: { link: "Status", href: `${PAGES}/status` },
   local: { link: "Local library", href: `${PAGES}/local-library` },
   diagnostics: { link: "Diagnostics", href: `${PAGES}/diagnostics` },
   integrations: { link: "Integrations", href: "/ether/services" },
-  setup: { link: "Plugin setup", href: "/ether/plugins/installed?plugin=community.fizzwhirl.stash-apps" },
+  setup: { link: "Plugin setup", href: "/ether/plugins/installed?plugin=community.fizzwhirl.adult-scenes" },
 } as const;
 export type Place = keyof typeof PLACES;
 

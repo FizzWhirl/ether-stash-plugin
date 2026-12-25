@@ -8,12 +8,13 @@ Ether it needs when that changes.
 ## [Unreleased]
 
 ThePornDB joins StashDB as a source of Scenes, you choose how much of StashDB to import, and Vela is
-supported. **Moving from 1.0 needs a reinstall.**
+supported. The add-on is now called **Adult Scenes**. **Moving from 1.0 needs a reinstall.**
 
 ### Before you update
 
-- **Ether refuses this version as an update over 1.0** ("kind was removed"). 1.0 stays installed and
-  working until you remove it. The steps are in the user guide, under
+- **Ether takes this version as another add-on,** so it does not update 1.0. Its name was "Adult scene apps
+  (Stash)", and its id is now `community.fizzwhirl.adult-scenes`. Remove 1.0 first: while both are on, your
+  apps still reach 1.0. The steps are in the user guide, under
   [Moving from 1.0](https://github.com/FizzWhirl/ether-stash-plugin/blob/main/docs/user-guide.md#moving-from-10).
 - **You lose** the add-on's settings, keys and chosen folders; every Viewer's Watch history, Favourites,
   ratings, saved filters and playlist entries for these Scenes; the details you gave Local Scenes and the

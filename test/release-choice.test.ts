@@ -144,7 +144,7 @@ describe("the chosen Release's route", () => {
     const { host } = hostWithScene();
     const token = releaseToken(UHD);
     const r = await stashRoute(host, { method: "GET", path: `/scene/${id}/stream.m3u8`, query: { resolution: token } });
-    assert.deepEqual([r.status, r.media], [200, { itemRef: `pk:community.fizzwhirl.stash-apps:scene:${id}`, source: `r-${token}` }]);
+    assert.deepEqual([r.status, r.media], [200, { itemRef: `pk:community.fizzwhirl.adult-scenes:scene:${id}`, source: `r-${token}` }]);
     assert.equal(tokenOfSource(`r-${token}`), token);
   });
 
@@ -163,7 +163,7 @@ describe("the chosen Release's route", () => {
 
   it("is automatic without a token, and refuses a malformed one", async () => {
     const { host } = hostWithScene();
-    assert.deepEqual((await stashRoute(host, { method: "GET", path: `/scene/${id}/stream.m3u8` })).media, { itemRef: `pk:community.fizzwhirl.stash-apps:scene:${id}` });
+    assert.deepEqual((await stashRoute(host, { method: "GET", path: `/scene/${id}/stream.m3u8` })).media, { itemRef: `pk:community.fizzwhirl.adult-scenes:scene:${id}` });
     assert.equal((await stashRoute(host, { method: "GET", path: `/scene/${id}/stream.m3u8`, query: { resolution: "ORIGINAL" } })).status, 404);
     // The `.m3u8` link StashFlow lists now, with `start=` (ignored: the whole file, seeked by range).
     const started = await stashRoute(host, { method: "GET", path: `/scene/${id}/stream.m3u8`, query: { resolution: releaseToken(UHD), start: "123.400" } });

@@ -1,6 +1,6 @@
 <p align="center"><img src="assets/stash.svg" alt="Stash logo" width="96"></p>
 
-# Adult scene apps (Stash) for Ether
+# Adult Scenes for Ether
 
 [![ci](https://github.com/FizzWhirl/ether-stash-plugin/actions/workflows/ci.yml/badge.svg)](https://github.com/FizzWhirl/ether-stash-plugin/actions/workflows/ci.yml)
 [![release](https://img.shields.io/github/v/release/FizzWhirl/ether-stash-plugin?include_prereleases&sort=semver)](https://github.com/FizzWhirl/ether-stash-plugin/releases)
@@ -44,17 +44,17 @@ It hosts and ships no content.
 
 ## Install
 
-1. Download `stash-apps-<version>.etherpkg` from the
+1. Download `adult-scenes-<version>.etherpkg` from the
    [latest release](https://github.com/FizzWhirl/ether-stash-plugin/releases/latest).
 2. In Ether, open **Plugins**, press **Add**, then **Upload a file**. Choose the package and approve the
    [permissions](#permissions).
 3. Press **Run setup** and follow its steps. They take about fifteen minutes.
 
-**Updating from 1.0?** That needs a reinstall, which loses your settings and history: read
+**Updating from 1.0,** "Adult scene apps (Stash)"? That needs a reinstall, which loses your settings and history: read
 [Moving from 1.0](docs/user-guide.md#moving-from-10) first.
 
-To check a download, run `sha256sum -c stash-apps-<version>.etherpkg.sha256`, or
-`gh attestation verify stash-apps-<version>.etherpkg -R FizzWhirl/ether-stash-plugin`.
+To check a download, run `sha256sum -c adult-scenes-<version>.etherpkg.sha256`, or
+`gh attestation verify adult-scenes-<version>.etherpkg -R FizzWhirl/ether-stash-plugin`.
 
 ## Documentation
 

@@ -1347,7 +1347,7 @@ describe("media routes", () => {
   it("have Ether serve a Scene's stream at the adapter's own address, re-checking the viewer on every range", async () => {
     const { host } = hostWithLibrary();
     const id = realScenes[0]!.id;
-    const ref = `pk:community.fizzwhirl.stash-apps:scene:${id}`;
+    const ref = `pk:community.fizzwhirl.adult-scenes:scene:${id}`;
     const r = await stashRoute(host, { method: "GET", path: `/scene/${id}/stream` });
     assert.deepEqual([r.status, r.media], [200, { itemRef: ref }]);
     // A Release chosen in StashFlow's menu opens alone (its source, ether#661).

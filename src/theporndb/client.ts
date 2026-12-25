@@ -34,7 +34,7 @@ import { LEAST_FETCH_MS, pause } from "../lookups/wait.ts";
 
 export const THEPORNDB_API = "https://api.theporndb.net";
 /** Names the add-on to ThePornDB, as the measured requests did. */
-export const USER_AGENT = "Ether add-on (stash-apps)";
+export const USER_AGENT = "Ether add-on (adult-scenes)";
 /** ThePornDB serves no more a page. */
 export const PER_PAGE = 25;
 /** Every ThePornDB list stops here. */

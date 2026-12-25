@@ -44,7 +44,7 @@ const step = async (h: MemoryHost, key: string) => ((await handle({ method: "GET
 const wizard = async (h: MemoryHost, name: "connected" | "play") => (await post(h, `/ether/v1/setup/${name}`, {})).ok as boolean;
 
 const watched = (source: string, id = SCENE, name = "viewer.watch.progress") => ({
-  events: [{ id: "e1", name, payload: { viewerId: 1, itemRef: `pk:community.fizzwhirl.stash-apps:${KIND}:${id}`, source, surface: "vela" } }],
+  events: [{ id: "e1", name, payload: { viewerId: 1, itemRef: `pk:community.fizzwhirl.adult-scenes:${KIND}:${id}`, source, surface: "vela" } }],
 });
 const kodi = (h: MemoryHost, id: string) => post(h, `${ADAPTER_PREFIX}/graphql`, { query: "query findScene($id: ID) { findScene(id: $id) { id title paths { stream screenshot } } }", variables: { id } }, { "X-Ether-Viewer": "7" });
 const kodiLists = (h: MemoryHost) => post(h, `${ADAPTER_PREFIX}/graphql`, { query: "query findScenes($filter: FindFilterType) { findScenes(filter: $filter) { count scenes { id title } } }", variables: { filter: { page: 1, per_page: 25 } } }, { "X-Ether-Viewer": "7" });
@@ -129,7 +129,7 @@ describe("the steps' words", () => {
   const body = (key: string) => steps.find((s) => s.key === key)!.body;
 
   it("name every app, and tell nobody to skip the Play", async () => {
-    assert.match(body("stashflow"), /StashFlow: add it as a server\. Kodi: see \[Connecting Kodi\]\([^)]*#connecting-kodi\)\. Vela/);
+    assert.match(body("stashflow"), /StashFlow: add it as a server\. Kodi: \[see guide\]\([^)]*#connecting-kodi\)\. Vela/);
     assert.doesNotMatch(body("play"), /StashFlow|skip/);
     assert.match((await post(await install(), "/ether/v1/setup/connected", {})).detail, /StashFlow, Kodi or Vela/);
   });

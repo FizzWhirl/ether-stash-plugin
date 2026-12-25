@@ -141,7 +141,7 @@ describe("a Local Scene", () => {
     const ctx = setup({ [FILE]: video(1260) });
     await scan(ctx.host, ctx.db);
     const stream = await stashRoute(ctx.host, { method: "GET", path: `/scene/${LOCAL}/stream` });
-    assert.equal(stream.media?.itemRef, `pk:community.fizzwhirl.stash-apps:scene:${LOCAL}`);
+    assert.equal(stream.media?.itemRef, `pk:community.fizzwhirl.adult-scenes:scene:${LOCAL}`);
     const item = ctx.host.storedItems("scene").find((i) => i.id === LOCAL)!;
     assert.equal(item.playable, true);
     const played = (await resolve(ctx.host, { item })) as { sources: { pattern: string; path: string; mime: string }[] };

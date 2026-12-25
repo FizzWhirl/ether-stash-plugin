@@ -313,6 +313,11 @@ describe("the settings' and set-up's texts", () => {
     within(setup.closing, 200, "closing");
   });
 
+  // Ether v0.4.2-beta.10 refuses the package past it, links' addresses counted: a longer add-on id was enough (#213).
+  it("keep a set-up step's body within the 300 characters Ether takes", () => {
+    for (const s of setup.steps) assert.ok(s.body.length <= 300, `${s.key}: ${s.body.length} characters`);
+  });
+
   it("are short on the Status page's set-up checklist too: each step's instruction at most 200 characters", () => {
     const sets: SetupFacts[] = [
       { keySaved: false, thePornDBKeySaved: false, record: { v: 1 } },
