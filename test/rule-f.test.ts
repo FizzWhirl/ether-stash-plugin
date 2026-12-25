@@ -223,18 +223,21 @@ describe("the scene-code shortcut", () => {
     }
   });
 
-  it("reads AI after a space or a hyphen in a release name, but not a Performer's name", () => {
+  it("gives a release name with AI set apart to the plain title and to the AI one, and a joined AI to the AI one alone", () => {
     const whole = titled("QXZV-633: Harbour Lights");
     const remaster = titled("Qxzv-633Ai: Harbour Lights");
-    for (const name of ["QXZV-633 AI x", "[FHD] QXZV-633-AI", "QXZV-00633_AI.mp4"]) {
+    for (const name of ["QXZV-633 AI Upscaled 4K", "QXZV-633 AI Enhanced", "QXZV-633 AI KAWA x", "[FHD] QXZV-633-AI", "QXZV-00633_AI.mp4"]) {
+      assert.ok(codeMatches(whole, name), name);
       assert.ok(codeMatches(remaster, name), name);
+    }
+    for (const name of ["QXZV-633AI x", "[FHD] qxzv-00633ai.mp4"]) {
       assert.ok(!codeMatches(whole, name), name);
+      assert.ok(codeMatches(remaster, name), name);
     }
     for (const name of ["QXZV-633 Ai Kawa x", "QXZV-633 AIM x", "QXZV-633-A x"]) {
       assert.ok(codeMatches(whole, name), name);
       assert.ok(!codeMatches(remaster, name), name);
     }
-    assert.ok(codeMatches({ ...whole, performers: ["Ai Kawa"] }, "QXZV-633 AI KAWA x"));
   });
 
   it("trusts only codes with letters and digits, at least 5 characters", () => {

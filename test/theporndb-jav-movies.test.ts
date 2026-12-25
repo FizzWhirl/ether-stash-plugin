@@ -292,6 +292,23 @@ describe("JAV titles and movies from ThePornDB", () => {
     }
   }));
 
+  it("looks a release with AI set apart up by the plain code first, by the AI one only when that finds nothing", withClock(T0, async () => {
+    const plain = entry(7, "JAV", "QXZV-633: Harbour Lights", kmp, "2025-01-10", "qxzv-633");
+    const remaster = entry(8, "JAV", "Qxzv-633Ai: Harbour Lights", kmp, "2026-12-10", "qxzv-633ai");
+    const run = async (title: string, listed: TpdbScene[]) => {
+      const w = install({ jav: true });
+      w.tpdb.jav = listed;
+      w.indexed.push({ title, infoHash: "a".repeat(40), seeders: 10, indexer: "x", cached: true });
+      await runBackgroundWork(w);
+      return { kept: keptTitles(w), asked: asked(w, "/jav") };
+    };
+    assert.deepEqual((await run("QXZV-633 AI KAWA 1080p", [remaster, plain])).kept, [plain.title]);
+    assert.deepEqual((await run("QXZV-633 AI 1080p", [remaster])).kept, [remaster.title]);
+    assert.deepEqual((await run("QXZV-633AI 1080p", [plain])).kept, []);
+    const [apart, without] = [await run("QXZV-633 AI 1080p", []), await run("QXZV-633 1080p", [])];
+    assert.equal(apart.asked, without.asked + 1, "one request more, after the plain code's");
+  }));
+
   it("leaves out a movie dated far ahead, as ThePornDB dates some (3024-01-03)", withClock(T0, async () => {
     const w = install({ movies: true });
     w.tpdb.movies.push(entry(8, "Movie", "Chemistry Of The Future", bellesa, "3024-01-03", "9999999"));

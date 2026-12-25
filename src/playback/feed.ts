@@ -75,7 +75,7 @@ import { creatorSiteLeftOut, keepThePornDBScenes, readCreatorSites } from "../th
 import { stashDbKeyRemoved } from "../theporndb/key-removed.ts";
 import { readThePornDBKey, thePornDBFor } from "../theporndb/key.ts";
 import { StashDBError } from "../stashdb/client.ts";
-import { codeSearches, releaseProductCode, listsKept } from "../theporndb/jav-movies.ts";
+import { codeSearches, releaseProductCodes, listsKept } from "../theporndb/jav-movies.ts";
 import { sameProductCode } from "../matching/product-code.ts";
 import { kvIds, thePornDBSourceFor } from "../theporndb/source.ts";
 import type { HintCandidate } from "../hints/catalogues.ts";
@@ -272,7 +272,7 @@ export async function feedStep(host: Host, now = Date.now(), clock: () => number
   const sources = catalogueSources({ stashdb: db, theporndb: tpdb, ids: kvIds(host.kv) });
   // Where a release named by a product code is looked up, while the Owner keeps JAV titles: ThePornDB's JAV list.
   const javList = tpdb && (await listsKept(host)).includes("jav") ? thePornDBSourceFor(host, tpdb, { list: "jav" }) : null;
-  const named = (title: string, maxAgeDays?: number) => !!sceneName(title, now, maxAgeDays) || (javList !== null && releaseProductCode(title) !== null);
+  const named = (title: string, maxAgeDays?: number) => !!sceneName(title, now, maxAgeDays) || (javList !== null && releaseProductCodes(title).length > 0);
   const run = (s.run ??= emptyRun());
   takeRetriesDue(s, now);
   if (s.queue.length === 0 && (s.stashIds?.length ?? 0) === 0 && now >= (readDueAt(s) ?? now)) {
@@ -498,17 +498,16 @@ async function daysMatches(source: Pick<CatalogueSource, "scenesOn"> & { name?: 
  * ThePornDB's JAV list (`theporndb/jav-movies.ts`) by the code as the release writes it, then as
  * ThePornDB pads it (`SAVR-00242`), a request each. ThePornDB's search is fuzzy (`SAVR-1242` answered 29 rows, mostly the label's other titles, 2026-12-19), so a row is taken only when its
  * code is the release's code (`sameProductCode`): never on its Performers, title or Studio alone,
- * as rule (f)'s other steps would. Null when the name starts with no code or none has it. A search
+ * as rule (f)'s other steps would. A name with `AI` apart after its number is looked up by the plain code first, then by the AI title's. Null when the name starts with no code or none has it. A search
  * that found it is not counted as done: when the find cannot be kept yet (StashDB unreachable), it
  * is found again.
  */
 async function javTitleOfRelease(jav: CatalogueSource, queued: QueuedRelease): Promise<StashScene | null> {
   const title = queued.title ?? "";
-  const code = releaseProductCode(title);
-  if (!code) return null;
-  const searches = codeSearches(code);
+  const searches = releaseProductCodes(title).flatMap((code) => codeSearches(code).map((query) => ({ query, code })));
   for (let i = queued.codeSearchesDone ?? 0; i < searches.length; i++) {
-    const found = (await jav.search(searches[i]!, PER_PAGE)).filter((sc) => !sc.deleted && sameProductCode(sc.code, code));
+    const { query, code } = searches[i]!;
+    const found = (await jav.search(query, PER_PAGE)).filter((sc) => !sc.deleted && sameProductCode(sc.code, code));
     const best = scenesItNames(found, sceneFacts, title)[0] ?? found[0];
     if (best) return best;
     queued.codeSearchesDone = i + 1;

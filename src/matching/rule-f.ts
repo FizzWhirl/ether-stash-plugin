@@ -323,11 +323,10 @@ export function codeMatches(scene: SceneFacts, release: string, file = false): b
   // StashDB's code, and a code-shaped start of the title (`MIDE-709: …`, `product-code.ts`).
   // ThePornDB's title says its code again, its number maybe split (`productCode`): the code is enough.
   const candidates = [scene.code, scene.code && productCode(null, scene.title) === scene.code ? null : titleCode(scene.title)];
-  const aiNamed = scene.performers.some((n) => words(n).includes("ai"));
   return candidates.some((code) => {
     const parts = trustedCode(code);
     if (!parts || parts.length === 0) return false;
-    const carried = nameCarriesCode(code!, release, { file, aiNamed });
+    const carried = nameCarriesCode(code!, release, file);
     if (carried !== null) return carried;
     if (present.includes(parts.join(""))) return true;
     for (let i = 0; i + parts.length <= present.length; i++) {

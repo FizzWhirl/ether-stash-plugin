@@ -5,7 +5,7 @@
 //
 // - **A JAV title** is a Scene whose Studio is its label (ThePornDB's site) and whose code is its
 //   product code (`matching/product-code.ts`); the feed finds it by a release's code
-//   (`releaseProductCode`) and takes it only when the two codes are the same code.
+//   (`releaseProductCodes`) and takes it only when the two codes are the same code.
 // - **A movie** is one long Scene, not linked to the Scenes inside it.
 // - **A JAV title among the movies** is never kept: `/movies` holds some JAV titles too, typed
 //   "Movie" (`Ssis-196 - …`, `external_id` `ssis-196`), each a second copy of one on `/jav`
@@ -18,7 +18,7 @@ import { readSettings } from "../catalogue/scope.ts";
 import type { Host, KindItemInput } from "../host.ts";
 import { hasDate } from "../matching/rule-f.ts";
 import { SCENE_TYPE_FIELD } from "../catalogue/item.ts";
-import { productCode, releaseCode, sameProductCode } from "../matching/product-code.ts";
+import { productCode, releaseCodes, sameProductCode } from "../matching/product-code.ts";
 import type { SceneType, StashScene } from "../stashdb/client.ts";
 import type { TpdbScene } from "./client.ts";
 
@@ -68,17 +68,18 @@ export function sceneKindOf(s: Pick<TpdbScene, "type" | "title" | "external_id">
 const YEAR = /^(?:19|20)\d\d$/;
 
 /**
- * The product code a release name starts with (`SAVR-242 …`, `[FHD] MIDE-709 …`), as
- * `product-code.ts` writes it; null when none, or when its number reads as a year and the name has a date (a
- * Studio and its year, `Studio-2025 01 10 …`).
+ * The product codes a release name starts with (`SAVR-242 …`, `[FHD] MIDE-709 …`), the likelier
+ * first, as `product-code.ts` writes them: one, or two when `AI` stands apart after the number.
+ * Empty when none, or when its number reads as a year and the name has a date (a Studio and its
+ * year, `Studio-2025 01 10 …`).
  */
-export function releaseProductCode(release: string): string | null {
-  const read = releaseCode(release);
-  return !read || (YEAR.test(read.number) && hasDate(release)) ? null : read.code;
+export function releaseProductCodes(release: string): string[] {
+  const read = releaseCodes(release);
+  return !read || (YEAR.test(read.number) && hasDate(release)) ? [] : read.codes;
 }
 
 /**
- * What ThePornDB's JAV search is asked for a code (`releaseProductCode`'s): as releases write it,
+ * What ThePornDB's JAV search is asked for a code (one of `releaseProductCodes`): as releases write it,
  * then padded to five digits as ThePornDB keeps it. It pads none with a part, letters or a grouped label.
  */
 export function codeSearches(code: string): string[] {

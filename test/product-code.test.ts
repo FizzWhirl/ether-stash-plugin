@@ -4,7 +4,7 @@
 import { strict as assert } from "node:assert";
 import { describe, it } from "node:test";
 import { productCode, sameProductCode, titleCode } from "../src/matching/product-code.ts";
-import { codeSearches, releaseProductCode } from "../src/theporndb/jav-movies.ts";
+import { codeSearches, releaseProductCodes } from "../src/theporndb/jav-movies.ts";
 
 const readsAs = (cases: Record<string, string | null>, read: (s: string) => string | null) => {
   for (const [given, code] of Object.entries(cases)) assert.equal(read(given), code, given);
@@ -65,8 +65,6 @@ describe("the product code a release name starts with", () => {
   it("is read in the same shapes, a dashed part always a part", () => {
     readsAs({
       "[FHD] QXZV-633AI x": "QXZV-633AI",
-      "QXZV-633 AI x": "QXZV-633AI",
-      "QXZV-633-AI x": "QXZV-633AI",
       "QXZV-633 Ai Kawa x": "QXZV-633",
       "QXZV-0751 x": "QXZV-751",
       "QXZV-012-02 x": "QXZV012-02",
@@ -74,7 +72,13 @@ describe("the product code a release name starts with", () => {
       "QX2-ABC-1234567 x": "QX2-ABC-1234567",
       "QXZV-1080p x": null,
       "QXZV-2025 01 10 x": null,
-    }, releaseProductCode);
+    }, (s) => releaseProductCodes(s)[0] ?? null);
+  });
+
+  it("is the plain one, then the AI one, when AI stands apart", () => {
+    for (const name of ["QXZV-633 AI KAWA x", "[FHD] QXZV-633-AI x", "QXZV-0633 AI"]) assert.deepEqual(releaseProductCodes(name), ["QXZV-633", "QXZV-633AI"], name);
+    for (const name of ["QXZV-633 Ai Kawa x", "QXZV-633 AIM x"]) assert.deepEqual(releaseProductCodes(name), ["QXZV-633"], name);
+    assert.deepEqual(releaseProductCodes("QXZV-633AI x"), ["QXZV-633AI"]);
   });
 
   it("is searched padded to five digits too, unless it has a part, letters or a grouped label", () => {
