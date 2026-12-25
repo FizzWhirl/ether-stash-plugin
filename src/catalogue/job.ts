@@ -35,7 +35,8 @@ import {
 } from "../stashdb/sync.ts";
 import { deletedScenesLeave } from "../local/deleted.ts";
 import { LocalFileStore } from "../local/store.ts";
-import { putMakingRoom, ReleaseStore } from "../playback/store.ts";
+import { putMakingRoom } from "../making-room.ts";
+import { ReleaseStore } from "../playback/store.ts";
 import { preparesAhead, PREWARM_PER_SYNC, queueForPrewarm } from "../playback/prewarm-queue.ts";
 import { filterKey, filtersOfKey, hasScope, keepScene, keepsAllOf, MIXED_FILTER_KEY, onlyScopeDateNarrowed, readFilters, scopeKeepsAllOf, withoutScopeDate, type CatalogueFilters } from "./filters.ts";
 import { heldSceneIds } from "./held-item.ts";

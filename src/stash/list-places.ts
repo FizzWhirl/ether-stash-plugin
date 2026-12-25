@@ -55,7 +55,7 @@ interface Stretch {
   end?: true;
 }
 
-interface Places {
+interface ListPlaces {
   /** When they were begun, and last used. */
   at: number;
   used: number;
@@ -90,30 +90,30 @@ export function answeredPage<T>(page: ListPage<T>): ListPage<T> {
   return page;
 }
 
-type Bucket = Record<string, Places>;
+type Bucket = Record<string, ListPlaces>;
 
 const keyOf = (list: string) => sha256Hex(list).slice(0, 32);
 const bucketOf = (key: string) => `${PLACES_PREFIX}${fnvBucket(key)[0]}`;
 const readBucket = async (host: Host, key: string): Promise<Bucket> =>
   (await readJSON<Bucket>(host.kv, bucketOf(key), (v) => typeof v === "object" && !Array.isArray(v)).catch(() => null)) ?? {};
 
-const reached = (s: Stretch) => s.kept[s.kept.length - 1]!;
+const keptSoFar = (s: Stretch) => s.kept[s.kept.length - 1]!;
 const nextBatch = (s: Stretch) => s.first + s.kept.length - 1;
-const covers = (s: Stretch, from: number) => from >= s.kept[0]! && from <= reached(s);
+const covers = (s: Stretch, from: number) => from >= s.kept[0]! && from <= keptSoFar(s);
 
 /** Rows left out of the batches read from the start. */
-const leftOut = (p: Places, size: number) => Math.max(0, Math.min(p.total, (nextBatch(p.start) - 1) * size) - reached(p.start));
+const leftOut = (p: ListPlaces, size: number) => Math.max(0, Math.min(p.total, (nextBatch(p.start) - 1) * size) - keptSoFar(p.start));
 
 /** The list's count: exact once read from its start to its end, else the source's less the rows known left out. */
-const countOf = (p: Places, size: number) => (p.start.end ? reached(p.start) : Math.max(0, p.total - leftOut(p, size)));
+const countOf = (p: ListPlaces, size: number) => (p.start.end ? keptSoFar(p.start) : Math.max(0, p.total - leftOut(p, size)));
 
-async function readPlaces(host: Host, list: string): Promise<Places | null> {
+async function readListPlaces(host: Host, list: string): Promise<ListPlaces | null> {
   const key = keyOf(list);
   const p = (await readBucket(host, key))[key];
   return p && Date.now() - p.at < PLACES_KEEP_MS ? p : null;
 }
 
-async function keepPlaces(host: Host, list: string, places: Places): Promise<void> {
+async function keepListPlaces(host: Host, list: string, places: ListPlaces): Promise<void> {
   const key = keyOf(list);
   try {
     const now = Date.now();
@@ -129,7 +129,7 @@ async function keepPlaces(host: Host, list: string, places: Places): Promise<voi
 
 /** How many rows a list has, as far as its pages have told: `all` when none was read. */
 export async function knownCount(host: Host, list: string, all: number, size: number): Promise<number> {
-  const p = await readPlaces(host, list);
+  const p = await readListPlaces(host, list);
   return p ? countOf(p, size) : all;
 }
 
@@ -140,9 +140,9 @@ export async function knownCount(host: Host, list: string, all: number, size: nu
 export async function rowsFrom<R, T>(host: Host, list: string, source: ListSource<R, T>, from: number, want: number): Promise<ListPage<T>> {
   const { size, leftOutFirst } = source;
   const now = Date.now();
-  const known = await readPlaces(host, list);
+  const known = await readListPlaces(host, list);
   const again = known !== null && from === 0 && now - known.at > PLACES_AGAIN_MS;
-  const places: Places = known && !again ? known : { at: now, used: now, total: 0, start: { first: 1, kept: [0] } };
+  const places: ListPlaces = known && !again ? known : { at: now, used: now, total: 0, start: { first: 1, kept: [0] } };
   const out: T[] = [];
   let reads = 0;
   const more = () => reads === 0 || (reads < source.most && Date.now() < source.deadlineMs);
@@ -161,7 +161,7 @@ export async function rowsFrom<R, T>(host: Host, list: string, source: ListSourc
     places.total = got.total;
     const kept = await source.keep(got.rows);
     if (i === s.kept.length - 1) {
-      s.kept.push(reached(s) + kept.length);
+      s.kept.push(keptSoFar(s) + kept.length);
       if (got.rows.length === 0 || n * size >= got.total) s.end = true;
     }
     return kept;
@@ -203,7 +203,7 @@ export async function rowsFrom<R, T>(host: Host, list: string, source: ListSourc
     let first: T[] | null | undefined;
     if (nextBatch(places.start) === 1) first = await batch(places.start, 0);
     if (first !== null) {
-      if (leftOutFirst && reached(places.start) === 0 && !places.start.end) unfinished = !(await findStart(leftOutFirst));
+      if (leftOutFirst && keptSoFar(places.start) === 0 && !places.start.end) unfinished = !(await findStart(leftOutFirst));
       if (!unfinished) stretch = stretchFor(places, from, size, source.most);
     }
     if (stretch) {
@@ -229,7 +229,7 @@ export async function rowsFrom<R, T>(host: Host, list: string, source: ListSourc
     }
   } finally {
     // Also when StashDB fails midway: what was read so far is not asked again.
-    if (nextBatch(places.start) > 1) await keepPlaces(host, list, places);
+    if (nextBatch(places.start) > 1) await keepListPlaces(host, list, places);
   }
   const rows = out.slice(0, want);
   return {
@@ -240,16 +240,16 @@ export async function rowsFrom<R, T>(host: Host, list: string, source: ListSourc
 }
 
 /** The stretch a page is read from: one that holds its first row, or can be read on to it, else a new jump; null past the list's end. */
-function stretchFor(places: Places, from: number, size: number, most: number): Stretch | null {
+function stretchFor(places: ListPlaces, from: number, size: number, most: number): Stretch | null {
   const { start, jump } = places;
   if (covers(start, from) || start.end) return start;
   if (jump && covers(jump, from)) return jump;
   // None kept so far says nothing of the rest: as if all were.
-  const share = reached(start) / ((nextBatch(start) - start.first) * size) || 1;
+  const share = keptSoFar(start) / ((nextBatch(start) - start.first) * size) || 1;
   /** Whether half an answer's batches reach the row, the rest left to fill the page. */
-  const near = (s: Stretch) => (from - reached(s)) / (share * size) <= most / 2;
+  const near = (s: Stretch) => (from - keptSoFar(s)) / (share * size) <= most / 2;
   if (near(start)) return start;
-  if (jump && !jump.end && from > reached(jump) && near(jump)) return jump;
+  if (jump && !jump.end && from > keptSoFar(jump) && near(jump)) return jump;
   const batch = Math.floor(from / (share * size)) + 1;
   if ((batch - 1) * size >= places.total) return null;
   places.jump = { first: batch, kept: [from] };

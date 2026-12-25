@@ -77,7 +77,7 @@
 // longest ago deleted near either limit.
 //
 // The two caches are capped per key, so they cannot grow into the Viewers' share. If a write still
-// fails for quota, `putMakingRoom` (in `playback/store.ts`) drops old Release records and tries once
+// fails for quota, `putMakingRoom` (`making-room.ts`) drops old Release records and tries once
 // more; a cache write that fails is skipped, and a Viewer's write that fails answers a plain error.
 
 import type { KvService, KvUsage } from "./host.ts";

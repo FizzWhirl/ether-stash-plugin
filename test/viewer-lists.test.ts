@@ -14,7 +14,7 @@ import { playEventsDelivered } from "../src/scope/ether-touches.ts";
 import { countLibrary, readCounts } from "../src/stash/counts.ts";
 import { answer, type GraphQLOptions } from "../src/stash/graphql.ts";
 import { findScenes, walkFromForTest } from "../src/stash/paging.ts";
-import { PLUGIN_ID } from "../src/stash/stash-scene.ts";
+import { PLUGIN_ID } from "../src/plugin-id.ts";
 import { ViewerState } from "../src/stash/viewer-state.ts";
 import type { DirectoryQuery, StashScene } from "../src/stashdb/client.ts";
 import { etherBrowse, type EtherBrowse } from "../src/testing/ether-browse.ts";

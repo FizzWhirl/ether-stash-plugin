@@ -9,9 +9,10 @@ Read at review. Judgement calls only: anything mechanical is a check in `npm run
   is claimed at step 3).
 - **A new filter, or a new thing a query carries, is tested on every route a list can take**:
   `sameOnEveryRoute` (`src/testing/every-route.ts`; `test/every-route.test.ts` has one of each
-  kind). Ether's browse, a walk, oldest first and random order each read the query themselves, and
-  a library of a few Scenes takes only the simplest of them: on 2026-11-30 a list with an Age in
-  the Scene listed nothing in random order, after seven reviews of a filter tested on eight Scenes.
+  kind). Ether's browse, a walk, oldest first, random order, a long history and a scrolled list each
+  read the query themselves, and a library of a few Scenes takes only the simplest of them: on
+  2026-11-30 a list with an Age in the Scene listed nothing in random order, after seven reviews of
+  a filter tested on eight Scenes.
 - **A new way for a release to Match is tested with the names that nearly fit**, each refused:
   another Studio whose word starts the same (`TeamSkeetStepSiblings` for `TeamSkeet Selects`), a
   word that is only in the tech tail (`…XviD-iPT.Team`), the date read the other way round

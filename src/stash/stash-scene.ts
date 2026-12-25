@@ -12,6 +12,7 @@ import { containerOf, localMenuLabel, type LocalSource } from "../local/sources.
 import { readJSON } from "../storage.ts";
 import type { Candidate } from "../playback/search.ts";
 import { cardStamp } from "../local/pictures.ts";
+import { PLUGIN_ID } from "../plugin-id.ts";
 import { isLocalSceneId, sourceOfId } from "../catalogue/scene-id.ts";
 import { SVG_CLEANER_VERSION } from "./svg-clean.ts";
 import { ReleaseStore } from "../playback/store.ts";
@@ -323,9 +324,6 @@ export async function storedReleases(host: Host, id: string, now = Date.now()): 
     return [];
   }
 }
-
-/** The plugin id, for Ether item references (`pk:<plugin>:<kind>:<id>`). */
-export const PLUGIN_ID = "community.fizzwhirl.stash-apps";
 
 /**
  * A short-lived Ether ticket URL for a Scene's bytes (`frontend.streamURL`), minted for the

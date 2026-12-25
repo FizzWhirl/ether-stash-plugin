@@ -1,4 +1,6 @@
-// Records kept for good, as JSON under a kv key: Merges, pairings, touches, positions, Viewers' own.
+// Records kept for good, as JSON under a kv key: what cannot be had again by asking for it, such as
+// a Viewer's own history, Favourites and presets, Merges and pairings, matched Packs, folds, the
+// Scenes still waited for, and the set-up record; and how far a task got.
 //
 // Storage answers a read three ways, and only one of them is "nothing there":
 //
@@ -10,13 +12,15 @@
 //   better the next time and a task must not stop on it for good. `change` and `drop` keep what was
 //   there under `damaged/<key>`, one copy a key, so that nothing is lost unseen.
 //
-// A task's position (the syncs', the scan's, Recheck's) is read here too, and written whole with a
+// `change` drops old Release records when storage is full (`making-room.ts`).
+//
+// A task's position (a sync's, the scan's, a feed's, Recheck's) is read here too, and written whole with a
 // plain `put`: a damaged one keeps no copy, as the task begins again and nothing in it is wanted back.
 //
 // `readJSON` (`storage.ts`) is the lenient one, for caches and hints alone.
 
 import type { KvService } from "./host.ts";
-import { putMakingRoom } from "./playback/store.ts";
+import { putMakingRoom } from "./making-room.ts";
 import { isQuotaError } from "./storage.ts";
 
 type Reads = Pick<KvService, "get">;

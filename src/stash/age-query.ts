@@ -66,41 +66,8 @@
 // (`rangesAsExclusions`, applied by `forEther` in `browse-match.ts`).
 
 import { AGE_FIELDS, GENDERS, MAX_AGE, MIN_AGE, UNKNOWN_AGE_GENDERS_FIELD } from "../catalogue/item.ts";
-import type { BrowseFacetAlt, KindBrowseQuery } from "../host.ts";
+import type { AgesAsked, BrowseFacetAlt, KindBrowseQuery } from "../host.ts";
 import { readRange, writeRange } from "./number-range.ts";
-
-/**
- * An Age in the Scene asked of the Performers of some genders: what a list asks, before it is
- * written as a browse. A query carries these as they were asked (`KindBrowseQuery.ages`), and
- * everything that needs them reads them from there: `writeAges` for Ether, the walk and the
- * saved-filter check, `agesCounted` for the Scene counts. Nothing reads an age back out of the
- * ranges written for Ether, so a question cannot be asked here that the counts do not know of.
- */
-export interface AgesAsked {
-  /** StashDB's genders (`AGE_FIELDS`' keys) whose Performers are asked. */
-  genders: string[];
-  /** Every one with a known age is at least `lo` and at most `hi`, and the Scene has one of them with a known age. */
-  lo: number;
-  hi: number;
-  /**
-   * The opposite question ("no men over 50"): none is known to be `lo` to `hi`, and a Scene
-   * without the genders passes. `holes` and `strict` do not apply.
-   */
-  not?: boolean;
-  /**
-   * With `not`, a gender left out altogether ("no men"): the Scene credits no Performer of these
-   * genders, whatever the age and whether or not it is known. `lo` and `hi` are not read.
-   */
-  atAll?: boolean;
-  /**
-   * Ages between `lo` and `hi` that none may have ("not between", "not equals"). Two numbers a
-   * gender cannot say who is between them, so these are asked of the text `ages`: the ages of the
-   * Featured Performers, whatever `genders` says.
-   */
-  holes?: number[];
-  /** A Scene with a Performer of these genders whose age is not known is left out. */
-  strict?: boolean;
-}
 
 /** What an age adds to a browse; each part is merged into the query's own. */
 interface AgeParts {

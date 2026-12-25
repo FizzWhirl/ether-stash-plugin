@@ -252,7 +252,7 @@ const READ_THROUGH = 3;
 /** Orders of stretches an instance holds, by seed and number: of 32,768 one takes about 0.2 s to make. */
 const ORDERS = 4;
 const orders = instanceMemory(() => new Map<string, number[]>());
-function orderOf(host: Host, seed: number, count: number): number[] {
+function stretchOrder(host: Host, seed: number, count: number): number[] {
   const held = orders(host);
   const key = `${seed}|${count}`;
   const order = held.get(key) ?? shuffle(Array.from({ length: count }, (_, i) => i), seeded(seed));
@@ -312,7 +312,7 @@ async function spreadPage(host: Host, browse: Browse, spread: Spread, of: Spread
     return browse(q);
   };
   const stretches = stretchesOf({ places, dates, step, batch, cursor: spread.cursor, browse: inTimeBrowse });
-  const order = orderOf(host, seed, stretches.count);
+  const order = stretchOrder(host, seed, stretches.count);
   const lots = Math.ceil(order.length / STRETCHES);
   const lot = async (n: number): Promise<Item[]> => {
     const together: Item[] = [];
