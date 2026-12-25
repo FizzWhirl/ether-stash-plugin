@@ -130,8 +130,8 @@ export async function testVerdict(host: Host, now = Date.now()): Promise<TestAns
     return { ok: false, message: tpdbNote ? `${message} ${tpdbNote.text}` : message };
   }
 
-  // As the Status page: Ether's own count, and ThePornDB's sync's of those Available, where StashDB's sync gave none.
-  const alone = state?.scenesInEther === undefined && tpdb !== null ? await thePornDBOnlyCounts(host).catch(() => ({}) as ThePornDBOnlyCounts) : {};
+  // As the Status page: Ether's own count, and ThePornDB's sync's of those Available, where StashDB's sync gives none.
+  const alone = tpdb !== null && (key === null || state?.scenesInEther === undefined) ? await thePornDBOnlyCounts(host).catch(() => ({}) as ThePornDBOnlyCounts) : {};
   const { share, synced } = availableAndSynced(state, counts, now, thePornDBSync?.lastFinished, alone);
   const parts = [setupVerdict(progress, { problem: problem?.text, available: share, synced, empty: nothingYet(setupFacts) })];
   let ok = problem?.tone !== "negative";
