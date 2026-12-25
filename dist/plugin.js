@@ -17713,8 +17713,8 @@ Answer with the JSON object only.` }
     let all;
     let count3;
     if (isNewest(query) && !leftOut4) {
-      const got = await newestText(browse, query, void 0, Math.min(MAX_BROWSE, start + limit));
-      all = got.items.slice(0, MAX_BROWSE);
+      const got = await newestText(browse, query, void 0, Math.min(MAX_BROWSE, start + limit), FIRST_LOOK);
+      all = [...got.items, ...got.best].slice(0, MAX_BROWSE);
       count3 = got.ended ? all.length : MAX_BROWSE;
     } else {
       all = sorted(query, leftOut4 ? await textRows(browse, query, leftOut4, answerBy) : (await browse({ ...query, limit: MAX_BROWSE, total: "none" })).items);
@@ -17728,28 +17728,36 @@ Answer with the JSON object only.` }
     const released = asked2 ? asked2.flatMap(([a, b]) => a <= to && b >= from ? [`${Math.max(a, from)}..${Math.min(b, to)}`] : []) : [...hi ? [`${from}..${to}`] : [], ...lo === null ? ["0"] : []];
     return released.length > 0 ? { ...query.facets, released } : null;
   }
-  async function newestText(browse, query, from, rows2) {
-    const ranged = !asksAge(query) && textRoom(query) > 0;
+  async function newestText(browse, query, from, rows2, look) {
+    const read9 = async (lo, hi2) => {
+      const facets = lo === null && hi2 === void 0 ? query.facets : releasedWithin(query, lo, hi2);
+      return facets === null ? [] : sorted(query, (await browse({ ...query, ...facets ? { facets } : {}, limit: MAX_BROWSE, total: "none" })).items);
+    };
+    let sample = await read9(null, from);
+    if (sample.length < MAX_BROWSE || asksAge(query) || textRoom(query) === 0) return { items: sample, best: [], ended: true };
+    let [least, at, held2] = [null, 0, 0];
     const items = [];
     let hi = from;
-    let lo = null;
-    for (; ; ) {
-      const facets = lo === null && hi === void 0 ? query.facets : releasedWithin(query, lo, hi);
-      const got = facets === null ? [] : sorted(query, (await browse({ ...query, ...facets ? { facets } : {}, limit: MAX_BROWSE, total: "none" })).items);
-      if (ranged && got.length >= MAX_BROWSE) {
-        const dayAt = (i) => got[i].released ?? 0;
-        const far = dayAt(Math.min(MAX_BROWSE, Math.max(1, rows2 - items.length)) - 1);
-        const least = lo === null || far > lo ? far : dayAt(0);
-        if (least !== 0 && least !== lo) {
-          lo = least;
-          continue;
-        }
+    for (let reads = 1; reads < MOST_TEXT_READS && (items.length < rows2 || items.at(-1).released === from); reads++) {
+      const upTo = at + (at > 0 ? Math.max(1, Math.floor(RANGE_AIM * at / held2)) : look);
+      const day = sample.slice(at, upTo).filter((i) => i.released && i.released !== least).at(-1)?.released;
+      const lo = upTo < sample.length && day ? day : least;
+      const got = await read9(lo, hi);
+      const full2 = got.length >= MAX_BROWSE;
+      if (full2 && !day && lo === null) return { items: [...items, ...got], best: [], ended: true };
+      if (full2 && got[0].released !== lo) {
+        if (at > 0) look = MAX_BROWSE / 2;
+        [sample, least, at, held2] = [got, lo, 0, 0];
+        continue;
       }
       items.push(...got);
-      if (lo === null) return { items, ended: true };
-      if (items.length >= rows2 && items.at(-1).released !== from) return { items, ended: false };
-      [lo, hi] = [null, lo - 1];
+      if (lo === null) return { items, best: [], ended: true };
+      held2 += got.length;
+      at = sample.findIndex((i) => (i.released ?? 0) < lo);
+      if (at < 0) at = sample.length;
+      hi = lo - 1;
     }
+    return { items, best: sample.slice(at), ended: false };
   }
   async function textFrom(browse, query, { place, rows: rows2 }, { leftOut: leftOut4, answerBy }) {
     const from = typeof place === "number" ? place : void 0;
@@ -17758,8 +17766,11 @@ Answer with the JSON object only.` }
       if (facets === null) return { count: 0, items: [], next: null };
       return { count: 0, items: sorted(query, await textRows(browse, { ...query, ...facets ? { facets } : {} }, leftOut4, answerBy)), next: null };
     }
-    const { items, ended } = await newestText(browse, query, from, rows2);
-    return { count: 0, items, next: ended ? null : items.at(-1).released ?? 0 };
+    const { items, best, ended } = await newestText(browse, query, from, rows2, Math.min(rows2, MOST_LOOK));
+    if (ended) return { count: 0, items, next: null };
+    const all = items.length > 0 && items.at(-1).released !== from ? items : [...items, ...best];
+    const next = all.at(-1)?.released ?? 0;
+    return { count: 0, items: all, next: all.length > 0 && next !== from ? next : null };
   }
   async function findScenesInOrder(host, query, order2, page, perPage) {
     const browse = browser(host);
@@ -17770,7 +17781,7 @@ Answer with the JSON object only.` }
     const start = (Math.max(1, page) - 1) * limit;
     return { count: all.length, items: all.slice(start, start + limit) };
   }
-  var MAX_PER_PAGE, WALK_MIN_SHARE, MAX_WALK_ROWS, WALK_BUDGET_MS, WALK_READ_MS, ETHER_BASE_MS, ETHER_MATCH_MS, etherMs, testWalkFrom, after, cameAfter, LibraryChanged, END_CHECK_BELOW, grown, SAVE_EVERY, isNewest, sorted, NO_DAY, LAST_DAY2;
+  var MAX_PER_PAGE, WALK_MIN_SHARE, MAX_WALK_ROWS, WALK_BUDGET_MS, WALK_READ_MS, ETHER_BASE_MS, ETHER_MATCH_MS, etherMs, testWalkFrom, after, cameAfter, LibraryChanged, END_CHECK_BELOW, grown, SAVE_EVERY, isNewest, sorted, NO_DAY, LAST_DAY2, MOST_TEXT_READS, RANGE_AIM, FIRST_LOOK, MOST_LOOK;
   var init_paging = __esm({
     "src/stash/paging.ts"() {
       "use strict";
@@ -17805,6 +17816,9 @@ Answer with the JSON object only.` }
       isNewest = (query) => sortParts(query).col === "released" && sortParts(query).desc;
       sorted = (query, items) => [...items].sort(comparatorOf(query.sort ?? "released:desc", void 0));
       [NO_DAY, LAST_DAY2] = [-99999999999, 99999999999];
+      MOST_TEXT_READS = 5;
+      RANGE_AIM = 700;
+      [FIRST_LOOK, MOST_LOOK] = [50, 200];
     }
   });
 
