@@ -4,6 +4,7 @@
 
 import { noteLookedUp } from "../scope/seen.ts";
 import type { Host } from "../host.ts";
+import type { StashScene } from "../stashdb/client.ts";
 import { keepThePornDBScenes } from "../theporndb/keep.ts";
 import { noteOutdated } from "../theporndb/outdated.ts";
 import { refused } from "../theporndb/refusals.ts";
@@ -12,50 +13,52 @@ import { stopped, type Task, type TaskStep } from "../work/task.ts";
 import { count } from "../numbers.ts";
 import { readFilters } from "./filters.ts";
 import { keepStashDbScenes, withoutScopeDate } from "./keep-stashdb.ts";
+import { heldSceneItem } from "./held-item.ts";
 import { dueScenes, forgetLate, lateScenes, noteLate } from "./late-scenes.ts";
 import { sourceOfId } from "./scene-id.ts";
 import { installSources } from "./sources.ts";
-import { isTimeout } from "./write-scenes.ts";
+import { EtherWritesNothing } from "./write-scenes.ts";
 
-const DOING = "Trying late Scenes again";
+const DOING = "Saving Scenes again";
 
 export async function lateScenesStep(host: Host, now: number): Promise<TaskStep> {
-  const [id] = dueScenes(await lateScenes(host.kv), now);
-  if (id === undefined) return { done: true, progress: "No late Scene to try again." };
-  const sources = await installSources(host);
+  const listed = await lateScenes(host.kv);
+  const [id] = dueScenes(listed, now);
+  if (id === undefined) return { done: true, progress: "No Scene to save again." };
+  const { list } = listed[id]!;
+  const sources = await installSources(host, list ? { listOf: async () => list } : {});
   // Its key removed: nothing brings it now; the key saved again, its source's walks do.
-  if (!sources.forId(id)) await forgetLate(host.kv, [id]);
-  else {
-    let scene;
-    try {
-      scene = await sources.scene(id);
-    } catch (caught) {
-      const later = refused(caught, DOING);
-      if (later && !later.failed) return later;
-      // Its source fails on this one: one of its tries, so it does not keep the others waiting.
-      await noteLate(host.kv, { written: [], late: [id], untried: [] }, now);
-      throw caught;
-    }
-    try {
-      let written: string[] = [];
-      if (scene && sourceOfId(id) === "theporndb") {
-        const kept = await keepThePornDBScenes(host, [scene], now, { newScenes: true });
-        await noteOutdated(host, [scene], kept.written);
-        written = kept.written.map((i) => i.id);
-      } else if (scene) written = await keepStashDbScenes(host, [scene], withoutScopeDate(await readFilters(host)), now);
-      await noteLookedUp(host, written, now);
-    } catch (caught) {
-      // Ether writes nothing: its try was put off, not counted.
-      if (isTimeout(caught)) return { done: true, failed: true, progress: `${DOING}: Ether writes no Scene in time now.` };
-      const later = refused(caught, DOING);
-      if (later) return later;
-      throw caught;
-    }
-    // Neither written nor late again: gone from its source, or left out now.
-    if (dueScenes(await lateScenes(host.kv), now).includes(id)) await forgetLate(host.kv, [id]);
+  const scene = sources.forId(id) ? () => sources.scene(id) : async () => null;
+  try {
+    await keepAgain(host, id, await scene(), now);
+  } catch (caught) {
+    // Its try was put off, not counted (`noteHeld`).
+    if (caught instanceof EtherWritesNothing) return { done: true, failed: true, progress: `${DOING}: Ether saves no Scene in time now.` };
+    const later = refused(caught, DOING);
+    if (later && !later.failed) return later;
+    // Its source fails on this one: one of its tries, so it does not keep the others waiting.
+    const givenUp = await noteLate(host.kv, { written: [], late: [{ id }], untried: [] }, now);
+    if (givenUp.length > 0) host.log?.(`Gave up saving the Scene ${id} again: ${caught instanceof Error ? caught.message : String(caught)}`);
+    if (later) return later;
+    throw caught;
   }
+  // Neither written nor late again: gone from its source, or left out now.
+  if (dueScenes(await lateScenes(host.kv), now).includes(id)) await forgetLate(host.kv, [id]);
   const left = dueScenes(await lateScenes(host.kv), now).length;
-  return left === 0 ? { done: true, progress: "Tried the late Scenes again." } : { done: false, progress: `${DOING}: ${count(left, "Scene")} to go.`, continueInMs: 0 };
+  return left === 0 ? { done: true, progress: "Saved again the Scenes that were due." } : { done: false, progress: `${DOING}: ${count(left, "Scene")} to go.`, continueInMs: 0 };
+}
+
+/** Keeps the Scene as its source gives it now; one new to the Catalogue starts its Rolling window, as one looked up does. */
+async function keepAgain(host: Host, id: string, scene: StashScene | null, now: number): Promise<void> {
+  if (!scene) return;
+  const isNew = (await heldSceneItem(host, id)) === null;
+  let written: string[];
+  if (sourceOfId(id) === "theporndb") {
+    const kept = await keepThePornDBScenes(host, [scene], now, { newScenes: true });
+    await noteOutdated(host, [scene], kept.written);
+    written = kept.written.map((i) => i.id);
+  } else written = await keepStashDbScenes(host, [scene], withoutScopeDate(await readFilters(host)), now);
+  if (isNew) await noteLookedUp(host, written, now);
 }
 
 const anyDue = async (host: Host, now: number) => dueScenes(await lateScenes(host.kv), now).length > 0;

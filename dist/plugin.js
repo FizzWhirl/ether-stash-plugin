@@ -5864,6 +5864,51 @@
     }
   });
 
+  // src/theporndb/jav-movies.ts
+  async function listsKept(host) {
+    const s = await readSettings(host);
+    return ["scenes", ...s[JAV_SETTING] === true ? ["jav"] : [], ...s[MOVIES_SETTING] === true ? ["movies"] : []];
+  }
+  function listOfItem(item) {
+    const type = item?.fields?.[SCENE_TYPE_FIELD];
+    return typeof type === "string" && type in LIST_OF_TYPE ? LIST_OF_TYPE[type] : "scenes";
+  }
+  function keptKind(scene, lists) {
+    if (scene.listedAmongMovies) return false;
+    return !scene.sceneType || lists.includes(LIST_OF_TYPE[scene.sceneType]);
+  }
+  function sceneKindOf(s) {
+    const t = (s.type ?? "").trim().toLowerCase();
+    const sceneType = Object.keys(LIST_OF_TYPE).find((k) => k.toLowerCase() === t);
+    if (sceneType === "Movie" && javAmongMovies(s)) return { sceneType: "JAV", listedAmongMovies: true };
+    return sceneType ? { sceneType } : {};
+  }
+  function releaseProductCode(release) {
+    const parts = releaseCodeParts(release);
+    if (!parts || YEAR.test(parts.number) && hasDate(release)) return null;
+    return normalCode(parts.label, parts.number);
+  }
+  function codeSearches(code) {
+    const [label, number] = code.split("-");
+    const padded = `${label}-${number.padStart(5, "0")}`;
+    return padded === code ? [code] : [code, padded];
+  }
+  var JAV_SETTING, MOVIES_SETTING, LIST_OF_TYPE, javAmongMovies, YEAR;
+  var init_jav_movies = __esm({
+    "src/theporndb/jav-movies.ts"() {
+      "use strict";
+      init_scope();
+      init_rule_f();
+      init_item();
+      init_product_code();
+      JAV_SETTING = "jav";
+      MOVIES_SETTING = "movies";
+      LIST_OF_TYPE = { JAV: "jav", Movie: "movies" };
+      javAmongMovies = (s) => sameProductCode(titleCode(s.title ?? ""), s.external_id);
+      YEAR = /^(?:19|20)\d\d$/;
+    }
+  });
+
   // src/theporndb/merged.ts
   async function mergedInto(kv, ids) {
     const out = /* @__PURE__ */ new Map();
@@ -5952,9 +5997,9 @@
     const givenUp = [];
     await kept.change(kv, LATE_KEY, (had) => {
       const next = without2(had, written);
-      for (const id of late) {
+      for (const { id, ...from } of late) {
         const was = next[id];
-        if (was?.due === void 0) next[id] = { since: was?.since ?? now, tries: 0, due: now + TRY_AGAIN_MS[0] };
+        if (was?.due === void 0) next[id] = { since: was?.since ?? now, tries: 0, due: now + TRY_AGAIN_MS[0], ...from };
         else if (was.due <= now) {
           const wait = TRY_AGAIN_MS[was.tries + 1];
           if (wait === void 0) {
@@ -5963,8 +6008,8 @@
           } else next[id] = { ...was, tries: was.tries + 1, due: now + wait };
         }
       }
-      for (const id of untried) if (next[id]?.due === void 0) next[id] = { since: now, tries: 0, due: now };
-      if (Object.keys(next).length > LATE_MOST && Object.keys(next).length > Object.keys(had).length) throw new Error(`Ether wrote too many Scenes late: ${LATE_MOST} wait to be tried again`);
+      for (const { id, ...from } of untried) if (next[id]?.due === void 0) next[id] = { since: now, tries: 0, due: now, ...from };
+      if (Object.keys(next).length > LATE_MOST && Object.keys(next).length > Object.keys(had).length) throw new Error(`Ether was too slow to save more than ${LATE_MOST} Scenes, which wait to be saved again`);
       return next;
     });
     return givenUp;
@@ -5977,40 +6022,11 @@
       return { ...without2(had, lapsed2), [id]: was ? { ...was, due: now + HOUR_MS } : { since: now, tries: 0 } };
     });
   }
-  async function writesAnother(host, ids, late, now) {
-    const kinds = kindsOf(host);
-    const since = Math.min(...ids.map((id) => late[id]?.since ?? now));
-    const others = [];
-    for (const from of [ids[0], ""]) {
-      if (others.length > 0) break;
-      const { items } = await kinds.items(KIND, from, OTHERS_READ);
-      others.push(...items.filter((i) => !ids.includes(i.id) && !late[i.id] && !isHiddenFromLists(i) && sameTime(i.etag) !== null));
-    }
-    if (others.length === 0) return now - since >= ALONE_MS;
-    const merged2 = await mergedInto(host.kv, others.map((i) => i.id));
-    for (const other of others.filter((i) => !merged2.has(i.id)).slice(0, OTHERS_WRITTEN)) {
-      try {
-        await kinds.upsert(KIND, [{ ...other, etag: sameTime(other.etag) }]);
-        return true;
-      } catch {
-      }
-    }
-    return false;
-  }
-  function sameTime(etag) {
-    const at = Date.parse(etag ?? "");
-    if (Number.isNaN(at)) return null;
-    const iso = new Date(at).toISOString();
-    return etag === iso ? iso.replace("Z", "+00:00") : iso;
-  }
-  var HOUR_MS, TRY_AGAIN_MS, ALONE_MS, LATE_MOST, HELD_FOR_MS, kept, LATE_KEY, lateScenes, without2, dueScenes, OTHERS_WRITTEN, OTHERS_READ;
+  var HOUR_MS, TRY_AGAIN_MS, ALONE_MS, LATE_MOST, HELD_FOR_MS, kept, LATE_KEY, lateScenes, without2, dueScenes;
   var init_late_scenes = __esm({
     "src/catalogue/late-scenes.ts"() {
       "use strict";
       init_kv_records();
-      init_file_marks();
-      init_merged();
-      init_kind();
       HOUR_MS = 60 * 60 * 1e3;
       TRY_AGAIN_MS = [HOUR_MS, 4 * HOUR_MS, 12 * HOUR_MS];
       ALONE_MS = 24 * HOUR_MS;
@@ -6021,8 +6037,6 @@
       lateScenes = (kv) => kept.read(kv, LATE_KEY);
       without2 = (had, ids) => Object.fromEntries(Object.entries(had).filter(([id]) => !ids.includes(id)));
       dueScenes = (late, now) => Object.entries(late).filter(([, l]) => l.due !== void 0 && l.due <= now).sort(([, a], [, b]) => a.due - b.due).map(([id]) => id);
-      OTHERS_WRITTEN = 2;
-      OTHERS_READ = 20;
     }
   });
 
@@ -6047,10 +6061,14 @@
     await kindsOf(host).upsert(KIND, [sceneItem(scene, { available: when2(available), local: when2(local2) }, filters)]);
   }
   async function rewriteHeld(host, id, state, { keeps = () => true, inHand } = {}) {
-    const item = await heldSceneItem(host, id) ?? (state.available ? inHand : void 0);
+    return writeHeld(host, id, (item) => keeps(item) ? inState(item, state) : null, state.available ? inHand : void 0);
+  }
+  async function writeHeld(host, id, to, inHand) {
+    const item = await heldSceneItem(host, id) ?? inHand;
     if (!item || isHiddenFromLists(item) || (await mergedInto(host.kv, [id])).size > 0) return "none";
-    if (!keeps(item)) return "leftOut";
-    await kindsOf(host).upsert(KIND, [inState(item, state)]);
+    const next = to(item);
+    if (!next) return "leftOut";
+    await kindsOf(host).upsert(KIND, [next]);
     return "written";
   }
   function inState(held2, { available, local: local2 }) {
@@ -6070,6 +6088,7 @@
     const written = /* @__PURE__ */ new Set();
     const late = [];
     const untried = [];
+    const toList = (item) => listOfItem(item) === "scenes" ? { id: item.id } : { id: item.id, list: listOfItem(item) };
     const refusal = async (some) => {
       try {
         await kinds.upsert(KIND, some);
@@ -6084,12 +6103,12 @@
     const oneByOne = async (some, whole4) => {
       for (const item of some) {
         if (late.length >= LATE_A_CALL) {
-          untried.push(item.id);
+          untried.push(toList(item));
           continue;
         }
         const why = whole4 !== void 0 && some.length === 1 ? whole4 : await refusal([item]);
         if (why !== null) {
-          if (isTimeout(why)) late.push({ id: item.id, why });
+          if (isTimeout(why)) late.push({ scene: toList(item), why });
           else leftOut4(item.id, why);
         }
       }
@@ -6098,16 +6117,44 @@
     const whole3 = others.length > 0 ? await refusal(others) : null;
     if (whole3 !== null) await oneByOne(others, whole3);
     await oneByOne(items.filter((i) => listed2[i.id]?.due !== void 0));
-    const lateIds = late.map((l) => l.id);
-    if (lateIds.length > 0) {
-      if (written.size === 0 && !await writesAnother(host, [...lateIds, ...untried], listed2, now)) {
-        await noteHeld(host.kv, lateIds[0], now);
-        throw late[0].why;
+    if (late.length > 0) {
+      if (written.size === 0 && !await writesAnother(host, [...late.map((l) => l.scene.id), ...untried.map((u) => u.id)], listed2, now)) {
+        await noteHeld(host.kv, late[0].scene.id, now);
+        throw new EtherWritesNothing(late[0].why);
       }
-      const givenUp = await noteLate(host.kv, { written: [...written], late: lateIds, untried }, now);
-      for (const { id, why } of late) if (givenUp.includes(id)) leftOut4(id, why);
+      const givenUp = await noteLate(host.kv, { written: [...written], late: late.map((l) => l.scene), untried }, now);
+      for (const { scene, why } of late) if (givenUp.includes(scene.id)) leftOut4(scene.id, why);
     } else if (items.some((i) => listed2[i.id])) await forgetLate(host.kv, [...written]);
     return items.filter((i) => written.has(i.id));
+  }
+  async function writesAnother(host, ids, listed2, now) {
+    const others = [];
+    for (const from of [ids[0], ""]) {
+      if (others.length > 0) break;
+      const { items } = await kindsOf(host).items(KIND, from, OTHERS_READ);
+      others.push(...items.filter((i) => !ids.includes(i.id) && !listed2[i.id] && !isHiddenFromLists(i) && sameTime(i.etag) !== null).map((i) => i.id));
+    }
+    if (others.length === 0) return now - Math.min(...ids.map((id) => listed2[id]?.since ?? now)) >= ALONE_MS;
+    let asked2 = 0;
+    for (const id of others) {
+      if (asked2 >= OTHERS_WRITTEN) break;
+      try {
+        const done = await writeHeld(host, id, (held2) => {
+          const etag = sameTime(held2.etag);
+          return etag === null ? null : { ...held2, etag };
+        });
+        if (done === "written") return true;
+      } catch {
+        asked2++;
+      }
+    }
+    return false;
+  }
+  function sameTime(etag) {
+    const at = Date.parse(etag ?? "");
+    if (Number.isNaN(at)) return null;
+    const iso = new Date(at).toISOString();
+    return etag === iso ? iso.replace("Z", "+00:00") : iso;
   }
   function isItemRejection(caught) {
     const message = caught instanceof Error ? caught.message : String(caught);
@@ -6116,19 +6163,28 @@
   function isTimeout(caught) {
     return /deadline|timeout|timed out/i.test(caught instanceof Error ? caught.message : String(caught));
   }
-  var LATE_A_CALL;
+  var LATE_A_CALL, EtherWritesNothing, OTHERS_WRITTEN, OTHERS_READ;
   var init_write_scenes = __esm({
     "src/catalogue/write-scenes.ts"() {
       "use strict";
       init_file_marks();
       init_store2();
       init_store();
+      init_jav_movies();
       init_merged();
       init_held_item();
       init_item();
       init_kind();
       init_late_scenes();
       LATE_A_CALL = 3;
+      EtherWritesNothing = class extends Error {
+        constructor(cause) {
+          super(cause instanceof Error ? cause.message : String(cause), { cause });
+          this.name = "EtherWritesNothing";
+        }
+      };
+      OTHERS_WRITTEN = 2;
+      OTHERS_READ = 20;
     }
   });
 
@@ -7405,51 +7461,6 @@
     }
   });
 
-  // src/theporndb/jav-movies.ts
-  async function listsKept(host) {
-    const s = await readSettings(host);
-    return ["scenes", ...s[JAV_SETTING] === true ? ["jav"] : [], ...s[MOVIES_SETTING] === true ? ["movies"] : []];
-  }
-  function listOfItem(item) {
-    const type = item?.fields?.[SCENE_TYPE_FIELD];
-    return typeof type === "string" && type in LIST_OF_TYPE ? LIST_OF_TYPE[type] : "scenes";
-  }
-  function keptKind(scene, lists) {
-    if (scene.listedAmongMovies) return false;
-    return !scene.sceneType || lists.includes(LIST_OF_TYPE[scene.sceneType]);
-  }
-  function sceneKindOf(s) {
-    const t = (s.type ?? "").trim().toLowerCase();
-    const sceneType = Object.keys(LIST_OF_TYPE).find((k) => k.toLowerCase() === t);
-    if (sceneType === "Movie" && javAmongMovies(s)) return { sceneType: "JAV", listedAmongMovies: true };
-    return sceneType ? { sceneType } : {};
-  }
-  function releaseProductCode(release) {
-    const parts = releaseCodeParts(release);
-    if (!parts || YEAR.test(parts.number) && hasDate(release)) return null;
-    return normalCode(parts.label, parts.number);
-  }
-  function codeSearches(code) {
-    const [label, number] = code.split("-");
-    const padded = `${label}-${number.padStart(5, "0")}`;
-    return padded === code ? [code] : [code, padded];
-  }
-  var JAV_SETTING, MOVIES_SETTING, LIST_OF_TYPE, javAmongMovies, YEAR;
-  var init_jav_movies = __esm({
-    "src/theporndb/jav-movies.ts"() {
-      "use strict";
-      init_scope();
-      init_rule_f();
-      init_item();
-      init_product_code();
-      JAV_SETTING = "jav";
-      MOVIES_SETTING = "movies";
-      LIST_OF_TYPE = { JAV: "jav", Movie: "movies" };
-      javAmongMovies = (s) => sameProductCode(titleCode(s.title ?? ""), s.external_id);
-      YEAR = /^(?:19|20)\d\d$/;
-    }
-  });
-
   // src/theporndb/source.ts
   function kvIds(kv) {
     const keyOf11 = (k) => `${IDS_PREFIX}${fnvBucket(k.toLowerCase())}`;
@@ -7799,7 +7810,7 @@
       theporndb: tpdbKey ? thePornDBFor(host, tpdbKey) : null,
       ids: kvIds(host.kv),
       // A kept JAV title or movie is read by id from its own list (`listOfItem`).
-      listOf: (id) => keptListOf(host, id)
+      listOf: given.listOf ?? ((id) => keptListOf(host, id))
     });
   }
   var init_sources2 = __esm({
@@ -19580,44 +19591,44 @@ Answer with the JSON object only.` }
   init_numbers();
   init_filters();
   init_keep_stashdb();
+  init_held_item();
   init_late_scenes();
   init_scene_id();
   init_sources2();
   init_write_scenes();
-  var DOING = "Trying late Scenes again";
+  var DOING = "Saving Scenes again";
   async function lateScenesStep(host, now) {
-    const [id] = dueScenes(await lateScenes(host.kv), now);
-    if (id === void 0) return { done: true, progress: "No late Scene to try again." };
-    const sources = await installSources(host);
-    if (!sources.forId(id)) await forgetLate(host.kv, [id]);
-    else {
-      let scene;
-      try {
-        scene = await sources.scene(id);
-      } catch (caught) {
-        const later = refused3(caught, DOING);
-        if (later && !later.failed) return later;
-        await noteLate(host.kv, { written: [], late: [id], untried: [] }, now);
-        throw caught;
-      }
-      try {
-        let written = [];
-        if (scene && sourceOfId(id) === "theporndb") {
-          const kept5 = await keepThePornDBScenes(host, [scene], now, { newScenes: true });
-          await noteOutdated(host, [scene], kept5.written);
-          written = kept5.written.map((i) => i.id);
-        } else if (scene) written = await keepStashDbScenes(host, [scene], withoutScopeDate(await readFilters(host)), now);
-        await noteLookedUp(host, written, now);
-      } catch (caught) {
-        if (isTimeout(caught)) return { done: true, failed: true, progress: `${DOING}: Ether writes no Scene in time now.` };
-        const later = refused3(caught, DOING);
-        if (later) return later;
-        throw caught;
-      }
-      if (dueScenes(await lateScenes(host.kv), now).includes(id)) await forgetLate(host.kv, [id]);
+    const listed2 = await lateScenes(host.kv);
+    const [id] = dueScenes(listed2, now);
+    if (id === void 0) return { done: true, progress: "No Scene to save again." };
+    const { list } = listed2[id];
+    const sources = await installSources(host, list ? { listOf: async () => list } : {});
+    const scene = sources.forId(id) ? () => sources.scene(id) : async () => null;
+    try {
+      await keepAgain(host, id, await scene(), now);
+    } catch (caught) {
+      if (caught instanceof EtherWritesNothing) return { done: true, failed: true, progress: `${DOING}: Ether saves no Scene in time now.` };
+      const later = refused3(caught, DOING);
+      if (later && !later.failed) return later;
+      const givenUp = await noteLate(host.kv, { written: [], late: [{ id }], untried: [] }, now);
+      if (givenUp.length > 0) host.log?.(`Gave up saving the Scene ${id} again: ${caught instanceof Error ? caught.message : String(caught)}`);
+      if (later) return later;
+      throw caught;
     }
+    if (dueScenes(await lateScenes(host.kv), now).includes(id)) await forgetLate(host.kv, [id]);
     const left = dueScenes(await lateScenes(host.kv), now).length;
-    return left === 0 ? { done: true, progress: "Tried the late Scenes again." } : { done: false, progress: `${DOING}: ${count(left, "Scene")} to go.`, continueInMs: 0 };
+    return left === 0 ? { done: true, progress: "Saved again the Scenes that were due." } : { done: false, progress: `${DOING}: ${count(left, "Scene")} to go.`, continueInMs: 0 };
+  }
+  async function keepAgain(host, id, scene, now) {
+    if (!scene) return;
+    const isNew = await heldSceneItem(host, id) === null;
+    let written;
+    if (sourceOfId(id) === "theporndb") {
+      const kept5 = await keepThePornDBScenes(host, [scene], now, { newScenes: true });
+      await noteOutdated(host, [scene], kept5.written);
+      written = kept5.written.map((i) => i.id);
+    } else written = await keepStashDbScenes(host, [scene], withoutScopeDate(await readFilters(host)), now);
+    if (isNew) await noteLookedUp(host, written, now);
   }
   var anyDue = async (host, now) => dueScenes(await lateScenes(host.kv), now).length > 0;
   var lateScenesTask = {
@@ -25210,6 +25221,7 @@ Answer with the JSON object only.` }
 
   // src/scope/removal.ts
   init_kind();
+  init_late_scenes();
   init_item();
   init_scene_id();
   init_filters();
@@ -25591,6 +25603,7 @@ Answer with the JSON object only.` }
     await new ReleaseStore(host).forget(ids);
     await goneFromCatalogue(host.kv, ids);
     await forgetOutdated(host.kv, ids);
+    await forgetLate(host.kv, ids);
   }
   async function removalStep(host, now) {
     if (!await takeTurn(host, "removal", now)) return { done: false, progress: "Removing untouched Scenes: waiting for ThePornDB Scenes to be Merged into StashDB's.", continueInMs: TURN_WAIT_MS };

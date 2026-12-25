@@ -45,6 +45,7 @@
 
 import type { Host, KindItemInput, KvService } from "../host.ts";
 import { KIND } from "../catalogue/kind.ts";
+import { forgetLate } from "../catalogue/late-scenes.ts";
 import { SCENE_LEVEL } from "../catalogue/item.ts";
 import { sourceOfId } from "../catalogue/scene-id.ts";
 import { hasNameLeftOut, NO_FILTERS, filtersIn, readFilters, scopeKeepsAllOf, type CatalogueFilters } from "../catalogue/filters.ts";
@@ -302,6 +303,7 @@ async function removeScenes(host: Host, ids: string[]): Promise<void> {
   await new ReleaseStore(host).forget(ids);
   await goneFromCatalogue(host.kv, ids);
   await forgetOutdated(host.kv, ids);
+  await forgetLate(host.kv, ids);
 }
 
 /** One step of the pass, never beside a step of the Merge task (`turns.ts`): a Scene judged untouched could be Merged into before it is removed. */

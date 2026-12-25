@@ -5,24 +5,22 @@
 // whatever keep, it is forgotten with its tries (`write-scenes.ts`, `writeItems`).
 //
 // **A walk is held while Ether writes nothing at all**: a page of which nothing was written fails, to
-// be asked for again, and no try counts, unless Ether writes another Scene then (`writesAnother`). Two
+// be asked for again, and no try counts, unless Ether writes another Scene then (`writesAnother`, `write-scenes.ts`). Two
 // more things hold it: a full list, and an empty Catalogue, with no other Scene to write, for a day
 // (`ALONE_MS`), after which the Scene is listed as any other.
 //
 // Read once a keep and written only when it changes, by jobs and requests that seldom meet: a change
 // lost to another costs a Scene one more try, or one fewer.
 
-import type { Host, KindItemInput, KvService } from "../host.ts";
+import type { KvService } from "../host.ts";
 import { isKeyed, kvRecords } from "../kv-records.ts";
-import { isHiddenFromLists } from "../local/file-marks.ts";
-import { mergedInto } from "../theporndb/merged.ts";
-import { KIND, kindsOf } from "./kind.ts";
+import type { ThePornDBList } from "../theporndb/jav-movies.ts";
 
 const HOUR_MS = 60 * 60 * 1000;
 /** How long after each late write the Scene is tried again; late after the last, it is given up. */
 const TRY_AGAIN_MS = [HOUR_MS, 4 * HOUR_MS, 12 * HOUR_MS] as const;
 /** The longest a page is held for a Scene when the Catalogue holds no other to tell a busy Ether by. */
-const ALONE_MS = 24 * HOUR_MS;
+export const ALONE_MS = 24 * HOUR_MS;
 /** Scenes listed at most (~90 bytes each); a page that would pass it is held instead. */
 const LATE_MOST = 200;
 /** A note of a page held is dropped after this: nothing asked for the page again. */
@@ -35,15 +33,19 @@ export interface LateScene {
   tries: number;
   /** When it is tried again (ms); absent while the page that brought it is held. */
   due?: number;
+  /** ThePornDB's list it is read from, when not its Scenes: no item held says it of a new one. */
+  list?: ThePornDBList;
 }
-type LateScenes = Record<string, LateScene>;
+/** A Scene to list, and its list. */
+export type ToList = { id: string } & Pick<LateScene, "list">;
+export type LateScenes = Record<string, LateScene>;
 
 const kept = kvRecords<LateScenes>(isKeyed, () => ({}), { dropEmpty: true });
 const LATE_KEY = "catalogue/late-writes";
 
 export const lateScenes = (kv: Pick<KvService, "get">): Promise<LateScenes> => kept.read(kv, LATE_KEY);
 
-/** Forget these Scenes, written or no longer wanted. */
+/** Forget these Scenes: written, no longer wanted, or removed from the Catalogue. */
 export async function forgetLate(kv: KvService, ids: string[]): Promise<void> {
   await kept.change(kv, LATE_KEY, (had) => (ids.some((id) => had[id]) ? without(had, ids) : null));
 }
@@ -59,13 +61,13 @@ export const dueScenes = (late: LateScenes, now: number): string[] =>
  * further; `untried`, for want of time, due at once. Answers those given up. Throws, with nothing
  * noted, when the list has no room.
  */
-export async function noteLate(kv: KvService, { written, late, untried }: { written: string[]; late: string[]; untried: string[] }, now: number): Promise<string[]> {
+export async function noteLate(kv: KvService, { written, late, untried }: { written: string[]; late: ToList[]; untried: ToList[] }, now: number): Promise<string[]> {
   const givenUp: string[] = [];
   await kept.change(kv, LATE_KEY, (had) => {
     const next = without(had, written);
-    for (const id of late) {
+    for (const { id, ...from } of late) {
       const was = next[id];
-      if (was?.due === undefined) next[id] = { since: was?.since ?? now, tries: 0, due: now + TRY_AGAIN_MS[0] };
+      if (was?.due === undefined) next[id] = { since: was?.since ?? now, tries: 0, due: now + TRY_AGAIN_MS[0], ...from };
       else if (was.due <= now) {
         const wait = TRY_AGAIN_MS[was.tries + 1];
         if (wait === undefined) {
@@ -74,8 +76,8 @@ export async function noteLate(kv: KvService, { written, late, untried }: { writ
         } else next[id] = { ...was, tries: was.tries + 1, due: now + wait };
       }
     }
-    for (const id of untried) if (next[id]?.due === undefined) next[id] = { since: now, tries: 0, due: now };
-    if (Object.keys(next).length > LATE_MOST && Object.keys(next).length > Object.keys(had).length) throw new Error(`Ether wrote too many Scenes late: ${LATE_MOST} wait to be tried again`);
+    for (const { id, ...from } of untried) if (next[id]?.due === undefined) next[id] = { since: now, tries: 0, due: now, ...from };
+    if (Object.keys(next).length > LATE_MOST && Object.keys(next).length > Object.keys(had).length) throw new Error(`Ether was too slow to save more than ${LATE_MOST} Scenes, which wait to be saved again`);
     return next;
   });
   return givenUp;
@@ -89,44 +91,4 @@ export async function noteHeld(kv: KvService, id: string, now: number): Promise<
     const lapsed = Object.keys(had).filter((x) => had[x]!.due === undefined && now - had[x]!.since > HELD_FOR_MS);
     return { ...without(had, lapsed), [id]: was ? { ...was, due: now + HOUR_MS } : { since: now, tries: 0 } };
   });
-}
-
-/** Other Scenes written to tell, at most: one may be always late itself. */
-const OTHERS_WRITTEN = 2;
-const OTHERS_READ = 20;
-
-/**
- * Whether Ether writes Scenes at all, when it wrote none of `ids` in time: asked by writing another
- * Scene it holds as it is, but for its time of change spelled the other way (`sameTime`), since Ether
- * skips a write that changes nothing (`itemContentHash`, `internal/pluginitems/upsert_hash.go`,
- * v0.4.2-beta.10). In an empty Catalogue, only once `since` is a day ago.
- */
-export async function writesAnother(host: Host, ids: string[], late: LateScenes, now: number): Promise<boolean> {
-  const kinds = kindsOf(host);
-  const since = Math.min(...ids.map((id) => late[id]?.since ?? now));
-  const others: KindItemInput[] = [];
-  for (const from of [ids[0]!, ""]) {
-    if (others.length > 0) break;
-    const { items } = await kinds.items(KIND, from, OTHERS_READ);
-    others.push(...items.filter((i) => !ids.includes(i.id) && !late[i.id] && !isHiddenFromLists(i) && sameTime(i.etag) !== null));
-  }
-  if (others.length === 0) return now - since >= ALONE_MS;
-  const merged = await mergedInto(host.kv, others.map((i) => i.id));
-  for (const other of others.filter((i) => !merged.has(i.id)).slice(0, OTHERS_WRITTEN)) {
-    try {
-      await kinds.upsert(KIND, [{ ...other, etag: sameTime(other.etag)! }]);
-      return true;
-    } catch {
-      // Not written either: the next one, or none.
-    }
-  }
-  return false;
-}
-
-/** The same time in another spelling (`Z` or `+00:00`); null for what is no time. */
-function sameTime(etag: string | undefined): string | null {
-  const at = Date.parse(etag ?? "");
-  if (Number.isNaN(at)) return null;
-  const iso = new Date(at).toISOString();
-  return etag === iso ? iso.replace("Z", "+00:00") : iso;
 }

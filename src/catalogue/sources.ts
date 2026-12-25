@@ -49,9 +49,9 @@ export function catalogueSources(parts: { stashdb?: StashDB | null; theporndb?: 
 
 /**
  * The sources the install's saved keys give; a StashDB client handed in (tests) stands for StashDB's
- * key, and `stashdb: null` for none.
+ * key, and `stashdb: null` for none. `listOf`: ThePornDB's list of a Scene the Catalogue does not hold.
  */
-export async function installSources(host: Host, given: { stashdb?: StashDB | null } = {}): Promise<CatalogueSources> {
+export async function installSources(host: Host, given: { stashdb?: StashDB | null; listOf?: ThePornDBSourceOptions["listOf"] } = {}): Promise<CatalogueSources> {
   const stashKey = given.stashdb !== undefined ? null : await readApiKey(host);
   const tpdbKey = await readThePornDBKey(host);
   return catalogueSources({
@@ -59,6 +59,6 @@ export async function installSources(host: Host, given: { stashdb?: StashDB | nu
     theporndb: tpdbKey ? thePornDBFor(host, tpdbKey) : null,
     ids: kvIds(host.kv),
     // A kept JAV title or movie is read by id from its own list (`listOfItem`).
-    listOf: (id) => keptListOf(host, id),
+    listOf: given.listOf ?? ((id) => keptListOf(host, id)),
   });
 }
