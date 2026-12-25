@@ -54,6 +54,7 @@ import { thePornDBNames } from "../theporndb/names.ts";
 import { type DirectoryQuery, type StashDB, type StashPerformer, type StashStudio, type StashTag } from "../stashdb/client.ts";
 import { asksNothing, idsOf, isSet, passes, UnsupportedFilter, withModifier, type DateCriterion, type IntCriterion, type StringCriterion } from "./criteria.ts";
 import { logoState } from "./images.ts";
+import { namesOf, remember } from "./known-names.ts";
 import { type FindFilter, type NameLookup } from "./scenes.ts";
 import { imageLink, logoLink } from "./stash-scene.ts";
 import { cachedHas, cachedLookup, trimAnswer, understand, type HasMemory, type LibraryHas, type PhraseMemory, type LibrarySize, type Phrase, type PhraseAnswer, type PhraseLookup, type SharedPhrases, type Understood } from "./understand.ts";
@@ -79,8 +80,7 @@ export const PHRASE_TIMEOUT_MS = 3000;
  * counted, and never large) are asked of Ether. Look words are read as looks only once the
  * catalogue is fully written with item shape 4 (`understand`'s `looks`).
  */
-export function searchReader(host: Host, given?: StashDB): (q: string) => Promise<Understood | null> {
-  const { lookup, has, size } = libraryReader(host, given);
+export function searchReader(host: Host, given?: StashDB, { lookup, has, size }: LibraryReader = libraryReader(host, given)): (q: string) => Promise<Understood | null> {
   return async (q) => {
     const { shape, learned } = await readerState(host);
     const used: string[] = [];
@@ -89,6 +89,12 @@ export function searchReader(host: Host, given?: StashDB): (q: string) => Promis
     if (used.length > 0) await noteLearnedUse(host.kv, used).catch(() => undefined);
     return meant;
   };
+}
+
+/** Forgets which names the library had no Scene for: Scenes were just kept. */
+export function forgetLacks(host: Host): void {
+  const { has } = searchMemory(host);
+  for (const [key, known] of has) if (!known.value) has.delete(key);
 }
 
 /**
@@ -131,14 +137,19 @@ export interface LibraryReader {
 /** This instance's phrase answers and library checks, a day each (`cachedLookup`, `cachedHas`). */
 const searchMemory = instanceMemory(() => ({ phrases: new Map() as PhraseMemory, has: new Map() as HasMemory }));
 
-/** The phrase lookup and library check `searchReader` uses; the learning job uses them too. */
-export function libraryReader(host: Host, given?: StashDB): LibraryReader {
-  const lookup = cachedLookup(async (phrases) => {
-    const db = await stashdbOf(host, given);
+/** StashDB's answer for phrases, in one request. With the client given, it is started before anything is awaited (`batchingFetch`). */
+export const phrasesAsked = (host: Host, given?: StashDB): PhraseLookup => {
+  const from = (db: StashDB, phrases: Phrase[]) => {
     if (!db.phrases) throw new Error("This StashDB client cannot look up phrases.");
     return db.phrases(phrases, PHRASE_TIMEOUT_MS);
-  }, Date.now, sharedPhrases(host), searchMemory(host).phrases);
-  const ask = async (field: string, value: string) => {
+  };
+  return async (phrases) => (given ? from(given, phrases) : from(await stashdbOf(host), phrases));
+};
+
+/** The phrase lookup and library check `searchReader` uses; the learning job uses them too. `ask`: how phrases not remembered are asked. */
+export function libraryReader(host: Host, given?: StashDB, ask: PhraseLookup = phrasesAsked(host, given)): LibraryReader {
+  const lookup = cachedLookup(ask, Date.now, sharedPhrases(host), searchMemory(host).phrases);
+  const askEther = async (field: string, value: string) => {
     const browse = host.kinds?.browse;
     if (!browse) return false;
     // Whether one item comes back is the answer: no total (ether#682).
@@ -146,11 +157,11 @@ export function libraryReader(host: Host, given?: StashDB): LibraryReader {
     return page.items.length > 0 || (page.total ?? 0) > 0;
   };
   const has = cachedHas(async (field, value) => {
-    if (!(COUNTED_FIELDS as readonly string[]).includes(field)) return ask(field, value);
+    if (!(COUNTED_FIELDS as readonly string[]).includes(field)) return askEther(field, value);
     const counts = await readCounts(host, [field]).catch(() => null);
     if (!counts) return true;
     if (counts.of(field, value) > 0) return true;
-    return counts.coverage < SURE_COVERAGE ? ask(field, value) : false;
+    return counts.coverage < SURE_COVERAGE ? askEther(field, value) : false;
   }, Date.now, searchMemory(host).has);
   const size: LibrarySize = async (field, value) => {
     if (!(COUNTED_FIELDS as readonly string[]).includes(field)) return null;
@@ -249,16 +260,6 @@ export async function stashdbOf(host: Host, given?: StashDB): Promise<StashDB> {
   const key = await readApiKey(host);
   if (!key) throw new NoCatalogueSource((await readThePornDBKey(host)) !== null);
   return stashdbFor(host, key);
-}
-
-/** Names for StashDB ids, remembered per instance: they change only by a StashDB rename. */
-const namesOf = instanceMemory(() => new Map<string, string>());
-const MAX_NAMES = 20_000;
-
-function remember(host: Host, kind: Kind, id: string, name: string) {
-  const names = namesOf(host);
-  if (names.size >= MAX_NAMES) names.delete(names.keys().next().value!);
-  names.set(`${kind}:${id}`, name);
 }
 
 /** Names by id, from what lists already showed, else StashDB in one request. An id of no source (a bare name) is left out. */

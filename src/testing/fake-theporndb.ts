@@ -49,6 +49,9 @@ const BURST = 25;
 const BURST_WINDOW_MS = 60_000;
 const CHANGES_PER_PAGE = 100;
 
+/** How many of these words a title has. */
+const wordsIn = (title: string, words: string) => words.split(/\s+/).filter((w) => title.toLowerCase().split(/\s+/).includes(w)).length;
+
 export class FakeThePornDB {
   static readonly TOKEN = "tpdb-token";
   static readonly USER = "Owner";
@@ -72,6 +75,8 @@ export class FakeThePornDB {
   broken: ((url: URL) => number | null) | null = null;
   /** How long ThePornDB takes to answer: a request whose `timeoutMs` is shorter throws, as Ether's `fetch` does. */
   slowMs = 0;
+  /** `/scenes?q=` finds a Scene whose title has any one of the words, those with most of them first, rather than the words as typed. */
+  anyWord = false;
 
   private readonly now: () => number;
   constructor(now: () => number = Date.now) {
@@ -159,8 +164,10 @@ export class FakeThePornDB {
         // mostly the label's other titles): every title whose code starts with its first three letters.
         const fuzzy = list[1] === "jav" && words ? /^([a-z]{3})[a-z]{0,3}-?\d+$/.exec(words)?.[1] : undefined;
         if (fuzzy) return names.some((n) => n.toLowerCase().startsWith(fuzzy));
+        if (words && this.anyWord && list[1] === "scenes") return wordsIn(names[0]!, words) > 0;
         return !words || names.some((n) => n.toLowerCase().includes(words));
       });
+      if (words && this.anyWord && list[1] === "scenes") all.sort((a, b) => wordsIn((b as TpdbScene).title, words) - wordsIn((a as TpdbScene).title, words));
       if (order === "former_created") all.sort((a, b) => Date.parse((a as TpdbScene).created) - Date.parse((b as TpdbScene).created));
       // Newest release date first; a Scene with no date last.
       if (order === "recently_released") all.sort((a, b) => ((b as TpdbScene).date ?? "").localeCompare((a as TpdbScene).date ?? ""));

@@ -11,6 +11,7 @@ import type { HostFetchRequest } from "../src/host.ts";
 import { ASK_PREFIX, openAsks, type AskRecord } from "../src/lookups/lookups.ts";
 import type { StashScene } from "../src/stashdb/client.ts";
 import { API_KEY_SECRET } from "../src/stashdb/key.ts";
+import { stashDbLookupStep } from "../src/stashdb/lookups.ts";
 import { etherBrowse } from "../src/testing/ether-browse.ts";
 import { FakeStashDB, stashdbFetch } from "../src/testing/fake-stashdb.ts";
 import { FakeThePornDB, tpdbScene, tpdbUuid } from "../src/testing/fake-theporndb.ts";
@@ -75,6 +76,9 @@ function install(scenes: Both[], more: StashScene[] = []) {
     h, tpdb, db,
     /** How long a round of StashDB's takes, and whether it refuses them. */
     stashdbMs: ROUND_MS,
+    /** How long StashDB's own search takes, when longer; and Ether to write one Scene. */
+    searchMs: 0,
+    writeMs: 0,
     down: false,
     /** A query of StashDB's that never answers, by name. */
     hangs: "",
@@ -82,11 +86,13 @@ function install(scenes: Both[], more: StashScene[] = []) {
     asked: {} as Record<string, number>,
     /** The Studios' days asked of StashDB so far. */
     daysAsked: [] as string[],
+    /** The Scenes written, in order. */
+    written: [] as string[],
   };
   const ofStashDB = (r: HostFetchRequest) => !r.url.startsWith("https://api.theporndb.net/");
   /** A round's requests, answered once its time has passed; one whose own time ends first fails then. */
   const round = (rs: HostFetchRequest[]) => {
-    const takes = (r: HostFetchRequest) => (w.hangs !== "" && r.body?.includes(`query ${w.hangs}(`) ? 60_000 : ofStashDB(r) ? w.stashdbMs : ROUND_MS);
+    const takes = (r: HostFetchRequest) => (w.hangs !== "" && r.body?.includes(`query ${w.hangs}(`) ? 60_000 : ofStashDB(r) ? Math.max(w.stashdbMs, r.body?.includes("query SearchScenePage(") ? w.searchMs : 0) : ROUND_MS);
     const given = (r: HostFetchRequest) => r.timeoutMs ?? 30_000;
     mock.timers.setTime(Date.now() + Math.max(...rs.map((r) => Math.min(takes(r), given(r)))));
     return new Set(rs.filter((r) => takes(r) > given(r)));
@@ -94,7 +100,7 @@ function install(scenes: Both[], more: StashScene[] = []) {
   const answer = (late: Set<HostFetchRequest>) => async (r: HostFetchRequest) => {
     const what = ofStashDB(r) ? (/^query (\w+)/.exec((JSON.parse(r.body!) as { query: string }).query)?.[1] ?? "?") : "ThePornDB";
     w.asked[what] = (w.asked[what] ?? 0) + 1;
-    if (what === "StudioScenesOn") for (const input of Object.values((JSON.parse(r.body!) as { variables: Record<string, { date: { value: string }; studios: { value: string[] } }> }).variables)) w.daysAsked.push(`${input.studios.value[0]} ${input.date.value}`);
+    if (what === "StudioScenesOn" && !late.has(r)) for (const input of Object.values((JSON.parse(r.body!) as { variables: Record<string, { date: { value: string }; studios: { value: string[] } }> }).variables)) w.daysAsked.push(`${input.studios.value[0]} ${input.date.value}`);
     if (late.has(r)) throw new Error("context deadline exceeded");
     if (!ofStashDB(r)) return tpdb.fetch(r);
     return w.down ? { status: 503, headers: {}, body: "" } : wire(r);
@@ -106,6 +112,14 @@ function install(scenes: Both[], more: StashScene[] = []) {
       for (let i = 0; i < rs.length; i += 6) out.push(...(await httpOf(answer(round(rs.slice(i, i + 6)))).fetchMany(rs.slice(i, i + 6))));
       return out;
     },
+  };
+  const upsert = h.kinds.upsert.bind(h.kinds);
+  (h.kinds as { upsert: typeof upsert }).upsert = (kind, items) => {
+    if (kind === KIND) {
+      later(items.length * w.writeMs);
+      w.written.push(...items.map((i) => i.id));
+    }
+    return upsert(kind, items);
   };
   return w;
 }
@@ -194,7 +208,7 @@ describe("both keys: a new search answers in time, with what is checked", () => 
       let shown = 0;
       for (let ask = 0; ask < 3 && shown < 40; ask++) {
         const got = await search(w, word);
-        assert.ok(got.took <= 10_000, `${got.took} ms`);
+        assert.ok(got.took <= 13_000, `${got.took} ms`);
         assert.ok(got.scenes.length > shown, `${word}, ask ${ask + 1}: ${got.scenes.length} after ${shown}`);
         listedOnce(got.scenes);
         shown = got.scenes.length;
@@ -232,6 +246,108 @@ describe("both keys: a new search answers in time, with what is checked", () => 
     assert.ok(sent <= CHECKS_AN_ANSWER, `${sent} checks: ${checks.join(", ")}`);
   }));
 });
+
+/**
+ * A search of two words at the waits of 2026-12-25: StashDB's search answers in 1.2 s, and Ether writes
+ * a Scene in 35 ms. Both sources find Scenes with either word: StashDB 120 with the first alone, and
+ * `titled` with both, on ThePornDB alone; ThePornDB then `more` with one of them.
+ */
+function walnut(titled: number, more: number, held = 0) {
+  const w = install(
+    [...Array.from({ length: titled }, (_, i) => both("Walnut Library", i + 1, i + 1, "2026-12-10")), ...Array.from({ length: more }, (_, i) => both("Library", i + 1 + titled, i + 1, "2026-12-11"))],
+    [...Array.from({ length: held }, (_, i) => ({ ...both("Walnut Library Late", i + 1, 98, day(i)).stash, id: `7d0c2b1e-0000-4000-8000-${String(i).padStart(12, "0")}` })),
+      ...Array.from({ length: 120 }, (_, i) => ({ ...both("Walnut", 1, 99, day(i)).stash, id: `7c0c2b1e-0000-4000-8000-${String(i).padStart(12, "0")}`, title: `Walnut ${n(i)}` }))],
+  );
+  // StashDB has none of ThePornDB's.
+  w.db.scenes = w.db.scenes.filter((s) => s.id.startsWith("7") || s.title === "Shed").map((s) => (s.title === "Shed" ? { ...s, performers: [] } : s));
+  w.tpdb.anyWord = true;
+  Object.assign(w, { searchMs: 1_200, writeMs: 35 });
+  return w;
+}
+
+describe("both keys: a new search whose sources find Scenes with one of its words", () => {
+  it("answers none at once, asking StashDB about no Scene that has not every word, and writing none", withClock(T0, async () => {
+    const w = walnut(0, 50);
+    const got = await search(w, "Walnut Library");
+    assert.equal(got.scenes.length, 0);
+    assert.deepEqual([got.stashdb, got.theporndb, w.written.length], [2, 1, 0], JSON.stringify(w.asked));
+    assert.ok(got.took <= 2_000, `${got.took} ms`);
+  }));
+
+  it("asks StashDB what the words name beside its search", withClock(T0, async () => {
+    const w = walnut(3, 50);
+    const together: number[] = [];
+    const http = w.h.http as unknown as { fetchMany: (rs: HostFetchRequest[]) => Promise<unknown> };
+    const send = http.fetchMany;
+    http.fetchMany = (rs) => (together.push(rs.filter((r) => /query (SearchScenePage|Phrases)\(/.test(r.body ?? "")).length), send(rs));
+    await search(w, "Walnut Library");
+    assert.equal(together[0], 2);
+  }));
+
+  it("shows ThePornDB's in the first answer beside StashDB's few", withClock(T0, async () => {
+    const w = walnut(15, 50, 3);
+    w.searchMs = 4_700;
+    const got = await search(w, "Walnut Library");
+    assert.deepEqual([got.scenes.length, got.tpdb], [18, 15]);
+    assert.ok(got.took <= 13_000, `${got.took} ms`);
+  }));
+
+  it("fills a page though most of what ThePornDB finds does not answer, and ends the list with the last that does", withClock(T0, async () => {
+    // Of its first 120, one in two; all of four Studios.
+    const w = install(Array.from({ length: 125 }, (_, i) => both(i % 2 === 0 || i >= 120 ? "Walnut Library" : "Library", i + 1, (i % 4) + 1, "2026-12-10")));
+    w.db.scenes = w.db.scenes.filter((s) => s.title === "Shed");
+    const answer = w.tpdb.fetch.bind(w.tpdb);
+    w.tpdb.fetch = (r) => answer({ ...r, url: r.url.replace(/([?&])q=[^&]*/, "$1q=Library") });
+    const seen: string[] = [];
+    let page = 1;
+    // As StashFlow scrolls: on while a page is full.
+    for (let full = true; full && page < 6; page++) {
+      const got = await search(w, "Walnut Library", page);
+      full = got.scenes.length === 40;
+      seen.push(...got.scenes.map((s) => s.title));
+      if (page === 1) assert.equal(got.scenes.length, 40, `page ${page}`);
+      later(11_000);
+    }
+    assert.equal(new Set(seen).size, seen.length);
+    assert.equal(seen.length, 65);
+  }));
+
+  it("has Background work keep the Scenes it left, each once", withClock(T0, async () => {
+    const w = walnut(3, 22);
+    await search(w, "Walnut Library");
+    assert.equal(w.written.length, 3);
+    for (let i = 0; i < 10; i++) if ((await stashDbLookupStep(w.h, Date.now())).done) break;
+    await onlyLookups(w);
+    const kept = w.h.storedItems(KIND).map((i) => i.title);
+    assert.equal(kept.filter((t) => t.startsWith("Library")).length, 22, "the rest of ThePornDB's page");
+    assert.equal(kept.filter((t) => /^Walnut \d/.test(t)).length, 100, "StashDB's page");
+    assert.equal(new Set(w.written).size, w.written.length);
+    const asked = await search(w, "Walnut Library");
+    assert.deepEqual([asked.stashdb, asked.theporndb, asked.scenes.length], [0, 0, 3]);
+  }));
+
+  it("shows a Scene whose words name its Tag, though no Scene held had one before", withClock(T0, async () => {
+    const w = walnut(2, 0);
+    w.db.extraTags = ["Reading"];
+    w.db.tagAliases = { Reading: ["bookish"] };
+    for (const s of w.tpdb.scenes) s.tags = [{ id: 71, uuid: tpdbUuid(71, 4), name: "Reading" }];
+    const answer = w.tpdb.fetch.bind(w.tpdb);
+    w.tpdb.fetch = (r) => answer({ ...r, url: r.url.replace("bookish", "library") });
+    assert.equal((await search(w, "Walnut bookish")).scenes.length, 2);
+  }));
+});
+
+it("StashDB alone: a Tag's first page asks for no name its own Scenes state", withClock(T0, async () => {
+  const w = install([], Array.from({ length: 801 }, (_, i) => ({ ...both("Tagged", 1, 1, "2026-12-10").stash, id: `7b0c2b1e-0000-4000-8000-${String(i).padStart(12, "0")}`, title: `Tagged ${n((i * 77) % 801)}`, tags: [{ id: OUTDOOR, name: "Outdoor" }] })));
+  w.h.secrets.delete(THEPORNDB_KEY_SECRET);
+  Object.assign(w, { writeMs: 35, stashdbMs: 1_500 });
+  const start = Date.now();
+  const page = (await stashGraphQL(w, "FindScenes", LISTED, { filter: { page: 1, per_page: 40, sort: "title", direction: "ASC" }, scene_filter: { tags: { value: [OUTDOOR], modifier: "INCLUDES_ALL", depth: 0 } } })).findScenes as { count: number; scenes: { tags: { id: string }[] }[] };
+  if (process.env.SEARCH_TIMES) console.log(`Tag by title: ${Date.now() - start} ms, ${page.scenes.length} of ${page.count}, ${JSON.stringify(w.asked)}`);
+  assert.deepEqual([page.scenes.length, page.count], [40, 801]);
+  assert.equal(page.scenes[0]!.tags[0]!.id, OUTDOOR);
+  assert.deepEqual(w.asked, { QueryScenes: 1, StudioImages: 1 });
+}));
 
 describe("both keys: Background work checks what a search held back", () => {
   it("keeps the rest as far as the Viewer asked, so the search then asks neither source", withClock(T0, async () => {
@@ -334,7 +450,7 @@ describe("both keys: Background work checks what a search held back", () => {
     const w = garden();
     w.db.details.performer = () => ({ birth_date: "1995-01-02" });
     const unpaired = () => w.h.storedItems(KIND).filter((i) => i.title.startsWith("Garden") && (i.fields!.performerIds as string[]).some(isTpdb)).length;
-    w.stashdbMs = 700;
+    w.stashdbMs = 1_200;
     const first = await search(w, "Garden");
     assert.ok(unpaired() > 0, "some were not asked about");
     assert.equal(first.scenes.length, held(w, "Garden").length, "listed all the same");

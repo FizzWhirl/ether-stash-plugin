@@ -167,7 +167,7 @@ describe("both keys, StashDB not whole: a search", () => {
     const upsert = w.h.kinds.upsert.bind(w.h.kinds);
     (w.h.kinds as { upsert: typeof upsert }).upsert = (kind, items) => (written.push(...items.map((i) => i.id)), upsert(kind, items));
     await search(w, "Crimson Velvet");
-    assert.equal(written.length, 40, "StashDB's 38 and ThePornDB's two");
+    assert.equal(written.length, 2, "ThePornDB's two, and none of StashDB's 38 with one of the words");
     assert.equal(new Set(written).size, written.length);
     assert.equal(w.log.filter((l) => l === "stashdb SearchScenePage").length, 1);
   }));
@@ -183,13 +183,20 @@ describe("both keys, StashDB not whole: a search", () => {
     assert.deepEqual([...titles(await search(w, "Crimson Velvet"))].sort(), CRIMSON, "the empty answer is not kept as the search's");
   }));
 
-  it("does not wait longer for ThePornDB when StashDB's Scenes answer the search", withClock(T0, async () => {
+  it("asks ThePornDB in the first answer too when StashDB's took long and only a few Scenes answer the search", withClock(T0, async () => {
     const w = await install();
     w.stashdbSlowMs = 4_700;
+    assert.deepEqual([...titles(await search(w, "Moonlit"))].sort(), range(290, 299).map(title), "StashDB's seven and ThePornDB's three");
+  }));
+
+  it("does not wait longer for ThePornDB when ten of StashDB's Scenes answer the search", withClock(T0, async () => {
+    const w = await crimson();
+    w.db.scenes = w.db.scenes.filter((s) => !s.title!.startsWith("Crimson") || Number(s.title!.slice(-3)) <= 312);
+    w.stashdbSlowMs = 4_700;
     const start = Date.now();
-    assert.equal((await search(w, "Moonlit")).scenes.length, 7, "StashDB's Scenes");
+    assert.equal((await search(w, "Crimson Day")).scenes.length, 10, "StashDB's Scenes");
     assert.ok(Date.now() - start <= 8_000);
-    assert.ok(!w.log.some((l) => l.startsWith("theporndb") && l.includes("q=Moonlit")));
+    assert.ok(!w.log.some((l) => l.startsWith("theporndb") && l.includes("q=Crimson")));
   }));
 });
 

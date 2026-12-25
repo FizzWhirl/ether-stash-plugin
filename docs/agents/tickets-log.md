@@ -1743,4 +1743,17 @@ Performer, Studio or Tag take StashDB ids only. No kind item field or manifest p
   Cost: one ThePornDB request a Studio at the pace (3 s apart) and one to three to StashDB. On live 485 Studios, so about 25 minutes more.
 - **Checked** on live's held Scenes, read-only, old code against new: 112 more Merges, none lost, one Studio pair more, titles, days, Performers and known lengths all agreeing.
 - **Left:** a Favourite StashDB Studio's twin is searched on ThePornDB by StashDB's name, ending and all; whether ThePornDB's search finds the shorter name so was not measured.
+## #199 A new search's first answer (2026-12-25)
+
+- **The longer wait** (11 s, #196's) is for few Scenes too: under `GOOD_RESULTS` (10) when ThePornDB would not be asked at all, or a page not full when it can be asked in time.
+  Decided once before asking (`answerInRequest`); it ends early when the page is full (`full`).
+- **883 beside 18 rows** was ThePornDB's `meta.total` for the search (`countWhileAdding`), whose search is loose, so it can count Scenes that never answer. The page was short because the
+  time or the 36 checks ran out, or because Scenes without the words counted as covering it (`covered`). StashFlow asks no page after a short one (`_hasMore`, `list_pagination.dart`) and shows no count
+  in its lists; Kodi's add-on asks for everything at once; Vela reads Ether's library. The count falls to what is held once ThePornDB's pages end, or one has no Scene that answers (`AskRecord.dry`).
+- **Only Scenes that may answer the words** are checked with StashDB and written in the request (`stash/search-words.ts`, `SearchWords.answers`); the others are `PageKept.later`, kept by Background work
+  at one more request for the page. The words are read once, StashDB asked for them in the same call as its search (`beside`).
+- **Names StashDB's Scenes state** (Tag ids, names) are kept as they are fetched (`noteNamesOf`), so a Tag's page asks for neither: one round less.
+- **Measured on fakes** (StashDB's search 1.2 s, a round 0.45 s, 35 ms a Scene written; before, then after): two words, none right: 11.0 s and 35 StashDB requests, 1.7 s and 2. Three right on
+  StashDB alone: 5.6 s, 2.2 s. StashDB's search at 4.7 s: 3 Scenes in 9.1 s, 18 in 9.4 s. A Tag of 801 by title, 1.5 s a round: 8.0 s and 4 requests, 6.5 s and 2; 3.5 s of it writes 100 Scenes.
+- **Left:** a page can still be short when StashDB is slow or its Studios are all new, and StashFlow then ends the list there until it is asked again. Not run on an Ether.
 - No kind item field or manifest permission added.

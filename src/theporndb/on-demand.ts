@@ -17,7 +17,7 @@
 //   StashDB's key the keep asks StashDB which Scenes it holds, `STUDIOS_A_KEEP` Studios a keep and
 //   6 requests at once (one by one a new search took 10 to 14 s on live, 2026-12-24, #156), at most
 //   `CHECKS_AN_ANSWER` requests, each ending by the answer's time (`boundedBy`); a search's sooner
-//   (`SEARCH_EARLIER_MS`, later where the page would be empty). What is not checked by then is held back, and a Scene whose Performers
+//   (`SEARCH_EARLIER_MS`, later where the page would be short). What is not checked by then is held back, and a Scene whose Performers
 //   StashDB was not asked about shows, and Background work keeps it again (`AskRecord.unpaired`).
 // - **Numbers:** the site and Performer numbers of the Scenes fetched are stored
 //   (`rememberThePornDBNumbers`), so a Studio or Performer they name opens with no look-up.
@@ -85,6 +85,7 @@ import {
   type LookupAdapter,
   type PageKept,
   type RequestsLeft,
+  type SearchWords,
   type UnpairedPage,
 } from "../lookups/lookups.ts";
 import { StashDBError, type ScenePage, type StashScene } from "../stashdb/client.ts";
@@ -112,11 +113,11 @@ export const VIEWER_FETCH_MS = 4_000;
  */
 const SEARCH_EARLIER_MS = 6_500;
 /**
- * The same for a search StashDB was slow on and nothing held answers yet: 11 s after Ether took it.
- * StashDB's search and the write of its 100 Scenes can take 4.7 s (measured 2026-12-25, #196), too much to
- * ask ThePornDB in the shorter time. The 2 s are for writing the last Scenes, which no request's time bounds.
+ * The same for a search whose page would be short without it (few Scenes held, or not full though
+ * ThePornDB has more): 11 s after Ether took it. StashDB's search and the write of its 100 Scenes can
+ * take 4.7 s (measured 2026-12-25, #196), too much to ask ThePornDB in the shorter time. The 2 s are for writing the last Scenes, which no request's time bounds.
  */
-const EMPTY_SEARCH_EARLIER_MS = 2_000;
+const SHORT_SEARCH_EARLIER_MS = 2_000;
 /**
  * StashDB requests one answer's checks may send, whatever it asks ThePornDB for (a search's words, each
  * Studio and Performer a filter names): six rounds (`FETCH_PER_ORIGIN`), about a page of 25 Scenes
@@ -139,7 +140,7 @@ export const thePornDBLookups: LookupAdapter = {
   asksTag: (id) => id.toLowerCase().startsWith(THEPORNDB_PREFIX) || isStashDbId(id),
   keyId: (id) => (isThePornDbId(id) ? thePornDBUuidOf(id) : id.toLowerCase()),
   searchLists: (host) => otherListsKept(host),
-  searchBy: async (host, answerBy, empty) => ((await readApiKey(host)) ? answerBy - (empty ? EMPTY_SEARCH_EARLIER_MS : SEARCH_EARLIER_MS) : answerBy),
+  searchBy: async (host, answerBy, short) => ((await readApiKey(host)) ? answerBy - (short ? SHORT_SEARCH_EARLIER_MS : SEARCH_EARLIER_MS) : answerBy),
   checksAnAnswer: CHECKS_AN_ANSWER,
   async connect(host) {
     const token = await readThePornDBKey(host);
@@ -147,9 +148,9 @@ export const thePornDBLookups: LookupAdapter = {
     // A search's JAV titles and movies the request could not read are Background work's.
     const read = new Set<ThePornDBList>(["scenes"]);
     return {
-      reader: (ask, { fetchUntil, answerBy, now, checks }) => {
+      reader: (ask, { fetchUntil, answerBy, now, checks, words }) => {
         const tpdb = thePornDBFor(host, token);
-        return thePornDBReader(host, viewerThePornDB(tpdb, fetchUntil), ask, answerBy, now, checks, { read, atOnce: viewerThePornDB(tpdb, fetchUntil, false) });
+        return thePornDBReader(host, viewerThePornDB(tpdb, fetchUntil), ask, answerBy, now, checks, { read, atOnce: viewerThePornDB(tpdb, fetchUntil, false) }, words);
       },
       laterLists: async () => (await otherListsKept(host)).filter((l) => !read.has(l)),
     };
@@ -225,10 +226,11 @@ async function tagQuery(host: Host, lists: ThePornDBLists, id: string, now: numb
  * Performer ThePornDB does not have is an empty list. A Viewer's search with ThePornDB alone (`others`
  * given: the lists read so far, and ThePornDB asked only when a turn is free) reads the JAV titles and
  * movies the Owner keeps with its first page.
- * At most the `checks` left ask StashDB which of the Scenes it holds. The numbers its Scenes name
- * are stored after.
+ * At most the `checks` left ask StashDB which of the Scenes it holds. With StashDB's key, a search's
+ * Scenes that do not answer its words (`words`) are left for Background work, so no check is spent on
+ * them. The numbers its Scenes name are stored after.
  */
-function thePornDBReader(host: Host, tpdb: ThePornDB, ask: Ask, answerBy: number, now: number, checks: RequestsLeft, others?: { read: Set<ThePornDBList>; atOnce: ThePornDB }) {
+function thePornDBReader(host: Host, tpdb: ThePornDB, ask: Ask, answerBy: number, now: number, checks: RequestsLeft, others?: { read: Set<ThePornDBList>; atOnce: ThePornDB }, words?: SearchWords) {
   const lists = thePornDBListsFor(host, tpdb);
   const checking = boundedBy(host, answerBy, checks);
   const numbers: [string, number][] = [];
@@ -267,11 +269,16 @@ function thePornDBReader(host: Host, tpdb: ThePornDB, ask: Ask, answerBy: number
       if (asked === null) return { count: 0, scenes: 0, written: [], shown: [], whole: true };
       const got = await lists.scenes(asked, page, PER_PAGE);
       numbers.push(...got.numbers);
-      const kept = await keepInRequest(checking, got.scenes.filter((s) => !settled.has(s.id)), now, answerBy);
+      const fresh = got.scenes.filter((s) => !settled.has(s.id));
+      const answering = words ? await words.answers(got.scenes) : null;
+      const later = answering && (await stashDbBeside(host)) ? fresh.filter((s) => !answering.has(s.id)).map((s) => s.id) : [];
+      const kept = await keepInRequest(checking, fresh.filter((s) => !later.includes(s.id)), now, answerBy);
+      if (answering && later.length === 0) kept.shown = kept.shown.filter((id) => !isThePornDbId(id) || answering.has(id));
+      if (later.length > 0) Object.assign(kept, { later, settled: [...kept.settled, ...later] });
       const more = page === 1 ? await otherLists(kept.shown.length) : [];
       // `shown` is of the Scenes' own list alone: later pages follow it, and the other lists answer rows without the words too.
       const through = got.scenes.at(-1)?.release_date;
-      return { count: got.count, scenes: got.scenes.length, ...(through && ask.kind !== "search" ? { through } : {}), ...kept, written: [...kept.written, ...more] };
+      return { count: got.count, scenes: got.scenes.length, ...(through && ask.kind !== "search" ? { through } : {}), ...(answering?.size === 0 && got.scenes.length > 0 ? { dry: true as const } : {}), ...kept, written: [...kept.written, ...more] };
     },
     /** These Scenes of the page kept again, for their Performers. */
     async again(page: number, ids: ReadonlySet<string>) {
@@ -459,8 +466,8 @@ async function notGoneOn(host: Host, head: { key: string; record: AskRecord }, o
 const PAIR_TRIES = 3;
 
 /**
- * An ask whose list is kept, but for Performers StashDB could not be asked about
- * (`AskRecord.unpaired`): keeps the Scenes of one page again, which pairs them. StashDB failing on
+ * An ask whose list is kept, but for Scenes to be kept once more (`AskRecord.unpaired`): keeps those of
+ * one page, which pairs the Performers StashDB could not be asked about. StashDB failing on
  * them once more is a try, `PAIR_TRIES` at most.
  */
 async function pairOnce(host: Host, tpdb: ThePornDB, head: { key: string; record: AskRecord }, given: UnpairedPage, open: number, now: number): Promise<TaskStep> {
@@ -496,7 +503,7 @@ export async function thePornDBStep(host: Host, now: number): Promise<TaskStep> 
   const head = asks[0];
   if (!key || !head) return { done: true, progress: "Nothing asked of ThePornDB." };
   const tpdb = thePornDBFor(host, key);
-  // Its list is kept: only Performers are left.
+  // Its list is kept: only Scenes to be kept once more are left.
   const [unpaired] = head.record.unpaired ?? [];
   if (head.record.doneAt !== undefined && unpaired) return pairOnce(host, tpdb, head, unpaired, asks.length, now);
   // A Tag's list, and a list a Viewer's request fetched from, go on as a request reads them.

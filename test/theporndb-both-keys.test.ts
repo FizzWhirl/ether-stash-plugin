@@ -368,14 +368,14 @@ describe("both keys, within the Viewer's request", () => {
   }));
 
   it("keeps the Studios checked before StashDB stopped answering", withClock(T0, async () => {
-    // Requests 0 to 11 pair the first 12 Studios, 12 and 13 read their Scenes, 14 to 16 their Performers.
-    const { plots } = await garden((sent) => sent > 16);
+    // Request 0 asks what the words name, 1 to 12 pair the first 12 Studios, 13 and 14 read their Scenes, 15 to 17 their Performers.
+    const { plots } = await garden((sent) => sent > 17);
     assert.equal(plots.length, 17, "the first 12 Studios' Scenes, five of them with two");
   }));
 
   it("loses only the Studios StashDB failed on, and those after them, when one request fails", withClock(T0, async () => {
-    // Requests 0 to 11 pair the first 12 Studios; 12 reads the days of ten of them, 13 of the last two.
-    const { plots } = await garden((sent) => sent === 13);
+    // Request 0 asks what the words name, 1 to 12 pair the first 12 Studios; 13 reads the days of ten of them, 14 of the last two.
+    const { plots } = await garden((sent) => sent === 14);
     assert.equal(plots.length, 15, "ten Studios of the first 12, five with two Scenes");
     assert.equal(plots.some((i) => i.title === "Garden 10"), false, "not known to be StashDB's or not: not kept");
   }));
