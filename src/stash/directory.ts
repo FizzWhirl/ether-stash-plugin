@@ -44,7 +44,7 @@ import { KEPT_AT, thePornDBPerformerExtras } from "./theporndb-directory.ts";
 import { KIND } from "../catalogue/kind.ts";
 import { ITEM_SHAPE, stashImageId } from "../catalogue/item.ts";
 import { COUNTED_FIELDS, readCounts, SURE_COVERAGE } from "./counts.ts";
-import { exactCount, libraryOf, rememberedCount, valueEstimate, visibleScenes, WALK_FROM } from "./paging.ts";
+import { exactCount, libraryOf, rememberedCount, valueEstimate, visibleScenes, WALK_FROM } from "./estimates.ts";
 import { readJSON } from "../storage.ts";
 import type { Watched } from "./viewer-state.ts";
 import { saveExact } from "./exact.ts";

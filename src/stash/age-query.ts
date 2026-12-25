@@ -63,7 +63,7 @@
 //     with the age, 0.03 s with the opposite, 2.5 s for the length few have, and 25 s with the
 //     rare age (two "has a value" and a rare answer: the slowest shape this module sends).
 // So a field's number range beside an age is never in `facets` when Ether is asked
-// (`rangesAsExclusions`, applied by `forEther` in `paging.ts`).
+// (`rangesAsExclusions`, applied by `forEther` in `browse-match.ts`).
 
 import { AGE_FIELDS, GENDERS, MAX_AGE, MIN_AGE, UNKNOWN_AGE_GENDERS_FIELD } from "../catalogue/item.ts";
 import type { BrowseFacetAlt, KindBrowseQuery } from "../host.ts";
@@ -215,7 +215,7 @@ export function countsKnowAge(q: KindBrowseQuery, featured: string[] | undefined
 }
 
 /**
- * A query that asks an Age in the Scene, as the Scene counts know it, for `paging.ts` to estimate
+ * A query that asks an Age in the Scene, as the Scene counts know it, for `estimates.ts` to estimate
  * and count. When the counts know its ages (`countsKnowAge`): as the text `ages` that pass (`facets`) and those that do not
  * (`excludeFacets`), and `agesAll` for a strict one, which is how the counts hold the Featured
  * Performers' ages. Otherwise only what is beside the ages: they narrow nothing in the estimate.

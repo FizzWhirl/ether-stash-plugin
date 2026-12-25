@@ -19,7 +19,7 @@
 // gives it no cursor and at most 1,000 Scenes, so a page is read from the top, as `textPage` reads any
 // (`paging.ts`): it is the first Scenes no other page showed, and what belongs further up comes next.
 //
-// **In random order** the list is read in the seed's order (`paging.ts`), of what is held as each
+// **In random order** the list is read in the seed's order (`random-scenes.ts`), of what is held as each
 // page is asked, and at its end comes every Scene of it no page showed, whenever it was added: the
 // order holds 3,000 Scenes of a long list, and a plain `random` has another seed each hour.
 //
@@ -41,7 +41,8 @@ import { readJSON } from "../storage.ts";
 import { mergesSince } from "../theporndb/merge.ts";
 import { viewerScope } from "./exact.ts";
 import { PageNotFoundYet } from "./list-places.ts";
-import { base64url, cameAfter, heldScenes, MAX_BROWSE, MAX_PER_PAGE, unbase64url, type CameSince } from "./paging.ts";
+import { cameAfter, MAX_PER_PAGE, type CameSince } from "./paging.ts";
+import { base64url, heldScenes, MAX_BROWSE, unbase64url } from "./scene-browse.ts";
 import type { FoundScenes } from "./scene-finder.ts";
 import type { FindFilter } from "./scenes.ts";
 

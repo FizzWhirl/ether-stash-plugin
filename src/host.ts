@@ -431,7 +431,7 @@ export interface KindBrowseQuery {
   excludeFacets?: Record<string, string[]>;
   /**
    * More any-of groups per field, each of which must hold too ("a Tag of family A and one of
-   * family B", 2026-11-24). Kept by field here; `forEther` (`paging.ts`) sends them as Ether's
+   * family B", 2026-11-24). Kept by field here; `forEther` (`stash/browse-match.ts`) sends them as Ether's
    * `anyGroups` list (ether#767). Their values count toward Ether's 256 a browse.
    */
   anyGroups?: Record<string, string[][]>;
@@ -444,7 +444,7 @@ export interface KindBrowseQuery {
   anyOf?: BrowseFacetAlt[][];
   /**
    * Ages in the Scene asked of the Performers' numbers, as they were asked (`stash/age-query.ts`).
-   * The add-on's own: `forEther` (`paging.ts`) writes them as `empty`, any-of groups and
+   * The add-on's own: `forEther` (`stash/browse-match.ts`) writes them as `empty`, any-of groups and
    * `excludeFacets` (`writeAges`), and the Scene counts read them as they are (`agesCounted`).
    */
   ages?: AgesAsked[];

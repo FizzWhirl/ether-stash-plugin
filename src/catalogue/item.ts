@@ -154,7 +154,7 @@ export const ITEM_SHAPE = 13;
  * live); by id it finds only theirs. The manifest's scene kind declares `performerIds` (indexed
  * `strings`; `test/performer-ids.test.ts` keeps the two together). Until the rewrite finishes, the
  * filters ask by name (`SceneContext.performerIds`). Whether a Featured Performer's age is unknown
- * is in `unknownAgeGenders`; `agesAll` is only a term of the estimate (`agesCounted`, `paging.ts`),
+ * is in `unknownAgeGenders`; `agesAll` is only a term of the estimate (`agesCounted`, `estimates.ts`),
  * never a field.
  */
 export const PERFORMER_IDS_SHAPE = 10;

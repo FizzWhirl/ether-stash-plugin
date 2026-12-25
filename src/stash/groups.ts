@@ -38,7 +38,7 @@ import { readPrewarmState } from "../playback/prewarm-queue.ts";
 import { isSaved } from "../secret.ts";
 import { readApiKey } from "../stashdb/key.ts";
 import { idsOf, isSet, UnsupportedFilter } from "./criteria.ts";
-import { MAX_FACET_VALUES } from "./paging.ts";
+import { MAX_FACET_VALUES } from "./scene-browse.ts";
 import { type FindFilter, type NameLookup } from "./scenes.ts";
 import { isoDate, toStashScene } from "./stash-scene.ts";
 import type { Favourites } from "./viewer-state.ts";

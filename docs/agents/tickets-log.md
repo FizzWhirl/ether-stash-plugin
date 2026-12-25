@@ -1681,3 +1681,6 @@ Performer, Studio or Tag take StashDB ids only. No kind item field or manifest p
   Owner or Viewer reads, which also takes the whole request's end and SQLite's writer held by another write. Neither of those lists a Scene as late: nothing can be written
   after the first, and the second says nothing of the Scene. New to `isTimeout`: PostgreSQL's `canceling statement due to user request`, SQLite's `interrupted (9)`, Go's
   rolled-back transaction. The texts are in `upstream/contract.md`. `reasonOf` is the one reader of an error's text there (`errorText` is gone).
+- **`stash/paging.ts` in four, a move alone:** `random-scenes.ts` (a random order: `randomPage`, which also answers a list no random order can be had of in time, from the
+  newest-first page it is handed; `drawn`, `randomSeed`), `estimates.ts` (how many Scenes a list holds), `scene-browse.ts` (Ether's browse, its cursors and bounds, the
+  Scenes left out here), and the pages themselves. Random order reads through the second and third, so those had to leave `paging.ts` too, or the two would import each other.

@@ -8,7 +8,7 @@ import { describe, it } from "node:test";
 import type { KindBrowseQuery } from "../src/host.ts";
 import { PageNotFoundYet } from "../src/stash/list-places.ts";
 import type { FoundScenes } from "../src/stash/scene-finder.ts";
-import { seekCursor } from "../src/stash/paging.ts";
+import { seekCursor } from "../src/stash/scene-browse.ts";
 import type { FindFilter } from "../src/stash/scenes.ts";
 import { countWhileAdding, scrolledPage, type ScrolledList } from "../src/stash/scroll.ts";
 import { MemoryHost } from "../src/testing/memory-host.ts";

@@ -1,6 +1,6 @@
 // `kinds.browse` as Ether v0.3.18 pages it (`pluginitems/browse.go`): a sort with its direction
 // in the name (`released:desc`), keyset cursors in Ether's own encoding (base64url JSON
-// `{s, d, iv|sv, r}`, the plugin writes some itself: `paging.ts`), ties broken by item ref, facets
+// `{s, d, iv|sv, r}`, the plugin writes some itself: `scene-browse.ts`), ties broken by item ref, facets
 // as Ether applies them, and a text `query` answered on one page with no cursor. The total comes
 // as ether#682 decided: when `total: "exact"` was asked, or, by default (`"cheap"`), when it is
 // free; never for `"none"`. Every browse is recorded, with how many matching rows Ether counted.

@@ -18,7 +18,7 @@ import { dayOf, lookedUpOn } from "../src/scope/seen.ts";
 import { etherBrowse } from "../src/testing/ether-browse.ts";
 import { FakeStashDB, iso } from "../src/testing/fake-stashdb.ts";
 import { MemoryHost } from "../src/testing/memory-host.ts";
-import { MAX_FACET_VALUES } from "../src/stash/paging.ts";
+import { MAX_FACET_VALUES } from "../src/stash/scene-browse.ts";
 import { stashGraphQL, withClock } from "../src/testing/theporndb-install.ts";
 
 const T0 = Date.parse("2026-12-18T10:00:00Z");

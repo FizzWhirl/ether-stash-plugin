@@ -27,7 +27,7 @@ import { instanceMemory } from "../instance-memory.ts";
 
 /**
  * Where a page starts: an Ether cursor ("" for the first), and how many matches of that batch came
- * before. Of a random order (`spreadPage`, `paging.ts`): how many lots of stretches were read, as
+ * before. Of a random order (`spreadPage`, `random-scenes.ts`): how many lots of stretches were read, as
  * text, and how many Scenes of the next lot came before.
  */
 export interface Position {
@@ -67,7 +67,7 @@ export interface Remembered {
   exact?: boolean;
   /** Ether gave the list's total (`total` is Ether's count of the query, not a walk's). */
   ether?: boolean;
-  /** The share of the library's Scenes a list keeps, as found by trying some of them (`triedShare`, `paging.ts`). */
+  /** The share of the library's Scenes a list keeps, as found by trying some of them (`triedShare`, `random-scenes.ts`). */
   share?: number;
   /** A random order's places to a stretch: kept, since its positions mean nothing under another number. */
   step?: number;
