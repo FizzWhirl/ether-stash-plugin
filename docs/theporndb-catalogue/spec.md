@@ -177,8 +177,7 @@ Scene. A key removed leaves its Scenes in place, no longer synced.
   down. Order and a full page: pages of 25 are fetched and kept one at a time until the Scenes shown
   from them (`covered`: kept, or StashDB's in place) reach the page's end, the list ends or time
   runs out, so a page the keep left Scenes out of is followed by the next. A first page that could
-  not reach ThePornDB answers with what is held and marks the list `heldOnly` (later pages fetch
-  nothing and count what is held) until page 1 is asked again. As built (#186): a list whose fetched
+  not reach ThePornDB answers with what is held, and the next page asks it again (as built, #208). As built (#186): a list whose fetched
   Scenes can sort ahead of the pages shown (a search; a Studio, Performer or Tag not newest first)
   remembers what each page showed (`stash/scroll.ts`): a later page goes on from the one before,
   then shows what came meanwhile. As built (#189): random order too, in the seed's order of what is
@@ -188,7 +187,10 @@ Scene. A key removed leaves its Scenes in place, no longer synced.
   checked and kept in the request, and count towards a full page; a page with none that does is the last asked for. As built (#202): StashDB is asked about all a
   page's Studios together, five a request; and a page that is not full counts what is held, whatever the source says. As built (#208): a page past the first of a search, or of one Studio's, Performer's or
   Tag's list, that is not full while a source has more is answered with PAGE_NOT_FOUND_YET, not sent short, as StashFlow
-  takes a short page for the last (a search that names a Performer or Studio only while a source was not reached); a sole list newest first remembers its pages too; and on its first page
+  takes a short page for the last (a search that names a Performer or Studio only while a source was not reached; a search
+  with a filter no source answers, a duration say, on its first page too). A sole list newest first has a frontier for each
+  source, the release day down to which its Scenes are held without a gap: a later page shows none older than the least far
+  frontier, a source is read on only until the page is full above its own, and the list ends once each is at its end. On its first page
   ThePornDB's part ends 2 s before the answer, not 5 s, StashDB writing only what the page needs. `trending` alone, a list's name, is never looked up as a word. Both keys: a result StashDB holds
   shows as StashDB's Scene in its place, written into the Catalogue when it lacks it and What to
   import keeps it (`keepStashDbInPlace`, `keep.ts`, only for a Viewer's keep). One request
@@ -198,8 +200,7 @@ Scene. A key removed leaves its Scenes in place, no longer synced.
   list asks it to reach its page too (`fetching.wantTo`) and waits for those pages, taking no turn
   (`waitForFetch`, re-reading the ask every 200 ms within its own time), then answers from the
   Catalogue, or fetches the rest itself if the first ended short. A request for another list goes
-  on at once. The ask's record is changed from a fresh read (`changeAsk`); `heldOnly` is never set
-  while another request fetches the list, and goes when a later request's pages reach its page.
+  on at once. The ask's record is changed from a fresh read (`changeAsk`).
   The same words or page again ask nothing (fetched pages stand a day; pages tried and not got are tried again `TRY_AGAIN_MS`,
   10 s, later). A Viewer's request stores the site and Performer numbers of the Scenes it fetched
   (`rememberThePornDBNumbers`, the `theporndb/n/` buckets, 200 numbers a key at most, the oldest
@@ -210,7 +211,7 @@ Scene. A key removed leaves its Scenes in place, no longer synced.
   250 and FindStudio / FindPerformer stay Background work's too.
   As built (the Owner's decision of 2026-12-19, "Cheaper"): with both keys, a FindScenes of one
   StashDB Studio or Performer alone also asks its ThePornDB twin's list in the request, the same ask
-  (`theporndb/ask/studio|performer/<twin uuid>`), deadline, single waiter, coverage and `heldOnly`,
+  (`theporndb/ask/studio|performer/<twin uuid>`), deadline, single waiter and frontier,
   only where ThePornDB clearly has more (`theporndb/stashdb-lists.ts`). The twin: a StashDB Studio's
   only from `studio-pairs.ts`, kept the other way (`theporndb/pair/stashdb-studio/<hh>`, 256 keys,
   written by `stashDbStudiosOf` for a StashDB Studio whose name and address agree, and by a
@@ -435,7 +436,7 @@ Scene. A key removed leaves its Scenes in place, no longer synced.
   Scene Matches (`stashDbSceneMatches`) when it is the paired Studio's, on the same release date,
   with a Performer in common by name, alias or credited name; with no Performers on either, the
   same title. As built (#176): the paired Studios' Scenes of the days asked about are read with the
-  StashDB client's `studioScenesOn`, ten Studios' days a request, six requests at once. StashDB
+  StashDB client's `studioScenesOn`, 25 Studios' days a request, six requests at once. StashDB
   failing: the keep throws and keeps nothing; in a Viewer's request it keeps what StashDB answered
   for (#156). As built (#176): a search's ThePornDB part ends 6.5 s after Ether took the request, so
   the search answers within 8 s, and one answer's checks, its search's and those of every Studio and

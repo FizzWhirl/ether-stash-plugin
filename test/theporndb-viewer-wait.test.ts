@@ -172,7 +172,7 @@ describe("ThePornDB within the Viewer's request", () => {
     assert.equal(shown.length, 101);
   }));
 
-  it("keeps a list held-only when its first page could not reach ThePornDB, so its order holds until it is opened again", withClock(T0, async () => {
+  it("answers a first page that could not reach ThePornDB with what is held, and goes on with all it has once it can", withClock(T0, async () => {
     const w = install();
     const day = (i: number) => new Date(Date.UTC(2026, 10, 30) - i * 86_400_000).toISOString().slice(0, 10);
     const all = Array.from({ length: 100 }, (_, i) => scene(700 + i, i >= 60 ? `Riley Old ${i}` : `Show ${i}`, day(i), onlyBBC));
@@ -187,11 +187,10 @@ describe("ThePornDB within the Viewer's request", () => {
     assert.equal(first.scenes[0]?.title, "Riley Old 60", "what is held");
     w.tpdb.slowMs = 0;
     mock.timers.setTime(Date.now() + 15_000);
-    const asked = w.tpdb.received.length;
-    const second = await page(2);
-    assert.deepEqual(titles(second).slice(0, 2), ["Riley Old 90", "Riley Old 91"], "the held list goes on");
-    assert.equal(second.count, 40, "counted as held");
-    assert.equal(w.tpdb.received.length, asked, "ThePornDB is not asked for newer Scenes than page 1's");
+    const rest: string[] = [];
+    for (let n = 2; rest.length === (n - 2) * 30; n++, mock.timers.setTime(Date.now() + 15_000)) rest.push(...titles(await page(n)));
+    const newest = [...w.tpdb.scenes].filter((s) => s.site?.uuid === onlyBBC.uuid).sort((a, b) => (a.date! < b.date! ? 1 : -1)).map((s) => s.title);
+    assert.deepEqual(rest, newest.filter((title) => !titles(first).includes(title)), "the others, newest first, each once");
     mock.timers.setTime(Date.now() + 15_000);
     assert.equal((await page(1)).scenes[0]?.title, "Behind The Booty", "opened again, the newest");
   }));

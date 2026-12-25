@@ -7809,17 +7809,17 @@
     if (!source?.studioScenesOn || scenes3.length === 0) return out;
     const ours = scenes3.filter((s) => s.studio && sourceOfId(s.studio.id) === "theporndb");
     const { pairings, failed: unpaired } = asked2.freshPairingsOnly ? { pairings: await freshPairings(host, ours, now, asked2.noneSince), failed: void 0 } : await stashDbStudiosOf(host, source, ours.map((s) => s.studio), now, asked2.noneSince);
-    const byDay = /* @__PURE__ */ new Map();
+    const byDay2 = /* @__PURE__ */ new Map();
     for (const s of ours) {
       const pairing = pairings.get(s.studio.id);
       if (!pairing && unpaired) out.unchecked.add(s.id);
       const ids = pairing?.ids ?? [];
       if (ids.length > 0) out.studios.set(s.studio.id, ids);
       const date = s.release_date;
-      if (date) for (const studioId of ids) byDay.set(`${studioId} ${date}`, { studioId, date, theirs: [...byDay.get(`${studioId} ${date}`)?.theirs ?? [], s] });
+      if (date) for (const studioId of ids) byDay2.set(`${studioId} ${date}`, { studioId, date, theirs: [...byDay2.get(`${studioId} ${date}`)?.theirs ?? [], s] });
     }
-    const unread2 = new Set(byDay.values());
-    const { failed } = await askTogether(inGroups([...byDay.values()], DAYS_A_REQUEST), (days) => source.studioScenesOn(days.map(({ studioId, date }) => ({ studioId, date }))), (days, read9) => {
+    const unread2 = new Set(byDay2.values());
+    const { failed } = await askTogether(inGroups([...byDay2.values()], DAYS_A_REQUEST), (days) => source.studioScenesOn(days.map(({ studioId, date }) => ({ studioId, date }))), (days, read9) => {
       for (const [i, day] of days.entries()) {
         unread2.delete(day);
         for (const s of day.theirs) {
@@ -7864,7 +7864,7 @@
       init_key();
       init_source();
       init_studio_pairs();
-      DAYS_A_REQUEST = 10;
+      DAYS_A_REQUEST = 25;
       performerNames2 = (s) => new Set(s.performers.flatMap(({ as, performer }) => [performer.name, ...performer.aliases ?? [], ...as ? [as] : []]).map(plain).filter((n2) => n2 !== ""));
       surelySame = (tpdb, match) => tpdb.performers.length > 0 && match.performers.length > 0 && sameTitle(tpdb.title, match.title);
       heldNone = () => ({ scenes: /* @__PURE__ */ new Set(), matches: /* @__PURE__ */ new Map(), studios: /* @__PURE__ */ new Map(), unchecked: /* @__PURE__ */ new Set() });
@@ -8293,7 +8293,7 @@
       init_fold_name();
       init_performer_pair_store();
       PERFORMER_ASK_AGAIN_MS = 7 * 24 * 60 * 6e4;
-      PERFORMERS_A_REQUEST = 6;
+      PERFORMERS_A_REQUEST = 13;
       lower3 = (id) => id.toLowerCase();
       wholeDay = (date) => date && /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : null;
       refOf2 = (p) => ({
@@ -13849,6 +13849,11 @@ Answer with the JSON object only.` }
     if (left === 0) return { done: true, progress: `${said}.` };
     return { done: false, progress: `${said}; ${count(left, "lookup")} left.`, ...continueInMs !== void 0 ? { continueInMs } : {} };
   }
+  function frontierOn(scenes3, settled) {
+    const open = settled ? scenes3.findIndex((s) => !settled.has(s.id)) : -1;
+    const through = (open >= 0 ? scenes3.slice(0, open + 1) : scenes3).flatMap((s) => s.release_date ?? []).at(-1);
+    return through ? { through } : {};
+  }
   async function keyOf3(host, adapter, ask2) {
     if (ask2.kind !== "search") return `${ASK_PREFIX}${adapter.source}/${ask2.kind}/${adapter.keyId(ask2.id)}`;
     const lists = await adapter.searchLists?.(host) ?? [];
@@ -13911,8 +13916,10 @@ Answer with the JSON object only.` }
     const page = Math.max(1, filter.page ?? 1);
     const kodiAll = typeof filter.per_page === "number" && filter.per_page < 0;
     const sole = q === "" && onlyCriterion(criteria) ? soleList(criteria) : null;
-    const alone = kodiAll ? void 0 : sole ? "list" : q !== "" && !Object.values(criteria).some((v) => v !== null && v !== void 0) ? "search" : void 0;
-    const out = { grew: false, total: null, ...alone ? { alone } : {} };
+    const given = Object.keys(criteria).filter((key) => criteria[key] !== null && criteria[key] !== void 0);
+    const narrowed = q !== "" && given.length > 0 && !given.some((key) => (key === "studios" || key === "performers") && idsOf3(criteria[key]).length > 0) ? true : void 0;
+    const alone = kodiAll ? void 0 : sole ? "list" : q !== "" && (given.length === 0 || narrowed) ? "search" : void 0;
+    const out = { grew: false, total: null, ...alone ? { alone } : {}, ...alone && narrowed ? { narrowed } : {} };
     const together = q !== "" && page === 1 ? await besideTheFirst(host, adapters, q, answerBy, now) : null;
     for (const [i, adapter] of adapters.entries()) {
       if (i === 1) await together?.send();
@@ -13926,14 +13933,13 @@ Answer with the JSON object only.` }
         ...sole?.kind === "tag" && adapter.owns(sole.id) ? [sole] : []
       ];
       const shared = sole !== null && page === 1 && held2?.newestFirst === true && Boolean(adapters[i + 1]?.besideList && await adapters[i + 1].connect(host).catch(() => null));
-      const answer4 = { by: answerBy, now, checks: { left: adapter.checksAnAnswer ?? Infinity }, ...held2 ? { held: held2 } : {}, ...alone ? { alone: true } : {}, ...shared ? { shared: true } : {} };
+      const answer4 = { by: answerBy, now, checks: { left: adapter.checksAnAnswer ?? Infinity }, ...held2 ? { held: held2 } : {}, ...alone ? { alone } : {}, ...narrowed ? { narrowed } : {}, ...shared ? { shared: true } : {} };
       for (const ask2 of asks) {
         const search2 = ask2.kind === "search" ? together : null;
         const asked2 = await answerInRequest(search2 && i === 0 ? search2.host : host, adapter, ask2, { page, perPage }, search2 && i === 1 ? { ...answer4, ahead: search2.ahead } : answer4);
         if (asked2) noteFound(out, asked2, ask2.kind === "search" && adapter.countsSearch ? adapter.perPage * adapter.lastPage : 0);
         else out.unasked = true;
         const answered = asked2?.late ? null : asked2;
-        if (answered?.grew) out.grew = true;
         if (sole && ask2.kind !== "search" && answered?.total !== void 0) out.total = answered.total;
         if (!answered && (page === 1 || ask2.kind !== "search") || kodiAll && ask2.kind !== "search" && answered?.total !== void 0 && answered.total > perPage) {
           await leaveForBackground(host, adapter, ask2, now);
@@ -13941,10 +13947,9 @@ Answer with the JSON object only.` }
       }
       const beside = sole && asks.length === 0 && adapter.besideList ? await adapter.besideList(host, sole, answerBy, now).catch(() => null) : null;
       if (beside) {
-        const asked2 = await answerInRequest(host, adapter, beside, { page, perPage }, answer4, held2?.day);
+        const asked2 = await answerInRequest(host, adapter, beside, { page, perPage }, { ...answer4, beside: true });
         if (asked2) noteFound(out, asked2, 0);
         const answered = asked2?.late ? null : asked2;
-        if (answered?.grew) out.grew = true;
         if (answered && out.total !== null) out.total += answered.kept;
         if (!answered || kodiAll && answered.total !== void 0 && answered.total > perPage) await leaveForBackground(host, adapter, beside, now);
       }
@@ -13977,7 +13982,10 @@ Answer with the JSON object only.` }
   function noteFound(out, asked2, cap) {
     out.asked = true;
     if (asked2.more) out.more = true;
-    if (asked2.behind) out.behind = true;
+    if (asked2.grew) out.grew = true;
+    if (asked2.moved) out.moved = true;
+    if (asked2.unheard) out.unheard = true;
+    if (asked2.frontier !== void 0 && !(out.frontier !== void 0 && out.frontier >= asked2.frontier)) out.frontier = asked2.frontier;
     if (asked2.unreached) out.unreached = true;
     if (asked2.more && asked2.total !== void 0 && asked2.total < cap) out.found = Math.max(out.found ?? 0, asked2.total);
   }
@@ -14013,7 +14021,7 @@ Answer with the JSON object only.` }
     const out = { ...latest, kept: (latest.kept ?? 0) + joined(before.shown, got.written).length - before.shown.length, total: got.count };
     if (at.fetched !== page - 1) return out;
     const shown = joined(before.shown, got.shown);
-    if (!got.whole) return { ...out, underWay: { page, settled: joined(before.settled, got.settled ?? []), shown, ...got.fullTo ? { fullTo: got.fullTo } : {} } };
+    if (!got.whole) return { ...out, underWay: { page, settled: joined(before.settled, got.settled ?? []), shown, ...got.through ? { through: got.through } : {}, ...got.fullTo ? { fullTo: got.fullTo } : {} } };
     delete out.underWay;
     return { ...out, fetched: page, covered: at.covered + shown.length, ...got.passed ? { passed: at.passed + got.passed } : {}, ...got.through ? { through: got.through } : {}, ...got.dry ? { dry: true } : {} };
   }
@@ -14021,18 +14029,18 @@ Answer with the JSON object only.` }
     const known2 = record.unpaired?.find((u) => u.page === page);
     return { ...record, unpaired: [...(record.unpaired ?? []).filter((u) => u !== known2), { page, ids: joined(known2?.ids ?? [], ids), tries: known2?.tries ?? 0 }] };
   }
-  async function waitForFetch(host, adapter, key, base2, target2, answerBy) {
+  async function waitForFetch(host, key, base2, target2, answerBy, isFar) {
     let latest = await changeAsk(host, key, base2, (l) => l.fetching ? { ...l, fetching: { ...l.fetching, wantTo: Math.max(l.fetching.wantTo ?? 0, target2) } } : l);
-    while (latest.fetching && latest.fetching.until > Date.now() && !reaches(adapter, latest, target2) && !endedOf(adapter, latest) && Date.now() + FETCH_WAIT_STEP_MS < answerBy) {
+    while (latest.fetching && latest.fetching.until > Date.now() && !await isFar(latest) && Date.now() + FETCH_WAIT_STEP_MS < answerBy) {
       await pause.idle(FETCH_WAIT_STEP_MS);
       latest = await readAsk(host, key) ?? latest;
     }
     return latest;
   }
-  async function answerInRequest(host, adapter, given, asked2, { by: dueBy, now, checks, held: held2, alone, shared, ahead }, heldDay) {
+  async function answerInRequest(host, adapter, given, asked2, { by: dueBy, now, checks, held: held2, alone, narrowed, shared, beside, ahead }) {
     try {
       const ask2 = normalised(adapter, given);
-      const endBy = async (short2) => ask2?.kind === "search" && adapter.searchBy ? adapter.searchBy(host, dueBy, short2) : dueBy;
+      const endBy = async (short) => ask2?.kind === "search" && adapter.searchBy ? adapter.searchBy(host, dueBy, short) : dueBy;
       let latestBy = await endBy(false);
       const source = ask2 ? await adapter.connect(host) : null;
       if (!ask2 || !source) return null;
@@ -14042,16 +14050,19 @@ Answer with the JSON object only.` }
       let base2 = known2 && await stands(host, known2, now) ? known2 : { v: 1, ask: ask2, askedAt: now };
       if (known2 && base2 !== known2) await writeAsk(host, key, base2);
       const list = ask2.kind !== "search";
-      const first = list && asked2.page === 1;
+      const first = asked2.page === 1;
       const target2 = asked2.page * asked2.perPage;
       const keptBefore = base2.kept ?? 0;
-      const fills = alone && held2 && asked2.page > 1 ? held2 : null;
+      const fills = alone === "search" && held2 && !list ? held2 : null;
+      const byDay2 = alone === "list" && held2 && list ? held2 : null;
+      let days = null;
+      const lacks = async (through = "") => asked2.perPage - (days ??= await byDay2.days()).filter((day) => day >= through).length;
       const answered = (record) => {
         const out = { grew: (record.kept ?? 0) > keptBefore, kept: record.kept ?? 0 };
-        if (record.total === void 0 || record.heldOnly) return out;
-        return { ...out, total: record.total, ...endedOf(adapter, record) ? {} : { more: true, ...fills && !reaches(adapter, record, target2) ? { unreached: true } : {} } };
+        if (record.total === void 0) return { ...out, ...byDay2 ? { unheard: true } : {} };
+        if (endedOf(adapter, record)) return { ...out, total: record.total };
+        return { ...out, total: record.total, more: true, ...byDay2 ? { frontier: frontierOf(adapter, record) ?? LAST_DAY } : {}, ...fills && !reaches(adapter, record, target2) ? { unreached: true } : {} };
       };
-      if (list && asked2.page > 1 && base2.heldOnly && !fetchingByOther(base2, me)) return answered(base2);
       const noLongerFull = async (record) => {
         const { underWay } = record;
         if (!held2 || !underWay?.fullTo || underWay.fullTo < target2 || fetchedOf(adapter, record).covered >= target2 || await held2.listed().catch(() => target2) >= target2) return record;
@@ -14059,12 +14070,26 @@ Answer with the JSON object only.` }
       };
       base2 = await noLongerFull(base2);
       const isShort = async () => fills !== null && await fills.short().catch(() => false);
-      let short = reaches(adapter, base2, target2) && !endedOf(adapter, base2) && await isShort();
+      const isFar = async (record) => {
+        if (endedOf(adapter, record)) return true;
+        if (!byDay2) return reaches(adapter, record, target2) && !await isShort();
+        const frontier = frontierOf(adapter, record);
+        return frontier !== void 0 && await lacks(frontier).catch(() => 0) <= 0;
+      };
+      let read9 = "";
+      const isFarFetched = (record) => {
+        if (!byDay2) return Promise.resolve(reaches(adapter, record, target2) || endedOf(adapter, record));
+        const now2 = `${record.fetched} ${record.underWay?.settled.length}`;
+        if (now2 !== read9) days = null;
+        read9 = now2;
+        return isFar(record);
+      };
+      let far = await isFar(base2);
       const onePage = !list && !adapter.countsSearch;
       const wantOf2 = (record) => {
         const at = fetchedOf(adapter, record);
-        if (reaches(adapter, record, target2) && !short) return at.fetched;
-        return Math.min(at.fetched + (onePage ? 1 : Math.max(1, pagesFor(adapter, target2 - at.covered))), lastPageOf(adapter, record));
+        if (far) return at.fetched;
+        return Math.min(at.fetched + (onePage || byDay2 ? 1 : Math.max(1, pagesFor(adapter, target2 - at.covered))), lastPageOf(adapter, record));
       };
       const triedLately = (record) => record.triedAt !== void 0 && now - record.triedAt < TRY_AGAIN_MS2 && (record.triedNeed ?? 0) >= wantOf2(record);
       const soonest = latestBy;
@@ -14074,47 +14099,48 @@ Answer with the JSON object only.` }
         if (latestBy > soonest) checks.patientTo = soonest;
       }
       if (fetchingByOther(base2, me)) {
-        base2 = await noLongerFull(await waitForFetch(host, adapter, key, base2, target2, latestBy));
-        short = reaches(adapter, base2, target2) && !endedOf(adapter, base2) && await isShort();
+        base2 = await noLongerFull(await waitForFetch(host, key, base2, target2, latestBy, isFarFetched));
+        days = null;
+        far = await isFar(base2);
       }
       const fetchedBefore = fetchedOf(adapter, base2).fetched;
-      const until2 = heldDay && wantOf2(base2) > fetchedBefore ? await heldDay(target2).catch(() => null) : null;
-      const answerBy = until2 === null ? latestBy : latestBy - BESIDE_EARLIER_MS;
-      if (wantOf2(base2) <= fetchedBefore || pastDay(base2.through, until2)) return answered(first || base2.heldOnly ? await changeAsk(host, key, base2, (latest) => withoutHeldOnly(latest)) : base2);
+      if (wantOf2(base2) <= fetchedBefore) return answered(base2);
+      const answerBy = beside && first && byDay2 && await lacks().catch(() => 1) <= 0 ? latestBy - BESIDE_EARLIER_MS : latestBy;
       if (fetchingByOther(base2, me)) return answered(base2);
       if (triedLately(base2)) return answered(base2);
       const fetchUntil = answerBy - KEEP_MS;
-      if ((ahead ? answerBy : fetchUntil) - Date.now() < LEAST_FETCH_MS) {
-        if (first) await changeAsk(host, key, base2, (latest) => fetchingByOther(latest, me) ? latest : { ...latest, heldOnly: true });
-        return { ...answered(first ? { ...base2, heldOnly: true } : base2), late: true, ...fills ? { behind: true } : {} };
-      }
+      if ((ahead ? answerBy : fetchUntil) - Date.now() < LEAST_FETCH_MS) return { ...answered(base2), late: true };
       const { fetched, covered: covered2 } = fetchedOf(adapter, base2);
       const want = wantOf2(base2);
       await changeAsk(
         host,
         key,
         base2,
-        (latest) => fetchingByOther(latest, me) ? latest : { ...first ? withoutHeldOnly(latest) : latest, triedAt: now, triedNeed: Math.max(want, latest.triedNeed ?? 0), fetching: { by: me, until: answerBy, wantTo: target2 } }
+        (latest) => fetchingByOther(latest, me) ? latest : { ...latest, triedAt: now, triedNeed: Math.max(want, latest.triedNeed ?? 0), fetching: { by: me, until: answerBy, wantTo: target2 } }
       );
       const claimed = await readAsk(host, key) ?? base2;
-      if (claimed.fetching?.by !== me) return answered(await waitForFetch(host, adapter, key, claimed, target2, answerBy));
+      if (claimed.fetching?.by !== me) return answered(await waitForFetch(host, key, claimed, target2, answerBy, isFarFetched));
       const reader = source.reader(ask2, { fetchUntil, answerBy, now, checks, ...!list && held2 ? { words: held2.words } : {}, ...ahead ? { ahead } : {} });
-      const got = await fetchAndKeep(adapter, reader, { from: fetched, want, target: target2, covered: covered2, until: until2, underWay: settledOf(claimed, fetched + 1), onePage }, {
+      const got = await fetchAndKeep(adapter, reader, { from: fetched, want, target: target2, covered: covered2, underWay: settledOf(claimed, fetched + 1), onePage }, {
         claim: (upTo) => changeAsk(host, key, base2, (latest) => ({ ...latest, triedNeed: Math.max(upTo, latest.triedNeed ?? 0) })),
         wanted: async () => (await readAsk(host, key))?.fetching?.wantTo ?? 0,
-        kept: (page, got2) => changeAsk(host, key, base2, (latest) => {
-          const { covered: shown, passed } = fetchedOf(adapter, latest);
-          return withPage(adapter, latest, page, shown + passed >= target2 ? { ...got2, later: [] } : got2);
-        }),
+        kept: (page, got2) => {
+          days = null;
+          return changeAsk(host, key, base2, (latest) => {
+            const { covered: shown, passed } = fetchedOf(adapter, latest);
+            return withPage(adapter, latest, page, shown + passed >= target2 ? { ...got2, later: [] } : got2);
+          });
+        },
         ...!list && held2 ? { listed: held2.listed } : {},
         inOrder: shared === true,
         isShort,
+        ...byDay2 ? { byDay: { lacks, isFar } } : {},
         enough: async (took) => latestBy > soonest && (Date.now() + took > answerBy || soonest - KEEP_MS - Date.now() < LEAST_FETCH_MS && await held2.listed().catch(() => 0) >= target2)
       });
       await reader.finish();
-      const reachedBy = (record) => fetchedOf(adapter, record).fetched >= got.want || reaches(adapter, record, target2) || endedOf(adapter, record);
-      let wentOn = false;
-      let behind = false;
+      const isFarNow = byDay2 ? await isFar(await readAsk(host, key) ?? claimed) : false;
+      const reachedBy = (record) => (byDay2 ? isFarNow : fetchedOf(adapter, record).fetched >= got.want || reaches(adapter, record, target2)) || endedOf(adapter, record);
+      let moved2 = false;
       const done = await changeAsk(host, key, base2, (latest) => {
         const out = { ...latest };
         if (out.fetching?.by === me) delete out.fetching;
@@ -14124,23 +14150,21 @@ Answer with the JSON object only.` }
           out.triedNeed = out.underWay?.page ?? at.fetched;
         }
         const reached = reachedBy(out);
-        wentOn = at.fetched > fetched || (out.underWay?.settled.length ?? 0) > settledOf(claimed, fetched + 1).settled.length;
-        behind = !reached && fills !== null && wentOn;
+        moved2 = at.fetched > fetched || (out.underWay?.settled.length ?? 0) > settledOf(claimed, fetched + 1).settled.length;
+        const behind = !reached && (byDay2 ?? (first && !narrowed ? null : fills)) !== null && moved2;
         if (!reached && !behind) out.triedAt = Date.now();
         else if (out.underWay || behind) delete out.triedAt;
         if ((out.underWay || !list && !reached) && out.doneAt !== void 0) {
           delete out.doneAt;
           out.lists = [];
         }
-        if (first && !reached && !fetchingByOther(out, me)) out.heldOnly = true;
-        else if (reached) delete out.heldOnly;
         return out;
       });
       if (!list && got.pages > fetched && reachedBy(done) && !done.underWay && done.doneAt === void 0 && done.lists === void 0) {
         const lists = await source.laterLists?.() ?? [];
         await changeAsk(host, key, done, (latest) => lists.length === 0 ? { ...latest, doneAt: now } : { ...latest, lists });
       }
-      return { ...answered(done), ...behind ? { behind: true } : {} };
+      return { ...answered(done), ...moved2 ? { moved: true } : {} };
     } catch {
       return null;
     }
@@ -14157,19 +14181,27 @@ Answer with the JSON object only.` }
         const { listed: listed2 } = hooks;
         const viewers3 = listed2 ? { to, need, short: async () => to - await listed2() } : hooks.inOrder ? { to, need, short: async (written2) => need - written2 } : void 0;
         const began = Date.now();
-        const got = await reader.page(page, new Set(before.settled), viewers3);
-        await hooks.kept(page, got);
+        const got = await reader.page(page, new Set(before.settled), viewers3, hooks.byDay?.lacks);
+        let record = await hooks.kept(page, got);
         if (!got.whole) break;
         out.pages = page;
         shown += joined(before.shown, got.shown).length;
+        for (const after2 of got.next ?? []) {
+          record = await hooks.kept(out.pages + 1, after2);
+          if (!after2.whole) return out;
+          out.pages++;
+          shown += after2.shown.length;
+        }
         if (got.scenes < adapter.perPage) break;
         if (got.dry) {
           out.want = out.pages;
           break;
         }
-        if (pastDay(got.through, reach.until)) {
-          out.want = out.pages;
-          break;
+        if (hooks.byDay) {
+          if (await hooks.byDay.isFar(record)) break;
+          out.want = out.pages + 1;
+          await hooks.claim(out.want);
+          continue;
         }
         const target2 = Math.max(reach.target, await hooks.wanted());
         const last = Math.min(adapter.lastPage, Math.max(1, Math.ceil(got.count / adapter.perPage)));
@@ -14207,7 +14239,7 @@ Answer with the JSON object only.` }
     };
     return withHttp(host, { ...http2, fetch: send, fetchMany: sendMany });
   }
-  var ASK_PREFIX, MAX_ASKS, ASK_AGAIN_MS, FORGET_AFTER_MS, MAX_TERM, BACKGROUND_SCENES, askNamed, isOpen, asksKept, readAsk, writeAsk, stands, turnOf, STASHFLOW_WAITS_MS, ETHER_DEADLINE_MS, ANSWER_MARGIN_MS, BESIDE_EARLIER_MS, KEEP_MS, TRY_AGAIN_MS2, SLOW_ASK_MS, LIST_KINDS, pagesFor, reaches, lastPageOf, endedOf, fetchingByOther, FETCH_WAIT_STEP_MS, claimToken, joined, settledOf, withoutHeldOnly, pastDay;
+  var ASK_PREFIX, MAX_ASKS, ASK_AGAIN_MS, FORGET_AFTER_MS, MAX_TERM, BACKGROUND_SCENES, askNamed, isOpen, asksKept, readAsk, writeAsk, stands, turnOf, STASHFLOW_WAITS_MS, ETHER_DEADLINE_MS, ANSWER_MARGIN_MS, BESIDE_EARLIER_MS, KEEP_MS, WRITE_MS, TRY_AGAIN_MS2, SLOW_ASK_MS, LIST_KINDS, pagesFor, reaches, lastPageOf, endedOf, fetchingByOther, frontierOf, LAST_DAY, FETCH_WAIT_STEP_MS, claimToken, joined, settledOf;
   var init_lookups = __esm({
     "src/lookups/lookups.ts"() {
       "use strict";
@@ -14236,6 +14268,7 @@ Answer with the JSON object only.` }
       ANSWER_MARGIN_MS = 2e3;
       BESIDE_EARLIER_MS = 2e3;
       KEEP_MS = 2e3;
+      WRITE_MS = 30;
       TRY_AGAIN_MS2 = 1e4;
       SLOW_ASK_MS = 3e3;
       LIST_KINDS = { studios: "studio", performers: "performer", tags: "tag" };
@@ -14244,16 +14277,12 @@ Answer with the JSON object only.` }
       lastPageOf = (adapter, record) => record.dry ? fetchedOf(adapter, record).fetched : Math.min(adapter.lastPage, record.total === void 0 ? adapter.lastPage : Math.max(1, Math.ceil(record.total / adapter.perPage)));
       endedOf = (adapter, record) => record.total !== void 0 && fetchedOf(adapter, record).fetched >= lastPageOf(adapter, record);
       fetchingByOther = (record, me) => record.fetching !== void 0 && record.fetching.by !== me && record.fetching.until > Date.now();
+      frontierOf = (adapter, record) => endedOf(adapter, record) ? "" : record.underWay?.through ?? record.through;
+      LAST_DAY = "9999-12-31";
       FETCH_WAIT_STEP_MS = 200;
       claimToken = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
       joined = (ids, more) => [.../* @__PURE__ */ new Set([...ids, ...more])];
       settledOf = (record, page) => record.underWay?.page === page ? record.underWay : { settled: [], shown: [] };
-      withoutHeldOnly = (record) => {
-        const out = { ...record };
-        delete out.heldOnly;
-        return out;
-      };
-      pastDay = (through, until2) => through !== void 0 && until2 !== null && through < until2;
     }
   });
 
@@ -14322,10 +14351,38 @@ Answer with the JSON object only.` }
       }
       return written2;
     };
+    const byDay2 = async (asked2, page, settled, lacks) => {
+      const read9 = [];
+      for (let found2 = 0; read9.length < PAGES_TOGETHER; ) {
+        const got = await lists.scenes(asked2, page + read9.length, PER_PAGE).catch((caught) => {
+          if (read9.length === 0) throw caught;
+          return null;
+        });
+        if (!got) break;
+        numbers2.push(...got.numbers);
+        const fresh4 = got.scenes.filter((s) => !settled.has(s.id));
+        read9.push({ count: got.count, scenes: got.scenes, fresh: fresh4 });
+        found2 += fresh4.length;
+        const { through } = frontierOn(got.scenes);
+        if (got.scenes.length < PER_PAGE || !through || await lacks(through).catch(() => 0) <= found2) break;
+      }
+      const fresh3 = read9.flatMap((r) => r.fresh);
+      const checkBy = answerBy - fresh3.length * WRITE_MS;
+      const kept5 = await keepInRequest(boundedBy(host, checkBy, checks), fresh3, now, checkBy);
+      const done = /* @__PURE__ */ new Set([...settled, ...kept5.settled]);
+      const pages = read9.map(({ count: count3, scenes: scenes3, fresh: fresh4 }, i) => {
+        const mine = new Set(fresh4.map((s) => s.id));
+        const of = (ids) => ids.filter((id) => mine.has(id) || i === 0 && !read9.some((r) => r.fresh.some((s) => s.id === id)));
+        const whole3 = kept5.whole || scenes3.every((s) => done.has(s.id));
+        return { count: count3, scenes: scenes3.length, written: of(kept5.written), shown: of(kept5.shown), whole: whole3, ...frontierOn(scenes3, whole3 ? void 0 : done), settled: of(kept5.settled), unpaired: of(kept5.unpaired), ...whole3 ? {} : { failure: kept5.failure } };
+      });
+      return { ...pages[0], ...pages.length > 1 ? { next: pages.slice(1) } : {} };
+    };
     return {
-      async page(page, settled = /* @__PURE__ */ new Set()) {
+      async page(page, settled = /* @__PURE__ */ new Set(), _viewers, lacks) {
         const asked2 = await (query ??= queryOf2());
         if (asked2 === null) return { count: 0, scenes: 0, written: [], shown: [], whole: true };
+        if (lacks) return byDay2(asked2, page, settled, lacks);
         const got = await (page === 1 && ahead ? ahead : lists.scenes(asked2, page, PER_PAGE));
         numbers2.push(...got.numbers);
         const fresh3 = got.scenes.filter((s) => !settled.has(s.id));
@@ -14335,7 +14392,7 @@ Answer with the JSON object only.` }
         if (answering2 && later.length === 0) kept5.shown = kept5.shown.filter((id) => !isThePornDbId(id) || answering2.has(id));
         if (later.length > 0) Object.assign(kept5, { later, settled: [...kept5.settled, ...later] });
         const more = page === 1 ? await otherLists(kept5.shown.length) : [];
-        const through = got.scenes.at(-1)?.release_date;
+        const { through } = frontierOn(got.scenes, kept5.whole ? void 0 : /* @__PURE__ */ new Set([...settled, ...kept5.settled]));
         return { count: got.count, scenes: got.scenes.length, ...through && ask2.kind !== "search" ? { through } : {}, ...answering2 ? { passed: got.scenes.length - answering2.size } : {}, ...answering2?.size === 0 && got.scenes.length > 0 ? { dry: true } : {}, ...kept5, written: [...kept5.written, ...more] };
       },
       /** These Scenes of the page kept once more, and which are no longer on it. */
@@ -14430,9 +14487,8 @@ Answer with the JSON object only.` }
     }
     const lists = record.ask.kind === "search" ? record.lists ?? await otherListsKept(host) : [];
     record = await changeAsk(host, head.key, record, (latest) => {
-      const { heldOnly: _held, ...out } = latest;
-      if ((out.fetched ?? 0) < pagesWanted(out)) return out;
-      return lists.length > 0 ? { ...out, lists } : { ...out, doneAt: now };
+      if ((latest.fetched ?? 0) < pagesWanted(latest)) return latest;
+      return lists.length > 0 ? { ...latest, lists } : { ...latest, doneAt: now };
     });
     return askStepEnd("ThePornDB", record, open - (isOpen(record) ? 0 : 1), await untilNextTurn(host.kv));
   }
@@ -14520,7 +14576,7 @@ Answer with the JSON object only.` }
     if (!await readThePornDBKey(host)) return null;
     return (await openAsks(host, thePornDBLookups, now)).length > 0 ? FIRST : null;
   }
-  var VIEWER_FETCH_MS, SEARCH_EARLIER_MS, SHORT_SEARCH_EARLIER_MS, CHECKS_AN_ANSWER, otherListsKept, thePornDBLookups, askThePornDB, BACKGROUND_PAGES, STEP_KEEP_MS, goesOnFromRequest, fetchingOf, putOff, PAIR_TRIES, thePornDBTask;
+  var VIEWER_FETCH_MS, SEARCH_EARLIER_MS, SHORT_SEARCH_EARLIER_MS, CHECKS_AN_ANSWER, PAGES_TOGETHER, otherListsKept, thePornDBLookups, askThePornDB, BACKGROUND_PAGES, STEP_KEEP_MS, goesOnFromRequest, fetchingOf, putOff, PAIR_TRIES, thePornDBTask;
   var init_on_demand = __esm({
     "src/theporndb/on-demand.ts"() {
       "use strict";
@@ -14549,6 +14605,7 @@ Answer with the JSON object only.` }
       SEARCH_EARLIER_MS = 6500;
       SHORT_SEARCH_EARLIER_MS = 2e3;
       CHECKS_AN_ANSWER = 36;
+      PAGES_TOGETHER = 2;
       otherListsKept = async (host) => (await listsKept(host)).filter((l) => l !== "scenes");
       thePornDBLookups = {
         source: "theporndb",
@@ -15573,8 +15630,7 @@ Answer with the JSON object only.` }
         const got = await pageOf3(stashdbFor(host, key), record.ask, fetched + 1);
         const kept5 = await keepLookedUp(host, got.scenes, await lookupFilters(host), now);
         const before = settledOf(record, fetched + 1).shown;
-        Object.assign(record, { fetched: fetched + 1, covered: (record.covered ?? 0) + kept5.length, kept: (record.kept ?? 0) + kept5.filter((id) => !before.includes(id)).length, total: got.count });
-        delete record.heldOnly;
+        Object.assign(record, { fetched: fetched + 1, covered: (record.covered ?? 0) + kept5.length, kept: (record.kept ?? 0) + kept5.filter((id) => !before.includes(id)).length, total: got.count, ...frontierOn(got.scenes) });
         delete record.underWay;
       } catch (caught) {
         const put = putOff2(record, caught);
@@ -15625,7 +15681,7 @@ Answer with the JSON object only.` }
           const key = await lookingUp(host);
           if (!key) return null;
           return {
-            reader: (ask2, { fetchUntil, now, words: words6 }) => {
+            reader: (ask2, { fetchUntil, answerBy, now, words: words6 }) => {
               const db = stashdbFor(boundedBy(host, fetchUntil), key);
               let filters;
               return {
@@ -15642,15 +15698,16 @@ Answer with the JSON object only.` }
                   const done = [];
                   const short = () => viewers3.short(written2.length).catch(() => Infinity);
                   let most = !viewers3 ? Infinity : viewers3.need > 0 ? viewers3.need : await short();
-                  while (todo.length > done.length && most > 0) {
-                    const part = todo.slice(done.length, done.length + Math.max(most, LEAST_WRITTEN));
+                  const inTime2 = () => Math.floor((answerBy - Date.now()) / WRITE_MS);
+                  while (todo.length > done.length && most > 0 && (done.length === 0 || inTime2() >= LEAST_WRITTEN)) {
+                    const part = todo.slice(done.length, done.length + Math.max(Math.min(most, inTime2()), LEAST_WRITTEN));
                     written2.push(...await keepLookedUp(host, part, keepBy, now));
                     done.push(...part.map((s) => s.id));
                     if (viewers3 && todo.length > done.length) most = await short();
                   }
-                  if (todo.length > done.length) return { count: got.count, scenes: got.scenes.length, written: written2, shown: written2, whole: false, settled: done, fullTo: viewers3.to };
+                  if (todo.length > done.length) return { count: got.count, scenes: got.scenes.length, written: written2, shown: written2, whole: false, settled: done, ...frontierOn(got.scenes, /* @__PURE__ */ new Set([...settled, ...done])), ...most > 0 ? {} : { fullTo: viewers3.to } };
                   const dry = answering2 !== null && got.scenes.length > 0 && !got.scenes.slice(-DRY_AFTER).some((s) => answering2.has(s.id));
-                  return { count: got.count, scenes: got.scenes.length, written: written2, shown: written2, whole: true, ...later.length > 0 ? { later, passed: later.length } : {}, ...dry ? { dry: true } : {} };
+                  return { count: got.count, scenes: got.scenes.length, written: written2, shown: written2, whole: true, ...frontierOn(got.scenes), ...later.length > 0 ? { later, passed: later.length } : {}, ...dry ? { dry: true } : {} };
                 },
                 finish: async () => void 0
               };
@@ -17442,7 +17499,7 @@ Answer with the JSON object only.` }
     }
     if (out.ether && out.lib?.stamp && !query.query && !query.excludeQuery && !query.level && !options.leftOut && !options.scroll) await rememberCount(host, out.lib.stamp, countKey(query, options.hiding ?? ""), out.count);
     await saveExact(host);
-    return { count: out.count, items: out.items };
+    return { count: out.count, items: out.items, ...out.next !== void 0 ? { next: out.next } : {} };
   }
   function chooseWalk(count3, scope, limit) {
     const share = count3 / Math.max(1, scope, count3);
@@ -17483,8 +17540,15 @@ Answer with the JSON object only.` }
     const holds2 = async () => {
       if (lib?.stamp && !options.settled && !await libraryHolds(host, lib)) throw new LibraryChanged();
     };
+    const { from } = options;
     const run = async (p, mode) => {
       try {
+        if (from) {
+          const { place, rows: rows2 } = from;
+          const at = typeof place === "object" ? place : { cursor: place !== void 0 && seeking ? seekCursor(true, place) : "", skip: 0, phase: 1 };
+          const got = await collect(host, browse, { ...p, batch: Math.max(p.batch, Math.min(rows2, MAX_BROWSE)), ...leftOut4 ? { leftOut: leftOut4 } : {}, ...answerBy !== void 0 ? { answerBy } : {} }, at, rows2, "none");
+          return { count: 0, items: got.items, next: got.next };
+        }
         return { ...await pageOf4(host, browse, list, stamp, { ...p, carries, ...leftOut4 ? { leftOut: leftOut4 } : {}, ...answerBy !== void 0 ? { answerBy } : {} }, page, limit, mode, holds2), lib };
       } catch (caught) {
         if (caught instanceof LibraryChanged) {
@@ -20239,6 +20303,7 @@ Answer with the JSON object only.` }
         hiding: options.hiding,
         ...options.featured ? { featured: options.featured } : {},
         ...options.scroll ? { scroll: options.scroll } : {},
+        ...options.from ? { from: options.from } : {},
         ...p.without ? { leftOut: await leftOutOfList(p.query, p.without) } : {},
         ...answerBy !== void 0 ? { answerBy } : {}
       });
@@ -20329,8 +20394,15 @@ Answer with the JSON object only.` }
     const room = roomBeside(plan);
     const heads = [...titled, ...local2.filter((i) => !titled.some((t) => t.id === i.id))].slice(0, Math.max(0, Math.min(MAX_TITLE_FIRST, room)));
     const others = (after2, firsts) => {
-      const ids = firsts.map((i) => i.id);
-      return after2 === plain2 && probe ? listed(probe.filter((i) => !ids.includes(i.id))) : run(without3(after2, ids));
+      const ids = new Set(firsts.map((i) => i.id));
+      if (after2 === plain2 && probe) return listed(probe.filter((i) => !ids.has(i.id)));
+      if (ids.size <= roomBeside(after2)) return run(without3(after2, [...ids]));
+      return async (pg, pp) => {
+        const { count: count3, items } = await run(after2)(1, Math.min(MAX_BROWSE, pg * pp + ids.size));
+        const rest = items.filter((i) => !ids.has(i.id));
+        const start = (pg - 1) * pp;
+        return { count: Math.max(rest.length, count3 - ids.size), items: rest.slice(start, start + pp) };
+      };
     };
     const followed = async (firsts, after2) => {
       const start = (Math.max(1, page) - 1) * limit;
@@ -20342,8 +20414,13 @@ Answer with the JSON object only.` }
     const fewRead = async (asked2, first) => {
       if (!plan.typedToo || random || plain2.empty || !plain2.query.query) return null;
       const read10 = first ?? await run(asked2)(1, limit);
-      if (heads.length + read10.count >= Math.max(1, page) * limit || read10.count > roomBeside(plain2) - heads.length) return null;
-      return read10.items.length === read10.count ? read10.items : (await run(asked2)(1, Math.max(limit, read10.count))).items;
+      const ranOut = read10.items.length < limit;
+      const filled = (n2) => !ranOut && heads.length + n2 >= Math.max(1, page) * limit;
+      if (filled(read10.count) || read10.count > MAX_BROWSE - heads.length) return null;
+      if (read10.items.length === read10.count) return read10.items;
+      const most = ranOut ? MAX_BROWSE : Math.min(MAX_BROWSE, Math.max(limit, read10.count + 1));
+      const { items } = await run(asked2)(1, most);
+      return items.length >= most || filled(items.length) ? null : items;
     };
     if (heads.length > 0) {
       const few = await fewRead(without3(plan, heads.map((i) => i.id)));
@@ -20483,7 +20560,7 @@ Answer with the JSON object only.` }
           localScenes: () => hasLocalScenes(host),
           hiding,
           ...viewer.answerBy !== void 0 ? { answerBy: viewer.answerBy } : {},
-          ...scroll ? { scroll } : {}
+          ...scroll ? { scroll: scroll.id, ...scroll.from ? { from: scroll.from } : {} } : {}
         });
         last = answering(plan, found2.answeredBy);
         if (groupId !== null && await preparesAhead(host).catch(() => false)) await queueItemsForPrewarm(host.kv, found2.items, Date.now());
@@ -26875,9 +26952,9 @@ Answer with the JSON object only.` }
           if (day !== null && (seen === null || day > seen)) seen = day;
         }
       }
-      const lastDay2 = lastDayKept();
+      const lastDay = lastDayKept();
       const keptLookedUp = !byItsDate && seen !== null;
-      if (lastDay2 > today + 1 && !leftOut4) {
+      if (lastDay > today + 1 && !leftOut4) {
         if (keptLookedUp) out.lookedUp++;
         continue;
       }
@@ -26887,7 +26964,7 @@ Answer with the JSON object only.` }
       }
       const listedFor = leftOut4 ? listed2.leftOut.get(item.id) : void 0;
       const since = listedFor === void 0 ? void 0 : Math.max(listedFor, leftOutAt);
-      const goesBy = (day, at) => lastDay2 < day || since !== void 0 && at - since >= DAY_MS10;
+      const goesBy = (day, at) => lastDay < day || since !== void 0 && at - since >= DAY_MS10;
       if (goesBy(today, now) && listed2.ids.has(item.id)) out.remove.push(item.id);
       else {
         out.due.push(item.id);
@@ -28304,6 +28381,7 @@ ${phrase}`);
   init_paging();
 
   // src/stash/scroll.ts
+  init_item();
   init_scene_writes();
   init_sha256();
   init_storage();
@@ -28311,6 +28389,7 @@ ${phrase}`);
   init_list_places();
   init_paging();
   init_scene_browse();
+  init_stash_scene();
   var PREFIX6 = "stash/scroll/";
   var INDEX = "stash/scroll-index";
   var KEPT_MS = 24 * 36e5;
@@ -28349,39 +28428,53 @@ ${phrase}`);
     const now = Math.floor(Date.now() / 1e3);
     const scroll = known2 ?? { id: `${now.toString(36)}${Math.random().toString(36).slice(2, 8)}`, began: now, pages: {}, count: 0 };
     const before = scroll.pages[page];
-    const found2 = known2 ? await nextPage(host, scroll, page, filter, list) : await firstPage(scroll, page, filter, list);
+    const found2 = known2 || page > 1 && isNewestFirst(filter) ? await nextPage(host, scroll, page, filter, list) : await firstPage(scroll, page, filter, list);
     if (scroll.pages[page] !== before) await keepPage(host, key, scroll, page);
     if (found2 === null) throw new PageNotFoundYet();
     return found2;
   }
   var scrollOf = (scrolls, page) => scrolls.find((s) => s.pages[page - 1] || s.pages[page]) ?? scrolls[0];
   async function firstPage(scroll, page, filter, list) {
-    const found2 = await list.find({ ...filter, page }, scroll.id);
+    const found2 = await list.find({ ...filter, page }, { id: scroll.id });
     scroll.count = found2.count;
     if (found2.fromTop) scroll.text = true;
-    scroll.pages[page] = { ids: found2.items.map((i) => packed(i.id)).join(), end: page };
+    const day = Math.max(found2.items.at(-1)?.released ?? 0, oldestShown(list));
+    scroll.pages[page] = { ids: found2.items.map((i) => packed(i.id)).join(), end: page, ...isNewestFirst(filter) && !list.unheard ? { day } : {} };
     return found2;
   }
+  var oldestShown = ({ frontier }) => frontier === void 0 ? 0 : releasedAt(frontier) ?? 0;
   async function nextPage(host, scroll, page, filter, list) {
-    const size = filter.per_page ?? 25;
-    const mine = scroll.pages[page];
-    const twins2 = await twinsShown(host, scroll);
-    const items = mine ? await heldScenes(host, asNow(scroll, page, twins2).map(unpacked)) : [];
+    const reading = await readingOf(host, scroll, page, filter, list);
+    const { size, items } = reading;
     let answeredBy = "read";
     let more = false;
     let asTyped = false;
     if (items.length < size) {
-      const shown = /* @__PURE__ */ new Set([...Object.values(scroll.pages).flatMap(idsOf4), ...twins2.values()]);
-      const reading = { host, scroll, page, size, filter, list, shown, items, until: (list.answerBy ?? Infinity) - REST_MS };
-      const read9 = (scroll.text ? await fromTop(reading) : null) ?? await onFrom(reading);
+      const read9 = isNewestFirst(filter) ? await byDay(reading) : (scroll.text ? await fromTop(reading) : null) ?? await onFrom(reading);
       answeredBy = read9.answeredBy;
       more = read9.more;
       asTyped = read9.asTyped === true;
-      scroll.pages[page] = { ids: items.map((i) => packed(i.id)).join(), end: read9.end };
+      scroll.pages[page] = { ids: items.map((i) => packed(i.id)).join(), end: read9.end, ...read9.day !== void 0 ? { day: read9.day } : {} };
       if (read9.unfinished) return null;
+      if (isNewestFirst(filter) && !more && items.length > 0) scroll.count = (page - 1) * size + items.length;
     }
     const upTo = items.length > 0 ? (page - 1) * size + items.length + (more ? 1 : 0) : 0;
-    return { count: Math.max(scroll.count, upTo), items, answeredBy, ...scroll.text ? { fromTop: true } : {}, ...asTyped ? { asTyped: true } : {} };
+    const count3 = Math.max(scroll.count, upTo);
+    return { count: scroll.text ? Math.max(Math.min(count3, MAX_BROWSE), upTo) : count3, items, answeredBy, ...scroll.text ? { fromTop: true } : {}, ...asTyped ? { asTyped: true } : {} };
+  }
+  async function readingOf(host, scroll, page, filter, list) {
+    const twins2 = await twinsShown(host, scroll);
+    const items = scroll.pages[page] ? await heldScenes(host, asNow(scroll, page, twins2).map(unpacked)) : [];
+    const shown = /* @__PURE__ */ new Set([...Object.values(scroll.pages).flatMap(idsOf4), ...twins2.values()]);
+    return { host, scroll, page, size: filter.per_page ?? 25, filter, list, shown, items, until: (list.answerBy ?? Infinity) - REST_MS };
+  }
+  var SHOWN_DAY = "9999-12-31";
+  async function pageDays(host, filter, criteria, list) {
+    const page = Math.max(1, filter.page ?? 1);
+    const scroll = page === 1 ? void 0 : scrollOf((await readRecord(host, keyFor(host, filter, criteria))).scrolls, page);
+    const reading = await readingOf(host, scroll ?? { id: "", began: 0, pages: {}, count: 0 }, page, filter, list);
+    const { rows: rows2 } = await unseenByDay(reading, reading.size - reading.items.length);
+    return [...reading.items.map(() => SHOWN_DAY), ...rows2.map((i) => isoDate(i.released) ?? "")];
   }
   async function twinsShown(host, scroll) {
     const shown = new Set(Object.values(scroll.pages).flatMap(idsOf4).filter((id) => id.startsWith("t")));
@@ -28398,8 +28491,8 @@ ${phrase}`);
       return twin === void 0 ? [id] : shown.has(twin) ? [] : [twin];
     });
   }
-  function take2(r, from, upTo = Infinity) {
-    const unseen = from.filter((i) => !r.shown.has(packed(i.id)) && (i.released ?? 0) <= upTo);
+  function take2(r, from) {
+    const unseen = from.filter((i) => !r.shown.has(packed(i.id)));
     for (const item of unseen.splice(0, r.size - r.items.length)) {
       r.items.push(item);
       r.shown.add(packed(item.id));
@@ -28411,7 +28504,7 @@ ${phrase}`);
     const before = Object.entries(scroll.pages).reduce((n2, [p, shown]) => n2 + (Number(p) < page ? idsOf4(shown).length : 0), 0);
     const skip = scroll.pages[page] ? 0 : Math.max(0, (page - 1) * size - before);
     const limit = Math.min(MAX_BROWSE, r.shown.size + skip + size - r.items.length);
-    const found2 = await r.list.find({ ...r.filter, page: 1, per_page: limit }, scroll.id);
+    const found2 = await r.list.find({ ...r.filter, page: 1, per_page: limit }, { id: scroll.id });
     if (!found2.fromTop) {
       delete scroll.text;
       return null;
@@ -28423,37 +28516,33 @@ ${phrase}`);
   async function onFrom(r) {
     const { scroll, page, size, list } = r;
     const own = scroll.pages[page];
-    const before = Math.max(0, ...Object.keys(scroll.pages).map(Number).filter((p) => p < page));
+    const before = pageBefore(scroll, page);
     let at = own ? own.end + 1 : (scroll.pages[before]?.end ?? 0) + (page - before);
     let reads = 0;
     let answeredBy = "read";
     let asRead = [];
     let asTyped = false;
     const inTime2 = () => reads === 0 || reads < MOST_READS && Date.now() < r.until;
-    const upTo = isNewestFirst(r.filter) && (own || before === page - 1) ? await lastDay(r, before) : Infinity;
-    if (upTo !== Infinity) {
-      at = Math.max(1, at - 1);
-      for (; at > 1 && inTime2(); at--) {
-        const [head] = (await list.find({ ...r.filter, page: at }, scroll.id)).items;
-        reads++;
-        if (head && (head.released ?? 0) > upTo) break;
-      }
-    }
     for (; ; at++) {
       if (!inTime2()) return { answeredBy, asTyped, end: at - 1, more: true, unfinished: true };
-      let found2 = await list.find({ ...r.filter, page: at }, scroll.id);
+      let found2 = await list.find({ ...r.filter, page: at }, { id: scroll.id });
       reads++;
       const gone = reads === 1 && found2.count < scroll.count ? Math.min(at - 1, 3, Math.ceil((scroll.count - found2.count) / size)) : 0;
       if (gone > 0) {
         at -= gone;
-        found2 = await list.find({ ...r.filter, page: at }, scroll.id);
+        found2 = await list.find({ ...r.filter, page: at }, { id: scroll.id });
         reads++;
+      }
+      if (found2.fromTop && !scroll.text) {
+        scroll.text = true;
+        const top = await fromTop(r);
+        if (top) return top;
       }
       scroll.count = found2.count;
       answeredBy = found2.answeredBy;
       asTyped = found2.asTyped === true;
       if (at === page) asRead = found2.items;
-      const left = take2(r, found2.items, upTo);
+      const left = take2(r, found2.items);
       const ended = found2.items.length < size;
       if (r.items.length >= size) return { answeredBy, asTyped, end: left > 0 || ended ? at - 1 : at, more: left > 0 };
       if (ended) break;
@@ -28465,23 +28554,51 @@ ${phrase}`);
       if (elsewhere > 0 && r.items.length < asRead.length) r.items.splice(0, Infinity, ...asRead);
       if (scroll.count <= Math.max(r.shown.size + elsewhere, (page - 1) * size + r.items.length)) return { answeredBy, asTyped, end, more: false };
     }
-    const since = scroll.came ?? (isRandom(r.filter) ? 0 : scroll.began);
-    for (let from = cameAfter(Math.max(0, since - EARLIER_S)); ; ) {
-      const { items, next } = await list.came(from, MAX_BROWSE);
-      reads++;
+    const { unfinished, more } = await cameSince(r, isRandom(r.filter) ? 0 : scroll.began, inTime2, () => reads++);
+    return { answeredBy, asTyped, end, more, ...unfinished ? { unfinished } : {} };
+  }
+  async function cameSince(r, began, inTime2, read9) {
+    const { scroll } = r;
+    for (let from = cameAfter(Math.max(0, (scroll.came ?? began) - EARLIER_S)); ; ) {
+      const { items, next } = await r.list.came(from, MAX_BROWSE);
+      read9();
       const left = take2(r, items);
       if (left === 0 && next) scroll.came = next.at;
-      if (r.items.length >= size || !next) return { answeredBy, asTyped, end, more: left > 0 || next !== null };
-      if (!inTime2()) return { answeredBy, asTyped, end, more: true, unfinished: true };
+      if (r.items.length >= r.size || !next) return { more: left > 0 || next !== null };
+      if (!inTime2()) return { more: true, unfinished: true };
       from = next.cursor;
     }
   }
-  async function lastDay(r, before) {
-    const last = r.items.at(-1);
-    if (last) return last.released ?? 0;
-    const id = r.scroll.pages[before] && idsOf4(r.scroll.pages[before]).at(-1);
-    const [held2] = id ? await heldScenes(r.host, [unpacked(id)]) : [];
-    return held2 ? held2.released ?? 0 : Infinity;
+  async function byDay(r) {
+    const { scroll, page, size, list } = r;
+    const need = size - r.items.length;
+    const { rows: rows2, stopped: stopped2 } = await unseenByDay(r, need + 1);
+    const oldest = oldestShown(list);
+    take2(r, rows2.filter((i) => (i.released ?? 0) >= oldest).slice(0, need));
+    const day = r.items.length > 0 ? r.items.at(-1).released ?? 0 : dayBefore(scroll, page);
+    const out = { answeredBy: "read", end: page, more: rows2.length > need, ...day !== void 0 ? { day } : {} };
+    if (r.items.length >= size) return out;
+    if (stopped2 || list.frontier !== void 0 || list.unheard) return { ...out, more: true, unfinished: true };
+    let reads = 1;
+    return { ...out, ...await cameSince(r, scroll.began, () => reads < MOST_READS && Date.now() < r.until, () => reads++) };
+  }
+  var dayBefore = (scroll, page) => (scroll.pages[page] ?? scroll.pages[pageBefore(scroll, page)])?.day;
+  var pageBefore = (scroll, page) => Math.max(0, ...Object.keys(scroll.pages).map(Number).filter((p) => p < page));
+  async function unseenByDay(r, most) {
+    const { scroll, page, size } = r;
+    const before = pageBefore(scroll, page);
+    let skip = scroll.pages[page] ? 0 : (page - 1 - before) * size;
+    const rows2 = [];
+    let place = dayBefore(scroll, page);
+    for (let reads = 0; rows2.length < most; reads++) {
+      if (reads > 0 && (reads >= MOST_READS || Date.now() >= r.until)) return { rows: rows2, stopped: true };
+      const found2 = await r.list.find({ ...r.filter, page: 1 }, { id: scroll.id, from: { place, rows: Math.min(MAX_BROWSE, most + skip + (page > 1 ? size : 0)) } });
+      for (const item of found2.items) if (!r.shown.has(packed(item.id)) && --skip < 0) rows2.push(item);
+      skip = Math.max(0, skip);
+      if (!found2.next) break;
+      place = found2.next;
+    }
+    return { rows: rows2.slice(0, most) };
   }
   var UUID2 = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
   var TPDB = "tpdb-";
@@ -28935,7 +29052,7 @@ ${phrase}`);
     const has = (tag) => tagFamily(tag, on).some((t) => on.has(t));
     return asked2.every((w) => mayMatch(w.tokens, words6) || w.tags.some((together) => together.every((any) => any.some(has))));
   }
-  function readingOf(host, q, given, names3) {
+  function readingOf2(host, q, given, names3) {
     let failed = null;
     let taken = null;
     const ask2 = async (phrases) => {
@@ -29842,7 +29959,7 @@ ${phrase}`);
       };
       const names3 = options.names ?? nameLookup(host, options.stashdb);
       const groups = { host, viewer: options.viewer ?? null, favourites, names: names3, stashdb: options.stashdb !== void 0 };
-      const reading = readingOf(host, (vars.filter ?? {}).q ?? "", options.stashdb, !options.kodi);
+      const reading = readingOf2(host, (vars.filter ?? {}).q ?? "", options.stashdb, !options.kodi);
       const reader = options.kodi ? null : searchReader(host, options.stashdb, reading.library);
       const finder = sceneFinder(host, {
         names: names3,
@@ -29861,10 +29978,6 @@ ${phrase}`);
           const filter = vars.filter ?? {};
           const page = filter.page ?? 1;
           const sceneFilter = vars.scene_filter ?? {};
-          const heldDay = async (nth) => {
-            const { items: items2 } = await runScenes({ page: nth, per_page: 1, sort: "date", direction: "DESC" }, sceneFilter, false);
-            return isoDate(items2[0]?.released);
-          };
           const size = filter.per_page ?? 25;
           const q = filter.q?.trim() ?? "";
           let grows = q === "";
@@ -29875,9 +29988,13 @@ ${phrase}`);
             if (fromTop2 && page * size > MAX_BROWSE) return page * size;
             return items2.length > 0 ? (page - 1) * size + items2.length : Math.min(count4, (page - 1) * size);
           };
-          const asked2 = await askForFoundScenes(host, filter, sceneFilter, options.answerBy, { day: heldDay, listed: listed2, short: async () => await listed2() < page * size && grows, newestFirst: isNewestFirst(filter), words: reading.words });
-          if (asked2.alone === "list" && asked2.behind && isNewestFirst(filter)) throw new PageNotFoundYet();
-          listsGrew(host, asked2.grew);
+          const scrolling = (read9) => ({ find: read9, came: finder.came, ...options.answerBy !== void 0 ? { answerBy: options.answerBy } : {} });
+          const days = async () => {
+            if (mayScroll(filter, true, true) && isNewestFirst(filter)) return pageDays(host, filter, sceneFilter, scrolling((f, scroll) => runScenes(f, sceneFilter, false, void 0, scroll)));
+            return (await runScenes({ page, per_page: size, sort: "date", direction: "DESC" }, sceneFilter, false)).items.map((i) => isoDate(i.released) ?? "");
+          };
+          const asked2 = await askForFoundScenes(host, filter, sceneFilter, options.answerBy, { days, listed: listed2, short: async () => await listed2() < page * size && grows, newestFirst: isNewestFirst(filter), words: reading.words });
+          listsGrew(host, asked2.grew || page > 1 && asked2.asked === true);
           if (asked2.grew) forgetLacks(host);
           let heard = null;
           const find = async () => {
@@ -29892,7 +30009,7 @@ ${phrase}`);
               scroll
             );
             if (!mayScroll(filter, asked2.asked === true, asked2.alone === "list") && !(mayShift(filter) && asked2.unasked && await wasScrolled(host, filter, sceneFilter))) return read9(filter);
-            return scrolledPage(host, filter, sceneFilter, { find: read9, came: finder.came, ...options.answerBy !== void 0 ? { answerBy: options.answerBy } : {} });
+            return scrolledPage(host, filter, sceneFilter, { ...scrolling(read9), ...asked2.frontier !== void 0 ? { frontier: asked2.frontier } : {}, ...asked2.unheard ? { unheard: asked2.unheard } : {} });
           };
           const poor = (found3) => {
             const h = heard;
@@ -29910,7 +30027,8 @@ ${phrase}`);
           }
           listsGrew(host, false);
           const { items } = found2;
-          if (page > 1 && asked2.alone && asked2.more && (q === "" || found2.asTyped || asked2.unreached) && items.length < size && !(found2.fromTop && page * size > MAX_BROWSE)) throw new PageNotFoundYet();
+          const goesOn = q === "" || found2.asTyped || page > 1 && asked2.unreached;
+          if ((page > 1 || asked2.narrowed && asked2.moved) && asked2.alone && asked2.more && goesOn && items.length < size && !(found2.fromTop && page * size > MAX_BROWSE)) throw new PageNotFoundYet();
           const short = items.length > 0 && items.length < size;
           const count3 = asked2.total !== null && !short ? Math.max(found2.count, asked2.total) : countWhileAdding(found2, asked2, page, size);
           const states7 = state ? await state.scenes(items.map((i) => i.id)) : /* @__PURE__ */ new Map();

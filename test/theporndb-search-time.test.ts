@@ -400,9 +400,11 @@ describe("both keys: a new search whose sources find Scenes with one of its word
         count = found.count;
         later(3_600_000);
       }
-      assert.deepEqual(sent.slice(2), Array(13).fill(0), `requests by ask: ${sent}`);
-      assert.ok(sent[0]! + sent[1]! <= 75, `${sent}`);
-      assert.equal(count, rows.at(-1), "no Scene promised that is not listed");
+      assert.deepEqual(sent.slice(4), Array(11).fill(0), `requests by ask: ${sent}`);
+      assert.ok(sent.reduce((a, b) => a + b) <= 75, `${sent}`);
+      if (what === "two words few Scenes have") assert.equal(rows.at(-1), 40, "read on until the page is full, as ThePornDB has more");
+      else assert.deepEqual(sent.slice(2, 4), [0, 0], `requests by ask: ${sent}`);
+      if (rows.at(-1)! < 40) assert.equal(count, rows.at(-1), "no Scene promised that is not listed");
     }));
   }
 
@@ -654,7 +656,7 @@ describe("both keys: Background work checks what a search held back", () => {
     assert.equal((await asks(w))[0]!.fetched, 10);
     w.down = true;
     later(60_000);
-    await list(7);
+    await assert.rejects(list(7), /PAGE_NOT_FOUND_YET/, "StashDB cannot say which of its Scenes it holds");
     w.down = false;
     later(6 * 60_000);
     await onlyLookups(w);

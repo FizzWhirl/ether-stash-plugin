@@ -1,6 +1,5 @@
 // A list scrolled page by page while a source still adds Scenes to it: a search, and a Studio's,
-// Performer's or Tag's page in another order than newest first (the source's own, which adds each
-// page's Scenes after those shown), random order among them.
+// Performer's or Tag's page in any order, random order among them.
 //
 // Each page fetches the source's next Scenes within its own request (`lookups/lookups.ts`), and in
 // the app's sort some belong ahead of the pages shown. Counted from the top, page 2 would then
@@ -14,6 +13,12 @@
 //   showed; and once the list has ended there, it shows what came since page 1 and no page showed yet
 //   (`scenesCame`), the first to come first. So the sort holds for what was held as it was passed,
 //   and what belongs further up comes at the list's end.
+//
+// **Newest first**, the sources' own order, a list of one Studio, Performer or Tag has a rule of its own
+// (`byDay`). Each source knows it down to a day (`lookups/lookups.ts`), and a page past the first shows no
+// Scene released before the least far of them, so what a source adds later belongs below it. It goes on from
+// the day the page before it is whole to (`Shown.day`), not from a place, which Scenes added ahead would move. The list ends
+// once each source is at its end. A page not full before that is not found yet (`PageNotFoundYet`).
 //
 // A page costs a few reads of its own size, however deep. A **text search** is the exception: Ether
 // gives it no cursor and at most 1,000 Scenes, so a page is read from the top, as `textPage` reads any
@@ -35,8 +40,10 @@
 //
 // **What it does not promise:** two later pages asked at the same moment, as Scenes come in ahead,
 // may show some twice; a scroll longer than `MOST_SCENES`, or not used for a day, forgets its oldest
-// pages; and Scenes that leave the list meanwhile may move a few unseen, until page 1 is asked again.
+// pages; and Scenes that leave the list meanwhile may move a few unseen, until page 1 is asked again. A first
+// page shows what is held though a source did not get as far: newest first, the second may then begin with newer Scenes.
 
+import { releasedAt } from "../catalogue/item.ts";
 import { changedSince } from "../catalogue/scene-writes.ts";
 import type { Host } from "../host.ts";
 import type { FoundScenesAsked } from "../lookups/lookups.ts";
@@ -45,10 +52,11 @@ import { readJSON } from "../storage.ts";
 import { mergesSince } from "../theporndb/merge.ts";
 import { viewerScope } from "./exact.ts";
 import { PageNotFoundYet } from "./list-places.ts";
-import { cameAfter, MAX_PER_PAGE, type CameSince } from "./paging.ts";
+import { cameAfter, MAX_PER_PAGE, type CameSince, type Place } from "./paging.ts";
 import { base64url, heldScenes, MAX_BROWSE, unbase64url } from "./scene-browse.ts";
-import type { FoundScenes } from "./scene-finder.ts";
+import type { FoundScenes, InScroll } from "./scene-finder.ts";
 import type { FindFilter } from "./scenes.ts";
+import { isoDate } from "./stash-scene.ts";
 
 const PREFIX = "stash/scroll/";
 /** When each scroll's record was last used, and its size: what `makeRoom` drops by. */
@@ -70,10 +78,15 @@ const AT_ONCE_S = 15;
 /** What came is read from this much earlier than known: Ether's clock says when, and notes it before a slow write is done. */
 const EARLIER_S = 30;
 
-/** A page as shown: its Scenes (`packed`, joined by commas), and the last page of the list it read to its end. */
+/**
+ * A page as shown: its Scenes (`packed`, joined by commas), and where the next goes on: after the last page of the
+ * list it read to its end, or newest first from its `day`, the release day (seconds) no older than which every Scene
+ * is shown; none, from the list's first.
+ */
 interface Shown {
   ids: string;
   end: number;
+  day?: number;
 }
 
 /** One scroll of a list, from its page 1. */
@@ -97,12 +110,15 @@ interface ScrollRecord {
 
 /** The list as `scrolledPage` reads it. */
 export interface ScrolledList {
-  /** A page of it as sorted now. `scroll`: whose places in the list it goes by (`PageOptions.scroll`). */
-  find(filter: FindFilter, scroll: string): Promise<FoundScenes>;
+  /** A page of it as sorted now. `scroll`: whose places in the list it goes by, or where it is read from. */
+  find(filter: FindFilter, scroll: InScroll): Promise<FoundScenes>;
   /** What came after a moment to the list as `find` last read it (`scenesCame`). */
   came(after: string, limit: number): Promise<CameSince>;
   /** When the answer is due. */
   answerBy?: number;
+  /** Newest first: how far down the sources asked know the list without a gap (`FoundScenesAsked.frontier`, `unheard`). */
+  frontier?: string;
+  unheard?: true;
 }
 
 const isRandom = (filter: FindFilter): boolean => filter.sort?.startsWith("random") === true;
@@ -156,7 +172,8 @@ export async function scrolledPage(host: Host, filter: FindFilter, criteria: Rec
   const now = Math.floor(Date.now() / 1000);
   const scroll: Scroll = known ?? { id: `${now.toString(36)}${Math.random().toString(36).slice(2, 8)}`, began: now, pages: {}, count: 0 };
   const before = scroll.pages[page];
-  const found = known ? await nextPage(host, scroll, page, filter, list) : await firstPage(scroll, page, filter, list);
+  // Newest first, a later page stops at the frontier whether or not its scroll is known.
+  const found = known || (page > 1 && isNewestFirst(filter)) ? await nextPage(host, scroll, page, filter, list) : await firstPage(scroll, page, filter, list);
   if (scroll.pages[page] !== before) await keepPage(host, key, scroll, page);
   // A short page would tell the app that the list has ended. Asked again, it goes on from what is kept.
   if (found === null) throw new PageNotFoundYet();
@@ -168,34 +185,58 @@ const scrollOf = (scrolls: Scroll[], page: number): Scroll | undefined => scroll
 
 /** The page as the list has it now, and the scroll begun with it. */
 async function firstPage(scroll: Scroll, page: number, filter: FindFilter, list: ScrolledList): Promise<FoundScenes> {
-  const found = await list.find({ ...filter, page }, scroll.id);
+  const found = await list.find({ ...filter, page }, { id: scroll.id });
   scroll.count = found.count;
   if (found.fromTop) scroll.text = true;
-  scroll.pages[page] = { ids: found.items.map((i) => packed(i.id)).join(), end: page };
+  // It shows what is held though a source did not get as far: the next page begins where the sources are.
+  const day = Math.max(found.items.at(-1)?.released ?? 0, oldestShown(list));
+  scroll.pages[page] = { ids: found.items.map((i) => packed(i.id)).join(), end: page, ...(isNewestFirst(filter) && !list.unheard ? { day } : {}) };
   return found;
 }
 
+/** The oldest release day (seconds) a page newest first may show. */
+const oldestShown = ({ frontier }: ScrolledList): number => (frontier === undefined ? 0 : (releasedAt(frontier) ?? 0));
+
 /** A page of a scroll under way: what it showed before, then what no page showed. Null when it is not full yet and there is more to read. */
 async function nextPage(host: Host, scroll: Scroll, page: number, filter: FindFilter, list: ScrolledList): Promise<FoundScenes | null> {
-  const size = filter.per_page ?? 25;
-  const mine = scroll.pages[page];
-  const twins = await twinsShown(host, scroll);
-  const items = mine ? await heldScenes(host, asNow(scroll, page, twins).map(unpacked)) : [];
+  const reading = await readingOf(host, scroll, page, filter, list);
+  const { size, items } = reading;
   let answeredBy: FoundScenes["answeredBy"] = "read";
   let more = false;
   let asTyped = false;
   if (items.length < size) {
-    const shown = new Set([...Object.values(scroll.pages).flatMap(idsOf), ...twins.values()]);
-    const reading: Reading = { host, scroll, page, size, filter, list, shown, items, until: (list.answerBy ?? Infinity) - REST_MS };
-    const read = (scroll.text ? await fromTop(reading) : null) ?? (await onFrom(reading));
+    const read = isNewestFirst(filter) ? await byDay(reading) : ((scroll.text ? await fromTop(reading) : null) ?? (await onFrom(reading)));
     answeredBy = read.answeredBy;
     more = read.more;
     asTyped = read.asTyped === true;
-    scroll.pages[page] = { ids: items.map((i) => packed(i.id)).join(), end: read.end };
+    scroll.pages[page] = { ids: items.map((i) => packed(i.id)).join(), end: read.end, ...(read.day !== undefined ? { day: read.day } : {}) };
     if (read.unfinished) return null;
+    // Every Scene of it is shown.
+    if (isNewestFirst(filter) && !more && items.length > 0) scroll.count = (page - 1) * size + items.length;
   }
   const upTo = items.length > 0 ? (page - 1) * size + items.length + (more ? 1 : 0) : 0;
-  return { count: Math.max(scroll.count, upTo), items, answeredBy, ...(scroll.text ? { fromTop: true as const } : {}), ...(asTyped ? { asTyped: true as const } : {}) };
+  const count = Math.max(scroll.count, upTo);
+  return { count: scroll.text ? Math.max(Math.min(count, MAX_BROWSE), upTo) : count, items, answeredBy, ...(scroll.text ? { fromTop: true as const } : {}), ...(asTyped ? { asTyped: true as const } : {}) };
+}
+
+/** The page to be filled, with what it showed before. */
+async function readingOf(host: Host, scroll: Scroll, page: number, filter: FindFilter, list: ScrolledList): Promise<Reading> {
+  const twins = await twinsShown(host, scroll);
+  const items = scroll.pages[page] ? await heldScenes(host, asNow(scroll, page, twins).map(unpacked)) : [];
+  const shown = new Set([...Object.values(scroll.pages).flatMap(idsOf), ...twins.values()]);
+  return { host, scroll, page, size: filter.per_page ?? 25, filter, list, shown, items, until: (list.answerBy ?? Infinity) - REST_MS };
+}
+
+/** A day no Scene is released after: of one a page showed already, which it shows again. */
+const SHOWN_DAY = "9999-12-31";
+
+/** The release days of the Scenes a page of a list newest first would show by what is held now, however far down the sources know it (`Held.days`). */
+export async function pageDays(host: Host, filter: FindFilter, criteria: Record<string, unknown>, list: ScrolledList): Promise<string[]> {
+  const page = Math.max(1, filter.page ?? 1);
+  const scroll = page === 1 ? undefined : scrollOf((await readRecord(host, keyFor(host, filter, criteria))).scrolls, page);
+  const reading = await readingOf(host, scroll ?? { id: "", began: 0, pages: {}, count: 0 }, page, filter, list);
+  const { rows } = await unseenByDay(reading, reading.size - reading.items.length);
+  return [...reading.items.map(() => SHOWN_DAY), ...rows.map((i) => isoDate(i.released) ?? "")];
 }
 
 /** The StashDB Scenes that ThePornDB Scenes this scroll showed were Merged into since it began, by those (`packed`). */
@@ -235,17 +276,18 @@ interface ReadOn {
   answeredBy: FoundScenes["answeredBy"];
   /** As the list last read says (`FoundScenes.asTyped`). */
   asTyped?: boolean;
-  /** The page's `Shown.end`. */
+  /** The page's `Shown.end`, or `day`. */
   end: number;
+  day?: number;
   /** A Scene no page shows is known to follow. */
   more: boolean;
   /** The time or the reads ran out first. */
   unfinished?: true;
 }
 
-/** Takes the Scenes no page showed until the page is full; how many of `from` were not needed. `upTo`: none released later. */
-function take(r: Reading, from: FoundScenes["items"], upTo = Infinity): number {
-  const unseen = from.filter((i) => !r.shown.has(packed(i.id)) && (i.released ?? 0) <= upTo);
+/** Takes the Scenes no page showed until the page is full; how many of `from` were not needed. */
+function take(r: Reading, from: FoundScenes["items"]): number {
+  const unseen = from.filter((i) => !r.shown.has(packed(i.id)));
   for (const item of unseen.splice(0, r.size - r.items.length)) {
     r.items.push(item);
     r.shown.add(packed(item.id));
@@ -259,7 +301,7 @@ async function fromTop(r: Reading): Promise<ReadOn | null> {
   const before = Object.entries(scroll.pages).reduce((n, [p, shown]) => n + (Number(p) < page ? idsOf(shown).length : 0), 0);
   const skip = scroll.pages[page] ? 0 : Math.max(0, (page - 1) * size - before);
   const limit = Math.min(MAX_BROWSE, r.shown.size + skip + size - r.items.length);
-  const found = await r.list.find({ ...r.filter, page: 1, per_page: limit }, scroll.id);
+  const found = await r.list.find({ ...r.filter, page: 1, per_page: limit }, { id: scroll.id });
   if (!found.fromTop) {
     delete scroll.text;
     return null;
@@ -273,7 +315,7 @@ async function fromTop(r: Reading): Promise<ReadOn | null> {
 async function onFrom(r: Reading): Promise<ReadOn> {
   const { scroll, page, size, list } = r;
   const own = scroll.pages[page];
-  const before = Math.max(0, ...Object.keys(scroll.pages).map(Number).filter((p) => p < page));
+  const before = pageBefore(scroll, page);
   // The pages between, not asked yet, are left as many Scenes.
   let at = own ? own.end + 1 : (scroll.pages[before]?.end ?? 0) + (page - before);
   let reads = 0;
@@ -281,32 +323,28 @@ async function onFrom(r: Reading): Promise<ReadOn> {
   let asRead: FoundScenes["items"] = [];
   let asTyped = false;
   const inTime = () => reads === 0 || (reads < MOST_READS && Date.now() < r.until);
-  // Newest first the sources add Scenes of the day the page before ended on, among those shown: it goes on from that day's first.
-  const upTo = isNewestFirst(r.filter) && (own || before === page - 1) ? await lastDay(r, before) : Infinity;
-  if (upTo !== Infinity) {
-    at = Math.max(1, at - 1);
-    for (; at > 1 && inTime(); at--) {
-      const [head] = (await list.find({ ...r.filter, page: at }, scroll.id)).items;
-      reads++;
-      if (head && (head.released ?? 0) > upTo) break;
-    }
-  }
   for (; ; at++) {
     if (!inTime()) return { answeredBy, asTyped, end: at - 1, more: true, unfinished: true };
-    let found = await list.find({ ...r.filter, page: at }, scroll.id);
+    let found = await list.find({ ...r.filter, page: at }, { id: scroll.id });
     reads++;
     // Scenes left the list: what follows moved up, so it goes on from as much earlier.
     const gone = reads === 1 && found.count < scroll.count ? Math.min(at - 1, 3, Math.ceil((scroll.count - found.count) / size)) : 0;
     if (gone > 0) {
       at -= gone;
-      found = await list.find({ ...r.filter, page: at }, scroll.id);
+      found = await list.find({ ...r.filter, page: at }, { id: scroll.id });
       reads++;
+    }
+    // A reading ran out here, and the words as typed follow it (`title-search.ts`): a text search from now on.
+    if (found.fromTop && !scroll.text) {
+      scroll.text = true;
+      const top = await fromTop(r);
+      if (top) return top;
     }
     scroll.count = found.count;
     answeredBy = found.answeredBy;
     asTyped = found.asTyped === true;
     if (at === page) asRead = found.items;
-    const left = take(r, found.items, upTo);
+    const left = take(r, found.items);
     const ended = found.items.length < size;
     // A page read in part, or the list's last, is read again by the next.
     if (r.items.length >= size) return { answeredBy, asTyped, end: left > 0 || ended ? at - 1 : at, more: left > 0 };
@@ -321,26 +359,67 @@ async function onFrom(r: Reading): Promise<ReadOn> {
     if (elsewhere > 0 && r.items.length < asRead.length) r.items.splice(0, Infinity, ...asRead);
     if (scroll.count <= Math.max(r.shown.size + elsewhere, (page - 1) * size + r.items.length)) return { answeredBy, asTyped, end, more: false };
   }
-  const since = scroll.came ?? (isRandom(r.filter) ? 0 : scroll.began);
+  const { unfinished, more } = await cameSince(r, isRandom(r.filter) ? 0 : scroll.began, inTime, () => reads++);
+  return { answeredBy, asTyped, end, more, ...(unfinished ? { unfinished } : {}) };
+}
+
+/** Fills the page of a list at its end with what came to it since `began` (seconds) and no page showed. */
+async function cameSince(r: Reading, began: number, inTime: () => boolean, read: () => void): Promise<Pick<ReadOn, "more" | "unfinished">> {
+  const { scroll } = r;
   // Read once whatever the time, so that a page asked again gets further.
-  for (let from = cameAfter(Math.max(0, since - EARLIER_S)); ; ) {
-    const { items, next } = await list.came(from, MAX_BROWSE);
-    reads++;
+  for (let from = cameAfter(Math.max(0, (scroll.came ?? began) - EARLIER_S)); ; ) {
+    const { items, next } = await r.list.came(from, MAX_BROWSE);
+    read();
     const left = take(r, items);
     if (left === 0 && next) scroll.came = next.at;
-    if (r.items.length >= size || !next) return { answeredBy, asTyped, end, more: left > 0 || next !== null };
-    if (!inTime()) return { answeredBy, asTyped, end, more: true, unfinished: true };
+    if (r.items.length >= r.size || !next) return { more: left > 0 || next !== null };
+    if (!inTime()) return { more: true, unfinished: true };
     from = next.cursor;
   }
 }
 
-/** The release day the page ended on so far, or the page before it (`before`); any when that is not known. */
-async function lastDay(r: Reading, before: number): Promise<number> {
-  const last = r.items.at(-1);
-  if (last) return last.released ?? 0;
-  const id = r.scroll.pages[before] && idsOf(r.scroll.pages[before]).at(-1);
-  const [held] = id ? await heldScenes(r.host, [unpacked(id)]) : [];
-  return held ? (held.released ?? 0) : Infinity;
+/**
+ * A page of a list newest first: on from the day the page before it is whole to, the Scenes no page showed down to
+ * where the sources know the list (`ScrolledList.frontier`), so what they add later is always below it; once every source
+ * is at its end, what came further up since page 1 (`cameSince`).
+ */
+async function byDay(r: Reading): Promise<ReadOn> {
+  const { scroll, page, size, list } = r;
+  const need = size - r.items.length;
+  const { rows, stopped } = await unseenByDay(r, need + 1);
+  const oldest = oldestShown(list);
+  take(r, rows.filter((i) => (i.released ?? 0) >= oldest).slice(0, need));
+  const day = r.items.length > 0 ? (r.items.at(-1)!.released ?? 0) : dayBefore(scroll, page);
+  const out: ReadOn = { answeredBy: "read", end: page, more: rows.length > need, ...(day !== undefined ? { day } : {}) };
+  if (r.items.length >= size) return out;
+  if (stopped || list.frontier !== undefined || list.unheard) return { ...out, more: true, unfinished: true };
+  let reads = 1;
+  return { ...out, ...(await cameSince(r, scroll.began, () => reads < MOST_READS && Date.now() < r.until, () => reads++)) };
+}
+
+/** Where a page of a list newest first goes on from: its own Scenes, else the nearest page before it. */
+const dayBefore = (scroll: Scroll, page: number): number | undefined => (scroll.pages[page] ?? scroll.pages[pageBefore(scroll, page)])?.day;
+
+/** The nearest page before this one that was asked; 0 when none was. */
+const pageBefore = (scroll: Scroll, page: number): number => Math.max(0, ...Object.keys(scroll.pages).map(Number).filter((p) => p < page));
+
+/** The first `most` Scenes a page of a list newest first has not shown and no other did, those of pages before it not asked yet passed over. `stopped`: the time ran out first. */
+async function unseenByDay(r: Reading, most: number): Promise<{ rows: FoundScenes["items"]; stopped?: true }> {
+  const { scroll, page, size } = r;
+  const before = pageBefore(scroll, page);
+  let skip = scroll.pages[page] ? 0 : (page - 1 - before) * size;
+  const rows: FoundScenes["items"] = [];
+  let place: Place = dayBefore(scroll, page);
+  for (let reads = 0; rows.length < most; reads++) {
+    if (reads > 0 && (reads >= MOST_READS || Date.now() >= r.until)) return { rows, stopped: true };
+    // Those of its first day are among those shown.
+    const found = await r.list.find({ ...r.filter, page: 1 }, { id: scroll.id, from: { place, rows: Math.min(MAX_BROWSE, most + skip + (page > 1 ? size : 0)) } });
+    for (const item of found.items) if (!r.shown.has(packed(item.id)) && --skip < 0) rows.push(item);
+    skip = Math.max(0, skip);
+    if (!found.next) break;
+    place = found.next;
+  }
+  return { rows: rows.slice(0, most) };
 }
 
 // ---------------------------------------------------------------------------------------------

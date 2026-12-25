@@ -21,7 +21,7 @@ import { isLocalSceneId, isSceneId, isSourceId, sourceOfId, THEPORNDB_PREFIX } f
 import { askForFoundScenes } from "../lookups/found-scenes.ts";
 import { boundedBy } from "../lookups/lookups.ts";
 import { listsGrew } from "./paging.ts";
-import { countWhileAdding, isNewestFirst, mayScroll, mayShift, scrolledPage, wasScrolled } from "./scroll.ts";
+import { countWhileAdding, isNewestFirst, mayScroll, mayShift, pageDays, scrolledPage, wasScrolled, type ScrolledList } from "./scroll.ts";
 import { MAX_BROWSE } from "./scene-browse.ts";
 import { thePornDBAnswersDirectory, thePornDBSizes, thePornDBPerformer, thePornDBPerformers, thePornDBStudio, thePornDBStudios, thePornDBTag, thePornDBTags } from "./theporndb-directory.ts";
 import { editsDetails, localSceneUpdate, mayEditLocalScenes, OWNER_EDITS } from "../local/stashflow-edit.ts";
@@ -44,7 +44,7 @@ import { leftoverWords, type Understood } from "./understand.ts";
 import { GOOD_RESULTS, recordMiss } from "../words/learned.ts";
 import type { FoundScenes } from "./scene-finder.ts";
 import { isTitleOf, type AnsweredBy } from "./title-search.ts";
-import { sceneFinder } from "./scene-finder.ts";
+import { sceneFinder, type InScroll } from "./scene-finder.ts";
 import { readingOf } from "./search-words.ts";
 import { learnInline } from "../words/inline.ts";
 import { fieldsAsked, fillSelection, type Derive } from "./selection.ts";
@@ -489,10 +489,6 @@ async function answerData(host: Host, request: GraphQLRequest, options: GraphQLO
         // is what is kept then (Lookups, `lookups/lookups.ts`). Kept into the list, a page that ended
         // it before is read again (`listsGrew`).
         const sceneFilter = (vars.scene_filter ?? {}) as Record<string, unknown>;
-        const heldDay = async (nth: number): Promise<string | null> => {
-          const { items } = await runScenes({ page: nth, per_page: 1, sort: "date", direction: "DESC" }, sceneFilter, false);
-          return isoDate(items[0]?.released);
-        };
         const size = filter.per_page ?? 25;
         const q = filter.q?.trim() ?? "";
         // Whether the page asked lists fewer than it holds though its list grows with what a source finds: a Performer's or a Tag's, by a search that names one, holds only theirs.
@@ -506,10 +502,14 @@ async function answerData(host: Host, request: GraphQLRequest, options: GraphQLO
           if (fromTop && page * size > MAX_BROWSE) return page * size;
           return items.length > 0 ? (page - 1) * size + items.length : Math.min(count, (page - 1) * size);
         };
-        const asked = await askForFoundScenes(host, filter, sceneFilter, options.answerBy, { day: heldDay, listed, short: async () => (await listed()) < page * size && grows, newestFirst: isNewestFirst(filter), words: reading.words });
-        // Scenes that belong on this page or before it are still to come: shown without them, the pages after would repeat or pass over some.
-        if (asked.alone === "list" && asked.behind && isNewestFirst(filter)) throw new PageNotFoundYet();
-        listsGrew(host, asked.grew);
+        const scrolling = (read: ScrolledList["find"]): ScrolledList => ({ find: read, came: finder.came, ...(options.answerBy !== undefined ? { answerBy: options.answerBy } : {}) });
+        const days = async () => {
+          if (mayScroll(filter, true, true) && isNewestFirst(filter)) return pageDays(host, filter, sceneFilter, scrolling((f, scroll) => runScenes(f, sceneFilter, false, undefined, scroll)));
+          return (await runScenes({ page, per_page: size, sort: "date", direction: "DESC" }, sceneFilter, false)).items.map((i) => isoDate(i.released) ?? "");
+        };
+        const asked = await askForFoundScenes(host, filter, sceneFilter, options.answerBy, { days, listed, short: async () => (await listed()) < page * size && grows, newestFirst: isNewestFirst(filter), words: reading.words });
+        // Background work may have kept Scenes into a list scrolled on as well.
+        listsGrew(host, asked.grew || (page > 1 && asked.asked === true));
         // The words may have been read before these Scenes came, which may be the first with a name.
         if (asked.grew) forgetLacks(host);
         // How the search box was read, so a poor search with words no rule understood can be
@@ -517,7 +517,7 @@ async function answerData(host: Host, request: GraphQLRequest, options: GraphQLO
         let heard: { q: string; meant: Understood | null } | null = null;
         const find = async (): Promise<FoundScenes> => {
           heard = null;
-          const read = (f: FindFilter, scroll?: string) =>
+          const read = (f: FindFilter, scroll?: InScroll) =>
             runScenes(
               f,
               sceneFilter,
@@ -528,7 +528,7 @@ async function answerData(host: Host, request: GraphQLRequest, options: GraphQLO
               scroll,
             );
           if (!mayScroll(filter, asked.asked === true, asked.alone === "list") && !(mayShift(filter) && asked.unasked && (await wasScrolled(host, filter, sceneFilter)))) return read(filter);
-          return scrolledPage(host, filter, sceneFilter, { find: read, came: finder.came, ...(options.answerBy !== undefined ? { answerBy: options.answerBy } : {}) });
+          return scrolledPage(host, filter, sceneFilter, { ...scrolling(read), ...(asked.frontier !== undefined ? { frontier: asked.frontier } : {}), ...(asked.unheard ? { unheard: asked.unheard } : {}) });
         };
         // A poor search on page 1: words the rules left, and not answered by the fallback or a
         // title (`title-search.ts`), nor a Scene's title being the search. `recordMiss` and
@@ -553,7 +553,9 @@ async function answerData(host: Host, request: GraphQLRequest, options: GraphQLO
         listsGrew(host, false);
         const { items } = found;
         // The app would take it for the list's last; asked again, it goes on from what is kept.
-        if (page > 1 && asked.alone && asked.more && (q === "" || found.asTyped || asked.unreached) && items.length < size && !(found.fromTop && page * size > MAX_BROWSE)) throw new PageNotFoundYet();
+        // The first page shows what there is, but for a search whose filter no source answers while they get further.
+        const goesOn = q === "" || found.asTyped || (page > 1 && asked.unreached);
+        if ((page > 1 || (asked.narrowed && asked.moved)) && asked.alone && asked.more && goesOn && items.length < size && !(found.fromTop && page * size > MAX_BROWSE)) throw new PageNotFoundYet();
         // A looked-up Studio's or Performer's list alone counts its source's Scenes of them, so the
         // app pages on before they are all kept; a page that is not full counts what is held, as the app ends the list there.
         const short = items.length > 0 && items.length < size;
