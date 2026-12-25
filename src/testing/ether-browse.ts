@@ -1,7 +1,7 @@
 // `kinds.browse` as Ether v0.3.18 pages it (`pluginitems/browse.go`): a sort with its direction
 // in the name (`released:desc`), keyset cursors in Ether's own encoding (base64url JSON
 // `{s, d, iv|sv, r}`, the plugin writes some itself: `scene-browse.ts`), ties broken by item ref, facets
-// as Ether applies them, and a text `query` answered in the order asked, on one page (Ether's cursor for more is left out: the plugin asks for none). The total comes
+// as Ether applies them, and a text `query` answered best first, on one page (Ether's cursor for more is left out: the plugin asks for none). The total comes
 // as ether#682 decided: when `total: "exact"` was asked, or, by default (`"cheap"`), when it is
 // free; never for `"none"`. Every browse is recorded, with how many matching rows Ether counted.
 //
@@ -18,7 +18,7 @@
 // and no total. Nothing tells the plugin a Rule changed. Checked on live 2026-12-01: with an Owner
 // Rule Ether's total for the owner was 167,427 of 993,703.
 
-import { textMatches } from "../stash/browse-match.ts";
+import { searchedWords, textMatches } from "../stash/browse-match.ts";
 import type { EtherBrowseQuery, KindBrowseQuery, KindItemInput, KindPage } from "../host.ts";
 import { fieldSortColumn, parseFieldSort, type FieldSort } from "../stash/field-sort.ts";
 import { MANIFEST } from "./manifest.ts";
@@ -106,7 +106,7 @@ export function etherBrowse(items: KindItemInput[]): EtherBrowse {
     const field = parseFieldSort(q.sort, q.desc);
     if (field && !declaresFieldSort(_kind, field.key)) throw new Error("validation: sort: must name a field sort declared in browse.sorts");
     if (q.query) {
-      list = textSorted(list.filter((i) => textMatches(q.query!, i)), q, field);
+      list = bestFirst(list.filter((i) => textMatches(q.query!, i)), q.query);
       return { items: list.slice(0, limit), ...totalOf(list.length) };
     }
     if (field) return fieldSorted(list, field, q.cursor, limit, totalOf, handed);
@@ -153,11 +153,17 @@ function byColumn(list: KindItemInput[], name: string, dir: string | undefined):
   return [...list].sort((a, b) => (desc ? cmp(key(b), key(a)) : cmp(key(a), key(b))) || byRef(a, b));
 }
 
-/** What a text search finds in the order asked (`resolveSearchOrder`, `pluginitems/search.go`, v0.4.2-beta.10): best first only without a sort, here as the items come. */
-function textSorted(list: KindItemInput[], q: KindBrowseQuery | EtherBrowseQuery, field: FieldSort | null): KindItemInput[] {
-  if (field) return fieldSorted(list, field, undefined, Infinity, () => ({}), new Set()).items as KindItemInput[];
-  const [name = "", dir] = (q.sort ?? "").split(":");
-  return ["", "server", "relevance"].includes(name) ? list : byColumn(list, name, dir);
+/**
+ * What a text search finds, best first whatever `sort` was asked: Ether gives its search neither the browse's sort nor its cursor
+ * (`adapterKindBrowse`, `internal/app/frontend_adapter.go`, v0.4.1 to v0.4.2-beta.10). Those with every word in the title come first,
+ * then the shorter text, by title among equals (`searchSQLite`, `pluginitems/search_sqlite.go`).
+ */
+function bestFirst(list: KindItemInput[], query: string): KindItemInput[] {
+  const rank = (i: KindItemInput) => [textMatches(query, { title: i.title }) ? 0 : 1, searchedWords(i).length] as const;
+  return list
+    .map((item) => ({ item, rank: rank(item) }))
+    .sort((a, b) => a.rank[0] - b.rank[0] || a.rank[1] - b.rank[1] || cmp(titleSortKey(a.item.title), titleSortKey(b.item.title)) || byRef(a.item, b.item))
+    .map(({ item }) => item);
 }
 
 /**

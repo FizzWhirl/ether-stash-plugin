@@ -29,11 +29,11 @@ import { askTogether, inGroups } from "../http-many.ts";
 import { noteLookedUp } from "../scope/seen.ts";
 import { noteNamesOf } from "../stash/known-names.ts";
 import { readingOf } from "../stash/search-words.ts";
-import { askNamed, askStepEnd, BACKGROUND_SCENES, boundedBy, changeAsk, frontierOn, isOpen, LAST_DAY, leaveForBackground, openAsks, settledOf, withPage, writeAsk, WRITE_MS, type Ask, type AskRecord, type Lacks, type LookupAdapter, type PageKept, type SearchWords, type ViewersPage } from "../lookups/lookups.ts";
+import { askNamed, askStepEnd, BACKGROUND_SCENES, boundedBy, changeAsk, frontierOn, isOpen, LAST_DAY, leaveForBackground, openAsks, searchWithin, settledOf, withPage, writeAsk, WRITE_MS, type Ask, type AskRecord, type Lacks, type LookupAdapter, type PageKept, type SearchWords, type ViewersPage } from "../lookups/lookups.ts";
 import { FIRST } from "../work/chooser.ts";
 import { stopped, type Task, type TaskStep } from "../work/task.ts";
 import { SCENES_BY_ID, StashDBError, type SceneFilter, type ScenePage, type StashDB, type StashScene } from "./client.ts";
-import { foundFor } from "./found.ts";
+import { foundFor, type FoundAsk } from "./found.ts";
 import { readApiKey, stashdbFor } from "./key.ts";
 
 /** Scenes a page of StashDB's lists. */
@@ -81,7 +81,7 @@ interface Keeping {
 }
 
 /** Of what a search found, newest first (`found.ts`), the page's Scenes asked for by id and kept, as many as the Viewer's page needs of them. */
-async function searchPage({ host, db, keep, inTime, now }: Keeping, search: { key: string; term: string; askedAt: number }, words: SearchWords, page: number, settled: ReadonlySet<string> = new Set(), viewers?: ViewersPage, lacks?: Lacks): Promise<PageKept> {
+async function searchPage({ host, db, keep, inTime, now }: Keeping, search: FoundAsk, words: SearchWords, page: number, settled: ReadonlySet<string> = new Set(), viewers?: ViewersPage, lacks?: Lacks): Promise<PageKept> {
   const found = await foundFor(host, db, search, words);
   const scenes = found.scenes.slice((page - 1) * STASHDB_LOOKUP_PAGE, page * STASHDB_LOOKUP_PAGE).map(([id, date]) => ({ id, release_date: date || null }));
   const todo = scenes.filter((s) => !settled.has(s.id));
@@ -136,6 +136,7 @@ export const stashDbLookups: LookupAdapter = {
   lastPage: 1_000,
   // What it finds is read to its end (`found.ts`).
   countsSearch: true,
+  within: (criteria) => searchWithin(criteria, isStashDbId),
   // A UUID: a Tag StashDB could not name has its name for an id (`stash/tag-ids.ts`), never asked.
   owns: (id) => isStashDbId(id),
   keyId: (id) => id.toLowerCase(),
@@ -150,7 +151,7 @@ export const stashDbLookups: LookupAdapter = {
         /** Scenes there is time left to write. */
         const inTime = () => Math.floor((answerBy - Date.now()) / WRITE_MS);
         if (ask.kind === "search") {
-          const search = { key: askKey, term: ask.term, askedAt };
+          const search = { key: askKey, term: ask.term, within: ask.within, askedAt };
           return { page: (page, settled, viewers, lacks) => searchPage({ host, db, keep, inTime, now }, search, words ?? wordsOf(host, ask.term, db), page, settled, viewers, lacks), finish: async () => undefined };
         }
         return {
@@ -215,7 +216,7 @@ export async function stashDbLookupStep(host: Host, now: number): Promise<TaskSt
       const db = stashdbFor(host, key);
       const filters = await lookupFilters(host);
       if (record.ask.kind === "search") {
-        const search = { key: head.key, term: record.ask.term, askedAt: record.askedAt };
+        const search = { key: head.key, term: record.ask.term, within: record.ask.within, askedAt: record.askedAt };
         const keeping: Keeping = { host, db, keep: (scenes) => keepLookedUp(host, scenes, filters, now), inTime: () => Infinity, now };
         const got = await searchPage(keeping, search, wordsOf(host, record.ask.term, db), fetched + 1, new Set(settledOf(record, fetched + 1).settled));
         const latest = await changeAsk(host, head.key, record, (r) => {

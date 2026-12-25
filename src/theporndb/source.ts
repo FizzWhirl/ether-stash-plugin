@@ -44,6 +44,8 @@ export const TPDB_QUERY = {
   oldestCreated: { orderBy: "former_created" },
   /** Newest release date first: a whole history's walk (`history.ts`). */
   newestReleased: { orderBy: "recently_released" },
+  /** Longest first: `duration` finds Scenes of that length to the second alone (measured 2026-12-26). */
+  longest: { orderBy: "duration_desc" },
   /**
    * Scenes of any of these Tags (number, name): `tags[<n>]=<name>`, `tag_and` off for several
    * (OpenAPI v3.25.19: `tags` a deepObject of numbers to names, `tag_and` whether all of them).
@@ -54,7 +56,7 @@ export const TPDB_QUERY = {
   }),
   /**
    * Scenes with a Performer of any of these genders, as StashDB spells them: `performer_genders[<ThePornDB's word>]=1`, a
-   * word it does not know a 422 (measured 2026-12-26). Nothing when one has no word measured: its Scenes would be left out.
+   * word it does not know a 422, and of two the Scenes with either (measured 2026-12-26). Nothing when one has no word measured: its Scenes would be left out.
    */
   genders: (wanted: string[]): Record<string, number> =>
     wanted.every((g) => GENDER_ASKED[g]) ? Object.fromEntries(wanted.map((g) => [`performer_genders[${GENDER_ASKED[g]}]`, 1])) : {},

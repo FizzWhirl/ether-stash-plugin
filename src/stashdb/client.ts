@@ -216,9 +216,10 @@ export interface StudioDay {
   date: string;
 }
 
-/** A Scene as StashDB's search answers it for `searchedScenes`: its names and its date. */
+/** A Scene as StashDB's search answers it for `searchedScenes`: its names, its date and its length. */
 export interface SearchedScene {
   id: string;
+  duration?: number | null;
   title: string | null;
   code: string | null;
   release_date: string | null;
@@ -343,9 +344,9 @@ const SEARCH_SCENES = `query SearchScenes($term: String!, $perPage: Int!) {
   searchScenes(term: $term, page: 1, per_page: $perPage) { scenes { ${SCENE_FIELDS} } }
 }`;
 
-/** The same search a page at a time, with StashDB's count of what it finds and only what tells whether a Scene answers the words, and its date: about a tenth of whole Scenes. */
+/** The same search a page at a time, with StashDB's count of what it finds and only what tells whether a Scene answers the words and a filter, and its date: about a tenth of whole Scenes. */
 const SEARCHED_SCENES = `query SearchedScenes($term: String!, $page: Int!, $perPage: Int!) {
-  searchScenes(term: $term, page: $page, per_page: $perPage) { count scenes { id title code release_date deleted studio { id name parent { id name } } performers { as performer { id name aliases } } tags { id name } } }
+  searchScenes(term: $term, page: $page, per_page: $perPage) { count scenes { id title code release_date duration deleted studio { id name parent { id name } } performers { as performer { id name aliases } } tags { id name } } }
 }`;
 /** Scenes one `scenesById` request reads: a Viewer's page. */
 export const SCENES_BY_ID = 40;

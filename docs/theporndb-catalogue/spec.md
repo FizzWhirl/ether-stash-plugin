@@ -196,7 +196,9 @@ Scene. A key removed leaves its Scenes in place, no longer synced.
   further in two asks in a row in which none does, takes no part in that scroll any more: the other's Scenes go on, it is asked again
   once they run out, for the list's end, and the list opened again has both in order. A search with such a filter
   says it is not found yet once at most on its first page, then shows what there is. On its first page
-  ThePornDB's part ends 2 s before the answer, not 5 s, StashDB writing only what the page needs. `trending` alone, a list's name, is never looked up as a word. Both keys: a result StashDB holds
+  ThePornDB's part ends 2 s before the answer, not 5 s, StashDB writing only what the page needs. As built (#208, second round): a search filtered by one Tag every Scene must have, or by a least length, is an ask of its own
+  for each source (`Ask.within`): of what StashDB's search finds, only the Scenes that pass are asked for whole; ThePornDB is asked for the Tag (`tags[<n>]=<name>` beside `q`), or, when less than half of its newest are long
+  enough, for the longest first (`orderBy=duration_desc`; its `duration` is one length to the second), read as far as they are long enough. `trending` alone, a list's name, is never looked up as a word. Both keys: a result StashDB holds
   shows as StashDB's Scene in its place, written into the Catalogue when it lacks it and What to
   import keeps it (`keepStashDbInPlace`, `keep.ts`, only for a Viewer's keep). One request
   fetches a list at a time (the live test of 2026-12-19: StashFlow sends a Studio's strip of 24 and
