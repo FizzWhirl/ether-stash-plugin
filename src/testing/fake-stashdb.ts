@@ -506,7 +506,7 @@ export function stashdbFetch(db: FakeStashDB): HttpService["fetch"] {
         searchScenes: {
           count: got.count,
           scenes: got.scenes.map((s) => ({
-            id: s.id, title: s.title, code: s.code, release_date: s.release_date, deleted: s.deleted, tags: s.tags.map(name),
+            id: s.id, title: s.title, code: s.code, release_date: s.release_date, duration: s.duration ?? null, deleted: s.deleted, tags: s.tags.map(name),
             studio: s.studio && { ...name(s.studio), parent: s.studio.parent && name(s.studio.parent) },
             performers: s.performers.map(({ as, performer }) => ({ as, performer: { ...name(performer), aliases: performer.aliases ?? [] } })),
           })),

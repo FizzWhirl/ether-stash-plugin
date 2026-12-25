@@ -38,7 +38,7 @@ import { ageValueCount } from "./age-query.ts";
 import { KIND } from "../catalogue/kind.ts";
 import type { Host, KindBrowseQuery, KindItemInput } from "../host.ts";
 import type { SceneCounts } from "./counts.ts";
-import { countAmong, MIN_IDS, pageAmong, scenesWithAny } from "./by-ids.ts";
+import { comparatorOf, countAmong, MIN_IDS, pageAmong, scenesWithAny } from "./by-ids.ts";
 import { exactCount } from "./estimates.ts";
 import { findScenes, findScenesInOrder, MAX_PER_PAGE, type PageOptions, type Place } from "./paging.ts";
 import { drawn, seeded, shuffle } from "./random-scenes.ts";
@@ -254,8 +254,8 @@ export async function findSearchedScenes(
   const plain = plan.plain;
   /**
    * Scrolled newest first, a reading by a Tag or a look and the words as typed are one list by date (3. above): one after the
-   * other, the second would begin again with its newest. Of a reading that finds more than a text search gives, the words
-   * never came on: it is the list alone, and costs no browse more.
+   * other, the second would begin again with its newest. So too when the reading finds more than a text search gives: a list
+   * that was the reading's alone from the 1,001st on left out Scenes it had shown before, as more were kept (2026-12-26, #208).
    */
   const asOne = Boolean(options.scroll !== undefined && plain && plan.typedToo && !plan.empty && !plain.empty && plain.query.query && seed === null && !plan.order && plan.query.sort === "released:desc");
   /** Scenes of a plan's list newest first from a place on. */
@@ -279,9 +279,9 @@ export async function findSearchedScenes(
   };
   const fromPlace = async (from: StretchAsked): Promise<FoundPage> => {
     const read = await stretch(plan, from);
-    const count = plain && (asOne || read.items.length === 0) && !plan.empty ? (await run(plan)(1, 1)).count : 0;
+    const count = plain && read.items.length === 0 && !plan.empty ? (await run(plan)(1, 1)).count : 0;
     const readsNone = plain !== undefined && read.items.length === 0 && count === 0;
-    if (!plain || (!readsNone && !(asOne && count <= MAX_BROWSE))) return { count: 0, ...read, answeredBy: "read", ...textual(plan), ...(!plain && plan.query.query ? { asTyped: true as const } : {}) };
+    if (!plain || (!readsNone && !asOne)) return { count: 0, ...read, answeredBy: "read", ...textual(plan), ...(!plain && plan.query.query ? { asTyped: true as const } : {}) };
     const typed = await stretch(plain, from);
     const found = readsNone ? typed : joinedByDay(read, typed);
     return { count: 0, ...found, answeredBy: readsNone ? "typed" : "read", ...textual(plain), asTyped: true };
@@ -367,7 +367,8 @@ export async function findSearchedScenes(
     const got = await host.kinds.browse.call(host.kinds, KIND, forEther({ ...plain.query, limit: PROBE, total: "none" }));
     const whole = !got.nextCursor && got.items.length < PROBE;
     const items = got.items.filter(historyKeeps(plain));
-    if (whole) probe = items;
+    // Ether gives a text search best first, whatever is asked (`newestText`, `paging.ts`).
+    if (whole) probe = [...items].sort(comparatorOf(plain.query.sort ?? "released:desc", undefined));
     titled = items.filter((i) => isTitleOf(plan.typed ?? "", i.title));
   }
   const local = await localScenesTyped(host, plain, random, options.localScenes);
@@ -422,7 +423,7 @@ export async function findSearchedScenes(
   };
   if (asOne && page * limit <= MAX_BROWSE) {
     const read = await run(plan)(1, Math.max(1, page) * limit);
-    if (read.count > 0 && read.count <= MAX_BROWSE) return oneList(heads, read);
+    if (read.count > 0) return oneList(heads, read);
   }
   if (heads.length > 0) {
     const few = await fewRead(without(plan, heads.map((i) => i.id)));

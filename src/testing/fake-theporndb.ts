@@ -143,6 +143,8 @@ export class FakeThePornDB {
       if (dateOperation !== null && !DATE_OPERATIONS[dateOperation]) return answer(422, { message: "The selected date operation is invalid.", errors: { date_operation: ["The selected date operation is invalid."] } });
       const onDate = DATE_OPERATIONS[dateOperation ?? "="]!;
       const performer = q.get("performer_id");
+      // A length is that length to the second, with no other way to compare it (measured 2026-12-26).
+      const duration = q.get("duration");
       // `tags[<n>]=<name>` (a deepObject): Scenes of any of them, or of all with `tag_and` on. Only the numbers count.
       const tagNumbers = [...q.keys()].map((k) => /^tags\[(\d+)\]$/.exec(k)?.[1]).filter((n): n is string => n !== undefined);
       const allTags = q.get("tag_and") === "1" || q.get("tag_and") === "true";
@@ -157,6 +159,7 @@ export class FakeThePornDB {
           const ids = [s?.id, ...(withChildren ? [s?.parent_id, s?.network_id] : [])].map((n) => String(n ?? ""));
           if (!ids.includes(site)) return false;
         }
+        if (duration && "duration" in x && String(x.duration) !== duration) return false;
         // The shared Performer's number (a Scene lists the site's own Performer, the shared one its `parent`).
         if (performer && "performers" in x && !(x as TpdbScene).performers.some((p) => String(p.parent?._id ?? p._id) === performer)) return false;
         if (tagNumbers.length > 0 && "tags" in x) {
@@ -175,6 +178,8 @@ export class FakeThePornDB {
       if (order === "former_created") all.sort((a, b) => Date.parse((a as TpdbScene).created) - Date.parse((b as TpdbScene).created));
       // Newest release date first; a Scene with no date last.
       if (order === "recently_released") all.sort((a, b) => ((b as TpdbScene).date ?? "").localeCompare((a as TpdbScene).date ?? ""));
+      // Longest first, one with no length last.
+      if (order === "duration_desc") all.sort((a, b) => ((b as TpdbScene).duration ?? -1) - ((a as TpdbScene).duration ?? -1));
       if (order === "asc_name" || order === "desc_name") all.sort((a, b) => (order === "asc_name" ? 1 : -1) * (a as TpdbPerformer).name.localeCompare((b as TpdbPerformer).name));
       // The fake's Performers are in the order they were added.
       if (order === "recently_created" && list[1] === "performers") all.reverse();

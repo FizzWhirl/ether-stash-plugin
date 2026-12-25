@@ -41,7 +41,8 @@
 // - **Asked once:** the pages kept and the source's count are kept on the ask (`changeAsk`: each
 //   change from a fresh read), so the same words or page sent again (a sort changed, StashFlow
 //   re-reading) ask nothing for a day (less when the Owner lets more in meanwhile, `widened.ts`), a page past the source's last asks nothing, and pages tried
-//   and not got (`triedAt`, `triedNeed`) are tried again by a request `TRY_AGAIN_MS` after that answer.
+//   and not got (`triedAt`, `triedNeed`) are tried again by a request `TRY_AGAIN_MS` after that answer, a later page of a
+//   list newest first at once.
 // - **A page kept in part** (StashDB asked about some of its Scenes alone, `theporndb/gap-fill.ts`)
 //   says which are settled (`underWay`): the others are listed nowhere, and the next request, or
 //   Background work, asks about those only. A Scene whose Performers alone are still to be asked
@@ -83,7 +84,24 @@ const DRY_PAGES = 3;
 /** The longest search kept as asked. */
 const MAX_TERM = 200;
 
-export type Ask = { kind: "search"; term: string } | { kind: ListKind; id: string };
+export type Ask = { kind: "search"; term: string; within?: SearchWithin } | { kind: ListKind; id: string };
+
+/** What of a filtered search's filter its source's Scenes are looked up by too (`LookupAdapter.within`): with this Tag, or longer than this (seconds). */
+export interface SearchWithin {
+  tag?: string;
+  longerThan?: number;
+}
+
+/** A filter's Tag that every Scene must have, when the source `knows` it, and its least length; undefined for neither. */
+export function searchWithin(criteria: Record<string, unknown>, knows: (tag: string) => boolean): SearchWithin | undefined {
+  const { modifier = "INCLUDES" } = (criteria.tags ?? {}) as { modifier?: string };
+  const ids = idsOf(criteria.tags);
+  const tag = modifier === "INCLUDES_ALL" || (modifier === "INCLUDES" && ids.length === 1) ? ids.find(knows) : undefined;
+  const length = (criteria.duration ?? {}) as { value?: unknown; modifier?: string };
+  const longerThan = length.modifier === "GREATER_THAN" && typeof length.value === "number" ? length.value : undefined;
+  if (tag === undefined && longerThan === undefined) return undefined;
+  return { ...(tag !== undefined ? { tag } : {}), ...(longerThan !== undefined ? { longerThan } : {}) };
+}
 
 /**
  * A Studio's, Performer's or Tag's newest Scenes Background work fetches for a Viewer who could not
@@ -291,7 +309,9 @@ export interface LookupAdapter {
   /** When a search's ask of the source must end, of an answer due at `answerBy`, and where its page would be `short` without it; default then. */
   searchBy?(host: Host, answerBy: number, short: boolean): Promise<number>;
   /** Asks for a search's first page, by date for a list `newest` first, at once, never waiting for a turn, over this host's HTTP (`besideTheFirst`). */
-  searchAhead?(host: Host, term: string, newest: boolean, until: number): Promise<SearchAhead>;
+  searchAhead?(host: Host, search: { term: string; within?: SearchWithin }, newest: boolean, until: number): Promise<SearchAhead>;
+  /** What of a search's filter the source's Scenes can be looked up by (`searchWithin`): such a search is an ask of its own, as its pages lack Scenes the words alone find; undefined for none. */
+  within?(criteria: Record<string, unknown>): SearchWithin | undefined;
   /** The requests that check its Scenes with another source one answer may send, all its asks together; default no limit. */
   checksAnAnswer?: number;
   /** The source within a request; null when it cannot be asked (no key saved). */
@@ -307,7 +327,7 @@ export interface LookupAdapter {
 async function keyOf(host: Host, adapter: LookupAdapter, ask: Ask): Promise<string> {
   if (ask.kind !== "search") return `${ASK_PREFIX}${adapter.source}/${ask.kind}/${adapter.keyId(ask.id)}`;
   const lists = (await adapter.searchLists?.(host)) ?? [];
-  return `${ASK_PREFIX}${adapter.source}/search/${sha256Hex([ask.term.toLowerCase(), ...lists].join("\n")).slice(0, 32)}`;
+  return `${ASK_PREFIX}${adapter.source}/search/${sha256Hex([ask.term.toLowerCase(), ...lists, ...(ask.within ? [JSON.stringify(ask.within)] : [])].join("\n")).slice(0, 32)}`;
 }
 
 const asksKept = kvRecords<AskRecord | null>((v) => v?.v === 1 && isKeyed(v.ask), () => null);
@@ -325,7 +345,7 @@ const stands = async (host: Host, record: AskRecord, now: number): Promise<boole
 function normalised(adapter: LookupAdapter, ask: Ask): Ask | null {
   if (ask.kind !== "search") return (ask.kind === "tag" && adapter.asksTag ? adapter.asksTag(ask.id) : adapter.owns(ask.id)) ? ask : null;
   const term = ask.term.trim().replace(/\s+/g, " ");
-  return term === "" || term.length > MAX_TERM ? null : { kind: "search", term };
+  return term === "" || term.length > MAX_TERM ? null : { kind: "search", term, ...(ask.within ? { within: ask.within } : {}) };
 }
 
 /**
@@ -571,13 +591,17 @@ export async function lookUpFoundScenes(
   // One that takes no part any more is asked last, and only once the others have no more for the page.
   const last = new Set(alone && page > 1 ? await held?.out?.().catch(() => []) : []);
   const inTurn = last.size > 0 ? [...adapters].sort((a, b) => Number(last.has(a.source)) - Number(last.has(b.source))) : adapters;
-  const together = q !== "" && page === 1 ? await besideTheFirst(host, adapters, q, alone === "search" && held?.newestFirst === true, answerBy, now) : null;
+  const searchOf = (adapter: LookupAdapter) => {
+    const within = narrowed ? adapter.within?.(criteria) : undefined;
+    return { kind: "search", term: q, ...(within ? { within } : {}) } as const;
+  };
+  const together = q !== "" && page === 1 ? await besideTheFirst(host, adapters, searchOf, alone === "search" && held?.newestFirst === true, answerBy, now) : null;
   for (const [i, adapter] of inTurn.entries()) {
     if (i === 1) await together?.send();
     const perPage = filter.per_page && filter.per_page > 0 ? filter.per_page : adapter.perPage;
     const named = (key: "studios" | "performers") => idsOf(criteria[key]).filter((id) => adapter.owns(id));
     const asks: Ask[] = [
-      ...(q !== "" ? [{ kind: "search", term: q } as const] : []),
+      ...(q !== "" ? [searchOf(adapter)] : []),
       ...named("studios").map((id) => ({ kind: "studio", id }) as const),
       ...named("performers").map((id) => ({ kind: "performer", id }) as const),
       // A Tag's page is the one Tag alone: a list of several Tags, or a Tag among other filters, asks nothing.
@@ -624,10 +648,10 @@ const asksSmaller = async (host: Host, now: number): Promise<boolean> => Number(
  * source's (`takingAlong`): the first's is asked over `host`, and `send` sends the second's alone if that asked
  * nothing. Null when either is not asked now. Never throws.
  */
-async function besideTheFirst(host: Host, [first, second]: LookupAdapter[], term: string, newest: boolean, answerBy: number, now: number): Promise<{ host: Host; ahead: Promise<SearchAhead>; send(): Promise<void> } | null> {
+async function besideTheFirst(host: Host, [first, second]: LookupAdapter[], searchOf: (adapter: LookupAdapter) => Extract<Ask, { kind: "search" }>, newest: boolean, answerBy: number, now: number): Promise<{ host: Host; ahead: Promise<SearchAhead>; send(): Promise<void> } | null> {
   if (!first || !second?.searchAhead) return null;
   const isNew = async (adapter: LookupAdapter) => {
-    const ask = normalised(adapter, { kind: "search", term });
+    const ask = normalised(adapter, searchOf(adapter));
     if (!ask || !(await adapter.connect(host))) return false;
     const known = await readAsk(host, await keyOf(host, adapter, ask));
     return !known || !(await stands(host, known, now));
@@ -635,7 +659,7 @@ async function besideTheFirst(host: Host, [first, second]: LookupAdapter[], term
   try {
     if (!(await isNew(first)) || !(await isNew(second))) return null;
     const along = takingAlong(host.http);
-    const ahead = second.searchAhead(withHttp(host, { ...host.http, fetch: along.fetch }), term, newest, answerBy - KEEP_MS);
+    const ahead = second.searchAhead(withHttp(host, { ...host.http, fetch: along.fetch }), searchOf(second), newest, answerBy - KEEP_MS);
     // Refused before it was sent (its pace, a cooldown): it is asked for in its turn.
     const asked = await Promise.race([along.given.then(() => true), ahead.then(() => true, () => false)]);
     return asked ? { host: withHttp(host, along.http), ahead, send: along.send } : null;
@@ -834,7 +858,7 @@ function refuses(caught: unknown): boolean {
  * Catalogue, or fetches the rest itself when the first ended short and time is left. A request for
  * another list goes on at once. The pages kept and the count stay on the ask, so the same words or
  * page sent again ask nothing, and a page past the source's last is not asked; pages tried and not
- * got are tried again `TRY_AGAIN_MS` later.
+ * got are tried again `TRY_AGAIN_MS` later, or at once for a later page of a list newest first.
  *
  * **A list newest first is known down to a day** (`frontierOf`), and is read on until the page asked is full of Scenes
  * released since (`Held.days`), whatever they came from: so the answer shows none that one still to come belongs
@@ -895,7 +919,8 @@ export async function answerInRequest(
       // What to import, and the words, leave Scenes out as the source counts them: those to come are taken to be kept as those read were.
       const { settled, shown } = settledOf(record, fetched + 1);
       const [read, kept] = [fetched * adapter.perPage + settled.length, covered + shown.length];
-      const counted = !list && adapter.countsSearch === true && record.total !== undefined;
+      // Read longest first, the source's count is of the shorter ones too, until those are reached.
+      const counted = ask.kind === "search" && adapter.countsSearch === true && record.total !== undefined && (ask.within?.longerThan === undefined || record.dated === true || endedOf(adapter, record));
       const found = counted ? Math.round(endedOf(adapter, record) ? covered : read > 0 ? Math.max(kept, (record.total! * kept) / read) : record.total!) : undefined;
       const out = { grew: (record.kept ?? 0) > keptBefore, kept: record.kept ?? 0, ...(found !== undefined ? { found } : {}) };
       if (record.total === undefined) return { ...out, ...(byDay ? { unheard: true as const } : {}) };
@@ -941,7 +966,8 @@ export async function answerInRequest(
       if (far) return at.fetched;
       return Math.min(at.fetched + (byDay ? 1 : Math.max(1, pagesFor(adapter, target - at.covered))), lastPageOf(adapter, record));
     };
-    const triedLately = (record: AskRecord) => record.triedAt !== undefined && now - record.triedAt < TRY_AGAIN_MS && (record.triedNeed ?? 0) >= wantOf(record) && !(byDay && (record.triedTo ?? target) < target);
+    // A later page of a scroll is asked again as it was not found: its source is tried again then, or two asks at once would leave it out of the scroll (`stash/scroll.ts`).
+    const triedLately = (record: AskRecord) => !(byDay && !first) && record.triedAt !== undefined && now - record.triedAt < TRY_AGAIN_MS && (record.triedNeed ?? 0) >= wantOf(record) && !(byDay && (record.triedTo ?? target) < target);
     const soonest = latestBy;
     if (!list && held && wantOf(base) > fetchedOf(adapter, base).fetched && (fetchingByOther(base, me) || !triedLately(base))) {
       const longer = await endBy(true);
@@ -959,7 +985,8 @@ export async function answerInRequest(
     if (wantOf(base) <= fetchedBefore) return answered(base);
     // One that takes no part leaves time to read the list to its end.
     const answerBy = atEnd || (beside && first && byDay && (await lacks().catch(() => 1)) <= 0) ? latestBy - BESIDE_EARLIER_MS : latestBy;
-    if (fetchingByOther(base, me) || (!atEnd && triedLately(base))) return { ...answered(base), stalled: true };
+    if (fetchingByOther(base, me)) return { ...answered(base), stalled: true };
+    if (!atEnd && triedLately(base)) return answered(base);
     const fetchUntil = answerBy - KEEP_MS;
     // A page in hand already needs no time to be fetched.
     if ((ahead ? answerBy : fetchUntil) - Date.now() < LEAST_FETCH_MS) return { ...answered(base), stalled: true, late: true };

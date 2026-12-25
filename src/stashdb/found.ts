@@ -7,7 +7,7 @@
 // An answer read in part, as StashDB is slow, is gone on with by the next ask.
 
 import { FOUND_PREFIX } from "../lookups/lookups.ts";
-import type { SearchWords } from "../lookups/lookups.ts";
+import type { SearchWithin, SearchWords } from "../lookups/lookups.ts";
 import type { Host } from "../host.ts";
 import { askTogether } from "../http-many.ts";
 import { readJSON } from "../storage.ts";
@@ -33,17 +33,28 @@ export interface Found {
   of: number;
   /** They are all there are, or as many as are read. */
   whole: boolean;
-  /** Those that answer the words, newest first, those without a day last. */
+  /** Those that answer the words and pass the filter, newest first, those without a day last. */
   scenes: FoundScene[];
 }
 
 const newestFirst = ([, a]: FoundScene, [, b]: FoundScene) => (a === b ? 0 : a > b ? -1 : 1);
 
+/** The search an ask is of. */
+export interface FoundAsk {
+  key: string;
+  term: string;
+  within?: SearchWithin | undefined;
+  askedAt: number;
+}
+
+/** Whether a Scene passes what of the filter the search is asked by: whole Scenes asked for by id only to be left out took a page's time (2026-12-26, #208). */
+const passes = (s: SearchedScene, { tag, longerThan }: SearchWithin = {}): boolean => (tag === undefined || s.tags.some((t) => t.id === tag)) && (longerThan === undefined || (s.duration ?? 0) > longerThan);
+
 /**
  * What StashDB finds for the search of this ask, read now as far as it is not kept (`foundKey`). What the words name is asked in the same
  * moment as the first pages. Throws when StashDB does not answer for that; a later page it fails on is left for the next ask.
  */
-export async function foundFor(host: Host, db: StashDB, { key, term, askedAt }: { key: string; term: string; askedAt: number }, words: SearchWords): Promise<Found> {
+export async function foundFor(host: Host, db: StashDB, { key, term, within, askedAt }: FoundAsk, words: SearchWords): Promise<Found> {
   const ask = async (page: number) => {
     if (!db.searchedScenes) throw new StashDBError("bad_response", "This StashDB client cannot page a search");
     return db.searchedScenes(term, page, FOUND_PAGE);
@@ -57,7 +68,7 @@ export async function foundFor(host: Host, db: StashDB, { key, term, askedAt }: 
     const scenes = got.scenes.filter((s) => !s.deleted);
     const answering = await words.answers(scenes, true);
     const known = new Set(out.scenes.map(([id]) => id));
-    out.scenes.push(...scenes.filter((s) => answering.has(s.id) && !known.has(s.id)).map((s): FoundScene => [s.id, s.release_date ?? ""]));
+    out.scenes.push(...scenes.filter((s) => answering.has(s.id) && passes(s, within) && !known.has(s.id)).map((s): FoundScene => [s.id, s.release_date ?? ""]));
     out.pages = page;
     out.of = Math.min(MOST_PAGES, Math.ceil(got.count / FOUND_PAGE));
     // Those with more of the words come first: once the last in a row do not answer, those after them do not either.

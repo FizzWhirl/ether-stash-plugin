@@ -71,6 +71,9 @@ supported. **Moving from 1.0 needs a reinstall.**
 - **A parent Studio's page in StashFlow** lists its sub-studios' Scenes too, not only its own.
 - **Random order shows every Scene, once.** It repeated some and never reached others. StashFlow's Random
   Scene button gives another Scene each time, not one an hour.
+- **A search shows the same Scenes each time you open it.** Some it had shown went missing as the Catalogue grew.
+- **A search with a Tag or a least length** scrolls on with far fewer "not found yet" pages, and its count is
+  right from the first page more often.
 - **A list of Scenes no longer stops early** when Scenes arrive while you scroll it. In random order they come
   after those already there; in another order a few you have seen may show again.
 - **StashFlow's home screen** shows your own plays, Scenes played and O-count, which read 0.

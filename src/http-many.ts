@@ -209,7 +209,7 @@ export function batchingFetch(http: HttpService): (request: HostFetchRequest) =>
 export interface TakenAlong {
   /** The HTTP whose next call takes it along. */
   http: HttpService;
-  /** The `fetch` it is given to. */
+  /** The `fetch` it is given to: a second request goes at once. */
   fetch: HttpService["fetch"];
   /** Resolves once it is given. */
   given: Promise<void>;
@@ -221,6 +221,7 @@ export interface TakenAlong {
 export function takingAlong(http: HttpService): TakenAlong {
   let waiting: { request: HostFetchRequest; settle: (answer: Fetched) => void } | null = null;
   let isGiven = () => {};
+  let first = true;
   const given = new Promise<void>((resolve) => (isGiven = resolve));
   const together = async (requests: HostFetchRequest[]): Promise<Fetched[]> => {
     const along = waiting;
@@ -244,11 +245,15 @@ export function takingAlong(http: HttpService): TakenAlong {
         return (await together(requests)).map((a) => a.response ?? { error: { code: (a.error as { code?: string }).code ?? "fetch_failed", message: a.error!.message } }) as HostFetchManyResult[];
       },
     },
-    fetch: (request) =>
-      new Promise((resolve, reject) => {
+    // The one after it goes by itself: the calls to go with may be over.
+    fetch: (request) => {
+      if (!first) return http.fetch(request);
+      first = false;
+      return new Promise((resolve, reject) => {
         waiting = { request, settle: (answer) => (answer.error ? reject(answer.error) : resolve(answer.response)) };
         isGiven();
-      }),
+      });
+    },
     send: async () => {
       if (waiting) await together([]);
     },

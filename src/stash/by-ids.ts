@@ -118,7 +118,7 @@ const titleOf = (item: Item) => item.sortTitle ?? item.title.toLowerCase();
  * The order of a query's sort, as Ether lists it (`browse.go`, `browse_field_sort.go`,
  * `release_browse.go`): ties by the item's ref, whose only part that differs is the id.
  */
-function comparatorOf(sort: string, byAge: AgeOrder | undefined): (a: Item, b: Item) => number {
+export function comparatorOf(sort: string, byAge: AgeOrder | undefined): (a: Item, b: Item) => number {
   if (byAge) {
     // The buckets of `age-sort.ts`: by the youngest age (or the oldest), newest first within one.
     const age = (item: Item) => {

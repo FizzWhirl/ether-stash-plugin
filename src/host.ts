@@ -485,7 +485,7 @@ export interface KindBrowseQuery {
    * undeclared field fails the browse.
    */
   empty?: Record<string, boolean>;
-  /** Full-text search, in `sort`'s order, by relevance with none; its cursor counts places. */
+  /** Full-text search, best first: `sort` and `cursor` are ignored (`stash/paging.ts`, `newestText`). */
   query?: string;
   /** Drops items the same text search as `query` would match (ether#807, v0.3.22). */
   excludeQuery?: string;
