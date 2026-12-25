@@ -19,7 +19,7 @@
 // and compilations, 2026-11-28): measure a change on those fixtures before keeping it.
 
 import { movieVerdict } from "./movie.ts";
-import { titleCode } from "./product-code.ts";
+import { nameCarriesCode, titleCode } from "./product-code.ts";
 
 /** What rule (f) needs to know about a Scene. */
 export interface SceneFacts {
@@ -314,7 +314,8 @@ function trustedCode(code: string | null | undefined): string[] | null {
 
 /**
  * The Scene's code appears in the release name as consecutive words (`MIDE-709`, `mide 709`) or
- * as one (`MIDE709`). Studios' own numeric ids (`259039`) and slugs never qualify: release names
+ * as one (`MIDE709`); a product code padded with any zeros, never a part of it or the whole of a
+ * part (`product-code.ts`). Studios' own numeric ids (`259039`) and slugs never qualify: release names
  * don't carry them, and a bare number is not an identity.
  */
 export function codeMatches(scene: SceneFacts, release: string): boolean {
@@ -324,6 +325,8 @@ export function codeMatches(scene: SceneFacts, release: string): boolean {
   return candidates.some((code) => {
     const parts = trustedCode(code);
     if (!parts || parts.length === 0) return false;
+    const carried = nameCarriesCode(code!, release);
+    if (carried !== null) return carried;
     if (present.includes(parts.join(""))) return true;
     for (let i = 0; i + parts.length <= present.length; i++) {
       if (parts.every((w, j) => present[i + j] === w)) return true;

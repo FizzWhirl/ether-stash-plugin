@@ -18,7 +18,7 @@ import { readSettings } from "../catalogue/scope.ts";
 import type { Host, KindItemInput } from "../host.ts";
 import { hasDate } from "../matching/rule-f.ts";
 import { SCENE_TYPE_FIELD } from "../catalogue/item.ts";
-import { normalCode, releaseCodeParts, sameProductCode, titleCode } from "../matching/product-code.ts";
+import { releaseCode, sameProductCode, titleCode } from "../matching/product-code.ts";
 import type { SceneType, StashScene } from "../stashdb/client.ts";
 import type { TpdbScene } from "./client.ts";
 
@@ -68,19 +68,20 @@ export function sceneKindOf(s: Pick<TpdbScene, "type" | "title" | "external_id">
 const YEAR = /^(?:19|20)\d\d$/;
 
 /**
- * The product code a release name starts with (`SAVR-242 …`, `[FHD] MIDE-709 …`), as `normalCode`
- * writes it; null when none, or when its number reads as a year and the name has a date (a
+ * The product code a release name starts with (`SAVR-242 …`, `[FHD] MIDE-709 …`), as
+ * `product-code.ts` writes it; null when none, or when its number reads as a year and the name has a date (a
  * Studio and its year, `Studio-2025 01 10 …`).
  */
 export function releaseProductCode(release: string): string | null {
-  const parts = releaseCodeParts(release);
-  if (!parts || (YEAR.test(parts.number) && hasDate(release))) return null;
-  return normalCode(parts.label, parts.number);
+  const read = releaseCode(release);
+  return !read || (YEAR.test(read.number) && hasDate(release)) ? null : read.code;
 }
 
-/** What ThePornDB's JAV search is asked for a code (`normalCode`'s): as releases write it, then padded to five digits as ThePornDB keeps it. */
+/**
+ * What ThePornDB's JAV search is asked for a code (`releaseProductCode`'s): as releases write it,
+ * then padded to five digits as ThePornDB keeps it. It pads none with a part, letters or a grouped label.
+ */
 export function codeSearches(code: string): string[] {
-  const [label, number] = code.split("-") as [string, string];
-  const padded = `${label}-${number.padStart(5, "0")}`;
-  return padded === code ? [code] : [code, padded];
+  const plain = /^([A-Z0-9]*[A-Z][A-Z0-9]*)-(\d{3,4})$/.exec(code);
+  return plain ? [code, `${plain[1]}-${plain[2]!.padStart(5, "0")}`] : [code];
 }
