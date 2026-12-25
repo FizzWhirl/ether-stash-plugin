@@ -5178,6 +5178,19 @@
     }
   });
 
+  // src/matching/fold-name.ts
+  var plain, withoutWebEnding, UNSPLIT, personName, sameTitle;
+  var init_fold_name = __esm({
+    "src/matching/fold-name.ts"() {
+      "use strict";
+      plain = (s) => (s ?? "").normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+      withoutWebEnding = (name) => name.replace(/\.(?:com|net)$/i, "");
+      UNSPLIT = { \u0142: "l", \u00F8: "o", \u00E6: "ae", \u0153: "oe", \u00DF: "ss", \u0111: "d", \u00F0: "d", \u00FE: "th", \u0131: "i", \u0127: "h", \u0167: "t" };
+      personName = (s) => (s ?? "").normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase().replace(/[łøæœßđðþıħŧ]/g, (c) => UNSPLIT[c] ?? c).replace(/(?<=[\p{L}\p{N}])['’.](?=[\p{L}\p{N}])/gu, "").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+      sameTitle = (a, b) => plain(a) !== "" && plain(a) === plain(b);
+    }
+  });
+
   // src/playback/search.ts
   function searchedNames(facts) {
     return facts.credited && facts.credited.length > 0 ? facts.credited : facts.performers;
@@ -5194,7 +5207,7 @@
   function movieQueries(facts) {
     const title = movieTitle(facts);
     if (title === "") return [];
-    return facts.studio ? [title, `${title} ${facts.studio.replace(/\.(?:com|net)$/i, "")}`] : [title];
+    return facts.studio ? [title, `${title} ${withoutWebEnding(facts.studio)}`] : [title];
   }
   function searchQueries(facts) {
     if (facts.movie) return movieQueries(facts);
@@ -5445,6 +5458,7 @@
       init_readiness();
       init_setup();
       init_item();
+      init_fold_name();
       init_movie();
       init_product_code();
       MAX_SEARCHES = 12;
@@ -7139,18 +7153,6 @@
     }
   });
 
-  // src/matching/fold-name.ts
-  var plain, UNSPLIT, personName, sameTitle;
-  var init_fold_name = __esm({
-    "src/matching/fold-name.ts"() {
-      "use strict";
-      plain = (s) => (s ?? "").normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
-      UNSPLIT = { \u0142: "l", \u00F8: "o", \u00E6: "ae", \u0153: "oe", \u00DF: "ss", \u0111: "d", \u00F0: "d", \u00FE: "th", \u0131: "i", \u0127: "h", \u0167: "t" };
-      personName = (s) => (s ?? "").normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase().replace(/[łøæœßđðþıħŧ]/g, (c) => UNSPLIT[c] ?? c).replace(/(?<=[\p{L}\p{N}])['’.](?=[\p{L}\p{N}])/gu, "").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
-      sameTitle = (a, b) => plain(a) !== "" && plain(a) === plain(b);
-    }
-  });
-
   // src/stashdb/source.ts
   function stashdbSource(db) {
     const source = {
@@ -7612,22 +7614,28 @@
     const host = httpParts(/^[a-z][a-z0-9+.-]*:\/\//i.test(text3) ? text3 : `https://${text3}`)?.hostname ?? "";
     return host.replace(/^www\./, "") || null;
   }
-  function sameStudioName(tpdb, stash) {
+  function sameStudioName(tpdb, stash, webEnding = false) {
     const name = plain(tpdb.name);
-    return !stash.deleted && name !== "" && [stash.name, ...stash.aliases ?? []].some((n2) => plain(n2) === name);
+    return !stash.deleted && name !== "" && [stash.name, ...stash.aliases ?? []].some((n2) => plain(webEnding ? withoutWebEnding(n2) : n2) === name);
   }
-  function sameStudioAcrossSources(tpdb, stash, addressNeeded = false) {
-    if (!sameStudioName(tpdb, stash)) return false;
+  function ofTheName(found, same2) {
+    const exact3 = found.filter((one2) => same2(one2, false));
+    return exact3.length > 0 ? { named: exact3, webEnding: false } : { named: found.filter((one2) => same2(one2, true)), webEnding: true };
+  }
+  function sameAddress(tpdb, stash) {
     const host = siteOf(tpdb.url);
-    if (host === null) return !addressNeeded;
-    return (stash.urls ?? []).some((u) => siteOf(u.url) === host);
+    return host !== null && (stash.urls ?? []).some((u) => siteOf(u.url) === host);
+  }
+  function sameStudioAcrossSources(tpdb, stash) {
+    return sameStudioName(tpdb, stash) && (siteOf(tpdb.url) === null || sameAddress(tpdb, stash));
   }
   async function thePornDBStudioOf(tpdb, stash) {
     const answer4 = await tpdb.get("/sites", { q: stash.name, page: 1, per_page: PER_PAGE });
-    const studio = (answer4?.data ?? []).find((s) => !!s.uuid && sameStudioAcrossSources({ name: s.name, url: s.url }, stash, true));
+    const { named: named3 } = ofTheName((answer4?.data ?? []).filter((s) => !!s.uuid), (s, webEnding) => sameStudioName(s, stash, webEnding));
+    const studio = named3.find((s) => sameAddress(s, stash));
     return studio ? thePornDbId(studio.uuid) : null;
   }
-  async function stashDbStudiosOf(host, stashdb, studios, now) {
+  async function stashDbStudiosOf(host, stashdb, studios, now, noneSince2) {
     const pairings = /* @__PURE__ */ new Map();
     const toAsk2 = [];
     const seen = /* @__PURE__ */ new Set();
@@ -7635,24 +7643,25 @@
       if (seen.has(studio.id)) continue;
       seen.add(studio.id);
       if (sourceOfId(studio.id) !== "theporndb" || !stashdb.studiosLike) continue;
-      const known2 = await freshStashDbStudios(host, studio.id, now);
+      const known2 = await freshStashDbStudios(host, studio.id, now, noneSince2);
       if (known2) pairings.set(studio.id, known2);
       else toAsk2.push(studio);
     }
     const ask2 = (studio) => stashdb.studiosLike(studio.name, studio.url ?? null, (s) => sameStudioAcrossSources(studio, s));
     const { failed } = await askTogether(toAsk2, ask2, async (studio, found) => {
-      const same2 = found.filter((s) => sameStudioAcrossSources(studio, s));
-      const named3 = same2.length > 0 ? [] : found.filter((s) => sameStudioName(studio, s));
-      const pairing = { ids: [...same2, ...named3].map((s) => s.id), nameOnly: named3.length > 0 };
-      for (const s of found) if (sameStudioAcrossSources(studio, s, true)) await noteStudioTwin(host.kv, s.id, studio.id);
+      const { named: named3, webEnding } = ofTheName(found, (s, ending) => sameStudioName(studio, s, ending));
+      const agreeing = named3.filter((s) => sameAddress(studio, s));
+      const same2 = agreeing.length === 0 && !webEnding && siteOf(studio.url) === null ? named3 : agreeing;
+      const pairing = { ids: (same2.length > 0 ? same2 : named3).map((s) => s.id), nameOnly: same2.length === 0 && named3.length > 0 };
+      for (const s of agreeing) await noteStudioTwin(host.kv, s.id, studio.id);
       await pairsKept2.change(host.kv, pairKey(studio.id), (had) => ({ ...had, [thePornDBUuidOf(studio.id)]: { ...pairing, at: now } })).catch(() => void 0);
       pairings.set(studio.id, pairing);
     });
     return { pairings, ...failed ? { failed } : {} };
   }
-  async function freshStashDbStudios(host, tpdbStudioId, now) {
+  async function freshStashDbStudios(host, tpdbStudioId, now, noneSince2 = 0) {
     const known2 = (await pairsKept2.read(host.kv, pairKey(tpdbStudioId)))[thePornDBUuidOf(tpdbStudioId)];
-    return fitsPair(known2) && now - known2.at < PAIR_AGAIN_MS ? known2 : null;
+    return fitsPair(known2) && now - known2.at < PAIR_AGAIN_MS && (known2.ids.length > 0 || known2.at >= noneSince2) ? known2 : null;
   }
   async function rememberedStashDbStudios(host, tpdbStudioId) {
     const known2 = (await pairsKept2.read(host.kv, pairKey(tpdbStudioId)))[thePornDBUuidOf(tpdbStudioId)];
@@ -7691,10 +7700,10 @@
     const key = await readApiKey(host);
     return key ? stashdbSource(stashdbFor(host, key)) : null;
   }
-  async function freshPairings(host, scenes3, now) {
+  async function freshPairings(host, scenes3, now, noneSince2) {
     const out = /* @__PURE__ */ new Map();
     for (const id of new Set(scenes3.map((s) => s.studio.id))) {
-      const fresh3 = await freshStashDbStudios(host, id, now);
+      const fresh3 = await freshStashDbStudios(host, id, now, noneSince2);
       if (fresh3) out.set(id, fresh3);
     }
     return out;
@@ -7705,7 +7714,7 @@
     const source = stashdb === void 0 ? await stashDbBeside(host) : stashdb;
     if (!source?.studioScenesOn || scenes3.length === 0) return out;
     const ours = scenes3.filter((s) => s.studio && sourceOfId(s.studio.id) === "theporndb");
-    const { pairings, failed: unpaired } = asked2.freshPairingsOnly ? { pairings: await freshPairings(host, ours, now), failed: void 0 } : await stashDbStudiosOf(host, source, ours.map((s) => s.studio), now);
+    const { pairings, failed: unpaired } = asked2.freshPairingsOnly ? { pairings: await freshPairings(host, ours, now, asked2.noneSince), failed: void 0 } : await stashDbStudiosOf(host, source, ours.map((s) => s.studio), now, asked2.noneSince);
     const byDay = /* @__PURE__ */ new Map();
     for (const s of ours) {
       const pairing = pairings.get(s.studio.id);
@@ -22897,6 +22906,7 @@ Answer with the JSON object only.` }
   var scenes = (k) => `${n(k)} ThePornDB Scene${k === 1 ? "" : "s"}`;
   var startedPass = (now) => ({ v: 1, phase: "propose", merged: 0, startedAt: now });
   var savePass = (host, pass) => host.kv.put(PASS_KEY, JSON.stringify(pass));
+  var noneSince = (pass) => pass.asksAgain && pass.startedAt !== void 0 ? { noneSince: pass.startedAt } : {};
   async function nextShown(host, cursor, now) {
     let at = cursor;
     for (let i = 0; i < READS_A_STEP && !isLong(now); i++) {
@@ -22999,7 +23009,7 @@ Answer with the JSON object only.` }
       }
       const studio = scene.studio.id;
       const first = !unpaired.has(studio);
-      if (first) unpaired.set(studio, await freshStashDbStudios(host, studio, now) === null);
+      if (first) unpaired.set(studio, await freshStashDbStudios(host, studio, now, noneSince(pass).noneSince) === null);
       if (!unpaired.get(studio)) paired2.push(scene);
       else (first ? ask2 : wait).push(item.id);
     }
@@ -23046,7 +23056,7 @@ Answer with the JSON object only.` }
     const [id, ...ask2] = page.ask;
     const item = await keptThePornDBItem(host, id);
     const answer4 = item ? await fetchedAgain(host, now, item, keys.key) : null;
-    const asked2 = answer4 !== null && !("step" in answer4) ? await holdsOr(host, now, [item], [answer4], keys.stashdb, {}) : null;
+    const asked2 = answer4 !== null && !("step" in answer4) ? await holdsOr(host, now, [item], [answer4], keys.stashdb, noneSince(pass)) : null;
     const failing = asked2 && "step" in asked2 ? asked2 : answer4 !== null && "step" in answer4 ? answer4 : null;
     if (failing && failing.step !== "out") return failing.step;
     const scene = failing ? null : answer4;
@@ -23420,7 +23430,7 @@ Answer with the JSON object only.` }
     runNow: async (host, now) => {
       if (await bothKeysHolding(host)) {
         await resetPass(host);
-        await savePass(host, startedPass(now));
+        await savePass(host, { ...startedPass(now), asksAgain: true });
       }
       return await wanted(host, now) !== null;
     }

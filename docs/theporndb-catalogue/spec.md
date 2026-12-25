@@ -412,7 +412,9 @@ Scene. A key removed leaves its Scenes in place, no longer synced.
   carries its site address (`url`). A ThePornDB Studio with no address pairs on the name or alias
   alone (the Owner's decision, 2026-12-19), with every StashDB Studio of that name (a Scene any of
   them holds is left out), but only to leave Scenes out: a Favourite StashDB Studio's twin to walk
-  needs the name and the address (`sameStudioAcrossSources(…, true)`). As built (#154, the Owner's
+  needs the name and the address (`thePornDBStudioOf`). As built (#198): a StashDB name with its web
+  ending (`X.net`) is ThePornDB's `X` when the source searched has none named `X` itself; with no address at
+  ThePornDB it pairs `nameOnly`, as a name at another address does. As built (#154, the Owner's
   decision, 2026-12-24): when no StashDB Studio agrees on both, those of the name at another address
   pair `nameOnly`, and StashDB then holds only a Scene that Matches with the same title and
   Performers named on both sides (`surelySame`, `gap-fill.ts`); the Merge's rule is unchanged. A StashDB
@@ -538,7 +540,8 @@ Scene. A key removed leaves its Scenes in place, no longer synced.
   the paired Studio on the item's day; the item has no Studio or date; its Studio is not paired within
   the week (one of its Scenes is fetched, which pairs it, and the others are then read again); or the
   sync found another Studio or day on ThePornDB than the item has and did not keep it again
-  (`theporndb/merge/outdated`). The strict rule decides on the fetched Scene, unchanged. The item's
+  (`theporndb/merge/outdated`). A run the Owner starts with Run now also takes a Studio found before it
+  to have no StashDB one as not paired (#198): one ThePornDB request more a Studio. The strict rule decides on the fetched Scene, unchanged. The item's
   title and Performers leave nothing out, as either may be old or short of names. An item's Studio or
   day may be old too, so before anything is Merged the run looks again (`lookStep`): it asks about every
   Scene noted since or that ThePornDB failed on before (#167), and about every held Scene with the title of a twin found, whatever its item's

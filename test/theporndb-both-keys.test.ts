@@ -24,11 +24,11 @@ import { FakeStashDB, stashdbFetch } from "../src/testing/fake-stashdb.ts";
 import { FakeThePornDB, tpdbScene, tpdbUuid } from "../src/testing/fake-theporndb.ts";
 import { httpOf, MemoryHost } from "../src/testing/memory-host.ts";
 import { runBackgroundWork, stashGraphQL, withClock } from "../src/testing/theporndb-install.ts";
-import type { TpdbPerformer, TpdbScene, TpdbSite } from "../src/theporndb/client.ts";
+import type { ThePornDB, TpdbPerformer, TpdbScene, TpdbSite } from "../src/theporndb/client.ts";
 import { stashDbHolds, stashDbSceneMatches } from "../src/theporndb/gap-fill.ts";
 import { readPair, writePair } from "../src/theporndb/performer-pair-store.ts";
 import { stashDbPerformersOf } from "../src/theporndb/performer-pairs.ts";
-import { sameStudioAcrossSources } from "../src/theporndb/studio-pairs.ts";
+import { sameStudioAcrossSources, thePornDBStudioOf } from "../src/theporndb/studio-pairs.ts";
 import { stashDbKeyRemoved } from "../src/theporndb/key-removed.ts";
 import { STATE_KEY } from "../src/catalogue/state-key.ts";
 import { THEPORNDB_KEY_SECRET } from "../src/theporndb/key.ts";
@@ -628,6 +628,71 @@ describe("StashDB's Studio search, and a ThePornDB Studio paired through it (sta
     const held = await stashDbHolds(new MemoryHost(), [sceneFromThePornDB(booty)], T0, stashdbSource(db));
     assert.deepEqual([...held.scenes], []);
     assert.deepEqual([...held.studios.values()], [[BBC]]);
+  });
+});
+
+describe("a Studio StashDB names with its web ending (`Garden Lane.net`) and ThePornDB without", () => {
+  const PLAIN = "7a0c2b1e-0000-4000-8000-0000000000c1";
+  const ENDED = "7a0c2b1e-0000-4000-8000-0000000000c2";
+  const lane = (name: string, url: string | null) => ({ ...booty, site: site(30600, name, url) });
+  const HELD = [`tpdb-${booty.id}`];
+
+  /** Which of these StashDB Studios `asked`'s pairs with, and whether StashDB holds that Scene: each Studio holds it, but `lacking` holds another of the day and Performer. */
+  async function paired(asked: TpdbScene, studios: { id: string; name: string; url: string | null; lacking?: true }[]) {
+    const db = new FakeStashDB();
+    db.scenes = studios.map((s, i) => ({ ...stashScene(i + 1, s.lacking ? "Another That Day" : "Behind The Booty", "2026-12-10"), studio: { id: s.id, name: s.name, parent: null } }));
+    db.details.studio = (st) => ({ urls: studios.filter((s) => s.id === st.id && s.url).map((s) => ({ url: s.url! })) });
+    const held = await stashDbHolds(new MemoryHost(), [sceneFromThePornDB(asked)], T0, stashdbSource(db));
+    return { held: [...held.scenes], studios: [...held.studios.values()].flat() };
+  }
+
+  it("is one Studio, at the same address, at another or with none", async () => {
+    for (const url of ["https://gardenlane.net", "https://network.example", null]) {
+      assert.deepEqual(await paired(lane("Garden Lane", url), [{ id: ENDED, name: "GardenLane.net", url: "https://gardenlane.net/" }]), { held: HELD, studios: [ENDED] }, String(url));
+    }
+  });
+
+  it("holds only what is surely the same Scene unless the addresses agree", async () => {
+    const other = [{ id: ENDED, name: "GardenLane.net", url: "https://gardenlane.net/", lacking: true as const }];
+    assert.deepEqual((await paired(lane("Garden Lane", null), other)).held, [], "ThePornDB has no address: it may be another Garden Lane");
+    assert.deepEqual((await paired(lane("Garden Lane", "https://gardenlane.com"), other)).held, []);
+    assert.deepEqual((await paired(lane("Garden Lane", "https://gardenlane.net"), other)).held, HELD);
+  });
+
+  it("where StashDB has both, each ThePornDB Studio is the one of its exact name", async () => {
+    const both = [{ id: PLAIN, name: "Garden Lane", url: "https://gardenlane.com/" }, { id: ENDED, name: "GardenLane.net", url: "https://gardenlane.net/" }];
+    for (const url of ["https://gardenlane.com", "https://network.example", null, "https://gardenlane.net"]) {
+      assert.deepEqual((await paired(lane("Garden Lane", url), both)).studios, [PLAIN], String(url));
+    }
+    assert.deepEqual((await paired(lane("Garden Lane.net", "https://gardenlane.net"), both)).studios, [ENDED]);
+  });
+
+  it("reads on past the one with a web ending for a Studio of the exact name", async () => {
+    const other = Array.from({ length: 60 }, (_, i) => ({ id: `7a0c2b1e-0000-4000-8000-${String(1000 + i).padStart(12, "0")}`, name: `A Garden Lane ${String(i).padStart(2, "0")}`, url: null }));
+    // The one with the ending is found at once, by its address; the exact name is on the name's second page.
+    const both = [...other, { id: ENDED, name: "Garden Lane.net", url: "https://gardenlane.net/" }, { id: PLAIN, name: "Garden Lane", url: null }];
+    assert.deepEqual((await paired(lane("Garden Lane", null), both)).studios, [PLAIN]);
+  });
+
+  it("where ThePornDB has both, a Favourite StashDB Studio's is the one of its exact name", async () => {
+    const ended = site(30601, "Garden Lane.net", "https://gardenlane.net");
+    const plain = site(30602, "Garden Lane", "https://gardenlane.net");
+    const stash = { name: "GardenLane.net", aliases: [], urls: [{ url: "https://gardenlane.net/" }] };
+    const twin = (sites: TpdbSite[]) => thePornDBStudioOf({ get: async () => ({ data: sites }) } as unknown as ThePornDB, stash);
+    assert.equal(await twin([plain, ended]), `tpdb-${ended.uuid}`);
+    assert.equal(await twin([plain]), `tpdb-${plain.uuid}`);
+    assert.equal(await twin([plain, { ...ended, url: "https://elsewhere.example" }]), null, "its own name at another address: neither is surely it");
+    assert.equal(await twin([{ ...plain, url: null }]), null, "a walk needs the address");
+  });
+
+  it("refuses the names that nearly fit", async () => {
+    const refused = async (tpdb: string, stash: string) => assert.deepEqual((await paired(lane(tpdb, "https://gardenlane.net"), [{ id: ENDED, name: stash, url: "https://gardenlane.net/" }])).studios, [], `${tpdb} / ${stash}`);
+    await refused("Garden Lane", "Garden Lane Net");
+    await refused("Garden Lane", "Garden Lane.net Classics");
+    await refused("Gardenla", "Gardenlanet");
+    await refused("Pla", "Planet");
+    await refused("Garden Lane", "Garden Lane Two.net");
+    await refused("Garden Lane", "Garden Lane.vol");
   });
 });
 
