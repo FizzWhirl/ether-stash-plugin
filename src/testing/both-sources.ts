@@ -118,7 +118,7 @@ export function bothSources(scenes: Both[], more: StashScene[] = []) {
 export type World = ReturnType<typeof bothSources>;
 
 /** A Scene as each source has it: which holds it is the world's. */
-interface Listed {
+export interface Listed {
   title: string;
   /** StashDB's title, when it is another. */
   stashTitle?: string;

@@ -1,0 +1,226 @@
+// Lists walked as StashFlow scrolls them, to their end, over random worlds of both sources (#208): each source's
+// Scenes as dense in time as it likes, slow rounds, a source refusing now and then, Background work between the
+// pages or stopped midway, a Viewer who waits or does not. What a walk must hold is `faultsOf`.
+
+import { handle } from "../plugin.ts";
+import type { StashScene } from "../stashdb/client.ts";
+import { before, later, listedOn, ROOFTOP, studioId, T0, type Listed, type World } from "./both-sources.ts";
+import { tpdbUuid } from "./fake-theporndb.ts";
+import { runBackgroundWork, STASH_GRAPHQL, withClock } from "./theporndb-install.ts";
+
+/** `sorted`: a Tag's by title; `phrase`: a search whose words are a Tag's name; `narrowed`: one with a filter no source answers. */
+export const WALKS = ["studio", "tag", "sorted", "search", "phrase", "narrowed"] as const;
+export type WalkKind = (typeof WALKS)[number];
+
+export interface Row {
+  id: string;
+  title: string;
+  date: string;
+}
+export interface Page {
+  count: number;
+  scenes: Row[];
+  /** The error's, when it is one. */
+  code?: string;
+  took: number;
+  stashdb: number;
+  theporndb: number;
+}
+
+const SCENES = "query FindScenes($filter: FindFilterType, $scene_filter: SceneFilterType) { findScenes(filter: $filter, scene_filter: $scene_filter) { count scenes { id title date } } }";
+export const PAGE_SIZE = 40;
+
+/** A page as StashFlow asks for it, and what it cost. */
+export async function askPage(w: World, page: number, filter: object, criteria: object = {}): Promise<Page> {
+  w.asked = {};
+  const start = Date.now();
+  const variables = { filter: { page, per_page: PAGE_SIZE, sort: "date", direction: "DESC", ...filter }, scene_filter: criteria };
+  const reply = await handle({ method: "POST", path: STASH_GRAPHQL, headers: { "X-Ether-Viewer": "12" }, body: JSON.stringify({ operationName: "FindScenes", query: SCENES, variables }) }, w.h);
+  const body = (typeof reply.body === "string" ? JSON.parse(reply.body) : reply.body) as { data?: { findScenes: Page }; errors?: { extensions?: { code: string } }[] };
+  const { ThePornDB: theporndb = 0, ...stashdb } = w.asked;
+  const got = { count: 0, scenes: [], ...body.data?.findScenes, ...(body.errors ? { code: body.errors[0]!.extensions?.code ?? "?" } : {}), took: Date.now() - start, theporndb, stashdb: Object.values(stashdb).reduce((a, b) => a + b, 0) };
+  if (process.env.WALK_PAGES) console.log(`p${page}: ${got.took} ms, ${got.scenes.length} of ${got.count} ${got.code ?? ""}, ${got.scenes.filter((s) => s.id.startsWith("tpdb-")).length} ThePornDB's, ThePornDB ${theporndb}, StashDB ${got.stashdb} ${JSON.stringify(stashdb)} ${got.scenes[0]?.date} ${got.scenes.at(-1)?.date}`);
+  return got;
+}
+
+/** What Ether's text search gives at most. */
+const MOST_FOUND = 1_000;
+/** Pages walked at most. */
+const MOST_PAGES = 30;
+/** Asks of one page in a row that reached a source and were not found yet, after which it never comes. */
+const NEVER = 20;
+/** Times a Viewer opens a list again whose first page is short as its sources are slow. */
+const OPENED_AGAIN = 5;
+
+export interface Walk {
+  /** What is wrong with it; none: nothing. */
+  faults: string[];
+  pages: Page[];
+  notYet: number;
+  opened: number;
+  /** The second page began above the first one's end, its sources slow. */
+  wentBack: boolean;
+  /** What of the world it was, for a fault's report. */
+  said: string;
+}
+
+function randomOf(seed: number): () => number {
+  let s = seed * 7919 + 17;
+  const next = () => (s = (s * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff;
+  for (let i = 0; i < 5; i++) next();
+  return next;
+}
+
+/** A name of letters alone that is no other's. */
+function nameOf(i: number): string {
+  let name = "";
+  for (let n = i + 702; n > 0; n = Math.floor(n / 26)) name = String.fromCharCode(97 + (n % 26)) + name;
+  return `Zed ${name}`;
+}
+
+/** Each Scene with a Performer of its own, the same on both sources. */
+function ownPerformers(w: World): void {
+  const numbers = new Map<string, number>();
+  const numberOf = (title: string) => numbers.get(title) ?? (numbers.set(title, numbers.size), numbers.size - 1);
+  for (const s of w.db.scenes) {
+    const k = numberOf(s.title!);
+    s.performers = [{ as: null, performer: { ...s.performers[0]!.performer, id: `6a0c2b1e-0000-4000-8000-${String(700_000 + k).padStart(12, "0")}`, name: nameOf(k) } }];
+  }
+  for (const s of w.tpdb.scenes) {
+    const k = numberOf(s.title);
+    const [p] = s.performers;
+    s.performers = [{ ...p!, id: tpdbUuid(800_000 + k, 3), _id: 800_000 + k, name: nameOf(k), parent: { ...p!.parent!, id: tpdbUuid(900_000 + k, 2), _id: 900_000 + k, name: nameOf(k) } }];
+  }
+}
+
+const WORDS = "Harbour Light";
+const LONG = { duration: { value: 1_000, modifier: "GREATER_THAN" } };
+const TAGGED = { tags: { value: [ROOFTOP.id], modifier: "INCLUDES_ALL", depth: 0 } };
+
+/** The list of this kind in the world of this seed, scrolled until a page is not full. */
+export async function walked(kind: WalkKind, seed: number): Promise<Walk> {
+  let out: Walk | undefined;
+  await withClock(T0, async () => void (out = await walk(kind, seed)))();
+  return out!;
+}
+
+async function walk(kind: WalkKind, seed: number): Promise<Walk> {
+  const random = randomOf(seed);
+  const pick = <T>(of: T[]): T => of[Math.floor(random() * of.length)]!;
+  const upTo = (n: number) => Math.floor(random() * n);
+  const searched = kind === "search" || kind === "phrase" || kind === "narrowed";
+  const scenes: Listed[] = [];
+  /** `n` Scenes, about `rate` a day back from a day of these. */
+  const dense = (rate: number, n: number, scene: (i: number, date: string) => Listed) => {
+    let day = upTo(3);
+    for (let i = 0; i < n; i++) {
+      scenes.push(scene(i, before(day)));
+      while (random() > rate / (rate + 1)) day++;
+    }
+  };
+  const rates = [0.3, 1, 3, 12, 40];
+  const words = searched ? `${WORDS} ` : "";
+  const byTag = kind === "narrowed" && random() < 0.5;
+  const ofTag = kind === "phrase" ? random() : 0;
+  const listed = () => ({ studio: 2 + upTo(9), tagged: byTag ? random() < 0.5 : kind === "phrase" ? random() < ofTag : !searched && kind !== "studio", ...(kind === "studio" ? { parent: 1 } : {}) });
+  if (kind === "studio") {
+    scenes.push({ title: "Own first", date: "2013-01-01", on: "stashdb", studio: 1 });
+    dense(0.1, upTo(40), (i, date) => ({ title: `Own ${i}`, date, on: "stashdb", studio: 1 }));
+  }
+  dense(pick(rates), upTo(700), (i, date) => ({ title: `${words}Stash ${i}`, date, on: kind !== "studio" && random() < 0.2 ? "both" : "stashdb", ...listed() }));
+  if (kind !== "studio") dense(pick(rates), upTo(500), (i, date) => ({ title: `${words}Porn ${i}`, date, on: "theporndb", ...listed() }));
+  if (searched) dense(2, 400, (i, date) => ({ title: `Harbour ${i}`, date, on: "stashdb", studio: 11 + (i % 9) }));
+  const w = listedOn(scenes);
+  ownPerformers(w);
+  if (kind === "phrase") w.db.tagAliases = { [ROOFTOP.name]: [WORDS] };
+  const short = new Set(kind === "narrowed" && !byTag ? scenes.filter(() => random() < 0.6).map((s) => s.title) : []);
+  for (const s of [...w.db.scenes, ...w.tpdb.scenes]) if (short.has(s.title!)) s.duration = 600;
+  if (searched) foundByAnyWord(w, pick([0, 1, 3]), random);
+
+  const background = pick(["none", "none", "some", "after the first"]);
+  const slow = pick([false, false, true]);
+  const refuses = pick([false, false, true]);
+  if (slow) Object.assign(w, { stashdbMs: 1_200, searchMs: 4_000 });
+  const filter = searched ? { q: WORDS } : kind === "sorted" ? { sort: "title", direction: "ASC" } : {};
+  const criteria = kind === "studio" ? { studios: { value: [studioId(1)], modifier: "INCLUDES", depth: null } } : kind === "search" || kind === "phrase" ? {} : kind === "narrowed" && !byTag ? LONG : TAGGED;
+
+  const pages: Page[] = [];
+  const faults: string[] = [];
+  let notYet = 0;
+  let inARow = 0;
+  let opened = 0;
+  let ended = false;
+  const between = async (page: number) => {
+    later(pick([500, 3_000, 12_000]));
+    w.down = false;
+    w.tpdb.down = null;
+    if (refuses && random() < 0.3) {
+      if (random() < 0.5) w.down = true;
+      else w.tpdb.down = "no answer";
+    }
+    if (background === "some" && random() < 0.5) await runBackgroundWork(w, 1 + upTo(5));
+    if (background === "after the first" && page === 1 && !refuses) await runBackgroundWork(w, 60);
+  };
+  for (let page = 1; page <= MOST_PAGES && !ended; ) {
+    const got = await askPage(w, page, filter, criteria);
+    if (got.took > 13_000) faults.push(`page ${page} took ${got.took} ms`);
+    const again = !got.code && page > 1 && random() < 0.1 ? await askPage(w, page, filter, criteria) : null;
+    if (again && again.scenes.map((s) => s.id).join() !== got.scenes.map((s) => s.id).join() && got.scenes.length === PAGE_SIZE) faults.push(`page ${page} is another asked again`);
+    await between(page);
+    if (got.code) {
+      if (got.code !== "PAGE_NOT_FOUND_YET") faults.push(`page ${page}: ${got.code}`);
+      notYet++;
+      if (got.stashdb + got.theporndb > 0) inARow++;
+      if (inARow <= NEVER) continue;
+      faults.push(`page ${page} never comes`);
+      break;
+    }
+    inARow = 0;
+    // The app takes it for the whole list: a Viewer who misses some opens it again.
+    if (page === 1 && got.scenes.length < PAGE_SIZE && opened < OPENED_AGAIN) {
+      opened++;
+      later(12_000);
+      await between(page);
+      continue;
+    }
+    pages.push(again ?? got);
+    ended = got.scenes.length < PAGE_SIZE;
+    page++;
+  }
+  const want = scenes.filter((s) => s.title.startsWith(words) && !short.has(s.title) && (!byTag || s.tagged));
+  // A slow first page shows what is held though a source did not get as far, and the next begins where the sources are.
+  const wentBack = slow && pages.length > 1 && pages[1]!.scenes[0]! !== undefined && pages[1]!.scenes[0]!.date > pages[0]!.scenes.at(-1)!.date;
+  faults.push(...faultsOf(pages, want, ended, { ...(wentBack ? { back: PAGE_SIZE } : {}), inOrder: !searched && kind !== "sorted", most: searched ? MOST_FOUND : Infinity }));
+  return { faults, pages, notYet, opened, wentBack: wentBack && !searched && kind !== "sorted", said: `${kind} ${seed}: ${pages.length} pages of ${want.length} Scenes, Background work ${background}${slow ? ", slow" : ""}${refuses ? ", refusing" : ""}` };
+}
+
+/** StashDB's search as it answers: those with both words shuffled, `among` others after each, then the others. ThePornDB's finds any word too. */
+function foundByAnyWord(w: World, among: number, random: () => number): void {
+  w.tpdb.anyWord = true;
+  const right = w.db.scenes.filter((s) => s.title!.startsWith(WORDS)).map((s) => [random(), s] as const).sort(([a], [b]) => a - b);
+  const others = w.db.scenes.filter((s) => !s.title!.startsWith(WORDS));
+  const found: StashScene[] = [];
+  for (const [, s] of right) found.push(s, ...others.splice(0, among));
+  found.push(...others);
+  w.db.searchScenePage = async (_term, page, size) => ({ count: found.length, scenes: found.slice((page - 1) * size, page * size) });
+}
+
+/**
+ * What is wrong with a list as its pages showed it: a Scene twice, one out of its order (`back`: the one row that may be
+ * newer than the row before it), one not of the list, one passed over (all of them once it `ended`, but for more than
+ * `most`), or at its end a count that is not its Scenes'.
+ */
+function faultsOf(pages: Page[], want: Listed[], ended: boolean, { inOrder, most, back }: { inOrder: boolean; most: number; back?: number | undefined }): string[] {
+  const rows = pages.flatMap((p) => p.scenes);
+  const titles = new Set(rows.map((r) => r.title));
+  const wanted = new Set(want.map((s) => s.title));
+  const out: string[] = [];
+  const say = (n: number, what: string) => void (n > 0 && out.push(`${n} ${what}`));
+  say(rows.length - titles.size, "twice");
+  if (inOrder) say(rows.filter((r, i) => i > 0 && i !== back && r.date > rows[i - 1]!.date).length, "out of order");
+  say(rows.filter((r) => !wanted.has(r.title)).length, "not of the list");
+  const last = rows.at(-1)?.date ?? "9";
+  if (rows.length < most) say(want.filter((s) => !titles.has(s.title) && (ended || (inOrder && s.date > last))).length, "passed over");
+  if (ended && pages.at(-1)!.count !== rows.length) out.push(`counted ${pages.at(-1)!.count} of ${rows.length}`);
+  return out;
+}

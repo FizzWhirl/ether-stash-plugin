@@ -36,7 +36,7 @@ import { freshStashDbStudios, stashDbStudiosOf, type StudioPairing } from "./stu
  * Studios' days a request reads. A search's 25 Scenes of one Studio can lie years apart: a day at a
  * time, each after the last, they took 13 rounds, past a Viewer's time (2026-12-25, #176).
  */
-const DAYS_A_REQUEST = 10;
+const DAYS_A_REQUEST = 25;
 
 /** A Scene's Performers by every name they go by in it (name, aliases, credited as). */
 const performerNames = (s: StashScene) =>

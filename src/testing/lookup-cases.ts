@@ -174,7 +174,7 @@ export function lookupCases(name: string, setup: (world: LookupScene[]) => Looku
       assert.deepEqual(titles(await studioPage(t, t.ids.dawn, 2)), pastTitles("dawn").slice(30, 60), "in order after page 1's last");
     }));
 
-    it("keeps a list held-only when its first page could not reach the source, until it is opened again", withClock(LOOKUP_T0, async () => {
+    it("answers a first page that could not reach the source with what is held, and goes on with all of it once it can", withClock(LOOKUP_T0, async () => {
       const t = setup(LOOKUP_WORLD);
       // One of the Studio's Scenes held first: a search for its number alone (StashDB's search finds
       // a Scene by any one of the words) keeps the oldest but one.
@@ -185,10 +185,8 @@ export function lookupCases(name: string, setup: (world: LookupScene[]) => Looku
       assert.deepEqual(titles(first), ["Harbour Nights 69"], "what is held, at once");
       t.slow(false);
       mock.timers.setTime(Date.now() + 15_000);
-      const asked = t.requests();
-      const second = await studioPage(t, t.ids.harbour, 2);
-      assert.deepEqual([second.scenes.length, second.count], [0, 1], "the held list goes on, counted as held");
-      assert.equal(t.requests(), asked, "the source is not asked for Scenes newer than page 1's");
+      const later = await scrolled(async (page) => titles(await studioPage(t, t.ids.harbour, page + 1)), 30);
+      assert.deepEqual(later, worldTitles("harbour").filter((title) => title !== "Harbour Nights 69"), "the others, newest first, none twice, none skipped");
       mock.timers.setTime(Date.now() + 15_000);
       assert.equal(titles(await studioPage(t, t.ids.harbour, 1))[0], "Harbour Nights 01", "opened again, the newest");
     }));

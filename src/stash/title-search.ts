@@ -29,7 +29,8 @@
 // rules read whole asks nothing more; a title-like search asks one probe browse more, and a second
 // page of the rest only when a page straddles two of its pages; a reading that finds nothing asks
 // one browse more (none when the probe holds the list), as does one that names a Tag or a look, from the
-// page it does not fill (two on a later page, which reads its Scenes again to leave them out: Ether takes 256 at most).
+// page it does not fill (two on a later page, which reads its Scenes again to leave them out; more of them than
+// Ether takes, 256 with the filter's values, are read with the words as typed and dropped here).
 
 import { ageValueCount } from "./age-query.ts";
 import { KIND } from "../catalogue/kind.ts";
@@ -37,7 +38,8 @@ import type { Host, KindBrowseQuery, KindItemInput } from "../host.ts";
 import type { SceneCounts } from "./counts.ts";
 import { countAmong, MIN_IDS, pageAmong, scenesWithAny } from "./by-ids.ts";
 import { exactCount } from "./estimates.ts";
-import { findScenes, findScenesInOrder, MAX_PER_PAGE } from "./paging.ts";
+import { findScenes, findScenesInOrder, MAX_PER_PAGE, type Place } from "./paging.ts";
+import type { Position } from "./positions.ts";
 import { drawn, seeded, shuffle } from "./random-scenes.ts";
 import { leftOutOf, lessLeftOut, MAX_BROWSE, textRoom, type LeftOut } from "./scene-browse.ts";
 import { forEther, matcher, valuesSent } from "./browse-match.ts";
@@ -64,8 +66,18 @@ export type AnsweredBy = "read" | "typed" | "title";
 /** The plan whose list answered: the words as typed, or the reading. */
 export const answering = (plan: ScenePlan, by: AnsweredBy): ScenePlan => (by === "typed" ? (plan.plain ?? plan) : plan);
 
+/** A page of a search. `next`: where a read from a place stopped (`PageOptions.from`), null at the list's end. */
+interface FoundPage {
+  count: number;
+  items: Item[];
+  answeredBy: AnsweredBy;
+  fromTop?: true;
+  asTyped?: true;
+  next?: Position | null;
+}
+
 /** A list a page can be cut from: Stash's 1-based page and its size. */
-type Source = (page: number, perPage: number) => Promise<{ count: number; items: Item[] }>;
+type Source = (page: number, perPage: number) => Promise<{ count: number; items: Item[]; next?: Position | null }>;
 
 /** Whether a plan's pages are cut from the top of one text search (`textPage`, `paging.ts`). */
 const textual = (p: ScenePlan): { fromTop?: true } => (p.query.query && !p.order && !p.among && !p.byAge ? { fromTop: true } : {});
@@ -168,8 +180,8 @@ export async function findSearchedScenes(
   plan: ScenePlan,
   page: number,
   perPage: number,
-  options: { seed: number | null; counts: (q: KindBrowseQuery) => Promise<SceneCounts | null>; localScenes?: () => Promise<boolean>; hiding?: string; featured?: string[]; answerBy?: number; scroll?: string },
-): Promise<{ count: number; items: Item[]; answeredBy: AnsweredBy; fromTop?: true; asTyped?: true }> {
+  options: { seed: number | null; counts: (q: KindBrowseQuery) => Promise<SceneCounts | null>; localScenes?: () => Promise<boolean>; hiding?: string; featured?: string[]; answerBy?: number; scroll?: string; from?: { place: Place; rows: number } },
+): Promise<FoundPage> {
   const { answerBy, seed } = options;
   // Counted once an answer: a page is often cut from two of a list's.
   const leftOut = new Map<string, Promise<LeftOut>>();
@@ -192,6 +204,7 @@ export async function findSearchedScenes(
       hiding: options.hiding,
       ...(options.featured ? { featured: options.featured } : {}),
       ...(options.scroll ? { scroll: options.scroll } : {}),
+      ...(options.from ? { from: options.from } : {}),
       ...(p.without ? { leftOut: await leftOutOfList(p.query, p.without) } : {}),
       ...(answerBy !== undefined ? { answerBy } : {}),
     });
@@ -301,8 +314,16 @@ export async function findSearchedScenes(
   const heads = [...titled, ...local.filter((i) => !titled.some((t) => t.id === i.id))].slice(0, Math.max(0, Math.min(MAX_TITLE_FIRST, room)));
   /** A list without these Scenes: the words as typed from the probe when it holds them all. */
   const others = (after: ScenePlan, firsts: Item[]): Source => {
-    const ids = firsts.map((i) => i.id);
-    return after === plain && probe ? listed(probe.filter((i) => !ids.includes(i.id))) : run(without(after, ids));
+    const ids = new Set(firsts.map((i) => i.id));
+    if (after === plain && probe) return listed(probe.filter((i) => !ids.has(i.id)));
+    if (ids.size <= roomBeside(after)) return run(without(after, [...ids]));
+    // More than Ether leaves out: read with them and dropped here, as a text search has no place to go on from.
+    return async (pg, pp) => {
+      const { count, items } = await run(after)(1, Math.min(MAX_BROWSE, pg * pp + ids.size));
+      const rest = items.filter((i) => !ids.has(i.id));
+      const start = (pg - 1) * pp;
+      return { count: Math.max(rest.length, count - ids.size), items: rest.slice(start, start + pp) };
+    };
   };
   /** These Scenes, then those of `after` without them: the page asked of both, and how many follow. */
   const followed = async (firsts: Item[], after: ScenePlan) => {
@@ -316,8 +337,15 @@ export async function findSearchedScenes(
   const fewRead = async (asked: ScenePlan, first?: { count: number; items: Item[] }): Promise<Item[] | null> => {
     if (!plan.typedToo || random || plain.empty || !plain.query.query) return null;
     const read = first ?? (await run(asked)(1, limit));
-    if (heads.length + read.count >= Math.max(1, page) * limit || read.count > roomBeside(plain) - heads.length) return null;
-    return read.items.length === read.count ? read.items : (await run(asked)(1, Math.max(limit, read.count))).items;
+    // A page that is not full is the reading's last, whatever its number: a scroll's places move as Scenes come in ahead.
+    const ranOut = read.items.length < limit;
+    const filled = (n: number) => !ranOut && heads.length + n >= Math.max(1, page) * limit;
+    if (filled(read.count) || read.count > MAX_BROWSE - heads.length) return null;
+    if (read.items.length === read.count) return read.items;
+    // The count of a walked list is an estimate until its end: a list with more than it says has not run out.
+    const most = ranOut ? MAX_BROWSE : Math.min(MAX_BROWSE, Math.max(limit, read.count + 1));
+    const { items } = await run(asked)(1, most);
+    return items.length >= most || filled(items.length) ? null : items;
   };
   if (heads.length > 0) {
     const few = await fewRead(without(plan, heads.map((i) => i.id)));

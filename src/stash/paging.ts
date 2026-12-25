@@ -481,6 +481,9 @@ function sortParts(q: KindBrowseQuery): { col: string; desc: boolean } {
   return { col: col || "released", desc: dir === "desc" };
 }
 
+/** A place in a list newest first: a release day (seconds), its first Scene; none, the list's own first; or where a read stopped. */
+export type Place = number | Position | undefined;
+
 /** What `findScenes` may use besides the query. */
 export interface PageOptions {
   /** The Scene counts, to tell a list Ether would answer slowly (`counts.ts`); absent, Ether answers all. */
@@ -511,6 +514,8 @@ export interface PageOptions {
    * library grows as a source is asked, so a page starts where the one before it ended.
    */
   scroll?: string;
+  /** Newest first, `rows` Scenes from a place on, whatever is remembered of the list's pages (`Place`). */
+  from?: { place: Place; rows: number };
   /** The library was just read again after a page showed it changed (`LibraryChanged`): not again. */
   settled?: boolean;
 }
@@ -519,7 +524,7 @@ export interface PageOptions {
  * One page of a Stash Scene list, with Stash's 1-based page and total count: from Ether's browse
  * of the query when that is cheap, else walked (above). Oldest first lists undated Scenes last.
  */
-export async function findScenes(host: Host, query: KindBrowseQuery, page: number, perPage: number, options: PageOptions = {}): Promise<{ count: number; items: Item[] }> {
+export async function findScenes(host: Host, query: KindBrowseQuery, page: number, perPage: number, options: PageOptions = {}): Promise<{ count: number; items: Item[]; next?: Position | null }> {
   let out = await sceneList(host, query, page, perPage, options);
   // Nothing on a later page: its end may be remembered from before the library changed, which an
   // instance learns within a minute (`libraryOf`). A scrolled list shows what came at its end itself.
@@ -531,7 +536,7 @@ export async function findScenes(host: Host, query: KindBrowseQuery, page: numbe
   // is remembered, free, for the next Tags page.
   if (out.ether && out.lib?.stamp && !query.query && !query.excludeQuery && !query.level && !options.leftOut && !options.scroll) await rememberCount(host, out.lib.stamp, countKey(query, options.hiding ?? ""), out.count);
   await saveExact(host);
-  return { count: out.count, items: out.items };
+  return { count: out.count, items: out.items, ...(out.next !== undefined ? { next: out.next } : {}) };
 }
 
 
@@ -545,7 +550,7 @@ export function chooseWalk(count: number, scope: number, limit: number): boolean
   return walkRows * WALK_READ_MS <= etherMs(count);
 }
 
-async function sceneList(host: Host, query: KindBrowseQuery, page: number, perPage: number, options: PageOptions): Promise<{ count: number; items: Item[]; ether?: boolean; lib?: Library }> {
+async function sceneList(host: Host, query: KindBrowseQuery, page: number, perPage: number, options: PageOptions): Promise<{ count: number; items: Item[]; next?: Position | null; ether?: boolean; lib?: Library }> {
   const browse = browser(host);
   const limit = Math.max(1, Math.min(MAX_PER_PAGE, perPage < 0 ? MAX_PER_PAGE : perPage || 25));
   const walkFrom = options.walkFrom ?? testWalkFrom ?? WALK_FROM;
@@ -594,8 +599,15 @@ async function sceneList(host: Host, query: KindBrowseQuery, page: number, perPa
   const holds = async () => {
     if (lib?.stamp && !options.settled && !(await libraryHolds(host, lib))) throw new LibraryChanged();
   };
-  const run = async (p: Paging, mode: Mode): Promise<{ count: number; items: Item[]; ether?: boolean; lib?: Library }> => {
+  const { from } = options;
+  const run = async (p: Paging, mode: Mode): Promise<{ count: number; items: Item[]; next?: Position | null; ether?: boolean; lib?: Library }> => {
     try {
+      if (from) {
+        const { place, rows } = from;
+        const at: Position = typeof place === "object" ? place : { cursor: place !== undefined && seeking ? seekCursor(true, place) : "", skip: 0, phase: 1 };
+        const got = await collect(host, browse, { ...p, batch: Math.max(p.batch, Math.min(rows, MAX_BROWSE)), ...(leftOut ? { leftOut } : {}), ...(answerBy !== undefined ? { answerBy } : {}) }, at, rows, "none");
+        return { count: 0, items: got.items, next: got.next };
+      }
       return { ...(await pageOf(host, browse, list, stamp, { ...p, carries, ...(leftOut ? { leftOut } : {}), ...(answerBy !== undefined ? { answerBy } : {}) }, page, limit, mode, holds)), lib };
     } catch (caught) {
       if (caught instanceof LibraryChanged) {

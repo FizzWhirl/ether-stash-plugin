@@ -368,15 +368,14 @@ describe("both keys, within the Viewer's request", () => {
   }));
 
   it("loses only the Studios StashDB failed on when one request about them fails", withClock(T0, async () => {
-    // Request 0 asks what the words name, 1 to 4 pair the 20 Studios, 5 and 6 read the days of ten each.
+    // Request 0 asks what the words name, 1 to 4 pair the 20 Studios, 5 reads their days.
     const { plots } = await garden((sent) => sent === 4);
     assert.equal(plots.length, 20, "the first 15 Studios' Scenes, five of them with two");
   }));
 
-  it("loses only the Studios whose days StashDB failed on", withClock(T0, async () => {
-    const { plots } = await garden((sent) => sent === 6);
-    assert.equal(plots.length, 15, "the first ten Studios, five with two Scenes");
-    assert.equal(plots.some((i) => i.title === "Garden 10"), false, "not known to be StashDB's or not: not kept");
+  it("keeps no Scene of the Studios whose days StashDB failed on", withClock(T0, async () => {
+    const { plots } = await garden((sent) => sent === 5);
+    assert.deepEqual(plots.filter((i) => i.id.startsWith("tpdb-")), [], "not known to be StashDB's or not");
   }));
 
   it("never writes that a Performer has no StashDB twin over a pairing another keep made meanwhile", withClock(T0, async () => {

@@ -28,7 +28,7 @@ import type { Host } from "../host.ts";
 import { askTogether } from "../http-many.ts";
 import { noteLookedUp } from "../scope/seen.ts";
 import { noteNamesOf } from "../stash/known-names.ts";
-import { askNamed, askStepEnd, BACKGROUND_SCENES, boundedBy, changeAsk, isOpen, leaveForBackground, openAsks, settledOf, writeAsk, type Ask, type AskRecord, type LookupAdapter, type UnpairedPage, type ViewersPage } from "../lookups/lookups.ts";
+import { askNamed, askStepEnd, BACKGROUND_SCENES, boundedBy, changeAsk, frontierOn, isOpen, leaveForBackground, openAsks, settledOf, writeAsk, WRITE_MS, type Ask, type AskRecord, type LookupAdapter, type UnpairedPage, type ViewersPage } from "../lookups/lookups.ts";
 import { FIRST } from "../work/chooser.ts";
 import { stopped, type Task, type TaskStep } from "../work/task.ts";
 import { StashDBError, type SceneFilter, type ScenePage, type StashDB, type StashScene } from "./client.ts";
@@ -86,7 +86,7 @@ export const stashDbLookups: LookupAdapter = {
     const key = await lookingUp(host);
     if (!key) return null;
     return {
-      reader: (ask, { fetchUntil, now, words }) => {
+      reader: (ask, { fetchUntil, answerBy, now, words }) => {
         const db = stashdbFor(boundedBy(host, fetchUntil), key);
         let filters: Promise<CatalogueFilters> | undefined;
         return {
@@ -103,21 +103,22 @@ export const stashDbLookups: LookupAdapter = {
             const keepBy = await (filters ??= lookupFilters(host));
             const written: string[] = [];
             const done: string[] = [];
-            // Ether takes about 30 ms to write a Scene (measured 2026-12-25), a full page 3 s: once the Viewer's page
+            // A full page takes Ether 3 s to write: once the Viewer's page
             // lists full, the others are left for the next page or Background work. Only the list says when it is:
-            // a Scene that may answer the words need not be on it.
+            // a Scene that may answer the words need not be on it. So are those the answer's time is too short for.
             const short = () => viewers!.short(written.length).catch(() => Infinity);
             let most = !viewers ? Infinity : viewers.need > 0 ? viewers.need : await short();
-            while (todo.length > done.length && most > 0) {
-              const part = todo.slice(done.length, done.length + Math.max(most, LEAST_WRITTEN));
+            const inTime = () => Math.floor((answerBy - Date.now()) / WRITE_MS);
+            while (todo.length > done.length && most > 0 && (done.length === 0 || inTime() >= LEAST_WRITTEN)) {
+              const part = todo.slice(done.length, done.length + Math.max(Math.min(most, inTime()), LEAST_WRITTEN));
               written.push(...(await keepLookedUp(host, part, keepBy, now)));
               done.push(...part.map((s) => s.id));
               if (viewers && todo.length > done.length) most = await short();
             }
-            if (todo.length > done.length) return { count: got.count, scenes: got.scenes.length, written, shown: written, whole: false, settled: done, fullTo: viewers!.to };
+            if (todo.length > done.length) return { count: got.count, scenes: got.scenes.length, written, shown: written, whole: false, settled: done, ...frontierOn(got.scenes, new Set([...settled, ...done])), ...(most > 0 ? {} : { fullTo: viewers!.to }) };
             // Its search finds Scenes with any one of the words, those with more of them first: once its last ones in a row do not answer, those after them do not either.
             const dry = answering !== null && got.scenes.length > 0 && !got.scenes.slice(-DRY_AFTER).some((s) => answering.has(s.id));
-            return { count: got.count, scenes: got.scenes.length, written, shown: written, whole: true, ...(later.length > 0 ? { later, passed: later.length } : {}), ...(dry ? { dry: true as const } : {}) };
+            return { count: got.count, scenes: got.scenes.length, written, shown: written, whole: true, ...frontierOn(got.scenes), ...(later.length > 0 ? { later, passed: later.length } : {}), ...(dry ? { dry: true as const } : {}) };
           },
           finish: async () => undefined,
         };
@@ -184,8 +185,7 @@ export async function stashDbLookupStep(host: Host, now: number): Promise<TaskSt
       const got = await pageOf(stashdbFor(host, key), record.ask, fetched + 1);
       const kept = await keepLookedUp(host, got.scenes, await lookupFilters(host), now);
       const before = settledOf(record, fetched + 1).shown;
-      Object.assign(record, { fetched: fetched + 1, covered: (record.covered ?? 0) + kept.length, kept: (record.kept ?? 0) + kept.filter((id) => !before.includes(id)).length, total: got.count });
-      delete record.heldOnly;
+      Object.assign(record, { fetched: fetched + 1, covered: (record.covered ?? 0) + kept.length, kept: (record.kept ?? 0) + kept.filter((id) => !before.includes(id)).length, total: got.count, ...frontierOn(got.scenes) });
       delete record.underWay;
     } catch (caught) {
       const put = putOff(record, caught);

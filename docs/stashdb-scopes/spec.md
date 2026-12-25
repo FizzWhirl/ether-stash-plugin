@@ -98,7 +98,7 @@ And what is looked up is kept for good, so a Catalogue that starts small grows w
 ### Lookups: one module, two adapters
 
 - **A source-neutral module** (`src/lookups/`) takes what `theporndb/on-demand.ts` does for any
-  Catalogue source: the ask and its record (`fetched`, `total`, `covered`, `heldOnly`,
+  Catalogue source: the ask and its record (`fetched`, `total`, `covered`, `through`,
   `fetching` with `wantTo`, `triedAt`), `answerInRequest` with the answer's time
   (`viewerAnswerBy`, `X-Ether-Deadline`), one request fetching a list while others wait
   (`waitForFetch`), pages fetched in order until the page asked is covered, the paging memory read

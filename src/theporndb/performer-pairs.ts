@@ -40,7 +40,7 @@ import { ensureTwin, readPair, writePair, type PerformerPair } from "./performer
 /** A ThePornDB Performer nothing paired is asked again after a week: StashDB may have added them. */
 export const PERFORMER_ASK_AGAIN_MS = 7 * 24 * 60 * 60_000;
 /** Performers asked of StashDB a request, by their link's id or by name. */
-const PERFORMERS_A_REQUEST = 6;
+const PERFORMERS_A_REQUEST = 13;
 
 /** What a ThePornDB Performer is known by, and the facts that can show who they are. */
 export interface ThePornDBPerformerFacts {
