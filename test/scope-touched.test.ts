@@ -164,9 +164,9 @@ describe("Touched in Ether's own apps", () => {
     withClock(T0, async () => {
       const w = await install();
       const reply = await deliver(w, [
-        event("e1", "viewer.watch.watched", `pk:community.fizzwhirl.stash-apps:scene:${ID(1)}`),
+        event("e1", "viewer.watch.watched", `pk:community.fizzwhirl.adult-scenes:scene:${ID(1)}`),
         event("e2", "viewer.watch.watched"),
-        event("e3", "viewer.watch.progress", `pk:community.fizzwhirl.stash-apps:scene:${ID(3)}`),
+        event("e3", "viewer.watch.progress", `pk:community.fizzwhirl.adult-scenes:scene:${ID(3)}`),
       ]);
       assert.deepEqual(reply.ack, ["e1", "e2", "e3"]);
       assert.equal(await touched(w, 1), true, "watched in Ether");
@@ -183,7 +183,7 @@ describe("Touched in Ether's own apps", () => {
       w.h.kv.put = () => {
         throw new Error("plugins: storage quota exceeded");
       };
-      const reply = await deliver(w, [event("e1", "viewer.watch.watched", `pk:community.fizzwhirl.stash-apps:scene:${ID(1)}`)]);
+      const reply = await deliver(w, [event("e1", "viewer.watch.watched", `pk:community.fizzwhirl.adult-scenes:scene:${ID(1)}`)]);
       assert.deepEqual(reply.ack, []);
       w.h.kv.put = put;
     }),

@@ -43,7 +43,7 @@ describe("a ThePornDB request", () => {
     const [sent] = fake.received;
     assert.equal(sent!.url, "https://api.theporndb.net/auth/user");
     assert.equal(sent!.headers?.Authorization, `Bearer ${FakeThePornDB.TOKEN}`);
-    assert.match(sent!.headers?.["User-Agent"] ?? "", /stash-apps/);
+    assert.match(sent!.headers?.["User-Agent"] ?? "", /adult-scenes/);
   });
 
   it("with a token ThePornDB does not know, says the token was rejected", async () => {

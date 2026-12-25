@@ -17,7 +17,7 @@ You need Node.js 22.18 or later (the tests run TypeScript directly) and an Ether
 npm ci
 export ETHER_BIN=/path/to/ether   # or have `ether` on your PATH
 npm run check                     # files, types, bundle, Ether's install check, tests
-npm run pack -- stash-apps.etherpkg
+npm run pack -- adult-scenes.etherpkg
 ```
 
 `npm run build` writes `dist/plugin.js`, which is committed: the check fails when it does not match

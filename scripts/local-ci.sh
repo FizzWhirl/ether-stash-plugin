@@ -81,8 +81,8 @@ fi
 # ci.yml's `check` job.
 tag="$(cat .github/ether-release)"
 mkdir -p .tmp
-npm run --silent pack -- .tmp/stash-apps.etherpkg >/dev/null
-ETHER_DIR="$cache" scripts/ether-check.sh "$tag" .tmp/stash-apps.etherpkg
+npm run --silent pack -- .tmp/adult-scenes.etherpkg >/dev/null
+ETHER_DIR="$cache" scripts/ether-check.sh "$tag" .tmp/adult-scenes.etherpkg
 export ETHER_BIN="$cache/ether-$tag/ether"
 node scripts/check-avoid-words.mjs "$base"
 npm run --silent check

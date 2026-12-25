@@ -1,4 +1,4 @@
-# Adult scene apps (Stash)
+# Adult Scenes
 
 An Ether add-on that holds a catalogue of adult scenes, finds them through Ether's own
 sources, and presents them to Stash client apps as if it were a Stash server.

@@ -86,7 +86,7 @@ async function dueIds(w: { h: MemoryHost }): Promise<string[]> {
   const pages = await Promise.all(list.lasts.map((_, n) => readDuePage(w.h.kv, list.gen, n)));
   return pages.flat().sort();
 }
-const event = (name: string, id: string) => ({ id: `e-${id}`, name, at: new Date().toISOString(), payload: { viewerId: 0, titleKey: "9005000000000001", state: "watched", itemRef: `pk:community.fizzwhirl.stash-apps:scene:${id}` } });
+const event = (name: string, id: string) => ({ id: `e-${id}`, name, at: new Date().toISOString(), payload: { viewerId: 0, titleKey: "9005000000000001", state: "watched", itemRef: `pk:community.fizzwhirl.adult-scenes:scene:${id}` } });
 
 describe("The Rolling window", () => {
   it(

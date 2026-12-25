@@ -37,7 +37,7 @@ function setUp(): MemoryHost {
 }
 
 /** Where Ether serves a page the manifest contributes. */
-const at = (key: string) => `/ether/p/community.fizzwhirl.stash-apps/${key}`;
+const at = (key: string) => `/ether/p/community.fizzwhirl.adult-scenes/${key}`;
 
 describe("the add-on's pages", () => {
   it("each open the other two, at the addresses Ether gives them", async () => {

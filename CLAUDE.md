@@ -1,6 +1,6 @@
-# Adult scene apps (Stash)
+# Adult Scenes
 
-An Ether add-on, `community.fizzwhirl.stash-apps`: it holds a catalogue of adult scenes and presents
+An Ether add-on, `community.fizzwhirl.adult-scenes`: it holds a catalogue of adult scenes and presents
 it to Stash client apps as if it were a Stash server. Released since v1.0.0, so an update reads what
 the release before it wrote, except that moving from 1.0 is a reinstall: no code reads 1.0's data
 (`CONTRIBUTING.md`, "Compatibility").

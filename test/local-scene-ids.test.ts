@@ -140,7 +140,7 @@ describe("a Local Scene through StashFlow", () => {
   it("is streamed and screenshotted through the adapter", async () => {
     const host = await library();
     const stream = await stashRoute(host, { method: "GET", path: `/scene/${LOCAL}/stream` });
-    assert.deepEqual([stream.status, stream.media], [200, { itemRef: `pk:community.fizzwhirl.stash-apps:scene:${LOCAL}` }]);
+    assert.deepEqual([stream.status, stream.media], [200, { itemRef: `pk:community.fizzwhirl.adult-scenes:scene:${LOCAL}` }]);
     const chosen = await stashRoute(host, { method: "GET", path: `/scene/${LOCAL}/stream.m3u8`, query: { resolution: "abcdef" } });
     assert.equal(chosen.media?.source, "r-abcdef");
     const shot = await stashRoute(host, { method: "GET", path: `/scene/${LOCAL}/screenshot`, query: { i: "21111111-1111-4111-8111-111111111111" } });

@@ -157,10 +157,10 @@ jobs:
           tag="$TAG" ahead="$AHEAD"
           supported="$(cat .github/ether-latest)"
           mkdir -p .tmp
-          npm run pack -- .tmp/stash-apps.etherpkg
+          npm run pack -- .tmp/adult-scenes.etherpkg
 
           kit=pass
-          scripts/ether-check.sh "$tag" .tmp/stash-apps.etherpkg .tmp/kit.json > .tmp/kit.txt 2>&1 || kit=fail
+          scripts/ether-check.sh "$tag" .tmp/adult-scenes.etherpkg .tmp/kit.json > .tmp/kit.txt 2>&1 || kit=fail
 
           {
             echo "Ether [${tag}](https://github.com/${ETHER_REPO}/releases/tag/${tag}) was published."

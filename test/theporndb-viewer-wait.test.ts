@@ -72,7 +72,7 @@ describe("ThePornDB within the Viewer's request", () => {
     assert.equal(opened?.id, id, "the Scene page opens");
     assert.match(opened!.sceneStreams[0]!.url, /^\/stash\/\.ether-media\//, "with its stream, Ether's ticket for the kept item");
     const picture = await handle({ method: "GET", path: `/ether/v1/frontend/stash/scene/${id}/screenshot`, headers: { "X-Ether-Viewer": "12" } }, w.h);
-    assert.deepEqual((picture as unknown as { art?: unknown }).art, { itemRef: `pk:community.fizzwhirl.stash-apps:scene:${id}`, role: "poster" }, "its picture is the kept item's");
+    assert.deepEqual((picture as unknown as { art?: unknown }).art, { itemRef: `pk:community.fizzwhirl.adult-scenes:scene:${id}`, role: "poster" }, "its picture is the kept item's");
 
     await runBackgroundWork(w);
     assert.equal(w.tpdb.received.filter((r) => r.url.includes("q=")).length, 1, "Background work does not search it again");

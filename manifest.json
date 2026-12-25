@@ -1,9 +1,9 @@
 {
-  "id": "community.fizzwhirl.stash-apps",
-  "name": "Adult scene apps (Stash)",
+  "id": "community.fizzwhirl.adult-scenes",
+  "name": "Adult Scenes",
   "version": "1.0.0",
   "minEther": "0.4.2-beta.10",
-  "description": "A StashDB or ThePornDB Catalogue in Ether, for StashFlow, Kodi and Vela. Plays Scenes through Ether's sources and from your own folders. Adults only (18+).",
+  "description": "A StashDB or ThePornDB Catalogue in Ether, for Stash apps (StashFlow, Kodi) and Vela. Plays Scenes through Ether's sources and from your own folders. Adults only (18+).",
   "ether": {
     "protocol": 1,
     "kind": "content",
@@ -14,7 +14,7 @@
       "ui",
       "events"
     ],
-    "summary": "Catalogue presented as a Stash server",
+    "summary": "Adult Scenes for Stash apps and Vela",
     "author": {
       "name": "FizzWhirl",
       "url": "https://github.com/FizzWhirl"
@@ -585,7 +585,7 @@
       ],
       "setup": {
         "intro": "Connect StashDB or ThePornDB, choose what to import, then connect StashFlow, Kodi or Vela. Have your StashDB API key or ThePornDB API token ready.",
-        "closing": "That's everything. The Catalogue fills in the background, newest Scenes first. The [Status page](/ether/p/community.fizzwhirl.stash-apps/status) shows its progress and what needs attention.",
+        "closing": "That's everything. The Catalogue fills in the background, newest Scenes first. The [Status page](/ether/p/community.fizzwhirl.adult-scenes/status) shows its progress and what needs attention.",
         "steps": [
           {
             "key": "stashdb",
@@ -664,7 +664,7 @@
           {
             "key": "stashflow",
             "title": "Connect an app",
-            "body": "[Turn Stash on](/ether/apps/plugin:community.fizzwhirl.stash-apps:stash) and create a sign-in. StashFlow: add it as a server. Kodi: see [Connecting Kodi](https://github.com/FizzWhirl/ether-stash-plugin/blob/main/docs/user-guide.md#connecting-kodi). Vela needs only the Scenes library's Show in apps.",
+            "body": "[Turn Stash on](/ether/apps/plugin:community.fizzwhirl.adult-scenes:stash) and create a sign-in. StashFlow: add it as a server. Kodi: [see guide](https://github.com/FizzWhirl/ether-stash-plugin/blob/main/docs/user-guide.md#connecting-kodi). Vela needs only the Scenes library's Show in apps.",
             "appToken": "stash",
             "test": "/ether/v1/setup/connected",
             "waitFor": true,

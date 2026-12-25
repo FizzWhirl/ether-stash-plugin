@@ -44,7 +44,7 @@ function etherBin() {
 
 const [mode, out] = process.argv.slice(2);
 if (mode === "check") {
-  const dir = mkdtempSync(join(tmpdir(), "stash-apps-pkg-"));
+  const dir = mkdtempSync(join(tmpdir(), "adult-scenes-pkg-"));
   try {
     for (const f of PACKAGE_FILES) cpSync(join(ROOT, f), join(dir, f), { recursive: true });
     run(etherBin(), ["plugin", "check", dir]);
@@ -54,7 +54,7 @@ if (mode === "check") {
 } else if (mode === "pack" && out) {
   // Staged with one fixed time on every file, so the same sources pack to the same bytes and a
   // release's SHA-256 can be reproduced.
-  const dir = mkdtempSync(join(tmpdir(), "stash-apps-pack-"));
+  const dir = mkdtempSync(join(tmpdir(), "adult-scenes-pack-"));
   try {
     const fixed = new Date("2000-01-01T00:00:00Z");
     for (const f of PACKAGE_FILES) {
