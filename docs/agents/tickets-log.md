@@ -1702,9 +1702,9 @@ Performer, Studio or Tag take StashDB ids only. No kind item field or manifest p
 - **The Scene counts task** (`stash/recount-task.ts`): wanted with ThePornDB's token where StashDB's sync has not the counts in hand (`stashDbCounts`): no key, card off, not
   built, no Scope, or failing past two syncs. Both go by the one recount in `counts/meta`, so neither repeats the other. With neither key nothing is counted: nothing comes in. A
   Catalogue that has doubled is recounted at once. The Status page lists the task with StashDB's key saved only once it has run (`Task.unlessSaved`).
-- **Status** takes Scenes in Ether from Ether itself until a sync of StashDB's has counted them, and the summary says Scenes are being imported until a sync finished, counted or not.
+- **Status** takes Scenes in Ether from Ether itself until a sync of StashDB's has counted them, and again once its key is removed; and the summary says Scenes are being imported until a sync finished, counted or not.
 - **A Local file moved between Scenes:** which Scenes have a file is read from the index and borne out by the file's record, so an entry left by a stop marks nothing; the scan
   notes the Scene a file leaves before it writes the record (`noteLeaving`), and the next scan's end writes that Scene again or takes it out. `store.ts`'s write order is #189's.
 - **Text:** Ether cuts a page's title and description together, so the descriptions were shortened; its "From community.…" pill beside them is Ether's.
-- **Left:** a filtered list where one Scene came and one went keeps its total, so its stamp, until the next sync. The Status page's Scenes in Ether is StashDB's last sync's once there was one, also after its key is removed.
+- **Left:** a filtered list where one Scene came and one went keeps its total, so its stamp, until the next sync.
 - No kind item field or manifest permission added.

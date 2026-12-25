@@ -18,7 +18,7 @@
 // `kv.usage`, the key's presence and the settings. Scenes Available is the Scene counts' own
 // number (`stash/counts.ts`), the one StashFlow's filters show, never a read of the Release buckets.
 // Scenes in Ether is Ether's count, which each finished sync asks for and keeps in the
-// catalogue's state (`scenesInEther`), so the page asks Ether nothing.
+// catalogue's state (`scenesInEther`), so the page asks Ether nothing while StashDB syncs.
 //
 // **Only what Ether's console does not show.**
 // Left out on purpose: the health word and calls (Ether's header and Activity tab), the stored item
@@ -198,7 +198,7 @@ export function availableAndSynced(state: CatalogueState | null, counts: SceneCo
   const finishedAt = state?.lastFinished ? Date.parse(state.lastFinished) : (thePornDBSynced ?? NaN);
   const many = counts ? counts.of("availability", "yes") : alone.available;
   const available = many === undefined ? null : counts ? counted(counts, many) : n(many);
-  const inEther = state?.scenesInEther ?? alone.inEther;
+  const inEther = alone.inEther ?? state?.scenesInEther;
   const share = many !== undefined && inEther !== undefined && inEther >= many ? `${available} of ${n(inEther)}` : available;
   // Counted while the first Scenes still come in, with no sync finished: the summary says they do (`nothingYet`).
   const early = !Number.isFinite(finishedAt) && !state?.run && !state?.lastError;
@@ -230,9 +230,9 @@ export async function statusPage(host: Host, now = Date.now()): Promise<StatusPa
     ? await Promise.all([thePornDBCatalogueRows(host, now).catch(() => []), windowProgress(host, now).catch((): Partial<Awaited<ReturnType<typeof windowProgress>>> => ({}))])
     : [[], {}];
   const { newScenes } = newDays;
-  // With no sync of StashDB's finished, Ether is asked how many Scenes it holds, and ThePornDB's sync
+  // With no sync of StashDB's finished, or its key removed, Ether is asked how many Scenes it holds, and ThePornDB's sync
   // counted those Available until the Scene counts are first taken.
-  const alone: ThePornDBOnlyCounts = state?.scenesInEther === undefined && thePornDBKeySaved ? await thePornDBOnlyCounts(host).catch(() => ({})) : {};
+  const alone: ThePornDBOnlyCounts = (state?.scenesInEther === undefined ? thePornDBKeySaved : !keySaved) ? await thePornDBOnlyCounts(host).catch(() => ({})) : {};
   const catalogueState = state ?? { version: 1, scenesSince: null, editsSince: null, run: null, lastError: null, lastFinished: null };
   const settings = await readSettings(host).catch(() => null);
   const scopeUnchosen = keySaved && settings !== null ? scopeMissing(settings) : null;
@@ -247,8 +247,8 @@ export async function statusPage(host: Host, now = Date.now()): Promise<StatusPa
   const attention = besideChecklist(attentionReasons(facts), progress.finished).map((r) => linked(row(r.key, r.label, r.text, r.tone), r.place));
 
   // Ether's own count as the last finished sync left it (`countInEther`, `catalogue/job.ts`);
-  // before any has finished, its count now (ThePornDB's token saved), else the Scene counts' size.
-  const inEther = catalogueState.scenesInEther ?? alone.inEther;
+  // its count now before any has finished (ThePornDB's token saved) or with StashDB's key removed; else the Scene counts' size.
+  const inEther = alone.inEther ?? catalogueState.scenesInEther;
   // What a finished build wrote stands for the Scenes in the Scope while What to import is still what it built.
   const { fullFinished, fullFilterKey, lastBuild } = catalogueState;
   const built = fullFinished && lastBuild && fullFilterKey === (await readFilters(host).then(filterKey, () => null)) ? { built: { at: Date.parse(fullFinished), scenes: lastBuild.items } } : {};

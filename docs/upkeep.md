@@ -366,8 +366,8 @@ Ether checks the add-on often, and shows it as needing attention when:
 - a folder scan is held back;
 - a kind of Background work has waited more than twice its usual wait.
 
-On the **Status** page, Scenes in Ether is Ether's own count, taken as each sync finishes, or as the page opens with
-ThePornDB alone. Scenes Available is counted
+On the **Status** page, Scenes in Ether is Ether's own count, taken as each sync finishes, or as the page opens
+without StashDB's key. Scenes Available is counted
 hourly in a Catalogue of up to 10,000 Scenes. In a larger one it is counted weekly, or when the size has changed by 1%.
 
 ## Diagnostics

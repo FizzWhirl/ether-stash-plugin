@@ -11,7 +11,7 @@ import type { KindItemInput } from "../src/host.ts";
 import { API_KEY_SECRET } from "../src/stashdb/key.ts";
 import { readMeta, startTally } from "../src/stash/counts.ts";
 import { sceneCountsTask } from "../src/stash/recount-task.ts";
-import { statusPage } from "../src/status/page.ts";
+import { availableAndSynced, statusPage } from "../src/status/page.ts";
 import { THEPORNDB_KEY_SECRET } from "../src/theporndb/key.ts";
 import { LOOKUP_T0 } from "../src/testing/lookup-cases.ts";
 import { runBackgroundWork, stashGraphQL, thePornDBInstall, withClock } from "../src/testing/theporndb-install.ts";
@@ -121,6 +121,26 @@ describe("With ThePornDB alone", () => {
     assert.match(JSON.stringify(text(data.playing, "available")), /"4"/);
     assert.match(JSON.stringify(data), /Scene counts/);
   }));
+});
+
+describe("With StashDB's key removed", () => {
+  for (const theporndb of [true, false]) {
+    it(`the Status page says what the Catalogue holds now, ThePornDB's token ${theporndb ? "" : "not "}saved`, withClock(LOOKUP_T0, async () => {
+      const w = await world(40, { stashdb: true, theporndb });
+      await synced(w, LOOKUP_T0 - HOUR, { scenesInEther: 25 });
+      const shown = async () => ((await statusPage(w.h)).data.catalogue as { key: string; value: string }[]).find((r) => r.key === "scenes")!.value;
+      assert.equal(await shown(), "25", "its last sync's while its key is saved");
+      w.h.secrets.delete(API_KEY_SECRET);
+      assert.equal(await shown(), "40");
+      await w.h.kinds.upsert(KIND, upTo(5, 40));
+      assert.equal(await shown(), "45");
+    }));
+  }
+
+  it("Test's share is of what the Catalogue holds now", () => {
+    const state = { version: 1, scenesSince: null, editsSince: null, run: null, lastError: null, lastFinished: new Date(LOOKUP_T0).toISOString(), scenesInEther: 25 } as const;
+    assert.equal(availableAndSynced(state, null, LOOKUP_T0, undefined, { inEther: 40, available: 4 }).share, "4 of 40");
+  });
 });
 
 describe("With both keys", () => {
