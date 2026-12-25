@@ -181,7 +181,9 @@ Scene. A key removed leaves its Scenes in place, no longer synced.
   nothing and count what is held) until page 1 is asked again. As built (#186): a list whose fetched
   Scenes can sort ahead of the pages shown (a search; a Studio, Performer or Tag not newest first)
   remembers what each page showed (`stash/scroll.ts`): a later page goes on from the one before,
-  then shows what came meanwhile. A search counts what the source says it finds, or one more than
+  then shows what came meanwhile. As built (#189): random order too, in the seed's order of what is
+  held, then every Scene no page showed; and the StashDB twin of a Scene shown before its Merge is
+  passed over. A search counts what the source says it finds, or one more than
   shown, while more is to come. `trending` alone, a list's name, is never looked up as a word. Both keys: a result StashDB holds
   shows as StashDB's Scene in its place, written into the Catalogue when it lacks it and What to
   import keeps it (`keepStashDbInPlace`, `keep.ts`, only for a Viewer's keep). One request
@@ -563,6 +565,10 @@ Scene. A key removed leaves its Scenes in place, no longer synced.
   StashDB adds is still noted when ThePornDB's sync fetches it again. A StashDB Scene StashDB's sync
   brings in does not start a check sooner: that needs a StashDB Studio's ThePornDB pairings, kept
   only the other way, and would read StashDB every hour; a Scene shows twice for a day at most.
+  As built (#189): the StashDB Scene is written before any file or Release moves to it. One Ether does not
+  take, or StashDB fails on alone, is noted with its tries and the run goes on: tried after each daily
+  check, three times in all, then left out, logged, and tried once every 30 days. While Ether writes
+  nothing, or StashDB answers nothing, the run waits.
 - **A key removed** stops that source's sync; its items stay and the Status page names the source
   as not synced. Nothing is deleted. As built (#11), for ThePornDB: the Status page's Catalogue panel (drawn
   whenever ThePornDB Scenes are held) has a ThePornDB row: when it last synced, or "Not synced"

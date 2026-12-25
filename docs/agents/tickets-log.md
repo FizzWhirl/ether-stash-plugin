@@ -1647,3 +1647,19 @@ Performer, Studio or Tag take StashDB ids only. No kind item field or manifest p
 - **Cost of a first page of 40, in Ether:** 0.06 s on 16,000 Scenes, as before; on 500,000 0.11 s, before 0.06 (modelled from live's times a browse).
 - **Left:** a page asked with none above it remembered starts about where it would, so beside plays or a filter it can share Scenes with its
   neighbours; a Scene played while scrolling can bring a few up again.
+
+## #189 The Merge run passes a Scene that cannot be written; random order on a list still fetched (2026-12-25)
+
+- **Merge** (`theporndb/merge.ts`): `mergeIntoStashDB` writes the StashDB Scene first, by `writeScenes` (#186's rule for late and refused Scenes, its
+  list and task included), and throws `TwinNotWritten` when Ether did not take it. It had moved the Local file and Releases before the write, so a run stopped there
+  left them on a Scene Ether did not hold. `WriteOptions.available` says what is about to be the Scene's. `orNoted` notes the failed Merge with its `tries`
+  on the note a daily check already covers (`theporndb/merge/candidate/<id>`, a new optional field), so no second schedule; `noteTwin` keeps the tries when the sync
+  or a check finds the twin again. `failsAlone` asks StashDB for another twin before a failure counts. `mergeStep` saves its cursor after each Merge.
+- **The look** gives a twin StashDB fails on its proposer's title; only a run begun before titles were kept asks for them.
+- **Random order** (`stash/scroll.ts`, `mayShift`): scrolled like any order. `drawn` (`paging.ts`) orders a growing list by a hash of seed and id, so a Scene that
+  comes moves the others by one place; at the end `scenesCame` starts from the first Scene ever added, not from page 1, so the 3,000 a shuffle holds, or a new seed
+  each hour, lose none. A list no source is asked for keeps `shuffle` and its reads. The Random Scene button (`random`, one Scene) is not a scroll.
+- **A Merge while scrolling:** the Merge log's pairs since the scroll began (`mergesSince`); nothing new is stored in a scroll.
+- **Left:** a Merged ThePornDB Scene whose hiding Ether always fails still stops the run (never seen). A list newest first remembers no pages, so there a twin of the
+  same day can still show after its Merge.
+- No kind item field or manifest permission added.

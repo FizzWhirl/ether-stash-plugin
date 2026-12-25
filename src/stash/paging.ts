@@ -1292,6 +1292,12 @@ export function shuffle<T>(list: T[], random: () => number): T[] {
   return out;
 }
 
+/** These ids in a random order of the seed's in which each one's place beside the others stays as more come: for a list that grows as it is scrolled (`scroll.ts`). */
+export function drawn(ids: string[], seed: number): string[] {
+  const at = new Map(ids.map((id) => [id, seeded((fnv1a(id) ^ seed) >>> 0)()]));
+  return [...ids].sort((a, b) => at.get(a)! - at.get(b)! || (a < b ? -1 : 1));
+}
+
 /**
  * The seed of a Stash random sort: `random_123` → 123. Plain `random` has one for each hour, so an
  * app that pages through it meets the same order; but a first page of one Scene is an app asking for
@@ -1374,23 +1380,30 @@ async function toShuffle(host: Host, browse: Browse, base: KindBrowseQuery, seed
   return { items: [...found.values()], drawn: true };
 }
 
-/** A page of a list's Scenes read once and shuffled: every page of one seed is a slice of the same order, and the count is what can be paged. */
+/**
+ * A page of a list's Scenes read once and shuffled: every page of one seed is a slice of the same
+ * order, and the count is what can be paged. A list scrolled while it grows (`options.scroll`) keeps
+ * the order of what it held (`drawn`), and is read again for a page that reaches the end of what was read.
+ */
 async function shuffledPage(host: Host, browse: Browse, base: KindBrowseQuery, page: number, limit: number, seed: number, aged: boolean, stamp: string, options: PageOptions): Promise<{ count: number; items: Item[] }> {
   const start = (Math.max(1, page) - 1) * limit;
-  const slice = <T>(all: T[]) => shuffle(all, seeded(seed)).slice(start, start + limit);
+  const grows = options.scroll !== undefined;
+  const slice = (ids: string[]) => (grows ? drawn(ids, seed) : shuffle(ids, seeded(seed))).slice(start, start + limit);
   const held = shuffles(host);
   const key = JSON.stringify([viewerScope(host), base, stamp, options.leftOut?.key ?? ""]);
   const mine = held.get(key);
-  if (mine && Date.now() - mine.at < SHUFFLE_TTL_MS && (mine.seed === undefined || mine.seed === seed)) {
+  if (mine && Date.now() - mine.at < SHUFFLE_TTL_MS && (mine.seed === undefined || mine.seed === seed) && (!grows || start + limit < mine.ids.length)) {
     const items = await byIds(browse, slice(mine.ids), base.sort);
     // One gone since: the list is read again.
     if (items) return { count: mine.ids.length, items };
   }
-  const { items: all, drawn } = await toShuffle(host, browse, base, seed, aged, options);
+  const { items: all, drawn: ofSeed } = await toShuffle(host, browse, base, seed, aged, options);
   held.delete(key);
   if (held.size >= SHUFFLES) held.delete(held.keys().next().value!);
-  held.set(key, { at: Date.now(), ids: all.map((i) => i.id), ...(drawn ? { seed } : {}) });
-  return { count: all.length, items: slice(all) };
+  const byId = new Map(all.map((i) => [i.id, i]));
+  const ids = all.map((i) => i.id);
+  held.set(key, { at: Date.now(), ids, ...(ofSeed ? { seed } : {}) });
+  return { count: all.length, items: slice(ids).map((id) => byId.get(id)!) };
 }
 
 /**

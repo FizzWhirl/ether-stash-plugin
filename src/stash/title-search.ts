@@ -30,7 +30,7 @@ import { KIND } from "../catalogue/kind.ts";
 import type { Host, KindBrowseQuery, KindItemInput } from "../host.ts";
 import type { SceneCounts } from "./counts.ts";
 import { countAmong, MIN_IDS, pageAmong, scenesWithAny } from "./by-ids.ts";
-import { exactCount, findScenes, findScenesInOrder, leftOutOf, lessLeftOut, MAX_BROWSE, MAX_PER_PAGE, seeded, shuffle, textRoom, type LeftOut } from "./paging.ts";
+import { drawn, exactCount, findScenes, findScenesInOrder, leftOutOf, lessLeftOut, MAX_BROWSE, MAX_PER_PAGE, seeded, shuffle, textRoom, type LeftOut } from "./paging.ts";
 import { forEther, matcher, valuesSent } from "./browse-match.ts";
 import { inTime, ListTooLong, UnsupportedFilter } from "./criteria.ts";
 import { ageBuckets, ALL_AGES } from "./age-sort.ts";
@@ -172,7 +172,7 @@ export async function findSearchedScenes(
   const run = (p: ScenePlan): Source => async (pg, pp) => {
     if (p.empty) return { count: 0, items: [] };
     if (p.among) {
-      const ids = p.order || seed === null ? p.among : shuffle([...p.among].sort(), seeded(seed));
+      const ids = p.order || seed === null ? p.among : options.scroll ? drawn(p.among, seed) : shuffle([...p.among].sort(), seeded(seed));
       const size = Math.max(1, Math.min(MAX_PER_PAGE, pp < 0 ? MAX_PER_PAGE : pp || 25));
       return pageAmong(host, p.query, ids, { page: pg, limit: size, inOrder: ids !== p.among || p.order !== undefined, of: p.ofNames ? "names" : "history", ...(p.byAge ? { byAge: p.byAge } : {}), ...(answerBy !== undefined ? { answerBy } : {}) });
     }

@@ -1,6 +1,6 @@
 // A list scrolled page by page while a source still adds Scenes to it: a search, and a Studio's,
 // Performer's or Tag's page in another order than newest first (the source's own, which adds each
-// page's Scenes after those shown).
+// page's Scenes after those shown), random order among them.
 //
 // Each page fetches the source's next Scenes within its own request (`lookups/lookups.ts`), and in
 // the app's sort some belong ahead of the pages shown. Counted from the top, page 2 would then
@@ -19,6 +19,13 @@
 // gives it no cursor and at most 1,000 Scenes, so a page is read from the top, as `textPage` reads any
 // (`paging.ts`): it is the first Scenes no other page showed, and what belongs further up comes next.
 //
+// **In random order** the list is read in the seed's order (`paging.ts`), of what is held as each
+// page is asked, and at its end comes every Scene of it no page showed, whenever it was added: the
+// order holds 3,000 Scenes of a long list, and a plain `random` has another seed each hour.
+//
+// **A ThePornDB Scene Merged into StashDB's meanwhile** (`theporndb/merge.ts`) was shown as that
+// one: its twin is passed over, and stands in its place on a page asked again.
+//
 // **The scroll before the last is kept too**: page 1 asked again while an app scrolls on (a second
 // tab, a screen returned to) begins another, and each later page goes to the one that holds the
 // page before it.
@@ -26,12 +33,12 @@
 // **What it does not promise:** two later pages asked at the same moment, as Scenes come in ahead,
 // may show some twice; a scroll longer than `MOST_SCENES`, or not used for a day, forgets its oldest
 // pages; and Scenes that leave the list meanwhile may move a few unseen, until page 1 is asked again.
-// Random order has its own way (`paging.ts`).
 
 import type { Host } from "../host.ts";
 import type { FoundScenesAsked } from "../lookups/lookups.ts";
 import { sha256Hex } from "../playback/sha256.ts";
 import { readJSON } from "../storage.ts";
+import { mergesSince } from "../theporndb/merge.ts";
 import { viewerScope } from "./exact.ts";
 import { PageNotFoundYet } from "./list-places.ts";
 import { base64url, cameAfter, heldScenes, MAX_BROWSE, MAX_PER_PAGE, unbase64url, type CameSince } from "./paging.ts";
@@ -74,7 +81,7 @@ interface Scroll {
   count: number;
   /** A text search, read from its top. */
   text?: true;
-  /** What came is shown up to here (seconds); from `began` when absent (`scenesCame`). */
+  /** What came is shown up to here (seconds); when absent from `began`, or in random order from the first Scene (`scenesCame`). */
   came?: number;
 }
 
@@ -93,10 +100,14 @@ export interface ScrolledList {
   answerBy?: number;
 }
 
+const isRandom = (filter: FindFilter): boolean => filter.sort?.startsWith("random") === true;
+
 /** Whether a list needs its scroll remembered: Scenes a source adds may belong ahead of what was shown. */
 export function mayShift(filter: FindFilter): boolean {
   const { q, sort, direction, per_page: size } = filter;
-  if (sort?.startsWith("random") || (size ?? 25) < 1 || (size ?? 25) > MAX_PER_PAGE) return false;
+  if ((size ?? 25) < 1 || (size ?? 25) > MAX_PER_PAGE) return false;
+  // One Scene of a plain `random` is any Scene, asked anew each time (`randomSeed`).
+  if (isRandom(filter)) return !(sort === "random" && size === 1);
   return Boolean(q?.trim()) || direction === "ASC" || !(sort === "date" || !sort);
 }
 
@@ -145,11 +156,12 @@ async function firstPage(scroll: Scroll, page: number, filter: FindFilter, list:
 async function nextPage(host: Host, scroll: Scroll, page: number, filter: FindFilter, list: ScrolledList): Promise<FoundScenes | null> {
   const size = filter.per_page ?? 25;
   const mine = scroll.pages[page];
-  const items = mine ? await heldScenes(host, idsOf(mine).map(unpacked)) : [];
+  const twins = await twinsShown(host, scroll);
+  const items = mine ? await heldScenes(host, asNow(scroll, page, twins).map(unpacked)) : [];
   let answeredBy: FoundScenes["answeredBy"] = "read";
   let more = false;
   if (items.length < size) {
-    const shown = new Set(Object.values(scroll.pages).flatMap(idsOf));
+    const shown = new Set([...Object.values(scroll.pages).flatMap(idsOf), ...twins.values()]);
     const reading: Reading = { host, scroll, page, size, filter, list, shown, items, until: (list.answerBy ?? Infinity) - REST_MS };
     const read = (scroll.text ? await fromTop(reading) : null) ?? (await onFrom(reading));
     answeredBy = read.answeredBy;
@@ -159,6 +171,26 @@ async function nextPage(host: Host, scroll: Scroll, page: number, filter: FindFi
   }
   const upTo = items.length > 0 ? (page - 1) * size + items.length + (more ? 1 : 0) : 0;
   return { count: Math.max(scroll.count, upTo), items, answeredBy, ...(scroll.text ? { fromTop: true as const } : {}) };
+}
+
+/** The StashDB Scenes that ThePornDB Scenes this scroll showed were Merged into since it began, by those (`packed`). */
+async function twinsShown(host: Host, scroll: Scroll): Promise<Map<string, string>> {
+  const shown = new Set(Object.values(scroll.pages).flatMap(idsOf).filter((id) => id.startsWith("t")));
+  if (shown.size === 0) return new Map();
+  // Not to be read now: at worst a twin is shown.
+  const merges = await mergesSince(host.kv, scroll.began * 1000).catch(() => new Map<string, string>());
+  return new Map([...merges].map(([from, to]) => [packed(from), packed(to)] as const).filter(([from]) => shown.has(from)));
+}
+
+/** What a page showed, each Merged Scene as its twin, unless a page showed that too. */
+function asNow(scroll: Scroll, page: number, twins: Map<string, string>): string[] {
+  const mine = idsOf(scroll.pages[page]!);
+  if (!mine.some((id) => twins.has(id))) return mine;
+  const shown = new Set(Object.values(scroll.pages).flatMap(idsOf));
+  return mine.flatMap((id) => {
+    const twin = twins.get(id);
+    return twin === undefined ? [id] : shown.has(twin) ? [] : [twin];
+  });
 }
 
 /** A page being filled: `items` so far, and what the scroll's pages showed (`shown`, `items` among them). */
@@ -240,8 +272,9 @@ async function onFrom(r: Reading): Promise<ReadOn> {
     if (ended) break;
   }
   const end = at - 1;
+  const since = scroll.came ?? (isRandom(r.filter) ? 0 : scroll.began);
   // Read once whatever the time, so that a page asked again gets further.
-  for (let from = cameAfter((scroll.came ?? scroll.began) - EARLIER_S); ; ) {
+  for (let from = cameAfter(Math.max(0, since - EARLIER_S)); ; ) {
     const { items, next } = await list.came(from, MAX_BROWSE);
     reads++;
     const left = take(r, items);

@@ -6114,7 +6114,7 @@
     await kept.change(kv, LATE_KEY, (had) => ids.some((id) => had[id]) ? without2(had, ids) : null);
   }
   async function noteLate(kv, { written: written2, late, untried }, now) {
-    const givenUp = [];
+    const givenUp2 = [];
     await kept.change(kv, LATE_KEY, (had) => {
       const next = without2(had, written2);
       for (const { id, ...from } of late) {
@@ -6124,7 +6124,7 @@
           const wait = TRY_AGAIN_MS[was.tries + 1];
           if (wait === void 0) {
             delete next[id];
-            givenUp.push(id);
+            givenUp2.push(id);
           } else next[id] = { ...was, tries: was.tries + 1, due: now + wait };
         }
       }
@@ -6132,7 +6132,7 @@
       if (Object.keys(next).length > LATE_MOST && Object.keys(next).length > Object.keys(had).length) throw new Error(`Ether was too slow to save more than ${LATE_MOST} Scenes, which wait to be saved again`);
       return next;
     });
-    return givenUp;
+    return givenUp2;
   }
   async function noteHeld(kv, id, now) {
     await kept.change(kv, LATE_KEY, (had) => {
@@ -6164,10 +6164,10 @@
   function sceneItem(scene, { available, local: local2 }, filters) {
     return local2.has(scene.id) ? withLocalFile(sceneToItem(scene, true, filters)) : sceneToItem(scene, available.has(scene.id), filters);
   }
-  async function builtItems(host, scenes3, { filters, local: local2 }) {
+  async function builtItems(host, scenes3, { filters, local: local2, available: soon }) {
     const ids = scenes3.map((s) => s.id);
     const withFile2 = local2 ?? await new LocalFileStore(host.kv).scenesWithFiles(ids);
-    const available = await new ReleaseStore(host).availability(ids.filter((id) => !withFile2.has(id)));
+    const available = /* @__PURE__ */ new Set([...await new ReleaseStore(host).availability(ids.filter((id) => !withFile2.has(id))), ...soon ?? []]);
     return scenes3.map((s) => sceneItem(s, { available, local: withFile2 }, filters));
   }
   async function writeScenes(host, scenes3, options) {
@@ -6242,8 +6242,8 @@
         await noteHeld(host.kv, late[0].scene.id, now);
         throw new EtherWritesNothing(late[0].why);
       }
-      const givenUp = await noteLate(host.kv, { written: [...written2], late: late.map((l) => l.scene), untried }, now);
-      for (const { scene, why } of late) if (givenUp.includes(scene.id)) leftOut4(scene.id, why);
+      const givenUp2 = await noteLate(host.kv, { written: [...written2], late: late.map((l) => l.scene), untried }, now);
+      for (const { scene, why } of late) if (givenUp2.includes(scene.id)) leftOut4(scene.id, why);
     } else if (items.some((i) => listed2[i.id])) await forgetLate(host.kv, [...written2]);
     return items.filter((i) => written2.has(i.id));
   }
@@ -16515,6 +16515,10 @@ Answer with the JSON object only.` }
     }
     return out;
   }
+  function drawn(ids, seed) {
+    const at = new Map(ids.map((id) => [id, seeded((fnv1a(id) ^ seed) >>> 0)()]));
+    return [...ids].sort((a, b) => at.get(a) - at.get(b) || (a < b ? -1 : 1));
+  }
   function randomSeed2(sort, page, now = Date.now()) {
     if (!sort || !/^random(_\d+)?$/.test(sort)) return null;
     const m = /^random_(\d+)$/.exec(sort);
@@ -16564,19 +16568,22 @@ Answer with the JSON object only.` }
   }
   async function shuffledPage(host, browse, base2, page, limit, seed, aged, stamp, options) {
     const start = (Math.max(1, page) - 1) * limit;
-    const slice = (all2) => shuffle(all2, seeded(seed)).slice(start, start + limit);
+    const grows = options.scroll !== void 0;
+    const slice = (ids2) => (grows ? drawn(ids2, seed) : shuffle(ids2, seeded(seed))).slice(start, start + limit);
     const held2 = shuffles(host);
     const key = JSON.stringify([viewerScope(host), base2, stamp, options.leftOut?.key ?? ""]);
     const mine = held2.get(key);
-    if (mine && Date.now() - mine.at < SHUFFLE_TTL_MS && (mine.seed === void 0 || mine.seed === seed)) {
+    if (mine && Date.now() - mine.at < SHUFFLE_TTL_MS && (mine.seed === void 0 || mine.seed === seed) && (!grows || start + limit < mine.ids.length)) {
       const items = await byIds(browse, slice(mine.ids), base2.sort);
       if (items) return { count: mine.ids.length, items };
     }
-    const { items: all, drawn } = await toShuffle(host, browse, base2, seed, aged, options);
+    const { items: all, drawn: ofSeed } = await toShuffle(host, browse, base2, seed, aged, options);
     held2.delete(key);
     if (held2.size >= SHUFFLES) held2.delete(held2.keys().next().value);
-    held2.set(key, { at: Date.now(), ids: all.map((i) => i.id), ...drawn ? { seed } : {} });
-    return { count: all.length, items: slice(all) };
+    const byId2 = new Map(all.map((i) => [i.id, i]));
+    const ids = all.map((i) => i.id);
+    held2.set(key, { at: Date.now(), ids, ...ofSeed ? { seed } : {} });
+    return { count: all.length, items: slice(ids).map((id) => byId2.get(id)) };
   }
   async function placesToRead(host, browse) {
     const known2 = cursors(host);
@@ -19466,7 +19473,7 @@ Answer with the JSON object only.` }
     const run = (p) => async (pg, pp) => {
       if (p.empty) return { count: 0, items: [] };
       if (p.among) {
-        const ids = p.order || seed === null ? p.among : shuffle([...p.among].sort(), seeded(seed));
+        const ids = p.order || seed === null ? p.among : options.scroll ? drawn(p.among, seed) : shuffle([...p.among].sort(), seeded(seed));
         const size = Math.max(1, Math.min(MAX_PER_PAGE, pp < 0 ? MAX_PER_PAGE : pp || 25));
         return pageAmong(host, p.query, ids, { page: pg, limit: size, inOrder: ids !== p.among || p.order !== void 0, of: p.ofNames ? "names" : "history", ...p.byAge ? { byAge: p.byAge } : {}, ...answerBy !== void 0 ? { answerBy } : {} });
       }
@@ -20018,8 +20025,8 @@ Answer with the JSON object only.` }
       if (caught instanceof EtherWritesNothing) return { done: true, failed: true, progress: `${DOING}: Ether saves no Scene in time now.` };
       const later = refused3(caught, DOING);
       if (later && !later.failed) return later;
-      const givenUp = await noteLate(host.kv, { written: [], late: [{ id }], untried: [] }, now);
-      if (givenUp.length > 0) host.log?.(`Gave up saving the Scene ${id} again: ${caught instanceof Error ? caught.message : String(caught)}`);
+      const givenUp2 = await noteLate(host.kv, { written: [], late: [{ id }], untried: [] }, now);
+      if (givenUp2.length > 0) host.log?.(`Gave up saving the Scene ${id} again: ${caught instanceof Error ? caught.message : String(caught)}`);
       if (later) return later;
       throw caught;
     }
@@ -21885,6 +21892,7 @@ Answer with the JSON object only.` }
   // src/theporndb/merge.ts
   init_store2();
   init_seen();
+  init_client();
   init_viewer_state();
   init_chooser();
   init_task();
@@ -22190,16 +22198,24 @@ Answer with the JSON object only.` }
   var PROPOSE_READS = 25;
   var LOOK_READS = 200;
   var MERGES_A_STEP = 5;
+  var MERGE_TRIES = 3;
+  var LEFT_OUT_MS = 30 * DAY_MS8;
   var DAILY_CHECK_DAYS = 30;
   var DAILY_CHECK_READS = 200;
   var DAILY_CHECK_ASKS = 25;
   var noteKept = kvRecords((v) => typeof v?.to === "string" && typeof v.at === "number", () => null);
   var writeNote = (kv, from, note) => kv.put(`${CANDIDATE_PREFIX}${from}`, JSON.stringify(note));
-  async function readNotes(kv) {
+  var givenUp = (note, now) => (note.tries ?? 0) >= MERGE_TRIES && now - note.at < LEFT_OUT_MS;
+  async function noteTwin(kv, from, note) {
+    const had = await noteKept.read(kv, `${CANDIDATE_PREFIX}${from}`);
+    if (had?.tries === void 0 || had.to !== note.to) return void await writeNote(kv, from, note);
+    if (!givenUp(had, note.at)) await writeNote(kv, from, { ...note, tries: had.tries });
+  }
+  async function readNotes(kv, now) {
     const out = [];
     for (const key of await kv.list(CANDIDATE_PREFIX)) {
       const note = await noteKept.read(kv, key);
-      if (note) out.push({ key, from: key.slice(CANDIDATE_PREFIX.length), note });
+      if (note && !givenUp(note, now)) out.push({ key, from: key.slice(CANDIDATE_PREFIX.length), note });
     }
     return out;
   }
@@ -22250,6 +22266,15 @@ Answer with the JSON object only.` }
     const log = await readLog(kv);
     return log.next > 0 ? [`${THEPORNDB_PREFIX}merged:${log.next}`] : [];
   }
+  var STEP_MS = 10 * 6e4;
+  async function mergesSince(kv, since) {
+    const log = await readLog(kv);
+    const from = since - STEP_MS;
+    const keys = Object.entries(log.newest).flatMap(([k, newest2]) => newest2 >= from ? [Number(k)] : []);
+    if (keys.length === 0) return /* @__PURE__ */ new Map();
+    const merges = await mergesBetween(kv, Math.max(log.first, Math.min(...keys) * LOG_KEY_HOLDS), log.next);
+    return new Map(merges.flatMap((m) => m.at >= from ? [[m.from, m.to]] : []));
+  }
   async function propose(kv, from, to) {
     let froms = [];
     await twinsKept.change(kv, twinKey(twinKeyOf(to)), (twins2) => {
@@ -22282,6 +22307,8 @@ Answer with the JSON object only.` }
   function movedRecord(r, from, to) {
     return r.sceneId === from ? { ...r, sceneId: to.id, matched: matchedScene(to) } : r;
   }
+  var TwinNotWritten = class extends Error {
+  };
   async function mergeIntoStashDB(host, from, to, now) {
     const held2 = await keptThePornDBItem(host, from);
     if (!held2) return false;
@@ -22289,17 +22316,19 @@ Answer with the JSON object only.` }
       const filters = await readFilters(host);
       if (!keepScene(to, filters)) return false;
       const files2 = new LocalFileStore(host.kv);
+      const releases = new ReleaseStore(host);
+      const here = async (either) => new Set((await either).size > 0 ? [to.id] : []);
+      const [local2, available] = [await here(files2.scenesWithFiles([from, to.id])), await here(releases.availability([from, to.id]))];
+      if ((await writeScenes(host, [to], { filters, local: local2, available })).length === 0) throw new TwinNotWritten("Ether did not save StashDB's Scene");
       for (const r of await files2.inLibraryFor(from)) {
         const next = movedRecord(r, from, to);
         if (r.pairedWith) next.pairedWith = movedRecord(r.pairedWith, from, to);
         await files2.put(next);
       }
-      const releases = new ReleaseStore(host);
       const moving = await releases.get(from);
       if (moving && moving.releases.length > 0) {
         await releases.update(to.id, (kept5) => kept5.releases.length === 0 ? moving : { ...kept5, releases: joined2(kept5.releases, moving.releases) });
       }
-      await writeScene(host, to, { filters });
       await carryLookedUp(host.kv, from, to.id);
       await appendMerge(host.kv, { from, to: to.id, at: now });
       await noteMergedInto(host, from, to.id);
@@ -22315,7 +22344,7 @@ Answer with the JSON object only.` }
   async function noteStrictTwin(host, scene, now) {
     if ((await mergedInto(host.kv, [scene.id])).has(scene.id)) return true;
     const twin = strictTwin(scene, (await stashDbHolds(host, [scene], now)).matches.get(scene.id));
-    if (twin && scene.release_date) await writeNote(host.kv, scene.id, { to: twin.id, at: now, day: scene.release_date });
+    if (twin && scene.release_date) await noteTwin(host.kv, scene.id, { to: twin.id, at: now, day: scene.release_date });
     return false;
   }
   var asked = (call) => Promise.resolve().then(call).catch(() => null);
@@ -22483,7 +22512,7 @@ Answer with the JSON object only.` }
     if (scene && "step" in scene && scene.step !== "out") return scene.step;
     if (scene && !("step" in scene)) {
       const twin = strictTwin(scene, (await stashDbHolds(host, [scene], now, keys.stashdb)).matches.get(scene.id));
-      if (twin && scene.release_date) await writeNote(host.kv, scene.id, { to: twin.id, at: now, day: scene.release_date });
+      if (twin && scene.release_date) await noteTwin(host.kv, scene.id, { to: twin.id, at: now, day: scene.release_date });
       await askedAboutOutdated(host.kv, runOf(pass), item, scene);
     }
     if (!item) await noLongerLeftOut(host.kv, "merge", next.id);
@@ -22605,8 +22634,15 @@ Answer with the JSON object only.` }
     if (untitled.length > 0) {
       const marks = /* @__PURE__ */ new Map();
       const { failed } = await askTogether(untitled, (to) => keys.stashdb.scene(to), (to, scene) => void marks.set(to, titleMark(scene?.title)));
+      if (failed) {
+        const to = untitled.find((id) => !marks.has(id));
+        if (!await failsAlone(failed.reason, keys.stashdb, to, Object.keys(twins2), now)) {
+          await noteTitles(kv, marks);
+          throw failed.reason;
+        }
+        marks.set(to, titleMark((await keptThePornDBItem(host, twins2[to][0]))?.title));
+      }
       await noteTitles(kv, marks);
-      if (failed) throw failed.reason;
       return await looking(pass);
     }
     const page = await kindsOf(host).items(KIND, pass.cursor ?? THEPORNDB_PREFIX, LOOK_READS);
@@ -22624,14 +22660,34 @@ Answer with the JSON object only.` }
     await savePass(host, { ...pass, phase: "merge", cursor: void 0, twins: 0, look: void 0 });
     return { done: false, progress: "Every ThePornDB Scene checked. Merging those found on StashDB next." };
   }
+  async function failsAlone(caught, stashdb, id, twins2, now) {
+    if (!(caught instanceof StashDBError) || caught.failure === "key_rejected") return false;
+    const others = twins2.filter((to) => to !== id);
+    const other = others[Math.floor(now / 6e4) % others.length] ?? "00000000-0000-4000-8000-000000000000";
+    return stashdb.scene(other).then(() => true, () => false);
+  }
+  async function orNoted(host, now, { from, to }, twins2, stashdb, merge) {
+    try {
+      return await merge();
+    } catch (caught) {
+      if (!(caught instanceof TwinNotWritten) && !await failsAlone(caught, stashdb, to, twins2, now)) throw caught;
+      const had = await noteKept.read(host.kv, `${CANDIDATE_PREFIX}${from}`);
+      const tries2 = (had?.to === to ? had.tries ?? 0 : 0) + 1;
+      const item = await keptThePornDBItem(host, from);
+      await writeNote(host.kv, from, { to, at: Math.max(now, (had?.at ?? 0) + 1), day: (item && titleAndDay(item).day) ?? had?.day ?? "", tries: tries2 });
+      if (tries2 >= MERGE_TRIES) host.log?.(`Left the ThePornDB Scene ${from} beside StashDB's ${to}, which it could not be Merged into: ${caught instanceof Error ? caught.message : String(caught)}`);
+      return "noted";
+    }
+  }
   async function mergeStep(host, now, pass, keys) {
     let k = pass.twins ?? 0;
     let after2 = pass.cursor;
     let merged2 = pass.merged;
+    const progressOf3 = (n2) => `Merging ThePornDB Scenes StashDB holds: ${scenes(n2)} Merged so far.`;
     const unread2 = await leftOutOfRun(host, pass);
     for (let made = 0; made < MERGES_A_STEP && k < TWIN_KEYS; ) {
       const twins2 = await readTwins(host.kv, k);
-      const next = Object.keys(twins2).sort().find((to2) => after2 === void 0 || to2 > after2);
+      const next = Object.keys(twins2).sort().find((to) => after2 === void 0 || to > after2);
       if (next === void 0) {
         k++;
         after2 = void 0;
@@ -22640,17 +22696,23 @@ Answer with the JSON object only.` }
       after2 = next;
       const froms = twins2[next];
       if (froms.length !== 1 || (await mergedInto(host.kv, froms)).size > 0) continue;
-      const to = await keys.stashdb.scene(next);
       made++;
-      if (to?.release_date && unread2.some((e) => mayBeTwin(e, to, now))) {
-        await writeNote(host.kv, froms[0], { to: to.id, at: now, day: to.release_date });
-        continue;
-      }
-      if (to && !to.deleted && await mergeIntoStashDB(host, froms[0], to, now)) merged2++;
+      const from = froms[0];
+      const done = await orNoted(host, now, { from, to: next }, Object.keys(twins2), keys.stashdb, async () => {
+        const to = await keys.stashdb.scene(next);
+        if (to?.release_date && unread2.some((e) => mayBeTwin(e, to, now))) {
+          await noteTwin(host.kv, from, { to: to.id, at: now, day: to.release_date });
+          return false;
+        }
+        return to !== null && !to.deleted && await mergeIntoStashDB(host, from, to, now);
+      });
+      if (done === true) merged2++;
+      await savePass(host, { ...pass, twins: k, cursor: after2, merged: merged2 });
+      if (done === "noted") return { done: false, progress: progressOf3(merged2) };
     }
     if (k >= TWIN_KEYS) await savePass(host, heldPass(pass, merged2));
     else await savePass(host, { ...pass, twins: k, cursor: after2, merged: merged2 });
-    return { done: false, progress: `Merging ThePornDB Scenes StashDB holds: ${scenes(merged2)} Merged so far.` };
+    return { done: false, progress: progressOf3(merged2) };
   }
   async function proposeEvery(kv, notes) {
     const byKey = /* @__PURE__ */ new Map();
@@ -22679,7 +22741,7 @@ Answer with the JSON object only.` }
     return dailyCheckTwin(scene, await stashDbHolds(host, [scene], now, stashdb, { freshPairingsOnly: true, countsAsMatch: mayMatch }));
   }
   async function noticedStep(host, now, pass, keys) {
-    const notes = (await readNotes(host.kv)).filter((n2) => covered(n2.note, pass));
+    const notes = (await readNotes(host.kv, now)).filter((n2) => covered(n2.note, pass));
     if (notes.length === 0) return { done: true, progress: "Nothing to Merge into StashDB's Scenes." };
     const done = await mergedInto(host.kv, notes.map((n2) => n2.from));
     const open = notes.flatMap((n2) => !done.has(n2.from) ? [{ from: n2.from, to: n2.note.to }] : []);
@@ -22688,12 +22750,16 @@ Answer with the JSON object only.` }
     let merged2 = 0;
     for (const { key, from, note } of notes.slice(0, MERGES_A_STEP)) {
       if (!done.has(from) && proposed2.get(note.to)?.length === 1) {
-        const twin = await keys.stashdb.scene(note.to);
-        if (twin && unread2.some((e) => mayBeTwin(e, twin, now))) {
-          await writeNote(host.kv, from, { ...note, at: now });
-          continue;
-        }
-        if (twin && !twin.deleted && (await twinNow(host, from, now, keys.stashdb))?.id === note.to && await mergeIntoStashDB(host, from, twin, now)) merged2++;
+        const made = await orNoted(host, now, { from, to: note.to }, [...proposed2.keys()], keys.stashdb, async () => {
+          const twin = await keys.stashdb.scene(note.to);
+          if (twin && unread2.some((e) => mayBeTwin(e, twin, now))) {
+            await writeNote(host.kv, from, { ...note, at: now });
+            return "noted";
+          }
+          return twin !== null && !twin.deleted && (await twinNow(host, from, now, keys.stashdb))?.id === note.to && await mergeIntoStashDB(host, from, twin, now);
+        });
+        if (made === "noted") continue;
+        if (made) merged2++;
       }
       await host.kv.delete(key);
     }
@@ -22742,7 +22808,7 @@ Answer with the JSON object only.` }
     let checking = pass.checking;
     if (!checking) {
       await mendRedirects(host);
-      const days = [...new Set((await readNotes(host.kv)).flatMap((n2) => n2.note.at < now ? [n2.note.day] : []))];
+      const days = [...new Set((await readNotes(host.kv, now)).flatMap((n2) => n2.note.at < now ? [n2.note.day] : []))];
       checking = { startedAt: now, cursor: THEPORNDB_PREFIX, days };
     }
     const since = new Date(checking.startedAt - DAILY_CHECK_DAYS * DAY_MS8).toISOString().slice(0, 10);
@@ -22768,7 +22834,7 @@ Answer with the JSON object only.` }
     await proposeEvery(host.kv, asking.flatMap((s) => proposedFor(s, holds2).map((t) => ({ from: s.id, to: t.id }))));
     for (const scene of asking) {
       const twin = dailyCheckTwin(scene, holds2);
-      if (twin) await writeNote(host.kv, scene.id, { to: twin.id, at: checking.startedAt, day: scene.release_date });
+      if (twin) await noteTwin(host.kv, scene.id, { to: twin.id, at: checking.startedAt, day: scene.release_date });
     }
     if (end) {
       const { checking: _done, ...rest } = pass;
@@ -22838,7 +22904,7 @@ Answer with the JSON object only.` }
     const pass = await readPass(host);
     if (!pass && await daysLeftToImport(host, now)) return null;
     if (!pass?.done || checkDue(pass, now)) return UPKEEP;
-    return (await readNotes(host.kv)).some((n2) => covered(n2.note, pass)) ? UPKEEP : null;
+    return (await readNotes(host.kv, now)).some((n2) => covered(n2.note, pass)) ? UPKEEP : null;
   }
   var thePornDBMergeTask = {
     id: "theporndb-merge",
@@ -25059,7 +25125,7 @@ Answer with the JSON object only.` }
     };
   }
   var LISTINGS_PER_FAVOURITE = 60;
-  var STEP_MS = 5e3;
+  var STEP_MS2 = 5e3;
   var MATCH_STEP_MS = 1e3;
   var CHECK_STEP_MS = 1e3;
   var YIELD_MS2 = 2e4;
@@ -25254,7 +25320,7 @@ Answer with the JSON object only.` }
     if (toMatch.size > 0) pass.toMatch = [...toMatch];
     pass.leads.sort((a, b) => listingCost(a) - listingCost(b));
     await write5(job, s);
-    return again(`Favourites' Packs: searched "${query}", ${pass.leads.length} packs to list for ${pass.name}.`, STEP_MS);
+    return again(`Favourites' Packs: searched "${query}", ${pass.leads.length} packs to list for ${pass.name}.`, STEP_MS2);
   }
   async function listPack({ job, s, now, again }) {
     const pass = s.current;
@@ -25268,7 +25334,7 @@ Answer with the JSON object only.` }
       if (span2.b) pass.toMatch = [...pass.toMatch ?? [], keptKeyOf(lead)];
     }
     await write5(job, s);
-    return again(`Favourites' Packs: listed ${lead.title ?? "a pack"} for ${pass.name} (${pass.leads.length} left).`, STEP_MS);
+    return again(`Favourites' Packs: listed ${lead.title ?? "a pack"} for ${pass.name} (${pass.leads.length} left).`, STEP_MS2);
   }
   async function finishPass({ job, s, limits, run, now, again, end }) {
     const pass = s.current;
@@ -25283,7 +25349,7 @@ Answer with the JSON object only.` }
     delete s.current;
     await write5(job, s);
     const why = finished ? "" : ` Today's ${limits.grabsPerDay} NZB listings are used; the rest wait for tomorrow.`;
-    return finished ? again(`Favourites' Packs: ${pass.name} done, ${pass.listed} packs listed.`, STEP_MS) : end(`Favourites' Packs: ${pass.name}, ${pass.listed} packs listed.${why}`);
+    return finished ? again(`Favourites' Packs: ${pass.name} done, ${pass.listed} packs listed.`, STEP_MS2) : end(`Favourites' Packs: ${pass.name}, ${pass.listed} packs listed.${why}`);
   }
   async function matching(c, phase) {
     const progress = await phase({ job: c.job, sources: c.sources, pass: c.s.current, run: c.run, now: c.now });
@@ -27390,9 +27456,11 @@ ${phrase}`);
   var REST_MS = 3e3;
   var AT_ONCE_S = 15;
   var EARLIER_S = 30;
+  var isRandom = (filter) => filter.sort?.startsWith("random") === true;
   function mayShift(filter) {
     const { q, sort, direction, per_page: size } = filter;
-    if (sort?.startsWith("random") || (size ?? 25) < 1 || (size ?? 25) > MAX_PER_PAGE) return false;
+    if ((size ?? 25) < 1 || (size ?? 25) > MAX_PER_PAGE) return false;
+    if (isRandom(filter)) return !(sort === "random" && size === 1);
     return Boolean(q?.trim()) || direction === "ASC" || !(sort === "date" || !sort);
   }
   function countWhileAdding(found, asked2, page, size) {
@@ -27425,11 +27493,12 @@ ${phrase}`);
   async function nextPage(host, scroll, page, filter, list) {
     const size = filter.per_page ?? 25;
     const mine = scroll.pages[page];
-    const items = mine ? await heldScenes(host, idsOf4(mine).map(unpacked)) : [];
+    const twins2 = await twinsShown(host, scroll);
+    const items = mine ? await heldScenes(host, asNow(scroll, page, twins2).map(unpacked)) : [];
     let answeredBy = "read";
     let more = false;
     if (items.length < size) {
-      const shown = new Set(Object.values(scroll.pages).flatMap(idsOf4));
+      const shown = /* @__PURE__ */ new Set([...Object.values(scroll.pages).flatMap(idsOf4), ...twins2.values()]);
       const reading = { host, scroll, page, size, filter, list, shown, items, until: (list.answerBy ?? Infinity) - REST_MS };
       const read9 = (scroll.text ? await fromTop(reading) : null) ?? await onFrom(reading);
       answeredBy = read9.answeredBy;
@@ -27439,6 +27508,21 @@ ${phrase}`);
     }
     const upTo = items.length > 0 ? (page - 1) * size + items.length + (more ? 1 : 0) : 0;
     return { count: Math.max(scroll.count, upTo), items, answeredBy, ...scroll.text ? { fromTop: true } : {} };
+  }
+  async function twinsShown(host, scroll) {
+    const shown = new Set(Object.values(scroll.pages).flatMap(idsOf4).filter((id) => id.startsWith("t")));
+    if (shown.size === 0) return /* @__PURE__ */ new Map();
+    const merges = await mergesSince(host.kv, scroll.began * 1e3).catch(() => /* @__PURE__ */ new Map());
+    return new Map([...merges].map(([from, to]) => [packed(from), packed(to)]).filter(([from]) => shown.has(from)));
+  }
+  function asNow(scroll, page, twins2) {
+    const mine = idsOf4(scroll.pages[page]);
+    if (!mine.some((id) => twins2.has(id))) return mine;
+    const shown = new Set(Object.values(scroll.pages).flatMap(idsOf4));
+    return mine.flatMap((id) => {
+      const twin = twins2.get(id);
+      return twin === void 0 ? [id] : shown.has(twin) ? [] : [twin];
+    });
   }
   function take2(r, from) {
     const unseen = from.filter((i) => !r.shown.has(packed(i.id)));
@@ -27488,7 +27572,8 @@ ${phrase}`);
       if (ended) break;
     }
     const end = at - 1;
-    for (let from = cameAfter((scroll.came ?? scroll.began) - EARLIER_S); ; ) {
+    const since = scroll.came ?? (isRandom(r.filter) ? 0 : scroll.began);
+    for (let from = cameAfter(Math.max(0, since - EARLIER_S)); ; ) {
       const { items, next } = await list.came(from, MAX_BROWSE);
       reads++;
       const left = take2(r, items);

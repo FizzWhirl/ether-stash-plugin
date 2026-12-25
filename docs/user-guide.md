@@ -334,7 +334,8 @@ that names it, and is never silently ignored.
 - **Random** holds every Scene of the list once: with no filter, with a filter that keeps at least one Scene
   in fifty, and in any list of up to 3,000 Scenes. A longer list from a narrower filter holds about 3,000,
   drawn from all its dates. A longer word search holds the first 1,000, as does a narrow list by age. If the
-  Catalogue changes or you play a Scene while you scroll, a few may come up again.
+  Catalogue changes or you play a Scene while you scroll, a few may come up again. A list still being looked
+  up as you scroll holds every Scene once whatever its length; those that arrive meanwhile may come at its end.
 - **File size, bitrate, frame rate, resolution, path** and the like list by release date. So does **Date
   added**, on a list of more than about 250 Scenes filtered by your history.
 

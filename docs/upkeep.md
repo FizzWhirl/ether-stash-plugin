@@ -142,6 +142,10 @@ since. The task **ThePornDB Scenes into StashDB** then **Merges** it into StashD
 Anything less sure is left alone. A Scene shown twice is better than two Scenes made one, which cannot be undone. A
 Scene whose StashDB twin What to import leaves out is not Merged either.
 
+If Ether does not save StashDB's Scene, or StashDB fails on it, the others are Merged without it. It stays as it
+is, with its files and Releases, and is tried again on the next two days. Then it is named in the add-on's log and
+tried again after 30 days.
+
 **What moves.** Local files and Releases move at once. Each Viewer's plays, resume point, O-count, rating, chosen
 version, Ether favourite and playlist entries move on their next StashFlow request. In a playlist, StashDB's Scene
 goes at the end; the old entry stays where it was, and plays StashDB's Scene. Old links reach it too. What a Viewer
