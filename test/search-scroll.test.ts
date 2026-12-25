@@ -30,6 +30,7 @@ function world(n: number, way: Way, size = 40) {
   /** Each scroll's places: the last Scene of each page it read. */
   const places = new Map<string, number>();
   const list: ScrolledList = {
+    newestFirst: false,
     find: async (f: FindFilter, { id: scroll }: { id: string }) => {
       await new Promise((done) => setImmediate(done));
       const [page, per] = [f.page!, f.per_page!];

@@ -27,8 +27,9 @@
 import { sourceOfId, thePornDbId, thePornDBUuidOf } from "../catalogue/scene-id.ts";
 import type { CatalogueSource } from "../catalogue/source.ts";
 import type { Host } from "../host.ts";
-import { askTogether, inGroups } from "../http-many.ts";
+import { askInGroups } from "../http-many.ts";
 import { isKeyed, kvRecords } from "../kv-records.ts";
+import { requestsLeft } from "../lookups/lookups.ts";
 import { fnvBucket } from "../local/store.ts";
 import { plain, withoutWebEnding } from "../matching/fold-name.ts";
 import { httpParts } from "../qs.ts";
@@ -39,8 +40,11 @@ import { noteStudioTwin } from "./stashdb-lists.ts";
 /** A pairing (or its absence) is asked again after a week: StashDB may have added the Studio. */
 export const PAIR_AGAIN_MS = 7 * 24 * 60 * 60_000;
 
-/** Studios one request asks StashDB about (`studiosLike`, up to 11 queries a Studio): a page of 25 new ones is five requests, sent at once. */
-const STUDIOS_A_REQUEST = 5;
+/**
+ * Studios one request asks StashDB about (`studiosLike`, up to 11 queries a Studio). ThePornDB's 50 newest Scenes of a Tag are of
+ * 35 to 40 Studios, most new on each page (2026-12-26, #208): five a request they were eight requests, in two rounds.
+ */
+const STUDIOS_A_REQUEST = { size: 40, smaller: 8 };
 
 /** A web address's host, `www.` aside; null when it is not one. */
 export function siteOf(url: string | null | undefined): string | null {
@@ -143,7 +147,7 @@ export async function stashDbStudiosOf(host: Host, stashdb: Pick<CatalogueSource
     await pairsKept.change(host.kv, pairKey(studio.id), (had) => ({ ...had, [thePornDBUuidOf(studio.id)]: { ...pairing, at: now } })).catch(() => undefined);
     pairings.set(studio.id, pairing);
   };
-  const { failed } = await askTogether(inGroups(toAsk, STUDIOS_A_REQUEST), ask, async (group, found) => {
+  const { failed } = await askInGroups([{ items: toAsk, ...STUDIOS_A_REQUEST }], requestsLeft(host), ask, async (group, found) => {
     for (const [i, studio] of group.entries()) await pair(studio, found[i]!);
   });
   return { pairings, ...(failed ? { failed } : {}) };

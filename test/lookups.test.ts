@@ -12,7 +12,7 @@ import { API_KEY_SECRET } from "../src/stashdb/key.ts";
 import { etherBrowse } from "../src/testing/ether-browse.ts";
 import { FakeStashDB, stashdbFetch } from "../src/testing/fake-stashdb.ts";
 import { httpOf, MemoryHost } from "../src/testing/memory-host.ts";
-import { latestFirst, LOOKUP_T0, LOOKUP_WORLD, lookupCases, scrolled, type LookupScene } from "../src/testing/lookup-cases.ts";
+import { LOOKUP_T0, LOOKUP_WORLD, lookupCases, scrolled, type LookupScene } from "../src/testing/lookup-cases.ts";
 import { tpdbScene, tpdbUuid } from "../src/testing/fake-theporndb.ts";
 import { runBackgroundWork, STASH_GRAPHQL, stashGraphQL, thePornDBInstall, withClock } from "../src/testing/theporndb-install.ts";
 import { handle } from "../src/plugin.ts";
@@ -111,7 +111,6 @@ describe("A list in another order than its source's, scrolled while its Scenes a
     const db = new FakeStashDB();
     let sent = 0;
     const w = { ...thePornDBInstall(), db, requests: () => sent };
-    latestFirst(w.h);
     // The sources find the newest first and the app lists the oldest first: every page fetched sorts ahead.
     w.tpdb.scenes = roofs.map(tpdbOf);
     w.tpdb.sites = [harbour, dawn];

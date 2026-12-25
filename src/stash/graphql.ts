@@ -502,12 +502,13 @@ async function answerData(host: Host, request: GraphQLRequest, options: GraphQLO
           if (fromTop && page * size > MAX_BROWSE) return page * size;
           return items.length > 0 ? (page - 1) * size + items.length : Math.min(count, (page - 1) * size);
         };
-        const scrolling = (read: ScrolledList["find"]): ScrolledList => ({ find: read, came: finder.came, ...(options.answerBy !== undefined ? { answerBy: options.answerBy } : {}) });
+        const newestFirst = isNewestFirst(filter, sceneFilter);
+        const scrolling = (read: ScrolledList["find"]): ScrolledList => ({ find: read, came: finder.came, newestFirst, ...(options.answerBy !== undefined ? { answerBy: options.answerBy } : {}) });
         const days = async (atEnd?: boolean) => {
-          if (mayScroll(filter, true, true) && isNewestFirst(filter)) return pageDays(host, filter, sceneFilter, scrolling((f, scroll) => runScenes(f, sceneFilter, false, undefined, scroll)), atEnd);
+          if (mayScroll(filter, true, true) && newestFirst) return pageDays(host, filter, sceneFilter, scrolling((f, scroll) => runScenes(f, sceneFilter, false, undefined, scroll)), atEnd);
           return (await runScenes({ page, per_page: size, sort: "date", direction: "DESC" }, sceneFilter, false)).items.map((i) => isoDate(i.released) ?? "");
         };
-        const asked = await askForFoundScenes(host, filter, sceneFilter, options.answerBy, { days, listed, out: () => outOf(host, filter, sceneFilter), short: async () => (await listed()) < page * size && grows, newestFirst: isNewestFirst(filter), words: reading.words });
+        const asked = await askForFoundScenes(host, filter, sceneFilter, options.answerBy, { days, listed, out: () => outOf(host, filter, sceneFilter), short: async () => (await listed()) < page * size && grows, newestFirst, words: reading.words });
         // Background work may have kept Scenes into a list scrolled on as well.
         listsGrew(host, asked.grew || (page > 1 && asked.asked === true));
         // The words may have been read before these Scenes came, which may be the first with a name.

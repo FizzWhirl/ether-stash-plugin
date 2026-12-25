@@ -216,6 +216,18 @@ export interface StudioDay {
   date: string;
 }
 
+/** A Scene as StashDB's search answers it for `searchedScenes`: its names and its date. */
+export interface SearchedScene {
+  id: string;
+  title: string | null;
+  code: string | null;
+  release_date: string | null;
+  deleted: boolean;
+  studio: { id: string; name: string; parent: { id: string; name: string } | null } | null;
+  performers: { as: string | null; performer: { id: string; name: string; aliases?: string[] } }[];
+  tags: { id: string; name: string; aliases?: string[] }[];
+}
+
 export interface ScenePage {
   count: number;
   scenes: StashScene[];
@@ -331,10 +343,12 @@ const SEARCH_SCENES = `query SearchScenes($term: String!, $perPage: Int!) {
   searchScenes(term: $term, page: 1, per_page: $perPage) { scenes { ${SCENE_FIELDS} } }
 }`;
 
-/** The same search a page at a time, with StashDB's count of what it finds: a Viewer's search looked up (`stashdb/lookups.ts`). */
-const SEARCH_SCENE_PAGE = `query SearchScenePage($term: String!, $page: Int!, $perPage: Int!) {
-  searchScenes(term: $term, page: $page, per_page: $perPage) { count scenes { ${SCENE_FIELDS} } }
+/** The same search a page at a time, with StashDB's count of what it finds and only what tells whether a Scene answers the words, and its date: about a tenth of whole Scenes. */
+const SEARCHED_SCENES = `query SearchedScenes($term: String!, $page: Int!, $perPage: Int!) {
+  searchScenes(term: $term, page: $page, per_page: $perPage) { count scenes { id title code release_date deleted studio { id name parent { id name } } performers { as performer { id name aliases } } tags { id name } } }
 }`;
+/** Scenes one `scenesById` request reads: a Viewer's page. */
+export const SCENES_BY_ID = 40;
 
 const TRENDING_SCENES = `query TrendingScenes($input: SceneQueryInput!) { queryScenes(input: $input) { scenes { id } } }`;
 
@@ -509,8 +523,10 @@ export interface StashDB {
    * (`local/identify.ts`). May include deleted Scenes.
    */
   searchScenes(term: string, perPage: number): Promise<StashScene[]>;
-  /** The same search's page `page` (from 1), with StashDB's count of the Scenes it finds. May include deleted Scenes. */
-  searchScenePage?(term: string, page: number, perPage: number): Promise<ScenePage>;
+  /** The same search's page `page` (from 1), with StashDB's count of the Scenes it finds, each with its names and date alone. May include deleted Scenes. */
+  searchedScenes?(term: string, page: number, perPage: number): Promise<{ count: number; scenes: SearchedScene[] }>;
+  /** Scenes by id, in one request (at most `SCENES_BY_ID`), in order; an unknown id is null. May include deleted Scenes. */
+  scenesById?(ids: string[]): Promise<(StashScene | null)[]>;
   /**
    * The Scenes holding any of each file's fingerprints (`findScenesBySceneFingerprints`): one list of
    * Scenes per file, in order, each Scene's fingerprints with their hash, algorithm and duration.
@@ -844,10 +860,16 @@ export function createStashDB(options: StashDBOptions): StashDB {
       const data = await call<{ searchScenes: { scenes: StashScene[] } }>(SEARCH_SCENES, { term, perPage });
       return withSisters(data.searchScenes.scenes);
     },
-    async searchScenePage(term, page, perPage) {
-      const data = await call<{ searchScenes: ScenePage }>(SEARCH_SCENE_PAGE, { term, page, perPage });
-      await withSisters(data.searchScenes.scenes);
-      return data.searchScenes;
+    async searchedScenes(term, page, perPage) {
+      return (await call<{ searchScenes: { count: number; scenes: SearchedScene[] } }>(SEARCHED_SCENES, { term, page, perPage })).searchScenes;
+    },
+    async scenesById(ids) {
+      const list = ids.slice(0, SCENES_BY_ID);
+      if (list.length === 0) return [];
+      // s0: findScene(id: $i0) { … } …, one id each.
+      const q = `query ScenesById(${list.map((_, i) => `$i${i}: ID!`).join(", ")}) { ${list.map((_, i) => `s${i}: findScene(id: $i${i}) { ...FoundScene }`).join(" ")} } fragment FoundScene on Scene { ${SCENE_FIELDS} }`;
+      const data = await call<Record<string, StashScene | null>>(q, Object.fromEntries(list.map((id, i) => [`i${i}`, id])));
+      return withSisters(list.map((_, i) => data[`s${i}`] ?? null));
     },
     async scenesByFingerprints(files) {
       const out: StashScene[][] = [];

@@ -4,8 +4,10 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
+import { openAsks } from "../src/lookups/lookups.ts";
 import { handle } from "../src/plugin.ts";
-import { groupWorld, later, ROOFTOP, searchWorld, studioId, T0, tagWorld, type World } from "../src/testing/both-sources.ts";
+import { stashDbLookups } from "../src/stashdb/lookups.ts";
+import { groupWorld, later, mixedSearchWorld, ROOFTOP, searchWorld, studioId, T0, tagWorld, type World } from "../src/testing/both-sources.ts";
 import { runBackgroundWork, STASH_GRAPHQL, withClock } from "../src/testing/theporndb-install.ts";
 
 const SCENES = "query FindScenes($filter: FindFilterType, $scene_filter: SceneFilterType) { findScenes(filter: $filter, scene_filter: $scene_filter) { count scenes { id title date } } }";
@@ -125,5 +127,85 @@ describe("both keys: a list scrolled to its end", () => {
     later(20_000);
     const { rows } = await scroll(w, { q: "Harbour Light" });
     assert.equal(rows.length, 110);
+  }));
+
+  it("lists a search newest first from its first page to its last, counted from the first", withClock(T0, async () => {
+    const w = mixedSearchWorld();
+    const { pages, rows, notYet } = await scroll(w, { q: "Harbour Light" });
+    inOrder(rows);
+    assert.deepEqual(titles(rows), titles([...w.db.scenes, ...w.tpdb.scenes].filter((s) => s.title!.startsWith("Harbour Light"))));
+    assert.equal(rows.filter((r) => r.id.startsWith("tpdb-")).length, 3, "ThePornDB's in their places");
+    assert.equal(notYet, 0);
+    assert.ok(pages.every((p) => p.count >= 690 && p.count <= 693), `counts ${pages.map((p) => p.count)}`);
+    assert.ok(pages[0]!.took <= 10_000, `page 1: ${pages[0]!.took} ms`);
+  }));
+
+  it("reads on past a page of ThePornDB's without a Scene that answers the words", withClock(T0, async () => {
+    const w = mixedSearchWorld();
+    // ThePornDB's best 25 have one of the words only; those with both come next.
+    const found = [...w.tpdb.scenes.slice(3, 33), ...w.tpdb.scenes.slice(0, 3)];
+    const fetch = w.tpdb.fetch.bind(w.tpdb);
+    w.tpdb.anyWord = false;
+    w.tpdb.fetch = (r) => {
+      const url = new URL(r.url);
+      if (!url.searchParams.get("q")) return fetch(r);
+      const page = Number(url.searchParams.get("page") ?? 1);
+      return Promise.resolve({ status: 200, headers: {}, body: JSON.stringify({ data: found.slice((page - 1) * 25, page * 25), meta: { total: found.length, last_page: 2 } }) });
+    };
+    const { rows } = await scroll(w, { q: "Harbour Light" });
+    assert.equal(rows.filter((r) => r.id.startsWith("tpdb-")).length, 3);
+    assert.equal(new Set(rows.map((r) => r.id)).size, 693);
+  }));
+
+  it("reads the rest of StashDB's answer on the next page when a part of it did not come", withClock(T0, async () => {
+    const w = mixedSearchWorld();
+    const whole = w.db.searchScenePage!;
+    let fails = true;
+    w.db.searchScenePage = async (term, page, size) => (fails && page > 4 ? Promise.reject(new Error("busy")) : whole(term, page, size));
+    const first = await ask(w, 1, { q: "Harbour Light" });
+    assert.equal(first.scenes.length, SIZE);
+    fails = false;
+    later(11_000);
+    const { rows } = await scroll(w, { q: "Harbour Light" });
+    inOrder(rows);
+    assert.equal(rows.length, 693);
+  }));
+
+  it("lists a search narrowed by a filter newest first", withClock(T0, async () => {
+    const w = mixedSearchWorld();
+    const { rows } = await scroll(w, { q: "Harbour Light" }, rooftop);
+    inOrder(rows);
+    assert.equal(rows.length, 345 + 3);
+  }));
+
+  it("asks StashDB six times at most for a page of a Tag of many Studios, after its first", withClock(T0, async () => {
+    const { pages } = await scroll(tagWorld(), {}, rooftop, 8);
+    const asked = pages.slice(1).map((p) => p.stashdb);
+    assert.ok(Math.max(...asked) <= 6, `${asked}`);
+  }));
+
+  it("shows ThePornDB's Scenes though StashDB never answers a request about many, and asks about fewer at once for a day", withClock(T0, async () => {
+    const w = tagWorld();
+    w.hangsOver = { StudioScenesOn: 24, PerformersByName: 12 };
+    const first = await ask(w, 1, {}, rooftop);
+    assert.ok(first.scenes.some((s) => s.id.startsWith("tpdb-")), "in the first answer");
+    assert.ok(first.took <= 13_000, `${first.took} ms`);
+    later(60_000);
+    const second = await ask(w, 2, {}, rooftop);
+    assert.ok(second.scenes.length === SIZE && second.took < 6_000, `${second.scenes.length} in ${second.took} ms: no large request tried`);
+  }));
+
+  it("has Background work go on first with the list a Viewer scrolls now", withClock(T0, async () => {
+    const w = mixedSearchWorld();
+    const open = async () => (await openAsks(w.h, stashDbLookups, Date.now())).map(({ record: { ask } }) => (ask.kind === "search" ? ask.term : ask.kind));
+    await ask(w, 1, {}, rooftop);
+    later(3_000);
+    await ask(w, 1, { q: "Harbour Light" });
+    assert.deepEqual(await open(), ["Harbour Light", "tag"]);
+    later(60_000);
+    await ask(w, 2, {}, rooftop);
+    await ask(w, 3, {}, rooftop);
+    await ask(w, 4, {}, rooftop);
+    assert.deepEqual(await open(), ["tag", "Harbour Light"]);
   }));
 });

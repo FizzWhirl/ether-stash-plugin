@@ -73,6 +73,8 @@ export function facetTest<I extends BrowseItem>(q: EtherBrowseQuery, values: (it
   const blank = Object.entries(q.empty ?? {});
   const test = (item: I, f: string): ((want: string) => boolean) => {
     const have = asCompared(f, values(item, f));
+    // An item without a release day has 0 there, found by that value alone.
+    if (f === "released" && have.length === 0) return (want) => want === "0";
     return (want) => holds(have, want);
   };
   return (item) =>

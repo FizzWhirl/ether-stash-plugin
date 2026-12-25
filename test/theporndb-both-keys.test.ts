@@ -368,19 +368,19 @@ describe("both keys, within the Viewer's request", () => {
   }));
 
   it("loses only the Studios StashDB failed on when one request about them fails", withClock(T0, async () => {
-    // Request 0 asks what the words name, 1 to 4 pair the 20 Studios, 5 reads their days.
-    const { plots } = await garden((sent) => sent === 4);
-    assert.equal(plots.length, 20, "the first 15 Studios' Scenes, five of them with two");
+    // Request 0 asks what the words name, 1 pairs the 20 Studios; 2 to 4 pair them again, eight a request.
+    const { plots } = await garden((sent) => sent === 1 || sent === 3);
+    assert.equal(plots.length, 17, "12 Studios' Scenes, five of them with two");
   }));
 
   it("asks about the Studios' days once more, ten a request, when a request about all of them fails", withClock(T0, async () => {
-    const { plots } = await garden((sent) => sent === 5);
+    const { plots } = await garden((sent) => sent === 2);
     assert.equal(plots.length, 25, "each Scene once");
   }));
 
   it("loses only the Studios whose days StashDB failed on twice", withClock(T0, async () => {
-    // 6 and 7 read the days again, ten Studios' each.
-    const { plots } = await garden((sent) => sent === 5 || sent === 7);
+    // 2 reads the Studios' days, 3 and 4 read them again, ten Studios' each.
+    const { plots } = await garden((sent) => sent === 2 || sent === 4);
     assert.equal(plots.length, 15, "the first ten Studios, five with two Scenes");
     assert.equal(plots.some((i) => i.title === "Garden 10"), false, "not known to be StashDB's or not: not kept");
   }));

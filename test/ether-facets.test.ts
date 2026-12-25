@@ -170,7 +170,6 @@ describe("the add-on's own model of a browse reads these otherwise than Ether (#
     ["a range written with < or >", { facets: { tagCount: [">=2"] } }, { ether: ["full", "old"], addOn: [] }],
     ["a whole number written another way", { facets: { tagCount: ["02"] } }, { ether: ["full"], addOn: [] }],
     ["a year asked of a date", { facets: { released: ["2024"] } }, { ether: ["full"], addOn: [] }],
-    ["the plain 0 asked of an item's date", { facets: { released: ["0"] } }, { ether: ["bare", "zeros"], addOn: [] }],
     ["a group written both ways at once", { anyGroups: [{ field: "studio", values: ["Brazzers"], any: [{ field: "tagCount", values: ["7"] }] }] }, { ether: ["full", "old"], addOn: ["old"] }],
   ];
   for (const [what, q, { ether, addOn }] of differs) {
@@ -180,7 +179,12 @@ describe("the add-on's own model of a browse reads these otherwise than Ether (#
     });
   }
 
-  it("but not a Performer's name in another case or spacing", () => {
+  it("but not the plain 0 of an item without a date", () => {
+    const q = { facets: { released: ["0"] } };
+    assert.deepEqual([listed(q), ours(q)], [["bare", "zeros"], ["bare", "zeros"]]);
+  });
+
+  it("nor a Performer's name in another case or spacing", () => {
     for (const q of [{ facets: { performers: ["Riley Reid"] } }, { excludeFacets: { performers: ["riley  REID"] } }]) assert.deepEqual(ours(q), listed(q));
     assert.deepEqual(ours({ facets: { performers: ["Riley Reid"] } }), ["full", "old"]);
   });

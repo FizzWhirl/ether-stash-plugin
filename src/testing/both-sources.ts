@@ -69,7 +69,7 @@ export function bothSources(scenes: Both[], more: StashScene[] = []) {
     /** How long a round of StashDB's takes, and whether it refuses them. */
     stashdbMs: REAL_COSTS.roundMs,
     /** How long StashDB's own search takes, when longer; and Ether to write one Scene. */
-    searchMs: REAL_COSTS.searchMs,
+    searchMs: REAL_COSTS.lightSearchMs,
     writeMs: REAL_COSTS.writeMs,
     down: false,
     /** The status it refuses with. */
@@ -78,6 +78,8 @@ export function bothSources(scenes: Both[], more: StashScene[] = []) {
     theporndbMs: REAL_COSTS.thePornDbMs,
     /** A query of StashDB's that never answers, by name. */
     hangs: "",
+    /** A query that asks about many never answers: more variables than these, by its name. */
+    hangsOver: {} as Record<string, number>,
     /** StashDB's requests by the query's name, and ThePornDB's. */
     asked: {} as Record<string, number>,
     /** The Studios' days asked of StashDB so far. */
@@ -88,7 +90,8 @@ export function bothSources(scenes: Both[], more: StashScene[] = []) {
   const ofStashDB = (r: HostFetchRequest) => !r.url.startsWith("https://api.theporndb.net/");
   /** A round's requests, answered once its time has passed; one whose own time ends first fails then. */
   const round = (rs: HostFetchRequest[]) => {
-    const takes = (r: HostFetchRequest) => (w.hangs !== "" && r.body?.includes(`query ${w.hangs}(`) ? 60_000 : ofStashDB(r) ? Math.max(w.stashdbMs, r.body?.includes("query SearchScenePage(") ? w.searchMs : 0) : w.theporndbMs);
+    const hangs = (r: HostFetchRequest) => (w.hangs !== "" && r.body?.includes(`query ${w.hangs}(`)) || Object.entries(w.hangsOver).some(([query, most]) => r.body?.includes(`query ${query}(`) && Object.keys((JSON.parse(r.body) as { variables: object }).variables).length > most);
+    const takes = (r: HostFetchRequest) => (hangs(r) ? 60_000 : ofStashDB(r) ? Math.max(w.stashdbMs, r.body?.includes("query SearchedScenes(") ? w.searchMs : 0) : w.theporndbMs);
     const given = (r: HostFetchRequest) => r.timeoutMs ?? 30_000;
     mock.timers.setTime(Date.now() + Math.max(...rs.map((r) => Math.min(takes(r), given(r)))));
     return new Set(rs.filter((r) => takes(r) > given(r)));
@@ -171,11 +174,14 @@ export const groupWorld = () =>
     ...Array.from({ length: 370 }, (_, i) => ({ title: `Sub ${n(i)}`, date: before(i), on: "stashdb" as const, studio: 2, parent: 1 })),
   ]);
 
-/** A Tag with three Scenes a day on StashDB, 450 in all, and forty on ThePornDB, 1,200 in all, every tenth of them StashDB's too. */
+/**
+ * A Tag with three Scenes a day on StashDB, 450 in all, and forty on ThePornDB, 1,200 in all, every tenth of them StashDB's too.
+ * ThePornDB's fifty newest are of forty Studios, which no page before had (2026-12-26, #208).
+ */
 export const tagWorld = () =>
   listedOn([
     ...Array.from({ length: 450 }, (_, i) => ({ title: `Stash ${n(i)}`, date: before(Math.floor(i / 3)), on: "stashdb" as const, studio: 1 + (i % 9), tagged: true })),
-    ...Array.from({ length: 1_200 }, (_, i) => ({ title: `Porn ${n(i)}`, date: before(Math.floor(i / 40)), on: i % 10 === 0 ? ("both" as const) : ("theporndb" as const), studio: 1 + (i % 9), tagged: true })),
+    ...Array.from({ length: 1_200 }, (_, i) => ({ title: `Porn ${n(i)}`, date: before(Math.floor(i / 40)), on: i % 10 === 0 ? ("both" as const) : ("theporndb" as const), studio: 100 + Math.floor((i * 4) / 5), tagged: true })),
   ]);
 
 /**
@@ -198,6 +204,23 @@ export function searchWorld(ofStashDB = 50, renamed = 60, ofThePornDB = 60) {
   const found: StashScene[] = [];
   while (right.length > 0) found.push(...right.splice(0, 1), ...wrong.splice(0, 1));
   found.push(...wrong);
+  w.db.searchScenePage = async (_term, page, size) => ({ count: found.length, scenes: found.slice((page - 1) * size, page * size) });
+  return w;
+}
+
+/**
+ * A search as one was on a real Ether (2026-12-26, #208): StashDB finds 1,050 Scenes best match first, 690 of them with both words, in no
+ * order of date; ThePornDB counts 700, of which three have both.
+ */
+export function mixedSearchWorld() {
+  const w = listedOn([
+    ...Array.from({ length: 690 }, (_, i) => ({ title: `Harbour Light ${n(i)}`, date: before((i * 397) % 690), on: "stashdb" as const, studio: 1 + (i % 9), tagged: i % 2 === 0 })),
+    ...Array.from({ length: 360 }, (_, i) => ({ title: `Harbour ${n(i)}`, date: before(i), on: "stashdb" as const, studio: 1 + (i % 9) })),
+    ...[5, 60, 200].map((day, i) => ({ title: `Harbour Light Late ${n(i)}`, date: before(day), on: "theporndb" as const, studio: 401 + i, tagged: true })),
+    ...Array.from({ length: 697 }, (_, i) => ({ title: `Light ${n(i)}`, date: before(i), on: "theporndb" as const, studio: 501 + i })),
+  ]);
+  w.tpdb.anyWord = true;
+  const found = w.db.scenes.filter((s) => s.title!.startsWith("Harbour"));
   w.db.searchScenePage = async (_term, page, size) => ({ count: found.length, scenes: found.slice((page - 1) * size, page * size) });
   return w;
 }

@@ -496,8 +496,22 @@ export function stashdbFetch(db: FakeStashDB): HttpService["fetch"] {
       data = { queryScenes: { count: 0, scenes: await db.studioScenesNear(date, variables.input.studios.value, variables.input.per_page) } };
     } else if (query.includes("queryScenes") && variables.input?.date && variables.input?.performers) {
       data = { queryScenes: { count: 0, scenes: await db.scenesOn(variables.input.date.value, variables.input.performers.value, variables.input.per_page) } };
-    } else if (query.startsWith("query SearchScenePage(")) {
-      data = { searchScenes: await db.searchScenePage(String(variables.term), Number(variables.page), Number(variables.perPage)) };
+    } else if (query.startsWith("query ScenesById(")) {
+      // s0: findScene(id: $i0) …, one id each.
+      data = Object.fromEntries(await Promise.all(Object.entries(variables).map(async ([k, id]) => [`s${k.slice(1)}`, await db.scene(String(id))])));
+    } else if (query.startsWith("query SearchedScenes(")) {
+      const got = await db.searchScenePage(String(variables.term), Number(variables.page), Number(variables.perPage));
+      const name = ({ id, name }: { id: string; name: string }) => ({ id, name });
+      data = {
+        searchScenes: {
+          count: got.count,
+          scenes: got.scenes.map((s) => ({
+            id: s.id, title: s.title, code: s.code, release_date: s.release_date, deleted: s.deleted, tags: s.tags.map(name),
+            studio: s.studio && { ...name(s.studio), parent: s.studio.parent && name(s.studio.parent) },
+            performers: s.performers.map(({ as, performer }) => ({ as, performer: { ...name(performer), aliases: performer.aliases ?? [] } })),
+          })),
+        },
+      };
     } else if (query.includes("queryScenes") && variables.input?.sort === "DATE" && (variables.input.parentStudio || variables.input.performers || variables.input.tags?.modifier === "INCLUDES") && !variables.input.date) {
       // A Studio's (its child Studios' too), Performers' or Tags' Scenes, newest released first.
       const by = variables.input.performers ? ("performers" as const) : ("tags" as const);
