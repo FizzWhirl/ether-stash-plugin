@@ -4122,7 +4122,7 @@
     return {
       split: new RegExp(`^(\\d?${label})-(0\\d*)-(\\d+)${end}`),
       part: new RegExp(`^(\\d{0,3}${label})-?(\\d{3,6})-(\\d{2})${end}`),
-      plain: new RegExp(`^(\\d{0,3}${label}|[A-Za-z]{1,6}\\d{1,3})-(\\d{3,6})(${LETTERS}${place === "release" ? "|[-_ ]AI" : ""})?${end}`),
+      plain: new RegExp(`^(\\d{0,3}${label}|[A-Za-z]{1,6}\\d{1,3})-(\\d{3,6})(${LETTERS})?${end}`),
       grouped: new RegExp(`^([A-Za-z]{1,6}\\d{1,3}-[A-Za-z]{2,6})-(\\d{3,8})${end}`),
       joined: new RegExp(`^(${label})(\\d{3,6})(${LETTERS})?${end}`)
     };
@@ -4138,7 +4138,7 @@
     if (part) return { code: { label: part[1], number: part[2], letters: "", part: part[3] }, written: part[0] };
     const m = shapes.plain.exec(text3) ?? shapes.grouped.exec(text3) ?? (place === "alone" ? shapes.joined.exec(text3) : null);
     if (!m || /^\d/.test(m[1]) && /^0\d{4}/.test(m[2])) return null;
-    return { code: { label: m[1], number: m[2], letters: (m[3] ?? "").replace(/^[-_ ]/, ""), part: "" }, written: m[0] };
+    return { code: { label: m[1], number: m[2], letters: m[3] ?? "", part: "" }, written: m[0] };
   }
   function writtenCode({ label, number, letters, part }) {
     const digits = significant(number).padStart(3, "0");
@@ -4151,36 +4151,40 @@
     const read9 = readCode((code ?? "").trim(), "alone", true) ?? readCode((title ?? "").trim(), "title", true);
     return read9 ? writtenCode(read9.code) : null;
   }
-  function releaseCode(release) {
-    const read9 = readCode(release.trim().replace(/^\[[^\]]*\]\s*/, ""), "release");
-    return read9 ? { code: writtenCode(read9.code), number: read9.code.number } : null;
+  function releaseCodes(release) {
+    const name = release.trim().replace(/^\[[^\]]*\]\s*/, "");
+    const read9 = readCode(name, "release");
+    if (!read9) return null;
+    const { code, written: written2 } = read9;
+    const both = !code.letters && !code.part && AFTER_CODE_AI.test(name.slice(written2.length));
+    return { codes: [writtenCode(code), ...both ? [writtenCode({ ...code, letters: "AI" })] : []], number: code.number };
   }
   function sameProductCode(a, b) {
     const x = productCode(a, null);
     return x !== null && x === productCode(b, null);
   }
-  function nameCarriesCode(code, release, { file = false, aiNamed = false } = {}) {
+  function nameCarriesCode(code, release, file = false) {
     const read9 = /-/.test(code) ? readCode(code.trim(), "alone")?.code : null;
     if (!read9) return null;
     const { label, number, letters, part } = read9;
     const anyCase = (s) => s.replace(/[A-Za-z]/g, (c) => `[${c.toUpperCase()}${c.toLowerCase()}]`);
-    const other = [...file ? [] : [PART_AFTER], ...aiNamed ? [] : [AI_APART]].map((s) => `|${s}`).join("");
-    let after2 = `${anyCase(letters)}(?![A-Za-z0-9]${other})`;
+    let after2 = `${anyCase(letters)}(?![A-Za-z0-9]${file ? "" : `|${PART_AFTER}`})`;
     if (part) after2 = `[-_. ]${part}(?![A-Za-z0-9]|[-_. ]\\d{2}(?!\\d))`;
-    else if (/^ai$/i.test(letters)) after2 = `(?:${anyCase(letters)}(?![A-Za-z0-9])${aiNamed ? "" : `|${AI_APART}`})`;
+    else if (/^ai$/i.test(letters)) after2 = `(?:${anyCase(letters)}(?![A-Za-z0-9])|${AI_APART})`;
     return new RegExp(`(?<![A-Za-z0-9])${anyCase(label).replace("-", "[^A-Za-z0-9]*")}[^A-Za-z0-9]*(?=\\d{3})0*${significant(number)}${after2}`).test(release);
   }
-  var LETTERS, labelOf, END, SHAPES, significant, PART_AFTER, AI_APART;
+  var LETTERS, labelOf, AI_APART, END, SHAPES, AFTER_CODE_AI, significant, PART_AFTER;
   var init_product_code = __esm({
     "src/matching/product-code.ts"() {
       "use strict";
       LETTERS = "[Aa][Ii]|[ABD-Habd-h]";
       labelOf = (place) => `[A-Za-z]{2,${place === "title" ? 6 : 8}}`;
-      END = { title: "(?![A-Za-z0-9]|-\\d)", alone: "$", release: "(?=\\s|$)" };
+      AI_APART = "[-_ ]AI(?![A-Za-z0-9])";
+      END = { title: "(?![A-Za-z0-9]|-\\d)", alone: "$", release: `(?=\\s|$|${AI_APART})` };
       SHAPES = { title: shapesOf("title"), alone: shapesOf("alone"), release: shapesOf("release") };
+      AFTER_CODE_AI = new RegExp(`^${AI_APART}`);
       significant = (number) => number.replace(/^0+/, "");
       PART_AFTER = "[-_]\\d{2}(?![A-Za-z0-9]|[-_.]\\d{2}(?!\\d))";
-      AI_APART = "[-_ ]AI(?![A-Za-z0-9])";
     }
   });
 
@@ -4318,11 +4322,10 @@
   function codeMatches(scene, release, file = false) {
     const present3 = words(release);
     const candidates = [scene.code, scene.code && productCode(null, scene.title) === scene.code ? null : titleCode(scene.title)];
-    const aiNamed = scene.performers.some((n2) => words(n2).includes("ai"));
     return candidates.some((code) => {
       const parts = trustedCode(code);
       if (!parts || parts.length === 0) return false;
-      const carried = nameCarriesCode(code, release, { file, aiNamed });
+      const carried = nameCarriesCode(code, release, file);
       if (carried !== null) return carried;
       if (present3.includes(parts.join(""))) return true;
       for (let i = 0; i + parts.length <= present3.length; i++) {
@@ -6191,9 +6194,9 @@
     if (sceneType === "Movie" && javAmongMovies(s)) return { sceneType: "JAV", listedAmongMovies: true };
     return sceneType ? { sceneType } : {};
   }
-  function releaseProductCode(release) {
-    const read9 = releaseCode(release);
-    return !read9 || YEAR.test(read9.number) && hasDate(release) ? null : read9.code;
+  function releaseProductCodes(release) {
+    const read9 = releaseCodes(release);
+    return !read9 || YEAR.test(read9.number) && hasDate(release) ? [] : read9.codes;
   }
   function codeSearches(code) {
     const plain2 = /^([A-Z0-9]*[A-Z][A-Z0-9]*)-(\d{3,4})$/.exec(code);
@@ -12119,7 +12122,7 @@ Answer with the JSON object only.` }
     const tpdb = tpdbKey && !await stashDbKeyRemoved(host) ? notingAnswers(thePornDBFor(host, tpdbKey), s) : null;
     const sources = catalogueSources({ stashdb: db, theporndb: tpdb, ids: kvIds(host.kv) });
     const javList = tpdb && (await listsKept(host)).includes("jav") ? thePornDBSourceFor(host, tpdb, { list: "jav" }) : null;
-    const named3 = (title, maxAgeDays) => !!sceneName(title, now, maxAgeDays) || javList !== null && releaseProductCode(title) !== null;
+    const named3 = (title, maxAgeDays) => !!sceneName(title, now, maxAgeDays) || javList !== null && releaseProductCodes(title).length > 0;
     const run = s.run ??= emptyRun();
     takeRetriesDue(s, now);
     if (s.queue.length === 0 && (s.stashIds?.length ?? 0) === 0 && now >= (readDueAt(s) ?? now)) {
@@ -12298,11 +12301,10 @@ Answer with the JSON object only.` }
   }
   async function javTitleOfRelease(jav, queued) {
     const title = queued.title ?? "";
-    const code = releaseProductCode(title);
-    if (!code) return null;
-    const searches = codeSearches(code);
+    const searches = releaseProductCodes(title).flatMap((code) => codeSearches(code).map((query) => ({ query, code })));
     for (let i = queued.codeSearchesDone ?? 0; i < searches.length; i++) {
-      const found2 = (await jav.search(searches[i], PER_PAGE)).filter((sc) => !sc.deleted && sameProductCode(sc.code, code));
+      const { query, code } = searches[i];
+      const found2 = (await jav.search(query, PER_PAGE)).filter((sc) => !sc.deleted && sameProductCode(sc.code, code));
       const best = scenesItNames(found2, sceneFacts, title)[0] ?? found2[0];
       if (best) return best;
       queued.codeSearchesDone = i + 1;
@@ -14287,7 +14289,7 @@ Answer with the JSON object only.` }
       if (!others || ask2.kind !== "search" || await stashDbBeside(host)) return written2;
       try {
         for (const list of (await listsKept(host)).filter((l) => !others.read.has(l))) {
-          const worthWaiting = shown === 0 || list === "jav" && releaseProductCode(ask2.term) !== null;
+          const worthWaiting = shown === 0 || list === "jav" && releaseProductCodes(ask2.term).length > 0;
           const from = worthWaiting ? lists : thePornDBListsFor(host, others.atOnce);
           const got = await from.scenes({ q: ask2.term }, 1, PER_PAGE, list);
           const kept5 = await keepInRequest(checking, got.scenes, now, answerBy);

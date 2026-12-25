@@ -102,7 +102,7 @@ import { refused, STASHDB_RETRY_MS } from "./refusals.ts";
 import { keepThePornDBScenes } from "./keep.ts";
 import { noteLookedUp } from "../scope/seen.ts";
 import { thePornDBTwinOf, twinVerdict } from "./stashdb-lists.ts";
-import { listsKept, releaseProductCode, type ThePornDBList } from "./jav-movies.ts";
+import { listsKept, releaseProductCodes, type ThePornDBList } from "./jav-movies.ts";
 import { rememberThePornDBNumbers, thePornDBListsFor, thePornDBSourceFor, TPDB_QUERY, type ThePornDBLists } from "./source.ts";
 
 /** How long one ThePornDB request a Viewer waits on may take. */
@@ -254,7 +254,7 @@ function thePornDBReader(host: Host, tpdb: ThePornDB, ask: Ask, answerBy: number
     if (!others || ask.kind !== "search" || (await stashDbBeside(host))) return written;
     try {
       for (const list of (await listsKept(host)).filter((l) => !others.read.has(l))) {
-        const worthWaiting = shown === 0 || (list === "jav" && releaseProductCode(ask.term) !== null);
+        const worthWaiting = shown === 0 || (list === "jav" && releaseProductCodes(ask.term).length > 0);
         const from = worthWaiting ? lists : thePornDBListsFor(host, others.atOnce);
         const got = await from.scenes({ q: ask.term }, 1, PER_PAGE, list);
         const kept = await keepInRequest(checking, got.scenes, now, answerBy);

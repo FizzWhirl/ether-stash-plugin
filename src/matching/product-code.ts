@@ -8,8 +8,9 @@
 //   groups whose first ends in digits (`FC2-PPV`);
 // - letters straight after the number (`RMD-633AI`, `SGKI-104A`) and a part number of two digits
 //   (`JKSR751-06`) belong to the code: with and without them are different titles. A `C` there marks
-//   subtitles, so a title's is not read. A release name may set `AI` apart (`RMD-633 AI`), in
-//   capitals, as `Ai` is a first name;
+//   subtitles, so a title's is not read. `AI` set apart in a release name (`RMD-633 AI`) may
+//   be the remaster, an edit of the plain title or a Performer's name: it is read as both titles',
+//   and only in capitals, as `Ai` is a first name;
 // - ThePornDB splits some of its five-digit numbers with a dash (`SW-01-078` is SW-01078,
 //   `SAVR-012-02` SAVR-01202, between its neighbours' numbers): a dashed number of five digits
 //   starting with 0. Only ThePornDB's `external_id` and title are read so (`productCode`): in
@@ -29,14 +30,16 @@ type Place = "title" | "alone" | "release";
 
 const LETTERS = "[Aa][Ii]|[ABD-Habd-h]";
 const labelOf = (place: Place): string => `[A-Za-z]{2,${place === "title" ? 6 : 8}}`;
-const END: Record<Place, string> = { title: "(?![A-Za-z0-9]|-\\d)", alone: "$", release: "(?=\\s|$)" };
+/** `AI` set apart from the number, in capitals. */
+const AI_APART = "[-_ ]AI(?![A-Za-z0-9])";
+const END: Record<Place, string> = { title: "(?![A-Za-z0-9]|-\\d)", alone: "$", release: `(?=\\s|$|${AI_APART})` };
 
 function shapesOf(place: Place) {
   const label = labelOf(place), end = END[place];
   return {
     split: new RegExp(`^(\\d?${label})-(0\\d*)-(\\d+)${end}`),
     part: new RegExp(`^(\\d{0,3}${label})-?(\\d{3,6})-(\\d{2})${end}`),
-    plain: new RegExp(`^(\\d{0,3}${label}|[A-Za-z]{1,6}\\d{1,3})-(\\d{3,6})(${LETTERS}${place === "release" ? "|[-_ ]AI" : ""})?${end}`),
+    plain: new RegExp(`^(\\d{0,3}${label}|[A-Za-z]{1,6}\\d{1,3})-(\\d{3,6})(${LETTERS})?${end}`),
     grouped: new RegExp(`^([A-Za-z]{1,6}\\d{1,3}-[A-Za-z]{2,6})-(\\d{3,8})${end}`),
     joined: new RegExp(`^(${label})(\\d{3,6})(${LETTERS})?${end}`),
   };
@@ -56,8 +59,10 @@ function readCode(text: string, place: Place, splits = false): { code: CodeParts
   // A code with no dash is one only where nothing else can stand.
   const m = shapes.plain.exec(text) ?? shapes.grouped.exec(text) ?? (place === "alone" ? shapes.joined.exec(text) : null);
   if (!m || (/^\d/.test(m[1]!) && /^0\d{4}/.test(m[2]!))) return null;
-  return { code: { label: m[1]!, number: m[2]!, letters: (m[3] ?? "").replace(/^[-_ ]/, ""), part: "" }, written: m[0] };
+  return { code: { label: m[1]!, number: m[2]!, letters: m[3] ?? "", part: "" }, written: m[0] };
 }
+
+const AFTER_CODE_AI = new RegExp(`^${AI_APART}`);
 
 const significant = (number: string): string => number.replace(/^0+/, "");
 
@@ -82,10 +87,18 @@ export function productCode(code: string | null | undefined, title: string | nul
   return read ? writtenCode(read.code) : null;
 }
 
-/** The code a release name starts with (`SAVR-242 …`, `[FHD] MIDE-709 …`), after a bracketed tag or not, as `writtenCode` writes it, and its number as the name does; null when none. */
-export function releaseCode(release: string): { code: string; number: string } | null {
-  const read = readCode(release.trim().replace(/^\[[^\]]*\]\s*/, ""), "release");
-  return read ? { code: writtenCode(read.code), number: read.code.number } : null;
+/**
+ * The codes a release name starts with (`SAVR-242 …`, `[FHD] MIDE-709 …`), after a bracketed tag or
+ * not, as `writtenCode` writes them, and the number as the name does; null when none. More than one
+ * only with `AI` set apart: the plain code, then the remaster's.
+ */
+export function releaseCodes(release: string): { codes: string[]; number: string } | null {
+  const name = release.trim().replace(/^\[[^\]]*\]\s*/, "");
+  const read = readCode(name, "release");
+  if (!read) return null;
+  const { code, written } = read;
+  const both = !code.letters && !code.part && AFTER_CODE_AI.test(name.slice(written.length));
+  return { codes: [writtenCode(code), ...(both ? [writtenCode({ ...code, letters: "AI" })] : [])], number: code.number };
 }
 
 /** Whether two codes are the same code, however many leading zeros each writes (`SAVR-0242` and `SAVR-00242`). */
@@ -96,25 +109,19 @@ export function sameProductCode(a: string | null | undefined, b: string | null |
 
 /** A part number after a code in a release name (`-06`), not the start of a date (`-26-05-10`) or a disc of one digit. */
 const PART_AFTER = "[-_]\\d{2}(?![A-Za-z0-9]|[-_.]\\d{2}(?!\\d))";
-/** `AI` set apart from the number, in capitals. */
-const AI_APART = "[-_ ]AI(?![A-Za-z0-9])";
-
-/** What a name is besides its text: a `file` in a Pack, and whether a Performer's name has the word Ai (`aiNamed`), so an `AI` set apart may be theirs. */
-export interface CodedName { file?: boolean; aiNamed?: boolean }
 
 /**
  * Whether a release name carries a dashed product code, padded with any zeros, its part and letters
  * the same; null when `code` is not one (the caller compares its words then). A `file`'s part number
  * (`ABC-123-01`) is a piece of the whole title, as `-A` and `-CD1` are.
  */
-export function nameCarriesCode(code: string, release: string, { file = false, aiNamed = false }: CodedName = {}): boolean | null {
+export function nameCarriesCode(code: string, release: string, file = false): boolean | null {
   const read = /-/.test(code) ? readCode(code.trim(), "alone")?.code : null;
   if (!read) return null;
   const { label, number, letters, part } = read;
   const anyCase = (s: string) => s.replace(/[A-Za-z]/g, (c) => `[${c.toUpperCase()}${c.toLowerCase()}]`);
-  const other = [...(file ? [] : [PART_AFTER]), ...(aiNamed ? [] : [AI_APART])].map((s) => `|${s}`).join("");
-  let after = `${anyCase(letters)}(?![A-Za-z0-9]${other})`;
+  let after = `${anyCase(letters)}(?![A-Za-z0-9]${file ? "" : `|${PART_AFTER}`})`;
   if (part) after = `[-_. ]${part}(?![A-Za-z0-9]|[-_. ]\\d{2}(?!\\d))`;
-  else if (/^ai$/i.test(letters)) after = `(?:${anyCase(letters)}(?![A-Za-z0-9])${aiNamed ? "" : `|${AI_APART}`})`;
+  else if (/^ai$/i.test(letters)) after = `(?:${anyCase(letters)}(?![A-Za-z0-9])|${AI_APART})`;
   return new RegExp(`(?<![A-Za-z0-9])${anyCase(label).replace("-", "[^A-Za-z0-9]*")}[^A-Za-z0-9]*(?=\\d{3})0*${significant(number)}${after}`).test(release);
 }
