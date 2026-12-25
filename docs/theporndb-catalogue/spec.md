@@ -343,6 +343,14 @@ Scene. A key removed leaves its Scenes in place, no longer synced.
   type names (`keptListOf`, the install's sources), and the hourly sync reads `/changes/jav` and
   `/changes/movies` after `/changes/scenes` while each is switched on, fetching from that list
   (`thePornDBSceneIn`).
+  As built (#204): codes are read in more shapes, by structure (`matching/product-code.ts` lists
+  them): letters after the number (`AI`, a piece's letter), a two-digit part, digits before or
+  after a label's letters, a grouped label, labels of seven and eight letters (not at a title's
+  start), and the five-digit numbers ThePornDB splits with a dash (`SAVR-012-02` is SAVR-1202). A
+  part and its whole never Match each other, and a release's number may have any leading zeros.
+  Left unread, as a shop's own number looks the same: one- and two-digit numbers, a digit inside
+  the label, a padded number after a digit-led label, one-letter labels. A kept JAV title's code is
+  read again when ThePornDB's entry is next fetched; until then a title without one is read from its title.
   As built (#122, #132): `/movies` holds some JAV titles a second time, typed "Movie" (2026-12-23:
   titled `Ssis-196 - …`, `external_id` `ssis-196`; 23 of 23 had a `/jav` twin of the same code). A
   movie whose title starts with the product code its `external_id` is, is such a copy and never

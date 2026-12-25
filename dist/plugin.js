@@ -4117,31 +4117,66 @@
   });
 
   // src/matching/product-code.ts
+  function shapesOf(place) {
+    const label = labelOf(place), end = END[place];
+    return {
+      split: new RegExp(`^(\\d?${label})-(0\\d*)-(\\d+)${end}`),
+      part: new RegExp(`^(\\d{0,3}${label})-?(\\d{3,6})-(\\d{2})${end}`),
+      plain: new RegExp(`^(\\d{0,3}${label}|[A-Za-z]{1,6}\\d{1,3})-(\\d{3,6})(${LETTERS})?${end}`),
+      grouped: new RegExp(`^([A-Za-z]{1,6}\\d{1,3}-[A-Za-z]{2,6})-(\\d{3,8})${end}`),
+      joined: new RegExp(`^(${label})(\\d{3,6})(${LETTERS})?${end}`)
+    };
+  }
+  function readCode(text3, place) {
+    const shapes = SHAPES[place];
+    const split = place === "release" ? null : shapes.split.exec(text3);
+    if (split && split[2].length + split[3].length === 5) {
+      const number = split[2] + split[3];
+      return { code: { label: split[1], number, letters: "", part: "" }, written: `${split[1]}-${number}` };
+    }
+    const part = shapes.part.exec(text3);
+    if (part) return { code: { label: part[1], number: part[2], letters: "", part: part[3] }, written: part[0] };
+    const m = shapes.plain.exec(text3) ?? shapes.grouped.exec(text3) ?? (place === "alone" ? shapes.joined.exec(text3) : null);
+    if (!m || /^\d/.test(m[1]) && /^0\d{4}/.test(m[2])) return null;
+    return { code: { label: m[1], number: m[2], letters: m[3] ?? "", part: "" }, written: m[0] };
+  }
+  function writtenCode({ label, number, letters, part }) {
+    const digits = significant(number).padStart(3, "0");
+    return part ? `${label.toUpperCase()}${digits}-${part}` : `${label.toUpperCase()}-${digits}${letters.toUpperCase()}`;
+  }
   function titleCode(title) {
-    return TITLE_CODE.exec(title.trim())?.[0] ?? null;
+    return readCode(title.trim(), "title")?.written ?? null;
   }
   function productCode(code, title) {
-    const m = BARE_CODE.exec((code ?? "").trim()) ?? TITLE_CODE.exec((title ?? "").trim());
-    return m ? normalCode(m[1], m[2]) : null;
+    const read9 = readCode((code ?? "").trim(), "alone") ?? readCode((title ?? "").trim(), "title");
+    return read9 ? writtenCode(read9.code) : null;
   }
-  function releaseCodeParts(release) {
-    const m = RELEASE_CODE.exec(release.trim());
-    return m ? { label: m[1], number: m[2] } : null;
+  function releaseCode(release) {
+    const read9 = readCode(release.trim().replace(/^\[[^\]]*\]\s*/, ""), "release");
+    return read9 ? { code: writtenCode(read9.code), number: read9.code.number } : null;
   }
   function sameProductCode(a, b) {
     const x = productCode(a, null);
     return x !== null && x === productCode(b, null);
   }
-  var LABEL, NUMBER2, TITLE_CODE, BARE_CODE, RELEASE_CODE, normalCode;
+  function nameCarriesCode(code, release) {
+    const read9 = /-/.test(code) ? readCode(code.trim(), "alone")?.code : null;
+    if (!read9) return null;
+    const { label, number, letters, part } = read9;
+    const label_ = label.toLowerCase().replace("-", "[^a-z0-9]*");
+    const after2 = part ? `(?=${PART_AFTER})[-_]${part}` : `${letters.toLowerCase()}(?![a-z0-9]|${PART_AFTER})`;
+    return new RegExp(`(?<![a-z0-9])${label_}[^a-z0-9]*(?=\\d{3})0*${significant(number)}${after2}`).test(release.toLowerCase());
+  }
+  var LETTERS, labelOf, END, SHAPES, significant, PART_AFTER;
   var init_product_code = __esm({
     "src/matching/product-code.ts"() {
       "use strict";
-      LABEL = "[A-Za-z]{2,6}";
-      NUMBER2 = "\\d{3,6}";
-      TITLE_CODE = new RegExp(`^(${LABEL})-(${NUMBER2})(?![A-Za-z0-9])`);
-      BARE_CODE = new RegExp(`^(${LABEL})-?(${NUMBER2})$`);
-      RELEASE_CODE = new RegExp(`^(?:\\[[^\\]]*\\]\\s*)?(${LABEL})-(${NUMBER2})(?=\\s|$)`);
-      normalCode = (label, number) => `${label.toUpperCase()}-${number.replace(/^0+/, "").padStart(3, "0")}`;
+      LETTERS = "[Aa][Ii]|[ABD-Habd-h]";
+      labelOf = (place) => `[A-Za-z]{2,${place === "title" ? 6 : 8}}`;
+      END = { title: "(?![A-Za-z0-9]|-\\d)", alone: "$", release: "(?=\\s|$)" };
+      SHAPES = { title: shapesOf("title"), alone: shapesOf("alone"), release: shapesOf("release") };
+      significant = (number) => number.replace(/^0+/, "");
+      PART_AFTER = "[-_]\\d{2}(?![a-z0-9]|[-_.]\\d{2}(?!\\d))";
     }
   });
 
@@ -4282,6 +4317,8 @@
     return candidates.some((code) => {
       const parts = trustedCode(code);
       if (!parts || parts.length === 0) return false;
+      const carried = nameCarriesCode(code, release);
+      if (carried !== null) return carried;
       if (present3.includes(parts.join(""))) return true;
       for (let i = 0; i + parts.length <= present3.length; i++) {
         if (parts.every((w, j) => present3[i + j] === w)) return true;
@@ -6150,14 +6187,12 @@
     return sceneType ? { sceneType } : {};
   }
   function releaseProductCode(release) {
-    const parts = releaseCodeParts(release);
-    if (!parts || YEAR.test(parts.number) && hasDate(release)) return null;
-    return normalCode(parts.label, parts.number);
+    const read9 = releaseCode(release);
+    return !read9 || YEAR.test(read9.number) && hasDate(release) ? null : read9.code;
   }
   function codeSearches(code) {
-    const [label, number] = code.split("-");
-    const padded = `${label}-${number.padStart(5, "0")}`;
-    return padded === code ? [code] : [code, padded];
+    const plain2 = /^([A-Z0-9]*[A-Z][A-Z0-9]*)-(\d{3,4})$/.exec(code);
+    return plain2 ? [code, `${plain2[1]}-${plain2[2].padStart(5, "0")}`] : [code];
   }
   var JAV_SETTING, MOVIES_SETTING, LIST_OF_TYPE, javAmongMovies, YEAR;
   var init_jav_movies = __esm({
@@ -8936,7 +8971,7 @@
     const best = [...files2].sort((a, b) => (b.probe?.height ?? 0) - (a.probe?.height ?? 0) || b.size - a.size || (alike.get(a) ?? 1) - (alike.get(b) ?? 1));
     return best.map((r) => ({
       id: ids.get(r),
-      label: labelOf(r, alike.get(r)),
+      label: labelOf2(r, alike.get(r)),
       pattern: "file",
       path: absolutePath(r.root, r.path),
       mime: mimeOf(r),
@@ -8959,7 +8994,7 @@
     }
     return out;
   }
-  var fnv24, MIME, VIDEO_EXTENSIONS, hasVideoName, localFileName, labelOf, isLocalSourceId;
+  var fnv24, MIME, VIDEO_EXTENSIONS, hasVideoName, localFileName, labelOf2, isLocalSourceId;
   var init_sources2 = __esm({
     "src/local/sources.ts"() {
       "use strict";
@@ -8993,7 +9028,7 @@
         return dot > 0 && VIDEO_EXTENSIONS.has(name.slice(dot + 1).toLowerCase());
       };
       localFileName = (alike) => alike ? `Local file ${alike}` : "Local file";
-      labelOf = (r, alike) => [r.probe?.height ? `${r.probe.height}p` : null, localFileName(alike)].filter(Boolean).join(" \xB7 ");
+      labelOf2 = (r, alike) => [r.probe?.height ? `${r.probe.height}p` : null, localFileName(alike)].filter(Boolean).join(" \xB7 ");
       isLocalSourceId = (id) => typeof id === "string" && /^l-[0-9a-f]{6}$/.test(id);
     }
   });
@@ -28475,7 +28510,7 @@ ${phrase}`);
   function editsDetails(input) {
     return Object.keys(input).some((k) => k !== "id" && k !== "rating100");
   }
-  var LABEL2 = { performer: "Performer", studio: "Studio", tag: "Tag" };
+  var LABEL = { performer: "Performer", studio: "Studio", tag: "Tag" };
   async function named2(names3, kind, ids, stored2 = []) {
     const list = Array.isArray(ids) ? ids.map(String) : ids === void 0 || ids === null ? [] : [String(ids)];
     const out = [];
@@ -28486,7 +28521,7 @@ ${phrase}`);
         continue;
       }
       const [name] = looksLikeId(id) ? await names3(kind, [id]) : [];
-      if (!name) return { ok: false, reason: `No ${LABEL2[kind]} in the Catalogue has the id ${id}.` };
+      if (!name) return { ok: false, reason: `No ${LABEL[kind]} in the Catalogue has the id ${id}.` };
       out.push({ id, name });
     }
     return { ok: true, value: out };

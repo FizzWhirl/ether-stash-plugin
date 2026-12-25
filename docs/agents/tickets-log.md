@@ -1787,3 +1787,15 @@ Performer, Studio or Tag take StashDB ids only. No kind item field or manifest p
 - A Studio's, Performer's or Tag's page that is not full counts what is held too (20 of 230 is 20 of 100). The fakes' browse finds text by Ether's own rule. `roundMs` is 500, derived from the after traces, not measured anew.
 - **Left:** a later page of a search StashDB finds much for asks StashDB for the same 100 again.
 - No kind item field or manifest permission added.
+
+## #204 More product codes of ThePornDB's JAV titles (2026-12-25)
+
+- Of 200 listed titles 98 had no code read and 2 had a part of one. Now 52 of the 100 are read, 48 are not.
+  - Read: 18 with `AI` after the number, 4 with a piece's letter, 16 a part, 11 a split number, 2 a seven-letter label, 1 digits first.
+  - Not read: 19 a number of one or two digits, 15 a shop's prefix (`h_-5rbc-164ai`, `h113sl-014ai`, `15ald-00730ai`), 8 a digit inside the label or a letter before the number, 6 a one-letter label.
+- **A split number, not a part:** `SAVR-012-02` was taken for part 2 of SAVR-012. The label's titles of the same weeks run from 1146 to 1235, `PARATHD-046-09` stands beside 4535 and 4536, `DSVR-02-036` beside `3DSVR-2038`: ThePornDB dashed a number padded to five digits.
+- **A part** (`JKSR751-06`) is two digits after a dash, in a release name too, unless a date follows; one digit there stays a disc of the whole.
+- `C` after a title's number is not read (it marks subtitles). `codeSearches` pads only a plain code, so a release named by another shape costs one request.
+- **Checked:** the fixture names and the names found for the 40 sampled codes, the 200 titles against each: 76 Matches before and after, none gained or lost. Every code found in those names, and live's StashDB codes, against each name: 1,590 kept; 37 gained, all the same number padded another way; 2 lost, both a date read as a code by the check itself.
+- Seams: `test/product-code.test.ts` (new), `codeMatches`, the movies' JAV copies. No kind item field or manifest permission added.
+- **Left:** `DSVR-2036` is not taken for `3DSVR-2036`; no date code or `FC2-PPV` was among the 200 (the second is read, date codes are not).
