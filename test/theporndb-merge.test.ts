@@ -606,9 +606,9 @@ describe("a Merge that cannot be made", () => {
     };
     const { http } = w.h;
     (w.h as unknown as { http: unknown }).http = httpOf(async (r: HostFetchRequest) =>
-      fails.down && r.url.includes("stashdb.org") ? { status: 500, headers: {}, body: "" } :
-      fails.on && how === "day fails" && r.url.includes("stashdb.org") && /StudioScenesOn/.test(r.body ?? "") && (r.body ?? "").includes("2026-12-10") ? { status: 500, headers: {}, body: "" } :
-      fails.on && how === "StashDB fails" && r.url.includes("stashdb.org") && /findScene\b/.test(r.body ?? "") && (r.body ?? "").includes(S1) ? { status: 500, headers: {}, body: "" } : ((await http!.fetch(r)) as never));
+      fails.down && new URL(r.url).hostname === "stashdb.org" ? { status: 500, headers: {}, body: "" } :
+      fails.on && how === "day fails" && new URL(r.url).hostname === "stashdb.org" && /StudioScenesOn/.test(r.body ?? "") && (r.body ?? "").includes("2026-12-10") ? { status: 500, headers: {}, body: "" } :
+      fails.on && how === "StashDB fails" && new URL(r.url).hostname === "stashdb.org" && /findScene\b/.test(r.body ?? "") && (r.body ?? "").includes(S1) ? { status: 500, headers: {}, body: "" } : ((await http!.fetch(r)) as never));
     const files = async (id: string) => (await new LocalFileStore(w.h.kv).inLibraryFor(id)).length;
     const releases = async (id: string) => (await new ReleaseStore(w.h).get(id))?.releases.length ?? 0;
     /** Background work's steps of the task, for this many days. */
