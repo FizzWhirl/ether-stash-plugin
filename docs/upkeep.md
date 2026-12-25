@@ -152,6 +152,13 @@ StashDB's Scenes stay. But nothing can say which ThePornDB Scenes StashDB holds,
 look up, and only from Studios StashDB was found not to hold. Favourites' histories and ThePornDB's days wait. Save
 the key again, and all of it carries on.
 
+## Scenes Ether was too slow to save
+
+A Scene Ether does not save in time does not hold up the others that came with it. The task **Scenes to save again**
+fetches and saves it on its own, an hour later, then 4 and 12 hours after that. If Ether is still too slow, the
+Scene is given up and named in the add-on's log. While Ether saves nothing at all, the tasks wait and nothing is
+given up.
+
 ## Which Scenes leave
 
 The user guide lists [what always stays](user-guide.md#untouched-scenes-leave). In more detail:

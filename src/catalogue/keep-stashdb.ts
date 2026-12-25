@@ -5,8 +5,8 @@
 // A Scene is written when What to import keeps it (`keepScene`, by the filters the caller gives:
 // `withoutScopeDate` for what is kept whatever its date) or it has a Local file (or a Missing one),
 // and not while it is dated after today unless the Owner lists those (`readShowUpcoming`): a later
-// fetch of it keeps it once its day has come. One Ether does not take is left out alone, one it does not
-// write in time only after its page was tried again (`write-scenes.ts`).
+// fetch of it keeps it once its day has come. One Ether does not take is left out alone; one it
+// does not write in time is kept again on its own later (`late-scenes.ts`).
 
 import type { Host } from "../host.ts";
 import { LocalFileStore } from "../local/store.ts";

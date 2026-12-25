@@ -466,7 +466,6 @@ describe("prewarm retries of Scenes with nothing to play yet", () => {
 
   it("a due retry can find what the first try could not, and counts it as prewarmed", async () => {
     const { host, calls, answer } = lateRelease();
-    await host.kinds.upsert(KIND, [sceneToItem(sceneA(0), false)]);
     await queue(host, [sceneA(0)]);
     await runPrewarm(host, calls, START);
     answer.found = true;

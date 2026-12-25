@@ -618,7 +618,8 @@ Scene. A key removed leaves its Scenes in place, no longer synced.
   Scene's from ThePornDB's answer by its keep alone. A Release found, a Pack's Match or check, a Local
   file gone and a Recheck write the item Ether holds again (`rewriteHeld`, read just before the write),
   so StashDB's Performers and Tags stay and a Merged Scene stays hidden. A Scene Ether does not write
-  in time has its page tried again, and is left out after three tries, none counted while Ether writes nothing.
+  in time is left out of its page and kept again on its own over the next hours (the task "Scenes to
+  save again"); a page is held only while Ether writes no Scene at all.
   As built (the final review): a ThePornDB hit goes through the keep (`writeSceneWithFile`,
   `local/scene-with-file.ts`: Tags as StashDB's, `theporndb/held` set so the sync keeps it
   current); with both keys a hit StashDB holds by a strict twin (`strictTwin`, the Merge's test:

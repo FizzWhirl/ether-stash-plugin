@@ -9,7 +9,9 @@ import { describe, it, mock } from "node:test";
 
 import { readFilters } from "../src/catalogue/filters.ts";
 import { keepStashDbScenes } from "../src/catalogue/keep-stashdb.ts";
+import { sceneToItem } from "../src/catalogue/item.ts";
 import { KIND } from "../src/catalogue/kind.ts";
+import { lateScenesTask } from "../src/catalogue/late-task.ts";
 import type { HostFetchRequest, KindItemInput, ReleaseFile } from "../src/host.ts";
 import { hiddenFromLists } from "../src/local/file-marks.ts";
 import { retryLeaving } from "../src/local/leave.ts";
@@ -332,83 +334,181 @@ describe("a Scene Ether does not take", () => {
     assert.ok(w.h.logs.some((l) => l.includes(idOf(noon)) && l.includes("16 KiB")), "the add-on's log names it");
   }));
 
-  it("in time has its page tried again, the others written, and is left out after the third try", withClock(T0, async () => {
-    const w = install();
-    failing(w, [idOf(noon)], () => LATE);
-    for (let i = 0; i < 2; i++) {
-      await assert.rejects(keep(w, page), /deadline/);
-      assert.deepEqual(titles(w), ["Evening Light", "Morning Light"]);
+  const HOUR = 3_600_000;
+  /** Background work's retries of late Scenes, looked at each quarter of an hour for `hours`; how many it made. */
+  async function retriesFor(w: Install, hours: number) {
+    let steps = 0;
+    for (const end = Date.now() + hours * HOUR; Date.now() < end; mock.timers.setTime(Date.now() + 15 * 60_000)) {
+      if ((await lateScenesTask.wanted(w.h, Date.now())) === null) continue;
+      steps++;
+      await lateScenesTask.step(w.h, Date.now(), undefined);
     }
-    assert.deepEqual((await keep(w, page)).written.map((i) => i.id), [idOf(morning), idOf(evening)]);
-    assert.ok(w.h.logs.some((l) => l.includes(idOf(noon)) && l.includes("deadline")), "the add-on's log names it");
-  }));
+    return steps;
+  }
+  const saidOf = (w: Install, s: TpdbScene) => w.h.logs.filter((l) => l.includes(idOf(s)) && l.includes("deadline")).length;
+  const listed = (w: Install) => w.h.kv.get("catalogue/late-writes");
 
-  it("in time once is written by the next try", withClock(T0, async () => {
+  it("in time does not hold the others of its page, and is written on its own once Ether can", withClock(T0, async () => {
     const w = install();
     const mend = failing(w, [idOf(noon)], () => LATE);
-    await assert.rejects(keep(w, page), /deadline/);
+    assert.deepEqual((await keep(w, page)).written.map((i) => i.id), [idOf(morning), idOf(evening)]);
     mend();
-    assert.equal((await keep(w, page)).written.length, 3);
+    assert.equal(await retriesFor(w, 0.9), 0, "not within the hour");
+    await retriesFor(w, 1);
+    assertStashDbs(w, noon, "no");
+    assert.equal(await listed(w), null, "nothing more to try");
   }));
 
-  it("in time holds its page, however often, while Ether writes nothing at all", withClock(T0, async () => {
+  it("in time is written when Ether was only slow for some hours", withClock(T0, async () => {
     const w = install();
+    const mend = failing(w, page.map(idOf), () => LATE);
+    await w.h.kinds.upsert(KIND, [heldBefore(w)]);
+    await keep(w, page);
+    await retriesFor(w, 6);
+    mend();
+    await retriesFor(w, 24);
+    for (const s of page) assertStashDbs(w, s, "no");
+  }));
+
+  it("in time is given up after tries spread over hours, named in the log", withClock(T0, async () => {
+    const w = install();
+    failing(w, [idOf(noon)], () => LATE);
+    await keep(w, page);
+    await retriesFor(w, 10);
+    assert.equal(saidOf(w, noon), 0, "still tried after 10 hours");
+    await retriesFor(w, 38);
+    assert.equal(saidOf(w, noon), 1);
+    assert.equal(await listed(w), null);
+  }));
+
+  it("in time is tried from the start again after it was written", withClock(T0, async () => {
+    const w = install();
+    let mend = failing(w, [idOf(noon)], () => LATE);
+    await keep(w, page);
+    await retriesFor(w, 10);
+    mend();
+    assert.equal((await keep(w, page)).written.length, 3);
+    assert.equal(await listed(w), null, "its tries went with the write");
+    mend = failing(w, [idOf(noon)], () => LATE);
+    await keep(w, page);
+    await retriesFor(w, 10);
+    assert.equal(saidOf(w, noon), 0);
+    mend();
+  }));
+
+  /** Another Scene of the Catalogue, StashDB's. */
+  const heldBefore = (w: Install) => sceneToItem(w.db.scenes[0]!, false);
+
+  it("in time holds the walk while Ether writes nothing, and puts nothing of the add-on's own in the Catalogue", withClock(T0, async () => {
+    const w = install();
+    await w.h.kinds.upsert(KIND, [heldBefore(w)]);
     const mend = failing(w, "all", () => LATE);
-    for (let i = 0; i < 6; i++) await assert.rejects(keep(w, i % 2 ? page : [noon]), /deadline/);
+    const written: string[] = [];
+    const upsert = w.h.kinds.upsert;
+    w.h.kinds.upsert = (kind, items) => (written.push(...items.map((i) => i.id)), upsert(kind, items));
+    for (let i = 0; i < 200; i++) {
+      await assert.rejects(keep(w, i % 2 ? page : [noon]), /deadline/);
+      await retriesFor(w, 0.25);
+    }
     mend();
+    const known = new Set([...page.map(idOf), w.db.scenes[0]!.id]);
+    assert.deepEqual(written.filter((id) => !known.has(id)), []);
     assert.equal((await keep(w, page)).written.length, 3);
-    assert.deepEqual(titles(w), ["Evening Light", "Morning Light", "Noon Light"], "nothing else is left in the Catalogue");
+    assert.equal(w.h.storedItems(KIND).length, 4);
   }));
 
-  it("in time never keeps a page of many such Scenes waiting for ever", withClock(T0, async () => {
+  it("in time, alone on a quiet install, holds its walk no longer than Ether takes to write another Scene", withClock(T0, async () => {
     const w = install();
-    const many = Array.from({ length: 8 }, (_, i) => scene(100 + i, `Scene ${i}`, "2026-12-11"));
-    failing(w, many.slice(0, 7).map(idOf), () => LATE);
-    let tries = 1;
-    for (; tries < 20; tries++) if ((await keep(w, many).catch(() => null))?.written.length === 1) break;
-    assert.ok(tries < 20);
-    assert.deepEqual(titles(w), ["Scene 7"]);
+    await w.h.kinds.upsert(KIND, [heldBefore(w)]);
+    failing(w, [idOf(noon)], () => LATE);
+    assert.deepEqual((await keep(w, [noon])).written, []);
+    await retriesFor(w, 48);
+    assert.equal(saidOf(w, noon), 1);
+    // The Scene written to tell shows what it did.
+    const { etag: was, ...before } = heldBefore(w);
+    const { etag: is, ...after } = w.h.storedItems(KIND)[0]!;
+    assert.deepEqual(after, before);
+    assert.equal(Date.parse(is!), Date.parse(was!));
+    assert.notEqual(is, was, "Ether skips a write that changes nothing");
   }));
 
-  it("in time, StashDB's, does not hold back the good Scene after it", withClock(T0, async () => {
+  it("in time, the first Scene of all, holds its walk a day at most", withClock(T0, async () => {
+    const w = install();
+    failing(w, [idOf(noon)], () => LATE);
+    const started = Date.now();
+    for (let i = 0; i < 200 && (await keep(w, [noon]).catch(() => null)) === null; i++) mock.timers.setTime(Date.now() + 15 * 60_000);
+    const held = (Date.now() - started) / HOUR;
+    assert.ok(held >= 23 && held <= 25, `${held} hours`);
+    await retriesFor(w, 48);
+    assert.equal(await listed(w), null);
+  }));
+
+  it("in time leaves the good Scene after two late ones written, StashDB's too", withClock(T0, async () => {
     const w = install();
     const three = ["a1", "a2", "a3"].map((id) => ({ ...w.db.scenes[0]!, id }));
     failing(w, ["a1", "a2"], () => LATE);
-    const filters = await readFilters(w.h);
-    await assert.rejects(keepStashDbScenes(w.h, three, filters, Date.now()), /deadline/);
-    assert.deepEqual(w.h.storedItems(KIND).map((i) => i.id), ["a3"]);
-    await assert.rejects(keepStashDbScenes(w.h, three, filters, Date.now()), /deadline/);
-    assert.deepEqual(await keepStashDbScenes(w.h, three, filters, Date.now()), ["a3"]);
+    assert.deepEqual(await keepStashDbScenes(w.h, three, await readFilters(w.h), Date.now()), ["a3"]);
+  }));
+
+  it("in time never keeps the rest of a page of such Scenes from being written", withClock(T0, async () => {
+    const w = install();
+    const many = Array.from({ length: 8 }, (_, i) => scene(100 + i, `Scene ${i}`, "2026-12-11"));
+    w.tpdb.scenes = many;
+    await w.h.kinds.upsert(KIND, [heldBefore(w)]);
+    failing(w, many.slice(0, 7).map(idOf), () => LATE);
+    await keep(w, many);
+    await retriesFor(w, 6);
+    assert.deepEqual(titles(w), ["Pool Party", "Scene 7"]);
+    await retriesFor(w, 72);
+    assert.equal(await listed(w), null);
   }));
 
   it("in time does not stop a Favourite's StashDB history, but Ether writing nothing does", withClock(T0, async () => {
     for (const down of [false, true]) {
       const w = install({}, { stashdbScope: "recent", stashdbRecentDays: 1 });
+      await keep(w, [morning]);
       await w.h.kv.put("favourites/viewer", JSON.stringify({ performer: [SISI] }));
       failing(w, down ? "all" : [w.db.scenes[0]!.id], () => LATE);
-      const steps = [];
+      const threw = [];
       for (let i = 0; i < 5; i++) {
-        steps.push(await stashDbHistoryStep(w.h, Date.now()).then((s) => s.progress, () => "threw"));
+        threw.push(await stashDbHistoryStep(w.h, Date.now()).then(() => false, () => true));
         mock.timers.setTime(Date.now() + 15 * 60_000);
       }
-      assert.deepEqual(steps.map((s) => s === "threw"), down ? [true, true, true, true, true] : [true, true, false, false, false], steps.join("; "));
+      assert.deepEqual(threw, Array(5).fill(down));
     }
   }));
 
-  it("in time does not hold ThePornDB's sync on a changed Scene for ever", withClock(T0, async () => {
+  it("in time does not hold ThePornDB's sync on a changed Scene", withClock(T0, async () => {
     const w = install();
     await keep(w, page);
     await untilDone(() => thePornDBSyncStep(w.h, Date.now()));
     mock.timers.setTime(Date.now() + DAY);
     w.tpdb.scenes = page.map((s) => (s === noon ? { ...s, title: "Noon Light, Longer", last_updated: new Date(Date.now()).toISOString() } : s));
-    failing(w, [idOf(noon)], () => LATE);
-    let stopped = 0;
-    for (let i = 0; i < 40; i++) {
-      const s = await thePornDBSyncStep(w.h, Date.now());
-      if (s.done && !s.failed) break;
-      if (s.failed) stopped++;
-      mock.timers.setTime(Date.now() + Math.max(1, s.continueInMs ?? 60_000));
+    const mend = failing(w, [idOf(noon)], () => LATE);
+    let last;
+    for (let i = 0; i < 40 && !last?.done; i++) {
+      last = await thePornDBSyncStep(w.h, Date.now());
+      mock.timers.setTime(Date.now() + Math.max(1, last.continueInMs ?? 60_000));
     }
-    assert.equal(stopped, 2, "tried again twice, then on without it");
+    assert.deepEqual([last!.done, last!.failed], [true, undefined]);
+    mend();
+    await retriesFor(w, 2);
+    assert.equal(w.item(noon)!.title, "Noon Light, Longer");
+  }));
+});
+
+describe("a Scene made Available that the Catalogue does not hold", () => {
+  it("is written from the whole item a job has, StashDB's trending Scenes Prepared ahead", withClock(T0, async () => {
+    const w = install();
+    const item = sceneToItem(w.db.scenes[0]!, false);
+    await new ReleaseStore(w.h).update(item.id, () => ({ releases: [release(morning)], checkedAt: T0 }));
+    assert.equal(await settle(w.h, item.id, "search", { item }), "yes");
+    assert.deepEqual(w.h.storedItems(KIND).map((i) => [i.title, fieldsOf(i).availability]), [["Pool Party", "yes"]]);
+  }));
+
+  it("is not put back when it is no longer Available", withClock(T0, async () => {
+    const w = install();
+    assert.equal(await settle(w.h, "s1", "play", { item: sceneToItem(w.db.scenes[0]!, true) }), null);
+    assert.equal(w.h.storedItems(KIND).length, 0);
   }));
 });
