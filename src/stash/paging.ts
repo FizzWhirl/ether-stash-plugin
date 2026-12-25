@@ -1414,6 +1414,25 @@ async function triedShare(host: Host, browse: Browse, spread: Spread, places: st
   return r.share;
 }
 
+/**
+ * Ether's count of a list, asked once while the library is unchanged: null when Ether failed to give
+ * it. In a library of `many` Scenes that is noted before it is asked, as a count past the time an
+ * answer has ends the whole answer.
+ */
+async function countOnce(host: Host, query: KindBrowseQuery, lib: Library, hiding: string, many: boolean): Promise<number | null> {
+  const list = JSON.stringify({ uncounted: query });
+  const stamp = `${lib.stamp ?? ""}|${hiding}`;
+  const known = lib.stamp ? (await knownCount(host, lib.stamp, countKey(query, hiding))).n : undefined;
+  if (known !== undefined) return known;
+  if (await recall(host, list, stamp, 1)) return null;
+  const note = () => keep(host, list, { stamp, known: [], total: 0, pages: new Map() }, true);
+  if (many) await note();
+  const n = await exactCount(host, query);
+  if (n === null && !many) await note();
+  if (n !== null && many) await forget(host, list, stamp);
+  return n;
+}
+
 /** The stretches shuffled together, and the fewest Scenes one is made of. */
 const STRETCHES = 4;
 const STRETCH_LEAST = 10;
@@ -1451,9 +1470,9 @@ interface SpreadList {
   keeps: (item: Item) => boolean;
   /** Its count, as estimated. */
   count: number;
-  /** What its pages are remembered by, and what its order is: the same whatever is left out by id, as a Scene played is from "never played". */
+  /** What its pages are remembered by; with Scenes left out by id, as those played are from "never played", also the list by any such ids, and by none. */
   key: string;
-  order: string;
+  without?: { some: string; none: string };
   stamp: string;
 }
 
@@ -1471,13 +1490,16 @@ interface SpreadList {
  * its count, by which they are cut, changes: Scenes are looked up and played while it is scrolled.
  */
 async function spreadPage(host: Host, browse: Browse, spread: Spread, of: SpreadList, page: number, limit: number, seed: number, answerBy: number | undefined): Promise<{ count: number; items: Item[] }> {
-  const { places, dates, apart, share, keeps, count, key, order: orderKey, stamp } = of;
+  const { places, dates, apart, share, keeps, count, key, without, stamp } = of;
   const blank = (): Remembered => ({ stamp, known: [], total: count, pages: new Map() });
   const r: Remembered = (await recall(host, key, stamp, page)) ?? blank();
   if (r.step === undefined) {
-    const cut = key === orderKey ? undefined : await recall(host, orderKey, stamp, 1);
-    r.step = cut?.step ?? Math.max(1, Math.round(Math.max(STRETCH_LEAST, (limit * STRETCH_FOR) / STRETCHES / share) / apart));
-    if (key !== orderKey && cut?.step === undefined) await keep(host, orderKey, { ...(cut ?? blank()), step: r.step }, true);
+    const fit = Math.max(1, Math.round(Math.max(STRETCH_LEAST, (limit * STRETCH_FOR) / STRETCHES / share) / apart));
+    // Scrolled on after a play: as the list was cut before it. A list just begun is cut anew when much more, or less, is left out now.
+    let was = without && (await recall(host, without.some, stamp, 1))?.step;
+    if (without && page > 1) was ??= (await recall(host, without.none, stamp, 1))?.step;
+    r.step = was !== undefined && (page > 1 || (fit < was * 2 && was < fit * 2)) ? was : fit;
+    if (without && r.step !== was) await keep(host, without.some, { ...blank(), step: r.step }, true);
   }
   const { known, step } = r;
   // A stretch's length and how much that varies: not at all where the Viewer sees a Scene at every place.
@@ -1623,6 +1645,8 @@ async function randomPage(
   const upper = lib && tallied ? estimateScenes({ ...counted, facets: { ...counted.facets, released: [] } }, counts, lib) : null;
   const few = filtered && upper !== null && (upper <= least || upper / lib!.scenes < SPREAD_MIN_SHARE);
   const spread = etherOnly(query) || few || (filtered && !lib) ? null : await placesToRead(host, browse);
+  /** Sized by a trial: Ether is asked no total of it, here or as it is shuffled. */
+  let guessed = false;
   if (spread) {
     const visible = filtered ? lib!.scenes : await visibleScenes(host);
     const ranges = releasedRanges(query);
@@ -1640,23 +1664,29 @@ async function randomPage(
       else if (aged) {
         // A trial may say half of what a list keeps, seldom less. A small list goes this way too: read whole it would be cut at its newest 1,000 (`toShuffle`).
         all = Math.round(await tried(TRIES_AGED));
-        leastShare /= 2;
+        guessed = true;
       } else {
-        // Counted by Ether unless it holds too many: a trial cannot tell 3,000 Scenes from 4,000, nor one in 50 from one in 80.
-        const guess = among > walkFrom ? await tried(TRIES) : 0;
-        all = guess > walkFrom ? Math.round(guess) : ((await exactCount(host, query)) ?? Math.round(guess || (await tried(TRIES))));
+        // Counted by Ether unless it reads too many rows for it, those a Rule hides among them: a trial
+        // cannot tell 3,000 Scenes from 4,000, nor one in 50 from one in 80.
+        const many = counts!.scenes > walkFrom;
+        const tooMany = many && ((await tried(TRIES)) / among) * counts!.scenes > walkFrom;
+        const n = tooMany ? null : await countOnce(host, query, lib!, hiding ?? "", many);
+        all = n ?? Math.round(await tried(TRIES));
+        guessed = n === null;
       }
+      if (guessed) leastShare /= 2;
       // Few enough to be read whole.
-      if (!(aged && (upper === null || ranges)) && all <= least) all = 0;
+      else if (all <= least) all = 0;
     }
     const count = lessLeftOut(Math.max(0, all - (await excludedHits(browse, query))), leftOut);
     const share = among > 0 ? Math.min(1, count / among) : 0;
     if (all > 0 && share >= leastShare) {
       const listed = listsWith(leftOut);
       const { stashId = [], ...excludeFacets } = query.excludeFacets ?? {};
-      const order = JSON.stringify({ random: seed, query: { ...query, excludeFacets }, limit });
-      const key = stashId.length === 0 && !leftOut ? order : JSON.stringify({ random: seed, query, limit, leftOut: leftOut?.key });
-      const of: SpreadList = { places, dates, apart, share, keeps: (item) => listed(item) && passes(item), count, key, order, stamp: near };
+      const none = JSON.stringify({ random: seed, query: { ...query, excludeFacets }, limit });
+      const some = stashId.length > 0 || leftOut !== undefined;
+      const key = some ? JSON.stringify({ random: seed, query, limit, leftOut: leftOut?.key }) : none;
+      const of: SpreadList = { places, dates, apart, share, keeps: (item) => listed(item) && passes(item), count, key, ...(some ? { without: { none, some: `${none}|some` } } : {}), stamp: near };
       try {
         return await spreadPage(host, browse, spread, of, page, limit, seed, answerBy);
       } catch (caught) {
@@ -1668,7 +1698,7 @@ async function randomPage(
   // An age beside a Tag, Performer or Studio of many Scenes is one Ether does not list in time
   // (`sceneList`): the list's own page.
   if (aged && lib && positiveTerms(query).length > 0 && (estimateScenes(agesCounted(query), counts, lib) ?? 0) > walkFrom) return null;
-  return shuffledPage(host, browse, base, page, limit, seed, aged, stamp, options);
+  return shuffledPage(host, browse, base, page, limit, seed, aged || guessed, stamp, options);
 }
 
 /**
