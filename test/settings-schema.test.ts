@@ -24,7 +24,7 @@ interface Group {
 
 const schema = JSON.parse(await readFile(new URL("../settings.schema.json", import.meta.url), "utf8")) as { groups: Group[] };
 const manifest = JSON.parse(await readFile(new URL("../manifest.json", import.meta.url), "utf8")) as {
-  ether: { contributes: { setup: { intro: string; closing: string; steps: { key: string; body: string; fieldHelp?: Record<string, string> }[] } } };
+  ether: { strings: { en: Record<string, string> }; contributes: { setup: { intro: string; closing: string; steps: { key: string; body: string; fieldHelp?: Record<string, string> }[] } } };
 };
 const group = (title: string) => schema.groups.find((g) => g.title === title)!;
 const fields = schema.groups.flatMap((g) => g.fields);
@@ -202,9 +202,20 @@ describe("the settings an Owner sees", () => {
     assert.match(who.description!, /rate/);
   });
 
+  // A phone's control has room for about 34 characters, and cuts the rest off.
+  it("say in a control only what a phone shows whole", () => {
+    for (const f of fields) assert.ok((f.placeholder ?? "").length <= 34, `${f.key}: ${f.placeholder}`);
+  });
+
+  // Ether cuts a page's title and its description together where they do not fit beside its buttons, about 1,200 px wide.
+  it("have pages whose descriptions leave room for the title", () => {
+    const { en } = manifest.ether.strings;
+    for (const key of ["statusDescription", "diagnosticsDescription", "localDescription"]) assert.ok(en[key]!.length <= 36, `${key}: ${en[key]}`);
+  });
+
   it("offer one Performers screens list, automatic when left empty, in place of six switches", () => {
     const list = field("listGenders");
-    assert.deepEqual([list.kind, list.default, list.placeholder], ["multiSelect", [], "Automatic: the Required genders, or everyone"]);
+    assert.deepEqual([list.kind, list.default, list.placeholder], ["multiSelect", [], "Automatic"]);
     assert.deepEqual(list.options, [
       { value: "FEMALE", label: "Women" },
       { value: "MALE", label: "Men" },

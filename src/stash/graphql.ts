@@ -21,7 +21,7 @@ import { isLocalSceneId, isSceneId, isSourceId, sourceOfId, THEPORNDB_PREFIX } f
 import { askForFoundScenes } from "../lookups/found-scenes.ts";
 import { boundedBy } from "../lookups/lookups.ts";
 import { listsGrew } from "./paging.ts";
-import { countWhileAdding, mayShift, scrolledPage } from "./scroll.ts";
+import { countWhileAdding, mayShift, scrolledPage, wasScrolled } from "./scroll.ts";
 import { thePornDBAnswersDirectory, thePornDBSizes, thePornDBPerformer, thePornDBPerformers, thePornDBStudio, thePornDBStudios, thePornDBTag, thePornDBTags } from "./theporndb-directory.ts";
 import { editsDetails, localSceneUpdate, mayEditLocalScenes, OWNER_EDITS } from "../local/stashflow-edit.ts";
 import { withArguments } from "./arguments.ts";
@@ -507,7 +507,7 @@ async function answerData(host: Host, request: GraphQLRequest, options: GraphQLO
               },
               scroll,
             );
-          if (!asked.asked || !mayShift(filter)) return read(filter);
+          if (!mayShift(filter) || !(asked.asked || (asked.unasked && (await wasScrolled(host, filter, sceneFilter))))) return read(filter);
           return scrolledPage(host, filter, sceneFilter, { find: read, came: finder.came, ...(options.answerBy !== undefined ? { answerBy: options.answerBy } : {}) });
         };
         // A poor search on page 1: words the rules left, and not answered by the fallback or a

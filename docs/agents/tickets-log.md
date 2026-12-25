@@ -1690,3 +1690,21 @@ Performer, Studio or Tag take StashDB ids only. No kind item field or manifest p
   scrolled three Scenes a page. Neither found a fault. Seen to fail with the Scenes left out let through, and with a page of a scroll skipped.
 - **One name, one thing:** `list-places.ts` has `ListPlaces` and `keptSoFar`, `stretches.ts` `isAtOrPast`, `by-ids.ts` `comparatorOf`, `random-scenes.ts` `stretchOrder`;
   `Places` is `places.ts`'s and `orderOf` `search-orders.ts`'s.
+
+## #191 Lists never end early; the Scene counts with ThePornDB alone (2026-12-25)
+
+- **A remembered end is let go.** With no library stamp (`stash/paging.ts`), a page past the end, or short, goes by Ether's count of the list as it is now
+  (`pageByCount`); with one, an empty later page asks whether the library is still the stamp's. The page a list ended on is read again by its cursor in place of by its
+  Scenes, one read as before. So a page holding Scenes of an unchanged library costs no more, and only one past the end costs a count. `shuffledPage` does the same for a random
+  order. Pages go by offset, as Stash's do: Scenes that come before the place read may show some again, and never end the list.
+- **A scroll goes on without its source** (`wasScrolled`): begun while the source was asked and carried on with its key off, it is still that scroll. One KV read a page, only where a source that would
+  be asked cannot be.
+- **The Scene counts task** (`stash/recount-task.ts`): wanted with ThePornDB's token where StashDB's sync has not the counts in hand (`stashDbCounts`): no key, card off, not
+  built, no Scope, or failing past two syncs. Both go by the one recount in `counts/meta`, so neither repeats the other. With neither key nothing is counted: nothing comes in. A
+  Catalogue that has doubled is recounted at once. The Status page lists the task with StashDB's key saved only once it has run (`Task.unlessSaved`).
+- **Status** takes Scenes in Ether from Ether itself until a sync of StashDB's has counted them, and the summary says Scenes are being imported until a sync finished, counted or not.
+- **A Local file moved between Scenes:** which Scenes have a file is read from the index and borne out by the file's record, so an entry left by a stop marks nothing; the scan
+  notes the Scene a file leaves before it writes the record (`noteLeaving`), and the next scan's end writes that Scene again or takes it out. `store.ts`'s write order is #189's.
+- **Text:** Ether cuts a page's title and description together, so the descriptions were shortened; its "From community.…" pill beside them is Ether's.
+- **Left:** a filtered list where one Scene came and one went keeps its total, so its stamp, until the next sync. The Status page's Scenes in Ether is StashDB's last sync's once there was one, also after its key is removed.
+- No kind item field or manifest permission added.

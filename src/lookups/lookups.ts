@@ -319,6 +319,8 @@ export interface FoundScenesAsked {
   total: number | null;
   /** A source is asked for the list's Scenes, so it may grow as it is scrolled (`stash/scroll.ts`). */
   asked?: true;
+  /** A source has the list and was not asked for it, its key taken off or itself failing: a scroll begun while it was goes on as one. */
+  unasked?: true;
   /** A source's list goes on past what is fetched. */
   more?: true;
   /** …and what is fetched does not reach the page asked: a short page is not the end. */
@@ -401,6 +403,7 @@ export async function lookUpFoundScenes(
     for (const ask of asks) {
       const asked = await answerInRequest(host, adapter, ask, { page, perPage }, answer);
       if (asked) noteFound(out, asked, ask.kind === "search" && adapter.countsSearch ? adapter.perPage * adapter.lastPage : 0);
+      else out.unasked = true;
       const answered = asked?.late ? null : asked;
       if (answered?.grew) out.grew = true;
       if (sole && ask.kind !== "search" && answered?.total !== undefined) out.total = answered.total;

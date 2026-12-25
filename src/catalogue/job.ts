@@ -165,6 +165,27 @@ export async function syncDueAt(host: Host): Promise<number | null> {
   return Number.isFinite(finished) ? finished + SYNC_DUE_MS : null;
 }
 
+/** How long StashDB's syncs may fail before the Scene counts stop waiting for one: two missed. */
+const COUNTS_WAIT_MS = 2 * 60 * 60_000 + SYNC_DUE_MS;
+
+/**
+ * Whether StashDB's sync has the Scene counts in hand: it recounts them between its runs
+ * (`catalogueStep`). Not without its key, card, Scope or build, nor while its syncs keep failing;
+ * the Scene counts task recounts them then (`stash/recount-task.ts`). `running`: a run of StashDB's
+ * may still be carried on, so a tally begun with it is not an orphan.
+ */
+export async function stashDbCounts(host: Host, now: number): Promise<{ counts: boolean; running: boolean }> {
+  if (!(await stashDbSyncs(host))) return { counts: false, running: false };
+  const { lastError, lastFinished, run } = await readState(host);
+  const failing = lastError !== null && now - Date.parse(lastFinished ?? lastError.at) > COUNTS_WAIT_MS;
+  return { counts: !failing, running: run !== null };
+}
+
+/** StashDB syncs here: its key saved, its card on, its build asked for and its Scope chosen. */
+export async function stashDbSyncs(host: Host): Promise<boolean> {
+  return (await readApiKey(host)) !== null && (await stashdbOn(host)) && (await buildWanted(host)) && !(await stashDbScopeUnchosen(host));
+}
+
 export async function askForBuild(host: Host): Promise<void> {
   await host.kv.put(BUILD_KEY, "yes");
 }
@@ -858,7 +879,7 @@ async function countScenes(
 }
 
 /** What a call of a recount says in the job's progress. */
-function recountProgress(r: RecountResult): string {
+export function recountProgress(r: RecountResult): string {
   const of = r.total !== null ? ` of ${n(r.total)}` : "";
   if (r.error) {
     const next = r.retryInMs ? `trying again in ${Math.round(r.retryInMs / 60_000)} min` : "trying again in a day; the counts stay as they are until then";

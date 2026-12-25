@@ -137,7 +137,8 @@ describe("Scene lists", () => {
     const filter = { per_page: 1, sort: "title", direction: "ASC" };
     const pages = [];
     for (const page of [1, 2, 3, 4]) pages.push(await gql(host, "FindScenes", { filter: { ...filter, page } }));
-    assert.equal(browses.length, 3, "each page starts from the last one's cursor; past the end asks nothing");
+    assert.equal(browses.length, 4, "each page starts from the last one's cursor; past the end asks only the count");
+    assert.deepEqual([browses[3]!.limit, browses[3]!.cursor], [1, undefined]);
     assert.equal(browses[0]!.cursor, undefined);
     assert.ok(browses[1]!.cursor && browses[2]!.cursor && browses[1]!.cursor !== browses[2]!.cursor, "Ether's own cursor from the page before, each time");
     const titles = [...items].map((i) => i.title).sort((a, b) => a.localeCompare(b));

@@ -274,14 +274,14 @@ describe("StashFlow's lists while some Local Scene stays hidden (ticket 27)", ()
     const ctx = await withOneHidden();
     const first = await listed(ctx);
     await scan(ctx, T0 + 2 * HOUR);
-    const browses: { facets?: Record<string, unknown> }[] = [];
+    const browses: Parameters<typeof browse>[1][] = [];
     const browse = ctx.host.kinds.browse!;
     (ctx.host as unknown as { kinds: Record<string, unknown> }).kinds.browse = (kind: string, q: Parameters<typeof browse>[1]) => {
       browses.push(q);
       return browse.call(ctx.host.kinds, kind, q);
     };
     assert.deepEqual(await listed(ctx), first);
-    assert.deepEqual(browses.map((q) => Object.keys(q.facets ?? {})), [["stashId"]], "the page read again from its ids alone");
+    assert.deepEqual(browses.map((q) => q.total), ["cheap"], "its last page read again, and nothing counted");
   });
 });
 

@@ -11,6 +11,7 @@ import { API_KEY_SECRET } from "../src/stashdb/key.ts";
 import type { KindBrowseQuery, KindItemInput } from "../src/host.ts";
 import { localRemoveAction } from "../src/local/ignored.ts";
 import { localScanStep } from "../src/local/scan.ts";
+import { LocalFileStore } from "../src/local/store.ts";
 import { answer } from "../src/stash/graphql.ts";
 import type { StashScene } from "../src/stashdb/client.ts";
 import type { FakeFile } from "../src/testing/fake-folders.ts";
@@ -178,6 +179,34 @@ describe("when the Local file goes", () => {
     host.fakeFolders.tree[ROOT]![FILE] = { size: 3_000, mtime: 1_732_100_000 };
     await scan(host, db);
     assert.equal(await findScene(host, db, EXCLUDED), null);
+  });
+
+  it("is left with no mark of a file now another Scene's, whichever write the add-on stopped at", async () => {
+    let stops = 0;
+    for (let failing = 1; ; failing++) {
+      const { host, db } = setup({ [FILE]: video(1795) });
+      await catalogue(host, db);
+      await scan(host, db);
+      // Another file under the same name, whose fingerprint is the other Scene's.
+      db.scenes[1] = { ...db.scenes[1]!, fingerprints: [{ hash: "2".repeat(16), algorithm: "OSHASH", duration: 1800, submissions: 2, reports: 0 }] } as StashScene;
+      host.fakeFolders.tree[ROOT]![FILE] = video(1795, { size: 1_600_000_000, mtime: 1_732_100_000, md5: "a".repeat(32), oshash: "2".repeat(16) });
+      let writes = 0;
+      const { put, delete: drop } = host.kv;
+      const counted = <A extends unknown[], R>(write: (...a: A) => R) => (...a: A): R => {
+        if (++writes === failing) throw new Error("stopped");
+        return write.apply(host.kv, a);
+      };
+      Object.assign(host.kv, { put: counted(put), delete: counted(drop) });
+      await scan(host, db).catch(() => undefined);
+      Object.assign(host.kv, { put, delete: drop });
+      await scan(host, db);
+      assert.equal(await findScene(host, db, EXCLUDED), null, `its old Scene, left out by the import, stopped at write ${failing}`);
+      assert.deepEqual(await findScene(host, db, OTHER), { id: OTHER, organized: true });
+      assert.deepEqual([...(await new LocalFileStore(host.kv).scenesWithFiles([EXCLUDED, OTHER]))], [OTHER], `stopped at write ${failing}`);
+      if (writes < failing) break;
+      stops++;
+    }
+    assert.ok(stops > 3);
   });
 
   it("stays while another Local file of it is still there", async () => {

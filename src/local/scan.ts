@@ -74,7 +74,7 @@ import { FINGERPRINT_FILES_PER_CALL, type StashDB, type StashScene } from "../st
 import { installSources, type CatalogueSources } from "../catalogue/sources.ts";
 import { identifyByName } from "./identify.ts";
 import { isLocalSceneId } from "../catalogue/scene-id.ts";
-import { localFileLeft, retryLeaving } from "./leave.ts";
+import { localFileLeft, noteLeaving, retryLeaving } from "./leave.ts";
 import { goMissing, lossPercent, missingWaitMs, noteMissing, removeMissing, type MissingSummary } from "./missing.ts";
 import { foldersOf, picksChanged, readLocalRoots, rootsForScanStart } from "./roots.ts";
 import { LocalSceneDetailsStore } from "./details.ts";
@@ -607,10 +607,12 @@ export async function localScanStep(host: Host, options: { stashdb?: StashDB; no
   /** Store a file's record; a Scene it was the Local file of, and no longer is, may leave (ticket 15). */
   const record = async (next: LocalFileRecord) => {
     const before = await store.get(next.root, next.path);
+    const was = sceneOfRecord(before);
+    const left = was !== sceneOfRecord(next) ? was : undefined;
+    if (left) await noteLeaving(host, left);
     await store.put(next);
     contents.current.note(next);
-    const left = sceneOfRecord(before);
-    if (left && left !== sceneOfRecord(next)) await localFileLeft(host, left, { sources });
+    if (left) await localFileLeft(host, left, { sources });
   };
 
   const fold = async (localId: string, scene: StashScene) => {

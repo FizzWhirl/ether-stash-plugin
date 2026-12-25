@@ -50,7 +50,11 @@
 // is not Ether's own count is recounted as soon as it is in use. A recounted one is counted again
 // after an hourly sync once that count has moved by `RECOUNT_DRIFT`; hourly in any case in a Catalogue
 // of at most `RECOUNT_SMALL` Scenes, which keeps Scenes Available current, and weekly in a larger one,
-// where Scenes added and removed can leave the count as it was.
+// where Scenes added and removed can leave the count as it was. One that has doubled is recounted at
+// once: a young Catalogue's hour-old counts would leave out most of what it holds.
+//
+// **Whose turn** it is: the StashDB sync's, between its runs; where StashDB does not sync, the
+// Scene counts task's (`recount-task.ts`), which also takes the first tally (`fromNothing`), as no walk does there.
 //
 // **Places** (`places.ts`): beside the counts, up to 32,768 Scenes in date order, for a random order.
 //
@@ -394,13 +398,14 @@ export const RECOUNT_GIVE_UP_MS = 24 * 60 * 60_000;
  * through a walk), counts less than this version does (or lost its places, `promoteTally`), or no longer stands for the Catalogue
  * (`stale`; `inEther`: Ether's count of the add-on's Scenes, when known). Not while a walk counts a
  * new one, nor for a day after a recount has failed `RECOUNT_TRIES` times. One under way is carried on.
+ * With no tally at all, only for a caller no walk counts for (`fromNothing`), once Ether holds a Scene.
  */
-export function needsRecount(meta: CountsMeta | null, nowMs: number, inEther?: number): boolean {
-  const live = meta?.live;
-  if (!meta || !live) return false;
-  const r = meta.next?.recount;
-  if (meta.next && !r) return false;
+export function needsRecount(meta: CountsMeta | null, nowMs: number, inEther?: number, fromNothing = false): boolean {
+  const r = meta?.next?.recount;
+  if (meta?.next && !r) return false;
   if (r?.method === RECOUNT_METHOD) return !gaveUp(r) || (r.retryAt !== undefined && nowMs >= Date.parse(r.retryAt));
+  const live = meta?.live;
+  if (!live) return fromNothing && (inEther ?? 0) > 0;
   return live.coverage < 1 || !live.fromStart || (live.v ?? 1) < TALLY_VERSION || (inEther !== undefined && stale(live, nowMs, inEther));
 }
 
@@ -417,21 +422,23 @@ export const RECOUNT_LARGE_MS = 7 * 24 * 60 * 60_000;
 
 function stale(live: GenMeta, nowMs: number, inEther: number): boolean {
   if (live.inEther === undefined && inEther !== live.scenes) return true;
-  const drifted = Math.abs(inEther - (live.inEther ?? live.scenes)) > inEther * RECOUNT_DRIFT;
+  const had = live.inEther ?? live.scenes;
+  if (inEther > had && inEther >= 2 * had) return true;
+  const drifted = Math.abs(inEther - had) > inEther * RECOUNT_DRIFT;
   return nowMs - Date.parse(live.at) >= (drifted || inEther <= RECOUNT_SMALL ? RECOUNT_EVERY_MS : RECOUNT_LARGE_MS);
 }
 
 /** …and is due now: not waiting after a failure. */
-export function recountDue(meta: CountsMeta | null, nowMs: number, inEther?: number): boolean {
-  if (!needsRecount(meta, nowMs, inEther)) return false;
-  const r = meta!.next?.recount;
+export function recountDue(meta: CountsMeta | null, nowMs: number, inEther?: number, fromNothing = false): boolean {
+  if (!needsRecount(meta, nowMs, inEther, fromNothing)) return false;
+  const r = meta?.next?.recount;
   return !(r?.method === RECOUNT_METHOD && r.retryAt && Date.parse(r.retryAt) > nowMs);
 }
 
 /** Why a recount gave up, for health; null when it has not. */
 export function recountGaveUp(meta: CountsMeta | null): string | null {
   const r = meta?.next?.recount;
-  return meta?.live && r?.method === RECOUNT_METHOD && gaveUp(r) ? (r.error ?? "unknown error") : null;
+  return r?.method === RECOUNT_METHOD && gaveUp(r) ? (r.error ?? "unknown error") : null;
 }
 
 /**
@@ -480,12 +487,12 @@ export async function recountStep(
   host: Host,
   list: ListItems,
   now: string,
-  { clock = Date.now, budgetMs = RECOUNT_BUDGET_MS, inEther }: { clock?: () => number; budgetMs?: number; inEther?: number | undefined } = {},
+  { clock = Date.now, budgetMs = RECOUNT_BUDGET_MS, inEther, fromNothing }: { clock?: () => number; budgetMs?: number; inEther?: number | undefined; fromNothing?: boolean } = {},
 ): Promise<RecountResult | null> {
   const kv = host.kv;
   let meta = await readMeta(kv);
-  if (!meta || !recountDue(meta, Date.parse(now), inEther)) return null;
-  if (meta.next?.recount?.method !== RECOUNT_METHOD || gaveUp(meta.next.recount)) {
+  if (!recountDue(meta, Date.parse(now), inEther, fromNothing)) return null;
+  if (meta?.next?.recount?.method !== RECOUNT_METHOD || gaveUp(meta.next.recount)) {
     // None yet, one that gave up a day ago, or one recorded by an earlier way of recounting (whose cursor means nothing here).
     await startTally(kv, true, null, now);
     meta = (await readMeta(kv))!;

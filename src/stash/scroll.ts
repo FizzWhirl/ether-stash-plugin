@@ -125,11 +125,22 @@ export function countWhileAdding(found: FoundScenes, asked: Pick<FoundScenesAske
   return Math.max(count, fromTop ? Math.min(coming, MAX_BROWSE) : coming);
 }
 
-/** A page of a list a source may still be adding Scenes to (`mayShift`). */
+/** The record of a Viewer's list, whatever the page. */
+function keyFor(host: Host, filter: FindFilter, criteria: Record<string, unknown>): string {
+  const { page: _page, ...unpaged } = filter;
+  return `${PREFIX}${sha256Hex(JSON.stringify([viewerScope(host), unpaged, criteria])).slice(0, 32)}`;
+}
+
+/**
+ * Whether the Viewer scrolled this list while a source was asked for it: its pages showed Scenes out of
+ * the list's own order, so with the source no longer asked, only the scroll knows which were not shown.
+ */
+export const wasScrolled = async (host: Host, filter: FindFilter, criteria: Record<string, unknown>): Promise<boolean> => (await readRecord(host, keyFor(host, filter, criteria))).scrolls.length > 0;
+
+/** A page of a list a source may still be adding Scenes to (`mayShift`), or was while it was scrolled (`wasScrolled`). */
 export async function scrolledPage(host: Host, filter: FindFilter, criteria: Record<string, unknown>, list: ScrolledList): Promise<FoundScenes> {
   const page = Math.max(1, filter.page ?? 1);
-  const { page: _page, ...unpaged } = filter;
-  const key = `${PREFIX}${sha256Hex(JSON.stringify([viewerScope(host), unpaged, criteria])).slice(0, 32)}`;
+  const key = keyFor(host, filter, criteria);
   const known = page === 1 ? undefined : scrollOf((await readRecord(host, key)).scrolls, page);
   const now = Math.floor(Date.now() / 1000);
   const scroll: Scroll = known ?? { id: `${now.toString(36)}${Math.random().toString(36).slice(2, 8)}`, began: now, pages: {}, count: 0 };

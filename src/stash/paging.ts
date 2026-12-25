@@ -261,6 +261,31 @@ export function listsGrew(host: Host, grew: boolean): void {
 }
 
 /**
+ * A page of a list by its count as it is now, for one with no library stamp: `total` as Ether gives
+ * it (null: Ether is asked no total of such a list, `Paging.count`). Its places are Ether's cursors,
+ * each right after a Scene, so Scenes that came in before them leave the pages after with fewer than the count says,
+ * and a remembered end short of it. Read back from the end, as many Scenes as the page starts before
+ * it; from the list's top when no place that far back is known.
+ */
+async function pageByCount(host: Host, browse: Browse, p: Paging, known: Remembered["known"], page: number, limit: number, total: number | null): Promise<{ items: Item[]; total: number | null }> {
+  const offset = (page - 1) * limit;
+  const whole = { ...p, batch: MAX_BROWSE };
+  if (total !== null) {
+    const want = total - offset;
+    if (want <= 0) return { items: [], total };
+    const end = known.indexOf(null);
+    let back = end - 1;
+    while (back > 0 && (!known[back] || (end - 1 - back) * limit < want)) back--;
+    if (back > 0) {
+      const { items, next } = await collect(host, browse, whole, known[back]!, Infinity, "none");
+      if (next === null && items.length >= want) return { items: items.slice(items.length - want).slice(0, limit), total };
+    }
+  }
+  const { items, next } = await collect(host, browse, whole, p.start(), offset + limit, "none");
+  return { items: items.slice(offset), total: total ?? items.length + (next ? 1 : 0) };
+}
+
+/**
  * The page asked, from the nearest remembered position (this instance's, or another's in KV).
  * `holds` is asked before a count far below the estimate, or Ether's, is kept as exact, and when a
  * remembered page lost Scenes: it
@@ -285,9 +310,13 @@ async function pageOf(host: Host, browse: Browse, list: string, stamp: string, p
     r.ether = false;
   }
   let changed = false;
+  /** Whether this call read the list: its end, and Ether's total, are then as they are now. */
+  let current = false;
   let result: Item[] | null = null;
   const seen = r.pages.get(page);
-  if (seen && (known[page] !== undefined || seen.length < limit)) {
+  // The page a list ended on is read again, at the cost of reading it by its Scenes: what came at the end shows.
+  const lastAgain = seen !== undefined && seen.length < limit && p.count === undefined && Boolean(known[page - 1]);
+  if (seen && !lastAgain && (known[page] !== undefined || seen.length < limit)) {
     result = await byIds(browse, seen, p.base.sort);
     // A Scene removed reads the page again; a Rule changed reads the library again.
     if (result === null) await holds();
@@ -307,6 +336,7 @@ async function pageOf(host: Host, browse: Browse, list: string, stamp: string, p
       // count Ether keeps across pages): the one held stands otherwise.
       const want: BrowseTotal = p.count !== undefined ? "none" : r.ether && stamp ? "cheap" : "exact";
       const got = await collect(host, browse, p, from, limit, want);
+      current = true;
       if (got.finished !== undefined) {
         // Ether finished the page: the list is Ether's from now on, with its exact count.
         await holds();
@@ -344,6 +374,22 @@ async function pageOf(host: Host, browse: Browse, list: string, stamp: string, p
         }
         r.exact = true;
         changed = true;
+      }
+    }
+    if (lastAgain && (result.length !== seen.length || result.some((i, at) => i.id !== seen[at]))) {
+      await holds();
+      r.pages.delete(page);
+    }
+    if (!stamp && page > 1 && result.length < limit) {
+      // Nothing says the library changed since the end was remembered: Ether's count of the list does.
+      if (!current && p.count === undefined) {
+        const { sort: _s, cursor: _c, ...facets } = p.base;
+        r.total = lessLeftOut((await browse({ ...facets, limit: 1, total: "exact" })).total, p.leftOut) ?? r.total;
+      }
+      if (p.count === undefined ? (page - 1) * limit + result.length < r.total : !current) {
+        const now = await pageByCount(host, browse, p, known, page, limit, p.count === undefined ? r.total : null);
+        if (now.items.length > result.length) result = now.items;
+        if (now.total !== null) r.total = now.total;
       }
     }
     if (result.length > 0 && !r.pages.has(page)) {
@@ -410,7 +456,13 @@ export interface PageOptions {
  * of the query when that is cheap, else walked (above). Oldest first lists undated Scenes last.
  */
 export async function findScenes(host: Host, query: KindBrowseQuery, page: number, perPage: number, options: PageOptions = {}): Promise<{ count: number; items: Item[] }> {
-  const out = await sceneList(host, query, page, perPage, options);
+  let out = await sceneList(host, query, page, perPage, options);
+  // Nothing on a later page: its end may be remembered from before the library changed, which an
+  // instance learns within a minute (`libraryOf`). A scrolled list shows what came at its end itself.
+  if (out.items.length === 0 && page > 1 && out.lib?.stamp && !options.scroll && !(await libraryHolds(host, out.lib))) {
+    dropLibrary(host);
+    out = await sceneList(host, query, page, perPage, { ...options, library: undefined, settled: true });
+  }
   // A list Ether counted: its count is what a Tag's or Studio's row shows (`directory.ts`), so it
   // is remembered, free, for the next Tags page.
   if (out.ether && out.lib?.stamp && !query.query && !query.excludeQuery && !query.level && !options.leftOut && !options.scroll) await rememberCount(host, out.lib.stamp, countKey(query, options.hiding ?? ""), out.count);
@@ -440,12 +492,14 @@ async function sceneList(host: Host, query: KindBrowseQuery, page: number, perPa
   const lib = counts && filtered && !query.query ? (options.library ?? (await libraryOf(host, counts))) : undefined;
   if (options.seed !== undefined && options.seed !== null) {
     const newest = () => sceneList(host, { ...query, sort: "released:desc" }, page, perPage, { ...options, seed: null });
-    return randomPage(host, query, page, limit, options.seed, counts, lib, walkFrom, options, newest);
+    return { ...(await randomPage(host, query, page, limit, options.seed, counts, lib, walkFrom, options, newest)), ...(lib ? { lib } : {}) };
   }
   if (query.query) return { ...(await textPage(browse, query, page, limit, aged, options)), ether: false };
-  // Positions are shared between instances while the library is unchanged (a list with no facets
-  // keeps only Ether's own cursors, which need no stamp: its count comes free with every page).
-  const stamp = lib ? `${options.scroll ? `scroll ${options.scroll}` : (lib.stamp ?? "given")}${options.hiding ? `|${options.hiding}` : ""}` : "";
+  // Positions are shared between instances while the library is unchanged (a list with no facets, or
+  // with no Scene counts, keeps only Ether's own cursors, which need no stamp: its count comes with
+  // every page, and tells when its end has moved, `pageByCount`). A scroll's are its own.
+  const holdsFor = options.scroll ? `scroll ${options.scroll}` : lib ? (lib.stamp ?? "given") : "";
+  const stamp = holdsFor && `${holdsFor}${options.hiding ? `|${options.hiding}` : ""}`;
   const { col, desc } = sortParts(query);
   const ranges = releasedRanges(query);
   const { seeking } = cursors(host);
