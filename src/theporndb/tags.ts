@@ -121,7 +121,16 @@ export async function withStashDbTags(host: Host, scenes: StashScene[], now: num
   if (!scenes.some((s) => s.tags.some((t) => sourceOfId(t.id) === "theporndb"))) return scenes;
   const key = await readApiKey(host);
   if (!key) return scenes;
-  const list = await stashDbTagList(host, stashdbFor(host, key), now, anyAge);
+  return withTagsOf(await stashDbTagList(host, stashdbFor(host, key), now, anyAge), scenes);
+}
+
+/** As `withStashDbTags`, by StashDB's Tag list as kept: nothing is asked. */
+export async function withKnownStashDbTags(host: Host, scenes: StashScene[]): Promise<StashScene[]> {
+  const list = (await readApiKey(host)) ? (heldOf(host).list ?? (await readKept(host))) : null;
+  return list ? withTagsOf(list.tags, scenes) : scenes;
+}
+
+function withTagsOf(list: TagList, scenes: StashScene[]): StashScene[] {
   return scenes.map((s) => {
     const seen = new Set<string>();
     const tags = s.tags.flatMap((t) => {

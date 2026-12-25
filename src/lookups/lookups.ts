@@ -134,6 +134,13 @@ export interface AskRecord {
   putOffAt?: number;
   /** The Scenes kept from the `fetched` pages (a Studio's or Performer's: what of the list newest first is held whole). */
   covered?: number;
+  /** A search's: the Scenes of the `fetched` pages that do not answer its words, which `covered` leaves out. */
+  passed?: number;
+  /**
+   * A search's: how far down the list was asked for and is settled, whatever `covered` says: its pages reach
+   * there with `passed`, so asking again asks the source nothing, though the page is not full.
+   */
+  settledTo?: number;
   /** A search's last page fetched held no Scene that answers its words: those after it, further from them, are not asked for. */
   dry?: true;
   /** A Studio's or Performer's first page was answered with what is held alone: later pages fetch nothing until it is asked again. */
@@ -153,6 +160,8 @@ export interface UnpairedPage {
   page: number;
   ids: string[];
   tries: number;
+  /** They are no longer on that page of the source's list: each is asked for by its id. */
+  moved?: true;
 }
 
 /** Whether Background work has something to do for the ask. */
@@ -175,6 +184,8 @@ export interface PageKept {
   unpaired?: string[];
   /** The Scenes of a search's page that do not answer its words, by id: not kept in the request, for Background work to keep. */
   later?: string[];
+  /** How many Scenes of a search's page do not answer its words (`AskRecord.passed`). */
+  passed?: number;
   /** No Scene of a search's page answers its words (`AskRecord.dry`). */
   dry?: true;
   /** The Scenes settled now of a page not whole (`AskRecord.underWay`), by id; and what stopped the rest. */
@@ -201,6 +212,8 @@ export interface LookupConnection {
 /** The requests that may still be sent, shared by whoever sends them (`boundedBy`). */
 export interface RequestsLeft {
   left: number;
+  /** One sent now is waited for until then, or `SLOW_ASK_MS`, whichever is later: a search given longer does not spend it on a source that hangs. */
+  patientTo?: number;
 }
 
 /** What differs between sources (ADR-0009): StashDB's is `stashdb/lookups.ts`, ThePornDB's `theporndb/on-demand.ts`. */
@@ -219,7 +232,7 @@ export interface LookupAdapter {
   keyId(id: string): string;
   /** The lists a search reads beside the source's Scenes, as the Owner has them switched on (ThePornDB's JAV titles and movies). */
   searchLists?(host: Host): Promise<string[]>;
-  /** Whether its count and later pages of a search are worth going by (StashDB finds any Scene that has one of the words, those with most first). */
+  /** Whether its count of a search is of Scenes that answer the words (StashDB's is of any that has one of them). */
   countsSearch?: true;
   /** When a search's ask of the source must end, of an answer due at `answerBy`, and where its page would be `short` without it; default then. */
   searchBy?(host: Host, answerBy: number, short: boolean): Promise<number>;
@@ -281,7 +294,7 @@ export async function leaveForBackground(host: Host, adapter: LookupAdapter, giv
 /**
  * The source's asks with something left to do (`isOpen`) that no Viewer's request is fetching now,
  * with their keys: oldest first, one put off behind those asked before that. Fetched ones past a week are
- * forgotten, and past `MAX_ASKS` (every source's together) the oldest done ones, then the oldest.
+ * forgotten, and past `MAX_ASKS` (every source's together) the oldest with nothing left to do, then the oldest.
  */
 export async function openAsks(host: Host, adapter: LookupAdapter, now: number): Promise<{ key: string; record: AskRecord }[]> {
   let keys: string[];
@@ -304,8 +317,8 @@ export async function openAsks(host: Host, adapter: LookupAdapter, now: number):
     else kept.push({ key, record });
   }
   if (kept.length > MAX_ASKS) {
-    // Done ones first, each by when it was fetched; then the open ones by when they were asked.
-    const order = (r: AskRecord) => (r.doneAt === undefined ? [1, r.askedAt] : [0, r.doneAt]);
+    // Those with nothing left to do first, each by when it was fetched; then the open ones by when they were asked.
+    const order = (r: AskRecord) => (isOpen(r) ? [1, r.askedAt] : [0, r.doneAt!]);
     kept.sort((a, b) => order(a.record)[0]! - order(b.record)[0]! || order(a.record)[1]! - order(b.record)[1]!);
     for (const { key } of kept.splice(0, kept.length - MAX_ASKS)) await forget(key);
   }
@@ -353,6 +366,8 @@ export const BESIDE_EARLIER_MS = 5_000;
 export const KEEP_MS = 2_000;
 /** A Viewer's request that asked the source for pages is not repeated for the same pages this soon (the same words sent again, or another request still fetching them). */
 export const TRY_AGAIN_MS = 10_000;
+/** The most a request of a search given longer waits once the time it had before is over (`RequestsLeft.patientTo`). */
+const SLOW_ASK_MS = 3_000;
 /** With less time than this to fetch in, a search's ask is likely to end with nothing. */
 const SHORT_ASK_MS = 3_000;
 
@@ -501,11 +516,14 @@ interface AnswerDue {
 const pagesFor = (adapter: LookupAdapter, scenes: number) => Math.ceil(Math.max(0, scenes) / adapter.perPage);
 
 /** The pages kept whole from the first, and the Scenes shown from them. */
-function fetchedOf(adapter: LookupAdapter, record: AskRecord): { fetched: number; covered: number } {
+function fetchedOf(adapter: LookupAdapter, record: AskRecord): { fetched: number; covered: number; passed: number } {
   // A search Background work fetched holds its first page.
   const fetched = record.fetched ?? (record.ask.kind === "search" && record.doneAt !== undefined && !record.failed ? 1 : 0);
-  return { fetched, covered: record.covered ?? fetched * adapter.perPage };
+  return { fetched, covered: record.covered ?? fetched * adapter.perPage, passed: record.passed ?? 0 };
 }
+
+/** Whether the pages fetched reach this many Scenes of the list, or no more are asked for (`AskRecord.settledTo`). */
+const reaches = (adapter: LookupAdapter, record: AskRecord, target: number) => fetchedOf(adapter, record).covered >= target || (record.settledTo ?? 0) >= target;
 
 const lastPageOf = (adapter: LookupAdapter, record: AskRecord) =>
   record.dry ? fetchedOf(adapter, record).fetched : Math.min(adapter.lastPage, record.total === undefined ? adapter.lastPage : Math.max(1, Math.ceil(record.total / adapter.perPage)));
@@ -550,7 +568,7 @@ export function withPage(adapter: LookupAdapter, given: AskRecord, page: number,
   const shown = joined(before.shown, got.shown);
   if (!got.whole) return { ...out, underWay: { page, settled: joined(before.settled, got.settled ?? []), shown } };
   delete out.underWay;
-  return { ...out, fetched: page, covered: at.covered + shown.length, ...(got.through ? { through: got.through } : {}), ...(got.dry ? { dry: true } : {}) };
+  return { ...out, fetched: page, covered: at.covered + shown.length, ...(got.passed ? { passed: at.passed + got.passed } : {}), ...(got.through ? { through: got.through } : {}), ...(got.dry ? { dry: true } : {}) };
 }
 
 /** The record with these Scenes of the page to be kept once more too. */
@@ -573,7 +591,7 @@ export const settledOf = (record: AskRecord, page: number): { settled: string[];
  */
 async function waitForFetch(host: Host, adapter: LookupAdapter, key: string, base: AskRecord, target: number, answerBy: number): Promise<AskRecord> {
   let latest = await changeAsk(host, key, base, (l) => (l.fetching ? { ...l, fetching: { ...l.fetching, wantTo: Math.max(l.fetching.wantTo ?? 0, target) } } : l));
-  while (latest.fetching && latest.fetching.until > Date.now() && fetchedOf(adapter, latest).covered < target && !endedOf(adapter, latest) && Date.now() + FETCH_WAIT_STEP_MS < answerBy) {
+  while (latest.fetching && latest.fetching.until > Date.now() && !reaches(adapter, latest, target) && !endedOf(adapter, latest) && Date.now() + FETCH_WAIT_STEP_MS < answerBy) {
     await pause.idle(FETCH_WAIT_STEP_MS);
     latest = (await readAsk(host, key)) ?? latest;
   }
@@ -658,11 +676,12 @@ export async function answerInRequest(
       const out = { grew: (record.kept ?? 0) > keptBefore, kept: record.kept ?? 0 };
       if (record.total === undefined || record.heldOnly) return out;
       const more = !endedOf(adapter, record);
-      return { ...out, total: record.total, ...(more ? { more } : {}), ...(more && fetchedOf(adapter, record).covered < target ? { behind: true } : {}) };
+      return { ...out, total: record.total, ...(more ? { more } : {}), ...(more && !reaches(adapter, record, target) ? { behind: true } : {}) };
     };
     if (list && asked.page > 1 && base.heldOnly && !fetchingByOther(base, me)) return answered(base);
     const wantOf = (record: AskRecord) => {
       const at = fetchedOf(adapter, record);
+      if (reaches(adapter, record, target)) return at.fetched;
       return Math.min(at.fetched + pagesFor(adapter, target - at.covered), lastPageOf(adapter, record));
     };
     const triedLately = (record: AskRecord) => record.triedAt !== undefined && now - record.triedAt < TRY_AGAIN_MS && (record.triedNeed ?? 0) >= wantOf(record);
@@ -671,14 +690,10 @@ export async function answerInRequest(
       const longer = await endBy(true);
       const inTime = latestBy - KEEP_MS - Date.now() >= SHORT_ASK_MS;
       if (longer > latestBy && (inTime || asked.page === 1) && (await held.count().catch(() => Infinity)) < (inTime ? target : held.few)) latestBy = longer;
+      if (latestBy > soonest) checks.patientTo = soonest;
     }
     // Another request is fetching this list: its pages are waited for, taking no turn.
     if (fetchingByOther(base, me)) base = await waitForFetch(host, adapter, key, base, target, latestBy);
-    // Background work keeps a search's Scenes whatever they answer: only the list says whether the page is full. (StashDB's later pages hardly answer.)
-    if (!list && held && adapter.countsSearch && wantOf(base) <= fetchedOf(adapter, base).fetched && !endedOf(adapter, base)) {
-      const rows = await held.count().catch(() => Infinity);
-      if (rows < target) base = { ...base, covered: Math.min(fetchedOf(adapter, base).covered, rows) };
-    }
     const fetchedBefore = fetchedOf(adapter, base).fetched;
     const until = heldDay && wantOf(base) > fetchedBefore ? await heldDay(target).catch(() => null) : null;
     const answerBy = until === null ? latestBy : latestBy - BESIDE_EARLIER_MS;
@@ -704,14 +719,24 @@ export async function answerInRequest(
     const got = await fetchAndKeep(adapter, reader, { from: fetched, want, target, covered, until, underWay: settledOf(claimed, fetched + 1) }, {
       claim: (upTo) => changeAsk(host, key, base, (latest) => ({ ...latest, triedNeed: Math.max(upTo, latest.triedNeed ?? 0) })),
       wanted: async () => (await readAsk(host, key))?.fetching?.wantTo ?? 0,
-      kept: (page, got) => changeAsk(host, key, base, (latest) => withPage(adapter, latest, page, got)),
+      kept: (page, got) =>
+        changeAsk(host, key, base, (latest) => {
+          // Past the pages the source's own count would take, those that do not answer are nobody's work.
+          const { covered: shown, passed } = fetchedOf(adapter, latest);
+          return withPage(adapter, latest, page, shown + passed >= target ? { ...got, later: [] } : got);
+        }),
       full: async () => latestBy > soonest && soonest - KEEP_MS - Date.now() < LEAST_FETCH_MS && (await held!.count().catch(() => 0)) >= target,
     });
     await reader.finish();
-    const reachedBy = (record: AskRecord) => fetchedOf(adapter, record).fetched >= got.want || endedOf(adapter, record);
+    const reachedBy = (record: AskRecord) => fetchedOf(adapter, record).fetched >= got.want || reaches(adapter, record, target) || endedOf(adapter, record);
     const done = await changeAsk(host, key, base, (latest) => {
       const out: AskRecord = { ...latest };
       if (out.fetching?.by === me) delete out.fetching;
+      const at = fetchedOf(adapter, out);
+      if (!list && !reachedBy(out) && at.covered + at.passed >= target) {
+        out.settledTo = Math.max(target, out.settledTo ?? 0);
+        out.triedNeed = out.underWay?.page ?? at.fetched;
+      }
       const reached = reachedBy(out);
       // Not got: tried again `TRY_AGAIN_MS` from now, as an answer can take longer than that.
       if (!reached) out.triedAt = Date.now();
@@ -835,7 +860,8 @@ export function boundedBy(host: Host, until: number, requests: RequestsLeft = { 
     return [...answers, ...given.slice(sent.length).map(() => ({ error: { code: "limit", message: spent } }))] as HostFetchManyResult[];
   };
   const bound = (request: HostFetchRequest): HostFetchRequest => {
-    const time = until - Date.now();
+    const now = Date.now();
+    const time = Math.min(until - now, requests.patientTo === undefined ? Infinity : Math.max(requests.patientTo - now, SLOW_ASK_MS));
     if (time < 1) throw new Error("The Viewer's time ran out");
     return { ...request, timeoutMs: Math.min(request.timeoutMs ?? time, time) };
   };

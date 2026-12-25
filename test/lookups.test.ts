@@ -6,7 +6,7 @@ import { describe, it, mock } from "node:test";
 
 import { KIND } from "../src/catalogue/kind.ts";
 import type { HostFetchRequest } from "../src/host.ts";
-import { ASK_PREFIX, MAX_ASKS } from "../src/lookups/lookups.ts";
+import { ASK_PREFIX, MAX_ASKS, openAsks } from "../src/lookups/lookups.ts";
 import type { StashPerformerRef, StashScene } from "../src/stashdb/client.ts";
 import { API_KEY_SECRET } from "../src/stashdb/key.ts";
 import { etherBrowse } from "../src/testing/ether-browse.ts";
@@ -20,7 +20,7 @@ import type { TpdbScene, TpdbSite } from "../src/theporndb/client.ts";
 import { THEPORNDB_KEY_SECRET } from "../src/theporndb/key.ts";
 import { keepThePornDBScenes } from "../src/theporndb/keep.ts";
 import { sceneFromThePornDB } from "../src/theporndb/source.ts";
-import { askThePornDB } from "../src/theporndb/on-demand.ts";
+import { askThePornDB, thePornDBLookups } from "../src/theporndb/on-demand.ts";
 
 const site = (n: number, name: string): TpdbSite => ({ uuid: tpdbUuid(n, 1), id: n, parent_id: null, network_id: null, name, url: null });
 const harbour = site(41, "Harbour Pictures");
@@ -325,6 +325,16 @@ describe("Lookups' asks in storage", () => {
     for (const i of [0, 1, 2]) assert.ok(!keys.includes(`${ASK_PREFIX}theporndb/search/done${i}`), `the oldest done ask ${i} forgotten`);
     assert.ok(keys.includes(`${ASK_PREFIX}theporndb/search/done3`), "the next oldest kept");
     assert.equal(keys.filter((k) => !k.includes("/done")).length, 3, "the new asks kept, and fetched");
+  }));
+
+  it("forgets a done ask with Scenes still to keep after those with nothing left", withClock(LOOKUP_T0, async () => {
+    const w = thePornDBInstall();
+    for (let i = 0; i <= MAX_ASKS; i++) {
+      const at = Date.now() - 3 * 86_400_000 + i * 60_000;
+      await w.h.kv.put(`${ASK_PREFIX}theporndb/search/done${i}`, JSON.stringify({ v: 1, ask: { kind: "search", term: `done ${i}` }, askedAt: at, doneAt: at, ...(i === 0 ? { unpaired: [{ page: 1, ids: ["tpdb-x"], tries: 0 }] } : {}) }));
+    }
+    const open = await openAsks(w.h, thePornDBLookups, Date.now());
+    assert.deepEqual(open.map(({ key }) => key), [`${ASK_PREFIX}theporndb/search/done0`]);
   }));
 });
 

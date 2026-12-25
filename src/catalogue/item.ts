@@ -421,6 +421,9 @@ export const MAX_LIST_VALUES = 256;
 /** A Scene item's title when its Scene has none: its code, else this. */
 export const UNTITLED_SCENE = "Untitled scene";
 
+/** The title a Scene's item has. */
+export const itemTitle = (scene: Pick<StashScene, "title" | "code">): string => scene.title?.trim() || scene.code?.trim() || UNTITLED_SCENE;
+
 /** Whether an item's title is a stand-in (`sceneToItem`) rather than its Scene's own. */
 export const standInTitle = (title: string, code: string | null | undefined): boolean => title === UNTITLED_SCENE || (!!code?.trim() && title === code.trim());
 const fitList = (values: string[]) => (values.length > MAX_LIST_VALUES ? values.slice(0, MAX_LIST_VALUES) : values);
@@ -469,7 +472,7 @@ export function sceneToItem(given: StashScene, available?: boolean, filters: Cat
     id: scene.id,
     level: SCENE_LEVEL,
     playable: true,
-    title: scene.title?.trim() || scene.code?.trim() || UNTITLED_SCENE,
+    title: itemTitle(scene),
     fields,
     // Opaque to Ether and echoed to the resolver: what rule (f) needs that fields don't carry.
     hints: fitHints({

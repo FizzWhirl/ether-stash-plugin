@@ -278,14 +278,21 @@ function thePornDBReader(host: Host, tpdb: ThePornDB, ask: Ask, answerBy: number
       const more = page === 1 ? await otherLists(kept.shown.length) : [];
       // `shown` is of the Scenes' own list alone: later pages follow it, and the other lists answer rows without the words too.
       const through = got.scenes.at(-1)?.release_date;
-      return { count: got.count, scenes: got.scenes.length, ...(through && ask.kind !== "search" ? { through } : {}), ...(answering?.size === 0 && got.scenes.length > 0 ? { dry: true as const } : {}), ...kept, written: [...kept.written, ...more] };
+      return { count: got.count, scenes: got.scenes.length, ...(through && ask.kind !== "search" ? { through } : {}), ...(answering ? { passed: got.scenes.length - answering.size } : {}), ...(answering?.size === 0 && got.scenes.length > 0 ? { dry: true as const } : {}), ...kept, written: [...kept.written, ...more] };
     },
-    /** These Scenes of the page kept again, for their Performers. */
+    /** These Scenes of the page kept once more, and which are no longer on it. */
     async again(page: number, ids: ReadonlySet<string>) {
       const asked = await (query ??= queryOf());
       const got = asked === null ? { scenes: [], numbers: [] } : await lists.scenes(asked, page, PER_PAGE);
       numbers.push(...got.numbers);
-      return keepInRequest(checking, got.scenes.filter((s) => ids.has(s.id)), now, answerBy);
+      const scenes = got.scenes.filter((s) => ids.has(s.id));
+      const moved = [...ids].filter((id) => !scenes.some((s) => s.id === id));
+      return { ...(await keepInRequest(checking, scenes, now, answerBy)), moved };
+    },
+    /** A Scene kept once more that is on no page known: one request. */
+    async one(id: string) {
+      const scene = await thePornDBSourceFor(host, tpdb, { list: "scenes" }).scene(id);
+      return { ...(await keepInRequest(checking, scene ? [scene] : [], now, answerBy)), moved: [] as string[] };
     },
     finish: () => rememberThePornDBNumbers(host, numbers),
   };
@@ -467,27 +474,33 @@ const PAIR_TRIES = 3;
 
 /**
  * An ask whose list is kept, but for Scenes to be kept once more (`AskRecord.unpaired`): keeps those of
- * one page, which pairs the Performers StashDB could not be asked about. StashDB failing on
+ * one page (each no longer on it by its id, one a step), which pairs the Performers StashDB could not be asked about. StashDB failing on
  * them once more is a try, `PAIR_TRIES` at most.
  */
 async function pairOnce(host: Host, tpdb: ThePornDB, head: { key: string; record: AskRecord }, given: UnpairedPage, open: number, now: number): Promise<TaskStep> {
   const reader = thePornDBReader(host, tpdb, head.record.ask, Date.now() + STEP_KEEP_MS, now, { left: Infinity });
   let got;
   try {
-    got = await reader.again(given.page, new Set(given.ids));
+    got = given.moved ? await reader.one(given.ids[0]!) : await reader.again(given.page, new Set(given.ids));
     await reader.finish();
   } catch (caught) {
     return notGoneOn(host, head, open, caught, now);
   }
   if (!got.whole) return notChecked(host, head, got.failure, now);
   const left = new Set(got.unpaired);
+  const moved = new Set(got.moved);
+  const done = new Set(given.moved ? given.ids.slice(0, 1) : given.ids);
   const record = await changeAsk(host, head.key, head.record, (latest) => {
     const { unpaired = [], ...out } = latest;
     // A Viewer's request may have added Scenes of the page meanwhile: they stay.
     const pages = unpaired.flatMap((u) => {
       if (u.page !== given.page) return [u];
-      const ids = u.ids.filter((id) => left.has(id) || !given.ids.includes(id));
-      return ids.length > 0 && u.tries + 1 < PAIR_TRIES ? [{ ...u, ids, tries: u.tries + 1 }] : [];
+      const again = u.ids.filter((id) => left.has(id) && u.tries + 1 < PAIR_TRIES);
+      const rest = u.ids.filter((id) => !done.has(id) || moved.has(id));
+      if (rest.length === 0) return again.length > 0 ? [{ ...u, ids: again, tries: u.tries + 1 }] : [];
+      // Asked for one at a time, at ThePornDB's pace; one whose Performers failed goes last.
+      const byId = given.moved || rest.every((id) => moved.has(id));
+      return [{ page: u.page, ids: [...rest, ...again], tries: again.length > 0 ? u.tries + 1 : u.tries, ...(byId ? { moved: true as const } : {}) }];
     });
     return { ...out, ...(pages.length > 0 ? { unpaired: pages } : {}), ...(left.size > 0 ? { putOffAt: now } : {}) };
   });
