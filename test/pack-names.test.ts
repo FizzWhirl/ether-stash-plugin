@@ -127,7 +127,7 @@ describe("the language model's pack question", () => {
 
   it("names the Pack", () => {
     const content = tiebreakRequest(facts, FILES, 1000, true, PACK).messages[1]!.content;
-    assert.match(content, new RegExp(`\\nPack: ${PACK.replace(/\./g, "\\.")}\\n`));
+    assert.ok(content.includes(`\nPack: ${PACK}\n`), content);
     assert.doesNotMatch(tiebreakRequest(facts, FILES).messages[1]!.content, /Pack:/, "no line for a Pack of no known name");
   });
 
