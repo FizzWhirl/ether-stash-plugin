@@ -26,6 +26,7 @@
 // which no Catalogue source has (`local/scenes.ts`, `local/fold.ts`), and a Scene being hidden
 // (`theporndb/merge.ts`, `local/deleted.ts`).
 
+import { isTimeout, reasonOf } from "../ether-error.ts";
 import type { Host, KindItemInput } from "../host.ts";
 import { isHiddenFromLists, LOCAL_FILE_FIELD, withLocalFile } from "../local/file-marks.ts";
 import { LocalFileStore } from "../local/store.ts";
@@ -156,7 +157,7 @@ async function writeItems(host: Host, items: KindItemInput[]): Promise<KindItemI
       return caught;
     }
   };
-  const leftOut = (id: string, why: unknown) => host.log?.(`Ether did not take the Scene ${id}: ${why instanceof Error ? why.message : String(why)}`);
+  const leftOut = (id: string, why: unknown) => host.log?.(`Ether did not take the Scene ${id}: ${reasonOf(why)}`);
   const oneByOne = async (some: KindItemInput[], whole?: unknown) => {
     for (const item of some) {
       if (late.length >= LATE_A_CALL) {
@@ -202,7 +203,7 @@ export async function notTaken(host: Host, item: KindItemInput): Promise<unknown
 /** Nothing of a page was written in time, nor was another Scene (`writeItems`). */
 export class EtherWritesNothing extends Error {
   constructor(cause: unknown) {
-    super(cause instanceof Error ? cause.message : String(cause), { cause });
+    super(reasonOf(cause), { cause });
     this.name = "EtherWritesNothing";
   }
 }
@@ -253,14 +254,9 @@ function sameTime(etag: string | undefined): string | null {
 
 /** Ether refused an item's content ("plugins: kind item \"<id>\": …"), not a host failure. */
 export function isItemRejection(caught: unknown): boolean {
-  const message = caught instanceof Error ? caught.message : String(caught);
+  const message = reasonOf(caught);
   // Ether's fault arrives wrapped as JSON (`__ETHER_FAULT__{"message":"… kind item \\"id\\": …"}`),
   // so the quotes may be escaped (seen 2026-11-21, a summary over 20,000 characters). Since #768
   // Ether names the item for a database error too (`pluginitems: kind item "<id>": …`).
   return /kind item \\?"[^"\\]*\\?":/.test(message);
-}
-
-/** Whether a host call failed by running out of time. */
-export function isTimeout(caught: unknown): boolean {
-  return /deadline|timeout|timed out/i.test(caught instanceof Error ? caught.message : String(caught));
 }

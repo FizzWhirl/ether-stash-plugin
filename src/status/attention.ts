@@ -25,7 +25,8 @@
 
 import { KEY_PLACE, stashdbOn } from "../catalogue/integration.ts";
 import { readState, type CatalogueState } from "../catalogue/state.ts";
-import { isSaved, reasonOf } from "../secret.ts";
+import { reasonOf } from "../ether-error.ts";
+import { isSaved } from "../secret.ts";
 import { readApiKey } from "../stashdb/key.ts";
 import { readSettings, SETUP_PLACE, stashDbScopeMissing } from "../catalogue/scope.ts";
 import { n } from "../numbers.ts";

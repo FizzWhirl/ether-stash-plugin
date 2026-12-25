@@ -19,7 +19,7 @@
 
 import type { Host } from "../host.ts";
 import { instanceMemory } from "../instance-memory.ts";
-import { reasonOf } from "../secret.ts";
+import { reasonOf } from "../ether-error.ts";
 
 /** The StashDB tab setting choosing StashDB's Scope. */
 export const SCOPE_SETTING = "stashdbScope";

@@ -38,3 +38,13 @@ export const value = (rows: { key: string; value: string }[], key: string) => ro
 
 /** The titles of a page's panels, in order, but the one at the foot of every page (`PAGES_PANEL`). */
 export const panelTitles = (spec: { body: readonly unknown[] }) => (spec.body as { kind: string; title?: string }[]).filter((b) => b.kind === "panel" && b.title !== PAGES_PANEL.title).map((b) => b.title);
+
+/** One read of the set-up record fails, as storage does when it is busy: the next, or the one after `others` more. */
+export function failSetupRead(h: MemoryHost, others = 0): void {
+  const get = h.kv.get.bind(h.kv);
+  h.kv.get = (key: string) => {
+    if (key !== "setup/progress" || others-- > 0) return get(key);
+    h.kv.get = get;
+    throw new Error("host call kv.get exceeded its 30 s deadline");
+  };
+}

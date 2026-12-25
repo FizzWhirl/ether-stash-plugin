@@ -360,6 +360,33 @@ describe("a Scene Ether does not take", () => {
     assert.equal(await listed(w), null, "nothing more to try");
   }));
 
+  // What Ether v0.4.2-beta.10 sends for a write that ran out of its own time (`src/ether-error.ts`).
+  for (const text of [
+    "host call kinds.upsert exceeded its 30 s deadline",
+    "host call timed out",
+    "ERROR: canceling statement due to user request (SQLSTATE 57014)",
+    "interrupted (9)",
+    "sql: transaction has already been committed or rolled back",
+  ]) {
+    it(`in time is told by Ether's words: ${text}`, withClock(T0, async () => {
+      const w = install();
+      const mend = failing(w, [idOf(noon)], () => text);
+      assert.deepEqual((await keep(w, page)).written.map((i) => i.id), [idOf(morning), idOf(evening)]);
+      mend();
+      await retriesFor(w, 2);
+      assertStashDbs(w, noon, "no");
+    }));
+  }
+
+  for (const text of ["context canceled", "call exceeded its 30 s deadline for /ether/v1/jobs/work", "database is locked (waited 10s for this process's other writer)"]) {
+    it(`is not called late when it was not the Scene that was slow: ${text}`, withClock(T0, async () => {
+      const w = install();
+      failing(w, [idOf(noon)], () => text);
+      await assert.rejects(keep(w, page));
+      assert.equal(await listed(w), null, "not listed for later: its page is read again");
+    }));
+  }
+
   it("in time is written when Ether was only slow for some hours", withClock(T0, async () => {
     const w = install();
     const mend = failing(w, page.map(idOf), () => LATE);

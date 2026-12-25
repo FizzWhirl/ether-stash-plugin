@@ -1,9 +1,7 @@
 // The add-on's saved keys, as Ether answers for them.
 
+import { reasonOf } from "./ether-error.ts";
 import type { Host } from "./host.ts";
-
-/** Why, without a full stop: a sentence is built around it. */
-export const reasonOf = (caught: unknown): string => (caught instanceof Error ? caught.message : String(caught)).replace(/\.+$/, "");
 
 /**
  * A saved key, or null when none is saved. Ether throws for both: "secret <name> is not saved"

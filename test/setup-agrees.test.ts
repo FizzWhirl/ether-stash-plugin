@@ -18,7 +18,7 @@ import { THEPORNDB_KEY_REJECTED } from "../src/theporndb/refusals.ts";
 import { progressLine, readWorkState, workStep } from "../src/work/job.ts";
 import { runNowKey } from "../src/work/routes.ts";
 import { stopped } from "../src/work/task.ts";
-import { put, value } from "./status-helpers.ts";
+import { failSetupRead, put, value } from "./status-helpers.ts";
 
 const stashdb = (accepts: boolean) =>
   httpOf(() =>
@@ -301,6 +301,19 @@ describe("all six steps done", () => {
       await see(h);
       h.sources = undefined;
       assert.equal(await finishedPage(h), true);
+    });
+  }
+
+  for (const [name, see] of [["the Status page", page], ["Test", test]] as const) {
+    it(`keeps what is recorded when one read of it fails as ${name} sees all six done`, async () => {
+      for (const others of [0, 1]) {
+        const h = withKey(true, { sources: { listed: indexer } });
+        put(h, "setup/progress", done);
+        failSetupRead(h, others);
+        await see(h);
+        const { finished: _, ...kept } = JSON.parse((await h.kv.get("setup/progress"))!) as Record<string, unknown>;
+        assert.deepEqual(kept, done, `read ${others + 1} failed`);
+      }
     });
   }
 

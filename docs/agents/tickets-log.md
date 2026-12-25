@@ -1672,3 +1672,12 @@ Performer, Studio or Tag take StashDB ids only. No kind item field or manifest p
 - **Left:** a list newest first remembers no pages, so there a twin of the
   same day can still show after its Merge.
 - No kind item field or manifest permission added.
+
+## #190 One failed read never wipes the set-up record; random order in a module of its own (2026-12-25)
+
+- **Set-up record** (`status/setup.ts`): `noteFinished`, `kodiAsked` and `kodiHanded` change it through `setupKept.change`, whose read throws; they had read it leniently
+  and stored it whole, so one failed read left a record of one event. `readSetup` is for what is shown alone.
+- **Ether's time-out** (`ether-error.ts`, a leaf): `isTimeout` for one host call past its own time (a Scene written late, a batch cut smaller), `tookTooLong` for the words an
+  Owner or Viewer reads, which also takes the whole request's end and SQLite's writer held by another write. Neither of those lists a Scene as late: nothing can be written
+  after the first, and the second says nothing of the Scene. New to `isTimeout`: PostgreSQL's `canceling statement due to user request`, SQLite's `interrupted (9)`, Go's
+  rolled-back transaction. The texts are in `upstream/contract.md`. `reasonOf` is the one reader of an error's text there (`errorText` is gone).

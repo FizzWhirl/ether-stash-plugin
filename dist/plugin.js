@@ -657,23 +657,20 @@
     }
   });
 
-  // src/secret.ts
-  async function readSecret(host, name) {
-    let value;
-    try {
-      value = await host.secret?.get(name);
-    } catch (caught) {
-      if (/\bis not saved\b/.test(reasonOf(caught))) return null;
-      throw new Error(`Ether could not read the saved key (${reasonOf(caught)}). Try again in a minute.`, { cause: caught });
-    }
-    return typeof value === "string" && value.trim() !== "" ? value.trim() : null;
+  // src/ether-error.ts
+  function isTimeout(caught) {
+    const text3 = reasonOf(caught);
+    return HOST_CALL_LATE.test(text3) && !WHOLE_CALL_LATE.test(text3);
   }
-  var reasonOf, isSaved;
-  var init_secret = __esm({
-    "src/secret.ts"() {
+  var reasonOf, HOST_CALL_LATE, WHOLE_CALL_LATE, WRITER_HELD, tookTooLong;
+  var init_ether_error = __esm({
+    "src/ether-error.ts"() {
       "use strict";
       reasonOf = (caught) => (caught instanceof Error ? caught.message : String(caught)).replace(/\.+$/, "");
-      isSaved = (key) => key.then((k) => k !== null, () => true);
+      HOST_CALL_LATE = /deadline|timeout|timed out|canceling statement|\binterrupted \(9\)|transaction has already been committed or rolled back/i;
+      WHOLE_CALL_LATE = /\bcall exceeded its (.{1,20} )?deadline/;
+      WRITER_HELD = /database is locked/i;
+      tookTooLong = (caught) => isTimeout(caught) || WHOLE_CALL_LATE.test(reasonOf(caught)) || WRITER_HELD.test(reasonOf(caught));
     }
   });
 
@@ -740,7 +737,7 @@
     "src/catalogue/scope.ts"() {
       "use strict";
       init_instance_memory();
-      init_secret();
+      init_ether_error();
       SCOPE_SETTING = "stashdbScope";
       SCOPE_KINDS = { whole: "whole", fromYear: "fromYear", recent: "recent" };
       RECENT_DAYS_SETTING = "recentDays";
@@ -937,6 +934,26 @@
       asError = (caught) => caught instanceof Error ? caught : new Error(String(caught));
       timeoutOf = (r) => Math.min(MAX_TIMEOUT_MS, r.timeoutMs && r.timeoutMs > 0 ? r.timeoutMs : DEFAULT_TIMEOUT_MS);
       inGroups = (items, size) => Array.from({ length: Math.ceil(items.length / size) }, (_, i) => items.slice(i * size, (i + 1) * size));
+    }
+  });
+
+  // src/secret.ts
+  async function readSecret(host, name) {
+    let value;
+    try {
+      value = await host.secret?.get(name);
+    } catch (caught) {
+      if (/\bis not saved\b/.test(reasonOf(caught))) return null;
+      throw new Error(`Ether could not read the saved key (${reasonOf(caught)}). Try again in a minute.`, { cause: caught });
+    }
+    return typeof value === "string" && value.trim() !== "" ? value.trim() : null;
+  }
+  var isSaved;
+  var init_secret = __esm({
+    "src/secret.ts"() {
+      "use strict";
+      init_ether_error();
+      isSaved = (key) => key.then((k) => k !== null, () => true);
     }
   });
 
@@ -1633,11 +1650,11 @@
   // src/plain-failure.ts
   function etherWords(text3) {
     if (/quota exceeded|storage is full/i.test(text3)) return "The add-on's storage is full";
-    if (/deadline|timeout|timed out|canceling statement/i.test(text3)) return "Ether took too long to answer";
+    if (tookTooLong(text3)) return "Ether took too long to answer";
     return null;
   }
   function plainFailure({ message, failure }) {
-    const text3 = message.replace(/\.+$/, "");
+    const text3 = reasonOf(message);
     if (text3.startsWith("Ether could not read")) return { words: text3, noAnswer: false };
     const source = failure === "ether" ? null : /^(StashDB|ThePornDB)\b/.exec(text3)?.[1] ?? null;
     if (!source) return { words: etherWords(text3) ?? "Something went wrong in the add-on", noAnswer: false };
@@ -1647,12 +1664,12 @@
     return { words: `${source} sent an answer the add-on could not read`, noAnswer: false };
   }
   function plainCaught(host, doing, caught) {
-    logJobRun(host, doing, errorText(caught));
+    logJobRun(host, doing, reasonOf(caught));
     const failure = caught instanceof StashDBError || caught instanceof ThePornDBError ? caught.failure : void 0;
-    return plainFailure({ message: errorText(caught), ...failure ? { failure } : {} });
+    return plainFailure({ message: reasonOf(caught), ...failure ? { failure } : {} });
   }
   function viewerWords(host, doing, caught) {
-    logJobRun(host, doing, errorText(caught));
+    logJobRun(host, doing, reasonOf(caught));
     if (caught instanceof StorageFull) return caught.message;
     if (caught instanceof StashDBError || caught instanceof ThePornDBError) {
       const source = caught instanceof StashDBError ? "StashDB" : "ThePornDB";
@@ -1660,20 +1677,19 @@
       if (caught.failure === "paced" || caught.failure === "cooling_down") return "ThePornDB is busy. Try again in a minute.";
       return `${source} is not answering right now, so this cannot be shown. Scenes still browse and play.`;
     }
-    const ether = etherWords(errorText(caught));
+    const ether = etherWords(reasonOf(caught));
     if (ether?.startsWith("Ether")) return "The server took too long to answer. Try again in a minute.";
     if (ether) return "This server's storage is full. Ask the person who runs it to check the add-on's Status page.";
     return "Something went wrong on this server. If it happens again, ask the person who runs it to check the add-on's log.";
   }
-  var errorText;
   var init_plain_failure = __esm({
     "src/plain-failure.ts"() {
       "use strict";
+      init_ether_error();
       init_job_reply();
       init_client();
       init_storage();
       init_client2();
-      errorText = (caught) => caught instanceof Error ? caught.message : String(caught);
     }
   });
 
@@ -4626,8 +4642,7 @@
   async function noteFinished(host, seen, progress, now) {
     if (!progress.finished || seen.finished !== void 0) return;
     try {
-      const record = await readSetup(host.kv);
-      if (record.finished === void 0) await host.kv.put(SETUP_KEY, JSON.stringify({ ...record, finished: now }));
+      await setupKept.change(host.kv, SETUP_KEY, (record) => record.finished === void 0 ? { ...record, finished: now } : null);
     } catch {
     }
   }
@@ -4650,22 +4665,20 @@
     }
   }
   async function kodiAsked(host, id) {
-    await untilPlayed(host, async (record) => {
-      if (record.kodiScene !== id) await host.kv.put(SETUP_KEY, JSON.stringify({ ...record, kodiScene: id }));
-    });
+    await untilPlayed(host, (record) => record.kodiScene !== id ? { ...record, kodiScene: id } : null);
   }
-  async function kodiHanded(host, id) {
-    await untilPlayed(host, async (record) => {
-      if (id !== void 0 && record.kodiScene === id) await noteSetup(host, "scenePlayed");
-    });
+  async function kodiHanded(host, id, now = Date.now()) {
+    await untilPlayed(host, (record) => id !== void 0 && record.kodiScene === id ? withFinished({ ...record, scenePlayed: now }, now) : null);
   }
-  async function untilPlayed(host, act) {
+  async function untilPlayed(host, to) {
     try {
       const seen = seenBy(host);
       if (seen.has("scenePlayed")) return;
-      const record = await readSetup(host.kv);
-      if (record.scenePlayed !== void 0) seen.add("scenePlayed");
-      else await act(record);
+      await setupKept.change(host.kv, SETUP_KEY, (record) => {
+        if (record.scenePlayed === void 0) return to(record);
+        seen.add("scenePlayed");
+        return null;
+      });
     } catch {
     }
   }
@@ -6224,7 +6237,7 @@
         return caught;
       }
     };
-    const leftOut4 = (id, why) => host.log?.(`Ether did not take the Scene ${id}: ${why instanceof Error ? why.message : String(why)}`);
+    const leftOut4 = (id, why) => host.log?.(`Ether did not take the Scene ${id}: ${reasonOf(why)}`);
     const oneByOne = async (some, whole4) => {
       for (const item of some) {
         if (late.length >= LATE_A_CALL) {
@@ -6293,16 +6306,14 @@
     return etag === iso ? iso.replace("Z", "+00:00") : iso;
   }
   function isItemRejection(caught) {
-    const message = caught instanceof Error ? caught.message : String(caught);
+    const message = reasonOf(caught);
     return /kind item \\?"[^"\\]*\\?":/.test(message);
-  }
-  function isTimeout(caught) {
-    return /deadline|timeout|timed out/i.test(caught instanceof Error ? caught.message : String(caught));
   }
   var LATE_A_CALL, EtherWritesNothing, OTHERS_WRITTEN, OTHERS_READ;
   var init_write_scenes = __esm({
     "src/catalogue/write-scenes.ts"() {
       "use strict";
+      init_ether_error();
       init_file_marks();
       init_store();
       init_store2();
@@ -6315,7 +6326,7 @@
       LATE_A_CALL = 3;
       EtherWritesNothing = class extends Error {
         constructor(cause) {
-          super(cause instanceof Error ? cause.message : String(cause), { cause });
+          super(reasonOf(cause), { cause });
           this.name = "EtherWritesNothing";
         }
       };
@@ -20244,6 +20255,7 @@ Answer with the JSON object only.` }
 
   // src/catalogue/job.ts
   init_integration();
+  init_ether_error();
   init_key();
   init_client();
 
@@ -29405,6 +29417,7 @@ ${phrase}`);
   // src/status/attention.ts
   init_integration();
   init_state();
+  init_ether_error();
   init_secret();
   init_key();
   init_scope();

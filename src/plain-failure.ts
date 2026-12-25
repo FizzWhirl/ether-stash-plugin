@@ -6,13 +6,12 @@
 // Read from the text where the error itself is gone: a sync's last error is stored as text, by
 // `StashDBError` and `ThePornDBError` (`stashdb/client.ts`, `theporndb/client.ts`).
 
+import { reasonOf, tookTooLong } from "./ether-error.ts";
 import type { Host } from "./host.ts";
 import { logJobRun } from "./job-reply.ts";
 import { StashDBError } from "./stashdb/client.ts";
 import { StorageFull } from "./storage.ts";
 import { ThePornDBError } from "./theporndb/client.ts";
-
-export const errorText = (caught: unknown): string => (caught instanceof Error ? caught.message : String(caught));
 
 /** What happened, as a sentence without its full stop, and whether the source gave no answer at all. */
 export interface PlainFailure {
@@ -24,13 +23,13 @@ export interface PlainFailure {
 /** The refusals and time-outs that are Ether's, for the Owner. */
 function etherWords(text: string): string | null {
   if (/quota exceeded|storage is full/i.test(text)) return "The add-on's storage is full";
-  if (/deadline|timeout|timed out|canceling statement/i.test(text)) return "Ether took too long to answer";
+  if (tookTooLong(text)) return "Ether took too long to answer";
   return null;
 }
 
 /** A failure as the Owner reads it. `failure`: the kind stored beside the text, where there is one. */
 export function plainFailure({ message, failure }: { message: string; failure?: string }): PlainFailure {
-  const text = message.replace(/\.+$/, "");
+  const text = reasonOf(message);
   // Its own words already (`readSettings`, `readSecret`).
   if (text.startsWith("Ether could not read")) return { words: text, noAnswer: false };
   const source = failure === "ether" ? null : (/^(StashDB|ThePornDB)\b/.exec(text)?.[1] ?? null);
@@ -44,14 +43,14 @@ export function plainFailure({ message, failure }: { message: string; failure?: 
 
 /** What was caught, as the Owner reads it; its own text goes to the add-on's log, as `<doing>: <text>`. */
 export function plainCaught(host: Pick<Host, "log">, doing: string, caught: unknown): PlainFailure {
-  logJobRun(host, doing, errorText(caught));
+  logJobRun(host, doing, reasonOf(caught));
   const failure = caught instanceof StashDBError || caught instanceof ThePornDBError ? caught.failure : undefined;
-  return plainFailure({ message: errorText(caught), ...(failure ? { failure } : {}) });
+  return plainFailure({ message: reasonOf(caught), ...(failure ? { failure } : {}) });
 }
 
 /** What was caught, as a Viewer reads it in an app: they can only wait, or ask the Owner. */
 export function viewerWords(host: Pick<Host, "log">, doing: string, caught: unknown): string {
-  logJobRun(host, doing, errorText(caught));
+  logJobRun(host, doing, reasonOf(caught));
   // Written for a Viewer already, and it says that the change was lost.
   if (caught instanceof StorageFull) return caught.message;
   if (caught instanceof StashDBError || caught instanceof ThePornDBError) {
@@ -60,7 +59,7 @@ export function viewerWords(host: Pick<Host, "log">, doing: string, caught: unkn
     if (caught.failure === "paced" || caught.failure === "cooling_down") return "ThePornDB is busy. Try again in a minute.";
     return `${source} is not answering right now, so this cannot be shown. Scenes still browse and play.`;
   }
-  const ether = etherWords(errorText(caught));
+  const ether = etherWords(reasonOf(caught));
   if (ether?.startsWith("Ether")) return "The server took too long to answer. Try again in a minute.";
   if (ether) return "This server's storage is full. Ask the person who runs it to check the add-on's Status page.";
   return "Something went wrong on this server. If it happens again, ask the person who runs it to check the add-on's log.";
