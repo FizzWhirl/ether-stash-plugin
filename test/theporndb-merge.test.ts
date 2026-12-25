@@ -190,6 +190,51 @@ describe("a StashDB key added later: ThePornDB Scenes StashDB holds are Merged",
     assert.deepEqual([about(before), about(after)], [false, true], asked.join(" "));
   }));
 
+  /** Three Scenes held: two of Only BBC, which StashDB does not name so, and one of a Studio it has paired; the run done. */
+  async function runWithNoneOfTheName() {
+    const w = await install([booty, late]);
+    // As a pairing made before StashDB had the name: none, for a week.
+    w.db.scenes = [{ ...stashBooty(), studio: { id: BBC, name: "Renamed Since", parent: null } }];
+    w.addStashDB();
+    await runBackgroundWork(w);
+    assert.deepEqual(await listed(w), [BOOTY, LATE].sort(), "its Studio is on StashDB under no name it has");
+    w.db.scenes = [stashBooty()];
+    w.db.studiosLikeAsked = [];
+    return w;
+  }
+
+  it("asks again about a Studio StashDB had none of when the Owner presses Run now, once a Studio", withClock(T0, async () => {
+    const w = await runWithNoneOfTheName();
+    const asked = w.tpdb.received.length;
+    await thePornDBMergeTask.runNow!(w.h, Date.now());
+    await runBackgroundWork(w);
+    assert.deepEqual(await listed(w), [LATE, S1].sort(), "found now, and Merged");
+    assert.equal(w.tpdb.tooMany, 0, "within ThePornDB's pace");
+    const about = (from: number) => w.tpdb.received.slice(from).flatMap((r) => /\/scenes\/([^/?]+)$/.exec(r.url)?.[1] ?? []);
+    assert.deepEqual(about(asked), [booty.id], "one Scene of the Studio asked for, though two are held");
+
+    // Still none after a Run now: that answer stands for the rest of the run.
+    const none = await install([booty, late]);
+    none.db.scenes = [];
+    none.addStashDB();
+    await runBackgroundWork(none);
+    const before = none.tpdb.received.length;
+    await thePornDBMergeTask.runNow!(none.h, Date.now());
+    await runBackgroundWork(none);
+    assert.equal(none.tpdb.received.slice(before).filter((r) => /\/scenes\/[^/?]+$/.test(r.url)).length, 1);
+  }));
+
+  it("does not ask again by itself within the week: not when StashDB's key is back", withClock(T0, async () => {
+    const w = await runWithNoneOfTheName();
+    w.removeStashDB();
+    await runBackgroundWork(w);
+    w.addStashDB();
+    const asked = w.tpdb.received.length;
+    await runBackgroundWork(w);
+    assert.deepEqual(await listed(w), [BOOTY, LATE].sort());
+    assert.equal(w.tpdb.received.slice(asked).filter((r) => /\/scenes\/[^/?]+$/.test(r.url)).length, 0);
+  }));
+
   it("moves a Viewer's Watch history and rating to the StashDB Scene, and the ThePornDB Scene leaves the lists", withClock(T0, async () => {
     const w = await install([booty, late]);
     await watch(w, BOOTY);

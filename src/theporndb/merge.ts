@@ -66,6 +66,8 @@
 // that twin (`twinNow`) and it is the twin's one proposer. Every note goes when the run starts afresh
 // (`resetPass`: StashDB's key removed, back, or Run now), and every proposal but those of Scenes already
 // Merged: the daily check proposes loosely (`proposedFor`), and the run Merges on one proposer alone.
+// A Studio found lately to have no StashDB one is passed over for a week, but not by a run the Owner
+// starts with Run now (`asksAgain`): it fetches one Scene of each such Studio, at ThePornDB's pace.
 //
 // **The daily check** (the Owner's decision, 2026-12-19): with both keys, StashDB (community-filled)
 // lags on recent days, so a ThePornDB Scene kept because StashDB lacked it may be added to StashDB
@@ -242,6 +244,8 @@ interface Pass {
   done?: true;
   /** When the run started: a note written before it is covered by it (`coveredTo`). */
   startedAt?: number;
+  /** The Owner pressed Run now: a Studio found before the run to have no StashDB one is asked about again (`noneSince`). */
+  asksAgain?: true;
   /** When the last daily check ended (the run's end counts as one). */
   checkedAt?: number;
   /** When the last daily check (or the run) that ended started: notes written up to then may be Merged. */
@@ -660,6 +664,9 @@ const scenes = (k: number) => `${n(k)} ThePornDB Scene${k === 1 ? "" : "s"}`;
 const startedPass = (now: number): Pass => ({ v: 1, phase: "propose", merged: 0, startedAt: now });
 const savePass = (host: Host, pass: Pass) => host.kv.put(PASS_KEY, JSON.stringify(pass));
 
+/** Since when a Studio's having no StashDB one stands, in this run: from its start when the Owner asked for it, else a week, as any pairing. */
+const noneSince = (pass: Pass): { noneSince?: number } => (pass.asksAgain && pass.startedAt !== undefined ? { noneSince: pass.startedAt } : {});
+
 /** What the next read of held items found: the end, a held ThePornDB Scene not Merged, or only Merged ones so far. */
 type Shown = { end: true } | { item: KindItemInput; cursor: string } | { cursor: string | undefined };
 
@@ -809,7 +816,7 @@ async function whomToAsk(host: Host, items: KindItemInput[], now: number, pass: 
     }
     const studio = scene.studio!.id;
     const first = !unpaired.has(studio);
-    if (first) unpaired.set(studio, (await freshStashDbStudios(host, studio, now)) === null);
+    if (first) unpaired.set(studio, (await freshStashDbStudios(host, studio, now, noneSince(pass).noneSince)) === null);
     if (!unpaired.get(studio)) paired.push(scene);
     else (first ? ask : wait).push(item.id);
   }
@@ -866,7 +873,7 @@ async function askStep(host: Host, now: number, pass: Pass, page: { ask: string[
   const [id, ...ask] = page.ask;
   const item = await keptThePornDBItem(host, id!);
   const answer = item ? await fetchedAgain(host, now, item, keys.key) : null;
-  const asked = answer !== null && !("step" in answer) ? await holdsOr(host, now, [item!], [answer], keys.stashdb, {}) : null;
+  const asked = answer !== null && !("step" in answer) ? await holdsOr(host, now, [item!], [answer], keys.stashdb, noneSince(pass)) : null;
   const failing = asked && "step" in asked ? asked : answer !== null && "step" in answer ? answer : null;
   if (failing && failing.step !== "out") return failing.step;
   // One left out has no twin as far as the run can tell, and nothing it may be is Merged into (`mergeStep`).
@@ -1335,7 +1342,7 @@ export const thePornDBMergeTask: Task = {
   runNow: async (host, now) => {
     if (await bothKeysHolding(host)) {
       await resetPass(host);
-      await savePass(host, startedPass(now));
+      await savePass(host, { ...startedPass(now), asksAgain: true });
     }
     return (await wanted(host, now)) !== null;
   },

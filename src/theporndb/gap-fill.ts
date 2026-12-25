@@ -88,6 +88,8 @@ export interface HowAsked {
    * has no Studio address to pair it by. A Studio whose pairing is older counts as unpaired.
    */
   freshPairingsOnly?: true;
+  /** A ThePornDB Studio found before then to have no StashDB one is asked about again, however lately it was. */
+  noneSince?: number;
   /** Which StashDB Scenes are counted as Matches, in place of `stashDbSceneMatches`; a Studio paired `nameOnly` is then not held to `surelySame`, which is the caller's to ask. */
   countsAsMatch?: (tpdb: StashScene, stash: StashScene, stashStudioId: string) => boolean;
   /** When StashDB fails on the way, answer what it said and name the rest (`StashDbHolds.unchecked`), rather than throw. */
@@ -95,10 +97,10 @@ export interface HowAsked {
 }
 
 /** The ThePornDB Studios of these Scenes paired within the week (`freshStashDbStudios`), by id. */
-async function freshPairings(host: Host, scenes: StashScene[], now: number): Promise<Map<string, StudioPairing>> {
+async function freshPairings(host: Host, scenes: StashScene[], now: number, noneSince?: number): Promise<Map<string, StudioPairing>> {
   const out = new Map<string, StudioPairing>();
   for (const id of new Set(scenes.map((s) => s.studio!.id))) {
-    const fresh = await freshStashDbStudios(host, id, now);
+    const fresh = await freshStashDbStudios(host, id, now, noneSince);
     if (fresh) out.set(id, fresh);
   }
   return out;
@@ -116,7 +118,7 @@ export async function stashDbHolds(host: Host, scenes: StashScene[], now: number
   const source = stashdb === undefined ? await stashDbBeside(host) : stashdb;
   if (!source?.studioScenesOn || scenes.length === 0) return out;
   const ours = scenes.filter((s) => s.studio && sourceOfId(s.studio.id) === "theporndb");
-  const { pairings, failed: unpaired } = asked.freshPairingsOnly ? { pairings: await freshPairings(host, ours, now), failed: undefined } : await stashDbStudiosOf(host, source, ours.map((s) => s.studio!), now);
+  const { pairings, failed: unpaired } = asked.freshPairingsOnly ? { pairings: await freshPairings(host, ours, now, asked.noneSince), failed: undefined } : await stashDbStudiosOf(host, source, ours.map((s) => s.studio!), now, asked.noneSince);
   // Asked of each StashDB Studio it pairs with: any that holds it is enough.
   const byDay = new Map<string, StudioDay & { theirs: StashScene[] }>();
   for (const s of ours) {

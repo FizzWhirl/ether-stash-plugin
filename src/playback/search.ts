@@ -9,6 +9,7 @@ import { NOTHING_ASIDE, type Aside } from "./put-aside.ts";
 import { startsAtOnce } from "./readiness.ts";
 import { noteIndexerAnswer } from "../status/setup.ts";
 import { SCENE_TYPE_FIELD } from "../catalogue/item.ts";
+import { withoutWebEnding } from "../matching/fold-name.ts";
 import { movieTitle } from "../matching/movie.ts";
 import { titleCode } from "../matching/product-code.ts";
 
@@ -139,7 +140,7 @@ export const searchKey = (query: string) =>
 function movieQueries(facts: SceneFacts): string[] {
   const title = movieTitle(facts);
   if (title === "") return [];
-  return facts.studio ? [title, `${title} ${facts.studio.replace(/\.(?:com|net)$/i, "")}`] : [title];
+  return facts.studio ? [title, `${title} ${withoutWebEnding(facts.studio)}`] : [title];
 }
 
 /**

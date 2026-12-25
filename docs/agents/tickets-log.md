@@ -1733,3 +1733,14 @@ Performer, Studio or Tag take StashDB ids only. No kind item field or manifest p
   item one statement each for the item, its search text, every field value (about 50 a Scene, 22 of them Tags) and its pictures, then two for each distinct value in the chunk of 8 or fewer (the
   counts by level and in all) and two for each Performer. Modelled on 100 of the test's Scenes: 12,800 (chunks of 8) to 17,500 (of 1), so 11,381 is some 65 to 90 Scenes. An unchanged Scene costs no such write.
 - No kind item field or manifest permission added.
+
+## #198 A Studio StashDB names with its web ending (2026-12-25)
+
+- **The name** (`ofTheName`, `theporndb/studio-pairs.ts`): the exact name first; only where the source searched has none, a StashDB name or alias less its web ending
+  (`withoutWebEnding`, `matching/fold-name.ts`, which a movie's search uses too). `rule-f.ts` keeps its own forms: it reads release names with the dot gone.
+  With the address agreeing it is a full pairing; at another address, or with none at ThePornDB, `nameOnly`. StashDB's further pages are still read until one of the exact name is found.
+- **Run now** on "ThePornDB Scenes into StashDB" (`Pass.asksAgain`, `HowAsked.noneSince`) asks again about each Studio paired with none before the run began. Other runs and all else keep "none" a week.
+  Cost: one ThePornDB request a Studio at the pace (3 s apart) and one to three to StashDB. On live 485 Studios, so about 25 minutes more.
+- **Checked** on live's held Scenes, read-only, old code against new: 112 more Merges, none lost, one Studio pair more, titles, days, Performers and known lengths all agreeing.
+- **Left:** a Favourite StashDB Studio's twin is searched on ThePornDB by StashDB's name, ending and all; whether ThePornDB's search finds the shorter name so was not measured.
+- No kind item field or manifest permission added.

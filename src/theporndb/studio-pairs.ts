@@ -9,6 +9,9 @@
 // - **The name at another address** (#154): when no Studio agrees on both, every one of the name
 //   pairs `nameOnly`, and `gap-fill.ts` then takes only a Scene that is surely the same. ThePornDB
 //   often gives a site its network's address, so on live (2026-12-24) 255 Scenes showed twice.
+// - **A StashDB name with its web ending** (`Nubiles.net`, ThePornDB's `Nubiles`) is the same name, only
+//   when StashDB has none that is the name itself (`ofTheName`): some sites are two Studios, `X` and
+//   `X.net`. When ThePornDB has no address, it pairs `nameOnly` too: nothing says which of the two it is.
 // - **Asked of StashDB once a week a Studio, in one request** (`studiosLike`). StashDB's Studio
 //   search is a substring of the name alone (`name:`), or of the name, aliases and parent's name
 //   (`names:`), with punctuation and spaces counting, so the name is sent as a `LIKE` pattern its
@@ -27,7 +30,7 @@ import type { Host } from "../host.ts";
 import { askTogether } from "../http-many.ts";
 import { isKeyed, kvRecords } from "../kv-records.ts";
 import { fnvBucket } from "../local/store.ts";
-import { plain } from "../matching/fold-name.ts";
+import { plain, withoutWebEnding } from "../matching/fold-name.ts";
 import { httpParts } from "../qs.ts";
 import type { StashStudioRef, WordStudio } from "../stashdb/client.ts";
 import { PER_PAGE, type ThePornDB, type TpdbSite } from "./client.ts";
@@ -44,33 +47,43 @@ export function siteOf(url: string | null | undefined): string | null {
   return host.replace(/^www\./, "") || null;
 }
 
-/** Whether a StashDB Studio goes by this ThePornDB Studio's name (its own or an alias, case and punctuation aside). */
-function sameStudioName(tpdb: { name: string }, stash: Pick<WordStudio, "name" | "aliases" | "deleted">): boolean {
+/** Whether a StashDB Studio goes by this ThePornDB Studio's name (its own or an alias, case and punctuation aside), or with `webEnding`, by it and a web ending. */
+function sameStudioName(tpdb: { name: string }, stash: Pick<WordStudio, "name" | "aliases" | "deleted">, webEnding = false): boolean {
   const name = plain(tpdb.name);
-  return !stash.deleted && name !== "" && [stash.name, ...(stash.aliases ?? [])].some((n) => plain(n) === name);
+  return !stash.deleted && name !== "" && [stash.name, ...(stash.aliases ?? [])].some((n) => plain(webEnding ? withoutWebEnding(n) : n) === name);
+}
+
+/** Those of the exact name (`sameStudioName`), or when there is none, those of it but for a web ending (`webEnding`). */
+function ofTheName<T>(found: T[], same: (one: T, webEnding: boolean) => boolean): { named: T[]; webEnding: boolean } {
+  const exact = found.filter((one) => same(one, false));
+  return exact.length > 0 ? { named: exact, webEnding: false } : { named: found.filter((one) => same(one, true)), webEnding: true };
+}
+
+/** Whether the site addresses agree; false when ThePornDB has none. */
+function sameAddress(tpdb: { url?: string | null }, stash: Pick<WordStudio, "urls">): boolean {
+  const host = siteOf(tpdb.url);
+  return host !== null && (stash.urls ?? []).some((u) => siteOf(u.url) === host);
 }
 
 /**
  * Whether a ThePornDB Studio and a StashDB Studio are the same: the name (or a StashDB alias) and
- * the site address agree; the name alone when ThePornDB has no address for it, unless
- * `addressNeeded` (a walk is started on it: an unrelated Studio of the same name would bring its
- * whole history).
+ * the site address agree; the name alone when ThePornDB has no address for it. The exact name: one
+ * with a web ending is the same only where no other has it (`ofTheName`).
  */
-export function sameStudioAcrossSources(tpdb: { name: string; url?: string | null }, stash: Pick<WordStudio, "name" | "aliases" | "urls" | "deleted">, addressNeeded = false): boolean {
-  if (!sameStudioName(tpdb, stash)) return false;
-  const host = siteOf(tpdb.url);
-  if (host === null) return !addressNeeded;
-  return (stash.urls ?? []).some((u) => siteOf(u.url) === host);
+export function sameStudioAcrossSources(tpdb: { name: string; url?: string | null }, stash: Pick<WordStudio, "name" | "aliases" | "urls" | "deleted">): boolean {
+  return sameStudioName(tpdb, stash) && (siteOf(tpdb.url) === null || sameAddress(tpdb, stash));
 }
 
 /**
- * The ThePornDB Studio that is the same as this StashDB Studio (`sameStudioAcrossSources`), by its
- * `tpdb-` id, or null: a Favourite StashDB Studio's ThePornDB gaps are walked (`history.ts`). One
+ * The ThePornDB Studio that is the same as this StashDB Studio, by its `tpdb-` id, or null: a
+ * Favourite StashDB Studio's ThePornDB gaps are walked (`history.ts`), so its address must agree too
+ * (an unrelated Studio of the same name would bring its whole history). One
  * ThePornDB request, by the name; it may throw `paced` or `cooling_down`.
  */
 export async function thePornDBStudioOf(tpdb: ThePornDB, stash: Pick<WordStudio, "name" | "aliases" | "urls">): Promise<string | null> {
   const answer = await tpdb.get<{ data?: TpdbSite[] }>("/sites", { q: stash.name, page: 1, per_page: PER_PAGE });
-  const studio = (answer?.data ?? []).find((s) => !!s.uuid && sameStudioAcrossSources({ name: s.name, url: s.url }, stash, true));
+  const { named } = ofTheName((answer?.data ?? []).filter((s) => !!s.uuid), (s, webEnding) => sameStudioName(s, stash, webEnding));
+  const studio = named.find((s) => sameAddress(s, stash));
   return studio ? thePornDbId(studio.uuid) : null;
 }
 
@@ -78,7 +91,7 @@ export async function thePornDBStudioOf(tpdb: ThePornDB, stash: Pick<WordStudio,
 export interface StudioPairing {
   /** Several when StashDB has several of the name; none when it holds no such Studio. */
   ids: string[];
-  /** They share the name, at another address: only a Scene surely the same is held (`stashDbHolds`). */
+  /** They share the name, at another address, or but for a web ending with no address to go by: only a Scene surely the same is held (`stashDbHolds`). */
   nameOnly: boolean;
 }
 
@@ -96,10 +109,11 @@ const fitsPair = (p: Pair | undefined): p is Pair => !!p && Array.isArray(p.ids)
  * The StashDB Studios each of these ThePornDB Studios is the same as (`sameStudioAcrossSources`),
  * by its id: one when the address agrees, every one of the name when ThePornDB has no address.
  * When none is, those of the name at another address (`nameOnly`). Remembered a week; asks StashDB
- * once a week a Studio (`studiosLike`), several at once (`askTogether`). When StashDB cannot be
+ * once a week a Studio (`studiosLike`), several at once (`askTogether`), and again for one found to
+ * have none before `noneSince` (`freshStashDbStudios`). When StashDB cannot be
  * asked, `failed` says why, and the Studios not asked are not among the pairings.
  */
-export async function stashDbStudiosOf(host: Host, stashdb: Pick<CatalogueSource, "studiosLike">, studios: Pick<StashStudioRef, "id" | "name" | "url">[], now: number): Promise<{ pairings: Map<string, StudioPairing>; failed?: { reason: unknown } }> {
+export async function stashDbStudiosOf(host: Host, stashdb: Pick<CatalogueSource, "studiosLike">, studios: Pick<StashStudioRef, "id" | "name" | "url">[], now: number, noneSince?: number): Promise<{ pairings: Map<string, StudioPairing>; failed?: { reason: unknown } }> {
   const pairings = new Map<string, StudioPairing>();
   const toAsk: typeof studios = [];
   const seen = new Set<string>();
@@ -107,17 +121,20 @@ export async function stashDbStudiosOf(host: Host, stashdb: Pick<CatalogueSource
     if (seen.has(studio.id)) continue;
     seen.add(studio.id);
     if (sourceOfId(studio.id) !== "theporndb" || !stashdb.studiosLike) continue;
-    const known = await freshStashDbStudios(host, studio.id, now);
+    const known = await freshStashDbStudios(host, studio.id, now, noneSince);
     if (known) pairings.set(studio.id, known);
     else toAsk.push(studio);
   }
+  // Its further pages are read while none is of the exact name: one with a web ending does not end it.
   const ask = (studio: (typeof toAsk)[number]) => stashdb.studiosLike!(studio.name, studio.url ?? null, (s) => sameStudioAcrossSources(studio, s));
   const { failed } = await askTogether(toAsk, ask, async (studio, found) => {
-    const same = found.filter((s) => sameStudioAcrossSources(studio, s));
-    const named = same.length > 0 ? [] : found.filter((s) => sameStudioName(studio, s));
-    const pairing: StudioPairing = { ids: [...same, ...named].map((s) => s.id), nameOnly: named.length > 0 };
+    const { named, webEnding } = ofTheName(found, (s, ending) => sameStudioName(studio, s, ending));
+    const agreeing = named.filter((s) => sameAddress(studio, s));
+    // With no address at ThePornDB, the exact name is enough.
+    const same = agreeing.length === 0 && !webEnding && siteOf(studio.url) === null ? named : agreeing;
+    const pairing: StudioPairing = { ids: (same.length > 0 ? same : named).map((s) => s.id), nameOnly: same.length === 0 && named.length > 0 };
     // Surely the same (the address agrees too): a StashDB Studio's list may fetch it (`stashdb-lists.ts`).
-    for (const s of found) if (sameStudioAcrossSources(studio, s, true)) await noteStudioTwin(host.kv, s.id, studio.id);
+    for (const s of agreeing) await noteStudioTwin(host.kv, s.id, studio.id);
     // Read again just before the write: another Studio of this key may have been paired meanwhile.
     // Storage full or busy: nothing written, and StashDB is asked again next time.
     await pairsKept.change(host.kv, pairKey(studio.id), (had) => ({ ...had, [thePornDBUuidOf(studio.id)]: { ...pairing, at: now } })).catch(() => undefined);
@@ -129,11 +146,12 @@ export async function stashDbStudiosOf(host: Host, stashdb: Pick<CatalogueSource
 /**
  * The StashDB Studios a ThePornDB Studio was paired with within `PAIR_AGAIN_MS`, as fresh as
  * `stashDbStudiosOf` takes a pairing; null when it never was or that is older. Asks StashDB nothing.
- * Throws when storage fails: a Merge must not go by the other pairings alone.
+ * With `noneSince`, none found before then counts as never asked. Throws when storage fails: a Merge
+ * must not go by the other pairings alone.
  */
-export async function freshStashDbStudios(host: Host, tpdbStudioId: string, now: number): Promise<StudioPairing | null> {
+export async function freshStashDbStudios(host: Host, tpdbStudioId: string, now: number, noneSince = 0): Promise<StudioPairing | null> {
   const known = (await pairsKept.read(host.kv, pairKey(tpdbStudioId)))[thePornDBUuidOf(tpdbStudioId)];
-  return fitsPair(known) && now - known.at < PAIR_AGAIN_MS ? known : null;
+  return fitsPair(known) && now - known.at < PAIR_AGAIN_MS && (known.ids.length > 0 || known.at >= noneSince) ? known : null;
 }
 
 /**

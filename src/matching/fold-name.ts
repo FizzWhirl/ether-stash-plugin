@@ -7,6 +7,12 @@
 export const plain = (s: string | null | undefined) =>
   (s ?? "").normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
 
+/**
+ * A Studio's name without the web ending it is written with (`Nubiles.net` is `Nubiles`). Only one after a
+ * dot: `rule-f.ts` also reads names with the dot gone (`NubilesNet`), beside a date and a title that bear it out.
+ */
+export const withoutWebEnding = (name: string) => name.replace(/\.(?:com|net)$/i, "");
+
 /** Letters Unicode does not split into a letter and an accent: `Łucja` is `lucja`, `Bjørk` is `bjork`. */
 const UNSPLIT: Record<string, string> = { ł: "l", ø: "o", æ: "ae", œ: "oe", ß: "ss", đ: "d", ð: "d", þ: "th", ı: "i", ħ: "h", ŧ: "t" };
 
