@@ -78,8 +78,9 @@ Viewer's own request and keeps what it finds. What to import still applies.
 - **When a source is slow or down,** the page shows what is held, and Background work fetches the rest. The same
   search a little later shows it. ThePornDB has 4 seconds to answer.
 - **The same search again** asks ThePornDB nothing for a day, unless you let more in meanwhile, such as a Tag put back.
-- **Scrolling a search** shows each Scene once. Scenes fetched on the way that belong further up come on the next page,
-  and the search opened again has them in their place.
+- **Scrolling** a search, or a Studio's, Performer's or Tag's page in another order than newest first, shows each Scene
+  once. Scenes fetched on the way that belong further up come at the list's end (in a search by title words, on the
+  next page), and the list opened again has them in their place.
 - **Opening a ThePornDB Studio or Performer** also brings their newest 250 Scenes in Background work.
 - **In Kodi,** a Studio, Performer or Tag opened shows the Scenes that arrive in time, and Background work fetches
   the rest.

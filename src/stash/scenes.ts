@@ -671,9 +671,9 @@ export async function sceneQuery(filter: FindFilter, sceneFilter: Record<string,
   let anyGroups: Record<string, string[][]> | undefined;
   let leftText = false;
   let notTitle = false;
-  // Without a list kept yet, "trending" is looked for in titles alone, never read for names: that
+  // Without a list kept yet, "trending" alone is looked for in titles, never read for names: that
   // would look the list's name up at the sources as a word.
-  if (typed && ctx.understand && !trendingWord(typed).trending) {
+  if (typed && ctx.understand && !(asked.trending && asked.rest === "")) {
     const meant = await ctx.understand(typed).catch(() => null);
     if (meant) {
       const all = { ...allFacets };

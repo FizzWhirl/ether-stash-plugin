@@ -178,9 +178,11 @@ Scene. A key removed leaves its Scenes in place, no longer synced.
   from them (`covered`: kept, or StashDB's in place) reach the page's end, the list ends or time
   runs out, so a page the keep left Scenes out of is followed by the next. A first page that could
   not reach ThePornDB answers with what is held and marks the list `heldOnly` (later pages fetch
-  nothing and count what is held) until page 1 is asked again. As built (#186): a search's later page
-  is what no other page of it showed (`stash/scroll.ts`), since what it fetches can sort ahead; and
-  `trending`, a list's name, is never looked up as a word. Both keys: a result StashDB holds
+  nothing and count what is held) until page 1 is asked again. As built (#186): a list whose fetched
+  Scenes can sort ahead of the pages shown (a search; a Studio, Performer or Tag not newest first)
+  remembers what each page showed (`stash/scroll.ts`): a later page goes on from the one before,
+  then shows what came meanwhile. A search counts what the source says it finds, or one more than
+  shown, while more is to come. `trending` alone, a list's name, is never looked up as a word. Both keys: a result StashDB holds
   shows as StashDB's Scene in its place, written into the Catalogue when it lacks it and What to
   import keeps it (`keepStashDbInPlace`, `keep.ts`, only for a Viewer's keep). One request
   fetches a list at a time (the live test of 2026-12-19: StashFlow sends a Studio's strip of 24 and

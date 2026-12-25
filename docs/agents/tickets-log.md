@@ -1610,12 +1610,15 @@ Performer, Studio or Tag take StashDB ids only. No kind item field or manifest p
   (`PARSED_BY_ETHER`) had missed, one after another: schedules and events (until 2026-11-22 the hourly sync never started from its schedule), configure (#196: every
   save a 500 on Ether v0.4.1), and health, since v1.0.0: `CheckHealth` drops a string without an error and shows Healthy. A kind's resolve had
   failed so on v0.3.16. `test/plugin.test.ts` asks each route.
-- **A search scrolled** (`stash/scroll.ts`, `stash/scroll/<hex>`): each page's Scenes are remembered per Viewer and search; once the list
-  grew, a page is the first Scenes no other page showed. Page 1 begins again. `FoundScenesAsked.kept` tells it that the list grew. No request more, and page 1
-  is read as before with one small write. Seams: `lookupCases` (each source alone), `test/lookups.test.ts` (both keys), `test/search-scroll.test.ts` (a list too long to read from its top).
-  A Studio's, Performer's or Tag's page in another order than by date is not covered: it is walked by cursor, not from its top.
-- **`lookups/widened-at`** (`lookups/widened.ts`): a settings save that lets more in ends the day every stored answer stands. A save that lets less in does not.
-- **`trending`** is taken out before a source is asked, and without a trending list kept it is searched in titles, not read for names.
+- **A list scrolled** (`stash/scroll.ts`, `stash/scroll/<hex>`): a search, and a Studio's, Performer's or Tag's page not newest first, while a source is
+  asked for it. The first build counted from the top past what was shown: a page asked again lost Scenes, and nothing past 4,000 was reached. Now each
+  page's ids are kept: asked again it answers them, any other page goes on from the one before it (cursors kept under the scroll's id, not the library's
+  stamp), and at the end comes what Ether added since page 1 (`scenesCame`, its `added:asc` order from a cursor of our own). Text searches
+  are read from the top, at most 1,000. The last two scrolls are kept, for page 1 asked again meanwhile. No request more to a source.
+  Seams: `test/search-scroll.test.ts` (the three ways a list is paged), `test/lookups.test.ts` (each source, list and order).
+- **A search's count** while the source has more: ThePornDB's total under its 10,000 cap, else one more than shown. StashDB's counts any Scene with one of the words, so it is not used.
+- **`lookups/widened-at`** (`lookups/widened.ts`): a settings save that lets more in ends the day every stored answer stands. A save that lets less in, or changes the Scope's dates alone, does not.
+- **`trending`** alone is not asked of a source, and without a trending list kept it is searched in titles, not read for names.
 - **Requests a day:** 84 measured for a new day, JAV titles and movies on; 155 is a day a month old (ADR-0008).
 - No kind item field or manifest permission added.
 ## #174 Random order reaches every Scene (2026-12-25)

@@ -93,9 +93,9 @@ export function base64url(s: string): string {
  * An Ether cursor that starts a `released` browse at a date: descending, the Scenes released at
  * or before `value`; ascending, those at or after it. `after` breaks ties by item ref: " " keeps
  * every Scene of that date, "~" none of them. `column` is Ether's own name for the sort's column
- * (`normalizeSortField`): `idx` for a browse sorted by `index`, a Scene's length.
+ * (`normalizeSortField`): `idx` for a browse sorted by `index`, a Scene's length; `added_at` (in seconds) by `added`.
  */
-export function seekCursor(desc: boolean, value: number, after = " ", column: "released" | "idx" = "released"): string {
+export function seekCursor(desc: boolean, value: number, after = " ", column: "released" | "idx" | "added_at" = "released"): string {
   return base64url(JSON.stringify({ s: column, ...(desc ? { d: true } : {}), iv: value, r: after }));
 }
 
@@ -684,7 +684,7 @@ export function browser(host: Host): Browse {
 const B64_INDEX = new Map([...B64].map((c, i) => [c, i]));
 
 /** Decodes base64url (ASCII content; QuickJS may lack `atob`). */
-function unbase64url(s: string): string {
+export function unbase64url(s: string): string {
   let out = "";
   let bits = 0;
   let acc = 0;
@@ -807,16 +807,49 @@ async function collect(host: Host, browse: Browse, p: Paging, from: Position, li
  * for each 256 of them, Ether's bound (a page holds up to 1,000: #36).
  */
 async function byIds(browse: Browse, ids: string[], sort: string | undefined): Promise<Item[] | null> {
-  if (ids.length === 0) return [];
+  const out = await present(browse, ids, sort);
+  // A Scene gone (removed, or hidden by a Rule since): read the page again.
+  return out.length === ids.length ? out : null;
+}
+
+/** Those of these Scenes the Viewer can see now, in the order given. */
+export const heldScenes = (host: Host, ids: string[]): Promise<Item[]> => present(browser(host), ids, undefined);
+
+async function present(browse: Browse, ids: string[], sort: string | undefined): Promise<Item[]> {
   const byId = new Map<string, Item>();
   for (let at = 0; at < ids.length; at += MAX_FACET_VALUES) {
     const part = ids.slice(at, at + MAX_FACET_VALUES);
     const got = await browse({ facets: { stashId: part }, ...(sort ? { sort } : {}), limit: part.length, total: "none" });
     for (const i of got.items) byId.set(i.id, i);
   }
-  const out = ids.flatMap((id) => (byId.has(id) ? [byId.get(id)!] : []));
-  // A Scene gone (removed, or hidden by a Rule since): read the page again.
-  return out.length === ids.length ? out : null;
+  return ids.flatMap((id) => (byId.has(id) ? [byId.get(id)!] : []));
+}
+
+/** Where `scenesCame` starts for the Scenes Ether added from this moment (seconds) on. */
+export const cameAfter = (seconds: number): string => seekCursor(false, seconds, " ", "added_at");
+
+/** What came to the library after a moment, a stretch of it. */
+export interface CameSince {
+  items: Item[];
+  /** Where the next stretch starts; null at the end. */
+  next: string | null;
+  /** Nothing can still be added before `next`: Ether notes the second, and orders those of one second by ref. */
+  settled: boolean;
+}
+
+/**
+ * Of the next `limit` Scenes Ether added after a moment (`cameAfter`, then `next`), first to last,
+ * those the query lists. It reads the library, not the list, by Ether's index of when each was added
+ * (`plugin_items_added_ascending`, `pluginitems/library_browse_order.go`, v0.4.2-beta.10; a Scene
+ * written again keeps its time, `upsert_chunk.go`), so its cost is what came, whatever the list's size.
+ */
+export async function scenesCame(host: Host, query: KindBrowseQuery, after: string, limit: number, without: string[] = []): Promise<CameSince> {
+  const page = await browser(host)({ ...(etherOnly(query) ? query : {}), sort: "added:asc", cursor: after, limit, total: "none" });
+  const lists = matcher(query);
+  const out = new Set(without);
+  const next = page.nextCursor ?? null;
+  const at = next === null ? 0 : ((JSON.parse(unbase64url(next)) as { iv?: number }).iv ?? 0);
+  return { items: page.items.filter((i) => lists(i) && !out.has(i.id)), next, settled: at < Math.floor(Date.now() / 1000) - 1 };
 }
 
 /**
@@ -986,6 +1019,11 @@ export interface PageOptions {
   leftOut?: LeftOut;
   /** When the answer is due (`Paging.answerBy`). */
   answerBy?: number;
+  /**
+   * The scroll the page belongs to (`scroll.ts`): its places hold for as long as it lasts, though the
+   * library grows as a source is asked, so a page starts where the one before it ended.
+   */
+  scroll?: string;
   /** The library was just read again after a page showed it changed (`LibraryChanged`): not again. */
   settled?: boolean;
 }
@@ -998,7 +1036,7 @@ export async function findScenes(host: Host, query: KindBrowseQuery, page: numbe
   const out = await sceneList(host, query, page, perPage, options);
   // A list Ether counted: its count is what a Tag's or Studio's row shows (`directory.ts`), so it
   // is remembered, free, for the next Tags page.
-  if (out.ether && out.lib?.stamp && !query.query && !query.excludeQuery && !query.level && !options.leftOut) await rememberCount(host, out.lib.stamp, countKey(query, options.hiding ?? ""), out.count);
+  if (out.ether && out.lib?.stamp && !query.query && !query.excludeQuery && !query.level && !options.leftOut && !options.scroll) await rememberCount(host, out.lib.stamp, countKey(query, options.hiding ?? ""), out.count);
   await saveExact(host);
   return { count: out.count, items: out.items };
 }
@@ -1044,7 +1082,7 @@ async function sceneList(host: Host, query: KindBrowseQuery, page: number, perPa
   if (query.query) return { ...(await textPage(browse, query, page, limit, aged, options)), ether: false };
   // Positions are shared between instances while the library is unchanged (a list with no facets
   // keeps only Ether's own cursors, which need no stamp: its count comes free with every page).
-  const stamp = lib ? `${lib.stamp ?? "given"}${options.hiding ? `|${options.hiding}` : ""}` : "";
+  const stamp = lib ? `${options.scroll ? `scroll ${options.scroll}` : (lib.stamp ?? "given")}${options.hiding ? `|${options.hiding}` : ""}` : "";
   const { col, desc } = sortParts(query);
   const ranges = releasedRanges(query);
   const { seeking } = cursors(host);

@@ -183,6 +183,10 @@ function checkRange(range: DataRange): void {
   }
 }
 
+/** When each stored item was added, in seconds: Ether keeps it as the item is written again (`upsert_chunk.go`, `addedAt`, v0.4.2-beta.10). */
+const added = new WeakMap<KindItemInput, number>();
+export const addedAtOf = (item: KindItemInput): number => added.get(item) ?? 0;
+
 export class MemoryHost implements Host {
   /** The address the app used, as Ether passes it in `X-Ether-Origin`; absolute links use it. */
   origin: string | null = null;
@@ -470,7 +474,11 @@ export class MemoryHost implements Host {
           store = new Map();
           this.itemsByKind.set(kind, store);
         }
-        for (const item of items) store.set(item.id, item);
+        for (const item of items) {
+          const held = store.get(item.id);
+          added.set(item, held ? addedAtOf(held) : Math.floor(Date.now() / 1000));
+          store.set(item.id, item);
+        }
         return items.length;
       },
       delete: (kind, externalIds) => {
