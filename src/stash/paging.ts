@@ -736,8 +736,8 @@ async function textPage(browse: Browse, query: KindBrowseQuery, page: number, li
   let all: Item[];
   let count: number;
   if (isNewest(query) && !leftOut) {
-    const got = await newestText(browse, query, undefined, Math.min(MAX_BROWSE, start + limit));
-    all = got.items.slice(0, MAX_BROWSE);
+    const got = await newestText(browse, query, undefined, Math.min(MAX_BROWSE, start + limit), FIRST_LOOK);
+    all = [...got.items, ...got.best].slice(0, MAX_BROWSE);
     count = got.ended ? all.length : MAX_BROWSE;
   } else {
     all = sorted(query, leftOut ? await textRows(browse, query, leftOut, answerBy) : (await browse({ ...query, limit: MAX_BROWSE, total: "none" })).items);
@@ -760,37 +760,57 @@ function releasedWithin(query: KindBrowseQuery, lo: number | null, hi = LAST_DAY
   return released.length > 0 ? { ...query.facets, released } : null;
 }
 
+/** Text browses one stretch of a search takes at most: every match, and with thousands of them the three or four ranges of days that hold the newest 1,000; one more for a range that held too many. */
+const MOST_TEXT_READS = 5;
+/** Matches a range of days is meant to hold: fewer than a browse gives, as how many there are is reckoned from a sample. */
+const RANGE_AIM = 700;
+/** Scenes of the sample the first range goes down to: a list's page (700 of 14,000 matches), and a scroll's at most. */
+const [FIRST_LOOK, MOST_LOOK] = [50, 200];
+
 /**
  * A text search's Scenes newest first, at least `rows` of them from a day (seconds) back, that day's among them; all that
  * follow when `ended`. Ether gives them best first alone, so every one is read and put in order here: the first `rows` it
  * gives are not the newest, and which they are changes as Scenes are kept (2026-12-26, #208). Of more than a browse holds,
- * the newest are asked for by their days, down to one that a browse of all shows to be far enough. Not beside an age,
- * which Ether is slow to list with a range of days (`age-query.ts`): those are the best 1,000, in order.
+ * the best 1,000 are a sample of the days, and the newest are asked for by range of days, one after the other: down to
+ * the sample's `look`th, then as far as the range before says about `RANGE_AIM` more go. Not beside an age, which Ether is
+ * slow to list with a range of days (`age-query.ts`): those are the best 1,000, in order.
+ *
+ * After `MOST_TEXT_READS` the best of the older ones follow (`best`), in order: fewer than there are, none twice. A list's
+ * pages are cut from the same Scenes when they give the same `look`.
  */
-async function newestText(browse: Browse, query: KindBrowseQuery, from: number | undefined, rows: number): Promise<{ items: Item[]; ended: boolean }> {
-  const ranged = !asksAge(query) && textRoom(query) > 0;
+async function newestText(browse: Browse, query: KindBrowseQuery, from: number | undefined, rows: number, look: number): Promise<{ items: Item[]; best: Item[]; ended: boolean }> {
+  const read = async (lo: number | null, hi: number | undefined): Promise<Item[]> => {
+    const facets = lo === null && hi === undefined ? query.facets : releasedWithin(query, lo, hi);
+    return facets === null ? [] : sorted(query, (await browse({ ...query, ...(facets ? { facets } : {}), limit: MAX_BROWSE, total: "none" })).items);
+  };
+  // The Scenes a full browse gave of the days from `least` on, those of them in `items` (`at`), and how many matches those were (`held`).
+  let sample = await read(null, from);
+  if (sample.length < MAX_BROWSE || asksAge(query) || textRoom(query) === 0) return { items: sample, best: [], ended: true };
+  let [least, at, held]: [number | null, number, number] = [null, 0, 0];
   const items: Item[] = [];
   let hi = from;
-  let lo: number | null = null;
-  for (;;) {
-    const facets = lo === null && hi === undefined ? query.facets : releasedWithin(query, lo, hi);
-    const got: Item[] = facets === null ? [] : sorted(query, (await browse({ ...query, ...(facets ? { facets } : {}), limit: MAX_BROWSE, total: "none" })).items);
-    if (ranged && got.length >= MAX_BROWSE) {
-      const dayAt = (i: number) => got[i]!.released ?? 0;
-      const far = dayAt(Math.min(MAX_BROWSE, Math.max(1, rows - items.length)) - 1);
-      const least: number = lo === null || far > lo ? far : dayAt(0);
-      // A day of more than a browse holds, or no day at all: the best of them.
-      if (least !== 0 && least !== lo) {
-        lo = least;
-        continue;
-      }
+  for (let reads = 1; reads < MOST_TEXT_READS && (items.length < rows || items.at(-1)!.released === from); reads++) {
+    const upTo = at + (at > 0 ? Math.max(1, Math.floor((RANGE_AIM * at) / held)) : look);
+    // The days from `least` on held too many. Undated Scenes come last, and no range finds them alone: from the first of them on, the rest is asked for whole.
+    const day = sample.slice(at, upTo).filter((i) => i.released && i.released !== least).at(-1)?.released;
+    const lo: number | null = upTo < sample.length && day ? day : least;
+    const got = await read(lo, hi);
+    const full = got.length >= MAX_BROWSE;
+    if (full && !day && lo === null) return { items: [...items, ...got], best: [], ended: true };
+    if (full && got[0]!.released !== lo) {
+      if (at > 0) look = MAX_BROWSE / 2;
+      [sample, least, at, held] = [got, lo, 0, 0];
+      continue;
     }
+    // Of a day with more than a browse holds, the best.
     items.push(...got);
-    if (lo === null) return { items, ended: true };
-    // Of one day alone, a list read on from that day would not get past it.
-    if (items.length >= rows && items.at(-1)!.released !== from) return { items, ended: false };
-    [lo, hi] = [null, lo - 1];
+    if (lo === null) return { items, best: [], ended: true };
+    held += got.length;
+    at = sample.findIndex((i) => (i.released ?? 0) < lo);
+    if (at < 0) at = sample.length;
+    hi = lo - 1;
   }
+  return { items, best: sample.slice(at), ended: false };
 }
 
 /** A text search newest first from a place on. It has no cursor to go on by: the next read begins again with the last Scene's day. */
@@ -801,8 +821,12 @@ async function textFrom(browse: Browse, query: KindBrowseQuery, { place, rows }:
     if (facets === null) return { count: 0, items: [], next: null };
     return { count: 0, items: sorted(query, await textRows(browse, { ...query, ...(facets ? { facets } : {}) }, leftOut, answerBy)), next: null };
   }
-  const { items, ended } = await newestText(browse, query, from, rows);
-  return { count: 0, items, next: ended ? null : (items.at(-1)!.released ?? 0) };
+  const { items, best, ended } = await newestText(browse, query, from, rows, Math.min(rows, MOST_LOOK));
+  if (ended) return { count: 0, items, next: null };
+  // None whole past the place: the best go on from it.
+  const all = items.length > 0 && items.at(-1)!.released !== from ? items : [...items, ...best];
+  const next = all.at(-1)?.released ?? 0;
+  return { count: 0, items: all, next: all.length > 0 && next !== from ? next : null };
 }
 
 /**
