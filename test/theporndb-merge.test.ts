@@ -587,6 +587,123 @@ describe("a StashDB key added later: ThePornDB Scenes StashDB holds are Merged",
   }));
 });
 
+describe("a Merge that cannot be made", () => {
+  const S2 = "0193a6c2-6a4f-7c11-9e0a-3b2c1d4e5f61";
+  const stashLate = (): StashScene => ({ ...stashBooty(), id: S2, title: "Late Checkout", release_date: "2026-12-14" });
+  /** Two held Scenes StashDB holds too, the first with a Local file and a Release; Ether, or StashDB, fails on the first one's twin. */
+  async function world(how: "refused" | "late" | "StashDB fails") {
+    const w = await install([booty, late]);
+    w.db.scenes = [stashBooty(), stashLate()];
+    await new LocalFileStore(w.h.kv).put({ root: ROOT, path: FILE, size: 1_500_000_000, state: "identified", seenAt: Date.now(), sceneId: BOOTY, matchedBy: "fingerprint", matched: { title: "Behind The Booty" } });
+    await new ReleaseStore(w.h).update(BOOTY, () => ({ releases: [{ title: "OnlyBBC 26 12 10 Sisi Rose Behind The Booty XXX 1080p MP4-WRB", infoHash: "a".repeat(40), seeders: 10, indexer: "x", cached: true }], checkedAt: Date.now() }));
+    const fails = { on: true, all: false };
+    const upsert = w.h.kinds!.upsert.bind(w.h.kinds);
+    (w.h.kinds as { upsert: unknown }).upsert = async (kind: string, items: KindItemInput[]) => {
+      if (fails.all) throw new Error("context deadline exceeded");
+      if (fails.on && how !== "StashDB fails" && items.some((i) => i.id === S1)) throw new Error(how === "refused" ? `plugins: kind item "${S1}": hints are larger than 16 KiB` : "context deadline exceeded");
+      return upsert(kind, items);
+    };
+    const { http } = w.h;
+    (w.h as unknown as { http: unknown }).http = httpOf(async (r: HostFetchRequest) =>
+      fails.on && how === "StashDB fails" && r.url.includes("stashdb.org") && /findScene\b/.test(r.body ?? "") && (r.body ?? "").includes(S1) ? { status: 500, headers: {}, body: "" } : ((await http!.fetch(r)) as never));
+    const files = async (id: string) => (await new LocalFileStore(w.h.kv).inLibraryFor(id)).length;
+    const releases = async (id: string) => (await new ReleaseStore(w.h).get(id))?.releases.length ?? 0;
+    /** Background work's steps of the task, for this many days. */
+    const work = async (days: number) => {
+      for (const end = Date.now() + days * DAY; Date.now() < end; mock.timers.setTime(Date.now() + 30 * 60_000)) {
+        for (let i = 0; i < 200 && (await thePornDBMergeTask.wanted(w.h, Date.now())) !== null; i++) {
+          const step = await thePornDBMergeTask.step(w.h, Date.now(), undefined);
+          if (step.done || (step.continueInMs ?? 0) >= 60_000) break;
+          mock.timers.setTime(Date.now() + (step.continueInMs ?? 0));
+        }
+      }
+    };
+    w.addStashDB();
+    await thePornDBMergeTask.runNow!(w.h, Date.now());
+    return { ...w, fails, files, releases, work, said: () => w.h.logs.filter((l) => l.includes("Left the ThePornDB Scene")).length };
+  }
+
+  for (const how of ["refused", "late", "StashDB fails"] as const) {
+    it(`never holds the others, keeps its file and Releases, and is made once it can be (${how})`, withClock(T0, async () => {
+      const w = await world(how);
+      await w.work(0.5);
+      const shown = await listed(w);
+      assert.ok(shown.includes(S2) && !shown.includes(LATE), "the other is Merged");
+      assert.ok(shown.includes(BOOTY), "it stays as it is");
+      assert.deepEqual([await w.files(BOOTY), await w.releases(BOOTY), await w.files(S1), await w.releases(S1)], [1, 1, 0, 0]);
+      w.fails.on = false;
+      await w.work(2);
+      assert.deepEqual(await listed(w), [S1, S2].sort());
+      assert.deepEqual([await w.files(BOOTY), await w.files(S1), await w.releases(S1)], [0, 1, 1]);
+      const { availability, localFile } = item(w, S1)!.fields as Record<string, unknown>;
+      assert.deepEqual([availability, localFile], ["yes", "yes"]);
+    }));
+
+    it(`is left out after three tries, and said so once in the log (${how})`, withClock(T0, async () => {
+      const w = await world(how);
+      await w.work(1.5);
+      assert.equal(w.said(), 0, "tried again the next day");
+      await w.work(12);
+      assert.equal(w.said(), 1);
+      assert.deepEqual([await w.files(BOOTY), await w.releases(BOOTY)], [1, 1]);
+    }));
+  }
+
+  it("never holds a run whose twins were found before their titles were kept", withClock(T0, async () => {
+    const w = await world("StashDB fails");
+    const phase = async () => (JSON.parse((await w.h.kv.get("theporndb/merge/pass"))!) as { phase: string }).phase;
+    while ((await phase()) === "propose") {
+      const step = await thePornDBMergeTask.step(w.h, Date.now(), undefined);
+      mock.timers.setTime(Date.now() + (step.continueInMs ?? 0));
+    }
+    for (const key of await w.h.kv.list("theporndb/merge/titles/")) await w.h.kv.delete(key);
+    await w.work(0.5);
+    const shown = await listed(w);
+    assert.ok(shown.includes(S2) && shown.includes(BOOTY));
+  }));
+
+  it("waits while Ether writes nothing at all, and is no try", withClock(T0, async () => {
+    const w = await world("late");
+    w.fails.on = false;
+    w.fails.all = true;
+    await w.work(5);
+    assert.deepEqual(await listed(w), [BOOTY, LATE].sort());
+    assert.deepEqual([await w.files(BOOTY), await w.releases(BOOTY), w.said()], [1, 1, 0]);
+    w.fails.all = false;
+    await w.work(0.5);
+    assert.deepEqual(await listed(w), [S1, S2].sort(), "the run itself goes on, no daily check later");
+  }));
+});
+
+describe("a Merge while a search is scrolled", () => {
+  const FIND = "query FindScenes($filter: FindFilterType) { findScenes(filter: $filter) { scenes { id } } }";
+  for (const sort of ["title", "random_5"]) {
+    it(`never shows the StashDB twin of a Scene shown before, and shows it in that one's place on its page (${sort})`, withClock(T0, async () => {
+      const held = Array.from({ length: 9 }, (_, i) => scene(i + 1, `Booty Call ${i + 1}`, `2026-12-0${i + 1}`));
+      const twinOf = (id: string) => `0193a6c2-6a4f-7c11-9e0a-0000000000${id.slice(5, 7)}${String(held.findIndex((s) => `tpdb-${s.id}` === id)).padStart(2, "0")}`.replace(/[^0-9a-f-]/g, "0");
+      const w = await install(held);
+      const page = async (n: number) => {
+        mock.timers.setTime(Date.now() + 3_000);
+        return ((await as(w, "12", () => stashGraphQL(w, "FindScenes", FIND, { filter: { q: "booty call", page: n, per_page: 3, sort, direction: "ASC" } }, "12"))).findScenes as { scenes: { id: string }[] }).scenes.map((s) => s.id);
+      };
+      const merge = async (id: string) => {
+        const from = held.find((s) => `tpdb-${s.id}` === id)!;
+        assert.ok(await mergeIntoStashDB(w.h, id, { ...stashBooty(), id: twinOf(id), title: from.title, release_date: from.date! }, Date.now()));
+      };
+      const first = await page(1);
+      await merge(first[1]!);
+      const second = await page(2);
+      await merge(second[0]!);
+      await merge(first[2]!);
+      assert.deepEqual(await page(2), [twinOf(second[0]!), second[1], second[2]], "asked again");
+      const shown = [...first, ...second, ...(await page(3)), ...(await page(4))];
+      assert.equal(shown.length, 9);
+      assert.equal(new Set(shown).size, 9);
+      for (const id of [first[1]!, first[2]!, second[0]!]) assert.ok(!shown.includes(twinOf(id)));
+    }));
+  }
+});
+
 describe("a StashDB twin the Owner's What to import leaves out", () => {
   it("is not Merged into: the ThePornDB Scene stays as it is, with its history", withClock(T0, async () => {
     const w = await install([booty]);

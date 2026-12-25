@@ -18,6 +18,8 @@ import { runBackgroundWork, STASH_GRAPHQL, stashGraphQL, thePornDBInstall, withC
 import { handle } from "../src/plugin.ts";
 import type { TpdbScene, TpdbSite } from "../src/theporndb/client.ts";
 import { THEPORNDB_KEY_SECRET } from "../src/theporndb/key.ts";
+import { keepThePornDBScenes } from "../src/theporndb/keep.ts";
+import { sceneFromThePornDB } from "../src/theporndb/source.ts";
 import { askThePornDB } from "../src/theporndb/on-demand.ts";
 
 const site = (n: number, name: string): TpdbSite => ({ uuid: tpdbUuid(n, 1), id: n, parent_id: null, network_id: null, name, url: null });
@@ -136,6 +138,18 @@ describe("A list in another order than its source's, scrolled while its Scenes a
       assert.deepEqual((await find(w, 1)).scenes.map((s) => s.title), oldestFirst.slice(0, 20), "opened again, the whole list in the app's order");
     }));
 
+    it(`shows each Scene of a search once in random order, every page full, with ${sources}`, withClock(LOOKUP_T0, async () => {
+      const w = install(sources);
+      const shown: string[] = [];
+      for (let page = 1; page <= 7; page++) {
+        const { scenes } = (await stashGraphQL(w, "FindScenes", SCENES, { filter: { q: "rooftop", page, per_page: 20, sort: "random_7" } })).findScenes as Page;
+        assert.equal(scenes.length, page < 7 ? 20 : 10, `page ${page}`);
+        shown.push(...scenes.map((s) => s.title));
+        mock.timers.setTime(Date.now() + 3_000);
+      }
+      assert.deepEqual([...shown].sort(), [...oldestFirst].sort());
+    }));
+
     it(`counts more than it has shown until the source has no more, with ${sources}`, withClock(LOOKUP_T0, async () => {
       const w = install(sources);
       let shown = 0;
@@ -149,7 +163,7 @@ describe("A list in another order than its source's, scrolled while its Scenes a
   }
 
   for (const sources of ["ThePornDB alone", "StashDB alone"] as const) {
-    for (const [sort, direction] of [["title", "ASC"], ["date", "ASC"], ["title", "DESC"]] as const) {
+    for (const [sort, direction] of [["title", "ASC"], ["date", "ASC"], ["title", "DESC"], ["random_7", "ASC"], ["random", "DESC"]] as const) {
       for (const list of ["studios", "performers", "tags"] as const) {
         it(`scrolls a page of ${list} by ${sort} ${direction}, each page full and each Scene once, with ${sources}`, withClock(LOOKUP_T0, async () => {
           // In a title order that is not the source's, by date; the Performer in every one.
@@ -188,17 +202,17 @@ describe("A list in another order than its source's, scrolled while its Scenes a
   }
 });
 
-describe("A Studio's page by title, scrolled while the Catalogue is importing", () => {
+describe("A Studio's page, scrolled while the Catalogue is importing", () => {
   const LISTED = "query FindScenes($filter: FindFilterType, $scene_filter: SceneFilterType) { findScenes(filter: $filter, scene_filter: $scene_filter) { count scenes { title } } }";
-  for (const imported of [2_300, 30_000]) {
-    it(`shows every Scene, each page full, with ${imported} Scenes of other Studios added after each page`, withClock(LOOKUP_T0, async () => {
+  for (const [sort, imported] of [["title", 2_300], ["title", 30_000], ["random_7", 2_300], ["random_7", 30_000]] as const) {
+    it(`by ${sort} shows every Scene, each page full, with ${imported} Scenes of other Studios added after each page`, withClock(LOOKUP_T0, async () => {
       const w = thePornDBInstall();
       const nights = Array.from({ length: 200 }, (_, i): LookupScene => ({ n: 301 + i, title: `Night ${String((i * 77) % 200).padStart(3, "0")}`, date: new Date(Date.UTC(2026, 10, 30 - i)).toISOString().slice(0, 10), studio: "harbour", withPerformer: false, withTag: false }));
       w.tpdb.scenes = nights.map(tpdbOf);
       w.tpdb.sites = [harbour, dawn];
       const shown: string[] = [];
       for (let page = 1; page <= 5; page++) {
-        const { scenes } = (await stashGraphQL(w, "FindScenes", LISTED, { filter: { page, per_page: 40, sort: "title", direction: "ASC" }, scene_filter: { studios: { value: [`tpdb-${harbour.uuid}`], modifier: "INCLUDES", depth: 0 } } })).findScenes as { scenes: { title: string }[] };
+        const { scenes } = (await stashGraphQL(w, "FindScenes", LISTED, { filter: { page, per_page: 40, sort, direction: "ASC" }, scene_filter: { studios: { value: [`tpdb-${harbour.uuid}`], modifier: "INCLUDES", depth: 0 } } })).findScenes as { scenes: { title: string }[] };
         assert.equal(scenes.length, 40, `page ${page}`);
         shown.push(...scenes.map((s) => s.title));
         const held = w.h.storedItems(KIND)[0]!;
@@ -213,6 +227,26 @@ describe("A Studio's page by title, scrolled while the Catalogue is importing", 
       assert.deepEqual(shown.sort(), nights.map((s) => s.title).sort());
     }));
   }
+});
+
+describe("A Studio of more Scenes than a random order holds", () => {
+  it("is shown whole in random order, each Scene once, though only its last pages are still fetched", withClock(LOOKUP_T0, async () => {
+    const LISTED = "query FindScenes($filter: FindFilterType, $scene_filter: SceneFilterType) { findScenes(filter: $filter, scene_filter: $scene_filter) { count scenes { title } } }";
+    const w = thePornDBInstall();
+    const nights = Array.from({ length: 3_600 }, (_, i): LookupScene => ({ n: 1_001 + i, title: `Night ${i}`, date: new Date(Date.UTC(2026, 10, 30 - i)).toISOString().slice(0, 10), studio: "harbour", withPerformer: false, withTag: false }));
+    w.tpdb.scenes = nights.map(tpdbOf);
+    w.tpdb.sites = [harbour, dawn];
+    await keepThePornDBScenes(w.h, nights.slice(0, 3_400).map((s) => sceneFromThePornDB(tpdbOf(s))), Date.now());
+    mock.timers.setTime(Date.now() + 60_000);
+    const shown: string[] = [];
+    for (let page = 1; page <= 36; page++) {
+      const { scenes } = (await stashGraphQL(w, "FindScenes", LISTED, { filter: { page, per_page: 100, sort: "random_7" }, scene_filter: { studios: { value: [`tpdb-${harbour.uuid}`], modifier: "INCLUDES", depth: 0 } } })).findScenes as { scenes: { title: string }[] };
+      assert.equal(scenes.length, 100, `page ${page}`);
+      shown.push(...scenes.map((s) => s.title));
+      mock.timers.setTime(Date.now() + 60_000);
+    }
+    assert.equal(new Set(shown).size, 3_600);
+  }));
 });
 
 describe("ThePornDB's Background work after a Viewer's request", () => {
