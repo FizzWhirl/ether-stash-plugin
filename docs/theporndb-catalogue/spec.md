@@ -614,9 +614,11 @@ Scene. A key removed leaves its Scenes in place, no longer synced.
   Scene from its own source through `CatalogueSources`. ThePornDB's pace pauses the scan
   (`continueInMs`); a cooldown or failure leaves the file for the next scan. The weekly relook asks
   ThePornDB, one file a request, for the Local Scenes StashDB has nothing for.
-  As built (#166): every Scene's item is built and written by `catalogue/write-scenes.ts`. A
-  ThePornDB Scene's is built by its keep alone; a Release found, a Pack's Match or check, a Local
-  file gone and a Recheck write the item Ether holds again, so StashDB's Performers and Tags stay.
+  As built (#166): a Catalogue Scene's item is built by `catalogue/write-scenes.ts`, a ThePornDB
+  Scene's from ThePornDB's answer by its keep alone. A Release found, a Pack's Match or check, a Local
+  file gone and a Recheck write the item Ether holds again (`rewriteHeld`, read just before the write),
+  so StashDB's Performers and Tags stay and a Merged Scene stays hidden. A Scene Ether does not write
+  in time has its page tried again, and is left out after three tries, none counted while Ether writes nothing.
   As built (the final review): a ThePornDB hit goes through the keep (`writeSceneWithFile`,
   `local/scene-with-file.ts`: Tags as StashDB's, `theporndb/held` set so the sync keeps it
   current); with both keys a hit StashDB holds by a strict twin (`strictTwin`, the Merge's test:

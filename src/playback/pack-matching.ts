@@ -327,7 +327,7 @@ export async function writeAssigned(host: Host, sources: CatalogueSources, queue
     // Recheck and not "Newly prepared" (`settle`'s `packMatch`). An NZB waits for its check
     // (`pack-checks.ts`), a torrent no debrid service holds for Play.
     const makes = !nzb && !uncached && !wasAvailable;
-    await writeReleases(host, id, makes ? { cause: "packMatch", scene: { ...scene, filters, shown: false } } : null, () => store.update(id, (latest) =>
+    await writeReleases(host, id, makes ? { cause: "packMatch", scene: { stash: scene.stash, filters, shown: false } } : null, () => store.update(id, (latest) =>
       nzb || uncached
         ? {
           // What a search found stays as it was: an incomplete file or a Pack put aside leaves the

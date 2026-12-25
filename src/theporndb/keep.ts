@@ -11,9 +11,10 @@
 //   leaves out (`keepScene`), and Scenes dated after today unless the Owner lists those
 //   (`readShowUpcoming`): a later fetch of the same Scene keeps it once its day has come.
 // - **A Performer StashDB holds too** is written as StashDB's (`performer-pairs.ts`), with a StashDB key.
-// - **This is where a ThePornDB Scene's item is built** (`catalogue/write-scenes.ts` writes it); every
-//   other write of one starts from the item Ether holds, so it keeps the Performers and Tags named here.
-//   One Ether refuses is left out alone (`Kept.refused`).
+// - **This is where a ThePornDB Scene's item is built** (`catalogue/write-scenes.ts` writes it). Any
+//   other change of one starts from the item Ether holds then (`rewriteHeld`; the Merge hides it), so
+//   it keeps the Performers and Tags named here. One Ether refuses is left out alone; one it does not
+//   write in time fails the keep, the others written, so the page is kept again, three times at most.
 // - **Names by id.** StashFlow asks for a Scene list by a Studio's or Performer's id and the
 //   adapter filters Scenes by name (`stash/scenes.ts`); StashDB answers its own ids' names, and
 //   ThePornDB's are remembered here as their Scenes are kept (`thePornDBNames`), so a Viewer's list
@@ -186,8 +187,6 @@ export const NEW_SCENE_WITHIN_MS = 2 * 24 * 60 * 60 * 1000;
 export interface Kept {
   written: KindItemInput[];
   leftOut: number;
-  /** The ids of the Scenes Ether did not take, the rest of their page written. */
-  refused: string[];
   /** With `inPlace`: the ids of StashDB's Scenes standing in for the Scenes left out because StashDB holds them, that the Catalogue holds now (`keepStashDbInPlace`). */
   inPlace: string[];
   /** The ids of the Scenes on creator sites the Owner does not keep (`isCreatorSite`), kept for a Local file or not. */
@@ -241,17 +240,16 @@ export async function keepThePornDBScenes(host: Host, given: StashScene[], nowMs
   const unpaired = new Set(wanted.filter((s) => s.performers.some(({ performer }) => performers.unasked.has(performer.id))).map((s) => s.id));
   const failure = stashdb.failure ?? performers.failure;
   const inPlace = options.inPlace && held.size > 0 ? await keepStashDbInPlace(host, [...held.values()], filters, nowMs) : [];
-  if (wanted.length === 0) return { written: [], leftOut: given.length, refused: [], inPlace, creatorSites, unchecked, unpaired, failure };
+  if (wanted.length === 0) return { written: [], leftOut: given.length, inPlace, creatorSites, unchecked, unpaired, failure };
   const named = wanted.map((each) => withStashDbPerformers(each, performers.twins));
   const items = new Map((await writeScenes(host, named, { filters, local })).map((item) => [item.id, item]));
-  const refused = wanted.filter((s) => !items.has(s.id)).map((s) => s.id);
   if (options.newScenes) {
     const isNew = (s: StashScene) => nowMs - Date.parse(s.created) <= NEW_SCENE_WITHIN_MS;
     await queueForPrewarm(host.kv, named.filter((s) => items.has(s.id)).map((scene) => ({ scene, item: items.get(scene.id)!, isNew: isNew(scene) })), ahead ? PREWARM_PER_SYNC : 0, nowMs);
   }
   if (items.size > 0) await Promise.resolve(host.kv.put(HELD_KEY, "1")).catch(() => undefined);
   await rememberNames(host, wanted.filter((s) => items.has(s.id)));
-  return { written: [...items.values()], leftOut: given.length - wanted.length, refused, inPlace, creatorSites, unchecked, unpaired, failure };
+  return { written: [...items.values()], leftOut: given.length - wanted.length, inPlace, creatorSites, unchecked, unpaired, failure };
 }
 
 /**

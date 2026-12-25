@@ -31,7 +31,7 @@
 
 import type { CatalogueFilters } from "../catalogue/filters.ts";
 import { sceneToItem, SCENE_LEVEL } from "../catalogue/item.ts";
-import { writeItem } from "../catalogue/write-scenes.ts";
+import { KIND } from "../catalogue/kind.ts";
 import type { Host, KindItemInput } from "../host.ts";
 import type { StashDB, StashScene } from "../stashdb/client.ts";
 import { catalogueSources } from "../catalogue/sources.ts";
@@ -39,7 +39,7 @@ import { LocalSceneDetailsStore, type Guess, type LocalSceneDetails } from "./de
 import { addPendingMerge } from "./fold-merges.ts";
 import { markHidden } from "./hidden.ts";
 import { bestFirst } from "./pictures.ts";
-import { guessedDetails, hiddenFromLists, writeLocalScene } from "./scenes.ts";
+import { guessedDetails, hiddenFromLists, kindsOf, writeLocalScene } from "./scenes.ts";
 import { localSceneIdOf, LocalFileStore, type LocalFileRecord } from "./store.ts";
 
 /** A deleted StashDB Scene's details, as a Local Scene's, every one filled marked Guessed. */
@@ -121,7 +121,7 @@ export async function deletedScenesLeave(host: Host, db: StashDB, ids: string[],
     }
     const heir = presentThenMissing(shown)[0];
     if (!heir) continue;
-    await writeItem(host, hiddenItem(id, scene, filters));
+    await kindsOf(host).upsert(KIND, [hiddenItem(id, scene, filters)]);
     await addPendingMerge(host.kv, { from: id, to: heir.sceneId!, at: now, deleted: true });
     await markHidden(host.kv, id);
     kept.add(id);

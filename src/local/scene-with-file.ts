@@ -19,9 +19,8 @@ import { keepThePornDBScenes } from "../theporndb/keep.ts";
  */
 export async function writeSceneWithFile(host: Host, scene: StashScene, filters: CatalogueFilters, now = Date.now()): Promise<void> {
   if (isThePornDbId(scene.id)) {
-    const kept = await keepThePornDBScenes(host, [scene], now, { localFiles: [scene.id] });
-    if (kept.written.length > 0) return;
-    throw new Error(`ThePornDB's Scene ${scene.id} was not kept: ${kept.refused.length > 0 ? "Ether did not take it" : "it was Merged or deleted meanwhile"}`);
+    if ((await keepThePornDBScenes(host, [scene], now, { localFiles: [scene.id] })).written.length > 0) return;
+    throw new Error(`ThePornDB's Scene ${scene.id} was not kept: it was Merged or deleted meanwhile, or Ether did not take it`);
   }
   await writeScene(host, scene, { filters, local: new Set([scene.id]) });
 }

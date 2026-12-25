@@ -22,15 +22,14 @@
 // store, so the same file found again (same contents, same id) brings it back.
 
 import { keepScene, readFilters, withoutScopeDate } from "../catalogue/filters.ts";
-import { heldSceneItem } from "../catalogue/held-item.ts";
 import { isLocalSceneId, sourceOfId } from "../catalogue/scene-id.ts";
 import { KIND, kindsOf } from "../catalogue/kind.ts";
-import { rewritten, withTagsOf, writeItem, writeScene } from "../catalogue/write-scenes.ts";
+import { rewriteHeld, withTagsOf, writeScene } from "../catalogue/write-scenes.ts";
 import type { Host } from "../host.ts";
 import { kvRecords } from "../kv-records.ts";
 import { ReleaseStore } from "../playback/store.ts";
 import type { CatalogueSources } from "../catalogue/sources.ts";
-import { isHiddenFromLists } from "./file-marks.ts";
+import type { StashScene } from "../stashdb/client.ts";
 import { LocalFileStore } from "./store.ts";
 
 /** Scenes whose last Local file went but whose StashDB fetch failed: tried again next scan. */
@@ -62,10 +61,6 @@ async function reapply(host: Host, sceneId: string, options: LeaveOptions): Prom
   if ((await new LocalFileStore(host.kv).forScene(sceneId)).length > 0) return true;
   const source = options.sources?.forId(sceneId);
   if (!source) return false;
-  // A ThePornDB Scene's item is written from the one Ether holds (`catalogue/write-scenes.ts`). One it
-  // does not hold has nothing to leave, and one Merged into StashDB's meanwhile stays, hidden.
-  const held = sourceOfId(sceneId) === "theporndb" ? await heldSceneItem(host, sceneId) : null;
-  if (sourceOfId(sceneId) === "theporndb" && (!held || isHiddenFromLists(held))) return true;
   let scene;
   try {
     scene = await source.scene(sceneId);
@@ -73,13 +68,17 @@ async function reapply(host: Host, sceneId: string, options: LeaveOptions): Prom
     return false;
   }
   const filters = await readFilters(host);
-  if (scene && held) scene = withTagsOf(held, scene);
-  if (!scene || scene.deleted || (!keepScene(scene, withoutScopeDate(filters)) && !(await heldByMissing(host, sceneId, options)))) {
-    await kindsOf(host).delete(KIND, [sceneId]);
+  const byMissing = await heldByMissing(host, sceneId, options);
+  const keeps = (s: StashScene | null) => !!s && !s.deleted && (byMissing || keepScene(s, withoutScopeDate(filters)));
+  if (sourceOfId(sceneId) === "theporndb") {
+    // One not held has nothing to leave, and one Merged into StashDB's meanwhile stays, hidden.
+    const available = (await new ReleaseStore(host).availability([sceneId])).has(sceneId);
+    if ((await rewriteHeld(host, sceneId, { available, local: false }, (held) => keeps(scene && withTagsOf(held, scene)))) !== "leftOut") return true;
+  } else if (scene && keeps(scene)) {
+    await writeScene(host, scene, { filters, local: new Set() });
     return true;
   }
-  if (held) await writeItem(host, rewritten(held, { available: (await new ReleaseStore(host).availability([sceneId])).has(sceneId), local: false })!);
-  else await writeScene(host, scene, { filters, local: new Set() });
+  await kindsOf(host).delete(KIND, [sceneId]);
   return true;
 }
 
