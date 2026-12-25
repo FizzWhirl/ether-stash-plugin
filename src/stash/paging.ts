@@ -36,7 +36,7 @@ import { inTime } from "./criteria.ts";
 import { countKey, dropLibrary, estimateScenes, exactCount, libraryHolds, libraryOf, positiveTerms, releasedRanges, scenesBetween, walkCount, WALK_FROM, type Library } from "./estimates.ts";
 import { rememberCount, saveExact } from "./exact.ts";
 import { fieldSortColumn, parseFieldSort } from "./field-sort.ts";
-import { forget, keep, recall, type Mode, type Position, type Remembered } from "./positions.ts";
+import { forget, keep, nearestPlace, recall, recallPlaces, scrollStamp, type Mode, type Position, type Remembered } from "./positions.ts";
 import { randomPage } from "./random-scenes.ts";
 import { browser, byIds, cursors, excludedHits, learnRefPrefix, lessLeftOut, listsWith, MAX_BROWSE, refusedCursor, seekCursor, textRows, unbase64url, type Browse, type Item, type LeftOut } from "./scene-browse.ts";
 
@@ -82,6 +82,8 @@ interface Paging {
   finish?: KindBrowseQuery;
   /** Scenes left out here, more than one browse can leave out (`LeftOut`); `keep` leaves them out too. */
   leftOut?: LeftOut;
+  /** The places reached in the library as it was before are gone on from (`recallPlaces`): not of a scroll, or a list with no stamp. */
+  carries?: boolean;
   /** When the answer is due: a list with Scenes left out is read on until its page is full, and refused past this. */
   answerBy?: number;
 }
@@ -260,16 +262,52 @@ export function listsGrew(host: Host, grew: boolean): void {
   else grown.delete(host);
 }
 
+/** Browses a page may take before the places it reached are saved, so that one refused on the way goes on from there. */
+const SAVE_EVERY = 5;
+
 /**
- * A page of a list by its count as it is now, for one with no library stamp: `total` as Ether gives
- * it (null: Ether is asked no total of such a list, `Paging.count`). Its places are Ether's cursors,
+ * From the nearest place known to where the page asked starts, in as large reads as Ether gives, for
+ * a list Ether answers with nothing left out here: its rows are the list's. Stops short of the
+ * list's last page, which is read as any other.
+ */
+async function skipTo(browse: Browse, p: Paging, r: Remembered, page: number, limit: number, save: () => Promise<void>): Promise<void> {
+  const { known } = r;
+  let at = nearestPlace(known, page);
+  let most = Math.floor(MAX_BROWSE / limit);
+  let ends = false;
+  for (let reads = 1; at >= 0; reads++) {
+    const from = known[at]!;
+    const pages = Math.min(most, page - 1 - at);
+    // One page more is read as any other, with its count.
+    if (pages < (ends ? 1 : 2) || from.skip > 0 || from.phase !== 1) return;
+    const got = await browse({ ...p.base, limit: pages * limit, ...(from.cursor ? { cursor: from.cursor } : {}), total: "none" });
+    if (got.items.length < pages * limit || !got.nextCursor) {
+      // The list ends in these: up to its last page.
+      const whole = Math.ceil(got.items.length / limit) - 1;
+      if (ends || whole < 1) return;
+      ends = true;
+      most = whole;
+      continue;
+    }
+    at += pages;
+    known[at] = { cursor: got.nextCursor, skip: 0, phase: 1 };
+    if (ends) return;
+    if (reads % SAVE_EVERY === 0) await save();
+  }
+}
+
+/**
+ * A page of a list by its count as it is now, for one with no library stamp, or with places reached
+ * before the library changed (`Remembered.older`): `total` as Ether gives it (null: Ether is asked no total of such a list, `Paging.count`). Its places are Ether's cursors,
  * each right after a Scene, so Scenes that came in before them leave the pages after with fewer than the count says,
  * and a remembered end short of it. Read back from the end, as many Scenes as the page starts before
  * it; from the list's top when no place that far back is known.
  */
 async function pageByCount(host: Host, browse: Browse, p: Paging, known: Remembered["known"], page: number, limit: number, total: number | null): Promise<{ items: Item[]; total: number | null }> {
   const offset = (page - 1) * limit;
-  const whole = { ...p, batch: MAX_BROWSE };
+  // A walked list is Ether's to answer once Ether counted it.
+  const { finish, ...own } = p;
+  const whole: Paging = { ...own, batch: MAX_BROWSE, ...(finish ? { base: finish } : {}) };
   if (total !== null) {
     const want = total - offset;
     if (want <= 0) return { items: [], total };
@@ -292,7 +330,9 @@ async function pageByCount(host: Host, browse: Browse, p: Paging, known: Remembe
  * throws `LibraryChanged` when the library is not the stamp's.
  */
 async function pageOf(host: Host, browse: Browse, list: string, stamp: string, p: Paging, page: number, limit: number, mode: Mode, holds: () => Promise<void>): Promise<{ count: number; items: Item[]; ether: boolean }> {
-  const r: Remembered = (await recall(host, list, stamp, page)) ?? { stamp, known: [], total: 0, pages: new Map() };
+  let r: Remembered = (await recall(host, list, stamp, page)) ?? (p.carries ? await recallPlaces(host, list, stamp, page) : undefined) ?? { stamp, known: [], total: 0, pages: new Map() };
+  // Read from the top again, the list is as it is now, each page after the one before it.
+  if (page <= 1 && r.older) r = { stamp, known: [], total: 0, pages: new Map() };
   // No library stamp (a list with no facets, or no Scene counts): Ether's own cursors hold whatever
   // the library does, and its count is asked again with every page; a page is never served from
   // its remembered ids (a new Scene would not show).
@@ -322,6 +362,8 @@ async function pageOf(host: Host, browse: Browse, list: string, stamp: string, p
     if (result === null) await holds();
   }
   if (result === null) {
+    const save = () => keep(host, list, r, true);
+    if (r.mode !== "walk" && mode !== "walk" && !p.leftOut) await skipTo(browse, p, r, page, limit, save);
     let start = Math.max(1, page);
     while (start > 1 && known[start - 1] === undefined) start--;
     result = [];
@@ -362,19 +404,25 @@ async function pageOf(host: Host, browse: Browse, list: string, stamp: string, p
       if (got.next === null && p.count !== undefined && !r.exact) {
         const listed = (at - 1) * limit + got.items.length;
         r.total = listed;
-        if (listed < (r.est ?? p.count) * END_CHECK_BELOW) {
-          await holds();
+        const short = listed < (r.est ?? p.count) * END_CHECK_BELOW;
+        if (short || r.older) {
+          if (short) await holds();
           if (p.finish) {
             const { sort: _s, cursor: _c, ...facets } = p.finish;
             const all = (await browse({ ...facets, limit: 1, total: "exact" })).total;
             const n = lessLeftOut(all, p.leftOut);
             if (n !== undefined && n !== listed) r.ether = true;
             r.total = n ?? listed;
+          } else if (mode !== "walk") {
+            // Ether is asked no total of it: counted by reading it.
+            const all = await collect(host, browse, { ...p, batch: MAX_BROWSE }, p.start(), Infinity, "none");
+            if (!all.next) r.total = all.items.length;
           }
         }
         r.exact = true;
         changed = true;
       }
+      if (at < page && (at - start + 1) % SAVE_EVERY === 0) await save();
     }
     if (lastAgain && (result.length !== seen.length || result.some((i, at) => i.id !== seen[at]))) {
       await holds();
@@ -391,6 +439,10 @@ async function pageOf(host: Host, browse: Browse, list: string, stamp: string, p
         if (now.items.length > result.length) result = now.items;
         if (now.total !== null) r.total = now.total;
       }
+    } else if (page > 1 && result.length < limit && (r.ether || r.exact) && (page - 1) * limit + result.length < r.total) {
+      // Ether counts more than lie before the end: they came above places reached before they did.
+      const now = await pageByCount(host, browse, p, known, page, limit, r.total);
+      if (now.items.length > result.length) result = now.items;
     }
     if (result.length > 0 && !r.pages.has(page)) {
       r.pages.set(page, result.map((i) => i.id));
@@ -498,8 +550,9 @@ async function sceneList(host: Host, query: KindBrowseQuery, page: number, perPa
   // Positions are shared between instances while the library is unchanged (a list with no facets, or
   // with no Scene counts, keeps only Ether's own cursors, which need no stamp: its count comes with
   // every page, and tells when its end has moved, `pageByCount`). A scroll's are its own.
-  const holdsFor = options.scroll ? `scroll ${options.scroll}` : lib ? (lib.stamp ?? "given") : "";
+  const holdsFor = options.scroll ? scrollStamp(options.scroll) : lib ? (lib.stamp ?? "given") : "";
   const stamp = holdsFor && `${holdsFor}${options.hiding ? `|${options.hiding}` : ""}`;
+  const carries = Boolean(stamp) && !options.scroll;
   const { col, desc } = sortParts(query);
   const ranges = releasedRanges(query);
   const { seeking } = cursors(host);
@@ -531,10 +584,10 @@ async function sceneList(host: Host, query: KindBrowseQuery, page: number, perPa
   };
   const run = async (p: Paging, mode: Mode): Promise<{ count: number; items: Item[]; ether?: boolean; lib?: Library }> => {
     try {
-      return { ...(await pageOf(host, browse, list, stamp, { ...p, ...(leftOut ? { leftOut } : {}), ...(answerBy !== undefined ? { answerBy } : {}) }, page, limit, mode, holds)), lib };
+      return { ...(await pageOf(host, browse, list, stamp, { ...p, carries, ...(leftOut ? { leftOut } : {}), ...(answerBy !== undefined ? { answerBy } : {}) }, page, limit, mode, holds)), lib };
     } catch (caught) {
       if (caught instanceof LibraryChanged) {
-        // Read the Viewer's library again, and walk the list afresh under it.
+        // Read the Viewer's library again, and the page under it, from the places reached.
         await forget(host, list, stamp);
         dropLibrary(host);
         return sceneList(host, query, page, perPage, { ...options, library: undefined, settled: true });
@@ -571,7 +624,7 @@ async function sceneList(host: Host, query: KindBrowseQuery, page: number, perPa
     walk = walkable && est !== null && est > walkFrom && est / Math.max(scope, est) >= WALK_MIN_SHARE;
     if (walk) {
       // How this list was paged before (any instance), else its estimate and the cheaper way.
-      const before = await recall(host, list, stamp, page);
+      const before = (await recall(host, list, stamp, page)) ?? (carries ? await recallPlaces(host, list, stamp, page) : undefined);
       if (before?.mode === "walk" && before.est !== undefined) count = before.est;
       else if (before?.mode === "plain" || before?.mode === "undated-last") walk = false;
       else {
