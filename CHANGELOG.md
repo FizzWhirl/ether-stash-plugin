@@ -37,7 +37,7 @@ supported. **Moving from 1.0 needs a reinstall.**
 - **JAV titles and movies** from ThePornDB, each with its own switch, off as installed.
 - **Vela, Ether's own app,** can show and play the Scenes. It stays off until you turn it on: see
   [Watching in Vela](https://github.com/FizzWhirl/ether-stash-plugin/blob/main/docs/user-guide.md#watching-in-vela).
-- **A search read as Tags** that lists less than a page goes on with the Scenes that have the words as typed.
+- **A search read as Tags** goes on with the Scenes that have the words as typed, once the Tags' own run out.
 - **Local files are looked up on ThePornDB** too, when StashDB does not know them.
 - **Search finds a Studio's Scenes** by any plain word of the Studio's name, in Kodi too.
 - **Scene type** (JAV or Movie) is a condition for Rules.
@@ -68,6 +68,7 @@ supported. **Moving from 1.0 needs a reinstall.**
   Release was found for up to an hour.
 - **Lists by your own history are whole.** Filters and sorts by plays, rating, O-count or resume stopped at
   about 250 Scenes, and the Favourite Performers filter at 256 Favourites.
+- **A parent Studio's page in StashFlow** lists its sub-studios' Scenes too, not only its own.
 - **Random order shows every Scene, once.** It repeated some and never reached others. StashFlow's Random
   Scene button gives another Scene each time, not one an hour.
 - **A list of Scenes no longer stops early** when Scenes arrive while you scroll it. In random order they come

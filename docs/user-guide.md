@@ -279,8 +279,9 @@ words such as `and`, `with` and `scenes` are ignored.
   Performer before a Studio before a Tag. A single word is a look first, then a Tag. It is a Performer only
   when it is their full name.
 - A name no Scene here has is treated as a plain word. A search that finds nothing as read is answered as
-  typed. When words read as Tags or looks, with other words, list less than a page (`garden hose`: the Tag
-  Garden), the Scenes with the words as typed follow them. StashFlow does not show how a search was read.
+  typed. When words read as Tags or looks run out of Scenes (`garden hose`: the Tag Garden), the Scenes with
+  the words as typed follow them, and the count grows. A single word that is a Tag lists that Tag alone.
+  StashFlow does not show how a search was read.
 - A new phrase asks StashDB once, which takes about a second. The answer is remembered for a day.
 - With a language model in Ether, words that were not understood can be [learned](upkeep.md#learned-words).
 
@@ -353,7 +354,8 @@ These lists are read live from the source, so they need it to be reachable.
 - **Your rating** lists those you rated first, then the rest in the usual order.
 - **Number of Scenes** for Studios and Tags under a filter works for up to 500 matches. Narrow the filter if
   there are more.
-- **"This page took too long to find"** means few rows fit among many. Try again, and it goes on from there.
+- **"This page took too long to find"** means few rows fit among many, or that StashDB or ThePornDB has not
+  answered in time. It is not the end of the list: scroll or try again, and it goes on from there.
 - **On StashDB's smaller Scopes,** a Performer or Tag is listed even when none of its Scenes is held yet.
   Opening it looks them up.
 - **With both sources,** a search for a Performer's name also asks ThePornDB, and lists those only it has

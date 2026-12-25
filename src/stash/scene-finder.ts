@@ -25,6 +25,7 @@ import { scenesCame, type CameSince } from "./paging.ts";
 import { randomSeed } from "./random-scenes.ts";
 import { featuredGenders, sceneQuery, type FindFilter, type NameLookup, type SceneContext, type ScenePlan } from "./scenes.ts";
 import { scenesWithAny } from "./by-ids.ts";
+import { browser } from "./scene-browse.ts";
 import { otherNamesOf } from "./tag-ids.ts";
 import { answering, findSearchedScenes, isTitleOf, type AnsweredBy, type Item } from "./title-search.ts";
 import type { Understood } from "./understand.ts";
@@ -52,8 +53,8 @@ export interface FinderKnown {
   featured?: string[];
 }
 
-/** A page of Scenes, and what answered it (`title-search.ts`). `fromTop`: a text search, whose pages are cut from its top. */
-export type FoundScenes = { count: number; items: Item[]; answeredBy: AnsweredBy; fromTop?: true };
+/** A page of Scenes, and what answered it (`title-search.ts`). `fromTop`: a text search, whose pages are cut from its top. `asTyped`: it ends with the Scenes of the words as typed, so those a source finds by them come onto it. */
+export type FoundScenes = { count: number; items: Item[]; answeredBy: AnsweredBy; fromTop?: true; asTyped?: true };
 
 export interface SceneFinder {
   /**
@@ -81,7 +82,12 @@ export function sceneFinder(host: Host, viewer: FinderViewer, known: FinderKnown
     tagNames: async () => (await readCounts(host, ["tags"]))?.keys("tags") ?? [],
     performerIds: known.performerIds ?? (await catalogueHasPerformerIds(host)),
     featured,
-    isNetwork: async (name: string) => ((await readCounts(host, ["network"]))?.of("network", name) ?? 0) > 0,
+    // The counts know no Scene a lookup kept since they were taken.
+    isNetwork: async (name: string) => {
+      if (((await readCounts(host, ["network"]))?.of("network", name) ?? 0) > 0) return true;
+      if (!host.kinds?.browse) return false;
+      return (await browser(host)({ facets: { network: [name] }, limit: 1, total: "none" })).items.length > 0;
+    },
     ...Object.fromEntries(Object.entries(extra).filter(([, v]) => v !== undefined)),
   });
 

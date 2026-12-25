@@ -40,6 +40,8 @@ export const STASHDB_LOOKUP_PAGE = 100;
 const BACKGROUND_PAGES = Math.ceil(BACKGROUND_SCENES / STASHDB_LOOKUP_PAGE);
 /** Scenes written at a time, at least, to fill a Viewer's page: each time the list is read again. */
 const LEAST_WRITTEN = 10;
+/** Scenes in a row at a search page's end that do not answer its words, after which no more are looked for: a page of ThePornDB's (`AskRecord.dry`). */
+const DRY_AFTER = 25;
 /** How long Background work waits for StashDB once it did not answer. */
 const UNREACHABLE_RETRY_MS = 5 * 60_000;
 
@@ -104,7 +106,7 @@ export const stashDbLookups: LookupAdapter = {
             // Ether takes about 30 ms to write a Scene (measured 2026-12-25), a full page 3 s: once the Viewer's page
             // lists full, the others are left for the next page or Background work. Only the list says when it is:
             // a Scene that may answer the words need not be on it.
-            const short = () => viewers!.short().catch(() => Infinity);
+            const short = () => viewers!.short(written.length).catch(() => Infinity);
             let most = !viewers ? Infinity : viewers.need > 0 ? viewers.need : await short();
             while (todo.length > done.length && most > 0) {
               const part = todo.slice(done.length, done.length + Math.max(most, LEAST_WRITTEN));
@@ -113,8 +115,9 @@ export const stashDbLookups: LookupAdapter = {
               if (viewers && todo.length > done.length) most = await short();
             }
             if (todo.length > done.length) return { count: got.count, scenes: got.scenes.length, written, shown: written, whole: false, settled: done, fullTo: viewers!.to };
-            // All count as shown: its search finds Scenes with any one of the words, so the next page holds hardly more that answer.
-            return { count: got.count, scenes: got.scenes.length, written, shown: [...written, ...later], whole: true, ...(later.length > 0 ? { later } : {}) };
+            // Its search finds Scenes with any one of the words, those with more of them first: once its last ones in a row do not answer, those after them do not either.
+            const dry = answering !== null && got.scenes.length > 0 && !got.scenes.slice(-DRY_AFTER).some((s) => answering.has(s.id));
+            return { count: got.count, scenes: got.scenes.length, written, shown: written, whole: true, ...(later.length > 0 ? { later, passed: later.length } : {}), ...(dry ? { dry: true as const } : {}) };
           },
           finish: async () => undefined,
         };
