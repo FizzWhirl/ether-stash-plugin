@@ -30,7 +30,8 @@
 //   on only until the page asked is full of Scenes released since its frontier, whichever source they are of
 //   (`Held.days`); a page past the first shows none released before the least far frontier
 //   (`FoundScenesAsked.frontier`, `stash/scroll.ts`). Counting the source's own Scenes alone read six pages of
-//   ThePornDB for one of StashFlow's, 13 to 16 s on live (2026-12-24, #149).
+//   ThePornDB for one of StashFlow's, 13 to 16 s on live (2026-12-24, #149). A source that refuses, or gets nowhere,
+//   leaves the scroll (`Held.out`): it is asked only once the others have no more for the page.
 // - **One request fetches a list:** it claims the ask (`fetching`, read back) and writes each page
 //   kept as it goes; another request for the same list meanwhile (StashFlow sends a Studio's strip
 //   of 24 and its grid of 30 at once) asks it to reach its page too and waits for those pages,
@@ -245,6 +246,8 @@ export interface RequestsLeft {
   left: number;
   /** One sent now is waited for until then, or `SLOW_ASK_MS`, whichever is later: a search given longer does not spend it on a source that hangs. */
   patientTo?: number;
+  /** A request that asks about many failed: the others ask about fewer (`askInGroups`). */
+  smaller?: true;
 }
 
 /** A search's first page as its source answered it, and the numbers its Scenes name (`ThePornDBPage`). */
@@ -366,26 +369,10 @@ export async function openAsks(host: Host, adapter: LookupAdapter, now: number):
 
 const turnOf = (record: AskRecord) => record.putOffAt ?? record.askedAt;
 
-/** What asking for a Scene list's Scenes did within the Viewer's request. */
-export interface FoundScenesAsked {
-  /** Scenes were kept into the list: a page that ended it before may not end it now. */
-  grew: boolean;
-  /**
-   * The list is one Studio's, Performer's or Tag's Scenes alone, of a source looked up: its count of
-   * them, when known, plus the Scenes another source's ask beside it kept (`besideList`: ThePornDB's
-   * extras beside a StashDB Studio's, Performer's or Tag's list).
-   */
-  total: number | null;
-  /** A source is asked for the list's Scenes, so it may grow as it is scrolled (`stash/scroll.ts`). */
-  asked?: true;
-  /** A source has the list and was not asked for it, its key taken off or itself failing: a scroll begun while it was goes on as one. */
-  unasked?: true;
+/** How far a list is known from the sources that take part in it. */
+export interface Known {
   /** A source's list goes on past what is fetched. */
   more?: true;
-  /** The list is one Studio's, Performer's or Tag's alone, or a search's with no Studio or Performer beside it. A page of it past the first that is not full while there is `more` is not its last. */
-  alone?: "list" | "search";
-  /** Such a search has a filter no source answers (a duration, a Tag): its first page too is read on until it is full. */
-  narrowed?: true;
   /** A source got further down the list, or settled more of its next page. */
   moved?: true;
   /**
@@ -400,6 +387,50 @@ export interface FoundScenesAsked {
   unreached?: true;
   /** A search: how many Scenes a source says it finds, when that is known and counts the words asked (`LookupAdapter.countsSearch`). */
   found?: number;
+}
+
+/** What one source did for a list (`lookUpFoundScenes`): whether it takes part from now on is the scroll's to say (`stash/scroll.ts`). */
+export interface SourceAsked extends Known {
+  source: string;
+  /** It refused (`refuses`), or could not be asked, and got no further. */
+  refused?: true;
+  /** It got no further, and not as far as the page asked needs. */
+  stalled?: true;
+  /** It takes no part (`Held.out`), and was asked as the others had no more for the page. */
+  last?: true;
+}
+
+/** How far a list is known from these sources together. */
+export function knownFrom(sources: Known[]): Known {
+  const out: Known = {};
+  for (const s of sources) {
+    for (const key of ["more", "moved", "unheard", "unreached"] as const) if (s[key]) out[key] = true;
+    if (s.frontier !== undefined && !(out.frontier !== undefined && out.frontier >= s.frontier)) out.frontier = s.frontier;
+    if (s.found !== undefined) out.found = Math.max(out.found ?? 0, s.found);
+  }
+  return out;
+}
+
+/** What asking for a Scene list's Scenes did within the Viewer's request, and how far every source asked knows it (`Known`). */
+export interface FoundScenesAsked extends Known {
+  /** Scenes were kept into the list: a page that ended it before may not end it now. */
+  grew: boolean;
+  /**
+   * The list is one Studio's, Performer's or Tag's Scenes alone, of a source looked up: its count of
+   * them, when known, plus the Scenes another source's ask beside it kept (`besideList`: ThePornDB's
+   * extras beside a StashDB Studio's, Performer's or Tag's list).
+   */
+  total: number | null;
+  /** A source is asked for the list's Scenes, so it may grow as it is scrolled (`stash/scroll.ts`). */
+  asked?: true;
+  /** A source has the list and was not asked for it, its key taken off or itself failing: a scroll begun while it was goes on as one. */
+  unasked?: true;
+  /** What each source asked did. */
+  sources?: SourceAsked[];
+  /** The list is one Studio's, Performer's or Tag's alone, or a search's with no Studio or Performer beside it. A page of it past the first that is not full while there is `more` is not its last. */
+  alone?: "list" | "search";
+  /** Such a search has a filter no source answers (a duration, a Tag): its first page too is read on until it is full. */
+  narrowed?: true;
 }
 
 /** StashFlow's GraphQL timeout: it gives up on an answer this long after sending the request. */
@@ -442,9 +473,11 @@ export function viewerAnswerBy(header: string | undefined, startedAt: number): n
 export interface Held {
   /**
    * The release days (YYYY-MM-DD, "" for none) of the Scenes the page asked would show were the list asked newest first,
-   * in order (`stash/scroll.ts`, `pageDays`).
+   * in order (`stash/scroll.ts`, `pageDays`); with those that came further up since page 1 after them when `atEnd`.
    */
-  days(): Promise<string[]>;
+  days(atEnd?: boolean): Promise<string[]>;
+  /** The sources that take no part any more as the list is scrolled (`stash/scroll.ts`). */
+  out?(): Promise<string[]>;
   /** How many Scenes are listed to the end of the page asked, counted as the page lists them. */
   listed(): Promise<number>;
   /** Whether the page asked is not listed full, of a list that grows with every Scene a source finds for it. */
@@ -494,8 +527,13 @@ export async function lookUpFoundScenes(
   const narrowed = q !== "" && given.length > 0 && !given.some((key) => (key === "studios" || key === "performers") && idsOf(criteria[key]).length > 0) ? true : undefined;
   const alone = kodiAll ? undefined : sole ? "list" : q !== "" && (given.length === 0 || narrowed) ? "search" : undefined;
   const out: FoundScenesAsked = { grew: false, total: null, ...(alone ? { alone } : {}), ...(alone && narrowed ? { narrowed } : {}) };
+  const sources: SourceAsked[] = [];
+  let extras = 0;
+  // One that takes no part any more is asked last, and only once the others have no more for the page.
+  const last = new Set(alone && page > 1 ? await held?.out?.().catch(() => []) : []);
+  const inTurn = last.size > 0 ? [...adapters].sort((a, b) => Number(last.has(a.source)) - Number(last.has(b.source))) : adapters;
   const together = q !== "" && page === 1 ? await besideTheFirst(host, adapters, q, answerBy, now) : null;
-  for (const [i, adapter] of adapters.entries()) {
+  for (const [i, adapter] of inTurn.entries()) {
     if (i === 1) await together?.send();
     const perPage = filter.per_page && filter.per_page > 0 ? filter.per_page : adapter.perPage;
     const named = (key: "studios" | "performers") => idsOf(criteria[key]).filter((id) => adapter.owns(id));
@@ -508,12 +546,14 @@ export async function lookUpFoundScenes(
     ];
     // The next source's list of it is asked beside this one, in what time this one leaves.
     const shared = sole !== null && page === 1 && held?.newestFirst === true && Boolean(adapters[i + 1]?.besideList && (await adapters[i + 1]!.connect(host).catch(() => null)));
-    const answer: AnswerDue = { by: answerBy, now, checks: { left: adapter.checksAnAnswer ?? Infinity }, ...(held ? { held } : {}), ...(alone ? { alone } : {}), ...(narrowed ? { narrowed } : {}), ...(shared ? { shared: true as const } : {}) };
+    const others = knownFrom(sources.filter((s) => !last.has(s.source)));
+    const turn = !last.has(adapter.source) ? undefined : others.more || others.unheard ? "over" : "last";
+    const answer: AnswerDue = { by: answerBy, ...(turn ? { turn } : {}), now, checks: { left: adapter.checksAnAnswer ?? Infinity }, ...(held ? { held } : {}), ...(alone ? { alone } : {}), ...(narrowed ? { narrowed } : {}), ...(shared ? { shared: true as const } : {}) };
     for (const ask of asks) {
       const search = ask.kind === "search" ? together : null;
       const asked = await answerInRequest(search && i === 0 ? search.host : host, adapter, ask, { page, perPage }, search && i === 1 ? { ...answer, ahead: search.ahead } : answer);
-      if (asked) noteFound(out, asked, ask.kind === "search" && adapter.countsSearch ? adapter.perPage * adapter.lastPage : 0);
-      else out.unasked = true;
+      noteFound(out, sources, adapter, asked, ask.kind === "search" && adapter.countsSearch ? adapter.perPage * adapter.lastPage : 0, turn);
+      if (!asked) out.unasked = true;
       const answered = asked?.late ? null : asked;
       if (sole && ask.kind !== "search" && answered?.total !== undefined) out.total = answered.total;
       if ((!answered && (page === 1 || ask.kind !== "search")) || (kodiAll && ask.kind !== "search" && answered?.total !== undefined && answered.total > perPage)) {
@@ -525,13 +565,14 @@ export async function lookUpFoundScenes(
     const beside = sole && asks.length === 0 && adapter.besideList ? await adapter.besideList(host, sole, answerBy, now).catch(() => null) : null;
     if (beside) {
       const asked = await answerInRequest(host, adapter, beside, { page, perPage }, { ...answer, beside: true });
-      if (asked) noteFound(out, asked, 0);
+      noteFound(out, sources, adapter, asked, 0, turn);
       const answered = asked?.late ? null : asked;
-      if (answered && out.total !== null) out.total += answered.kept;
+      if (answered) extras += answered.kept;
       if (!answered || (kodiAll && answered.total !== undefined && answered.total > perPage)) await leaveForBackground(host, adapter, beside, now);
     }
   }
-  return out;
+  if (out.total !== null) out.total += extras;
+  return { ...out, ...knownFrom(sources), ...(sources.length > 0 ? { sources } : {}) };
 }
 
 /**
@@ -566,16 +607,13 @@ function withHttp(host: Host, http: Host["http"]): Host {
   return view;
 }
 
-/** Adds what one ask did to what the list's asks did. `cap`: the most a source counts of a search, at which its count is not known; 0 when it does not count one. */
-function noteFound(out: FoundScenesAsked, asked: Answered, cap: number): void {
+/** Notes what one ask did; `asked` null: the source could not be asked. `cap`: the most a source counts of a search, at which its count is not known; 0 when it does not count one. */
+function noteFound(out: FoundScenesAsked, sources: SourceAsked[], { source }: LookupAdapter, asked: Answered | null, cap: number, turn: AnswerDue["turn"]): void {
+  if (!asked) return void sources.push({ source, refused: true });
   out.asked = true;
-  if (asked.more) out.more = true;
   if (asked.grew) out.grew = true;
-  if (asked.moved) out.moved = true;
-  if (asked.unheard) out.unheard = true;
-  if (asked.frontier !== undefined && !(out.frontier !== undefined && out.frontier >= asked.frontier)) out.frontier = asked.frontier;
-  if (asked.unreached) out.unreached = true;
-  if (asked.more && asked.total !== undefined && asked.total < cap) out.found = Math.max(out.found ?? 0, asked.total);
+  const { grew: _grew, kept: _kept, total, late: _late, ...known } = asked;
+  sources.push({ source, ...known, ...(turn === "last" ? { last: true } : {}), ...(asked.more && total !== undefined && total < cap ? { found: total } : {}) });
 }
 
 const LIST_KINDS = { studios: "studio", performers: "performer", tags: "tag" } as const;
@@ -617,6 +655,8 @@ interface AnswerDue {
   shared?: true;
   /** The ask is beside another source's list. */
   beside?: true;
+  /** The source takes no part any more (`Held.out`): it is not asked, or as the "last", to fill what the others leave of the page. */
+  turn?: "over" | "last";
   /** The first page of its search, asked for already (`besideTheFirst`). */
   ahead?: Promise<SearchAhead>;
 }
@@ -714,23 +754,21 @@ async function waitForFetch(host: Host, key: string, base: AskRecord, target: nu
   return latest;
 }
 
-/** What one ask did within a Viewer's request (`answerInRequest`). */
-interface Answered {
+/** What one ask did within a Viewer's request (`answerInRequest`). `frontier`: "" when its Scenes have no day. */
+interface Answered extends Omit<SourceAsked, "source" | "last" | "found"> {
   grew: boolean;
   /** The Scenes written for the ask so far. */
   kept: number;
   /** The source's count of the list. */
   total?: number;
-  /** The source's list goes on past the pages fetched. */
-  more?: true;
-  /** `FoundScenesAsked.moved`, `frontier` ("" when its Scenes have no day) and `unheard`. */
-  moved?: true;
-  frontier?: string;
-  unheard?: true;
-  /** `FoundScenesAsked.unreached`. */
-  unreached?: true;
   /** The time was spent before the source was asked. */
   late?: true;
+}
+
+/** Whether a source's failure is a refusal (its key, a cooldown, an error it answers with), not a want of time. */
+function refuses(caught: unknown): boolean {
+  const { failure, status } = (caught ?? {}) as { failure?: string; status?: number };
+  return status !== undefined || failure === "key_rejected" || failure === "cooling_down" || failure === "bad_response";
 }
 
 /**
@@ -776,7 +814,7 @@ export async function answerInRequest(
   adapter: LookupAdapter,
   given: Ask,
   asked: PageAsked,
-  { by: dueBy, now, checks, held, alone, narrowed, shared, beside, ahead }: AnswerDue,
+  { by: dueBy, now, checks, held, alone, narrowed, shared, beside, turn, ahead }: AnswerDue,
 ): Promise<Answered | null> {
   try {
     const ask = normalised(adapter, given);
@@ -797,7 +835,9 @@ export async function answerInRequest(
     const fills = alone === "search" && held && !list ? held : null;
     const byDay = alone === "list" && held && list ? held : null;
     let days: string[] | null = null;
-    const lacks: Lacks = async (through = "") => asked.perPage - (days ??= await byDay!.days()).filter((day) => day >= through).length;
+    // The last to be asked fills the page with whatever comes: its Scenes are shown out of their place.
+    const atEnd = turn === "last";
+    const lacks: Lacks = async (through = "") => asked.perPage - (days ??= await byDay!.days(atEnd)).filter((day) => atEnd || day >= through).length;
     const answered = (record: AskRecord): Answered => {
       const out = { grew: (record.kept ?? 0) > keptBefore, kept: record.kept ?? 0 };
       if (record.total === undefined) return { ...out, ...(byDay ? { unheard: true as const } : {}) };
@@ -810,6 +850,7 @@ export async function answerInRequest(
       if (!held || !underWay?.fullTo || underWay.fullTo < target || fetchedOf(adapter, record).covered >= target || (await held.listed().catch(() => target)) >= target) return record;
       return changeAsk(host, key, record, (latest) => (latest.underWay ? { ...latest, underWay: { page: latest.underWay.page, settled: latest.underWay.settled, shown: latest.underWay.shown } } : latest));
     };
+    if (turn === "over") return answered(base);
     base = await noLongerFull(base);
     const isShort = async () => fills !== null && (await fills.short().catch(() => false));
     /** Whether the source is far enough down its list for the page asked. */
@@ -817,7 +858,7 @@ export async function answerInRequest(
       if (endedOf(adapter, record)) return true;
       if (!byDay) return reaches(adapter, record, target) && !(await isShort());
       const frontier = frontierOf(adapter, record);
-      return frontier !== undefined && (await lacks(frontier).catch(() => 0)) <= 0;
+      return (atEnd || frontier !== undefined) && (await lacks(frontier).catch(() => 0)) <= 0;
     };
     /** The same of an ask another request fetches: what is held is read again as it gets further. */
     let read = "";
@@ -851,12 +892,12 @@ export async function answerInRequest(
     }
     const fetchedBefore = fetchedOf(adapter, base).fetched;
     if (wantOf(base) <= fetchedBefore) return answered(base);
-    const answerBy = beside && first && byDay && (await lacks().catch(() => 1)) <= 0 ? latestBy - BESIDE_EARLIER_MS : latestBy;
-    if (fetchingByOther(base, me)) return answered(base);
-    if (triedLately(base)) return answered(base);
+    // One that takes no part leaves time to read the list to its end.
+    const answerBy = atEnd || (beside && first && byDay && (await lacks().catch(() => 1)) <= 0) ? latestBy - BESIDE_EARLIER_MS : latestBy;
+    if (fetchingByOther(base, me) || (!atEnd && triedLately(base))) return { ...answered(base), stalled: true };
     const fetchUntil = answerBy - KEEP_MS;
     // A page in hand already needs no time to be fetched.
-    if ((ahead ? answerBy : fetchUntil) - Date.now() < LEAST_FETCH_MS) return { ...answered(base), late: true };
+    if ((ahead ? answerBy : fetchUntil) - Date.now() < LEAST_FETCH_MS) return { ...answered(base), stalled: true, late: true };
     const { fetched, covered } = fetchedOf(adapter, base);
     const want = wantOf(base);
     // Claimed before the source is asked, and read back: another request's claim written at the
@@ -865,7 +906,10 @@ export async function answerInRequest(
       fetchingByOther(latest, me) ? latest : { ...latest, triedAt: now, triedNeed: Math.max(want, latest.triedNeed ?? 0), fetching: { by: me, until: answerBy, wantTo: target } },
     );
     const claimed = (await readAsk(host, key)) ?? base;
-    if (claimed.fetching?.by !== me) return answered(await waitForFetch(host, key, claimed, target, answerBy, isFarFetched));
+    if (claimed.fetching?.by !== me) {
+      const got = await waitForFetch(host, key, claimed, target, answerBy, isFarFetched);
+      return { ...answered(got), ...(fetchedOf(adapter, got).fetched > fetched ? { moved: true as const } : {}) };
+    }
     const reader = source.reader(ask, { fetchUntil, answerBy, now, checks, ...(!list && held ? { words: held.words } : {}), ...(ahead ? { ahead } : {}) });
     const got = await fetchAndKeep(adapter, reader, { from: fetched, want, target, covered, underWay: settledOf(claimed, fetched + 1), onePage }, {
       claim: (upTo) => changeAsk(host, key, base, (latest) => ({ ...latest, triedNeed: Math.max(upTo, latest.triedNeed ?? 0) })),
@@ -916,7 +960,8 @@ export async function answerInRequest(
       const lists = (await source.laterLists?.()) ?? [];
       await changeAsk(host, key, done, (latest) => (lists.length === 0 ? { ...latest, doneAt: now } : { ...latest, lists }));
     }
-    return { ...answered(done), ...(moved ? { moved: true } : {}) };
+    if (moved) return { ...answered(done), moved: true };
+    return { ...answered(done), ...(refuses(got.failure) ? { refused: true as const } : {}), ...(endedOf(adapter, done) ? {} : { stalled: true as const }) };
   } catch {
     return null;
   }
@@ -962,10 +1007,10 @@ interface FetchHooks {
  * (`hooks.kept`), in order, until the Scenes shown reach the target (its own page's end, or a later
  * one another request waits for; a page the keep left Scenes out of is followed by the next,
  * claimed first) or a list newest first is read far enough down, a page fails or is not kept whole, the time runs out, or the list ends. Answers
- * the last page kept whole and the pages it meant to reach in the end.
+ * the last page kept whole, the pages it meant to reach in the end, and what stopped it, when something did.
  */
-async function fetchAndKeep(adapter: LookupAdapter, reader: LookupReader, reach: Reach, hooks: FetchHooks): Promise<{ pages: number; want: number }> {
-  const out = { pages: reach.from, want: reach.want };
+async function fetchAndKeep(adapter: LookupAdapter, reader: LookupReader, reach: Reach, hooks: FetchHooks): Promise<{ pages: number; want: number; failure?: unknown }> {
+  const out: { pages: number; want: number; failure?: unknown } = { pages: reach.from, want: reach.want };
   let shown = 0;
   try {
     while (out.pages < out.want) {
@@ -978,11 +1023,13 @@ async function fetchAndKeep(adapter: LookupAdapter, reader: LookupReader, reach:
       const began = Date.now();
       const got = await reader.page(page, new Set(before.settled), viewers, hooks.byDay?.lacks);
       let record = await hooks.kept(page, got);
+      out.failure = got.failure;
       if (!got.whole) break;
       out.pages = page;
       shown += joined(before.shown, got.shown).length;
       for (const after of got.next ?? []) {
         record = await hooks.kept(out.pages + 1, after);
+        out.failure = after.failure;
         if (!after.whole) return out;
         out.pages++;
         shown += after.shown.length;
@@ -1007,11 +1054,17 @@ async function fetchAndKeep(adapter: LookupAdapter, reader: LookupReader, reach:
       }
       if (out.pages < out.want && (await hooks.enough(Date.now() - began))) break;
     }
-  } catch {
+  } catch (caught) {
     // Paced, cooling down, slow or failing: what came is kept, the rest asked again later.
+    out.failure = caught;
   }
   return out;
 }
+
+const requestsOf = new WeakMap<Host, RequestsLeft>();
+
+/** The requests a host may still send for one answer (`boundedBy`); a host bounded by none has its own each time. */
+export const requestsLeft = (host: Host): RequestsLeft => requestsOf.get(host) ?? { left: Infinity };
 
 /**
  * The host with every HTTP request ending by `until` (a StashDB request of a Viewer's keep): none
@@ -1039,5 +1092,7 @@ export function boundedBy(host: Host, until: number, requests: RequestsLeft = { 
     if (time < 1) throw new Error("The Viewer's time ran out");
     return { ...request, timeoutMs: Math.min(request.timeoutMs ?? time, time) };
   };
-  return withHttp(host, { ...http, fetch: send, fetchMany: sendMany });
+  const bounded = withHttp(host, { ...http, fetch: send, fetchMany: sendMany });
+  requestsOf.set(bounded, requests);
+  return bounded;
 }

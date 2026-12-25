@@ -223,6 +223,23 @@ describe("both keys: a StashDB Studio's page with its ThePornDB twin's extra Sce
 });
 
 describe("both keys: a StashDB Performer's page with their ThePornDB twin's extra Scenes", () => {
+  it("shows all of StashDB's while ThePornDB answers nothing from the second page on", withClock(T0, async () => {
+    const w = await install(range(1, 200).filter((d) => d % 3 !== 0), range(1, 200));
+    await pairBySearch(w, 199);
+    const shown = days(await performerPage(w));
+    assert.ok(shown.includes(title(198)), "ThePornDB's among them");
+    w.tpdb.broken = () => 503;
+    for (let page = 2, asks = 0; shown.length === (page - 1) * 30 && asks < 20; asks++) {
+      mock.timers.setTime(Date.now() + 3_000);
+      const got = await performerPage(w, page).catch(() => null);
+      if (!got) continue;
+      shown.push(...days(got));
+      page++;
+    }
+    assert.deepEqual(range(1, 200).filter((d) => d % 3 !== 0 && !shown.includes(title(d))), []);
+    assert.equal(new Set(shown).size, shown.length, "none twice");
+  }));
+
   it("shows the Scenes ThePornDB has of them and StashDB lacks, newest first, each once", withClock(T0, async () => {
     const w = await install(range(1, 60).filter((d) => d % 3 !== 0), range(1, 60));
     await writePair(w.h.kv, `tpdb-${sisi.id}`, sisiRef, Date.now());

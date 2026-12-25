@@ -190,7 +190,10 @@ Scene. A key removed leaves its Scenes in place, no longer synced.
   takes a short page for the last (a search that names a Performer or Studio only while a source was not reached; a search
   with a filter no source answers, a duration say, on its first page too). A sole list newest first has a frontier for each
   source, the release day down to which its Scenes are held without a gap: a later page shows none older than the least far
-  frontier, a source is read on only until the page is full above its own, and the list ends once each is at its end. On its first page
+  frontier, a source is read on only until the page is full above its own, and the list ends once each is at its end. A source that refuses, or gets no
+  further in two asks in a row in which none does, takes no part in that scroll any more: the other's Scenes go on, it is asked again
+  once they run out, for the list's end, and the list opened again has both in order. A search with such a filter
+  says it is not found yet once at most on its first page, then shows what there is. On its first page
   ThePornDB's part ends 2 s before the answer, not 5 s, StashDB writing only what the page needs. `trending` alone, a list's name, is never looked up as a word. Both keys: a result StashDB holds
   shows as StashDB's Scene in its place, written into the Catalogue when it lacks it and What to
   import keeps it (`keepStashDbInPlace`, `keep.ts`, only for a Viewer's keep). One request
@@ -436,7 +439,7 @@ Scene. A key removed leaves its Scenes in place, no longer synced.
   Scene Matches (`stashDbSceneMatches`) when it is the paired Studio's, on the same release date,
   with a Performer in common by name, alias or credited name; with no Performers on either, the
   same title. As built (#176): the paired Studios' Scenes of the days asked about are read with the
-  StashDB client's `studioScenesOn`, 25 Studios' days a request, six requests at once. StashDB
+  StashDB client's `studioScenesOn`, 25 Studios' days a request (ten once such a request failed), six requests at once. StashDB
   failing: the keep throws and keeps nothing; in a Viewer's request it keeps what StashDB answered
   for (#156). As built (#176): a search's ThePornDB part ends 6.5 s after Ether took the request, so
   the search answers within 8 s, and one answer's checks, its search's and those of every Studio and

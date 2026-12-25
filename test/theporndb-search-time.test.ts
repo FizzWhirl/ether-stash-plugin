@@ -243,7 +243,7 @@ describe("both keys: a new search whose sources find Scenes with one of its word
     assert.equal(held(w, "Garden").length, 100);
   }));
 
-  it("says a page of a Studio's list its source failed on is not found yet, never that it is the last", withClock(T0, async () => {
+  it("says a page of a Studio's list its source failed on is not found yet, then shows what is held as its last", withClock(T0, async () => {
     const w = install([], Array.from({ length: 230 }, (_, i) => ({ ...both("Harbour", 1, 1, day(300 - i)).stash, id: `7b0c2b1e-0000-4000-8000-${String(i).padStart(12, "0")}`, title: `Harbour ${i}` })));
     w.h.secrets.delete(THEPORNDB_KEY_SECRET);
     const fetch = w.h.http.fetch;
@@ -257,7 +257,9 @@ describe("both keys: a new search whose sources find Scenes with one of its word
       later(1_000);
     }
     assert.deepEqual(got, [[40, 230], [40, 230]]);
-    await assert.rejects(ask(3), /PAGE_NOT_FOUND_YET/);
+    for (let tries = 0; tries < 2; tries++, later(1_000)) await assert.rejects(ask(3), /PAGE_NOT_FOUND_YET/);
+    const last = await ask(3);
+    assert.deepEqual([last.scenes.length, last.count], [20, 100]);
   }));
 
   it("goes on writing for the same words under a filter the page's Scenes do not meet", withClock(T0, async () => {
@@ -656,7 +658,7 @@ describe("both keys: Background work checks what a search held back", () => {
     assert.equal((await asks(w))[0]!.fetched, 10);
     w.down = true;
     later(60_000);
-    await assert.rejects(list(7), /PAGE_NOT_FOUND_YET/, "StashDB cannot say which of its Scenes it holds");
+    await list(7);
     w.down = false;
     later(6 * 60_000);
     await onlyLookups(w);

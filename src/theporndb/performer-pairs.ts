@@ -31,8 +31,9 @@
 import { sourceOfId } from "../catalogue/scene-id.ts";
 import type { CatalogueSource } from "../catalogue/source.ts";
 import type { Host } from "../host.ts";
-import { askTogether, inGroups } from "../http-many.ts";
+import { askInGroups } from "../http-many.ts";
 import { httpParts } from "../qs.ts";
+import { requestsLeft } from "../lookups/lookups.ts";
 import { StashDBError, type NamedPerformer, type StashPerformerRef, type StashScene } from "../stashdb/client.ts";
 import { personName } from "../matching/fold-name.ts";
 import { ensureTwin, readPair, writePair, type PerformerPair } from "./performer-pair-store.ts";
@@ -40,7 +41,7 @@ import { ensureTwin, readPair, writePair, type PerformerPair } from "./performer
 /** A ThePornDB Performer nothing paired is asked again after a week: StashDB may have added them. */
 export const PERFORMER_ASK_AGAIN_MS = 7 * 24 * 60 * 60_000;
 /** Performers asked of StashDB a request, by their link's id or by name. */
-const PERFORMERS_A_REQUEST = 13;
+const PERFORMERS_A_REQUEST = { size: 13, smaller: 6 };
 
 /** What a ThePornDB Performer is known by, and the facts that can show who they are. */
 export interface ThePornDBPerformerFacts {
@@ -133,7 +134,7 @@ export async function aliveStashDbPerformer(stashdb: Pick<CatalogueSource, "perf
  * The StashDB Performer each ThePornDB Performer of these Scenes surely is, by `tpdb-` id.
  * `held` is the StashDB Scene each of the Scenes kept with them surely is (one of
  * `StashDbHolds.matches`): each pairs the Performers both name. Asks StashDB for a Performer not paired yet who has a birthday or a web
- * address, once a week, `PERFORMERS_A_REQUEST` a request and several requests at once (`askTogether`).
+ * address, once a week, `PERFORMERS_A_REQUEST` a request and several requests at once (`askInGroups`).
  * When StashDB is out of reach on the way, `unasked` names the Performers left for a later keep, and
  * `failure` says why; one it answers with an error that lasts is not named, as asking again would not help.
  */
@@ -199,7 +200,7 @@ export async function stashDbPerformersOf(host: Host, stashdb: Pick<CatalogueSou
   const [linked, named] = [toAsk.filter((p) => p.identity?.stashdb), toAsk.filter((p) => !p.identity?.stashdb)];
   const ask = async (group: StashPerformerRef[]) => (group[0]!.identity?.stashdb ? byLink(group) : byName(group));
   const unasked = new Set(toAsk.map((p) => p.id));
-  const { failed } = await askTogether([...inGroups(linked, PERFORMERS_A_REQUEST), ...inGroups(named, PERFORMERS_A_REQUEST)], ask, async (group, found) => {
+  const { failed } = await askInGroups([linked, named], PERFORMERS_A_REQUEST, requestsLeft(host), ask, async (group, found) => {
     for (const [i, performer] of group.entries()) {
       unasked.delete(performer.id);
       // Another keep may have paired them meanwhile: "none" never takes its place.
