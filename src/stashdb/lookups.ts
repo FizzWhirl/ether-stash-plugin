@@ -25,6 +25,7 @@ import { keepStashDbScenes, withoutScopeDate } from "../catalogue/keep-stashdb.t
 import { readSettings, stashDbAllKept } from "../catalogue/scope.ts";
 import { isStashDbId } from "../catalogue/scene-id.ts";
 import type { Host } from "../host.ts";
+import { askTogether } from "../http-many.ts";
 import { noteLookedUp } from "../scope/seen.ts";
 import { noteNamesOf } from "../stash/known-names.ts";
 import { askNamed, askStepEnd, BACKGROUND_SCENES, boundedBy, changeAsk, isOpen, leaveForBackground, openAsks, writeAsk, type Ask, type AskRecord, type LookupAdapter, type UnpairedPage } from "../lookups/lookups.ts";
@@ -124,18 +125,23 @@ function putOff(record: AskRecord, caught: unknown): TaskStep | null {
   return null;
 }
 
-/** Keeps the Scenes of a search's page its request left (`PageKept.later`). An answer asking again would not change leaves them out. */
+/** Keeps the Scenes of a search's page its request left (`PageKept.later`), one no longer on that page asked for by its id. An answer asking again would not change leaves them out. */
 async function keepRest(host: Host, apiKey: string, { key, record }: { key: string; record: AskRecord }, rest: UnpairedPage, open: number, now: number): Promise<TaskStep> {
   let kept: string[] = [];
   try {
-    const got = await pageOf(stashdbFor(host, apiKey), record.ask, rest.page);
-    kept = await keepLookedUp(host, got.scenes.filter((s) => rest.ids.includes(s.id)), await lookupFilters(host), now);
+    const db = stashdbFor(host, apiKey);
+    const scenes = (await pageOf(db, record.ask, rest.page)).scenes.filter((s) => rest.ids.includes(s.id));
+    const moved = rest.ids.filter((id) => !scenes.some((s) => s.id === id));
+    const { failed } = await askTogether(moved, (id) => db.scene(id), (_id, s) => void (s && !s.deleted && scenes.push(s)));
+    if (failed && putOff(record, failed.reason)) throw failed.reason;
+    kept = await keepLookedUp(host, scenes, await lookupFilters(host), now);
   } catch (caught) {
     const put = putOff(record, caught);
     if (put) return put;
   }
   const done = await changeAsk(host, key, record, ({ unpaired = [], ...latest }) => {
-    const left = unpaired.filter((u) => u.page !== rest.page);
+    // A Viewer's request may have left more of the page meanwhile: they stay.
+    const left = unpaired.map((u) => (u.page === rest.page ? { ...u, ids: u.ids.filter((id) => !rest.ids.includes(id)) } : u)).filter((u) => u.ids.length > 0);
     return { ...latest, kept: (latest.kept ?? 0) + kept.length, ...(left.length > 0 ? { unpaired: left } : {}) };
   });
   return askStepEnd("StashDB", done, open - (isOpen(done) ? 0 : 1));

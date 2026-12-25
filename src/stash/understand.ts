@@ -764,7 +764,7 @@ function whoseAges(words: Word[], phrases: AgePhrase[], used: ReadonlySet<number
 const yearOf = (w: Word) => (/^(19[5-9]\d|20[0-4]\d)$/.test(w.key) ? Number(w.key) : null);
 const isQuiet = (w: Word) => w.key === "" || CONNECTORS.has(w.key) || FILLER.has(w.key) || STOP_WORDS.has(w.key);
 const isStop = (w: Word | undefined) => w !== undefined && (STOP_WORDS.has(w.key) || FILLER.has(w.key));
-const isModifier = (w: Word) => RECENT.has(w.key) || yearOf(w) !== null;
+export const isModifier = (w: Word) => RECENT.has(w.key) || yearOf(w) !== null;
 
 /** Whether every word of a run is a whole word of the Tag's name ("lesbian threesome": Threesome (Lesbian)). */
 function namedBy(tag: string, run: Word[]): boolean {

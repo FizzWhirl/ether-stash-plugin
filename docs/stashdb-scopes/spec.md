@@ -870,7 +870,9 @@ nothing held answers, StashDB having been slow, gives ThePornDB until 11 s after
 
 **As built (#199, 2026-12-25):** so does one with fewer than 10 Scenes held (`GOOD_RESULTS`), and one whose page
 is not full while ThePornDB has more and can still be asked in the shorter time. A search's request keeps only the fetched Scenes
-that may answer its words; the rest of the page is Background work's.
+that may answer its words, told by the words Ether's text search looks for (`mayMatch`, `stash/browse-match.ts`); the rest
+of the page is Background work's. One answer reads further while the page is not full; once the pages read hold as many
+Scenes as the page asks for, answering or not, the search is settled (`AskRecord.settledTo`): asked again that day it asks nothing.
 
 **As built (opt-in Performer catalogue, 2026-12-21):** added `importPerformers`
 (`"StashDB's Performers"`, bool, default `false`) in the **StashDB** tab and set-up step 2. When

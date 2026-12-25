@@ -1755,5 +1755,12 @@ Performer, Studio or Tag take StashDB ids only. No kind item field or manifest p
 - **Names StashDB's Scenes state** (Tag ids, names) are kept as they are fetched (`noteNamesOf`), so a Tag's page asks for neither: one round less.
 - **Measured on fakes** (StashDB's search 1.2 s, a round 0.45 s, 35 ms a Scene written; before, then after): two words, none right: 11.0 s and 35 StashDB requests, 1.7 s and 2. Three right on
   StashDB alone: 5.6 s, 2.2 s. StashDB's search at 4.7 s: 3 Scenes in 9.1 s, 18 in 9.4 s. A Tag of 801 by title, 1.5 s a round: 8.0 s and 4 requests, 6.5 s and 2; 3.5 s of it writes 100 Scenes.
-- **Left:** a page can still be short when StashDB is slow or its Studios are all new, and StashFlow then ends the list there until it is asked again. Not run on an Ether.
+- **One owner of Ether's text rule** (`searchTokens`, `textMatches`, `mayMatch`, `stash/browse-match.ts`): words split at every sign, as `tokenizeSearchQuery` does (same tokens as its Go for a letter, any one
+  character of the first two planes, a letter: 129,000 strings). A Scene is put off only when it lacks a word that names nothing alone or beside its neighbours, by its own names, their aliases and StashDB's known names for them.
+- **A repeat settles** (`settledTo`, `passed`). Requests to StashDB + ThePornDB in 15 hourly asks, nothing in between, 8d82920 then now: a name with 9 Scenes 69+4, 67+3; a word beside a Performer's
+  filter 70+4, 70+2; two words one in ten has 68+2 (5 Scenes shown), 16+5 (13). With Background work after each ask the last is 68+2, 75+7: more Scenes shown, and the pages read again for those put off.
+- **A StashDB that hangs** is waited for 3 s a request once a search's usual time is over (`patientTo`): 7.0 s for the 3 Scenes held.
+- **Scenes put off that left their page** are asked for by id: StashDB's six at once, ThePornDB's one a step (`UnpairedPage.moved`).
+- **Left:** a word the language model learns in the same answer (`learnInline`) is not known when the Scenes are judged: those it would add come with Background work.
+- **Left:** a page can still be short when StashDB is slow or its Studios are all new, and StashFlow then ends the list there until it is asked again; a settled one stays so for the day. Not run on an Ether.
 - No kind item field or manifest permission added.

@@ -16,7 +16,6 @@
 import type { BrowseFacetAlt, EtherBrowseQuery, KindBrowseQuery, KindItemInput } from "../host.ts";
 import { rangesAsExclusions, writeAges } from "./age-query.ts";
 import { holds } from "./number-range.ts";
-import { fold } from "./understand.ts";
 
 /** What a test reads of an item: its title, columns and fields. */
 export type BrowseItem = Pick<KindItemInput, "title" | "released" | "year" | "fields">;
@@ -97,16 +96,39 @@ export function valuesSent(query: KindBrowseQuery): number {
   return [...maps, ...groups].reduce((n, v) => n + v.length, 0);
 }
 
+/** Lower case as Go's `strings.ToLower`: letter by letter, so "İ" is one letter and "Σ" has one form. */
+const goLower = (s: string) => [...s].map((c) => [...c.toLowerCase()][0]!).join("");
+const unmarked = (s: string) => s.normalize("NFD").replace(/\p{Mn}/gu, "");
+const runs = (s: string) => s.split(/[^\p{L}\p{Nd}]+/u).filter(Boolean);
+
+/** The words of a search Ether looks for: runs of letters and digits, the first 16 (`tokenizeSearchQuery`, `pluginitems/search.go`, v0.4.2-beta.10). */
+export const searchTokens = (text: string): string[] => runs(goLower(text.normalize("NFC"))).slice(0, 16);
+
 /**
- * Ether's text search, nearly: every word starts a word of the title, a Tag, a Performer's name or
- * the Studio (the kind's title, `searchFields` and people). Ether's own ranking and stemming are
- * not modelled.
+ * The words Ether may have for an item's text: its title, `searchFields` (Tags, Studio) and people.
+ * SQLite takes accents off them; PostgreSQL's parser does not, and keeps some joined by a dot, each of which starts one of these.
  */
+function searchedWords(item: BrowseItem): string[] {
+  const text = goLower([item.title, ...["tags", "studio", "performers"].flatMap((f) => itemValues(item, f))].join("\n").normalize("NFC"));
+  return [...new Set([...runs(text).map(unmarked), ...runs(unmarked(text))])];
+}
+
+const found = (token: string, words: string[], starts: boolean) => {
+  const want = unmarked(token);
+  return words.some((w) => w === want || (starts && w.startsWith(want)));
+};
+
+/** Ether's text search: every word is one of the item's, or starts one when long enough (`searchTokenPrefix`: four letters, three for the last, which is being typed). */
 export function textMatches(text: string, item: BrowseItem): boolean {
-  const words = fold(text).split(" ").filter(Boolean);
-  if (words.length === 0) return true;
-  const hay = fold([item.title, ...itemValues(item, "tags"), ...itemValues(item, "performers"), ...itemValues(item, "studio"), ...itemValues(item, "network")].join(" ")).split(" ");
-  return words.every((w) => hay.some((h) => h.startsWith(w)));
+  const tokens = searchTokens(text);
+  const words = searchedWords(item);
+  return tokens.every((t, i) => found(t, words, [...t].length >= (i === tokens.length - 1 ? 3 : 4)));
+}
+
+/** Whether a search holding these tokens, wherever each stands in it, may find the item (`textMatches`). */
+export function mayMatch(tokens: string[], item: BrowseItem): boolean {
+  const words = searchedWords(item);
+  return tokens.every((t) => found(t, words, [...t].length >= 3));
 }
 
 /** Whether a browse lists the item: its facets (`matcher`) and its text, `query` and `excludeQuery`. */

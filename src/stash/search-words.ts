@@ -5,22 +5,24 @@
 
 import type { Host } from "../host.ts";
 import type { SearchWords } from "../lookups/lookups.ts";
+import { itemTitle } from "../catalogue/item.ts";
 import type { StashDB, StashScene } from "../stashdb/client.ts";
+import { asStashDbNames } from "../theporndb/shown-names.ts";
+import { trendingWord } from "./scenes.ts";
 import { readLearned } from "../words/learned.ts";
-import { textMatches } from "./browse-match.ts";
+import { mayMatch, searchTokens } from "./browse-match.ts";
 import { libraryReader, NoCatalogueSource, phrasesAsked, type LibraryReader } from "./directory.ts";
-import { leftoverWords, understand, type Phrase, type PhraseAnswer, type PhraseLookup } from "./understand.ts";
+import { isModifier, isQuietWord, MAX_RUN, understand, wordsOf, type Phrase, type PhraseAnswer, type PhraseLookup } from "./understand.ts";
 
 type Answers = Map<string, PhraseAnswer>;
 
-/** A Scene's names as Ether searches them (`textMatches`), aliases beside them: StashDB's name for one may be another. */
+/** A Scene's names as its item may have them, aliases and credits beside them: a source's name for one may be another's alias. */
 const asItem = (s: StashScene) => ({
-  title: s.title ?? "",
+  title: [itemTitle(s), s.title ?? "", s.code ?? ""].join("\n"),
   fields: {
     performers: s.performers.flatMap(({ as, performer }) => [performer.name, ...(performer.aliases ?? []), ...(as ? [as] : [])]),
     tags: s.tags.flatMap((t) => [t.name, ...(t.aliases ?? [])]),
     studio: s.studio?.name ?? "",
-    network: [s.studio?.parent?.name, s.studio?.network?.name].filter((n) => n !== undefined),
   },
 });
 
@@ -45,23 +47,44 @@ export function readingOf(host: Host, q: string, given: StashDB | undefined, nam
   };
   const library = libraryReader(host, given, ask);
 
-  /** The words that name nothing, which Ether searches as text; none when StashDB cannot say which those are. */
-  const readText = async (): Promise<string> => {
+  /**
+   * The words every Scene found must have, as Ether searches them: those that name nothing alone or
+   * with the words beside them. Which names the library has does not count: a Scene may be the
+   * first with one. Null when StashDB cannot say what they name.
+   */
+  const readText = async (): Promise<string[] | null> => {
+    // The list's name, when the search is asked within that list.
+    const typed = trendingWord(q).rest;
+    const known: Answers = new Map();
+    let unread = false;
     const lookup: PhraseLookup = async (phrases) => {
       if (!names) return new Map();
-      return library.lookup(phrases).catch((why: unknown) => {
+      const got = await library.lookup(phrases).catch((why: unknown) => {
         // With no StashDB key no word is read as a name.
-        if (why instanceof NoCatalogueSource) return new Map() as Answers;
-        throw why;
+        if (!(why instanceof NoCatalogueSource)) unread = true;
+        return new Map() as Answers;
       });
+      for (const [key, answer] of got) known.set(key, answer);
+      return got;
     };
     const learned = names ? await readLearned(host.kv).catch(() => undefined) : undefined;
-    // Whether the library has a Scene for a name does not count: this Scene may be its first.
-    const meant = await understand(q, lookup, async () => true, learned && learned.size > 0 ? { learned } : {});
-    return leftoverWords(q, meant).join(" ");
+    const read = (text: string, ask: PhraseLookup) => understand(text, ask, async () => true, learned && learned.size > 0 ? { learned } : {});
+    await read(typed, lookup);
+    if (unread) return null;
+    const words = wordsOf(typed);
+    const named = new Set<number>();
+    for (let from = 0; from < words.length; from++) {
+      for (let n = 1; n <= MAX_RUN && from + n <= words.length; n++) {
+        const run = words.slice(from, from + n);
+        const meant = await read(run.map((w) => w.raw).join(" "), async () => known);
+        if (meant?.text === "") for (let i = from; i < from + n; i++) named.add(i);
+      }
+    }
+    const sent = new Set(searchTokens(typed));
+    return words.flatMap((w, i) => (named.has(i) || isQuietWord(w.key) || isModifier(w) ? [] : searchTokens(w.raw))).filter((t) => sent.has(t));
   };
-  let text: Promise<string> | undefined;
-  const textOf = () => (text ??= readText().catch(() => ""));
+  let text: Promise<string[] | null> | undefined;
+  const textOf = () => (text ??= readText().catch(() => null));
 
   return {
     library,
@@ -81,8 +104,12 @@ export function readingOf(host: Host, q: string, given: StashDB | undefined, nam
         return first;
       },
       async answers(scenes) {
-        const words = await textOf();
-        return new Set(scenes.filter((s) => textMatches(words, asItem(s))).map((s) => s.id));
+        const tokens = await textOf();
+        const may = (list: StashScene[]) => list.filter((s) => tokens === null || mayMatch(tokens, asItem(s))).map((s) => s.id);
+        const out = new Set(may(scenes));
+        const others = scenes.filter((s) => !out.has(s.id));
+        // ThePornDB's are kept with StashDB's names for their Tags and Performers.
+        return others.length === 0 ? out : new Set([...out, ...may(await asStashDbNames(host, others))]);
       },
     },
   };
