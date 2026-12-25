@@ -13,9 +13,12 @@
 //   Available found with only the item in hand, and every write of a ThePornDB Scene but its keep's.
 //   ThePornDB's own answer, written as it is, would take the Scene off StashDB's Performers' pages and
 //   out of its Tags' lists; an item a job has had in hand may be from before the Scene was paired or
-//   Merged. So no caller hands one over. It never shows a hidden Scene again, nor one Merged into
-//   StashDB's.
-// - **One Scene Ether does not take loses only itself** (`writeItems`). The catalogue's walk batches
+//   Merged. So the item in hand is written only when Ether holds none and the Scene has become
+//   Available: a trending Scene Prepared ahead. One hidden, or Merged into StashDB's, when it is read
+//   is left as it is; Ether has no write on a condition, so a Merge in the instant between that read and
+//   the write is not seen.
+// - **One Scene Ether does not take loses only itself** (`writeItems`; `late-scenes.ts` for one it does
+//   not write in time). The catalogue's walk batches
 //   its writes by how long they take (`catalogue/job.ts`, `apply`) and so writes its own, from the
 //   items built here.
 //
@@ -24,16 +27,16 @@
 // (`theporndb/merge.ts`, `local/deleted.ts`).
 
 import type { Host, KindItemInput } from "../host.ts";
-import { isKeyed, kvRecords } from "../kv-records.ts";
-import { hiddenFromLists, isHiddenFromLists, LOCAL_FILE_FIELD, withLocalFile } from "../local/file-marks.ts";
+import { isHiddenFromLists, LOCAL_FILE_FIELD, withLocalFile } from "../local/file-marks.ts";
 import { LocalFileStore } from "../local/store.ts";
 import { ReleaseStore } from "../playback/store.ts";
 import type { StashScene } from "../stashdb/client.ts";
 import { mergedInto } from "../theporndb/merged.ts";
 import type { CatalogueFilters } from "./filters.ts";
 import { heldSceneItem } from "./held-item.ts";
-import { SCENE_LEVEL, sceneToItem } from "./item.ts";
+import { sceneToItem } from "./item.ts";
 import { KIND, kindsOf } from "./kind.ts";
+import { forgetLate, lateScenes, noteHeld, noteLate, writesAnother } from "./late-scenes.ts";
 
 /** What the add-on's own stores say of the Scenes being written. */
 export interface SceneStates {
@@ -88,12 +91,13 @@ export async function writeSceneAs(host: Host, scene: StashScene, { available, l
  * kept. Answers `"written"`; `"leftOut"`, with nothing written, when `keeps` says the Catalogue does
  * not keep the Scene of that item; or `"none"` when there is none to write: not held, hidden, or
  * Merged into StashDB's (noted before its item is hidden, so asked after the item is read).
+ * `inHand`: the whole item the caller has, written when Ether holds none and the Scene is Available now.
  */
-export async function rewriteHeld(host: Host, id: string, state: SceneState, keeps: (held: KindItemInput) => boolean = () => true): Promise<"written" | "leftOut" | "none"> {
-  const held = await heldSceneItem(host, id);
-  if (!held || isHiddenFromLists(held) || (await mergedInto(host.kv, [id])).size > 0) return "none";
-  if (!keeps(held)) return "leftOut";
-  await kindsOf(host).upsert(KIND, [inState(held, state)]);
+export async function rewriteHeld(host: Host, id: string, state: SceneState, { keeps = () => true, inHand }: { keeps?: (held: KindItemInput) => boolean; inHand?: KindItemInput } = {}): Promise<"written" | "leftOut" | "none"> {
+  const item = (await heldSceneItem(host, id)) ?? (state.available ? inHand : undefined);
+  if (!item || isHiddenFromLists(item) || (await mergedInto(host.kv, [id])).size > 0) return "none";
+  if (!keeps(item)) return "leftOut";
+  await kindsOf(host).upsert(KIND, [inState(item, state)]);
   return "written";
 }
 
@@ -110,33 +114,33 @@ export function withTagsOf(held: KindItemInput, scene: StashScene): StashScene {
   return { ...scene, tags: Array.isArray(tags) ? tags.map((name) => ({ id: "", name: String(name) })) : [] };
 }
 
-/** The Scenes Ether did not write in time while it wrote others: how often each, and when last. */
-const LATE_KEY = "catalogue/late-writes";
-const lateKept = kvRecords<Record<string, { tries: number; at: number }>>(isKeyed, () => ({}), { dropEmpty: true });
-/** A Scene is left out once Ether has failed to write it in time this often. */
-const LATE_TRIES = 3;
 /** Late Scenes one call waits for: each takes Ether's whole 30 s for a host call. */
 const LATE_A_CALL = 3;
-/** A Scene not late for this long is tried afresh. */
-const LATE_KEPT_MS = 7 * 24 * 60 * 60 * 1000;
 
 /**
- * Write these items at once and answer them; when Ether does not take them, one by one:
+ * Write these items at once and answer them; when Ether does not take them, one by one, answering
+ * those written:
  *
  * - **refused** (`isItemRejection`): left out, and named in the add-on's log;
- * - **not written in time**: the others are written and the failure thrown, so the caller tries its
- *   page again. After `LATE_TRIES` such tries the Scene is left out and named in the log. A try counts
- *   only while Ether writes something else (another item, or `takesWrites`), so a store that is
- *   down holds the page however long it takes, and no Scene is lost to it.
+ * - **not written in time**: left out and listed, to be tried again on its own over the next hours
+ *   (`late-scenes.ts`), and named in the log when given up. Those listed before are written after the
+ *   others, one by one, and forgotten once written.
  *
- * Answers the items written.
+ * Throws when nothing is written in time while Ether writes no other Scene either (`writesAnother`):
+ * it is down or busy, and the caller's page is held.
  */
 async function writeItems(host: Host, items: KindItemInput[]): Promise<KindItemInput[]> {
   const kinds = kindsOf(host);
-  /** Why Ether did not take them, or null when it did; any other failure is thrown on. */
+  const now = Date.now();
+  const listed = await lateScenes(host.kv);
+  const written = new Set<string>();
+  const late: { id: string; why: unknown }[] = [];
+  const untried: string[] = [];
+  /** Writes these; why Ether did not take them, or null when it did. Any other failure is thrown on. */
   const refusal = async (some: KindItemInput[]): Promise<unknown> => {
     try {
       await kinds.upsert(KIND, some);
+      for (const { id } of some) written.add(id);
       return null;
     } catch (caught) {
       if (!isItemRejection(caught) && !isTimeout(caught)) throw caught;
@@ -144,48 +148,34 @@ async function writeItems(host: Host, items: KindItemInput[]): Promise<KindItemI
     }
   };
   const leftOut = (id: string, why: unknown) => host.log?.(`Ether did not take the Scene ${id}: ${why instanceof Error ? why.message : String(why)}`);
-  const whole = await refusal(items);
-  if (whole === null) return items;
+  const oneByOne = async (some: KindItemInput[], whole?: unknown) => {
+    for (const item of some) {
+      if (late.length >= LATE_A_CALL) {
+        untried.push(item.id);
+        continue;
+      }
+      const why = whole !== undefined && some.length === 1 ? whole : await refusal([item]);
+      if (why !== null) {
+        if (isTimeout(why)) late.push({ id: item.id, why });
+        else leftOut(item.id, why);
+      }
+    }
+  };
+  const others = items.filter((i) => listed[i.id]?.due === undefined);
+  const whole = others.length > 0 ? await refusal(others) : null;
+  if (whole !== null) await oneByOne(others, whole);
+  await oneByOne(items.filter((i) => listed[i.id]?.due !== undefined));
 
-  const now = Date.now();
-  const noted = Object.fromEntries(Object.entries(await lateKept.read(host.kv, LATE_KEY)).filter(([, l]) => now - l.at < LATE_KEPT_MS));
-  const triesOf = (id: string) => noted[id]?.tries ?? 0;
-  // The Scenes late before come last, so they never keep the others waiting.
-  const inTurn = items.length === 1 ? items : [...items].filter((i) => triesOf(i.id) < LATE_TRIES).sort((a, b) => triesOf(a.id) - triesOf(b.id));
-  const written = new Set<string>();
-  const late: { id: string; why: unknown }[] = [];
-  let asked = 0;
-  for (const item of inTurn) {
-    if (late.length >= LATE_A_CALL) break;
-    asked++;
-    const why = items.length === 1 ? whole : await refusal([item]);
-    if (why === null) written.add(item.id);
-    else if (isTimeout(why)) late.push({ id: item.id, why });
-    else leftOut(item.id, why);
-  }
-  const failure = late[0]?.why ?? whole;
-  if (written.size === 0 && (late.length > 0 || inTurn.length === 0) && !(await takesWrites(host))) throw failure;
-  if (late.length > 0) {
-    for (const { id } of late) noted[id] = { tries: triesOf(id) + 1, at: now };
-    await lateKept.change(host.kv, LATE_KEY, () => noted);
-    for (const { id, why } of late) if (triesOf(id) >= LATE_TRIES) leftOut(id, why);
-    if (asked < inTurn.length || late.some(({ id }) => triesOf(id) < LATE_TRIES)) throw failure;
-  }
-  // Those given up on before and not tried now, said each time the rest of their page is done.
-  for (const { id } of items) if (!inTurn.some((i) => i.id === id)) leftOut(id, "not written in time before");
+  const lateIds = late.map((l) => l.id);
+  if (lateIds.length > 0) {
+    if (written.size === 0 && !(await writesAnother(host, [...lateIds, ...untried], listed, now))) {
+      await noteHeld(host.kv, lateIds[0]!, now);
+      throw late[0]!.why;
+    }
+    const givenUp = await noteLate(host.kv, { written: [...written], late: lateIds, untried }, now);
+    for (const { id, why } of late) if (givenUp.includes(id)) leftOut(id, why);
+  } else if (items.some((i) => listed[i.id])) await forgetLate(host.kv, [...written]);
   return items.filter((i) => written.has(i.id));
-}
-
-/** Whether Ether writes an item at all: a hidden one of no Scene's, removed at once. */
-async function takesWrites(host: Host): Promise<boolean> {
-  const id = "write-check";
-  try {
-    await kindsOf(host).upsert(KIND, [hiddenFromLists({ id, level: SCENE_LEVEL, playable: true, title: id })]);
-    await kindsOf(host).delete(KIND, [id]);
-    return true;
-  } catch {
-    return false;
-  }
 }
 
 /** Ether refused an item's content ("plugins: kind item \"<id>\": …"), not a host failure. */

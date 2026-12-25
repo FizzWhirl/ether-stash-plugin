@@ -13,8 +13,8 @@
 // - **A Performer StashDB holds too** is written as StashDB's (`performer-pairs.ts`), with a StashDB key.
 // - **This is where a ThePornDB Scene's item is built** (`catalogue/write-scenes.ts` writes it). Any
 //   other change of one starts from the item Ether holds then (`rewriteHeld`; the Merge hides it), so
-//   it keeps the Performers and Tags named here. One Ether refuses is left out alone; one it does not
-//   write in time fails the keep, the others written, so the page is kept again, three times at most.
+//   it keeps the Performers and Tags named here. One Ether refuses is left out alone, and so is one it
+//   does not write in time, which is kept again on its own later (`catalogue/late-scenes.ts`).
 // - **Names by id.** StashFlow asks for a Scene list by a Studio's or Performer's id and the
 //   adapter filters Scenes by name (`stash/scenes.ts`); StashDB answers its own ids' names, and
 //   ThePornDB's are remembered here as their Scenes are kept (`thePornDBNames`), so a Viewer's list

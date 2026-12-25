@@ -73,7 +73,7 @@ async function reapply(host: Host, sceneId: string, options: LeaveOptions): Prom
   if (sourceOfId(sceneId) === "theporndb") {
     // One not held has nothing to leave, and one Merged into StashDB's meanwhile stays, hidden.
     const available = (await new ReleaseStore(host).availability([sceneId])).has(sceneId);
-    if ((await rewriteHeld(host, sceneId, { available, local: false }, (held) => keeps(scene && withTagsOf(held, scene)))) !== "leftOut") return true;
+    if ((await rewriteHeld(host, sceneId, { available, local: false }, { keeps: (held) => keeps(scene && withTagsOf(held, scene)) })) !== "leftOut") return true;
   } else if (scene && keeps(scene)) {
     await writeScene(host, scene, { filters, local: new Set() });
     return true;

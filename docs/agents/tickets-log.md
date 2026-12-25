@@ -1595,8 +1595,11 @@ Performer, Studio or Tag take StashDB ids only. No kind item field or manifest p
   Performers and Tags stay with no read of the pairings (a KV read a Performer).
 - **The held item is read by the writer itself, just before the write.** The first build took it from callers (`held`, `justRead`): the review showed a
   Merge or a pairing landing in between undone by it. It costs an item read, and for ThePornDB a KV read of the Merges, for each change of Available.
-- **A Scene Ether does not write in time** fails its page, the others written, and is left out after three tries (`catalogue/late-writes`). A try counts only
-  when Ether writes something else: another item, or `write-check`, a hidden item removed at once. Without that check a store that is down would lose Scenes.
+- **A Scene Ether does not write in time** is listed (`catalogue/late-writes`, at most 200) and its walk goes on; the task "Scenes to save again" keeps it on
+  its own 1, 4 and 12 hours apart, then gives it up. A page is held, and no try counted, while Ether writes nothing: asked by writing another held Scene as
+  it is, its `etag` the same time spelled otherwise, as Ether skips a write that changes nothing. An item of our own for that could stay and be seen.
+  In an empty Catalogue there is no other Scene to ask by, so a page is held a day at most. The catalogue's walk has its own rule for late Scenes, unchanged.
+- **An item in hand is written when Ether holds none** and the Scene became Available: trending Scenes Prepared ahead enter the Catalogue so.
 - **The feed's creator-site Scene** was written before its keep, and stayed when the keep left it out. It is now written once, by the keep; one whose keep
   failed after its Release was stored is kept by the next try, which finds the Release and no item.
 - **Moved:** `CatalogueState`, `readState`, `emptyState`, `Run`, `Task` to `catalogue/state.ts`; `asJobHost`, `ADAPTER_ONLY` to `job-host.ts`; `kindsOf` to `catalogue/kind.ts`.

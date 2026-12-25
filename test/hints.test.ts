@@ -51,7 +51,6 @@ interface Setup {
 
 function setup({ addon = KNOWN, on = true, indexer = () => [], cached = [] }: Setup = {}) {
   const host = new MemoryHost();
-  void host.kinds.upsert(KIND, [item]);
   const fetches: HostFetchRequest[] = [];
   const searches: string[] = [];
   const h = host as unknown as Record<string, unknown>;
