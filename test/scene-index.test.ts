@@ -8,8 +8,8 @@ import { describe, it } from "node:test";
 
 import { GENDER_VALUES, keepScene, NO_FILTERS } from "../src/catalogue/filters.ts";
 import { sceneToItem } from "../src/catalogue/item.ts";
-import type { KindBrowseQuery, KindItemInput } from "../src/host.ts";
-import { sceneIndex, type IndexSource, type PageAsk, type SceneIndex, type SceneToIndex } from "../src/index/scene-index.ts";
+import type { BrowseFacetAlt, KindBrowseQuery, KindItemInput } from "../src/host.ts";
+import { LISTED_FIELDS, sceneIndex, type IndexSource, type PageAsk, type SceneIndex, type SceneToIndex } from "../src/index/scene-index.ts";
 import { rowOf } from "../src/index/row.ts";
 import { sortTitle } from "../src/index/sort-title.ts";
 import { twinKeys } from "../src/index/twins.ts";
@@ -163,16 +163,40 @@ describe("the Scene index", () => {
     }
   });
 
-  it("counts a list's Scenes by the values of a field", async () => {
+  it("counts a list's Scenes by groups of values", async () => {
     const rows = library(31, 300);
     const { index } = await filled(rows);
     const view = await index.at();
     const items = rows.map((r) => r.item(["FEMALE"]));
     const query: KindBrowseQuery = { excludeFacets: { tags: ["POV"] } };
-    const performers = [...new Set(items.flatMap((i) => (i.fields!.performerIds ?? []) as string[]))];
-    for (const [field, values] of [["performerIds", performers], ["tags", ["Blonde", "Nothing", "Red Hair", "POV"]], ["studio", ["Red Door", "Solo"]], ["ages", ["20", "30"]]] as const) {
-      const want = values.map((v) => etherAnswers(items, { ...query, allFacets: { [field]: [v] } }).count);
-      assert.deepEqual(await view.counts(field, [...values], { query, listed: ["FEMALE"] }), want, field);
+    const ids = [...new Set(items.flatMap((i) => (i.fields!.performerIds ?? []) as string[]))];
+    const groups: BrowseFacetAlt[][] = [
+      ...ids.map((id) => [{ field: "performerIds", values: [id] }]),
+      ...["Blonde", "Nothing", "Red Hair", "POV"].map((tag) => [{ field: "tags", values: [tag] }]),
+      ...["Red Door", "Solo", "Lamp Group"].map((name) => ["studio", "network"].map((field) => ({ field, values: [name] }))),
+      [{ field: "performerIds", values: ids.slice(0, 5) }, { field: "featured", values: ["Anna Lee"] }],
+      [{ field: "ages", values: ["20", "30"] }],
+      [{ field: "duration", values: ["600..1200"] }, { field: "tagCount", values: ["3"] }],
+      [],
+    ];
+    const want = groups.map((any) => (any.length === 0 ? 0 : etherAnswers(items, { ...query, anyOf: [any] }).count));
+    assert.deepEqual(await view.counts(groups, { query, listed: ["FEMALE"] }), want);
+  });
+
+  it("lists every value of a field its Scenes have, with how many", async () => {
+    const rows = library(35, 300);
+    const { index } = await filled(rows);
+    const view = await index.at();
+    const items = rows.map((r) => r.item([]));
+    for (const query of [{}, { facets: { tags: ["Blonde"] } }] as KindBrowseQuery[]) {
+      const listed = new Set(etherAnswers(items, query).ids);
+      for (const field of LISTED_FIELDS) {
+        const want = new Map<string, number>();
+        for (const item of items) if (listed.has(item.id)) for (const v of new Set([(item.fields![field] ?? []) as string | string[]].flat())) want.set(v, (want.get(v) ?? 0) + 1);
+        const { values, counts } = await view.values(field, { query });
+        assert.deepEqual(new Map(values.map((v, i) => [v, counts[i]!])), new Map([...want]), field);
+        assert.equal(values.length, want.size);
+      }
     }
   });
 

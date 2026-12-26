@@ -6,7 +6,8 @@
 //   - `at()` is the index as it stands, a state nothing written later changes; `at(mark)` is the
 //     state an earlier request saw, so the pages of one scroll are cut from the same Scenes;
 //   - on that state, `page` answers a `KindBrowseQuery` with ids in order and the exact count,
-//     `counts` says how many Scenes have each of some values, and `known` what it holds of some ids.
+//     `counts` says how many Scenes have each of some values, `values` which values there are, and
+//     `known` what it holds of some ids.
 //
 // **It answers a query as Ether's browse does** (`testing/ether-browse.ts` is the reference), but for
 // three things: a text search takes the sort it is asked (Ether ignores it; with no sort it is best
@@ -15,7 +16,7 @@
 // `known` and `status` still have it. One of the two just put may show until upkeep has folded both in.
 
 import type { CatalogueFilters } from "../catalogue/filters.ts";
-import type { Host, KindBrowseQuery, KindItemInput } from "../host.ts";
+import type { BrowseFacetAlt, Host, KindBrowseQuery, KindItemInput } from "../host.ts";
 import type { StashScene } from "../stashdb/client.ts";
 import { memoryIndex } from "./memory-index.ts";
 
@@ -63,6 +64,10 @@ export interface IndexPage {
   count: number;
 }
 
+/** The fields whose values are kept as they are written, so that `values` can list them. */
+export const LISTED_FIELDS = ["studio", "network", "tags", "performerIds"] as const;
+export type ListedField = (typeof LISTED_FIELDS)[number];
+
 /** What the index holds of one Scene. Times in Unix seconds. */
 export interface KnownScene {
   source: IndexSource;
@@ -77,8 +82,10 @@ export interface IndexView {
   /** Names this state for `at`. It is kept for `MARK_KEPT_MS` after a newer one took its place. */
   readonly mark: string;
   page(ask: PageAsk): Promise<IndexPage>;
-  /** For each value of a field (as a facet names it), how many of the list's Scenes have it. The query's sort is not read. */
-  counts(field: string, values: string[], ask: IndexAsk): Promise<number[]>;
+  /** For each group, how many of the list's Scenes have any of its values (one group is one entry of a query's `anyOf`). The query's sort is not read. Up to a few hundred groups in one call. */
+  counts(groups: BrowseFacetAlt[][], ask: IndexAsk): Promise<number[]>;
+  /** Every value of one of these fields that the list's Scenes have, with how many have it; in no order. For Background work: it goes through every value. */
+  values(field: ListedField, ask: IndexAsk): Promise<{ values: string[]; counts: number[] }>;
   /** The Scenes of these ids it holds, by id. */
   known(ids: string[]): Promise<Map<string, KnownScene>>;
 }
