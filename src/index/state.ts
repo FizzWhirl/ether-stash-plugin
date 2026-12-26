@@ -4,10 +4,13 @@
 
 import type { Host } from "../host.ts";
 import { instanceMemory } from "../instance-memory.ts";
+import { keptAnswers } from "./kept.ts";
 import { changesOf } from "./part-merge.ts";
 import type { HeadRef } from "./part-write.ts";
 import { inKeyOrder, Part } from "./part.ts";
-import { both, countRows, NONE, setBits, union, wordsFor, type Rows } from "./rows.ts";
+import { ALL, both, countBits, isList, NONE, setBits, union, wordsFor, type Counted, type Rows } from "./rows.ts";
+import { tagWords, type TagWords } from "./tag-words.ts";
+import type { SoughtWord } from "../stash/browse-match.ts";
 import type { IndexSource } from "./scene-index.ts";
 import { TWIN, type Term } from "./terms.ts";
 
@@ -60,7 +63,6 @@ interface Gone {
   /** The parts that say so, in order. */
   by: PartEntry[];
   bits: Uint32Array;
-  count: number;
 }
 
 const partsRead = instanceMemory(() => new Map<string, Part>());
@@ -125,24 +127,22 @@ export class IndexState {
     if (goesOn && before.by.length === by.length) return (this.gones[i] = before);
     const bits = goesOn ? before.bits.slice() : new Uint32Array(wordsFor(entry.n));
     for (const e of goesOn ? by.slice(before.by.length) : by) setBits(bits, readPart(this.host, e).changes.gone.get(entry.p)!);
-    const gone = { by, bits, count: both([bits], [], entry.n).count };
+    const gone = { by, bits };
     memory.set(entry.head[0], gone);
     return (this.gones[i] = gone);
+  }
+  goneCount(i: number): number {
+    const gone = this.gone(i);
+    return gone ? countBits(gone.bits) : 0;
   }
   isGone(i: number, row: number): boolean {
     const gone = this.gone(i);
     return gone !== null && ((gone.bits[row >>> 5]! >>> (row & 31)) & 1) === 1;
   }
-  private readonly offs: { rows: Rows; count: number }[] = [];
+  private readonly offs: Rows[] = [];
   /** The rows of a part no list has: those gone, and those listed as their StashDB twin. */
-  unlisted(i: number): { rows: Rows; count: number } {
-    const known = this.offs[i];
-    if (known) return known;
-    const { n } = this.entries[i]!;
-    const [gone, twins] = [this.gone(i), this.term(i, TWIN)];
-    if (gone && twins === NONE) return (this.offs[i] = { rows: gone.bits, count: gone.count });
-    const rows = union([gone?.bits ?? NONE, twins], n);
-    return (this.offs[i] = { rows, count: countRows(rows, n) });
+  unlisted(i: number): Rows {
+    return (this.offs[i] ??= union([this.gone(i)?.bits ?? NONE, this.term(i, TWIN)], this.entries[i]!.n));
   }
   /** The marks later parts gave a part's rows; null when none has any. */
   marked(i: number): Marked | null {
@@ -172,13 +172,72 @@ export class IndexState {
     else map.set(term, [row]);
   }
 
-  /** The rows of a part with a term, later marks taken in; those gone are still among them. */
-  term(i: number, term: Term): Rows {
+  /** Names what the later parts say of a part's rows: while it is the same, so is every answer the part gives. */
+  said(i: number): string {
+    return `${this.gone(i)?.by.length ?? 0}/${this.marked(i)?.key ?? ""}`;
+  }
+  private readonly shows: Counted[] = [];
+  /** The rows of a part that a list with no filter has. */
+  shown(i: number): Counted {
+    return (this.shows[i] ??= both([], [this.unlisted(i)], this.entries[i]!.n));
+  }
+
+  private tagsRead: TagWords | null = null;
+  private readonly found = new Map<string, [word: string, tags: Term[]][]>();
+  /** Every Tag of the state by the words of its name, and any others this instance has seen. */
+  tags(): TagWords {
+    if (this.tagsRead) return this.tagsRead;
+    const all = (this.tagsRead = tagWords(this.host));
+    this.entries.forEach(({ head: [blob] }, i) => {
+      if (all.parts.has(blob)) return;
+      all.parts.add(blob);
+      all.add(this.parts[i]!.names("tags"));
+    });
+    return all;
+  }
+  /** The rows of a part with a word, or with one that starts so: in the title, and anywhere. */
+  word(i: number, sought: SoughtWord): { inTitle: Rows; anywhere: Rows } {
     const part = this.parts[i]!;
-    const own = part.term(term);
+    const memory = keptAnswers(this.host);
+    const key = `${this.entries[i]!.head[0]}/${sought.starts ? "starts" : "word"}/${sought.word}`;
+    const known = [memory.get(`${key}/title`), memory.get(key)];
+    // Tags that came since have no row in this part.
+    if (known[0] && known[1]) return { inTitle: known[0].rows, anywhere: known[1].rows };
+    const { inTitle, elsewhere, full } = part.word(sought.word, sought.starts);
+    const asked = `${sought.starts}/${sought.word}`;
+    let found = this.found.get(asked);
+    if (!found) this.found.set(asked, (found = this.tags().found(sought)));
+    const tags = found.flatMap(([word, terms]) => (full.has(word) ? [] : terms));
+    const anywhere = union([inTitle, elsewhere, ...(tags.length > 0 ? part.terms(tags).values() : [])], part.n);
+    const own = (rows: Rows): Counted => ({ rows: rows !== ALL && rows.byteLength < rows.buffer.byteLength ? rows.slice() : rows, count: 0 });
+    memory.set(`${key}/title`, own(inTitle));
+    memory.set(key, own(anywhere));
+    return { inTitle, anywhere };
+  }
+
+  /** The rows of a part with a term, later marks taken in; those gone are still among them. `own`: what the part itself says, when it is read already. */
+  term(i: number, term: Term, own: Rows = this.parts[i]!.term(term)): Rows {
+    const part = this.parts[i]!;
     const marked = this.marked(i);
     if (!marked || !(part.mayBeMarked(term) || marked.byTerm.has(term))) return own;
-    return union([both([own], [marked.rows], part.n).rows, marked.byTerm.get(term) ?? NONE], part.n);
+    const memory = keptAnswers(this.host);
+    const key = `${this.entries[i]!.head[0]}/${marked.key}/term/${term}`;
+    let answer = memory.get(key);
+    if (!answer) memory.set(key, (answer = { rows: this.remarked(own, marked, term, part.n), count: 0 }));
+    return answer.rows;
+  }
+  private remarked(own: Rows, marked: Marked, term: Term, n: number): Rows {
+    const now = marked.byTerm.get(term) ?? NONE;
+    if (own === ALL || isList(own)) return union([both([own], [marked.rows], n).rows, now], n);
+    // A bitmap is copied natively, and few rows have marks.
+    const bits = own.slice();
+    for (const r of marked.rows) bits[r >>> 5]! &= ~(1 << (r & 31));
+    setBits(bits, now);
+    return bits;
+  }
+  /** Whether any row of a part may have a term. */
+  hasTerm(i: number, term: Term): boolean {
+    return this.parts[i]!.termCount(term) > 0 || (this.marked(i)?.byTerm.has(term) ?? false);
   }
   /** The marks a row has now. */
   marksOf(i: number, row: number): Term[] {

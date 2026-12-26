@@ -4,29 +4,35 @@
 //
 // Rows are numbered newest first by release date, those with no date last, then by id: the order
 // lists are asked for most is the rows' own. Its sections:
-//   - ids: the first four bytes, the other twelve, and the first four again in the order of the ids;
+//   - ids: the first four bytes, the other twelve, and the rows in the order of the ids;
 //   - number fields: a column by row, and the rows in the order of the number (then of the id), with
 //     bitmaps at some of its numbers (`Steps`), so a range is two bitmaps and a few hundred rows;
 //   - terms (`terms.ts`): each one's rows, a list or a bitmap (`rows.ts`), found by the term's number;
-//   - words, in order, each with the rows that have it in the title and elsewhere;
+//   - words, in order, each with the rows that have it in the title, and those that have it only in
+//     another name. Not those that have it in a Tag: the Tag's own rows say so, and which Tags have a
+//     word is known from their names (`tag-words.ts`). For a word of many Tags they are all there (`full`);
 //   - titles in order, as the key they are sorted by, and each row's place among them.
 // `part.ts` reads it.
 
 import type { Host } from "../host.ts";
 import { FileWriter, jsonBytes, writeColumn, type BlobRef, type ColumnAt } from "./bytes.ts";
-import { ODD, SPAN } from "./ids.ts";
-import { isDense, wordsFor } from "./rows.ts";
+import { digitsOf, ODD, shapeOf, SPAN } from "./ids.ts";
+import { Bytes } from "./letters.ts";
+import { isDense, listed, NONE, union, countRows, wordsFor } from "./rows.ts";
 import type { IndexSource, ListedField } from "./scene-index.ts";
+import type { TagWords } from "./tag-words.ts";
 import { titleNumber } from "./sort-title.ts";
-import { HIGH, type Term } from "./terms.ts";
+import { HIGH, LISTED_SPAN, type Term } from "./terms.ts";
+import { LISTED_FIELDS } from "./row.ts";
 import { utf8Encode } from "../sources/bytes.ts";
 
 export const PART_ROWS = 65_536;
 /** Terms a step of the list the terms are searched by, words a block, and titles a block. */
 export const TERM_STEP = 128;
-export const WORD_BLOCK = 64;
+export const WORD_BLOCK = 32;
 export const TITLE_BLOCK = 32;
 export const NAME_BLOCK = 256;
+export const ID_BYTES = 17;
 
 /** A term's record: the upper half of its number, the lower with how many rows it has, and its rows or where they are. */
 export const TERM_WORDS = 3;
@@ -60,6 +66,8 @@ export interface WordRows {
   word: string;
   inTitle: Uint16Array;
   elsewhere: Uint16Array;
+  /** `elsewhere` has the rows of some part's Tags with the word already, so it is to have all of them. */
+  full: boolean;
 }
 
 /** What a part is written from. Its rows are in the part's order already. */
@@ -92,15 +100,16 @@ export interface PartContent {
   twins: Record<TwinSide, TwinRows>;
   /** The values of the listed fields as they are written, in the order of their terms. */
   names: Map<ListedField, Names>;
+  /** Every Tag the index knows, by the words of its name; not needed of a part too small to have any word's Tags in it. */
+  tags?: TagWords;
   changes: Changes;
 }
 
 export const TWIN_SIDES = ["stashdb", "theporndb"] as const;
 export type TwinSide = (typeof TWIN_SIDES)[number];
-/** Rows' twin keys, 48 bits of each: the upper 32 in order, the other 16, and the row. */
+/** Rows' twin keys: 32 bits of each, in order, and the row, whose day is the rest of the key. */
 export interface TwinRows {
-  high: Uint32Array;
-  low: Uint16Array;
+  hashes: Uint32Array;
   rows: Uint16Array;
 }
 export interface Names {
@@ -140,13 +149,12 @@ export interface PartHead {
   odd: [row: number, id: string][];
   high: number;
   low: number;
-  sorted: number;
   byId: number;
   released: ColumnAt;
   /** Rows with a date: those before this one. */
   dated: number;
   signs: number;
-  words: ColumnAt;
+  words: NumberAt;
   marks: ColumnAt;
   markSets: Term[][];
   numbers: Record<string, NumberAt>;
@@ -156,9 +164,9 @@ export interface PartHead {
   titles: { order: number; place: number; keys: number; starts: number; numbers: number; blocks: number };
   terms: { count: number; list: number; steps: number; rows: number };
   vocabulary: { blocks: number; firsts: number; firstsSize: number; starts: number; data: number };
-  twins: Record<TwinSide, { count: number; high: number; low: number; rows: number }>;
-  /** By listed field, in blocks of `NAME_BLOCK`, each a JSON list. */
-  names: Partial<Record<ListedField, { count: number; terms: number; starts: number; data: number }>>;
+  twins: Record<TwinSide, { count: number; hashes: number; rows: number }>;
+  /** By listed field, in blocks of `NAME_BLOCK`, each a JSON list; or, of ids alone, each its shape and 16 bytes. */
+  names: Partial<Record<ListedField, { count: number; terms: number; starts: number; data: number; ids: boolean }>>;
   gone: [part: number, count: number][];
   goneRows: number;
   marked: [part: number, count: number][];
@@ -213,58 +221,6 @@ export function sortedById(keys: Float64Array, idAt: (row: number) => string): U
   return out;
 }
 
-/** Bytes as they are gathered. */
-class Bytes {
-  data = new Uint8Array(1024);
-  size = 0;
-  room(more: number): void {
-    if (this.size + more <= this.data.length) return;
-    const larger = new Uint8Array(Math.max(this.size + more, this.data.length * 2));
-    larger.set(this.data.subarray(0, this.size));
-    this.data = larger;
-  }
-  add(more: Uint8Array): void {
-    this.room(more.length);
-    this.data.set(more, this.size);
-    this.size += more.length;
-  }
-  number(v: number): void {
-    this.room(5);
-    let left = v;
-    while (left > 127) {
-      this.data[this.size++] = (left & 127) | 128;
-      left >>>= 7;
-    }
-    this.data[this.size++] = left;
-  }
-  /** The part of `text` the one before it does not start with, and how much it does. */
-  text(text: string, before: string): void {
-    let same = 0;
-    const most = Math.min(text.length, before.length);
-    while (same < most && text.charCodeAt(same) === before.charCodeAt(same)) same++;
-    // Never between the two halves of one letter.
-    if (same > 0 && (text.charCodeAt(same - 1) & 0xfc00) === 0xd800) same--;
-    const len = text.length - same;
-    this.number(same);
-    this.room(len + 5);
-    const from = this.size;
-    this.number(len);
-    const start = this.size;
-    for (let i = 0; i < len; i++) {
-      const c = text.charCodeAt(same + i);
-      if (c > 127) {
-        const rest = utf8Encode(text.slice(same));
-        this.size = from;
-        this.number(rest.length);
-        this.add(rest);
-        return;
-      }
-      this.data[start + i] = c;
-    }
-    this.size = start + len;
-  }
-}
-
 /** The rows of terms and words, one after another. Places are counted in rows (two bytes). */
 class RowLists {
   private readonly file: FileWriter;
@@ -305,6 +261,20 @@ class RowLists {
     this.used += rows.length;
     return at;
   }
+  private readonly known = new Map<number, number>();
+  /** `list`, or the place of the same one before: a Performer's rows are those of its name and of its id. */
+  async shared(rows: Uint16Array): Promise<number> {
+    let a = rows.length;
+    let b = 0x9e3779b1;
+    for (let i = 0; i < rows.length; i++) {
+      a = Math.imul(a ^ rows[i]!, 16777619);
+      b = Math.imul(b + rows[i]!, 0x5bd1e995) ^ (b >>> 15);
+    }
+    const key = (a >>> 0) * 2 ** 21 + (b >>> 11);
+    let at = this.known.get(key);
+    if (at === undefined) this.known.set(key, (at = await this.list(rows)));
+    return at;
+  }
   async bitmap(rows: Uint16Array, counted = false): Promise<number> {
     const size = wordsFor(this.n) * 2;
     await this.room(size + 3);
@@ -326,8 +296,11 @@ class RowLists {
   }
 }
 
-/** Every three hundredth second is a number a length is asked by: whole five minutes. */
-const LENGTH_STEP = 300;
+/** Lengths are asked by whole minutes. */
+const LENGTH_STEP = 60;
+/** A word of more Tags than this has their rows itself. */
+const FEW_TAGS = 4;
+const TAG_TERMS = LISTED_FIELDS.indexOf("tags") * LISTED_SPAN;
 /** A field with at most this many numbers has them all in its steps. */
 const FEW_NUMBERS = 130;
 const FEW_ROWS = 4096;
@@ -344,14 +317,15 @@ async function writeNumber(file: FileWriter, field: string, values: Float64Array
   else {
     const own = new Float64Array(count);
     for (let i = 0; i < count; i++) own[i] = values[order[i]!]!;
-    column = await writeColumn(file, own);
+    // Never 0 there, so that it can be spread into a column by row in which 0 is none.
+    column = await writeColumn(file, own, count, true);
   }
   const at = await file.align();
   await file.write(order);
   const steps: Steps = { at: [], every: true };
   // In a small part the numbers themselves are looked through.
-  if (UNASKED.has(field) || n < FEW_ROWS) return { count, column, byRow, order: at, steps: { at: [], every: false } };
-  // The first place of each number, or of each five minutes' lengths.
+  if (UNASKED.has(field) || (n < FEW_ROWS && field !== "words")) return { count, column, byRow, order: at, steps: { at: [], every: false } };
+  // The first place of each number, or of each minute's lengths.
   let last = NaN;
   for (let i = 0; i < count; i++) {
     const v = values[order[i]!]!;
@@ -359,6 +333,8 @@ async function writeNumber(file: FileWriter, field: string, values: Float64Array
     last = v;
     steps.at.push([v, i, 0]);
   }
+  // Each number of words is asked for by itself.
+  if (field === "words") return { count, column, byRow, order: at, steps };
   if (steps.at.length > FEW_NUMBERS) {
     const all = steps.at;
     steps.every = false;
@@ -380,7 +356,7 @@ async function writeNumber(file: FileWriter, field: string, values: Float64Array
   for (let s = steps.at.length - 1; s >= 0; s--) {
     const step = steps.at[s]!;
     const before = step[1];
-    if (kept - before < n / 32 && s > 0) continue;
+    if (kept - before < n / 20 && s > 0) continue;
     if (s === 0 && count === n) break;
     for (; set > before; ) {
       const r = order[--set]!;
@@ -415,10 +391,8 @@ export async function writePart(host: Host, c: PartContent, made: (ref: BlobRef)
   const high = new Uint32Array(n);
   for (let r = 0; r < n; r++) high[r] = c.keys[r]! % SPAN;
   const zones = [0, 0, 0, n];
-  const sorted = new Uint32Array(n);
   for (let i = 0; i < n; i++) {
     const r = c.byId[i]!;
-    sorted[i] = high[r]!;
     const zone = Math.floor(c.keys[r]! / SPAN);
     if (zone === 0) zones[1] = i + 1;
     if (zone <= 1) zones[2] = i + 1;
@@ -426,14 +400,14 @@ export async function writePart(host: Host, c: PartContent, made: (ref: BlobRef)
   const head: PartHead = {
     v: 1, source: c.source, n, blobs: [], size: 0,
     zones, shapes: await writeColumn(file, c.shapes), odd: [...c.odd].filter(([r]) => c.shapes[r] === ODD),
-    high: await put(high), low: await put(c.low), sorted: await put(sorted), byId: await put(c.byId),
-    released, dated, signs: await put(c.signs), words: await writeColumn(file, c.words),
+    high: await put(high), low: await put(c.low), byId: await put(c.byId),
+    released, dated, signs: await put(c.signs), words: (await writeNumber(file, "words", Float64Array.from(c.words), c.byId)) ?? { count: 0, column: [0, 0, 0, 0, 1], byRow: true, order: 0, steps: { at: [], every: true } },
     marks: await writeColumn(file, c.marks), markSets: c.markSets,
     numbers: {}, follows: [],
     titles: { order: await put(c.byTitle), place: 0, keys: 0, starts: 0, numbers: 0, blocks: 0 },
     terms: { count: 0, list: 0, steps: 0, rows: 0 },
     vocabulary: { blocks: 0, firsts: 0, firstsSize: 0, starts: 0, data: 0 },
-    twins: { stashdb: { count: 0, high: 0, low: 0, rows: 0 }, theporndb: { count: 0, high: 0, low: 0, rows: 0 } }, names: {},
+    twins: { stashdb: { count: 0, hashes: 0, rows: 0 }, theporndb: { count: 0, hashes: 0, rows: 0 } }, names: {},
     gone: [], goneRows: 0, marked: [], markedRows: 0, markedAt: 0, markedSet: 0, changedSets: [],
   };
   await writeNumbers(file, c, head);
@@ -461,8 +435,8 @@ export async function writePart(host: Host, c: PartContent, made: (ref: BlobRef)
 
 async function writeTwins(c: PartContent, head: PartHead, put: (data: ArrayBufferView) => Promise<number>): Promise<void> {
   for (const side of TWIN_SIDES) {
-    const { high, low, rows } = c.twins[side];
-    head.twins[side] = { count: rows.length, high: await put(high), low: await put(low), rows: await put(rows) };
+    const { hashes, rows } = c.twins[side];
+    head.twins[side] = { count: rows.length, hashes: await put(hashes), rows: await put(rows) };
   }
 }
 
@@ -471,13 +445,23 @@ async function writeNames(c: PartContent, head: PartHead, put: (data: ArrayBuffe
     if (names.length === 0) continue;
     const data = new Bytes();
     const starts: number[] = [];
+    const ids = field === "performerIds" && names.every((id) => shapeOf(id) !== ODD);
     for (let i = 0; i < names.length; i += NAME_BLOCK) {
       starts.push(data.size);
-      data.add(jsonBytes(names.slice(i, i + NAME_BLOCK)));
+      const own = names.slice(i, i + NAME_BLOCK);
+      if (ids) own.forEach((id) => data.add(idBytes(id)));
+      else data.add(jsonBytes(own));
     }
     starts.push(data.size);
-    head.names[field] = { count: names.length, terms: await put(terms), starts: await put(Uint32Array.from(starts)), data: await put(data.data.subarray(0, data.size)) };
+    head.names[field] = { count: names.length, terms: await put(terms), starts: await put(Uint32Array.from(starts)), data: await put(data.data.subarray(0, data.size)), ids };
   }
+}
+
+/** An id's shape and its 16 bytes. */
+function idBytes(id: string): Uint8Array {
+  const shape = shapeOf(id);
+  const digits = digitsOf(id, shape);
+  return Uint8Array.from({ length: ID_BYTES }, (_, i) => (i === 0 ? shape : parseInt(digits.slice(i * 2 - 2, i * 2), 16)));
 }
 
 async function writeNumbers(file: FileWriter, c: PartContent, head: PartHead): Promise<void> {
@@ -492,7 +476,7 @@ async function writeNumbers(file: FileWriter, c: PartContent, head: PartHead): P
     const of = follow[field];
     if (of && same(values, of, n)) {
       head.follows.push(field);
-      if (field !== "year") continue;
+      continue;
     }
     const at = await writeNumber(file, field, values, c.byId);
     if (at) head.numbers[field] = at;
@@ -541,7 +525,7 @@ async function writeTerms(file: FileWriter, c: PartContent, head: PartHead, put:
     } else if (many >= LONG) {
       code = LONG;
       at = await lists.list(rows, true);
-    } else at = await lists.list(rows);
+    } else at = await lists.shared(rows);
     const o = count * TERM_WORDS;
     if (o === list.length) {
       const larger = new Uint32Array(list.length * 2);
@@ -555,11 +539,15 @@ async function writeTerms(file: FileWriter, c: PartContent, head: PartHead, put:
     list[o + 2] = at;
     count++;
   };
+  /** The rows of the Tags, for the words that are to have them. */
+  const tagRows = new Map<Term, Uint16Array>();
+  const isTag = (term: Term): boolean => term >= TAG_TERMS && term < TAG_TERMS + LISTED_SPAN;
   const marks = markRows(c);
   let m = 0;
   for (let next = c.nextTerm(); next; next = c.nextTerm()) {
     while (m < marks.length && marks[m]!.term < next.term) await add(marks[m++]!);
     await add(next);
+    if (c.tags && isTag(next.term)) tagRows.set(next.term, next.rows.slice());
   }
   while (m < marks.length) await add(marks[m++]!);
 
@@ -568,7 +556,16 @@ async function writeTerms(file: FileWriter, c: PartContent, head: PartHead, put:
   const firsts: string[] = [];
   let before = "";
   let words = 0;
-  for (let next = c.nextWord(); next; next = c.nextWord()) {
+  const nextWord = withTagged(c);
+  for (let next = nextWord(); next; next = nextWord()) {
+    const tags = c.tags?.of(next.word) ?? [];
+    const full = next.full || (n >= FEW_ROWS && tags.length > FEW_TAGS);
+    let elsewhere = next.elsewhere;
+    if (full) {
+      const all = union([elsewhere, ...tags.map((t) => tagRows.get(t) ?? NONE)], n);
+      elsewhere = listed(all, countRows(all, n), n);
+    }
+    if (next.inTitle.length + elsewhere.length === 0) continue;
     if (words % WORD_BLOCK === 0) {
       starts.push(data.size, lists.at);
       firsts.push(next.word);
@@ -577,8 +574,9 @@ async function writeTerms(file: FileWriter, c: PartContent, head: PartHead, put:
     words++;
     data.text(next.word, before);
     before = next.word;
-    for (const rows of [next.inTitle, next.elsewhere]) {
-      data.number(rows.length);
+    data.number(next.inTitle.length);
+    data.number(elsewhere.length * 2 + (full ? 1 : 0));
+    for (const rows of [next.inTitle, elsewhere]) {
       if (rows.length <= 2) {
         data.room(4);
         for (let i = 0; i < rows.length; i++) {
@@ -594,6 +592,23 @@ async function writeTerms(file: FileWriter, c: PartContent, head: PartHead, put:
   head.terms = { count, rows: rowsAt, list: await put(list.subarray(0, count * TERM_WORDS)), steps: await put(Uint32Array.from(steps)) };
   const text = utf8Encode(firsts.join("\n"));
   head.vocabulary = { blocks: firsts.length, firsts: await put(text), firstsSize: text.length, starts: await put(Uint32Array.from(starts)), data: await put(data.data.subarray(0, data.size)) };
+}
+
+/** A part's words, and with them those of many Tags that no other name has. */
+function withTagged(c: PartContent): () => WordRows | null {
+  const tagged = c.tags && c.n >= FEW_ROWS ? c.tags.ofMany(FEW_TAGS) : [];
+  if (tagged.length === 0) return c.nextWord;
+  let at = 0;
+  // Asked only once the one before is done with: its rows are good until then.
+  let own: WordRows | null | undefined;
+  return () => {
+    if (own === undefined) own = c.nextWord();
+    if (at < tagged.length && (!own || tagged[at]! < own.word)) return { word: tagged[at++]!, inTitle: NONE, elsewhere: NONE, full: false };
+    if (own && tagged[at] === own.word) at++;
+    const given = own;
+    if (given) own = undefined;
+    return given;
+  };
 }
 
 /** The marks' terms, from each row's set of them. */

@@ -36,14 +36,16 @@ field's values, and one step of its own upkeep.
   listed, for `featured`, `ages` and the looks) is stored by gender, and put together as the list is asked.
 - **The same answers as Ether.** For any query both can answer, the index and `kinds.browse` give the same
   Scenes in the same order. `src/testing/ether-browse.ts` is the reference; a test compares them on random queries.
-  As built, but for: a text search takes the sort it is asked; `added` is when the source recorded the Scene; and
-  `field:youngest` and `field:oldest` sort by the genders listed.
+  As built, but for: a text search takes the sort it is asked, and finds every match where Ether's stops at its best
+  1,000; `added` is when the source recorded the Scene; and `field:youngest` and `field:oldest` sort by the genders listed.
 - **Stored** in durable blobs. As built, a part has up to 65,536 rows of one source, newest first, and parts
   overlap in date (this said each a range of dates): a list is asked of every part and put together, so a Scene is
   put without rewriting what lies around its date. What is put is a small part of its own, which also says which rows
   of older parts are gone or have other marks. Upkeep makes one part of 32 of the smallest or 8 larger ones, from
   their own lists, and writes a part anew once a quarter of it is gone. A part is never changed: the list of parts
-  is switched in one KV write, and the old blobs are deleted half an hour later.
+  is switched in one KV write, and the old blobs are deleted half an hour later. To stay small, a part leaves out what
+  can be told: a word that rows have by a Tag's name alone is found through the Tag (`index/tag-words.ts`); a title's
+  common letters are written as one byte (`index/letters.ts`); a name is kept by one large part, not by each.
 - **A crash at any point** leaves the last whole state. It can leave one blob (2 MB at most) that nothing names.
 - **Its size** stays under what Ether's quota (`cache.usage({durable: true})`, which the Owner may change)
   leaves after 256 MiB for Packs and the rest. Past it ThePornDB's oldest are left out, and Status says so.
@@ -171,6 +173,29 @@ migration: only this unreleased feature line wrote those settings (`CONTRIBUTING
   2.1 s, 100 KB (25 in 1.3 s); its `studio.parent` was null for all 8 Scenes compared, each under a parent by `/scenes`. `/changes/scenes` had 9,850 for two days, and goes back two weeks at most.
 - **StashDB:** `queryScenes` answers 1,000 Scenes and more a page, deep pages as fast (`docs/research/stashdb-api.md`).
 - ThePornDB's studio Scenes: 2.7M (2.1 to 3.3M; ADR-0009).
+
+### The index as built (2026-12-27)
+
+A throwaway Ether v0.4.2-beta.10 on an M-series Mac, 1.1M made-up StashDB Scenes and 2.7M of ThePornDB, spread as recorded
+searches have them; the times are of a request as the client sees it. 89,000 more were put as a walk does before the pages were timed.
+
+| What | Limit | Measured |
+|---|---|---|
+| A page, 27 kinds of list, pages 1, 6 and 100 (486 asked) | 1 s, 95th percentile | 0.96 s; median 0.30 s; worst 2.05 s |
+| The first after a restart, nothing of the files in memory | 2 s | median 1.5 s; 4 of the 27 kinds over 2 s, 2.9 s at worst; Ether starting the plugin is 0.57 s of each |
+| Size | 750 MB | 733 MB (193 B a Scene), and up to 45 MB more for half an hour after a busy walk |
+| Memory of one instance | 256 MiB | within it, as Ether allows no more; all of Ether grew by 285 MB with one instance timed |
+
+- **What is slow** is text: a word that is a Tag's name finds a tenth of all Scenes (0.6 to 1.3 s, 2 s when new to the instance), as
+  best first needs those with it in the title apart. Filters alone take 0.04 to 0.9 s, 1.1 s for page 100 under ThePornDB's What to import.
+  A turn of a loop in Ether's engine is 0.7 µs and a read of a blob 0.2 ms, and a list is asked of some 70 parts.
+- **A put** of 25 Scenes takes 0.21 s, of 1,000 5.9 s; a put writes what it holds and no more. **Upkeep** makes one part of eight of 1,000 in
+  13 s, of 65,536 rows in 68 s, so it is for Background work only. Marks: 40 in 0.06 s, 300 in 0.4 s, 1,000 in 1.2 s.
+- **A walk** of 25 Scenes each 3 s writes about 1.2 GB a day, parts made anew counted. With 62 small parts waiting, twice what upkeep leaves,
+  the 95th percentile of a page was 1.06 s, the median 0.35 s.
+- **Of ids:** the 40 on a page in 0.2 s, 300 in 0.8 s, 1,000 in 2.2 s, right after marks changed.
+- **Counts** of 40 groups 0.45 s, of 300 2.2 s. **Every value** of `tags` with its count 30 s in 17 steps, `studio` (50,000) 16 s in 10,
+  `network` 7 s in 5, `performerIds` (365,000) 54 s in 32: for Background work. Their names take about 10 MB.
 
 ## Tests
 

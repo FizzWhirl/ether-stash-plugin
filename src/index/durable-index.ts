@@ -9,20 +9,21 @@
 import type { Host } from "../host.ts";
 import { countsOf, matchesOf, valuesOf } from "./match.ts";
 import { pageOf } from "./order.ts";
-import { contentOf, draftOf, markTerms, twinKeyOf, twinSide, type Draft } from "./part-build.ts";
+import { contentOf, draftOf, markTerms, twinSide, type Draft } from "./part-build.ts";
 import { deleteBlobs, deleteOldLists, inTurn, readList, stateAt, switchTo, whileUpkeep, type PartsChange, type Turn } from "./part-list.ts";
 import { changesOf, mergedContent, withoutKnown, type MergeInput } from "./part-merge.ts";
 import { countChanges, noChanges, PART_ROWS, writePart, type Changes } from "./part-write.ts";
 import { INDEX_SOURCES, type IndexSource, type IndexStatus, type IndexView, type KnownScene, type SceneIndex } from "./scene-index.ts";
 import { readPart, type IndexState, type PartEntry } from "./state.ts";
-import { LISTED_ALL_THE_SAME, TWIN, type Term } from "./terms.ts";
+import { LISTED_ALL_THE_SAME, Terms, TWIN, type Term } from "./terms.ts";
 
 export function durableIndex(host: Host): SceneIndex {
   return {
     put: async (source, scenes) => {
       const drafts = new Map<string, Draft>();
+      const terms = new Terms();
       for (const scene of scenes) {
-        const draft = draftOf(scene);
+        const draft = draftOf(scene, terms);
         drafts.set(draft.id, draft);
       }
       await change(host, (state) => putting(state, source, [...drafts.values()]));
@@ -41,7 +42,7 @@ export function durableIndex(host: Host): SceneIndex {
       const read = await readList(host);
       const state = stateAt(host, read);
       const rows: IndexStatus["rows"] = { stashdb: 0, theporndb: 0, held: 0 };
-      state.entries.forEach((e, i) => (rows[e.source] += e.n - (state.gone(i)?.count ?? 0)));
+      state.entries.forEach((e, i) => (rows[e.source] += e.n - state.goneCount(i)));
       return { rows, bytes: [...read.list.parts, ...read.list.left].reduce((n, p) => n + p.bytes, 0) };
     },
   };
@@ -128,7 +129,6 @@ function marking(state: IndexState, marks: Map<string, Record<string, unknown>>)
 function settleTwins(state: IndexState, plan: Plan): void {
   const leaving = new Map([...plan.gone].map(([i, rows]) => [i, new Set(rows)]));
   const isGone = (i: number, row: number) => state.isGone(i, row) || (leaving.get(i)?.has(row) ?? false);
-  const keysOf = (d: Draft): number[] => d.twins.map((k) => twinKeyOf(k)).map(([high, low]) => high * 65_536 + low);
   /** By key, StashDB's rows that have it: a name for each. */
   const stash = new Map<number, Set<string>>();
   const addStash = (key: number, name: string) => {
@@ -139,9 +139,9 @@ function settleTwins(state: IndexState, plan: Plan): void {
   const theirs: { keys: number[]; draft?: Draft; at?: [i: number, row: number] }[] = [];
   const touched = new Set<number>();
   for (const { draft } of plan.fresh) {
-    if (twinSide(draft.id) === "theporndb") theirs.push({ keys: keysOf(draft), draft });
+    if (twinSide(draft.id) === "theporndb") theirs.push({ keys: draft.twins, draft });
     else {
-      for (const key of keysOf(draft)) {
+      for (const key of draft.twins) {
         touched.add(key);
         addStash(key, draft.id);
       }
@@ -247,7 +247,7 @@ function toMerge(state: IndexState): PartEntry[] | null {
       return [...more, ...own.filter((e) => e.n <= left && (left -= e.n) >= 0)];
     }
   }
-  const changed = entries.map((e, i) => ({ e, gone: state.gone(i)?.count ?? 0, all: (state.gone(i)?.count ?? 0) + (state.marked(i)?.rows.length ?? 0) }));
+  const changed = entries.map((e, i) => ({ e, gone: state.goneCount(i), all: state.goneCount(i) + (state.marked(i)?.rows.length ?? 0) }));
   const old = changed.find(({ e, gone }) => e.n > 0 && (gone === e.n || (e.n >= TIERS[2].from && gone > e.n * GONE_SHARE)));
   if (old) return [old.e];
   if (entries.reduce((n, e) => n + e.says, 0) <= MOST_CHANGES) return null;
@@ -269,11 +269,12 @@ async function merge(host: Host, turn: Turn): Promise<void> {
   });
   const says = changesOf(inputs.filter((e) => e.says > 0).map((e) => readPart(host, e).changes), (p) => others.has(p));
   const source = withRows[0]?.source ?? "held";
-  const { content, maps } = mergedContent(source, merged, says);
+  const { content, maps } = mergedContent(source, merged, says, built.tags());
   const large = (n: number): boolean => n >= TIERS[2].from;
   if (large(content.n)) content.names = withoutKnown(content.names, built.entries.flatMap((e, i) => (others.has(e.p) && large(e.n) ? [built.parts[i]!] : [])));
   const add: PartsChange["add"] = [];
-  if (content.n > 0 || countChanges(says) > 0) add.push({ source, n: content.n, says: countChanges(says), ...(await writePart(host, content, (blob) => turn.write(blob))) });
+  // One with no row left may have names that others count on it for.
+  if (content.n > 0 || countChanges(says) > 0 || [...content.names.values()].some((l) => l.names.length > 0)) add.push({ source, n: content.n, says: countChanges(says), ...(await writePart(host, content, (blob) => turn.write(blob))) });
   await inTurn(host, async (writing) => {
     const read = await readList(host);
     // What was said of the inputs while they were merged is said of the new part.
