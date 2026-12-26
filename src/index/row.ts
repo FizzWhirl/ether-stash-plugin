@@ -15,8 +15,8 @@ export const NO_GENDER = "NONE";
 /** Whose looks a row made from an item alone has: always shown, as the item says them. */
 export const AS_ITS_ITEM = "ITEM";
 
-/** The fields of a held Scene that its item alone has: nothing its source gives says them. */
-export const ITEM_ONLY = ["availability", "localFile", "localScene", "guessed"] as const;
+/** The fields of a held Scene that its item alone has: nothing its source gives says them. `held` is the index's own: "yes" on a Scene Ether holds an item of. */
+export const ITEM_ONLY = ["availability", "localFile", "localScene", "guessed", "held"] as const;
 
 /** The item's list fields that say what its Featured Performers are like. */
 export const LOOKS = ["featured", "ages", "hair", "eyes", "ethnicity", "country", "breasts"] as const;

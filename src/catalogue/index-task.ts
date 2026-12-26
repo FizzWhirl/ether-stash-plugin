@@ -2,7 +2,7 @@
 //
 // 1. **Every Scene held in Ether** is put in once, read back from Ether by id (`kinds.items`), before
 //    anything else (level 2: a list needs them, and it takes a step a thousand Scenes). One written
-//    meanwhile is in the index already, from its Scene, and is passed over.
+//    meanwhile is in the index already, from its Scene, and is passed over; one a sync put there as StashDB's gets its item's marks.
 // 2. **StashDB's walk:** every Scene of StashDB, newest released first, a page of about 1,500 a step (level 3, so
 //    anything due goes first, and a second between pages, which other tasks step in). Nothing of it is written
 //    to Ether. It resumes from the page it was at, after a restart, an outage or a key removed for a while.
@@ -30,7 +30,8 @@ import { startWalk, walkStep, type WalkCursor } from "../stashdb/sync.ts";
 import { QUEUE, UPKEEP, type Level } from "../work/chooser.ts";
 import { QUEUE_PERIOD_MS, stopped, type Task, type TaskStep } from "../work/task.ts";
 import { INDEX_STATE_KEY, indexStates, readIndexState, type IndexState, type StashDbWalk } from "./index-state.ts";
-import { anyMissed, indexStashDbScenes, takeMissed } from "./index-writes.ts";
+import { markedHeld } from "./index-held.ts";
+import { anyMissed, indexHeld, indexStashDbScenes, takeMissed } from "./index-writes.ts";
 import { stashdbOn } from "./integration.ts";
 import { SCENE_LEVEL } from "./item.ts";
 import { KIND } from "./kind.ts";
@@ -80,10 +81,9 @@ async function indexWanted(host: Host, now: number): Promise<Level | null> {
 
 async function heldStep(host: Host, after: string): Promise<TaskStep> {
   const page = await host.kinds!.items(KIND, after, HELD_PAGE);
-  const index = sceneIndex(host);
-  const known = await (await index.at()).known(page.items.map((i) => i.id));
-  const missing = page.items.filter((i) => (i.level ?? SCENE_LEVEL) === SCENE_LEVEL && !known.has(i.id));
-  if (missing.length > 0) await index.put("held", missing);
+  const marked = await markedHeld(host, page.items.map((i) => i.id));
+  const missing = page.items.filter((i) => (i.level ?? SCENE_LEVEL) === SCENE_LEVEL && !marked.has(i.id));
+  if (missing.length > 0) await indexHeld(host, missing);
   const last = page.items.at(-1)?.id;
   await change(host, (state) => ({ ...state, held: page.nextCursor && last !== undefined ? { after: last } : "in" }));
   return { done: false, progress: "Putting the Catalogue's Scenes in the Scene index", continueInMs: 0 };

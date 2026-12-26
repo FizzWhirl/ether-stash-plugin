@@ -28,7 +28,7 @@ export const INDEX_SOURCES: readonly IndexSource[] = ["stashdb", "theporndb", "h
 /**
  * A Scene to index: as its source gives it; or, when all there is of it is its item (a Local
  * Scene), that; or a Scene held, with the fields its item alone has (`availability`, `localFile`,
- * `localScene`, `guessed`). A row is replaced whole, so a Scene put again without its marks has none (`mark` changes those alone).
+ * `localScene`, `guessed`, and `held`). A row is replaced whole, so a Scene put again without its marks has none (`mark` changes those alone).
  * An item says what its Featured Performers look like for the genders listed as it was written, so
  * give the Scene itself wherever there is one.
  */
