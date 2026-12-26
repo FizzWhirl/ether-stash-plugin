@@ -3838,7 +3838,7 @@
     const left = total === null ? "" : ` of ${n(total)} Scenes, ${n(Math.max(0, total - walked))} to go`;
     return { text: `StashDB: ${n(walked)}${left}${waits2 ? `. ${waits2}` : ""}`, stands: waits2 !== void 0 };
   }
-  var INDEX_STATE_KEY, indexStates, readIndexState;
+  var INDEX_STATE_KEY, indexStates, readIndexState, MISSED_KEY, missedKept, missedScenes;
   var init_index_state = __esm({
     "src/catalogue/index-state.ts"() {
       "use strict";
@@ -3849,6 +3849,60 @@
       INDEX_STATE_KEY = "scene-index/filled";
       indexStates = kvRecords((v) => v.v === 1, () => ({ v: 1, held: { after: "" } }));
       readIndexState = (host) => indexStates.read(host.kv, INDEX_STATE_KEY);
+      MISSED_KEY = "scene-index/missed";
+      missedKept = kvRecords((v) => Array.isArray(v), () => [], { dropEmpty: true });
+      missedScenes = (host) => missedKept.read(host.kv, MISSED_KEY);
+    }
+  });
+
+  // src/catalogue/late-scenes.ts
+  async function forgetLate(kv, ids) {
+    await kept2.change(kv, LATE_KEY, (had) => ids.some((id) => had[id]) ? without(had, ids) : null);
+  }
+  async function noteLate(kv, { written: written2, late, untried }, now) {
+    const givenUp2 = [];
+    await kept2.change(kv, LATE_KEY, (had) => {
+      const next = without(had, written2);
+      for (const { id, ...from } of late) {
+        const was = next[id];
+        if (was?.due === void 0) next[id] = { since: was?.since ?? now, tries: 0, due: now + TRY_AGAIN_MS[0], ...from };
+        else if (was.due <= now) {
+          const wait = TRY_AGAIN_MS[was.tries + 1];
+          if (wait === void 0) {
+            delete next[id];
+            givenUp2.push(id);
+          } else next[id] = { ...was, tries: was.tries + 1, due: now + wait };
+        }
+      }
+      for (const { id, ...from } of untried) if (next[id]?.due === void 0) next[id] = { since: now, tries: 0, due: now, ...from };
+      if (Object.keys(next).length > LATE_MOST && Object.keys(next).length > Object.keys(had).length) throw new Error(`Ether was too slow to save more than ${LATE_MOST} Scenes, which wait to be saved again`);
+      return next;
+    });
+    return givenUp2;
+  }
+  async function noteHeld(kv, id, now) {
+    await kept2.change(kv, LATE_KEY, (had) => {
+      const was = had[id];
+      if (was && (was.due === void 0 || was.due > now)) return null;
+      const lapsed2 = Object.keys(had).filter((x) => had[x].due === void 0 && now - had[x].since > HELD_FOR_MS);
+      return { ...without(had, lapsed2), [id]: was ? { ...was, due: now + HOUR_MS } : { since: now, tries: 0 } };
+    });
+  }
+  var HOUR_MS, TRY_AGAIN_MS, ALONE_MS, LATE_MOST, HELD_FOR_MS, kept2, LATE_KEY, lateScenes, without, dueScenes;
+  var init_late_scenes = __esm({
+    "src/catalogue/late-scenes.ts"() {
+      "use strict";
+      init_kv_records();
+      HOUR_MS = 60 * 60 * 1e3;
+      TRY_AGAIN_MS = [HOUR_MS, 4 * HOUR_MS, 12 * HOUR_MS];
+      ALONE_MS = 24 * HOUR_MS;
+      LATE_MOST = 200;
+      HELD_FOR_MS = 7 * 24 * HOUR_MS;
+      kept2 = kvRecords(isKeyed, () => ({}), { dropEmpty: true });
+      LATE_KEY = "catalogue/late-writes";
+      lateScenes = (kv) => kept2.read(kv, LATE_KEY);
+      without = (had, ids) => Object.fromEntries(Object.entries(had).filter(([id]) => !ids.includes(id)));
+      dueScenes = (late, now) => Object.entries(late).filter(([, l]) => l.due !== void 0 && l.due <= now).sort(([, a], [, b]) => a.due - b.due).map(([id]) => id);
     }
   });
 
@@ -3856,14 +3910,28 @@
   async function markedHeld(host, ids) {
     if (ids.length === 0) return /* @__PURE__ */ new Set();
     const view = await sceneIndex(host).at();
-    return new Set((await view.page({ query: { facets: { stashId: ids, held: ["yes"] } }, offset: 0, limit: ids.length })).ids);
+    return new Set((await view.page({ query: { facets: { stashId: ids, ...HELD_ONLY } }, offset: 0, limit: ids.length })).ids);
   }
-  var HELD;
+  async function maybeStored(host, ids) {
+    if (ids.length === 0 || (await readIndexState(host)).held !== "in") return ids;
+    const view = await sceneIndex(host).at();
+    const known2 = await view.known(ids);
+    const sources = Object.fromEntries(INDEX_SOURCES.map((source) => [source, HAS_SOMETHING]));
+    const something = await view.page({ query: { facets: { stashId: ids } }, sources, offset: 0, limit: ids.length });
+    const asked2 = /* @__PURE__ */ new Set([...something.ids, ...await missedScenes(host), ...Object.keys(await lateScenes(host.kv))]);
+    return ids.filter((id) => !known2.has(id) || asked2.has(id));
+  }
+  var HELD, HELD_ONLY, HAS_SOMETHING;
   var init_index_held = __esm({
     "src/catalogue/index-held.ts"() {
       "use strict";
       init_scene_index();
+      init_file_marks();
+      init_index_state();
+      init_late_scenes();
       HELD = { held: "yes" };
+      HELD_ONLY = { held: ["yes"] };
+      HAS_SOMETHING = [{ facets: HELD_ONLY }, { facets: { availability: ["yes"] } }, { facets: { [LOCAL_FILE_FIELD]: ["yes"] } }];
     }
   });
 
@@ -5035,7 +5103,7 @@
     if (!dateIsNear) return refused3("date off");
     return refused3(studio ? "title" : "no studio or title");
   }
-  var squash2, words, DATE_IN, pad, FIRST_YEAR, FIRST_SHORT_YEAR, lastReadYear, MIN_BARE_STUDIO, without, withoutTail, releasedAs, studioNames, MIN_CODE_LENGTH, MATCH, refused3, DATE_DMY, DATE_MDY, UPLOAD_DATE, PACK_WORD, IMAGE_SET_WORD, isImageSet, EXTRA_WORD, isExtra, TECH_TAIL, FORMAT_WORDS, COMMON_WORDS, TAG_WORDS, OTHER_TITLE_SHARE, STUDIO_DAY, COMPILATION_STUDIO, COMPILATION_TITLE;
+  var squash2, words, DATE_IN, pad, FIRST_YEAR, FIRST_SHORT_YEAR, lastReadYear, MIN_BARE_STUDIO, without2, withoutTail, releasedAs, studioNames, MIN_CODE_LENGTH, MATCH, refused3, DATE_DMY, DATE_MDY, UPLOAD_DATE, PACK_WORD, IMAGE_SET_WORD, isImageSet, EXTRA_WORD, isExtra, TECH_TAIL, FORMAT_WORDS, COMMON_WORDS, TAG_WORDS, OTHER_TITLE_SHARE, STUDIO_DAY, COMPILATION_STUDIO, COMPILATION_TITLE;
   var init_rule_f = __esm({
     "src/matching/rule-f.ts"() {
       "use strict";
@@ -5049,12 +5117,12 @@
       FIRST_SHORT_YEAR = 1990;
       lastReadYear = () => (/* @__PURE__ */ new Date()).getUTCFullYear() + 1;
       MIN_BARE_STUDIO = 4;
-      without = (name, cut) => {
+      without2 = (name, cut) => {
         const shorter = name.replace(cut, "");
         return squash2(shorter).length >= MIN_BARE_STUDIO ? shorter : name;
       };
-      withoutTail = (name) => without(without(name, /\s*\([^()]*\)\s*$/), /:.*$/);
-      releasedAs = (name) => without(withoutTail(name), /\s*-?\s*\bcompilations\s*$/i);
+      withoutTail = (name) => without2(without2(name, /\s*\([^()]*\)\s*$/), /:.*$/);
+      releasedAs = (name) => without2(withoutTail(name), /\s*-?\s*\bcompilations\s*$/i);
       studioNames = (scene) => [scene.studio, ...scene.studioAliases ?? []].filter((n2) => !!n2);
       MIN_CODE_LENGTH = 5;
       MATCH = { match: true };
@@ -6792,7 +6860,7 @@
     await sceneIndex(host).put("stashdb", scenes3.map((scene) => ({ scene, fields: marks(scene.id) })));
   }
   async function takeMissed(host, most) {
-    const ids = (await missedKept.read(host.kv, MISSED_KEY)).slice(0, most);
+    const ids = (await missedScenes(host)).slice(0, most);
     const items = [];
     for (const id of ids) {
       const item = await heldSceneItem(host, id);
@@ -6803,29 +6871,27 @@
     if (found2.size < ids.length) await takeOut(host, ids.filter((id) => !found2.has(id)));
     await missedKept.change(host.kv, MISSED_KEY, (now) => now.filter((id) => !ids.includes(id)));
   }
-  var MARKS, marksOf, NOT_HELD, MISSED_KEY, MOST_MISSED, missedKept, indexHeld, indexWritten, indexRemoved, anyMissed;
+  var MARKS, marksOf, NOT_HELD, MOST_MISSED, indexHeld, indexWritten, indexRemoved, anyMissed;
   var init_index_writes = __esm({
     "src/catalogue/index-writes.ts"() {
       "use strict";
       init_scene_index();
-      init_kv_records();
       init_details();
       init_file_marks();
       init_store();
       init_store2();
       init_held_item();
       init_index_held();
+      init_index_state();
       init_scene_id();
       MARKS = ["availability", LOCAL_FILE_FIELD, LOCAL_SCENE_FIELD, GUESSED_FIELD];
       marksOf = (item) => ({ ...HELD, ...Object.fromEntries(MARKS.flatMap((key) => item.fields?.[key] === void 0 ? [] : [[key, item.fields[key]]])) });
       NOT_HELD = { availability: "no" };
-      MISSED_KEY = "scene-index/missed";
       MOST_MISSED = 2e3;
-      missedKept = kvRecords((v) => Array.isArray(v), () => [], { dropEmpty: true });
       indexHeld = (host, items) => putWritten(host, items, /* @__PURE__ */ new Map());
       indexWritten = (host, items, from) => orNote(host, items.map((i) => i.id), () => putWritten(host, items, from));
       indexRemoved = (host, ids) => orNote(host, ids, () => takeOut(host, ids));
-      anyMissed = async (host) => (await missedKept.read(host.kv, MISSED_KEY)).length > 0;
+      anyMissed = async (host) => (await missedScenes(host)).length > 0;
     }
   });
 
@@ -6883,7 +6949,10 @@
   async function noteLookedUp(host, ids, now = Date.now()) {
     const day = dayOf(now);
     const byKey = /* @__PURE__ */ new Map();
-    for (const id of ids) if (sourceOfId(id) === "theporndb" || sourceOfId(id) === "stashdb") byKey.set(seenKey(id), [...byKey.get(seenKey(id)) ?? [], id]);
+    const noted2 = [...new Set(ids)].filter((id) => sourceOfId(id) === "theporndb" || sourceOfId(id) === "stashdb");
+    const into = (key, some) => byKey.set(key, [...byKey.get(key) ?? [], ...some]);
+    if (noted2.length <= FEW) for (const id of noted2) into(seenKey(id), [id]);
+    else for (let i = 0; i < noted2.length; i += A_PAGE) into(PAGES2 + fnvBucket(noted2[i].toLowerCase()), noted2.slice(i, i + A_PAGE));
     for (const [key, group] of byKey) {
       try {
         await lookedUp.change(host.kv, key, (seen) => group.every((id) => seen[id] === day) ? null : newestOf({ ...seen, ...Object.fromEntries(group.map((id) => [id, day])) }));
@@ -6892,21 +6961,28 @@
     }
   }
   async function carryLookedUp(kv, from, to) {
-    const seenOn = lookupRecords(kv);
-    const [had, has] = [await seenOn(from), await seenOn(to)];
-    if (had === null || has !== null && has >= had) return;
+    const [had, has] = [(await seenKept.read(kv, seenKey(from)))[from], (await seenKept.read(kv, seenKey(to)))[to]];
+    if (typeof had !== "number" || has !== void 0 && has >= had) return;
     await seenKept.change(kv, seenKey(to), (seen) => newestOf({ ...seen, [to]: had }));
   }
   function lookupRecords(kv) {
     const keys = /* @__PURE__ */ new Map();
+    let pages;
+    const readPages = async () => {
+      const latest = /* @__PURE__ */ new Map();
+      for (const key of await kv.list(PAGES2) ?? []) for (const [id, day] of Object.entries(await seenKept.read(kv, key))) if (typeof day === "number" && day > (latest.get(id) ?? -Infinity)) latest.set(id, day);
+      return latest;
+    };
     return async (id) => {
       const key = seenKey(id);
       if (!keys.has(key)) keys.set(key, seenKept.read(kv, key));
-      const day = (await keys.get(key))[id];
-      return typeof day === "number" ? day : null;
+      const own = (await keys.get(key))[id];
+      const inPage = (await (pages ??= readPages())).get(id);
+      const days = [own, inPage].filter((day) => typeof day === "number");
+      return days.length > 0 ? Math.max(...days) : null;
     };
   }
-  var DAY_MS2, SEEN_A_KEY, dayOf, seenKey, seenKept, lookedUp, newestOf;
+  var DAY_MS2, SEEN_A_KEY, dayOf, seenKey, PAGES2, FEW, A_PAGE, seenKept, lookedUp, newestOf;
   var init_seen = __esm({
     "src/scope/seen.ts"() {
       "use strict";
@@ -6917,6 +6993,9 @@
       SEEN_A_KEY = 1e3;
       dayOf = (ms) => Math.floor(ms / DAY_MS2);
       seenKey = (id) => `scope/seen/${fnvBucket(id.toLowerCase())}`;
+      PAGES2 = "scope/seen/page/";
+      FEW = 4;
+      A_PAGE = 500;
       seenKept = kvRecords(isKeyed, () => ({}));
       lookedUp = kvRecords(isKeyed, () => ({}), { takesNoRoom: true });
       newestOf = (seen) => Object.fromEntries(Object.entries(seen).sort((a, b) => b[1] - a[1]).slice(0, SEEN_A_KEY));
@@ -7114,63 +7193,12 @@
     }
   });
 
-  // src/catalogue/late-scenes.ts
-  async function forgetLate(kv, ids) {
-    await kept2.change(kv, LATE_KEY, (had) => ids.some((id) => had[id]) ? without2(had, ids) : null);
-  }
-  async function noteLate(kv, { written: written2, late, untried }, now) {
-    const givenUp2 = [];
-    await kept2.change(kv, LATE_KEY, (had) => {
-      const next = without2(had, written2);
-      for (const { id, ...from } of late) {
-        const was = next[id];
-        if (was?.due === void 0) next[id] = { since: was?.since ?? now, tries: 0, due: now + TRY_AGAIN_MS[0], ...from };
-        else if (was.due <= now) {
-          const wait = TRY_AGAIN_MS[was.tries + 1];
-          if (wait === void 0) {
-            delete next[id];
-            givenUp2.push(id);
-          } else next[id] = { ...was, tries: was.tries + 1, due: now + wait };
-        }
-      }
-      for (const { id, ...from } of untried) if (next[id]?.due === void 0) next[id] = { since: now, tries: 0, due: now, ...from };
-      if (Object.keys(next).length > LATE_MOST && Object.keys(next).length > Object.keys(had).length) throw new Error(`Ether was too slow to save more than ${LATE_MOST} Scenes, which wait to be saved again`);
-      return next;
-    });
-    return givenUp2;
-  }
-  async function noteHeld(kv, id, now) {
-    await kept2.change(kv, LATE_KEY, (had) => {
-      const was = had[id];
-      if (was && (was.due === void 0 || was.due > now)) return null;
-      const lapsed2 = Object.keys(had).filter((x) => had[x].due === void 0 && now - had[x].since > HELD_FOR_MS);
-      return { ...without2(had, lapsed2), [id]: was ? { ...was, due: now + HOUR_MS } : { since: now, tries: 0 } };
-    });
-  }
-  var HOUR_MS, TRY_AGAIN_MS, ALONE_MS, LATE_MOST, HELD_FOR_MS, kept2, LATE_KEY, lateScenes, without2, dueScenes;
-  var init_late_scenes = __esm({
-    "src/catalogue/late-scenes.ts"() {
-      "use strict";
-      init_kv_records();
-      HOUR_MS = 60 * 60 * 1e3;
-      TRY_AGAIN_MS = [HOUR_MS, 4 * HOUR_MS, 12 * HOUR_MS];
-      ALONE_MS = 24 * HOUR_MS;
-      LATE_MOST = 200;
-      HELD_FOR_MS = 7 * 24 * HOUR_MS;
-      kept2 = kvRecords(isKeyed, () => ({}), { dropEmpty: true });
-      LATE_KEY = "catalogue/late-writes";
-      lateScenes = (kv) => kept2.read(kv, LATE_KEY);
-      without2 = (had, ids) => Object.fromEntries(Object.entries(had).filter(([id]) => !ids.includes(id)));
-      dueScenes = (late, now) => Object.entries(late).filter(([, l]) => l.due !== void 0 && l.due <= now).sort(([, a], [, b]) => a.due - b.due).map(([id]) => id);
-    }
-  });
-
   // src/catalogue/write-scenes.ts
   function sceneItem(scene, { available, local: local2 }, filters) {
     return local2.has(scene.id) ? withLocalFile(sceneToItem(scene, true, filters)) : sceneToItem(scene, available.has(scene.id), filters);
   }
-  async function builtItems(host, scenes3, { filters, local: local2, available: soon }) {
-    const ids = scenes3.map((s) => s.id);
+  async function builtItems(host, scenes3, { filters, stored: stored3, local: local2, available: soon }) {
+    const ids = stored3 ?? scenes3.map((s) => s.id);
     const withFile2 = local2 ?? await new LocalFileStore(host.kv).scenesWithFiles(ids);
     const available = /* @__PURE__ */ new Set([...await new ReleaseStore(host).availability(ids.filter((id) => !withFile2.has(id))), ...soon ?? []]);
     return scenes3.map((s) => sceneItem(s, { available, local: withFile2 }, filters));
@@ -7329,19 +7357,20 @@
     const scenes3 = [...new Map(given.filter((s) => !s.deleted).map((s) => [s.id, s])).values()];
     if (scenes3.length === 0) return [];
     const files2 = new LocalFileStore(host.kv);
-    const ids = scenes3.map((s) => s.id);
+    const ids = await maybeStored(host, scenes3.map((s) => s.id));
     const local2 = await files2.scenesWithFiles(ids);
     const held2 = /* @__PURE__ */ new Set([...local2, ...await files2.scenesWithMissing(ids)]);
     const showUpcoming = await readShowUpcoming(host);
     const today = todayOf(nowMs);
     const kept5 = scenes3.filter((s) => held2.has(s.id) || keepScene(s, filters) && (showUpcoming || !isUpcoming(s, today)));
-    return (await writeScenes(host, kept5, { filters, local: local2 })).map((i) => i.id);
+    return (await writeScenes(host, kept5, { filters, local: local2, stored: ids })).map((i) => i.id);
   }
   var init_keep_stashdb = __esm({
     "src/catalogue/keep-stashdb.ts"() {
       "use strict";
       init_store();
       init_filters();
+      init_index_held();
       init_upcoming();
       init_write_scenes();
       init_filters();
@@ -21190,7 +21219,7 @@ Answer with the JSON object only.` }
   }
   async function keepFetched2(host, scenes3, now) {
     if (scenes3.length === 0) return;
-    const written2 = await writeScenes(host, scenes3, { filters: withoutScopeDate(await readFilters(host)) });
+    const written2 = await writeScenes(host, scenes3, { filters: withoutScopeDate(await readFilters(host)), stored: await maybeStored(host, scenes3.map((s) => s.id)) });
     await noteNamesOf(host, scenes3, now);
     await noteLookedUp(host, written2.map((i) => i.id), now);
   }
@@ -21199,6 +21228,7 @@ Answer with the JSON object only.` }
       "use strict";
       init_filters();
       init_keep_stashdb();
+      init_index_held();
       init_scene_id();
       init_write_scenes();
       init_http_many();
@@ -21227,7 +21257,7 @@ Answer with the JSON object only.` }
       const scrolling = pages.some((p) => now - p.at < WATCHED_MS);
       return scrolling ? { done: false, progress: "Waiting for the next page.", continueInMs: LOOK_EVERY_MS } : { done: true, progress: "No page to fetch ahead." };
     }
-    const held2 = await heldSceneIds(host, next.ids);
+    const held2 = await markedHeld(host, next.ids);
     const got = await fetchById(host, next.ids.filter((id) => !held2.has(id)), now + FETCH_MS);
     const scenes3 = [...got.values()].filter((s) => s !== null);
     await keepFetched2(host, scenes3, now);
@@ -21239,7 +21269,7 @@ Answer with the JSON object only.` }
   var init_fetch_ahead = __esm({
     "src/lookups/fetch-ahead.ts"() {
       "use strict";
-      init_held_item();
+      init_index_held();
       init_numbers();
       init_storage();
       init_chooser();
@@ -21790,6 +21820,7 @@ Answer with the JSON object only.` }
       "use strict";
       init_filters();
       init_held_item();
+      init_index_held();
       init_scene_index();
       init_scenes();
       init_by_id();
@@ -21882,7 +21913,7 @@ Answer with the JSON object only.` }
             for (const id of missing) this.unanswered.add(id);
             return;
           }
-          for (const id of await heldSceneIds(host, missing)) this.passed.add(id);
+          for (const id of await heldSceneIds(host, [...await markedHeld(host, missing)])) this.passed.add(id);
           const wanted2 = missing.filter((id) => !this.passed.has(id));
           const room = Math.max(0, Math.floor((this.until - Date.now() - 1e3) / WRITE_MS));
           const asked2 = wanted2.slice(0, room);
@@ -22788,6 +22819,7 @@ Answer with the JSON object only.` }
   init_item();
   init_kind();
   init_write_scenes();
+  init_index_held();
   init_index_writes();
   init_scene_index();
   init_index_state();
@@ -23015,8 +23047,9 @@ Answer with the JSON object only.` }
     let at = Date.now();
     const files2 = new LocalFileStore(host.kv);
     const ids = [...changes.upserts.map((s) => s.id), ...changes.deletes];
-    const local2 = await files2.scenesWithFiles(ids);
-    const held2 = /* @__PURE__ */ new Set([...local2, ...await files2.scenesWithMissing(ids)]);
+    const stored3 = await maybeStored(host, ids);
+    const local2 = await files2.scenesWithFiles(stored3);
+    const held2 = /* @__PURE__ */ new Set([...local2, ...await files2.scenesWithMissing(stored3)]);
     const split = await splitUpcoming(host.kv, changes.upserts, changes.deletes, held2, { today: todayOf(nowMs), leftKept: run.leftKept ?? [], ...upcoming });
     if (split.keptBack.length > 0 && run.kind !== "import") await deleteAll(host, split.keptBack);
     const inDate = scopeDateOf(filters, nowMs);
@@ -23035,7 +23068,8 @@ Answer with the JSON object only.` }
       run.counts.skipped = (run.counts.skipped ?? 0) + unwanted.length;
     }
     const scenes3 = wanted2.slice(0, room);
-    const available = await new ReleaseStore(host).availability(scenes3.map((s) => s.id));
+    const mayHave = new Set(stored3);
+    const available = await new ReleaseStore(host).availability(scenes3.map((s) => s.id).filter((id) => mayHave.has(id)));
     spent.availabilityMs = Date.now() - at;
     at = Date.now();
     const items = scenes3.map((s) => sceneItem(s, { available, local: local2 }, filters));

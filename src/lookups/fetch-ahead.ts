@@ -6,7 +6,7 @@
 // `WATCHED_MS` longer, looking every `LOOK_EVERY_MS`: wants are read once a minute at most (`work/job.ts`),
 // and a Viewer scrolls on sooner. A page a source does not answer is dropped: the Viewer's own request asks again.
 
-import { heldSceneIds } from "../catalogue/held-item.ts";
+import { markedHeld } from "../catalogue/index-held.ts";
 import type { Host } from "../host.ts";
 import { count } from "../numbers.ts";
 import { readJSON } from "../storage.ts";
@@ -52,7 +52,8 @@ async function fetchAheadStep(host: Host, now: number): Promise<TaskStep> {
     const scrolling = pages.some((p) => now - p.at < WATCHED_MS);
     return scrolling ? { done: false, progress: "Waiting for the next page.", continueInMs: LOOK_EVERY_MS } : { done: true, progress: "No page to fetch ahead." };
   }
-  const held = await heldSceneIds(host, next.ids);
+  // One wrongly said to be held is fetched by the page itself.
+  const held = await markedHeld(host, next.ids);
   const got = await fetchById(host, next.ids.filter((id) => !held.has(id)), now + FETCH_MS);
   const scenes = [...got.values()].filter((s) => s !== null);
   await keepFetched(host, scenes, now);

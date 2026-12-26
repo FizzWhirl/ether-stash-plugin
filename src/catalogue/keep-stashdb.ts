@@ -12,6 +12,7 @@ import type { Host } from "../host.ts";
 import { LocalFileStore } from "../local/store.ts";
 import type { StashScene } from "../stashdb/client.ts";
 import { keepScene, type CatalogueFilters } from "./filters.ts";
+import { maybeStored } from "./index-held.ts";
 import { isUpcoming, readShowUpcoming, todayOf } from "./upcoming.ts";
 import { writeScenes } from "./write-scenes.ts";
 
@@ -22,11 +23,11 @@ export async function keepStashDbScenes(host: Host, given: StashScene[], filters
   const scenes = [...new Map(given.filter((s) => !s.deleted).map((s) => [s.id, s])).values()];
   if (scenes.length === 0) return [];
   const files = new LocalFileStore(host.kv);
-  const ids = scenes.map((s) => s.id);
+  const ids = await maybeStored(host, scenes.map((s) => s.id));
   const local = await files.scenesWithFiles(ids);
   const held = new Set([...local, ...(await files.scenesWithMissing(ids))]);
   const showUpcoming = await readShowUpcoming(host);
   const today = todayOf(nowMs);
   const kept = scenes.filter((s) => held.has(s.id) || (keepScene(s, filters) && (showUpcoming || !isUpcoming(s, today))));
-  return (await writeScenes(host, kept, { filters, local })).map((i) => i.id);
+  return (await writeScenes(host, kept, { filters, local, stored: ids })).map((i) => i.id);
 }

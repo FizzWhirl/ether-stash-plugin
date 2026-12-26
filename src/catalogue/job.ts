@@ -45,6 +45,7 @@ import { heldSceneIds } from "./held-item.ts";
 import { ITEM_SHAPE, PERFORMER_IDS_SHAPE } from "./item.ts";
 import { KIND, kindsOf } from "./kind.ts";
 import { isItemRejection, sceneItem, scenesById } from "./write-scenes.ts";
+import { maybeStored } from "./index-held.ts";
 import { indexStashDbScenes } from "./index-writes.ts";
 import { sceneIndex } from "../index/scene-index.ts";
 import { indexFollowedFrom, indexWaitsForSync, noteIndexFollowed } from "./index-state.ts";
@@ -456,8 +457,9 @@ async function apply({ host, run, changes, room, filters, prune, db, nowMs, upco
   // wait is over, though not Available through the file (spec story 62).
   const files = new LocalFileStore(host.kv);
   const ids = [...changes.upserts.map((s) => s.id), ...changes.deletes];
-  const local = await files.scenesWithFiles(ids);
-  const held = new Set([...local, ...(await files.scenesWithMissing(ids))]);
+  const stored = await maybeStored(host, ids);
+  const local = await files.scenesWithFiles(stored);
+  const held = new Set([...local, ...(await files.scenesWithMissing(stored))]);
   // Scenes dated after today wait for their date; those whose date has come join this write
   // (`upcoming.ts`). One kept back is removed in case an earlier write listed it: never on the
   // first import, which has nothing to remove. The kept list itself is stored when the step is
@@ -490,7 +492,8 @@ async function apply({ host, run, changes, room, filters, prune, db, nowMs, upco
   }
   const scenes = wanted.slice(0, room);
   // Ether replaces every field on a write, so each Scene's Available state goes with it.
-  const available = await new ReleaseStore(host).availability(scenes.map((s) => s.id));
+  const mayHave = new Set(stored);
+  const available = await new ReleaseStore(host).availability(scenes.map((s) => s.id).filter((id) => mayHave.has(id)));
   spent.availabilityMs = Date.now() - at;
   at = Date.now();
   const items: KindItemInput[] = scenes.map((s) => sceneItem(s, { available, local }, filters));

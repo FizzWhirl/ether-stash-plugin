@@ -256,6 +256,29 @@ describe("Looked up", () => {
   );
 
   it(
+    "a page's Scenes are noted in one read and one write, once a day, and one opened later has the later day",
+    withClock(T0, async () => {
+      const w = await install();
+      const page = Array.from({ length: 40 }, (_, k) => ID(100 + k));
+      const calls: string[] = [];
+      const { get, put } = w.h.kv;
+      w.h.kv.get = (key: string) => (calls.push("get"), get.call(w.h.kv, key));
+      w.h.kv.put = (key: string, value: string) => (calls.push("put"), put.call(w.h.kv, key, value));
+      await noteLookedUp(w.h, page);
+      assert.deepEqual(calls, ["get", "put"]);
+      await noteLookedUp(w.h, page);
+      assert.deepEqual(calls, ["get", "put", "get"], "noted today already");
+      const first = today();
+      mockDay(1);
+      await noteLookedUp(w.h, [page[7]!]);
+      assert.deepEqual([await lookedUpOn(w.h, page[6]!), await lookedUpOn(w.h, page[7]!)], [first, first + 1]);
+      mockDay(1);
+      await noteLookedUp(w.h, page);
+      assert.equal(await lookedUpOn(w.h, page[7]!), first + 2);
+    }),
+  );
+
+  it(
     "a Scene a search kept from ThePornDB has a lookup record of today, and its stream notes an opening; a list card's screenshot does not",
     withClock(T0, async () => {
       const w = await install();

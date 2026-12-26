@@ -45,6 +45,11 @@ export interface IndexState {
 export const indexStates = kvRecords<IndexState>((v) => v.v === 1, () => ({ v: 1, held: { after: "" } }));
 export const readIndexState = (host: Host): Promise<IndexState> => indexStates.read(host.kv, INDEX_STATE_KEY);
 
+/** The Scenes whose writes the index missed (`index-writes.ts`), until its task puts them right. */
+export const MISSED_KEY = "scene-index/missed";
+export const missedKept = kvRecords<string[]>((v) => Array.isArray(v), () => [], { dropEmpty: true });
+export const missedScenes = (host: Host): Promise<string[]> => missedKept.read(host.kv, MISSED_KEY);
+
 /** From when StashDB's changes are still to go into the index by a sync (`StashDbWalk.since`); null while its walk is not finished. */
 export async function indexFollowedFrom(host: Host): Promise<string | null> {
   const { stashdb } = await readIndexState(host);

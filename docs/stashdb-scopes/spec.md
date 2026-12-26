@@ -347,6 +347,9 @@ And what is looked up is kept for good, so a Catalogue that starts small grows w
     (`bucketOf`): StashDB's ids are UUIDv7 and all begin `01`, so the first digits crowded every
     StashDB record into `scope/seen/01`, which dropped the newest past 1,000. The removal task reads
     each key at most once a step (`lookupRecords`, a page of 1,000).
+  - **A page's Scenes together (#229):** more than four noted at once go into one key,
+    `scope/seen/page/<2 hex>` by the first one's hash, so a page of 40 is one read and one write. A Scene's
+    last day is the latest of both.
 - **How the plugin learns of each touch.** What a Viewer does in StashFlow or Kodi passes through
   the plugin's adapter, so it is seen as it happens. What a Viewer does in Ether's own apps is not,
   and Ether tells a plugin only some of it:
@@ -775,13 +778,14 @@ gone.
 |---|---|---|
 | `lookups/ask/<stashdb or theporndb>/<kind>/<id or hash>` | An ask and how far it is fetched (replaces `theporndb/ask/`) | ~200 bytes each, forgotten a week after fetched; at most 1,000 (the oldest done ask forgotten first) |
 | `scope/seen/<2 hex>` (256) | Each looked-up or opened Scene's last day | ~50 bytes a Scene, at most 1,000 a key (~50 KB); a key full removes its oldest untouched Scene's record first |
+| `scope/seen/page/<2 hex>` (256) | The same of a page's Scenes, noted together (#229) | the same |
 | `scope/played/<hex>` (16) | Scenes played in Ether's own apps (events), for good | ~40 bytes a Scene |
 | `scope/ether/<viewer>` | A Viewer's Ether favourites, playlist entries and due Scenes' plays and ratings, from the last sweep | ~40 bytes a Scene |
 | `scope/state`, `scope/due`, `scope/due/<gen>/<n>` | The removal task's pass, the Scope last applied, the Status figures; the published due list and its pages (#68: at most 100 of 500) | under 8 KB; under 5 KB; ~20 KB a page, ~2 MB at most (twice while a pass writes) |
 | `stashdb/history/<studio or performer>/<uuid>` | A Favourite's StashDB walk | ~200 bytes, one a Favourite |
 
-That is 274 fixed keys, one a Viewer and one an ask or Favourite, beside the ~5,500 fixed now:
-about 4,200 of the 10,000 stay free. `test/storage-budget.test.ts` lists `lookups/`, `scope/` and
+That is 530 fixed keys, one a Viewer and one an ask or Favourite, beside the ~5,500 fixed now:
+about 3,900 of the 10,000 stay free. `test/storage-budget.test.ts` lists `lookups/`, `scope/` and
 `stashdb/history/` as it lists `theporndb/`. Reads in a pass are a bucket at a time in id order, as
 `kv.get` strings stay in the instance (the skill's `runtime.md`).
 

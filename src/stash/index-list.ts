@@ -21,6 +21,7 @@
 
 import { readFilters, type CatalogueFilters } from "../catalogue/filters.ts";
 import { heldSceneIds } from "../catalogue/held-item.ts";
+import { markedHeld } from "../catalogue/index-held.ts";
 import type { Host, KindBrowseQuery } from "../host.ts";
 import { sceneIndex, type IndexView } from "../index/scene-index.ts";
 import { LOCAL_SCENE_FIELD } from "../local/scenes.ts";
@@ -225,8 +226,8 @@ class Reading {
       for (const id of missing) this.unanswered.add(id);
       return;
     }
-    // Held, yet not shown to this Viewer: a Rule hides it.
-    for (const id of await heldSceneIds(host, missing)) this.passed.add(id);
+    // Held, yet not shown to this Viewer: a Rule hides it. Ether is asked of each the index has as held, or it could be lost.
+    for (const id of await heldSceneIds(host, [...(await markedHeld(host, missing))])) this.passed.add(id);
     const wanted = missing.filter((id) => !this.passed.has(id));
     // No more than there is time to keep, after a request of a second.
     const room = Math.max(0, Math.floor((this.until - Date.now() - 1_000) / WRITE_MS));

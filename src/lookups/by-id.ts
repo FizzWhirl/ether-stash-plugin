@@ -7,6 +7,7 @@
 
 import { readFilters } from "../catalogue/filters.ts";
 import { withoutScopeDate } from "../catalogue/keep-stashdb.ts";
+import { maybeStored } from "../catalogue/index-held.ts";
 import { sourceOfId } from "../catalogue/scene-id.ts";
 import { writeScenes } from "../catalogue/write-scenes.ts";
 import type { Host } from "../host.ts";
@@ -43,7 +44,7 @@ export async function fetchById(host: Host, ids: string[], until: number, given?
  */
 export async function keepFetched(host: Host, scenes: StashScene[], now: number): Promise<void> {
   if (scenes.length === 0) return;
-  const written = await writeScenes(host, scenes, { filters: withoutScopeDate(await readFilters(host)) });
+  const written = await writeScenes(host, scenes, { filters: withoutScopeDate(await readFilters(host)), stored: await maybeStored(host, scenes.map((s) => s.id)) });
   await noteNamesOf(host, scenes, now);
   await noteLookedUp(host, written.map((i) => i.id), now);
 }
