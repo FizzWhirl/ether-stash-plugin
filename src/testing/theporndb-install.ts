@@ -14,20 +14,21 @@ import { WORK_JOB } from "../work/job.ts";
 import { etherBrowse } from "./ether-browse.ts";
 import { FakeThePornDB } from "./fake-theporndb.ts";
 import { httpOf, MemoryHost } from "./memory-host.ts";
-import { workIdle } from "./work.ts";
+import { thePornDBIndexFilled, workIdle } from "./work.ts";
 
 export const STASH_GRAPHQL = "/ether/v1/frontend/stash/graphql";
 
-/** A ThePornDB-only install over this fake. */
+/** A ThePornDB-only install over this fake, whose Scene index has nothing to ask of it (`thePornDBIndexFilled`). */
 export function thePornDBInstall(tpdb = new FakeThePornDB(() => Date.now())) {
   const h = new MemoryHost({ sources: {} });
   h.secrets.set(THEPORNDB_KEY_SECRET, FakeThePornDB.TOKEN);
   // Both Recent days 0, so a test sees only what it drives (left empty, they are 30).
   (h as unknown as { settings: unknown }).settings = { get: () => ({ hintProviders: false, recentDays: 0, theporndbRecentDays: 0 }) };
   (h as unknown as { http: unknown }).http = httpOf((request) => {
-    if (request.url.startsWith("https://api.theporndb.net/")) return tpdb.fetch(request);
+    if (/^https:\/\/(?:api\.)?theporndb\.net\//.test(request.url)) return tpdb.fetch(request);
     return { status: 404, headers: {}, body: "" };
   });
+  void thePornDBIndexFilled(h);
   const kept = () => h.storedItems(KIND);
   (h.kinds as { browse?: unknown }).browse = (kind: string, q: never) => etherBrowse(kept()).browse(kind, q);
   return { h, tpdb, kept };

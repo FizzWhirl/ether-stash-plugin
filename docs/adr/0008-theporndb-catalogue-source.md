@@ -79,7 +79,8 @@ No list of Studios to pick, and no Studio named in code (generic rules only):
 - **REST, not GraphQL.** `api.theporndb.net` with a Bearer token: `/scenes`, `/jav`, `/movies`,
   `/performers`, `/sites`, `/tags`, `/{kind}/hash/{hash}`, `/changes/{type}?from=`. The GraphQL
   endpoint (`theporndb.net/graphql`) is not stash-box's schema (no `queryEdits`, other input
-  types), so the StashDB client cannot be pointed at it.
+  types), so the StashDB client cannot be pointed at it. Since 2026-12-26 it is asked for one thing: the
+  Scenes ThePornDB changed, 100 a request, for the Scene index (ADR-0010).
 - **Ether gets through Cloudflare**, with Go's default User-Agent or a named one (`curl` gets 403).
 - **Rate limit: about 25 requests in a burst**, then 429 from Cloudflare with no `Retry-After`.
   20 a minute never hit it. The client paces itself and shares a cooldown across the pool.

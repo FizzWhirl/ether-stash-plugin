@@ -15,7 +15,7 @@ import { STATUS_PAGE, type StatusPage } from "../src/status/page.ts";
 import { etherBrowse } from "../src/testing/ether-browse.ts";
 import { FakeThePornDB, tpdbScene, tpdbUuid } from "../src/testing/fake-theporndb.ts";
 import { httpOf, MemoryHost } from "../src/testing/memory-host.ts";
-import { workIdle } from "../src/testing/work.ts";
+import { thePornDBIndexFilled, workIdle } from "../src/testing/work.ts";
 import type { TpdbScene, TpdbSite } from "../src/theporndb/client.ts";
 import { wantHistory } from "../src/theporndb/history.ts";
 import { THEPORNDB_KEY_SECRET } from "../src/theporndb/key.ts";
@@ -51,6 +51,7 @@ function install() {
   let settings: Record<string, unknown> = { hintProviders: false, theporndbRecentDays: 0 };
   (h as unknown as { settings: unknown }).settings = { get: () => settings };
   (h as unknown as { http: unknown }).http = httpOf((request) => (request.url.startsWith("https://api.theporndb.net/") ? tpdb.fetch(request) : { status: 404, headers: {}, body: "" }));
+  void thePornDBIndexFilled(h);
   const kept = () => h.storedItems(KIND);
   (h.kinds as { browse?: unknown }).browse = (kind: string, q: never) => etherBrowse(kept()).browse(kind, q);
   (h as unknown as { sources: unknown }).sources = { resolve: (q: { kind: string }) => ({ candidates: q.kind === "indexer_search" ? indexed : [] }) };

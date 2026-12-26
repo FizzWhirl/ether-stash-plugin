@@ -31,10 +31,14 @@ export interface Rounds {
   nextParts: number;
   /** The next round's lists not stored yet. */
   next: string[];
+  /** How many of the next round's are stored. */
+  going?: number;
+  /** Creators' own Studios found and not stored yet (`siteHash`). */
+  found: string[];
   /** This round's lists, and those of them asked. */
   lists: number;
   asked: number;
-  /** Pages known to be left after this round's. */
+  /** Pages known to be left of the lists asked, this round's too. */
   pages: number;
   /** The single Studios' lists asked in the first round, and the further pages those had: what the rest are taken to have. */
   single: { asked: number; pages: number };
@@ -50,12 +54,8 @@ export interface ChangesRun {
   ids: string[];
   /** How many of them a request asks for: fewer after one that failed. */
   size: number;
-  /** Failures in a row on the first of them alone. */
-  tries?: number;
-  /** Those ThePornDB failed on this run. */
+  /** Those ThePornDB had an error for among others: asked for one by one at the run's end. */
   failed: string[];
-  /** ThePornDB did not list every change since `from`. */
-  cut?: true;
 }
 
 export interface ThePornDBIndex {
@@ -76,15 +76,14 @@ export interface ThePornDBIndex {
   /** Everything ThePornDB changed before this (ms) is in the index, or `owed`. Absent: nothing was begun. */
   changedFrom?: number;
   changes?: ChangesRun;
-  /** Scenes ThePornDB failed on, by UUID, and on how many runs. */
-  failing?: Record<string, number>;
-  /** Why it stands still, as the Status page says it; absent while it goes on. */
-  waits?: string;
-  /** It stands still for want of room: the oldest Scenes are left out. */
-  full?: true;
+  /** The Owner pressed Run now: ThePornDB's changes are due. */
+  asked?: true;
+  /** Why it stands still, as the Status page says it, and whether something is wrong; absent while it goes on. */
+  waits?: { why: string; wrong: boolean };
 }
 
-export const thePornDBIndexes = kvRecords<ThePornDBIndex>((v) => v.v === 1, () => ({ v: 1, read: 0, platforms: {} }));
+const thePornDBIndexes = kvRecords<ThePornDBIndex>((v) => v.v === 1, () => ({ v: 1, read: 0, platforms: {} }));
+export const changeThePornDBIndex = (host: Host, to: (state: ThePornDBIndex) => ThePornDBIndex): Promise<void> => thePornDBIndexes.change(host.kv, THEPORNDB_INDEX_KEY, to);
 export const readThePornDBIndex = (host: Host): Promise<ThePornDBIndex> => thePornDBIndexes.read(host.kv, THEPORNDB_INDEX_KEY);
 
 /**
@@ -107,12 +106,12 @@ export function requestsLeft({ rounds, since }: Pick<ThePornDBIndex, "rounds" | 
   return asked < 50 ? null : Math.round(rounds.pages + toAsk * (1 + pages / asked));
 }
 
-/** How far ThePornDB's part is, for the Status page: one line, and whether something is wrong. Null while it is not to be walked (`walks`: its token saved, its card on) and never was. */
-export async function thePornDBIndexProgress(host: Host, walks: boolean): Promise<{ text: string; stands: boolean } | null> {
+/** How far ThePornDB's part is, for the Status page: one line, and whether something is wrong. `afterStashDb`: whether StashDB's walk is not over yet, asked only before this one began. */
+export async function thePornDBIndexProgress(host: Host, afterStashDb: () => Promise<boolean>): Promise<{ text: string; stands: boolean }> {
   const state = await readThePornDBIndex(host);
-  if (state.changedFrom === undefined) return walks ? { text: "ThePornDB: starts soon", stands: false } : null;
-  const waits = state.waits ? `. ${state.waits}` : "";
-  const stands = state.waits !== undefined && !state.full;
+  if (state.changedFrom === undefined) return { text: `ThePornDB: ${(await afterStashDb()) ? "after StashDB's" : "starts soon"}`, stands: false };
+  const waits = state.waits ? `. ${state.waits.why}` : "";
+  const stands = state.waits?.wrong === true;
   if (state.studios && !state.walked) {
     const { page, of } = state.studios;
     return { text: `ThePornDB: reading its list of Studios, page ${n(page)}${of === null ? "" : ` of ${n(of)}`}${waits}`, stands };

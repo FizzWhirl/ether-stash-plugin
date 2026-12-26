@@ -45,7 +45,10 @@ supported. The plugin is now called **Adult Scenes**. **Moving from 1.0 needs a 
 - **A gender you require or leave out** also counts for Performers with no ThePornDB profile of their own, by the
   gender given with the Scene.
 - **A Scene index:** the plugin reads all of StashDB into a small record of its own, in the background and whatever
-  the Scope. The Status page says how far it is. Nothing is listed from it yet.
+  the Scope. The Status page says how far it is.
+- **ThePornDB's studio Scenes** go into the Scene index too, with a ThePornDB token: all Studios' newest first, over some
+  days, then each day's changes. Creators' own pages are left out, and a Scene StashDB surely has as well is there once. The plugin
+  now also reaches `theporndb.net`, for ThePornDB's changes.
 - **JAV titles and movies** from ThePornDB, each with its own switch, off as installed.
 - **Vela, Ether's own app,** can show and play the Scenes. It stays off until you turn it on: see
   [Watching in Vela](https://github.com/FizzWhirl/ether-adult-scenes-plugin/blob/main/docs/user-guide.md#watching-in-vela).
