@@ -18,7 +18,7 @@ import { etherShape, textMatches } from "../src/stash/browse-match.ts";
 import type { StashScene } from "../src/stashdb/client.ts";
 import { etherBrowse } from "../src/testing/ether-browse.ts";
 import { chance, importFrom, marksFrom, queryFrom, sceneMaker, type Chance } from "../src/testing/index-cases.ts";
-import { addedAt, MemoryHost } from "../src/testing/memory-host.ts";
+import { addedAt, addedAtOf, MemoryHost } from "../src/testing/memory-host.ts";
 import { titleSortKey } from "../src/testing/title-sort.ts";
 
 /** A Scene as it was indexed: what Ether's item of it would be, with these genders listed. */
@@ -33,6 +33,11 @@ function kept(source: IndexSource, scene: StashScene, marks?: Record<string, unk
       return addedAt(marks ? { ...item, fields: { ...item.fields, ...marks } } : item, Date.parse(scene.created) / 1000);
     },
   };
+}
+/** An item with these marks in place of its own. */
+function remarked(item: KindItemInput, marks: Record<string, unknown>): KindItemInput {
+  const { availability: _a, localFile: _f, localScene: _s, guessed: _g, ...fields } = item.fields ?? {};
+  return addedAt({ ...item, fields: { ...fields, ...marks } }, addedAtOf(item));
 }
 const localScene = (n: number): Kept => {
   const id = `local-${String(n).padStart(32, "0")}`;
@@ -225,6 +230,25 @@ describe("the Scene index as it changes", () => {
     assert.notEqual(now.mark, before.mark);
     assert.equal((await now.page(all({}))).count, want.count + 30);
     assert.equal((await index.at("a mark no longer kept")).mark, now.mark);
+  });
+
+  it("changes the marks of rows it holds, and nothing else of them", async () => {
+    const rows = library(65, 200);
+    const { index } = await filled(rows);
+    const c = chance(66);
+    const now = new Map(rows.map((r) => [r.item([]).id, r]));
+    for (let round = 0; round < 6; round++) {
+      const marks = new Map(c.some([...now.keys()], 60).map((id) => [id, c.odds(0.3) ? {} : marksFrom(c)]));
+      await index.mark(new Map([...marks, ["nobody", { availability: "yes" }]]));
+      for (const [id, fields] of marks) {
+        const was = now.get(id)!;
+        now.set(id, { ...was, item: (list) => remarked(was.item(list), fields) });
+      }
+      if (round === 3) while (await index.upkeep());
+      await sameAsEther(index, [...now.values()], c, 12);
+    }
+    const { rows: counted } = await index.status();
+    assert.equal(counted.stashdb + counted.theporndb + counted.held, rows.length);
   });
 
   it("leaves a walk's rows when Scenes only held are taken out", async () => {

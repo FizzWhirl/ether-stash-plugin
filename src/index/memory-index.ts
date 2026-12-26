@@ -4,7 +4,7 @@
 import type { Host, KindBrowseQuery } from "../host.ts";
 import { etherShape, facetTest, itemValues, searchedWords, searchTokens, textMatches, type BrowseItem } from "../stash/browse-match.ts";
 import { parseFieldSort } from "../stash/field-sort.ts";
-import { fieldsOf, idOf, rowOf, type IndexRow } from "./row.ts";
+import { fieldsOf, idOf, rowOf, withMarks, type IndexRow } from "./row.ts";
 import { MARK_KEPT_MS, type IndexAsk, type IndexSource, type IndexView, type PageAsk, type SceneIndex } from "./scene-index.ts";
 import { shuffledPlace } from "./shuffle.ts";
 import { sortTitle } from "./sort-title.ts";
@@ -27,6 +27,13 @@ export function memoryIndex(host: Host): SceneIndex {
   };
   return {
     put: async (source, scenes) => change((rows) => scenes.forEach((s) => rows.set(idOf(s), { row: rowOf(s), source: source === "held" ? (rows.get(idOf(s))?.source ?? source) : source }))),
+    mark: async (marks) =>
+      change((rows) => {
+        for (const [id, fields] of marks) {
+          const held = rows.get(id);
+          if (held) rows.set(id, { ...held, row: withMarks(held.row, fields) });
+        }
+      }),
     remove: async (ids, only) => change((rows) => ids.forEach((id) => (!only || rows.get(id)?.source === only) && rows.delete(id))),
     at: async (mark) => {
       const state = index.states.find((s) => s.mark === mark) ?? newest();
