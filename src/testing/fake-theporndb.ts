@@ -81,6 +81,8 @@ export class FakeThePornDB {
   graphqlFailsOn = new Set<string>();
   /** GraphQL answers a 500 to a request for more Scenes than this. */
   graphqlMost = Infinity;
+  /** GraphQL answers these Scenes, by UUID, as recorded. */
+  graphqlSays = new Map<string, object>();
   /** How long ThePornDB takes to answer: a request whose `timeoutMs` is shorter throws, as Ether's `fetch` does. */
   slowMs = 0;
   /** `/scenes?q=` finds a Scene whose title has any one of the words, those with most of them first, rather than the words as typed. */
@@ -206,7 +208,7 @@ export class FakeThePornDB {
     const asked = [...(JSON.parse(String(request.body)) as { query: string }).query.matchAll(/(\w+): findScene\(id: "([^"]+)"\)/g)];
     if (asked.length > this.graphqlMost) return answer(500, { message: "Server Error" });
     const errors = asked.filter(([, , id]) => this.graphqlFailsOn.has(id!)).map(([, alias]) => ({ message: "Internal server error", path: [alias] }));
-    const data = Object.fromEntries(asked.map(([, alias, id]) => [alias, this.graphqlFailsOn.has(id!) ? null : graphScene(this.scenes.find((s) => s.id === id))]));
+    const data = Object.fromEntries(asked.map(([, alias, id]) => [alias, this.graphqlFailsOn.has(id!) ? null : (this.graphqlSays.get(id!) ?? graphScene(this.scenes.find((s) => s.id === id)))]));
     return answer(200, { ...(errors.length > 0 ? { errors } : {}), data });
   }
 
@@ -217,15 +219,22 @@ export class FakeThePornDB {
 
 const answer = (status: number, body: unknown): HostFetchResponse => ({ status, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
 
-/** A Scene as its GraphQL gives one: StashDB's words, and never what its site is under (measured 2026-12-26). */
+const timeOf = (time: string) => time.replace(/(?:\.\d+)?Z$/, "+00:00");
+const urlsOf = (...urls: (string | null | undefined)[]) => urls.flatMap((url) => (url ? [{ url }] : []));
+
+/** A Scene as its GraphQL gives one: StashDB's words, never what its site is under, 0 for no length (measured 2026-12-26). */
 function graphScene(s: TpdbScene | undefined) {
   if (!s) return null;
   return {
-    id: s.id, title: s.title, date: s.date, duration: s.duration, created: s.created, deleted: false,
-    studio: s.site && { id: s.site.uuid, name: s.site.name, parent: null },
+    id: s.id, title: s.title, date: s.date, duration: s.duration ?? 0, created: timeOf(s.created), updated: timeOf(s.last_updated), deleted: false,
+    details: s.description, code: s.external_id, director: s.directors[0]?.name ?? null, urls: urlsOf(s.url), images: urlsOf(s.background?.full),
+    fingerprints: s.hashes.map((h) => ({ hash: h.hash, algorithm: h.type, duration: h.duration ?? 0 })),
+    studio: s.site && { id: s.site.uuid, name: s.site.name, urls: urlsOf(s.site.url), images: urlsOf(s.site.logo), parent: null },
     performers: s.performers.map((p) => {
-      const shared = p.parent ?? p;
-      return { as: p.name, performer: { id: shared.id, name: shared.name, gender: (p.parent?.extras?.gender ?? p.extra?.gender)?.toUpperCase().replace(/[ -]/g, "_") ?? null, birth_date: p.parent?.extras?.birthday ?? null } };
+      const shared: Partial<TpdbPerformer> & { id: string; name: string } = p.parent ?? p;
+      const gender = (p.parent?.extras?.gender ?? p.extra?.gender)?.toUpperCase().replace(/[ -]/g, "_") ?? null;
+      const links = Object.values((shared.extras?.links ?? {}) as Record<string, string>);
+      return { as: p.name, performer: { id: shared.id, name: shared.name, disambiguation: shared.disambiguation ?? null, gender, birth_date: p.parent?.extras?.birthday ?? null, images: urlsOf(shared.image), urls: urlsOf(...links) } };
     }),
     tags: s.tags.map((t) => ({ id: t.uuid, name: t.name })),
   };

@@ -3,20 +3,33 @@
 //
 // - **What to import** as it is now, so changing it shows at once, less the Scenes dated after today
 //   unless the Owner lists those (`catalogue/upcoming.ts` holds them back from Ether; the index has them).
+// - **A source that is asked nothing** (its key removed, or its card off) has only its held Scenes listed: the others
+//   could not be shown. They are listed again once it is back, as its rows stay.
 // - **A Local file**, or the Viewer's touch: listed whatever What to import says.
 
 import type { CatalogueFilters } from "../catalogue/filters.ts";
+import { stashdbOn } from "../catalogue/integration.ts";
 import { releasedAt } from "../catalogue/item.ts";
 import { readShowUpcoming, todayOf } from "../catalogue/upcoming.ts";
 import type { Host, KindBrowseQuery } from "../host.ts";
-import { INDEX_SOURCES, type IndexAsk, type IndexView } from "../index/scene-index.ts";
+import { INDEX_SOURCES, type IndexAsk, type IndexSource, type IndexView } from "../index/scene-index.ts";
 import { whatToImport } from "../index/what-to-import.ts";
 import { LOCAL_FILE_FIELD } from "../local/file-marks.ts";
+import { readApiKey } from "../stashdb/key.ts";
+import { readThePornDBKey, thePornDBOn } from "../theporndb/key.ts";
 import { writeRange } from "./number-range.ts";
 import { bothOf } from "./query-both.ts";
 
-/** Rows of every source that pass any of these. */
-export const ofAnySource = (any: KindBrowseQuery[]): NonNullable<IndexAsk["sources"]> => Object.fromEntries(INDEX_SOURCES.map((source) => [source, any]));
+/** Rows of every source that pass any of these; of those `heldOnly`, the Scenes Ether holds. */
+export const ofAnySource = (any: KindBrowseQuery[], heldOnly: IndexSource[] = []): NonNullable<IndexAsk["sources"]> =>
+  Object.fromEntries(INDEX_SOURCES.map((source) => [source, heldOnly.includes(source) ? any.map((rows) => bothOf(rows, { facets: { held: ["yes"] } })) : any]));
+
+/** The sources whose Scenes cannot be fetched, as their key is not saved or their card is off: lists have only those held. One that cannot be told is asked. */
+export async function heldOnlySources(host: Host): Promise<IndexSource[]> {
+  const isAsked = async (key: Promise<string | null>, on: Promise<boolean>) => Promise.all([key, on]).then(([saved, turnedOn]) => saved !== null && turnedOn, () => true);
+  const [stashdb, theporndb] = [await isAsked(readApiKey(host), stashdbOn(host)), await isAsked(readThePornDBKey(host), thePornDBOn(host))];
+  return [...(stashdb ? [] : ["stashdb" as const]), ...(theporndb ? [] : ["theporndb" as const])];
+}
 
 /** What a row must pass one of to be listed. `touched`: the Scenes the Viewer touched, read only when What to import leaves any out. */
 export async function rowsListed(host: Host, view: IndexView, filters: CatalogueFilters, touched: () => Promise<string[]>): Promise<KindBrowseQuery[]> {

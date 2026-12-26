@@ -317,14 +317,19 @@ StashFlow's filters work when the Catalogue can answer them. One it cannot answe
 that names it, and is never silently ignored.
 
 Once the plugin's index of StashDB is built, a list covers every StashDB Scene that What to import keeps,
-whether or not Ether has it yet. Until then it covers the Scenes Ether has and those it looks up.
+whether or not Ether has it yet, and every ThePornDB Scene the index has. Until then it covers the Scenes Ether has
+and those it looks up. With ThePornDB alone there is nothing to wait for.
 
 - **The count is of the whole list,** and stays the same while you scroll. What arrives meanwhile shows when you
   open the list again. A Rule can hide Scenes that are still counted.
-- **A page fetches the Scenes it shows** from StashDB, so it is slower the first time. While you scroll,
+- **A page fetches the Scenes it shows** from StashDB and ThePornDB, so it is slower the first time. While you scroll,
   Background work fetches the next page ahead.
-- **When StashDB is slow or down,** a list shows the Scenes Ether has. Scrolling on, StashFlow may say that the
-  page was not found yet: scroll again later. The Scenes left out come first once StashDB answers.
+- **ThePornDB is also asked for what the index lacks:** any Scene until its index is built, and creator sites' Scenes
+  after that. A full page does not wait for it: what it finds shows when you open the list again. A page that is not
+  full waits.
+- **When you remove a source's key,** lists keep only the Scenes of it that Ether has. Save it again for the rest.
+- **When a source is slow or down,** a list shows the Scenes Ether has. Scrolling on, StashFlow may say that the
+  page was not found yet: scroll again later. The Scenes left out come first once it answers.
 - **Changing What to import** shows at once. A Scene you played or rated, or have a file of, stays listed.
 - **Only what Ether has** is listed for Organized, the Groups, your own files, Trending, and filters by a long history.
 

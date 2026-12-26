@@ -11,6 +11,8 @@
 // `theporndb/merge.ts`) changes nothing but those fields, so only they change in the row it has: an item says
 // less of its Performers than its Scene does. A Local Scene's item is all there is of it, and is put.
 //
+// **A ThePornDB Scene Merged into StashDB's** leaves the index, whoever had put it there.
+//
 // **Whose row.** A Scene written from StashDB's answer is the walk's, wherever the walk is: all of
 // StashDB is indexed, so its row outlives its item. Anything else is "held", and leaves with its item
 // unless a walk holds it.
@@ -21,7 +23,7 @@
 import type { Host, KindItemInput } from "../host.ts";
 import { sceneIndex, type SceneToIndex } from "../index/scene-index.ts";
 import { GUESSED_FIELD } from "../local/details.ts";
-import { LOCAL_FILE_FIELD, LOCAL_SCENE_FIELD } from "../local/file-marks.ts";
+import { isHiddenFromLists, LOCAL_FILE_FIELD, LOCAL_SCENE_FIELD } from "../local/file-marks.ts";
 import { LocalFileStore } from "../local/store.ts";
 import { ReleaseStore } from "../playback/store.ts";
 import type { StashScene } from "../stashdb/client.ts";
@@ -52,8 +54,14 @@ async function orNote(host: Host, ids: string[], change: () => Promise<void>): P
 /** Puts these items of Ether's in the index. Throws when the index is not changed. */
 export const indexHeld = (host: Host, items: KindItemInput[]): Promise<void> => putWritten(host, items, new Map());
 
-async function putWritten(host: Host, items: KindItemInput[], from: ReadonlyMap<string, StashScene>): Promise<void> {
+/** Merged into StashDB's Scene (`theporndb/merge.ts`): kept in Ether, and out of every list for good. */
+const isMerged = (item: KindItemInput): boolean => sourceOfId(item.id) === "theporndb" && isHiddenFromLists(item);
+
+async function putWritten(host: Host, written: KindItemInput[], from: ReadonlyMap<string, StashScene>): Promise<void> {
   const index = sceneIndex(host);
+  const merged = written.filter(isMerged);
+  if (merged.length > 0) await index.remove(merged.map((i) => i.id));
+  const items = written.filter((i) => !isMerged(i));
   const [walks, held]: [SceneToIndex[], SceneToIndex[]] = [[], []];
   const itemOnly = items.filter((i) => !from.has(i.id) && sourceOfId(i.id) !== "local");
   const known = itemOnly.length > 0 ? await (await index.at()).known(itemOnly.map((i) => i.id)) : new Map<string, unknown>();

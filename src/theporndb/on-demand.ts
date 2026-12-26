@@ -60,6 +60,7 @@
 // cannot read) fails alone: it is noted done with the reason and logged, and the next ask goes on.
 // ThePornDB's pace, its cooldown and StashDB not answering put the step off.
 
+import { indexAnswersLists } from "../catalogue/index-state.ts";
 import { isStashDbId, isThePornDbId, sourceOfId, THEPORNDB_PREFIX, thePornDBUuidOf } from "../catalogue/scene-id.ts";
 import { keepScene, readFilters } from "../catalogue/filters.ts";
 import { plain } from "../matching/fold-name.ts";
@@ -67,6 +68,7 @@ import { readApiKey } from "../stashdb/key.ts";
 import { thePornDBNames } from "./names.ts";
 import { stashDbTagPairs } from "./tags.ts";
 import type { Host } from "../host.ts";
+import { sceneIndex } from "../index/scene-index.ts";
 import {
   askNamed,
   askStepEnd,
@@ -98,7 +100,7 @@ import { StashDBError, type ScenePage, type StashScene } from "../stashdb/client
 import { count } from "../numbers.ts";
 import { FIRST } from "../work/chooser.ts";
 import { stopped, type Task, type TaskStep } from "../work/task.ts";
-import { LAST_PAGE, PER_PAGE, untilNextTurn, ThePornDBError, VIEWER_AHEAD_MS, type ThePornDB } from "./client.ts";
+import { LAST_PAGE, PER_PAGE, untilNextTurn, ThePornDBError, VIEWER_AHEAD_MS, type ThePornDB, type Waiting } from "./client.ts";
 import { LEAST_FETCH_MS } from "../lookups/wait.ts";
 import { readThePornDBKey, thePornDBFor } from "./key.ts";
 import { stashDbBeside } from "./gap-fill.ts";
@@ -199,6 +201,11 @@ export const thePornDBLookups: LookupAdapter = {
   besideList: (host, list, answerBy, now) => {
     if (sourceOfId(list.id) !== "stashdb") return Promise.resolve(null);
     return list.kind === "tag" ? pairedTag(host, list.id) : twinWorthFetching(host, { kind: list.kind, id: list.id }, answerBy, now);
+  },
+  async besideLater(host, list) {
+    if (list.kind === "tag") return pairedTag(host, list.id);
+    const twin = (await readApiKey(host)) ? await thePornDBTwinOf(host.kv, { kind: list.kind, id: list.id }) : null;
+    return twin ? { kind: list.kind, id: twin } : null;
   },
 };
 
@@ -460,11 +467,12 @@ function thePornDBReader(host: Host, tpdb: ThePornDB, ask: Ask, answerBy: number
  * with less than `LEAST_FETCH_MS` left before `until`. `waits` false: a later turn is refused, not waited for.
  */
 export function viewerThePornDB(tpdb: ThePornDB, until: number, waits = true): ThePornDB {
-  const get = <T>(path: string, query?: Record<string, string | number>): Promise<T | null> => {
+  const inTime = <T>(ask: (waiting: Waiting) => Promise<T>): Promise<T> => {
     if (until - Date.now() < LEAST_FETCH_MS) return Promise.reject(new ThePornDBError("unreachable", "The Viewer's time for ThePornDB ran out"));
-    return tpdb.getNow<T>(path, query, { aheadMs: VIEWER_AHEAD_MS, ...(waits ? { deadline: until } : {}), timeoutMs: Math.max(1, Math.min(VIEWER_FETCH_MS, until - Date.now())) });
+    return ask({ aheadMs: VIEWER_AHEAD_MS, ...(waits ? { deadline: until } : {}), timeoutMs: Math.max(1, Math.min(VIEWER_FETCH_MS, until - Date.now())) });
   };
-  return { ...tpdb, get, getNow: get };
+  const get = <T>(path: string, query?: Record<string, string | number>) => inTime((waiting) => tpdb.getNow<T>(path, query, waiting));
+  return { ...tpdb, get, getNow: get, graphql: <T>(query: string) => inTime((waiting) => tpdb.graphql<T>(query, waiting)) };
 }
 
 /**
@@ -493,14 +501,25 @@ async function keepInRequest(host: Host, scenes: StashScene[], now: number, unti
   }
 }
 
-/** Keeps fetched Scenes, StashDB's in place of those it holds; with StashDB's key removed, only those of a Studio StashDB was found not to hold (`key-removed.ts`). */
+/**
+ * Those of these Scenes ThePornDB's walk put in the Scene index, once lists are answered from it: they
+ * are listed, held or not, and fetched by a page that shows them, so StashDB is not asked about them.
+ */
+async function listedAlready(host: Host, scenes: StashScene[]): Promise<Set<string>> {
+  if (scenes.length === 0 || !(await indexAnswersLists(host))) return new Set();
+  const known = await (await sceneIndex(host).at()).known(scenes.map((s) => s.id));
+  return new Set([...known].flatMap(([id, { source }]) => (source === "theporndb" ? [id] : [])));
+}
+
+/** Keeps fetched Scenes, but for those `listedAlready`, StashDB's in place of those it holds; with StashDB's key removed, only those of a Studio StashDB was found not to hold (`key-removed.ts`). */
 async function keepFetched(host: Host, scenes: StashScene[], now: number, partly = false) {
   const fits = (await stashDbKeyRemoved(host)) ? await mayBeStashDbs(host, scenes) : new Set<string>();
-  const kept = await keepThePornDBScenes(host, fits.size > 0 ? scenes.filter((s) => !fits.has(s.id)) : scenes, now, { inPlace: true, ...(partly ? { partly: true } : {}) });
+  const listed = await listedAlready(host, scenes);
+  const kept = await keepThePornDBScenes(host, scenes.filter((s) => !fits.has(s.id) && !listed.has(s.id)), now, { inPlace: true, ...(partly ? { partly: true } : {}) });
   // Looked up: each kept Scene's lookup record restarts its Rolling window (`scope/seen.ts`), a
   // StashDB Scene's shown in place of ThePornDB's too: outside the Scope nothing else keeps it.
   await noteLookedUp(host, [...kept.written.map((i) => i.id), ...kept.inPlace], now);
-  return kept;
+  return { ...kept, inPlace: [...kept.inPlace, ...listed] };
 }
 
 /** One page of an ask, over the list under way (`/scenes`, `/jav`, `/movies`); a search's as a Viewer's request asks for it. */
@@ -646,6 +665,20 @@ async function pairOnce(host: Host, tpdb: ThePornDB, head: { key: string; record
   return { done: false, progress: `${fetchingOf(record)}: StashDB could not be asked about some of the Performers; trying again later.`, continueInMs: STASHDB_RETRY_MS };
 }
 
+/** Whether an ask left beside a StashDB Studio's or Performer's list is worth it (`twinVerdict`): the ask goes on, or is done. */
+async function judgeBeside(host: Host, tpdb: ThePornDB, head: { key: string; record: AskRecord }, { kind, id }: NonNullable<AskRecord["beside"]>, open: number, now: number): Promise<TaskStep> {
+  const { ask } = head.record;
+  const stashdb = await stashDbBeside(host);
+  const more = kind === "tag" || ask.kind === "search" ? true : stashdb ? await twinVerdict(host, tpdb, stashdb, { kind, id }, ask.id, now) : false;
+  // Either could not be asked: its turn comes again.
+  if (more === null) await putOff(host, head, now);
+  else {
+    await changeAsk(host, head.key, head.record, ({ beside: _, ...rest }) => (more ? rest : { ...rest, doneAt: now }));
+    if (!more && open === 1) return { done: true, progress: `ThePornDB has no more than StashDB of ${askNamed(ask)}.` };
+  }
+  return { done: false, progress: `Looking whether ThePornDB has more of ${askNamed(ask)}.`, continueInMs: more === null ? Math.max(STASHDB_RETRY_MS, await untilNextTurn(host.kv)) : await untilNextTurn(host.kv) };
+}
+
 /** One step of ThePornDB's lookups as Background work: one ask's next request, its Scenes kept. */
 export async function thePornDBStep(host: Host, now: number): Promise<TaskStep> {
   const key = await readThePornDBKey(host);
@@ -653,6 +686,7 @@ export async function thePornDBStep(host: Host, now: number): Promise<TaskStep> 
   const head = asks[0];
   if (!key || !head) return { done: true, progress: "Nothing asked of ThePornDB." };
   const tpdb = thePornDBFor(host, key);
+  if (head.record.beside) return judgeBeside(host, tpdb, head, head.record.beside, asks.length, now);
   // Its list is kept: only Scenes to be kept once more are left.
   const [unpaired] = head.record.unpaired ?? [];
   if (head.record.doneAt !== undefined && unpaired) return pairOnce(host, tpdb, head, unpaired, asks.length, now);

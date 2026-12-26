@@ -168,7 +168,7 @@ export async function indexThePornDBScenes(host: Host, scenes: StashScene[], now
 }
 
 /** Performers already paired with StashDB's named as those are, as a Scene kept in Ether has them. No new pairing is looked for: that asks StashDB for each. */
-async function withKnownPairs(host: Host, scenes: StashScene[]): Promise<StashScene[]> {
+export async function withKnownPairs(host: Host, scenes: StashScene[]): Promise<StashScene[]> {
   if (!(await readApiKey(host))) return scenes;
   const ids = [...new Set(scenes.flatMap((s) => s.performers.map(({ performer }) => performer.id)))];
   const pairs = await Promise.all(ids.map((id) => readPair(host.kv, id)));

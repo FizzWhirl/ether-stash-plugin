@@ -355,14 +355,14 @@ describe("ThePornDB within the Viewer's request: its time, the pool's lanes and 
   }));
 
   it("stores ThePornDB numbers from a Viewer's request alone, never from Background work", withClock(T0, async () => {
+    const numbers = (w: ThePornDBInstall) => (w.h.kv.list("theporndb/n/") as string[]).length;
     const w = install();
-    const numbers = () => (w.h.kv.list("theporndb/n/") as string[]);
     await stashGraphQL(w, "UpdateStudioFavorite", "mutation UpdateStudioFavorite($id: ID!, $favorite: Boolean!) { studioUpdate(input: { id: $id, favorite: $favorite }) { id favorite } }", { id: `tpdb-${onlyBBC.uuid}`, favorite: true });
     await runBackgroundWork(w);
-    const looked = numbers().length;
-    assert.ok(looked <= 1, "at most the Favourite's own look-up");
-    await findScenes(w, { q: "Behind The Booty" });
-    assert.ok(numbers().length > looked, "the search's Scenes' sites and Performers");
+    assert.ok(numbers(w) <= 1, "at most the Favourite's own look-up");
+    const viewers = install();
+    await findScenes(viewers, { q: "Behind The Booty" });
+    assert.ok(numbers(viewers) > 1, "the search's Scenes' sites and Performers");
   }));
 
   it("holds at most NUMBERS_A_KEY numbers a storage key, the oldest dropped", async () => {

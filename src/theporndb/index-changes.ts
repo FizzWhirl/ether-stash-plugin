@@ -29,6 +29,7 @@ import type { ChangesRun, ThePornDBIndex } from "./index-state.ts";
 import { learnSite, siteDirectory, type Walked } from "./index-studios.ts";
 import { indexThePornDBScenes, pageAgain } from "./index-walk.ts";
 import { besides, dueAgain, leaveOut, leftOut, noLongerLeftOut, type LeftOut } from "./left-out.ts";
+import { graphScenes, sceneFromGraph, type ScenesById } from "./scenes-by-id.ts";
 import { namedAfterItsPerformer } from "./single-creator.ts";
 
 const DAY_MS = 86_400_000;
@@ -42,71 +43,6 @@ const RELEASED_BEFORE_MS = 14 * DAY_MS;
 const dayOf = (ms: number): string => new Date(ms).toISOString().slice(0, 10);
 const earlier = (a: string | undefined, b: string): string => (a !== undefined && a < b ? a : b);
 
-/** A Scene as ThePornDB's GraphQL gives one: gender words and dates as StashDB spells them, ids its REST API's UUIDs, a Performer's the shared one's. */
-interface GraphScene {
-  id: string;
-  title: string | null;
-  date: string | null;
-  duration: number | null;
-  created?: string | null;
-  deleted?: boolean | null;
-  studio: { id: string; name: string } | null;
-  performers: { as: string | null; performer: { id: string; name: string; gender: string | null; birth_date: string | null } }[] | null;
-  tags: { id: string; name: string }[] | null;
-}
-const FIELDS = "id title date duration created deleted studio { id name } performers { as performer { id name gender birth_date } } tags { id name }";
-
-function sceneFromGraph(s: GraphScene, above: { id: string; name: string } | null): StashScene {
-  return {
-    id: thePornDbId(s.id),
-    title: s.title,
-    details: null,
-    release_date: s.date,
-    production_date: null,
-    duration: s.duration,
-    fingerprints: [],
-    code: null,
-    director: null,
-    deleted: false,
-    created: s.created ?? "",
-    updated: "",
-    urls: [],
-    studio: s.studio && { id: thePornDbId(s.studio.id), name: s.studio.name, parent: above && { id: thePornDbId(above.id), name: above.name } },
-    performers: (s.performers ?? []).map(({ as, performer: p }) => ({
-      as: as && as !== p.name ? as : null,
-      performer: { id: thePornDbId(p.id), name: p.name, disambiguation: null, gender: p.gender, deleted: false, merged_into_id: null, aliases: [], birth_date: p.birth_date },
-    })),
-    tags: (s.tags ?? []).map((t) => ({ id: thePornDbId(t.id), name: t.name })),
-    images: [],
-  };
-}
-
-interface Fetched {
-  found: GraphScene[];
-  /** ThePornDB has them no more. */
-  gone: string[];
-  /** It had an error for these alone. */
-  failed: string[];
-}
-
-/** These Scenes by UUID, in one request. */
-async function fetchScenes(tpdb: ThePornDB, uuids: string[], now = false): Promise<Fetched> {
-  const asked = uuids.filter((id) => /^[0-9a-f-]{36}$/i.test(id));
-  if (asked.length === 0) return { found: [], gone: [], failed: [] };
-  const { data, errors = [] } = await tpdb.graphql<GraphScene>(`{ ${asked.map((id, i) => `s${i}: findScene(id: "${id}") { ${FIELDS} }`).join(" ")} }`, now);
-  const failedOn = new Set(errors.map((e) => String(e.path?.[0] ?? "")));
-  // An error that names no Scene is the whole request's.
-  if (!data || failedOn.has("")) throw new ThePornDBError("bad_response", `ThePornDB's GraphQL answered an error: ${errors[0]?.message ?? "no data"}`);
-  const out: Fetched = { found: [], gone: [], failed: [] };
-  asked.forEach((id, i) => {
-    const scene = data[`s${i}`];
-    if (failedOn.has(`s${i}`) || scene === undefined) out.failed.push(id);
-    else if (scene === null || scene.deleted) out.gone.push(id);
-    else out.found.push(scene);
-  });
-  return out;
-}
-
 /** What is still to be asked before some Scenes can go in: their sites, and the Scenes. */
 interface Unknown {
   sites: string[];
@@ -114,7 +50,7 @@ interface Unknown {
 }
 
 /** Puts these in the index, but those that left ThePornDB or are a creator's, which leave it. Answers those whose site the directory has not. */
-async function bringIn(host: Host, state: ThePornDBIndex, { found, gone }: Fetched, now: number): Promise<Unknown> {
+async function bringIn(host: Host, state: ThePornDBIndex, { found, gone }: ScenesById, now: number): Promise<Unknown> {
   const platformNames = new Set(Object.values(state.platforms).map((name) => plain(name)));
   const directory = siteDirectory(host);
   const [scenes, out]: [StashScene[], string[]] = [[], gone.map(thePornDbId)];
@@ -192,9 +128,9 @@ export async function changesStep(host: Host, tpdb: ThePornDB, given: ThePornDBI
 
   const asked = run.ids.slice(0, run.size);
   const rest = run.ids.slice(asked.length);
-  let got: Fetched;
+  let got: ScenesById;
   try {
-    got = await fetchScenes(tpdb, asked);
+    got = await graphScenes(tpdb, asked);
     if (asked.length === 1 && got.failed.length > 0) throw new ThePornDBError("bad_response", "ThePornDB's GraphQL answered an error for this Scene");
   } catch (caught) {
     if (!(caught instanceof ThePornDBError) || (caught.failure !== "unreachable" && caught.failure !== "bad_response")) throw caught;
@@ -215,7 +151,7 @@ async function answersAnotherScene(tpdb: ThePornDB, uuid: string, now: number): 
   const listed = (await tpdb.getNow<{ data?: { id: string }[] }>("/scenes", { page: 1, per_page: PER_PAGE }))?.data ?? [];
   const others = listed.map((s) => s.id).filter((id) => id.toLowerCase() !== uuid.toLowerCase());
   if (others.length === 0) return true;
-  return (await fetchScenes(tpdb, [others[Math.floor(now / 60_000) % others.length]!], true)).failed.length === 0;
+  return (await graphScenes(tpdb, [others[Math.floor(now / 60_000) % others.length]!], { waiting: {} })).failed.length === 0;
 }
 
 /** What was left out a day ago or longer, asked for once more. */
@@ -224,7 +160,7 @@ async function triedAgain(host: Host, tpdb: ThePornDB, state: ThePornDBIndex & {
   let { changes } = state;
   try {
     if (scene !== undefined) {
-      const got = await fetchScenes(tpdb, [scene]);
+      const got = await graphScenes(tpdb, [scene]);
       if (got.failed.length > 0) throw new ThePornDBError("bad_response", "ThePornDB's GraphQL answered an error for this Scene");
       const unknown = await bringIn(host, state, got, now);
       changes = { ...changes, ids: [...unknown.ids, ...changes.ids], sites: [...changes.sites, ...unknown.sites] };

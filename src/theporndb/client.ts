@@ -1,7 +1,7 @@
 // A narrow ThePornDB client: its REST API (`api.theporndb.net`), paced, for the ThePornDB
 // Catalogue source. ThePornDB's GraphQL endpoint is not stash-box's schema, so the StashDB client
 // cannot be pointed at it (ADR-0008); it is asked for one thing, many Scenes by id in one request
-// (`graphql`, `index-changes.ts`), at the same pace.
+// (`graphql`, `scenes-by-id.ts`), at the same pace.
 //
 // What ThePornDB does, measured from Ether on 2026-12-18 (v0.4.1, the Owner's token; ADR-0008):
 //
@@ -205,8 +205,8 @@ export interface ThePornDB {
    * the request (Ether's `http.fetch`), past which it is `unreachable`.
    */
   getNow<T>(path: string, query?: Record<string, string | number>, waiting?: Waiting): Promise<T | null>;
-  /** One paced GraphQL query, its answer whole: a field ThePornDB fails on is null, with an error naming its alias. `now`: at once, as `getNow`. */
-  graphql<T>(query: string, now?: boolean): Promise<GraphQLAnswer<T>>;
+  /** One paced GraphQL query, its answer whole: a field ThePornDB fails on is null, with an error naming its alias. `waiting`: at once, as `getNow`. */
+  graphql<T>(query: string, waiting?: Waiting): Promise<GraphQLAnswer<T>>;
 }
 
 export interface GraphQLAnswer<T> {
@@ -428,9 +428,9 @@ export function createThePornDB(options: ThePornDBOptions): ThePornDB {
 
     get: (path, query) => call(path, query),
     getNow: (path, query, waiting = {}) => call(path, query, waiting.aheadMs ?? MOST_BORROWED_MS, waiting),
-    async graphql<T>(query: string, now = false) {
+    async graphql<T>(query: string, waiting?: Waiting) {
       const request = { method: "POST", url: THEPORNDB_GRAPHQL, headers: { ApiKey: options.apiKey, "Content-Type": "application/json" }, body: JSON.stringify({ query }) };
-      const answer = await ask<GraphQLAnswer<T>>(request, now ? MOST_BORROWED_MS : 0);
+      const answer = await ask<GraphQLAnswer<T>>(request, waiting ? (waiting.aheadMs ?? MOST_BORROWED_MS) : 0, waiting);
       if (!answer) throw new ThePornDBError("unreachable", "ThePornDB has no GraphQL where it was", 404);
       return answer;
     },

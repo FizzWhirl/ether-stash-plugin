@@ -127,6 +127,8 @@ export interface AskRecord {
   v: 1;
   ask: Ask;
   askedAt: number;
+  /** Background work: it is asked beside this list of another source's, and whether the source has more for it is still to be judged. */
+  beside?: { kind: ListKind; id: string };
   /** Background work: the pages of the list under way still to fetch, in order; absent until its first page said how many there are. */
   pages?: number[];
   /** Background work: the source's lists still to fetch it from, the one under way first (the adapter's); absent until its first step. */
@@ -321,6 +323,8 @@ export interface LookupAdapter {
    * to fetch beside it, or null. What it keeps shows among the other's Scenes, counted as held.
    */
   besideList?(host: Host, list: { kind: ListKind; id: string }, answerBy: number, now: number): Promise<Ask | null>;
+  /** As `besideList`, for Background work: asks nothing, and whether the ask is worth it is judged by its step (`AskRecord.beside`). */
+  besideLater?(host: Host, list: { kind: ListKind; id: string }): Promise<Ask | null>;
 }
 
 /** An ask's key. A search's holds the source's lists read for it too: with one more switched on, the same words are asked again at once. */
@@ -350,9 +354,9 @@ function normalised(adapter: LookupAdapter, ask: Ask): Ask | null {
 
 /**
  * Leaves an ask for Background work: a search's words, or a Studio or Performer a Viewer opened.
- * Answers whether it was left; never throws, and never asks the source anything.
+ * `beside`: `AskRecord.beside`. Answers whether it was left; never throws, and never asks the source anything.
  */
-export async function leaveForBackground(host: Host, adapter: LookupAdapter, given: Ask, now = Date.now()): Promise<boolean> {
+export async function leaveForBackground(host: Host, adapter: LookupAdapter, given: Ask, now = Date.now(), beside?: AskRecord["beside"]): Promise<boolean> {
   try {
     const ask = normalised(adapter, given);
     if (!ask) return false;
@@ -360,7 +364,7 @@ export async function leaveForBackground(host: Host, adapter: LookupAdapter, giv
     const key = await keyOf(host, adapter, ask);
     const known = await readAsk(host, key);
     if (known && (await stands(host, known, now))) return false;
-    await writeAsk(host, key, { v: 1, ask, askedAt: now });
+    await writeAsk(host, key, { v: 1, ask, askedAt: now, ...(beside ? { beside } : {}) });
     return true;
   } catch {
     return false;
@@ -577,13 +581,10 @@ export async function lookUpFoundScenes(
   now = Date.now(),
   held?: Held,
 ): Promise<FoundScenesAsked> {
-  const q = typeof filter.q === "string" ? filter.q.trim() : "";
+  const list = listAsked(filter, criteria);
+  const { q, sole, given, narrowed } = list;
   const page = Math.max(1, filter.page ?? 1);
   const kodiAll = typeof filter.per_page === "number" && filter.per_page < 0;
-  const sole = q === "" && onlyCriterion(criteria) ? soleList(criteria) : null;
-  const given = Object.keys(criteria).filter((key) => criteria[key] !== null && criteria[key] !== undefined);
-  // A Studio's or Performer's Scenes are asked for beside a search within them; no source answers its other filters.
-  const narrowed = q !== "" && given.length > 0 && !given.some((key) => (key === "studios" || key === "performers") && idsOf(criteria[key]).length > 0) ? true : undefined;
   const alone = kodiAll ? undefined : sole ? "list" : q !== "" && (given.length === 0 || narrowed) ? "search" : undefined;
   const out: FoundScenesAsked = { grew: false, total: null, ...(alone ? { alone } : {}), ...(alone && narrowed ? { narrowed } : {}) };
   const sources: SourceAsked[] = [];
@@ -591,22 +592,11 @@ export async function lookUpFoundScenes(
   // One that takes no part any more is asked last, and only once the others have no more for the page.
   const last = new Set(alone && page > 1 ? await held?.out?.().catch(() => []) : []);
   const inTurn = last.size > 0 ? [...adapters].sort((a, b) => Number(last.has(a.source)) - Number(last.has(b.source))) : adapters;
-  const searchOf = (adapter: LookupAdapter) => {
-    const within = narrowed ? adapter.within?.(criteria) : undefined;
-    return { kind: "search", term: q, ...(within ? { within } : {}) } as const;
-  };
-  const together = q !== "" && page === 1 ? await besideTheFirst(host, adapters, searchOf, alone === "search" && held?.newestFirst === true, answerBy, now) : null;
+  const together = q !== "" && page === 1 ? await besideTheFirst(host, adapters, (adapter) => searchOf(adapter, list), alone === "search" && held?.newestFirst === true, answerBy, now) : null;
   for (const [i, adapter] of inTurn.entries()) {
     if (i === 1) await together?.send();
     const perPage = filter.per_page && filter.per_page > 0 ? filter.per_page : adapter.perPage;
-    const named = (key: "studios" | "performers") => idsOf(criteria[key]).filter((id) => adapter.owns(id));
-    const asks: Ask[] = [
-      ...(q !== "" ? [searchOf(adapter)] : []),
-      ...named("studios").map((id) => ({ kind: "studio", id }) as const),
-      ...named("performers").map((id) => ({ kind: "performer", id }) as const),
-      // A Tag's page is the one Tag alone: a list of several Tags, or a Tag among other filters, asks nothing.
-      ...(sole?.kind === "tag" && adapter.owns(sole.id) ? [sole] : []),
-    ];
+    const asks = asksOf(adapter, list);
     // The next source's list of it is asked beside this one, in what time this one leaves.
     const shared = sole !== null && page === 1 && held?.newestFirst === true && Boolean(adapters[i + 1]?.besideList && (await adapters[i + 1]!.connect(host).catch(() => null)));
     const others = knownFrom(sources.filter((s) => !last.has(s.source)));
@@ -640,6 +630,54 @@ export async function lookUpFoundScenes(
   return { ...out, ...knownFrom(sources), ...(sources.length > 0 ? { sources } : {}) };
 }
 
+/** A Scene list as the sources are asked for it. */
+interface ListAsked {
+  criteria: Record<string, unknown>;
+  /** The search's words, "" for none. */
+  q: string;
+  /** The criteria given. */
+  given: string[];
+  /** It is one Studio's, Performer's or Tag's alone. */
+  sole: { kind: ListKind; id: string } | null;
+  /** `FoundScenesAsked.narrowed`. */
+  narrowed?: true;
+}
+
+function listAsked(filter: { q?: string | null }, criteria: Record<string, unknown>): ListAsked {
+  const q = typeof filter.q === "string" ? filter.q.trim() : "";
+  const given = Object.keys(criteria).filter((key) => criteria[key] !== null && criteria[key] !== undefined);
+  // A Studio's or Performer's Scenes are asked for beside a search within them; no source answers its other filters.
+  const narrowed = q !== "" && given.length > 0 && !given.some((key) => (key === "studios" || key === "performers") && idsOf(criteria[key]).length > 0);
+  return { criteria, q, given, sole: q === "" && onlyCriterion(criteria) ? soleList(criteria) : null, ...(narrowed ? { narrowed } : {}) };
+}
+
+function searchOf(adapter: LookupAdapter, { criteria, q, narrowed }: ListAsked): Extract<Ask, { kind: "search" }> {
+  const within = narrowed ? adapter.within?.(criteria) : undefined;
+  return { kind: "search", term: q, ...(within ? { within } : {}) };
+}
+
+/** What a list asks of a source: its search, and each of the source's Studios and Performers its criteria name. */
+function asksOf(adapter: LookupAdapter, list: ListAsked): Ask[] {
+  const named = (key: "studios" | "performers") => idsOf(list.criteria[key]).filter((id) => adapter.owns(id));
+  return [
+    ...(list.q !== "" ? [searchOf(adapter, list)] : []),
+    ...named("studios").map((id) => ({ kind: "studio", id }) as const),
+    ...named("performers").map((id) => ({ kind: "performer", id }) as const),
+    // A Tag's page is the one Tag alone: a list of several Tags, or a Tag among other filters, asks nothing.
+    ...(list.sole?.kind === "tag" && adapter.owns(list.sole.id) ? [list.sole] : []),
+  ];
+}
+
+/** Leaves what `lookUpFoundScenes` would ask a source for a list's first page to Background work, for a page that is full without it. Asks the source nothing, and never throws. */
+export async function leaveFoundScenes(host: Host, adapter: LookupAdapter, filter: { q?: string | null }, criteria: Record<string, unknown>, now = Date.now()): Promise<void> {
+  const list = listAsked(filter, criteria);
+  const asks = asksOf(adapter, list);
+  for (const ask of asks) await leaveForBackground(host, adapter, ask, now);
+  if (!list.sole || asks.length > 0) return;
+  const beside = await adapter.besideLater?.(host, list.sole).catch(() => null);
+  if (beside) await leaveForBackground(host, adapter, beside, now, list.sole);
+}
+
 /** Whether large requests of StashDB's failed within the day where smaller ones were answered (`Asking.smallerWorks`). */
 const asksSmaller = async (host: Host, now: number): Promise<boolean> => Number(await Promise.resolve(host.kv.get(SMALLER_KEY)).catch(() => null)) > now;
 
@@ -669,7 +707,7 @@ async function besideTheFirst(host: Host, [first, second]: LookupAdapter[], sear
 }
 
 /** The host with this HTTP. */
-function withHttp(host: Host, http: Host["http"]): Host {
+export function withHttp(host: Host, http: Host["http"]): Host {
   const view = Object.create(host) as Host;
   Object.defineProperty(view, "http", { value: http });
   return view;

@@ -98,8 +98,6 @@ held: the page shows the held ones, and the next look asks again.
 
 As built (#229, `src/stash/index-list.ts`; one place chooses, `indexed` in `stash/scene-finder.ts`):
 
-- **While ThePornDB is on** (its token saved, its card on) every list is as before: the index has only the ThePornDB Scenes
-  held, and a list finds the others by asking ThePornDB. #230 takes this out.
 - **Ether answers** Available, the Owner's files (Matched and Local Scenes), every Group, Trending, a list sorted by the
   Viewer's own history alone, and a history or names past Ether's 256 values. The index has no such bound, so the last two could
   move to it; a rating sort's rest already does.
@@ -115,6 +113,26 @@ As built (#229, `src/stash/index-list.ts`; one place chooses, `indexed` in `stas
   out first. A page past the first that is still not full is "not found yet" in StashFlow, whose scroll ends for good at a short
   page; Kodi, which pages by the count, gets it short. A Studio's or Tag's list needs its name, which StashDB gives: with
   StashDB down just after a restart, that list fails as it did before.
+
+As built (#230, both sources):
+
+- **ThePornDB's Scenes of a page** are one GraphQL request (100 at most), sent beside StashDB's. The item kept is the one REST
+  gives, but for the site's own picture (`backdrop`), which GraphQL does not give: the daily sync adds it when the Scene
+  changes. They are kept without asking StashDB about each, as a listed one was not found to be StashDB's.
+- **A source without a key,** or with its card off, has only its held Scenes listed. The others are back with the key.
+- **What ThePornDB is asked** (`thePornDBBesideIndex` in `lookups/found-scenes.ts`): anything while its walk is not finished; after it,
+  a search, a Performer, a Tag or a creator's Studio while creator sites are kept at all ("On" too: the walk leaves them out whatever
+  the setting), and a search while JAV titles or movies are kept. A Studio the walk read whole is not asked for.
+- **A first page the index fills** leaves that to Background work, the look whether ThePornDB has more of a StashDB
+  Studio or Performer than StashDB included. **A page it does not fill** waits, within the Viewer's time. Page 1 is then cut
+  anew. A later page shows what came since page 1 after the list's end, as no Scene shown may move; opened again, the list has them in order.
+- **A looked-up Scene the walk has** is not kept for being looked up, so StashDB is not asked about it. It is kept when a page shows it.
+- **A ThePornDB Scene Merged into StashDB's** is taken out of the index.
+- **The Merge run goes by StashDB's answers alone, as before.** Its rule needs exactly one StashDB Scene of the paired Studio that
+  day that Matches, by aliases too. The index has no aliases, and its hashes tell only that two titles are equal, so it can
+  neither prove that nor rule it out; a Merge cannot be undone.
+- **Left:** with StashDB's key removed, a ThePornDB Scene whose twin of StashDB's is in the index and not held is not listed: the
+  index works twins out from all its rows.
 - **A page's calls to Ether** run one after another, so they are few whatever the page: none of 40 held costs 2 browses, 1 write,
   1 request, about 14 reads and 3 writes of storage. For that a row says whether Ether holds its Scene (`held`,
   `catalogue/index-held.ts`; whoever puts a walk's rows carries it over), the Release and Local file stores are asked only of
