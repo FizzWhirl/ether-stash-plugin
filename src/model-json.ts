@@ -1,4 +1,4 @@
-// Reading a language model's JSON out of its text, for the questions the add-on asks the owner's
+// Reading a language model's JSON out of its text, for the questions the plugin asks the owner's
 // model (`ether.ai.complete`): the tie-breaker (`matching/tiebreak.ts`) and the learning job
 // (`words/`).
 //

@@ -12,7 +12,7 @@
 // minute per viewer in a bucket apart from the plugin's 20, to 20 s each, and Ether caches an answer
 // per normalized query and question for 10 minutes, so the same search typed again asks nothing.
 //
-// **Ether cannot tell a search from the other operations on `/graphql`**, so the add-on keeps the
+// **Ether cannot tell a search from the other operations on `/graphql`**, so the plugin keeps the
 // rule itself: it asks only for a StashFlow `FindScenes` (never Kodi's add-on, never another
 // operation) on page 1, and only when the search is one it would record as a miss (`toAsk`,
 // `learned.ts`: the rules left words, fewer than 10 Scenes, and not every word was learned or

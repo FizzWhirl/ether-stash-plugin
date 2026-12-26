@@ -1,5 +1,5 @@
 // Job lines an Owner can read (console ticket 06; spec "Words and job lines"): a job's last
-// progress line is one short sentence, and what it used to carry is one line in the add-on's log.
+// progress line is one short sentence, and what it used to carry is one line in the plugin's log.
 // A Play's job is here; every other job's line is tested beside that job's own tests.
 
 import assert from "node:assert/strict";
@@ -41,7 +41,7 @@ function hostFinding(found: Candidate[] | Error): MemoryHost {
   return host;
 }
 
-/** A Play's job run to its end: the last line and the add-on's log. */
+/** A Play's job run to its end: the last line and the plugin's log. */
 async function play(host: MemoryHost, item = sceneToItem(scene, false)) {
   let step = await prepare(host, { item }, T);
   for (let t = T + 31_000; !step.done; t += 31_000) step = await prepare(host, { item }, t);
@@ -92,7 +92,7 @@ describe("a Play's job line", () => {
 
 // The double keeps the log as Ether does (`addLog`, internal/plugins/store.go, read at 50d70b575),
 // so a test that reads `host.logs` reads what the Owner would find there.
-describe("the add-on's log in the test double", () => {
+describe("the plugin's log in the test double", () => {
   it("cuts a line, its level included, at 2,000 bytes on a whole character", () => {
     const host = new MemoryHost();
     host.log("é".repeat(1500));

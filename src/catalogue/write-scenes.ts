@@ -6,7 +6,7 @@
 // Scene's Performers and Tags as StashDB's.
 //
 // - **From its Catalogue source's answer** (`writeScenes`, `writeScene`, `writeSceneAs`): a StashDB Scene, whose item
-//   holds nothing that StashDB's answer and the add-on's own stores do not, and a ThePornDB Scene by
+//   holds nothing that StashDB's answer and the plugin's own stores do not, and a ThePornDB Scene by
 //   its keep alone (`theporndb/keep.ts`), which names StashDB's Performers and Tags in it first: that
 //   takes StashDB's Tag list and a record for each Performer.
 // - **From the item Ether holds** (`rewriteHeld`), read here just before the write: a change of
@@ -41,7 +41,7 @@ import { sceneToItem } from "./item.ts";
 import { KIND, kindsOf } from "./kind.ts";
 import { ALONE_MS, forgetLate, lateScenes, noteHeld, noteLate, type LateScenes, type ToList } from "./late-scenes.ts";
 
-/** What the add-on's own stores say of the Scenes being written. */
+/** What the plugin's own stores say of the Scenes being written. */
 export interface SceneStates {
   /** Those with a Release that starts at once (`ReleaseStore.availability`); need not name one with a Local file. */
   available: ReadonlySet<string>;
@@ -131,7 +131,7 @@ const LATE_A_CALL = 3;
  * Write these items at once and answer them; when Ether does not take them, one by one, answering
  * those written:
  *
- * - **refused** (`isItemRejection`): left out, and named in the add-on's log;
+ * - **refused** (`isItemRejection`): left out, and named in the plugin's log;
  * - **not written in time**: left out and listed, to be tried again on its own over the next hours
  *   (`late-scenes.ts`), and named in the log when given up. Those listed before are written after the
  *   others, one by one, and forgotten once written.

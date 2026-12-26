@@ -347,11 +347,11 @@ export interface KindsService {
   /** Stars (or unstars) these items (at most 500) as the adapter viewer's favourites. */
   favorite?(kind: string, ids: string[], on: boolean): void | Promise<void>;
   /**
-   * The adapter viewer's favourites of this add-on's items of the kind, newest first, at most
+   * The adapter viewer's favourites of this plugin's items of the kind, newest first, at most
    * `limit` (1,000; `MaxKindFavorites`, `internal/plugins/host_viewer_state.go`, v0.4.1).
    */
   favorites?(kind: string, query?: { level?: string; limit?: number }): KindFavorite[] | Promise<KindFavorite[]>;
-  /** The adapter viewer's playlists, each with this add-on's items of the kind in it, in order. */
+  /** The adapter viewer's playlists, each with this plugin's items of the kind in it, in order. */
   playlists?(kind: string): KindPlaylist[] | Promise<KindPlaylist[]>;
   /** One of the adapter viewer's playlists, read afresh. */
   playlist?(kind: string, id: string): KindPlaylist | Promise<KindPlaylist>;
@@ -360,8 +360,8 @@ export interface KindsService {
 }
 
 /**
- * One of a viewer's playlists as Ether hands it to the add-on (`kinds.playlists`,
- * `internal/plugins/host_viewer_state.go`, v0.4.1): `items` are the add-on's own items of the kind,
+ * One of a viewer's playlists as Ether hands it to the plugin (`kinds.playlists`,
+ * `internal/plugins/host_viewer_state.go`, v0.4.1): `items` are the plugin's own items of the kind,
  * in order, and `indexes` their positions in the whole playlist, which `total` counts.
  */
 export interface KindPlaylist {
@@ -475,7 +475,7 @@ export interface KindBrowseQuery {
   anyOf?: BrowseFacetAlt[][];
   /**
    * Ages in the Scene asked of the Performers' numbers, as they were asked (`stash/age-query.ts`).
-   * The add-on's own: `forEther` (`stash/browse-match.ts`) writes them as `empty`, any-of groups and
+   * The plugin's own: `forEther` (`stash/browse-match.ts`) writes them as `empty`, any-of groups and
    * `excludeFacets` (`writeAges`), and the Scene counts read them as they are (`agesCounted`).
    */
   ages?: AgesAsked[];
@@ -700,7 +700,7 @@ export interface FolderFrame {
  */
 export interface FoldersService {
   /**
-   * The absolute folders the owner picked for the add-on (v0.3.25, #883), `[]` with none or with
+   * The absolute folders the owner picked for the plugin (v0.3.25, #883), `[]` with none or with
    * the grant revoked. Each is a `root` for the other calls. Refused on client routes (pages,
    * adapter, options): those read the copy `local/roots.ts` keeps.
    */
@@ -718,10 +718,10 @@ export interface FoldersService {
 
 export interface Host {
   /**
-   * A line in the add-on's log (Ether's console, the add-on's Logs). One text is logged as
+   * A line in the plugin's log (Ether's console, the plugin's Logs). One text is logged as
    * `info: <text>` (`hosted.go`, case "log"; `host.Log`): the line, prefix included, is cut at
    * 2,000 UTF-8 bytes on a whole character (`addLog`, internal/plugins/store.go; `textclip.Bytes`),
-   * and the newest 200 are kept (`LogsCap`); past 600 a minute an add-on a line is dropped. Never
+   * and the newest 200 are kept (`LogsCap`); past 600 a minute a plugin a line is dropped. Never
    * an error. Allowed on every path. Absent in a test double that has no log. Read at 50d70b575.
    */
   log?: (...parts: unknown[]) => void;
@@ -836,7 +836,7 @@ export interface ReleaseFile {
    */
   members?: { index: number; path: string; size: number; stored?: boolean }[];
   /**
-   * The add-on's own: this entry is a file inside the archive set that starts at `index`, at `path`
+   * The plugin's own: this entry is a file inside the archive set that starts at `index`, at `path`
    * inside it (`listFiles`). Handed to Ether as `release.fileIndex` with `release.fileHint`.
    */
   insideArchive?: boolean;

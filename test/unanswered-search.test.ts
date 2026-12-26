@@ -1,6 +1,6 @@
 // A search no indexer answered is not "nothing found" (#7). From Ether v0.3.33 a search made from
 // Background work waits at most 8 s for an indexer's pacer turn, then that indexer answers
-// `host_busy`; Ether still answers the add-on with no error and no candidates
+// `host_busy`; Ether still answers the plugin with no error and no candidates
 // (`resolveIndexerSearch`, `internal/plugins/adapters/kindresolver.go` at v0.3.33). Through the
 // prepare job, the pack-search cache and New releases on the memory host.
 

@@ -6,11 +6,11 @@ ids, so an imported addon produces no usable library. The adult addon we looked 
 (TPB 4K Porn) was also a single torrent site with thin metadata: studio and date only
 appear inside its description text.
 
-So the add-on splits the job. **StashDB is the Catalogue**, playing the part TMDB plays for
+So the plugin splits the job. **StashDB is the Catalogue**, playing the part TMDB plays for
 movies: Scenes, Performers, Studios and Tags with stable ids, which are also what Stash client
 apps are built around. **Ether's own indexers find the Releases**, via `indexer_search` with
 category `adult` (Newznab 6000, `internal/core/search_category.go` at v0.3.14), and Ether's
-debrid and Usenet services play them. The add-on contains no source of its own.
+debrid and Usenet services play them. The plugin contains no source of its own.
 
 ## Considered options
 
@@ -33,13 +33,13 @@ when the Scene has nothing stored. Measured: the TPB 4K Porn addon answers `stas
 in about 0.1 s, so the lookup fits inside `resolve`, while a search needs the pending job and
 can take tens of seconds.
 
-What stays: the add-on still contains no source of its own and serves no bytes. The torrent
+What stays: the plugin still contains no source of its own and serves no bytes. The torrent
 plays through the owner's debrid account (Ether's `release` pattern), the provider is off until
 the owner gives its address and approves its host, and the name must Match the Scene by rule
 (f). If it fails to play, the 15-minute rule drops it and the normal search runs, trying the
 hint's exact name first.
 
 Torrent sites themselves (The Pirate Bay, 1337x, XXXClub, PornRips, Sukebei) are not built
-into the add-on. Ether runs Cardigann site definitions itself (`internal/cardigann`); a plugin
+into the plugin. Ether runs Cardigann site definitions itself (`internal/cardigann`); a plugin
 cannot contribute indexers, and Ether ships no definitions. The owner adds them in Ether, and
-the add-on's searches use whatever is installed.
+the plugin's searches use whatever is installed.

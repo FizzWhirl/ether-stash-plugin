@@ -80,7 +80,7 @@ const FILE = "Only BBC - Behind The Booty.mp4";
 
 /**
  * A ThePornDB-only install holding `scenes`, with Ether's own stores for each Viewer; `addStashDB`
- * saves the StashDB key, as the Owner does on the add-on's page.
+ * saves the StashDB key, as the Owner does on the plugin's page.
  */
 async function install(scenes: TpdbScene[]) {
   const tpdb = new FakeThePornDB(() => Date.now());
@@ -738,7 +738,7 @@ describe("a Merge that cannot be made", () => {
     assert.deepEqual(await listed(w), [S1, S2].sort());
   }));
 
-  for (const stopped of ["Ether stops answering", "the add-on stops"] as const) {
+  for (const stopped of ["Ether stops answering", "the plugin stops"] as const) {
     it(`${stopped} just as the old Scene is hidden: it is hidden by the next daily check, though another ThePornDB Scene is held`, withClock(T0, async () => {
       const w = await world("refused");
       // StashDB never had this one: the run's last look at the held Scenes ends at it.
@@ -755,9 +755,9 @@ describe("a Merge that cannot be made", () => {
       };
       (w.h.kv as { put: unknown }).put = async (key: string, value: string) => {
         await put(key, value);
-        if (stopped === "the add-on stops" && down === 0 && key.startsWith("theporndb/merge/into/") && value.includes(LATE.slice(5))) {
+        if (stopped === "the plugin stops" && down === 0 && key.startsWith("theporndb/merge/into/") && value.includes(LATE.slice(5))) {
           down = 1;
-          throw new Error("the add-on was stopped");
+          throw new Error("the plugin was stopped");
         }
       };
       await w.work(3);

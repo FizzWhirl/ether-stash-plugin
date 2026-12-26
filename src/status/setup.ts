@@ -148,7 +148,7 @@ export async function noteSetup(host: Host, event: SetupEvent, now = Date.now())
 }
 
 /**
- * Kodi's add-on reports no play, and plays a link of Ether's own, which the add-on never sees
+ * Kodi's add-on reports no play, and plays a link of Ether's own, which the plugin never sees
  * opened. It asks for a single Scene only to play it (`play()`, plugin.video.stash `plugin.py`; its
  * other use lists a Scene's markers, of which there are none here), and Ether then asks `resolve` for
  * that Scene's sources: the two together are its Play. The first half: the Scene it asked for.

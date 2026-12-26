@@ -13,7 +13,7 @@ export interface Row {
 }
 
 /**
- * Pages of Ether's console the add-on's own send the Owner to. Whole paths: Ether's link cell is a
+ * Pages of Ether's console the plugin's own send the Owner to. Whole paths: Ether's link cell is a
  * plain link (`CellLink`, `web/src/viewspec/cells.tsx`, v0.4.2-beta.10), so the console's own `/ether`
  * is part of it. A plugin's pages are in no menu of Ether's, so each links to the others.
  */
@@ -44,7 +44,7 @@ export const linkedTable = (rows: string) => {
 };
 
 const OTHERS = {
-  status: "What the add-on is doing, and anything that needs you",
+  status: "What the plugin is doing, and anything that needs you",
   local: "Scans of your own folders, and what they found",
   diagnostics: "Numbers for tracking down a problem",
 } as const;

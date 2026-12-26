@@ -1,7 +1,7 @@
 // A failure in plain words: what the Owner reads on Status, in a toast or in set-up, and what a
 // Viewer reads in an app. An error's own text (a Go error with an address in it, an HTTP status, a
 // storage refusal) is for whoever tracks it down: Diagnostics shows a sync's in full, and the
-// add-on's log any other (`logJobRun`).
+// plugin's log any other (`logJobRun`).
 //
 // Read from the text where the error itself is gone: a sync's last error is stored as text, by
 // `StashDBError` and `ThePornDBError` (`stashdb/client.ts`, `theporndb/client.ts`).
@@ -22,7 +22,7 @@ export interface PlainFailure {
 
 /** The refusals and time-outs that are Ether's, for the Owner. */
 function etherWords(text: string): string | null {
-  if (/quota exceeded|storage is full/i.test(text)) return "The add-on's storage is full";
+  if (/quota exceeded|storage is full/i.test(text)) return "The plugin's storage is full";
   if (tookTooLong(text)) return "Ether took too long to answer";
   return null;
 }
@@ -33,15 +33,15 @@ export function plainFailure({ message, failure }: { message: string; failure?: 
   // Its own words already (`readSettings`, `readSecret`).
   if (text.startsWith("Ether could not read")) return { words: text, noAnswer: false };
   const source = failure === "ether" ? null : (/^(StashDB|ThePornDB)\b/.exec(text)?.[1] ?? null);
-  if (!source) return { words: etherWords(text) ?? "Something went wrong in the add-on", noAnswer: false };
+  if (!source) return { words: etherWords(text) ?? "Something went wrong in the plugin", noAnswer: false };
   // Its own words already, with where the key is saved (`THEPORNDB_KEY_REJECTED`).
   if (failure === "key_rejected" || /^\w+ rejected the API/.test(text)) return { words: text, noAnswer: false };
   if (/^\w+ answered HTTP 403$/.test(text)) return { words: `${source} refused the request`, noAnswer: false };
   if (failure === "unreachable" || /^\w+ (unreachable\b|answered HTTP (429|5\d\d)$)/.test(text)) return { words: `${source} did not answer`, noAnswer: true };
-  return { words: `${source} sent an answer the add-on could not read`, noAnswer: false };
+  return { words: `${source} sent an answer the plugin could not read`, noAnswer: false };
 }
 
-/** What was caught, as the Owner reads it; its own text goes to the add-on's log, as `<doing>: <text>`. */
+/** What was caught, as the Owner reads it; its own text goes to the plugin's log, as `<doing>: <text>`. */
 export function plainCaught(host: Pick<Host, "log">, doing: string, caught: unknown): PlainFailure {
   logJobRun(host, doing, reasonOf(caught));
   const failure = caught instanceof StashDBError || caught instanceof ThePornDBError ? caught.failure : undefined;
@@ -61,6 +61,6 @@ export function viewerWords(host: Pick<Host, "log">, doing: string, caught: unkn
   }
   const ether = etherWords(reasonOf(caught));
   if (ether?.startsWith("Ether")) return "The server took too long to answer. Try again in a minute.";
-  if (ether) return "This server's storage is full. Ask the person who runs it to check the add-on's Status page.";
-  return "Something went wrong on this server. If it happens again, ask the person who runs it to check the add-on's log.";
+  if (ether) return "This server's storage is full. Ask the person who runs it to check the plugin's Status page.";
+  return "Something went wrong on this server. If it happens again, ask the person who runs it to check the plugin's log.";
 }

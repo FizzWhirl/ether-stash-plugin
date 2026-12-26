@@ -6,7 +6,7 @@ import { packQueries } from "../playback/pack-leads.ts";
 import { cleanTitle, lastPerformers, leadPerformers, MAX_SEARCHES, SEARCH_WAVE, searchQueries, studioWord } from "../playback/search.ts";
 import { queryKey, type Order, type Step } from "./search-replay.ts";
 
-/** The order the add-on makes: `searchQueries`, then `packQueries`, `SEARCH_WAVE` at a time (the first packs ride in the last own wave). */
+/** The order the plugin makes: `searchQueries`, then `packQueries`, `SEARCH_WAVE` at a time (the first packs ride in the last own wave). */
 export const chosenOrder: Order = (f) => {
   const own: Step[] = searchQueries(f).slice(0, MAX_SEARCHES).map((query) => ({ query, own: true }));
   const packs: Step[] = packQueries(f).map((query) => ({ query, pack: true }));
@@ -146,7 +146,7 @@ export interface IdeaSpec {
   aliasDate?: number;
   /** `<alias or parent> <cleaned title>` for this many. */
   aliasTitle?: number;
-  /** Search the performers' aliases too (each with the titles), as the add-on did until 2026-11-21. */
+  /** Search the performers' aliases too (each with the titles), as the plugin did until 2026-11-21. */
   aliasPerformers?: boolean;
   /** Where spelling and alias searches go. */
   at?: "afterDate" | "endOwn";

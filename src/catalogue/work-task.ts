@@ -30,7 +30,7 @@ export const catalogueTask: Task = {
   step: async (host) => {
     const step = await catalogueStep(host).then(fromJobStep, stopped("Syncing the catalogue"));
     if (!step.done) return step;
-    // Its run's last line, for the add-on's log ("Catalogue: Synced StashDB: …"); a run that
+    // Its run's last line, for the plugin's log ("Catalogue: Synced StashDB: …"); a run that
     // stopped on StashDB or Ether trouble keeps its run, and is tried again `FAILED_PAUSE_MS` on (`work/job.ts`).
     logJobRun(host, "Catalogue", step.progress);
     const state = await readState(host).catch(() => null);

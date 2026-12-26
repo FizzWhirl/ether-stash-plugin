@@ -73,7 +73,7 @@ describe("a release's edits", () => {
   it("sets the manifest's own version and changes nothing else", () => {
     const next = setVersion(MANIFEST, "1.0.0");
     assert.equal(next, MANIFEST.replace('"version": "1.0.0-rc.20"', '"version": "1.0.0"'));
-    assert.equal(JSON.parse(next).ether.runtime.version, "1", "a nested version is not the add-on's");
+    assert.equal(JSON.parse(next).ether.runtime.version, "1", "a nested version is not the plugin's");
     assert.throws(() => setVersion('{ "name": "x" }', "1.0.0"), /no top-level/);
   });
 

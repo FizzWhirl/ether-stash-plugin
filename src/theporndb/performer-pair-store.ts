@@ -2,7 +2,7 @@
 // apart from the rule so that a Viewer's Favourites (`stash/viewer-state.ts`) can read them without
 // the rest of ThePornDB's code.
 //
-// **256 keys each, never one a Performer.** Ether refuses every write of an add-on past 10,000
+// **256 keys each, never one a Performer.** Ether refuses every write of a plugin past 10,000
 // keys (`KVQuotaKeys`, internal/plugins/store.go:112 and :1064 at v0.4.1), and a ThePornDB
 // Catalogue names tens of thousands of Performers, so the records are spread by FNV-1a of the id:
 //

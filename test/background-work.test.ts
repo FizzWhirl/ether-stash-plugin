@@ -1,6 +1,6 @@
 // Background work: one job runs every task (`work/tasks.ts`). Driven as Ether drives it (the
 // schedule every 15 minutes, the job's calls each after the wait it answers), through `handle`
-// against the fake StashDB, the clock mocked: what the schedule answers, the add-on's log, the
+// against the fake StashDB, the clock mocked: what the schedule answers, the plugin's log, the
 // job's lines in Background jobs, the Status page's rows and Run now.
 
 import assert from "node:assert/strict";
@@ -45,7 +45,7 @@ type World = ReturnType<typeof world>;
 
 const at = (ms: number) => mock.timers.setTime(ms);
 
-/** A call through Ether's route at the mocked time, the add-on's new log lines kept with the time. */
+/** A call through Ether's route at the mocked time, the plugin's new log lines kept with the time. */
 async function post(w: World, path: string, body: unknown = {}): Promise<Record<string, unknown>> {
   const before = w.h.logs.length;
   const reply = (await handle({ method: "POST", path, body }, w.h)).body as Record<string, unknown>;

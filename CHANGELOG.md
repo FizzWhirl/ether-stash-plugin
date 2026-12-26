@@ -1,6 +1,6 @@
 # Changelog
 
-All notable changes to this add-on are listed here. The format follows
+All notable changes to this plugin are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/); a version is `manifest.json`'s. Each version names the
 Ether it needs when that changes.
@@ -8,15 +8,15 @@ Ether it needs when that changes.
 ## [Unreleased]
 
 ThePornDB joins StashDB as a source of Scenes, you choose how much of StashDB to import, and Vela is
-supported. The add-on is now called **Adult Scenes**. **Moving from 1.0 needs a reinstall.**
+supported. The plugin is now called **Adult Scenes**. **Moving from 1.0 needs a reinstall.**
 
 ### Before you update
 
-- **Ether takes this version as another add-on,** so it does not update 1.0. Its name was "Adult scene apps
+- **Ether takes this version as another plugin,** so it does not update 1.0. Its name was "Adult scene apps
   (Stash)", and its id is now `community.fizzwhirl.adult-scenes`. Remove 1.0 first: while both are on, your
   apps still reach 1.0. The steps are in the user guide, under
   [Moving from 1.0](https://github.com/FizzWhirl/ether-adult-scenes-plugin/blob/main/docs/user-guide.md#moving-from-10).
-- **You lose** the add-on's settings, keys and chosen folders; every Viewer's Watch history, Favourites,
+- **You lose** the plugin's settings, keys and chosen folders; every Viewer's Watch history, Favourites,
   ratings, saved filters and playlist entries for these Scenes; the details you gave Local Scenes and the
   list of Ignored files; the Rules and app switches of the Scenes library; and the Catalogue, which is
   built again.
@@ -49,6 +49,7 @@ supported. The add-on is now called **Adult Scenes**. **Moving from 1.0 needs a 
   Catalogue source as you browse. It can no longer filter all Performers by hair or eye colour,
   measurements, career dates, tattoos or piercings, nor sort them by height. Those filters still work on
   your own Favourites and rated Performers. Rules on the Performers library go with it.
+- **The settings, pages and guide say "plugin",** as Ether does. They said "add-on".
 - **Settings are five tabs:** StashDB, ThePornDB, What to import, Playing Scenes and Local files. Fine
   tuning is gone.
 - **Fewer numbers to set:** New Scenes prepared a day is now the switch **Prepare new Scenes ahead** (at most
@@ -63,7 +64,7 @@ supported. The add-on is now called **Adult Scenes**. **Moving from 1.0 needs a 
 
 ### Fixed
 
-- **Ether shows the add-on as needing attention** when it does, such as when a key was refused. It always said
+- **Ether shows the plugin as needing attention** when it does, such as when a key was refused. It always said
   Healthy.
 - **Play searches your indexers** for a Scene that was Prepared ahead with nothing found. It used to say no
   Release was found for up to an hour.
@@ -85,7 +86,7 @@ supported. The add-on is now called **Adult Scenes**. **Moving from 1.0 needs a 
 - **StashDB's sync no longer fails** when more than 1,000 Scenes leave the Catalogue at once.
 - **A first scan of many files** writes far less to the drive, and a long scan no longer runs into Ether's
   12-hour limit.
-- **When Ether cannot read its storage or settings for a moment,** the add-on waits, where it could go on as
+- **When Ether cannot read its storage or settings for a moment,** the plugin waits, where it could go on as
   if nothing was set.
 - **Away from home, play first** also works for an address that starts with `fc` or `fd`.
 

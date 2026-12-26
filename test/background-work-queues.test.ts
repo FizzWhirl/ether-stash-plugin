@@ -1,6 +1,6 @@
 // Background work, ticket 03: Prepared ahead, Favourites' Packs and Learned words run as tasks of
 // the one job. Driven as Ether drives it (the schedule every 15 minutes, the job's calls each after
-// the wait it answers), through `handle`, the clock mocked: what the add-on's log, the job's
+// the wait it answers), through `handle`, the clock mocked: what the plugin's log, the job's
 // progress lines and Run now's toasts say.
 
 import assert from "node:assert/strict";

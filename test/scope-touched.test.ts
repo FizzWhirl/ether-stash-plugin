@@ -1,4 +1,4 @@
-// What counts as Touched, and how the add-on learns of it (#66, spec docs/stashdb-scopes/spec.md,
+// What counts as Touched, and how the plugin learns of it (#66, spec docs/stashdb-scopes/spec.md,
 // "Touched, opened and looked up"). A Touched Scene is never removed: a play or an O or a rating
 // in any Viewer's Watch history, a Favourite (starred in Ether, or its Studio or a Performer a
 // Viewer's Favourite), a playlist entry, a Local file or a Pack file Matched to it. Opened or
@@ -160,7 +160,7 @@ describe("Touched in Ether's own apps", () => {
   const deliver = async (w: Install, events: unknown[]) => (await handle({ method: "POST", path: "/ether/event", body: { events } }, w.h)).body as { ack: string[] };
 
   it(
-    "a watched event with the add-on's itemRef makes its Scene Touched; one without is acked and ignored",
+    "a watched event with the plugin's itemRef makes its Scene Touched; one without is acked and ignored",
     withClock(T0, async () => {
       const w = await install();
       const reply = await deliver(w, [

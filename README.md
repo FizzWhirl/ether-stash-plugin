@@ -7,15 +7,15 @@
 [![licence: MIT](https://img.shields.io/badge/licence-MIT-blue.svg)](LICENSE)
 [![Ether](https://img.shields.io/badge/Ether-v0.4.2--beta.10-6e40c9)](https://github.com/braedonsaunders/ether)
 
-> **Adults only (18+, or the age of majority where you live).** This add-on catalogues adult content.
+> **Adults only (18+, or the age of majority where you live).** This plugin catalogues adult content.
 
 Browse the Scenes of [StashDB](https://stashdb.org), [ThePornDB](https://theporndb.net) or both in a
 Stash app, and play them through your own [Ether](https://github.com/braedonsaunders/ether) server.
 
-The add-on makes Ether answer as a [Stash](https://github.com/stashapp/stash) server. Connect
+The plugin makes Ether answer as a [Stash](https://github.com/stashapp/stash) server. Connect
 [StashFlow](https://github.com/Alchemist-Aloha/StashFlow) or
 [Kodi's Stash add-on](https://github.com/gitgiggety/plugin.video.stash), and browse, search and filter
-as you would your own Stash library. Press Play, and the add-on finds a Release of that Scene through
+as you would your own Stash library. Press Play, and the plugin finds a Release of that Scene through
 the sources you set up in Ether. Vela, Ether's own app, can show the Scenes too.
 
 It hosts and ships no content.
@@ -60,12 +60,12 @@ To check a download, run `sha256sum -c adult-scenes-<version>.etherpkg.sha256`, 
 
 - **[User guide](docs/user-guide.md):** set-up, the apps, search, every setting, Rules, and
   [what to do when something is wrong](docs/user-guide.md#when-something-is-wrong).
-- **[Upkeep](docs/upkeep.md):** how the add-on imports, finds, checks and stores things.
+- **[Upkeep](docs/upkeep.md):** how the plugin imports, finds, checks and stores things.
 - **[Changelog](CHANGELOG.md):** what each version changed.
 
 ## Privacy
 
-The add-on asks stashdb.org only when you save a StashDB key, and theporndb.net only when you save a
+The plugin asks stashdb.org only when you save a StashDB key, and theporndb.net only when you save a
 ThePornDB token. Your app loads StashDB's pictures, and some of ThePornDB's, straight from those sites.
 
 It also asks three **Hint providers**, third-party Stremio addons that suggest torrents. They are on
@@ -99,5 +99,5 @@ problems privately, as [SECURITY.md](SECURITY.md) describes.
 ## Licence
 
 [MIT](LICENSE). The Stash logo in `assets/` belongs to the Stash project (AGPL-3.0); see
-[NOTICE](NOTICE). This add-on is not affiliated with or endorsed by Stash, StashDB, ThePornDB,
+[NOTICE](NOTICE). This plugin is not affiliated with or endorsed by Stash, StashDB, ThePornDB,
 StashFlow, Kodi or Ether.

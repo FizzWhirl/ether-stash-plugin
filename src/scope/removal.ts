@@ -15,7 +15,7 @@
 //   one opened there. Ether's own apps show the Scenes only when the Owner publishes the library to
 //   them (the manifest declares it adapter-only); the removal runs whether or not they did, and the
 //   setting's help says so. Plays there are seen, by Ether's watch events.
-// - **The pass:** once a UTC day, level 3, the add-on's items walked by id (`kinds.items`, a page of
+// - **The pass:** once a UTC day, level 3, the plugin's items walked by id (`kinds.items`, a page of
 //   1,000 a step). Untouched Scenes whose last day kept is tomorrow or earlier are written to the
 //   pass's due list as it walks (`due.ts`: pages of 500, at most 50,000 Scenes), published at its
 //   end, so each Viewer's sweeps read their Ether state of them before they go (`ether-touches.ts`:

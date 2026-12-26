@@ -1,11 +1,11 @@
-// Indexers left out of this add-on's searches (2026-11-27).
+// Indexers left out of this plugin's searches (2026-11-27).
 //
 // Ether searches every indexer the owner has enabled. Since v0.3.19 (#733) a plugin's
 // `indexer_search` may leave some out (`skipIndexers`, by indexer id or name, at most 256) and
 // may list them (`sources.resolve({kind: "indexers"})`: id, name and kind, never keys or URLs).
 // The setting is a `multiSelect` without fixed options: Ether asks `/ether/options/skipIndexers`
 // for the choices when the settings open, so each chip shows the indexer's name. A chip's value
-// is the indexer's id, which stays the same when the owner renames it. Every search the add-on
+// is the indexer's id, which stays the same when the owner renames it. Every search the plugin
 // makes (Play's, the pack search's, the recent-release feed's) leaves the chosen ones out; Ether's
 // own searches for its movies and series are unaffected.
 

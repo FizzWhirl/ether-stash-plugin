@@ -1,6 +1,6 @@
 // The search order and the matching rule against 430 Scenes' recorded indexer answers
 // (docs/research/release-matching.md, "Many more names" and "Search order, replayed"). The order
-// the add-on makes must stay the fastest of those compared; the numbers below are the measured ones,
+// the plugin makes must stay the fastest of those compared; the numbers below are the measured ones,
 // with image sets never counted as found (docs/image-sets/).
 
 import assert from "node:assert/strict";
@@ -50,7 +50,7 @@ describe("matching on the harvest", () => {
   };
 
   it("finds 1 more random Scene and 1 more labelled, and stops finding 4 of Riley Reid's that were wrong", () => {
-    // With the Studio's parent's aliases and the performers' aliases (as the add-on builds a
+    // With the Studio's parent's aliases and the performers' aliases (as the plugin builds a
     // Scene's facts) rule (f) before already finds one random Scene more than the 81 measured first.
     assert.deepEqual(found(before), { random: 82, labelled: 106, riley: 22 });
     // `Perfect pussy`'s first pass returned only its image set, so it is not among the random found.

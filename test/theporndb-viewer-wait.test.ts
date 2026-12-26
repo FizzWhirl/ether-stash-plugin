@@ -246,7 +246,7 @@ async function findScenesArrived(w: ThePornDBInstall, agoMs: number, filter: Rec
 }
 
 describe("ThePornDB within the Viewer's request: its time, the pool's lanes and the pages", () => {
-  it("counts the time the request spent before reaching the add-on: StashFlow's 15 s run from when Ether took it", withClock(T0, async () => {
+  it("counts the time the request spent before reaching the plugin: StashFlow's 15 s run from when Ether took it", withClock(T0, async () => {
     const w = install();
     const start = Date.now();
     // Ether took the request 12 s ago (it waited for a lane): too late to ask ThePornDB.

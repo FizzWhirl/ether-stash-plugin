@@ -1,4 +1,4 @@
-// Background work: one job runs the add-on's background tasks, so the add-on holds one of Ether's
+// Background work: one job runs the plugin's background tasks, so the plugin holds one of Ether's
 // two job places and never meets its refusal (background-work spec; docs/research/job-scheduling.md).
 //
 // - **One schedule** (`WORK_SCHEDULE`, every 15 minutes) answers the job while any task is wanted.

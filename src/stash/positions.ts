@@ -18,7 +18,7 @@
 // that the places alone are (`placesOf`): Ether's cursor names the sort value and the item a page
 // starts after, not how many come before (`browseKeysetWhere`, `pluginitems/browse.go`,
 // v0.4.2-beta.10), so a page starts after the last Scene shown whatever left, moved or came. Not so
-// where the add-on filters a list by the date added: there a place is a cursor and a number of
+// where the plugin filters a list by the date added: there a place is a cursor and a number of
 // matches to pass over (`after`, `paging.ts`), and a Scene that leaves that stretch costs another
 // its turn, one that joins it shows one again, until page 1 is asked. While Scenes are rewritten the stamp moves
 // about once in five minutes for days, and a page deep in a list is read from its place all the

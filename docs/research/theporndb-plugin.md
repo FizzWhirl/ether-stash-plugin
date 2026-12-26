@@ -1,4 +1,4 @@
-# ThePornDB add-on for Ether: a review against ours
+# ThePornDB plugin for Ether: a review against ours
 
 Read 2026-12-03: `community.theporndb.adult` v1.17.2, the `.etherpkg` shared on Discord (author
 "Ether community", MIT). The package ships its TypeScript source (`src/plugin.ts` 3,794 lines,

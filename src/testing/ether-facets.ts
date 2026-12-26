@@ -1,6 +1,6 @@
 // A browse's facets as Ether applies them to one item: the test doubles' own statement of the rule,
-// written from Ether's source and from none of the add-on's code. `stash/browse-match.ts` is the
-// add-on's model of the same rule, for the lists it walks itself; a double built on that model
+// written from Ether's source and from none of the plugin's code. `stash/browse-match.ts` is the
+// plugin's model of the same rule, for the lists it walks itself; a double built on that model
 // agrees with a walk whatever either says, so a wrong rule passed on both sides (#205).
 //
 // Read at Ether v0.4.1:

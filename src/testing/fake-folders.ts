@@ -145,7 +145,7 @@ export class FakeFolders {
   pageLimit = LIST_LIMIT;
   /** Answer an Error to make that listing call fail (e.g. a later page: `cursor !== ""`). */
   listFault?: (call: ListCall) => Error | undefined;
-  /** The folders the owner picked for the add-on in Ether; unset, every folder in the tree. */
+  /** The folders the owner picked for the plugin in Ether; unset, every folder in the tree. */
   picked?: string[];
   /** The route being served; client routes are refused `roots`, `list`, `phash` and `frame`. */
   route?: string;

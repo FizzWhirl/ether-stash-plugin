@@ -49,7 +49,7 @@ import { readStashDbScope, stashDbScopeMissing } from "../catalogue/scope.ts";
 /**
  * The Integrations card's Test connection (`TEST_ROUTE`, POSTed with no body): StashDB asked with
  * the saved key, its answer noted for set-up step 1 as Test notes it. Ether shows only `ok`; the
- * message is the add-on's own (a provider's could carry credentials, so Ether drops it).
+ * message is the plugin's own (a provider's could carry credentials, so Ether drops it).
  */
 export async function integrationTest(host: Host): Promise<TestAnswer> {
   try {
@@ -75,7 +75,7 @@ export interface TestAnswer {
 /**
  * The key's test, for StashDB's card and the setup wizard's first step alike: the card shows only
  * `ok` (it drops a provider's words, which may carry credentials); the wizard shows `detail`, after
- * Ether masks the add-on's known secrets in it (`TestSetupStep`).
+ * Ether masks the plugin's known secrets in it (`TestSetupStep`).
  */
 export async function keyTest(host: Host): Promise<TestAnswer & { detail: string }> {
   const answer = await integrationTest(host);

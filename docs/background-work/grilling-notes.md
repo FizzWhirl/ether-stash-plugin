@@ -8,7 +8,7 @@ Settled with the Owner on 2026-12-06, from the investigation in
 2. **A Run now button for each task** (the Owner asked, 2026-12-06), on the Status page beside
    its last run.
 3. **Defaults set without a question** (the Owner may overturn them):
-   - **One lane.** The add-on holds one of Ether's two places; the other stays free. Most of its
+   - **One lane.** The plugin holds one of Ether's two places; the other stays free. Most of its
      job time is waits, which the one job fills with other tasks.
    - **Three levels**, as the research recommends: the catalogue sync and Viewer-opened Scenes;
      regular upkeep; the long queues. A 2-minute slice, promotion of a queue after two periods.

@@ -60,7 +60,7 @@ const UHD = video(2160, 6 * GB, UHD_MD5);
 const RELEASE_TITLE = "BrazzersExxtra 24 03 15 Nomi Carter Corrupting Abstinence XXX 720p MP4-WRB";
 const RELEASE: Candidate = { title: RELEASE_TITLE, infoHash: "aa".repeat(20), cached: true, size: 900 * 1024 ** 2, resolution: 720 };
 
-/** A host with one picked folder, StashDB's Scene, and `kinds.browse` over what the add-on upserted. */
+/** A host with one picked folder, StashDB's Scene, and `kinds.browse` over what the plugin upserted. */
 function setup(files: Record<string, FakeFile>, sources?: FakeSourcesOptions) {
   const host = new MemoryHost({ folders: { [ROOT]: files }, ...(sources ? { sources } : {}) });
   const h = host as unknown as Record<string, unknown>;

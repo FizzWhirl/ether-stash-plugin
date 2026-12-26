@@ -1,6 +1,6 @@
 // What a failure reads as: plain words with how long ago and what happens next, on Status, in
 // health, in Test, in set-up, in a toast and in an app; the whole error on Diagnostics and in the
-// add-on's log. Through the add-on's own routes, with the errors as Ether and the sources word them.
+// plugin's log. Through the plugin's own routes, with the errors as Ether and the sources word them.
 
 import assert from "node:assert/strict";
 import { afterEach, describe, it } from "node:test";
@@ -66,14 +66,14 @@ describe("a sync that failed", () => {
 
   it("says what failed when it was not the network", async () => {
     for (const [message, failure, words] of [
-      ["StashDB: field queryScenes: bad cursor", "bad_response", "StashDB sent an answer the add-on could not read"],
-      ["plugins: storage quota exceeded", "ether", "The add-on's storage is full"],
+      ["StashDB: field queryScenes: bad cursor", "bad_response", "StashDB sent an answer the plugin could not read"],
+      ["plugins: storage quota exceeded", "ether", "The plugin's storage is full"],
       ["ERROR: canceling statement due to statement timeout (SQLSTATE 57014)", "ether", "Ether took too long to answer"],
       ["host call kinds.upsert exceeded its 30 s deadline", "ether", "Ether took too long to answer"],
       ["call exceeded its 6 h deadline for /ether/v1/jobs/work", "ether", "Ether took too long to answer"],
       ["interrupted (9)", "ether", "Ether took too long to answer"],
       ["database is locked (waited 10s for this process's other writer)", "ether", "Ether took too long to answer"],
-      ["TypeError: cannot read property 'x' of undefined", "ether", "Something went wrong in the add-on"],
+      ["TypeError: cannot read property 'x' of undefined", "ether", "Something went wrong in the plugin"],
     ] as const) {
       const { h } = install({ stashdb: message, failure });
       assert.equal(await reason(h, "sync-failed"), `The last StashDB sync failed 12 minutes ago: ${words}. It is tried again within the hour; Diagnostics has the whole error.`);
@@ -135,8 +135,8 @@ describe("a button that could not do its work", () => {
   it("says it could not start, and why, where it starts work", async () => {
     const { h, logged } = install();
     full(h);
-    assert.deepEqual(await toast(h, "catalogue"), { text: "Could not start: the add-on's storage is full.", kind: "error" });
-    assert.deepEqual(await toast(h, "run-task", { params: { task: "catalogue" } }), { text: "Could not start: the add-on's storage is full.", kind: "error" });
+    assert.deepEqual(await toast(h, "catalogue"), { text: "Could not start: the plugin's storage is full.", kind: "error" });
+    assert.deepEqual(await toast(h, "run-task", { params: { task: "catalogue" } }), { text: "Could not start: the plugin's storage is full.", kind: "error" });
     assert.ok(logged.some((l) => l.includes("plugins: storage quota exceeded")));
   });
 
@@ -164,12 +164,12 @@ describe("an error an app shows", () => {
     assert.equal(await app(h, "FindPerformers", { filter: { page: 3, per_page: 25 } }), "Performers, Studios and Tags cannot be listed: this server has no StashDB key and no ThePornDB token. Ask the person who runs it to add one.");
   });
 
-  it("is plain when the add-on itself fails", async () => {
+  it("is plain when the plugin itself fails", async () => {
     const { h, logged } = install();
     (h.kinds as { browse?: unknown }).browse = () => {
       throw new Error("pq: relation plugin_items does not exist");
     };
-    assert.equal(await app(h, "FindScene", { id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" }), "Something went wrong on this server. If it happens again, ask the person who runs it to check the add-on's log.");
+    assert.equal(await app(h, "FindScene", { id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" }), "Something went wrong on this server. If it happens again, ask the person who runs it to check the plugin's log.");
     assert.ok(logged.some((l) => l.includes("plugin_items")));
   });
 

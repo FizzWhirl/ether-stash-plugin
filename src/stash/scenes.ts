@@ -194,7 +194,7 @@ const PERSONAL_SORTS: Record<string, WatchedNumber> = {
   rating: "rating",
 };
 
-/** Scene criteria that mean "none" when true and "all" when false: the add-on has no such Scenes. */
+/** Scene criteria that mean "none" when true and "all" when false: the plugin has no such Scenes. */
 const NEVER_TRUE = new Set(["interactive", "has_markers"]);
 
 /** Labels for the criteria that cannot be answered, in StashFlow's words. */
@@ -478,20 +478,20 @@ export async function sceneQuery(filter: FindFilter, sceneFilter: Record<string,
       }
       // **Organized means Available** (decided 2026-11-20, plan §7): StashFlow's Organized chips
       // (All / Organized / Unorganized) sit at the top of its Scene filter, are kept per device as
-      // a default, and are restored by presets, and the add-on has no other use for them. A custom
+      // a default, and are restored by presets, and the plugin has no other use for them. A custom
       // criterion would be dropped by StashFlow when it decodes a preset.
       case "organized":
         if (c === true || c === "true") facets.availability = ["yes"];
         else if (c === false || c === "false") facets.availability = ["no"];
         else throw new UnsupportedFilter("organized with a value that is neither true nor false");
         break;
-      // The add-on's own criterion, never StashFlow's: the Unmatched Group (`groups.ts`), in it
+      // The plugin's own criterion, never StashFlow's: the Unmatched Group (`groups.ts`), in it
       // (true) or outside it (false), by the indexed `localScene` field (`local/scenes.ts`).
       case "local_scene":
         if (c === true) facets[LOCAL_SCENE_FIELD] = ["yes"];
         else add(excludeFacets, LOCAL_SCENE_FIELD, ["yes"]);
         break;
-      // The add-on's own criterion: the Matched files Group (`groups.ts`), a source's Scenes with a
+      // The plugin's own criterion: the Matched files Group (`groups.ts`), a source's Scenes with a
       // Local file. Outside it is "no Local file, or a Local Scene", which facets cannot say.
       case "local_matched":
         if (c !== true) throw new UnsupportedFilter("leaving out Matched files");
@@ -761,7 +761,7 @@ export async function sceneQuery(filter: FindFilter, sceneFilter: Record<string,
 /** What `sceneQuery` gathered before the Viewer's history, the sort and trending are applied. */
 interface Gathered {
   facets: Record<string, string[]>;
-  /** Any-of groups only the add-on checks (`KindBrowseQuery.anyGroups`). */
+  /** Any-of groups only the plugin checks (`KindBrowseQuery.anyGroups`). */
   anyGroups?: Record<string, string[][]>;
   allFacets: Record<string, string[]>;
   excludeFacets: Record<string, string[]>;

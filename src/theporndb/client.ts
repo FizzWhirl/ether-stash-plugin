@@ -14,7 +14,7 @@
 //
 // So every request is paced, at most one each `REQUEST_GAP_MS` from the whole pool, and a 429
 // starts a cooldown (60 s, doubling to an hour, until a request succeeds). Both live in one KV
-// value (`PACE_KEY`), since Ether runs up to four instances of the add-on over one storage and a
+// value (`PACE_KEY`), since Ether runs up to four instances of the plugin over one storage and a
 // request lands on any of them. KV has no compare-and-set, so two instances reading the value at
 // the same moment can both take one slot: a pair at most per slot, far under the burst.
 //
@@ -33,8 +33,8 @@ import { encodeComponent } from "../qs.ts";
 import { LEAST_FETCH_MS, pause } from "../lookups/wait.ts";
 
 export const THEPORNDB_API = "https://api.theporndb.net";
-/** Names the add-on to ThePornDB, as the measured requests did. */
-export const USER_AGENT = "Ether add-on (adult-scenes)";
+/** Names the plugin to ThePornDB, as the measured requests did. */
+export const USER_AGENT = "Ether plugin (adult-scenes)";
 /** ThePornDB serves no more a page. */
 export const PER_PAGE = 25;
 /** Every ThePornDB list stops here. */
@@ -63,7 +63,7 @@ const YIELD_MS = 1_000;
 /** Ids `/changes/{type}` lists a page. */
 export const CHANGES_PER_PAGE = 100;
 
-/** A Scene, JAV title or movie as ThePornDB lists one (the fields the add-on reads). */
+/** A Scene, JAV title or movie as ThePornDB lists one (the fields the plugin reads). */
 export interface TpdbScene {
   /** A UUID. */
   id: string;

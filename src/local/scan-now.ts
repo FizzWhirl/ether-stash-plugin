@@ -15,6 +15,6 @@ export async function scanNowAction(host: Host, now = Date.now()): Promise<{ job
     await pressRunNow(host, localScanTask.id, now);
     return { job: RUN_NOW_JOB, toast: { text: `${localScanTask.name} is running`, kind: "info" } };
   }
-  if (!(await runTaskNow(host, localScanTask.id, now))) return { toast: { text: "No folder picked. Pick folders for this add-on in Ether.", kind: "error" } };
+  if (!(await runTaskNow(host, localScanTask.id, now))) return { toast: { text: "No folder picked. Pick folders for this plugin in Ether.", kind: "error" } };
   return { job: RUN_NOW_JOB, toast: { text: `${localScanTask.name} runs next`, kind: "info" } };
 }

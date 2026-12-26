@@ -11,7 +11,7 @@
 // **A large Scene count is never asked of Ether row by row** (decided 2026-11-21): a
 // `kinds.browse` by a Tag counts its Scenes exactly (always up to v0.3.17; from v0.3.18 when asked
 // `total: "exact"`, ether#682), which for a large Tag took 20–35 s on the live library,
-// and a page asked 25 (Kodi 200). Tags and Studios show the add-on's own tally (`counts.ts`, kept
+// and a page asked 25 (Kodi 200). Tags and Studios show the plugin's own tally (`counts.ts`, kept
 // by the catalogue job) when it counted a whole walk. While it is an estimate (a tally begun
 // partway), a row shows what its Scene list will report (2026-11-22, plan §7 "Counts"): Ether's
 // exact count for a row the estimate puts at most `WALK_FROM`, else the same estimate a walk of
@@ -300,7 +300,7 @@ export const EXACT_SCENES = 6000;
 const EXACT_SCENES_ONE = WALK_FROM;
 
 /**
- * Scenes with each Studio or Tag, from the add-on's tally (`counts.ts`) or, while that is an
+ * Scenes with each Studio or Tag, from the plugin's tally (`counts.ts`) or, while that is an
  * estimate, Ether's exact count of a small one (see above); or Performer, from StashDB's
  * `scene_count`. Null for a row whose count is not known (no tally yet). `sure[i]` says row i's
  * 0 means none: Ether counted it, or the tally saw at least `SURE_COVERAGE` of the library.
@@ -350,7 +350,7 @@ async function sceneCount(host: Host, kind: Kind, row: { name: string; scene_cou
 
 /**
  * Scene and marker counts as criteria. StashDB cannot be asked either: a row's Scene count is
- * known once the page is read (`counts`), and the add-on has no markers, so every marker count is
+ * known once the page is read (`counts`), and the plugin has no markers, so every marker count is
  * 0. So a Scene-count test is checked on the page's rows (Kodi's add-on lists only rows with
  * Scenes), and the page is filled from the rows after them (`list-places.ts`). A row whose count is
  * not known yet is kept.
@@ -972,7 +972,7 @@ async function ratedFirst<T extends { id: string; name: string; aliases?: string
 
 /**
  * A Studio or Tag list by Scene count (2026-11-23). StashDB sorts these only by name or date, so
- * it cannot answer "Scene count" itself. The add-on's tally (`counts.ts`) has every name with its
+ * it cannot answer "Scene count" itself. The plugin's tally (`counts.ts`) has every name with its
  * Scenes: the page is cut from it (most first unless asked ascending), then read from StashDB by
  * name in one request. A search narrows by name, not aliases. Null when nothing is counted yet.
  */
@@ -1024,7 +1024,7 @@ function notAValue<T>(page: (input: DirectoryQuery) => Promise<T>): (input: Dire
 
 /**
  * The rows a list shows: the Viewer's own (favourites only, or a rating criterion) when asked,
- * else a StashDB page. Own rows come in the asked sort when the add-on can apply it
+ * else a StashDB page. Own rows come in the asked sort when the plugin can apply it
  * (`LOCAL_SORTS`), else newest star first, or best rated first.
  */
 async function rows<T extends SortableRow>(
@@ -1088,7 +1088,7 @@ async function rows<T extends SortableRow>(
   return ownPage(host, kind, ids ?? [], filter, read, keep as ((row: T) => boolean) | undefined, order, fill);
 }
 
-/** What the add-on can sort rows it holds by (#155): StashFlow's keys. */
+/** What the plugin can sort rows it holds by (#155): StashFlow's keys. */
 const LOCAL_SORTS = new Set(["name", "created_at", "updated_at", "scenes_count", "rating", "rating100", "birthdate", "death_date", "career_start"]);
 
 /** A Performer, Studio or Tag row, with the values `sortRows` reads where it has them. */

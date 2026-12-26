@@ -1,6 +1,6 @@
 // What an Owner reads in Ether's Rules editor on the Scenes and Performers libraries: a label for
 // each condition. Ether offers a kind's indexed fields and its `people` fields as conditions
-// (`CompilePolicy`, `internal/pluginitems/visibility.go`). A field the add-on keeps for itself says
+// (`CompilePolicy`, `internal/pluginitems/visibility.go`). A field the plugin keeps for itself says
 // "Internal". Ether refuses an update that removes a field, changes its type, drops its index or
 // removes an enum value (`validateKindUpdate`, `internal/plugins/manifest_kinds.go`), so after an
 // install a label is all that may change; the fields dropped at v1 go with its fresh install.
@@ -35,7 +35,7 @@ const conditions = (k: Kind) => k.fields.filter((f) => f.indexed || f.type === "
 const labels = (key: string) => Object.fromEntries(conditions(kind(key)).map((f) => [f.key, f.label]));
 const marked = (key: string, mark: string) => conditions(kind(key)).filter((f) => f.label.startsWith(mark)).map((f) => f.key).sort();
 
-/** A Performer with every detail StashDB can give, so every field the add-on writes is written. */
+/** A Performer with every detail StashDB can give, so every field the plugin writes is written. */
 const full: StashPerformer = {
   id: "00000001-0000-4000-8000-000000000000", name: "Ada", disambiguation: "the first", aliases: ["A"], gender: "FEMALE",
   urls: [], birth_date: "1990-05-01", death_date: "2024-01-01", ethnicity: "CAUCASIAN", country: "JP", eye_color: "BLUE",
@@ -44,7 +44,7 @@ const full: StashPerformer = {
   piercings: [{ location: "Ear", description: null }], images: [], scene_count: 0,
 };
 
-/** Every field key the add-on writes on an item of each kind, from Scenes and Performers that have everything. */
+/** Every field key the plugin writes on an item of each kind, from Scenes and Performers that have everything. */
 function written(): Record<string, Set<string>> {
   const scene = FakeStashDB.scene(1, 0);
   scene.release_date = "2015-06-01";
@@ -71,7 +71,7 @@ describe("the Rule conditions' labels", () => {
     assert.equal(l.guessed, "Has Guessed details");
   });
 
-  it("marks the add-on's own Scene fields Internal", () => {
+  it("marks the plugin's own Scene fields Internal", () => {
     const l = labels("scene");
     assert.equal(l.duration, "Internal: Length in seconds");
     assert.equal(l.stashId, "Internal: StashDB id");
@@ -104,7 +104,7 @@ describe("the Rule conditions' labels", () => {
     }
   });
 
-  it("says Internal only of a field the add-on writes", () => {
+  it("says Internal only of a field the plugin writes", () => {
     const keys = written();
     for (const k of kinds) for (const key of marked(k.key, "Internal: ")) assert.ok(keys[k.key]!.has(key), `${k.key}.${key} is written`);
   });

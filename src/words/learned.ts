@@ -10,7 +10,7 @@
 //   stored: a miss is the words alone. Also the words the model could not place (`unknown`, kept
 //   `UNKNOWN_TTL_MS` so they are not asked about again) and the job's last outcome (`last`).
 //   About 15 KB at most.
-// - `words/learned`: what the model said a phrase means, **after** the add-on checked it against
+// - `words/learned`: what the model said a phrase means, **after** the plugin checked it against
 //   the library (`learn.ts`): a Tag, Performer, Studio, look, age range or filler, at most
 //   `MAX_LEARNED`, each forgotten once `UNUSED_TTL_MS` (30 days) pass with no search using it
 //   (2026-11-28, saved filters 02). The whole list is ignored when its

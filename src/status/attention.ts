@@ -43,7 +43,7 @@ import { thePornDBSyncFailure } from "../theporndb/sync.ts";
 import { readWorkFacts, type WorkState } from "../work/job.ts";
 import { overdueTasks, type Overdue } from "../work/status.ts";
 
-/** Why Ether cannot read a saved key or the add-on's settings, for each it cannot. */
+/** Why Ether cannot read a saved key or the plugin's settings, for each it cannot. */
 export interface Unread {
   stashdb?: string;
   thePornDB?: string;
@@ -144,7 +144,7 @@ export function attentionReasons(facts: AttentionFacts): AttentionReason[] {
   const { keys, unread } = facts;
   if (unread.stashdb !== undefined) reasons.push({ key: "key-unread", label: "StashDB API key", text: `Ether could not read the saved StashDB API key (${unread.stashdb}). Background work that needs it waits until it can. If this stays, save the key again on ${KEY_PLACE}.`, tone: "negative", place: "integrations" });
   if (unread.thePornDB !== undefined) reasons.push({ key: "theporndb-key-unread", label: "ThePornDB API token", text: `Ether could not read the saved ThePornDB API token (${unread.thePornDB}). Background work that needs it waits until it can. If this stays, save the token again on ${THEPORNDB_KEY_PLACE}.`, tone: "negative", place: "integrations" });
-  if (unread.settings !== undefined) reasons.push({ key: "settings-unread", label: "Settings", text: `Ether could not read the add-on's settings (${unread.settings}). Background work that needs them waits until it can.`, tone: "negative", place: null });
+  if (unread.settings !== undefined) reasons.push({ key: "settings-unread", label: "Settings", text: `Ether could not read the plugin's settings (${unread.settings}). Background work that needs them waits until it can.`, tone: "negative", place: null });
   if (keys.stashdb === "missing" && keys.thePornDB === "missing") {
     reasons.push({ key: "key-missing", label: "Catalogue source", text: `Add a StashDB API key on ${KEY_PLACE}, or a ThePornDB API token on ${THEPORNDB_KEY_PLACE}.`, tone: "warning", place: "integrations" });
   }
@@ -161,7 +161,7 @@ export function attentionReasons(facts: AttentionFacts): AttentionReason[] {
     reasons.push({ key: "theporndb-sync-failed", label: "ThePornDB sync failed", text: syncFailed("ThePornDB", tpdbError, tpdbError.at, facts.now), tone: "negative", place: "diagnostics" });
   }
   if (usage && fullness(usage) >= NEAR_FULL) {
-    reasons.push({ key: "storage-full", label: "Storage", text: `This add-on's storage is ${Math.round(fullness(usage) * 100)}% full. Once it is full, its oldest Releases are dropped, and found again when played. ${describeUsage(usage)}`, tone: "warning", place: "diagnostics" });
+    reasons.push({ key: "storage-full", label: "Storage", text: `This plugin's storage is ${Math.round(fullness(usage) * 100)}% full. Once it is full, its oldest Releases are dropped, and found again when played. ${describeUsage(usage)}`, tone: "warning", place: "diagnostics" });
   }
   if (held) {
     const files = held.files === 1 ? "1 file is" : `${n(held.files)} files are`;

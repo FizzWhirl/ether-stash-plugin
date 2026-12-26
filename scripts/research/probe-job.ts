@@ -1,6 +1,6 @@
 // One Usenet release probed ahead of Play, to learn whether `media.probe` reads an NZB's running
 // time from a job and how long that takes (docs/research/release-matching.md, "How tight the
-// length check can be"). Not part of the add-on: routed in `src/plugin.ts` for one run on a
+// length check can be"). Not part of the plugin: routed in `src/plugin.ts` for one run on a
 // throwaway Ether, as `harvest-job.ts` says. It costs one search and one NZB.
 import type { Host } from "../../src/host.ts";
 import { toSource } from "../../src/playback/resolve.ts";

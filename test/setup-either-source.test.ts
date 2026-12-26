@@ -101,7 +101,7 @@ describe("1. Connect a Catalogue source", () => {
     assert.equal(done(await rows(h))[0], true);
     later();
     const test = await testButton(h);
-    assert.deepEqual(test, { ok: true, message: "Next is Choose what to import, in the add-on's setup, on its Overview tab. ThePornDB accepted the API token." });
+    assert.deepEqual(test, { ok: true, message: "Next is Choose what to import, in the plugin's setup, on its Overview tab. ThePornDB accepted the API token." });
   }));
 
   it("with StashDB rejected beside a good ThePornDB token, names StashDB", withClock(T0, async () => {
@@ -141,7 +141,7 @@ describe("a ThePornDB-only install", () => {
     assert.match(setup[1]!.value, /^Optional\. Choose which Scenes are kept in the ThePornDB and What to import tabs of settings\./);
     assert.match(setup[1]!.value, /Then press Build the Catalogue\.$/);
     assert.equal(setup[2]!.value, "Not done yet");
-    assert.deepEqual(await testButton(h), { ok: true, message: "Next is Choose what to import, in the add-on's setup, on its Overview tab. ThePornDB accepted the API token." });
+    assert.deepEqual(await testButton(h), { ok: true, message: "Next is Choose what to import, in the plugin's setup, on its Overview tab. ThePornDB accepted the API token." });
     assert.match(JSON.stringify((await page(h)).spec), /"action":"catalogue"/, "Build the Catalogue imports ThePornDB's Recent days");
   });
 

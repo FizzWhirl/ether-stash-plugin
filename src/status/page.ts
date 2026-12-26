@@ -174,7 +174,7 @@ export interface StatusPage {
     playing: Row[];
     /** One row per Background work task, with what it does and its Run now button. */
     work: WorkRow[];
-    /** The add-on's other pages. */
+    /** The plugin's other pages. */
     pages: PageRow[];
   };
 }

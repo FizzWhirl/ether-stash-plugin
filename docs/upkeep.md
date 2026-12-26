@@ -1,6 +1,6 @@
 # Upkeep
 
-How the add-on imports, finds, checks and stores things, for an Owner who wants to know why it does what it
+How the plugin imports, finds, checks and stores things, for an Owner who wants to know why it does what it
 does. You need none of this to use it: start with the [user guide](user-guide.md).
 
 **Importing:** [StashDB](#what-is-imported-from-stashdb) · [ThePornDB](#what-is-imported-from-theporndb) ·
@@ -34,7 +34,7 @@ What to import still applies to all of it. Until StashDB's first build finishes,
 - **A Scene a new Release is Matched to:** that Scene alone, never its Studio.
 - **What Viewers look up.**
 
-**The pace.** ThePornDB is asked at most once every 3 seconds, by the whole add-on, and more slowly after it
+**The pace.** ThePornDB is asked at most once every 3 seconds, by the whole plugin, and more slowly after it
 refuses. A Viewer's request goes ahead of Background work. A day takes a request for every 25 Scenes
 ThePornDB lists for it, creator sites' included: about 85 when it is new, and about 150 a month later, when some 3,900
 are listed. So 30 days take 2 to 4 hours. With ThePornDB alone they go ahead of
@@ -44,7 +44,7 @@ most Background work. With both sources they take turns with it, after StashDB's
 So each day is read again when it is 7 days old, and at 30 days, keeping only what is new. The read at 30 days is
 skipped unless **ThePornDB's days to import** or **Keep untouched Scenes for (days)** is more than 30.
 
-**The most there is room for** is 2,000,000 Scenes, Ether's limit for one add-on.
+**The most there is room for** is 2,000,000 Scenes, Ether's limit for one plugin.
 
 ### Creator sites
 
@@ -55,7 +55,7 @@ they had about 1 in 70, against 2 in 5 of studios' Scenes. A creator site is any
 - a Studio named after a Performer of the Scene;
 - a Studio with no parent or network, that has one person in at least 80% of its newest 25 Scenes.
 
-The add-on reads such a Studio's newest Scenes once, and again after about 90 days. The first Scenes it meets,
+The plugin reads such a Studio's newest Scenes once, and again after about 90 days. The first Scenes it meets,
 before that reading, are kept as a studio's.
 
 ### JAV titles and movies
@@ -145,7 +145,7 @@ Anything less sure is left alone. A Scene shown twice is better than two Scenes 
 Scene whose StashDB twin What to import leaves out is not Merged either.
 
 If Ether does not save StashDB's Scene, or StashDB fails on it, the others are Merged without it. It stays as it
-is, with its files and Releases, and is tried again on the next two days. Then it is named in the add-on's log and
+is, with its files and Releases, and is tried again on the next two days. Then it is named in the plugin's log and
 tried again after 30 days. The same goes for a day of a Studio StashDB always fails on: its Scenes stay as they are,
 and are asked about again each day. New Scenes of that day are imported too, so one may show twice until StashDB answers. If Ether does not hide the old Scene after a Merge, you see both until it does,
 and either opens as StashDB's.
@@ -168,7 +168,7 @@ the key again, and all of it carries on.
 
 A Scene Ether does not save in time does not hold up the others that came with it. The task **Scenes to save again**
 fetches and saves it on its own, an hour later, then 4 and 12 hours after that. If Ether is still too slow, the
-Scene is given up and named in the add-on's log. While Ether saves nothing at all, the tasks wait and nothing is
+Scene is given up and named in the plugin's log. While Ether saves nothing at all, the tasks wait and nothing is
 given up.
 
 ## Which Scenes leave
@@ -180,7 +180,7 @@ The user guide lists [what always stays](user-guide.md#untouched-scenes-leave). 
   source's days to import. Any other Scene is counted from when it was last looked up or opened in StashFlow or Kodi.
 - A Missing file that is still waiting keeps its Scene. So does what Viewers did with a ThePornDB Scene that was
   Merged into it.
-- Ether tells the add-on of every play. It tells it nothing of a Scene opened, starred, rated or put in a playlist in
+- Ether tells the plugin of every play. It tells it nothing of a Scene opened, starred, rated or put in a playlist in
   Ether's own apps. For a Viewer who uses StashFlow or Kodi, stars and playlists are read once a day, and ratings of
   the Scenes about to go.
 
@@ -211,7 +211,7 @@ before their release date** off keeps back new Scenes only: one already listed s
 
 ## Finding a Release
 
-On Play, the add-on searches Ether's indexers and keeps only the Releases whose name Matches the Scene. It hands them
+On Play, the plugin searches Ether's indexers and keeps only the Releases whose name Matches the Scene. It hands them
 to Ether in three groups, each in the order of your quality profile:
 
 1. those that start at once: torrents your debrid service holds, and Usenet Releases found complete or that could not
@@ -239,7 +239,7 @@ Release of that time under another title.
 
 ## Packs
 
-When nothing that starts at once is found for the Scene itself, the add-on looks for a Pack that holds it: first the
+When nothing that starts at once is found for the Scene itself, the plugin looks for a Pack that holds it: first the
 Hint provider's, then those of its Performers and Studio. It reads the Pack's list of files, and Ether plays the one
 file that Matches. For one Scene it makes at most 12 searches and reads 16 Packs. The Play's note says how many were
 found, and why any were not read.
@@ -325,7 +325,7 @@ pictures and subtitles, are passed over. A name such as `.plexignore` is not rea
 
 ## Learned words
 
-When a StashFlow search leaves words unread and finds fewer than 10 Scenes, the add-on asks your language model what they
+When a StashFlow search leaves words unread and finds fewer than 10 Scenes, the plugin asks your language model what they
 mean. It may choose only from the Tags, looks, Performers and Studios in your Catalogue. The search waits at most 8
 seconds. If the answer comes in time, you see the better list at once. If not, Background work asks later. At most 8
 questions are asked a minute.
@@ -337,7 +337,7 @@ viewer searches**. Revoke the second alone, and searches no longer wait for it.
 
 ## Background work
 
-Ether's **Background jobs** shows two jobs of the add-on. One is named after the Scene being played ("Finding Releases:
+Ether's **Background jobs** shows two jobs of the plugin. One is named after the Scene being played ("Finding Releases:
 …"). The other, **Background work**, does one kind of work at a time:
 
 | Work | What it does |
@@ -358,13 +358,13 @@ such as a build, gets about 2 minutes and then takes its turn again.
 
 ## Needs attention
 
-Ether checks the add-on often, and shows it as needing attention when:
+Ether checks the plugin often, and shows it as needing attention when:
 
 - no key is saved, a source rejected its key, or StashDB's key was removed from an install with both;
 - Ether cannot read a saved key or the settings;
 - no Scope is chosen for StashDB, From a year on has no year, or StashDB is not built yet;
 - a source's last sync failed;
-- the add-on's storage is 90% full;
+- the plugin's storage is 90% full;
 - a folder scan is held back;
 - a kind of Background work has waited more than twice its usual wait.
 
@@ -386,7 +386,7 @@ the last removal pass, and says when that was. Scenes Available is counted hourl
 
 ## Storage
 
-Ether gives an add-on 50 MiB and 10,000 keys, besides the Catalogue itself, which is in Ether's database. The add-on
+Ether gives a plugin 50 MiB and 10,000 keys, besides the Catalogue itself, which is in Ether's database. The plugin
 keeps Releases, image references, each Viewer's history and Favourites, and its progress there. Releases have at most 32
 MiB. When they or the image references are full, the oldest are dropped, and are found again when needed. A Viewer's own
 data is never dropped.

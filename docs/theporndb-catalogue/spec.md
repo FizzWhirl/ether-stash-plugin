@@ -6,7 +6,7 @@ end to end on a test Ether (`scripts/branch-worktree.sh --from`, `land-branch.sh
 Sources: [ADR-0008](../adr/0008-theporndb-catalogue-source.md) (the decision and every
 measurement of ThePornDB's API); [ADR-0001](../adr/0001-stashdb-catalogue-ether-sources.md);
 [docs/research/theporndb-plugin.md](../research/theporndb-plugin.md) (the community ThePornDB
-add-on); the StashDB client and sync (`src/stashdb/`); the Catalogue (`src/catalogue/`); the Stash
+plugin); the StashDB client and sync (`src/stashdb/`); the Catalogue (`src/catalogue/`); the Stash
 adapter (`src/stash/`); the recent-release feed (`src/playback/feed.ts`,
 `src/hints/catalogues.ts`); Local files (`src/local/`); [CONTEXT.md](../../CONTEXT.md) (Catalogue,
 Catalogue source, Scene, Merge, Favourite, Release hint, Hint provider, Match). Decisions:
@@ -14,7 +14,7 @@ Catalogue source, Scene, Merge, Favourite, Release hint, Hint provider, Match). 
 
 ## Problem Statement
 
-StashDB is invite-only. An Owner without an invite cannot get a key, and without one the add-on
+StashDB is invite-only. An Owner without an invite cannot get a key, and without one the plugin
 has no Catalogue: nothing to browse, nothing to Match a Release to, nothing for StashFlow. Owners
 who do have StashDB also miss what it holds little of: JAV, movies, and Studios StashDB has not
 caught up with.
@@ -26,11 +26,11 @@ has to be chosen, and the Owner should not have to do the choosing.
 
 ## Solution
 
-The add-on takes a **Catalogue source** per key. With only a ThePornDB key it works as it does
+The plugin takes a **Catalogue source** per key. With only a ThePornDB key it works as it does
 with StashDB today. With both, StashDB stays the record and ThePornDB adds only Scenes StashDB does
 not hold.
 
-From ThePornDB the add-on imports, without the Owner picking anything:
+From ThePornDB the plugin imports, without the Owner picking anything:
 
 - each Scene the recent-release feed Matches a Release to (the Owner's indexers, and the Hint
   providers while they are on), that Scene alone (as built, 2026-12-19: no automatic Studios, see
@@ -47,7 +47,7 @@ Scene. A key removed leaves its Scenes in place, no longer synced.
 ## User Stories
 
 1. As an Owner without a StashDB invite, I want to give a ThePornDB key and have a working
-   Catalogue, so that I can use the add-on at all.
+   Catalogue, so that I can use the plugin at all.
 2. As that Owner, I want the Catalogue to fill itself with what my indexers and Hint providers can
    play, so that I do not have to choose Studios. (As built, 2026-12-19: the Scenes they have
    Releases of and the days of new Scenes, not those Studios' whole histories.)
@@ -76,7 +76,7 @@ Scene. A key removed leaves its Scenes in place, no longer synced.
     their source to be named correctly, so that the app works as before.
 14. As an Owner with Local files, I want a file StashDB does not know looked up on ThePornDB by its
     pHash before it becomes a Local Scene, so that more files are recognised.
-15. As an Owner, I want the add-on to stay well under ThePornDB's request limit, and the Status page
+15. As an Owner, I want the plugin to stay well under ThePornDB's request limit, and the Status page
     to say how the ThePornDB Catalogue is coming along, so that I can see it working.
 
 ## Implementation Decisions
@@ -99,7 +99,7 @@ Scene. A key removed leaves its Scenes in place, no longer synced.
   `changesSince`), trending, the Performer, Studio and Tag directory, names and phrases. An
   adapter answers only ids of its own source (`sourceOfId` in `scene-id.ts`).
 - **ThePornDB client** (`src/theporndb/`): REST, `Authorization: Bearer`, a `User-Agent` naming the
-  add-on, 25 a page. Requests are paced (start at 20 a minute) with one cooldown in KV shared by
+  plugin, 25 a page. Requests are paced (start at 20 a minute) with one cooldown in KV shared by
   the pool; a 429 (no `Retry-After`) backs off from 60 s, doubling to an hour. Lists are walked by
   single `date`, never past 10,000 results. As built (#6): the pace is shared by the pool too, one
   request every 3 s in one KV value (`theporndb/pace`) with the cooldown; the guest has no timers,
@@ -374,7 +374,7 @@ Scene. A key removed leaves its Scenes in place, no longer synced.
   Catalogue holds or wants.
   As built (#11): `theporndb/sync.ts`, the Background work task "ThePornDB sync" (`theporndb-sync`,
   level 1, hourly), one request a step. A Scene is held when Ether has its `tpdb-` item (a keyset
-  read of the add-on's items from just before the id); a Performer when a kept Scene named them
+  read of the plugin's items from just before the id); a Performer when a kept Scene named them
   (the names by id). A held Scene is fetched again and kept through `keepThePornDBScenes`; a held
   Performer is fetched, and only when their name changed are the held Scenes on their list kept
   again. From the start of the last finished run less 10 minutes; the first run looks back a day.
@@ -494,7 +494,7 @@ Scene. A key removed leaves its Scenes in place, no longer synced.
   **Storage:** a pairing is kept for good, in 256 keys each by FNV-1a of the id
   (`theporndb/pair/performer/<hh>`, and `theporndb/pair/stashdb-performer/<hh>` with each StashDB
   Performer's other ids and the merges seen), not a key a Performer: Ether refuses every write of
-  an add-on past 10,000 keys (`KVQuotaKeys`, internal/plugins/store.go). Two writes at once to a
+  a plugin past 10,000 keys (`KVQuotaKeys`, internal/plugins/store.go). Two writes at once to a
   key can lose one; a lost pairing is decided again by the next keep naming the Performer, and a
   keep using a pairing writes its StashDB side again when missing (`ensureTwin`).
   ThePornDB Scenes kept after a pairing name the StashDB Performer (credited as ThePornDB names
@@ -519,7 +519,7 @@ Scene. A key removed leaves its Scenes in place, no longer synced.
   and its stores): Favourites, Watch history, stored Releases and Local file links move.
   As built (#17): `theporndb/merge.ts`, modelled on the Local Scene fold (`local/fold.ts`), not on
   `stashdb/sync.ts` (whose Merges are Performers', by id). "Favourites" here are Ether's favourites
-  of the Scene; the add-on's Performer, Studio and Tag Favourites follow #16 and #15. A Merge cannot
+  of the Scene; the plugin's Performer, Studio and Tag Favourites follow #16 and #15. A Merge cannot
   be undone, so only a strict twin is Merged (`strictTwin`): exactly one StashDB Scene Matches
   (`stashDbHolds`, now answering every match, `matches`), the titles agree case and punctuation
   aside (words and numbers count: "Part 2" is not "Part 1"), and no other held ThePornDB Scene was
@@ -552,7 +552,7 @@ Scene. A key removed leaves its Scenes in place, no longer synced.
   (`id`, `input.id`, `ids`, `scene_ids`, a filter's `id`). Known limit: Ether-native state written
   on the hidden item after a Viewer's move (a favourite, play or playlist entry from Ether's own
   apps) stays there; StashFlow's writes and Play are redirected, Ether's own are not. After 30 days
-  a log key goes, the add-on's records of Viewers who did not come back merged alone (the expiry
+  a log key goes, the plugin's records of Viewers who did not come back merged alone (the expiry
   writes only its own key, `theporndb/merge/first`); their Ether state stays on the hidden item.
   Merges are a log in 200-Merge keys with a position per Viewer, as tens of thousands may come at
   once. Not Merged: a held Scene when no ThePornDB token is saved (it is fetched again to be

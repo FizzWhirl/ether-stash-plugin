@@ -1,15 +1,15 @@
-// What Viewers do with Scenes in Ether's own apps, as far as Ether lets an add-on learn of it (spec
-// docs/stashdb-scopes/spec.md, "How the add-on learns of each touch"). Read at Ether v0.4.1:
+// What Viewers do with Scenes in Ether's own apps, as far as Ether lets a plugin learn of it (spec
+// docs/stashdb-scopes/spec.md, "How the plugin learns of each touch"). Read at Ether v0.4.1:
 //
 // - **Plays and resume points: events.** `viewer.watch.watched` and `viewer.watch.progress` carry
-//   the item's `itemRef` (`pk:<add-on>:scene:<id>`) to the add-on that owns it, and to no other
+//   the item's `itemRef` (`pk:<plugin>:scene:<id>`) to the plugin that owns it, and to no other
 //   (`enrichViewerWatchEvent`, `internal/app/plugin_watch.go`; `fanOutEvent`,
-//   `internal/plugins/events.go`). Ether sends no add-on the events it produced itself
+//   `internal/plugins/events.go`). Ether sends no plugin the events it produced itself
 //   (`r.ID == producer`), so StashFlow's plays come from Watch history alone. Kept for good in
 //   `scope/played/<hex>` (16 keys by a hash of the id, ~40 bytes a Scene).
-// - **Stars, playlist entries and ratings: no event an add-on can use.** No event names a favourite
+// - **Stars, playlist entries and ratings: no event a plugin can use.** No event names a favourite
 //   or a playlist; `viewer.rating.submitted` carries Ether's rating key, which no host call turns
-//   back into the add-on's item. Ether's viewer state is read only inside that Viewer's adapter
+//   back into the plugin's item. Ether's viewer state is read only inside that Viewer's adapter
 //   request (`viewerStateFor`, `internal/plugins/host_viewer_state.go`). So once a day per Viewer,
 //   on their first StashFlow or Kodi request, after its answer is built: their Ether favourites
 //   (`kinds.favorites`) and playlists (`kinds.playlists`) of this kind, one call each, kept in
@@ -60,7 +60,7 @@ const sweepsKept = kvRecords<EtherTouches | null>((v) => isKeyed(v) && typeof v?
 
 /**
  * An event delivery's Scene ids played or marked watched in Ether's apps; `playback`: one was a Play,
- * not a mark, an import or another add-on's (`source`, `internal/app/plugin_watch.go`, v0.4.2-beta.10).
+ * not a mark, an import or another plugin's (`source`, `internal/app/plugin_watch.go`, v0.4.2-beta.10).
  */
 function playedInEvents(events: { name?: unknown; payload?: unknown }[]): { playback: boolean; ids: string[] } {
   // Not a constant of the file: `stash-scene.ts` may not have run yet when this one loads.
@@ -78,7 +78,7 @@ function playedInEvents(events: { name?: unknown; payload?: unknown }[]): { play
       }
     }
     const { itemRef: ref, source } = (payload ?? {}) as { itemRef?: unknown; source?: unknown };
-    // An event without the add-on's `itemRef` (a film, another add-on's item) is acked and ignored.
+    // An event without the plugin's `itemRef` (a film, another plugin's item) is acked and ignored.
     if (typeof ref === "string" && ref.startsWith(sceneRef) && ref.length > sceneRef.length) {
       ids.push(ref.slice(sceneRef.length));
       playback ||= source === "playback";
@@ -179,7 +179,7 @@ export async function sweepEtherState(host: Host, viewer: string, answerBy: numb
 /**
  * Ether's watch events (`POST /ether/event`, `{events: [{id, name, payload}]}`): the Scenes played
  * in Ether's apps are kept, and a Play there does set-up's last two steps: Vela signs in to Ether,
- * never to the add-on, so its first Play is also the first the add-on hears of it. Every event is acknowledged (`{ack}`), or none when they cannot be kept,
+ * never to the plugin, so its first Play is also the first the plugin hears of it. Every event is acknowledged (`{ack}`), or none when they cannot be kept,
  * so Ether delivers them again.
  */
 export async function playEventsDelivered(host: Host, body: Record<string, unknown>): Promise<{ ack: string[] }> {

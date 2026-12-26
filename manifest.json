@@ -136,10 +136,10 @@
         "localFoldTo": "Now part of",
         "localFoldAt": "Folded",
         "localAboutPanel": "Your own files",
-        "localAboutWhat": "Videos from the folders you pick for this add-on in Ether.",
+        "localAboutWhat": "Videos from the folders you pick for this plugin in Ether.",
         "localAboutRead": "They are only ever read, never changed.",
         "localAboutPlay": "A video that matches a Catalogue Scene plays from disk first.",
-        "localAboutWhere": "Pick them below this add-on's settings in Ether: Folders this plugin can read.",
+        "localAboutWhere": "Pick them below this plugin's settings in Ether: Folders this plugin can read.",
         "localAboutMissing": "Missing files wait until you pick a folder again, or until you remove them.",
         "localFilePanel": "Remove or restore a file",
         "localFileChange": "What to do",
@@ -656,7 +656,7 @@
           {
             "key": "folders",
             "title": "Add your own files",
-            "body": "Have files of Scenes? Pick their folders: the add-on only reads them, and plays your copy first.",
+            "body": "Have files of Scenes? Pick their folders: the plugin only reads them, and plays your copy first.",
             "grant": "folders",
             "required": false,
             "optional": true

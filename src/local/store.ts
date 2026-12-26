@@ -301,7 +301,7 @@ export class LocalFileStore {
   /**
    * Every Scene in the library through a Local file: one with a file now, or a Missing one still
    * waiting. Reads the two indexes' keys (at most 256 each), never the file records, so a Scene a file
-   * left as the add-on stopped may be among them (`put`): for choosing what to show, not what to write.
+   * left as the plugin stopped may be among them (`put`): for choosing what to show, not what to write.
    */
   async scenesInLibrary(): Promise<Set<string>> {
     const out = new Set<string>();

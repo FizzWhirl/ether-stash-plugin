@@ -48,7 +48,7 @@ const YEARS = { least: 1900, most: 2100 } as const;
  * Ether keeps plugin pages out of its menu (`upstream/contract.md`, "Plugin setup"). The StashDB tab
  * names it too (`stashdbStartImport`, `settings.schema.json`).
  */
-export const SETUP_PLACE = "in the add-on's setup, on its Overview tab";
+export const SETUP_PLACE = "in the plugin's setup, on its Overview tab";
 
 const year = (v: unknown) => {
   const n = typeof v === "number" ? v : typeof v === "string" && v.trim() !== "" ? Number(v) : NaN;
@@ -145,7 +145,7 @@ export function inScopeByDate(scope: StashDbScope | null, dated: number | null, 
 }
 
 /**
- * The add-on's settings. Throws when Ether cannot read them: taken as unset, a busy moment would
+ * The plugin's settings. Throws when Ether cannot read them: taken as unset, a busy moment would
  * import what the Owner leaves out and drop what they keep. A step is tried again; what answers a
  * Viewer or draws a page says at its call what it goes by meanwhile.
  */
@@ -153,7 +153,7 @@ export async function readSettings(host: { settings?: { get(): Record<string, un
   try {
     return (lastRead(host as Host).settings = (await host.settings?.get()) ?? {});
   } catch (caught) {
-    throw new Error(`Ether could not read the add-on's settings (${reasonOf(caught)}). Try again in a minute.`, { cause: caught });
+    throw new Error(`Ether could not read the plugin's settings (${reasonOf(caught)}). Try again in a minute.`, { cause: caught });
   }
 }
 

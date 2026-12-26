@@ -181,7 +181,7 @@ describe("when the Local file goes", () => {
     assert.equal(await findScene(host, db, EXCLUDED), null);
   });
 
-  it("is left with no mark of a file now another Scene's, whichever write the add-on stopped at", async () => {
+  it("is left with no mark of a file now another Scene's, whichever write the plugin stopped at", async () => {
     let stops = 0;
     for (let failing = 1; ; failing++) {
       const { host, db } = setup({ [FILE]: video(1795) });

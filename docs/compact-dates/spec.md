@@ -11,10 +11,10 @@ Tickets: `.scratch/compact-dates/issues/`.
 
 Some Studios' Packs name each file by a short code and the day it came out, written as one word:
 `GloryholeSwallow.SiteRip.PART.15.2025.4k.2160p.MegaPACK` holds `GH-250103_4k.mp4`,
-`GH-250110_4k.mp4`, `GH-250124_4k.mp4`… The add-on reads a date only when its parts are apart
+`GH-250110_4k.mp4`, `GH-250124_4k.mp4`… The plugin reads a date only when its parts are apart
 (`25 01 24`, `2025.01.24`, `24-01-2025`), so:
 
-- such a Pack is "undated": the add-on cannot tell which of the Studio's yearly parts holds a
+- such a Pack is "undated": the plugin cannot tell which of the Studio's yearly parts holds a
   Scene's day, and lists them in no useful order (a Play reads 2 of 33 in its 30 s);
 - inside the Pack no file Matches the Scene: the in-pack rule's exact-date case also wants the
   Studio or the title in the file's name, and `GH-250124_4k.mp4` has neither;

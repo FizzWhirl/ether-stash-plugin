@@ -23,7 +23,7 @@
 // Opened or looked up is not Touched (`seen.ts`). What is not seen at all: a Scene starred, rated or
 // put in a playlist in Ether's own apps by a Viewer who never uses StashFlow or Kodi (only their
 // adapter requests can read their Ether state), and one opened in Ether's apps (no event). Ether
-// shows Scenes in its own apps only when the Owner publishes the Scenes library there: the add-on
+// shows Scenes in its own apps only when the Owner publishes the Scenes library there: the plugin
 // declares it adapter-only (manifest `present.adapterOnly`).
 //
 // `touchedCheck` reads what every Scene shares once (the Viewers' histories, Favourites, the Ether

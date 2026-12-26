@@ -428,7 +428,7 @@ function filterInput(filter: SceneFilter | undefined): Record<string, unknown> {
   return { [filter.by]: { value: filter.ids, modifier: "INCLUDES" } };
 }
 
-/** The scope as `SceneQueryInput` fields; a re-fetch's own `tags` filter keeps its key (the add-on checks Tags then). */
+/** The scope as `SceneQueryInput` fields; a re-fetch's own `tags` filter keeps its key (the plugin checks Tags then). */
 export function scopeInput(scope: SceneScope | undefined, filter: SceneFilter | undefined): Record<string, unknown> {
   if (!scope) return {};
   const out: Record<string, unknown> = {};
@@ -548,7 +548,7 @@ export interface StashDB {
   tags(input: DirectoryQuery, timeoutMs?: number): Promise<{ count: number; tags: StashTag[] }>;
   /**
    * Studios or Tags by exact name, in one request, in order; an unknown name is null. For lists
-   * sorted by the add-on's own Scene counts, which are kept by name.
+   * sorted by the plugin's own Scene counts, which are kept by name.
    */
   studiosNamed(names: string[]): Promise<(StashStudio | null)[]>;
   tagsNamed(names: string[]): Promise<(StashTag | null)[]>;

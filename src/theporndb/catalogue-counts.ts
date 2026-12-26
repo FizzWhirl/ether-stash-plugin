@@ -11,7 +11,7 @@
 //   the figure is the last whole count's.
 // - **With ThePornDB alone** (no StashDB Scenes imported): Ether's own count as the last run finished is kept (`kinds.items`' total,
 //   one read a run) for when Ether does not answer the page, and the page's Scenes Available, until the Scene
-//   counts are first taken (`stash/recount-task.ts`), is counted with the held Scenes, over every Scene of the add-on (its Local Scenes too, read from the first id), again
+//   counts are first taken (`stash/recount-task.ts`), is counted with the held Scenes, over every Scene of the plugin (its Local Scenes too, read from the first id), again
 //   at each run's end. A throwaway install holding 112 Scenes said "None yet" and "Scenes are being
 //   counted" (2026-12-19). The Performers with most Scenes are counted with them (`popular.ts`).
 
@@ -43,7 +43,7 @@ interface CatalogueCounts {
   cursor?: string;
   sofar?: number;
   everyScene?: boolean;
-  /** With ThePornDB alone: Ether's count of the add-on's Scenes when the last run finished. */
+  /** With ThePornDB alone: Ether's count of the plugin's Scenes when the last run finished. */
   inEther?: number;
   /** With ThePornDB alone: the last whole count's Scenes Available, and the count under way's. */
   available?: number;
@@ -59,7 +59,7 @@ export interface PageCounts {
 const read = (host: Host) => readJSON<CatalogueCounts>(host.kv, CATALOGUE_KEY, (v) => v?.v === 1);
 
 /**
- * The add-on's Scenes by Ether's tally; undefined where it gave none. Two short reads whatever the
+ * The plugin's Scenes by Ether's tally; undefined where it gave none. Two short reads whatever the
  * Catalogue holds, so a page may ask as it opens: two items by the key's order (`KindItems`,
  * `internal/pluginitems/store.go`, Ether v0.4.2-beta.10) and the sum of `plugin_item_tally`, a row for
  * each library and level, kept up as items are written (`countKindItems`, `sync.go`).
@@ -154,7 +154,7 @@ export async function thePornDBCatalogueRows(host: Host, now: number): Promise<R
   const favourite = counts?.favourite ?? 0;
   if (favourite > 0) rows.push(row("theporndb-studios", "ThePornDB Favourite Studios imported", n(favourite)));
   if (counts?.scenes !== undefined) rows.push(row("theporndb-scenes", "ThePornDB Scenes", `${n(counts.scenes)} (counted ${relative(counts.countedAt!, now)})`));
-  if (pace?.until && pace.until > now) rows.push(row("theporndb-cooldown", "ThePornDB cooldown", `ThePornDB asked the add-on to wait: its requests resume ${relative(pace.until, now)}`, "warning"));
+  if (pace?.until && pace.until > now) rows.push(row("theporndb-cooldown", "ThePornDB cooldown", `ThePornDB asked the plugin to wait: its requests resume ${relative(pace.until, now)}`, "warning"));
   return rows;
 }
 

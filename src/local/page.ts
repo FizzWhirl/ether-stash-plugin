@@ -326,7 +326,7 @@ const FILE_PANEL = {
 
 type Panel = { readonly kind: "panel"; readonly title: string; readonly blocks: readonly unknown[] };
 
-/** The page's document: these panels, then the add-on's other pages. */
+/** The page's document: these panels, then the plugin's other pages. */
 const specOf = (body: readonly Panel[]) =>
   ({
     specVersion: 1,
@@ -337,7 +337,7 @@ const specOf = (body: readonly Panel[]) =>
 
 /** What decides the page's panels. */
 interface Shown {
-  /** A folder is picked for the add-on in Ether. */
+  /** A folder is picked for the plugin in Ether. */
   picked: boolean;
   held: boolean;
   missing: boolean;
@@ -390,7 +390,7 @@ export interface LocalLibraryPage {
     editNote: string;
     /** The picked Local Scene's form, or none before one is picked. */
     editing: EditingRow[];
-    /** The add-on's other pages. */
+    /** The plugin's other pages. */
     pages: PageRow[];
     fileNote: string;
   };

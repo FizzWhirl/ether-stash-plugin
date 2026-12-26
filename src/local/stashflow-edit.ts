@@ -25,7 +25,7 @@
 // `visibleWhen` keeps its value. Matched by the number, never the name: a Viewer can be renamed.
 // Anyone else is told where the Owner edits. A rating is the Viewer's own and is not held to this
 // (`graphql.ts`). The title and details StashFlow sends are held to a length: a Viewer's text is
-// stored in the add-on's own storage and in Ether's item.
+// stored in the plugin's own storage and in Ether's item.
 
 import { n } from "../numbers.ts";
 import type { Host } from "../host.ts";
@@ -40,8 +40,8 @@ export const LOCAL_EDIT_VIEWER_SETTING = "localEditViewer";
 
 /** What a Viewer who may not save is told: where the Owner edits, and how the Owner allows one Viewer. */
 export const OWNER_EDITS =
-  "Nothing was saved. The Owner edits a Local Scene's details on the add-on's Local library page in Ether. " +
-  "The Owner can let one Viewer edit them here: Edit a Local Scene in StashFlow, under Local files in the add-on's settings.";
+  "Nothing was saved. The Owner edits a Local Scene's details on the plugin's Local library page in Ether. " +
+  "The Owner can let one Viewer edit them here: Edit a Local Scene in StashFlow, under Local files in the plugin's settings.";
 
 /** The longest title and details StashFlow may save, in characters. */
 export const TITLE_MAX = 200;

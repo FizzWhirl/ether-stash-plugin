@@ -1,17 +1,17 @@
 // StashDB as a card on Ether's Integrations page (`ether.contributes.integrations`,
 // Ether v0.3.33, `internal/plugins/content_integrations.go`; the `ether-plugins` skill's
 // `integrations.md`). The card holds the StashDB API key (Ether shows it there, not in this
-// add-on's settings), an
+// plugin's settings), an
 // on/off switch, Test connection, and the catalogue's size and last sync. Three things are the
-// add-on's:
+// plugin's:
 //
 // - **On/off** is the setting `integration.stashdb.enabled`, which Ether works out per call and
 //   forces off while no key is saved. While it is off the catalogue does not sync (`job.ts`,
 //   `work-task.ts`); Play and the folder scan still ask StashDB. Ether deletes nothing.
 // - **Test connection** POSTs to `TEST_ROUTE` with no body and shows only `{ok}`: a provider's
-//   message can carry credentials, so Ether drops it. The add-on's own Test and Status page keep
+//   message can carry credentials, so Ether drops it. The plugin's own Test and Status page keep
 //   explaining a failure.
-// - **The status** Ether reads from this add-on's KV (`STATUS_KEY`): `{count, lastSync, health}`,
+// - **The status** Ether reads from this plugin's KV (`STATUS_KEY`): `{count, lastSync, health}`,
 //   at most 1 KiB, `lastSync` RFC 3339 and not in the future. Written when a run starts
 //   ("loading"), finishes ("ok") and stops on a failure ("error"); a run left under way when the
 //   card is turned off reads "ok" again (`settleWhileOff`), since no job of Ether's corrects it.

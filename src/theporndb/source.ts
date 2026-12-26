@@ -10,7 +10,7 @@
 //   the numbers the Scenes it fetched carry (`rememberThePornDBNumbers`), so a Studio or
 //   Performer one of them names needs no look-up at all.
 // - **Performers are the shared ones.** A Scene lists each site's own Performer with the shared
-//   Performer as its `parent`; the add-on's Performer is the shared one (its id, name, aliases),
+//   Performer as its `parent`; the plugin's Performer is the shared one (its id, name, aliases),
 //   and the site's name for them is what the Scene credits them as.
 // - **A Studio's parent** is the site's parent, else its network (a site's sites hang from it).
 
@@ -78,7 +78,7 @@ export interface ThePornDBIds {
 
 /**
  * Numbers kept in the install's storage, in 256 keys (`theporndb/n/<hh>`, by FNV-1a of the kind and
- * UUID), never one a site or Performer: Ether refuses every write of an add-on past 10,000 keys
+ * UUID), never one a site or Performer: Ether refuses every write of a plugin past 10,000 keys
  * (`storage.ts`). Each key holds `NUMBERS_A_KEY` at most, the oldest dropped (about 3 MB in all).
  * Two writes to one key at once can lose one number, looked up again next time.
  */

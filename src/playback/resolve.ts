@@ -6,7 +6,7 @@
 // the client "preparing, try again shortly" (503, #580) while the job carries on.
 //
 // The 15-minute rule (§5.2): Ether remembers a working source for 15 minutes and does not ask
-// again while it does. So if it asks for the same Scene within 15 minutes of the add-on handing
+// again while it does. So if it asks for the same Scene within 15 minutes of the plugin handing
 // it Releases, those Releases failed to play. They are dropped and a fresh search runs; each is put
 // aside but a torrent nobody holds (`putAsideWhenFailed`).
 //
@@ -20,7 +20,7 @@
 // press that has at most 3 s (`kindresolver_refused.go`). `exclude` also carries each failed
 // Release's source id (`r-<token>`), which is left alone: its `kind:` id says the same. A menu
 // pick (the route's `media`, a strict source) still sends none: Ether drops what failed from the
-// answer it keeps 15 minutes, so the add-on learns of those through the job's Usenet checks
+// answer it keeps 15 minutes, so the plugin learns of those through the job's Usenet checks
 // (`usenet.ts`).
 //
 // **Everything at once, in tiers** (ADR 0007): a Play of the whole Scene, a retry after Ether names
@@ -102,7 +102,7 @@ const NZB_MIRROR = "ether-nzb:";
 /**
  * Ether's failed-release ids as `releaseKey`s. Ether names a release `kind:` + its info hash, else
  * NZB link (an `ether-nzb:<nzbRef>` mirror counts), else magnet, else the sha256 of its `nzbRef`,
- * else of its `torrentRef` (the add-on hands no `torrentUrl` mirror: `compact` keeps none),
+ * else of its `torrentRef` (the plugin hands no `torrentUrl` mirror: `compact` keeps none),
  * with `:file:<sha256>` when a file inside it was chosen (`assignKindReleaseID`,
  * `internal/plugins/adapters/kindresolver.go` at b6a22ac22). A sha256 is read back against the
  * Releases the Scene was handed (`held`); one naming none of them is left out.
@@ -140,7 +140,7 @@ const putAsideWhenFailed = (c: Candidate) => handTier(c) !== 3;
 
 /**
  * A Release that failed at open is a new playback failure (`putAsideWhenFailed`) unless the Scene
- * already has the whole of it put aside for a while: then the add-on itself knew it would fail
+ * already has the whole of it put aside for a while: then the plugin itself knew it would fail
  * until then, and that is what Ether met when it named the Release in `client.exclude` or asked again within its
  * memory (`assignKindReleaseID`, `ResolutionCacheMaxTTL`, above), so it stays put aside only as long as that says. Putting it aside for
  * good would lose a good Release to an outage.
@@ -205,7 +205,7 @@ export const lengthTolerance = (sceneSec: number) => Math.max(30, Math.round(sce
 export function toSource(c: Candidate, sceneSec?: number) {
   // A file inside a pack is named by its own name; the pack's name says little.
   const name = c.file ? c.file.split(/[\\/]/).pop()! : (c.title ?? "");
-  // The Release's state (`readiness.ts`) is the add-on's own.
+  // The Release's state (`readiness.ts`) is the plugin's own.
   const { file: _file, fileSize: _fileSize, insideArchive: _inside, ...candidate } = withoutState(c);
   const release: Record<string, unknown> = { candidate };
   if (c.infoHash) release.infoHash = c.infoHash;

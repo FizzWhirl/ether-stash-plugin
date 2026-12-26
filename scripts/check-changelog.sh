@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# A change to what the add-on is (src/, manifest.json or settings.schema.json) comes with a line in
+# A change to what the plugin is (src/, manifest.json or settings.schema.json) comes with a line in
 # CHANGELOG.md, under "Unreleased", unless no Owner or Viewer sees it: then its pull request carries
 # the `no-changelog` label (ci.yml reads it; `scripts/land-branch.sh --no-changelog` sets it).
 #

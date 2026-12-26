@@ -221,7 +221,7 @@ describe("the settings an Owner sees", () => {
   // They show before the first build and after it alike.
   it("say how StashDB's import starts in words true before and after the first build", () => {
     assert.equal(group("StashDB").description, "Which StashDB Scenes are imported ahead: those in the Scope you choose, none while it is not chosen.");
-    assert.equal(field("stashdbStartImport").description, "The first import starts when you press Build the Catalogue in the add-on's setup, on its Overview tab.");
+    assert.equal(field("stashdbStartImport").description, "The first import starts when you press Build the Catalogue in the plugin's setup, on its Overview tab.");
   });
 
   it("offer one Performers screens list, automatic when left empty, in place of six switches", () => {
@@ -313,7 +313,7 @@ describe("the settings' and set-up's texts", () => {
     within(setup.closing, 200, "closing");
   });
 
-  // Ether v0.4.2-beta.10 refuses the package past it, links' addresses counted: a longer add-on id was enough (#213).
+  // Ether v0.4.2-beta.10 refuses the package past it, links' addresses counted: a longer plugin id was enough (#213).
   it("keep a set-up step's body within the 300 characters Ether takes", () => {
     for (const s of setup.steps) assert.ok(s.body.length <= 300, `${s.key}: ${s.body.length} characters`);
   });
@@ -334,7 +334,7 @@ describe("the settings' and set-up's texts", () => {
     }
   });
 
-  it("give every number field a default the add-on uses, and no help says what an empty field means", () => {
+  it("give every number field a default the plugin uses, and no help says what an empty field means", () => {
     for (const f of fields.filter((f) => f.kind === "number")) {
       assert.equal(typeof f.default, "number", f.key);
       assert.doesNotMatch(f.description ?? "", /empty/i, f.key);

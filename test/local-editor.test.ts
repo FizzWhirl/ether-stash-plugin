@@ -138,7 +138,7 @@ describe("saving an edit", () => {
 });
 
 /**
- * A picker's choices, as Ether asks `/ether/options/{key}?q=` while the owner types; the add-on
+ * A picker's choices, as Ether asks `/ether/options/{key}?q=` while the owner types; the plugin
  * asks StashDB with the saved key, over the host's fetch.
  */
 async function choices(ctx: Ctx, key: string, q: string): Promise<Option[] | null> {

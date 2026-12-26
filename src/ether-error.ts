@@ -1,5 +1,5 @@
 // What an error says, and whether Ether ran out of time: read from its text, which is all a host
-// call that failed gives the add-on (`mapHostError`, `internal/plugins/hosted.go`, v0.4.2-beta.10).
+// call that failed gives the plugin (`mapHostError`, `internal/plugins/hosted.go`, v0.4.2-beta.10).
 
 /** What was caught, without its full stop: a sentence is built around it. */
 export const reasonOf = (caught: unknown): string => (caught instanceof Error ? caught.message : String(caught)).replace(/\.+$/, "");

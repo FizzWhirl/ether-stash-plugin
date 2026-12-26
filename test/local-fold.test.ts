@@ -409,7 +409,7 @@ describe("Watch history on a fold", () => {
     assert.equal(ctx.ether.byViewer.get("7")!.get(ABSTINENCE)!.rating, 9);
   });
 
-  it("is merged for a Viewer who does not come back within the 30 days from what the add-on keeps", async () => {
+  it("is merged for a Viewer who does not come back within the 30 days from what the plugin keeps", async () => {
     const ctx = setup({ [FILE]: video() });
     await scan(ctx, T);
     await gql(ctx, "SceneAddPlay", { id: LOCAL }, "8");
@@ -498,7 +498,7 @@ describe("a Local Scene's file replaced in place", () => {
     assert.deepEqual(await unmatched(ctx), [NEW_LOCAL], "the old Local Scene leaves");
     assert.equal(exists(ctx.host, LOCAL), false);
     assert.equal((await page(ctx.host)).folds.length, 0);
-    // Its Watch history stays in the add-on's store: the old contents back bring it back.
+    // Its Watch history stays in the plugin's store: the old contents back bring it back.
     ctx.host.fakeFolders.tree[ROOT]![FILE] = video({ mtime: 1_732_400_000 });
     await scan(ctx, T + 2 * DAY);
     const query = `query FindScene($id: ID) { findScene(id: $id) { id play_count } }`;

@@ -161,7 +161,7 @@ describe("StashFlow's lists on a ThePornDB-only install", () => {
     const deadline = new Date(Date.now() - 13_000 + 30_000).toISOString().replace(/\.\d{3}Z$/, "Z");
     const reply = await handle({ method: "POST", path: STASH_GRAPHQL, headers: { "X-Ether-Viewer": "12", "X-Ether-Deadline": deadline }, body: JSON.stringify({ operationName: "FindStudios", query: STUDIOS, variables: {} }) }, w.h);
     assert.equal(reply.status, 200);
-    assert.equal(w.tpdb.received.length, 0, "13 s spent before it reached the add-on: what is known, at once");
+    assert.equal(w.tpdb.received.length, 0, "13 s spent before it reached the plugin: what is known, at once");
   }));
 
   it("leaves the lists to StashDB with both keys saved", withClock(T0, async () => {

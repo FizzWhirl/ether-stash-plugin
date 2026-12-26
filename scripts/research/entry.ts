@@ -1,7 +1,7 @@
 // The research build's entry (`live-harvest install --research`, `node scripts/build.mjs --entry
-// scripts/research/entry.ts --out <file>`): the add-on as it is, with the harvest job routed beside
+// scripts/research/entry.ts --out <file>`): the plugin as it is, with the harvest job routed beside
 // it, the Usenet file-check job (`file-check-job.ts`) and the evaluation of the language-model
-// tie-breaker (`src/eval/ai-tiebreak.ts`). It never ships: `src/entry.ts` is the add-on's entry, and nothing in `src/` imports this.
+// tie-breaker (`src/eval/ai-tiebreak.ts`). It never ships: `src/entry.ts` is the plugin's entry, and nothing in `src/` imports this.
 import { AI_EVAL_PATH, aiEvalStep } from "../../src/eval/ai-tiebreak.ts";
 import { etherHost } from "../../src/host.ts";
 import { handle, routeOf, type EtherAnswer, type RawRequest } from "../../src/plugin.ts";

@@ -5,7 +5,7 @@
 // costs a request a page plus one per held item.
 //
 // - **Held:** a Scene is held when the Catalogue has its `tpdb-` item (`heldThePornDBScenes`, by
-//   Ether's keyset read of the add-on's own items: a job has no read by id); a Performer when a kept
+//   Ether's keyset read of the plugin's own items: a job has no read by id); a Performer when a kept
 //   Scene named them (`thePornDBNames`). Held Scenes are kept again through `keepThePornDBScenes`,
 //   so the Owner's What to import still applies. A Scene ThePornDB no longer serves (404) stays.
 // - **A Performer renamed** has the held Scenes crediting them kept again from their Scene list
@@ -136,7 +136,7 @@ interface Run {
   more: boolean;
   /** Held ids (UUIDs) of the page read, still to fetch again. */
   pending: string[];
-  /** A renamed Performer's Scene list being read (its add-on id), and the next page. */
+  /** A renamed Performer's Scene list being read (its plugin id), and the next page. */
   renamed?: Renamed;
   /** For the `wanted` stream: the wanted histories still to read the newest page of, each list kept a read (absent: `/scenes`). */
   wanted?: (HistoryOf & { list?: ThePornDBList })[];

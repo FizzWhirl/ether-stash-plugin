@@ -1,6 +1,6 @@
 # Adult Scenes
 
-An Ether add-on that holds a catalogue of adult scenes, finds them through Ether's own
+An Ether plugin that holds a catalogue of adult scenes, finds them through Ether's own
 sources, and presents them to Stash client apps as if it were a Stash server.
 
 ## Language
@@ -67,18 +67,18 @@ switches that type on; a Scene has none.
 _Avoid_: format, category, film
 
 **Local Scene**:
-A Scene made from a Local file that no Catalogue source knows. It belongs to this add-on, plays and
+A Scene made from a Local file that no Catalogue source knows. It belongs to this plugin, plays and
 keeps Watch history like any other Scene, and is in the Unmatched Group until a Catalogue source
 recognises its file. Its Studio, Performers and Tags, when set, come from the Catalogue.
 _Avoid_: unknown scene, orphan, custom scene
 
 **Guessed**:
-A detail of a Local Scene that the add-on filled in from the file's name, folder or length,
+A detail of a Local Scene that the plugin filled in from the file's name, folder or length,
 and that the owner has not yet confirmed or changed.
 _Avoid_: auto, suggested, draft
 
 **Group**:
-A list of Scenes that this add-on makes and keeps, such as Trending or Unmatched (a Viewer's saved
+A list of Scenes that this plugin makes and keeps, such as Trending or Unmatched (a Viewer's saved
 filter is not one: it lists in StashFlow's saved filters). A Scene can
 be in any number of Groups, whatever its Studio.
 _Avoid_: collection, playlist, movie
@@ -124,11 +124,11 @@ _Avoid_: dedupe, combine, link
 
 **Viewer**:
 A person as Ether knows them, with their own visible libraries. Everything personal in this
-add-on belongs to a Viewer.
+plugin belongs to a Viewer.
 _Avoid_: user, account, profile
 
 **Owner**:
-The person who runs the Ether and installs this add-on. They choose its settings and the folders
+The person who runs the Ether and installs this plugin. They choose its settings and the folders
 it may read, and are also a Viewer.
 _Avoid_: admin, operator, user
 
@@ -169,7 +169,7 @@ indexers are asked to do. It is not itself a Release.
 _Avoid_: known release, mapping, source
 
 **Hint provider**:
-An optional, owner-enabled outside source of Release hints. The add-on works with none.
+An optional, owner-enabled outside source of Release hints. The plugin works with none.
 _Avoid_: addon (as a role), plugin
 
 **Match**:

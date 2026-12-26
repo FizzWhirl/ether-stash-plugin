@@ -6,11 +6,11 @@ status: accepted (2026-12-18, feature theporndb-catalogue); amends ADR-0001's "T
 
 ADR-0001 made StashDB the Catalogue and deferred ThePornDB "once matching across the two is
 designed". What changed: **StashDB is invite-only**, so many Owners cannot get a key, and without
-one the add-on has no Catalogue. ThePornDB issues API tokens to registered accounts. For those
-Owners it is the only Catalogue the add-on can have.
+one the plugin has no Catalogue. ThePornDB issues API tokens to registered accounts. For those
+Owners it is the only Catalogue the plugin can have.
 
 **So an install takes a Catalogue source per key: StashDB, ThePornDB, or both.** With only a
-ThePornDB key the add-on works fully (browse, Play, Local files, StashFlow). With both, StashDB is
+ThePornDB key the plugin works fully (browse, Play, Local files, StashFlow). With both, StashDB is
 the Catalogue of record and ThePornDB fills only what StashDB lacks. **ThePornDB is never imported
 whole**: it grows from what the Owner can play and what Viewers care about.
 
@@ -67,7 +67,7 @@ No list of Studios to pick, and no Studio named in code (generic rules only):
 - **StashDB added** to a ThePornDB install: a ThePornDB Scene that StashDB turns out to hold is a
   **Merge** into the StashDB Scene, its Favourites, Watch history, Releases and Local file links
   moving with it. As built (#17): "Favourites" here are Ether's favourites of the Scene (the
-  add-on's Performer, Studio and Tag Favourites follow #16 and #15); only a strict twin is Merged
+  plugin's Performer, Studio and Tag Favourites follow #16 and #15); only a strict twin is Merged
   (one StashDB Scene, Performers on both sides, the same title, no other ThePornDB Scene for it),
   as a Merge cannot be undone;
   the ThePornDB Scene is kept hidden for good and its id redirected to the StashDB Scene.
@@ -102,9 +102,9 @@ No list of Studios to pick, and no Studio named in code (generic rules only):
   switching would drop Favourites and history.
 - **Both merged on equal terms.** No id crosswalk exists, and merging every Performer across the
   two risks wrong merges that break Favourites.
-- **A separate ThePornDB add-on.** StashFlow would see two servers, a Scene would show twice, and
+- **A separate ThePornDB plugin.** StashFlow would see two servers, a Scene would show twice, and
   playback would be duplicated. Ether's multi-role change (braedonsaunders/ether#1602) still gives
-  each add-on one library per kind.
+  each plugin one library per kind.
 - **Import ThePornDB whole, or from a year.** Over a million Scenes a year, about 40 hours of
   requests for one year at a safe pace.
 - **The Owner picks Studios.** Too much to ask; the feed picks them from what is playable.

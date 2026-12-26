@@ -1,7 +1,7 @@
 # Grilling notes: release codes
 
 Settled with the Owner on 2026-12-03, choosing what to take from the review of another
-add-on (`docs/research/theporndb-plugin.md`).
+plugin (`docs/research/theporndb-plugin.md`).
 
 1. **Which review items become specs?** Codes with any separators and conflicting codes (one
    spec, this one), rejection reasons (`docs/refusal-reasons/`) and image sets
@@ -11,7 +11,7 @@ add-on (`docs/research/theporndb-plugin.md`).
    JAVStash and `setup.steps` are not taken now.
 2. **How far does a conflicting code refuse?** All the way. A Release carrying the Scene's code
    and another code of the same letters never Matches the Scene, by code or by rule (f). The other
-   add-on refuses it only on its code path. Ours holds that a name holding two codes of one
+   plugin refuses it only on its code path. Ours holds that a name holding two codes of one
    series is a compilation or several Scenes, whichever step would have taken it. (Corrected 2026-12-03: such a
    name is a Pack only if it has a pack word, as before; a refused one is not handed over.)
 3. **Is the conflict rule safe as first specced?** No. Reading another code as any run of whole

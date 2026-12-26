@@ -1,5 +1,5 @@
 // Every write of a Scene's item to Ether, and every removal of one, goes through here, so that the
-// add-on knows when what its lists hold may have changed: Ether says nothing of it, and its count of
+// plugin knows when what its lists hold may have changed: Ether says nothing of it, and its count of
 // the Scenes is the same when one comes as another goes. What a list remembers is kept under
 // `changeStamp` with that count (`stash/estimates.ts`).
 //

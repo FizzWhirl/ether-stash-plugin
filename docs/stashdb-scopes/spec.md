@@ -69,7 +69,7 @@ And what is looked up is kept for good, so a Catalogue that starts small grows w
 2. As an Owner choosing the whole of StashDB, I want to be told its size and that PostgreSQL is
    recommended, so that I know what I am taking on.
 3. As an Owner on Recent days only, I want the last month of StashDB browsable within minutes of
-   saving my key, so that the add-on is useful at once.
+   saving my key, so that the plugin is useful at once.
 4. As a Viewer on any Scope but the whole, I want a search, a Studio's, a Performer's and a Tag's
    page to show Scenes the Catalogue never imported, so that nothing is out of reach.
 5. As a Viewer, I want a looked-up Studio's or Performer's list to show its real size, so that I
@@ -347,35 +347,35 @@ And what is looked up is kept for good, so a Catalogue that starts small grows w
     (`bucketOf`): StashDB's ids are UUIDv7 and all begin `01`, so the first digits crowded every
     StashDB record into `scope/seen/01`, which dropped the newest past 1,000. The removal task reads
     each key at most once a step (`lookupRecords`, a page of 1,000).
-- **How the add-on learns of each touch.** What a Viewer does in StashFlow or Kodi passes through
-  the add-on's adapter, so it is seen as it happens. What a Viewer does in Ether's own apps is not,
-  and Ether tells an add-on only some of it:
+- **How the plugin learns of each touch.** What a Viewer does in StashFlow or Kodi passes through
+  the plugin's adapter, so it is seen as it happens. What a Viewer does in Ether's own apps is not,
+  and Ether tells a plugin only some of it:
 
   | Touch | Seen from StashFlow or Kodi | Seen from Ether's own apps |
   |---|---|---|
-  | A play, an O, a resume | the add-on's Watch history (`watch/<viewer>/<hex>`) | **events**: subscribe to `viewer.watch.watched` and `viewer.watch.progress`; their payload carries the add-on's `itemRef` (Ether strips it for other add-ons; `fanOutEvent`). Ether does not send an add-on the events it produced itself (`r.ID == producer`), so StashFlow's plays come only from Watch history. Kept in `scope/played/<hex>` |
-  | A rating | Watch history (Scenes); `favourites/<viewer>` ratings (Performers, Studios) | **a sweep**: `viewer.rating.submitted` carries Ether's title key, not the add-on's item, so it cannot be read back to a Scene. Read with `kinds.state` in the Viewer's sweep (below) |
+  | A play, an O, a resume | the plugin's Watch history (`watch/<viewer>/<hex>`) | **events**: subscribe to `viewer.watch.watched` and `viewer.watch.progress`; their payload carries the plugin's `itemRef` (Ether strips it for other plugins; `fanOutEvent`). Ether does not send a plugin the events it produced itself (`r.ID == producer`), so StashFlow's plays come only from Watch history. Kept in `scope/played/<hex>` |
+  | A rating | Watch history (Scenes); `favourites/<viewer>` ratings (Performers, Studios) | **a sweep**: `viewer.rating.submitted` carries Ether's title key, not the plugin's item, so it cannot be read back to a Scene. Read with `kinds.state` in the Viewer's sweep (below) |
   | A Scene starred | the adapter's `kinds.favorite` call | **a sweep**: no event. `kinds.favorites` in the Viewer's sweep |
   | A playlist entry | the adapter's `kinds.playlistUpdate` | **a sweep**: no event. `kinds.playlists` in the Viewer's sweep |
-  | A Favourite Studio or Performer | `favourites/<viewer>` (the add-on's own) | not in Ether's apps |
+  | A Favourite Studio or Performer | `favourites/<viewer>` (the plugin's own) | not in Ether's apps |
   | A Local file | the item's `localFile` field, `local/scenes/` | the same |
   | A Pack | `pack-fav/files/…`, the Scene's stored Releases | the same |
   | Opened | FindScene, the stream and screenshot routes | **nothing**: no event, no state |
 
 - **The Viewer's sweep:** Ether's viewer state can be read only within that Viewer's adapter
   request (`kinds.state`, `kinds.favorites`, `kinds.playlists`). So once a day per Viewer, on their
-  first StashFlow or Kodi request, the add-on reads their Ether favourites and playlists of its
+  first StashFlow or Kodi request, the plugin reads their Ether favourites and playlists of its
   Scenes (one call each) and their state of the Scenes the removal task holds as due
   (`scope/due`, at most 500: one `kinds.state` call), and keeps the Touched ones in
   `scope/ether/<viewer>`. A sweep runs after the answer is due, never delaying it.
-- **What Ether cannot tell an add-on** (flagged; an upstream issue may be asked for, under the
+- **What Ether cannot tell a plugin** (flagged; an upstream issue may be asked for, under the
   `ether-plugins` skill's rules, the Owner saying yes): a Scene starred, rated or put in a playlist
   in Ether's own apps by a Viewer who never uses StashFlow or Kodi; and any Scene opened in Ether's
-  own apps. Such a Scene can be removed while untouched in the add-on's eyes.
-- **Measured (#66, 2026-12-19, a throwaway Ether v0.4.1, the add-on installed): a removed Scene's
+  own apps. Such a Scene can be removed while untouched in the plugin's eyes.
+- **Measured (#66, 2026-12-19, a throwaway Ether v0.4.1, the plugin installed): a removed Scene's
   Ether state does not come back when its id is written again.** As a Viewer in Vela, a Scene was
-  played, starred, given a thumbs-up (a rating of 10, which the add-on's `kinds.state` read back)
-  and put in a playlist; the add-on deleted it (`kinds.delete`) and wrote the same id again. After:
+  played, starred, given a thumbs-up (a rating of 10, which the plugin's `kinds.state` read back)
+  and put in a playlist; the plugin deleted it (`kinds.delete`) and wrote the same id again. After:
   no play, no rating, not starred, and the playlist kept its entry in its length but showed it to no
   app (`itemCount` 0). Why (Ether's source): every Viewer's state is keyed by the item's rating key,
   `PluginKeyOffset` plus `plugin_items.seq`, and a sequence number is never reused
@@ -384,13 +384,13 @@ And what is looked up is kept for good, so a Catalogue that starts small grows w
   by a number nothing reads. Updating an item without deleting it keeps its key and its state. So
   what Ether's apps did with a Scene is lost for good with its removal, not only hidden until the
   next lookup: the sweep of the due Scenes reads it first, and the gap above stays a real loss.
-- **Who can touch a Scene in Ether's own apps at all:** the add-on declares the Scenes library
+- **Who can touch a Scene in Ether's own apps at all:** the plugin declares the Scenes library
   adapter-only (manifest `present.adapterOnly`), so Vela, Plex and Jellyfin show no Scene unless the
   Owner publishes the library to them (the library's apps in the console; live is adapter-only). On
   an install as shipped, every touch passes through StashFlow or Kodi.
-- **What Ether tells an add-on, all of it** (read at v0.4.1, `internal/events/schemas_viewer.go`,
+- **What Ether tells a plugin, all of it** (read at v0.4.1, `internal/events/schemas_viewer.go`,
   `internal/plugins/events.go`): the viewer events are `viewer.watch.scrobbled`, `.watched`,
-  `.unwatched` and `.progress` (with the add-on's `itemRef` for its own items), `viewer.rating.submitted`
+  `.unwatched` and `.progress` (with the plugin's `itemRef` for its own items), `viewer.rating.submitted`
   (Ether's rating key only), and account, access, invite and report events. No event names a
   favourite or a playlist entry, and no host route reads a Viewer's state outside their adapter
   request (`viewerStateFor`, `internal/plugins/host_viewer_state.go`). Opened in Ether's apps: nothing.
@@ -433,7 +433,7 @@ And what is looked up is kept for good, so a Catalogue that starts small grows w
   its Scenes ordinary: those not Touched, not opened or looked up within the Rolling window and not
   in the Scope go at the next pass.
 - **The removal task** "Removing untouched Scenes" (level 3, Background work, once a day): walks
-  the add-on's items by id (`kinds.items`, 1,000 a page, a page a step), reads each page's Scene
+  the plugin's items by id (`kinds.items`, 1,000 a page, a page a step), reads each page's Scene
   date, Studio, Performers and `localFile` from its hints, checks the lookup records, Watch history,
   Favourites, `scope/played`, `scope/ether/<viewer>`, Local files and Packs, and deletes the rest
   (`kinds.delete`, 500 a call), with their Releases' and images' records. Scenes about to go (within
@@ -533,7 +533,7 @@ And what is looked up is kept for good, so a Catalogue that starts small grows w
   (2026-06-20, 11-20, 12-13; ManyVids 60, I Want Clips 24, Clips4Sale 18, Yourvids 9, PornHub 9,
   FansDB 6, Faphouse 4, HobbyPorn 2, single creators' own Studios 10) the Owner's indexers Matched 2
   (1.4%, both FansDB's OnlyFans releases), against 11 of 27 studio Scenes (41%) of the same days,
-  two searches each in the add-on's own order and rule (f). Release groups do not post the clip
+  two searches each in the plugin's own order and rule (f). Release groups do not post the clip
   platforms; a creator search's results are other Studios' Scenes of a similar name. Creator Scenes
   are about 3,100 of a day's ~3,550 (ManyVids alone 52–56%): kept in bulk they would make
   ThePornDB's part of the Catalogue about 7 times larger (1.3M items a year, over Ether's 2M cap
@@ -686,7 +686,7 @@ And what is looked up is kept for good, so a Catalogue that starts small grows w
     49,986 in about 27 minutes, and the one after read 160,014 and removed 49,974 in 16 minutes 23
     seconds (the 14 and 26 left were dated 30 to 31 days back: due, not yet past their last day,
     as the day had not really moved). Every 3 seconds through each pass a StashFlow list (25
-    Scenes by date), a title search, page 2,000 of a title sort, two owner pages (the add-on's and
+    Scenes by date), a title search, page 2,000 of a title sort, two owner pages (the plugin's and
     its jobs) and a write (StashFlow's `sceneSaveActivity`, a Watch history write) were timed; none
     failed. Idle: list 57 ms median, search 112 ms, page 49 ms, owner pages 2 ms. While listing:
     53, 114, 47 and 2 ms medians (p95 69, 244, 57). While removing (the third pass): list 76 ms
@@ -911,7 +911,7 @@ each page after their filters.
 - Removal: a looked-up Scene past the Rolling window goes; the same Scene played, rated, starred,
   in a playlist, with a Local file, in a Pack, or of a Favourite stays; opened within the Rolling window
   stays; a narrowing removes untouched Scenes at its first pass and keeps Touched ones.
-- Events: a `viewer.watch.watched` event with the add-on's `itemRef` makes its Scene Touched.
+- Events: a `viewer.watch.watched` event with the plugin's `itemRef` makes its Scene Touched.
 - On a test Ether (never live first): Recent days only with a real StashDB key; a narrowing from
   the whole on a copy of live's Catalogue, watching Ether's responsiveness while it deletes.
 

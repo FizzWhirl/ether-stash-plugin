@@ -104,7 +104,7 @@ export interface CatalogueState {
   fullFilterKey?: string;
   /** Where the last walk of every Scene spent its time (Diagnostics). */
   lastBuild?: BuildTiming;
-  /** Ether's own count of the add-on's Scenes when the last run finished (`countInEther`): the Status page's. */
+  /** Ether's own count of the plugin's Scenes when the last run finished (`countInEther`): the Status page's. */
   scenesInEther?: number;
 }
 

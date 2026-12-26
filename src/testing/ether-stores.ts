@@ -7,9 +7,9 @@ import type { KindFavorite, KindItemState, KindPlaylist, KindPlaylistUpdate } fr
 import type { MemoryHost } from "./memory-host.ts";
 
 /**
- * How much later Ether stamps a play the add-on reported than the add-on stamped it: Ether's
+ * How much later Ether stamps a play the plugin reported than the plugin stamped it: Ether's
  * `Scrobble` stamps `s.now()` when the report arrives (`internal/state/state.go` at 9e06f652a), a
- * round trip after the add-on's own `Date.now()`. Within `OWN_REPORT_MS` (`src/local/fold.ts`).
+ * round trip after the plugin's own `Date.now()`. Within `OWN_REPORT_MS` (`src/local/fold.ts`).
  */
 export const REPORT_TRIP_MS = 1_500;
 
@@ -69,8 +69,8 @@ export class EtherStores {
     for (const id of ids.filter(this.exists)) this.of(this.viewer).set(id, { ...this.one(id), favorite: on });
   };
   /**
-   * A playlist a Viewer made in Ether's apps: `entries` in order, this add-on's item ids and, for
-   * anything else in Ether (another add-on's, a film), any id starting `elsewhere:`.
+   * A playlist a Viewer made in Ether's apps: `entries` in order, this plugin's item ids and, for
+   * anything else in Ether (another plugin's, a film), any id starting `elsewhere:`.
    */
   addPlaylist(viewer: string, title: string, entries: string[]) {
     const mine = this.lists.get(viewer) ?? [];
@@ -79,7 +79,7 @@ export class EtherStores {
   }
   /** A Viewer's playlists as Ether keeps them, every entry. */
   playlistsOf = (viewer: string) => this.lists.get(viewer) ?? [];
-  /** One as Ether hands it to the add-on: its own items, and their positions in the whole playlist. */
+  /** One as Ether hands it to the plugin: its own items, and their positions in the whole playlist. */
   private shown(p: { id: string; title: string; entries: string[] }): KindPlaylist {
     const at = p.entries.flatMap((id, i) => (id.startsWith("elsewhere:") ? [] : [i]));
     return { id: p.id, title: p.title, createdAt: 0, updatedAt: 0, total: p.entries.length, items: at.map((i) => p.entries[i]!), indexes: at };

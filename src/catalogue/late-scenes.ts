@@ -1,7 +1,7 @@
 // The Scenes Ether did not write in time (`catalogue/late-writes`), so that one of them never holds the
 // walk that brought it, nor is lost while Ether is only slow: the rest of its page is written, the walk
 // goes on, and Background work fetches and writes it again on its own (`late-task.ts`), after an hour, 4
-// and 12 more. Late each time, it is given up and named in the add-on's log. Written meanwhile, by
+// and 12 more. Late each time, it is given up and named in the plugin's log. Written meanwhile, by
 // whatever keep, it is forgotten with its tries (`write-scenes.ts`, `writeItems`).
 //
 // **A walk is held while Ether writes nothing at all**: a page of which nothing was written fails, to

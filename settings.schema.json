@@ -67,7 +67,7 @@
           "key": "stashdbStartImport",
           "kind": "readonly",
           "label": "Start StashDB's import",
-          "description": "The first import starts when you press Build the Catalogue in the add-on's setup, on its Overview tab.",
+          "description": "The first import starts when you press Build the Catalogue in the plugin's setup, on its Overview tab.",
           "default": "In setup",
           "visibleWhen": { "key": "stashdbScope", "in": ["whole", "fromYear", "recent"] }
         },
@@ -426,7 +426,7 @@
           "kind": "multiSelect",
           "label": "Leave out these indexers",
           "placeholder": "None: every indexer is searched",
-          "description": "This add-on's searches skip them. Ether's own movie and TV searches still use them.",
+          "description": "This plugin's searches skip them. Ether's own movie and TV searches still use them.",
           "default": []
         },
         {

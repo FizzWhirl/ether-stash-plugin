@@ -146,7 +146,7 @@ describe("ThePornDB's sync", () => {
     edit(w, 2, "Poolside Afternoon, renamed");
     edit(w, 1, "Behind The Booty (Director's Cut)");
 
-    // As Ether runs the add-on: through its global host, whose keyset read answers null past the last item.
+    // As Ether runs the plugin: through its global host, whose keyset read answers null past the last item.
     const items = w.h.kinds.items.bind(w.h.kinds);
     (w.h.kinds as { items: unknown }).items = async (kind: string, cursor: string, limit: number) => {
       const page = await items(kind, cursor, limit);

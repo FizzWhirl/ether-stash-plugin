@@ -9,7 +9,7 @@ export const MIN = 60_000;
 export const HOUR = 60 * MIN;
 
 /** A host that counts its storage reads and fails any network or source call. */
-/** Ether's tally of the add-on's Scenes, without the Scenes. */
+/** Ether's tally of the plugin's Scenes, without the Scenes. */
 export function holding(h: MemoryHost, total: number): void {
   const items = h.kinds.items.bind(h.kinds);
   (h.kinds as { items: unknown }).items = async (...asked: Parameters<typeof items>) => ({ ...(await items(...asked)), total });

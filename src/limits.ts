@@ -1,4 +1,4 @@
-// The runtime limits this add-on declares in `manifest.json` (`ether.runtime.limits`).
+// The runtime limits this plugin declares in `manifest.json` (`ether.runtime.limits`).
 //
 // Ether starts a hosted plugin at a 32 MiB heap and a short deadline unless the manifest asks
 // for more by number (`runtimeLimitsWithCeilings`, `internal/plugins/runtime_limits.go`), and
@@ -6,7 +6,7 @@
 // the manifest disagree, so code that budgets against these numbers cannot drift from what
 // Ether was asked for.
 //
-// Sized for what the add-on does, not copied from the RomM add-on: it fetches JSON from StashDB
+// Sized for what the plugin does, not copied from the RomM plugin: it fetches JSON from StashDB
 // and an addon or two, and never downloads media or opens archives.
 //
 // | Limit         | Why this size                                                            |

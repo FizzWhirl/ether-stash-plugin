@@ -5,7 +5,7 @@
 //   `performerScenes`: a Performer's every Scene, a Studio's with its sub-studios'), one page a
 //   call, oldest created first (an
 //   order an edit does not change), and held for the pass in kv (`pack-fav/scenes/<n>`, a page
-//   each), deleted when the pass ends. Scenes the add-on's Owner settings leave out of the
+//   each), deleted when the pass ends. Scenes the plugin's Owner settings leave out of the
 //   Catalogue are held and scored too, so they tie; only the Catalogue's are written (`keepScene`
 //   in `writeAssigned`; a ThePornDB Scene only when the Catalogue keeps that Scene, as the keep
 //   leaves out more than What to import: creator sites, Scenes StashDB holds, `theporndb/keep.ts`).
@@ -161,7 +161,7 @@ export async function holdScenesPage(host: Host, sources: CatalogueSources, kind
     return;
   }
   held.fails = 0;
-  // Every Scene, those the add-on's Owner settings leave out of the Catalogue too: such a Same-day
+  // Every Scene, those the plugin's Owner settings leave out of the Catalogue too: such a Same-day
   // Scene still ties for a file. Only the Catalogue's are written (`writeAssigned`).
   const scenes: HeldScene[] = got.scenes
     .filter((s) => !s.deleted)

@@ -1,5 +1,5 @@
 #!/bin/bash
-# release.sh <version> [--prepare] [--dry-run]: release the add-on, from the main checkout.
+# release.sh <version> [--prepare] [--dry-run]: release the plugin, from the main checkout.
 #
 # In order, stopping at the first failure:
 #   1. it refuses a version that is not above manifest.json's, a CHANGELOG.md with nothing under

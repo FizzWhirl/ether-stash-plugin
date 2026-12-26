@@ -140,7 +140,7 @@ export async function confirmLossAction(host: Host, now = Date.now()): Promise<{
   const next: ScanState = { ...s, confirmed: { files: s.held.files } };
   delete next.held;
   await writeScanState(host, next);
-  if (!(await runScanNow(host, now))) return { toast: { text: "No folder picked. Pick folders for this add-on in Ether.", kind: "error" } };
+  if (!(await runScanNow(host, now))) return { toast: { text: "No folder picked. Pick folders for this plugin in Ether.", kind: "error" } };
   return { job: RUN_NOW_JOB, toast: { text: `Confirmed. ${LOCAL_SCAN_TASK_NAME} runs next and marks these files Missing.`, kind: "info" } };
 }
 

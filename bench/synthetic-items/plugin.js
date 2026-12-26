@@ -1,7 +1,7 @@
 // Synthetic items: a throwaway Ether plugin for Phase 0 step 3.
 //
 // It publishes N synthetic items (default 1,128,986) into one kind, with the field shapes and
-// cardinalities the real add-on will have, so Ether's publish speed and filter speed can be
+// cardinalities the real plugin will have, so Ether's publish speed and filter speed can be
 // measured at full size before anything real is built. See README.md beside this file.
 //
 // Plain script, no build: Ether's hosted runtime evaluates one file in QuickJS and calls the

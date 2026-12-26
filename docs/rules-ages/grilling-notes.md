@@ -5,7 +5,7 @@ Record of the /grill-with-docs session of 2026-11-30 on branch `feature/rules-ag
 
 ## Goal (as asked)
 
-Review what Ether's Rules editor offers for the add-on's libraries: old listings, pointless ones,
+Review what Ether's Rules editor offers for the plugin's libraries: old listings, pointless ones,
 and ones without sensible comparisons (Performer age has no less than or more than). Separate a
 Performer's age today from their age in a Scene.
 
@@ -91,7 +91,7 @@ Ether, read at `50d70b575`:
 - An update may not remove a field, change its type, or drop its index
   (`internal/plugins/manifest_kinds.go`). A label may change.
 - An `int` field holds one value (`internal/pluginitems/limits.go`).
-- Rules on an add-on library are ordered show and hide rules; a field condition matches only an
+- Rules on a plugin library are ordered show and hide rules; a field condition matches only an
   item that has a value for the field (`EXISTS` on `plugin_item_fields`,
   `internal/libraryfilter/plugin_facets.go`). So "hide when Oldest man's age is greater than 50"
   leaves Scenes without men alone, and "show only when … is less than 51" would hide them.
@@ -164,7 +164,7 @@ production date) is asked as the age is: "has a value", and what lies outside le
 So a list with an age and leftover text is asked of Ether, with no total. A list with an age and a
 Tag, Performer or Studio beside it is routed by the tally of what is beside the age: up to the walk
 threshold (20,000 Scenes) Ether lists it with no total; above it the library is walked and the age
-applied in the add-on. Ether is not fast at both sizes, so it is not asked at both.
+applied in the plugin. Ether is not fast at both sizes, so it is not asked at both.
 
 So an age question is asked as "has the number, and is not outside the range", never as a range in
 `facets`, and never with an exact total. The second `facets`-with-`excludeFacets` row is the shape

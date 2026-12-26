@@ -23,7 +23,7 @@ commit, not the working tree, which had uncommitted changes outside `hosted/` at
 
 **Written fresh, following the RomM approach:** `src/plugin.ts` (router, error envelopes, object
 bodies for routes Ether parses, blob responses without a body), `src/entry.ts`, `src/limits.ts`
-(sized for this add-on), `manifest.json`, `package.json`, `test/plugin.test.ts`,
+(sized for this plugin), `manifest.json`, `package.json`, `test/plugin.test.ts`,
 `test/manifest.test.ts`.
 
 **Copied for reference, not run:** `docs/research/stashbox-schema.graphql` is stash-box's GraphQL

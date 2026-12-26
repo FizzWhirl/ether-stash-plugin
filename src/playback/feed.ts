@@ -645,7 +645,7 @@ function sentenceOf(run: FeedRun): string {
   ]);
 }
 
-/** A run so far, in detail: a running job's line, and the finished run's line in the add-on's log. */
+/** A run so far, in detail: a running job's line, and the finished run's line in the plugin's log. */
 function progressOf(run: FeedRun, left: number): string {
   const hints = run.hints ? `, ${run.hints} from Hint providers` : "";
   const head = `Read ${run.read} recent release${run.read === 1 ? "" : "s"}, ${run.fresh} new${hints}, ${run.named} named after a Scene's date`;

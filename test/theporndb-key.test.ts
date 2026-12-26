@@ -85,7 +85,7 @@ describe("Test connection on ThePornDB's card", () => {
 describe("the Test button, with a ThePornDB token saved", () => {
   const nextTurnIn = (h: MemoryHost, ms: number) => h.kv.put("theporndb/pace", JSON.stringify({ v: 1, next: Date.now() + ms, until: 0, cooldownMs: 0 }));
 
-  it("is checked ahead of the add-on's own requests, on the card and in guided set-up too", async () => {
+  it("is checked ahead of the plugin's own requests, on the card and in guided set-up too", async () => {
     const { h, tpdb } = install();
     for (const [path, said] of [["/ether/test", "message"], [THEPORNDB_TEST_ROUTE, "message"], ["/ether/v1/setup/catalogue", "detail"]] as const) {
       await nextTurnIn(h, 3_000);
@@ -96,10 +96,10 @@ describe("the Test button, with a ThePornDB token saved", () => {
     assert.equal(tpdb.received.length, 3);
   });
 
-  it("is ok and says nothing of the token while the add-on's own requests are a minute ahead", async () => {
+  it("is ok and says nothing of the token while the plugin's own requests are a minute ahead", async () => {
     const { h, tpdb } = install();
     await nextTurnIn(h, 60_000);
-    assert.deepEqual(await post(h, "/ether/test"), { ok: true, message: "Next is Choose what to import, in the add-on's setup, on its Overview tab." });
+    assert.deepEqual(await post(h, "/ether/test"), { ok: true, message: "Next is Choose what to import, in the plugin's setup, on its Overview tab." });
     const step = (await post(h, "/ether/v1/setup/catalogue")) as unknown as { ok: boolean; detail: string };
     assert.deepEqual([step.ok, step.detail], [true, "StashDB accepted the key. The ThePornDB API token is saved. Continue to the next step."], "a failed required step would hide the libraries");
     assert.equal(tpdb.received.length, 0);
@@ -107,7 +107,7 @@ describe("the Test button, with a ThePornDB token saved", () => {
 
   it("says ThePornDB accepted it, after the set-up verdict", async () => {
     const { h } = install();
-    assert.deepEqual(await post(h, "/ether/test"), { ok: true, message: "Next is Choose what to import, in the add-on's setup, on its Overview tab. ThePornDB accepted the API token." });
+    assert.deepEqual(await post(h, "/ether/test"), { ok: true, message: "Next is Choose what to import, in the plugin's setup, on its Overview tab. ThePornDB accepted the API token." });
   });
 
   it("is not ok when ThePornDB rejects it, and says where to fix it: set-up step 1 counts both keys", async () => {
@@ -120,7 +120,7 @@ describe("the Test button, with a ThePornDB token saved", () => {
 
   it("says nothing of ThePornDB with no token saved", async () => {
     const { h, tpdb } = install(null);
-    assert.deepEqual(await post(h, "/ether/test"), { ok: true, message: "Next is Choose what to import, in the add-on's setup, on its Overview tab." });
+    assert.deepEqual(await post(h, "/ether/test"), { ok: true, message: "Next is Choose what to import, in the plugin's setup, on its Overview tab." });
     assert.equal(tpdb.received.length, 0);
   });
 });

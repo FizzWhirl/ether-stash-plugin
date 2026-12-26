@@ -8,14 +8,14 @@ Tickets: `.scratch/console/issues/`.
 
 ## Problem Statement
 
-The add-on's console was built by and for its author. An Owner who has Ether and wants Scenes in
+The plugin's console was built by and for its author. An Owner who has Ether and wants Scenes in
 StashFlow meets five tabs and 34 settings, a Status page of five panels and 20 rows (storage key
 prefixes, language model call counts, tie-breaker answers), and a Local library page of eight
 panels, most saying "nothing". Nothing says what to do first, what is done, or whether it works.
 The step that starts the first build is on a different screen from the settings that lead to it,
-and the two steps the add-on says nothing about on screen (sources in Ether, connecting StashFlow)
+and the two steps the plugin says nothing about on screen (sources in Ether, connecting StashFlow)
 are the two that leave a newcomer with Scenes that browse and never play. Ether's own Background
-jobs list shows the add-on's job lines, which read as debug output, and the console uses three
+jobs list shows the plugin's job lines, which read as debug output, and the console uses three
 words ("prepared", "prewarm", "prepared ahead") for one thing.
 
 ## Solution
@@ -58,7 +58,7 @@ Set-up
    not think it is stuck.
 9. As an Owner, I want step 4 to tell me to add an indexer that covers adult releases and a debrid
    or Usenet service in Ether, so that Scenes do not browse and never play.
-10. As an Owner, I want step 4 to read "not checked yet" until one of the add-on's searches has
+10. As an Owner, I want step 4 to read "not checked yet" until one of the plugin's searches has
     run, so that I am not told my sources are broken before anything has tried them.
 11. As an Owner, I want step 5 to say how to make a token in Ether and what to type into StashFlow
     (Ether's address followed by `/stash/graphql`, Bearer, the token), so that I can connect
@@ -86,11 +86,11 @@ Status and Diagnostics
     Prepared ahead today, so that I can see playback is being looked after.
 21. As an Owner, I want storage, language model use, learned words, tie-breaker answers and retry
     counts off the Status page, so that I am not reading numbers I cannot act on.
-22. As the add-on's author helping a stranger, I want every number that left Status on a
+22. As the plugin's author helping a stranger, I want every number that left Status on a
     Diagnostics page, so that I can ask them to read it to me.
 23. As the author, I want Count Releases now and Clear learned words on Diagnostics, so that the
     repair actions stay reachable.
-24. As an Owner, I want no "Command search" link in the add-on's drawer, so that I am not sent to a
+24. As an Owner, I want no "Command search" link in the plugin's drawer, so that I am not sent to a
     palette for one rare repair.
 25. As an Owner, I want Test and the Status page to agree, so that I am not given two answers.
 26. As an Owner pressing Test with something wrong, I want the one problem and its fix, so that I
@@ -142,13 +142,13 @@ Local library
 
 Jobs and words
 
-47. As an Owner reading Ether's Background jobs, I want each of the add-on's jobs to end on one
+47. As an Owner reading Ether's Background jobs, I want each of the plugin's jobs to end on one
     short sentence, so that the list is readable.
 48. As an Owner, I want a Play's line to name the Scene and what was found, so that ten lines are
     not identical.
 49. As an Owner, I want a job with nothing to report to say "Nothing new.", so that I am not
     reading rows of zeros.
-50. As the author, I want the detail that left the job lines written to the add-on's log, so that
+50. As the author, I want the detail that left the job lines written to the plugin's log, so that
     I can still diagnose a Play.
 51. As a reader of the README, I want its Setup section to match the six steps and the new
     settings, so that the README and the console agree.
@@ -241,7 +241,7 @@ Words and job lines
   | prewarm | "Prepared 152 new Scenes ahead; 112 waiting." plus "Today's limit of 40 is reached." when it is |
   | recheck, feed, performers, local-scan, words, pack-favourites | one sentence of the non-zero counts, or "Nothing new." |
 
-- The detail (searches, waves, pack counts, retries) is written to the add-on's log, one line per
+- The detail (searches, waves, pack counts, retries) is written to the plugin's log, one line per
   job run.
 - A Play whose indexer search failed says so in a third sentence: "*Title*: the indexers could not
   be searched. It will be looked for again."

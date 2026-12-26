@@ -1,10 +1,10 @@
 // Watch history and Favourites, kept per Ether Viewer (plan §6, ADR-0002).
 //
-// **Who:** Ether's adapter proxy resolves the Viewer from their token and tells the add-on in
+// **Who:** Ether's adapter proxy resolves the Viewer from their token and tells the plugin in
 // `X-Ether-Viewer` (a numeric id; `frontendadapter/headers.go`, v0.3.16). A client cannot set
 // that header itself: the proxy only forwards an allowlist of client headers.
 //
-// **Where:** plugin storage, which allows 10,000 keys and 50 MiB for everything the add-on keeps
+// **Where:** plugin storage, which allows 10,000 keys and 50 MiB for everything the plugin keeps
 // (Releases included). So history is grouped into 16 keys per Viewer by the first hex digit of
 // the Scene id (`watch/<viewer>/a`), about 80 bytes per watched Scene; Favourites and Performer
 // and Studio ratings are one key per Viewer (`favourites/<viewer>`), and saved filters (StashFlow's
@@ -55,7 +55,7 @@ export type Favourites = Record<FavouriteKind, string[]>;
 /** Ratings (1–100) a Viewer gave Performers and Studios, by StashDB id. */
 export type Ratings = Record<"performer" | "studio", Record<string, number>>;
 
-/** A StashFlow preset, kept as StashFlow sent it: the add-on only stores and returns it. */
+/** A StashFlow preset, kept as StashFlow sent it: the plugin only stores and returns it. */
 export interface Preset {
   id: string;
   mode: string;
@@ -68,7 +68,7 @@ export interface Preset {
 /** At most this many presets per Viewer. */
 export const MAX_PRESETS = 200;
 /**
- * A preset's stored form is at most this long. The add-on's storage is shared by every Viewer and
+ * A preset's stored form is at most this long. The plugin's storage is shared by every Viewer and
  * the Releases (50 MiB), and a full write sheds Release records to make room (`putMakingRoom`),
  * so what one Viewer can keep is bounded: 200 of these are 1.6 MiB. One with forty Tags, forty
  * Performers and forty Studios by id is about 5 KB.
@@ -90,7 +90,7 @@ const favouritesKey = (viewer: string) => `favourites/${viewer}`;
 const presetsKey = (viewer: string) => `presets/${viewer}`;
 const HEX = "0123456789abcdef";
 
-/** The add-on's record with Ether's: the higher play count, the later play, Ether's rating when none here. */
+/** The plugin's record with Ether's: the higher play count, the later play, Ether's rating when none here. */
 export function merged(w: Watched | undefined, e: KindItemState | undefined): SceneState {
   const own = stateOf(w);
   if (!e) return own;
@@ -180,14 +180,14 @@ export class ViewerState {
       return group;
     });
     if (this.ether) {
-      // Best-effort: Ether's stores are a mirror here; a failure leaves the add-on's record as it is.
+      // Best-effort: Ether's stores are a mirror here; a failure leaves the plugin's record as it is.
       if ((next.plays ?? 0) > (before.plays ?? 0)) await this.ether.played(sceneId).catch(() => undefined);
       if ((next.rating ?? 0) !== (before.rating ?? 0)) await this.ether.rate(sceneId, (next.rating ?? 0) / 10).catch(() => undefined);
     }
     return next;
   }
 
-  /** These Scenes' records (the add-on's own, not Ether's), reading each group once. */
+  /** These Scenes' records (the plugin's own, not Ether's), reading each group once. */
   async records(ids: string[]): Promise<Record<string, Watched>> {
     const keys = [...new Set(ids.map((id) => watchKey(this.viewer, id)))];
     const all = Object.assign({}, ...(await Promise.all(keys.map((k) => watchKept.read(this.kv, k))))) as Record<string, Watched>;
@@ -196,7 +196,7 @@ export class ViewerState {
 
   /**
    * Change these Scenes' records, each as it is when its group is read, just before it is written
-   * (each group read and written once); an empty one is dropped. The add-on's records only: Ether is
+   * (each group read and written once); an empty one is dropped. The plugin's records only: Ether is
    * not told (a move of history, not a new play or rating).
    */
   async amend(changes: Map<string, (w: Watched) => Watched>): Promise<void> {
@@ -211,10 +211,10 @@ export class ViewerState {
   }
 
   /**
-   * What this Viewer did with each Scene, for lists and totals: the add-on's records with Ether's
+   * What this Viewer did with each Scene, for lists and totals: the plugin's records with Ether's
    * plays and ratings, as a Scene shows them (`merged`). Ether lists no played Scenes, only the state
    * of ids asked (`kinds.state`, `internal/plugins/host_viewer_state.go`, v0.4.2-beta.10), so a Scene
-   * without a record here is asked about when Ether told the add-on it was played or rated
+   * without a record here is asked about when Ether told the plugin it was played or rated
    * (`etherTouchedBy`).
    */
   async history(): Promise<Record<string, Watched>> {
@@ -234,7 +234,7 @@ export class ViewerState {
     return out;
   }
 
-  /** Ether's state of these Scenes, 500 a call (`MaxKindStateIDs`). Best-effort: without Ether's answer, the add-on's own records stand. */
+  /** Ether's state of these Scenes, 500 a call (`MaxKindStateIDs`). Best-effort: without Ether's answer, the plugin's own records stand. */
   private async inEther(ids: string[]): Promise<KindItemState[]> {
     const out: KindItemState[] = [];
     for (let i = 0; this.ether && i < ids.length; i += 500) out.push(...(await this.ether.state(ids.slice(i, i + 500)).catch(() => [] as KindItemState[])));

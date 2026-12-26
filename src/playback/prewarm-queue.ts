@@ -87,7 +87,7 @@ export interface PrewarmState {
   version: 1;
   /** Ids finished (prepared, skipped or given up), newest last, at most `PREWARM_DONE_MAX`. */
   done: string[];
-  /** Scenes the job left with a Release that plays now, since the add-on was installed. */
+  /** Scenes the job left with a Release that plays now, since the plugin was installed. */
   prewarmed: number;
   /** Scenes searched with nothing that plays now. */
   nothing: number;

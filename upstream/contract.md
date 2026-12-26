@@ -1,4 +1,4 @@
-# What this add-on relies on from Ether
+# What this plugin relies on from Ether
 
 **Read at Ether v0.4.1** (tag `v0.4.1`, commit `ddf83ae46`, 2026-12-15), but for "New in v0.4.2",
 read at v0.4.2-beta.10 (commit `0e9887a2e`, 2026-12-23): the oldest supported
@@ -6,14 +6,14 @@ read at v0.4.2-beta.10 (commit `0e9887a2e`, 2026-12-23): the oldest supported
 until stable v0.4.2 is out, when every row is read again. `.github/ether-release.sha256` holds its builds.
 
 Each line names where the behaviour is in Ether's source (paths under `internal/` at that tag,
-with the symbol), or where it was measured, and where the add-on depends on it. For each new
+with the symbol), or where it was measured, and where the plugin depends on it. For each new
 stable Ether release the `ether-watch` workflow opens an issue and a draft pull request; adopting
 it means reading the changes since `.github/ether-latest` against every row here and fixing the rows
 that moved, keeping what the oldest supported Ether needs.
 
 ## Loading and running
 
-| Behaviour | Ether source or evidence | Add-on |
+| Behaviour | Ether source or evidence | Plugin |
 |---|---|---|
 | A hosted plugin is one script run in QuickJS; Ether finds a global `handle`. A top-level `export` is a syntax error. | `exportProbe`, `plugins/wasm/js.go` | `src/entry.ts`, `scripts/build.mjs` |
 | The guest has no `URL` or `URLSearchParams`; `TextEncoder`, `atob` and friends may be missing or slow. | Measured on the first install | `httpParts` in `src/qs.ts`, `src/sources/bytes.ts` |
@@ -27,7 +27,7 @@ that moved, keeping what the oldest supported Ether needs.
 
 ## Ether's own routes
 
-| Route | Contract | Source | Add-on |
+| Route | Contract | Source | Plugin |
 |---|---|---|---|
 | Any `/ether/*` error | Status ≥ 400 with `{"error":{"code","message"}}` | `plugins/kit/check.go` | `pluginError` in `src/http.ts` |
 | `/ether/health`, `/ether/view/`, `/ether/action/`, `/ether/job/`, `/ether/schedule/`, `/ether/event`, `/ether/test`, `/ether/configure`, `/ether/options/`, `/ether/v1/setup/`, `/ether/v1/kinds/` | Ether parses the body itself: it must be a JSON object, not a JSON string. A string fails silently (a schedule's `{job}` is ignored), a resolve with "cannot unmarshal string into … KindResolveResponse", since v0.4.1 every settings save with 500, and health (`{status, reason}`; only `attention` and `error` are shown) as Healthy. | `runScheduledCall`, `plugins/events.go`; `configureResponse`, `CheckHealth`, `plugins/install.go` | `forEther` in `src/plugin.ts`, for every `/ether/` route |
@@ -46,12 +46,12 @@ that moved, keeping what the oldest supported Ether needs.
 
 ## The frontend adapter
 
-| Behaviour | Source | Add-on |
+| Behaviour | Source | Plugin |
 |---|---|---|
 | Requests arrive as `/ether/v1/frontend/stash/<path>` | `pluginPath`, `plugins/frontendadapter/adapter.go` | `routeOf` in `src/plugin.ts` |
 | Every path under the mount is relayed, `/stash/ether/…` included, so any Viewer's token reaches `/ether/v1/frontend/stash/ether/…` | `proxyHandler`, `plugins/frontendadapter/proxy.go` | adapter paths go to the Stash routes only (`handle` in `src/plugin.ts`) |
 | The proxy writes the body verbatim, so JSON must leave as an object | Measured on v0.3.15 | `forEther` in `src/plugin.ts` |
-| `auth: "ether_token"`: a sign-in from Connect apps; the client sends it as Bearer or Basic. Ether answers 401 without it, before the add-on. | `authenticate`, `plugins/frontendadapter/auth.go` | `manifest.json` |
+| `auth: "ether_token"`: a sign-in from Connect apps; the client sends it as Bearer or Basic. Ether answers 401 without it, before the plugin. | `authenticate`, `plugins/frontendadapter/auth.go` | `manifest.json` |
 | `X-Ether-Viewer` names the Viewer (numeric id) and `X-Ether-Origin` the address the app used; Ether sets both and never copies a client's | `outboundHeaders`, `plugins/frontendadapter/headers.go` | `viewerOf` in `src/stash/viewer-state.ts`, `src/playback/away.ts` |
 | A `media` reply (`{itemRef, partIndex?, source?}`, no body): Ether serves the Scene at the adapter URL with Range, checking on every request that the Viewer may see it (404 otherwise); `source` opens that source alone | `FrontendMedia`, `plugins/contract.go`; `writeHostMedia`, `plugins/frontendadapter/hostmedia.go` | `/scene/<id>/stream` and Local Scene pictures in `src/stash/routes.ts` |
 | A `blob` reply (`{libraryKey, ref}`) has no `body` key at all (`body: ""` is 502 "invalid blob response"), and Ether checks it against the library only, not the Scene | `writeBlob`, `plugins/frontendadapter/blob.go`; `OpenFrontendBlob`, `app/frontend_adapter.go` | `withoutBodyWhenBlob` in `src/plugin.ts`, `blobReply` in `src/stash/routes.ts` |
@@ -61,7 +61,7 @@ that moved, keeping what the oldest supported Ether needs.
 
 ## Plugin setup (read at v0.4.1)
 
-| Behaviour | Source | Add-on |
+| Behaviour | Source | Plugin |
 |---|---|---|
 | `contributes.setup`: `intro` and `closing`, and `steps` with a title ≤ 60 and a one-paragraph body ≤ 300 (Markdown links), button labels ≤ 40, `fieldHelp` ≤ 120, sentence case, no dashes, `!`, "just", "simply" or "easily". A `waitFor` or `link` step needs a `test`. | `validateSetup`, `plugins/setup.go`; `LintCopy`, `plugins/manifest.go`; `SetupMeta`, `plugins/contract.go` | `manifest.json`; `test/guided-setup.test.ts` |
 | A step's test is `POST <test>` with `{step, fields}` (non-secret fields only), 20 s; Ether reads `{ok, detail, fields}` itself and masks the plugin's known secrets in `detail`. A result changes only when the wizard asks. | `TestSetupStep`, `saveSetupTestResult` | `src/status/guided-setup.ts`, `keyTest` in `src/status/test-button.ts` |
@@ -69,14 +69,14 @@ that moved, keeping what the oldest supported Ether needs.
 | A step's action is `POST /ether/action/<key>` with `{}`; Ether reads `{ok, detail, toast, job}`, `toast` a string. | `RunSetupAction` | `setupBuildAction` in `src/status/guided-setup.ts` |
 | A required step not passed or skipped hides the plugin's libraries and stops their sync. | `SetupBlockers`; `recordAllowsCatalogSync`, `plugins/adapters/kindcatalog.go` | only `stashdb` is required |
 | The drawer's Overview tab always has a "Plugin setup" row ("Continue setup" while a step is neither passed nor skipped) that opens the guided set-up again, on step 1 once every step has passed; a passed step keeps its action's button. Plugin pages are in no menu: only search and links reach them. (v0.4.2-beta.10) | `openSetup`, `InstalledPluginDrawer.tsx`; `SetupWizard.tsx`; `extend-nav.test.tsx` (`web/`) | `SETUP_PLACE` in `src/catalogue/scope.ts` |
-| A `grant: "folders"` step picks the folders the add-on may read (needs `permissions.folders: "read"`) | `validateSetup` | the `folders` step |
+| A `grant: "folders"` step picks the folders the plugin may read (needs `permissions.folders: "read"`) | `validateSetup` | the `folders` step |
 | An `appToken` step makes a Connect apps sign-in for a Viewer; its Server address is the adapter's path prefix (`/stash`), no `/graphql`. | `adapterServerURL`, `admin/connect_apps.go` | `POST /` answered as `/graphql`, `src/stash/routes.ts` |
 | A plugin's frontend adapter starts turned off: until the Owner turns it on in **Apps** (`PUT /api/frontends/{id}/enabled`), its path answers 404 and Connect apps cannot make a sign-in for it ("app unavailable"). | `frontendControl.Toggle`, `app/frontend_admin.go`; `admin/connect_apps.go` | the `stashflow` step links `/apps/plugin:community.fizzwhirl.adult-scenes:stash` |
 | Settings: `multiSelect` with `search`, `advanced` groups, and `visibleWhen: {key, equals \| in}` (#1464, v0.4.1), linted at install | `lintSettingsVisibility`, `plugins/manifest.go` | `settings.schema.json` |
 
 ## Host calls
 
-| Call | What the add-on relies on | Source | Add-on |
+| Call | What the plugin relies on | Source | Plugin |
 |---|---|---|---|
 | `kv.get`, `kv.put`, `kv.delete` | Durable and shared by all instances. 50 MiB and 10,000 keys per plugin, counting 256 bytes per key; a put past either fails with `plugins: storage quota exceeded` and writes nothing. No per-value limit besides that. | `plugins/store.go` (`KVQuotaBytes`, `KVQuotaKeys`, `KVKeyChargeBytes`, `kvPut`), `plugins/contract.go` (`ErrQuotaExceeded`) | `src/storage.ts`, `src/playback/store.ts`, `src/stash/viewer-state.ts` |
 | `kv.list(prefix)` | Every key under the prefix; answers `null`, not `[]`, when nothing matches | `kvList`, `plugins/store.go` (a Go nil slice) | `withKvListFixed` in `src/host.ts` |
@@ -98,7 +98,7 @@ that moved, keeping what the oldest supported Ether needs.
 | `sources.resolve({kind: "usenet_check", candidate, probe?})` | One candidate with `usenetCheck: {available, checked, missing, cached?, playbackFailed?, reason?, checkedAt?}`, per file when `fileIndex` names one, and with `probe: true` its length. Verdicts cached per NZB and file. On request paths 20 a minute per plugin, then `rate_limited`; in background calls (schedules, scheduled jobs) only with `"search+check"`, within the Owner's daily allowance (20 by default; a cached verdict is free). | `ResolveSourcesWithResult`, `DefaultUsenetCheckPerMin`, `isBackgroundCall`, `plugins/host_kinds.go`; `checkUsenetCandidate`, `plugins/adapters/kindresolver_usenet_check.go`; `DefaultPluginUsenetChecksPerDay`, `config/availability.go` | `checkRound` in `src/playback/usenet.ts`, `src/playback/prepare.ts` |
 | `media.probe(source)` | Length and picture size of a source; refused on Viewer and client paths (resolve, pages, adapter requests), so only from jobs and actions | `MediaProbeAllowedPath`, `plugins/host_media.go` | `src/playback/length-check.ts`, `src/local/claim.ts`, `src/local/moves.ts` |
 | `ai.complete` | The Owner's language model (`permissions.ai`), 20 a minute per plugin, 30 s; on adapter search paths see above | `plugins/host_ai.go` (`DefaultAICompletePerMin`, `DefaultAITimeout`) | `src/matching/tiebreak.ts`, `src/playback/pack-ai.ts`, `src/words/model.ts`, `src/model-ledger.ts` |
-| `folders.roots()` and the `plugin.folders.changed` event | The folders the Owner picked for the add-on (#883) | `FoldersRoots`, `plugins/folder_list.go`; `EventPluginFoldersChanged`, `plugins/contract.go` | `src/local/roots.ts` |
+| `folders.roots()` and the `plugin.folders.changed` event | The folders the Owner picked for the plugin (#883) | `FoldersRoots`, `plugins/folder_list.go`; `EventPluginFoldersChanged`, `plugins/contract.go` | `src/local/roots.ts` |
 | `folders.list`, `folders.stat` | Name-sorted pages `{entries, nextCursor, truncated}`; one entry's size and time | `FoldersList`, `plugins/folder_list.go`; `FoldersStat`, `plugins/host.go` | `src/local/scan.ts`, `src/local/claim.ts` |
 | `folders.hashStart`, `folders.hashPoll`, `folders.hashCancel` | A file's `md5` or Stash-compatible `phash` as a job polled across calls and cancelled on timeout | `FoldersHashStart`, `FoldersHashPoll`, `FoldersHashCancel`, `plugins/hash_jobs.go` | `src/local/claim.ts` |
 | `folders.frame` | A frame of a Local file as a PNG blob ref | `FoldersFrame`, `plugins/folder_video.go` | `src/local/frames.ts` |
@@ -107,7 +107,7 @@ that moved, keeping what the oldest supported Ether needs.
 
 Read at v0.4.2-beta.10.
 
-| Behaviour | Source | Add-on |
+| Behaviour | Source | Plugin |
 |---|---|---|
 | `hidden: true` on an upserted item leaves it out of Ether's own browse, search and shelves. `kinds.items`, the adapter's `kinds.browse` and direct reads still have it, so the adapter keeps its own filter. A write without it lists the item again (ether#1801). | `docs/plugin-kinds.md`; checked on a test Ether | `src/local/file-marks.ts` |
 | `allowStereo: true` on a resolve reply lets an automatic Play open its sources read as 3D (ether#1803) | `ResolveAllowStereo`, `plugins/adapters/kindresolver.go` | `resolve` in `src/playback/resolve.ts` |

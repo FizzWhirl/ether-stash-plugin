@@ -148,7 +148,7 @@ export function ageValueCount(asks: AgesAsked[]): number {
 /**
  * A query with its ages written as Ether is asked them (the header's fast form): each as "has a
  * value", an any-of group and exclusions, merged into the query's own. For Ether (`forEther`), and
- * for the add-on's own model of Ether's browse (`browse-match.ts`). The query itself when it asks no age.
+ * for the plugin's own model of Ether's browse (`browse-match.ts`). The query itself when it asks no age.
  */
 export function writeAges(q: KindBrowseQuery): KindBrowseQuery {
   const { ages = [], ...rest } = q;

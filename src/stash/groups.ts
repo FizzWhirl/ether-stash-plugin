@@ -1,11 +1,11 @@
-// StashFlow's Groups: lists of Scenes the add-on makes, shown on StashFlow's Groups tab (hidden by
+// StashFlow's Groups: lists of Scenes the plugin makes, shown on StashFlow's Groups tab (hidden by
 // default: Settings → Interface → Customize Tabs).
 //
 // StashFlow (v1.42/1.43) asks `FindGroups($filter, $group_filter)` and `FindGroup($id)` for
 // `id name date rating100 director synopsis scene_count sub_group_count`, and lists a Group's
 // Scenes with an ordinary `FindScenes` whose `scene_filter.groups` is
 // `{value: [id], modifier: INCLUDES, depth?}`. It cannot create or change a Group, so every Group
-// here is the add-on's own:
+// here is the plugin's own:
 //
 // | Id | Group | Scenes, in this order |
 // |---|---|---|
@@ -18,7 +18,7 @@
 // The first three are **listed** Groups: at most `GROUP_SCENES_MAX` Scene ids, answered as the
 // trending search is (`ScenePlan.order`: one browse by id, in the list's order), so the count is
 // exact and pages are full. Unmatched is a **criteria** Group: it can outgrow any list, so it is the
-// add-on's own criterion `local_scene` (the indexed `localScene` field, `sceneQuery`), put into the
+// plugin's own criterion `local_scene` (the indexed `localScene` field, `sceneQuery`), put into the
 // request's criteria. **A listed Group's own order wins** over the request's sort (StashFlow sends
 // its usual Scene sort with a Group); the request's other criteria still narrow the Group.
 //
@@ -51,7 +51,7 @@ export const PREPARED_GROUP = "prepared";
 export const FAVOURITES_GROUP = "fav-newest";
 /** Every Local Scene (local library, ticket 05; grilling decision 20). */
 export const UNMATCHED_GROUP = "unmatched";
-/** Every Scene of a Catalogue source with a Local file (#123): the add-on's `local_matched` criterion. */
+/** Every Scene of a Catalogue source with a Local file (#123): the plugin's `local_matched` criterion. */
 export const MATCHED_GROUP = "matched";
 /** A listed Group holds at most this many Scenes (Ether's bound on one browse's ids is 256). */
 export const GROUP_SCENES_MAX = 200;
@@ -79,7 +79,7 @@ export interface Group {
   list?: () => Promise<string[]>;
   /** Only Available Scenes. */
   available?: boolean;
-  /** The add-on's own criteria for its Scenes, and for the Scenes outside it (Unmatched; Matched files refuses it). */
+  /** The plugin's own criteria for its Scenes, and for the Scenes outside it (Unmatched; Matched files refuses it). */
   criteria?: { within: Record<string, unknown>; outside: Record<string, unknown> };
 }
 
@@ -430,7 +430,7 @@ function asksForOnesWith(criterion: unknown): boolean {
 
 /**
  * `FindGroups`: the Groups whose name holds `filter.q`, by name when sorted so, else in the default
- * order, one page of them. `criteria` (`group_filter`): the add-on's Groups have no Tags, Performers or
+ * order, one page of them. `criteria` (`group_filter`): the plugin's Groups have no Tags, Performers or
  * Studio of their own, so asked for those of one (StashFlow's Tag, Performer and Studio pages) there are
  * none. Its other criteria are not read.
  */

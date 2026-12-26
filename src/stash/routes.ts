@@ -158,7 +158,7 @@ export async function stashRoute(host: Host, request: AdapterRequest, options: G
   if ((path === "/graphql" || path === "/") && method === "POST") {
     const answerBy = viewerAnswerBy(headerOf(request.headers, "x-ether-deadline"), Date.now());
     const reply = await answer(host, parseBody(request.body), { viewer: viewerOf(request.headers), away: isAway(originHeader(request.headers)), answerBy, ...options });
-    // Set-up step 5: an app reached this add-on with a token Ether accepted (`status/setup.ts`).
+    // Set-up step 5: an app reached this plugin with a token Ether accepted (`status/setup.ts`).
     // Free once recorded: no stored read or write on the requests that follow.
     await noteSetup(host, APP_SERVED);
     // Once a day, the Viewer's touches in Ether's own apps, read after the answer is built (`scope/ether-touches.ts`).
@@ -222,7 +222,7 @@ export async function stashRoute(host: Host, request: AdapterRequest, options: G
       const item = await visibleScene().catch(() => null);
       if (item) await askForReleases(host, item);
     }
-    // Ether serves the bytes here itself (`media`): it checks the Scene is this add-on's and the
+    // Ether serves the bytes here itself (`media`): it checks the Scene is this plugin's and the
     // viewer may see it (404 otherwise), and every Range request re-authenticates, so a long
     // Scene seeks after the 2-minute life of a ticket. Until 2026-11-25 this looked the Scene up
     // twice and redirected to a ticket.

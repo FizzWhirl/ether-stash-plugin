@@ -1,4 +1,4 @@
-// A library Rule and StashFlow's Scene counts (live 2026-12-01, add-on b2b6547 on Ether v0.3.28).
+// A library Rule and StashFlow's Scene counts (live 2026-12-01, plugin b2b6547 on Ether v0.3.28).
 //
 // Live had one Owner Rule (hide when `oldestFemale` is `<40`): Ether's own total of what the Viewer
 // can see was 167,427 of 993,703 Scenes. StashFlow's count was 993,703 sorted by the number of

@@ -1,4 +1,4 @@
-// StashFlow's Groups tab: the add-on's own Groups (`src/stash/groups.ts`), listed by FindGroups and
+// StashFlow's Groups tab: the plugin's own Groups (`src/stash/groups.ts`), listed by FindGroups and
 // FindGroup, and each Group's Scenes through FindScenes' `scene_filter.groups`.
 
 import assert from "node:assert/strict";
@@ -111,7 +111,7 @@ describe("StashFlow's Groups", () => {
   });
 
   // StashFlow's Tag, Performer and Studio pages have a Groups tab each: it listed every Group.
-  it("lists none for a Tag's, Performer's or Studio's page: the add-on's Groups have none of their own", async () => {
+  it("lists none for a Tag's, Performer's or Studio's page: the plugin's Groups have none of their own", async () => {
     const { host } = await setUp();
     for (const field of ["tags", "performers", "studios"]) {
       const r = await ask(host, "FindGroups", { filter: {}, group_filter: { [field]: { value: ["x"], modifier: "INCLUDES", depth: 0 } } });

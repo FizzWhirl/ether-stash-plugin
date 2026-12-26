@@ -97,12 +97,12 @@ describe("the Test button", () => {
 
   it("mid set-up with a working key, is ok and names the step the Status page says is next", async () => {
     const h = install();
-    assert.deepEqual(await test(h), { ok: true, message: "Next is Choose what to import, in the add-on's setup, on its Overview tab." });
+    assert.deepEqual(await test(h), { ok: true, message: "Next is Choose what to import, in the plugin's setup, on its Overview tab." });
     const next = async () => (await page(h)).data.setup.find((r) => r.value !== "Done")!.label;
     assert.equal(await next(), "2. Choose what to import");
 
     put(h, "setup/progress", { v: 1, key: "accepted", buildStarted: 1, buildFinished: 2, indexerAnswered: 3 });
-    assert.deepEqual(await test(h), { ok: true, message: "Next is Connect an app, in the add-on's setup, on its Overview tab." });
+    assert.deepEqual(await test(h), { ok: true, message: "Next is Connect an app, in the plugin's setup, on its Overview tab." });
     assert.equal(await next(), "5. Connect an app");
   });
 
@@ -121,7 +121,7 @@ describe("the Test button", () => {
     const h = install();
     put(h, "setup/progress", { v: 1, key: "accepted", indexerAnswered: 3, stashflowServed: 4, scenePlayed: 5, finished: 5 });
     const answer = await test(h);
-    assert.match(answer.message, /^Nothing is built yet\. Press Build the Catalogue in the add-on's setup, on its Overview tab/);
+    assert.match(answer.message, /^Nothing is built yet\. Press Build the Catalogue in the plugin's setup, on its Overview tab/);
     assert.equal(answer.message, (await page(h)).data.summary);
   });
 
@@ -144,7 +144,7 @@ describe("the Test button", () => {
     await h.kv.put("x", "x".repeat(92_000));
     const answer = await test(h);
     assert.equal(answer.ok, true, "a warning, not a failure");
-    assert.match(answer.message, /^This add-on's storage is 9\d% full\. Once it is full, its oldest Releases are dropped, and found again when played\. Storage: /);
+    assert.match(answer.message, /^This plugin's storage is 9\d% full\. Once it is full, its oldest Releases are dropped, and found again when played\. Storage: /);
     const status = await page(h);
     assert.equal(answer.message, status.data.attention[0]!.value);
     assert.equal(status.data.summary, "4,321 Scenes Available, synced 12 minutes ago. See Needs attention.");
@@ -170,7 +170,7 @@ describe("the Test button", () => {
     put(h, "catalogue/state", { version: 1, scenesSince: null, editsSince: null, run: null, lastFinished: null, lastError: { failure: "unreachable", message: "StashDB: timeout", at: "2026-11-20T10:00:00Z" } });
     const answer = await test(h);
     assert.equal(answer.ok, false);
-    assert.match(answer.message, /^StashDB did not answer .+ This add-on's storage is 9\d% full\. .+ keys\.$/);
+    assert.match(answer.message, /^StashDB did not answer .+ This plugin's storage is 9\d% full\. .+ keys\.$/);
     const rows = (await page(h)).data.attention.map((r) => r.value);
     assert.equal(answer.message, rows.join(" "), "the Status page's two rows");
     // A scan held back is the page's row and health's reason, not Test's: only storage is appended.
@@ -185,7 +185,7 @@ describe("the Test button", () => {
     const tag = await test(setUp({ ...world, settings: { excludeTags: ["Virtual Reality", "Virtul Realty"] } }));
     assert.deepEqual(tag, { ok: false, message: `${WORKING} What to import: Tags StashDB does not know: Virtul Realty. Check the spelling.` });
     const studio = await test(install({ ...world, settings: { excludeStudios: ["Vixn"] } }));
-    assert.deepEqual(studio, { ok: false, message: "Next is Choose what to import, in the add-on's setup, on its Overview tab. What to import: Studios StashDB does not know: Vixn. Check the spelling." });
+    assert.deepEqual(studio, { ok: false, message: "Next is Choose what to import, in the plugin's setup, on its Overview tab. What to import: Studios StashDB does not know: Vixn. Check the spelling." });
   });
 
   it("names no button or page that has moved", async () => {

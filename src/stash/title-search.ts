@@ -184,7 +184,7 @@ async function windowOf(source: Source, offset: number, count: number, limit: nu
 /**
  * The Local Scenes the words as typed find (live trial 2026-11-27). A Local Scene is named after
  * its file and has few Tags, so a word of its title read as a Tag ("beach": StashDB's Tag Beach)
- * left it out of the search. One browse of the add-on's own Scenes (`localScene`, a small facet),
+ * left it out of the search. One browse of the plugin's own Scenes (`localScene`, a small facet),
  * asked only when the reading changed the search and the library has Local Scenes.
  */
 async function localScenesTyped(host: Host, plain: ScenePlan, random: boolean, hasLocalScenes: (() => Promise<boolean>) | undefined): Promise<Item[]> {
