@@ -1,6 +1,6 @@
 # Issue tracker: GitHub
 
-Specs, tickets and bugs for this repo are GitHub issues in `FizzWhirl/ether-stash-plugin`, and
+Specs, tickets and bugs for this repo are GitHub issues in `FizzWhirl/ether-adult-scenes-plugin`, and
 work lands through pull requests. Use the `gh` CLI for all of it. (Until 2026-12-09 tickets were
 files under `.scratch/<feature>/issues/`; those files stay as the record of finished work.)
 

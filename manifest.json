@@ -20,7 +20,7 @@
       "url": "https://github.com/FizzWhirl"
     },
     "license": "MIT",
-    "repo": "https://github.com/FizzWhirl/ether-stash-plugin",
+    "repo": "https://github.com/FizzWhirl/ether-adult-scenes-plugin",
     "runtime": {
       "kind": "hosted",
       "entry": "dist/plugin.js",
@@ -664,7 +664,7 @@
           {
             "key": "stashflow",
             "title": "Connect an app",
-            "body": "[Turn Stash on](/ether/apps/plugin:community.fizzwhirl.adult-scenes:stash) and create a sign-in. StashFlow: add it as a server. Kodi: [see guide](https://github.com/FizzWhirl/ether-stash-plugin/blob/main/docs/user-guide.md#connecting-kodi). Vela needs only the Scenes library's Show in apps.",
+            "body": "[Turn Stash on](/ether/apps/plugin:community.fizzwhirl.adult-scenes:stash) and create a sign-in. StashFlow: add it as a server. Kodi: [see guide](https://github.com/FizzWhirl/ether-adult-scenes-plugin/blob/main/docs/user-guide.md#connecting-kodi). Vela needs only the Scenes library's Show in apps.",
             "appToken": "stash",
             "test": "/ether/v1/setup/connected",
             "waitFor": true,
