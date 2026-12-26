@@ -1922,5 +1922,8 @@ Performer, Studio or Tag take StashDB ids only. No kind item field or manifest p
 - **Costs found late:** a blob read is 0.2 ms, not 0.05, so reads that lie near each other are one; titles, term rows and names are most of the size.
 - **Tag words are left to the Tags** (`tag-words.ts`): the words of the 14 Tags a Scene has were a quarter of the first format. A word of more than four Tags is kept whole, as uniting so many lists is slower.
 - **Not met:** the first page after a restart, for four kinds of list (spec, "The index as built"). Pages, size and memory are.
+- **With the lists on it (#228, #229, #224, #230):** a page of 40 Scenes not held reads the plugin's storage 26 times at most, ten of them the index's (its list of parts, and whose turn it is to change it). Kept in blobs it loses nothing, where the in-memory one had lost Scenes Ether held: a test of the Merge then lists a pair once.
+- **Twins and the Merge differ in one case:** the index hides a ThePornDB Scene when one StashDB Scene has its day, title, Studio and a Performer (`index/twins.ts`); the Merge (`strictTwin`) is also unsure when StashDB has a second of that day, Studio and Performer by another title.
+- **Room:** the walk stops at the quota less 256 MiB, 805 MB of the 1 GiB, which counts parts replaced in the last half hour: about 3.9M Scenes.
 - **For whoever asks:** a page of ids alone is quicker sorted by `released` than with no sort, which reads each title. `values` and a merge of 65,536 rows (68 s) are for Background work.
 - No kind item field or manifest permission added.

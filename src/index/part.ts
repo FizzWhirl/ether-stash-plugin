@@ -447,10 +447,17 @@ export class Part {
         if (high[byId[mid]!]! < want) a = mid + 1;
         else b = mid;
       }
-      for (; a < hi && high[byId[a]!] === want; a++) {
-        const row = byId[a]!;
-        if (this.id(row) === ids[i]) found(i, row);
+      // Those that begin alike are in order of the whole id: mostly there is one, but ids counted up all do.
+      const like = (at: number): boolean => at < hi && high[byId[at]!] === want;
+      if (like(a + 1)) {
+        let end = hi;
+        while (a < end) {
+          const mid = (a + end) >>> 1;
+          if (high[byId[mid]!]! <= want && this.id(byId[mid]!) < ids[i]!) a = mid + 1;
+          else end = mid;
+        }
       }
+      if (like(a) && this.id(byId[a]!) === ids[i]) found(i, byId[a]!);
     }
   }
   sign(row: number): number {

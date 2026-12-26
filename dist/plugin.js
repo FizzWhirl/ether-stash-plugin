@@ -891,15 +891,15 @@
         out.push(await one(http3, batch[0]));
         continue;
       }
-      let answers2 = null;
+      let answers = null;
       let failed = null;
       try {
-        answers2 = await many.call(http3, batch, { concurrency: FETCH_MANY_CONCURRENCY });
+        answers = await many.call(http3, batch, { concurrency: FETCH_MANY_CONCURRENCY });
       } catch (caught) {
         failed = asError(caught);
       }
       batch.forEach((_, i) => {
-        const answer4 = answers2?.[i];
+        const answer4 = answers?.[i];
         if (failed || !answer4) out.push({ error: failed ?? new Error("http.fetchMany gave no answer for this request") });
         else if (answer4.error) out.push({ error: faultError(answer4.error) });
         else out.push({ response: answer4 });
@@ -937,9 +937,9 @@
     const flush = async () => {
       const taken = waiting2;
       waiting2 = [];
-      const answers2 = await fetchAll(http3, taken.map((w) => w.request)).catch((caught) => taken.map(() => ({ error: asError(caught) })));
+      const answers = await fetchAll(http3, taken.map((w) => w.request)).catch((caught) => taken.map(() => ({ error: asError(caught) })));
       taken.forEach((w, i) => {
-        const a = answers2[i];
+        const a = answers[i];
         if (a.error) w.reject(a.error);
         else w.resolve(a.response);
       });
@@ -959,9 +959,9 @@
       const along = waiting2;
       waiting2 = null;
       if (!along) return fetchAll(http3, requests);
-      const answers2 = await fetchAll(http3, [...requests, along.request]);
-      along.settle(answers2.pop());
-      return answers2;
+      const answers = await fetchAll(http3, [...requests, along.request]);
+      along.settle(answers.pop());
+      return answers;
     };
     const response = (answer4) => {
       if (answer4.error) throw answer4.error;
@@ -1541,9 +1541,9 @@
         until(at) {
           const perf = globalThis.performance;
           const real = perf ? () => perf.now() : Date.now;
-          const begun2 = real();
+          const begun3 = real();
           const ms = at - Date.now();
-          while (Date.now() < at && real() - begun2 < ms) {
+          while (Date.now() < at && real() - begun3 < ms) {
           }
         },
         /** Waits this long for another request's work (`lookups/lookups.ts`, `waitForFetch`): a spin here; tests let the other request run. */
@@ -2952,15 +2952,15 @@
       if (p.career_start_year && year3 <= p.career_start_year) debut = true;
     }
     const out = {};
-    const put = (key, set) => {
+    const put2 = (key, set) => {
       if (set.size > 0) out[key] = [...set].slice(0, MAX_LIST_VALUES);
     };
-    put("ages", ages);
-    put("hair", hair);
-    put("eyes", eyes);
-    put("ethnicity", ethnicity);
-    put("country", country);
-    put("breasts", breasts);
+    put2("ages", ages);
+    put2("hair", hair);
+    put2("eyes", eyes);
+    put2("ethnicity", ethnicity);
+    put2("country", country);
+    put2("breasts", breasts);
     out.debuts = debut ? "yes" : "no";
     return out;
   }
@@ -3713,6 +3713,10 @@
     }
     return out.subarray(0, c);
   }
+  function among(all, none3, n2) {
+    const must = all.filter((s) => s !== ALL);
+    return must.length <= 1 && none3.every((s) => s.length === 0) ? must[0] ?? ALL : both(all, none3, n2).rows;
+  }
   function both(all, none3, n2) {
     if (none3.includes(ALL)) return { rows: NONE, count: 0 };
     const must = all.filter((s) => s !== ALL);
@@ -3843,8 +3847,53 @@
     }
   });
 
+  // src/index/kept.ts
+  var Kept, keptColumns, keptAnswers;
+  var init_kept = __esm({
+    "src/index/kept.ts"() {
+      "use strict";
+      init_instance_memory();
+      init_rows();
+      Kept = class {
+        constructor(most, sizeOf) {
+          this.kept = /* @__PURE__ */ new Map();
+          this.bytes = 0;
+          this.most = most;
+          this.sizeOf = sizeOf;
+        }
+        get(key) {
+          const value = this.kept.get(key);
+          if (value !== void 0) {
+            this.kept.delete(key);
+            this.kept.set(key, value);
+          }
+          return value;
+        }
+        set(key, value) {
+          const had = this.kept.get(key);
+          if (had !== void 0) this.drop(key, had);
+          this.kept.set(key, value);
+          this.bytes += this.cost(key, value);
+          for (const [oldest, was] of this.kept) {
+            if (this.bytes <= this.most) break;
+            this.drop(oldest, was);
+          }
+        }
+        drop(key, was) {
+          this.kept.delete(key);
+          this.bytes -= this.cost(key, was);
+        }
+        cost(key, value) {
+          return key.length * 2 + 100 + this.sizeOf(value);
+        }
+      };
+      keptColumns = instanceMemory(() => new Kept(64 << 20, (v) => v.byteLength));
+      keptAnswers = instanceMemory(() => new Kept(24 << 20, ({ rows: rows2 }) => rows2 === ALL ? 0 : rows2.byteLength));
+    }
+  });
+
   // src/index/terms.ts
-  function termOf(field, value) {
+  function begin(field) {
     let a = 2166136261;
     let b = 2654435761;
     for (let i = 0; i < field.length; i++) {
@@ -3853,8 +3902,13 @@
       b = Math.imul(b ^ c, 1540483477);
       b ^= b >>> 15;
     }
-    a = Math.imul(a ^ 65535, 16777619);
-    b = Math.imul(b ^ 65535, 1540483477);
+    const listed3 = LISTED_FIELDS.indexOf(field);
+    return [Math.imul(a ^ 65535, 16777619), Math.imul(b ^ 65535, 1540483477), listed3 < 0 ? 2147483648 : listed3 * 536870912, listed3 < 0 ? 1 : 3];
+  }
+  function termOf(field, value) {
+    let start = begun.get(field);
+    if (!start) begun.set(field, start = begin(field));
+    let [a, b] = start;
     for (let i = 0; i < value.length; i++) {
       const c = value.charCodeAt(i);
       a = Math.imul(a ^ c, 16777619);
@@ -3864,16 +3918,28 @@
     a = Math.imul(a ^ a >>> 16 ^ b, 2246822507);
     b = Math.imul(b ^ b >>> 13 ^ a, 3266489909);
     const high = (a ^ a >>> 13) >>> 0;
-    const listed3 = LISTED_FIELDS.indexOf(field);
-    return (listed3 < 0 ? 2147483648 + (high >>> 1) : listed3 * 536870912 + (high >>> 3)) * HIGH + ((b ^ b >>> 16) >>> 11);
+    return (start[2] + (high >>> start[3])) * HIGH + ((b ^ b >>> 16) >>> 11);
   }
-  var HIGH, LISTED_SPAN, DATES, NUMBERS, TEXTS, PEOPLE2, OTHER, LOOK_GENDERS, genderKept, BY_GENDER, saysByGender, forGender, personKept, anyOf, OWN_STASH_ID_NOT, TWIN, LISTED_ALL_THE_SAME;
+  var HIGH, begun, Terms, LISTED_SPAN, DATES, NUMBERS, TEXTS, PEOPLE2, OTHER, LOOK_GENDERS, genderKept, BY_GENDER, saysByGender, forGender, personKept, anyOf, OWN_STASH_ID_NOT, TWIN, LISTED_ALL_THE_SAME;
   var init_terms = __esm({
     "src/index/terms.ts"() {
       "use strict";
       init_item();
       init_row();
       HIGH = 2 ** 21;
+      begun = /* @__PURE__ */ new Map();
+      Terms = class {
+        constructor() {
+          this.known = /* @__PURE__ */ new Map();
+        }
+        of(field, value) {
+          let values = this.known.get(field);
+          if (!values) this.known.set(field, values = /* @__PURE__ */ new Map());
+          let term = values.get(value);
+          if (term === void 0) values.set(value, term = termOf(field, value));
+          return term;
+        }
+      };
       LISTED_SPAN = 2 ** 50;
       DATES = /* @__PURE__ */ new Set(["production"]);
       NUMBERS = /* @__PURE__ */ new Set([
@@ -4006,14 +4072,16 @@
     if (ids <= MANY_IDS) plan.key = JSON.stringify([asked2, text3, excludeQuery, [...listed3].sort()]);
     return plan;
   }
-  function rowsOf(state, i, atom, places) {
+  function rowsOf(asked2, atom) {
+    const { state, i, own, places } = asked2;
     const part = state.parts[i];
     const { n: n2 } = part;
+    const term = (t) => state.term(i, t, own.get(t));
     switch (atom.is) {
       case "term":
-        return state.term(i, atom.term);
+        return term(atom.term);
       case "without":
-        return both([state.term(i, atom.term)], atom.others.map((t) => state.term(i, t)), n2).rows;
+        return among([term(atom.term)], atom.others.map(term), n2);
       case "range":
         return part.range(atom.field, atom.lo, atom.hi);
       case "released":
@@ -4021,39 +4089,49 @@
       case "undated":
         return part.undated;
       case "year":
-        if (!part.head.follows.includes("year")) return part.range("year", atom.lo, atom.hi);
-        return atom.lo > atom.hi || atom.hi < 100 ? NONE : part.releasedFrom(atom.lo < 100 ? -Infinity : yearStart(atom.lo), atom.hi > 9999 ? Infinity : yearStart(atom.hi + 1) - 1);
+        return part.range("year", atom.lo, atom.hi);
       case "words":
-        return both(atom.words.map(({ word, starts }) => part.word(word, starts).anywhere), [], n2).rows;
+        return among(atom.words.map((w) => state.word(i, w).anywhere), [], n2);
       case "ids": {
-        const own = Uint16Array.from(places(atom.ids).get(i) ?? []);
+        const rows2 = Uint16Array.from(places(atom.ids).get(i) ?? []);
         const not = part.term(OWN_STASH_ID_NOT);
-        return not === NONE ? own : union([both([own], [not], n2).rows, ...atom.ids.map((id) => part.term(termOf("stashId", id)))], n2);
+        return not === NONE ? rows2 : union([among([rows2], [not], n2), ...part.terms(atom.ids.map((id) => termOf("stashId", id))).values()], n2);
       }
       case "not":
-        return both([], atom.any.map((a) => rowsOf(state, i, a, places)), n2).rows;
+        return among([], atom.any.map((a) => rowsOf(asked2, a)), n2);
     }
   }
-  function passing(host, state, i, plan, places) {
-    const memory = answers(host);
-    const key = plan.key && `${state.entries[i].head[0]}/${state.marked(i)?.key ?? ""}/${plan.key}`;
-    const known2 = key && memory.get(key);
-    if (known2) return known2;
-    const { n: n2 } = state.parts[i];
+  function setsOf(state, i, plan, places) {
+    const part = state.parts[i];
+    if (plan.all.some((any) => any.length === 1 && any[0].is === "ids" && part.term(OWN_STASH_ID_NOT) === NONE && !places(any[0].ids).has(i))) return null;
+    const terms = termsIn([...plan.all.flat(), ...plan.none]);
+    part.look(terms);
+    if (plan.all.some((any) => any.every((a) => a.is === "term" && !state.hasTerm(i, a.term)))) return null;
+    const asked2 = { state, i, places, own: part.terms(terms) };
     const all = [];
-    let rows2;
     for (const any of plan.all) {
-      const one2 = union(any.map((a) => rowsOf(state, i, a, places)), n2);
-      if (one2 !== ALL && one2.length === 0) {
-        rows2 = NONE;
-        break;
-      }
+      const one2 = union(any.map((a) => rowsOf(asked2, a)), part.n);
+      if (one2 !== ALL && one2.length === 0) return null;
       all.push(one2);
     }
-    rows2 ??= both(all, plan.none.map((a) => rowsOf(state, i, a, places)), n2).rows;
-    if (rows2 !== ALL && rows2.byteLength < rows2.buffer.byteLength) rows2 = rows2.slice();
-    if (key) memory.set(key, rows2);
-    return rows2;
+    return { all, none: plan.none.map((a) => rowsOf(asked2, a)) };
+  }
+  function passing(state, i, plan, places) {
+    const sets = setsOf(state, i, plan, places);
+    return sets ? among(sets.all, sets.none, state.parts[i].n) : NONE;
+  }
+  function keptAnswer(host, state, i, question, make) {
+    if (question === void 0) return make();
+    const memory = keptAnswers(host);
+    const key = `${state.entries[i].head[0]}/${state.said(i)}/${question}`;
+    let answer4 = memory.get(key);
+    if (!answer4) {
+      answer4 = make();
+      const { rows: rows2, count: count3 } = answer4;
+      if (rows2 !== ALL && rows2.byteLength < rows2.buffer.byteLength) answer4 = { rows: rows2.slice(), count: count3 };
+      memory.set(key, answer4);
+    }
+    return answer4;
   }
   function matchesOf(host, state, ask2) {
     const known2 = /* @__PURE__ */ new Map();
@@ -4065,15 +4143,19 @@
     const listed3 = ask2.listed ?? [];
     const plan = planOf(ask2.query, listed3);
     const own = new Map(Object.entries(ask2.sources ?? {}).map(([source, any]) => [source, any.map((q) => planOf(q, listed3))]));
+    const isAll = plan.all.length + plan.none.length === 0;
     let count3 = 0;
     const parts = state.parts.map((part, i) => {
       const of = ask2.sources ? own.get(state.entries[i].source) : [];
-      const off = state.unlisted(i);
-      if (!of || part.n === off.count) return { rows: NONE, count: 0 };
-      const all = [passing(host, state, i, plan, places)];
-      if (all[0] !== ALL && all[0].length === 0) return { rows: NONE, count: 0 };
-      if (of.length > 0) all.push(union(of.map((p) => passing(host, state, i, p, places)), part.n));
-      const found2 = both(all, [off.rows], part.n);
+      if (!of || part.n === 0) return { rows: NONE, count: 0 };
+      const question = plan.key !== void 0 && of.every((p) => p.key !== void 0) ? [plan, ...of].map((p) => p.key).join("|") : void 0;
+      const found2 = isAll && of.length === 0 ? state.shown(i) : keptAnswer(host, state, i, question, () => {
+        const sets = setsOf(state, i, plan, places);
+        if (!sets) return { rows: NONE, count: 0 };
+        const { all, none: none3 } = sets;
+        if (of.length > 0) all.push(union(of.map((p) => keptAnswer(host, state, i, p.key, () => ({ rows: passing(state, i, p, places), count: 0 })).rows), part.n));
+        return both(all, [...none3, state.unlisted(i)], part.n);
+      });
       count3 += found2.count;
       return found2;
     });
@@ -4086,12 +4168,18 @@
     matches2.parts.forEach(({ rows: rows2, count: count3 }, i) => {
       if (count3 === 0) return;
       const part = state.parts[i];
-      asked2.forEach((any, at) => {
-        if (any.length === 0) return;
-        const [one2] = any;
-        if (rows2 === ALL && any.length === 1 && one2.is === "term" && !state.marked(i)) counts2[at] += part.termCount(one2.term);
-        else counts2[at] += overlap(rows2, count3, union(any.map((a) => rowsOf(state, i, a, places)), part.n), part.n);
-      });
+      for (let from = 0; from < asked2.length; from += GROUPS_AT_ONCE) {
+        const groups2 = asked2.slice(from, from + GROUPS_AT_ONCE);
+        const simple = (any) => rows2 === ALL && any.length === 1 && any[0].is === "term" && !state.marked(i);
+        part.look(groups2.flatMap(termsIn));
+        const own = part.terms(groups2.flatMap((any) => simple(any) ? [] : termsIn(any)));
+        groups2.forEach((any, at) => {
+          if (any.length === 0) return;
+          const [one2] = any;
+          if (simple(any) && one2.is === "term") counts2[from + at] += part.termCount(one2.term);
+          else counts2[from + at] += overlap(rows2, count3, union(any.map((a) => rowsOf({ state, i, own, places }, a)), part.n), part.n);
+        });
+      }
     });
     return counts2;
   }
@@ -4119,45 +4207,20 @@
     }
     return { values, counts: counts2, next: share < SHARES ? share : null };
   }
-  var clean, shownGenders, MANY_IDS, yearStart, KEPT_BYTES, Answers, sizeOf, answers, SHARES, SHARE_MS;
+  var clean, shownGenders, MANY_IDS, termsIn, GROUPS_AT_ONCE, SHARES, SHARE_MS;
   var init_match = __esm({
     "src/index/match.ts"() {
       "use strict";
-      init_instance_memory();
       init_browse_match();
+      init_kept();
       init_row();
       init_rows();
       init_terms();
       clean = (values) => [...new Set((values ?? []).map((v) => v.trim()).filter((v) => v !== ""))];
       shownGenders = (listed3) => LOOK_GENDERS.filter((g) => showsLooks(g, listed3));
       MANY_IDS = 50;
-      yearStart = (y) => Date.UTC(y, 0, 1) / 1e3;
-      KEPT_BYTES = 24 << 20;
-      Answers = class {
-        constructor() {
-          this.kept = /* @__PURE__ */ new Map();
-          this.bytes = 0;
-        }
-        get(key) {
-          const rows2 = this.kept.get(key);
-          if (rows2 !== void 0) {
-            this.kept.delete(key);
-            this.kept.set(key, rows2);
-          }
-          return rows2;
-        }
-        set(key, rows2) {
-          this.kept.set(key, rows2);
-          this.bytes += sizeOf(key, rows2);
-          for (const [oldest, was] of this.kept) {
-            if (this.bytes <= KEPT_BYTES) break;
-            this.kept.delete(oldest);
-            this.bytes -= sizeOf(oldest, was);
-          }
-        }
-      };
-      sizeOf = (key, rows2) => key.length * 2 + 100 + (rows2 === ALL ? 0 : rows2.byteLength);
-      answers = instanceMemory(() => new Answers());
+      termsIn = (atoms) => atoms.flatMap((a) => a.is === "term" ? [a.term] : a.is === "without" ? [a.term, ...a.others] : a.is === "not" ? termsIn(a.any) : []);
+      GROUPS_AT_ONCE = 200;
       SHARES = 64;
       SHARE_MS = 1500;
     }
@@ -4817,7 +4880,7 @@
       IMAGE_TIMEOUT_MS = 5e3;
       blobsOf = instanceMemory(() => /* @__PURE__ */ new Map());
       groupKey = (id) => `images/${id.slice(0, 2)}`;
-      blobRef = (put) => typeof put === "string" ? put : put?.blob ?? put?.ref;
+      blobRef = (put2) => typeof put2 === "string" ? put2 : put2?.blob ?? put2?.ref;
       LOGO_WIDTH = 640;
       logoEntry = (svgId) => `svg${SVG_CLEANER_VERSION}:${svgId}`;
       REFUSED = `refused:svg-clean-${SVG_CLEANER_VERSION}`;
@@ -4897,9 +4960,9 @@
       })();
       textOf = (bytes) => bytes.length === 0 ? "" : decoder(bytes);
       B64 = (() => {
-        const letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        const letters2 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
         const pairs = new Uint16Array(4096);
-        for (let i = 0; i < 4096; i++) pairs[i] = letters.charCodeAt(i >> 6) | letters.charCodeAt(i & 63) << 8;
+        for (let i = 0; i < 4096; i++) pairs[i] = letters2.charCodeAt(i >> 6) | letters2.charCodeAt(i & 63) << 8;
         return pairs;
       })();
       FileWriter = class {
@@ -5021,9 +5084,138 @@
     }
   });
 
+  // src/index/letters.ts
+  function lettersOf(text3, from) {
+    const { length } = text3;
+    let count3 = 0;
+    let c = text3.charCodeAt(from);
+    for (let i = from; i < length; ) {
+      if (c > 127 || count3 > 4e3) {
+        const rest = utf8Encode(text3.slice(i));
+        const all = new Uint8Array(count3 + 1 + rest.length);
+        all.set(letters.subarray(0, count3));
+        all[count3] = PLAIN;
+        all.set(rest, count3 + 1);
+        return all;
+      }
+      const second = text3.charCodeAt(i + 1);
+      const pieces = second < 128 ? STARTING[c * 128 + second] : void 0;
+      let code = c;
+      let size = 1;
+      if (pieces) {
+        for (const [piece, own] of pieces) {
+          if (piece.length > 2 && !text3.startsWith(piece, i)) continue;
+          code = own;
+          size = piece.length;
+          break;
+        }
+      }
+      letters[count3++] = code;
+      i += size;
+      c = size === 1 ? second : text3.charCodeAt(i);
+    }
+    return letters.subarray(0, count3);
+  }
+  function textsOf(data) {
+    const from = new Texts(data);
+    const out = [];
+    while (!from.done) out.push(from.read());
+    return out;
+  }
+  var PIECES, FIRST_PIECE, PLAIN, SAYS, STARTING, Bytes, letters, Texts;
+  var init_letters = __esm({
+    "src/index/letters.ts"() {
+      "use strict";
+      init_bytes();
+      init_bytes2();
+      PIECES = " a| and| b| c| d| f| g| h| in | l| m|ver| o| p| r| s| t| the| w|a |ab|ac|al|an|and |ar|as|at|be|bi|bl|ch|all|ck|co|d |de|di|e |ea|ed|ee|el|en|er|es|et|you|fo|fu|g |ge|gh|her |ho|ers|ent|ic|ie|il|in|ing|ing |ion|ir|is|ist|it|ith |jo|k |ke|ki|l |la|le|li|ll|lo|m |ma|me|my |n |na|ne|ng|o |oc|of|om|on|oo|or|ot|ou|r |ra|re|er |ri|ro|ed |s |sa|se|sh|ss|st|ay|t |ta|te|th|the |ti|to|ts|uc|un|ur|us|ut|ve|out|with|y ".split("|");
+      FIRST_PIECE = 128;
+      PLAIN = 255;
+      SAYS = Array.from({ length: PLAIN }, (_, i) => i < FIRST_PIECE ? String.fromCharCode(i) : PIECES[i - FIRST_PIECE] ?? "");
+      STARTING = new Array(128 * 128);
+      PIECES.map((p, i) => [p, FIRST_PIECE + i]).sort((a, b) => b[0].length - a[0].length).forEach((p) => {
+        const start = p[0].charCodeAt(0) * 128 + p[0].charCodeAt(1);
+        STARTING[start] = [...STARTING[start] ?? [], p];
+      });
+      Bytes = class {
+        constructor() {
+          this.data = new Uint8Array(1024);
+          this.size = 0;
+        }
+        room(more) {
+          if (this.size + more <= this.data.length) return;
+          const larger = new Uint8Array(Math.max(this.size + more, this.data.length * 2));
+          larger.set(this.data.subarray(0, this.size));
+          this.data = larger;
+        }
+        add(more) {
+          this.room(more.length);
+          this.data.set(more, this.size);
+          this.size += more.length;
+        }
+        number(v) {
+          this.room(5);
+          let left = v;
+          while (left > 127) {
+            this.data[this.size++] = left & 127 | 128;
+            left >>>= 7;
+          }
+          this.data[this.size++] = left;
+        }
+        /** The part of `text` the one before it does not start with, and how much it does. */
+        text(text3, before) {
+          let same3 = 0;
+          const most = Math.min(text3.length, before.length);
+          while (same3 < most && text3.charCodeAt(same3) === before.charCodeAt(same3)) same3++;
+          if (same3 > 0 && (text3.charCodeAt(same3 - 1) & 64512) === 55296) same3--;
+          this.number(same3);
+          const own = lettersOf(text3, same3);
+          this.number(own.length);
+          this.add(own);
+        }
+      };
+      letters = new Uint8Array(4096);
+      Texts = class {
+        constructor(data) {
+          this.at = 0;
+          this.text = "";
+          this.data = data;
+        }
+        get done() {
+          return this.at >= this.data.length;
+        }
+        number() {
+          let v = 0;
+          for (let shift = 0; ; shift += 7) {
+            const b = this.data[this.at++];
+            v |= (b & 127) << shift;
+            if (b < 128) return v;
+          }
+        }
+        read() {
+          const same3 = this.number();
+          const len = this.number();
+          const { data } = this;
+          const end = this.at + len;
+          let rest = "";
+          for (let i = this.at; i < end; i++) {
+            const c = data[i];
+            if (c === PLAIN) {
+              rest += textOf(data.slice(i + 1, end));
+              break;
+            }
+            rest += SAYS[c];
+          }
+          this.at = end;
+          return this.text = same3 === 0 ? rest : this.text.slice(0, same3) + rest;
+        }
+      };
+    }
+  });
+
   // src/index/sort-title.ts
   function sortTitle(title) {
-    const plain2 = PLAIN.test(title);
+    const plain2 = PLAIN2.test(title);
     const lower5 = (plain2 ? title : title.replace(/\p{Cf}/gu, "")).trim().toLowerCase();
     const unled = (s) => s.replace(plain2 ? /^[^a-z0-9]+/ : /^[^\p{L}\p{N}]+/u, "");
     let key = unled(lower5) || lower5;
@@ -5061,11 +5253,11 @@
     }
     return number * 41 ** (9 - at);
   }
-  var PLAIN, ARTICLE, FOLDS, padded, LETTER_A, LETTER_Z;
+  var PLAIN2, ARTICLE, FOLDS, padded, LETTER_A, LETTER_Z;
   var init_sort_title = __esm({
     "src/index/sort-title.ts"() {
       "use strict";
-      PLAIN = /^[\x20-\x7e]*$/;
+      PLAIN2 = /^[\x20-\x7e]*$/;
       ARTICLE = /^(?:the|an|a)\s/;
       FOLDS = { \u00E6: "ae", \u0153: "oe", \u00DF: "ss", \u00F8: "o", \u0142: "l", \u0111: "d", \u00F0: "d", \u00FE: "th", \u0131: "i" };
       padded = (s) => /\d/.test(s) ? s.replace(/\d+/g, (run) => (run.replace(/^0+/, "") || "0").padStart(10, "0")) : s;
@@ -5123,12 +5315,12 @@
     else {
       const own = new Float64Array(count3);
       for (let i = 0; i < count3; i++) own[i] = values[order2[i]];
-      column = await writeColumn(file, own);
+      column = await writeColumn(file, own, count3, true);
     }
     const at = await file.align();
     await file.write(order2);
     const steps2 = { at: [], every: true };
-    if (UNASKED.has(field) || n2 < FEW_ROWS) return { count: count3, column, byRow: byRow2, order: at, steps: { at: [], every: false } };
+    if (UNASKED.has(field) || n2 < FEW_ROWS && field !== "words") return { count: count3, column, byRow: byRow2, order: at, steps: { at: [], every: false } };
     let last = NaN;
     for (let i = 0; i < count3; i++) {
       const v = values[order2[i]];
@@ -5136,6 +5328,7 @@
       last = v;
       steps2.at.push([v, i, 0]);
     }
+    if (field === "words") return { count: count3, column, byRow: byRow2, order: at, steps: steps2 };
     if (steps2.at.length > FEW_NUMBERS) {
       const all = steps2.at;
       steps2.every = false;
@@ -5155,7 +5348,7 @@
     for (let s = steps2.at.length - 1; s >= 0; s--) {
       const step2 = steps2.at[s];
       const before = step2[1];
-      if (kept6 - before < n2 / 32 && s > 0) continue;
+      if (kept6 - before < n2 / 20 && s > 0) continue;
       if (s === 0 && count3 === n2) break;
       for (; set > before; ) {
         const r = order2[--set];
@@ -5171,7 +5364,7 @@
   }) {
     const { n: n2 } = c;
     const file = new FileWriter(host, made);
-    const put = async (data) => {
+    const put2 = async (data) => {
       const at = await file.align();
       await file.write(data);
       return at;
@@ -5182,10 +5375,8 @@
     const high = new Uint32Array(n2);
     for (let r = 0; r < n2; r++) high[r] = c.keys[r] % SPAN;
     const zones = [0, 0, 0, n2];
-    const sorted2 = new Uint32Array(n2);
     for (let i = 0; i < n2; i++) {
       const r = c.byId[i];
-      sorted2[i] = high[r];
       const zone = Math.floor(c.keys[r] / SPAN);
       if (zone === 0) zones[1] = i + 1;
       if (zone <= 1) zones[2] = i + 1;
@@ -5199,22 +5390,21 @@
       zones,
       shapes: await writeColumn(file, c.shapes),
       odd: [...c.odd].filter(([r]) => c.shapes[r] === ODD),
-      high: await put(high),
-      low: await put(c.low),
-      sorted: await put(sorted2),
-      byId: await put(c.byId),
+      high: await put2(high),
+      low: await put2(c.low),
+      byId: await put2(c.byId),
       released,
       dated,
-      signs: await put(c.signs),
-      words: await writeColumn(file, c.words),
+      signs: await put2(c.signs),
+      words: await writeNumber(file, "words", Float64Array.from(c.words), c.byId) ?? { count: 0, column: [0, 0, 0, 0, 1], byRow: true, order: 0, steps: { at: [], every: true } },
       marks: await writeColumn(file, c.marks),
       markSets: c.markSets,
       numbers: {},
       follows: [],
-      titles: { order: await put(c.byTitle), place: 0, keys: 0, starts: 0, numbers: 0, blocks: 0 },
+      titles: { order: await put2(c.byTitle), place: 0, keys: 0, starts: 0, numbers: 0, blocks: 0 },
       terms: { count: 0, list: 0, steps: 0, rows: 0 },
       vocabulary: { blocks: 0, firsts: 0, firstsSize: 0, starts: 0, data: 0 },
-      twins: { stashdb: { count: 0, high: 0, low: 0, rows: 0 }, theporndb: { count: 0, high: 0, low: 0, rows: 0 } },
+      twins: { stashdb: { count: 0, hashes: 0, rows: 0 }, theporndb: { count: 0, hashes: 0, rows: 0 } },
       names: {},
       gone: [],
       goneRows: 0,
@@ -5225,11 +5415,11 @@
       changedSets: []
     };
     await writeNumbers(file, c, head);
-    await writeTitles(c, head, put);
-    await writeTerms(file, c, head, put);
-    await writeTwins(c, head, put);
-    await writeNames(c, head, put);
-    await writeChanges(c.changes, head, put);
+    await writeTitles(c, head, put2);
+    await writeTerms(file, c, head, put2);
+    await writeTwins(c, head, put2);
+    await writeNames(c, head, put2);
+    await writeChanges(c.changes, head, put2);
     if (file.isShort) {
       const at = await file.align();
       head.size = at;
@@ -5245,24 +5435,32 @@
     const { blobs: [blob], size: length } = await own.end();
     return { head: [blob, 0, length], bytes: size + length };
   }
-  async function writeTwins(c, head, put) {
+  async function writeTwins(c, head, put2) {
     for (const side of TWIN_SIDES) {
-      const { high, low, rows: rows2 } = c.twins[side];
-      head.twins[side] = { count: rows2.length, high: await put(high), low: await put(low), rows: await put(rows2) };
+      const { hashes, rows: rows2 } = c.twins[side];
+      head.twins[side] = { count: rows2.length, hashes: await put2(hashes), rows: await put2(rows2) };
     }
   }
-  async function writeNames(c, head, put) {
+  async function writeNames(c, head, put2) {
     for (const [field, { terms, names: names4 }] of c.names) {
       if (names4.length === 0) continue;
       const data = new Bytes();
       const starts = [];
+      const ids = field === "performerIds" && names4.every((id) => shapeOf(id) !== ODD);
       for (let i = 0; i < names4.length; i += NAME_BLOCK) {
         starts.push(data.size);
-        data.add(jsonBytes(names4.slice(i, i + NAME_BLOCK)));
+        const own = names4.slice(i, i + NAME_BLOCK);
+        if (ids) own.forEach((id) => data.add(idBytes(id)));
+        else data.add(jsonBytes(own));
       }
       starts.push(data.size);
-      head.names[field] = { count: names4.length, terms: await put(terms), starts: await put(Uint32Array.from(starts)), data: await put(data.data.subarray(0, data.size)) };
+      head.names[field] = { count: names4.length, terms: await put2(terms), starts: await put2(Uint32Array.from(starts)), data: await put2(data.data.subarray(0, data.size)), ids };
     }
+  }
+  function idBytes(id) {
+    const shape = shapeOf(id);
+    const digits = digitsOf(id, shape);
+    return Uint8Array.from({ length: ID_BYTES }, (_, i) => i === 0 ? shape : parseInt(digits.slice(i * 2 - 2, i * 2), 16));
   }
   async function writeNumbers(file, c, head) {
     const { n: n2, numbers: numbers2 } = c;
@@ -5276,13 +5474,13 @@
       const of = follow[field];
       if (of && same(values, of, n2)) {
         head.follows.push(field);
-        if (field !== "year") continue;
+        continue;
       }
       const at = await writeNumber(file, field, values, c.byId);
       if (at) head.numbers[field] = at;
     }
   }
-  async function writeTitles(c, head, put) {
+  async function writeTitles(c, head, put2) {
     const place = new Uint16Array(c.n);
     const starts = [];
     const numbers2 = [];
@@ -5300,9 +5498,9 @@
       before = key;
     }
     starts.push(keys.size);
-    head.titles = { order: head.titles.order, place: await put(place), keys: await put(keys.data.subarray(0, keys.size)), starts: await put(Uint32Array.from(starts)), numbers: await put(Float64Array.from(numbers2)), blocks: numbers2.length };
+    head.titles = { order: head.titles.order, place: await put2(place), keys: await put2(keys.data.subarray(0, keys.size)), starts: await put2(Uint32Array.from(starts)), numbers: await put2(Float64Array.from(numbers2)), blocks: numbers2.length };
   }
-  async function writeTerms(file, c, head, put) {
+  async function writeTerms(file, c, head, put2) {
     const { n: n2 } = c;
     const rowsAt = await file.align();
     const lists = new RowLists(file, n2);
@@ -5323,7 +5521,7 @@
       } else if (many >= LONG) {
         code = LONG;
         at = await lists.list(rows2, true);
-      } else at = await lists.list(rows2);
+      } else at = await lists.shared(rows2);
       const o = count3 * TERM_WORDS;
       if (o === list.length) {
         const larger = new Uint32Array(list.length * 2);
@@ -5337,11 +5535,14 @@
       list[o + 2] = at;
       count3++;
     };
+    const tagRows = /* @__PURE__ */ new Map();
+    const isTag = (term) => term >= TAG_TERMS && term < TAG_TERMS + LISTED_SPAN;
     const marks = markRows(c);
     let m = 0;
     for (let next = c.nextTerm(); next; next = c.nextTerm()) {
       while (m < marks.length && marks[m].term < next.term) await add3(marks[m++]);
       await add3(next);
+      if (c.tags && isTag(next.term)) tagRows.set(next.term, next.rows.slice());
     }
     while (m < marks.length) await add3(marks[m++]);
     const data = new Bytes();
@@ -5349,7 +5550,16 @@
     const firsts = [];
     let before = "";
     let words6 = 0;
-    for (let next = c.nextWord(); next; next = c.nextWord()) {
+    const nextWord = withTagged(c);
+    for (let next = nextWord(); next; next = nextWord()) {
+      const tags = c.tags?.of(next.word) ?? [];
+      const full2 = next.full || n2 >= FEW_ROWS && tags.length > FEW_TAGS;
+      let elsewhere = next.elsewhere;
+      if (full2) {
+        const all = union([elsewhere, ...tags.map((t) => tagRows.get(t) ?? NONE)], n2);
+        elsewhere = listed(all, countRows(all, n2), n2);
+      }
+      if (next.inTitle.length + elsewhere.length === 0) continue;
       if (words6 % WORD_BLOCK === 0) {
         starts.push(data.size, lists.at);
         firsts.push(next.word);
@@ -5358,8 +5568,9 @@
       words6++;
       data.text(next.word, before);
       before = next.word;
-      for (const rows2 of [next.inTitle, next.elsewhere]) {
-        data.number(rows2.length);
+      data.number(next.inTitle.length);
+      data.number(elsewhere.length * 2 + (full2 ? 1 : 0));
+      for (const rows2 of [next.inTitle, elsewhere]) {
         if (rows2.length <= 2) {
           data.room(4);
           for (let i = 0; i < rows2.length; i++) {
@@ -5372,9 +5583,23 @@
     }
     starts.push(data.size, lists.at);
     await lists.flush();
-    head.terms = { count: count3, rows: rowsAt, list: await put(list.subarray(0, count3 * TERM_WORDS)), steps: await put(Uint32Array.from(steps2)) };
+    head.terms = { count: count3, rows: rowsAt, list: await put2(list.subarray(0, count3 * TERM_WORDS)), steps: await put2(Uint32Array.from(steps2)) };
     const text3 = utf8Encode(firsts.join("\n"));
-    head.vocabulary = { blocks: firsts.length, firsts: await put(text3), firstsSize: text3.length, starts: await put(Uint32Array.from(starts)), data: await put(data.data.subarray(0, data.size)) };
+    head.vocabulary = { blocks: firsts.length, firsts: await put2(text3), firstsSize: text3.length, starts: await put2(Uint32Array.from(starts)), data: await put2(data.data.subarray(0, data.size)) };
+  }
+  function withTagged(c) {
+    const tagged = c.tags && c.n >= FEW_ROWS ? c.tags.ofMany(FEW_TAGS) : [];
+    if (tagged.length === 0) return c.nextWord;
+    let at = 0;
+    let own;
+    return () => {
+      if (own === void 0) own = c.nextWord();
+      if (at < tagged.length && (!own || tagged[at] < own.word)) return { word: tagged[at++], inTitle: NONE, elsewhere: NONE, full: false };
+      if (own && tagged[at] === own.word) at++;
+      const given = own;
+      if (given) own = void 0;
+      return given;
+    };
   }
   function markRows(c) {
     const rows2 = /* @__PURE__ */ new Map();
@@ -5389,7 +5614,7 @@
     }
     return [...rows2].sort((a, b) => a[0] - b[0]).map(([term, list]) => ({ term, rows: Uint16Array.from(list) }));
   }
-  async function writeChanges(changes, head, put) {
+  async function writeChanges(changes, head, put2) {
     const gone = [...changes.gone].filter(([, rows2]) => rows2.length > 0);
     if (gone.length > 0) {
       head.gone = gone.map(([part, rows2]) => [part, rows2.length]);
@@ -5399,7 +5624,7 @@
         all.set(rows2, at);
         at += rows2.length;
       }
-      head.goneRows = await put(all);
+      head.goneRows = await put2(all);
     }
     const marked2 = [...changes.marked].filter(([, rows2]) => rows2.length > 0);
     if (marked2.length > 0) {
@@ -5414,26 +5639,29 @@
         return sets.get(key);
       });
       head.marked = marked2.map(([part, rows2]) => [part, rows2.length]);
-      head.markedRows = await put(Uint16Array.from(all, (m) => m.row));
-      head.markedAt = await put(Uint32Array.from(all, (m) => m.at));
-      head.markedSet = await put(Uint16Array.from(set));
+      head.markedRows = await put2(Uint16Array.from(all, (m) => m.row));
+      head.markedAt = await put2(Uint32Array.from(all, (m) => m.at));
+      head.markedSet = await put2(Uint16Array.from(set));
     }
   }
-  var PART_ROWS, TERM_STEP, WORD_BLOCK, TITLE_BLOCK, NAME_BLOCK, TERM_WORDS, COUNT_BITS, LONG, BITMAP, EVERY, noChanges, countChanges, TWIN_SIDES, Bytes, RowLists, LENGTH_STEP2, FEW_NUMBERS, FEW_ROWS, UNASKED, same, yearOf;
+  var PART_ROWS, TERM_STEP, WORD_BLOCK, TITLE_BLOCK, NAME_BLOCK, ID_BYTES, TERM_WORDS, COUNT_BITS, LONG, BITMAP, EVERY, noChanges, countChanges, TWIN_SIDES, RowLists, LENGTH_STEP2, FEW_TAGS, TAG_TERMS, FEW_NUMBERS, FEW_ROWS, UNASKED, same, yearOf;
   var init_part_write = __esm({
     "src/index/part-write.ts"() {
       "use strict";
       init_bytes2();
       init_ids();
+      init_letters();
       init_rows();
       init_sort_title();
       init_terms();
+      init_row();
       init_bytes();
       PART_ROWS = 65536;
       TERM_STEP = 128;
-      WORD_BLOCK = 64;
+      WORD_BLOCK = 32;
       TITLE_BLOCK = 32;
       NAME_BLOCK = 256;
+      ID_BYTES = 17;
       TERM_WORDS = 3;
       COUNT_BITS = 2048;
       LONG = 2046;
@@ -5442,62 +5670,12 @@
       noChanges = () => ({ gone: /* @__PURE__ */ new Map(), marked: /* @__PURE__ */ new Map() });
       countChanges = (c) => [...c.gone.values(), ...c.marked.values()].reduce((n2, rows2) => n2 + rows2.length, 0);
       TWIN_SIDES = ["stashdb", "theporndb"];
-      Bytes = class {
-        constructor() {
-          this.data = new Uint8Array(1024);
-          this.size = 0;
-        }
-        room(more) {
-          if (this.size + more <= this.data.length) return;
-          const larger = new Uint8Array(Math.max(this.size + more, this.data.length * 2));
-          larger.set(this.data.subarray(0, this.size));
-          this.data = larger;
-        }
-        add(more) {
-          this.room(more.length);
-          this.data.set(more, this.size);
-          this.size += more.length;
-        }
-        number(v) {
-          this.room(5);
-          let left = v;
-          while (left > 127) {
-            this.data[this.size++] = left & 127 | 128;
-            left >>>= 7;
-          }
-          this.data[this.size++] = left;
-        }
-        /** The part of `text` the one before it does not start with, and how much it does. */
-        text(text3, before) {
-          let same3 = 0;
-          const most = Math.min(text3.length, before.length);
-          while (same3 < most && text3.charCodeAt(same3) === before.charCodeAt(same3)) same3++;
-          if (same3 > 0 && (text3.charCodeAt(same3 - 1) & 64512) === 55296) same3--;
-          const len = text3.length - same3;
-          this.number(same3);
-          this.room(len + 5);
-          const from = this.size;
-          this.number(len);
-          const start = this.size;
-          for (let i = 0; i < len; i++) {
-            const c = text3.charCodeAt(same3 + i);
-            if (c > 127) {
-              const rest = utf8Encode(text3.slice(same3));
-              this.size = from;
-              this.number(rest.length);
-              this.add(rest);
-              return;
-            }
-            this.data[start + i] = c;
-          }
-          this.size = start + len;
-        }
-      };
       RowLists = class {
         constructor(file, n2) {
           this.buffer = new Uint16Array(32768);
           this.used = 0;
           this.done = 0;
+          this.known = /* @__PURE__ */ new Map();
           this.file = file;
           this.n = n2;
         }
@@ -5530,6 +5708,19 @@
           this.used += rows2.length;
           return at;
         }
+        /** `list`, or the place of the same one before: a Performer's rows are those of its name and of its id. */
+        async shared(rows2) {
+          let a = rows2.length;
+          let b = 2654435761;
+          for (let i = 0; i < rows2.length; i++) {
+            a = Math.imul(a ^ rows2[i], 16777619);
+            b = Math.imul(b + rows2[i], 1540483477) ^ b >>> 15;
+          }
+          const key = (a >>> 0) * 2 ** 21 + (b >>> 11);
+          let at = this.known.get(key);
+          if (at === void 0) this.known.set(key, at = await this.list(rows2));
+          return at;
+        }
         async bitmap(rows2, counted4 = false) {
           const size = wordsFor(this.n) * 2;
           await this.room(size + 3);
@@ -5550,7 +5741,9 @@
           return at;
         }
       };
-      LENGTH_STEP2 = 300;
+      LENGTH_STEP2 = 60;
+      FEW_TAGS = 4;
+      TAG_TERMS = LISTED_FIELDS.indexOf("tags") * LISTED_SPAN;
       FEW_NUMBERS = 130;
       FEW_ROWS = 4096;
       UNASKED = /* @__PURE__ */ new Set(["added", "year", "index"]);
@@ -5637,20 +5830,28 @@
     return byTitle(state, matches2, dir === "desc", offset, limit).places;
   }
   function narrowed(state, { parts }, all, none3) {
-    const own = parts.map((m, i) => m.count === 0 ? m : both([m.rows, ...all.map((of) => of(state.parts[i]))], none3(state.parts[i]), state.parts[i].n));
+    const own = parts.map((m, i) => m.count === 0 ? m : both([m.rows, ...all.map((of) => of(state.parts[i], i))], none3(state.parts[i], i), state.parts[i].n));
     return { parts: own, count: own.reduce((n2, m) => n2 + m.count, 0) };
   }
   function numberRun(part, i, field, desc) {
+    if (field === "year" && part.head.follows.includes(field)) return [{ ...datedRun(part, i, desc), value: part.numbers(field), loose: true }];
     const { at } = part.numberAt(field);
     return at ? [{ i, size: at.count, rows: (from, to) => part.order(at, from, to), value: part.numbers(field), back: desc, loose: part.head.follows.includes(field) }] : [];
   }
   function datedRun(part, i, desc) {
     const { dated } = part.head;
-    return { i, size: dated, rows: (from, to) => Uint16Array.from({ length: to - from }, (_, k) => from + k), value: (row2) => row2 < dated ? part.releasedAt(row2) : NaN, back: !desc, loose: !desc };
+    const released = part.numbers("released");
+    return { i, size: dated, byRow: true, rows: (from, to) => rowsFrom(from, to), value: (row2) => row2 < dated ? released(row2) : NaN, back: !desc, loose: !desc };
+  }
+  function rowsFrom(from, to) {
+    const rows2 = new Uint16Array(to - from);
+    for (let k = 0; k < rows2.length; k++) rows2[k] = from + k;
+    return rows2;
   }
   function ageRuns(part, i, which, fields, desc) {
     const known2 = fields.filter((f) => part.head.numbers[f]);
     if (known2.length === 1) return numberRun(part, i, known2[0], desc);
+    if (desc === (which === "oldest")) return known2.map((field) => ({ ...numberRun(part, i, field, desc)[0], firstIsOwn: true }));
     const ages = known2.map((f) => part.numbers(f));
     const better = which === "youngest" ? (v, than) => v < than : (v, than) => v > than;
     const value = (row2) => {
@@ -5665,6 +5866,18 @@
       const at = part.head.numbers[field];
       return { i, size: at.count, rows: (from, to) => part.order(at, from, to), value, back: desc, own: ages[g], gives: (row2) => ages.findIndex((age2) => age2(row2) === value(row2)) === g };
     });
+  }
+  function firstOf(bits) {
+    let w = 0;
+    while (w < bits.length && bits[w] === 0) w++;
+    return w === bits.length ? w * 32 : w * 32 + 31 - Math.clz32(bits[w] & -bits[w]);
+  }
+  function lastOf(bits, end) {
+    if (end === 0) return -1;
+    let w = end - 1 >>> 5;
+    let own = end & 31 ? (bits[w] & 2 ** (end & 31) - 1) >>> 0 : bits[w] ?? 0;
+    while (own === 0 && w > 0) own = bits[--w];
+    return own === 0 ? -1 : w * 32 + 31 - Math.clz32(own);
   }
   function byNumber(state, matches2, runs2, desc, idDesc, offset, limit, skip = null) {
     if (matches2.count === 0 || runs2.length === 0) return { places: [], of: 0 };
@@ -5683,14 +5896,16 @@
       const known2 = /* @__PURE__ */ new Set();
       for (const run of runs2) {
         const { i } = run;
-        if (known2.has(i)) continue;
+        if (known2.has(i) && !run.firstIsOwn) continue;
         known2.add(i);
         const key = keyFor2(run);
         const { rows: rows2, count: count3 } = matches2.parts[i];
         const own = listed(rows2, count3, state.parts[i].n);
         for (let k = 0; k < own.length; k++) {
           const v = key(own[k]);
-          if (v === v) found2.add(v, i, own[k]);
+          if (v !== v) continue;
+          if (run.firstIsOwn) found2.addLeast(v, i, own[k]);
+          else found2.add(v, i, own[k]);
         }
       }
       return sliced(state, found2, idDesc, offset, limit, 0);
@@ -5699,6 +5914,9 @@
       const { rows: rows2 } = matches2.parts[run.i];
       return { run, key: keyFor2(run), has: rows2 === ALL ? null : toBits(rows2, state.parts[run.i].n), done: skip?.done[run.i] ?? 0, front: -Infinity };
     });
+    if (!skip) {
+      for (const l of lanes) if (l.run.byRow && l.has) l.done = Math.min(l.run.size, l.run.back ? l.run.size - 1 - lastOf(l.has, l.run.size) : firstOf(l.has));
+    }
     let step2 = Math.max(64, Math.min(8192, Math.ceil(passed(state, matches2.count, need) * 1.3 / runs2.length)));
     for (; ; ) {
       lanes = lanes.filter((l) => l.done < l.run.size);
@@ -5716,7 +5934,9 @@
           if (has && (has[r >>> 5] >>> (r & 31) & 1) === 0) continue;
           if (run.gives && !run.gives(r)) continue;
           const v = key(r);
-          if (v === v) found2.add(v, run.i, r);
+          if (v !== v) continue;
+          if (run.firstIsOwn) found2.addLeast(v, run.i, r);
+          else found2.add(v, run.i, r);
         }
         const end = rows2[run.back ? 0 : rows2.length - 1];
         const front = run.loose || run.own ? sign * (run.own ?? run.value)(end) * VALUE_STEP : key(end);
@@ -5814,25 +6034,25 @@
       const has = new Map(lanes.map(({ i, part, rows: rows2 }) => [i, rows2 === ALL ? null : toBits(rows2, part.n)]));
       let step2 = Math.max(2, Math.min(256, Math.ceil(passed(state, matches2.count, need) * 1.3 / lanes.length / TITLE_BLOCK)));
       for (; ; ) {
-        const last = found2.count >= need ? found2.sorted()[need - 1] : Infinity;
-        const active = lanes.filter((l) => l.done < l.blocks && l.front <= last);
+        const last2 = found2.count >= need ? found2.sorted()[need - 1] : Infinity;
+        const active = lanes.filter((l) => l.done < l.blocks && l.front <= last2);
         if (active.length === 0) break;
-        if (last === Infinity && found2.count > 0) step2 = Math.min(512, step2 * 2);
+        if (last2 === Infinity && found2.count > 0) step2 = Math.min(512, step2 * 2);
         for (const lane of active) {
           const { i, part, blocks } = lane;
-          const to = Math.min(blocks, lane.done + step2);
-          const [first, end] = desc ? [blocks - to, blocks - lane.done] : [lane.done, to];
-          const from = first * TITLE_BLOCK;
-          const rows2 = part.byTitle(from, Math.min(part.n, end * TITLE_BLOCK));
+          const to2 = Math.min(blocks, lane.done + step2);
+          const [first2, end2] = desc ? [blocks - to2, blocks - lane.done] : [lane.done, to2];
+          const from2 = first2 * TITLE_BLOCK;
+          const rows2 = part.byTitle(from2, Math.min(part.n, end2 * TITLE_BLOCK));
           const bits = has.get(i);
           for (let k = 0; k < rows2.length; k++) {
             const r = rows2[k];
             if (bits && (bits[r >>> 5] >>> (r & 31) & 1) === 0) continue;
-            const b = first + Math.floor(k / TITLE_BLOCK);
-            add3(lane.least(b), lane.most(b), i, from + k);
+            const b = first2 + Math.floor(k / TITLE_BLOCK);
+            add3(lane.least(b), lane.most(b), i, from2 + k);
           }
-          lane.done = to;
-          lane.front = lane.most(desc ? first : end - 1);
+          lane.done = to2;
+          lane.front = lane.most(desc ? first2 : end2 - 1);
         }
       }
     }
@@ -5847,48 +6067,72 @@
       else if (lows[k] <= most) {
         const [i, place] = placeOf(found2.places[k]);
         const part = state.parts[i];
-        near.push({ key: part.titleKey(place), i, row: part.byTitle(place, place + 1)[0] });
+        near.push({ ...part.titleAt(place), i, start: 0 });
       }
     }
     const way = desc ? -1 : 1;
-    near.sort((a, b) => a.key < b.key ? -way : a.key > b.key ? way : state.parts[a.i].id(a.row) < state.parts[b.i].id(b.row) ? -1 : 1);
-    return { places: near.slice(offset - before, offset - before + limit).map(({ i, row: row2 }) => [i, row2]), of };
+    near.sort((a, b) => a.key < b.key ? -way : a.key > b.key ? way : 0);
+    const [from, to] = [offset - before, Math.min(near.length, offset - before + limit)];
+    const [first, last] = [near[from].key, near[to - 1].key];
+    const start = near.findIndex((r) => r.key === first);
+    let end = to;
+    while (end < near.length && near[end].key === last) end++;
+    const page = near.slice(start, end);
+    const starts = /* @__PURE__ */ new Map();
+    for (const row2 of page) {
+      let start2 = starts.get(row2.i);
+      if (!start2) starts.set(row2.i, start2 = state.parts[row2.i].idKeys());
+      row2.start = start2(row2.row);
+    }
+    page.sort((a, b) => a.key < b.key ? -way : a.key > b.key ? way : a.start - b.start || (state.parts[a.i].id(a.row) < state.parts[b.i].id(b.row) ? -1 : 1));
+    return { places: page.slice(from - start, to - start).map(({ i, row: row2 }) => [i, row2]), of };
   }
   function bestFirst(state, matches2, text3, offset, limit) {
     const words6 = soughtWords(text3);
-    const titled = (part) => both(words6.map(({ word, starts }) => part.word(word, starts).inTitle), [], part.n).rows;
+    const titled = (part, i) => both(words6.map((w) => state.word(i, w).inTitle), [], part.n).rows;
     const first = byWords(state, narrowed(state, matches2, [titled], () => []), offset, limit);
-    return followed(first, (o, l) => byWords(state, narrowed(state, matches2, [], (part) => [titled(part)]), o, l), offset, limit);
+    return followed(first, (o, l) => byWords(state, narrowed(state, matches2, [], (part, i) => [titled(part, i)]), o, l), offset, limit);
   }
   function byWords(state, matches2, offset, limit) {
     if (offset >= matches2.count) return { places: [], of: matches2.count };
-    const counts2 = [];
-    const known2 = matches2.parts.map(({ rows: rows2, count: count3 }, i) => {
-      if (count3 === 0) return null;
-      const own = listed(rows2, count3, state.parts[i].n);
-      const words6 = state.parts[i].numbers("words");
-      for (let k = 0; k < own.length; k++) {
-        const w = words6(own[k]);
-        counts2[w] = (counts2[w] ?? 0) + 1;
-      }
-      return { own, words: words6 };
-    });
+    const withWords = matches2.count < FEW_FOUND ? wordsOfEach(state, matches2) : wordsInOrder(state, matches2);
+    const most = Math.max(...matches2.parts.map(({ count: count3 }, i) => count3 === 0 ? 0 : state.parts[i].head.words.steps.at.at(-1)[0]));
     const places = [];
     let from = 0;
-    for (let w = 0; w < counts2.length && places.length < limit; w++) {
-      const count3 = counts2[w] ?? 0;
-      if (from + count3 > offset) {
-        const parts = known2.map((p) => {
-          const rows2 = p ? p.own.filter((r) => p.words(r) === w) : NONE;
-          return { rows: rows2, count: rows2.length };
-        });
-        places.push(...byTitle(state, { parts, count: count3 }, false, Math.max(0, offset - from), limit - places.length).places);
-      }
+    for (let w = 0; w <= most && places.length < limit; w++) {
+      const parts = withWords(w);
+      const count3 = parts.reduce((n2, p) => n2 + p.count, 0);
+      if (from + count3 > offset) places.push(...byTitle(state, { parts, count: count3 }, false, Math.max(0, offset - from), limit - places.length).places);
       from += count3;
     }
     return { places, of: matches2.count };
   }
-  var isShort, passed, listedAges, Found, placeOf, VALUE_STEP, ID_STEP, FAR, TALLY;
+  function wordsOfEach(state, matches2) {
+    const known2 = matches2.parts.map(({ rows: rows2, count: count3 }, i) => {
+      const by = /* @__PURE__ */ new Map();
+      if (count3 === 0) return by;
+      const words6 = state.parts[i].numbers("words");
+      for (const row2 of listed(rows2, count3, state.parts[i].n)) {
+        const w = words6(row2);
+        const have = by.get(w);
+        if (have) have.push(row2);
+        else by.set(w, [row2]);
+      }
+      return by;
+    });
+    return (w) => known2.map((by) => ({ rows: Uint16Array.from(by.get(w) ?? []), count: by.get(w)?.length ?? 0 }));
+  }
+  function wordsInOrder(state, matches2) {
+    const parts = matches2.parts.map(({ rows: rows2, count: count3 }, i) => count3 === 0 ? null : { ofWords: state.parts[i].ofWords(), has: rows2 === ALL ? null : toBits(rows2, state.parts[i].n) });
+    return (w) => parts.map((p) => {
+      if (!p) return { rows: NONE, count: 0 };
+      const own = p.ofWords(w);
+      const { has } = p;
+      const rows2 = has ? own.filter((r) => (has[r >>> 5] >>> (r & 31) & 1) === 1) : own.slice();
+      return { rows: rows2.sort(), count: rows2.length };
+    });
+  }
+  var isShort, passed, listedAges, Found, placeOf, VALUE_STEP, ID_STEP, FAR, TALLY, FEW_FOUND;
   var init_order = __esm({
     "src/index/order.ts"() {
       "use strict";
@@ -5906,6 +6150,7 @@
           this.keys = new Float64Array(1024);
           this.places = new Uint32Array(1024);
           this.count = 0;
+          this.met = /* @__PURE__ */ new Map();
         }
         add(key, i, row2) {
           if (this.count === this.keys.length) {
@@ -5917,6 +6162,15 @@
           this.keys[this.count] = key;
           this.places[this.count++] = i * 65536 + row2;
         }
+        /** Add a row, or, when it is there with a larger number, give it this one. */
+        addLeast(key, i, row2) {
+          const place = i * 65536 + row2;
+          const at = this.met.get(place);
+          if (at === void 0) {
+            this.met.set(place, this.count);
+            this.add(key, i, row2);
+          } else if (key < this.keys[at]) this.keys[at] = key;
+        }
         sorted() {
           return this.keys.slice(0, this.count).sort();
         }
@@ -5926,6 +6180,7 @@
       ID_STEP = 2 ** 13;
       FAR = 2e3;
       TALLY = 32;
+      FEW_FOUND = 2e4;
     }
   });
 
@@ -5968,11 +6223,11 @@
   });
 
   // src/index/part-build.ts
-  function textTerms(field, value, kept6 = (v) => v) {
-    const values = textsOf(value).filter((v) => v !== "");
-    return values.length === 0 ? [] : [anyOf(field), ...values.map((v) => termOf(field, kept6(v)))];
+  function textTerms(terms, field, value, kept6 = (v) => v) {
+    const values = textsOf2(value).filter((v) => v !== "");
+    return values.length === 0 ? [] : [terms.of("any", field), ...values.map((v) => terms.of(field, kept6(v)))];
   }
-  function draftOf(given) {
+  function draftOf(given, known2 = new Terms()) {
     const row2 = rowOf(given);
     const { fields } = row2;
     const terms = /* @__PURE__ */ new Set();
@@ -5986,51 +6241,52 @@
         const n2 = Number(value);
         if (Number.isFinite(n2)) numbers2.set(field, n2);
       } else if (field === "stashId") {
-        terms.add(anyOf(field));
+        terms.add(known2.of("any", field));
         if (value !== row2.id) add3([OWN_STASH_ID_NOT, termOf(field, String(value))]);
       } else if (TEXTS.has(field)) {
-        add3(textTerms(field, value));
+        add3(textTerms(known2, field, value));
         if (isListed(field)) {
-          for (const v of textsOf(value)) if (v !== "") names4.set(termOf(field, v), [field, v]);
+          for (const v of textsOf2(value)) if (v !== "") names4.set(known2.of(field, v), [field, v]);
         }
       }
     }
     for (const [given2, looks] of row2.looks) {
       const gender = genderKept(given2);
-      for (const key of LOOKS) if (looks.values[key]) add3(textTerms(forGender(key, gender), looks.values[key], key === "featured" ? personKept : void 0));
-      if (looks.debut) terms.add(termOf(forGender(DEBUTS, gender), "yes"));
-      if (given2 === AS_ITS_ITEM) add3(textTerms("performers", fields.performers, personKept));
+      for (const key of LOOKS) if (looks.values[key]) add3(textTerms(known2, forGender(key, gender), looks.values[key], key === "featured" ? personKept : void 0));
+      if (looks.debut) terms.add(known2.of(forGender(DEBUTS, gender), "yes"));
+      if (given2 === AS_ITS_ITEM) add3(textTerms(known2, "performers", fields.performers, personKept));
     }
-    if (row2.saysDebuts) terms.add(anyOf(DEBUTS));
+    if (row2.saysDebuts) terms.add(known2.of("any", DEBUTS));
     const inTitle = searchedWords({ title: row2.title });
-    const named3 = searchedWords({ title: "", fields });
-    const known2 = new Set(inTitle);
-    const count3 = known2.size + named3.reduce((n2, w) => n2 + (known2.has(w) ? 0 : 1), 0);
+    const had = /* @__PURE__ */ new Set([...inTitle, ...searchedWords({ title: "", fields: { tags: fields.tags } })]);
+    const named3 = searchedWords({ title: "", fields: { ...fields, tags: void 0 } }).filter((w) => !had.has(w));
+    const count3 = had.size + named3.length;
     let sign = termOf("title", row2.title) % 2147483647 | 0;
-    const mix = (t) => sign = sign + Math.imul(Math.floor(t / HIGH), 2654435761) + t % HIGH | 0;
-    terms.forEach(mix);
-    for (const [field, v] of numbers2) mix(termOf(field, String(v)));
-    mix(termOf("released", String(row2.released)));
-    return { id: row2.id, released: row2.released, title: sortTitle(row2.title), words: { inTitle, elsewhere: named3, count: count3 }, terms: [...terms], marks: markTerms(fields), numbers: numbers2, twins: twinKeys(row2), names: names4, sign: sign >>> 0 };
+    const mix = (high, low) => sign = sign + Math.imul(high, 2654435761) + Math.imul(low ^ low >>> 15, 2246822507) | 0;
+    for (const t of terms) mix(Math.floor(t / HIGH), t % HIGH);
+    const number = (field, v) => {
+      const by = known2.of("number", field) % HIGH | 1;
+      mix(Math.imul(v % 2 ** 32, by), Math.imul(Math.floor(v / 2 ** 32) + 1, by));
+    };
+    for (const [field, v] of numbers2) number(field, v);
+    number("released", row2.released);
+    return { id: row2.id, released: row2.released, title: sortTitle(row2.title), words: { inTitle, elsewhere: named3, count: count3 }, terms: [...terms], marks: markTerms(fields), numbers: numbers2, twins: twinKeys(row2).map((key) => twinKeyOf(key, row2.released)), names: names4, sign: sign >>> 0 };
   }
-  function twinRows(high, low, rows2) {
-    const n2 = high.length;
+  function twinRows(hashes, rows2) {
+    const n2 = hashes.length;
     const sort = new Float64Array(n2);
-    const step2 = 2 ** 21;
-    for (let i = 0; i < n2; i++) sort[i] = high[i] * step2 + i;
+    for (let i = 0; i < n2; i++) sort[i] = hashes[i] * 65536 + rows2[i];
     sort.sort();
-    const out = { high: new Uint32Array(n2), low: new Uint16Array(n2), rows: new Uint16Array(n2) };
+    const out = { hashes: new Uint32Array(n2), rows: new Uint16Array(n2) };
     for (let i = 0; i < n2; i++) {
-      const at = sort[i] % step2;
-      out.high[i] = high[at];
-      out.low[i] = low[at];
-      out.rows[i] = rows2[at];
+      out.hashes[i] = Math.floor(sort[i] / 65536);
+      out.rows[i] = sort[i] % 65536;
     }
     return out;
   }
   function twinsOf(drafts, side) {
-    const keys = drafts.flatMap((d, row2) => twinSide(d.id) === side ? d.twins.map((key) => [...twinKeyOf(key), row2]) : []);
-    return twinRows(Uint32Array.from(keys, (k) => k[0]), Uint16Array.from(keys, (k) => k[1]), Uint16Array.from(keys, (k) => k[2]));
+    const keys = drafts.flatMap((d, row2) => twinSide(d.id) === side ? d.twins.map((key) => [Math.floor(key / 65536), row2]) : []);
+    return twinRows(Uint32Array.from(keys, (k) => k[0]), Uint16Array.from(keys, (k) => k[1]));
   }
   function namesOf(drafts) {
     const all = new Map(drafts.flatMap((d) => [...d.names]));
@@ -6119,11 +6375,11 @@
       nextWord: () => {
         if (w === words6.length) return null;
         const word = words6[w++];
-        return { word, inTitle: Uint16Array.from(inTitle.get(word) ?? []), elsewhere: Uint16Array.from(elsewhere.get(word) ?? []) };
+        return { word, inTitle: Uint16Array.from(inTitle.get(word) ?? []), elsewhere: Uint16Array.from(elsewhere.get(word) ?? []), full: false };
       }
     };
   }
-  var textsOf, ownMarks, markTerms, isListed, twinKeyOf, twinSide, EMPTY, MarkSets;
+  var textsOf2, ownMarks, markTerms, isListed, dayOf, twinKeyOf, twinSide, EMPTY, MarkSets;
   var init_part_build = __esm({
     "src/index/part-build.ts"() {
       "use strict";
@@ -6135,11 +6391,12 @@
       init_scene_id();
       init_twins();
       init_terms();
-      textsOf = (value) => (Array.isArray(value) ? value : [value]).map((v) => typeof v === "object" && v !== null ? String(v.name ?? "") : String(v ?? ""));
+      textsOf2 = (value) => (Array.isArray(value) ? value : [value]).map((v) => typeof v === "object" && v !== null ? String(v.name ?? "") : String(v ?? ""));
       ownMarks = new Set(ITEM_ONLY);
-      markTerms = (fields) => [...new Set(ITEM_ONLY.flatMap((key) => fields[key] === void 0 ? [] : textTerms(key, fields[key])))].sort((a, b) => a - b);
+      markTerms = (fields) => [...new Set(ITEM_ONLY.flatMap((key) => fields[key] === void 0 ? [] : textTerms(new Terms(), key, fields[key])))].sort((a, b) => a - b);
       isListed = (field) => LISTED_FIELDS.includes(field);
-      twinKeyOf = (key) => [parseInt(key.slice(0, 8), 16), parseInt(key.slice(8, 12), 16)];
+      dayOf = (released) => Math.floor(released / 86400) & 65535;
+      twinKeyOf = (key, released) => parseInt(key.slice(0, 8), 16) * 65536 + dayOf(released);
       twinSide = (id) => sourceOfId(id) === "theporndb" ? "theporndb" : "stashdb";
       EMPTY = [];
       MarkSets = class {
@@ -6161,6 +6418,22 @@
   });
 
   // src/index/part.ts
+  function foundIn(recs, term, from, to) {
+    const high = Math.floor(term / HIGH);
+    const low = term - high * HIGH;
+    let a = from;
+    let b = to;
+    while (a < b) {
+      const mid = a + b >>> 1;
+      if (recs[mid * TERM_WORDS] < high) a = mid + 1;
+      else b = mid;
+    }
+    for (; a < to && recs[a * TERM_WORDS] === high; a++) {
+      const second = recs[a * TERM_WORDS + 1];
+      if (Math.floor(second / COUNT_BITS) === low) return { code: second % COUNT_BITS, at: recs[a * TERM_WORDS + 2] };
+    }
+    return null;
+  }
   function lowerBound(list, v, from = 0, to = list.length) {
     let [lo, hi] = [from, to];
     while (lo < hi) {
@@ -6175,27 +6448,28 @@
     if (base2 === 0 && unit === 1) return (r) => raw[r];
     return (r) => raw[r] * unit + base2;
   }
-  function textsOf2(data) {
-    const from = new Texts(data);
-    const out = [];
-    while (!from.done) out.push(from.read());
-    return out;
-  }
   function inKeyOrder(ids) {
     const pairs = ids.map((id) => [idKey(id), id]).sort((a, b) => a[0] - b[0]);
     return { ids: pairs.map(([, id]) => id), keys: pairs.map(([key]) => key) };
   }
-  var Part, RowWindow, SortedColumn, Texts, WordBlock;
+  var yearStart, Part, RowWindow, MOST_LOOKED, NEAR, Sorted, WordBlock;
   var init_part = __esm({
     "src/index/part.ts"() {
       "use strict";
       init_bytes2();
       init_ids();
+      init_kept();
+      init_letters();
+      init_part_build();
       init_part_write();
       init_rows();
       init_terms();
+      yearStart = (y) => Date.UTC(y, 0, 1) / 1e3;
       Part = class {
         constructor(host, [blob, offset, length]) {
+          // ---- terms ----
+          /** Terms looked for before, those not there too. */
+          this.looked = /* @__PURE__ */ new Map();
           this.texts = /* @__PURE__ */ new Map();
           this.titleBlocks = /* @__PURE__ */ new Map();
           this.head = JSON.parse(textOf(new FileReader(host, { blobs: [blob], size: length }).read(offset, length)));
@@ -6203,6 +6477,19 @@
           const blobs = this.head.blobs.length > 0 ? this.head.blobs : [blob];
           this.file = new FileReader(host, { blobs, size: this.head.size });
           this.markTerms = new Set(this.head.markSets.flat());
+          this.name = blob;
+          this.kept = keptColumns(host);
+        }
+        /** Something of every row, read once while memory has room for it. */
+        whole(name, read9) {
+          const key = `${this.name}/${name}`;
+          let own = this.kept.get(key);
+          if (!own) this.kept.set(key, own = read9());
+          return own;
+        }
+        column(name, at) {
+          const [, , , base2, unit] = at;
+          return { raw: this.whole(name, () => readColumn(this.file, at).raw), base: base2, unit };
         }
         bytes(offset, length) {
           return this.file.read(offset, length);
@@ -6213,13 +6500,35 @@
         ints(offset, count3) {
           return new Uint32Array(this.file.read(offset, count3 * 4).buffer);
         }
-        // ---- terms ----
         find(term) {
+          let found2 = this.looked.get(term);
+          if (found2 === void 0) this.looked.set(term, found2 = this.search(term));
+          return found2;
+        }
+        /** Find many terms at once: those near each other in the list are read together. */
+        look(terms) {
+          const { count: count3, list, steps: steps2 } = this.head.terms;
+          if (this.looked.size > MOST_LOOKED) this.looked.clear();
+          const asked2 = terms.filter((t) => !this.looked.has(t));
+          if (asked2.length < 2 || count3 === 0) return;
+          const firsts = this.steps ??= this.ints(steps2, Math.ceil(count3 / TERM_STEP));
+          const wanted3 = [...new Set(asked2)].sort((a, b) => a - b).map((term) => ({ term, step: Math.max(0, lowerBound(firsts, Math.floor(term / HIGH) + 1) - 1) }));
+          for (let i = 0; i < wanted3.length; ) {
+            let to = i + 1;
+            while (to < wanted3.length && (wanted3[to].step - wanted3[to - 1].step) * TERM_STEP * TERM_WORDS * 4 <= NEAR) to++;
+            const from = wanted3[i].step * TERM_STEP;
+            const recs = this.ints(list + from * TERM_WORDS * 4, (Math.min(count3, (wanted3[to - 1].step + 1) * TERM_STEP) - from) * TERM_WORDS);
+            for (; i < to; i++) {
+              const { term, step: step2 } = wanted3[i];
+              if (firsts[step2] !== Math.floor(term / HIGH)) this.looked.set(term, foundIn(recs, term, step2 * TERM_STEP - from, Math.min(recs.length / TERM_WORDS, (step2 + 1) * TERM_STEP - from)));
+            }
+          }
+        }
+        search(term) {
           const { count: count3, list, steps: steps2 } = this.head.terms;
           if (count3 === 0) return null;
           const firsts = this.steps ??= this.ints(steps2, Math.ceil(count3 / TERM_STEP));
           const high = Math.floor(term / HIGH);
-          const low = term - high * HIGH;
           let lo = 0;
           let hi = firsts.length;
           while (lo < hi) {
@@ -6231,17 +6540,8 @@
             const from = s * TERM_STEP;
             const own = Math.min(TERM_STEP, count3 - from);
             const recs = this.ints(list + from * TERM_WORDS * 4, own * TERM_WORDS);
-            let a = 0;
-            let b = own;
-            while (a < b) {
-              const mid = a + b >>> 1;
-              if (recs[mid * TERM_WORDS] < high) a = mid + 1;
-              else b = mid;
-            }
-            for (; a < own && recs[a * TERM_WORDS] === high; a++) {
-              const second = recs[a * TERM_WORDS + 1];
-              if (Math.floor(second / COUNT_BITS) === low) return { code: second % COUNT_BITS, at: recs[a * TERM_WORDS + 2] };
-            }
+            const found2 = foundIn(recs, term, 0, own);
+            if (found2) return found2;
             if (firsts[s] !== high) return null;
           }
           return null;
@@ -6258,6 +6558,31 @@
         term(term) {
           const found2 = this.find(term);
           return found2 ? this.listOf(found2) : NONE;
+        }
+        /** The rows with each of some terms: lists near each other are read together. */
+        terms(asked2) {
+          this.look(asked2);
+          const out = /* @__PURE__ */ new Map();
+          const lists = [];
+          for (const term of new Set(asked2)) {
+            const found2 = this.find(term);
+            if (!found2) out.set(term, NONE);
+            else if (found2.code <= 2 || found2.code === LONG) out.set(term, this.listOf(found2));
+            else lists.push({ term, found: found2, at: found2.at * 2, size: found2.code === BITMAP ? wordsFor(this.n) * 4 : found2.code * 2 });
+          }
+          lists.sort((a, b) => a.at - b.at);
+          for (let i = 0; i < lists.length; ) {
+            let to = i + 1;
+            let end = lists[i].at + lists[i].size;
+            while (to < lists.length && lists[to].at - end <= NEAR) end = Math.max(end, lists[to].at + lists[to++].size);
+            const from = lists[i].at - lists[i].at % 4;
+            const { buffer } = this.file.read(this.head.terms.rows + from, end - from);
+            for (; i < to; i++) {
+              const { term, found: found2, at, size } = lists[i];
+              out.set(term, found2.code === BITMAP ? new Uint32Array(buffer, at - from, size / 4) : new Uint16Array(buffer, at - from, size / 2));
+            }
+          }
+          return out;
         }
         /** How many rows have a term, without reading them. */
         termCount(term) {
@@ -6305,10 +6630,14 @@
           return this.markTerms.has(term);
         }
         // ---- words ----
-        /** The rows with a word, or with one that starts so: in the title, and anywhere. */
+        /**
+         * The rows with a word, or with one that starts so: in the title, and in a name that is no Tag's.
+         * `full`: the words whose Tags' rows are among those. The whole answer is the state's to give (`IndexState.word`).
+         */
         word(word, starts) {
           const v = this.head.vocabulary;
-          if (v.blocks === 0) return { inTitle: NONE, anywhere: NONE };
+          const full2 = /* @__PURE__ */ new Set();
+          if (v.blocks === 0) return { inTitle: NONE, elsewhere: NONE, full: full2 };
           const { words: words6, starts: at } = this.firsts ??= { words: textOf(this.bytes(v.firsts, v.firstsSize)).split("\n"), starts: this.ints(v.starts, (v.blocks + 1) * 2) };
           let lo = 0;
           let hi = words6.length;
@@ -6317,29 +6646,44 @@
             if (words6[mid] <= word) lo = mid + 1;
             else hi = mid;
           }
+          const first = Math.max(0, lo - 1);
+          let last = first;
+          while (starts && last + 1 < v.blocks && words6[last + 1].startsWith(word)) last++;
+          const data = this.bytes(v.data + at[first * 2], at[last * 2 + 2] - at[first * 2]);
           const inTitle = [];
           const elsewhere = [];
-          for (let b = Math.max(0, lo - 1); b < v.blocks; b++) {
-            const reader = new WordBlock(this, this.bytes(v.data + at[b * 2], at[b * 2 + 2] - at[b * 2]), at[b * 2 + 1]);
+          const lists = [];
+          for (let b = first; b <= last; b++) {
+            const reader = new WordBlock(this, data.subarray(at[b * 2] - at[first * 2], at[b * 2 + 2] - at[first * 2]), at[b * 2 + 1]);
             while (reader.next()) {
               if (reader.word < word) continue;
-              if (reader.word !== word && !(starts && reader.word.startsWith(word))) return this.found(inTitle, elsewhere);
-              inTitle.push(reader.rows(0));
-              elsewhere.push(reader.rows(1));
+              if (reader.word !== word && !(starts && reader.word.startsWith(word))) break;
+              if (reader.full) full2.add(reader.word);
+              for (const [which, to] of [[0, inTitle], [1, elsewhere]]) {
+                const placed = reader.placed(which);
+                if (placed) lists.push({ to, ...placed });
+                else to.push(reader.few(which));
+              }
             }
           }
-          return this.found(inTitle, elsewhere);
-        }
-        found(inTitle, elsewhere) {
-          const title = union(inTitle, this.n);
-          return { inTitle: title, anywhere: union([title, ...elsewhere], this.n) };
+          for (let i = 0; i < lists.length; ) {
+            let to = i + 1;
+            while (to < lists.length && (lists[to].at - lists[to - 1].at - lists[to - 1].size) * 2 <= NEAR) to++;
+            const from = lists[i].at - lists[i].at % 2;
+            const { buffer } = this.shorts(this.head.terms.rows + from * 2, lists[to - 1].at + lists[to - 1].size - from);
+            for (; i < to; i++) {
+              const l = lists[i];
+              l.to.push(l.bits ? new Uint32Array(buffer, (l.at - from) * 2, l.size / 2) : new Uint16Array(buffer, (l.at - from) * 2, l.size));
+            }
+          }
+          return { inTitle: union(inTitle, this.n), elsewhere: union(elsewhere, this.n), full: full2 };
         }
         // ---- numbers ----
         /** A field's column by row, all of it: NaN for a row without the number. */
         numbers(field) {
           const { head } = this;
-          if (field === "released") return byRow(readColumn(this.file, head.released), false);
-          if (field === "words") return byRow(readColumn(this.file, head.words), false);
+          if (field === "released") return byRow(this.column("released", head.released), false);
+          if (field === "words") return byRow(this.column("words", head.words.column), false);
           if (head.follows.includes(field)) {
             if (field === "lengthMinutes") {
               const length = this.numbers("duration");
@@ -6349,20 +6693,38 @@
               const length = this.numbers("duration");
               return (r) => length(r) || 0;
             }
+            const released = this.numbers("released");
+            return (r) => yearOf(released(r));
           }
           const at = head.numbers[field];
           if (!at) return () => field === "index" ? 0 : NaN;
-          const column = readColumn(this.file, at.column);
-          if (at.byRow) return byRow(column, at.count < this.n);
-          const order2 = this.shorts(at.order, at.count);
-          const own = /* @__PURE__ */ new Map();
-          for (let i = 0; i < order2.length; i++) own.set(order2[i], column.raw[i] * column.unit + column.base);
-          return (r) => own.get(r) ?? NaN;
+          if (at.byRow) return byRow(this.column(field, at.column), at.count < this.n);
+          const [, , , base2, unit] = at.column;
+          const raw = this.whole(field, () => {
+            const own = readColumn(this.file, at.column).raw;
+            const order2 = this.order(at, 0, at.count);
+            const all = new own.constructor(this.n);
+            for (let i = 0; i < order2.length; i++) all[order2[i]] = own[i];
+            return all;
+          });
+          return byRow({ raw, base: base2, unit }, true);
         }
         /** The field whose numbers a field's follow from, and how. */
         numberAt(field) {
           const follows = this.head.follows.includes(field) && field !== "year";
           return { at: this.head.numbers[follows ? "duration" : field], seconds: follows && field === "lengthMinutes" ? 60 : 1 };
+        }
+        /** Gives the rows with so many words, by id. A text search asks for them from the fewest on, so the first are read at once. */
+        ofWords() {
+          const { words: words6 } = this.head;
+          const { at } = words6.steps;
+          const start = this.order(words6, 0, Math.min(words6.count, 4096));
+          return (count3) => {
+            const k = at.findIndex(([v]) => v === count3);
+            if (k < 0) return NONE;
+            const [from, to] = [at[k][1], at[k + 1]?.[1] ?? words6.count];
+            return to <= start.length ? start.subarray(from, to) : this.order(words6, from, to);
+          };
         }
         /** The rows in the order of a field's number (then of the id), those `from` to `to`. */
         order(at, from, to) {
@@ -6370,20 +6732,23 @@
         }
         /** The rows with a number of a field from `lo` to `hi`, both ends in. */
         range(field, lo, hi) {
+          if (lo > hi) return NONE;
+          if (field === "year" && this.head.follows.includes(field)) return hi < 100 ? NONE : this.releasedFrom(lo < 100 ? -Infinity : yearStart(lo), hi > 9999 ? Infinity : yearStart(hi + 1) - 1);
           const { at, seconds: seconds2 } = this.numberAt(field);
-          if (!at || lo > hi) return NONE;
+          if (!at) return NONE;
           const [from, to] = seconds2 === 1 ? [lo, hi + 1] : [lo * seconds2, (hi + 1) * seconds2];
           const n2 = this.n;
-          const a = this.before(at, from);
-          const b = this.before(at, to);
+          const own = seconds2 === 60 || field === "index" && at === this.head.numbers.duration ? "duration" : field;
+          const a = this.before(own, at, from);
+          const b = this.before(own, at, to);
           if (b <= a) return NONE;
           if (b - a === n2) return ALL;
           if (!isDense(b - a, n2)) return this.order(at, a, b).sort();
           const over = this.fromPlace(at, a);
-          return b === at.count ? over : both([over], [this.fromPlace(at, b)], n2).rows;
+          return b === at.count ? over : among([over], [this.fromPlace(at, b)], n2);
         }
         /** How many rows have a smaller number than `v`. */
-        before(at, v) {
+        before(field, at, v) {
           if (v === Infinity) return at.count;
           const steps2 = at.steps.at;
           let lo = 0;
@@ -6397,7 +6762,7 @@
           if (at.steps.every || steps2[lo]?.[0] === v || lo === 0 && steps2.length > 0) return next;
           const from = steps2[lo - 1]?.[1] ?? 0;
           const rows2 = this.order(at, from, next);
-          const column = readColumn(this.file, at.column);
+          const column = at.byRow ? this.column(field, at.column) : readColumn(this.file, at.column);
           let a = 0;
           let b = rows2.length;
           while (a < b) {
@@ -6422,9 +6787,10 @@
         firstReleased(date) {
           let a = 0;
           let b = this.head.dated;
+          const { raw, base: base2, unit } = this.column("released", this.head.released);
           while (a < b) {
             const mid = a + b >>> 1;
-            if (this.releasedAt(mid) > date) a = mid + 1;
+            if (raw[mid] * unit + base2 > date) a = mid + 1;
             else b = mid;
           }
           return a;
@@ -6434,7 +6800,7 @@
           return span2(this.firstReleased(hi), this.firstReleased(lo - 1), this.n);
         }
         releasedAt(row2) {
-          const { raw, base: base2, unit } = this.dates ??= readColumn(this.file, this.head.released);
+          const { raw, base: base2, unit } = this.column("released", this.head.released);
           return raw[row2] * unit + base2;
         }
         get undated() {
@@ -6445,14 +6811,20 @@
         byId(from, to) {
           return this.shorts(this.head.byId + from * 2, to - from);
         }
+        rowsById() {
+          return this.whole("byId", () => this.shorts(this.head.byId, this.n));
+        }
+        high() {
+          return this.whole("high", () => this.ints(this.head.high, this.n));
+        }
         /** The first eight digits and the start of each row's id, as `idKey` has them. */
         idKeys() {
-          const high = this.ints(this.head.high, this.n);
+          const high = this.high();
           const [, uuids, locals] = this.head.zones;
           if (uuids === this.n) return (r) => high[r];
           if (uuids === 0 && locals === 0) return (r) => high[r] + 2 * SPAN;
           const start = new Uint8Array(this.n);
-          const byId2 = this.shorts(this.head.byId, this.n);
+          const byId2 = this.rowsById();
           for (let i = uuids; i < this.n; i++) start[byId2[i]] = i < locals ? 1 : 2;
           return (r) => high[r] + start[r] * SPAN;
         }
@@ -6461,30 +6833,43 @@
           if (id !== void 0) return id;
           const shape = readColumn(this.file, this.head.shapes, row2, row2 + 1);
           const kind = shape.raw[0] * shape.unit + shape.base;
-          id = kind === ODD ? this.head.odd.find(([r]) => r === row2)[1] : idOfBytes(kind, this.ints(this.head.high + row2 * 4, 1)[0], this.bytes(this.head.low + row2 * 12, 12), 0);
+          id = kind === ODD ? this.head.odd.find(([r]) => r === row2)[1] : idOfBytes(kind, this.high()[row2], this.bytes(this.head.low + row2 * 12, 12), 0);
           if (this.texts.size > 5e3) this.texts.clear();
           this.texts.set(row2, id);
           return id;
         }
-        /**
-         * The rows of some ids, each with its place in `ids`; `keys` are the ids' `idKey`, in order. A few
-         * are found by reading a little for each, many by reading the list of ids once.
-         */
+        /** The rows of some ids, each with its place in `ids`; `keys` are the ids' `idKey`, in order. */
         findIds(ids, keys, found2) {
-          const list = this.sorted(this.head.sorted, this.n, ids.length);
+          const [high, byId2] = [this.high(), this.rowsById()];
           for (let i = 0; i < ids.length; i++) {
             const start = Math.floor(keys[i] / SPAN);
             const [lo, hi] = [this.head.zones[start], this.head.zones[start + 1]];
             if (lo === hi) continue;
             const want = keys[i] % SPAN;
-            for (let at = list.first(want, lo, hi); at < hi && list.at(at) === want; at++) {
-              const row2 = this.byId(at, at + 1)[0];
-              if (this.id(row2) === ids[i]) found2(i, row2);
+            const near = lo + Math.floor((hi - lo) * want / SPAN);
+            let [a, b] = [lo, hi];
+            for (let step2 = 256; ; step2 *= 4) {
+              const [from, to] = [near - step2, near + step2];
+              if (from > a && high[byId2[from]] < want) a = from + 1;
+              if (to < b && high[byId2[to]] >= want) b = to;
+              if ((a > lo || from <= lo) && (b < hi || to >= hi)) break;
             }
+            while (a < b) {
+              const mid = a + b >>> 1;
+              if (high[byId2[mid]] < want) a = mid + 1;
+              else b = mid;
+            }
+            const like = (at) => at < hi && high[byId2[at]] === want;
+            if (like(a + 1)) {
+              let end = hi;
+              while (a < end) {
+                const mid = a + end >>> 1;
+                if (high[byId2[mid]] <= want && this.id(byId2[mid]) < ids[i]) a = mid + 1;
+                else end = mid;
+              }
+            }
+            if (like(a) && this.id(byId2[a]) === ids[i]) found2(i, byId2[a]);
           }
-        }
-        sorted(offset, count3, asked2) {
-          return new SortedColumn((from, to) => this.ints(offset + from * 4, to - from), count3, asked2 > 40);
         }
         sign(row2) {
           return this.ints(this.head.signs + row2 * 4, 1)[0];
@@ -6510,45 +6895,52 @@
           const { numbers: numbers2, blocks } = this.head.titles;
           return this.numbersOfTitles ??= new Float64Array(this.bytes(numbers2, blocks * 8).buffer);
         }
-        /** The key of the title at a place of that order. */
-        titleKey(place) {
+        /** The key of the title at a place of that order, and its row. */
+        titleAt(place) {
           const block = Math.floor(place / TITLE_BLOCK);
-          let keys = this.titleBlocks.get(block);
-          if (!keys) {
+          let own = this.titleBlocks.get(block);
+          if (!own) {
             const { keys: at, starts, blocks } = this.head.titles;
             const from = this.titleStarts ??= this.ints(starts, blocks + 1);
-            keys = textsOf2(this.bytes(at + from[block], from[block + 1] - from[block]));
+            own = { keys: textsOf(this.bytes(at + from[block], from[block + 1] - from[block])), rows: this.byTitle(block * TITLE_BLOCK, Math.min(this.n, (block + 1) * TITLE_BLOCK)) };
             if (this.titleBlocks.size > 8) this.titleBlocks.clear();
-            this.titleBlocks.set(block, keys);
+            this.titleBlocks.set(block, own);
           }
-          return keys[place % TITLE_BLOCK];
+          const k = place % TITLE_BLOCK;
+          return { key: own.keys[k], row: own.rows[k] };
         }
         // ---- twins and names ----
         twins(side) {
-          const { count: count3, high, low, rows: rows2 } = this.head.twins[side];
-          return { high: this.ints(high, count3), low: this.shorts(low, count3), rows: this.shorts(rows2, count3) };
+          const { count: count3, hashes, rows: rows2 } = this.head.twins[side];
+          return { hashes: this.ints(hashes, count3), rows: this.shorts(rows2, count3) };
         }
-        /** The rows of one side that have some twin keys, each with the key's place in `keys`: the 48 bits of each as one number, in order. */
+        /** The rows of one side that have some twin keys (`twinKeyOf`, in order), each with the key's place in `keys`. */
         findTwins(side, keys, found2) {
-          const { count: count3, high, low, rows: rows2 } = this.head.twins[side];
+          const { count: count3, rows: rows2 } = this.head.twins[side];
           if (count3 === 0) return;
-          const list = this.sorted(high, count3, keys.length);
+          const list = this.twinHashes(side);
+          const sorted2 = new Sorted((i) => list[i]);
           for (let i = 0; i < keys.length; i++) {
-            const [want, rest] = [Math.floor(keys[i] / 65536), keys[i] % 65536];
-            for (let at = list.first(want, 0, count3); at < count3 && list.at(at) === want; at++) {
-              if (this.shorts(low + at * 2, 1)[0] === rest) found2(i, this.shorts(rows2 + at * 2, 1)[0]);
+            const want = Math.floor(keys[i] / 65536);
+            for (let at = sorted2.first(want, 0, count3); at < count3 && list[at] === want; at++) {
+              const row2 = this.shorts(rows2 + at * 2, 1)[0];
+              if (dayOf(this.releasedAt(row2)) === keys[i] % 65536) found2(i, row2);
             }
           }
+        }
+        twinHashes(side) {
+          const { count: count3, hashes } = this.head.twins[side];
+          return this.whole(side, () => this.ints(hashes, count3));
         }
         /** The twin keys of some rows, as `findTwins` takes them. */
         twinKeysOf(side, asked2) {
           const out = /* @__PURE__ */ new Map();
-          const { count: count3, high, low, rows: rows2 } = this.head.twins[side];
+          const { count: count3, rows: rows2 } = this.head.twins[side];
           if (count3 === 0 || asked2.length === 0) return out;
-          const all = this.shorts(rows2, count3);
+          const [list, all] = [this.twinHashes(side), this.shorts(rows2, count3)];
           for (const row2 of asked2) {
             const own = [];
-            for (let at = all.indexOf(row2); at >= 0; at = all.indexOf(row2, at + 1)) own.push(this.ints(high + at * 4, 1)[0] * 65536 + this.shorts(low + at * 2, 1)[0]);
+            for (let at = all.indexOf(row2); at >= 0; at = all.indexOf(row2, at + 1)) own.push(list[at] * 65536 + dayOf(this.releasedAt(row2)));
             if (own.length > 0) out.set(row2, own);
           }
           return out;
@@ -6567,7 +6959,9 @@
           const [first, end] = [Math.floor(a / NAME_BLOCK), Math.ceil(b / NAME_BLOCK)];
           const starts = this.ints(at.starts + first * 4, end - first + 1);
           const names4 = [];
-          for (let k = 0; k < end - first; k++) names4.push(...JSON.parse(textOf(this.bytes(at.data + starts[k], starts[k + 1] - starts[k]))));
+          const data = this.bytes(at.data + starts[0], starts[end - first] - starts[0]);
+          if (at.ids) for (let i = 0; i < data.length; i += ID_BYTES) names4.push(idOfBytes(data[i], data[i + 1] * 2 ** 24 + (data[i + 2] << 16) + (data[i + 3] << 8) + data[i + 4], data, i + 5));
+          else for (let k = 0; k < end - first; k++) names4.push(...JSON.parse(textOf(data.subarray(starts[k] - starts[0], starts[k + 1] - starts[0]))));
           return { terms: terms.slice(a, b), names: names4.slice(a - first * NAME_BLOCK, b - first * NAME_BLOCK) };
         }
         // ---- what it says of older parts ----
@@ -6603,7 +6997,8 @@
           this.start = start;
         }
         get(at, count3) {
-          if (at < this.from || at + count3 > this.from + this.data.length) {
+          if (at < this.from) return this.part.shorts(this.start + at * 2, count3);
+          if (at + count3 > this.from + this.data.length) {
             const most = Math.floor((this.part.head.size - this.start) / 2) - at;
             this.data = this.part.shorts(this.start + at * 2, Math.min(most, Math.max(count3, 65536)));
             this.from = at;
@@ -6619,19 +7014,11 @@
           return low + high * 65536;
         }
       };
-      SortedColumn = class {
-        constructor(read9, count3, whole3) {
-          this.from = 0;
-          this.read = read9;
-          this.count = count3;
-          this.window = whole3 || count3 < 1024 ? read9(0, count3) : new Uint32Array(0);
-        }
-        at(i) {
-          if (i < this.from || i >= this.from + this.window.length) {
-            this.from = Math.max(0, i - 256);
-            this.window = this.read(this.from, Math.min(this.count, i + 256));
-          }
-          return this.window[i - this.from];
+      MOST_LOOKED = 2e3;
+      NEAR = 16384;
+      Sorted = class {
+        constructor(at) {
+          this.at = at;
         }
         /** The first place from `lo` to `hi` with `want` or more: looked for around where it would be. */
         first(want, lo, hi) {
@@ -6656,45 +7043,12 @@
           return a;
         }
       };
-      Texts = class {
-        constructor(data) {
-          this.at = 0;
-          this.text = "";
-          this.data = data;
-        }
-        get done() {
-          return this.at >= this.data.length;
-        }
-        number() {
-          let v = 0;
-          for (let shift = 0; ; shift += 7) {
-            const b = this.data[this.at++];
-            v |= (b & 127) << shift;
-            if (b < 128) return v;
-          }
-        }
-        read() {
-          const same3 = this.number();
-          const len = this.number();
-          const { data } = this;
-          const end = this.at + len;
-          let rest = "";
-          for (let i = this.at; i < end; i++) {
-            const c = data[i];
-            if (c > 127) {
-              rest = textOf(data.slice(this.at, end));
-              break;
-            }
-            rest += String.fromCharCode(c);
-          }
-          this.at = end;
-          return this.text = same3 === 0 ? rest : this.text.slice(0, same3) + rest;
-        }
-      };
       WordBlock = class extends Texts {
         constructor(part, data, place) {
           super(data);
           this.word = "";
+          /** The rows that have it elsewhere have those of its Tags among them. */
+          this.full = false;
           this.counts = [0, 0];
           /** Where each list is: a place among the lists, or, for one or two rows, in the block. */
           this.lists = [0, 0];
@@ -6704,8 +7058,12 @@
         next() {
           if (this.done) return false;
           this.word = this.read();
+          this.counts[0] = this.number();
+          const elsewhere = this.number();
+          this.full = elsewhere % 2 === 1;
+          this.counts[1] = Math.floor(elsewhere / 2);
           for (let i = 0; i < 2; i++) {
-            const count3 = this.counts[i] = this.number();
+            const count3 = this.counts[i];
             if (count3 <= 2) {
               this.lists[i] = this.at;
               this.at += count3 * 2;
@@ -6737,13 +7095,6 @@
           for (let i = 0; i < count3; i++) out[i] = this.data[at + i * 2] | this.data[at + i * 2 + 1] << 8;
           return out;
         }
-        rows(which) {
-          const count3 = this.counts[which];
-          if (count3 <= 2) return this.few(which);
-          const place = this.part.head.terms.rows + this.lists[which] * 2;
-          if (count3 === this.part.n) return ALL;
-          return isDense(count3, this.part.n) ? this.part.ints(place, wordsFor(this.part.n)) : this.part.shorts(place, count3);
-        }
       };
     }
   });
@@ -6769,7 +7120,7 @@
     }
     return { gone, marked: marked2 };
   }
-  function mergedContent(source, inputs, changes) {
+  function mergedContent(source, inputs, changes, tags) {
     let n2 = 0;
     const starts = [];
     const first = inputs.map(({ part, gone }) => {
@@ -6858,6 +7209,7 @@
         markSets: sets.sets,
         byTitle: byTitle2,
         changes,
+        tags,
         numbers: numbersOf(inputs, maps, n2),
         twins: { stashdb: twinsOf2(inputs, maps, "stashdb"), theporndb: twinsOf2(inputs, maps, "theporndb") },
         names: namesOf2(inputs),
@@ -6891,19 +7243,18 @@
   function twinsOf2(inputs, maps, side) {
     const lists = inputs.map(({ part }) => part.twins(side));
     const most = lists.reduce((n2, l) => n2 + l.rows.length, 0);
-    const [high, low, rows2] = [new Uint32Array(most), new Uint16Array(most), new Uint16Array(most)];
+    const [hashes, rows2] = [new Uint32Array(most), new Uint16Array(most)];
     let count3 = 0;
     lists.forEach((l, i) => {
       const map = maps[i];
       for (let k = 0; k < l.rows.length; k++) {
         const row2 = map[l.rows[k]];
         if (row2 < 0) continue;
-        high[count3] = l.high[k];
-        low[count3] = l.low[k];
+        hashes[count3] = l.hashes[k];
         rows2[count3++] = row2;
       }
     });
-    return twinRows(high.subarray(0, count3), low.subarray(0, count3), rows2.subarray(0, count3));
+    return twinRows(hashes.subarray(0, count3), rows2.subarray(0, count3));
   }
   function namesOf2(inputs) {
     return new Map(LISTED_FIELDS.map((field) => {
@@ -6926,12 +7277,7 @@
       }
       known2.sort();
       const kept6 = [];
-      let k = 0;
-      for (let i = 0; i < own.terms.length; i++) {
-        const term = own.terms[i];
-        while (k < known2.length && known2[k] < term) k++;
-        if (known2[k] !== term) kept6.push(i);
-      }
+      for (let i = 0; i < own.terms.length; i++) if (known2[lowerBound(known2, own.terms[i])] !== own.terms[i]) kept6.push(i);
       return [field, { terms: Float64Array.from(kept6, (i) => own.terms[i]), names: kept6.map((i) => own.names[i]) }];
     }));
   }
@@ -7003,13 +7349,15 @@
         let word;
         for (const { block } of readers) if (block && (word === void 0 || block.word < word)) word = block.word;
         if (word === void 0) return null;
+        let full2 = false;
         for (const reader of readers) {
           if (reader.block?.word !== word) continue;
+          full2 ||= reader.block.full;
           reader.give(0, inTitle);
           reader.give(1, elsewhere);
           reader.advance();
         }
-        const rows2 = { word, inTitle: inTitle.take(), elsewhere: elsewhere.take() };
+        const rows2 = { word, inTitle: inTitle.take(), elsewhere: elsewhere.take(), full: full2 };
         if (rows2.inTitle.length + rows2.elsewhere.length > 0) return rows2;
       }
     };
@@ -7021,6 +7369,7 @@
       init_ids();
       init_part_build();
       init_part_write();
+      init_letters();
       init_part();
       init_rows();
       init_row();
@@ -7092,7 +7441,7 @@
             const block = at >>> 5;
             if (block !== this.block) {
               this.block = block;
-              this.keys = textsOf2(this.data.subarray(this.starts[block], this.starts[block + 1]));
+              this.keys = textsOf(this.data.subarray(this.starts[block], this.starts[block + 1]));
             }
             this.key = this.keys[at & 31];
             this.row = row2;
@@ -7132,6 +7481,63 @@
     }
   });
 
+  // src/index/tag-words.ts
+  function put(words6, word, tag) {
+    const have = words6.get(word);
+    if (have) have.push(tag);
+    else words6.set(word, [tag]);
+  }
+  var TagWords, wordsOf2, tagWords;
+  var init_tag_words = __esm({
+    "src/index/tag-words.ts"() {
+      "use strict";
+      init_instance_memory();
+      init_browse_match();
+      TagWords = class {
+        constructor() {
+          this.tags = /* @__PURE__ */ new Map();
+          this.byWord = null;
+          /** The parts whose Tags are taken in. */
+          this.parts = /* @__PURE__ */ new Set();
+        }
+        add({ terms, names: names4 }) {
+          names4.forEach((name, i) => {
+            const term = terms[i];
+            if (this.tags.has(term)) return;
+            this.byWord = null;
+            if (/^[ -~]*$/.test(name)) return void this.tags.set(term, { term, text: name.toLowerCase() });
+            const words6 = searchedWords({ title: name });
+            this.tags.set(term, { term, text: words6.join(" "), words: words6 });
+          });
+        }
+        of(word) {
+          return this.table().get(word) ?? [];
+        }
+        /** The words of more than `few` Tags, in order. */
+        ofMany(few) {
+          return [...this.table()].filter(([, tags]) => tags.length > few).map(([word]) => word).sort();
+        }
+        /** The words a search for one finds, each with its Tags. Splitting every name takes 0.2 s, so only those that hold the letters are. */
+        found({ word, starts }) {
+          const out = /* @__PURE__ */ new Map();
+          for (const tag of this.tags.values()) if (tag.text.includes(word)) {
+            for (const w of wordsOf2(tag)) if (w === word || starts && w.startsWith(word)) put(out, w, tag.term);
+          }
+          return [...out];
+        }
+        table() {
+          if (!this.byWord) {
+            this.byWord = /* @__PURE__ */ new Map();
+            for (const tag of this.tags.values()) for (const w of wordsOf2(tag)) put(this.byWord, w, tag.term);
+          }
+          return this.byWord;
+        }
+      };
+      wordsOf2 = (tag) => tag.words ??= searchedWords({ title: tag.text });
+      tagWords = instanceMemory(() => new TagWords());
+    }
+  });
+
   // src/index/state.ts
   function partsAt(list, rev) {
     if (!(rev >= list.floor && rev <= list.rev)) return null;
@@ -7154,9 +7560,11 @@
     "src/index/state.ts"() {
       "use strict";
       init_instance_memory();
+      init_kept();
       init_part_merge();
       init_part();
       init_rows();
+      init_tag_words();
       init_terms();
       partsRead = instanceMemory(() => /* @__PURE__ */ new Map());
       goneRead = instanceMemory(() => /* @__PURE__ */ new Map());
@@ -7169,6 +7577,9 @@
           this.gones = [];
           this.markedBy = /* @__PURE__ */ new Map();
           this.offs = [];
+          this.shows = [];
+          this.tagsRead = null;
+          this.found = /* @__PURE__ */ new Map();
           this.host = host;
           this.rev = rev;
           this.entries = entries2;
@@ -7199,9 +7610,13 @@
           if (goesOn && before.by.length === by.length) return this.gones[i] = before;
           const bits = goesOn ? before.bits.slice() : new Uint32Array(wordsFor(entry.n));
           for (const e of goesOn ? by.slice(before.by.length) : by) setBits(bits, readPart(this.host, e).changes.gone.get(entry.p));
-          const gone = { by, bits, count: both([bits], [], entry.n).count };
+          const gone = { by, bits };
           memory.set(entry.head[0], gone);
           return this.gones[i] = gone;
+        }
+        goneCount(i) {
+          const gone = this.gone(i);
+          return gone ? countBits(gone.bits) : 0;
         }
         isGone(i, row2) {
           const gone = this.gone(i);
@@ -7209,13 +7624,7 @@
         }
         /** The rows of a part no list has: those gone, and those listed as their StashDB twin. */
         unlisted(i) {
-          const known2 = this.offs[i];
-          if (known2) return known2;
-          const { n: n2 } = this.entries[i];
-          const [gone, twins2] = [this.gone(i), this.term(i, TWIN)];
-          if (gone && twins2 === NONE) return this.offs[i] = { rows: gone.bits, count: gone.count };
-          const rows2 = union([gone?.bits ?? NONE, twins2], n2);
-          return this.offs[i] = { rows: rows2, count: countRows(rows2, n2) };
+          return this.offs[i] ??= union([this.gone(i)?.bits ?? NONE, this.term(i, TWIN)], this.entries[i].n);
         }
         /** The marks later parts gave a part's rows; null when none has any. */
         marked(i) {
@@ -7244,13 +7653,65 @@
           if (have) have.push(row2);
           else map.set(term, [row2]);
         }
-        /** The rows of a part with a term, later marks taken in; those gone are still among them. */
-        term(i, term) {
+        /** Names what the later parts say of a part's rows: while it is the same, so is every answer the part gives. */
+        said(i) {
+          return `${this.gone(i)?.by.length ?? 0}/${this.marked(i)?.key ?? ""}`;
+        }
+        /** The rows of a part that a list with no filter has. */
+        shown(i) {
+          return this.shows[i] ??= both([], [this.unlisted(i)], this.entries[i].n);
+        }
+        /** Every Tag of the state by the words of its name, and any others this instance has seen. */
+        tags() {
+          if (this.tagsRead) return this.tagsRead;
+          const all = this.tagsRead = tagWords(this.host);
+          this.entries.forEach(({ head: [blob] }, i) => {
+            if (all.parts.has(blob)) return;
+            all.parts.add(blob);
+            all.add(this.parts[i].names("tags"));
+          });
+          return all;
+        }
+        /** The rows of a part with a word, or with one that starts so: in the title, and anywhere. */
+        word(i, sought) {
           const part = this.parts[i];
-          const own = part.term(term);
+          const memory = keptAnswers(this.host);
+          const key = `${this.entries[i].head[0]}/${sought.starts ? "starts" : "word"}/${sought.word}`;
+          const known2 = [memory.get(`${key}/title`), memory.get(key)];
+          if (known2[0] && known2[1]) return { inTitle: known2[0].rows, anywhere: known2[1].rows };
+          const { inTitle, elsewhere, full: full2 } = part.word(sought.word, sought.starts);
+          const asked2 = `${sought.starts}/${sought.word}`;
+          let found2 = this.found.get(asked2);
+          if (!found2) this.found.set(asked2, found2 = this.tags().found(sought));
+          const tags = found2.flatMap(([word, terms]) => full2.has(word) ? [] : terms);
+          const anywhere = union([inTitle, elsewhere, ...tags.length > 0 ? part.terms(tags).values() : []], part.n);
+          const own = (rows2) => ({ rows: rows2 !== ALL && rows2.byteLength < rows2.buffer.byteLength ? rows2.slice() : rows2, count: 0 });
+          memory.set(`${key}/title`, own(inTitle));
+          memory.set(key, own(anywhere));
+          return { inTitle, anywhere };
+        }
+        /** The rows of a part with a term, later marks taken in; those gone are still among them. `own`: what the part itself says, when it is read already. */
+        term(i, term, own = this.parts[i].term(term)) {
+          const part = this.parts[i];
           const marked2 = this.marked(i);
           if (!marked2 || !(part.mayBeMarked(term) || marked2.byTerm.has(term))) return own;
-          return union([both([own], [marked2.rows], part.n).rows, marked2.byTerm.get(term) ?? NONE], part.n);
+          const memory = keptAnswers(this.host);
+          const key = `${this.entries[i].head[0]}/${marked2.key}/term/${term}`;
+          let answer4 = memory.get(key);
+          if (!answer4) memory.set(key, answer4 = { rows: this.remarked(own, marked2, term, part.n), count: 0 });
+          return answer4.rows;
+        }
+        remarked(own, marked2, term, n2) {
+          const now = marked2.byTerm.get(term) ?? NONE;
+          if (own === ALL || isList(own)) return union([both([own], [marked2.rows], n2).rows, now], n2);
+          const bits = own.slice();
+          for (const r of marked2.rows) bits[r >>> 5] &= ~(1 << (r & 31));
+          setBits(bits, now);
+          return bits;
+        }
+        /** Whether any row of a part may have a term. */
+        hasTerm(i, term) {
+          return this.parts[i].termCount(term) > 0 || (this.marked(i)?.byTerm.has(term) ?? false);
         }
         /** The marks a row has now. */
         marksOf(i, row2) {
@@ -7456,15 +7917,15 @@
     return {
       put: async (source, scenes3) => {
         const drafts = /* @__PURE__ */ new Map();
+        const terms = new Terms();
         for (const scene of scenes3) {
-          const draft = draftOf(scene);
+          const draft = draftOf(scene, terms);
           drafts.set(draft.id, draft);
         }
-        await change(host, (state) => putting(state, source, [...drafts.values()]));
-        if ((await readList(host)).list.parts.filter(isTiny).length > CROWDED) await upkeep(host);
+        if (await change(host, (state) => putting(state, source, [...drafts.values()])) > CROWDED) await upkeep(host);
       },
-      mark: (marks) => change(host, (state) => marking(state, marks)),
-      remove: (ids, only) => change(host, (state) => {
+      mark: async (marks) => void await change(host, (state) => marking(state, marks)),
+      remove: async (ids, only) => void await change(host, (state) => {
         const plan = noPlan();
         state.find(ids, (_, i, row2) => (!only || state.entries[i].source === only) && addRow(plan.gone, i, row2));
         return plan;
@@ -7475,7 +7936,7 @@
         const read9 = await readList(host);
         const state = stateAt(host, read9);
         const rows2 = { stashdb: 0, theporndb: 0, held: 0 };
-        state.entries.forEach((e, i) => rows2[e.source] += e.n - (state.gone(i)?.count ?? 0));
+        state.entries.forEach((e, i) => rows2[e.source] += e.n - state.goneCount(i));
         return { rows: rows2, bytes: [...read9.list.parts, ...read9.list.left].reduce((n2, p) => n2 + p.bytes, 0) };
       }
     };
@@ -7540,7 +8001,6 @@
   function settleTwins(state, plan) {
     const leaving = new Map([...plan.gone].map(([i, rows2]) => [i, new Set(rows2)]));
     const isGone = (i, row2) => state.isGone(i, row2) || (leaving.get(i)?.has(row2) ?? false);
-    const keysOf = (d) => d.twins.map((k) => twinKeyOf(k)).map(([high, low]) => high * 65536 + low);
     const stash = /* @__PURE__ */ new Map();
     const addStash = (key, name) => {
       const have = stash.get(key);
@@ -7550,9 +8010,9 @@
     const theirs = [];
     const touched = /* @__PURE__ */ new Set();
     for (const { draft } of plan.fresh) {
-      if (twinSide(draft.id) === "theporndb") theirs.push({ keys: keysOf(draft), draft });
+      if (twinSide(draft.id) === "theporndb") theirs.push({ keys: draft.twins, draft });
       else {
-        for (const key of keysOf(draft)) {
+        for (const key of draft.twins) {
           touched.add(key);
           addStash(key, draft.id);
         }
@@ -7582,12 +8042,12 @@
   async function change(host, plan) {
     const before = await readList(host);
     const first = plan(stateAt(host, before));
-    if (isNothing(first)) return;
-    await inTurn(host, async (turn) => {
+    if (isNothing(first)) return 0;
+    return inTurn(host, async (turn) => {
       const read9 = await readList(host);
       const state = stateAt(host, read9);
       const made = read9 === before ? first : plan(state);
-      if (isNothing(made)) return;
+      if (isNothing(made)) return 0;
       settleTwins(state, made);
       const rev = read9.list.rev + 1;
       const numbers2 = state.entries.map((e) => e.p);
@@ -7606,6 +8066,7 @@
         }
       }
       await switchTo(host, turn, read9, { add: add3 });
+      return read9.list.parts.filter(isTiny).length + add3.length;
     });
   }
   async function upkeep(host) {
@@ -7637,7 +8098,7 @@
         return [...more, ...own.filter((e) => e.n <= left && (left -= e.n) >= 0)];
       }
     }
-    const changed2 = entries2.map((e, i) => ({ e, gone: state.gone(i)?.count ?? 0, all: (state.gone(i)?.count ?? 0) + (state.marked(i)?.rows.length ?? 0) }));
+    const changed2 = entries2.map((e, i) => ({ e, gone: state.goneCount(i), all: state.goneCount(i) + (state.marked(i)?.rows.length ?? 0) }));
     const old = changed2.find(({ e, gone }) => e.n > 0 && (gone === e.n || e.n >= TIERS[2].from && gone > e.n * GONE_SHARE));
     if (old) return [old.e];
     if (entries2.reduce((n2, e) => n2 + e.says, 0) <= MOST_CHANGES) return null;
@@ -7657,11 +8118,11 @@
     });
     const says = changesOf(inputs.filter((e) => e.says > 0).map((e) => readPart(host, e).changes), (p) => others.has(p));
     const source = withRows[0]?.source ?? "held";
-    const { content, maps } = mergedContent(source, merged3, says);
+    const { content, maps } = mergedContent(source, merged3, says, built.tags());
     const large = (n2) => n2 >= TIERS[2].from;
     if (large(content.n)) content.names = withoutKnown(content.names, built.entries.flatMap((e, i) => others.has(e.p) && large(e.n) ? [built.parts[i]] : []));
     const add3 = [];
-    if (content.n > 0 || countChanges(says) > 0) add3.push({ source, n: content.n, says: countChanges(says), ...await writePart(host, content, (blob) => turn.write(blob)) });
+    if (content.n > 0 || countChanges(says) > 0 || [...content.names.values()].some((l) => l.names.length > 0)) add3.push({ source, n: content.n, says: countChanges(says), ...await writePart(host, content, (blob) => turn.write(blob)) });
     await inTurn(host, async (writing) => {
       const read9 = await readList(host);
       const since = read9.list.parts.filter((e) => e.from > built.rev && e.says > 0).map((e) => readPart(host, e).changes);
@@ -8087,9 +8548,9 @@
     if (!m || /^\d/.test(m[1]) && /^0\d{4}/.test(m[2])) return null;
     return { code: { label: m[1], number: m[2], letters: m[3] ?? "", part: "" }, written: m[0] };
   }
-  function writtenCode({ label, number, letters, part }) {
+  function writtenCode({ label, number, letters: letters2, part }) {
     const digits = significant(number).padStart(3, "0");
-    return part ? `${label.toUpperCase()}${digits}-${part}` : `${label.toUpperCase()}-${digits}${letters.toUpperCase()}`;
+    return part ? `${label.toUpperCase()}${digits}-${part}` : `${label.toUpperCase()}-${digits}${letters2.toUpperCase()}`;
   }
   function titleCode(title) {
     return readCode(title.trim(), "title")?.written ?? null;
@@ -8113,11 +8574,11 @@
   function nameCarriesCode(code, release, file = false) {
     const read9 = /-/.test(code) ? readCode(code.trim(), "alone")?.code : null;
     if (!read9) return null;
-    const { label, number, letters, part } = read9;
+    const { label, number, letters: letters2, part } = read9;
     const anyCase = (s) => s.replace(/[A-Za-z]/g, (c) => `[${c.toUpperCase()}${c.toLowerCase()}]`);
-    let after2 = `${anyCase(letters)}(?![A-Za-z0-9]${file ? "" : `|${PART_AFTER}`})`;
+    let after2 = `${anyCase(letters2)}(?![A-Za-z0-9]${file ? "" : `|${PART_AFTER}`})`;
     if (part) after2 = `[-_. ]${part}(?![A-Za-z0-9]|[-_. ]\\d{2}(?!\\d))`;
-    else if (/^ai$/i.test(letters)) after2 = `(?:${anyCase(letters)}(?![A-Za-z0-9])|${AI_APART})`;
+    else if (/^ai$/i.test(letters2)) after2 = `(?:${anyCase(letters2)}(?![A-Za-z0-9])|${AI_APART})`;
     return new RegExp(`(?<![A-Za-z0-9])${anyCase(label).replace("-", "[^A-Za-z0-9]*")}[^A-Za-z0-9]*(?=\\d{3})0*${significant(number)}${after2}`).test(release);
   }
   var LETTERS, labelOf, AI_APART, END, SHAPES, AFTER_CODE_AI, significant, PART_AFTER;
@@ -9326,7 +9787,7 @@
   async function searchWave(host, facts, state, aside = NOTHING_ASIDE) {
     const sources = host.sources;
     if (!sources) throw new Error("sources service missing: the manifest must declare permissions.sources");
-    const answers2 = /* @__PURE__ */ new Map();
+    const answers = /* @__PURE__ */ new Map();
     const wave = state.queries.slice(0, state.searches === 0 ? FIRST_WAVE : SEARCH_WAVE);
     const last = wave.length === state.queries.length;
     const asked2 = last ? [...wave, ...state.extra] : wave;
@@ -9350,7 +9811,7 @@
     const near = new Set(state.near ?? []);
     replies.forEach((answer4, i) => {
       if (i >= wave.length) {
-        answers2.set(asked2[i], answer4);
+        answers.set(asked2[i], answer4);
         return;
       }
       for (const c of candidatesOf(answer4)) {
@@ -9374,7 +9835,7 @@
     state.timings = [...state.timings ?? [], `${secs(searched - started)} s${fresh3.some((c) => c.infoHash) || described > 0 ? ` + ${secs(Date.now() - searched)} s debrid` : ""}`];
     state.found = [...state.found, ...fresh3];
     if (!state.savedOnly) for (let i = 0; i < wave.length; i++) await noteIndexerAnswer(host, replies[i]);
-    return answers2;
+    return answers;
   }
   function holdersOf(answer4) {
     const out = /* @__PURE__ */ new Map();
@@ -9785,16 +10246,16 @@
         async save(key, text3) {
           const cache = this.host.cache;
           if (!cache) return null;
-          const put = async () => blobRef(await cache.put("", "pack.json", { body: text3 }, { durable: true })) ?? null;
+          const put2 = async () => blobRef(await cache.put("", "pack.json", { body: text3 }, { durable: true })) ?? null;
           try {
             await this.makeRoom(key, text3.length, false);
-            return await put();
+            return await put2();
           } catch (caught) {
             if (!isQuotaError(caught)) return null;
           }
           try {
             await this.makeRoom(key, text3.length, true);
-            return await put();
+            return await put2();
           } catch {
             return null;
           }
@@ -10288,7 +10749,7 @@
 
   // src/scope/seen.ts
   async function noteLookedUp(host, ids, now = Date.now()) {
-    const day = dayOf(now);
+    const day = dayOf2(now);
     const byKey = /* @__PURE__ */ new Map();
     const noted2 = [...new Set(ids)].filter((id) => sourceOfId(id) === "theporndb" || sourceOfId(id) === "stashdb");
     const into = (key, some) => byKey.set(key, [...byKey.get(key) ?? [], ...some]);
@@ -10323,7 +10784,7 @@
       return days.length > 0 ? Math.max(...days) : null;
     };
   }
-  var DAY_MS2, SEEN_A_KEY, dayOf, seenKey, PAGES2, FEW, A_PAGE, seenKept, lookedUp, newestOf;
+  var DAY_MS2, SEEN_A_KEY, dayOf2, seenKey, PAGES2, FEW, A_PAGE, seenKept, lookedUp, newestOf;
   var init_seen = __esm({
     "src/scope/seen.ts"() {
       "use strict";
@@ -10332,7 +10793,7 @@
       init_store();
       DAY_MS2 = 864e5;
       SEEN_A_KEY = 1e3;
-      dayOf = (ms) => Math.floor(ms / DAY_MS2);
+      dayOf2 = (ms) => Math.floor(ms / DAY_MS2);
       seenKey = (id) => `scope/seen/${fnvBucket(id.toLowerCase())}`;
       PAGES2 = "scope/seen/page/";
       FEW = 4;
@@ -10894,7 +11355,7 @@
     try {
       const kinds = host.kinds;
       if (!kinds?.favorites || !kinds.playlists || !kinds.state || Date.now() >= answerBy) return;
-      const day = dayOf(now);
+      const day = dayOf2(now);
       const last = await sweepsKept.read(host.kv, etherKey(viewer));
       if (last?.day === day && readThrough(last.due)) return;
       const read9 = async (call) => {
@@ -12175,8 +12636,8 @@
     const sendMany = async (given, options) => {
       const sent = given.map(bound).slice(0, requests.left);
       requests.left -= sent.length;
-      const answers2 = sent.length > 0 ? await http3.fetchMany(sent, options) : [];
-      return [...answers2, ...given.slice(sent.length).map(() => ({ error: { code: "limit", message: spent } }))];
+      const answers = sent.length > 0 ? await http3.fetchMany(sent, options) : [];
+      return [...answers, ...given.slice(sent.length).map(() => ({ error: { code: "limit", message: spent } }))];
     };
     const bound = (request) => {
       const now = Date.now();
@@ -14756,14 +15217,14 @@
     }
     if (ready.has("porntube")) pages.push({ provider: "porntube", name: "new", request: get(`${PROVIDERS.porntube.base}/catalog/movie/tpdb_catalog.json`) });
     if (ready.has("asa")) pages.push({ provider: "asa", name: "recent", request: get(`${PROVIDERS.asa.base}/catalog/porn/recent.json`) });
-    const answers2 = await fetchAll(host.http, pages.map((p) => p.request));
+    const answers = await fetchAll(host.http, pages.map((p) => p.request));
     const worked = /* @__PURE__ */ new Map();
     const why = /* @__PURE__ */ new Map();
     const toStream = [];
     pages.forEach((page, i) => {
-      const metas = metasOf(answers2[i]);
+      const metas = metasOf(answers[i]);
       if (metas === null) {
-        if (!worked.get(page.provider)) why.set(page.provider, whyFailed(answers2[i]));
+        if (!worked.get(page.provider)) why.set(page.provider, whyFailed(answers[i]));
         return;
       }
       worked.set(page.provider, true);
@@ -15051,11 +15512,11 @@
       } catch {
       }
     });
-    const answers2 = await fetchAll(host.http, found2.map(({ videoId }) => packRequest(`${base2}/stream/Porn/${videoId}.json`)));
+    const answers = await fetchAll(host.http, found2.map(({ videoId }) => packRequest(`${base2}/stream/Porn/${videoId}.json`)));
     const leads = [];
     found2.forEach(({ name }, i) => {
       try {
-        const answer4 = jsonOf(answers2[i]);
+        const answer4 = jsonOf(answers[i]);
         const streams = Array.isArray(answer4.streams) ? answer4.streams : [];
         const stream = streams.find((s) => typeof s.infoHash === "string" && /^[0-9a-f]{40}$/i.test(s.infoHash));
         if (!stream) return;
@@ -15262,8 +15723,8 @@
       tookSlowStep(budget);
       const wave = state.queries.splice(0, SEARCH_WAVE);
       state.searches += wave.length;
-      const answers2 = await Promise.all(wave.map((query) => packSearch(host, query, Date.now(), { savedOnly: state.savedOnly })));
-      const leads = wave.flatMap((_, i) => packLeadsOf(facts, answers2[i]));
+      const answers = await Promise.all(wave.map((query) => packSearch(host, query, Date.now(), { savedOnly: state.savedOnly })));
+      const leads = wave.flatMap((_, i) => packLeadsOf(facts, answers[i]));
       const found2 = await take(host, facts, aside, state, leads, asker);
       if (found2) return found2;
     }
@@ -15534,9 +15995,9 @@
       const batch = pending.slice(0, Math.min(first, room.free));
       await ledger.record(now, batch.length);
       state.rounds++;
-      const answers2 = await Promise.all(batch.map((c) => checkForScene(host, c, sceneSec)));
-      const outcomes = answers2.map((a) => a.outcome);
-      const results = new Map(batch.map((c, i) => [checkKey(c), { asked: c, result: answers2[i] }]));
+      const answers = await Promise.all(batch.map((c) => checkForScene(host, c, sceneSec)));
+      const outcomes = answers.map((a) => a.outcome);
+      const results = new Map(batch.map((c, i) => [checkKey(c), { asked: c, result: answers[i] }]));
       const context = { facts, sceneId, now };
       const aside = await write6((record) => verdictsOn(host, record, results, context).then((on) => on.record));
       const onList = await verdictsOn(host, { releases: state.releases, putAside: aside }, results, context);
@@ -16000,20 +16461,20 @@ Answer with the JSON object only.` }
           if (asked2.retried) await ledger.record(now, TIEBREAK_CALLER, 1);
           const answer4 = asked2.answer;
           if (!answer4) return failed(" The language model's answer could not be read.", "unreadable");
-          const among = `${list.length} file${list.length === 1 ? "" : "s"}`;
+          const among2 = `${list.length} file${list.length === 1 ? "" : "s"}`;
           const none3 = async (said) => {
             this.state.none = (this.state.none ?? 0) + 1;
             await this.memory.put(this.sceneId, pack, null, now);
             return { found: today, asked: true, said };
           };
-          if (answer4.file < 0) return none3(` The language model found none of ${among} in a pack to be this Scene.`);
+          if (answer4.file < 0) return none3(` The language model found none of ${among2} in a pack to be this Scene.`);
           const picked = list[answer4.file];
           const name = basename4(picked.path).slice(0, 120);
-          if (answer4.confidence !== "high") return none3(` The language model was not sure of "${name}" (${answer4.confidence}) among ${among}.`);
+          if (answer4.confidence !== "high") return none3(` The language model was not sure of "${name}" (${answer4.confidence}) among ${among2}.`);
           const verdict = checkPick(facts, picked, files2);
           if (!verdict.ok) return none3(` The language model's pick "${name}" was refused: ${verdict.why}.`);
           await this.memory.put(this.sceneId, pack, picked, now);
-          const chose = ` The language model chose "${name}" among ${among} in a pack.`;
+          const chose = ` The language model chose "${name}" among ${among2} in a pack.`;
           this.state.chose = chose;
           return { found: withFile(pending.lead, picked), byModel: true, asked: true, said: chose };
         }
@@ -17603,7 +18064,7 @@ Answer with the JSON object only.` }
     }
     return [...out].map(([key, text3]) => ({ key, text: text3 }));
   }
-  function wordsOf2(q) {
+  function wordsOf3(q) {
     return q.split(/\s+/).filter((raw) => raw !== "").map((raw) => ({ raw: raw.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "") || raw, key: fold(raw), typed: raw }));
   }
   function exact(list, key, aliases) {
@@ -17615,7 +18076,7 @@ Answer with the JSON object only.` }
   async function understand(q, lookup, has, options = {}) {
     const looks = options.looks ?? true;
     const learned = options.learned;
-    const typed = wordsOf2(q);
+    const typed = wordsOf3(q);
     if (typed.length === 0) return null;
     const beside = agesOf(typed, /* @__PURE__ */ new Set(), options.genderAges ?? true);
     const without6 = (taken) => typed.flatMap((w, at) => taken.has(at) ? [] : [{ ...w, at }]);
@@ -17630,12 +18091,12 @@ Answer with the JSON object only.` }
       if (ownWords2) return /* @__PURE__ */ new Map();
       throw caught;
     }) : /* @__PURE__ */ new Map();
-    const answers2 = await ask2(phrases);
+    const answers = await ask2(phrases);
     const tagOf2 = (key) => {
-      const a = answers2.get(key);
+      const a = answers.get(key);
       if (a?.tag && live(a.tag)) return a.tag.name;
       const one2 = key.includes(" ") ? null : singular(key);
-      const b = one2 ? answers2.get(one2) : void 0;
+      const b = one2 ? answers.get(one2) : void 0;
       return b?.tag && live(b.tag) ? b.tag.name : null;
     };
     const studioMeaning = async (name) => {
@@ -17647,7 +18108,7 @@ Answer with the JSON object only.` }
     let heard = [];
     const meaningOf2 = async (run) => {
       const key = run.map((w) => w.key).join(" ");
-      const a = answers2.get(key);
+      const a = answers.get(key);
       const several = run.length > 1;
       let tag = tagOf2(key);
       if (tag && several && fold(tag) !== key && run.every((w) => tagOf2(w.key) !== null) && namedBy(tag, run)) {
@@ -17762,7 +18223,7 @@ Answer with the JSON object only.` }
     }
     const readWith = async (given) => {
       const more = phrasesOf(without6(given?.used ?? /* @__PURE__ */ new Set())).filter((p) => !phrases.some((x) => x.key === p.key));
-      for (const [key, a] of await ask2(more)) answers2.set(key, a);
+      for (const [key, a] of await ask2(more)) answers.set(key, a);
       phrases.push(...more);
       return read9(without6(given?.used ?? /* @__PURE__ */ new Set()), given);
     };
@@ -17773,7 +18234,7 @@ Answer with the JSON object only.` }
     }
     for (const phrase of meant.heard) options.onLearned?.(phrase);
     const { out, left, recognised, also } = meant;
-    const wholeAnswer = answers2.get(wholeKey);
+    const wholeAnswer = answers.get(wholeKey);
     const wholeTag = wholeAnswer?.tag && live(wholeAnswer.tag) ? wholeAnswer.tag.name : null;
     if (wholeTag && out.performers.length === 0 && out.studios.length === 0 && await has("tags", wholeTag)) {
       return { performers: [], tags: [wholeTag], studios: [], years: [], looks: [], ages: null, text: "" };
@@ -17790,7 +18251,7 @@ Answer with the JSON object only.` }
     return out;
   }
   function leftoverWords(q, meant) {
-    const words6 = meant ? wordsOf2(meant.text) : wordsOf2(q).filter((w) => !isQuiet(w) && !isModifier(w));
+    const words6 = meant ? wordsOf3(meant.text) : wordsOf3(q).filter((w) => !isQuiet(w) && !isModifier(w));
     return [...new Set(words6.map((w) => w.key).filter((k) => k !== "" && !isQuiet({ raw: k, key: k })))];
   }
   function keep3(cache, max, key, value, now) {
@@ -18015,18 +18476,18 @@ Answer with the JSON object only.` }
       ]);
       LOOK_WORDS = (() => {
         const out = {};
-        const put = (field, value, ...words6) => words6.forEach((w) => out[w] = { field, value });
-        put("hair", "Red", "redhead", "redheads", "ginger", "gingers", "redhaired");
-        put("hair", "Blonde", "blonde", "blondes", "blond", "blonds");
-        put("hair", "Brunette", "brunette", "brunettes");
-        put("hair", "Auburn", "auburn");
-        put("ethnicity", "Asian", "asian", "asians");
-        put("ethnicity", "Black", "ebony", "ebonies");
-        put("ethnicity", "Latin", "latina", "latinas", "latin", "latino", "latinos");
-        put("ethnicity", "Indian", "indian", "indians");
-        put("ethnicity", "Middle eastern", "arab", "arabs", "arabic");
-        put("ethnicity", "Mixed", "mixedrace", "biracial");
-        put("debuts", "yes", "debut", "debuts", "newcomer", "newcomers");
+        const put2 = (field, value, ...words6) => words6.forEach((w) => out[w] = { field, value });
+        put2("hair", "Red", "redhead", "redheads", "ginger", "gingers", "redhaired");
+        put2("hair", "Blonde", "blonde", "blondes", "blond", "blonds");
+        put2("hair", "Brunette", "brunette", "brunettes");
+        put2("hair", "Auburn", "auburn");
+        put2("ethnicity", "Asian", "asian", "asians");
+        put2("ethnicity", "Black", "ebony", "ebonies");
+        put2("ethnicity", "Latin", "latina", "latinas", "latin", "latino", "latinos");
+        put2("ethnicity", "Indian", "indian", "indians");
+        put2("ethnicity", "Middle eastern", "arab", "arabs", "arabic");
+        put2("ethnicity", "Mixed", "mixedrace", "biracial");
+        put2("debuts", "yes", "debut", "debuts", "newcomer", "newcomers");
         const nations = [
           ["Japan", "japanese"],
           ["Czechia", "czech"],
@@ -18055,7 +18516,7 @@ Answer with the JSON object only.` }
           ["Sweden", "swedish"],
           ["Argentina", "argentinian"]
         ];
-        for (const [country, ...words6] of nations) put("country", country, ...words6);
+        for (const [country, ...words6] of nations) put2("country", country, ...words6);
         return out;
       })();
       YOUNGEST = 18;
@@ -18070,13 +18531,13 @@ Answer with the JSON object only.` }
       AT_MOST = /* @__PURE__ */ new Set(["max", "maximum"]);
       GENDER_WORDS = (() => {
         const out = {};
-        const put = (gender, ...words6) => words6.forEach((w) => out[w] = gender);
-        put("FEMALE", "woman", "women", "girl", "girls", "female", "females", "lady", "ladies");
-        put("MALE", "man", "men", "guy", "guys", "male", "males");
-        put("TRANSGENDER_FEMALE", "trans woman", "trans women", "transwoman", "transwomen", "trans-woman", "trans-women");
-        put("TRANSGENDER_MALE", "trans man", "trans men", "transman", "transmen", "trans-man", "trans-men");
-        put("INTERSEX", "intersex");
-        put("NON_BINARY", "non-binary", "nonbinary", "non binary");
+        const put2 = (gender, ...words6) => words6.forEach((w) => out[w] = gender);
+        put2("FEMALE", "woman", "women", "girl", "girls", "female", "females", "lady", "ladies");
+        put2("MALE", "man", "men", "guy", "guys", "male", "males");
+        put2("TRANSGENDER_FEMALE", "trans woman", "trans women", "transwoman", "transwomen", "trans-woman", "trans-women");
+        put2("TRANSGENDER_MALE", "trans man", "trans men", "transman", "transmen", "trans-man", "trans-men");
+        put2("INTERSEX", "intersex");
+        put2("NON_BINARY", "non-binary", "nonbinary", "non binary");
         return out;
       })();
       PAIR_FIRSTS = new Set(Object.keys(GENDER_WORDS).filter((w) => w.includes(" ")).map((w) => w.split(" ")[0]));
@@ -19044,7 +19505,7 @@ Answer with the JSON object only.` }
     const p = await readListPlaces(host, list);
     return p ? countOf(p, size) : all;
   }
-  async function rowsFrom(host, list, source, from, want) {
+  async function rowsFrom2(host, list, source, from, want) {
     const { size, leftOutFirst } = source;
     const now = Date.now();
     const known2 = await readListPlaces(host, list);
@@ -19539,7 +20000,7 @@ Answer with the JSON object only.` }
       most: MOST_TPDB_PAGES,
       deadlineMs: Infinity
     };
-    const { count: count3, list } = await rowsFrom(host, JSON.stringify(["tpdb own", kind, ids, perPage]), source, (page - 1) * perPage, perPage);
+    const { count: count3, list } = await rowsFrom2(host, JSON.stringify(["tpdb own", kind, ids, perPage]), source, (page - 1) * perPage, perPage);
     return { count: count3, rows: list };
   }
   async function rowsOf2(host, kind, filter, criteria, starred, answerBy) {
@@ -19624,7 +20085,7 @@ Answer with the JSON object only.` }
     };
     const source = tpdbBatches("performer", live2(host, q.answerBy), { q: words6 }, lacking);
     const list = JSON.stringify(["tpdb extras", words6, q.criteria.gender ?? null, q.shown]);
-    const { count: extraCount, list: extras } = await rowsFrom(host, list, source, extraOffset, stashRemaining);
+    const { count: extraCount, list: extras } = await rowsFrom2(host, list, source, extraOffset, stashRemaining);
     return { extraCount, extras: extras.map((r) => toPerformer(r, q.starred)) };
   }
   async function thePornDBPerformers(host, filter, criteria, starred, shown = [], answerBy) {
@@ -19659,7 +20120,7 @@ Answer with the JSON object only.` }
       (rows2) => rows2.filter((p) => (shown.length === 0 || !p.gender || shown.includes(p.gender)) && !listed3.has(p.id))
     );
     const list = JSON.stringify(["tpdb performers", words6, order2 ?? null, shown, [...listed3].sort()]);
-    const rest = await rowsFrom(host, list, source, Math.max(0, from - firsts.length), perPage - top.length);
+    const rest = await rowsFrom2(host, list, source, Math.max(0, from - firsts.length), perPage - top.length);
     return answer4(firsts.length + rest.count, [...top, ...rest.list]);
   }
   async function thePornDBTags(host, filter, criteria, starred, answerBy) {
@@ -21150,20 +21611,20 @@ Answer with the JSON object only.` }
       const dates = ranges ? [Math.min(...ranges.map((r) => r[0])), Math.max(...ranges.map((r) => r[1]))] : void 0;
       const places = dates ? placesWithin(spread.places, dates) : spread.places;
       const apart = visible / spread.places.length;
-      const among = places.length * apart;
+      const among2 = places.length * apart;
       const passes4 = matcher(query);
       const near = `${hiding ?? ""}|${spread.stamp}`;
-      const tried2 = async (tries2) => among * await triedShare(host, browse, spread, places, JSON.stringify({ tried: query }), near, tries2, passes4);
+      const tried2 = async (tries2) => among2 * await triedShare(host, browse, spread, places, JSON.stringify({ tried: query }), near, tries2, passes4);
       let all = visible;
       let leastShare = SPREAD_MIN_SHARE;
-      if (filtered && among > 0) {
+      if (filtered && among2 > 0) {
         if (upper !== null && !ranges) all = await walkCount(counted4, counts2, lib, (q) => exactCount(host, q), walkFrom);
         else if (aged) {
           all = Math.round(await tried2(TRIES_AGED));
           guessed = true;
         } else {
           const many = counts2.scenes > walkFrom;
-          const tooMany = many && await tried2(TRIES2) / among * counts2.scenes > walkFrom;
+          const tooMany = many && await tried2(TRIES2) / among2 * counts2.scenes > walkFrom;
           const n2 = tooMany ? null : await countOnce(host, query, lib, hiding ?? "", many);
           all = n2 ?? Math.round(await tried2(TRIES2));
           guessed = n2 === null;
@@ -21173,7 +21634,7 @@ Answer with the JSON object only.` }
         else if (all <= least) all = 0;
       }
       const count3 = lessLeftOut(Math.max(0, all - await excludedHits(browse, query)), leftOut4);
-      const share = among > 0 ? Math.min(1, count3 / among) : 0;
+      const share = among2 > 0 ? Math.min(1, count3 / among2) : 0;
       if (all > 0 && share >= leastShare) {
         const listed3 = listsWith(leftOut4);
         const { stashId = [], ...excludeFacets } = query.excludeFacets ?? {};
@@ -22192,7 +22653,7 @@ Answer with the JSON object only.` }
     const leftOut4 = new Set(excludeFacets.stashId ?? []);
     let order2;
     let rest;
-    let among;
+    let among2;
     let without6;
     if (personal.length > 0 || personalSort) {
       if (!readHistory) throw new UnsupportedFilter(`${personalLabels[0] ?? "your history"} without signing in`);
@@ -22213,12 +22674,12 @@ Answer with the JSON object only.` }
         const thenRest = personalSort !== void 0 && personal.length === 0;
         if (!named3) {
           if (ids.length > 0 && room === 0 && !Object.values(facets).some((v) => v.length >= MIN_IDS)) throw new UnsupportedFilter(`${personalLabels[0] ?? "your history"} with ${MAX_FACET_VALUES} Performers, Studios and Tags`);
-          if (ids.length > (thenRest ? Math.floor(room / 2) : roomForHistory)) among = ids;
+          if (ids.length > (thenRest ? Math.floor(room / 2) : roomForHistory)) among2 = ids;
         }
         if (thenRest) {
           query.sort = "released:desc";
           if (named3 && ids.length > 0) order2 = [...ids, ...named3.filter((id) => !ids.includes(id))];
-          else if (among) {
+          else if (among2) {
             rest = { ...query, excludeFacets };
             order2 = without6 = ids;
           } else if (ids.length > 0) {
@@ -22229,7 +22690,7 @@ Answer with the JSON object only.` }
         } else {
           if (personalSort) order2 = ids;
           if (ids.length === 0) empty2 = true;
-          else if (!among) facets.stashId = ids;
+          else if (!among2) facets.stashId = ids;
         }
       }
     }
@@ -22238,7 +22699,7 @@ Answer with the JSON object only.` }
       else if (trending === null && !empty2) {
         const ids = order2 ?? (byHistory && facets.stashId ? facets.stashId.filter((id) => whichWithin.has(id)) : named3);
         if (ids.length > roomForHistory && !asNamed) {
-          among = ids;
+          among2 = ids;
           delete facets.stashId;
         } else facets.stashId = ids;
       }
@@ -22249,7 +22710,7 @@ Answer with the JSON object only.` }
       const ids = (order2 ?? named3).filter((id) => !within2 || within2.has(id)).slice(0, MAX_FACET_VALUES);
       if (ids.length === 0) empty2 = true;
       else if (ids.length > left) {
-        among = ids;
+        among2 = ids;
         delete facets.stashId;
       } else facets.stashId = ids;
       order2 = ids;
@@ -22276,7 +22737,7 @@ Answer with the JSON object only.` }
     const fieldSort = countSort ?? ageSort;
     if (ageOrder || countSort) query.sort = "released:desc";
     if (fieldSort && sortable) query.sort = fieldSort;
-    return { query, empty: empty2, ...order2 ? { order: order2 } : {}, ...rest ? { rest } : {}, ...among ? { among } : {}, ...among && within ? { ofNames: true } : {}, ...without6 ? { without: without6 } : {}, ...byAge ? { byAge } : {} };
+    return { query, empty: empty2, ...order2 ? { order: order2 } : {}, ...rest ? { rest } : {}, ...among2 ? { among: among2 } : {}, ...among2 && within ? { ofNames: true } : {}, ...without6 ? { without: without6 } : {}, ...byAge ? { byAge } : {} };
   }
   async function findScene(host, id) {
     const browse = host.kinds?.browse;
@@ -22449,9 +22910,9 @@ Answer with the JSON object only.` }
       push(out[field], [.../* @__PURE__ */ new Set([...counts2?.keys(field) ?? [], ...known2])].sort());
     }
     const asked2 = phrases.slice(0, 20).map((key) => ({ key, text: key }));
-    const answers2 = await reader.lookup(asked2).catch(() => /* @__PURE__ */ new Map());
+    const answers = await reader.lookup(asked2).catch(() => /* @__PURE__ */ new Map());
     const maybe = { tags: /* @__PURE__ */ new Set(), performers: /* @__PURE__ */ new Set(), studios: /* @__PURE__ */ new Set() };
-    for (const a of answers2.values()) {
+    for (const a of answers.values()) {
       if (a.tag && !a.tag.deleted) maybe.tags.add(a.tag.name);
       for (const p of a.performers.slice(0, 4)) if (!p.deleted) maybe.performers.add(p.name);
       for (const s of a.studios.slice(0, 4)) if (!s.deleted) maybe.studios.add(s.name);
@@ -22683,7 +23144,7 @@ Answer with the JSON object only.` }
       const read10 = (text3, ask3) => understand(text3, ask3, async () => true, learned && learned.size > 0 ? { learned } : {});
       await read10(typed, lookup);
       if (unread2) return null;
-      const words6 = wordsOf2(typed);
+      const words6 = wordsOf3(typed);
       const named3 = /* @__PURE__ */ new Map();
       const tags = words6.map(() => []);
       for (let from = 0; from < words6.length; from++) {
@@ -22910,7 +23371,7 @@ Answer with the JSON object only.` }
         if (record.ask.kind === "search") {
           const search2 = { key: head.key, term: record.ask.term, within: record.ask.within, askedAt: record.askedAt };
           const keeping = { host, db, keep: (scenes3) => keepLookedUp(host, scenes3, filters, now), inTime: () => Infinity, now };
-          const got2 = await searchPage(keeping, search2, wordsOf3(host, record.ask.term, db), fetched + 1, new Set(settledOf(record, fetched + 1).settled));
+          const got2 = await searchPage(keeping, search2, wordsOf4(host, record.ask.term, db), fetched + 1, new Set(settledOf(record, fetched + 1).settled));
           const latest = await changeAsk(host, head.key, record, (r) => {
             const out = withPage(stashDbLookups, r, fetched + 1, got2);
             return (out.fetched ?? 0) >= pagesWanted2(out) ? { ...out, doneAt: now } : out;
@@ -22923,8 +23384,8 @@ Answer with the JSON object only.` }
         Object.assign(record, { fetched: fetched + 1, covered: (record.covered ?? 0) + kept6.length, kept: (record.kept ?? 0) + kept6.filter((id) => !before.includes(id)).length, total: got.count, ...frontierOn(got.scenes) });
         delete record.underWay;
       } catch (caught) {
-        const put = putOff2(record, caught);
-        if (put) return put;
+        const put2 = putOff2(record, caught);
+        if (put2) return put2;
         Object.assign(record, { failed: caught.message.slice(0, 200) });
         host.log?.(`stashdb-lookups: Fetching ${askNamed(record.ask)} from StashDB failed: ${record.failed}`);
       }
@@ -22937,7 +23398,7 @@ Answer with the JSON object only.` }
     if (!await lookingUp(host)) return null;
     return (await openAsks(host, stashDbLookups, now)).length > 0 ? FIRST : null;
   }
-  var STASHDB_LOOKUP_PAGE, BACKGROUND_PAGES2, LEAST_WRITTEN, UNREACHABLE_RETRY_MS, lookupFilters, wordsOf3, stashDbLookups, stashDbLookupTask;
+  var STASHDB_LOOKUP_PAGE, BACKGROUND_PAGES2, LEAST_WRITTEN, UNREACHABLE_RETRY_MS, lookupFilters, wordsOf4, stashDbLookups, stashDbLookupTask;
   var init_lookups2 = __esm({
     "src/stashdb/lookups.ts"() {
       "use strict";
@@ -22960,7 +23421,7 @@ Answer with the JSON object only.` }
       LEAST_WRITTEN = 10;
       UNREACHABLE_RETRY_MS = 5 * 6e4;
       lookupFilters = async (host) => withoutScopeDate(await readFilters(host));
-      wordsOf3 = (host, term, db) => readingOf(host, term, db, true).words;
+      wordsOf4 = (host, term, db) => readingOf(host, term, db, true).words;
       stashDbLookups = {
         source: "stashdb",
         perPage: STASHDB_LOOKUP_PAGE,
@@ -22983,7 +23444,7 @@ Answer with the JSON object only.` }
               const inTime2 = () => Math.floor((answerBy - Date.now()) / WRITE_MS);
               if (ask2.kind === "search") {
                 const search2 = { key: askKey, term: ask2.term, within: ask2.within, askedAt };
-                return { page: (page, settled, viewers3, lacks) => searchPage({ host, db, keep: keep5, inTime: inTime2, now }, search2, words6 ?? wordsOf3(host, ask2.term, db), page, settled, viewers3, lacks), finish: async () => void 0 };
+                return { page: (page, settled, viewers3, lacks) => searchPage({ host, db, keep: keep5, inTime: inTime2, now }, search2, words6 ?? wordsOf4(host, ask2.term, db), page, settled, viewers3, lacks), finish: async () => void 0 };
               }
               return {
                 async page(page, settled = /* @__PURE__ */ new Set(), viewers3) {
@@ -23318,15 +23779,15 @@ Answer with the JSON object only.` }
         if (!entry || clock() - entry.at >= SHARED_PHRASE_TTL_MS) return null;
         return new Map(phrases.map((p) => [p.key, entry.a[p.key] ?? null]));
       },
-      async write(phrases, answers2) {
-        if (!phrases.every((p) => answers2.has(p.key))) return;
+      async write(phrases, answers) {
+        if (!phrases.every((p) => answers.has(p.key))) return;
         const id = phrasesId(phrases);
         const key = bucketOf9(id);
         const now = clock();
         const bucket = await readBucket4(host, key);
         const a = {};
         for (const p of phrases) {
-          const answer4 = answers2.get(p.key);
+          const answer4 = answers.get(p.key);
           if (answer4) a[p.key] = trimAnswer(p.key, answer4);
         }
         const kept6 = Object.entries(bucket.e).filter(([k, e]) => k !== id && e && now - e.at < SHARED_PHRASE_TTL_MS).sort((x, y) => y[1].at - x[1].at).slice(0, PHRASES_PER_BUCKET - 1);
@@ -23708,13 +24169,13 @@ Answer with the JSON object only.` }
   }
   function filledPage(host, kind, query, page, fill) {
     const { page: n2, per_page, ...asked2 } = query;
-    return rowsFrom(host, JSON.stringify(["filled", kind, asked2, fill.keyParts]), stashDbBatches(query, page, fill.batch, fill), (n2 - 1) * per_page, per_page);
+    return rowsFrom2(host, JSON.stringify(["filled", kind, asked2, fill.keyParts]), stashDbBatches(query, page, fill.batch, fill), (n2 - 1) * per_page, per_page);
   }
   async function ownPage(host, kind, ids, filter, read9, keep5, order2, fill) {
     const { page, per_page } = directoryQuery("tag", { ...filter, q: null });
     const q = filter.q?.trim().toLowerCase();
     if (!q && !keep5 && (!order2 || ids.length > MAX_OWN_SEARCH)) {
-      return rowsFrom(host, JSON.stringify(["own", kind, ids, per_page, fill?.keyParts]), namedBatches(ids, per_page, (some) => Promise.all(some.map(read9)), fill?.asked), (page - 1) * per_page, per_page);
+      return rowsFrom2(host, JSON.stringify(["own", kind, ids, per_page, fill?.keyParts]), namedBatches(ids, per_page, (some) => Promise.all(some.map(read9)), fill?.asked), (page - 1) * per_page, per_page);
     }
     const all = present2(await Promise.all(ids.slice(0, MAX_OWN_SEARCH).map(read9)));
     const matching2 = all.filter(searchedAndKept(q, keep5));
@@ -23740,7 +24201,7 @@ Answer with the JSON object only.` }
       keep: fill.batch,
       ...limitsOf(fill)
     };
-    return rowsFrom(host, JSON.stringify(["random", kind, asked2, fill.keyParts, seed, size]), source, (n2 - 1) * per_page, per_page);
+    return rowsFrom2(host, JSON.stringify(["random", kind, asked2, fill.keyParts, seed, size]), source, (n2 - 1) * per_page, per_page);
   }
   async function ratedFirst(host, filter, ratings, read9, page, kind, asked2, keep5, fill) {
     const sign = filter.direction === "ASC" ? 1 : -1;
@@ -23759,7 +24220,7 @@ Answer with the JSON object only.` }
       first = rated.map((r) => r.id);
     } else {
       const list = JSON.stringify(["rated", kind, all, limit]);
-      const got = start < all.length ? await rowsFrom(host, list, namedBatches(all, limit, (ids) => Promise.all(ids.map(read9))), start, limit) : null;
+      const got = start < all.length ? await rowsFrom2(host, list, namedBatches(all, limit, (ids) => Promise.all(ids.map(read9))), start, limit) : null;
       firsts = got?.list ?? [];
       ratedCount = got?.count ?? await knownCount(host, list, all.length, limit);
     }
@@ -23767,7 +24228,7 @@ Answer with the JSON object only.` }
     const { page: _page, per_page: _size, ...query } = usual;
     const skip = new Set(first);
     const notRated = async (rows2) => (fill ? await fill.batch(rows2) : rows2).filter((r) => !skip.has(r.id));
-    const rest = await rowsFrom(host, JSON.stringify(["after rated", kind, query, asked2, fill?.keyParts, [...first].sort()]), stashDbBatches(usual, page, notRated, fill), Math.max(0, start - ratedCount), limit - firsts.length);
+    const rest = await rowsFrom2(host, JSON.stringify(["after rated", kind, query, asked2, fill?.keyParts, [...first].sort()]), stashDbBatches(usual, page, notRated, fill), Math.max(0, start - ratedCount), limit - firsts.length);
     return { ...rest, count: ratedCount + rest.count, list: [...firsts, ...rest.list] };
   }
   async function byScenes(host, kind, filter, named3, keep5, fill) {
@@ -23779,7 +24240,7 @@ Answer with the JSON object only.` }
     const all = tally.keys(field).filter((name) => !q || name.toLowerCase().includes(q)).map((name) => [name, tally.of(field, name)]).filter(([, n2]) => n2 > 0 && (tally.coverage < 1 || keep5(n2))).sort((a, b) => sign * (a[1] - b[1]) || a[0].localeCompare(b[0]));
     const { page, per_page } = directoryQuery(kind, { ...filter, q: null, sort: null });
     const names4 = all.map(([name]) => name);
-    return rowsFrom(host, JSON.stringify(["by scenes", kind, q ?? "", sign, per_page, fill?.keyParts, tally.scenes, names4.length, names4[0], names4[names4.length - 1]]), namedBatches(names4, per_page, named3, fill?.batch), (page - 1) * per_page, per_page);
+    return rowsFrom2(host, JSON.stringify(["by scenes", kind, q ?? "", sign, per_page, fill?.keyParts, tally.scenes, names4.length, names4[0], names4[names4.length - 1]]), namedBatches(names4, per_page, named3, fill?.batch), (page - 1) * per_page, per_page);
   }
   function notAValue(page) {
     return (input) => page(input).catch((caught) => {
@@ -27267,12 +27728,12 @@ Answer with the JSON object only.` }
   async function scrolledPage(host, filter, criteria, list) {
     const page = Math.max(1, filter.page ?? 1);
     const key = keyFor(host, filter, criteria);
-    const begun2 = page === 1 ? void 0 : scrollOf((await readRecord(host, key)).scrolls, page);
+    const begun3 = page === 1 ? void 0 : scrollOf((await readRecord(host, key)).scrolls, page);
     const now = Math.floor(Date.now() / 1e3);
-    const scroll = begun2 ?? { id: `${now.toString(36)}${Math.random().toString(36).slice(2, 8)}`, began: now, pages: {}, count: 0 };
+    const scroll = begun3 ?? { id: `${now.toString(36)}${Math.random().toString(36).slice(2, 8)}`, began: now, pages: {}, count: 0 };
     const before = scroll.pages[page];
     const [{ out, stalls }, known2] = [scroll, takingPart(scroll, page, list.newestFirst, list.sources ?? [])];
-    const found2 = begun2 || page > 1 && list.newestFirst ? await nextPage(host, scroll, page, filter, list, known2) : await firstPage(scroll, page, filter, list, known2);
+    const found2 = begun3 || page > 1 && list.newestFirst ? await nextPage(host, scroll, page, filter, list, known2) : await firstPage(scroll, page, filter, list, known2);
     if (scroll.pages[page] !== before || scroll.out !== out || scroll.stalls !== stalls) await keepPage(host, key, scroll, page);
     if (found2 === null) throw new PageNotFoundYet();
     return { ...found2, known: known2 };
@@ -27526,15 +27987,15 @@ Answer with the JSON object only.` }
     while (scenes3 > MOST_SCENES2 && pages.length > 1) scenes3 -= idsOf4(pages.shift()[1]).length;
     return { ...scroll, pages: Object.fromEntries(pages) };
   }
-  async function makeRoom(host, key, bytes, begun2) {
+  async function makeRoom(host, key, bytes, begun3) {
     const index = await readJSON(host.kv, INDEX, (v) => typeof v === "object" && !Array.isArray(v)).catch(() => null) ?? {};
-    if (!begun2 && index[key] && bytes < index[key][1] + SIZE_STEP) return;
+    if (!begun3 && index[key] && bytes < index[key][1] + SIZE_STEP) return;
     delete index[key];
     const now = Date.now();
     let room = MOST_BYTES;
     const kept6 = Object.entries(index).sort(([, a], [, b]) => b[0] - a[0]).filter(([, [used, size]], i) => now - used < KEPT_MS2 && i < MOST_LISTS - 1 && (room -= size) >= 0);
     const left = /* @__PURE__ */ new Set([key, ...kept6.map(([k]) => k)]);
-    for (const held2 of begun2 ? await host.kv.list(PREFIX5) : Object.keys(index)) if (!left.has(held2)) await host.kv.delete(held2);
+    for (const held2 of begun3 ? await host.kv.list(PREFIX5) : Object.keys(index)) if (!left.has(held2)) await host.kv.delete(held2);
     await host.kv.put(INDEX, JSON.stringify(Object.fromEntries([[key, [now, bytes]], ...kept6])));
   }
   var PREFIX5, INDEX, KEPT_MS2, MOST_LISTS, MOST_BYTES, SIZE_STEP, MOST_SCENES2, MOST_READS, REST_MS, AT_ONCE_S, EARLIER_S, isRandom, isNewestFirst, mayScroll, wasScrolled, MOST_STALLS, scrollOf, oldestShown, SHOWN_DAY, dayBefore, pageBefore, UUID3, TPDB, idsOf4;
@@ -27627,20 +28088,20 @@ Answer with the JSON object only.` }
     return leftText && !notTitle;
   }
   function historyKeeps(plan) {
-    const among = plan.among && new Set(plan.among);
+    const among2 = plan.among && new Set(plan.among);
     const without6 = plan.without && new Set(plan.without);
-    return (item) => (!among || among.has(item.id)) && !without6?.has(item.id);
+    return (item) => (!among2 || among2.has(item.id)) && !without6?.has(item.id);
   }
   function byDate(some, others) {
     const known2 = new Set(some.map((i) => i.id));
-    return [...some, ...others.filter((i) => !known2.has(i.id))].sort((a, b) => dayOf2(a) === dayOf2(b) ? 0 : dayOf2(b) - dayOf2(a));
+    return [...some, ...others.filter((i) => !known2.has(i.id))].sort((a, b) => dayOf3(a) === dayOf3(b) ? 0 : dayOf3(b) - dayOf3(a));
   }
   function joinedByDay(one2, other) {
     const items = byDate(one2.items, other.items);
-    const ends = [one2, other].flatMap(({ items: items2, next }) => next === null ? [] : [dayOf2(items2.at(-1))]);
+    const ends = [one2, other].flatMap(({ items: items2, next }) => next === null ? [] : [dayOf3(items2.at(-1))]);
     if (ends.length === 0) return { items, next: null };
     const end = Math.max(...ends);
-    return { items: items.filter((i) => dayOf2(i) >= end), next: Number.isFinite(end) ? end : 0 };
+    return { items: items.filter((i) => dayOf3(i) >= end), next: Number.isFinite(end) ? end : 0 };
   }
   function without5(plan, ids) {
     const excludeFacets = { ...plan.query.excludeFacets ?? {} };
@@ -27710,10 +28171,10 @@ Answer with the JSON object only.` }
       if (!p.among && !p.order) {
         for (let rows2 = from.rows; ; rows2 *= 2) {
           const { items, next = null } = await run(p, { ...from, rows: rows2 })(1, limit);
-          if (!asOne || next === null || rows2 >= MAX_BROWSE || typeof from.place !== "number" || dayOf2(items.at(-1)) !== dayOf2({ released: from.place })) return { items, next };
+          if (!asOne || next === null || rows2 >= MAX_BROWSE || typeof from.place !== "number" || dayOf3(items.at(-1)) !== dayOf3({ released: from.place })) return { items, next };
         }
       }
-      const below = (i) => typeof from.place !== "number" || dayOf2(i) <= dayOf2({ released: from.place });
+      const below = (i) => typeof from.place !== "number" || dayOf3(i) <= dayOf3({ released: from.place });
       for (let most = Math.min(MAX_BROWSE, from.rows); ; most = Math.min(MAX_BROWSE, 2 * most)) {
         const { items: all } = await run(p)(1, most);
         const items = all.filter(below);
@@ -27871,7 +28332,7 @@ Answer with the JSON object only.` }
     if (typed.count === 0) await notAllLeftOut(plain2);
     return { ...typed, answeredBy: "typed", ...textual(plain2), asTyped: true };
   }
-  var TITLE_WORDS, PROBE, MAX_TITLE_FIRST, answering, textual, words5, facetValues, HISTORY_ROOM, dayOf2, listed2;
+  var TITLE_WORDS, PROBE, MAX_TITLE_FIRST, answering, textual, words5, facetValues, HISTORY_ROOM, dayOf3, listed2;
   var init_title_search = __esm({
     "src/stash/title-search.ts"() {
       "use strict";
@@ -27897,7 +28358,7 @@ Answer with the JSON object only.` }
       words5 = (s) => fold(s).split(" ").filter(Boolean);
       facetValues = (q) => [q.facets, q.allFacets, q.excludeFacets].reduce((n2, m) => n2 + Object.values(m ?? {}).reduce((k, v) => k + v.length, 0), 0) + ageValueCount(q.ages ?? []);
       HISTORY_ROOM = 100;
-      dayOf2 = ({ released }) => released || -Infinity;
+      dayOf3 = ({ released }) => released || -Infinity;
       listed2 = (all) => async (page, perPage) => {
         const start = (Math.max(1, page) - 1) * perPage;
         return { count: all.length, items: all.slice(start, start + perPage) };
@@ -27913,24 +28374,24 @@ Answer with the JSON object only.` }
     const size = perPage < 0 ? MAX_PER_PAGE : Math.min(MAX_PER_PAGE, perPage);
     const key = keyOf8(list);
     const scrolls = page === 1 ? [] : await scrollsOf(host, key);
-    const begun2 = scrolls.find((s) => s.last >= page - 1) ?? scrolls[0];
-    const view = await sceneIndex(host).at(begun2?.mark);
+    const begun3 = scrolls.find((s) => s.last >= page - 1) ?? scrolls[0];
+    const view = await sceneIndex(host).at(begun3?.mark);
     const reading = readingOf3(list, view);
-    const question = begun2 && begun2.mark === view.mark ? begun2 : await questionOf(list, reading, size);
+    const question = begun3 && begun3.mark === view.mark ? begun3 : await questionOf(list, reading, size);
     if (!question) return null;
     const beside = size > 1 ? await thePornDBBesideIndex(host, filter, list.criteria) : null;
-    const scroll = { mark: view.mark, ...bare(question), last: begun2?.last ?? page, shifts: begun2?.shifts ?? [], owed: begun2?.owed ?? [] };
+    const scroll = { mark: view.mark, ...bare(question), last: begun3?.last ?? page, shifts: begun3?.shifts ?? [], owed: begun3?.owed ?? [] };
     const start = Math.max(0, (page - 1) * size + (scroll.shifts.filter(([from]) => from <= page).at(-1)?.[1] ?? 0));
     const cut = { question, reading, mark: view.mark, ...await reading.fill(question, start, size, page > scroll.last ? scroll.owed : []) };
     if (beside && page === 1 && (cut.items.length === size || cut.unfinished)) await beside.later();
     const live4 = beside && cut.items.length < size && !cut.unfinished ? await filledLive(list, beside, cut, page, size) : null;
     const { items, end, owed, unfinished, question: shown, mark, more } = live4 ?? { ...cut, more: void 0 };
     if (page > 1 && unfinished && !list.shortPages) throw new PageNotFoundYet();
-    if (page === 1 || !begun2 || page > begun2.last) {
+    if (page === 1 || !begun3 || page > begun3.last) {
       const shift = end - page * size;
       const shifts = scroll.shifts.filter(([from]) => from <= page);
       if (shift !== (shifts.at(-1)?.[1] ?? 0)) shifts.push([page + 1, shift]);
-      if (size > 1) await keepScroll(host, key, { ...scroll, ...bare(shown), mark, last: page, shifts, owed }, page === 1 ? void 0 : begun2);
+      if (size > 1) await keepScroll(host, key, { ...scroll, ...bare(shown), mark, last: page, shifts, owed }, page === 1 ? void 0 : begun3);
     }
     if (page > 1 && items.length === size) await fetchAhead(host, key, await cut.reading.ids(shown, end, size));
     const { count: count3, answeredBy } = shown;
@@ -28049,12 +28510,12 @@ Answer with the JSON object only.` }
       return plain2.empty ? { part: read9, by: "read", asTyped: false } : { part: await asked2(less(plain2.query)), by: "typed", asTyped: true };
     };
     const found2 = await main([]);
-    const firsts = titled && seed === null && !plain2.empty && plain2.query.query ? await firstOf(list, reading, plan, any, rowsAsked, async () => found2.part ? await reading.ids(question([found2.part], found2.by), 0, size) : []) : [];
+    const firsts = titled && seed === null && !plain2.empty && plain2.query.query ? await firstOf2(list, reading, plan, any, rowsAsked, async () => found2.part ? await reading.ids(question([found2.part], found2.by), 0, size) : []) : [];
     if (firsts.length === 0) return question(found2.part ? [found2.part] : [], found2.by, found2.asTyped);
     const { part, asTyped } = await main(firsts);
     return question([{ ids: firsts }, ...part ? [part] : []], "title", asTyped);
   }
-  async function firstOf({ host }, reading, plan, any, { listed: listed3, heldOnly }, page) {
+  async function firstOf2({ host }, reading, plan, any, { listed: listed3, heldOnly }, page) {
     const { sort: _sort, ...query } = plan.plain.query;
     const best = async (q, limit) => (await reading.view.page({ query: q, sources: ofAnySource(any, heldOnly), listed: listed3, offset: 0, limit })).ids;
     const typed = plan.typed ?? "";
@@ -29743,9 +30204,9 @@ Answer with the JSON object only.` }
     const asked2 = files2.map((f) => fingerprintQuery(f.fingerprints));
     const sent = files2.map((_, i) => i).filter((i) => asked2[i].length > 0);
     if (sent.length === 0) return verdicts;
-    const answers2 = await source.scenesByHashes(sent.map((i) => asked2[i]));
+    const answers = await source.scenesByHashes(sent.map((i) => asked2[i]));
     sent.forEach((i, k) => {
-      verdicts[i] = decideByFingerprint(answers2[k] ?? [], asked2[i], files2[i].durationSec);
+      verdicts[i] = decideByFingerprint(answers[k] ?? [], asked2[i], files2[i].durationSec);
     });
     return verdicts;
   }
@@ -30238,7 +30699,7 @@ Answer with the JSON object only.` }
   var MAX_WORDS2 = 12;
   var MAX_RUN2 = 4;
   var JOINERS = /* @__PURE__ */ new Set(["and", "with", "feat", "ft", "featuring", "vs", "x", "the", "a", "an", "of", "in", "on", "by"]);
-  function wordsOf4(text3) {
+  function wordsOf5(text3) {
     const out = [];
     for (const w of text3.split(/[\s._,&+()[\]-]+/)) {
       if (!w) continue;
@@ -30297,15 +30758,15 @@ Answer with the JSON object only.` }
     const date = dateIn(name);
     if (date) {
       dates.push(date.date);
-      parts.push({ words: wordsOf4(name.slice(0, date.start)), want: { studio: true, performer: true }, whole: false });
-      parts.push({ words: wordsOf4(name.slice(date.end)), want: { studio: false, performer: true }, whole: false, afterDate: true });
-    } else parts.push({ words: wordsOf4(name), want: { studio: true, performer: true }, whole: false });
+      parts.push({ words: wordsOf5(name.slice(0, date.start)), want: { studio: true, performer: true }, whole: false });
+      parts.push({ words: wordsOf5(name.slice(date.end)), want: { studio: false, performer: true }, whole: false, afterDate: true });
+    } else parts.push({ words: wordsOf5(name), want: { studio: true, performer: true }, whole: false });
     const folders = path.split("/").filter((p) => p !== "").slice(0, -1).reverse();
     for (const folder of folders) {
       const d = dateIn(folder);
       if (d) dates.push(d.date);
       const rest = d ? `${folder.slice(0, d.start)} ${folder.slice(d.end)}` : folder;
-      parts.push({ words: wordsOf4(rest), want: { studio: true, performer: true }, whole: true });
+      parts.push({ words: wordsOf5(rest), want: { studio: true, performer: true }, whole: true });
     }
     return { parts, dates };
   }
@@ -30321,7 +30782,7 @@ Answer with the JSON object only.` }
     const phrases = /* @__PURE__ */ new Map();
     for (const part of runs2) for (const at of part) for (const r of at) phrases.set(fold(r.text), { key: fold(r.text), text: r.text });
     if (phrases.size === 0) return filled;
-    const answers2 = await db.phrases([...phrases.values()], LOOKUP_TIMEOUT_MS, true);
+    const answers = await db.phrases([...phrases.values()], LOOKUP_TIMEOUT_MS, true);
     const add3 = (m) => {
       if (m.kind === "studio") filled.studio ??= m.named;
       else if (!filled.performers.some((p) => p.id === m.named.id)) filled.performers.push(m.named);
@@ -30333,7 +30794,7 @@ Answer with the JSON object only.` }
       for (let at = 0; at < byPlace.length; ) {
         let took = 0;
         for (const run of byPlace[at] ?? []) {
-          const m = meaningOf(run, answers2.get(fold(run.text)), { studio: part.want.studio && !filled.studio, performer: part.want.performer });
+          const m = meaningOf(run, answers.get(fold(run.text)), { studio: part.want.studio && !filled.studio, performer: part.want.performer });
           if (!m) continue;
           if (m.kind === "performer" && !run.several && !oneWordFits(at)) continue;
           if (m.kind === "performer") performerEnd = at + run.n;
@@ -32925,7 +33386,7 @@ Answer with the JSON object only.` }
   function dateDayOf(item) {
     const date = item.hints?.date;
     const ms = typeof date === "string" ? Date.parse(date.slice(0, 10)) : typeof item.released === "number" ? item.released * 1e3 : NaN;
-    return Number.isFinite(ms) ? dayOf(ms) : null;
+    return Number.isFinite(ms) ? dayOf2(ms) : null;
   }
   function watchedReads(host) {
     let failure = null;
@@ -32955,7 +33416,7 @@ Answer with the JSON object only.` }
     return { host: Object.create(host, { kv: { value: watched } }), failed: () => failure };
   }
   async function judge(host, items, settings, listed3, now) {
-    const today = dayOf(now);
+    const today = dayOf2(now);
     const windowDays2 = rollingWindowIn(settings);
     const stashByDate = stashDbKeptByDateDays(settings);
     const tpdbRecentDays = thePornDBRecentDaysIn(settings);
@@ -33047,7 +33508,7 @@ Answer with the JSON object only.` }
     if (pass.cursor === "") await mendRedirects(host);
     const page = await host.kinds.items(KIND, pass.cursor, PAGE2);
     const reads = watchedReads(host);
-    const cursor = await openDue(host.kv, pass.duePage, dayOf(now), (list) => pagesSweptByAll(reads.host.kv, list, dayOf(now)));
+    const cursor = await openDue(host.kv, pass.duePage, dayOf2(now), (list) => pagesSweptByAll(reads.host.kv, list, dayOf2(now)));
     const swept = cursor ? await dueIdsUpTo(host.kv, cursor, page.nextCursor ? page.items.at(-1)?.id ?? null : null) : null;
     const verdicts = await judge(reads.host, page.items, settings, swept ?? { ids: /* @__PURE__ */ new Set(), leftOut: /* @__PURE__ */ new Map() }, now);
     const failure = reads.failed();
@@ -33072,9 +33533,9 @@ Answer with the JSON object only.` }
       if (cursor && swept) await dropPassed(host.kv, cursor, swept.next);
       return { done: false, progress: `Removing untouched Scenes: ${count(next.removed, "Scene")} removed of ${n(next.read)} read.`, continueInMs: 0 };
     }
-    await publishDue(host.kv, next.due, dayOf(now), now);
+    await publishDue(host.kv, next.due, dayOf2(now), now);
     const { pass: _done, ...rest } = state;
-    const last = { day: dayOf(now), endedAt: now, read: next.read, removed: next.removed, inScope: next.inScope ?? 0, lookedUp: next.lookedUp ?? 0, due: next.dueCount ?? 0, listed: dueListed(next.due), next: next.nextCount ?? 0 };
+    const last = { day: dayOf2(now), endedAt: now, read: next.read, removed: next.removed, inScope: next.inScope ?? 0, lookedUp: next.lookedUp ?? 0, due: next.dueCount ?? 0, listed: dueListed(next.due), next: next.nextCount ?? 0 };
     await saveScopeState(host, { ...rest, applied: next.scope ?? null, ...next.leftOut ? { leftOut: next.leftOut } : {}, last });
     return { done: true, progress: next.removed > 0 ? `Removed ${count(next.removed, "Scene")} left untouched past the Rolling window, of ${n(next.read)} read.` : `No untouched Scenes to remove (${n(next.read)} checked).` };
   }
@@ -33083,7 +33544,7 @@ Answer with the JSON object only.` }
     if (state.pass) return true;
     const settings = await readSettings(host);
     const narrowed2 = narrowedSince(state, settings) || await moreLeftOutSince(host, state, settings);
-    if (!narrowed2 && state.last && state.last.day >= dayOf(now)) return false;
+    if (!narrowed2 && state.last && state.last.day >= dayOf2(now)) return false;
     return passCouldRemove(host);
   }
   var removalTask = {
@@ -33169,7 +33630,7 @@ Answer with the JSON object only.` }
   var OVERLAP_MS2 = 10 * 6e4;
   var FURTHEST_MS = 13 * DAY_MS11;
   var RELEASED_BEFORE_MS = 14 * DAY_MS11;
-  var dayOf3 = (ms) => new Date(ms).toISOString().slice(0, 10);
+  var dayOf4 = (ms) => new Date(ms).toISOString().slice(0, 10);
   var earlier2 = (a, b) => a !== void 0 && a < b ? a : b;
   async function bringIn(host, state, { found: found2, gone }, now) {
     const platformNames = new Set(Object.values(state.platforms).map((name) => plain(name)));
@@ -33196,18 +33657,18 @@ Answer with the JSON object only.` }
     // Not before the platforms are known: every creator's changed Scene would be let in.
     changedFrom !== void 0 && (walked === true || !studios) && (changes !== void 0 || asked2 === true || now - changedFrom >= CHANGES_EVERY_MS)
   );
-  function begun(state, now) {
+  function begun2(state, now) {
     const since = state.changedFrom - OVERLAP_MS2;
     const from = Math.max(since, now - FURTHEST_MS);
     const { asked: _, ...rest } = state;
     return {
       ...rest,
-      ...from > since ? { owed: earlier2(state.owed, dayOf3(since - RELEASED_BEFORE_MS)) } : {},
+      ...from > since ? { owed: earlier2(state.owed, dayOf4(since - RELEASED_BEFORE_MS)) } : {},
       changes: { startedAt: now, from: new Date(from).toISOString(), page: 1, ids: [], size: CHANGES_PER_PAGE, sites: [], failed: [] }
     };
   }
   async function changesStep(host, tpdb, given, now) {
-    const state = given.changes ? { ...given, changes: given.changes } : begun(given, now);
+    const state = given.changes ? { ...given, changes: given.changes } : begun2(given, now);
     const run = state.changes;
     const keep5 = (changes, more = {}) => ({ state: { ...state, ...more, changes } });
     const due2 = dueAgain(await leftOut(host.kv, "index"), now).find((e) => e.again);
@@ -33218,7 +33679,7 @@ Answer with the JSON object only.` }
       return later ? { step: later } : keep5({ ...run, sites: run.sites.slice(1) });
     }
     if (run.ids.length === 0 && run.page !== null) {
-      const missed = { owed: earlier2(state.owed, dayOf3(Date.parse(run.from) - RELEASED_BEFORE_MS)) };
+      const missed = { owed: earlier2(state.owed, dayOf4(Date.parse(run.from) - RELEASED_BEFORE_MS)) };
       let got2;
       try {
         got2 = await tpdb.changes("scenes", run.from, run.page);
@@ -33346,8 +33807,8 @@ Answer with the JSON object only.` }
       return step2 ?? { done: true, failed: true, progress: `${doing} stopped, and carries on from here: ${reasonOf(caught)}` };
     }
   }
-  function lastInLine({ refused: put, ...step2 }) {
-    return put ? { ...step2, continueInMs: Math.max(WALK_WAITS_MS, step2.continueInMs ?? 0) } : step2;
+  function lastInLine({ refused: put2, ...step2 }) {
+    return put2 ? { ...step2, continueInMs: Math.max(WALK_WAITS_MS, step2.continueInMs ?? 0) } : step2;
   }
   var thePornDBIndexTask = {
     id: "theporndb-index",
@@ -33645,7 +34106,7 @@ Answer with the JSON object only.` }
     if (!key) return { done: true, progress: "ThePornDB is not synced: no token, or its card is off." };
     if (!state.run && !await syncNeeded(host, state, now)) return { done: true, progress: "ThePornDB is not synced: nothing needs it." };
     const held2 = state.run ? true : await holdsThePornDBScenes(host);
-    const begun2 = () => ({
+    const begun3 = () => ({
       startedAt: now,
       from: new Date((state.syncedFrom ?? now - FIRST_LOOKBACK_MS) - OVERLAP_MS3).toISOString(),
       stream: held2 ? "scenes" : "performers",
@@ -33655,7 +34116,7 @@ Answer with the JSON object only.` }
       refreshed: 0,
       ...state.wantedAfter !== void 0 ? { wantedAfter: state.wantedAfter } : {}
     });
-    let run = state.run ?? (held2 ? await atStream(host, begun2(), "scenes") : begun2());
+    let run = state.run ?? (held2 ? await atStream(host, begun3(), "scenes") : begun3());
     if (!held2) await host.kv.delete(`${LEFT_OUT_PREFIX}sync`);
     if (!state.run) await publishCard(host, "loading", state.lastFinished);
     const tpdb = thePornDBFor(host, key);
@@ -35504,8 +35965,8 @@ ${phrase}`);
       out.set(id, birth);
     };
     const fromStashDb = db ? ask2.filter((id) => sourceOfId(id) === "stashdb") : [];
-    const answers2 = await Promise.all(fromStashDb.map((id) => db.performer(id).catch(() => void 0)));
-    fromStashDb.forEach((id, i) => answers2[i] !== void 0 && remember2(id, answers2[i]?.birth_date ?? null));
+    const answers = await Promise.all(fromStashDb.map((id) => db.performer(id).catch(() => void 0)));
+    fromStashDb.forEach((id, i) => answers[i] !== void 0 && remember2(id, answers[i]?.birth_date ?? null));
     if (ask2.some((id) => sourceOfId(id) === "theporndb") && sourceOfId(sceneId) === "theporndb") {
       for (const { performer } of (await thePornDBSceneNow(host, sceneId))?.performers ?? []) {
         if (sourceOfId(performer.id) === "theporndb" && ask2.includes(performer.id)) remember2(performer.id, performer.birth_date ?? null);
@@ -37387,8 +37848,8 @@ ${phrase}`);
     const on = [];
     for (const p of Object.values(PROVIDERS)) if (await providerOn(host, p.id)) on.push(p);
     if (on.length === 0) return null;
-    const answers2 = await fetchAll(host.http, on.map((p) => ({ url: `${p.base}/manifest.json`, timeoutMs: HINT_TIMEOUT_MS * 2 })));
-    const down = answers2.filter((a) => {
+    const answers = await fetchAll(host.http, on.map((p) => ({ url: `${p.base}/manifest.json`, timeoutMs: HINT_TIMEOUT_MS * 2 })));
+    const down = answers.filter((a) => {
       try {
         return a.response?.status !== 200 || typeof parseAddonJson(a.response.body).id !== "string";
       } catch {

@@ -288,7 +288,8 @@ describe("What a list remembers", () => {
     let puts = 0;
     const put = w.h.kv.put.bind(w.h.kv);
     w.h.kv.put = async (key, value) => {
-      puts++;
+      // The Scene index's own are two a write.
+      if (!key.startsWith("scene-index/")) puts++;
       return put(key, value);
     };
     for (let i = 0; i < 50; i++) await upsertScenes(w.h, [scene(i)]);
