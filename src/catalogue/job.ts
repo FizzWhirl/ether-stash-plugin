@@ -27,6 +27,7 @@ import { readApiKey, stashdbFor } from "../stashdb/key.ts";
 import { StashDBError, type SceneFilter, type SceneScope, type StashDB, type StashScene } from "../stashdb/client.ts";
 import {
   batchRefetches,
+  isoMs,
   startRefetch,
   startWalk,
   walkStep,
@@ -43,7 +44,10 @@ import { filterKey, filtersOfKey, hasScope, keepScene, keepsAllOf, MIXED_FILTER_
 import { heldSceneIds } from "./held-item.ts";
 import { ITEM_SHAPE, PERFORMER_IDS_SHAPE } from "./item.ts";
 import { KIND, kindsOf } from "./kind.ts";
-import { isItemRejection, sceneItem } from "./write-scenes.ts";
+import { isItemRejection, sceneItem, scenesById } from "./write-scenes.ts";
+import { indexStashDbScenes } from "./index-writes.ts";
+import { sceneIndex } from "../index/scene-index.ts";
+import { indexFollowedFrom, indexWaitsForSync, noteIndexFollowed } from "./index-state.ts";
 import { refreshTrending } from "./trending.ts";
 import { noteKeyAnswer, noteSetup } from "../status/setup.ts";
 import { dropOrphanTally, emptyTally, flushRecounted, flushTally, promoteTally, readMeta, recountCursor, recountDue, recountStep, startTally, tallyItems, type CountsMeta, type RecountResult } from "../stash/counts.ts";
@@ -198,9 +202,9 @@ export async function askForSync(host: Host, now: number): Promise<void> {
   await host.kv.put(SYNC_ASKED_KEY, JSON.stringify({ at: now }));
 }
 
-/** A sync is due, or the Owner asked for one. */
+/** A sync is due, the Owner asked for one, or StashDB's walk into the Scene index has finished and wants what changed meanwhile. */
 const syncOwed = async (host: Host, state: CatalogueState, filters: CatalogueFilters, now: number): Promise<boolean> =>
-  syncDue(state, filters, now) || (await host.kv.get(SYNC_ASKED_KEY)) !== null;
+  syncDue(state, filters, now) || (await host.kv.get(SYNC_ASKED_KEY)) !== null || (await indexWaitsForSync(host));
 
 async function forgetAskedSync(host: Host): Promise<void> {
   try {
@@ -263,9 +267,10 @@ export function limitRaised(walkedWith: number | undefined, now: number): boolea
 /**
  * Whether a sync of the built catalogue walks every Scene: an older item shape, What to import
  * changed, the import limit raised, or a catalogue whose Scene counts are missing (lost from
- * storage), walked whole once to count it.
+ * storage), walked whole once to count it. Never with 0 Recent days: there is no Scene to walk.
  */
 function walksEveryScene(state: CatalogueState, filters: CatalogueFilters, limit: number, counted: boolean): boolean {
+  if (filters.recentDays === 0) return false;
   return (state.itemShape ?? 1) < ITEM_SHAPE || filtersChanged(state.filterKey, filters) || limitRaised(state.importLimit, limit) || !counted;
 }
 
@@ -279,15 +284,20 @@ function filtersChanged(key: string | undefined, filters: CatalogueFilters): boo
   return key === MIXED_FILTER_KEY || !onlyScopeDateNarrowed(filtersOfKey(key), filters);
 }
 
-function newRun(state: CatalogueState, now: string, filters: CatalogueFilters, limit: number, counted = true): Run {
+/** `indexSince`: from when the Scene index follows this sync (`index-state.ts`); null while StashDB's walk is not finished. */
+function newRun(state: CatalogueState, now: string, filters: CatalogueFilters, limit: number, counted = true, indexSince: string | null = null): Run {
   const kind = state.scenesSince === null ? "import" : "sync";
-  // Recent days only with 0 days (`scope.ts`): no Scene is walked; a sync still walks the edits, for the Scenes held.
-  const scenes: Task[] = filters.recentDays === 0 ? [] : [{ walk: "scenes" }];
-  const tasks: Task[] = kind === "import" ? scenes : [...scenes, ...EDIT_STREAMS.map((walk) => ({ walk }))];
   const full = kind === "sync" && walksEveryScene(state, filters, limit, counted);
+  // A walk of every Scene asks within the Scope, so it is no sync of the index's.
+  const forIndex = kind === "sync" && !full && indexSince !== null;
+  // Recent days only with 0 days (`scope.ts`): no Scene is walked; a sync still walks the edits, for the Scenes held,
+  // and the changed Scenes for the Scene index, which has them all.
+  const scenes: Task[] = filters.recentDays === 0 && !forIndex ? [] : [{ walk: "scenes" }];
+  const tasks: Task[] = kind === "import" ? scenes : [...scenes, ...EDIT_STREAMS.map((walk) => ({ walk }))];
   return {
     kind,
     ...(full ? { full } : {}),
+    ...(forIndex ? { indexSince } : {}),
     startedAt: now,
     tasks,
     cursor: null,
@@ -363,10 +373,15 @@ function cursorFor(task: Task, run: Run, state: CatalogueState): WalkCursor {
     const everyScene = isFullRun(run);
     // Every Scene newest released first (`byDate`): the next run's `scenesSince` is then this
     // run's start (`finish`), as the walk reports no newest `updated`.
-    const cursor: WalkCursor = everyScene ? { ...startWalk("scenes", null), byDate: true } : startWalk("scenes", state.scenesSince);
+    const cursor: WalkCursor = everyScene ? { ...startWalk("scenes", null), byDate: true } : startWalk("scenes", earlier(state.scenesSince, run.indexSince));
     return run.scope ? { ...cursor, scope: run.scope } : cursor;
   }
-  return startWalk(task.walk, state.editsSince ?? run.startedAt);
+  return startWalk(task.walk, earlier(state.editsSince ?? run.startedAt, run.indexSince));
+}
+
+/** The earlier of the time the Catalogue is synced to and the one the Scene index is, when the run is for both. */
+function earlier(since: string | null, indexSince: string | undefined): string | null {
+  return since !== null && indexSince !== undefined && isoMs(indexSince) < isoMs(since) ? indexSince : since;
 }
 
 /**
@@ -480,6 +495,7 @@ async function apply({ host, run, changes, room, filters, prune, db, nowMs, upco
   at = Date.now();
   const items: KindItemInput[] = scenes.map((s) => sceneItem(s, { available, local }, filters));
   spent.buildMs = Date.now() - at;
+  const from = scenesById(scenes);
   let size = Math.max(1, Math.min(UPSERT_BATCH, run.batch ?? UPSERT_BATCH));
   // The Scenes Ether does not take, for the kept list: one kept back among them stays kept.
   const notTaken: string[] = [];
@@ -488,7 +504,7 @@ async function apply({ host, run, changes, room, filters, prune, db, nowMs, upco
     i += batch.length;
     const started = Date.now();
     try {
-      await upsertScenes(host, batch);
+      await upsertScenes(host, batch, from);
       spent.writeMs += Date.now() - started;
       spent.writes++;
       const ms = Date.now() - started;
@@ -511,7 +527,7 @@ async function apply({ host, run, changes, room, filters, prune, db, nowMs, upco
       if (!isItemRejection(caught)) throw caught;
       for (const item of batch) {
         try {
-          await upsertScenes(host, [item]);
+          await upsertScenes(host, [item], from);
         } catch (each) {
           if (!isItemRejection(each)) throw each;
           run.counts.rejected = (run.counts.rejected ?? 0) + 1;
@@ -615,6 +631,7 @@ async function finishAndSave(host: Host, state: CatalogueState, run: Run, now: s
   const scenes = await countInEther(host);
   if (scenes !== null) state.scenesInEther = scenes;
   await writeState(host, state);
+  if (run.indexSince !== undefined) await noteIndexFollowed(host, run.indexSince, run.startedAt);
   // A sync the Owner asked for is done, the run it found under way included.
   await forgetAskedSync(host);
   await noteSetup(host, "buildFinished");
@@ -653,6 +670,7 @@ export async function catalogueStep(given: Host, options: JobOptions = {}): Prom
     return { progress: what, continueInMs: REQUEST_GAP_MS };
   }
 
+  const indexSince = await indexFollowedFrom(host);
   const filters = await readFilters(host);
   const showUpcoming = await readShowUpcoming(host);
   const setting = await readImportLimit(host);
@@ -669,7 +687,7 @@ export async function catalogueStep(given: Host, options: JobOptions = {}): Prom
   const owed = await syncOwed(host, state, filters, Date.parse(now()));
   const inEther = owed ? undefined : state.scenesInEther;
   if (!state.run && recountDue(countsMeta, Date.parse(now()), inEther)) {
-    const due = newRun(state, now(), filters, setting, counted);
+    const due = newRun(state, now(), filters, setting, counted, indexSince);
     if (due.kind === "sync" && !due.full) {
       const kinds = host.kinds!;
       const list = async (cursor: string, limit: number) => kinds.items(KIND, cursor, limit);
@@ -681,7 +699,7 @@ export async function catalogueStep(given: Host, options: JobOptions = {}): Prom
       }
     }
   }
-  const run = state.run ?? newRun(state, now(), filters, setting, counted);
+  const run = state.run ?? newRun(state, now(), filters, setting, counted, indexSince);
   if (!state.run) await publishStatus(host, "loading", state.lastFinished);
   state.run = run;
   if (filtersChanged(run.writtenWith ?? state.filterKey, filters)) run.mixed = true;
@@ -758,6 +776,11 @@ export async function catalogueStep(given: Host, options: JobOptions = {}): Prom
   const before = JSON.parse(JSON.stringify(run)) as Run;
   let applied;
   try {
+    // The Scene index has every Scene of StashDB, whatever the Catalogue keeps: what a sync reads of
+    // them goes in, and out what StashDB deleted, before `apply` writes one of those hidden. A walk of
+    // every Scene reads the Scope's; the index's own walk has those.
+    if (step.changes.deletes.length > 0) await sceneIndex(host).remove(step.changes.deletes);
+    if (!isFullRun(run)) await indexStashDbScenes(host, step.changes.upserts);
     applied = await apply({ host, run, changes: step.changes, room, filters, prune: mustPrune(state, run, filters), db, nowMs: Date.parse(now()), upcoming: { showAll: showUpcoming, releaseDue: isSceneWalk } });
   } catch (caught) {
     const message = caught instanceof Error ? caught.message : String(caught);

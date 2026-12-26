@@ -68,14 +68,17 @@ async function builtItems(host: Host, scenes: StashScene[], { filters, local, av
   return scenes.map((s) => sceneItem(s, { available, local: withFile }, filters));
 }
 
+/** Scenes by id, as `upsertScenes` takes them for the Scene index. */
+export const scenesById = (scenes: StashScene[]): ReadonlyMap<string, StashScene> => new Map(scenes.map((s) => [s.id, s]));
+
 /** Write these Scenes from their Catalogue source's answers; answers the items written, those Ether does not take left out (`writeItems`). */
 export async function writeScenes(host: Host, scenes: StashScene[], options: WriteOptions): Promise<KindItemInput[]> {
-  return scenes.length === 0 ? [] : writeItems(host, await builtItems(host, scenes, options));
+  return scenes.length === 0 ? [] : writeItems(host, await builtItems(host, scenes, options), scenesById(scenes));
 }
 
 /** Write one Scene from its Catalogue source's answer. Throws when Ether refuses it: the caller's next step needs it written. */
 export async function writeScene(host: Host, scene: StashScene, options: WriteOptions): Promise<void> {
-  await upsertScenes(host, await builtItems(host, [scene], options));
+  await upsertScenes(host, await builtItems(host, [scene], options), scenesById([scene]));
 }
 
 /** Whether a Scene is Available and has a Local file; `local` undefined: not known, its mark is left as it is. */
@@ -87,7 +90,7 @@ export interface SceneState {
 /** Write one StashDB Scene from StashDB's answer in this state, its stores read by the caller. Throws when Ether refuses it. */
 export async function writeSceneAs(host: Host, scene: StashScene, { available, local }: SceneState, filters: CatalogueFilters): Promise<void> {
   const when = (yes: boolean | undefined) => new Set(yes ? [scene.id] : []);
-  await upsertScenes(host, [sceneItem(scene, { available: when(available), local: when(local) }, filters)]);
+  await upsertScenes(host, [sceneItem(scene, { available: when(available), local: when(local) }, filters)], scenesById([scene]));
 }
 
 /**
@@ -139,7 +142,7 @@ const LATE_A_CALL = 3;
  * Throws `EtherWritesNothing` when nothing is written in time while Ether writes no other Scene either (`writesAnother`):
  * it is down or busy, and the caller's page is held.
  */
-async function writeItems(host: Host, items: KindItemInput[]): Promise<KindItemInput[]> {
+async function writeItems(host: Host, items: KindItemInput[], from: ReadonlyMap<string, StashScene>): Promise<KindItemInput[]> {
   const kinds = kindsOf(host);
   const now = Date.now();
   const listed = await lateScenes(host.kv);
@@ -150,7 +153,7 @@ async function writeItems(host: Host, items: KindItemInput[]): Promise<KindItemI
   /** Writes these; why Ether did not take them, or null when it did. Any other failure is thrown on. */
   const refusal = async (some: KindItemInput[]): Promise<unknown> => {
     try {
-      await upsertScenes(host, some);
+      await upsertScenes(host, some, from);
       for (const { id } of some) written.add(id);
       return null;
     } catch (caught) {

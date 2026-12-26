@@ -33,6 +33,7 @@ import { readSettings, scopeIn, scopeMissing } from "../catalogue/scope.ts";
 import { scopeRows } from "../scope/status.ts";
 import type { Host } from "../host.ts";
 import { SYNC_DUE_MS } from "../catalogue/job.ts";
+import { indexProgress } from "../catalogue/index-state.ts";
 import { readState, type CatalogueState } from "../catalogue/state.ts";
 import { filterKey, readFilters } from "../catalogue/filters.ts";
 import { isSaved } from "../secret.ts";
@@ -209,7 +210,7 @@ export function availableAndSynced(state: CatalogueState | null, counts: SceneCo
 /** The page: under a dozen small reads, no network. */
 export async function statusPage(host: Host, now = Date.now()): Promise<StatusPage> {
   const kv = host.kv;
-  const [state, keySaved, thePornDBKeySaved, thePornDBSync, thePornDBFailure, on, queue, prewarm, aheadOn, usage, scan, counts, record, work, thePornDB] = await Promise.all([
+  const [state, keySaved, thePornDBKeySaved, thePornDBSync, thePornDBFailure, on, queue, prewarm, aheadOn, usage, scan, counts, record, work, thePornDB, index] = await Promise.all([
     readState(host).catch(() => null),
     isSaved(readApiKey(host)),
     isSaved(readThePornDBKey(host)),
@@ -225,6 +226,7 @@ export async function statusPage(host: Host, now = Date.now()): Promise<StatusPa
     readSetup(kv),
     readWorkFacts(host),
     thePornDBSyncRow(host, now).catch(() => null),
+    Promise.all([isSaved(readApiKey(host)), stashdbOn(host)]).then(([saved, on]) => indexProgress(host, saved && on)).catch(() => null),
   ]);
   // ThePornDB's figures, only while its token is saved: two reads (`catalogue-counts.ts`).
   const [thePornDBRows, newDays] = thePornDBKeySaved
@@ -262,6 +264,8 @@ export async function statusPage(host: Host, now = Date.now()): Promise<StatusPa
     ...(keySaved || record.buildStarted !== undefined || catalogueState.lastFinished !== null || !thePornDBKeySaved
       ? syncRows(catalogueState, keySaved, on, isWanted(syncTask) && syncTask?.level !== UPKEEP, scopeUnchosen !== null, facts.stashDbUnbuilt, now, { named: thePornDB !== null, keys: facts.keys })
       : []),
+    // How far the Scene index is, and what is left of it.
+    ...(index ? [row("index", "Scene index", index.text, index.stands ? "warning" : "default")] : []),
     ...scope.scope,
     // ThePornDB's sync, once the Catalogue holds its Scenes: synced, or why not (`theporndb/sync.ts`).
     ...(thePornDB ? [thePornDB] : []),
