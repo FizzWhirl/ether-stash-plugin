@@ -316,6 +316,18 @@ and male; trans woman and trans man; intersex and non-binary; and their plurals.
 StashFlow's filters work when the Catalogue can answer them. One it cannot answer is refused with a message
 that names it, and is never silently ignored.
 
+Once the plugin's index of StashDB is built, a list covers every StashDB Scene that What to import keeps,
+whether or not Ether has it yet. Until then it covers the Scenes Ether has and those it looks up.
+
+- **The count is of the whole list,** and stays the same while you scroll. What arrives meanwhile shows when you
+  open the list again. A Rule can hide Scenes that are still counted.
+- **A page fetches the Scenes it shows** from StashDB, so it is slower the first time. While you scroll,
+  Background work fetches the next page ahead.
+- **When StashDB is slow or down,** a list shows the Scenes Ether has. Scrolling on, StashFlow may say that the
+  page was not found yet: scroll again later. The Scenes left out come first once StashDB answers.
+- **Changing What to import** shows at once. A Scene you played or rated, or have a file of, stays listed.
+- **Only what Ether has** is listed for Organized, the Groups, your own files, Trending, and filters by a long history.
+
 ### Filtering Scenes
 
 - **These work:** Performers, Studios and Tags (any of, all of, none of, has none); dates; length; number of
@@ -335,7 +347,7 @@ that names it, and is never silently ignored.
 
 - **Performer count** and **Tag count** sort both ways. A Scene with no Tags counts as 0.
 - **Performer age** goes by the youngest Featured Performer, or by the oldest when reversed. Scenes with no
-  known age come last. With several genders listed, it slows the deeper you page.
+  known age come last.
 - Beside an age in the search or filter, those three list newest first instead.
 - **Random** holds every Scene of the list once: with no filter, with a filter that keeps at least one Scene
   in fifty, and in any list of up to 3,000 Scenes. A longer list from a narrower filter holds about 3,000,

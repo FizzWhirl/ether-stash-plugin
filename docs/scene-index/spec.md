@@ -84,6 +84,26 @@ order and the count, count Scenes by a field's value, and one step of its own up
 A Viewer's request is due in 13 s (`viewerAnswerBy`). A source that does not answer in time leaves out the Scenes not
 held: the page shows the held ones, and the next look asks again.
 
+As built (#229, `src/stash/index-list.ts`; one place chooses, `indexed` in `stash/scene-finder.ts`):
+
+- **Ether answers** Available, the Owner's files (Matched and Local Scenes), every Group, Trending, a list sorted by the
+  Viewer's own history alone, and a history or names past Ether's 256 values. The index has no such bound, so the last two could
+  move to it; a rating sort's rest already does.
+- **Touched** is the Viewer's own plays, ratings and the like, and Ether's of the same Viewer. A Favourite's Scenes that What to
+  import leaves out are not listed for it.
+- **A search** read as a Tag or a look, and its words as typed, are one list in the sort asked. The Scene whose title is
+  typed comes first when it is among the ten the index finds best: the index keeps no titles, so those ten are fetched.
+- **The count** is the index's, taken on page 1. A Scene a Rule hides or StashDB no longer has is still in it.
+- **A scroll** is one KV record a list: the state of the index, the question, and how many places were passed over before a
+  page, noted only where that number changes. Two scrolls of a list are kept, and 64 lists. After 30 minutes without a page
+  the scroll goes on in the index as it is then.
+- **While StashDB does not answer,** a page goes on for held Scenes at most 1,000 places, and the next pages show the ones left
+  out first. A page past the first that is still not full is "not found yet" in StashFlow, whose scroll ends for good at a short
+  page; Kodi, which pages by the count, gets it short. A Studio's or Tag's list needs its name, which StashDB gives: with
+  StashDB down just after a restart, that list fails as it did before.
+- **The next page** is fetched when Background work next looks, within a minute while it runs and within 15 when it does not. From then
+  on it looks every 3 s until two minutes after the last page.
+
 ### Settings, set-up, Status
 
 StashDB's Scope and its year go, with the walk that wrote the whole of StashDB to Ether. **StashDB's days to import** and

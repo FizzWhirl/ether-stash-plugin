@@ -1879,3 +1879,12 @@ Performer, Studio or Tag take StashDB ids only. No kind item field or manifest p
 - **The quota:** it stops when the index takes what Ether's durable quota leaves after 256 MiB, and goes on when there is room.
 - A test of other tasks calls `indexFilled(host)` (`testing/work.ts`). Test: `test/index-fill.test.ts`.
 - Left: the real walk is not timed. No kind item field or manifest permission added.
+## #229 Scene lists from the Scene index (2026-12-26)
+
+- **The seam:** `SceneFinder.indexed` (`stash/scene-finder.ts`) answers a page from the index or null, and `onlyEther` there says which plans are Ether's. FindScenes asks it first; everything after that line, `askForFoundScenes` and `scroll.ts` among it, is the old way, for #231 to delete. Groups still use `find`.
+- **`stash/index-list.ts`:** the question (parts on one state of the index), the scroll's record (`stash/index-list/<hash>`), and filling a page. **`stash/rows-listed.ts`:** What to import, a Local file or a touch, shared with #225's counts. **`lookups/by-id.ts`:** fetching by id and keeping; #224 adds ThePornDB there. **`lookups/fetch-ahead.ts`:** a task, "The next page of lists".
+- **Offsets without a growing state:** page p starts at (p-1) x size, plus the places passed over before it, noted only where that number changes. So a page can be asked again, and a scroll without Rules notes nothing.
+- **The index's interface** was asked for one more sort, `field:youngest` and `field:oldest` over the genders listed (added to `memory-index.ts`), and must take text queries inside `sources`.
+- **Host calls** (MemoryHost, 40 Scenes): a page opened before 1 browse, 8 to 11 KV reads, 1 or 2 writes, no request; a page of 40 not held 1 request by id, 2 browses, 40 single reads (what tells a Scene a Rule hides from one not held), 1 upsert, about 130 KV reads and 42 writes, nearly all the writes to note them looked up (`scope/seen.ts` spreads them over its keys). Not timed on a real Ether yet.
+- **Tests:** `test/lists-from-index.test.ts`, and every filter of `sameOnEveryRoute` is now asked of the index too. `compat/serve-adapter.ts` answers from the index.
+- No kind item field or manifest permission added.

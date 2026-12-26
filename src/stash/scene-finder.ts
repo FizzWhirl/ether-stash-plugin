@@ -10,17 +10,22 @@ import { PERFORMER_IDS_SHAPE } from "../catalogue/item.ts";
 import { listedForViewer } from "../catalogue/filters.ts";
 import { readState } from "../catalogue/state.ts";
 import { readTrending } from "../catalogue/trending.ts";
+import { indexAnswersLists } from "../catalogue/index-state.ts";
 import type { Host, KindBrowseQuery, KindItemInput } from "../host.ts";
+import type { IndexView } from "../index/scene-index.ts";
 import { instanceMemory } from "../instance-memory.ts";
+import { LOCAL_FILE_FIELD } from "../local/file-marks.ts";
 import { hidingStamp } from "../local/hidden.ts";
+import { LOCAL_SCENE_FIELD } from "../local/scenes.ts";
 import { preparesAhead, queueItemsForPrewarm } from "../playback/prewarm-queue.ts";
 import { performerTwins } from "../theporndb/performer-pair-store.ts";
 import { readThePornDBKey } from "../theporndb/key.ts";
 import { studioTwins } from "../theporndb/stashdb-lists.ts";
 import { agesCounted } from "./age-query.ts";
-import { queryMatches } from "./browse-match.ts";
+import { etherShape, queryMatches } from "./browse-match.ts";
 import { COUNTED_FIELDS, readCounts } from "./counts.ts";
 import { groupById, groupMembers, groupsAsked, hasLocalScenes, listGroups, withinGroups, type GroupContext } from "./groups.ts";
+import { indexedPage, type IndexedPage } from "./index-list.ts";
 import { scenesCame, type CameSince, type PageOptions } from "./paging.ts";
 import { randomSeed } from "./random-scenes.ts";
 import { featuredGenders, sceneQuery, type FindFilter, type NameLookup, type SceneContext, type ScenePlan } from "./scenes.ts";
@@ -28,6 +33,7 @@ import { scenesWithAny } from "./by-ids.ts";
 import { browser } from "./scene-browse.ts";
 import { otherNamesOf } from "./tag-ids.ts";
 import { answering, findSearchedScenes, isTitleOf, type AnsweredBy, type Item } from "./title-search.ts";
+import type { StashDB } from "../stashdb/client.ts";
 import type { Understood } from "./understand.ts";
 import type { Watched } from "./viewer-state.ts";
 
@@ -44,6 +50,10 @@ export interface FinderViewer {
   answerBy?: number;
   /** The Viewer's Groups (`groups.ts`): a page's criteria may name one. */
   groups?: GroupContext;
+  /** The StashDB a list's Scenes are fetched from (tests); otherwise the saved key's. */
+  stashdb?: StashDB;
+  /** The app takes a page that is not full for what it is, not the list's end (Kodi). */
+  shortPages?: boolean;
 }
 
 /** What the caller knows already (the catalogue job, mid-write): else read from storage. */
@@ -62,13 +72,21 @@ export interface InScroll {
   from?: PageOptions["from"];
 }
 
+/** Told how the search box was read. */
+type Heard = (q: string, meant: Understood | null) => void;
+
 export interface SceneFinder {
+  /**
+   * A page from the Scene index, over every Scene of the sources walked, held or not
+   * (`index-list.ts`); null when Ether answers the list (`onlyEther`), or the index is not filled yet.
+   */
+  indexed(filter: FindFilter, criteria: Record<string, unknown>, heard?: Heard): Promise<IndexedPage | null>;
   /**
    * A page as FindScenes answers it, within the Group its criteria name (an unknown Group has no
    * Scenes); `newest` orders a Group's Scenes newest first. `heard` is told how the search box was
    * read. `scroll`: the scroll the page belongs to.
    */
-  find(filter: FindFilter, criteria: Record<string, unknown>, newest: boolean, heard?: (q: string, meant: Understood | null) => void, scroll?: InScroll): Promise<FoundScenes>;
+  find(filter: FindFilter, criteria: Record<string, unknown>, newest: boolean, heard?: Heard, scroll?: InScroll): Promise<FoundScenes>;
   /** What came after a moment to the list `find` last answered (`scenesCame`). A list of set ids (a history, an order) gains none. */
   came(after: string, limit: number): Promise<CameSince>;
   /** The ids of these Scenes the filter lists. Throws when the filter cannot be answered (`UnsupportedFilter`). */
@@ -77,7 +95,7 @@ export interface SceneFinder {
 
 export function sceneFinder(host: Host, viewer: FinderViewer, known: FinderKnown = {}): SceneFinder {
   const featuredOf = async () => featuredGenders({ featured: known.featured ?? (await listedForViewer(host)) });
-  const contextOf = async (featured: string[], extra: Pick<SceneContext, "listed" | "unlisted" | "hideMissing" | "understand" | "scenesWithAny">): Promise<SceneContext> => ({
+  const contextOf = async (featured: string[], extra: Pick<SceneContext, "listed" | "unlisted" | "hideMissing" | "understand" | "scenesWithAny">, index?: IndexView): Promise<SceneContext> => ({
     names: viewer.names,
     performerTwins: (ids: string[]) => performerTwins(host.kv, ids),
     studioTwins: (ids: string[]) => studioTwins(host.kv, ids),
@@ -86,10 +104,12 @@ export function sceneFinder(host: Host, viewer: FinderViewer, known: FinderKnown
     ...(viewer.history ? { history: viewer.history } : {}),
     trending: async () => (await readTrending(host.kv)).ids,
     tagNames: async () => (await readCounts(host, ["tags"]))?.keys("tags") ?? [],
-    performerIds: known.performerIds ?? (await catalogueHasPerformerIds(host)),
+    // Each row of the index has them.
+    performerIds: index !== undefined || (known.performerIds ?? (await catalogueHasPerformerIds(host))),
     featured,
     // The counts know no Scene a lookup kept since they were taken.
     isNetwork: async (name: string) => {
+      if (index) return (await index.page({ query: { facets: { network: [name] } }, offset: 0, limit: 1 })).count > 0;
       if (((await readCounts(host, ["network"]))?.of("network", name) ?? 0) > 0) return true;
       if (!host.kinds?.browse) return false;
       return (await browser(host)({ facets: { network: [name] }, limit: 1, total: "none" })).items.length > 0;
@@ -97,8 +117,39 @@ export function sceneFinder(host: Host, viewer: FinderViewer, known: FinderKnown
     ...Object.fromEntries(Object.entries(extra).filter(([, v]) => v !== undefined)),
   });
 
+  /** The viewer's reading of the search box, told to `heard`. */
+  const reading = (heard?: Heard): Pick<SceneContext, "understand"> => {
+    const understand = viewer.understand;
+    if (!understand) return {};
+    return {
+      understand: async (q: string) => {
+        const meant = await understand(q);
+        heard?.(q, meant);
+        return meant;
+      },
+    };
+  };
+
   let last: ScenePlan | null = null;
   return {
+    async indexed(filter, criteria, heard) {
+      if (groupsAsked(criteria) || !(await indexAnswersLists(host))) return null;
+      return indexedPage({
+        host,
+        filter,
+        criteria,
+        async plan(index) {
+          const extra = { ...reading(heard), hideMissing: (await hidingStamp(host.kv)) !== "", scenesWithAny: (field: string, values: string[]) => scenesWithAny(host, field, values, viewer.answerBy) };
+          const plan = await sceneQuery(filter, criteria, await contextOf(await featuredOf(), extra, index));
+          return onlyEther(plan) ? null : plan;
+        },
+        touched: async () => Object.keys((await viewer.history?.()) ?? {}),
+        ...(viewer.answerBy !== undefined ? { answerBy: viewer.answerBy } : {}),
+        ...(viewer.stashdb ? { stashdb: viewer.stashdb } : {}),
+        ...(viewer.shortPages ? { shortPages: true } : {}),
+      });
+    },
+
     async find(asked, askedCriteria, newest, heard, scroll) {
       last = null;
       let filter = asked;
@@ -128,20 +179,11 @@ export function sceneFinder(host: Host, viewer: FinderViewer, known: FinderKnown
       // What is hidden (ticket 27): a list's remembered pages hold only while it is unchanged.
       const hiding = await hidingStamp(host.kv);
       const featured = await featuredOf();
-      const understand = viewer.understand;
       const plan = await sceneQuery(
         filter,
         sceneFilter,
         await contextOf(featured, {
-          ...(understand
-            ? {
-                understand: async (q: string) => {
-                  const meant = await understand(q);
-                  heard?.(q, meant);
-                  return meant;
-                },
-              }
-            : {}),
+          ...reading(heard),
           ...(listed ? { listed } : {}),
           ...(unlisted?.length ? { unlisted } : {}),
           hideMissing: hiding !== "",
@@ -177,6 +219,21 @@ export function sceneFinder(host: Host, viewer: FinderViewer, known: FinderKnown
       return items.filter((item) => planLists(plan, item)).map((item) => item.id);
     },
   };
+}
+
+/** What only Ether holds of a Scene, or changes there from hour to hour: whether it is Available, and the Owner's own files. */
+const ETHERS = new Set(["availability", LOCAL_FILE_FIELD, LOCAL_SCENE_FIELD]);
+
+/**
+ * Whether Ether answers this list, not the Scene index: one of what only it holds, every Scene of which is held, or a
+ * list of set Scenes (Trending; a history sorted by itself, or too long to name). Leaving the Owner's files out, the index can.
+ */
+function onlyEther(plan: ScenePlan): boolean {
+  const { query } = plan;
+  const { anyGroups = [] } = etherShape(query);
+  const asked = [...Object.keys(query.facets ?? {}), ...Object.keys(query.allFacets ?? {}), ...anyGroups.flatMap((g) => ("any" in g ? g.any.map((alt) => alt.field) : [g.field]))];
+  const ofEther = asked.some((f) => ETHERS.has(f)) || query.excludeFacets?.availability !== undefined || Object.keys(query.empty ?? {}).some((f) => ETHERS.has(f));
+  return ofEther || plan.among !== undefined || plan.without !== undefined || (plan.order !== undefined && !plan.rest);
 }
 
 /** Whether a search's plan lists this item: its reading, or its words as typed being the item's title. */
