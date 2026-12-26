@@ -285,7 +285,8 @@ class Reading {
     let end = start;
     let ended = false;
     let most = size - items.length;
-    while (items.length < size && !ended && Date.now() < this.until && !(left.length > 0 && end - start >= LOOK_ON)) {
+    // What is held of the page is shown even when the time is out.
+    while (items.length < size && !ended && (end === start || Date.now() < this.until) && !(left.length > 0 && end - start >= LOOK_ON)) {
       const ids = await this.ids(question, end, Math.min(most, Math.max(size, MOST_AT_ONCE)));
       ended = ids.length === 0;
       end += await take(ids);

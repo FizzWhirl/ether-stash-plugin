@@ -1886,5 +1886,5 @@ Performer, Studio or Tag take StashDB ids only. No kind item field or manifest p
 - **Offsets without a growing state:** page p starts at (p-1) x size, plus the places passed over before it, noted only where that number changes. So a page can be asked again, and a scroll without Rules notes nothing.
 - **The index's interface** was asked for one more sort, `field:youngest` and `field:oldest` over the genders listed (added to `memory-index.ts`), and must take text queries inside `sources`.
 - **Host calls** (MemoryHost, 40 Scenes): a page opened before 1 browse, 8 to 11 KV reads, 1 or 2 writes, no request; a page of 40 not held 1 request by id, 2 browses, 40 single reads (what tells a Scene a Rule hides from one not held), 1 upsert, about 130 KV reads and 42 writes, nearly all the writes to note them looked up (`scope/seen.ts` spreads them over its keys). Not timed on a real Ether yet.
-- **Tests:** `test/lists-from-index.test.ts`, and every filter of `sameOnEveryRoute` is now asked of the index too. `compat/serve-adapter.ts` answers from the index.
+- **Tests:** `test/lists-from-index.test.ts`, and every filter of `sameOnEveryRoute` is now asked of the index too. `compat/serve-adapter.ts` answers from the index: StashFlow 1.48.0's own code passes, and the replies differ from Stash's as they did before.
 - No kind item field or manifest permission added.
