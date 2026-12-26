@@ -12,6 +12,7 @@ import { describe, it, mock } from "node:test";
 import { API_KEY_SECRET } from "../src/stashdb/key.ts";
 import { KIND } from "../src/catalogue/kind.ts";
 import type { HostFetchRequest, KindItemInput } from "../src/host.ts";
+import { isHiddenFromLists } from "../src/local/file-marks.ts";
 import { localScanStep } from "../src/local/scan.ts";
 import { LocalFileStore } from "../src/local/store.ts";
 import { sourceIdOf } from "../src/playback/choice.ts";
@@ -1056,7 +1057,8 @@ describe("both keys: a held ThePornDB Scene StashDB adds later (the daily check)
     await runBackgroundWork(w);
     mock.timers.setTime(Date.now() + DAY);
     await runBackgroundWork(w);
-    assert.ok((await listed(w)).includes(BOOTY), "a note is a hint: not Merged");
+    // The index lists the two once (`index/twins.ts`): of the same title StashDB has one.
+    assert.equal(isHiddenFromLists(item(w, BOOTY)!), false, "a note is a hint: not Merged");
   }));
 
   it("does not Merge on a note StashDB has since made unsure, though the task never saw the key gone", withClock(T0, async () => {

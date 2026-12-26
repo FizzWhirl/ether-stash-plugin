@@ -15,6 +15,7 @@ import { isVideoFile } from "../src/playback/pack-rule.ts";
 import { PackStore } from "../src/playback/pack-store.ts";
 import { releaseKey } from "../src/playback/search.ts";
 import { ReleaseStore } from "../src/playback/store.ts";
+import { blobRef } from "../src/stash/images.ts";
 import type { StashDB, StashScene } from "../src/stashdb/client.ts";
 import { prepare } from "../src/testing/job-clock.ts";
 import { MemoryHost, type FakeSourcesOptions } from "../src/testing/memory-host.ts";
@@ -46,13 +47,25 @@ function setup(options: Omit<FakeSourcesOptions, "calls"> = {}) {
   const calls: Array<Record<string, unknown>> = [];
   const host = new MemoryHost({ sources: { ...options, calls } });
   const of = (kind: string) => calls.filter((c) => c.kind === kind);
-  return { host, of };
+  // The Scene index keeps blobs too.
+  const packs = new Set<string>();
+  const { put, delete: drop } = host.cache;
+  host.cache.put = async (...asked: Parameters<typeof put>) => {
+    const kept = await put(...asked);
+    if (asked[1] === "pack.json") packs.add(blobRef(kept)!);
+    return kept;
+  };
+  host.cache.delete = (ref) => {
+    packs.delete(ref);
+    return drop(ref);
+  };
+  return { host, of, packs };
 }
 const packsOnly = (packs: Array<Record<string, unknown>>) => (query: string) => (query === "Kate Kennedy pack" ? packs : []);
 
 describe("the durable Pack store", () => {
   it("lets a later Play of another Scene read a Pack a Play listed, after Ether's cache sweep, without listing it", async () => {
-    const { host, of } = setup({ search: packsOnly([torrentPack]), cached: [PACK], torrentFiles: { [PACK]: files.torrent } });
+    const { host, of, packs } = setup({ search: packsOnly([torrentPack]), cached: [PACK], torrentFiles: { [PACK]: files.torrent } });
     await prepare(host, { item }, T);
     assert.equal(of("release_files").length, 1);
     // A write that reached the host without `{durable: true}` would be swept here.
@@ -60,7 +73,7 @@ describe("the durable Pack store", () => {
     await prepare(host, { item: second }, T + 1000);
     assert.equal(of("release_files").length, 1, "not listed again");
     assert.equal((await new ReleaseStore(host).get(second.id))!.releases[0]!.fileIndex, 1);
-    assert.equal((await host.cache.usage({ durable: true })).files, 1);
+    assert.equal(packs.size, 1);
   });
 
   it("lets a Play read a Pack the favourites' job listed, without listing it", async () => {
@@ -94,13 +107,13 @@ describe("the durable Pack store", () => {
 
   it("keeps a Pack whose torrent left the debrid cache", async () => {
     const options = { search: packsOnly([torrentPack]), torrentFiles: { [PACK]: files.torrent } };
-    const { host } = setup({ ...options, cached: [PACK] });
+    const { host, packs } = setup({ ...options, cached: [PACK] });
     await prepare(host, { item }, T);
     // The debrid service no longer holds it when the second Scene is prepared, days later.
     (host as unknown as { sources: unknown }).sources = setup({ ...options, cached: [] }).host.sources;
     await prepare(host, { item: second }, T + 3 * DAY);
     assert.deepEqual(await new PackStore(host).get(releaseKey(torrentPack)), files.torrent.filter(isVideoFile), "still kept, whole");
-    assert.equal((await host.cache.usage({ durable: true })).files, 1);
+    assert.equal(packs.size, 1);
   });
 
   it("keeps a Pack whose file Ether reports failed", async () => {

@@ -194,7 +194,7 @@ describe("ThePornDB's walk into the Scene index", () => {
     await sceneIndex(w.h).remove(ids(kept));
     // Found when the task runs next: by the day's changes at the latest.
     w.later(DAY);
-    await w.run(async () => (await thePornDBWalked(w.h)) && !(await w.state()).changes);
+    await w.run(async () => (await sceneIndex(w.h).status()).rows.theporndb > 0 && (await thePornDBWalked(w.h)) && !(await w.state()).changes);
     assert.deepEqual((await w.listed()).sort(), ids(kept));
   }));
 
@@ -241,7 +241,7 @@ describe("ThePornDB's walk into the Scene index", () => {
     const w = world([network, north, south, lone], kept);
     await w.run(() => w.asked().length === 2);
     let quotaBytes = KEPT_FOR_OTHERS;
-    (w.h as unknown as { cache: unknown }).cache = { usage: async () => ({ quotaBytes, bytes: 0 }) };
+    Object.assign(w.h.cache!, { usage: async () => ({ quotaBytes, bytes: 0 }) });
     assert.equal(await thePornDBIndexTask.wanted(w.h, Date.now()), null);
     assert.equal((await w.says())!.value, "ThePornDB: 50 studio Scenes so far, the newest first. Ether's storage for the plugin has no room for more: the oldest are left out");
     assert.equal((await w.says())!.tone, "default");

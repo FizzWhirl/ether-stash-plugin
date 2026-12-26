@@ -26,16 +26,15 @@ export function durableIndex(host: Host): SceneIndex {
         const draft = draftOf(scene, terms);
         drafts.set(draft.id, draft);
       }
-      await change(host, (state) => putting(state, source, [...drafts.values()]));
-      if ((await readList(host)).list.parts.filter(isTiny).length > CROWDED) await upkeep(host);
+      if ((await change(host, (state) => putting(state, source, [...drafts.values()]))) > CROWDED) await upkeep(host);
     },
-    mark: (marks) => change(host, (state) => marking(state, marks)),
-    remove: (ids, only) =>
-      change(host, (state) => {
+    mark: async (marks) => void (await change(host, (state) => marking(state, marks))),
+    remove: async (ids, only) =>
+      void (await change(host, (state) => {
         const plan = noPlan();
         state.find(ids, (_, i, row) => (!only || state.entries[i]!.source === only) && addRow(plan.gone, i, row));
         return plan;
-      }),
+      })),
     at: async (mark) => viewOf(host, stateAt(host, await readList(host), mark === undefined ? undefined : Number(mark))),
     upkeep: () => upkeep(host),
     status: async () => {
@@ -170,16 +169,16 @@ function settleTwins(state: IndexState, plan: Plan): void {
   }
 }
 
-/** Change the index as `plan` says of a state of it. One that changes nothing writes nothing. */
-async function change(host: Host, plan: (state: IndexState) => Plan): Promise<void> {
+/** Change the index as `plan` says of a state of it, and say how many of the smallest parts it has then. One that changes nothing writes nothing. */
+async function change(host: Host, plan: (state: IndexState) => Plan): Promise<number> {
   const before = await readList(host);
   const first = plan(stateAt(host, before));
-  if (isNothing(first)) return;
-  await inTurn(host, async (turn) => {
+  if (isNothing(first)) return 0;
+  return inTurn(host, async (turn) => {
     const read = await readList(host);
     const state = stateAt(host, read);
     const made = read === before ? first : plan(state);
-    if (isNothing(made)) return;
+    if (isNothing(made)) return 0;
     settleTwins(state, made);
     const rev = read.list.rev + 1;
     const numbers = state.entries.map((e) => e.p);
@@ -198,6 +197,7 @@ async function change(host: Host, plan: (state: IndexState) => Plan): Promise<vo
       }
     }
     await switchTo(host, turn, read, { add });
+    return read.list.parts.filter(isTiny).length + add.length;
   });
 }
 
