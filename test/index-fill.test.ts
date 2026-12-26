@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import { readFilters } from "../src/catalogue/filters.ts";
+import { markedHeld } from "../src/catalogue/index-held.ts";
 import { INDEX_STATE_KEY, indexAnswersLists, readIndexState } from "../src/catalogue/index-state.ts";
 import { indexStep, KEPT_FOR_OTHERS, sceneIndexTask } from "../src/catalogue/index-task.ts";
 import { catalogueStep, catalogueWanted } from "../src/catalogue/job.ts";
@@ -263,6 +264,29 @@ describe("the Scenes held in Ether, in the Scene index", () => {
     assert.deepEqual(await marked("localFile"), [mine.id], "the walk asks the plugin's stores");
     assert.deepEqual(await marked("availability"), [mine.id]);
     assert.deepEqual(await marked("availability", "no"), [uuid(3)]);
+  });
+
+  it("are told from the Scenes StashDB alone has, through the walk, a sync, a change of Available and a removal", async () => {
+    const t = install(many(12));
+    const marked = async () => [...(await markedHeld(t.h, [...ids(many(12)), localId]))].sort();
+    await t.sync();
+    // Held before the index was, one of them put in by a sync as StashDB has it.
+    await upsertScenes(t.h, [local()]);
+    const lost = scene(1);
+    await sceneIndex(t.h).remove([localId, ...ids(many(12))]);
+    await sceneIndex(t.h).put("stashdb", [lost]);
+    assert.deepEqual(await marked(), []);
+    await t.fill();
+    assert.deepEqual(await marked(), t.held(), "the walk's rows say it too");
+    assert.ok(t.held().length > 3 && t.held().length < 12);
+    t.db.scenes = t.db.scenes.map((s) => (s.id === uuid(2) || s.id === uuid(11) ? { ...s, title: "Now this", updated: iso(t.now()) } : s));
+    t.later(HOUR);
+    await t.sync();
+    await rewriteHeld(t.h, uuid(3), { available: true });
+    await keepStashDbScenes(t.h, [scene(12)], withoutScopeDate(await readFilters(t.h)), T0);
+    await deleteScenes(t.h, [uuid(1)]);
+    assert.deepEqual(await marked(), t.held());
+    assert.ok(!t.held().includes(uuid(1)) && t.held().includes(uuid(12)));
   });
 
   it("are put right by the task when the index missed their write", async () => {

@@ -5,7 +5,7 @@
 // **A row is put whole,** the fields its item alone has among it (`MARKS`), so whoever puts one gives them:
 // a written item has its own, and a Scene read from StashDB gets them from the plugin's stores, as
 // its item does when it is written (`sceneItem`). So both put the same row for a Scene held. One not
-// held has them too ("no" to Available): the walk need not ask Ether which of its Scenes are held.
+// held has them too ("no" to Available). `HELD` is among them: a walk's row keeps it from the row it takes the place of.
 //
 // **A write with only the item in hand** (a change of Available, a Scene hidden: `rewriteHeld`,
 // `theporndb/merge.ts`) changes nothing but those fields, so only they change in the row it has: an item says
@@ -27,12 +27,13 @@ import { LocalFileStore } from "../local/store.ts";
 import { ReleaseStore } from "../playback/store.ts";
 import type { StashScene } from "../stashdb/client.ts";
 import { heldSceneItem } from "./held-item.ts";
+import { HELD, markedHeld } from "./index-held.ts";
 import { sourceOfId } from "./scene-id.ts";
 
 type Marks = Record<string, unknown>;
-/** The fields a Scene's item has that its source does not say. */
+/** The fields a Scene's item has that its source does not say, and that it is held. */
 const MARKS = ["availability", LOCAL_FILE_FIELD, LOCAL_SCENE_FIELD, GUESSED_FIELD];
-const marksOf = (item: KindItemInput): Marks => Object.fromEntries(MARKS.flatMap((key) => (item.fields?.[key] === undefined ? [] : [[key, item.fields[key]]])));
+const marksOf = (item: KindItemInput): Marks => ({ ...HELD, ...Object.fromEntries(MARKS.flatMap((key) => (item.fields?.[key] === undefined ? [] : [[key, item.fields[key]]]))) });
 /** A Scene no item stands for: nothing of it is in the plugin. */
 const NOT_HELD: Marks = { availability: "no" };
 
@@ -50,6 +51,9 @@ async function orNote(host: Host, ids: string[], change: () => Promise<void>): P
   }
 }
 
+/** Puts these items of Ether's in the index. Throws when the index is not changed. */
+export const indexHeld = (host: Host, items: KindItemInput[]): Promise<void> => putWritten(host, items, new Map());
+
 async function putWritten(host: Host, items: KindItemInput[], from: ReadonlyMap<string, StashScene>): Promise<void> {
   const index = sceneIndex(host);
   const [walks, held]: [SceneToIndex[], SceneToIndex[]] = [[], []];
@@ -58,7 +62,7 @@ async function putWritten(host: Host, items: KindItemInput[], from: ReadonlyMap<
   for (const item of items) {
     const scene = from.get(item.id);
     if (scene) (sourceOfId(item.id) === "stashdb" ? walks : held).push({ scene, fields: marksOf(item) });
-    else if (!known.has(item.id)) held.push(item);
+    else if (!known.has(item.id)) held.push({ ...item, fields: { ...item.fields, ...HELD } });
   }
   if (walks.length > 0) await index.put("stashdb", walks);
   if (held.length > 0) await index.put("held", held);
@@ -84,7 +88,8 @@ export async function indexStashDbScenes(host: Host, scenes: StashScene[]): Prom
   const ids = scenes.map((s) => s.id);
   const local = await new LocalFileStore(host.kv).scenesWithFiles(ids);
   const available = await new ReleaseStore(host).availability(ids);
-  const marks = (id: string): Marks => (local.has(id) ? { availability: "yes", [LOCAL_FILE_FIELD]: "yes" } : { availability: available.has(id) ? "yes" : "no" });
+  const held = await markedHeld(host, ids);
+  const marks = (id: string): Marks => ({ ...(held.has(id) ? HELD : {}), ...(local.has(id) ? { availability: "yes", [LOCAL_FILE_FIELD]: "yes" } : { availability: available.has(id) ? "yes" : "no" }) });
   await sceneIndex(host).put("stashdb", scenes.map((scene) => ({ scene, fields: marks(scene.id) })));
 }
 
@@ -99,7 +104,7 @@ export async function takeMissed(host: Host, most: number): Promise<void> {
     if (item) items.push(item);
   }
   const found = new Set(items.map((i) => i.id));
-  if (items.length > 0) await putWritten(host, items, new Map());
+  if (items.length > 0) await indexHeld(host, items);
   if (found.size < ids.length) await takeOut(host, ids.filter((id) => !found.has(id)));
   await missedKept.change(host.kv, MISSED_KEY, (now) => now.filter((id) => !ids.includes(id)));
 }

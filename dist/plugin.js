@@ -3531,7 +3531,7 @@
       init_item();
       NO_GENDER = "NONE";
       AS_ITS_ITEM = "ITEM";
-      ITEM_ONLY = ["availability", "localFile", "localScene", "guessed"];
+      ITEM_ONLY = ["availability", "localFile", "localScene", "guessed", "held"];
       LOOKS = ["featured", "ages", "hair", "eyes", "ethnicity", "country", "breasts"];
       DEBUTS = "debuts";
       NO_GENDER_AGES = { youngest: "youngestNoGender", oldest: "oldestNoGender" };
@@ -3849,6 +3849,21 @@
       INDEX_STATE_KEY = "scene-index/filled";
       indexStates = kvRecords((v) => v.v === 1, () => ({ v: 1, held: { after: "" } }));
       readIndexState = (host) => indexStates.read(host.kv, INDEX_STATE_KEY);
+    }
+  });
+
+  // src/catalogue/index-held.ts
+  async function markedHeld(host, ids) {
+    if (ids.length === 0) return /* @__PURE__ */ new Set();
+    const view = await sceneIndex(host).at();
+    return new Set((await view.page({ query: { facets: { stashId: ids, held: ["yes"] } }, offset: 0, limit: ids.length })).ids);
+  }
+  var HELD;
+  var init_index_held = __esm({
+    "src/catalogue/index-held.ts"() {
+      "use strict";
+      init_scene_index();
+      HELD = { held: "yes" };
     }
   });
 
@@ -6756,7 +6771,7 @@
     for (const item of items) {
       const scene = from.get(item.id);
       if (scene) (sourceOfId(item.id) === "stashdb" ? walks3 : held2).push({ scene, fields: marksOf(item) });
-      else if (!known2.has(item.id)) held2.push(item);
+      else if (!known2.has(item.id)) held2.push({ ...item, fields: { ...item.fields, ...HELD } });
     }
     if (walks3.length > 0) await index.put("stashdb", walks3);
     if (held2.length > 0) await index.put("held", held2);
@@ -6772,7 +6787,8 @@
     const ids = scenes3.map((s) => s.id);
     const local2 = await new LocalFileStore(host.kv).scenesWithFiles(ids);
     const available = await new ReleaseStore(host).availability(ids);
-    const marks = (id) => local2.has(id) ? { availability: "yes", [LOCAL_FILE_FIELD]: "yes" } : { availability: available.has(id) ? "yes" : "no" };
+    const held2 = await markedHeld(host, ids);
+    const marks = (id) => ({ ...held2.has(id) ? HELD : {}, ...local2.has(id) ? { availability: "yes", [LOCAL_FILE_FIELD]: "yes" } : { availability: available.has(id) ? "yes" : "no" } });
     await sceneIndex(host).put("stashdb", scenes3.map((scene) => ({ scene, fields: marks(scene.id) })));
   }
   async function takeMissed(host, most) {
@@ -6783,11 +6799,11 @@
       if (item) items.push(item);
     }
     const found2 = new Set(items.map((i) => i.id));
-    if (items.length > 0) await putWritten(host, items, /* @__PURE__ */ new Map());
+    if (items.length > 0) await indexHeld(host, items);
     if (found2.size < ids.length) await takeOut(host, ids.filter((id) => !found2.has(id)));
     await missedKept.change(host.kv, MISSED_KEY, (now) => now.filter((id) => !ids.includes(id)));
   }
-  var MARKS, marksOf, NOT_HELD, MISSED_KEY, MOST_MISSED, missedKept, indexWritten, indexRemoved, anyMissed;
+  var MARKS, marksOf, NOT_HELD, MISSED_KEY, MOST_MISSED, missedKept, indexHeld, indexWritten, indexRemoved, anyMissed;
   var init_index_writes = __esm({
     "src/catalogue/index-writes.ts"() {
       "use strict";
@@ -6798,13 +6814,15 @@
       init_store();
       init_store2();
       init_held_item();
+      init_index_held();
       init_scene_id();
       MARKS = ["availability", LOCAL_FILE_FIELD, LOCAL_SCENE_FIELD, GUESSED_FIELD];
-      marksOf = (item) => Object.fromEntries(MARKS.flatMap((key) => item.fields?.[key] === void 0 ? [] : [[key, item.fields[key]]]));
+      marksOf = (item) => ({ ...HELD, ...Object.fromEntries(MARKS.flatMap((key) => item.fields?.[key] === void 0 ? [] : [[key, item.fields[key]]])) });
       NOT_HELD = { availability: "no" };
       MISSED_KEY = "scene-index/missed";
       MOST_MISSED = 2e3;
       missedKept = kvRecords((v) => Array.isArray(v), () => [], { dropEmpty: true });
+      indexHeld = (host, items) => putWritten(host, items, /* @__PURE__ */ new Map());
       indexWritten = (host, items, from) => orNote(host, items.map((i) => i.id), () => putWritten(host, items, from));
       indexRemoved = (host, ids) => orNote(host, ids, () => takeOut(host, ids));
       anyMissed = async (host) => (await missedKept.read(host.kv, MISSED_KEY)).length > 0;
@@ -22426,6 +22444,7 @@ Answer with the JSON object only.` }
   init_chooser();
   init_task();
   init_index_state();
+  init_index_held();
   init_index_writes();
   init_integration();
   init_item();
@@ -22456,10 +22475,9 @@ Answer with the JSON object only.` }
   }
   async function heldStep(host, after2) {
     const page = await host.kinds.items(KIND, after2, HELD_PAGE);
-    const index = sceneIndex(host);
-    const known2 = await (await index.at()).known(page.items.map((i) => i.id));
-    const missing = page.items.filter((i) => (i.level ?? SCENE_LEVEL) === SCENE_LEVEL && !known2.has(i.id));
-    if (missing.length > 0) await index.put("held", missing);
+    const marked2 = await markedHeld(host, page.items.map((i) => i.id));
+    const missing = page.items.filter((i) => (i.level ?? SCENE_LEVEL) === SCENE_LEVEL && !marked2.has(i.id));
+    if (missing.length > 0) await indexHeld(host, missing);
     const last = page.items.at(-1)?.id;
     await change(host, (state) => ({ ...state, held: page.nextCursor && last !== void 0 ? { after: last } : "in" }));
     return { done: false, progress: "Putting the Catalogue's Scenes in the Scene index", continueInMs: 0 };
