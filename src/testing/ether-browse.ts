@@ -18,11 +18,11 @@
 // and no total. Nothing tells the plugin a Rule changed. Checked on live 2026-12-01: with an Owner
 // Rule Ether's total for the owner was 167,427 of 993,703.
 
-import { searchedWords, textMatches } from "../stash/browse-match.ts";
+import { searchedWords, searchTokens, textMatches } from "../stash/browse-match.ts";
 import type { EtherBrowseQuery, KindBrowseQuery, KindItemInput, KindPage } from "../host.ts";
 import { fieldSortColumn, parseFieldSort, type FieldSort } from "../stash/field-sort.ts";
 import { MANIFEST } from "./manifest.ts";
-import { addedAtOf, facetFilter, textKept } from "./memory-host.ts";
+import { addedAtOf, facetFilter } from "./memory-host.ts";
 import { titleSortKey } from "./title-sort.ts";
 
 /**
@@ -98,7 +98,9 @@ export function etherBrowse(items: KindItemInput[]): EtherBrowse {
   };
   const pageOf: EtherBrowse["browse"] = (_kind, q) => {
     const facets = [q.facets, q.allFacets, q.excludeFacets].some((m) => Object.values(m ?? {}).some((v) => v.length > 0));
-    let list = items.filter((i) => !out.rule || out.rule(i)).filter(facetFilter(q, values)).filter(textKept(q.excludeQuery));
+    let list = items.filter((i) => !out.rule || out.rule(i)).filter(facetFilter(q, values));
+    // The items the same text search finds, unless it has no word (`appendBrowseExcludeQuery`, `pluginitems/browse_filters.go`, v0.4.2-beta.10).
+    if (searchTokens(q.excludeQuery ?? "").length > 0) list = list.filter((i) => !textMatches(q.excludeQuery!, i));
     const counts = givesTotal(q);
     const totalOf = (n: number) => (counts ? { total: n } : {});
     out.asked.push({ query: q, counted: facets && counts ? list.length : 0 });

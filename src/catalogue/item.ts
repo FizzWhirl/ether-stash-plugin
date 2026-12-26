@@ -428,12 +428,15 @@ export const itemTitle = (scene: Pick<StashScene, "title" | "code">): string => 
 export const standInTitle = (title: string, code: string | null | undefined): boolean => title === UNTITLED_SCENE || (!!code?.trim() && title === code.trim());
 const fitList = (values: string[]) => (values.length > MAX_LIST_VALUES ? values.slice(0, MAX_LIST_VALUES) : values);
 
-/** `available` is the plugin's own state (Phase 2), restated on every write because Ether replaces fields. */
-export function sceneToItem(given: StashScene, available?: boolean, filters: CatalogueFilters = NO_FILTERS): KindItemInput {
-  const scene = withoutControls(given);
-  const date = scene.release_date ?? scene.production_date;
-  const released = releasedAt(date);
-  const image = poster(scene);
+/** The date a Scene is listed by: its release, else its production. */
+export const sceneDate = (scene: Pick<StashScene, "release_date" | "production_date">): string | null => scene.release_date ?? scene.production_date;
+
+/**
+ * The fields of a Scene's item, of a Scene without control characters (`withoutControls`).
+ * `available` is the plugin's own state (Phase 2), restated on every write because Ether replaces fields.
+ */
+export function sceneFields(scene: StashScene, available?: boolean, filters: CatalogueFilters = NO_FILTERS): Record<string, unknown> {
+  const date = sceneDate(scene);
   const fields: Record<string, unknown> = {
     performers: performerPeople(scene),
     // Ether's Performers tab lists this field: only the genders the owner's lists show
@@ -467,6 +470,16 @@ export function sceneToItem(given: StashScene, available?: boolean, filters: Cat
   const ages = agesByGender(scene, date);
   Object.assign(fields, performerLooks(scene, date, filters), ages.numbers);
   if (ages.unknown.length > 0) fields[UNKNOWN_AGE_GENDERS_FIELD] = ages.unknown;
+  return fields;
+}
+
+export function sceneToItem(given: StashScene, available?: boolean, filters: CatalogueFilters = NO_FILTERS): KindItemInput {
+  const scene = withoutControls(given);
+  const date = sceneDate(scene);
+  const released = releasedAt(date);
+  const image = poster(scene);
+  const duration = sceneDuration(scene);
+  const fields = sceneFields(scene, available, filters);
 
   const item: KindItemInput = {
     id: scene.id,

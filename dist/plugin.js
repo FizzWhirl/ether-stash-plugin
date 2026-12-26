@@ -2990,11 +2990,8 @@
     }
     return Math.round(votes[votes.length - 1][0]);
   }
-  function sceneToItem(given, available, filters = NO_FILTERS) {
-    const scene = withoutControls(given);
-    const date = scene.release_date ?? scene.production_date;
-    const released = releasedAt(date);
-    const image2 = poster(scene);
+  function sceneFields(scene, available, filters = NO_FILTERS) {
+    const date = sceneDate(scene);
     const fields = {
       performers: performerPeople(scene),
       // Ether's Performers tab lists this field: only the genders the owner's lists show
@@ -3022,6 +3019,15 @@
     const ages = agesByGender(scene, date);
     Object.assign(fields, performerLooks(scene, date, filters), ages.numbers);
     if (ages.unknown.length > 0) fields[UNKNOWN_AGE_GENDERS_FIELD] = ages.unknown;
+    return fields;
+  }
+  function sceneToItem(given, available, filters = NO_FILTERS) {
+    const scene = withoutControls(given);
+    const date = sceneDate(scene);
+    const released = releasedAt(date);
+    const image2 = poster(scene);
+    const duration2 = sceneDuration(scene);
+    const fields = sceneFields(scene, available, filters);
     const item = {
       id: scene.id,
       level: SCENE_LEVEL,
@@ -3053,7 +3059,7 @@
     }
     return item;
   }
-  var SCENE_LEVEL, CONTROL, CONTROLS, ITEM_SHAPE, PERFORMER_IDS_SHAPE, MAX_HINT_BYTES, ASCII, MAX_SUMMARY_CHARS, GENDERS, DATE, MIN_AGE, MAX_AGE, EVERY_AGE, readable, BREAST_TYPES, AGE_FIELDS, UNKNOWN_AGE_GENDERS_FIELD, SCENE_TYPE_FIELD, LENGTH_MINUTES_FIELD, MAX_LIST_VALUES, UNTITLED_SCENE, itemTitle, standInTitle, fitList;
+  var SCENE_LEVEL, CONTROL, CONTROLS, ITEM_SHAPE, PERFORMER_IDS_SHAPE, MAX_HINT_BYTES, ASCII, MAX_SUMMARY_CHARS, GENDERS, DATE, MIN_AGE, MAX_AGE, EVERY_AGE, readable, BREAST_TYPES, AGE_FIELDS, UNKNOWN_AGE_GENDERS_FIELD, SCENE_TYPE_FIELD, LENGTH_MINUTES_FIELD, MAX_LIST_VALUES, UNTITLED_SCENE, itemTitle, standInTitle, fitList, sceneDate;
   var init_item = __esm({
     "src/catalogue/item.ts"() {
       "use strict";
@@ -3098,6 +3104,7 @@
       itemTitle = (scene) => scene.title?.trim() || scene.code?.trim() || UNTITLED_SCENE;
       standInTitle = (title, code) => title === UNTITLED_SCENE || !!code?.trim() && title === code.trim();
       fitList = (values) => values.length > MAX_LIST_VALUES ? values.slice(0, MAX_LIST_VALUES) : values;
+      sceneDate = (scene) => scene.release_date ?? scene.production_date;
     }
   });
 
@@ -4257,8 +4264,8 @@
     if (y >= FIRST_YEAR) forms.push(`${y}${pad(m)}${pad(d)}`);
     return forms;
   }
-  function dateNear(sceneDate, release, days = 2) {
-    const partial = sceneDate ? /^(\d{4})(?:-(\d{2}))?$/.exec(sceneDate.trim()) : null;
+  function dateNear(sceneDate2, release, days = 2) {
+    const partial = sceneDate2 ? /^(\d{4})(?:-(\d{2}))?$/.exec(sceneDate2.trim()) : null;
     if (partial) {
       if (days === 0) return false;
       const y = +partial[1];
@@ -4266,7 +4273,7 @@
       const to = (partial[2] ? Date.UTC(y, +partial[2], 1) : Date.UTC(y + 1, 0, 1)) - 864e5;
       return datesIn(release).some((at) => at >= from - days * 864e5 && at <= to + days * 864e5);
     }
-    const m = sceneDate ? /^(\d{4})-(\d{2})-(\d{2})/.exec(sceneDate) : null;
+    const m = sceneDate2 ? /^(\d{4})-(\d{2})-(\d{2})/.exec(sceneDate2) : null;
     if (!m) return false;
     const base2 = Date.UTC(+m[1], +m[2] - 1, +m[3]);
     const text3 = ` ${words(release).join(" ")} `;
