@@ -56,7 +56,8 @@ const clip = scene(3, "Behind The Booty Custom Clip", "2026-12-10", creator, "20
 function install() {
   const tpdb = new FakeThePornDB(() => Date.now());
   tpdb.scenes = [booty, older, clip];
-  tpdb.sites = [pervyPass, onlyBBC, manyvids, creator];
+  // Sites enough named after it to tell a clip platform by (`PLATFORM_SITES`).
+  tpdb.sites = [pervyPass, onlyBBC, manyvids, creator, ...Array.from({ length: 9 }, (_, i) => site(510 + i, `Manyvids: creator ${i}`, manyvids))];
   tpdb.performers = [sisi];
   const indexed: Candidate[] = [];
   const h = new MemoryHost({ sources: {} });
@@ -64,7 +65,7 @@ function install() {
   // Creator sites Off, so the creator site's Scene a search finds is left out (#83: by default a search keeps it).
   (h as unknown as { settings: unknown }).settings = { get: () => ({ hintProviders: false, creatorSites: "false" }) };
   (h as unknown as { http: unknown }).http = httpOf((request) => {
-    if (request.url.startsWith("https://api.theporndb.net/")) return tpdb.fetch(request);
+    if (/theporndb\.net\//.test(request.url)) return tpdb.fetch(request);
     return { status: 404, headers: {}, body: "" };
   });
   const kept = () => h.storedItems(KIND);
@@ -160,7 +161,7 @@ describe("a ThePornDB-only install", () => {
     const at = (endpoint: string, modifier = "EQUALS") => findScenes(w, {}, { stash_id_endpoint: { endpoint, stash_id: booty.id, modifier } });
     assert.deepEqual(titles(await at(THEPORNDB_URL)), ["Behind The Booty"]);
     assert.deepEqual(titles(await at("https://stashdb.org/graphql")), [], "not StashDB's");
-    assert.deepEqual(titles(await at(THEPORNDB_URL, "NOT_EQUALS")), []);
+    assert.deepEqual(titles(await at(THEPORNDB_URL, "NOT_EQUALS")), ["Poolside Afternoon"], "the other its walk found");
   }));
 
   it("fills a Studio a Viewer opens, and a Performer, from ThePornDB", withClock(async () => {

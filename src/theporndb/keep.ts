@@ -178,6 +178,12 @@ export async function holdsThePornDBScenes(host: Host): Promise<boolean> {
   return (await host.kv.get(HELD_KEY)) !== null;
 }
 
+/** Notes that these ThePornDB Scenes are held: that there are any, and the names their ids stand for. */
+export async function noteThePornDBHeld(host: Host, scenes: StashScene[]): Promise<void> {
+  if (!(await holdsThePornDBScenes(host).catch(() => false))) await Promise.resolve(host.kv.put(HELD_KEY, "1")).catch(() => undefined);
+  await rememberNames(host, scenes);
+}
+
 /**
  * A ThePornDB Scene added within this long counts as new (`newScenes`): the sync reads a wanted
  * history's newest page every hour or so, and the Recent days are walked once each is over.
@@ -249,8 +255,7 @@ export async function keepThePornDBScenes(host: Host, given: StashScene[], nowMs
     const isNew = (s: StashScene) => nowMs - Date.parse(s.created) <= NEW_SCENE_WITHIN_MS;
     await queueForPrewarm(host.kv, named.filter((s) => items.has(s.id)).map((scene) => ({ scene, item: items.get(scene.id)!, isNew: isNew(scene) })), ahead ? PREWARM_PER_SYNC : 0, nowMs);
   }
-  if (items.size > 0) await Promise.resolve(host.kv.put(HELD_KEY, "1")).catch(() => undefined);
-  await rememberNames(host, wanted.filter((s) => items.has(s.id)));
+  if (items.size > 0) await noteThePornDBHeld(host, wanted.filter((s) => items.has(s.id)));
   return { written: [...items.values()], leftOut: given.length - wanted.length, inPlace, creatorSites, unchecked, unpaired, failure };
 }
 

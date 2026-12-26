@@ -538,7 +538,7 @@ async function answerData(host: Host, request: GraphQLRequest, options: GraphQLO
           return { data: { findScenes: { __typename: "FindScenesResultType", count, scenes } } };
         };
         // From the Scene index, once it is filled. What follows is for a list only Ether answers, and until then.
-        const indexed = await learning(() => finder.indexed(filter, sceneFilter, hear));
+        const indexed = await learning(() => finder.indexed(filter, sceneFilter, reading.words, hear));
         if (indexed) return answered(indexed, indexed.count);
         // A search, or a Studio's or Performer's Scenes: each looked-up source's pages this page
         // reaches asked within this request and kept (StashDB's first), else left for Background work; this answer

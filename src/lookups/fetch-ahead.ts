@@ -69,7 +69,6 @@ export const fetchAheadTask: Task = {
   id: "fetch-ahead",
   name: "The next page of lists",
   does: "Fetches the Scenes of the page a Viewer scrolls to next",
-  sources: ["stashdb"],
   periodMs: 15 * 60_000,
   wanted: wantedAs(FIRST, anyAhead),
   step: (host, now) => fetchAheadStep(host, now).catch(stopped("Fetching the next page")),

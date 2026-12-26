@@ -1903,3 +1903,16 @@ Performer, Studio or Tag take StashDB ids only. No kind item field or manifest p
 - Tests of other tasks: `thePornDBInstall` and `indexFilled` have this one done. Test: `test/theporndb-index.test.ts`, `test/index-twins.test.ts`.
 - **Manifest:** network permission `theporndb.net` added. No kind item field.
 - Left: the real walk, on a throwaway Ether.
+
+## #230 Lists over both sources (2026-12-27)
+
+- **One condition gone:** `asksThePornDB`. `SceneFinder.indexed` answers with ThePornDB on; everything after it in FindScenes is still the old way, for #231, but `lookUpFoundScenes` stays: `index-list.ts` calls it (`filledLive`).
+- **`theporndb/scenes-by-id.ts`:** GraphQL's Scenes, for a page (`whole`) and for the day's changes. Test data: `test/fixtures/theporndb-scenes-2026-12-26.json`, three real Scenes by REST and by GraphQL. The one difference is the site's own picture.
+- **`heldOnlySources`** (`rows-listed.ts`): the sources with no key. `ofAnySource(any, heldOnly)` takes them, so a count beside a list (#225) should pass them too.
+- **What to ask ThePornDB:** `thePornDBBesideIndex` gives `now` (the page waits) and `later` (`leaveFoundScenes`). An ask left beside a StashDB Studio's or Performer's list has `beside`, and the task judges it first (`judgeBeside`), so the answer makes no request.
+- **Later pages** add what came as another part of the question (`cameSince`), by comparing the ids of both states, for lists of at most 20,000.
+- **The Merge** asks StashDB as it did: the index cannot say that exactly one Scene of the Studio Matches. ThePornDB Scenes kept by a page were not checked when kept, so the daily check meets them.
+- **The task "The next page of lists"** needs no particular key, so the Status page shows it always.
+- **Changed tests:** `theporndb-only` (its fake answers GraphQL, and has ten creators' sites, as the walk's rule needs), `theporndb-viewer-wait` (numbers are stored by a request that asks ThePornDB). Test: `test/lists-from-both-sources.test.ts`.
+- Left: with StashDB's key removed, a ThePornDB Scene whose StashDB twin is in the index and not held is not listed (`index/twins.ts` goes by all rows). Not timed on a real Ether.
+- No kind item field or manifest permission added.

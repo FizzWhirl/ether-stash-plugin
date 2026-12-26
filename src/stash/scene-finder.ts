@@ -19,7 +19,7 @@ import { hidingStamp } from "../local/hidden.ts";
 import { LOCAL_SCENE_FIELD } from "../local/scenes.ts";
 import { preparesAhead, queueItemsForPrewarm } from "../playback/prewarm-queue.ts";
 import { performerTwins } from "../theporndb/performer-pair-store.ts";
-import { readThePornDBKey, thePornDBOn } from "../theporndb/key.ts";
+import { readThePornDBKey } from "../theporndb/key.ts";
 import { studioTwins } from "../theporndb/stashdb-lists.ts";
 import { agesCounted } from "./age-query.ts";
 import { etherShape, queryMatches } from "./browse-match.ts";
@@ -33,6 +33,7 @@ import { scenesWithAny } from "./by-ids.ts";
 import { browser } from "./scene-browse.ts";
 import { otherNamesOf } from "./tag-ids.ts";
 import { answering, findSearchedScenes, isTitleOf, type AnsweredBy, type Item } from "./title-search.ts";
+import type { SearchWords } from "../lookups/lookups.ts";
 import type { StashDB } from "../stashdb/client.ts";
 import type { Understood } from "./understand.ts";
 import type { Watched } from "./viewer-state.ts";
@@ -78,10 +79,10 @@ type Heard = (q: string, meant: Understood | null) => void;
 export interface SceneFinder {
   /**
    * A page from the Scene index, over every Scene of the sources walked, held or not
-   * (`index-list.ts`); null when Ether answers the list (`onlyEther`), the index is not filled yet,
-   * or ThePornDB is on: the index has not its Scenes, which a list finds by asking it (#230).
+   * (`index-list.ts`); null when Ether answers the list (`onlyEther`), or the index is not filled yet.
+   * `words`: the search's, for what ThePornDB finds by them.
    */
-  indexed(filter: FindFilter, criteria: Record<string, unknown>, heard?: Heard): Promise<IndexedPage | null>;
+  indexed(filter: FindFilter, criteria: Record<string, unknown>, words: SearchWords, heard?: Heard): Promise<IndexedPage | null>;
   /**
    * A page as FindScenes answers it, within the Group its criteria name (an unknown Group has no
    * Scenes); `newest` orders a Group's Scenes newest first. `heard` is told how the search box was
@@ -133,13 +134,14 @@ export function sceneFinder(host: Host, viewer: FinderViewer, known: FinderKnown
 
   let last: ScenePlan | null = null;
   return {
-    async indexed(filter, criteria, heard) {
-      if (groupsAsked(criteria) || !(await indexAnswersLists(host)) || (await asksThePornDB(host))) return null;
+    async indexed(filter, criteria, words, heard) {
+      if (groupsAsked(criteria) || !(await indexAnswersLists(host))) return null;
       return indexedPage({
         host,
         filter,
         criteria,
-        async plan(index) {
+        words,
+        async plan(index, filter) {
           const extra = { ...reading(heard), hideMissing: (await hidingStamp(host.kv)) !== "", scenesWithAny: (field: string, values: string[]) => scenesWithAny(host, field, values, viewer.answerBy) };
           const plan = await sceneQuery(filter, criteria, await contextOf(await featuredOf(), extra, index));
           return onlyEther(plan) ? null : plan;
@@ -224,9 +226,6 @@ export function sceneFinder(host: Host, viewer: FinderViewer, known: FinderKnown
 
 /** What only Ether holds of a Scene, or changes there from hour to hour: whether it is Available, and the Owner's own files. */
 const ETHERS = new Set(["availability", LOCAL_FILE_FIELD, LOCAL_SCENE_FIELD]);
-
-/** ThePornDB's token is saved and its card on; also when that cannot be told. */
-const asksThePornDB = (host: Host): Promise<boolean> => readThePornDBKey(host).then(async (key) => key !== null && (await thePornDBOn(host)), () => true);
 
 /**
  * Whether Ether answers this list, not the Scene index: one of what only it holds, every Scene of which is held, or a
