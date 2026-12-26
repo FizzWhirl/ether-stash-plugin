@@ -82,8 +82,8 @@ function inOrder(state: IndexState, matches: Matches, { query: q, listed: gender
 }
 
 /** The rows of a list that are also in each of some sets, and in none of others. */
-function narrowed(state: IndexState, { parts }: Matches, all: ((part: Part) => Rows)[], none: (part: Part) => Rows[]): Matches {
-  const own = parts.map((m, i): Counted => (m.count === 0 ? m : both([m.rows, ...all.map((of) => of(state.parts[i]!))], none(state.parts[i]!), state.parts[i]!.n)));
+function narrowed(state: IndexState, { parts }: Matches, all: ((part: Part, i: number) => Rows)[], none: (part: Part, i: number) => Rows[]): Matches {
+  const own = parts.map((m, i): Counted => (m.count === 0 ? m : both([m.rows, ...all.map((of) => of(state.parts[i]!, i))], none(state.parts[i]!, i), state.parts[i]!.n)));
   return { parts: own, count: own.reduce((n, m) => n + m.count, 0) };
 }
 
@@ -102,6 +102,10 @@ interface Run {
   value: NumberOf;
   /** Gone through from the last to the first. */
   back?: boolean;
+  /** Its order is the rows' own, so those before the first of a list are passed over at once. */
+  byRow?: boolean;
+  /** The first number a row is met with is its own: a row met again has only a worse one. */
+  firstIsOwn?: boolean;
   /** Rows of one number are not in the order asked: they are taken all together. */
   loose?: boolean;
   /** Of a row met in several runs: the number this run has it by, and whether this is the one that gives it. */
@@ -110,6 +114,7 @@ interface Run {
 }
 
 function numberRun(part: Part, i: number, field: string, desc: boolean): Run[] {
+  if (field === "year" && part.head.follows.includes(field)) return [{ ...datedRun(part, i, desc), value: part.numbers(field), loose: true }];
   const { at } = part.numberAt(field);
   // A field that follows from another has the order of that: the ids of one minute are in the order of its seconds.
   return at ? [{ i, size: at.count, rows: (from, to) => part.order(at, from, to), value: part.numbers(field), back: desc, loose: part.head.follows.includes(field) }] : [];
@@ -118,7 +123,14 @@ function numberRun(part: Part, i: number, field: string, desc: boolean): Run[] {
 /** The rows with a date are a part's first, newest first. */
 function datedRun(part: Part, i: number, desc: boolean): Run {
   const { dated } = part.head;
-  return { i, size: dated, rows: (from, to) => Uint16Array.from({ length: to - from }, (_, k) => from + k), value: (row) => (row < dated ? part.releasedAt(row) : NaN), back: !desc, loose: !desc };
+  const released = part.numbers("released");
+  return { i, size: dated, byRow: true, rows: (from, to) => rowsFrom(from, to), value: (row) => (row < dated ? released(row) : NaN), back: !desc, loose: !desc };
+}
+
+function rowsFrom(from: number, to: number): Uint16Array {
+  const rows = new Uint16Array(to - from);
+  for (let k = 0; k < rows.length; k++) rows[k] = from + k;
+  return rows;
 }
 
 /** The age fields of the genders listed. */
@@ -129,6 +141,8 @@ const listedAges = (which: "youngest" | "oldest", genders: string[]): string[] =
 function ageRuns(part: Part, i: number, which: "youngest" | "oldest", fields: string[], desc: boolean): Run[] {
   const known = fields.filter((f) => part.head.numbers[f]);
   if (known.length === 1) return numberRun(part, i, known[0]!, desc);
+  // Of the youngest, youngest first, each run gives a row by its own age: the least of them is the row's, and is met first.
+  if (desc === (which === "oldest")) return known.map((field) => ({ ...numberRun(part, i, field, desc)[0]!, firstIsOwn: true }));
   const ages = known.map((f) => part.numbers(f));
   const better = which === "youngest" ? (v: number, than: number) => v < than : (v: number, than: number) => v > than;
   const value: NumberOf = (row) => {
@@ -160,9 +174,32 @@ class Found {
     this.keys[this.count] = key;
     this.places[this.count++] = i * 65_536 + row;
   }
+  private readonly met = new Map<number, number>();
+  /** Add a row, or, when it is there with a larger number, give it this one. */
+  addLeast(key: number, i: number, row: number): void {
+    const place = i * 65_536 + row;
+    const at = this.met.get(place);
+    if (at === undefined) {
+      this.met.set(place, this.count);
+      this.add(key, i, row);
+    } else if (key < this.keys[at]!) this.keys[at] = key;
+  }
   sorted(): Float64Array {
     return this.keys.slice(0, this.count).sort();
   }
+}
+/** The first row of a bitmap, and the last before `end`; past either end when there is none. */
+function firstOf(bits: Uint32Array): number {
+  let w = 0;
+  while (w < bits.length && bits[w] === 0) w++;
+  return w === bits.length ? w * 32 : w * 32 + 31 - Math.clz32(bits[w]! & -bits[w]!);
+}
+function lastOf(bits: Uint32Array, end: number): number {
+  if (end === 0) return -1;
+  let w = (end - 1) >>> 5;
+  let own = end & 31 ? (bits[w]! & (2 ** (end & 31) - 1)) >>> 0 : (bits[w] ?? 0);
+  while (own === 0 && w > 0) own = bits[--w]!;
+  return own === 0 ? -1 : w * 32 + 31 - Math.clz32(own);
 }
 const placeOf = (at: number): Place => [Math.floor(at / 65_536), at % 65_536];
 
@@ -193,14 +230,16 @@ function byNumber(state: IndexState, matches: Matches, runs: Run[], desc: boolea
     const known = new Set<number>();
     for (const run of runs) {
       const { i } = run;
-      if (known.has(i)) continue;
+      if (known.has(i) && !run.firstIsOwn) continue;
       known.add(i);
       const key = keyFor(run);
       const { rows, count } = matches.parts[i]!;
       const own = listed(rows, count, state.parts[i]!.n);
       for (let k = 0; k < own.length; k++) {
         const v = key(own[k]!);
-        if (v === v) found.add(v, i, own[k]!);
+        if (v !== v) continue;
+        if (run.firstIsOwn) found.addLeast(v, i, own[k]!);
+        else found.add(v, i, own[k]!);
       }
     }
     return sliced(state, found, idDesc, offset, limit, 0);
@@ -209,6 +248,7 @@ function byNumber(state: IndexState, matches: Matches, runs: Run[], desc: boolea
     const { rows } = matches.parts[run.i]!;
     return { run, key: keyFor(run), has: rows === ALL ? null : toBits(rows, state.parts[run.i]!.n), done: skip?.done[run.i] ?? 0, front: -Infinity };
   });
+  if (!skip) for (const l of lanes) if (l.run.byRow && l.has) l.done = Math.min(l.run.size, l.run.back ? l.run.size - 1 - lastOf(l.has, l.run.size) : firstOf(l.has));
   let step = Math.max(64, Math.min(8192, Math.ceil((passed(state, matches.count, need) * 1.3) / runs.length)));
   for (;;) {
     lanes = lanes.filter((l) => l.done < l.run.size);
@@ -227,7 +267,9 @@ function byNumber(state: IndexState, matches: Matches, runs: Run[], desc: boolea
         if (has && ((has[r >>> 5]! >>> (r & 31)) & 1) === 0) continue;
         if (run.gives && !run.gives(r)) continue;
         const v = key(r);
-        if (v === v) found.add(v, run.i, r);
+        if (v !== v) continue;
+        if (run.firstIsOwn) found.addLeast(v, run.i, r);
+        else found.add(v, run.i, r);
       }
       const end = rows[run.back ? 0 : rows.length - 1]!;
       const front = run.loose || run.own ? sign * (run.own ?? run.value)(end) * VALUE_STEP : key(end);
@@ -377,19 +419,33 @@ function byTitle(state: IndexState, matches: Matches, desc: boolean, offset: num
   // Before the page for certain: those whose most is less than the least of all but `offset` rows. After it, likewise.
   const least = lows.slice(0, of).sort()[offset]!;
   const most = found.sorted()[Math.min(of, need) - 1]!;
-  const near: { key: string; i: number; row: number }[] = [];
+  const near: { key: string; i: number; row: number; start: number }[] = [];
   let before = 0;
   for (let k = 0; k < of; k++) {
     if (found.keys[k]! < least) before++;
     else if (lows[k]! <= most) {
       const [i, place] = placeOf(found.places[k]!);
       const part = state.parts[i]!;
-      near.push({ key: part.titleKey(place), i, row: part.byTitle(place, place + 1)[0]! });
+      near.push({ ...part.titleAt(place), i, start: 0 });
     }
   }
   const way = desc ? -1 : 1;
-  near.sort((a, b) => (a.key < b.key ? -way : a.key > b.key ? way : state.parts[a.i]!.id(a.row) < state.parts[b.i]!.id(b.row) ? -1 : 1));
-  return { places: near.slice(offset - before, offset - before + limit).map(({ i, row }) => [i, row]), of };
+  near.sort((a, b) => (a.key < b.key ? -way : a.key > b.key ? way : 0));
+  // Of one title many Scenes may have, ids are compared only when it is on the page.
+  const [from, to] = [offset - before, Math.min(near.length, offset - before + limit)];
+  const [first, last] = [near[from]!.key, near[to - 1]!.key];
+  const start = near.findIndex((r) => r.key === first);
+  let end = to;
+  while (end < near.length && near[end]!.key === last) end++;
+  const page = near.slice(start, end);
+  const starts = new Map<number, NumberOf>();
+  for (const row of page) {
+    let start = starts.get(row.i);
+    if (!start) starts.set(row.i, (start = state.parts[row.i]!.idKeys()));
+    row.start = start(row.row);
+  }
+  page.sort((a, b) => (a.key < b.key ? -way : a.key > b.key ? way : a.start - b.start || (state.parts[a.i]!.id(a.row) < state.parts[b.i]!.id(b.row) ? -1 : 1)));
+  return { places: page.slice(from - start, to - start).map(({ i, row }) => [i, row]), of };
 }
 
 // ---- a text search, best first ----
@@ -397,36 +453,54 @@ function byTitle(state: IndexState, matches: Matches, desc: boolean, offset: num
 /** Those with every word in the title first, then those with fewer words in all, then by title. */
 function bestFirst(state: IndexState, matches: Matches, text: string, offset: number, limit: number): Place[] {
   const words = soughtWords(text);
-  const titled = (part: Part): Rows => both(words.map(({ word, starts }) => part.word(word, starts).inTitle), [], part.n).rows;
+  const titled = (part: Part, i: number): Rows => both(words.map((w) => state.word(i, w).inTitle), [], part.n).rows;
   const first = byWords(state, narrowed(state, matches, [titled], () => []), offset, limit);
-  return followed(first, (o, l) => byWords(state, narrowed(state, matches, [], (part) => [titled(part)]), o, l), offset, limit);
+  return followed(first, (o, l) => byWords(state, narrowed(state, matches, [], (part, i) => [titled(part, i)]), o, l), offset, limit);
 }
 
+/** With at most this many Scenes found, each one's words are looked at. */
+const FEW_FOUND = 20_000;
+
+/** From the fewest words on, and by title among those of one number, until the page is full. */
 function byWords(state: IndexState, matches: Matches, offset: number, limit: number): Taken {
   if (offset >= matches.count) return { places: [], of: matches.count };
-  const counts: number[] = [];
-  const known = matches.parts.map(({ rows, count }, i) => {
-    if (count === 0) return null;
-    const own = listed(rows, count, state.parts[i]!.n);
-    const words = state.parts[i]!.numbers("words");
-    for (let k = 0; k < own.length; k++) {
-      const w = words(own[k]!);
-      counts[w] = (counts[w] ?? 0) + 1;
-    }
-    return { own, words };
-  });
+  const withWords = matches.count < FEW_FOUND ? wordsOfEach(state, matches) : wordsInOrder(state, matches);
+  const most = Math.max(...matches.parts.map(({ count }, i) => (count === 0 ? 0 : state.parts[i]!.head.words.steps.at.at(-1)![0])));
   const places: Place[] = [];
   let from = 0;
-  for (let w = 0; w < counts.length && places.length < limit; w++) {
-    const count = counts[w] ?? 0;
-    if (from + count > offset) {
-      const parts = known.map((p): Counted => {
-        const rows = p ? p.own.filter((r) => p.words(r) === w) : NONE;
-        return { rows, count: rows.length };
-      });
-      places.push(...byTitle(state, { parts, count }, false, Math.max(0, offset - from), limit - places.length).places);
-    }
+  for (let w = 0; w <= most && places.length < limit; w++) {
+    const parts = withWords(w);
+    const count = parts.reduce((n, p) => n + p.count, 0);
+    if (from + count > offset) places.push(...byTitle(state, { parts, count }, false, Math.max(0, offset - from), limit - places.length).places);
     from += count;
   }
   return { places, of: matches.count };
+}
+/** A list's rows with so many words, by part. */
+type WithWords = (words: number) => Counted[];
+
+function wordsOfEach(state: IndexState, matches: Matches): WithWords {
+  const known = matches.parts.map(({ rows, count }, i) => {
+    const by = new Map<number, number[]>();
+    if (count === 0) return by;
+    const words = state.parts[i]!.numbers("words");
+    for (const row of listed(rows, count, state.parts[i]!.n)) {
+      const w = words(row);
+      const have = by.get(w);
+      if (have) have.push(row);
+      else by.set(w, [row]);
+    }
+    return by;
+  });
+  return (w) => known.map((by) => ({ rows: Uint16Array.from(by.get(w) ?? []), count: by.get(w)?.length ?? 0 }));
+}
+function wordsInOrder(state: IndexState, matches: Matches): WithWords {
+  const parts = matches.parts.map(({ rows, count }, i) => (count === 0 ? null : { ofWords: state.parts[i]!.ofWords(), has: rows === ALL ? null : toBits(rows, state.parts[i]!.n) }));
+  return (w) => parts.map((p) => {
+    if (!p) return { rows: NONE, count: 0 };
+    const own = p.ofWords(w);
+    const { has } = p;
+    const rows = has ? own.filter((r) => ((has[r >>> 5]! >>> (r & 31)) & 1) === 1) : own.slice();
+    return { rows: rows.sort(), count: rows.length };
+  });
 }

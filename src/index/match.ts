@@ -2,10 +2,10 @@
 // together (`Plan`), then taken in each part. The rules are Ether's (`testing/ether-facets.ts` says them in full).
 
 import type { BrowseFacetAlt, Host, KindBrowseQuery } from "../host.ts";
-import { instanceMemory } from "../instance-memory.ts";
 import { etherShape, soughtWords, type SoughtWord } from "../stash/browse-match.ts";
+import { keptAnswers } from "./kept.ts";
 import { AS_ITS_ITEM, DEBUTS, LISTED_FIELDS, showsLooks, type ListedField } from "./row.ts";
-import { ALL, both, NONE, overlap, toBits, union, type Counted, type Rows } from "./rows.ts";
+import { ALL, among, both, NONE, overlap, toBits, union, type Counted, type Rows } from "./rows.ts";
 import type { IndexAsk } from "./scene-index.ts";
 import type { IndexState } from "./state.ts";
 import { anyOf, DATES, forGender, LISTED_SPAN, LOOK_GENDERS, NUMBERS, OWN_STASH_ID_NOT, PEOPLE, personKept, saysByGender, termOf, TEXTS, type Term } from "./terms.ts";
@@ -138,16 +138,25 @@ export function planOf(query: KindBrowseQuery, listed: string[] = []): Plan {
   return plan;
 }
 
-const yearStart = (y: number): number => Date.UTC(y, 0, 1) / 1000;
+type Places = (ids: string[]) => Map<number, number[]>;
+/** A part as one question asks it: `own` has the rows of the question's terms, as the part itself says them. */
+interface Asked {
+  state: IndexState;
+  i: number;
+  own: Map<Term, Rows>;
+  places: Places;
+}
 
-function rowsOf(state: IndexState, i: number, atom: Atom, places: Places): Rows {
+function rowsOf(asked: Asked, atom: Atom): Rows {
+  const { state, i, own, places } = asked;
   const part = state.parts[i]!;
   const { n } = part;
+  const term = (t: Term): Rows => state.term(i, t, own.get(t));
   switch (atom.is) {
     case "term":
-      return state.term(i, atom.term);
+      return term(atom.term);
     case "without":
-      return both([state.term(i, atom.term)], atom.others.map((t) => state.term(i, t)), n).rows;
+      return among([term(atom.term)], atom.others.map(term), n);
     case "range":
       return part.range(atom.field, atom.lo, atom.hi);
     case "released":
@@ -155,71 +164,57 @@ function rowsOf(state: IndexState, i: number, atom: Atom, places: Places): Rows 
     case "undated":
       return part.undated;
     case "year":
-      if (!part.head.follows.includes("year")) return part.range("year", atom.lo, atom.hi);
-      return atom.lo > atom.hi || atom.hi < 100 ? NONE : part.releasedFrom(atom.lo < 100 ? -Infinity : yearStart(atom.lo), atom.hi > 9999 ? Infinity : yearStart(atom.hi + 1) - 1);
+      return part.range("year", atom.lo, atom.hi);
     case "words":
-      return both(atom.words.map(({ word, starts }) => part.word(word, starts).anywhere), [], n).rows;
+      return among(atom.words.map((w) => state.word(i, w).anywhere), [], n);
     case "ids": {
-      const own = Uint16Array.from(places(atom.ids).get(i) ?? []);
+      const rows = Uint16Array.from(places(atom.ids).get(i) ?? []);
       const not = part.term(OWN_STASH_ID_NOT);
       // Of rows whose `stashId` is another than their own id, the field itself is asked.
-      return not === NONE ? own : union([both([own], [not], n).rows, ...atom.ids.map((id) => part.term(termOf("stashId", id)))], n);
+      return not === NONE ? rows : union([among([rows], [not], n), ...part.terms(atom.ids.map((id) => termOf("stashId", id))).values()], n);
     }
     case "not":
-      return both([], atom.any.map((a) => rowsOf(state, i, a, places)), n).rows;
+      return among([], atom.any.map((a) => rowsOf(asked, a)), n);
   }
 }
-type Places = (ids: string[]) => Map<number, number[]>;
+/** Every term some atoms ask for. */
+const termsIn = (atoms: Atom[]): Term[] => atoms.flatMap((a) => (a.is === "term" ? [a.term] : a.is === "without" ? [a.term, ...a.others] : a.is === "not" ? termsIn(a.any) : []));
 
-/** The rows a part gives for a question, kept by the question: a part does not change. At most this many bytes an instance. */
-const KEPT_BYTES = 24 << 20;
-class Answers {
-  private readonly kept = new Map<string, Rows>();
-  private bytes = 0;
-  get(key: string): Rows | undefined {
-    const rows = this.kept.get(key);
-    if (rows !== undefined) {
-      this.kept.delete(key);
-      this.kept.set(key, rows);
-    }
-    return rows;
-  }
-  set(key: string, rows: Rows): void {
-    this.kept.set(key, rows);
-    this.bytes += sizeOf(key, rows);
-    for (const [oldest, was] of this.kept) {
-      if (this.bytes <= KEPT_BYTES) break;
-      this.kept.delete(oldest);
-      this.bytes -= sizeOf(oldest, was);
-    }
-  }
-}
-const sizeOf = (key: string, rows: Rows): number => key.length * 2 + 100 + (rows === ALL ? 0 : rows.byteLength);
-const answers = instanceMemory(() => new Answers());
-
-/** The rows of a part that pass a plan, those gone among them. */
-function passing(host: Host, state: IndexState, i: number, plan: Plan, places: Places): Rows {
-  const memory = answers(host);
-  const key = plan.key && `${state.entries[i]!.head[0]}/${state.marked(i)?.key ?? ""}/${plan.key}`;
-  const known = key && memory.get(key);
-  if (known) return known;
-  const { n } = state.parts[i]!;
-  // One set after another is read, so a part where nothing is left is done with at once.
+/** The rows of a part that pass a plan, as the sets to take together, those gone among them; null for none. The terms first, as a part that lacks one is done with before anything else is read. */
+function setsOf(state: IndexState, i: number, plan: Plan, places: Places): { all: Rows[]; none: Rows[] } | null {
+  const part = state.parts[i]!;
+  // Ids are a few rows, looked up already: most parts have none of them.
+  if (plan.all.some((any) => any.length === 1 && any[0]!.is === "ids" && part.term(OWN_STASH_ID_NOT) === NONE && !places(any[0]!.ids).has(i))) return null;
+  const terms = termsIn([...plan.all.flat(), ...plan.none]);
+  part.look(terms);
+  if (plan.all.some((any) => any.every((a) => a.is === "term" && !state.hasTerm(i, a.term)))) return null;
+  const asked: Asked = { state, i, places, own: part.terms(terms) };
   const all: Rows[] = [];
-  let rows: Rows | undefined;
   for (const any of plan.all) {
-    const one = union(any.map((a) => rowsOf(state, i, a, places)), n);
-    if (one !== ALL && one.length === 0) {
-      rows = NONE;
-      break;
-    }
+    const one = union(any.map((a) => rowsOf(asked, a)), part.n);
+    if (one !== ALL && one.length === 0) return null;
     all.push(one);
   }
-  rows ??= both(all, plan.none.map((a) => rowsOf(state, i, a, places)), n).rows;
-  // A copy: a set may be a view of a larger buffer.
-  if (rows !== ALL && rows.byteLength < rows.buffer.byteLength) rows = rows.slice();
-  if (key) memory.set(key, rows);
-  return rows;
+  return { all, none: plan.none.map((a) => rowsOf(asked, a)) };
+}
+function passing(state: IndexState, i: number, plan: Plan, places: Places): Rows {
+  const sets = setsOf(state, i, plan, places);
+  return sets ? among(sets.all, sets.none, state.parts[i]!.n) : NONE;
+}
+/** What `make` gives of a part, kept by the question: a part does not change, and `said` names what later ones say of it. */
+function keptAnswer(host: Host, state: IndexState, i: number, question: string | undefined, make: () => Counted): Counted {
+  if (question === undefined) return make();
+  const memory = keptAnswers(host);
+  const key = `${state.entries[i]!.head[0]}/${state.said(i)}/${question}`;
+  let answer = memory.get(key);
+  if (!answer) {
+    answer = make();
+    const { rows, count } = answer;
+    // A copy: a set may be a view of a larger buffer.
+    if (rows !== ALL && rows.byteLength < rows.buffer.byteLength) answer = { rows: rows.slice(), count };
+    memory.set(key, answer);
+  }
+  return answer;
 }
 
 /** The rows of each part of a state that a list has, and how many in all. */
@@ -238,21 +233,27 @@ export function matchesOf(host: Host, state: IndexState, ask: IndexAsk): Matches
   const listed = ask.listed ?? [];
   const plan = planOf(ask.query, listed);
   const own = new Map(Object.entries(ask.sources ?? {}).map(([source, any]) => [source, any!.map((q) => planOf(q, listed))]));
+  const isAll = plan.all.length + plan.none.length === 0;
   let count = 0;
   const parts = state.parts.map((part, i): Counted => {
     const of = ask.sources ? own.get(state.entries[i]!.source) : [];
-    const off = state.unlisted(i);
-    if (!of || part.n === off.count) return { rows: NONE, count: 0 };
-    const all: Rows[] = [passing(host, state, i, plan, places)];
-    if (all[0] !== ALL && all[0]!.length === 0) return { rows: NONE, count: 0 };
-    if (of.length > 0) all.push(union(of.map((p) => passing(host, state, i, p, places)), part.n));
-    const found = both(all, [off.rows], part.n);
+    if (!of || part.n === 0) return { rows: NONE, count: 0 };
+    const question = plan.key !== undefined && of.every((p) => p.key !== undefined) ? [plan, ...of].map((p) => p.key).join("|") : undefined;
+    const found = isAll && of.length === 0 ? state.shown(i) : keptAnswer(host, state, i, question, () => {
+      const sets = setsOf(state, i, plan, places);
+      if (!sets) return { rows: NONE, count: 0 };
+      const { all, none } = sets;
+      // What a source's rows must pass is the same for list after list.
+      if (of.length > 0) all.push(union(of.map((p) => keptAnswer(host, state, i, p.key, () => ({ rows: passing(state, i, p, places), count: 0 })).rows), part.n));
+      return both(all, [...none, state.unlisted(i)], part.n);
+    });
     count += found.count;
     return found;
   });
   return { parts, count };
 }
 
+const GROUPS_AT_ONCE = 200;
 /** For each group of values, how many of the list's rows have any of them. */
 export function countsOf(state: IndexState, matches: Matches, groups: BrowseFacetAlt[][], listed: string[] = []): number[] {
   const asked = groups.map((any) => any.flatMap(({ field, values }) => atomsOf(field, clean(values), listed) ?? []));
@@ -261,12 +262,19 @@ export function countsOf(state: IndexState, matches: Matches, groups: BrowseFace
   matches.parts.forEach(({ rows, count }, i) => {
     if (count === 0) return;
     const part = state.parts[i]!;
-    asked.forEach((any, at) => {
-      if (any.length === 0) return;
-      const [one] = any;
-      if (rows === ALL && any.length === 1 && one!.is === "term" && !state.marked(i)) counts[at]! += part.termCount(one!.term);
-      else counts[at]! += overlap(rows, count, union(any.map((a) => rowsOf(state, i, a, places)), part.n), part.n);
-    });
+    // All that are asked for by terms alone are read at once, some hundreds at a time.
+    for (let from = 0; from < asked.length; from += GROUPS_AT_ONCE) {
+      const groups = asked.slice(from, from + GROUPS_AT_ONCE);
+      const simple = (any: Atom[]): boolean => rows === ALL && any.length === 1 && any[0]!.is === "term" && !state.marked(i);
+      part.look(groups.flatMap(termsIn));
+      const own = part.terms(groups.flatMap((any) => (simple(any) ? [] : termsIn(any))));
+      groups.forEach((any, at) => {
+        if (any.length === 0) return;
+        const [one] = any;
+        if (simple(any) && one!.is === "term") counts[from + at]! += part.termCount(one!.term);
+        else counts[from + at]! += overlap(rows, count, union(any.map((a) => rowsOf({ state, i, own, places }, a)), part.n), part.n);
+      });
+    }
   });
   return counts;
 }

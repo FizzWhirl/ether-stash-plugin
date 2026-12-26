@@ -1915,4 +1915,12 @@ Performer, Studio or Tag take StashDB ids only. No kind item field or manifest p
 - **The task "The next page of lists"** needs no particular key, so the Status page shows it always.
 - **Changed tests:** `theporndb-only` (its fake answers GraphQL, and has ten creators' sites, as the walk's rule needs), `theporndb-viewer-wait` (numbers are stored by a request that asks ThePornDB). Test: `test/lists-from-both-sources.test.ts`.
 - Left: with StashDB's key removed, a ThePornDB Scene whose StashDB twin is in the index and not held is not listed (`index/twins.ts` goes by all rows). Not timed on a real Ether.
+## #223 The Scene index itself (2026-12-27)
+
+- **One seam:** `sceneIndex(host)` (`index/scene-index.ts`): `put`, `mark`, `remove`, `upkeep`, `at`, `status`; on a state, `page`, `counts`, `values`, `known`. `test/scene-index.test.ts` compares it with `testing/ether-browse.ts` on random Scenes and queries; `test/scene-index-parts.test.ts` stops it at each write.
+- **Parts overlap in date.** By ranges of dates each put rewrites the range it falls in; as built a put writes itself and says what of older parts is gone or marked anew. A page asks every part (some 70), which is why each question is one read and one loop a part.
+- **Costs found late:** a blob read is 0.2 ms, not 0.05, so reads that lie near each other are one; titles, term rows and names are most of the size.
+- **Tag words are left to the Tags** (`tag-words.ts`): the words of the 14 Tags a Scene has were a quarter of the first format. A word of more than four Tags is kept whole, as uniting so many lists is slower.
+- **Not met:** the first page after a restart, for four kinds of list (spec, "The index as built"). Pages, size and memory are.
+- **For whoever asks:** a page of ids alone is quicker sorted by `released` than with no sort, which reads each title. `values` and a merge of 65,536 rows (68 s) are for Background work.
 - No kind item field or manifest permission added.

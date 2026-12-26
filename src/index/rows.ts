@@ -126,6 +126,12 @@ export interface Counted {
   count: number;
 }
 
+/** `both`, where nobody asks how many: a set alone is not counted. */
+export function among(all: Rows[], none: Rows[], n: number): Rows {
+  const must = all.filter((s) => s !== ALL);
+  return must.length <= 1 && none.every((s) => s.length === 0) ? (must[0] ?? ALL) : both(all, none, n).rows;
+}
+
 /** The rows in each of `all` and in none of `none`, counted. */
 export function both(all: Rows[], none: Rows[], n: number): Counted {
   if (none.includes(ALL)) return { rows: NONE, count: 0 };

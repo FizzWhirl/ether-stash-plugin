@@ -5,10 +5,12 @@
 import { ODD, SPAN } from "./ids.ts";
 import { dateOrder, MarkSets, renumbered, twinRows } from "./part-build.ts";
 import { BITMAP, COUNT_BITS, EVERY, LONG, sortedById, TERM_WORDS, type Changes, type MarkedRow, type PartContent, type TermRows, type TwinRows, type TwinSide, type WordRows } from "./part-write.ts";
-import { RowWindow, textsOf, WordBlock, type Part } from "./part.ts";
+import { textsOf } from "./letters.ts";
+import { lowerBound, RowWindow, WordBlock, type Part } from "./part.ts";
 import { wordsFor } from "./rows.ts";
 import { LISTED_FIELDS } from "./row.ts";
 import type { IndexSource } from "./scene-index.ts";
+import type { TagWords } from "./tag-words.ts";
 import { HIGH, type Term } from "./terms.ts";
 
 /** A part to be written again: which rows are gone (bits), and the marks later parts gave some. */
@@ -92,7 +94,7 @@ export function changesOf(all: Changes[], still: (part: number) => boolean): Cha
   return { gone, marked };
 }
 
-export function mergedContent(source: IndexSource, inputs: MergeInput[], changes: Changes): { content: PartContent; maps: RowMaps } {
+export function mergedContent(source: IndexSource, inputs: MergeInput[], changes: Changes, tags: TagWords): { content: PartContent; maps: RowMaps } {
   // The rows kept, one input after another, then in the new part's order.
   let n = 0;
   const starts: number[] = [];
@@ -170,7 +172,7 @@ export function mergedContent(source: IndexSource, inputs: MergeInput[], changes
   return {
     maps,
     content: {
-      source, n, keys, shapes, low: new Uint8Array(low.buffer), odd, byId, released, signs, words, marks, markSets: sets.sets, byTitle, changes,
+      source, n, keys, shapes, low: new Uint8Array(low.buffer), odd, byId, released, signs, words, marks, markSets: sets.sets, byTitle, changes, tags,
       numbers: numbersOf(inputs, maps, n),
       twins: { stashdb: twinsOf(inputs, maps, "stashdb"), theporndb: twinsOf(inputs, maps, "theporndb") },
       names: namesOf(inputs),
@@ -207,19 +209,18 @@ function numbersOf(inputs: MergeInput[], maps: RowMaps, n: number): Map<string, 
 function twinsOf(inputs: MergeInput[], maps: RowMaps, side: TwinSide): TwinRows {
   const lists = inputs.map(({ part }) => part.twins(side));
   const most = lists.reduce((n, l) => n + l.rows.length, 0);
-  const [high, low, rows] = [new Uint32Array(most), new Uint16Array(most), new Uint16Array(most)];
+  const [hashes, rows] = [new Uint32Array(most), new Uint16Array(most)];
   let count = 0;
   lists.forEach((l, i) => {
     const map = maps[i]!;
     for (let k = 0; k < l.rows.length; k++) {
       const row = map[l.rows[k]!]!;
       if (row < 0) continue;
-      high[count] = l.high[k]!;
-      low[count] = l.low[k]!;
+      hashes[count] = l.hashes[k]!;
       rows[count++] = row;
     }
   });
-  return twinRows(high.subarray(0, count), low.subarray(0, count), rows.subarray(0, count));
+  return twinRows(hashes.subarray(0, count), rows.subarray(0, count));
 }
 
 /** Every name of the inputs once. A name with no row left stays: another part may count on this one for it. */
@@ -249,12 +250,7 @@ export function withoutKnown(names: PartContent["names"], others: Part[]): PartC
     }
     known.sort();
     const kept: number[] = [];
-    let k = 0;
-    for (let i = 0; i < own.terms.length; i++) {
-      const term = own.terms[i]!;
-      while (k < known.length && known[k]! < term) k++;
-      if (known[k] !== term) kept.push(i);
-    }
+    for (let i = 0; i < own.terms.length; i++) if (known[lowerBound(known, own.terms[i]!)] !== own.terms[i]) kept.push(i);
     return [field, { terms: Float64Array.from(kept, (i) => own.terms[i]!), names: kept.map((i) => own.names[i]!) }];
   }));
 }
@@ -399,13 +395,15 @@ function wordsOf(inputs: MergeInput[], maps: RowMaps, inTitle: Gathered, elsewhe
       let word: string | undefined;
       for (const { block } of readers) if (block && (word === undefined || block.word < word)) word = block.word;
       if (word === undefined) return null;
+      let full = false;
       for (const reader of readers) {
         if (reader.block?.word !== word) continue;
+        full ||= reader.block.full;
         reader.give(0, inTitle);
         reader.give(1, elsewhere);
         reader.advance();
       }
-      const rows = { word, inTitle: inTitle.take(), elsewhere: elsewhere.take() };
+      const rows = { word, inTitle: inTitle.take(), elsewhere: elsewhere.take(), full };
       if (rows.inTitle.length + rows.elsewhere.length > 0) return rows;
     }
   };
