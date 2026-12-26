@@ -19,6 +19,7 @@ import { stashRoute } from "../src/stash/routes.ts";
 import { etherBrowse } from "../src/testing/ether-browse.ts";
 import { FakeStashDB } from "../src/testing/fake-stashdb.ts";
 import { MemoryHost } from "../src/testing/memory-host.ts";
+import { shownInMenu } from "../src/testing/stashflow-streams.ts";
 
 const T = 1_800_000_000_000;
 const MIN = 60_000;
@@ -144,7 +145,7 @@ async function menuHost(releases: Candidate[], putAside?: PutAside) {
 type Stream = { url: string; label: string };
 const menu = async (host: MemoryHost) => {
   const r = (await answer(host, { operationName: "SceneStreams", variables: { id: ID } })) as { data: { findScene: { sceneStreams: Stream[] } } };
-  return r.data.findScene.sceneStreams.slice(1).map((s) => /resolution=([0-9a-f]{6})$/.exec(s.url)![1]);
+  return shownInMenu(r.data.findScene.sceneStreams).slice(1).map((s) => /resolution=([0-9a-f]{6})$/.exec(s.url)![1]);
 };
 
 describe("StashFlow's menu", () => {

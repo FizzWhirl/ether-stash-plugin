@@ -26,6 +26,7 @@ import { FakeStashDB } from "../src/testing/fake-stashdb.ts";
 import { countRecords, forgetCounts } from "../src/stash/counts.ts";
 import { facetFilter, MemoryHost, textKept } from "../src/testing/memory-host.ts";
 import { etherBrowse } from "../src/testing/ether-browse.ts";
+import { shownInMenu } from "../src/testing/stashflow-streams.ts";
 import { LOCAL_SCENE_FIELD } from "../src/local/scenes.ts";
 import { restartInstanceForTest } from "../src/instance-memory.ts";
 
@@ -126,7 +127,7 @@ describe("Scene lists", () => {
     assert.equal(s.studio.id, real.studio!.id);
     assert.deepEqual(s.performers.map((p: { id: string }) => p.id), [...new Set(real.performers.map((p) => p.performer.id))]);
     assert.deepEqual(s.tags.map((t: { name: string }) => t.name), real.tags.map((t) => t.name));
-    assert.equal(s.paths.stream, `/stash/scene/${real.id}/stream`);
+    assert.equal(s.paths.stream, `/stash/scene/${real.id}/stream.video`, "not Available: StashFlow does not open it ahead of time");
     assert.match(s.paths.screenshot, /^https:\/\/stashdb\.org\/images\/[0-9a-f-]{36}\?size=600$/, "loaded straight from StashDB, at a width it resizes to");
     assert.equal(s.files.length, 1, "StashFlow reads the duration from the first file");
     assert.deepEqual([s.play_count, s.o_counter, s.resume_time], [0, 0, null]);
@@ -202,7 +203,7 @@ describe("one Scene", () => {
     const r = await gql(host, "SceneStreamsForPlayer", { id });
     // An Ether ticket: a video player may not send the credential header.
     assert.equal(r.data!.sceneStreams[0].url, `/stash/.ether-media/ticket-for-${id}`);
-    assert.equal(r.data!.findScene.sceneStreams.length, 1);
+    assert.equal(shownInMenu(r.data!.findScene.sceneStreams as { url: string }[]).length, 1);
   });
 });
 
@@ -287,6 +288,22 @@ describe("Performers, Studios and Tags", () => {
     const bad = await dir(host, "FindPerformers", { filter: { per_page: 5 }, performer_filter: { ethnicity: { value: "dark blonde", modifier: "EQUALS" } } });
     db.performers = performers;
     assert.match(bad.errors![0]!.message, /"dark blonde" as an ethnicity \(StashDB has no such value\)/);
+  });
+
+  it("answers the Performers and Tags asked for by id, in that order, leaving out one StashDB does not have", async () => {
+    // StashFlow's pickers read the ones already chosen so (`entity_picker.dart`, v1.48).
+    const { host } = hostWithLibrary();
+    const [a, b] = [...new Map(realScenes.flatMap((s) => s.performers.map((p) => [p.performer.id, p.performer.name] as const)))].slice(0, 2).reverse() as [[string, string], [string, string]];
+    const performers = (await dir(host, "FindPerformers", { filter: { direction: "DESC" }, ids: [a[0], "00000000-0000-4000-8000-000000000000", b[0]] })).data!.findPerformers;
+    assert.deepEqual([performers.count, performers.performers.map((p: { name: string }) => p.name)], [2, [a[1], b[1]]]);
+    const tag = realScenes[0]!.tags[1]!;
+    const tags = (await dir(host, "FindTags", { filter: { direction: "ASC" }, ids: [tag.id] })).data!.findTags;
+    assert.deepEqual([tags.count, tags.tags.map((t: { name: string }) => t.name)], [1, [tag.name]]);
+    const all = (await dir(host, "FindTags", { filter: { per_page: 5 }, ids: [] })).data!.findTags;
+    assert.ok(all.count > 1, "an empty list of ids asks for the ordinary page, as Stash does");
+    // The picker keeps only what it finds by the id it asked for.
+    const byName = (await dir(host, "FindTags", { filter: {}, ids: [tag.name] })).data!.findTags;
+    assert.deepEqual(byName.tags.map((t: { id: string; name: string }) => [t.id, t.name]), [[tag.name, tag.name]], "a Tag asked for by its bare name keeps it as its id");
   });
 
   it("lists Performers from StashDB with StashDB's Scene counts, asking Ether nothing per row", async () => {
@@ -1808,7 +1825,7 @@ describe("every field a client selects", () => {
       check(op.name, query, r.data);
       checked++;
     }
-    assert.ok(checked >= 39, `${checked} operations answered and checked`);
+    assert.ok(checked >= 34, `${checked} operations answered and checked`);
   });
 
   it("answers StashFlow's Groups with every field a newer StashFlow selects, the cover too", async () => {

@@ -1,10 +1,10 @@
 {
   "summary": {
-    "operations": 71,
-    "queries": 41,
-    "mutations": 30,
+    "operations": 64,
+    "queries": 39,
+    "mutations": 25,
     "subscriptions": 0,
-    "fragments": 20,
+    "fragments": 19,
     "sources": 21,
     "parseFailures": [],
     "withSchemaErrors": []
@@ -13,7 +13,7 @@
     {
       "name": "CreateMarkerPrimaryTag",
       "kind": "mutation",
-      "file": "lib/features/scenes/data/repositories/graphql_scene_repository.dart:635",
+      "file": "lib/features/scenes/data/repositories/graphql_scene_repository.dart:523",
       "variables": [
         "$input: TagCreateInput!"
       ],
@@ -47,7 +47,7 @@
     {
       "name": "CreateSceneMarker",
       "kind": "mutation",
-      "file": "lib/features/scenes/data/repositories/graphql_scene_repository.dart:540",
+      "file": "lib/features/scenes/data/repositories/graphql_scene_repository.dart:428",
       "variables": [
         "$input: SceneMarkerCreateInput!"
       ],
@@ -74,26 +74,9 @@
       "schemaErrors": []
     },
     {
-      "name": "CreateTag",
-      "kind": "mutation",
-      "file": "lib/features/tags/data/graphql/tags.graphql",
-      "variables": [
-        "$input: TagCreateInput!"
-      ],
-      "rootFields": [
-        "tagCreate"
-      ],
-      "fragments": [],
-      "fieldPaths": [
-        "tagCreate",
-        "tagCreate.id"
-      ],
-      "schemaErrors": []
-    },
-    {
       "name": "DeleteSceneMarker",
       "kind": "mutation",
-      "file": "lib/features/scenes/data/repositories/graphql_scene_repository.dart:577",
+      "file": "lib/features/scenes/data/repositories/graphql_scene_repository.dart:465",
       "variables": [
         "$id: ID!"
       ],
@@ -125,7 +108,7 @@
     {
       "name": "IncrementImageO",
       "kind": "mutation",
-      "file": "lib/features/images/data/repositories/graphql_image_repository.dart:200",
+      "file": "lib/features/images/data/repositories/graphql_image_repository.dart:196",
       "variables": [
         "$id: ID!"
       ],
@@ -215,35 +198,6 @@
       "schemaErrors": []
     },
     {
-      "name": "SaveSceneSavedFilter",
-      "kind": "mutation",
-      "file": "lib/features/scenes/data/graphql/scenes.graphql",
-      "variables": [
-        "$input: SaveFilterInput!"
-      ],
-      "rootFields": [
-        "saveFilter"
-      ],
-      "fragments": [
-        "SceneSavedFilterData"
-      ],
-      "fieldPaths": [
-        "saveFilter",
-        "saveFilter.find_filter",
-        "saveFilter.find_filter.direction",
-        "saveFilter.find_filter.page",
-        "saveFilter.find_filter.per_page",
-        "saveFilter.find_filter.q",
-        "saveFilter.find_filter.sort",
-        "saveFilter.id",
-        "saveFilter.mode",
-        "saveFilter.name",
-        "saveFilter.object_filter",
-        "saveFilter.ui_options"
-      ],
-      "schemaErrors": []
-    },
-    {
       "name": "SceneAddO",
       "kind": "mutation",
       "file": "lib/features/scenes/data/graphql/scenes.graphql",
@@ -257,41 +211,6 @@
       "fieldPaths": [
         "sceneAddO",
         "sceneAddO.count"
-      ],
-      "schemaErrors": []
-    },
-    {
-      "name": "SceneAddPlay",
-      "kind": "mutation",
-      "file": "lib/features/scenes/data/graphql/scenes.graphql",
-      "variables": [
-        "$id: ID!"
-      ],
-      "rootFields": [
-        "sceneAddPlay"
-      ],
-      "fragments": [],
-      "fieldPaths": [
-        "sceneAddPlay",
-        "sceneAddPlay.count"
-      ],
-      "schemaErrors": []
-    },
-    {
-      "name": "SceneDestroy",
-      "kind": "mutation",
-      "file": "lib/features/scenes/data/graphql/scenes.graphql",
-      "variables": [
-        "$id: ID!",
-        "$delete_file: Boolean",
-        "$delete_generated: Boolean"
-      ],
-      "rootFields": [
-        "sceneDestroy"
-      ],
-      "fragments": [],
-      "fieldPaths": [
-        "sceneDestroy"
       ],
       "schemaErrors": []
     },
@@ -312,23 +231,6 @@
       "schemaErrors": []
     },
     {
-      "name": "SceneMerge",
-      "kind": "mutation",
-      "file": "lib/features/scenes/data/graphql/scenes.graphql",
-      "variables": [
-        "$input: SceneMergeInput!"
-      ],
-      "rootFields": [
-        "sceneMerge"
-      ],
-      "fragments": [],
-      "fieldPaths": [
-        "sceneMerge",
-        "sceneMerge.id"
-      ],
-      "schemaErrors": []
-    },
-    {
       "name": "SceneSaveActivity",
       "kind": "mutation",
       "file": "lib/features/scenes/data/graphql/scenes.graphql",
@@ -343,6 +245,24 @@
       "fragments": [],
       "fieldPaths": [
         "sceneSaveActivity"
+      ],
+      "schemaErrors": []
+    },
+    {
+      "name": "ScenesDestroy",
+      "kind": "mutation",
+      "file": "lib/features/scenes/data/graphql/scenes.graphql",
+      "variables": [
+        "$ids: [ID!]!",
+        "$delete_file: Boolean",
+        "$delete_generated: Boolean"
+      ],
+      "rootFields": [
+        "scenesDestroy"
+      ],
+      "fragments": [],
+      "fieldPaths": [
+        "scenesDestroy"
       ],
       "schemaErrors": []
     },
@@ -464,7 +384,7 @@
     {
       "name": "UpdateImageRating",
       "kind": "mutation",
-      "file": "lib/features/images/data/repositories/graphql_image_repository.dart:224",
+      "file": "lib/features/images/data/repositories/graphql_image_repository.dart:220",
       "variables": [
         "$id: ID!",
         "$rating: Int!"
@@ -496,25 +416,6 @@
         "performerUpdate",
         "performerUpdate.favorite",
         "performerUpdate.id"
-      ],
-      "schemaErrors": []
-    },
-    {
-      "name": "UpdateSceneRating",
-      "kind": "mutation",
-      "file": "lib/features/scenes/data/graphql/scenes.graphql",
-      "variables": [
-        "$id: ID!",
-        "$rating: Int!"
-      ],
-      "rootFields": [
-        "sceneUpdate"
-      ],
-      "fragments": [],
-      "fieldPaths": [
-        "sceneUpdate",
-        "sceneUpdate.id",
-        "sceneUpdate.rating100"
       ],
       "schemaErrors": []
     },
@@ -933,7 +834,7 @@
     {
       "name": "FindMarkerPrimaryTag",
       "kind": "query",
-      "file": "lib/features/scenes/data/repositories/graphql_scene_repository.dart:602",
+      "file": "lib/features/scenes/data/repositories/graphql_scene_repository.dart:490",
       "variables": [
         "$filter: FindFilterType"
       ],
@@ -1071,7 +972,8 @@
       "file": "lib/features/performers/data/graphql/performers.graphql",
       "variables": [
         "$filter: FindFilterType",
-        "$performer_filter: PerformerFilterType"
+        "$performer_filter: PerformerFilterType",
+        "$ids: [ID!]"
       ],
       "rootFields": [
         "findPerformers"
@@ -1342,7 +1244,7 @@
     {
       "name": "FindSceneMarkers",
       "kind": "query",
-      "file": "lib/features/scenes/data/repositories/graphql_scene_marker_repository.dart:27",
+      "file": "lib/features/scenes/data/repositories/graphql_scene_marker_repository.dart:24",
       "variables": [
         "$filter: FindFilterType",
         "$scene_marker_filter: SceneMarkerFilterType"
@@ -1431,20 +1333,6 @@
         "findScenes.scenes.play_duration",
         "findScenes.scenes.rating100",
         "findScenes.scenes.resume_time",
-        "findScenes.scenes.scene_markers",
-        "findScenes.scenes.scene_markers.end_seconds",
-        "findScenes.scenes.scene_markers.id",
-        "findScenes.scenes.scene_markers.preview",
-        "findScenes.scenes.scene_markers.primary_tag",
-        "findScenes.scenes.scene_markers.primary_tag.id",
-        "findScenes.scenes.scene_markers.primary_tag.name",
-        "findScenes.scenes.scene_markers.screenshot",
-        "findScenes.scenes.scene_markers.seconds",
-        "findScenes.scenes.scene_markers.stream",
-        "findScenes.scenes.scene_markers.tags",
-        "findScenes.scenes.scene_markers.tags.id",
-        "findScenes.scenes.scene_markers.tags.name",
-        "findScenes.scenes.scene_markers.title",
         "findScenes.scenes.studio",
         "findScenes.scenes.studio.id",
         "findScenes.scenes.studio.image_path",
@@ -1454,33 +1342,6 @@
         "findScenes.scenes.tags.name",
         "findScenes.scenes.title",
         "findScenes.scenes.urls"
-      ],
-      "schemaErrors": []
-    },
-    {
-      "name": "FindSceneSavedFilters",
-      "kind": "query",
-      "file": "lib/features/scenes/data/graphql/scenes.graphql",
-      "variables": [],
-      "rootFields": [
-        "findSavedFilters"
-      ],
-      "fragments": [
-        "SceneSavedFilterData"
-      ],
-      "fieldPaths": [
-        "findSavedFilters",
-        "findSavedFilters.find_filter",
-        "findSavedFilters.find_filter.direction",
-        "findSavedFilters.find_filter.page",
-        "findSavedFilters.find_filter.per_page",
-        "findSavedFilters.find_filter.q",
-        "findSavedFilters.find_filter.sort",
-        "findSavedFilters.id",
-        "findSavedFilters.mode",
-        "findSavedFilters.name",
-        "findSavedFilters.object_filter",
-        "findSavedFilters.ui_options"
       ],
       "schemaErrors": []
     },
@@ -1600,7 +1461,8 @@
       "file": "lib/features/tags/data/graphql/tags.graphql",
       "variables": [
         "$filter: FindFilterType",
-        "$tag_filter: TagFilterType"
+        "$tag_filter: TagFilterType",
+        "$ids: [ID!]"
       ],
       "rootFields": [
         "findTags"
@@ -1865,31 +1727,6 @@
         "findScene.sceneStreams.label",
         "findScene.sceneStreams.mime_type",
         "findScene.sceneStreams.url"
-      ],
-      "schemaErrors": []
-    },
-    {
-      "name": "SceneStreamsForPlayer",
-      "kind": "query",
-      "file": "lib/features/scenes/data/graphql/scenes.graphql",
-      "variables": [
-        "$id: ID!"
-      ],
-      "rootFields": [
-        "sceneStreams",
-        "findScene"
-      ],
-      "fragments": [],
-      "fieldPaths": [
-        "findScene",
-        "findScene.sceneStreams",
-        "findScene.sceneStreams.label",
-        "findScene.sceneStreams.mime_type",
-        "findScene.sceneStreams.url",
-        "sceneStreams",
-        "sceneStreams.label",
-        "sceneStreams.mime_type",
-        "sceneStreams.url"
       ],
       "schemaErrors": []
     },

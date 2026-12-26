@@ -99,6 +99,14 @@ describe("StashFlow's lists on a ThePornDB-only install", () => {
     assert.deepEqual({ id: one.id, name: one.name }, { id: `tpdb-${tags[1]!.uuid}`, name: "Blonde" });
   }));
 
+  it("answers the Performers and Tags StashFlow's pickers ask for by id, in that order, without StashDB's (v1.48)", withClock(T0, async () => {
+    const w = install();
+    const performers = (await stashGraphQL(w, "FindPerformers", `query FindPerformers($filter: FindFilterType, $ids: [ID!]) { findPerformers(filter: $filter, ids: $ids) { count performers { id name } } }`, { filter: { direction: "DESC" }, ids: [`tpdb-${isiah.id}`, "01a1ed63-d704-70ef-8609-fa13dadd57ea", `tpdb-${adriana.id}`] })).findPerformers as { count: number; performers: { name: string }[] };
+    assert.deepEqual([performers.count, performers.performers.map((p) => p.name)], [2, ["Isiah Maxwell", "Adriana Chechik"]]);
+    const found = (await stashGraphQL(w, "FindTags", `query FindTags($filter: FindFilterType, $ids: [ID!]) { findTags(filter: $filter, ids: $ids) { count tags { id name } } }`, { filter: { direction: "ASC" }, ids: [`tpdb-${tags[2]!.uuid}`] })).findTags as { count: number; tags: { name: string }[] };
+    assert.deepEqual([found.count, found.tags.map((t) => t.name)], [1, ["Threesome"]]);
+  }));
+
   it("opens a Studio and a Performer no kept Scene names, from ThePornDB", withClock(T0, async () => {
     const w = install();
     const studio = (await stashGraphQL(w, "FindStudio", "query FindStudio($id: ID!) { findStudio(id: $id) { id name image_path url parent_studio { id name } } }", { id: `tpdb-${exxtra.uuid}` })).findStudio as Record<string, any>;

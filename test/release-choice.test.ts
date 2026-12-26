@@ -18,9 +18,10 @@ import { afterPass } from "../src/playback/readiness.ts";
 import { handle } from "../src/plugin.ts";
 import { answer } from "../src/stash/graphql.ts";
 import { stashRoute } from "../src/stash/routes.ts";
-import { storedReleases } from "../src/stash/stash-scene.ts";
+import { NOT_AVAILABLE_STREAM, storedReleases } from "../src/stash/stash-scene.ts";
 import type { StashScene } from "../src/stashdb/client.ts";
 import { MemoryHost, type FakeSourcesOptions } from "../src/testing/memory-host.ts";
+import { shownInMenu, streamSourceKind } from "../src/testing/stashflow-streams.ts";
 import { CheckLedger, MAX_CHECK_ROUNDS, PLAYBACK_FAILURE_MEMORY_MS, RATE_LIMITED_WAIT_MS, USENET_CHECKS_KEPT_PER_MINUTE } from "../src/playback/usenet.ts";
 
 const realScenes = JSON.parse(
@@ -73,7 +74,7 @@ function hostWithScene(releases?: Candidate[], sources?: FakeSourcesOptions) {
 type Stream = { url: string; mime_type: string; label: string };
 const streams = async (host: MemoryHost, op = "SceneStreams") => {
   const r = (await answer(host, { operationName: op, variables: { id } })) as { data: { findScene: { sceneStreams: Stream[] } } };
-  return r.data.findScene.sceneStreams;
+  return shownInMenu(r.data.findScene.sceneStreams);
 };
 
 describe("the streams StashFlow's menu lists", () => {
@@ -88,6 +89,13 @@ describe("the streams StashFlow's menu lists", () => {
     const { host } = hostWithScene();
     const list = await streams(host);
     assert.deepEqual(list.map((s) => s.label), ["Direct stream"]);
+  });
+
+  it("has an entry for the stream a Scene that was not Available plays at, without which Apply does nothing", async () => {
+    const { host } = hostWithScene();
+    const r = (await answer(host, { operationName: "SceneStreams", variables: { id } })) as { data: { findScene: { sceneStreams: Stream[] } } };
+    const playing = `/stash/scene/${id}/${NOT_AVAILABLE_STREAM}`;
+    assert.deepEqual(r.data.findScene.sceneStreams.filter((s) => streamSourceKind(s.url) === streamSourceKind(playing)).map((s) => s.url), [playing]);
   });
 
   it("is Direct, then one HLS-kind link per stored Release in Play's tiers, each with its own resolution token", async () => {

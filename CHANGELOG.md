@@ -35,6 +35,9 @@ supported. The plugin is now called **Adult Scenes**. **Moving from 1.0 needs a 
   StashFlow fetches what it needs. A Favourite Studio or Performer brings their whole history.
 - **Untouched Scenes leave:** a Scene outside the Scope that nobody plays, rates, stars or has a file of is
   removed after 30 days, or the days you set. It is found again when someone looks for it.
+- **StashFlow 1.48:** Next and Previous start sooner, as it opens the Scenes beside the one playing. Only
+  Available ones are opened ahead, except in its feed, so your indexers are not searched for a Scene nobody
+  played.
 - **JAV titles and movies** from ThePornDB, each with its own switch, off as installed.
 - **Vela, Ether's own app,** can show and play the Scenes. It stays off until you turn it on: see
   [Watching in Vela](https://github.com/FizzWhirl/ether-adult-scenes-plugin/blob/main/docs/user-guide.md#watching-in-vela).

@@ -39,7 +39,7 @@ It hosts and ships no content.
 | Ether | **v0.4.2-beta.10** or later, from Ether's beta channel. |
 | A Catalogue source | A [StashDB](https://stashdb.org) API key (StashDB is invite-only), a [ThePornDB](https://theporndb.net) API token (a free account), or both. |
 | Sources in Ether | An indexer that covers adult releases, and a debrid service or a Usenet provider. Without them Scenes browse but only your own files play. |
-| An app | [StashFlow](https://github.com/Alchemist-Aloha/StashFlow) for Android, iOS or desktop (tested with 1.47.0), [Kodi's Stash add-on](https://github.com/gitgiggety/plugin.video.stash) (tested with 0.0.10 in Kodi 21), or Vela (tested with 0.2.25). |
+| An app | [StashFlow](https://github.com/Alchemist-Aloha/StashFlow) for Android, iOS or desktop (tested with 1.48.0), [Kodi's Stash add-on](https://github.com/gitgiggety/plugin.video.stash) (tested with 0.0.10 in Kodi 21), or Vela (tested with 0.2.25). |
 | Database | PostgreSQL is recommended for the whole of StashDB: about a million Scenes, some 40 GB. |
 
 ## Install
