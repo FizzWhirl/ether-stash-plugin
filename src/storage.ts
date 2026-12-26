@@ -44,6 +44,7 @@
 // | `lookups/widened-at` | When a settings save last let more Scenes in, so a lookup answered before it is asked again (`lookups/widened.ts`) | 13 bytes |
 // | `local/scan-parked/<files or relook>/<n>` | The files a scan has still to read, and the Local Scenes its relook has still to ask ThePornDB of, after those in `local/scan` (`local/parked.ts`) | 50 a key (~8 KB), deleted when the next scan starts |
 // | `scope/seen/<2 hex>` (256, by a hash of the id) | Each looked-up or opened Scene's last day (`scope/seen.ts`), read by the removal task; on the whole of StashDB too | ~50 bytes a Scene, at most 1,000 a key (~50 KB); a full key drops its oldest record |
+// | `scope/seen/page/<2 hex>` (256, by a hash of the first id) | The same of the Scenes of a page, noted together (`scope/seen.ts`) | the same; a Scene is in the one or the other, or both |
 // | `scope/played/<hex>` (16, by a hash of the id) | Scenes played in Ether's own apps, from Ether's watch events, for good (`scope/ether-touches.ts`) | ~40 bytes a Scene |
 // | `scope/ether/<viewer>` | A Viewer's Ether stars, playlist entries and the due Scenes they played or rated, from their last daily sweep (`scope/ether-touches.ts`) | ~40 bytes a Scene, one key a Viewer |
 // | `scope/state`, `scope/left-out-at`, `scope/due`, `scope/due/<gen>/<n>` | The removal task's pass and figures; when a save last left out a Tag or Studio on Recent days; the due list published (each page's last id) and its pages, the Scenes about to go for the Viewers' sweeps (`scope/due.ts`), a pass writing the next list as the walk deletes the last one's pages behind it | under 8 KB; under 5 KB; at most 100 pages of 500 (~20 KB each, ~2 MB; ~50 KB each when every Scene is listed for a Tag or Studio left out), up to twice that while a pass writes the next list |
@@ -64,13 +65,13 @@
 // With a ThePornDB token, ThePornDB's fixed keys are 2,517 (`names` 785, `n` 256, the four
 // pairings 1,024, `more` 64, `merge/into` 256 and `merge/twins` 64, `pair/tags` 17, `lists` 16, `solo` 16, 19 singletons) and two a
 // Viewer (`merge/viewer`, `merge/moving`); an install of StashDB alone writes one of them, the removal's turn. The
-// `scope/` keys, written on any install, are 274 fixed (`seen` 256, `played` 16, `state`, `due`), one
+// `scope/` keys, written on any install, are 530 fixed (`seen` 512, `played` 16, `state`, `due`), one
 // a Viewer (`ether`) and at most 100 due pages (200 while a pass writes the next list). The per-item
 // keys of both sources: one an ask (`lookups/ask`, every source's together, for at most a week, 1,000
 // at most), one a search StashDB answered within a day (`lookups/found`), one a wanted history (`theporndb/history`, `stashdb/history`: a Favourite),
 // ThePornDB's `merge/candidate` until the task takes it and `merge/log/<n>`
 // one a 200 Merges for 30 days. With the rest of the plugin's (about 3,000 fixed), the fixed keys
-// and the due pages come to about 5,990 (2,517 + 274 + 3,000 + 200), which leaves some 4,000 of the
+// and the due pages come to about 6,250 (2,517 + 530 + 3,000 + 200), which leaves some 3,750 of the
 // 10,000 keys for the per-item ones (the asks up to 1,000 of them) and the Viewers' (about 20 each).
 // `test/storage-budget.test.ts` fails when a `theporndb/`, `lookups/`, `stashdb/` or `scope/` key family is not listed.
 //

@@ -107,8 +107,8 @@ describe("The Rolling window", () => {
     "a looked-up Scene left alone past the Rolling window is removed; one dated or looked up within it stays",
     withClock(T0, async () => {
       const w = await install({ keepUntouchedDays: 10 });
-      // Scene 2 (2019) was looked up today; Scene 1 is dated 9 days ago.
-      await noteLookedUp(w.h, [ID(2)]);
+      // Scene 2 (2019) was looked up today, on a page of others; Scene 1 is dated 9 days ago.
+      await noteLookedUp(w.h, [11, 12, 2, 13, 14, 15].map(ID));
       await runBackgroundWork(w);
       assert.deepEqual(held(w), [ID(1), ID(2)].sort(), "both within the window");
       const rows = (await statusPage(w.h)).data.catalogue;

@@ -242,7 +242,7 @@ describe("The Rolling window after a Merge", () => {
 
   it("damaged redirects stop no pass: the twins proposed say what was Merged", withClock(T0, async () => {
     const w = await install();
-    await noteLookedUp(w.h, [FROM(1)], T0);
+    await noteLookedUp(w.h, [11, 12, 1, 13, 14, 15].map(FROM), T0); // on a page of others
     w.addStashDB();
     await mergedByAnEarlierBuild(w);
     await w.h.kv.put("theporndb/merge/twins/0", JSON.stringify({ [TO(1)]: [FROM(1)], [TO(2)]: [FROM(2)] }));

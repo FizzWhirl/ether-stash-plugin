@@ -54,15 +54,19 @@ export function sceneItem(scene: StashScene, { available, local }: SceneStates, 
   return local.has(scene.id) ? withLocalFile(sceneToItem(scene, true, filters)) : sceneToItem(scene, available.has(scene.id), filters);
 }
 
-/** How a Scene is written: `local`, those with a Local file, when the caller has read them; `available`, those Available by Releases about to become theirs. */
+/**
+ * How a Scene is written: `local`, those with a Local file, when the caller has read them; `available`, those Available by
+ * Releases about to become theirs; `stored`, the only ones the plugin's stores are asked of (`maybeStored`), absent: every one.
+ */
 export interface WriteOptions {
   filters: CatalogueFilters;
+  stored?: string[];
   local?: ReadonlySet<string>;
   available?: ReadonlySet<string>;
 }
 
-async function builtItems(host: Host, scenes: StashScene[], { filters, local, available: soon }: WriteOptions): Promise<KindItemInput[]> {
-  const ids = scenes.map((s) => s.id);
+async function builtItems(host: Host, scenes: StashScene[], { filters, stored, local, available: soon }: WriteOptions): Promise<KindItemInput[]> {
+  const ids = stored ?? scenes.map((s) => s.id);
   const withFile = local ?? (await new LocalFileStore(host.kv).scenesWithFiles(ids));
   const available = new Set([...(await new ReleaseStore(host).availability(ids.filter((id) => !withFile.has(id)))), ...(soon ?? [])]);
   return scenes.map((s) => sceneItem(s, { available, local: withFile }, filters));

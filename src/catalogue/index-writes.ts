@@ -20,7 +20,6 @@
 
 import type { Host, KindItemInput } from "../host.ts";
 import { sceneIndex, type SceneToIndex } from "../index/scene-index.ts";
-import { kvRecords } from "../kv-records.ts";
 import { GUESSED_FIELD } from "../local/details.ts";
 import { LOCAL_FILE_FIELD, LOCAL_SCENE_FIELD } from "../local/file-marks.ts";
 import { LocalFileStore } from "../local/store.ts";
@@ -28,6 +27,7 @@ import { ReleaseStore } from "../playback/store.ts";
 import type { StashScene } from "../stashdb/client.ts";
 import { heldSceneItem } from "./held-item.ts";
 import { HELD, markedHeld } from "./index-held.ts";
+import { missedKept, MISSED_KEY, missedScenes } from "./index-state.ts";
 import { sourceOfId } from "./scene-id.ts";
 
 type Marks = Record<string, unknown>;
@@ -37,10 +37,8 @@ const marksOf = (item: KindItemInput): Marks => ({ ...HELD, ...Object.fromEntrie
 /** A Scene no item stands for: nothing of it is in the plugin. */
 const NOT_HELD: Marks = { availability: "no" };
 
-const MISSED_KEY = "scene-index/missed";
 /** Ids noted at most, the newest: storage that fails for longer fails the writes to Ether too. */
 const MOST_MISSED = 2_000;
-const missedKept = kvRecords<string[]>((v) => Array.isArray(v), () => [], { dropEmpty: true });
 
 async function orNote(host: Host, ids: string[], change: () => Promise<void>): Promise<void> {
   try {
@@ -93,11 +91,11 @@ export async function indexStashDbScenes(host: Host, scenes: StashScene[]): Prom
   await sceneIndex(host).put("stashdb", scenes.map((scene) => ({ scene, fields: marks(scene.id) })));
 }
 
-export const anyMissed = async (host: Host): Promise<boolean> => (await missedKept.read(host.kv, MISSED_KEY)).length > 0;
+export const anyMissed = async (host: Host): Promise<boolean> => (await missedScenes(host)).length > 0;
 
 /** Puts right up to `most` of the Scenes a failure left out of step, by what Ether holds of them now. */
 export async function takeMissed(host: Host, most: number): Promise<void> {
-  const ids = (await missedKept.read(host.kv, MISSED_KEY)).slice(0, most);
+  const ids = (await missedScenes(host)).slice(0, most);
   const items: KindItemInput[] = [];
   for (const id of ids) {
     const item = await heldSceneItem(host, id);

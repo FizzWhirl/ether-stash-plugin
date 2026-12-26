@@ -103,6 +103,11 @@ As built (#229, `src/stash/index-list.ts`; one place chooses, `indexed` in `stas
   out first. A page past the first that is still not full is "not found yet" in StashFlow, whose scroll ends for good at a short
   page; Kodi, which pages by the count, gets it short. A Studio's or Tag's list needs its name, which StashDB gives: with
   StashDB down just after a restart, that list fails as it did before.
+- **A page's calls to Ether** run one after another, so they are few whatever the page: none of 40 held costs 2 browses, 1 write,
+  1 request, about 14 reads and 3 writes of storage. For that a row says whether Ether holds its Scene (`held`,
+  `catalogue/index-held.ts`; whoever puts a walk's rows carries it over), the Release and Local file stores are asked only of
+  Scenes that may be in them, and a page's looked-up records are written together. A Scene said to be held that the Viewer is not
+  shown is asked of Ether by itself, so a wrong mark loses none.
 - **The next page** is fetched when Background work next looks, within a minute while it runs and within 15 when it does not. From then
   on it looks every 3 s until two minutes after the last page.
 

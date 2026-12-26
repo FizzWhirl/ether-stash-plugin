@@ -6,13 +6,18 @@
 import assert from "node:assert/strict";
 import { describe, it, mock } from "node:test";
 
+import { markedHeld } from "../src/catalogue/index-held.ts";
 import { INDEX_STATE_KEY } from "../src/catalogue/index-state.ts";
+import { indexStashDbScenes } from "../src/catalogue/index-writes.ts";
 import { sceneToItem } from "../src/catalogue/item.ts";
 import { KIND } from "../src/catalogue/kind.ts";
+import { noteLate } from "../src/catalogue/late-scenes.ts";
+import { upsertScenes } from "../src/catalogue/scene-writes.ts";
 import type { HostFetchRequest, KindItemInput } from "../src/host.ts";
 import { sceneIndex } from "../src/index/scene-index.ts";
 import { restartInstanceForTest } from "../src/instance-memory.ts";
 import { withLocalFile } from "../src/local/scenes.ts";
+import { LocalFileStore } from "../src/local/store.ts";
 import { handle } from "../src/plugin.ts";
 import { dayOf, lookedUpOn } from "../src/scope/seen.ts";
 import type { StashScene } from "../src/stashdb/client.ts";
@@ -91,8 +96,8 @@ async function install(scenes: StashScene[], { settings = {}, held = [], filled 
     if (world.rule) ether.rule = world.rule;
     return ether.browse(kind, q);
   };
-  if (held.length > 0) await h.kinds!.upsert(KIND, held.map((s) => sceneToItem(s, false, { keep: [], drop: [], list: [] })));
   await sceneIndex(h).put("stashdb", scenes);
+  if (held.length > 0) await upsertScenes(h, held.map((s) => sceneToItem(s, false, { keep: [], drop: [], list: [] })));
   if (filled) await h.kv.put(INDEX_STATE_KEY, JSON.stringify({ v: 1, held: "in", stashdb: { since: new Date(T0).toISOString(), cursor: null, tail: [], walked: scenes.length, total: scenes.length, caughtUp: true } }));
   return world;
 }
@@ -193,6 +198,55 @@ describe("a page of the Scene index's Scenes", () => {
     await studio(t, 1);
     assert.deepEqual(numbers(await studio(t, 3)), upTo(120, 81));
     assert.equal(numbers(await studio(t, 2))[0], 40, "the new scroll's second page");
+  }));
+});
+
+/** Counts an install's calls to Ether from here on, by service and name. */
+function countCalls(t: Install): Record<string, number> {
+  const calls: Record<string, number> = {};
+  for (const service of ["kv", "kinds", "http"] as const) {
+    const o = t.w.h[service] as unknown as Record<string, (...a: unknown[]) => unknown>;
+    for (const name of Object.keys(o)) {
+      const f = o[name];
+      if (typeof f !== "function") continue;
+      o[name] = (...a) => {
+        calls[`${service}.${name}`] = (calls[`${service}.${name}`] ?? 0) + 1;
+        return f.apply(o, a);
+      };
+    }
+  }
+  return calls;
+}
+
+describe("what a page costs, as Ether runs its calls one after another", () => {
+  it("is a few calls, though none of its 40 Scenes is held", withClock(T0, async () => {
+    const t = await install(harbour(300));
+    await studio(t, 1);
+    const calls = countCalls(t);
+    assert.equal((await studio(t, 2)).scenes.length, 40);
+    const { "kv.get": reads = 0, "kv.put": writes = 0, ...rest } = calls;
+    assert.deepEqual(rest, { "kinds.browse": 2, "http.fetch": 1, "kinds.upsert": 1 });
+    assert.ok(reads <= 16 && writes <= 5, `${reads} reads and ${writes} writes of the plugin's storage`);
+  }));
+
+  it("does not show in what is kept: a Scene Available or with a Local file though not held is written so", withClock(T0, async () => {
+    const t = await install(harbour(60));
+    await new LocalFileStore(t.w.h.kv).put({ root: "/v", path: "a.mp4", size: 1, state: "identified", sceneId: uuid(3), seenAt: T0 });
+    await indexStashDbScenes(t.w.h, [scene(3)]);
+    // One Ether did not take in time, whose file the index was not told of.
+    await new LocalFileStore(t.w.h.kv).put({ root: "/v", path: "b.mp4", size: 1, state: "identified", sceneId: uuid(4), seenAt: T0 });
+    await noteLate(t.w.h.kv, { written: [], late: [{ id: uuid(4) }], untried: [] }, T0);
+    await studio(t, 1);
+    const files = t.w.h.storedItems(KIND).filter((i) => i.fields?.localFile === "yes").map((i) => i.id);
+    assert.deepEqual(files.sort(), [uuid(3), uuid(4)]);
+  }));
+
+  it("shows a Scene the index wrongly has as held, and puts that right", withClock(T0, async () => {
+    const t = await install(harbour(60), { held: harbour(5) });
+    await t.w.h.kinds!.delete(KIND, [uuid(2)]);
+    assert.ok((await studio(t, 1)).scenes.some((s) => s.id === uuid(2)));
+    assert.ok(t.held().includes(uuid(2)));
+    assert.deepEqual([...(await markedHeld(t.w.h, [uuid(2), uuid(50)]))], [uuid(2)]);
   }));
 });
 
