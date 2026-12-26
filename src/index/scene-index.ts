@@ -2,7 +2,7 @@
 // ThePornDB's studio Scenes walked so far, and everything held (ADR-0010, docs/scene-index/spec.md).
 //
 // This is the whole interface. `sceneIndex(host)` gives the index:
-//   - `put` and `remove` change it; `upkeep` is one step of its own housekeeping, for Background work;
+//   - `put`, `mark` and `remove` change it; `upkeep` is one step of its own housekeeping, for Background work;
 //   - `at()` is the index as it stands, a state nothing written later changes; `at(mark)` is the
 //     state an earlier request saw, so the pages of one scroll are cut from the same Scenes;
 //   - on that state, `page` answers a `KindBrowseQuery` with ids in order and the exact count,
@@ -28,7 +28,7 @@ export const INDEX_SOURCES: readonly IndexSource[] = ["stashdb", "theporndb", "h
 /**
  * A Scene to index: as its source gives it; or, when all there is of it is its item (a Local
  * Scene), that; or a Scene held, with the fields its item alone has (`availability`, `localFile`,
- * `localScene`, `guessed`). A row is replaced whole, so a Scene put again without its marks has none.
+ * `localScene`, `guessed`). A row is replaced whole, so a Scene put again without its marks has none (`mark` changes those alone).
  * An item says what its Featured Performers look like for the genders listed as it was written, so
  * give the Scene itself wherever there is one.
  */
@@ -90,6 +90,8 @@ export interface IndexStatus {
 export interface SceneIndex {
   /** Add Scenes, each in place of the row its id had. A Scene that has not changed costs next to nothing. Hundreds at a time: each call writes. */
   put(source: IndexSource, scenes: SceneToIndex[]): Promise<void>;
+  /** Change only the fields an item alone has (`ITEM_ONLY`) of rows it holds: these in place of those it had. An id it does not hold is passed over. */
+  mark(marks: Map<string, Record<string, unknown>>): Promise<void>;
   /** Take Scenes out; an id it does not hold is passed over. With "held", those only held: a walk's rows stay. */
   remove(ids: string[], only?: "held"): Promise<void>;
   /** The index as it stands, or as `mark` names it; as it stands when that state is no longer kept (its `mark` then differs). */

@@ -15,6 +15,9 @@ export const NO_GENDER = "NONE";
 /** Whose looks a row made from an item alone has: always shown, as the item says them. */
 export const AS_ITS_ITEM = "ITEM";
 
+/** The fields of a held Scene that its item alone has: nothing its source gives says them. */
+export const ITEM_ONLY = ["availability", "localFile", "localScene", "guessed"] as const;
+
 /** The item's list fields that say what its Featured Performers are like. */
 export const LOOKS = ["featured", "ages", "hair", "eyes", "ethnicity", "country", "breasts"] as const;
 export const DEBUTS = "debuts";
@@ -107,6 +110,16 @@ export function rowOf(given: SceneToIndex): IndexRow {
     looks,
     saysDebuts: true,
   };
+}
+
+/** A row with these marks in place of those it had. */
+export function withMarks(row: IndexRow, marks: Record<string, unknown>): IndexRow {
+  const fields = { ...row.fields };
+  for (const key of ITEM_ONLY) {
+    if (marks[key] === undefined) delete fields[key];
+    else fields[key] = marks[key];
+  }
+  return { ...row, fields };
 }
 
 /** The index's own fields (`NO_GENDER_AGES`, `BORN_AFTER`). */
