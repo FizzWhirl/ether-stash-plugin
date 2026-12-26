@@ -24,7 +24,7 @@
 // archive set: its check is the whole volume set's, which may hold other Scenes' files, so 30
 // minutes, Ether's memory of a bad verdict (`BAD_VERDICT_KEPT_MS`); then it may be checked again.
 // Nor a file Ether may not have meant (`mayHaveFailed`): Ether's id names the file only by a hash of
-// its own target encoding, which the add-on does not rebuild, so where the Scene holds or put aside
+// its own target encoding, which the plugin does not rebuild, so where the Scene holds or put aside
 // more files of the failed NZB than Ether named, or Ether only asked again without naming any,
 // each is put aside for 30 minutes (play-tiers decision 37). A torrent is not judged per file.
 //
@@ -116,7 +116,7 @@ export class PutAside {
   }
 
   /**
-   * Whether the whole of `release` is put aside at `now` until a time (not for good): the add-on
+   * Whether the whole of `release` is put aside at `now` until a time (not for good): the plugin
    * already holds a verdict on it that lapses, such as an NZB its indexer could not fetch for now.
    */
   hasForAWhile(release: Candidate, now: number): boolean {

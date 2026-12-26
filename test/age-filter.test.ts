@@ -257,7 +257,7 @@ describe("an Age in the Scene of 0", () => {
     it(`keeps the Scene out of "between 18 and 44", asked of Ether and on a walked list (${list.length} listed)`, async () => {
       const ether = await library(list, baby);
       assert.deepEqual(await ether.listed(age("BETWEEN", 18, 44)), ["Woman 24, man 34", "Woman 30"]);
-      // Beside a Tag of three Scenes, large here: the list is walked and the age applied in the add-on.
+      // Beside a Tag of three Scenes, large here: the list is walked and the age applied in the plugin.
       walkFromForTest(2);
       const walked = await library(list, baby);
       const beside = { ...age("BETWEEN", 18, 44), tags: { value: ["t-Pool"], modifier: "INCLUDES_ALL" } };
@@ -345,7 +345,7 @@ describe("the age filter with a Tag beside it", () => {
         assert.equal(third.count, want.length, "past the end, the count is what was listed");
         for (const q of asked()) assert.ok(!(q.total === "exact" && (leavesOut(q) || q.empty || q.anyGroups)), `an exact total beside an age: ${JSON.stringify(q)}`);
         const withAge = asked().filter((q) => Object.keys(q.excludeFacets ?? {}).some((f) => /^(youngest|oldest)/.test(f)));
-        if (size === "large") assert.deepEqual(withAge, [], "walked: the age is applied in the add-on");
+        if (size === "large") assert.deepEqual(withAge, [], "walked: the age is applied in the plugin");
         else assert.ok(withAge.length > 0 && withAge.every((q) => q.total === "none" && q.facets?.tags?.[0] === "Pool"), "Ether lists it, with no total");
       });
     }

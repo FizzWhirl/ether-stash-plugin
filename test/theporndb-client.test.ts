@@ -37,7 +37,7 @@ async function refusal(call: Promise<unknown>): Promise<ThePornDBError | null> {
 }
 
 describe("a ThePornDB request", () => {
-  it("carries the token as a Bearer, and a User-Agent naming the add-on", async () => {
+  it("carries the token as a Bearer, and a User-Agent naming the plugin", async () => {
     const { fake, instance } = world();
     assert.deepEqual(await instance().check(), { name: FakeThePornDB.USER });
     const [sent] = fake.received;

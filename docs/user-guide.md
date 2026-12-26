@@ -1,12 +1,12 @@
 # User guide
 
 How to set up Adult Scenes, use it, and look things up. The [README](../README.md) is the
-short version. How the add-on works underneath is in [Upkeep](upkeep.md).
+short version. How the plugin works underneath is in [Upkeep](upkeep.md).
 
-> **Adults only (18+, or the age of majority where you live).** This add-on catalogues adult content.
+> **Adults only (18+, or the age of majority where you live).** This plugin catalogues adult content.
 
 **Set up:** [What you need](#what-you-need) · [Moving from 1.0](#moving-from-10) · [Setup](#setup) ·
-[The add-on's pages](#the-add-ons-pages)
+[The plugin's pages](#the-plugins-pages)
 
 **Use:** [Connecting StashFlow](#connecting-stashflow) · [Connecting Kodi](#connecting-kodi) ·
 [Watching in Vela](#watching-in-vela) · [Searching](#searching) · [Filters and sorts](#filters-and-sorts) ·
@@ -19,16 +19,16 @@ short version. How the add-on works underneath is in [Upkeep](upkeep.md).
 
 A few words used throughout:
 
-- The **Catalogue** is every Scene the add-on knows, whether or not a file of it has been found.
+- The **Catalogue** is every Scene the plugin knows, whether or not a file of it has been found.
 - Its **Catalogue sources** are StashDB and ThePornDB.
 - A **Release** is a torrent or Usenet post that may be a Scene. A **Pack** is a Release holding many Scenes.
 - A Scene is **Available** once something ready to play has been found for it.
-- The **Owner** runs Ether and installs the add-on. A **Viewer** is each person who watches.
+- The **Owner** runs Ether and installs the plugin. A **Viewer** is each person who watches.
 
 ## What you need
 
 - **Ether v0.4.2-beta.10 or later.** It is on Ether's beta channel: **Maintenance › Updates › Channel**.
-  Ether refuses the add-on on an older version.
+  Ether refuses the plugin on an older version.
 - **A Catalogue source:** a StashDB API key, a ThePornDB API token, or both.
   - **StashDB** is invite-only. The READ role is enough. You choose how much of it to import.
   - **ThePornDB** is open to anyone with a free account. On its own it imports recent Scenes, and looks up
@@ -45,7 +45,7 @@ A few words used throughout:
 
 ## Moving from 1.0
 
-This version has a new name, Adult Scenes. It was "Adult scene apps (Stash)". Ether takes it as another add-on,
+This version has a new name, Adult Scenes. It was "Adult scene apps (Stash)". Ether takes it as another plugin,
 so it does not update 1.0. Remove 1.0 before you install it: while both are on, your apps still reach 1.0.
 
 1. Note your settings. They start again at their defaults, and you are asked for your keys and folders again.
@@ -56,7 +56,7 @@ so it does not update 1.0. Remove 1.0 before you install it: while both are on, 
 
 **You lose:**
 
-- the add-on's settings, keys and chosen folders;
+- the plugin's settings, keys and chosen folders;
 - every Viewer's Watch history, Favourites, ratings, saved filters and playlist entries for these Scenes;
 - the details you gave Local Scenes, and the list of Ignored files;
 - the Scenes library's Rules and its choice of apps;
@@ -69,7 +69,7 @@ so it does not update 1.0. Remove 1.0 before you install it: while both are on, 
 Set-up takes about fifteen minutes. The import then runs by itself, for minutes or hours depending on what
 you choose.
 
-When you install the add-on, press **Run setup**. To come back later, open the add-on on Ether's
+When you install the plugin, press **Run setup**. To come back later, open the plugin on Ether's
 **Plugins** page. Its **Overview** tab has **Continue setup** (**Plugin setup** once every step is done):
 press **Open** beside it. Each step is saved as you go, and you can open the steps in any order.
 
@@ -78,7 +78,7 @@ press **Open** beside it. Each step is saved as you go, and you can open the ste
 Paste your StashDB **API key** (from your StashDB account page), your ThePornDB **API token** (from the API
 page of your ThePornDB account), or both. Press **Check the keys**. The step says what each source answered.
 
-This step is required: Ether hides the add-on's Scenes until it is done. You can change either key later on
+This step is required: Ether hides the plugin's Scenes until it is done. You can change either key later on
 its card on Ether's **Integrations** page.
 
 ### 2. Choose what to import
@@ -119,7 +119,7 @@ provider**. The step finishes once Ether lists an indexer.
 
 ### 5. Add your own files (optional)
 
-Pick the folders that hold files of Scenes, press **Save**, then **Save and continue**. The add-on only
+Pick the folders that hold files of Scenes, press **Save**, then **Save and continue**. The plugin only
 reads them. You can do this later too: see [Your own files](#your-own-files).
 
 ### 6. Connect an app
@@ -154,17 +154,17 @@ Release is found. In Vela, the step finishes once you pause the Scene or it ends
   are surely StashDB's too are then [Merged](upkeep.md#merging-a-scene-both-sources-hold).
 - **ThePornDB, added to StashDB:** save the token. Its Scenes come in by themselves.
 
-## The add-on's pages
+## The plugin's pages
 
-The add-on has three pages in Ether. They are in no menu. To open one, either:
+The plugin has three pages in Ether. They are in no menu. To open one, either:
 
-- open the add-on on Ether's **Plugins** page, and on its **Overview** tab press the page's name beside
+- open the plugin on Ether's **Plugins** page, and on its **Overview** tab press the page's name beside
   **Appears in**; or
 - press **⌘K** (**Ctrl+K**) anywhere in Ether's console, and type the page's name.
 
 | Page | What it is for |
 |---|---|
-| **Status** | What the add-on is doing, and anything that needs you. |
+| **Status** | What the plugin is doing, and anything that needs you. |
 | **Local library** | Your own files: scans, Local Scenes and their details. |
 | **Diagnostics** | Numbers for tracking down a problem. |
 
@@ -384,7 +384,7 @@ some two hundred picked names. Three are built in: **Available to play**, **Ever
 StashDB** (not with ThePornDB alone).
 
 **Groups.** StashFlow hides its Groups tab. Turn it on under **Settings › Interface › Customize Tabs**. The
-add-on makes the Groups, and they cannot be edited:
+plugin makes the Groups, and they cannot be edited:
 
 | Group | What it holds |
 |---|---|
@@ -411,8 +411,8 @@ A Usenet Release found broken leaves the menu. Ether's own apps list the same ve
 
 ## Your own files
 
-Pick folders in set-up, or later below the add-on's settings, under **Folders this plugin can read**. The
-add-on reads those folders and changes nothing in them. A scan starts within 15 minutes, then every hour.
+Pick folders in set-up, or later below the plugin's settings, under **Folders this plugin can read**. The
+plugin reads those folders and changes nothing in them. A scan starts within 15 minutes, then every hour.
 
 Each video is matched to its Scene, by its contents first and then by its name. A match plays from disk before
 any Release. A video no source knows becomes a **Local Scene**: it plays and keeps Watch history like any
@@ -429,7 +429,7 @@ other, and is in the **Unmatched** Group. How a file is matched is under
 
 ## Settings
 
-Open the add-on on Ether's **Plugins** page, then its **Settings** tab. It has five parts. A setting shows
+Open the plugin on Ether's **Plugins** page, then its **Settings** tab. It has five parts. A setting shows
 only when it applies, and a source's settings show once its key is saved.
 
 The keys themselves are on each source's card on Ether's **Integrations** page. Turn a card off to stop that
@@ -481,7 +481,7 @@ Changing these after the first build checks every StashDB Scene again. What that
 |---|---|---|
 | **Ask Hint providers** | On | Asks three Stremio addons for a Scene's torrents. See [Hint providers](upkeep.md#hint-providers). |
 | **TPB 4K Porn hints**, **Porn Tube hints**, **Adult Stremio addon hints** | On | Turns one of them off. |
-| **Leave out these indexers** | None | This add-on's searches skip them. Ether's own searches still use them. |
+| **Leave out these indexers** | None | This plugin's searches skip them. Ether's own searches still use them. |
 | **Away from home, play first** | Up to 1080p | Outside your home network, tries Releases up to this resolution first. |
 | **Prepare new Scenes ahead** | On | Looks for new Scenes' Releases before anyone plays them, for at most 40 Scenes a day. See [Prepared ahead](upkeep.md#prepared-ahead). |
 | **Read Favourites' Packs ahead of Play** | On | Finds your Favourites' Packs and reads their file lists. See [Favourites' Packs](upkeep.md#favourites-packs). |
@@ -499,7 +499,7 @@ Changing these after the first build checks every StashDB Scene again. What that
 
 ## Untouched Scenes leave
 
-A Scene from outside its source's Scope does not stay for good. Once a day, the add-on removes those that
+A Scene from outside its source's Scope does not stay for good. Once a day, the plugin removes those that
 nobody touched, and that nobody looked up or opened for the days in **Keep untouched Scenes for (days)**. An
 imported recent Scene is counted from its date. A removed Scene comes back when a search or page next reaches
 it.
@@ -556,7 +556,7 @@ length is left alone by the third Rule.
 
 ## Status, Local library and Diagnostics
 
-How to open them is under [The add-on's pages](#the-add-ons-pages).
+How to open them is under [The plugin's pages](#the-plugins-pages).
 
 ### Status
 
@@ -598,7 +598,7 @@ under [Diagnostics](upkeep.md#diagnostics).
 
 ## When something is wrong
 
-Look at **Needs attention** on the **Status** page first, or press **Test** in the add-on's settings. Test
+Look at **Needs attention** on the **Status** page first, or press **Test** in the plugin's settings. Test
 checks your keys, the Tags and Studios you left out, and the Hint providers. It names the one problem and its
 fix.
 
@@ -629,7 +629,7 @@ from **Diagnostics**. Please leave out titles and names.
   about a quarter of them.
 - **The Catalogue is read-only.** Scans, scrapers, markers, images and galleries in StashFlow answer empty or
   with an error. Rating a Scene works.
-- **Some lengths are worked out.** About a fifth of StashDB's Scenes have none. The add-on then uses the middle
+- **Some lengths are worked out.** About a fifth of StashDB's Scenes have none. The plugin then uses the middle
   length of the files people matched to the Scene.
 - **StashFlow's home counts** of plays, Scenes played and O's cover your whole history, Scenes no longer listed
   included.

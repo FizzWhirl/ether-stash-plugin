@@ -3,8 +3,8 @@
 // 2026-11-22: the full rewrite stopped at 943,635 Scenes. Every job answer passes through here.
 
 // A job's final line is one sentence for the Owner (console spec, "Words and job lines"); the
-// run's detail (searches, waves, pack counts, retries) goes to the add-on's log, one line a job run
-// (`ether.log`, kept by Ether as `info: <text>`, cut at 2,000 bytes, the newest 200 lines an add-on).
+// run's detail (searches, waves, pack counts, retries) goes to the plugin's log, one line a job run
+// (`ether.log`, kept by Ether as `info: <text>`, cut at 2,000 bytes, the newest 200 lines a plugin).
 
 // A job's name in Background jobs is its reply's `label` (Ether v0.3.28, #974; without one Ether
 // shows the route): a plugin string per job route (`JOB_LABELS` in `plugin.ts`, added to every
@@ -77,7 +77,7 @@ export function prepareJobLabel(title: unknown): string {
 const LOG_MAX_CHARS = 2000;
 
 /**
- * Write a job run's detail to the add-on's log, as `<job>: <detail>`. Never fails the job: Ether
+ * Write a job run's detail to the plugin's log, as `<job>: <detail>`. Never fails the job: Ether
  * drops a line past its limits, and a host without a log has none.
  */
 export function logJobRun(host: Pick<Host, "log">, job: string, detail: string): void {
@@ -88,7 +88,7 @@ export function logJobRun(host: Pick<Host, "log">, job: string, detail: string):
   }
 }
 
-/** A job run's last answer: the Owner's sentence, with `detail` written to the add-on's log. */
+/** A job run's last answer: the Owner's sentence, with `detail` written to the plugin's log. */
 export function endJobRun(host: Pick<Host, "log">, job: string, sentence: string, detail: string): { done: true; progress: string } {
   logJobRun(host, job, detail);
   return { done: true, progress: clipBytes(sentence) };

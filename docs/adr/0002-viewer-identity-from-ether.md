@@ -4,7 +4,7 @@ status: accepted (revised 2026-11-19 for Ether v0.3.15)
 
 # Who is watching comes from Ether: each person signs in with an Ether token
 
-Everything personal (Favourites, Watch history) is stored per Ether Viewer, and the add-on
+Everything personal (Favourites, Watch history) is stored per Ether Viewer, and the plugin
 never manages its own users or keys.
 
 The Stash adapter is declared with `auth: "ether_token"`. Since Ether v0.3.15 (#579), Connect
@@ -14,7 +14,7 @@ whose auth is `ether_token` or `basic`). Each person pastes their own token into
 which sends it in its Bearer mode as `Authorization: Bearer <token>`. That is the credential
 form Ether's adapter reads (`internal/plugins/frontendadapter/auth.go`, `bearerCredential`).
 Ether resolves the Viewer, applies that Viewer's library visibility, and passes the Viewer to
-the add-on. A request without a valid token is refused with 401, so the library has a sign-in.
+the plugin. A request without a valid token is refused with 401, so the library has a sign-in.
 
 ## History
 
@@ -29,9 +29,9 @@ needs no data migration.
 
 - **`none_lan`.** Rejected now that tokens exist: everyone on the home network becomes the
   same Viewer, with no sign-in.
-- **Treat each distinct `ApiKey` as a person, with keys managed by the add-on.** Rejected: it
+- **Treat each distinct `ApiKey` as a person, with keys managed by the plugin.** Rejected: it
   duplicates Ether's identity system without its per-Viewer library visibility, and stores
-  credentials in the add-on. Ether also drops the `ApiKey` header before the add-on sees it
+  credentials in the plugin. Ether also drops the `ApiKey` header before the plugin sees it
   (`frontendadapter/headers.go`).
 - **A PIN in the server path** (`/stash/<PIN>`, which StashFlow preserves). Rejected: a shared
   secret in a URL, made unnecessary by per-Viewer tokens.

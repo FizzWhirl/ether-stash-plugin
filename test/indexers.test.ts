@@ -1,4 +1,4 @@
-// Indexers left out of the add-on's searches (`src/playback/indexers.ts`, 2026-11-27).
+// Indexers left out of the plugin's searches (`src/playback/indexers.ts`, 2026-11-27).
 
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
@@ -34,7 +34,7 @@ function setUp(settings: Record<string, unknown> = {}) {
   return { host, calls };
 }
 
-describe("indexers left out of this add-on's searches", () => {
+describe("indexers left out of this plugin's searches", () => {
   it("are read as saved: a list or one comma-separated string", async () => {
     assert.deepEqual(await skippedIndexers(setUp({ [SKIP_INDEXERS_SETTING]: ["idx-1", " idx-1 ", ""] }).host), ["idx-1"]);
     assert.deepEqual(await skippedIndexers(setUp({ [SKIP_INDEXERS_SETTING]: "idx-1, site-2" }).host), ["idx-1", "site-2"]);

@@ -96,7 +96,7 @@ function unwrap(text: string): string {
 export function refusal(manifest: string, changelog: string, version: string): string | undefined {
   if (!VERSION.test(version)) return `not a version: ${version} (as 1.2.3 or 1.2.3-rc.1)`;
   const current = JSON.parse(manifest).version as string;
-  if (compareVersions(version, current) <= 0) return `${version} is not above manifest.json's ${current}: Ether replaces an installed add-on only with a higher version`;
+  if (compareVersions(version, current) <= 0) return `${version} is not above manifest.json's ${current}: Ether replaces an installed plugin only with a higher version`;
   if (changelog.includes(`\n## [${version}]`)) return `CHANGELOG.md already has a section for ${version}`;
   if (!section(changelog, "Unreleased")) return 'CHANGELOG.md has nothing under "Unreleased": a release with no line says nothing to an Owner';
   return undefined;

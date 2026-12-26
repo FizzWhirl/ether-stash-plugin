@@ -1,4 +1,4 @@
-// Scenes asked of Ether's `kinds.browse`: its bounds, the cursors the add-on writes for it, and the
+// Scenes asked of Ether's `kinds.browse`: its bounds, the cursors the plugin writes for it, and the
 // Scenes of a list left out here because they are more than one browse can leave out. How a list is
 // paged is `paging.ts`; a random order of one, `random-scenes.ts`.
 

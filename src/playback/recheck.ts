@@ -144,7 +144,7 @@ export async function readRecheck(host: Host, now = Date.now()): Promise<Recheck
   return s ? { ...s, since: s.since ?? now } : startState(now);
 }
 
-/** Whether either source's key is saved: with neither, Ether hides the add-on's Scenes, and there is nothing to recheck for. */
+/** Whether either source's key is saved: with neither, Ether hides the plugin's Scenes, and there is nothing to recheck for. */
 const anyKey = async (host: Host): Promise<boolean> => (await readApiKey(host)) !== null || (await readThePornDBKey(host)) !== null;
 
 /** Wanted once the last call is `RECHECK_GAP_MS` old. */
@@ -334,7 +334,7 @@ function sentenceOf(c: RecheckCounts): string {
   ]);
 }
 
-/** The run's detail, for the add-on's log. */
+/** The run's detail, for the plugin's log. */
 function summary(c: RecheckCounts, s: RecheckState): string {
   const parts = [`Rechecked ${c.checked} Available ${c.checked === 1 ? "Scene" : "Scenes"}`];
   if (c.dropped) parts.push(`${c.dropped} ${c.dropped === 1 ? "torrent is" : "torrents are"} no longer held by the debrid service`);

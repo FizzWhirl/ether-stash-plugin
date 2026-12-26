@@ -140,7 +140,7 @@ describe("the manifest's Scene kind", () => {
   });
 });
 
-describe("the sync after the add-on is updated", () => {
+describe("the sync after the plugin is updated", () => {
   it("rewrites every Scene with the new fields", async () => {
     const host = new MemoryHost();
     host.secrets.set(API_KEY_SECRET, "key");

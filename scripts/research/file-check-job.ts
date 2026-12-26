@@ -1,6 +1,6 @@
-// Does Ether v0.3.29 check one file of an NZB when a `usenet_check` names it (#1025)? The add-on's
+// Does Ether v0.3.29 check one file of an NZB when a `usenet_check` names it (#1025)? The plugin's
 // play-tiers ticket 16 relies on it, and `CODING_STANDARDS.md` wants a live check behind the test
-// double (`usenet` in `src/testing/memory-host.ts`). Not part of the add-on: routed in
+// double (`usenet` in `src/testing/memory-host.ts`). Not part of the plugin: routed in
 // `scripts/research/entry.ts` for a run on the throwaway harvest Ether (`live-harvest run
 // file-check`), never on live. It costs a search or two and six checks from the daily allowance.
 //

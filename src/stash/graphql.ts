@@ -9,9 +9,9 @@
 // `career_start`, `custom_fields`, `stash_ids`…).
 //
 // Built so far: the connection test and stats, Scene lists and details, streams, Performers,
-// Studios and Tags (`directory.ts`), and empty answers for what the add-on does not have
+// Studios and Tags (`directory.ts`), and empty answers for what the plugin does not have
 // (galleries, images, markers, jobs), plus each Viewer's watch history and favourites
-// (`viewer-state.ts`), saved filters, and the add-on's own Groups (`groups.ts`).
+// (`viewer-state.ts`), saved filters, and the plugin's own Groups (`groups.ts`).
 
 import { viewerWords } from "../plain-failure.ts";
 import { kodiAsked, noteSetup } from "../status/setup.ts";
@@ -92,7 +92,7 @@ export function operationOf(request: GraphQLRequest): string | null {
 
 const error = (message: string, code: string): GraphQLResult => ({ errors: [{ message, extensions: { code } }] });
 
-/** Mutations StashFlow can send that would change the catalogue: the add-on is read-only. */
+/** Mutations StashFlow can send that would change the catalogue: the plugin is read-only. */
 const READ_ONLY = new Set([
   "SceneDestroy", "SceneMerge", "CreatePerformer", "CreateTag", "UpdateGalleryRating", "UpdateImageRating",
   "CreateSceneMarker", "DeleteSceneMarker", "CreateMarkerPrimaryTag", "MetadataGenerate", "StartLibraryGenerate",
@@ -108,7 +108,7 @@ const NO_GALLERIES: Record<string, unknown> = {
   FindImage: { findImage: null },
 };
 
-/** Answers for what the add-on does not have: valid, empty pages. */
+/** Answers for what the plugin does not have: valid, empty pages. */
 const EMPTY: Record<string, unknown> = {
   FindSceneMarkers: { findSceneMarkers: { __typename: "FindSceneMarkersResultType", count: 0, scene_markers: [] } },
   FindDuplicateScenes: { findDuplicateScenes: [] },
@@ -399,7 +399,7 @@ async function answerData(host: Host, request: GraphQLRequest, options: GraphQLO
   // Which Scene the id is of now cannot be read: a list or a look goes by the id given, but a change
   // to a Scene is refused, since on a Merged Scene's id it would be kept where no list shows it.
   // Performers and Studios are never Merged.
-  if (!twins && op !== null && (SCENE_PERSONAL.has(op) || op === "SceneUpdate")) return error("Nothing was saved: the add-on's storage is busy. Try again in a minute.", "INTERNAL");
+  if (!twins && op !== null && (SCENE_PERSONAL.has(op) || op === "SceneUpdate")) return error("Nothing was saved: the plugin's storage is busy. Try again in a minute.", "INTERNAL");
   const vars = twins ?? given;
   if (!op) return error("The request names no operation.", "BAD_REQUEST");
   if (READ_ONLY.has(op)) return error("This server is read-only: the Catalogue cannot be changed from an app.", "READ_ONLY");
@@ -656,7 +656,7 @@ async function answerData(host: Host, request: GraphQLRequest, options: GraphQLO
             }),
           },
         };
-      // The add-on's own Groups (`groups.ts`); Kodi's add-on asks for none.
+      // The plugin's own Groups (`groups.ts`); Kodi's add-on asks for none.
       case "FindGroups":
         return { data: { findGroups: await findGroups(groups, (vars.filter ?? {}) as FindFilter, runForGroups, (vars.group_filter ?? {}) as Record<string, unknown>) } };
       case "FindGroup":

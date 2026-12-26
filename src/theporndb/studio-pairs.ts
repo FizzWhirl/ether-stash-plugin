@@ -18,9 +18,9 @@
 //   words apart (`Team Skeet` finds `TeamSkeet`) and its letters apart, and the site's root
 //   addresses are asked too; this rule decides among what comes back. StashDB's whole Studio list
 //   (as `tags.ts` keeps its Tags) was not read: its size could not be measured without a key, and
-//   kept it would take megabytes of the add-on's storage.
+//   kept it would take megabytes of the plugin's storage.
 // - **Kept in 256 keys** (`theporndb/pair/studio/<hh>`, by FNV-1a of the UUID), never one a
-//   Studio: Ether refuses every write of an add-on past 10,000 keys (`storage.ts`). A key is read,
+//   Studio: Ether refuses every write of a plugin past 10,000 keys (`storage.ts`). A key is read,
 //   changed and written, so two keeps writing one key at once can lose one's pairing; it is then
 //   asked again by the next keep of that Studio.
 

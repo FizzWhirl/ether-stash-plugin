@@ -318,7 +318,7 @@ describe("settings and keys that cannot be read", () => {
       assert.match(text, /could not read the saved StashDB API key \(cipher: message authentication failed\)/);
     }
     settingsOf(h, busy);
-    assert.match((await said())[1]!, /could not read the add-on's settings \(database is locked\)/);
+    assert.match((await said())[1]!, /could not read the plugin's settings \(database is locked\)/);
   }));
 
   it("Test says the key could not be read, never to add one, and health does not ask for one", async () => {

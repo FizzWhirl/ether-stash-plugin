@@ -32,13 +32,13 @@ export const THEPORNDB_PREFIX = "tpdb-";
 /** `t`, `p` and `b` are not hex digits, so a ThePornDB id never reads as a StashDB UUID either. */
 const THEPORNDB = /^tpdb-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-/** ThePornDB's id for a Scene, Performer, Studio or Tag, as the add-on keeps it: `tpdb-<uuid>`. */
+/** ThePornDB's id for a Scene, Performer, Studio or Tag, as the plugin keeps it: `tpdb-<uuid>`. */
 export const isThePornDbId = (id: string): boolean => THEPORNDB.test(id);
 
 /** ThePornDB's own UUID in a `tpdb-` id, lower-cased: ids are kept lower-cased, but one may come in from a Viewer's request as typed. */
 export const thePornDBUuidOf = (id: string): string => id.slice(THEPORNDB_PREFIX.length).toLowerCase();
 
-/** The add-on's id for ThePornDB's own UUID. */
+/** The plugin's id for ThePornDB's own UUID. */
 export const thePornDbId = (uuid: string): string => THEPORNDB_PREFIX + uuid.toLowerCase();
 
 /** A Performer's, Studio's or Tag's id at a source. A bare name, which a Tag carries while no id is known for it, is none. */

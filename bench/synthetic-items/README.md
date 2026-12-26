@@ -16,7 +16,7 @@ test instance was set up, and the database for 1.13M items is likely several GiB
 
 ## What it publishes
 
-One kind, `scene`, with the fields the real add-on will declare (plan §4.3): `studio`,
+One kind, `scene`, with the fields the real plugin will declare (plan §4.3): `studio`,
 `performers` (list), `tags` (list), `available`, `hinted` (all indexed) and `duration`, plus a
 title, a 400-character summary, a year and one poster URL. Values are generated
 deterministically from the item number and are skewed: a few studios, performers and tags are

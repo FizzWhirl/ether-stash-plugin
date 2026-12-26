@@ -1,7 +1,7 @@
 // Background work, ticket 02: New releases, recheck, the Performers update and the folder scan run
 // as tasks of the one job. Driven as Ether drives it (the schedule every 15 minutes, the job's calls
 // each after the wait it answers), through `handle`, the clock mocked: when each task's closing line
-// reaches the add-on's log while a long queue of Favourites' Packs waits.
+// reaches the plugin's log while a long queue of Favourites' Packs waits.
 
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";

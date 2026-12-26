@@ -1262,7 +1262,7 @@ describe("filters", () => {
   });
 
   // #207: a saved filter was stored as sent, 200 to a Viewer, each as large as the request: any
-  // Viewer could fill the add-on's 50 MiB, and every full write sheds 1 MiB of Release records.
+  // Viewer could fill the plugin's 50 MiB, and every full write sheds 1 MiB of Release records.
   it("refuses a saved filter too large to be one, and an overlong name, and stores nothing of them", async () => {
     const { host } = hostWithLibrary();
     const input = { mode: "SCENES", name: "Rated", find_filter: { sort: "date" }, object_filter: {}, ui_options: {} };
@@ -1319,7 +1319,7 @@ describe("filters", () => {
   });
 });
 
-describe("what the add-on does not have", () => {
+describe("what the plugin does not have", () => {
   it("answers galleries, images, groups and markers with valid empty pages", async () => {
     const { host } = hostWithLibrary();
     assert.deepEqual((await gql(host, "FindGalleries")).data!.findGalleries.galleries, []);
@@ -1801,7 +1801,7 @@ describe("every field a client selects", () => {
         errors?: { extensions?: { code?: string } }[];
       };
       if (r.errors) {
-        // Only what the add-on refuses outright has no data to check.
+        // Only what the plugin refuses outright has no data to check.
         assert.ok(["READ_ONLY", "NOT_IMPLEMENTED"].includes(r.errors[0]!.extensions!.code!), `${op.name}: ${JSON.stringify(r.errors)}`);
         continue;
       }

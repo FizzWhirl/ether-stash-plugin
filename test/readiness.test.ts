@@ -11,7 +11,7 @@ const T = Date.UTC(2026, 11, 2, 12);
 const MIN = 60_000;
 const nzb: Candidate = { title: "Studio.26.12.01.Some.One.XXX.1080p", nzbRef: "https://nzb.example/a" };
 
-/** Every state a Release can be in, as the add-on stores it. */
+/** Every state a Release can be in, as the plugin stores it. */
 const STATES: Record<string, Candidate> = {
   cached: { title: "t", infoHash: "aa", cached: true },
   notHeld: { title: "t", infoHash: "bb", cached: false },

@@ -1,5 +1,5 @@
 // StashFlow's own repositories, generated models and mapping code, driven against a Stash API:
-// the add-on's adapter (Bearer auth, as StashFlow sends Ether's token) or a real Stash (API key).
+// the plugin's adapter (Bearer auth, as StashFlow sends Ether's token) or a real Stash (API key).
 //
 // Copied into a StashFlow checkout's `test/` by compat/run-stashflow.sh, which sets:
 //   STASH_URL     the server's base URL

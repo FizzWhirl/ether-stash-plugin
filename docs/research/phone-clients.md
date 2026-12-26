@@ -14,7 +14,7 @@ authenticates and what it sends.
 ## Why authentication decides it
 
 Ether's plugin adapter forwards only a fixed set of request headers
-(`frontendadapter/headers.go:26`), so `ApiKey` never reaches the add-on. It reads a credential
+(`frontendadapter/headers.go:26`), so `ApiKey` never reaches the plugin. It reads a credential
 only from `Authorization: Bearer` or Basic (`frontendadapter/auth.go`). StashFlow is the only
 candidate that can send Bearer.
 

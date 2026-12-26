@@ -1,4 +1,4 @@
-// The add-on's request router. Scaffold only: the routes Ether's install check and console call,
+// The plugin's request router. Scaffold only: the routes Ether's install check and console call,
 // with the response shapes Ether requires, and placeholders where Phases 1–3 add real behaviour.
 //
 // Shapes that matter, each learned on a real Ether install by ether-romm-plugin
@@ -74,7 +74,7 @@ export interface RawRequest {
   body?: unknown;
 }
 
-/** The kind this add-on publishes, and the frontend adapter's key. */
+/** The kind this plugin publishes, and the frontend adapter's key. */
 export const KIND_KEY = "scene";
 export const ADAPTER_KEY = "stash";
 
@@ -86,7 +86,7 @@ export const ADAPTER_KEY = "stash";
  */
 export const ADAPTER_PREFIX = `/ether/v1/frontend/${ADAPTER_KEY}`;
 
-/** Whether a request came through the add-on's frontend adapter. */
+/** Whether a request came through the plugin's frontend adapter. */
 export type AdapterKind = "stash" | false;
 
 /** The route a request names, without its query string or the adapter prefix. */
@@ -252,7 +252,7 @@ export function withJobLabel(reply: unknown, requestBody: unknown): unknown {
 const jobCall = async (job: string, call: Promise<WorkStep>) =>
   fitJobReply(await call.catch((caught: unknown) => ({ done: true, progress: `${job} stopped: ${caught instanceof Error ? caught.message : String(caught)}` })));
 
-/** Why a button could not do its work, for the middle of a sentence; the whole error goes to the add-on's log. */
+/** Why a button could not do its work, for the middle of a sentence; the whole error goes to the plugin's log. */
 const whyNot = (host: Host, path: string, caught: unknown) => plainCaught(host, path, caught).words.replace(/^The /, "the ").replace(/^Something/, "something");
 
 /** A test that threw, as when Ether could not read a key: failed, with why, in the words of a test (`message`) and of a set-up step (`detail`). */
@@ -296,7 +296,7 @@ export type EtherAnswer = Omit<Response, "body"> & { body?: unknown };
  *
  * - **Every `/ether/` route,** so a new one cannot be forgotten. Ether v0.4.2-beta.10 unmarshals the
  *   body itself for health (`CheckHealth`, `internal/plugins/install.go`: a string is dropped without
- *   an error, and the add-on counts as healthy), configure (`configureResponse`, the same file: the
+ *   an error, and the plugin counts as healthy), configure (`configureResponse`, the same file: the
  *   save fails), test, a scheduled call's `{job}` and an event delivery's `{ack}` (`runScheduledCall`
  *   and `DeliverOutbox`, `events.go`: neither says so), views, actions, jobs, options, set-up tests
  *   and a kind's resolve.

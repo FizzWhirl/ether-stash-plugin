@@ -1,5 +1,5 @@
 // Ignored files (spec: stories 49-53; grilling decision 15; ticket 10). The owner removes a Local
-// file from the library on the Local library page; the add-on cannot delete it (folders are
+// file from the library on the Local library page; the plugin cannot delete it (folders are
 // read-only), so the file is **Ignored, by its contents (`contentKey`) and path**:
 //
 // - Its record stays, `state: "ignored"`, with the Scene it was a file of (`was`, `sceneId`). It

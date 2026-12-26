@@ -53,7 +53,7 @@ const UHD: Candidate = { title: "BrazzersExxtra 24 03 15 Nomi Carter Corrupting 
 
 const video = (durationSec: number, more: Partial<FakeFile> = {}): FakeFile => ({ size: 1_500_000_000, mtime: 1_732_000_000, md5: MD5, video: { durationSec, width: 1920, height: 1080 }, ...more });
 
-/** A host with one picked folder, StashDB's Scene, and `kinds.browse` over what the add-on upserted. */
+/** A host with one picked folder, StashDB's Scene, and `kinds.browse` over what the plugin upserted. */
 function setup(files: Record<string, FakeFile>, scenes: StashScene[] = [sceneOf(SCENE_ID, "Corrupting Abstinence", "2024-03-15", "Nomi Carter")]) {
   const host = new MemoryHost({ folders: { [ROOT]: files } });
   const h = host as unknown as Record<string, unknown>;

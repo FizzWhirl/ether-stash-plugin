@@ -286,7 +286,7 @@ describe("A Tag or Studio left out on Recent days (#167)", () => {
 
   it("a Tag put back and left out again between two passes counts from the later save", withClock(T0, async () => {
     const t = await lookedUp();
-    /** As Ether saves: the new settings to the add-on first, then stored. */
+    /** As Ether saves: the new settings to the plugin first, then stored. */
     const save = async (excludeTags: string[]) => {
       await handle({ method: "POST", path: "/ether/configure", body: { hintProviders: false, stashdbScope: "recent", excludeTags } }, t.w.h);
       t.save({ excludeTags });

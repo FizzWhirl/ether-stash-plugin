@@ -1,4 +1,4 @@
-// Room in the add-on's storage for what must not be lost: old Release records are dropped for it,
+// Room in the plugin's storage for what must not be lost: old Release records are dropped for it,
 // since a Scene's Releases can be searched for again. Beside the store that keeps those records
 // (`playback/store.ts`), so that what only writes a record of its own (`kv-records.ts`) does not
 // import Play.

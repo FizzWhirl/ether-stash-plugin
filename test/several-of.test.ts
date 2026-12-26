@@ -1,4 +1,4 @@
-// StashFlow v1.43.0's several-of Scene criteria the add-on had wrong or refused (2026-11-25):
+// StashFlow v1.43.0's several-of Scene criteria the plugin had wrong or refused (2026-11-25):
 // a Studio with its sub-studios (`depth`), Galleries left out, and Groups left out, "in none" or
 // "in any". Measured on live first: a network with depth found 1 Scene. Galleries were removed later
 // the same day.

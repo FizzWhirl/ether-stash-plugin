@@ -57,7 +57,7 @@ describe("manifest", () => {
   });
 
   // CI checks the package on the oldest supported Ether (minEther) and on the newest release
-  // checked; ether-watch moves the newest one, and minEther rises only when the add-on needs it.
+  // checked; ether-watch moves the newest one, and minEther rises only when the plugin needs it.
   it("checks a newest Ether no older than the oldest supported", async () => {
     const latest = (await readFile(new URL("../.github/ether-latest", import.meta.url), "utf8")).trim();
     // A beta only on a feature branch: `scripts/land-branch.sh` keeps one out of main.

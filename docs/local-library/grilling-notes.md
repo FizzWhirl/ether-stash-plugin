@@ -21,14 +21,14 @@ and removals, and never remove Scenes just because a directory suddenly looks em
    files already matched. A sidecar helper and no-phash were rejected. *ADR candidate.*
 
 3. **Unmatched files become Local Scenes**: full Scenes (browse, filter, play, Watch history) with
-   an add-on-owned id, under the Unmatched Studio until edited. Every UUID-only assumption (routes,
+   a plugin-owned id, under the Unmatched Studio until edited. Every UUID-only assumption (routes,
    personal writes, `stash_ids`, `findScene`, paging, title search) must accept a Local Scene id.
 
 4. **Directories: local disks and network shares, mixed.** Every root is treated as one that can
    vanish without warning (a dropped mount leaves an empty mount point). **Update (2026-11-28,
-   ticket 23):** the roots are exactly the folders picked for the add-on in Ether
+   ticket 23):** the roots are exactly the folders picked for the plugin in Ether
    (`folders.roots()`, v0.3.25, #883); the `localFolder` and `localFolders` settings are gone
-   (latest Ether only; the add-on was only ever installed on the test instance). A change of picks
+   (latest Ether only; the plugin was only ever installed on the test instance). A change of picks
    (Ether's `plugin.folders.changed` event) makes a scan due at once, and a folder un-picked or
    revoked is a loss held back under decision 5 until the owner confirms.
 
@@ -84,7 +84,7 @@ and removals, and never remove Scenes just because a directory suddenly looks em
     owner removes what they don't want.
 
 15. **Remove = Ignored.** Removing a Local file marks it Ignored, by MD5 and path. Its Local Scene
-    goes, later scans skip it even after a move, and a console list restores it. The add-on cannot
+    goes, later scans skip it even after a move, and a console list restores it. The plugin cannot
     delete from disk (folders are read-only). The owner deletes files, and an Ignored file that goes
     Missing is dropped at once, without the 7-day wait. Removing a Local file from a StashDB Scene
     ignores only the file. A real delete waits for Ether to offer folder writes.
@@ -106,7 +106,7 @@ and removals, and never remove Scenes just because a directory suddenly looks em
 19. **Catalogue-only Performers, Studio and Tags** on Local Scenes (StashFlow's screens need real
     records). Free text is for title, date and details. Auto fill only proposes Catalogue names.
     The owner can set a Local Scene's correct Studio.
-20. **No Unmatched Studio, an Unmatched Group instead.** Every Local Scene is in the add-on Group
+20. **No Unmatched Studio, an Unmatched Group instead.** Every Local Scene is in the plugin Group
     **Unmatched**, whatever its Studio or other details, and leaves it when it moves into a StashDB
     Scene. A Local Scene with no Studio has none. Ether's console gets a matching filter. StashFlow's
     Groups tab is hidden by default.
@@ -182,10 +182,10 @@ and removals, and never remove Scenes just because a directory suddenly looks em
 ## ADR candidates
 
 - Phash from Ether (upstream ask) rather than a sidecar helper or no phash (decision 2).
-- Local Scenes as full Scenes with add-on-owned ids, beside the StashDB Catalogue (decision 3).
-  This amends ADR 0001's "the add-on contains no source of its own".
+- Local Scenes as full Scenes with plugin-owned ids, beside the StashDB Catalogue (decision 3).
+  This amends ADR 0001's "the plugin contains no source of its own".
 
-## Facts found (2026-11-27, second-hand from the RomM add-on's docs and the ether-plugins skill; not read in Ether's source)
+## Facts found (2026-11-27, second-hand from the RomM plugin's docs and the ether-plugins skill; not read in Ether's source)
 
 - **Folders:** `folders.list/stat/hash/hashStart`, read-only, never file contents. Needs
   `permissions.folders: "read"` (not declared today), and roots the owner picks for the plugin.
@@ -202,7 +202,7 @@ and removals, and never remove Scenes just because a directory suddenly looks em
   with duration) is not used or researched yet. Its shape, batch size and limits still need checking
   against live StashDB.
 - **Scene ids are assumed to be StashDB UUIDs** in routes, mutations, `stash_ids`, `findScene`,
-  paging and title search. No add-on-owned Studio exists. The Stash GraphQL is read-only except
+  paging and title search. No plugin-owned Studio exists. The Stash GraphQL is read-only except
   for per-Viewer state and ratings (`SceneUpdate` accepts `rating100` only).
 
 ## Facts on editing (2026-11-27)
@@ -222,7 +222,7 @@ and removals, and never remove Scenes just because a directory suddenly looks em
 
 ## Live checks (2026-11-27, ticket 02)
 
-Checked against the live test Ether on 32720 (v0.3.22, 37b6e0200) with a throwaway test add-on
+Checked against the live test Ether on 32720 (v0.3.22, 37b6e0200) with a throwaway test plugin
 (`community.fizzwhirl.local-probe`, installed with one picked test folder, then removed), against
 Ether's source at the same commit, against live StashDB, against stash-box's source (96fb033,
 2026-11-01) and against StashFlow's source (1.44.0, bfc822d, 2026-11-26).
@@ -237,7 +237,7 @@ Ether's source at the same commit, against live StashDB, against stash-box's sou
 - **Consequence:** a whole-file MD5 can never produce a Fingerprint match against StashDB. Until
   Ether computes oshash or phash, the only way to identify a file is the name Match on its filename
   (decision 11's second rule). MD5 still works for the file's own identity (moves, copies, Ignored,
-  decisions 6 and 15), since it never leaves the add-on. ADR 0006's "MD5, which StashDB also
+  decisions 6 and 15), since it never leaves the plugin. ADR 0006's "MD5, which StashDB also
   accepts" is wrong. The oshash ask (ticket 17) is now what turns on fingerprint matching at all.
   The owner decided matching by name and folders until then (decision 22).
 
@@ -346,7 +346,7 @@ Ether's source at the same commit, against live StashDB, against stash-box's sou
   image). So StashFlow **cannot clear** a title, details, date or Studio: an empty one is simply not
   sent. Ratings still go as `{id, rating100}`.
 
-### Live checks of the add-on (2026-11-28, Ether `50d70b575`, add-on `101f8e9`)
+### Live checks of the plugin (2026-11-28, Ether `50d70b575`, plugin `101f8e9`)
 
 - **Missing past the wait: works.** With `localMissingDays` set to 0 one healthy scan removed the
   Missing file's record, its Local Scene's item and its `local/missing-scenes` entry; `findScene`
@@ -356,10 +356,10 @@ Ether's source at the same commit, against live StashDB, against stash-box's sou
   healthy-scan clock were untouched. Picking them again cleared the hold.
 - **A Local Scene's file replaced in place (new contents, same path): not a fold.** The file was
   identified as the StashDB Scene its new contents match, and the Local Scene left at once (its
-  last file gone), its item deleted; its Watch history stayed in the add-on's store and nothing was
+  last file gone), its item deleted; its Watch history stayed in the plugin's store and nothing was
   merged into the StashDB Scene. Putting the old contents back brought the Local Scene back with
   its history. The spec didn't cover this case: decision 25 makes it fold (ticket 30).
-- **A fold, after decision 25 (add-on `291c97b`): works.** `garden walk.mp4`, a Local Scene with
+- **A fold, after decision 25 (plugin `291c97b`): works.** `garden walk.mp4`, a Local Scene with
   1 play, 1 O and a 12 s resume point, was overwritten with a copy of a file StashDB knows by
   fingerprint. One scan folded it into `Sharing The Bed` (play, O and resume point carried, listed
   in `local/folds`), and the Local Scene left search while its item is kept for the merges. The

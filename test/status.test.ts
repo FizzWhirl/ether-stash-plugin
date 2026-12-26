@@ -190,7 +190,7 @@ describe("the Status page", () => {
       await h.kv.put("x", "x".repeat(9000));
       const { row } = await oneReason(h);
       assert.equal(row.label, "Storage");
-      assert.match(row.value, /^This add-on's storage is 9\d% full\. Once it is full, its oldest Releases are dropped, and found again when played\. Storage: /);
+      assert.match(row.value, /^This plugin's storage is 9\d% full\. Once it is full, its oldest Releases are dropped, and found again when played\. Storage: /);
     });
 
     it("says a scan of the Owner's folders is held back, and where to confirm it", async () => {
@@ -297,7 +297,7 @@ describe("the Status page", () => {
       (h as { settings: unknown }).settings = { get: () => ({ stashdbScope: "whole" }) };
       put(h, "setup/progress", { v: 1, key: "accepted", ...finishedWithoutBuild });
       const body = await statusPage(h, NOW);
-      assert.equal(body.data.summary, "Nothing is built yet. Press Build the Catalogue in the add-on's setup, on its Overview tab. A full build takes hours and carries on after you close it.");
+      assert.equal(body.data.summary, "Nothing is built yet. Press Build the Catalogue in the plugin's setup, on its Overview tab. A full build takes hours and carries on after you close it.");
       assert.ok(JSON.stringify(body.spec).includes('"label":"$t:statusBuild","action":"catalogue"'), "the build button, in Catalogue");
       assert.doesNotMatch(body.data.summary, /Working|being counted/);
     });

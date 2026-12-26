@@ -3,7 +3,7 @@
 // Ether gives a plugin 50 MiB and 10,000 keys of kv in all, counting 256 bytes per key on top of
 // each value (`internal/plugins/store.go` `KVQuotaBytes`, `KVQuotaKeys`, `KVKeyChargeBytes`, v0.3.16).
 // A put past either limit fails with `plugins: storage quota exceeded` (`ErrQuotaExceeded`), and
-// nothing is written. The add-on shares that space between:
+// nothing is written. The plugin shares that space between:
 //
 // | Keys | What | Budget |
 // |---|---|---|
@@ -69,7 +69,7 @@
 // keys of both sources: one an ask (`lookups/ask`, every source's together, for at most a week, 1,000
 // at most), one a search StashDB answered within a day (`lookups/found`), one a wanted history (`theporndb/history`, `stashdb/history`: a Favourite),
 // ThePornDB's `merge/candidate` until the task takes it and `merge/log/<n>`
-// one a 200 Merges for 30 days. With the rest of the add-on's (about 3,000 fixed), the fixed keys
+// one a 200 Merges for 30 days. With the rest of the plugin's (about 3,000 fixed), the fixed keys
 // and the due pages come to about 5,990 (2,517 + 274 + 3,000 + 200), which leaves some 4,000 of the
 // 10,000 keys for the per-item ones (the asks up to 1,000 of them) and the Viewers' (about 20 each).
 // `test/storage-budget.test.ts` fails when a `theporndb/`, `lookups/`, `stashdb/` or `scope/` key family is not listed.
@@ -97,17 +97,17 @@ export function isQuotaError(caught: unknown): boolean {
   return /quota exceeded/i.test(message);
 }
 
-/** A Viewer's change could not be saved because the add-on's storage is full. */
+/** A Viewer's change could not be saved because the plugin's storage is full. */
 export class StorageFull extends Error {
   constructor() {
-    super("This server's storage is full, so the change was not saved. Ask the owner to check the add-on in Ether.");
+    super("This server's storage is full, so the change was not saved. Ask the owner to check the plugin in Ether.");
     this.name = "StorageFull";
   }
 }
 
 /**
  * Write a capped cache key: `items`, oldest first, as JSON, the oldest dropped until it fits in
- * `maxBytes` (the last always kept). A write past the add-on's storage is skipped, as for every cache.
+ * `maxBytes` (the last always kept). A write past the plugin's storage is skipped, as for every cache.
  */
 export async function putNewestThatFit<T>(kv: KvService, key: string, items: T[], maxBytes: number): Promise<void> {
   const kept = [...items];

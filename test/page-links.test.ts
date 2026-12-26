@@ -1,4 +1,4 @@
-// Each page of the add-on opens the others, each Needs attention row the place it is put right, and
+// Each page of the plugin opens the others, each Needs attention row the place it is put right, and
 // each Background task says what it does: what an Owner sees on the pages, through their routes.
 
 import assert from "node:assert/strict";
@@ -39,7 +39,7 @@ function setUp(): MemoryHost {
 /** Where Ether serves a page the manifest contributes. */
 const at = (key: string) => `/ether/p/community.fizzwhirl.adult-scenes/${key}`;
 
-describe("the add-on's pages", () => {
+describe("the plugin's pages", () => {
   it("each open the other two, at the addresses Ether gives them", async () => {
     const contributed = (manifest.ether.contributes.pages as { key: string }[]).map((p) => p.key).sort();
     for (const [path, key] of [[STATUS_PAGE, "status"], [LOCAL_LIBRARY_PAGE, "local-library"], [DIAGNOSTICS_PAGE, "diagnostics"]] as const) {
@@ -63,7 +63,7 @@ describe("a Needs attention row", () => {
     assert.equal((await rows(h))["key-missing"], "/ether/services");
   });
 
-  it("says a missing year, and opens the add-on's own setup", async () => {
+  it("says a missing year, and opens the plugin's own setup", async () => {
     const h = setUp();
     (h as unknown as { settings: unknown }).settings = { get: () => ({ stashdbScope: "fromYear", importFromYear: 0 }) };
     const found = (await open(h, STATUS_PAGE)).data.attention!.find((r) => /year/.test(r.value!));

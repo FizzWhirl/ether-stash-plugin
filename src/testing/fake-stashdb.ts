@@ -134,11 +134,11 @@ export class FakeStashDB implements StashDB {
     return this.client().studioScenesOn!(days);
   }
   /**
-   * The add-on's own client, sending through the fake's wire (`stashdbFetch`). What is asked of
+   * The plugin's own client, sending through the fake's wire (`stashdbFetch`). What is asked of
    * StashDB for a word (which web addresses a one-word site may be stored at) is the client's to
    * say, so `studiosByWord` and `phrases` send its real requests and the fake answers each
    * question in them as StashDB does (`studiosNameHolds`, `studiosAt`): the fake states no rule of
-   * the add-on's, and a wrong one there finds nothing here.
+   * the plugin's, and a wrong one there finds nothing here.
    */
   private client(): StashDB {
     return createStashDB({ apiKey: "fake", fetch: stashdbFetch(this) });
@@ -388,7 +388,7 @@ export class FakeStashDB implements StashDB {
   /** Make `phrases` fail, as an unreachable StashDB does. */
   phrasesFail = false;
 
-  /** As the add-on's client asks a search's phrases (`client`): each phrase answered by `phraseAnswer`, each address by `studiosAt`. */
+  /** As the plugin's client asks a search's phrases (`client`): each phrase answered by `phraseAnswer`, each address by `studiosAt`. */
   async phrases(list: Phrase[], timeoutMs?: number, byUrl = false) {
     this.phrasesAsked.push(list.map((p) => p.text));
     if (this.phrasesFail) throw new StashDBError("unreachable", "StashDB unreachable: fake");
@@ -435,7 +435,7 @@ export function fakeWith(n: number): FakeStashDB {
 
 /**
  * The fake answering as StashDB's GraphQL endpoint over the host's `fetch`, for tests that drive
- * the plugin as Ether does (`handle`), where the add-on builds its own client from the saved key
+ * the plugin as Ether does (`handle`), where the plugin builds its own client from the saved key
  * (`httpOf(stashdbFetch(db))`, memory-host.ts, adds `fetchMany`). Only the directory searches the
  * console's editor makes: `queryPerformers`, `queryStudios`, `queryTags`, `findStudio` /
  * `findTag` by name, and `findPerformer`, `findStudio`, `findTag` and `findScene` by id; Scenes by

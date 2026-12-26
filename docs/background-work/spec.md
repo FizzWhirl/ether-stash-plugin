@@ -14,7 +14,7 @@ Catalogue). Decisions: [grilling-notes.md](grilling-notes.md). Tickets:
 
 ## Problem Statement
 
-The add-on has nine schedules, each starting its own background job. Ether runs at most two of a
+The plugin has nine schedules, each starting its own background job. Ether runs at most two of a
 plugin's background jobs at once, calls every due schedule at the same moment, gives the places
 to the first two answers and drops the rest until that schedule's next call, 15 or 30 minutes on.
 Nothing is queued and nothing tells the Owner.
@@ -32,7 +32,7 @@ and the Status page shows no job's last run except the catalogue sync's.
 ## Solution
 
 - All background work becomes **tasks** run by **one job**, "Background work". Each of its calls
-  picks the task to step next by a fixed order, so the add-on decides, not the race between
+  picks the task to step next by a fixed order, so the plugin decides, not the race between
   schedule calls.
 - **One schedule** starts it (every 15 minutes) whenever some task wants to run. Everything that
   starts a job today starts this one instead: the catalogue button (Build the Catalogue, then Sync
@@ -40,7 +40,7 @@ and the Status page shows no job's last run except the catalogue sync's.
   Ether hands back the running job when it already runs, so a start is never a second copy.
   *As built (ticket 06):* the schedule alone starts it. The buttons start the Run now job (see
   "Run now"), since Ether v0.3.30 runs a job a button starts, or promotes, through playback.
-- The add-on holds **one** of Ether's two places, so Ether never refuses it, and the other place is
+- The plugin holds **one** of Ether's two places, so Ether never refuses it, and the other place is
   free for anything else.
 - The waits that now hold a place idle (60 s between Favourites searches, 15 s between Scenes
   Prepared ahead, the language model's rate waits) become time other tasks use.
@@ -78,7 +78,7 @@ and the Status page shows no job's last run except the catalogue sync's.
    *(As built, ticket 06: in the Run now job, through playback; a first build or a rewrite starts
    in Background work, at its next reading of the wants or its schedule's next call.)*
 8. As an Owner, I want the Status page to say when each kind of background work last ran, so that
-   I can see the add-on is keeping up.
+   I can see the plugin is keeping up.
 9. As an Owner, I want a Run now button beside each task, so that I can run New releases, the
    harvest or a recheck when I want it, without waiting for its period or touching Ether.
    *(As built, ticket 06: it runs in the Run now job, which does not wait while a Viewer watches.)*
@@ -88,12 +88,12 @@ and the Status page shows no job's last run except the catalogue sync's.
    a starved job is seen the same day, not found in a log a week later.
 12. As an Owner, I want Ether's Background jobs drawer to say which task the job is on and which
     comes next, so that the one job's line is still readable.
-13. As an Owner, I want each task's closing line in the add-on's log unchanged ("New releases: …",
+13. As an Owner, I want each task's closing line in the plugin's log unchanged ("New releases: …",
     "Recheck: …"), so that the logs I read still mean what they did.
 14. As an Owner, I want work stopped by an Ether restart or an install to carry on where it was at
     the next start, so that nothing is lost or done twice.
 15. As an Owner, I want one place left free for Ether's other plugins' and my own jobs, so that the
-    add-on never takes both.
+    plugin never takes both.
 16. As an Owner, I want a Play's preparation unchanged, so that pressing Play is as quick as now.
 17. As an Owner, I want background work to keep yielding to a Viewer's playback as it does now, so
     that watching is never slowed.
@@ -307,7 +307,7 @@ and the Status page shows no job's last run except the catalogue sync's.
   run finishes (from review: cleared at a run's start, a press while a stopped run waited to be
   tried again owed a second sync after it). A run that ends with `lastError` set (StashDB or Ether trouble after its retries)
   ends as failed, so it is tried again 15 minutes on, as the schedule did. Its closing line is new:
-  "Catalogue: <the run's last line>" in the add-on's log (the job wrote none; Ether's job history
+  "Catalogue: <the run's last line>" in the plugin's log (the job wrote none; Ether's job history
   had it), so `live-plog` shows each sync. The catalogue button (`catalogue/sync-now.ts`): without
   the key an error toast; while the task's run is under way "Catalogue sync is running" with the
   job; else it asks for the build, notes set-up step 2, and is Run now ("Catalogue sync runs
@@ -360,13 +360,13 @@ and the Status page shows no job's last run except the catalogue sync's.
 ## Out of Scope
 
 - A Play's preparation job and the pending-resolve path.
-- A second lane (two dispatcher jobs). One place is enough while most of the add-on's job time is
+- A second lane (two dispatcher jobs). One place is enough while most of the plugin's job time is
   waits; a second lane is its own spec if a task is shown overdue on the Status page for lack of
   time.
 - Changing what any task does inside its step, or its pace (the forum's search wait, the
   Performers request gap).
 - Ether changes: an upstream ask to queue refused schedule starts is not part of this.
-- Older Ethers or older add-on data (no compatibility code before v1).
+- Older Ethers or older plugin data (no compatibility code before v1).
 
 ## Further Notes
 

@@ -510,7 +510,7 @@ describe("a folder unpicked, then picked again", () => {
 });
 
 describe("a Group opened in StashFlow (#128)", () => {
-  // StashFlow opens a Group in its own order, ascending: the add-on reads it as oldest first.
+  // StashFlow opens a Group in its own order, ascending: the plugin reads it as oldest first.
   it("lists Unmatched and Matched files oldest first, undated last, as their counts say", async () => {
     const ctx = setup({ [OWN]: video(1260, { md5: OWN_MD5 }), [MATCHED]: video(1795) });
     await scan(ctx);

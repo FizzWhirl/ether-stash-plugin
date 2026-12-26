@@ -27,7 +27,7 @@
 // never did (it has 5 s).
 //
 // **20 checks a minute per plugin** (`DefaultUsenetCheckPerMin`, host_kinds.go:441; past that the
-// call fails `rate_limited`). Jobs for several Scenes run at once (Ether allows four), so the add-on
+// call fails `rate_limited`). Jobs for several Scenes run at once (Ether allows four), so the plugin
 // keeps its own count in storage (`CheckLedger`, 18 a minute) and waits for room; a `rate_limited`
 // answer waits too. A check Ether cannot make at all (Usenet not set up, the day's checks spent, a
 // background call) stops checking for that job and leaves every NZB not yet checked as it was
@@ -91,7 +91,7 @@ import type { SceneReleases } from "./store.ts";
 
 /** Ether's per-plugin limit on `usenet_check` (`DefaultUsenetCheckPerMin`). */
 export const USENET_CHECKS_PER_MINUTE = 20;
-/** The add-on's own count stays below Ether's, leaving room for a count that missed a write. */
+/** The plugin's own count stays below Ether's, leaving room for a count that missed a write. */
 export const USENET_CHECKS_KEPT_PER_MINUTE = 18;
 /** Checks asked at once in one round of a job call (each up to 15 s, run together). */
 export const USENET_CHECKS_PER_CALL = 4;

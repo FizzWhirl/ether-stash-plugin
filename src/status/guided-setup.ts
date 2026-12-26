@@ -20,11 +20,11 @@
 // records at most and never the network, except the key's own test. Ether records each answer;
 // only a change is written again.
 //
-// `stashdb` is the one required step: Ether keeps the add-on's Scenes hidden and their sync stopped
+// `stashdb` is the one required step: Ether keeps the plugin's Scenes hidden and their sync stopped
 // until it passes or the Owner skips it (`SetupBlockers`), and without a key there is no Catalogue.
 // It keeps the key it had when it took StashDB's key alone: Ether stores a step's result by its key
 // (`plugins_setup`, `internal/plugins/setup.go`), so a new one would hide every installed
-// add-on's Scenes again until the step passed. Its test asks each saved key's source and names, in
+// plugin's Scenes again until the step passed. Its test asks each saved key's source and names, in
 // `fields`, the one that refused (Ether shows it beside that field, `SetupWizard.tsx`).
 //
 // With a ThePornDB token alone the build is ThePornDB's Recent days (`theporndb/widening.ts`):
@@ -202,7 +202,7 @@ async function debridOn(host: Host): Promise<boolean> {
 }
 
 /**
- * The connect step passes once StashFlow or Kodi has reached the add-on, or a Scene has played in
+ * The connect step passes once StashFlow or Kodi has reached the plugin, or a Scene has played in
  * Vela. The first is also the only proof the Stash app is on in Ether's Apps: Ether starts a plugin's adapter turned off and
  * tells the plugin nothing of the switch, and while it is off the step's sign-in fails with "app
  * unavailable" (ether#1358, reported there on v0.4.0).

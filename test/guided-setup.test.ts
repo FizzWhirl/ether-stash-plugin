@@ -72,7 +72,7 @@ describe("the steps the manifest declares", () => {
     );
   });
 
-  it("names a route this add-on answers for every test and action", async () => {
+  it("names a route this plugin answers for every test and action", async () => {
     const h = new MemoryHost();
     for (const s of steps) {
       for (const path of [s.test, s.action]) {
@@ -191,7 +191,7 @@ describe("4. Set up sources", () => {
 });
 
 describe("6. Connect an app and 7. Play a Scene", () => {
-  // Ether starts the Stash app turned off and tells the add-on nothing of it; the only proof it is
+  // Ether starts the Stash app turned off and tells the plugin nothing of it; the only proof it is
   // on is an app's request, which is what Connect an app waits for. So turning it on is part of
   // that step, as its link, not a step whose only way on is the Owner's word.
   it("sends the Owner to Stash in Apps to turn it on, in the step that makes the sign-in", () => {

@@ -43,7 +43,7 @@ Packs are found as they appear.
    Packs listed before this feature are caught up on their Favourite's next pass: Matched from
    `PackStore` when its file list is still there, listed again when only `PackIndex` has it,
    within the usual limits. **Temporary**: this catch-up exists only for the live test Ether's
-   existing data and is removed before v1 (no older add-on data is carried before v1).
+   existing data and is removed before v1 (no older plugin data is carried before v1).
 5. **A Scene already Available still gets its Pack file as another Release**, torrent or NZB, the
    NZB checked as in 2: the Viewer gets another version to choose.
 6. **Usenet checks waiting for the day's allowance go not-yet-Available Scenes first**, then

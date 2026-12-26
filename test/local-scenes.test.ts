@@ -1,6 +1,6 @@
 // Local Scenes (local library ticket 05): a valid video in the owner's folders that matches no
 // StashDB Scene becomes a Local Scene, browsable, filterable and playable in StashFlow and Ether,
-// with Watch history, and listed in the add-on's Unmatched Group. Driven through the plugin as
+// with Watch history, and listed in the plugin's Unmatched Group. Driven through the plugin as
 // Ether sees it (MemoryHost, FakeStashDB, the folders fake).
 
 import assert from "node:assert/strict";
@@ -52,7 +52,7 @@ const values = (item: KindItemInput, field: string): string[] => {
 };
 
 /**
- * A host with one picked folder and a Catalogue Scene, whose `kinds.browse` answers what the add-on
+ * A host with one picked folder and a Catalogue Scene, whose `kinds.browse` answers what the plugin
  * upserted, as Ether does for a Viewer: `hidden(viewer, item)` stands for the owner's Rules and
  * the Viewer's library visibility, which Ether applies to every browse.
  */
@@ -353,7 +353,7 @@ describe("a Local Scene's counts (#141)", () => {
 });
 
 describe("Local Scenes written in an older shape (#148)", () => {
-  it("are written again once at a scan's end, so they gain what the add-on writes now", async () => {
+  it("are written again once at a scan's end, so they gain what the plugin writes now", async () => {
     const { LOCAL_SCENE_SHAPE, LOCAL_SCENE_SHAPE_KEY } = await import("../src/local/scan.ts");
     const ctx = setup({ [FILE]: video(60) });
     await scan(ctx.host, ctx.db);

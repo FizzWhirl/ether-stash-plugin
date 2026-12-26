@@ -191,7 +191,7 @@ describe("a Local Scene's Studio filled from a one-word Studio name (#180)", () 
   });
 });
 
-// The double's own statement of StashDB's rule (#205): it is asked the add-on's client's real
+// The double's own statement of StashDB's rule (#205): it is asked the plugin's client's real
 // requests and matches an address only where it is the one stored, so the four addresses the client
 // writes (`siteUrls`) are tested against it and not against themselves.
 describe("the fake StashDB answers a web address as StashDB does: the stored one, exactly (#182)", () => {
@@ -211,7 +211,7 @@ describe("the fake StashDB answers a web address as StashDB does: the stored one
     }
   });
 
-  it("a one-word site is found where one of the root addresses the add-on asks is the one stored", async () => {
+  it("a one-word site is found where one of the root addresses the plugin asks is the one stored", async () => {
     for (const stored of ["https://ftvgirls.com/", "https://www.ftvgirls.com/", "http://ftvgirls.com/", "http://www.ftvgirls.com/"]) {
       assert.deepEqual(names(await storing(stored).studiosByWord("Ftvgirls")), ["FTV Girls"], stored);
     }

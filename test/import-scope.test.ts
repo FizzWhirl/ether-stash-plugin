@@ -1,6 +1,6 @@
 // Which Scenes are imported, beyond the Performers' genders (2026-11-24, `catalogue/filters.ts`):
 // a release year, Tags and Studios left out (filtered by StashDB itself, so they are not even
-// fetched) and a shortest length, set in the add-on's settings before the catalogue is built.
+// fetched) and a shortest length, set in the plugin's settings before the catalogue is built.
 
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";

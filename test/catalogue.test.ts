@@ -764,7 +764,7 @@ describe("routes", () => {
     const body = res.body as unknown as { ok: boolean; message: string };
     assert.equal(body.ok, true);
     // The message is the set-up checklist's verdict (test/test-verdict.test.ts).
-    assert.match(body.message, /^Next is Choose what to import, in the add-on's setup, on its Overview tab\./);
+    assert.match(body.message, /^Next is Choose what to import, in the plugin's setup, on its Overview tab\./);
     assert.equal(sent[0]!.ApiKey, "key");
   });
 
@@ -875,7 +875,7 @@ describe("Scene counts kept by the catalogue job (src/stash/counts.ts)", () => {
     assert.notEqual((await readState(host)).run?.full, true);
   });
 
-  it("scales a tally begun partway through a walk (the add-on updated mid-rewrite)", async () => {
+  it("scales a tally begun partway through a walk (the plugin updated mid-rewrite)", async () => {
     const host = hostWith();
     const db = tagged();
     const clock = { t: T0 };

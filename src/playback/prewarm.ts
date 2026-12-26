@@ -190,7 +190,7 @@ const describe = (s: PrewarmState, left: number, now: number) => {
   return `Prepared ${n(s.prewarmed)} ${s.prewarmed === 1 ? "Scene" : "Scenes"} ahead from favourites and Groups (${n(s.nothing)} with nothing to play yet, ${n(s.skipped)} skipped); ${[`${n(left)} waiting`, ...retrying].join(", ")}.`;
 };
 
-/** The job's name in the add-on's log. */
+/** The job's name in the plugin's log. */
 const LOG_NAME = "Prepared ahead";
 
 /** The Owner's sentence at the end of a run: how many Scenes were prepared ahead so far, and how many wait. */

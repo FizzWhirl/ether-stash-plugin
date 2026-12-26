@@ -116,8 +116,8 @@ describe("requests through the adapter", () => {
     assert.ok((res.body as unknown as { detail: string }).detail);
   });
 
-  // Ether's proxy passes every sub-path under the mount to the add-on, unfiltered
-  // (`frontendadapter/proxy.go`, measured on the RomM add-on 2026-12-13): `/stash/ether/configure`
+  // Ether's proxy passes every sub-path under the mount to the plugin, unfiltered
+  // (`frontendadapter/proxy.go`, measured on the RomM plugin 2026-12-13): `/stash/ether/configure`
   // with any Viewer's token arrives as `/ether/v1/frontend/stash/ether/configure`. Only the Stash
   // routes answer such a request.
   const OWNER_ROUTES = ["/ether/health", "/ether/configure", "/ether/test", STATUS_PAGE, DIAGNOSTICS_PAGE, LOCAL_LIBRARY_PAGE, START_PATH, WORK_JOB, RUN_NOW_JOB, PREPARE_JOB, WORK_SCHEDULE, `${OPTIONS_PATH}scope`, TEST_ROUTE, SETUP_BUILD_TEST, SETUP_PLAY_TEST, "/ether/v1/kinds/scene/resolve", "/ether/event"];

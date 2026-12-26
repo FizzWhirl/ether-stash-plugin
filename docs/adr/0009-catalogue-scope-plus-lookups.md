@@ -13,7 +13,7 @@ a Scene nobody imported can still be found. Two things changed:
   `year=` totals and sampled days, the creator-site rule of `theporndb/keep.ts`): about **8.8M
   Scenes** (range 8.4–9.3M), of which about **2.7M are studio Scenes** (2.1–3.3M; the share falls
   from 99% in 2008 to 11% in 2026). Either is over Ether's 2,000,000-item cap on its own, before
-  prod's ~1M add-on rows; at ~28 KB an item in Ether's database the studio Scenes alone are 60–90
+  prod's ~1M plugin rows; at ~28 KB an item in Ether's database the studio Scenes alone are 60–90
   GB. Walking it all is about 356,000 requests, 12 days at the pace, and studio-only saves no
   requests (creator sites cannot be left out in the request). Only a window fits: about one recent
   year of studio Scenes.

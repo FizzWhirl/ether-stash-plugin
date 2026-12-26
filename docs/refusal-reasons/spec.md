@@ -2,7 +2,7 @@
 
 Labels: `ready-for-agent`
 Branch: `feature/refusal-reasons`
-Sources: the review of another Ether add-on, [docs/research/theporndb-plugin.md](../research/theporndb-plugin.md)
+Sources: the review of another Ether plugin, [docs/research/theporndb-plugin.md](../research/theporndb-plugin.md)
 ("What to learn or take", item 3); `matchesRefined` and `releaseMatchesScene` in
 `src/matching/rule-f.ts`; `MissNote` in `src/playback/store.ts`; the search waves in
 `src/playback/search.ts`; [docs/agents/play-diagnosis.md](../agents/play-diagnosis.md);
@@ -18,7 +18,7 @@ near name through the rule by hand: was the Performer missing, the date days off
 shortened, the name a Pack? Across many Plays, nobody can see which step refuses most, so nobody
 can see which part of the rule to measure next.
 
-The other add-on gives every refusal a reason ("performer_mismatch", "release date missing").
+The other plugin gives every refusal a reason ("performer_mismatch", "release date missing").
 That is how its misses could be counted by cause in the review.
 
 ## Solution
@@ -104,6 +104,6 @@ Viewers see none of this. It is for the Owner and for diagnosis.
 
 ## Further Notes
 
-- On the 358 names, the review counted the other add-on's refusals by its own reasons
+- On the 358 names, the review counted the other plugin's refusals by its own reasons
   (`docs/research/theporndb-plugin.md`, "Measured"). The same count of ours, by these reasons,
   is worth a line in `docs/research/release-matching.md` once this lands. Written 2026-12-04, "Why the misses are refused".

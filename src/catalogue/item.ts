@@ -428,7 +428,7 @@ export const itemTitle = (scene: Pick<StashScene, "title" | "code">): string => 
 export const standInTitle = (title: string, code: string | null | undefined): boolean => title === UNTITLED_SCENE || (!!code?.trim() && title === code.trim());
 const fitList = (values: string[]) => (values.length > MAX_LIST_VALUES ? values.slice(0, MAX_LIST_VALUES) : values);
 
-/** `available` is the add-on's own state (Phase 2), restated on every write because Ether replaces fields. */
+/** `available` is the plugin's own state (Phase 2), restated on every write because Ether replaces fields. */
 export function sceneToItem(given: StashScene, available?: boolean, filters: CatalogueFilters = NO_FILTERS): KindItemInput {
   const scene = withoutControls(given);
   const date = scene.release_date ?? scene.production_date;

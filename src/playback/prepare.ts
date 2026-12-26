@@ -56,13 +56,13 @@ export interface PrepareStep {
 
 /**
  * A call's answer before the job's last line is logged: with `detail`, `progress` is the Owner's
- * sentence and `detail` what goes to the add-on's log (the searches, packs and Usenet checks).
+ * sentence and `detail` what goes to the plugin's log (the searches, packs and Usenet checks).
  */
 export interface PrepareOutcome extends PrepareStep {
   detail?: string;
 }
 
-/** The job's name in the add-on's log. */
+/** The job's name in the plugin's log. */
 const LOG_NAME = "Play";
 
 /** The Owner's sentence for a finished search: how many Releases play now, or that none does yet. */

@@ -9,14 +9,14 @@
 //
 // **Watch history (decision 17).** Per Viewer: plays, O-count and seconds watched are added, the
 // last play is the later one and the resume point comes from it, and the StashDB Scene's rating is
-// kept (the Local Scene's only when it had none). A Viewer's history is in two places: the add-on's
+// kept (the Local Scene's only when it had none). A Viewer's history is in two places: the plugin's
 // record (StashFlow's plays, O-counts, resume points) and Ether's own stores (plays and ratings
 // from every Ether app, on the Scene's item). Ether's can be read only while answering that
 // Viewer's request, and only while the item exists. So the scan, which has no Viewer, folds the
 // files at once and keeps the Local Scene's item, hidden like a Missing one; each Viewer's history
 // is merged on their next StashFlow request (`mergeFoldsFor`, before it is answered), reading
 // Ether's plays and ratings of both items. After `FOLD_MERGE_DAYS` the item goes, and Viewers who
-// did not come back have the add-on's record merged alone (`expireFolds`).
+// did not come back have the plugin's record merged alone (`expireFolds`).
 //
 // Left as they are: Ether's own play count of the StashDB Scene's item (Ether can only add a play
 // now, not set a count; StashFlow shows the merged count), Ether favourites of the Local Scene's
@@ -89,16 +89,16 @@ export function mergeWatched(kept: Watched, folded: Watched): Watched {
 }
 
 /**
- * How much later Ether's stamp of a play may be than the add-on's and still be the same play. Ether
+ * How much later Ether's stamp of a play may be than the plugin's and still be the same play. Ether
  * stamps a reported play when the report arrives (`Scrobble`, `internal/state/state.go` at
- * 9e06f652a), milliseconds after the add-on's own stamp; a minute leaves room for a slow host. The
+ * 9e06f652a), milliseconds after the plugin's own stamp; a minute leaves room for a slow host. The
  * cost: a real play in another Ether app within the minute keeps this play's resume point, where
  * decision 17 would take the later play's, which Ether does not pass on (`KindItemState` has none).
  */
 const OWN_REPORT_MS = 60_000;
 
 /**
- * The add-on's record with Ether's plays and rating of the same item, as StashFlow shows them
+ * The plugin's record with Ether's plays and rating of the same item, as StashFlow shows them
  * (`merged`, viewer-state.ts): the higher play count, the later play, Ether's rating when none here.
  */
 export function withEther(w: Watched, e: KindItemState | undefined): Watched {
@@ -108,15 +108,15 @@ export function withEther(w: Watched, e: KindItemState | undefined): Watched {
   if ((e.lastPlayedAt ?? 0) > (w.playedAt ?? 0)) {
     out.playedAt = e.lastPlayedAt;
     // A later play in another Ether app: the resume point here was of an earlier one. Ether's
-    // copy of a play the add-on reported itself is stamped when the report arrives, a moment
-    // after the add-on's own: that is the same play, and its resume point stands.
+    // copy of a play the plugin reported itself is stamped when the report arrives, a moment
+    // after the plugin's own: that is the same play, and its resume point stands.
     if ((e.lastPlayedAt ?? 0) - (w.playedAt ?? 0) > OWN_REPORT_MS) delete out.resume;
   }
   if (out.rating === undefined && e.rating && e.rating > 0) out.rating = Math.round(e.rating * 10);
   return out;
 }
 
-/** Every Viewer with any Watch history in the add-on (`watch/<viewer>/<hex>`). */
+/** Every Viewer with any Watch history in the plugin (`watch/<viewer>/<hex>`). */
 export async function viewers(kv: KvService): Promise<string[]> {
   const out = new Set<string>();
   for (const key of (await kv.list("watch/")) ?? []) {
@@ -127,7 +127,7 @@ export async function viewers(kv: KvService): Promise<string[]> {
 }
 
 /**
- * Merge one Viewer's history of the fold's Local Scene into the StashDB Scene: the add-on's record,
+ * Merge one Viewer's history of the fold's Local Scene into the StashDB Scene: the plugin's record,
  * and Ether's plays and ratings when `ether` is given (a request of this Viewer). False when Ether
  * could not answer: tried again on the Viewer's next request.
  */
@@ -140,7 +140,7 @@ async function mergeViewer(kv: KvService, viewer: string, m: PendingMerge, ether
       return false;
     }
   }
-  // The add-on's records only: Ether's are read above and its rating written below, never a play.
+  // The plugin's records only: Ether's are read above and its rating written below, never a play.
   const state = new ViewerState(kv, viewer);
   const folded = withEther((await state.all())[m.from] ?? {}, shared.get(m.from));
   let rated = false;
@@ -184,7 +184,7 @@ export function mergeFoldsFor(host: Host, viewer: string): Promise<void> {
 }
 
 /**
- * Folds older than `FOLD_MERGE_DAYS`: Viewers who have not merged have the add-on's record merged
+ * Folds older than `FOLD_MERGE_DAYS`: Viewers who have not merged have the plugin's record merged
  * alone (a job cannot read Ether's stores), and the Local Scene's item goes. A Scene that is in the
  * library again meanwhile (a Local Scene back when StashDB deleted the Scene it folded into) keeps
  * its item, and its history now is left where it is, not moved into the hidden one. Called by the scan.

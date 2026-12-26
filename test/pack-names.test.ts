@@ -1,6 +1,6 @@
 // A Pack carries a Studio only by its whole name (2026-12-01): a Pack of `BlackedRaw` gives a
 // Blacked Scene no file by its day alone, while every Pack a Studio search found on live still
-// carries its Studio. The names are live's (the add-on's pack searches and pack index,
+// carries its Studio. The names are live's (the plugin's pack searches and pack index,
 // `~/.ether-test/pack-name-corpus/`), with the Studios and other names StashDB gives them.
 
 import assert from "node:assert/strict";

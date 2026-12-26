@@ -443,7 +443,7 @@ describe("a Scene's StashDB id, one or none, lists the same Scenes on every rout
   });
 });
 
-// Beside a Tag of many Scenes the add-on walks the library and leaves the Scenes out itself
+// Beside a Tag of many Scenes the plugin walks the library and leaves the Scenes out itself
 // (`matcher`): too many Scenes for one page, so every page is read, on both routes.
 describe("a StashDB id filter beside a Tag of many Scenes lists the same Scenes walked as from Ether (#141)", () => {
   const oldestFirst = { sort: "date", direction: "ASC" };

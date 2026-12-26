@@ -105,7 +105,7 @@ describe("with neither key", () => {
     assert.deepEqual({ ...(stats as object) }, { ...(stats as object), scene_count: 0, performer_count: 0, studio_count: 0, tag_count: 0 });
   });
 
-  it("what is missing names both sources, in an app and on the add-on's pages", async () => {
+  it("what is missing names both sources, in an app and on the plugin's pages", async () => {
     const h = new MemoryHost();
     const reply = (await handle({ method: "POST", path: `${ADAPTER_PREFIX}/graphql`, headers: { "X-Ether-Viewer": "7" }, body: { operationName: "FindTags", query: "query FindTags { x }", variables: {} } }, h)).body;
     const said = (typeof reply === "string" ? JSON.parse(reply) : reply) as { errors: { message: string }[] };

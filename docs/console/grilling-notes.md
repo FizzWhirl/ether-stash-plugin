@@ -6,7 +6,7 @@ session's judgement at the owner's word ("yes to all following questions").
 
 ## Goal (as asked)
 
-Make the add-on's console easy for people to set up and understand: cut, simplify or combine
+Make the plugin's console easy for people to set up and understand: cut, simplify or combine
 settings and views, and improve the text.
 
 ## Decisions
@@ -57,7 +57,7 @@ settings and views, and improve the text.
    Identified, Not matched) go to Diagnostics. The page is not merged into Status.
 
 10. **Job lines are owner sentences.** Each job ends on one short sentence; the detail goes to the
-    add-on's log. A Play's line names the Scene ("*Title*: 5 Releases found."), never the Viewer.
+    plugin's log. A Play's line names the Scene ("*Title*: 5 Releases found."), never the Viewer.
     A job whose counts are all 0 says "Nothing new."
 
 11. **The command goes.** "Clear learned search words" leaves the manifest; the button on
@@ -66,7 +66,7 @@ settings and views, and improve the text.
 12. **The "(old)" fields are dropped once, at the first release**, not now. Ether refuses an update
     that removes a field, so live is uninstalled and rebuilt then.
 
-13. **Live's data is not carried over** at that step (an uninstall purges everything the add-on
+13. **Live's data is not carried over** at that step (an uninstall purges everything the plugin
     owns: `Manager.Remove`, `internal/plugins/manager.go`, read at `50d70b575`). Settings and
     grants are put back; the rest is rebuilt. An upstream ask to allow removing a field is filed
     anyway.
@@ -90,7 +90,7 @@ settings and views, and improve the text.
     | 1 | Connect to StashDB | a key is saved and StashDB has not rejected it | create a free account at stashdb.org, copy the API key from the account page, paste it in settings |
     | 2 | Choose what to import | the first build has started | optional; changing it later checks every Scene again |
     | 3 | Build the Catalogue | the first build has finished | button Build the Catalogue; progress while running |
-    | 4 | Set up sources in Ether | one of the add-on's searches has had an answer from an indexer | add an indexer that covers adult releases and a debrid or Usenet service |
+    | 4 | Set up sources in Ether | one of the plugin's searches has had an answer from an indexer | add an indexer that covers adult releases and a debrid or Usenet service |
     | 5 | Connect StashFlow | a StashFlow request has arrived | Connect apps, Stash, create a token; server URL is Ether's address followed by `/stash/graphql`; Bearer |
     | 6 | Play a Scene | any Scene has played | open a Scene in StashFlow and press Play |
 
@@ -130,16 +130,16 @@ settings and views, and improve the text.
 
 ## Verified Ether facts (read at `50d70b575`, 2026-11-29)
 
-- The drawer's "Command search" link is drawn for any add-on that contributes a command
+- The drawer's "Command search" link is drawn for any plugin that contributes a command
   (`web/src/pages/plugins/types.ts`, case `"command"`).
 - Approved addresses is drawn when the manifest declares the `operator` network entry, or a stored
   operator-host grant exists, or one is pending (`showOperatorHosts`,
   `web/src/pages/plugins/drawer/PluginSetup.tsx`). An update that omits `grants` keeps stored ones.
-- Background jobs lists the last 16 job snapshots per add-on by route path; only Ether's own jobs
+- Background jobs lists the last 16 job snapshots per plugin by route path; only Ether's own jobs
   carry a label (`BeginHostJob`, `internal/plugins/action_jobs.go`; `ActionJobs.tsx`).
 - A settings group with `advanced: true` is drawn as a folded section at the foot of every tab;
   every other group is its own tab (`SchemaGroups`, `web/src/pages/settings/SchemaForm.tsx`). A
   plugin schema cannot fold single fields of a group (`schemaToFieldGroups` maps no `more`).
-- An uninstall purges the add-on's stored data, secrets, grants and items (`Manager.Remove`).
+- An uninstall purges the plugin's stored data, secrets, grants and items (`Manager.Remove`).
 - A frontend adapter learns the address its client used (#772, v0.3.21), but a console page is
   not an adapter request and is told no address.

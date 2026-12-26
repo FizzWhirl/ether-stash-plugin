@@ -48,7 +48,7 @@ import { etherRasterRefusal } from "./ether-svg.ts";
 import { FakeFolders, type FakeTree } from "./fake-folders.ts";
 import { MANIFEST } from "./manifest.ts";
 
-/** The log lines Ether keeps for an add-on (`LogsCap`, internal/plugins/store.go, read at 50d70b575). */
+/** The log lines Ether keeps for a plugin (`LogsCap`, internal/plugins/store.go, read at 50d70b575). */
 export const LOGS_KEPT = 200;
 /** A log line's length in UTF-8 bytes, level included (`addLog`, same file: `truncate(line, 2000)`). */
 export const LOG_LINE_BYTES = 2000;
@@ -65,7 +65,7 @@ function clipLogLine(line: string): string {
   return out;
 }
 
-/** The add-on's plugin strings, as Ether resolves a `$t:` key for its owner's console. */
+/** The plugin's plugin strings, as Ether resolves a `$t:` key for its owner's console. */
 const PLUGIN_STRINGS = MANIFEST.ether.strings.en;
 
 /** Ether's limit on a job's label, in UTF-8 bytes; a longer one is dropped (`jobLabelLimit`, internal/plugins/action_jobs.go, v0.3.28). */
@@ -238,7 +238,7 @@ export class MemoryHost implements Host {
   readonly secrets = new Map<string, string>();
   readonly secret: { get(name: string): string };
 
-  /** The add-on's log, oldest first, as Ether keeps it: the newest `LOGS_KEPT` lines, each cut to `LOG_LINE_BYTES`. */
+  /** The plugin's log, oldest first, as Ether keeps it: the newest `LOGS_KEPT` lines, each cut to `LOG_LINE_BYTES`. */
   readonly logs: string[] = [];
   /**
    * `ether.log`: a property, as on Ether's own host object, so a spread copy keeps it. One text is
@@ -321,7 +321,7 @@ export class MemoryHost implements Host {
 
     this.frontend = {
       // **Root-relative, because the real one is.** Minted during an adapter request, Ether's
-      // ticket is `/<mount>/.ether-media/<ticket>` (v0.4.1-beta.2, ether#1413; the add-on mints
+      // ticket is `/<mount>/.ether-media/<ticket>` (v0.4.1-beta.2, ether#1413; the plugin mints
       // only there), else `/ether/v1/kind-media/<ticket>`;
       // and its adapter proxy drops any `Location` that carries a scheme or host
       // (`frontendadapter.copyRedirect`). A mock returning an absolute URL passed every test while
@@ -756,7 +756,7 @@ export interface FakeSourcesOptions {
    * file does, and its bad answer lists them in `missingFiles` (paths from `nzbFiles`). Emptying
    * a list stands for Ether's 30-minute verdict lapsing. `perMinute` (default 20, Ether's) checks
    * are allowed in all, then `rate_limited` as Ether throws it. `background` refuses every check,
-   * as Ether does in a scheduled call. Absent: the check is refused as an unknown kind (the add-on
+   * as Ether does in a scheduled call. Absent: the check is refused as an unknown kind (the plugin
    * reads that as "cannot check"). `probe` (v0.3.28, #926): what a check asked with `probe: true`
    * reads of an available NZB's file, by NZB URL, or of one file of it by `<url>#<fileIndex>`; an
    * NZB not listed answers `probeError: "unavailable"` and no facts, as Ether does when it cannot
@@ -765,7 +765,7 @@ export interface FakeSourcesOptions {
    * available yet", as Ether's does when it finds no such file (`ErrWrongContent` wraps
    * `ErrNotAvailable`; the plugin sees only that text, harvest Ether 2026-12-04). `off`: Usenet is
    * set up but not serving, and every check throws the same text (`kindresolver_usenet_check.go`
-   * at b6a22ac22, before the NZB is fetched). A whole NZB in `fail` reads as `off` to the add-on, as it would from
+   * at b6a22ac22, before the NZB is fetched). A whole NZB in `fail` reads as `off` to the plugin, as it would from
    * Ether; an NZB whose fetch fails is one `nzbFiles` does not list. `unreachable`: NZBs (or
    * `<url>#<fileIndex>`) whose check throws an indexer's error, a check that fails for that one.
    * `daily` (Ether v0.3.19, #735): the calls are a background job's, which Ether lets check within

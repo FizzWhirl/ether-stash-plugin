@@ -6,11 +6,11 @@ or on live that day.
 
 ## Live
 
-- Live runs v0.3.28 (`9e06f652a`) since 2026-12-01, 08:55 NZ, in `~/.ether-test/live`. The add-on
+- Live runs v0.3.28 (`9e06f652a`) since 2026-12-01, 08:55 NZ, in `~/.ether-test/live`. The plugin
   is `6ebafaa`; all 1,525 tests pass with `ETHER_BIN` on v0.3.28.
-- v0.3.28 serves an add-on page only by POST (commit 1e3ee7f87); a GET falls through to the
+- v0.3.28 serves a plugin page only by POST (commit 1e3ee7f87); a GET falls through to the
   plugin list. Ether's console already posts; `live-page` was changed to match.
-- The add-on's stored grants on live hold only `folders`: no stale operator-host approval (#975).
+- The plugin's stored grants on live hold only `folders`: no stale operator-host approval (#975).
 - Background jobs keep 16 runs in memory, lost on restart.
 
 ## Kind updates (`internal/pluginitems/store.go`, `internal/plugins/manifest_kinds.go`)
@@ -58,10 +58,10 @@ or on live that day.
   once against the daily candidate allowance (background), never twice; its NNTP reads (at most
   32 MiB) share the daily verification byte allowance, and it lengthens the call by up to 10 s.
   With `probe: true` the probe reads `candidate.fileIndex`, else the default playable file; a
-  cached verdict with cached probe facts spends nothing. The add-on's `CheckLedger` counts a
+  cached verdict with cached probe facts spends nothing. The plugin's `CheckLedger` counts a
   probed check as one.
 
-## The add-on today (`6ebafaa`)
+## The plugin today (`6ebafaa`)
 
 - Count sorts most first are read in buckets, one per count (`count-sort.ts`); fewest first is
   newest first. The age sort is read in buckets, one per age (`age-sort.ts`). Both are newest

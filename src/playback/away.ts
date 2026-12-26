@@ -16,7 +16,7 @@
 // The notes are one stored record (`away/recent`: Scene id → when), whatever any Viewer asks for:
 // a note older than its minute leaves at the next write, at most `AWAY_KEPT` are held (the oldest
 // dropped), and a Scene is noted only once Ether has listed it for the asking Viewer. The stream
-// route's own reply is checked by Ether after the add-on answers, so without that look-up a Viewer
+// route's own reply is checked by Ether after the plugin answers, so without that look-up a Viewer
 // could have a made-up id stored. Two notes written at the same moment can lose one (read, change,
 // put back): that Play is handed the best resolution first, as at home.
 

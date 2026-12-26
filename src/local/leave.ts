@@ -19,7 +19,7 @@
 // **Missing files (ticket 08).** A file Missing but not yet past the wait still holds its Scene in
 // the library: a StashDB Scene is written again without the Local file's Available (never removed
 // for the import's exclusions), and a Local Scene is kept (the scan hides it). A Local Scene whose
-// last file is removed, with none Missing, goes from Ether; its Watch history stays in the add-on's
+// last file is removed, with none Missing, goes from Ether; its Watch history stays in the plugin's
 // store, so the same file found again (same contents, same id) brings it back.
 
 import { deleteScenes } from "../catalogue/scene-writes.ts";

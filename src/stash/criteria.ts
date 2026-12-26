@@ -1,5 +1,5 @@
 // Stash filter criteria, as StashFlow sends them (`lib/core/data/graphql/criterion_mapping.dart`),
-// turned into what the add-on can ask: Ether facets, the Viewer's own history, or StashDB inputs.
+// turned into what the plugin can ask: Ether facets, the Viewer's own history, or StashDB inputs.
 //
 // **Ether's `kinds.browse` takes facets** (`pluginitems/browse.go`): exact values, with `lo..hi`
 // ranges on number, date and duration fields and on the item's `released`, `year` and `rating`.
@@ -16,10 +16,10 @@
 //   Viewer never touched ("play count is 0") excludes the touched Scenes that fail it instead, and
 //   is refused when more of those than the 256 bound leaves room for.
 //
-// **A criterion the add-on cannot answer is refused with an error naming it**, never ignored:
+// **A criterion the plugin cannot answer is refused with an error naming it**, never ignored:
 // silently showing every Scene for "rated 3 stars or more" looked like a broken filter.
 
-/** A criterion StashFlow sent that the add-on cannot answer. */
+/** A criterion StashFlow sent that the plugin cannot answer. */
 export class UnsupportedFilter extends Error {
   readonly code: string;
   /** `sort`: a sort the server cannot answer, said as such (2026-11-25). */

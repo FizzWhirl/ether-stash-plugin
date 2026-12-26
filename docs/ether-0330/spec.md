@@ -1,4 +1,4 @@
-# Spec: what Ether v0.3.30 asks of the add-on
+# Spec: what Ether v0.3.30 asks of the plugin
 
 Labels: `ready-for-agent`
 Branch: `ether-0330` (the Run now part builds on Background work, on `main`: see Further Notes)
@@ -8,7 +8,7 @@ Tickets: `.scratch/ether-0330/issues/`.
 
 ## Problem Statement
 
-Ether v0.3.30 changes two things the add-on relies on, and live will run it soon:
+Ether v0.3.30 changes two things the plugin relies on, and live will run it soon:
 
 - **A VR Scene may not play on Direct.** Ether now leaves out of every automatic Play any Release
   it reads as 3D: by its name (SBS, OU, 3D… beside other release tags, or at the end of a file
@@ -64,12 +64,12 @@ VR Scenes on Direct
 10. As a Viewer, I want a VR Scene's stream menu unchanged, so that every Release is still offered
     by its own label.
 11. As an Owner, I want the rule for a VR Scene to come from StashDB's own Tag, not from words the
-    add-on guesses, so that it is right for every Studio and never needs a list kept.
+    plugin guesses, so that it is right for every Studio and never needs a list kept.
 12. As an Owner, I want no rewrite of the Catalogue for this, so that live is not down for a night.
 
 Run now and playback
 
-13. As a Viewer, I want my playback never slowed by the add-on's background work, so that watching
+13. As a Viewer, I want my playback never slowed by the plugin's background work, so that watching
     is smooth whatever the Owner presses.
 14. As an Owner, I want Run now to start the task I chose even while someone is watching, so that
     the button does what it says.
@@ -129,7 +129,7 @@ Run now and playback
   is ignored by a run the schedule starts, so a restart never carries it on.
 - The run's end after the Owner's task leaves the other wanted tasks to the schedule's next call
   (or within 5 s when a tick fell due while it ran, as today): at most one schedule period later.
-- Every other job answer in the add-on (the schedule, Play's preparation job, events) is unchanged:
+- Every other job answer in the plugin (the schedule, Play's preparation job, events) is unchanged:
   Ether keeps them yielding.
 
 ## Testing Decisions
@@ -155,7 +155,7 @@ Run now and playback
   only with the Owner's yes. When the opt-in lands, the VR rule above is removed.
 - Counting an untagged Scene as VR by its Studio's share of VR Scenes (Further Notes: a backup
   idea if needed).
-- Telling a VR Scene by its Releases' names or probes: Ether's reading is not the add-on's to copy.
+- Telling a VR Scene by its Releases' names or probes: Ether's reading is not the plugin's to copy.
 
 ## Further Notes
 

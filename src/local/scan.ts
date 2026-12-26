@@ -173,7 +173,7 @@ export interface ScanWarning {
   /** "" for `none-picked`. */
   root: string;
   /**
-   * `not-picked`: Ether refused the folder (`forbidden`): it is not one picked for the add-on.
+   * `not-picked`: Ether refused the folder (`forbidden`): it is not one picked for the plugin.
    * `none-picked`: no folder is picked, with only Missing (or Ignored) files stored (decision 5).
    */
   reason: "unreadable" | "empty" | "not-picked" | "none-picked";
@@ -181,9 +181,9 @@ export interface ScanWarning {
 
 /** A warning's words: the folder, and what is wrong with it. */
 export function warningText(w: ScanWarning): string {
-  if (w.reason === "none-picked") return "No folder is picked for this add-on in Ether";
+  if (w.reason === "none-picked") return "No folder is picked for this plugin in Ether";
   if (w.reason === "empty") return `${w.root} is empty`;
-  if (w.reason === "not-picked") return `${w.root} could not be read: Ether says it is not a folder picked for this add-on`;
+  if (w.reason === "not-picked") return `${w.root} could not be read: Ether says it is not a folder picked for this plugin`;
   return `${w.root} could not be read`;
 }
 
@@ -515,7 +515,7 @@ function sentenceOf(c: ScanCounts): string {
   ]);
 }
 
-/** A scan so far, in detail: a running job's line, and the finished scan's line in the add-on's log. */
+/** A scan so far, in detail: a running job's line, and the finished scan's line in the plugin's log. */
 function progressOf(run: ScanRun | ScanCounts, listing: boolean): string {
   const c = "counts" in run ? run.counts : run;
   const left = "queue" in run ? filesWaiting(run) : 0;
@@ -827,7 +827,7 @@ async function relookFiles(store: LocalFileStore, ids: string[]): Promise<[strin
 }
 
 /**
- * Every Local Scene written again, from its best present file, when the add-on writes Local Scenes
+ * Every Local Scene written again, from its best present file, when the plugin writes Local Scenes
  * in a newer `LOCAL_SCENE_SHAPE` than they were written in, while `more()` allows. True while some
  * are left for the next call. A library never scanned to the end (`fresh`) wrote its Local Scenes
  * in this shape already.

@@ -332,7 +332,7 @@ describe("a Scene Ether does not take", () => {
     failing(w, [idOf(noon)], (id) => `plugins: kind item "${id}": hints are larger than 16 KiB`);
     assert.deepEqual((await keep(w, page)).written.map((i) => i.id), [idOf(morning), idOf(evening)]);
     assert.deepEqual(titles(w), ["Evening Light", "Morning Light"]);
-    assert.ok(w.h.logs.some((l) => l.includes(idOf(noon)) && l.includes("16 KiB")), "the add-on's log names it");
+    assert.ok(w.h.logs.some((l) => l.includes(idOf(noon)) && l.includes("16 KiB")), "the plugin's log names it");
   }));
 
   const HOUR = 3_600_000;
@@ -427,7 +427,7 @@ describe("a Scene Ether does not take", () => {
   /** Another Scene of the Catalogue, StashDB's. */
   const heldBefore = (w: Install) => sceneToItem(w.db.scenes[0]!, false);
 
-  it("in time holds the walk while Ether writes nothing, and puts nothing of the add-on's own in the Catalogue", withClock(T0, async () => {
+  it("in time holds the walk while Ether writes nothing, and puts nothing of the plugin's own in the Catalogue", withClock(T0, async () => {
     const w = install();
     await w.h.kinds.upsert(KIND, [heldBefore(w)]);
     const mend = failing(w, "all", () => LATE);

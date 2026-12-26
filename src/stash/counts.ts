@@ -17,7 +17,7 @@
 // recount from Ether.
 // The counts are the library's, for every viewer: an owner's Rules are not applied.
 //
-// **A tally started partway** (the add-on updated during a full walk) is scaled by the share of
+// **A tally started partway** (the plugin updated during a full walk) is scaled by the share of
 // the walk it saw (`coverage`): a Tag's count is then an estimate. Scene lists read its unscaled
 // `share` instead and apply it to the Scenes it stands for (`estimates.ts`;
 // 2026-11-22): the scaled counts stood for StashDB's walk size, not Ether's library, and scaled
@@ -172,7 +172,7 @@ interface GenMeta {
   at: string;
   /** `TALLY_VERSION` it was counted with (absent: 1). */
   v?: number;
-  /** Ether's own count of the add-on's Scenes when a recount from it finished; absent on a walk's tally. */
+  /** Ether's own count of the plugin's Scenes when a recount from it finished; absent on a walk's tally. */
   inEther?: number;
   /** A recount from Ether (`recountStep`). */
   recount?: Recount;
@@ -396,7 +396,7 @@ export const RECOUNT_GIVE_UP_MS = 24 * 60 * 60_000;
 /**
  * Whether the tally in use should be counted again from Ether: it is an estimate (begun partway
  * through a walk), counts less than this version does (or lost its places, `promoteTally`), or no longer stands for the Catalogue
- * (`stale`; `inEther`: Ether's count of the add-on's Scenes, when known). Not while a walk counts a
+ * (`stale`; `inEther`: Ether's count of the plugin's Scenes, when known). Not while a walk counts a
  * new one, nor for a day after a recount has failed `RECOUNT_TRIES` times. One under way is carried on.
  * With no tally at all, only for a caller no walk counts for (`fromNothing`), once Ether holds a Scene.
  */

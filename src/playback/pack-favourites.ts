@@ -301,7 +301,7 @@ export async function packFavouritesWanted(host: Host, now = Date.now()): Promis
   return nextFavourite(callable(keys, await installSources(host, { stashdb: null })), s, now, RESCAN_MS) !== null;
 }
 
-/** The job's name in the add-on's log. */
+/** The job's name in the plugin's log. */
 const LOG_NAME = "Favourites' Packs";
 
 export interface PackFavouritesStep {
@@ -364,9 +364,9 @@ export async function packFavouritesStep(host: Host, now = Date.now(), stashdb?:
   const job = asJobHost(host);
   const run = runOf(body);
   const again = (progress: string, continueInMs: number): PackFavouritesStep => ({ done: false, progress, continueInMs, continuation: run });
-  if (!job.sources) return { done: true, progress: "Favourites' Packs: Ether has no indexers or debrid service for the add-on." };
+  if (!job.sources) return { done: true, progress: "Favourites' Packs: Ether has no indexers or debrid service for the plugin." };
   const limits = await limitsOf(host);
-  if (!limits.on) return { done: true, progress: "Favourites' Packs: turned off in the add-on's settings." };
+  if (!limits.on) return { done: true, progress: "Favourites' Packs: turned off in the plugin's settings." };
   if (await playBeingPrepared(job, [], now)) return again("Favourites' Packs: waiting while a Play is prepared.", YIELD_MS);
   const s = await readPackFavouritesState(job, now);
   const end = async (detail: string): Promise<PackFavouritesStep> => {

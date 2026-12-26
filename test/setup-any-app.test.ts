@@ -51,7 +51,7 @@ const kodiLists = (h: MemoryHost) => post(h, `${ADAPTER_PREFIX}/graphql`, { quer
 const resolved = (h: MemoryHost, id: string) => post(h, `/ether/v1/kinds/${KIND}/resolve`, { item: { id, level: "scene", title: "Corrupting Abstinence", fields: { stashId: id, duration: 1200 } } });
 
 describe("set-up's last two steps with Vela", () => {
-  it("a Play in Vela does both: it signs in to Ether, never to the add-on", async () => {
+  it("a Play in Vela does both: it signs in to Ether, never to the plugin", async () => {
     const h = await install();
     assert.equal(await wizard(h, "connected"), false);
     assert.equal(await wizard(h, "play"), false);

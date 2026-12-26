@@ -53,7 +53,7 @@ export type ThePornDBKeyAnswer = "accepted" | "rejected" | "not checked";
 
 /**
  * ThePornDB asked whether it accepts the saved token (`/auth/user`); null when none is saved. The Owner
- * waits on it, so it goes ahead of the add-on's own requests: `busy` only when they are far ahead already.
+ * waits on it, so it goes ahead of the plugin's own requests: `busy` only when they are far ahead already.
  */
 export async function checkThePornDBKey(host: Host): Promise<{ answer: ThePornDBKeyAnswer; why: string; busy?: true } | null> {
   const key = await readThePornDBKey(host);
@@ -66,7 +66,7 @@ export async function checkThePornDBKey(host: Host): Promise<{ answer: ThePornDB
     const waiting = thePornDBWaiting(caught);
     if (waiting) {
       const refusing = caught instanceof ThePornDBError && caught.failure === "cooling_down";
-      const what = refusing ? "ThePornDB refused too many requests" : "ThePornDB is busy with the add-on's other requests";
+      const what = refusing ? "ThePornDB refused too many requests" : "ThePornDB is busy with the plugin's other requests";
       return { answer: "not checked", ...(refusing ? {} : { busy: true as const }), why: `${what}. The token was not checked; try again in ${duration(Math.max(1000, waiting.retryInMs))}.` };
     }
     return { answer: "not checked", why: `${plainCaught(host, "ThePornDB's Test connection", caught).words}, so the token was not checked. Try again in a few minutes.` };
@@ -88,6 +88,6 @@ export async function thePornDBTestNote(host: Host): Promise<{ ok: boolean; text
   if (!checked) return null;
   if (checked.answer === "accepted") return { ok: true, text: "ThePornDB accepted the API token." };
   if (checked.answer === "rejected") return { ok: false, text: `ThePornDB rejected the API token; check it on ${THEPORNDB_KEY_PLACE}.` };
-  // Its pace taken by the add-on's own work is no fault, and nothing for the Owner to act on.
+  // Its pace taken by the plugin's own work is no fault, and nothing for the Owner to act on.
   return checked.busy ? { ok: true, text: null } : { ok: false, text: checked.why };
 }

@@ -28,7 +28,7 @@
 //   position, which a playlist changed meanwhile would make the wrong entry, and Play of it plays
 //   the StashDB Scene. Ether's state written on the hidden item after the move (from Ether's own
 //   apps) stays there: StashFlow's writes and Play are redirected, Ether's own are not.
-// - **After `FOLD_MERGE_DAYS`** the log key goes: Viewers who did not come back have the add-on's
+// - **After `FOLD_MERGE_DAYS`** the log key goes: Viewers who did not come back have the plugin's
 //   record merged alone (`expireOldest`); their Ether state stays on the hidden item.
 //
 // **When.** The task "ThePornDB Scenes into StashDB" runs once after a StashDB key is saved, while a
@@ -106,12 +106,12 @@
 // (`writeScenes`: refused, or not written in time while it writes another), or StashDB fails on that
 // Scene while it answers for another (`answersAnother`). The ThePornDB Scene stays as it is, all its
 // files and Releases with it, and is noted (`orNoted`): the next daily check covers the note, so it is tried
-// again a day later. After `MERGE_TRIES` it is left out and named in the add-on's log, its note kept as it is so that no
+// again a day later. After `MERGE_TRIES` it is left out and named in the plugin's log, its note kept as it is so that no
 // check begins its tries again or puts off the next, and tried once more every `LEFT_OUT_MS`. While Ether writes nothing, or StashDB
 // answers nothing, the step fails where it is and no try counts.
 //
 // **A Merged Scene is noted as not hidden** (`UNHIDDEN_KEY`) before it is Merged, and the note goes once it is hidden: one
-// Ether does not hide, or the add-on stopped before, is tried again as often, by the daily checks. Until it is hidden a Viewer sees both Scenes, and the old one opens and plays as StashDB's;
+// Ether does not hide, or the plugin stopped before, is tried again as often, by the daily checks. Until it is hidden a Viewer sees both Scenes, and the old one opens and plays as StashDB's;
 // never neither, as StashDB's is written first. ThePornDB's sync goes on meanwhile (`HELD_KEY` stays).
 //
 // **StashDB failing on one Studio's day** (or on pairing one Studio) leaves out the held Scenes that ask for it (`stashdb-failing.ts`), as
@@ -279,7 +279,7 @@ async function noteTwin(kv: KvService, from: string, note: Note): Promise<void> 
 /** A Merge put off, no try of it made: the next daily check covers the note, and it is tried then. */
 const putOff = (kv: KvService, from: string, note: Note, now: number) =>
   writeNote(kv, from, { ...note, at: Math.max(now, note.at + 1), ...(note.tries === undefined ? {} : { tries: Math.min(note.tries, MERGE_TRIES - 1) }) });
-/** The Merged Scenes whose items are not hidden yet: when last tried, and how often (no tries: the add-on stopped, or Ether was down, before one was made). */
+/** The Merged Scenes whose items are not hidden yet: when last tried, and how often (no tries: the plugin stopped, or Ether was down, before one was made). */
 const UNHIDDEN_KEY = "theporndb/merge/unhidden";
 const unhidden = kvRecords<Record<string, Pick<Note, "at" | "tries">>>(isKeyed, () => ({}), { dropEmpty: true });
 /** The notes, those left out at `now` not among them. */
@@ -491,7 +491,7 @@ async function hideAgain(host: Host, now: number, pass: Pass): Promise<TaskStep 
   const next = Object.entries(await unhidden.read(host.kv, UNHIDDEN_KEY)).find(([, e]) => !e.tries || (e.at <= (pass.checkedAt ?? 0) && !givenUp(e, now)));
   if (!next) return null;
   const [id] = next;
-  // One noted and then not Merged, the add-on stopped between the two, still shows as it should.
+  // One noted and then not Merged, the plugin stopped between the two, still shows as it should.
   const item = (await mergedInto(host.kv, [id])).has(id) ? await keptThePornDBItem(host, id) : null;
   if (item) await hideMerged(host, item, now, true);
   else await noLongerUnhidden(host.kv, id);
@@ -518,7 +518,7 @@ const asked = <T>(call: () => T | Promise<T>): Promise<T | null> => Promise.reso
 const tried = (call: () => unknown): Promise<boolean> => Promise.resolve().then(call).then(() => true, () => false);
 
 /**
- * Move one Viewer's history of these Merges into the StashDB Scenes: the add-on's records, and,
+ * Move one Viewer's history of these Merges into the StashDB Scenes: the plugin's records, and,
  * when `withEtherStores` (a request of theirs), Ether's plays, ratings, favourites and playlist
  * entries. Each Merge is moved once: the StashDB Scene's record notes it (`mergedFrom`) in the
  * write that moves it. False when Ether could not answer: tried again on their next request.
@@ -558,7 +558,7 @@ async function moveFor(host: Host, viewer: string, merges: Merge[], withEtherSto
   await state.amend(changes);
   for (const m of merges) await moveVersion(host.kv, viewer, m.from, m.to);
   if (!ether || !kinds) return true;
-  // Ether's own: a rating best-effort, as the fold's is; the add-on's record above stands either way.
+  // Ether's own: a rating best-effort, as the fold's is; the plugin's record above stands either way.
   for (const [id, rating] of rate) await ether.rate(id, rating).catch(() => undefined);
   const starred = merges.filter((m) => shared.get(m.from)?.favorite);
   if (starred.length > 0 && kinds.favorite) {
@@ -632,7 +632,7 @@ function expiryAt(log: Log): number | null {
 
 /**
  * The oldest log key, all its Merges older than `FOLD_MERGE_DAYS`: Viewers who have not moved them
- * have the add-on's record merged alone (a job cannot reach Ether's stores), and the key goes. The
+ * have the plugin's record merged alone (a job cannot reach Ether's stores), and the key goes. The
  * hidden items stay, with Ether's state of them. Answers how many Merges it held.
  */
 async function expireOldest(host: Host, log: Log): Promise<number> {

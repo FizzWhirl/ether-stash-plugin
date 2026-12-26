@@ -1,4 +1,4 @@
-// What the add-on takes from Ether v0.3.19 (2026-11-24): the Scene's running time on Play's sources
+// What the plugin takes from Ether v0.3.19 (2026-11-24): the Scene's running time on Play's sources
 // (#712), searches that answer with the fastest indexers (#733), Usenet checks from jobs within a
 // daily allowance (#735), and a prewarmed Scene's first torrent probed for its running time.
 

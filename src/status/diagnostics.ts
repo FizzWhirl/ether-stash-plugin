@@ -284,7 +284,7 @@ export interface DiagnosticsPage {
     scan: Row[];
     storage: Row[];
     prefixes: { key: string; label: string; keys: string; size: string }[];
-    /** The add-on's other pages. */
+    /** The plugin's other pages. */
     pages: PageRow[];
   };
 }

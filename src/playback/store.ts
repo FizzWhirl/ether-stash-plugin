@@ -33,7 +33,7 @@ import { PutAside } from "./put-aside.ts";
 import { debridTorrent, hashText, keptKeyOf, type Candidate } from "./search.ts";
 import { startsAtOnce } from "./readiness.ts";
 
-/** What the add-on remembers about one Scene. */
+/** What the plugin remembers about one Scene. */
 export interface SceneReleases {
   /** Best first; empty when the last search found nothing. */
   releases: Candidate[];
@@ -50,7 +50,7 @@ export interface SceneReleases {
    * Absent: never searched.
    */
   searchedAt?: number;
-  /** When the add-on last handed these Releases to Ether (ms), for the 15-minute rule. */
+  /** When the plugin last handed these Releases to Ether (ms), for the 15-minute rule. */
   servedAt?: number;
   /** The last search failed (indexers unreachable), as opposed to finding nothing. */
   failed?: boolean;

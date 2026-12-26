@@ -1,5 +1,5 @@
 // Measures what each kind of plugin-storage record costs, with realistic records written through
-// the add-on's own stores, on the memory host (whose `kv.usage()` sums as Ether's does: stored
+// the plugin's own stores, on the memory host (whose `kv.usage()` sums as Ether's does: stored
 // bytes plus 256 per key). Run: `node scripts/measure-storage.ts`.
 
 import { createHash } from "node:crypto";
@@ -127,7 +127,7 @@ for (const r of rows) console.log(pad(r.what, 62) + pad(r.unit, 16) + r.bytes);
 // Headroom: 50,000 Scenes searched (half with 5 Releases, a quarter with 1, a quarter nothing
 // found; one in ten with 20 put aside), 60,000 images seen, and 10 Viewers who each watched
 // 2,000 Scenes, starred 300 Performers, rated 100 and saved 20 presets. Everything is written
-// through the add-on's own stores, so the caps apply as they would in Ether.
+// through the plugin's own stores, so the caps apply as they would in Ether.
 {
   const host = new MemoryHost();
   const store = new ReleaseStore(host);

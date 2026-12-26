@@ -68,7 +68,7 @@ describe("with no folder picked", () => {
     const p = await page(setup());
     assert.deepEqual(panels(p), ["Your own files"]);
     const text = words(panel(p, "Your own files"));
-    assert.match(text, /Videos from the folders you pick for this add-on in Ether\. They are only ever read, never changed\. A video that matches a Catalogue Scene plays from disk first\./);
+    assert.match(text, /Videos from the folders you pick for this plugin in Ether\. They are only ever read, never changed\. A video that matches a Catalogue Scene plays from disk first\./);
     assert.match(text, /Folders this plugin can read/);
   });
 });

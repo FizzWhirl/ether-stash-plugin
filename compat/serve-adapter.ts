@@ -46,7 +46,7 @@ const items: KindItemInput[] = scenes.map((s) => sceneToItem(s, false));
 
 const host = new MemoryHost();
 for (const [key, value] of countRecords(items)) await host.kv.put(key, value);
-// A Group of this add-on's own (`groups.ts`): the Scenes trending on StashDB.
+// A Group of this plugin's own (`groups.ts`): the Scenes trending on StashDB.
 await host.kv.put("catalogue/trending", JSON.stringify({ at: Date.now(), tried: Date.now(), ids: items.map((i) => i.id) }));
 const h = host as unknown as Record<string, unknown>;
 const ether = etherBrowse(items);

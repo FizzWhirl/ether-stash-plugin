@@ -53,5 +53,5 @@ STASH_SECRET=compat compat/run-stashflow.sh <StashFlow checkout> http://127.0.0.
 
 The parity baseline lists the known differences, one per line, exactly as `parity.ts` prints them
 (`--update` rewrites it). A line it reports as gone comes out of the baseline; a new one is either
-fixed in the adapter or, when the add-on has nothing behind the field (Images, galleries, files on
+fixed in the adapter or, when the plugin has nothing behind the field (Images, galleries, files on
 disk), added with the reason in the commit.

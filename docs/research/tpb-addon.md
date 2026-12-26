@@ -32,7 +32,7 @@ page's "backend torrents for a scene" and the timings below).
 Example: `EvilAngel 26 11 19 Simon Kitty XXX 1080p MP4-WRB [XC]` with its info hash
 (fixture `test/fixtures/tpb-addon-2026-11-20/`). `[XC]` is XXXClub's uploader tag.
 
-It only knows Scenes it has matched, mostly recent ones. The add-on uses it in `resolve`
+It only knows Scenes it has matched, mostly recent ones. The plugin uses it in `resolve`
 (`src/hints/tpb.ts`): a matching torrent is handed to Ether first, with no search
 ([ADR-0001](../adr/0001-stashdb-catalogue-ether-sources.md), amended).
 

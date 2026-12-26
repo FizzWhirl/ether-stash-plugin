@@ -1,4 +1,4 @@
-// The add-on package: the one list of files Ether installs, written as a `.etherpkg`, and
+// The plugin package: the one list of files Ether installs, written as a `.etherpkg`, and
 // Ether's own install check run over exactly those files.
 //
 // Ether refuses an install whose copy or settings break its rules (sentence case, one-sentence
@@ -9,7 +9,7 @@
 // and fails reading a `node_modules` there.
 //
 // The Ether binary is `$ETHER_BIN`, else `~/.ether-test/bin/ether` where there is one, else `ether` on the PATH. Build it from the Ether this
-// add-on targets (`.github/ether-release`).
+// plugin targets (`.github/ether-release`).
 //
 // Usage:
 //   node scripts/package.mjs check            # Ether's install check over the package
@@ -23,13 +23,13 @@ import { fileURLToPath } from "node:url";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
-/** Every file the installed add-on needs, relative to the repo root. */
+/** Every file the installed plugin needs, relative to the repo root. */
 export const PACKAGE_FILES = ["manifest.json", "settings.schema.json", "dist/plugin.js", "assets/stash.png", "assets/stash.svg", "NOTICE"];
 
 function run(cmd, args, opts = {}) {
   const r = spawnSync(cmd, args, { stdio: "inherit", ...opts });
   if (r.error?.code === "ENOENT") {
-    console.error(`${cmd} not found. Set ETHER_BIN to an Ether binary built from the Ether this add-on targets.`);
+    console.error(`${cmd} not found. Set ETHER_BIN to an Ether binary built from the Ether this plugin targets.`);
     process.exit(1);
   }
   if (r.status !== 0) process.exit(r.status ?? 1);

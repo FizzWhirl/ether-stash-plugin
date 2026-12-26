@@ -206,7 +206,7 @@ describe("the evaluation action", () => {
     assert.equal((answer.body as { error: { code: string } }).error.code, "ai_unavailable");
   });
 
-  it("has no route in the add-on", async () => {
+  it("has no route in the plugin", async () => {
     const response = await handle({ method: "POST", path: AI_EVAL_PATH, body: {} }, new MemoryHost());
     assert.equal(response.status, 404);
   });

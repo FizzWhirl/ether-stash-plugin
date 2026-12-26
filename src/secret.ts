@@ -1,4 +1,4 @@
-// The add-on's saved keys, as Ether answers for them.
+// The plugin's saved keys, as Ether answers for them.
 
 import { reasonOf } from "./ether-error.ts";
 import type { Host } from "./host.ts";

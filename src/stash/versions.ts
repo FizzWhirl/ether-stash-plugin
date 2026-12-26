@@ -9,7 +9,7 @@
 //
 // **A choice no longer offered is ignored**: a Local file no longer the Scene's, a Release Ether
 // failed or no longer stored. Picking another version replaces the choice. Otherwise a
-// pick stays (grilling decision 24): Ether tells the add-on nothing when a named source fails to
+// pick stays (grilling decision 24): Ether tells the plugin nothing when a named source fails to
 // open. **A pick that fails falls back** on the ticket FindScene mints (`fallback: true`,
 // ether#895): Ether tries the other versions. Minted during an adapter request, the ticket is served
 // under the adapter's own mount (`/stash/.ether-media/…`, Ether v0.4.1-beta.2), so a proxy that

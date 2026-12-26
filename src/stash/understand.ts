@@ -3,7 +3,7 @@
 // `Riley Reid lesbian threesome` should find Riley Reid's Scenes tagged Lesbian and Threesome,
 // not Scenes whose title holds all four words. Ether's own natural-language catalogue search
 // cannot be used: its interpreter is an owner API over Ether's movie catalogue, and a plugin has
-// no host call to Ether's LLM (`internal/plugins/hosted.go`, v0.3.17). So the add-on reads the
+// no host call to Ether's LLM (`internal/plugins/hosted.go`, v0.3.17). So the plugin reads the
 // phrase itself, with no LLM:
 //
 // - **Known names by longest match.** Runs of up to four words are looked up in StashDB, all in

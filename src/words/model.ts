@@ -1,4 +1,4 @@
-// The owner's language model (`ether.ai.complete`, Ether v0.3.18, #669 and #702), as the add-on
+// The owner's language model (`ether.ai.complete`, Ether v0.3.18, #669 and #702), as the plugin
 // uses it: from the learning job (`learn.ts`), and
 // once, briefly, inside a poor StashFlow Scene search (`inline.ts`).
 //
@@ -7,11 +7,11 @@
 // and declared scheduled routes. A viewer's or client's request (`/ether/v1/frontend/…`, views,
 // health) is refused with `forbidden`, except an interactive search route when the manifest
 // declares `permissions.ai: "complete+search"` (#702): for a frontend adapter, a subpath listed in
-// its `searchPaths` (this add-on lists `/graphql`), and then only a call carrying a non-empty
+// its `searchPaths` (this plugin lists `/graphql`), and then only a call carrying a non-empty
 // `searchQuery` (a GraphQL POST has no `?q=` Ether could read). Such calls have their own bucket
 // (10 a minute per plugin and viewer, not the plugin's 20), a 20 s ceiling, and a 10-minute cache
 // per query and question. Ether cannot tell a search from any other operation on `/graphql`, so
-// the add-on keeps the rule itself: it asks there only for a StashFlow `FindScenes` on page 1 that
+// the plugin keeps the rule itself: it asks there only for a StashFlow `FindScenes` on page 1 that
 // the rules left words in and that found few Scenes (`inline.ts`). Every other operation, Kodi's
 // add-on and later pages only read what was learned from plugin storage.
 //
@@ -35,7 +35,7 @@
 // (`servicePrelude`, `internal/plugins/wasm/js.go`): `not_configured` (no model set up),
 // `forbidden` (no grant, or a refused path), `rate_limited`, `invalid_input`, `invalid_output`,
 // `timeout`, `unavailable`. A host with no `ai` service (a test's; Ether defines it for every
-// add-on) is treated like `not_configured`, silently.
+// plugin) is treated like `not_configured`, silently.
 //
 // **What is sent:** only the words of a search or description and candidate names drawn from the
 // library. Never a viewer, a key, a Release or an NZB link.
@@ -162,9 +162,9 @@ export function failureText(failure: ModelFailure): string {
     case "not_configured":
       return "No language model is set up in Ether. Set one up in Ether's settings, then try again.";
     case "forbidden":
-      return "Ether did not allow this add-on to use the language model (check the add-on's AI permission).";
+      return "Ether did not allow this plugin to use the language model (check the plugin's AI permission).";
     case "rate_limited":
-      return "The language model is busy with this add-on's other requests (20 a minute at most). Try again in a minute.";
+      return "The language model is busy with this plugin's other requests (20 a minute at most). Try again in a minute.";
     case "timeout":
       return "The language model took longer than 30 seconds. It is asked again at the next run.";
     case "invalid_output":

@@ -589,7 +589,7 @@ function finish(state: CatalogueState, run: Run, now: string, filters: Catalogue
 }
 
 /**
- * How many Scenes Ether holds for the add-on, by its own tally: the `total` of a `kinds.items`
+ * How many Scenes Ether holds for the plugin, by its own tally: the `total` of a `kinds.items`
  * page of one item (`KindItems`, `internal/pluginitems/store.go`; a sum over `plugin_item_tally`,
  * `countKindItems`, `sync.go`, v0.4.1). Local Scenes are among them, and a Scene removed is not.
  * Null when Ether does not say.
@@ -697,7 +697,7 @@ export async function catalogueStep(given: Host, options: JobOptions = {}): Prom
   // Another's tally stands there when the Scene counts task took over meanwhile (`stashDbCounts`).
   const anothers = counting?.recount !== undefined || (run.tally?.next !== undefined && run.tally.next !== counting?.at);
   if (walkingAll && (restarted || run.tally?.gen !== "next" || !counting || anothers)) {
-    // Count this walk's Scenes afresh; from partway when the add-on was updated during it.
+    // Count this walk's Scenes afresh; from partway when the plugin was updated during it.
     const at = now();
     await startTally(host.kv, run.cursor === null && run.counts.upserted === 0, expectedScenes(run, limit), at).catch(() => undefined);
     run.tally = { gen: "next", delta: emptyTally(expectedScenes(run, limit)), calls: 0, next: at };

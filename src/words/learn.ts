@@ -99,7 +99,7 @@ export async function runWordsNow(host: Host, now = Date.now()): Promise<boolean
   return true;
 }
 
-/** Its name in the add-on's log. */
+/** Its name in the plugin's log. */
 const LOG_NAME = "Search words";
 
 export interface JobReply {

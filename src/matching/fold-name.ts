@@ -1,4 +1,4 @@
-// Names and titles as the add-on compares them across sources (ThePornDB's with StashDB's): a
+// Names and titles as the plugin compares them across sources (ThePornDB's with StashDB's): a
 // Studio's or Tag's name and a Scene's title with case, accents and punctuation aside (`plain`), a
 // Performer's with their words kept apart (`personName`). The older matching code keeps its own
 // (`stash/understand.ts` `fold`, the `squash` copies), which this does not change.

@@ -35,7 +35,7 @@ const idOf = (n: number) => `01a1ed63-d704-70ef-8609-${n.toString(16).padStart(1
 const TAILSCALE = "http://media.tail0000.ts.net:32720";
 const stream = (host: MemoryHost, origin: string, id = ID) =>
   stashRoute(host, { method: "GET", path: `/scene/${id}/stream`, headers: { "X-Ether-Origin": origin, "X-Ether-Viewer": "7" } });
-/** What the add-on keeps of Plays from away: its storage keys, and their bytes. */
+/** What the plugin keeps of Plays from away: its storage keys, and their bytes. */
 const kept = (host: MemoryHost) => {
   const keys = host.kv.list("away/") as string[];
   return { keys: keys.length, bytes: keys.reduce((sum, k) => sum + String(host.kv.get(k) ?? "").length, 0) };
@@ -78,7 +78,7 @@ describe("away from home", () => {
   });
 
   // #207: a key for each Scene asked for from away, written before Ether had checked the Scene,
-  // let any Viewer use up the add-on's 10,000 storage keys with made-up ids.
+  // let any Viewer use up the plugin's 10,000 storage keys with made-up ids.
   it("keeps nothing for a Scene the Viewer cannot see, or one that does not exist", async () => {
     const { host, item, ether } = await setUp();
     for (let n = 1; n <= 30; n++) await stream(host, TAILSCALE, idOf(n));

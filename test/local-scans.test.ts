@@ -125,7 +125,7 @@ describe("a folder of more than 1,000 files", () => {
 describe("starting a scan", () => {
   it("starts from the Local library page's Scan now", async () => {
     const { host } = setup({ "a.mp4": video() });
-    await localScanWanted(host, T0); // a background route: the add-on learns its picked folder
+    await localScanWanted(host, T0); // a background route: the plugin learns its picked folder
     const spec = JSON.stringify((await page(host)).spec);
     assert.ok(spec.includes(`"action":"${LOCAL_SCAN_ACTION}"`), "the page has a Scan now button");
     const started = await handle({ method: "POST", path: `/ether/action/${LOCAL_SCAN_ACTION}`, body: {} }, host);
@@ -165,7 +165,7 @@ describe("starting a scan", () => {
     const { host } = setup({ "a.mp4": video() });
     (host as unknown as Record<string, unknown>).folders = undefined;
     const started = (await handle({ method: "POST", path: `/ether/action/${LOCAL_SCAN_ACTION}`, body: {} }, host)).body as unknown as { toast?: { text: string } };
-    assert.equal(started.toast?.text, "Could not start: something went wrong in the add-on.");
+    assert.equal(started.toast?.text, "Could not start: something went wrong in the plugin.");
     assert.ok(host.logs.some((l) => l.includes("folders service missing")), "the log has the whole error");
     const step = await localScanStep(host).catch((caught: Error) => ({ done: true, progress: caught.message }));
     assert.equal(step.done, true);
@@ -198,7 +198,7 @@ describe("the Local library page", () => {
 
   it("says when nothing has been scanned yet", async () => {
     const { host } = setup({});
-    await localScanWanted(host, T0); // a background route: the add-on learns its picked folder
+    await localScanWanted(host, T0); // a background route: the plugin learns its picked folder
     const p = await page(host);
     assert.equal(typeof (await handle({ method: "GET", path: LOCAL_LIBRARY_PAGE }, host)).body, "object");
     assert.match(value(p, "last"), /Not scanned yet/);

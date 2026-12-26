@@ -73,7 +73,7 @@ export interface Candidate {
    * An NZB's state (`readiness.ts`): *good* when Ether found its articles (`usenetOk`, only ever
    * true: a bad NZB is put aside, not kept), at `usenetCheckedAt` (ms); *couldn't be checked* from
    * `usenetMissedAt` (ms), a finished check pass having kept it without reaching it; else never
-   * checked. The add-on's own: never handed to Ether (`withoutState`).
+   * checked. The plugin's own: never handed to Ether (`withoutState`).
    */
   usenetOk?: boolean;
   usenetCheckedAt?: number;

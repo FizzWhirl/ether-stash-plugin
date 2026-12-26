@@ -1,4 +1,4 @@
-// Every job the add-on starts has a name in Ether's Background jobs (ether-0328 spec, "Job labels";
+// Every job the plugin starts has a name in Ether's Background jobs (ether-0328 spec, "Job labels";
 // Ether #974, v0.3.28): the fixed jobs by their name, a Play's by its Scene. Without a label
 // Background jobs shows the route ("/ether/job/prepare"). The jobs started by the Local library,
 // the words, the feed, prewarming and favourites' packs are checked beside their own tests.
@@ -59,8 +59,8 @@ describe("the jobs' names in Background jobs", () => {
     assert.ok(new TextEncoder().encode(title).length <= JOB_LABEL_MAX_BYTES);
   });
 
-  it("has a name for every job route the add-on can start", async () => {
-    // The job routes are the `/ether/job/<name>` paths the add-on's source names (its test doubles aside).
+  it("has a name for every job route the plugin can start", async () => {
+    // The job routes are the `/ether/job/<name>` paths the plugin's source names (its test doubles aside).
     const src = new URL("../src/", import.meta.url);
     const files = (await readdir(src, { recursive: true })).filter((f) => f.endsWith(".ts") && !f.startsWith("testing"));
     const routes = new Set<string>();

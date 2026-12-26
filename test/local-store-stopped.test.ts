@@ -1,4 +1,4 @@
-// A Local file moved from one Scene to another while the add-on is stopped (or storage fails) at any of
+// A Local file moved from one Scene to another while the plugin is stopped (or storage fails) at any of
 // its writes: the file is always one Scene's, and moving it again ends as it would have.
 
 import assert from "node:assert/strict";

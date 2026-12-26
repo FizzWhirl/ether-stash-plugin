@@ -5,7 +5,7 @@ Started 2026-12-02, from an architecture review of `src/playback/` (main at abe4
 ## Goal
 
 A Scene plays as quickly as it can, ideally first time, and when a Release fails, Ether moves to
-the next. The add-on hands Ether everything at once in a sensible order and spends Usenet checks
+the next. The plugin hands Ether everything at once in a sensible order and spends Usenet checks
 only on deciding that a Scene is Available. The playback modules are rebuilt so each rule lives in
 one place: what a Release's state is, what is put aside, what a check's verdict does, when a Scene
 is Available, and what a write to the Release store keeps.
@@ -56,7 +56,7 @@ frontend-adapters.md, runtime.md).
   output switches at the playhead with no break; a direct-play byte range switches too but the
   player must restart (409 "source changed"). **A frontend adapter's stream (StashFlow) has none**:
   it is a plain byte server (`frontendadapter/media.go:215`).
-- StashFlow's "Direct" and the add-on's "HLS" entries both read the raw file by range today: the
+- StashFlow's "Direct" and the plugin's "HLS" entries both read the raw file by range today: the
   `.m3u8` links redirect to the file.
 - A pending resolve's job is foreground: its `usenet_check` spends only the 20 a minute. Owner and
   scheduled jobs are background calls and spend the daily allowance (~20 uncached a UTC day, #735)
@@ -84,8 +84,8 @@ Recorded in the `ether-plugins` skill (sources.md, the `usenet_check` entries).
   true`, for its 15 minutes.
 - **A check naming a file Ether cannot find fails as "not available yet"** (index 999, or a name no
   posted file has: `ErrWrongContent` wraps `ErrNotAvailable`), the same text as Ether not able to
-  check at all, which the add-on reads as "stop checking for this job" (`CANNOT_CHECK`). The
-  add-on's names come from Ether's own listing (`release_files` lists `StableName`, which the check
+  check at all, which the plugin reads as "stop checking for this job" (`CANNOT_CHECK`). The
+  plugin's names come from Ether's own listing (`release_files` lists `StableName`, which the check
   accepts), and Play names the file the same way (index and name; an archive member by its
   volume's index), so the check's verdict and Play's playback failure share one key.
 
@@ -139,7 +139,7 @@ Recorded in the `ether-plugins` skill (sources.md, the `usenet_check` entries).
     made leaves as *couldn't be checked*; a Scene that stops being Available queues its unchecked
     versions again.
 14. **Upstream request:** a frontend adapter's media reply may ask for Ether's HLS playback session,
-    so StashFlow gets the mid-stream switch the other players have. The add-on would aim to serve
+    so StashFlow gets the mid-stream switch the other players have. The plugin would aim to serve
     both StashFlow's Direct (its default) and its HLS entries through it; whether Direct does is
     decided once start time and StashFlow's player can be measured on live. Neutral wording; the
     Owner says yes before it is filed.
@@ -208,7 +208,7 @@ Recorded in the `ether-plugins` skill (sources.md, the `usenet_check` entries).
     set, 30 min inside one. Amends decision 7's table. (Owner, 2026-12-04.)
 37. **Which file of a failed NZB:** a Scene holding one file of the NZB Ether names puts that file
     aside by decision 36; one holding several, when the id carries `:file:`, puts each aside for
-    30 min. The add-on does not rebuild Ether's `ReleaseTarget` hash. (Owner, 2026-12-04.)
+    30 min. The plugin does not rebuild Ether's `ReleaseTarget` hash. (Owner, 2026-12-04.)
 38. **`failedNotHeld` is unchanged:** the whole NZB, 30 min. (Owner, 2026-12-04.)
 39. **A file inside an archive set still gets no background check**; Play decides. Its check could
     only put the set aside early, for 30 min, since no probe reads its running time and the Pack

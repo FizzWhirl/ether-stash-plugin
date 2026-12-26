@@ -1,9 +1,9 @@
 // Ether's browse, modelled on one item (#159): the one place that says whether an item is in a
 // browse's list, as Ether's `pluginitems/browse.go` decides it. Ether stays the authority (ADR
-// 0003); this is for the lists the add-on walks itself (`paging.ts`), the saved-filter check of
+// 0003); this is for the lists the plugin walks itself (`paging.ts`), the saved-filter check of
 // newly written Scenes (`scene-finder.ts`) and the memory host's fake browse.
 //
-// A query reaches Ether in its own shape (`forEther`); the add-on's own lists match the query in
+// A query reaches Ether in its own shape (`forEther`); the plugin's own lists match the query in
 // that shape too (`etherShape`), but without `rangesAsExclusions`, which is for Ether's speed only
 // and writes open ranges a match does not read.
 //
@@ -29,7 +29,7 @@ export function itemValues(item: BrowseItem, field: string): string[] {
   return list.map((x) => (typeof x === "object" && x !== null ? String((x as { name?: unknown }).name ?? "") : String(x)));
 }
 
-/** The add-on's query in Ether's shape: ages written as fields (`writeAges`), its any-of groups as Ether's `anyGroups` list. */
+/** The plugin's query in Ether's shape: ages written as fields (`writeAges`), its any-of groups as Ether's `anyGroups` list. */
 export function etherShape(asked: KindBrowseQuery): EtherBrowseQuery {
   const q = writeAges(asked);
   const { anyGroups = {}, anyOf = [], ...rest } = q;
@@ -43,7 +43,7 @@ export function etherShape(asked: KindBrowseQuery): EtherBrowseQuery {
 
 /**
  * The query as Ether takes it: `etherShape`, and beside an age no field's number range stays in
- * `facets` (`rangesAsExclusions`): every browse of the add-on's goes through here, whatever put the
+ * `facets` (`rangesAsExclusions`): every browse of the plugin's goes through here, whatever put the
  * age or the range there.
  */
 export function forEther(asked: KindBrowseQuery): EtherBrowseQuery {
@@ -85,7 +85,7 @@ export function facetTest<I extends BrowseItem>(q: EtherBrowseQuery, values: (it
     blank.every(([f, isEmpty]) => (values(item, f).filter((v) => v !== "").length === 0) === isEmpty);
 }
 
-/** The add-on's query's facets as a test on one item, as the add-on asked it (`etherShape`). */
+/** The plugin's query's facets as a test on one item, as the plugin asked it (`etherShape`). */
 export function matcher(asked: KindBrowseQuery): (item: BrowseItem) => boolean {
   return facetTest(etherShape(asked));
 }
