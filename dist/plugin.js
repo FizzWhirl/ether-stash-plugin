@@ -21967,7 +21967,7 @@ Answer with the JSON object only.` }
     let last = null;
     return {
       async indexed(filter, criteria, heard) {
-        if (groupsAsked(criteria) || !await indexAnswersLists(host)) return null;
+        if (groupsAsked(criteria) || !await indexAnswersLists(host) || await asksThePornDB(host)) return null;
         return indexedPage({
           host,
           filter,
@@ -22068,7 +22068,7 @@ Answer with the JSON object only.` }
     held2.at = Date.now();
     return held2.yes;
   }
-  var ETHERS, countedFieldsOf, idsKnown;
+  var ETHERS, asksThePornDB, countedFieldsOf, idsKnown;
   var init_scene_finder = __esm({
     "src/stash/scene-finder.ts"() {
       "use strict";
@@ -22098,6 +22098,7 @@ Answer with the JSON object only.` }
       init_tag_ids();
       init_title_search();
       ETHERS = /* @__PURE__ */ new Set(["availability", LOCAL_FILE_FIELD, LOCAL_SCENE_FIELD]);
+      asksThePornDB = (host) => readThePornDBKey(host).then(async (key) => key !== null && await thePornDBOn(host), () => true);
       countedFieldsOf = (asked2, featured) => {
         const q = agesCounted(asked2, featured);
         const keys = [q.facets, q.allFacets, q.excludeFacets].flatMap((m) => Object.keys(m ?? {})).map((k) => k === "released" ? "year" : k === "duration" ? "length" : k);

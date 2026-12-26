@@ -19,7 +19,7 @@ import { hidingStamp } from "../local/hidden.ts";
 import { LOCAL_SCENE_FIELD } from "../local/scenes.ts";
 import { preparesAhead, queueItemsForPrewarm } from "../playback/prewarm-queue.ts";
 import { performerTwins } from "../theporndb/performer-pair-store.ts";
-import { readThePornDBKey } from "../theporndb/key.ts";
+import { readThePornDBKey, thePornDBOn } from "../theporndb/key.ts";
 import { studioTwins } from "../theporndb/stashdb-lists.ts";
 import { agesCounted } from "./age-query.ts";
 import { etherShape, queryMatches } from "./browse-match.ts";
@@ -78,7 +78,8 @@ type Heard = (q: string, meant: Understood | null) => void;
 export interface SceneFinder {
   /**
    * A page from the Scene index, over every Scene of the sources walked, held or not
-   * (`index-list.ts`); null when Ether answers the list (`onlyEther`), or the index is not filled yet.
+   * (`index-list.ts`); null when Ether answers the list (`onlyEther`), the index is not filled yet,
+   * or ThePornDB is on: the index has not its Scenes, which a list finds by asking it (#230).
    */
   indexed(filter: FindFilter, criteria: Record<string, unknown>, heard?: Heard): Promise<IndexedPage | null>;
   /**
@@ -133,7 +134,7 @@ export function sceneFinder(host: Host, viewer: FinderViewer, known: FinderKnown
   let last: ScenePlan | null = null;
   return {
     async indexed(filter, criteria, heard) {
-      if (groupsAsked(criteria) || !(await indexAnswersLists(host))) return null;
+      if (groupsAsked(criteria) || !(await indexAnswersLists(host)) || (await asksThePornDB(host))) return null;
       return indexedPage({
         host,
         filter,
@@ -223,6 +224,9 @@ export function sceneFinder(host: Host, viewer: FinderViewer, known: FinderKnown
 
 /** What only Ether holds of a Scene, or changes there from hour to hour: whether it is Available, and the Owner's own files. */
 const ETHERS = new Set(["availability", LOCAL_FILE_FIELD, LOCAL_SCENE_FIELD]);
+
+/** ThePornDB's token is saved and its card on; also when that cannot be told. */
+const asksThePornDB = (host: Host): Promise<boolean> => readThePornDBKey(host).then(async (key) => key !== null && (await thePornDBOn(host)), () => true);
 
 /**
  * Whether Ether answers this list, not the Scene index: one of what only it holds, every Scene of which is held, or a
