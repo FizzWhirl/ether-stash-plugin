@@ -1,6 +1,6 @@
-// Which of ThePornDB's sites its walk asks for Scenes, and as which lists (ADR-0010; docs/scene-index/spec.md,
-// "Filling it"). Pure: `index-walk.ts` reads the list of sites and keeps it, 1,000 a key, until every
-// one is known.
+// Which of ThePornDB's sites its walk asks for Scenes, and as which lists, and what is kept of each site
+// (ADR-0010; docs/scene-index/spec.md, "Filling it"). Pure: `index-studios.ts` reads the list of sites and
+// keeps it, 1,000 a key, until every one is known.
 //
 // - **A clip platform** is told by structure alone, as `keep.ts` tells one, but with every site known: a
 //   parent or network at least `PLATFORM_SITES` sites are named after with a colon, and more than half of all
@@ -14,18 +14,17 @@
 // - **A site under nobody and with nobody under it** may be a single creator's own, which its first
 //   page says (`single-creator.ts`): `ListKind` "c".
 
-import { fnv1a } from "../local/store.ts";
 import { plain } from "../matching/fold-name.ts";
 import type { TpdbSite } from "./client.ts";
 
 /** Sites named after it that make a parent or network a clip platform, when they are most of its sites. */
 export const PLATFORM_SITES = 10;
 
-/** Sites others are named after with a colon, by ThePornDB number. */
-export type Named = Record<string, { uuid: string | null; name: string }>;
+/** Parents and networks by ThePornDB number (base 36): their UUID and name. */
+export type Above = Record<string, [uuid: string, name: string]>;
 
-/** What tells a site by its UUID in a few bytes: 32 bits, one in 100,000 told wrongly among 40,000 creators'. */
-export const siteHash = (uuid: string): string => fnv1a(uuid.toLowerCase()).toString(36);
+/** What tells a site by its UUID in fewer bytes: its last 48 bits, which are random. */
+const siteId = (uuid: string): string => uuid.slice(-12).toLowerCase();
 
 /** Whose name a site has before a colon, plain: `ManyVids: <creator>`. Null without one. */
 export function prefixOf(name: string): string | null {
@@ -33,20 +32,26 @@ export function prefixOf(name: string): string | null {
   return colon > 0 ? plain(name.slice(0, colon)) || null : null;
 }
 
-const above = (site: TpdbSite): [number, TpdbSite | null | undefined][] =>
-  ([[site.parent_id, site.parent], [site.network_id, site.network]] as const).map(([id, up]) => [Number(id ?? up?.id ?? 0) || 0, up]);
+/** The numbers of a site's parent and network, 0 for none or itself; those that say their name are added to `above`. */
+function upOf(site: TpdbSite, above: Above): [parent: number, network: number] {
+  const number = (id: number | null, up: TpdbSite | null | undefined): number => {
+    const n = Number(id ?? up?.id ?? 0) || 0;
+    if (n === site.id) return 0;
+    if (n !== 0 && up?.uuid) above[n.toString(36)] ??= [up.uuid.toLowerCase(), up.name];
+    return n;
+  };
+  return [number(site.parent_id, site.parent), number(site.network_id, site.network)];
+}
 
 /**
- * A site as it is kept until all are read: `<number>.<parent>.<network>.<named after>.<siteHash>`, the
- * numbers in base 36 and 0 for none; the hash only of one not named after another. Whom it is
- * named after is added to `named`.
+ * A site as it is kept until all are read: `<number>.<parent>.<network>.<named after>.<siteId>`, the
+ * numbers in base 36 and 0 for none. Its parent and network are added to `above`.
  */
-export function siteRow(site: TpdbSite, named: Named): string {
+export function siteRow(site: TpdbSite, above: Above): string {
   const prefix = prefixOf(site.name);
-  const ups = above(site).map(([id, up]) => [id === site.id ? 0 : id, up] as const);
-  const after = prefix === null ? undefined : ups.find(([id, up]) => id !== 0 && up && plain(up.name) === prefix);
-  if (after) named[after[0]] ??= { uuid: after[1]!.uuid?.toLowerCase() ?? null, name: after[1]!.name };
-  return `${[site.id, ups[0]![0], ups[1]![0], after?.[0] ?? 0].map((x) => x.toString(36)).join(".")}.${after ? "" : siteHash(site.uuid)}`;
+  const ups = upOf(site, above);
+  const after = prefix === null ? 0 : (ups.find((n) => n !== 0 && plain(above[n.toString(36)]?.[1]) === prefix) ?? 0);
+  return `${[site.id, ...ups, after].map((x) => x.toString(36)).join(".")}.${siteId(site.uuid)}`;
 }
 
 /** "n": a site and all under it. "s": one site alone. "c": one that may be a single creator's own. */
@@ -67,59 +72,98 @@ export function readList(text: string): SceneList {
 }
 
 export interface SitesSorted {
-  /** The lists to walk, those of most sites first, then the single sites, the newest first. */
+  /** The lists to walk, those of most sites first, then the single sites. */
   lists: string[];
-  /** The clip platforms, by UUID. */
-  platforms: Record<string, string>;
-  /** Creators' sites whose names do not say so (`siteHash`). */
-  creators: string[];
+  /** The clip platforms, by number in base 36. */
+  platforms: string[];
   /** How many sites are creators'. */
   leftOut: number;
 }
 
-/** What to walk of all these sites (`siteRow`); `known`: creators' own found out before. */
-export function sortSites(rows: Iterable<string>, named: Named, known: ReadonlySet<string> = new Set()): SitesSorted {
-  const sites = new Map<number, { up: number[]; hash: string }>();
-  const under = new Map<number, number>();
-  const after = new Map<number, number>();
-  const add = (to: Map<number, number>, key: number) => to.set(key, (to.get(key) ?? 0) + 1);
+/** What to walk of all these sites (`siteRow`); `own`: creators' own found out before (`siteId`). For all 108,000 of ThePornDB's 2.3 s in Ether's QuickJS, within 64 MiB, and `filedSites` 0.9 s (measured 2026-12-26, made-up rows). */
+export function sortSites(rows: readonly string[], own: ReadonlySet<string> = new Set()): SitesSorted {
+  const seen = new Set<string>();
+  const sites: string[][] = [];
+  const under = new Map<string, number>();
+  const after = new Map<string, number>();
+  const add = (to: Map<string, number>, key: string) => to.set(key, (to.get(key) ?? 0) + 1);
   for (const row of rows) {
-    const [id, parent, network, namedAfter] = row.split(".").slice(0, 4).map((x) => parseInt(x, 36)) as [number, number, number, number];
+    const site = row.split(".");
     // A page read twice, or the list moved by a new site.
-    if (sites.has(id)) continue;
-    // The network first: it is the longer list.
-    const up = [...new Set([network, parent])].filter((x) => x !== 0);
-    sites.set(id, { up, hash: row.slice(row.lastIndexOf(".") + 1) });
-    for (const x of up) add(under, x);
-    if (namedAfter) add(after, namedAfter);
+    if (seen.has(site[0]!)) continue;
+    seen.add(site[0]!);
+    sites.push(site);
+    const [, parent, network, namedAfter] = site as [string, string, string, string];
+    if (network !== "0") add(under, network);
+    if (parent !== "0" && parent !== network) add(under, parent);
+    if (namedAfter !== "0") add(after, namedAfter);
   }
-  const isPlatform = (id: number) => (after.get(id) ?? 0) >= PLATFORM_SITES && after.get(id)! > under.get(id)! / 2;
-  const platforms = new Set([...after.keys()].filter(isPlatform));
+  const platforms = new Set([...after.keys()].filter((id) => after.get(id)! >= PLATFORM_SITES && after.get(id)! > under.get(id)! / 2));
 
-  const creators: string[] = [];
-  const withCreators = new Set<number>(platforms);
-  let leftOut = 0;
-  const isCreators = new Set<number>();
-  for (const [id, { up, hash }] of sites) {
-    const own = up.length === 0 && !under.has(id) && known.has(hash);
-    if (!own && !platforms.has(id) && !up.some((x) => platforms.has(x))) continue;
-    isCreators.add(id);
-    leftOut++;
-    if (hash) creators.push(hash);
-    for (const x of up) withCreators.add(x);
+  const withCreators = new Set<string>(platforms);
+  const studios: string[][] = [];
+  for (const site of sites) {
+    const [id, parent, network, , uuid] = site as [string, string, string, string, string];
+    const alone = parent === "0" && network === "0" && !under.has(id);
+    if (!platforms.has(id) && !platforms.has(parent) && !platforms.has(network) && !(alone && own.has(uuid))) studios.push(site);
+    else for (const up of [parent, network]) if (up !== "0") withCreators.add(up);
   }
-  const whole = new Map<number, number>();
+  const whole = new Map<string, number>();
   const single: string[] = [];
-  const newestFirst = [...sites].filter(([id]) => !isCreators.has(id)).sort(([a], [b]) => b - a);
-  for (const [id, { up }] of newestFirst) {
-    const root = [...up, id].find((x) => under.has(x) && !withCreators.has(x));
-    if (root !== undefined) add(whole, root);
-    else single.push(writeList({ kind: up.length === 0 && !under.has(id) ? "c" : "s", site: id, from: 0 }));
+  const isWhole = (id: string) => id !== "0" && under.has(id) && !withCreators.has(id);
+  for (const [id, parent, network] of studios as [string, string, string][]) {
+    // The network first: it is the longer list.
+    const root = isWhole(network) ? network : isWhole(parent) ? parent : isWhole(id) ? id : null;
+    if (root !== null) add(whole, root);
+    else single.push(`${parent === "0" && network === "0" && !under.has(id) ? "c" : "s"}${id}`);
   }
-  return {
-    lists: [...[...whole].sort(([, a], [, b]) => b - a).map(([site]) => writeList({ kind: "n", site, from: 0 })), ...single],
-    platforms: Object.fromEntries([...platforms].flatMap((id) => (named[id]?.uuid ? [[named[id]!.uuid!, named[id]!.name]] : []))),
-    creators,
-    leftOut,
-  };
+  return { lists: [...[...whole].sort(([, a], [, b]) => b - a).map(([id]) => `n${id}`), ...single], platforms: [...platforms], leftOut: sites.length - studios.length };
+}
+
+// The directory of sites, kept once the lists are made: ThePornDB's changes give a site's id and name
+// and nothing of what it is under (`index-changes.ts`). In `SITE_KEYS` texts by `siteId`, each
+// ` <siteId>.<what is known> …`: the number of its parent, else of its network; nothing, under nobody; or `CREATORS`.
+// A creator's site named after its platform is not in it: the name says so, and they are most of all sites.
+
+export const SITE_KEYS = 64;
+export const siteKeyOf = (uuid: string): number => parseInt(uuid.slice(-2), 16) % SITE_KEYS;
+/** A creator's site: under a platform; or one's own, by its first page. */
+export const CREATORS = "!";
+export const CREATORS_OWN = "?";
+
+/** The directory of these sites, a text a key. */
+export function filedSites(rows: readonly string[], platforms: readonly string[], own: ReadonlySet<string>): string[] {
+  const isPlatform = new Set(platforms);
+  const out = Array.from({ length: SITE_KEYS }, (): string[] => []);
+  for (const row of rows) {
+    const [id, parent, network, after, uuid] = row.split(".") as [string, string, string, string, string];
+    if (isPlatform.has(after)) continue;
+    const up = parent !== "0" ? parent : network !== "0" ? network : "";
+    const known = isPlatform.has(id) || isPlatform.has(parent) || isPlatform.has(network) ? CREATORS : up === "" && own.has(uuid) ? CREATORS_OWN : up;
+    out[siteKeyOf(uuid)]!.push(`${uuid}.${known}`);
+  }
+  return out.map((sites) => (sites.length === 0 ? "" : ` ${sites.join(" ")} `));
+}
+
+/** What one key's text knows of a site; undefined when it is not there. */
+export function siteIn(text: string, uuid: string): string | undefined {
+  const at = text.indexOf(` ${siteId(uuid)}.`);
+  return at < 0 ? undefined : text.slice(at + 14, text.indexOf(" ", at + 14));
+}
+
+/** The text with this known of the site. */
+export function withSite(text: string, uuid: string, known: string): string {
+  const had = siteIn(text, uuid);
+  const entry = ` ${siteId(uuid)}.`;
+  return had === undefined ? `${text.trimEnd()}${entry}${known} ` : text.replace(`${entry}${had} `, `${entry}${known} `);
+}
+
+/** The creators' own sites a key's text has (`CREATORS_OWN`). */
+export const ownIn = (text: string): string[] => [...text.matchAll(/ ([0-9a-f]{12})\.\?/g)].map((m) => m[1]!);
+
+/** What is known of a site ThePornDB gave by itself. Its parent or network is added to `above`. */
+export function knownOf(site: TpdbSite, above: Above, isPlatform: (uuid: string) => boolean): string {
+  const ups = upOf(site, above).filter((n) => n !== 0).map((n) => n.toString(36));
+  if (isPlatform(site.uuid.toLowerCase()) || ups.some((n) => above[n] && isPlatform(above[n][0]))) return CREATORS;
+  return ups[0] ?? "";
 }

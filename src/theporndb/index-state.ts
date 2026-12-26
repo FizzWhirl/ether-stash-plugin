@@ -10,13 +10,13 @@ import { REQUEST_GAP_MS } from "./client.ts";
 
 export const THEPORNDB_INDEX_KEY = "theporndb/index/state";
 
-/** ThePornDB's list of Studios being read, a page a request (`index-sites.ts`). */
+/** ThePornDB's list of Studios being read, a page a request (`index-studios.ts`). */
 export interface ReadingStudios {
   /** The next page, and how many there are once the first is read. */
   page: number;
   of: number | null;
-  /** Studios that others are named after with a colon, by ThePornDB number: they may be clip platforms. */
-  named: Record<string, { uuid: string | null; name: string }>;
+  /** Every page is read: they are to be sorted. */
+  read?: true;
 }
 
 /** The walk by rounds (`index-walk.ts`): each round asks every list still going for its next page. */
@@ -33,8 +33,6 @@ export interface Rounds {
   next: string[];
   /** How many of the next round's are stored. */
   going?: number;
-  /** Creators' own Studios found and not stored yet (`siteHash`). */
-  found: string[];
   /** This round's lists, and those of them asked. */
   lists: number;
   asked: number;
@@ -54,6 +52,8 @@ export interface ChangesRun {
   ids: string[];
   /** How many of them a request asks for: fewer after one that failed. */
   size: number;
+  /** Sites the directory has not, to ask for before the Scenes that name them (UUIDs). */
+  sites: string[];
   /** Those ThePornDB had an error for among others: asked for one by one at the run's end. */
   failed: string[];
 }

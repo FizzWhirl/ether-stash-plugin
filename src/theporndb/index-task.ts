@@ -6,12 +6,13 @@
 //   least overdue. Refused a turn it only waits (`WALK_WAITS_MS`), and does not say so to the job, which would
 //   bring a task refused for long before all others. The day's changes keep lists right: level 2, and they
 //   take turns as any other task.
-// - **After StashDB's walk,** when StashDB is to be walked: StashDB is the record, and the storage is its first.
+// - **After StashDB's walk,** while that one is getting on: StashDB is the record, and the storage is its first. One
+//   that stands still (its key rejected, no answer) is not waited for.
 // - **It stops at the index's share of storage** (`hasRoom`). By rounds, what is not read is each Studio's
 //   oldest. The day's changes go on. With room again, so does the walk.
 // - **Off while ThePornDB's card is off or its token gone:** what was read stays, and the walk goes on from there.
 
-import { NO_ROOM, hasRoom, stashDbWalkLeft } from "../catalogue/index-task.ts";
+import { NO_ROOM, hasRoom, stashDbWalking } from "../catalogue/index-task.ts";
 import { reasonOf } from "../ether-error.ts";
 import type { Host } from "../host.ts";
 import { sceneIndex } from "../index/scene-index.ts";
@@ -21,7 +22,8 @@ import { stopped, type Task, type TaskStep } from "../work/task.ts";
 import { ThePornDBError, untilNextTurn, type ThePornDB } from "./client.ts";
 import { CHANGES_EVERY_MS, changesDue, changesStep } from "./index-changes.ts";
 import { changeThePornDBIndex, readThePornDBIndex, type ThePornDBIndex } from "./index-state.ts";
-import { forgetWalk, roundPage, studiosPage, type Walked } from "./index-walk.ts";
+import { studiosPage, type Walked } from "./index-studios.ts";
+import { firstRound, forgetWalk, roundPage } from "./index-walk.ts";
 import { readThePornDBKey, thePornDBFor, thePornDBOn } from "./key.ts";
 import { refused, thePornDBKeyRejected } from "./refusals.ts";
 
@@ -40,7 +42,7 @@ async function wanted(host: Host, now: number): Promise<Level | null> {
   if (!(await asksThePornDB(host))) return null;
   const state = await readThePornDBIndex(host);
   if (changesDue(state, now)) return UPKEEP;
-  if (!walkLeft(state) || (await stashDbWalkLeft(host))) return null;
+  if (!walkLeft(state) || (await stashDbWalking(host))) return null;
   if (await hasRoom(host)) return QUEUE;
   if (!state.waits) await standForRoom(host);
   return null;
@@ -50,7 +52,7 @@ async function wanted(host: Host, now: number): Promise<Level | null> {
 async function underWay(host: Host, state: ThePornDBIndex, now: number): Promise<ThePornDBIndex> {
   if (state.studios || state.rounds) return state;
   await forgetWalk(host.kv);
-  const studios = { page: 1, of: null, named: {} };
+  const studios = { page: 1, of: null };
   const { owed, ...rest } = state;
   if (state.walked) return { ...rest, studios, ...(owed ? { since: owed } : {}) };
   return { ...state, changedFrom: state.changedFrom ?? now, studios };
@@ -74,7 +76,7 @@ export async function thePornDBIndexStep(host: Host, now: number, options: { tpd
   }
   const changes = changesDue(state, now);
   if (!changes) {
-    if (!walkLeft(state) || (await stashDbWalkLeft(host))) return { done: true, progress: "ThePornDB's Scenes in the Scene index are up to date." };
+    if (!walkLeft(state) || (await stashDbWalking(host))) return { done: true, progress: "ThePornDB's Scenes in the Scene index are up to date." };
     if (!(await hasRoom(host))) {
       await standForRoom(host);
       return { done: true, progress: `ThePornDB's walk stands still: ${NO_ROOM}.` };
@@ -84,7 +86,7 @@ export async function thePornDBIndexStep(host: Host, now: number, options: { tpd
   const doing = changes ? "Bringing ThePornDB's changes into the Scene index" : "Reading ThePornDB's studio Scenes into the Scene index";
   try {
     const tpdb = options.tpdb ?? thePornDBFor(host, (await readThePornDBKey(host))!);
-    const walked: Walked = await (changes ? changesStep : state.studios ? studiosPage : roundPage)(host, tpdb, state, now);
+    const walked: Walked = await (changes ? changesStep : state.studios?.read ? firstRound : state.studios ? studiosPage : roundPage)(host, tpdb, state, now);
     if ("step" in walked) return changes ? walked.step : lastInLine(walked.step);
     const { waits, ...next } = walked.state;
     // The changes go on while the walk stands still for want of room.

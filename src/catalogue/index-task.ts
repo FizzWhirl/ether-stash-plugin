@@ -63,8 +63,11 @@ export async function hasRoom(host: Host): Promise<boolean> {
 /** StashDB can be walked, and is not walked yet. */
 const walkLeft = async (host: Host, { stashdb }: IndexState): Promise<boolean> => stashdb?.cursor !== null && (await readApiKey(host)) !== null && (await stashdbOn(host));
 
-/** The same, for ThePornDB's walk, which comes after (`theporndb/index-task.ts`). */
-export const stashDbWalkLeft = async (host: Host): Promise<boolean> => walkLeft(host, await readIndexState(host));
+/** StashDB's walk is getting on: there is more of it, and it does not stand still (its key rejected, no answer, no room). ThePornDB's waits for it (`theporndb/index-task.ts`). */
+export async function stashDbWalking(host: Host): Promise<boolean> {
+  const state = await readIndexState(host);
+  return state.waits === undefined && (await walkLeft(host, state));
+}
 
 /** The index had Scenes as far as this state knows. */
 const hadRows = ({ upkept, stashdb }: IndexState): boolean => (upkept?.rows ?? 0) > 0 || (stashdb?.walked ?? 0) > 0;
