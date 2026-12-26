@@ -9,8 +9,10 @@
 //     `counts` says how many Scenes have each of some values, and `known` what it holds of some ids.
 //
 // **It answers a query as Ether's browse does** (`testing/ether-browse.ts` is the reference), but for
-// two things: a text search takes the sort it is asked (Ether ignores it; with no sort it is best
-// first, as Ether's), and `added` is when the Scene's source recorded it, as most are never in Ether.
+// three things: a text search takes the sort it is asked (Ether ignores it; with no sort it is best
+// first, as Ether's); `added` is when the Scene's source recorded it, as most are never in Ether; and a
+// ThePornDB Scene surely the same as a StashDB one it holds is neither listed nor counted (`twins.ts`).
+// `known` and `status` still have it. One of the two just put may show until upkeep has folded both in.
 
 import type { CatalogueFilters } from "../catalogue/filters.ts";
 import type { Host, KindBrowseQuery, KindItemInput } from "../host.ts";

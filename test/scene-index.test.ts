@@ -10,7 +10,9 @@ import { GENDER_VALUES, keepScene, NO_FILTERS } from "../src/catalogue/filters.t
 import { sceneToItem } from "../src/catalogue/item.ts";
 import type { KindBrowseQuery, KindItemInput } from "../src/host.ts";
 import { sceneIndex, type IndexSource, type PageAsk, type SceneIndex, type SceneToIndex } from "../src/index/scene-index.ts";
+import { rowOf } from "../src/index/row.ts";
 import { sortTitle } from "../src/index/sort-title.ts";
+import { twinKeys } from "../src/index/twins.ts";
 import { whatToImport } from "../src/index/what-to-import.ts";
 import { localSceneItem } from "../src/local/scenes.ts";
 import type { LocalFileRecord } from "../src/local/store.ts";
@@ -80,8 +82,13 @@ const library = (seed: number, size: number): Kept[] => {
   const c = chance(seed);
   const scene = sceneMaker(seed + 1);
   const rows = new Map<string, Kept>();
+  // Ether knows nothing of a Scene both sources have (`test/index-twins.test.ts`): none here.
+  const keys = new Set<string>();
   while (rows.size < size) {
     const s = scene();
+    const theirs = twinKeys(rowOf(s));
+    if (theirs.some((k) => keys.has(k))) continue;
+    for (const k of theirs) keys.add(k);
     rows.set(s.id, kept(s.id.startsWith("tpdb-") ? "theporndb" : c.odds(0.1) ? "held" : "stashdb", s, c.odds(0.2) ? marksFrom(c) : undefined));
   }
   for (let n = 1; n <= 6; n++) rows.set(`local ${n}`, localScene(n));
