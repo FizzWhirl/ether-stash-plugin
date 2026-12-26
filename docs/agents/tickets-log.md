@@ -1915,6 +1915,8 @@ Performer, Studio or Tag take StashDB ids only. No kind item field or manifest p
 - **The task "The next page of lists"** needs no particular key, so the Status page shows it always.
 - **Changed tests:** `theporndb-only` (its fake answers GraphQL, and has ten creators' sites, as the walk's rule needs), `theporndb-viewer-wait` (numbers are stored by a request that asks ThePornDB). Test: `test/lists-from-both-sources.test.ts`.
 - Left: with StashDB's key removed, a ThePornDB Scene whose StashDB twin is in the index and not held is not listed (`index/twins.ts` goes by all rows). Not timed on a real Ether.
+- No kind item field or manifest permission added.
+
 ## #223 The Scene index itself (2026-12-27)
 
 - **One seam:** `sceneIndex(host)` (`index/scene-index.ts`): `put`, `mark`, `remove`, `upkeep`, `at`, `status`; on a state, `page`, `counts`, `values`, `known`. `test/scene-index.test.ts` compares it with `testing/ether-browse.ts` on random Scenes and queries; `test/scene-index-parts.test.ts` stops it at each write.
