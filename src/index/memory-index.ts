@@ -78,9 +78,14 @@ function viewOf(mark: string, state: State): IndexView {
       const places = Array.from({ length: Math.max(0, Math.min(limit, list.length - offset)) }, (_, i) => (random === undefined ? offset + i : shuffledPlace(random, list.length, offset + i)));
       return { ids: places.map((at) => list[at]!.id), count: list.length };
     },
-    counts: async (field, values, ask) => {
+    counts: async (groups, ask) => {
       const list = matching(ask);
-      return values.map((v) => list.filter(facetTest({ facets: { [field]: [v] } }, valuesOf)).length);
+      return groups.map((any) => (any.some((alt) => alt.values.length > 0) ? list.filter(facetTest(etherShape({ anyOf: [any] }), valuesOf)).length : 0));
+    },
+    values: async (field, ask) => {
+      const counts = new Map<string, number>();
+      for (const item of matching(ask)) for (const v of new Set(itemValues(item, field))) counts.set(v, (counts.get(v) ?? 0) + 1);
+      return { values: [...counts.keys()], counts: [...counts.values()] };
     },
     known: async (ids) =>
       new Map(ids.flatMap((id) => {
