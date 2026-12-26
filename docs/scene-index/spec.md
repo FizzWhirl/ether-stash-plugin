@@ -86,6 +86,8 @@ held: the page shows the held ones, and the next look asks again.
 
 As built (#229, `src/stash/index-list.ts`; one place chooses, `indexed` in `stash/scene-finder.ts`):
 
+- **While ThePornDB is on** (its token saved, its card on) every list is as before: the index has only the ThePornDB Scenes
+  held, and a list finds the others by asking ThePornDB. #230 takes this out.
 - **Ether answers** Available, the Owner's files (Matched and Local Scenes), every Group, Trending, a list sorted by the
   Viewer's own history alone, and a history or names past Ether's 256 values. The index has no such bound, so the last two could
   move to it; a rating sort's rest already does.

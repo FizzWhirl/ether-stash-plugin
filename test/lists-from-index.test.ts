@@ -20,6 +20,7 @@ import { API_KEY_SECRET } from "../src/stashdb/key.ts";
 import { etherBrowse } from "../src/testing/ether-browse.ts";
 import { FakeStashDB, stashdbFetch } from "../src/testing/fake-stashdb.ts";
 import { httpOf, MemoryHost } from "../src/testing/memory-host.ts";
+import { THEPORNDB_ENABLED_SETTING, THEPORNDB_KEY_SECRET } from "../src/theporndb/key.ts";
 import { runBackgroundWork, STASH_GRAPHQL, stashGraphQL, withClock } from "../src/testing/theporndb-install.ts";
 
 const T0 = Date.parse("2026-12-26T10:00:00Z");
@@ -148,6 +149,14 @@ describe("a page of the Scene index's Scenes", () => {
     const t = await install(scenes, { settings: { stashdbScope: "recent" }, held: scenes.slice(0, 5), filled: false });
     assert.equal((await studio(t, 1)).count, 50);
     assert.ok(t.others.length > 0, "StashDB asked for the Studio's Scenes");
+  }));
+
+  it("is as before while ThePornDB is on, whose Scenes the index has not", withClock(T0, async () => {
+    const t = await install(harbour(60), { held: harbour(3) });
+    t.w.h.secrets.set(THEPORNDB_KEY_SECRET, "token");
+    assert.equal((await all(t, 1)).count, 3);
+    t.set[THEPORNDB_ENABLED_SETTING] = false;
+    assert.equal((await all(t, 1)).count, 60, "its card turned off");
   }));
 
   it("passes over what a Rule hides and what StashDB no longer has, and is full to the list's end", withClock(T0, async () => {
