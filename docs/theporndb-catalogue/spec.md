@@ -489,7 +489,10 @@ Scene. A key removed leaves its Scenes in place, no longer synced.
   Scene's shared Performer (`performers[].parent.extras`, measured 2026-12-19 on `/scenes?q=` and
   `/scenes/<uuid>`: `birthday`, `birthday_type`, and `links`, a map from a site's label to one
   address; a list is read too). A birthday counts only while `birthday_type` is null: it was null
-  in every sample and no other value was found, so any value is taken as not exact. Scenes and
+  in every sample and no other value was found, so any value is taken as not exact. As built (#211): a
+  Performer with no `parent` is the site's own entry, and has its gender (`extra.gender`,
+  `performerGender`) and no birthday or link, so it is paired only by a Scene both sources hold; a `parent`'s gender wins, also
+  when empty. `extra.birthday` is not read: nothing says whether it is exact. Scenes and
   Studios carry no StashDB link (a Scene's `links` empty, a site's null).
   **Storage:** a pairing is kept for good, in 256 keys each by FNV-1a of the id
   (`theporndb/pair/performer/<hh>`, and `theporndb/pair/stashdb-performer/<hh>` with each StashDB

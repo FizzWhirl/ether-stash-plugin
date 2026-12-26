@@ -11,7 +11,9 @@
 //   Performer one of them names needs no look-up at all.
 // - **Performers are the shared ones.** A Scene lists each site's own Performer with the shared
 //   Performer as its `parent`; the plugin's Performer is the shared one (its id, name, aliases),
-//   and the site's name for them is what the Scene credits them as.
+//   and the site's name for them is what the Scene credits them as. One with no `parent` is the
+//   plugin's Performer as they are, with their gender and nothing else that says who they are
+//   (`performerGender`, `TpdbScenePerformer.extra`).
 // - **A Studio's parent** is the site's parent, else its network (a site's sites hang from it).
 
 import { thePornDbId, sourceOfId, thePornDBUuidOf } from "../catalogue/scene-id.ts";
@@ -24,7 +26,7 @@ import type { ScenePage, StashImage, StashScene } from "../stashdb/client.ts";
 import { productCode } from "../matching/product-code.ts";
 import { plain } from "../matching/fold-name.ts";
 import { sceneKindOf, type ThePornDBList } from "./jav-movies.ts";
-import { CHANGES_PER_PAGE, PER_PAGE, RESULT_CAP, type ThePornDB, type TpdbPerformer, type TpdbScene, type TpdbSite } from "./client.ts";
+import { CHANGES_PER_PAGE, PER_PAGE, RESULT_CAP, type ThePornDB, type TpdbPerformer, type TpdbScene, type TpdbScenePerformer, type TpdbSite } from "./client.ts";
 
 /** The genders ThePornDB is asked for by, in its words. */
 const GENDER_ASKED: Record<string, string> = { FEMALE: "Female", MALE: "Male" };
@@ -200,7 +202,18 @@ const GENDER: Record<string, string> = {
 };
 
 /** ThePornDB's gender word for a Performer as StashDB spells it; null when it gives none or another. */
-export const genderOf = (word: unknown): string | null => (typeof word === "string" ? (GENDER[word.trim().toLowerCase()] ?? null) : null);
+const genderOf = (word: unknown): string | null => (typeof word === "string" ? (GENDER[word.trim().toLowerCase()] ?? null) : null);
+
+/**
+ * The gender of a Performer as ThePornDB gives one, on a Scene or in its own list: the main
+ * profile's (`parent`, or the record itself when it is one, with `extras`), also when that is
+ * empty; the site's own entry's (`extra`) only when there is no shared Performer. The one place it is
+ * read, so every import, list and screen decides by the same (#211).
+ */
+export function performerGender(p: Pick<TpdbScenePerformer, "extra" | "parent"> & Pick<TpdbPerformer, "extras">): string | null {
+  const main = p.parent ?? (p.extras ? p : null);
+  return genderOf(main ? main.extras?.gender : p.extra?.gender);
+}
 
 const http = (url: string | null | undefined): url is string => typeof url === "string" && /^https?:\/\//i.test(url);
 
@@ -281,7 +294,6 @@ export function sceneFromThePornDB(s: TpdbScene): StashScene {
     const id = thePornDbId(shared.id);
     if (seen.has(id)) continue;
     seen.add(id);
-    const gender = genderOf(shared.extras?.gender);
     const image = shared.image ?? p.image;
     performers.push({
       as: p.name && p.name !== shared.name ? p.name : null,
@@ -289,7 +301,7 @@ export function sceneFromThePornDB(s: TpdbScene): StashScene {
         id,
         name: shared.name,
         disambiguation: shared.disambiguation ?? null,
-        gender,
+        gender: performerGender(p),
         deleted: false,
         merged_into_id: null,
         aliases: shared.aliases ?? [],
