@@ -25,19 +25,26 @@ cover only what was fetched, and an Owner must first choose how much of StashDB 
 
 ### The index (`src/index/`)
 
-One module, one interface: add or replace Scenes, remove Scenes, answer a `KindBrowseQuery` with ids in
-order and the count, count Scenes by a field's value, and one step of its own upkeep.
+One module, one interface (`scene-index.ts`): add or replace Scenes, change the marks an item alone has, remove
+Scenes, answer a `KindBrowseQuery` with ids in order and the count, count Scenes by groups of values, list a
+field's values, and one step of its own upkeep.
 
-- **A row** is what `sceneItem` (`catalogue/item.ts`) gives a Scene to be filtered, searched and sorted by.
-  Names are hashed; no title, picture or name is kept beyond what a sort needs. A value that depends on
-  a setting (the genders listed, for `featured`, `ages` and the looks) is stored so that the setting is
-  applied as the list is asked: per gender, not per setting.
+- **A row** is what `sceneItem` (`catalogue/item.ts`) gives a Scene to be filtered, searched and sorted by. No
+  picture or detail is kept. As built: values are hashed; words are kept as text, once a part, as a search finds
+  what starts with a word; so is each title's sort key; and the values of `studio`, `network`, `tags` and
+  `performerIds` once, so they can be listed with their counts. A value that depends on a setting (the genders
+  listed, for `featured`, `ages` and the looks) is stored by gender, and put together as the list is asked.
 - **The same answers as Ether.** For any query both can answer, the index and `kinds.browse` give the same
   Scenes in the same order. `src/testing/ether-browse.ts` is the reference; a test compares them on random queries.
-- **Stored** in durable blobs: large parts, each a range of dates, and small ones for what came since,
-  folded in by Background work. A part is never changed: it is written anew, the list of parts is switched in
-  one KV write, and the old blob is deleted later than any request reading it can last.
-- **A crash at any point** leaves the last whole state.
+  As built, but for: a text search takes the sort it is asked; `added` is when the source recorded the Scene; and
+  `field:youngest` and `field:oldest` sort by the genders listed.
+- **Stored** in durable blobs. As built, a part has up to 65,536 rows of one source, newest first, and parts
+  overlap in date (this said each a range of dates): a list is asked of every part and put together, so a Scene is
+  put without rewriting what lies around its date. What is put is a small part of its own, which also says which rows
+  of older parts are gone or have other marks. Upkeep makes one part of 32 of the smallest or 8 larger ones, from
+  their own lists, and writes a part anew once a quarter of it is gone. A part is never changed: the list of parts
+  is switched in one KV write, and the old blobs are deleted half an hour later.
+- **A crash at any point** leaves the last whole state. It can leave one blob (2 MB at most) that nothing names.
 - **Its size** stays under what Ether's quota (`cache.usage({durable: true})`, which the Owner may change)
   leaves after 256 MiB for Packs and the rest. Past it ThePornDB's oldest are left out, and Status says so.
 - **Memory:** no step or request holds the whole index; an instance stays under the manifest's 256 MiB.
@@ -67,7 +74,7 @@ order and the count, count Scenes by a field's value, and one step of its own up
   changed Scene's network and whether it is a creator's come from there, and a site not in it is asked for by itself, once. After a gap of more than 13 days, or of more changes than ThePornDB lists (10,000, about two days'), the sites and rounds are walked
   again, each list as far back as two weeks before the gap; an older Scene edited or deleted in the gap stays as it was.
 - **Both:** a ThePornDB Scene that is surely a StashDB one (`strictTwin`) is not listed beside it.
-  As built (#224): the index settles it from its rows (`src/index/twins.ts`), so no request is made and it does not matter which came
+  As built (#224): the index settles it from its rows (`src/index/twins.ts`), in the same write as either comes, goes or is marked, so no request is made and it does not matter which came
   first: the same day, title and Studio's name, a Performer's name in common, and one such StashDB Scene only. One Available or with a
   Local file is listed all the same, as the Merge settles those.
 - **The pace** (one request each 3 s) is ThePornDB's as before: a Viewer first, then what keeps lists right, the walk last.

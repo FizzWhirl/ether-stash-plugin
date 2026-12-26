@@ -18,7 +18,8 @@
 import type { CatalogueFilters } from "../catalogue/filters.ts";
 import type { BrowseFacetAlt, Host, KindBrowseQuery, KindItemInput } from "../host.ts";
 import type { StashScene } from "../stashdb/client.ts";
-import { memoryIndex } from "./memory-index.ts";
+import { LISTED_FIELDS, type ListedField } from "./row.ts";
+import { durableIndex } from "./durable-index.ts";
 
 /**
  * Whose row it is: a Scene its source's walk holds, or one only held in Ether (a Local Scene, a JAV
@@ -64,9 +65,7 @@ export interface IndexPage {
   count: number;
 }
 
-/** The fields whose values are kept as they are written, so that `values` can list them. */
-export const LISTED_FIELDS = ["studio", "network", "tags", "performerIds"] as const;
-export type ListedField = (typeof LISTED_FIELDS)[number];
+export { LISTED_FIELDS, type ListedField };
 
 /** What the index holds of one Scene. Times in Unix seconds. */
 export interface KnownScene {
@@ -84,8 +83,12 @@ export interface IndexView {
   page(ask: PageAsk): Promise<IndexPage>;
   /** For each group, how many of the list's Scenes have any of its values (one group is one entry of a query's `anyOf`). The query's sort is not read. Up to a few hundred groups in one call. */
   counts(groups: BrowseFacetAlt[][], ask: IndexAsk): Promise<number[]>;
-  /** Every value of one of these fields that the list's Scenes have, with how many have it; in no order. For Background work: it goes through every value. */
-  values(field: ListedField, ask: IndexAsk): Promise<{ values: string[]; counts: number[] }>;
+  /**
+   * Every value of one of these fields that the list's Scenes have, with how many have it; in no order.
+   * For Background work, as it goes through every value: in steps of a second or two, each with a share
+   * of the values, whole. Asked again with `next` until that is null, on the same state.
+   */
+  values(field: ListedField, ask: IndexAsk, from?: number): Promise<{ values: string[]; counts: number[]; next: number | null }>;
   /** The Scenes of these ids it holds, by id. */
   known(ids: string[]): Promise<Map<string, KnownScene>>;
 }
@@ -105,7 +108,7 @@ export interface SceneIndex {
   remove(ids: string[], only?: "held"): Promise<void>;
   /** The index as it stands, or as `mark` names it; as it stands when that state is no longer kept (its `mark` then differs). */
   at(mark?: string): Promise<IndexView>;
-  /** One step of housekeeping (small parts made into large ones, replaced blobs deleted), a few seconds at most. True: there is more to do now. */
+  /** One step of housekeeping (small parts made into large ones, replaced blobs deleted), most a few seconds, a large part made anew up to a minute or so; lists are asked meanwhile. True: there is more to do now. */
   upkeep(): Promise<boolean>;
   status(): Promise<IndexStatus>;
 }
@@ -114,4 +117,4 @@ export interface SceneIndex {
 export const MARK_KEPT_MS = 30 * 60_000;
 
 /** The index in this host's storage. */
-export const sceneIndex = (host: Host): SceneIndex => memoryIndex(host);
+export const sceneIndex = (host: Host): SceneIndex => durableIndex(host);

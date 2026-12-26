@@ -35,7 +35,7 @@ describe("a ThePornDB Scene surely StashDB's", () => {
       const put = [() => kept.put("stashdb", [scene(ours)]), () => kept.put("theporndb", [scene(theirs, { title: "Red Door - part 1", studio: { id: "t", name: "BlueLamp.com", parent: null }, performers: [person("Áñna-Stone"), person("Another")] })])];
       for (const one of stashDbFirst ? put : put.reverse()) await one();
       assert.deepEqual(await listed(), [ours]);
-      assert.deepEqual(await (await kept.at()).counts("performers", ["Anna Stone"], { query: {} }), [1]);
+      assert.deepEqual(await (await kept.at()).counts([[{ field: "performers", values: ["Anna Stone"] }]], { query: {} }), [1]);
       assert.equal((await (await kept.at()).known([theirs])).size, 1);
       await kept.remove([ours]);
       assert.deepEqual(await listed(), [theirs]);

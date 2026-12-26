@@ -37,3 +37,26 @@ function folded(s: string): string {
   }
   return out;
 }
+
+const [LETTER_A, LETTER_Z] = [97, 122];
+/**
+ * The start of a key as a number, never more for one key than for another that comes after it. Nine
+ * characters, up to the first that is no digit, letter or space: of those only the side of the letters counts.
+ */
+export function titleNumber(key: string): number {
+  let number = 0;
+  let at = 0;
+  for (; at < 9; at++) {
+    const c = key.charCodeAt(at);
+    if (c !== c) break;
+    if (c === 32) number = number * 41 + 2;
+    else if (c >= 48 && c <= 57) number = number * 41 + c - 44;
+    else if (c >= LETTER_A && c <= LETTER_Z) number = number * 41 + c - 83;
+    else {
+      number = number * 41 + (c < 32 ? 1 : c < 48 ? 3 : c < LETTER_A ? 13.5 : 40);
+      at++;
+      break;
+    }
+  }
+  return number * 41 ** (9 - at);
+}

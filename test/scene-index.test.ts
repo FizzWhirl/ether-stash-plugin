@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import { GENDER_VALUES, keepScene, NO_FILTERS } from "../src/catalogue/filters.ts";
-import { sceneToItem } from "../src/catalogue/item.ts";
+import { ageAt, sceneDate, sceneToItem } from "../src/catalogue/item.ts";
 import type { BrowseFacetAlt, KindBrowseQuery, KindItemInput } from "../src/host.ts";
 import { LISTED_FIELDS, sceneIndex, type IndexSource, type PageAsk, type SceneIndex, type SceneToIndex } from "../src/index/scene-index.ts";
 import { rowOf } from "../src/index/row.ts";
@@ -110,7 +110,7 @@ async function sameAsEther(index: SceneIndex, rows: Kept[], c: Chance, times: nu
     const got = await view.page(all({ query, listed }));
     assert.deepEqual(got.ids.slice(0, 10), want.ids.slice(0, 10), about);
     assert.deepEqual(got, want, about);
-    const [offset, limit] = [c.under(want.count + 3), 1 + c.under(40)];
+    const [offset, limit] = [c.under(c.odds(0.5) ? 60 : want.count + 3), 1 + c.under(40)];
     assert.deepEqual(await view.page({ query, listed, offset, limit }), { ids: want.ids.slice(offset, offset + limit), count: want.count }, `${about} from ${offset}, ${limit}`);
   }
 }
@@ -132,6 +132,55 @@ describe("the Scene index", () => {
       await sameAsEther(index, rows, chance(seed + 100), 250);
     });
   }
+
+  it("answers as Ether's browse does with thousands of Scenes, some in a large part and some in many small ones", async () => {
+    const rows = library(4, 7000);
+    const host = new MemoryHost();
+    const index = sceneIndex(host);
+    for (const [source, first] of [["stashdb", 4200], ["theporndb", 1500], ["held", 200]] as const) {
+      const theirs = rows.filter((r) => r.source === source);
+      await index.put(source, theirs.slice(0, first).map((r) => r.given));
+      for (let i = first; i < theirs.length; i += 20) {
+        await index.put(source, theirs.slice(i, i + 20).map((r) => r.given));
+        if (i % 200 === 0) await index.upkeep();
+      }
+    }
+    await sameAsEther(index, rows, chance(104), 50);
+  });
+
+  it("sorts by the youngest or oldest of the genders listed", async () => {
+    const rows = library(9, 1500);
+    const { index } = await filled(rows, 700);
+    const view = await index.at();
+    const c = chance(10);
+    for (let i = 0; i < 60; i++) {
+      const listed = listedFrom(c);
+      const which = c.one(["youngest", "oldest"] as const);
+      const desc = c.odds(0.5);
+      const items = rows.map((r) => r.item(listed));
+      const query = { ...queryFrom(c, items), sort: undefined };
+      const passing = new Set(etherAnswers(items, query).ids);
+      const ageOf = (item: KindItemInput, scene: SceneToIndex): number | undefined => {
+        const performers = ("scene" in scene ? scene.scene : (scene as StashScene)).performers;
+        if (!Array.isArray(performers) || !item.released && !(item.fields!.ages as string[] | undefined)?.length) return undefined;
+        const ages = performers.filter(({ performer: p }) => listed.length === 0 || listed.includes(p.gender ?? "")).flatMap(({ performer: p }) => {
+          const age = p.birth_date ? ageAt(p.birth_date, sceneDate("scene" in scene ? scene.scene : (scene as StashScene))!) : null;
+          return age === null || age < 0 ? [] : [age];
+        });
+        return ages.length === 0 ? undefined : which === "youngest" ? Math.min(...ages) : Math.max(...ages);
+      };
+      const known = rows.map((r, at) => ({ item: items[at]!, age: ageOf(items[at]!, r.given) })).filter(({ item }) => passing.has(item.id));
+      const cmp = (a: string | number, b: string | number) => (a < b ? -1 : a > b ? 1 : 0);
+      known.sort((a, b) => (a.age === undefined || b.age === undefined
+        ? Number(a.age === undefined) - Number(b.age === undefined) || cmp(titleSortKey(a.item.title), titleSortKey(b.item.title)) || cmp(a.item.id, b.item.id)
+        : (desc ? -1 : 1) * (a.age - b.age || cmp(a.item.id, b.item.id))));
+      const want = known.map(({ item }) => item.id);
+      const ask = { query: { ...query, sort: `field:${which}:${desc ? "desc" : "asc"}` }, listed };
+      assert.deepEqual((await view.page(all(ask))).ids, want, JSON.stringify(ask));
+      const offset = c.under(200);
+      assert.deepEqual((await view.page({ ...ask, offset, limit: 25 })).ids, want.slice(offset, offset + 25));
+    }
+  });
 
   it("asks each source its own queries, any of them", async () => {
     const rows = library(7, 300);
@@ -176,7 +225,7 @@ describe("the Scene index", () => {
       ...["Red Door", "Solo", "Lamp Group"].map((name) => ["studio", "network"].map((field) => ({ field, values: [name] }))),
       [{ field: "performerIds", values: ids.slice(0, 5) }, { field: "featured", values: ["Anna Lee"] }],
       [{ field: "ages", values: ["20", "30"] }],
-      [{ field: "duration", values: ["600..1200"] }, { field: "tagCount", values: ["3"] }],
+      [{ field: "duration", values: ["600..1200"] }, { field: "released", values: ["2012"] }],
       [],
     ];
     const want = groups.map((any) => (any.length === 0 ? 0 : etherAnswers(items, { ...query, anyOf: [any] }).count));
@@ -280,6 +329,19 @@ describe("the Scene index as it changes", () => {
     }
     const { rows: counted } = await index.status();
     assert.equal(counted.stashdb + counted.theporndb + counted.held, rows.length);
+  });
+
+  it("lists some thousand Scenes named by their ids, in any order", async () => {
+    const rows = library(81, 3000);
+    const { index } = await filled(rows, 500);
+    const view = await index.at();
+    const items = rows.map((r) => r.item([]));
+    const ids = items.filter((_, i) => i % 2 === 0).map((i) => i.id);
+    for (const sort of ["released:desc", "title", "field:tagCount:desc"]) {
+      const query = { facets: { tags: ["Blonde", "Solo"] }, sort };
+      const want = etherAnswers(items.filter((_, i) => i % 2 === 0), query);
+      assert.deepEqual(await view.page(all({ query, sources: { stashdb: [{ facets: { stashId: ids } }], theporndb: [{ facets: { stashId: [...ids, "nobody"] } }], held: [{ facets: { stashId: ids } }] } })), want);
+    }
   });
 
   it("leaves a walk's rows when Scenes only held are taken out", async () => {
