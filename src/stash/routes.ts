@@ -128,7 +128,8 @@ function header(headers: Record<string, string | string[]> | undefined, name: st
 }
 
 /**
- * StashFlow's network warm-up of the Scene after the one playing (`StreamPrewarmer`, 1.46): Dart's
+ * StashFlow's network warm-up of the Scene after the one playing (`StreamPrewarmer`, up to 1.47; 1.48
+ * opens it in a player instead, see `NOT_AVAILABLE_STREAM` in `stash-scene.ts`): Dart's
  * own HTTP client asks for the first 2 MiB and gives up after 5 seconds. Its player asks with
  * another client. Given a Play, the warm-up started Ether's search for a Scene not ready yet and
  * cancelled it, a Failed Play each time ("The app stopped waiting").
@@ -176,7 +177,7 @@ export async function stashRoute(host: Host, request: AdapterRequest, options: G
     return { status: 200, headers: { "Content-Type": "application/json" }, body: JSON.stringify(await browseProbe(host, (parseBody(request.body) ?? {}) as Record<string, unknown>)) };
   }
 
-  const scene = /^\/scene\/([^/]+)\/(stream|stream\.m3u8|screenshot)$/.exec(path);
+  const scene = /^\/scene\/([^/]+)\/(stream|stream\.video|stream\.m3u8|screenshot)$/.exec(path);
   if (scene && (method === "GET" || method === "HEAD")) {
     // A Merged ThePornDB Scene's id plays and pictures its StashDB twin (`theporndb/merge.ts`).
     const id = await redirected(host.kv, decodeURIComponent(scene[1]!));
@@ -200,7 +201,7 @@ export async function stashRoute(host: Host, request: AdapterRequest, options: G
     // A Local file chosen in the menu names its `l-` id the same way (local library ticket 11).
     // StashFlow's warm-up of the next queued Scene (`isNextSceneWarmUp`): answered at once, without a Play,
     // and a StashDB Scene not ready yet joins Prepared ahead, so it is ready when the queue gets there.
-    if (scene[2] === "stream" && !isLocalSceneId(id) && isNextSceneWarmUp(request.headers)) {
+    if (scene[2] !== "stream.m3u8" && !isLocalSceneId(id) && isNextSceneWarmUp(request.headers)) {
       const item = await findScene(host, id).catch(() => null);
       if (item && (await preparesAhead(host).catch(() => false))) await queueItemsForPrewarm(host.kv, [item], Date.now(), 1);
       return { status: 200, headers: { "Content-Type": "video/mp4" }, body: "" };

@@ -183,7 +183,7 @@ describe("an error an app shows", () => {
 
   it("says what the server does not do, in words that hold with either source", async () => {
     const { h } = install();
-    assert.equal(await app(h, "SceneDestroy"), "This server is read-only: the Catalogue cannot be changed from an app.");
+    for (const op of ["SceneDestroy", "ScenesDestroy"]) assert.equal(await app(h, op), "This server is read-only: the Catalogue cannot be changed from an app.");
     assert.equal(await app(h, "FindWeather"), "This server does not support FindWeather.");
   });
 });

@@ -442,6 +442,9 @@ jobs:
           # The pull request's author is github-actions[bot], which the action cannot confirm has
           # write access, so by default it denies npm and node. This branch is this workflow's own.
           restrict_untrusted_prs: "false"
+          # ether-watch.yml starts this run with its job's token, so its actor is that bot, which the
+          # action refuses unless named. The workflow is this repository's own: no one else starts it so.
+          allowed_bots: "github-actions[bot]"
           claude_args: >-
             --model claude-opus-5-5 --max-turns 150
             --allowedTools "Read,Edit,Write,Glob,Grep,Bash(npm:*),Bash(node:*),Bash(npx:*),Bash(git status:*),Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(git add:*),Bash(git commit:*),Bash(git push origin HEAD:refs/heads/${{ needs.adopt.outputs.branch }}),Bash(compat/serve.sh:*),Bash(compat/adopt.sh:*),Bash(scripts/client-check.sh:*),Bash(gh pr comment ${{ needs.adopt.outputs.pr }}:*),Bash(gh pr ready ${{ needs.adopt.outputs.pr }}),Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh run view:*),Bash(grep:*),Bash(sed:*),Bash(cat:*),Bash(ls:*),Bash(diff:*)"

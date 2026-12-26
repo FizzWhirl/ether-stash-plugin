@@ -21,6 +21,20 @@ import { handOrder } from "../playback/resolve.ts";
 /** Where the adapter is mounted (`frontendAdapters[].pathPrefix`); media links are built on it. */
 export const MOUNT = "/stash";
 
+/**
+ * The last part of a listed Scene's stream address while the Scene is not Available. It plays like
+ * `stream`; its ending keeps StashFlow from opening the Scene ahead of time. From v1.48 StashFlow
+ * opens the next and the previous Scene of the list in paused players while one plays
+ * (`playback_preloader.dart`), which for a Scene that is not Available is a whole Play nobody asked for: a
+ * search of the indexers, and a Failed Play when the Viewer goes elsewhere. It opens only an address
+ * it takes for Direct, one with no extension (`streamSourceKind`, `playback_source.dart`), so the
+ * Scenes beside a playing one still start at once when they are Available, and the others search only
+ * when played. Not `.m3u8`, `.mp4` or `.webm`: StashFlow would cast the first as HLS, and seek the
+ * others by reopening them. Its feed opens the next Scene whatever the address
+ * (`tiktok_scenes_view.dart`), as it always has.
+ */
+export const NOT_AVAILABLE_STREAM = "stream.video";
+
 type Item = KindItemInput & { unavailable?: unknown };
 
 /**
@@ -200,7 +214,7 @@ export function toStashScene(item: Item, state: SceneState = NO_STATE, stream?: 
       __typename: "ScenePathsType",
       screenshot: isLocalSceneId(id) ? localPictureLink(id, item.title, (item.hints as { picture?: string } | undefined)?.picture) : sourceOfId(id) === "theporndb" ? artLink(item, kodi) : imageLink("scene", id, h.image),
       preview: null,
-      stream: stream ?? `${MOUNT}/scene/${encodeURIComponent(id)}/stream`,
+      stream: stream ?? `${MOUNT}/scene/${encodeURIComponent(id)}/${kodi || fields.availability === "yes" ? "stream" : NOT_AVAILABLE_STREAM}`,
       webp: null,
       vtt: null,
       sprite: null,
@@ -287,9 +301,11 @@ export function withLocalFileDetails<T extends { files: Record<string, unknown>[
  * StashFlow's versions menu: Direct (the Viewer's remembered version, else automatic), then each
  * Local file best first (local library ticket 11), then each Release in the order given
  * (`storedReleases`: Play's tiers). A Local file's link names its `l-` id where a Release's names
- * its token; both are `.m3u8` for the same reason.
+ * its token; both are `.m3u8` for the same reason. Last, for StashFlow (`listed`), the address a
+ * Scene that was not Available plays at (`NOT_AVAILABLE_STREAM`): the menu shows no row for it, but
+ * its Apply fails when the stream playing is of a kind no entry has (`_selected`, `scene_stream_menu.dart`).
  */
-export function sceneStreams(id: string, stream?: string, releases: Candidate[] = [], local: LocalSource[] = []) {
+export function sceneStreams(id: string, stream?: string, releases: Candidate[] = [], local: LocalSource[] = [], listed = false) {
   const direct = { __typename: "SceneStreamEndpoint", url: stream ?? `${MOUNT}/scene/${encodeURIComponent(id)}/stream`, mime_type: "video/mp4", label: "Direct stream" };
   return [
     direct,
@@ -305,6 +321,7 @@ export function sceneStreams(id: string, stream?: string, releases: Candidate[] 
       mime_type: "video/mp4",
       label: releaseLabel(c),
     })),
+    ...(listed ? [{ ...direct, url: `${MOUNT}/scene/${encodeURIComponent(id)}/${NOT_AVAILABLE_STREAM}`, label: "Original" }] : []),
   ];
 }
 

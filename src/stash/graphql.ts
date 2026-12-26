@@ -26,7 +26,7 @@ import { MAX_BROWSE } from "./scene-browse.ts";
 import { thePornDBAnswersDirectory, thePornDBSizes, thePornDBPerformer, thePornDBPerformers, thePornDBStudio, thePornDBStudios, thePornDBTag, thePornDBTags } from "./theporndb-directory.ts";
 import { editsDetails, localSceneUpdate, mayEditLocalScenes, OWNER_EDITS } from "../local/stashflow-edit.ts";
 import { withArguments } from "./arguments.ts";
-import { NoCatalogueSource, findPerformer, findPerformers, findStudio, findStudios, findTag, findTags, forgetLacks, heldTag, keptSizes, nameLookup, searchReader, stashDbSizes, stashdbOf, stats, studioLogos } from "./directory.ts";
+import { NoCatalogueSource, findPerformer, findPerformers, findStudio, findStudios, findTag, findTags, forgetLacks, heldTag, keptSizes, MAX_DIRECTORY_PAGE, nameLookup, searchReader, stashDbSizes, stashdbOf, stats, studioLogos } from "./directory.ts";
 import { isTagName, readTagIds, tagNamed, withTagIds } from "./tag-ids.ts";
 import { stashIdOf } from "./stash-ids.ts";
 import { setExactViewer } from "./exact.ts";
@@ -94,7 +94,7 @@ const error = (message: string, code: string): GraphQLResult => ({ errors: [{ me
 
 /** Mutations StashFlow can send that would change the catalogue: the plugin is read-only. */
 const READ_ONLY = new Set([
-  "SceneDestroy", "SceneMerge", "CreatePerformer", "CreateTag", "UpdateGalleryRating", "UpdateImageRating",
+  "ScenesDestroy", "SceneDestroy", "SceneMerge", "CreatePerformer", "CreateTag", "UpdateGalleryRating", "UpdateImageRating",
   "CreateSceneMarker", "DeleteSceneMarker", "CreateMarkerPrimaryTag", "MetadataGenerate", "StartLibraryGenerate",
   "StartLibraryScan", "StopAllLibraryJobs", "StopLibraryJob", "SaveLibraryTaskOptions", "ScrapeSceneURL",
   "ScrapeSingleScene", "ScrapePerformerURL", "ScrapeSinglePerformer", "ScrapeSingleStudio",
@@ -463,6 +463,19 @@ async function answerData(host: Host, request: GraphQLRequest, options: GraphQLO
       studio: { starred: favourites.studio, ratings: ratings.studio },
       tag: { starred: favourites.tag },
     };
+    const performerById = async (id: string) => {
+      if (!isSourceId(id) && (await alone())) return null;
+      // A ThePornDB Performer paired with StashDB's is StashDB's (`theporndb/performer-pairs.ts`), while a StashDB key is saved.
+      const twin = sourceOfId(id) === "theporndb" && (await readApiKey(host).catch(() => null)) ? await stashDbPerformerOf(host.kv, id).catch(() => null) : null;
+      if (sourceOfId(id) === "theporndb" && !twin) return thePornDBPerformer(host, id, mine.performer.starred, options.answerBy);
+      return findPerformer(host, await stashdbOf(host, options.stashdb), twin ?? id, mine.performer);
+    };
+    const tagById = async (given: string) => {
+      const tag = isTagName(given) ? await namedTag(host, given, options) : { id: given };
+      if (tag.id === null) return heldTag(host, given, tag.why);
+      if (sourceOfId(tag.id) === "theporndb") return thePornDBTag(host, tag.id, mine.tag.starred, options.answerBy);
+      return findTag(host, await stashdbOf(host, options.stashdb), tag.id, mine.tag);
+    };
     const names = options.names ?? nameLookup(host, options.stashdb);
     const groups: GroupContext = { host, viewer: options.viewer ?? null, favourites, names, stashdb: options.stashdb !== undefined };
     // StashFlow's search box is read for names; Kodi's add-on searches as before.
@@ -598,32 +611,30 @@ async function answerData(host: Host, request: GraphQLRequest, options: GraphQLO
         const db = await stashdbOf(host, options.stashdb).catch(() => null);
         const births = await birthDates(host, db, item.id, scene.performers.map((p) => p.id)).catch(() => new Map<string, string | null>());
         const performers = scene.performers.map((p) => ({ ...p, birthdate: births.get(p.id) ?? null }));
-        return { data: { findScene: { ...scene, performers, sceneStreams: sceneStreams(item.id, ticket, releases, options.kodi ? [] : local) } } };
+        return { data: { findScene: { ...scene, performers, sceneStreams: sceneStreams(item.id, ticket, releases, options.kodi ? [] : local, !options.kodi) } } };
       }
       case "SceneStreams":
       case "SceneStreamsForPlayer": {
         const id = String(vars.id ?? "");
         const item = await findScene(host, id);
         const chosen = item && !options.kodi ? await chosenVersion(host, options.viewer, id) : undefined;
-        const streams = item ? sceneStreams(id, await directTicket(host, id, chosen, options), await storedReleases(host, id), options.kodi ? [] : await localFileSources(host, id)) : [];
+        const streams = item ? sceneStreams(id, await directTicket(host, id, chosen, options), await storedReleases(host, id), options.kodi ? [] : await localFileSources(host, id), !options.kodi) : [];
         const findScene_ = item ? { __typename: "Scene", id, sceneStreams: streams } : null;
         return { data: op === "SceneStreams" ? { findScene: findScene_ } : { findScene: findScene_, sceneStreams: streams } };
       }
       case "FindPerformers": {
+        const ids = idsAsked(vars);
+        if (ids) {
+          const performers = await eachById(ids, performerById);
+          return { data: { findPerformers: { __typename: "FindPerformersResultType", count: performers.length, performers } } };
+        }
         // With ThePornDB alone, its own lists answer (`theporndb-directory.ts`); else StashDB's (and ThePornDB's extras on a name search).
         if (await alone()) return { data: { findPerformers: await thePornDBPerformers(host, (vars.filter ?? {}) as FindFilter, (vars.performer_filter ?? {}) as Record<string, unknown>, mine.performer.starred, await listedForViewer(host), options.answerBy) } };
         const db = await stashdbOf(host, options.stashdb);
         return { data: { findPerformers: await findPerformers(host, db, (vars.filter ?? {}) as FindFilter, (vars.performer_filter ?? {}) as Record<string, unknown>, mine.performer, await listedForViewer(host), options.answerBy) } };
       }
       case "FindPerformer":
-      {
-        // A ThePornDB Performer paired with StashDB's is StashDB's (`theporndb/performer-pairs.ts`), while a StashDB key is saved.
-        const id = String(vars.id ?? "");
-        if (!isSourceId(id) && (await alone())) return { data: { findPerformer: null } };
-        const twin = sourceOfId(id) === "theporndb" && (await readApiKey(host).catch(() => null)) ? await stashDbPerformerOf(host.kv, id).catch(() => null) : null;
-        if (sourceOfId(id) === "theporndb" && !twin) return { data: { findPerformer: await thePornDBPerformer(host, id, mine.performer.starred, options.answerBy) } };
-        return { data: { findPerformer: await findPerformer(host, await stashdbOf(host, options.stashdb), twin ?? id, mine.performer) } };
-      }
+        return { data: { findPerformer: await performerById(String(vars.id ?? "")) } };
       case "FindStudios": {
         if (await alone()) return { data: { findStudios: await thePornDBStudios(host, (vars.filter ?? {}) as FindFilter, (vars.studio_filter ?? {}) as Record<string, unknown>, mine.studio.starred, options.answerBy) } };
         const db = await stashdbOf(host, options.stashdb);
@@ -635,16 +646,17 @@ async function answerData(host: Host, request: GraphQLRequest, options: GraphQLO
         return { data: { findStudio: await findStudio(host, await stashdbOf(host, options.stashdb), String(vars.id ?? ""), mine.studio) } };
       // The marker editor's Tag picker asks the same question with fewer fields.
       case "FindTags":
-      case "FindMarkerPrimaryTag":
+      case "FindMarkerPrimaryTag": {
+        const ids = idsAsked(vars);
+        if (ids) {
+          const tags = await eachById(ids, tagById);
+          return { data: { findTags: { __typename: "FindTagsResultType", count: tags.length, tags } } };
+        }
         if (await alone()) return { data: { findTags: await thePornDBTags(host, (vars.filter ?? {}) as FindFilter, (vars.tag_filter ?? {}) as Record<string, unknown>, mine.tag.starred, options.answerBy) } };
         return { data: { findTags: await findTags(host, await stashdbOf(host, options.stashdb), (vars.filter ?? {}) as FindFilter, (vars.tag_filter ?? {}) as Record<string, unknown>, mine.tag, options.kodi) } };
-      case "FindTag": {
-        const given = String(vars.id ?? "");
-        const tag = isTagName(given) ? await namedTag(host, given, options) : { id: given };
-        if (tag.id === null) return { data: { findTag: await heldTag(host, given, tag.why) } };
-        if (sourceOfId(tag.id) === "theporndb") return { data: { findTag: await thePornDBTag(host, tag.id, mine.tag.starred, options.answerBy) } };
-        return { data: { findTag: await findTag(host, await stashdbOf(host, options.stashdb), tag.id, mine.tag) } };
       }
+      case "FindTag":
+        return { data: { findTag: await tagById(String(vars.id ?? "")) } };
       case "GetStats":
         // With ThePornDB alone, the sizes its lists last gave, else 0: the home screen asks it nothing. With no key to ask by, 0.
         return {
@@ -683,6 +695,32 @@ async function answerData(host: Host, request: GraphQLRequest, options: GraphQLO
 function noSizes(caught: unknown) {
   if (caught instanceof NoCatalogueSource) return { performers: 0, studios: 0, tags: 0 };
   throw caught;
+}
+
+/**
+ * The Performers or Tags a list is asked for by id: StashFlow's pickers read the ones already chosen
+ * so (`entity_picker.dart`, v1.48). Null for an ordinary list; as Stash does, an empty `ids` is one.
+ */
+function idsAsked(vars: Record<string, unknown>): string[] | null {
+  const ids = Array.isArray(vars.ids) ? [...new Set(vars.ids.map(String))].slice(0, MAX_DIRECTORY_PAGE) : [];
+  return ids.length > 0 ? ids : null;
+}
+
+/**
+ * Each id's own answer, in the order asked, under the id asked: a picker drops a choice it does not
+ * find by it, and a paired Performer or a Tag's bare name is answered as another. One no source has,
+ * or whose source has no key now, is left out. One at a time: ThePornDB is asked so.
+ */
+async function eachById<T extends object>(ids: string[], byId: (id: string) => Promise<T | null>): Promise<T[]> {
+  const rows: T[] = [];
+  for (const id of ids) {
+    const row = await byId(id).catch((caught) => {
+      if (caught instanceof NoCatalogueSource) return null;
+      throw caught;
+    });
+    if (row !== null) rows.push({ ...row, id });
+  }
+  return rows;
 }
 
 /** The Tag a Viewer means by its bare name (`tag-ids.ts`). */

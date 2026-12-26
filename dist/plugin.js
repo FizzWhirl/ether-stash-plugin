@@ -19207,7 +19207,7 @@ Answer with the JSON object only.` }
         __typename: "ScenePathsType",
         screenshot: isLocalSceneId(id) ? localPictureLink(id, item.title, item.hints?.picture) : sourceOfId(id) === "theporndb" ? artLink(item, kodi) : imageLink("scene", id, h.image),
         preview: null,
-        stream: stream ?? `${MOUNT}/scene/${encodeURIComponent(id)}/stream`,
+        stream: stream ?? `${MOUNT}/scene/${encodeURIComponent(id)}/${kodi || fields.availability === "yes" ? "stream" : NOT_AVAILABLE_STREAM}`,
         webp: null,
         vtt: null,
         sprite: null,
@@ -19260,7 +19260,7 @@ Answer with the JSON object only.` }
       files: [{ ...file, path: name, basename: name, size: local2.size, format, height, width, bit_rate: bitRate }, ...scene.files.slice(1)]
     };
   }
-  function sceneStreams(id, stream, releases = [], local2 = []) {
+  function sceneStreams(id, stream, releases = [], local2 = [], listed2 = false) {
     const direct = { __typename: "SceneStreamEndpoint", url: stream ?? `${MOUNT}/scene/${encodeURIComponent(id)}/stream`, mime_type: "video/mp4", label: "Direct stream" };
     return [
       direct,
@@ -19275,7 +19275,8 @@ Answer with the JSON object only.` }
         url: `${MOUNT}/scene/${encodeURIComponent(id)}/stream.m3u8?resolution=${releaseToken(c)}`,
         mime_type: "video/mp4",
         label: releaseLabel(c)
-      }))
+      })),
+      ...listed2 ? [{ ...direct, url: `${MOUNT}/scene/${encodeURIComponent(id)}/${NOT_AVAILABLE_STREAM}`, label: "Original" }] : []
     ];
   }
   async function storedReleases(host, id, now = Date.now()) {
@@ -19312,7 +19313,7 @@ Answer with the JSON object only.` }
     }
     return url;
   }
-  var MOUNT, imageLink, IMAGE_SIZE, localPictureLink, logoLink, logoOf, isoDate, NO_STATE, TICKET_REUSE_MS, sharedTicketsKey;
+  var MOUNT, NOT_AVAILABLE_STREAM, imageLink, IMAGE_SIZE, localPictureLink, logoLink, logoOf, isoDate, NO_STATE, TICKET_REUSE_MS, sharedTicketsKey;
   var init_stash_scene = __esm({
     "src/stash/stash-scene.ts"() {
       "use strict";
@@ -19327,6 +19328,7 @@ Answer with the JSON object only.` }
       init_store2();
       init_resolve();
       MOUNT = "/stash";
+      NOT_AVAILABLE_STREAM = "stream.video";
       imageLink = (kind, _id, image2) => image2 ? `https://stashdb.org/images/${image2}${kind === "studio" ? "" : `?size=${IMAGE_SIZE}`}` : null;
       IMAGE_SIZE = 600;
       localPictureLink = (id, title, picture2) => `${MOUNT}/scene/${encodeURIComponent(id)}/screenshot?v=${cardStamp(picture2 ? `${title}\0${picture2}` : title)}`;
@@ -30157,6 +30159,7 @@ ${phrase}`);
   }
   var error = (message, code) => ({ errors: [{ message, extensions: { code } }] });
   var READ_ONLY = /* @__PURE__ */ new Set([
+    "ScenesDestroy",
     "SceneDestroy",
     "SceneMerge",
     "CreatePerformer",
@@ -30439,6 +30442,18 @@ ${phrase}`);
         studio: { starred: favourites.studio, ratings: ratings.studio },
         tag: { starred: favourites.tag }
       };
+      const performerById = async (id) => {
+        if (!isSourceId(id) && await alone()) return null;
+        const twin = sourceOfId(id) === "theporndb" && await readApiKey(host).catch(() => null) ? await stashDbPerformerOf(host.kv, id).catch(() => null) : null;
+        if (sourceOfId(id) === "theporndb" && !twin) return thePornDBPerformer(host, id, mine.performer.starred, options.answerBy);
+        return findPerformer(host, await stashdbOf(host, options.stashdb), twin ?? id, mine.performer);
+      };
+      const tagById = async (given2) => {
+        const tag = isTagName(given2) ? await namedTag(host, given2, options) : { id: given2 };
+        if (tag.id === null) return heldTag(host, given2, tag.why);
+        if (sourceOfId(tag.id) === "theporndb") return thePornDBTag(host, tag.id, mine.tag.starred, options.answerBy);
+        return findTag(host, await stashdbOf(host, options.stashdb), tag.id, mine.tag);
+      };
       const names3 = options.names ?? nameLookup(host, options.stashdb);
       const groups = { host, viewer: options.viewer ?? null, favourites, names: names3, stashdb: options.stashdb !== void 0 };
       const reading = readingOf(host, (vars.filter ?? {}).q ?? "", options.stashdb, !options.kodi);
@@ -30540,29 +30555,29 @@ ${phrase}`);
           const db = await stashdbOf(host, options.stashdb).catch(() => null);
           const births = await birthDates(host, db, item.id, scene.performers.map((p) => p.id)).catch(() => /* @__PURE__ */ new Map());
           const performers = scene.performers.map((p) => ({ ...p, birthdate: births.get(p.id) ?? null }));
-          return { data: { findScene: { ...scene, performers, sceneStreams: sceneStreams(item.id, ticket, releases, options.kodi ? [] : local2) } } };
+          return { data: { findScene: { ...scene, performers, sceneStreams: sceneStreams(item.id, ticket, releases, options.kodi ? [] : local2, !options.kodi) } } };
         }
         case "SceneStreams":
         case "SceneStreamsForPlayer": {
           const id = String(vars.id ?? "");
           const item = await findScene(host, id);
           const chosen = item && !options.kodi ? await chosenVersion(host, options.viewer, id) : void 0;
-          const streams = item ? sceneStreams(id, await directTicket(host, id, chosen, options), await storedReleases(host, id), options.kodi ? [] : await localFileSources(host, id)) : [];
+          const streams = item ? sceneStreams(id, await directTicket(host, id, chosen, options), await storedReleases(host, id), options.kodi ? [] : await localFileSources(host, id), !options.kodi) : [];
           const findScene_ = item ? { __typename: "Scene", id, sceneStreams: streams } : null;
           return { data: op === "SceneStreams" ? { findScene: findScene_ } : { findScene: findScene_, sceneStreams: streams } };
         }
         case "FindPerformers": {
+          const ids = idsAsked(vars);
+          if (ids) {
+            const performers = await eachById(ids, performerById);
+            return { data: { findPerformers: { __typename: "FindPerformersResultType", count: performers.length, performers } } };
+          }
           if (await alone()) return { data: { findPerformers: await thePornDBPerformers(host, vars.filter ?? {}, vars.performer_filter ?? {}, mine.performer.starred, await listedForViewer(host), options.answerBy) } };
           const db = await stashdbOf(host, options.stashdb);
           return { data: { findPerformers: await findPerformers(host, db, vars.filter ?? {}, vars.performer_filter ?? {}, mine.performer, await listedForViewer(host), options.answerBy) } };
         }
-        case "FindPerformer": {
-          const id = String(vars.id ?? "");
-          if (!isSourceId(id) && await alone()) return { data: { findPerformer: null } };
-          const twin = sourceOfId(id) === "theporndb" && await readApiKey(host).catch(() => null) ? await stashDbPerformerOf(host.kv, id).catch(() => null) : null;
-          if (sourceOfId(id) === "theporndb" && !twin) return { data: { findPerformer: await thePornDBPerformer(host, id, mine.performer.starred, options.answerBy) } };
-          return { data: { findPerformer: await findPerformer(host, await stashdbOf(host, options.stashdb), twin ?? id, mine.performer) } };
-        }
+        case "FindPerformer":
+          return { data: { findPerformer: await performerById(String(vars.id ?? "")) } };
         case "FindStudios": {
           if (await alone()) return { data: { findStudios: await thePornDBStudios(host, vars.filter ?? {}, vars.studio_filter ?? {}, mine.studio.starred, options.answerBy) } };
           const db = await stashdbOf(host, options.stashdb);
@@ -30574,16 +30589,17 @@ ${phrase}`);
           return { data: { findStudio: await findStudio(host, await stashdbOf(host, options.stashdb), String(vars.id ?? ""), mine.studio) } };
         // The marker editor's Tag picker asks the same question with fewer fields.
         case "FindTags":
-        case "FindMarkerPrimaryTag":
+        case "FindMarkerPrimaryTag": {
+          const ids = idsAsked(vars);
+          if (ids) {
+            const tags = await eachById(ids, tagById);
+            return { data: { findTags: { __typename: "FindTagsResultType", count: tags.length, tags } } };
+          }
           if (await alone()) return { data: { findTags: await thePornDBTags(host, vars.filter ?? {}, vars.tag_filter ?? {}, mine.tag.starred, options.answerBy) } };
           return { data: { findTags: await findTags(host, await stashdbOf(host, options.stashdb), vars.filter ?? {}, vars.tag_filter ?? {}, mine.tag, options.kodi) } };
-        case "FindTag": {
-          const given2 = String(vars.id ?? "");
-          const tag = isTagName(given2) ? await namedTag(host, given2, options) : { id: given2 };
-          if (tag.id === null) return { data: { findTag: await heldTag(host, given2, tag.why) } };
-          if (sourceOfId(tag.id) === "theporndb") return { data: { findTag: await thePornDBTag(host, tag.id, mine.tag.starred, options.answerBy) } };
-          return { data: { findTag: await findTag(host, await stashdbOf(host, options.stashdb), tag.id, mine.tag) } };
         }
+        case "FindTag":
+          return { data: { findTag: await tagById(String(vars.id ?? "")) } };
         case "GetStats":
           return {
             data: {
@@ -30619,6 +30635,21 @@ ${phrase}`);
   function noSizes(caught) {
     if (caught instanceof NoCatalogueSource) return { performers: 0, studios: 0, tags: 0 };
     throw caught;
+  }
+  function idsAsked(vars) {
+    const ids = Array.isArray(vars.ids) ? [...new Set(vars.ids.map(String))].slice(0, MAX_DIRECTORY_PAGE) : [];
+    return ids.length > 0 ? ids : null;
+  }
+  async function eachById(ids, byId2) {
+    const rows2 = [];
+    for (const id of ids) {
+      const row2 = await byId2(id).catch((caught) => {
+        if (caught instanceof NoCatalogueSource) return null;
+        throw caught;
+      });
+      if (row2 !== null) rows2.push({ ...row2, id });
+    }
+    return rows2;
   }
   var namedTag = async (host, name, options) => tagNamed(host, await stashdbOf(host, options.stashdb).catch(() => null), name, options.answerBy);
   async function filledIn(host, given, scenes3) {
@@ -30776,7 +30807,7 @@ ${phrase}`);
     if (path === BROWSE_PROBE_PATH && method === "POST") {
       return { status: 200, headers: { "Content-Type": "application/json" }, body: JSON.stringify(await browseProbe(host, parseBody(request.body) ?? {})) };
     }
-    const scene = /^\/scene\/([^/]+)\/(stream|stream\.m3u8|screenshot)$/.exec(path);
+    const scene = /^\/scene\/([^/]+)\/(stream|stream\.video|stream\.m3u8|screenshot)$/.exec(path);
     if (scene && (method === "GET" || method === "HEAD")) {
       const id = await redirected(host.kv, decodeURIComponent(scene[1]));
       if (!isSceneId(id)) return notFound("scene");
@@ -30786,7 +30817,7 @@ ${phrase}`);
         return image(host, queryValue(request.query, "i"));
       }
       if (!isNextSceneWarmUp(request.headers)) await noteLookedUp(host, [id]);
-      if (scene[2] === "stream" && !isLocalSceneId(id) && isNextSceneWarmUp(request.headers)) {
+      if (scene[2] !== "stream.m3u8" && !isLocalSceneId(id) && isNextSceneWarmUp(request.headers)) {
         const item = await findScene(host, id).catch(() => null);
         if (item && await preparesAhead(host).catch(() => false)) await queueItemsForPrewarm(host.kv, [item], Date.now(), 1);
         return { status: 200, headers: { "Content-Type": "video/mp4" }, body: "" };

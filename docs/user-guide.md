@@ -180,7 +180,7 @@ and create one for that person. The same page lists the sign-ins, and can remove
 In StashFlow, add a server:
 
 1. **Stash URL:** the Server address, such as `http://your-ether:32720/stash`.
-2. **Authentication Method:** **Bearer Token**.
+2. **Authentication Method:** **Bearer Token** (in 1.48, under **Show more**).
 3. **Token:** the Access token.
 
 **Behind a reverse proxy,** forward `/stash` to Ether unchanged. Lists, pictures and Play all stay under it,
@@ -188,6 +188,10 @@ so the rest of Ether can stay behind a sign-in.
 
 Watch history, resume points, ratings, Favourites and saved filters belong to the Viewer whose token is used.
 Plays and ratings are shared with Ether's other apps, both ways. Resume points and O-counts are not.
+
+**Next and Previous** start almost at once in StashFlow 1.48 and later, when that Scene is Available: the app opens
+it while the one before it plays. A Scene that is not Available is looked for only when you get to it. The feed is
+different: StashFlow opens the next Scene there whether it is Available or not, so scrolling it searches your indexers.
 
 ## Connecting Kodi
 
