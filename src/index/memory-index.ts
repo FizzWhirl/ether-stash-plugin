@@ -1,6 +1,7 @@
 // The Scene index in plain memory, for the tickets built beside the real one: the same answers from
 // a list it reads through. To be replaced by the one in durable blobs behind the same interface.
 
+import { AGE_FIELDS } from "../catalogue/item.ts";
 import type { Host, KindBrowseQuery } from "../host.ts";
 import { etherShape, facetTest, itemValues, searchedWords, searchTokens, textMatches, type BrowseItem } from "../stash/browse-match.ts";
 import { parseFieldSort } from "../stash/field-sort.ts";
@@ -48,7 +49,7 @@ export function memoryIndex(host: Host): SceneIndex {
   };
 }
 
-type Listed = BrowseItem & { id: string; row: IndexRow };
+type Listed = BrowseItem & { id: string; row: IndexRow; youngest?: number; oldest?: number };
 
 function viewOf(mark: string, state: State): IndexView {
   const matching = (ask: IndexAsk): Listed[] => {
@@ -60,7 +61,7 @@ function viewOf(mark: string, state: State): IndexView {
     const more = Object.fromEntries(Object.entries(ask.sources ?? {}).map(([source, any]) => [source, any!.map(test)])) as Partial<Record<IndexSource, ((i: Listed) => boolean)[]>>;
     return [...state.values()].flatMap(({ row, source }) => {
       const { id, title, released, year } = row;
-      const item: Listed = { id, title, row, fields: fieldsOf(row, ask.listed ?? []), released, year };
+      const item: Listed = { id, title, row, fields: fieldsOf(row, ask.listed ?? []), released, year, ...agesOf(row, ask.listed ?? []) };
       const theirs = ask.sources ? more[source] : [];
       return theirs && (theirs.length === 0 || theirs.some((t) => t(item))) && asked(item) ? [item] : [];
     });
@@ -85,6 +86,14 @@ function viewOf(mark: string, state: State): IndexView {
   };
 }
 
+/** The youngest and oldest known age in the Scene among the genders listed, all of them when none is. */
+function agesOf({ fields }: IndexRow, listed: string[]): Pick<Listed, "youngest" | "oldest"> {
+  const theirs = (listed.length > 0 ? listed : Object.keys(AGE_FIELDS)).flatMap((g) => AGE_FIELDS[g] ?? []);
+  const known = (keys: string[]) => keys.flatMap((k) => (typeof fields[k] === "number" ? [fields[k] as number] : []));
+  const [youngest, oldest] = [known(theirs.map((f) => f.youngest)), known(theirs.map((f) => f.oldest))];
+  return { ...(youngest.length > 0 ? { youngest: Math.min(...youngest) } : {}), ...(oldest.length > 0 ? { oldest: Math.max(...oldest) } : {}) };
+}
+
 /** An item without a date has 0 in Ether's columns, which is no value. */
 const valuesOf = (i: Listed, field: string): string[] => (field === "released" || field === "year" ? (i[field] ? [String(i[field])] : []) : itemValues(i, field));
 
@@ -100,8 +109,10 @@ function orderOf(q: KindBrowseQuery): Order {
     return (a, b) => inTitle(a) - inTitle(b) || words(a) - words(b) || byTitle(a, b);
   }
   const field = parseFieldSort(q.sort, q.desc);
+  // The youngest or oldest of the genders listed, when each has a field of its own.
+  const age = field?.key === "youngest" || field?.key === "oldest" ? field.key : null;
   if (field) {
-    const value = (i: Listed) => i.fields![field.key] as number | undefined;
+    const value = (i: Listed) => (age ? i[age] : (i.fields![field.key] as number | undefined));
     const sign = field.desc ? -1 : 1;
     return (a, b) => {
       const [x, y] = [value(a), value(b)];

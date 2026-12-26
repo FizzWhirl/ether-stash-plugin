@@ -11,8 +11,10 @@
 import { createServer } from "node:http";
 import { readFileSync } from "node:fs";
 
+import { INDEX_STATE_KEY } from "../src/catalogue/index-state.ts";
 import { sceneToItem } from "../src/catalogue/item.ts";
 import type { KindItemInput } from "../src/host.ts";
+import { sceneIndex } from "../src/index/scene-index.ts";
 import { countRecords } from "../src/stash/counts.ts";
 import { stashRoute } from "../src/stash/routes.ts";
 import type { StashScene } from "../src/stashdb/client.ts";
@@ -55,6 +57,9 @@ h.frontend = { streamURL: (ref: string) => ({ url: `/ether/v1/kind-media/ticket-
 h.http = { ...host.http, fetch: () => ({ status: 200, headers: { "Content-Type": "image/png" }, body: "", bodyBase64: PNG }) };
 const stashdb = new FakeStashDB();
 stashdb.scenes = scenes;
+// Lists come from the Scene index, as on an install whose StashDB walk has finished.
+await sceneIndex(host).put("stashdb", scenes.map((scene, i) => ({ scene, fields: items[i]!.fields! })));
+await host.kv.put(INDEX_STATE_KEY, JSON.stringify({ v: 1, held: "in" }));
 const times = { created: "2024-01-02T03:04:05Z", updated: "2026-11-19T19:06:35Z" };
 const image = (id: string) => [{ url: `https://stashdb.org/images/${id}`, width: 300 }];
 stashdb.details = {

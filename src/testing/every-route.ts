@@ -5,17 +5,19 @@
 // applied here (`paging.ts`); in random order, a small list read once and shuffled, or stretches of
 // the library read in a drawn order (`random-scenes.ts`); beside a history longer than one browse
 // can leave out, those Scenes left out of its rows here (`scene-browse.ts`); and scrolled, each page
-// without the Scenes shown before (`scroll.ts`). Each reads the filter itself, so one tested on a
+// without the Scenes shown before (`scroll.ts`); and from the Scene index, once it is filled (`index-list.ts`). Each reads the filter itself, so one tested on a
 // single way can be wrong on another, and a library of a few Scenes takes only the simplest ways:
 // hence `SPARSE_FROM`.
 
 import assert from "node:assert/strict";
 
 import { ITEM_SHAPE, sceneToItem } from "../catalogue/item.ts";
+import { INDEX_STATE_KEY } from "../catalogue/index-state.ts";
 import { STATE_KEY } from "../catalogue/job.ts";
 import { emptyState } from "../catalogue/state.ts";
 import { TRENDING_KEY } from "../catalogue/trending.ts";
 import type { EtherBrowseQuery, KindItemInput } from "../host.ts";
+import { sceneIndex } from "../index/scene-index.ts";
 import { localSceneItem, withLocalFile } from "../local/scenes.ts";
 import { countLibrary } from "../stash/counts.ts";
 import { answer } from "../stash/graphql.ts";
@@ -152,7 +154,14 @@ export async function sceneLibrary(list: string[], scenes: StashScene[], history
       if (got.items.length < size) return { count: got.count, titles };
     }
   };
-  return { find, listed, scrolled, asked: () => ether.asked.map((a) => a.query as EtherBrowseQuery) };
+  /** From here on lists may be answered from the Scene index, which holds the library. */
+  const fillIndex = async () => {
+    const marks = new Map(items.map((i) => [i.id, i.fields!]));
+    await sceneIndex(host).put("stashdb", scenes.map((scene) => ({ scene, fields: marks.get(scene.id)! })));
+    await sceneIndex(host).put("held", items.slice(scenes.length));
+    await host.kv.put(INDEX_STATE_KEY, JSON.stringify({ v: 1, held: "in" }));
+  };
+  return { find, listed, scrolled, fillIndex, asked: () => ether.asked.map((a) => a.query as EtherBrowseQuery) };
 }
 
 /** Enough Scenes that a filter few of them pass is rare: rows read at random places miss it. */
@@ -213,7 +222,7 @@ const SCROLL_PAGE = 3;
  * The filter lists `want`, and counts as many, on every route a list can take: Ether's browse and
  * a walk (the walk threshold above the library and far below it), newest first, oldest first and
  * two random orders, alone and beside a Tag every Scene has (`every`: or a Studio); scrolled a few
- * Scenes a page (`scroll.ts`); and, given no `history`, "never played" by a Viewer who played
+ * Scenes a page (`scroll.ts`), and from the Scene index; and, given no `history`, "never played" by a Viewer who played
  * `PLAYED` more Scenes like those of `want`, which are then left out here. A new filter,
  * or a new thing a query can carry, calls this once. Returns the order each of `sorts` lists in.
  */
@@ -253,6 +262,17 @@ export async function sameOnEveryRoute({ list, scenes, filter = {}, q, history, 
         check(await find(asked, { ...order, ...search }), route);
         const paged = await scrolled(asked, { ...order, ...search }, SCROLL_PAGE);
         if (paged) check(paged, `${route}, scrolled`);
+        if (walkFrom === 100) continue;
+        const library = await sceneLibrary(list, all, history, files, trending);
+        await library.fillIndex();
+        const titles: string[] = [];
+        for (let page = 1; ; page++) {
+          const got = await library.find(asked, { ...order, ...search, page, per_page: SCROLL_PAGE });
+          titles.push(...got.titles);
+          assert.equal(got.count, expected.length, `the count: ${route}, from the index`);
+          if (got.titles.length < SCROLL_PAGE) break;
+        }
+        check({ count: expected.length, titles }, `${route}, from the index`);
       }
       if (history) continue;
       const { find } = await sceneLibrary(list, [...all, ...again], await longHistory(), files, trending);

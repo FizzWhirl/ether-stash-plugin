@@ -90,6 +90,9 @@ export function operationOf(request: GraphQLRequest): string | null {
   return m ? m[1]! : null;
 }
 
+/** A page of Scenes, whatever answered it. */
+type Answered = Pick<FoundScenes, "count" | "items" | "answeredBy">;
+
 const error = (message: string, code: string): GraphQLResult => ({ errors: [{ message, extensions: { code } }] });
 
 /** Mutations StashFlow can send that would change the catalogue: the plugin is read-only. */
@@ -488,6 +491,8 @@ async function answerData(host: Host, request: GraphQLRequest, options: GraphQLO
       ...(options.answerBy !== undefined ? { answerBy: options.answerBy } : {}),
       ...(reader ? { understand: reader } : {}),
       groups,
+      ...(options.stashdb ? { stashdb: options.stashdb } : {}),
+      ...(options.kodi ? { shortPages: true } : {}),
     });
     const runScenes = finder.find;
     const runForGroups: SceneRunner = (filter, sceneFilter, newest) => runScenes(filter, sceneFilter, newest);
@@ -497,11 +502,48 @@ async function answerData(host: Host, request: GraphQLRequest, options: GraphQLO
       case "FindScenes": {
         const filter = (vars.filter ?? {}) as FindFilter;
         const page = filter.page ?? 1;
+        const sceneFilter = (vars.scene_filter ?? {}) as Record<string, unknown>;
+        // How the search box was read, so a poor search with words no rule understood can be
+        // learned from (`src/words/`): asked about at once on page 1 (`inline.ts`), else later.
+        let heard: { q: string; meant: Understood | null } | null = null;
+        const hear = (q: string, meant: Understood | null) => {
+          heard = { q, meant };
+        };
+        // A poor search on page 1: words the rules left, and not answered by the fallback or a
+        // title (`title-search.ts`), nor a Scene's title being the search. `recordMiss` and
+        // `learnInline` then also want fewer than 10 Scenes and a word not yet learned or tried.
+        const poor = (found: Answered) => {
+          const h = heard as { q: string; meant: Understood | null } | null;
+          if (!h || page > 1) return null;
+          if (found.count > 0 && (found.answeredBy !== "read" || found.items.some((i) => isTitleOf(h.q, i.title)))) return null;
+          return { q: h.q, left: leftoverWords(h.q, h.meant) };
+        };
+        const learning = async <T extends Answered | null>(find: () => Promise<T>): Promise<T> => {
+          let found = await find();
+          const first = found && poor(found);
+          if (!found || !first) return found;
+          // Ask the model about this search's words now (Ether v0.3.18, `complete+search`); when it
+          // learned something in time, read the search again with it.
+          const inline = await learnInline(host, first.q, first.left, found.count, { ...(options.stashdb ? { db: options.stashdb } : {}), ...(options.answerBy !== undefined ? { answerBy: options.answerBy } : {}) });
+          heard = null;
+          if (inline.learned > 0) found = (await find()) ?? found;
+          // What is still poor is recorded for the learning job, as before.
+          const after = inline.learned > 0 ? poor(found) : first;
+          if (after && !inline.nothingToAsk) await recordMiss(host, after.q, after.left, found.count);
+          return found;
+        };
+        const answered = async ({ items }: Answered, count: number) => {
+          const states = state ? await state.scenes(items.map((i) => i.id)) : new Map();
+          const scenes = await filledIn(boundedBy(host, Math.min(Date.now() + DETAILS_MS, options.answerBy ?? Infinity)), options.stashdb, items.map((i) => toStashScene(i, states.get(i.id), undefined, options.kodi)));
+          return { data: { findScenes: { __typename: "FindScenesResultType", count, scenes } } };
+        };
+        // From the Scene index, once it is filled. What follows is for a list only Ether answers, and until then.
+        const indexed = await learning(() => finder.indexed(filter, sceneFilter, hear));
+        if (indexed) return answered(indexed, indexed.count);
         // A search, or a Studio's or Performer's Scenes: each looked-up source's pages this page
         // reaches asked within this request and kept (StashDB's first), else left for Background work; this answer
         // is what is kept then (Lookups, `lookups/lookups.ts`). Kept into the list, a page that ended
         // it before is read again (`listsGrew`).
-        const sceneFilter = (vars.scene_filter ?? {}) as Record<string, unknown>;
         const size = filter.per_page ?? 25;
         const q = filter.q?.trim() ?? "";
         // Whether the page asked lists fewer than it holds though its list grows with what a source finds: a Performer's or a Tag's, by a search that names one, holds only theirs.
@@ -526,48 +568,16 @@ async function answerData(host: Host, request: GraphQLRequest, options: GraphQLO
         listsGrew(host, asked.grew || (page > 1 && asked.asked === true));
         // The words may have been read before these Scenes came, which may be the first with a name.
         if (asked.grew) forgetLacks(host);
-        // How the search box was read, so a poor search with words no rule understood can be
-        // learned from (`src/words/`): asked about at once on page 1 (`inline.ts`), else later.
-        let heard: { q: string; meant: Understood | null } | null = null;
         // How far the list is known from the sources that take part in it.
         let known: Known = asked;
         const find = async (): Promise<FoundScenes> => {
-          heard = null;
-          const read = (f: FindFilter, scroll?: InScroll) =>
-            runScenes(
-              f,
-              sceneFilter,
-              false,
-              (q, meant) => {
-                heard = { q, meant };
-              },
-              scroll,
-            );
+          const read = (f: FindFilter, scroll?: InScroll) => runScenes(f, sceneFilter, false, hear, scroll);
           if (!mayScroll(filter, asked.asked === true, asked.alone === "list") && !(mayShift(filter) && asked.unasked && (await wasScrolled(host, filter, sceneFilter)))) return read(filter);
           const shown = await scrolledPage(host, filter, sceneFilter, { ...scrolling(read), ...(asked.alone && asked.sources ? { sources: asked.sources } : {}) });
           if (asked.alone) known = shown.known;
           return shown;
         };
-        // A poor search on page 1: words the rules left, and not answered by the fallback or a
-        // title (`title-search.ts`), nor a Scene's title being the search. `recordMiss` and
-        // `learnInline` then also want fewer than 10 Scenes and a word not yet learned or tried.
-        const poor = (found: { count: number; items: { title: string }[]; answeredBy: AnsweredBy }) => {
-          const h = heard as { q: string; meant: Understood | null } | null;
-          if (!h || page > 1) return null;
-          if (found.count > 0 && (found.answeredBy !== "read" || found.items.some((i) => isTitleOf(h.q, i.title)))) return null;
-          return { q: h.q, left: leftoverWords(h.q, h.meant) };
-        };
-        let found = await find();
-        const first = poor(found);
-        if (first) {
-          // Ask the model about this search's words now (Ether v0.3.18, `complete+search`); when it
-          // learned something in time, read the search again with it.
-          const inline = await learnInline(host, first.q, first.left, found.count, { ...(options.stashdb ? { db: options.stashdb } : {}), ...(options.answerBy !== undefined ? { answerBy: options.answerBy } : {}) });
-          if (inline.learned > 0) found = await find();
-          // What is still poor is recorded for the learning job, as before.
-          const after = inline.learned > 0 ? poor(found) : first;
-          if (after && !inline.nothingToAsk) await recordMiss(host, after.q, after.left, found.count);
-        }
+        const found = await learning(find);
         listsGrew(host, false);
         const { items } = found;
         // The app would take it for the list's last; asked again, it goes on from what is kept.
@@ -579,9 +589,7 @@ async function answerData(host: Host, request: GraphQLRequest, options: GraphQLO
         // app pages on before they are all kept; a page that is not full counts what is held, as the app ends the list there.
         const short = items.length < size && (items.length > 0 || (page > 1 && asked.alone !== undefined && !known.more && !known.unheard));
         const count = asked.total !== null && !short ? Math.max(found.count, asked.total) : countWhileAdding(found, known, page, size);
-        const states = state ? await state.scenes(items.map((i) => i.id)) : new Map();
-        const scenes = await filledIn(boundedBy(host, Math.min(Date.now() + DETAILS_MS, options.answerBy ?? Infinity)), options.stashdb, items.map((i) => toStashScene(i, states.get(i.id), undefined, options.kodi)));
-        return { data: { findScenes: { __typename: "FindScenesResultType", count, scenes } } };
+        return answered(found, count);
       }
       case "FindScene": {
         const item = await findScene(host, String(vars.id ?? ""));

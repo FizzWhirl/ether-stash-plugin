@@ -33,6 +33,10 @@ supported. The plugin is now called **Adult Scenes**. **Moving from 1.0 needs a 
   smallest builds in minutes.
 - **Scenes looked up as you go:** outside the Scope, a search or a Studio's, Performer's or Tag's page in
   StashFlow fetches what it needs. A Favourite Studio or Performer brings their whole history.
+- **Every list covers all of StashDB,** once its index is built: any search, page, filter and sort, with a count
+  that stays the same as you scroll. A page fetches the Scenes it shows, and Background work the next page's.
+- **Changing What to import** shows in lists at once.
+- **When StashDB is slow or down,** lists show the Scenes Ether has, and the others once StashDB answers.
 - **Untouched Scenes leave:** a Scene outside the Scope that nobody plays, rates, stars or has a file of is
   removed after 30 days, or the days you set. It is found again when someone looks for it.
 - **StashFlow 1.48:** Next and Previous start sooner, as it opens the Scenes beside the one playing. Only
