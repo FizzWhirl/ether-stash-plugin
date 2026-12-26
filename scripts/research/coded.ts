@@ -1,7 +1,7 @@
 // Reads the coded-Scenes harvest (release-codes ticket 00) for docs/research/release-matching.md:
 // what ticket 01 (a code written with any separators) would gain and what ticket 02 (a Release
 // carrying another code of the series) would catch, beside today's rule. Both rules are written
-// here as docs/release-codes/spec.md describes them; neither is in the add-on.
+// here as docs/release-codes/spec.md describes them; neither is in the plugin.
 //   npx tsx scripts/research/coded.ts <harvest.json>   (a `live-harvest` dump; none is kept in the repo, #139)
 import { readFileSync } from "node:fs";
 import { codeMatches, releaseMatchesScene, type SceneFacts } from "../../src/matching/rule-f.ts";

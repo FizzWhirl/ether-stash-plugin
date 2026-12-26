@@ -1,6 +1,6 @@
 // The browse double's own statement of Ether's facet rule (`src/testing/ether-facets.ts`, #205):
 // each expectation is Ether's source read by hand (the functions the module's header names, at
-// v0.4.1), and none is the add-on's model of the same rule (`src/stash/browse-match.ts`), which the
+// v0.4.1), and none is the plugin's model of the same rule (`src/stash/browse-match.ts`), which the
 // last suite sets beside it.
 
 import assert from "node:assert/strict";
@@ -136,10 +136,9 @@ describe("the browse double reads a facet as Ether does, by the field's declared
     assert.deepEqual(listed({ facets: { nosuch: ["x"] } }), []);
     assert.deepEqual(listed({ facets: { nosuch: ["1..2"] } }), []);
     assert.deepEqual(listed({ excludeFacets: { nosuch: ["x"] } }), EVERY);
-    // `aliases` (a Performer's) and `featured` are declared without `indexed`.
-    const performer = item("p", { aliases: ["RR"], featured: [{ id: "p1", name: "Riley Reid" }] });
-    assert.equal(facetFilter({ facets: { aliases: ["RR"] } }, values)(performer), true);
-    assert.equal(facetFilter({ facets: { featured: ["riley reid"] } }, values)(performer), true);
+    // `featured` is declared on `scene` without `indexed`.
+    const scene = item("p", { featured: [{ id: "p1", name: "Riley Reid" }] });
+    assert.equal(facetFilter({ facets: { featured: ["riley reid"] } }, values)(scene), true);
   });
 
   it("fails past Ether's bounds: 256 values and 32 groups a browse", () => {
@@ -160,27 +159,33 @@ describe("the browse double reads a facet as Ether does, by the field's declared
   });
 });
 
-// A finding of #205, kept where a change to either side shows: the add-on's model, which reads the
-// lists it walks itself, and Ether disagree on these. The add-on writes no number or text facet in
-// these forms. A Performer by name it does ask (a search's words that name one; StashFlow's own
-// criteria go by id), and there a list it walks leaves out a namesake written in another case,
-// whom Ether lists as the same person.
-describe("the add-on's own model of a browse reads these otherwise than Ether (#205)", () => {
+// A finding of #205, kept where a change to either side shows: the plugin's model, which reads the
+// lists it walks itself, and Ether disagree on these. The plugin writes no number or text facet in
+// these forms. A Performer by name it does ask, and there the two agree (the last test).
+describe("the plugin's own model of a browse reads these otherwise than Ether (#205)", () => {
   const ours = (q: EtherFacets) => ITEMS.filter(facetTest(q as Parameters<typeof facetTest>[0], values)).map((i) => i.id);
-  const differs: [string, EtherFacets, { ether: string[]; addOn: string[] }][] = [
-    ["a Performer's name in another case or spacing", { facets: { performers: ["Riley Reid"] } }, { ether: ["full", "old"], addOn: ["full"] }],
-    ["a range asked of a text field", { facets: { tags: ["10..20"] } }, { ether: [], addOn: ["full"] }],
-    ["a text that is written like a range", { facets: { guessed: ["1..3"] } }, { ether: ["full"], addOn: [] }],
-    ["a range written with < or >", { facets: { tagCount: [">=2"] } }, { ether: ["full", "old"], addOn: [] }],
-    ["a whole number written another way", { facets: { tagCount: ["02"] } }, { ether: ["full"], addOn: [] }],
-    ["a year asked of a date", { facets: { released: ["2024"] } }, { ether: ["full"], addOn: [] }],
-    ["the plain 0 asked of an item's date", { facets: { released: ["0"] } }, { ether: ["bare", "zeros"], addOn: [] }],
-    ["a group written both ways at once", { anyGroups: [{ field: "studio", values: ["Brazzers"], any: [{ field: "tagCount", values: ["7"] }] }] }, { ether: ["full", "old"], addOn: ["old"] }],
+  const differs: [string, EtherFacets, { ether: string[]; plugin: string[] }][] = [
+    ["a range asked of a text field", { facets: { tags: ["10..20"] } }, { ether: [], plugin: ["full"] }],
+    ["a text that is written like a range", { facets: { guessed: ["1..3"] } }, { ether: ["full"], plugin: [] }],
+    ["a range written with < or >", { facets: { tagCount: [">=2"] } }, { ether: ["full", "old"], plugin: [] }],
+    ["a whole number written another way", { facets: { tagCount: ["02"] } }, { ether: ["full"], plugin: [] }],
+    ["a year asked of a date", { facets: { released: ["2024"] } }, { ether: ["full"], plugin: [] }],
+    ["a group written both ways at once", { anyGroups: [{ field: "studio", values: ["Brazzers"], any: [{ field: "tagCount", values: ["7"] }] }] }, { ether: ["full", "old"], plugin: ["old"] }],
   ];
-  for (const [what, q, { ether, addOn }] of differs) {
+  for (const [what, q, { ether, plugin }] of differs) {
     it(what, () => {
       assert.deepEqual(listed(q), ether, "as Ether lists it");
-      assert.deepEqual(ours(q), addOn, "as the add-on's walk reads it");
+      assert.deepEqual(ours(q), plugin, "as the plugin's walk reads it");
     });
   }
+
+  it("but not the plain 0 of an item without a date", () => {
+    const q = { facets: { released: ["0"] } };
+    assert.deepEqual([listed(q), ours(q)], [["bare", "zeros"], ["bare", "zeros"]]);
+  });
+
+  it("nor a Performer's name in another case or spacing", () => {
+    for (const q of [{ facets: { performers: ["Riley Reid"] } }, { excludeFacets: { performers: ["riley  REID"] } }]) assert.deepEqual(ours(q), listed(q));
+    assert.deepEqual(ours({ facets: { performers: ["Riley Reid"] } }), ["full", "old"]);
+  });
 });

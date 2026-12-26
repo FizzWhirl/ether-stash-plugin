@@ -43,7 +43,7 @@ describe("the Diagnostics page", () => {
     const { h, reads } = counted();
     const body = await page(h);
     const d = body.data;
-    assert.equal(value(d.catalogue, "error"), "None since the last finished sync");
+    assert.deepEqual(d.catalogue.filter((r) => /sync error/.test(r.label)), [], "no source is connected");
     assert.equal(value(d.catalogue, "counts"), "Not counted yet");
     assert.equal(value(d.playback, "counted"), "Not counted yet: press Count Releases now");
     assert.equal(value(d.prepared, "retries"), "None");
@@ -64,9 +64,28 @@ describe("the Diagnostics page", () => {
     assert.equal((h.kv.list("") as string[]).length, 0);
   });
 
+  it("has a sync error row for each connected source, and for no other", async () => {
+    for (const [keys, labels] of [
+      [["stashdbApiKey"], ["Last StashDB sync error"]],
+      [["theporndbApiKey"], ["Last ThePornDB sync error"]],
+      [["stashdbApiKey", "theporndbApiKey"], ["Last StashDB sync error", "Last ThePornDB sync error"]],
+    ] as const) {
+      const { h } = counted();
+      for (const key of keys) h.secrets.set(key, "k");
+      const rows = (await page(h)).data.catalogue.filter((r) => /sync error/.test(r.label));
+      assert.deepEqual(rows.map((r) => r.label), labels);
+      assert.ok(rows.every((r) => r.value === "None, and no sync has finished yet" && r.tone === "muted"));
+      put(h, "catalogue/state", { version: 1, scenesSince: null, editsSince: null, run: null, lastError: null, lastFinished: new Date(NOW - 12 * MIN).toISOString() });
+      put(h, "theporndb/sync", { v: 1, lastFinished: NOW - 12 * MIN });
+      const synced = (await page(h)).data.catalogue.filter((r) => /sync error/.test(r.label));
+      assert.ok(synced.every((r) => r.value === "None since the last finished sync" && r.tone === "positive"));
+    }
+  });
+
   it("holds every number that left Status, from small keys only, never the Release buckets", async () => {
     const { h, reads } = counted();
     h.secrets.set("stashdbApiKey", "k");
+    (h as { settings: unknown }).settings = { get: () => ({ stashdbScope: "whole" }) };
     h.ai = new FakeAI();
     (h as { http: unknown }).http = { ...h.http, fetchMany: () => [] };
     put(h, "catalogue/state", {

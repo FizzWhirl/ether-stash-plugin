@@ -1,4 +1,4 @@
-# Spec: what Ether v0.3.28 lets the add-on do
+# Spec: what Ether v0.3.28 lets the plugin do
 
 Labels: `ready-for-agent`
 Branch: `feature/ether-0328`
@@ -9,8 +9,8 @@ Tickets: `.scratch/ether-0328/issues/`.
 
 ## Problem Statement
 
-Live has run Ether v0.3.28 since 2026-12-01. That release answers four asks the add-on made
-(ether#948, #974, #975, #976) and one more (#926), but the add-on still works as it did before
+Live has run Ether v0.3.28 since 2026-12-01. That release answers four asks the plugin made
+(ether#948, #974, #975, #976) and one more (#926), but the plugin still works as it did before
 them:
 
 - An Owner who opens the Rules editor on Scenes or Performers still sees twenty conditions that
@@ -27,11 +27,11 @@ them:
 ## Solution
 
 - The dead and internal fields are kept out of new Rules and of the library's filter pickers.
-  Existing Rules, stored values and the add-on's own lookups keep working.
+  Existing Rules, stored values and the plugin's own lookups keep working.
 - Performer count and Tag count sort by Ether's own index, most first and fewest first, every page
   as quick as the first. A Performer age sort does the same when the Featured Performers are one
   gender.
-- Every job the add-on starts has a name in Background jobs, and a Play's job names its Scene.
+- Every job the plugin starts has a name in Background jobs, and a Play's job names its Scene.
 - A Usenet Release has its running time read with its availability check, and one of the wrong
   length is put aside before anyone presses Play, as a torrent is.
 - All of it goes to live in one install with no rewrite night.
@@ -42,7 +42,7 @@ Rules and filters
 
 1. As an Owner, I want the fields nothing writes kept out of the Rules editor, so that I cannot
    build a Rule on a field that is always empty.
-2. As an Owner, I want the add-on's internal fields (StashDB ids, Performer ids, Length in
+2. As an Owner, I want the plugin's internal fields (StashDB ids, Performer ids, Length in
    seconds, In the library) kept out of the Rules editor, so that I leave the plumbing alone.
 3. As an Owner, I want the same fields kept out of the library's filter pickers, so that the
    console's filters list only what is worth filtering on.
@@ -51,7 +51,7 @@ Rules and filters
 5. As an Owner, I want a Rule I already wrote on a hidden field to keep working, so that hiding a
    field never changes what my Viewers see.
 6. As an Owner, I want the six Performer conditions that were listed twice to appear once, so that
-   I pick the one the add-on writes without thinking about it.
+   I pick the one the plugin writes without thinking about it.
 7. As an Owner, I want "Length (minutes)", the per-gender ages, the counts and every other useful
    condition left where they are, so that nothing I rely on disappears.
 8. As an Owner, I want hiding these fields to cost no rewrite of the Catalogue, so that live is not
@@ -90,11 +90,11 @@ Sorting
 
 Background jobs
 
-22. As an Owner, I want each of the add-on's jobs named in Background jobs (the Catalogue sync, the
+22. As an Owner, I want each of the plugin's jobs named in Background jobs (the Catalogue sync, the
     Performers update, the scan of my folders, the recheck, the new-release feed, the learned
     words, the Scenes prepared ahead, the Packs of Favourites), so that I know what ran.
 23. As an Owner, I want a Play's job to name its Scene, so that I can find the Play that failed.
-24. As an Owner, I want the names in the add-on's own words ("prepared ahead", never "prewarm"),
+24. As an Owner, I want the names in the plugin's own words ("prepared ahead", never "prewarm"),
     so that the drawer and the console say the same thing.
 25. As an Owner, I want the last Catalogue sync and scan to stay in Background jobs on an evening
     of many Plays, so that I can still read their results.
@@ -124,7 +124,7 @@ Installing
     the same evening.
 35. As an Owner, I want each change checked on live after the install, so that I know it does what
     the tests say.
-36. As an Owner, I want the plan's upstream table to say what v0.3.28 fixed and what the add-on
+36. As an Owner, I want the plan's upstream table to say what v0.3.28 fixed and what the plugin
     took from it, so that the open asks are the only ones listed as open.
 
 ## Implementation Decisions
@@ -135,7 +135,7 @@ Kind declarations
   `ageKnown`, `categories`, `aliasText`, `tagAliases`, `available`, `hinted`, `debut`, `agesAll`
   (not used) and `duration`, `stashId`, `performerIds` (internal); on Performers `stashId`,
   `country`, `ethnicity`, `hair`, `eyes`, `breasts` (not used) and `pStashId`, `inLibrary`
-  (internal). `ageKnown` stays written and read by the add-on: hiding it changes nothing it does.
+  (internal). `ageKnown` stays written and read by the plugin: hiding it changes nothing it does.
 - **No field's `label`, `fact`, `values`, `enum`, type or index changes in this install.** Ether
   rewrites every item when any of those change (it compares the fields with only `rules` blanked).
   The "Not used:" and "Internal:" label wording stays; rewording it waits for a rewrite night the
@@ -178,7 +178,7 @@ Performer age sort
 
 Job labels
 
-- Every `{job}` reply the add-on gives (from a schedule, an action, a resolve that is pending) has
+- Every `{job}` reply the plugin gives (from a schedule, an action, a resolve that is pending) has
   a `label`. The fixed names are plugin strings referenced as `$t:<key>`, in sentence case, in
   the console spec's words: Catalogue sync, Performers update, Folder scan, Recheck, New releases,
   Learned words, Prepared ahead, Packs of Favourites.
@@ -204,7 +204,7 @@ Usenet running time
   as the availability check gave it.
 - The probe shares Ether's background verification budget. Before building, the implementer reads
   in Ether's source whether a probe counts against `usenet_check`'s 20 a minute or only against
-  the daily allowance, and keeps the add-on's own check count (`CheckLedger`) right for what is
+  the daily allowance, and keeps the plugin's own check count (`CheckLedger`) right for what is
   found.
 - ~~The feed's checks (`askEther`) are left as they are: they check NZBs before any Scene is
   matched, so there is no Scene length to hold them to.~~ As built (second review): the premise
@@ -249,7 +249,7 @@ Usenet running time
 Upstream table and docs
 
 - `docs/plan.md`'s upstream table marks #926, #946, #947, #948, #974, #975, #976, #996 and #997
-  fixed in v0.3.28, with what the add-on took from each. The section on dead fields says they are
+  fixed in v0.3.28, with what the plugin took from each. The section on dead fields says they are
   hidden by `rules: false` and still dropped only by the release step's uninstall.
 - The headers of the sort modules and of the Usenet check say what Ether does now.
 
@@ -270,7 +270,7 @@ Upstream table and docs
 - Sorts (prior art `test/stash.test.ts`, the count and age sort tests): both directions of each
   count; a Local Scene and a Scene with 0 Tags; deep paging with ties; beside a Tag; beside an age;
   the age sort with one Featured gender and with several.
-- Jobs (prior art `test/job-lines.test.ts`): every job route the add-on can start replies with a
+- Jobs (prior art `test/job-lines.test.ts`): every job route the plugin can start replies with a
   label; a Play's label names its Scene and a title-less Scene; a long title stays within the limit.
 - Usenet (prior art the prepare and length-check tests): a Release of the right length keeps its
   facts; one of the wrong length is excluded and not searched again; a check with no running time
@@ -290,11 +290,11 @@ Upstream table and docs
 - Rewording the "Not used:" and "Internal:" labels (it rewrites every Scene); dropping those
   fields (the release step's uninstall).
 - A new field for the youngest or oldest Featured age across several genders.
-- Sorts StashFlow offers that the add-on does not answer today.
+- Sorts StashFlow offers that the plugin does not answer today.
 - Performer sorts (already on item columns).
 - Any change to how a Release is Matched or searched for. (The feed's Usenet checks were first out
   of scope; the second review brought them in: see "Usenet running time".)
-- #975: live holds no stale address approval, so nothing is left for the add-on.
+- #975: live holds no stale address approval, so nothing is left for the plugin.
 - #946, #947, #996, #997: Ether-side fixes, nothing to build; they are watched for in the live
   checks of Plays.
 

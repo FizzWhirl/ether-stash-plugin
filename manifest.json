@@ -1,9 +1,9 @@
 {
-  "id": "community.fizzwhirl.stash-apps",
-  "name": "Adult scene apps (Stash)",
+  "id": "community.fizzwhirl.adult-scenes",
+  "name": "Adult Scenes",
   "version": "1.0.0",
-  "minEther": "0.4.1",
-  "description": "A StashDB Catalogue in Ether, served as a Stash server for StashFlow and Kodi. Plays Scenes through Ether's sources and from your own folders. Adults only (18+).",
+  "minEther": "0.4.2-beta.10",
+  "description": "A StashDB or ThePornDB Catalogue in Ether, for Stash apps (StashFlow, Kodi) and Vela. Plays Scenes through Ether's sources and from your own folders. Adults only (18+).",
   "ether": {
     "protocol": 1,
     "kind": "content",
@@ -14,13 +14,13 @@
       "ui",
       "events"
     ],
-    "summary": "Catalogue presented as a Stash server",
+    "summary": "Adult Scenes for Stash apps and Vela",
     "author": {
       "name": "FizzWhirl",
       "url": "https://github.com/FizzWhirl"
     },
     "license": "MIT",
-    "repo": "https://github.com/FizzWhirl/ether-stash-plugin",
+    "repo": "https://github.com/FizzWhirl/ether-adult-scenes-plugin",
     "runtime": {
       "kind": "hosted",
       "entry": "dist/plugin.js",
@@ -44,12 +44,16 @@
     "permissions": {
       "network": [
         "stashdb.org",
+        "api.theporndb.net",
+        "cdn.theporndb.net",
+        "thumb.theporndb.net",
         "tpb-adult-addon.click",
         "ptube.ers.pw",
         "asa.00696900.xyz"
       ],
       "secrets": [
-        "stashdbApiKey"
+        "stashdbApiKey",
+        "theporndbApiKey"
       ],
       "sources": "search+check",
       "media": "probe",
@@ -63,7 +67,7 @@
         "jobRunNow": "Run now",
         "statusClearWords": "Clear learned words",
         "statusTitle": "Status",
-        "statusDescription": "The Catalogue, what is ready to play, and anything that needs you",
+        "statusDescription": "The Catalogue, and what needs you",
         "statusAttentionPanel": "Needs attention",
         "statusCataloguePanel": "Catalogue",
         "statusPlayingPanel": "Playing",
@@ -75,6 +79,11 @@
         "statusRunNow": "Run now",
         "statusRunNowHeader": "Run now",
         "statusNow": "Now",
+        "statusWhere": "Where",
+        "statusDoes": "What it does",
+        "pagesPanel": "Other pages",
+        "pagesPage": "Page",
+        "pagesHolds": "What is there",
         "statusPrefix": "Kind of data",
         "statusKeys": "Keys",
         "statusSize": "Size",
@@ -87,7 +96,7 @@
         "diagnosticsDescription": "Numbers for tracking down a problem",
         "diagnosticsPreparedPanel": "Prepared ahead",
         "localTitle": "Local library",
-        "localDescription": "Scans of your own folders, and what they found",
+        "localDescription": "Scans of your own folders",
         "localScanPanel": "Scans",
         "localScanNow": "Scan now",
         "localScenesPanel": "Local Scenes",
@@ -109,7 +118,7 @@
         "localEditSubmit": "Save changes",
         "localConfirmSubmit": "Confirm Guessed details",
         "localHeldPanel": "Held-back scans",
-        "localConfirmLoss": "Confirm the loss",
+        "localConfirmLoss": "Mark these files Missing",
         "localMissingPanel": "Missing files",
         "localRemoveMissing": "Remove Missing files now",
         "localUnreadablePanel": "Unreadable videos",
@@ -120,17 +129,17 @@
         "localIgnoredFileHint": "A file's path, in its folder or in full, or a Scene id",
         "localRemoveSubmit": "Remove from the library",
         "localRestoreSubmit": "Restore to the library",
-        "localMatchedPanel": "Matched to StashDB",
+        "localMatchedPanel": "Files matched to Catalogue Scenes",
         "localMatchedBy": "Matched by",
         "localFoldsPanel": "Folds",
         "localFoldFrom": "Local Scene",
         "localFoldTo": "Now part of",
         "localFoldAt": "Folded",
         "localAboutPanel": "Your own files",
-        "localAboutWhat": "Videos from the folders you pick for this add-on in Ether.",
+        "localAboutWhat": "Videos from the folders you pick for this plugin in Ether.",
         "localAboutRead": "They are only ever read, never changed.",
-        "localAboutPlay": "A video that matches a StashDB Scene plays from disk first.",
-        "localAboutWhere": "Pick them below this add-on's settings in Ether: Folders this plugin can read.",
+        "localAboutPlay": "A video that matches a Catalogue Scene plays from disk first.",
+        "localAboutWhere": "Pick them below this plugin's settings in Ether: Folders this plugin can read.",
         "localAboutMissing": "Missing files wait until you pick a folder again, or until you remove them.",
         "localFilePanel": "Remove or restore a file",
         "localFileChange": "What to do",
@@ -140,7 +149,9 @@
     "contributes": {
       "events": {
         "subscribe": [
-          "plugin.folders.changed"
+          "plugin.folders.changed",
+          "viewer.watch.watched",
+          "viewer.watch.progress"
         ]
       },
       "pages": [
@@ -167,6 +178,7 @@
           "library": {
             "name": "Scenes",
             "card": "landscape",
+            "dateDisplay": "date",
             "tabs": [
               {
                 "key": "recommended",
@@ -208,7 +220,13 @@
             {
               "key": "scene",
               "label": "Scene",
-              "playable": true
+              "playable": true,
+              "presentation": {
+                "detailFacts": [
+                  { "field": "studio", "label": "Studio" },
+                  { "field": "sceneType", "label": "Scene type" }
+                ]
+              }
             }
           ],
           "fields": [
@@ -227,7 +245,8 @@
             {
               "key": "featured",
               "type": "people",
-              "label": "Featured performers"
+              "label": "Featured performers",
+              "rules": false
             },
             {
               "key": "tags",
@@ -451,6 +470,16 @@
               "type": "int",
               "label": "Length (minutes)",
               "indexed": true
+            },
+            {
+              "key": "sceneType",
+              "type": "enum",
+              "label": "Scene type",
+              "indexed": true,
+              "enum": [
+                "JAV",
+                "Movie"
+              ]
             }
           ],
           "present": {
@@ -462,8 +491,7 @@
               "released",
               "added",
               "year",
-              "rating",
-              "index",
+              "field:lengthMinutes",
               "field:performerCount",
               "field:tagCount",
               "field:youngestFemale",
@@ -491,237 +519,19 @@
               "year",
               "ages",
               "hair",
-              "ethnicity"
+              "ethnicity",
+              "sceneType"
             ],
             "search": true,
             "searchFields": [
-              "tags"
+              "tags",
+              "studio"
             ]
           },
           "sync": {
             "mode": "push",
             "undo": "ids"
           }
-        },
-        {
-          "key": "performer",
-          "label": "Performer",
-          "library": {
-            "name": "Performers",
-            "card": "poster",
-            "tabs": [
-              {
-                "key": "library",
-                "label": "Library",
-                "kind": "library"
-              }
-            ]
-          },
-          "levels": [
-            {
-              "key": "performer",
-              "label": "Performer",
-              "playable": true
-            }
-          ],
-          "present": {
-            "adapterOnly": true
-          },
-          "browse": {
-            "sorts": [
-              "title",
-              "released",
-              "year",
-              "rating",
-              "index"
-            ],
-            "facets": [
-              "gender",
-              "pCountry",
-              "pEthnicity",
-              "pHair",
-              "pEyes",
-              "heightCm",
-              "cup",
-              "pBreasts",
-              "careerStart",
-              "tattooed",
-              "pierced",
-              "birthYear",
-              "inLibrary"
-            ],
-            "search": true,
-            "searchFields": [
-              "aliases"
-            ]
-          },
-          "sync": {
-            "mode": "push"
-          },
-          "fields": [
-            {
-              "key": "pStashId",
-              "type": "string",
-              "label": "Internal: StashDB id",
-              "indexed": true,
-              "rules": false
-            },
-            {
-              "key": "gender",
-              "type": "string",
-              "label": "Gender",
-              "indexed": true
-            },
-            {
-              "key": "pCountry",
-              "type": "string",
-              "label": "Country",
-              "indexed": true
-            },
-            {
-              "key": "pEthnicity",
-              "type": "string",
-              "label": "Ethnicity",
-              "indexed": true
-            },
-            {
-              "key": "pHair",
-              "type": "string",
-              "label": "Hair colour",
-              "indexed": true
-            },
-            {
-              "key": "pEyes",
-              "type": "string",
-              "label": "Eye colour",
-              "indexed": true
-            },
-            {
-              "key": "heightCm",
-              "type": "int",
-              "label": "Height (cm)",
-              "indexed": true
-            },
-            {
-              "key": "cup",
-              "type": "string",
-              "label": "Cup size",
-              "indexed": true
-            },
-            {
-              "key": "band",
-              "type": "int",
-              "label": "Band size",
-              "indexed": true
-            },
-            {
-              "key": "waist",
-              "type": "int",
-              "label": "Waist",
-              "indexed": true
-            },
-            {
-              "key": "hip",
-              "type": "int",
-              "label": "Hips",
-              "indexed": true
-            },
-            {
-              "key": "pBreasts",
-              "type": "string",
-              "label": "Breasts",
-              "indexed": true
-            },
-            {
-              "key": "careerStart",
-              "type": "int",
-              "label": "Career start",
-              "indexed": true
-            },
-            {
-              "key": "careerEnd",
-              "type": "int",
-              "label": "Career end",
-              "indexed": true
-            },
-            {
-              "key": "birthYear",
-              "type": "int",
-              "label": "Born (year)",
-              "indexed": true
-            },
-            {
-              "key": "birthdate",
-              "type": "date",
-              "label": "Birth date",
-              "indexed": true
-            },
-            {
-              "key": "deathdate",
-              "type": "date",
-              "label": "Death date",
-              "indexed": true
-            },
-            {
-              "key": "tattooed",
-              "type": "enum",
-              "label": "Tattooed",
-              "indexed": true,
-              "enum": [
-                "yes",
-                "no"
-              ]
-            },
-            {
-              "key": "tattoos",
-              "type": "strings",
-              "label": "Tattoos",
-              "indexed": true
-            },
-            {
-              "key": "pierced",
-              "type": "enum",
-              "label": "Pierced",
-              "indexed": true,
-              "enum": [
-                "yes",
-                "no"
-              ]
-            },
-            {
-              "key": "piercings",
-              "type": "strings",
-              "label": "Piercings",
-              "indexed": true
-            },
-            {
-              "key": "aliases",
-              "type": "strings",
-              "label": "Aliases"
-            },
-            {
-              "key": "disambiguation",
-              "type": "string",
-              "label": "Disambiguation"
-            },
-            {
-              "key": "sceneCount",
-              "type": "int",
-              "label": "Scenes on StashDB",
-              "indexed": true
-            },
-            {
-              "key": "inLibrary",
-              "type": "enum",
-              "label": "Internal: In the library",
-              "indexed": true,
-              "enum": [
-                "yes",
-                "no"
-              ],
-              "rules": false
-            }
-          ]
         }
       ],
       "frontendAdapters": [
@@ -736,8 +546,7 @@
             "Kodi (Stash add-on)"
           ],
           "libraries": [
-            "scene",
-            "performer"
+            "scene"
           ],
           "searchPaths": [
             "/graphql"
@@ -750,7 +559,7 @@
           "key": "stashdb",
           "role": "catalog",
           "label": "StashDB",
-          "description": "The Scenes, Performers and Studios this add-on lists, from stashdb.org. A free account's API key is enough.",
+          "description": "Scenes, Performers and Studios from stashdb.org.",
           "logo": "assets/stash.svg",
           "mediaKinds": [
             "scene"
@@ -759,44 +568,67 @@
             "stashdbApiKey"
           ],
           "testRoute": "/ether/v1/setup/stashdb"
+        },
+        {
+          "key": "theporndb",
+          "role": "catalog",
+          "label": "ThePornDB",
+          "description": "Scenes, Performers and Studios from theporndb.net.",
+          "mediaKinds": [
+            "scene"
+          ],
+          "requiredFields": [
+            "theporndbApiKey"
+          ],
+          "testRoute": "/ether/v1/setup/theporndb"
         }
       ],
       "setup": {
-        "intro": "Set up the add-on in a few steps: connect StashDB, choose what to import, then connect StashFlow or Kodi. Have your StashDB API key ready. Steps marked optional can be skipped and finished later from the add-on's Status page.",
-        "closing": "That's everything for now. Ether is building your Catalogue in the background, newest Scenes first. They appear in StashFlow as it goes, and the whole build takes several hours. The add-on's Status page shows its progress and anything that needs attention.",
+        "intro": "Connect StashDB or ThePornDB, choose what to import, then connect StashFlow, Kodi or Vela. Have your StashDB API key or ThePornDB API token ready.",
+        "closing": "That's everything. The Catalogue fills in the background, newest Scenes first. The [Status page](/ether/p/community.fizzwhirl.adult-scenes/status) shows its progress and what needs attention.",
         "steps": [
           {
             "key": "stashdb",
-            "title": "Connect to StashDB",
-            "body": "The add-on lists Scenes, Performers and Studios from StashDB. Make a free account at [stashdb.org](https://stashdb.org), copy the API key from your account page and paste it here. It is kept as a secret and sent only to StashDB.",
+            "title": "Connect a Catalogue source",
+            "body": "Connect one or both. StashDB is invite-only: its key is on your [stashdb.org](https://stashdb.org) account page. ThePornDB's token comes with a free [theporndb.net](https://theporndb.net) account.",
             "fields": [
-              "stashdbApiKey"
+              "stashdbApiKey",
+              "theporndbApiKey"
             ],
             "fieldHelp": {
-              "stashdbApiKey": "The key on your StashDB account page. A free account's key is enough."
+              "stashdbApiKey": "From your StashDB account page. Leave it empty without an invite.",
+              "theporndbApiKey": "From the API page of your ThePornDB account."
             },
-            "test": "/ether/v1/setup/stashdb",
-            "testLabel": "Check the key",
+            "test": "/ether/v1/setup/catalogue",
+            "testLabel": "Check the keys",
             "required": true
           },
           {
             "key": "import",
             "title": "Choose what to import",
-            "body": "Leave these as they are to import all of StashDB, about a million Scenes, or narrow them to what you watch. Changing them later means checking every Scene again, so it is worth choosing now. You can change them later in the add-on's settings.",
+            "body": "With StashDB, choose its Scope first: a smaller one later removes untouched Scenes. The rest narrow what both sources keep. Press Save and continue to keep a change.",
             "fields": [
+              "stashdbScope",
+              "importFromYear",
+              "recentDays",
+              "theporndbRecentDays",
+              "creatorSites",
+              "jav",
+              "movies",
               "genderFemale",
               "genderMale",
               "genderTransFemale",
               "genderTransMale",
               "genderIntersex",
               "genderNonBinary",
-              "importFromYear",
-              "showUpcoming",
+              "minAge",
+              "maxAge",
               "excludeTags",
               "excludeStudios",
               "minMinutes",
-              "minAge",
-              "maxAge"
+              "showUpcoming",
+              "listGenders",
+              "keepUntouchedDays"
             ],
             "required": false,
             "optional": true
@@ -804,7 +636,7 @@
           {
             "key": "build",
             "title": "Build the Catalogue",
-            "body": "The build brings in the newest Scenes first, so you can browse within the first hour. A full build takes several hours and runs in the background: carry on with the next steps while it runs.",
+            "body": "It takes minutes for Last N days, hours for the whole of StashDB or for ThePornDB's days. The newest Scenes come first, and it carries on when you close this.",
             "action": "/ether/action/setup-build",
             "actionLabel": "Build the Catalogue",
             "test": "/ether/v1/setup/build",
@@ -814,7 +646,7 @@
           {
             "key": "sources",
             "title": "Set up sources",
-            "body": "To play a Scene, Ether needs an indexer that covers adult releases, and a debrid service or a Usenet provider to fetch them. Add them in Ether's Sources, then come back here. Without them you can browse Scenes but not play them.",
+            "body": "To play Scenes, add an indexer that covers adult releases and a debrid or Usenet service in Ether's Sources.",
             "link": "/sources/indexers",
             "linkLabel": "Open Sources",
             "test": "/ether/v1/setup/sources",
@@ -824,7 +656,7 @@
           {
             "key": "folders",
             "title": "Add your own files",
-            "body": "If you already have files of Scenes, pick the folders that hold them. The add-on only reads them: it matches each file to its StashDB Scene and plays your copy first. Skip this step if you have none; you can pick folders later.",
+            "body": "Have files of Scenes? Pick their folders: the plugin only reads them, and plays your copy first.",
             "grant": "folders",
             "required": false,
             "optional": true
@@ -832,9 +664,7 @@
           {
             "key": "stashflow",
             "title": "Connect an app",
-            "body": "Turn Stash on in Apps, once for everyone: apps reach the add-on through it. Create a sign-in and add a server in StashFlow: Server address as Stash URL, Bearer Token, Access token. Kodi: [Connecting Kodi](https://github.com/FizzWhirl/ether-stash-plugin/blob/main/docs/user-guide.md#connecting-kodi).",
-            "link": "/apps",
-            "linkLabel": "Open Apps",
+            "body": "[Turn Stash on](/ether/apps/plugin:community.fizzwhirl.adult-scenes:stash) and create a sign-in. StashFlow: add it as a server. Kodi: [see guide](https://github.com/FizzWhirl/ether-adult-scenes-plugin/blob/main/docs/user-guide.md#connecting-kodi). Vela needs only the Scenes library's Show in apps.",
             "appToken": "stash",
             "test": "/ether/v1/setup/connected",
             "waitFor": true,
@@ -843,7 +673,7 @@
           {
             "key": "play",
             "title": "Play a Scene",
-            "body": "Open any Scene in StashFlow and press Play. A Scene's first play can take a little longer while Ether finds a good copy. Kodi does not report plays: skip this step there.",
+            "body": "Open a Scene in your app and press Play. In Vela, this step finishes once you pause the Scene or it ends.",
             "test": "/ether/v1/setup/play",
             "waitFor": true,
             "required": false

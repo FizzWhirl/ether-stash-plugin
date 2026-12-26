@@ -25,7 +25,7 @@ interface World {
 function install({ stashdb = "accepts", known = [], hintsDown = [], settings = {} }: World = {}): MemoryHost {
   const h = new MemoryHost();
   h.secrets.set("stashdbApiKey", "key");
-  (h as unknown as { settings: unknown }).settings = { get: () => settings };
+  (h as unknown as { settings: unknown }).settings = { get: () => ({ stashdbScope: "whole", ...settings }) };
   (h as unknown as { http: unknown }).http = httpOf((request: HostFetchRequest) => {
     if (request.url.endsWith("/manifest.json")) {
       if (hintsDown.some((part) => request.url.includes(part))) throw new Error("did not answer in time");
@@ -64,7 +64,7 @@ describe("the Test button", () => {
     const answer = await test(h);
     assert.deepEqual(answer, {
       ok: false,
-      message: "Create a free account at stashdb.org and copy the API key from your account page. Paste it into StashDB's card on Ether's Integrations page.",
+      message: "Save a StashDB API key, a ThePornDB API token, or both, on their cards on Ether's Integrations page. StashDB is invite-only; ThePornDB's token comes with a free account.",
     });
     assert.equal(answer.message, (await page(h)).data.setup[0]!.value, "as the Status page's first step says");
   });
@@ -72,7 +72,7 @@ describe("the Test button", () => {
   it("with a key StashDB rejects, is not ok and says the problem and its fix, nothing else", async () => {
     const h = install({ stashdb: "rejects", settings: { excludeTags: ["Virtul Realty"] }, hintsDown: ["/"] });
     const answer = await test(h);
-    assert.deepEqual(answer, { ok: false, message: "StashDB rejected the API key. Check it on StashDB's card on Ether's Integrations page, then press Test connection there." });
+    assert.deepEqual(answer, { ok: false, message: "StashDB rejected the API key: check it on StashDB's card on Ether's Integrations page." });
     assert.equal(answer.message, (await page(h)).data.setup[0]!.value, "as the Status page's first step says");
   });
 
@@ -85,24 +85,24 @@ describe("the Test button", () => {
     const removed = setUp();
     removed.secrets.delete("stashdbApiKey");
     const none = await test(removed);
-    assert.deepEqual(none, { ok: false, message: "Add your StashDB API key on StashDB's card on Ether's Integrations page." });
+    assert.deepEqual(none, { ok: false, message: "Add a StashDB API key on StashDB's card on Ether's Integrations page, or a ThePornDB API token on ThePornDB's card on Ether's Integrations page." });
     assert.equal(none.message, (await page(removed)).data.attention[0]!.value);
   });
 
   it("when StashDB does not answer, is not ok, says so, and leaves the key's step as it was", async () => {
     const h = setUp({ stashdb: "down" });
-    assert.deepEqual(await test(h), { ok: false, message: "StashDB unreachable: timeout. The key was not checked; press Test again in a few minutes." });
+    assert.deepEqual(await test(h), { ok: false, message: "StashDB did not answer, so the key was not checked. Press Test again in a few minutes." });
     assert.equal((await page(h)).data.summary, WORKING, "set-up is still finished");
   });
 
   it("mid set-up with a working key, is ok and names the step the Status page says is next", async () => {
     const h = install();
-    assert.deepEqual(await test(h), { ok: true, message: "Next is Choose what to import. The Status page says how." });
+    assert.deepEqual(await test(h), { ok: true, message: "Next is Choose what to import, in the plugin's setup, on its Overview tab." });
     const next = async () => (await page(h)).data.setup.find((r) => r.value !== "Done")!.label;
     assert.equal(await next(), "2. Choose what to import");
 
     put(h, "setup/progress", { v: 1, key: "accepted", buildStarted: 1, buildFinished: 2, indexerAnswered: 3 });
-    assert.deepEqual(await test(h), { ok: true, message: "Next is Connect an app. The Status page says how." });
+    assert.deepEqual(await test(h), { ok: true, message: "Next is Connect an app, in the plugin's setup, on its Overview tab." });
     assert.equal(await next(), "5. Connect an app");
   });
 
@@ -115,6 +115,14 @@ describe("the Test button", () => {
     assert.deepEqual(answer, { ok: true, message: WORKING });
     assert.equal(answer.message, (await page(h)).data.summary);
     assert.doesNotMatch(answer.message, /wait|searched again|learned|Storage|Hint|key works/i);
+  });
+
+  it("set up with nothing built, says so and how to build it, as the Status page does", async () => {
+    const h = install();
+    put(h, "setup/progress", { v: 1, key: "accepted", indexerAnswered: 3, stashflowServed: 4, scenePlayed: 5, finished: 5 });
+    const answer = await test(h);
+    assert.match(answer.message, /^Nothing is built yet\. Press Build the Catalogue in the plugin's setup, on its Overview tab/);
+    assert.equal(answer.message, (await page(h)).data.summary);
   });
 
   it("counts the Hint providers that did not answer, in a few words, and stays ok", async () => {
@@ -136,7 +144,7 @@ describe("the Test button", () => {
     await h.kv.put("x", "x".repeat(92_000));
     const answer = await test(h);
     assert.equal(answer.ok, true, "a warning, not a failure");
-    assert.match(answer.message, /^Storage is 9\d% full; old Releases are being dropped\. Storage: /);
+    assert.match(answer.message, /^This plugin's storage is 9\d% full\. Once it is full, its oldest Releases are dropped, and found again when played\. Storage: /);
     const status = await page(h);
     assert.equal(answer.message, status.data.attention[0]!.value);
     assert.equal(status.data.summary, "4,321 Scenes Available, synced 12 minutes ago. See Needs attention.");
@@ -146,7 +154,8 @@ describe("the Test button", () => {
     const h = setUp();
     put(h, "catalogue/state", { version: 1, scenesSince: null, editsSince: null, run: null, lastFinished: null, lastError: { failure: "unreachable", message: "StashDB: timeout", at: "2026-11-20T10:00:00Z" } });
     const answer = await test(h);
-    assert.deepEqual(answer, { ok: false, message: "The last StashDB sync failed (2026-11-20T10:00:00Z): StashDB: timeout. It is tried again within the hour." });
+    assert.equal(answer.ok, false);
+    assert.match(answer.message, /^StashDB did not answer \d+ days ago\. Nothing to do: the sync is tried again within the hour, and your Scenes still browse and play\.$/);
     const status = await page(h);
     assert.equal(answer.message, status.data.attention[0]!.value);
     // The page's one line gives the same facts without a verdict, so the two never give two answers.
@@ -161,7 +170,7 @@ describe("the Test button", () => {
     put(h, "catalogue/state", { version: 1, scenesSince: null, editsSince: null, run: null, lastFinished: null, lastError: { failure: "unreachable", message: "StashDB: timeout", at: "2026-11-20T10:00:00Z" } });
     const answer = await test(h);
     assert.equal(answer.ok, false);
-    assert.match(answer.message, /^The last StashDB sync failed \(2026-11-20T10:00:00Z\): StashDB: timeout\. It is tried again within the hour\. Storage is 9\d% full; old Releases are being dropped\. Storage: .+ keys\.$/);
+    assert.match(answer.message, /^StashDB did not answer .+ This plugin's storage is 9\d% full\. .+ keys\.$/);
     const rows = (await page(h)).data.attention.map((r) => r.value);
     assert.equal(answer.message, rows.join(" "), "the Status page's two rows");
     // A scan held back is the page's row and health's reason, not Test's: only storage is appended.
@@ -176,7 +185,7 @@ describe("the Test button", () => {
     const tag = await test(setUp({ ...world, settings: { excludeTags: ["Virtual Reality", "Virtul Realty"] } }));
     assert.deepEqual(tag, { ok: false, message: `${WORKING} What to import: Tags StashDB does not know: Virtul Realty. Check the spelling.` });
     const studio = await test(install({ ...world, settings: { excludeStudios: ["Vixn"] } }));
-    assert.deepEqual(studio, { ok: false, message: "Next is Choose what to import. The Status page says how. What to import: Studios StashDB does not know: Vixn. Check the spelling." });
+    assert.deepEqual(studio, { ok: false, message: "Next is Choose what to import, in the plugin's setup, on its Overview tab. What to import: Studios StashDB does not know: Vixn. Check the spelling." });
   });
 
   it("names no button or page that has moved", async () => {

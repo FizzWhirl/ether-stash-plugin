@@ -2,11 +2,11 @@
 status: accepted (2026-12-02, feature play-tiers); strengthened if braedonsaunders/ether#1069 ships
 ---
 
-# Play hands Ether every Release at once; the add-on checks only to decide Available
+# Play hands Ether every Release at once; the plugin checks only to decide Available
 
 A Viewer used to wait at Play for a Usenet check even when a cached torrent or a good NZB was
 stored, and a Pack file waiting for its own check, in a Scene with no cached torrent, sent every
-Play back to `pending` for as long as Ether could not make the check. The add-on was checking
+Play back to `pending` for as long as Ether could not make the check. The plugin was checking
 Releases that Ether would try, and move past, by itself. **So Play hands Ether every Release not
 Put aside, at once, in three tiers**, and Ether moves down the list when one fails to open:
 
@@ -43,7 +43,7 @@ aside. Nothing checks every unchecked NZB in the background.
   adapter, a plain range server (`frontendadapter/media.go:215`), and has no switch.
 - **Ether never article-checks a plugin's NZBs at Play**: `openPreparedRelease`
   (`adapters/kindresolver.go:4388`) fetches the NZB and opens it from its head and archive headers
-  only. An NZB missing middle parts opens, plays and dies part-way through. Only the add-on's
+  only. An NZB missing middle parts opens, plays and dies part-way through. Only the plugin's
   `usenet_check` looks at the articles, so its verdict is what tells a good NZB (tier 1, the Scene
   Available) from one never checked (tier 2).
 - **A Play's checks are cheap; background checks are scarce.** Only a pending resolve's job is
@@ -88,9 +88,9 @@ below every Release a check or debrid has vouched for, so it is reached only whe
   then switch at the playhead like every other player, and tier 2 would carry no risk there either.
   Serving StashFlow through it is a spec of its own, measured on live.
 - **Ether article-checking a plugin's NZBs at Play**, as it does its own movie NZBs (`validateOne`,
-  `resolver/candidate_prepare.go:272`), would let the add-on drop more of its own: an NZB missing
+  `resolver/candidate_prepare.go:272`), would let the plugin drop more of its own: an NZB missing
   middle parts would fail at open like any other bad Release, so tier 2 would carry no risk on any
-  player, and the add-on would check an NZB only to decide Available.
+  player, and the plugin would check an NZB only to decide Available.
 
 Ether facts read in v0.3.28 (`9e06f652a`) source on 2026-12-02, not tested live; recorded in the
 `ether-plugins` skill (sources.md "The Play path end to end", frontend-adapters.md, runtime.md).

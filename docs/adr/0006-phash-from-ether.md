@@ -15,7 +15,7 @@ by duration. When phash arrives, files already matched are rechecked.
 ## Considered options
 
 - **A sidecar helper** the owner runs beside the files, computing phash and oshash with ffmpeg
-  and handing them to the add-on (the pattern the RomM add-on uses). Rejected: one more program
+  and handing them to the plugin (the pattern the RomM plugin uses). Rejected: one more program
   to install and keep running, for something Ether can do once for every plugin.
 - **No phash at all**, matching on MD5, filename and duration only. Rejected as the end state:
   far fewer StashDB Scenes carry an MD5, so many owned files would stay Unmatched. It is the
@@ -34,7 +34,7 @@ by duration. When phash arrives, files already matched are rechecked.
 StashDB does **not** accept MD5: stash-box removed MD5 support on 2026-02-17
 (stashapp/stash-box#1040), and 800 sampled Scenes carry only OSHASH and PHASH. Until Ether ships
 oshash or phash, a file can only be matched by its filename, confirmed by duration. MD5 remains a
-file's own identity inside the add-on. The owner decided (2026-11-27) that until then a file is
+file's own identity inside the plugin. The owner decided (2026-11-27) that until then a file is
 matched by a name Match on its filename, then on its filename with its folder names, confirmed by
 duration; see the
 [grilling notes](../local-library/grilling-notes.md#live-checks-2026-11-27-ticket-02).

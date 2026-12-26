@@ -1,9 +1,9 @@
 // Ether's browse, modelled on one item (#159): the one place that says whether an item is in a
 // browse's list, as Ether's `pluginitems/browse.go` decides it. Ether stays the authority (ADR
-// 0003); this is for the lists the add-on walks itself (`paging.ts`), the saved-filter check of
+// 0003); this is for the lists the plugin walks itself (`paging.ts`), the saved-filter check of
 // newly written Scenes (`scene-finder.ts`) and the memory host's fake browse.
 //
-// A query reaches Ether in its own shape (`forEther`); the add-on's own lists match the query in
+// A query reaches Ether in its own shape (`forEther`); the plugin's own lists match the query in
 // that shape too (`etherShape`), but without `rangesAsExclusions`, which is for Ether's speed only
 // and writes open ranges a match does not read.
 //
@@ -16,7 +16,6 @@
 import type { BrowseFacetAlt, EtherBrowseQuery, KindBrowseQuery, KindItemInput } from "../host.ts";
 import { rangesAsExclusions, writeAges } from "./age-query.ts";
 import { holds } from "./number-range.ts";
-import { fold } from "./understand.ts";
 
 /** What a test reads of an item: its title, columns and fields. */
 export type BrowseItem = Pick<KindItemInput, "title" | "released" | "year" | "fields">;
@@ -30,7 +29,7 @@ export function itemValues(item: BrowseItem, field: string): string[] {
   return list.map((x) => (typeof x === "object" && x !== null ? String((x as { name?: unknown }).name ?? "") : String(x)));
 }
 
-/** The add-on's query in Ether's shape: ages written as fields (`writeAges`), its any-of groups as Ether's `anyGroups` list. */
+/** The plugin's query in Ether's shape: ages written as fields (`writeAges`), its any-of groups as Ether's `anyGroups` list. */
 export function etherShape(asked: KindBrowseQuery): EtherBrowseQuery {
   const q = writeAges(asked);
   const { anyGroups = {}, anyOf = [], ...rest } = q;
@@ -44,12 +43,17 @@ export function etherShape(asked: KindBrowseQuery): EtherBrowseQuery {
 
 /**
  * The query as Ether takes it: `etherShape`, and beside an age no field's number range stays in
- * `facets` (`rangesAsExclusions`): every browse of the add-on's goes through here, whatever put the
+ * `facets` (`rangesAsExclusions`): every browse of the plugin's goes through here, whatever put the
  * age or the range there.
  */
 export function forEther(asked: KindBrowseQuery): EtherBrowseQuery {
   return etherShape(rangesAsExclusions(asked));
 }
+
+/** The people fields: Ether finds a person by name whatever its case and spacing (`PluginPersonID`, `internal/core/ratingkey.go`, v0.4.2-beta.10). */
+const PEOPLE = new Set(["performers", "featured"]);
+const person = (name: string) => name.toLowerCase().split(/\s+/).filter(Boolean).join(" ");
+const asCompared = (field: string, values: string[]) => (PEOPLE.has(field) ? values.map(person) : values);
 
 const kept = (values: string[]) => values.map((v) => v.trim()).filter((v) => v !== "");
 
@@ -59,38 +63,76 @@ const kept = (values: string[]) => values.map((v) => v.trim()).filter((v) => v !
  * test's fake indexes differently).
  */
 export function facetTest<I extends BrowseItem>(q: EtherBrowseQuery, values: (item: I, field: string) => string[] = itemValues): (item: I) => boolean {
-  const entries = (m?: Record<string, string[]>) => Object.entries(m ?? {}).map(([f, v]) => [f, kept(v)] as [string, string[]]).filter(([, v]) => v.length > 0);
+  const entries = (m?: Record<string, string[]>) => Object.entries(m ?? {}).map(([f, v]) => [f, asCompared(f, kept(v))] as [string, string[]]).filter(([, v]) => v.length > 0);
   const any = entries(q.facets);
   const all = entries(q.allFacets);
   const none = entries(q.excludeFacets);
   const groups = (q.anyGroups ?? [])
-    .map((g) => ("any" in g ? g.any : [g as BrowseFacetAlt]).map((alt) => [alt.field, kept(alt.values)] as [string, string[]]).filter(([, v]) => v.length > 0))
+    .map((g) => ("any" in g ? g.any : [g as BrowseFacetAlt]).map((alt) => [alt.field, asCompared(alt.field, kept(alt.values))] as [string, string[]]).filter(([, v]) => v.length > 0))
     .filter((g) => g.length > 0);
   const blank = Object.entries(q.empty ?? {});
-  const has = (item: I, f: string, want: string) => holds(values(item, f), want);
+  const test = (item: I, f: string): ((want: string) => boolean) => {
+    const have = asCompared(f, values(item, f));
+    // An item without a release day has 0 there, found by that value alone.
+    if (f === "released" && have.length === 0) return (want) => want === "0";
+    return (want) => holds(have, want);
+  };
   return (item) =>
-    any.every(([f, want]) => want.some((w) => has(item, f, w))) &&
-    all.every(([f, want]) => want.every((w) => has(item, f, w))) &&
-    none.every(([f, want]) => !want.some((w) => has(item, f, w))) &&
-    groups.every((g) => g.some(([f, want]) => want.some((w) => has(item, f, w)))) &&
+    any.every(([f, want]) => want.some(test(item, f))) &&
+    all.every(([f, want]) => want.every(test(item, f))) &&
+    none.every(([f, want]) => !want.some(test(item, f))) &&
+    groups.every((g) => g.some(([f, want]) => want.some(test(item, f)))) &&
     blank.every(([f, isEmpty]) => (values(item, f).filter((v) => v !== "").length === 0) === isEmpty);
 }
 
-/** The add-on's query's facets as a test on one item, as the add-on asked it (`etherShape`). */
+/** The plugin's query's facets as a test on one item, as the plugin asked it (`etherShape`). */
 export function matcher(asked: KindBrowseQuery): (item: BrowseItem) => boolean {
   return facetTest(etherShape(asked));
 }
 
+/** How many facet values Ether counts in a query, as it is sent. */
+export function valuesSent(query: KindBrowseQuery): number {
+  const q = forEther(query);
+  const maps = [q.facets, q.allFacets, q.excludeFacets].flatMap((m) => Object.values(m ?? {}));
+  const groups = (q.anyGroups ?? []).flatMap((g) => ("any" in g ? g.any : [g]).map((alt) => alt.values));
+  return [...maps, ...groups].reduce((n, v) => n + v.length, 0);
+}
+
+/** Lower case as Go's `strings.ToLower`: letter by letter, so "İ" is one letter and "Σ" has one form. */
+const goLower = (s: string) => [...s].map((c) => [...c.toLowerCase()][0]!).join("");
+const unmarked = (s: string) => s.normalize("NFD").replace(/\p{Mn}/gu, "");
+const runs = (s: string) => s.split(/[^\p{L}\p{Nd}]+/u).filter(Boolean);
+
+/** The words of a search Ether looks for: runs of letters and digits, the first 16 (`tokenizeSearchQuery`, `pluginitems/search.go`, v0.4.2-beta.10). */
+export const searchTokens = (text: string): string[] => runs(goLower(text.normalize("NFC"))).slice(0, 16);
+
 /**
- * Ether's text search, nearly: every word starts a word of the title, a Tag, a Performer's name or
- * the Studio (the kind's title, `searchFields` and people). Ether's own ranking and stemming are
- * not modelled.
+ * The words Ether may have for an item's text: its title, `searchFields` (Tags, Studio) and people.
+ * SQLite takes accents off them; PostgreSQL's parser does not, and keeps some joined by a dot, each of which starts one of these.
  */
+export function searchedWords(item: BrowseItem): string[] {
+  const given = [item.title, ...["tags", "studio", "performers"].flatMap((f) => itemValues(item, f))].join("\n");
+  // Most Scenes: letter by letter, 100 of a source's took 0.7 s in Ether's engine (2026-12-25).
+  if (/^[\n\x20-\x7e]*$/.test(given)) return [...new Set(given.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean))];
+  const text = goLower(given.normalize("NFC"));
+  return [...new Set([...runs(text).map(unmarked), ...runs(unmarked(text))])];
+}
+
+const found = (token: string, words: string[], starts: boolean) => {
+  const want = unmarked(token);
+  return words.some((w) => w === want || (starts && w.startsWith(want)));
+};
+
+/** Ether's text search: every word is one of the item's, or starts one when long enough (`searchTokenPrefix`: four letters, three for the last, which is being typed). */
 export function textMatches(text: string, item: BrowseItem): boolean {
-  const words = fold(text).split(" ").filter(Boolean);
-  if (words.length === 0) return true;
-  const hay = fold([item.title, ...itemValues(item, "tags"), ...itemValues(item, "performers"), ...itemValues(item, "studio"), ...itemValues(item, "network")].join(" ")).split(" ");
-  return words.every((w) => hay.some((h) => h.startsWith(w)));
+  const tokens = searchTokens(text);
+  const words = searchedWords(item);
+  return tokens.every((t, i) => found(t, words, [...t].length >= (i === tokens.length - 1 ? 3 : 4)));
+}
+
+/** Whether a search holding these tokens, wherever each stands in it, may find an item of these words (`searchedWords`, `textMatches`). */
+export function mayMatch(tokens: string[], words: string[]): boolean {
+  return tokens.every((t) => found(t, words, [...t].length >= 3));
 }
 
 /** Whether a browse lists the item: its facets (`matcher`) and its text, `query` and `excludeQuery`. */

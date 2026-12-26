@@ -9,7 +9,7 @@ Sources: [grilling notes](grilling-notes.md) (decisions 1–21, facts, upstream 
 ## Problem Statement
 
 The owner keeps video files in their own directories, on local disks and on network shares. The
-add-on only knows how to play Releases that Ether's indexers find, so none of those files can be
+plugin only knows how to play Releases that Ether's indexers find, so none of those files can be
 browsed or played through StashFlow. Files that are a StashDB Scene should simply make that Scene
 play, at once. Files that StashDB does not know have nowhere to go at all. Directories also come and
 go (a NAS mount drops and leaves an empty folder), and a naive scanner would wipe Scenes, edits and
@@ -17,7 +17,7 @@ Watch history whenever that happens.
 
 ## Solution
 
-The owner picks one or more directories in Ether. The add-on scans them on a schedule, and on demand,
+The owner picks one or more directories in Ether. The plugin scans them on a schedule, and on demand,
 looking only at what changed. StashDB takes no MD5, so until Ether could give oshash or phash, each
 new video was identified only by a name Match on its filename, read with its folder names when the
 filename alone matches nothing, and always confirmed by duration. Ether now gives oshash and phash
@@ -41,9 +41,9 @@ before fingerprints was dropped; no build without them was ever installed).
 
 ### Setting up
 
-1. As the owner, I want to pick one or more directories in Ether for the add-on to read, so that my own files join the library.
+1. As the owner, I want to pick one or more directories in Ether for the plugin to read, so that my own files join the library.
 2. As the owner, I want to mix local disks and network shares as directories, so that all my storage counts.
-3. As the owner, I want the add-on to read my directories without being able to change or delete anything in them, so that my files are safe.
+3. As the owner, I want the plugin to read my directories without being able to change or delete anything in them, so that my files are safe.
 4. As the owner, I want scans to run on a schedule I can change (hourly by default), so that new files appear without my doing anything.
 5. As the owner, I want a Scan now button in the console, so that I can pick up a file I just added straight away.
 6. As the owner, I want to see a scan's progress (files listed, waiting to be identified, identified, set aside), so that I know a first large scan is working.
@@ -182,7 +182,7 @@ before fingerprints was dropped; no build without them was ever installed).
   by resolution above Releases. The default is the highest resolution, with the larger file on a
   tie. Each Viewer's choice is remembered as Release choices are. A remembered choice stays until it is no
   longer offered (a Local file no longer the Scene's, a Release that no longer plays at once) or the
-  Viewer picks again; the add-on does not guess that it failed (decision 24). The Scene's Play link
+  Viewer picks again; the plugin does not guess that it failed (decision 24). The Scene's Play link
   names the remembered version with fall-back (Ether v0.3.25, braedonsaunders/ether#895): if it
   fails to open, Ether plays the Scene's other versions. A menu pick, and the stream route's own
   reply, open the named version alone. Opening or playing a Scene with a
@@ -213,7 +213,7 @@ before fingerprints was dropped; no build without them was ever installed).
   Local Scene editor: pick a Local Scene, then its settings form, pre-filled with its details,
   posts to an action (ticket 22).
 - **Settings (extended).** Scan interval, the loss threshold (10%) and the Missing wait (7 days).
-  No folder setting: the roots are the folders picked for the add-on in Ether (ticket 23). As
+  No folder setting: the roots are the folders picked for the plugin in Ether (ticket 23). As
   built (#208): the switch and Viewer picker for edits from StashFlow, above.
 - **Manifest.** Adds the read-only folders permission and the `events` capability, subscribed to
   `plugin.folders.changed`. The owner picks the roots in Ether.
@@ -255,7 +255,7 @@ before fingerprints was dropped; no build without them was ever installed).
   not give before asked for again then. A Fingerprint match folds. A name Match alone never does.
 - **A StashDB deletion.** A Scene StashDB deletes leaves the library whatever Local files it has;
   its files become Local Scenes with its details, Guessed. Its item is kept hidden while each
-  Viewer's history moves (their next StashFlow request, or the add-on's record alone after 30 days).
+  Viewer's history moves (their next StashFlow request, or the plugin's record alone after 30 days).
   Each move of history (a fold, a deletion) is its own, so a Local Scene that folds, comes back when
   StashDB deletes that Scene, and folds again is merged for every Viewer each time; a move that
   expires while its Scene is in the library again leaves that Scene's history where it is. Ignored
@@ -276,7 +276,7 @@ Checked live on 2026-11-27 (ticket 02). Details, and how each was checked, are i
   picked folders (braedonsaunders/ether#857), which is what makes fingerprint matching possible at
   all; a cursor on `folders.list` (#858); and search pickers in a page's settings form (#859). All three are built on Ether's
   `integration/0324` for v0.3.24 (2026-11-27), not yet released. On 0.3.24 `folders.list` always
-  answers `{entries, nextCursor, truncated}`, so the scan must move to it when the add-on does.
+  answers `{entries, nextCursor, truncated}`, so the scan must move to it when the plugin does.
 - **Ether ask (filed 2026-11-28, integrated for v0.3.25 in `4ca08ddc1`): a preferred source that falls back** (braedonsaunders/ether#895): `frontend.streamURL(item, {source, fallback: true})`; a route's `media` reply has no fallback.
   A stream link naming a source that plays it first and goes on to the others when it fails, so a
   Viewer's remembered version can never leave a Play with nothing.
@@ -312,7 +312,7 @@ Checked live on 2026-11-27 (ticket 02). Details, and how each was checked, are i
 
 ## Testing Decisions
 
-- **One seam: the add-on as Ether sees it.** Tests drive the plugin through `MemoryHost` and
+- **One seam: the plugin as Ether sees it.** Tests drive the plugin through `MemoryHost` and
   `FakeStashDB`, as the existing suites do, and assert only what a Viewer or the owner sees:
   StashFlow answers (Scenes, the Unmatched Group, versions, Watch history), the playback resolver's
   answer, and console page and action replies. Nothing tests the scanner's internals.
@@ -334,9 +334,9 @@ Checked live on 2026-11-27 (ticket 02). Details, and how each was checked, are i
 
 - Deleting files from disk. The folders are read-only to plugins, so it waits for Ether to offer
   folder writes.
-- Computing phash, oshash or thumbnails in the add-on, or through a sidecar helper (ADR 0006).
+- Computing phash, oshash or thumbnails in the plugin, or through a sidecar helper (ADR 0006).
 - Near-miss "could this be…?" suggestions. Phash will cover that need.
-- Free-text Performers, Studios or Tags, or any add-on-owned Studio or Tag.
+- Free-text Performers, Studios or Tags, or any plugin-owned Studio or Tag.
 - Editing Scenes from StashDB.
 - A short-clip rule. Every unmatched video becomes a Local Scene.
 - Watching directories for changes (Ether offers none). Scans are scheduled or on demand.
@@ -349,5 +349,5 @@ Checked live on 2026-11-27 (ticket 02). Details, and how each was checked, are i
   The console's progress should make that plain.
 - StashFlow's Groups tab is hidden by default (Settings → Interface → Customize Tabs), so the
   Unmatched Group needs a line in the README.
-- All Ether facts used here are second-hand (the RomM add-on's docs and the shared Ether notes),
+- All Ether facts used here are second-hand (the RomM plugin's docs and the shared Ether notes),
   not read in Ether's source. The checks above confirm the ones the build depends on.

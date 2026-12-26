@@ -6,10 +6,11 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import { addCall, duration, timingLine } from "../src/catalogue/build-timing.ts";
-import { API_KEY_SECRET, catalogueStep, readState, type JobStep } from "../src/catalogue/job.ts";
-import { PAGE, performersStep, readPerformersState } from "../src/catalogue/performers.ts";
+import { catalogueStep, type JobStep } from "../src/catalogue/job.ts";
+import { readState } from "../src/catalogue/state.ts";
+import { API_KEY_SECRET } from "../src/stashdb/key.ts";
 import { diagnosticsPage } from "../src/status/diagnostics.ts";
-import type { StashDB, StashPerformer } from "../src/stashdb/client.ts";
+import type { StashDB } from "../src/stashdb/client.ts";
 import { fakeWith, iso, T0 } from "../src/testing/fake-stashdb.ts";
 import { MemoryHost } from "../src/testing/memory-host.ts";
 
@@ -85,25 +86,5 @@ describe("the Catalogue's last full build", () => {
     const d = (await diagnosticsPage(host)).data;
     const row = d.catalogue.find((r) => r.key === "build");
     assert.match(row!.value, /^\d+ (s|min) for 300 Scenes in 1 call: StashDB .*, between calls .*; finished /);
-    assert.equal(d.catalogue.find((r) => r.key === "performerImport"), undefined, "no Performers import yet");
-  });
-});
-
-describe("the last Performers import", () => {
-  it("is kept once the walk by name after the import ends, and shows on Diagnostics", async () => {
-    const host = hostWith({ listGenders: ["FEMALE"] });
-    const all = Array.from({ length: PAGE + 5 }, (_, i) => ({ id: `p${i}`, name: `Performer ${i}`, gender: "FEMALE", aliases: [], urls: [], images: [], scene_count: 1, created: new Date(T0 + i).toISOString(), updated: new Date(T0 + i).toISOString() }) as unknown as StashPerformer);
-    const db = {
-      performers: async (q: { page: number; per_page: number }) => ({ count: all.length, performers: all.slice((q.page - 1) * q.per_page, q.page * q.per_page) }),
-    } as unknown as StashDB;
-    let step;
-    do step = await performersStep(host, T0, db, 0);
-    while (!step.done);
-    const s = (await readPerformersState(host))!;
-    assert.equal(s.lastImport!.items, 2 * all.length, "the import, then the walk by name");
-    assert.equal(s.lastImport!.calls, 4);
-    assert.equal(s.spent, undefined);
-    const row = (await diagnosticsPage(host)).data.catalogue.find((r) => r.key === "performerImport");
-    assert.match(row!.value, / for 210 Performers in 4 calls: StashDB /);
   });
 });

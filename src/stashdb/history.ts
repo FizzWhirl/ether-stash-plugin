@@ -1,0 +1,244 @@
+// A Favourite StashDB Studio's or Performer's whole StashDB history walked into the Catalogue
+// (ADR-0009; docs/stashdb-scopes/spec.md, "Favourites' histories on StashDB"). On every Scope but
+// the whole, the Scope holds only recent Scenes (or those from a year on): a Favourite is made
+// complete by walking every Scene StashDB lists for it, whatever its date.
+//
+// - **Who wants a walk:** as `theporndb/history.ts`: each walk keeps the reasons it is wanted for
+//   (`"favourite"`), `wantStashDbHistory` adds one, `unwantStashDbHistory` takes one away, and a
+//   walk no reason wants is forgotten at once (its next page is not asked, and a page asked
+//   meanwhile is not written back). The Scenes it kept stay; they are ordinary once the Favourite
+//   goes (the removal task, #67, decides). A finished walk is kept as finished while wanted, so
+//   favouring it again does not walk it again.
+// - **The Favourites' upkeep** is the task's own: each step first wants the walk of every Favourite
+//   StashDB Studio and Performer (`allFavourites`: a paired ThePornDB Performer reads as StashDB's)
+//   and unwants those no Viewer favours any more, so a Favourite made on the whole of StashDB, or
+//   before the key was saved, is walked once the Scope is not whole. A star or unstar does the same
+//   at once (`stashDbFavouriteChanged`, from StashFlow's mutation; on the whole of StashDB it writes
+//   nothing).
+// - **The walk:** `stashdbSource`'s `studioScenes` (its child Studios too) or `performerScenes`,
+//   oldest created first (an order an edit does not change), pages of 100, no pace: StashDB has no
+//   measured limit. One walk at a time, the one wanted longest first, as a task of Background work
+//   (level 3, a long queue). One key per walk (`stashdb/history/<studio|performer>/<uuid>`).
+// - **The keep** is the Catalogue's write of a StashDB Scene (`catalogue/keep-stashdb.ts`): What to
+//   import's filters apply but not the Scope's date (`withoutScopeDate`). A walk remembers the
+//   filters it was made with (`Walk.with`): once they may keep a Scene they left out (a Tag or
+//   Studio wanted again), it is walked again from its first page.
+// - **On the whole of StashDB** nothing is walked: the Catalogue holds every Scene already. No walk
+//   steps while the Scope is unchosen, the key is missing or StashDB's card is off.
+// - **Touched** (#66, #67): `stashDbHistoryWalks` and `ofWalkedHistory` say whether a Scene is a
+//   Favourite's walked history.
+
+import { filterKey, filtersOfKey, mayKeepMore, readFilters } from "../catalogue/filters.ts";
+import { keepStashDbScenes, withoutScopeDate } from "../catalogue/keep-stashdb.ts";
+import { stashdbOn } from "../catalogue/integration.ts";
+import { isStashDbId } from "../catalogue/scene-id.ts";
+import { readSettings, stashDbAllKept } from "../catalogue/scope.ts";
+import type { Host } from "../host.ts";
+import { isKeyed, kvRecords } from "../kv-records.ts";
+import { count, n } from "../numbers.ts";
+import { allFavourites } from "../stash/viewer-state.ts";
+import { QUEUE } from "../work/chooser.ts";
+import { QUEUE_PERIOD_MS, stopped, type Task, type TaskStep } from "../work/task.ts";
+import { StashDBError } from "./client.ts";
+import { readApiKey, stashdbFor } from "./key.ts";
+import { stashdbSource } from "./source.ts";
+
+export const STASHDB_HISTORY_PREFIX = "stashdb/history/";
+/** A walk's reason while a Viewer favours it. */
+export const FAVOURITE = "favourite";
+/** Scenes a page: one StashDB request. */
+export const HISTORY_PER_PAGE = 100;
+/** StashDB unreachable: asked again after this long. */
+const RETRY_MS = 5 * 60_000;
+
+/** A StashDB Studio (its child Studios with it) or Performer, by its id. */
+export interface StashDbHistoryOf {
+  kind: "studio" | "performer";
+  id: string;
+}
+
+interface Walk {
+  v: 1;
+  of: StashDbHistoryOf;
+  /** Why it is walked; none left, it is forgotten. */
+  for: string[];
+  /** When it was first wanted: the longest wanted is walked first. */
+  since: number;
+  /** The page to ask next. */
+  page: number;
+  kept: number;
+  /** What to import when it was walked (`filterKey`, without the Scope's date); absent: not noted yet. */
+  with?: string;
+  /** When its last page was read. */
+  doneAt?: number;
+}
+
+const keyOf = (of: StashDbHistoryOf) => `${STASHDB_HISTORY_PREFIX}${of.kind}/${of.id.toLowerCase()}`;
+
+/** Strict: a walk that could not be read is not one never wanted, which would begin again at its first page. */
+const walks = kvRecords<Walk | null>((v) => v?.v === 1 && isKeyed(v.of) && Array.isArray(v.for), () => null);
+const readWalk = (host: Host, key: string): Promise<Walk | null> => walks.read(host.kv, key);
+
+async function allWalks(host: Host): Promise<{ key: string; walk: Walk }[]> {
+  const keys = await host.kv.list(STASHDB_HISTORY_PREFIX);
+  const out: { key: string; walk: Walk }[] = [];
+  for (const key of keys) {
+    const walk = await readWalk(host, key);
+    if (walk && walk.for.length > 0) out.push({ key, walk });
+  }
+  return out;
+}
+
+/** Wants this StashDB Studio's or Performer's whole history walked for `reason`. */
+export async function wantStashDbHistory(host: Host, of: StashDbHistoryOf, reason: string, now = Date.now()): Promise<void> {
+  if (!isStashDbId(of.id)) return;
+  await walks.change(host.kv, keyOf(of), (known) => {
+    if (known) return known.for.includes(reason) ? null : { ...known, for: [...known.for, reason] };
+    return { v: 1, of: { kind: of.kind, id: of.id.toLowerCase() }, for: [reason], since: now, page: 1, kept: 0 };
+  });
+}
+
+/** No longer wants it walked for `reason`; with no reason left, the walk stops and is forgotten (its Scenes stay). */
+export async function unwantStashDbHistory(host: Host, of: StashDbHistoryOf, reason: string): Promise<void> {
+  const key = keyOf(of);
+  const known = await readWalk(host, key);
+  if (!known?.for.includes(reason)) return;
+  const rest = known.for.filter((r) => r !== reason);
+  if (rest.length === 0) await host.kv.delete(key);
+  else await host.kv.put(key, JSON.stringify({ ...known, for: rest }));
+}
+
+/** Whether any Viewer favours this StashDB Studio or Performer. */
+const favouredIn = (favourites: Set<string>, id: string) => [...favourites].some((f) => f.toLowerCase() === id.toLowerCase());
+
+/**
+ * After a star or unstar of a StashDB Studio or Performer: its walk wanted while any Viewer favours
+ * it. Wanted only while walks may step (`walksMayStep`), so an install on the whole of StashDB writes
+ * none of these keys: the task's upkeep wants it once the Scope is not whole.
+ */
+export async function stashDbFavouriteChanged(host: Host, kind: StashDbHistoryOf["kind"], id: string, now = Date.now()): Promise<void> {
+  if (!isStashDbId(id)) return;
+  if (!(await walksMayStep(host))) return unwantStashDbHistory(host, { kind, id }, FAVOURITE);
+  if (favouredIn((await allFavourites(host.kv))[kind], id)) await wantStashDbHistory(host, { kind, id }, FAVOURITE, now);
+  else await unwantStashDbHistory(host, { kind, id }, FAVOURITE);
+}
+
+/** Every Favourite StashDB Studio and Performer walked, and the walks of Favourites gone stopped. */
+async function upkeepFavourites(host: Host, now: number): Promise<void> {
+  const favourites = await allFavourites(host.kv);
+  for (const kind of ["studio", "performer"] as const) for (const id of favourites[kind]) if (isStashDbId(id)) await wantStashDbHistory(host, { kind, id }, FAVOURITE, now);
+  for (const { walk } of await allWalks(host)) if (walk.for.includes(FAVOURITE) && !favouredIn(favourites[walk.of.kind], walk.of.id)) await unwantStashDbHistory(host, walk.of, FAVOURITE);
+}
+
+/** Whether a Favourite is not walked yet, or a walk's Favourite is gone. */
+async function upkeepDue(host: Host): Promise<boolean> {
+  const favourites = await allFavourites(host.kv);
+  const walks = await allWalks(host);
+  const wanted = new Set(walks.filter((w) => w.walk.for.includes(FAVOURITE)).map((w) => `${w.walk.of.kind}/${w.walk.of.id}`));
+  for (const kind of ["studio", "performer"] as const) for (const id of favourites[kind]) if (isStashDbId(id) && !wanted.has(`${kind}/${id.toLowerCase()}`)) return true;
+  return walks.some((w) => w.walk.for.includes(FAVOURITE) && !favouredIn(favourites[w.walk.of.kind], w.walk.of.id));
+}
+
+/**
+ * The walks wanted now, a Studio's and a Performer's ids apart, for Touched (#66, #67): their
+ * Scenes are a Favourite's while the walk is wanted.
+ */
+export async function stashDbHistoryWalks(host: Host): Promise<{ studios: Set<string>; performers: Set<string> }> {
+  const out = { studios: new Set<string>(), performers: new Set<string>() };
+  for (const { walk } of await allWalks(host)) (walk.of.kind === "studio" ? out.studios : out.performers).add(walk.of.id.toLowerCase());
+  return out;
+}
+
+/** What `ofWalkedHistory` reads of a Scene, a StashDB Scene's or a held Scene's: its ids alone. */
+export interface WalkedScene {
+  studio?: { id: string; parent?: { id: string } | null } | null;
+  performers: { performer: { id: string } }[];
+}
+
+/** Whether a Scene is of a walk wanted (`stashDbHistoryWalks`): its Studio, the Studio's parent, or one of its Performers. */
+export function ofWalkedHistory(scene: WalkedScene, walks: { studios: Set<string>; performers: Set<string> }): boolean {
+  const studios = [scene.studio?.id, scene.studio?.parent?.id].filter((id): id is string => !!id);
+  if (studios.some((id) => walks.studios.has(id.toLowerCase()))) return true;
+  return scene.performers.some(({ performer }) => walks.performers.has(performer.id.toLowerCase()));
+}
+
+/** Whether walks may step: a StashDB key, its card on, and a Scope chosen that is not the whole. */
+async function walksMayStep(host: Host): Promise<boolean> {
+  if ((await readApiKey(host)) === null || !(await stashdbOn(host))) return false;
+  const settings = await readSettings(host);
+  return !stashDbAllKept(settings);
+}
+
+/** This walk under What to import as it is now: from its first page again when that may keep a Scene it left out. */
+async function withFiltersNow(host: Host, key: string, walk: Walk, now: string): Promise<Walk> {
+  if (walk.with === now) return walk;
+  const again = walk.with !== undefined && mayKeepMore(filtersOfKey(walk.with), filtersOfKey(now));
+  let next = walk;
+  await walks.change(host.kv, key, (w) => {
+    if (!w) return null;
+    const { doneAt: _done, ...rest } = w;
+    return (next = again ? { ...rest, page: 1, kept: 0, with: now } : { ...w, with: now });
+  });
+  return next;
+}
+
+async function openWalks(host: Host): Promise<{ key: string; walk: Walk }[]> {
+  const now = filterKey(withoutScopeDate(await readFilters(host)));
+  const all = [];
+  for (const { key, walk } of await allWalks(host)) all.push({ key, walk: await withFiltersNow(host, key, walk, now) });
+  return all.filter((w) => w.walk.doneAt === undefined).sort((a, b) => a.walk.since - b.walk.since);
+}
+
+/** One step: the Favourites' upkeep, then the longest-wanted walk's next page, its Scenes kept. */
+export async function stashDbHistoryStep(host: Host, now: number): Promise<TaskStep> {
+  const key = await readApiKey(host);
+  if (!key || !(await walksMayStep(host))) return { done: true, progress: "No StashDB history to walk." };
+  await upkeepFavourites(host, now);
+  const walks = await openWalks(host);
+  const head = walks[0];
+  if (!head) return { done: true, progress: "No StashDB history to walk." };
+  const db = stashdbFor(host, key);
+  const source = stashdbSource(db);
+  const { of } = head.walk;
+  let whose = `a ${of.kind === "studio" ? "Studio" : "Performer"}'s`;
+  let page;
+  try {
+    if (head.walk.page === 1) {
+      const named = of.kind === "studio" ? await db.studio(of.id) : await db.performer(of.id);
+      if (named?.name) whose = `${named.name}'s`;
+    }
+    page = await (of.kind === "studio" ? source.studioScenes(of.id, head.walk.page, HISTORY_PER_PAGE) : source.performerScenes(of.id, head.walk.page, HISTORY_PER_PAGE));
+  } catch (caught) {
+    if (caught instanceof StashDBError && caught.failure === "unreachable") return { done: false, progress: `Walking ${whose} history on StashDB: StashDB did not answer; trying again later.`, continueInMs: RETRY_MS };
+    throw caught;
+  }
+  // Unwanted while the page was asked for: nothing written, so it stays forgotten.
+  if (!(await readWalk(host, head.key))) return { done: walks.length <= 1, progress: `Stopped walking ${whose} history on StashDB.` };
+  const written = (await keepStashDbScenes(host, page.scenes, withoutScopeDate(await readFilters(host)), now)).length;
+  const still = await readWalk(host, head.key);
+  if (!still) return { done: walks.length <= 1, progress: `Stopped walking ${whose} history on StashDB.` };
+  const next: Walk = { ...still, page: head.walk.page + 1, kept: still.kept + written };
+  if (page.scenes.length < HISTORY_PER_PAGE || head.walk.page * HISTORY_PER_PAGE >= page.count) next.doneAt = now;
+  await host.kv.put(head.key, JSON.stringify(next));
+  const left = walks.length - (next.doneAt === undefined ? 0 : 1);
+  const said = `Kept ${count(next.kept, "Scene")} of ${whose} history from StashDB`;
+  if (left === 0) return { done: true, progress: `${said}; done.` };
+  return { done: false, progress: `${said}; ${n(left)} ${left === 1 ? "history" : "histories"} to walk.`, continueInMs: 0 };
+}
+
+async function historyWanted(host: Host): Promise<boolean> {
+  if (!(await walksMayStep(host))) return false;
+  return (await upkeepDue(host)) || (await openWalks(host)).length > 0;
+}
+
+/** The walks as a task of Background work: a long queue (level 3). */
+export const stashDbHistoryTask: Task = {
+  id: "stashdb-history",
+  name: "Whole histories from StashDB",
+  does: "Brings in every Scene of each Favourite Studio and Performer",
+  sources: ["stashdb"],
+  periodMs: QUEUE_PERIOD_MS,
+  wanted: async (host) => ((await historyWanted(host)) ? QUEUE : null),
+  step: (host, now) => stashDbHistoryStep(host, now).catch(stopped("Walking histories on StashDB")),
+  runNow: historyWanted,
+};

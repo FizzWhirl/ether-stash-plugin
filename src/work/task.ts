@@ -3,6 +3,7 @@
 // its own KV keys, so a run dropped mid-task loses nothing; the job keeps only when it is wanted,
 // when it ran, and its per-run tally.
 
+import type { CatalogueSourceName } from "../catalogue/source.ts";
 import type { Host } from "../host.ts";
 import type { Level } from "./chooser.ts";
 
@@ -12,6 +13,11 @@ export interface TaskStep {
   progress: string;
   /** How long until a call can usefully step it again. */
   continueInMs?: number;
+  /**
+   * ThePornDB's pace put its next request off: it waits for its turn (`theporndb/refusals.ts`).
+   * `hadTurn`: a request before that one was answered.
+   */
+  refused?: { hadTurn: boolean };
   /** Its per-run tally, handed back to its next step until it answers done. */
   carry?: unknown;
   /** Done because the step failed: it is not tried again for a while. */
@@ -23,8 +29,17 @@ export interface Task {
   id: string;
   /** As the Owner reads it: the progress line, the Status page, its closing log line. */
   name: string;
+  /** What it does, in one short line beside its name on the Status page. */
+  does: string;
   /** How often it is meant to run. */
   periodMs: number;
+  /**
+   * The Catalogue sources whose keys it needs: with one not saved it has nothing to do, and the
+   * Status page leaves it out until it has run once (`work/status.ts`).
+   */
+  sources?: readonly CatalogueSourceName[];
+  /** The Catalogue source whose own sync does this work: with its key saved the Status page leaves the task out until it has run once. */
+  unlessSaved?: CatalogueSourceName;
   /** How often the Owner set it to run, read with its want, in place of `periodMs` (the folder scan's interval). */
   ownerPeriodMs?(host: Host): Promise<number>;
   /**
@@ -57,6 +72,7 @@ export interface JobShapedStep {
   done?: boolean;
   progress?: string;
   continueInMs?: number;
+  refused?: TaskStep["refused"];
   continuation?: unknown;
   failed?: unknown;
 }
@@ -69,6 +85,7 @@ export function fromJobStep(step: JobShapedStep): TaskStep {
     progress: step.progress ?? "",
     ...(step.failed !== undefined && step.failed !== false ? { failed: true } : {}),
     ...(step.continueInMs !== undefined ? { continueInMs: step.continueInMs } : {}),
+    ...(step.refused ? { refused: step.refused } : {}),
     ...(!done && step.continuation !== undefined ? { carry: step.continuation } : {}),
   };
 }

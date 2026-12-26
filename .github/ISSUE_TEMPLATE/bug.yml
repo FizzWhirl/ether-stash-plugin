@@ -3,16 +3,16 @@ description: Something does not work as described.
 labels: [needs-triage]
 body:
   - type: input
-    id: addon
-    attributes: { label: Add-on version, placeholder: "1.0.0" }
+    id: plugin
+    attributes: { label: Plugin version, placeholder: "1.0.0" }
     validations: { required: true }
   - type: input
     id: ether
-    attributes: { label: Ether version, placeholder: "v0.4.1" }
+    attributes: { label: Ether version, placeholder: "v0.4.2" }
     validations: { required: true }
   - type: input
     id: client
-    attributes: { label: Client and version, placeholder: "StashFlow 1.46.0" }
+    attributes: { label: Client and version, placeholder: "StashFlow 1.48.0" }
   - type: textarea
     id: what
     attributes:
@@ -23,5 +23,5 @@ body:
     id: diagnostics
     attributes:
       label: Diagnostics
-      description: Anything relevant from the add-on's Diagnostics page or Ether's log (remove tokens and keys).
+      description: Anything relevant from the plugin's Diagnostics page or Ether's log (remove tokens and keys).
       render: text

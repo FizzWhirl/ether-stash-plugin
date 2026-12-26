@@ -3,7 +3,7 @@
 // `Riley Reid lesbian threesome` should find Riley Reid's Scenes tagged Lesbian and Threesome,
 // not Scenes whose title holds all four words. Ether's own natural-language catalogue search
 // cannot be used: its interpreter is an owner API over Ether's movie catalogue, and a plugin has
-// no host call to Ether's LLM (`internal/plugins/hosted.go`, v0.3.17). So the add-on reads the
+// no host call to Ether's LLM (`internal/plugins/hosted.go`, v0.3.17). So the plugin reads the
 // phrase itself, with no LLM:
 //
 // - **Known names by longest match.** Runs of up to four words are looked up in StashDB, all in
@@ -764,13 +764,25 @@ function whoseAges(words: Word[], phrases: AgePhrase[], used: ReadonlySet<number
 const yearOf = (w: Word) => (/^(19[5-9]\d|20[0-4]\d)$/.test(w.key) ? Number(w.key) : null);
 const isQuiet = (w: Word) => w.key === "" || CONNECTORS.has(w.key) || FILLER.has(w.key) || STOP_WORDS.has(w.key);
 const isStop = (w: Word | undefined) => w !== undefined && (STOP_WORDS.has(w.key) || FILLER.has(w.key));
-const isModifier = (w: Word) => RECENT.has(w.key) || yearOf(w) !== null;
+export const isModifier = (w: Word) => RECENT.has(w.key) || yearOf(w) !== null;
 
 /** Whether every word of a run is a whole word of the Tag's name ("lesbian threesome": Threesome (Lesbian)). */
 function namedBy(tag: string, run: Word[]): boolean {
   const own = new Set(fold(tag).split(" "));
   return run.every((w) => own.has(w.key) || own.has(singular(w.key) ?? ""));
 }
+
+/** `tagFamily` in the library's names, read once for each list of them: 5,700 names take 0.15 s, and a search's answer reads its list up to nine times. */
+export function tagFamilyIn(tag: string, names: string[]): string[] {
+  const known = familiesOf.get(names) ?? new Map<string, string[]>();
+  familiesOf.set(names, known);
+  const family = known.get(tag) ?? tagFamily(tag, names);
+  known.set(tag, family);
+  return family;
+}
+
+/** By the list of names it was read from. */
+const familiesOf = new WeakMap<string[], Map<string, string[]>>();
 
 /**
  * A Tag and the library's Tags named after it (2026-11-24): every Tag whose name holds the Tag's

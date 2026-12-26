@@ -200,10 +200,15 @@ function scriptedHost(script: Script, calls: string[] = []): Host {
 }
 
 describe("the evaluation action", () => {
-  it("refuses cleanly without a model, through the route", async () => {
+  it("refuses cleanly without a model", async () => {
+    const answer = await aiEvalStep(new MemoryHost());
+    assert.equal(answer.status, 503);
+    assert.equal((answer.body as { error: { code: string } }).error.code, "ai_unavailable");
+  });
+
+  it("has no route in the plugin", async () => {
     const response = await handle({ method: "POST", path: AI_EVAL_PATH, body: {} }, new MemoryHost());
-    assert.equal(response.status, 503);
-    assert.equal((response.body as unknown as { error: { code: string } }).error.code, "ai_unavailable");
+    assert.equal(response.status, 404);
   });
 
   it("refuses cleanly when the owner has not configured one, and keeps nothing", async () => {

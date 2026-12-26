@@ -7,7 +7,8 @@ import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 
 import { ITEM_SHAPE, sceneToItem } from "../src/catalogue/item.ts";
-import { catalogueStep, API_KEY_SECRET, STATE_KEY } from "../src/catalogue/job.ts";
+import { catalogueStep, STATE_KEY } from "../src/catalogue/job.ts";
+import { API_KEY_SECRET } from "../src/stashdb/key.ts";
 import { KIND } from "../src/catalogue/kind.ts";
 import type { CatalogueFilters } from "../src/catalogue/filters.ts";
 import type { StashScene } from "../src/stashdb/client.ts";
@@ -139,7 +140,7 @@ describe("the manifest's Scene kind", () => {
   });
 });
 
-describe("the sync after the add-on is updated", () => {
+describe("the sync after the plugin is updated", () => {
   it("rewrites every Scene with the new fields", async () => {
     const host = new MemoryHost();
     host.secrets.set(API_KEY_SECRET, "key");

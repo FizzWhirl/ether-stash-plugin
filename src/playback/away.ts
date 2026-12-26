@@ -16,7 +16,7 @@
 // The notes are one stored record (`away/recent`: Scene id → when), whatever any Viewer asks for:
 // a note older than its minute leaves at the next write, at most `AWAY_KEPT` are held (the oldest
 // dropped), and a Scene is noted only once Ether has listed it for the asking Viewer. The stream
-// route's own reply is checked by Ether after the add-on answers, so without that look-up a Viewer
+// route's own reply is checked by Ether after the plugin answers, so without that look-up a Viewer
 // could have a made-up id stored. Two notes written at the same moment can lose one (read, change,
 // put back): that Play is handed the best resolution first, as at home.
 
@@ -55,7 +55,10 @@ export function isAway(origin: string | null | undefined): boolean {
   const parts = httpParts(origin);
   if (!parts) return false;
   const host = parts.hostname.startsWith("[") ? parts.hostname.slice(1, parts.hostname.indexOf("]")) : parts.hostname;
-  if (host === "localhost" || host.endsWith(".local") || host === "::1" || /^fe80:|^f[cd]/.test(host)) return false;
+  if (host === "localhost" || host.endsWith(".local") || host === "::1") return false;
+  // IPv6's link-local (fe80::/10) and private (fc00::/7) addresses, by their whole first group and
+  // its colon: `fdroid.example.com` is a name.
+  if (/^(?:fe[89ab]|f[cd][0-9a-f])[0-9a-f]:/.test(host)) return false;
   const v4 = /^(\d+)\.(\d+)\.(\d+)\.(\d+)$/.exec(host);
   if (v4) {
     const [a, b] = [Number(v4[1]), Number(v4[2])];
@@ -107,7 +110,7 @@ export async function awayCap(host: Host, sceneId: string, now = Date.now()): Pr
   return ownerAwayCap(host);
 }
 
-/** The owner's cap away from home (lines), or 0 for none. */
+/** The owner's cap away from home (lines), or 0 for none; the default while the settings cannot be read, as a Play waits on this. */
 export async function ownerAwayCap(host: Host): Promise<number> {
   let raw: unknown;
   try {

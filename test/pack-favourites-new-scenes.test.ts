@@ -245,7 +245,7 @@ describe("Scenes a Favourite gains, Matched on its next pass", () => {
     (host as unknown as { media: unknown }).media = {
       probe: async (q: { release?: { fileIndex?: number } }) => ({ durationSec: q.release?.fileIndex === first.fileIndex ? 300 : 1790 }),
     };
-    await recheckStep(host, T + 120_000, db);
+    await recheckStep(host, T + 120_000);
     assert.deepEqual(await filesOf(host, a.id), ["WowGirls.23.05.01.Sunny.Smile.2160p.mp4"], "the wrong length put aside, the Pack's next file held");
     // The same Scene twice on StashDB: it ties with a on both files.
     gain(scene("Sunny Smile", "2023-05-01"));
@@ -268,7 +268,7 @@ describe("Scenes a Favourite gains, Matched on its next pass", () => {
     (host as unknown as { media: unknown }).media = {
       probe: async (q: { release?: { fileIndex?: number } }) => ({ durationSec: q.release?.fileIndex === first.fileIndex ? 300 : 1790 }),
     };
-    await recheckStep(host, LATER + 120_000, db);
+    await recheckStep(host, LATER + 120_000);
     assert.deepEqual(await filesOf(host, b.id), [], "neither c's file nor the tied one");
     assert.deepEqual(await filesOf(host, c.id), ["WowGirls.23.05.01.Evening.Glow.mp4"]);
   });
@@ -290,7 +290,7 @@ describe("Scenes a Favourite gains, Matched on its next pass", () => {
     (host as unknown as { media: unknown }).media = {
       probe: async (q: { release?: { fileIndex?: number } }) => ({ durationSec: q.release?.fileIndex === first.fileIndex ? 300 : 1790 }),
     };
-    await recheckStep(host, LATER + 180_000, db);
+    await recheckStep(host, LATER + 180_000);
     assert.equal((await filesOf(host, b.id)).length, 1, "the Pack's other file, b's by the record, takes its place");
     assert.notEqual((await filesOf(host, b.id))[0], first.file);
   });

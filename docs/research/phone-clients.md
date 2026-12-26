@@ -14,7 +14,7 @@ authenticates and what it sends.
 ## Why authentication decides it
 
 Ether's plugin adapter forwards only a fixed set of request headers
-(`frontendadapter/headers.go:26`), so `ApiKey` never reaches the add-on. It reads a credential
+(`frontendadapter/headers.go:26`), so `ApiKey` never reaches the plugin. It reads a credential
 only from `Authorization: Bearer` or Basic (`frontendadapter/auth.go`). StashFlow is the only
 candidate that can send Bearer.
 
@@ -28,3 +28,14 @@ That was necessary but, on Ether v0.3.14, not sufficient: Ether's tokens are tie
 StashFlow's server address keeps any path you give it, and media notification art is fetched
 in-app with the auth headers (`video_player_provider.dart`). Both still need confirming
 against a real Stash in Phase 0.
+
+## How StashFlow sends a search (read 2026-12-19, `20bdfc8`)
+
+- Every GraphQL request gives up after 15 s (`graphqlRequestTimeout`,
+  `lib/core/data/graphql/graphql_client.dart:25`), through an abortable deadline on the transport.
+- The Scenes page's search box sends its words only when the search view closes, and only when
+  they changed (`list_page_scaffold.dart`, `viewOnClose`); while typing it shows the search
+  history, never a query. A changed sort or filter sends the same words again (`scene_list_provider.dart`).
+- A list asks the next page only while the last one was full ("A short page is the last one"),
+  not by `count` (`list_pagination.dart`): 40 a page on the Scenes page (`kDefaultPageSize`), 30 on
+  a Studio's or Performer's Scenes grid, 24 for its preview strip (`entity_media_filter_scope.dart`).

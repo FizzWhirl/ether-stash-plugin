@@ -12,13 +12,28 @@ import { containerOf, localMenuLabel, type LocalSource } from "../local/sources.
 import { readJSON } from "../storage.ts";
 import type { Candidate } from "../playback/search.ts";
 import { cardStamp } from "../local/pictures.ts";
-import { isLocalSceneId } from "../catalogue/scene-id.ts";
+import { PLUGIN_ID } from "../plugin-id.ts";
+import { isLocalSceneId, sourceOfId } from "../catalogue/scene-id.ts";
 import { SVG_CLEANER_VERSION } from "./svg-clean.ts";
 import { ReleaseStore } from "../playback/store.ts";
 import { handOrder } from "../playback/resolve.ts";
 
 /** Where the adapter is mounted (`frontendAdapters[].pathPrefix`); media links are built on it. */
 export const MOUNT = "/stash";
+
+/**
+ * The last part of a listed Scene's stream address while the Scene is not Available. It plays like
+ * `stream`; its ending keeps StashFlow from opening the Scene ahead of time. From v1.48 StashFlow
+ * opens the next and the previous Scene of the list in paused players while one plays
+ * (`playback_preloader.dart`), which for a Scene that is not Available is a whole Play nobody asked for: a
+ * search of the indexers, and a Failed Play when the Viewer goes elsewhere. It opens only an address
+ * it takes for Direct, one with no extension (`streamSourceKind`, `playback_source.dart`), so the
+ * Scenes beside a playing one still start at once when they are Available, and the others search only
+ * when played. Not `.m3u8`, `.mp4` or `.webm`: StashFlow would cast the first as HLS, and seek the
+ * others by reopening them. Its feed opens the next Scene whatever the address
+ * (`tiktok_scenes_view.dart`), as it always has.
+ */
+export const NOT_AVAILABLE_STREAM = "stream.video";
 
 type Item = KindItemInput & { unavailable?: unknown };
 
@@ -47,11 +62,30 @@ export const IMAGE_SIZE = 600;
 /**
  * A Local Scene's picture: the adapter's screenshot route (an image beside its video, else a
  * placeholder card, `local/pictures.ts`). Relative, as `logoLink`; the stamp changes with the
- * title and with what the picture is (`pictureStamp`), so StashFlow loads it afresh after a rename
+ * title and with what the picture is (`scenePicture`), so StashFlow loads it afresh after a rename
  * or once a frame is taken.
  */
 export const localPictureLink = (id: string, title: string, picture?: string) =>
   `${MOUNT}/scene/${encodeURIComponent(id)}/screenshot?v=${cardStamp(picture ? `${title}\u0000${picture}` : title)}`;
+
+/** The Local Scene a `localPictureLink` is of. */
+export function localPictureOf(link: string): string | undefined {
+  const id = /^\/stash\/scene\/([^/?]+)\/screenshot\?/.exec(link)?.[1];
+  return id && isLocalSceneId(decodeURIComponent(id)) ? decodeURIComponent(id) : undefined;
+}
+
+/**
+ * A ThePornDB Scene's picture: the adapter's screenshot route, which Ether answers with the kept
+ * item's poster art through its image proxy (`routes.ts`), so the app never reaches ThePornDB's
+ * or a site's image host itself. The stamp follows the picture's address, so a changed picture
+ * loads afresh. Null when ThePornDB has no picture of it.
+ */
+export function artLink(item: Pick<Item, "id" | "art">, kodi = false): string | null {
+  const poster = item.art?.find((a) => a.role === "poster")?.url;
+  if (!poster) return null;
+  if (kodi) return /^https:\/\//i.test(poster) ? poster : null;
+  return `${MOUNT}/scene/${encodeURIComponent(item.id)}/screenshot?v=${cardStamp(poster)}`;
+}
 
 /**
  * A Studio logo StashDB has only as SVG, which StashFlow cannot draw: the adapter's route serves
@@ -60,6 +94,9 @@ export const localPictureLink = (id: string, title: string, picture?: string) =>
  */
 /** `v`: the SVG cleaner's version, so an app that kept an older conversion loads the new one. */
 export const logoLink = (studioId: string, svgImage: string) => `${MOUNT}/studio/${encodeURIComponent(studioId)}/logo?i=${svgImage}&v=${SVG_CLEANER_VERSION}`;
+
+/** The SVG image a `logoLink` is of. */
+export const logoOf = (link: string): string | undefined => /^\/stash\/studio\/[^/]+\/logo\?i=([^&]+)/.exec(link)?.[1];
 
 /** StashDB's code for the Scene (`MIDA-139`), which `sceneToItem` keeps in the hints for rule (f). */
 function codeOf(item: Item): string | null {
@@ -103,7 +140,7 @@ export function coverShape(item: Pick<Item, "art">): { width: number; height: nu
   return { width: Math.round((cover.width / cover.height) * 100), height: 100 };
 }
 
-const isoDate = (seconds: number | undefined) => (seconds ? new Date(seconds * 1000).toISOString().slice(0, 10) : null);
+export const isoDate = (seconds: number | undefined) => (seconds ? new Date(seconds * 1000).toISOString().slice(0, 10) : null);
 
 /** The per-Viewer state a Scene shows; defaults until watch history is stored (Phase 3). */
 export interface SceneState {
@@ -129,7 +166,7 @@ function sceneTime(item: Item): string | null {
   return date ? `${date}T00:00:00Z` : null;
 }
 
-export function toStashScene(item: Item, state: SceneState = NO_STATE, stream?: string) {
+export function toStashScene(item: Item, state: SceneState = NO_STATE, stream?: string, kodi = false) {
   const h = hintsOf(item);
   const fields = (item.fields ?? {}) as { duration?: number; availability?: string; tags?: unknown };
   const duration = typeof fields.duration === "number" ? fields.duration : 0;
@@ -159,7 +196,8 @@ export function toStashScene(item: Item, state: SceneState = NO_STATE, stream?: 
       {
         __typename: "VideoFile",
         id,
-        path: `stashdb:${id}`,
+        // The source the Scene is from, never StashDB for a ThePornDB Scene (`scene-id.ts`).
+        path: `${sourceOfId(id) === "theporndb" ? "theporndb" : "stashdb"}:${id}`,
         basename: item.title,
         size: 0,
         duration,
@@ -174,9 +212,9 @@ export function toStashScene(item: Item, state: SceneState = NO_STATE, stream?: 
     ],
     paths: {
       __typename: "ScenePathsType",
-      screenshot: isLocalSceneId(id) ? localPictureLink(id, item.title, (item.hints as { picture?: string } | undefined)?.picture) : imageLink("scene", id, h.image),
+      screenshot: isLocalSceneId(id) ? localPictureLink(id, item.title, (item.hints as { picture?: string } | undefined)?.picture) : sourceOfId(id) === "theporndb" ? artLink(item, kodi) : imageLink("scene", id, h.image),
       preview: null,
-      stream: stream ?? `${MOUNT}/scene/${encodeURIComponent(id)}/stream`,
+      stream: stream ?? `${MOUNT}/scene/${encodeURIComponent(id)}/${kodi || fields.availability === "yes" ? "stream" : NOT_AVAILABLE_STREAM}`,
       webp: null,
       vtt: null,
       sprite: null,
@@ -263,9 +301,11 @@ export function withLocalFileDetails<T extends { files: Record<string, unknown>[
  * StashFlow's versions menu: Direct (the Viewer's remembered version, else automatic), then each
  * Local file best first (local library ticket 11), then each Release in the order given
  * (`storedReleases`: Play's tiers). A Local file's link names its `l-` id where a Release's names
- * its token; both are `.m3u8` for the same reason.
+ * its token; both are `.m3u8` for the same reason. Last, for StashFlow (`listed`), the address a
+ * Scene that was not Available plays at (`NOT_AVAILABLE_STREAM`): the menu shows no row for it, but
+ * its Apply fails when the stream playing is of a kind no entry has (`_selected`, `scene_stream_menu.dart`).
  */
-export function sceneStreams(id: string, stream?: string, releases: Candidate[] = [], local: LocalSource[] = []) {
+export function sceneStreams(id: string, stream?: string, releases: Candidate[] = [], local: LocalSource[] = [], listed = false) {
   const direct = { __typename: "SceneStreamEndpoint", url: stream ?? `${MOUNT}/scene/${encodeURIComponent(id)}/stream`, mime_type: "video/mp4", label: "Direct stream" };
   return [
     direct,
@@ -281,6 +321,7 @@ export function sceneStreams(id: string, stream?: string, releases: Candidate[] 
       mime_type: "video/mp4",
       label: releaseLabel(c),
     })),
+    ...(listed ? [{ ...direct, url: `${MOUNT}/scene/${encodeURIComponent(id)}/${NOT_AVAILABLE_STREAM}`, label: "Original" }] : []),
   ];
 }
 
@@ -300,9 +341,6 @@ export async function storedReleases(host: Host, id: string, now = Date.now()): 
     return [];
   }
 }
-
-/** The plugin id, for Ether item references (`pk:<plugin>:<kind>:<id>`). */
-export const PLUGIN_ID = "community.fizzwhirl.stash-apps";
 
 /**
  * A short-lived Ether ticket URL for a Scene's bytes (`frontend.streamURL`), minted for the

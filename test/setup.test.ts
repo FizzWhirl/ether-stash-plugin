@@ -31,7 +31,7 @@ async function page(h: MemoryHost): Promise<StatusPage> {
 }
 
 async function health(h: MemoryHost): Promise<{ status: string; reason: string }> {
-  return JSON.parse((await handle({ method: "GET", path: "/ether/health" }, h)).body as string) as { status: string; reason: string };
+  return (await handle({ method: "GET", path: "/ether/health" }, h)).body as { status: string; reason: string };
 }
 
 const step = (body: StatusPage, number: number): Row => body.data.setup[number - 1]!;
@@ -55,6 +55,7 @@ function withKey(options: ConstructorParameters<typeof MemoryHost>[0] = {}, acce
   const h = fresh(options);
   h.secrets.set("stashdbApiKey", "key");
   (h as unknown as { http: unknown }).http = stashdb(accepts);
+  (h as unknown as { settings: unknown }).settings = { get: () => ({ stashdbScope: "whole" }) };
   return h;
 }
 
@@ -79,30 +80,30 @@ describe("the set-up checklist", () => {
     assert.deepEqual(panelTitles(body.spec), ["$t:statusSetupPanel"]);
     assert.equal(en.statusSetupPanel, "Set up");
     assert.deepEqual(body.data.setup.map((r) => r.label), [
-      "1. Connect to StashDB",
+      "1. Connect a Catalogue source",
       "2. Choose what to import",
       "3. Build the Catalogue",
       "4. Set up sources",
       "5. Connect an app",
       "6. Play a Scene",
     ]);
-    assert.equal(step(body, 1).value, "Create a free account at stashdb.org and copy the API key from your account page. Paste it into StashDB's card on Ether's Integrations page.");
+    assert.equal(step(body, 1).value, "Save a StashDB API key, a ThePornDB API token, or both, on their cards on Ether's Integrations page. StashDB is invite-only; ThePornDB's token comes with a free account.");
     // Only the first step not done shows its instruction.
     assert.deepEqual(body.data.setup.slice(1).map((r) => r.value), ["Not done yet", "Not done yet", "Not checked yet", "Not done yet", "Not done yet"]);
     assert.deepEqual(body.data.setup.slice(1).map((r) => r.tone), ["muted", "muted", "muted", "muted", "muted"]);
     assert.deepEqual(buttons(body), [], "nothing to build before a key is saved");
     // The checklist says a key is needed; Needs attention does not say it again, and health still does.
     assert.deepEqual(body.data.attention, []);
-    assert.deepEqual(await health(h), { status: "attention", reason: "Add your StashDB API key on StashDB's card on Ether's Integrations page." });
+    assert.deepEqual(await health(h), { status: "attention", reason: "Add a StashDB API key on StashDB's card on Ether's Integrations page, or a ThePornDB API token on ThePornDB's card on Ether's Integrations page." });
   });
 
-  describe("1. Connect to StashDB", () => {
-    it("is done once a key is saved, and moves the Owner on to what to import", async () => {
+  describe("1. Connect a Catalogue source, with a StashDB key", () => {
+    it("is done once a key is saved, and moves the Owner on to Build, its Scope chosen", async () => {
       const h = withKey();
       const body = await page(h);
       assert.deepEqual(done(body), [true, false, false, false, false, false]);
       assert.equal(step(body, 1).tone, "positive");
-      assert.match(step(body, 2).value, /^Optional\. .* Changing it later checks every Scene again, so choose now, then press Build the Catalogue\.$/);
+      assert.match(step(body, 2).value, /^Press Build the Catalogue\. A smaller Scope later removes untouched Scenes\.$/);
       assert.equal(step(body, 3).value, "Not done yet");
       assert.deepEqual(buttons(body), ["Build the Catalogue -> catalogue"]);
       assert.deepEqual(panelTitles(body.spec), ["$t:statusSetupPanel"]);
@@ -120,7 +121,7 @@ describe("the set-up checklist", () => {
       await test(h);
       const body = await page(h);
       assert.deepEqual(done(body), [false, false, false, false, false, false]);
-      assert.equal(step(body, 1).value, "StashDB rejected the API key. Check it on StashDB's card on Ether's Integrations page, then press Test connection there.");
+      assert.equal(step(body, 1).value, "StashDB rejected the API key: check it on StashDB's card on Ether's Integrations page.");
       assert.deepEqual(buttons(body), [], "no build with a rejected key");
       assert.deepEqual(body.data.attention, [], "the checklist says it; Needs attention does not repeat it");
       assert.deepEqual(await health(h), { status: "attention", reason: "StashDB rejected the API key; check it on StashDB's card on Ether's Integrations page." });
@@ -136,7 +137,7 @@ describe("the set-up checklist", () => {
       await build(h);
       await runBuild(h);
       const body = await page(h);
-      assert.equal(step(body, 1).value, "StashDB rejected the API key. Check it on StashDB's card on Ether's Integrations page, then press Test connection there.");
+      assert.equal(step(body, 1).value, "StashDB rejected the API key: check it on StashDB's card on Ether's Integrations page.");
       assert.equal(step(body, 2).value, "Done");
       assert.equal((await health(h)).reason, "StashDB rejected the API key; check it on StashDB's card on Ether's Integrations page.");
     });
@@ -145,10 +146,10 @@ describe("the set-up checklist", () => {
   describe("2. Choose what to import, 3. Build the Catalogue", () => {
     it("step 2 is done when the build is asked for; step 3 then says it takes hours", async () => {
       const h = withKey();
-      assert.deepEqual((await build(h)).body, { toast: { text: "Catalogue sync starts within a few minutes", kind: "info" }, refresh: true });
+      assert.deepEqual((await build(h)).body, { toast: { text: "The StashDB build starts within 15 minutes", kind: "info" }, refresh: true });
       const body = await page(h);
       assert.deepEqual(done(body), [true, true, false, false, false, false]);
-      assert.equal(step(body, 3).value, "The build starts within a few minutes. A full build takes hours and carries on while this page is closed. Press Build the Catalogue if it has stopped.");
+      assert.equal(step(body, 3).value, "The build starts within 15 minutes. A full build takes hours and carries on while this page is closed. Press Build the Catalogue if it has stopped.");
       assert.deepEqual(buttons(body), ["Build the Catalogue -> catalogue"]);
       // The Catalogue panel is drawn once a build has started, without Sync now.
       assert.deepEqual(panelTitles(body.spec), ["$t:statusSetupPanel", "$t:statusCataloguePanel"]);
@@ -176,8 +177,17 @@ describe("the set-up checklist", () => {
 
   describe("4. Set up sources", () => {
     const feed = (h: MemoryHost) => readFeed(h);
+    /** An Ether that does not list its indexers: the checklist then goes by the searches. */
+    const unlisted = (h: MemoryHost): MemoryHost => {
+      const resolve = h.sources!.resolve.bind(h.sources);
+      h.sources!.resolve = ((q: { kind: string }) => {
+        if (q.kind === "indexers") throw new Error("not listed");
+        return resolve(q as never);
+      }) as never;
+      return h;
+    };
 
-    it("reads not checked yet, with what to add, before any search has run", async () => {
+    it("says no indexer is set up, with what to add", async () => {
       const h = withKey({ sources: { indexers: [] } });
       await build(h);
       await runBuild(h);
@@ -185,13 +195,12 @@ describe("the set-up checklist", () => {
       assert.deepEqual(done(body), [true, true, true, false, false, false]);
       assert.equal(
         step(body, 4).value,
-        "Not checked yet. In Ether's Sources, add an indexer that covers adult releases, and a debrid or Usenet service. This step is done when a search has had an answer from an indexer.",
+        "No indexer is set up in Ether yet. In Ether's Sources, add an indexer that covers adult releases, and a debrid or Usenet service.",
       );
     });
 
     it("says no indexer answered, with what to add, once a search has run unanswered", async () => {
-      // An Ether with no indexer set up: a search answers nothing, from nobody.
-      const h = withKey({ sources: { indexers: [] } });
+      const h = unlisted(withKey({ sources: { indexers: [] } }));
       await build(h);
       await runBuild(h);
       await feed(h);
@@ -199,12 +208,12 @@ describe("the set-up checklist", () => {
       assert.deepEqual(done(body), [true, true, true, false, false, false]);
       assert.equal(
         step(body, 4).value,
-        "No indexer answered the last search. In Ether's Sources, add an indexer that covers adult releases, and a debrid or Usenet service. This step is done when a search has had an answer from an indexer.",
+        "No indexer answered the last search. In Ether's Sources, add an indexer that covers adult releases, and a debrid or Usenet service.",
       );
     });
 
     it("is not done by an indexer that only timed out, and says none answered", async () => {
-      const h = fresh({ sources: { indexers: [{ indexerId: "1", indexer: "Slow", status: "timed_out", ms: 3000 }] } });
+      const h = unlisted(fresh({ sources: { indexers: [{ indexerId: "1", indexer: "Slow", status: "timed_out", ms: 3000 }] } }));
       assert.equal(step(await page(h), 4).value, "Not checked yet");
       await feed(h);
       assert.equal(step(await page(h), 4).value, "No indexer answered the last search");
@@ -233,7 +242,7 @@ describe("the set-up checklist", () => {
   });
 
   describe("5. Connect an app", () => {
-    it("says what to type into StashFlow, and where the token is made", async () => {
+    it("says where the sign-in is made, and how Vela is turned on", async () => {
       const h = withKey({ sources: { search: () => [] } });
       await build(h);
       await runBuild(h);
@@ -242,7 +251,7 @@ describe("the set-up checklist", () => {
       assert.deepEqual(done(body), [true, true, true, true, false, false]);
       assert.equal(
         step(body, 5).value,
-        "In Ether, turn Stash on in Apps, then open Connect apps, choose Stash and create a sign-in. In StashFlow, add a server: the Stash URL is the Server address Ether shows, the authentication method is Bearer Token, and the token is the Access token. For Kodi, the token goes in the server address: see Connecting Kodi in the user guide, github.com/FizzWhirl/ether-stash-plugin/blob/main/docs/user-guide.md#connecting-kodi",
+        "Turn Stash on in Ether's Apps, create a sign-in in Connect apps, and add it in StashFlow or Kodi. For Vela, turn it on in the Scenes library's Show in apps.",
       );
       assert.equal(step(body, 6).value, "Not done yet");
     });
@@ -302,7 +311,7 @@ describe("the set-up checklist", () => {
       await stashflow(h, "Version");
       const body = await page(h);
       assert.deepEqual(done(body), [true, true, true, true, true, false]);
-      assert.equal(step(body, 6).value, "Open a Scene in StashFlow and press Play.");
+      assert.equal(step(body, 6).value, "Open a Scene in your app and press Play. In Vela, this is done once you pause it or it ends.");
     });
   });
 
@@ -362,7 +371,7 @@ describe("the set-up checklist", () => {
       h.secrets.delete("stashdbApiKey");
       const body = await page(h);
       assert.deepEqual(panelTitles(body.spec), AFTER);
-      assert.deepEqual(body.data.attention.map((r) => [r.key, r.value]), [["key-missing", "Add your StashDB API key on StashDB's card on Ether's Integrations page."]]);
+      assert.deepEqual(body.data.attention.map((r) => [r.key, r.value]), [["key-missing", "Add a StashDB API key on StashDB's card on Ether's Integrations page, or a ThePornDB API token on ThePornDB's card on Ether's Integrations page."]]);
     });
 
     it("is finished whichever step came last, the key's included", async () => {

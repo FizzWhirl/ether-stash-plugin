@@ -147,8 +147,8 @@ const PAGED: { q: string; browses: number; rows: number; firstRows?: number; sha
   // walk had cost what Ether would: Ether's exact count, and Ether's pages after that.
   { q: "petit brunete outdoors", browses: 36, rows: 30, firstRows: 26_000 },
   { q: "redhead lesbian", browses: 5, rows: 400 },
-  // A text search: the first p pages of one browse (Ether gives it no cursor).
-  { q: "blonde milff kitchen", browses: 1, rows: 125 },
+  // A text search: every Scene Ether gives, best first, put in order here (at most 1,000).
+  { q: "blonde milff kitchen", browses: 1, rows: 1_000 },
   // Shaped like the live library mid-rewrite: the estimate far too low, then far too high.
   { q: "stokings redhed", browses: 4, rows: 1_100, shape: "lumpy" },
   { q: "petit brunete outdoors", browses: 2, rows: 30, shape: "lumpy" },
@@ -177,11 +177,13 @@ describe("what each page of a search costs on a cold instance", () => {
         const { count, scenes } = r.data.findScenes;
         assert.equal(scenes.length, Math.min(25, Math.max(0, count - (page - 1) * 25)), `page ${page}: a full page while the count says more`);
         for (const s of scenes) assert.ok(!seen.has(s.id), `page ${page}: ${s.id} again`), seen.add(s.id);
-        const rows = page === 1 && p.firstRows ? p.firstRows : p.rows * (p.q === "blonde milff kitchen" ? page / 5 : 1);
+        // Where the reading runs out the words as typed follow, and its Scenes are read again to leave them out: as many as Ether takes.
+        const past = page > 1 && scenes.length < 25;
+        const rows = page === 1 && p.firstRows ? p.firstRows : p.rows + (past ? 256 : 0);
         assert.ok(c.rows <= rows, `page ${page}: ${c.rows} rows`);
-        if (page > 1 || !p.firstRows) assert.ok(c.browses.length <= p.browses, `page ${page}: ${c.browses.length} browses`);
+        if (page > 1 || !p.firstRows) assert.ok(c.browses.length <= p.browses + (past ? 2 : 0), `page ${page}: ${c.browses.length} browses`);
         assert.ok(c.kvBytes <= 16_000, `page ${page}: ${c.kvBytes} KV bytes`);
-        assert.ok(c.kvPuts.filter((k) => k.startsWith("stash/walk/")).length <= 1, "one write of positions a page");
+        assert.ok(c.kvPuts.filter((k) => k.startsWith("stash/walk/")).length <= (past ? 2 : 1), "one write of positions a page, two where the reading runs out");
         if (scenes.length < 25) break;
       }
       // Page 3 again, on a cold instance: one browse of its ids (and the library's size).

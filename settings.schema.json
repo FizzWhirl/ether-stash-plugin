@@ -1,9 +1,169 @@
 {
   "groups": [
     {
-      "id": "scope",
+      "id": "stashdb",
+      "title": "StashDB",
+      "description": "Which StashDB Scenes are imported ahead: those in the Scope you choose, none while it is not chosen.",
+      "fields": [
+        {
+          "key": "stashdbNotConnected",
+          "kind": "readonly",
+          "label": "StashDB is not connected",
+          "description": "To use it, save your API key on its card on Ether's Integrations page. Its settings then show here.",
+          "default": "No API key",
+          "visibleWhen": { "key": "stashdbApiKey", "equals": false }
+        },
+        {
+          "key": "stashdbScope",
+          "kind": "select",
+          "label": "StashDB's Scope",
+          "description": "Which StashDB Scenes are imported. The whole of StashDB is large: PostgreSQL recommended. A smaller Scope later removes untouched Scenes.",
+          "options": [
+            {
+              "value": "whole",
+              "label": "The whole of StashDB"
+            },
+            {
+              "value": "fromYear",
+              "label": "From a year on"
+            },
+            {
+              "value": "recent",
+              "label": "Last N days"
+            }
+          ],
+          "default": null,
+          "visibleWhen": {
+            "key": "stashdbApiKey",
+            "equals": true
+          }
+        },
+        {
+          "key": "importFromYear",
+          "kind": "number",
+          "label": "Released from (year)",
+          "description": "StashDB Scenes from this year on are imported ahead; older ones are looked up when a Viewer reaches them.",
+          "max": 2100,
+          "default": 2020,
+          "visibleWhen": {
+            "key": "stashdbScope",
+            "equals": "fromYear"
+          }
+        },
+        {
+          "key": "recentDays",
+          "kind": "number",
+          "label": "StashDB's days to import",
+          "min": 0,
+          "max": 365,
+          "description": "StashDB imports Scenes from that many recent days, then each new day. 0: none.",
+          "default": 30,
+          "visibleWhen": {
+            "key": "stashdbScope",
+            "equals": "recent"
+          }
+        },
+        {
+          "key": "stashdbStartImport",
+          "kind": "readonly",
+          "label": "Start StashDB's import",
+          "description": "The first import starts when you press Build the Catalogue in the plugin's setup, on its Overview tab.",
+          "default": "In setup",
+          "visibleWhen": { "key": "stashdbScope", "in": ["whole", "fromYear", "recent"] }
+        },
+        {
+          "key": "stashdbApiKey",
+          "kind": "secret",
+          "label": "StashDB API key",
+          "description": "From your StashDB account page. Sent only to stashdb.org."
+        }
+      ]
+    },
+    {
+      "id": "theporndb",
+      "title": "ThePornDB",
+      "description": "Which ThePornDB Scenes are imported ahead: recent days, creator sites, JAV titles and movies.",
+      "fields": [
+        {
+          "key": "theporndbNotConnected",
+          "kind": "readonly",
+          "label": "ThePornDB is not connected",
+          "description": "To use it, save your API token on its card on Ether's Integrations page. Its settings then show here.",
+          "default": "No API token",
+          "visibleWhen": { "key": "theporndbApiKey", "equals": false }
+        },
+        {
+          "key": "theporndbRecentDays",
+          "kind": "number",
+          "label": "ThePornDB's days to import",
+          "min": 0,
+          "max": 365,
+          "description": "ThePornDB imports Scenes from that many recent days, then each new day. 0: none.",
+          "default": 30,
+          "visibleWhen": {
+            "key": "theporndbApiKey",
+            "equals": true
+          }
+        },
+        {
+          "key": "creatorSites",
+          "kind": "select",
+          "label": "ThePornDB's creator sites",
+          "description": "Clip creators' own Scenes: indexers find few of them. Only when looked up: kept from a search, a page or a Favourite.",
+          "options": [
+            {
+              "value": "lookups",
+              "label": "Only when looked up"
+            },
+            {
+              "value": "false",
+              "label": "Off"
+            },
+            {
+              "value": "true",
+              "label": "On"
+            }
+          ],
+          "default": "lookups",
+          "visibleWhen": {
+            "key": "theporndbApiKey",
+            "equals": true
+          }
+        },
+        {
+          "key": "jav",
+          "kind": "bool",
+          "label": "ThePornDB's JAV titles",
+          "description": "On: Japanese titles from ThePornDB's JAV list are kept as Scenes.",
+          "default": false,
+          "visibleWhen": {
+            "key": "theporndbApiKey",
+            "equals": true
+          }
+        },
+        {
+          "key": "movies",
+          "kind": "bool",
+          "label": "ThePornDB's movies",
+          "description": "On: whole movies from ThePornDB are kept, each as one long Scene.",
+          "default": false,
+          "visibleWhen": {
+            "key": "theporndbApiKey",
+            "equals": true
+          }
+        },
+        {
+          "key": "theporndbApiKey",
+          "kind": "secret",
+          "label": "ThePornDB API token",
+          "description": "From the API page of your ThePornDB account. Sent only to theporndb.net."
+        }
+      ]
+    },
+    {
+      "id": "import",
       "title": "What to import",
-      "description": "Leave everything as it is to import all of StashDB. Changing these after the first build checks every Scene again. Scenes left out are never stored. For each gender: Required means a Scene needs at least one such Performer, Left out means it has none.",
+      "description": "Which Scenes the Catalogue keeps, from either source, and for how long. Required: at least one Performer of that gender. Left out: none of that gender.",
       "fields": [
         {
           "key": "genderFemale",
@@ -126,25 +286,25 @@
           "default": "allowed"
         },
         {
-          "key": "importFromYear",
+          "key": "minAge",
           "kind": "number",
-          "label": "Released from (year)",
-          "description": "Leave out Scenes released before this year.",
+          "label": "Youngest age",
+          "description": "Leave out a Scene with a Performer under this age on its date (Required genders, if any). 0: no limit.",
           "default": 0
         },
         {
-          "key": "showUpcoming",
-          "kind": "bool",
-          "label": "List Scenes before their release date",
-          "description": "Off: a Scene StashDB dates after today is kept back and listed on its release date, as nothing can play it yet.",
-          "default": false
+          "key": "maxAge",
+          "kind": "number",
+          "label": "Oldest age",
+          "description": "Leave out a Scene with a Performer over this age on its date (Required genders, if any). 0: no limit.",
+          "default": 0
         },
         {
           "key": "excludeTags",
           "kind": "multiSelect",
           "label": "Leave out these Tags",
-          "placeholder": "Search StashDB Tags",
-          "description": "Scenes with any of these Tags.",
+          "placeholder": "Search Tags",
+          "description": "Scenes with any of these Tags, from either source.",
           "default": [],
           "search": true
         },
@@ -152,7 +312,7 @@
           "key": "excludeStudios",
           "kind": "multiSelect",
           "label": "Leave out these Studios",
-          "placeholder": "Search StashDB Studios",
+          "placeholder": "Search Studios",
           "description": "Scenes from these Studios, and from a parent Studio's sub-studios.",
           "default": [],
           "search": true
@@ -161,111 +321,22 @@
           "key": "minMinutes",
           "kind": "number",
           "label": "Shortest length (minutes)",
-          "description": "Leave out shorter Scenes, when StashDB knows the length.",
+          "description": "Leave out shorter Scenes, when their length is known. 0: no limit.",
           "default": 0
         },
         {
-          "key": "minAge",
-          "kind": "number",
-          "label": "Youngest age",
-          "description": "Leave out a Scene with a Performer under this age on its date (Required genders, if any).",
-          "default": 0
-        },
-        {
-          "key": "maxAge",
-          "kind": "number",
-          "label": "Oldest age",
-          "description": "Leave out a Scene with a Performer over this age on its date (Required genders, if any).",
-          "default": 0
-        },
-        {
-          "key": "stashdbApiKey",
-          "kind": "secret",
-          "label": "StashDB API key",
-          "description": "From your StashDB account page. Sent only to stashdb.org."
-        }
-      ]
-    },
-    {
-      "id": "playing",
-      "title": "Playing Scenes",
-      "description": "How Scenes are found and made ready to play.",
-      "fields": [
-        {
-          "key": "hintProviders",
+          "key": "showUpcoming",
           "kind": "bool",
-          "label": "Ask Hint providers",
-          "description": "Three third-party Stremio addons (TPB 4K Porn, Porn Tube, Adult Stremio Addon) are asked which torrents they have for a Scene, so Play can start without a search. They only suggest: each torrent must still Match the Scene and plays through your debrid account.",
-          "default": true
+          "label": "List Scenes before their release date",
+          "description": "Off: a Scene dated after today is listed on its release date.",
+          "default": false
         },
-        {
-          "key": "skipIndexers",
-          "kind": "multiSelect",
-          "label": "Leave out these indexers",
-          "placeholder": "None: every indexer is searched",
-          "description": "This add-on's searches skip them. Ether's own movie and TV searches still use them.",
-          "default": []
-        },
-        {
-          "key": "awayMaxResolution",
-          "kind": "select",
-          "label": "Away from home, play first",
-          "description": "Outside your home network, try Releases up to this resolution first; higher ones still follow if those fail. At home, the best Release plays first.",
-          "options": [
-            {
-              "value": "1080",
-              "label": "Up to 1080p"
-            },
-            {
-              "value": "720",
-              "label": "Up to 720p"
-            },
-            {
-              "value": "0",
-              "label": "The best, as at home"
-            }
-          ],
-          "default": "1080"
-        },
-        {
-          "key": "prewarmPerDay",
-          "kind": "number",
-          "label": "New Scenes prepared a day",
-          "description": "New Scenes of Favourite Performers and Studios are Prepared ahead: looked for before anyone plays them, so Play starts at once. Each takes 6 to 20 indexer searches.",
-          "default": 40
-        },
-        {
-          "key": "packFavourites",
-          "kind": "bool",
-          "label": "Read Favourites' Packs ahead of Play",
-          "description": "A Pack is a Release that holds many Scenes in one torrent or Usenet post, such as everything a Studio released. Reading the file lists of your Favourites' Packs ahead lets Play find the file at once. Off: only when a Scene is played.",
-          "default": true
-        },
-        {
-          "key": "packFavouritesNzbPerDay",
-          "kind": "number",
-          "label": "Usenet Packs read a day",
-          "description": "Each one downloads an NZB from your indexer. Keep this under your daily download limit.",
-          "default": 40,
-          "visibleWhen": {
-            "key": "packFavourites",
-            "equals": true
-          }
-        }
-      ]
-    },
-    {
-      "id": "tuning",
-      "title": "Fine tuning",
-      "description": "Numbers and switches that are right for most set-ups as they are.",
-      "advanced": true,
-      "fields": [
         {
           "key": "listGenders",
           "kind": "multiSelect",
           "label": "Performers screens list",
-          "placeholder": "Automatic: the Required genders, or everyone",
-          "description": "Who the Performers screens list. Left empty, they list the genders you set to Required, or everyone when none is. Everyone still shows on their own Scenes and in search.",
+          "placeholder": "Automatic",
+          "description": "Who the Performers screens list. Left empty: the Required genders, or everyone.",
           "options": [
             {
               "value": "FEMALE",
@@ -295,10 +366,33 @@
           "default": []
         },
         {
+          "key": "keepUntouchedDays",
+          "kind": "number",
+          "label": "Keep untouched Scenes for (days)",
+          "min": 1,
+          "max": 365,
+          "description": "Scenes outside either source's Scope leave after this many days unless played, rated or starred. Stars, ratings and playlists in Ether's own apps are not seen.",
+          "default": 30
+        }
+      ]
+    },
+    {
+      "id": "playing",
+      "title": "Playing Scenes",
+      "description": "How Scenes are found and made ready to play.",
+      "fields": [
+        {
+          "key": "hintProviders",
+          "kind": "bool",
+          "label": "Ask Hint providers",
+          "description": "Ask three Stremio addons (TPB 4K Porn, Porn Tube, Adult Stremio Addon) for a Scene's torrents, so Play can start sooner.",
+          "default": true
+        },
+        {
           "key": "tpbHints",
           "kind": "bool",
           "label": "TPB 4K Porn hints",
-          "description": "Ask the TPB 4K Porn addon which torrents it has for a Scene. Sent to tpb-adult-addon.click.",
+          "description": "Ask TPB 4K Porn for a StashDB Scene's torrents. Sent to tpb-adult-addon.click.",
           "default": true,
           "visibleWhen": {
             "key": "hintProviders",
@@ -310,7 +404,7 @@
           "kind": "bool",
           "label": "Porn Tube hints",
           "default": true,
-          "description": "Match the Porn Tube addon's newest releases to Scenes ahead of time. Sent to ptube.ers.pw.",
+          "description": "Match Porn Tube's newest releases to Scenes. Sent to ptube.ers.pw.",
           "visibleWhen": {
             "key": "hintProviders",
             "equals": true
@@ -321,67 +415,106 @@
           "kind": "bool",
           "label": "Adult Stremio addon hints",
           "default": true,
-          "description": "Match the Adult Stremio Addon's newest releases to Scenes ahead of time. Sent to asa.00696900.xyz.",
+          "description": "Match the Adult Stremio Addon's newest releases to Scenes. Sent to asa.00696900.xyz.",
           "visibleWhen": {
             "key": "hintProviders",
             "equals": true
           }
         },
         {
-          "key": "packFavouritesPerFavourite",
-          "kind": "number",
-          "label": "Packs per Favourite",
-          "description": "At most this many read for one Favourite at a time; the rest wait for its next turn.",
-          "default": 60,
-          "visibleWhen": {
-            "key": "packFavourites",
-            "equals": true
-          }
+          "key": "skipIndexers",
+          "kind": "multiSelect",
+          "label": "Leave out these indexers",
+          "placeholder": "None: every indexer is searched",
+          "description": "This plugin's searches skip them. Ether's own movie and TV searches still use them.",
+          "default": []
         },
         {
-          "key": "packFavouritesEveryDays",
+          "key": "awayMaxResolution",
+          "kind": "select",
+          "label": "Away from home, play first",
+          "description": "Outside your home network, try Releases up to this resolution first.",
+          "options": [
+            {
+              "value": "1080",
+              "label": "Up to 1080p"
+            },
+            {
+              "value": "720",
+              "label": "Up to 720p"
+            },
+            {
+              "value": "0",
+              "label": "The best, as at home"
+            }
+          ],
+          "default": "1080"
+        },
+        {
+          "key": "prepareAhead",
+          "kind": "bool",
+          "label": "Prepare new Scenes ahead",
+          "description": "New StashDB and ThePornDB Scenes from Favourites, saved filters and Groups are Prepared ahead, from results Ether already saved: up to 40 a day.",
+          "default": true
+        },
+        {
+          "key": "packFavourites",
+          "kind": "bool",
+          "label": "Read Favourites' Packs ahead of Play",
+          "description": "A Pack is a Release that holds many Scenes. Your StashDB and ThePornDB Favourites' Packs are found ahead in results Ether already saved, so Play is quicker.",
+          "default": true
+        },
+        {
+          "key": "packFavouritesNzbPerDay",
           "kind": "number",
-          "label": "Look again every (days)",
-          "description": "How often each Favourite is searched for new Packs. New Favourites go first.",
-          "default": 7,
+          "label": "Usenet Packs read a day",
+          "description": "Each downloads an NZB from your indexer: keep this under its daily limit. 0: torrent Packs only.",
+          "default": 40,
           "visibleWhen": {
             "key": "packFavourites",
             "equals": true
           }
-        },
+        }
+      ]
+    },
+    {
+      "id": "local",
+      "title": "Local files",
+      "description": "Your own files of Scenes, from the folders picked below these settings.",
+      "fields": [
         {
           "key": "localScanMinutes",
           "kind": "number",
           "label": "Scan every (minutes)",
-          "description": "How often the folders you picked for this add-on in Ether are read. At least 15. The Local library page also has Scan now.",
+          "description": "How often your folders are read, at least 15. The Local library page has Scan now.",
           "default": 60
         },
         {
           "key": "localLossPercent",
           "kind": "number",
           "label": "Largest loss without asking (%)",
-          "description": "A scan that would lose more than this share of a folder's files, or a whole subfolder of 3 or more, waits for you to confirm it.",
+          "description": "A scan that would lose more than this share of a folder's files waits for you to confirm it.",
           "default": 10
         },
         {
           "key": "localMissingDays",
           "kind": "number",
           "label": "Keep Missing files (days)",
-          "description": "Days of healthy scans before a Missing file is removed. Its Scene is hidden meanwhile, not deleted.",
+          "description": "Days before a Missing file is removed. Its Scene is hidden meanwhile.",
           "default": 7
         },
         {
           "key": "localEditInApp",
           "kind": "bool",
           "label": "Edit a Local Scene in StashFlow",
-          "description": "Let one Viewer change a Local Scene's details from StashFlow's edit screen. Off, they are changed only on the Local library page.",
+          "description": "Let one Viewer change a Local Scene's details in StashFlow. Off: only on the Local library page.",
           "default": false
         },
         {
           "key": "localEditViewer",
           "kind": "viewer",
           "label": "Viewer who may edit",
-          "description": "The one Viewer whose StashFlow may save a Local Scene's details: usually you. Everyone else can still rate it.",
+          "description": "The Viewer whose StashFlow may save a Local Scene's details. Everyone can still rate it.",
           "visibleWhen": {
             "key": "localEditInApp",
             "equals": true

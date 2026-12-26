@@ -4,11 +4,13 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { API_KEY_SECRET, STATE_KEY } from "../src/catalogue/job.ts";
+import { STATE_KEY } from "../src/catalogue/job.ts";
+import { API_KEY_SECRET } from "../src/stashdb/key.ts";
 import type { Host } from "../src/host.ts";
 import type { Candidate } from "../src/playback/search.ts";
 import { PutAside } from "../src/playback/put-aside.ts";
-import { bucketOf, putMakingRoom, ReleaseStore, trim, type SceneReleases } from "../src/playback/store.ts";
+import { putMakingRoom, trim } from "../src/making-room.ts";
+import { bucketOf, ReleaseStore, type SceneReleases } from "../src/playback/store.ts";
 import { handle, health } from "../src/plugin.ts";
 import { stashRoute } from "../src/stash/routes.ts";
 import { ViewerState } from "../src/stash/viewer-state.ts";
@@ -146,6 +148,7 @@ describe("health", () => {
   const withKey = () => {
     const host = new MemoryHost();
     host.secrets.set(API_KEY_SECRET, "key");
+    (host as unknown as { settings: unknown }).settings = { get: () => ({ stashdbScope: "whole" }) };
     return host;
   };
 
@@ -170,7 +173,7 @@ describe("health", () => {
     await handle({ method: "POST", path: "/ether/test" }, host);
     assert.equal((await health(host)).status, "ok");
     await host.kv.put(STATE_KEY, state("unreachable"));
-    assert.match((await health(host)).reason, /last StashDB sync failed \(2026-11-20T10:00:00Z\): StashDB: timeout/);
+    assert.match((await health(host)).reason, /^StashDB did not answer at its last sync\./);
   });
 
   it("asks for attention near full, by bytes or keys", async () => {
@@ -179,7 +182,7 @@ describe("health", () => {
     await host.kv.put("x", "x".repeat(9000));
     const h = await health(host);
     assert.equal(h.status, "attention");
-    assert.match(h.reason, /Storage is 93% full/);
+    assert.match(h.reason, /storage is 93% full/);
     const keys = withKey();
     keys.kvQuotaKeys = 10;
     for (let i = 0; i < 9; i++) await keys.kv.put(`k${i}`, "1");
@@ -194,7 +197,7 @@ describe("health", () => {
 
   it("leaves through the router as Ether's JSON", async () => {
     const res = await handle({ method: "GET", path: "/ether/health" }, withKey());
-    assert.deepEqual(JSON.parse(res.body as string), { status: "ok", reason: "" });
+    assert.deepEqual(res.body, { status: "ok", reason: "" });
   });
 
   it("makes no network calls", async () => {

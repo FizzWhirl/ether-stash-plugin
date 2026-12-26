@@ -9,7 +9,10 @@ import { before, describe, it } from "node:test";
 import type { KindBrowseQuery, KindItemInput } from "../src/host.ts";
 import { STATE_KEY } from "../src/catalogue/job.ts";
 import { countLibrary, flushTally, forgetCounts, readCounts, startTally, tallyItems, type SceneCounts } from "../src/stash/counts.ts";
-import { chooseWalk, estimateScenes, findScenes, randomSeed, seekCursor } from "../src/stash/paging.ts";
+import { estimateScenes } from "../src/stash/estimates.ts";
+import { chooseWalk, findScenes } from "../src/stash/paging.ts";
+import { randomSeed } from "../src/stash/random-scenes.ts";
+import { seekCursor } from "../src/stash/scene-browse.ts";
 import { answer } from "../src/stash/graphql.ts";
 import { yearRange } from "../src/stash/understand.ts";
 import { etherBrowse, type EtherBrowse } from "../src/testing/ether-browse.ts";
@@ -199,10 +202,15 @@ const oldestFirst = () =>
 
 const randomOrder = () =>
   describe("random order", () => {
-  it("reads Stash's seed, and changes a plain random sort every hour", () => {
-    assert.equal(randomSeed("random_123"), 123);
-    assert.equal(randomSeed("random", 7_200_000), 2);
-    assert.equal(randomSeed("date"), null);
+  it("reads Stash's seed, changes a plain random sort every hour, and each time for one Scene", () => {
+    const list = { page: 1, perPage: 40 };
+    const one = { page: 1, perPage: 1 };
+    assert.equal(randomSeed("random_123", list), 123);
+    assert.equal(randomSeed("random_123", one), 123);
+    assert.equal(randomSeed("random", list, 7_200_000), 2);
+    assert.equal(randomSeed("random", { page: 2, perPage: 1 }, 7_200_000), 2);
+    assert.equal(new Set(Array.from({ length: 5 }, () => randomSeed("random", one, 7_200_000))).size, 5);
+    assert.equal(randomSeed("date", one), null);
   });
 
   it("gives the same page for the same seed, another for another, from random dates", async () => {

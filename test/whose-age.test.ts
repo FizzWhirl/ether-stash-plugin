@@ -7,11 +7,13 @@ import assert from "node:assert/strict";
 import { beforeEach, describe, it } from "node:test";
 
 import { ITEM_SHAPE, sceneToItem } from "../src/catalogue/item.ts";
-import { emptyState, STATE_KEY } from "../src/catalogue/job.ts";
+import { STATE_KEY } from "../src/catalogue/job.ts";
+import { emptyState } from "../src/catalogue/state.ts";
 import type { EtherBrowseQuery } from "../src/host.ts";
 import { countLibrary } from "../src/stash/counts.ts";
 import { answer } from "../src/stash/graphql.ts";
-import { seeded, walkFromForTest } from "../src/stash/paging.ts";
+import { walkFromForTest } from "../src/stash/paging.ts";
+import { seeded } from "../src/stash/random-scenes.ts";
 import { planLists } from "../src/stash/scene-finder.ts";
 import { sceneQuery } from "../src/stash/scenes.ts";
 import { fold, understand, type GenderAges, type LibraryHas, type Meaning, type PhraseAnswer, type PhraseLookup } from "../src/stash/understand.ts";

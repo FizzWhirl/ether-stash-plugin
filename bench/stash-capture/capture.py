@@ -1,4 +1,4 @@
-"""mitmproxy add-on: log what a Stash client sends, for Phase 0 step 2.
+"""mitmproxy plugin: log what a Stash client sends, for Phase 0 step 2.
 
 Writes one JSON line per request to $CAPTURE_OUT (default captures/capture.jsonl):
 method, path, query keys, header names, which auth scheme was used (never its value), the

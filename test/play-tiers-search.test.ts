@@ -53,7 +53,7 @@ function hostWith(found: Candidate[], usenet: NonNullable<FakeSourcesOptions["us
 const play = async (host: MemoryHost, now: number) => (await resolve(host, { item }, now)) as Answer;
 const handed = (a: Answer) => (a.sources ?? []).map((s) => [s.release.nzbRef, Math.floor((s.tier ?? 0) / 100)]);
 const availability = (host: MemoryHost) => (host.storedItems(KIND).find((i) => i.id === item.id)!.fields as { availability?: string }).availability;
-/** Room for one more Usenet check this minute (Ether's 20 a minute, as the add-on counts it). */
+/** Room for one more Usenet check this minute (Ether's 20 a minute, as the plugin counts it). */
 const roomForOne = (host: MemoryHost) => new CheckLedger(host.kv).record(T - 10_000, USENET_CHECKS_KEPT_PER_MINUTE - 1);
 
 describe("a Play that has to search", () => {

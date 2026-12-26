@@ -1,4 +1,4 @@
-// The folders the owner picks for the add-on in Ether (spec stories 1-2; ticket 23): the scan reads
+// The folders the owner picks for the plugin in Ether (spec stories 1-2; ticket 23): the scan reads
 // `folders.roots()`, local disks and network shares alike, with no setting to enter. Picking a
 // folder makes a scan due at once (Ether's `plugin.folders.changed` event); un-picking one is a
 // loss of its files, held back until the owner confirms; with no folder picked the page says to
@@ -19,6 +19,7 @@ import { handle } from "../src/plugin.ts";
 import { foldersChanged, type FakeFile } from "../src/testing/fake-folders.ts";
 import { FakeStashDB } from "../src/testing/fake-stashdb.ts";
 import { MemoryHost } from "../src/testing/memory-host.ts";
+import { panelTitles } from "./status-helpers.ts";
 
 const DISK = "/Volumes/media/scenes";
 const SHARE = "/mnt/nas/videos";
@@ -55,10 +56,10 @@ async function page(host: MemoryHost): Promise<LocalLibraryPage> {
 const scanRow = async (host: MemoryHost, key: string) => (await page(host)).data.scan.find((r) => r.key === key)?.value ?? "";
 const heldRow = async (host: MemoryHost) => (await page(host)).data.held[0]!;
 /** The page's panels, each by its title's string key. */
-const panelKeys = async (host: MemoryHost) => ((await page(host)).spec.body as readonly { title: string }[]).map((b) => b.title.slice(3));
+const panelKeys = async (host: MemoryHost) => panelTitles((await page(host)).spec).map((t) => t!.slice(3));
 const localScenes = (host: MemoryHost) => host.storedItems("scene").filter((i) => i.fields?.localFile === "yes").length;
 
-/** Ether's delivery of the add-on's picks after the owner changed them; answers the reply. */
+/** Ether's delivery of the plugin's picks after the owner changed them; answers the reply. */
 async function deliver(host: MemoryHost, id = "e1") {
   return (await handle({ method: "POST", path: "/ether/event", body: foldersChanged(host.fakeFolders, id) }, host)).body as unknown as { ack?: string[] };
 }
@@ -173,7 +174,7 @@ describe("the folders picked in Ether", () => {
     assert.deepEqual(await panelKeys(fresh), ["localAboutPanel"]);
     assert.equal(await schedule(fresh, T0), false);
     const toast = ((await handle({ method: "POST", path: `/ether/action/local-scan`, body: {} }, fresh)).body as unknown as { toast?: { text: string } }).toast;
-    assert.equal(toast?.text, "No folder picked. Pick folders for this add-on in Ether.");
+    assert.equal(toast?.text, "No folder picked. Pick folders for this plugin in Ether.");
   });
 
   it("a folder Ether refuses mid-scan changes nothing, and the page says so", async () => {
@@ -192,7 +193,7 @@ describe("the manifest and settings", () => {
   it("subscribe to Ether's picked-folders event and ask for no folder setting", async () => {
     const manifest = JSON.parse(await readFile(new URL("../manifest.json", import.meta.url), "utf8"));
     assert.ok(manifest.ether.capabilities.includes("events"));
-    assert.deepEqual(manifest.ether.contributes.events.subscribe, ["plugin.folders.changed"]);
+    assert.ok(manifest.ether.contributes.events.subscribe.includes("plugin.folders.changed"));
     const schema = JSON.parse(await readFile(new URL("../settings.schema.json", import.meta.url), "utf8"));
     const fields = schema.groups.flatMap((g: { fields: { key: string; kind: string }[] }) => g.fields);
     assert.deepEqual(fields.filter((f: { key: string; kind: string }) => f.kind === "folder" || /^localFolders?$/.test(f.key)), []);

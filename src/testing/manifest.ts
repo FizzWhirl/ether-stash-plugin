@@ -1,4 +1,4 @@
-// The add-on's `manifest.json`, read once for the test doubles that answer as Ether would from it.
+// The plugin's `manifest.json`, read once for the test doubles that answer as Ether would from it.
 
 import { readFileSync } from "node:fs";
 

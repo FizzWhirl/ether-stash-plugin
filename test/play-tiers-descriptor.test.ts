@@ -2,7 +2,7 @@
 // holds is kept, in the third tier, like any torrent nobody holds (play-tiers spec, "Descriptor-only
 // torrents"; grilling notes decision 15): the prepare job's end keeps it as the Favourites' Match
 // already does, Play hands it after everything else, and it never makes a Scene Available. Ether
-// opens it by fetching the torrent through the add-on (`resolveTorrent`), so it can download it
+// opens it by fetching the torrent through the plugin (`resolveTorrent`), so it can download it
 // (#708) or start the pending job (#853) as for a torrent with an info hash. Through `prepare` and
 // `resolve` on the memory host, and `etherPlay` for what Ether does with the answer.
 

@@ -7,7 +7,8 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { describe, it } from "node:test";
 
-import { API_KEY_SECRET, catalogueStep } from "../src/catalogue/job.ts";
+import { catalogueStep } from "../src/catalogue/job.ts";
+import { API_KEY_SECRET } from "../src/stashdb/key.ts";
 import type { Candidate } from "../src/playback/search.ts";
 import { ReleaseStore } from "../src/playback/store.ts";
 
@@ -52,7 +53,7 @@ const UHD: Candidate = { title: "BrazzersExxtra 24 03 15 Nomi Carter Corrupting 
 
 const video = (durationSec: number, more: Partial<FakeFile> = {}): FakeFile => ({ size: 1_500_000_000, mtime: 1_732_000_000, md5: MD5, video: { durationSec, width: 1920, height: 1080 }, ...more });
 
-/** A host with one picked folder, StashDB's Scene, and `kinds.browse` over what the add-on upserted. */
+/** A host with one picked folder, StashDB's Scene, and `kinds.browse` over what the plugin upserted. */
 function setup(files: Record<string, FakeFile>, scenes: StashScene[] = [sceneOf(SCENE_ID, "Corrupting Abstinence", "2024-03-15", "Nomi Carter")]) {
   const host = new MemoryHost({ folders: { [ROOT]: files } });
   const h = host as unknown as Record<string, unknown>;
@@ -86,7 +87,7 @@ describe("the first Local file", () => {
     await scan(host, db);
     // StashFlow's Play: the adapter's stream route hands Ether the item, and Ether asks the resolver.
     const stream = await stashRoute(host, { method: "GET", path: `/scene/${SCENE_ID}/stream` });
-    assert.equal(stream.media?.itemRef, `pk:community.fizzwhirl.stash-apps:scene:${SCENE_ID}`);
+    assert.equal(stream.media?.itemRef, `pk:community.fizzwhirl.adult-scenes:scene:${SCENE_ID}`);
     const item = stored(host, SCENE_ID)!;
     assert.equal(item.playable, true, "Ether asks the resolver only for a playable item");
     // A Release a debrid service holds was found for it earlier: the file still goes first.

@@ -176,6 +176,70 @@ describe("the scene-code shortcut", () => {
     assert.ok(codeMatches(scene, "+++ [FHD] MIDE-709 【midnight 25 times】last train missed"));
   });
 
+  const titled = (title: string, code: string | null = null): SceneFacts => ({ ...jav, title, code });
+
+  it("finds a code padded with other zeros than the release's, and no other number", () => {
+    for (const code of ["QXZV-751", "QXZV-00751"]) {
+      for (const name of ["QXZV-0751 x", "[FHD] QXZV-00751 x", "qxzv00751.mp4", "QXZV 751 x"]) assert.ok(codeMatches(titled("Harbour Lights", code), name), `${code}: ${name}`);
+      for (const name of ["QXZV-7510 x", "QXZV-1751 x", "QXZV-0075 x", "AQXZV-0751 x", "QXZV-0751p x"]) assert.ok(!codeMatches(titled("Harbour Lights", code), name), `${code}: ${name}`);
+    }
+    assert.ok(!codeMatches(titled("Harbour Lights", "QXZV-012"), "QXZV 12 x"), "two digits are no product number");
+  });
+
+  it("holds a part and the whole apart, both ways", () => {
+    const whole = titled("QXZV-751: Harbour Lights");
+    const part = titled("QXZV751-06: Harbour Lights");
+    for (const name of ["QXZV-751-06 x", "[FHD] QXZV751-06 1080p", "QXZV-00751-06.mp4"]) {
+      assert.ok(codeMatches(part, name), name);
+      assert.ok(!codeMatches(whole, name), name);
+    }
+    for (const name of ["QXZV-751 x", "QXZV-751-C x", "QXZV-751-2.mp4", "QXZV-751 06 05 10 x", "QXZV-751-26-05-10 x", "QXZV-751-26.05.2010 x"]) {
+      assert.ok(codeMatches(whole, name), name);
+      assert.ok(!codeMatches(part, name), name);
+    }
+    assert.ok(!codeMatches(part, "QXZV-751-05 x"), "another part");
+  });
+
+  it("holds a lettered code and the one without the letters apart", () => {
+    const remaster = titled("Qxzv-633Ai: Harbour Lights");
+    assert.ok(codeMatches(remaster, "[FHD] QXZV-633AI x"));
+    assert.ok(!codeMatches(remaster, "QXZV-633 x"));
+    assert.ok(!codeMatches(remaster, "QXZV-633 Ai Kawa x"), "a name is not the letters");
+    assert.ok(!codeMatches(titled("QXZV-633: Harbour Lights"), "QXZV-633AI x"));
+    assert.ok(codeMatches(titled("QXZV-104A: Harbour Lights"), "QXZV-104A x"));
+    assert.ok(!codeMatches(titled("QXZV-104A: Harbour Lights"), "QXZV-104B x"));
+  });
+
+  it("joins a number split with a dash only as ThePornDB's code, never StashDB's", () => {
+    const split = titled("QXZV-012-02: Harbour Lights", "QXZV-1202"); // the code as `productCode` reads it
+    assert.ok(codeMatches(split, "QXZV-1202 x"));
+    assert.ok(!codeMatches(split, "QXZV-012 x"));
+    assert.ok(!codeMatches(split, "QXZV-012-02 x"), "in a release name, a part of 012");
+    for (const scene of [titled("Red Harbour", "QX-01-005"), titled("Red Harbour", "QXZV-012-02"), titled("QXZV-012-02: Red Harbour")]) {
+      const code = scene.code ?? "QXZV-012-02";
+      assert.ok(codeMatches(scene, `${code} x`), code);
+      assert.ok(codeMatches(scene, `${code.replaceAll("-", ".")}.x`), code);
+      for (const joined of ["QX-1005 x", "QX-01005 x", "QXZV-1202 x", "QXZV-01202 x"]) assert.ok(!codeMatches(scene, joined), `${code}: ${joined}`);
+    }
+  });
+
+  it("gives a release name with AI set apart to the plain title and to the AI one, and a joined AI to the AI one alone", () => {
+    const whole = titled("QXZV-633: Harbour Lights");
+    const remaster = titled("Qxzv-633Ai: Harbour Lights");
+    for (const name of ["QXZV-633 AI Upscaled 4K", "QXZV-633 AI Enhanced", "QXZV-633 AI KAWA x", "[FHD] QXZV-633-AI", "QXZV-00633_AI.mp4"]) {
+      assert.ok(codeMatches(whole, name), name);
+      assert.ok(codeMatches(remaster, name), name);
+    }
+    for (const name of ["QXZV-633AI x", "[FHD] qxzv-00633ai.mp4"]) {
+      assert.ok(!codeMatches(whole, name), name);
+      assert.ok(codeMatches(remaster, name), name);
+    }
+    for (const name of ["QXZV-633 Ai Kawa x", "QXZV-633 AIM x", "QXZV-633-A x"]) {
+      assert.ok(codeMatches(whole, name), name);
+      assert.ok(!codeMatches(remaster, name), name);
+    }
+  });
+
   it("trusts only codes with letters and digits, at least 5 characters", () => {
     const studioId = (code: string) => ({ ...jav, code });
     assert.ok(!codeMatches(studioId("1012"), "CathysCraving 26 05 10 Scene 1012 Leila"), "a bare number");

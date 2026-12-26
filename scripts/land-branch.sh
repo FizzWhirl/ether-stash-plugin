@@ -53,6 +53,10 @@ git rev-parse --verify --quiet "refs/heads/$B" >/dev/null || { echo "no branch $
 # 2026-12-03: another session had switched this checkout to its own branch; clean, it would have
 # taken the landing, and `checked-head` would have named that branch's commit for `live-install`.
 [ "$(git branch --show-current)" = "$TARGET" ] || { echo "this checkout is on $(git branch --show-current), not $TARGET: run it from the checkout of the branch it lands on (main unless --into names a feature branch)" >&2; exit 1; }
+# A feature branch may ask for an Ether beta; main asks for a stable release (2026-12-23, #126).
+if [ "$TARGET" = main ] && git show "$B:.github/ether-release" "$B:.github/ether-latest" | grep -q -- -; then
+  echo "$B asks for an Ether beta (.github/ether-release, .github/ether-latest): pin the stable release before it lands on main" >&2; exit 1
+fi
 dirty=$(git status --porcelain --untracked-files=no)
 [ -z "$dirty" ] || { echo "this checkout has uncommitted changes; commit them first, or set aside someone else's with git stash push -- <file> and pop it after:" >&2; echo "$dirty" >&2; exit 1; }
 
@@ -109,7 +113,7 @@ if ! gh pr view "$B" --json number >/dev/null 2>&1; then
 fi
 echo "pull request: $(gh pr view "$B" --json url -q .url)"
 if [ $no_changelog = 1 ]; then
-  gh label create no-changelog --color ededed --description "Changes the add-on's code, and nothing an Owner or Viewer sees" >/dev/null 2>&1 || true
+  gh label create no-changelog --color ededed --description "Changes the plugin's code, and nothing an Owner or Viewer sees" >/dev/null 2>&1 || true
   gh pr edit "$B" --add-label no-changelog >/dev/null
 fi
 [ "$private" != true ] || scripts/local-ci.sh --report "$B"
@@ -121,7 +125,7 @@ git pull --quiet --ff-only origin "$TARGET"
 [ "$(git rev-parse 'HEAD^{tree}')" = "$tree" ] || { echo "after the merge $TARGET does not hold exactly $B's files: look before going on" >&2; exit 1; }
 if [ $docs_only = 1 ]; then
   npm run --silent files:check
-  # The add-on is the one checked before, if it was: `live-install` may still take it unchecked again.
+  # The plugin is the one checked before, if it was: `live-install` may still take it unchecked again.
   [ "$TARGET" != main ] || [ "$(cat "$CHECKED" 2>/dev/null)" != "$before" ] || git rev-parse HEAD > "$CHECKED"
 else
   node scripts/build.mjs >/dev/null

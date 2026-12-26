@@ -26,22 +26,27 @@
 //   `probe` for the next calls;
 // - and writes a Scene left with nothing that starts at once as not Available, `UNMARK_PER_CALL` a
 //   call (a Pack Release whose Pack's blob is gone is dropped when read, so its Scene is one), and
-//   drops its `recheckedAt`, so it is settled once. A job cannot read Ether's items (`kinds.get`
-//   and `browse` answer adapter requests only; `kinds.items` reads the whole catalogue), so the item
-//   is built from StashDB as the catalogue writes it; a write that fails is tried again next call.
+//   drops its `recheckedAt`, so it is settled once. A read or write that fails for one Scene is
+//   tried again next call, behind the others.
+//
+// **No Catalogue source is asked.** A Scene's running time and the item to write come from the item
+// Ether holds (`heldSceneItem`), so a StashDB and a ThePornDB Scene are rechecked alike, whichever
+// key is saved, and Recheck neither waits for ThePornDB's pace nor takes a turn of it. The item is
+// written back as it is but for `availability`: a ThePornDB Scene's keeps the StashDB Tags and
+// Performers it was paired with, a Merged one stays hidden, and a Scene the Catalogue no longer
+// holds is not brought back.
 //
 // Usenet Releases are not rechecked: their articles and running time are checked when stored
 // (`usenet.ts`), and checking again costs Ether's 20 checks a minute that Plays share. No search runs here: a Scene
 // no longer Available is searched again when next played or prewarmed.
 
-import { KEY_PLACE } from "../catalogue/integration.ts";
 import { plural } from "../actions.ts";
 import { countsSentence, endJobRun } from "../job-reply.ts";
-import { readApiKey, stashdbFor } from "../catalogue/job.ts";
-import { keepScene, readFilters } from "../catalogue/filters.ts";
-import { sceneToItem } from "../catalogue/item.ts";
+import { kvRecords } from "../kv-records.ts";
+import { readApiKey } from "../stashdb/key.ts";
+import { readThePornDBKey } from "../theporndb/key.ts";
+import { heldSceneItem } from "../catalogue/held-item.ts";
 import type { Host } from "../host.ts";
-import type { StashDB } from "../stashdb/client.ts";
 import { settle } from "./availability.ts";
 import { checkLength, lengthDone } from "./length-check.ts";
 import { readPackQueue, readPrepared, RECHECK_KEY } from "./prepared.ts";
@@ -70,7 +75,7 @@ export const FRESH_PER_CALL = 20;
 export const PROBE_QUEUE_MAX = 2000;
 /** Scenes waiting to be written as not Available, at most. */
 export const UNMARK_MAX = 1000;
-/** Scenes written as not Available a call, at most (a StashDB read and a write each); the rest wait. */
+/** Scenes settled as not Available a call, at most (a read of Ether's item and a write each); the rest wait. */
 export const UNMARK_PER_CALL = 50;
 /** How often the recheck is meant to run. */
 export const RECHECK_PERIOD_MS = 15 * 60_000;
@@ -132,32 +137,32 @@ export function dueAt(id: string, r: SceneReleases, since: number): number {
   return since + Math.round(spreadOf(id) * RECHECK_EVERY_MS);
 }
 
+const states = kvRecords<RecheckState | null>((s) => s?.v === 1, () => null);
+/** Where Recheck is. Throws when storage fails: begun again, the Scenes to unmark and the place in the week would be lost. */
 export async function readRecheck(host: Host, now = Date.now()): Promise<RecheckState> {
-  try {
-    const raw = await host.kv.get(RECHECK_KEY);
-    const s = raw ? (JSON.parse(raw) as RecheckState) : null;
-    return s && s.v === 1 ? { ...s, since: s.since ?? now } : startState(now);
-  } catch {
-    return startState(now);
-  }
+  const s = await states.read(host.kv, RECHECK_KEY);
+  return s ? { ...s, since: s.since ?? now } : startState(now);
 }
+
+/** Whether either source's key is saved: with neither, Ether hides the plugin's Scenes, and there is nothing to recheck for. */
+const anyKey = async (host: Host): Promise<boolean> => (await readApiKey(host)) !== null || (await readThePornDBKey(host)) !== null;
 
 /** Wanted once the last call is `RECHECK_GAP_MS` old. */
 export async function recheckWanted(host: Host, now = Date.now()): Promise<boolean> {
-  if ((await readApiKey(host)) === null) return false;
+  if (!(await anyKey(host))) return false;
   const state = await readRecheck(host, now);
   return now - state.lastAt >= RECHECK_GAP_MS;
 }
 
-/** When the recheck next falls due; null without the StashDB key. */
+/** When the recheck next falls due; null with no key saved. */
 export async function recheckDueAt(host: Host, now = Date.now()): Promise<number | null> {
-  if ((await readApiKey(host)) === null) return null;
+  if (!(await anyKey(host))) return null;
   return (await readRecheck(host, now)).lastAt + RECHECK_GAP_MS;
 }
 
-/** Run now: the last call forgotten, so the recheck is due at once; false without the StashDB key. */
+/** Run now: the last call forgotten, so the recheck is due at once; false with no key saved. */
 export async function runRecheckNow(host: Host, now = Date.now()): Promise<boolean> {
-  if ((await readApiKey(host)) === null) return false;
+  if (!(await anyKey(host))) return false;
   const state = await readRecheck(host, now);
   await host.kv.put(RECHECK_KEY, JSON.stringify({ ...state, lastAt: 0 }));
   return true;
@@ -169,12 +174,9 @@ export interface RecheckStep {
 }
 
 /** One call: the newly Available Scenes, then the next keys' due Scenes. */
-export async function recheckStep(host: Host, now = Date.now(), stashdb?: StashDB): Promise<RecheckStep> {
+export async function recheckStep(host: Host, now = Date.now()): Promise<RecheckStep> {
   const state = await readRecheck(host, now);
   const since = state.since ?? now;
-  const key = stashdb ? null : await readApiKey(host);
-  const db = stashdb ?? (key ? stashdbFor(host, key) : null);
-  if (!db) return { done: true, progress: `Rechecking Available Scenes needs the StashDB key on ${KEY_PLACE}.` };
   const store = new ReleaseStore(host);
   const counts = zero();
 
@@ -235,7 +237,6 @@ export async function recheckStep(host: Host, now = Date.now(), stashdb?: StashD
   }
 
   // The running time, once per Release, newly Available Scenes first; then who is left with nothing.
-  const filters = await readFilters(host);
   const unmark = new Set(state.unmark);
   const unprobed = (r: SceneReleases) => {
     const first = r.releases.find((c) => playsNow(c) && debridTorrent(c));
@@ -245,6 +246,7 @@ export async function recheckStep(host: Host, now = Date.now(), stashdb?: StashD
   // calls, then this call's (StashDB's newer ids share a prefix, so one key holds hundreds).
   const queue = [...new Set([...newer.map((e) => e.id), ...packs.map((e) => e.id), ...(state.probe ?? []), ...records.keys()])];
   const stillUnprobed: string[] = [];
+  const probeFailed: string[] = [];
   let probes = 0;
   for (const [id, r] of records) if (!startsNow(r)) unmark.add(id);
   for (const id of opened) unmark.add(id);
@@ -255,33 +257,39 @@ export async function recheckStep(host: Host, now = Date.now(), stashdb?: StashD
       stillUnprobed.push(id);
       continue;
     }
-    const scene = await db.scene(id).catch(() => null);
-    if (!scene || scene.deleted || !keepScene(scene, filters)) continue;
+    // Counted before the read, so a failing Ether is not asked about the whole queue.
     probes++;
-    const { verdict } = await checkLength(host, sceneToItem(scene, true, filters));
-    if (verdict !== "unknown") counts.probed++;
-    if (verdict === "wrong") counts.wrong++;
-    // `checkLength` writes the Scene as not Available itself when nothing is left.
-    if (verdict === "wrong" && !startsNow(await store.get(id))) counts.unmarked++;
+    try {
+      const item = await heldSceneItem(host, id);
+      if (!item) continue;
+      const { verdict } = await checkLength(host, item);
+      if (verdict !== "unknown") counts.probed++;
+      if (verdict === "wrong") counts.wrong++;
+      // `checkLength` writes the Scene as not Available itself when nothing is left.
+      if (verdict === "wrong" && !startsNow(await store.get(id))) counts.unmarked++;
+    } catch {
+      probeFailed.push(id);
+    }
   }
 
-  // Not Available any more: the item rebuilt from StashDB with the flag off. A failed write waits,
-  // as do those past this call's `UNMARK_PER_CALL`.
+  // Not Available any more: Ether's item with the flag off. Those past this call's `UNMARK_PER_CALL`
+  // wait, and one whose read or write failed waits behind them, so it never takes their place.
   const waiting: string[] = [];
-  let written = 0;
+  const failed: string[] = [];
+  let settled = 0;
   for (const id of unmark) {
-    if (written >= UNMARK_PER_CALL) {
+    if (settled >= UNMARK_PER_CALL) {
       waiting.push(id);
       continue;
     }
-    // Not Available once nothing starts at once (a Local file keeps it). Each StashDB read counts
-    // against the call's share.
-    const stash = () => (written++, db.scene(id));
+    settled++;
     try {
-      if ((await settle(host, id, "recheck", { stash, filters, shown: true })) === "no") counts.unmarked++;
+      // Not Available once nothing starts at once (a Local file keeps it).
+      const item = await heldSceneItem(host, id);
+      if (item && (await settle(host, id, "recheck", { item })) === "no") counts.unmarked++;
       await forgetRechecked(store, id);
     } catch {
-      waiting.push(id);
+      failed.push(id);
     }
   }
 
@@ -294,8 +302,8 @@ export async function recheckStep(host: Host, now = Date.now(), stashdb?: StashD
     next,
     freshSeen: Math.max(state.freshSeen, ...newer.map((e) => e.at)),
     packSeen: Math.max(state.packSeen ?? 0, ...packs.map((e) => e.n)),
-    unmark: waiting.slice(-UNMARK_MAX),
-    probe: stillUnprobed.slice(0, PROBE_QUEUE_MAX),
+    unmark: [...waiting, ...failed].slice(0, UNMARK_MAX),
+    probe: [...stillUnprobed, ...probeFailed].slice(0, PROBE_QUEUE_MAX),
     lastAt: now,
     cycle: wrapped ? { ...zero(), startedAt: now } : cycle,
     ...(wrapped ? { last: { ...cycle, endedAt: now } } : state.last ? { last: state.last } : {}),
@@ -326,7 +334,7 @@ function sentenceOf(c: RecheckCounts): string {
   ]);
 }
 
-/** The run's detail, for the add-on's log. */
+/** The run's detail, for the plugin's log. */
 function summary(c: RecheckCounts, s: RecheckState): string {
   const parts = [`Rechecked ${c.checked} Available ${c.checked === 1 ? "Scene" : "Scenes"}`];
   if (c.dropped) parts.push(`${c.dropped} ${c.dropped === 1 ? "torrent is" : "torrents are"} no longer held by the debrid service`);

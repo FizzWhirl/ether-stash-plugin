@@ -9,7 +9,7 @@ import { readFile } from "node:fs/promises";
 import { describe, it } from "node:test";
 import { LOCAL_CONFIRM_ACTION, LOCAL_EDIT_ACTION, LOCAL_EDIT_CLOSE_ACTION, LOCAL_EDIT_PICK_ACTION, localConfirmAction, localEditAction } from "../src/local/edit.ts";
 import { localRemoveAction } from "../src/local/ignored.ts";
-import { API_KEY_SECRET } from "../src/catalogue/job.ts";
+import { API_KEY_SECRET } from "../src/stashdb/key.ts";
 import type { Option } from "../src/catalogue/scope-options.ts";
 import { LOCAL_LIBRARY_PAGE, LOCAL_LIBRARY_SPEC, localLibraryPage } from "../src/local/page.ts";
 import { localScanStep } from "../src/local/scan.ts";
@@ -51,11 +51,11 @@ const catalogueScene = (): StashScene =>
     created: "2026-11-01T00:00:00Z",
     updated: "2026-11-01T00:00:00Z",
     urls: [],
-    studio: { id: "st-bx", name: "Brazzers Exxtra", parent: null },
-    performers: [performer("p-nomi", "Nomi Carter", ["Naomi Carter"]), performer("p-kira", "Kira Noir")],
+    studio: { id: "5b0c2b1e-0000-4000-8000-000000000004", name: "Brazzers Exxtra", parent: null },
+    performers: [performer("5b0c2b1e-0000-4000-8000-000000000003", "Nomi Carter", ["Naomi Carter"]), performer("5b0c2b1e-0000-4000-8000-000000000001", "Kira Noir")],
     tags: [
-      { id: "t-pool", name: "Pool" },
-      { id: "t-outdoors", name: "Outdoors" },
+      { id: "5b0c2b1e-0000-4000-8000-000000000008", name: "Pool" },
+      { id: "5b0c2b1e-0000-4000-8000-000000000007", name: "Outdoors" },
     ],
     images: [],
   }) as unknown as StashScene;
@@ -138,7 +138,7 @@ describe("saving an edit", () => {
 });
 
 /**
- * A picker's choices, as Ether asks `/ether/options/{key}?q=` while the owner types; the add-on
+ * A picker's choices, as Ether asks `/ether/options/{key}?q=` while the owner types; the plugin
  * asks StashDB with the saved key, over the host's fetch.
  */
 async function choices(ctx: Ctx, key: string, q: string): Promise<Option[] | null> {
@@ -154,9 +154,9 @@ const rec = (id: string, name: string) => JSON.stringify({ id, name });
 describe("the pickers", () => {
   it("list Catalogue Studios, Performers and Tags by name, each by its StashDB id and name, and no None", async () => {
     const ctx = setup();
-    assert.deepEqual(picked(await choices(ctx, "studio", "brazz")), [{ value: rec("st-bx", "Brazzers Exxtra"), label: "Brazzers Exxtra" }]);
-    assert.deepEqual(picked(await choices(ctx, "performers", "kira")), [{ value: rec("p-kira", "Kira Noir"), label: "Kira Noir" }]);
-    assert.deepEqual(picked(await choices(ctx, "tags", "pool")), [{ value: rec("t-pool", "Pool"), label: "Pool" }]);
+    assert.deepEqual(picked(await choices(ctx, "studio", "brazz")), [{ value: rec("5b0c2b1e-0000-4000-8000-000000000004", "Brazzers Exxtra"), label: "Brazzers Exxtra" }]);
+    assert.deepEqual(picked(await choices(ctx, "performers", "kira")), [{ value: rec("5b0c2b1e-0000-4000-8000-000000000001", "Kira Noir"), label: "Kira Noir" }]);
+    assert.deepEqual(picked(await choices(ctx, "tags", "pool")), [{ value: rec("5b0c2b1e-0000-4000-8000-000000000008", "Pool"), label: "Pool" }]);
   });
 
   it("list nothing from the Catalogue that does not match", async () => {
@@ -252,13 +252,13 @@ describe("picking the Scene first", () => {
     const ctx = setup();
     await scan(ctx);
     await pick(ctx, LOCAL);
-    const r = await save(ctx, { title: "Pool Day at Noon", tags: [rec("t-pool", "Pool")] });
+    const r = await save(ctx, { title: "Pool Day at Noon", tags: [rec("5b0c2b1e-0000-4000-8000-000000000008", "Pool")] });
     assert.equal(r.toast.kind, "success", r.toast.text);
     assert.match(r.toast.text, /Saved the title, Tags of "Pool Day at Noon"/);
     const scene = await shown(ctx);
     assert.deepEqual(
       { title: scene.title, date: scene.date, studio: scene.studio, performers: scene.performers, tags: scene.tags },
-      { title: "Pool Day at Noon", date: "2024-03-15", studio: { id: "st-bx", name: "Brazzers Exxtra" }, performers: [{ id: "p-nomi", name: "Nomi Carter" }], tags: ["Pool"] },
+      { title: "Pool Day at Noon", date: "2024-03-15", studio: { id: "5b0c2b1e-0000-4000-8000-000000000004", name: "Brazzers Exxtra" }, performers: [{ id: "5b0c2b1e-0000-4000-8000-000000000003", name: "Nomi Carter" }], tags: ["Pool"] },
     );
     assert.deepEqual(guessed(ctx), ["Date", "Studio", "Performers"]);
     assert.deepEqual(await seenForm(ctx), { title: "Pool Day at Noon", date: "2024-03-15", details: "", studio: "Brazzers Exxtra", performers: ["Nomi Carter"], tags: ["Pool"] });
@@ -285,8 +285,8 @@ describe("picking the Scene first", () => {
     const f = (await form(ctx))!;
     assert.equal((await save(ctx, { performers: [...(f.values.performers as string[]), added] })).toast.kind, "success");
     assert.deepEqual((await shown(ctx)).performers, [
-      { id: "p-nomi", name: "Nomi Carter" },
-      { id: "p-kira", name: "Kira Noir" },
+      { id: "5b0c2b1e-0000-4000-8000-000000000003", name: "Nomi Carter" },
+      { id: "5b0c2b1e-0000-4000-8000-000000000001", name: "Kira Noir" },
     ]);
   });
 
@@ -319,13 +319,13 @@ describe("Studio, Performers and Tags", () => {
   it("are saved as the picked Catalogue records, and StashFlow links them", async () => {
     const ctx = setup({ "untitled clip.mp4": video() });
     await scan(ctx);
-    const r = await edit(ctx, { scene: LOCAL, studio: rec("st-bx", "Brazzers Exxtra"), performers: [rec("p-kira", "Kira Noir"), rec("p-nomi", "Nomi Carter")], tags: [rec("t-pool", "Pool"), rec("t-outdoors", "Outdoors")] });
+    const r = await edit(ctx, { scene: LOCAL, studio: rec("5b0c2b1e-0000-4000-8000-000000000004", "Brazzers Exxtra"), performers: [rec("5b0c2b1e-0000-4000-8000-000000000001", "Kira Noir"), rec("5b0c2b1e-0000-4000-8000-000000000003", "Nomi Carter")], tags: [rec("5b0c2b1e-0000-4000-8000-000000000008", "Pool"), rec("5b0c2b1e-0000-4000-8000-000000000007", "Outdoors")] });
     assert.equal(r.toast.kind, "success", r.toast.text);
     const scene = await shown(ctx);
-    assert.deepEqual(scene.studio, { id: "st-bx", name: "Brazzers Exxtra" });
+    assert.deepEqual(scene.studio, { id: "5b0c2b1e-0000-4000-8000-000000000004", name: "Brazzers Exxtra" });
     assert.deepEqual(scene.performers, [
-      { id: "p-kira", name: "Kira Noir" },
-      { id: "p-nomi", name: "Nomi Carter" },
+      { id: "5b0c2b1e-0000-4000-8000-000000000001", name: "Kira Noir" },
+      { id: "5b0c2b1e-0000-4000-8000-000000000003", name: "Nomi Carter" },
     ]);
     assert.deepEqual(scene.tags, ["Pool", "Outdoors"]);
     assert.deepEqual(values(item(ctx), "studio"), ["Brazzers Exxtra"]);
@@ -335,7 +335,7 @@ describe("Studio, Performers and Tags", () => {
     const ctx = setup();
     await scan(ctx);
     const before = await shown(ctx);
-    for (const more of [{ studio: rec("st-nope", "Nope") }, { performers: [rec("p-kira", "Kira Noir"), rec("p-nobody", "Nobody")] }, { tags: [rec("t-pool", "Pool"), rec("t-nope", "Nope")] }]) {
+    for (const more of [{ studio: rec("5b0c2b1e-0000-4000-8000-000000000005", "Nope") }, { performers: [rec("5b0c2b1e-0000-4000-8000-000000000001", "Kira Noir"), rec("5b0c2b1e-0000-4000-8000-000000000002", "Nobody")] }, { tags: [rec("5b0c2b1e-0000-4000-8000-000000000008", "Pool"), rec("5b0c2b1e-0000-4000-8000-000000000006", "Nope")] }]) {
       const r = await edit(ctx, { scene: LOCAL, title: "New title", ...more });
       assert.equal(r.toast.kind, "error");
       assert.match(r.toast.text, /Nothing was saved\. No (Studio|Performer|Tag) in the Catalogue has the id/);
@@ -347,7 +347,7 @@ describe("Studio, Performers and Tags", () => {
     const ctx = setup();
     await scan(ctx);
     const before = await shown(ctx);
-    for (const more of [{ studio: "st-bx" }, { studio: "Brazzers Exxtra" }, { performers: ["p-kira"] }, { tags: rec("t-pool", "Pool") }]) {
+    for (const more of [{ studio: "5b0c2b1e-0000-4000-8000-000000000004" }, { studio: "Brazzers Exxtra" }, { performers: ["5b0c2b1e-0000-4000-8000-000000000001"] }, { tags: rec("5b0c2b1e-0000-4000-8000-000000000008", "Pool") }]) {
       const r = await edit(ctx, { scene: LOCAL, title: "New title", ...more });
       assert.equal(r.toast.kind, "error", JSON.stringify(more));
       assert.match(r.toast.text, /Nothing was saved\. Pick (the Studio|Performers|Tags) from the search results/);
@@ -370,7 +370,7 @@ describe("Guessed marks", () => {
     const ctx = setup();
     await scan(ctx);
     assert.deepEqual(guessed(ctx), ["Title", "Date", "Studio", "Performers"]);
-    await edit(ctx, { scene: LOCAL, title: "Pool Day", performers: [rec("p-kira", "Kira Noir")] });
+    await edit(ctx, { scene: LOCAL, title: "Pool Day", performers: [rec("5b0c2b1e-0000-4000-8000-000000000001", "Kira Noir")] });
     assert.deepEqual(guessed(ctx), ["Date", "Studio"]);
   });
 
@@ -402,7 +402,7 @@ describe("edits", () => {
   it("survive a rescan of the changed file", async () => {
     const ctx = setup();
     await scan(ctx);
-    await edit(ctx, { scene: LOCAL, title: "My title", tags: [rec("t-pool", "Pool")], details: "Mine." });
+    await edit(ctx, { scene: LOCAL, title: "My title", tags: [rec("5b0c2b1e-0000-4000-8000-000000000008", "Pool")], details: "Mine." });
     ctx.host.fakeFolders!.tree[ROOT]![FILE] = video({ mtime: 1_732_100_000 });
     await scan(ctx);
     const scene = await shown(ctx);
@@ -483,7 +483,7 @@ describe("the Local library page", () => {
   it("lists Local Scenes with their id, details and Guessed marks", async () => {
     const ctx = setup();
     await scan(ctx);
-    await edit(ctx, { scene: LOCAL, tags: [rec("t-pool", "Pool")], title: "Pool Day" });
+    await edit(ctx, { scene: LOCAL, tags: [rec("5b0c2b1e-0000-4000-8000-000000000008", "Pool")], title: "Pool Day" });
     const page = await localLibraryPage(ctx.host);
     const rows = page.data.scenes;
     assert.equal(rows.length, 1);

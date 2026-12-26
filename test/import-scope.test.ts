@@ -1,16 +1,19 @@
 // Which Scenes are imported, beyond the Performers' genders (2026-11-24, `catalogue/filters.ts`):
 // a release year, Tags and Studios left out (filtered by StashDB itself, so they are not even
-// fetched) and a shortest length, set in the add-on's settings before the catalogue is built.
+// fetched) and a shortest length, set in the plugin's settings before the catalogue is built.
 
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { filterKey, filtersOfKey, inScope, keepsAllOf, readFilters, scopeNamesNote, type CatalogueFilters } from "../src/catalogue/filters.ts";
-import { API_KEY_SECRET, catalogueStep, scopeFor } from "../src/catalogue/job.ts";
+import { filterKey, filtersOfKey, inScope, keepsAllOf, mayKeepMore, readFilters, scopeNamesNote, type CatalogueFilters } from "../src/catalogue/filters.ts";
+import { catalogueStep, scopeFor } from "../src/catalogue/job.ts";
+import { API_KEY_SECRET } from "../src/stashdb/key.ts";
 import { KIND } from "../src/catalogue/kind.ts";
 import { scopeInput, type StashScene } from "../src/stashdb/client.ts";
 import { FakeStashDB, iso, T0 } from "../src/testing/fake-stashdb.ts";
-import { MemoryHost } from "../src/testing/memory-host.ts";
+import { httpOf, MemoryHost } from "../src/testing/memory-host.ts";
+import { FakeThePornDB, tpdbUuid } from "../src/testing/fake-theporndb.ts";
+import { THEPORNDB_KEY_SECRET } from "../src/theporndb/key.ts";
 import { scopeOptions } from "../src/catalogue/scope-options.ts";
 import { handle } from "../src/plugin.ts";
 
@@ -57,7 +60,7 @@ async function run(host: MemoryHost, db: FakeStashDB) {
   throw new Error("did not finish");
 }
 
-const SCOPED = { importFromYear: 2010, excludeTags: ["Virtual Reality"], excludeStudios: ["Big Network"], minMinutes: 5 };
+const SCOPED = { stashdbScope: "fromYear", importFromYear: 2010, excludeTags: ["Virtual Reality"], excludeStudios: ["Big Network"], minMinutes: 5 };
 
 describe("the import scope", () => {
   it("reads the year, Tags, Studios and length from the settings, and keeps them in the filter key", async () => {
@@ -78,7 +81,8 @@ describe("the import scope", () => {
     const scoped: CatalogueFilters = { ...none, fromYear: 2010, noTags: ["VR"] };
     assert.equal(keepsAllOf(none, scoped), false);
     assert.equal(keepsAllOf(scoped, none), true);
-    assert.equal(keepsAllOf(scoped, { ...none, fromYear: 2015, noTags: ["VR"] }), false);
+    assert.equal(keepsAllOf(scoped, { ...none, fromYear: 2015, noTags: ["VR"] }), true, "a later year removes nothing through a walk (#68: the removal task does)");
+    assert.equal(keepsAllOf(scoped, { ...none, fromYear: 2015, noTags: ["VR", "Solo"] }), false, "another Tag left out does");
     assert.equal(keepsAllOf(scoped, { ...none, fromYear: 2005 }), true);
   });
 
@@ -137,6 +141,11 @@ describe("the import scope", () => {
     assert.equal(inScope(at("2000-01-01", "MALE"), { ...f, keep: [] }), false, "with no gender Required, everyone counts");
     assert.equal(keepsAllOf({ ...f }, { ...f, maxAge: 0 }), true, "no upper limit is wider");
     assert.equal(keepsAllOf({ ...f }, { ...f, minAge: 25 }), false);
+    // Whose ages count: everyone's with no gender Required, else theirs alone.
+    const [all, women, both] = [[], ["FEMALE"], ["FEMALE", "MALE"]].map((keep) => ({ keep, drop: [], list: [], maxAge: 39 }) as CatalogueFilters);
+    assert.equal(mayKeepMore(all!, women!), true, "a Scene left out for a man's age");
+    assert.deepEqual([keepsAllOf(women!, all!), keepsAllOf(women!, both!)], [false, false], "his age now counts");
+    assert.deepEqual([keepsAllOf({ ...women!, maxAge: 0 }, { ...both!, maxAge: 0 }), keepsAllOf(women!, women!)], [true, true]);
   });
 
   it("names Tags and Studios StashDB does not know, for the Test button", async () => {
@@ -145,17 +154,52 @@ describe("the import scope", () => {
     const fine = setup({ excludeTags: ["Virtual Reality"] });
     assert.equal(await scopeNamesNote(fine.host, fine.db), null);
   });
+
+  // #19: with both keys the pickers offer ThePornDB's names too, so one only ThePornDB holds is no misspelling.
+  it("with a ThePornDB token too, names only what neither source knows", async () => {
+    const { db, host } = setup({ excludeTags: ["Virtul Realty", "Pegging Pov"], excludeStudios: ["Vixen", "Harbour Studio", "Nowhere Films"] });
+    const tpdb = new FakeThePornDB(() => T0);
+    tpdb.tags = [{ id: 1, uuid: tpdbUuid(1, 9), name: "Pegging POV" }];
+    tpdb.sites = [{ uuid: tpdbUuid(11, 1), id: 11, parent_id: null, network_id: null, name: "Harbour Studio", url: null }];
+    host.secrets.set(THEPORNDB_KEY_SECRET, FakeThePornDB.TOKEN);
+    (host as unknown as { http: unknown }).http = httpOf((request) => tpdb.fetch(request));
+    assert.equal(await scopeNamesNote(host, db), "What to import: Tags neither StashDB nor ThePornDB knows: Virtul Realty. Studios neither StashDB nor ThePornDB knows: Nowhere Films. Check the spelling.");
+  });
+
+  // #40: on a ThePornDB-only install the pickers offer ThePornDB's names alone, so they are asked of it alone.
+  it("with a ThePornDB token alone, names what ThePornDB does not know, asking at most 4 names and skipping one it could not be asked about", async () => {
+    const tpdb = new FakeThePornDB(() => T0);
+    tpdb.tags = [{ id: 1, uuid: tpdbUuid(1, 9), name: "Pegging POV" }];
+    tpdb.sites = [{ uuid: tpdbUuid(11, 1), id: 11, parent_id: null, network_id: null, name: "Harbour Studio", url: null }];
+    const only = (settings: Record<string, unknown>) => {
+      const host = new MemoryHost({ sources: {} });
+      host.secrets.set(THEPORNDB_KEY_SECRET, FakeThePornDB.TOKEN);
+      (host as unknown as { settings: unknown }).settings = { get: () => settings };
+      (host as unknown as { http: unknown }).http = httpOf((request) => tpdb.fetch(request));
+      return host;
+    };
+    assert.equal(await scopeNamesNote(only({ excludeTags: ["Virtul Realty", "Pegging Pov"], excludeStudios: ["Harbour Studio", "Nowhere Films"] })), "What to import: Tags ThePornDB does not know: Virtul Realty. Studios ThePornDB does not know: Nowhere Films. Check the spelling.");
+    assert.equal(await scopeNamesNote(only({ excludeTags: ["Pegging POV"] })), null);
+
+    const asked = tpdb.received.length;
+    assert.equal(await scopeNamesNote(only({ excludeTags: ["A1", "A2", "A3", "A4", "A5", "A6"] })), "What to import: Tags ThePornDB does not know: A1, A2, A3, A4. Check the spelling.");
+    assert.equal(tpdb.received.length - asked, 4, "at most 4 names asked");
+
+    tpdb.down = "no answer";
+    assert.equal(await scopeNamesNote(only({ excludeTags: ["Virtul Realty"] })), null, "a name ThePornDB could not be asked about is not named");
+  });
 });
 
 describe("the Tag and Studio pickers in settings (ether#771)", () => {
-  it("offer StashDB's Tags and Studios matching what is typed, by name", async () => {
+  it("offer StashDB's Tags and Studios matching what is typed, by name, each naming StashDB", async () => {
     const { db, host } = setup({});
     const tags = await scopeOptions(host, "excludeTags", "virt", db);
     assert.deepEqual(tags?.map((o) => o.value), ["Virtual Reality"]);
     const studios = await scopeOptions(host, "excludeStudios", "network", db);
-    assert.deepEqual(studios?.map((o) => [o.value, o.hint]), [["Big Network", "Its sub-studios are left out too"]]);
+    // StashDB's `names` search reads the parent's name too, so the sub-studio comes with it.
+    assert.deepEqual(studios?.map((o) => [o.value, o.hint]), [["Big Network", "StashDB · Its sub-studios are left out too"], ["Sub Studio", "StashDB · Part of Big Network"]]);
     const sub = await scopeOptions(host, "excludeStudios", "sub", db);
-    assert.deepEqual(sub?.map((o) => o.hint), ["Part of Big Network"]);
+    assert.deepEqual(sub?.map((o) => o.hint), ["StashDB · Part of Big Network"]);
   });
 
   it("offer nothing before anything is typed, and no choices for other settings", async () => {

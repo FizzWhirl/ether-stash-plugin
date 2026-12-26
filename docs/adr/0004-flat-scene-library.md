@@ -13,7 +13,7 @@ Performer or filed under one arbitrarily. A Studio hierarchy would also split th
 that a filter across studios (by Tag or Performer) no longer runs over one flat list.
 
 Browsing by Studio and Performer happens in StashFlow, whose Performers and Studios screens the
-add-on answers from its own data, independent of the shape of Ether's library. Ether's library
+plugin answers from its own data, independent of the shape of Ether's library. Ether's library
 exists for what Ether does with it: Available and Hinted state, filters, Rules, and resolving
 playback.
 
@@ -28,7 +28,7 @@ shows a Scene as a movie. Which Viewers see the library is Ether's per-Viewer li
 which applies across every app.
 
 This matters because the content is adult and other apps are often shared: declaring Plex or
-Jellyfin in the manifest would put the library in them the moment the add-on is installed.
+Jellyfin in the manifest would put the library in them the moment the plugin is installed.
 
 ## Presentation in other apps (2026-11-20)
 
@@ -42,10 +42,18 @@ value. StashFlow is unaffected: the adapter draws its own screens.
 Changing a field's type later needs an uninstall (Ether exposes no way to agree to replace a
 library's contents on upgrade), so the type was changed before any real install.
 
+## Vela is a supported app (2026-12-24)
+
+The Owner decided that Vela, Ether's own app, is supported beside StashFlow and Kodi (#151). The
+library stays off in it until the owner opts in, for the reason above. The kind's declarations are
+now judged by Vela's screens too: each Scene page's facts (Studio, Scene type), sorts with names, no
+sort by a rating no Scene has, and one Performer filter (`featured` feeds the Performers tab and is
+hidden from filters and new Rules).
+
 ## Rules and StashFlow
 
 Ether's library Rules filter what Ether's console and other apps show. Up to v0.3.15 they do not
-filter StashFlow, because the add-on answers StashFlow from its own data and a plugin cannot read
+filter StashFlow, because the plugin answers StashFlow from its own data and a plugin cannot read
 its library's Rules (decided 2026-11-20; upstream ask [ether#615](https://github.com/braedonsaunders/ether/issues/615), plan §4.3). Per-Viewer
 library visibility does reach StashFlow, through the adapter's `X-Ether-Libraries` header.
 

@@ -1,24 +1,24 @@
-// StashFlow's Groups: lists of Scenes the add-on makes, shown on StashFlow's Groups tab (hidden by
+// StashFlow's Groups: lists of Scenes the plugin makes, shown on StashFlow's Groups tab (hidden by
 // default: Settings → Interface → Customize Tabs).
 //
 // StashFlow (v1.42/1.43) asks `FindGroups($filter, $group_filter)` and `FindGroup($id)` for
 // `id name date rating100 director synopsis scene_count sub_group_count`, and lists a Group's
 // Scenes with an ordinary `FindScenes` whose `scene_filter.groups` is
 // `{value: [id], modifier: INCLUDES, depth?}`. It cannot create or change a Group, so every Group
-// here is the add-on's own:
+// here is the plugin's own:
 //
 // | Id | Group | Scenes, in this order |
 // |---|---|---|
-// | `trending` | Trending on StashDB | StashDB's trending list (`catalogue/trending.ts`), most trending first |
+// | `trending` | Trending on StashDB | StashDB's trending list (`catalogue/trending.ts`), most trending first; listed only with a StashDB key |
 // | `prepared` | Newly prepared | Scenes lately made Available (`playback/prepared.ts`, then the prewarm job's finished ids), newest first, Available only |
 // | `fav-newest` | Your favourites' newest | the newest Scenes with the Viewer's favourite Performers or Studios (a Studio alone, not its sub-studios), newest first; listed only to a Viewer with favourites |
 // | `unmatched` | Unmatched: every Local Scene (`local/scenes.ts`), newest first; listed once a folder is picked for the local library |
-// | `matched` | Matched files: every StashDB Scene with a Local file, newest first; listed as Unmatched is |
+// | `matched` | Matched files: every Scene of a Catalogue source with a Local file, newest first; listed as Unmatched is |
 //
 // The first three are **listed** Groups: at most `GROUP_SCENES_MAX` Scene ids, answered as the
 // trending search is (`ScenePlan.order`: one browse by id, in the list's order), so the count is
 // exact and pages are full. Unmatched is a **criteria** Group: it can outgrow any list, so it is the
-// add-on's own criterion `local_scene` (the indexed `localScene` field, `sceneQuery`), put into the
+// plugin's own criterion `local_scene` (the indexed `localScene` field, `sceneQuery`), put into the
 // request's criteria. **A listed Group's own order wins** over the request's sort (StashFlow sends
 // its usual Scene sort with a Group); the request's other criteria still narrow the Group.
 //
@@ -35,10 +35,12 @@ import { knownLocalRoots } from "../local/roots.ts";
 import { LocalFileStore } from "../local/store.ts";
 import { readPrepared } from "../playback/prepared.ts";
 import { readPrewarmState } from "../playback/prewarm-queue.ts";
+import { isSaved } from "../secret.ts";
+import { readApiKey } from "../stashdb/key.ts";
 import { idsOf, isSet, UnsupportedFilter } from "./criteria.ts";
-import { MAX_FACET_VALUES } from "./paging.ts";
+import { MAX_FACET_VALUES } from "./scene-browse.ts";
 import { type FindFilter, type NameLookup } from "./scenes.ts";
-import { toStashScene } from "./stash-scene.ts";
+import { isoDate, toStashScene } from "./stash-scene.ts";
 import type { Favourites } from "./viewer-state.ts";
 import { instanceMemory } from "../instance-memory.ts";
 
@@ -49,7 +51,7 @@ export const PREPARED_GROUP = "prepared";
 export const FAVOURITES_GROUP = "fav-newest";
 /** Every Local Scene (local library, ticket 05; grilling decision 20). */
 export const UNMATCHED_GROUP = "unmatched";
-/** Every StashDB Scene with a Local file (#123): the add-on's `local_matched` criterion. */
+/** Every Scene of a Catalogue source with a Local file (#123): the plugin's `local_matched` criterion. */
 export const MATCHED_GROUP = "matched";
 /** A listed Group holds at most this many Scenes (Ether's bound on one browse's ids is 256). */
 export const GROUP_SCENES_MAX = 200;
@@ -77,7 +79,7 @@ export interface Group {
   list?: () => Promise<string[]>;
   /** Only Available Scenes. */
   available?: boolean;
-  /** The add-on's own criteria for its Scenes, and for the Scenes outside it (Unmatched; Matched files refuses it). */
+  /** The plugin's own criteria for its Scenes, and for the Scenes outside it (Unmatched; Matched files refuses it). */
   criteria?: { within: Record<string, unknown>; outside: Record<string, unknown> };
 }
 
@@ -87,28 +89,34 @@ export interface GroupContext {
   viewer: string | null;
   favourites: Favourites;
   names: NameLookup;
+  /** A StashDB client was handed in (the tests'), which stands for a saved key. */
+  stashdb?: boolean;
 }
 
 const hasFavourites = (f: Favourites) => f.performer.length > 0 || f.studio.length > 0;
 
-/** Every Group this Viewer has, in the default order: Trending, Newly prepared, favourites' newest, Unmatched, Matched files. */
+/**
+ * Every Group this Viewer has, in the default order: Trending (with a StashDB key only: the list is
+ * StashDB's), Newly prepared, favourites' newest, Unmatched, Matched files.
+ */
 export async function listGroups(ctx: GroupContext): Promise<Group[]> {
   const { kv } = ctx.host;
-  const groups: Group[] = [
-    {
+  const groups: Group[] = [];
+  if (ctx.stashdb || (await isSaved(readApiKey(ctx.host)))) {
+    groups.push({
       id: TRENDING_GROUP,
       name: "Trending on StashDB",
       synopsis: "What is trending on StashDB this week, most trending first. Refreshed daily.",
       list: async () => (await readTrending(kv)).ids.slice(0, GROUP_SCENES_MAX),
-    },
-    {
-      id: PREPARED_GROUP,
-      name: "Newly prepared",
-      synopsis: "Scenes made ready to play lately, by a Play or ahead of time, newest first.",
-      available: true,
-      list: () => preparedIds(ctx.host),
-    },
-  ];
+    });
+  }
+  groups.push({
+    id: PREPARED_GROUP,
+    name: "Newly prepared",
+    synopsis: "Scenes made ready to play lately, by a Play or ahead of time, newest first.",
+    available: true,
+    list: () => preparedIds(ctx.host),
+  });
   if (hasFavourites(ctx.favourites)) {
     groups.push({
       id: FAVOURITES_GROUP,
@@ -121,13 +129,13 @@ export async function listGroups(ctx: GroupContext): Promise<Group[]> {
     groups.push({
       id: UNMATCHED_GROUP,
       name: "Unmatched",
-      synopsis: "Your own files that StashDB does not know, as Local Scenes, newest first.",
+      synopsis: "Your own files that no Catalogue source knows, as Local Scenes, newest first.",
       criteria: { within: { local_scene: true }, outside: { local_scene: false } },
     });
     groups.push({
       id: MATCHED_GROUP,
       name: "Matched files",
-      synopsis: "StashDB Scenes you have a file of in your own folders, newest first.",
+      synopsis: "Scenes from a Catalogue source that you have a file of in your own folders, newest first.",
       criteria: { within: { local_matched: true }, outside: { local_matched: false } },
     });
   }
@@ -178,9 +186,12 @@ async function favouritesNewest(ctx: GroupContext): Promise<string[]> {
     ctx.favourites.studio.length ? ctx.names("studio", ctx.favourites.studio) : Promise.resolve([]),
   ]);
   const reads = [
-    { field: "performers", values: performers.slice(0, MAX_FACET_VALUES) },
-    { field: "studio", values: studios.slice(0, MAX_FACET_VALUES) },
-  ].filter((r) => r.values.length > 0);
+    { field: "performers", values: performers },
+    { field: "studio", values: studios },
+  ].flatMap(({ field, values }) =>
+    // More Favourites than Ether takes in one browse are asked in parts.
+    Array.from({ length: Math.ceil(values.length / MAX_FACET_VALUES) }, (_, i) => ({ field, values: values.slice(i * MAX_FACET_VALUES, (i + 1) * MAX_FACET_VALUES) })),
+  );
   if (reads.length === 0) return [];
   const found = new Map<string, number>();
   for (const r of reads) {
@@ -336,7 +347,6 @@ const statsCacheOf = instanceMemory(() => new Map<string, { at: number; stats: G
  */
 const keptFresh = (group: Group, at: number) => !group.criteria && Date.now() - at < STATS_TTL_MS;
 
-const isoDate = (seconds: number | undefined) => (seconds ? new Date(seconds * 1000).toISOString().slice(0, 10) : null);
 
 async function statsKey(ctx: GroupContext, group: Group): Promise<string> {
   const signature = group.criteria ? JSON.stringify(group.criteria.within) : (await group.list?.())?.join(",") ?? "";
@@ -412,13 +422,21 @@ export function toStashGroup(group: Group, stats: GroupStats) {
 
 const NO_STATS: GroupStats = { count: 0, date: null, cover: null };
 
+/** Whether a criterion by ids asks for what has one of them, not for what lacks them. */
+function asksForOnesWith(criterion: unknown): boolean {
+  const { modifier = "INCLUDES" } = (criterion ?? {}) as { modifier?: string };
+  return idsOf(criterion).length > 0 && ["INCLUDES", "INCLUDES_ALL"].includes(modifier);
+}
+
 /**
  * `FindGroups`: the Groups whose name holds `filter.q`, by name when sorted so, else in the default
- * order, one page of them. `group_filter` is not read (StashFlow sends none of its own).
+ * order, one page of them. `criteria` (`group_filter`): the plugin's Groups have no Tags, Performers or
+ * Studio of their own, so asked for those of one (StashFlow's Tag, Performer and Studio pages) there are
+ * none. Its other criteria are not read.
  */
-export async function findGroups(ctx: GroupContext, filter: FindFilter, run: SceneRunner) {
+export async function findGroups(ctx: GroupContext, filter: FindFilter, run: SceneRunner, criteria: Record<string, unknown> = {}) {
   const statsCache = statsCacheOf(ctx.host);
-  let groups = await listGroups(ctx);
+  let groups = ["tags", "performers", "studios"].some((key) => asksForOnesWith(criteria[key])) ? [] : await listGroups(ctx);
   const q = filter.q?.trim().toLowerCase();
   if (q) groups = groups.filter((g) => g.name.toLowerCase().includes(q));
   const sign = filter.direction === "DESC" ? -1 : 1;

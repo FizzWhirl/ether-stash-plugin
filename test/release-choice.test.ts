@@ -18,9 +18,10 @@ import { afterPass } from "../src/playback/readiness.ts";
 import { handle } from "../src/plugin.ts";
 import { answer } from "../src/stash/graphql.ts";
 import { stashRoute } from "../src/stash/routes.ts";
-import { storedReleases } from "../src/stash/stash-scene.ts";
+import { NOT_AVAILABLE_STREAM, storedReleases } from "../src/stash/stash-scene.ts";
 import type { StashScene } from "../src/stashdb/client.ts";
 import { MemoryHost, type FakeSourcesOptions } from "../src/testing/memory-host.ts";
+import { shownInMenu, streamSourceKind } from "../src/testing/stashflow-streams.ts";
 import { CheckLedger, MAX_CHECK_ROUNDS, PLAYBACK_FAILURE_MEMORY_MS, RATE_LIMITED_WAIT_MS, USENET_CHECKS_KEPT_PER_MINUTE } from "../src/playback/usenet.ts";
 
 const realScenes = JSON.parse(
@@ -73,7 +74,7 @@ function hostWithScene(releases?: Candidate[], sources?: FakeSourcesOptions) {
 type Stream = { url: string; mime_type: string; label: string };
 const streams = async (host: MemoryHost, op = "SceneStreams") => {
   const r = (await answer(host, { operationName: op, variables: { id } })) as { data: { findScene: { sceneStreams: Stream[] } } };
-  return r.data.findScene.sceneStreams;
+  return shownInMenu(r.data.findScene.sceneStreams);
 };
 
 describe("the streams StashFlow's menu lists", () => {
@@ -88,6 +89,13 @@ describe("the streams StashFlow's menu lists", () => {
     const { host } = hostWithScene();
     const list = await streams(host);
     assert.deepEqual(list.map((s) => s.label), ["Direct stream"]);
+  });
+
+  it("has an entry for the stream a Scene that was not Available plays at, without which Apply does nothing", async () => {
+    const { host } = hostWithScene();
+    const r = (await answer(host, { operationName: "SceneStreams", variables: { id } })) as { data: { findScene: { sceneStreams: Stream[] } } };
+    const playing = `/stash/scene/${id}/${NOT_AVAILABLE_STREAM}`;
+    assert.deepEqual(r.data.findScene.sceneStreams.filter((s) => streamSourceKind(s.url) === streamSourceKind(playing)).map((s) => s.url), [playing]);
   });
 
   it("is Direct, then one HLS-kind link per stored Release in Play's tiers, each with its own resolution token", async () => {
@@ -144,7 +152,7 @@ describe("the chosen Release's route", () => {
     const { host } = hostWithScene();
     const token = releaseToken(UHD);
     const r = await stashRoute(host, { method: "GET", path: `/scene/${id}/stream.m3u8`, query: { resolution: token } });
-    assert.deepEqual([r.status, r.media], [200, { itemRef: `pk:community.fizzwhirl.stash-apps:scene:${id}`, source: `r-${token}` }]);
+    assert.deepEqual([r.status, r.media], [200, { itemRef: `pk:community.fizzwhirl.adult-scenes:scene:${id}`, source: `r-${token}` }]);
     assert.equal(tokenOfSource(`r-${token}`), token);
   });
 
@@ -163,7 +171,7 @@ describe("the chosen Release's route", () => {
 
   it("is automatic without a token, and refuses a malformed one", async () => {
     const { host } = hostWithScene();
-    assert.deepEqual((await stashRoute(host, { method: "GET", path: `/scene/${id}/stream.m3u8` })).media, { itemRef: `pk:community.fizzwhirl.stash-apps:scene:${id}` });
+    assert.deepEqual((await stashRoute(host, { method: "GET", path: `/scene/${id}/stream.m3u8` })).media, { itemRef: `pk:community.fizzwhirl.adult-scenes:scene:${id}` });
     assert.equal((await stashRoute(host, { method: "GET", path: `/scene/${id}/stream.m3u8`, query: { resolution: "ORIGINAL" } })).status, 404);
     // The `.m3u8` link StashFlow lists now, with `start=` (ignored: the whole file, seeked by range).
     const started = await stashRoute(host, { method: "GET", path: `/scene/${id}/stream.m3u8`, query: { resolution: releaseToken(UHD), start: "123.400" } });

@@ -2,7 +2,7 @@
 
 Labels: `ready-for-agent`
 Branch: `feature/image-sets`
-Sources: the review of another Ether add-on, [docs/research/theporndb-plugin.md](../research/theporndb-plugin.md)
+Sources: the review of another Ether plugin, [docs/research/theporndb-plugin.md](../research/theporndb-plugin.md)
 ("What to learn or take", item 6); `matchesRefined` and `releaseMatchesScene` in
 `src/matching/rule-f.ts`; `isPackFor` in `src/playback/pack-rule.ts`;
 [CONTEXT.md](../../CONTEXT.md) (Scene, Release, Pack, Match). Decisions:
@@ -36,7 +36,7 @@ or by any refinement, and it is never a Pack for a Scene. The words are set-word
 2. As a Viewer, I want the Scene's real Releases checked first, so that Play finds one sooner.
 3. As a Viewer, I want a Scene whose title says "photos" found as before, so that nothing I could
    play stops playing.
-4. As an Owner, I want image-set Packs left unread, so that the add-on's Pack reads go to Packs
+4. As an Owner, I want image-set Packs left unread, so that the plugin's Pack reads go to Packs
    that hold video.
 
 ## Implementation Decisions
@@ -79,6 +79,6 @@ or by any refinement, and it is never a Pack for a Scene. The words are set-word
 
 ## Further Notes
 
-- The other add-on refuses `imageset`, `image set`, `picset`, `pic set`, `photoset`,
+- The other plugin refuses `imageset`, `image set`, `picset`, `pic set`, `photoset`,
   `photo set` and `galleries`. `galleries` is left out here because no harvest has it, and the
   Owner allowed set-words only.

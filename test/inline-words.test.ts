@@ -6,7 +6,8 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import { ITEM_SHAPE, sceneToItem } from "../src/catalogue/item.ts";
-import { readState, STATE_KEY } from "../src/catalogue/job.ts";
+import { STATE_KEY } from "../src/catalogue/job.ts";
+import { readState } from "../src/catalogue/state.ts";
 import type { KindBrowseQuery, KindItemInput } from "../src/host.ts";
 import { MODEL_CALLS_KEPT_PER_MINUTE, ModelLedger, SEARCH_CALLER, SEARCH_CALLS_KEPT_PER_MINUTE } from "../src/model-ledger.ts";
 import { countRecords } from "../src/stash/counts.ts";
@@ -207,6 +208,16 @@ describe("a poor search asks the model at once", () => {
     const out = await learnInline(slow.host, "vixen stokings", ["stokings"], 0, { db: stashdb(), now: () => t });
     assert.deepEqual(out, { asked: true, learned: 0, failure: "invalid_output" });
     assert.equal(slow.ai.calls.length, 1);
+  });
+
+  it("asks nothing when the answer is due too soon, and waits no longer than that", async () => {
+    const t = 1_000_000;
+    const late = await asking([{ text: "{}" }]);
+    assert.deepEqual(await learnInline(late.host, "vixen stokings", ["stokings"], 0, { db: stashdb(), now: () => t, answerBy: t + RETRY_MIN_MS - 1 }), { asked: false, learned: 0 });
+    assert.equal(late.ai.calls.length, 0);
+    const soon = await asking([{ text: "{}" }]);
+    await learnInline(soon.host, "vixen stokings", ["stokings"], 0, { db: stashdb(), now: () => t, answerBy: t + 5_000 });
+    assert.equal(soon.ai.calls[0]!.request.timeoutMs, 5_000);
   });
 });
 

@@ -1,5 +1,5 @@
 #!/bin/bash
-# release.sh <version> [--prepare] [--dry-run]: release the add-on, from the main checkout.
+# release.sh <version> [--prepare] [--dry-run]: release the plugin, from the main checkout.
 #
 # In order, stopping at the first failure:
 #   1. it refuses a version that is not above manifest.json's, a CHANGELOG.md with nothing under
@@ -43,7 +43,7 @@ V=${V#v}
 [[ "$V" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] || { echo "not a version: $V (as 1.2.3 or 1.2.3-rc.1)" >&2; exit 1; }
 TAG="v$V"
 B="release-$V"
-NAME="Adult scene apps (Stash)"
+NAME="Adult Scenes"
 
 cd "$(git rev-parse --show-toplevel)"
 die() { echo "$*" >&2; exit 1; }
@@ -155,7 +155,7 @@ publish_here() {
   local pin out pkg pre
   pin=$(cat .github/ether-release)
   out=".tmp/release-$V"
-  pkg="stash-apps-$V.etherpkg"
+  pkg="adult-scenes-$V.etherpkg"
   pre=""
   case "$V" in 0.*|*-*) pre=--prerelease ;; esac
   if [ $dry = 1 ]; then

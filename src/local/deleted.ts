@@ -29,16 +29,18 @@
 // fetch that fails throws before anything changes, and the sync tries the page again. A Scene
 // StashDB does not know at all becomes Local Scenes with their file names as titles.
 
+import { upsertScenes } from "../catalogue/scene-writes.ts";
 import type { CatalogueFilters } from "../catalogue/filters.ts";
 import { sceneToItem, SCENE_LEVEL } from "../catalogue/item.ts";
 import { KIND } from "../catalogue/kind.ts";
 import type { Host, KindItemInput } from "../host.ts";
 import type { StashDB, StashScene } from "../stashdb/client.ts";
+import { catalogueSources } from "../catalogue/sources.ts";
 import { LocalSceneDetailsStore, type Guess, type LocalSceneDetails } from "./details.ts";
 import { addPendingMerge } from "./fold-merges.ts";
 import { markHidden } from "./hidden.ts";
 import { bestFirst } from "./pictures.ts";
-import { guessedDetails, kindsOf, LOCAL_FILE_FIELD, writeLocalScene } from "./scenes.ts";
+import { guessedDetails, hiddenFromLists, kindsOf, writeLocalScene } from "./scenes.ts";
 import { localSceneIdOf, LocalFileStore, type LocalFileRecord } from "./store.ts";
 
 /** A deleted StashDB Scene's details, as a Local Scene's, every one filled marked Guessed. */
@@ -69,8 +71,7 @@ function unfolded(r: LocalFileRecord, from: string): LocalFileRecord {
 
 /** The deleted Scene's item, kept out of every list (`localFile` "no") while its Viewers' history moves. */
 function hiddenItem(id: string, scene: StashScene | null, filters: CatalogueFilters): KindItemInput {
-  const item: KindItemInput = scene ? sceneToItem(scene, false, filters) : { id, level: SCENE_LEVEL, playable: true, title: id, fields: { stashId: id } };
-  return { ...item, fields: { ...(item.fields ?? {}), availability: "no", [LOCAL_FILE_FIELD]: "no" } };
+  return hiddenFromLists(scene ? sceneToItem(scene, false, filters) : { id, level: SCENE_LEVEL, playable: true, title: id, fields: { stashId: id } });
 }
 
 /** Files as Play would choose among them: present ones first, then Missing ones, each best first (`bestFirst`). */
@@ -94,7 +95,7 @@ export async function deletedScenesLeave(host: Host, db: StashDB, ids: string[],
   if (bySceneId.size === 0) return kept;
   // Details are fetched only for a Scene whose files make a Local Scene: Ignored files alone make none.
   const scenes = new Map<string, StashScene | null>();
-  for (const [id, own] of bySceneId) if (own.some((r) => r.state !== "ignored" && r.state !== "set-aside")) scenes.set(id, await db.scene(id));
+  for (const [id, own] of bySceneId) if (own.some((r) => r.state !== "ignored" && r.state !== "set-aside")) scenes.set(id, await catalogueSources({ stashdb: db }).scene(id));
   const detailsStore = new LocalSceneDetailsStore(host.kv);
   for (const [id, own] of bySceneId) {
     const scene = scenes.get(id) ?? null;
@@ -121,7 +122,7 @@ export async function deletedScenesLeave(host: Host, db: StashDB, ids: string[],
     }
     const heir = presentThenMissing(shown)[0];
     if (!heir) continue;
-    await kindsOf(host).upsert(KIND, [hiddenItem(id, scene, filters)]);
+    await upsertScenes(host, [hiddenItem(id, scene, filters)]);
     await addPendingMerge(host.kv, { from: id, to: heir.sceneId!, at: now, deleted: true });
     await markHidden(host.kv, id);
     kept.add(id);

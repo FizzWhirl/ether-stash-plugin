@@ -3,7 +3,7 @@
 // and the shared browse double (`testing/memory-host.ts`), so that none can disagree with another.
 //
 // `lo..hi`, `lo..` or `..hi`, both ends included (`ParseIntRange`,
-// `internal/libraryfilter/plugin_facets.go`, Ether 50d70b575; the add-on writes no other form).
+// `internal/libraryfilter/plugin_facets.go`, Ether 50d70b575; the plugin writes no other form).
 // A range matches a number a field holds, never a text value, and never an item without the field
 // (`EXISTS` on `plugin_item_fields`), in `excludeFacets` too.
 //

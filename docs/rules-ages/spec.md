@@ -10,7 +10,7 @@ Tickets: `.scratch/rules-ages/issues/`.
 
 An Owner who opens Ether's Rules editor on the Scenes or Performers library is offered about
 thirty conditions each. Thirteen are dead (five labelled "(old)", two superseded age flags, six
-Performer fields listed twice under the same name), several are the add-on's own plumbing, and the
+Performer fields listed twice under the same name), several are the plugin's own plumbing, and the
 one an Owner most wants, a Performer's age, is a list of text ages with chips only: no less than,
 no more than. It also cannot say whose age: "no man over 50, no woman over 30" cannot be written.
 Length is offered in seconds. Inside StashFlow the Performer age filter and the search read ages
@@ -54,7 +54,7 @@ Rules
     field nothing writes.
 11. As an Owner, I want the six Performer conditions that appear twice to be told apart, so that I
     pick the live one.
-12. As an Owner, I want the add-on's internal fields labelled "Internal", so that I leave them
+12. As an Owner, I want the plugin's internal fields labelled "Internal", so that I leave them
     alone.
 13. As an Owner, I want "Is a Local Scene" and "Has Guessed details" named plainly, so that I can
     hide or pick out my own files.
@@ -272,7 +272,7 @@ exclusion of that gender's numbers overlapping it, and Scenes without the gender
 - How a list with an age is asked (`src/stash/age-query.ts` has the live timings): never with an
   exact total; with nothing beside the age, or leftover text, Ether lists it; with a Tag,
   Performer or Studio beside it, Ether lists it when the tally of what is beside the age is at
-  most the walk threshold, and above it the library is walked and the age applied in the add-on.
+  most the walk threshold, and above it the library is walked and the age applied in the plugin.
   The count is the tally's when the age is the Featured Performers'; for another gender's age or
   a negation it is what has been shown and one more while more follow. A gender left out is one
   exclusion of `genders` and is asked, routed and counted the same way (it travels as an age

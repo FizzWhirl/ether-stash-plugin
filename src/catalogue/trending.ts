@@ -5,10 +5,20 @@
 // StashFlow's search reads the word "trending" as "these Scenes, in this order" (`scenes.ts`), and
 // a built-in preset asks for it. A field would rewrite 500 items a day and leave stale ranks on
 // the ones that dropped out; a list costs nothing to replace.
+//
+// On a Scope that is not whole (docs/stashdb-scopes/spec.md, "The sync when StashDB is not whole")
+// most trending Scenes are outside it, so the one daily request asks the whole Scenes instead of the
+// ids, and keeps those the Catalogue lacks as a lookup keeps a Scene (`keepStashDbScenes`, What to
+// import less the Scope's date). Each trending Scene held after it gets a lookup record of that day
+// (`scope/seen.ts`), so one that stays trending is not removed by the Rolling window while it does.
 
 import type { Host, KvService } from "../host.ts";
-import type { StashDB } from "../stashdb/client.ts";
+import type { StashDB, StashScene } from "../stashdb/client.ts";
 import { instanceMemory } from "../instance-memory.ts";
+import { noteLookedUp } from "../scope/seen.ts";
+import { readFilters, withoutScopeDate } from "./filters.ts";
+import { heldSceneIds } from "./held-item.ts";
+import { keepStashDbScenes } from "./keep-stashdb.ts";
 
 export const TRENDING_KEY = "catalogue/trending";
 /** How many trending Scenes are kept. StashFlow sees at most 256 less the filter's other values. */
@@ -51,18 +61,28 @@ const tries = instanceMemory(() => ({ last: 0 }));
  * was asked (not due, or a StashDB without the call).
  */
 export async function refreshTrending(host: Host, db: StashDB, now: number): Promise<number | null> {
-  if (!db.trending) return null;
+  if (!db.trending && !db.trendingScenes) return null;
   const kv = host.kv;
   // Also kept in memory, so a storage that refuses the write cannot make every call try again.
   const tried = tries(host);
   if (now - tried.last < TRENDING_RETRY_MS) return null;
   const old = await readTrending(kv);
   if (!trendingDue(old, now)) return null;
+  const filters = await readFilters(host);
+  const whole = !filters.fromYear && filters.recentDays === undefined;
+  const fetch = !whole && db.trendingScenes ? db.trendingScenes.bind(db) : null;
+  if (!fetch && !db.trending) return null;
   tried.last = now;
   let next: Trending;
   try {
-    const ids = await db.trending(TRENDING_COUNT);
-    next = { at: now, tried: now, ids };
+    if (fetch) {
+      const scenes = await fetch(TRENDING_COUNT);
+      next = { at: now, tried: now, ids: scenes.map((s) => s.id) };
+      // A keep that fails leaves the list as fetched: the trending search lists those held.
+      await keepTrending(host, scenes, now).catch(() => undefined);
+    } else {
+      next = { at: now, tried: now, ids: await db.trending!(TRENDING_COUNT) };
+    }
   } catch {
     next = { ...old, tried: now };
   }
@@ -72,4 +92,17 @@ export async function refreshTrending(host: Host, db: StashDB, now: number): Pro
     // Storage full: the list is a convenience, never worth a Viewer's data.
   }
   return next.at === now ? next.ids.length : 0;
+}
+
+/** Scenes a trending keep writes at a time, as a lookup's pages are: well within Ether's 30 s a host call. */
+const KEEP_BATCH = 100;
+
+/** Keeps the trending Scenes the Catalogue lacks; notes every one held after, kept or not, looked up today. */
+async function keepTrending(host: Host, scenes: StashScene[], now: number): Promise<void> {
+  const filters = withoutScopeDate(await readFilters(host));
+  const held = await heldSceneIds(host, scenes.map((s) => s.id));
+  const lacked = scenes.filter((s) => !held.has(s.id));
+  const kept: string[] = [];
+  for (let i = 0; i < lacked.length; i += KEEP_BATCH) kept.push(...(await keepStashDbScenes(host, lacked.slice(i, i + KEEP_BATCH), filters, now)));
+  await noteLookedUp(host, [...held, ...kept], now);
 }

@@ -4,20 +4,20 @@ Thanks for helping. Bug reports, fixes and improvements are welcome.
 
 ## Reporting a bug
 
-Open an issue with the add-on version, the Ether version, the client (StashFlow or Kodi, and its
-version), what you did and what happened. Numbers from the add-on's **Diagnostics** page help.
+Open an issue with the plugin version, the Ether version, the client (StashFlow or Kodi, and its
+version), what you did and what happened. Numbers from the plugin's **Diagnostics** page help.
 Please leave out titles, names and other details of specific Scenes where a description will do.
 
 ## Building
 
-You need Node.js 22.18 or later (the tests run TypeScript directly) and an Ether binary of the version the add-on targets (see
+You need Node.js 22.18 or later (the tests run TypeScript directly) and an Ether binary of the version the plugin targets (see
 `.github/ether-release`), for Ether's own install check.
 
 ```bash
 npm ci
 export ETHER_BIN=/path/to/ether   # or have `ether` on your PATH
 npm run check                     # files, types, bundle, Ether's install check, tests
-npm run pack -- stash-apps.etherpkg
+npm run pack -- adult-scenes.etherpkg
 ```
 
 `npm run build` writes `dist/plugin.js`, which is committed: the check fails when it does not match
@@ -29,7 +29,7 @@ that runs the check.
 - Keep each pull request to one change, with tests for the behaviour it adds or fixes.
 - Use the words of [CONTEXT.md](CONTEXT.md), the project's glossary, and follow
   [CODING_STANDARDS.md](CODING_STANDARDS.md).
-- When a change alters what an Owner or Viewer sees, update [docs/user-guide.md](docs/user-guide.md)
+- When a change alters what an Owner or Viewer sees, update [docs/user-guide.md](docs/user-guide.md) (how it works underneath: [docs/upkeep.md](docs/upkeep.md))
   in the same pull request, and add a line under "Unreleased" in [CHANGELOG.md](CHANGELOG.md).
 - CI fails a pull request that changes `src/`, `manifest.json` or `settings.schema.json` and leaves
   CHANGELOG.md as it was. A change no Owner or Viewer sees (a refactor, a test helper) carries the
@@ -48,13 +48,13 @@ that runs the check.
 ## Design notes
 
 `docs/<feature>/spec.md` are the features' designs, `docs/adr/` the recorded decisions, and
-`upstream/contract.md` every Ether behaviour the add-on relies on.
+`upstream/contract.md` every Ether behaviour the plugin relies on.
 
 ## Ether version
 
-`.github/ether-release` names the oldest Ether release the add-on supports (the manifest's
+`.github/ether-release` names the oldest Ether release the plugin supports (the manifest's
 `minEther`; a test keeps them equal), `.github/ether-latest` the newest stable release it is checked
-against. CI and releases run each one's own install check (`scripts/ether-check.sh <tag> <package>`, on Linux or macOS). It
+against. A feature branch may name a beta in both; `scripts/land-branch.sh` keeps one out of main. CI and releases run each one's own install check (`scripts/ether-check.sh <tag> <package>`, on Linux or macOS). It
 downloads the release's build and runs it only when its SHA-256 is the one written in
 `.github/ether-release.sha256`: a release's own `checksums.txt` sits under the same tag as its
 builds, so it cannot show that a build was swapped. `scripts/ether-check.sh --pin <tag>` adds a
@@ -65,7 +65,7 @@ moves `.github/ether-latest` to it, and which Claude Code works through with Eth
 source and its changes since the supported release (`@claude` in the maintainer's comment starts it
 again). Claude Code marks it ready once the checks pass; installing on the test
 Ether, playing a Scene and merging stay a person's. `.github/ether-release` and `minEther` rise only
-when the add-on starts to use something a newer Ether brings, with a CHANGELOG line naming the Ether
+when the plugin starts to use something a newer Ether brings, with a CHANGELOG line naming the Ether
 now needed; an older Ether then refuses the install.
 
 ## Stash and StashFlow versions
@@ -88,8 +88,9 @@ reviews and merges it either way.
 
 ## Compatibility
 
-Before 1.0 the add-on kept no code for older Ethers or for data an older add-on wrote. From 1.0 on,
-compatibility matters:
+Before 1.0 the plugin kept no code for older Ethers or for data an older plugin wrote. From 1.0 on,
+compatibility matters. One update is excepted: Ether refuses this version over 1.0 (#110), so moving from
+1.0 is a reinstall, and no code reads 1.0's data. From the next release on:
 
 - **Stored data:** an update must read what the version before it wrote (settings, stored data, the
   Catalogue's items), or move it on, without the Owner reinstalling or losing anything. A change to
@@ -104,7 +105,7 @@ compatibility matters:
 
 ## Versions and releases (maintainers)
 
-The manifest's `version` is the only version number; Ether replaces an installed add-on only with a
+The manifest's `version` is the only version number; Ether replaces an installed plugin only with a
 higher one. To release, from the main checkout:
 
 ```bash

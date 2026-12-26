@@ -1,18 +1,20 @@
 // Background work: one job runs every task (`work/tasks.ts`). Driven as Ether drives it (the
 // schedule every 15 minutes, the job's calls each after the wait it answers), through `handle`
-// against the fake StashDB, the clock mocked: what the schedule answers, the add-on's log, the
+// against the fake StashDB, the clock mocked: what the schedule answers, the plugin's log, the
 // job's lines in Background jobs, the Status page's rows and Run now.
 
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { describe, it, mock } from "node:test";
 
+import { ITEM_SHAPE } from "../src/catalogue/item.ts";
+import { STATE_KEY } from "../src/catalogue/job.ts";
 import { handle } from "../src/plugin.ts";
 import { FakeStashDB, stashdbFetch } from "../src/testing/fake-stashdb.ts";
 import { JOB_TEXT_MAX_BYTES } from "../src/job-reply.ts";
 import { backgroundJob, httpOf, MemoryHost } from "../src/testing/memory-host.ts";
 import { workIdle } from "../src/testing/work.ts";
-import { progressLine, runTaskNow, WORK_JOB, WORK_SCHEDULE, workStep } from "../src/work/job.ts";
+import { progressLine, runTaskNow, WORK_JOB, WORK_SCHEDULE, WORK_STATE_KEY, workStep } from "../src/work/job.ts";
 import { RUN_NOW_JOB } from "../src/work/routes.ts";
 import { runNowStep } from "../src/work/run-now.ts";
 import { RUN_NOW_GRACE_MS } from "../src/work/claim.ts";
@@ -32,7 +34,7 @@ const T0 = Date.parse("2026-12-06T00:00:00Z");
 /** StashDB set up (the upkeep tasks' work), with its calls counted. */
 function world() {
   const db = new FakeStashDB();
-  const h = new MemoryHost();
+  const h = new MemoryHost({ sources: {} });
   h.secrets.set("stashdbApiKey", "k");
   const stashdb = stashdbFetch(db);
   const calls = { stashdb: 0 };
@@ -43,7 +45,7 @@ type World = ReturnType<typeof world>;
 
 const at = (ms: number) => mock.timers.setTime(ms);
 
-/** A call through Ether's route at the mocked time, the add-on's new log lines kept with the time. */
+/** A call through Ether's route at the mocked time, the plugin's new log lines kept with the time. */
 async function post(w: World, path: string, body: unknown = {}): Promise<Record<string, unknown>> {
   const before = w.h.logs.length;
   const reply = (await handle({ method: "POST", path, body }, w.h)).body as Record<string, unknown>;
@@ -86,7 +88,7 @@ describe("one schedule starts one job", () => {
     const w = world();
     assert.deepEqual(backgroundJob(await post(w, WORK_SCHEDULE)), { path: WORK_JOB, title: "Background work" });
     await runJob(w);
-    assert.ok(w.log.some((l) => l.line.startsWith("info: Performers: ")), "the Performers update ran");
+    assert.ok(w.log.some((l) => l.line.startsWith("info: Recent releases: ")), "New releases ran");
     at(T0 + 10 * MIN);
     assert.deepEqual(await post(w, WORK_SCHEDULE), {}, "nothing due 10 minutes on");
     const off = world();
@@ -102,11 +104,11 @@ describe("a run whose queues are empty", () => {
     let polled = T0 - 20 * MIN;
     let left = 5;
     const tasks: Task[] = [
-      { id: "feed", name: "New releases", periodMs: 30 * MIN, runNow: async () => true,
+      { id: "feed", name: "New releases", does: "", periodMs: 30 * MIN, runNow: async () => true,
         wanted: async (_host, now) => (now - polled >= 30 * MIN ? UPKEEP : null),
         nextDueAt: async () => polled + 30 * MIN,
         step: async (_host, now) => ((polled = now), fed.push(now), { done: true, progress: "read" }) },
-      { id: "queue", name: "Queue", periodMs: 15 * MIN, runNow: async () => true,
+      { id: "queue", name: "Queue", does: "", periodMs: 15 * MIN, runNow: async () => true,
         wanted: async () => (left > 0 ? QUEUE : null),
         step: async () => (at(Date.now() + 10 * S), left--, { done: left === 0, progress: `${left} left` }) },
     ];
@@ -126,22 +128,32 @@ describe("a run whose queues are empty", () => {
 
 describe("a task whose step fails", () => {
   it("is not called again at once while its work is still wanted: it is tried again later", withClock(async () => {
-    // StashDB fails: the Performers update stays wanted.
-    const w = world();
-    (w.h as unknown as { http: unknown }).http = httpOf(() => {
-      w.calls.stashdb++;
-      throw new Error("socket closed");
-    });
-    await runJob(w);
-    assert.ok(w.replies.some((r) => /^Performers update: /.test(String(r.progress))));
-    const tried = w.calls.stashdb;
+    // A task whose step fails stays wanted, and is held back before it is tried again.
+    const h = new MemoryHost();
+    let calls = 0;
+    const failing: Task = {
+      id: "failing", name: "Failing", does: "", periodMs: 30 * MIN, runNow: async () => true,
+      wanted: async () => UPKEEP,
+      step: async () => (calls++, { done: true, failed: true, progress: "Failing stopped: socket closed" }),
+    };
+    const runAll = async () => {
+      let carried: unknown;
+      for (let i = 0; i < 20; i++) {
+        const r = await workStep(h, carried === undefined ? {} : { continuation: carried }, Date.now, [failing]);
+        if (r.done) break;
+        carried = r.continuation;
+        at(Date.now() + Math.max(100, r.continueInMs ?? 0));
+      }
+    };
+    await runAll();
+    const tried = calls;
     assert.ok(tried > 0 && tried < 10, `a try or two, not a call every 100 ms: ${tried}`);
     at(T0 + 5 * MIN);
-    await runJob(w);
-    assert.equal(w.calls.stashdb, tried, "not tried again within 15 minutes");
+    await runAll();
+    assert.equal(calls, tried, "not tried again within 15 minutes");
     at(T0 + 16 * MIN);
-    await runJob(w);
-    assert.ok(w.calls.stashdb > tried, "tried again after");
+    await runAll();
+    assert.ok(calls > tried, "tried again after");
   }));
 });
 
@@ -168,13 +180,14 @@ const workRow = (p: StatusPage, id: string) => p.data.work.find((r) => r.key ===
 const runTask = (w: World, task: string) => post(w, "/ether/action/run-task", { params: { task } });
 
 describe("the Status page's Background work", () => {
-  it("lists every task with its last run, a task not wanted with no since, and a Run now button for each", withClock(async () => {
+  it("lists every task a StashDB key runs with its last run, a task not wanted with no since, and a Run now button for each", withClock(async () => {
     const w = world();
     await runJob(w);
     at(T0 + 10 * MIN);
     const p = await statusOf(w);
-    assert.deepEqual(p.data.work.map((r) => r.key), TASKS.map((t) => t.id));
-    assert.deepEqual(p.data.work.map((r) => r.label), TASKS.map((t) => t.name));
+    const runnable = TASKS.filter((t) => !t.sources?.includes("theporndb"));
+    assert.deepEqual(p.data.work.map((r) => r.key), runnable.map((t) => t.id));
+    assert.deepEqual(p.data.work.map((r) => r.label), runnable.map((t) => t.name));
     assert.equal(workRow(p, "recheck")!.value, "Last run 10 minutes ago");
     assert.equal(workRow(p, "prepared-ahead")!.value, "Not run yet");
     assert.deepEqual(validatePluginSpec(JSON.parse(JSON.stringify(p.spec))), []);
@@ -187,23 +200,23 @@ describe("the Status page's Background work", () => {
 
   it("says how long a wanted task has waited, and names one wanted for more than twice its period under Needs attention, until it runs", withClock(async () => {
     const w = world();
-    const http = (w.h as unknown as { http: unknown }).http;
-    (w.h as unknown as { http: unknown }).http = httpOf(() => {
-      throw new Error("socket closed");
-    });
-    await runJob(w); // fails: the Performers update stays wanted, held back 15 minutes
+    // Recent releases wanted since the start of the run, and never stepped: seeded, as a failing run leaves it.
+    const wanted = { level: 2, wantedSince: T0, underWay: true, steppedAt: T0 };
+    await w.h.kv.put(WORK_STATE_KEY, JSON.stringify({ v: 1, tasks: { feed: wanted } }));
     at(T0 + 5 * MIN);
-    assert.match(workRow(await statusOf(w), "performers")!.value, /; waiting 5 minutes$/);
-    at(T0 + HOUR);
-    assert.equal((await statusOf(w)).data.attention.filter((r) => /Performers update/.test(r.value)).length, 0, "not yet twice its period");
-    at(T0 + 2 * HOUR + MIN);
-    const reasons = (await statusOf(w)).data.attention.filter((r) => /Performers update/.test(r.value));
+    assert.equal(workRow(await statusOf(w), "feed")!.value, "First run not finished yet; waiting 5 minutes");
+    at(T0 + 30 * MIN);
+    assert.equal((await statusOf(w)).data.attention.filter((r) => /Recent releases|New releases/.test(r.value)).length, 0, "not yet twice its period");
+    at(T0 + HOUR + MIN);
+    const reasons = (await statusOf(w)).data.attention.filter((r) => /Recent releases|New releases/.test(r.value));
     assert.equal(reasons.length, 1);
     assert.equal(reasons[0]!.label, "Background work");
-    assert.match(reasons[0]!.value, /^Performers update has waited 2 hours to run/);
-    (w.h as unknown as { http: unknown }).http = http;
-    await runJob(w);
-    assert.deepEqual((await statusOf(w)).data.attention.filter((r) => /Performers update/.test(r.value)), [], "the reason goes once it runs");
+    assert.match(reasons[0]!.value, /has been due for 61 minutes/);
+    await w.h.kv.put(WORK_STATE_KEY, JSON.stringify({ v: 1, tasks: { feed: { lastRanAt: T0 + HOUR } } }));
+    assert.deepEqual((await statusOf(w)).data.attention.filter((r) => /Recent releases|New releases/.test(r.value)), [], "the reason goes once it runs");
+    // Stepped all along, ThePornDB's pace refusing each step: it waits all the same.
+    await w.h.kv.put(WORK_STATE_KEY, JSON.stringify({ v: 1, tasks: { feed: { ...wanted, steppedAt: Date.now(), refusedSince: T0 } } }));
+    assert.equal((await statusOf(w)).data.attention.filter((r) => /has been due for 61 minutes/.test(r.value)).length, 1);
   }));
 });
 
@@ -214,11 +227,11 @@ describe("Run now on the Status page", () => {
     at(T0 + 10 * MIN);
     assert.deepEqual(await post(w, WORK_SCHEDULE), {}, "not due");
     const calls = w.calls.stashdb;
-    const reply = await runTask(w, "performers");
+    const reply = await runTask(w, "feed");
     assert.deepEqual(backgroundJob(reply), { path: RUN_NOW_JOB, title: "Run now" });
-    assert.deepEqual(reply.toast, { text: "Performers update runs next", kind: "info" });
-    assert.match(String((await post(w, RUN_NOW_JOB)).progress), /^Performers update: /);
-    assert.ok(w.calls.stashdb > calls, "StashDB asked");
+    assert.deepEqual(reply.toast, { text: "New releases runs next", kind: "info" });
+    assert.match(String((await post(w, RUN_NOW_JOB)).progress), /^New releases: /);
+    assert.ok(w.log.some((l) => l.line.startsWith("info: Recent releases: ")), "New releases ran");
   }));
 
   it("says nothing to do for a queue with nothing waiting, and starts nothing; refuses an unknown task", withClock(async () => {
@@ -226,7 +239,7 @@ describe("Run now on the Status page", () => {
     await runJob(w);
     at(T0 + 10 * MIN);
     const none = await runTask(w, "prepared-ahead");
-    assert.deepEqual(none, { toast: { text: "Prepared ahead: nothing to do", kind: "info" } });
+    assert.deepEqual(none, { toast: { text: "Prepared ahead has nothing to do now", kind: "info" } });
     assert.equal(await runTaskNow(w.h, "no-such-task", Date.now()), false);
     const unknown = await runTask(w, "no-such-task");
     assert.equal(unknown.job, undefined);
@@ -238,13 +251,13 @@ describe("Run now on the Status page", () => {
     const h = new MemoryHost();
     const stepped: string[] = [];
     const tasks: Task[] = [
-      { id: "long", name: "Long", periodMs: HOUR, wanted: async () => UPKEEP, runNow: async () => true,
+      { id: "long", name: "Long", does: "", periodMs: HOUR, wanted: async () => UPKEEP, runNow: async () => true,
         step: async (host, now) => {
           stepped.push("long");
           if (stepped.length === 1) await runTaskNow(host, "queue", now, tasks);
           return { done: false, progress: "working" };
         } },
-      { id: "queue", name: "Queue", periodMs: HOUR, wanted: async () => QUEUE, runNow: async () => true,
+      { id: "queue", name: "Queue", does: "", periodMs: HOUR, wanted: async () => QUEUE, runNow: async () => true,
         step: async () => (stepped.push("queue"), { done: true, progress: "done" }) },
     ];
     await workStep(h, {}, Date.now, tasks);
@@ -255,7 +268,7 @@ describe("Run now on the Status page", () => {
   it("keeps two presses at once: the Run now job steps each pressed task", withClock(async () => {
     const h = new MemoryHost();
     const stepped: string[] = [];
-    const task = (id: string): Task => ({ id, name: id, periodMs: HOUR, wanted: async () => QUEUE, runNow: async () => true, step: async () => (stepped.push(id), { done: true, progress: "done" }) });
+    const task = (id: string): Task => ({ id, name: id, does: "", periodMs: HOUR, wanted: async () => QUEUE, runNow: async () => true, step: async () => (stepped.push(id), { done: true, progress: "done" }) });
     const tasks = [task("a"), task("b"), { ...task("upkeep"), wanted: async () => UPKEEP }];
     await Promise.all([runTaskNow(h, "a", Date.now(), tasks), runTaskNow(h, "b", Date.now(), tasks)]);
     let carried: unknown;
@@ -268,11 +281,11 @@ describe("Run now on the Status page", () => {
     const fed: number[] = [];
     let polled: number | undefined;
     const tasks: Task[] = [
-      { id: "feed", name: "New releases", periodMs: 30 * MIN, runNow: async () => true,
+      { id: "feed", name: "New releases", does: "", periodMs: 30 * MIN, runNow: async () => true,
         wanted: async (_host, now) => (polled === undefined || now - polled >= 30 * MIN ? UPKEEP : null),
         step: async (_host, now) => ((polled = now), fed.push(now), { done: true, progress: "read" }) },
       // A rewrite of every Scene: hours of steps, each 10 s of work, none pausing.
-      { id: "catalogue", name: "Catalogue sync", periodMs: HOUR, wanted: async () => QUEUE, runNow: async () => true,
+      { id: "catalogue", name: "Catalogue sync", does: "", periodMs: HOUR, wanted: async () => QUEUE, runNow: async () => true,
         step: async () => (at(Date.now() + 10 * S), { done: false, progress: "rewriting" }) },
     ];
     let carried: unknown;
@@ -294,10 +307,10 @@ describe("Run now on the Status page", () => {
     const searched: number[] = [];
     const tasks: Task[] = [
       // Searches 20 s apart, as the Favourites searches pace themselves.
-      { id: "searches", name: "Favourites searches", periodMs: 15 * MIN, wanted: async () => QUEUE, runNow: async () => true,
+      { id: "searches", name: "Favourites searches", does: "", periodMs: 15 * MIN, wanted: async () => QUEUE, runNow: async () => true,
         step: async (_host, now) => (searched.push(now), at(Date.now() + 5 * S), { done: false, progress: "searching", continueInMs: 20 * S }) },
       // Upkeep that never pauses: it takes the job whenever the searches wait.
-      { id: "upkeep", name: "Upkeep", periodMs: HOUR, wanted: async () => UPKEEP, runNow: async () => true,
+      { id: "upkeep", name: "Upkeep", does: "", periodMs: HOUR, wanted: async () => UPKEEP, runNow: async () => true,
         step: async () => (at(Date.now() + 5 * S), { done: false, progress: "working" }) },
     ];
     await runTaskNow(h, "searches", Date.now(), tasks);
@@ -318,8 +331,8 @@ describe("Run now on the Status page", () => {
     const stepped: string[] = [];
     let wanted = false;
     const tasks: Task[] = [
-      { id: "late", name: "Late", periodMs: HOUR, wanted: async () => (wanted ? QUEUE : null), runNow: async () => true, step: async () => (stepped.push("late"), { done: true, progress: "done" }) },
-      { id: "upkeep", name: "Upkeep", periodMs: HOUR, wanted: async () => UPKEEP, runNow: async () => true, step: async () => (stepped.push("upkeep"), { done: true, progress: "done" }) },
+      { id: "late", name: "Late", does: "", periodMs: HOUR, wanted: async () => (wanted ? QUEUE : null), runNow: async () => true, step: async () => (stepped.push("late"), { done: true, progress: "done" }) },
+      { id: "upkeep", name: "Upkeep", does: "", periodMs: HOUR, wanted: async () => UPKEEP, runNow: async () => true, step: async () => (stepped.push("upkeep"), { done: true, progress: "done" }) },
     ];
     await runTaskNow(h, "late", Date.now(), tasks);
     await runNowStep(h, {}, Date.now, tasks);

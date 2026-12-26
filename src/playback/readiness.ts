@@ -104,7 +104,7 @@ export function needsCheck(c: Candidate, now: number, staleMs: number): boolean 
  * `settleUncachedReleases`, `internal/plugins/adapters/kindresolver.go:3323` at 9e06f652a); with
  * the setting on it is refused at once, so then it is not kept at all (`downloadRefused`, known
  * from a `debrid_check` answer: a torrent with an info hash). One known only by Ether's descriptor
- * is such a torrent too (play-tiers decision 15): Ether fetches it through the add-on to open it
+ * is such a torrent too (play-tiers decision 15): Ether fetches it through the plugin to open it
  * (`resolveTorrent`, :4312, from `openPreparedRelease`, :4403) and counts it a torrent in both
  * #708 and #853 (`isTorrentReleaseSource`, :3271).
  */
@@ -144,7 +144,7 @@ export function inTiers<C extends Candidate>(releases: readonly C[], cap = 0): T
   return out;
 }
 
-/** The Release less its state, for Ether: the state is the add-on's own. */
+/** The Release less its state, for Ether: the state is the plugin's own. */
 export function withoutState<C extends Candidate>(c: C): C {
   const { usenetOk: _ok, usenetCheckedAt: _at, usenetMissedAt: _missed, ...rest } = c;
   return rest as C;

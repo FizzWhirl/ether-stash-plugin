@@ -1,9 +1,9 @@
-# How the add-on's background jobs share Ether's two places
+# How the plugin's background jobs share Ether's two places
 
 Investigated 2026-12-06 against Ether v0.3.29 `b6a22ac22` (what live runs,
-`~/.ether-test/src/live-wt-b6a22ac22`) and the add-on at `18215ff` (live since 07:41 that day;
+`~/.ether-test/src/live-wt-b6a22ac22`) and the plugin at `18215ff` (live since 07:41 that day;
 the waiting marks as built in `0a26606`, live since 2026-12-05 21:19). Evidence: Ether's source,
-live's stdout log (`live-log`), the add-on's own log (`live-plog`), and live's
+live's stdout log (`live-log`), the plugin's own log (`live-plog`), and live's
 `plugins_schedule_runs` and `plugins_kv` tables (read only).
 
 > The forum's tasks named here belonged to a Release source removed on 2026-12-09; the rest stands.
@@ -43,7 +43,7 @@ live's stdout log (`live-log`), the add-on's own log (`live-plog`), and live's
   (`action_jobs.go:663-679`), and the run holds its place through the wait. A job cannot start
   another job; only schedule, action, event and pending-resolve answers can.
 
-## The add-on's schedules and jobs
+## The plugin's schedules and jobs
 
 All schedules are routed in `src/plugin.ts:185-310`. `otherSchedule` returns `{}` whenever a
 waiting mark stands; `standDown` ends a running job's run at its next call.
@@ -72,7 +72,7 @@ carries on from the Scene, search or page in hand. What a stopped run loses is i
 
 61 refusals in 10 hours: forum-harvest 20, local-scan 19, performers 8, Prepared ahead 7,
 recheck 7. They fall only on the :12 and :42 ticks; the :27 and :57 ticks refuse nothing.
-The add-on's own log shows why:
+The plugin's own log shows why:
 
 1. **:12 tick.** Recheck and Prepared ahead answer first and take both places; local-scan,
    performers and the forum are refused (e.g. 01:12:20). The forum's route set its mark *before*
@@ -109,7 +109,7 @@ Before `0a26606` the same race starved the forum instead: 10 refusals of forum-h
   call, and still makes concurrent schedules return `{}`.
 - **A refused waiter idles both places for a tick.** Its mark ends the running jobs within seconds,
   but nothing can start the waiter until its own schedule's next call 15 min later; every other
-  schedule is silenced meanwhile. The add-on gives up up to half its job time this way.
+  schedule is silenced meanwhile. The plugin gives up up to half its job time this way.
 - **Alternating suppression starves a 30-minute schedule completely.** The feed is called at
   :26/:56, always inside the window a :12/:42 refusal opened; two 15-minute schedules that lose
   both races (folder scan, performers) are refused at one tick and silenced at the next,
@@ -135,7 +135,7 @@ event; a schedule silenced by a mark leaves no trace at all; a stopped run's "St
 start" line is visible only in Ether's Background jobs drawer, which keeps one entry per route and
 forgets on restart. The Status page shows the catalogue's last and next sync
 (`noteSyncScheduled`) but no other job's last run, and nothing says a job is overdue. The six-hour
-feed gap and the seven-hour folder-scan gap above were found only by reading the add-on's log.
+feed gap and the seven-hour folder-scan gap above were found only by reading the plugin's log.
 
 ## Options
 
@@ -144,7 +144,7 @@ the wants (priority, then how overdue) and answers `{job}` only if it is among t
 `2 - running`. Running jobs yield only to a want that outranks them when no place is free.
 Fixes the race and starvation, but still bound to Ether's tick: a place freed by a yield stays
 empty until the winner's next tick (up to 15 min), concurrent schedule calls rank from different
-KV snapshots, and the add-on must track running jobs by heartbeat. Nine schedules remain.
+KV snapshots, and the plugin must track running jobs by heartbeat. Nine schedules remain.
 
 **B. Stagger intervals.** Ether has no offset; only `every` can change (minimum 15m), and the
 busy-skip drift re-aligns or scatters schedules unpredictably. Cheaper refusals, no guarantee;
@@ -159,10 +159,10 @@ Small. Still loses a tick per refusal and still lets a long forum queue silence 
 instances from Viewers' requests. Folder scan fits today (13 files) but grows; feed and recheck
 take 20-60 s in many calls. Not safe as a rule (#589 is why schedules start jobs).
 
-**E. One dispatcher job (recommended).** All background work becomes tasks run by one add-on job,
+**E. One dispatcher job (recommended).** All background work becomes tasks run by one plugin job,
 `/ether/job/work`, whose every call picks the task to step next. One schedule (every 15m) and the
 Owner's actions start it; Ether returns the running job if it already runs
-(`startResolverJob`, `action_jobs.go:479-481`), so starting it is idempotent. The add-on never
+(`startResolverJob`, `action_jobs.go:479-481`), so starting it is idempotent. The plugin never
 meets Ether's refusal again: it holds one place, leaving the second free for anything the Owner
 starts. The waits that now hold places idle (60 s between Favourites searches, 15 s between
 Scenes, rate waits) become time other tasks use. Cost: the biggest change; Ether's drawer shows one

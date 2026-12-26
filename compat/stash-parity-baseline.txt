@@ -1,7 +1,7 @@
 # Known differences between a real Stash's replies and the adapter's (compat/parity.ts), one per
-# line as it prints them. Each group says why the add-on answers differently.
+# line as it prints them. Each group says why the plugin answers differently.
 #
-# Nothing behind them in this add-on: no galleries, images or markers, no files on disk to
+# Nothing behind them in this plugin: no galleries, images or markers, no files on disk to
 # fingerprint, no previews, sprites or captions, and no StashDB box to scrape with.
 FindGalleries findGalleries.galleries[]: missing
 FindImages findImages.images[]: missing
@@ -20,7 +20,7 @@ FindScenes findScenes.scenes[].paths.sprite: null
 FindScenes findScenes.scenes[].paths.vtt: null
 GetStashBoxes configuration.general.stashBoxes[]: missing
 #
-# The add-on's Groups are its own lists (Trending and the like), with no Studio, Tags, director
+# The plugin's Groups are its own lists (Trending and the like), with no Studio, Tags, director
 # or other names; they are not rated.
 FindGroup findGroup.aliases: null
 FindGroup findGroup.director: null
@@ -50,7 +50,7 @@ FindPerformers findPerformers.performers[].death_date: null
 FindScenes findScenes.scenes[].performers[].birthdate: null
 #
 # The Viewer's own ratings and resume points: this run rates and resumes one Scene only, through
-# FindScene; the seeded Stash has ratings everywhere. The add-on's saved filters leave the page
+# FindScene; the seeded Stash has ratings everywhere. The plugin's saved filters leave the page
 # size to the app.
 FindPerformer findPerformer.rating100: null
 FindPerformers findPerformers.performers[].rating100: null

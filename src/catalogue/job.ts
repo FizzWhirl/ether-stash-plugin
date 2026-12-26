@@ -19,10 +19,12 @@
 // so; an unreachable StashDB retries with growing pauses, then stops and leaves the run for the
 // task's next try (`work-task.ts`: `FAILED_PAUSE_MS` on, `work/job.ts`).
 
+import { deleteScenes, upsertScenes } from "./scene-writes.ts";
 import { KEY_PLACE, OFF_TEXT, publishStatus, settleWhileOff, stashdbOn } from "./integration.ts";
+import { isTimeout } from "../ether-error.ts";
 import type { Host, KindItemInput, KindsService } from "../host.ts";
-import { batchingFetch } from "../http-many.ts";
-import { createStashDB, StashDBError, type SceneFilter, type SceneScope, type StashDB, type StashScene } from "../stashdb/client.ts";
+import { readApiKey, stashdbFor } from "../stashdb/key.ts";
+import { StashDBError, type SceneFilter, type SceneScope, type StashDB, type StashScene } from "../stashdb/client.ts";
 import {
   batchRefetches,
   startRefetch,
@@ -33,24 +35,28 @@ import {
   type WalkCursor,
 } from "../stashdb/sync.ts";
 import { deletedScenesLeave } from "../local/deleted.ts";
-import { withLocalFile } from "../local/scenes.ts";
 import { LocalFileStore } from "../local/store.ts";
-import { putMakingRoom, ReleaseStore } from "../playback/store.ts";
-import { PREWARM_PER_SYNC, queueForPrewarm } from "../playback/prewarm-queue.ts";
-import { filterKey, filtersOfKey, hasScope, keepScene, keepsAllOf, MIXED_FILTER_KEY, readFilters, scopeKeepsAllOf, type CatalogueFilters } from "./filters.ts";
-import { ITEM_SHAPE, PERFORMER_IDS_SHAPE, sceneToItem } from "./item.ts";
-import { KIND } from "./kind.ts";
-import { noteScenePerformers } from "./performer-presence.ts";
+import { putMakingRoom } from "../making-room.ts";
+import { ReleaseStore } from "../playback/store.ts";
+import { preparesAhead, PREWARM_PER_SYNC, queueForPrewarm } from "../playback/prewarm-queue.ts";
+import { filterKey, filtersOfKey, hasScope, keepScene, keepsAllOf, MIXED_FILTER_KEY, onlyScopeDateNarrowed, readFilters, scopeKeepsAllOf, withoutScopeDate, type CatalogueFilters } from "./filters.ts";
+import { heldSceneIds } from "./held-item.ts";
+import { ITEM_SHAPE, PERFORMER_IDS_SHAPE } from "./item.ts";
+import { KIND, kindsOf } from "./kind.ts";
+import { isItemRejection, sceneItem } from "./write-scenes.ts";
 import { refreshTrending } from "./trending.ts";
 import { noteKeyAnswer, noteSetup } from "../status/setup.ts";
-import { dropOrphanTally, emptyTally, flushRecounted, flushTally, promoteTally, readMeta, recountCursor, recountDue, recountStep, startTally, tallyItems, type RecountResult, type Tally } from "../stash/counts.ts";
-import { addCall, type BuildTiming } from "./build-timing.ts";
+import { dropOrphanTally, emptyTally, flushRecounted, flushTally, promoteTally, readMeta, recountCursor, recountDue, recountStep, startTally, tallyItems, type CountsMeta, type RecountResult } from "../stash/counts.ts";
+import { addCall } from "./build-timing.ts";
 import { n } from "../numbers.ts";
 import { readShowUpcoming, splitUpcoming, todayOf, type UpcomingRule } from "./upcoming.ts";
 
-export const STATE_KEY = "catalogue/state";
-/** The secret's name is the settings field's key (Ether derives it), and must be declared. */
-export const API_KEY_SECRET = "stashdbApiKey";
+import { asJobHost } from "../job-host.ts";
+import { STATE_KEY } from "./state-key.ts";
+import { readState, type CatalogueState, type Run, type Task } from "./state.ts";
+import { readSettings, recentFrom, stashDbScopeUnchosen } from "./scope.ts";
+
+export { STATE_KEY };
 
 /** Pause between StashDB requests: one a second at most, to be a light client. */
 export const REQUEST_GAP_MS = 1000;
@@ -63,6 +69,14 @@ export const REQUEST_GAP_MS = 1000;
  * 1,000 and the needless removals, ~60% were refused at ~850 a minute.
  */
 export const UPSERT_BATCH = 100;
+
+/** Ether refuses a `kinds.delete` of more than 1,000 ids (`MaxKindUpsertItems`, v0.4.1); a page of
+ * StashDB Scenes can hold up to 4,000, all of them left out by a tighter filter. */
+const DELETE_BATCH = 1000;
+
+async function deleteAll(host: Host, ids: string[]): Promise<void> {
+  for (let i = 0; i < ids.length; i += DELETE_BATCH) await deleteScenes(host, ids.slice(i, i + DELETE_BATCH));
+}
 
 /**
  * How long one write may hold Ether's write slot. Every other write in Ether (a Viewer's token
@@ -81,14 +95,6 @@ export function nextBatch(size: number, ms: number): number {
   return size;
 }
 
-/** Ether refused an item's content ("plugins: kind item \"<id>\": …"), not a host failure. */
-export function isItemRejection(caught: unknown): boolean {
-  const message = caught instanceof Error ? caught.message : String(caught);
-  // Ether's fault arrives wrapped as JSON (`__ETHER_FAULT__{"message":"… kind item \\"id\\": …"}`),
-  // so the quotes may be escaped (seen 2026-11-21, a summary over 20,000 characters). Since #768
-  // Ether names the item for a database error too (`pluginitems: kind item "<id>": …`).
-  return /kind item \\?"[^"\\]*\\?":/.test(message);
-}
 /**
  * Retries for an unreachable StashDB, or one that answered badly (a page that is not JSON, seen
  * once in 273,000 Scenes on 2026-11-21), within one job, before leaving it to the schedule.
@@ -105,101 +111,6 @@ const EDIT_STREAMS: Stream[] = [
   "studio-renames",
 ];
 
-export type Task = { walk: Stream } | { refetch: SceneFilter };
-
-export interface Run {
-  kind: "import" | "sync";
-  startedAt: string;
-  /**
-   * The owner's import scope as StashDB filters it (`filters.ts`, 2026-11-24), the Tag and Studio
-   * names turned into ids once, when the Scene walk starts.
-   */
-  scope?: SceneScope;
-  /** In order; the head is in progress. */
-  tasks: Task[];
-  cursor: WalkCursor | null;
-  /** From the Scene walk, the next run's `scenesSince`. */
-  newestScene: string | null;
-  /** StashDB's Scene count, from the Scene walk. */
-  sceneTotal: number | null;
-  counts: {
-    upserted: number;
-    deleted: number;
-    performerMoves: number;
-    refetches: number;
-    skipped?: number;
-    /** Scenes Ether could not write within its deadline, even alone (`tooSlow`). */
-    tooSlow?: number;
-    rejected?: number;
-    /** New Scenes (from favourites and saved filters) queued for the prewarm job this run (at most `PREWARM_PER_SYNC`). */
-    queued?: number;
-  };
-  retries: number;
-  /**
-   * A sync that walks every Scene, not only changed ones, because the item shape changed
-   * (`ITEM_SHAPE`). The import limit applies as on an import.
-   */
-  full?: boolean;
-  /**
-   * The `filterKey` this run started with. A walk of every Scene removes the Scenes the filters
-   * skip only when an earlier write may have kept them (`mustPrune`).
-   */
-  writtenWith?: string;
-  /**
-   * What to import changed during this run (#54): its pages were written with more than one
-   * choice, and a widened import scope never reached StashDB. `finish` then records the catalogue
-   * as `MIXED_FILTER_KEY`, so the next sync walks every Scene with the current choice.
-   */
-  mixed?: true;
-  /** Items per write now (`nextBatch`); absent until the first write. */
-  batch?: number;
-  /** Scenes skipped because writing one alone outran Ether's deadline (newest last, at most 100). */
-  tooSlow?: string[];
-  /** After a write timed out: `batch` does not grow past this until the walk reaches the next page. */
-  batchCap?: number;
-  /** Scenes kept back whose date has come that this run could not write: left to the next run (`upcoming.ts`). */
-  leftKept?: string[];
-  /** The `ITEM_SHAPE` this run writes; the catalogue counts as rewritten with it when the run finishes (`finish`). */
-  shape: number;
-  /**
-   * Scene counts not yet stored (`src/stash/counts.ts`): into `next` while this run walks every
-   * Scene, into `live` for a sync's new Scenes. Kept with the cursor, so a call that fails to
-   * save counts nothing twice; stored every `TALLY_FLUSH_CALLS` calls and when the walk ends.
-   */
-  tally?: { gen: "next" | "live"; delta: Tally; calls: number; behind?: Tally };
-  /** The last call's phases in ms (shown in the progress message). */
-  timing?: { fetchMs: number; availabilityMs: number; buildMs: number; writeMs: number; writes: number; applyMs: number };
-  /** Every call's phases summed while this run walks every Scene; kept as `CatalogueState.lastBuild` when it ends. */
-  spent?: BuildTiming;
-}
-
-export interface CatalogueState {
-  version: 1;
-  /** Walk Scenes updated since this. Null until the first import finishes. */
-  scenesSince: string | null;
-  /** The `ITEM_SHAPE` the catalogue was last fully written with; absent means 1. */
-  itemShape?: number;
-  /** The owner's gender filters the catalogue was last fully walked with (`filterKey`); absent means none. */
-  filterKey?: string;
-  /**
-   * The import limit the catalogue was last fully walked with (0: everything). Raising the
-   * setting (or setting 0) makes the next run walk every Scene again to add the rest. Absent until
-   * a run sets it: taken as the current setting.
-   */
-  importLimit?: number;
-  /** Walk edits closed since this: the time the last finished run started. */
-  editsSince: string | null;
-  run: Run | null;
-  lastError: { failure: string; message: string; at: string } | null;
-  lastFinished: string | null;
-  /** When the last walk of every Scene (an import or a full sync) finished: the Performers' check runs again after one. */
-  fullFinished?: string;
-  /** Where the last walk of every Scene spent its time (Diagnostics). */
-  lastBuild?: BuildTiming;
-  /** Ether's own count of the add-on's Scenes when the last run finished (`countInEther`): the Status page's. */
-  scenesInEther?: number;
-}
-
 /** What one call answers Ether with (`runActionJob`). */
 export interface JobStep {
   progress: string;
@@ -207,34 +118,9 @@ export interface JobStep {
   continueInMs?: number;
 }
 
-export function emptyState(): CatalogueState {
-  return { version: 1, scenesSince: null, editsSince: null, run: null, lastError: null, lastFinished: null };
-}
-
-export async function readState(host: Host): Promise<CatalogueState> {
-  const raw = await host.kv.get(STATE_KEY);
-  if (!raw) return emptyState();
-  try {
-    const parsed = JSON.parse(raw) as CatalogueState;
-    return parsed.version === 1 ? parsed : emptyState();
-  } catch {
-    return emptyState();
-  }
-}
-
 async function writeState(host: Host, state: CatalogueState): Promise<void> {
   // Under 2 KB, but losing it would repeat the run: old Release records make room if needed.
   await putMakingRoom(host.kv, STATE_KEY, JSON.stringify(state));
-}
-
-/** The saved API key, or null when none is saved (the state every install starts in). */
-export async function readApiKey(host: Host): Promise<string | null> {
-  try {
-    const value = await host.secret?.get(API_KEY_SECRET);
-    return typeof value === "string" && value.trim() !== "" ? value.trim() : null;
-  } catch {
-    return null;
-  }
 }
 
 /**
@@ -266,18 +152,38 @@ export const SYNC_DUE_MS = 55 * 60 * 1000;
  */
 export function syncDue(state: CatalogueState, filters: CatalogueFilters, now: number): boolean {
   if (state.run !== null || state.lastFinished === null) return true;
-  if ((state.itemShape ?? 1) < ITEM_SHAPE || (state.filterKey ?? "") !== filterKey(filters)) return true;
+  if ((state.itemShape ?? 1) < ITEM_SHAPE || filtersChanged(state.filterKey, filters)) return true;
   const finished = Date.parse(state.lastFinished);
   return !Number.isFinite(finished) || now - finished >= SYNC_DUE_MS;
 }
 
-/** When the next sync falls due; null without the key, before the first build is asked for, or before it finished. */
+/** When the next sync falls due; null without the key or a Scope, before the first build is asked for, or before it finished. */
 export async function syncDueAt(host: Host): Promise<number | null> {
-  if ((await readApiKey(host)) === null) return null;
+  if ((await readApiKey(host)) === null || (await stashDbScopeUnchosen(host))) return null;
   const state = await readState(host);
   if (!(await buildWanted(host, state)) || state.lastFinished === null) return null;
   const finished = Date.parse(state.lastFinished);
   return Number.isFinite(finished) ? finished + SYNC_DUE_MS : null;
+}
+
+/** How long StashDB's syncs may fail before the Scene counts stop waiting for one: two missed. */
+const COUNTS_WAIT_MS = 2 * 60 * 60_000 + SYNC_DUE_MS;
+
+/**
+ * Whether StashDB's sync has the Scene counts in hand: it recounts them between its runs
+ * (`catalogueStep`). Not without its key, card, Scope or build, nor while its syncs keep failing;
+ * the Scene counts task recounts them then (`stash/recount-task.ts`), and a build's own tally is dropped:
+ * carried on, the build begins another.
+ */
+export async function stashDbCounts(host: Host, now: number): Promise<boolean> {
+  if (!(await stashDbSyncs(host))) return false;
+  const { lastError, lastFinished } = await readState(host);
+  return lastError === null || now - Date.parse(lastError.since ?? lastFinished ?? lastError.at) <= COUNTS_WAIT_MS;
+}
+
+/** StashDB syncs here: its key saved, its card on, its build asked for and its Scope chosen. */
+export async function stashDbSyncs(host: Host): Promise<boolean> {
+  return (await readApiKey(host)) !== null && (await stashdbOn(host)) && (await buildWanted(host)) && !(await stashDbScopeUnchosen(host));
 }
 
 export async function askForBuild(host: Host): Promise<void> {
@@ -292,6 +198,10 @@ export async function askForSync(host: Host, now: number): Promise<void> {
   await host.kv.put(SYNC_ASKED_KEY, JSON.stringify({ at: now }));
 }
 
+/** A sync is due, or the Owner asked for one. */
+const syncOwed = async (host: Host, state: CatalogueState, filters: CatalogueFilters, now: number): Promise<boolean> =>
+  syncDue(state, filters, now) || (await host.kv.get(SYNC_ASKED_KEY)) !== null;
+
 async function forgetAskedSync(host: Host): Promise<void> {
   try {
     await host.kv.delete(SYNC_ASKED_KEY);
@@ -304,11 +214,12 @@ async function forgetAskedSync(host: Host): Promise<void> {
  * What the catalogue has to do now (background-work spec, "A task"): a sync ("sync": due, owed, or
  * a sync's run to carry on), the first build ("first": no build has finished yet, so nothing else
  * has a Catalogue to work on; issue #76), a walk of every Scene ("rebuild": a rewrite of a built
- * Catalogue, or such a run to carry on), or nothing (no key, StashDB's card turned off, the first build not asked for,
- * synced within the hour). While the card is off it also settles a status left at "loading"
+ * Catalogue, or such a run to carry on), the Scene counts to count again with no sync owed ("recount",
+ * `stash/counts.ts`), or nothing (no key, StashDB's card turned off, the first build not asked for,
+ * synced within the hour). While the card is off or no Scope is chosen it also settles a status left at "loading"
  * (`settleWhileOff`): nothing else runs then to write it.
  */
-export async function catalogueWanted(host: Host, now: number): Promise<"sync" | "first" | "rebuild" | null> {
+export async function catalogueWanted(host: Host, now: number): Promise<"sync" | "first" | "rebuild" | "recount" | null> {
   if ((await readApiKey(host)) === null) return null;
   const state = await readState(host);
   if (!(await stashdbOn(host))) {
@@ -316,8 +227,16 @@ export async function catalogueWanted(host: Host, now: number): Promise<"sync" |
     return null;
   }
   if (!(await buildWanted(host, state))) return null;
+  // No Scope chosen (`scope.ts`): nothing is built or synced until the Owner chooses one.
+  if (await stashDbScopeUnchosen(host)) {
+    await settleWhileOff(host, state.lastFinished);
+    return null;
+  }
   const filters = await readFilters(host);
-  if (!syncDue(state, filters, now) && (await host.kv.get(SYNC_ASKED_KEY)) === null) return null;
+  if (!(await syncOwed(host, state, filters, now))) {
+    // No sync due, but the Scene counts are: `catalogueStep` recounts them and no more.
+    return recountDue(await readMeta(host.kv).catch(() => null), now, state.scenesInEther) ? "recount" : null;
+  }
   if (state.lastFinished === null) return "first";
   if (state.run) return state.run.kind === "import" || state.run.full === true ? "rebuild" : "sync";
   if (state.scenesSince === null) return "rebuild";
@@ -331,21 +250,8 @@ export async function catalogueWanted(host: Host, now: number): Promise<"sync" |
  * catalogue with What to import instead (`filters.ts`).
  */
 export async function readImportLimit(host: Host): Promise<number> {
-  try {
-    const value = (await host.settings?.get())?.importLimit;
-    return typeof value === "number" && Number.isFinite(value) && value > 0 ? Math.floor(value) : 0;
-  } catch {
-    return 0;
-  }
-}
-
-/**
- * A StashDB client over Ether's HTTP. Requests started together (a `Promise.all` of reads: a page
- * of the Viewer's own Performers, the home counts, names by id) go to Ether as one
- * `http.fetchMany` call (`batchingFetch`).
- */
-export function stashdbFor(host: Host, apiKey: string): StashDB {
-  return createStashDB({ fetch: batchingFetch(host.http), apiKey });
+  const value = (await readSettings(host)).importLimit;
+  return typeof value === "number" && Number.isFinite(value) && value > 0 ? Math.floor(value) : 0;
 }
 
 /** Whether the owner raised the import limit since the last full walk (0 is no limit). */
@@ -360,12 +266,24 @@ export function limitRaised(walkedWith: number | undefined, now: number): boolea
  * storage), walked whole once to count it.
  */
 function walksEveryScene(state: CatalogueState, filters: CatalogueFilters, limit: number, counted: boolean): boolean {
-  return (state.itemShape ?? 1) < ITEM_SHAPE || (state.filterKey ?? "") !== filterKey(filters) || limitRaised(state.importLimit, limit) || !counted;
+  return (state.itemShape ?? 1) < ITEM_SHAPE || filtersChanged(state.filterKey, filters) || limitRaised(state.importLimit, limit) || !counted;
+}
+
+/**
+ * Whether What to import changed since the Catalogue was written with `key` in a way a walk of
+ * every Scene must apply: any change but a narrower Scope date (`onlyScopeDateNarrowed`), which the
+ * removal task applies (#68). A widening walks, as any filter change does.
+ */
+function filtersChanged(key: string | undefined, filters: CatalogueFilters): boolean {
+  if ((key ?? "") === filterKey(filters)) return false;
+  return key === MIXED_FILTER_KEY || !onlyScopeDateNarrowed(filtersOfKey(key), filters);
 }
 
 function newRun(state: CatalogueState, now: string, filters: CatalogueFilters, limit: number, counted = true): Run {
   const kind = state.scenesSince === null ? "import" : "sync";
-  const tasks: Task[] = kind === "import" ? [{ walk: "scenes" }] : [{ walk: "scenes" }, ...EDIT_STREAMS.map((walk) => ({ walk }))];
+  // Recent days only with 0 days (`scope.ts`): no Scene is walked; a sync still walks the edits, for the Scenes held.
+  const scenes: Task[] = filters.recentDays === 0 ? [] : [{ walk: "scenes" }];
+  const tasks: Task[] = kind === "import" ? scenes : [...scenes, ...EDIT_STREAMS.map((walk) => ({ walk }))];
   const full = kind === "sync" && walksEveryScene(state, filters, limit, counted);
   return {
     kind,
@@ -456,9 +374,10 @@ function cursorFor(task: Task, run: Run, state: CatalogueState): WalkCursor {
  * last day of the year before, and the Tags and Studios by id. A name StashDB does not know, or a
  * lookup that fails, is left to the check on each Scene (`keepScene`), as the length always is.
  */
-export async function scopeFor(db: StashDB, f: CatalogueFilters): Promise<SceneScope> {
+export async function scopeFor(db: StashDB, f: CatalogueFilters, nowMs = Date.now()): Promise<SceneScope> {
   const scope: SceneScope = {};
   if (f.fromYear) scope.from = `${f.fromYear - 1}-12-31`;
+  if (f.recentDays !== undefined) scope.from = recentFrom(f.recentDays, nowMs);
   const ids = (list: ({ id: string } | null)[]) => list.flatMap((x) => (x?.id ? [x.id] : []));
   if (f.noTags?.length) {
     const tags = ids(await db.tagsNamed(f.noTags).catch(() => []));
@@ -514,8 +433,7 @@ interface Applied {
 
 async function apply({ host, run, changes, room, filters, prune, db, nowMs, upcoming }: ApplyContext): Promise<Applied> {
   const spent: Omit<Applied, "storeKept"> = { availabilityMs: 0, buildMs: 0, writeMs: 0, writes: 0, written: [], upserts: [] };
-  const kinds = host.kinds;
-  if (!kinds) throw new Error("kinds service missing: the manifest must declare the scene kind");
+  const kinds = kindsOf(host);
   let at = Date.now();
   // A Scene with a Local file is in the library whatever the owner's filters (it leaves when its
   // last Local file goes, `local/leave.ts`, or when StashDB deletes it, `local/deleted.ts`), and is
@@ -530,14 +448,29 @@ async function apply({ host, run, changes, room, filters, prune, db, nowMs, upco
   // first import, which has nothing to remove. The kept list itself is stored when the step is
   // done (`storeKept`).
   const split = await splitUpcoming(host.kv, changes.upserts, changes.deletes, held, { today: todayOf(nowMs), leftKept: run.leftKept ?? [], ...upcoming });
-  if (split.keptBack.length > 0 && run.kind !== "import") await kinds.delete(KIND, split.keptBack);
-  const upserts = split.write;
+  if (split.keptBack.length > 0 && run.kind !== "import") await deleteAll(host, split.keptBack);
+  // A Scope that is not whole (docs/stashdb-scopes/spec.md, "The sync when StashDB is not whole"):
+  // a Scene dated outside the Scope's date is written only when the Catalogue holds it (a lookup's,
+  // a Favourite's history's, a trending one, or one the Recent days left behind), and never removed
+  // for its date (#68: the removal task removes what a narrower Scope leaves out, keeping Touched
+  // Scenes). Each such id not held for a Local file is read from Ether (`held-item.ts`): a sync's
+  // changed Scenes, an edit's re-fetch, and a walk of every Scene a Tag or Studio left out makes ask
+  // without the date (`scopeSafe`); one held is written and judged without the date, one not held is
+  // neither written nor removed.
+  const inDate = scopeDateOf(filters, nowMs);
+  const heldDecides = inDate !== null;
+  const outsideIds = inDate === null ? [] : split.write.filter((s) => !held.has(s.id) && !inDate(s)).map((s) => s.id);
+  const inEther = heldDecides && outsideIds.length > 0 ? await heldSceneIds(host, outsideIds) : new Set<string>();
+  const upserts = inDate !== null ? split.write.filter((s) => held.has(s.id) || inEther.has(s.id) || inDate(s)) : split.write;
+  const outside = split.write.length - upserts.length;
+  if (outside > 0) run.counts.skipped = (run.counts.skipped ?? 0) + outside;
   spent.upserts = upserts;
   // The owner's filters: a Scene that fails is not written, and is removed if it was before.
-  const wanted = upserts.filter((s) => held.has(s.id) || keepScene(s, filters));
-  const unwanted = upserts.filter((s) => !held.has(s.id) && !keepScene(s, filters)).map((s) => s.id);
+  const keepBy = heldDecides ? withoutScopeDate(filters) : filters;
+  const wanted = upserts.filter((s) => held.has(s.id) || keepScene(s, keepBy));
+  const unwanted = upserts.filter((s) => !held.has(s.id) && !keepScene(s, keepBy)).map((s) => s.id);
   if (unwanted.length > 0) {
-    if (prune) await kinds.delete(KIND, unwanted);
+    if (prune) await deleteAll(host, unwanted);
     run.counts.skipped = (run.counts.skipped ?? 0) + unwanted.length;
   }
   const scenes = wanted.slice(0, room);
@@ -545,8 +478,7 @@ async function apply({ host, run, changes, room, filters, prune, db, nowMs, upco
   const available = await new ReleaseStore(host).availability(scenes.map((s) => s.id));
   spent.availabilityMs = Date.now() - at;
   at = Date.now();
-  // ... and carries the "has a Local file" mark (ticket 05), which Ether would drop with the write.
-  const items: KindItemInput[] = scenes.map((s) => (local.has(s.id) ? withLocalFile(sceneToItem(s, true, filters)) : sceneToItem(s, available.has(s.id), filters)));
+  const items: KindItemInput[] = scenes.map((s) => sceneItem(s, { available, local }, filters));
   spent.buildMs = Date.now() - at;
   let size = Math.max(1, Math.min(UPSERT_BATCH, run.batch ?? UPSERT_BATCH));
   // The Scenes Ether does not take, for the kept list: one kept back among them stays kept.
@@ -556,7 +488,7 @@ async function apply({ host, run, changes, room, filters, prune, db, nowMs, upco
     i += batch.length;
     const started = Date.now();
     try {
-      await kinds.upsert(KIND, batch);
+      await upsertScenes(host, batch);
       spent.writeMs += Date.now() - started;
       spent.writes++;
       const ms = Date.now() - started;
@@ -579,7 +511,7 @@ async function apply({ host, run, changes, room, filters, prune, db, nowMs, upco
       if (!isItemRejection(caught)) throw caught;
       for (const item of batch) {
         try {
-          await kinds.upsert(KIND, [item]);
+          await upsertScenes(host, [item]);
         } catch (each) {
           if (!isItemRejection(each)) throw each;
           run.counts.rejected = (run.counts.rejected ?? 0) + 1;
@@ -589,8 +521,6 @@ async function apply({ host, run, changes, room, filters, prune, db, nowMs, upco
     }
   }
   run.counts.upserted += items.length;
-  // Hidden Performers named by these Scenes are shown again (`performer-presence.ts`).
-  await noteScenePerformers(host, items).catch(() => undefined);
   spent.written = items;
   // A Scene StashDB destroys with a Local file (or a Missing one) is not kept for it: its files
   // become Local Scenes with its details, and its Viewers' history moves to them (`local/deleted.ts`).
@@ -598,7 +528,7 @@ async function apply({ host, run, changes, room, filters, prune, db, nowMs, upco
   const leftHidden = await deletedScenesLeave(host, db, changes.deletes, filters, nowMs);
   const deletes = changes.deletes.filter((id) => !leftHidden.has(id));
   if (deletes.length > 0) {
-    await kinds.delete(KIND, deletes);
+    await deleteAll(host, deletes);
     run.counts.deleted += deletes.length;
   }
   // Favourites do not exist yet (Phase 4); when they do, they follow these moves.
@@ -609,16 +539,27 @@ async function apply({ host, run, changes, room, filters, prune, db, nowMs, upco
   return { ...spent, storeKept: () => split.store([...cut, ...notTaken]) };
 }
 
-/** Whether a host call failed by running out of time. */
-export function isTimeout(caught: unknown): boolean {
-  return /deadline|timeout|timed out/i.test(caught instanceof Error ? caught.message : String(caught));
+/**
+ * Whether StashDB dates a Scene within the Scope: from its year on, or after the Recent days' date
+ * (`SceneScope.from`; none with 0 days). An undated Scene is within neither. Null on the whole.
+ */
+function scopeDateOf(filters: CatalogueFilters, nowMs: number): ((scene: StashScene) => boolean) | null {
+  const dateOf = (scene: StashScene) => scene.release_date ?? scene.production_date;
+  if (filters.recentDays !== undefined) {
+    const from = recentFrom(filters.recentDays, nowMs);
+    const days = filters.recentDays;
+    return (scene) => days > 0 && (dateOf(scene) ?? "") > from;
+  }
+  const year = filters.fromYear;
+  if (year) return (scene) => Number((dateOf(scene) ?? "").slice(0, 4)) >= year;
+  return null;
 }
 
 function describe(run: Run, limit: number): string {
   const c = run.counts;
   if (run.kind === "import" || (run.full && "walk" in (run.tasks[0] ?? {}) && (run.tasks[0] as { walk: string }).walk === "scenes")) {
     const of = limit > 0 ? Math.min(limit, run.sceneTotal ?? limit) : run.sceneTotal;
-    const verb = run.kind === "import" ? "Importing StashDB" : "Rewriting every Scene with new fields";
+    const verb = run.kind === "import" ? "Importing StashDB" : "Checking every StashDB Scene again";
     const slow = c.tooSlow ? ` (${n(c.tooSlow)} Ether could not write in time, kept as they were)` : "";
     return `${verb}: ${n(c.upserted)}${of !== null ? ` of ${n(of)}` : ""} Scenes${slow}`;
   }
@@ -634,7 +575,10 @@ function finish(state: CatalogueState, run: Run, now: string, filters: Catalogue
   state.filterKey = run.mixed ? MIXED_FILTER_KEY : filterKey(filters);
   if (isFullRun(run) || state.importLimit === undefined) state.importLimit = setting;
   state.lastFinished = now;
-  if (isFullRun(run)) state.fullFinished = now;
+  if (isFullRun(run)) {
+    state.fullFinished = now;
+    state.fullFilterKey = state.filterKey;
+  }
   if (isFullRun(run) && run.spent) state.lastBuild = { ...run.spent, finishedAt: Date.now() };
   state.lastError = null;
   state.run = null;
@@ -645,14 +589,14 @@ function finish(state: CatalogueState, run: Run, now: string, filters: Catalogue
 }
 
 /**
- * How many Scenes Ether holds for the add-on, by its own tally: the `total` of a `kinds.items`
+ * How many Scenes Ether holds for the plugin, by its own tally: the `total` of a `kinds.items`
  * page of one item (`KindItems`, `internal/pluginitems/store.go`; a sum over `plugin_item_tally`,
  * `countKindItems`, `sync.go`, v0.4.1). Local Scenes are among them, and a Scene removed is not.
  * Null when Ether does not say.
  *
  * The Scene counts cannot give this number (`stash/counts.ts`): a sync adds its new Scenes to them,
  * but the size they report stays the last walk's, and a Scene removed, or made by the folder scan,
- * is not followed until the next walk of every Scene. On live 2026-12-16 the Status page read
+ * is not followed until the next walk of every Scene or recount. On live 2026-12-16 the Status page read
  * 41,577, counted 16 hours before, beside Ether's 41,675.
  */
 async function countInEther(host: Host): Promise<number | null> {
@@ -684,32 +628,13 @@ export interface JobOptions {
   stashdb?: StashDB;
 }
 
-/** Ether's answer to `kinds.browse` and `kinds.visible` outside a frontend adapter request. */
-export const ADAPTER_ONLY = "requires an authenticated frontend adapter viewer";
-
-/**
- * The host as Ether serves it to a job: `kinds.browse` and `kinds.visible` refused, as Ether
- * refuses them without a frontend adapter viewer (`host_kinds.go` `KindBrowse`/`KindVisible`,
- * v0.3.17). Ether would refuse them anyway; refusing them here too means a test host that allows
- * them (MemoryHost with a browse attached) cannot hide a job that relies on them, as the first
- * Scene recount did (2026-11-22).
- */
-export function asJobHost(host: Host): Host {
-  const kinds = host.kinds;
-  if (!kinds || (!kinds.browse && !kinds.visible)) return host;
-  const refuse = (what: string) => () => {
-    throw new Error(`${what} ${ADAPTER_ONLY}`);
-  };
-  const job = Object.create(host) as Host;
-  Object.defineProperty(job, "kinds", { value: Object.assign(Object.create(kinds) as KindsService, { browse: refuse("kinds.browse"), visible: refuse("kinds.visible") }) });
-  return job;
-}
-
 /** One call of the catalogue job. Always answers; never throws for StashDB trouble. */
 export async function catalogueStep(given: Host, options: JobOptions = {}): Promise<JobStep> {
   const host = asJobHost(given);
   const now = options.now ?? (() => new Date().toISOString());
   const state = await readState(host);
+
+  const failingSince = state.lastError ? (state.lastError.since ?? state.lastError.at) : now();
 
   let db = options.stashdb;
   if (!db) {
@@ -731,26 +656,35 @@ export async function catalogueStep(given: Host, options: JobOptions = {}): Prom
   const filters = await readFilters(host);
   const showUpcoming = await readShowUpcoming(host);
   const setting = await readImportLimit(host);
+  // Read with the rest, before anything is written: a step that stops here has done nothing.
+  const ahead = await preparesAhead(host);
   if (!state.run) await dropOrphanTally(host).catch(() => false);
   const countsMeta = await readMeta(host.kv).catch(() => null);
   const counted = Boolean(countsMeta?.live || countsMeta?.next);
-  // Between runs, a Scene-count tally that is only an estimate is counted again from the plugin's
-  // own items in Ether (`counts.ts`, "A recount from Ether"), unless the run due is a walk of every
-  // Scene (which counts afresh anyway). The sync waits for it (about half an hour on a million
-  // Scenes) except while it waits to retry after a failure.
-  if (!state.run && recountDue(countsMeta, Date.parse(now()))) {
+  // Between runs, a Scene-count tally that is only an estimate, or no longer stands for every Scene
+  // in Ether, is counted again from the plugin's own items there (`counts.ts`, "A recount from
+  // Ether"), unless the run due is a walk of every Scene (which counts afresh anyway). The sync owed
+  // waits for an estimate's recount (about half an hour on a million Scenes) except while that waits
+  // to retry after a failure; the other kind begins after the sync. With no sync owed the task ends here.
+  const owed = await syncOwed(host, state, filters, Date.parse(now()));
+  const inEther = owed ? undefined : state.scenesInEther;
+  if (!state.run && recountDue(countsMeta, Date.parse(now()), inEther)) {
     const due = newRun(state, now(), filters, setting, counted);
     if (due.kind === "sync" && !due.full) {
       const kinds = host.kinds!;
       const list = async (cursor: string, limit: number) => kinds.items(KIND, cursor, limit);
-      const recount = await recountStep(host, list, now()).catch((caught) => ({ counted: 0, total: null, done: false, error: String(caught), retryInMs: null }));
-      if (recount) return { progress: recountProgress(recount), continueInMs: REQUEST_GAP_MS };
+      const recount = await recountStep(host, list, now(), { inEther }).catch((caught) => ({ counted: 0, total: null, done: false, error: String(caught), retryInMs: null }));
+      if (recount) {
+        // The integration card shows the counts' size.
+        if (recount.done) await publishStatus(host, "ok", state.lastFinished);
+        return !owed && (recount.done || recount.error !== undefined) ? { progress: recountProgress(recount), done: true } : { progress: recountProgress(recount), continueInMs: REQUEST_GAP_MS };
+      }
     }
   }
   const run = state.run ?? newRun(state, now(), filters, setting, counted);
   if (!state.run) await publishStatus(host, "loading", state.lastFinished);
   state.run = run;
-  if (filterKey(filters) !== (run.writtenWith ?? state.filterKey ?? "")) run.mixed = true;
+  if (filtersChanged(run.writtenWith ?? state.filterKey, filters)) run.mixed = true;
   // Set-up progress is noted as this job reaches it (`status/setup.ts`): a build under way here,
   // StashDB's answer about the key below, a finished build in `finishAndSave`.
   await noteSetup(host, "buildStarted");
@@ -759,10 +693,14 @@ export async function catalogueStep(given: Host, options: JobOptions = {}): Prom
   const limit = isFullRun(run) ? setting : 0;
   const walkingAll = onWalkOfEveryScene(run);
   if (restarted) delete run.spent;
-  if (walkingAll && (restarted || run.tally?.gen !== "next" || !countsMeta?.next)) {
-    // Count this walk's Scenes afresh; from partway when the add-on was updated during it.
-    await startTally(host.kv, run.cursor === null && run.counts.upserted === 0, expectedScenes(run, limit), now()).catch(() => undefined);
-    run.tally = { gen: "next", delta: emptyTally(), calls: 0 };
+  const counting = countsMeta?.next;
+  // Another's tally stands there when the Scene counts task took over meanwhile (`stashDbCounts`).
+  const anothers = counting?.recount !== undefined || (run.tally?.next !== undefined && run.tally.next !== counting?.at);
+  if (walkingAll && (restarted || run.tally?.gen !== "next" || !counting || anothers)) {
+    // Count this walk's Scenes afresh; from partway when the plugin was updated during it.
+    const at = now();
+    await startTally(host.kv, run.cursor === null && run.counts.upserted === 0, expectedScenes(run, limit), at).catch(() => undefined);
+    run.tally = { gen: "next", delta: emptyTally(expectedScenes(run, limit)), calls: 0, next: at };
   }
 
   const head = run.tasks[0];
@@ -770,7 +708,14 @@ export async function catalogueStep(given: Host, options: JobOptions = {}): Prom
     return finishAndSave(host, state, run, now(), filters, setting);
   }
   // The import scope StashDB filters: its Tag and Studio names as ids, once a run (`scopeSafe`).
-  if (!run.cursor && "walk" in head && head.walk === "scenes" && run.scope === undefined && hasScope(filters) && scopeSafe(state, run, filters)) run.scope = await scopeFor(db, filters);
+  // On Recent days only, a walk of every Scene asks with the Scope's date of the run's day
+  // (`recentFrom`): the date never removes a Scene through a walk, so it is always safe to ask with.
+  // A sync's changed Scenes are asked without it, so an edit to a held Scene the days left behind
+  // is applied (`apply` writes one outside the date only when held).
+  if (!run.cursor && "walk" in head && head.walk === "scenes" && run.scope === undefined) {
+    if (hasScope(filters) && scopeSafe(state, run, filters)) run.scope = await scopeFor(db, filters, Date.parse(now()));
+    else if (filters.recentDays !== undefined && isFullRun(run)) run.scope = { from: recentFrom(filters.recentDays, Date.parse(now())) };
+  }
   const cursor = run.cursor ?? cursorFor(head, run, state);
 
   let step;
@@ -779,7 +724,7 @@ export async function catalogueStep(given: Host, options: JobOptions = {}): Prom
     step = await walkStep(db, cursor);
   } catch (caught) {
     if (!(caught instanceof StashDBError)) throw caught;
-    state.lastError = { failure: caught.failure, message: caught.message, at: now() };
+    state.lastError = { failure: caught.failure, message: caught.message, at: now(), since: failingSince };
     if (caught.failure === "key_rejected") await noteKeyAnswer(host, false);
     run.cursor = cursor;
     if ((caught.failure === "unreachable" || caught.failure === "bad_response") && run.retries < MAX_RETRIES) {
@@ -823,7 +768,7 @@ export async function catalogueStep(given: Host, options: JobOptions = {}): Prom
     const batch = timedOut ? Math.max(1, Math.floor((before.batch ?? UPSERT_BATCH) / 4)) : before.batch;
     const again: Run = { ...before, cursor, retries: before.retries + 1, ...(batch !== undefined ? { batch } : {}), ...(timedOut ? { batchCap: batch } : {}) };
     state.run = again;
-    state.lastError = { failure: "ether", message, at: now() };
+    state.lastError = { failure: "ether", message, at: now(), since: failingSince };
     await writeState(host, state);
     if (again.retries <= MAX_RETRIES) {
       const wait = Math.min(300_000, 15_000 * 2 ** (again.retries - 1));
@@ -840,7 +785,7 @@ export async function catalogueStep(given: Host, options: JobOptions = {}): Prom
 
   const capped = isFullRun(run) && isSceneWalk && limit > 0 && run.counts.upserted >= limit;
   const walkEnds = !(step.next && !capped);
-  if (isSceneWalk) await countScenes(host, state, run, walkingAll, written, upserts, walkEnds, expectedScenes(run, limit), now(), recountCursor(countsMeta));
+  if (isSceneWalk) await countScenes(host, state, run, walkingAll, written, upserts, walkEnds, expectedScenes(run, limit), now(), countsMeta);
   // New Scenes from favourite Performers and Studios wait for the prewarm job (`prewarm-queue.ts`).
   // Not on the first import: every Scene is "new" then.
   const since = state.scenesSince;
@@ -855,7 +800,7 @@ export async function catalogueStep(given: Host, options: JobOptions = {}): Prom
     // queries (`stash/`), whose modules import this one.
     const { savedFilterCheck } = await import("../playback/prewarm-filters.ts");
     const savedFilters = savedFilterCheck(host, db, { performerIds: ITEM_SHAPE >= PERFORMER_IDS_SHAPE, featured: filters.list });
-    const queued = await queueForPrewarm(host.kv, scenes, PREWARM_PER_SYNC - (run.counts.queued ?? 0), Date.parse(now()), savedFilters);
+    const queued = await queueForPrewarm(host.kv, scenes, ahead ? PREWARM_PER_SYNC - (run.counts.queued ?? 0) : 0, Date.parse(now()), savedFilters);
     if (queued > 0) run.counts.queued = (run.counts.queued ?? 0) + queued;
   }
   if (walkingAll) {
@@ -880,7 +825,7 @@ export async function catalogueStep(given: Host, options: JobOptions = {}): Prom
     return finishAndSave(host, state, run, now(), filters, setting);
   }
   await writeState(host, state);
-  return { progress: `${describe(run, limit)}${timingNote(run)}`, continueInMs: REQUEST_GAP_MS };
+  return { progress: describe(run, limit), continueInMs: REQUEST_GAP_MS };
 }
 
 /** Calls between stores of the Scene counts' pending delta (`Run.tally`). */
@@ -908,7 +853,7 @@ async function countScenes(
   walkEnds: boolean,
   expected: number | null,
   now: string,
-  behindCursor: string | null = null,
+  meta: CountsMeta | null = null,
 ): Promise<void> {
   try {
     let items = written;
@@ -916,24 +861,29 @@ async function countScenes(
       const since = state.scenesSince;
       const fresh = new Set(scenes.filter((s) => since !== null && s.created > since).map((s) => s.id));
       items = written.filter((i) => fresh.has(i.id));
-      if (run.tally?.gen !== "live") run.tally = { gen: "live", delta: emptyTally(), calls: 0 };
+      const tallies = { ...(meta?.live ? { live: meta.live.at } : {}), ...(meta?.next ? { next: meta.next.at } : {}) };
+      // Counted anew since this run's last page, its Scenes so far among them: only those from here on are added.
+      if (run.tally?.gen !== "live" || (run.tally.live !== undefined && run.tally.live !== tallies.live)) run.tally = { gen: "live", delta: emptyTally(), calls: 0 };
+      else if (run.tally.next !== tallies.next) delete run.tally.behind;
+      delete run.tally.next;
+      Object.assign(run.tally, tallies);
+      const behindCursor = recountCursor(meta);
       // A recount between runs has read past these ids: it would miss them (`counts.ts`).
-      if (behindCursor !== null) tallyItems(items.filter((i) => i.id <= behindCursor), (run.tally.behind ??= emptyTally()));
+      if (behindCursor !== null) tallyItems(items.filter((i) => i.id <= behindCursor), (run.tally.behind ??= emptyTally(null)));
     }
     const tally = run.tally;
     if (!tally) return;
     tallyItems(items, tally.delta);
     tally.calls++;
-    if (tally.calls >= TALLY_FLUSH_CALLS || walkEnds) {
-      await flushTally(host, tally.gen, tally.delta, tally.gen === "next" ? expected : undefined);
-      tally.delta = emptyTally();
+    if (walkingAll && walkEnds) {
+      await promoteTally(host, run.counts.upserted, now, undefined, tally.delta);
+      delete run.tally;
+    } else if (tally.calls >= TALLY_FLUSH_CALLS || walkEnds) {
+      await flushTally(host, tally.gen, tally.delta, tally.gen === "next" ? expected : undefined, undefined, Date.parse(now));
+      tally.delta = tally.gen === "next" ? emptyTally(expected) : emptyTally();
       if (tally.behind) await flushRecounted(host, tally.behind);
       delete tally.behind;
       tally.calls = 0;
-    }
-    if (walkingAll && walkEnds) {
-      await promoteTally(host, run.counts.upserted, now);
-      delete run.tally;
     }
   } catch {
     // Storage full or unavailable: the counts wait for the next walk.
@@ -941,19 +891,19 @@ async function countScenes(
 }
 
 /** What a call of a recount says in the job's progress. */
-function recountProgress(r: RecountResult): string {
+export function recountProgress(r: RecountResult): string {
   const of = r.total !== null ? ` of ${n(r.total)}` : "";
   if (r.error) {
-    const next = r.retryInMs ? `trying again in ${Math.round(r.retryInMs / 60_000)} min` : "giving up; the counts stay estimates until the next full walk";
+    const next = r.retryInMs ? `trying again in ${Math.round(r.retryInMs / 60_000)} min` : "trying again in a day; the counts stay as they are until then";
     return `Recounting the Catalogue's Scenes from Ether failed at ${n(r.counted)}${of}: ${r.error}; ${next}`;
   }
   return r.done ? `Counted the Catalogue's ${n(r.counted)} Scenes again from Ether` : `Counting the Catalogue's Scenes again from Ether: ${n(r.counted)}${of}`;
 }
 
-/** ` (StashDB 8.1 s, availability 0.4 s, items 1.2 s, writes 17.3 s in 14)`: the last call's phases. */
-function timingNote(run: Run): string {
-  const t = run.timing;
-  if (!t) return "";
+/** "StashDB 8.1 s, availability 0.4 s, items 1.2 s, writes 17.3 s in 14": the phases of the run's last call, for Diagnostics; null before one. */
+export function lastCallTiming({ run }: Pick<CatalogueState, "run">): string | null {
+  const t = run?.timing;
+  if (!t) return null;
   const s = (ms: number) => `${(ms / 1000).toFixed(1)} s`;
-  return ` (StashDB ${s(t.fetchMs)}, availability ${s(t.availabilityMs)}, items ${s(t.buildMs)}, writes ${s(t.writeMs)} in ${t.writes})`;
+  return `StashDB ${s(t.fetchMs)}, availability ${s(t.availabilityMs)}, items ${s(t.buildMs)}, writes ${s(t.writeMs)} in ${t.writes}`;
 }

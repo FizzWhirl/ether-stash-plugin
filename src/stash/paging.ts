@@ -18,551 +18,35 @@
 // as sorted), with no facets, the filter applied here to each item's fields. A list is walked
 // when the Scene counts (`counts.ts`) put it above `WALK_FROM` Scenes and at least
 // `WALK_MIN_SHARE` of the Scenes walked; smaller lists, and the unfiltered library, go to Ether
-// with its exact total. A walk's count is an estimate from the counts' shares (`walkCount`, "Counts"
-// below), exact once the walk reaches the end.
+// with its exact total. A walk's count is an estimate from the counts' shares (`walkCount`,
+// `estimates.ts`), exact once the walk reaches the end.
 //
 // **Seeking.** Ether's cursors are its keyset in base64 JSON (`browseCursor`, v0.3.17). The
 // plugin writes one itself to start a walk at a date (a year's Scenes, newest first, without
 // walking the years after it), to put undated Scenes last when sorting oldest first and Scenes of
-// unknown length last when sorting shortest first (Ether sorts both as 0), and to start a random
-// page at a random date. If Ether ever refuses such a cursor,
+// unknown length last when sorting shortest first (Ether sorts both as 0), to start a page right
+// after the last Scene of the one before it (`afterScene`), and to start a random
+// page at places of the library (`random-scenes.ts`). If Ether ever refuses such a cursor,
 // the plugin stops writing them and pages as Ether does.
 
-import { ITEM_SHAPE } from "../catalogue/item.ts";
-import { readState } from "../catalogue/job.ts";
-import { KIND } from "../catalogue/kind.ts";
-import type { BrowseTotal, EtherBrowseQuery, Host, KindBrowseQuery, KindItemInput, KindPage } from "../host.ts";
-import { forEther, matcher } from "./browse-match.ts";
-import { instanceMemory } from "../instance-memory.ts";
-import { agesCounted, asksAge, countsKnowAge, rangesAsExclusions, writeAges } from "./age-query.ts";
-import { COUNTED_FIELDS, LENGTH_MAX, LENGTH_STEP, LOOK_FIELDS, parseSpan, readCounts, type SceneCounts } from "./counts.ts";
-import { hidingStamp, leavesHiddenOut } from "../local/hidden.ts";
-import { exactKey, knownCount, rememberCount, saveExact, viewerScope } from "./exact.ts";
+import type { BrowseTotal, Host, KindBrowseQuery } from "../host.ts";
+import { agesCounted, asksAge, countsKnowAge } from "./age-query.ts";
+import { matcher } from "./browse-match.ts";
+import { comparatorOf } from "./by-ids.ts";
+import type { SceneCounts } from "./counts.ts";
+import { inTime } from "./criteria.ts";
+import { countKey, dropLibrary, estimateScenes, exactCount, libraryHolds, libraryOf, positiveTerms, releasedRanges, scenesBetween, walkCount, WALK_FROM, type Library } from "./estimates.ts";
+import { rememberCount, saveExact } from "./exact.ts";
 import { fieldSortColumn, parseFieldSort } from "./field-sort.ts";
-import { forget, keep, recall, type Mode, type Position, type Remembered } from "./positions.ts";
-
-type Item = KindItemInput & { unavailable?: unknown };
+import { forget, keep, nearestPlace, recall, recallPlaces, scrollStamp, type Mode, type Position, type Remembered } from "./positions.ts";
+import { randomPage } from "./random-scenes.ts";
+import { browser, byIds, cursorAfter, cursors, excludedHits, learnRefPrefix, lessLeftOut, listsWith, MAX_BROWSE, refusedCursor, seekCursor, textRoom, textRows, unbase64url, type Browse, type Item, type LeftOut } from "./scene-browse.ts";
 
 /** The most Scenes one page may hold; Stash's `per_page: -1` ("all") is capped here too. */
 export const MAX_PER_PAGE = 1000;
 
-/**
- * Ether's bound on facet values in one browse, across `facets`, `allFacets` and `excludeFacets`
- * (`MaxBrowseFacetValues`, `pluginitems/limits.go`, v0.3.17); past it the browse fails.
- */
-export const MAX_FACET_VALUES = 256;
-
-/** Ether's largest browse page (`MaxBrowseLimit`, `pluginitems/limits.go`). */
-const MAX_BROWSE = 1000;
-
-/** A list estimated above this many Scenes is walked rather than browsed by its facets. */
-export const WALK_FROM = 20_000;
-
-/** …and only when at least this share of the Scenes walked matches (else a page walks too far). */
+/** A list above `WALK_FROM` is walked only when at least this share of the Scenes walked matches (else a page walks too far). */
 export const WALK_MIN_SHARE = 0.02;
-
-/** A Performer's Scenes, at most, as far as choosing how to ask (the most in StashDB is about 3,000). */
-const PERFORMER_SCENES = 3000;
-
-// ---------------------------------------------------------------------------------------------
-// Ether's cursors
-
-const B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
-
-/** Base64url without padding (Go's `RawURLEncoding`) of an ASCII string; QuickJS may lack `btoa`. */
-export function base64url(s: string): string {
-  let out = "";
-  for (let i = 0; i < s.length; i += 3) {
-    const a = s.charCodeAt(i);
-    const b = i + 1 < s.length ? s.charCodeAt(i + 1) : NaN;
-    const c = i + 2 < s.length ? s.charCodeAt(i + 2) : NaN;
-    out += B64[a >> 2];
-    out += B64[((a & 3) << 4) | (Number.isNaN(b) ? 0 : b >> 4)];
-    if (!Number.isNaN(b)) out += B64[((b & 15) << 2) | (Number.isNaN(c) ? 0 : c >> 6)];
-    if (!Number.isNaN(c)) out += B64[c & 63];
-  }
-  return out;
-}
-
-/**
- * An Ether cursor that starts a `released` browse at a date: descending, the Scenes released at
- * or before `value`; ascending, those at or after it. `after` breaks ties by item ref: " " keeps
- * every Scene of that date, "~" none of them. `column` is Ether's own name for the sort's column
- * (`normalizeSortField`): `idx` for a browse sorted by `index`, a Scene's length.
- */
-export function seekCursor(desc: boolean, value: number, after = " ", column: "released" | "idx" = "released"): string {
-  return base64url(JSON.stringify({ s: column, ...(desc ? { d: true } : {}), iv: value, r: after }));
-}
-
-/**
- * What an instance has learned of Ether's cursors: whether Ether takes the plugin's own (false
- * after it refused one, then never again), and its item refs before the Scene id
- * (`pk:<plugin>:<kind>:`), read from a cursor Ether wrote.
- */
-const cursors = instanceMemory(() => ({ seeking: true, refPrefix: null as string | null }));
-
-const refusedCursor = (caught: unknown) => /cursor/i.test(caught instanceof Error ? caught.message : String(caught));
-
-// ---------------------------------------------------------------------------------------------
-// Matching facets here, as Ether does: `browse-match.ts`
-
-const RANGE = /^(-?\d+)\.\.(-?\d+)$/;
-
-/** `etherOnly` of a query as the counts know it (`agesCounted`). */
-const uncounted = (q: KindBrowseQuery): boolean =>
-  Boolean(q.query || q.excludeQuery || Object.keys(q.empty ?? {}).length > 0 || (q.anyOf ?? []).some((g) => g.length > 0));
-
-/**
- * Whether only Ether can answer a query: a text search, text to leave out, a field asked empty or
- * set, or an any-of across fields. Such a list is never walked here or estimated from the counts.
- * An age asked of the Performers' numbers is not one: what is beside it is estimated
- * (`agesCounted`), and `matcher` reads the numbers.
- */
-export const etherOnly = (q: KindBrowseQuery): boolean => uncounted(agesCounted(q));
-
-
-// ---------------------------------------------------------------------------------------------
-// Estimates and counts
-//
-// **Counts match what paging returns** (decided 2026-11-22, plan §7 "Counts"): StashFlow pages
-// by `count`, so a count too high gives empty pages and one too low stops early. The tally only
-// *routes* a list (Ether or walk); the count reported is:
-//
-// - **Ether's exact total** for a list Ether answers (estimated at most `WALK_FROM`) and for the
-//   library itself (a browse with no facets reads Ether's own tally, so it is never walked).
-// - For a **walked** list, an estimate from the tally's *shares* (its sample, unscaled) times the
-//   Scenes they stand for: the library (Ether's total) for Tags, Studios, networks, years and
-//   Available; for the looks and ages only the Scenes written with item shape 4 so far
-//   (`Library.shaped`) while a rewrite runs. Values asked together are taken as independent;
-//   an excluded value takes away its overlap (Ether's exact count when that is cheap); "not
-//   Available" is the library less Ether's exact count of Available Scenes.
-// - Once a walk reaches the list's end, what it listed; a page past the end is empty and says so.
-//   An end far below the estimate (`END_CHECK_BELOW`) is Ether's count of the list instead.
-//
-// **A Rule changes the library without a word to the plugin** (live 2026-12-01: an Owner Rule left
-// 167,427 of 993,703 Scenes; for its first minute an instance still held 993,703, and a date list
-// walked then kept 16,120 as its count, which came back when the Rule was removed and Ether's total
-// was 993,703 again). So the library is held per Viewer, and before a list's count is kept as
-// exact (a walk's end far below its estimate, or a page Ether finished), and when a remembered
-// page's Scenes are no longer all there, Ether's total is asked again (`libraryHolds`): if it is
-// not the stamp's, the list is forgotten under that stamp and answered afresh under the library
-// as it is (`LibraryChanged`). In the minute after a Rule change a list may still count the old
-// size while it is walked; an end it meets far below that size is not kept under the old stamp.
-
-/** The Scenes the tally's shares stand for. */
-export interface Library {
-  /** Scenes in the library: Ether's total for a browse with no facets. */
-  scenes: number;
-  /** Scenes that carry the look fields (`LOOK_FIELDS`): all, except while a rewrite to shape 4 runs. */
-  shaped: number;
-  /**
-   * What an exact count holds for (`exact.ts`): Ether's library size and the catalogue job's last
-   * finished run. Absent for a library given by a caller (tests): counts are then not remembered.
-   */
-  stamp?: string;
-}
-
-const LIBRARY_TTL_MS = 60_000;
-/** A library as an instance holds it for a Viewer, and since when. */
-type HeldLibrary = { at: number; value: Library };
-/** The held libraries of this request's instance (`libraryOf`), per Viewer (Ether's total is what that Viewer's Rules leave). */
-const heldLibraries = instanceMemory(() => new Map<string, HeldLibrary>());
-
-/**
- * The library for these counts: Ether's total (cheap: its own tally), and how many Scenes have
- * the look fields (from the catalogue job's state). Remembered per instance and Viewer for a
- * minute: keyed by the `kinds` service, which is the same object for every request an instance
- * answers (the host object is new each request, `etherHost`), so a search does not pay a browse
- * and a state read for it on every page (2026-11-22, test/search-cost.test.ts). Per Viewer,
- * because Ether's total is what the Viewer's Rules leave (`appendVisibilityForViewer`,
- * internal/pluginitems/visibility.go). Nothing tells a plugin a Rule changed: a page that shows
- * the library is not the one held drops it at once (`LibraryChanged`).
- */
-export async function libraryOf(host: Host, counts: SceneCounts | null | undefined): Promise<Library> {
-  const viewer = viewerScope(host);
-  const held = heldLibraries(host).get(viewer);
-  if (held && Date.now() - held.at < LIBRARY_TTL_MS) return held.value;
-  let scenes = counts?.scenes ?? 0;
-  try {
-    // "exact": with no facets Ether reads it from its tally (free), and from v0.3.18 (ether#682)
-    // an unasked total may be left out.
-    const page = await browser(host)({ sort: "released:desc", limit: 1, total: "exact" });
-    if (typeof page.total === "number") scenes = page.total;
-  } catch {
-    // Ether unreachable: the tally's own size.
-  }
-  let shaped = scenes;
-  let finished = "?";
-  try {
-    const state = await readState(host);
-    finished = state.lastFinished ?? "";
-    if ((state.itemShape ?? 0) >= ITEM_SHAPE) shaped = scenes;
-    // A rewrite to shape 4 under way: the Scenes it has written so far have the looks.
-    else if (state.run && state.run.shape >= ITEM_SHAPE) shaped = Math.min(scenes, state.run.counts.upserted);
-    // A catalogue written with an older shape, and no rewrite: none has them.
-    else if (state.itemShape !== undefined || state.run) shaped = 0;
-  } catch {
-    // Unknown: as if every Scene had them.
-  }
-  const value = { scenes, shaped, stamp: `${scenes}|${finished}` };
-  heldLibraries(host).set(viewer, { at: Date.now(), value });
-  return value;
-}
-
-/**
- * Whether Ether's total for the Viewer is still `lib`'s: one browse, as `libraryOf` asks it (its
- * own tally with no Rule; with one, a count Ether keeps for a minute). Asked only before a list's
- * count is kept as exact, or when a remembered page lost Scenes.
- */
-async function libraryHolds(host: Host, lib: Library): Promise<boolean> {
-  try {
-    const page = await browser(host)({ sort: "released:desc", limit: 1, total: "exact" });
-    return page.total === undefined || page.total === lib.scenes;
-  } catch {
-    return true;
-  }
-}
-
-/** Forgets the Viewer's held library: the next `libraryOf` asks Ether again. */
-function dropLibrary(host: Host) {
-  heldLibraries(host).delete(viewerScope(host));
-}
-
-/** A library as the counts alone tell it (tests, and callers without a host). */
-const countsLibrary = (counts: SceneCounts): Library => ({ scenes: counts.scenes, shaped: counts.scenes });
-
-/**
- * Scenes with one value: the counts themselves when a whole walk was counted, else the sample's
- * share times the Scenes it stands for (the library, or for a look only the Scenes with looks).
- */
-export function valueEstimate(counts: SceneCounts, lib: Library, field: string, value: string): number {
-  const look = LOOK_FIELDS.has(field);
-  if (counts.coverage >= 1 && (!look || lib.shaped >= lib.scenes)) return counts.of(field, value);
-  return Math.round(counts.share(field, value) * (look ? lib.shaped : lib.scenes));
-}
-
-/**
- * Ether's exact count of a query's facets, remembered while the library is unchanged, per viewer,
- * across answers and instances (`exact.ts`). Asked only of a query estimated at most `WALK_FROM`
- * (Ether counts only its matches, but a host call is synchronous: they add up). Null when Ether
- * fails.
- */
-export async function exactCount(host: Host, q: KindBrowseQuery): Promise<number | null> {
-  const key = countKey(q, leavesHiddenOut(q) ? await hidingStamp(host.kv) : "");
-  const stamp = (await libraryOf(host, null)).stamp;
-  if (stamp) {
-    const known = await knownCount(host, stamp, key);
-    if (known.n !== undefined) return known.n;
-  }
-  try {
-    const page = await browser(host)({
-      ...(q.facets ? { facets: q.facets } : {}),
-      ...(q.allFacets ? { allFacets: q.allFacets } : {}),
-      ...(q.excludeFacets ? { excludeFacets: q.excludeFacets } : {}),
-      ...(q.anyGroups ? { anyGroups: q.anyGroups } : {}),
-      ...(q.anyOf ? { anyOf: q.anyOf } : {}),
-      ...(q.empty ? { empty: q.empty } : {}),
-      ...(q.excludeQuery ? { excludeQuery: q.excludeQuery } : {}),
-      // The ages asked travel on the query and are written out for Ether on the way (`forEther`).
-      ...(q.ages ? { ages: q.ages } : {}),
-      limit: 1,
-      // The count is the point: from v0.3.18 (ether#682) Ether leaves out a total not asked for.
-      total: "exact",
-    });
-    const n = page.total ?? page.items.length;
-    if (stamp) await rememberCount(host, stamp, key, n);
-    return n;
-  } catch {
-    return null;
-  }
-}
-
-/**
- * Scenes with a featured Performer of one of the ages `any` and none of the ages `none`, from the
- * tally's spans of ages (`counts.ts`, "Age ranges"). Exact for a Scene with one or two ages (97%
- * of the live library); one with more is taken to have an age of `any` when one lies between its
- * youngest and oldest, and its middle ages are not checked against `none`. Null when the tally
- * has no spans (counted before them).
- */
-export function agesCount(counts: SceneCounts, lib: Library, any: string[], none: string[] = []): number | null {
-  const spans = counts.keys("agespan");
-  if (spans.length === 0) return null;
-  const want = new Set(any.map(Number));
-  const wanted = [...want];
-  const not = new Set(none.map(Number));
-  let n = 0;
-  for (const key of spans) {
-    const span = parseSpan(key);
-    if (!span) continue;
-    const [lo, hi] = span;
-    if (not.has(lo) || not.has(hi)) continue;
-    if (!want.has(lo) && !want.has(hi) && !wanted.some((a) => a > lo && a < hi)) continue;
-    n += valueEstimate(counts, lib, "agespan", key);
-  }
-  return n;
-}
-
-/**
- * The key a count of `q` is remembered by (under the library's stamp): its facets, and what is
- * hidden when `q` leaves hidden items out (ticket 27's stamp, which a list's remembered pages are
- * checked against too). A count taken while other items were hidden is then never read again.
- */
-function countKey(q: KindBrowseQuery, hiding: string): string {
-  return hiding && leavesHiddenOut(q) ? `${exactKey(q)}|${hiding}` : exactKey(q);
-}
-
-/** A remembered count of a query (`exact.ts`): `n` exact, else `guess` from before the library changed. */
-export async function rememberedCount(host: Host, q: KindBrowseQuery, lib: Library): Promise<{ n?: number; guess?: number }> {
-  return lib.stamp ? knownCount(host, lib.stamp, exactKey(q)) : {};
-}
-
-/** The released ranges a query asks for (any of them), as [lo, hi] seconds; null when it asks none. */
-function releasedRanges(q: KindBrowseQuery): [number, number][] | null {
-  const ranges = (q.facets?.released ?? []).flatMap((r) => {
-    const m = RANGE.exec(r);
-    return m ? [[Number(m[1]), Number(m[2])] as [number, number]] : [];
-  });
-  return ranges.length > 0 ? ranges : null;
-}
-
-const YEAR_S = (y: number) => Date.UTC(y, 0, 1) / 1000;
-
-/** Scenes released in [lo, hi], from the per-year counts, a year's share by its days. */
-function scenesBetween(counts: SceneCounts, lo: number, hi: number, lib: Library = countsLibrary(counts)): number {
-  let n = 0;
-  const first = Math.max(1900, new Date(Math.max(lo, YEAR_S(1900)) * 1000).getUTCFullYear());
-  const last = Math.min(2100, new Date(Math.min(hi, YEAR_S(2101) - 1) * 1000).getUTCFullYear());
-  for (let y = first; y <= last; y++) {
-    const from = Math.max(lo, YEAR_S(y));
-    const to = Math.min(hi, YEAR_S(y + 1) - 1);
-    if (to < from) continue;
-    n += (valueEstimate(counts, lib, "year", String(y)) * (to - from + 1)) / (YEAR_S(y + 1) - YEAR_S(y));
-  }
-  return Math.round(n);
-}
-
-/** One field's values asked (any of them): at most `upper` Scenes (their sum), likely `likely` (their union). */
-interface Term {
-  upper: number;
-  likely: number;
-}
-
-/** Scenes these values of one field match (any of them), or null when it cannot be told. */
-function fieldEstimate(counts: SceneCounts, lib: Library, field: string, values: string[]): Term | null {
-  switch (field) {
-    case "stashId":
-      return { upper: values.length, likely: values.length };
-    case "performers":
-    case "featured":
-      return { upper: values.length * PERFORMER_SCENES, likely: values.length * PERFORMER_SCENES };
-    case "released": {
-      let n = 0;
-      for (const v of values) {
-        const m = RANGE.exec(v);
-        if (!m) return null;
-        n += scenesBetween(counts, Number(m[1]), Number(m[2]), lib);
-      }
-      return { upper: n, likely: n };
-    }
-    case "duration": {
-      // From the Scenes counted by length (`length`, steps of `LENGTH_STEP` seconds), a step
-      // partly inside the range counted in part.
-      const steps = counts.keys("length").map(Number).filter((s) => Number.isFinite(s));
-      if (steps.length === 0) return null;
-      let n = 0;
-      for (const v of values) {
-        const m = RANGE.exec(v);
-        if (!m) return null;
-        const lo = Number(m[1]);
-        const hi = Number(m[2]);
-        for (const s of steps) {
-          const end = s >= LENGTH_MAX ? Infinity : s + LENGTH_STEP - 1;
-          const inside = Math.min(hi, end) - Math.max(lo, s) + 1;
-          if (inside <= 0) continue;
-          const part = end === Infinity ? (hi >= s ? 1 : 0) : Math.min(1, inside / LENGTH_STEP);
-          n += valueEstimate(counts, lib, "length", String(s)) * part;
-        }
-      }
-      const total = Math.round(n);
-      return { upper: total, likely: total };
-    }
-    case "agesAll": {
-      // No field of a Scene: how `agesCounted` writes "no Featured Performer's age is unknown" for
-      // the estimate. It narrows nothing: the ages asked beside it are their own term, which
-      // already holds only Scenes with an age known. Estimated all the same, so the list is not
-      // sent to Ether ("age 18–19" probed 72,000 Scenes one by one there and passed the 30 s limit).
-      return { upper: lib.scenes, likely: lib.scenes };
-    }
-    default: {
-      if (!(COUNTED_FIELDS as readonly string[]).includes(field)) return null;
-      const each = values.map((v) => valueEstimate(counts, lib, field, v));
-      const upper = each.reduce((n, e) => n + e, 0);
-      if (field === "ages" && each.length > 1) {
-        const spans = agesCount(counts, lib, values);
-        if (spans !== null) return { upper, likely: Math.min(upper, spans) };
-      }
-      const base = LOOK_FIELDS.has(field) ? lib.shaped : lib.scenes;
-      if (each.length <= 1 || base <= 0) return { upper, likely: upper };
-      // Several values of one field (a Scene's Performers of several ages): their union.
-      const none = each.reduce((p, e) => p * (1 - Math.min(1, e / base)), 1);
-      return { upper, likely: Math.min(upper, Math.round(base * (1 - none))) };
-    }
-  }
-}
-
-/** A query's facets as terms: each `facets` field (any of its values), each `allFacets` value. */
-const positiveTerms = (q: KindBrowseQuery): [string, string[]][] =>
-  [
-    ...Object.entries(q.facets ?? {}).map(([f, v]) => [f, v] as [string, string[]]),
-    ...Object.entries(q.allFacets ?? {}).flatMap(([f, vs]) => vs.map((v) => [f, [v]] as [string, string[]])),
-    ...Object.entries(q.anyGroups ?? {}).flatMap(([f, gs]) => gs.map((g) => [f, g] as [string, string[]])),
-  ].filter(([, v]) => v.length > 0);
-
-/**
- * How many Scenes a query matches at most, from the Scene counts: the fewest any one of its
- * facets allows. Null when it cannot be told (no counts, a text search, a facet not counted).
- * It routes a list (Ether or walk); `walkCount` is what a walked list reports.
- */
-export function estimateScenes(asked: KindBrowseQuery, counts: SceneCounts | null | undefined, lib?: Library): number | null {
-  const q = agesCounted(asked);
-  if (!counts || uncounted(q)) return null;
-  const library = lib ?? countsLibrary(counts);
-  let est = library.scenes;
-  const positive = positiveTerms(q);
-  for (const [field, values] of positive) {
-    const e = fieldEstimate(counts, library, field, values);
-    if (e === null) return null;
-    est = Math.min(est, e.upper);
-  }
-  // Ages left out bound the list beside any other term, by the Scenes certain to have one: the
-  // age filter's "is empty" leaves out every age, and beside a Tag every Scene has it must still
-  // be the few Scenes it is, or a random order walks the whole library at random dates and misses
-  // them. Not by the ages' own counts added up: a Scene of two ages is in two of them (live,
-  // 2026-12-09: the sum passed the library, and "is empty" was estimated as none).
-  const noAges = (q.excludeFacets?.ages ?? []).filter((v) => v.trim() !== "");
-  const certain = noAges.length > 0 ? spansWithAge(counts, library, noAges) : null;
-  if (positive.length === 0) {
-    for (const [field, values] of Object.entries(q.excludeFacets ?? {})) {
-      if (field === "ages" && certain !== null) continue;
-      const e = fieldEstimate(counts, library, field, values);
-      if (e !== null && field !== "performers" && field !== "featured") est = Math.max(0, est - e.upper);
-    }
-  }
-  if (certain !== null) est = Math.min(est, Math.max(0, library.scenes - certain));
-  return est;
-}
-
-/**
- * Scenes certain to have a featured Performer of one of `ages`: their youngest or oldest is one
- * (the tally's spans, `agesCount`); a middle age is not known, so not counted. Null with no spans.
- */
-function spansWithAge(counts: SceneCounts, lib: Library, ages: string[]): number | null {
-  const spans = counts.keys("agespan");
-  if (spans.length === 0) return null;
-  const set = new Set(ages.map(Number));
-  let n = 0;
-  for (const key of spans) {
-    const span = parseSpan(key);
-    if (span && (set.has(span[0]) || set.has(span[1]))) n += valueEstimate(counts, lib, "agespan", key);
-  }
-  return n;
-}
-
-/**
- * Excluded values whose overlap one count asks Ether for, at most ("girls under 30" excludes
- * some 70 ages): the rest are estimated.
- */
-const MAX_EXACT_OVERLAPS = 3;
-
-/** Fields every Scene has exactly one value of: "this one" is the library less "the other". */
-const BINARY: Record<string, [string, string]> = { availability: ["yes", "no"], debuts: ["yes", "no"] };
-
-/**
- * The count a walked list reports (see above): its terms' likely sizes multiplied as shares of
- * the library, less each excluded value's overlap, never above the routing bound. `exact`
- * answers a query Ether counts cheaply (estimated at most `walkFrom`).
- */
-export async function walkCount(query: KindBrowseQuery, counts: SceneCounts, lib: Library, exact: (q: KindBrowseQuery) => Promise<number | null>, walkFrom = WALK_FROM): Promise<number> {
-  const q = agesCounted(query);
-  const N = lib.scenes;
-  const upper = estimateScenes(q, counts, lib) ?? N;
-  if (N <= 0) return upper;
-  // Ages asked, and ages excluded, as one term from the spans of ages when they were counted: a
-  // Scene's ages are not independent of each other ("girls under 30" excludes the other ages).
-  const anyAges = (q.facets?.ages ?? []).filter((v) => v.trim() !== "");
-  const noAges = (q.excludeFacets?.ages ?? []).filter((v) => v.trim() !== "");
-  const aged = anyAges.length > 0 || noAges.length > 0 || q.facets?.agesAll !== undefined;
-  let ages: number | null = null;
-  // (One age alone: its own count is exact.)
-  if (!q.allFacets?.ages && (anyAges.length > 1 || noAges.length > 0)) {
-    if (anyAges.length > 0) ages = agesCount(counts, lib, anyAges, noAges);
-    else {
-      const hit = agesCount(counts, lib, noAges);
-      ages = hit === null ? null : Math.max(0, N - hit);
-    }
-  }
-  const term = async (field: string, values: string[]): Promise<Term> => {
-    const e = fieldEstimate(counts, lib, field, values) ?? { upper: N, likely: N };
-    const pair = BINARY[field];
-    if (pair && values.length === 1 && pair.includes(values[0]!)) {
-      const other = pair[0] === values[0] ? pair[1] : pair[0];
-      const o = fieldEstimate(counts, lib, field, [other])!;
-      const n = o.upper <= walkFrom ? await exact({ facets: { [field]: [other] } }) : null;
-      return { upper: e.upper, likely: Math.max(0, N - (n ?? o.likely)) };
-    }
-    if (field === "ages" && ages !== null) return { upper: e.upper, likely: Math.min(e.upper, ages) };
-    return e;
-  };
-  // The positive terms as shares of the library, multiplied (taken as independent). The same
-  // arithmetic, in the same order, as an excluded value's overlap below, so "A and B" plus
-  // "A without B" is "A".
-  let x = N;
-  let bound = N;
-  let looks = false;
-  for (const [field, values] of positiveTerms(q)) {
-    const e = await term(field, values);
-    x = (x * Math.min(N, e.likely)) / N;
-    bound = Math.min(bound, e.upper);
-    looks ||= LOOK_FIELDS.has(field);
-  }
-  if (ages !== null && anyAges.length === 0) {
-    x = (x * Math.min(N, ages)) / N;
-    looks = true;
-  }
-  const base = Math.round(x);
-  let count = base;
-  let asked = 0;
-  for (const [field, values] of Object.entries(q.excludeFacets ?? {})) {
-    if (field === "ages" && ages !== null) continue;
-    // Scenes left out by id (a title put first): their overlap is the caller's (`excludedHits`).
-    if (field === "stashId") continue;
-    // Among a list that asks for a look, a look's share is of the Scenes that have looks.
-    const of = LOOK_FIELDS.has(field) && looks && lib.shaped > 0 ? lib.shaped : N;
-    const rest: number[] = [];
-    for (const value of values) {
-      const e = fieldEstimate(counts, lib, field, [value]);
-      if (e === null) continue;
-      // Not beside an age: `agesAll` is no field of a Scene for Ether to count, and the tally's
-      // spans of ages estimate the overlap.
-      if (!aged && Math.min(bound, e.upper) <= walkFrom && asked++ < MAX_EXACT_OVERLAPS) {
-        // Small enough for Ether to count the overlap exactly.
-        const all = { ...(q.allFacets ?? {}) };
-        all[field] = [...(all[field] ?? []), value];
-        const n = await exact({ ...(q.facets ? { facets: q.facets } : {}), allFacets: all });
-        if (n !== null) {
-          count -= n;
-          continue;
-        }
-      }
-      rest.push(Math.min(of, e.likely));
-    }
-    // One value: the same arithmetic as "all of" both, so the two add up. Several: together (a
-    // Scene with two of them is taken away once).
-    if (rest.length === 1) count -= Math.round((base * rest[0]!) / of);
-    else if (rest.length > 1) count -= Math.round(base * (1 - rest.reduce((p, e) => p * (1 - e / of), 1)));
-  }
-  return Math.max(0, Math.min(count, upper));
-}
 
 // ---------------------------------------------------------------------------------------------
 // Paging
@@ -591,13 +75,18 @@ interface Paging {
   undatedLast: boolean;
   /** The count, when Ether's total is not the list's. */
   count?: number;
-  /** Date order, newest first (else oldest): a page may end on a cursor written after its last Scene. */
-  dated?: boolean;
-  desc?: boolean;
+  /** The sort's column and direction: a page ends on a cursor written after its last Scene. */
+  sort: { col: string; desc: boolean };
   /** A walk: rows one call reads before Ether finishes the page (`finish`). */
   maxRows?: number;
   /** A walk: the list's own browse (its facets), to finish a page the walk could not fill cheaply. */
   finish?: KindBrowseQuery;
+  /** Scenes left out here, more than one browse can leave out (`LeftOut`); `keep` leaves them out too. */
+  leftOut?: LeftOut;
+  /** The places reached in the library as it was before are gone on from (`recallPlaces`): not of a scroll, or a list with no stamp. */
+  carries?: boolean;
+  /** When the answer is due: a list with Scenes left out is read on until its page is full, and refused past this. */
+  answerBy?: number;
 }
 
 /** Rows one call walks for a page, at most, before answering with what it found. */
@@ -630,61 +119,30 @@ export function walkFromForTest(n: number | undefined) {
   testWalkFrom = n;
 }
 
-type Browse = (q: KindBrowseQuery) => Promise<KindPage>;
-
-function browser(host: Host): Browse {
-  const browse = host.kinds?.browse;
-  // Ether refuses `kinds.browse` outside a viewer's request (in a job).
-  if (!browse) throw new Error("kinds.browse is unavailable here: only a viewer's request may browse");
-  return (q) => Promise.resolve(browse.call(host.kinds, KIND, forEther(q)));
-}
-
-const B64_INDEX = new Map([...B64].map((c, i) => [c, i]));
-
-/** Decodes base64url (ASCII content; QuickJS may lack `atob`). */
-function unbase64url(s: string): string {
-  let out = "";
-  let bits = 0;
-  let acc = 0;
-  for (const c of s) {
-    const v = B64_INDEX.get(c);
-    if (v === undefined) continue;
-    acc = (acc << 6) | v;
-    bits += 6;
-    if (bits >= 8) {
-      bits -= 8;
-      out += String.fromCharCode((acc >> bits) & 0xff);
-    }
-  }
-  return out;
-}
-
-/** Learns Ether's item ref prefix from a cursor it wrote after `last`. */
-function learnRefPrefix(host: Host, cursor: string | undefined, last: Item | undefined) {
-  const known = cursors(host);
-  if (known.refPrefix !== null || !cursor || !last) return;
-  try {
-    const r = (JSON.parse(unbase64url(cursor)) as { r?: unknown }).r;
-    if (typeof r === "string" && r.endsWith(":" + last.id) && r.startsWith("pk:")) known.refPrefix = r.slice(0, r.length - last.id.length);
-  } catch {
-    // Not Ether's encoding: pages carry on by skips.
-  }
+/**
+ * Where a page ends: right after its last Scene (a cursor of its sort value and ref), so the next page
+ * reads no row of this one again, and starts there whatever left, moved or came meanwhile. Null when
+ * no such cursor can be written: by the date added, which Ether does not give with a Scene, or by
+ * Ether's own cursors alone (`cursors`).
+ */
+function afterScene(host: Host, p: Paging, at: Position, last: Item): Position | null {
+  const { refPrefix, seeking } = cursors(host);
+  const cursor = refPrefix !== null && seeking ? cursorAfter(p.sort, last, refPrefix) : null;
+  return cursor === null ? null : { cursor, skip: 0, phase: at.phase };
 }
 
 /**
- * Where a page ends: right after its last Scene (a cursor of its date and ref, so the next page
- * reads no row of this one again) when the list is in date order and Ether's ref is known, else
- * the batch's cursor and how many of its matches were taken.
+ * Where a page ends part-way through a batch: after its last Scene, else the batch's cursor and how
+ * many of its matches were taken, which a Scene that leaves or joins that stretch puts out by one.
  */
-function after(host: Host, p: Paging, at: Position, last: Item, taken: number): Position {
-  const { refPrefix, seeking } = cursors(host);
-  if (p.dated && refPrefix !== null && seeking) return { cursor: seekCursor(p.desc ?? true, last.released ?? 0, refPrefix + last.id), skip: 0, phase: at.phase };
-  return { ...at, skip: at.skip + taken };
-}
+const after = (host: Host, p: Paging, at: Position, last: Item, taken: number): Position => afterScene(host, p, at, last) ?? { ...at, skip: at.skip + taken };
 
 /**
  * One page from a position: batches from Ether, the list's items kept, until the page is full,
- * the list ends, or `MAX_WALK_ROWS` / `WALK_BUDGET_MS` were spent. Returns the page, the next
+ * the list ends, or `MAX_WALK_ROWS` / `WALK_BUDGET_MS` were spent. With Scenes left out here
+ * (`leftOut`) those may be the next thousands of the list (the newest Scenes, played), so after a
+ * batch that did not fill the page a larger one is read, and only the answer's own time ends
+ * it: a short page would be taken for the list's end (`ListTooLong`). Returns the page, the next
  * page's position (null at the end) and Ether's total, asked of the dated batches as `want` says
  * (ether#682).
  */
@@ -695,24 +153,38 @@ async function collect(host: Host, browse: Browse, p: Paging, from: Position, li
   const until = Date.now() + WALK_BUDGET_MS;
   const maxRows = Math.min(p.maxRows ?? MAX_WALK_ROWS, MAX_WALK_ROWS);
   let total: number | undefined;
+  let finished: number | undefined;
+  const { leftOut } = p;
+  const listed = listsWith(leftOut);
+  const answerBy = p.answerBy ?? until;
+  let { batch } = p;
   for (;;) {
+    if (leftOut) inTime(answerBy, leftOut.ids.size);
     if (p.finish && at.phase === 1 && at.skip === 0 && items.length < limit && (read >= maxRows || Date.now() > until)) {
       // The walk has cost what Ether would: Ether lists the rest of the page from here, by the
       // list's facets (its matches after this cursor are the walk's), and counts the list.
       const need = limit - items.length;
-      const f = await browse({ ...p.finish, limit: need, ...(at.cursor ? { cursor: at.cursor } : {}), total: "exact" });
+      const f = await browse({ ...p.finish, limit: leftOut ? MAX_BROWSE : need, ...(at.cursor ? { cursor: at.cursor } : {}), total: "exact" });
       const got = f.items.filter((i) => !p.pastEnd(i, 1));
-      items.push(...got);
-      const finished = f.total;
-      if (got.length === f.items.length && f.nextCursor) return { items, next: { cursor: f.nextCursor, skip: 0, phase: 1 }, total, finished };
+      const usable = got.filter(listed);
+      items.push(...usable.slice(0, need));
+      finished = lessLeftOut(f.total, leftOut);
+      if (usable.length > need) return { items, next: after(host, p, at, items.at(-1)!, need), total, finished };
+      if (got.length === f.items.length && f.nextCursor) {
+        at = { cursor: f.nextCursor, skip: 0, phase: 1 };
+        // Scenes left out here leave room: Ether is asked on for it.
+        if (items.length < limit) continue;
+        return { items, next: at, total, finished };
+      }
       if (!p.undatedLast) return { items, next: null, total, finished };
       // Oldest first: the undated Scenes (few) are walked after the dated ones.
       at = { cursor: "", skip: 0, phase: 2 };
       if (items.length >= limit) return { items, next: at, total, finished };
       continue;
     }
-    const page = await browse({ ...p.base, limit: p.batch, ...(at.cursor ? { cursor: at.cursor } : {}), total: at.phase === 1 && total === undefined ? want : "none" });
-    if (at.phase === 1 && page.total !== undefined && want !== "none") total = page.total;
+    const page = await browse({ ...p.base, limit: batch, ...(at.cursor ? { cursor: at.cursor } : {}), total: at.phase === 1 && total === undefined ? want : "none" });
+    if (at.phase === 1 && page.total !== undefined && want !== "none") total = lessLeftOut(page.total, leftOut);
+    if (leftOut) batch = Math.min(MAX_BROWSE, Math.max(100, batch * 5));
     learnRefPrefix(host, page.nextCursor, page.items.at(-1));
     read += page.items.length;
     let ended = !page.nextCursor;
@@ -736,27 +208,40 @@ async function collect(host: Host, browse: Browse, p: Paging, from: Position, li
       }
       return { items, next: null, total };
     }
-    at = { cursor: page.nextCursor!, skip: 0, phase: at.phase };
+    // Full with the batch's last match: the rows after it are read again, for a Scene that comes among them.
+    if (!leftOut && take > 0 && items.length >= limit && items.at(-1) !== page.items.at(-1)) {
+      const next = afterScene(host, p, at, items.at(-1)!);
+      if (next) return { items, next, total };
+    }
+    // A batch smaller than the one that wrote the position may hold fewer than it skips.
+    at = { cursor: page.nextCursor!, skip: Math.max(0, at.skip - kept.length), phase: at.phase };
     if (items.length >= limit) return { items, next: at, total };
-    if (!(p.finish && at.phase === 1) && (read >= maxRows || Date.now() > until)) return { items, next: at, total };
+    if (!leftOut && !(p.finish && at.phase === 1) && (read >= maxRows || Date.now() > until)) return { items, next: at, total };
   }
 }
 
+/** Where `scenesCame` starts for the Scenes Ether added from this moment (seconds) on. */
+export const cameAfter = (seconds: number): string => seekCursor(false, seconds, " ", "added_at");
+
+/** What came to a list after a moment, a stretch of it. */
+export interface CameSince {
+  items: Item[];
+  /** Where the next stretch starts, and when what is there was added (seconds); null at the end. */
+  next: { cursor: string; at: number } | null;
+}
+
 /**
- * A page's Scenes again, from their ids: a browse of those ids (cheap: Ether reads only them), one
- * for each 256 of them, Ether's bound (a page holds up to 1,000: #36).
+ * The next `limit` Scenes of a list that Ether added after a moment (`cameAfter`, then `next`), first
+ * to last. Ether reads them within the list's own filter (its keyset is one more condition beside the
+ * facets, `Browse`, `pluginitems/browse.go`, v0.4.2-beta.10), so what else a sync adds costs nothing;
+ * a Scene written again keeps its time (`upsert_chunk.go`).
  */
-async function byIds(browse: Browse, ids: string[], sort: string | undefined): Promise<Item[] | null> {
-  if (ids.length === 0) return [];
-  const byId = new Map<string, Item>();
-  for (let at = 0; at < ids.length; at += MAX_FACET_VALUES) {
-    const part = ids.slice(at, at + MAX_FACET_VALUES);
-    const got = await browse({ facets: { stashId: part }, ...(sort ? { sort } : {}), limit: part.length, total: "none" });
-    for (const i of got.items) byId.set(i.id, i);
-  }
-  const out = ids.flatMap((id) => (byId.has(id) ? [byId.get(id)!] : []));
-  // A Scene gone (removed, or hidden by a Rule since): read the page again.
-  return out.length === ids.length ? out : null;
+export async function scenesCame(host: Host, query: KindBrowseQuery, after: string, limit: number, without: string[] = []): Promise<CameSince> {
+  const page = await browser(host)({ ...query, sort: "added:asc", cursor: after, limit, total: "none" });
+  const out = new Set(without);
+  const cursor = page.nextCursor;
+  const next = cursor ? { cursor, at: (JSON.parse(unbase64url(cursor)) as { iv?: number }).iv ?? 0 } : null;
+  return { items: page.items.filter((i) => !out.has(i.id)), next };
 }
 
 /**
@@ -777,6 +262,80 @@ class LibraryChanged extends Error {
  */
 const END_CHECK_BELOW = 0.5;
 
+/** Requests that kept Scenes into the lists they read (`listsGrew`); the host object is per request. */
+const grown = new WeakSet<object>();
+
+/**
+ * Says whether this request kept Scenes into the lists it reads (a ThePornDB Studio's next page,
+ * fetched within the request, `lookups/lookups.ts`): a remembered end before the page asked
+ * is then read again, as is a remembered page. Without it, a page past a list's end asks nothing.
+ */
+export function listsGrew(host: Host, grew: boolean): void {
+  if (grew) grown.add(host);
+  else grown.delete(host);
+}
+
+/** Browses a page may take before the places it reached are saved, so that one refused on the way goes on from there. */
+const SAVE_EVERY = 5;
+
+/**
+ * From the nearest place known to where the page asked starts, in as large reads as Ether gives, for
+ * a list Ether answers with nothing left out here: its rows are the list's. Stops short of the
+ * list's last page, which is read as any other.
+ */
+async function skipTo(browse: Browse, p: Paging, r: Remembered, page: number, limit: number, save: () => Promise<void>): Promise<void> {
+  const { known } = r;
+  let at = nearestPlace(known, page);
+  let most = Math.floor(MAX_BROWSE / limit);
+  let ends = false;
+  for (let reads = 1; at >= 0; reads++) {
+    const from = known[at]!;
+    const pages = Math.min(most, page - 1 - at);
+    // One page more is read as any other, with its count.
+    if (pages < (ends ? 1 : 2) || from.skip > 0 || from.phase !== 1) return;
+    const got = await browse({ ...p.base, limit: pages * limit, ...(from.cursor ? { cursor: from.cursor } : {}), total: "none" });
+    if (got.items.length < pages * limit || !got.nextCursor) {
+      // The list ends in these: up to its last page.
+      const whole = Math.ceil(got.items.length / limit) - 1;
+      if (ends || whole < 1) return;
+      ends = true;
+      most = whole;
+      continue;
+    }
+    at += pages;
+    known[at] = { cursor: got.nextCursor, skip: 0, phase: 1 };
+    if (ends) return;
+    if (reads % SAVE_EVERY === 0) await save();
+  }
+}
+
+/**
+ * A page of a list by its count as it is now, for one with no library stamp, or with places reached
+ * before the library changed (`Remembered.older`): `total` as Ether gives it (null: Ether is asked no total of such a list, `Paging.count`). Its places are Ether's cursors,
+ * each right after a Scene, so Scenes that came in before them leave the pages after with fewer than the count says,
+ * and a remembered end short of it. Read back from the end, as many Scenes as the page starts before
+ * it; from the list's top when no place that far back is known.
+ */
+async function pageByCount(host: Host, browse: Browse, p: Paging, known: Remembered["known"], page: number, limit: number, total: number | null): Promise<{ items: Item[]; total: number | null }> {
+  const offset = (page - 1) * limit;
+  // A walked list is Ether's to answer once Ether counted it.
+  const { finish, ...own } = p;
+  const whole: Paging = { ...own, batch: MAX_BROWSE, ...(finish ? { base: finish } : {}) };
+  if (total !== null) {
+    const want = total - offset;
+    if (want <= 0) return { items: [], total };
+    const end = known.indexOf(null);
+    let back = end - 1;
+    while (back > 0 && (!known[back] || (end - 1 - back) * limit < want)) back--;
+    if (back > 0) {
+      const { items, next } = await collect(host, browse, whole, known[back]!, Infinity, "none");
+      if (next === null && items.length >= want) return { items: items.slice(items.length - want).slice(0, limit), total };
+    }
+  }
+  const { items, next } = await collect(host, browse, whole, p.start(), offset + limit, "none");
+  return { items: items.slice(offset), total: total ?? items.length + (next ? 1 : 0) };
+}
+
 /**
  * The page asked, from the nearest remembered position (this instance's, or another's in KV).
  * `holds` is asked before a count far below the estimate, or Ether's, is kept as exact, and when a
@@ -784,7 +343,9 @@ const END_CHECK_BELOW = 0.5;
  * throws `LibraryChanged` when the library is not the stamp's.
  */
 async function pageOf(host: Host, browse: Browse, list: string, stamp: string, p: Paging, page: number, limit: number, mode: Mode, holds: () => Promise<void>): Promise<{ count: number; items: Item[]; ether: boolean }> {
-  const r: Remembered = (await recall(host, list, stamp, page)) ?? { stamp, known: [], total: 0, pages: new Map() };
+  let r: Remembered = (await recall(host, list, stamp, page)) ?? (p.carries ? await recallPlaces(host, list, stamp, page) : undefined) ?? { stamp, known: [], total: 0, pages: new Map() };
+  // Read from the top again, the list is as it is now, each page after the one before it.
+  if (page <= 1 && r.older) r = { stamp, known: [], total: 0, pages: new Map() };
   // No library stamp (a list with no facets, or no Scene counts): Ether's own cursors hold whatever
   // the library does, and its count is asked again with every page; a page is never served from
   // its remembered ids (a new Scene would not show).
@@ -793,15 +354,29 @@ async function pageOf(host: Host, browse: Browse, list: string, stamp: string, p
   if (p.count !== undefined && r.est === undefined) r.est = p.count;
   const known = r.known;
   known[0] = p.start();
+  // The list grew in this request: the page that ended it is read again, and its count asked again.
+  const end = known.indexOf(null);
+  if (grown.has(host) && end > 0 && end < page) {
+    known.length = end;
+    r.pages = new Map();
+    r.exact = false;
+    r.ether = false;
+  }
   let changed = false;
+  /** Whether this call read the list: its end, and Ether's total, are then as they are now. */
+  let current = false;
   let result: Item[] | null = null;
   const seen = r.pages.get(page);
-  if (seen && (known[page] !== undefined || seen.length < limit)) {
+  // The page a list ended on is read again, at the cost of reading it by its Scenes: what came at the end shows.
+  const lastAgain = seen !== undefined && seen.length < limit && p.count === undefined && Boolean(known[page - 1]);
+  if (seen && !lastAgain && (known[page] !== undefined || seen.length < limit)) {
     result = await byIds(browse, seen, p.base.sort);
     // A Scene removed reads the page again; a Rule changed reads the library again.
     if (result === null) await holds();
   }
   if (result === null) {
+    const save = () => keep(host, list, r, true);
+    if (r.mode !== "walk" && mode !== "walk" && !p.leftOut) await skipTo(browse, p, r, page, limit, save);
     let start = Math.max(1, page);
     while (start > 1 && known[start - 1] === undefined) start--;
     result = [];
@@ -816,6 +391,7 @@ async function pageOf(host: Host, browse: Browse, list: string, stamp: string, p
       // count Ether keeps across pages): the one held stands otherwise.
       const want: BrowseTotal = p.count !== undefined ? "none" : r.ether && stamp ? "cheap" : "exact";
       const got = await collect(host, browse, p, from, limit, want);
+      current = true;
       if (got.finished !== undefined) {
         // Ether finished the page: the list is Ether's from now on, with its exact count.
         await holds();
@@ -841,18 +417,45 @@ async function pageOf(host: Host, browse: Browse, list: string, stamp: string, p
       if (got.next === null && p.count !== undefined && !r.exact) {
         const listed = (at - 1) * limit + got.items.length;
         r.total = listed;
-        if (listed < (r.est ?? p.count) * END_CHECK_BELOW) {
-          await holds();
+        const short = listed < (r.est ?? p.count) * END_CHECK_BELOW;
+        if (short || r.older) {
+          if (short) await holds();
           if (p.finish) {
             const { sort: _s, cursor: _c, ...facets } = p.finish;
-            const n = (await browse({ ...facets, limit: 1, total: "exact" })).total;
+            const all = (await browse({ ...facets, limit: 1, total: "exact" })).total;
+            const n = lessLeftOut(all, p.leftOut);
             if (n !== undefined && n !== listed) r.ether = true;
             r.total = n ?? listed;
+          } else if (mode !== "walk") {
+            // Ether is asked no total of it: counted by reading it.
+            const all = await collect(host, browse, { ...p, batch: MAX_BROWSE }, p.start(), Infinity, "none");
+            if (!all.next) r.total = all.items.length;
           }
         }
         r.exact = true;
         changed = true;
       }
+      if (at < page && (at - start + 1) % SAVE_EVERY === 0) await save();
+    }
+    if (lastAgain && (result.length !== seen.length || result.some((i, at) => i.id !== seen[at]))) {
+      await holds();
+      r.pages.delete(page);
+    }
+    if (!stamp && page > 1 && result.length < limit) {
+      // Nothing says the library changed since the end was remembered: Ether's count of the list does.
+      if (!current && p.count === undefined) {
+        const { sort: _s, cursor: _c, ...facets } = p.base;
+        r.total = lessLeftOut((await browse({ ...facets, limit: 1, total: "exact" })).total, p.leftOut) ?? r.total;
+      }
+      if (p.count === undefined ? (page - 1) * limit + result.length < r.total : !current) {
+        const now = await pageByCount(host, browse, p, known, page, limit, p.count === undefined ? r.total : null);
+        if (now.items.length > result.length) result = now.items;
+        if (now.total !== null) r.total = now.total;
+      }
+    } else if (page > 1 && result.length < limit && (r.ether || r.exact) && (page - 1) * limit + result.length < r.total) {
+      // Ether counts more than lie before the end: they came above places reached before they did.
+      const now = await pageByCount(host, browse, p, known, page, limit, r.total);
+      if (now.items.length > result.length) result = now.items;
     }
     if (result.length > 0 && !r.pages.has(page)) {
       r.pages.set(page, result.map((i) => i.id));
@@ -879,6 +482,9 @@ function sortParts(q: KindBrowseQuery): { col: string; desc: boolean } {
   return { col: col || "released", desc: dir === "desc" };
 }
 
+/** A place in a list newest first: a release day (seconds), its first Scene; none, the list's own first; or where a read stopped. */
+export type Place = number | Position | undefined;
+
 /** What `findScenes` may use besides the query. */
 export interface PageOptions {
   /** The Scene counts, to tell a list Ether would answer slowly (`counts.ts`); absent, Ether answers all. */
@@ -900,6 +506,17 @@ export interface PageOptions {
    * remembered pages are checked against, so a Scene hidden or shown again is in the next list.
    */
   hiding?: string;
+  /** Scenes left out beyond what the query itself can leave out. */
+  leftOut?: LeftOut;
+  /** When the answer is due (`Paging.answerBy`). */
+  answerBy?: number;
+  /**
+   * The scroll the page belongs to (`scroll.ts`): its places hold for as long as it lasts, though the
+   * library grows as a source is asked, so a page starts where the one before it ended.
+   */
+  scroll?: string;
+  /** Newest first, `rows` Scenes from a place on, whatever is remembered of the list's pages (`Place`). */
+  from?: { place: Place; rows: number };
   /** The library was just read again after a page showed it changed (`LibraryChanged`): not again. */
   settled?: boolean;
 }
@@ -908,13 +525,19 @@ export interface PageOptions {
  * One page of a Stash Scene list, with Stash's 1-based page and total count: from Ether's browse
  * of the query when that is cheap, else walked (above). Oldest first lists undated Scenes last.
  */
-export async function findScenes(host: Host, query: KindBrowseQuery, page: number, perPage: number, options: PageOptions = {}): Promise<{ count: number; items: Item[] }> {
-  const out = await sceneList(host, query, page, perPage, options);
+export async function findScenes(host: Host, query: KindBrowseQuery, page: number, perPage: number, options: PageOptions = {}): Promise<{ count: number; items: Item[]; next?: Place | null }> {
+  let out = await sceneList(host, query, page, perPage, options);
+  // Nothing on a later page: its end may be remembered from before the library changed, which an
+  // instance learns within a minute (`libraryOf`). A scrolled list shows what came at its end itself.
+  if (out.items.length === 0 && page > 1 && out.lib?.stamp && !options.scroll && !(await libraryHolds(host, out.lib))) {
+    dropLibrary(host);
+    out = await sceneList(host, query, page, perPage, { ...options, library: undefined, settled: true });
+  }
   // A list Ether counted: its count is what a Tag's or Studio's row shows (`directory.ts`), so it
   // is remembered, free, for the next Tags page.
-  if (out.ether && out.lib?.stamp && !query.query && !query.excludeQuery && !query.level) await rememberCount(host, out.lib.stamp, countKey(query, options.hiding ?? ""), out.count);
+  if (out.ether && out.lib?.stamp && !query.query && !query.excludeQuery && !query.level && !options.leftOut && !options.scroll) await rememberCount(host, out.lib.stamp, countKey(query, options.hiding ?? ""), out.count);
   await saveExact(host);
-  return { count: out.count, items: out.items };
+  return { count: out.count, items: out.items, ...(out.next !== undefined ? { next: out.next } : {}) };
 }
 
 
@@ -928,18 +551,7 @@ export function chooseWalk(count: number, scope: number, limit: number): boolean
   return walkRows * WALK_READ_MS <= etherMs(count);
 }
 
-/** Excluded Scene ids (a title put first, `title-search.ts`) that the rest of a walked list would hold. */
-async function excludedHits(browse: Browse, query: KindBrowseQuery): Promise<number> {
-  const ids = query.excludeFacets?.stashId ?? [];
-  if (ids.length === 0) return 0;
-  const rest = { ...query, excludeFacets: { ...query.excludeFacets } };
-  delete rest.excludeFacets.stashId;
-  const keep = matcher(rest);
-  const got = await browse({ facets: { stashId: ids }, limit: ids.length, total: "none" });
-  return got.items.filter(keep).length;
-}
-
-async function sceneList(host: Host, query: KindBrowseQuery, page: number, perPage: number, options: PageOptions): Promise<{ count: number; items: Item[]; ether?: boolean; lib?: Library }> {
+async function sceneList(host: Host, query: KindBrowseQuery, page: number, perPage: number, options: PageOptions): Promise<{ count: number; items: Item[]; next?: Place | null; ether?: boolean; lib?: Library }> {
   const browse = browser(host);
   const limit = Math.max(1, Math.min(MAX_PER_PAGE, perPage < 0 ? MAX_PER_PAGE : perPage || 25));
   const walkFrom = options.walkFrom ?? testWalkFrom ?? WALK_FROM;
@@ -949,16 +561,17 @@ async function sceneList(host: Host, query: KindBrowseQuery, page: number, perPa
   const filtered = aged || positiveTerms(query).length > 0 || Object.values(query.excludeFacets ?? {}).some((v) => v.length > 0);
   const lib = counts && filtered && !query.query ? (options.library ?? (await libraryOf(host, counts))) : undefined;
   if (options.seed !== undefined && options.seed !== null) {
-    const random = await randomPage(host, browse, query, page, limit, options.seed, counts, lib, walkFrom, options.featured);
-    if (random) return random;
-    // No random order to be had in time: the page the list has newest first, its Scenes shuffled.
-    const newest = await sceneList(host, { ...query, sort: "released:desc" }, page, perPage, { ...options, seed: null });
-    return { count: newest.count, items: shuffle(newest.items, seeded((options.seed ^ Math.imul(page, 0x9e3779b1)) >>> 0)) };
+    const newest = () => sceneList(host, { ...query, sort: "released:desc" }, page, perPage, { ...options, seed: null });
+    return { ...(await randomPage(host, query, page, limit, options.seed, counts, lib, walkFrom, options, newest)), ...(lib ? { lib } : {}) };
   }
-  if (query.query) return { ...(await textPage(browse, query, page, limit, aged)), ether: false };
-  // Positions are shared between instances while the library is unchanged (a list with no facets
-  // keeps only Ether's own cursors, which need no stamp: its count comes free with every page).
-  const stamp = lib ? `${lib.stamp ?? "given"}${options.hiding ? `|${options.hiding}` : ""}` : "";
+  if (query.query && options.from) return textFrom(browse, query, options.from, options);
+  if (query.query) return { ...(await textPage(browse, query, page, limit, options)), ether: false };
+  // Positions are shared between instances while the library is unchanged (a list with no facets, or
+  // with no Scene counts, keeps only Ether's own cursors, which need no stamp: its count comes with
+  // every page, and tells when its end has moved, `pageByCount`). A scroll's are its own.
+  const holdsFor = options.scroll ? scrollStamp(options.scroll) : lib ? (lib.stamp ?? "given") : "";
+  const stamp = holdsFor && `${holdsFor}${options.hiding ? `|${options.hiding}` : ""}`;
+  const carries = Boolean(stamp) && !options.scroll;
   const { col, desc } = sortParts(query);
   const ranges = releasedRanges(query);
   const { seeking } = cursors(host);
@@ -980,18 +593,27 @@ async function sceneList(host: Host, query: KindBrowseQuery, page: number, perPa
   // A list's remembered positions are those of the way it is paged: one that begins past the zeros
   // must not take up positions kept from before it did (a length sort's, until 2026-11-29).
   // And a date list oldest first, kept as empty before Ether listed undated Scenes last (#128, #130).
-  const list = JSON.stringify({ query, limit, seeking, ...(col === "index" && undatedLast ? { pastZeros: true } : {}), ...(col === "released" && !desc ? { undatedLast: "ether" } : {}) });
+  const { leftOut, answerBy } = options;
+  const kept = listsWith(leftOut);
+  const list = JSON.stringify({ query, limit, seeking, ...(leftOut ? { leftOut: leftOut.key } : {}), ...(col === "index" && undatedLast ? { pastZeros: true } : {}), ...(col === "released" && !desc ? { undatedLast: "ether" } : {}) });
   // Whether the library is still the one this list's stamp names (no stamp, nothing is kept by it;
   // just read again, it is).
   const holds = async () => {
     if (lib?.stamp && !options.settled && !(await libraryHolds(host, lib))) throw new LibraryChanged();
   };
-  const run = async (p: Paging, mode: Mode): Promise<{ count: number; items: Item[]; ether?: boolean; lib?: Library }> => {
+  const { from } = options;
+  const run = async (p: Paging, mode: Mode): Promise<{ count: number; items: Item[]; next?: Place | null; ether?: boolean; lib?: Library }> => {
     try {
-      return { ...(await pageOf(host, browse, list, stamp, p, page, limit, mode, holds)), lib };
+      if (from) {
+        const { place, rows } = from;
+        const at: Position = typeof place === "object" ? place : { cursor: place !== undefined && seeking ? seekCursor(true, place) : "", skip: 0, phase: 1 };
+        const got = await collect(host, browse, { ...p, batch: Math.max(p.batch, Math.min(rows, MAX_BROWSE)), ...(leftOut ? { leftOut } : {}), ...(answerBy !== undefined ? { answerBy } : {}) }, at, rows, "none");
+        return { count: 0, items: got.items, next: got.next };
+      }
+      return { ...(await pageOf(host, browse, list, stamp, { ...p, carries, ...(leftOut ? { leftOut } : {}), ...(answerBy !== undefined ? { answerBy } : {}) }, page, limit, mode, holds)), lib };
     } catch (caught) {
       if (caught instanceof LibraryChanged) {
-        // Read the Viewer's library again, and walk the list afresh under it.
+        // Read the Viewer's library again, and the page under it, from the places reached.
         await forget(host, list, stamp);
         dropLibrary(host);
         return sceneList(host, query, page, perPage, { ...options, library: undefined, settled: true });
@@ -1011,7 +633,7 @@ async function sceneList(host: Host, query: KindBrowseQuery, page: number, perPa
   // tally of what is beside the age alone, and above `walkFrom` always walked, the age applied here.
   const ownCount = async (): Promise<number> => {
     const rest = counted.excludeFacets?.stashId ? { ...counted, excludeFacets: Object.fromEntries(Object.entries(counted.excludeFacets).filter(([f]) => f !== "stashId")) } : counted;
-    return Math.max(0, (await walkCount(rest, counts!, lib!, (q) => exactCount(host, q), walkFrom)) - (await excludedHits(browse, query)));
+    return lessLeftOut(Math.max(0, (await walkCount(rest, counts!, lib!, (q) => exactCount(host, q), walkFrom)) - (await excludedHits(browse, query))), leftOut);
   };
   const beside = aged && lib ? estimateScenes(agesCounted(query), counts, lib) : null;
   // Ages left out (the age filter's "is empty" leaves out every one): Ether lists them in well
@@ -1028,7 +650,7 @@ async function sceneList(host: Host, query: KindBrowseQuery, page: number, perPa
     walk = walkable && est !== null && est > walkFrom && est / Math.max(scope, est) >= WALK_MIN_SHARE;
     if (walk) {
       // How this list was paged before (any instance), else its estimate and the cheaper way.
-      const before = await recall(host, list, stamp, page);
+      const before = (await recall(host, list, stamp, page)) ?? (carries ? await recallPlaces(host, list, stamp, page) : undefined);
       if (before?.mode === "walk" && before.est !== undefined) count = before.est;
       else if (before?.mode === "plain" || before?.mode === "undated-last") walk = false;
       else {
@@ -1041,7 +663,8 @@ async function sceneList(host: Host, query: KindBrowseQuery, page: number, perPa
   if (walk) {
     const lo = seekRange ? Math.min(...ranges!.map((r) => r[0])) : 0;
     const hi = seekRange ? Math.max(...ranges!.map((r) => r[1])) : 0;
-    const keep = matcher(query);
+    const passes = matcher(query);
+    const keep = (item: Item) => kept(item) && passes(item);
     // Batches sized by the routing bound (the fewest any one facet allows). Sizing them by the
     // list's own, smaller share instead (fewer, larger browses: up to 1,000 rows) was tried on
     // 2026-11-22 and measured live at ~3 s a page for "redhead lesbian" and "stokings redhed",
@@ -1065,8 +688,7 @@ async function sceneList(host: Host, query: KindBrowseQuery, page: number, perPa
         },
         undatedLast,
         count,
-        dated: col === "released",
-        desc,
+        sort: { col, desc },
         // Walk until the page has cost what Ether's browse of the list would, then let Ether finish
         // it. Not a list with an age: Ether's browse of it is the slow one, and counts it slower.
         ...(ownTotal ? {} : { maxRows: Math.max(4 * batch, Math.ceil(etherMs(count ?? est ?? library) / WALK_READ_MS)), finish: query }),
@@ -1078,199 +700,139 @@ async function sceneList(host: Host, query: KindBrowseQuery, page: number, perPa
     return run(
       {
         base: query,
-        keep: () => true,
+        keep: kept,
         batch: limit,
         start: () => ({ cursor: pastZeros(), skip: 0, phase: 1 }),
         pastEnd: (item, phase) => phase === 2 && known(item),
         undatedLast: true,
         ...(ownTotal ? { count } : {}),
-        dated: false,
-        desc: false,
+        sort: { col, desc },
       },
       "undated-last",
     );
   }
-  return run({ base: query, keep: () => true, batch: limit, start: () => ({ cursor: "", skip: 0, phase: 1 }), pastEnd: () => false, undatedLast: false, ...(ownTotal ? { count } : {}), dated: col === "released", desc }, "plain");
+  return run({ base: query, keep: kept, batch: limit, start: () => ({ cursor: "", skip: 0, phase: 1 }), pastEnd: () => false, undatedLast: false, ...(ownTotal ? { count } : {}), sort: { col, desc } }, "plain");
 }
 
+/** Newest first, the order whose Scenes past a browse's 1,000 `newestText` can ask for. */
+const isNewest = (query: KindBrowseQuery): boolean => sortParts(query).col === "released" && sortParts(query).desc;
+
+/** A text search's Scenes in the order the query's sort asks, which Ether does not give them in. */
+const sorted = (query: KindBrowseQuery, items: Item[]): Item[] => [...items].sort(comparatorOf(query.sort ?? "released:desc", undefined));
+
 /**
- * A page of a text search. Ether answers one with no cursor (v0.3.17: `Search` takes a limit of
- * at most 1,000 and no cursor), in its own order (title matches first, then relevance; ties by
- * item ref), so page p is the first p pages of one browse, cut: Scenes past the first 1,000
- * cannot be reached, and the count says so (it was Ether's whole total, with page 2 empty).
+ * A page of a text search. Ether answers one best first whatever sort is asked, at most 1,000 Scenes and with no cursor
+ * (`adapterKindBrowse`, `internal/app/frontend_adapter.go`, v0.4.2-beta.10, passes its search neither `sort` nor `cursor`),
+ * so every Scene it gives is read and put in order here, then the page is cut. Of more than 1,000, the best are listed;
+ * newest first, the newest. The count says no more than can be reached (it was Ether's whole total, with page 2 empty).
+ * With Scenes left out here (`leftOut`) those are dropped first.
  *
- * With an age asked of the Performers' numbers (`aged`) Ether is asked for no total, as no list
- * with an age is: the count is what was read, which is one more than shown while more follow. On
- * live (2026-11-30, header of `age-query.ts`) such a search took 0.7 to 1.4 s, 6.7 s at worst.
+ * Ether is asked for no total: its count for a word with "under 25" took 30 s on live and failed the search while the
+ * page came back in 0.35 to 0.52 s (2026-11-30, 74b185d).
  */
-async function textPage(browse: Browse, query: KindBrowseQuery, page: number, limit: number, aged: boolean): Promise<{ count: number; items: Item[] }> {
+async function textPage(browse: Browse, query: KindBrowseQuery, page: number, limit: number, { leftOut, answerBy }: PageOptions): Promise<{ count: number; items: Item[] }> {
   const start = (Math.max(1, page) - 1) * limit;
-  const want = Math.min(MAX_BROWSE, start + limit);
   if (start >= MAX_BROWSE) return { count: MAX_BROWSE, items: [] };
-  if (aged) {
-    // One row more than the page, to say whether more follow.
-    const got = await browse({ ...query, limit: Math.min(MAX_BROWSE, want + 1), total: "none" });
-    return { count: got.items.length, items: got.items.slice(start, start + limit) };
+  let all: Item[];
+  let count: number;
+  if (isNewest(query) && !leftOut) {
+    const got = await newestText(browse, query, undefined, Math.min(MAX_BROWSE, start + limit), FIRST_LOOK);
+    all = [...got.items, ...got.best].slice(0, MAX_BROWSE);
+    count = got.ended ? all.length : MAX_BROWSE;
+  } else {
+    all = sorted(query, leftOut ? await textRows(browse, query, leftOut, answerBy) : (await browse({ ...query, limit: MAX_BROWSE, total: "none" })).items);
+    count = all.length;
   }
-  const got = await browse({ ...query, limit: want, total: "exact" });
-  const all = got.items;
-  const reachable = all.length < want ? all.length : Math.min(got.total ?? MAX_BROWSE, MAX_BROWSE);
-  return { count: Math.max(reachable, all.length), items: all.slice(start, start + limit) };
+  return { count, items: all.slice(start, start + limit) };
 }
 
-// ---------------------------------------------------------------------------------------------
-// Random order
+/** Before any release day, and after any (seconds). */
+const [NO_DAY, LAST_DAY] = [-99_999_999_999, 99_999_999_999];
 
-/** A small seeded generator (mulberry32). */
-export function seeded(seed: number): () => number {
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+/** The facets of a list asked only for the Scenes released from `lo` to `hi`, without `lo` those without a day too; null when a date it asks leaves none. */
+function releasedWithin(query: KindBrowseQuery, lo: number | null, hi = LAST_DAY): KindBrowseQuery["facets"] | null {
+  const [from, to] = [lo ?? NO_DAY, hi || NO_DAY];
+  const asked = releasedRanges(query);
+  // An undated Scene has 0 for its day, which no range finds (`pluginitems/browse.go`, v0.4.2-beta.10).
+  const released = asked
+    ? asked.flatMap(([a, b]) => (a <= to && b >= from ? [`${Math.max(a, from)}..${Math.min(b, to)}`] : []))
+    : [...(hi ? [`${from}..${to}`] : []), ...(lo === null ? ["0"] : [])];
+  return released.length > 0 ? { ...query.facets, released } : null;
+}
+
+/** Text browses one stretch of a search takes at most: every match, and with thousands of them the three or four ranges of days that hold the newest 1,000; one more for a range that held too many. */
+const MOST_TEXT_READS = 5;
+/** Matches a range of days is meant to hold: fewer than a browse gives, as how many there are is reckoned from a sample. */
+const RANGE_AIM = 700;
+/** Scenes of the sample the first range goes down to: a list's page (700 of 14,000 matches), and a scroll's at most. */
+const [FIRST_LOOK, MOST_LOOK] = [50, 200];
+
+/**
+ * A text search's Scenes newest first, at least `rows` of them from a day (seconds) back, that day's among them; all that
+ * follow when `ended`. Ether gives them best first alone, so every one is read and put in order here: the first `rows` it
+ * gives are not the newest, and which they are changes as Scenes are kept (2026-12-26, #208). Of more than a browse holds,
+ * the best 1,000 are a sample of the days, and the newest are asked for by range of days, one after the other: down to
+ * the sample's `look`th, then as far as the range before says about `RANGE_AIM` more go. Not beside an age, which Ether is
+ * slow to list with a range of days (`age-query.ts`): those are the best 1,000, in order.
+ *
+ * After `MOST_TEXT_READS` the best of the older ones follow (`best`), in order: fewer than there are, none twice. A list's
+ * pages are cut from the same Scenes when they give the same `look`.
+ */
+async function newestText(browse: Browse, query: KindBrowseQuery, from: number | undefined, rows: number, look: number): Promise<{ items: Item[]; best: Item[]; ended: boolean }> {
+  const read = async (lo: number | null, hi: number | undefined): Promise<Item[]> => {
+    const facets = lo === null && hi === undefined ? query.facets : releasedWithin(query, lo, hi);
+    return facets === null ? [] : sorted(query, (await browse({ ...query, ...(facets ? { facets } : {}), limit: MAX_BROWSE, total: "none" })).items);
   };
-}
-
-function shuffle<T>(list: T[], random: () => number): T[] {
-  const out = [...list];
-  for (let i = out.length - 1; i > 0; i--) {
-    const j = Math.floor(random() * (i + 1));
-    [out[i], out[j]] = [out[j]!, out[i]!];
-  }
-  return out;
-}
-
-/** The seed of a Stash random sort: `random_123` → 123; plain `random` changes every hour. */
-export function randomSeed(sort: string | null | undefined, now = Date.now()): number | null {
-  if (!sort || !/^random(_\d+)?$/.test(sort)) return null;
-  const m = /^random_(\d+)$/.exec(sort);
-  return m ? Number(m[1]) % 2 ** 32 : Math.floor(now / 3_600_000);
-}
-
-/** A list this small is shuffled whole (one browse); a larger one gets pages from random dates. */
-export const SHUFFLE_ALL_UPTO = 1000;
-
-/** Dates a random page samples from, and the most it tries while the page is short. */
-const JUMPS = 4;
-const MAX_JUMPS = 16;
-
-/**
- * A random second for a random page to seek to, in proportion to the Scenes each year has
- * (2026-11-23): spread evenly between the oldest and newest dates, most jumps landed in sparse
- * decades and found the same few Scenes, and pages of 40 came back with 31 or 10. Without a year
- * tally, evenly between the dates.
- */
-export function jumpDate(bounds: { lo: number; hi: number }, years: [number, number][], random: () => number): number {
-  const even = () => Math.floor(bounds.lo + random() * (bounds.hi - bounds.lo));
-  const total = years.reduce((n, [, c]) => n + c, 0);
-  if (total <= 0) return even();
-  let pick = random() * total;
-  let year = years[years.length - 1]![0];
-  for (const [y, c] of years) {
-    if ((pick -= c) < 0) {
-      year = y;
-      break;
+  // The Scenes a full browse gave of the days from `least` on, those of them in `items` (`at`), and how many matches those were (`held`).
+  let sample = await read(null, from);
+  if (sample.length < MAX_BROWSE || asksAge(query) || textRoom(query) === 0) return { items: sample, best: [], ended: true };
+  let [least, at, held]: [number | null, number, number] = [null, 0, 0];
+  const items: Item[] = [];
+  let hi = from;
+  for (let reads = 1; reads < MOST_TEXT_READS && (items.length < rows || items.at(-1)!.released === from); reads++) {
+    const upTo = at + (at > 0 ? Math.max(1, Math.floor((RANGE_AIM * at) / held)) : look);
+    // The days from `least` on held too many. Undated Scenes come last, and no range finds them alone: from the first of them on, the rest is asked for whole.
+    const day = sample.slice(at, upTo).filter((i) => i.released && i.released !== least).at(-1)?.released;
+    const lo: number | null = upTo < sample.length && day ? day : least;
+    const got = await read(lo, hi);
+    const full = got.length >= MAX_BROWSE;
+    if (full && !day && lo === null) return { items: [...items, ...got], best: [], ended: true };
+    if (full && got[0]!.released !== lo) {
+      if (at > 0) look = MAX_BROWSE / 2;
+      [sample, least, at, held] = [got, lo, 0, 0];
+      continue;
     }
+    // Of a day with more than a browse holds, the best.
+    items.push(...got);
+    if (lo === null) return { items, best: [], ended: true };
+    held += got.length;
+    at = sample.findIndex((i) => (i.released ?? 0) < lo);
+    if (at < 0) at = sample.length;
+    hi = lo - 1;
   }
-  const start = Date.UTC(year, 0, 1) / 1000;
-  const end = Date.UTC(year + 1, 0, 1) / 1000;
-  const lo = Math.max(start, bounds.lo);
-  const hi = Math.min(end, bounds.hi + 1);
-  return hi > lo ? Math.floor(lo + random() * (hi - lo)) : even();
+  return { items, best: sample.slice(at), ended: false };
 }
 
-/** The library's oldest and newest release dates, for random pages (per instance, an hour). */
-const spans = instanceMemory(() => ({ span: null as { lo: number; hi: number; at: number } | null }));
-
-async function dateSpan(host: Host, browse: Browse): Promise<{ lo: number; hi: number } | null> {
-  const held = spans(host);
-  if (held.span && Date.now() - held.span.at < 3_600_000) return held.span;
-  const [newest, oldest] = await Promise.all([
-    browse({ sort: "released:desc", limit: 1, total: "none" }),
-    // Undated Scenes come last (v0.4.1-beta.4).
-    browse({ sort: "released:asc", limit: 1, total: "none" }),
-  ]);
-  const hi = newest.items[0]?.released;
-  const lo = oldest.items[0]?.released;
-  if (!hi || !lo || hi <= lo) return null;
-  held.span = { lo, hi, at: Date.now() };
-  return held.span;
-}
-
-/**
- * A page in random order, the same for the same seed and page. A list of up to
- * `SHUFFLE_ALL_UPTO` Scenes (or one Ether answers cheaply and no larger) is read once and
- * shuffled, so its pages never repeat a Scene; a larger one takes each page from `JUMPS` random
- * dates (a seek each, years weighted by their Scenes: `jumpDate`), topped up by more jumps, up to
- * `MAX_JUMPS`, while the page is short; a Scene can come again on a later page. Only the first
- * `SHUFFLE_ALL_UPTO` Scenes of a list Ether must filter itself are shuffled. Null for a list with
- * an age that neither way answers in time, which the caller pages newest first.
- */
-async function randomPage(
-  host: Host,
-  browse: Browse,
-  query: KindBrowseQuery,
-  page: number,
-  limit: number,
-  seed: number,
-  counts: SceneCounts | null | undefined,
-  lib: Library | undefined,
-  walkFrom: number,
-  featured: string[] | undefined,
-): Promise<{ count: number; items: Item[] } | null> {
-  const base: KindBrowseQuery = { ...query, sort: "released:desc" };
-  const aged = asksAge(query);
-  // The query as the Scene counts know it: an age that is the Featured Performers' is estimated
-  // and counted from the tally, as any facet is; another's narrows no estimate, so it is no jump's.
-  const counted = agesCounted(query, featured);
-  const tallied = !aged || countsKnowAge(query, featured);
-  const est = lib && tallied ? estimateScenes(counted, counts, lib) : null;
-  const library = lib?.scenes ?? 0;
-  const filtered = aged || Object.keys(query.facets ?? {}).length + Object.keys(query.allFacets ?? {}).length + Object.keys(query.excludeFacets ?? {}).length > 0;
-  const walkable = !etherOnly(query) && (!filtered || (est !== null && library > 0 && est > walkFrom && est / library >= WALK_MIN_SHARE));
-  // An age beside a Tag, Performer or Studio of many Scenes is one Ether does not list in time
-  // (`sceneList`), and jumps too sparse to meet it would come back empty: the list's own page.
-  if (aged && !walkable && lib && positiveTerms(query).length > 0 && (estimateScenes(agesCounted(query), counts, lib) ?? 0) > walkFrom) return null;
-  const bounds = walkable && cursors(host).seeking ? await dateSpan(host, browse).catch(() => null) : null;
-  if (!bounds) {
-    // Read once (up to 1,000) and shuffle: every page of this seed is a slice of the same order.
-    const all = await browse({ ...base, limit: SHUFFLE_ALL_UPTO, total: "none" });
-    const order = shuffle(all.items, seeded(seed));
-    const start = (Math.max(1, page) - 1) * limit;
-    // Only what was read can be paged: past 1,000 the count says so.
-    return { count: order.length, items: order.slice(start, start + limit) };
+/** A text search newest first from a place on. It has no cursor to go on by: the next read begins again with the last Scene's day. */
+async function textFrom(browse: Browse, query: KindBrowseQuery, { place, rows }: { place: Place; rows: number }, { leftOut, answerBy }: PageOptions): Promise<{ count: number; items: Item[]; next: Place | null }> {
+  const from = typeof place === "number" ? place : undefined;
+  if (leftOut) {
+    const facets = from === undefined ? query.facets : releasedWithin(query, null, from);
+    if (facets === null) return { count: 0, items: [], next: null };
+    return { count: 0, items: sorted(query, await textRows(browse, { ...query, ...(facets ? { facets } : {}) }, leftOut, answerBy)), next: null };
   }
-  const random = seeded((seed ^ Math.imul(page, 0x9e3779b1)) >>> 0);
-  const keep = matcher(query);
-  const share = filtered && est !== null ? est / library : 1;
-  const per = Math.ceil(limit / JUMPS);
-  const batch = Math.min(MAX_BROWSE, Math.max(per, Math.ceil((per / share) * 1.25)));
-  const found = new Map<string, Item>();
-  let total: number | undefined;
-  const yearly = await readCounts(host, ["year"]).catch(() => null);
-  const years = (yearly?.keys("year") ?? [])
-    .map((y) => [Number(y), yearly!.of("year", y)] as [number, number])
-    .filter(([y, c]) => Number.isInteger(y) && c > 0)
-    .sort((a, b) => a[0] - b[0]);
-  for (let j = 0; j < MAX_JUMPS && found.size < limit; j++) {
-    const at = jumpDate(bounds, years, random);
-    // No facets: the library's total, free from Ether's tally, is the count of an unfiltered list.
-    const got = await browse({ sort: "released:desc", limit: batch, cursor: seekCursor(true, at), total: !filtered && total === undefined ? "exact" : "none" });
-    total ??= got.total;
-    // Past the first `JUMPS`, a jump only tops the page up.
-    for (const item of got.items.filter(keep).filter((i) => !found.has(i.id)).slice(0, j < JUMPS ? per : limit - found.size)) found.set(item.id, item);
-  }
-  const items = shuffle([...found.values()], random).slice(0, limit);
-  const count = filtered && counts && lib ? await walkCount(counted, counts, lib, (q) => exactCount(host, q), walkFrom) : (total ?? library);
-  return { count, items };
+  const { items, best, ended } = await newestText(browse, query, from, rows, Math.min(rows, MOST_LOOK));
+  if (ended) return { count: 0, items, next: null };
+  // None whole past the place: the best go on from it.
+  const all = items.length > 0 && items.at(-1)!.released !== from ? items : [...items, ...best];
+  const next = all.at(-1)?.released ?? 0;
+  return { count: 0, items: all, next: all.length > 0 && next !== from ? next : null };
 }
 
 /**
- * A page of Scenes in the order the Viewer's history gives (`ScenePlan.order`): Ether returns them
- * in one browse (by `stashId`: at most 256 less the filter's other facet values), the rest of the
- * filter applied, and they are put back in that order here.
+ * A page of Scenes in the order a plan gives (`ScenePlan.order`), few enough for one browse (by
+ * `stashId`: at most 256 less the filter's other facet values; more go by `pageAmong`): Ether
+ * returns them, the rest of the filter applied, and they are put back in that order here.
  */
 export async function findScenesInOrder(host: Host, query: KindBrowseQuery, order: string[], page: number, perPage: number): Promise<{ count: number; items: Item[] }> {
   const browse = browser(host);

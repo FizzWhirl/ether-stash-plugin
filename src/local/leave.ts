@@ -3,38 +3,43 @@
 // Tag and Studio exclusions say (`catalogue/job.ts` `apply` never removes it), and Available. When
 // its last Local file goes (removed, Ignored, or Missing past the wait) the import's rules apply
 // again: a Scene they leave out is removed from Ether, and one they keep is written again with its
-// Releases' Available state alone.
+// Releases' Available state alone. The Scope's date (the year) is no such rule here, as in every walk
+// of the Catalogue: the Scene stays, and the removal task judges it (`scope/removal.ts`), which keeps
+// one a Viewer played whatever its date.
 //
 // Every way a file stops being a Scene's Local file ends here: `removeLocalFile` for a file
 // removed from the library (by hand, or Missing past the wait: ticket 08), and `localFileLeft` for
 // a file whose record now says something else (a scan re-reading it, Ignored: ticket 10).
 //
-// The Scene is fetched from StashDB by id, as the import's own query never returns an excluded
+// The Scene is fetched by id from its own Catalogue source (StashDB or ThePornDB), as the import's own query never returns an excluded
 // one. A fetch that fails leaves the Scene as it is and keeps its id: the next scan tries again
-// (`retryLeaving`).
+// (`retryLeaving`). The scan notes the id before it writes the file's record (`noteLeaving`): stopped
+// before the Scene was written again, only the note says it was the file's.
 //
 // **Missing files (ticket 08).** A file Missing but not yet past the wait still holds its Scene in
 // the library: a StashDB Scene is written again without the Local file's Available (never removed
 // for the import's exclusions), and a Local Scene is kept (the scan hides it). A Local Scene whose
-// last file is removed, with none Missing, goes from Ether; its Watch history stays in the add-on's
+// last file is removed, with none Missing, goes from Ether; its Watch history stays in the plugin's
 // store, so the same file found again (same contents, same id) brings it back.
 
-import { keepScene, readFilters } from "../catalogue/filters.ts";
-import { sceneToItem } from "../catalogue/item.ts";
-import { isLocalSceneId } from "../catalogue/scene-id.ts";
-import { KIND } from "../catalogue/kind.ts";
+import { deleteScenes } from "../catalogue/scene-writes.ts";
+import { keepScene, readFilters, withoutScopeDate } from "../catalogue/filters.ts";
+import { isLocalSceneId, sourceOfId } from "../catalogue/scene-id.ts";
+import { KIND, kindsOf } from "../catalogue/kind.ts";
+import { rewriteHeld, withTagsOf, writeScene } from "../catalogue/write-scenes.ts";
 import type { Host } from "../host.ts";
+import { kvRecords } from "../kv-records.ts";
 import { ReleaseStore } from "../playback/store.ts";
-import type { StashDB } from "../stashdb/client.ts";
-import { kindsOf } from "./scenes.ts";
+import type { CatalogueSources } from "../catalogue/sources.ts";
+import type { StashScene } from "../stashdb/client.ts";
 import { LocalFileStore } from "./store.ts";
 
-/** Scenes whose last Local file went but whose StashDB fetch failed: tried again next scan. */
+/** Scenes a Local file is leaving, or whose last one went and whose fetch failed: tried again as a scan ends. */
 const LEAVING_KEY = "local/leaving";
 
 export interface LeaveOptions {
-  /** StashDB, to fetch the Scene by id; without it the Scene waits in the retry list. */
-  stashdb?: StashDB | null;
+  /** The install's Catalogue sources, to fetch the Scene by id; without its source the Scene waits in the retry list. */
+  sources?: CatalogueSources | null;
   /** Scenes that still have a Missing file; read from the store when not given. */
   missing?: Set<string>;
 }
@@ -51,52 +56,47 @@ async function heldByMissing(host: Host, sceneId: string, options: LeaveOptions)
   return (await new LocalFileStore(host.kv).scenesWithMissing([sceneId])).has(sceneId);
 }
 
-async function readLeaving(host: Host): Promise<string[]> {
-  try {
-    const raw = await host.kv.get(LEAVING_KEY);
-    const ids = raw ? (JSON.parse(raw) as unknown) : [];
-    return Array.isArray(ids) ? ids.filter((id): id is string => typeof id === "string") : [];
-  } catch {
-    return [];
-  }
-}
+const leavingKept = kvRecords<string[]>((v) => Array.isArray(v) && v.every((id) => typeof id === "string"), () => [], { dropEmpty: true });
 
-async function writeLeaving(host: Host, ids: string[]): Promise<void> {
-  if (ids.length > 0) await host.kv.put(LEAVING_KEY, JSON.stringify(ids));
-  else await host.kv.delete(LEAVING_KEY);
-}
-
-/** Bring one Scene back under the import's rules; false when StashDB could not be asked. */
+/** Bring one Scene back under the import's rules, a Local Scene with no file left out of Ether; false when its Catalogue source could not be asked. */
 async function reapply(host: Host, sceneId: string, options: LeaveOptions): Promise<boolean> {
   if ((await new LocalFileStore(host.kv).forScene(sceneId)).length > 0) return true;
-  const db = options.stashdb;
-  if (!db) return false;
+  if (isLocalSceneId(sceneId)) {
+    if (!(await heldByMissing(host, sceneId, options))) await deleteScenes(host, [sceneId]);
+    return true;
+  }
+  const source = options.sources?.forId(sceneId);
+  if (!source) return false;
   let scene;
   try {
-    scene = await db.scene(sceneId);
+    scene = await source.scene(sceneId);
   } catch {
     return false;
   }
   const filters = await readFilters(host);
-  if (!scene || scene.deleted || (!keepScene(scene, filters) && !(await heldByMissing(host, sceneId, options)))) {
-    await kindsOf(host).delete(KIND, [sceneId]);
+  const byMissing = await heldByMissing(host, sceneId, options);
+  const keeps = (s: StashScene | null) => !!s && !s.deleted && (byMissing || keepScene(s, withoutScopeDate(filters)));
+  if (sourceOfId(sceneId) === "theporndb") {
+    // One not held has nothing to leave, and one Merged into StashDB's meanwhile stays, hidden.
+    const available = (await new ReleaseStore(host).availability([sceneId])).has(sceneId);
+    if ((await rewriteHeld(host, sceneId, { available, local: false }, { keeps: (held) => keeps(scene && withTagsOf(held, scene)) })) !== "leftOut") return true;
+  } else if (scene && keeps(scene)) {
+    await writeScene(host, scene, { filters, local: new Set() });
     return true;
   }
-  const available = (await new ReleaseStore(host).availability([sceneId])).has(sceneId);
-  await kindsOf(host).upsert(KIND, [sceneToItem(scene, available, filters)]);
+  await deleteScenes(host, [sceneId]);
   return true;
 }
 
 /** A file stopped being `sceneId`'s Local file: if it was the last, the import's rules apply again. */
 export async function localFileLeft(host: Host, sceneId: string, options: LeaveOptions = {}): Promise<void> {
-  if (isLocalSceneId(sceneId)) {
-    if ((await new LocalFileStore(host.kv).forScene(sceneId)).length > 0 || (await heldByMissing(host, sceneId, options))) return;
-    await kindsOf(host).delete(KIND, [sceneId]);
-    return;
-  }
-  if (await reapply(host, sceneId, options)) return;
-  const leaving = await readLeaving(host);
-  if (!leaving.includes(sceneId)) await writeLeaving(host, [...leaving, sceneId]);
+  if (!(await reapply(host, sceneId, options))) return noteLeaving(host, sceneId);
+  await leavingKept.change(host.kv, LEAVING_KEY, (leaving) => (leaving.includes(sceneId) ? leaving.filter((id) => id !== sceneId) : null));
+}
+
+/** Notes a Scene a file is about to leave, before the file's record says so: the end of a scan settles it, should this one stop (`retryLeaving`). */
+export async function noteLeaving(host: Host, sceneId: string): Promise<void> {
+  await leavingKept.change(host.kv, LEAVING_KEY, (leaving) => (leaving.includes(sceneId) ? null : [...leaving, sceneId]));
 }
 
 /** Remove a file from the library: its record goes, and its Scene follows the rules above. */
@@ -105,11 +105,11 @@ export async function removeLocalFile(host: Host, root: string, path: string, op
   if (removed?.sceneId && removed.state !== "set-aside") await localFileLeft(host, removed.sceneId, options);
 }
 
-/** Try again the Scenes whose StashDB fetch failed when their last Local file went. */
+/** Settles the Scenes a file left that are not settled yet: the scan stopped first, or their Catalogue fetch failed. */
 export async function retryLeaving(host: Host, options: LeaveOptions = {}): Promise<void> {
-  const leaving = await readLeaving(host);
+  const leaving = await leavingKept.read(host.kv, LEAVING_KEY);
   if (leaving.length === 0) return;
-  const still: string[] = [];
-  for (const id of leaving) if (!(await reapply(host, id, options))) still.push(id);
-  await writeLeaving(host, still);
+  const done = new Set<string>();
+  for (const id of leaving) if (await reapply(host, id, options)) done.add(id);
+  if (done.size > 0) await leavingKept.change(host.kv, LEAVING_KEY, (now) => now.filter((id) => !done.has(id)));
 }

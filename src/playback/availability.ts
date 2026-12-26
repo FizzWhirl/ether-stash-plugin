@@ -13,18 +13,18 @@
 // prepared", which a back catalogue would flood; any other joins "Newly prepared" (`prepared/recent`),
 // which Recheck also reads first.
 //
-// What Ether holds: a request's item (a Play, the prepare job, Prepared ahead) says it. A job cannot
-// read Ether's items (`kinds.get` answers adapter requests only), so a job builds the item from
-// StashDB as the catalogue writes it, and says what it takes Ether to hold (`shown`).
+// What Ether holds: a request's item (a Play, the prepare job, Prepared ahead) says it, and so does
+// the one Recheck reads by id (`catalogue/held-item.ts`). A job with the Scene of its Catalogue
+// source in hand says what it takes Ether to hold (`shown`).
 //
-// The catalogue import and the Local library write whole items with the same rule
-// (`ReleaseStore.availability`, `withLocalFile`); they are not changes of Available.
+// The item is written by `catalogue/write-scenes.ts`: from the one Ether holds, read again there just
+// before (`rewriteHeld`), or, a StashDB Scene in hand, from that. The catalogue import and the Local
+// library write whole items with the same rule; they are not changes of Available.
 
 import { keepScene, readFilters, type CatalogueFilters } from "../catalogue/filters.ts";
-import { sceneToItem } from "../catalogue/item.ts";
-import { KIND } from "../catalogue/kind.ts";
+import { sourceOfId } from "../catalogue/scene-id.ts";
+import { rewriteHeld, withTagsOf, writeSceneAs, type SceneState } from "../catalogue/write-scenes.ts";
 import type { Host, KindItemInput } from "../host.ts";
-import { withLocalFile } from "../local/scenes.ts";
 import { LocalFileStore } from "../local/store.ts";
 import type { StashScene } from "../stashdb/client.ts";
 import { notePrepared, queuePackRecheck } from "./prepared.ts";
@@ -44,12 +44,15 @@ export type Cause = "search" | "check" | "play" | "hint" | "feed" | "lengthProbe
 const PACK_CAUSES: ReadonlySet<Cause> = new Set(["packMatch", "packCheck"]);
 
 /**
- * The Scene's item to write, and what Ether holds now: Ether's own (`item`, its `availability`
- * says), or one built from StashDB (`stash`, a Scene or how to read it: null, deleted or left out by
- * the Owner's settings leaves it alone) with what Ether is taken to hold (`shown`).
+ * What Ether is taken to hold now, and what the Scene is written from. `item`: Ether's own, whose
+ * `availability` says; however old, as the write reads it again, and writes this one only when Ether
+ * holds none. `stash`: the Scene of its Catalogue
+ * source, or how to read it (null, deleted or left out by the Owner's settings leaves it alone), with
+ * whether Ether is taken to show it Available (`shown`). A StashDB Scene is built from it; a ThePornDB
+ * one is only judged by it, when it is read already, and written from the item Ether holds.
  */
 export type SceneItem =
-  | { item: KindItemInput & { unavailable?: unknown } }
+  | { item: KindItemInput }
   | { stash: StashScene | (() => Promise<StashScene | null>); filters?: CatalogueFilters; shown: boolean };
 
 /**
@@ -63,13 +66,14 @@ export async function settle(host: Host, sceneId: string, cause: Cause, scene: S
   const held = "item" in scene ? (scene.item.fields as Record<string, unknown> | undefined)?.availability : scene.shown ? "yes" : "no";
   if (held === value) return null;
   // A Scene with a Local file stays Available (ADR 0005), and keeps its "has a Local file" mark. Not
-  // read, a file is taken as absent on the way to yes; on the way to no, nothing is written.
+  // read, the mark is left as it is on the way to yes; on the way to no, nothing is written.
   const files = new LocalFileStore(host.kv).scenesWithFiles([sceneId]);
-  const local = (await (starts ? files.catch(() => new Set<string>()) : files)).size > 0;
+  const local = await files.then((found) => found.size > 0, (caught) => {
+    if (starts) return undefined;
+    throw caught;
+  });
   if (!starts && local) return null;
-  const item = await itemOf(host, scene, starts);
-  if (!item) return null;
-  await host.kinds?.upsert(KIND, [local ? withLocalFile(item) : item]);
+  if (!(await write(host, sceneId, scene, { available: starts, local }))) return null;
   if (starts) {
     if (PACK_CAUSES.has(cause)) await queuePackRecheck(host, [sceneId]).catch(() => undefined);
     else await notePrepared(host.kv, sceneId, Date.now());
@@ -108,14 +112,17 @@ export async function writeReleases(
   return { record, available: await settle(host, sceneId, why.cause, why.scene) };
 }
 
-/** The item as it is written: Ether's, everything it sent kept; or built from StashDB as the catalogue writes it. */
-async function itemOf(host: Host, scene: SceneItem, available: boolean): Promise<KindItemInput | null> {
-  if ("item" in scene) {
-    const { unavailable: _unavailable, ...rest } = scene.item;
-    return { ...rest, fields: { ...(scene.item.fields ?? {}), availability: available ? "yes" : "no" } };
-  }
+/** Write the Scene in this state (`write-scenes.ts`); false when it was left as it is. */
+async function write(host: Host, sceneId: string, scene: SceneItem, state: SceneState): Promise<boolean> {
+  if ("item" in scene) return (await rewriteHeld(host, sceneId, state, { inHand: scene.item })) === "written";
+  const ofThePornDB = sourceOfId(sceneId) === "theporndb";
+  // Not read for a ThePornDB Scene: its item is all the write needs, and a request spends ThePornDB's pace.
+  if (ofThePornDB && typeof scene.stash === "function") return (await rewriteHeld(host, sceneId, state)) === "written";
   const stash = typeof scene.stash === "function" ? await scene.stash() : scene.stash;
-  if (!stash || stash.deleted) return null;
+  if (!stash || stash.deleted) return false;
   const filters = scene.filters ?? (await readFilters(host));
-  return keepScene(stash, filters) ? sceneToItem(stash, available, filters) : null;
+  if (ofThePornDB) return (await rewriteHeld(host, sceneId, state, { keeps: (held) => keepScene(withTagsOf(held, stash), filters) })) === "written";
+  if (!keepScene(stash, filters)) return false;
+  await writeSceneAs(host, stash, state, filters);
+  return true;
 }

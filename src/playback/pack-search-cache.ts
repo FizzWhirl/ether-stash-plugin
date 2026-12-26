@@ -6,7 +6,9 @@
 // search for the next Scene cost as much again. Answers are kept per query for `PACK_SEARCH_TTL_MS`
 // (an empty answer for `EMPTY_TTL_MS`: Ether answers nothing when an indexer was down), in
 // `pack-search/<hex>` (16 keys, at most `PACK_SEARCH_BUCKET_BYTES` each, oldest dropped first).
-// A write that fails is skipped: it is a cache.
+// A write that fails is skipped: it is a cache. Background work's searches read these answers but
+// keep none: Ether answers them from its own saved results and asks no indexer (`SearchState.savedOnly`),
+// so one kept would stand in for a Play's real search.
 
 import { skippedIndexers } from "./indexers.ts";
 import type { Host } from "../host.ts";
@@ -66,18 +68,19 @@ export function fitBucket(bucket: Bucket, now: number, maxBytes = PACK_SEARCH_BU
  * `indexer_search` for a pack query, answered from the last day's when it was asked before.
  * Answers `{candidates}` as Ether does. Search errors propagate and are not kept.
  */
-export async function packSearch(host: Host, query: string, now = Date.now(), options: { complete?: boolean } = {}): Promise<{ candidates: Candidate[] }> {
+export async function packSearch(host: Host, query: string, now = Date.now(), options: { complete?: boolean; savedOnly?: boolean } = {}): Promise<{ candidates: Candidate[] }> {
   // The indexers left out are part of what was asked: a change of them asks again (`indexers.ts`).
   const skip = await skippedIndexers(host);
   const q = normal(query) + (skip.length > 0 ? ` -${[...skip].sort().join(",")}` : "");
   const key = packSearchKey(q);
   const kept = (await read(host, key))[q];
   if (fresh(kept, now)) return { candidates: kept.c };
-  // A Play's search answers with the fastest indexers (`FIRST_RESULTS`); the favourites' job waits
-  // for every indexer (`complete`).
+  // A Play's search answers with the fastest indexers (`FIRST_RESULTS`); nobody waits on
+  // the favourites' job, which takes the whole answer (`complete`).
   const answer = await host.sources!.resolve({ kind: "indexer_search", query, category: "adult", ...(options.complete ? {} : FIRST_RESULTS), ...(skip.length > 0 ? { skipIndexers: skip } : {}) });
-  await noteIndexerAnswer(host, answer);
   const candidates = candidatesOf(answer);
+  if (options.savedOnly) return { candidates };
+  await noteIndexerAnswer(host, answer);
   // No indexer answered (#7, `noIndexerAnswered`): used, not kept, so the next Scene asks again.
   if (noIndexerAnswered(answer)) return { candidates };
   // Indexers still answering (Ether v0.3.19 lists them in `pending`): kept only an hour, as an

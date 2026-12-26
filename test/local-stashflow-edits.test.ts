@@ -8,7 +8,6 @@
 
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { performerToItem, PERFORMER_KIND } from "../src/catalogue/performers.ts";
 import { localScanStep } from "../src/local/scan.ts";
 import { answer } from "../src/stash/graphql.ts";
 import type { StashScene } from "../src/stashdb/client.ts";
@@ -192,17 +191,49 @@ describe("StashFlow's Save on a Local Scene", () => {
 });
 
 describe("a Local Scene's Performers", () => {
-  it("show their Catalogue photo, as on a StashDB Scene", async () => {
+  const photo = "https://stashdb.org/images/aaaaaaaa-0000-4000-8000-000000000001";
+  const photos = async (ctx: Ctx) => {
+    const r = (await answer(ctx.host, { operationName: "FindScene", query: `query FindScene($id: ID) { findScene(id: $id) { performers { id image_path } } }`, variables: { id: LOCAL } }, { stashdb: ctx.db, viewer: "7", names: async () => [] })) as { data: { findScene: { performers: { id: string; image_path: string | null }[] } } };
+    return r.data.findScene.performers.map(({ id, image_path }) => ({ id, image_path }));
+  };
+
+  it("show StashDB's photo, as on a StashDB Scene, asked of StashDB once", async () => {
     // Live trial 2026-11-27: a Local Scene's Performer had no image_path.
     const ctx = await setup();
-    const nomi = { id: "p-nomi", name: "Nomi Carter", aliases: [], urls: [], images: [{ url: "https://stashdb.org/images/aaaaaaaa-0000-4000-8000-000000000001", width: 600, height: 900 }] };
-    await ctx.host.kinds.upsert(PERFORMER_KIND, [performerToItem(nomi as unknown as Parameters<typeof performerToItem>[0])]);
+    ctx.db.details.performer = (p) => (p.id === "p-nomi" ? { images: [{ url: photo, width: 600 }] } : {});
     await save(ctx, { id: LOCAL, organized: true, performer_ids: ["p-nomi", "p-kira"], tag_ids: [] });
-    const r = (await answer(ctx.host, { operationName: "FindScene", query: `query FindScene($id: ID) { findScene(id: $id) { performers { id image_path } } }`, variables: { id: LOCAL } }, { stashdb: ctx.db, viewer: "7", names: async () => [] })) as { data: { findScene: { performers: { id: string; image_path: string | null }[] } } };
-    assert.deepEqual(r.data.findScene.performers.map(({ id, image_path }) => ({ id, image_path })), [
-      { id: "p-nomi", image_path: "https://stashdb.org/images/aaaaaaaa-0000-4000-8000-000000000001?size=600" },
+    const want = [
+      { id: "p-nomi", image_path: `${photo}?size=600` },
       { id: "p-kira", image_path: null },
-    ]);
+    ];
+    ctx.db.performersByIdAsked = [];
+    assert.deepEqual(await photos(ctx), want);
+    assert.deepEqual(await photos(ctx), want);
+    assert.deepEqual(ctx.db.performersByIdAsked, [["p-nomi", "p-kira"]]);
+  });
+
+  it("show without a photo while StashDB does not answer, asked for only briefly and not again for some minutes", async () => {
+    const ctx = await setup();
+    ctx.db.details.performer = () => ({ images: [{ url: photo, width: 600 }] });
+    await save(ctx, { id: LOCAL, organized: true, performer_ids: ["p-nomi"], tag_ids: [] });
+    const answers = ctx.db.performersById.bind(ctx.db);
+    const timeouts: (number | undefined)[] = [];
+    ctx.db.performersById = async (_ids, timeoutMs) => {
+      timeouts.push(timeoutMs);
+      throw new Error("StashDB unreachable: context deadline exceeded");
+    };
+    const realNow = Date.now;
+    try {
+      assert.deepEqual(await photos(ctx), [{ id: "p-nomi", image_path: null }]);
+      assert.deepEqual(await photos(ctx), [{ id: "p-nomi", image_path: null }]);
+      assert.deepEqual(timeouts, [2_000]);
+      ctx.db.performersById = answers;
+      const at = realNow() + 6 * 60_000;
+      Date.now = () => at;
+      assert.deepEqual(await photos(ctx), [{ id: "p-nomi", image_path: `${photo}?size=600` }]);
+    } finally {
+      Date.now = realNow;
+    }
   });
 });
 
@@ -216,6 +247,22 @@ describe("Catalogue ids only", () => {
       assert.match(r.errors![0]!.message, /Nothing was saved\. No (Studio|Performer|Tag) in the Catalogue has the id/);
     }
     assert.deepEqual(await shown(ctx), before);
+  });
+});
+
+describe("a Tag no source gives an id", () => {
+  it("is kept by the name StashFlow sends back for it; a name the Scene does not carry is refused", async () => {
+    const ctx = await setup();
+    assert.equal((await save(ctx, { id: LOCAL, organized: true, title: "Pool Day", performer_ids: [], tag_ids: ["t-pool", "t-outdoors"] })).errors, undefined);
+    // StashDB has neither Tag any more: StashFlow then has their names for ids.
+    ctx.db.scenes = [];
+    const tagsOf = () => item(ctx, LOCAL).fields!.tags;
+    assert.deepEqual(tagsOf(), ["Pool", "Outdoors"]);
+    assert.equal((await save(ctx, { id: LOCAL, organized: true, title: "Pool Night", performer_ids: [], tag_ids: ["Outdoors"] })).errors, undefined);
+    assert.deepEqual([item(ctx, LOCAL).title, tagsOf()], ["Pool Night", ["Outdoors"]]);
+    const r = await save(ctx, { id: LOCAL, organized: true, title: "Nothing", performer_ids: [], tag_ids: ["Outdoors", "Poolside"] });
+    assert.match(r.errors![0]!.message, /No Tag in the Catalogue has the id Poolside/);
+    assert.equal(item(ctx, LOCAL).title, "Pool Night");
   });
 });
 

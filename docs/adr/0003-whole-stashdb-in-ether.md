@@ -65,7 +65,7 @@ At ~78 Scenes/s including StashDB and the 1 s pauses, the whole Catalogue would 
 common-Tag browse page at full size: it grows with the number of matching Scenes.
 
 So both thresholds now pass and this ADR stands as written, from v0.3.16 on. The subset
-fallback below is kept only as an option considered: the add-on supports Ether from its
+fallback below is kept only as an option considered: the plugin supports Ether from its
 manifest's `minEther` on, so nothing is kept for an owner on an older Ether.
 
 ## Consequences
@@ -80,7 +80,7 @@ manifest's `minEther` on, so nothing is kept for an owner on an older Ether.
 
 - **Exclude unwanted Tags or Studios at import.** Rejected for now: excluded Scenes become
   unfindable, where Ether's library Rules only hide.
-- **Keep the full Catalogue in the add-on's own index, and publish only a working subset into
+- **Keep the full Catalogue in the plugin's own index, and publish only a working subset into
   Ether.** The fallback. Extrapolating linearly from the measurements above, a subset of
   roughly 40,000 items or fewer keeps the tags filter list under 1 s (2.3 s at 119,000) and the
   first publish under 6 h (about 3.5 h at ~300 s per batch) on v0.3.15. That is an estimate,

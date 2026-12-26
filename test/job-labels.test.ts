@@ -1,4 +1,4 @@
-// Every job the add-on starts has a name in Ether's Background jobs (ether-0328 spec, "Job labels";
+// Every job the plugin starts has a name in Ether's Background jobs (ether-0328 spec, "Job labels";
 // Ether #974, v0.3.28): the fixed jobs by their name, a Play's by its Scene. Without a label
 // Background jobs shows the route ("/ether/job/prepare"). The jobs started by the Local library,
 // the words, the feed, prewarming and favourites' packs are checked beside their own tests.
@@ -9,7 +9,8 @@ import { describe, it } from "node:test";
 
 import { filterKey, readFilters } from "../src/catalogue/filters.ts";
 import { ITEM_SHAPE, sceneToItem } from "../src/catalogue/item.ts";
-import { API_KEY_SECRET, STATE_KEY } from "../src/catalogue/job.ts";
+import { STATE_KEY } from "../src/catalogue/job.ts";
+import { API_KEY_SECRET } from "../src/stashdb/key.ts";
 import { handle, jobLabel, KIND_KEY, withJobLabel } from "../src/plugin.ts";
 import { FakeStashDB, T0 } from "../src/testing/fake-stashdb.ts";
 import { backgroundJob, JOB_LABEL_MAX_BYTES, MemoryHost } from "../src/testing/memory-host.ts";
@@ -20,7 +21,7 @@ const MIN = 60_000;
 async function builtHost(): Promise<MemoryHost> {
   const host = new MemoryHost();
   host.secrets.set(API_KEY_SECRET, "key");
-  (host as unknown as { settings: { get(): unknown } }).settings = { get: () => ({}) };
+  (host as unknown as { settings: { get(): unknown } }).settings = { get: () => ({ stashdbScope: "whole" }) };
   await host.kv.put(
     STATE_KEY,
     JSON.stringify({ version: 1, scenesSince: "2026-11-20T00:00:00Z", editsSince: "2026-11-20T00:00:00Z", run: null, lastError: null, lastFinished: new Date(Date.now() - 70 * MIN).toISOString(), itemShape: ITEM_SHAPE, filterKey: filterKey(await readFilters(host)) }),
@@ -58,8 +59,8 @@ describe("the jobs' names in Background jobs", () => {
     assert.ok(new TextEncoder().encode(title).length <= JOB_LABEL_MAX_BYTES);
   });
 
-  it("has a name for every job route the add-on can start", async () => {
-    // The job routes are the `/ether/job/<name>` paths the add-on's source names (its test doubles aside).
+  it("has a name for every job route the plugin can start", async () => {
+    // The job routes are the `/ether/job/<name>` paths the plugin's source names (its test doubles aside).
     const src = new URL("../src/", import.meta.url);
     const files = (await readdir(src, { recursive: true })).filter((f) => f.endsWith(".ts") && !f.startsWith("testing"));
     const routes = new Set<string>();

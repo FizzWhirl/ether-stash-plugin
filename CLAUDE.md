@@ -1,8 +1,9 @@
-# Adult scene apps (Stash)
+# Adult Scenes
 
-An Ether add-on, `community.fizzwhirl.stash-apps`: it holds a catalogue of adult scenes and presents
+An Ether plugin, `community.fizzwhirl.adult-scenes`: it holds a catalogue of adult scenes and presents
 it to Stash client apps as if it were a Stash server. Released since v1.0.0, so an update reads what
-the release before it wrote (`CONTRIBUTING.md`, "Compatibility").
+the release before it wrote, except that moving from 1.0 is a reinstall: no code reads 1.0's data
+(`CONTRIBUTING.md`, "Compatibility").
 
 ## Working here
 
@@ -39,7 +40,7 @@ the release before it wrote (`CONTRIBUTING.md`, "Compatibility").
 - A Play that fails on live: `docs/agents/play-diagnosis.md`, before naming a cause.
 - The live test Ether: the `~/.ether-test/bin/live-*` scripts and `stash-gql`. A search harvest runs
   on a throwaway Ether (`live-harvest`), never on live.
-- Ether's behaviour: the `ether-plugins` skill, then Ether's source; what this add-on relies on is
+- Ether's behaviour: the `ether-plugins` skill, then Ether's source; what this plugin relies on is
   `upstream/contract.md`. StashDB's schema: `docs/research/stashbox-schema.graphql`. A Stash client's
   behaviour (StashFlow): a shallow clone of its repo, linked in `docs/research/phone-clients.md`,
   into the scratchpad.
@@ -48,7 +49,7 @@ the release before it wrote (`CONTRIBUTING.md`, "Compatibility").
 
 ### Issue tracker
 
-GitHub issues on FizzWhirl/ether-stash-plugin; a spec is `docs/<feature>/spec.md` with a parent issue, its tickets are sub-issues, and work lands by PR. See `docs/agents/issue-tracker.md`.
+GitHub issues on FizzWhirl/ether-adult-scenes-plugin; a spec is `docs/<feature>/spec.md` with a parent issue, its tickets are sub-issues, and work lands by PR. See `docs/agents/issue-tracker.md`.
 
 ### Triage labels
 

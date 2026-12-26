@@ -52,7 +52,7 @@ describe("the steps the manifest declares", () => {
     assert.deepEqual(steps.filter((s) => s.optional).map((s) => s.key), ["import", "folders"]);
   });
 
-  it("collects only settings the schema has, and the What to import tab entire", () => {
+  it("collects only settings the schema has, and the StashDB, ThePornDB and What to import tabs entire, in order", () => {
     const keys = new Set<string>();
     const walk = (v: unknown): void => {
       if (Array.isArray(v)) v.forEach(walk);
@@ -64,14 +64,15 @@ describe("the steps the manifest declares", () => {
     };
     walk(schema);
     for (const s of steps) for (const f of s.fields ?? []) assert.ok(keys.has(f), `${s.key}: ${f}`);
-    const scope = (schema.groups as Array<{ id: string; fields: Array<{ key: string }> }>).find((g) => g.id === "scope")!;
+    const tabs = (schema.groups as Array<{ id: string; fields: Array<{ key: string }> }>).filter((g) => ["stashdb", "import", "theporndb"].includes(g.id));
+    assert.equal(tabs.length, 3);
     assert.deepEqual(
       steps.find((s) => s.key === "import")!.fields,
-      scope.fields.map((f) => f.key).filter((k) => k !== "stashdbApiKey"),
+      tabs.flatMap((g) => g.fields.map((f) => f.key)).filter((k) => !/ApiKey$|NotConnected$|StartImport$/.test(k)),
     );
   });
 
-  it("names a route this add-on answers for every test and action", async () => {
+  it("names a route this plugin answers for every test and action", async () => {
     const h = new MemoryHost();
     for (const s of steps) {
       for (const path of [s.test, s.action]) {
@@ -109,7 +110,7 @@ describe("the steps the manifest declares", () => {
   });
 });
 
-describe("1. Connect to StashDB", () => {
+describe("1. Connect a Catalogue source: StashDB's card test", () => {
   it("says StashDB accepted the key", async () => {
     const h = new MemoryHost();
     h.secrets.set("stashdbApiKey", "key");
@@ -130,7 +131,7 @@ describe("3. Build the Catalogue", () => {
   });
 
   it("waits once the build is asked for, until it is running", async () => {
-    assert.deepEqual(await call(withRecord({ buildStarted: 1 }), "/ether/v1/setup/build"), { ok: false, detail: "The build starts within a few minutes. This step finishes when it is running." });
+    assert.deepEqual(await call(withRecord({ buildStarted: 1 }), "/ether/v1/setup/build"), { ok: false, detail: "The StashDB build starts within 15 minutes." });
   });
 
   it("passes once the build is running, with how far it has got", async () => {
@@ -143,11 +144,22 @@ describe("3. Build the Catalogue", () => {
     assert.deepEqual(await call(withRecord({ buildStarted: 1, buildFinished: 2 }), "/ether/v1/setup/build"), { ok: true, detail: "The Catalogue is built. It syncs every hour from now on." });
   });
 
-  it("the button needs the key first, in a sentence the wizard shows as an error", async () => {
+  it("says once that the first build starts: the action and the waiting test answer the same sentence, which Ether shows once", async () => {
+    const h = new MemoryHost();
+    h.secrets.set("stashdbApiKey", "key");
+    (h as unknown as { http: unknown }).http = stashdb(true);
+    (h as unknown as { settings: unknown }).settings = { get: () => ({ stashdbScope: "whole" }) };
+    const action = await call(h, "/ether/action/setup-build", {});
+    assert.deepEqual(action, { ok: true, detail: "The StashDB build starts within 15 minutes." });
+    assert.deepEqual(await call(h, "/ether/v1/setup/build"), { ok: false, detail: action.detail }, "waiting for it to run");
+    assert.ok(!steps.find((s) => s.key === "build")!.body.includes(action.detail), "the step's body does not say it too");
+  });
+
+  it("the button needs a key first, naming both sources, in a sentence the wizard shows as an error", async () => {
     const res = await handle({ method: "POST", path: "/ether/action/setup-build", body: "{}" }, new MemoryHost());
     const answer = res.body as unknown as { ok: boolean; detail: string };
     assert.equal(answer.ok, false);
-    assert.match(answer.detail, /^Add your StashDB API key on .+ first\.$/);
+    assert.equal(answer.detail, "Connect a Catalogue source first: a StashDB API key on StashDB's card on Ether's Integrations page, or a ThePornDB API token on ThePornDB's card on Ether's Integrations page.");
   });
 });
 
@@ -179,15 +191,15 @@ describe("4. Set up sources", () => {
 });
 
 describe("6. Connect an app and 7. Play a Scene", () => {
-  // Ether starts the Stash app turned off and tells the add-on nothing of it; the only proof it is
+  // Ether starts the Stash app turned off and tells the plugin nothing of it; the only proof it is
   // on is an app's request, which is what Connect an app waits for. So turning it on is part of
   // that step, as its link, not a step whose only way on is the Owner's word.
-  it("sends the Owner to Apps to turn Stash on, in the step that makes the sign-in", () => {
+  it("sends the Owner to Stash in Apps to turn it on, in the step that makes the sign-in", () => {
     const connect = steps.find((s) => s.key === "stashflow")!;
-    assert.equal(connect.link, "/apps");
-    assert.equal(connect.linkLabel, "Open Apps");
+    assert.equal(connect.link, undefined);
+    assert.equal(connect.linkLabel, undefined);
     assert.equal(connect.appToken, "stash");
-    assert.match(connect.body, /^Turn Stash on in Apps/);
+    assert.match(connect.body, /\[Turn Stash on\]\(\/ether\/apps\/plugin:community\.fizzwhirl\.adult-scenes:stash\)/);
     assert.equal(steps.find((s) => s.key === "app"), undefined);
   });
 

@@ -122,6 +122,65 @@ export async function fetchAll(http: HttpService, requests: HostFetchRequest[]):
   return out;
 }
 
+/** The items in groups of `size`, in order: what each request asks about. */
+export const inGroups = <T>(items: T[], size: number): T[][] => Array.from({ length: Math.ceil(items.length / size) }, (_, i) => items.slice(i * size, (i + 1) * size));
+
+/**
+ * One question about each item, all to one site, `FETCH_PER_ORIGIN` at a time: more would wait
+ * behind each other for Ether's slots, and many large answers would pass a `fetchMany` call's 10
+ * MiB. `ask` must start its request before it awaits anything, on a client over `batchingFetch`.
+ * After each group its answers go to `use`, one after another in order, so two may change one key.
+ * The group a failure is in is finished, and it is the last: answers that failure, if any.
+ */
+export async function askTogether<T, R>(items: T[], ask: (item: T) => Promise<R>, use: (item: T, answer: R) => void | Promise<void>): Promise<{ failed?: { reason: unknown } }> {
+  for (const group of inGroups(items, FETCH_PER_ORIGIN)) {
+    const settled = await Promise.allSettled(group.map(ask));
+    for (const [k, s] of settled.entries()) if (s.status === "fulfilled") await use(group[k]!, s.value);
+    const failure = settled.find((s) => s.status === "rejected");
+    if (failure) return { failed: { reason: failure.reason } };
+  }
+  return {};
+}
+
+/** What is asked about several a request: `size` of them, and `smaller` once such a request failed, as a large one may where a small one does not. */
+export interface InGroups<T> {
+  items: T[];
+  size: number;
+  smaller: number;
+}
+
+/** How one answer asks in groups, whatever it asks about. */
+export interface Asking {
+  /** The large requests failed: the others ask about fewer. */
+  smaller?: true;
+  /** Smaller ones were answered where the large failed: worth remembering. */
+  smallerWorks?: true;
+  /** The large ones are being tried: each is given no longer than leaves time for the smaller. */
+  trying?: true;
+}
+
+/**
+ * `askTogether` about each of these lists' items, several a request. When one fails, the items not answered are asked about
+ * once more in `smaller` groups, and so is whatever else the same answer asks (`now`).
+ */
+export async function askInGroups<T, R>(lists: InGroups<T>[], now: Asking, ask: (group: T[]) => Promise<R>, use: (group: T[], answer: R) => void | Promise<void>): Promise<{ failed?: { reason: unknown } }> {
+  const answered = new Set<T>();
+  const inSize = (size: "size" | "smaller") =>
+    askTogether(lists.flatMap((l) => inGroups(l.items.filter((i) => !answered.has(i)), l[size])), ask, async (group, answer) => {
+      for (const item of group) answered.add(item);
+      await use(group, answer);
+    });
+  if (now.smaller) return inSize("smaller");
+  const isLarge = lists.some((l) => l.items.length > l.smaller);
+  if (isLarge) now.trying = true;
+  const first = await inSize("size").finally(() => delete now.trying);
+  if (!first.failed) return first;
+  now.smaller = true;
+  const second = await inSize("smaller");
+  if (isLarge && !second.failed) now.smallerWorks = true;
+  return second;
+}
+
 /**
  * A `fetch` that gathers the requests made together and sends them as one `fetchAll`: those
  * started before the current job yields (the requests a `Promise.all` starts) go in one
@@ -144,4 +203,59 @@ export function batchingFetch(http: HttpService): (request: HostFetchRequest) =>
       if (waiting.length === 0) void Promise.resolve().then(flush);
       waiting.push({ request, resolve, reject });
     });
+}
+
+/** A request that goes with the next one sent (`takingAlong`). */
+export interface TakenAlong {
+  /** The HTTP whose next call takes it along. */
+  http: HttpService;
+  /** The `fetch` it is given to: a second request goes at once. */
+  fetch: HttpService["fetch"];
+  /** Resolves once it is given. */
+  given: Promise<void>;
+  /** Sends it alone when nothing took it. */
+  send(): Promise<void>;
+}
+
+/** One request to one site that waits for the next call to another, and goes in the same `http.fetchMany`: their two waits are then one. */
+export function takingAlong(http: HttpService): TakenAlong {
+  let waiting: { request: HostFetchRequest; settle: (answer: Fetched) => void } | null = null;
+  let isGiven = () => {};
+  let first = true;
+  const given = new Promise<void>((resolve) => (isGiven = resolve));
+  const together = async (requests: HostFetchRequest[]): Promise<Fetched[]> => {
+    const along = waiting;
+    waiting = null;
+    if (!along) return fetchAll(http, requests);
+    const answers = await fetchAll(http, [...requests, along.request]);
+    along.settle(answers.pop()!);
+    return answers;
+  };
+  const response = (answer: Fetched): HostFetchResponse => {
+    if (answer.error) throw answer.error;
+    return answer.response;
+  };
+  return {
+    given,
+    http: {
+      ...http,
+      fetch: async (request) => (waiting ? response((await together([request]))[0]!) : http.fetch(request)),
+      fetchMany: async (requests, options) => {
+        if (!waiting) return http.fetchMany(requests, options);
+        return (await together(requests)).map((a) => a.response ?? { error: { code: (a.error as { code?: string }).code ?? "fetch_failed", message: a.error!.message } }) as HostFetchManyResult[];
+      },
+    },
+    // The one after it goes by itself: the calls to go with may be over.
+    fetch: (request) => {
+      if (!first) return http.fetch(request);
+      first = false;
+      return new Promise((resolve, reject) => {
+        waiting = { request, settle: (answer) => (answer.error ? reject(answer.error) : resolve(answer.response)) };
+        isGiven();
+      });
+    },
+    send: async () => {
+      if (waiting) await together([]);
+    },
+  };
 }

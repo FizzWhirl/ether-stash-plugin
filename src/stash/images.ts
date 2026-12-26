@@ -12,7 +12,7 @@ import { cleanSvg, SVG_CLEANER_VERSION } from "./svg-clean.ts";
 import { instanceMemory } from "../instance-memory.ts";
 
 /** The library key for this plugin's `scene` kind (`core.PluginLibraryKey`): the blob cache's namespace. */
-export const LIBRARY_KEY = "pk-community-fizzwhirl-stash-apps-scene";
+export const LIBRARY_KEY = "pk-community-fizzwhirl-adult-scenes-scene";
 
 /**
  * How long one image download may take. Ether gives a plugin call 30 s, and the wait for a free

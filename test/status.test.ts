@@ -14,7 +14,7 @@ import { STATUS_PAGE, statusPage, type StatusPage } from "../src/status/page.ts"
 import { localIso, relative } from "../src/status/view.ts";
 import { ReleaseStore } from "../src/playback/store.ts";
 import { checkSpecStrings, validatePluginSpec } from "./viewspec.ts";
-import { counted, HOUR, MIN, NOW, panelTitles, put, value } from "./status-helpers.ts";
+import { counted, holding, HOUR, MIN, NOW, panelTitles, put, value } from "./status-helpers.ts";
 
 const manifest = JSON.parse(await readFile(new URL("../manifest.json", import.meta.url), "utf8"));
 const en: Record<string, string> = manifest.ether.strings.en;
@@ -28,13 +28,14 @@ async function page(h: MemoryHost): Promise<StatusPage> {
 }
 
 async function health(h: MemoryHost): Promise<{ status: string; reason: string }> {
-  return JSON.parse((await handle({ method: "GET", path: "/ether/health" }, h)).body as string) as { status: string; reason: string };
+  return (await handle({ method: "GET", path: "/ether/health" }, h)).body as { status: string; reason: string };
 }
 
-/** An install with a key, set-up finished and nothing wrong. */
+/** An install with a key and a Scope, set-up finished and nothing wrong. */
 function well(): MemoryHost {
   const h = new MemoryHost();
   h.secrets.set("stashdbApiKey", "k");
+  (h as { settings: unknown }).settings = { get: () => ({ stashdbScope: "whole" }) };
   put(h, "setup/progress", { v: 1, key: "accepted", buildStarted: 1, buildFinished: 2, indexerAnswered: 3, stashflowServed: 4, scenePlayed: 5, finished: 5 });
   return h;
 }
@@ -69,7 +70,8 @@ describe("the Status page", () => {
 
   it("shows a set-up Owner Catalogue, Playing and Background work, and nothing else", async () => {
     const { h, reads } = counted(well());
-    (h as { settings: unknown }).settings = { get: () => ({ prewarmPerDay: 10 }) };
+    holding(h, 12_345);
+    (h as { settings: unknown }).settings = { get: () => ({ stashdbScope: "whole" }) };
     put(h, "catalogue/state", catalogueState());
     put(h, "counts/meta", { version: 1, live: { scenes: 12_345, expected: 12_345, fromStart: true, at: new Date(NOW - 3 * HOUR).toISOString(), coverage: 1 } });
     put(h, "counts/live/availability", { yes: 4321, no: 8024 });
@@ -81,7 +83,7 @@ describe("the Status page", () => {
     const body = await page(h);
     assert.deepEqual(validatePluginSpec(JSON.parse(JSON.stringify(body.spec))), []);
     assert.deepEqual(panelTitles(body.spec), ["$t:statusCataloguePanel", "$t:statusPlayingPanel", "$t:statusWorkPanel"]);
-    assert.deepEqual(Object.keys(body.data).sort(), ["attention", "catalogue", "playing", "setup", "summary", "work"]);
+    assert.deepEqual(Object.keys(body.data).sort(), ["attention", "catalogue", "pages", "playing", "setup", "summary", "work"]);
     assert.deepEqual(body.data.attention, []);
     assert.deepEqual(body.spec.body[0], { kind: "text", content: { $: "summary" } }, "the checklist is one line");
     assert.ok(JSON.stringify(body.spec).includes('"label":"$t:statusSyncNow","action":"catalogue"'), "the sync button");
@@ -91,16 +93,17 @@ describe("the Status page", () => {
     const before = reads.get;
     reads.bytes = 0;
     const d = (await statusPage(h, NOW)).data;
-    assert.equal(d.summary, "Working: 4,321 Scenes Available, synced 12 minutes ago.");
-    assert.deepEqual(d.catalogue.map((r) => r.label), ["Scenes in Ether", "Last sync", "Next sync"]);
+    assert.equal(d.summary, "Working: 4,321 of 12,345 Scenes Available, synced 12 minutes ago.");
+    assert.deepEqual(d.catalogue.map((r) => r.label), ["Scenes in Ether", "Last sync", "Next sync", "StashDB's Scope"]);
+    assert.equal(value(d.catalogue, "scope"), "The whole of StashDB", "a v1 install that built, with no year");
     assert.equal(value(d.catalogue, "scenes"), "12,345");
     assert.match(value(d.catalogue, "last"), /^12 minutes ago \(\d{4}-\d\d-\d\d \d\d:\d\d (UTC|[+-]\d\d:\d\d)\)$/);
     assert.match(value(d.catalogue, "next"), /^Due in 43 minutes/);
-    assert.deepEqual(d.playing.map((r) => r.label), ["Scenes Available", "New Scenes waiting", "Prepared ahead today", "Daily limit"]);
+    assert.deepEqual(d.playing.map((r) => r.label), ["Scenes Available", "Waiting to be prepared ahead", "Prepared ahead today", "Daily limit"]);
     assert.equal(value(d.playing, "available"), "4,321");
     assert.equal(value(d.playing, "waiting"), "2");
     assert.equal(value(d.playing, "today"), "3");
-    assert.equal(value(d.playing, "limit"), "10 a day");
+    assert.equal(value(d.playing, "limit"), "40 a day");
     for (const r of [...d.catalogue, ...d.playing]) {
       assert.equal(typeof r.value, "string");
       assert.ok(["default", "negative", "positive", "warning", "muted"].includes(r.tone));
@@ -132,7 +135,7 @@ describe("the Status page", () => {
     const d = (await page(h)).data;
     assert.equal(value(d.catalogue, "scenes"), "None yet");
     assert.equal(value(d.catalogue, "last"), "The first build has not finished");
-    assert.equal(value(d.catalogue, "next"), "Waits for a StashDB API key");
+    assert.equal(value(d.catalogue, "next"), "Waits for a StashDB API key or a ThePornDB API token");
     assert.equal(value(d.playing, "available"), "None yet");
     assert.equal(value(d.playing, "limit"), "40 a day");
   });
@@ -149,23 +152,26 @@ describe("the Status page", () => {
     it("says the last sync failed, with why", async () => {
       const h = well();
       put(h, "catalogue/state", catalogueState({ lastError: { failure: "unreachable", message: "StashDB: timeout", at: "2026-11-20T10:00:00Z" } }));
-      const { row } = await oneReason(h);
-      assert.equal(row.label, "Last sync failed");
-      assert.equal(row.value, "The last StashDB sync failed (2026-11-20T10:00:00Z): StashDB: timeout. It is tried again within the hour.");
+      const { data } = await page(h);
+      assert.equal(data.attention.length, 1);
+      assert.equal(data.attention[0]!.label, "StashDB sync failed");
+      assert.match(data.attention[0]!.value, /^StashDB did not answer \d+ (hours|days) ago\. Nothing to do: the sync is tried again within the hour/);
+      // The same reason without its age, which Ether would store anew at each check.
+      assert.match((await health(h)).reason, /^StashDB did not answer at its last sync\. Nothing to do: the sync is tried again within the hour/);
     });
 
     it("says StashDB rejected the key, once set-up is finished", async () => {
       const h = well();
       put(h, "setup/progress", { v: 1, key: "rejected", buildStarted: 1, buildFinished: 2, indexerAnswered: 3, stashflowServed: 4, scenePlayed: 5, finished: 5 });
       const { row } = await oneReason(h);
-      assert.deepEqual(row, { key: "key-rejected", label: "StashDB API key", value: "StashDB rejected the API key; check it on StashDB's card on Ether's Integrations page.", tone: "negative" });
+      assert.deepEqual(row, { key: "key-rejected", label: "StashDB API key", value: "StashDB rejected the API key; check it on StashDB's card on Ether's Integrations page.", tone: "negative", link: "Integrations", href: "/ether/services" });
     });
 
     it("says the key is gone, once set-up is finished", async () => {
       const h = well();
       h.secrets.delete("stashdbApiKey");
       const { row } = await oneReason(h);
-      assert.deepEqual(row, { key: "key-missing", label: "StashDB API key", value: "Add your StashDB API key on StashDB's card on Ether's Integrations page.", tone: "warning" });
+      assert.deepEqual(row, { key: "key-missing", label: "Catalogue source", value: "Add a StashDB API key on StashDB's card on Ether's Integrations page, or a ThePornDB API token on ThePornDB's card on Ether's Integrations page.", tone: "warning", link: "Integrations", href: "/ether/services" });
     });
 
     it("leaves a rejected key to the checklist's first step until set-up is finished, which health says too", async () => {
@@ -174,7 +180,7 @@ describe("the Status page", () => {
       const body = await page(h);
       assert.deepEqual(panelTitles(body.spec), ["$t:statusSetupPanel", "$t:statusCataloguePanel"]);
       assert.deepEqual(body.data.attention, []);
-      assert.match(body.data.setup[0]!.value, /^StashDB rejected the API key\./);
+      assert.match(body.data.setup[0]!.value, /^StashDB rejected the API key:/);
       assert.deepEqual(await health(h), { status: "attention", reason: "StashDB rejected the API key; check it on StashDB's card on Ether's Integrations page." });
     });
 
@@ -184,7 +190,7 @@ describe("the Status page", () => {
       await h.kv.put("x", "x".repeat(9000));
       const { row } = await oneReason(h);
       assert.equal(row.label, "Storage");
-      assert.match(row.value, /^Storage is 9\d% full; old Releases are being dropped\. Storage: /);
+      assert.match(row.value, /^This plugin's storage is 9\d% full\. Once it is full, its oldest Releases are dropped, and found again when played\. Storage: /);
     });
 
     it("says a scan of the Owner's folders is held back, and where to confirm it", async () => {
@@ -192,7 +198,7 @@ describe("the Status page", () => {
       put(h, "local/scan", { v: 2, held: { at: NOW, files: 12, reasons: ["12 of 20 files are gone"], sample: ["a.mp4"] } });
       const { row } = await oneReason(h);
       assert.equal(row.label, "Local library scan");
-      assert.equal(row.value, "A scan of your folders is held back: 12 files would be marked Missing. Confirm the loss on the Local library page.");
+      assert.equal(row.value, "A folder scan is held back: 12 files are gone from your folders. If a disk is not connected, connect it; if you removed them, press Mark these files Missing on the Local library page.");
     });
 
     it("gives one row per reason when several hold", async () => {
@@ -201,24 +207,35 @@ describe("the Status page", () => {
       put(h, "local/scan", { v: 2, held: { at: NOW, files: 1, reasons: ["gone"], sample: ["a.mp4"] } });
       const body = await page(h);
       assert.deepEqual(body.data.attention.map((r) => r.key), ["sync-failed", "scan-held"]);
-      assert.match(body.data.attention[1]!.value, /1 file would be marked Missing/);
-      assert.equal((await health(h)).reason, body.data.attention.map((r) => r.value).join(" "));
+      assert.match(body.data.attention[1]!.value, /1 file is gone from your folders/);
+      const { reason } = await health(h);
+      assert.match(reason, /^StashDB did not answer at its last sync\./);
+      assert.ok(reason.endsWith(` ${body.data.attention[1]!.value}`), reason);
       assert.deepEqual(validatePluginSpec(JSON.parse(JSON.stringify(body.spec))), []);
     });
   });
 
   it("shows the daily limit reached as a plain row in Playing, never in Needs attention", async () => {
     const h = well();
-    (h as { settings: unknown }).settings = { get: () => ({ prewarmPerDay: 3 }) };
-    put(h, "prewarm/state", { version: 1, done: [], prewarmed: 3, nothing: 0, skipped: 0, retries: [], today: { day: "2026-11-22", started: 3 } });
+    (h as { settings: unknown }).settings = { get: () => ({ stashdbScope: "whole" }) };
+    put(h, "prewarm/state", { version: 1, done: [], prewarmed: 3, nothing: 0, skipped: 0, retries: [], today: { day: "2026-11-22", started: 40 } });
     const body = await statusPage(h, NOW);
-    assert.equal(value(body.data.playing, "today"), "3");
+    assert.equal(value(body.data.playing, "today"), "40");
     const limit = body.data.playing.find((r) => r.key === "limit")!;
-    assert.equal(limit.value, "3 a day, reached: more Scenes are prepared ahead tomorrow");
+    assert.equal(limit.value, "40 a day, reached; the rest wait for tomorrow");
     assert.equal(limit.tone, "default");
     assert.deepEqual(body.data.attention, []);
     assert.ok(!panelTitles(body.spec).includes("$t:statusAttentionPanel"));
     assert.equal((await health(h)).status, "ok");
+  });
+
+  it("says preparing ahead is switched off", async () => {
+    const h = well();
+    (h as { settings: unknown }).settings = { get: () => ({ stashdbScope: "whole", prepareAhead: false }) };
+    put(h, "prewarm/queue", { version: 1, ids: ["a"] });
+    const body = await statusPage(h, NOW);
+    assert.equal(value(body.data.playing, "limit"), "Preparing new Scenes ahead is switched off");
+    assert.equal(value(body.data.playing, "waiting"), "0");
   });
 
   it("keeps literal user-visible text out of the page, with or without Needs attention", async () => {
@@ -234,6 +251,71 @@ describe("the Status page", () => {
     const body = await page(well());
     assert.doesNotMatch(JSON.stringify(body.data), /prewarm/i);
     for (const key of JSON.stringify(body.spec).match(/\$t:\w+/g) ?? []) assert.doesNotMatch(en[key.slice(3)]!, /prewarm/i, key);
+  });
+
+  describe("Background work lists the tasks that can run on this install", () => {
+    const THEPORNDB_TASKS = ["ThePornDB sync", "ThePornDB Scenes into StashDB", "What Viewers look up on ThePornDB", "New Scenes from ThePornDB", "Whole histories from ThePornDB"];
+    const STASHDB_TASKS = ["StashDB sync", "ThePornDB Scenes into StashDB"];
+    const tasks = async (h: MemoryHost) => (await statusPage(h, NOW)).data.work.map((r) => r.label);
+
+    it("leaves ThePornDB's tasks out of a StashDB-only install", async () => {
+      const listed = await tasks(well());
+      for (const name of THEPORNDB_TASKS) assert.ok(!listed.includes(name), name);
+      for (const name of ["StashDB sync", "Favourites' Packs", "Prepared ahead", "New releases"]) assert.ok(listed.includes(name), name);
+    });
+
+    it("leaves StashDB's tasks out of a ThePornDB-only install", async () => {
+      const h = new MemoryHost();
+      h.secrets.set("theporndbApiKey", "t");
+      const listed = await tasks(h);
+      for (const name of STASHDB_TASKS) assert.ok(!listed.includes(name), name);
+      for (const name of THEPORNDB_TASKS.filter((t) => !STASHDB_TASKS.includes(t))) assert.ok(listed.includes(name), name);
+    });
+
+    it("lists every task with both keys", async () => {
+      const h = well();
+      h.secrets.set("theporndbApiKey", "t");
+      const listed = await tasks(h);
+      for (const name of [...STASHDB_TASKS, ...THEPORNDB_TASKS]) assert.ok(listed.includes(name), name);
+    });
+
+    it("keeps a task that has run, so its last run stays visible after its key is removed", async () => {
+      const h = well();
+      put(h, "work/state", { v: 1, tasks: { "theporndb-sync": { lastRanAt: NOW - HOUR } } });
+      const work = (await statusPage(h, NOW)).data.work;
+      assert.equal(value(work, "theporndb-sync"), "Last run 60 minutes ago");
+      assert.ok(!work.some((r) => r.label === "Whole histories from ThePornDB"));
+    });
+  });
+
+  describe("the summary of a finished set-up with nothing built", () => {
+    const finishedWithoutBuild = { indexerAnswered: 3, stashflowServed: 4, scenePlayed: 5, finished: 5 };
+
+    it("says nothing is built yet and offers the build, with a StashDB key", async () => {
+      const h = new MemoryHost();
+      h.secrets.set("stashdbApiKey", "k");
+      (h as { settings: unknown }).settings = { get: () => ({ stashdbScope: "whole" }) };
+      put(h, "setup/progress", { v: 1, key: "accepted", ...finishedWithoutBuild });
+      const body = await statusPage(h, NOW);
+      assert.equal(body.data.summary, "Nothing is built yet. Press Build the Catalogue in the plugin's setup, on its Overview tab. A full build takes hours and carries on after you close it.");
+      assert.ok(JSON.stringify(body.spec).includes('"label":"$t:statusBuild","action":"catalogue"'), "the build button, in Catalogue");
+      assert.doesNotMatch(body.data.summary, /Working|being counted/);
+    });
+
+    it("says nothing is imported yet, and how Studios come in, with ThePornDB alone", async () => {
+      const h = new MemoryHost();
+      h.secrets.set("theporndbApiKey", "t");
+      put(h, "setup/progress", { v: 1, thePornDB: "accepted", ...finishedWithoutBuild });
+      const { summary } = (await statusPage(h, NOW)).data;
+      assert.match(summary, /^Nothing is imported from ThePornDB yet\. /);
+      assert.match(summary, /Press Build the Catalogue/);
+    });
+
+    it("points to Needs attention when something needs the Owner", async () => {
+      const h = new MemoryHost();
+      put(h, "setup/progress", { v: 1, key: "accepted", ...finishedWithoutBuild });
+      assert.equal((await statusPage(h, NOW)).data.summary, "Nothing is built yet. See Needs attention.");
+    });
   });
 
   it("formats times as relative words plus the server's clock", () => {

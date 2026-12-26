@@ -60,7 +60,8 @@ export function stashImageId(url: string | undefined): string | undefined {
  * returned with each item by `kinds.browse`.
  */
 export interface StashHints {
-  studio: { id: string; name: string } | null;
+  /** Its Studio, and the Studio's parent's id (StashDB's parent, ThePornDB's parent or network), which the removal task reads for a Favourite parent Studio (`scope/touched.ts`). */
+  studio: { id: string; name: string; parent?: string } | null;
   performers: { id: string; name: string; image?: string }[];
   urls: string[];
   director: string | null;
@@ -80,7 +81,7 @@ export function stashHints(scene: StashScene): StashHints {
   }
   const image = stashImageId(poster(scene)?.url);
   return {
-    studio: scene.studio ? { id: scene.studio.id, name: scene.studio.name } : null,
+    studio: scene.studio ? { id: scene.studio.id, name: scene.studio.name, ...(scene.studio.parent?.id ? { parent: scene.studio.parent.id } : {}) } : null,
     performers,
     urls: scene.urls.map((u) => u.url),
     director: scene.director,
@@ -153,7 +154,7 @@ export const ITEM_SHAPE = 13;
  * live); by id it finds only theirs. The manifest's scene kind declares `performerIds` (indexed
  * `strings`; `test/performer-ids.test.ts` keeps the two together). Until the rewrite finishes, the
  * filters ask by name (`SceneContext.performerIds`). Whether a Featured Performer's age is unknown
- * is in `unknownAgeGenders`; `agesAll` is only a term of the estimate (`agesCounted`, `paging.ts`),
+ * is in `unknownAgeGenders`; `agesAll` is only a term of the estimate (`agesCounted`, `estimates.ts`),
  * never a field.
  */
 export const PERFORMER_IDS_SHAPE = 10;
@@ -348,7 +349,10 @@ export const AGE_FIELDS: Record<string, { youngest: string; oldest: string }> = 
 /** The genders with a Performer of unknown age, spelled as `genders` spells them (`GENDERS`). */
 export const UNKNOWN_AGE_GENDERS_FIELD = "unknownAgeGenders";
 
-/** The length in whole minutes, for an Owner's Rules; the sorts and the length filter read `duration`. */
+/** A ThePornDB JAV title's or movie's kind ("JAV", "Movie"), an `enum` field the manifest declares; a Scene has none. */
+export const SCENE_TYPE_FIELD = "sceneType";
+
+/** The length in whole minutes, for an Owner's Rules and Vela's length sort; StashFlow's sort reads the item's `index` and its length filter `duration`. */
 export const LENGTH_MINUTES_FIELD = "lengthMinutes";
 
 /** A Scene's Ages in the Scene by gender, as `agesByGender` works them out. */
@@ -413,9 +417,18 @@ export function sceneDuration(scene: Pick<StashScene, "duration" | "fingerprints
 
 /** Ether refuses a `strings` field with more values than this (`validateFieldValue`, pluginitems/limits.go). */
 export const MAX_LIST_VALUES = 256;
+
+/** A Scene item's title when its Scene has none: its code, else this. */
+export const UNTITLED_SCENE = "Untitled scene";
+
+/** The title a Scene's item has. */
+export const itemTitle = (scene: Pick<StashScene, "title" | "code">): string => scene.title?.trim() || scene.code?.trim() || UNTITLED_SCENE;
+
+/** Whether an item's title is a stand-in (`sceneToItem`) rather than its Scene's own. */
+export const standInTitle = (title: string, code: string | null | undefined): boolean => title === UNTITLED_SCENE || (!!code?.trim() && title === code.trim());
 const fitList = (values: string[]) => (values.length > MAX_LIST_VALUES ? values.slice(0, MAX_LIST_VALUES) : values);
 
-/** `available` is the add-on's own state (Phase 2), restated on every write because Ether replaces fields. */
+/** `available` is the plugin's own state (Phase 2), restated on every write because Ether replaces fields. */
 export function sceneToItem(given: StashScene, available?: boolean, filters: CatalogueFilters = NO_FILTERS): KindItemInput {
   const scene = withoutControls(given);
   const date = scene.release_date ?? scene.production_date;
@@ -447,6 +460,9 @@ export function sceneToItem(given: StashScene, available?: boolean, filters: Cat
   const genders = unique(scene.performers.flatMap(({ performer }) => (performer.gender ? [GENDERS[performer.gender] ?? performer.gender] : [])));
   if (genders.length > 0) fields.genders = genders;
   if (scene.studio?.parent?.name) fields.network = scene.studio.parent.name;
+  // A ThePornDB JAV title or movie says so, for the Owner's Rules; a Scene has no value (so no
+  // rewrite of the Catalogue's Scenes came with the field, `theporndb/jav-movies.ts`).
+  if (scene.sceneType) fields[SCENE_TYPE_FIELD] = scene.sceneType;
   // StashDB's `site.name` on a Scene link is the link's type ("Studio"), so the site is its domain.
   const ages = agesByGender(scene, date);
   Object.assign(fields, performerLooks(scene, date, filters), ages.numbers);
@@ -456,7 +472,7 @@ export function sceneToItem(given: StashScene, available?: boolean, filters: Cat
     id: scene.id,
     level: SCENE_LEVEL,
     playable: true,
-    title: scene.title?.trim() || scene.code?.trim() || "Untitled scene",
+    title: itemTitle(scene),
     fields,
     // Opaque to Ether and echoed to the resolver: what rule (f) needs that fields don't carry.
     hints: fitHints({
@@ -469,7 +485,7 @@ export function sceneToItem(given: StashScene, available?: boolean, filters: Cat
     }),
     etag: scene.updated,
   };
-  // The length again, where Ether can sort by it (`index` is one of the kind's sorts).
+  // The length again, where Ether can sort by it for StashFlow's length sort (`index`, not declared: Vela would list it with no name).
   if (duration !== null) item.index = duration;
   if (scene.details?.trim()) item.summary = fitSummary(scene.details.trim());
   if (released !== undefined) {
@@ -479,8 +495,9 @@ export function sceneToItem(given: StashScene, available?: boolean, filters: Cat
   if (image) {
     const art = { url: image.url, width: image.width, height: image.height };
     item.art = [{ role: "poster", ...art }, { role: "thumb", ...art }];
-    // Another of StashDB's images as the backdrop, linked as the poster is (shape 5).
-    const other = scene.images.find((i) => i.url !== image.url);
+    // Another of the Scene's images as the backdrop, linked as the poster is (shape 5): never a
+    // portrait, which Vela would cut to a strip across the page.
+    const other = scene.images.find((i) => i.url !== image.url && i.width >= i.height);
     if (other) item.art.push({ role: "backdrop", url: other.url, width: other.width, height: other.height });
   }
   return item;

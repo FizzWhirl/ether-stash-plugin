@@ -47,8 +47,8 @@ describe("Studio and Tag names", () => {
     const input = { page: 1, per_page: 1, sort: "NAME", direction: "ASC" } as never;
     await db.studios(input);
     await db.tags(input);
-    await db.studio("st");
-    await db.tag("t");
+    await db.studio("5b0c2b1e-0000-4000-8000-000000000001");
+    await db.tag("5b0c2b1e-0000-4000-8000-000000000002");
     assert.equal(queries.length, 4);
     for (const q of queries) assert.match(q, /\baliases\b/, q);
   });

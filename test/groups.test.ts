@@ -1,9 +1,10 @@
-// StashFlow's Groups tab: the add-on's own Groups (`src/stash/groups.ts`), listed by FindGroups and
+// StashFlow's Groups tab: the plugin's own Groups (`src/stash/groups.ts`), listed by FindGroups and
 // FindGroup, and each Group's Scenes through FindScenes' `scene_filter.groups`.
 
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
+import { API_KEY_SECRET } from "../src/stashdb/key.ts";
 import { sceneToItem } from "../src/catalogue/item.ts";
 import { TRENDING_KEY } from "../src/catalogue/trending.ts";
 import type { KindItemInput } from "../src/host.ts";
@@ -48,6 +49,7 @@ const names = async (_kind: string, ids: string[]) => ids.flatMap((id) => (NAMES
 async function setUp() {
   const items = library();
   const host = new MemoryHost();
+  host.secrets.set(API_KEY_SECRET, "key");
   const ether = etherBrowse(items);
   (host as unknown as Record<string, unknown>).kinds = { ...host.kinds, browse: ether.browse };
   await host.kv.put(TRENDING_KEY, JSON.stringify({ at: 1, tried: 1, ids: ["s7", "gone", "s3", "s40", "s12", "s9", "s21", "s30", "s2", "s55"] }));
@@ -108,6 +110,28 @@ describe("StashFlow's Groups", () => {
     }
   });
 
+  // StashFlow's Tag, Performer and Studio pages have a Groups tab each: it listed every Group.
+  it("lists none for a Tag's, Performer's or Studio's page: the plugin's Groups have none of their own", async () => {
+    const { host } = await setUp();
+    for (const field of ["tags", "performers", "studios"]) {
+      const r = await ask(host, "FindGroups", { filter: {}, group_filter: { [field]: { value: ["x"], modifier: "INCLUDES", depth: 0 } } });
+      assert.deepEqual(r.data!.findGroups.groups, [], field);
+      assert.equal(r.data!.findGroups.count, 0, field);
+    }
+    const all = await ask(host, "FindGroups", { filter: {}, group_filter: { tags: { value: [], modifier: "INCLUDES" } } });
+    assert.ok(all.data!.findGroups.count > 0, "an empty criterion asks for nothing");
+  });
+
+  it("has no Trending on StashDB without a StashDB key, in the list, by id or for its Scenes", async () => {
+    const { host } = await setUp();
+    host.secrets.delete(API_KEY_SECRET);
+    const r = await ask(host, "FindGroups", { filter: {} });
+    assert.deepEqual(r.data!.findGroups.groups.map((g: { id: string }) => g.id), ["prepared"]);
+    assert.equal(r.data!.findGroups.count, 1);
+    assert.equal((await ask(host, "FindGroup", { id: "trending" })).data!.findGroup, null);
+    assert.equal((await ask(host, "FindScenes", { filter: {}, scene_filter: inGroup("trending") })).data!.findScenes.count, 0);
+  });
+
   it("finds one Group by id, with its count and newest date; an unknown id is null", async () => {
     const { host, items } = await setUp();
     const r = await ask(host, "FindGroup", { id: "trending" });
@@ -156,6 +180,19 @@ describe("StashFlow's Groups", () => {
     // Another Viewer has no favourites: the Group is not theirs, and lists nothing.
     const other = await ask(host, "FindScenes", { filter: {}, scene_filter: inGroup("fav-newest") }, "8");
     assert.equal(other.data!.findScenes.count, 0);
+  });
+
+  it("lists the newest of every favourite, past the 256 Ether takes in one browse (#162)", async () => {
+    const { host, items } = await setUp();
+    const me = new ViewerState(host.kv, "7");
+    // One at each end, whichever way they are kept.
+    await me.setFavourite("performer", "p-1", true);
+    const others = Array.from({ length: 300 }, (_, i) => `other-${i}`);
+    for (const id of others) await me.setFavourite("performer", id, true);
+    Object.assign(NAMES, Object.fromEntries(others.map((id) => [id, id])));
+    await me.setFavourite("performer", "p-2", true);
+    const want = items.filter((i) => (i.fields!.performers as { name: string }[]).some((p) => p.name === "Performer 1" || p.name === "Performer 2")).sort(newestFirst);
+    assert.deepEqual((await allPages(host, "fav-newest", "7", 7)).ids, want.map((i) => i.id));
   });
 
   it("reads the favourites' newest one field a browse, never as an any-of group across fields (#136)", async () => {

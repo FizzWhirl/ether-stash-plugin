@@ -1,14 +1,14 @@
 {
-  "name": "ether-stash-plugin",
+  "name": "ether-adult-scenes-plugin",
   "private": true,
-  "description": "An Ether add-on that holds a scene catalogue and presents it as a Stash server.",
+  "description": "An Ether plugin that holds a scene catalogue and presents it as a Stash server.",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/FizzWhirl/ether-stash-plugin.git"
+    "url": "git+https://github.com/FizzWhirl/ether-adult-scenes-plugin.git"
   },
-  "homepage": "https://github.com/FizzWhirl/ether-stash-plugin#readme",
+  "homepage": "https://github.com/FizzWhirl/ether-adult-scenes-plugin#readme",
   "bugs": {
-    "url": "https://github.com/FizzWhirl/ether-stash-plugin/issues"
+    "url": "https://github.com/FizzWhirl/ether-adult-scenes-plugin/issues"
   },
   "type": "module",
   "engines": {

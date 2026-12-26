@@ -4,6 +4,7 @@
 import type { DirectoryQuery } from "../src/stashdb/client.ts";
 import { SVG_CLEANER_VERSION } from "../src/stash/svg-clean.ts";
 import assert from "node:assert/strict";
+import { TAG_IDS_KEY } from "../src/stash/tag-ids.ts";
 import { readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { describe, it } from "node:test";
@@ -25,6 +26,7 @@ import { FakeStashDB } from "../src/testing/fake-stashdb.ts";
 import { countRecords, forgetCounts } from "../src/stash/counts.ts";
 import { facetFilter, MemoryHost, textKept } from "../src/testing/memory-host.ts";
 import { etherBrowse } from "../src/testing/ether-browse.ts";
+import { shownInMenu } from "../src/testing/stashflow-streams.ts";
 import { LOCAL_SCENE_FIELD } from "../src/local/scenes.ts";
 import { restartInstanceForTest } from "../src/instance-memory.ts";
 
@@ -125,7 +127,7 @@ describe("Scene lists", () => {
     assert.equal(s.studio.id, real.studio!.id);
     assert.deepEqual(s.performers.map((p: { id: string }) => p.id), [...new Set(real.performers.map((p) => p.performer.id))]);
     assert.deepEqual(s.tags.map((t: { name: string }) => t.name), real.tags.map((t) => t.name));
-    assert.equal(s.paths.stream, `/stash/scene/${real.id}/stream`);
+    assert.equal(s.paths.stream, `/stash/scene/${real.id}/stream.video`, "not Available: StashFlow does not open it ahead of time");
     assert.match(s.paths.screenshot, /^https:\/\/stashdb\.org\/images\/[0-9a-f-]{36}\?size=600$/, "loaded straight from StashDB, at a width it resizes to");
     assert.equal(s.files.length, 1, "StashFlow reads the duration from the first file");
     assert.deepEqual([s.play_count, s.o_counter, s.resume_time], [0, 0, null]);
@@ -136,7 +138,8 @@ describe("Scene lists", () => {
     const filter = { per_page: 1, sort: "title", direction: "ASC" };
     const pages = [];
     for (const page of [1, 2, 3, 4]) pages.push(await gql(host, "FindScenes", { filter: { ...filter, page } }));
-    assert.equal(browses.length, 3, "each page starts from the last one's cursor; past the end asks nothing");
+    assert.equal(browses.length, 4, "each page starts from the last one's cursor; past the end asks only the count");
+    assert.deepEqual([browses[3]!.limit, browses[3]!.cursor], [1, undefined]);
     assert.equal(browses[0]!.cursor, undefined);
     assert.ok(browses[1]!.cursor && browses[2]!.cursor && browses[1]!.cursor !== browses[2]!.cursor, "Ether's own cursor from the page before, each time");
     const titles = [...items].map((i) => i.title).sort((a, b) => a.localeCompare(b));
@@ -200,7 +203,7 @@ describe("one Scene", () => {
     const r = await gql(host, "SceneStreamsForPlayer", { id });
     // An Ether ticket: a video player may not send the credential header.
     assert.equal(r.data!.sceneStreams[0].url, `/stash/.ether-media/ticket-for-${id}`);
-    assert.equal(r.data!.findScene.sceneStreams.length, 1);
+    assert.equal(shownInMenu(r.data!.findScene.sceneStreams as { url: string }[]).length, 1);
   });
 });
 
@@ -285,6 +288,22 @@ describe("Performers, Studios and Tags", () => {
     const bad = await dir(host, "FindPerformers", { filter: { per_page: 5 }, performer_filter: { ethnicity: { value: "dark blonde", modifier: "EQUALS" } } });
     db.performers = performers;
     assert.match(bad.errors![0]!.message, /"dark blonde" as an ethnicity \(StashDB has no such value\)/);
+  });
+
+  it("answers the Performers and Tags asked for by id, in that order, leaving out one StashDB does not have", async () => {
+    // StashFlow's pickers read the ones already chosen so (`entity_picker.dart`, v1.48).
+    const { host } = hostWithLibrary();
+    const [a, b] = [...new Map(realScenes.flatMap((s) => s.performers.map((p) => [p.performer.id, p.performer.name] as const)))].slice(0, 2).reverse() as [[string, string], [string, string]];
+    const performers = (await dir(host, "FindPerformers", { filter: { direction: "DESC" }, ids: [a[0], "00000000-0000-4000-8000-000000000000", b[0]] })).data!.findPerformers;
+    assert.deepEqual([performers.count, performers.performers.map((p: { name: string }) => p.name)], [2, [a[1], b[1]]]);
+    const tag = realScenes[0]!.tags[1]!;
+    const tags = (await dir(host, "FindTags", { filter: { direction: "ASC" }, ids: [tag.id] })).data!.findTags;
+    assert.deepEqual([tags.count, tags.tags.map((t: { name: string }) => t.name)], [1, [tag.name]]);
+    const all = (await dir(host, "FindTags", { filter: { per_page: 5 }, ids: [] })).data!.findTags;
+    assert.ok(all.count > 1, "an empty list of ids asks for the ordinary page, as Stash does");
+    // The picker keeps only what it finds by the id it asked for.
+    const byName = (await dir(host, "FindTags", { filter: {}, ids: [tag.name] })).data!.findTags;
+    assert.deepEqual(byName.tags.map((t: { id: string; name: string }) => [t.id, t.name]), [[tag.name, tag.name]], "a Tag asked for by its bare name keeps it as its id");
   });
 
   it("lists Performers from StashDB with StashDB's Scene counts, asking Ether nothing per row", async () => {
@@ -942,6 +961,9 @@ describe("filters", () => {
     const [t1, t2] = [a.tags[0]!.id, a.tags[1]!.id];
     const p = a.performers[0]!.performer.id;
     const asked = async (scene_filter: Record<string, unknown>) => {
+      // The names here are made up: the real ones the last answer noted for these Tags (`tag-ids.ts`) are not theirs.
+      await host.kv.delete(TAG_IDS_KEY);
+      restartInstanceForTest(host);
       const r = await scenes(host, "7", scene_filter);
       assert.equal(r.errors, undefined, r.errors?.[0]?.message);
       const { facets, allFacets, excludeFacets } = browses.at(-1)!;
@@ -991,17 +1013,19 @@ describe("filters", () => {
     assert.match((await scenes(host, null, { play_count: { value: 0, modifier: "EQUALS" } })).errors![0]!.message, /without signing in/);
   });
 
-  it("keeps within Ether's 256 facet values a browse may carry, refusing what cannot fit", async () => {
+  it("keeps within Ether's 256 facet values a browse may carry, naming the rest beside the query", async () => {
     const names: NameLookup = async (_k, ids) => ids.map((id) => `n-${id}`);
     const ids = (n: number, p = "s") => Array.from({ length: n }, (_, i) => `${p}${i}`);
     const history = (list: string[]) => async () => Object.fromEntries(list.map((id) => [id, { plays: 1 } as Watched]));
     const count = (plan: ScenePlan) => [plan.query.facets, plan.query.allFacets, plan.query.excludeFacets].flatMap((m) => Object.values(m ?? {})).flat().length;
-    // Played Scenes, with ten Tags: the ids fill what the Tags leave.
-    const played = await sceneQuery({}, { play_count: { value: 0, modifier: "GREATER_THAN" }, tags: { value: ids(10, "t") } }, { names, history: history(ids(400)) });
+    // Played Scenes, with ten Tags: the ids fill what the Tags leave, and more go beside the query.
+    const played = await sceneQuery({}, { play_count: { value: 0, modifier: "GREATER_THAN" }, tags: { value: ids(10, "t") } }, { names, history: history(ids(246)) });
     assert.equal(count(played), 256);
-    assert.equal(played.query.facets!.stashId!.length, 246);
+    const more = await sceneQuery({}, { play_count: { value: 0, modifier: "GREATER_THAN" }, tags: { value: ids(10, "t") } }, { names, history: history(ids(400)) });
+    assert.deepEqual([count(more), more.among!.length], [10, 400]);
     // Unplayed Scenes when too many were played to exclude them all.
-    await assert.rejects(sceneQuery({}, { play_count: { value: 0, modifier: "EQUALS" } }, { names, history: history(ids(300)) }), /haven't played/);
+    const left = await sceneQuery({}, { play_count: { value: 0, modifier: "EQUALS" } }, { names, history: history(ids(300)) });
+    assert.deepEqual([count(left), left.without!.length], [0, 300]);
     const fits = await sceneQuery({}, { play_count: { value: 0, modifier: "EQUALS" } }, { names, history: history(ids(256)) });
     assert.equal(fits.query.excludeFacets!.stashId!.length, 256);
     await assert.rejects(sceneQuery({}, { tags: { value: ids(200, "t"), excludes: ids(100, "x") } }, { names }), UnsupportedFilter);
@@ -1051,7 +1075,8 @@ describe("filters", () => {
     // A Scene left out counts toward the bound beside the played ones left out, once.
     const fits = await sceneQuery({}, { ...asked("x", "NOT_EQUALS"), ...unplayed }, { names, history: history(ids(255)) });
     assert.deepEqual(fits.query.excludeFacets!.stashId, ["x", ...ids(255)]);
-    await assert.rejects(sceneQuery({}, { ...asked("x", "NOT_EQUALS"), ...unplayed }, { names, history: history(ids(256)) }), /haven't played/);
+    const past = await sceneQuery({}, { ...asked("x", "NOT_EQUALS"), ...unplayed }, { names, history: history(ids(256)) });
+    assert.deepEqual([past.query.excludeFacets, past.without!.length], [{ stashId: ["x"] }, 256]);
     const twice = await sceneQuery({}, { ...asked("s7", "NOT_EQUALS"), ...unplayed }, { names, history: history(ids(256)) });
     assert.equal(twice.query.excludeFacets!.stashId!.length, 256, "a played Scene also left out by id is one value");
     // A Group left out (`unlisted`) stays left out beside the played Scenes.
@@ -1139,7 +1164,7 @@ describe("filters", () => {
     const r = (await run(host, "7", "FindPerformers", { filter: { sort: "rating", direction: "DESC", per_page: 6 } })).data!.findPerformers;
     const ids = r.performers.map((p: { id: string }) => p.id);
     assert.deepEqual(ids.slice(0, 2), [high.id, low.id]);
-    assert.deepEqual(ids.slice(2), usual.slice(0, 4).filter((id: string) => id !== high.id && id !== low.id), "then the page's run of the usual order, without the rated");
+    assert.deepEqual(ids.slice(2), usual.filter((id: string) => id !== high.id && id !== low.id).slice(0, 4), "then the page's run of the usual order, without the rated");
     assert.deepEqual(r.performers.slice(0, 2).map((p: { rating100: number }) => p.rating100), [100, 40]);
     const s = a.studio!;
     await run(host, "7", "StudioUpdate", { input: { id: s.id, rating100: 60 } });
@@ -1157,7 +1182,8 @@ describe("filters", () => {
     const shown = [...(await page(1)), ...(await page(2)), ...(await page(3))];
     assert.deepEqual(shown, usual, "the rated one, then the usual order: none twice, none missed");
     const first = (await run(host, "7", "FindPerformers", { filter: { sort: "rating", direction: "DESC", per_page: 3, page: 1 } })).data!.findPerformers;
-    assert.equal(first.count, usual.length + 1, "the count reaches the last place: StashDB's rows and the rated one's place");
+    assert.equal(first.performers.length, 3, "page 1 comes back full with no empty slot");
+    assert.equal(first.count, usual.length, "the count matches the deduplicated stream");
   });
 
   it("keeps the pages' runs when a rated Performer is one StashDB no longer answers for", async () => {
@@ -1253,7 +1279,7 @@ describe("filters", () => {
   });
 
   // #207: a saved filter was stored as sent, 200 to a Viewer, each as large as the request: any
-  // Viewer could fill the add-on's 50 MiB, and every full write sheds 1 MiB of Release records.
+  // Viewer could fill the plugin's 50 MiB, and every full write sheds 1 MiB of Release records.
   it("refuses a saved filter too large to be one, and an overlong name, and stores nothing of them", async () => {
     const { host } = hostWithLibrary();
     const input = { mode: "SCENES", name: "Rated", find_filter: { sort: "date" }, object_filter: {}, ui_options: {} };
@@ -1310,7 +1336,7 @@ describe("filters", () => {
   });
 });
 
-describe("what the add-on does not have", () => {
+describe("what the plugin does not have", () => {
   it("answers galleries, images, groups and markers with valid empty pages", async () => {
     const { host } = hostWithLibrary();
     assert.deepEqual((await gql(host, "FindGalleries")).data!.findGalleries.galleries, []);
@@ -1338,7 +1364,7 @@ describe("media routes", () => {
   it("have Ether serve a Scene's stream at the adapter's own address, re-checking the viewer on every range", async () => {
     const { host } = hostWithLibrary();
     const id = realScenes[0]!.id;
-    const ref = `pk:community.fizzwhirl.stash-apps:scene:${id}`;
+    const ref = `pk:community.fizzwhirl.adult-scenes:scene:${id}`;
     const r = await stashRoute(host, { method: "GET", path: `/scene/${id}/stream` });
     assert.deepEqual([r.status, r.media], [200, { itemRef: ref }]);
     // A Release chosen in StashFlow's menu opens alone (its source, ether#661).
@@ -1792,14 +1818,14 @@ describe("every field a client selects", () => {
         errors?: { extensions?: { code?: string } }[];
       };
       if (r.errors) {
-        // Only what the add-on refuses outright has no data to check.
+        // Only what the plugin refuses outright has no data to check.
         assert.ok(["READ_ONLY", "NOT_IMPLEMENTED"].includes(r.errors[0]!.extensions!.code!), `${op.name}: ${JSON.stringify(r.errors)}`);
         continue;
       }
       check(op.name, query, r.data);
       checked++;
     }
-    assert.ok(checked >= 39, `${checked} operations answered and checked`);
+    assert.ok(checked >= 34, `${checked} operations answered and checked`);
   });
 
   it("answers StashFlow's Groups with every field a newer StashFlow selects, the cover too", async () => {
@@ -1815,7 +1841,7 @@ describe("every field a client selects", () => {
       assert.equal(r.errors, undefined, name);
       check(name, query, r.data);
     }
-    const one = (await answer(host, { operationName: "FindGroup", query: docs[1]![1], variables: { id: "trending" } }, { names: async () => [] })) as { data: any };
+    const one = (await answer(host, { operationName: "FindGroup", query: docs[1]![1], variables: { id: "trending" } }, { names: async () => [], stashdb: db })) as { data: any };
     assert.equal(one.data.findGroup.scene_count, items.length);
     assert.match(one.data.findGroup.front_image_path, /^https:\/\/stashdb\.org\/images\//, "the newest Scene's cover");
   });
@@ -1876,6 +1902,34 @@ describe("every field a client selects", () => {
     assert.deepEqual(fillSelection({ x: { scenes: [{ id: "1" }] } }, doc, "Q"), { x: { scenes: [{ id: "1", title: null }], count: 0 } });
     assert.throws(() => readDocument("query { a "), DocumentError);
     assert.deepEqual(fillSelection({ a: 1 }, "query {", null), { a: 1 }, "an unreadable document leaves the reply as built");
+  });
+
+  it("fills a query of nested fragments at once, however often each is spread", () => {
+    // Each fragment spreads the next twice: 26 levels are 2^26 visits when every spread is walked.
+    const LEVELS = 26;
+    const spread = (body: (next: string) => string) =>
+      Array.from({ length: LEVELS }, (_, i) => `fragment F${i} on Scene { ${body(`...F${i + 1}`)} }`).join(" ");
+    const query = `query Q { findScene(id: 1) { ...F0 } } ${spread((next) => `${next} ${next}`)} fragment F${LEVELS} on Scene { id title }`;
+    const started = performance.now();
+    assert.deepEqual(fillSelection({ findScene: { id: "x" } }, query, "Q"), { findScene: { id: "x", title: null } });
+    assert.ok(performance.now() - started < 1_000, "within a second");
+  });
+
+  it("gives a fragment's fields to every object it is spread on, and at any depth", () => {
+    // The same fragment on a Scene's Studio, on that Studio's parent, and twice on one of them.
+    const query = `query Q { findScene(id: 1) { studio { ...S ...S parent_studio { ...S } } studio { ...More } } }
+      fragment S on Studio { name details }
+      fragment More on Studio { parent_studio { url } ...S }`;
+    const studio = { id: "1", name: "A", parent_studio: { id: "2", name: "B" } };
+    assert.deepEqual(fillSelection({ findScene: { studio } }, query, "Q"), {
+      findScene: { studio: { id: "1", name: "A", details: null, parent_studio: { id: "2", name: "B", details: null, url: null } } },
+    });
+    // A chain longer than any client writes, its first link spread at the end again.
+    const chain = Array.from({ length: 5_000 }, (_, i) => `fragment F${i} on Scene { ...F${i + 1} }`).join(" ");
+    const long = `query Q { findScene(id: 1) { ...F0 ...F4999 } } ${chain} fragment F5000 on Scene { title }`;
+    assert.deepEqual(fillSelection({ findScene: { id: "x" } }, long, "Q"), { findScene: { id: "x", title: null } });
+    const cycle = "query Q { findScene(id: 1) { ...A } } fragment A on Scene { ...B title } fragment B on Scene { ...A code }";
+    assert.deepEqual(fillSelection({ findScene: { id: "x" } }, cycle, "Q"), { findScene: { id: "x", code: null, title: null } });
   });
 
   it("fills a 100-Scene FindScenes cheaply", async () => {

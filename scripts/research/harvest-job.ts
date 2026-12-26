@@ -1,15 +1,15 @@
 // The research harvest job (docs/research/release-matching.md, "Studio names release names do not
 // follow", "Scenes with series codes"): for a fixed sample of Scenes it makes searches and keeps
-// every raw result in KV so matching can be studied offline. It is not part of the add-on.
+// every raw result in KV so matching can be studied offline. It is not part of the plugin.
 //
 // To run one: write the sample (`sample.py` → `sample.json`, `sample-coded.py` → `sample-coded.json`),
 // set the run in `harvest-run.json`, then on a throwaway Ether (never live: a job's searches take
-// the places of the add-on's own):
+// the places of the plugin's own):
 //
 //   live-harvest up && live-harvest install --research && live-harvest run research
 //   live-harvest dump out.json research/<prefix>/
 //
-// `install --research` builds from `entry.ts` here, which routes the job beside the add-on's own
+// `install --research` builds from `entry.ts` here, which routes the job beside the plugin's own
 // routes; `src/` is never edited. A job gets a tenth of an indexer's daily limit (`live-harvest up`
 // prints each), so count the run's searches against it first. Give each run a new `prefix`.
 import type { Host } from "../../src/host.ts";
@@ -81,7 +81,7 @@ function codeQueries(s: Sampled): Tagged[] {
 
 function queriesFor(s: Sampled): Tagged[] {
   // The coded run makes only the code searches: a job gets a tenth of NZBGeek's daily limit (200),
-  // and the add-on's other searches for 60 Scenes would be about 600.
+  // and the plugin's other searches for 60 Scenes would be about 600.
   if (CODED) {
     const seen = new Set<string>();
     return codeQueries(s).filter((t) => !seen.has(searchKey(t.query)) && seen.add(searchKey(t.query)));

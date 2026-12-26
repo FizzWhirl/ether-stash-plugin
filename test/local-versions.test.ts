@@ -24,6 +24,7 @@ import type { StashScene } from "../src/stashdb/client.ts";
 import type { FakeFile } from "../src/testing/fake-folders.ts";
 import { FakeStashDB } from "../src/testing/fake-stashdb.ts";
 import { MemoryHost, type FakeSourcesOptions } from "../src/testing/memory-host.ts";
+import { shownInMenu } from "../src/testing/stashflow-streams.ts";
 
 const ROOT = "/Volumes/media/scenes";
 const SCENE_ID = "0193a6c2-6a4f-7c11-9e0a-3b2c1d4e5f60";
@@ -60,7 +61,7 @@ const UHD = video(2160, 6 * GB, UHD_MD5);
 const RELEASE_TITLE = "BrazzersExxtra 24 03 15 Nomi Carter Corrupting Abstinence XXX 720p MP4-WRB";
 const RELEASE: Candidate = { title: RELEASE_TITLE, infoHash: "aa".repeat(20), cached: true, size: 900 * 1024 ** 2, resolution: 720 };
 
-/** A host with one picked folder, StashDB's Scene, and `kinds.browse` over what the add-on upserted. */
+/** A host with one picked folder, StashDB's Scene, and `kinds.browse` over what the plugin upserted. */
 function setup(files: Record<string, FakeFile>, sources?: FakeSourcesOptions) {
   const host = new MemoryHost({ folders: { [ROOT]: files }, ...(sources ? { sources } : {}) });
   const h = host as unknown as Record<string, unknown>;
@@ -93,7 +94,7 @@ async function openScene(host: MemoryHost, db: FakeStashDB, who?: string) {
   const r = (await answer(host, { operationName: "FindScene", variables: { id: SCENE_ID } }, { stashdb: db, ...(who ? { viewer: who } : {}) })) as {
     data: { findScene: { paths: { stream: string }; sceneStreams: Stream[] } };
   };
-  return r.data.findScene;
+  return { ...r.data.findScene, sceneStreams: shownInMenu(r.data.findScene.sceneStreams) };
 }
 
 /** The menu link of a stream, as StashFlow opens it: through the adapter, with the Viewer named. */
@@ -197,7 +198,7 @@ describe("a Viewer's chosen version", () => {
     const r = (await answer(host, { operationName: "SceneStreams", variables: { id: SCENE_ID } }, { stashdb: db, viewer: "1" })) as {
       data: { findScene: { sceneStreams: Stream[] } };
     };
-    const [direct, ...menu] = r.data.findScene.sceneStreams;
+    const [direct, ...menu] = shownInMenu(r.data.findScene.sceneStreams);
     assert.match(direct!.url, new RegExp(`source=${picked.media!.source}`));
     assert.match(direct!.url, /fallback=1/);
     for (const s of menu) assert.doesNotMatch(s.url, /fallback/, s.label);

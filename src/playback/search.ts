@@ -8,6 +8,10 @@ import { packSearch } from "./pack-search-cache.ts";
 import { NOTHING_ASIDE, type Aside } from "./put-aside.ts";
 import { startsAtOnce } from "./readiness.ts";
 import { noteIndexerAnswer } from "../status/setup.ts";
+import { SCENE_TYPE_FIELD } from "../catalogue/item.ts";
+import { withoutWebEnding } from "../matching/fold-name.ts";
+import { movieTitle } from "../matching/movie.ts";
+import { titleCode } from "../matching/product-code.ts";
 
 /** One search result, as Ether's `sources.resolve` returns it (`core.SourceCandidate`). */
 export interface Candidate {
@@ -69,7 +73,7 @@ export interface Candidate {
    * An NZB's state (`readiness.ts`): *good* when Ether found its articles (`usenetOk`, only ever
    * true: a bad NZB is put aside, not kept), at `usenetCheckedAt` (ms); *couldn't be checked* from
    * `usenetMissedAt` (ms), a finished check pass having kept it without reaching it; else never
-   * checked. The add-on's own: never handed to Ether (`withoutState`).
+   * checked. The plugin's own: never handed to Ether (`withoutState`).
    */
   usenetOk?: boolean;
   usenetCheckedAt?: number;
@@ -132,6 +136,13 @@ export const searchKey = (query: string) =>
     .filter((w) => w.length > 1 || /\d/.test(w))
     .join(" ");
 
+/** A movie's searches: its title, which every release of it carries (`matching/movie.ts`), and the title with the Studio, for a title many names hold. */
+function movieQueries(facts: SceneFacts): string[] {
+  const title = movieTitle(facts);
+  if (title === "") return [];
+  return facts.studio ? [title, `${title} ${withoutWebEnding(facts.studio)}`] : [title];
+}
+
 /**
  * The Scene's own searches, in order (replayed over 430 Scenes, docs/research/release-matching.md):
  *
@@ -156,9 +167,10 @@ export const searchKey = (query: string) =>
  * At most `MAX_SEARCHES`, made `SEARCH_WAVE` at a time.
  */
 export function searchQueries(facts: SceneFacts): string[] {
+  if (facts.movie) return movieQueries(facts);
   const out: string[] = [];
   // A code StashDB keeps as the title instead (`MIDA-139`, `MIDE-709: …`), as rule (f) reads it.
-  const code = facts.code?.trim() || /^([A-Za-z]{2,6}-\d{3,5})\b/.exec(facts.title.trim())?.[1];
+  const code = facts.code?.trim() || titleCode(facts.title);
   if (code && /[a-z]/i.test(code) && /\d/.test(code) && code.replace(/[^a-z0-9]/gi, "").length >= 5) out.push(code);
   const m = facts.date ? /^(\d{4})-(\d{2})-(\d{2})/.exec(facts.date) : null;
   const studio = facts.studio ? studioWord(facts.studio) : "";
@@ -228,7 +240,7 @@ export const NO_INDEXER_ANSWERED = "no indexer answered (each was busy, failing 
  * refused (`host_busy`, an error), timed out or was paused after repeated failures (`skipped` with
  * `reason: "paused_backoff"`). Ether answers that with no error (`resolveIndexerSearch`,
  * `internal/plugins/adapters/kindresolver.go` at v0.3.33: "for a plugin that is simply 'no
- * releases'"), and from v0.3.33 it is routine for Background work's searches: the pacer turns one
+ * releases'"), and from v0.3.33 the pacer turns a background request (New releases' poll)
  * away after 8 s while a Play keeps the indexer busy (`maxBackgroundPaceWait`,
  * `internal/newznab/pacer.go`). Such an answer is a failed search, not "nothing found" (#7).
  * Not unanswered: an indexer still answering (`pending`: a Play's search stops waiting at 3 s,
@@ -341,6 +353,12 @@ export interface SearchState {
    * `"<why>: <name>"`, for `MissNote`.
    */
   near?: string[];
+  /**
+   * Searches made from Background work: Ether answers them from results it already saved and asks no
+   * indexer (since v0.4.1; `UnattendedIndexerSearch`, `internal/core/indexer_purpose.go` at
+   * v0.4.2-beta.10), so finding nothing says nothing about the indexers.
+   */
+  savedOnly?: boolean;
   /** Each wave's time: the searches, then Ether's debrid check, in seconds (the job's progress). */
   timings?: string[];
 }
@@ -367,12 +385,12 @@ const looksClose = (title: string, words: string[]) => {
 };
 
 /** The searches to make for a Scene: `first` (a hint's exact names), then its own, at most `MAX_SEARCHES`. */
-export function startSearch(facts: SceneFacts, first: string[] = [], alongside: string[] = []): SearchState {
+export function startSearch(facts: SceneFacts, first: string[] = [], alongside: string[] = [], savedOnly = false): SearchState {
   const queries = [...new Set([...first, ...searchQueries(facts)])].slice(0, MAX_SEARCHES);
   // The pack searches ride in the last wave as many as before the short first wave (what a wave
   // of six left over), never in the short first wave itself.
   const spare = queries.length <= FIRST_WAVE ? 0 : (SEARCH_WAVE - (queries.length % SEARCH_WAVE)) % SEARCH_WAVE;
-  return { queries, extra: alongside.slice(0, spare), found: [], searches: 0 };
+  return { queries, extra: alongside.slice(0, spare), found: [], searches: 0, ...(savedOnly ? { savedOnly } : {}) };
 }
 
 /**
@@ -390,6 +408,11 @@ export const searchDone = (state: SearchState) => state.queries.length === 0 || 
  * every wave to it, 2026-11-23).
  */
 export const FIRST_RESULTS = { firstResults: true, settleMs: 1000, timeoutMs: 3000 } as const;
+/**
+ * A movie's searches are one wave (`movieQueries`): no later wave finds what a slower indexer
+ * brought after it, so this one waits for them (the slowest took about 7 s, 2026-11-26).
+ */
+export const MOVIE_RESULTS = { timeoutMs: 8000 } as const;
 
 /**
  * Make the next wave of searches (`SEARCH_WAVE` at once), keep what Matches the Scene by rule (f),
@@ -409,7 +432,7 @@ export async function searchWave(host: Host, facts: SceneFacts, state: SearchSta
   const skip = await skippedIndexers(host);
   const replies = await Promise.all(
     asked.map((query, i) =>
-      i >= wave.length ? packSearch(host, query) : sources.resolve({ kind: "indexer_search", query, category: "adult", ...FIRST_RESULTS, ...(skip.length > 0 ? { skipIndexers: skip } : {}) }),
+      i >= wave.length ? packSearch(host, query, Date.now(), { savedOnly: state.savedOnly }) : sources.resolve({ kind: "indexer_search", query, category: "adult", ...(facts.movie ? MOVIE_RESULTS : FIRST_RESULTS), ...(skip.length > 0 ? { skipIndexers: skip } : {}) }),
     ),
   );
   const searched = Date.now();
@@ -417,7 +440,7 @@ export async function searchWave(host: Host, facts: SceneFacts, state: SearchSta
   // as when Ether throws (#7). The search is made again from the start; the last wave's pack
   // searches are dropped here, but `packSearch` kept those an indexer answered.
   if (wave.length > 0 && state.found.length === 0 && replies.slice(0, wave.length).every(noIndexerAnswered)) {
-    for (let i = 0; i < wave.length; i++) await noteIndexerAnswer(host, replies[i]);
+    if (!state.savedOnly) for (let i = 0; i < wave.length; i++) await noteIndexerAnswer(host, replies[i]);
     throw new Error(NO_INDEXER_ANSWERED);
   }
   state.queries = state.queries.slice(wave.length);
@@ -453,7 +476,7 @@ export async function searchWave(host: Host, facts: SceneFacts, state: SearchSta
   state.found = [...state.found, ...fresh];
   // Set-up step 4: an indexer answered one of the Scene's own searches (`status/setup.ts`; a pack
   // search notes its own, `packSearch`).
-  for (let i = 0; i < wave.length; i++) await noteIndexerAnswer(host, replies[i]);
+  if (!state.savedOnly) for (let i = 0; i < wave.length; i++) await noteIndexerAnswer(host, replies[i]);
   return answers;
 }
 
@@ -599,7 +622,7 @@ export function sceneSeconds(item: KindItemInput | undefined): number | undefine
 
 /** Rule (f)'s input from the item Ether hands the resolver (`sceneToItem` wrote it). */
 export function factsFromItem(item: KindItemInput): SceneFacts {
-  const fields = (item.fields ?? {}) as { studio?: unknown; performers?: unknown; featured?: unknown };
+  const fields = (item.fields ?? {}) as { studio?: unknown; performers?: unknown; featured?: unknown; [SCENE_TYPE_FIELD]?: unknown };
   const hints = (item.hints ?? {}) as { date?: unknown; code?: unknown; studioAliases?: unknown; performerNames?: unknown; creditedAs?: unknown };
   // `performers` is a people field: names, or `{name, thumb}` objects.
   const peopleNames = (v: unknown) =>
@@ -616,6 +639,7 @@ export function factsFromItem(item: KindItemInput): SceneFacts {
     code: typeof hints.code === "string" ? hints.code : null,
     featured: peopleNames(fields.featured),
     ...(credited.length > 0 ? { credited } : {}),
+    ...(fields[SCENE_TYPE_FIELD] === "Movie" ? { movie: { timed: sceneSeconds(item) !== undefined } } : {}),
     ...(Array.isArray(hints.creditedAs) ? { creditedAs: hints.creditedAs.filter((p): p is [string, string] => Array.isArray(p) && typeof p[0] === "string" && typeof p[1] === "string") } : {}),
   };
 }

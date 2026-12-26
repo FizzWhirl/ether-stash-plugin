@@ -3,7 +3,9 @@
 // before anyone presses Play (`prewarm.ts` does the finding). Groups' Scenes join it too
 // (`queueItemsForPrewarm`).
 //
-// **Filled by the catalogue job** (`catalogue/job.ts`), which already holds each Scene it writes:
+// **Filled by the catalogue job** (`catalogue/job.ts`), and for ThePornDB by its keep when a sync,
+// ThePornDB's Recent days or the feed bring Scenes (`theporndb/keep.ts`, `newScenes`),
+// each of which already holds each Scene it writes:
 // its StashDB Performer and Studio ids, its release date and its Available flag. So queueing costs
 // one small read per sync call, plus the Viewers' favourites and saved filters only when a page
 // brings a new Scene released lately. Favourites' Scenes go first, then the filters', in the room
@@ -23,6 +25,7 @@
 // The schedule lives in `prewarm/state` (`retries`), and the Scene's `prewarm/items/<id>` is kept
 // until its last try, since a try writes the whole item back to Ether.
 
+import { readSettings } from "../catalogue/scope.ts";
 import type { KindItemInput, KvService } from "../host.ts";
 import type { StashScene } from "../stashdb/client.ts";
 import { allFavourites } from "../stash/viewer-state.ts";
@@ -37,32 +40,30 @@ export const PREWARM_PER_SYNC = 30;
 /** At most this many Scenes waiting; past it the oldest are dropped. */
 export const PREWARM_QUEUE_MAX = 200;
 /**
- * Scenes the prewarm job starts on in one UTC day. Each costs about 6–20 indexer searches, so 40
- * keeps prewarm to roughly 250–800 a day on the owner's indexers, whatever a busy day brings. The
- * rest wait for the next day.
+ * Scenes the prewarm job starts on in one UTC day. Its searches ask no indexer
+ * (`prewarm.ts`); each may spend Usenet and debrid checks, which 40 keeps to a share of the day's,
+ * whatever a busy day brings. The rest wait for the next day.
  */
 export const PREWARM_PER_DAY = 40;
 
 /** The UTC day of `now`, `YYYY-MM-DD`. */
 export const utcDay = (now: number) => new Date(now).toISOString().slice(0, 10);
 
-/** The owner's setting for Scenes a day (`prewarmPerDay`), `PREWARM_PER_DAY` when unset; 0 means no limit. */
-export const PREWARM_DAY_SETTING = "prewarmPerDay";
+/** The Owner's switch "Prepare new Scenes ahead" (on unless switched off). */
+export const PREPARE_AHEAD_SETTING = "prepareAhead";
 
-export async function prewarmPerDay(host: { settings?: { get(): Record<string, unknown> | Promise<Record<string, unknown>> } }): Promise<number> {
-  let raw: unknown;
-  try {
-    raw = (await host.settings?.get())?.[PREWARM_DAY_SETTING];
-  } catch {
-    raw = undefined;
-  }
-  const value = typeof raw === "number" ? raw : typeof raw === "string" && raw.trim() !== "" ? Number(raw) : NaN;
-  return Number.isFinite(value) && value >= 0 ? Math.floor(value) : PREWARM_PER_DAY;
+/**
+ * Whether new, trending and Group Scenes are Prepared ahead. Off, none is queued and none queued
+ * before is worked on; a Scene with a Local file that a Viewer opens is still looked for (`asked.ts`).
+ */
+export async function preparesAhead(host: { settings?: { get(): Record<string, unknown> | Promise<Record<string, unknown>> } }): Promise<boolean> {
+  const on = (await readSettings(host))[PREPARE_AHEAD_SETTING];
+  return on !== false && on !== "false";
 }
 
-/** Whether today's Scenes (`limit` a day; 0 means no limit) have been started. */
-export function dayIsFull(state: PrewarmState, now: number, limit: number = PREWARM_PER_DAY): boolean {
-  return limit > 0 && state.today?.day === utcDay(now) && state.today.started >= limit;
+/** Whether today's Scenes (`PREWARM_PER_DAY`) have been started. */
+export function dayIsFull(state: PrewarmState, now: number): boolean {
+  return state.today?.day === utcDay(now) && state.today.started >= PREWARM_PER_DAY;
 }
 /** A Scene with nothing to play yet is tried again this long after its first try (each once), then dropped. */
 export const PREWARM_RETRY_AFTER_MS: readonly number[] = [12, 24, 72].map((h) => h * 60 * 60 * 1000);
@@ -86,7 +87,7 @@ export interface PrewarmState {
   version: 1;
   /** Ids finished (prepared, skipped or given up), newest last, at most `PREWARM_DONE_MAX`. */
   done: string[];
-  /** Scenes the job left with a Release that plays now, since the add-on was installed. */
+  /** Scenes the job left with a Release that plays now, since the plugin was installed. */
   prewarmed: number;
   /** Scenes searched with nothing that plays now. */
   nothing: number;
@@ -98,6 +99,8 @@ export interface PrewarmState {
   aside?: PreparedCurrent;
   /** Scenes with nothing to play yet, to be tried again (`PREWARM_RETRY_AFTER_MS`), at most `PREWARM_RETRIES_MAX`. */
   retries?: PrewarmRetry[];
+  /** Scenes a Viewer opened (`asked.ts`) with nothing found, and when (ms): not looked for again within the hour. */
+  askedNothing?: Record<string, number>;
   /** Scenes started today (UTC day `YYYY-MM-DD`), against `PREWARM_PER_DAY`. */
   today?: { day: string; started: number };
 }

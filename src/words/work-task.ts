@@ -9,6 +9,7 @@ import { learnStep, runWordsNow, wordsWanted } from "./learn.ts";
 export const wordsTask: Task = {
   id: "words",
   name: "Learned words",
+  does: "Asks your language model about words that searches missed",
   periodMs: QUEUE_PERIOD_MS,
   wanted: wantedAs(QUEUE, wordsWanted),
   step: async (host, now, carried) => fromJobStep(await learnStep(host, carried === undefined ? {} : { continuation: carried }, undefined, now).catch(stopped("Learning"))),

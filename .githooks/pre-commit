@@ -7,7 +7,7 @@
 # A commit of Markdown under `docs/` or `.scratch/` alone (a ticket, a spec, notes) runs only the
 # files check: no test reads those, and a 25 s wait for a ticket file invites `--no-verify`
 # (2026-11-29). `scripts/land-branch.sh` and `live-install` still run the full check on what lands.
-log="${TMPDIR:-/tmp}/stash-apps-precommit.log"
+log="${TMPDIR:-/tmp}/adult-scenes-precommit.log"
 staged=$(git diff --cached --name-only --diff-filter=ACMRD)
 if [ -n "$staged" ] && ! printf '%s\n' "$staged" | grep -qvE '^(docs|\.scratch)/.*\.md$'; then
   npm run --silent files:check || { echo "pre-commit: npm run files:check failed" >&2; exit 1; }

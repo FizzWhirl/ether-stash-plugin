@@ -23,7 +23,7 @@ const video: FakeFile = { size: 700_000_000, mtime: 1_732_000_000, md5: MD5, vid
 const NOBODY = {};
 const VIEWER_7 = { localEditInApp: true, localEditViewer: 7 };
 
-/** A scanned folder with one Local Scene, the add-on's settings, and the Scenes Ether lists for the asking Viewer (`rule`). */
+/** A scanned folder with one Local Scene, the plugin's settings, and the Scenes Ether lists for the asking Viewer (`rule`). */
 async function library(settings: Record<string, unknown>) {
   const host = new MemoryHost({ folders: { [ROOT]: { "holidays/Holiday at the Lake.mp4": video } } });
   const h = host as unknown as Record<string, unknown>;
@@ -66,8 +66,8 @@ const refusedAsOwnersOnly = (r: Reply) => {
   assert.equal(r.errors?.[0]?.extensions.code, "READ_ONLY");
   assert.equal(
     r.errors![0]!.message,
-    "Nothing was saved. The Owner edits a Local Scene's details on the add-on's Local library page in Ether. " +
-      "The Owner can let one Viewer edit them here: Edit a Local Scene in StashFlow, under Fine tuning in the add-on's settings.",
+    "Nothing was saved. The Owner edits a Local Scene's details on the plugin's Local library page in Ether. " +
+      "The Owner can let one Viewer edit them here: Edit a Local Scene in StashFlow, under Local files in the plugin's settings.",
   );
 };
 

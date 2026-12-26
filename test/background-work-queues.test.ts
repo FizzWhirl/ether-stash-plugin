@@ -1,6 +1,6 @@
 // Background work, ticket 03: Prepared ahead, Favourites' Packs and Learned words run as tasks of
 // the one job. Driven as Ether drives it (the schedule every 15 minutes, the job's calls each after
-// the wait it answers), through `handle`, the clock mocked: what the add-on's log, the job's
+// the wait it answers), through `handle`, the clock mocked: what the plugin's log, the job's
 // progress lines and Run now's toasts say.
 
 import assert from "node:assert/strict";
@@ -29,12 +29,15 @@ const HOUR = 60 * MIN;
 const T0 = Date.parse("2026-12-06T00:00:00Z");
 const ROOT = "/Volumes/media/scenes";
 
+/** A Performer's StashDB id, by their name. */
+const performerId = (name: string) => `5b0c2b1e-0000-4000-8000-${Buffer.from(name.slice(-6)).toString("hex").padStart(12, "0")}`;
+
 const scene = (id: string, date: string, performer: string, title = `Scene ${id}`): StashScene =>
   ({
     id, title, release_date: date, production_date: null, duration: 1800, code: null, director: null, details: null, deleted: false,
     created: "2026-11-01T00:00:00Z", updated: "2026-11-01T00:00:00Z", urls: [],
     studio: { id: "st-1", name: "Brazzers Exxtra", parent: null },
-    performers: [{ as: null, performer: { id: `p-${performer}`, name: performer, disambiguation: null, gender: "FEMALE", deleted: false, merged_into_id: null, aliases: [] } }],
+    performers: [{ as: null, performer: { id: performerId(performer), name: performer, disambiguation: null, gender: "FEMALE", deleted: false, merged_into_id: null, aliases: [] } }],
     tags: [], images: [],
   }) as unknown as StashScene;
 
@@ -47,7 +50,7 @@ function world(favourites = 0) {
   h.secrets.set("stashdbApiKey", "k");
   const stashdb = stashdbFetch(db);
   (h as unknown as { http: unknown }).http = httpOf((request) => stashdb(request));
-  const star = () => h.kv.put("favourites/12", JSON.stringify({ performer: performers.map((p) => `p-${p}`), studio: [], tag: [] }));
+  const star = () => h.kv.put("favourites/12", JSON.stringify({ performer: performers.map(performerId), studio: [], tag: [] }));
   return { db, h, star, log: [] as { at: number; line: string }[], replies: [] as { at: number; progress: string }[] };
 }
 type World = ReturnType<typeof world>;
@@ -137,7 +140,7 @@ describe("the queues inside Background work", () => {
     // starts the next, as the schedules did before.
     const queuesEnd = Math.max(...[...linesOf(w, "Favourites' Packs"), ...linesOf(w, "Prepared ahead")].map((l) => l.at));
     assert.ok(queuesEnd >= T0 + 10 * MIN, `the queues kept the job going for 10 minutes and more, not ${(queuesEnd - T0) / MIN}`);
-    const upkeep = [["Recent releases", 30], ["Recheck", 15], ["Local scan", 60], ["Performers", 50]] as const;
+    const upkeep = [["Recent releases", 30], ["Recheck", 15], ["Local scan", 60]] as const;
     for (const [name, period] of upkeep) {
       const times = linesOf(w, name).map((l) => l.at);
       everyAtMost(times.filter((t) => t <= queuesEnd), T0, period * MIN + SLICE_MS, `${name}, beside the queues`);
@@ -217,7 +220,7 @@ describe("Run now on a queue", () => {
     const w = world();
     await runJob(w);
     at(T0 + 5 * MIN);
-    assert.deepEqual((await runNow(w, "prepared-ahead")).toast, { text: "Prepared ahead: nothing to do", kind: "info" });
+    assert.deepEqual((await runNow(w, "prepared-ahead")).toast, { text: "Prepared ahead has nothing to do now", kind: "info" });
     await queueScenes(w, 1);
     const pressed = await runNow(w, "prepared-ahead");
     assert.deepEqual(pressed.toast, { text: "Prepared ahead runs next", kind: "info" });
@@ -228,7 +231,7 @@ describe("Run now on a queue", () => {
 
   it("Favourites' Packs: runs next while a Favourite is due, else nothing to do", withClock(async () => {
     const w = world(2);
-    assert.deepEqual((await runNow(w, "pack-favourites")).toast, { text: "Favourites' Packs: nothing to do", kind: "info" });
+    assert.deepEqual((await runNow(w, "pack-favourites")).toast, { text: "Favourites' Packs has nothing to do now", kind: "info" });
     await w.star();
     const pressed = await runNow(w, "pack-favourites");
     assert.deepEqual(pressed.toast, { text: "Favourites' Packs runs next", kind: "info" });
@@ -240,7 +243,7 @@ describe("Run now on a queue", () => {
   it("Learned words: runs next while searches wait for the language model, else nothing to do", withClock(async () => {
     const w = world();
     w.h.ai = new FakeAI([{ json: { answers: [] } }]);
-    assert.deepEqual((await runNow(w, "words")).toast, { text: "Learned words: nothing to do", kind: "info" });
+    assert.deepEqual((await runNow(w, "words")).toast, { text: "Learned words has nothing to do now", kind: "info" });
     await recordMiss(w.h, "vixen stokings", ["stokings"], 0);
     const pressed = await runNow(w, "words");
     assert.deepEqual(pressed.toast, { text: "Learned words runs next", kind: "info" });

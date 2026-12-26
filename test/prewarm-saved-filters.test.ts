@@ -6,11 +6,12 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { API_KEY_SECRET, catalogueStep, type JobStep } from "../src/catalogue/job.ts";
+import { catalogueStep, type JobStep } from "../src/catalogue/job.ts";
+import { API_KEY_SECRET } from "../src/stashdb/key.ts";
 import type { Host } from "../src/host.ts";
 import { PREWARM_FILTERS_BUDGET_MS, PREWARM_FILTERS_PER_PAGE, savedFilterCheck } from "../src/playback/prewarm-filters.ts";
 import { preparedAheadWanted, prewarmStep } from "../src/playback/prewarm.ts";
-import { PREWARM_DAY_SETTING, PREWARM_PER_SYNC, readPrewarmState, readQueue, waiting } from "../src/playback/prewarm-queue.ts";
+import { PREWARM_PER_DAY, PREWARM_PER_SYNC, STATE_KEY, utcDay, readPrewarmState, readQueue, waiting } from "../src/playback/prewarm-queue.ts";
 import { answer } from "../src/stash/graphql.ts";
 import { ViewerState } from "../src/stash/viewer-state.ts";
 import type { StashScene } from "../src/stashdb/client.ts";
@@ -179,15 +180,15 @@ describe("Scenes a saved filter queues share the prewarm limits with favourites'
     await saveFilter(host, "1", "Anal", { tags: { value: [anal.id], modifier: "INCLUDES" } });
     await importThenSync(host, (at) => [newScene("a-anal", at, { tags: [anal] }), newScene("b-anal", at + 1, { tags: [anal] })], [knownScene]);
     assert.deepEqual((await readQueue(host.kv)).ids.sort(), ["a-anal", "b-anal"]);
-    (host as unknown as { settings: unknown }).settings = { get: () => ({ [PREWARM_DAY_SETTING]: 1 }) };
     const now = T0 + 60 * MIN;
+    await host.kv.put(STATE_KEY, JSON.stringify({ ...(await readPrewarmState(host.kv)), today: { day: utcDay(now), started: PREWARM_PER_DAY - 1 } }));
     let t = now;
     for (let i = 0; i < 100; i++) {
       const step = await prewarmStep(host, now, () => (t += 4000));
       if (step.done) break;
     }
     const state = await readPrewarmState(host.kv);
-    assert.equal(state.today?.started, 1, "one Scene started today");
+    assert.equal(state.today?.started, PREWARM_PER_DAY, "one more Scene started today");
     assert.equal(waiting(await readQueue(host.kv), state).length, 1, "the other waits for tomorrow");
     assert.equal(await preparedAheadWanted(host, now), null, "the schedule stays quiet until tomorrow");
   });

@@ -48,7 +48,7 @@ import { etherRasterRefusal } from "./ether-svg.ts";
 import { FakeFolders, type FakeTree } from "./fake-folders.ts";
 import { MANIFEST } from "./manifest.ts";
 
-/** The log lines Ether keeps for an add-on (`LogsCap`, internal/plugins/store.go, read at 50d70b575). */
+/** The log lines Ether keeps for a plugin (`LogsCap`, internal/plugins/store.go, read at 50d70b575). */
 export const LOGS_KEPT = 200;
 /** A log line's length in UTF-8 bytes, level included (`addLog`, same file: `truncate(line, 2000)`). */
 export const LOG_LINE_BYTES = 2000;
@@ -65,7 +65,7 @@ function clipLogLine(line: string): string {
   return out;
 }
 
-/** The add-on's plugin strings, as Ether resolves a `$t:` key for its owner's console. */
+/** The plugin's plugin strings, as Ether resolves a `$t:` key for its owner's console. */
 const PLUGIN_STRINGS = MANIFEST.ether.strings.en;
 
 /** Ether's limit on a job's label, in UTF-8 bytes; a longer one is dropped (`jobLabelLimit`, internal/plugins/action_jobs.go, v0.3.28). */
@@ -183,9 +183,15 @@ function checkRange(range: DataRange): void {
   }
 }
 
+/** When each stored item was added, in seconds: Ether keeps it as the item is written again (`upsert_chunk.go`, `addedAt`, v0.4.2-beta.10). */
+const added = new WeakMap<KindItemInput, number>();
+export const addedAtOf = (item: KindItemInput): number => added.get(item) ?? 0;
+
 export class MemoryHost implements Host {
   /** The address the app used, as Ether passes it in `X-Ether-Origin`; absolute links use it. */
   origin: string | null = null;
+  /** Told of each `kinds.delete`, as Ether's per-Viewer stores are (`EtherStores`). */
+  readonly onKindsDelete: ((kind: string, ids: string[]) => void)[] = [];
   private readonly store = new Map<string, string>();
   /** The pretend picked folders; a test changes `fakeFolders.tree` between scans. */
   readonly fakeFolders: FakeFolders;
@@ -232,7 +238,7 @@ export class MemoryHost implements Host {
   readonly secrets = new Map<string, string>();
   readonly secret: { get(name: string): string };
 
-  /** The add-on's log, oldest first, as Ether keeps it: the newest `LOGS_KEPT` lines, each cut to `LOG_LINE_BYTES`. */
+  /** The plugin's log, oldest first, as Ether keeps it: the newest `LOGS_KEPT` lines, each cut to `LOG_LINE_BYTES`. */
   readonly logs: string[] = [];
   /**
    * `ether.log`: a property, as on Ether's own host object, so a spread copy keeps it. One text is
@@ -315,7 +321,7 @@ export class MemoryHost implements Host {
 
     this.frontend = {
       // **Root-relative, because the real one is.** Minted during an adapter request, Ether's
-      // ticket is `/<mount>/.ether-media/<ticket>` (v0.4.1-beta.2, ether#1413; the add-on mints
+      // ticket is `/<mount>/.ether-media/<ticket>` (v0.4.1-beta.2, ether#1413; the plugin mints
       // only there), else `/ether/v1/kind-media/<ticket>`;
       // and its adapter proxy drops any `Location` that carries a scheme or host
       // (`frontendadapter.copyRedirect`). A mock returning an absolute URL passed every test while
@@ -334,6 +340,13 @@ export class MemoryHost implements Host {
         const path = `/stash/.ether-media/${encodeURIComponent(itemRef)}${query ? `?${query}` : ""}`;
         // `absolute`: Ether prefixes the address the app used (`X-Ether-Origin`, ether#772).
         return { url: opts.absolute && this.origin ? this.origin + path : path };
+      },
+      // Ether v0.4.2's, for a stored image alone (`adapterArtURL`, internal/app/frontend_adapter_art.go):
+      // one that is not stored is not found.
+      artURL: ({ blobRef, absolute }) => {
+        if (!this.blobs.has(blobRef)) throw new Error("not found");
+        const path = `/stash/.ether-art/${encodeURIComponent(blobRef)}`;
+        return { url: absolute && this.origin ? this.origin + path : path };
       },
     };
 
@@ -461,13 +474,20 @@ export class MemoryHost implements Host {
           store = new Map();
           this.itemsByKind.set(kind, store);
         }
-        for (const item of items) store.set(item.id, item);
+        for (const item of items) {
+          const held = store.get(item.id);
+          added.set(item, held ? addedAtOf(held) : Math.floor(Date.now() / 1000));
+          store.set(item.id, item);
+        }
         return items.length;
       },
       delete: (kind, externalIds) => {
+        // As Ether (`MaxKindUpsertItems`, host_kinds.go, v0.4.1).
+        if (externalIds.length > 1000) throw new Error("plugins: kind delete batch larger than 1000 items");
         this.calls.deletes += 1;
         const store = this.itemsByKind.get(kind);
         for (const id of externalIds) store?.delete(id);
+        for (const told of this.onKindsDelete) told(kind, externalIds);
       },
       // As Ether's `KindItems` (`pluginitems/store.go`, v0.3.17): ids after the cursor, in byte
       // order, at most 1,000, the next cursor the last id when more follow, the kind's total.
@@ -684,6 +704,15 @@ export const textKept = (excludeQuery: string | undefined) => {
 
 /** What a fake `sources.resolve` knows: search results, the debrid cache, and releases' files. */
 export interface FakeSourcesOptions {
+  /**
+   * While it answers true, `indexer_search` is a scheduled job's: no indexer is asked, and Ether
+   * answers from the results it saved (`saved`), else lists each indexer `skipped`
+   * (`UnattendedIndexerSearch`, `internal/core/indexer_purpose.go`; `IndexerSkipReasonCacheOnly`,
+   * `internal/core/kinditem.go`, at v0.4.2-beta.10; on live 2026-12-23).
+   */
+  background?: () => boolean;
+  /** The results Ether saved, as a `background` search finds them. */
+  saved?: Array<Record<string, unknown>>;
   /** `indexer_search` results for a query (candidates as Ether returns them). */
   search?: (query: string) => Array<Record<string, unknown>>;
   /** Info hashes a debrid service holds. */
@@ -711,7 +740,7 @@ export interface FakeSourcesOptions {
    * The owner's enabled indexers, as `sources.resolve({kind: "indexers"})` lists them: id, name,
    * kind, and the latency and last error Ether timed, never a URL or key (`resolveIndexersList`,
    * `internal/plugins/adapters/kindresolver_stream.go`; `EnabledIndexers`,
-   * `internal/newznab/search_options.go`, read at b6a22ac22). Absent: none listed.
+   * `internal/newznab/search_options.go`, read at b6a22ac22). Absent: those `indexers` or `search` say there are.
    */
   listed?: Array<{ indexerId: string; indexer: string; kind?: string; medianMs?: number; lastMs?: number; lastError?: string }>;
   /** The owner's debrid service is on, as `sources.resolve({kind: "debrid"})` answers `enabled`. */
@@ -727,7 +756,7 @@ export interface FakeSourcesOptions {
    * file does, and its bad answer lists them in `missingFiles` (paths from `nzbFiles`). Emptying
    * a list stands for Ether's 30-minute verdict lapsing. `perMinute` (default 20, Ether's) checks
    * are allowed in all, then `rate_limited` as Ether throws it. `background` refuses every check,
-   * as Ether does in a scheduled call. Absent: the check is refused as an unknown kind (the add-on
+   * as Ether does in a scheduled call. Absent: the check is refused as an unknown kind (the plugin
    * reads that as "cannot check"). `probe` (v0.3.28, #926): what a check asked with `probe: true`
    * reads of an available NZB's file, by NZB URL, or of one file of it by `<url>#<fileIndex>`; an
    * NZB not listed answers `probeError: "unavailable"` and no facts, as Ether does when it cannot
@@ -736,7 +765,7 @@ export interface FakeSourcesOptions {
    * available yet", as Ether's does when it finds no such file (`ErrWrongContent` wraps
    * `ErrNotAvailable`; the plugin sees only that text, harvest Ether 2026-12-04). `off`: Usenet is
    * set up but not serving, and every check throws the same text (`kindresolver_usenet_check.go`
-   * at b6a22ac22, before the NZB is fetched). A whole NZB in `fail` reads as `off` to the add-on, as it would from
+   * at b6a22ac22, before the NZB is fetched). A whole NZB in `fail` reads as `off` to the plugin, as it would from
    * Ether; an NZB whose fetch fails is one `nzbFiles` does not list. `unreachable`: NZBs (or
    * `<url>#<fileIndex>`) whose check throws an indexer's error, a check that fails for that one.
    * `daily` (Ether v0.3.19, #735): the calls are a background job's, which Ether lets check within
@@ -777,12 +806,17 @@ export function fakeSources(options: FakeSourcesOptions): NonNullable<Host["sour
       switch (q.kind) {
         case "indexer_search":
         {
+          if (options.background?.()) {
+            const saved = options.saved ?? [];
+            const row = { indexerId: "1", indexer: "Fake indexer", ms: 0 };
+            return { candidates: saved, indexers: [saved.length > 0 ? { ...row, status: "answered" as const, results: saved.length } : { ...row, status: "skipped" as const, reason: "This search only uses saved results." }] };
+          }
           const candidates = options.search?.(q.query ?? "") ?? [];
           const indexers = options.indexers ?? (options.search ? [{ indexerId: "1", indexer: "Fake indexer", status: "answered" as const, results: candidates.length, ms: 1 }] : []);
           return { candidates, indexers };
         }
         case "indexers":
-          return { candidates: [], indexers: options.listed ?? [] };
+          return { candidates: [], indexers: options.listed ?? (options.indexers ?? (options.search ? [{ indexerId: "1", indexer: "Indexer 1" }] : [])).map(({ indexerId, indexer }) => ({ indexerId, indexer })) };
         case "debrid":
           return { candidates: [], enabled: options.debridEnabled === true };
         case "debrid_check": {

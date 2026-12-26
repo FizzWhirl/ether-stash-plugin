@@ -14,6 +14,7 @@ import type { Host, KindItemInput } from "../host.ts";
 import { isStashDbId } from "../catalogue/scene-id.ts";
 import { LocalFileStore } from "../local/store.ts";
 import { NOTHING_FOUND_TTL_MS } from "./resolve.ts";
+import { readPrewarmState } from "./prewarm-queue.ts";
 import { startsAtOnce } from "./readiness.ts";
 import { ReleaseStore } from "./store.ts";
 
@@ -50,6 +51,8 @@ export async function wouldAsk(host: Host, id: string, now = Date.now()): Promis
     if (!isStashDbId(id)) return false;
     if ((await new LocalFileStore(host.kv).forScene(id)).length === 0) return false;
     if ((await host.kv.get(ASKED_PREFIX + id)) !== null) return false;
+    const nothingAt = (await readPrewarmState(host.kv)).askedNothing?.[id];
+    if (nothingAt !== undefined && now - nothingAt < NOTHING_FOUND_TTL_MS) return false;
     const record = await new ReleaseStore(host).get(id);
     // Searched: a Release that starts at once (play-tiers decision 27), or a search within the hour
     // (`searchedAt`: the feed's stamp is no search, decision 29).

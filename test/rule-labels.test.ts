@@ -1,6 +1,6 @@
 // What an Owner reads in Ether's Rules editor on the Scenes and Performers libraries: a label for
 // each condition. Ether offers a kind's indexed fields and its `people` fields as conditions
-// (`CompilePolicy`, `internal/pluginitems/visibility.go`). A field the add-on keeps for itself says
+// (`CompilePolicy`, `internal/pluginitems/visibility.go`). A field the plugin keeps for itself says
 // "Internal". Ether refuses an update that removes a field, changes its type, drops its index or
 // removes an enum value (`validateKindUpdate`, `internal/plugins/manifest_kinds.go`), so after an
 // install a label is all that may change; the fields dropped at v1 go with its fresh install.
@@ -11,7 +11,6 @@ import { existsSync, readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 
 import { sceneToItem } from "../src/catalogue/item.ts";
-import { performerToItem } from "../src/catalogue/performers.ts";
 import { localSceneItem } from "../src/local/scenes.ts";
 import type { LocalFileRecord } from "../src/local/store.ts";
 import type { StashPerformer } from "../src/stashdb/client.ts";
@@ -36,7 +35,7 @@ const conditions = (k: Kind) => k.fields.filter((f) => f.indexed || f.type === "
 const labels = (key: string) => Object.fromEntries(conditions(kind(key)).map((f) => [f.key, f.label]));
 const marked = (key: string, mark: string) => conditions(kind(key)).filter((f) => f.label.startsWith(mark)).map((f) => f.key).sort();
 
-/** A Performer with every detail StashDB can give, so every field the add-on writes is written. */
+/** A Performer with every detail StashDB can give, so every field the plugin writes is written. */
 const full: StashPerformer = {
   id: "00000001-0000-4000-8000-000000000000", name: "Ada", disambiguation: "the first", aliases: ["A"], gender: "FEMALE",
   urls: [], birth_date: "1990-05-01", death_date: "2024-01-01", ethnicity: "CAUCASIAN", country: "JP", eye_color: "BLUE",
@@ -45,7 +44,7 @@ const full: StashPerformer = {
   piercings: [{ location: "Ear", description: null }], images: [], scene_count: 0,
 };
 
-/** Every field key the add-on writes on an item of each kind, from Scenes and Performers that have everything. */
+/** Every field key the plugin writes on an item of each kind, from Scenes and Performers that have everything. */
 function written(): Record<string, Set<string>> {
   const scene = FakeStashDB.scene(1, 0);
   scene.release_date = "2015-06-01";
@@ -60,7 +59,6 @@ function written(): Record<string, Set<string>> {
   const keys = (...items: { fields?: Record<string, unknown> }[]) => new Set(items.flatMap((i) => Object.keys(i.fields ?? {})));
   return {
     scene: keys(sceneToItem(scene, true), sceneToItem(scene, false), local),
-    performer: keys(performerToItem(full, new Set([full.id])), performerToItem({ ...full, scene_count: 3 })),
   };
 }
 
@@ -73,7 +71,7 @@ describe("the Rule conditions' labels", () => {
     assert.equal(l.guessed, "Has Guessed details");
   });
 
-  it("marks the add-on's own Scene fields Internal", () => {
+  it("marks the plugin's own Scene fields Internal", () => {
     const l = labels("scene");
     assert.equal(l.duration, "Internal: Length in seconds");
     assert.equal(l.stashId, "Internal: StashDB id");
@@ -86,7 +84,6 @@ describe("the Rule conditions' labels", () => {
   // undeclared; the list excuses nothing in the comparison with `main` below.
   const DROPPED: Record<string, string[]> = {
     scene: ["sites", "categories", "aliasText", "tagAliases", "available", "hinted", "debut", "agesAll", "ageKnown"],
-    performer: ["stashId", "country", "ethnicity", "hair", "eyes", "breasts"],
   };
 
   it("declares none of the fields dropped at v1, and no condition labelled Not used or old", () => {
@@ -95,17 +92,6 @@ describe("the Rule conditions' labels", () => {
       for (const gone of DROPPED[k.key] ?? []) assert.ok(!keys.has(gone), `${k.key}.${gone} is declared`);
       for (const f of conditions(k)) assert.ok(!/^Not used: |\(old\)/.test(f.label), f.label);
     }
-  });
-
-  it("offers a Performer's birth year as Born (year)", () => {
-    assert.equal(labels("performer").birthYear, "Born (year)");
-  });
-
-  it("labels the Performer looks plainly, and marks the add-on's own Internal", () => {
-    const l = labels("performer");
-    assert.deepEqual([l.pCountry, l.pEthnicity, l.pHair, l.pEyes, l.pBreasts], ["Country", "Ethnicity", "Hair colour", "Eye colour", "Breasts"]);
-    assert.deepEqual([l.pStashId, l.inLibrary], ["Internal: StashDB id", "Internal: In the library"]);
-    assert.deepEqual(marked("performer", "Internal: "), ["inLibrary", "pStashId"]);
   });
 
   it("gives no two conditions of one library the same label", () => {
@@ -118,7 +104,7 @@ describe("the Rule conditions' labels", () => {
     }
   });
 
-  it("says Internal only of a field the add-on writes", () => {
+  it("says Internal only of a field the plugin writes", () => {
     const keys = written();
     for (const k of kinds) for (const key of marked(k.key, "Internal: ")) assert.ok(keys[k.key]!.has(key), `${k.key}.${key} is written`);
   });
@@ -141,6 +127,8 @@ describe("the Rule conditions' labels", () => {
     assert.ok(main, "neither `main` nor `origin/main` is in this checkout: fetch main (in a workflow, `fetch-depth: 0` on the checkout)");
     const before = kindsOf(main);
     for (const old of before) {
+      // `performer` was removed on purpose: Ether refuses that as an update ("kind was removed"), so moving from 1.0 is a reinstall (#110).
+      if (old.key === "performer") continue;
       const now = new Map(kind(old.key).fields.map((f) => [f.key, f]));
       for (const was of old.fields) {
         const is = now.get(was.key);

@@ -1,5 +1,5 @@
 // StashFlow's own repositories, generated models and mapping code, driven against a Stash API:
-// the add-on's adapter (Bearer auth, as StashFlow sends Ether's token) or a real Stash (API key).
+// the plugin's adapter (Bearer auth, as StashFlow sends Ether's token) or a real Stash (API key).
 //
 // Copied into a StashFlow checkout's `test/` by compat/run-stashflow.sh, which sets:
 //   STASH_URL     the server's base URL
@@ -15,9 +15,10 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:graphql_flutter/graphql_flutter.dart';
+import 'package:graphql/client.dart';
 import 'package:stash_app_flutter/core/data/auth/auth_mode.dart';
 import 'package:stash_app_flutter/core/data/repositories/graphql_saved_filter_repository.dart';
+import 'package:stash_app_flutter/core/domain/entities/server_profile.dart';
 import 'package:stash_app_flutter/features/galleries/data/repositories/graphql_gallery_repository.dart';
 import 'package:stash_app_flutter/features/groups/data/repositories/graphql_group_repository.dart';
 import 'package:stash_app_flutter/features/images/data/repositories/graphql_image_repository.dart';
@@ -26,7 +27,6 @@ import 'package:stash_app_flutter/features/scenes/data/repositories/graphql_scen
 import 'package:stash_app_flutter/features/scenes/data/repositories/graphql_scene_repository.dart';
 import 'package:stash_app_flutter/features/setup/data/graphql/config.graphql.dart';
 import 'package:stash_app_flutter/features/setup/data/graphql/version.graphql.dart';
-import 'package:stash_app_flutter/features/setup/domain/models/server_profile.dart';
 import 'package:stash_app_flutter/features/studios/data/repositories/graphql_studio_repository.dart';
 import 'package:stash_app_flutter/features/tags/data/repositories/graphql_tag_repository.dart';
 
@@ -79,6 +79,8 @@ void main() {
       final performers = GraphQLPerformerRepository(client);
       final someone = (await performers.findPerformers(perPage: 40)).first;
       expect((await performers.getPerformerById(someone.id, refresh: true)).id, someone.id);
+      // As a picker reads the ones already chosen.
+      expect((await performers.findPerformers(ids: [someone.id])).map((p) => p.id), [someone.id]);
       await GraphQLSceneRepository(client).findScenes(perPage: 20, performerId: someone.id);
 
       final studios = GraphQLStudioRepository(client);
@@ -89,6 +91,7 @@ void main() {
       final tags = GraphQLTagRepository(client);
       final tag = (await tags.findTags(perPage: 40)).first;
       expect((await tags.getTagById(tag.id, refresh: true)).id, tag.id);
+      expect((await tags.findTags(ids: [tag.id])).map((t) => t.id), [tag.id]);
       await GraphQLSceneRepository(client).findScenes(perPage: 20, tagId: tag.id);
     });
 

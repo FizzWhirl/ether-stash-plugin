@@ -1,5 +1,5 @@
 // Stash filter criteria, as StashFlow sends them (`lib/core/data/graphql/criterion_mapping.dart`),
-// turned into what the add-on can ask: Ether facets, the Viewer's own history, or StashDB inputs.
+// turned into what the plugin can ask: Ether facets, the Viewer's own history, or StashDB inputs.
 //
 // **Ether's `kinds.browse` takes facets** (`pluginitems/browse.go`): exact values, with `lo..hi`
 // ranges on number, date and duration fields and on the item's `released`, `year` and `rating`.
@@ -16,10 +16,10 @@
 //   Viewer never touched ("play count is 0") excludes the touched Scenes that fail it instead, and
 //   is refused when more of those than the 256 bound leaves room for.
 //
-// **A criterion the add-on cannot answer is refused with an error naming it**, never ignored:
+// **A criterion the plugin cannot answer is refused with an error naming it**, never ignored:
 // silently showing every Scene for "rated 3 stars or more" looked like a broken filter.
 
-/** A criterion StashFlow sent that the add-on cannot answer. */
+/** A criterion StashFlow sent that the plugin cannot answer. */
 export class UnsupportedFilter extends Error {
   readonly code: string;
   /** `sort`: a sort the server cannot answer, said as such (2026-11-25). */
@@ -28,6 +28,32 @@ export class UnsupportedFilter extends Error {
     this.name = "UnsupportedFilter";
     this.code = sort ? "UNSUPPORTED_SORT" : "UNSUPPORTED_FILTER";
   }
+}
+
+/** What makes a list too long: a Viewer's history, the names picked, or a random order. */
+type TooLongOf = "history" | "names" | "random";
+
+/** A list over more Scenes than can be read before the app stops waiting (`by-ids.ts`, `LeftOut` in `scene-browse.ts`): refused, never answered short. */
+export class ListTooLong extends Error {
+  readonly code = "LIST_TOO_LONG";
+  constructor(scenes: number, of: TooLongOf = "history") {
+    super(
+      of === "random"
+        ? "This list takes longer to read in random order than the app waits. Sort it another way, or narrow its filter."
+        : of === "history"
+        ? `This list reads your history of ${scenes} Scenes, too many to list before the app stops waiting. Narrow it by rating, play count or last played.`
+        : `This list has more than ${scenes} Scenes of the names picked, too many to list before the app stops waiting. Pick fewer names.`,
+    );
+    this.name = "ListTooLong";
+  }
+}
+
+/** Kept back from the answer's time for building the reply once the Scenes are found. */
+const REPLY_MS = 1_000;
+
+/** Refuses a list that `answerBy` leaves no time to read on; asked before each browse of one. */
+export function inTime(answerBy: number | undefined, scenes: number, of?: TooLongOf): void {
+  if (answerBy !== undefined && Date.now() > answerBy - REPLY_MS) throw new ListTooLong(scenes, of);
 }
 
 /** Stash's modifiers in the words a filter screen shows, for a refusal a Viewer reads. */

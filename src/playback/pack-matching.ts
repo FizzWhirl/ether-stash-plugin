@@ -1,12 +1,17 @@
 // A Favourite's Packs Matched against its own Scenes (pack-favourites-match, ticket 03), for the
 // "Packs of Favourites" job (`pack-favourites.ts`), one bounded step a call.
 //
-// - **The Favourite's Scenes** are paged from StashDB's `queryScenes` (a Performer's every Scene, a
-//   Studio's with its sub-studios', `parentStudio`), one page a call, oldest created first (an
+// - **The Favourite's Scenes** are paged from the Catalogue source (`studioScenes` and
+//   `performerScenes`: a Performer's every Scene, a Studio's with its sub-studios'), one page a
+//   call, oldest created first (an
 //   order an edit does not change), and held for the pass in kv (`pack-fav/scenes/<n>`, a page
-//   each), deleted when the pass ends. Scenes the add-on's Owner settings leave out of the
+//   each), deleted when the pass ends. Scenes the plugin's Owner settings leave out of the
 //   Catalogue are held and scored too, so they tie; only the Catalogue's are written (`keepScene`
-//   in `writeAssigned`).
+//   in `writeAssigned`; a ThePornDB Scene only when the Catalogue keeps that Scene, as the keep
+//   leaves out more than What to import: creator sites, Scenes StashDB holds, `theporndb/keep.ts`).
+//   A ThePornDB Favourite's Scenes come from ThePornDB (25 a page, at its pace): its pace or
+//   cooldown goes to the caller (`pack-favourites.ts`), which comes back later for the work not
+//   done, never counted as a failed page; Scenes written before it are counted.
 // - **Each file goes to one Scene at most** (spec "One Scene per file"): every Scene is scored
 //   against every file by the in-pack rule (`fileScores`), whose score is its tie order (the exact
 //   date, the title, the Studio, agreeing numbers); a file goes to the Scene with the highest score,
@@ -45,28 +50,30 @@
 //   (the set's files share one index).
 
 import type { Host } from "../host.ts";
+import { withTagsOf } from "../catalogue/write-scenes.ts";
 import { keepScene, readFilters, type CatalogueFilters } from "../catalogue/filters.ts";
+import { isKeyed, kvRecords } from "../kv-records.ts";
 import { sceneFacts } from "../matching/facts.ts";
 import type { SceneFacts } from "../matching/rule-f.ts";
-import type { SceneFilter, StashDB } from "../stashdb/client.ts";
+import type { CatalogueSources } from "../catalogue/sources.ts";
+import { thePornDBWaiting } from "../theporndb/refusals.ts";
 import { byScoreThenSize, fileScores } from "./pack-rule.ts";
 import { PackStore, type ReadPack } from "./pack-store.ts";
 import { withFile } from "./pack-leads.ts";
 import { packFileId, type PackFileMatch } from "./pack-match-record.ts";
-import { queuePackChecks, type PackCheck } from "./pack-checks.ts";
+import { catalogueScene, queuePackChecks, type PackCheck } from "./pack-checks.ts";
 import { settle, writeReleases } from "./availability.ts";
 import { utcDay } from "./prewarm-queue.ts";
 import { debridTorrent, hashText, MAX_RELEASES, rank, sameFile } from "./search.ts";
-import { readJSON } from "../storage.ts";
 import { ReleaseStore, startsNow } from "./store.ts";
 
-/** Scenes asked of StashDB a page (a call). */
+/** Scenes asked of the Favourite's source a page (a call); ThePornDB answers 25 of them. */
 export const SCENES_PER_PAGE = 100;
 /** Scene-and-file pairs scored a call, at most (the in-pack rule runs in Ether's slow guest). */
 export const MATCH_PAIRS_PER_CALL = 30_000;
-/** Scenes written a call, at most: a StashDB read and an item write each. */
+/** Scenes written a call, at most: a Catalogue source read and an item write each. */
 export const WRITES_PER_CALL = 10;
-/** A StashDB page that fails is asked again this many times before the pass Matches nothing. */
+/** A source's page that fails is asked again this many times before the pass Matches nothing. */
 const PAGE_TRIES = 3;
 
 const SCENES_PREFIX = "pack-fav/scenes/";
@@ -82,9 +89,9 @@ interface HeldScene {
 
 /** The Favourite's Scenes held for the pass. */
 export interface HeldScenes {
-  /** Next StashDB page to ask (from 1). */
+  /** Next page to ask of the Favourite's source (from 1). */
   page: number;
-  /** Scenes StashDB has answered so far. */
+  /** Scenes the source has answered so far. */
   seen: number;
   /** Kv chunks written (`pack-fav/scenes/<n>`). */
   chunks: number;
@@ -94,7 +101,7 @@ export interface HeldScenes {
   fails: number;
   /** Fresh Scenes held: not Matched for the Favourite before (ticket 05). */
   fresh?: number;
-  /** StashDB failed `PAGE_TRIES` times: this pass Matches nothing. */
+  /** The source failed `PAGE_TRIES` times: this pass Matches nothing. */
   failed?: boolean;
 }
 
@@ -128,7 +135,6 @@ export type PackAssignment = [scene: string, pack: string, file: string];
 
 export const newHeldScenes = (): HeldScenes => ({ page: 1, seen: 0, chunks: 0, done: false, fails: 0 });
 
-const filterOf = (kind: "studio" | "performer", id: string): SceneFilter => (kind === "studio" ? { by: "parentStudio", id } : { by: "performers", ids: [id] });
 
 const compact = (f: SceneFacts): SceneFacts => ({
   title: f.title,
@@ -137,21 +143,25 @@ const compact = (f: SceneFacts): SceneFacts => ({
   performers: f.performers,
   ...(f.studioAliases?.length ? { studioAliases: f.studioAliases } : {}),
   ...(f.code ? { code: f.code } : {}),
+  ...(f.movie ? { movie: f.movie } : {}),
 });
 
 /** Read one more page of the Favourite's Scenes into the pass's chunks; `held` is updated in place. */
-export async function holdScenesPage(host: Host, db: StashDB, kind: "studio" | "performer", id: string, held: HeldScenes, matchedBefore: Set<string> = new Set()): Promise<void> {
+export async function holdScenesPage(host: Host, sources: CatalogueSources, kind: "studio" | "performer", id: string, held: HeldScenes, matchedBefore: Set<string> = new Set()): Promise<void> {
   let got;
   try {
     // Oldest created first: an edit made between two calls does not move a Scene to a page read already.
-    got = await db.scenesByCreated(held.page, SCENES_PER_PAGE, filterOf(kind, id));
-  } catch {
+    // The Favourite's own source answers for it; another's id has no Scenes here.
+    const source = sources.forId(id);
+    got = !source ? { count: 0, scenes: [] } : await (kind === "studio" ? source.studioScenes(id, held.page, SCENES_PER_PAGE) : source.performerScenes(id, held.page, SCENES_PER_PAGE));
+  } catch (caught) {
+    if (thePornDBWaiting(caught)) throw caught;
     held.fails++;
     if (held.fails >= PAGE_TRIES) Object.assign(held, { failed: true, done: true });
     return;
   }
   held.fails = 0;
-  // Every Scene, those the add-on's Owner settings leave out of the Catalogue too: such a Same-day
+  // Every Scene, those the plugin's Owner settings leave out of the Catalogue too: such a Same-day
   // Scene still ties for a file. Only the Catalogue's are written (`writeAssigned`).
   const scenes: HeldScene[] = got.scenes
     .filter((s) => !s.deleted)
@@ -171,7 +181,8 @@ export async function dropHeldScenes(host: Host, held: HeldScenes | undefined): 
   for (let n = 0; n < (held?.chunks ?? 0); n++) await Promise.resolve(host.kv.delete(`${SCENES_PREFIX}${n}`)).catch(() => undefined);
 }
 
-const readChunk = async (host: Host, n: number): Promise<HeldScene[]> => (await readJSON<HeldScene[]>(host.kv, `${SCENES_PREFIX}${n}`, Array.isArray)) ?? [];
+const chunks = kvRecords<HeldScene[]>(Array.isArray, () => []);
+const readChunk = (host: Host, n: number): Promise<HeldScene[]> => chunks.read(host.kv, `${SCENES_PREFIX}${n}`);
 
 /**
  * Score the next Scenes against the Pack's files, `MATCH_PAIRS_PER_CALL` pairs at most; answers
@@ -258,6 +269,8 @@ export function weighMatch(pack: ReadPack, record: PackFileMatch, m: PackMatchin
 export interface Written {
   available: number;
   versions: number;
+  /** ThePornDB's pace or cooldown, which stopped the slice: the caller keeps the counts, then throws it. */
+  waiting?: unknown;
 }
 
 /**
@@ -266,16 +279,19 @@ export interface Written {
  * (not "Newly prepared") and queued for Recheck. An NZB's: stored unchecked and queued for its
  * Usenet check (`pack-checks.ts`), which makes the Scene Available; one inside an archive set is
  * left to Play, which checks it. A Scene already Available gains
- * it as another Release. `favourite` (`kind:id`) is the Favourite whose Match this is.
+ * it as another Release. `favourite` (`kind:id`) is the Favourite whose Match this is. ThePornDB's
+ * pace stops the slice: the Scenes not yet written go back to the front of `queue`, and those
+ * written are counted (`waiting`).
  */
-export async function writeAssigned(host: Host, db: StashDB, queue: PackAssignment[], now: number, favourite: string, notCached: NotCached = {}): Promise<Written> {
+export async function writeAssigned(host: Host, sources: CatalogueSources, queue: PackAssignment[], now: number, favourite: string, notCached: NotCached = {}): Promise<Written> {
   const out: Written = { available: 0, versions: 0 };
   const store = new ReleaseStore(host);
   const packs = new PackStore(host);
   const opened = new Map<string, ReadPack | null>();
   let filters: CatalogueFilters | undefined;
   const checks: PackCheck[] = [];
-  for (const [id, key, fileId] of queue.splice(0, WRITES_PER_CALL)) {
+  const slice = queue.splice(0, WRITES_PER_CALL);
+  for (const [at, [id, key, fileId]] of slice.entries()) {
     if (!opened.has(key)) opened.set(key, await packs.withRelease(key));
     const pack = opened.get(key);
     const file = pack?.files.find((f) => packFileId(f) === fileId);
@@ -295,15 +311,23 @@ export async function writeAssigned(host: Host, db: StashDB, queue: PackAssignme
     if (others.some((r) => sameFile(r, candidate))) continue;
     const releases = rank([candidate, ...others]).slice(0, MAX_RELEASES);
     if (!releases.some((r) => sameFile(r, candidate))) continue;
-    const stash = await db.scene(id).catch(() => null);
+    let scene: Awaited<ReturnType<typeof catalogueScene>>;
+    try {
+      scene = await catalogueScene(host, sources, id);
+    } catch (caught) {
+      // ThePornDB's pace: this one and the rest wait, and the checks of those written go now.
+      queue.unshift(...slice.slice(at));
+      await queuePackChecks(host, checks);
+      return { ...out, waiting: caught };
+    }
     filters ??= await readFilters(host);
-    if (!stash || stash.deleted || !keepScene(stash, filters)) continue;
+    if (!scene || scene.stash.deleted || !keepScene(scene.held ? withTagsOf(scene.held, scene.stash) : scene.stash, filters)) continue;
     const wasAvailable = startsNow(before);
     // Made Available by the Match: a held torrent on a Scene not Available before. Queued for
     // Recheck and not "Newly prepared" (`settle`'s `packMatch`). An NZB waits for its check
     // (`pack-checks.ts`), a torrent no debrid service holds for Play.
     const makes = !nzb && !uncached && !wasAvailable;
-    await writeReleases(host, id, makes ? { cause: "packMatch", scene: { stash, filters, shown: false } } : null, () => store.update(id, (latest) =>
+    await writeReleases(host, id, makes ? { cause: "packMatch", scene: { stash: scene.stash, filters, shown: false } } : null, () => store.update(id, (latest) =>
       nzb || uncached
         ? {
           // What a search found stays as it was: an incomplete file or a Pack put aside leaves the
@@ -324,7 +348,7 @@ export async function writeAssigned(host: Host, db: StashDB, queue: PackAssignme
     // name it (`probedQuery`), so its check could not make the Scene Available. Play decides.
     if (nzb && !file.insideArchive) {
       // An Available Scene's file is held, never checked, until the Scene leaves Available (`pack-checks.ts`).
-      checks.push({ s: id, p: key, f: fileId, d: stash.release_date ?? "", x: wasAvailable ? 1 : 0, a: utcDay(now), k: favourite });
+      checks.push({ s: id, p: key, f: fileId, d: scene.stash.release_date ?? "", x: wasAvailable ? 1 : 0, a: utcDay(now), k: favourite });
     }
     // A torrent no debrid service holds: kept for Play, which may queue its download.
     if (uncached) continue;
@@ -339,7 +363,7 @@ export async function writeAssigned(host: Host, db: StashDB, queue: PackAssignme
   return out;
 }
 
-/** A file to withdraw from a Scene, and the tries it has had (StashDB or Ether failing). */
+/** A file to withdraw from a Scene, and the tries it has had (its source or Ether failing). */
 export type PackWithdrawal = [...PackAssignment, tries?: number];
 
 /** A withdrawal is tried this many times before it is dropped. */
@@ -350,10 +374,11 @@ const WITHDRAW_TRIES = 5;
  * Match gave another Scene or left tied (ticket 05): the Release goes if the Scene holds it, and a
  * Scene with nothing that starts at once is written as not Available (one with a Local file
  * stays). Decided by what starts now, not by whether the Release was there, so a withdrawal
- * whose StashDB read or item write failed is tried again (to the back of the queue) and writes
- * the Scene then. Answers how many Scenes were written as not Available.
+ * whose source read or item write failed is tried again (to the back of the queue) and writes
+ * the Scene then. Answers how many Scenes were written as not Available; ThePornDB's pace stops
+ * the slice as in `writeAssigned` (`waiting`), the rest back at the front of `queue`.
  */
-export async function withdrawAssigned(host: Host, db: StashDB, queue: PackWithdrawal[]): Promise<number> {
+export async function withdrawAssigned(host: Host, sources: CatalogueSources, queue: PackWithdrawal[]): Promise<{ unmarked: number; waiting?: unknown }> {
   let unmarked = 0;
   const store = new ReleaseStore(host);
   const packs = new PackStore(host);
@@ -363,7 +388,8 @@ export async function withdrawAssigned(host: Host, db: StashDB, queue: PackWithd
     const tries = (entry[3] ?? 0) + 1;
     if (tries < WITHDRAW_TRIES) again.push([entry[0], entry[1], entry[2], tries]);
   };
-  for (const entry of queue.splice(0, WRITES_PER_CALL)) {
+  const slice = queue.splice(0, WRITES_PER_CALL);
+  for (const [at, entry] of slice.entries()) {
     const [id, key, fileId] = entry;
     if (!opened.has(key)) opened.set(key, await packs.withRelease(key));
     const pack = opened.get(key);
@@ -381,14 +407,19 @@ export async function withdrawAssigned(host: Host, db: StashDB, queue: PackWithd
     }
     try {
       // Not Available once nothing starts at once (a Local file keeps it): the item rebuilt from
-      // StashDB, as Recheck writes it.
-      if ((await settle(host, id, "packMatch", { stash: () => db.scene(id), shown: true })) === "no") unmarked++;
-    } catch {
+      // its Catalogue source, a ThePornDB Scene's from the one Ether holds.
+      if ((await settle(host, id, "packMatch", { stash: () => sources.scene(id), shown: true })) === "no") unmarked++;
+    } catch (caught) {
+      // ThePornDB's pace: written again by a later call, its tries not counted.
+      if (thePornDBWaiting(caught)) {
+        queue.unshift(...slice.slice(at), ...again);
+        return { unmarked, waiting: caught };
+      }
       retry(entry);
     }
   }
   queue.push(...again);
-  return unmarked;
+  return { unmarked };
 }
 
 /** A Scene as the record of Matched Scenes keeps it: a short hash of its id. */
@@ -401,11 +432,13 @@ interface MatchedRecord {
   scenes?: string;
 }
 
+/** Strict: only the job reads it, and what it could not read it would list and Match again. */
+const matchedKept = kvRecords<{ packs?: unknown; scenes?: unknown }>(isKeyed, () => ({}));
 async function readMatched(host: Host, favourite: string): Promise<MatchedRecord> {
-  const record = await readJSON<{ packs?: unknown; scenes?: unknown }>(host.kv, `${MATCHED_PREFIX}${favourite}`);
+  const record = await matchedKept.read(host.kv, `${MATCHED_PREFIX}${favourite}`);
   return {
-    packs: Array.isArray(record?.packs) ? record.packs.filter((k): k is string => typeof k === "string") : [],
-    ...(typeof record?.scenes === "string" ? { scenes: record.scenes } : {}),
+    packs: Array.isArray(record.packs) ? record.packs.filter((k): k is string => typeof k === "string") : [],
+    ...(typeof record.scenes === "string" ? { scenes: record.scenes } : {}),
   };
 }
 

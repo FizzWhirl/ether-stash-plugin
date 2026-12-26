@@ -1,4 +1,4 @@
-// StashFlow v1.43.0's several-of Scene criteria the add-on had wrong or refused (2026-11-25):
+// StashFlow v1.43.0's several-of Scene criteria the plugin had wrong or refused (2026-11-25):
 // a Studio with its sub-studios (`depth`), Galleries left out, and Groups left out, "in none" or
 // "in any". Measured on live first: a network with depth found 1 Scene. Galleries were removed later
 // the same day.
@@ -6,6 +6,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
+import { API_KEY_SECRET } from "../src/stashdb/key.ts";
 import { sceneToItem } from "../src/catalogue/item.ts";
 import { TRENDING_KEY } from "../src/catalogue/trending.ts";
 import { PREPARED_KEY } from "../src/playback/prepared.ts";
@@ -29,8 +30,9 @@ describe("a Studio with its sub-studios", () => {
     assert.equal(plan.query.facets, undefined);
     assert.deepEqual(plan.query.anyOf, [[{ field: "network", values: ["Network A"] }, { field: "studio", values: ["Network A"] }]]);
     const own = await sceneQuery({}, { studios: { value: ["st-net"], modifier: "INCLUDES", depth: 0 } }, { names, isNetwork });
-    assert.deepEqual(own.query.facets, { studio: ["Network A"] }, "without depth, its own Scenes as before");
-    assert.equal(own.query.anyOf, undefined);
+    assert.deepEqual(own.query.anyOf, plan.query.anyOf, "whatever the depth, as the sources list and count it");
+    const left = await sceneQuery({}, { studios: { value: ["st-net"], modifier: "EXCLUDES", depth: 0 } }, { names, isNetwork });
+    assert.deepEqual(left.query.excludeFacets, { studio: ["Network A"] }, "left out without depth, only its own go");
     const plain = await sceneQuery({}, { studios: { value: ["st-1"], modifier: "INCLUDES", depth: -1 } }, { names, isNetwork });
     assert.deepEqual(plain.query.facets, { studio: ["Studio 1"] }, "a Studio with no sub-studios is itself");
   });
@@ -75,6 +77,7 @@ describe("Groups left out, in none or in any", () => {
     const scenes: StashScene[] = Array.from({ length: 12 }, (_, n) => FakeStashDB.scene(n, Date.UTC(2026, 0, 1)));
     const items = scenes.map((s, n) => sceneToItem(s, n % 2 === 0));
     const host = new MemoryHost();
+    host.secrets.set(API_KEY_SECRET, "key");
     (host as unknown as Record<string, unknown>).kinds = { ...host.kinds, browse: etherBrowse(items).browse };
     for (const [k, v] of countRecords(items)) await host.kv.put(k, v);
     await host.kv.put(TRENDING_KEY, JSON.stringify({ at: 1, tried: 1, ids: ["s1", "s2", "s3"] }));

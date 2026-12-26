@@ -1,7 +1,7 @@
 // The real names a word may mean, for the model to choose from (`learn.ts`, `inline.ts`).
 //
 // The model is never asked to name anything itself: every answer must be one of these lists (the
-// prompt says so; the schema Ether checks is kept loose, `model.ts`), and the add-on resolves each
+// prompt says so; the schema Ether checks is kept loose, `model.ts`), and the plugin resolves each
 // name to one of them (`resolveName`) and checks it against the library again before using it.
 // The lists come from two places:
 //

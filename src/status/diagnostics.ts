@@ -19,11 +19,17 @@
 // `ai.search` grants are Ether's (Settings, More options). Ether's Settings drawer holds no
 // buttons, so the two repair actions are buttons here.
 
+import { readThePornDBSync, thePornDBSyncFailure } from "../theporndb/sync.ts";
+import { everythingLeftOut, type LeftOut } from "../theporndb/left-out.ts";
 import type { Host, KvUsage } from "../host.ts";
-import { readState, type CatalogueState } from "../catalogue/job.ts";
+import type { CatalogueSourceName } from "../catalogue/source.ts";
+import { isSaved } from "../secret.ts";
+import { readApiKey } from "../stashdb/key.ts";
+import { readThePornDBKey } from "../theporndb/key.ts";
+import { lastCallTiming } from "../catalogue/job.ts";
+import { readState, type CatalogueState } from "../catalogue/state.ts";
 import { n } from "../numbers.ts";
 import { timingLine } from "../catalogue/build-timing.ts";
-import { readPerformersState, type PerformersState } from "../catalogue/performers.ts";
 import { readMeta, recountCursor, recountGaveUp, type CountsMeta } from "../stash/counts.ts";
 import { dueRetries, readPrewarmState } from "../playback/prewarm-queue.ts";
 import { ModelLedger, SEARCH_CALLER, WORDS_CALLER } from "../model-ledger.ts";
@@ -36,7 +42,7 @@ import { DAILY_BUDGET_HINT, packChecksOutlook, type PackChecksOutlook } from "..
 import { startsNow } from "../playback/store.ts";
 import { localScanCountRows } from "../local/page.ts";
 import { readJSON } from "../storage.ts";
-import { button, kib, mib, pct, row, table, when, whenIso, type Row } from "./view.ts";
+import { button, kib, mib, otherPages, PAGES_PANEL, pct, row, table, when, whenIso, type PageRow, type Row } from "./view.ts";
 
 export const DIAGNOSTICS_PAGE = "/ether/view/diagnostics";
 /** Counts stored Releases, packs and tie-breaker answers (`countPlayback`). */
@@ -72,6 +78,7 @@ export const DIAGNOSTICS_SPEC = {
         },
       ],
     },
+    PAGES_PANEL,
   ],
 } as const;
 
@@ -168,29 +175,42 @@ export async function countPlayback(host: Host, now = Date.now()): Promise<Playb
 
 // ---- Sections -----------------------------------------------------------------------------------
 
-/** The catalogue job's last error, how far it has synced, and the Scene counts (the facet numbers). */
-function catalogueRows(state: CatalogueState, meta: CountsMeta | null, performers: PerformersState | null, now: number): Row[] {
+/** What ThePornDB fails on while it answers for the rest (`theporndb/left-out.ts`): how many, the first few, and why. */
+function leftOutLine(all: LeftOut[]): string {
+  const named = all.slice(0, 3).map((e) => `${e.what} (${e.why})`).join("; ");
+  return `${n(all.length)} left out, tried again within the hour or the next day: ${named}${all.length > 3 ? "; and more" : ""}`;
+}
+
+type ThePornDBError = NonNullable<Awaited<ReturnType<typeof thePornDBSyncFailure>>>;
+
+/** Each connected source's last sync error in full, how far StashDB has synced, and the Scene counts (the facet numbers). */
+function catalogueRows(state: CatalogueState, thePornDB: ThePornDBError | null, connected: Record<CatalogueSourceName, boolean>, meta: CountsMeta | null, thePornDBSynced: boolean, now: number): Row[] {
   const rows: Row[] = [];
-  if (state.lastError) {
-    const at = whenIso(state.lastError.at, now);
-    rows.push(row("error", "Last sync error", `${at ? `${at}: ` : ""}${state.lastError.message}`, "negative"));
-  } else rows.push(row("error", "Last sync error", "None since the last finished sync", "positive"));
+  const errorRow = (key: string, label: string, error: string | null, synced: boolean) => {
+    if (error !== null) rows.push(row(key, label, error, "negative"));
+    else rows.push(synced ? row(key, label, "None since the last finished sync", "positive") : row(key, label, "None, and no sync has finished yet", "muted"));
+  };
+  if (connected.stashdb) {
+    const at = whenIso(state.lastError?.at ?? null, now);
+    errorRow("error", "Last StashDB sync error", state.lastError && `${at ? `${at}: ` : ""}${state.lastError.message}`, state.lastFinished !== null);
+  }
+  if (connected.theporndb) errorRow("theporndb-error", "Last ThePornDB sync error", thePornDB && `${when(thePornDB.failedAt, now)}: ${thePornDB.lastError}`, thePornDBSynced);
   const since = whenIso(state.scenesSince, now);
   if (since) rows.push(row("since", "Synced up to", since));
   // Recounted from Ether when a walk could not count them.
   const gaveUp = recountGaveUp(meta);
-  if (gaveUp) rows.push(row("counts", "Scene counts", `Estimates: recounting from Ether failed (${gaveUp})`, "warning"));
+  if (gaveUp) rows.push(row("counts", "Scene counts", `Recounting from Ether failed; trying again within a day (${gaveUp})`, "warning"));
   else if (recountCursor(meta)) rows.push(row("counts", "Scene counts", "Being recounted from Ether", "default"));
   else if (meta?.live) {
     const at = whenIso(meta.live.at, now);
     const cover = meta.live.coverage < 1 ? `, from ${pct(meta.live.coverage, 1)} of the library` : "";
     rows.push(row("counts", "Scene counts", `Counted ${at ?? "earlier"}${cover}`));
   } else rows.push(row("counts", "Scene counts", meta?.next ? "Being counted by the import" : "Not counted yet", "muted"));
+  const call = lastCallTiming(state);
+  if (call) rows.push(row("call", "Last call of the run under way", call));
   // Where the last whole build's time went: what building it elsewhere could save (`build-timing.ts`).
   const build = state.lastBuild;
   if (build?.finishedAt) rows.push(row("build", "Last full build", `${timingLine(build, "Scenes")}; finished ${when(build.finishedAt, now)}`));
-  const imported = performers?.lastImport;
-  if (imported?.finishedAt) rows.push(row("performerImport", "Last Performers import", `${timingLine(imported, "Performers")}; finished ${when(imported.finishedAt, now)}`));
   return rows;
 }
 
@@ -264,6 +284,8 @@ export interface DiagnosticsPage {
     scan: Row[];
     storage: Row[];
     prefixes: { key: string; label: string; keys: string; size: string }[];
+    /** The plugin's other pages. */
+    pages: PageRow[];
   };
 }
 
@@ -326,7 +348,7 @@ function storageRows(usage: KvUsage | null, keys: string[], playback: PlaybackSu
 /** The page: about a dozen small reads, no network. */
 export async function diagnosticsPage(host: Host, now = Date.now()): Promise<DiagnosticsPage> {
   const kv = host.kv;
-  const [state, meta, prewarm, minute, tried, playback, usage, keys, feed, learned, misses, packChecks, performers] = await Promise.all([
+  const [state, meta, prewarm, minute, tried, playback, usage, keys, feed, learned, misses, packChecks, thePornDBFailure, stashdb, theporndb] = await Promise.all([
     readState(host).catch(() => null),
     readMeta(kv).catch(() => null),
     readPrewarmState(kv),
@@ -339,10 +361,19 @@ export async function diagnosticsPage(host: Host, now = Date.now()): Promise<Dia
     readLearnedEntries(kv, now).catch(() => []),
     readMisses(kv).catch(() => null),
     packChecksOutlook(host, now),
-    readPerformersState(host),
+    thePornDBSyncFailure(host).catch(() => null),
+    isSaved(readApiKey(host)),
+    isSaved(readThePornDBKey(host)),
   ]);
 
-  const catalogue = catalogueRows(state ?? { version: 1, scenesSince: null, editsSince: null, run: null, lastError: null, lastFinished: null }, meta, performers, now);
+  const thePornDBSync = await readThePornDBSync(host).catch(() => null);
+  const catalogue = catalogueRows(state ?? { version: 1, scenesSince: null, editsSince: null, run: null, lastError: null, lastFinished: null }, thePornDBFailure, { stashdb, theporndb }, meta, thePornDBSync?.lastFinished !== undefined, now);
+
+  const without = await everythingLeftOut(kv, keys).catch(() => []);
+  if (without.length > 0) catalogue.push(row("left-out", "ThePornDB and StashDB failures", leftOutLine(without), "warning"));
+  // Changes ThePornDB's sync could not read (`theporndb/sync.ts`).
+  const passedOver = thePornDBSync?.passedOverAt;
+  if (passedOver !== undefined) catalogue.push(row("passed-over", "ThePornDB changes passed over", `${when(passedOver, now)}: older changes could not be read (ThePornDB lists 10,000 at most, or failed on a page). Its days to import are walked again; older Scenes stay as they were until ThePornDB changes them again`, "warning"));
 
   // Playback.
   const summary = playback && typeof playback.at === "number" && playback.packs && typeof playback.fromPacks === "number" ? playback : null;
@@ -390,7 +421,7 @@ export async function diagnosticsPage(host: Host, now = Date.now()): Promise<Dia
 
   return {
     spec: DIAGNOSTICS_SPEC,
-    data: { catalogue, playback: playbackTable, prepared, model: modelTable, scan, storage: storage.rows, prefixes: storage.prefixes },
+    data: { catalogue, playback: playbackTable, prepared, model: modelTable, scan, storage: storage.rows, prefixes: storage.prefixes, pages: otherPages("diagnostics") },
   };
 }
 

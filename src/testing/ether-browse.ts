@@ -1,7 +1,7 @@
 // `kinds.browse` as Ether v0.3.18 pages it (`pluginitems/browse.go`): a sort with its direction
 // in the name (`released:desc`), keyset cursors in Ether's own encoding (base64url JSON
-// `{s, d, iv|sv, r}`, the plugin writes some itself: `paging.ts`), ties broken by item ref, facets
-// as Ether applies them, and a text `query` answered on one page with no cursor. The total comes
+// `{s, d, iv|sv, r}`, the plugin writes some itself: `scene-browse.ts`), ties broken by item ref, facets
+// as Ether applies them, and a text `query` answered best first, on one page (Ether's cursor for more is left out: the plugin asks for none). The total comes
 // as ether#682 decided: when `total: "exact"` was asked, or, by default (`"cheap"`), when it is
 // free; never for `"none"`. Every browse is recorded, with how many matching rows Ether counted.
 //
@@ -18,10 +18,11 @@
 // and no total. Nothing tells the plugin a Rule changed. Checked on live 2026-12-01: with an Owner
 // Rule Ether's total for the owner was 167,427 of 993,703.
 
+import { searchedWords, textMatches } from "../stash/browse-match.ts";
 import type { EtherBrowseQuery, KindBrowseQuery, KindItemInput, KindPage } from "../host.ts";
 import { fieldSortColumn, parseFieldSort, type FieldSort } from "../stash/field-sort.ts";
 import { MANIFEST } from "./manifest.ts";
-import { facetFilter, textKept } from "./memory-host.ts";
+import { addedAtOf, facetFilter, textKept } from "./memory-host.ts";
 import { titleSortKey } from "./title-sort.ts";
 
 /**
@@ -88,52 +89,81 @@ export function etherBrowse(items: KindItemInput[]): EtherBrowse {
   const handed = new Set<string>();
   const out: EtherBrowse = {
     asked: [],
-    browse: (_kind, q) => {
-      const facets = [q.facets, q.allFacets, q.excludeFacets].some((m) => Object.values(m ?? {}).some((v) => v.length > 0));
-      let list = items.filter((i) => !out.rule || out.rule(i)).filter(facetFilter(q, values)).filter(textKept(q.excludeQuery));
-      const counts = givesTotal(q);
-      const totalOf = (n: number) => (counts ? { total: n } : {});
-      out.asked.push({ query: q, counted: facets && counts ? list.length : 0 });
-      const limit = Math.min(1000, q.limit ?? 200);
-      const field = parseFieldSort(q.sort, q.desc);
-      if (field && !declaresFieldSort(_kind, field.key)) throw new Error("validation: sort: must name a field sort declared in browse.sorts");
-      if (q.query) {
-        const words = q.query.toLowerCase().split(/\s+/);
-        list = list.filter((i) => words.every((w) => i.title.toLowerCase().includes(w)));
-        return { items: list.slice(0, limit), ...totalOf(list.length) };
-      }
-      if (field) return fieldSorted(list, field, q.cursor, limit, totalOf, handed);
-      const [sortName, sortDir] = (q.sort ?? "").split(":");
-      if (sortName === "released") return releasedSorted(list, sortDir !== "asc", q.cursor, limit, totalOf, handed, out.refuseForeignCursors);
-      const [name = "title", dir] = (q.sort ?? "title").split(":");
-      const col = ["added", "released", "year", "rating", "index"].includes(name) ? name : "title";
-      const desc = dir ? dir === "desc" : col !== "title" && col !== "index";
-      const key = (i: KindItemInput): number | string =>
-        col === "title" ? titleSortKey(i.title) : col === "added" ? 0 : col === "year" ? (i.year ?? 0) : col === "rating" ? (i.rating ?? 0) : col === "index" ? (i.index ?? 0) : (i.released ?? 0);
-      list = [...list].sort((a, b) => (desc ? cmp(key(b), key(a)) : cmp(key(a), key(b))) || byRef(a, b));
-      const total = list.length;
-      if (q.cursor) {
-        if (out.refuseForeignCursors && !handed.has(q.cursor)) throw new Error("validation: cursor: invalid cursor");
-        const c = decode(q.cursor);
-        const v = col === "title" ? (c.sv ?? "") : col === "rating" ? ((c as { fv?: number }).fv ?? 0) : (c.iv ?? 0);
-        // Ether's keyset predicate: ASC `col >= v AND (col > v OR ref > r)`; DESC `col <= v AND (col < v OR ref > r)`.
-        list = list.filter((i) => {
-          const k = key(i);
-          return desc ? cmp(k, v) <= 0 && (cmp(k, v) < 0 || ref(i) > c.r) : cmp(k, v) >= 0 && (cmp(k, v) > 0 || ref(i) > c.r);
-        });
-      }
-      const page = list.slice(0, limit);
-      let nextCursor: string | undefined;
-      if (list.length > limit) {
-        const last = page.at(-1)!;
-        const column = col === "title" ? "sort_title" : col === "added" ? "added_at" : col === "index" ? "idx" : col;
-        nextCursor = encode({ s: column, ...(desc ? { d: true } : {}), ...(col === "title" ? { sv: key(last) } : col === "rating" ? { fv: key(last) } : { iv: key(last) }), r: ref(last) });
-        handed.add(nextCursor);
-      }
-      return { items: page, ...totalOf(total), ...(nextCursor ? { nextCursor } : {}) };
+    // Ether gives each item with the title it sorts by (`core.KindItem.SortTitle`, scanned in
+    // `pluginitems/store.go`, v0.4.2-beta.10).
+    browse: (kind, q) => {
+      const page = pageOf(kind, q);
+      return { ...page, items: page.items.map((i) => ({ ...i, sortTitle: titleSortKey(i.title) })) };
     },
   };
+  const pageOf: EtherBrowse["browse"] = (_kind, q) => {
+    const facets = [q.facets, q.allFacets, q.excludeFacets].some((m) => Object.values(m ?? {}).some((v) => v.length > 0));
+    let list = items.filter((i) => !out.rule || out.rule(i)).filter(facetFilter(q, values)).filter(textKept(q.excludeQuery));
+    const counts = givesTotal(q);
+    const totalOf = (n: number) => (counts ? { total: n } : {});
+    out.asked.push({ query: q, counted: facets && counts ? list.length : 0 });
+    const limit = Math.min(1000, q.limit ?? 200);
+    const field = parseFieldSort(q.sort, q.desc);
+    if (field && !declaresFieldSort(_kind, field.key)) throw new Error("validation: sort: must name a field sort declared in browse.sorts");
+    if (q.query) {
+      list = bestFirst(list.filter((i) => textMatches(q.query!, i)), q.query);
+      return { items: list.slice(0, limit), ...totalOf(list.length) };
+    }
+    if (field) return fieldSorted(list, field, q.cursor, limit, totalOf, handed);
+    const [sortName, sortDir] = (q.sort ?? "").split(":");
+    if (sortName === "released") return releasedSorted(list, sortDir !== "asc", q.cursor, limit, totalOf, handed, out.refuseForeignCursors);
+    const [name = "title", dir] = (q.sort ?? "title").split(":");
+    const { col, desc, key } = columnOf(name, dir);
+    list = byColumn(list, name, dir);
+    const total = list.length;
+    if (q.cursor) {
+      if (out.refuseForeignCursors && !handed.has(q.cursor)) throw new Error("validation: cursor: invalid cursor");
+      const c = decode(q.cursor);
+      const v = col === "title" ? (c.sv ?? "") : col === "rating" ? ((c as { fv?: number }).fv ?? 0) : (c.iv ?? 0);
+      // Ether's keyset predicate: ASC `col >= v AND (col > v OR ref > r)`; DESC `col <= v AND (col < v OR ref > r)`.
+      list = list.filter((i) => {
+        const k = key(i);
+        return desc ? cmp(k, v) <= 0 && (cmp(k, v) < 0 || ref(i) > c.r) : cmp(k, v) >= 0 && (cmp(k, v) > 0 || ref(i) > c.r);
+      });
+    }
+    const page = list.slice(0, limit);
+    let nextCursor: string | undefined;
+    if (list.length > limit) {
+      const last = page.at(-1)!;
+      const column = col === "title" ? "sort_title" : col === "added" ? "added_at" : col === "index" ? "idx" : col;
+      nextCursor = encode({ s: column, ...(desc ? { d: true } : {}), ...(col === "title" ? { sv: key(last) } : col === "rating" ? { fv: key(last) } : { iv: key(last) }), r: ref(last) });
+      handed.add(nextCursor);
+    }
+    return { items: page, ...totalOf(total), ...(nextCursor ? { nextCursor } : {}) };
+  };
   return out;
+}
+
+/** The column a sort names, its direction, and an item's value there (`parseBrowseSort`). */
+function columnOf(name: string, dir: string | undefined) {
+  const col = ["added", "released", "year", "rating", "index"].includes(name) ? name : "title";
+  const desc = dir ? dir === "desc" : col !== "title" && col !== "index";
+  const key = (i: KindItemInput): number | string =>
+    col === "title" ? titleSortKey(i.title) : col === "added" ? addedAtOf(i) : col === "year" ? (i.year ?? 0) : col === "rating" ? (i.rating ?? 0) : col === "index" ? (i.index ?? 0) : (i.released ?? 0);
+  return { col, desc, key };
+}
+
+function byColumn(list: KindItemInput[], name: string, dir: string | undefined): KindItemInput[] {
+  const { desc, key } = columnOf(name, dir);
+  return [...list].sort((a, b) => (desc ? cmp(key(b), key(a)) : cmp(key(a), key(b))) || byRef(a, b));
+}
+
+/**
+ * What a text search finds, best first whatever `sort` was asked: Ether gives its search neither the browse's sort nor its cursor
+ * (`adapterKindBrowse`, `internal/app/frontend_adapter.go`, v0.4.1 to v0.4.2-beta.10). Those with every word in the title come first,
+ * then the shorter text, by title among equals (`searchSQLite`, `pluginitems/search_sqlite.go`).
+ */
+function bestFirst(list: KindItemInput[], query: string): KindItemInput[] {
+  const rank = (i: KindItemInput) => [textMatches(query, { title: i.title }) ? 0 : 1, searchedWords(i).length] as const;
+  return list
+    .map((item) => ({ item, rank: rank(item) }))
+    .sort((a, b) => a.rank[0] - b.rank[0] || a.rank[1] - b.rank[1] || cmp(titleSortKey(a.item.title), titleSortKey(b.item.title)) || byRef(a.item, b.item))
+    .map(({ item }) => item);
 }
 
 /**

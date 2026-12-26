@@ -45,6 +45,8 @@
 // plan §5.4 has the numbers).
 
 import { codeMatches, dateNear, datesIn, studioMatches, studioNamedWhole, titleMatches, type SceneFacts } from "./rule-f.ts";
+import { movieVerdict } from "./movie.ts";
+import { titleCode } from "./product-code.ts";
 
 const words = (s: string) => s.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w !== "");
 const squash = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
@@ -291,6 +293,9 @@ function dayAloneScore(facts: SceneFacts, path: string): number | null {
   return 8 + agree;
 }
 
+/** A movie's file in a Pack: named whole (`movie.ts`), so as strong as a file of the exact day. */
+const MOVIE_SCORE = 8;
+
 /**
  * `packFileScore` for one Scene over many files (a pack holds up to 1,500): a file with none of the
  * title's words, no date within a day and no whole title cannot Match, and is passed over cheaply.
@@ -299,12 +304,14 @@ function dayAloneScore(facts: SceneFacts, path: string): number | null {
  * only file of the Scene's day (`onlyFileOfTheDay`).
  */
 export function packMatcher(facts: SceneFacts, pack?: PackSeen): (path: string) => number | null {
+  // A film's own file is named as its releases are; a scene of it, by Performer or day, is not it.
+  if (facts.movie) return (path) => (movieVerdict(facts, basename(path).replace(/\.[a-z0-9]{2,4}$/i, "")).match ? MOVIE_SCORE : null);
   const onlyOfDay = onlyFileOfTheDay(facts, pack);
   const folder = pack ? sharedFolder(pack.videos) : "";
   const telling = new Set(tellingWords(facts, facts.title));
   const performer = new Set(facts.performers.flatMap(words));
   const whole = words(facts.title).filter((w) => !performer.has(w)).join("");
-  const mayHaveCode = !!facts.code?.trim() || /^[A-Za-z]{2,6}-\d{3,5}\b/.test(facts.title);
+  const mayHaveCode = !!facts.code?.trim() || titleCode(facts.title) !== null;
   const squashed = squashedTitles(facts);
   // The ways a name writes the Scene's date or a day either side (as `dateNear` reads them).
   const day = sceneDay(facts.date);
@@ -381,7 +388,7 @@ function namesOtherPerformer(facts: SceneFacts, path: string): boolean {
  * exact date (8), a strong title (4) or a rule (f) one (2), the Studio (2), each agreeing number (1).
  */
 export function packFileScore(facts: SceneFacts, path: string): number | null {
-  if (codeMatches(facts, path)) return 16;
+  if (codeMatches(facts, path, true)) return 16;
   // A title naming its Performer, matched only on the rest of the title in a file named for
   // someone else: refused (`namesOtherPerformer`).
   if (namesOtherPerformer(facts, path) && !studioMatches(facts, path) && !dateNear(facts.date, path, 1)) return null;

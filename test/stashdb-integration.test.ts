@@ -8,7 +8,8 @@ import { readFile } from "node:fs/promises";
 import { describe, it } from "node:test";
 
 import { ENABLED_SETTING, OFF_TEXT, STATUS_KEY, TEST_ROUTE } from "../src/catalogue/integration.ts";
-import { API_KEY_SECRET, BUILD_KEY, STATE_KEY, catalogueStep, catalogueWanted, type JobStep } from "../src/catalogue/job.ts";
+import { BUILD_KEY, STATE_KEY, catalogueStep, catalogueWanted, type JobStep } from "../src/catalogue/job.ts";
+import { API_KEY_SECRET } from "../src/stashdb/key.ts";
 import { syncNowAction } from "../src/catalogue/sync-now.ts";
 import { catalogueTask } from "../src/catalogue/work-task.ts";
 import type { Host, HostFetchRequest } from "../src/host.ts";
@@ -26,7 +27,7 @@ const schema = JSON.parse(await readFile(new URL("settings.schema.json", root), 
 function hostWith(settings: Record<string, unknown> = {}, key: string | null = "key"): MemoryHost {
   const host = new MemoryHost();
   if (key) host.secrets.set(API_KEY_SECRET, key);
-  (host as unknown as { settings: { get(): unknown } }).settings = { get: () => settings };
+  (host as unknown as { settings: { get(): unknown } }).settings = { get: () => ({ stashdbScope: "whole", ...settings }) };
   return host;
 }
 

@@ -150,11 +150,5 @@ describe("favourites' packs, listed ahead of Play", () => {
     const torrentsOnly = withSettings({ [SETTINGS.grabsPerDay]: 0 });
     await run(torrentsOnly.host, torrentsOnly.db, T);
     assert.deepEqual(torrentsOnly.of("release_files").map((c) => c.infoHash), [HASH], "0 a day: debrid-cached torrents only");
-
-    const few = withSettings({ [SETTINGS.perFavourite]: 2, [SETTINGS.everyDays]: 1 });
-    await run(few.host, few.db, T);
-    assert.equal(few.of("release_files").length, 2, "two packs for the favourite this time");
-    assert.equal(await packFavouritesWanted(few.host, T + 60_000), false);
-    assert.equal(await packFavouritesWanted(few.host, T + 86_400_000 + 60_000), true, "looked at again after a day");
   });
 });

@@ -15,6 +15,7 @@
 //
 // Research: docs/research/tpb-addon.md, porn-tube-addon.md, adult-stremio-addon.md.
 
+import { readSettings } from "../catalogue/scope.ts";
 import type { Host } from "../host.ts";
 
 export type ProviderId = "tpb" | "porntube" | "asa";
@@ -52,16 +53,12 @@ export type HealthMap = Partial<Record<ProviderId, ProviderHealth>>;
 /** The switch over all three: off, no provider is asked, whatever its own switch says. */
 export const HINT_PROVIDERS_SETTING = "hintProviders";
 
-/** Whether the Owner left Ask Hint providers and the provider's own switch on (both on when unset). */
+/** Whether the Owner left Ask Hint providers and the provider's own switch on (both on when unset). Settings that cannot be read ask nobody: a hint is only a help, and the Owner may have turned them off. */
 export async function providerOn(host: Host, id: ProviderId): Promise<boolean> {
-  let settings: Record<string, unknown> | undefined;
-  try {
-    settings = await host.settings?.get();
-  } catch {
-    return true;
-  }
+  const settings = await readSettings(host).catch(() => null);
+  if (!settings) return false;
   const on = (raw: unknown) => raw !== false && raw !== "false";
-  return on(settings?.[HINT_PROVIDERS_SETTING]) && on(settings?.[PROVIDERS[id].setting]);
+  return on(settings[HINT_PROVIDERS_SETTING]) && on(settings[PROVIDERS[id].setting]);
 }
 
 export async function readHealth(host: Host): Promise<HealthMap> {

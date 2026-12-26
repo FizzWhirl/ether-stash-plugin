@@ -1,14 +1,15 @@
-// Indexers left out of this add-on's searches (2026-11-27).
+// Indexers left out of this plugin's searches (2026-11-27).
 //
 // Ether searches every indexer the owner has enabled. Since v0.3.19 (#733) a plugin's
 // `indexer_search` may leave some out (`skipIndexers`, by indexer id or name, at most 256) and
 // may list them (`sources.resolve({kind: "indexers"})`: id, name and kind, never keys or URLs).
 // The setting is a `multiSelect` without fixed options: Ether asks `/ether/options/skipIndexers`
 // for the choices when the settings open, so each chip shows the indexer's name. A chip's value
-// is the indexer's id, which stays the same when the owner renames it. Every search the add-on
+// is the indexer's id, which stays the same when the owner renames it. Every search the plugin
 // makes (Play's, the pack search's, the recent-release feed's) leaves the chosen ones out; Ether's
 // own searches for its movies and series are unaffected.
 
+import { readSettings } from "../catalogue/scope.ts";
 import type { Host } from "../host.ts";
 import type { Option } from "../catalogue/scope-options.ts";
 
@@ -16,14 +17,9 @@ export const SKIP_INDEXERS_SETTING = "skipIndexers";
 /** Ether's limit on `skipIndexers` entries (`MaxSourceIndexerFilters`). */
 export const MAX_SKIPPED = 256;
 
-/** The indexers the owner left out, as saved (an array, or one comma-separated string). */
+/** The indexers the owner left out, as saved (an array, or one comma-separated string). Throws when they cannot be read: the search is tried again, never sent to one left out. */
 export async function skippedIndexers(host: Host): Promise<string[]> {
-  let raw: unknown;
-  try {
-    raw = (await host.settings?.get())?.[SKIP_INDEXERS_SETTING];
-  } catch {
-    return [];
-  }
+  const raw = (await readSettings(host))[SKIP_INDEXERS_SETTING];
   const list = Array.isArray(raw) ? raw : typeof raw === "string" ? raw.split(",") : [];
   return [...new Set(list.map((v) => String(v).trim()).filter(Boolean))].slice(0, MAX_SKIPPED);
 }
@@ -60,7 +56,7 @@ export async function indexerOptions(host: Host): Promise<Option[]> {
     .filter((i) => i.indexerId)
     .map((i) => ({ value: i.indexerId!, label: i.indexer || i.indexerId!, ...(i.kind ? { hint: KIND_NAMES[i.kind] ?? i.kind } : {}) }));
   const known = new Set(options.map((o) => o.value));
-  for (const id of await skippedIndexers(host)) {
+  for (const id of await skippedIndexers(host).catch(() => [])) {
     if (!known.has(id)) options.push({ value: id, label: id, hint: "Not among Ether's enabled indexers now" });
   }
   return options;

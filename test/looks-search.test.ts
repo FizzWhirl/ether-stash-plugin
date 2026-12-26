@@ -6,7 +6,8 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import { ITEM_SHAPE, sceneToItem } from "../src/catalogue/item.ts";
-import { emptyState, STATE_KEY } from "../src/catalogue/job.ts";
+import { STATE_KEY } from "../src/catalogue/job.ts";
+import { emptyState } from "../src/catalogue/state.ts";
 import { countLibrary } from "../src/stash/counts.ts";
 import { TRENDING_KEY } from "../src/catalogue/trending.ts";
 import type { KindBrowseQuery, KindItemInput } from "../src/host.ts";
@@ -195,7 +196,7 @@ describe("StashFlow's Performer age filter", () => {
 describe("looks in a search", () => {
   it("reads hair, ethnicity, nationality and debut words as the featured Performers' fields", async () => {
     const red = await search("redhead lesbian");
-    assert.deepEqual(red.query!.allFacets, { hair: ["Red"], tags: ["Lesbian"] });
+    assert.deepEqual(red.read!.allFacets, { hair: ["Red"], tags: ["Lesbian"] });
     assert.deepEqual(red.titles.sort(), ["No dates", "Older pair", "Young pair"]);
     assert.deepEqual((await search("asian")).titles, ["Mixed pair"]);
     assert.deepEqual((await search("latina")).titles, ["Older pair"]);

@@ -282,7 +282,7 @@ names gained and lost; `test/search-order.test.ts` holds the harvest numbers.
 **Why the misses are refused** (2026-12-03, `releaseVerdict`, `docs/refusal-reasons/`). On the 358
 labelled names with the bare facts `test/rule-f.test.ts` gives the rule, 324 are found and the 34
 misses are refused for: no performer 25 (the name credits nobody the Scene lists, and no Studio
-with a strong title lets it in), title 5, no studio or title 4. The other add-on's own count of its
+with a strong title lets it in), title 5, no studio or title 4. The other plugin's own count of its
 refusals of names ours finds is in `docs/research/theporndb-plugin.md` ("Measured"): a title that
 does not match is its commonest (80 of 127), and ours refuses on the title 9 times in all.
 
@@ -410,7 +410,7 @@ costs the typical 3.8 s in the replay):
 | `code-bare`: the code without separators | `HUSR259` | 12 | 0 | 0 | – |
 | `no-category`: the title and Studio-date searches without the adult category | | 855 | 60 | 0 | – |
 
-Matching is the refined rule with each Scene's facts as the add-on builds them (Studio aliases with
+Matching is the refined rule with each Scene's facts as the plugin builds them (Studio aliases with
 the parent and the parent's aliases, which `studioAliases` already feeds; performers with their
 aliases of two words or more); the fixture now holds those facts, and the second pass's searches
 marked with their idea. **Wrong matches: none.** Every match that is not silver (18 names, 23
@@ -422,7 +422,7 @@ Archives; `18OnlyGirls` for All Fine Girls), day-first dates, `Andreana` for Esm
 two of the 430 Scenes; of the fixture's names mentioning Riley Reid, rule (f) before the
 refinements gave 9 to two of her 798 Scenes, the refined rule none. The 358 labelled names are untouched: no rule changed.
 
-**What the add-on did, found first.** `performerNames` puts the performers' aliases and
+**What the plugin did, found first.** `performerNames` puts the performers' aliases and
 performing-as names into `performers` for rule (f), and `searchQueries`/`packQueries` searched
 every one of them as one more performer, with both titles and as packs: 11.7 searches a Scene
 instead of 8.8, the aliases' searches taking the places of the title-alone, Studio-title and
@@ -466,7 +466,7 @@ top of it, each costs a place in the first wave and slows the pack searches behi
 | spelling and the first alias with the date | 48.8 / 47.0 / 46.5 / 46.3 | 47.2% | 52.3% | 9.8 |
 | the performer-date search at the end instead | 50.5 / 46.7 / 45.6 / 45.1 | 47.0% | 52.1% | 9.3 |
 
-Overall (chosen against the order the add-on made before this pass): within 25 s 44.7% → 50.7%
+Overall (chosen against the order the plugin made before this pass): within 25 s 44.7% → 50.7%
 with no contention, 44.7% → 47.0% at a quarter, 44.4% → 46.5% at a half and one at a time;
 found 50.2% → 52.3%; 11.7 → 9.2 searches a Scene. Against the order the study chose (StashDB
 names), +1.6 points within 25 s and +1.6 found for 0.4 searches more.
@@ -540,7 +540,7 @@ that kept nothing now stores why (`SceneReleases.miss`, `store.ts`).
 bracketed tail, a site suffix, `&` or accents? Should such a Scene be searched another way?
 
 **Data.** 168 Scenes from the live library, dated 2019 or later, in 16 groups
-(`scripts/research/sample.py`), each searched with the add-on's own searches and with up to 14
+(`scripts/research/sample.py`), each searched with the plugin's own searches and with up to 14
 more: each side of a collab with the date, the partner with the title, the sides joined without
 the `x`, the Studio and its aliases without their tails with the date and the title, the names of Vixen
 Media Group's Studios with the date, the second to fourth featured performers with the date
@@ -550,7 +550,7 @@ so **torrents were not measured**. Kept in `test/fixtures/studio-naming-harvest-
 (names, sizes, which search found each; no links or keys); `scripts/research/analyse.ts` and
 `exact.ts` read it.
 
-**Searches.** No other spelling found a matching release that the add-on's searches had not
+**Searches.** No other spelling found a matching release that the plugin's searches had not
 already returned, in any group. Collabs are posted as `TeamSkeetXCamSoda.20.07.23…`, which the
 Studio-and-date search finds, or under a catch-all Studio of the parent's (`TeamSkeetExtras.20.06.17…`),
 which the performer-and-date search finds and the parent alias matches. For 31 of the 54 unfound
@@ -714,7 +714,7 @@ western (LATIN TEENS productions `LTP…`, Giorgio Grandi `GIO…`, XFreaX `XF�
 Bound `BB…`). Each was searched for its code as StashDB writes it and joined with no separator
 (`SONE-104`, `SONE104`), 98 searches a pass, in two passes on a throwaway Ether: NZBGeek alone,
 then The Pirate Bay and XXXClub alone. A job gets a tenth of an indexer's daily limit, so the
-add-on's other searches (about 600) were not made. `scripts/research/coded.ts` reads such a harvest;
+plugin's other searches (about 600) were not made. `scripts/research/coded.ts` reads such a harvest;
 this one was not kept in the repository (third-party release names, removed 2026-12-15, #139).
 
 **Found.** 34 names for 13 Scenes, every one by the code as StashDB writes it; the joined search
@@ -730,5 +730,26 @@ found nothing more.
 catches none** (no name carries a second code of its series; none of the 34 is refused by the strict
 rule either: the `LTP…` names with a date or a resolution after the code stay the Scene's). With
 none of the 25,431 fixture names either, neither change can be shown to help. Not measured: the
-add-on's other searches for these Scenes, and indexers the Owner has not set up (JAV is posted
+plugin's other searches for these Scenes, and indexers the Owner has not set up (JAV is posted
 mostly on trackers neither indexer covers: 35 of the 40 JAV Scenes found nothing).
+
+## Movies (2026-12-23)
+
+ThePornDB's movies (#134, `matching/movie.ts`). A movie's Release carries no Performer, which rule (f) asks
+for first. 47 movies' titles were searched once each on a throwaway Ether with the Owner's indexers: 11
+volumes of well-known series, which the rule was written on, then 36 picked at random from what 20 one-word
+searches brought in (generic titles from small Studios), which it was not. Every name taken was read by
+hand. The harvests are not kept in the repository.
+
+| | Movies | Named by some result | Rule (f) | The movie rule | Wrong |
+|---|---|---|---|---|---|
+| Series volumes | 11 | 11 | 3 | 8 | 0 |
+| Random | 36 | 2, and 3 with no Studio or year | 0 | 2 | 0 |
+
+- One of rule (f)'s three was wrong: `<Performer> - <Title> 13`, one scene of the film.
+- The three volumes not found: one is out in split scenes alone, one had only other volumes, and one's
+  Release names neither Studio nor year while another Studio has a volume 5 of that title (`Young &
+  Beautiful`) and ThePornDB gives no running time to tell them apart.
+- About half the names of a film are `Split Scenes`: refused, as no one file is the film.
+- ThePornDB's date is up to two years off the Release's year, and more for a later sale (2024 for a film
+  of 2004): a volume with the Studio named is taken at any year.

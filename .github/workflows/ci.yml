@@ -63,7 +63,7 @@ jobs:
           echo "$SHA256  $RUNNER_TEMP/actionlint.tar.gz" | sha256sum -c -
           tar xzf "$RUNNER_TEMP/actionlint.tar.gz" -C "$RUNNER_TEMP" actionlint
           "$RUNNER_TEMP/actionlint" -color
-      - name: A CHANGELOG line with a change to the add-on
+      - name: A CHANGELOG line with a change to the plugin
         # src/, manifest.json or settings.schema.json changed and CHANGELOG.md did not: a failure,
         # unless the pull request carries the `no-changelog` label (CONTRIBUTING.md). The labels are
         # read now, not from the event, so a re-run sees a label added since.
@@ -86,7 +86,7 @@ jobs:
       - name: Pack
         run: |
           mkdir -p .tmp
-          npm run pack -- .tmp/stash-apps.etherpkg
+          npm run pack -- .tmp/adult-scenes.etherpkg
       - name: Ether's build at .github/ether-release
         # Downloaded with the token and checked against the sha256 in .github/ether-release.sha256.
         # Nothing of it runs in this step.
@@ -98,9 +98,9 @@ jobs:
           echo "ETHER_BIN=$PWD/.tmp/ether-$tag/ether" >> "$GITHUB_ENV"
       - name: Ether conformance kit
         # On exactly the package a release ships. The binary then serves the gate's plugin:check.
-        run: scripts/ether-check.sh "$(cat .github/ether-release)" .tmp/stash-apps.etherpkg
+        run: scripts/ether-check.sh "$(cat .github/ether-release)" .tmp/adult-scenes.etherpkg
       - name: Ether's build at .github/ether-latest, the newest release checked
-        # The oldest supported Ether above, the newest here: the add-on installs on both. Downloaded
+        # The oldest supported Ether above, the newest here: the plugin installs on both. Downloaded
         # with the token and checked against .github/ether-release.sha256; nothing of it runs here.
         id: latest
         env:
@@ -114,7 +114,7 @@ jobs:
         if: steps.latest.outputs.tag != ''
         env:
           TAG: ${{ steps.latest.outputs.tag }}
-        run: scripts/ether-check.sh "$TAG" .tmp/stash-apps.etherpkg
+        run: scripts/ether-check.sh "$TAG" .tmp/adult-scenes.etherpkg
       - name: Gate — files, types, bundle staleness, Ether's install check, tests
         run: npm run check
       # The tests again on the other Node versions: 22, the engines floor (22.18, the first 22 to

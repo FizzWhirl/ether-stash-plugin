@@ -1,8 +1,6 @@
 // A Viewer's chosen version of a Scene (local library ticket 11, grilling decision 16): the Local
 // file or Release a Viewer last picked in StashFlow's versions menu plays for that Viewer next
-// time, and nobody else's Play changes. A VR Scene's Direct names a first choice for every Viewer,
-// Kodi included (`directVersion`): Ether v0.3.30 leaves a Release it reads as 3D out of a Play that
-// names none.
+// time, and nobody else's Play changes.
 //
 // **Where the choice is seen:** a menu link (`stream.m3u8?resolution=…`) comes through the adapter's
 // stream route, which knows the Viewer (`X-Ether-Viewer`); the resolver does not. So the route
@@ -11,7 +9,7 @@
 //
 // **A choice no longer offered is ignored**: a Local file no longer the Scene's, a Release Ether
 // failed or no longer stored. Picking another version replaces the choice. Otherwise a
-// pick stays (grilling decision 24): Ether tells the add-on nothing when a named source fails to
+// pick stays (grilling decision 24): Ether tells the plugin nothing when a named source fails to
 // open. **A pick that fails falls back** on the ticket FindScene mints (`fallback: true`,
 // ether#895): Ether tries the other versions. Minted during an adapter request, the ticket is served
 // under the adapter's own mount (`/stash/.ether-media/…`, Ether v0.4.1-beta.2), so a proxy that
@@ -22,9 +20,8 @@
 // `CHOICES_PER_KEY` Scenes (the oldest dropped), inside Ether's 10,000-key allowance.
 
 import type { KvService, Host } from "../host.ts";
-import { isVrScene } from "../catalogue/vr.ts";
-import { isToken, releaseToken, sourceIdOf, sourceOfToken, tokenOfSource } from "../playback/choice.ts";
-import { defaultRelease } from "../playback/resolve.ts";
+import { isKeyed, kvRecords } from "../kv-records.ts";
+import { isToken, releaseToken, sourceOfToken, tokenOfSource } from "../playback/choice.ts";
 import { isLocalSourceId, localFileSources } from "../local/sources.ts";
 import { fnv1a } from "../local/store.ts";
 import { storedReleases } from "./stash-scene.ts";
@@ -45,15 +42,9 @@ async function dropChoice(kv: KvService, key: string, bucket: Bucket, sceneId: s
   else await kv.delete(key);
 }
 
-async function read(kv: KvService, key: string): Promise<Bucket> {
-  try {
-    const raw = await kv.get(key);
-    const value = raw ? (JSON.parse(raw) as unknown) : null;
-    return value && typeof value === "object" ? (value as Bucket) : {};
-  } catch {
-    return {};
-  }
-}
+const buckets = kvRecords<Bucket>(isKeyed, () => ({}));
+/** Throws when storage fails, so a pick noted then never drops the key's others. */
+const read = (kv: KvService, key: string): Promise<Bucket> => buckets.read(kv, key);
 
 /** The source a menu link's `resolution` parameter names: `r-<token>` for a Release, the `l-` id of a Local file. */
 export function sourceOfLink(resolution: string): string | null {
@@ -104,26 +95,10 @@ export async function forgetDeletedSceneVersion(kv: KvService, viewer: string, s
   }
 }
 
-/**
- * The Local file or Release Direct's ticket names (with `fallback: true`) for a Viewer: their remembered pick
- * (`chosenVersion`, not for Kodi, which plays Direct alone); else, for a VR Scene (`isVrScene`), what
- * Play would try first, the best Local file or the first Release in Play's order, so a Release
- * Ether reads as 3D still plays (Ether v0.3.30 leaves those out of an unnamed Play; ether-0330
- * spec); else none: Ether chooses.
- */
-export async function directVersion(host: Host, item: { id: string; fields?: Record<string, unknown> | null }, options: { viewer?: string | null; kodi?: boolean; away?: boolean }): Promise<string | undefined> {
-  const chosen = options.kodi ? undefined : await chosenVersion(host, options.viewer, item.id);
-  if (chosen || !isVrScene(item)) return chosen;
-  const local = await localFileSources(host, item.id);
-  if (local[0]) return local[0].id;
-  const first = await defaultRelease(host, item.id, options.away === true);
-  return first ? sourceIdOf(first) : undefined;
-}
-
-/** The Viewer's remembered version of the Scene, when it is still offered; undefined otherwise. */
+/** The Viewer's remembered version of the Scene, when it is still offered; undefined otherwise, or when it cannot be read (a Play is then automatic). */
 export async function chosenVersion(host: Host, viewer: string | null | undefined, sceneId: string): Promise<string | undefined> {
   if (!viewer) return undefined;
-  const source = (await read(host.kv, keyOf(viewer, sceneId)))[sceneId]?.source;
+  const source = (await read(host.kv, keyOf(viewer, sceneId)).catch((): Bucket => ({})))[sceneId]?.source;
   if (!source) return undefined;
   if (isLocalSourceId(source)) return (await localFileSources(host, sceneId)).some((s) => s.id === source) ? source : undefined;
   const token = tokenOfSource(source);

@@ -87,7 +87,7 @@ background Usenet checks".
 22. As an Owner, I want Matching under the existing "Packs of Favourites" switch, so that I have
     one setting, not two.
 23. As an Owner, I want to accept the durable storage permission once, on the update that brings
-    it, so that the add-on can keep Packs.
+    it, so that the plugin can keep Packs.
 24. As an Owner, I want a Pack whose torrent leaves the debrid cache kept, not deleted, so that it
     is used again when it returns.
 25. As an Owner of the live test Ether, I want the Packs listed before this feature Matched on each
@@ -174,7 +174,7 @@ background Usenet checks".
   wait for the next day in the same order. The waiting checks are kept in plugin storage. One
   check never stands for a whole Pack.
   *As built (ticket 04):* "the feed's first" is that no Pack file is checked while the feed has
-  releases (or TPB ids) waiting to be Matched; the add-on cannot read how much of Ether's allowance
+  releases (or TPB ids) waiting to be Matched; the plugin cannot read how much of Ether's allowance
   is left, so a feed release arriving after the Pack files spent the day's waits for Play's check,
   as one arriving after the feed's own spent it did. The day is spent when Ether's 429 asks to come
   back more than 5 minutes later (`ask` in `usenet.ts`), kept as that UTC day.
@@ -241,7 +241,7 @@ background Usenet checks".
   Usenet check), kept short by its `t:` key, asked of debrid again through `release_files`
   (`checkDescriptors`) before a gained Scenes' Match and by Recheck.
 - **New Packs and new Scenes.** Each Favourite's Packs are searched again every
-  `packFavouritesEveryDays` (default 7), as now. On each pass the Scenes the Favourite gained on
+  `RESCAN_MS` (7 days; as built: the setting `packFavouritesEveryDays` until #140). On each pass the Scenes the Favourite gained on
   StashDB since its last pass are Matched against all its kept Packs. No Pack is listed again for
   them.
   *As built (ticket 05):* the record of Matched Packs also keeps the Scenes Matched for the
@@ -312,7 +312,7 @@ background Usenet checks".
 
 ## Testing Decisions
 
-- A good test drives the add-on as Ether does and asserts what Ether, StashDB or the Viewer would
+- A good test drives the plugin as Ether does and asserts what Ether, StashDB or the Viewer would
   see: the items written, the Releases stored, the calls made to the host's sources, the job's
   answers and last line. Not the job's internal state shape.
 - **The main seam is the "Packs of Favourites" job run against `MemoryHost` and the fake StashDB**,
@@ -341,7 +341,7 @@ background Usenet checks".
 - Moving the Release store to durable blobs.
 - Finding Packs through the feed.
 - Any undo of Matching when a Favourite is un-starred.
-- Compatibility with Ethers older than live's v0.3.28, or with add-on data other than the
+- Compatibility with Ethers older than live's v0.3.28, or with plugin data other than the
   temporary catch-up.
 
 ## Further Notes

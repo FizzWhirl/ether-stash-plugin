@@ -7,9 +7,11 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import { sceneToItem } from "../src/catalogue/item.ts";
-import { API_KEY_SECRET, catalogueStep, type JobStep } from "../src/catalogue/job.ts";
+import { catalogueStep, type JobStep } from "../src/catalogue/job.ts";
+import { API_KEY_SECRET } from "../src/stashdb/key.ts";
 import { KIND } from "../src/catalogue/kind.ts";
 import type { Host, KindItemInput } from "../src/host.ts";
+import { ASKED_PREFIX } from "../src/playback/asked.ts";
 import { PREWARM_SCENE_GAP_MS, PREWARM_YIELD_MS, preparedAheadWanted, prewarmStep, type PrewarmStep } from "../src/playback/prewarm.ts";
 import {
   ITEM_PREFIX,
@@ -241,20 +243,55 @@ describe("the prewarm daily limit", () => {
     assert.equal(state.today?.day, utcDay(now + DAY));
     assert.equal(state.today?.started, 1);
   });
+});
 
-  it("follows the owner's setting, where 0 means no limit", async () => {
-    const host = libraryHost();
+describe("Prepare new Scenes ahead, switched off", () => {
+  it("queues no new Scene, and leaves those queued before alone", async () => {
+    const calls: Array<Record<string, unknown>> = [];
+    const host = libraryHost({ calls, search: () => [] });
     await favourites(host);
-    await importThenSync(host, (at) => [sceneA(at)]);
-    const now = T0 + DAY;
-    await host.kv.put(STATE_KEY, JSON.stringify({ version: 1, done: [], prewarmed: 0, nothing: 0, skipped: 0, today: { day: utcDay(now), started: 500 } }));
-    (host as unknown as { settings: unknown }).settings = { get: () => ({ prewarmPerDay: 0 }) };
-    const unlimited = await prewarmStep(host, now, ticking(T0));
-    assert.doesNotMatch(unlimited.progress, /limit of/);
-    (host as unknown as { settings: unknown }).settings = { get: () => ({ prewarmPerDay: 3 }) };
-    await host.kv.put(STATE_KEY, JSON.stringify({ version: 1, done: [], prewarmed: 0, nothing: 0, skipped: 0, today: { day: utcDay(now), started: 3 } }));
-    const capped = await prewarmStep(host, now, ticking(T0));
-    assert.match(capped.progress, /Today's limit of 3 is reached\.$/);
+    const { db, now } = await importThenSync(host, (at) => [sceneA(at)]);
+    (host as unknown as { settings: unknown }).settings = { get: () => ({ prepareAhead: false }) };
+    db.scenes.push(sceneB(now + MIN));
+    await runCatalogue(host, db, { t: now + 2 * MIN });
+    assert.deepEqual((await readQueue(host.kv)).ids, [sceneA(0).id], "B is not queued");
+    assert.equal(await preparedAheadWanted(host, now), null);
+    const before = calls.length;
+    assert.equal((await prewarmStep(host, now, ticking(now))).done, true);
+    assert.equal(calls.length, before, "A is not searched");
+  });
+
+  it("still looks for a Scene with a Local file that a Viewer opened, and nothing after it", async () => {
+    const calls: Array<Record<string, unknown>> = [];
+    const host = libraryHost({ calls, search: () => [] });
+    await favourites(host);
+    const { now } = await importThenSync(host, (at) => [sceneA(at)]);
+    (host as unknown as { settings: unknown }).settings = { get: () => ({ prepareAhead: false }) };
+    await host.kv.put(`${ASKED_PREFIX}${sceneB(0).id}`, JSON.stringify({ askedAt: now, item: sceneToItem(sceneB(now), false) }));
+    assert.equal(await preparedAheadWanted(host, now), "opened");
+    const steps = await runPrewarm(host, calls, now);
+    const queries = steps.flatMap((s) => s.queries);
+    assert.ok(queries.some((q) => /Vixen/.test(q)));
+    assert.ok(!queries.some((q) => /Brazzers/.test(q)));
+  });
+
+  it("lets a Scene in hand go, so an opened one waits for nothing, and prepares it once switched on again", async () => {
+    const calls: Array<Record<string, unknown>> = [];
+    const host = libraryHost({ calls, search: () => [] });
+    await favourites(host);
+    const { now } = await importThenSync(host, (at) => [sceneA(at)]);
+    let on = true;
+    (host as unknown as { settings: unknown }).settings = { get: () => ({ prepareAhead: on }) };
+    await prewarmStep(host, now, ticking(now));
+    assert.equal((await readPrewarmState(host.kv)).current?.id, sceneA(0).id, "A is in hand");
+    on = false;
+    await host.kv.put(`${ASKED_PREFIX}${sceneB(0).id}`, JSON.stringify({ askedAt: now, item: sceneToItem(sceneB(now), false) }));
+    const off = await runPrewarm(host, calls, now + 5000);
+    assert.ok(off.every(({ step }) => !/Waiting while a Play/.test(step.progress)));
+    on = true;
+    const later = await runPrewarm(host, calls, now + DAY);
+    assert.ok(later.flatMap((s) => s.queries).some((q) => /Brazzers/.test(q)), "A is looked for");
+    assert.doesNotMatch(later.map((s) => s.step.progress).join(), /Gave up/);
   });
 });
 

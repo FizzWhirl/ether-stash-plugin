@@ -40,7 +40,7 @@ describe("plays and ratings in Ether's stores", () => {
     assert.equal((await s.scenes(["b"])).get("b")!.play_count, 0);
   });
 
-  it("keeps the add-on's own rating over Ether's, and carries on when Ether does not answer", async () => {
+  it("keeps the plugin's own rating over Ether's, and carries on when Ether does not answer", async () => {
     assert.equal(merged({ rating: 60 }, { id: "a", playCount: 0, favorite: false, rating: 9 }).rating100, 60);
     const broken: EtherState = { state: async () => Promise.reject(new Error("down")), played: async () => Promise.reject(new Error("down")), rate: async () => undefined };
     const s = new ViewerState(new MemoryHost().kv, "7", broken);

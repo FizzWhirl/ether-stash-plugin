@@ -2,6 +2,7 @@
 // "Pages", stories 41-46; grilling note 9). Driven through the plugin as Ether sees it (MemoryHost,
 // FakeStashDB, the folders fake), asserting the panels and rows the Owner is shown.
 
+import { PAGES_PANEL } from "../src/status/view.ts";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { describe, it } from "node:test";
@@ -54,9 +55,11 @@ async function page({ host }: Ctx, query: Record<string, string> = {}): Promise<
   return p;
 }
 
+/** The page's blocks, but the panel at the foot of every page (`PAGES_PANEL`). */
+const body = (p: LocalLibraryPage) => (p.spec.body as unknown as readonly Block[]).filter((b) => b.title !== PAGES_PANEL.title);
 /** The page's panels in order, each by its title as the Owner reads it. */
-const panels = (p: LocalLibraryPage) => (p.spec.body as readonly Block[]).map((b) => en[b.title!.slice(3)]);
-const panel = (p: LocalLibraryPage, title: string) => (p.spec.body as readonly Block[]).find((b) => en[b.title!.slice(3)] === title)!;
+const panels = (p: LocalLibraryPage) => body(p).map((b) => en[b.title!.slice(3)]);
+const panel = (p: LocalLibraryPage, title: string) => body(p).find((b) => en[b.title!.slice(3)] === title)!;
 /** The words of a panel's fixed text blocks. */
 const words = (b: Block) => (b.blocks ?? []).filter((x) => x.kind === "text" && typeof x.content === "string").map((x) => en[x.content!.slice(3)]).join(" ");
 
@@ -65,7 +68,7 @@ describe("with no folder picked", () => {
     const p = await page(setup());
     assert.deepEqual(panels(p), ["Your own files"]);
     const text = words(panel(p, "Your own files"));
-    assert.match(text, /Videos from the folders you pick for this add-on in Ether\. They are only ever read, never changed\. A video that matches a StashDB Scene plays from disk first\./);
+    assert.match(text, /Videos from the folders you pick for this plugin in Ether\. They are only ever read, never changed\. A video that matches a Catalogue Scene plays from disk first\./);
     assert.match(text, /Folders this plugin can read/);
   });
 });
@@ -214,7 +217,7 @@ describe("the lists that are only a record come last, only when they hold someth
   });
 });
 
-describe("the files Matched to StashDB Scenes", () => {
+describe("the files Matched to Catalogue Scenes", () => {
   const MATCHED = "0193a6c2-6a4f-7c11-9e0a-3b2c1d4e5f60";
   const FILE = "BrazzersExxtra.24.03.15.Nomi.Carter.Corrupting.Abstinence.XXX.1080p.mp4";
   function matchedSetup() {
@@ -235,19 +238,19 @@ describe("the files Matched to StashDB Scenes", () => {
     const ctx = matchedSetup();
     await scan(ctx);
     const p = await page(ctx);
-    assert.deepEqual(panels(p), ["Scans", "Local Scenes", "Matched to StashDB", "Remove or restore a file"]);
+    assert.deepEqual(panels(p), ["Scans", "Local Scenes", "Files matched to Catalogue Scenes", "Remove or restore a file"]);
     assert.deepEqual(
       p.data.matched.map(({ title, studio, date, path, by }) => ({ title, studio, date, path, by })),
       [{ title: "Corrupting Abstinence", studio: "Brazzers Exxtra", date: "2024-03-15", path: FILE, by: "Name" }],
     );
-    assert.match(p.data.matchedNote, /^1 file Matched to StashDB Scenes, newest first\./);
+    assert.match(p.data.matchedNote, /^1 file Matched to Catalogue Scenes, newest first\./);
     assert.deepEqual(p.data.scenes.map((r) => r.title), ["clip 000"], "the other file is a Local Scene");
   });
 
   it("no panel when no file is a StashDB Scene's", async () => {
     const ctx = setup(videos(2));
     await scan(ctx);
-    assert.equal(panels(await page(ctx)).includes("Matched to StashDB"), false);
+    assert.equal(panels(await page(ctx)).includes("Files matched to Catalogue Scenes"), false);
   });
 });
 
@@ -352,7 +355,7 @@ describe("the page's text", () => {
   it("is never a literal: every panel a library can show uses manifest strings that pass Ether's copy check", () => {
     assert.deepEqual(validatePluginSpec(JSON.parse(JSON.stringify(LOCAL_LIBRARY_SPEC))), []);
     assert.deepEqual(checkSpecStrings(LOCAL_LIBRARY_SPEC, en), []);
-    assert.equal(LOCAL_LIBRARY_SPEC.body.length, 10);
+    assert.equal(LOCAL_LIBRARY_SPEC.body.length, 11);
   });
 
   it("is never a literal with no folder picked either", async () => {

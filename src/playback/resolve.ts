@@ -6,7 +6,7 @@
 // the client "preparing, try again shortly" (503, #580) while the job carries on.
 //
 // The 15-minute rule (§5.2): Ether remembers a working source for 15 minutes and does not ask
-// again while it does. So if it asks for the same Scene within 15 minutes of the add-on handing
+// again while it does. So if it asks for the same Scene within 15 minutes of the plugin handing
 // it Releases, those Releases failed to play. They are dropped and a fresh search runs; each is put
 // aside but a torrent nobody holds (`putAsideWhenFailed`).
 //
@@ -20,7 +20,7 @@
 // press that has at most 3 s (`kindresolver_refused.go`). `exclude` also carries each failed
 // Release's source id (`r-<token>`), which is left alone: its `kind:` id says the same. A menu
 // pick (the route's `media`, a strict source) still sends none: Ether drops what failed from the
-// answer it keeps 15 minutes, so the add-on learns of those through the job's Usenet checks
+// answer it keeps 15 minutes, so the plugin learns of those through the job's Usenet checks
 // (`usenet.ts`).
 //
 // **Everything at once, in tiers** (ADR 0007): a Play of the whole Scene, a retry after Ether names
@@ -42,8 +42,9 @@
 // Release alone. A choice no longer stored is "no source" with a reason; with nothing stored at
 // all, the prepare job runs as without a choice.
 
+import { onSceneItIsNow } from "./now-of.ts";
 import { awayCap, capFirst, ownerAwayCap } from "./away.ts";
-import { isLocalSceneId } from "../catalogue/scene-id.ts";
+import { isLocalSceneId, sourceOfId } from "../catalogue/scene-id.ts";
 import type { Host, KindItemInput } from "../host.ts";
 import { tpbAddonBase, tpbHints } from "../hints/tpb.ts";
 import { releaseDescription, releaseToken, sourceIdOf, tokenOfSource } from "./choice.ts";
@@ -52,10 +53,12 @@ import { writeReleases } from "./availability.ts";
 import { PutAside } from "./put-aside.ts";
 import { factsFromItem, markCached, rank, refreshCached, releaseKey, sceneSeconds, type Candidate } from "./search.ts";
 import { handTier, inTiers, type Tiered, withoutState } from "./readiness.ts";
+import { isVrScene } from "../catalogue/vr.ts";
 import { sha256Hex } from "./sha256.ts";
 import { ReleaseStore, type SceneReleases } from "./store.ts";
 import { localFileSources } from "../local/sources.ts";
 import { isPictureSourceId, localPicture } from "../local/pictures.ts";
+import { span } from "../numbers.ts";
 
 export { PACK_BUSY_MS, PACK_CONTINUE_MS, PACK_WAIT_MS, prepare, REPEAT_WINDOW_MS, type PrepareStep } from "./prepare.ts";
 
@@ -99,7 +102,7 @@ const NZB_MIRROR = "ether-nzb:";
 /**
  * Ether's failed-release ids as `releaseKey`s. Ether names a release `kind:` + its info hash, else
  * NZB link (an `ether-nzb:<nzbRef>` mirror counts), else magnet, else the sha256 of its `nzbRef`,
- * else of its `torrentRef` (the add-on hands no `torrentUrl` mirror: `compact` keeps none),
+ * else of its `torrentRef` (the plugin hands no `torrentUrl` mirror: `compact` keeps none),
  * with `:file:<sha256>` when a file inside it was chosen (`assignKindReleaseID`,
  * `internal/plugins/adapters/kindresolver.go` at b6a22ac22). A sha256 is read back against the
  * Releases the Scene was handed (`held`); one naming none of them is left out.
@@ -137,7 +140,7 @@ const putAsideWhenFailed = (c: Candidate) => handTier(c) !== 3;
 
 /**
  * A Release that failed at open is a new playback failure (`putAsideWhenFailed`) unless the Scene
- * already has the whole of it put aside for a while: then the add-on itself knew it would fail
+ * already has the whole of it put aside for a while: then the plugin itself knew it would fail
  * until then, and that is what Ether met when it named the Release in `client.exclude` or asked again within its
  * memory (`assignKindReleaseID`, `ResolutionCacheMaxTTL`, above), so it stays put aside only as long as that says. Putting it aside for
  * good would lose a good Release to an outage.
@@ -202,7 +205,7 @@ export const lengthTolerance = (sceneSec: number) => Math.max(30, Math.round(sce
 export function toSource(c: Candidate, sceneSec?: number) {
   // A file inside a pack is named by its own name; the pack's name says little.
   const name = c.file ? c.file.split(/[\\/]/).pop()! : (c.title ?? "");
-  // The Release's state (`readiness.ts`) is the add-on's own.
+  // The Release's state (`readiness.ts`) is the plugin's own.
   const { file: _file, fileSize: _fileSize, insideArchive: _inside, ...candidate } = withoutState(c);
   const release: Record<string, unknown> = { candidate };
   if (c.infoHash) release.infoHash = c.infoHash;
@@ -258,14 +261,20 @@ export async function defaultRelease(host: Host, sceneId: string, away: boolean,
   return handOrder(record, now, cap)[0]?.release ?? null;
 }
 
-/** Ether's Play or menu pick of a Scene: the sources to open (`answer`). */
-export async function resolve(host: Host, request: ResolveRequest, now = Date.now()): Promise<unknown> {
-  return answer(host, request, now);
+/**
+ * Ether's Play or menu pick of a Scene: the sources to open (`answer`). A VR Scene's carry
+ * `allowStereo` (ether#1803): without it Ether leaves a source it reads as 3D out of an automatic Play.
+ */
+export async function resolve(host: Host, given: ResolveRequest, now = Date.now()): Promise<object> {
+  if (!given.item?.id) return { sources: [], reasons: ["No Scene in the request."] };
+  // A picture is the item's own, even once its Scene became another.
+  const request = isPictureSourceId(given.source) ? given : await onSceneItIsNow(host, given);
+  const item = request.item!;
+  const reply = await answer(host, request, item, now);
+  return isVrScene(item) ? { ...reply, allowStereo: true } : reply;
 }
 
-async function answer(host: Host, request: ResolveRequest, now: number): Promise<unknown> {
-  const item = request.item;
-  if (!item?.id) return { sources: [], reasons: ["No Scene in the request."] };
+async function answer(host: Host, request: ResolveRequest, item: KindItemInput & { unavailable?: unknown }, now: number): Promise<object> {
   const store = new ReleaseStore(host);
   let record = await store.get(item.id);
 
@@ -387,13 +396,15 @@ async function answer(host: Host, request: ResolveRequest, now: number): Promise
   if (await new PackRunStore(host).active(item.id, now)) return { pending: true, retryInMs: 1000, job: PREPARE_JOB };
   const hinted = await fromHint(host, item, record, now, whole);
   if (hinted) return hinted;
-  if (record && record.checkedAt > 0) {
+  // Only a search says nothing was found (`searchedAt`): not the feed's Release or a saved result
+  // (`SearchState.savedOnly`) that a check has since put aside.
+  if (record && record.checkedAt > 0 && record.searchedAt !== undefined) {
     const ttl = record.failed ? SEARCH_FAILED_TTL_MS : NOTHING_FOUND_TTL_MS;
-    if (now - record.checkedAt < ttl) {
-      return {
-        sources: [],
-        reasons: [record.failed ? "The indexers could not be searched just now." : "No release matching this Scene that can play now was found."],
-      };
+    const left = record.searchedAt + ttl - now;
+    if (left > 0) {
+      // Rounded up: a Play at the time it names is searched for.
+      const again = `Try again in ${span(Math.ceil(left / 60_000) * 60_000)}.`;
+      return { sources: [], reasons: [record.failed ? `The indexers could not be searched. ${again}` : `Nothing to play for this Scene yet: no matching Release that plays was found. ${again}`] };
     }
   }
   return { pending: true, retryInMs: 1000, job: PREPARE_JOB };
@@ -403,9 +414,11 @@ async function answer(host: Host, request: ResolveRequest, now: number): Promise
  * Ask the Hint provider, when the owner has set one up and it was not asked lately. Answers
  * Ether's sources when a hinted torrent Matches the Scene and a debrid service holds it; null
  * otherwise. `whole` (a Play of the whole Scene) records the hand-over in `servedAt`; the prewarm
- * job (`prewarm.ts`) hands nothing over and passes false.
+ * job (`prewarm.ts`) hands nothing over and passes false. The addon knows StashDB ids only, so a
+ * ThePornDB or Local Scene's id is never sent to it.
  */
 export async function fromHint(host: Host, item: KindItemInput, record: SceneReleases | null, now: number, whole: boolean): Promise<unknown | null> {
+  if (sourceOfId(item.id) !== "stashdb") return null;
   const base = await tpbAddonBase(host);
   if (!base) return null;
   if (record?.hintedAt !== undefined && now - record.hintedAt < HINT_RECHECK_MS) return null;
@@ -448,5 +461,5 @@ export async function fromHint(host: Host, item: KindItemInput, record: SceneRel
     })),
   );
   const cap = await awayCap(host, item.id, now).catch(() => 0);
-  return { sources: capFirst(releases, cap).map((c) => toSource(c)) };
+  return { sources: capFirst(releases, cap).map((c) => toSource(c, sceneSeconds(item))) };
 }

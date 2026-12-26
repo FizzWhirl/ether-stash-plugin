@@ -1,4 +1,4 @@
-// A port of the parts of Ether's page checks this add-on's pages use, so a test catches what a
+// A port of the parts of Ether's page checks this plugin's pages use, so a test catches what a
 // live install would answer `502 invalid_view` (or refuse at install) for. From Ether v0.3.18:
 //
 // - `viewspec.ValidatePlugin` (`internal/viewspec/validate.go`, `blocks.go`, `cells.go`,
@@ -9,7 +9,7 @@
 //   (`internal/plugins/manifest.go`): sentence case, no dashes, no "!", no "just", within 80
 //   characters (40 for labels, headers and submit labels).
 //
-// Block kinds this add-on does not use are refused here rather than ported: add them from Ether's
+// Block kinds this plugin does not use are refused here rather than ported: add them from Ether's
 // source when a page needs one.
 
 type Obj = Record<string, unknown>;
@@ -74,6 +74,10 @@ export function validatePluginSpec(spec: unknown): string[] {
       case "number":
         strict(c, path, ["tone"], ["kind", "field"]);
         return ref(c.field, `${path}.field`);
+      case "link":
+        strict(c, path, ["className"], ["kind", "field", "href"]);
+        ref(c.field, `${path}.field`);
+        return ref(c.href, `${path}.href`);
       case "widget":
         // `cells.go`: a widget in a cell, its props resolved against the row (`web/src/viewspec/cells.tsx`).
         strict(c, path, ["props"], ["kind", "widget"]);

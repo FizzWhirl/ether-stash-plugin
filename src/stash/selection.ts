@@ -209,7 +209,7 @@ export function readDocument(source: string): Operation[] {
   for (const { node, name: n } of spreads) {
     const frag = fragments.get(n);
     if (!frag) throw new DocumentError(`unknown fragment ${n}`);
-    // Shared, not copied: a cycle would only loop when walked against data nested as deep.
+    // Shared, not copied: `collect` knows a fragment it has read by this list.
     node.typeCondition = frag.typeCondition;
     node.selections = frag.selections;
   }
@@ -315,27 +315,43 @@ function collect(selections: Selection[], concrete: string, declared: string): C
   let out = byType.get(cacheKey);
   if (out) return out;
   const fields = OBJECT_TYPES[concrete] ?? OBJECT_TYPES[declared];
-  const byKey = new Map<string, Collected>();
-  const walk = (list: Selection[], depth: number) => {
-    if (depth > 32) return; // a fragment cycle, which a valid document cannot have
-    for (const s of list) {
-      if (s.kind === "fragment") {
-        if (applies(s.typeCondition, concrete, declared)) walk(s.selections, depth + 1);
-        continue;
-      }
-      const had = byKey.get(s.key);
-      if (had) {
-        if (s.selections) had.selections = had.selections ? [...had.selections, ...s.selections] : s.selections;
-      } else {
-        const spelled = fields?.[s.name];
-        byKey.set(s.key, { key: s.key, name: s.name, type: spelled ? parseType(spelled) : undefined, selections: s.selections });
-      }
+  const byKey = new Map<string, { name: string; parts: Selection[][] }>();
+  // A fragment's fields are the same each time it is spread on this one object, so it is read once:
+  // walked at every spread, fragments that each spread the next twice double the work at every
+  // level, and a cycle never ends. The next object starts afresh. A list of what is left to read,
+  // not recursion: a client's chain of fragments can be longer than the guest's stack is deep.
+  const spread = new Set<Selection[]>();
+  const left = [...selections].reverse();
+  for (let s = left.pop(); s; s = left.pop()) {
+    if (s.kind === "fragment") {
+      if (spread.has(s.selections) || !applies(s.typeCondition, concrete, declared)) continue;
+      spread.add(s.selections);
+      for (let i = s.selections.length - 1; i >= 0; i--) left.push(s.selections[i]!);
+      continue;
     }
-  };
-  walk(selections, 0);
-  out = [...byKey.values()];
+    let field = byKey.get(s.key);
+    if (!field) byKey.set(s.key, (field = { name: s.name, parts: [] }));
+    if (s.selections) field.parts.push(s.selections);
+  }
+  out = [...byKey].map(([key, { name, parts }]) => {
+    const spelled = fields?.[name];
+    // One occurrence keeps its own list, which the cache above knows it by.
+    return { key, name, type: spelled ? parseType(spelled) : undefined, selections: parts.length > 1 ? parts.flat() : (parts[0] ?? null) };
+  });
   byType.set(cacheKey, out);
   return out;
+}
+
+/**
+ * The fields a request asks of one of its query's root fields (`stats`), so that only those are
+ * worked out; null when they cannot be told (no document, or one that does not parse): all of them.
+ */
+export function fieldsAsked(query: string | undefined, operationName: string | null | undefined, root: string): Set<string> | null {
+  const op = query ? operationIn(query, operationName) : null;
+  const field = op ? collect(op.selections, "Query", "Query").find((f) => f.name === root) : undefined;
+  if (!field?.selections) return null;
+  const type = field.type?.named ?? "";
+  return new Set(collect(field.selections, type, type).map((f) => f.name));
 }
 
 // ---------------------------------------------------------------------------------------------

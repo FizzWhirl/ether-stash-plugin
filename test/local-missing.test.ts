@@ -21,7 +21,7 @@ import { resolve } from "../src/playback/resolve.ts";
 import { handle } from "../src/plugin.ts";
 import { countLibrary } from "../src/stash/counts.ts";
 import { answer } from "../src/stash/graphql.ts";
-import { exactCount } from "../src/stash/paging.ts";
+import { exactCount } from "../src/stash/estimates.ts";
 import type { StashScene } from "../src/stashdb/client.ts";
 import { fault, type FakeFile } from "../src/testing/fake-folders.ts";
 import { FakeStashDB } from "../src/testing/fake-stashdb.ts";
@@ -274,14 +274,14 @@ describe("StashFlow's lists while some Local Scene stays hidden (ticket 27)", ()
     const ctx = await withOneHidden();
     const first = await listed(ctx);
     await scan(ctx, T0 + 2 * HOUR);
-    const browses: { facets?: Record<string, unknown> }[] = [];
+    const browses: Parameters<typeof browse>[1][] = [];
     const browse = ctx.host.kinds.browse!;
     (ctx.host as unknown as { kinds: Record<string, unknown> }).kinds.browse = (kind: string, q: Parameters<typeof browse>[1]) => {
       browses.push(q);
       return browse.call(ctx.host.kinds, kind, q);
     };
     assert.deepEqual(await listed(ctx), first);
-    assert.deepEqual(browses.map((q) => Object.keys(q.facets ?? {})), [["stashId"]], "the page read again from its ids alone");
+    assert.deepEqual(browses.map((q) => q.total), ["cheap"], "its last page read again, and nothing counted");
   });
 });
 
@@ -510,7 +510,7 @@ describe("a folder unpicked, then picked again", () => {
 });
 
 describe("a Group opened in StashFlow (#128)", () => {
-  // StashFlow opens a Group in its own order, ascending: the add-on reads it as oldest first.
+  // StashFlow opens a Group in its own order, ascending: the plugin reads it as oldest first.
   it("lists Unmatched and Matched files oldest first, undated last, as their counts say", async () => {
     const ctx = setup({ [OWN]: video(1260, { md5: OWN_MD5 }), [MATCHED]: video(1795) });
     await scan(ctx);

@@ -32,7 +32,7 @@ async function readPicked(host: Host): Promise<Picked | null> {
 }
 
 /**
- * The folders picked for the add-on now (`folders.roots()`, Ether 0.3.25, #883), each once. Only on
+ * The folders picked for the plugin now (`folders.roots()`, Ether 0.3.25, #883), each once. Only on
  * background routes (jobs, schedules, actions, events). A change from the last picks seen makes a
  * scan due, un-picking the last folder included (its stored files are then held back).
  */

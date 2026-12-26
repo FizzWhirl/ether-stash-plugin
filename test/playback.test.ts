@@ -7,7 +7,8 @@ import { readFile } from "node:fs/promises";
 import { describe, it } from "node:test";
 
 import { sceneToItem } from "../src/catalogue/item.ts";
-import { API_KEY_SECRET, catalogueStep } from "../src/catalogue/job.ts";
+import { catalogueStep } from "../src/catalogue/job.ts";
+import { API_KEY_SECRET } from "../src/stashdb/key.ts";
 import { KIND } from "../src/catalogue/kind.ts";
 import type { KindItemInput } from "../src/host.ts";
 import { releaseMatchesScene } from "../src/matching/rule-f.ts";
@@ -433,7 +434,7 @@ describe("pressing Play", () => {
     await prepare(host, { item }, T);
     const soon = (await resolve(host, { item }, T + 1000)) as { sources: unknown[]; reasons: string[] };
     assert.deepEqual(soon.sources, []);
-    assert.match(soon.reasons[0]!, /No release matching/);
+    assert.match(soon.reasons[0]!, /^Nothing to play for this Scene yet: .* Try again in 60 minutes\.$/);
     assert.deepEqual(await resolve(host, { item }, T + NOTHING_FOUND_TTL_MS + 1), { pending: true, retryInMs: 1000, job: PREPARE_JOB });
   });
 

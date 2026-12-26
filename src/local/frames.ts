@@ -54,23 +54,34 @@ export async function localFrame(host: Host, sceneId: string): Promise<Cached | 
   return current(entry, file) && entry!.ref ? [entry!.ref, "image/png"] : undefined;
 }
 
+/** What a Local Scene's picture is: `stamp` changes with it; `frame` is the frame's blob ref, when it is one. */
+export interface ScenePicture {
+  stamp: string;
+  frame?: string;
+}
+
 /**
  * What a Local Scene's picture is now, for its link (`localPictureLink`): an image beside its video,
  * else its frame, else none (the card). StashFlow keeps a picture by its link, so the link must
  * change when a frame is taken or an image appears (#125).
  */
-export async function pictureStamp(host: Host, sceneId: string): Promise<string | undefined> {
+export async function scenePicture(host: Host, sceneId: string): Promise<ScenePicture | undefined> {
   const picture = await localPicture(host, sceneId).catch(() => null);
-  if (picture) return picture.id;
+  if (picture) return { stamp: picture.id };
   const frame = await localFrame(host, sceneId).catch(() => undefined);
-  return frame ? `f-${cardStamp(frame[0])}` : undefined;
+  return frame && { stamp: `f-${cardStamp(frame[0])}`, frame: frame[0] };
 }
 
 /**
- * Takes the frames Local Scenes still need, while `more()` allows. `null`: none left to take;
- * otherwise the job calls again after `wait` ms.
+ * Takes the frames Local Scenes still need, while `more()` allows (always attempting at least one).
+ * `null`: none left to take; otherwise the job calls again after `wait` ms.
  */
-export async function takeFrames(host: Host, more: () => boolean, taken: (file: LocalFileRecord) => Promise<void> = async () => {}): Promise<{ wait: number } | null> {
+export async function takeFrames(
+  host: Host,
+  more: () => boolean,
+  taken: (file: LocalFileRecord) => Promise<void> = async () => {},
+  options?: { after?: string; onCursor?: (sceneId: string) => void },
+): Promise<{ wait: number } | null> {
   const folders = foldersOf(host);
   const all = await new LocalFileStore(host.kv).all();
   const setAside = new Set(all.filter((r) => r.state === "set-aside").map(fileKey));
@@ -93,19 +104,30 @@ export async function takeFrames(host: Host, more: () => boolean, taken: (file: 
   };
 
   let waited = (await host.kv.get(WAITED)) !== null;
-  for (const files of byScene.values()) {
+  let attempted = 0;
+  for (const sceneId of [...byScene.keys()].sort()) {
+    if (options?.after !== undefined && sceneId <= options.after) continue;
+    const files = byScene.get(sceneId)!;
     const file = bestFirst(files)[0]!;
-    if (await imageBeside(file, (root, path) => setAside.has(fileKey({ root, path })))) continue;
-    if (current((await bucket(bucketOf(file)))[fileKey(file)], file)) continue;
-    if (!more()) return { wait: 0 };
+    if (await imageBeside(file, (root, path) => setAside.has(fileKey({ root, path })))) {
+      options?.onCursor?.(sceneId);
+      continue;
+    }
+    if (current((await bucket(bucketOf(file)))[fileKey(file)], file)) {
+      options?.onCursor?.(sceneId);
+      continue;
+    }
+    if (attempted > 0 && !more()) return { wait: 0 };
+    attempted++;
     const stamp = { size: file.size, ...(file.mtime !== undefined ? { mtime: file.mtime } : {}) };
     try {
       const frame = await folders.frame(file.root, file.path, { atSec: frameAt(file.probe?.durationSec ?? 0), width: FRAME_WIDTH, libraryKey: LIBRARY_KEY });
       await remember(file, { ...stamp, ref: frame.ref });
-      // Its Local Scene's picture link changes with it (`pictureStamp`).
+      // Its Local Scene's picture link changes with it (`scenePicture`).
       await taken(file);
       if (waited) await host.kv.delete(WAITED);
       waited = false;
+      options?.onCursor?.(sceneId);
     } catch (caught) {
       const code = faultCode(caught);
       if (code === "rate_limited") {
@@ -117,10 +139,14 @@ export async function takeFrames(host: Host, more: () => boolean, taken: (file: 
         await host.kv.put(WAITED, "1");
         return { wait: FRAME_WAIT_MS };
       }
-      if (code === "forbidden") continue;
+      if (code === "forbidden") {
+        options?.onCursor?.(sceneId);
+        continue;
+      }
       // Ether could not take it now (no ffmpeg yet, or slow): the next scan asks again.
       if (code === "unavailable" || code === "timeout") return null;
       await remember(file, { ...stamp, failed: true });
+      options?.onCursor?.(sceneId);
     }
   }
   return null;

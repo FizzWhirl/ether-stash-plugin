@@ -30,6 +30,9 @@ function withoutAdded(item: KindItemInput): KindItemInput {
   // Credited names that differ from the StashDB name, searched since 2026-11-23 (no rewrite: new syncs carry them).
   const hints = { ...(item.hints as Record<string, unknown>) };
   delete hints.creditedAs;
+  // The Studio's parent's id, for the Rolling window's Favourite parent Studio (#67; no rewrite: new writes carry it).
+  const stash = hints.stash as { studio?: Record<string, unknown> | null } | undefined;
+  if (stash?.studio) hints.stash = { ...stash, studio: Object.fromEntries(Object.entries(stash.studio).filter(([k]) => k !== "parent")) };
   // Shape 5's backdrop: another of StashDB's images.
   const art = item.art?.filter((a) => a.role !== "backdrop");
   return { ...item, fields: renamed, hints, ...(art ? { art } : {}) };
@@ -169,8 +172,18 @@ describe("shape 5 fields", () => {
     assert.equal(f.tagAliases, undefined);
     assert.equal(f.availability, "yes");
     const backdrop = item.art!.find((a) => a.role === "backdrop")!;
-    assert.ok(backdrop.url.startsWith("https://stashdb.org/images/"), "StashDB's link");
+    assert.ok(backdrop.url?.startsWith("https://stashdb.org/images/"), "StashDB's link");
     assert.notEqual(backdrop.url, item.art!.find((a) => a.role === "poster")!.url);
+  });
+
+  // Vela draws the backdrop across the page: a portrait one showed as a strip of its middle.
+  it("take a wide image as the backdrop, and none when the others are portraits", () => {
+    const wide = { url: "https://stashdb.org/images/aaaa", width: 1280, height: 720 };
+    const portrait = { url: "https://stashdb.org/images/bbbb", width: 800, height: 1200 };
+    const second = { url: "https://stashdb.org/images/cccc", width: 1920, height: 1080 };
+    const backdrop = (images: StashScene["images"]) => sceneToItem({ ...scenes[0]!, images }, true).art!.find((a) => a.role === "backdrop")?.url;
+    assert.equal(backdrop([second, portrait, wide]), wide.url, "past the portrait");
+    assert.equal(backdrop([wide, portrait]), undefined);
   });
 });
 

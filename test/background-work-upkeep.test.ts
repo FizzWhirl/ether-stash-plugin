@@ -1,7 +1,7 @@
 // Background work, ticket 02: New releases, recheck, the Performers update and the folder scan run
 // as tasks of the one job. Driven as Ether drives it (the schedule every 15 minutes, the job's calls
 // each after the wait it answers), through `handle`, the clock mocked: when each task's closing line
-// reaches the add-on's log while a long queue of Favourites' Packs waits.
+// reaches the plugin's log while a long queue of Favourites' Packs waits.
 
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
@@ -124,7 +124,6 @@ describe("upkeep inside Background work", () => {
     everyAtMost(linesOf(w, "Recent releases"), T0, 30 * MIN + slack, "New releases");
     everyAtMost(linesOf(w, "Recheck"), T0, 15 * MIN + slack, "Recheck");
     everyAtMost(linesOf(w, "Local scan"), T0, 60 * MIN + slack, "The folder scan");
-    everyAtMost(linesOf(w, "Performers"), T0, 50 * MIN + slack, "The Performers update");
     assert.ok(linesOf(w, "Recent releases").length >= 4, "New releases every 30 minutes");
     assert.ok(linesOf(w, "Local scan").length >= 2, "the scan hourly");
   }));
@@ -170,7 +169,7 @@ describe("starting the folder scan", () => {
     assert.equal(scans(), 1, "the run ended");
     await writeScanState(w.h, { ...(await readScanState(w.h)), held: { at: Date.now(), files: 2, reasons: ["2 of 9 files"], sample: [] } });
     const confirmed = await post(w, `/ether/action/${LOCAL_CONFIRM_LOSS_ACTION}`);
-    assert.deepEqual(confirmed.toast, { text: "Folder scan runs next", kind: "info" });
+    assert.deepEqual(confirmed.toast, { text: "Confirmed. Folder scan runs next and marks these files Missing.", kind: "info" });
     assert.equal(confirmed.job, RUN_NOW_JOB);
     at(Date.now() + 100);
     assert.match(String((await post(w, RUN_NOW_JOB, {})).progress), /^Folder scan: /, "the pause after its run lifted, as Run now lifts it");
@@ -197,12 +196,12 @@ describe("the folder scan's period", () => {
     const page = (await handle({ method: "GET", path: STATUS_PAGE }, w.h)).body as unknown as StatusPage;
     const reasons = page.data.attention.filter((r) => /Folder scan/.test(r.value));
     assert.equal(reasons.length, 1, JSON.stringify(page.data.attention));
-    assert.match(reasons[0]!.value, /^Folder scan has waited 31 minutes to run/);
+    assert.match(reasons[0]!.value, /^Folder scan has been due for 31 minutes/);
   }));
 });
 
 describe("Run now on an upkeep task", () => {
-  for (const [id, line] of [["feed", "Recent releases"], ["recheck", "Recheck"], ["performers", "Performers"], ["local-scan", "Local scan"]] as const) {
+  for (const [id, line] of [["feed", "Recent releases"], ["recheck", "Recheck"], ["local-scan", "Local scan"]] as const) {
     it(`makes ${id} wanted at once and runs it at the job's next run`, withClock(async () => {
       const w = world();
       await runJob(w);
@@ -219,6 +218,6 @@ describe("Run now on an upkeep task", () => {
   it("says there is nothing to do without the StashDB key", withClock(async () => {
     const w = world();
     w.h.secrets.delete("stashdbApiKey");
-    for (const id of ["feed", "recheck", "performers"]) assert.equal(await runTaskNow(w.h, id, Date.now()), false, id);
+    for (const id of ["feed", "recheck"]) assert.equal(await runTaskNow(w.h, id, Date.now()), false, id);
   }));
 });

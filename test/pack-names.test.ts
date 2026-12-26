@@ -1,6 +1,6 @@
 // A Pack carries a Studio only by its whole name (2026-12-01): a Pack of `BlackedRaw` gives a
 // Blacked Scene no file by its day alone, while every Pack a Studio search found on live still
-// carries its Studio. The names are live's (the add-on's pack searches and pack index,
+// carries its Studio. The names are live's (the plugin's pack searches and pack index,
 // `~/.ether-test/pack-name-corpus/`), with the Studios and other names StashDB gives them.
 
 import assert from "node:assert/strict";
@@ -101,6 +101,21 @@ describe("a Scene StashDB dates by year or month alone has no file of its day (#
   });
 });
 
+describe("a product code in a Pack's files (#204)", () => {
+  const scene = (code: string): SceneFacts => ({ title: "Harbour Lights", studio: "Quayside", date: "2026-12-01", performers: ["Demo Person"], code });
+  const files = (...names: string[]) => names.map((n) => `Collection/${n}.mp4`);
+
+  it("gives the whole title its numbered files, as its lettered and disc ones", () => {
+    for (const path of files("QXZV-123-01", "QXZV-123-02", "QXZV-123-A", "QXZV-123-CD1")) assert.equal(packFileScore(scene("QXZV-123"), path), 16, path);
+    assert.equal(packFileScore(scene("QXZV-123"), files("QXZV-124-01")[0]!), null);
+  });
+
+  it("gives a title that is a part only that part's file", () => {
+    assert.equal(packFileScore(scene("QXZV123-02"), files("QXZV-123-02")[0]!), 16);
+    for (const path of files("QXZV-123-01", "QXZV-123", "QXZV-123-A")) assert.equal(packFileScore(scene("QXZV123-02"), path), null, path);
+  });
+});
+
 describe("the language model's pack question", () => {
   const PACK = "GloryholeSwallow.SiteRip.PART.15.2025.4k.2160p.MegaPACK";
   const facts = scene("Gloryhole Swallow", ["GloryholeSwallow"]);
@@ -112,7 +127,7 @@ describe("the language model's pack question", () => {
 
   it("names the Pack", () => {
     const content = tiebreakRequest(facts, FILES, 1000, true, PACK).messages[1]!.content;
-    assert.match(content, new RegExp(`\\nPack: ${PACK.replace(/\./g, "\\.")}\\n`));
+    assert.ok(content.includes(`\nPack: ${PACK}\n`), content);
     assert.doesNotMatch(tiebreakRequest(facts, FILES).messages[1]!.content, /Pack:/, "no line for a Pack of no known name");
   });
 
