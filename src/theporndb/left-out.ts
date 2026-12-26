@@ -1,6 +1,6 @@
 // What ThePornDB fails on every time (a 500 for one Scene) is left out of a run, so the rest of the
 // run goes on: a held Scene of the Merge's run, a changed Scene or page of the sync, a page of a
-// history or of a day of the Recent days.
+// history or of a day of the Recent days, a page or a changed Scene of the Scene index's walk.
 //
 // - **Never an outage.** A try counts only when ThePornDB answers another request of the same kind
 //   just after it (`another`). When that fails too, ThePornDB is down: the step fails as any other
@@ -25,7 +25,7 @@ import { thePornDBRefused } from "./refusals.ts";
 
 export const LEFT_OUT_PREFIX = "theporndb/left-out/";
 /** The tasks that leave something out. */
-export type LeavesOut = "merge" | "sync" | "history" | "window";
+export type LeavesOut = "merge" | "sync" | "history" | "window" | "index";
 /** How often it is tried, with ThePornDB answering otherwise, before it is left out. */
 export const TRIES = 3;
 export const RETRY_MS = 60_000;

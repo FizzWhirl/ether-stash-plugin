@@ -82,7 +82,7 @@ Ether shows these when you install.
 | Permission | What for |
 |---|---|
 | Network: `stashdb.org` | StashDB: the Catalogue, images and lists. |
-| Network: `api.theporndb.net`, `cdn.theporndb.net`, `thumb.theporndb.net` | ThePornDB, when you give it a token. |
+| Network: `api.theporndb.net`, `cdn.theporndb.net`, `thumb.theporndb.net`, `theporndb.net` | ThePornDB, when you give it a token. |
 | Network: `tpb-adult-addon.click`, `ptube.ers.pw`, `asa.00696900.xyz` | The three Hint providers. |
 | Secrets: `stashdbApiKey`, `theporndbApiKey` | Your key and token. Ether keeps them, and each is sent only to its own source. |
 | Sources: search and check | Searching Ether's indexers, and checking Usenet and debrid. |

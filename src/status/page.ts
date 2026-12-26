@@ -34,6 +34,7 @@ import { scopeRows } from "../scope/status.ts";
 import type { Host } from "../host.ts";
 import { SYNC_DUE_MS } from "../catalogue/job.ts";
 import { indexProgress } from "../catalogue/index-state.ts";
+import { stashDbWalkLeft } from "../catalogue/index-task.ts";
 import { readState, type CatalogueState } from "../catalogue/state.ts";
 import { filterKey, readFilters } from "../catalogue/filters.ts";
 import { isSaved } from "../secret.ts";
@@ -52,7 +53,8 @@ import { newScenesStopped, stashDbStopped } from "./stopped-sync.ts";
 import { button, linked, linkedTable, otherPages, PAGES_PANEL, relative, row, table, when, whenIso, type LinkedRow, type PageRow, type Row } from "./view.ts";
 import { readWorkFacts } from "../work/job.ts";
 import { readThePornDBSync, thePornDBSyncFailure, thePornDBSyncRow } from "../theporndb/sync.ts";
-import { readThePornDBKey } from "../theporndb/key.ts";
+import { thePornDBIndexProgress } from "../theporndb/index-state.ts";
+import { readThePornDBKey, thePornDBOn } from "../theporndb/key.ts";
 import { windowProgress } from "../theporndb/widening.ts";
 import { UPKEEP } from "../work/chooser.ts";
 import { isWanted, RUN_TASK_ACTION, workRows, type WorkRow } from "../work/status.ts";
@@ -207,6 +209,16 @@ export function availableAndSynced(state: CatalogueState | null, counts: SceneCo
   return { available, share: early ? null : share, synced: Number.isFinite(finishedAt) ? relative(finishedAt, now) : null };
 }
 
+/** How far each source's part of the Scene index is, in one line; null while neither is walked. */
+async function indexLine(host: Host): Promise<{ text: string; stands: boolean } | null> {
+  const [stashdb, thePornDB] = await Promise.all([
+    Promise.all([isSaved(readApiKey(host)), stashdbOn(host)]).then(([saved, on]) => indexProgress(host, saved && on)),
+    Promise.all([isSaved(readThePornDBKey(host)), thePornDBOn(host)]).then(([saved, on]) => (saved && on ? thePornDBIndexProgress(host, () => stashDbWalkLeft(host)) : null)),
+  ]);
+  const parts = [stashdb, thePornDB].filter((p) => p !== null);
+  return parts.length === 0 ? null : { text: parts.map((p) => p.text).join(". "), stands: parts.some((p) => p.stands) };
+}
+
 /** The page: under a dozen small reads, no network. */
 export async function statusPage(host: Host, now = Date.now()): Promise<StatusPage> {
   const kv = host.kv;
@@ -226,7 +238,7 @@ export async function statusPage(host: Host, now = Date.now()): Promise<StatusPa
     readSetup(kv),
     readWorkFacts(host),
     thePornDBSyncRow(host, now).catch(() => null),
-    Promise.all([isSaved(readApiKey(host)), stashdbOn(host)]).then(([saved, on]) => indexProgress(host, saved && on)).catch(() => null),
+    indexLine(host).catch(() => null),
   ]);
   // ThePornDB's figures, only while its token is saved: two reads (`catalogue-counts.ts`).
   const [thePornDBRows, newDays] = thePornDBKeySaved

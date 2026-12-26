@@ -254,7 +254,7 @@ describe("the Status page", () => {
   });
 
   describe("Background work lists the tasks that can run on this install", () => {
-    const THEPORNDB_TASKS = ["ThePornDB sync", "ThePornDB Scenes into StashDB", "What Viewers look up on ThePornDB", "New Scenes from ThePornDB", "Whole histories from ThePornDB"];
+    const THEPORNDB_TASKS = ["ThePornDB sync", "ThePornDB Scenes into StashDB", "What Viewers look up on ThePornDB", "New Scenes from ThePornDB", "Whole histories from ThePornDB", "Scene index: ThePornDB"];
     const STASHDB_TASKS = ["StashDB sync", "ThePornDB Scenes into StashDB"];
     const tasks = async (h: MemoryHost) => (await statusPage(h, NOW)).data.work.map((r) => r.label);
 

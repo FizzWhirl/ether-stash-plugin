@@ -55,9 +55,20 @@ order and the count, count Scenes by a field's value, and one step of its own up
   `<its name>: `, not one with two such (Dorcel's series are not creators' pages). Sites under one studio network are
   walked as one list. The walk is by rounds: every list's first page (its newest 25), then every list's second, and so
   on, so the newest Scenes of all sites come first. A list past ThePornDB's 10,000 is split by date.
+  As built (#224): a platform is a parent or network that 10 sites or more are named after with a colon, and more than half of
+  all its sites; every site under one is left out, however it is named. A network with one of those under it is asked for by parent, else
+  site by site. A site under nobody and with nobody under it is judged by its first page. A Scene whose Studio is named after one of its
+  Performers is left out wherever it is. The walk starts after StashDB's, which has the storage first. On the 5,500 sites sampled the code
+  finds the four platforms and no other, and leaves out 3,301 sites (60%); the other 2,199 are 629 lists.
 - **ThePornDB's changes** are read daily, and their Scenes fetched 100 a request by GraphQL
   (`https://theporndb.net/graphql`, `findScene` under aliases; `ApiKey` header).
+  As built (#224): a request that fails is asked again for half as many, down to one Scene, which is then left out and tried a day
+  later. After a gap of more than 13 days, or of more changes than ThePornDB lists (10,000, about two days'), the sites and rounds are walked
+  again, each list as far back as two weeks before the gap; an older Scene edited or deleted in the gap stays as it was.
 - **Both:** a ThePornDB Scene that is surely a StashDB one (`strictTwin`) is not listed beside it.
+  As built (#224): the index settles it from its rows (`src/index/twins.ts`), so no request is made and it does not matter which came
+  first: the same day, title and Studio's name, a Performer's name in common, and one such StashDB Scene only. One Available or with a
+  Local file is listed all the same, as the Merge settles those.
 - **The pace** (one request each 3 s) is ThePornDB's as before: a Viewer first, then what keeps lists right, the walk last.
 - **Everything held** goes in where it is written to Ether (`catalogue/write-scenes.ts`) and leaves where it is
   deleted, unless its source's walk holds it.

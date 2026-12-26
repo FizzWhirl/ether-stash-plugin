@@ -1,6 +1,6 @@
 // What a write or a removal of a Scene's item in Ether does to the Scene index (ADR-0010), called from
-// the one place either passes (`scene-writes.ts`), and StashDB's Scenes put in as its walk and its sync
-// read them.
+// the one place either passes (`scene-writes.ts`), and a source's Scenes put in as its walk and what
+// follows its changes read them.
 //
 // **A row is put whole,** the fields its item alone has among it (`MARKS`), so whoever puts one gives them:
 // a written item has its own, and a Scene read from StashDB gets them from the plugin's stores, as
@@ -80,15 +80,26 @@ export const indexWritten = (host: Host, items: KindItemInput[], from: ReadonlyM
 /** These Scenes' items were removed. */
 export const indexRemoved = (host: Host, ids: string[]): Promise<void> => orNote(host, ids, () => takeOut(host, ids));
 
-/** StashDB's Scenes as it gives them now, held or not. Throws when the index is not changed: the caller reads its page again. */
-export async function indexStashDbScenes(host: Host, scenes: StashScene[]): Promise<void> {
+/** A source's Scenes as it gives them now, held or not, as its walk's. Throws when the index is not changed: the caller reads its page again. */
+export async function indexWalked(host: Host, source: "stashdb" | "theporndb", scenes: StashScene[]): Promise<void> {
   if (scenes.length === 0) return;
   const ids = scenes.map((s) => s.id);
   const local = await new LocalFileStore(host.kv).scenesWithFiles(ids);
   const available = await new ReleaseStore(host).availability(ids);
   const held = await markedHeld(host, ids);
   const marks = (id: string): Marks => ({ ...(held.has(id) ? HELD : {}), ...(local.has(id) ? { availability: "yes", [LOCAL_FILE_FIELD]: "yes" } : { availability: available.has(id) ? "yes" : "no" }) });
-  await sceneIndex(host).put("stashdb", scenes.map((scene) => ({ scene, fields: marks(scene.id) })));
+  await sceneIndex(host).put(source, scenes.map((scene) => ({ scene, fields: marks(scene.id) })));
+}
+export const indexStashDbScenes = (host: Host, scenes: StashScene[]): Promise<void> => indexWalked(host, "stashdb", scenes);
+
+/** Scenes ThePornDB's walk had and no longer has: out of the index, but for one held in Ether, which stays as such. Throws when the index is not changed. */
+export async function indexDropped(host: Host, ids: string[]): Promise<void> {
+  const index = sceneIndex(host);
+  const walks = [...(await (await index.at()).known(ids))].filter(([, { source }]) => source === "theporndb").map(([id]) => id);
+  if (walks.length === 0) return;
+  const held = (await Promise.all(walks.map((id) => heldSceneItem(host, id)))).filter((item) => item !== null);
+  await index.remove(walks);
+  if (held.length > 0) await indexHeld(host, held);
 }
 
 export const anyMissed = async (host: Host): Promise<boolean> => (await missedScenes(host)).length > 0;

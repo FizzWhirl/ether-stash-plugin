@@ -49,12 +49,12 @@ export const KEPT_FOR_OTHERS = 256 * 1024 * 1024;
 /** A page's last Scenes, one of which the next must hold: more than one, as one may be deleted meanwhile. */
 const TAIL = 5;
 
-const NO_ROOM = "Ether's storage for the plugin has no room for more";
+export const NO_ROOM = "Ether's storage for the plugin has no room for more";
 
 const change = (host: Host, to: (state: IndexState) => IndexState) => indexStates.change(host.kv, INDEX_STATE_KEY, to);
 
 /** Whether the index is within its share of the durable quota. */
-async function hasRoom(host: Host): Promise<boolean> {
+export async function hasRoom(host: Host): Promise<boolean> {
   if (!host.cache) return true;
   const { quotaBytes } = await host.cache.usage({ durable: true });
   return (await sceneIndex(host).status()).bytes < quotaBytes - KEPT_FOR_OTHERS;
@@ -62,6 +62,9 @@ async function hasRoom(host: Host): Promise<boolean> {
 
 /** StashDB can be walked, and is not walked yet. */
 const walkLeft = async (host: Host, { stashdb }: IndexState): Promise<boolean> => stashdb?.cursor !== null && (await readApiKey(host)) !== null && (await stashdbOn(host));
+
+/** The same, for ThePornDB's walk, which comes after (`theporndb/index-task.ts`). */
+export const stashDbWalkLeft = async (host: Host): Promise<boolean> => walkLeft(host, await readIndexState(host));
 
 /** The index had Scenes as far as this state knows. */
 const hadRows = ({ upkept, stashdb }: IndexState): boolean => (upkept?.rows ?? 0) > 0 || (stashdb?.walked ?? 0) > 0;

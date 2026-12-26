@@ -1,6 +1,7 @@
 // A narrow ThePornDB client: its REST API (`api.theporndb.net`), paced, for the ThePornDB
 // Catalogue source. ThePornDB's GraphQL endpoint is not stash-box's schema, so the StashDB client
-// cannot be pointed at it (ADR-0008).
+// cannot be pointed at it (ADR-0008); it is asked for one thing, many Scenes by id in one request
+// (`graphql`, `index-changes.ts`), at the same pace.
 //
 // What ThePornDB does, measured from Ether on 2026-12-18 (v0.4.1, the Owner's token; ADR-0008):
 //
@@ -28,11 +29,13 @@
 // `ThePornDBError` ("paced" or "cooling_down") saying how long to wait, and a job comes back then
 // (`continueInMs`), and one that had its turn comes back at the next (`untilNextTurn`).
 
-import type { HttpService, KvService } from "../host.ts";
+import type { HostFetchRequest, HttpService, KvService } from "../host.ts";
 import { encodeComponent } from "../qs.ts";
 import { LEAST_FETCH_MS, pause } from "../lookups/wait.ts";
 
 export const THEPORNDB_API = "https://api.theporndb.net";
+/** Its GraphQL, which takes the token as `ApiKey` (measured 2026-12-26). */
+export const THEPORNDB_GRAPHQL = "https://theporndb.net/graphql";
 /** Names the plugin to ThePornDB, as the measured requests did. */
 export const USER_AGENT = "Ether plugin (adult-scenes)";
 /** ThePornDB serves no more a page. */
@@ -202,6 +205,13 @@ export interface ThePornDB {
    * the request (Ether's `http.fetch`), past which it is `unreachable`.
    */
   getNow<T>(path: string, query?: Record<string, string | number>, waiting?: Waiting): Promise<T | null>;
+  /** One paced GraphQL query, its answer whole: a field ThePornDB fails on is null, with an error naming its alias. `now`: at once, as `getNow`. */
+  graphql<T>(query: string, now?: boolean): Promise<GraphQLAnswer<T>>;
+}
+
+export interface GraphQLAnswer<T> {
+  data?: Record<string, T | null> | null;
+  errors?: { message?: string; path?: (string | number)[] }[];
 }
 
 /** How a request someone waits on may go (`getNow`). */
@@ -340,7 +350,12 @@ export function createThePornDB(options: ThePornDBOptions): ThePornDB {
     throw coolingDown(cooldownMs);
   }
 
-  async function call<T>(path: string, query: Record<string, string | number> = {}, borrow = 0, waiting: Waiting = {}): Promise<T | null> {
+  function call<T>(path: string, query: Record<string, string | number> = {}, borrow = 0, waiting: Waiting = {}): Promise<T | null> {
+    const search = Object.entries(query).map(([k, v]) => `${encodeComponent(k)}=${encodeComponent(String(v))}`).join("&");
+    return ask({ method: "GET", url: `${THEPORNDB_API}${path}${search ? `?${search}` : ""}` }, borrow, waiting);
+  }
+
+  async function ask<T>(request: Pick<HostFetchRequest, "method" | "url" | "headers" | "body">, borrow: number, waiting: Waiting = {}): Promise<T | null> {
     try {
       await takeTurn(borrow, waiting.deadline);
     } catch (caught) {
@@ -353,13 +368,11 @@ export function createThePornDB(options: ThePornDBOptions): ThePornDB {
     hadTurn = true;
     const left = waiting.deadline !== undefined ? Math.max(1, waiting.deadline - now()) : undefined;
     const timeoutMs = left !== undefined && waiting.timeoutMs !== undefined ? Math.min(left, waiting.timeoutMs) : (left ?? waiting.timeoutMs);
-    const search = Object.entries(query).map(([k, v]) => `${encodeComponent(k)}=${encodeComponent(String(v))}`).join("&");
     let response;
     try {
       response = await options.fetch({
-        method: "GET",
-        url: `${THEPORNDB_API}${path}${search ? `?${search}` : ""}`,
-        headers: { Accept: "application/json", Authorization: `Bearer ${options.apiKey}`, "User-Agent": USER_AGENT },
+        ...request,
+        headers: { Accept: "application/json", Authorization: `Bearer ${options.apiKey}`, "User-Agent": USER_AGENT, ...request.headers },
         ...(timeoutMs === undefined ? {} : { timeoutMs }),
       });
     } catch (caught) {
@@ -415,5 +428,11 @@ export function createThePornDB(options: ThePornDBOptions): ThePornDB {
 
     get: (path, query) => call(path, query),
     getNow: (path, query, waiting = {}) => call(path, query, waiting.aheadMs ?? MOST_BORROWED_MS, waiting),
+    async graphql<T>(query: string, now = false) {
+      const request = { method: "POST", url: THEPORNDB_GRAPHQL, headers: { ApiKey: options.apiKey, "Content-Type": "application/json" }, body: JSON.stringify({ query }) };
+      const answer = await ask<GraphQLAnswer<T>>(request, now ? MOST_BORROWED_MS : 0);
+      if (!answer) throw new ThePornDBError("unreachable", "ThePornDB has no GraphQL where it was", 404);
+      return answer;
+    },
   };
 }

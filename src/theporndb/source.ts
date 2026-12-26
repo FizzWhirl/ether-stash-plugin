@@ -41,6 +41,8 @@ const GENDER_ASKED: Record<string, string> = { FEMALE: "Female", MALE: "Male" };
 export const TPDB_QUERY = {
   /** A site's Scenes and its child sites'. */
   site: (n: number) => ({ site_id: n, site_operation: "Site/Parent/Network" }),
+  /** A site's own Scenes alone. */
+  siteAlone: (n: number) => ({ site_id: n, site_operation: "Site" }),
   performer: (n: number) => ({ performer_id: n }),
   /** Oldest created first: an order an edit does not change, so a walk reads each Scene once. */
   oldestCreated: { orderBy: "former_created" },

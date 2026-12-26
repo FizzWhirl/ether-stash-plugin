@@ -11,6 +11,8 @@
 // `date` is compared by `date_operation` (=, >, >=, <, <=) (`theporndb/source.ts`, `TPDB_QUERY`).
 // One item is found by its UUID or its number (`/scenes/<_id>`, as namer's `metadataapi.py` asks),
 // in its own list only: a JAV title's UUID under `/scenes` is a 404, under `/jav` a 200 (2026-12-19).
+// `/sites` gives 100 a page; `/changes` goes back two weeks and no further; and GraphQL answers `findScene`
+// under aliases, with the token as `ApiKey` (2026-12-26).
 
 import type { HostFetchRequest, HostFetchResponse } from "../host.ts";
 import type { TpdbPerformer, TpdbScene, TpdbSite, TpdbTag } from "../theporndb/client.ts";
@@ -45,6 +47,8 @@ export function tpdbScene(n: number, date: string, updatedMs = Date.UTC(2026, 11
 /** Every ThePornDB list stops at this many results. */
 const RESULT_CAP = 10_000;
 const MAX_PER_PAGE = 25;
+const MAX_SITES_A_PAGE = 100;
+const CHANGES_KEPT_MS = 14 * 86_400_000;
 const BURST = 25;
 const BURST_WINDOW_MS = 60_000;
 const CHANGES_PER_PAGE = 100;
@@ -73,6 +77,10 @@ export class FakeThePornDB {
   down: string | null = null;
   /** The status a request is refused with (a 500 for one search, say); null answers it as usual. */
   broken: ((url: URL) => number | null) | null = null;
+  /** GraphQL answers an error for these Scenes, by UUID. */
+  graphqlFailsOn = new Set<string>();
+  /** GraphQL answers a 500 to a request for more Scenes than this. */
+  graphqlMost = Infinity;
   /** How long ThePornDB takes to answer: a request whose `timeoutMs` is shorter throws, as Ether's `fetch` does. */
   slowMs = 0;
   /** `/scenes?q=` finds a Scene whose title has any one of the words, those with most of them first, rather than the words as typed. */
@@ -101,12 +109,14 @@ export class FakeThePornDB {
     const path = url.pathname;
     const refusal = this.broken?.(url) ?? null;
     if (refusal !== null) return answer(refusal, { message: "Server Error" });
+    if (url.host === "theporndb.net" && path === "/graphql") return this.graphql(request);
     if (path === "/auth/user") return answer(200, { data: { id: 1, name: FakeThePornDB.USER, roles: [], permissions: [] } });
 
     // Each list its own changes: a JAV title is in `/changes/jav`, not `/changes/scenes` (measured 2026-12-19).
     const changes = /^\/changes\/(scenes|jav|movies|performers)$/.exec(path);
     if (changes) {
       const from = Date.parse(q.get("from") ?? "");
+      if (from < at - CHANGES_KEPT_MS) return answer(422, { message: "The from field must be a date after two weeks ago." });
       const all = this.list(changes[1]!) as { id: string; _id: number; last_updated?: string }[];
       const changed = all.filter((x) => !Number.isFinite(from) || Date.parse(x.last_updated ?? "") >= from);
       return answer(200, paged(changed.map((x) => ({ id: x._id, uuid: x.id })), Number(q.get("page") ?? 1), CHANGES_PER_PAGE));
@@ -127,8 +137,10 @@ export class FakeThePornDB {
     const list = /^\/(scenes|jav|movies|performers|sites|tags)$/.exec(path);
     if (list) {
       const perPage = Number(q.get("per_page") ?? 15);
-      if (perPage > MAX_PER_PAGE) {
-        return answer(422, { message: "The per page field must not be greater than 25.", errors: { per_page: ["The per page field must not be greater than 25."] } });
+      const most = list[1] === "sites" ? MAX_SITES_A_PAGE : MAX_PER_PAGE;
+      if (perPage > most) {
+        const message = `The per page field must not be greater than ${most}.`;
+        return answer(422, { message, errors: { per_page: [message] } });
       }
       const words = q.get("q")?.toLowerCase();
       const date = q.get("date");
@@ -183,9 +195,19 @@ export class FakeThePornDB {
       if (order === "asc_name" || order === "desc_name") all.sort((a, b) => (order === "asc_name" ? 1 : -1) * (a as TpdbPerformer).name.localeCompare((b as TpdbPerformer).name));
       // The fake's Performers are in the order they were added.
       if (order === "recently_created" && list[1] === "performers") all.reverse();
-      return answer(200, paged(all, Number(q.get("page") ?? 1), perPage));
+      return answer(200, paged(all, Number(q.get("page") ?? 1), perPage, list[1] === "sites" ? Infinity : RESULT_CAP));
     }
     return answer(404, { message: "Not found" });
+  }
+
+  /** `{ s0: findScene(id: "…") { … } … }`: null for one it has not. */
+  private graphql(request: HostFetchRequest): HostFetchResponse {
+    if (request.headers?.ApiKey !== FakeThePornDB.TOKEN) return answer(200, { errors: [{ message: "Unauthenticated." }], data: null });
+    const asked = [...(JSON.parse(String(request.body)) as { query: string }).query.matchAll(/(\w+): findScene\(id: "([^"]+)"\)/g)];
+    if (asked.length > this.graphqlMost) return answer(500, { message: "Server Error" });
+    const errors = asked.filter(([, , id]) => this.graphqlFailsOn.has(id!)).map(([, alias]) => ({ message: "Internal server error", path: [alias] }));
+    const data = Object.fromEntries(asked.map(([, alias, id]) => [alias, this.graphqlFailsOn.has(id!) ? null : graphScene(this.scenes.find((s) => s.id === id))]));
+    return answer(200, { ...(errors.length > 0 ? { errors } : {}), data });
   }
 
   private list(kind: string): (TpdbScene | TpdbPerformer | TpdbSite | TpdbTag)[] {
@@ -195,9 +217,24 @@ export class FakeThePornDB {
 
 const answer = (status: number, body: unknown): HostFetchResponse => ({ status, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
 
+/** A Scene as its GraphQL gives one: StashDB's words, and the site's parent but not its network. */
+function graphScene(s: TpdbScene | undefined) {
+  if (!s) return null;
+  const site = (x: TpdbSite) => ({ id: x.uuid, name: x.name });
+  return {
+    id: s.id, title: s.title, date: s.date, duration: s.duration, created: s.created, deleted: false,
+    studio: s.site && { ...site(s.site), parent: s.site.parent ? site(s.site.parent) : null },
+    performers: s.performers.map((p) => {
+      const shared = p.parent ?? p;
+      return { as: p.name, performer: { id: shared.id, name: shared.name, gender: (p.parent?.extras?.gender ?? p.extra?.gender)?.toUpperCase().replace(/[ -]/g, "_") ?? null, birth_date: p.parent?.extras?.birthday ?? null } };
+    }),
+    tags: s.tags.map((t) => ({ id: t.uuid, name: t.name })),
+  };
+}
+
 /** One page of a list as ThePornDB pages one (Laravel's `data`, `links`, `meta`), cut at 10,000 results. */
-function paged<T>(all: T[], page: number, perPage: number) {
-  const total = Math.min(all.length, RESULT_CAP);
+function paged<T>(all: T[], page: number, perPage: number, cap = RESULT_CAP) {
+  const total = Math.min(all.length, cap);
   const start = (page - 1) * perPage;
   const data = all.slice(start, Math.min(start + perPage, total));
   return {
