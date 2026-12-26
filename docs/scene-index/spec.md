@@ -46,6 +46,10 @@ order and the count, count Scenes by a field's value, and one step of its own up
 
 - **StashDB:** a task of Background work walks every Scene newest first, then keeps in step with the daily sync
   (changes, merges, deletions). It resumes after a restart. It keeps nothing in Ether.
+  As built (#228): the sync that keeps it in step is the Catalogue's hourly one, begun at once when the walk ends and
+  reading StashDB's changes from the walk's start on, so until #231 it waits for a Scope to be chosen. The walk is
+  finished for lists (`indexAnswersLists`) only after that sync. Each page begins a little before the end of the one
+  before, so a deletion under the walk makes it miss none. With no StashDB key, what is held is enough.
 - **ThePornDB:** the list of sites is read (100 a page). A site is a creator's when the rules in `theporndb/keep.ts`
   and `single-creator.ts` say so; with every site known, a platform is a parent most of whose many sites carry
   `<its name>: `, not one with two such (Dorcel's series are not creators' pages). Sites under one studio network are

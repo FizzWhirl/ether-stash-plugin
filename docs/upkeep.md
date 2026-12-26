@@ -343,6 +343,7 @@ Ether's **Background jobs** shows two jobs of the plugin. One is named after the
 | Work | What it does |
 |---|---|
 | **StashDB sync**, **ThePornDB sync** | The hourly syncs. |
+| **Scene index** | Reads every StashDB Scene, newest first, into the plugin's own small record of Scenes, and takes in those Ether holds. It adds nothing to Ether, gives way to other work, and carries on after a restart. |
 | **What Viewers look up on StashDB**, **… on ThePornDB** | The rest of what a search or page asked for. |
 | **Whole histories from StashDB**, **… from ThePornDB** | Every Scene of each Favourite. |
 | **New Scenes from ThePornDB** | ThePornDB's days to import. |

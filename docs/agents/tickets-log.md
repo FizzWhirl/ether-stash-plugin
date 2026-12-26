@@ -1868,3 +1868,14 @@ Performer, Studio or Tag take StashDB ids only. No kind item field or manifest p
 - The test world `leftOutSearchWorld` leaves its Scenes out by an empty main profile now. Test: `test/theporndb-own-entry.test.ts`.
 - **Seven days of releases (2026-12-19 to 25), both rules on the same 22,038 Scenes**, a woman required, oldest age 39, creator sites "Only when looked up": 1,150 kept, not 1,124, so about 4 more a day; StashDB holds one of the 26 already. Before StashDB's own are taken out. On creator sites 10,352, not 6,376: about 570 more a day, kept only with creator sites "Everywhere", or as someone looks them up. So the searches' 25% to 41% are nearly all creator sites'.
 - No kind item field or manifest permission added.
+
+## #228 StashDB's walk into the Scene index, and everything held (2026-12-26)
+
+- **The task** `scene-index` (`catalogue/index-task.ts`): every held item once (`kinds.items`, those the index has passed over), then StashDB's walk a page a step (level 3), with `SceneIndex.upkeep` before each page and hourly after. State: `scene-index/filled` (`index-state.ts`), which also has `indexAnswersLists`, the one question a list asks, and the Status row (`indexProgress`).
+- **The walk misses nothing:** StashDB takes a page number, so an offset alone cannot overlap the page before. `overlapping` picks a page size up to a fifth smaller whose page begins at least a twentieth of a page early; the page must hold one of the last five ids of the one before, else the walk begins again, once. Scenes added or changed meanwhile come by the sync from the walk's start (`Run.indexSince`).
+- **The sync** (`job.ts`) puts every changed Scene in the index before it writes the Catalogue's, whatever the Scope. A walk of every Scene (`full`) asks within the Scope, so it does not move the index's `since` on; the next ordinary sync starts from there. With 0 days to import a sync is never `full` now: there was no Scene to walk, and it would never have been the index's.
+- **One place for item writes:** `scene-writes.ts` calls `index-writes.ts`. Give `upsertScenes` the Scenes the items were built from. An item alone changes only the marks of a row there is (`SceneIndex.mark`). StashDB's rows are the walk's from the first write, and outlive their item. An index that fails notes the ids (`scene-index/missed`) and the task puts them right.
+- **Marks of a Scene the walk meets** come from the plugin's stores (Local files, Releases), as its item's do, held or not: Ether has no read of many items by id in a job.
+- **The quota:** it stops when the index takes what Ether's durable quota leaves after 256 MiB, and goes on when there is room.
+- A test of other tasks calls `indexFilled(host)` (`testing/work.ts`). Test: `test/index-fill.test.ts`.
+- Left: the real walk is not timed. No kind item field or manifest permission added.

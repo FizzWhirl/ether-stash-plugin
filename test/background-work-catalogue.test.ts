@@ -17,7 +17,7 @@ import { STATUS_PAGE, type StatusPage } from "../src/status/page.ts";
 import type { StashScene } from "../src/stashdb/client.ts";
 import { FakeStashDB, stashdbFetch } from "../src/testing/fake-stashdb.ts";
 import { backgroundJob, httpOf, MemoryHost } from "../src/testing/memory-host.ts";
-import { workIdle } from "../src/testing/work.ts";
+import { indexFilled, workIdle } from "../src/testing/work.ts";
 import { SLICE_MS } from "../src/work/chooser.ts";
 import { WANTS_READ_EVERY_MS, WORK_JOB, WORK_SCHEDULE, WORK_STATE_KEY, type WorkState } from "../src/work/job.ts";
 import { overdueTasks } from "../src/work/status.ts";
@@ -40,6 +40,7 @@ async function world(options: { built?: number; scenes?: number; extra?: Record<
   (h as unknown as { settings: unknown }).settings = { get: () => ({ stashdbScope: "whole" }) };
   const stashdb = stashdbFetch(db);
   (h as unknown as { http: unknown }).http = httpOf(stashdb);
+  await indexFilled(h);
   // Today's trending list already fetched: a sync's calls import (`trending.ts` spends one a day).
   await h.kv.put(TRENDING_KEY, JSON.stringify({ at: Date.now(), tried: Date.now(), ids: [] }));
   if (options.built !== undefined) {

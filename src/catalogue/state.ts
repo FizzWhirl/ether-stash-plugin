@@ -44,6 +44,8 @@ export interface Run {
    * (`ITEM_SHAPE`). The import limit applies as on an import.
    */
   full?: boolean;
+  /** A sync the Scene index follows too: from when StashDB's changes are walked for it (`index-state.ts`). */
+  indexSince?: string;
   /**
    * The `filterKey` this run started with. A walk of every Scene removes the Scenes the filters
    * skip only when an earlier write may have kept them (`mustPrune`).
