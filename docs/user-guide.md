@@ -476,6 +476,9 @@ These apply to both sources. A Scene left out is not stored.
 | **Performers screens list** | Automatic | Who the Performers screens list. Automatic is the Required genders, or everyone. It also decides who is a Featured Performer. |
 | **Keep untouched Scenes for (days)** | 30 | From 1 to 365. See [Untouched Scenes leave](#untouched-scenes-leave). |
 
+**Some Performers have no ThePornDB profile of their own,** only a name and a gender given with the Scene. They count
+by that gender. Their age stays unknown, so an app's age filter leaves their Scenes out.
+
 Changing these after the first build checks every StashDB Scene again. What that removes and brings in is under
 [Changing what to import](upkeep.md#changing-what-to-import).
 

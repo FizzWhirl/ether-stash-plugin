@@ -8179,6 +8179,10 @@
     const held2 = /* @__PURE__ */ new Map();
     return { get: async (k) => held2.get(k), put: async (k, n2) => void held2.set(k, n2) };
   }
+  function performerGender(p) {
+    const main = p.parent ?? (p.extras ? p : null);
+    return genderOf(main ? main.extras?.gender : p.extra?.gender);
+  }
   function images(s) {
     const out = [];
     const background = s.background?.large ?? s.background?.full ?? null;
@@ -8222,7 +8226,6 @@
       const id = thePornDbId(shared.id);
       if (seen.has(id)) continue;
       seen.add(id);
-      const gender = genderOf(shared.extras?.gender);
       const image2 = shared.image ?? p.image;
       performers.push({
         as: p.name && p.name !== shared.name ? p.name : null,
@@ -8230,7 +8233,7 @@
           id,
           name: shared.name,
           disambiguation: shared.disambiguation ?? null,
-          gender,
+          gender: performerGender(p),
           deleted: false,
           merged_into_id: null,
           aliases: shared.aliases ?? [],
@@ -15138,7 +15141,7 @@ Answer with the JSON object only.` }
       disambiguation: text(p.disambiguation),
       aliases: Array.isArray(p.aliases) ? p.aliases.flatMap((a) => text(a) ?? []) : [],
       image: picture(p.image) ?? picture(p.thumbnail),
-      gender: genderOf(extras.gender),
+      gender: performerGender(p),
       birthdate: birthDateOf(extras),
       details: text(p.bio),
       country: text(extras.nationality),

@@ -56,7 +56,7 @@ import { stashDbPerformerOf } from "../theporndb/performer-pair-store.ts";
 import { popularPerformers, type PopularPerformer } from "../theporndb/popular.ts";
 import { viewerAnswerBy } from "../lookups/lookups.ts";
 import { askThePornDB, viewerThePornDB } from "../theporndb/on-demand.ts";
-import { birthDateOf, genderOf, performerIdentity, rememberThePornDBNumbers } from "../theporndb/source.ts";
+import { birthDateOf, performerGender, performerIdentity, rememberThePornDBNumbers } from "../theporndb/source.ts";
 import { readJSON } from "../storage.ts";
 import { asksNothing, isSet, UnsupportedFilter, type StringCriterion } from "./criteria.ts";
 import { rowsFrom, type ListSource } from "./list-places.ts";
@@ -185,7 +185,7 @@ function performerRow(p: Record<string, unknown>): PerformerRow | null {
     disambiguation: text(p.disambiguation),
     aliases: Array.isArray(p.aliases) ? p.aliases.flatMap((a) => text(a) ?? []) : [],
     image: picture(p.image) ?? picture(p.thumbnail),
-    gender: genderOf(extras.gender),
+    gender: performerGender(p),
     birthdate: birthDateOf(extras as never),
     details: text(p.bio),
     country: text(extras.nationality),
