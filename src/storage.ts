@@ -50,6 +50,7 @@
 // | `scope/seen/page/<2 hex>` (256, by a hash of the first id) | The same of the Scenes of a page, noted together (`scope/seen.ts`) | the same; a Scene is in the one or the other, or both |
 // | `scope/played/<hex>` (16, by a hash of the id) | Scenes played in Ether's own apps, from Ether's watch events, for good (`scope/ether-touches.ts`) | ~40 bytes a Scene |
 // | `scope/ether/<viewer>` | A Viewer's Ether stars, playlist entries and the due Scenes they played or rated, from their last daily sweep (`scope/ether-touches.ts`) | ~40 bytes a Scene, one key a Viewer |
+// | `scene-index/state`, `scene-index/parts/<list>`, `scene-index/writing`, `scene-index/upkeep` | The Scene index's list of parts, which are durable blobs; whose turn it is to change it, and to write parts anew (`index/part-list.ts`) | ~120 bytes a part: the parts come since the last list (64 at most), and one list of all, with those replaced in the last half hour (~100 KB on a busy walk) |
 // | `scope/state`, `scope/left-out-at`, `scope/due`, `scope/due/<gen>/<n>` | The removal task's pass and figures; when a save last left out a Tag or Studio on Recent days; the due list published (each page's last id) and its pages, the Scenes about to go for the Viewers' sweeps (`scope/due.ts`), a pass writing the next list as the walk deletes the last one's pages behind it | under 8 KB; under 5 KB; at most 100 pages of 500 (~20 KB each, ~2 MB; ~50 KB each when every Scene is listed for a Tag or Studio left out), up to twice that while a pass writes the next list |
 // | `theporndb/merge/pass`, `theporndb/merge/log`, `theporndb/merge/log/<n>`, `theporndb/merge/first`, `theporndb/merge/key-gone`, `theporndb/merge/viewer/<viewer>`, `theporndb/merge/moving/<viewer>` | ThePornDB Scenes Merged into StashDB's: the task's run, the log (200 a key, kept 30 days; the expiry's own first kept number; StashDB's key seen removed, so the run starts again when it is back), how far each Viewer's history has moved and a request's short claim on moving it (`theporndb/merge.ts`) | ~25 KB a 200 Merges, a few bytes a Viewer |
 // | `theporndb/merge/candidate/<tpdb- id>`, `theporndb/turn/<sync, merge or removal>` | A held Scene ThePornDB's sync or the daily check found a strict twin for (its twin, day and time), until the task takes it or the run starts afresh; the sync's, the task's and the removal's turns, so the task steps beside neither (`merge.ts`, `turns.ts`) | ~60 bytes each |
@@ -76,7 +77,10 @@
 // one a 200 Merges for 30 days. With the rest of the plugin's (about 3,000 fixed), the fixed keys
 // and the due pages come to about 6,510 (2,584 + 530 + 3,000 + 200, and the walk's 200), which leaves some 3,500 of the
 // 10,000 keys for the per-item ones (the asks up to 1,000 of them) and the Viewers' (about 20 each).
-// `test/storage-budget.test.ts` fails when a `theporndb/`, `lookups/`, `stashdb/` or `scope/` key family is not listed.
+// `test/storage-budget.test.ts` fails when a `theporndb/`, `lookups/`, `stashdb/`, `scope/` or `scene-index/` key family is not listed.
+//
+// The Scene index is in durable blobs too, 2 MB each at most (`index/part-write.ts`): some 700 MB with
+// every StashDB Scene and ThePornDB's studio Scenes.
 //
 // Pack file lists are not in kv: each is a durable blob of its own (`PackStore` in
 // `playback/pack-store.ts`, `permissions.storage: "durable"`, 1 GiB and 10,000 blobs), the Packs used

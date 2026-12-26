@@ -118,21 +118,23 @@ export function searchedWords(item: BrowseItem): string[] {
   return [...new Set([...runs(text).map(unmarked), ...runs(unmarked(text))])];
 }
 
-const found = (token: string, words: string[], starts: boolean) => {
-  const want = unmarked(token);
-  return words.some((w) => w === want || (starts && w.startsWith(want)));
-};
+/** A word a search looks for as an item's words are kept, and whether one that starts with it will do (`searchTokenPrefix`: four letters, three for the last, which is being typed). */
+export interface SoughtWord {
+  word: string;
+  starts: boolean;
+}
+export const soughtWords = (text: string): SoughtWord[] => searchTokens(text).map((t, i, all) => ({ word: unmarked(t), starts: [...t].length >= (i === all.length - 1 ? 3 : 4) }));
+const found = ({ word, starts }: SoughtWord, words: string[]) => words.some((w) => w === word || (starts && w.startsWith(word)));
 
-/** Ether's text search: every word is one of the item's, or starts one when long enough (`searchTokenPrefix`: four letters, three for the last, which is being typed). */
+/** Ether's text search: every word is one of the item's, or starts one when long enough. */
 export function textMatches(text: string, item: BrowseItem): boolean {
-  const tokens = searchTokens(text);
   const words = searchedWords(item);
-  return tokens.every((t, i) => found(t, words, [...t].length >= (i === tokens.length - 1 ? 3 : 4)));
+  return soughtWords(text).every((w) => found(w, words));
 }
 
 /** Whether a search holding these tokens, wherever each stands in it, may find an item of these words (`searchedWords`, `textMatches`). */
 export function mayMatch(tokens: string[], words: string[]): boolean {
-  return tokens.every((t) => found(t, words, [...t].length >= 3));
+  return tokens.every((t) => found({ word: unmarked(t), starts: [...t].length >= 3 }, words));
 }
 
 /** Whether a browse lists the item: its facets (`matcher`) and its text, `query` and `excludeQuery`. */

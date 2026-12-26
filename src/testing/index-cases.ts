@@ -105,10 +105,11 @@ export function queryFrom(c: Chance, items: KindItemInput[]): KindBrowseQuery {
     const value = Array.isArray(have) ? (have.length > 0 ? c.one(have) : undefined) : have;
     const text = value === undefined ? (c.odds(0.5) ? "0" : "Nobody") : typeof value === "object" ? (value as { name: string }).name : String(value);
     const number = field === "released" || field === "year" || ["int", "date"].includes(TYPE.get(field)!);
+    if (!number && c.odds(0.03)) return "1..3";
     if (!number) return field === "performers" && c.odds(0.2) ? ` ${text.toUpperCase().replace(" ", "  ")}` : text;
     const n = Number(text) || 0;
     const m = n + c.under(field === "released" || field === "production" ? 9e7 : field === "duration" ? 1500 : 6);
-    return c.one([text, `${n}..${m}`, `${n}..`, `..${n}`, "0.."]);
+    return c.one([text, `${n}..${m}`, `${n}..`, `..${n}`, "0..", `>${n}`, `<=${n}`, ` ${m} .. ${n}`, `<${m}`, "2012", "..", "nonsense"]);
   };
   const map = (most: number) => Object.fromEntries(c.some(ASKED, most).map((f) => [f, Array.from({ length: 1 + c.under(2) }, () => of(f))]));
   const q: KindBrowseQuery = {};
