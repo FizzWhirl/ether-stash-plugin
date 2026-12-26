@@ -9,6 +9,7 @@ import { fieldsOf, idOf, rowOf, withMarks, type IndexRow } from "./row.ts";
 import { MARK_KEPT_MS, type IndexAsk, type IndexSource, type IndexView, type PageAsk, type SceneIndex } from "./scene-index.ts";
 import { shuffledPlace } from "./shuffle.ts";
 import { sortTitle } from "./sort-title.ts";
+import { twinsNotListed } from "./twins.ts";
 
 type Held = { row: IndexRow; source: IndexSource };
 type State = ReadonlyMap<string, Held>;
@@ -52,6 +53,7 @@ export function memoryIndex(host: Host): SceneIndex {
 type Listed = BrowseItem & { id: string; row: IndexRow; youngest?: number; oldest?: number };
 
 function viewOf(mark: string, state: State): IndexView {
+  let twins: Set<string> | undefined;
   const matching = (ask: IndexAsk): Listed[] => {
     const test = (q: KindBrowseQuery) => {
       const facets = facetTest(etherShape(q), valuesOf);
@@ -59,7 +61,9 @@ function viewOf(mark: string, state: State): IndexView {
     };
     const asked = test(ask.query);
     const more = Object.fromEntries(Object.entries(ask.sources ?? {}).map(([source, any]) => [source, any!.map(test)])) as Partial<Record<IndexSource, ((i: Listed) => boolean)[]>>;
+    twins ??= twinsNotListed([...state.values()].map(({ row }) => row));
     return [...state.values()].flatMap(({ row, source }) => {
+      if (twins!.has(row.id)) return [];
       const { id, title, released, year } = row;
       const item: Listed = { id, title, row, fields: fieldsOf(row, ask.listed ?? []), released, year, ...agesOf(row, ask.listed ?? []) };
       const theirs = ask.sources ? more[source] : [];

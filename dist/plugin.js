@@ -3606,6 +3606,56 @@
     }
   });
 
+  // src/matching/fold-name.ts
+  var plain, withoutWebEnding, UNSPLIT, personName, sameTitle;
+  var init_fold_name = __esm({
+    "src/matching/fold-name.ts"() {
+      "use strict";
+      plain = (s) => (s ?? "").normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+      withoutWebEnding = (name) => name.replace(/\.(?:com|net)$/i, "");
+      UNSPLIT = { \u0142: "l", \u00F8: "o", \u00E6: "ae", \u0153: "oe", \u00DF: "ss", \u0111: "d", \u00F0: "d", \u00FE: "th", \u0131: "i", \u0127: "h", \u0167: "t" };
+      personName = (s) => (s ?? "").normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase().replace(/[łøæœßđðþıħŧ]/g, (c) => UNSPLIT[c] ?? c).replace(/(?<=[\p{L}\p{N}])['’.](?=[\p{L}\p{N}])/gu, "").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+      sameTitle = (a, b) => plain(a) !== "" && plain(a) === plain(b);
+    }
+  });
+
+  // src/index/twins.ts
+  function hash64(text3) {
+    let [a, b] = [2166136261, 2654435769];
+    for (let i = 0; i < text3.length; i++) {
+      const c = text3.charCodeAt(i);
+      a = Math.imul(a ^ c, 16777619);
+      b = Math.imul(b ^ c, 16777619) + 1540483477;
+    }
+    return [a, b].map((h) => (h >>> 0).toString(16).padStart(8, "0")).join("");
+  }
+  function twinKeys({ id, title, released, fields }) {
+    const [name, studio] = [title === UNTITLED_SCENE ? "" : plain(title), plain(withoutWebEnding(String(fields.studio ?? "")))];
+    if (released === 0 || name === "" || studio === "" || sourceOfId(id) === "local") return [];
+    const performers = (fields.performers ?? []).map((p) => plain(typeof p === "string" ? p : p.name)).filter((p) => p !== "");
+    return [...new Set(performers)].map((p) => hash64(`${Math.floor(released / 86400)}|${name}|${studio}|${p}`));
+  }
+  function twinsNotListed(rows2) {
+    const stashdb = /* @__PURE__ */ new Map();
+    const theirs = [];
+    for (const row2 of rows2) {
+      const source = sourceOfId(row2.id);
+      if (source === "theporndb" && !listedAllTheSame(row2.fields)) theirs.push({ id: row2.id, keys: twinKeys(row2) });
+      if (source === "stashdb") for (const key of twinKeys(row2)) stashdb.set(key, [...stashdb.get(key) ?? [], row2.id]);
+    }
+    return new Set(theirs.filter(({ keys }) => new Set(keys.flatMap((k) => stashdb.get(k) ?? [])).size === 1).map(({ id }) => id));
+  }
+  var listedAllTheSame;
+  var init_twins = __esm({
+    "src/index/twins.ts"() {
+      "use strict";
+      init_item();
+      init_scene_id();
+      init_fold_name();
+      listedAllTheSame = (fields) => fields.availability === "yes" || fields.localFile === "yes";
+    }
+  });
+
   // src/index/memory-index.ts
   function memoryIndex(host) {
     const place = host.kinds ?? host.kv;
@@ -3640,6 +3690,7 @@
     };
   }
   function viewOf(mark, state) {
+    let twins2;
     const matching2 = (ask2) => {
       const test = (q) => {
         const facets = facetTest(etherShape(q), valuesOf2);
@@ -3647,7 +3698,9 @@
       };
       const asked2 = test(ask2.query);
       const more = Object.fromEntries(Object.entries(ask2.sources ?? {}).map(([source, any]) => [source, any.map(test)]));
+      twins2 ??= twinsNotListed([...state.values()].map(({ row: row2 }) => row2));
       return [...state.values()].flatMap(({ row: row2, source }) => {
+        if (twins2.has(row2.id)) return [];
         const { id, title, released, year: year3 } = row2;
         const item = { id, title, row: row2, fields: fieldsOf2(row2, ask2.listed ?? []), released, year: year3, ...agesOf(row2, ask2.listed ?? []) };
         const theirs = ask2.sources ? more[source] : [];
@@ -3715,6 +3768,7 @@
       init_scene_index();
       init_shuffle();
       init_sort_title();
+      init_twins();
       stored = /* @__PURE__ */ new WeakMap();
       valuesOf2 = (i, field) => field === "released" || field === "year" ? i[field] ? [String(i[field])] : [] : itemValues(i, field);
       cmp = (a, b) => a < b ? -1 : a > b ? 1 : 0;
@@ -5873,19 +5927,6 @@
           return new _PutAside(entries2.slice(-MAX_PUT_ASIDE));
         }
       };
-    }
-  });
-
-  // src/matching/fold-name.ts
-  var plain, withoutWebEnding, UNSPLIT, personName, sameTitle;
-  var init_fold_name = __esm({
-    "src/matching/fold-name.ts"() {
-      "use strict";
-      plain = (s) => (s ?? "").normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
-      withoutWebEnding = (name) => name.replace(/\.(?:com|net)$/i, "");
-      UNSPLIT = { \u0142: "l", \u00F8: "o", \u00E6: "ae", \u0153: "oe", \u00DF: "ss", \u0111: "d", \u00F0: "d", \u00FE: "th", \u0131: "i", \u0127: "h", \u0167: "t" };
-      personName = (s) => (s ?? "").normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase().replace(/[łøæœßđðþıħŧ]/g, (c) => UNSPLIT[c] ?? c).replace(/(?<=[\p{L}\p{N}])['’.](?=[\p{L}\p{N}])/gu, "").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
-      sameTitle = (a, b) => plain(a) !== "" && plain(a) === plain(b);
     }
   });
 
