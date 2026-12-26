@@ -186,6 +186,11 @@ function checkRange(range: DataRange): void {
 /** When each stored item was added, in seconds: Ether keeps it as the item is written again (`upsert_chunk.go`, `addedAt`, v0.4.2-beta.10). */
 const added = new WeakMap<KindItemInput, number>();
 export const addedAtOf = (item: KindItemInput): number => added.get(item) ?? 0;
+/** An item as if Ether had stored it at this time (seconds), for a test that browses items it wrote nowhere. */
+export function addedAt(item: KindItemInput, seconds: number): KindItemInput {
+  added.set(item, seconds);
+  return item;
+}
 
 export class MemoryHost implements Host {
   /** The address the app used, as Ether passes it in `X-Ether-Origin`; absolute links use it. */
