@@ -15,7 +15,7 @@ supported. The add-on is now called **Adult Scenes**. **Moving from 1.0 needs a 
 - **Ether takes this version as another add-on,** so it does not update 1.0. Its name was "Adult scene apps
   (Stash)", and its id is now `community.fizzwhirl.adult-scenes`. Remove 1.0 first: while both are on, your
   apps still reach 1.0. The steps are in the user guide, under
-  [Moving from 1.0](https://github.com/FizzWhirl/ether-stash-plugin/blob/main/docs/user-guide.md#moving-from-10).
+  [Moving from 1.0](https://github.com/FizzWhirl/ether-adult-scenes-plugin/blob/main/docs/user-guide.md#moving-from-10).
 - **You lose** the add-on's settings, keys and chosen folders; every Viewer's Watch history, Favourites,
   ratings, saved filters and playlist entries for these Scenes; the details you gave Local Scenes and the
   list of Ignored files; the Rules and app switches of the Scenes library; and the Catalogue, which is
@@ -37,7 +37,7 @@ supported. The add-on is now called **Adult Scenes**. **Moving from 1.0 needs a 
   removed after 30 days, or the days you set. It is found again when someone looks for it.
 - **JAV titles and movies** from ThePornDB, each with its own switch, off as installed.
 - **Vela, Ether's own app,** can show and play the Scenes. It stays off until you turn it on: see
-  [Watching in Vela](https://github.com/FizzWhirl/ether-stash-plugin/blob/main/docs/user-guide.md#watching-in-vela).
+  [Watching in Vela](https://github.com/FizzWhirl/ether-adult-scenes-plugin/blob/main/docs/user-guide.md#watching-in-vela).
 - **A search read as Tags** goes on with the Scenes that have the words as typed, once the Tags' own run out.
 - **Local files are looked up on ThePornDB** too, when StashDB does not know them.
 - **Search finds a Studio's Scenes** by any plain word of the Studio's name, in Kodi too.

@@ -616,7 +616,7 @@ fix.
 | Background work "has been due for 2 hours" | Press its **Run now** on the **Status** page. |
 | Storage is nearly full | Nothing: the oldest Releases are dropped, and are found again when played. |
 
-For anything else, open an [issue](https://github.com/FizzWhirl/ether-stash-plugin/issues) with the numbers
+For anything else, open an [issue](https://github.com/FizzWhirl/ether-adult-scenes-plugin/issues) with the numbers
 from **Diagnostics**. Please leave out titles and names.
 
 ## Known limits

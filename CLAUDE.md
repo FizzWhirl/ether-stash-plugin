@@ -49,7 +49,7 @@ the release before it wrote, except that moving from 1.0 is a reinstall: no code
 
 ### Issue tracker
 
-GitHub issues on FizzWhirl/ether-stash-plugin; a spec is `docs/<feature>/spec.md` with a parent issue, its tickets are sub-issues, and work lands by PR. See `docs/agents/issue-tracker.md`.
+GitHub issues on FizzWhirl/ether-adult-scenes-plugin; a spec is `docs/<feature>/spec.md` with a parent issue, its tickets are sub-issues, and work lands by PR. See `docs/agents/issue-tracker.md`.
 
 ### Triage labels
 

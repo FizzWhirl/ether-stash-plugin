@@ -2,8 +2,8 @@
 
 # Adult Scenes for Ether
 
-[![ci](https://github.com/FizzWhirl/ether-stash-plugin/actions/workflows/ci.yml/badge.svg)](https://github.com/FizzWhirl/ether-stash-plugin/actions/workflows/ci.yml)
-[![release](https://img.shields.io/github/v/release/FizzWhirl/ether-stash-plugin?include_prereleases&sort=semver)](https://github.com/FizzWhirl/ether-stash-plugin/releases)
+[![ci](https://github.com/FizzWhirl/ether-adult-scenes-plugin/actions/workflows/ci.yml/badge.svg)](https://github.com/FizzWhirl/ether-adult-scenes-plugin/actions/workflows/ci.yml)
+[![release](https://img.shields.io/github/v/release/FizzWhirl/ether-adult-scenes-plugin?include_prereleases&sort=semver)](https://github.com/FizzWhirl/ether-adult-scenes-plugin/releases)
 [![licence: MIT](https://img.shields.io/badge/licence-MIT-blue.svg)](LICENSE)
 [![Ether](https://img.shields.io/badge/Ether-v0.4.2--beta.10-6e40c9)](https://github.com/braedonsaunders/ether)
 
@@ -45,7 +45,7 @@ It hosts and ships no content.
 ## Install
 
 1. Download `adult-scenes-<version>.etherpkg` from the
-   [latest release](https://github.com/FizzWhirl/ether-stash-plugin/releases/latest).
+   [latest release](https://github.com/FizzWhirl/ether-adult-scenes-plugin/releases/latest).
 2. In Ether, open **Plugins**, press **Add**, then **Upload a file**. Choose the package and approve the
    [permissions](#permissions).
 3. Press **Run setup** and follow its steps. They take about fifteen minutes.
@@ -54,7 +54,7 @@ It hosts and ships no content.
 [Moving from 1.0](docs/user-guide.md#moving-from-10) first.
 
 To check a download, run `sha256sum -c adult-scenes-<version>.etherpkg.sha256`, or
-`gh attestation verify adult-scenes-<version>.etherpkg -R FizzWhirl/ether-stash-plugin`.
+`gh attestation verify adult-scenes-<version>.etherpkg -R FizzWhirl/ether-adult-scenes-plugin`.
 
 ## Documentation
 

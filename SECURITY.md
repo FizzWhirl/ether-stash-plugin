@@ -3,7 +3,7 @@
 ## Reporting a problem
 
 Please report security problems privately through GitHub's
-[private vulnerability reporting](https://github.com/FizzWhirl/ether-stash-plugin/security/advisories/new),
+[private vulnerability reporting](https://github.com/FizzWhirl/ether-adult-scenes-plugin/security/advisories/new),
 not in a public issue. Include the add-on and Ether versions, what an attacker could do, and how to
 reproduce it. You should hear back within a week.
 
