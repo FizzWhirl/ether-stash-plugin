@@ -187,7 +187,7 @@ describe("a Local Scene's Studio filled from a one-word Studio name (#180)", () 
     const found = await db.studiosByWord!("Ftvgirls");
     assert.deepEqual(found.map((s) => s.name), ["FTV Girls"]);
     assert.equal(sent[0]!.u0, "https://ftvgirls.com/");
-    assert.ok(Object.values(sent[0]!).includes("https://www.ftvgirls.com/"));
+    assert.ok(Object.values(sent[0]!).some((asked) => asked === "https://www.ftvgirls.com/"));
   });
 });
 
