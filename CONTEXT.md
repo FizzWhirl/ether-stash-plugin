@@ -29,6 +29,16 @@ Scenes aside, which leave with the Rolling window). Not What to import's filters
 Studios, length, ages), which apply inside and outside it.
 _Avoid_: import range, subset, window (alone), mode
 
+**Scene index**:
+The plugin's own compact record of every Scene a list can show: what a list is filtered, searched and sorted
+by, and nothing a Scene is shown with. It holds all of StashDB, ThePornDB's studio Scenes walked so far, and
+every Scene held. A Scene in it alone is not held: it is fetched when a page first shows it (ADR-0010).
+_Avoid_: cache, database, local copy, Catalogue (everything known to exist)
+
+**Walk**:
+Reading a Catalogue source from end to end into the Scene index, as Background work.
+_Avoid_: crawl, scrape, full sync
+
 **Recent days**:
 The last N days ("StashDB's days to import" for StashDB, "ThePornDB's days to import" for
 ThePornDB; each 30 as installed) whose Scenes are imported ahead: by StashDB on Last N days,

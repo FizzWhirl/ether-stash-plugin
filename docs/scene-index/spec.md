@@ -1,0 +1,112 @@
+# The Scene index
+
+Decision: `docs/adr/0010-scene-index.md`. The Owner asked for it on 2026-12-26 ("build out the feature
+now"), after the speed test, the ThePornDB arrival test and the site test under "Measured".
+
+## Problem
+
+A Viewer who searches, or opens a Studio, Performer or Tag not held yet, waits 6 to 12 s a page while
+the plugin asks StashDB and ThePornDB. Some pages fail, dates jump, counts move, sorts and filters
+cover only what was fetched, and an Owner must first choose how much of StashDB to bring in.
+
+## What a Viewer and an Owner get
+
+1. A search, or a Studio's, Performer's or Tag's list, in any supported sort and filter, covers every
+   StashDB Scene, and every ThePornDB studio Scene walked so far, with a count that does not move while scrolling.
+2. A page never opened before answers in 3 s, one opened before in 1 s (the 95th percentile, live's kind of Mac).
+3. No page fails because a source is slow or down: what is held is shown, and the page says so.
+4. Changing What to import shows in lists at once.
+5. Nothing to choose about StashDB's Scope. The days to import say how many recent days Ether holds ahead.
+6. Studios, Performers and Tags show their exact number of Scenes, and sort by it, past 500 matches.
+7. New Releases are Matched against every indexed Scene, not only those held.
+8. Status says how far each source's index is, in one line, with what is left.
+
+## How it works
+
+### The index (`src/index/`)
+
+One module, one interface: add or replace Scenes, remove Scenes, answer a `KindBrowseQuery` with ids in
+order and the count, count Scenes by a field's value, and one step of its own upkeep.
+
+- **A row** is what `sceneItem` (`catalogue/item.ts`) gives a Scene to be filtered, searched and sorted by.
+  Names are hashed; no title, picture or name is kept beyond what a sort needs. A value that depends on
+  a setting (the genders listed, for `featured`, `ages` and the looks) is stored so that the setting is
+  applied as the list is asked: per gender, not per setting.
+- **The same answers as Ether.** For any query both can answer, the index and `kinds.browse` give the same
+  Scenes in the same order. `src/testing/ether-browse.ts` is the reference; a test compares them on random queries.
+- **Stored** in durable blobs: large parts, each a range of dates, and small ones for what came since,
+  folded in by Background work. A part is never changed: it is written anew, the list of parts is switched in
+  one KV write, and the old blob is deleted later than any request reading it can last.
+- **A crash at any point** leaves the last whole state.
+- **Its size** stays under what Ether's quota (`cache.usage({durable: true})`, which the Owner may change)
+  leaves after 256 MiB for Packs and the rest. Past it ThePornDB's oldest are left out, and Status says so.
+- **Memory:** no step or request holds the whole index; an instance stays under the manifest's 256 MiB.
+
+### Filling it
+
+- **StashDB:** a task of Background work walks every Scene newest first, then keeps in step with the daily sync
+  (changes, merges, deletions). It resumes after a restart. It keeps nothing in Ether.
+- **ThePornDB:** the list of sites is read (100 a page). A site is a creator's when the rules in `theporndb/keep.ts`
+  and `single-creator.ts` say so; with every site known, a platform is a parent most of whose many sites carry
+  `<its name>: `, not one with two such (Dorcel's series are not creators' pages). Sites under one studio network are
+  walked as one list. The walk is by rounds: every list's first page (its newest 25), then every list's second, and so
+  on, so the newest Scenes of all sites come first. A list past ThePornDB's 10,000 is split by date.
+- **ThePornDB's changes** are read daily, and their Scenes fetched 100 a request by GraphQL
+  (`https://theporndb.net/graphql`, `findScene` under aliases; `ApiKey` header).
+- **Both:** a ThePornDB Scene that is surely a StashDB one (`strictTwin`) is not listed beside it.
+- **The pace** (one request each 3 s) is ThePornDB's as before: a Viewer first, then what keeps lists right, the walk last.
+- **Everything held** goes in where it is written to Ether (`catalogue/write-scenes.ts`) and leaves where it is
+  deleted, unless its source's walk holds it.
+
+### A list
+
+`sceneQuery` turns a request into a `KindBrowseQuery` as before. Then:
+
+1. A query that asks only what the index knows is answered by it. One that asks for a Viewer's history, rating or
+   Favourites as ids is, too, when the ids fit. One that asks what only Ether holds (Available, a Local file,
+   a Group) is Ether's, as before: every Scene it could list is held.
+2. What to import is added to the query for each source's rows; a Scene the Viewer touched, or with a Local file, is
+   listed whatever it says, as now.
+3. The page's Scenes not held are fetched by id, kept (`keepScene` is not asked again) and read back with the
+   others through the Viewer's request. One a Rule hides, or its source no longer has, is passed over, and the page is
+   filled from the next, so a page is short only at the list's end.
+4. The pages of one scroll are cut from the same state of the index: what comes in meanwhile is shown the next
+   time the list is opened. A Scene is never shown twice or passed over in a scroll.
+5. The next page's Scenes are fetched ahead by Background work, once a page past the first is asked.
+6. ThePornDB is asked live for a search or a page only while its walk is not finished, or when creator sites are kept
+   "Only when looked up"; after the answer, by Background work, unless the index does not fill the page.
+7. Until StashDB's walk has finished, lists are answered as before this feature.
+
+A Viewer's request is due in 13 s (`viewerAnswerBy`). A source that does not answer in time leaves out the Scenes not
+held: the page shows the held ones, and the next look asks again.
+
+### Settings, set-up, Status
+
+StashDB's Scope and its year go, with the walk that wrote the whole of StashDB to Ether. **StashDB's days to import** and
+**ThePornDB's days to import** stay (30 as installed): what Ether holds ahead, for Vela and for preparing Scenes. The Rolling
+window, Favourites' histories, creator sites, JAV, movies and What to import stay. Set-up no longer asks for a Scope. No
+migration: only this unreleased feature line wrote those settings (`CONTRIBUTING.md`, "Compatibility").
+
+## Out of scope
+
+"More like this"; filtering every Performer by looks; a shared ready-made index; JAVStash; showing index Scenes in Vela.
+
+## Measured (2026-12-26)
+
+- **Speed, 1.1M made-up rows** on a throwaway Ether: pages 0.05 to 0.5 s, 0.7 s at worst; after a restart up to 1.5 s;
+  198 MB; a build of 10 minutes; a day's changes 17 s; 400 MB of extra memory while building, which must come down.
+  The prototype is `~/.ether-test/index-test/prototype-code/src` (its row holds names and titles; this one need not).
+- **ThePornDB,** 129 requests: `/sites` has 108,406 (100 a page; 1,000 is a 422); of 5,500 sampled 60% are creators' by
+  their platform (ManyVids, I Want Clips, FansDB, Yourvids); Dorcel has four `Dorcel: ` series and is none. Many of the
+  other 43,000 are one amateur's page under a studio network, or a JAV label with no Scene on `/scenes`. `/scenes` gives 25 a page
+  at most. GraphQL's `queryScenes` answers nothing and `searchScene` 25; `findScene` under 100 aliases gives 100 Scenes in
+  2.1 s, 100 KB (25 in 1.3 s). `/changes/scenes` had 9,850 for two days, and goes back two weeks at most.
+- **StashDB:** `queryScenes` answers 1,000 Scenes and more a page, deep pages as fast (`docs/research/stashdb-api.md`).
+- ThePornDB's studio Scenes: 2.7M (2.1 to 3.3M; ADR-0009).
+
+## Tests
+
+Through the plugin's own requests on `MemoryHost` with the fake sources, as elsewhere. The index's interface has a test of its
+own against the reference browse, with random Scenes and queries. Speed, size and memory are measured on a throwaway Ether with
+3.8M made-up rows, before lists are built on it: a page in 1 s (the 95th percentile; 2 s for the first after a restart), 750 MB,
+256 MiB of memory. Past those, ThePornDB's part is cut to what fits.
