@@ -34,7 +34,7 @@ import { scopeRows } from "../scope/status.ts";
 import type { Host } from "../host.ts";
 import { SYNC_DUE_MS } from "../catalogue/job.ts";
 import { indexProgress } from "../catalogue/index-state.ts";
-import { stashDbWalkLeft } from "../catalogue/index-task.ts";
+import { stashDbWalking } from "../catalogue/index-task.ts";
 import { readState, type CatalogueState } from "../catalogue/state.ts";
 import { filterKey, readFilters } from "../catalogue/filters.ts";
 import { isSaved } from "../secret.ts";
@@ -213,7 +213,7 @@ export function availableAndSynced(state: CatalogueState | null, counts: SceneCo
 async function indexLine(host: Host): Promise<{ text: string; stands: boolean } | null> {
   const [stashdb, thePornDB] = await Promise.all([
     Promise.all([isSaved(readApiKey(host)), stashdbOn(host)]).then(([saved, on]) => indexProgress(host, saved && on)),
-    Promise.all([isSaved(readThePornDBKey(host)), thePornDBOn(host)]).then(([saved, on]) => (saved && on ? thePornDBIndexProgress(host, () => stashDbWalkLeft(host)) : null)),
+    Promise.all([isSaved(readThePornDBKey(host)), thePornDBOn(host)]).then(([saved, on]) => (saved && on ? thePornDBIndexProgress(host, () => stashDbWalking(host)) : null)),
   ]);
   const parts = [stashdb, thePornDB].filter((p) => p !== null);
   return parts.length === 0 ? null : { text: parts.map((p) => p.text).join(". "), stands: parts.some((p) => p.stands) };

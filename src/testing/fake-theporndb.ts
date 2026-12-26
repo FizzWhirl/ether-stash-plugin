@@ -217,13 +217,12 @@ export class FakeThePornDB {
 
 const answer = (status: number, body: unknown): HostFetchResponse => ({ status, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
 
-/** A Scene as its GraphQL gives one: StashDB's words, and the site's parent but not its network. */
+/** A Scene as its GraphQL gives one: StashDB's words, and never what its site is under (measured 2026-12-26). */
 function graphScene(s: TpdbScene | undefined) {
   if (!s) return null;
-  const site = (x: TpdbSite) => ({ id: x.uuid, name: x.name });
   return {
     id: s.id, title: s.title, date: s.date, duration: s.duration, created: s.created, deleted: false,
-    studio: s.site && { ...site(s.site), parent: s.site.parent ? site(s.site.parent) : null },
+    studio: s.site && { id: s.site.uuid, name: s.site.name, parent: null },
     performers: s.performers.map((p) => {
       const shared = p.parent ?? p;
       return { as: p.name, performer: { id: shared.id, name: shared.name, gender: (p.parent?.extras?.gender ?? p.extra?.gender)?.toUpperCase().replace(/[ -]/g, "_") ?? null, birth_date: p.parent?.extras?.birthday ?? null } };

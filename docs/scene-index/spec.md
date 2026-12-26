@@ -58,12 +58,13 @@ order and the count, count Scenes by a field's value, and one step of its own up
   As built (#224): a platform is a parent or network that 10 sites or more are named after with a colon, and more than half of
   all its sites; every site under one is left out, however it is named. A network with one of those under it is asked for by parent, else
   site by site. A site under nobody and with nobody under it is judged by its first page. A Scene whose Studio is named after one of its
-  Performers is left out wherever it is. The walk starts after StashDB's, which has the storage first. On the 5,500 sites sampled the code
+  Performers is left out wherever it is. The walk waits for StashDB's, which has the storage first, but not for one that stands still (a rejected key, no answer). On the 5,500 sites sampled the code
   finds the four platforms and no other, and leaves out 3,301 sites (60%); the other 2,199 are 629 lists.
 - **ThePornDB's changes** are read daily, and their Scenes fetched 100 a request by GraphQL
   (`https://theporndb.net/graphql`, `findScene` under aliases; `ApiKey` header).
   As built (#224): a request that fails is asked again for half as many, down to one Scene, which is then left out and tried a day
-  later. After a gap of more than 13 days, or of more changes than ThePornDB lists (10,000, about two days'), the sites and rounds are walked
+  later. GraphQL gives a Scene's site without what it is under, so the list of sites is kept, compactly, as a directory (about 1 MB): a
+  changed Scene's network and whether it is a creator's come from there, and a site not in it is asked for by itself, once. After a gap of more than 13 days, or of more changes than ThePornDB lists (10,000, about two days'), the sites and rounds are walked
   again, each list as far back as two weeks before the gap; an older Scene edited or deleted in the gap stays as it was.
 - **Both:** a ThePornDB Scene that is surely a StashDB one (`strictTwin`) is not listed beside it.
   As built (#224): the index settles it from its rows (`src/index/twins.ts`), so no request is made and it does not matter which came
@@ -142,7 +143,7 @@ migration: only this unreleased feature line wrote those settings (`CONTRIBUTING
   their platform (ManyVids, I Want Clips, FansDB, Yourvids); Dorcel has four `Dorcel: ` series and is none. Many of the
   other 43,000 are one amateur's page under a studio network, or a JAV label with no Scene on `/scenes`. `/scenes` gives 25 a page
   at most. GraphQL's `queryScenes` answers nothing and `searchScene` 25; `findScene` under 100 aliases gives 100 Scenes in
-  2.1 s, 100 KB (25 in 1.3 s). `/changes/scenes` had 9,850 for two days, and goes back two weeks at most.
+  2.1 s, 100 KB (25 in 1.3 s); its `studio.parent` was null for all 8 Scenes compared, each under a parent by `/scenes`. `/changes/scenes` had 9,850 for two days, and goes back two weeks at most.
 - **StashDB:** `queryScenes` answers 1,000 Scenes and more a page, deep pages as fast (`docs/research/stashdb-api.md`).
 - ThePornDB's studio Scenes: 2.7M (2.1 to 3.3M; ADR-0009).
 

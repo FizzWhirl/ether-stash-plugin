@@ -1,5 +1,5 @@
 // ThePornDB's studio Scenes read into the Scene index (ADR-0010; docs/scene-index/spec.md, "Filling
-// it"): first its list of sites, which says what to ask for (`index-sites.ts`), then the walk itself.
+// it"), once its list of sites says what to ask for (`index-studios.ts`).
 //
 // - **By rounds:** every list's first page, its newest 25, then every list's second, and so on, so
 //   the newest Scenes of every Studio come first, and what is left out for want of room is the oldest.
@@ -18,14 +18,13 @@
 
 import { indexWalked } from "../catalogue/index-writes.ts";
 import type { Host, KvService } from "../host.ts";
-import { kvRecords } from "../kv-records.ts";
 import type { StashPerformerRef, StashScene } from "../stashdb/client.ts";
 import { readApiKey } from "../stashdb/key.ts";
-import type { TaskStep } from "../work/task.ts";
-import { LAST_PAGE, PER_PAGE, RESULT_CAP, ThePornDBError, type ThePornDB, type TpdbScene, type TpdbSite } from "./client.ts";
-import { readList, siteHash, siteRow, sortSites, writeList, type SceneList } from "./index-sites.ts";
+import { LAST_PAGE, PER_PAGE, RESULT_CAP, ThePornDBError, type ThePornDB, type TpdbScene } from "./client.ts";
+import { readList, writeList, type SceneList } from "./index-sites.ts";
 import type { Rounds, ThePornDBIndex } from "./index-state.ts";
-import { besides, leaveOut, leaveOutPage, noLongerLeftOut } from "./left-out.ts";
+import { forgetPages, noteCreatorsOwn, sortStudios, type Walked } from "./index-studios.ts";
+import { besides, leaveOutPage } from "./left-out.ts";
 import { mergedInto } from "./merged.ts";
 import { withStashDbPerformers } from "./performer-pairs.ts";
 import { readPair } from "./performer-pair-store.ts";
@@ -33,74 +32,28 @@ import { namedAfterItsPerformer, oneCreatorIn } from "./single-creator.ts";
 import { sceneFromThePornDB, TPDB_QUERY } from "./source.ts";
 import { withStashDbTags } from "./tags.ts";
 
-const STUDIOS_PREFIX = "theporndb/index/studios/";
 export const LISTS_PREFIX = "theporndb/index/lists/";
-const CREATORS_KEY = "theporndb/index/creators";
-
-/** Sites a page: ThePornDB's most for that list (1,000 is a 422; measured 2026-12-26). */
-const SITES_A_PAGE = 100;
-/** Pages of sites kept in one key. */
-const PAGES_A_KEY = 10;
 /** Lists kept in one key. */
 const LISTS_A_KEY = 500;
-/** Creators found that are kept with the walk's place until they are written together. */
-const FOUND_AT_ONCE = 100;
-
-/** What one request brought: the state to keep, or the step to answer when nothing moved. */
-export type Walked = { state: ThePornDBIndex } | { step: TaskStep };
-
-const creatorsKept = kvRecords<string[]>((v) => Array.isArray(v), () => []);
-/** The creators' own sites whose names do not say so, by `siteHash`. */
-export const knownCreators = async (host: Host, { rounds }: ThePornDBIndex): Promise<Set<string>> =>
-  new Set([...(await creatorsKept.read(host.kv, CREATORS_KEY)), ...(rounds?.found ?? [])]);
-const keepCreators = (kv: KvService, found: string[]): Promise<void> =>
-  creatorsKept.change(kv, CREATORS_KEY, (had) => (found.length === 0 ? null : [...new Set([...had, ...found])]));
 
 const listsKey = (round: number, part: number) => `${LISTS_PREFIX}${round % 2}/${part}`;
 const readPart = async (kv: KvService, round: number, part: number): Promise<string[]> => ((await kv.get(listsKey(round, part))) || "").split(" ").filter((l) => l !== "");
 
-/** Deletes what the walk kept under these prefixes. */
-export async function forgetWalk(kv: KvService, prefixes = [STUDIOS_PREFIX, LISTS_PREFIX]): Promise<void> {
-  for (const prefix of prefixes) for (const key of (await kv.list(prefix)) ?? []) await kv.delete(key);
+/** Deletes what the walk alone needed. */
+export async function forgetWalk(kv: KvService): Promise<void> {
+  await forgetPages(kv);
+  for (const key of (await kv.list(LISTS_PREFIX)) ?? []) await kv.delete(key);
 }
 
-/** One page of ThePornDB's sites; after the last, the lists to walk are made of them all. */
-export async function studiosPage(host: Host, tpdb: ThePornDB, state: ThePornDBIndex, now: number): Promise<Walked> {
-  const { page, of } = state.studios!;
-  const named = { ...state.studios!.named };
-  const ask = async (p: number, by = tpdb) => {
-    const answer = await by.get<{ data?: TpdbSite[]; meta?: { last_page?: number } }>("/sites", { page: p, per_page: SITES_A_PAGE });
-    if (!Array.isArray(answer?.data)) throw new ThePornDBError("bad_response", "ThePornDB answered /sites without a list");
-    return { sites: answer.data, last: Number(answer.meta?.last_page) || p };
-  };
-  let got: { sites: TpdbSite[]; last: number };
-  try {
-    got = await ask(page);
-  } catch (caught) {
-    const left = await leaveOut(host, "index", { id: `sites/${page}`, what: `page ${page} of its list of sites` }, caught, now, async () => (await ask(page + 1, besides(tpdb))).sites.length >= 0);
-    if (left === null) throw caught;
-    if (left !== "out") return { step: left };
-    got = { sites: [], last: of ?? page + 1 };
-  }
-  const key = `${STUDIOS_PREFIX}${Math.floor((page - 1) / PAGES_A_KEY)}`;
-  const before = (page - 1) % PAGES_A_KEY === 0 ? "" : ((await host.kv.get(key)) ?? "");
-  await host.kv.put(key, before + got.sites.map((s) => `${siteRow(s, named)} `).join(""));
-  if (page < got.last) return { state: { ...state, studios: { page: page + 1, of: got.last, named } } };
-
-  const parts: string[] = [];
-  for (let k = 0; k * PAGES_A_KEY < page; k++) parts.push((await host.kv.get(`${STUDIOS_PREFIX}${k}`)) ?? "");
-  function* rows() {
-    for (const part of parts) for (const row of part.split(" ")) if (row !== "") yield row;
-  }
-  const sorted = sortSites(rows(), named, await knownCreators(host, state));
-  await keepCreators(host.kv, sorted.creators);
-  const nextParts = Math.ceil(sorted.lists.length / LISTS_A_KEY);
-  for (let k = 0; k < nextParts; k++) await host.kv.put(listsKey(1, k), sorted.lists.slice(k * LISTS_A_KEY, (k + 1) * LISTS_A_KEY).join(" "));
-  await forgetWalk(host.kv, [STUDIOS_PREFIX]);
-  await noLongerLeftOut(host.kv, "index", (id) => id.startsWith("sites/"));
-  const { studios: _, ...rest } = state;
-  const rounds: Rounds = { round: 1, part: 0, at: 0, parts: nextParts, nextParts: 0, next: [], lists: sorted.lists.length, asked: 0, pages: 0, single: { asked: 0, pages: 0 }, found: [] };
-  return { state: { ...rest, platforms: sorted.platforms, rounds } };
+/** The first round begun, of the sites read. */
+export async function firstRound(host: Host, _: ThePornDB, state: ThePornDBIndex): Promise<Walked> {
+  const { lists, platforms } = await sortStudios(host, state);
+  const parts = Math.ceil(lists.length / LISTS_A_KEY);
+  for (let k = 0; k < parts; k++) await host.kv.put(listsKey(1, k), lists.slice(k * LISTS_A_KEY, (k + 1) * LISTS_A_KEY).join(" "));
+  await forgetPages(host.kv);
+  const { studios: __, ...rest } = state;
+  const rounds: Rounds = { round: 1, part: 0, at: 0, parts, nextParts: 0, next: [], lists: lists.length, asked: 0, pages: 0, single: { asked: 0, pages: 0 } };
+  return { state: { ...rest, platforms, rounds } };
 }
 
 interface ScenesPage {
@@ -162,8 +115,8 @@ export async function roundPage(host: Host, tpdb: ThePornDB, state: ThePornDBInd
   const single = r.round === 1 && list.kind !== "n";
   const site = got.rows[0]?.site?.uuid;
   if (list.kind === "c" && page === 1 && site && (oneCreatorIn(got.rows) || scenes.every(namedAfterItsPerformer))) {
-    const found = [...r.found, siteHash(site)];
-    return { state: await turned(host, state, { ...r, at: r.at + 1, asked: r.asked + 1, found, ...(single ? { single: { ...r.single, asked: r.single.asked + 1 } } : {}) }, lists.length) };
+    await noteCreatorsOwn(host, site);
+    return { state: await turned(host, state, { ...r, at: r.at + 1, asked: r.asked + 1, ...(single ? { single: { ...r.single, asked: r.single.asked + 1 } } : {}) }, lists.length) };
   }
   const read = await indexThePornDBScenes(host, scenes, now);
   const next = failed ? (page < got.last ? text : null) : nextOf(list, page, got, r.round, state.since);
@@ -189,17 +142,13 @@ async function turned(host: Host, state: ThePornDBIndex, given: Rounds, length: 
     // Every part but a round's last is full.
     r = { ...r, next: [], nextParts: r.nextParts + 1, going: r.nextParts * LISTS_A_KEY + r.next.length };
   }
-  if (r.found.length >= FOUND_AT_ONCE || (roundOver && r.found.length > 0)) {
-    await keepCreators(host.kv, r.found);
-    r = { ...r, found: [] };
-  }
   if (!partOver) return { ...state, rounds: r };
   if (!roundOver) return { ...state, rounds: { ...r, part: r.part + 1, at: 0 } };
   if (r.nextParts > 0) {
     const { going, ...rest } = r;
     return { ...state, rounds: { ...rest, round: r.round + 1, part: 0, at: 0, parts: r.nextParts, nextParts: 0, lists: going ?? 0, asked: 0 } };
   }
-  await forgetWalk(host.kv, [LISTS_PREFIX]);
+  await forgetWalk(host.kv);
   const { rounds: _, since: __, ...rest } = state;
   return { ...rest, walked: true };
 }

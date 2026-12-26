@@ -14,7 +14,7 @@ import { statusPage } from "../src/status/page.ts";
 import type { StashScene } from "../src/stashdb/client.ts";
 import { API_KEY_SECRET } from "../src/stashdb/key.ts";
 import type { TpdbPerformer, TpdbScene, TpdbSite } from "../src/theporndb/client.ts";
-import { readList, siteHash, siteRow, sortSites, type Named } from "../src/theporndb/index-sites.ts";
+import { readList, siteRow, sortSites, type Above } from "../src/theporndb/index-sites.ts";
 import { readThePornDBIndex, THEPORNDB_INDEX_KEY, thePornDBWalked, type ThePornDBIndex } from "../src/theporndb/index-state.ts";
 import { thePornDBIndexStep, thePornDBIndexTask } from "../src/theporndb/index-task.ts";
 import { sceneFromThePornDB } from "../src/theporndb/source.ts";
@@ -61,7 +61,7 @@ const herOwn = site(72, "Person B");
 /** An install of ThePornDB alone, its index not begun. */
 function world(sites: TpdbSite[], scenes: TpdbScene[]) {
   const tpdb = new FakeThePornDB(() => Date.now());
-  tpdb.sites = sites;
+  tpdb.sites = [...sites];
   tpdb.scenes = scenes;
   const w = thePornDBInstall(tpdb);
   void w.h.kv.delete(THEPORNDB_INDEX_KEY);
@@ -95,17 +95,17 @@ const edited = (s: TpdbScene, more: Partial<TpdbScene> = {}) => Object.assign(s,
 const everySite = [network, north, south, series, ...lantern, ...plainSeries, platform, ...pages, plainPage, lone, solo, herOwn];
 
 describe("which of ThePornDB's sites are walked", () => {
-  const sorted = (sites: TpdbSite[], known?: Set<string>) => {
-    const named: Named = {};
-    return sortSites(sites.map((s) => siteRow(s, named)), named, known);
+  const sorted = (sites: TpdbSite[]) => {
+    const above: Above = {};
+    return sortSites(sites.map((s) => siteRow(s, above)));
   };
   const lists = (sites: TpdbSite[]) => sorted(sites).lists.map(readList).map((l) => [l.kind, l.site]);
 
   it("leaves out every site under a clip platform, and asks a studio's own series with a colon as one list with it", () => {
     const { platforms, leftOut } = sorted(everySite);
-    assert.deepEqual(platforms, { [platform.uuid]: "ClipTown" });
+    assert.deepEqual(platforms, [platform.id.toString(36)]);
     assert.equal(leftOut, 14, "the platform, its 12 creators and the one plainly named");
-    assert.deepEqual(lists(everySite), [["n", 20], ["n", 1], ["c", 72], ["c", 71], ["c", 70]], "the longer first, then the single ones, the newest first");
+    assert.deepEqual(lists(everySite), [["n", 20], ["n", 1], ["c", 70], ["c", 71], ["c", 72]], "the longer first, then the single ones");
   });
 
   it("asks one by one for the sites of a network that has a platform's under it, or by their parent", () => {
@@ -114,7 +114,7 @@ describe("which of ThePornDB's sites are walked", () => {
     const studio = site(91, "A Studio", null, top);
     const [parent, one, two] = [site(92, "B Studios", null, top), site(93, "B One", null, top), site(94, "B Two", null, top)];
     for (const child of [one, two]) Object.assign(child, { parent_id: 92, parent });
-    assert.deepEqual(lists([top, under, ...pages, studio, parent, one, two]), [["n", 92], ["s", 91], ["s", 90]]);
+    assert.deepEqual(lists([top, under, ...pages, studio, parent, one, two]), [["n", 92], ["s", 90], ["s", 91]]);
   });
 });
 
@@ -141,7 +141,7 @@ describe("ThePornDB's walk into the Scene index", () => {
     assert.equal(askedOf(71), 1, "its first page only");
     assert.equal(askedOf(72), 1);
     assert.equal((await w.says())?.value, "All 121 studio Scenes of ThePornDB");
-    assert.deepEqual(((await w.h.kv.list("theporndb/index/")) as string[]).sort(), ["theporndb/index/creators", THEPORNDB_INDEX_KEY], "what the walk alone needed is gone");
+    assert.deepEqual([...new Set(((await w.h.kv.list("theporndb/index/")) as string[]).map((k) => k.split("/")[2]))].sort(), ["above", "sites", "state"], "what the walk alone needed is gone");
   }));
 
   it("asks every list for its first page, then every list for its second", withClock(T0, async () => {
@@ -158,6 +158,8 @@ describe("ThePornDB's walk into the Scene index", () => {
     for (let i = 1; i < at.length; i++) assert.ok(at[i]! - at[i - 1]! >= 3_000, `${at[i]! - at[i - 1]!} ms`);
 
     const busy = world([lone], scenesOf(lone, 200));
+    // The list of sites, then the lists made of it.
+    await busy.step();
     await busy.step();
     await busy.h.kv.put("theporndb/pace", JSON.stringify({ v: 1, next: Date.now() + 2_000, until: 0, cooldownMs: 0 }));
     const s = await thePornDBIndexStep(busy.h, Date.now());
@@ -257,6 +259,16 @@ describe("ThePornDB's walk into the Scene index", () => {
     w.h.secrets.set(API_KEY_SECRET, "key");
     assert.equal(await thePornDBIndexTask.wanted(w.h, T0), null);
     assert.match((await w.says())!.value, /ThePornDB: after StashDB's$/);
+    // One that stands still is not waited for: a rejected key, no answer, no room.
+    await w.h.kv.put(INDEX_STATE_KEY, JSON.stringify({ v: 1, held: "in", waits: "StashDB rejected the API key" }));
+    assert.equal(await thePornDBIndexTask.wanted(w.h, T0), QUEUE);
+    assert.equal((await thePornDBIndexStep(w.h, T0)).done, false);
+    await w.h.kv.delete(THEPORNDB_INDEX_KEY);
+    await w.h.kv.delete(INDEX_STATE_KEY);
+    (w.h as unknown as { settings: unknown }).settings = { get: () => ({ "integration.stashdb.enabled": false }) };
+    assert.equal(await thePornDBIndexTask.wanted(w.h, T0), QUEUE, "its card is off");
+    (w.h as unknown as { settings: unknown }).settings = { get: () => ({}) };
+    assert.equal(await thePornDBIndexTask.wanted(w.h, T0), null);
     await w.h.kv.put(INDEX_STATE_KEY, JSON.stringify({ v: 1, held: "in", stashdb: { since: "", cursor: null, tail: [], walked: 0, total: 0, caughtUp: true } }));
     assert.equal(await thePornDBIndexTask.wanted(w.h, T0), QUEUE);
     (w.h as unknown as { settings: unknown }).settings = { get: () => ({ "integration.theporndb.enabled": false }) };
@@ -268,6 +280,7 @@ describe("ThePornDB's walk into the Scene index", () => {
     const w = world(lones, lones.flatMap((s) => scenesOf(s, 30)));
     await w.step();
     assert.equal((await w.says())!.value, "ThePornDB: reading its list of Studios, page 2 of 2");
+    await w.step();
     await w.step();
     assert.equal((await w.says())!.value, "ThePornDB: 0 studio Scenes so far, the newest first");
     await w.run(() => w.asked().length === 60);
@@ -289,7 +302,9 @@ describe("ThePornDB's changes in the Scene index", () => {
 
   it("brings in new, edited and deleted Scenes, 100 a request, and drops what became a creator's", withClock(T0, async () => {
     const scenes = scenesOf(lone, 6);
-    const w = await walked([...scenes]);
+    // The one creator's own site is met by the walk.
+    const theirOwn = scenesOf(solo, 30, 1, cast[0]);
+    const w = await walked([...scenes, ...theirOwn]);
     const [renamed, moved, gone, same] = scenes as [TpdbScene, TpdbScene, TpdbScene, TpdbScene];
     edited(renamed, { title: "Another Title", date: dayOf(300) });
     edited(moved, { site: pages[3]! });
@@ -305,8 +320,6 @@ describe("ThePornDB's changes in the Scene index", () => {
       const body = JSON.parse(answer.body) as { data: unknown[] };
       return { ...answer, body: JSON.stringify({ ...body, data: [{ id: gone._id, uuid: gone.id }, ...body.data] }) };
     };
-    // The one creator's own site was met by the walk.
-    await w.h.kv.put("theporndb/index/creators", JSON.stringify((JSON.parse((await w.h.kv.get("theporndb/index/creators"))!) as string[]).concat(siteHash(solo.uuid))));
     const s = await w.run();
     assert.equal(s.progress, "ThePornDB's changes are in the Scene index.");
     assert.deepEqual((await w.listed()).sort(), ids([renamed, same, ...scenes.slice(4), ...fresh]));
@@ -329,6 +342,44 @@ describe("ThePornDB's changes in the Scene index", () => {
     await w.run();
     assert.deepEqual(w.graphs(), [1]);
     assert.deepEqual(await Promise.all(facets.map(([f, v]) => ask(f, v))), before);
+  }));
+
+  it("asks once for a site added since the walk, and takes its Scenes with what it is under, or for a creator's", withClock(T0, async () => {
+    const scenes = scenesOf(lone, 2);
+    const w = await walked([...scenes]);
+    const isle = site(400, "Island Films", null, site(401, "New Network"));
+    const [pier, alone] = [site(402, "West Pier", network, network), site(403, "Another Studio")];
+    const theirs = site(404, "Ms Newcomer", platform, platform);
+    const added = [isle, pier, alone].flatMap((s) => scenesOf(s, 2).map((x) => edited(x)));
+    w.tpdb.sites.push(isle, pier, alone, theirs);
+    w.tpdb.scenes.push(...added, ...scenesOf(theirs, 2).map((s) => edited(s)));
+    await w.run();
+    const askedFor = () => w.tpdb.received.map((r) => new URL(r.url).pathname).filter((p) => p.startsWith("/sites/")).sort();
+    assert.deepEqual(askedFor(), [isle, pier, alone, theirs].map((s) => `/sites/${s.uuid}`), "each by itself, once");
+    assert.deepEqual((await w.listed()).sort(), ids([...scenes, ...added]));
+    const under = async (name: string) => (await (await sceneIndex(w.h).at()).page({ query: { facets: { network: [name] } }, offset: 0, limit: 9 })).ids.sort();
+    assert.deepEqual(await under("New Network"), ids(added.slice(0, 2)));
+    assert.deepEqual(await under("Harbour Network"), ids(added.slice(2, 4)));
+
+    const more = [isle, theirs].flatMap((s) => scenesOf(s, 1).map((x) => edited(x)));
+    w.tpdb.scenes.push(...more);
+    w.later(DAY);
+    for (const s of more) edited(s);
+    await w.run();
+    assert.equal(askedFor().length, 4, "known from then on");
+    assert.deepEqual(await under("New Network"), ids([...added.slice(0, 2), more[0]!]));
+    assert.equal((await w.listed()).length, scenes.length + added.length + 1);
+  }));
+
+  it("takes a site ThePornDB has not, or fails on every time, as one under nobody", withClock(T0, async () => {
+    const w = await walked(scenesOf(lone, 2));
+    const [unlisted, failing] = [site(410, "Unlisted Studio"), site(411, "Failing Studio")];
+    w.tpdb.sites.push(failing);
+    w.tpdb.scenes.push(...[unlisted, failing].flatMap((s) => scenesOf(s, 1).map((x) => edited(x))));
+    w.tpdb.broken = (url) => (url.pathname === `/sites/${failing.uuid}` ? 500 : null);
+    await w.run();
+    assert.equal((await w.listed()).length, 4);
+    assert.equal(await w.h.kv.get("theporndb/left-out/index"), null);
   }));
 
   it("keeps a held creator's Scene as held", withClock(T0, async () => {

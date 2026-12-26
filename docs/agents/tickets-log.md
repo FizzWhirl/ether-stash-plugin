@@ -1893,12 +1893,13 @@ Performer, Studio or Tag take StashDB ids only. No kind item field or manifest p
 
 ## #224 ThePornDB's studio Scenes in the Scene index (2026-12-26)
 
-- **The task** `theporndb-index` (`theporndb/index-task.ts`): the list of sites (`index-sites.ts`, pure), the walk by rounds (`index-walk.ts`), the day's changes (`index-changes.ts`). State: `theporndb/index/state` (`index-state.ts`), which has `thePornDBWalked`, the one question a list asks, and the Status row's part.
+- **The task** `theporndb-index` (`theporndb/index-task.ts`): the list of sites (`index-studios.ts`; `index-sites.ts`, pure), the walk by rounds (`index-walk.ts`), the day's changes (`index-changes.ts`). State: `theporndb/index/state` (`index-state.ts`), which has `thePornDBWalked`, the one question a list asks, and the Status row's part.
 - **Last at the pace:** level 3 with a period of a day, and a walk refused a turn waits 30 s without telling the job, which would else bring it before everything after two minutes (`refusedSince`). The changes are level 2 and take turns as others do.
 - **Cheap to keep:** one small key a request. The lists are in keys of 500, this round's and the next's apart; the site list in keys of 1,000 until it is sorted. About 1,085 requests for the sites, 12,600 lists by the sample, some four days in all.
 - **What a creator is** differs from `keep.ts` (`PLATFORM_SITES` 2, learnt as Scenes come): with every site known it takes 10 and most of the parent's sites. `keep.ts` still counts a studio with two series named after it as a platform, for the days to import.
 - **Twins** (`src/index/twins.ts`): keys, so the real index can match the parts of two sources in its upkeep.
-- **GraphQL** gives a site's parent and not its network, and has no JAV or movie. `created` and `deleted` are in its schema; the first real run is their first use.
+- **GraphQL** answers `studio.parent` null whatever the site is under, and has no JAV or movie. `created`, `deleted` and the ids agree with REST (8 Scenes compared). So what a site is under is kept: 64 keys `theporndb/index/sites/<n>` by the UUID's end, and the names above in `theporndb/index/above`. Creators' sites named after their platform are not in it. A site the walk has filed and ThePornDB moves later is filed anew only by a walk after a gap.
+- **Sorting the sites** is a step of its own: 2.3 s for 108,406 made-up rows and 0.9 s to file them, in Ether's QuickJS (v0.3.28's `LoadJS` in a `go test`, within 64 MiB).
 - Tests of other tasks: `thePornDBInstall` and `indexFilled` have this one done. Test: `test/theporndb-index.test.ts`, `test/index-twins.test.ts`.
 - **Manifest:** network permission `theporndb.net` added. No kind item field.
 - Left: the real walk, on a throwaway Ether.
