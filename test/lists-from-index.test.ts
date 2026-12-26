@@ -231,6 +231,17 @@ describe("a list from the index while StashDB does not answer", () => {
     assert.ok(Date.now() - T0 <= 13_000, `answered after ${Date.now() - T0} ms`);
   }));
 
+  it("shows the held Scenes when nothing is left of the time", withClock(T0, async () => {
+    const scenes = harbour(60);
+    const t = await install(scenes, { held: scenes.slice(10, 20) });
+    const due = new Date(T0 - 60_000).toISOString().replace(/\.\d{3}Z$/, "Z");
+    const body = JSON.stringify({ operationName: "FindScenes", query: SCENES, variables: { filter: { page: 1, per_page: 40, ...NEWEST }, scene_filter: {} } });
+    const reply = await handle({ method: "POST", path: STASH_GRAPHQL, headers: { "X-Ether-Viewer": "12", "X-Ether-Deadline": due }, body }, t.w.h);
+    const { data } = (typeof reply.body === "string" ? JSON.parse(reply.body) : reply.body) as { data: { findScenes: Found } };
+    assert.deepEqual(numbers(data.findScenes), upTo(20, 11));
+    assert.deepEqual(t.byId, [], "nothing asked of StashDB");
+  }));
+
   it("does not end StashFlow's scroll: a later page is not found yet, then goes on", withClock(T0, async () => {
     const t = await install(harbour(100));
     await all(t, 1);
